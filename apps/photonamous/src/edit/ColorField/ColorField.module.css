@@ -122,3 +122,10 @@
   outline: 2px solid var(--ph-focus-ring);
   outline-offset: 2px;
 }
+
+/* A phone (app/mobile.ts has the query): the drawer is short, so the field is half as tall as it is wide. Enlarged it is a square as ever. */
+@media (max-width: 760px), (max-height: 500px) {
+  .slot {
+    aspect-ratio: 2 / 1;
+  }
+}

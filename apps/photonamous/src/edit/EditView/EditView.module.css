@@ -234,8 +234,13 @@
   overflow: hidden;
 }
 
-.panel[data-panel='mask'] > :first-child {
+.panel[data-panel='mask'] > .lead > * {
   flex-shrink: 0;
+}
+
+/* The histogram and the profile menu: the column's first two things here, one card of a phone's drawer. */
+.lead {
+  display: contents;
 }
 
 .panelFooter {
@@ -339,4 +344,160 @@
   padding: var(--space-1) var(--space-3);
   background: var(--color-bg-secondary);
   border-top: 1px solid var(--color-border-subtle);
+}
+
+/* ---- A phone's drawers (rendered only there) ------------------------- */
+
+/* The left column's sections, side by side: each scrolls in its own card. */
+.cards {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+}
+
+.card {
+  display: flex;
+  flex: 0 0 min(300px, 84vw);
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--color-border-subtle);
+  scroll-snap-align: start;
+}
+
+.cardTitle {
+  flex-shrink: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.cardBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-2) var(--space-3);
+}
+
+/*
+ * A phone (app/mobile.ts has the query): the tools in one row that
+ * scrolls sideways, the photo, and under it the drawer that is open and
+ * the menu that opens them. The drawer takes its room from the photo once,
+ * so all of the photo stays in view above it.
+ */
+@media (max-width: 760px), (max-height: 500px) {
+  .toolbar {
+    gap: var(--space-2);
+    padding: 0 var(--space-2);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .toolbar > * {
+    flex-shrink: 0;
+  }
+
+  /* The name gives way to the tools; it is still the page's heading. */
+  .toolbar > .fileName {
+    flex: 1 1 0;
+  }
+
+  .body,
+  .side {
+    flex-direction: column;
+  }
+
+  .drawer {
+    height: clamp(200px, 42vh, 340px);
+  }
+
+  .drawer.stripDrawer {
+    height: auto;
+  }
+
+  /* The panel's sections side by side, each a card that scrolls by itself. */
+  .side .panel {
+    display: flex;
+    flex: 1;
+    flex-direction: row;
+    width: auto;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-left: none;
+    scroll-snap-type: x proximity;
+  }
+
+  .side .panel > *,
+  .side .panel > .lead {
+    display: block;
+    flex: 0 0 min(300px, 84vw);
+    min-height: 0;
+    overflow-y: auto;
+    border-right: 1px solid var(--color-border-subtle);
+    border-bottom: none;
+    scroll-snap-align: start;
+  }
+
+  .side .panel > .panelFooter {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+
+  /* A folded section is its heading alone: as narrow as that. */
+  .side .panel > section[data-open='false'] {
+    flex: 0 0 auto;
+    min-width: 132px;
+  }
+
+  /* The masks: the histogram's card, then the masks' own, which keeps its bar at the foot. */
+  .side .panel[data-panel='mask'] > section {
+    display: flex;
+    flex: 1 0 min(300px, 84vw);
+    overflow: hidden;
+  }
+}
+
+/* A phone on its side: the drawer is beside the photo, not under it, and its sections are one column again. */
+@media (max-height: 500px) and (min-width: 560px) {
+  .body,
+  .side {
+    flex-direction: row;
+  }
+
+  .drawer {
+    width: 300px;
+    height: auto;
+  }
+
+  .drawer.stripDrawer {
+    width: 196px;
+  }
+
+  .side .panel,
+  .cards {
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .side .panel > *,
+  .side .panel > .lead,
+  .side .panel[data-panel='mask'] > section,
+  .card {
+    flex: 0 0 auto;
+    overflow: visible;
+    border-right: none;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .cardBody {
+    overflow-y: visible;
+  }
 }

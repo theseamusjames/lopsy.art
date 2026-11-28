@@ -13,6 +13,7 @@ import { EditSection } from '../EditSection/EditSection';
 import { EditSlider, type SliderReadout } from '../EditSlider/EditSlider';
 import { TabbedControls } from '../TabbedControls/TabbedControls';
 import { placeMenu, type MenuPlace } from './menu-place';
+import { isMobileNow } from '../../app/mobile';
 import styles from './MaskPanel.module.css';
 
 export interface MaskPanelProps {
@@ -203,7 +204,8 @@ export function MaskPanel({
   const areas = liveAreas(recipe);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [focusAfter, setFocusAfter] = useState<FocusTarget | null>(null);
-  const [isPositionOpen, setIsPositionOpen] = useState(false);
+  // Folded until asked for; on a phone what folds starts open.
+  const [isPositionOpen, setIsPositionOpen] = useState(() => isMobileNow());
   // The further adjustments each mask shows, once shown: added here, or found doing something.
   const [kept, setKept] = useState<Readonly<Record<string, ReadonlySet<string>>>>({});
   const positionId = useId();
