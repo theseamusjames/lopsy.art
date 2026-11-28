@@ -295,6 +295,9 @@ interface Difference {
   /** The largest difference within 2 pixels of a kept part's edge inside the picture, and elsewhere. */
   readonly seamMax: number;
   readonly elsewhereMax: number;
+  /** The share of values that differ there, and elsewhere: a seam differs all along the edge, a leak here and there. */
+  readonly seamRate: number;
+  readonly elsewhereRate: number;
 }
 
 function difference(a: Decoded, b: Decoded, plan: Plan | null): Difference {
@@ -311,6 +314,10 @@ function difference(a: Decoded, b: Decoded, plan: Plan | null): Difference {
   let sum = 0;
   let seamMax = 0;
   let elsewhereMax = 0;
+  let seamValues = 0;
+  let seamDiffering = 0;
+  let elsewhereValues = 0;
+  let elsewhereDiffering = 0;
   for (let y = 0; y < a.height; y++) {
     const isEdgeRow = nearEdge(y, edgesY);
     for (let x = 0; x < a.width; x++) {
@@ -319,15 +326,24 @@ function difference(a: Decoded, b: Decoded, plan: Plan | null): Difference {
         const i = (y * a.width + x) * a.channels + ch;
         const d = Math.abs((a.data[i] ?? 0) - (b.data[i] ?? 0));
         sum += d;
+        if (isSeam) seamValues++;
+        else elsewhereValues++;
         if (d === 0) continue;
         count++;
         max = Math.max(max, d);
-        if (isSeam) seamMax = Math.max(seamMax, d);
-        else elsewhereMax = Math.max(elsewhereMax, d);
+        if (isSeam) {
+          seamDiffering++;
+          seamMax = Math.max(seamMax, d);
+        } else {
+          elsewhereDiffering++;
+          elsewhereMax = Math.max(elsewhereMax, d);
+        }
       }
     }
   }
-  return { count, max, mean: sum / (a.width * a.height * 3), seamMax, elsewhereMax };
+  const seamRate = seamValues === 0 ? 0 : seamDiffering / seamValues;
+  const elsewhereRate = elsewhereValues === 0 ? 0 : elsewhereDiffering / elsewhereValues;
+  return { count, max, mean: sum / (a.width * a.height * 3), seamMax, elsewhereMax, seamRate, elsewhereRate };
 }
 
 // ---- the edits -------------------------------------------------------------
@@ -452,7 +468,13 @@ async function exportBoth(
 interface Limits {
   readonly max: number;
   readonly mean: number;
-  /** The most the difference along the tiles' edges may be beyond elsewhere's. */
+  /**
+   * The most the difference along the tiles' edges may be beyond elsewhere's.
+   * In 16 bits a single texel's leak along an edge can be a half-float step
+   * (32) larger than the largest elsewhere (measured: 48 against 32, at one
+   * texel of 31 differing in the edges' band against 3500 elsewhere); the
+   * rate check in expectNearlyWhole is what tells a seam from that.
+   */
   readonly seam: number;
 }
 /**
@@ -461,7 +483,7 @@ interface Limits {
  * at a hundred or so pixels), with room. On the machine's GPU the files
  * must be the same bytes.
  */
-const SIXTEEN: Limits = { max: 2048, mean: 0.1, seam: 0 };
+const SIXTEEN: Limits = { max: 2048, mean: 0.1, seam: 32 };
 const EIGHT: Limits = { max: 2, mean: 0.001, seam: 0 };
 /** JPEG: the same compression of two canvases a step apart here and there (measured: 11 at most, 0.006 on average). */
 const JPEG_LIMITS: Limits = { max: 16, mean: 0.02, seam: 0 };
@@ -483,6 +505,7 @@ async function expectNearlyWhole(page: Page, name: string, whole: Buffer | undef
   expect.soft(d.max, `${name}: the largest difference`).toBeLessThanOrEqual(limits.max);
   expect.soft(d.mean, `${name}: the mean difference`).toBeLessThan(limits.mean);
   expect.soft(d.seamMax, `${name}: along the tiles' edges, against elsewhere`).toBeLessThanOrEqual(Math.max(d.elsewhereMax, 1) + limits.seam);
+  expect.soft(d.seamRate, `${name}: the share that differs along the tiles' edges, against elsewhere`).toBeLessThanOrEqual(2 * d.elsewhereRate + 0.001);
   return d;
 }
 

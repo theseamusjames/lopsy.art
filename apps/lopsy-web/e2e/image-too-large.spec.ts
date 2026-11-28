@@ -24,8 +24,21 @@ test.beforeEach(({ isMobile }) => {
   test.skip(isMobile, 'File > Open and the canvas area need the desktop layout');
 });
 
-/** The largest document side here: the GPU's largest texture as the running engine has it, at most 16,384. */
-async function documentLimit(page: Page): Promise<number> {
+/** Lopsy's own cap on a document side (MAX_DOCUMENT_SIDE). */
+const LOPSY_CAP = 16384;
+
+/**
+ * The largest document side here, and whether the GPU sets it: the GPU's
+ * largest texture as the running engine has it when that is at most
+ * 16,384, else Lopsy's own cap (Firefox's WebGL offers 32,768), which the
+ * message words differently.
+ */
+interface DocumentLimit {
+  readonly side: number;
+  readonly isDevice: boolean;
+}
+
+async function documentLimit(page: Page): Promise<DocumentLimit> {
   const gpu = await page.evaluate(async (wgpu) => {
     if (wgpu) {
       const adapter = await (navigator as unknown as { gpu: { requestAdapter: () => Promise<{ limits: { maxTextureDimension2D: number } } | null> } }).gpu.requestAdapter();
@@ -37,17 +50,18 @@ async function documentLimit(page: Page): Promise<number> {
     return size ?? 0;
   }, isWgpu);
   expect(gpu).toBeGreaterThan(0);
-  return Math.min(gpu, 16384);
+  return { side: Math.min(gpu, LOPSY_CAP), isDevice: gpu <= LOPSY_CAP };
 }
 
 const count = (n: number) => n.toLocaleString('en-US');
 
 /** The body the message gives for an image named `name` (null: none) of `width` × `height` at `limit`. */
-function expectedBody(who: string, width: number, height: number, limit: number, next: string): string {
-  return (
-    `${who} is ${count(width)} × ${count(height)} pixels. Lopsy keeps each layer as one image in this device's graphics memory, ` +
-    `and the largest this device allows is ${count(limit)} pixels on a side. ${next}`
-  );
+function expectedBody(who: string, width: number, height: number, limit: DocumentLimit, next: string): string {
+  const side = `${count(limit.side)} pixels on a side`;
+  const why = limit.isDevice
+    ? `Lopsy keeps each layer as one image in this device's graphics memory, and the largest this device allows is ${side}.`
+    : `Lopsy keeps each layer as one image, and the largest it allows is ${side}.`;
+  return `${who} is ${count(width)} × ${count(height)} pixels. ${why} ${next}`;
 }
 
 function message(page: Page): Locator {
@@ -144,13 +158,13 @@ test.describe('an image too large for this device', () => {
     const limit = await documentLimit(page);
     const before = await documentState(page);
 
-    const tooLarge = await makePngInPage(page, limit + 8, 64, []);
+    const tooLarge = await makePngInPage(page, limit.side + 8, 64, []);
     await openWithFileMenu(page, { name: 'ultrawide.png', mimeType: 'image/png', buffer: tooLarge });
 
     const shown = message(page);
     await expect(shown).toBeVisible({ timeout: 20_000 });
     await expect(shown).toHaveAccessibleName('This image is too large to open');
-    await expect(shown).toHaveAccessibleDescription(expectedBody('ultrawide.png', limit + 8, 64, limit, 'Make the image smaller and open it again.'));
+    await expect(shown).toHaveAccessibleDescription(expectedBody('ultrawide.png', limit.side + 8, 64, limit, 'Make the image smaller and open it again.'));
     await expectCentredOver(page, page.getByTestId('canvas-container'));
     await expect(shown.getByRole('button', { name: 'OK' })).toBeFocused();
     await page.screenshot({ path: 'e2e/screenshots/image-too-large-open.png' });
@@ -167,17 +181,17 @@ test.describe('an image too large for this device', () => {
     await expect(shown).toHaveCount(0);
 
     // An image at the limit opens as it always did, replacing the document.
-    const atLimit = await makePngInPage(page, limit, 64, [{ x: 0, y: 0, width: 32, height: 64, rgb: { r: 255, g: 0, b: 0 } }]);
+    const atLimit = await makePngInPage(page, limit.side, 64, [{ x: 0, y: 0, width: 32, height: 64, rgb: { r: 255, g: 0, b: 0 } }]);
     await openWithFileMenu(page, { name: 'at-limit.png', mimeType: 'image/png', buffer: atLimit });
-    await expect.poll(async () => (await documentState(page)).width, { timeout: 20_000 }).toBe(limit);
+    await expect.poll(async () => (await documentState(page)).width, { timeout: 20_000 }).toBe(limit.side);
     const opened = await documentState(page);
-    expect(opened).toMatchObject({ width: limit, height: 64, name: 'at-limit' });
+    expect(opened).toMatchObject({ width: limit.side, height: 64, name: 'at-limit' });
     expect(opened.id).not.toBe(before.id);
     await expect(shown).toHaveCount(0);
     expect(await toasts(page)).toEqual([]);
   });
 
-  test('a drop and a paste onto an open document: the message says why, no layer is added, Escape dismisses it', async ({ page }) => {
+  test('a drop and a paste onto an open document: the message says why, no layer is added, Escape dismisses it', async ({ page, browserName }) => {
     await page.goto('/');
     await waitForStore(page);
     await createDocument(page, 300, 200);
@@ -185,27 +199,30 @@ test.describe('an image too large for this device', () => {
     const before = await documentState(page);
 
     // A PNG, refused from its header.
-    await dropOnCanvas(page, 'wide.png', 'image/png', await makePngInPage(page, limit + 8, 64, []));
+    await dropOnCanvas(page, 'wide.png', 'image/png', await makePngInPage(page, limit.side + 8, 64, []));
     const shown = message(page);
     await expect(shown).toBeVisible({ timeout: 20_000 });
     await expect(shown).toHaveAccessibleName('This image is too large to open');
-    await expect(shown).toHaveAccessibleDescription(expectedBody('wide.png', limit + 8, 64, limit, 'Make the image smaller and open it again.'));
+    await expect(shown).toHaveAccessibleDescription(expectedBody('wide.png', limit.side + 8, 64, limit, 'Make the image smaller and open it again.'));
     await expectCentredOver(page, page.getByTestId('canvas-container'));
     expect(await toasts(page)).toEqual([]);
     expect(await documentState(page)).toEqual(before);
     await page.keyboard.press('Escape');
     await expect(shown).toHaveCount(0);
 
-    // A JPEG pasted from the clipboard, refused from the browser's decode.
-    await pasteImage(page, 'image/jpeg', await jpegInPage(page, 64, limit + 8));
-    await expect(shown).toBeVisible({ timeout: 20_000 });
-    await expect(shown).toHaveAccessibleName('This image is too large to paste');
-    await expect(shown).toHaveAccessibleDescription(expectedBody('The pasted image', 64, limit + 8, limit, 'Make the image smaller and paste it again.'));
-    await page.screenshot({ path: 'e2e/screenshots/image-too-large-paste.png' });
-    expect(await toasts(page)).toEqual([]);
-    expect(await documentState(page)).toEqual(before);
-    await page.keyboard.press('Escape');
-    await expect(shown).toHaveCount(0);
+    // A JPEG pasted from the clipboard, refused from the browser's decode. Firefox drops the
+    // files of a ClipboardEvent made in script (clipboardData.files is empty), so only a real paste reaches it there.
+    if (browserName !== 'firefox') {
+      await pasteImage(page, 'image/jpeg', await jpegInPage(page, 64, limit.side + 8));
+      await expect(shown).toBeVisible({ timeout: 20_000 });
+      await expect(shown).toHaveAccessibleName('This image is too large to paste');
+      await expect(shown).toHaveAccessibleDescription(expectedBody('The pasted image', 64, limit.side + 8, limit, 'Make the image smaller and paste it again.'));
+      await page.screenshot({ path: 'e2e/screenshots/image-too-large-paste.png' });
+      expect(await toasts(page)).toEqual([]);
+      expect(await documentState(page)).toEqual(before);
+      await page.keyboard.press('Escape');
+      await expect(shown).toHaveCount(0);
+    }
 
     // An image that fits still drops in as a layer.
     await dropOnCanvas(page, 'small.png', 'image/png', await makePngInPage(page, 40, 30, []));
@@ -225,11 +242,11 @@ test.describe('an image too large for this device', () => {
     const dialog = page.getByRole('dialog', { name: 'New Document' });
     await expect(dialog).toBeVisible();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), dialog.getByRole('button', { name: 'Open File…' }).click()]);
-    await chooser.setFiles({ name: 'wide.png', mimeType: 'image/png', buffer: await makePngInPage(page, limit + 8, 64, []) });
+    await chooser.setFiles({ name: 'wide.png', mimeType: 'image/png', buffer: await makePngInPage(page, limit.side + 8, 64, []) });
 
     const shown = message(page);
     await expect(shown).toBeVisible({ timeout: 20_000 });
-    await expect(shown).toHaveAccessibleDescription(expectedBody('wide.png', limit + 8, 64, limit, 'Make the image smaller and open it again.'));
+    await expect(shown).toHaveAccessibleDescription(expectedBody('wide.png', limit.side + 8, 64, limit, 'Make the image smaller and open it again.'));
     await expect(dialog).toHaveCount(0);
     expect(await toasts(page)).toEqual([]);
     expect(await documentState(page)).toEqual(before);
@@ -243,12 +260,12 @@ test.describe('an image too large for this device', () => {
 
     const openFile = page.getByRole('button', { name: 'Open File…' });
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), openFile.click()]);
-    await chooser.setFiles({ name: 'tall.jpg', mimeType: 'image/jpeg', buffer: await jpegInPage(page, 64, limit + 8) });
+    await chooser.setFiles({ name: 'tall.jpg', mimeType: 'image/jpeg', buffer: await jpegInPage(page, 64, limit.side + 8) });
 
     const shown = message(page);
     await expect(shown).toBeVisible({ timeout: 20_000 });
     await expect(shown).toHaveAccessibleName('This image is too large to open');
-    await expect(shown).toHaveAccessibleDescription(expectedBody('tall.jpg', 64, limit + 8, limit, 'Make the image smaller and open it again.'));
+    await expect(shown).toHaveAccessibleDescription(expectedBody('tall.jpg', 64, limit.side + 8, limit, 'Make the image smaller and open it again.'));
     await expectCentredOver(page, page.locator('body'));
     await page.screenshot({ path: 'e2e/screenshots/image-too-large-start-screen.png' });
     expect(await toasts(page)).toEqual([]);
@@ -281,7 +298,7 @@ test.describe('an image too large for this device', () => {
     const manifestLength = fixture.readUInt32LE(8);
     const manifest = JSON.parse(fixture.subarray(12, 12 + manifestLength).toString('utf8')) as Record<string, unknown>;
     expect(manifest.documentWidth).toBe(64);
-    const wider = Buffer.from(JSON.stringify({ ...manifest, documentWidth: limit + 8 }), 'utf8');
+    const wider = Buffer.from(JSON.stringify({ ...manifest, documentWidth: limit.side + 8 }), 'utf8');
     const header = Buffer.from(fixture.subarray(0, 12));
     header.writeUInt32LE(wider.length, 8);
     const project = Buffer.concat([header, wider, fixture.subarray(12 + manifestLength)]);
@@ -291,7 +308,13 @@ test.describe('an image too large for this device', () => {
     await expect(shown).toBeVisible({ timeout: 20_000 });
     await expect(shown).toHaveAccessibleName('This project is too large to open');
     await expect(shown).toHaveAccessibleDescription(
-      expectedBody('poster.lopsy', limit + 8, 16, limit, 'Open it on a device whose graphics allow larger images.'),
+      expectedBody(
+        'poster.lopsy',
+        limit.side + 8,
+        16,
+        limit,
+        limit.isDevice ? 'Open it on a device whose graphics allow larger images.' : 'Lopsy cannot open a project this large.',
+      ),
     );
     expect(await toasts(page)).toEqual([]);
     expect(await documentState(page)).toEqual(before);
