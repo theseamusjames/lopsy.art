@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_INSETS, clampPan, fitView, fitZoom, limitSize, panBy, zoomAround, type View } from './viewport';
+import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampPan, cropNeedsFullResolution, fitView, fitZoom, limitSize, panBy, zoomAround, type View } from './viewport';
 
 const VIEW = { width: 1000, height: 800 };
 
@@ -82,5 +82,43 @@ describe('fitView with insets', () => {
 
   it('drops insets that would leave the image less than half the view', () => {
     expect(fitView(image, view, { ...NO_INSETS, bottom: 500 })).toEqual(fitView(image, view));
+  });
+});
+
+describe('fitZoom with a limit', () => {
+  it('enlarges up to the limit, and no further', () => {
+    expect(fitZoom({ width: 250, height: 200 }, VIEW, 0, NO_INSETS, 3)).toBeCloseTo(3);
+    expect(fitZoom({ width: 500, height: 200 }, VIEW, 0, NO_INSETS, 3)).toBeCloseTo(2);
+    expect(fitView({ width: 500, height: 200 }, VIEW, NO_INSETS, 3).zoom).toBeCloseTo(fitZoom({ width: 500, height: 200 }, VIEW, undefined, NO_INSETS, 3));
+  });
+
+  it('is 1 by default: never enlarging', () => {
+    expect(fitZoom({ width: 250, height: 200 }, VIEW, 0)).toBe(1);
+    expect(fitView({ width: 250, height: 200 }, VIEW).zoom).toBe(1);
+  });
+});
+
+describe('cropNeedsFullResolution', () => {
+  // A 7728 × 5152 photo on a 1000 × 800 stage: fitted whole at about 12 %.
+  it('is false for the whole photo, and a crop that still fits far below 50 %', () => {
+    expect(cropNeedsFullResolution({ width: 7728, height: 5152 }, VIEW)).toBe(false);
+    expect(cropNeedsFullResolution({ width: 4000, height: 2600 }, VIEW)).toBe(false);
+  });
+
+  it('is true for a crop that, fitted, is shown at 50 % of its own size or closer', () => {
+    expect(cropNeedsFullResolution({ width: 1883, height: 1157 }, VIEW)).toBe(true);
+    expect(cropNeedsFullResolution({ width: 300, height: 200 }, VIEW)).toBe(true);
+  });
+
+  it('turns at the threshold: a crop fitted exactly at FULL_RESOLUTION_ZOOM needs it, one a pixel wider does not', () => {
+    const padding = 24;
+    const atThreshold = { width: (VIEW.width - padding * 2) / FULL_RESOLUTION_ZOOM, height: 100 };
+    expect(fitZoom(atThreshold, VIEW)).toBeCloseTo(FULL_RESOLUTION_ZOOM);
+    expect(cropNeedsFullResolution(atThreshold, VIEW)).toBe(true);
+    expect(cropNeedsFullResolution({ ...atThreshold, width: atThreshold.width + 1 }, VIEW)).toBe(false);
+  });
+
+  it('is false with no room to show it', () => {
+    expect(cropNeedsFullResolution({ width: 300, height: 200 }, { width: 0, height: 0 })).toBe(false);
   });
 });

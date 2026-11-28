@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { QuarterTurns } from '@lopsy/photos-core/library/recipe';
 import {
   FULL_RECT,
+  appliedCropSize,
   aspectRatio,
   clampRect,
   cropPixels,
@@ -183,5 +184,21 @@ describe('straighten', () => {
     expect(levelAngle({ x: 0, y: 0 }, { x: 100, y: -10 })).toBeCloseTo(5.71, 1);
     expect(levelAngle({ x: 0, y: 0 }, { x: 5, y: 100 })).toBeCloseTo(2.86, 1);
     expect(levelAngle({ x: 0, y: 0 }, { x: 0, y: 0 })).toBe(0);
+  });
+});
+
+describe('appliedCropSize', () => {
+  it('is the crop in pixels of the size given', () => {
+    expect(appliedCropSize({ x: 0.25, y: 0.25, width: 0.25, height: 0.25 }, 0, 7728, 5152)).toEqual({ width: 1932, height: 1288 });
+    expect(appliedCropSize(null, 0, 7728, 5152)).toEqual({ width: 7728, height: 5152 });
+  });
+
+  it('takes in the straighten, as the layout does', () => {
+    const k = inscribedScale(6000, 4000, 10);
+    const whole = appliedCropSize(null, 10, 6000, 4000);
+    expect(whole.width).toBe(Math.round(((1 + k) / 2) * 6000) - Math.round(((1 - k) / 2) * 6000));
+    expect(whole.width).toBeLessThan(6000);
+    // A small crop in the middle is inside the inscribed frame: kept as it is.
+    expect(appliedCropSize({ x: 0.4, y: 0.4, width: 0.2, height: 0.2 }, 10, 6000, 4000)).toEqual({ width: 1200, height: 800 });
   });
 });

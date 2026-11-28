@@ -12,13 +12,19 @@ export type Rgb = readonly [number, number, number];
  * is by then. It answers later on WebGPU, where a read takes a frame or
  * more: one read is out at a time, and an answer that comes after the
  * pointer has left is dropped.
+ *
+ * `photoKey` names the photo on show: a readout is of one photo, so with
+ * another one on show (and while it loads) there is none until the pointer
+ * reads it, and an answer for the last photo is dropped.
  */
-export function usePixelReadout(sample: (clientX: number, clientY: number) => Promise<Rgb | null>): {
+export function usePixelReadout(sample: (clientX: number, clientY: number) => Promise<Rgb | null>, photoKey: string): {
   readout: Rgb | null;
   onPointerMove: (clientX: number, clientY: number) => void;
   onPointerLeave: () => void;
 } {
-  const [readout, setReadout] = useState<Rgb | null>(null);
+  const [readoutFor, setReadoutFor] = useState<{ readonly key: string; readonly rgb: Rgb | null } | null>(null);
+  const keyRef = useRef(photoKey);
+  keyRef.current = photoKey;
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sampleRef = useRef(sample);
@@ -41,12 +47,13 @@ export function usePixelReadout(sample: (clientX: number, clientY: number) => Pr
       return;
     }
     const asked = generation.current;
+    const key = keyRef.current;
     // The timer stays set until the read answers, so reads never pile up.
     sampleRef
       .current(at.x, at.y)
       .catch(() => null)
       .then((rgb) => {
-        if (generation.current === asked) setReadout(rgb);
+        if (generation.current === asked && keyRef.current === key) setReadoutFor({ key, rgb });
       })
       .finally(() => {
         timer.current = null;
@@ -62,8 +69,9 @@ export function usePixelReadout(sample: (clientX: number, clientY: number) => Pr
   const onPointerLeave = () => {
     pointer.current = null;
     generation.current += 1;
-    setReadout(null);
+    setReadoutFor(null);
   };
 
+  const readout = readoutFor?.key === photoKey ? readoutFor.rgb : null;
   return { readout, onPointerMove, onPointerLeave };
 }

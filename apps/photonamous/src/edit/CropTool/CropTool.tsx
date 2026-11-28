@@ -18,7 +18,7 @@ import styles from './CropTool.module.css';
 export interface CropToolProps {
   /** Where the whole framed image is on the stage, in CSS pixels. */
   readonly imageBox: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
-  /** The framed image's full size in pixels. */
+  /** The framed image's size in the photo's own pixels (whichever image is loaded): what the fields show and take. */
   readonly imageSize: PixelSize;
   /** The crop being edited, normalized to the framed image. */
   readonly rect: Rect;

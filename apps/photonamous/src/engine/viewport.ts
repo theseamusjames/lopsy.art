@@ -44,21 +44,45 @@ function usableInsets(view: Size, insets: Insets): Insets {
   return width >= view.width / 2 && height >= view.height / 2 ? insets : NO_INSETS;
 }
 
-/** The zoom that shows the whole image in the view less `insets`, never enlarging it. */
-export function fitZoom(image: Size, view: Size, padding = FIT_PADDING, insets: Insets = NO_INSETS): number {
+/**
+ * The zoom that shows the whole image in the view less `insets`, never past
+ * `maxZoom` (1: never enlarging it). The Edit view's working image is fitted
+ * up to the size the photo will be held at once full, so a small crop is
+ * shown at its final size before the full size has come.
+ */
+export function fitZoom(image: Size, view: Size, padding = FIT_PADDING, insets: Insets = NO_INSETS, maxZoom = 1): number {
   const room = usableInsets(view, insets);
   const width = view.width - room.left - room.right;
   const height = view.height - room.top - room.bottom;
   if (image.width <= 0 || image.height <= 0 || width <= 0 || height <= 0) return 1;
   const pad = Math.min(padding, width / 4, height / 4);
-  const zoom = Math.min((width - pad * 2) / image.width, (height - pad * 2) / image.height, 1);
+  const zoom = Math.min((width - pad * 2) / image.width, (height - pad * 2) / image.height, maxZoom);
   return clampZoom(zoom);
 }
 
-/** The whole image, centred in the room `insets` leave. */
-export function fitView(image: Size, view: Size, insets: Insets = NO_INSETS): View {
+/** The whole image, centred in the room `insets` leave, never past `maxZoom`. */
+export function fitView(image: Size, view: Size, insets: Insets = NO_INSETS, maxZoom = 1): View {
   const room = usableInsets(view, insets);
-  return { zoom: fitZoom(image, view, FIT_PADDING, room), panX: (room.left - room.right) / 2, panY: (room.top - room.bottom) / 2, isFit: true };
+  return { zoom: fitZoom(image, view, FIT_PADDING, room, maxZoom), panX: (room.left - room.right) / 2, panY: (room.top - room.bottom) / 2, isFit: true };
+}
+
+/**
+ * From this zoom of the photo's own size (screen pixels to the photo's own
+ * pixels: 0.5 is 50 %), the Edit view shows the full-size image, not the
+ * working one (spec 6.10).
+ */
+export const FULL_RESOLUTION_ZOOM = 0.5;
+
+/**
+ * Whether a crop of `crop` pixels of the photo's own size, applied and
+ * fitted to a view of `view` CSS pixels, would be shown at
+ * FULL_RESOLUTION_ZOOM or closer: then the full size is needed once it is
+ * applied, and is loaded while it is still being drawn.
+ */
+export function cropNeedsFullResolution(crop: Size, view: Size): boolean {
+  // No view to fit to (fitZoom then answers 1): nothing is shown, so nothing is needed yet.
+  if (view.width <= 0 || view.height <= 0 || crop.width <= 0 || crop.height <= 0) return false;
+  return fitZoom(crop, view) >= FULL_RESOLUTION_ZOOM;
 }
 
 /**

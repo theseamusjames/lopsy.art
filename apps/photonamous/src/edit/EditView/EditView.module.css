@@ -190,6 +190,11 @@
   height: 100%;
 }
 
+/* Laid out and named as ever (the engine sizes to it, and its label says the photo is loading), but not seen. */
+.canvasWaiting {
+  opacity: 0;
+}
+
 .beforeBadge {
   position: absolute;
   top: var(--space-3);

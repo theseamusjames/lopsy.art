@@ -226,6 +226,8 @@ export function EditView({
   const announce = useCallback((text: string) => setNews({ id: ++messageId.current, text }), []);
   const reportProblem = useCallback((text: string) => setProblem({ id: ++messageId.current, text }), []);
   const { engine, status, view, canvasKey } = usePhotoEngine(canvasRef, asset, loadOriginal);
+  // The photo on show: what is read from the engine (histogram, pixel readout, before side) is kept with it.
+  const photoKey = `${asset.id}|${asset.sha256}`;
   useClippingWarningOnEngine(engine);
   useGrainSeed(engine, asset.id);
   useEditSizes(engine, view, status.kind === 'ready');
@@ -259,6 +261,13 @@ export function EditView({
     setHidden(NO_SECTIONS);
     setHiddenMasks(NO_SECTIONS);
   }, [asset.id, version.id]);
+  // The tools drawn over the photo are this photo's: another photo (or a new engine) closes them, the crop unapplied.
+  useEffect(() => {
+    engine?.setCropEditing(false);
+    setCropDraft(null);
+    setIsLevelling(false);
+    setIsPickingWb(false);
+  }, [engine, photoKey]);
   const hideOf = (id: string): SectionHide => ({
     isHidden: hidden.has(id),
     isDisabled: !canEdit || isBefore,
@@ -373,7 +382,9 @@ export function EditView({
   }, [engine, canEdit, status.kind, asset.id]);
   const photoInfo = photoInfoFor?.assetId === asset.id ? photoInfoFor.info : null;
 
-  const [histogram, setHistogram] = useState<{ readonly bins: Uint32Array; readonly hdrWhiteBin: number | null } | null>(null);
+  // Kept with the photo it was read from: another photo shows none until its own is read.
+  const [histogramFor, setHistogramFor] = useState<{ readonly key: string; readonly bins: Uint32Array; readonly hdrWhiteBin: number | null } | null>(null);
+  const histogram = histogramFor?.key === photoKey ? histogramFor : null;
   // With the HDR view on an HDR canvas the histogram draws the HDR rendering, white marked; otherwise the ordinary one.
   const engineStatus = useSyncExternalStore(onStatusChange, currentStatus);
   const isHdrHistogram = showsHdr(engineStatus);
@@ -389,7 +400,7 @@ export function EditView({
         if (isCancelled) return;
         try {
           const bins = await (isHdrHistogram ? engine.readHdrHistogram() : engine.readHistogram());
-          if (!isCancelled && bins) setHistogram({ bins, hdrWhiteBin: isHdrHistogram ? engine.hdrWhiteBin() : null });
+          if (!isCancelled && bins) setHistogramFor({ key: photoKey, bins, hdrWhiteBin: isHdrHistogram ? engine.hdrWhiteBin() : null });
         } catch (err) {
           console.warn('Photonamous: the histogram could not be read', err);
         }
@@ -399,7 +410,7 @@ export function EditView({
       isCancelled = true;
       clearTimeout(timer);
     };
-  }, [engine, canEdit, status.kind, shownRecipe, isBefore, hidden, hiddenMasks, draft, isHdrHistogram]);
+  }, [engine, canEdit, status.kind, shownRecipe, isBefore, hidden, hiddenMasks, draft, isHdrHistogram, photoKey]);
 
   const handleAutoTone = useCallback(async () => {
     if (!engine) return;
@@ -594,7 +605,10 @@ export function EditView({
     announce('Cropped');
   };
 
+  // Where the framed image is on the stage comes from the image loaded; the crop's pixels are the photo's own,
+  // so they stay the same when the full size replaces the working image while Crop is open.
   const fullSize = isCropping ? engine?.fullImageSize() ?? null : null;
+  const ownSize = isCropping ? engine?.ownFramedSize() ?? null : null;
   const stageSize = stageRef.current ? { width: stageRef.current.clientWidth, height: stageRef.current.clientHeight } : null;
   const boxOf = (size: { width: number; height: number } | null) =>
     size && stageSize && view
@@ -606,7 +620,12 @@ export function EditView({
         }
       : null;
   const cropImageBox = boxOf(fullSize);
-  const cropBox = fullSize && cropImageBox ? { size: fullSize, box: cropImageBox } : null;
+  const cropBox = ownSize && cropImageBox ? { size: ownSize, box: cropImageBox } : null;
+  /** A change to the crop being drawn: a small one starts the full size loading, before it is applied (prepareCrop). */
+  const changeCrop = (rect: Rect) => {
+    setCropDraft(rect);
+    engine?.prepareCrop(rect);
+  };
 
   // ---- straighten -----------------------------------------------------
 
@@ -739,7 +758,7 @@ export function EditView({
     announce(splitSidesText(next));
   };
   const isSplitShown = isSplit && canEdit && !isCropping;
-  const wbDocSize = isPickingWb ? engine?.imageSize() ?? null : null;
+  const wbDocSize = isPickingWb && canEdit ? engine?.imageSize() ?? null : null;
   const wbPickBox = boxOf(wbDocSize);
   const splitBox = isSplitShown ? boxOf(engine?.imageSize() ?? null) : null;
   const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
@@ -747,7 +766,7 @@ export function EditView({
     engine,
     savedRecipe,
     splitBox ? Math.max(splitBox.width, splitBox.height) * pixelRatio : 0,
-    status.kind,
+    `${photoKey}:${status.kind}`,
   );
 
   const panPointer = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -788,7 +807,7 @@ export function EditView({
     const rect = stage.getBoundingClientRect();
     const scale = box.width / size.width;
     return engine.sampleAt((clientX - rect.left - box.left) / scale, (clientY - rect.top - box.top) / scale);
-  });
+  }, photoKey);
 
   const handleStagePointerUp = (e: PointerEvent<HTMLDivElement>) => {
     if (panPointer.current?.id !== e.pointerId) return;
@@ -1141,9 +1160,19 @@ export function EditView({
             onPointerCancel={handleStagePointerUp}
             onPointerLeave={pixel.onPointerLeave}
           >
-            <canvas key={canvasKey} ref={canvasRef} className={styles.canvas} role="img" aria-label={photoLabel} data-testid="edit-canvas" />
+            {/* Until this photo is ready the canvas may hold the last one's picture: it is not shown, nor anything over it but this photo's. */}
+            <canvas
+              key={canvasKey}
+              ref={canvasRef}
+              className={`${styles.canvas} ${canEdit ? '' : styles.canvasWaiting}`}
+              role="img"
+              aria-label={photoLabel}
+              data-testid="edit-canvas"
+              data-shown={canEdit}
+            />
             {storedPreviewUrl && !canEdit && status.kind !== 'error' && (
-              <img className={styles.storedPreview} src={storedPreviewUrl} alt="" data-testid="stored-preview" draggable={false} />
+              // A new element for each photo's preview: one whose src changes goes on showing the last picture until the next has loaded.
+              <img key={storedPreviewUrl} className={styles.storedPreview} src={storedPreviewUrl} alt="" data-testid="stored-preview" draggable={false} />
             )}
             {(isLoadingFull || isLoadingDetail || (storedPreviewUrl && !canEdit && status.kind !== 'error')) && (
               <span className={styles.loadingBadge} data-testid="loading-badge">
@@ -1158,9 +1187,9 @@ export function EditView({
                 onCancel={() => setIsPickingWb(false)}
               />
             )}
-            {isLevelling && <LevelTool onLine={handleLevelLine} onCancel={() => setIsLevelling(false)} />}
+            {isLevelling && canEdit && <LevelTool onLine={handleLevelLine} onCancel={() => setIsLevelling(false)} />}
             {areaHandles}
-            {pixel.readout && (
+            {pixel.readout && canEdit && (
               <span className={styles.pixelReadout} data-testid="pixel-readout">
                 R {pixel.readout[0]} G {pixel.readout[1]} B {pixel.readout[2]}
               </span>
@@ -1173,7 +1202,7 @@ export function EditView({
                 imageBox={cropBox.box}
                 imageSize={cropBox.size}
                 rect={cropDraft}
-                onChange={setCropDraft}
+                onChange={changeCrop}
                 onDone={() => finishCrop(true)}
                 onCancel={() => finishCrop(false)}
                 onBarRoom={setCropRoom}
@@ -1198,16 +1227,16 @@ export function EditView({
           <div className={styles.stageBar} role="group" aria-label="View">
             <div className={styles.toolGroup}>
               <ZoomField
-                zoom={view ? view.zoom * workingScale : 1}
+                zoom={view && canEdit ? view.zoom * workingScale : 1}
                 onZoom={(next) => engine?.setZoom(next / workingScale)}
                 isDisabled={!canEdit}
-                hint={view?.isFit ? 'Zoom: the whole photo fits. Type a level from 10 to 400% and press Enter' : "Zoom, of the photo's full size. Type a level from 10 to 400% and press Enter"}
+                hint={!canEdit || view?.isFit ? 'Zoom: the whole photo fits. Type a level from 10 to 400% and press Enter' : "Zoom, of the photo's full size. Type a level from 10 to 400% and press Enter"}
                 data-testid="zoom-readout"
               />
               <button
                 type="button"
                 className={styles.toolButton}
-                aria-pressed={view?.isFit ?? true}
+                aria-pressed={canEdit ? view?.isFit ?? true : true}
                 title="Fit the whole photo in the window"
                 onClick={() => engine?.fit()}
                 disabled={!canEdit}
@@ -1217,7 +1246,7 @@ export function EditView({
               <button
                 type="button"
                 className={styles.toolButton}
-                aria-pressed={!view?.isFit && zoomPercent === 100}
+                aria-pressed={canEdit && !view?.isFit && zoomPercent === 100}
                 title="Full size: one pixel of the photo to one pixel of the screen (100%)"
                 onClick={() => engine?.setZoom(1 / workingScale)}
                 disabled={!canEdit}

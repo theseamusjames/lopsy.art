@@ -251,6 +251,17 @@ export function straightenedCrop(rect: Rect | null, angleDeg: number, width: num
 }
 
 /**
+ * The size in pixels of a framed `width`×`height` image that `rect` (null:
+ * the whole) keeps once applied, the straighten's inscribed crop taken in
+ * as the engine's layout takes it.
+ */
+export function appliedCropSize(rect: Rect | null, angleDeg: number, width: number, height: number): { width: number; height: number } {
+  const applied = straightenedCrop(rect, angleDeg, width, height) ?? FULL_RECT;
+  const px = cropPixels(applied, width, height);
+  return { width: px.width, height: px.height };
+}
+
+/**
  * The inverse of a turn by `angleDeg` (clockwise on screen, y down), as the
  * column-major 3×3 `compositeLayerTransformAffine` takes.
  */

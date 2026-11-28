@@ -157,7 +157,7 @@ import {
   type EngineAdjustments,
   type Framing,
 } from './recipe-to-adjustments';
-import { cropPixels, inverseRotation, isFullCrop, rotatedBounds, straightenedCrop, toFramed } from './crop';
+import { appliedCropSize, cropPixels, inverseRotation, isFullCrop, rotatedBounds, straightenedCrop, toFramed, type Rect } from './crop';
 import { detailKey, detailValues, localContrastValues } from './detail-controls';
 import { finishKey, finishValues } from './finish-controls';
 import { renderCounts, type RenderKind } from './render-counts';
@@ -173,7 +173,7 @@ export { LOPSY_LAYER_MIME };
 import { areaLayerKey, areaLayerValues, areaValues, linearAreaLayerKey, linearAreaLayerValues, type AreaFrame } from './areas';
 import { developPathFor, developStages, type DevelopPath, type LegacyStages, type LinearStages } from './develop-stages';
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
-import { NO_INSETS, clampZoom, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
+import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
 import { decodeRawInWorkers, DecodeAbortedError, openRawFrame, RawPrepareError, RawRefusedError, type FrameSize } from './raw/raw-decode';
 import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
@@ -404,8 +404,14 @@ export interface DevelopEngine {
   setRecipe(recipe: Recipe): void;
   /** The size the image is shown and exported at: framed, then cropped. Null before a load. */
   imageSize(): Size | null;
-  /** The framed image before the crop. */
+  /** The framed image before the crop, in the pixels of the image loaded (the working one, or the full size). */
   fullImageSize(): Size | null;
+  /**
+   * The framed image before the crop in the photo's own pixels, whichever
+   * image is loaded: the Crop tool's units, so they hold when the full size
+   * replaces the working image. Null before a load.
+   */
+  ownFramedSize(): Size | null;
   /** `imageSize()` at full resolution: what a full-size export makes, whatever the working size. Null before a load. */
   fullResolutionSize(): Size | null;
   /**
@@ -413,6 +419,15 @@ export interface DevelopEngine {
    * view draws the crop over it); otherwise the document is the crop.
    */
   setCropEditing(isEditing: boolean): void;
+  /**
+   * The crop being drawn, normalized to the framed image as the Crop tool
+   * draws it: when it would, applied and fitted to the view, be shown at
+   * 50 % of the photo's own size or closer (`cropNeedsFullResolution`), the
+   * full size starts loading now, so it has usually come by the time the
+   * crop is applied. Only while the crop is edited; nothing for a photo
+   * already at full resolution.
+   */
+  prepareCrop(rect: Rect): void;
   /**
    * While a slider drags, the costly sharpening, noise reduction and local
    * contrast passes are left out (spec 6.10, "while dragging"), and come
@@ -499,7 +514,6 @@ const QUICK_VIEW_LONG_EDGE = 2048;
 const MIN_WORKING_EDGE = 2048;
 const MAX_WORKING_EDGE = 4096;
 /** Full resolution loads once the view shows the image at half its full size or closer. */
-const FULL_RESOLUTION_ZOOM = 0.5;
 const JPEG_MIME = 'image/jpeg';
 const PNG_MIME = 'image/png';
 /** The engine's colour space codes (exportPng16, buildIccProfile, setDevelopWorkingSpace's source). */
@@ -1100,6 +1114,9 @@ class PhotoEngine implements DevelopEngine {
       if (abort.signal.aborted || this.isDisposed) throw new DecodeAbortedError();
       if (!this.fullSize) this.fullSize = size;
       this.fullLoads.setOwn(this.fullSize);
+      // The canvas holds this photo before the caller hears it has loaded: the Edit view shows the canvas from then on,
+      // and must never show it with the last photo's frame, whenever the next animation frame comes.
+      if (this.isScreen && this.frameRequest !== null) this.renderFrameNow();
       return size;
     } finally {
       if (this.loadAbort === abort) this.loadAbort = null;
@@ -1734,6 +1751,18 @@ class PhotoEngine implements DevelopEngine {
     if (isResized || this.view.isFit) this.fit();
   }
 
+  prepareCrop(rect: Rect): void {
+    if (!this.isCropEditing || this.isFullResolution() || !this.loaded) return;
+    const own = this.ownFramedSize();
+    if (!own) return;
+    // The crop as layout() will apply it, in the photo's own pixels: one screen pixel to each at 100 %.
+    const crop = appliedCropSize(rect, this.appliedAngle, own.width, own.height);
+    if (!cropNeedsFullResolution(crop, this.cssSize)) return;
+    this.ensureFullResolution().catch((err: unknown) => {
+      if (!(err instanceof DecodeAbortedError)) console.warn('Photonamous: the full-size image could not be loaded', err);
+    });
+  }
+
   setCropEditing(isEditing: boolean): void {
     if (this.isCropEditing === isEditing) return;
     // The crop is edited on the held image, framed whole.
@@ -2204,6 +2233,11 @@ class PhotoEngine implements DevelopEngine {
     return framedSize(this.sourceSize.width, this.sourceSize.height, this.framing.rotate);
   }
 
+  ownFramedSize(): Size | null {
+    if (!this.sourceSize) return null;
+    return this.fullSize ? framedSize(this.fullSize.width, this.fullSize.height, this.framing.rotate) : this.fullImageSize();
+  }
+
   fullResolutionSize(): Size | null {
     const shown = this.imageSize();
     // The photo's own size, even where this GPU holds it smaller.
@@ -2228,7 +2262,21 @@ class PhotoEngine implements DevelopEngine {
 
   fit(): void {
     const image = this.imageSize();
-    this.setView(image ? fitView(image, this.cssSize, this.fitInsets) : { zoom: 1, panX: 0, panY: 0, isFit: true });
+    this.setView(image ? fitView(image, this.cssSize, this.fitInsets, this.fitLimit()) : { zoom: 1, panX: 0, panY: 0, isFit: true });
+  }
+
+  /**
+   * The largest zoom a fit takes: one screen pixel to each pixel of the
+   * largest image this photo will be held at (its own size, or what this GPU
+   * holds). 1 once that is loaded; more on the working image, so a small
+   * crop fits at its final size before the full size has come, and does not
+   * jump when it does.
+   */
+  private fitLimit(): number {
+    if (this.isFullResolution() || !this.fullSize || this.fullSize.width <= 0 || this.pixelScale <= 0) return 1;
+    const held = this.fullLoads.best();
+    if (!held) return 1;
+    return Math.max(1, held.width / this.fullSize.width / this.pixelScale);
   }
 
   setFitInsets(insets: Insets): void {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { Asset } from '@lopsy/photos-core/library/types';
 import {
   createDevelopEngine,
@@ -30,6 +30,13 @@ function reportOpenFailure(err: unknown, asset: Asset): void {
   track.error(openFailureFileError(describe(err), engineSentence, asset.format, asset.fileName));
 }
 
+/** The photo (id and content) a load is for: a Lopsy document saved again keeps its id and gets a new sha256. */
+function photoKey(asset: Asset): string {
+  return `${asset.id}|${asset.sha256}`;
+}
+
+const LOADING: EngineStatus = { kind: 'loading', progress: null };
+
 /** How long a lost WebGL context is waited for before the engine is made again on a new canvas. */
 const CONTEXT_RESTORE_MS = 3000;
 
@@ -51,7 +58,9 @@ export function usePhotoEngine(
   loadOriginal: (asset: Asset) => Promise<Blob>,
 ): { engine: DevelopEngine | null; status: EngineStatus; view: View | null; canvasKey: number } {
   const [engine, setEngine] = useState<DevelopEngine | null>(null);
-  const [status, setStatus] = useState<EngineStatus>({ kind: 'starting' });
+  // The status and the photo it is about: null for the engine's own (starting, or failing to start), which is any photo's.
+  const [statusFor, setStatusFor] = useState<{ readonly key: string | null; readonly status: EngineStatus }>({ key: null, status: { kind: 'starting' } });
+  const setStatus = useCallback((status: EngineStatus, key: string | null = null) => setStatusFor({ key, status }), []);
   const [view, setView] = useState<View | null>(null);
   /** A new value makes a new engine: after a lost GPU. */
   const [attempt, setAttempt] = useState(0);
@@ -141,7 +150,7 @@ export function usePhotoEngine(
       created?.dispose();
       setEngine(null);
     };
-  }, [canvasRef, attempt, canvasKey]);
+  }, [canvasRef, attempt, canvasKey, setStatus]);
 
   useEffect(() => {
     if (!engine) return;
@@ -149,7 +158,8 @@ export function usePhotoEngine(
     const isReload = isRecovering.current;
     isRecovering.current = false;
     const current = developSource(assetRef.current);
-    setStatus({ kind: 'loading', progress: null });
+    const key = photoKey(assetRef.current);
+    setStatus(LOADING, key);
     /** Set once the original is read: a failure after it is the file's, before it the storage's. */
     let isDecoding = false;
     loadOriginalRef
@@ -158,21 +168,21 @@ export function usePhotoEngine(
         if (isCancelled) return null;
         isDecoding = true;
         return engine.load(blob, current.format, (progress) => {
-          if (!isCancelled) setStatus({ kind: 'loading', progress });
+          if (!isCancelled) setStatus({ kind: 'loading', progress }, key);
         });
       })
       .then((size) => {
         if (isCancelled || !size) return;
-        setStatus({ kind: 'ready' });
+        setStatus({ kind: 'ready' }, key);
         if (isReload) showToast('The graphics processor was reset. The photo has been loaded again.');
       })
       .catch((err: unknown) => {
         if (isCancelled || err instanceof DecodeAbortedError) return;
-        setStatus({ kind: 'error', message: describe(err) });
+        setStatus({ kind: 'error', message: describe(err) }, key);
         // Once per photo opened here: a new engine after a lost GPU loads it again, and may fail again.
-        const key = `${current.id}|${current.sha256}`;
-        if (isDecoding && !reportedFailures.current.has(key)) {
-          reportedFailures.current.add(key);
+        const reported = photoKey(current);
+        if (isDecoding && !reportedFailures.current.has(reported)) {
+          reportedFailures.current.add(reported);
           reportOpenFailure(err, current);
         }
       });
@@ -180,7 +190,10 @@ export function usePhotoEngine(
       isCancelled = true;
     };
     // A Lopsy document saved again from Lopsy keeps its id and gets a new render, and a new sha256.
-  }, [engine, asset.id, asset.sha256]);
+  }, [engine, asset.id, asset.sha256, setStatus]);
 
+  // A photo other than the one the status is about is loading from the first render it is the asset: it never has the
+  // last photo's 'ready' for the moment before the effect above says 'loading'.
+  const status = statusFor.key === null || statusFor.key === photoKey(asset) ? statusFor.status : LOADING;
   return { engine, status, view, canvasKey };
 }

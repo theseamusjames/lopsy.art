@@ -440,9 +440,12 @@ the newer version made.
   a *working image* sized to the view (at most 4096 px on its long edge;
   a RAW file binned by a whole factor, so one less than twice that size
   opens at full size), so a large photo is editable quickly; zooming
-  to 50 % or closer loads the full resolution ("Loading full
-  resolution…"), and Edit in Lopsy and Done always render from it. While it loads, the version's stored preview shows
-  with "Loading…".
+  to 50 % or closer, or drawing a crop that will be shown so, loads the
+  full resolution ("Loading full resolution…"), and Edit in Lopsy and Done always render from it. While it loads, the version's stored preview shows
+  with "Loading…", and nothing of the photo shown before it: not its
+  picture, nor its histogram, pixel readout, before side, zoom or tools
+  (an open Crop is closed unapplied, as are Level and the white-balance
+  picker).
 - **A photo larger than the GPU's textures** (the Leica Q2's 8368 pixels
   where SwiftShader and some integrated GPUs stop at 8192): its full
   resolution is the largest size the GPU can edit, the long edge two
@@ -553,7 +556,8 @@ the newer version made.
   type in: a percentage from 10 to 400, with or without its sign, taken
   on Enter or on leaving the field (a level outside the range is held to
   it, and what is not a number puts the level back). Beside it, **Fit**
-  (⌘0) and **Full** (⌘1: one pixel of the photo to one pixel of the
+  (⌘0; never past 100 %, so a small crop fits at the same size before and
+  after its full resolution comes) and **Full** (⌘1: one pixel of the photo to one pixel of the
   screen). On the
   right, two icon buttons: **Before** (or
   hold `\`) and **Split** (before and after side by side, with a divider
@@ -732,7 +736,16 @@ the newer version made.
   anywhere on the photo, and clicking it sends them to the top or the
   bottom. The next crop on this device opens with them where they were
   put, in the same corner when the window is another size, and the photo
-  at its usual size.
+  at its usual size. The Left, Top, Width and Height fields are in the
+  photo's own pixels, whatever size it is being edited at: what the crop
+  is at full size (on a photo larger than the GPU, its own size, which a
+  tiled export makes; the reduced image it is edited at is not counted).
+  A crop small enough to be shown, once applied, at 50 % of its own size
+  or closer starts the full resolution loading while it is still being
+  drawn ("Loading full resolution…"), so applying it usually shows it
+  sharp at once; if it has not come yet, the crop shows at its final size
+  from the working image until it does. Cancel leaves the photo as it
+  was (a full resolution that has come stays).
 - **Mask** (its own panel, from the toolbar): linear masks (a gradient
   across the photo) and radial ones (an ellipse), up to eight. Each mask
   is a section, as the Edit panel's are: its name ("Mask 1" until it has
