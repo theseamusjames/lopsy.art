@@ -18,6 +18,8 @@ import type { CompareSize } from '../library/compare';
 
 /** `cull` is the view users know as Full screen: one photo filling the screen, where marking moves on. */
 export type ViewMode = 'grid' | 'single' | 'compare' | 'cull';
+/** The drawers a phone's library has in place of its side columns: the list of places, and the details. */
+export type MobilePanel = 'places' | 'details' | null;
 export type DialogName = 'import' | 'export' | 'delete' | 'help' | 'sync' | 'settings' | 'copy-edits' | 'new-version' | null;
 
 export interface EditTarget {
@@ -43,6 +45,8 @@ export interface UiState {
   /** How many photos the side-by-side view holds: two up, or four up. */
   readonly compareSize: CompareSize;
   readonly infoOpen: boolean;
+  /** The drawer open over the library on a phone (app/mobile.ts); closed until asked for. Wider windows ignore it. */
+  readonly mobilePanel: MobilePanel;
   readonly dialog: DialogName;
   readonly editing: EditTarget | null;
   /** What the Edit view's status bar shows: the photo's size and the size it is edited at; null while nothing is loaded. */
@@ -74,6 +78,7 @@ export interface UiState {
   setMode(mode: ViewMode): void;
   setCompareSize(size: CompareSize): void;
   toggleInfo(): void;
+  setMobilePanel(panel: MobilePanel): void;
   openDialog(dialog: DialogName): void;
   setEditing(target: EditTarget | null): void;
   setEditSizes(sizes: EditSizes | null): void;
@@ -111,6 +116,7 @@ export const useUi = create<UiState>()((set) => ({
   mode: 'grid',
   compareSize: 2,
   infoOpen: true,
+  mobilePanel: null,
   dialog: null,
   editing: null,
   editSizes: null,
@@ -139,7 +145,7 @@ export const useUi = create<UiState>()((set) => ({
       exportJob: null,
       pendingImport: null,
     }),
-  setCollection: (collection) => set({ collection, selection: EMPTY_SELECTION, mode: 'grid', facets: NO_FACETS }),
+  setCollection: (collection) => set({ collection, selection: EMPTY_SELECTION, mode: 'grid', facets: NO_FACETS, mobilePanel: null }),
   setSort: (sort) => set({ sort }),
   setText: (text) => set({ text }),
   setFacets: (facets) => set({ facets }),
@@ -156,9 +162,10 @@ export const useUi = create<UiState>()((set) => ({
   setMode: (mode) => set({ mode }),
   setCompareSize: (compareSize) => set({ compareSize }),
   toggleInfo: () => set((s) => ({ infoOpen: !s.infoOpen })),
+  setMobilePanel: (mobilePanel) => set({ mobilePanel }),
   openDialog: (dialog) => set({ dialog }),
   setEditSizes: (editSizes) => set({ editSizes }),
-  setEditing: (editing) => set(editing ? { editing } : { editing, editSizes: null }),
+  setEditing: (editing) => set(editing ? { editing, mobilePanel: null } : { editing, editSizes: null }),
   setGridColumns: (gridColumns) => set({ gridColumns }),
   setPendingImport: (pendingImport) => set({ pendingImport, dialog: pendingImport ? 'import' : null }),
   setImportJob: (importJob) => set({ importJob }),

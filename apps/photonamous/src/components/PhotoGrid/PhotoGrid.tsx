@@ -270,6 +270,7 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
           openMenu(tile, onTile ? { x: e.clientX, y: e.clientY } : null);
         }}
         role="grid"
+        data-single-selection={selection.ids.size === 1}
         aria-label="Photos"
         aria-rowcount={geometry.rowCount}
         aria-colcount={geometry.columns}

@@ -3,6 +3,7 @@ import { getBackend } from './app/backend-registry';
 import { ConnectCancelled, type ConnectOptions, type ReconnectOffer, type StorageChoice } from './app/backend';
 import { useUi } from './app/store';
 import { dialogCovers, useInert } from './app/use-inert';
+import { useIsMobile } from './app/mobile';
 import { LibraryBusyError } from '@lopsy/photos-core/library/lock';
 import { Toasts } from './components/Toasts/Toasts';
 import { isReceivePage, startReceiving } from './app/lopsy-handoff';
@@ -27,6 +28,8 @@ export function App() {
   // A dialog opened from the header while editing covers the Edit view as it covers the library.
   const editFrame = useRef<HTMLDivElement>(null);
   useInert(editFrame, useUi((s) => dialogCovers(s.dialog)));
+  // A phone has no status bar: the screen's foot is the gallery's size bar, or the Edit view's menu.
+  const isMobile = useIsMobile();
   const [offer, setOffer] = useState<ReconnectOffer | null>(null);
   const [busyKind, setBusyKind] = useState<StorageChoice | null>(null);
 
@@ -113,7 +116,7 @@ export function App() {
           </div>
         )}
       </div>
-      {!isFullScreen && <AppStatusBar />}
+      {!isFullScreen && !isMobile && <AppStatusBar />}
       <Toasts />
     </div>
   );

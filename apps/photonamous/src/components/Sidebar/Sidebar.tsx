@@ -124,7 +124,11 @@ export function Sidebar() {
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') commit();
+        if (e.key === 'Enter') {
+          // The rest of the key press is not for whatever takes focus next: in a phone's drawer, which a new album closes, that is the button that opens it.
+          e.preventDefault();
+          commit();
+        }
         if (e.key === 'Escape') {
           e.stopPropagation();
           setEditing(null);

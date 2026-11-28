@@ -473,6 +473,8 @@ export function runCommand(id: CommandId, orderedIds: readonly AssetId[]): void 
     case 'back':
       return backOut();
     case 'toggle-info':
+      // On a phone the details are a drawer, closed until asked for.
+      if (isMobileNow()) return ui.setMobilePanel(ui.mobilePanel === 'details' ? null : 'details');
       return ui.toggleInfo();
     case 'select-all':
       return ui.setSelection(selectAll(orderedIds, ui.selection.focus));

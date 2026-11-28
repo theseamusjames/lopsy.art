@@ -33,3 +33,12 @@
   box-shadow: var(--shadow-lg);
   font-size: var(--font-size-md);
 }
+
+/* A phone (app/mobile.ts has the query): above the bars along the screen's foot (the gallery's two, the Edit view's menu). */
+@media (max-width: 760px), (max-height: 500px) {
+  .stack {
+    right: var(--space-3);
+    bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - var(--space-3) * 2);
+  }
+}

@@ -90,22 +90,35 @@
   }
 }
 
-/* Narrow windows and 200 % zoom (1.4.10): one column that scrolls, the grid a screen tall in it. */
-@media (max-width: 760px) {
-  .screen {
-    overflow-y: auto;
-  }
-
+/*
+ * A phone, and a window at 200 % zoom (1.4.10): the header and the photos.
+ * The side columns are drawers over them (app/mobile.ts has the query).
+ */
+@media (max-width: 760px), (max-height: 500px) {
   .layout,
   .layout[data-info='true'] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto max(320px, 85vh) auto;
     grid-template-areas:
       'header'
-      'sidebar'
-      'main'
-      'info';
-    height: auto;
-    min-height: 100%;
+      'main';
   }
+}
+
+/*
+ * A phone's two bars, pinned over the foot of the photos, which scroll
+ * under them (the grid leaves room, PhotoGrid.module.css): the edits,
+ * then the size and the ways of looking.
+ */
+.foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-panels);
+  display: flex;
+  flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom, 0);
+  background: var(--color-bg-secondary);
+  border-top: 1px solid var(--color-border);
+  box-shadow: 0 -4px 12px rgb(0 0 0 / 35%);
 }

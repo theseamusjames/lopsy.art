@@ -215,8 +215,9 @@ test('the selected version has a box; chips show the others, select them by thei
 
 test('at a narrow width the version chips scroll on their own and never cover Drop', async ({ page }) => {
   test.setTimeout(240_000);
-  await page.setViewportSize({ width: 480, height: 900 });
   const view = await openPhotoInSingleView(page, 'narrow.jpg');
+  // Narrowed once the photo is open: the way there uses the sidebar, which a window this narrow keeps in a drawer.
+  await page.setViewportSize({ width: 480, height: 900 });
   for (const name of ['Warm evening light', 'Cool morning light', 'Black and white']) await addVersion(page, name);
   const strip = view.getByRole('group', { name: 'Versions' });
   // The newest is the selected one, in the box; the other three are chips.
