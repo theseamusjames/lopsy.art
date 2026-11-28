@@ -23,7 +23,7 @@
   cursor: pointer;
 }
 
-.step:hover:not(:disabled) {
+.step:hover:not(:disabled):not([data-replaced]) {
   background: var(--color-bg-hover);
   color: var(--color-text-primary);
 }
@@ -52,6 +52,12 @@
 .step[data-undone] {
   color: var(--ph-text-muted);
   font-style: italic;
+}
+
+/* Undone, and replaced by later edits: listed, but not a step to go to. */
+.step[data-replaced] {
+  text-decoration: line-through;
+  cursor: default;
 }
 
 .step:focus-visible {

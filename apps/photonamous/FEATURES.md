@@ -516,7 +516,11 @@ the newer version made.
   than a step in 8 bits on average, with no seam.
 - **Left column**: **Presets** (apply one, delete one, or **Save
   preset…** from this edit, choosing its groups), **Versions** (switch, rename, **New
-  version**) and **History** (every step; clicking one goes back to it).
+  version**) and **History** (every step; clicking one goes back to it,
+  or forward to an undone one). Nothing is deleted from History: after
+  going back and editing again, the steps the new edits replaced stay
+  listed, struck through and named "replaced by later edits", and are not
+  steps to go to.
   The button beside Back folds the column into a strip of three icons,
   one for each; an icon opens the column again with its section unfolded.
   A **filmstrip** of the photos around this one

@@ -18,22 +18,48 @@ function isOwn(step: HistoryStep): boolean {
   return step.own !== false;
 }
 
+const NO_MOVES: HistoryMoves = { undo: 0, redo: 0 };
+
 /**
- * How many undos, then redos, bring the edit to step `targetId` (or to the
- * original with ORIGINAL_STEP_ID): undo every own active step after it,
- * redo every own undone step up to it.
+ * How many redos bring back the undone step at `index`, or 0 when redo
+ * cannot reach it. The library says so itself (`redoSteps`); a history
+ * that does not (it marks no next redo) is a plain line, where redo brings
+ * back the undone steps after the newest active one, oldest first.
+ */
+function redosTo(history: readonly HistoryStep[], index: number): number {
+  const target = history[index];
+  if (!target || target.active || !isOwn(target)) return 0;
+  if (history.some((s) => s.nextRedo !== undefined)) return target.redoSteps ?? 0;
+  let lastActive = -1;
+  history.forEach((step, i) => {
+    if (step.active) lastActive = i;
+  });
+  if (index < lastActive) return 0;
+  return history.slice(lastActive + 1, index + 1).filter((s) => !s.active && isOwn(s)).length;
+}
+
+/**
+ * How many undos, or redos, bring the edit to step `targetId` (or to the
+ * original with ORIGINAL_STEP_ID). To an active step: undo every own
+ * active step after it. To an undone one: redo up to it, where redo can
+ * still reach it. A step undone before a later edit was made cannot be
+ * gone to (`canGoTo`): redo would bring back other steps in its place.
  */
 export function movesTo(history: readonly HistoryStep[], targetId: string): HistoryMoves {
   const index = targetId === ORIGINAL_STEP_ID ? -1 : history.findIndex((s) => s.id === targetId);
-  if (targetId !== ORIGINAL_STEP_ID && index < 0) return { undo: 0, redo: 0 };
-  let undo = 0;
-  let redo = 0;
-  history.forEach((step, i) => {
-    if (!isOwn(step)) return;
-    if (i > index && step.active) undo++;
-    if (i <= index && !step.active) redo++;
-  });
-  return { undo, redo };
+  if (targetId !== ORIGINAL_STEP_ID && index < 0) return NO_MOVES;
+  const target = history[index];
+  if (target && !target.active) return { undo: 0, redo: redosTo(history, index) };
+  return { undo: history.filter((step, i) => i > index && step.active && isOwn(step)).length, redo: 0 };
+}
+
+/** Whether clicking the step can bring the edit to it: every active step and the original, and an undone step redo can reach. */
+export function canGoTo(history: readonly HistoryStep[], targetId: string): boolean {
+  if (targetId === ORIGINAL_STEP_ID) return true;
+  const index = history.findIndex((s) => s.id === targetId);
+  const target = history[index];
+  if (!target) return false;
+  return target.active || redosTo(history, index) > 0;
 }
 
 /** The step the edit stands at: the newest active one, or ORIGINAL_STEP_ID. */

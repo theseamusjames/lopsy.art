@@ -292,6 +292,12 @@ export interface HistoryStep {
   readonly nextUndo?: boolean;
   /** The step `redo()` would redo now. */
   readonly nextRedo?: boolean;
+  /**
+   * How many `redo()` calls bring this undone step back: 1 for the step
+   * `redo()` would redo now. Absent on an active step, and on an undone
+   * one redo cannot reach (an edit made since its undo ended its chain).
+   */
+  readonly redoSteps?: number;
 }
 
 /** A new asset: its facts plus optional starting marks. */

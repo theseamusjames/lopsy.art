@@ -452,6 +452,50 @@ describe('undo and redo', () => {
     ]);
   });
 
+  it('says how many redos reach each undone step, and none for a step later edits replaced', async () => {
+    const t = new Clock(1_000);
+    const s = await open(new TestAdapter(), new MemoryLocalStore(), { now: t.now });
+    const { versionId } = s.addAsset(photo(1));
+    const recipe = () => s.getView().versions.get(versionId)?.recipe;
+    const listed = () => s.history(versionId).map((h) => [h.label, h.active, h.redoSteps ?? null]);
+    s.editRecipe(versionId, { 'tone.exposure': 1 }, 'Exposure');
+    s.editRecipe(versionId, { 'tone.contrast': 10 }, 'Contrast');
+    // Back to the original, then three new edits: the first two steps are replaced.
+    s.undo(versionId);
+    s.undo(versionId);
+    expect(listed()).toEqual([
+      ['Exposure', false, 1],
+      ['Contrast', false, 2],
+    ]);
+    s.editRecipe(versionId, { 'color.saturation': -50 }, 'Saturation');
+    s.editRecipe(versionId, { 'tone.exposure': 2 }, 'Exposure again');
+    s.editRecipe(versionId, { 'tone.exposure': 3 }, 'Exposure once more');
+    expect(listed()).toEqual([
+      ['Exposure', false, null],
+      ['Contrast', false, null],
+      ['Saturation', true, null],
+      ['Exposure again', true, null],
+      ['Exposure once more', true, null],
+    ]);
+    // Going back to Saturation is two undos; the replaced steps stay out of redo's reach.
+    s.undo(versionId);
+    s.undo(versionId);
+    expect(recipe()?.tone.exposure).toBe(0);
+    expect(recipe()?.color.saturation).toBe(-50);
+    expect(listed()).toEqual([
+      ['Exposure', false, null],
+      ['Contrast', false, null],
+      ['Saturation', true, null],
+      ['Exposure again', false, 1],
+      ['Exposure once more', false, 2],
+    ]);
+    // Redo brings back the steps just undone, never the replaced ones.
+    expect(s.redo(versionId)).toBe(true);
+    expect(recipe()?.tone.exposure).toBe(2);
+    expect(recipe()?.tone.contrast).toBe(0);
+    expect(listed().map((row) => row[2])).toEqual([null, null, null, null, 1]);
+  });
+
   it('undoes a whole-recipe replacement and syncs undo to other devices', async () => {
     const adapter = new TestAdapter();
     const a = await open(adapter);
