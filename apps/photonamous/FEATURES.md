@@ -13,7 +13,11 @@ is `docs/photonamous-spec.md`; running and setup are in
   Your cloud storage. Completely free.", **Try it now**, and links to
   Privacy and Terms, with GitHub's mark at the right linking to the
   source. On a window under 860 px wide
-  the film sits above the rest and the page scrolls.
+  the film sits above the rest, and the page scrolls when the two do not
+  fit. When the window is taller than the two, nothing is left empty at
+  its foot: the film grows first, up to a square, and any room left goes
+  evenly above and below the wordmark and buttons, with the links at the
+  foot of the window.
 - **Try it now** opens **How it works**: three steps side by side, each
   with a drawing. Step 1, Connect with Google: Photonamous has access
   only to the one folder it creates in the visitor's Drive. Step 2,
