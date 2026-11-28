@@ -62,11 +62,20 @@
   box-shadow: var(--shadow-sm);
 }
 
+/*
+ * Where the picture will be, in its shape: the frame is square, so a wide
+ * picture fills its width and a tall one its height, as the image does.
+ */
 .placeholder {
-  width: 80%;
-  height: 60%;
+  width: 100%;
+  aspect-ratio: var(--picture-shape, 4 / 3);
   border-radius: 2px;
   background: var(--color-bg-tertiary);
+}
+
+.placeholder[data-tall='true'] {
+  width: auto;
+  height: 100%;
 }
 
 .tile[data-aside='true'] .frame {

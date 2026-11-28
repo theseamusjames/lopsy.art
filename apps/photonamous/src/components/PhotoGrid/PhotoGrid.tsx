@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { AssetId } from '@lopsy/photos-core/library/types';
+import { setThumbnailView } from '../../app/preview-cache';
 import { useUi } from '../../app/store';
 import { anchorScroll, gridGeometry, renderedRows, scrollToReveal, visibleRange, type GridGeometry } from '../../library/grid-window';
 import { gridKeyAction, rowsPerPage } from '../../library/grid-keys';
@@ -29,10 +30,16 @@ function isTile(el: EventTarget | null): el is HTMLElement {
   return el instanceof HTMLElement && el.getAttribute('role') === 'gridcell';
 }
 
+/** Rows drawn above and below the view: what a scroll shows next is already there, with its thumbnail asked for. */
+const MARGIN_ROWS = 3;
+
 /**
- * The virtualized grid: only the rows in view are in the DOM, plus the row
- * of the focused photo. One tab stop (the focused tile); the arrows are the
- * shortcut registry's, the other grid keys are handled here.
+ * The virtualized grid: only the rows in view and a margin around it are
+ * in the DOM, plus the row of the focused photo. Their tiles ask for
+ * thumbnails, nearest the view first (app/preview-cache.ts); the focused
+ * photo's row, kept wherever it is, asks for none. One tab stop (the
+ * focused tile); the arrows are the shortcut registry's, the other grid
+ * keys are handled here.
  */
 export function PhotoGrid({ orderedIds }: PhotoGridProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -148,13 +155,20 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
     [setSelection, setMode],
   );
 
-  const range = visibleRange(geometry, orderedIds.length, scrollTop - PADDING, size.height, 3);
+  const range = visibleRange(geometry, orderedIds.length, scrollTop - PADDING, size.height, MARGIN_ROWS);
   const inView = visibleRange(geometry, orderedIds.length, scrollTop - PADDING, size.height, 0);
   const tabStop = orderedIds[focusIndex >= 0 ? focusIndex : Math.min(inView.startIndex, orderedIds.length - 1)] ?? null;
   const rows = renderedRows(geometry, range, focusIndex).map((row) => ({
     row,
+    inMargin: row >= range.firstRow && row <= range.lastRow,
     ids: orderedIds.slice(row * geometry.columns, (row + 1) * geometry.columns) as AssetId[],
   }));
+
+  // Thumbnails are read nearest the view first: say where the view is, before the tiles drawn for it ask.
+  useLayoutEffect(() => {
+    setThumbnailView(inView.endIndex > inView.startIndex ? { first: inView.startIndex, last: inView.endIndex - 1 } : null);
+  }, [inView.startIndex, inView.endIndex]);
+  useEffect(() => () => setThumbnailView(null), []);
 
   // Whether keyboard focus belongs in the grid: it went to a tile, and the user has not gone elsewhere since.
   const focusWithin = useRef(false);
@@ -273,7 +287,7 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
             } as React.CSSProperties
           }
         >
-          {rows.map(({ row, ids }) => (
+          {rows.map(({ row, inMargin, ids }) => (
             <div
               key={row}
               className={styles.row}
@@ -286,6 +300,8 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
                   key={id}
                   assetId={id}
                   column={column + 1}
+                  index={row * geometry.columns + column}
+                  loads={inMargin}
                   selected={selection.ids.has(id)}
                   focused={selection.focus === id}
                   tabbable={tabStop === id}

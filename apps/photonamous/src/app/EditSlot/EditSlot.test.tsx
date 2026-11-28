@@ -22,7 +22,12 @@ vi.mock('../../edit/EditView/EditView', () => ({
   },
 }));
 vi.mock('../lopsy-handoff', () => ({ openInLopsy: vi.fn(), lopsyRefusalHere: vi.fn(() => null) }));
-vi.mock('../preview-cache', () => ({ peekPreviewUrl: () => undefined, loadPreviewUrl: () => new Promise<string>(() => undefined) }));
+// Previews never arrive here: the tests are about what opens, not what it looks like.
+vi.mock('../preview-cache', () => ({
+  peekPreviewUrl: () => undefined,
+  loadPreviewUrl: () => new Promise<string>(() => undefined),
+  requestPreviewUrl: () => ({ promise: new Promise<string>(() => undefined), release: () => undefined }),
+}));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

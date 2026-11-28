@@ -912,3 +912,26 @@ only if `session.stateRef.current` is still that same object. Move
 handlers mutate the state in place; only down, up and the smooth itself
 replace it. A move handler, or a refactor of the session, that replaces
 or copies the state on each move disables hold-to-smooth with no error.
+
+## Photonamous e2e: a large library without importing it, and counting reads
+
+A spec that needs hundreds of photos seeds them rather than import them
+through the page (`library-place.spec.ts` imports 120 and that is already
+most of its time):
+`apps/photonamous/e2e/seeded-drive.ts` runs photos-core's `openLibrary`
+in the Playwright process, on a `GoogleDriveAdapter` whose `fetch` is the
+fake Drive's, and adds assets whose previews are small JPEGs drawn in the
+page (never a RAW). The page then signs in as a second device. A thousand
+photos take about two seconds. The previews carry `recipeHash(DEFAULT_RECIPE)`
+and `PIPELINE_VERSION`, or the app would try to render them again from
+originals that are not photos.
+
+To see what the page reads, add a route after `routeFakeDrive` on the same
+target (the newest route runs first) and end it with `route.fallback()`:
+`watchThumbnailReads` there records each thumbnail's `alt=media` GET and
+can delay or hold it. Two facts that shape any such count: the Drive
+adapter paces itself to ten requests a second in first-come order
+(`TokenBucket` in `drive-adapter.ts`), so a request handed to it cannot be
+overtaken or usefully cancelled; and a fresh Playwright context has an
+empty device cache, so every preview is a network read, while a reload in
+the same context reads none.

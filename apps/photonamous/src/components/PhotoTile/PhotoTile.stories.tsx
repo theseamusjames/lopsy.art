@@ -10,7 +10,9 @@ const meta: Meta<typeof PhotoTile> = {
 export default meta;
 type Story = StoryObj<typeof PhotoTile>;
 
-const [first, second] = fakeAssetIds(2);
+const [first, second, third] = fakeAssetIds(3);
 
-export const Default: Story = { args: { assetId: first ?? '', column: 1, selected: false, focused: false, tabbable: false, onPick: () => undefined, onOpen: () => undefined } };
-export const Selected: Story = { args: { assetId: second ?? '', column: 2, selected: true, focused: true, tabbable: true, onPick: () => undefined, onOpen: () => undefined } };
+export const Default: Story = { args: { assetId: first ?? '', column: 1, index: 0, loads: true, selected: false, focused: false, tabbable: false, onPick: () => undefined, onOpen: () => undefined } };
+export const Selected: Story = { args: { assetId: second ?? '', column: 2, index: 1, loads: true, selected: true, focused: true, tabbable: true, onPick: () => undefined, onOpen: () => undefined } };
+/** A tile kept in the page far from the view asks for no thumbnail: the placeholder, in the picture's shape. */
+export const Waiting: Story = { args: { assetId: third ?? '', column: 3, index: 2, loads: false, selected: false, focused: false, tabbable: false, onPick: () => undefined, onOpen: () => undefined } };

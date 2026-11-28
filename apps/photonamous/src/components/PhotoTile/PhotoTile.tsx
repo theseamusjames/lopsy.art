@@ -23,6 +23,10 @@ interface PhotoTileProps {
   assetId: AssetId;
   /** The tile's column in its row, from 1. */
   column: number;
+  /** The tile's place among the grid's items, from 0: its thumbnail's turn goes by how near that is to the view. */
+  index: number;
+  /** False for a tile kept in the page far from the view (the focused photo's row): it shows a thumbnail already here but reads none. */
+  loads: boolean;
   selected: boolean;
   focused: boolean;
   /** The grid's one tab stop: the focused photo, else the first in view. Its badges are reachable with Tab too. */
@@ -31,11 +35,22 @@ interface PhotoTileProps {
   onOpen: (id: AssetId) => void;
 }
 
+/**
+ * The shape of the picture a tile is waiting for, as CSS's aspect-ratio:
+ * the thumbnail's own (it follows the crop), else the photo's, else 4:3.
+ * The placeholder takes it, so nothing moves when the picture arrives.
+ */
+function pictureShape(thumb: { width: number; height: number } | null, asset: { width: number | null; height: number | null }): { ratio: string; tall: boolean } {
+  const width = thumb?.width || asset.width || 4;
+  const height = thumb?.height || asset.height || 3;
+  return { ratio: `${width} / ${height}`, tall: height > width };
+}
+
 function stars(n: number): string {
   return `${n} star${n === 1 ? '' : 's'}`;
 }
 
-export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, selected, focused, tabbable, onPick, onOpen }: PhotoTileProps) {
+export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, index, loads, selected, focused, tabbable, onPick, onOpen }: PhotoTileProps) {
   const { assetId, versionId: ownVersionId } = parseItem(itemId);
   const view = useLibraryView();
   const counts = useVersionCounts();
@@ -48,7 +63,7 @@ export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, sele
   const inSetAsideList = useUi((s) => s.collection.kind === 'set-aside');
   const asset = view.assets.get(assetId);
   const version = asset ? view.versions.get(ownVersionId ?? asset.primaryVersionId) : undefined;
-  const url = usePreviewUrl(version?.thumb ?? null, 'thumb');
+  const url = usePreviewUrl(version?.thumb ?? null, 'thumb', { position: index, load: loads });
   const updating = useAwaitsPreviews(version);
   if (!asset || !version) return null;
   const isVersionTile = ownVersionId !== null;
@@ -59,6 +74,7 @@ export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, sele
   const problem = asset.originalStatus !== undefined && asset.originalStatus !== 'ok' ? ORIGINAL_STATUS_WORDS[asset.originalStatus] : null;
   const labelWords = asset.label ? `${LABEL_NAMES[asset.label]} label` : null;
   const inner = tabbable ? 0 : -1;
+  const shape = pictureShape(version.thumb, asset);
 
   // What a screen reader says when the tile gets focus. It reads the tile's visible text in the order it is drawn (the
   // picture's name, the label, the stars, then each badge as its button names it), so what is heard and what speech
@@ -112,7 +128,7 @@ export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, sele
         {url ? (
           <img className={styles.image} src={url} alt={asset.title || asset.fileName} draggable={false} decoding="async" />
         ) : (
-          <div className={styles.placeholder} />
+          <div className={styles.placeholder} data-tall={shape.tall} style={{ '--picture-shape': shape.ratio } as React.CSSProperties} />
         )}
         {updating && (
           <span className={styles.updating} role="img" aria-label="Updating" title="Updating this picture to show its edits">

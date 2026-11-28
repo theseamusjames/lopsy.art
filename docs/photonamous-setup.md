@@ -381,6 +381,11 @@ cd apps/lopsy-web && npx playwright test e2e/photos-handoff.spec.ts --project=ch
 ```
 
 No test talks to Google: the Drive tests use photos-core's fake Drive.
+A spec that needs a large library does not import it through the page:
+`apps/photonamous/e2e/seeded-drive.ts` writes one into the fake Drive with
+photos-core's own library session, a thousand photos in about two
+seconds, and can watch, slow and hold the page's thumbnail reads
+(`e2e/library-lazy.drive.spec.ts`).
 
 **Renderers.** The app runs the engine's wgpu build (WebGPU) where the
 browser offers WebGPU and its WebGL build otherwise
