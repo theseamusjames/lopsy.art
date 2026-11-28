@@ -121,14 +121,46 @@
   border: 0;
 }
 
-@media (max-width: 760px) {
-  .header {
-    flex-wrap: wrap;
-    height: auto;
-    padding: var(--space-2) var(--space-3);
-  }
+/*
+ * A phone (app/mobile.ts): one line at the header's height, since the Edit
+ * view is laid under it. The saving state's words give way first.
+ */
+.header[data-mobile] {
+  gap: var(--space-2);
+  padding: 0 var(--space-1) 0 var(--space-3);
+}
 
-  .actions {
-    flex-wrap: wrap;
-  }
+.header[data-mobile] .actions {
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.header[data-mobile] .sync {
+  height: 44px;
+  min-width: 44px;
+  justify-content: center;
+}
+
+.header[data-mobile] .syncText {
+  max-width: 96px;
+}
+
+/* With Reload or Reconnect in the row there is no room for the words: the icon says the state, and the words stay the button's name. */
+.header[data-mobile][data-crowded] .syncText {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The saving panel opens across the window, under the header, not from its button's corner. */
+.header[data-mobile] .anchor > [role='dialog'] {
+  position: fixed;
+  top: calc(var(--ph-header-height) + var(--space-1));
+  left: var(--space-2);
+  right: var(--space-2);
+  max-height: calc(100% - var(--ph-header-height) - var(--space-4));
+  overflow-y: auto;
 }

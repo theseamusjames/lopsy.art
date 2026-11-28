@@ -1,0 +1,19 @@
+.anchor {
+  position: relative;
+}
+
+/* 44 px: a finger's target, in a header that is 48 px tall. */
+.anchor .trigger {
+  width: 44px;
+  height: 44px;
+}
+
+.popup {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: var(--z-popover);
+  width: min(300px, calc(100vw - var(--space-4)));
+  max-height: calc(100vh - var(--ph-header-height) - var(--space-4));
+  overflow-y: auto;
+}

@@ -17,6 +17,7 @@ import { findPreset } from '@lopsy/photos-core/library/presets';
 import { DEFAULT_RECIPE, isDefaultRecipe } from '@lopsy/photos-core/library/recipe';
 import { isNewerPipeline } from '@lopsy/photos-core/library/pipeline';
 import { asGroupIds, pasteRecipeValues, pickRecipeValues } from '../library/recipe-copy';
+import { isMobileNow } from './mobile';
 import { EMPTY_SELECTION, moveFocus, nextAfterRemoval, orderedSelection, selectAll, selectOne, targetIds } from '../library/selection';
 
 function session(): LibrarySession {
@@ -488,6 +489,8 @@ export function runCommand(id: CommandId, orderedIds: readonly AssetId[]): void 
     case 'paste-edits':
       return pasteEdits();
     case 'help':
+      // A phone has no shortcut list (its header has no button for one).
+      if (isMobileNow()) return;
       return ui.openDialog(ui.dialog === 'help' ? null : 'help');
     default:
       return;

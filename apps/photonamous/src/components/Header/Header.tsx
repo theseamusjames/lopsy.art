@@ -9,9 +9,11 @@ import { Cloud02Check } from '../../icons/Cloud02Check';
 import { Cloud02Off } from '../../icons/Cloud02Off';
 import { useUi } from '../../app/store';
 import { clearPreviewCache } from '../../app/preview-cache';
+import { useIsMobile } from '../../app/mobile';
 import { Button } from '../Button/Button';
 import { IconButton } from '../IconButton/IconButton';
 import { ImportButton } from '../ImportButton/ImportButton';
+import { HeaderMenu } from '../HeaderMenu/HeaderMenu';
 import { Popover } from '../Popover/Popover';
 import { SyncPanel } from '../SyncPanel/SyncPanel';
 import { ShortcutHelp } from '../ShortcutHelp/ShortcutHelp';
@@ -34,6 +36,12 @@ export function Header() {
   const closePopover = useCallback(() => openDialog(null), [openDialog]);
   const syncButton = useRef<HTMLButtonElement>(null);
   const helpAnchor = useRef<HTMLDivElement>(null);
+  const isMobile = useIsMobile();
+
+  // A phone has no shortcut list: one left open as the window became a phone's closes.
+  useEffect(() => {
+    if (isMobile && dialog === 'help') openDialog(null);
+  }, [isMobile, dialog, openDialog]);
 
   // A popover closed with focus inside it (Escape, or its content went away): focus goes back to its button.
   const lastDialog = useRef(dialog);
@@ -74,6 +82,80 @@ export function Header() {
     }
   };
 
+  const isLockLost = status.state === 'error' && status.error === LOCK_LOST_MESSAGE;
+  const needsReconnect = status.state === 'paused' || signIn !== 'ok';
+  const isDrive = connection.session.adapter.kind === 'google-drive';
+
+  const syncControl = (
+    <div className={styles.anchor}>
+      <button
+        ref={syncButton}
+        type="button"
+        className={styles.sync}
+        data-state={status.state}
+        onClick={() => openDialog(dialog === 'sync' ? null : 'sync')}
+        aria-haspopup="dialog"
+        aria-expanded={dialog === 'sync'}
+        title={describeSync(status)}
+      >
+        {icon}
+        <span className={styles.syncText}>
+          {status.state === 'idle' && status.pendingOps === 0 ? 'Saved' : describeSync(status).split(' — ')[0]}
+        </span>
+      </button>
+      {dialog === 'sync' && (
+        <Popover onClose={closePopover} label="Saving and storage">
+          <SyncPanel />
+        </Popover>
+      )}
+    </div>
+  );
+
+  /* The one place sign-in is always offered: everything waiting for it carries on after one press, wherever it is pressed. */
+  const signInStatus = (
+    <p className={styles.visuallyHidden} role="status">
+      {signInWords(signIn)}
+    </p>
+  );
+
+  // A phone: the wordmark, the saving state, and one button for everything else. The header stays one line, since the Edit view is laid under it.
+  if (isMobile) {
+    return (
+      <header className={styles.header} data-mobile data-crowded={isLockLost || needsReconnect || undefined}>
+        <div className={styles.identity}>
+          <Wordmark size="header" />
+        </div>
+
+        <div className={styles.actions}>
+          {syncControl}
+          {isLockLost && (
+            <span className={styles.lost} role="alert">
+              <TriangleAlert size={14} className={styles.lostIcon} />
+              <span className={styles.visuallyHidden}>Opened in another tab</span>
+              <Button size="sm" variant="primary" title="Opened in another tab: reload to work here" onClick={() => location.reload()}>
+                Reload
+              </Button>
+            </span>
+          )}
+          {signInStatus}
+          {needsReconnect && (
+            <Button size="sm" variant="primary" aria-disabled={reconnecting} title={signInWords(signIn) || undefined} onClick={reconnect}>
+              Reconnect
+            </Button>
+          )}
+          <HeaderMenu
+            exportCount={exportCount}
+            where={where}
+            isLeaving={leaving}
+            onExport={() => openDialog('export')}
+            onSettings={() => openDialog('settings')}
+            onCloseLibrary={() => void signOut()}
+          />
+        </div>
+      </header>
+    );
+  }
+
   return (
     <header className={styles.header}>
       <div className={styles.identity}>
@@ -84,30 +166,9 @@ export function Header() {
       </div>
 
       <div className={styles.actions}>
-        <div className={styles.anchor}>
-          <button
-            ref={syncButton}
-            type="button"
-            className={styles.sync}
-            data-state={status.state}
-            onClick={() => openDialog(dialog === 'sync' ? null : 'sync')}
-            aria-haspopup="dialog"
-            aria-expanded={dialog === 'sync'}
-            title={describeSync(status)}
-          >
-            {icon}
-            <span className={styles.syncText}>
-              {status.state === 'idle' && status.pendingOps === 0 ? 'Saved' : describeSync(status).split(' — ')[0]}
-            </span>
-          </button>
-          {dialog === 'sync' && (
-            <Popover onClose={closePopover} label="Saving and storage">
-              <SyncPanel />
-            </Popover>
-          )}
-        </div>
+        {syncControl}
 
-        {status.state === 'error' && status.error === LOCK_LOST_MESSAGE && (
+        {isLockLost && (
           <span className={styles.lost} role="alert">
             <TriangleAlert size={14} className={styles.lostIcon} />
             Opened in another tab
@@ -116,13 +177,10 @@ export function Header() {
             </Button>
           </span>
         )}
-        {/* The one place sign-in is always offered: everything waiting for it carries on after one press, wherever it is pressed. */}
-        <p className={styles.visuallyHidden} role="status">
-          {signInWords(signIn)}
-        </p>
-        {(status.state === 'paused' || signIn !== 'ok') && (
+        {signInStatus}
+        {needsReconnect && (
           <Button variant="primary" aria-disabled={reconnecting} title={signInWords(signIn) || undefined} onClick={reconnect}>
-            {connection.session.adapter.kind === 'google-drive' ? 'Reconnect Google Drive' : 'Reconnect'}
+            {isDrive ? 'Reconnect Google Drive' : 'Reconnect'}
           </Button>
         )}
         <ImportButton />
