@@ -2,8 +2,9 @@
 //! Rec. 2020 to rendered linear Rec. 2020. First tone on scene data
 //! (`lopsy_core::scene_tone`: the photo's and the areas' exposure, white
 //! balance, Contrast, Highlights, Shadows, Whites and Blacks), then the RAW
-//! develop settings' saturation, highlight desaturation and base curve
-//! (`lopsy_core::tone`). It runs only with the working space: always on a
+//! develop settings' saturation, highlight desaturation and base curve, or
+//! the profile's film look in the curve's place (`lopsy_core::tone`,
+//! `lopsy_core::film_look`). It runs only with the working space: always on a
 //! RAW document, and on one that is not RAW when tone on scene data has
 //! something to do (there it has no profile part, so rendered equals scene
 //! apart from the sliders).
@@ -12,6 +13,8 @@ use lopsy_core::areas::{MAX_AREAS, STRIDE};
 use lopsy_core::scene_tone::{
     shader_tables, AreaTone, CONTRAST_STOPS, MIDDLE_GREY, MIN_SLOPE, TONE_FLOOR, WB_TEMPERATURE_STOPS, WB_TINT_STOPS,
 };
+use lopsy_core::film_look::{FilmLook, FULL_CHROMA, GREY_CHROMA, LIGHTNESS_PIVOT};
+use lopsy_core::look::oklab_matrices;
 use lopsy_core::tone::{curve_top, SHOULDER_HEADROOM};
 use lopsy_core::working_space::{conversion, luma, Gamut};
 
@@ -26,6 +29,37 @@ use crate::gpu::uniforms::{Mat3, Vec4Array};
 /// A row-major matrix as the shader's column-major `mat3x3`.
 pub(crate) fn mat3(m: [f32; 9]) -> Mat3 {
     Mat3([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]])
+}
+
+/// A film look's uniforms (`include/film_look.wgsl`), shared by the tone
+/// pass and the RAW develop pass: `on` is 0 without a look.
+pub(crate) struct LookUniforms {
+    pub on: i32,
+    pub lms_from_rgb: Mat3,
+    pub rgb_from_lms: Mat3,
+    pub lab_from_lms: Mat3,
+    pub lms_from_lab: Mat3,
+    pub shape: [f32; 4],
+    pub consts: [f32; 4],
+    pub table: Vec4Array<9>,
+}
+
+pub(crate) fn look_uniforms(look: Option<&FilmLook>) -> LookUniforms {
+    let m = oklab_matrices();
+    let (on, shape, table) = match look {
+        Some(l) => (1, [l.lightness_chroma[0], l.lightness_chroma[1], l.per_channel, 0.0], l.shader_table()),
+        None => (0, [0.0; 4], [0.0; lopsy_core::film_look::TABLE_FLOATS]),
+    };
+    LookUniforms {
+        on,
+        lms_from_rgb: mat3(m.lms_from_rgb),
+        rgb_from_lms: mat3(m.rgb_from_lms),
+        lab_from_lms: mat3(m.lab_from_lms),
+        lms_from_lab: mat3(m.lms_from_lab),
+        shape,
+        consts: [FULL_CHROMA, LIGHTNESS_PIVOT, GREY_CHROMA, 0.0],
+        table: Vec4Array::from_floats(&table),
+    }
 }
 
 /// Each area's layer's Whites and Blacks, by the area's index, for the
@@ -46,6 +80,7 @@ pub fn scene_is_active(engine: &EngineInner) -> bool {
 /// The tone shader's uniforms for `raw` (the profile's part; `None` for a
 /// photo that is not RAW) and the engine's tone on scene data.
 pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams {
+    let look = look_uniforms(raw.and_then(|s| s.settings.look.as_ref()));
     let (saturation, highlight_desat, curve, curve_size) = match raw {
         Some(state) => {
             let s = &state.settings;
@@ -87,6 +122,14 @@ pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams
         area_count: (areas.len() / STRIDE) as i32,
         area_tone: Vec4Array::from_floats(&area_tone),
         region: engine.region_uniform(),
+        look_on: look.on,
+        lms_from_rgb: look.lms_from_rgb,
+        rgb_from_lms: look.rgb_from_lms,
+        lab_from_lms: look.lab_from_lms,
+        lms_from_lab: look.lms_from_lab,
+        look_shape: look.shape,
+        look_consts: look.consts,
+        look_table: look.table,
     }
 }
 

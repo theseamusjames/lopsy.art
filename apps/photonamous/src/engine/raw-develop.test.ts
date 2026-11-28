@@ -94,10 +94,11 @@ describe('rawSettingsFor', () => {
   it('builds the JSON setRawDevelop takes', () => {
     const json = JSON.parse(rawSettingsJson(rawSettingsFor(defaults, recipe({})))) as Record<string, unknown>;
     expect(Object.keys(json).sort()).toEqual(
-      ['baseCurve', 'camToRgb', 'exposureEv', 'highlightDesaturation', 'saturation', 'wbRatio'].sort(),
+      ['baseCurve', 'camToRgb', 'exposureEv', 'highlightDesaturation', 'look', 'saturation', 'wbRatio'].sort(),
     );
     expect(json.wbRatio).toEqual([1, 1, 1]);
     expect(json.exposureEv).toBe(0.38);
+    expect(json.look).toBeNull();
   });
 
   it('drops the film look for the neutral profile', () => {
@@ -144,6 +145,37 @@ describe('temperatureTintFor', () => {
   it('clamps to the slider range and survives nonsense', () => {
     expect(temperatureTintFor([16, 1, 0.0001])).toEqual({ temperature: 200, tint: -200 });
     expect(temperatureTintFor([0, 1, 1])).toEqual({ temperature: 0, tint: 0 });
+  });
+});
+
+const LOOK = {
+  perChannel: 0.8,
+  hueTable: Array.from({ length: 12 }, (_, i) => [0.1 * i, -2, 0.01]),
+  lightnessChroma: [0.2, -1.1],
+};
+
+describe('film looks in the develop settings', () => {
+  const withLook = parseRawDevelopSettings(JSON.stringify({ ...(JSON.parse(DEFAULTS_JSON) as object), look: LOOK }));
+
+  it('reads a look and sends it on', () => {
+    expect(withLook.look).toEqual(LOOK);
+    const sent = JSON.parse(rawSettingsJson(rawSettingsFor(withLook, recipe({})))) as Record<string, unknown>;
+    expect(sent.look).toEqual(LOOK);
+  });
+
+  it('reads a broken look as none', () => {
+    for (const look of [{ ...LOOK, hueTable: LOOK.hueTable.slice(1) }, { ...LOOK, perChannel: 'x' }, { ...LOOK, lightnessChroma: [1] }, 7]) {
+      const s = parseRawDevelopSettings(JSON.stringify({ ...(JSON.parse(DEFAULTS_JSON) as object), look }));
+      expect(s.look).toBeNull();
+    }
+  });
+
+  it("drops the camera's look for Neutral, Monochrome and an engine profile without one", () => {
+    expect(rawSettingsFor(withLook, recipe({ profile: 'neutral' })).look).toBeNull();
+    expect(rawSettingsFor(withLook, recipe({ profile: 'monochrome' })).look).toBeNull();
+    const provia = { id: 'provia', name: 'Provia look', settings: { saturation: 1.2, baseCurve: [0, 1], look: null } };
+    expect(rawSettingsFor(withLook, recipe({ profile: 'provia' }), [provia]).look).toBeNull();
+    expect(rawSettingsFor(withLook, recipe({})).look).toEqual(LOOK);
   });
 });
 

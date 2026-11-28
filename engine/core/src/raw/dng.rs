@@ -45,6 +45,7 @@ fn camera_curve_profiles(defaults: &RawDevelopSettings, standard_ev: Option<f32>
                 saturation: look.saturation,
                 highlight_desaturation: defaults.highlight_desaturation,
                 base_curve: Some(look.curve.lut()),
+                look: None,
             },
             role: ProfileRole::Look,
             menu_name: "Standard".into(),
@@ -109,6 +110,7 @@ impl RawFormat for Dng {
                 presets: illuminant_presets(&p.calibration, p.as_shot_gain),
             },
             finished_bands: Self::FINISHED_BANDS,
+            monochrome: None,
         })
     }
 
@@ -153,6 +155,7 @@ mod tests {
             saturation: 1.15,
             highlight_desaturation: true,
             base_curve: Some(vec![0.0, 0.5, 1.0]),
+            look: None,
             clip_levels: None,
         }
     }

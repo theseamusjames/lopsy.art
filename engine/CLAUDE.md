@@ -48,6 +48,9 @@ engine/
                       # window.rs: the bands for one window of the frame at its own size (tiles)
       area_resample.rs # Area (box) downscale of RGBA f32 at any scale, band by band, bit-identical to whole
       tone.rs         # The develop tone step (scene to rendered) and its curve's shoulder
+      film_look.rs    # A profile's film look in the tone step: the curve per channel and on
+                      # luminance, mixed, then colour by hue in OkLab (raf/film_looks.rs: Fujifilm's)
+      monochrome.rs   # A file shot in a camera's monochrome mode, said the same way for every format
       scene_tone.rs   # Tone on scene data: the tone sliders and masks, a monotone map in stops
       look.rs         # Colour in OkLab, colour grading and curves on rendered linear data
       detail.rs       # Noise reduction, sharpening, and local contrast and haze on encoded values
@@ -140,7 +143,8 @@ gpu/shaders/
   develop/                # Photonamous' develop chain (src/develop/mod.rs lists them)
     raw_develop.wgsl      # RAW stage: linear camera RGB → sRGB (or scene Rec. 2020)
     working_space.wgsl    # Input step, and into and out of the display encoding
-    tone.wgsl             # Tone pass: scene → rendered, linear Rec. 2020 (tone sliders, masks, profile)
+    tone.wgsl             # Tone pass: scene → rendered, linear Rec. 2020 (tone sliders, masks, profile;
+                          # a profile's film look through include/film_look.wgsl, as raw_develop.wgsl)
     look.wgsl             # Look pass: OkLab colour, colour grading, curves on rendered linear data
     output.wgsl           # Output step: rendered → the screen's or a file's space
     noise_reduce.wgsl, local_contrast.wgsl, detail_sharpen.wgsl, blur_axis.wgsl
@@ -182,7 +186,7 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   (histogram, pixel readout) read the output rendered for sRGB, never the
   screen's space.
 - Every stage has a CPU reference in `lopsy-core` (`raf::develop`,
-  `detail`, `linear_detail`, `color_mixer`, `areas`, `finish`, `working_space`, `tone`, `scene_tone`, `look`,
+  `detail`, `linear_detail`, `color_mixer`, `areas`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
   `output`). Change a shader and its
   reference together; the tests compare them.
 - **Camera colour.** The RAW step takes a white-balance gain (`wbRatio`)

@@ -401,6 +401,7 @@ pub mod tone;
 pub mod working_space;
 
 use lopsy_core::raf::develop::RawDevelopSettings;
+use lopsy_core::working_space::{conversion, luma, Gamut};
 
 use crate::engine::EngineInner;
 use crate::gpu::params::develop::RawDevelopParams;
@@ -444,6 +445,10 @@ pub fn params(state: &RawDevelopState, scene: bool) -> RawDevelopParams {
     let s = &state.settings;
     let m = if scene { lopsy_core::raf::develop::cam_to_working(s) } else { s.cam_to_rgb };
     let has_curve = state.curve_texture.is_some() && state.curve_size >= 2;
+    // The look runs here only where the stage renders to sRGB; with the
+    // working space it is the tone pass's.
+    let look = tone::look_uniforms(s.look.as_ref().filter(|_| !scene));
+    let (top, slope) = s.base_curve.as_deref().filter(|c| has_curve && c.len() >= 2).map_or((1.0, 0.0), lopsy_core::tone::curve_top);
     RawDevelopParams {
         // Row-major in the settings, column-major in the shader.
         cam_to_rgb: Mat3([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]),
@@ -454,6 +459,20 @@ pub fn params(state: &RawDevelopState, scene: bool) -> RawDevelopParams {
         curve_size: if has_curve { state.curve_size as i32 } else { 0 },
         curve_width: CURVE_WIDTH as i32,
         scene_only: i32::from(scene),
+        to_srgb: tone::mat3(conversion(Gamut::Rec2020, Gamut::Srgb)),
+        from_srgb: tone::mat3(conversion(Gamut::Srgb, Gamut::Rec2020)),
+        luma: luma(Gamut::Rec2020),
+        curve_top: top,
+        curve_slope: slope,
+        shoulder_headroom: lopsy_core::tone::SHOULDER_HEADROOM,
+        look_on: look.on,
+        lms_from_rgb: look.lms_from_rgb,
+        rgb_from_lms: look.rgb_from_lms,
+        lab_from_lms: look.lab_from_lms,
+        lms_from_lab: look.lms_from_lab,
+        look_shape: look.shape,
+        look_consts: look.consts,
+        look_table: look.table,
     }
 }
 

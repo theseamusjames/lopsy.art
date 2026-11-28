@@ -192,6 +192,10 @@ pub struct RawDescription {
     /// the format's [`RawFormat::FINISHED_BANDS`], which
     /// [`renders_finished_bands`] answers before a file is prepared.
     pub finished_bands: bool,
+    /// The camera's monochrome mode when the file was shot in one
+    /// (`crate::monochrome`); then the camera entry and the defaults have
+    /// no colour. `null` otherwise, and for a format that does not say.
+    pub monochrome: Option<crate::monochrome::Monochrome>,
 }
 
 /// The RAW step's white balance for recipe values (see `white_balance`).
@@ -272,6 +276,7 @@ pub(crate) fn standard_profiles(defaults: &RawDevelopSettings) -> Vec<DevelopPro
         saturation,
         highlight_desaturation: defaults.highlight_desaturation,
         base_curve,
+        look: None,
     };
     let entry = |id: &str, name: &str, role: ProfileRole, settings: ProfileSettings| DevelopProfile {
         id: id.into(),
@@ -284,7 +289,7 @@ pub(crate) fn standard_profiles(defaults: &RawDevelopSettings) -> Vec<DevelopPro
         maker_standard: role == ProfileRole::Camera,
     };
     vec![
-        entry("camera", "Standard", ProfileRole::Camera, settings(defaults.saturation, defaults.base_curve.clone())),
+        entry("camera", "Standard", ProfileRole::Camera, ProfileSettings { look: defaults.look, ..settings(defaults.saturation, defaults.base_curve.clone()) }),
         entry("neutral", "Neutral", ProfileRole::Neutral, settings(1.0, Some(OpeningCurve::Neutral.lut()))),
         entry("monochrome", "Monochrome", ProfileRole::Monochrome, settings(0.0, defaults.base_curve.clone())),
     ]

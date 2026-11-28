@@ -1,7 +1,9 @@
 //! wasm-bindgen exports for `commands::develop`, the proof-of-concept RAW
 //! develop stage. The settings JSON is
 //! `{ "wbRatio": [r,g,b], "camToRgb": [9 floats, row-major], "exposureEv": f32,
-//!    "saturation": f32, "highlightDesaturation": bool, "baseCurve": [N floats] | null }`,
+//!    "saturation": f32, "highlightDesaturation": bool, "baseCurve": [N floats] | null,
+//!    "look": { "perChannel": f32, "hueTable": [12 × [3 floats]], "lightnessChroma": [a, b] } | null }`
+//! (`look` may be left out: no film look, `lopsy_core::film_look`),
 //! the shape of a RAW description's `developDefaults` (`rawPrepare`), and of
 //! `rafDevelopDefaults`.
 

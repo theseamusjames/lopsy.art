@@ -35,7 +35,13 @@
 //! (clamped to ≥ 0) and `H` the headroom. It is monotonic, its slope falls
 //! from `s` toward zero, and it never reaches `top + H`. Rendered values
 //! above 1.0 are HDR headroom; an SDR output step brings them to white.
+//!
+//! **A film look.** A profile may carry one (`crate::film_look`): then the
+//! curve on luminance gives way to the look, which applies the same curve
+//! on luminance and per channel, mixed, and then colour by hue in OkLab.
+//! Without one, the step is exactly as above.
 
+use crate::film_look::{self, FilmLook, LookSpace};
 use crate::working_space::{apply, conversion, luma, map_rgb, Gamut};
 
 /// How far above the table's last value the shoulder can reach: rendered
@@ -54,6 +60,9 @@ pub struct ToneSettings<'a> {
     /// The base curve on scene luminance, evenly spaced over 0..1, at least
     /// 2 entries; `None` for no curve (rendered equals scene in luminance).
     pub curve: Option<&'a [f32]>,
+    /// The profile's film look, in place of the curve on luminance alone;
+    /// `None` for the step above.
+    pub look: Option<&'a FilmLook>,
 }
 
 /// The table's last value and the slope of its last segment, per unit of
@@ -96,6 +105,7 @@ pub fn tone_reference(scene_rgba: &[f32], settings: &ToneSettings) -> Vec<f32> {
     let from_srgb = conversion(Gamut::Srgb, Gamut::Rec2020);
     let lum = |c: [f32; 3]| w[0] * c[0] + w[1] * c[1] + w[2] * c[2];
     let curve = settings.curve.filter(|c| c.len() >= 2);
+    let space = settings.look.map(|_| LookSpace::new());
     map_rgb(scene_rgba, |mut c| {
         let sat = settings.saturation;
         if (sat - 1.0).abs() >= 1e-4 {
@@ -111,7 +121,9 @@ pub fn tone_reference(scene_rgba: &[f32], settings: &ToneSettings) -> Vec<f32> {
                 c = apply(&from_srgb, s);
             }
         }
-        if let Some(curve) = curve {
+        if let (Some(look), Some(space)) = (settings.look, space.as_ref()) {
+            c = film_look::render(space, look, curve, c);
+        } else if let Some(curve) = curve {
             let l = lum(c);
             c = if l <= 0.0 { [curve_at(curve, 0.0); 3] } else { c.map(|v| v * (curve_at(curve, l) / l)) };
         }
@@ -160,7 +172,7 @@ mod tests {
     fn an_in_gamut_colour_tones_as_the_old_raw_step_did() {
         // The old step's maths, in sRGB primaries, from `raf::develop`.
         let curve = provia();
-        let settings = ToneSettings { saturation: 1.25, highlight_desaturation: true, curve: Some(&curve) };
+        let settings = ToneSettings { saturation: 1.25, highlight_desaturation: true, curve: Some(&curve), look: None };
         let srgb = [0.5f32, 0.3, 0.2, 1.0, 0.9, 0.95, 0.7, 1.0];
         let to_2020 = conversion(Gamut::Srgb, Gamut::Rec2020);
         let to_srgb = conversion(Gamut::Rec2020, Gamut::Srgb);
@@ -183,7 +195,7 @@ mod tests {
 
     #[test]
     fn without_a_curve_luminance_passes_through_unclamped() {
-        let settings = ToneSettings { saturation: 1.0, highlight_desaturation: false, curve: None };
+        let settings = ToneSettings { saturation: 1.0, highlight_desaturation: false, curve: None, look: None };
         let px = [4.0f32, -0.2, 0.5, 0.25];
         assert_eq!(tone_reference(&px, &settings), px);
     }

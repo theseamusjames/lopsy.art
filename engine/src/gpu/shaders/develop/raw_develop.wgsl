@@ -2,8 +2,10 @@
 // linear camera RGB (from rafRenderLinearBand) into gamma-encoded sRGB, in
 // the order lopsy_core::raf::develop::develop_reference documents: white
 // balance -> camera matrix -> exposure -> saturation -> highlight
-// desaturation -> base curve -> sRGB transfer. Straight alpha; alpha
-// untouched; negatives clamped to 0; values above 1 kept.
+// desaturation -> base curve (or the profile's film look in its place,
+// include/film_look.wgsl, through linear Rec. 2020) -> sRGB transfer.
+// Straight alpha; alpha untouched; negatives clamped to 0; values above 1
+// kept.
 //
 // With the working space on (u_sceneOnly 1) it stops after the exposure, as
 // lopsy_core::raf::develop::scene_reference does: u_camToRgb then goes to
@@ -25,12 +27,33 @@ struct Params {
     u_curveWidth: i32,
     // 1 = stop at scene data (the working space is on).
     u_sceneOnly: i32,
+    // For the film look: Rec. 2020 -> linear sRGB and back, Rec. 2020's
+    // luminance weights, and the curve's shoulder (lopsy_core::tone::
+    // curve_top, SHOULDER_HEADROOM).
+    u_toSrgb: mat3x3<f32>,
+    u_fromSrgb: mat3x3<f32>,
+    u_luma: vec3<f32>,
+    u_curveTop: f32,
+    u_curveSlope: f32,
+    u_shoulderHeadroom: f32,
+    // The profile's film look (include/film_look.wgsl): 1 = on; OkLab from
+    // and to linear Rec. 2020; (a, b, per-channel mix, 0); (full chroma,
+    // lightness pivot, grey chroma, 0); the hue table.
+    u_lookOn: i32,
+    u_lmsFromRgb: mat3x3<f32>,
+    u_rgbFromLms: mat3x3<f32>,
+    u_labFromLms: mat3x3<f32>,
+    u_lmsFromLab: mat3x3<f32>,
+    u_lookShape: vec4<f32>,
+    u_lookConsts: vec4<f32>,
+    u_lookTable: array<vec4<f32>, 9>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
 @group(0) @binding(2) var u_curveLut: texture_2d<f32>;
 
 //#include base_curve
+//#include film_look
 
 fn linearToSrgb(v: f32) -> f32 {
     let c = max(v, 0.0);
@@ -66,7 +89,10 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     }
 
     let size = params.u_curveSize;
-    if (size >= 2) {
+    if (params.u_lookOn == 1) {
+        let look = filmLook(params.u_fromSrgb * rgb, size, params.u_curveWidth);
+        rgb = max(params.u_toSrgb * look, vec3<f32>(0.0));
+    } else if (size >= 2) {
         let width = params.u_curveWidth;
         let lum = dot(rgb, luma709);
         if (lum <= 0.0) {

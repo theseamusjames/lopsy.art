@@ -18,6 +18,18 @@ describe('parseDevelopProfiles', () => {
     expect(parseDevelopProfiles(JSON.stringify({ profiles: list }))).toHaveLength(2);
   });
 
+  it("keeps a profile's film look, and says when it has none", () => {
+    const look = { perChannel: 0.5, hueTable: Array.from({ length: 12 }, () => [0, 1, 0]), lightnessChroma: [0, 0] };
+    const parsed = parseDevelopProfiles(
+      JSON.stringify([
+        { id: 'velvia', name: 'Velvia look', settings: { saturation: 0.7, look } },
+        { id: 'provia', name: 'Provia look', settings: { saturation: 1.2, look: null } },
+      ]),
+    );
+    expect(parsed[0]?.settings?.look).toEqual(look);
+    expect(parsed[1]?.settings).toHaveProperty('look', null);
+  });
+
   it('drops broken and repeated entries', () => {
     const json = JSON.stringify([{ id: 'a', name: 'A' }, { id: 'a', name: 'Again' }, { name: 'No id' }, 3, { id: 'n', name: 'N', settings: { saturation: 'x' } }]);
     expect(parseDevelopProfiles(json)).toEqual([
