@@ -8,9 +8,11 @@
     "./styles/*": "./src/styles/*",
     "./Slider": "./src/Slider/Slider.tsx",
     "./Menu": "./src/Menu/Menu.tsx",
+    "./Drawer": "./src/Drawer/Drawer.tsx",
     "./ZoomReadout": "./src/ZoomReadout/ZoomReadout.tsx",
     "./StatusBar": "./src/StatusBar/StatusBar.tsx",
-    "./a11y/*": "./src/a11y/*.ts"
+    "./a11y/*": "./src/a11y/*.ts",
+    "./hooks/*": "./src/hooks/*.ts"
   },
   "scripts": {
     "test": "vitest run",
