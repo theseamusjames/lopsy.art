@@ -594,6 +594,9 @@ the newer version made.
   swap is the view's alone: no history step, not saved with the photo,
   kept while Split is off and from photo to photo in the filmstrip, and
   back to before on the left when the Edit view closes.
+  The before side is rendered at the size it is shown; while zooming it
+  keeps the render it has until the one at the new size is ready, so the
+  edit never shows through it.
 - **Pixel readout**: the rendered colour under the pointer (R G B,
   0–255): the photo's, never the clipping warning's or a mask's red
   painted over it.

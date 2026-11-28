@@ -107,6 +107,38 @@ test.describe('History, versions and the filmstrip', () => {
 });
 
 test.describe('Split before and after', () => {
+  test('zooming keeps the before side until its render at the new size is ready', async ({ page }) => {
+    await openHarness(page);
+    await openGeneratedImage(page);
+    await waitForReady(page);
+    await setValue(page, 'Exposure', '2');
+    await page.getByRole('button', { name: 'Split' }).click();
+    const before = page.getByTestId('split-before');
+    await expect.poll(() => before.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+    const first = await before.getAttribute('src');
+
+    // Watch for the before side leaving the page, which shows the edit in its place.
+    await page.evaluate(() => {
+      const gone = { count: 0 };
+      Reflect.set(window, '__splitBeforeGone', gone);
+      new MutationObserver(() => {
+        if (!document.querySelector('[data-testid="split-before"]')) gone.count++;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+
+    const zoom = page.getByRole('group', { name: 'View' }).getByRole('textbox', { name: 'Zoom', exact: true });
+    for (const level of ['60', '35', '80']) {
+      await zoom.fill(level);
+      await zoom.press('Enter');
+      await expect(zoom).toHaveValue(`${level}%`);
+    }
+    // The render at the new size takes the old one's place…
+    await expect.poll(() => before.getAttribute('src')).not.toBe(first);
+    await expect.poll(() => before.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+    // …and the before side was there the whole time.
+    expect(await page.evaluate(() => (Reflect.get(window, '__splitBeforeGone') as { count: number }).count)).toBe(0);
+  });
+
   test('shows the uncorrected photo left of a draggable divider, cropped like the edit', async ({ page }) => {
     await openHarness(page);
     await openGeneratedImage(page);
