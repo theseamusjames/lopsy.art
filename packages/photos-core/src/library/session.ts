@@ -735,16 +735,35 @@ class Session implements PhotosLibrarySession {
     const steps = analyseHistory(this.merge.recipeWrites(versionId));
     const undoTarget = [...steps].reverse().find((s) => this.undoable(versionId, s, steps));
     const redoTarget = this.redoTarget(versionId, steps);
-    return steps.map((s) => ({
-      id: s.id,
-      label: s.label,
-      hlc: s.hlc,
-      active: s.active,
-      own: s.device === this.deviceId,
-      undoable: this.undoable(versionId, s, steps),
-      nextUndo: s === undoTarget,
-      nextRedo: s === redoTarget,
-    }));
+    const chain = redoTarget ? this.redoChain(steps) : [];
+    return steps.map((s) => {
+      const place = chain.indexOf(s);
+      return {
+        id: s.id,
+        label: s.label,
+        hlc: s.hlc,
+        active: s.active,
+        own: s.device === this.deviceId,
+        undoable: this.undoable(versionId, s, steps),
+        nextUndo: s === undoTarget,
+        nextRedo: s === redoTarget,
+        ...(place >= 0 ? { redoSteps: place + 1 } : {}),
+      };
+    });
+  }
+
+  /**
+   * The steps `redo()` can bring back, in the order it would: this device's
+   * undone steps whose undo is newer than its newest edit, most recently
+   * undone first. A step undone before a later edit is not among them.
+   */
+  private redoChain(steps: readonly StepInfo[]): StepInfo[] {
+    const own = steps.filter((s) => s.device === this.deviceId);
+    const newestEdit = own.reduce((newest, s) => (s.hlc > newest ? s.hlc : newest), '');
+    return own
+      .filter((s) => !s.active && s.lastEvent !== null && deviceOf(s.lastEvent.opId) === this.deviceId)
+      .filter((s) => s.lastUndoHlc !== null && s.lastUndoHlc >= newestEdit)
+      .sort((a, b) => ((a.lastUndoHlc ?? '') > (b.lastUndoHlc ?? '') ? -1 : 1));
   }
 
   /**
