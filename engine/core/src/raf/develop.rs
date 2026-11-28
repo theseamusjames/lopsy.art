@@ -110,7 +110,7 @@ pub type RawDevelopDefaults = RawDevelopSettings;
 /// The settings that reproduce `render_rgb` (minus capture sharpening) for
 /// an image prepared with `params`.
 pub fn develop_defaults(params: &RafRenderParams) -> RawDevelopDefaults {
-    let sim = film_looks::simulation(params.film_mode);
+    let sim = film_looks::simulation_for(params);
     RawDevelopSettings {
         wb_ratio: [1.0, 1.0, 1.0],
         cam_to_rgb: params.cam_to_srgb,
@@ -229,7 +229,8 @@ fn profile_settings(params: &RafRenderParams, sim: film_looks::Simulation) -> Pr
 /// The profiles of the Edit view's Profile control for an image prepared
 /// with `params`, in display order:
 /// - `camera`: the film simulation the camera recorded, which is today's
-///   import look and exactly `develop_defaults` without `wbRatio`;
+///   import look and exactly `develop_defaults` without `wbRatio`; for a
+///   file the camera shot in monochrome, "Camera (monochrome)", no colour;
 /// - each Fujifilm look `base_curves` defines (Provia, Velvia, Astia,
 ///   Classic Chrome, Pro Neg), with its film look where `film_looks` has
 ///   one; the entry the camera's recorded simulation is renders as the
@@ -245,9 +246,13 @@ pub fn develop_profiles(params: &RafRenderParams) -> Vec<DevelopProfile> {
         base_curves::curve_for_film_mode(a).name == base_curves::curve_for_film_mode(b).name
             && base_curves::saturation_for_film_mode(a) == base_curves::saturation_for_film_mode(b)
     };
-    let recorded = params.film_mode.and_then(|m| FILM_LOOKS.iter().find(|look| same_look(Some(m), Some(look.2))));
+    // A file shot in monochrome opens in monochrome: its camera entry is no
+    // film look, and every film look stays listed.
+    let monochrome = params.monochrome().is_some();
+    let recorded = params.film_mode.filter(|_| !monochrome).and_then(|m| FILM_LOOKS.iter().find(|look| same_look(Some(m), Some(look.2))));
     let camera_name = match recorded {
         Some(look) => format!("Camera ({})", look.1),
+        None if monochrome => "Camera (monochrome)".to_string(),
         None => "Camera".to_string(),
     };
     let defaults = develop_defaults(params);
@@ -620,6 +625,7 @@ mod tests {
             denoise: true,
             cam_to_srgb: [1.71, -0.62, -0.09, -0.21, 1.48, -0.27, 0.04, -0.47, 1.43],
             film_mode,
+            colour_mode: None,
             orientation: 1,
             white_level: 16383,
             clip_levels: None,
@@ -752,6 +758,64 @@ mod tests {
         // A profile's JSON says `look: null` when it has none.
         let json = serde_json::to_value(&by_id(None, "provia").settings).unwrap();
         assert!(json.get("look").is_some_and(|v| v.is_null()));
+    }
+
+    fn monochrome_params(film_mode: Option<u16>, colour_mode: Option<u16>) -> RafRenderParams {
+        RafRenderParams { colour_mode, ..params_with_film_mode(film_mode) }
+    }
+
+    #[test]
+    fn a_file_shot_in_monochrome_opens_in_monochrome_and_keeps_the_colour_looks() {
+        for (code, film_mode) in [(0x501u16, None), (0x300, None), (0x310, None), (0x500, Some(0x200))] {
+            let params = monochrome_params(film_mode, Some(code));
+            let profiles = develop_profiles(&params);
+            let camera = &profiles[0];
+            assert_eq!((camera.id.as_str(), camera.name.as_str(), camera.menu_name.as_str()), ("camera", "Camera (monochrome)", "Camera (monochrome)"), "{code:#x}");
+            assert_eq!(camera.role, ProfileRole::Camera);
+            assert_eq!(camera.same_as, None);
+            assert!(!camera.maker_standard);
+            assert_eq!(camera.settings.saturation, 0.0);
+            assert_eq!(camera.settings.look, None);
+            assert_eq!(with_wb(&camera.settings), develop_defaults(&params), "{code:#x}");
+            // Grey: every colour renders with equal channels.
+            let out = develop_reference(&[0.4, 0.1, 0.05, 1.0, 0.02, 0.3, 0.6, 1.0], &develop_defaults(&params));
+            for px in out.chunks(4) {
+                assert!((px[0] - px[1]).abs() < 1e-5 && (px[1] - px[2]).abs() < 1e-5, "{code:#x}: {px:?}");
+            }
+            // Every colour look is listed, with the settings it has on a
+            // colour file, and choosing one gives colour back.
+            let colour = develop_profiles(&params_with_film_mode(None));
+            for id in ["provia", "velvia", "astia", "classic-chrome", "pro-neg", "neutral", "monochrome"] {
+                let entry = profiles.iter().find(|p| p.id == id).unwrap();
+                assert!(entry.listed, "{code:#x}: {id}");
+                assert_eq!(entry.settings, colour.iter().find(|p| p.id == id).unwrap().settings, "{code:#x}: {id}");
+            }
+            assert_eq!(menu_of(&profiles)[1], "Standard (Provia look)");
+            assert_eq!(profiles.iter().filter(|p| p.listed && p.maker_standard).count(), 1);
+            crate::raw::assert_profile_ids_are_safe(&profiles);
+        }
+        // 0x501 takes 0x120's curve; the others Provia's.
+        let curve = |code: u16| develop_defaults(&monochrome_params(None, Some(code))).base_curve.unwrap();
+        assert_eq!(curve(0x501), film_looks::MODE_0X120.curve_lut());
+        for code in [0x300, 0x301, 0x302, 0x303, 0x310, 0x500, 0x502, 0x503] {
+            assert_eq!(curve(code), base_curves::curve_lut(&base_curves::FUJI_PROVIA).to_vec(), "{code:#x}");
+        }
+    }
+
+    #[test]
+    fn a_colour_file_is_unchanged_by_the_monochrome_tag() {
+        for mode in [None, Some(0x000), Some(0x120), Some(0x200), Some(0x600), Some(0x501)] {
+            let plain = params_with_film_mode(mode);
+            for colour in [Some(0u16), Some(0x100), Some(0x400), Some(0x8000)] {
+                let p = monochrome_params(mode, colour);
+                assert_eq!(develop_profiles(&p), develop_profiles(&plain), "{mode:?} {colour:?}");
+                assert_eq!(develop_defaults(&p), develop_defaults(&plain));
+            }
+        }
+    }
+
+    fn menu_of(profiles: &[DevelopProfile]) -> Vec<String> {
+        profiles.iter().filter(|p| p.listed).map(|p| p.menu_name.clone()).collect()
     }
 
     #[test]

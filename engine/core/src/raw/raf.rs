@@ -47,6 +47,7 @@ impl RawFormat for Raf {
                 presets,
             },
             finished_bands: Self::FINISHED_BANDS,
+            monochrome: p.monochrome(),
         })
     }
 

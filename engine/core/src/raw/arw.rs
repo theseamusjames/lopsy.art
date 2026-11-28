@@ -60,6 +60,7 @@ impl RawFormat for Arw {
             develop_defaults: defaults,
             white_balance,
             finished_bands: Self::FINISHED_BANDS,
+            monochrome: None,
         })
     }
 

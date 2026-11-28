@@ -50,6 +50,7 @@ engine/
       tone.rs         # The develop tone step (scene to rendered) and its curve's shoulder
       film_look.rs    # A profile's film look in the tone step: the curve per channel and on
                       # luminance, mixed, then colour by hue in OkLab (raf/film_looks.rs: Fujifilm's)
+      monochrome.rs   # A file shot in a camera's monochrome mode, said the same way for every format
       scene_tone.rs   # Tone on scene data: the tone sliders and masks, a monotone map in stops
       look.rs         # Colour in OkLab, colour grading and curves on rendered linear data
       detail.rs       # Noise reduction, sharpening, and local contrast and haze on encoded values

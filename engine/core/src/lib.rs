@@ -49,6 +49,7 @@ pub mod finish;
 pub mod working_space;
 pub mod tone;
 pub mod film_look;
+pub mod monochrome;
 pub mod scene_tone;
 pub mod scene_stats;
 pub mod look;

@@ -144,6 +144,26 @@ pub fn simulation(film_mode: Option<u16>) -> Simulation {
     }
 }
 
+/// The colour-tag values (`super::monochrome_for_colour_tag`) whose
+/// monochrome renders with Film mode 0x120's curve rather than Provia's.
+/// Every other monochrome value takes Provia's curve.
+pub const MONOCHROME_WITH_0X120_CURVE: &[u16] = &[0x501];
+
+/// What a RAF renders with by default: [`simulation`] of its film mode,
+/// or, when the camera shot in monochrome (`RafRenderParams::monochrome`),
+/// no colour (saturation 0, no look) on a monochrome mode's curve. A sepia
+/// file renders as neutral monochrome.
+pub fn simulation_for(params: &super::RafRenderParams) -> Simulation {
+    if params.monochrome().is_none() {
+        return simulation(params.film_mode);
+    }
+    let curve = match params.colour_mode {
+        Some(code) if MONOCHROME_WITH_0X120_CURVE.contains(&code) => MODE_0X120.curve_lut(),
+        _ => base_curves::curve_lut(&base_curves::FUJI_PROVIA).to_vec(),
+    };
+    Simulation { curve, saturation: 0.0, look: None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -48,6 +48,7 @@ impl RawFormat for Cr2 {
             develop_defaults: defaults,
             white_balance: WhiteBalanceModel { matrix: MatrixModel::Fixed, kelvin: KelvinModel::None, preset_source: PresetSource::None, presets: Vec::new() },
             finished_bands: Self::FINISHED_BANDS,
+            monochrome: None,
         })
     }
 

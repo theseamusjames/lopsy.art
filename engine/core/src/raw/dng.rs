@@ -110,6 +110,7 @@ impl RawFormat for Dng {
                 presets: illuminant_presets(&p.calibration, p.as_shot_gain),
             },
             finished_bands: Self::FINISHED_BANDS,
+            monochrome: None,
         })
     }
 

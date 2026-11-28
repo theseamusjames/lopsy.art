@@ -30,6 +30,7 @@ pub mod xtrans;
 use serde::{Deserialize, Serialize};
 
 use crate::black_level::BlackLevels;
+use crate::monochrome::Monochrome;
 use crate::dng::color;
 use crate::dng::tiff::TiffReader;
 use crate::dng::demosaic;
@@ -69,6 +70,25 @@ pub struct RafExifInfo {
     pub white_balance: Option<u16>,
     /// Fujifilm DynamicRange makernote tag (0x1400). None when absent or unreadable.
     pub dynamic_range: Option<u16>,
+    /// The makernote tag 0x1003, which holds the colour setting and says
+    /// when the camera shot in monochrome ([`monochrome_for_colour_tag`]).
+    /// None when absent or unreadable.
+    pub colour_mode: Option<u16>,
+}
+
+/// The monochrome mode the makernote tag 0x1003 records, for the values
+/// the camera writes for its monochrome modes: 0x300 and 0x500 plain, then
+/// each with a red (0x301, 0x501), yellow (0x302, 0x502) or green (0x303,
+/// 0x503) filter, and 0x310 sepia. Every other value is a colour setting.
+pub fn monochrome_for_colour_tag(value: u16) -> Option<Monochrome> {
+    match value {
+        0x300 | 0x500 => Some(Monochrome::Plain),
+        0x301 | 0x501 => Some(Monochrome::RedFilter),
+        0x302 | 0x502 => Some(Monochrome::YellowFilter),
+        0x303 | 0x503 => Some(Monochrome::GreenFilter),
+        0x310 => Some(Monochrome::Sepia),
+        _ => None,
+    }
 }
 
 pub struct RafImage {
@@ -117,9 +137,19 @@ pub struct RafRenderParams {
     /// comes near its clip level, and in params written before it existed.
     #[serde(default)]
     pub highlight_chroma: Option<highlights::ChromaGrid>,
+    /// The makernote's tag 0x1003 (`RafExifInfo::colour_mode`): whether,
+    /// and how, the camera shot in monochrome ([`RafRenderParams::monochrome`]).
+    /// `None` when absent, and in params written before it was recorded.
+    #[serde(default)]
+    pub colour_mode: Option<u16>,
 }
 
 impl RafRenderParams {
+    /// The monochrome mode the camera shot in, if it did.
+    pub fn monochrome(&self) -> Option<Monochrome> {
+        self.colour_mode.and_then(monochrome_for_colour_tag)
+    }
+
     /// Final (displayed) dimensions after EXIF orientation.
     pub fn oriented_size(&self) -> (u32, u32) {
         match self.orientation {
@@ -579,6 +609,7 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
         denoise: opts.denoise,
         cam_to_srgb,
         film_mode: exif_info.film_mode,
+        colour_mode: exif_info.colour_mode,
         orientation: exif_orientation,
         white_level: u32::from(white_level),
         // A sample is capped at the white level, which is 1.0 before white
@@ -676,7 +707,7 @@ pub fn render_rgb_unsharpened(mosaic: &[f32], w: usize, h: usize, params: &RafRe
     // and gamma — where the luma-preserving boost is strongest. Linear
     // saturation can push the minimum channel slightly negative; that is
     // intentional (later RGBA conversion clamps to [0,1]).
-    let sim = film_looks::simulation(params.film_mode);
+    let sim = film_looks::simulation_for(params);
     apply_saturation(&mut rgb_f32, sim.saturation);
 
     // ── Exposure boost ─────────────────────────────────────────
@@ -1071,24 +1102,29 @@ pub fn parse_raf_exif(jpeg: &[u8]) -> RafExifInfo {
     if mn_ifd_blob.len() < 2 { return result; }
 
     // Makernote IFD is always little-endian regardless of outer TIFF endianness.
+    read_makernote_ifd(mn_ifd_blob, &mut result);
+    result
+}
+
+/// The tags `RafExifInfo` keeps from the Fujifilm makernote's IFD (always
+/// little-endian), `mn_ifd_blob` starting at its entry count.
+fn read_makernote_ifd(mn_ifd_blob: &[u8], result: &mut RafExifInfo) {
     let mn_u16 = |data: &[u8], o: usize| -> Option<u16> {
         let b = data.get(o..o + 2)?;
         Some(u16::from_le_bytes([b[0], b[1]]))
     };
-
-    let mn_count = u16::from_le_bytes([mn_ifd_blob[0], mn_ifd_blob[1]]) as usize;
-    for j in 0..mn_count {
+    let Some(mn_count) = mn_u16(mn_ifd_blob, 0) else { return; };
+    for j in 0..mn_count as usize {
         let e = 2 + j * 12;
         let Some(tag) = mn_u16(mn_ifd_blob, e) else { break; };
         match tag {
             0x1002 => { result.white_balance = mn_u16(mn_ifd_blob, e + 8); }
+            0x1003 => { result.colour_mode = mn_u16(mn_ifd_blob, e + 8); }
             0x1400 => { result.dynamic_range = mn_u16(mn_ifd_blob, e + 8); }
             0x1401 => { result.film_mode = mn_u16(mn_ifd_blob, e + 8); }
             _ => {}
         }
     }
-
-    result
 }
 
 /// Find the TIFF block inside a JPEG's APP1 "Exif\0\0" segment.
@@ -2121,6 +2157,7 @@ mod tests {
                 denoise: true,
                 cam_to_srgb: color::neutralize_matrix(&color_matrix_for_model(model)),
                 film_mode: Some(0x200),
+                colour_mode: Some(0x501),
                 orientation: 6,
                 white_level: 16383,
                 clip_levels: Some([1.7, 1.0, 1.8]),
@@ -2132,7 +2169,68 @@ mod tests {
             assert_eq!(bits(&back.cam_to_srgb), bits(&params.cam_to_srgb), "{model}");
             assert_eq!(back.cfa, params.cfa);
             assert_eq!(back.film_mode, params.film_mode);
+            assert_eq!(back.colour_mode, params.colour_mode);
             assert_eq!(back.orientation, params.orientation);
+        }
+        // Params written before the tag was recorded: no monochrome.
+        let mut json: serde_json::Value = serde_json::to_value(RafRenderParams {
+            width: 6, height: 6, cfa: DEFAULT_XTRANS_CFA.to_vec(), is_xtrans: true, demosaic: DemosaicMode::Markesteijn,
+            denoise: true, cam_to_srgb: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], film_mode: None, colour_mode: None,
+            orientation: 1, white_level: 16383, clip_levels: None, highlight_chroma: None,
+        }).unwrap();
+        json.as_object_mut().unwrap().remove("colourMode");
+        let old: RafRenderParams = serde_json::from_value(json).unwrap();
+        assert_eq!(old.colour_mode, None);
+        assert_eq!(old.monochrome(), None);
+    }
+
+    /// A makernote IFD of `entries` (tag, SHORT value), little-endian.
+    fn makernote_ifd(entries: &[(u16, u16)]) -> Vec<u8> {
+        let mut v = (entries.len() as u16).to_le_bytes().to_vec();
+        for &(tag, value) in entries {
+            v.extend_from_slice(&tag.to_le_bytes());
+            v.extend_from_slice(&3u16.to_le_bytes());
+            v.extend_from_slice(&1u32.to_le_bytes());
+            v.extend_from_slice(&value.to_le_bytes());
+            v.extend_from_slice(&[0, 0]);
+        }
+        v.extend_from_slice(&0u32.to_le_bytes());
+        v
+    }
+
+    #[test]
+    fn the_makernote_says_when_the_camera_shot_in_monochrome() {
+        let mut info = RafExifInfo::default();
+        read_makernote_ifd(&makernote_ifd(&[(0x1002, 0), (0x1003, 0x501), (0x1400, 1)]), &mut info);
+        assert_eq!(info.colour_mode, Some(0x501));
+        assert_eq!(info.film_mode, None);
+        assert_eq!(info.colour_mode.and_then(monochrome_for_colour_tag), Some(Monochrome::RedFilter));
+
+        let mut info = RafExifInfo::default();
+        read_makernote_ifd(&makernote_ifd(&[(0x1003, 0), (0x1401, 0x200)]), &mut info);
+        assert_eq!((info.colour_mode, info.film_mode), (Some(0), Some(0x200)));
+        assert_eq!(info.colour_mode.and_then(monochrome_for_colour_tag), None);
+
+        // A truncated IFD reads what it can and stops.
+        let mut info = RafExifInfo::default();
+        let ifd = makernote_ifd(&[(0x1401, 0x600), (0x1003, 0x300)]);
+        read_makernote_ifd(&ifd[..2 + 12 + 6], &mut info);
+        assert_eq!((info.film_mode, info.colour_mode), (Some(0x600), None));
+        read_makernote_ifd(&[], &mut info);
+    }
+
+    #[test]
+    fn only_the_monochrome_values_of_the_colour_tag_are_monochrome() {
+        for (v, want) in [
+            (0x300, Monochrome::Plain), (0x301, Monochrome::RedFilter), (0x302, Monochrome::YellowFilter),
+            (0x303, Monochrome::GreenFilter), (0x310, Monochrome::Sepia), (0x500, Monochrome::Plain),
+            (0x501, Monochrome::RedFilter), (0x502, Monochrome::YellowFilter), (0x503, Monochrome::GreenFilter),
+        ] {
+            assert_eq!(monochrome_for_colour_tag(v), Some(want), "{v:#x}");
+        }
+        // Colour settings, among them the ones near the monochrome values.
+        for v in [0x000, 0x080, 0x100, 0x180, 0x200, 0x304, 0x400, 0x4c0, 0x4e0, 0x504, 0x8000, 0xffff] {
+            assert_eq!(monochrome_for_colour_tag(v), None, "{v:#x}");
         }
     }
 
