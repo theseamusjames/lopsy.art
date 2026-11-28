@@ -14,7 +14,8 @@ import { findAssets, type FacetFilter, type FindResult } from '../library/findin
 import { parseTextQuery, TextIndex } from '@lopsy/photos-core/search/text';
 import { readSavedSearches, type SavedSearch } from '@lopsy/photos-core/search/rules';
 import { pairPartners, versionCounts, type Collection, type SortOrder } from '../library/asset-query';
-import { loadPreviewUrl, peekPreviewUrl } from './preview-cache';
+import { peekPreviewUrl, requestPreviewUrl } from './preview-cache';
+import { isReadDropped } from '../library/read-queue';
 import { lopsyRefusalHere } from './lopsy-handoff';
 import { parseItem } from '../library/items';
 import { targetIds } from '../library/selection';
@@ -167,27 +168,43 @@ export function usePairPartners(): ReadonlyMap<AssetId, AssetId> {
   return pairMemo.partners;
 }
 
-/** An object URL for the preview, or null while it loads (or when there is none). */
-export function usePreviewUrl(ref: PreviewRef | null, size: 'thumb' | 'screen'): string | null {
+export interface PreviewUrlOptions {
+  /** The asking tile's place in the grid (its item index): thumbnails nearest the view are read first. */
+  readonly position?: number;
+  /** False: show the preview if it is already here, but do not read it (a tile kept in the page out of view). */
+  readonly load?: boolean;
+}
+
+/**
+ * An object URL for the preview, or null while it loads (or when there is
+ * none). The read is given up when the component goes, or asks for another
+ * preview, before the read's turn has come.
+ */
+export function usePreviewUrl(ref: PreviewRef | null, size: 'thumb' | 'screen', options: PreviewUrlOptions = {}): string | null {
   const session = useSession();
   const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null);
   const key = ref ? `${ref.fileId}|${ref.recipeHash}` : null;
   const peeked = ref ? peekPreviewUrl(size, ref) : undefined;
+  const { position, load = true } = options;
 
   useEffect(() => {
-    if (!ref || !key || peeked) return;
+    if (!ref || !key || peeked || !load) return;
     let live = true;
-    loadPreviewUrl(session, size, ref)
+    const request = requestPreviewUrl(session, size, ref, position ?? null);
+    request.promise
       .then((url) => {
         if (live) setLoaded({ key, url });
       })
-      .catch((error: unknown) => console.warn('Preview failed', error));
+      .catch((error: unknown) => {
+        if (!isReadDropped(error)) console.warn('Preview failed', error);
+      });
     return () => {
       live = false;
+      request.release();
     };
     // The key stands for the ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, size, key, peeked]);
+  }, [session, size, key, peeked, load, position]);
 
   if (peeked) return peeked;
   return loaded && loaded.key === key ? loaded.url : null;

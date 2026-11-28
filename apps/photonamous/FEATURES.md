@@ -123,6 +123,21 @@ is `docs/photonamous-spec.md`; running and setup are in
   edited, File name or Rating, each in its natural direction (newest,
   most recently edited and best first; names A to Z); the arrow beside it
   reverses the order.
+- **The grid loads as you look.** Only the tiles in view and three rows
+  above and below them are drawn, however large the library; the
+  scrollbar, the count, the keys and the selection cover all of it. Each
+  tile drawn asks for its thumbnail: the ones in view first, in reading
+  order, then the nearest rows, the ones the scroll is heading for before
+  the ones behind it; six are read at a time. A tile that scrolls away
+  before its turn is not read at all, so after a fast scroll past
+  hundreds of photos the ones it stops on are read next, not last. Until
+  its picture arrives a tile shows a plain block in the picture's shape,
+  and already has its name, marks and badges. The 900 thumbnails shown
+  most recently stay ready, so scrolling back draws them at once, and a
+  Drive library's previews are also kept on the device once read, so a
+  library opened before draws without waiting for Drive. A photo opened
+  large, and the Edit view's filmstrip, are read ahead of the grid's
+  thumbnails.
 - **Toolbar**: *Edits* (**Copy edits**, **Paste**, **Presets**,
   **Reset**), and at the right end Details and **More** (New version,
   Edit in Lopsy, Group bursts). Button titles give each shortcut, read

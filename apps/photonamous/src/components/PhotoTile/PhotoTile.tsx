@@ -23,6 +23,10 @@ interface PhotoTileProps {
   assetId: AssetId;
   /** The tile's column in its row, from 1. */
   column: number;
+  /** The tile's place among the grid's items, from 0: its thumbnail's turn goes by how near that is to the view. */
+  index: number;
+  /** False for a tile kept in the page far from the view (the focused photo's row): it shows a thumbnail already here but reads none. */
+  loads: boolean;
   selected: boolean;
   focused: boolean;
   /** The grid's one tab stop: the focused photo, else the first in view. Its badges are reachable with Tab too. */
@@ -46,7 +50,7 @@ function stars(n: number): string {
   return `${n} star${n === 1 ? '' : 's'}`;
 }
 
-export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, selected, focused, tabbable, onPick, onOpen }: PhotoTileProps) {
+export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, index, loads, selected, focused, tabbable, onPick, onOpen }: PhotoTileProps) {
   const { assetId, versionId: ownVersionId } = parseItem(itemId);
   const view = useLibraryView();
   const counts = useVersionCounts();
@@ -59,7 +63,7 @@ export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, sele
   const inSetAsideList = useUi((s) => s.collection.kind === 'set-aside');
   const asset = view.assets.get(assetId);
   const version = asset ? view.versions.get(ownVersionId ?? asset.primaryVersionId) : undefined;
-  const url = usePreviewUrl(version?.thumb ?? null, 'thumb');
+  const url = usePreviewUrl(version?.thumb ?? null, 'thumb', { position: index, load: loads });
   const updating = useAwaitsPreviews(version);
   if (!asset || !version) return null;
   const isVersionTile = ownVersionId !== null;
