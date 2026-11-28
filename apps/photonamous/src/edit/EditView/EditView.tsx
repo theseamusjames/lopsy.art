@@ -605,7 +605,10 @@ export function EditView({
     announce('Cropped');
   };
 
+  // Where the framed image is on the stage comes from the image loaded; the crop's pixels are the photo's own,
+  // so they stay the same when the full size replaces the working image while Crop is open.
   const fullSize = isCropping ? engine?.fullImageSize() ?? null : null;
+  const ownSize = isCropping ? engine?.ownFramedSize() ?? null : null;
   const stageSize = stageRef.current ? { width: stageRef.current.clientWidth, height: stageRef.current.clientHeight } : null;
   const boxOf = (size: { width: number; height: number } | null) =>
     size && stageSize && view
@@ -617,7 +620,12 @@ export function EditView({
         }
       : null;
   const cropImageBox = boxOf(fullSize);
-  const cropBox = fullSize && cropImageBox ? { size: fullSize, box: cropImageBox } : null;
+  const cropBox = ownSize && cropImageBox ? { size: ownSize, box: cropImageBox } : null;
+  /** A change to the crop being drawn: a small one starts the full size loading, before it is applied (prepareCrop). */
+  const changeCrop = (rect: Rect) => {
+    setCropDraft(rect);
+    engine?.prepareCrop(rect);
+  };
 
   // ---- straighten -----------------------------------------------------
 
@@ -1194,7 +1202,7 @@ export function EditView({
                 imageBox={cropBox.box}
                 imageSize={cropBox.size}
                 rect={cropDraft}
-                onChange={setCropDraft}
+                onChange={changeCrop}
                 onDone={() => finishCrop(true)}
                 onCancel={() => finishCrop(false)}
                 onBarRoom={setCropRoom}
