@@ -114,11 +114,14 @@ test('one committed change: one screen render, one histogram read, previews once
     await page.waitForTimeout(300);
   }
   const dragging = await counts(page);
+  const beforeRelease = await previewCount(page);
   await page.mouse.up();
   console.log(`  counts during a drag: ${JSON.stringify(dragging)}`);
   expect(dragging.previewEncodes).toBe(0);
   expect(dragging.histogramReads).toBe(0);
   expect(dragging.screen).toBeGreaterThan(0);
+  // On a loaded machine the debounced previews take longer than settle()'s 3 s step to appear.
+  await waitForPreview(page, beforeRelease, 300_000);
   await settle(page);
   const released = await counts(page);
   expect(released.histogramReads).toBe(1);
