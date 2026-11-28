@@ -122,7 +122,7 @@ pub fn default_curve_for_model(_camera_model: &str) -> &'static BaseCurve {
 /// Falls back to Provia (the camera's "Standard" rendering) when the mode is
 /// unknown or absent.
 ///
-/// Tag values follow the exiftool FujiFilm FilmMode convention:
+/// Tag values as the camera writes them:
 ///   0x000              → Standard / Provia
 ///   0x100/0x120/0x130  → Astia / portrait family variants
 ///   0x200              → Velvia (Fujichrome, vivid)
