@@ -229,10 +229,12 @@
 }
 
 /*
- * A narrow window: the film on top at its own shape, the way in below it.
- * The app's body never scrolls, so the screen itself does. The panel grows
- * to the foot of a screen taller than the two, so no strip of the screen's
- * background is left under it.
+ * A narrow window: the film on top, the way in below it. The app's body
+ * never scrolls, so the screen itself does. On a screen taller than the
+ * two, nothing is left empty at the foot: the film takes the room first,
+ * up to a square (its titles sit in the middle with room at their sides,
+ * and a taller crop would cut into them), and the panel takes the rest,
+ * with the way in centred in it and the links at the foot of the screen.
  */
 @media (max-width: 860px) {
   .screen {
@@ -242,10 +244,11 @@
     overflow-y: auto;
   }
 
+  /* Grows long before the panel does; never shorter than its own shape allows. */
   .stage {
-    flex-shrink: 0;
+    flex: 1000 0 auto;
     aspect-ratio: 6 / 5;
-    max-height: 70vh;
+    max-height: min(100vw, 70vh);
     width: 100%;
   }
 
@@ -258,7 +261,6 @@
   }
 
   .body {
-    margin: 0;
     padding-top: 0;
   }
 }
