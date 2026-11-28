@@ -21,6 +21,7 @@ import { useSignInState } from '../reconnect';
 import { SignInPrompt } from '../../components/SignInPrompt/SignInPrompt';
 import styles from './EditSlot.module.css';
 import { isDevelopable } from '../../library/develop-source';
+import { waitOriginalDelay } from '../original-delay';
 
 export interface EditSlotProps {
   assetId: AssetId;
@@ -74,6 +75,8 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
       abort.current = controller;
       setDownload({ loaded: 0, total: a.byteSize });
       try {
+        // Development builds only (`?original-delay=N`): an original that takes as long to come as one from Drive.
+        await waitOriginalDelay(controller.signal);
         return await getBackend().loadOriginal(session, a, {
           signal: controller.signal,
           onProgress: (loaded, total) => setDownload({ loaded, total: total ?? a.byteSize }),

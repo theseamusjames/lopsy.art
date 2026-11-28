@@ -1100,6 +1100,9 @@ class PhotoEngine implements DevelopEngine {
       if (abort.signal.aborted || this.isDisposed) throw new DecodeAbortedError();
       if (!this.fullSize) this.fullSize = size;
       this.fullLoads.setOwn(this.fullSize);
+      // The canvas holds this photo before the caller hears it has loaded: the Edit view shows the canvas from then on,
+      // and must never show it with the last photo's frame, whenever the next animation frame comes.
+      if (this.isScreen && this.frameRequest !== null) this.renderFrameNow();
       return size;
     } finally {
       if (this.loadAbort === abort) this.loadAbort = null;

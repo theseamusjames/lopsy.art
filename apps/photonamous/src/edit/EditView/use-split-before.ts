@@ -12,7 +12,8 @@ const MAX_LONG_EDGE = 2048;
  * settings in the edit's framing, rendered at `longEdge` (the size it is
  * shown at) as an object URL. It depends only on the framing and the size,
  * so develop edits do not render it again. Null while it renders or when
- * `longEdge` is 0 (no split).
+ * `longEdge` is 0 (no split). `renderKey` names the photo and its load,
+ * so another photo, or the same one loaded again, renders it again.
  */
 export function useSplitBefore(
   engine: DevelopEngine | null,
@@ -20,7 +21,8 @@ export function useSplitBefore(
   longEdge: number,
   renderKey: string,
 ): string | null {
-  const [src, setSrc] = useState<string | null>(null);
+  // With the key it was rendered for: another photo's (or framing's, or size's) is never shown, even for the moment before this one's renders.
+  const [rendered, setRendered] = useState<{ readonly key: string; readonly src: string } | null>(null);
   const inputs = useRef({ savedRecipe, longEdge });
   inputs.current = { savedRecipe, longEdge };
   const maxSize = Math.min(MAX_LONG_EDGE, Math.max(64, Math.round(longEdge)));
@@ -42,7 +44,7 @@ export function useSplitBefore(
         .then((blob) => {
           if (isCancelled) return;
           url = URL.createObjectURL(blob);
-          setSrc(url);
+          setRendered({ key, src: url });
         })
         .catch((err: unknown) => console.warn('Photonamous: the before view could not be rendered', err));
     }, RENDER_DELAY_MS);
@@ -53,5 +55,5 @@ export function useSplitBefore(
     };
   }, [engine, key]);
 
-  return src;
+  return rendered !== null && rendered.key === key ? rendered.src : null;
 }

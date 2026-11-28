@@ -442,7 +442,10 @@ the newer version made.
   opens at full size), so a large photo is editable quickly; zooming
   to 50 % or closer loads the full resolution ("Loading full
   resolution…"), and Edit in Lopsy and Done always render from it. While it loads, the version's stored preview shows
-  with "Loading…".
+  with "Loading…", and nothing of the photo shown before it: not its
+  picture, nor its histogram, pixel readout, before side, zoom or tools
+  (an open Crop is closed unapplied, as are Level and the white-balance
+  picker).
 - **A photo larger than the GPU's textures** (the Leica Q2's 8368 pixels
   where SwiftShader and some integrated GPUs stop at 8192): its full
   resolution is the largest size the GPU can edit, the long edge two
