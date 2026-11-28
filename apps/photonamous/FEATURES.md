@@ -165,7 +165,8 @@ is `docs/photonamous-spec.md`; running and setup are in
   that is not a button: a picture with a tick, in green. Under the
   pointer (and on the tile the keyboard is on, where Tab reaches it) a
   tile has an **Edit** button at its top right, which selects the photo
-  and opens it in the Edit view.
+  and opens it in the Edit view. On a touch screen, where nothing
+  hovers, the one selected photo shows it.
 - **Previews follow edits.** A preset or pasted edits from the grid, a
   new version, or a change from another device gets new previews in the
   background, one photo at a time, while the Edit view is closed; the
@@ -1017,7 +1018,8 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   Whether the brightness actually shows has not been checked by a person
   on an HDR display (plan decision 35).
 - **Status bar** along the bottom of the window, in the library and the
-  Edit view (not on the start screen or in Full screen): at the left, the
+  Edit view (not on the start screen or in Full screen, and not on a
+  phone): at the left, the
   number of photos shown and, when any are, how many are selected; in the
   Edit view, the photo's size and the size it is being edited at ("full
   size" once the full resolution is loaded). At the right, the engine
@@ -1056,12 +1058,90 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
     only provider so far; a Drive library also has *Adding from Google
     Drive* (move or leave) and where Google's file picker opens.
 
+## On a phone
+
+A window at most 760 px wide, or at most 500 px tall (a phone on its
+side), has the mobile layout; so has a wider window zoomed in until it is
+that narrow. It is a first pass: every view works, not every view is
+tuned for a finger. A wider window is as it was.
+
+- **Header.** One row: the wordmark, the saving state (its panel opens
+  across the window), **Reconnect** or **Reload** when the library needs
+  one, and a **Menu** button. The menu holds Import photos' choices
+  (Choose photos, Choose a folder where the browser can, Add from Google
+  Drive), **Export…** with the number of photos it would take,
+  **Settings** and **Close this library**, and says where the library is
+  kept. There is no list of keyboard shortcuts: its button is not there
+  and `?` opens nothing. Every other shortcut works when a keyboard is
+  attached.
+- **No status bar**, in the library or in the Edit view.
+- **Gallery.** The sidebar's lists (All photos, Recent imports, Dropped,
+  albums, saved searches, dates, imports, keywords) are a drawer from the
+  left, opened by the **Library** button before the search field;
+  choosing a place closes it. That button's bar is one line: a short
+  search field, the filters as one button, and the order's menu and
+  arrow. **Save search** is not there: a saved search is made on a wider
+  window, and those already saved are listed in the drawer. **Details** opens the photo's details as a
+  drawer from the right, closed until it is asked for. Each covers the
+  library, which is out of reach behind it, and closes with Escape, its
+  Close button or a tap on the dimmed page. Two bars are pinned over the
+  foot of the photos, which scroll under them and whose last row stops
+  clear of them: **Copy edits**, **Paste**, **Presets** (its menu opens
+  upwards) and **Reset**, which are not at the top here, and under them
+  **Size** and the ways of looking. The top of the gallery is then its
+  title, Details and More. On a touch screen the
+  one selected photo shows its **Edit** button (with several selected,
+  none does), and an album's and a saved search's Rename and Delete
+  buttons are always beside its row.
+- **Edit view.** The tools along the top are one row that scrolls
+  sideways. The left column, the toolbar at the right edge, Edit in
+  Lopsy and the filmstrip along the bottom are not there; a menu along
+  the foot of the screen has four buttons, each of which opens a drawer
+  between the photo and the menu, and closes it again: **Presets,
+  Versions and History** (the left column's sections, a card each),
+  **Edit**, **Mask** and **Filmstrip**. No drawer is open when the view
+  opens. The photo gives the drawer its room once and stays whole above
+  it.
+  - In the Edit drawer the sections are side by side in a row that
+    scrolls sideways, each a card as wide as the panel is on a wide
+    window: the histogram and Profile, then Straighten, White balance,
+    Tone, Curves and the rest. Every section starts open, whatever was
+    open last on a wide window; each folds to its heading and opens
+    again by itself, for the visit. The Mask drawer has the histogram's
+    card and the masks'; it opens with a mask open (the last one chosen,
+    else the first), and a mask's Position starts open too.
+  - Under a row of cards is a dot for each, so the cards out of view are
+    known to be there: the dot of the card in view is longer, and a tap
+    on a dot brings its card into view. Each dot is a button named for
+    its card ("Tone").
+  - Color Grading's colour field is half as tall as it is wide there, to
+    leave the sliders under it in view; enlarged it is a square as ever.
+  - Escape closes a drawer. A tap on the photo closes the sections' and
+    the filmstrip's drawers; Edit and Mask stay open through it, since a
+    mask is dragged on the photo, and Level and the white-balance picker
+    are used there. The filmstrip stays open from one photo to the next.
+- **A phone on its side** (at most 500 px tall and at least 560 px wide).
+  The Edit view's menu is a rail at the right edge and the drawer opens
+  beside the photo, not under it: its sections are one column that
+  scrolls (so there are no dots), as the panel is on a wide window, and
+  the filmstrip's photos fill it in rows.
+- **The rest** (Single view, side by side, the import sheet, Settings,
+  Export and the other dialogs, Crop) has no layout of its own: it fits
+  the window, with nothing cut off.
+- **Not there for a finger yet.** Selecting several photos (a tap
+  selects one; ⌘A and Shift with the arrows need a keyboard), dragging
+  photos onto an album (tick the album in Details instead), and pinching
+  to zoom in the Edit view (the zoom field, Fit and Full are there).
+  Edit in Lopsy is still offered in the gallery's More menu, a photo's
+  menu and Single view, though Lopsy is not made for a phone.
+
 ## Accessibility
 
 The app aims at WCAG 2.2 level AA. `e2e/accessibility.spec.ts` walks every
 view as a user reaches it and runs axe-core's WCAG 2.2 A and AA and
 best-practice rules at each step; the `a11y-*.spec.ts` and
-`character-keys.spec.ts` specs drive the same views by keyboard.
+`character-keys.spec.ts` specs drive the same views by keyboard, and
+`e2e/mobile-layout.spec.ts` runs the same rules on the phone's layout.
 
 - **Colour and size.** Text meets 4.5:1 and control edges and focus rings
   3:1 on every surface: primary buttons are a darker blue (#1f6fd6) and
@@ -1096,12 +1176,18 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
     the photo and its position in Single view and Full screen, import milestones
     (failures at once; a clean import's outcome once, as its message), and
     leaving full screen.
-  - Below 760 px wide, or at 200 % zoom, the library is one scrolling
-    column: header, sidebar, grid, details.
+  - A window at most 760 px wide, as one zoomed to 200 % or more is,
+    has the phone's layout (*On a phone*, above); down to 320 px wide
+    nothing is cut off and the page does not scroll sideways.
 - **Dialogs.** Tab and Shift+Tab stay inside the open dialog; Escape
   closes only the topmost dialog or popover, and focus goes back where it
   was. Delete opens on Keep, Settings on its first section's tab (the
   arrow keys move between sections).
+- **Drawers** (a phone's Library and Details, and the Edit view's four
+  there): focus moves to the drawer when it opens and back to its button
+  when it closes; Escape closes it. Library and Details keep Tab inside
+  and close on a tap outside or their Close button, which like the
+  buttons of the Edit view's menu is at least 44 px.
 - **Popovers** (sync, keyboard shortcuts, filters): focus moves in when
   one opens and back when it closes; they close when focus moves out. The
   shortcut list scrolls with the arrow keys.

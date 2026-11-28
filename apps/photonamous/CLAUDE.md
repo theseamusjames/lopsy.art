@@ -20,7 +20,7 @@ you change what users see).
 | `packages/photos-core/src/library/types.ts` | The data model and `LibrarySession`, the only way the UI changes the library |
 | `packages/photos-core/src/library/recipe.ts` | The edit recipe |
 | `packages/photos-core/src/import/types.ts` | Import contracts |
-| `packages/ui/` | `@lopsy/ui`, shared with Lopsy: tokens, reset and fonts, the Slider, the Menu, the status bar, and the keyboard and focus helpers (`a11y/`) |
+| `packages/ui/` | `@lopsy/ui`, shared with Lopsy: tokens, reset and fonts, the Slider, the Menu, the Drawer, the status bar, and the keyboard and focus helpers (`a11y/`) |
 
 The engine is the wasm package `npm run wasm:build` (or `wasm:build:dev`)
 writes into `apps/lopsy-web/src/engine-wasm/pkg/` (WebGL) and
@@ -161,6 +161,22 @@ imports them), the Slider, the Menu, the StatusBar, and the keyboard and focus h
 it here, and don't change it for this app's sake alone. A component Lopsy
 could use too goes there; one only this app uses stays here.
 
+**The mobile layout.** One breakpoint, `MOBILE_QUERY` in
+`src/app/mobile.ts`: a window at most 760 px wide, or at most 500 px tall
+(a phone on its side). A component that renders different elements there
+asks `useIsMobile()`; a stylesheet that only lays the same elements out
+differently writes the same query, `@media (max-width: 760px),
+(max-height: 500px)`, since CSS cannot share one: change it in every
+place at once. `MOBILE_LANDSCAPE_QUERY` is the phone on its side, where
+the Edit view's drawer goes beside the photo. Touch queries (`hover:
+none`, `pointer: coarse`) are only for what really is touch: the selected
+tile's Edit button, the sidebar's row buttons. The side columns become
+`@lopsy/ui/Drawer`s (the library's are modal; the Edit view's sit under
+the photo, which stays in use). A row of cards that scrolls sideways has
+`edit/CardDots` under it: a card is a child of the row with an
+`aria-label` or a `data-card-name`. `FEATURES.md`, *On a phone*, says what a
+phone gets; `e2e/mobile-layout.spec.ts` walks it at three sizes.
+
 ## Rules
 
 - Everything in `apps/lopsy-web/CLAUDE.md` under Language & Types,
@@ -204,7 +220,7 @@ could use too goes there; one only this app uses stays here.
     control is at least 24 × 24 px;
   - every focusable element shows the `--ph-focus-ring` ring; never set
     `outline: none` without one;
-  - dialogs use `Modal`, menus `@lopsy/ui/Menu` or `use-menu-keys`,
+  - dialogs use `Modal`, drawers `@lopsy/ui/Drawer`, menus `@lopsy/ui/Menu` or `use-menu-keys`,
     radio groups `radio-keys` (both `@lopsy/ui/a11y/…`), toggles
     `IconButton`'s `pressed`; status and errors go through `showToast` /
     `showErrorToast` or a live region, not colour alone;
