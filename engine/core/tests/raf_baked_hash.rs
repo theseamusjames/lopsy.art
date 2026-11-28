@@ -28,19 +28,21 @@ fn hash_pixels(width: u32, height: u32, pixels: &[f32]) -> u64 {
     h
 }
 
-/// The hashes of `read_raf`, recorded when the sensor's matrix in
-/// `lopsy_core::camera_colour` replaced the earlier one: every sample is an
-/// X-E5 or an X100VI, so every one moved. Before that they were those of
-/// commit 837f69227.
+/// The hashes of `read_raf`, recorded when the film looks of Velvia,
+/// FilmMode 0x120 and Classic Chrome (`lopsy_core::raf::film_looks`)
+/// replaced their curve and saturation: every sample was shot with one of
+/// them, so every one moved. Before that, when the sensor's matrix in
+/// `lopsy_core::camera_colour` replaced the earlier one, and before that
+/// those of commit 837f69227.
 const EXPECTED: [(&str, u64); 8] = [
-    ("DSCF6952.RAF", 0x5a76f6f0cca38219),
-    ("DSCF7795.RAF", 0x48bf8f6bcb731307),
-    ("DSCF7863.RAF", 0xb191601eaa693cd0),
-    ("DSCF7912.RAF", 0x21e12200ba388a46),
-    ("DSCF8005.RAF", 0xfb09feaedc81d22d),
-    ("DSCF8078.RAF", 0x1c9924a39b0b1c75),
-    ("DSCF8169.RAF", 0xaf2e446c4be0fd7a),
-    ("DSCF8267.RAF", 0xd304bb40e1264dba),
+    ("DSCF6952.RAF", 0xdd2a26b18c449a43),
+    ("DSCF7795.RAF", 0x1f889acec7a9dbe7),
+    ("DSCF7863.RAF", 0x88231cc5c9d98924),
+    ("DSCF7912.RAF", 0x77f2feea813d9da7),
+    ("DSCF8005.RAF", 0xcb2520ed7850a9dc),
+    ("DSCF8078.RAF", 0x53516b9e9ff53a0c),
+    ("DSCF8169.RAF", 0x970eb27774395451),
+    ("DSCF8267.RAF", 0x513116ec4e6ccb5b),
 ];
 
 #[test]

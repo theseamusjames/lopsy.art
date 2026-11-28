@@ -13,6 +13,20 @@ uniforms! {
         pub curve_size: i32,
         pub curve_width: i32,
         pub scene_only: i32,
+        pub to_srgb: Mat3,
+        pub from_srgb: Mat3,
+        pub luma: [f32; 3],
+        pub curve_top: f32,
+        pub curve_slope: f32,
+        pub shoulder_headroom: f32,
+        pub look_on: i32,
+        pub lms_from_rgb: Mat3,
+        pub rgb_from_lms: Mat3,
+        pub lab_from_lms: Mat3,
+        pub lms_from_lab: Mat3,
+        pub look_shape: [f32; 4],
+        pub look_consts: [f32; 4],
+        pub look_table: Vec4Array<9>,
     }
 }
 
@@ -174,6 +188,14 @@ uniforms! {
         pub area_count: i32,
         pub area_tone: Vec4Array<8>,
         pub region: [f32; 4],
+        pub look_on: i32,
+        pub lms_from_rgb: Mat3,
+        pub rgb_from_lms: Mat3,
+        pub lab_from_lms: Mat3,
+        pub lms_from_lab: Mat3,
+        pub look_shape: [f32; 4],
+        pub look_consts: [f32; 4],
+        pub look_table: Vec4Array<9>,
     }
 }
 

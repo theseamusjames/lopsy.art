@@ -13,7 +13,7 @@
  * 'standard-look').
  */
 
-import type { RawDevelopSettings } from './raw-develop';
+import { readFilmLook, type RawDevelopSettings } from './raw-develop';
 
 /** A profile's develop settings: everything but the white balance, with the baseline exposure. */
 export type ProfileSettings = Partial<Omit<RawDevelopSettings, 'wbRatio'>>;
@@ -73,6 +73,9 @@ function readSettings(value: unknown): ProfileSettings | undefined {
   if (typeof v.highlightDesaturation === 'boolean') out.highlightDesaturation = v.highlightDesaturation;
   if (v.baseCurve === null) out.baseCurve = null;
   else if (isNumbers(v.baseCurve) && v.baseCurve.length >= 2) out.baseCurve = v.baseCurve;
+  // A profile without a look says so (null), so it replaces the camera's.
+  if (v.look === null) out.look = null;
+  else if (readFilmLook(v.look)) out.look = readFilmLook(v.look);
   return Object.keys(out).length > 0 ? out : undefined;
 }
 

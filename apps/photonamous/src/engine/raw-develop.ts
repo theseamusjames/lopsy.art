@@ -18,6 +18,20 @@ import { WB_SLIDER_END, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { DevelopProfile, ProfileSettings } from './profiles';
 import type { RawWhiteBalance } from './raw/raw-white-balance';
 
+/**
+ * A profile's film look (the engine's `lopsy_core::film_look`): the base
+ * curve per channel as well as on luminance, and colour by hue. Numbers
+ * only; the engine renders it.
+ */
+export interface FilmLook {
+  /** How much of the curve runs per channel rather than on luminance, 0..1. */
+  readonly perChannel: number;
+  /** Twelve hue nodes, each [log chroma gain, hue shift in degrees, lightness shift]. */
+  readonly hueTable: readonly (readonly [number, number, number])[];
+  /** The chroma gain by lightness, [a, b]. */
+  readonly lightnessChroma: readonly [number, number];
+}
+
 /** The JSON `setRawDevelop` takes, and a RAW description's `developDefaults`. */
 export interface RawDevelopSettings {
   /** Camera-space multipliers relative to as shot; [1, 1, 1] is as shot. */
@@ -30,6 +44,8 @@ export interface RawDevelopSettings {
   readonly highlightDesaturation: boolean;
   /** Tone curve on linear luminance over 0..1; null for none. */
   readonly baseCurve: readonly number[] | null;
+  /** The profile's film look; null for the base curve on luminance alone. */
+  readonly look: FilmLook | null;
   /**
    * Each channel's clip level `[r, g, b]` in linear camera RGB at the
    * as-shot balance; absent when the decode did not say. The engine's white
@@ -82,6 +98,21 @@ function isNumberArray(value: unknown, length?: number): value is number[] {
   );
 }
 
+/** A film look as the engine gives it, or null when `value` is not one. */
+export function readFilmLook(value: unknown): FilmLook | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const v = value as Record<string, unknown>;
+  const { perChannel, hueTable, lightnessChroma } = v;
+  if (typeof perChannel !== 'number' || !Number.isFinite(perChannel)) return null;
+  if (!isNumberArray(lightnessChroma, 2)) return null;
+  if (!Array.isArray(hueTable) || hueTable.length !== 12 || !hueTable.every((node) => isNumberArray(node, 3))) return null;
+  return {
+    perChannel,
+    hueTable: (hueTable as number[][]).map((node) => [node[0] ?? 0, node[1] ?? 0, node[2] ?? 0] as const),
+    lightnessChroma: [lightnessChroma[0] ?? 0, lightnessChroma[1] ?? 0],
+  };
+}
+
 /** Reads develop settings in `setRawDevelop`'s JSON; throws when it is not the expected shape. */
 export function parseRawDevelopSettings(json: string): RawDevelopSettings {
   return readRawDevelopSettings(JSON.parse(json));
@@ -105,6 +136,7 @@ export function readRawDevelopSettings(raw: unknown): RawDevelopSettings {
     saturation: v.saturation,
     highlightDesaturation: v.highlightDesaturation === true,
     baseCurve: isNumberArray(curve) && curve.length >= 2 ? curve : null,
+    look: readFilmLook(v.look),
     ...(isNumberArray(clip, 3) ? { clipLevels: [clip[0] ?? 0, clip[1] ?? 0, clip[2] ?? 0] as const } : {}),
   };
 }
@@ -143,8 +175,8 @@ export function rawSettingsFor(
 function profileLook(defaults: RawDevelopSettings, id: string, profiles: readonly DevelopProfile[]): ProfileSettings {
   const engineProfile = profiles.find((p) => p.id === id);
   if (engineProfile?.settings) return engineProfile.settings;
-  if (id === 'neutral') return { saturation: 1, baseCurve: null };
-  if (id === 'monochrome') return { saturation: 0, baseCurve: defaults.baseCurve };
+  if (id === 'neutral') return { saturation: 1, baseCurve: null, look: null };
+  if (id === 'monochrome') return { saturation: 0, baseCurve: defaults.baseCurve, look: null };
   return {};
 }
 

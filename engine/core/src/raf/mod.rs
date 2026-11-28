@@ -17,6 +17,7 @@
 //! 5. Normalize, demosaic (X-Trans or Bayer), auto WB, gamma
 
 pub mod base_curves;
+pub mod film_looks;
 pub mod compression;
 pub mod dcp;
 pub mod develop;
@@ -604,10 +605,11 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
     } else {
         "skipped"
     });
-    raf_log!("[RAF] film-sim saturation (linear): {}",
-        base_curves::saturation_for_film_mode(exif_info.film_mode));
-    raf_log!("[RAF] film_mode={:?} → base curve: {} (luminance-preserving)",
-        exif_info.film_mode, base_curves::curve_for_film_mode(exif_info.film_mode).name);
+    let sim = film_looks::simulation(exif_info.film_mode);
+    raf_log!("[RAF] film-sim saturation (linear): {}", sim.saturation);
+    raf_log!("[RAF] film_mode={:?} → base curve: {}{}",
+        exif_info.film_mode, base_curves::curve_for_film_mode(exif_info.film_mode).name,
+        if sim.look.is_some() { ", in its film look" } else { " (luminance-preserving)" });
 
     Ok(RafMosaic { params, mosaic: normalized, exif_info, debug_log })
 }
@@ -674,7 +676,8 @@ pub fn render_rgb_unsharpened(mosaic: &[f32], w: usize, h: usize, params: &RafRe
     // and gamma — where the luma-preserving boost is strongest. Linear
     // saturation can push the minimum channel slightly negative; that is
     // intentional (later RGBA conversion clamps to [0,1]).
-    apply_saturation(&mut rgb_f32, base_curves::saturation_for_film_mode(params.film_mode));
+    let sim = film_looks::simulation(params.film_mode);
+    apply_saturation(&mut rgb_f32, sim.saturation);
 
     // ── Exposure boost ─────────────────────────────────────────
     // Raw sensor data uses ~30% of the 14-bit range (cameras expose for
@@ -701,8 +704,9 @@ pub fn render_rgb_unsharpened(mosaic: &[f32], w: usize, h: usize, params: &RafRe
     //
     // Prefer the film simulation recorded in the makernote when available;
     // fall back to the generic Provia default.
-    let curve_lut = base_curves::curve_lut(base_curves::curve_for_film_mode(params.film_mode));
-    color::apply_lut(&mut rgb_f32, &curve_lut);
+    // A simulation with a film look (`film_looks`) renders through it
+    // instead (`apply_base_curve_or_look`).
+    apply_base_curve_or_look(&mut rgb_f32, Some(&sim.curve), sim.look.as_ref());
 
     // ── sRGB gamma ──────────────────────────────────────────────
 
@@ -1513,6 +1517,31 @@ fn median3(a: f32, b: f32, c: f32) -> f32 {
 /// before G; without this step, areas just above 1.0 show a pink fringe
 /// because R/B are at 1.0 while G still has headroom. Values remain
 /// unclamped here — the final RGBA conversion clamps to [0,1].
+/// The last tone step of the display-referred renders (`render_rgb` and
+/// `develop::develop_reference`), on interleaved linear sRGB: without a
+/// look, `curve` on luminance with negatives clamped to 0
+/// (`color::apply_lut`); with one, the look (`crate::film_look`) in linear
+/// Rec. 2020, back to sRGB and negatives clamped to 0 the same way.
+fn apply_base_curve_or_look(rgb: &mut [f32], curve: Option<&[f32]>, look: Option<&crate::film_look::FilmLook>) {
+    let Some(look) = look else {
+        if let Some(curve) = curve {
+            color::apply_lut(rgb, curve);
+        }
+        return;
+    };
+    use crate::working_space::{apply, conversion, Gamut};
+    let space = crate::film_look::LookSpace::new();
+    let to_2020 = conversion(Gamut::Srgb, Gamut::Rec2020);
+    let to_srgb = conversion(Gamut::Rec2020, Gamut::Srgb);
+    for px in rgb.chunks_exact_mut(3) {
+        let c = apply(&to_2020, [px[0], px[1], px[2]]);
+        let out = apply(&to_srgb, crate::film_look::render(&space, look, curve, c));
+        for k in 0..3 {
+            px[k] = out[k].max(0.0);
+        }
+    }
+}
+
 fn desaturate_highlights(rgb: &mut [f32]) {
     let n = rgb.len() / 3;
     for i in 0..n {

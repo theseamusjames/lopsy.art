@@ -24,6 +24,9 @@ pub fn set_raw_develop(engine: &mut EngineInner, settings: RawDevelopSettings) -
     if !finite {
         return Err("Raw develop settings must be finite numbers".to_string());
     }
+    if let Some(look) = &settings.look {
+        look.check()?;
+    }
     let curve = settings.base_curve.as_deref().filter(|c| !c.is_empty());
     if let Some(c) = curve {
         if c.len() < 2 || c.len() > 65_536 || !c.iter().all(|v| v.is_finite()) {

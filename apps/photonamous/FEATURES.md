@@ -601,7 +601,15 @@ the newer version made.
   exposure), then Standard (the app's curve, at an exposure matched to
   the photo's embedded preview), Neutral and Monochrome; for any other
   DNG, a Sony ARW, a Canon CR2 or a Nikon NEF, Standard, Neutral and Monochrome; for other photos,
-  Standard and Monochrome. Each profile brings its own exposure, to which
+  Standard and Monochrome. On a Fujifilm RAF, Velvia (film mode 0x200 or
+  0x400), Classic Chrome (0x600) and film mode 0x120 (one of the codes
+  filed under Astia; its file's Astia entry is the same look) render with
+  a film look: their tone curve
+  applied per colour channel as well as on brightness, then colour,
+  saturation and lightness adjusted by hue and by lightness, so the render
+  keeps the colour of the camera's preview it replaces. Every other
+  simulation (Provia, the other Astia codes, Pro Neg) is a tone curve and
+  one saturation, as before. Each profile brings its own exposure, to which
   the Exposure slider adds. Eleven Sony bodies have colour computed from measured
   sensor data (RX100 IV, A6400, A7C II, A7 III, A7 IV, A7R II, A7R III,
   A7R IV, A7S II, A7S III, A9), and three more have a colour matrix of

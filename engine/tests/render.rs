@@ -457,8 +457,9 @@ fn linear_camera_rgb(size: u32) -> Vec<f32> {
 }
 
 /// The develop pass over the composite against
-/// `lopsy_core::raf::develop::develop_reference`. Returns the largest
-/// difference, in 16-bit steps, on channels both clip to 0..1.
+/// `lopsy_core::raf::develop::develop_reference` on the layer's half
+/// floats. Returns the largest difference, in 16-bit steps, on channels
+/// both clip to 0..1.
 fn develop_on_the_gpu_vs_reference(settings: &lopsy_core::raf::develop::RawDevelopSettings) -> Option<u32> {
     let size = 16u32;
     let mut engine = engine(size, size)?;
@@ -468,7 +469,7 @@ fn develop_on_the_gpu_vs_reference(settings: &lopsy_core::raf::develop::RawDevel
         .expect("pixels");
     commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(settings).unwrap()).expect("develop");
     let gpu = now(compositor::composite_for_export_u16(&mut engine));
-    let expected = lopsy_core::raf::develop::develop_reference(&linear, settings);
+    let expected = lopsy_core::raf::develop::develop_reference(&as_halves(&linear), settings);
     let worst = gpu
         .iter()
         .zip(&expected)
@@ -489,14 +490,34 @@ fn develop_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
         saturation: 1.2,
         highlight_desaturation: true,
         base_curve: Some(base_curves::curve_lut(base_curves::curve_for_film_mode(None)).to_vec()),
+        look: None,
         clip_levels: None,
     }
 }
 
+/// `develop_settings` with each film look (`lopsy_core::raf::film_looks`):
+/// its curve, saturation and look.
+fn look_settings() -> Vec<(String, lopsy_core::raf::develop::RawDevelopSettings)> {
+    lopsy_core::raf::film_looks::LOOKS
+        .iter()
+        .map(|f| {
+            let sim = lopsy_core::raf::film_looks::simulation(Some(f.modes[0]));
+            let s = lopsy_core::raf::develop::RawDevelopSettings {
+                base_curve: Some(sim.curve),
+                saturation: sim.saturation,
+                look: sim.look,
+                ..develop_settings()
+            };
+            (format!("{:#x}", f.modes[0]), s)
+        })
+        .collect()
+}
+
 #[test]
 fn the_raw_develop_stage_matches_its_cpu_reference() {
-    // The layer and the composite are half floats, so the inputs carry
-    // about 1/2048 of relative error into a gamma-encoded output.
+    // The layer and the composite are half floats. The reference reads the
+    // layer's half floats, as the GPU does; the composite's rounding is
+    // left, about 1/2048 of relative error into a gamma-encoded output.
     let Some(worst) = develop_on_the_gpu_vs_reference(&develop_settings()) else { return };
     eprintln!("raw develop, defaults: worst {worst} of 65535");
     assert!(worst <= 160, "worst difference {worst} 16-bit steps");
@@ -511,6 +532,19 @@ fn the_raw_develop_stage_matches_its_cpu_reference() {
     let worst = develop_on_the_gpu_vs_reference(&warm).unwrap();
     eprintln!("raw develop, warm and darker, no curve: worst {worst} of 65535");
     assert!(worst <= 160, "worst difference {worst} 16-bit steps");
+
+    // Each film look, rendered to sRGB through it (the fallback without the
+    // working space), and one without its curve.
+    for (name, s) in look_settings() {
+        let worst = develop_on_the_gpu_vs_reference(&s).unwrap();
+        eprintln!("raw develop, film look {name}: worst {worst} of 65535");
+        assert!(worst <= 160, "film look {name}: worst difference {worst} 16-bit steps");
+    }
+    let (_, s) = &look_settings()[0];
+    let no_curve = lopsy_core::raf::develop::RawDevelopSettings { base_curve: None, ..s.clone() };
+    let worst = develop_on_the_gpu_vs_reference(&no_curve).unwrap();
+    eprintln!("raw develop, film look without a curve: worst {worst} of 65535");
+    assert!(worst <= 160, "film look without a curve: worst difference {worst} 16-bit steps");
 }
 
 #[test]
@@ -1280,10 +1314,13 @@ fn the_tone_step_matches_its_cpu_reference() {
     let Some(mut engine) = engine(4, 4) else { return };
     let program = engine.shaders.tone().expect("compiles");
     // A curve and every control on, then no curve: luminance unclamped.
-    let settings = [
+    // Then each film look, and one without its curve.
+    let mut settings = vec![
         develop_settings(),
         lopsy_core::raf::develop::RawDevelopSettings { base_curve: None, saturation: 0.7, highlight_desaturation: false, ..develop_settings() },
     ];
+    settings.extend(look_settings().into_iter().map(|(_, s)| s));
+    settings.push(lopsy_core::raf::develop::RawDevelopSettings { base_curve: None, ..look_settings()[2].1.clone() });
     for (n, s) in settings.iter().enumerate() {
         commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(s).unwrap()).expect("develop");
         let scene = working_space_picture();

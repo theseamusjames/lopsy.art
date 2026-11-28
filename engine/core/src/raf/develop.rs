@@ -52,8 +52,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{base_curves, check_band, demosaic_rgb, denoise_chroma, orient_band, RafBand, RafBandPixels, RafRenderParams};
+use super::{check_band, demosaic_rgb, denoise_chroma, orient_band, RafBand, RafBandPixels, RafRenderParams};
+use super::{base_curves, film_looks};
 use crate::dng::color;
+use crate::film_look::FilmLook;
 
 /// How far (in rows) a linear output pixel reaches into the mosaic: the
 /// highlight reconstruction's window, the demosaic and the separable chroma
@@ -89,6 +91,11 @@ pub struct RawDevelopSettings {
     /// 0..1 (at least 2 entries); `None` for no curve.
     #[serde(default)]
     pub base_curve: Option<Vec<f32>>,
+    /// The profile's film look (`crate::film_look`), which takes the base
+    /// curve per channel as well as on luminance and adds colour by hue;
+    /// `None` (or absent) for the base curve on luminance alone.
+    #[serde(default)]
+    pub look: Option<FilmLook>,
     /// The photo's clip level per channel (R, G, B) in linear camera RGB at
     /// the as-shot white balance, as `RafRenderParams::clip_levels`: the
     /// white balance picker skips a pixel with any channel at or near its
@@ -103,14 +110,15 @@ pub type RawDevelopDefaults = RawDevelopSettings;
 /// The settings that reproduce `render_rgb` (minus capture sharpening) for
 /// an image prepared with `params`.
 pub fn develop_defaults(params: &RafRenderParams) -> RawDevelopDefaults {
-    let curve = base_curves::curve_for_film_mode(params.film_mode);
+    let sim = film_looks::simulation(params.film_mode);
     RawDevelopSettings {
         wb_ratio: [1.0, 1.0, 1.0],
         cam_to_rgb: params.cam_to_srgb,
         exposure_ev: baseline_exposure_ev(),
-        saturation: base_curves::saturation_for_film_mode(params.film_mode),
+        saturation: sim.saturation,
         highlight_desaturation: true,
-        base_curve: Some(base_curves::curve_lut(curve).to_vec()),
+        base_curve: Some(sim.curve),
+        look: sim.look,
         clip_levels: params.clip_levels,
     }
 }
@@ -126,6 +134,10 @@ pub struct ProfileSettings {
     pub saturation: f32,
     pub highlight_desaturation: bool,
     pub base_curve: Option<Vec<f32>>,
+    /// As `RawDevelopSettings::look`; `null` in the JSON for none, so a
+    /// profile without a look replaces the camera's.
+    #[serde(default)]
+    pub look: Option<FilmLook>,
 }
 
 /// One entry of the Profile control, for every format (RAF's list here,
@@ -189,9 +201,9 @@ pub enum ProfileRole {
 }
 
 /// The Fujifilm looks, by the FilmMode makernote value that selects their
-/// curve and saturation in `base_curves`. They are approximations of the
-/// camera's film simulations (a tone curve and a saturation factor), not
-/// Fujifilm's own processing, and the names say so.
+/// curve and saturation in `base_curves` (or their film look in
+/// `film_looks`). They are approximations of the camera's film simulations,
+/// not Fujifilm's own processing, and the names say so.
 /// The film look Fujifilm calls its Standard.
 const STANDARD_LOOK: &str = "provia";
 
@@ -203,13 +215,14 @@ const FILM_LOOKS: [(&str, &str, u16); 5] = [
     ("pro-neg", "Pro Neg look", 0x500),
 ];
 
-fn profile_settings(params: &RafRenderParams, curve: &base_curves::BaseCurve, saturation: f32) -> ProfileSettings {
+fn profile_settings(params: &RafRenderParams, sim: film_looks::Simulation) -> ProfileSettings {
     ProfileSettings {
         cam_to_rgb: params.cam_to_srgb,
         exposure_ev: baseline_exposure_ev(),
-        saturation,
+        saturation: sim.saturation,
         highlight_desaturation: true,
-        base_curve: Some(base_curves::curve_lut(curve).to_vec()),
+        base_curve: Some(sim.curve),
+        look: sim.look,
     }
 }
 
@@ -218,13 +231,16 @@ fn profile_settings(params: &RafRenderParams, curve: &base_curves::BaseCurve, sa
 /// - `camera`: the film simulation the camera recorded, which is today's
 ///   import look and exactly `develop_defaults` without `wbRatio`;
 /// - each Fujifilm look `base_curves` defines (Provia, Velvia, Astia,
-///   Classic Chrome, Pro Neg);
+///   Classic Chrome, Pro Neg), with its film look where `film_looks` has
+///   one; the entry the camera's recorded simulation is renders as the
+///   camera entry does (a 0x120 file's Astia entry is 0x120's look);
 /// - `neutral`: no film-sim saturation and the gentle `NEUTRAL` curve, a
 ///   starting point for grading;
 /// - `monochrome`: saturation 0 with the neutral curve.
 pub fn develop_profiles(params: &RafRenderParams) -> Vec<DevelopProfile> {
     // The recorded mode's look is the one with the same curve and saturation
-    // (Velvia's two codes, Astia's family and both Pro Negs each share one).
+    // in `base_curves` (Velvia's two codes, Astia's family and both Pro Negs
+    // each share one).
     let same_look = |a: Option<u16>, b: Option<u16>| {
         base_curves::curve_for_film_mode(a).name == base_curves::curve_for_film_mode(b).name
             && base_curves::saturation_for_film_mode(a) == base_curves::saturation_for_film_mode(b)
@@ -249,6 +265,7 @@ pub fn develop_profiles(params: &RafRenderParams) -> Vec<DevelopProfile> {
             saturation: defaults.saturation,
             highlight_desaturation: defaults.highlight_desaturation,
             base_curve: defaults.base_curve,
+            look: defaults.look,
         },
         role: ProfileRole::Camera,
         menu_name: camera_menu_name,
@@ -258,17 +275,15 @@ pub fn develop_profiles(params: &RafRenderParams) -> Vec<DevelopProfile> {
     }];
     for (id, name, mode) in FILM_LOOKS {
         let standard = id == STANDARD_LOOK;
+        let is_recorded = recorded.is_some_and(|look| look.0 == id);
+        let mode = if is_recorded { params.film_mode } else { Some(mode) };
         out.push(DevelopProfile {
             id: id.to_string(),
             name: name.to_string(),
-            settings: profile_settings(
-                params,
-                base_curves::curve_for_film_mode(Some(mode)),
-                base_curves::saturation_for_film_mode(Some(mode)),
-            ),
+            settings: profile_settings(params, film_looks::simulation(mode)),
             role: ProfileRole::Look,
             menu_name: if standard { format!("Standard ({name})") } else { name.to_string() },
-            listed: recorded.is_none_or(|look| look.0 != id),
+            listed: !is_recorded,
             same_as: None,
             maker_standard: standard,
         });
@@ -276,7 +291,12 @@ pub fn develop_profiles(params: &RafRenderParams) -> Vec<DevelopProfile> {
     let plain = |id: &str, name: &str, role: ProfileRole, saturation: f32| DevelopProfile {
         id: id.to_string(),
         name: name.to_string(),
-        settings: profile_settings(params, &base_curves::NEUTRAL, saturation),
+        settings: ProfileSettings {
+            saturation,
+            base_curve: Some(base_curves::curve_lut(&base_curves::NEUTRAL).to_vec()),
+            look: None,
+            ..profile_settings(params, film_looks::simulation(None))
+        },
         role,
         menu_name: name.to_string(),
         listed: true,
@@ -350,9 +370,7 @@ pub fn develop_reference(linear_rgba: &[f32], settings: &RawDevelopSettings) -> 
     if settings.highlight_desaturation {
         super::desaturate_highlights(&mut rgb);
     }
-    if let Some(lut) = settings.base_curve.as_deref().filter(|l| l.len() >= 2) {
-        color::apply_lut(&mut rgb, lut);
-    }
+    super::apply_base_curve_or_look(&mut rgb, settings.base_curve.as_deref().filter(|l| l.len() >= 2), settings.look.as_ref());
     color::apply_srgb_gamma(&mut rgb);
 
     let mut out = Vec::with_capacity(linear_rgba.len());
@@ -398,6 +416,7 @@ pub fn tone_settings(settings: &RawDevelopSettings) -> crate::tone::ToneSettings
         // roll-off take them to white; greying them out would undo that.
         highlight_desaturation: false,
         curve: settings.base_curve.as_deref().filter(|c| c.len() >= 2),
+        look: settings.look.as_ref(),
     }
 }
 
@@ -616,6 +635,7 @@ mod tests {
             saturation: p.saturation,
             highlight_desaturation: p.highlight_desaturation,
             base_curve: p.base_curve.clone(),
+            look: p.look,
             clip_levels: None,
         }
     }
@@ -701,6 +721,40 @@ mod tests {
     }
 
     #[test]
+    fn the_simulations_with_a_look_carry_their_look_and_the_others_none() {
+        let by_id = |mode: Option<u16>, id: &str| develop_profiles(&params_with_film_mode(mode)).into_iter().find(|p| p.id == id).unwrap();
+        for mode in [0x200u16, 0x400, 0x120, 0x600] {
+            let camera = by_id(Some(mode), "camera");
+            let sim = film_looks::look_for_film_mode(Some(mode)).unwrap();
+            assert_eq!(camera.settings.look, Some(sim.look), "{mode:#x}");
+            assert_eq!(camera.settings.saturation, sim.saturation);
+            assert_eq!(camera.settings.base_curve, Some(sim.curve_lut()));
+            assert_eq!(develop_defaults(&params_with_film_mode(Some(mode))).look, Some(sim.look));
+        }
+        // The names stay; a 0x120 file's Astia entry is its camera's look.
+        assert_eq!(by_id(Some(0x120), "camera").name, "Camera (Astia look)");
+        assert_eq!(by_id(Some(0x120), "astia").settings, by_id(Some(0x120), "camera").settings);
+        assert_eq!(by_id(Some(0x600), "camera").name, "Camera (Classic Chrome look)");
+        // Astia's other codes, and the Astia entry of any other file, keep
+        // today's curve and saturation.
+        for mode in [None, Some(0x000), Some(0x100), Some(0x130), Some(0x300), Some(0x500), Some(0x501), Some(0x900)] {
+            let camera = by_id(mode, "camera");
+            assert_eq!(camera.settings.look, None, "{mode:?}");
+            assert_eq!(camera.settings.saturation, base_curves::saturation_for_film_mode(mode));
+            assert_eq!(camera.settings.base_curve, Some(base_curves::curve_lut(base_curves::curve_for_film_mode(mode)).to_vec()));
+        }
+        let astia = by_id(Some(0x200), "astia");
+        assert_eq!(astia.settings.look, None);
+        assert_eq!(astia.settings.saturation, base_curves::saturation_for_film_mode(Some(0x100)));
+        // Every film look entry: Velvia's and Classic Chrome's carry theirs.
+        assert!(by_id(None, "velvia").settings.look.is_some() && by_id(None, "classic-chrome").settings.look.is_some());
+        assert!(by_id(None, "provia").settings.look.is_none() && by_id(None, "pro-neg").settings.look.is_none());
+        // A profile's JSON says `look: null` when it has none.
+        let json = serde_json::to_value(&by_id(None, "provia").settings).unwrap();
+        assert!(json.get("look").is_some_and(|v| v.is_null()));
+    }
+
+    #[test]
     fn profile_ids_are_unique_and_none_is_the_apps_standard() {
         for mode in [None, Some(0x000), Some(0x100), Some(0x200), Some(0x400), Some(0x500), Some(0x501), Some(0x600), Some(0x9999)] {
             crate::raw::assert_profile_ids_are_safe(&develop_profiles(&params_with_film_mode(mode)));
@@ -715,7 +769,12 @@ mod tests {
         let mono = develop_reference(&colour, &by_id("monochrome"));
         assert!((mono[0] - mono[1]).abs() < 1e-5 && (mono[1] - mono[2]).abs() < 1e-5, "{mono:?}");
         assert_eq!(by_id("neutral").saturation, 1.0);
-        assert!(by_id("velvia").saturation > by_id("neutral").saturation);
+        assert!(by_id("neutral").look.is_none() && by_id("monochrome").look.is_none());
+        // Velvia renders a colour more vivid than Neutral (through its look).
+        let spread = |p: &[f32]| p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2]);
+        let vivid = develop_reference(&colour, &by_id("velvia"));
+        let flat = develop_reference(&colour, &by_id("neutral"));
+        assert!(spread(&vivid) > spread(&flat), "{vivid:?} {flat:?}");
     }
 
     #[test]
@@ -739,6 +798,7 @@ mod tests {
             saturation: 1.2,
             highlight_desaturation: true,
             base_curve: None,
+            look: None,
             clip_levels: None,
         };
         let json = serde_json::to_string(&s).unwrap();
@@ -763,6 +823,7 @@ mod tests {
             saturation: 1.0,
             highlight_desaturation: false,
             base_curve: None,
+            look: None,
             clip_levels: None,
         };
         let out = develop_reference(&[0.18, -0.1, 2.0, 0.5], &s);

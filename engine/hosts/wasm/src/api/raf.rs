@@ -193,7 +193,7 @@ pub fn raf_render_binned_linear(src: &[f32], params_json: &str, min_long_edge: u
 
 /// The Profile control's entries as JSON:
 /// `[{ "id", "name", "settings": { "camToRgb", "exposureEv", "saturation",
-/// "highlightDesaturation", "baseCurve" } }, …]`. `exposureEv` is the
+/// "highlightDesaturation", "baseCurve", "look" } }, …]`. `exposureEv` is the
 /// baseline; add the user's EV and a `wbRatio` to get `setRawDevelop`'s JSON.
 /// Ids: camera, provia, velvia, astia, classic-chrome, pro-neg, neutral,
 /// monochrome; `camera` equals `rafDevelopDefaults` without `wbRatio`.

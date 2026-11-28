@@ -272,6 +272,7 @@ pub(crate) fn standard_profiles(defaults: &RawDevelopSettings) -> Vec<DevelopPro
         saturation,
         highlight_desaturation: defaults.highlight_desaturation,
         base_curve,
+        look: None,
     };
     let entry = |id: &str, name: &str, role: ProfileRole, settings: ProfileSettings| DevelopProfile {
         id: id.into(),
@@ -284,7 +285,7 @@ pub(crate) fn standard_profiles(defaults: &RawDevelopSettings) -> Vec<DevelopPro
         maker_standard: role == ProfileRole::Camera,
     };
     vec![
-        entry("camera", "Standard", ProfileRole::Camera, settings(defaults.saturation, defaults.base_curve.clone())),
+        entry("camera", "Standard", ProfileRole::Camera, ProfileSettings { look: defaults.look, ..settings(defaults.saturation, defaults.base_curve.clone()) }),
         entry("neutral", "Neutral", ProfileRole::Neutral, settings(1.0, Some(OpeningCurve::Neutral.lut()))),
         entry("monochrome", "Monochrome", ProfileRole::Monochrome, settings(0.0, defaults.base_curve.clone())),
     ]

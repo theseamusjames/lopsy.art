@@ -4,8 +4,9 @@
 // balance and tone sliders blended per pixel through the areas' masks, a
 // gain, and the tone map on luminance in stops. Then the profile's part,
 // lopsy_core::tone: saturation, highlight desaturation (in sRGB primaries),
-// the base curve on luminance with its shoulder above the table. Change
-// each with its reference. Straight alpha, untouched; nothing clamped.
+// the base curve on luminance with its shoulder above the table, or in its
+// place the profile's film look (lopsy_core::film_look). Change each with
+// its reference. Straight alpha, untouched; nothing clamped.
 struct Params {
     // Rec. 2020 -> linear sRGB and back, for the highlight desaturation.
     u_toSrgb: mat3x3<f32>,
@@ -49,6 +50,17 @@ struct Params {
     u_areaTone: array<vec4<f32>, 8>,
     // Where the document lies in a larger picture (include/region.wgsl).
     u_region: vec4<f32>,
+    // The profile's film look (include/film_look.wgsl): 1 = on; OkLab from
+    // and to linear Rec. 2020; (a, b, per-channel mix, 0); (full chroma,
+    // lightness pivot, grey chroma, 0); the hue table.
+    u_lookOn: i32,
+    u_lmsFromRgb: mat3x3<f32>,
+    u_rgbFromLms: mat3x3<f32>,
+    u_labFromLms: mat3x3<f32>,
+    u_lmsFromLab: mat3x3<f32>,
+    u_lookShape: vec4<f32>,
+    u_lookConsts: vec4<f32>,
+    u_lookTable: array<vec4<f32>, 9>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
@@ -57,6 +69,7 @@ struct Params {
 //#include base_curve
 //#include area_mask
 //#include region
+//#include film_look
 
 fn toneCurve(l: f32, size: i32, width: i32) -> f32 {
     if (l > 1.0) {
@@ -214,7 +227,9 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     }
 
     let size = params.u_curveSize;
-    if (size >= 2) {
+    if (params.u_lookOn == 1) {
+        rgb = filmLook(rgb, size, params.u_curveWidth);
+    } else if (size >= 2) {
         let width = params.u_curveWidth;
         let lum = dot(rgb, params.u_luma);
         if (lum <= 0.0) {

@@ -124,6 +124,7 @@ pub fn develop_defaults_with(params: &NefRenderParams, look: &crate::raw::Openin
         saturation: look.saturation,
         highlight_desaturation: true,
         base_curve: Some(look.curve.lut()),
+        look: None,
         clip_levels: params.clip_levels,
     }
 }
