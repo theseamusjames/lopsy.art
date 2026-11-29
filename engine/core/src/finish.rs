@@ -29,9 +29,13 @@
 //!
 //! **Grain.** Two octaves of lattice noise, the second at half the cell
 //! size, mixed by roughness. Grain is sized on a reference frame, not in
-//! the photo's own pixels: a cell is `1 + 3 · size/100` reference pixels
-//! wide, and `grainScale` says how many document pixels one reference
-//! pixel is. The host chooses the reference (Photonamous: a frame 8000
+//! the photo's own pixels: with `s` the size over 100, a cell is
+//! `1 + 3s + 3s²` reference pixels wide (`grain_cell`: 1 at size 0, 1.9 at
+//! the default 25, 7 at 100 and 12.25 at 150), and `grainScale` says how
+//! many document pixels one reference pixel is. The square is there so the
+//! slider reaches grain coarse enough to see with the whole photo on
+//! screen, where cells of a few reference pixels are under a screen pixel
+//! and a change of size shows only as a change of strength. The host chooses the reference (Photonamous: a frame 8000
 //! pixels along its longer side, so `grainScale` is the document's share
 //! of the photo's full size times the photo's longer side over 8000). The
 //! same settings then give the same grain across the frame on a small
@@ -214,9 +218,16 @@ pub fn grain_octave(px: u32, py: u32, cell: f32, seed: u32) -> f32 {
 /// The seed of the second octave.
 const FINE_SEED: u32 = 0x9E37_79B9;
 
+/// The width of a grain cell at Grain size `size` (0..150), in pixels of
+/// the reference frame: fine steps at the low end, coarse grain at the top.
+pub fn grain_cell(size: f32) -> f32 {
+    let s = size / 100.0;
+    1.0 + 3.0 * s + 3.0 * s * s
+}
+
 /// Grain at document point (`x`, `y`) (a pixel's centre), centred on 0.
 pub fn grain_noise(s: &FinishSettings, x: f32, y: f32) -> f32 {
-    let cell = 1.0 + 3.0 * s.grain_size / 100.0;
+    let cell = grain_cell(s.grain_size);
     let r = s.roughness / 100.0;
     let (px, py) = (x.floor().max(0.0) as u32, y.floor().max(0.0) as u32);
     if s.grain_scale >= 1.0 {
@@ -485,7 +496,8 @@ mod tests {
     #[test]
     fn full_resolution_grain_mixes_two_octaves_by_roughness() {
         let (px, py) = (17u32, 9u32);
-        let cell = 1.0 + 3.0 * 50.0 / 100.0;
+        let cell = grain_cell(50.0);
+        assert_eq!((grain_cell(0.0), grain_cell(100.0), grain_cell(150.0)), (1.0, 7.0, 12.25));
         let coarse = grain_octave(px, py, cell, 42);
         let fine = grain_octave(px, py, 0.5 * cell, 42 ^ FINE_SEED);
         for roughness in [0.0, 30.0, 100.0] {
@@ -505,7 +517,7 @@ mod tests {
     #[test]
     fn a_larger_frame_has_larger_cells_at_the_same_contrast() {
         let twice = settings([0.0, 0.0, 0.0, 0.0, 60.0, 50.0, 30.0, 42.0, 2.0]);
-        let cell = 1.0 + 3.0 * 50.0 / 100.0;
+        let cell = grain_cell(50.0);
         let coarse = grain_octave(17, 9, 2.0 * cell, 42);
         let fine = grain_octave(17, 9, cell, 42 ^ FINE_SEED);
         assert_eq!(grain_noise(&twice, 17.5, 9.5), coarse + 0.3 * (fine - coarse));

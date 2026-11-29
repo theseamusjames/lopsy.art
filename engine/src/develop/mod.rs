@@ -310,7 +310,8 @@
 //! **Slider limits.** A slider whose 100 was only a cap takes values to 150
 //! (`lopsy_core::scene_tone::SLIDER_END`); every mapping from it is linear
 //! in it or a power of two of it, so 150 is one and a half times as far
-//! along the same curve and a value within ±100 renders as it always did.
+//! along the same curve and a value within ±100 renders as it always did
+//! (Grain size is the exception: its cell is `finish::grain_cell`).
 //! Temperature and Tint, the photo's and a mask's, run to 200
 //! (`scene_tone::WB_SLIDER_END`): a camera's own presets reach that far.
 //! The ends that stayed are real ones: Saturation, Vibrance and a band's

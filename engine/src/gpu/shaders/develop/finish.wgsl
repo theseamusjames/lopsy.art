@@ -127,7 +127,9 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         let y = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
         let mid = 0.3 + 0.7 * clamp(4.0 * y * (1.0 - y), 0.0, 1.0);
         let scale = params.u_grain.w;
-        let cell = 1.0 + 3.0 * params.u_grain.y / 100.0;
+        // lopsy_core::finish::grain_cell.
+        let size = params.u_grain.y / 100.0;
+        let cell = 1.0 + 3.0 * size + 3.0 * size * size;
         let r = params.u_grain.z / 100.0;
         let px = u32(max(floor(p.x), 0.0));
         let py = u32(max(floor(p.y), 0.0));
