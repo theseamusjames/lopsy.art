@@ -214,6 +214,16 @@ is `docs/photonamous-spec.md`; running and setup are in
   back the same way). In a narrow window the bars wrap
   rather than overlap: the edit buttons go under the labels and stars, and
   Drop under the versions.
+- **Looking closer** (Single view, side by side and Full screen). A
+  click on the photo shows the preview at its own size, at the place
+  clicked, and a second click fits it again. It also zooms by degrees, as
+  the editor's photo does: the wheel, and a pinch on a trackpad, about
+  the pointer; two fingers on a touch screen, about the place between
+  them; + and − from the keyboard. It goes from the fit to twice the
+  preview's own pixels. Zoomed, moving a mouse over the photo looks
+  around it, a finger drags it, and the arrow keys move it. Side by
+  side, every photo shares the zoom; there a finger on a fitted photo
+  scrolls the page, and the pinch and the drag are the zoomed photo's.
 - **Versions in Single view**: the **Selected** box, drawn like the
   chips, holds the version the photo uses in the grid, albums and
   exports, with its Rename (or a double-click on its name; Enter saves and
@@ -552,7 +562,7 @@ the newer version made.
   tools in four groups with a line between them: the two clipping warnings (a moon for shadows, a
   sun for highlights; see Histogram below); Rotate left, Rotate right,
   Flip, Flip vertical and **Crop**; Undo / Redo (⌘Z, ⇧⌘Z or ⌘Y); and
-  Copy edits / Paste edits (⇧⌘C, ⇧⌘V). The image pans by dragging and zooms with the wheel.
+  Copy edits / Paste edits (⇧⌘C, ⇧⌘V). The image pans by dragging and zooms with the wheel, with a pinch on a trackpad, and with two fingers on a touch screen (about the place between them).
 - **Toolbar**, icons down the right edge, as Lopsy's panel toolbar is.
   **Edit** and **Mask** each open their panel beside it, with the
   histogram above; the one whose panel is open is blue, and pressing it
@@ -1129,9 +1139,8 @@ tuned for a finger. A wider window is as it was.
   Export and the other dialogs, Crop) has no layout of its own: it fits
   the window, with nothing cut off.
 - **Not there for a finger yet.** Selecting several photos (a tap
-  selects one; ⌘A and Shift with the arrows need a keyboard), dragging
-  photos onto an album (tick the album in Details instead), and pinching
-  to zoom in the Edit view (the zoom field, Fit and Full are there).
+  selects one; ⌘A and Shift with the arrows need a keyboard), and
+  dragging photos onto an album (tick the album in Details instead).
   Edit in Lopsy is still offered in the gallery's More menu, a photo's
   menu and Single view, though Lopsy is not made for a phone.
 
@@ -1170,7 +1179,7 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
     Full screen, Edit, a dialog or the menu, and stays on a photo when photos are
     deleted, dropped or filtered out.
   - The large photo in Single view and Full screen zooms from the keyboard (Enter
-    or Space; the arrow keys pan, Escape fits), and in Compare Left and
+    or Space; + and − by degrees; the arrow keys pan, Escape fits), and in Compare Left and
     Right choose the marked photo.
   - Screen readers hear the photo count as filters and selections change,
     the photo and its position in Single view and Full screen, import milestones
