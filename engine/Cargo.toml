@@ -48,6 +48,11 @@ required-features = ["native"]
 name = "tiles"
 required-features = ["native"]
 
+# The export frame against its CPU reference on a real GPU; see the file's header.
+[[test]]
+name = "frame"
+required-features = ["native"]
+
 [build-dependencies]
 lopsy-shaderc = { path = "shaderc" }
 

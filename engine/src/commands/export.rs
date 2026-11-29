@@ -47,7 +47,8 @@ fn export_16_to(engine: &mut EngineInner, pixels_in: u8, file_in: u8, encode: En
         (Ok(from), Ok(to)) => (from, to),
         (Err(e), _) | (_, Err(e)) => return Read::failed(e),
     };
-    let (doc_w, doc_h) = (engine.doc_width, engine.doc_height);
+    // The document's size, or with an export frame set its canvas's.
+    let (doc_w, doc_h) = compositor::export_u16_size(engine);
     // With the working space on, the output step renders straight into the
     // file's space on the GPU, so the composite is already `to` and a
     // second conversion here would be wrong.

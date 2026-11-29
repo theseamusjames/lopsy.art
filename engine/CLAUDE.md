@@ -57,6 +57,7 @@ engine/
       linear_detail.rs # Large and small details on log luminance, haze on scene data
       tile.rs         # A document as one rectangle of a larger picture: regions, the whole's blur grid
       output.rs       # The develop output step: roll-off, gamut mapping, transfer, dither
+      frame.rs        # The export frame: a photo on a canvas with a background, a border and a film edge
       compress.rs     # RLE compression for undo snapshots
       layer.rs        # Layer descriptor types (GlowDesc, ShadowDesc, etc.)
       pixel_buffer.rs # crop_to_content_bounds, pixel utilities
@@ -147,6 +148,7 @@ gpu/shaders/
                           # a profile's film look through include/film_look.wgsl, as raw_develop.wgsl)
     look.wgsl             # Look pass: OkLab colour, colour grading, curves on rendered linear data
     output.wgsl           # Output step: rendered → the screen's or a file's space
+    frame.wgsl            # The export frame, over the canvas or round an export's read (not a stage)
     noise_reduce.wgsl, local_contrast.wgsl, detail_sharpen.wgsl, blur_axis.wgsl
     luminance_stats.wgsl  # What the linear local contrast and haze blur: log-luminance moments, the veil
     local_contrast_log.wgsl # Large and small details on rendered linear data (working space on)
@@ -237,6 +239,16 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   whole picture runs on one the engine assembles from the tiles' kept
   parts (`develop::assembly`), read straight into it, so the pixels
   never cross into the host.
+- **The export frame** (`setExportFrame`, `develop/frame.rs`,
+  `lopsy_core::frame`) is drawn after the output step and only where an
+  export or its preview asks: over a canvas of the frame's size, and round
+  each whole-document export read. It takes the photo at the size of its
+  rectangle and never resamples it, so a framed export's photo is the
+  unframed export's at that size. Its geometry comes from the host as
+  numbers; what a pixel shows depends only on its own position, so a
+  preview and a full-size export agree. `tests/frame.rs` compares the
+  shader with the reference; the canvas's side is compared in the browser
+  (`apps/photonamous/e2e/export-frame.spec.ts`).
 - Screen-only views (overlays, clipping warning, mask view) run only in the
   live `compositor::composite`, never on an export path, and a test checks
   that exports are byte-identical with them on.

@@ -229,6 +229,11 @@ pub struct EngineInner {
     /// Whole pictures being put together from tiles' exports for the
     /// encoders (`develop::assembly`); empty unless an export is assembling.
     pub export_assembly: crate::develop::assembly::ExportAssembly,
+    /// The frame an export or its preview is drawn in
+    /// (`commands::develop::set_export_frame`, `develop::frame`): over the
+    /// canvas after the final blit, and round every picture an export reads.
+    /// None (the default) changes nothing.
+    pub export_frame: Option<lopsy_core::frame::Frame>,
     /// The screen shows the document as its region of the whole picture
     /// (`commands::develop::set_screen_region`): the viewport is the whole
     /// picture's, and the final blit shifts it to the region. Off (the
@@ -428,6 +433,7 @@ impl EngineInner {
             doc_height: doc_h,
             document_region: None,
             export_assembly: Default::default(),
+            export_frame: None,
             screen_region: false,
             is_screen_held: false,
             bg_color: [1.0, 1.0, 1.0, 1.0],

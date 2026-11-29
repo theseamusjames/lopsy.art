@@ -188,6 +188,37 @@ pub fn clear_export_assembly(engine: &mut EngineInner) {
     crate::develop::assembly::clear(engine)
 }
 
+/// The frame exports and their previews are drawn in
+/// (`lopsy_core::frame`, `develop::frame`): `lopsy_core::frame::VALUES_LEN`
+/// floats, the canvas, the photo's rectangle on it, the border's, the two
+/// corner radii, the background's and the border's colours (sRGB-encoded)
+/// and the film edge. While it is set, a canvas of the frame's size shows
+/// the photo in its rectangle with the frame drawn round it, whatever the
+/// viewport says, and the export reads (`compositeForExport`,
+/// `compositeForExportSized`, `exportPng16`, `exportTiff16`,
+/// `readHdrOutputF32`, `readHdrOutputF32Sized`) give the framed picture, at
+/// the canvas's size, of a picture that has the photo rectangle's size;
+/// one of any other size fails. Nothing else reads it: the live frame's
+/// composite, the statistics and the tiles' assemblies are the photo's.
+pub fn set_export_frame(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
+    let frame = lopsy_core::frame::Frame::from_values(values)?;
+    let max = engine.texture_pool.max_size();
+    let (width, height) = frame.canvas_size();
+    if width > max || height > max {
+        return Err(format!("A {width}x{height} frame is larger than this device's graphics can draw ({max} on a side)"));
+    }
+    engine.export_frame = Some(frame);
+    engine.needs_present = true;
+    Ok(())
+}
+
+/// No frame: exports and the canvas are the photo alone again.
+pub fn clear_export_frame(engine: &mut EngineInner) {
+    if engine.export_frame.take().is_some() {
+        engine.needs_present = true;
+    }
+}
+
 /// Turn the develop working space on or off (`develop::working_space`).
 /// On, the chain holds linear Rec. 2020 from the RAW step (with a RAW
 /// develop state) or the input step (without one) to the output step, and

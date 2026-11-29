@@ -536,7 +536,7 @@ pub fn render(engine: &mut EngineInner) {
 /// 1 tags it Display P3, 2 Rec. 2020; anything else sRGB. With the working
 /// space, its pixels are rendered for that space by the output step.
 pub fn export_png_16(engine: &mut EngineInner, color_space: u8) -> Read<Vec<u8>> {
-    let (doc_w, doc_h) = (engine.doc_width, engine.doc_height);
+    let (doc_w, doc_h) = export_u16_size(engine);
     let cs = match color_space {
         1 => lopsy_core::color::ColorSpace::DisplayP3,
         2 => lopsy_core::color::ColorSpace::Rec2020,
@@ -551,7 +551,7 @@ pub fn export_png_16(engine: &mut EngineInner, color_space: u8) -> Read<Vec<u8>>
 /// colour space's ICC profile (`lopsy_core::tiff`). `color_space` 1 is
 /// Display P3, 2 Rec. 2020; anything else sRGB.
 pub fn export_tiff_16(engine: &mut EngineInner, color_space: u8) -> Read<Vec<u8>> {
-    let (doc_w, doc_h) = (engine.doc_width, engine.doc_height);
+    let (doc_w, doc_h) = export_u16_size(engine);
     let cs = match color_space {
         1 => lopsy_core::color::ColorSpace::DisplayP3,
         2 => lopsy_core::color::ColorSpace::Rec2020,
@@ -593,11 +593,15 @@ pub fn present(engine: &mut EngineInner) -> Result<(), String> {
         }
         _ => ([0.0; 4], [0.0; 4]),
     };
+    // An export frame of the canvas's size puts the photo in its rectangle,
+    // whatever the viewport says, and is drawn round it after the blit.
+    let (zoom, pan) = crate::develop::frame::screen_view(engine, screen_w, screen_h)
+        .unwrap_or((engine.viewport.zoom as f32, [engine.viewport.pan_x as f32, engine.viewport.pan_y as f32]));
     engine
         .pass(&engine.shaders.final_blit, FinalBlitParams {
             resolution: [screen_w as f32, screen_h as f32],
-            zoom: engine.viewport.zoom as f32,
-            pan: [engine.viewport.pan_x as f32, engine.viewport.pan_y as f32],
+            zoom,
+            pan,
             doc_size: [engine.doc_width as f32, engine.doc_height as f32],
             bg_alpha: engine.bg_color[3],
             seamless_enabled: if engine.overlays.seamless_pattern { 1.0 } else { 0.0 },
@@ -612,6 +616,7 @@ pub fn present(engine: &mut EngineInner) -> Result<(), String> {
         .viewport(0, 0, screen_w, screen_h)
         .texture("u_compositeTex", engine.composite_texture)
         .draw(Target::Screen);
+    crate::develop::frame::draw_over_screen(engine, screen_w, screen_h);
     crate::document::paint::stamp_preview_gpu::draw(engine, screen_w, screen_h);
     engine.needs_present = false;
     Ok(())
@@ -1703,10 +1708,53 @@ fn export_output_settings(engine: &EngineInner, output: ExportOutput, with_adjus
     }
 }
 
-/// Composite for export — render to FBO, readPixels
+/// With an export frame set (`commands::develop::set_export_frame`), the
+/// read of a whole export's picture is the read of that picture in its
+/// frame: `source`'s texels (0, 0) to `size`, rendered for `target`, drawn
+/// into a texture of the frame's canvas size (`develop::frame::render`),
+/// which `read` then reads whole. The export's own `rect` reads, a tile's,
+/// never come here.
+fn read_in_frame<T: 'static>(
+    engine: &mut EngineInner,
+    source: TextureHandle,
+    size: (u32, u32),
+    target: lopsy_core::output::OutputTarget,
+    read: impl FnOnce(&EngineInner, TextureHandle, u32, u32) -> Read<Vec<T>>,
+) -> Read<Vec<T>> {
+    let Some(frame) = engine.export_frame else {
+        return read(engine, source, size.0, size.1);
+    };
+    let colours = crate::develop::frame::colours_for(engine, &frame, target);
+    match crate::develop::frame::render(engine, source, size, colours) {
+        Ok(framed) => {
+            let (width, height) = frame.canvas_size();
+            // The read copies the texture now, so the pool can have it back.
+            let pixels = read(engine, framed, width, height);
+            engine.texture_pool.release(framed);
+            pixels
+        }
+        Err(e) => Read::failed(e),
+    }
+}
+
+/// Composite for export — render to FBO, readPixels. With an export frame
+/// set, the framed picture at the frame's canvas size (`read_in_frame`).
 pub fn composite_for_export(engine: &mut EngineInner) -> Read<Vec<u8>> {
     let whole = Rect::new(0, 0, engine.doc_width, engine.doc_height);
-    composite_for_export_rect(engine, whole)
+    if engine.export_frame.is_none() {
+        return composite_for_export_rect(engine, whole);
+    }
+    let output = ExportOutput::sdr(lopsy_core::output::OutputTarget::Srgb, true);
+    if let Err(e) = composite_layers_for_export(engine, output) {
+        return Read::failed(e);
+    }
+    engine.needs_recomposite = true;
+    let doc_color_mode = engine.doc_color_mode;
+    let size = (engine.doc_width, engine.doc_height);
+    read_in_frame(engine, engine.composite_texture, size, output.target, |e, texture, w, h| e.gpu().read_rgba(texture, 0, 0, w, h)).map(move |mut pixels| {
+        decode_native_color_mode(doc_color_mode, &mut pixels);
+        pixels
+    })
 }
 
 /// [`composite_for_export`], reading only `rect` of the document: a tile's
@@ -1822,7 +1870,26 @@ pub fn composite_for_export_u16(engine: &mut EngineInner) -> Read<Vec<u16>> {
 /// (not dithered).
 pub fn composite_for_export_u16_to(engine: &mut EngineInner, target: lopsy_core::output::OutputTarget) -> Read<Vec<u16>> {
     let whole = Rect::new(0, 0, engine.doc_width, engine.doc_height);
-    composite_for_export_u16_rect(engine, target, whole)
+    if engine.export_frame.is_none() || engine.doc_color_mode == 1 {
+        return composite_for_export_u16_rect(engine, target, whole);
+    }
+    // In its frame (`read_in_frame`): the picture's size is then the frame's canvas.
+    let finish = ExportFinish::Full { with_adjustments: true, output: ExportOutput::sdr(target, false) };
+    if let Err(e) = composite_layers_for_export_with(engine, finish) {
+        return Read::failed(e);
+    }
+    engine.needs_recomposite = true;
+    let size = (engine.doc_width, engine.doc_height);
+    read_in_frame(engine, engine.composite_texture, size, target, |e, texture, w, h| e.gpu().read_rgba_u16(texture, 0, 0, w, h))
+}
+
+/// The size of the picture `composite_for_export_u16_to` reads: the
+/// document's, or with an export frame set the frame's canvas.
+pub fn export_u16_size(engine: &EngineInner) -> (u32, u32) {
+    match engine.export_frame {
+        Some(frame) if engine.doc_color_mode != 1 => frame.canvas_size(),
+        _ => (engine.doc_width, engine.doc_height),
+    }
 }
 
 /// [`composite_for_export_u16_to`], reading only `rect` of the document.
@@ -1867,7 +1934,20 @@ pub fn composite_for_export_u16_rect(engine: &mut EngineInner, target: lopsy_cor
 /// working space, since without it nothing is linear or above white.
 pub fn composite_for_export_hdr_f32(engine: &mut EngineInner, peak: f32) -> Read<Vec<f32>> {
     let whole = Rect::new(0, 0, engine.doc_width, engine.doc_height);
-    composite_for_export_hdr_f32_rect(engine, peak, whole)
+    if engine.export_frame.is_none() {
+        return composite_for_export_hdr_f32_rect(engine, peak, whole);
+    }
+    if engine.working_space.is_none() {
+        return Read::failed("The document has no working space".to_string());
+    }
+    // In its frame (`read_in_frame`), the frame's colours linear, white at 1.
+    let output = ExportOutput { target: lopsy_core::output::OutputTarget::LinearRec2020, is_8bit: false, peak };
+    if let Err(e) = composite_layers_for_export(engine, output) {
+        return Read::failed(e);
+    }
+    engine.needs_recomposite = true;
+    let size = (engine.doc_width, engine.doc_height);
+    read_in_frame(engine, engine.composite_texture, size, output.target, |e, texture, w, h| e.gpu().read_rgba_f32(texture, 0, 0, w, h))
 }
 
 /// [`composite_for_export_hdr_f32`], reading only `rect` of the document.
@@ -2036,7 +2116,7 @@ pub fn composite_for_export_sized(engine: &mut EngineInner, width: u32, height: 
         Err(e) => return Read::failed(e),
     };
     let doc_color_mode = engine.doc_color_mode;
-    engine.gpu().read_rgba(texture, 0, 0, width, height).map(move |mut pixels| {
+    read_in_frame(engine, texture, (width, height), output.target, |e, texture, w, h| e.gpu().read_rgba(texture, 0, 0, w, h)).map(move |mut pixels| {
         decode_native_color_mode(doc_color_mode, &mut pixels);
         pixels
     })
@@ -2055,7 +2135,7 @@ pub fn composite_for_export_hdr_f32_sized(engine: &mut EngineInner, peak: f32, w
     }
     let output = ExportOutput { target: lopsy_core::output::OutputTarget::LinearRec2020, is_8bit: false, peak };
     match sized_export_size(engine, width, height).and_then(|size| render_export_sized(engine, output, size)) {
-        Ok(texture) => engine.gpu().read_rgba_f32(texture, 0, 0, width, height),
+        Ok(texture) => read_in_frame(engine, texture, (width, height), output.target, |e, texture, w, h| e.gpu().read_rgba_f32(texture, 0, 0, w, h)),
         Err(e) => Read::failed(e),
     }
 }

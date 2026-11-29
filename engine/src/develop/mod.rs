@@ -70,6 +70,18 @@
 //! 8-bit one for sRGB, dithered when the photo is RAW; Flatten for sRGB, not
 //! dithered (it is copied at the layer's precision).
 //!
+//! **The export frame.** Not a stage of the chain: an export or its preview
+//! can be drawn in a frame (`setExportFrame`, [`frame`],
+//! `lopsy_core::frame`), a canvas of the photo's size or a fixed one with a
+//! background, a border with rounded corners, and optionally a film edge.
+//! It is drawn after stage 11, in the file's encoding, by
+//! `develop/frame.wgsl`: over the canvas after the final blit, which then
+//! places the photo in the frame's rectangle whatever the viewport says
+//! (`compositor::present`), and round the picture each whole-document
+//! export read gives (`compositor::read_in_frame`), which is then the
+//! canvas's size. The photo's pixels are the export's own: the frame never
+//! resamples them. A tile's reads and the live composite are never framed.
+//!
 //! **The screen.** With the working space, the live frame's output step
 //! renders for the screen (`output::live_settings`). While the screen
 //! really is HDR (wgpu, `setScreenOutput` asked for it and the canvas could
@@ -394,6 +406,7 @@
 
 pub mod assembly;
 pub mod detail;
+pub mod frame;
 pub mod look;
 pub mod output;
 pub mod tile;

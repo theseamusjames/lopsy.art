@@ -172,6 +172,7 @@ pub const WORKING_SPACE_FRAG: &str = translated!("develop/working_space");
 pub const TONE_FRAG: &str = translated!("develop/tone");
 pub const LOOK_FRAG: &str = translated!("develop/look");
 pub const OUTPUT_FRAG: &str = translated!("develop/output");
+pub const FRAME_FRAG: &str = translated!("develop/frame");
 
 /// Declares the typed shaders: each source tagged with the uniform struct
 /// its passes are created with. A test checks every struct against its
@@ -275,6 +276,7 @@ typed_shaders! {
     TONE: params::develop::ToneParams = TONE_FRAG;
     LOOK: params::develop::LookParams = LOOK_FRAG;
     OUTPUT: params::develop::OutputParams = OUTPUT_FRAG;
+    FRAME: params::develop::FrameParams = FRAME_FRAG;
     GRADIENT_LINEAR: params::gradient::GradientLinearParams = GRADIENT_LINEAR_FRAG;
     GRADIENT_RADIAL: params::gradient::GradientRadialParams = GRADIENT_RADIAL_FRAG;
     SHAPE_FILL: params::shape::ShapeFillParams = SHAPE_FILL_FRAG;
@@ -474,6 +476,7 @@ pub struct ShaderPrograms {
     tone: RefCell<Option<Rc<ShaderProgram<params::develop::ToneParams>>>>,
     look: RefCell<Option<Rc<ShaderProgram<params::develop::LookParams>>>>,
     output: RefCell<Option<Rc<ShaderProgram<params::develop::OutputParams>>>>,
+    frame: RefCell<Option<Rc<ShaderProgram<params::develop::FrameParams>>>>,
     pub mask_luminance: ShaderProgram<()>,
     pub liquify_dab: ShaderProgram<params::filters::LiquifyDabParams>,
     // Text
@@ -588,6 +591,11 @@ impl ShaderPrograms {
     /// `develop/output.wgsl`, compiled the first time it is asked for.
     pub fn output(&self) -> Result<Rc<ShaderProgram<params::develop::OutputParams>>, String> {
         lazily(&self.output, || compile(&self.linker, &OUTPUT))
+    }
+
+    /// `develop/frame.wgsl`, compiled the first time it is asked for.
+    pub fn frame(&self) -> Result<Rc<ShaderProgram<params::develop::FrameParams>>, String> {
+        lazily(&self.frame, || compile(&self.linker, &FRAME))
     }
 
     pub fn compile_all(ctx: &crate::gpu::context::GpuContext) -> Result<Self, String> {
@@ -712,6 +720,7 @@ impl ShaderPrograms {
             tone: RefCell::new(None),
             look: RefCell::new(None),
             output: RefCell::new(None),
+            frame: RefCell::new(None),
             mask_luminance: compile(linker, &MASK_LUMINANCE)?,
             liquify_dab: compile(linker, &LIQUIFY_DAB)?,
             // Text
