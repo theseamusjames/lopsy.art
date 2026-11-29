@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { Sun } from 'lucide-react';
 import { StatusBar, StatusDivider, StatusItem, StatusSpacer } from '@lopsy/ui/StatusBar';
-import { useOrderedIds } from '../../app/hooks';
+import { useImportProgress, useOrderedIds } from '../../app/hooks';
 import { useUi, type EditSizes } from '../../app/store';
 import {
   HDR_VIEW_SWITCH_LABEL,
@@ -14,7 +14,7 @@ import {
   type EngineStatus,
 } from '../../engine/engine-status';
 import { IconButton } from '../IconButton/IconButton';
-import { countWords, isReduced, sizeWords } from './status-text';
+import { countWords, isReduced, sizeWords, uploadWords } from './status-text';
 import styles from './AppStatusBar.module.css';
 
 export interface StatusBarContentProps {
@@ -24,6 +24,8 @@ export interface StatusBarContentProps {
   readonly isEditing: boolean;
   readonly shownCount: number;
   readonly selectedCount: number;
+  /** An upload under way, in words (`uploadWords`); null or absent with none. */
+  readonly upload?: string | null;
   /** The HDR switch was pressed: show the HDR rendering (true) or the ordinary screen's (false). */
   readonly onHdrViewChange?: (isHdrView: boolean) => void;
 }
@@ -31,9 +33,9 @@ export interface StatusBarContentProps {
 /**
  * The bar's contents, from plain values (Storybook, tests). At the left,
  * the Edit view's photo size and working size, or the library's counts;
- * at the right, the renderer and the display.
+ * at the right, an upload under way, then the renderer and the display.
  */
-export function StatusBarContent({ status, editSizes, isEditing, shownCount, selectedCount, onHdrViewChange }: StatusBarContentProps) {
+export function StatusBarContent({ status, editSizes, isEditing, shownCount, selectedCount, upload, onHdrViewChange }: StatusBarContentProps) {
   const renderer = rendererLabel(status);
   const hdr = hdrLabel(status);
   return (
@@ -65,6 +67,12 @@ export function StatusBarContent({ status, editSizes, isEditing, shownCount, sel
           </>
         )}
         <StatusSpacer />
+        {upload && (
+          <>
+            <StatusItem data-testid="status-upload">{upload}</StatusItem>
+            <StatusDivider />
+          </>
+        )}
         {renderer && (
           <>
             <StatusItem name="Renderer" data-testid="status-renderer">
@@ -105,6 +113,8 @@ export function AppStatusBar() {
   const editSizes = useUi((s) => s.editSizes);
   const selectedCount = useUi((s) => s.selection.ids.size);
   const shownCount = useOrderedIds().length;
+  // The import strip is the library's; the bar is in every view, so an upload stays in sight in the Edit view and Single view.
+  const progress = useImportProgress(useUi((s) => s.importJob));
   return (
     <StatusBarContent
       status={status}
@@ -112,6 +122,7 @@ export function AppStatusBar() {
       isEditing={isEditing}
       shownCount={shownCount}
       selectedCount={selectedCount}
+      upload={uploadWords(progress)}
       onHdrViewChange={setHdrView}
     />
   );
