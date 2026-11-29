@@ -60,6 +60,7 @@ pub(crate) fn mask_doc_origin(engine: &EngineInner, layer_id: &str) -> (f32, f32
 
 /// Main compositing pipeline — called every frame
 pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
+    engine.is_picture_waiting = false;
     let doc_w = engine.doc_width;
     let doc_h = engine.doc_height;
     let bg = engine.bg_color;
@@ -532,6 +533,52 @@ pub fn render(engine: &mut EngineInner) {
     engine.gpu().finish_frame();
 }
 
+/// The first half of a frame drawn in two. When the document changed it
+/// composites as `render` does but leaves the screen as it is, and answers
+/// true: the picture waits for `show_picture`. When only the screen's own
+/// state changed (a pan, a zoom), nothing did, or the screen is held, there
+/// is no picture to wait for: it renders as `render` does and answers false.
+///
+/// For a host whose screen must not wait on a slow composite. A browser
+/// shows a canvas frame only once the GPU has finished all that was drawn
+/// for it, and holds back the rest of the page's frames until then, so a
+/// composite that takes the GPU several display frames makes everything
+/// else on the page as slow as it is. Such a host draws the picture with
+/// this, waits until the GPU has finished it, and then shows it, which is
+/// one small pass.
+pub fn render_picture(engine: &mut EngineInner) -> bool {
+    if !engine.needs_recomposite || engine.is_screen_held {
+        render(engine);
+        return false;
+    }
+    engine.is_screen_held = true;
+    let result = composite(engine);
+    engine.is_screen_held = false;
+    if let Err(e) = &result {
+        crate::host::log(crate::host::LogLevel::Error, &format!("compositor error: {e}"));
+    }
+    engine.gpu().finish_frame();
+    engine.is_picture_waiting = result.is_ok();
+    engine.is_picture_waiting
+}
+
+/// The second half: draws the picture `render_picture` composited on the
+/// screen, as it is, whatever settings have changed since (the next
+/// `render` or `render_picture` draws those), and answers true. When the
+/// picture is no longer there, because the document was resized, composited
+/// again or drawn on the screen meanwhile, it draws nothing and answers
+/// false: the host renders instead.
+pub fn show_picture(engine: &mut EngineInner) -> bool {
+    if !engine.is_picture_waiting {
+        return false;
+    }
+    if let Err(e) = present(engine) {
+        crate::host::log(crate::host::LogLevel::Error, &format!("compositor error: {e}"));
+    }
+    engine.gpu().finish_frame();
+    true
+}
+
 /// The document composited at 16 bits and encoded as a PNG. `color_space`
 /// 1 tags it Display P3, 2 Rec. 2020; anything else sRGB. With the working
 /// space, its pixels are rendered for that space by the output step.
@@ -575,6 +622,7 @@ pub fn present(engine: &mut EngineInner) -> Result<(), String> {
         engine.needs_present = true;
         return Ok(());
     }
+    engine.is_picture_waiting = false;
     if !engine.gpu().has_screen() {
         engine.needs_present = false;
         return Ok(());
