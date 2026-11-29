@@ -12,6 +12,7 @@ import {
   recipeFromPaths,
   recipeLeafJson,
   recipeToPaths,
+  removedAreaValues,
   type QuarterTurns,
   type Recipe,
   type RecipeRange,
@@ -137,6 +138,23 @@ export function defaultAt(path: string): number {
 /** Recipe with dotted-path changes applied, clamped to their ranges. */
 export function applyChanges(recipe: Recipe, changes: Readonly<Record<string, Json>>): Recipe {
   return recipeFromPaths({ ...recipeToPaths(recipe), ...changes });
+}
+
+/**
+ * The values that take `current` to `next`: each leaf that differs, and
+ * what removes the areas, components and strokes `next` no longer has
+ * (`removedAreaValues`). Nothing for equal recipes. What a whole-recipe
+ * change commits, so it writes only what it changed.
+ */
+export function changedValues(current: Recipe, next: Recipe): Record<string, Json> {
+  const before = recipeToPaths(current);
+  const out: Record<string, Json> = removedAreaValues(current, next);
+  for (const [path, value] of Object.entries(recipeToPaths(next))) {
+    const json = recipeLeafJson(value);
+    const was = before[path];
+    if (was === undefined || JSON.stringify(recipeLeafJson(was)) !== JSON.stringify(json)) out[path] = json;
+  }
+  return out;
 }
 
 function decimals(step: number): number {

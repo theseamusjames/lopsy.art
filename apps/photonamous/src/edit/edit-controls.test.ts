@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, RECIPE_RANGES, addArea, liveAreas, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, RECIPE_RANGES, addArea, addComponent, liveAreas, recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
 import {
   GROUPS,
   applyChanges,
   beforeRecipe,
   changeLabel,
+  changedValues,
   flipRecipe,
   rotateRecipe,
   groupResetChanges,
@@ -101,6 +102,36 @@ describe('framing', () => {
       framing: { ...DEFAULT_RECIPE.framing, crop: { x: 0, y: 0, width: 0.5, height: 0.5 } },
     };
     expect(flipRecipe(cropped).framing).toEqual({ ...DEFAULT_RECIPE.framing, flipH: true, crop: cropped.framing.crop });
+  });
+});
+
+describe('changedValues', () => {
+  const added = addArea(DEFAULT_RECIPE, 'radial', 'a1');
+  const one = applyChanges(DEFAULT_RECIPE, { ...(added?.values ?? {}), 'tone.exposure': 0.5, 'areas.a1.adjustments.exposure': -1 });
+
+  it('is nothing for equal recipes', () => {
+    expect(changedValues(DEFAULT_RECIPE, DEFAULT_RECIPE)).toEqual({});
+    expect(changedValues(one, applyChanges(one, {}))).toEqual({});
+  });
+
+  it('writes only the framing for a rotate or a flip, whatever the masks hold', () => {
+    expect(changedValues(one, rotateRecipe(one, true))).toEqual({ 'framing.rotate': 90 });
+    expect(changedValues(one, rotateRecipe(one, false))).toEqual({ 'framing.rotate': 270 });
+    expect(changedValues(one, flipRecipe(one))).toEqual({ 'framing.flipH': true });
+  });
+
+  it('takes the current recipe to the next one, a mask added or removed included', () => {
+    const part = addComponent(one, 'a1', 'linear', 'p1', 'intersect');
+    if (!part) throw new Error('no component');
+    const two = applyChanges(one, { ...part.values, 'tone.contrast': 10 });
+    const forward = changedValues(one, two);
+    expect(forward['tone.contrast']).toBe(10);
+    expect(forward['areas.a1.parts.p1.op']).toBe('intersect');
+    expect(recipeHash(applyChanges(one, forward))).toBe(recipeHash(two));
+    const back = changedValues(two, one);
+    expect(back['areas.a1.parts.p1.deleted']).toBe(true);
+    expect(recipeHash(applyChanges(two, back))).toBe(recipeHash(one));
+    expect(changedValues(one, DEFAULT_RECIPE)['areas.a1.deleted']).toBe(true);
   });
 });
 

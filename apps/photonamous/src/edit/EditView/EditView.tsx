@@ -6,6 +6,7 @@ import {
   DEFAULT_COPY_GROUPS,
   RECIPE_GROUPS,
   addArea,
+  componentPath,
   duplicateArea,
   liveAreas,
   pickGroups,
@@ -35,6 +36,7 @@ import {
   applyChanges,
   beforeRecipe,
   changeLabel,
+  changedValues,
   flipRecipe,
   rotateRecipe,
   groupResetChanges,
@@ -1327,7 +1329,7 @@ export function EditView({
             aria-label="Rotate left"
             title="Rotate left"
             disabled={!canEdit || isBefore || isCropping}
-            onClick={() => onSetRecipe(rotateRecipe(savedRecipe, false), 'Rotate left')}
+            onClick={() => commit(changedValues(savedRecipe, rotateRecipe(savedRecipe, false)), 'Rotate left')}
           >
             <RotateCcwSquare size={16} aria-hidden />
           </button>
@@ -1337,7 +1339,7 @@ export function EditView({
             aria-label="Rotate right"
             title="Rotate right"
             disabled={!canEdit || isBefore || isCropping}
-            onClick={() => onSetRecipe(rotateRecipe(savedRecipe, true), 'Rotate right')}
+            onClick={() => commit(changedValues(savedRecipe, rotateRecipe(savedRecipe, true)), 'Rotate right')}
           >
             <RotateCwSquare size={16} aria-hidden />
           </button>
@@ -1347,7 +1349,7 @@ export function EditView({
             aria-label="Flip"
             title="Flip left to right"
             disabled={!canEdit || isBefore || isCropping}
-            onClick={() => onSetRecipe(flipRecipe(savedRecipe), 'Flip')}
+            onClick={() => commit(changedValues(savedRecipe, flipRecipe(savedRecipe)), 'Flip')}
           >
             <FlipHorizontal2 size={16} aria-hidden />
           </button>
