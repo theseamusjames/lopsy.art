@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
 import type { Json, LibrarySession } from '@lopsy/photos-core/library/types';
-import { asGroupIds, DEFAULT_COPY_GROUP_IDS, pasteLabel, pasteRecipeValues, pickRecipeValues } from './recipe-copy';
+import { asGroupIds, COPY_GROUPS, DEFAULT_COPY_GROUP_IDS, pasteLabel, pasteRecipeValues, pickRecipeValues } from './recipe-copy';
 
 const recipe = {
   ...DEFAULT_RECIPE,
@@ -22,6 +22,15 @@ describe('copying edits', () => {
     expect(values['framing.rotate']).toBe(90);
     expect(values['framing.crop']).toEqual({ x: 0.1, y: 0.1, width: 0.5, height: 0.5 });
     expect(values['tone.exposure']).toBeUndefined();
+  });
+
+  it('copies Lens by default, the file’s corrections switch included', () => {
+    expect(COPY_GROUPS.find((g) => g.id === 'lens')?.label).toBe('Lens');
+    expect(DEFAULT_COPY_GROUP_IDS).toContain('lens');
+    const lensed = { ...recipe, lens: { profile: false, distortion: 15, vignetting: 0, fringes: -5 } };
+    expect(pickRecipeValues(lensed, DEFAULT_COPY_GROUP_IDS)).toMatchObject({ 'lens.profile': false, 'lens.distortion': 15, 'lens.fringes': -5 });
+    expect(pickRecipeValues(lensed, ['lens'])).toEqual({ 'lens.profile': false, 'lens.distortion': 15, 'lens.vignetting': 0, 'lens.fringes': -5 });
+    expect(pasteLabel({ values: {}, groupIds: ['lens'], sourceName: 'a' })).toBe('Paste lens');
   });
 
   it('names the paste', () => {

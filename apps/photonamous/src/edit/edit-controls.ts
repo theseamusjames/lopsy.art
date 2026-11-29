@@ -41,7 +41,7 @@ export interface ControlDef {
 }
 
 export interface GroupDef {
-  readonly id: 'whiteBalance' | 'tone' | 'color' | 'localContrast' | 'detail' | 'finish' | 'framing';
+  readonly id: 'whiteBalance' | 'tone' | 'color' | 'localContrast' | 'detail' | 'lens' | 'finish' | 'framing';
   readonly title: string;
   readonly controls: readonly ControlDef[];
 }
@@ -94,6 +94,16 @@ export const GROUPS: readonly GroupDef[] = [
       { path: 'noise.luminance', label: 'Noise', historyLabel: 'Noise reduction' },
       { path: 'noise.color', label: 'Color noise', historyLabel: 'Color noise reduction' },
       { path: 'noise.detail', label: 'Keep detail', historyLabel: 'Noise keep detail' },
+    ],
+  },
+  {
+    // The file's own corrections are a switch above the sliders (`lensProfileChanges`).
+    id: 'lens',
+    title: 'Lens',
+    controls: [
+      { path: 'lens.distortion', label: 'Distortion' },
+      { path: 'lens.vignetting', label: 'Vignetting', historyLabel: 'Lens vignetting' },
+      { path: 'lens.fringes', label: 'Color fringes' },
     ],
   },
   {
@@ -172,6 +182,7 @@ export function groupResetChanges(recipe: Recipe, group: GroupDef): Record<strin
   if (group.id === 'whiteBalance' && recipe.whiteBalance.mode !== DEFAULT_RECIPE.whiteBalance.mode) {
     changes['whiteBalance.mode'] = DEFAULT_RECIPE.whiteBalance.mode;
   }
+  if (group.id === 'lens' && recipe.lens.profile !== DEFAULT_RECIPE.lens.profile) changes['lens.profile'] = DEFAULT_RECIPE.lens.profile;
   return changes;
 }
 
@@ -363,7 +374,8 @@ export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[
     }));
   const sliders = (group: GroupDef): AreaExtraDef | null => {
     const controls = group.controls.filter((control) => isAreaEffectPath(control.path)).map(own);
-    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing') return null;
+    // A mask has no lens of its own: the lens stage runs once, on the photo, before the masks.
+    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'lens') return null;
     return { key: group.id, label: AREA_EXTRA_LABELS[group.id] ?? group.title, kind: 'sliders', controls, tabs: [], shared: [], paths: controls.map((c) => c.path) };
   };
   const tabbed = (key: 'colorByHue' | 'colorGrading', label: string, tabs: readonly TabDef[], shared: readonly ControlDef[]): AreaExtraDef => {
@@ -406,10 +418,31 @@ export interface SectionDef {
   readonly id: string;
   readonly title: string;
   readonly resetChanges: (recipe: Recipe) => Record<string, Json>;
+  /** What its eye takes away, where that is more than Reset does; Reset's changes otherwise. */
+  readonly hideChanges?: (recipe: Recipe) => Record<string, Json>;
 }
 
 function groupSection(group: GroupDef): SectionDef {
-  return { id: group.id, title: group.title, resetChanges: (recipe) => groupResetChanges(recipe, group) };
+  const section: SectionDef = { id: group.id, title: group.title, resetChanges: (recipe) => groupResetChanges(recipe, group) };
+  return group.id === 'lens' ? { ...section, hideChanges: lensHideChanges } : section;
+}
+
+// ---- Lens ------------------------------------------------------------
+
+/** The change the switch "Use the photo's lens data" makes, and its history step. */
+export function lensProfileChanges(isOn: boolean): { readonly changes: Record<string, Json>; readonly label: string } {
+  return { changes: { 'lens.profile': isOn }, label: isOn ? 'Lens data on' : 'Lens data off' };
+}
+
+/**
+ * The Lens section without its effect, for its eye: the sliders at 0 and
+ * the file's own corrections off. Reset leaves those on, since they are
+ * the default; the eye shows the photo as the lens drew it.
+ */
+function lensHideChanges(recipe: Recipe): Record<string, Json> {
+  const changes = resetChangesFor(recipe, GROUPS.find((g) => g.id === 'lens')?.controls ?? []);
+  if (recipe.lens.profile) changes['lens.profile'] = false;
+  return changes;
 }
 
 /** The Edit panel's sections that change how the photo looks, in the panel's order: each has an eye. Straighten is framing, as Crop is, and has none. */
@@ -438,7 +471,7 @@ export const SECTIONS: readonly SectionDef[] = [
 export function withoutSections(recipe: Recipe, hidden: ReadonlySet<string>): Recipe {
   if (hidden.size === 0) return recipe;
   const changes: Record<string, Json> = {};
-  for (const section of SECTIONS) if (hidden.has(section.id)) Object.assign(changes, section.resetChanges(recipe));
+  for (const section of SECTIONS) if (hidden.has(section.id)) Object.assign(changes, (section.hideChanges ?? section.resetChanges)(recipe));
   return Object.keys(changes).length === 0 ? recipe : applyChanges(recipe, changes);
 }
 

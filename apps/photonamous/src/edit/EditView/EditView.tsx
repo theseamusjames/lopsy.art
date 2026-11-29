@@ -38,6 +38,7 @@ import {
   flipRecipe,
   rotateRecipe,
   groupResetChanges,
+  lensProfileChanges,
   withoutAreas,
   withoutSections,
   SECTIONS,
@@ -56,6 +57,7 @@ import { ClippingButtons } from '../ClippingButtons/ClippingButtons';
 import { ZoomField } from '../ZoomField/ZoomField';
 import { CropTool } from '../CropTool/CropTool';
 import { WhiteBalanceMenu } from '../WhiteBalanceMenu/WhiteBalanceMenu';
+import { LensProfileSwitch } from '../LensProfileSwitch/LensProfileSwitch';
 import { WhiteBalancePicker } from '../WhiteBalancePicker/WhiteBalancePicker';
 import { isWhiteBalanceWaiting, kelvinDisplay } from '../../engine/white-balance';
 import { MaskPanel } from '../MaskPanel/MaskPanel';
@@ -1232,6 +1234,17 @@ export function EditView({
               onCommit={commit}
               isPicking={isPickingWb}
               onTogglePicker={() => setIsPickingWb((v) => !v)}
+            />
+          )}
+          {group.id === 'lens' && (
+            <LensProfileSwitch
+              isOn={shownRecipe.lens.profile}
+              corrects={photoInfo ? photoInfo.lens : undefined}
+              isDisabled={!canEdit || isBefore || hidden.has('lens')}
+              onChange={(isOn) => {
+                const { changes, label } = lensProfileChanges(isOn);
+                commit(changes, label);
+              }}
             />
           )}
         </ControlGroup>
