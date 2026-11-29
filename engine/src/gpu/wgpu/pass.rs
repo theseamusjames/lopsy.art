@@ -20,7 +20,7 @@ use super::framebuffer::{FramebufferHandle, FramebufferPool};
 use super::program::{BindingKind, LinkedProgram, ParamSink};
 use super::read::{halves_to_u16, halves_to_u8, read_halves_as_f32, read_texels};
 use super::texture_pool::{TextureHandle, TexturePool};
-use crate::gpu::pass::{Blend, ReadFormat, Scissor, Target};
+use crate::gpu::pass::{Blend, ColorMask, ReadFormat, Scissor, Target};
 use crate::gpu::read::Read;
 use crate::gpu::shader::ShaderProgram;
 use crate::gpu::uniforms::Field;
@@ -148,23 +148,23 @@ impl<'a> GpuRef<'a> {
         let mut encoder = self.encoder();
         {
             let mut pass = begin_render_pass(&mut encoder, &target.view, wgpu::LoadOp::Load);
-            self.fill(&mut pass, &target, area, color);
+            self.fill(&mut pass, &target, area, color, ColorMask::ALL);
         }
         self.submit(encoder);
         true
     }
 
-    /// Draw `color` over `area` of the pass's target, leaving the pass's
-    /// scissor at `area`. A full arena cannot happen here: the fill is the
-    /// first thing a submit stages.
-    fn fill(self, pass: &mut wgpu::RenderPass<'_>, target: &Resolved, area: Area, color: [f32; 4]) {
+    /// Draw `color` over `area` of the pass's target, into the channels
+    /// `mask` names, leaving the pass's scissor at `area`. A full arena
+    /// cannot happen here: the fill is the first thing a submit stages.
+    fn fill(self, pass: &mut wgpu::RenderPass<'_>, target: &Resolved, area: Area, color: [f32; 4], mask: ColorMask) {
         let draw = &self.ctx.draw;
         let mut bytes = [0u8; 16];
         for (slot, value) in bytes.chunks_exact_mut(4).zip(color) {
             slot.copy_from_slice(&value.to_le_bytes());
         }
         let Some(offset) = draw.stage(&self.ctx.queue, &bytes) else { return };
-        pass.set_pipeline(&draw.fill.pipeline(Blend::Off, target.format));
+        pass.set_pipeline(&draw.fill.pipeline(Blend::Off, mask, target.format));
         pass.set_bind_group(0, &draw.fill_group, &[offset]);
         pass.set_bind_group(1, &draw.quad_group, &[draw.identity_quad_offset(target.is_screen)]);
         pass.set_scissor_rect(area.x as u32, area.y as u32, area.w as u32, area.h as u32);
@@ -321,6 +321,7 @@ pub(in crate::gpu) struct RawPass<'a> {
     viewport: Option<[i32; 4]>,
     scissor: Scissor,
     blend: Blend,
+    write_mask: ColorMask,
     clear: Option<[f32; 4]>,
 }
 
@@ -337,6 +338,7 @@ impl<'a> RawPass<'a> {
             viewport: None,
             scissor: Scissor::Off,
             blend: Blend::Off,
+            write_mask: ColorMask::ALL,
             clear: None,
         }
     }
@@ -351,6 +353,10 @@ impl<'a> RawPass<'a> {
 
     pub(in crate::gpu) fn blend(&mut self, blend: Blend) {
         self.blend = blend;
+    }
+
+    pub(in crate::gpu) fn write_mask(&mut self, mask: ColorMask) {
+        self.write_mask = mask;
     }
 
     pub(in crate::gpu) fn clear(&mut self, color: [f32; 4]) {
@@ -409,6 +415,7 @@ impl<'a> RawPass<'a> {
         self.viewport = None;
         self.scissor = Scissor::Off;
         self.blend = Blend::Off;
+        self.write_mask = ColorMask::ALL;
         self.clear = None;
         self.begin_on(target).draw();
 
@@ -500,7 +507,7 @@ impl<'a> RawPass<'a> {
             gpu: self.gpu,
             state: RefCell::new(Active {
                 recording: None,
-                pipeline: self.program.pipeline(self.blend, target.format),
+                pipeline: self.program.pipeline(self.blend, self.write_mask, target.format),
                 bind_group: self.bind_group(),
                 has_params: self.program.reflection.params_size > 0,
                 params: std::mem::take(&mut self.params),
@@ -510,7 +517,7 @@ impl<'a> RawPass<'a> {
                 target,
             }),
         };
-        active.state.get_mut().open(self.gpu, self.clear, self.scissor);
+        active.state.get_mut().open(self.gpu, self.clear, self.scissor, self.write_mask);
         active
     }
 }
@@ -541,11 +548,13 @@ struct Active {
 
 impl Active {
     /// Begin the render pass. `clear` is the pass's own clear; `scissor`
-    /// limits it to a rect, as it does a WebGL clear.
-    fn open(&mut self, gpu: GpuRef<'_>, clear: Option<[f32; 4]>, scissor: Scissor) {
+    /// limits it to a rect and `mask` to some channels, as they do a WebGL
+    /// clear: then it is drawn, not loaded.
+    fn open(&mut self, gpu: GpuRef<'_>, clear: Option<[f32; 4]>, scissor: Scissor, mask: ColorMask) {
         let whole = Area::of_target(&self.target);
         let partial_clear = match (clear, scissor) {
             (Some(color), Scissor::Rect(rect)) => Some((color, self.placement.in_target(rect).intersect(whole))),
+            (Some(color), Scissor::Off) if mask != ColorMask::ALL => Some((color, Some(whole))),
             _ => None,
         };
         let load = match clear {
@@ -563,7 +572,7 @@ impl Active {
         let mut encoder = gpu.encoder();
         let mut pass = begin_render_pass(&mut encoder, &self.target.view, load).forget_lifetime();
         if let Some((color, Some(area))) = partial_clear {
-            gpu.fill(&mut pass, &self.target, area, color);
+            gpu.fill(&mut pass, &self.target, area, color, mask);
         }
         if !is_drawing {
             // Nothing can be drawn, but the clear still happens.
@@ -600,7 +609,7 @@ impl Active {
         let Some(Recording { pass, encoder }) = self.recording.take() else { return };
         drop(pass);
         gpu.submit(encoder);
-        self.open(gpu, None, Scissor::Off);
+        self.open(gpu, None, Scissor::Off, ColorMask::ALL);
     }
 
     /// Put the current uniform struct in the arena and bind it, unless it

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use crate::gpu::pass::Blend;
+use crate::gpu::pass::{Blend, ColorMask};
 use crate::gpu::uniforms::{UniformSink, UniformType};
 
 /// The vertex stage every program shares: one triangle that covers the
@@ -167,15 +167,17 @@ pub(in crate::gpu) struct LinkedProgram {
     pub(in crate::gpu) reflection: Reflection,
     pub(in crate::gpu) layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
-    /// One pipeline per blend and target format the program has drawn with.
-    pipelines: RefCell<HashMap<(u8, wgpu::TextureFormat), wgpu::RenderPipeline>>,
+    /// One pipeline per blend, write mask and target format the program
+    /// has drawn with.
+    pipelines: RefCell<HashMap<(u8, u8, wgpu::TextureFormat), wgpu::RenderPipeline>>,
 }
 
 impl LinkedProgram {
-    /// The pipeline that draws this program with `blend` into a target of
-    /// `format`, made the first time it is asked for.
-    pub(in crate::gpu) fn pipeline(&self, blend: Blend, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
-        let key = (blend_key(blend), format);
+    /// The pipeline that draws this program with `blend` into the channels
+    /// `mask` names of a target of `format`, made the first time it is
+    /// asked for.
+    pub(in crate::gpu) fn pipeline(&self, blend: Blend, mask: ColorMask, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+        let key = (blend_key(blend), mask.bits(), format);
         if let Some(pipeline) = self.pipelines.borrow().get(&key) {
             return pipeline.clone();
         }
@@ -198,7 +200,7 @@ impl LinkedProgram {
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
                     blend: blend_state(blend),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: color_writes(mask),
                 })],
             }),
             multiview_mask: None,
@@ -215,7 +217,23 @@ fn blend_key(blend: Blend) -> u8 {
         Blend::PremulOver => 1,
         Blend::Max => 2,
         Blend::OverKeepAlpha => 3,
+        Blend::DstAlphaOver => 4,
     }
+}
+
+fn color_writes(mask: ColorMask) -> wgpu::ColorWrites {
+    let mut writes = wgpu::ColorWrites::empty();
+    for (on, channel) in [
+        (mask.r, wgpu::ColorWrites::RED),
+        (mask.g, wgpu::ColorWrites::GREEN),
+        (mask.b, wgpu::ColorWrites::BLUE),
+        (mask.a, wgpu::ColorWrites::ALPHA),
+    ] {
+        if on {
+            writes |= channel;
+        }
+    }
+    writes
 }
 
 /// The same equations the WebGL backend sets (`gpu/webgl/pass.rs`).
@@ -234,6 +252,10 @@ fn blend_state(blend: Blend) -> Option<wgpu::BlendState> {
         }
         Blend::OverKeepAlpha => Some(wgpu::BlendState {
             color: component(BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha, BlendOperation::Add),
+            alpha: component(BlendFactor::Zero, BlendFactor::One, BlendOperation::Add),
+        }),
+        Blend::DstAlphaOver => Some(wgpu::BlendState {
+            color: component(BlendFactor::DstAlpha, BlendFactor::OneMinusDstAlpha, BlendOperation::Add),
             alpha: component(BlendFactor::Zero, BlendFactor::One, BlendOperation::Add),
         }),
     }
