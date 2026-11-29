@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, addArea, liveAreas, type Area, type QuarterTurns, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, addArea, addComponent, liveAreas, removeComponent, type Area, type QuarterTurns, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { applyChanges as applyRecipeChanges } from '../edit/edit-controls';
 import {
   AREA_FLOATS,
+  AREA_KIND_COMPOSED,
   areaValues,
   docAngle,
   docToSource,
@@ -102,6 +103,24 @@ describe('areaValues', () => {
     expect(v[9]).toBe(-1);
     expect(v.slice(16, 23)).toEqual([1, 1, 1, 300, 200, 150, 100]);
     expect(v[24]).toBeCloseTo(0.5);
+  });
+
+  it('sends any mask but one gradient or ellipse as composed, with no geometry', () => {
+    const added = addArea(DEFAULT_RECIPE, 'radial', 'a1');
+    if (!added) throw new Error('no area');
+    const one = applyRecipeChanges(DEFAULT_RECIPE, { ...added.values, 'areas.a1.amount': 50, 'areas.a1.adjustments.exposure': -1 });
+    const part = addComponent(one, 'a1', 'brush', 'p1', 'subtract');
+    if (!part) throw new Error('no component');
+    const two = applyRecipeChanges(one, part.values);
+    const empty = applyRecipeChanges(one, removeComponent(one, 'a1', 'base'));
+    const brush = addArea(DEFAULT_RECIPE, 'brush', 'a1');
+    if (!brush) throw new Error('no area');
+    for (const r of [two, empty, applyRecipeChanges(DEFAULT_RECIPE, { ...brush.values, 'areas.a1.amount': 50, 'areas.a1.adjustments.exposure': -1 })]) {
+      const v = Array.from(areaValues(r, PLAIN)?.values ?? []);
+      expect(v).toHaveLength(AREA_FLOATS);
+      expect(v.slice(0, 9)).toEqual([AREA_KIND_COMPOSED, 0, 0.5, 0, 0, 0, 0, 0, 0]);
+      expect(v[9]).toBe(-1);
+    }
   });
 });
 
