@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { BrowserContext, Locator, Page, Route } from '@playwright/test';
 import { expect } from './test';
 import { gisStubInitScript, routeFakeDrive } from '../../../packages/photos-core/src/storage/google-drive/playwright-fake-drive';
@@ -51,8 +52,12 @@ function jpegBlob(bytes: Buffer): Blob {
   return new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' });
 }
 
-/** Adds `count` photos to the library in `drive` (created if it is not there), taken a minute apart, forty to a day. */
-export async function seedDriveLibrary(drive: FakeDrive, jpegs: readonly Buffer[], count: number): Promise<SeededLibrary> {
+/**
+ * Adds `count` photos to the library in `drive` (created if it is not there), taken a minute apart, forty to a day.
+ * With `realChecksums` each photo records its file's own checksum, so its original can be read back and exported
+ * (give it as many different JPEGs as photos); without, a made-up one, and the same few JPEGs serve any number of photos.
+ */
+export async function seedDriveLibrary(drive: FakeDrive, jpegs: readonly Buffer[], count: number, realChecksums = false): Promise<SeededLibrary> {
   const adapter = new GoogleDriveAdapter({
     tokenSource: new StaticTokenSource('test-token'),
     label: 'Google Drive',
@@ -69,7 +74,7 @@ export async function seedDriveLibrary(drive: FakeDrive, jpegs: readonly Buffer[
       const name = `photo-${String(i + 1).padStart(4, '0')}.jpg`;
       const bytes = jpegs[i % jpegs.length];
       if (!bytes) throw new Error('seedDriveLibrary needs at least one JPEG');
-      const sha256 = i.toString(16).padStart(64, '0');
+      const sha256 = realChecksums ? createHash('sha256').update(bytes).digest('hex') : i.toString(16).padStart(64, '0');
       const day = Math.floor(i / 40);
       const capturedAt = new Date(newest - day * 86_400_000 - (i % 40) * 60_000).toISOString().slice(0, 19);
       const common = { 'lp.lib': session.libraryId };
@@ -206,6 +211,7 @@ export async function watchThumbnailReads(target: BrowserContext | Page, library
 }
 
 export interface OpenedSeeded {
+  readonly drive: FakeDrive;
   readonly grid: Locator;
   readonly library: SeededLibrary;
   readonly watch: ThumbnailWatch;
@@ -214,18 +220,23 @@ export interface OpenedSeeded {
 /**
  * Signs in to a fake Drive that already holds a library of `count` photos,
  * and waits for the grid; with `held`, Drive does not answer thumbnail
- * reads until `watch.letGo()`.
+ * reads until `watch.letGo()`; with `exportable`, every photo is a
+ * different JPEG whose original can be exported.
  */
-export async function openSeededLibrary(page: Page, count: number, options: { latencyMs?: number; held?: boolean } = {}): Promise<OpenedSeeded> {
+export async function openSeededLibrary(
+  page: Page,
+  count: number,
+  options: { latencyMs?: number; held?: boolean; exportable?: boolean } = {},
+): Promise<OpenedSeeded> {
   const drive = await routeFakeDrive(page.context());
   await page.addInitScript(gisStubInitScript());
   await page.goto('/');
-  const library = await seedDriveLibrary(drive, await thumbnailJpegs(page, 12), count);
+  const library = await seedDriveLibrary(drive, await thumbnailJpegs(page, options.exportable ? count : 12), count, options.exportable);
   const watch = await watchThumbnailReads(page.context(), library, options.latencyMs ?? 0);
   if (options.held) watch.hold();
   await page.getByRole('button', { name: 'Try it now' }).click();
   await page.getByRole('button', { name: 'Continue with Google' }).click();
   const grid = page.getByRole('grid', { name: 'Photos' });
   await expect(grid.getByRole('gridcell').first()).toBeVisible({ timeout: 60_000 });
-  return { grid, library, watch };
+  return { drive, grid, library, watch };
 }

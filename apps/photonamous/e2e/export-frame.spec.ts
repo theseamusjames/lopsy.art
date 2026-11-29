@@ -5,6 +5,7 @@ import { axeViolations } from './axe';
 import { isChromium } from './gpu-args';
 import { generatedJpeg, importFiles } from './library';
 import { chooseExportDestination, exportButton, exportTab, startExport } from './export-dialog';
+import { zipEntries, zipNames } from './zip-read';
 
 /**
  * The Export dialog's preview, fixed size, border and film edge, and the
@@ -64,38 +65,6 @@ function difference(a: Decoded, b: Decoded): { max: number; mean: number; x: num
     }
   }
   return { max, mean: sum / ((a.pixels.length / 4) * 3), x: (where / 4) % a.width, y: Math.floor(where / 4 / a.width) };
-}
-
-/** The names in a zip's central directory. */
-function zipNames(bytes: Buffer): string[] {
-  const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  const count = bytes.readUInt16LE(end + 10);
-  let offset = bytes.readUInt32LE(end + 16);
-  const names: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const nameLength = bytes.readUInt16LE(offset + 28);
-    names.push(bytes.subarray(offset + 46, offset + 46 + nameLength).toString('utf8'));
-    offset += 46 + nameLength + bytes.readUInt16LE(offset + 30) + bytes.readUInt16LE(offset + 32);
-  }
-  return names;
-}
-
-/** The bytes of a stored zip's entries, by name. */
-function zipEntries(bytes: Buffer): Map<string, Buffer> {
-  const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  const count = bytes.readUInt16LE(end + 10);
-  let offset = bytes.readUInt32LE(end + 16);
-  const out = new Map<string, Buffer>();
-  for (let i = 0; i < count; i++) {
-    const size = bytes.readUInt32LE(offset + 24);
-    const nameLength = bytes.readUInt16LE(offset + 28);
-    const local = bytes.readUInt32LE(offset + 42);
-    const name = bytes.subarray(offset + 46, offset + 46 + nameLength).toString('utf8');
-    const data = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
-    out.set(name, bytes.subarray(data, data + size));
-    offset += 46 + nameLength + bytes.readUInt16LE(offset + 30) + bytes.readUInt16LE(offset + 32);
-  }
-  return out;
 }
 
 async function openLibrary(page: Page, photos: readonly { name: string; hue: number; width?: number; height?: number }[], query = ''): Promise<void> {

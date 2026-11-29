@@ -3,6 +3,7 @@ import { expect, test } from './test';
 import { gisStubInitScript, routeFakeDrive } from '../../../packages/photos-core/src/storage/google-drive/playwright-fake-drive';
 import { generatedJpeg, importFiles, tiles } from './library';
 import { chooseExportDestination, exportButton, exportTab, startExport } from './export-dialog';
+import { jpegSize, zipNames } from './zip-read';
 
 /**
  * Exporting from a library in Google Drive (photos-core's fake Drive): the
@@ -17,31 +18,6 @@ interface DriveFile {
   readonly name: string;
   readonly parents?: readonly string[];
   readonly appProperties?: Readonly<Record<string, string>>;
-}
-
-/** The pixel size in a JPEG's first SOF marker. */
-function jpegSize(bytes: Uint8Array): { width: number; height: number } | null {
-  const view = Buffer.from(bytes);
-  let at = 2;
-  while (at < view.length) {
-    const marker = view[at + 1] ?? 0;
-    if (marker >= 0xc0 && marker <= 0xc3) return { height: view.readUInt16BE(at + 5), width: view.readUInt16BE(at + 7) };
-    at += 2 + view.readUInt16BE(at + 2);
-  }
-  return null;
-}
-
-function zipNames(bytes: Buffer): string[] {
-  const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  const count = bytes.readUInt16LE(end + 10);
-  let offset = bytes.readUInt32LE(end + 16);
-  const names: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const nameLength = bytes.readUInt16LE(offset + 28);
-    names.push(bytes.subarray(offset + 46, offset + 46 + nameLength).toString('utf8'));
-    offset += 46 + nameLength + bytes.readUInt16LE(offset + 30) + bytes.readUInt16LE(offset + 32);
-  }
-  return names;
 }
 
 test('Google Drive: Save and download puts framed files in Drive and in one zip built in the browser', async ({ page, context }) => {
