@@ -285,3 +285,29 @@ uniforms! {
         pub dither_region: [f32; 4],
     }
 }
+
+uniforms! {
+    /// `develop/lens.wgsl`
+    pub struct LensParams {
+        pub to_source: Mat3,
+        pub to_lens_x: [f32; 3],
+        pub to_lens_y: [f32; 3],
+        pub from_lens_x: [f32; 3],
+        pub from_lens_y: [f32; 3],
+        pub source_size: [f32; 2],
+        pub geometry: i32,
+        pub same_planes: i32,
+        pub gain: i32,
+        pub manual: [f32; 3],
+        pub plane_scale: [f32; 3],
+        pub radial: Vec4Array<3>,
+        pub tangential: Vec4Array<3>,
+        pub file_gain: Vec4Array<2>,
+        pub gain_after_warp: i32,
+        pub encoded: i32,
+        pub layer_origin: [i32; 2],
+        pub source_origin: [i32; 2],
+        pub content_origin: [i32; 2],
+        pub content_size: [i32; 2],
+    }
+}

@@ -139,6 +139,27 @@ pub fn develop_apron(engine: &EngineInner) -> u32 {
     crate::develop::tile::apron(engine)
 }
 
+/// `LensSettings` from the host's JSON (camelCase, `lopsy_core::lens`).
+pub fn lens_settings(settings_json: &str) -> Result<lopsy_core::lens::LensSettings, String> {
+    serde_json::from_str(settings_json).map_err(|e| format!("The lens settings are not valid: {e}"))
+}
+
+/// The framed source pixels the destination rectangle (`x`, `y`, `width` ×
+/// `height`, in T's pixels) reads through the lens pass, kernel reach
+/// included, not clipped: `[x0, y0, x1, y1]`, the ends exclusive
+/// (`lens::source_window`). A tile's window, once clipped to the framed
+/// image.
+pub fn lens_source_window(settings_json: &str, x: i32, y: i32, width: i32, height: i32) -> Result<Vec<i32>, String> {
+    lopsy_core::lens::source_window(&lens_settings(settings_json)?, [x, y, width, height]).map(|w| w.to_vec())
+}
+
+/// The largest source window any `width` × `height` rectangle of the
+/// `frame_width` × `frame_height` destination needs, `[width, height]`
+/// (`lens::window_bound`): what a tile plan must leave room for.
+pub fn lens_window_bound(settings_json: &str, frame_width: u32, frame_height: u32, width: u32, height: u32) -> Result<Vec<u32>, String> {
+    lopsy_core::lens::window_bound(&lens_settings(settings_json)?, [frame_width, frame_height], width, height).map(|b| b.to_vec())
+}
+
 /// Starts assembling a whole `width`×`height` picture from tiles' exports
 /// (`develop::assembly`): `kind` 0 the 16-bit export in the colour space
 /// `value` (0 sRGB, 1 Display P3, 2 Rec. 2020), 1 the HDR picture at peak

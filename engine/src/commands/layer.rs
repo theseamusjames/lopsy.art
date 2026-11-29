@@ -861,6 +861,20 @@ pub fn composite_layer_transform_perspective(
         
 }
 
+/// Re-render every layer in the session through the lens pass
+/// (`lopsy_core::lens`): `settings_json` is a `LensSettings` (camelCase),
+/// and (`source_x`, `source_y`) the framed source pixel of the lifted
+/// content's texel (0, 0), which is the window's origin for a tile. The
+/// target rect, set with `prepare_layer_transform_target`, is in T's pixels.
+/// Errors are `lens::resolve`'s sentences, or the shader's that would not
+/// compile; nothing is drawn then.
+pub fn composite_layer_transform_lens(engine: &mut EngineInner, settings_json: &str, source_x: i32, source_y: i32) -> Result<(), String> {
+    let pass = lopsy_core::lens::resolve(&crate::commands::develop::lens_settings(settings_json)?)?;
+    engine.shaders.lens()?;
+    let params = layer_transform_gpu::TransformParams::Lens { pass, source_origin: [source_x, source_y] };
+    layer_transform_gpu::composite_layer_transform(&mut *engine, &params)
+}
+
 /// Whether a multi-layer transform session is live.
 pub fn has_layer_transform(engine: &EngineInner) -> bool {
     !engine.layer_transform.is_empty()

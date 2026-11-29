@@ -54,6 +54,21 @@ pub fn develop_apron(engine: &Engine) -> u32 {
     lopsy_engine::commands::develop::develop_apron(&engine.inner)
 }
 
+/// The framed source pixels a destination rectangle reads through the lens
+/// pass, kernel reach included, not clipped: `Int32Array` `[x0, y0, x1, y1]`,
+/// the ends exclusive. A tile's window, once clipped to the framed image.
+#[wasm_bindgen(js_name = "lensSourceWindow")]
+pub fn lens_source_window(settings_json: &str, x: i32, y: i32, width: i32, height: i32) -> Result<Vec<i32>, JsError> {
+    lopsy_engine::commands::develop::lens_source_window(settings_json, x, y, width, height).map_err(|e| JsError::new(&e))
+}
+
+/// The largest source window any `width` × `height` rectangle of the frame
+/// needs: `Uint32Array` `[width, height]`, for planning tiles.
+#[wasm_bindgen(js_name = "lensWindowBound")]
+pub fn lens_window_bound(settings_json: &str, frame_width: u32, frame_height: u32, width: u32, height: u32) -> Result<Vec<u32>, JsError> {
+    lopsy_engine::commands::develop::lens_window_bound(settings_json, frame_width, frame_height, width, height).map_err(|e| JsError::new(&e))
+}
+
 /// `commands::develop::begin_export_assembly`.
 #[wasm_bindgen(js_name = "beginExportAssembly")]
 pub fn begin_export_assembly(engine: &mut Engine, kind: u8, value: f32, width: u32, height: u32) -> Result<(), JsError> {

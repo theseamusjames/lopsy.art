@@ -175,6 +175,7 @@ pub const LOOK_FRAG: &str = translated!("develop/look");
 pub const OUTPUT_FRAG: &str = translated!("develop/output");
 pub const FRAME_FRAG: &str = translated!("develop/frame");
 pub const EXPORT_PHOTO_FRAG: &str = translated!("develop/export_photo");
+pub const LENS_FRAG: &str = translated!("develop/lens");
 
 /// Declares the typed shaders: each source tagged with the uniform struct
 /// its passes are created with. A test checks every struct against its
@@ -281,6 +282,7 @@ typed_shaders! {
     OUTPUT: params::develop::OutputParams = OUTPUT_FRAG;
     FRAME: params::develop::FrameParams = FRAME_FRAG;
     EXPORT_PHOTO: params::develop::ExportPhotoParams = EXPORT_PHOTO_FRAG;
+    LENS: params::develop::LensParams = LENS_FRAG;
     GRADIENT_LINEAR: params::gradient::GradientLinearParams = GRADIENT_LINEAR_FRAG;
     GRADIENT_RADIAL: params::gradient::GradientRadialParams = GRADIENT_RADIAL_FRAG;
     SHAPE_FILL: params::shape::ShapeFillParams = SHAPE_FILL_FRAG;
@@ -483,6 +485,7 @@ pub struct ShaderPrograms {
     output: RefCell<Option<Rc<ShaderProgram<params::develop::OutputParams>>>>,
     frame: RefCell<Option<Rc<ShaderProgram<params::develop::FrameParams>>>>,
     export_photo: RefCell<Option<Rc<ShaderProgram<params::develop::ExportPhotoParams>>>>,
+    lens: RefCell<Option<Rc<ShaderProgram<params::develop::LensParams>>>>,
     pub mask_luminance: ShaderProgram<()>,
     pub liquify_dab: ShaderProgram<params::filters::LiquifyDabParams>,
     // Text
@@ -614,6 +617,11 @@ impl ShaderPrograms {
         lazily(&self.export_photo, || compile(&self.linker, &EXPORT_PHOTO))
     }
 
+    /// `develop/lens.wgsl`, compiled the first time it is asked for.
+    pub fn lens(&self) -> Result<Rc<ShaderProgram<params::develop::LensParams>>, String> {
+        lazily(&self.lens, || compile(&self.linker, &LENS))
+    }
+
     pub fn compile_all(ctx: &crate::gpu::context::GpuContext) -> Result<Self, String> {
         let linker = &ctx.linker();
 
@@ -739,6 +747,7 @@ impl ShaderPrograms {
             output: RefCell::new(None),
             frame: RefCell::new(None),
             export_photo: RefCell::new(None),
+            lens: RefCell::new(None),
             mask_luminance: compile(linker, &MASK_LUMINANCE)?,
             liquify_dab: compile(linker, &LIQUIFY_DAB)?,
             // Text

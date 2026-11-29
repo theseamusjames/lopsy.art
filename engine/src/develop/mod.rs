@@ -22,6 +22,7 @@
 //!
 //! | # | Stage | Space (working space on) | Pass | Shader (`gpu/shaders/`) | CPU reference (`lopsy_core::`) |
 //! |---|---|---|---|---|---|
+//! | 1L | Lens: the photo's layer resampled before the layers are composited — the file's or the manual distortion, each colour plane at its own place (fringes), fall-off as a gain; Straighten joins the same resample. Not a compositor stage: a layer operation, as straighten is | camera RGB (RAW) or the photo's encoding | `document::layer_transform_gpu` (`TransformParams::Lens`) | `develop/lens.wgsl` | `lens::lens_reference` |
 //! | 1 | Layers composited | camera RGB (RAW) or the photo's encoding | `document::compositor` | `blend.wgsl` | — |
 //! | 2 | RAW develop (a RAF or a DNG). Working space off: white balance, camera matrix, exposure, saturation, highlight desaturation, base curve, sRGB. On: white balance, camera matrix to Rec. 2020, exposure, nothing else. A DNG's matrix comes from its own calibration and is recomputed on the CPU for each white balance (`dng::camera_color`) | camera RGB → scene | this module | `develop/raw_develop.wgsl` | `raf::develop::develop_reference`, `raf::develop::scene_reference` |
 //! | 2i | Input step, a photo that is not RAW: decode sRGB or Display P3 to linear Rec. 2020, no curve (rendered equals scene) | encoded → scene | `compositor::enter_working_space` | `develop/working_space.wgsl` | `working_space::input_reference` |
@@ -134,6 +135,42 @@
 //! rendered at full size and reduced with the rest, as the resized 8-bit
 //! export (a full-size export scaled down by the canvas) has them.
 //!
+//! **Lens.** Stage 1L runs where Straighten runs, on the photo's own layer
+//! before anything is composited: the app re-renders the layer from its
+//! kept copy of the framed image through the layer transform
+//! (`beginLayerTransform`, `prepareLayerTransformTarget`,
+//! `compositeLayerTransformLens`, `dropFloat`), and with a lens correction
+//! that one resample is the lens pass, which turns the picture for
+//! straighten too, so the photo is interpolated once. Fall-off and fringes
+//! belong with the RAW data: the layer holds linear camera RGB for a RAW
+//! photo, so the gain and each plane's place act on it; a layer that holds
+//! encoded values (not RAW, or the 8-bit fallback) is decoded for the gain
+//! and encoded again. Perspective will join the same resample, in
+//! `toSource`. The spaces (`lopsy_core::lens`): S, the oriented frame,
+//! where the lens model lives; F, framed, S after Rotate and Flip, what the
+//! kept copy holds; T, turned, F after Straighten about F's centre, what
+//! the layer holds afterwards; D, the document, T cropped. Per destination
+//! pixel of T, `toSource` gives the framed source pixel, the lens model
+//! moves each plane to where it is on the sensor, and a Catmull-Rom read
+//! (4×4 texels by `textureLoad`, clamped to the nearest 2×2's range) takes
+//! it, times the gain. The frame keeps its size: the file's warp is applied
+//! as the file gives it and manual Distortion is scaled to keep the frame
+//! filled. Crop rectangles and the masks' areas are normalized to the
+//! corrected frame, so everything downstream (crop, masks, stages 2–11,
+//! histogram, pickers, exports, tiles, the detail view) reads the corrected
+//! layer and knows nothing of the lens. A tile's layer is made the same
+//! way from only the source window its rectangle reads
+//! (`lensSourceWindow`, kernel reach included, clipped to the framed image;
+//! `lensWindowBound` for planning), uploaded as its own layer, with the
+//! window's origin passed as the source origin: every position is computed
+//! in the whole picture's pixels (the fragment's own position plus the
+//! layer's integer origin) and moved into the window by subtracting its
+//! integer origin, which is exact, so a tile equals the whole bit for bit
+//! (`tests/lens.rs`). With no lens correction (`lens::is_identity`)
+//! nothing of it runs and the layer is made as before; since it is a layer
+//! operation, the rule that every stage off is byte-identical to Lopsy's
+//! holds trivially.
+//!
 //! **Tiles.** A document can be one rectangle of a larger picture
 //! (`setDocumentRegion`, `EngineInner::document_region`,
 //! `lopsy_core::tile`): a picture larger than the GPU's textures is
@@ -187,7 +224,7 @@
 //! **Lazily compiled.** Every shader under `gpu/shaders/develop/` (raw
 //! develop, colour mixer, areas, blur, noise reduction, sharpening, local
 //! contrast, its linear version and its statistics, haze, finish, clipping
-//! and gamut warnings, working space, tone, look, output, the frame, the
+//! and gamut warnings, working space, tone, look, output, lens, the frame, the
 //! export's photo) is compiled the first time a stage
 //! asks for it through `ShaderPrograms::<name>()`, never in `compile_all`,
 //! so a Lopsy session never links them and a driver that rejects one cannot
@@ -263,6 +300,20 @@
 //! - `rawPlanWindowBands(format, paramsJson, x, y, width, height,
 //!   maxBands)`: the bands that render a window of the oriented frame at
 //!   its own size (`lopsy_core::raw::window`).
+//!
+//! Lens (`layer.rs`, `develop.rs`; `lopsy_core::lens`, whose
+//! `LensSettings` is the JSON, camelCase):
+//! - `compositeLayerTransformLens(engine, settingsJson, sourceX, sourceY)`:
+//!   the layer transform's render through the lens pass, in place of
+//!   `compositeLayerTransformAffine`; (`sourceX`, `sourceY`) is the framed
+//!   source pixel of the lifted content's first texel (the window's origin
+//!   for a tile). Throws with `lens::resolve`'s sentence on bad settings.
+//! - `lensSourceWindow(settingsJson, x, y, width, height)`: `Int32Array`
+//!   `[x0, y0, x1, y1]`, the framed source pixels the destination rectangle
+//!   reads, kernel reach included, not clipped.
+//! - `lensWindowBound(settingsJson, frameWidth, frameHeight, width,
+//!   height)`: `Uint32Array` `[width, height]`, the largest source window
+//!   any rectangle of that size in the frame needs, for planning tiles.
 //!
 //! White balance and statistics:
 //! - `rafAutoWhiteBalance(linearRgba)`: near-neutral-pixel white balance, as `wbRatio`.
@@ -400,9 +451,12 @@
 //!   colour temperature, forward matrices or Bradford to D50) in
 //!   `lopsy_core::dng::camera_color`, with Kelvin and tint from
 //!   `lopsy_core::cct`; the matrix is computed on the CPU for each white
-//!   balance and the GPU stage is the same. A DNG's opcode lists, gain
-//!   table map, hue/saturation and look tables, tone curve and default
-//!   crop are not applied (`dng::linear`). Clipped channels of a RAF are reconstructed on the
+//!   balance and the GPU stage is the same. Of a DNG's opcode lists,
+//!   WarpRectilinear and FixVignetteRadial are applied, through the
+//!   description's lens model (stage 1L); every other opcode is listed per
+//!   file in its description's `notApplied`. Its gain table map,
+//!   hue/saturation and look tables, tone curve and default crop are not
+//!   applied (`dng::linear`). Clipped channels of a RAF are reconstructed on the
 //!   CPU, once, in the linear decode (`lopsy_core::raf::highlights`), not
 //!   by a GPU stage: which samples clipped is fixed by the file, and the
 //!   RAW stage's white balance is a gain on the reconstructed data.

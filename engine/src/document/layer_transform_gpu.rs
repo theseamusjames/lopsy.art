@@ -19,8 +19,9 @@ use lopsy_core::homography;
 use crate::engine::EngineInner;
 use crate::gpu::pass::{Blend, Pass, Scissor, Target};
 use crate::gpu::params::core::{TransformAffineParams, TransformPerspectiveParams};
+use crate::gpu::params::develop::LensParams;
 use crate::gpu::texture_pool::TextureHandle;
-use crate::gpu::uniforms::Mat3;
+use crate::gpu::uniforms::{Mat3, Vec4Array};
 
 /// One layer taking part in a multi-layer transform.
 pub struct LayerTransformSlot {
@@ -37,11 +38,17 @@ pub struct LayerTransformSlot {
     written_rect: Option<Rect>,
 }
 
-/// Where the source pixels go: an affine map about a centre, or the
-/// homography taking `orig_rect` onto four corners.
+/// Where the source pixels go: an affine map about a centre, the
+/// homography taking `orig_rect` onto four corners, or the lens pass
+/// (`lopsy_core::lens`), which finds each destination pixel's source itself.
 pub enum TransformParams {
     Affine { inv_matrix: [f32; 9], src_center: [f32; 2], dst_center: [f32; 2] },
     Perspective { corners: [f32; 8], orig_rect: [f32; 4] },
+    /// `source_origin` is the framed source pixel of the lifted content's
+    /// texel (0, 0). The host gives it because a tile's layer holds a window
+    /// of the source placed anywhere in the document; the source texture's
+    /// own document rect only says where its border is.
+    Lens { pass: lopsy_core::lens::LensPass, source_origin: [i32; 2] },
 }
 
 /// Doc-space placement of the texture a transform samples and of the one it
@@ -106,6 +113,44 @@ pub fn draw_transform(engine: &EngineInner, params: &TransformParams, t: &Transf
             });
             finish_transform(pass.texture("u_floatTex", t.source), draw)
         }
+        TransformParams::Lens { pass, source_origin } => {
+            let Ok(program) = engine.shaders.lens() else { return false };
+            let params = lens_params(pass, *source_origin, t);
+            finish_transform(engine.pass(&program, params).texture("u_tex", t.source), draw)
+        }
+    }
+}
+
+/// The lens shader's uniforms for `pass` reading `t.source`: the content is
+/// `t.content_rect` (inside the source's one-texel border), the destination
+/// pixels are the layer's, from its integer origin.
+fn lens_params(pass: &lopsy_core::lens::LensPass, source_origin: [i32; 2], t: &TransformTargets) -> LensParams {
+    let m = pass.to_source;
+    let [cx, cy, cw, ch] = t.content_rect.unwrap_or([t.source_offset.0, t.source_offset.1, t.source_size.0, t.source_size.1]);
+    let per_plane = |v: [[f32; 2]; 3]| Vec4Array(v.map(|p| [p[0], p[1], 0.0, 0.0]));
+    let k = pass.file_gain;
+    LensParams {
+        // Row-major in the pass, column-major in the shader.
+        to_source: Mat3([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]),
+        to_lens_x: [pass.to_lens[0], pass.to_lens[1], pass.to_lens[2]],
+        to_lens_y: [pass.to_lens[3], pass.to_lens[4], pass.to_lens[5]],
+        from_lens_x: [pass.from_lens[0], pass.from_lens[1], pass.from_lens[2]],
+        from_lens_y: [pass.from_lens[3], pass.from_lens[4], pass.from_lens[5]],
+        source_size: pass.source_size,
+        geometry: i32::from(pass.geometry),
+        same_planes: i32::from(pass.same_planes),
+        gain: i32::from(pass.gain),
+        manual: [pass.manual_k, pass.manual_scale, pass.manual_gain],
+        plane_scale: pass.plane_scale,
+        radial: Vec4Array(pass.radial),
+        tangential: per_plane(pass.tangential),
+        file_gain: Vec4Array([[k[0], k[1], k[2], k[3]], [k[4], 0.0, 0.0, 0.0]]),
+        gain_after_warp: i32::from(pass.gain_after_warp),
+        encoded: i32::from(pass.encoded),
+        layer_origin: [t.layer_offset.0 as i32, t.layer_offset.1 as i32],
+        source_origin,
+        content_origin: [(cx - t.source_offset.0) as i32, (cy - t.source_offset.1) as i32],
+        content_size: [cw as i32, ch as i32],
     }
 }
 

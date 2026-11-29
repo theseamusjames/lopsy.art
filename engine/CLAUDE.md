@@ -152,6 +152,7 @@ gpu/shaders/
     output.wgsl           # Output step: rendered → the screen's or a file's space
     frame.wgsl            # The export frame, over the canvas or round an export's read (not a stage)
     export_photo.wgsl     # An export's photo: output sharpening, then a watermark, before the frame (not a stage)
+    lens.wgsl             # Lens: the photo's layer resampled through the lens model, fall-off as a gain (not a stage)
     noise_reduce.wgsl, local_contrast.wgsl, detail_sharpen.wgsl, blur_axis.wgsl
     luminance_stats.wgsl  # What the linear local contrast and haze blur: log-luminance moments, the veil
     local_contrast_log.wgsl # Large and small details on rendered linear data (working space on)
@@ -162,7 +163,8 @@ gpu/shaders/
 
 ### The Photonamous develop chain
 
-`src/develop/mod.rs` is the map: the stage order (RAW develop, noise
+`src/develop/mod.rs` is the map: the stage order (the lens resample of
+the photo's layer before it is composited, RAW develop, noise
 reduction, local contrast and haze, image adjustments, colour mixer, areas
 and each area's layer, sharpening, finish, then the screen-only views; with
 the working space, noise reduction and haze on scene data, the tone pass,
