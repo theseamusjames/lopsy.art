@@ -154,6 +154,24 @@ the white-balance picker, previews, exports) goes through
 it reads the held one; a new reader must too. `e2e/edit-detail.spec.ts`
 compares the detail's canvas with the whole render's.
 
+**Export frames.** A fixed size for the file, a border and the film edge
+are an export's frame (photos-core `export/frame.ts`: the settings, and
+`frameLayout`, which works out the file's size and the photo's and
+border's rectangles as numbers). The engine draws it (`setExportFrame`,
+`engine/CLAUDE.md`): `develop-engine.ts` `encode` sets it for one file and
+clears it, and every way out is then framed, the canvas's draw and the
+engine's reads alike. The photo is rendered at the size of its rectangle
+exactly as an export without a frame is, so nothing about the photo's own
+render changes. A framed export is never made in tiles: it comes from the
+held image, and the dialog says so (`export-form.ts` `framedDeviceNote`).
+The dialog's preview is the same call at a smaller size
+(`export-renderer.ts` `renderExportPreview`), from the working image: a
+new option that changes the picture must reach both through
+`ExportSettings`, never be drawn by the dialog. `e2e/export-frame.spec.ts`
+compares the canvas's frame with the engine's read and the preview with
+the export; `e2e/export-samples.config.ts` makes pictures of the dialog
+and sample exports to look at.
+
 The UI this app shares with Lopsy is `packages/ui` (`@lopsy/ui`, see its
 `README.md`): the design tokens, reset and fonts (`src/styles/index.css`
 imports them), the Slider, the Menu, the StatusBar, and the keyboard and focus helpers

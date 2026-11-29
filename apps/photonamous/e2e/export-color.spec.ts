@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
 import { expect, test, type Page } from './test';
 import { importFiles } from './library';
+import { chooseExportDestination, startExport } from './export-dialog';
 
 /**
  * Every export is tagged with the space its pixels are in, and Rec. 2020
@@ -69,9 +70,9 @@ async function flatJpeg(page: Page, color: string): Promise<Buffer> {
 async function exportOne(page: Page, choose: () => Promise<void>): Promise<Buffer> {
   await page.getByRole('button', { name: /^Export 1/ }).click();
   await choose();
-  await page.getByRole('radio', { name: 'Download to this computer' }).check();
+  await chooseExportDestination(page, 'download');
   const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await startExport(page);
   const file = await download;
   const bytes = await readFile(await file.path());
   await file.delete();

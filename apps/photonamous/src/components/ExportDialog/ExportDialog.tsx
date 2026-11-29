@@ -1,42 +1,51 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ExportPreset, VersionId } from '@lopsy/photos-core/library/types';
-import {
-  DEFAULT_EXPORT_SETTINGS,
-  exportSettingsProblem,
-  isHdrFormat,
-  usesQuality,
-  type ExportColorSpace,
-  type ExportFormat,
-  type ExportSettings,
-} from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS, exportSettingsProblem, isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { isFramed } from '@lopsy/photos-core/export/frame';
 import { expandTemplate, extensionFor, sanitizeFileName } from '@lopsy/photos-core/export/file-names';
 import { getBackend } from '../../app/backend-registry';
+import type { ExportDestinationChoice } from '../../app/backend';
 import { useExportPresets, useExportProgress, useLibraryView, useSession } from '../../app/hooks';
 import { tiffExportAvailable } from '../../app/export-capabilities';
 import {
-  COLOR_SPACE_WORDS,
-  HDR_FORMATS,
+  destinationWords,
+  exportResultWords,
+  rememberDestination,
+  rememberSettings,
+  rememberedDestination,
+  rememberedSettings,
+} from '../../app/export-destination';
+import { canChooseZipFile, chooseZipFile, zipToFileThreshold, type ZipTarget } from '../../app/save-file';
+import { exportFolderName } from '../../app/real/export-mapping';
+import { FOLDER_NAMES } from '@lopsy/photos-core/library/layout';
+import {
   deviceSizeNote,
-  HDR_FORMAT_WORDS,
+  estimateExportBytes,
+  exportFileSizes,
   fitExportChoices,
-  fixedColorWords,
+  framedDeviceNote,
   hdrUnavailableReason,
   locationKept,
-  offeredColorSpaces,
-  sizeChoicesFor,
+  problemGroup,
+  sizeModeOf,
+  sizesLine,
+  type ProblemGroup,
 } from '../../library/export-form';
+import { editedSize } from '../../engine/crop';
 import { currentStatus, onStatusChange } from '../../engine/engine-status';
 import { textureLimit } from '../../engine/texture-limit';
-import {
-  DEFAULT_EXTRAS,
-  extrasSettingKey,
-  presetExtras,
-  withExtras,
-  type ExportExtras,
-  type SizeSpec,
-} from '../../library/export-size';
+import { DEFAULT_EXTRAS, extrasOf, extrasSettingKey, presetExtras, withExtras, type ExportExtras } from '../../library/export-size';
 import { ExportPresetBar } from '../ExportPresetBar/ExportPresetBar';
+import { ExportShare } from '../ExportShare/ExportShare';
+import { ExportBorderOptions } from '../ExportBorderOptions/ExportBorderOptions';
+import { ExportFileOptions } from '../ExportFileOptions/ExportFileOptions';
+import { ExportPreview, type ExportPreviewPhoto } from '../ExportPreview/ExportPreview';
+import { ExportSizeOptions } from '../ExportSizeOptions/ExportSizeOptions';
+import { SettingsSection } from '../SettingsSection/SettingsSection';
+import form from '../SettingsSection/settings-form.module.css';
+import { SplitButton, type SplitButtonOption } from '../SplitButton/SplitButton';
 import { useUi } from '../../app/store';
+import { useTabs } from '../../edit/tabs';
 import { exportVersions } from '../../app/commands';
 import { plural } from '../../import/import-summary';
 import { Button } from '../Button/Button';
@@ -44,30 +53,59 @@ import { Modal } from '../Modal/Modal';
 import { focusedElement } from '@lopsy/ui/a11y/focus-trap';
 import { useSignInState } from '../../app/reconnect';
 import { SignInPrompt } from '../SignInPrompt/SignInPrompt';
+import { useExportPreview } from './use-export-preview';
 import styles from './ExportDialog.module.css';
 
 const TOKENS = ['{name}', '{date}', '{seq}', '{seq:3}', '{title}', '{version}', '{camera}'];
-const SIZE_MODES: ReadonlyArray<{ readonly value: SizeSpec['mode']; readonly label: string }> = [
-  { value: 'original', label: 'Original size' },
-  { value: 'long', label: 'Long edge' },
-  { value: 'short', label: 'Short edge' },
-  { value: 'megapixels', label: 'Megapixels' },
+type TabId = ProblemGroup | 'details' | 'save';
+const TABS: readonly { readonly id: TabId; readonly label: string }[] = [
+  { id: 'file', label: 'File' },
+  { id: 'size', label: 'Size' },
+  { id: 'border', label: 'Border' },
+  { id: 'details', label: 'Details' },
+  { id: 'save', label: 'Save to' },
 ];
+const TAB_IDS = TABS.map((t) => t.id);
+const GROUP_NAMES: Readonly<Record<ProblemGroup, string>> = { file: 'File', size: 'Size', border: 'Border' };
+
+/** The choices a library's first export starts from, with the name and copyright line already typed kept. */
+function defaultChoices(keep: Pick<ExportSettings, 'creator' | 'copyright'> = {}): { settings: ExportSettings; extras: ExportExtras } {
+  const { creator, copyright } = keep;
+  return fitExportChoices(
+    { ...DEFAULT_EXPORT_SETTINGS, colorSpace: 'srgb', ...(creator !== undefined ? { creator } : {}), ...(copyright !== undefined ? { copyright } : {}) },
+    DEFAULT_EXTRAS,
+  );
+}
+
+/** The choices the dialog opens on: the last export's on this device, else the defaults. */
+function startingChoices(): { settings: ExportSettings; extras: ExportExtras } {
+  const last = rememberedSettings();
+  return last ? fitExportChoices(last, extrasOf(last)) : defaultChoices();
+}
+
+/** The choices as one comparable value, without the name and copyright line (which the defaults keep). */
+function choicesKey(settings: ExportSettings, extras: ExportExtras): string {
+  const { creator: _creator, copyright: _copyright, ...rest } = withExtras(settings, extras);
+  return JSON.stringify(rest, Object.keys(rest).sort());
+}
+const DESTINATIONS: readonly ExportDestinationChoice[] = ['library', 'both', 'download'];
 
 function defaultName(): string {
   const d = new Date();
   return `Export ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function sizeValue(size: SizeSpec): number {
-  return size.mode === 'megapixels' ? size.mp : size.mode === 'original' ? 0 : size.px;
-}
-
 /**
- * Spec 5.5: format, size, metadata, file names and where it goes, from a
- * preset or by hand. Every field has a visible label; why Export is off is
- * said in words (and read with the button); the export's start and end are
- * announced, its failures as an alert.
+ * Spec 5.5: what the export will look like on the left (one photo drawn by
+ * the engine as the export draws it, the others a thumbnail away), and on
+ * the right its choices in tabs, as Settings has its sections: the file,
+ * its size, a border, the details kept, and where it goes and what it is
+ * called. Every tab stays mounted, so a choice half typed is still there
+ * after a look at another. The button that starts it says where it goes,
+ * and its menu changes that. Every field has a visible label; why the
+ * button is off is said in words (and read with it), in the tab that fixes
+ * it, which is marked; the export's start and end are announced, its
+ * failures as an alert.
  */
 export function ExportDialog() {
   const session = useSession();
@@ -79,39 +117,55 @@ export function ExportDialog() {
   const [versionIds] = useState<VersionId[]>(exportVersions);
   const presets = useExportPresets();
   const [presetId, setPresetId] = useState<string | null>(null);
-  const [state, setState] = useState(() => fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, colorSpace: 'srgb' }, DEFAULT_EXTRAS));
+  const [state, setState] = useState(startingChoices);
+  // Whether the choices shown are still the last export's, untouched: said under the presets until one is changed.
+  const [isFromLast, setIsFromLast] = useState(() => rememberedSettings() !== null);
   const { settings, extras } = state;
   const [tiff, setTiff] = useState(false);
   const engineStatus = useSyncExternalStore(onStatusChange, currentStatus);
   const hdrUnavailable = hdrUnavailableReason(engineStatus.isEightBit);
-  const [destination, setDestination] = useState<'library' | 'download'>('library');
+  const [destination, setDestination] = useState<ExportDestinationChoice>(rememberedDestination);
   const [name, setName] = useState(defaultName);
+  const [shownIndex, setShownIndex] = useState(0);
+  const [tab, setTab] = useState<TabId>('file');
+  const { tabProps, panelProps } = useTabs(TAB_IDS, tab, setTab);
+  // What this dialog's own export was asked to do, for the sentence that says what it did.
+  const [started, setStarted] = useState<{ destination: ExportDestinationChoice; name: string; zipName: string | null } | null>(null);
   const running = progress !== null && !progress.finished;
   const signIn = useSignInState();
   const format = settings.format;
   const id = useId();
   const doneRef = useRef<HTMLButtonElement>(null);
+  const startRef = useRef<HTMLButtonElement>(null);
+  // Set by New export: the button that starts an export takes focus once it is back.
+  const [focusStart, setFocusStart] = useState(false);
+  // Set by a press on the button while it is off: the sentence that says why takes focus once its tab shows.
+  const [focusProblem, setFocusProblem] = useState(false);
+  const problemRef = useRef<HTMLParagraphElement>(null);
+  const locationRef = useRef<HTMLParagraphElement>(null);
 
   const change = (patch: Partial<ExportSettings>, extrasPatch: Partial<ExportExtras> = {}) => {
     setState((s) => fitExportChoices({ ...s.settings, ...patch }, { ...s.extras, ...extrasPatch }));
     setPresetId(null);
+    setIsFromLast(false);
   };
-  const setSize = (size: SizeSpec) => change({}, { size });
 
   const pickPreset = (preset: ExportPreset) => {
     // A preset saved before the size fields existed kept them in a setting.
     const ex = presetExtras(preset.settings, view.settings.get(extrasSettingKey(preset.id)));
     setState(fitExportChoices(preset.settings, ex));
     setPresetId(preset.id);
+    setIsFromLast(false);
   };
 
-  // With the size and depth, which decide whether Rec. 2020 can be written.
-  const problem = exportSettingsProblem(withExtras(settings, extras));
+  // With the size, depth and frame, which decide what can be written.
+  const full = withExtras(settings, extras);
+  const problem = exportSettingsProblem(full);
+  const problemIn = problem !== null ? problemGroup(full) : null;
+  const isAtDefaults = choicesKey(settings, extras) === choicesKey(defaultChoices().settings, DEFAULT_EXTRAS);
   const keepsLocation = locationKept(settings);
   const tiffBlocked = format === 'tiff' && !tiff;
   const hdrBlocked = isHdrFormat(format) && hdrUnavailable !== null;
-  const fixedColors = fixedColorWords(format);
-  const sizeChoices = sizeChoicesFor(format, extras.size.mode);
   // The photos' own sizes, for what this device can export of them (full-size.ts).
   const ownSizes = useMemo(
     () =>
@@ -122,30 +176,87 @@ export function ExportDialog() {
       }),
     [versionIds, view],
   );
-  // Where the engine renders in floating point it exports a photo larger than its textures in tiles.
-  const deviceNote = deviceSizeNote(ownSizes, textureLimit(), format, extras, !engineStatus.isEightBit);
+  // A framed export is drawn round a whole picture; any other is made in tiles where the engine renders in floating point.
+  const deviceNote = isFramed(settings.frame)
+    ? framedDeviceNote(ownSizes, textureLimit(), format, extras, settings.frame)
+    : deviceSizeNote(ownSizes, textureLimit(), format, extras, !engineStatus.isEightBit);
   const isBlocked = running || versionIds.length === 0 || problem !== null || tiffBlocked || hdrBlocked;
   const finished = progress?.finished ?? false;
+
+  const photos = useMemo<ExportPreviewPhoto[]>(
+    () =>
+      versionIds.flatMap((versionId) => {
+        const version = view.versions.get(versionId);
+        const asset = version ? view.assets.get(version.assetId) : undefined;
+        return version && asset ? [{ versionId, name: asset.fileName, thumb: version.thumb ?? null, screen: version.screen ?? null }] : [];
+      }),
+    [versionIds, view],
+  );
+  const shown = photos[Math.min(shownIndex, photos.length - 1)];
+  // The photos' sizes as edited (turned, cropped), for the sizes their files will be.
+  const editedSizes = useMemo(
+    () =>
+      photos.map(({ versionId }) => {
+        const version = view.versions.get(versionId);
+        const asset = version ? view.assets.get(version.assetId) : undefined;
+        return version && asset?.width && asset.height ? editedSize(asset.width, asset.height, version.recipe.framing) : null;
+      }),
+    [photos, view],
+  );
+  // What a preview shows of the settings: the frame and the size. A change of quality, colours or names draws nothing.
+  const previewKey = JSON.stringify([settings.frame ?? null, extras.size, extras.allowEnlarge, format === 'tiff', isHdrFormat(format)]);
+  const preview = useExportPreview(session, problem === null ? shown?.versionId : undefined, full, previewKey, running);
+  // Each file's size by arithmetic; the shown photo's as the engine made it, once it has.
+  const fileSizes = problem === null ? exportFileSizes(editedSizes, settings, extras) : [];
+  const drawnSize = preview.drawn ? { width: preview.drawn.width, height: preview.drawn.height } : null;
+  const sizes = sizesLine(fileSizes.map((size, index) => (index === shownIndex && drawnSize ? drawnSize : size)));
 
   // Export goes from the footer when it finishes, with focus on it; Done takes its place.
   useEffect(() => {
     if (finished && focusedElement() === null) doneRef.current?.focus();
   }, [finished]);
+  // And back again after New export.
+  useEffect(() => {
+    if (!focusStart || progress !== null) return;
+    startRef.current?.focus();
+    setFocusStart(false);
+  }, [focusStart, progress]);
+  useEffect(() => {
+    if (!focusProblem) return;
+    (problemRef.current ?? locationRef.current)?.focus();
+    setFocusProblem(false);
+  }, [focusProblem, tab]);
+
+  const where = useMemo(() => (session.adapter.kind === 'google-drive' ? 'Google Drive' : 'your library'), [session]);
+  const words = destinationWords(where);
+  const options: SplitButtonOption<ExportDestinationChoice>[] = DESTINATIONS.map((kind) => ({ id: kind, ...words[kind] }));
+  const savesToLibrary = destination !== 'download';
+  const downloads = destination !== 'library';
+  const zips = downloads && versionIds.length > 1 && extras.zip;
+  const cleanName = exportFolderName(name, defaultName());
+  // A large zip goes straight to a file the person chooses, where the browser can write one.
+  const toChosenFile = zips && canChooseZipFile() && estimateExportBytes(ownSizes, settings, extras) >= zipToFileThreshold;
+
+  const exported = progress ? progress.done - progress.failures.length : 0;
+  // In Google Drive the library is a folder of its own, which the path starts from.
+  const libraryFolder = session.adapter.kind === 'google-drive' ? FOLDER_NAMES.library : null;
+  const resultWords = progress?.finished && started ? exportResultWords(started.destination, exported, started.name, where, started.zipName, libraryFolder) : null;
   // Said once at the start and once at the end, not for every photo; worded apart from the progress line on screen.
   const spoken =
     progress === null
       ? ''
       : progress.finished
-        ? `Export finished: ${plural(progress.done - progress.failures.length, 'photo')} exported${progress.failures.length > 0 ? `, ${progress.failures.length} failed` : ''}.`
+        ? `Export finished. ${resultWords ?? `${plural(exported, 'photo')} exported.`}${progress.failures.length > 0 ? ` ${progress.failures.length} failed.` : ''}`
         : `Export started: ${plural(progress.total, 'photo')}.`;
 
-  // What the first file will be called.
+  // What the shown photo's file will be called.
   const sampleName = useMemo(() => {
-    const version = versionIds[0] !== undefined ? view.versions.get(versionIds[0]) : undefined;
+    const version = shown ? view.versions.get(shown.versionId) : undefined;
     const asset = version ? view.assets.get(version.assetId) : undefined;
     if (!version || !asset) return null;
-    return sanitizeFileName(expandTemplate(settings.fileNameTemplate || '{name}', { asset, version, seq: 1 })) + extensionFor(format);
-  }, [versionIds, view, settings.fileNameTemplate, format]);
+    const seq = Math.max(1, versionIds.indexOf(version.id) + 1);
+    return sanitizeFileName(expandTemplate(settings.fileNameTemplate || '{name}', { asset, version, seq })) + extensionFor(format);
+  }, [shown, versionIds, view, settings.fileNameTemplate, format]);
 
   useEffect(() => {
     let live = true;
@@ -162,10 +273,23 @@ export function ExportDialog() {
     const previous = useUi.getState().exportJob;
     if (previous && previous.getProgress().finished) setExportJob(null);
   }, [setExportJob]);
-  const where = useMemo(() => (session.adapter.kind === 'google-drive' ? 'Google Drive' : 'your library'), [session]);
 
   const close = () => openDialog(null);
-  const start = () => {
+  const start = async () => {
+    if (isBlocked) return;
+    let zipTarget: ZipTarget | null = null;
+    if (toChosenFile) {
+      // From this click: the browser's own dialog asks where the zip goes. Closed, nothing starts.
+      try {
+        zipTarget = await chooseZipFile(`${cleanName}.zip`);
+      } catch (error) {
+        console.warn('Photonamous: the zip’s file could not be opened', error);
+      }
+      if (zipTarget === null) return;
+    }
+    rememberDestination(destination);
+    rememberSettings(full);
+    setStarted({ destination, name: cleanName, zipName: zips ? (zipTarget?.name ?? `${cleanName}.zip`) : null });
     setExportJob(
       getBackend().exportVersions(session, {
         versionIds,
@@ -177,48 +301,86 @@ export function ExportDialog() {
         extras,
         destination,
         name: name.trim() || defaultName(),
+        ...(zipTarget ? { zipTarget } : {}),
       }),
     );
   };
 
-  const qualitySlider = (
-    <label className={styles.range}>
-      <span>Quality</span>
-      <input
-        type="range"
-        min={40}
-        max={100}
-        aria-label="Quality"
-        value={Math.round(settings.quality * 100)}
-        onChange={(e) => change({ quality: Number(e.target.value) / 100 })}
-      />
-      <span className={styles.value}>{Math.round(settings.quality * 100)}</span>
-    </label>
-  );
+  const whyOff = [tiffBlocked ? `${id}-tiff` : '', hdrBlocked ? `${id}-hdr` : '', problem ? `${id}-problem` : ''].filter(Boolean).join(' ') || undefined;
+  /** What cannot be exported, said in the group whose controls fix it. */
+  // The first reason the export is off takes focus when asked: a file type this build or this GPU cannot write, else the choices' own problem.
+  const reasonAt = tiffBlocked ? 'tiff' : hdrBlocked ? 'hdr' : problem !== null ? 'problem' : null;
+  const reasonProps = (which: 'tiff' | 'hdr' | 'problem') => (reasonAt === which ? { ref: problemRef, tabIndex: -1 } : {});
+  const problemAt = (group: ProblemGroup) =>
+    problem !== null &&
+    problemIn === group && (
+      <p {...reasonProps('problem')} className={styles.warn} id={`${id}-problem`} role="alert">
+        {problem}
+      </p>
+    );
+  /**
+   * What needs a look in a tab that may not be the one shown: choices that
+   * cannot be exported, or (never blocking) a location that will be kept.
+   * Said by the button, marked on its tab, and told to a screen reader
+   * whichever tab is open.
+   */
+  const blockedIn: ProblemGroup | null = tiffBlocked || hdrBlocked ? 'file' : problemIn;
+  const attention: { readonly tab: TabId; readonly words: string; readonly mark: string } | null =
+    blockedIn !== null
+      ? { tab: blockedIn, words: `Can’t export yet: see ${GROUP_NAMES[blockedIn]}`, mark: 'cannot be exported yet' }
+      : keepsLocation
+        ? { tab: 'details', words: 'Location will be kept: see Details', mark: 'location will be kept' }
+        : null;
+  /** Goes to the tab that needs a look and puts focus on the sentence that says why. */
+  const showAttention = () => {
+    if (attention === null) return;
+    setTab(attention.tab);
+    setFocusProblem(true);
+  };
+  const exportAgain = () => {
+    setExportJob(null);
+    setStarted(null);
+    setFocusStart(true);
+  };
+  const nameLabel = savesToLibrary && zips ? 'Folder and zip name' : savesToLibrary ? 'Folder name' : 'Zip name';
+
+  const panel = (id: TabId) => ({ hidden: tab !== id, className: styles.tabPanel });
 
   return (
     <Modal
       title={`Export ${plural(versionIds.length, 'photo')}`}
-      width="lg"
+      width="xl"
       onClose={close}
       footer={
         progress?.finished ? (
-          <Button ref={doneRef} variant="primary" onClick={close}>
-            Done
-          </Button>
+          <>
+            <Button onClick={exportAgain}>New export</Button>
+            <Button ref={doneRef} variant="primary" onClick={close}>
+              Done
+            </Button>
+          </>
         ) : (
           <>
+            {attention !== null && !running && (
+              <span className={styles.footNote}>
+                <Button variant="link" id={`${id}-attention`} onClick={showAttention}>
+                  {attention.words}
+                </Button>
+              </span>
+            )}
             <Button onClick={close}>{running ? 'Keep going in the background' : 'Cancel'}</Button>
-            <Button
-              variant="primary"
-              aria-disabled={isBlocked || undefined}
-              aria-describedby={
-                [tiffBlocked ? `${id}-tiff` : '', hdrBlocked ? `${id}-hdr` : '', problem ? `${id}-problem` : ''].filter(Boolean).join(' ') || undefined
-              }
-              onClick={start}
-            >
-              Export
-            </Button>
+            <SplitButton
+              ref={startRef}
+              options={options}
+              selectedId={destination}
+              onSelect={setDestination}
+              onPress={() => void start()}
+              menuLabel="Where the export goes"
+              isOff={isBlocked}
+              isMenuOff={running}
+              onOffPress={showAttention}
+              describedBy={whyOff ?? (keepsLocation ? `${id}-attention` : undefined)}
+            />
           </>
         )
       }
@@ -227,279 +389,222 @@ export function ExportDialog() {
         <p className={styles.srOnly} role="status">
           {spoken}
         </p>
-        <div className={styles.columns}>
-          <div className={styles.column}>
-            <div className={styles.field}>
-              <label className={styles.legend} htmlFor={`${id}-preset`}>
+        {/* Whichever tab is open: a choice made in one can stop the export for a reason said in another. */}
+        <p className={styles.srOnly} role="status">
+          {attention !== null && !running && progress === null ? `${attention.words}.` : ''}
+        </p>
+        <div className={styles.layout}>
+          <div className={styles.preview}>
+            <ExportPreview
+              photos={photos}
+              selectedIndex={Math.min(shownIndex, Math.max(0, photos.length - 1))}
+              onSelect={setShownIndex}
+              url={preview.url}
+              isDrawing={preview.isDrawing}
+              error={preview.error}
+              fileName={sampleName}
+              fileSize={drawnSize}
+              sizes={sizes}
+              blocked={problem !== null && problemIn !== null ? `${problem} There is nothing to show until then: see ${GROUP_NAMES[problemIn]}.` : null}
+            />
+          </div>
+          <div className={styles.options}>
+            <div className={styles.preset}>
+              <label className={form.legend} htmlFor={`${id}-preset`}>
                 Preset
               </label>
-          <ExportPresetBar
-            id={`${id}-preset`}
-            presets={presets}
-            selectedId={presetId}
-            disabled={running}
-            onPick={pickPreset}
-            onSave={(presetName) => {
-              const id = session.saveExportPreset(presetName, withExtras(settings, extras));
-              if (!id) return;
-              setPresetId(id);
-            }}
-            onRename={(id, presetName) => session.renameExportPreset(id, presetName)}
-            onDelete={(id) => {
-              session.deleteExportPreset(id);
-              setPresetId(null);
-            }}
-          />
-        </div>
-
-        <fieldset className={styles.group} disabled={running}>
-          <legend className={styles.legend}>File type</legend>
-          <label className={styles.option}>
-            <input type="radio" name="format" checked={format === 'jpeg'} onChange={() => change({ format: 'jpeg' as ExportFormat })} />
-            JPEG <span className={styles.muted}>— small files, for sharing</span>
-          </label>
-          {format === 'jpeg' && qualitySlider}
-          <label className={styles.option}>
-            <input type="radio" name="format" checked={format === 'png'} onChange={() => change({ format: 'png' })} />
-            PNG <span className={styles.muted}>— no compression loss, larger files</span>
-          </label>
-          {format === 'png' && (
-            <div className={styles.inline} role="radiogroup" aria-label="PNG bit depth">
-              <label className={styles.option}>
-                <input type="radio" name="depth" checked={extras.pngDepth === 16} onChange={() => change({}, { pngDepth: 16 })} />
-                16-bit
-              </label>
-              <label className={styles.option}>
-                <input type="radio" name="depth" checked={extras.pngDepth === 8} onChange={() => change({}, { pngDepth: 8 })} />
-                8-bit <span className={styles.muted}>— smaller</span>
-              </label>
+              <ExportPresetBar
+                id={`${id}-preset`}
+                presets={presets}
+                selectedId={presetId}
+                disabled={running}
+                onPick={pickPreset}
+                onSave={(presetName) => {
+                  const saved = session.saveExportPreset(presetName, full);
+                  if (!saved) return;
+                  setPresetId(saved);
+                }}
+                onRename={(preset, presetName) => session.renameExportPreset(preset, presetName)}
+                onDelete={(preset) => {
+                  session.deleteExportPreset(preset);
+                  setPresetId(null);
+                }}
+              />
+              {/* The dialog opens on the last export's choices: it says so, and one press goes back to where a first export starts. The line keeps its room, so the tabs under it never move. */}
+              <p className={styles.defaults}>
+                {isFromLast && !isAtDefaults && <span data-testid="export-from-last">These are your last export’s choices.</span>}
+                {!isAtDefaults && !running && (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    onClick={() => {
+                      setState(defaultChoices(settings));
+                      setPresetId(null);
+                      setIsFromLast(false);
+                    }}
+                  >
+                    Start from the defaults
+                  </Button>
+                )}
+              </p>
             </div>
-          )}
-          {(tiff || format === 'tiff') && (
-            <label className={styles.option}>
-              <input type="radio" name="format" checked={format === 'tiff'} onChange={() => change({ format: 'tiff' })} />
-              TIFF, 16-bit <span className={styles.muted}>— for printing and further editing</span>
-            </label>
-          )}
-          <p className={styles.subhead} id={`${id}-hdr-head`}>
-            HDR, highlights brighter than white
-          </p>
-          {hdrUnavailable !== null ? (
-            <p className={styles.muted} id={`${id}-hdr`}>
-              {hdrUnavailable}
-            </p>
-          ) : (
-            HDR_FORMATS.map((hdrFormat) => (
-              <div key={hdrFormat} className={styles.hdrOption}>
-                <label className={styles.option}>
-                  <input
-                    type="radio"
-                    name="format"
-                    checked={format === hdrFormat}
-                    aria-describedby={`${id}-${hdrFormat}-help`}
-                    onChange={() => change({ format: hdrFormat })}
-                  />
-                  {HDR_FORMAT_WORDS[hdrFormat].label}
-                </label>
-                <p className={`${styles.muted} ${styles.indent}`} id={`${id}-${hdrFormat}-help`}>
-                  {HDR_FORMAT_WORDS[hdrFormat].help}
-                </p>
-                {format === hdrFormat && usesQuality(hdrFormat) && qualitySlider}
-              </div>
-            ))
-          )}
-          {tiffBlocked && (
-            <p className={styles.warn} id={`${id}-tiff`} role="alert">
-              This build cannot write TIFF yet. Choose JPEG or PNG.
-            </p>
-          )}
-          {problem && (
-            <p className={styles.warn} id={`${id}-problem`} role="alert">
-              {problem}
-            </p>
-          )}
-        </fieldset>
 
-        {fixedColors !== null ? (
-          <div className={styles.field}>
-            <span className={styles.legend}>Colours</span>
-            <span>{fixedColors}</span>
-          </div>
-        ) : (
-        <label className={styles.field}>
-          <span className={styles.legend}>Colours</span>
-          <select
-            className={styles.select}
-            disabled={running}
-            aria-label="Colours"
-            value={settings.colorSpace ?? 'srgb'}
-            onChange={(e) => change({ colorSpace: e.target.value as ExportColorSpace })}
-          >
-            {offeredColorSpaces(format, extras.pngDepth).map((space) => (
-              <option key={space} value={space}>
-                {COLOR_SPACE_WORDS[space]}
-              </option>
-            ))}
-          </select>
-        </label>
-        )}
-
-        <div className={styles.field}>
-          <label className={styles.legend} htmlFor={`${id}-size`}>
-            Size
-          </label>
-          <div className={styles.inline}>
-            <select
-              id={`${id}-size`}
-              className={styles.select}
-              aria-describedby={deviceNote !== null ? `${id}-device-size` : undefined}
-              disabled={running || !sizeChoices.canChoose}
-              value={extras.size.mode}
-              onChange={(e) => {
-                const mode = e.target.value as SizeSpec['mode'];
-                if (mode === 'original') setSize({ mode });
-                else if (mode === 'megapixels') setSize({ mode, mp: 12 });
-                else setSize({ mode, px: mode === 'long' ? 2048 : 1080 });
-              }}
-            >
-              {SIZE_MODES.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
+            <div className={styles.tabs} role="tablist" aria-label="Export choices">
+              {TABS.map(({ id: tabId, label }) => (
+                <button key={tabId} type="button" className={styles.tab} {...tabProps(tabId)}>
+                  {label}
+                  {attention?.tab === tabId && (
+                    <>
+                      <span className={styles.dot} aria-hidden />
+                      <span className={styles.srOnly}>, {attention.mark}</span>
+                    </>
+                  )}
+                </button>
               ))}
-            </select>
-            {extras.size.mode !== 'original' && (
-              <>
-                <input
-                  className={styles.number}
-                  type="number"
-                  min={extras.size.mode === 'megapixels' ? 0.1 : 16}
-                  step={extras.size.mode === 'megapixels' ? 0.1 : 1}
-                  aria-label={extras.size.mode === 'megapixels' ? 'Megapixels (MP)' : 'Pixels (px)'}
-                  disabled={running}
-                  value={sizeValue(extras.size)}
-                  onChange={(e) => {
-                    const n = Number(e.target.value);
-                    if (!(n > 0)) return;
-                    const size = extras.size;
-                    if (size.mode === 'megapixels') setSize({ mode: 'megapixels', mp: n });
-                    else if (size.mode !== 'original') setSize({ mode: size.mode, px: Math.round(n) });
-                  }}
-                />
-                <span className={styles.muted}>{extras.size.mode === 'megapixels' ? 'MP' : 'px'}</span>
-              </>
-            )}
-          </div>
-          {sizeChoices.offersEnlarge && (
-            <label className={styles.option}>
-              <input type="checkbox" checked={!extras.allowEnlarge} disabled={running} onChange={(e) => change({}, { allowEnlarge: !e.target.checked })} />
-              Don’t enlarge <span className={styles.muted}>— smaller photos stay as they are</span>
-            </label>
-          )}
-          {sizeChoices.note !== null && <span className={styles.muted}>{sizeChoices.note}</span>}
-          {deviceNote !== null && (
-            <span className={styles.muted} id={`${id}-device-size`} data-testid="export-device-size">
-              {deviceNote}
-            </span>
-          )}
-        </div>
-
-          </div>
-          <div className={styles.column}>
-        <fieldset className={styles.group} disabled={running || format === 'tiff'}>
-          <legend className={styles.legend}>
-            Details in the file{format === 'tiff' && <span className={styles.muted}> — TIFF keeps none</span>}
-          </legend>
-          <label className={styles.option}>
-            <input type="radio" name="metadata" checked={settings.metadata === 'all'} onChange={() => change({ metadata: 'all' })} />
-            All <span className={styles.muted}>— camera, exposure, date, copyright</span>
-          </label>
-          <label className={styles.option}>
-            <input type="radio" name="metadata" checked={settings.metadata === 'copyright'} onChange={() => change({ metadata: 'copyright' })} />
-            Copyright and contact only
-          </label>
-          <label className={styles.option}>
-            <input type="radio" name="metadata" checked={settings.metadata === 'none'} onChange={() => change({ metadata: 'none' })} />
-            None
-          </label>
-          {settings.metadata === 'all' && (
-            <label className={styles.option}>
-              <input type="checkbox" checked={settings.removeLocation} onChange={(e) => change({ removeLocation: e.target.checked })} />
-              Remove location
-            </label>
-          )}
-          {keepsLocation && (
-            <p className={styles.warn} role="alert">
-              Location will be kept: these settings leave where each photo was taken in the exported files.
-            </p>
-          )}
-          {settings.metadata !== 'none' && (
-            <div className={styles.inline}>
-              <label className={styles.labelled}>
-                <span className={styles.legend}>Creator</span>
-                <input className={styles.text} value={settings.creator ?? ''} onChange={(e) => change({ creator: e.target.value })} />
-              </label>
-              <label className={styles.labelled}>
-                <span className={styles.legend}>Copyright</span>
-                <input
-                  className={styles.text}
-                  placeholder="© 2026 Your name"
-                  value={settings.copyright ?? ''}
-                  onChange={(e) => change({ copyright: e.target.value })}
-                />
-              </label>
             </div>
-          )}
-        </fieldset>
 
-        <div className={styles.field}>
-          <label className={styles.legend} htmlFor={`${id}-names`}>
-            File names
-          </label>
-          <input
-            id={`${id}-names`}
-            className={styles.text}
-            aria-describedby={`${id}-tokens`}
-            disabled={running}
-            value={settings.fileNameTemplate}
-            onChange={(e) => change({ fileNameTemplate: e.target.value })}
-          />
-          <span className={styles.muted} id={`${id}-tokens`}>
-            {TOKENS.join(' ')}
-            {sampleName && ` · ${sampleName}`}
-          </span>
-        </div>
+            <div className={styles.panels} {...panelProps}>
+              <div {...panel('file')}>
+                <SettingsSection title="File type" level={3}>
+                  {(headingId) => (
+                    <>
+                      <ExportFileOptions settings={settings} extras={extras} headingId={headingId} disabled={running} canTiff={tiff} hdrUnavailable={hdrUnavailable} onChange={change} />
+                      {tiffBlocked && (
+                        <p {...reasonProps('tiff')} className={styles.warn} id={`${id}-tiff`} role="alert">
+                          This build cannot write TIFF yet. Choose JPEG or PNG.
+                        </p>
+                      )}
+                      {hdrBlocked && (
+                        <p {...reasonProps('hdr')} className={styles.warn} id={`${id}-hdr`} role="alert">
+                          {hdrUnavailable}
+                        </p>
+                      )}
+                      {problemAt('file')}
+                    </>
+                  )}
+                </SettingsSection>
+              </div>
 
-        <fieldset className={styles.group} disabled={running}>
-          <legend className={styles.legend}>Save to</legend>
-          <label className={styles.option}>
-            <input type="radio" name="dest" checked={destination === 'library'} onChange={() => setDestination('library')} />
-            The Exports folder in {where}
-          </label>
-          {destination === 'library' && (
-            <label className={styles.named}>
-              <span className={styles.legend}>Folder name</span>
-              <input className={styles.input} value={name} onChange={(e) => setName(e.target.value)} />
-            </label>
-          )}
-          <label className={styles.option}>
-            <input type="radio" name="dest" checked={destination === 'download'} onChange={() => setDestination('download')} />
-            Download to this computer
-          </label>
-          {destination === 'download' && versionIds.length > 1 && (
-            <label className={`${styles.option} ${styles.indent}`}>
-              <input type="checkbox" checked={extras.zip} onChange={(e) => change({}, { zip: e.target.checked })} />
-              As one zip
-            </label>
-          )}
-          {destination === 'download' && versionIds.length > 1 && extras.zip && (
-            <label className={styles.named}>
-              <span className={styles.legend}>Zip name</span>
-              <input className={styles.input} value={name} onChange={(e) => setName(e.target.value)} />
-            </label>
-          )}
-        </fieldset>
-        <p className={styles.muted}>Output sharpening for screen or print is not available yet.</p>
+              <div {...panel('size')}>
+                <SettingsSection title="Size" level={3}>
+                  {(headingId) => (
+                    <>
+                      <ExportSizeOptions settings={settings} extras={extras} headingId={headingId} disabled={running} deviceNote={deviceNote} onChange={change} />
+                      {problemAt('size')}
+                    </>
+                  )}
+                </SettingsSection>
+              </div>
+
+              <div {...panel('border')}>
+                <SettingsSection title="Border" level={3}>
+                  <ExportBorderOptions frame={settings.frame} disabled={running} onChange={(frame) => change({ frame })} />
+                  {format === 'tiff' && sizeModeOf(settings, extras) !== 'fixed' && settings.frame?.border && (
+                    <p className={form.muted}>A TIFF takes a border round the photo at its full size.</p>
+                  )}
+                  {problemAt('border')}
+                </SettingsSection>
+              </div>
+
+              <div {...panel('details')}>
+                <SettingsSection title="Details in the file" level={3}>
+                  {(headingId) => (
+                    <fieldset className={form.choices} disabled={running || format === 'tiff'} aria-labelledby={headingId}>
+                      {format === 'tiff' && <p className={form.muted}>A TIFF keeps none.</p>}
+                      <label className={form.option}>
+                        <input type="radio" name={`${id}-metadata`} checked={settings.metadata === 'all'} onChange={() => change({ metadata: 'all' })} />
+                        <span>
+                          All <span className={form.hint}>Camera, exposure, date, copyright</span>
+                        </span>
+                      </label>
+                      {settings.metadata === 'all' && (
+                        <label className={`${form.option} ${styles.indent}`}>
+                          <input type="checkbox" checked={settings.removeLocation} onChange={(e) => change({ removeLocation: e.target.checked })} />
+                          Remove location
+                        </label>
+                      )}
+                      <label className={form.option}>
+                        <input type="radio" name={`${id}-metadata`} checked={settings.metadata === 'copyright'} onChange={() => change({ metadata: 'copyright' })} />
+                        Copyright and contact only
+                      </label>
+                      <label className={form.option}>
+                        <input type="radio" name={`${id}-metadata`} checked={settings.metadata === 'none'} onChange={() => change({ metadata: 'none' })} />
+                        None
+                      </label>
+                      {keepsLocation && (
+                        <p ref={locationRef} className={styles.warn} role="alert" tabIndex={-1}>
+                          Location will be kept: these settings leave where each photo was taken in the exported files.
+                        </p>
+                      )}
+                      {settings.metadata !== 'none' && (
+                        <div className={styles.pair}>
+                          <label className={styles.labelled}>
+                            <span className={form.legend}>Creator</span>
+                            <input className={styles.text} value={settings.creator ?? ''} onChange={(e) => change({ creator: e.target.value })} />
+                          </label>
+                          <label className={styles.labelled}>
+                            <span className={form.legend}>Copyright</span>
+                            <input className={styles.text} placeholder="© 2026 Your name" value={settings.copyright ?? ''} onChange={(e) => change({ copyright: e.target.value })} />
+                          </label>
+                        </div>
+                      )}
+                    </fieldset>
+                  )}
+                </SettingsSection>
+              </div>
+
+              <div {...panel('save')}>
+                <SettingsSection title="Save to" level={3}>
+                  <p data-testid="export-destination">
+                    {words[destination].hint}.{' '}
+                    <span className={form.muted}>To change it, use the arrow on the “{words[destination].label}” button.</span>
+                  </p>
+                  {(savesToLibrary || zips) && (
+                    <label className={styles.labelled}>
+                      <span className={form.legend}>{nameLabel}</span>
+                      <input className={styles.text} disabled={running} value={name} onChange={(e) => setName(e.target.value)} />
+                    </label>
+                  )}
+                  {downloads && versionIds.length > 1 && (
+                    <label className={form.option}>
+                      <input type="checkbox" checked={extras.zip} disabled={running} onChange={(e) => change({}, { zip: e.target.checked })} />
+                      <span>
+                        Download as one zip <span className={form.hint}>Off: each photo downloads as its own file</span>
+                      </span>
+                    </label>
+                  )}
+                  {toChosenFile && (
+                    <p className={form.muted} data-testid="export-zip-to-file">
+                      This is a large download, so the browser will ask where to save the zip. It is written there as each photo is made.
+                    </p>
+                  )}
+                </SettingsSection>
+                <SettingsSection title="File names" level={3}>
+                  {(headingId) => (
+                    <>
+                      <input
+                        className={styles.text}
+                        aria-labelledby={headingId}
+                        // The same name again for axe-core, which takes a heading scrolled out of a panel's view for no label at all.
+                        aria-label="File names"
+                        aria-describedby={`${id}-tokens`}
+                        disabled={running}
+                        value={settings.fileNameTemplate}
+                        onChange={(e) => change({ fileNameTemplate: e.target.value })}
+                      />
+                      <p className={form.muted} id={`${id}-tokens`}>
+                        You can use {TOKENS.join(' ')}
+                      </p>
+                      {sampleName && (
+                        <p className={form.muted}>
+                          This photo’s file: <span className={styles.example}>{sampleName}</span>
+                        </p>
+                      )}
+                    </>
+                  )}
+                </SettingsSection>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -521,12 +626,14 @@ export function ExportDialog() {
               />
               {!progress.finished && <span className={styles.working} />}
             </div>
-            <p className={styles.muted}>
+            <p className={progress.finished ? styles.result : form.muted} data-testid="export-result">
               {progress.finished
-                ? `Exported ${plural(progress.done - progress.failures.length, 'photo')}.`
+                ? (resultWords ?? `Exported ${plural(exported, 'photo')}.`)
                 : `Exporting ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`}
               {progress.failures.length > 0 && ` ${progress.failures.length} failed.`}
             </p>
+            {/* Where to find them: the folder in Drive, and a link to share it (the same controls as the sync panel's). */}
+            {progress.finished && progress.folder && exported > 0 && <ExportShare session={session} folder={progress.folder} photoCount={exported} />}
             {running && signIn === 'needed' && <SignInPrompt sentence="Reconnect Google Drive to go on exporting." />}
             {progress.failures.length > 0 && (
               <ul className={styles.failures} role="alert">

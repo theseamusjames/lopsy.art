@@ -19,6 +19,7 @@ import {
   type ImageStats,
 } from './harness';
 import { importStrip, toast } from './library';
+import { chooseExportDestination, exportTab, startExport } from './export-dialog';
 
 /**
  * Real Sony RAWs (ARW) in the Edit view on the RAW path: prepared in
@@ -168,10 +169,11 @@ test.describe('Edit view on a Sony ARW', () => {
     // Export, original size, JPEG (the defaults): the size the library recorded.
     await page.getByRole('button', { name: /^Export 1/ }).click();
     await expect(page.getByRole('radio', { name: /^JPEG/ })).toBeChecked();
+    await exportTab(page, 'Size');
     await expect(page.getByRole('combobox', { name: 'Size' })).toHaveValue('original');
-    await page.getByRole('radio', { name: 'Download to this computer' }).check();
+    await chooseExportDestination(page, 'download');
     const download = page.waitForEvent('download', { timeout: 180_000 });
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await startExport(page);
     const file = await download;
     expect(file.suggestedFilename()).toMatch(/\.jpg$/);
     const bytes = await readFile(await file.path());

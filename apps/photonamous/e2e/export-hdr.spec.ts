@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { expect, test, type Page } from './test';
 import { generatedJpeg, importFiles, toast } from './library';
+import { chooseExportDestination, exportTab, startExport } from './export-dialog';
 
 /**
  * The two HDR exports (src/engine/develop-engine.ts `encodeHdr`): a 16-bit
@@ -199,20 +200,21 @@ async function openLibrary(page: Page): Promise<void> {
 async function exportAs(page: Page, format: RegExp, timeout = 120_000, longEdge?: number): Promise<{ name: string; bytes: Buffer }> {
   await page.getByRole('button', { name: /^Export \d/ }).click();
   await page.getByRole('radio', { name: format }).check();
+  await exportTab(page, 'Size');
   if (longEdge !== undefined) {
     await page.getByRole('combobox', { name: 'Size' }).selectOption('long');
-    await page.getByRole('spinbutton', { name: 'Pixels (px)' }).fill(String(longEdge));
+    await page.getByRole('spinbutton', { name: 'Pixels' }).fill(String(longEdge));
   } else {
     await page.getByRole('combobox', { name: 'Size' }).selectOption('original');
   }
-  await page.getByRole('radio', { name: 'Download to this computer' }).check();
+  await chooseExportDestination(page, 'download');
   const download = page.waitForEvent('download', { timeout });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await startExport(page);
   const file = await download;
   const bytes = await readFile(await file.path());
   const name = file.suggestedFilename();
   await file.delete();
-  await expect(page.getByText(/^Exported \d+ photos?\.$/)).toBeVisible({ timeout });
+  await expect(page.getByText(/^Exported \d+ photos?\b/)).toBeVisible({ timeout });
   await page.getByRole('button', { name: 'Done' }).click();
   return { name, bytes };
 }
@@ -233,6 +235,7 @@ test('the HDR formats are offered with what each is, with no colour choice, and 
   await expect(page.getByRole('combobox', { name: 'Colours' })).toHaveCount(0);
   await expect(page.getByText('Rec. 2020, HDR (PQ)')).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Quality' })).toHaveCount(0);
+  await exportTab(page, 'Size');
   const size = page.getByRole('combobox', { name: 'Size' });
   await expect(size).toBeEnabled();
   await size.selectOption('long');
@@ -242,6 +245,7 @@ test('the HDR formats are offered with what each is, with no colour choice, and 
   await size.selectOption('original');
   await expect(page.getByText(/HDR files are never enlarged/)).toHaveCount(0);
 
+  await exportTab(page, 'File');
   await hdrJpeg.check();
   await expect(page.getByText('sRGB, with the HDR gain map')).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Quality' })).toBeVisible();
@@ -249,6 +253,7 @@ test('the HDR formats are offered with what each is, with no colour choice, and 
   // Back to an ordinary format, the choices return.
   await page.getByRole('radio', { name: /^PNG/ }).check();
   await expect(page.getByRole('combobox', { name: 'Colours' })).toBeVisible();
+  await exportTab(page, 'Size');
   await size.selectOption('long');
   await expect(page.getByRole('checkbox', { name: /Don.t enlarge/ })).toBeVisible();
 });

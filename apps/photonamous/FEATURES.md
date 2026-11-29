@@ -849,10 +849,47 @@ the newer version made.
 - **Export…** (header, tile menu): the selected photos' versions, or in
   the Edit view the one being edited, rendered by the engine at full
   quality.
+- **The dialog**: what the export will look like on the left, its choices
+  on the right in five tabs under the presets, as Settings has its
+  sections: **File** (the file type and its colours), **Size**,
+  **Border**, **Details** (the details kept in the file) and **Save to**
+  (where it goes, its folder or zip name, and the file names). One tab
+  shows at a time, and each keeps what was typed in it. On a phone the
+  preview is a band above the tabs and the dialog scrolls as a whole; on
+  a phone on its side the preview stands beside the choices, which
+  scroll by themselves under the tabs. It opens on the choices of the
+  last export made on this device (file type, size, border, details,
+  names, and where it went), and on the defaults the first time. When
+  they are the last export's, a line under the presets says so ("These
+  are your last export's choices.") until a preset or the defaults
+  replace them. A preset replaces them all, and **Start from the
+  defaults** beside that line (shown whenever the choices are not the
+  defaults) goes back to them, keeping the Creator and Copyright typed.
+  Keeping the location is never remembered: Remove location is on again
+  each time the dialog opens.
+- **Preview**: one photo drawn by the engine exactly as the export draws
+  it (the same shader, from the working-size image), with its fixed size,
+  border and film edge. It is drawn again a moment after a choice that
+  changes the picture (size, border); file type, quality, colours and
+  names draw nothing. Until the first drawing comes the photo's stored
+  preview stands in, dimmed. It shows the picture and its frame in sRGB,
+  not the file type's compression, colour space or HDR. With several
+  photos their thumbnails lie along the foot of the preview's stage and
+  choose the one shown (one Tab stop; the arrow keys move through it; a
+  ring round the one shown, and no tick, since all are exported). Only
+  the thumbnails in or near the strip's view are read. A dark bar under
+  the stage says how many files the export makes ("3 exports") and, on
+  its right, the sizes they will be in pixels, each different size once
+  with a bar between ("1080 × 1350", or "6000 × 4000 | 4000 × 6000";
+  past three, how many more). The shown photo's size is the engine's
+  own; the others' are worked out from each photo's size as edited. The
+  shown file's size is said to screen readers once it has settled.
 - **File type**: JPEG with **Quality**, PNG 16-bit or 8-bit, or TIFF
   16-bit (full size, no EXIF). **Colours**: sRGB or Display P3 for every
   file, and Rec. 2020 for a 16-bit one (TIFF, or a 16-bit PNG at its
-  original size). Each file's pixels are rendered straight into the space
+  original size; it is not offered for a PNG at another size or with a
+  fixed size, and a choice of it falls back to sRGB when the size
+  changes). Each file's pixels are rendered straight into the space
   chosen, and every file says which space it is in: an ICC profile (and
   for a wide-gamut PNG a `cICP` chunk), or the `sRGB` chunk for an sRGB
   PNG.
@@ -900,22 +937,107 @@ the newer version made.
   and the long edge they stop at), at which each is then made, a crop
   smaller in proportion, in every format (with enlarging allowed, a
   larger size is enlarged from it).
+- **Fixed size** (the last choice in Size): a width and height in pixels
+  for the file, from 16 to 30,000 a side, with the photo fitted inside,
+  never cropped, in the middle of a **Background** colour. Four shapes
+  set a size in one go: Square 1080 × 1080, Portrait 4:5 1080 × 1350,
+  Story 9:16 1080 × 1920, Landscape 16:9 1920 × 1080; typing a size makes
+  it "Your own size". **Don't enlarge** (on by default) leaves a photo
+  smaller than the size at its own size, with more background round it.
+  The other Size choices do not apply while a fixed size is set. A TIFF
+  is always the photo's full size, so choosing TIFF takes the fixed size
+  away; an HDR file is never enlarged; a PNG at a fixed size (as at any
+  size but the original) is written in 8 bits, and the dialog says so.
+- **Border**: off, or a border round the photo of a **Width** measured
+  as a percentage of the photo's shorter side (the default, 4 %, which
+  keeps borders in proportion across photos of different sizes) or in
+  pixels of the exported file, with a **Border colour**, and an **Outer
+  corner radius** and **Inner corner radius** in the same unit. Without a fixed
+  size the border adds to the photo's size; with one, the photo and its
+  border together are fitted inside the fixed size, the background
+  round them. Outside rounded outer corners the file shows the
+  background colour (**Behind the rounded corners**, when there is no
+  fixed size; with one, a line says it is the Background chosen in
+  Size); files are never transparent. A colour is set with the
+  browser's picker, as text (`#rrggbb`, or `#rgb`), or with a White,
+  Black or Film black button.
+- **Film edge** (in Border): the photo's edge drawn as the edge of a
+  35 mm negative's frame, after scans of negatives and contact sheets:
+  a little soft (more in some places than others), nearly but not quite
+  straight, with small rounded corners that are not all alike, in dark
+  film that is not perfectly even. It is subtle on purpose. The edge lies
+  just inside the photo, so the photo gives up a sliver at each side
+  (under one per cent of its shorter side), and no light of the picture
+  shows in the border. Turning it on makes a white border film black
+  (#0b0b0c), and off again white; a colour chosen by hand is kept. No
+  perforations, edge printing or maker's name. Each photo has its own
+  edge, the same in its preview and its export.
+- **What a border or fixed size costs**: the photo inside is the same
+  render as an export without one at that size. The frame is drawn by the
+  engine in the file's own colour space (a white border is exactly white
+  in sRGB, Display P3, Rec. 2020 and in an HDR file, where it is SDR
+  white), in every file type. A photo larger than this device's graphics
+  can edit, with a border at more than the size they hold it at, is
+  exported from that size, not a part at a time: the dialog says so
+  under Size, and a message says so afterwards. A file larger than the
+  device can draw at all is refused with a sentence.
+- **Choices that cannot be exported** (a border too wide for a fixed
+  size, a size outside what a file can be, a TIFF or an HDR file this
+  device cannot make) are said in the tab whose controls fix them, which
+  is marked with a dot after its name (and "cannot be exported yet" for
+  a screen reader); the button is off, **Can't export yet: see Size**
+  right beside it goes to that tab and puts focus on the sentence that
+  says why, as does a press on the button itself; a screen reader is
+  told whichever tab is open; and when it is the size or border that
+  cannot be made, the preview shows no picture, with that same sentence
+  in its place. A location that will
+  be kept is said the same way (a dot on Details, **Location will be
+  kept: see Details** by the button) without stopping the export.
 - **Details in the file**: all (with **Remove location**, on by default;
   "Location will be kept" shows when it is off), copyright and contact
   only, or none; Creator and Copyright fields.
 - **File names**: a template with `{name}` `{date}` `{seq}` `{seq:3}`
-  `{title}` `{version}` `{camera}`, and the first name shown.
-- **Save to**: the library's `Exports/` folder, or a download: one file,
-  or for several either **one ZIP** or each file on its own.
+  `{title}` `{version}` `{camera}`, and under it the name the shown
+  photo's file will have.
+- **Where it goes** is the button that starts the export: it says
+  **Save to Google Drive** (or "Save to your library"), and the arrow
+  beside it opens a menu of the three ways: Save to Google Drive (the
+  library's `Exports/` folder), **Save and download** (that folder, and
+  this computer's downloads), **Download only**. Choosing one changes
+  what the button says and does; pressing the button starts it. The
+  dialog opens on the way chosen last on this device. The Save to tab
+  says where the export will go, and holds its name (the folder's, the
+  zip's, or both) and the file names.
+- **Downloads**: one photo downloads as its file. Several download as
+  **one zip** (stored, not compressed: photos do not compress), or with
+  **Download as one zip** off, each as its own file. The zip is built in
+  the browser as each photo is made; Google Drive's API has no call that
+  zips files, so nothing is asked of Drive for it. A download estimated
+  at a gigabyte or more is written straight to a file the person chooses
+  (the browser's own save dialog, from the click that starts the export,
+  in browsers that offer it: Chrome and Edge), photo by photo, so it is
+  never held in memory; the dialog says so beforehand, and closing the
+  browser's dialog starts nothing. Elsewhere, and below that size, the
+  zip is handed to the browser's downloads when it is whole. Archives
+  past 4 GB or 65,535 files are written as ZIP64. A cancelled export
+  leaves no zip.
 - **Export presets**: the three a library starts with and the user's
-  own in one list, saved, renamed and deleted from the dialog; a saved preset keeps every choice above.
+  own in one list, saved, renamed and deleted from the dialog; a saved
+  preset keeps every choice above, fixed size and border included (where
+  it goes is not part of a preset).
 - **After an export into the library** (Google Drive): **Show in Drive**
   opens the export's folder, and **Copy share link** shares that folder
   with anyone who has the link, only after a confirmation that says
   exactly that.
 - Not yet: WebP output and output sharpening.
 - Progress: a bar filled by the photos done, with a moving stripe while
-  one renders (a full-size RAW can take a while), full when finished.
+  one renders (a full-size RAW can take a while), full when finished, and
+  then a sentence saying what was done and where to look: "Exported 3
+  photos to Photonamous › Exports › Trip in Google Drive, and downloaded
+  as Trip.zip." Under it, for a library in Google Drive, **Show in
+  Drive** and **Copy share link** (as in the sync panel). **New export**
+  goes back to the choices as they were, for the same photos another
+  way; **Done** closes.
 - An export can **keep going in the background** while the user goes on.
 
 ## Lopsy round trips
@@ -1135,9 +1257,13 @@ tuned for a finger. A wider window is as it was.
   beside the photo, not under it: its sections are one column that
   scrolls (so there are no dots), as the panel is on a wide window, and
   the filmstrip's photos fill it in rows.
-- **The rest** (Single view, side by side, the import sheet, Settings,
-  Export and the other dialogs, Crop) has no layout of its own: it fits
-  the window, with nothing cut off.
+- **Export**: the preview is a band above the tabs, and the dialog
+  scrolls as a whole with the button that starts the export always in
+  reach at its foot. On a phone on its side the preview stands beside
+  the tabs, whose choices scroll by themselves.
+- **The rest** (Single view, side by side, the import sheet, Settings
+  and the other dialogs, Crop) has no layout of its own: it fits the
+  window, with nothing cut off.
 - **Not there for a finger yet.** Selecting several photos (a tap
   selects one; ⌘A and Shift with the arrows need a keyboard), and
   dragging photos onto an album (tick the album in Details instead).

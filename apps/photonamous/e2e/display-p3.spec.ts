@@ -3,6 +3,7 @@ import { inflateSync } from 'node:zlib';
 import { expect, test, type Page } from './test';
 import { importFiles } from './library';
 import { gpuArgs, isChromium } from './gpu-args';
+import { chooseExportDestination, startExport } from './export-dialog';
 
 /**
  * On a Display P3 display the canvas is Display P3, on both builds, and
@@ -61,9 +62,9 @@ async function exportPng8(page: Page, space: 'srgb' | 'display-p3'): Promise<Buf
   await page.getByRole('radio', { name: /^PNG/ }).check();
   await page.getByRole('radio', { name: /^8-bit/ }).check();
   await page.getByRole('combobox', { name: 'Colours' }).selectOption(space);
-  await page.getByRole('radio', { name: 'Download to this computer' }).check();
+  await chooseExportDestination(page, 'download');
   const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await startExport(page);
   const file = await download;
   const bytes = await readFile(await file.path());
   await file.delete();

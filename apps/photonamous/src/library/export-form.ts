@@ -10,6 +10,7 @@ import {
   type ExportFormat,
   type ExportSettings,
 } from '@lopsy/photos-core/export/types';
+import { frameLayout, frameProblem, isFramed, type ExportFrame } from '@lopsy/photos-core/export/frame';
 import { maxLongEdgeOf, outputSize, type ExportExtras, type PixelSize, type SizeSpec } from './export-size';
 import { editableLimit, heldSize } from '../engine/full-size';
 
@@ -19,8 +20,15 @@ import { editableLimit, heldSize } from '../engine/full-size';
  * engine renders straight into that space and tags (`exportPng16`,
  * `exportTiff16`).
  */
-export function offeredColorSpaces(format: ExportFormat, pngDepth: 8 | 16 = 16): ExportColorSpace[] {
-  return [...colorSpacesFor(format, pngDepth)];
+export function offeredColorSpaces(format: ExportFormat, pngDepth: 8 | 16 = 16, isOriginalSize = true): ExportColorSpace[] {
+  // A PNG at any size but the original is written in 8 bits whatever its depth says, and Rec. 2020 is for 16.
+  const depth = format === 'png' && !isOriginalSize ? 8 : pngDepth;
+  return [...colorSpacesFor(format, depth)];
+}
+
+/** Whether the photo is exported at its own size: no size asked for, no enlarging, no fixed size. */
+export function isOriginalSize(settings: Pick<ExportSettings, 'frame'>, extras: Pick<ExportExtras, 'size' | 'allowEnlarge'>): boolean {
+  return extras.size.mode === 'original' && !extras.allowEnlarge && !settings.frame?.canvas;
 }
 
 export const COLOR_SPACE_WORDS: Readonly<Record<ExportColorSpace, string>> = {
@@ -42,14 +50,16 @@ export type HdrFormat = 'hdr-png' | 'hdr-jpeg';
  * checked by a person on an HDR display yet (plan decisions 13 to 15), so
  * each says what the format is made for, not what will happen.
  */
-export const HDR_FORMAT_WORDS: Readonly<Record<HdrFormat, { readonly label: string; readonly help: string }>> = {
+export const HDR_FORMAT_WORDS: Readonly<Record<HdrFormat, { readonly label: string; readonly hint: string; readonly help: string }>> = {
   'hdr-jpeg': {
     label: 'HDR JPEG (gain map)',
+    hint: 'An ordinary JPEG in every program, HDR where the viewer can show it',
     help:
       'An ordinary JPEG in every program, with a gain map that Chrome, Edge, Safari 26 and Android are designed to use to show the highlights in HDR. The one to send to people.',
   },
   'hdr-png': {
     label: 'HDR PNG (16-bit, PQ)',
+    hint: 'For HDR (PQ) viewers; flat and dull in others',
     help:
       '16-bit Rec. 2020 with the HDR (PQ) curve, made for HDR viewers such as Safari 26. Programs that do not read its HDR tag show it with flat, dull colours.',
   },
@@ -73,11 +83,21 @@ export function hdrUnavailableReason(isEightBit: boolean): string | null {
   return isEightBit ? 'HDR files are not available: this GPU cannot render in floating point.' : null;
 }
 
-/** Settings and extras made consistent: a colour space the format can carry, TIFF at full size, HDR files never enlarged. */
+/** The settings without a frame that draws nothing, and for a TIFF (always the photo's full size) without a fixed size. */
+function fitFrame(settings: ExportSettings): ExportSettings {
+  const { frame, ...rest } = settings;
+  if (!frame) return settings;
+  const fitted: ExportFrame = isAlwaysFullSize(settings.format) && frame.canvas ? { ...frame, canvas: null } : frame;
+  if (fitted.canvas === null && fitted.border === null) return rest;
+  return fitted === frame ? settings : { ...rest, frame: fitted };
+}
+
+/** Settings and extras made consistent: a colour space the format can carry at this size, TIFF at full size with no fixed size, HDR files never enlarged. */
 export function fitExportChoices(settings: ExportSettings, extras: ExportExtras): { settings: ExportSettings; extras: ExportExtras } {
   const space = settings.colorSpace ?? 'srgb';
-  const offered = offeredColorSpaces(settings.format, extras.pngDepth);
-  const fitted = offered.includes(space) ? settings : { ...settings, colorSpace: offered[0] ?? 'srgb' };
+  const offered = offeredColorSpaces(settings.format, extras.pngDepth, isOriginalSize(settings, extras));
+  const framed = fitFrame(settings);
+  const fitted = offered.includes(space) ? framed : { ...framed, colorSpace: offered[0] ?? 'srgb' };
   const ex = isAlwaysFullSize(settings.format)
     ? { ...extras, size: { mode: 'original' as const }, allowEnlarge: false }
     : canEnlarge(settings.format)
@@ -86,15 +106,49 @@ export function fitExportChoices(settings: ExportSettings, extras: ExportExtras)
   return { settings: { ...fitted, maxLongEdge: maxLongEdgeOf(ex) }, extras: ex };
 }
 
+/** The dialog's groups a choice that cannot be exported may belong to. */
+export type ProblemGroup = 'file' | 'size' | 'border';
+
+/**
+ * The group whose controls fix what `exportSettingsProblem` says of these
+ * settings, so the dialog can say it there: a fixed size's numbers in
+ * Size, a border's in Border, everything else (a colour space the file
+ * cannot hold at this size, a quality) in File. Only asked when there is a
+ * problem.
+ */
+export function problemGroup(settings: ExportSettings): ProblemGroup {
+  const frame = settings.frame;
+  if (frame && frameProblem(frame) !== null) {
+    // A problem that is still there without the border is the fixed size's.
+    return frameProblem({ ...frame, border: null }) !== null ? 'size' : 'border';
+  }
+  if (settings.size !== undefined && settings.size.mode !== 'original') {
+    const value = settings.size.mode === 'megapixels' ? settings.size.mp : settings.size.px;
+    if (!(value > 0)) return 'size';
+  }
+  return 'file';
+}
+
+/** The Size field's choices: the size setting's modes, and a fixed size for the file (a frame's canvas). */
+export type SizeMode = SizeSpec['mode'] | 'fixed';
+
+/** What the Size field shows for these settings. */
+export function sizeModeOf(settings: Pick<ExportSettings, 'frame'>, extras: Pick<ExportExtras, 'size'>): SizeMode {
+  return settings.frame?.canvas ? 'fixed' : extras.size.mode;
+}
+
 /**
  * What the dialog's Size field offers for a format: whether the size can
  * be chosen, whether "Don't enlarge" is offered, and the line said under
  * it. HDR files can be made smaller but never larger than the photo (the
- * engine reduces the HDR picture but cannot enlarge it).
+ * engine reduces the HDR picture but cannot enlarge it). A 16-bit PNG is
+ * the engine's own, written at the photo's original size; at any other
+ * size the browser encodes the PNG, in 8 bits, and the line says so.
  */
 export function sizeChoicesFor(
   format: ExportFormat,
-  mode: SizeSpec['mode'],
+  mode: SizeMode,
+  pngDepth: 8 | 16 = 8,
 ): { readonly canChoose: boolean; readonly offersEnlarge: boolean; readonly note: string | null } {
   if (isAlwaysFullSize(format)) {
     return { canChoose: false, offersEnlarge: false, note: 'TIFF is always the full size. It keeps no camera details (EXIF).' };
@@ -106,7 +160,115 @@ export function sizeChoicesFor(
       note: mode === 'original' ? null : 'HDR files are never enlarged: a photo smaller than this stays as it is.',
     };
   }
-  return { canChoose: true, offersEnlarge: mode !== 'original', note: null };
+  const note = format === 'png' && pngDepth === 16 && mode !== 'original' ? 'At this size the PNG is written in 8 bits: 16 bits are for the original size.' : null;
+  return { canChoose: true, offersEnlarge: mode !== 'original', note };
+}
+
+/**
+ * What the dialog says when a border or fixed size meets a photo larger
+ * than this device's GPU can edit (`textureLimit`, null when unknown): a
+ * framed export is drawn round a whole picture the GPU holds, so it is
+ * made from the largest size the device can edit, never a part at a time.
+ * Null when no photo is affected: none is over the limit, or the photo in
+ * its frame is no larger than that size anyway (a fixed size usually is).
+ */
+export function framedDeviceNote(
+  photos: readonly (PixelSize | null)[],
+  textureLimit: number | null,
+  format: ExportFormat,
+  extras: Pick<ExportExtras, 'size' | 'allowEnlarge'>,
+  frame: ExportFrame | undefined,
+): string | null {
+  if (!isFramed(frame) || textureLimit === null || !(textureLimit > 0)) return null;
+  const limit = editableLimit(textureLimit);
+  const long = (size: PixelSize) => Math.max(size.width, size.height);
+  const options = {
+    frame,
+    size: isAlwaysFullSize(format) ? ({ mode: 'original' } as const) : extras.size,
+    allowEnlarge: extras.allowEnlarge && canEnlarge(format),
+  };
+  const over = photos.filter((own): own is PixelSize => {
+    if (own === null || long(own) <= limit) return false;
+    const placed = frameLayout(own, options)?.photo;
+    return placed !== undefined && long(placed) > limit;
+  });
+  const [first] = over;
+  if (!first) return null;
+  if (photos.length === 1) {
+    const held = heldSize(first, limit);
+    return (
+      `This photo is ${first.width} × ${first.height} pixels, more than this device’s graphics can edit at once (${limit} on a side). ` +
+      `With a border or a fixed size it is exported from the largest size they can edit, ${held.width} × ${held.height}, not a part at a time.`
+    );
+  }
+  const count = over.length === 1 ? 'One of these photos is' : `${over.length} of these photos are`;
+  return `${count} more than this device’s graphics can edit at once (${limit} pixels on a side). With a border or a fixed size each is exported from at most ${limit} pixels on its long edge, not a part at a time.`;
+}
+
+/**
+ * The size of the file each photo's export will be: the photo at the size
+ * asked for, or in its frame. `photos` are the photos' sizes as edited
+ * (after rotation and crop); one of unknown size gives null. This is the
+ * dialog's arithmetic, for saying the sizes of photos it has not drawn: the
+ * export itself works its size out from the photo the engine has loaded.
+ */
+export function exportFileSizes(photos: readonly (PixelSize | null)[], settings: ExportSettings, extras: ExportExtras): (PixelSize | null)[] {
+  const fullSize = isAlwaysFullSize(settings.format);
+  const sized = { size: fullSize ? ({ mode: 'original' } as const) : extras.size, allowEnlarge: extras.allowEnlarge && canEnlarge(settings.format) };
+  return photos.map((own) => {
+    if (own === null) return null;
+    const layout = frameLayout(own, { ...sized, frame: settings.frame });
+    const out = layout ?? outputSize(own, sized);
+    return { width: out.width, height: out.height };
+  });
+}
+
+/**
+ * The exports' sizes in a line: each different size once, in the photos'
+ * order, "1080 × 1350 | 1350 × 1080", and past `most` of them how many
+ * more there are. Empty when no size is known.
+ */
+export function sizesLine(sizes: readonly (PixelSize | null)[], most = 3): string {
+  const seen: string[] = [];
+  for (const size of sizes) {
+    if (size === null) continue;
+    const words = `${size.width} × ${size.height}`;
+    if (!seen.includes(words)) seen.push(words);
+  }
+  const shown = seen.slice(0, most).join(' | ');
+  return seen.length > most ? `${shown} | ${seen.length - most} more` : shown;
+}
+
+/** Bytes a pixel of each format's file takes, roughly: enough to tell a small download from a large one. */
+function bytesPerPixel(settings: Pick<ExportSettings, 'format' | 'quality' | 'pngDepth'>): number {
+  const jpeg = 0.1 + 0.6 * settings.quality * settings.quality;
+  if (settings.format === 'jpeg') return jpeg;
+  if (settings.format === 'hdr-jpeg') return jpeg * 1.3;
+  if (settings.format === 'png') return settings.pngDepth === 8 ? 2.5 : 5.5;
+  return settings.format === 'tiff' ? 6.5 : 5.5;
+}
+
+/**
+ * About how many bytes an export of `photos` (their own sizes; one of
+ * unknown size counts as 24 megapixels) will make: for choosing how a
+ * download is handed over, not for showing. A 16-bit PNG at another size
+ * than the original is written in 8 bits.
+ */
+export function estimateExportBytes(photos: readonly (PixelSize | null)[], settings: ExportSettings, extras: ExportExtras): number {
+  const unknown = { width: 6000, height: 4000 };
+  const fullSize = isAlwaysFullSize(settings.format);
+  const sized = { size: fullSize ? ({ mode: 'original' } as const) : extras.size, allowEnlarge: extras.allowEnlarge && canEnlarge(settings.format) };
+  let pixels = 0;
+  let isResized = false;
+  for (const photo of photos) {
+    const own = photo ?? unknown;
+    const layout = frameLayout(own, { ...sized, frame: settings.frame });
+    const out = layout ?? outputSize(own, sized);
+    if (settings.frame?.canvas || out.width !== own.width) isResized = true;
+    pixels += out.width * out.height;
+  }
+  const depth = settings.format === 'png' && isResized ? 8 : extras.pngDepth;
+  return Math.round(pixels * bytesPerPixel({ ...settings, pngDepth: depth }));
 }
 
 /**

@@ -661,7 +661,7 @@ for (const size of PHONES) {
       await page.getByRole('menuitem', { name: /^Export/ }).click();
       const exportDialog = page.getByRole('dialog', { name: /^Export 1 photo/ });
       await fits(exportDialog);
-      await expect(exportDialog.getByRole('button', { name: /^Export/ }).last()).toBeInViewport();
+      await expect(exportDialog.getByRole('button', { name: /^Save to / })).toBeInViewport();
       await picture(page, '12-export');
       await page.keyboard.press('Escape');
       await expect(exportDialog).toHaveCount(0);
