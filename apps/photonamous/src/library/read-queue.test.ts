@@ -201,6 +201,43 @@ describe('ReadQueue', () => {
     expect(r.started).toEqual(['busy', 'shared']);
   });
 
+  it('judges each list by its own view, and of two lists runs the reader nearer its view first', async () => {
+    const r = reads();
+    const queue = new ReadQueue<string>(1);
+    // The grid looks at its first rows; a strip over it looks at its places 500 to 510.
+    queue.setView({ first: 0, last: 9 });
+    queue.setView({ first: 500, last: 510 }, 'strip');
+    queue.request('busy', r.run('busy'), 0);
+    await settle();
+    queue.request('grid far', r.run('grid far'), 40);
+    queue.request('strip near', r.run('strip near'), 512, 'strip');
+    queue.request('strip in view', r.run('strip in view'), 505, 'strip');
+    queue.request('strip far', r.run('strip far'), 900, 'strip');
+    queue.request('grid in view', r.run('grid in view'), 9);
+    for (let i = 0; i < 5; i++) {
+      r.finish(r.started[r.started.length - 1] ?? '');
+      await settle();
+    }
+    // Both in view: asked for first, read first. Then two places from the strip's view, then 31 from the grid's.
+    expect(r.started).toEqual(['busy', 'strip in view', 'grid in view', 'strip near', 'grid far', 'strip far']);
+  });
+
+  it('forgets a strip’s view when it says it has none, and leaves the grid’s', async () => {
+    const r = reads();
+    const queue = new ReadQueue<string>(1);
+    queue.setView({ first: 0, last: 1 });
+    queue.setView({ first: 100, last: 101 }, 'strip');
+    queue.setView(null, 'strip');
+    queue.request('busy', r.run('busy'), 0);
+    await settle();
+    // With no view, every place in the strip is as near as any other: in view, as it were.
+    queue.request('grid near', r.run('grid near'), 3);
+    queue.request('strip', r.run('strip'), 7, 'strip');
+    r.finish('busy');
+    await settle();
+    expect(r.started).toEqual(['busy', 'strip']);
+  });
+
   it('passes a failure to its readers and goes on to the next read', async () => {
     const r = reads();
     const queue = new ReadQueue<string>(1);
