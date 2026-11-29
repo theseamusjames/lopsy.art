@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from './test';
 import { isHardwareGpu, suiteRenderer } from './gpu-args';
@@ -17,7 +17,10 @@ import { chooseExportDestination, exportTab, startExport } from './export-dialog
  * at 100 % and fitted at full size for a set of recipes, and full-size
  * exports. Those parts hold the working image (`?full-size-delay=never`)
  * so each size is measured when it is asked for; `auto` opens a photo as
- * a person does and times its full size arriving by itself.
+ * a person does and times its full size arriving by itself. `drag` makes
+ * one long drag and says whether the slider kept up with the pointer
+ * during it (`dragSeries`; docs/photonamous-setup.md, "A drag at full
+ * size").
  *
  * Runs only with PHOTONAMOUS_GPU=hardware and LOPSY_RAF_SAMPLES, one
  * renderer per run (docs/photonamous-setup.md, "Measuring on the real GPU"):
@@ -25,10 +28,12 @@ import { chooseExportDestination, exportTab, startExport } from './export-dialog
  *   PHOTONAMOUS_GPU=hardware LOPSY_RAF_SAMPLES=<dir> VITE_PORT=5184 npx playwright test e2e/edit-speed.spec.ts
  *
  * SPEED_OUT=<file> appends every series as a line of JSON. SPEED_CHAINS
- * (linear,legacy), SPEED_PARTS (load,auto,flip,frames,zoom,export), SPEED_RECIPES
+ * (linear,legacy), SPEED_PARTS (load,auto,flip,frames,zoom,drag,export), SPEED_RECIPES
  * (a,b,c,d), SPEED_SLIDERS (Exposure,Large details), SPEED_SAMPLES and
  * SPEED_EXPORT_SAMPLES (file names) and SPEED_CHANGES (30) narrow a run;
- * SPEED_VIEWPORT (2560x1440) sets the window's size.
+ * SPEED_VIEWPORT (2560x1440) sets the window's size. SPEED_DRAG_MOVES (360)
+ * and SPEED_DRAG_MOVE_MS (8) shape the long drag, and SPEED_TRACE_DIR keeps
+ * its traces.
  *
  * An edit frame is one step of a drag on a slider, a draft: the Edit view
  * renders the screen and nothing else for it. Each frame is
@@ -46,11 +51,16 @@ const list = (name: string, fallback: string): string[] =>
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 const CHAINS = list('SPEED_CHAINS', 'linear,legacy') as ('linear' | 'legacy')[];
-const PARTS = new Set(list('SPEED_PARTS', 'load,auto,flip,frames,zoom,export'));
+const PARTS = new Set(list('SPEED_PARTS', 'load,auto,flip,frames,zoom,drag,export'));
 const SAMPLES = list('SPEED_SAMPLES', 'DSCF8005.RAF,DSCF7795.RAF');
 const EXPORT_SAMPLES = list('SPEED_EXPORT_SAMPLES', 'DSCF8005.RAF');
 const CHANGES = Number(process.env.SPEED_CHANGES ?? 30);
 const RECIPES = new Set(list('SPEED_RECIPES', 'a,b,c,d'));
+/** The continuous drag (`drag`): how many pointer moves, and the time between two. */
+const DRAG_MOVES = Number(process.env.SPEED_DRAG_MOVES ?? 360);
+const DRAG_MOVE_MS = Number(process.env.SPEED_DRAG_MOVE_MS ?? 8);
+/** SPEED_TRACE_DIR=<dir>: each continuous drag's Chromium trace is kept there. */
+const TRACE_DIR = process.env.SPEED_TRACE_DIR;
 
 /**
  * The sliders dragged, and the recipe path each sets. Dragging Exposure
@@ -468,6 +478,258 @@ async function sliderSeries(page: Page, base: Omit<Series, 'run' | 'at'>, name: 
   await settle(page);
 }
 
+/** What the page noted during one continuous drag (`watchDrag`). */
+interface DragWatch {
+  /** Each animation frame: when it ran, and the value the slider held then (what that frame paints). */
+  readonly frames: { t: number; value: string }[];
+  /** Each pointer move as the page got it: the event's own time, when its handler ran, the moves it stood for. */
+  readonly moves: { at: number; handled: number; coalesced: number }[];
+  readonly longTasks: number[];
+  /** Each live-view render: when its call started, and when the GPU had finished it (0 when that was never seen). */
+  readonly renders: { start: number; done: number }[];
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * Starts noting, in the page, what a drag on `slider` does to the control: animation frames and the value
+ * each paints, pointer moves, long tasks, and each render with the time the GPU finished it. Stopped and
+ * read by `readDrag`.
+ */
+async function watchDrag(page: Page, name: string): Promise<void> {
+  await hookScreenRenders(page);
+  const slider = page.getByTestId('edit-panel').getByRole('slider', { name, exact: true });
+  await slider.evaluate((input: HTMLInputElement, renderer) => {
+    interface Speed {
+      queues: Set<{ onSubmittedWorkDone: () => Promise<void> }>;
+      onScreen: ((at: number) => void) | null;
+      drag: {
+        frames: { t: number; value: string }[];
+        moves: { at: number; handled: number; coalesced: number }[];
+        longTasks: number[];
+        renders: { start: number; done: number }[];
+        start: number;
+        end: number;
+        stop: () => void;
+      };
+    }
+    const speed = (window as unknown as { __speed: Speed }).__speed;
+    let isOn = true;
+    const onMove = (event: PointerEvent) => {
+      drag.moves.push({ at: event.timeStamp, handled: performance.now(), coalesced: event.getCoalescedEvents().length });
+    };
+    const tasks = new PerformanceObserver((entries) => {
+      for (const entry of entries.getEntries()) drag.longTasks.push(entry.duration);
+    });
+    const drag: Speed['drag'] = {
+      frames: [],
+      moves: [],
+      longTasks: [],
+      renders: [],
+      start: performance.now(),
+      end: 0,
+      stop: () => {
+        isOn = false;
+        drag.end = performance.now();
+        removeEventListener('pointermove', onMove, { capture: true });
+        tasks.disconnect();
+        speed.onScreen = null;
+      },
+    };
+    speed.drag = drag;
+    addEventListener('pointermove', onMove, { capture: true });
+    tasks.observe({ type: 'longtask' });
+    const frame = () => {
+      if (!isOn) return;
+      drag.frames.push({ t: performance.now(), value: input.value });
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    const gl = renderer === 'webgl' ? (document.querySelector('[data-testid="edit-canvas"]') as HTMLCanvasElement | null)?.getContext('webgl2') ?? null : null;
+    speed.onScreen = (start: number) => {
+      const render = { start, done: 0 };
+      drag.renders.push(render);
+      speed.queues.clear();
+      // The counter is set just before the engine's render call: this runs once that call has returned.
+      void Promise.resolve().then(async () => {
+        if (renderer === 'wgpu') {
+          await Promise.all([...speed.queues].map((q) => q.onSubmittedWorkDone()));
+          render.done = performance.now();
+        } else if (gl) {
+          // A fence after the frame's commands, polled from later tasks (its status never changes within one).
+          const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+          gl.flush();
+          if (!sync) return;
+          const channel = new MessageChannel();
+          channel.port1.onmessage = () => {
+            if (gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED) {
+              render.done = performance.now();
+              gl.deleteSync(sync);
+              channel.port1.close();
+            } else {
+              setTimeout(() => channel.port2.postMessage(0), 1);
+            }
+          };
+          channel.port2.postMessage(0);
+        }
+      });
+    };
+    performance.mark('speed-drag-start');
+  }, suiteRenderer);
+}
+
+async function readDrag(page: Page): Promise<DragWatch> {
+  return page.evaluate(() => {
+    const drag = (window as unknown as { __speed: { drag: DragWatch & { stop: () => void } } }).__speed.drag;
+    drag.stop();
+    performance.mark('speed-drag-end');
+    const { frames, moves, longTasks, renders, start, end } = drag;
+    return { frames, moves, longTasks, renders, start, end };
+  });
+}
+
+interface TraceEvent {
+  readonly name: string;
+  readonly ph: string;
+  readonly ts: number;
+  readonly cat?: string;
+  readonly id?: string;
+  readonly id2?: { local?: string; global?: string };
+  readonly args?: Record<string, unknown>;
+}
+
+/**
+ * The frames Chromium presented between the drag's two marks, from a trace: each `PipelineReporter` that
+ * ended presented, with a main-thread update in it (the slider is painted there), at the time it ended.
+ * Answers the presentation times in ms from the first mark, and how many frames ended dropped.
+ */
+function presentedFrames(trace: Buffer): { times: number[]; dropped: number } | null {
+  const events = (JSON.parse(trace.toString()) as { traceEvents: TraceEvent[] }).traceEvents;
+  const mark = (name: string) => events.find((e) => e.name === name && (e.cat ?? '').includes('blink.user_timing'))?.ts;
+  const from = mark('speed-drag-start');
+  const to = mark('speed-drag-end');
+  if (from === undefined || to === undefined) return null;
+  const states = new Map<string, string>();
+  const times: number[] = [];
+  let dropped = 0;
+  for (const event of events) {
+    if (event.name !== 'PipelineReporter') continue;
+    const id = event.id ?? event.id2?.local ?? event.id2?.global ?? '';
+    const reporter = (event.args?.frame_reporter ?? event.args?.chrome_frame_reporter) as { state?: string } | undefined;
+    if (event.ph === 'b' && reporter?.state) states.set(id, reporter.state);
+    if (event.ph !== 'e' || event.ts < from || event.ts > to) continue;
+    const state = states.get(id) ?? reporter?.state ?? '';
+    if (state === 'STATE_PRESENTED_ALL') times.push((event.ts - from) / 1000);
+    else if (state === 'STATE_DROPPED' || state === 'STATE_PRESENTED_PARTIAL') dropped += 1;
+  }
+  return { times: times.sort((a, b) => a - b), dropped };
+}
+
+const gaps = (times: readonly number[]): number[] => times.slice(1).map((t, i) => t - (times[i] ?? t));
+const spread = (values: readonly number[]) => ({ median: round(quantile(values, 0.5)), p90: round(quantile(values, 0.9)), max: values.length > 0 ? round(Math.max(...values)) : Number.NaN });
+
+/**
+ * One continuous drag on each slider, as a hand makes it: a pointer move every `DRAG_MOVE_MS` for
+ * `DRAG_MOVES` moves, back and forth along the track, sent without waiting for the page (which gets them
+ * aligned to its animation frames). Notes whether the control keeps up: the gaps between animation frames,
+ * between the frames in which the slider's value changed, and between the frames Chromium presented (from a
+ * trace); long tasks; and each render's time on the GPU with how many were in flight at once.
+ */
+async function dragSeries(page: Page, base: Omit<Series, 'run' | 'at'>): Promise<void> {
+  await openEditPanel(page);
+  for (const name of SLIDER_NAMES) {
+    const path = SLIDERS[name];
+    if (!path) throw new Error(`no recipe path for ${name}`);
+    const before = await recipeValues(page, [path]);
+    const slider = page.getByTestId('edit-panel').getByRole('slider', { name, exact: true });
+    await slider.scrollIntoViewIfNeeded();
+    for (let run = 1; run <= 2; run++) {
+      await settle(page);
+      const at = now();
+      const box = await slider.boundingBox();
+      if (!box) throw new Error(`no ${name} slider`);
+      const y = box.y + box.height / 2;
+      const xAt = (i: number) => {
+        // A triangle wave between 35 % and 75 % of the track, a full sweep every 60 moves.
+        const phase = (i % 120) / 60;
+        return box.x + box.width * (0.35 + 0.4 * (phase <= 1 ? phase : 2 - phase));
+      };
+      const browser = page.context().browser();
+      if (!browser) throw new Error('no browser');
+      await browser.startTracing(page, { categories: ['benchmark', 'cc', 'viz', 'gpu', 'input', 'blink.user_timing', 'disabled-by-default-devtools.timeline.frame'] });
+      const cdp = await page.context().newCDPSession(page);
+      await page.mouse.move(xAt(0), y);
+      await page.mouse.down();
+      await page.mouse.move(xAt(1), y);
+      await page.waitForTimeout(400);
+      const screenBefore = await page.evaluate(() => (window as unknown as { __lopsyRenderCounts: { screen: number } }).__lopsyRenderCounts.screen);
+      await watchDrag(page, name);
+      const sent: Promise<unknown>[] = [];
+      const started = Date.now();
+      for (let i = 2; i < DRAG_MOVES + 2; i++) {
+        sent.push(cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xAt(i), y, button: 'left', buttons: 1 }));
+        const due = started + (i - 1) * DRAG_MOVE_MS;
+        const wait = due - Date.now();
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+      const sendMs = Date.now() - started;
+      await Promise.all(sent);
+      const drainMs = Date.now() - started - sendMs;
+      const watch = await readDrag(page);
+      // Let go where the last move was: the value shown is the value kept.
+      await page.mouse.move(xAt(DRAG_MOVES + 1), y);
+      const shown = await slider.inputValue();
+      await page.mouse.up();
+      await cdp.detach();
+      const trace = await browser.stopTracing();
+      if (TRACE_DIR) writeFileSync(join(TRACE_DIR, `drag-${suiteRenderer}-${base.what.replace(/[^a-z0-9]+/gi, '-')}-${name.replace(/ /g, '-')}-${run}.json`), trace);
+      await settle(page);
+      const kept = await slider.inputValue();
+      const screenAfter = await page.evaluate(() => (window as unknown as { __lopsyRenderCounts: { screen: number } }).__lopsyRenderCounts.screen);
+      const frameTimes = watch.frames.map((f) => f.t);
+      const changed = watch.frames.filter((f, i) => i > 0 && f.value !== watch.frames[i - 1]?.value).map((f) => f.t);
+      const gpu = watch.renders.filter((r) => r.done > 0).map((r) => r.done - r.start);
+      // The most renders the GPU had not finished at the start of any one, by this spec's own mark after each
+      // (on WebGL a fence of its own, read from timers, so it can count one more than the app's does).
+      const inFlight = Math.max(0, ...watch.renders.map((r) => watch.renders.filter((o) => o.start <= r.start && (o.done === 0 || o.done > r.start)).length));
+      const presented = presentedFrames(trace);
+      const seconds = (watch.end - watch.start) / 1000;
+      record({
+        ...base,
+        what: `${base.what} [continuous drag ${name}]`,
+        run,
+        at,
+        unit: 'ms',
+        seconds: round(seconds),
+        movesSent: DRAG_MOVES,
+        sendMs,
+        drainMs,
+        movesHandled: watch.moves.length,
+        moveDelay: spread(watch.moves.map((m) => m.handled - m.at)),
+        animationFrames: watch.frames.length,
+        animationFrameGap: spread(gaps(frameTimes)),
+        valueFrames: changed.length,
+        valueFrameGap: spread(gaps(changed)),
+        presentedFrames: presented?.times.length ?? null,
+        presentedGap: presented ? spread(gaps(presented.times)) : null,
+        droppedFrames: presented?.dropped ?? null,
+        longTasks: watch.longTasks.length,
+        longTaskMax: round(Math.max(0, ...watch.longTasks)),
+        renders: watch.renders.length,
+        rendersPerSecond: round(watch.renders.length / seconds),
+        gpuPerRender: spread(gpu),
+        rendersInFlightMax: inFlight,
+        rendersAfterRelease: screenAfter - screenBefore - watch.renders.length,
+        shown,
+        kept,
+      });
+      expect(kept, 'the value let go of is the value kept').toBe(shown);
+    }
+    await editRecipe(page, before, 'Speed: put back');
+  }
+  await settle(page);
+}
+
 /** The canvas's drawing-buffer size and the zoom readout. */
 async function screenState(page: Page): Promise<{ canvas: string; zoom: string; sizes: string; textureMB: number; texturePeakMB: number }> {
   const canvas = await page.getByTestId('edit-canvas').evaluate((c: HTMLCanvasElement) => `${c.width}×${c.height}`);
@@ -691,7 +953,7 @@ test.describe('Edit speed on the real GPU', () => {
         }
       }
 
-      if (!PARTS.has('frames') && !PARTS.has('zoom') && !PARTS.has('export')) return;
+      if (!PARTS.has('frames') && !PARTS.has('zoom') && !PARTS.has('drag') && !PARTS.has('export')) return;
 
       await page.goto(`/${search(chain)}`);
       await page.getByRole('button', { name: /This browser/ }).click();
@@ -729,7 +991,7 @@ test.describe('Edit speed on the real GPU', () => {
         const heavyPaths = Object.keys(HEAVY);
         const tonePaths = Object.keys(TONE);
         let original: Changes | null = null;
-        if (PARTS.has('frames') || PARTS.has('zoom')) {
+        if (PARTS.has('frames') || PARTS.has('zoom') || PARTS.has('drag')) {
           await openInEdit(sample);
           const adapter = await checkPage(page, chain);
           original = await recipeValues(page, [...tonePaths, ...heavyPaths]);
@@ -787,6 +1049,22 @@ test.describe('Edit speed on the real GPU', () => {
             await editRecipe(page, back, 'Speed: tone only');
             await frameSeries(page, { ...base, sample, what: 'frame fit at full size (b) tone', ...(await screenState(page)) }, 'b');
             await editRecipe(page, HEAVY, 'Speed: heavy');
+          }
+          // One long drag, as a hand makes it, and whether the control keeps up with the pointer during it:
+          // on the working image, then with the full size in, the photo fitted both times.
+          if (PARTS.has('drag')) {
+            await page.getByRole('button', { name: 'Fit', exact: true }).click();
+            await settle(page);
+            if (!(await page.evaluate(() => window.__photonamousScreenEngine?.isSettled() === true))) {
+              await dragSeries(page, { ...base, sample, what: 'working image (c) heavy', ...(await screenState(page)) });
+              await page.getByRole('button', { name: 'Full', exact: true }).click();
+              await expect(page.getByTestId('zoom-readout')).toHaveValue('100%');
+              await waitForFullSize(page);
+              await expect(page.getByTestId('loading-badge')).toHaveCount(0, { timeout: 10 * 60_000 });
+              await page.getByRole('button', { name: 'Fit', exact: true }).click();
+              await settle(page);
+            }
+            await dragSeries(page, { ...base, sample, what: 'full size (c) heavy', ...(await screenState(page)) });
           }
           await settle(page);
           await leaveEdit();
