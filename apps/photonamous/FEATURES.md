@@ -140,8 +140,7 @@ is `docs/photonamous-spec.md`; running and setup are in
   most recently stay ready, so scrolling back draws them at once, and a
   Drive library's previews are also kept on the device once read, so a
   library opened before draws without waiting for Drive. A photo opened
-  large, and the Edit view's filmstrip, are read ahead of the grid's
-  thumbnails.
+  large is read ahead of the grid's thumbnails.
 - **Toolbar**: *Edits* (**Copy edits**, **Paste**, **Presets**,
   **Reset**), and at the right end Details and **More** (New version,
   Edit in Lopsy, Group bursts). Button titles give each shortcut, read
@@ -557,7 +556,14 @@ the newer version made.
   moves between them, in the grid's order: a photo whose stack is open in
   the grid shows each version as a tile of its own (named "<file>
   (<version>)", with that version's preview), which opens that version.
-  Lopsy documents are in it too.
+  Lopsy documents are in it too. It loads as the grid does: only the
+  tiles in view and those within half its width either side read their
+  thumbnails, the ones in view first, six at a time with the grid's (the
+  strip's reads are placed by its own view, not the grid's behind it);
+  scrolling it brings the next ones in, and a tile scrolled past before
+  its turn is not read. Until its picture arrives a tile shows the
+  photo's name in its box. Thumbnails the grid has already read show at
+  once.
 - **Top bar.** Back, the button that folds the left column, then the
   tools in four groups with a line between them: the two clipping warnings (a moon for shadows, a
   sun for highlights; see Histogram below); Rotate left, Rotate right,

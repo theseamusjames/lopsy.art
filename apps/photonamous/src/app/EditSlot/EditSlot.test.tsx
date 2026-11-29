@@ -25,7 +25,7 @@ vi.mock('../lopsy-handoff', () => ({ openInLopsy: vi.fn(), lopsyRefusalHere: vi.
 // Previews never arrive here: the tests are about what opens, not what it looks like.
 vi.mock('../preview-cache', () => ({
   peekPreviewUrl: () => undefined,
-  loadPreviewUrl: () => new Promise<string>(() => undefined),
+  setThumbnailView: () => undefined,
   requestPreviewUrl: () => ({ promise: new Promise<string>(() => undefined), release: () => undefined }),
 }));
 
