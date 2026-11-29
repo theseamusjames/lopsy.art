@@ -220,7 +220,9 @@ export type ExportDestination =
   /** `Exports/<folderName>/` in the library's storage. */
   | { readonly kind: 'library'; readonly folderName: string }
   /** Blobs handed back to the app; several are also packed into one zip. */
-  | { readonly kind: 'download'; readonly zipName?: string };
+  | { readonly kind: 'download'; readonly zipName?: string }
+  /** Both: each file written to `Exports/<folderName>/` and handed back or zipped. */
+  | { readonly kind: 'both'; readonly folderName: string; readonly zipName?: string };
 
 /**
  * Renders a version at the settings' size and format. The app implements
@@ -258,10 +260,15 @@ export interface ExportedFile {
 }
 
 export interface ExportResult extends ExportProgress {
-  /** Download exports: every file written, in selection order. */
+  /**
+   * Download exports: every file made, in selection order. Empty when the
+   * files went into a zip written to a sink as they were made (`zipEntries`).
+   */
   readonly files: readonly ExportedFile[];
-  /** Download exports of more than one file: all of them in one stored zip. */
+  /** Download exports of more than one file, zipped and kept: all of them in one stored zip. Null when the zip was written to a sink. */
   readonly zip: ExportedFile | null;
+  /** How many files went into a zip written to the sink the export was given; 0 without one. */
+  readonly zipEntries: number;
   /** Library exports: the `Exports/<folderName>/` folder, once created. */
   readonly folderId: FileId | null;
 }
