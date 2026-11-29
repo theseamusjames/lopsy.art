@@ -15,6 +15,8 @@ import type { InterruptedImport } from '@lopsy/photos-core/import/interrupted';
 import type { SignInState } from '@lopsy/photos-core/auth/types';
 import type { FileId, StorageQuota } from '@lopsy/photos-core/storage/types';
 import type { RepairReport } from '@lopsy/photos-core/library/repair';
+import type { ExportPreview } from '../engine/export-renderer';
+import type { ZipTarget } from './save-file';
 import type { ExportExtras } from '../library/export-size';
 import type { ExportColorSpace, ExportFormat as CoreExportFormat, ExportSettings } from '@lopsy/photos-core/export/types';
 
@@ -47,6 +49,9 @@ export interface DeviceInfo {
 
 export type ExportFormat = CoreExportFormat;
 
+/** Where an export goes: the library's Exports folder, this computer's downloads, or both. */
+export type ExportDestinationChoice = 'library' | 'download' | 'both';
+
 export interface ExportRequest {
   readonly versionIds: readonly VersionId[];
   readonly format: ExportFormat;
@@ -58,11 +63,17 @@ export interface ExportRequest {
   readonly quality: number;
   /** Longest edge in px, never enlarging; null for full size. */
   readonly longEdge: number | null;
-  /** 'library': the library's Exports folder; 'download': the browser's downloads. */
-  readonly destination: 'library' | 'download';
+  /** 'library': the library's Exports folder; 'download': the browser's downloads; 'both': each file to both. */
+  readonly destination: ExportDestinationChoice;
+  /**
+   * A file the person chose for a download's zip (save-file.ts): the zip is
+   * written there as each photo is made, and nothing is held. Only for a
+   * download of several photos as one zip.
+   */
+  readonly zipTarget?: ZipTarget;
   /** Size by short edge or megapixels, enlarging, PNG depth, zip or not (library/export-size.ts). */
   readonly extras?: ExportExtras;
-  /** The export's name; its folder under Exports. */
+  /** The export's name: its folder under Exports, and its zip. */
   readonly name: string;
 }
 
@@ -231,6 +242,13 @@ export interface PhotosBackend {
 
   /** Renders and writes the versions. */
   exportVersions(session: LibrarySession, request: ExportRequest): ExportJob;
+  /**
+   * What an export of `versionId` with `settings` would look like, for the
+   * Export dialog: the photo in its frame, drawn by the engine as the
+   * export draws it, its long edge at most `maxLongEdge`
+   * (engine/export-renderer.ts `renderExportPreview`).
+   */
+  renderExportPreview(session: LibrarySession, versionId: VersionId, settings: ExportSettings, maxLongEdge: number, signal: AbortSignal): Promise<ExportPreview>;
 
   /** Storage used and available (session.adapter.getQuota()). */
   getQuota(session: LibrarySession): Promise<StorageQuota>;

@@ -42,7 +42,9 @@ export function exportFolderName(name: string, fallback: string): string {
 
 export function toExportDestination(request: ExportRequest, fallbackName: string): ExportDestination {
   const name = exportFolderName(request.name, fallbackName);
-  return request.destination === 'library' ? { kind: 'library', folderName: name } : { kind: 'download', zipName: `${name}.zip` };
+  if (request.destination === 'library') return { kind: 'library', folderName: name };
+  if (request.destination === 'both') return { kind: 'both', folderName: name, zipName: `${name}.zip` };
+  return { kind: 'download', zipName: `${name}.zip` };
 }
 
 /** The versions to export with their assets; versions no longer in the library are left out. */

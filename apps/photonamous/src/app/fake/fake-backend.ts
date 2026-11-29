@@ -7,6 +7,7 @@
 import type { Asset, AssetId, LibrarySession, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { KeepOriginals, OriginalsDownload } from '@lopsy/photos-core/cache/keep-originals';
 import type { PreviewRefresher } from '../preview-refresh';
+import type { ExportPreview } from '../../engine/export-renderer';
 import type { ImportItem, ImportJob, ImportOptions, ImportProgress } from '@lopsy/photos-core/import/types';
 import type { InterruptedImport } from '@lopsy/photos-core/import/interrupted';
 import type { SignInState } from '@lopsy/photos-core/auth/types';
@@ -381,6 +382,11 @@ export class FakeBackend implements PhotosBackend {
 
   exportVersions(_session: LibrarySession, request: ExportRequest): ExportJob {
     return fakeExport(request);
+  }
+
+  renderExportPreview(): Promise<ExportPreview> {
+    // No engine here: the dialog keeps the photo's stored preview.
+    return Promise.reject(new Error('This build has no engine to draw the preview with.'));
   }
 
   getQuota(session: LibrarySession): Promise<StorageQuota> {

@@ -20,6 +20,10 @@ interface FakeEngine {
   upgrades: number;
   /** The document at the photo's own size when the engine would make tiles of it (`tiledExportSize`). */
   own: { width: number; height: number } | null;
+  /** The largest side the GPU draws (`largestDrawnSide`). */
+  limit: number;
+  /** Long edges asked of `renderPreview`. */
+  previews: number[];
 }
 
 function fakeEngine(): FakeEngine {
@@ -32,6 +36,8 @@ function fakeEngine(): FakeEngine {
     resolution: 'working',
     upgrades: 0,
     own: null,
+    limit: 16384,
+    previews: [],
     engine: undefined as unknown as DevelopEngine,
   };
   const engine: Partial<DevelopEngine> = {
@@ -41,7 +47,14 @@ function fakeEngine(): FakeEngine {
       fake.resolution = options?.resolution === 'full' ? 'full' : 'working';
       return { width: 10, height: 10 };
     },
-    imageSize: () => ({ width: 4000, height: 3000 }),
+    // The working image is half the full size each way.
+    imageSize: () => (fake.resolution === 'full' ? { width: 4000, height: 3000 } : { width: 2000, height: 1500 }),
+    fullResolutionSize: () => ({ width: 4000, height: 3000 }),
+    largestDrawnSide: () => fake.limit,
+    renderPreview: async (maxSize) => {
+      fake.previews.push(maxSize);
+      return new Blob(['p'], { type: 'image/jpeg' });
+    },
     tiledExportSize: () => fake.own,
     canExportHdr: () => true,
     isFullResolution: () => fake.resolution === 'full',
@@ -115,6 +128,87 @@ describe('createEngineExportRenderer', () => {
     expect(fakes[0]?.exports.at(-1)).toMatchObject({ size: { width: 2000, height: 1500 }, reducedSize: { width: 2000, height: 1500 } });
     await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-png' }, signal);
     expect(fakes[0]?.exports.at(-1)).toMatchObject({ format: 'hdr-png', size: { width: 8000, height: 6000 }, reducedSize: null });
+  });
+
+  const BORDER = { size: 100, unit: 'px' as const, color: '#102030', outerRadius: 0, innerRadius: 0, filmEdge: true };
+
+  it('a framed export: the photo at the size of its rectangle, at full size, with the frame and the photo’s seed', async () => {
+    const r = renderer();
+    const signal = new AbortController().signal;
+    const version = harnessVersion(assetA, warm);
+    const bordered = { ...DEFAULT_EXPORT_SETTINGS, frame: { canvas: null, background: '#ffffff', border: BORDER } };
+    await r.render(assetA, version, bordered, signal);
+    const [f] = fakes;
+    expect(f?.resolution).toBe('full');
+    const options = f?.exports.at(-1);
+    expect(options).toMatchObject({ format: 'jpeg', quality: 0.9, colorSpace: 'srgb', size: { width: 4000, height: 3000 } });
+    expect(options?.frame).toMatchObject({ width: 4200, height: 3200, photo: { x: 100, y: 100, width: 4000, height: 3000 }, borderColor: '#102030', filmEdge: true });
+    expect(typeof options?.frameSeed).toBe('number');
+    // Never in tiles: nothing about them is passed.
+    expect(options && 'reducedSize' in options).toBe(false);
+    expect(options && 'onReduced' in options).toBe(false);
+
+    // A fixed size: the photo fitted inside, whatever the size setting says.
+    const fixed = { ...DEFAULT_EXPORT_SETTINGS, maxLongEdge: 500, size: { mode: 'long' as const, px: 500 }, frame: { canvas: { width: 1080, height: 1350 }, background: '#ffffff', border: null } };
+    await r.render(assetA, version, fixed, signal);
+    expect(f?.exports.at(-1)).toMatchObject({ size: { width: 1080, height: 810 }, frame: { width: 1080, height: 1350, photo: { x: 0, y: 270 } } });
+
+    // A TIFF is the photo's full size with its border; an HDR file is never enlarged and carries no colour space.
+    await r.render(assetA, version, { ...bordered, format: 'tiff', colorSpace: 'rec2020' }, signal);
+    expect(f?.exports.at(-1)).toMatchObject({ format: 'tiff', colorSpace: 'rec2020', frame: { width: 4200, height: 3200 } });
+    const huge = { canvas: { width: 9000, height: 9000 }, background: '#ffffff', border: null };
+    await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-png', colorSpace: 'rec2020', allowEnlarge: true, frame: huge }, signal);
+    const hdr = f?.exports.at(-1);
+    expect(hdr).toMatchObject({ format: 'hdr-png', size: { width: 4000, height: 3000 }, frame: { width: 9000, height: 9000 } });
+    expect(hdr && 'colorSpace' in hdr).toBe(false);
+  });
+
+  it('a framed photo larger than the GPU is made from the held image, and says so; a file the GPU cannot draw is refused', async () => {
+    const notes: [string, ReducedExport][] = [];
+    const r = renderer({ width: 8000, height: 6000 }, (note, reduced) => notes.push([note, reduced]));
+    const signal = new AbortController().signal;
+    const version = harnessVersion(assetA, warm);
+    const bordered = { ...DEFAULT_EXPORT_SETTINGS, frame: { canvas: null, background: '#ffffff', border: BORDER } };
+    await r.render(assetA, version, bordered, signal);
+    expect(fakes[0]?.exports.at(-1)).toMatchObject({ size: { width: 4000, height: 3000 }, frame: { width: 4200, height: 3200 } });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.[0]).toMatch(/exported from the largest size this device’s graphics can edit, 4000 × 3000, not a part at a time from its full 8000 × 6000/);
+    expect(notes[0]?.[1]).toEqual({ format: assetA.format, cause: 'settings' });
+    // A fixed size holds the photo smaller than the held image: nothing is lost, nothing is said.
+    await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, frame: { canvas: { width: 1080, height: 1080 }, background: '#ffffff', border: null } }, signal);
+    expect(notes).toHaveLength(1);
+
+    const [f] = fakes;
+    if (f) f.limit = 4096;
+    await expect(r.render(assetA, version, bordered, signal)).rejects.toThrow(/4200 × 3200 pixels, more than this device’s graphics can draw \(4096 on a side\)/);
+  });
+
+  it('previews an export from the working image: the photo alone, or in its frame drawn smaller', async () => {
+    const r = renderer();
+    const signal = new AbortController().signal;
+    const version = harnessVersion(assetA, warm);
+    const plain = await r.renderExportPreview(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, maxLongEdge: 2000, size: { mode: 'long', px: 2000 } }, 1200, signal);
+    const [f] = fakes;
+    expect(f?.resolution).toBe('working');
+    expect(f?.recipes).toEqual([warm]);
+    expect(f?.previews).toEqual([1200]);
+    // The size said is the file's, worked out from the full size without loading it.
+    expect(plain).toMatchObject({ width: 2000, height: 1500, photo: { width: 2000, height: 1500 }, isFramed: false, reducedFrom: null });
+
+    const bordered = { ...DEFAULT_EXPORT_SETTINGS, frame: { canvas: null, background: '#ffffff', border: BORDER } };
+    const framed = await r.renderExportPreview(assetA, version, bordered, 1050, signal);
+    expect(framed).toMatchObject({ width: 4200, height: 3200, photo: { width: 4000, height: 3000 }, isFramed: true });
+    expect(f?.resolution).toBe('working');
+    const options = f?.exports.at(-1);
+    // A quarter of the file: 1050 × 800, the photo 1000 × 750 in a 25 px border, with the seed the export uses.
+    expect(options).toMatchObject({ format: 'jpeg', size: { width: 1000, height: 750 }, maxSize: 1000 });
+    expect(options?.frame).toMatchObject({ width: 1050, height: 800, photo: { x: 25, y: 25, width: 1000, height: 750 }, filmEdge: true });
+    await r.render(assetA, version, bordered, signal);
+    expect(f?.exports.at(-1)?.frameSeed).toBe(options?.frameSeed);
+
+    // Settings that cannot be made say why.
+    const bad = { ...DEFAULT_EXPORT_SETTINGS, frame: { canvas: { width: 4, height: 4 }, background: '#ffffff', border: null } };
+    await expect(r.renderExportPreview(assetA, version, bad, 1200, signal)).rejects.toThrow(/A fixed size is 16 to 30000 pixels/);
   });
 
   it('asks an engine that makes no tiles exactly as before', async () => {

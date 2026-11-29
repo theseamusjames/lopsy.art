@@ -6,7 +6,7 @@
 import type { Asset, AssetId, LibrarySession, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { ImportJob, ImportOptions } from '@lopsy/photos-core/import/types';
 import type { FileId, StorageAdapter, StorageQuota } from '@lopsy/photos-core/storage/types';
-import { isHdrFormat, type ExportProgress as CoreProgress, type ExportResult } from '@lopsy/photos-core/export/types';
+import { isHdrFormat, type ExportProgress as CoreProgress, type ExportResult, type ExportSettings } from '@lopsy/photos-core/export/types';
 import { openLibrary } from '@lopsy/photos-core/library/session';
 import { IndexedDbLocalStore } from '@lopsy/photos-core/library/local-store';
 import { openBrowserStorage, openPickedFolder } from '@lopsy/photos-core/storage/local-folder-adapter';
@@ -54,7 +54,7 @@ import {
   type StorageChoice,
 } from '../backend';
 import { getExportRenderer, setExportRendererFactory } from '../export-renderer-registry';
-import { createEngineExportRenderer, type EngineRenderer } from '../../engine/export-renderer';
+import { createEngineExportRenderer, type EngineRenderer, type ExportPreview } from '../../engine/export-renderer';
 import { PreviewRefresher } from '../preview-refresh';
 import { useUi } from '../store';
 import {
@@ -582,6 +582,14 @@ export class RealBackend implements PhotosBackend {
     return untrashAssets(session, assetIds);
   }
 
+  async renderExportPreview(session: LibrarySession, versionId: VersionId, settings: ExportSettings, maxLongEdge: number, signal: AbortSignal): Promise<ExportPreview> {
+    const view = session.getView();
+    const version = view.versions.get(versionId);
+    const asset = version ? view.assets.get(version.assetId) : undefined;
+    if (!version || !asset) throw new Error('Photo not in the library');
+    return this.getEngineRenderer().renderExportPreview(asset, version, settings, maxLongEdge, signal);
+  }
+
   exportVersions(session: LibrarySession, request: ExportRequest): ExportJob {
     const selection = toExportSelection(session.getView(), request.versionIds);
     const listeners = new Set<() => void>();
@@ -602,6 +610,8 @@ export class RealBackend implements PhotosBackend {
       notify();
     };
     const fail = (message: string): ExportProgress => {
+      // Nothing was made: a file chosen for the zip is not left behind.
+      void request.zipTarget?.discard();
       snapshot = {
         total: selection.length,
         done: selection.length,
@@ -621,6 +631,7 @@ export class RealBackend implements PhotosBackend {
           settings: toExportSettings(request),
           destination: toExportDestination(request, today()),
           ...signInOf(this.extras.get(session)?.tokenSource),
+          ...(request.zipTarget ? { zipSink: request.zipTarget.sink } : {}),
         });
         core = job;
         const unsubscribe = job.subscribe(refresh);
@@ -633,8 +644,16 @@ export class RealBackend implements PhotosBackend {
         lastCore = null;
         core = { getProgress: () => result, cancel: () => {} };
         refresh();
-        if (request.destination === 'download') downloadResult(result, request.extras?.zip ?? true);
-        if (request.destination === 'library' && result.folderId !== null) {
+        if (request.zipTarget) {
+          // The zip written as the photos were made: kept when it holds something, else no file is left.
+          const target = request.zipTarget;
+          await (result.zipEntries > 0 ? target.close() : target.discard()).catch((error: unknown) => {
+            showErrorToast(`The zip could not be finished: ${messageOf(error)}`);
+          });
+        }
+        // The files, or the zip built here; nothing when the zip went to a chosen file.
+        if (request.destination !== 'library') downloadResult(result, request.extras?.zip ?? true);
+        if (request.destination !== 'download' && result.folderId !== null) {
           const folderId = result.folderId;
           const webLink = session.adapter.webLink ? await session.adapter.webLink(folderId).catch(() => null) : null;
           snapshot = { ...snapshot, folder: { id: folderId, name: request.name, webLink } };

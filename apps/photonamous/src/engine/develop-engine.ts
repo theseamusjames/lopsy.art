@@ -119,6 +119,8 @@ import initWasm, {
   encodeExportAssembly,
   assembledGainMap,
   clearExportAssembly,
+  setExportFrame,
+  clearExportFrame,
   type Engine,
 } from '@lopsy/engine-pkg/lopsy_wasm';
 import {
@@ -146,6 +148,8 @@ import { insertJpegExif } from '@lopsy/photos-core/export/exif-writer';
 import { wasmUrlFor } from './engine-files';
 import { keepForOffline } from '../sw/register';
 import type { ImageFormat } from '@lopsy/photos-core/library/types';
+import type { FrameLayout } from '@lopsy/photos-core/export/frame';
+import { frameValues } from './frame-values';
 import { DEFAULT_RECIPE, liveAreas, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { KelvinReadout, WhiteBalancePresetValues } from './white-balance';
 import {
@@ -320,6 +324,17 @@ export interface ExportOptions {
    * can be made with the edit's settings, or 'failed', a tile failed.
    */
   readonly onReduced?: (note: string, cause: 'settings' | 'failed') => void;
+  /**
+   * The frame the file is drawn in (photos-core export/frame.ts): a canvas
+   * with a background, a border and optionally a film edge, drawn by the
+   * engine round the photo. The file is then the frame's size, and `size`
+   * must be its photo rectangle's (the photo is rendered at that size as an
+   * export without a frame would be). A framed export is never made in
+   * tiles: it is made from the held image.
+   */
+  readonly frame?: FrameLayout;
+  /** A film edge's seed (finish-controls.ts `grainSeed`): the photo's, so its preview and its export share an edge. */
+  readonly frameSeed?: number;
 }
 
 /** What the loaded photo offers the Edit view. */
@@ -462,6 +477,8 @@ export interface DevelopEngine {
   tiledExportSize(): Size | null;
   /** Whether this engine can write HDR files: it edits in the working space (not the 8-bit fallback). */
   canExportHdr(): boolean;
+  /** The largest side this device's graphics can draw a picture at (its largest texture): a framed export's file is at most this. */
+  largestDrawnSide(): number;
   /** Paints clipped pixels on the live frame only (any channel at or past white red, at or below black blue); exports are unaffected. */
   setClippingWarning(shadows: boolean, highlights: boolean): void;
   /** The photo's grain seed (finish-controls.ts grainSeed), so grain is the same on every render and export. */
@@ -2434,6 +2451,8 @@ class PhotoEngine implements DevelopEngine {
    * made that way too, and `onReduced` says so; one aborted stops.
    */
   private async encodeTiledOrNot(options: ExportOptions): Promise<Blob> {
+    // A frame is drawn round a whole picture the GPU holds: never round tiles.
+    if (options.frame) return this.encode(options);
     const geometry = this.tiledExports ? this.ownGeometry() : null;
     const budget = this.fullLoads.tileBudget();
     const image = this.imageSize();
@@ -3161,13 +3180,34 @@ class PhotoEngine implements DevelopEngine {
   }
 
   private async encode(options: ExportOptions): Promise<Blob> {
+    const frame = options.frame;
+    if (!frame) return this.encodeUnframed(options, null);
+    const image = this.imageSize();
+    if (!image || this.isDisposed) throw new Error('No photo is loaded');
+    // The photo is rendered at the size of its rectangle in the frame; a TIFF is always the document's size.
+    const out = options.format === 'tiff' ? image : (options.size ?? limitSize(image, options.maxSize));
+    if (out.width !== frame.photo.width || out.height !== frame.photo.height) {
+      throw new Error(`The frame is for a ${frame.photo.width} × ${frame.photo.height} photo, not a ${out.width} × ${out.height} one`);
+    }
+    // The engine draws the frame over a canvas of its size and round every read, until it is cleared.
+    setExportFrame(this.engine, frameValues(frame, options.frameSeed ?? 0));
+    try {
+      return await this.encodeUnframed(options, frame);
+    } finally {
+      if (!this.isDisposed) clearExportFrame(this.engine);
+    }
+  }
+
+  /** The file, at the frame's size while the engine has `frame` set (`encode`), else the photo's. */
+  private async encodeUnframed(options: ExportOptions, frame: FrameLayout | null): Promise<Blob> {
     const image = this.imageSize();
     if (!image || this.isDisposed) throw new Error('No photo is loaded');
     const space = spaceCode(options.colorSpace);
     if (options.format === 'tiff') return this.encodeTiff16(space);
+    const framed = frame ? { width: frame.width, height: frame.height } : null;
     if (options.format === 'hdr-png' || options.format === 'hdr-jpeg') {
       const hdrOut = options.size ?? limitSize(image, options.maxSize);
-      return this.encodeHdr(options.format, image, hdrOut, options.quality ?? 0.9, options.exif ?? null);
+      return this.encodeHdr(options.format, image, hdrOut, options.quality ?? 0.9, options.exif ?? null, frame, options.frameSeed);
     }
     const out = options.size ?? limitSize(image, options.maxSize);
     const mime = options.format === 'png' ? PNG_MIME : JPEG_MIME;
@@ -3175,13 +3215,23 @@ class PhotoEngine implements DevelopEngine {
     if (options.format === 'png' && isFullSize && options.pngDepth !== 8) return this.encodePng16(space);
     // An 8-bit file in Rec. 2020 would band; the export dialog offers it for 16-bit files only.
     if (space === REC2020) throw new Error('Rec. 2020 is for 16-bit files (TIFF, 16-bit PNG)');
-    const drawn = this.drawAtSizes([out], space === DISPLAY_P3 ? 'display-p3' : 'srgb')[0] ?? null;
-    const blob = drawn ? await drawn.convertToBlob({ type: mime, quality: options.quality }) : await this.encodeFromPng16(out, mime, options.quality, space);
+    const drawn = this.drawAtSizes([out], space === DISPLAY_P3 ? 'display-p3' : 'srgb', framed)[0] ?? null;
+    if (!drawn && framed && !isFullSize) {
+      // The other way to an 8-bit file is the engine's full-size picture resized by the browser, and a frame is drawn at its file's size.
+      throw new Error(
+        `This device’s graphics cannot draw a ${framed.width} × ${framed.height} picture in this colour space. Choose sRGB, the original size without a fixed size, or a smaller size.`,
+      );
+    }
+    const blob = drawn ? await drawn.convertToBlob({ type: mime, quality: options.quality }) : await this.encodeFromPng16(framed ?? out, mime, options.quality, space);
     return tagColor(blob, space);
   }
 
   canExportHdr(): boolean {
     return this.isWorkingSpace;
+  }
+
+  largestDrawnSide(): number {
+    return this.textureLimit;
   }
 
   /**
@@ -3201,16 +3251,25 @@ class PhotoEngine implements DevelopEngine {
    * picture itself. The two differ by under one 8-bit step on average on
    * real photos (plan decision 44), less than the JPEG's own compression.
    */
-  private async encodeHdr(format: 'hdr-png' | 'hdr-jpeg', image: Size, out: Size, quality: number, exif: Uint8Array | null): Promise<Blob> {
+  private async encodeHdr(
+    format: 'hdr-png' | 'hdr-jpeg',
+    image: Size,
+    out: Size,
+    quality: number,
+    exif: Uint8Array | null,
+    frame: FrameLayout | null = null,
+    frameSeed?: number,
+  ): Promise<Blob> {
     if (!this.isWorkingSpace) throw new Error('HDR files need a GPU that renders in floating point, and this one does not. Choose JPEG or PNG.');
     const isFullSize = out.width === image.width && out.height === image.height;
     // The engine reduces the HDR picture but cannot enlarge it.
     if (out.width > image.width || out.height > image.height) throw new Error('HDR files cannot be made larger than the photo');
-    const { width, height } = out;
+    // The photo is read at `out`; in a frame (which the engine has set) each read comes back at the frame's size.
+    const { width, height } = frame ?? out;
     try {
       let hdr: Float32Array | null = isFullSize
         ? await readHdrOutputF32(this.engine, HDR_PEAK)
-        : await readHdrOutputF32Sized(this.engine, HDR_PEAK, width, height);
+        : await readHdrOutputF32Sized(this.engine, HDR_PEAK, out.width, out.height);
       // The read drew the composite at the document's size; the screen's frame is drawn again.
       this.isFrameCurrent = false;
       this.invalidate();
@@ -3220,7 +3279,7 @@ class PhotoEngine implements DevelopEngine {
         hdr = null;
         return new Blob([bytes as BlobPart], { type: PNG_MIME });
       }
-      const sdr: Uint8Array = isFullSize ? await compositeForExport(this.engine) : await compositeForExportSized(this.engine, width, height);
+      const sdr: Uint8Array = isFullSize ? await compositeForExport(this.engine) : await compositeForExportSized(this.engine, out.width, out.height);
       this.isFrameCurrent = false;
       if (sdr.length !== width * height * 4) throw new Error(`the SDR picture is ${sdr.length / 4} pixels, not ${width} × ${height}`);
       const map = computeGainMap(hdr, sdr, width, height, SRGB, GAIN_MAP_SCALE);
@@ -3235,7 +3294,8 @@ class PhotoEngine implements DevelopEngine {
       } finally {
         map.free();
       }
-      const base = await this.encode({ format: 'jpeg', quality, colorSpace: 'srgb', size: out });
+      // In the same frame: `encode` sets it again and clears it, and nothing after this reads the engine.
+      const base = await this.encode({ format: 'jpeg', quality, colorSpace: 'srgb', size: out, ...(frame ? { frame, ...(frameSeed !== undefined ? { frameSeed } : {}) } : {}) });
       const mapJpeg = await encodeGreyJpeg(mapPng, mapSize, quality);
       const baseBytes = insertJpegExif(new Uint8Array(await base.arrayBuffer()), exif);
       const file = assembleGainMapJpeg(baseBytes, mapJpeg, metadata, SRGB);
@@ -3262,7 +3322,7 @@ class PhotoEngine implements DevelopEngine {
    * rendered back once at the end. Null for a size the GPU cannot make a
    * drawing buffer that large for.
    */
-  private drawAtSizes(sizes: readonly Size[], space: CanvasSpace = 'srgb'): (OffscreenCanvas | null)[] {
+  private drawAtSizes(sizes: readonly Size[], space: CanvasSpace = 'srgb', framed: Size | null = null): (OffscreenCanvas | null)[] {
     const image = this.imageSize();
     if (!image) return sizes.map(() => null);
     // Without the working space no output step renders for P3: the engine's P3 PNG converts instead (encodeFromPng16).
@@ -3271,7 +3331,7 @@ class PhotoEngine implements DevelopEngine {
     try {
       // The canvas holds the file's space, in SDR, while it is drawn and copied, so the copy is exact.
       if ((this.canvasSpace !== space || this.isHdrCanvas) && this.setCanvasSpace(space) !== space) return sizes.map(() => null);
-      return sizes.map((size) => this.drawOne(image, size, space));
+      return sizes.map((size) => this.drawOne(image, size, space, framed ?? size));
     } finally {
       const hdr = this.wantsHdr(currentStatus().display);
       if (this.canvasSpace !== this.screenSpace || this.isHdrCanvas !== hdr) {
@@ -3305,21 +3365,26 @@ class PhotoEngine implements DevelopEngine {
     if (parked) this.hideDetail(true);
   }
 
-  private drawOne(image: Size, size: Size, space: CanvasSpace): OffscreenCanvas | null {
-    if (!this.canDrawAt(size)) return null;
-    this.canvas.width = size.width;
-    this.canvas.height = size.height;
+  /**
+   * The photo drawn at `size` on a canvas of `canvas` pixels and copied
+   * out: the same size for a photo alone, the frame's for a photo in a
+   * frame, which the engine then places and draws round (`setExportFrame`).
+   */
+  private drawOne(image: Size, size: Size, space: CanvasSpace, canvas: Size): OffscreenCanvas | null {
+    if (!this.canDrawAt(canvas)) return null;
+    this.canvas.width = canvas.width;
+    this.canvas.height = canvas.height;
     if (rendererName() === 'webgl') {
       // WebGL may give a smaller drawing buffer than the canvas asks for.
       const gl = this.canvas.getContext('webgl2');
-      if (!gl || gl.drawingBufferWidth !== size.width || gl.drawingBufferHeight !== size.height) return null;
+      if (!gl || gl.drawingBufferWidth !== canvas.width || gl.drawingBufferHeight !== canvas.height) return null;
     }
-    setViewport(this.engine, size.width / image.width, 0, 0, size.width, size.height);
+    setViewport(this.engine, size.width / image.width, 0, 0, canvas.width, canvas.height);
     // A draw that is copied out of the canvas draws through a held screen.
     if (this.isScreenHeld) holdScreen(this.engine, false);
     this.renderFor('offscreen');
     if (this.isScreenHeld) holdScreen(this.engine, true);
-    const out = new OffscreenCanvas(size.width, size.height);
+    const out = new OffscreenCanvas(canvas.width, canvas.height);
     // The same space as the canvas, so drawImage copies the numbers and converts nothing.
     const ctx = out.getContext('2d', { colorSpace: space });
     if (!ctx) return null;
