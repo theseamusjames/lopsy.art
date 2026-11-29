@@ -303,7 +303,9 @@
 //! `clearImageAreaLayers`.
 //!
 //! Finish: `setImageFinish` / `clearImageFinish` (9 floats; grain's amount
-//! and size 0..150, the vignette's controls and roughness to 100).
+//! and size 0..150, the vignette's controls and roughness to 100; the last
+//! is `grainScale`, document pixels per pixel of the frame grain is sized
+//! on, which may be more than 1: `lopsy_core::finish`).
 //!
 //! **Slider limits.** A slider whose 100 was only a cap takes values to 150
 //! (`lopsy_core::scene_tone::SLIDER_END`); every mapping from it is linear

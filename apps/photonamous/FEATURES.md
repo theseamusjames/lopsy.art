@@ -745,7 +745,12 @@ the newer version made.
   come back when it settles.
 - **Finish**: Vignette, with its Midpoint, Roundness and Feather; and
   Grain, Grain size and Roughness. Grain is the same on every render and
-  export of a photo.
+  export of a photo. Its size is a share of the frame, not a number of
+  pixels: the same settings look the same across the picture on a small
+  photo and a large one (a frame 8000 pixels wide is the measure, the
+  photo's uncropped size counts, and a crop enlarges the grain with the
+  picture). No cell is finer than a pixel, so on a small photo fine grain
+  is fainter, as it would be in a large one made that small.
 - **Local contrast** (Large details, Small details, Haze) and **Sharpness
   & noise**.
 - **Slider ranges.** Where a value past 100 means something the slider

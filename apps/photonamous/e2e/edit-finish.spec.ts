@@ -13,6 +13,16 @@ async function setValue(page: Page, label: string, value: string): Promise<void>
   await readout.press('Enter');
 }
 
+/** How much a flat grey photo of this size varies once Grain is at 100. */
+async function grainSpread(page: Page, width: number, height: number): Promise<number> {
+  await openHarness(page);
+  await openGeneratedImage(page, width, height, 'image/png', ['#808080', '#808080', '#808080']);
+  await waitForReady(page);
+  await setValue(page, 'Grain', '100');
+  await exportBytes(page, 0);
+  return (await imageStats(page, { kind: 'export', index: 0 })).spread;
+}
+
 async function exportBytes(page: Page, index: number): Promise<string> {
   await page.getByRole('button', { name: 'Export' }).click();
   await page.waitForFunction((n) => (window.__photosHarness?.exports.length ?? 0) > n, index);
@@ -48,4 +58,13 @@ test('grain is the same in every export of a photo, and the vignette shape chang
   // A positive vignette darkens; a smaller midpoint darkens more of the frame.
   expect(vignette.mean).toBeLessThan(128);
   expect(smaller.mean).toBeLessThan(vignette.mean);
+});
+
+test('grain is sized on the frame, not in pixels: a small photo\'s is finer and fainter in its own pixels', async ({ page }) => {
+  // The same settings on a photo four times as wide: each of its pixels is four times as much of a grain cell,
+  // so pixel for pixel it varies more. In pixels of the photo's own, the two would vary alike.
+  const small = await grainSpread(page, 400, 260);
+  const large = await grainSpread(page, 1600, 1040);
+  expect(small).toBeGreaterThan(0);
+  expect(large).toBeGreaterThan(1.5 * small);
 });

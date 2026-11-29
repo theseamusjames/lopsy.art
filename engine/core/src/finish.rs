@@ -7,7 +7,7 @@
 //! `setImageFinish` takes 9 floats:
 //! `[vignetteAmount −100..100, size 0..100, roundness −100..100,
 //!   feather 0..100, grainAmount 0..150, grainSize 0..150,
-//!   grainRoughness 0..100, seed, pixelScale]`.
+//!   grainRoughness 0..100, seed, grainScale]`.
 //! The vignette's ends are real ones: at ±100 the corners reach black or
 //! white (past it the darkening factor goes below 0 and the lightening
 //! passes white), the midpoint at 100 already sits beyond the corners,
@@ -27,21 +27,46 @@
 //! (`v · (1 + a·k)`), positive ones lighten toward white
 //! (`v + a·k·(1 − v)`).
 //!
-//! **Grain.** Value noise on a grid of cells `1 + 3 · size/100`
-//! full-resolution pixels wide. At full resolution (`pixelScale` 1, every
-//! export) the grid is in document pixels. On a working image
-//! (`pixelScale` < 1) it is drawn as the full-size grain looks once
-//! downscaled: a cell spans `cell · pixelScale` working pixels, floored at
-//! one, and its contrast is scaled by the averaging a downscale does
-//! (`working_octave`). The pattern then differs from the export's; its
-//! apparent size and contrast match. Each cell's value is an integer hash (PCG) of its index and the
-//! seed, so grain is deterministic per photo; values are interpolated
-//! bilinearly with a smoothstep, and roughness mixes in a second octave at
-//! half the cell size. The grain is added to all channels, weighted toward
-//! the midtones, at up to ±0.12 at amount 100 (±0.18 at 150).
+//! **Grain.** Two octaves of lattice noise, the second at half the cell
+//! size, mixed by roughness. Grain is sized on a reference frame, not in
+//! the photo's own pixels: a cell is `1 + 3 · size/100` reference pixels
+//! wide, and `grainScale` says how many document pixels one reference
+//! pixel is. The host chooses the reference (Photonamous: a frame 8000
+//! pixels along its longer side, so `grainScale` is the document's share
+//! of the photo's full size times the photo's longer side over 8000). The
+//! same settings then give the same grain across the frame on a small
+//! photo, a large one and a working image of either.
+//!
+//! A lattice's cells are a whole number of pixels: a size between two
+//! whole numbers is a mix of the lattices either side of it
+//! (`grain_octave`), and one pixel is the smallest cell. A lattice whose
+//! cells were a fraction of a pixel wide would drift against the pixel
+//! grid, and the grain's contrast and sharpness would rise and fall with
+//! it in a regular weave. Each lattice point's value is an integer hash of
+//! its index and the seed (`cell_hash`), so grain is deterministic per
+//! photo and the same on every backend; values are interpolated bilinearly
+//! with a smoothstep and divided by the spread of the weights
+//! (`lattice_noise`), so every pixel has the same contrast wherever it
+//! lies in its cell.
+//!
+//! With `grainScale` 1 or more the cells are `cell · grainScale` document
+//! pixels at the grain's whole contrast. Below 1 (a working image, or a
+//! photo smaller than the reference frame) the grain is drawn as the
+//! reference frame's grain looks once the frame is made that much smaller:
+//! a cell spans `cell · grainScale` document pixels, floored at one, and
+//! its contrast is scaled by the averaging a downscale does
+//! (`working_octave`). A working image's pattern then differs from its
+//! export's; the apparent size and contrast match. The grain is added to
+//! all channels, weighted toward the midtones. An octave's standard
+//! deviation is `GRAIN_EVEN / √12`, about 0.21: at amount 100 and
+//! `grainScale` 1 that is 0.05 of the range in the midtones with roughness
+//! at either end, and 0.036 at roughness 50.
 
 /// Floats `setImageFinish` takes.
 pub const VALUES_LEN: usize = 9;
+
+/// The largest `grainScale`: a photo sixteen times the reference frame.
+pub const GRAIN_SCALE_END: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FinishSettings {
@@ -53,7 +78,8 @@ pub struct FinishSettings {
     pub grain_size: f32,
     pub roughness: f32,
     pub seed: u32,
-    pub pixel_scale: f32,
+    /// Document pixels per pixel of the frame grain is sized on.
+    pub grain_scale: f32,
 }
 
 impl FinishSettings {
@@ -70,7 +96,7 @@ impl FinishSettings {
             grain_size: v[5].clamp(0.0, crate::scene_tone::SLIDER_END),
             roughness: v[6].clamp(0.0, 100.0),
             seed: v[7].abs().min(16_777_216.0) as u32,
-            pixel_scale: v[8].clamp(1e-3, 1.0),
+            grain_scale: v[8].clamp(1e-3, GRAIN_SCALE_END),
         })
     }
     pub fn is_active(&self) -> bool {
@@ -99,8 +125,11 @@ pub fn vignette_mask(s: &FinishSettings, x: f32, y: f32, w: f32, h: f32) -> f32 
     smoothstep(mid - 0.5 * width, mid + 0.5 * width, d)
 }
 
-/// A PCG-style integer hash of a cell index and seed, to 0..1. Exact
-/// integer arithmetic, so every backend gives the same grain.
+/// An integer hash of a position and seed, to 0..1: the output step's
+/// dither and the export frame's film edge. Not for grain or any other
+/// fine pattern: its mixing is close to linear, and a field of it is 30 to
+/// 43 % correlated with itself moved by (239, 958), (106, 256), (576, 258)
+/// or (212, 512), whatever the seed. `cell_hash` has no such offsets.
 pub fn hash(ix: u32, iy: u32, seed: u32) -> f32 {
     let mut a = ix.wrapping_add(seed.wrapping_mul(747_796_405)).wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
     let mut b = iy.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -113,55 +142,125 @@ pub fn hash(ix: u32, iy: u32, seed: u32) -> f32 {
     (a >> 8) as f32 / 16_777_216.0
 }
 
-fn value_noise(px: f32, py: f32, cell: f32, seed: u32) -> f32 {
-    let (gx, gy) = (px / cell, py / cell);
-    let (ix, iy) = (gx.floor(), gy.floor());
-    let (fx, fy) = (smoothstep(0.0, 1.0, gx - ix), smoothstep(0.0, 1.0, gy - iy));
-    let (ix, iy) = (ix.max(0.0) as u32, iy.max(0.0) as u32);
-    let n00 = hash(ix, iy, seed);
-    let n10 = hash(ix + 1, iy, seed);
-    let n01 = hash(ix, iy + 1, seed);
-    let n11 = hash(ix + 1, iy + 1, seed);
-    let top = n00 + fx * (n10 - n00);
-    let bottom = n01 + fx * (n11 - n01);
-    top + fy * (bottom - top)
+/// A random value in 0..1 for a lattice point and seed: the arithmetic of
+/// `include/lattice_hash.wgsl`, exact in integers, so every backend gives
+/// the same grain. A field of it is as correlated with itself at any
+/// offset as chance makes it (`grain_does_not_repeat`).
+pub fn cell_hash(ix: u32, iy: u32, seed: u32) -> f32 {
+    let mut h = ix.wrapping_mul(0x8da6_b343) ^ iy.wrapping_mul(0xd816_3841) ^ seed.wrapping_mul(0xcb1a_b31f);
+    h = (h ^ (h >> 16)).wrapping_mul(0x7feb_352d);
+    h = (h ^ (h >> 15)).wrapping_mul(0x846c_a68b);
+    h ^= h >> 16;
+    (h >> 8) as f32 / 16_777_216.0
 }
 
-/// Grain at document point (`x`, `y`), −0.5..0.5 before scaling.
+/// What `lattice_noise` is scaled by: the root-mean-square spread of the
+/// smoothstep's weights over a cell, `∫ w² + (1 − w)²` = 26/35, which is
+/// the contrast plain interpolation has on average. Grain is as strong as
+/// it was before the weights were divided out, and as strong at every
+/// pixel.
+pub const GRAIN_EVEN: f32 = 26.0 / 35.0;
+
+/// Sets one lattice's hash apart from the next size's, so two lattices
+/// mixed into an octave share no values.
+const LATTICE_SEED_STEP: u32 = 0x632b_e5ab;
+
+/// Noise on a lattice of cells `n` pixels wide at pixel (`px`, `py`),
+/// centred on 0 with standard deviation `GRAIN_EVEN / √12` at every pixel.
+/// With `n` 1 it is the pixel's own hash. Otherwise the four lattice
+/// points round the pixel's centre are interpolated and the sum is divided
+/// by the spread of its weights: plain interpolation has the full contrast
+/// at a lattice point and half of it midway between four.
+pub fn lattice_noise(px: u32, py: u32, n: u32, seed: u32) -> f32 {
+    if n <= 1 {
+        return GRAIN_EVEN * (cell_hash(px, py, seed) - 0.5);
+    }
+    let (ix, iy) = (px / n, py / n);
+    let fx = smoothstep(0.0, 1.0, ((px - ix * n) as f32 + 0.5) / n as f32);
+    let fy = smoothstep(0.0, 1.0, ((py - iy * n) as f32 + 0.5) / n as f32);
+    let n00 = cell_hash(ix, iy, seed) - 0.5;
+    let n10 = cell_hash(ix + 1, iy, seed) - 0.5;
+    let n01 = cell_hash(ix, iy + 1, seed) - 0.5;
+    let n11 = cell_hash(ix + 1, iy + 1, seed) - 0.5;
+    let top = n00 + fx * (n10 - n00);
+    let bottom = n01 + fx * (n11 - n01);
+    let spread = (fx * fx + (1.0 - fx) * (1.0 - fx)) * (fy * fy + (1.0 - fy) * (1.0 - fy));
+    GRAIN_EVEN * (top + fy * (bottom - top)) / spread.sqrt()
+}
+
+/// The two lattices an octave of cell `cell` is mixed from and their
+/// weights: the whole sizes either side of it, at `1 − t` and `t` over the
+/// root of the sum of their squares, so the mix of two independent
+/// lattices keeps one lattice's contrast. One pixel is the smallest cell.
+fn lattice_mix(cell: f32) -> (u32, f32, f32) {
+    let c = cell.max(1.0);
+    let lower = c.floor();
+    let t = c - lower;
+    let norm = ((1.0 - t) * (1.0 - t) + t * t).sqrt();
+    (lower as u32, (1.0 - t) / norm, t / norm)
+}
+
+/// One octave of grain with cells `cell` pixels wide at pixel (`px`, `py`).
+pub fn grain_octave(px: u32, py: u32, cell: f32, seed: u32) -> f32 {
+    let (lower, w_lower, w_upper) = lattice_mix(cell);
+    let a = lattice_noise(px, py, lower, seed.wrapping_add(lower.wrapping_mul(LATTICE_SEED_STEP)));
+    if w_upper <= 0.0 {
+        return a;
+    }
+    let b = lattice_noise(px, py, lower + 1, seed.wrapping_add((lower + 1).wrapping_mul(LATTICE_SEED_STEP)));
+    w_lower * a + w_upper * b
+}
+
+/// The seed of the second octave.
+const FINE_SEED: u32 = 0x9E37_79B9;
+
+/// Grain at document point (`x`, `y`) (a pixel's centre), centred on 0.
 pub fn grain_noise(s: &FinishSettings, x: f32, y: f32) -> f32 {
     let cell = 1.0 + 3.0 * s.grain_size / 100.0;
     let r = s.roughness / 100.0;
-    if s.pixel_scale >= 1.0 {
-        let (px, py) = (x / s.pixel_scale, y / s.pixel_scale);
-        let coarse = value_noise(px, py, cell, s.seed);
-        let fine = value_noise(px, py, 0.5 * cell, s.seed ^ 0x9E37_79B9);
-        return coarse + r * (fine - coarse) - 0.5;
+    let (px, py) = (x.floor().max(0.0) as u32, y.floor().max(0.0) as u32);
+    if s.grain_scale >= 1.0 {
+        let coarse = grain_octave(px, py, cell * s.grain_scale, s.seed);
+        let fine = grain_octave(px, py, 0.5 * cell * s.grain_scale, s.seed ^ FINE_SEED);
+        return coarse + r * (fine - coarse);
     }
-    let (coarse, coarse_amp) = working_octave(x, y, cell, s.pixel_scale, s.seed);
-    let (fine, fine_amp) = working_octave(x, y, 0.5 * cell, s.pixel_scale, s.seed ^ 0x9E37_79B9);
-    (1.0 - r) * coarse_amp * coarse + r * fine_amp * fine
+    let coarse = working_octave(px, py, cell, s.grain_scale, s.seed);
+    let fine = working_octave(px, py, 0.5 * cell, s.grain_scale, s.seed ^ FINE_SEED);
+    (1.0 - r) * coarse + r * fine
 }
 
-/// One octave of grain on a working image at `scale` (< 1): what a
-/// full-resolution octave of `cell` full pixels looks like once the export
-/// is downscaled by `scale`. A cell spans `cell · scale` working pixels;
-/// when that is under one, the grain shows at one working pixel, and its
-/// contrast falls with the number of independent samples a working pixel
-/// averages, about `1 / (max(cell, 1) · scale)²` (no finer than one full
-/// pixel, since that is what the export samples). The amplitude is that
-/// standard-deviation ratio times `GRAIN_PREVIEW_GAIN`, capped at 1.
-/// Returns the centred value (−0.5..0.5) and the amplitude.
-fn working_octave(x: f32, y: f32, cell: f32, scale: f32, seed: u32) -> (f32, f32) {
-    let cell_w = cell * scale;
-    let amp = (GRAIN_PREVIEW_GAIN * cell.max(1.0) * scale).min(1.0);
-    (value_noise(x, y, cell_w.max(1.0), seed) - 0.5, amp)
+/// How many independent pixels each way a lattice's cell counts as when
+/// its picture is made smaller, per pixel of the cell: neighbouring pixels
+/// share lattice points, so a downscale averages fewer independent values
+/// than it averages pixels. Measured on box downscales by 2 to 8 of
+/// lattices with cells of 2 to 5 pixels, which `downscale_keeps` then
+/// matches within a tenth.
+pub const GRAIN_PREVIEW_GAIN: f32 = 1.2;
+
+/// The share of its contrast a lattice of `n`-pixel cells keeps when its
+/// picture is drawn at `scale` (< 1). One-pixel cells are independent, and
+/// averaging `1 / scale` of them each way leaves `scale`. Larger cells keep
+/// nearly all of it while a cell is still several pixels of the smaller
+/// picture, and `scale · n · GRAIN_PREVIEW_GAIN` once it is much less than
+/// one.
+fn downscale_keeps(n: u32, scale: f32) -> f32 {
+    if n <= 1 {
+        return scale;
+    }
+    let cells = scale * n as f32 * GRAIN_PREVIEW_GAIN;
+    cells / (cells * cells + 1.0).sqrt()
 }
 
-/// Neighbouring grain samples share interpolation corners, so a downscale
-/// averages fewer independent values than it averages pixels: measured
-/// against box-downscaled exports (`working_scale_grain_matches_a_downscaled_export`),
-/// the plain `cell · scale` ratio comes out about this much too faint.
-pub const GRAIN_PREVIEW_GAIN: f32 = 1.6;
+/// One octave of grain at a `scale` under 1 (a working image, a photo
+/// smaller than the reference frame): what a downscale of the reference
+/// frame's octave looks like. A cell spans
+/// `cell · scale` working pixels, floored at one, and the octave's
+/// contrast is what the downscale leaves of its two lattices.
+fn working_octave(px: u32, py: u32, cell: f32, scale: f32, seed: u32) -> f32 {
+    let (lower, w_lower, w_upper) = lattice_mix(cell);
+    let kept = ((w_lower * downscale_keeps(lower, scale)).powi(2) + (w_upper * downscale_keeps(lower + 1, scale)).powi(2)).sqrt();
+    kept * grain_octave(px, py, cell * scale, seed)
+}
 
 /// One encoded pixel through the finish at document point (`x`, `y`).
 pub fn finish_pixel(rgb: [f32; 3], s: &FinishSettings, x: f32, y: f32, w: f32, h: f32) -> [f32; 3] {
@@ -259,9 +358,87 @@ mod tests {
         let c: Vec<f32> = (0..64).map(|i| grain_noise(&other, i as f32 + 0.5, 3.5)).collect();
         assert_eq!(a, b);
         assert_ne!(a, c);
-        assert!(a.iter().all(|v| (-0.5..=0.5).contains(v)));
+        // Dividing by the weights' spread takes a pixel midway between
+        // four lattice points to twice the plain interpolation's end.
+        assert!(a.iter().all(|v| v.abs() <= 1.1));
         let mean = a.iter().sum::<f32>() / a.len() as f32;
         assert!(mean.abs() < 0.15);
+    }
+
+    /// The grain of a `w`×`h` picture.
+    fn grain_field(s: &FinishSettings, w: usize, h: usize) -> Vec<f32> {
+        (0..w * h).map(|i| grain_noise(s, (i % w) as f32 + 0.5, (i / w) as f32 + 0.5)).collect()
+    }
+
+    /// How alike a field and itself moved by (`dx`, `dy`) are, −1..1.
+    fn correlation(field: &[f32], w: usize, h: usize, dx: usize, dy: usize) -> f32 {
+        let (mut ab, mut aa, mut bb) = (0.0f64, 0.0f64, 0.0f64);
+        for y in 0..h - dy {
+            for x in 0..w - dx {
+                let (a, b) = (field[y * w + x] as f64, field[(y + dy) * w + x + dx] as f64);
+                ab += a * b;
+                aa += a * a;
+                bb += b * b;
+            }
+        }
+        (ab / (aa * bb).sqrt()) as f32
+    }
+
+    /// The hash grain had before was 30 to 43 % correlated with itself at
+    /// these offsets (and their sums), whatever the seed, which showed as
+    /// repetition and diagonal streaks. Chance gives about 1/√pixels here.
+    #[test]
+    fn grain_does_not_repeat() {
+        let (w, h) = (900, 1300);
+        for (size, roughness) in [(0.0, 0.0), (0.0, 100.0), (25.0, 50.0), (100.0, 0.0)] {
+            let field = grain_field(&settings([0.0, 0.0, 0.0, 0.0, 60.0, size, roughness, 77.0, 1.0]), w, h);
+            for (dx, dy) in [(239, 958), (106, 256), (576, 258), (212, 512), (27, 446), (309, 89), (209, 838), (504, 226)] {
+                let c = correlation(&field, w, h, dx, dy);
+                assert!(c.abs() < 0.03, "size {size}, roughness {roughness}: {c} at ({dx}, {dy})");
+            }
+        }
+        // The old hash, for the record: the test above is one it fails.
+        let old: Vec<f32> = (0..w * h).map(|i| hash((i % w) as u32, (i / w) as u32, 77) - 0.5).collect();
+        assert!(correlation(&old, w, h, 239, 958) > 0.3);
+    }
+
+    /// Lattice cells a fraction of a pixel wide drift against the pixel
+    /// grid, and plain interpolation then has full contrast in the columns
+    /// that land on lattice points and half midway: a weave every 21 pixels
+    /// at a cell of 1.05. Every column and row has the same contrast now,
+    /// at full size and on a working image.
+    #[test]
+    fn grain_contrast_is_even_across_the_picture() {
+        let (w, h) = (128, 4096);
+        for (size, roughness, scale) in [(0.0, 0.0, 1.0), (2.0, 0.0, 1.0), (4.0, 100.0, 1.0), (25.0, 50.0, 1.0), (25.0, 0.0, 0.6), (50.0, 50.0, 0.45), (100.0, 30.0, 0.3)] {
+            let s = settings([0.0, 0.0, 0.0, 0.0, 60.0, size, roughness, 77.0, scale]);
+            // Down the picture and, with the axes swapped, across it.
+            for swap in [false, true] {
+                let column_power: Vec<f32> = (0..w)
+                    .map(|x| {
+                        (0..h).map(|y| {
+                            let (px, py) = if swap { (y, x) } else { (x, y) };
+                            grain_noise(&s, px as f32 + 0.5, py as f32 + 0.5).powi(2)
+                        }).sum::<f32>() / h as f32
+                    })
+                    .collect();
+                let (low, high) = column_power.iter().fold((f32::MAX, 0.0f32), |(l, hi), v| (l.min(*v), hi.max(*v)));
+                // 4096 samples of a variance scatter by about 3 %; the weave was a factor of 2 to 4.
+                assert!(high / low < 1.3, "size {size}, roughness {roughness}, scale {scale}: column power {low}..{high}");
+            }
+        }
+    }
+
+    /// An octave is as strong whatever its cell: its standard deviation
+    /// is `GRAIN_EVEN / √12`, for whole cells and the mixes between them.
+    #[test]
+    fn an_octave_is_as_strong_at_every_size() {
+        let expected = GRAIN_EVEN / 12f32.sqrt();
+        for cell in [1.0, 1.05, 1.5, 1.75, 2.0, 2.6, 4.0, 5.5] {
+            let n = 400 * 400;
+            let power = (0..n).map(|i| grain_octave(i % 400, i / 400, cell, 5).powi(2)).sum::<f32>() / n as f32;
+            assert!((power.sqrt() / expected - 1.0).abs() < 0.03, "cell {cell}: {} against {expected}", power.sqrt());
+        }
     }
 
     /// Standard deviation of grain over a `w`×`h` area at `scale`, after a
@@ -285,30 +462,59 @@ mod tests {
 
     #[test]
     fn working_scale_grain_matches_a_downscaled_export() {
-        for (size, roughness) in [(0.0, 0.0), (0.0, 100.0), (50.0, 30.0), (100.0, 0.0), (100.0, 100.0)] {
-            let full = settings([0.0, 0.0, 0.0, 0.0, 60.0, size, roughness, 77.0, 1.0]);
-            let working = FinishSettings { pixel_scale: 1.0 / 3.0, ..full };
-            // The export at full size, box-downscaled by 3, against the
-            // working render of the same area.
-            let exported = grain_std(&full, 360, 240, 3);
-            let previewed = grain_std(&working, 120, 80, 1);
-            let ratio = previewed / exported;
-            assert!((0.75..1.33).contains(&ratio), "size {size}, roughness {roughness}: {previewed} vs {exported}");
-            // The old mapping (full-resolution cells sampled once per
-            // working pixel) was several times too strong.
-            assert!(previewed < grain_std(&full, 120, 80, 1));
+        for factor in [2usize, 3, 5] {
+            for (size, roughness) in [(0.0, 0.0), (0.0, 100.0), (25.0, 50.0), (50.0, 30.0), (100.0, 0.0), (100.0, 100.0), (150.0, 0.0)] {
+                let full = settings([0.0, 0.0, 0.0, 0.0, 60.0, size, roughness, 77.0, 1.0]);
+                let working = FinishSettings { grain_scale: 1.0 / factor as f32, ..full };
+                // The export at full size, box-downscaled, against the
+                // working render of the same area.
+                let exported = grain_std(&full, 120 * factor, 80 * factor, factor);
+                let previewed = grain_std(&working, 120, 80, 1);
+                let ratio = previewed / exported;
+                assert!((0.85..1.2).contains(&ratio), "1/{factor}, size {size}, roughness {roughness}: {previewed} vs {exported}");
+                // Full-resolution cells sampled once per working pixel
+                // would be too strong, while a cell is small enough for
+                // the downscale to average several.
+                if size <= 50.0 {
+                    assert!(previewed < 0.9 * grain_std(&full, 120, 80, 1));
+                }
+            }
         }
     }
 
     #[test]
-    fn grain_at_full_resolution_is_unchanged() {
-        // Values from the mapping before working-scale grain, at scale 1.
-        let s = settings([0.0, 0.0, 0.0, 0.0, 60.0, 50.0, 30.0, 42.0, 1.0]);
-        let (px, py) = (17.5f32, 9.5f32);
+    fn full_resolution_grain_mixes_two_octaves_by_roughness() {
+        let (px, py) = (17u32, 9u32);
         let cell = 1.0 + 3.0 * 50.0 / 100.0;
-        let coarse = value_noise(px, py, cell, 42);
-        let fine = value_noise(px, py, 0.5 * cell, 42 ^ 0x9E37_79B9);
-        assert_eq!(grain_noise(&s, px, py), coarse + 0.3 * (fine - coarse) - 0.5);
+        let coarse = grain_octave(px, py, cell, 42);
+        let fine = grain_octave(px, py, 0.5 * cell, 42 ^ FINE_SEED);
+        for roughness in [0.0, 30.0, 100.0] {
+            let s = settings([0.0, 0.0, 0.0, 0.0, 60.0, 50.0, roughness, 42.0, 1.0]);
+            assert_eq!(grain_noise(&s, 17.5, 9.5), coarse + roughness / 100.0 * (fine - coarse));
+        }
+        // A whole cell is one lattice; between two, both.
+        assert_eq!(grain_octave(px, py, 2.0, 42), lattice_noise(px, py, 2, 42u32.wrapping_add(2u32.wrapping_mul(LATTICE_SEED_STEP))));
+        assert_ne!(grain_octave(px, py, 2.5, 42), grain_octave(px, py, 2.0, 42));
+        // Half a pixel is no cell: the smallest is one.
+        assert_eq!(grain_octave(px, py, 0.5, 42), grain_octave(px, py, 1.0, 42));
+    }
+
+    /// Grain is sized on a reference frame: a photo twice the frame has
+    /// cells twice as many pixels wide, at the same contrast, and the scale
+    /// has an end.
+    #[test]
+    fn a_larger_frame_has_larger_cells_at_the_same_contrast() {
+        let twice = settings([0.0, 0.0, 0.0, 0.0, 60.0, 50.0, 30.0, 42.0, 2.0]);
+        let cell = 1.0 + 3.0 * 50.0 / 100.0;
+        let coarse = grain_octave(17, 9, 2.0 * cell, 42);
+        let fine = grain_octave(17, 9, cell, 42 ^ FINE_SEED);
+        assert_eq!(grain_noise(&twice, 17.5, 9.5), coarse + 0.3 * (fine - coarse));
+        let once = settings([0.0, 0.0, 0.0, 0.0, 60.0, 50.0, 30.0, 42.0, 1.0]);
+        let std = |s: &FinishSettings| grain_std(s, 400, 400, 1);
+        assert!((std(&twice) / std(&once) - 1.0).abs() < 0.05, "{} against {}", std(&twice), std(&once));
+        // The same grain across the frame: the larger photo reduced to the smaller one's size.
+        assert!((grain_std(&twice, 800, 800, 2) / grain_std(&FinishSettings { grain_scale: 0.5, ..once }, 200, 200, 1) - 1.0).abs() < 0.3);
+        assert_eq!(settings([0.0, 0.0, 0.0, 0.0, 60.0, 50.0, 30.0, 42.0, 1e9]).grain_scale, GRAIN_SCALE_END);
     }
 
     #[test]
