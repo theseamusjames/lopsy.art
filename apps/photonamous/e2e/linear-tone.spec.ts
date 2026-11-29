@@ -244,7 +244,7 @@ test.describe('Highlights on a RAF', () => {
   test('Highlights −100 brings a region at white clearly below white, in the preview and the export', async ({ page }) => {
     const COLS = 32;
     const ROWS = 24;
-    await openHarness(page);
+    await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(sample ?? '');
     await waitForReady(page, 120_000);
     await waitForPreview(page, 0, 5 * 60_000);

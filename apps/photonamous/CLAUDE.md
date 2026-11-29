@@ -128,6 +128,20 @@ header alone (an SR2, a COOLPIX NRW; a CR3 is not a TIFF); a variant
 only the decoder can tell (an sRAW, a High Efficiency NEF) imports with its
 preview. `e2e/raw-parity.spec.ts` pins every format's render exactly.
 
+**The working image and the full size.** The Edit view's engine opens a
+photo on a working image sized to the view, and `src/edit/EditView/use-full-size.ts`
+asks for the full size a moment after the photo is ready
+(`openFullResolution`), which replaces it with the view kept
+(`swapInLayer`). Not in a phone-sized window, and not for a photo larger
+than the GPU can edit: those keep the working image until a zoom to 50 %,
+a crop or an export asks (`ensureFullResolution`). Leaving a photo ends
+its load (`cancelFullResolution`). The export and preview engines are not
+part of this. A development build's `?full-size-delay=never` holds the
+working image (`develop-override.ts`): an e2e test of the working image,
+of the swap, or of edits to a camera file asks for it
+(`openHarness(page, { fullSize: 'held' })`), and `e2e/edit-full-size.spec.ts`
+covers the load that starts by itself.
+
 **Photos larger than the GPU.** One threshold, in `src/engine/full-size.ts`:
 a photo whose own long edge is larger than `editableLimit(textureLimit)`
 opens at the largest size the GPU can edit (the held image), and the

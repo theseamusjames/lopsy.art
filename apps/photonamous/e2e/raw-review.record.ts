@@ -23,7 +23,7 @@ import { expect, test } from '@playwright/test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { settledPreview, waitForPreview } from './harness';
+import { HOLD_WORKING_IMAGE, settledPreview, waitForPreview } from './harness';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = process.env.RAW_REVIEW_OUT ?? join(here, '../../../samples/linear-pipeline-review/app-renders/raw-path');
@@ -75,7 +75,8 @@ for (const sample of SAMPLES) {
     test.skip(!sample.dir || !existsSync(path), `needs ${sample.name} in its sample directory`);
     mkdirSync(outDir, { recursive: true });
     const stem = sample.name.replace(/\.[^.]+$/, '');
-    await page.goto('/edit-harness.html');
+    // The working image is held: the pictures are of it, until Full asks for the full size at the end.
+    await page.goto(`/edit-harness.html?${HOLD_WORKING_IMAGE}`);
     await expect(page.getByTestId('harness-file')).toBeAttached();
     await page.getByTestId('harness-file').setInputFiles(path);
     if (sample.isRefused) {

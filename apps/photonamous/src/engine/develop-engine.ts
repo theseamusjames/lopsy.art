@@ -211,6 +211,8 @@ declare global {
       textureLimit: () => number;
       /** Whether the full size is in and nothing is loading (the full size, or a detail tile). */
       isSettled: () => boolean;
+      /** The full-size loads this engine has started, and those that replaced a working image, over every photo it has held. */
+      fullSizeLoads: () => { started: number; loaded: number };
       /** The held document's size as the Edit view sees it (`imageSize`), whether or not a detail tile is the engine's document. */
       imageSize: () => { width: number; height: number } | null;
       /** The view: its zoom of the held image and its pan in CSS pixels from the stage's centre. */
@@ -402,6 +404,16 @@ export interface DevelopEngine {
    * asked for again for this photo.
    */
   ensureFullResolution(): Promise<void>;
+  /**
+   * Starts `ensureFullResolution` for a photo this GPU holds at its own
+   * size, and nothing for one larger than that: what the Edit view asks for
+   * a moment after a photo opens, with no zoom. The larger photo keeps its
+   * working image until it is zoomed into (the held image, then the
+   * detail). A load that fails is logged, as one a zoom starts is.
+   */
+  openFullResolution(): void;
+  /** Ends a full-size load under way, for a photo the Edit view is leaving: the working image stays. */
+  cancelFullResolution(): void;
   /**
    * Set when the photo is shown and exported below its own size because of
    * this device (its GPU's largest texture, or a full-size load that
@@ -979,6 +991,8 @@ class PhotoEngine implements DevelopEngine {
   private pixelRatio = 1;
   private loadAbort: AbortController | null = null;
   private readonly upgrade = new UpgradeSlot();
+  /** Full-size loads started and finished over the engine's life, for the e2e suite (`fullSizeLoads`). */
+  private readonly upgradeCounts = { started: 0, loaded: 0 };
   /** The GPU's largest texture side (`maxTextureSize`): every texture the photo needs is at most this on a side. */
   private readonly textureLimit: number;
   /** The photo's full size on this GPU, and what loading it has taught (full-size.ts). */
@@ -1092,6 +1106,7 @@ class PhotoEngine implements DevelopEngine {
         },
         textureLimit: () => this.textureLimit,
         isSettled: () => this.isFullResolution() && !this.isLoadingFullResolution() && !this.isLoadingDetail(),
+        fullSizeLoads: () => ({ ...this.upgradeCounts }),
         imageSize: () => this.imageSize(),
         view: () => this.view,
         setView: (ownZoom, panX, panY) => this.setView({ zoom: ownZoom / (this.pixelScale || 1), panX, panY, isFit: false }),
@@ -1178,8 +1193,22 @@ class PhotoEngine implements DevelopEngine {
       for (const listener of this.viewListeners) listener(this.view);
     };
     const upgrade = this.upgrade.start((signal) => this.loadLargestHeld(source, format, signal), notify);
+    this.upgradeCounts.started += 1;
     notify();
     return upgrade;
+  }
+
+  openFullResolution(): void {
+    if (this.fullLoads.isTooLarge()) return;
+    this.ensureFullResolution().catch((err: unknown) => {
+      if (!(err instanceof DecodeAbortedError)) console.warn('Photonamous: the full-size image could not be loaded', err);
+    });
+  }
+
+  cancelFullResolution(): void {
+    if (!this.upgrade.isRunning()) return;
+    // The slot's own end tells the view's listeners, so the badge goes.
+    this.upgrade.cancel();
   }
 
   /**
@@ -1195,6 +1224,7 @@ class PhotoEngine implements DevelopEngine {
       try {
         await this.loadFullAt(source, format, size, signal);
         this.fullLoads.noteLoaded(size);
+        this.upgradeCounts.loaded += 1;
         // A photo larger than the GPU, its held image loaded: the view may now show the detail.
         this.scheduleDetail();
         return;

@@ -42,7 +42,7 @@ test.describe('White balance on a DNG', () => {
   for (const dng of DNGS) {
     test(`${dng.name}: as-shot Kelvin, typed Kelvin, Daylight, Auto and the picker`, async ({ page }) => {
       test.skip(!dng.path, 'Set LOPSY_DNG_ADOBE_SAMPLES and LOPSY_DNG_SAMPLES to the DNG samples to run this test');
-      await openHarness(page);
+      await openHarness(page, { fullSize: 'held' });
       await page.getByTestId('harness-file').setInputFiles(dng.path ?? '');
       await waitForReady(page, 150_000);
 
@@ -89,7 +89,7 @@ test.describe('White balance on a DNG', () => {
   test('the readout at the far end of Temperature shows the Kelvin it reaches, not the Kelvin typed', async ({ page }) => {
     const [mosaic] = DNGS;
     test.skip(!mosaic?.path, 'Set LOPSY_DNG_ADOBE_SAMPLES to the DNG samples to run this test');
-    await openHarness(page);
+    await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(mosaic?.path ?? '');
     await waitForReady(page, 150_000);
     const temperature = page.getByLabel('Temperature value');

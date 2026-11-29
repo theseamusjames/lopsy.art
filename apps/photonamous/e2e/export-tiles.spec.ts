@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { expect, test, type Page } from './test';
-import { waitForReady } from './harness';
+import { HOLD_WORKING_IMAGE, waitForReady } from './harness';
 import { isHardwareGpu } from './gpu-args';
 
 /**
@@ -114,9 +114,12 @@ async function picture(page: Page, width: number, height: number, type: 'image/j
   return Buffer.from(bytes);
 }
 
-/** Opens `file` in the Edit harness, with the query (the override) for the page, and waits for it. */
+/**
+ * Opens `file` in the Edit harness, with the query (the override) for the page, and waits for it. The Edit view
+ * keeps its working image: these exports are the export renderer's, and its engine is the one at work.
+ */
 async function open(page: Page, file: { name: string; mimeType: string; buffer: Buffer } | string, query: string): Promise<void> {
-  await page.goto(`/edit-harness.html${query}`);
+  await page.goto(`/edit-harness.html${query}${query ? '&' : '?'}${HOLD_WORKING_IMAGE}`);
   await expect(page.getByTestId('harness-file')).toBeAttached();
   await page.getByTestId('harness-file').setInputFiles(file);
   await waitForReady(page, 240_000);

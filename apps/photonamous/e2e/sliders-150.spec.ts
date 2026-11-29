@@ -259,7 +259,7 @@ test.describe('White balance presets past 100 on a RAF', () => {
   test.setTimeout(10 * 60_000);
 
   test('Tungsten applies the camera’s own Temperature, past −100', async ({ page }) => {
-    await openHarness(page);
+    await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(sample ?? '');
     await waitForReady(page, 120_000);
     const mode = page.getByLabel('White balance mode');
@@ -280,7 +280,7 @@ test.describe('White balance presets past 100 on a RAF', () => {
   test('presets past 150 apply the camera’s own Temperature, short of the end', async ({ page }) => {
     const warm = join(samples ?? '', WARM_SAMPLE);
     test.skip(!existsSync(warm), `Needs ${WARM_SAMPLE} in LOPSY_RAF_SAMPLES`);
-    await openHarness(page);
+    await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(warm);
     await waitForReady(page, 120_000);
     const mode = page.getByLabel('White balance mode');

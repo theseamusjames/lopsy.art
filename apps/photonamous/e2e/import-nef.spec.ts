@@ -151,7 +151,7 @@ test.describe('Nikon NEF', () => {
     test.setTimeout(6 * 60_000);
     const note = page.getByTestId('color-note');
     // The D850 has a matrix of the engine's own: no note.
-    await openHarness(page);
+    await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(samplePath(D850) ?? '');
     await waitForReady(page, 150_000);
     await expect(page.getByRole('combobox', { name: 'Profile' })).toBeVisible();
@@ -159,7 +159,7 @@ test.describe('Nikon NEF', () => {
     // The D3 has none: its white balance only, and the note says so, under Profile and read with it.
     const d3 = samplePath(D3);
     if (!d3) return;
-    await openHarness(page);
+    await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(d3);
     await waitForReady(page, 150_000);
     await expect(note).toHaveText(COLOR_NOTE);
@@ -170,7 +170,7 @@ test.describe('Nikon NEF', () => {
     test.setTimeout(6 * 60_000);
     const lossy = samplePath(LOSSY);
     test.skip(lossy === null, `needs ${LOSSY} in LOPSY_NEF_SAMPLES`);
-    await openHarness(page);
+    await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(lossy ?? '');
     await waitForReady(page, 150_000);
     await expect(page.getByRole('alert')).toHaveCount(0);

@@ -9,6 +9,9 @@ import { openHarness, waitForReady } from './harness';
  * engine's prepareCrop), so applying it shows the crop sharp at its final
  * size. The Crop tool's fields are the photo's own pixels throughout, so
  * nothing in it moves when the full size replaces the working image.
+ * The page holds the working image (`openHarness`'s `fullSize: 'held'`),
+ * so the crop is what asks for the full size, as on a phone, and not the
+ * Edit view a moment after the photo opens.
  *
  * A real Fujifilm RAF (40 MP X-Trans): the samples are not in the
  * repository; point LOPSY_RAF_SAMPLES at a directory of them
@@ -65,10 +68,10 @@ test.describe('Crop on a RAF', () => {
   test.setTimeout(15 * 60_000);
 
   test.beforeEach(async ({ page }) => {
-    await openHarness(page);
+    await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(sample ?? '');
     await waitForReady(page, 120_000);
-    // Opened on its working image, far below 50 %.
+    // Held on its working image, far below 50 %.
     expect(await isSettled(page)).toBe(false);
   });
 

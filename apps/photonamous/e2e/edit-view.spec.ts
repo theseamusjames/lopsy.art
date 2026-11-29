@@ -1,5 +1,5 @@
 import { expect, test } from './test';
-import { settledPreview, imageStats, openGeneratedImage, openHarness, previewCount, raiseExposure, waitForPreview, waitForReady } from './harness';
+import { settledPreview, fullSizeLoads, imageStats, isAtFullSize, openGeneratedImage, openHarness, previewCount, raiseExposure, waitForFullSize, waitForPreview, waitForReady } from './harness';
 
 test.describe('Edit view on a JPEG', () => {
   test.beforeEach(async ({ page }) => {
@@ -477,14 +477,17 @@ test.describe('Colour controls', () => {
 });
 
 test.describe('Working image and keys', () => {
-  test('a large photo is edited at working size and exports at full size', async ({ page }) => {
-    await openHarness(page);
+  test('a large photo held on its working image is edited at working size and exports at full size', async ({ page }) => {
+    await openHarness(page, { fullSize: 'held' });
     await openGeneratedImage(page, 4000, 3000);
     await waitForReady(page);
     // Fit is far below the full image's size; the readout says so against the full image.
     const fit = Number((await page.getByTestId('zoom-readout').inputValue()).replace('%', ''));
     expect(fit).toBeLessThan(40);
     await waitForPreview(page, 0);
+    // Left alone, a held photo stays on its working image.
+    expect(await isAtFullSize(page)).toBe(false);
+    expect(await fullSizeLoads(page)).toEqual({ started: 0, loaded: 0 });
     const preview = await imageStats(page, { kind: 'preview', index: 0, which: 'screen' });
     expect(Math.max(preview.width, preview.height)).toBe(2048);
 
@@ -499,14 +502,16 @@ test.describe('Working image and keys', () => {
     expect(size).toEqual([4000, 3000]);
   });
 
-  test('100 % on a large photo loads its full resolution', async ({ page }) => {
-    await openHarness(page);
+  test('100 % on a large photo held on its working image loads its full resolution', async ({ page }) => {
+    await openHarness(page, { fullSize: 'held' });
     await openGeneratedImage(page, 4000, 3000);
     await waitForReady(page);
+    expect(await isAtFullSize(page)).toBe(false);
     await page.getByRole('button', { name: 'Full', exact: true }).click();
     await expect(page.getByTestId('zoom-readout')).toHaveValue('100%');
-    await expect(page.getByTestId('loading-badge')).toHaveCount(0, { timeout: 60_000 });
+    await waitForFullSize(page, 60_000);
     await expect(page.getByTestId('zoom-readout')).toHaveValue('100%');
+    expect(await fullSizeLoads(page)).toEqual({ started: 1, loaded: 1 });
   });
 
   test('? lists the shortcuts and Escape goes back, unless a tool is open', async ({ page }) => {
@@ -533,7 +538,8 @@ test.describe('Working image and keys', () => {
 test.describe('Edit view on a photo larger than its working image', () => {
   test('the photo stays where it is when the full size replaces the working image', async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 900 });
-    await openHarness(page);
+    // Held on the working image, so the view is chosen on it and the zoom is what brings the full size.
+    await openHarness(page, { fullSize: 'held' });
     await openGeneratedImage(page, 6000, 4000);
     await waitForReady(page);
     const view = () =>
@@ -542,7 +548,7 @@ test.describe('Edit view on a photo larger than its working image', () => {
         if (!engine) throw new Error('no screen engine (a development build is needed)');
         return { ...engine.view(), isSettled: engine.isSettled(), image: engine.imageSize() };
       });
-    // Below 50 % the working image stays: zoomed a little and dragged away from the centre.
+    // Below 50 % the held working image stays: zoomed a little and dragged away from the centre.
     const zoom = page.getByTestId('zoom-readout');
     await zoom.fill('45');
     await zoom.press('Enter');

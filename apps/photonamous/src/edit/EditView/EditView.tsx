@@ -86,6 +86,7 @@ import { useGrainSeed } from '../grain-seed';
 import { useAltDragViews } from '../alt-drag-views';
 import { editPageTitle, useDocumentTitle, useFocusKept, useFocusOnOpen, useFocusReturn } from '../edit-page';
 import { useEditSizes } from './use-edit-sizes';
+import { useFullSize } from './use-full-size';
 import { CoalescedReads } from './coalesced-reads';
 import styles from './EditView.module.css';
 import { NO_INSETS } from '../../engine/viewport';
@@ -243,6 +244,7 @@ export function EditView({
   useClippingWarningOnEngine(engine);
   useGrainSeed(engine, asset.id);
   useEditSizes(engine, view, status.kind === 'ready');
+  useFullSize(engine, status.kind === 'ready', photoKey);
   const [draft, setDraft] = useState<Readonly<Record<string, Json>> | null>(null);
   const [committed, setCommitted] = useState<Committed | null>(null);
   const [isBeforeToggled, setIsBeforeToggled] = useState(false);

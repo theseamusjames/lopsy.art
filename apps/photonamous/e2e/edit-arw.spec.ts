@@ -8,7 +8,7 @@ import {
   imageStats,
   jpegSize,
   lastExportSize,
-  loadFullResolution,
+  waitForFullSize,
   openHarness,
   previewCount,
   raiseExposure,
@@ -104,8 +104,9 @@ test.describe('Edit view on a Sony ARW', () => {
     await expect(page.getByRole('combobox', { name: 'Profile' }).locator('option')).toHaveText(['Standard', 'Neutral', 'Monochrome']);
     await page.screenshot({ path: test.info().outputPath('arw-harness.png') });
 
-    // The working image first; the full size is decoded when asked for.
-    await loadFullResolution(page);
+    // The working image first; the full size is decoded by itself a moment later, with no zoom.
+    await waitForFullSize(page);
+    await expect(page.getByTestId('zoom-readout')).not.toHaveValue('100%');
 
     // The screen preview is the picture at 3:2, and Exposure moves it.
     const darker = await previewAfter(page, () => setExposure(page, '-1'));
@@ -205,7 +206,7 @@ test.describe('Every ARW sample opens on the RAW path, at the size the baked dec
     test(name, async ({ page }) => {
       const path = samplePath(name);
       test.skip(!path, `needs ${name} in LOPSY_ARW_SAMPLES`);
-      await openHarness(page);
+      await openHarness(page, { fullSize: 'held' });
       await page.getByTestId('harness-file').setInputFiles(path ?? '');
       await waitForReady(page, 150_000);
       const temperature = page.getByLabel('Temperature value');

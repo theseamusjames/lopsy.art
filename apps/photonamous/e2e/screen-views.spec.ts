@@ -55,7 +55,8 @@ async function colouredPixels(page: Page, index: number): Promise<number> {
 
 test('an export waiting for the full size has no clipping colours while the readout samples', async ({ page }) => {
   test.setTimeout(240_000);
-  await openHarness(page);
+  // Held on the working image, so the export is what loads the full size.
+  await openHarness(page, { fullSize: 'held' });
   // Black to white with a white block, larger than the working image: the export loads the full size first.
   await openGeneratedImage(page, 5600, 3600, 'image/jpeg', ['#000000', '#ffffff', '#ffffff']);
   await waitForReady(page, 120_000);

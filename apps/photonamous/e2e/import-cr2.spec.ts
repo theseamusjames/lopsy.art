@@ -126,7 +126,7 @@ test.describe('Canon CR2', () => {
     test.setTimeout(6 * 60_000);
     const note = page.getByTestId('color-note');
     // The 5D Mark III has a matrix of the engine's own: no note.
-    await openHarness(page);
+    await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(samplePath(MARK_III) ?? '');
     await waitForReady(page, 150_000);
     await expect(page.getByRole('combobox', { name: 'Profile' })).toBeVisible();
@@ -134,7 +134,7 @@ test.describe('Canon CR2', () => {
     // The 7D has none: its white balance only, and the note says so, under Profile and read with it.
     const sevenD = samplePath(SEVEN_D);
     if (!sevenD) return;
-    await openHarness(page);
+    await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(sevenD);
     await waitForReady(page, 150_000);
     await expect(note).toHaveText(COLOR_NOTE);

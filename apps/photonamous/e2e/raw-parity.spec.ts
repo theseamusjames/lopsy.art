@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from './test';
 import type { Page } from './test';
 import { isChromium } from './gpu-args';
-import { previewCount, settledPreview, waitForPreview, waitForReady } from './harness';
+import { HOLD_WORKING_IMAGE, previewCount, settledPreview, waitForPreview, waitForReady } from './harness';
 
 /**
  * RAW parity: what the Edit view renders for each real RAF, at its working
@@ -306,7 +306,8 @@ async function checkSample(page: Page, name: string, path: string, queries: read
   const stored = readStore(name);
   const problems: string[] = [];
   for (const query of queries) {
-    await page.goto(`/edit-harness.html${query}`);
+    // The fingerprints are the working image's: the page holds it.
+    await page.goto(`/edit-harness.html${query}${query ? '&' : '?'}${HOLD_WORKING_IMAGE}`);
     await expect(page.getByTestId('harness-file')).toBeAttached();
     await page.getByTestId('harness-file').setInputFiles(path);
     await waitForReady(page, 150_000);

@@ -53,7 +53,8 @@ async function settle(page: Page): Promise<void> {
 
 test('one committed change: one screen render, one histogram read, previews once it settles', async ({ page }) => {
   test.setTimeout(600_000);
-  await openHarness(page);
+  // Held on the working image: its full size arriving by itself would add renders of its own to the count.
+  await openHarness(page, { fullSize: 'held' });
   // 3600 × 2400, edited at the working size, with sharpening and local contrast on: the heavy case.
   await openGeneratedImage(page, 3600, 2400);
   await waitForReady(page, 120_000);

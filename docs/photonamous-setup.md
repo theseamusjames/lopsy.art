@@ -469,6 +469,17 @@ on such a GPU (the texture pool is still the GPU's). Every GPU the browser
 tests run on, WebGL included, has float targets: this is how they reach
 that path.
 
+**The working image, held.** The Edit view loads an opened photo's full
+size by itself, 0.4 s after it is ready. `?full-size-delay=never` on a
+page of a development build keeps the photo on its working image until
+it is zoomed to 50 %, or a crop or an export asks, as a phone-sized
+window does; `?full-size-delay=N` waits N milliseconds
+(`apps/photonamous/src/engine/develop-override.ts`). Specs that test the
+working image or the swap, and those that edit camera files, hold it
+(`openHarness(page, { fullSize: 'held' })`, or `HOLD_WORKING_IMAGE` in a
+page's query; `e2e/harness.ts`). `e2e/edit-full-size.spec.ts` covers the
+load that starts by itself.
+
 **Colour.** Headless Chromium's display is sRGB. `e2e/display-p3.spec.ts`
 starts its browser with `--force-color-profile=display-p3-d65`, which gives
 it a Display P3 display (`(color-gamut: p3)` matches), and checks that the

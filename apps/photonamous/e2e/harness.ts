@@ -29,8 +29,19 @@ export interface ImageStats {
   readonly head: number[];
 }
 
-export async function openHarness(page: Page): Promise<void> {
-  await page.goto('/edit-harness.html');
+/**
+ * The query that keeps an opened photo on its working image until it is
+ * zoomed to 50 %, or a crop or an export asks for the full size
+ * (`?full-size-delay=never`, src/engine/develop-override.ts). Without it
+ * the Edit view loads the full size by itself a moment after the photo is
+ * ready. For a test of the working image, of the swap, or of edits to a
+ * camera file, which software rendering makes slow at its full size.
+ */
+export const HOLD_WORKING_IMAGE = 'full-size-delay=never';
+
+/** The Edit harness. `fullSize: 'held'` keeps a photo on its working image until the full size is asked for (`HOLD_WORKING_IMAGE`). */
+export async function openHarness(page: Page, options: { readonly fullSize?: 'auto' | 'held' } = {}): Promise<void> {
+  await page.goto(`/edit-harness.html${options.fullSize === 'held' ? `?${HOLD_WORKING_IMAGE}` : ''}`);
   await expect(page.getByTestId('harness-file')).toBeAttached();
 }
 
@@ -250,13 +261,37 @@ export async function harnessSteps(page: Page): Promise<string[]> {
 /**
  * Asks for the full resolution (Full), as zooming to 50 % or closer does,
  * and waits for it: the working image came first, and the full-size
- * decode replaces it.
+ * decode replaces it. For a page that holds the working image
+ * (`HOLD_WORKING_IMAGE`); on any other the full size may already be there.
  */
 export async function loadFullResolution(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Full', exact: true }).click();
   await expect(page.getByTestId('loading-badge')).toHaveText('Loading full resolution…', { timeout: 30_000 });
   await expect(page.getByTestId('loading-badge')).toHaveCount(0, { timeout: 5 * 60_000 });
   await expect(page.getByTestId('zoom-readout')).toHaveValue('100%');
+}
+
+/** Whether the full size is in and nothing is loading (development builds' `isSettled`). */
+export async function isAtFullSize(page: Page): Promise<boolean> {
+  return page.evaluate(() => window.__photonamousScreenEngine?.isSettled() ?? false);
+}
+
+/**
+ * Waits for the full size the Edit view loads by itself a moment after a
+ * photo is ready, with no zoom: it is in, and nothing is loading.
+ */
+export async function waitForFullSize(page: Page, timeout = 5 * 60_000): Promise<void> {
+  await page.waitForFunction(() => window.__photonamousScreenEngine?.isSettled() === true, undefined, { timeout });
+  await expect(page.getByTestId('loading-badge')).toHaveCount(0);
+}
+
+/** The full-size loads the Edit view's engine has started, and those that replaced a working image (development builds). */
+export async function fullSizeLoads(page: Page): Promise<{ started: number; loaded: number }> {
+  return page.evaluate(() => {
+    const engine = window.__photonamousScreenEngine;
+    if (!engine) throw new Error('no screen engine (a development build is needed)');
+    return engine.fullSizeLoads();
+  });
 }
 
 /** The Temperature readout in Kelvin, as a number; NaN when it does not read in Kelvin. */
