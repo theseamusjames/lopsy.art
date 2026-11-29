@@ -37,6 +37,15 @@
   transition: opacity var(--transition-fast);
 }
 
+/* 100 %: the engine's crop at its own pixels, one to a device pixel (its size is set on it), centred, never scaled; what does not fit is cut, never scrolled. */
+.actual {
+  flex: none;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+  image-rendering: pixelated;
+}
+
 /* The stored preview stands in until the engine's drawing comes. */
 .picture[data-pending='true'] .image {
   opacity: 0.55;
@@ -89,10 +98,11 @@
   outline-offset: 2px;
 }
 
-/* The dark little bar under the stage: how many files, and the sizes they will be. */
+/* The dark little bar under the stage: how many files, the sizes they will be, and the view's two toggles. */
 .bar {
   display: flex;
   flex: none;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-1) var(--space-3);
@@ -105,11 +115,19 @@
 }
 
 .sizes {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.toggles {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-right: calc(-1 * var(--space-2));
 }
 
 .note {

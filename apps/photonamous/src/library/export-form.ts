@@ -4,6 +4,7 @@ import {
   canEnlarge,
   colorSpacesFor,
   exportKeepsLocation,
+  exportSettingsProblem,
   isAlwaysFullSize,
   isHdrFormat,
   type ExportColorSpace,
@@ -11,6 +12,8 @@ import {
   type ExportSettings,
 } from '@lopsy/photos-core/export/types';
 import { frameLayout, frameProblem, isFramed, type ExportFrame } from '@lopsy/photos-core/export/frame';
+import { DEFAULT_SHARPEN, type ExportSharpen, type SharpenAmount, type SharpenFor } from '@lopsy/photos-core/export/sharpen';
+import { DEFAULT_WATERMARK, watermarkProblem, type ExportWatermark, type WatermarkColor, type WatermarkFont, type WatermarkPlace } from '@lopsy/photos-core/export/watermark';
 import { WEBP_MAX_SIDE } from '@lopsy/photos-core/export/webp';
 import { maxLongEdgeOf, outputSize, type ExportExtras, type PixelSize, type SizeSpec } from './export-size';
 import { editableLimit, heldSize } from '../engine/full-size';
@@ -117,14 +120,15 @@ export function fitExportChoices(settings: ExportSettings, extras: ExportExtras)
 }
 
 /** The dialog's groups a choice that cannot be exported may belong to. */
-export type ProblemGroup = 'file' | 'size' | 'border';
+export type ProblemGroup = 'file' | 'size' | 'border' | 'watermark';
 
 /**
  * The group whose controls fix what `exportSettingsProblem` says of these
  * settings, so the dialog can say it there: a fixed size's numbers in
  * Size (a WebP's larger than the format allows too), a border's in
- * Border, everything else (a colour space the file cannot hold at this
- * size, a quality) in File. Only asked when there is a problem.
+ * Border, a watermark's in Watermark, everything else (a colour space the
+ * file cannot hold at this size, a quality) in File. Only asked when there
+ * is a problem.
  */
 export function problemGroup(settings: ExportSettings): ProblemGroup {
   const frame = settings.frame;
@@ -137,7 +141,130 @@ export function problemGroup(settings: ExportSettings): ProblemGroup {
     const value = settings.size.mode === 'megapixels' ? settings.size.mp : settings.size.px;
     if (!(value > 0)) return 'size';
   }
+  // Only when the watermark's is the problem said: another, found first, is fixed elsewhere.
+  const mark = watermarkProblem(settings.watermark);
+  if (mark !== null && exportSettingsProblem(settings) === mark) return 'watermark';
   return 'file';
+}
+
+/** What the sharpening is for, in the order the dialog offers them after Off. */
+export const SHARPEN_FOR_WORDS: Readonly<Record<SharpenFor, string>> = {
+  screen: 'Screen',
+  matte: 'Matte paper',
+  glossy: 'Glossy paper',
+};
+
+export const SHARPEN_AMOUNT_WORDS: Readonly<Record<SharpenAmount, string>> = {
+  low: 'Low',
+  standard: 'Standard',
+  high: 'High',
+};
+
+/**
+ * The sharpening after a choice of what it is for: none for Off; from Off,
+ * the kind at Standard; from another kind, the kind with the amount kept.
+ */
+export function sharpenFor(current: ExportSharpen | undefined, next: SharpenFor | 'off'): ExportSharpen | undefined {
+  if (next === 'off') return undefined;
+  return { for: next, amount: current?.amount ?? DEFAULT_SHARPEN.amount };
+}
+
+/** The monospace face is the device's own (no file in the app hosts one), so it is named by kind, not by family. */
+export const WATERMARK_FONT_WORDS: Readonly<Record<WatermarkFont, string>> = {
+  inter: 'Inter',
+  mono: 'Monospace',
+};
+
+export const WATERMARK_COLOR_WORDS: Readonly<Record<WatermarkColor, string>> = {
+  white: 'White',
+  black: 'Black',
+};
+
+/** Each of the nine places' names, as its radio says it. */
+export const WATERMARK_PLACE_WORDS: Readonly<Record<WatermarkPlace, string>> = {
+  'top-left': 'Top left',
+  top: 'Top',
+  'top-right': 'Top right',
+  left: 'Left',
+  center: 'Centre',
+  right: 'Right',
+  'bottom-left': 'Bottom left',
+  bottom: 'Bottom',
+  'bottom-right': 'Bottom right',
+};
+
+/** The line under the watermark's text field when the box is ticked and nothing is typed (nothing is added, and the export goes on); null otherwise. */
+export function watermarkNote(w: ExportWatermark | undefined): string | null {
+  return w !== undefined && w.enabled && w.text.trim().length === 0 ? 'Type the text to add.' : null;
+}
+
+/**
+ * The watermark "Start from the defaults" keeps, as it keeps the Creator
+ * and Copyright typed: the text, turned off, with every other choice at its
+ * default. Undefined when nothing is typed.
+ */
+export function keptWatermark(w: ExportWatermark | undefined): ExportWatermark | undefined {
+  return w !== undefined && w.text.length > 0 ? { ...DEFAULT_WATERMARK, text: w.text } : undefined;
+}
+
+/**
+ * The watermark's choices as one comparable value, without its text (which
+ * the defaults keep); null when they are the defaults' (none at all counts
+ * as those).
+ */
+export function watermarkChoicesKey(w: ExportWatermark | undefined): string | null {
+  if (w === undefined) return null;
+  const values = (m: ExportWatermark) => [m.enabled, m.font, m.size, m.opacity, m.color, m.place, m.margin];
+  const key = JSON.stringify(values(w));
+  return key === JSON.stringify(values(DEFAULT_WATERMARK)) ? null : key;
+}
+
+/** The colour space the preview's gamut warning marks colours outside of for these settings; null when there is none to mark (Rec. 2020). */
+export function gamutWarningTarget(settings: Pick<ExportSettings, 'format' | 'colorSpace'>): 'srgb' | 'display-p3' | null {
+  if (settings.format === 'hdr-png') return null;
+  // An HDR JPEG's picture is always sRGB.
+  if (settings.format === 'hdr-jpeg') return 'srgb';
+  const space = settings.colorSpace ?? 'srgb';
+  return space === 'rec2020' ? null : space;
+}
+
+const GAMUT_WORDS: Readonly<Record<ExportColorSpace, string>> = { srgb: 'sRGB', 'display-p3': 'Display P3', rec2020: 'Rec. 2020' };
+
+/** The gamut warning toggle's name: "Show colours outside sRGB", following the Colours chosen. */
+export function gamutWarningLabel(settings: Pick<ExportSettings, 'format' | 'colorSpace'>): string {
+  const target = gamutWarningTarget(settings);
+  const space = target ?? (settings.format === 'hdr-png' ? 'rec2020' : (settings.colorSpace ?? 'srgb'));
+  return `Show colours outside ${GAMUT_WORDS[space]}`;
+}
+
+/**
+ * Why the gamut warning cannot be shown, or null when it can: a Rec. 2020
+ * file (an HDR PNG included) holds every colour the editor works in, and
+ * the 8-bit fallback (no working space, `hdrUnavailableReason`) renders in
+ * sRGB already.
+ */
+export function gamutWarningUnavailable(settings: Pick<ExportSettings, 'format' | 'colorSpace'>, isEightBit: boolean): string | null {
+  if (gamutWarningTarget(settings) === null) return 'Rec. 2020 holds every colour the editor works in.';
+  if (isEightBit) return 'Not available: this GPU cannot render in floating point, so the picture holds only sRGB colours.';
+  return null;
+}
+
+/** A measured stage is rounded up to this many device pixels, so a pixel's change of the window draws nothing again. */
+const STAGE_STEP = 16;
+
+/**
+ * The long edge the Export dialog's preview is asked for: `cap` for Fit;
+ * for the 100 % view the stage's long side in device pixels (rounded up a
+ * little), so the crop at the file's own pixels fills it, at most `cap`.
+ */
+export function previewLongEdge(view: 'fit' | 'actual', stageLongEdge: number | null, cap: number): number {
+  if (view === 'fit' || stageLongEdge === null || !(stageLongEdge > 0)) return cap;
+  return Math.min(cap, Math.ceil(stageLongEdge / STAGE_STEP) * STAGE_STEP);
+}
+
+/** What a screen reader hears after a drawing with the gamut warning on (the grey itself is colour alone). */
+export function gamutWarningWords(target: 'srgb' | 'display-p3'): string {
+  return `Colours outside ${GAMUT_WORDS[target]} are shown in grey.`;
 }
 
 /** The Size field's choices: the size setting's modes, and a fixed size for the file (a frame's canvas). */

@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } fro
 import type { ExportPreset, VersionId } from '@lopsy/photos-core/library/types';
 import { DEFAULT_EXPORT_SETTINGS, exportSettingsProblem, isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
 import { isFramed } from '@lopsy/photos-core/export/frame';
+import { hasWatermark } from '@lopsy/photos-core/export/watermark';
 import { expandTemplate, extensionFor, sanitizeFileName } from '@lopsy/photos-core/export/file-names';
 import { getBackend } from '../../app/backend-registry';
 import type { ExportDestinationChoice } from '../../app/backend';
@@ -26,8 +27,14 @@ import {
   failureLines,
   fitExportChoices,
   framedDeviceNote,
+  gamutWarningLabel,
+  gamutWarningTarget,
+  gamutWarningUnavailable,
+  gamutWarningWords,
   hdrUnavailableReason,
+  keptWatermark,
   locationKept,
+  watermarkChoicesKey,
   webpUnavailableReason,
   problemGroup,
   sizeModeOf,
@@ -44,7 +51,9 @@ import { ExportShare } from '../ExportShare/ExportShare';
 import { ExportBorderOptions } from '../ExportBorderOptions/ExportBorderOptions';
 import { ExportFileOptions } from '../ExportFileOptions/ExportFileOptions';
 import { ExportPreview, type ExportPreviewPhoto } from '../ExportPreview/ExportPreview';
+import { ExportSharpenOptions } from '../ExportSharpenOptions/ExportSharpenOptions';
 import { ExportSizeOptions } from '../ExportSizeOptions/ExportSizeOptions';
+import { ExportWatermarkOptions } from '../ExportWatermarkOptions/ExportWatermarkOptions';
 import { SettingsSection } from '../SettingsSection/SettingsSection';
 import form from '../SettingsSection/settings-form.module.css';
 import { SplitButton, type SplitButtonOption } from '../SplitButton/SplitButton';
@@ -66,17 +75,25 @@ const TABS: readonly { readonly id: TabId; readonly label: string }[] = [
   { id: 'file', label: 'File' },
   { id: 'size', label: 'Size' },
   { id: 'border', label: 'Border' },
+  { id: 'watermark', label: 'Watermark' },
   { id: 'details', label: 'Details' },
   { id: 'save', label: 'Save to' },
 ];
 const TAB_IDS = TABS.map((t) => t.id);
-const GROUP_NAMES: Readonly<Record<ProblemGroup, string>> = { file: 'File', size: 'Size', border: 'Border' };
+const GROUP_NAMES: Readonly<Record<ProblemGroup, string>> = { file: 'File', size: 'Size', border: 'Border', watermark: 'Watermark' };
 
-/** The choices a library's first export starts from, with the name and copyright line already typed kept. */
-function defaultChoices(keep: Pick<ExportSettings, 'creator' | 'copyright'> = {}): { settings: ExportSettings; extras: ExportExtras } {
+/** The choices a library's first export starts from, with the name, copyright line and watermark text already typed kept (the watermark turned off). */
+function defaultChoices(keep: Pick<ExportSettings, 'creator' | 'copyright' | 'watermark'> = {}): { settings: ExportSettings; extras: ExportExtras } {
   const { creator, copyright } = keep;
+  const watermark = keptWatermark(keep.watermark);
   return fitExportChoices(
-    { ...DEFAULT_EXPORT_SETTINGS, colorSpace: 'srgb', ...(creator !== undefined ? { creator } : {}), ...(copyright !== undefined ? { copyright } : {}) },
+    {
+      ...DEFAULT_EXPORT_SETTINGS,
+      colorSpace: 'srgb',
+      ...(creator !== undefined ? { creator } : {}),
+      ...(copyright !== undefined ? { copyright } : {}),
+      ...(watermark !== undefined ? { watermark } : {}),
+    },
     DEFAULT_EXTRAS,
   );
 }
@@ -87,9 +104,12 @@ function startingChoices(): { settings: ExportSettings; extras: ExportExtras } {
   return last ? fitExportChoices(last, extrasOf(last)) : defaultChoices();
 }
 
-/** The choices as one comparable value, without the name and copyright line (which the defaults keep). */
+/** The choices as one comparable value, without the name, copyright line and watermark text (which the defaults keep). */
 function choicesKey(settings: ExportSettings, extras: ExportExtras): string {
-  const { creator: _creator, copyright: _copyright, ...rest } = withExtras(settings, extras);
+  const { creator: _creator, copyright: _copyright, watermark, ...others } = withExtras(settings, extras);
+  // The watermark's other choices as a string: the sorted keys below name only the top level's.
+  const mark = watermarkChoicesKey(watermark);
+  const rest = mark === null ? others : { ...others, watermark: mark };
   return JSON.stringify(rest, Object.keys(rest).sort());
 }
 const DESTINATIONS: readonly ExportDestinationChoice[] = ['library', 'both', 'download'];
@@ -103,9 +123,11 @@ function defaultName(): string {
  * Spec 5.5: what the export will look like on the left (one photo drawn by
  * the engine as the export draws it, the others a thumbnail away), and on
  * the right its choices in tabs, as Settings has its sections: the file,
- * its size, a border, the details kept, and where it goes and what it is
- * called. Every tab stays mounted, so a choice half typed is still there
- * after a look at another. The button that starts it says where it goes,
+ * its size and sharpening, a border, a watermark, the details kept, and
+ * where it goes and what it is called; under the preview, two toggles that
+ * are not choices of the export (100 % and the gamut warning). Every tab
+ * stays mounted, so a choice half typed is still there after a look at
+ * another. The button that starts it says where it goes,
  * and its menu changes that. Every field has a visible label; why the
  * button is off is said in words (and read with it), in the tab that fixes
  * it, which is marked; the export's start and end are announced, its
@@ -133,6 +155,10 @@ export function ExportDialog() {
   const [destination, setDestination] = useState<ExportDestinationChoice>(rememberedDestination);
   const [name, setName] = useState(defaultName);
   const [shownIndex, setShownIndex] = useState(0);
+  // What the preview shows, never a choice of the export: not remembered, not in a preset, off each time the dialog opens.
+  const [isActualSize, setIsActualSize] = useState(false);
+  const [isGamutPressed, setIsGamutPressed] = useState(false);
+  const [stageLongEdge, setStageLongEdge] = useState<number | null>(null);
   const [tab, setTab] = useState<TabId>('file');
   const { tabProps, panelProps } = useTabs(TAB_IDS, tab, setTab);
   // What this dialog's own export was asked to do, for the sentence that says what it did.
@@ -152,6 +178,15 @@ export function ExportDialog() {
 
   const change = (patch: Partial<ExportSettings>, extrasPatch: Partial<ExportExtras> = {}) => {
     setState((s) => fitExportChoices({ ...s.settings, ...patch }, { ...s.extras, ...extrasPatch }));
+    setPresetId(null);
+    setIsFromLast(false);
+  };
+  // Sharpening off is no field at all, as in settings read back from storage.
+  const changeSharpen = (sharpen: ExportSettings['sharpen']) => {
+    setState((s) => {
+      const { sharpen: _old, ...rest } = s.settings;
+      return fitExportChoices(sharpen ? { ...rest, sharpen } : rest, s.extras);
+    });
     setPresetId(null);
     setIsFromLast(false);
   };
@@ -212,9 +247,30 @@ export function ExportDialog() {
       }),
     [photos, view],
   );
-  // What a preview shows of the settings: the frame and the size. A change of quality, colours or names draws nothing.
-  const previewKey = JSON.stringify([settings.frame ?? null, extras.size, extras.allowEnlarge, format === 'tiff', isHdrFormat(format)]);
-  const preview = useExportPreview(session, problem === null ? shown?.versionId : undefined, full, previewKey, running);
+  // The gamut warning marks the colours outside the file's space: none for Rec. 2020, and none on the 8-bit fallback.
+  const gamutTarget = gamutWarningTarget(settings);
+  const gamutUnavailable = gamutWarningUnavailable(settings, engineStatus.isEightBit);
+  const showsGamut = isGamutPressed && gamutUnavailable === null && gamutTarget !== null;
+  const previewView = isActualSize ? 'actual' : 'fit';
+  // What a preview shows of the settings: the frame, the size, a watermark that marks the photo, the sharpening, and the
+  // view and gamut warning chosen under it (with the space the warning is for). A change of quality, names, or colours
+  // without the warning draws nothing; the watermark's text, as typed, draws once it has stood a moment.
+  const previewKey = JSON.stringify([
+    settings.frame ?? null,
+    extras.size,
+    extras.allowEnlarge,
+    format === 'tiff',
+    isHdrFormat(format),
+    hasWatermark(settings.watermark) ? settings.watermark : null,
+    settings.sharpen ?? null,
+    previewView,
+    showsGamut ? gamutTarget : null,
+  ]);
+  const preview = useExportPreview(session, problem === null ? shown?.versionId : undefined, full, previewKey, running, {
+    view: previewView,
+    gamutWarning: showsGamut,
+    stageLongEdge,
+  });
   // Each file's size by arithmetic; the shown photo's as the engine made it, once it has.
   const fileSizes = problem === null ? exportFileSizes(editedSizes, settings, extras) : [];
   const drawnSize = preview.drawn ? { width: preview.drawn.width, height: preview.drawn.height } : null;
@@ -424,6 +480,17 @@ export function ExportDialog() {
               fileSize={drawnSize}
               sizes={sizes}
               blocked={problem !== null && problemIn !== null ? `${problem} There is nothing to show until then: see ${GROUP_NAMES[problemIn]}.` : null}
+              drawn={preview.drawn}
+              isActualSize={isActualSize}
+              onActualSizeChange={setIsActualSize}
+              gamut={{
+                label: gamutWarningLabel(settings),
+                unavailable: gamutUnavailable,
+                isPressed: isGamutPressed,
+                onChange: setIsGamutPressed,
+                shownWords: gamutWarningWords(gamutTarget ?? 'srgb'),
+              }}
+              onStageSize={setStageLongEdge}
             />
           </div>
           <div className={styles.options}>
@@ -514,6 +581,7 @@ export function ExportDialog() {
                     <>
                       <ExportSizeOptions settings={settings} extras={extras} headingId={headingId} disabled={running} deviceNote={deviceNote} onChange={change} />
                       {problemAt('size')}
+                      <ExportSharpenOptions sharpen={settings.sharpen} disabled={running} onChange={changeSharpen} />
                     </>
                   )}
                 </SettingsSection>
@@ -526,6 +594,13 @@ export function ExportDialog() {
                     <p className={form.muted}>A TIFF takes a border round the photo at its full size.</p>
                   )}
                   {problemAt('border')}
+                </SettingsSection>
+              </div>
+
+              <div {...panel('watermark')}>
+                <SettingsSection title="Watermark" level={3}>
+                  <ExportWatermarkOptions watermark={settings.watermark} disabled={running} onChange={(watermark) => change({ watermark })} />
+                  {problemAt('watermark')}
                 </SettingsSection>
               </div>
 

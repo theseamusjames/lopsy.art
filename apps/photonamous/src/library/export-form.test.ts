@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { DEFAULT_WATERMARK, WATERMARK_PLACES } from '@lopsy/photos-core/export/watermark';
 import {
   HDR_FORMATS,
+  SHARPEN_FOR_WORDS,
+  WATERMARK_PLACE_WORDS,
+  gamutWarningLabel,
+  gamutWarningTarget,
+  gamutWarningUnavailable,
+  gamutWarningWords,
+  keptWatermark,
+  previewLongEdge,
+  sharpenFor,
+  watermarkChoicesKey,
+  watermarkNote,
   HDR_FORMAT_WORDS,
   deviceSizeNote,
   estimateExportBytes,
@@ -309,5 +321,102 @@ describe('what failed in an export', () => {
   it('lists three reasons at most', () => {
     const failures = ['v1', 'v2', 'v3', 'v4'].map((versionId, i) => ({ versionId, error: `reason ${i}` }));
     expect(failureLines(failures, nameOf)).toEqual(['a.jpg: reason 0', 'b.jpg: reason 1', 'c.jpg: reason 2']);
+  });
+});
+
+describe('output sharpening in the export form', () => {
+  it('starts a kind at Standard from Off, keeps the amount between kinds, and is off for Off', () => {
+    expect(Object.values(SHARPEN_FOR_WORDS)).toEqual(['Screen', 'Matte paper', 'Glossy paper']);
+    expect(sharpenFor(undefined, 'matte')).toEqual({ for: 'matte', amount: 'standard' });
+    expect(sharpenFor({ for: 'matte', amount: 'high' }, 'glossy')).toEqual({ for: 'glossy', amount: 'high' });
+    expect(sharpenFor({ for: 'screen', amount: 'low' }, 'off')).toBeUndefined();
+  });
+});
+
+describe('the watermark in the export form', () => {
+  const typed = { ...DEFAULT_WATERMARK, enabled: true, text: '© Ada', size: 8, place: 'top' as const };
+
+  it('names the nine places row by row', () => {
+    expect(WATERMARK_PLACES.map((place) => WATERMARK_PLACE_WORDS[place])).toEqual([
+      'Top left',
+      'Top',
+      'Top right',
+      'Left',
+      'Centre',
+      'Right',
+      'Bottom left',
+      'Bottom',
+      'Bottom right',
+    ]);
+  });
+
+  it('says to type the text only when the box is ticked and nothing is typed', () => {
+    expect(watermarkNote(undefined)).toBeNull();
+    expect(watermarkNote(DEFAULT_WATERMARK)).toBeNull();
+    expect(watermarkNote({ ...DEFAULT_WATERMARK, enabled: true })).toBe('Type the text to add.');
+    expect(watermarkNote({ ...DEFAULT_WATERMARK, enabled: true, text: '   ' })).toBe('Type the text to add.');
+    expect(watermarkNote(typed)).toBeNull();
+  });
+
+  it('keeps the text for the defaults, turned off, with the other choices reset', () => {
+    expect(keptWatermark(typed)).toEqual({ ...DEFAULT_WATERMARK, text: '© Ada' });
+    expect(keptWatermark({ ...DEFAULT_WATERMARK, enabled: true })).toBeUndefined();
+    expect(keptWatermark(undefined)).toBeUndefined();
+  });
+
+  it('compares its choices without the text', () => {
+    expect(watermarkChoicesKey(undefined)).toBeNull();
+    expect(watermarkChoicesKey({ ...DEFAULT_WATERMARK, text: 'kept' })).toBeNull();
+    expect(watermarkChoicesKey(typed)).not.toBeNull();
+    expect(watermarkChoicesKey(typed)).toBe(watermarkChoicesKey({ ...typed, text: 'other' }));
+    expect(watermarkChoicesKey({ ...DEFAULT_WATERMARK, margin: 5 })).not.toBeNull();
+  });
+
+  it('puts a watermark that cannot be used in the Watermark tab, and only when it is the problem said', () => {
+    const tooLong = { ...DEFAULT_EXPORT_SETTINGS, watermark: { ...typed, text: 'x'.repeat(201) } };
+    expect(problemGroup(tooLong)).toBe('watermark');
+    const tooLarge = { ...DEFAULT_EXPORT_SETTINGS, watermark: { ...typed, size: 40 } };
+    expect(problemGroup(tooLarge)).toBe('watermark');
+    // Off, or with no text, it adds nothing and stops nothing.
+    expect(problemGroup({ ...DEFAULT_EXPORT_SETTINGS, watermark: { ...typed, enabled: false, size: 40 } })).toBe('file');
+    // A colour space the file cannot hold is said first, in File.
+    const both = { ...tooLarge, format: 'jpeg' as const, colorSpace: 'rec2020' as const };
+    expect(problemGroup(both)).toBe('file');
+  });
+});
+
+describe('the preview’s gamut warning', () => {
+  it('marks the colours outside the space chosen, and none for Rec. 2020', () => {
+    expect(gamutWarningTarget({ format: 'jpeg' })).toBe('srgb');
+    expect(gamutWarningTarget({ format: 'png', colorSpace: 'display-p3' })).toBe('display-p3');
+    expect(gamutWarningTarget({ format: 'tiff', colorSpace: 'rec2020' })).toBeNull();
+    expect(gamutWarningTarget({ format: 'hdr-png', colorSpace: 'rec2020' })).toBeNull();
+    expect(gamutWarningTarget({ format: 'hdr-jpeg', colorSpace: 'srgb' })).toBe('srgb');
+  });
+
+  it('is named for that space', () => {
+    expect(gamutWarningLabel({ format: 'jpeg', colorSpace: 'srgb' })).toBe('Show colours outside sRGB');
+    expect(gamutWarningLabel({ format: 'jpeg', colorSpace: 'display-p3' })).toBe('Show colours outside Display P3');
+    expect(gamutWarningLabel({ format: 'png', colorSpace: 'rec2020' })).toBe('Show colours outside Rec. 2020');
+    expect(gamutWarningLabel({ format: 'hdr-png' })).toBe('Show colours outside Rec. 2020');
+    expect(gamutWarningWords('srgb')).toBe('Colours outside sRGB are shown in grey.');
+  });
+
+  it('says why it cannot be shown for Rec. 2020 and on the 8-bit fallback', () => {
+    expect(gamutWarningUnavailable({ format: 'jpeg', colorSpace: 'display-p3' }, false)).toBeNull();
+    expect(gamutWarningUnavailable({ format: 'png', colorSpace: 'rec2020' }, false)).toBe('Rec. 2020 holds every colour the editor works in.');
+    expect(gamutWarningUnavailable({ format: 'hdr-png' }, false)).toBe('Rec. 2020 holds every colour the editor works in.');
+    expect(gamutWarningUnavailable({ format: 'jpeg' }, true)).toMatch(/^Not available: this GPU cannot render in floating point/);
+  });
+});
+
+describe('the preview’s size', () => {
+  it('asks for the fixed size in Fit, and for the stage in device pixels at 100 %, never more than the fixed size', () => {
+    expect(previewLongEdge('fit', 400, 1200)).toBe(1200);
+    expect(previewLongEdge('actual', null, 1200)).toBe(1200);
+    expect(previewLongEdge('actual', 0, 1200)).toBe(1200);
+    expect(previewLongEdge('actual', 801, 1200)).toBe(816);
+    expect(previewLongEdge('actual', 800, 1200)).toBe(800);
+    expect(previewLongEdge('actual', 2400, 1200)).toBe(1200);
   });
 });

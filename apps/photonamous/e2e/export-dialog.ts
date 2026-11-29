@@ -26,7 +26,7 @@ export async function startExport(page: Page): Promise<void> {
 }
 
 /** The Export dialog's tabs: its choices, a section at a time. */
-export type ExportTab = 'File' | 'Size' | 'Border' | 'Details' | 'Save to';
+export type ExportTab = 'File' | 'Size' | 'Border' | 'Watermark' | 'Details' | 'Save to';
 
 /** Shows one of the dialog's tabs; the controls of the others are not there to be used until theirs is shown. */
 export async function exportTab(page: Page, tab: ExportTab): Promise<void> {

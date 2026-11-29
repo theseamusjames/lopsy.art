@@ -178,6 +178,29 @@ test('every view, as a user reaches it', async ({ page }) => {
     await exportTab(page, 'Save to');
     await expect(page.getByRole('textbox', { name: 'File names' })).toBeVisible({ timeout: 15_000 });
   });
+  // Sharpening, in Size: what it is for, and how much.
+  await step(page, 'export dialog, sharpening', async () => {
+    await exportTab(page, 'Size');
+    await page.getByRole('radiogroup', { name: 'Sharpen for' }).getByRole('radio', { name: 'Matte paper' }).check();
+    await expect(page.getByRole('radiogroup', { name: 'Amount' }).getByRole('radio', { name: 'Standard' })).toBeChecked({ timeout: 15_000 });
+  });
+  // The watermark, ticked and typed: its text, typeface, sliders, colour and the nine places.
+  await step(page, 'export dialog, a watermark', async () => {
+    await exportTab(page, 'Watermark');
+    await page.getByRole('checkbox', { name: 'Add a watermark' }).check();
+    await expect(page.getByText('Type the text to add.')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('textbox', { name: 'Watermark text' }).fill('© Photonamous');
+    await expect(page.getByRole('radiogroup', { name: 'Position' }).getByRole('radio', { name: 'Bottom right' })).toHaveAttribute('aria-checked', 'true');
+  });
+  // The preview's bar with both toggles pressed: at 100 %, and the gamut warning (where this GPU can show it).
+  await step(page, 'export dialog, the preview at 100 % with the gamut warning', async () => {
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Show at 100 %' }).click();
+    await dialog.getByRole('button', { name: /^Show colours outside/ }).focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByRole('button', { name: 'Show at 100 %' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('export-preview-image')).toHaveAttribute('data-view', 'actual', { timeout: 60_000 });
+  });
   // Choices that cannot be exported (a border too wide for the fixed size): said in the tab that fixes them, which is marked, and by the button.
   await step(page, 'export dialog, choices that cannot be exported', async () => {
     await exportTab(page, 'Border');
