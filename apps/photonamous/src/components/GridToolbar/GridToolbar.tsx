@@ -1,15 +1,16 @@
 import { useMemo } from 'react';
-import { ClipboardCopy, ClipboardPaste, CopyPlus, Info, Layers, Paintbrush, RotateCcw, Trash2 } from 'lucide-react';
+import { CopyPlus, Info, Layers, Paintbrush, Trash2 } from 'lucide-react';
 import type { AssetId } from '@lopsy/photos-core/library/types';
 import { useUi } from '../../app/store';
-import { newVersion, openFocusedInLopsy, reportFocusedLopsyRefusal, resetEdits, runCommand } from '../../app/commands';
+import { newVersion, openFocusedInLopsy, reportFocusedLopsyRefusal } from '../../app/commands';
 import { useLopsyRefusal } from '../../app/hooks';
-import { PresetMenu } from '../PresetMenu/PresetMenu';
+import { GridEdits } from '../GridEdits/GridEdits';
 import { itemAssets } from '../../library/items';
 import { plural } from '../../import/import-summary';
 import { MoreMenu } from '../MoreMenu/MoreMenu';
 import { formatChord, SHORTCUTS, type CommandId } from '../../shortcuts/registry';
 import { isMac } from '../../app/hooks';
+import { useIsMobile } from '../../app/mobile';
 import { Button } from '../Button/Button';
 import { IconButton } from '../IconButton/IconButton';
 import { useCollectionTitle } from './collection-title';
@@ -27,9 +28,11 @@ export function GridToolbar({ orderedIds }: GridToolbarProps) {
   const selected = useUi((s) => s.selection.ids.size);
   const focus = useUi((s) => s.selection.focus);
   const single = selected === 1 || (selected === 0 && focus !== null);
-  const copied = useUi((s) => s.copiedEdits);
   const infoOpen = useUi((s) => s.infoOpen);
   const toggleInfo = useUi((s) => s.toggleInfo);
+  // On a phone the details are a drawer over the library, which this button opens.
+  const isMobile = useIsMobile();
+  const isDetailsDrawerOpen = useUi((s) => s.mobilePanel === 'details');
   const askDelete = useUi((s) => s.askDelete);
   const lopsyRefusal = useLopsyRefusal();
 
@@ -56,46 +59,30 @@ export function GridToolbar({ orderedIds }: GridToolbarProps) {
       </div>
 
       <div className={styles.controls}>
-        <span className={styles.views} role="group" aria-label="Edits">
-          <Button
-            size="sm"
-            variant="ghost"
-            title={`Copy edits from this photo (${keyOf('copy-edits')})`}
-            disabled={!single}
-            onClick={() => runCommand('copy-edits', orderedIds)}
-          >
-            <ClipboardCopy size={14} />
-            Copy edits
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            title={copied ? `Paste edits from ${copied.sourceName} (${keyOf('paste-edits')})` : 'Paste edits: copy them from a photo first'}
-            disabled={!copied || (selected === 0 && !single)}
-            onClick={() => runCommand('paste-edits', orderedIds)}
-          >
-            <ClipboardPaste size={14} />
-            Paste
-          </Button>
-          <PresetMenu disabled={selected === 0 && !single} />
-          <Button
-            size="sm"
-            variant="ghost"
-            title={selected === 0 && !single ? 'Reset to the original: select photos first' : 'Take the selected photos back to the original, every edit off'}
-            disabled={selected === 0 && !single}
-            onClick={resetEdits}
-          >
-            <RotateCcw size={14} />
-            Reset
-          </Button>
-        </span>
+        {/* On a phone the edits are a bar of their own over the foot of the photos (LibraryScreen). */}
+        {!isMobile && <GridEdits orderedIds={orderedIds} />}
         <span className={`${styles.views} ${styles.end}`}>
-          <IconButton
-            label={`Details (${keyOf('toggle-info')})`}
-            icon={<Info size={16} />}
-            pressed={infoOpen}
-            onClick={toggleInfo}
-          />
+          {isMobile ? (
+            <IconButton
+              label="Details"
+              icon={<Info size={16} />}
+              active={isDetailsDrawerOpen}
+              aria-haspopup="dialog"
+              aria-expanded={isDetailsDrawerOpen}
+              onClick={(e) => {
+                // Safari does not focus a button it clicks: the drawer gives focus back here when it closes.
+                e.currentTarget.focus();
+                useUi.getState().setMobilePanel('details');
+              }}
+            />
+          ) : (
+            <IconButton
+              label={`Details (${keyOf('toggle-info')})`}
+              icon={<Info size={16} />}
+              pressed={infoOpen}
+              onClick={toggleInfo}
+            />
+          )}
           <MoreMenu
             items={[
               {

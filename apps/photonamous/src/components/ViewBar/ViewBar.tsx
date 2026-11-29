@@ -31,7 +31,7 @@ export function ViewBar({ orderedIds, picked = [] }: ViewBarProps) {
   const narrowing = mode === 'compare' && picked.length >= 2;
 
   return (
-    <div className={styles.bar}>
+    <div className={styles.bar} data-view-bar={mode}>
       <div className={styles.start}>
         {mode === 'grid' && (
           <label className={styles.size}>

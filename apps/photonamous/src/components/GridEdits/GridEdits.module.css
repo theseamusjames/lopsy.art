@@ -1,0 +1,28 @@
+.edits {
+  display: flex;
+  align-items: center;
+  /* A group wider than a narrow window goes on to a second line rather than off the edge. */
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+/* A phone's bar over the foot of the photos: one line, the four sharing its width, each a finger tall. */
+.foot {
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 0 var(--space-1);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.foot > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.foot button {
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding-inline: var(--space-1);
+  white-space: nowrap;
+}

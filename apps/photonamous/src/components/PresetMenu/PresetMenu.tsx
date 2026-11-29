@@ -12,10 +12,12 @@ const MENU_WIDTH = 220;
 
 interface PresetMenuProps {
   disabled: boolean;
+  /** The menu opens above its button, not under it: for a button at the foot of the screen. */
+  opensUp?: boolean;
 }
 
 /** Applies one of the library's edit presets to the selected photos. They are made, renamed and deleted in the Edit view. */
-export function PresetMenu({ disabled }: PresetMenuProps) {
+export function PresetMenu({ disabled, opensUp = false }: PresetMenuProps) {
   const [open, setOpen] = useState(false);
   const presets = usePresets();
   const close = useCallback(() => setOpen(false), []);
@@ -58,7 +60,7 @@ export function PresetMenu({ disabled }: PresetMenuProps) {
         Presets
       </Button>
       {open && (
-        <div ref={menuRef} id={`${id}-menu`} className={styles.menu} data-side={side} role="menu" aria-label="Presets" tabIndex={-1} onKeyDown={onMenuKeyDown}>
+        <div ref={menuRef} id={`${id}-menu`} className={styles.menu} data-side={side} data-opens={opensUp ? 'up' : undefined} role="menu" aria-label="Presets" tabIndex={-1} onKeyDown={onMenuKeyDown}>
           {presets.length === 0 ? (
             <button type="button" role="menuitem" aria-disabled="true" tabIndex={-1} className={`${styles.item} ${styles.none}`}>
               No presets. Save one from the Edit view.

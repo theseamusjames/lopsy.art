@@ -1,0 +1,69 @@
+/* Along the bottom of the screen: its buttons share the width, each a finger tall. */
+.menu {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+  background: var(--color-bg-secondary);
+  border-top: 1px solid var(--color-border);
+}
+
+.button {
+  display: inline-flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  cursor: pointer;
+}
+
+.text {
+  font-size: var(--font-size-sm);
+  line-height: 1;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+/* Its drawer is open. */
+.button[aria-expanded='true']:not(:disabled),
+.button[aria-expanded='true']:hover:not(:disabled) {
+  background: var(--color-accent-subtle);
+  color: var(--ph-accent-text);
+}
+
+.button:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: -2px;
+}
+
+/* A phone on its side: a rail at the right edge, so the photo keeps the screen's height. */
+@media (max-height: 500px) and (min-width: 560px) {
+  .menu {
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: var(--space-1);
+    border-top: none;
+    border-left: 1px solid var(--color-border);
+  }
+
+  .button {
+    flex: 0 0 44px;
+    width: 48px;
+  }
+}

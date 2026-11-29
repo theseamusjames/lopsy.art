@@ -109,6 +109,7 @@ export function SingleView({ orderedIds, cull = false }: SingleViewProps) {
               itemId={focus}
               zoom={zoom}
               onZoom={(point) => setZoomed(point ? { id: focus, point } : null)}
+              isAlone
             />
             {asset.setAside && <span className={styles.asideTag}>Dropped</span>}
           </>

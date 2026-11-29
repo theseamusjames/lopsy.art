@@ -69,3 +69,10 @@
   right: auto;
   left: 0;
 }
+
+/* Above its button, for one at the foot of the screen; no taller than the room there. */
+.menu[data-opens='up'] {
+  top: auto;
+  bottom: calc(100% + var(--space-1));
+  max-height: min(360px, 60vh);
+}

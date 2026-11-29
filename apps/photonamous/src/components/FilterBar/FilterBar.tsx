@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, BookmarkPlus, ChevronDown, ListFilter, Search, X } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, BookmarkPlus, ChevronDown, ListFilter, Menu, Search, X } from 'lucide-react';
 import type { LabelChoice, SearchRule } from '@lopsy/photos-core/search/rules';
 import { writeSavedSearches } from '@lopsy/photos-core/search/rules';
 import { useFindResult, useSavedSearches, useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
+import { useIsMobile } from '../../app/mobile';
 import { hasFacets, NO_FACETS, newSavedSearchId, ruleForSaving, toggleValue, type FacetFilter } from '../../library/finding';
 import { SORT_DESCENDING, SORT_LABELS, sortDirectionLabel, type SortKey } from '../../library/asset-query';
 import { Button } from '../Button/Button';
@@ -82,6 +83,9 @@ export function FilterBar() {
   const text = useUi((s) => s.text);
   const setText = useUi((s) => s.setText);
   const [open, setOpen] = useState<FacetName | 'all' | null>(null);
+  // A phone's bar is one line: the filters are always the one button, the field is short, and Save search is not there.
+  const isMobile = useIsMobile();
+  const isPlacesOpen = useUi((s) => s.mobilePanel === 'places');
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const anchors = useRef(new Map<FacetName | 'all', HTMLDivElement>());
@@ -252,6 +256,8 @@ export function FilterBar() {
     </Button>
   );
 
+  const isAsOneButton = isNarrow || isMobile;
+
   return (
     <div ref={bar} className={styles.bar} role="group" aria-label="Filters">
       {/* Never seen or reached: the filters' buttons as they would be in the row, for their width. */}
@@ -275,11 +281,26 @@ export function FilterBar() {
           )}
         </div>
       </div>
+      {/* On a phone the sidebar's lists are a drawer, opened from here. */}
+      {isMobile && (
+        <IconButton
+          label="Library"
+          icon={<Menu size={18} />}
+          active={isPlacesOpen}
+          aria-haspopup="dialog"
+          aria-expanded={isPlacesOpen}
+          onClick={(e) => {
+            // Safari does not focus a button it clicks: the drawer gives focus back here when it closes.
+            e.currentTarget.focus();
+            useUi.getState().setMobilePanel('places');
+          }}
+        />
+      )}
       <label ref={searchField} className={styles.search}>
         <Search size={14} />
         <input
           type="search"
-          placeholder="Find by name, title, keyword"
+          placeholder={isMobile ? 'Find photos' : 'Find by name, title, keyword'}
           aria-label="Find photos"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -292,7 +313,7 @@ export function FilterBar() {
           }}
         />
       </label>
-      {isNarrow && (
+      {isAsOneButton && (
         <div
           className={styles.anchor}
           ref={(el) => {
@@ -330,7 +351,7 @@ export function FilterBar() {
           )}
         </div>
       )}
-      {!isNarrow && FACETS.map((name) => {
+      {!isAsOneButton && FACETS.map((name) => {
         const active = summary(facets, name);
         return (
           <div
@@ -361,7 +382,7 @@ export function FilterBar() {
           </div>
         );
       })}
-      {!isNarrow && hasFacets(facets) && clear(false)}
+      {!isAsOneButton && hasFacets(facets) && clear(false)}
       {/* The order and Save search keep to the right end, on their own line when the row is too narrow for both. */}
       <span ref={endGroup} className={styles.end}>
         <label className={styles.sort}>
@@ -387,7 +408,7 @@ export function FilterBar() {
           icon={sort.descending ? <ArrowDownWideNarrow size={14} /> : <ArrowUpNarrowWide size={14} />}
           onClick={() => setSort({ ...sort, descending: !sort.descending })}
         />
-        {naming ? (
+        {isMobile ? null : naming ? (
           <span className={styles.naming}>
             <input
               className={styles.input}

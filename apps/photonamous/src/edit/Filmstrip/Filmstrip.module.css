@@ -68,3 +68,25 @@
   outline: 2px solid var(--ph-focus-ring);
   outline-offset: 2px;
 }
+
+/* A phone (app/mobile.ts has the query): the strip is in a drawer, which has the edge. */
+@media (max-width: 760px), (max-height: 500px) {
+  .filmstrip {
+    border-top: none;
+  }
+}
+
+/* A phone on its side: the drawer is a column beside the photo, and the photos fill it in rows. */
+@media (max-height: 500px) and (min-width: 560px) {
+  .filmstrip {
+    height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .list {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    height: auto;
+  }
+}

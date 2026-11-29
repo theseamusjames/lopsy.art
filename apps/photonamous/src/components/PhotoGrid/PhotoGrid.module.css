@@ -28,3 +28,11 @@
 .menuHost {
   display: contents;
 }
+
+/* A phone (app/mobile.ts has the query): two bars are pinned over the foot of the grid (the edits, 45 px, and the size, 48 px), so the last row scrolls clear of them. */
+@media (max-width: 760px), (max-height: 500px) {
+  .scroller {
+    padding-bottom: calc(94px + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: calc(94px + env(safe-area-inset-bottom, 0px));
+  }
+}

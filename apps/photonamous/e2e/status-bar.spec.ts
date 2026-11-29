@@ -80,14 +80,17 @@ test('the Edit view: the photo size and the working size, then full size', async
   await expect(page.getByTestId('status-shown')).toHaveText('1 photo', { timeout: 15_000 });
 });
 
-test('at 800 px wide and at phone width the bar stays one line, under everything', async ({ page }) => {
+test('at 800 px wide the bar stays one line, under everything; a phone has no status bar', async ({ page }) => {
   await openLibraryWith(page, [{ name: 'one.jpg', width: 800, height: 600 }]);
-  for (const width of [800, 375]) {
-    await page.setViewportSize({ width, height: 700 });
-    const box = await bar(page).boundingBox();
-    expect(box?.height).toBe(24);
-    expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(700);
-    // The page does not scroll sideways because of it.
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  }
+  await page.setViewportSize({ width: 800, height: 700 });
+  const box = await bar(page).boundingBox();
+  expect(box?.height).toBe(24);
+  expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(700);
+  // The page does not scroll sideways because of it.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(800);
+
+  // At phone width (the mobile layout, src/app/mobile.ts) the foot of the screen is the gallery's size bar.
+  await page.setViewportSize({ width: 375, height: 700 });
+  await expect(bar(page)).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });

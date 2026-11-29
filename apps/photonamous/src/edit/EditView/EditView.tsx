@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react';
-import { ArrowLeft, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2, X } from 'lucide-react';
+import { ArrowLeft, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2, X } from 'lucide-react';
 import { DEFAULT_RECIPE, recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, HistoryStep, Json, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
 import {
@@ -62,6 +62,11 @@ import { MaskPanel } from '../MaskPanel/MaskPanel';
 import { EditToolbar, type EditTool, type EditToolbarAction } from '../EditToolbar/EditToolbar';
 import { useOpenSections } from '../open-sections';
 import type { SectionHide } from '../EditSection/EditSection';
+import { CardDots } from '../CardDots/CardDots';
+import { EditMobileMenu, type EditMobileMenuItem } from '../EditMobileMenu/EditMobileMenu';
+import { Drawer } from '@lopsy/ui/Drawer';
+import { isMobileNow, useIsMobile, useIsMobileLandscape } from '../../app/mobile';
+import { span } from '../../components/Preview/preview-zoom';
 import { AreaHandles } from '../AreaHandles/AreaHandles';
 import { areaLabel } from '../area-edit';
 import { newId } from '@lopsy/photos-core/library/ids';
@@ -530,6 +535,8 @@ export function EditView({
         return;
       }
       if (shortcut === 'help') {
+        // A phone has no shortcut list.
+        if (isMobileNow()) return;
         e.preventDefault();
         setIsHelpOpen(true);
         return;
@@ -643,9 +650,33 @@ export function EditView({
   // ---- masks (areas in the recipe) -------------------------------------
 
   /** The panel open beside the toolbar: the edit controls, the masks, or none (the photo has the room). */
-  const [openPanel, setOpenPanel] = useState<'edit' | 'mask' | null>('edit');
+  // On a phone the panels are drawers under the photo, and none is open until one is asked for.
+  const [openPanel, setOpenPanel] = useState<'edit' | 'mask' | null>(() => (isMobileNow() ? null : 'edit'));
   const isAreasOpen = openPanel === 'mask';
-  const sections = useOpenSections();
+  /**
+   * On a phone (app/mobile.ts) the left column, the panels and the
+   * filmstrip are drawers opened from a menu along the bottom, one at a
+   * time. Edit and Mask are the panels above (`openPanel`); the other two
+   * are kept in `mobileExtra`, and a panel that opens takes their place.
+   */
+  const isMobile = useIsMobile();
+  // A phone on its side has the drawer beside the photo, not under it (EditView.module.css).
+  const isMobileLandscape = useIsMobileLandscape();
+  // Which sections are open: on a wide window one at a time, kept on the device. On a phone they are cards side by side,
+  // so each starts open and folds by itself, for this visit only.
+  const storedSections = useOpenSections();
+  const [foldedCards, setFoldedCards] = useState<ReadonlySet<string>>(NO_SECTIONS);
+  const sections = isMobile
+    ? {
+        isOpen: (id: string) => !foldedCards.has(id),
+        toggle: (id: string) =>
+          setFoldedCards((prev) => {
+            const next = new Set(prev);
+            if (!next.delete(id)) next.add(id);
+            return next;
+          }),
+      }
+    : storedSections;
   const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   // Focus for the Mask panel once it has rendered: a new mask's heading, or (null) its first way to add one.
@@ -707,12 +738,36 @@ export function EditView({
   const toggleAreas = () => {
     const isOpening = !isAreasOpen;
     setOpenPanel(isOpening ? 'mask' : null);
-    if (isOpening) setAreaFocus({ id: null });
+    if (!isOpening) return;
+    // On a phone what folds starts open: with no mask chosen, the first one is, so its sliders are there.
+    const first = isMobile && shownAreas.every((a) => a.id !== selectedAreaId) ? shownAreas[0] : undefined;
+    if (first) setSelectedAreaId(first.id);
+    setAreaFocus({ id: first ? first.id : null });
   };
   /** A toolbar button: its panel opens in place of the one that was open, or closes if it was the open one. */
   const selectTool = (id: string) => {
     if (id === 'mask') toggleAreas();
     else setOpenPanel((open) => (open === 'edit' ? null : 'edit'));
+  };
+
+  // ---- a phone's drawers --------------------------------------------
+
+  const [mobileExtra, setMobileExtra] = useState<'sections' | 'filmstrip' | null>(null);
+  const mobileDrawer = isMobile ? openPanel ?? mobileExtra : null;
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const sectionCardsRef = useRef<HTMLDivElement>(null);
+  const closeMobileDrawer = () => {
+    setOpenPanel(null);
+    setMobileExtra(null);
+  };
+  const selectMobileItem = (id: string) => {
+    if (id === 'edit' || id === 'mask') {
+      setMobileExtra(null);
+      selectTool(id);
+    } else if (id === 'sections' || id === 'filmstrip') {
+      setOpenPanel(null);
+      setMobileExtra((open) => (open === id && openPanel === null ? null : id));
+    }
   };
 
   toolShortcuts.current = (shortcut) => {
@@ -771,14 +826,41 @@ export function EditView({
 
   const panPointer = useRef<{ id: number; x: number; y: number } | null>(null);
 
+  // Fingers on the photo: one drags it, as a mouse does; two pinch it, closer or further about the place between them.
+  const stageFingers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ readonly distance: number; readonly middle: { readonly x: number; readonly y: number } } | null>(null);
+  const fingerSpan = () => {
+    const [first, second] = [...stageFingers.current.values()];
+    return first && second ? span(first, second) : null;
+  };
+
   const handleStagePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !engine || e.target !== canvasRef.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    panPointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    stageFingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const between = fingerSpan();
+    if (between) {
+      // A second finger: the drag becomes a pinch.
+      pinch.current = { distance: Math.max(1, between.distance), middle: between.middle };
+      panPointer.current = null;
+    } else {
+      panPointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    }
     engine.setViewGesture(true);
   };
 
   const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (stageFingers.current.has(e.pointerId)) stageFingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const was = pinch.current;
+    const between = was ? fingerSpan() : null;
+    if (was && between && engine) {
+      // The place between the fingers moves with them, and the photo grows or shrinks about it.
+      const rect = e.currentTarget.getBoundingClientRect();
+      engine.panBy(between.middle.x - was.middle.x, between.middle.y - was.middle.y);
+      engine.setZoom((engine.getView().zoom * between.distance) / was.distance, { x: between.middle.x - rect.left, y: between.middle.y - rect.top });
+      pinch.current = { distance: Math.max(1, between.distance), middle: between.middle };
+      return;
+    }
     const p = panPointer.current;
     if (!p || p.id !== e.pointerId || !engine) {
       pixel.onPointerMove(e.clientX, e.clientY);
@@ -810,6 +892,15 @@ export function EditView({
   }, photoKey);
 
   const handleStagePointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    const wasDown = stageFingers.current.delete(e.pointerId);
+    if (pinch.current && wasDown) {
+      // One finger of a pinch lifts: the other carries on as a drag from where it is.
+      pinch.current = null;
+      const [rest] = [...stageFingers.current.entries()];
+      panPointer.current = rest ? { id: rest[0], x: rest[1].x, y: rest[1].y } : null;
+      if (!rest) engine?.setViewGesture(false);
+      return;
+    }
     if (panPointer.current?.id !== e.pointerId) return;
     panPointer.current = null;
     engine?.setViewGesture(false);
@@ -932,6 +1023,16 @@ export function EditView({
       ]
     : [];
 
+  // A phone's menu along the bottom: the left column's sections, the two panels, and the filmstrip. Edit in Lopsy is not there: Lopsy is not made for a phone.
+  const sectionTitles = leftSections.map((section) => section.title);
+  const sectionsLabel = sectionTitles.length > 1 ? `${sectionTitles.slice(0, -1).join(', ')} and ${sectionTitles[sectionTitles.length - 1]}` : sectionTitles[0] ?? '';
+  const mobileItems: EditMobileMenuItem[] = [
+    ...(leftSections.length > 0 ? [{ id: 'sections', label: sectionsLabel, icon: <MenuIcon size={20} aria-hidden /> }] : []),
+    { id: 'edit', label: 'Edit', text: 'Edit', icon: <SlidersHorizontal size={18} aria-hidden /> },
+    { id: 'mask', label: 'Mask', text: 'Mask', icon: <Spline size={18} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
+    ...(filmstrip ? [{ id: 'filmstrip', label: 'Filmstrip', icon: <Images size={20} aria-hidden /> }] : []),
+  ];
+
   const isAllDefault = recipeHash(beforeRecipe(savedRecipe)) === recipeHash(savedRecipe);
   // The zoom against the full image, whatever size the working image is.
   const workingScale = engine?.workingScale() ?? 1;
@@ -1017,6 +1118,173 @@ export function EditView({
   // Alone on the page its bar of tools is the page's header; under the app's header it is a named section, so there is one banner.
   const Bar = isUnderAppHeader ? 'section' : 'header';
 
+  // The panel that is open: beside the toolbar on a wide window, in a drawer on a phone.
+  const editPanel = openPanel !== null && (
+    <div ref={panelRef} className={styles.panel} data-testid="edit-panel" data-panel={openPanel}>
+      {/* The histogram and the profile: one card of a phone's drawer; on a wider window, the first two things in the column. */}
+      <div className={styles.lead} data-card-name={openPanel === 'edit' && photoInfo ? 'Histogram and profile' : 'Histogram'}>
+        <Histogram bins={histogram?.bins ?? null} hdrWhiteBin={histogram?.hdrWhiteBin ?? null} />
+        {openPanel === 'edit' && photoInfo && (
+          <ProfileMenu
+            profiles={photoInfo.profiles}
+            profileId={shownRecipe.profile.id}
+            isDisabled={!canEdit || isBefore}
+            onSelect={handleProfile}
+            note={photoInfo.colorNote}
+          />
+        )}
+      </div>
+      {isAreasOpen && (
+        <MaskPanel
+          recipe={shownRecipe}
+          selectedId={selectedAreaId}
+          isDisabled={!canEdit || isBefore || isCropping}
+          onAdd={handleAddArea}
+          onDuplicate={handleDuplicateArea}
+          onSelect={setSelectedAreaId}
+          onRename={(id, name) => commit({ [`areas.${id}.name`]: name }, 'Rename mask')}
+          onInvert={(id, isInverted) => {
+            commit({ [`areas.${id}.invert`]: isInverted }, `${labelOfArea(id)} ${isInverted ? 'inverted' : 'not inverted'}`);
+            // Inverting changes what the mask covers: the selected one shows for a moment, as after a change of shape.
+            if (id === selectedArea?.id) flashMask();
+          }}
+          onDelete={(id) => {
+            commit(removeArea(id), `Delete ${labelOfArea(id)}`);
+            if (selectedAreaId === id) setSelectedAreaId(null);
+          }}
+          onChange={(control, value) => {
+            endMaskFlash();
+            handleSliderChange(control, value);
+          }}
+          onCommit={handleSliderCommit}
+          onDraftChanges={(changes) => {
+            endMaskFlash();
+            setDraft(changes);
+          }}
+          onCommitChanges={commit}
+          hiddenIds={hiddenMasks}
+          onToggleHidden={(id) =>
+            setHiddenMasks((prev) => {
+              const next = new Set(prev);
+              if (!next.delete(id)) next.add(id);
+              return next;
+            })
+          }
+          isHideDisabled={!canEdit || isBefore}
+          shapeFrame={areaFrame && docSize ? { frame: areaFrame, doc: docSize } : null}
+          onShapeChange={draftShape}
+          onShapeCommit={commitShape}
+        />
+      )}
+      {openPanel === 'edit' && (
+      <>
+      {FRAMING_GROUP && (
+        <ControlGroup
+          group={FRAMING_GROUP}
+          isOpen={sections.isOpen(FRAMING_GROUP.id)}
+          onToggle={() => sections.toggle(FRAMING_GROUP?.id ?? 'framing')}
+          recipe={shownRecipe}
+          isDisabled={!canEdit || isBefore || isCropping}
+          onChange={handleSliderChange}
+          onCommit={handleSliderCommit}
+          onReset={handleGroupReset}
+          onAuto={() => setIsLevelling((v) => !v)}
+          autoLabel={isLevelling ? 'Cancel' : 'Level'}
+          autoTitle="Draw along something in the photo that should be level; the Angle slider straightens by keyboard"
+        />
+      )}
+      {GROUPS.map((group) => (
+        <Fragment key={group.id}>
+        <ControlGroup
+          group={group}
+          isOpen={sections.isOpen(group.id)}
+          onToggle={() => sections.toggle(group.id)}
+          hide={hideOf(group.id)}
+          recipe={shownRecipe}
+          isDisabled={!canEdit || isBefore || hidden.has(group.id) || (group.id === 'whiteBalance' && isWhiteBalancePending)}
+          {...(group.id === 'whiteBalance' && canEdit && isWhiteBalancePending ? { note: 'Reading the camera’s white balance…' } : {})}
+          onChange={handleSliderChange}
+          onCommit={group.id === 'whiteBalance' ? handleWhiteBalanceCommit : handleSliderCommit}
+          onReset={handleGroupReset}
+          {...(group.id === 'tone'
+            ? {
+                onAuto: () => void handleAutoTone(),
+                autoTitle: canEdit ? 'Set the tone controls from the histogram' : 'Auto is ready once the photo has loaded',
+              }
+            : {})}
+          {...(group.id === 'whiteBalance' && temperatureDisplays ? { displays: temperatureDisplays } : {})}
+        >
+          {group.id === 'whiteBalance' && (
+            <WhiteBalanceMenu
+              recipe={shownRecipe}
+              auto={autoWhiteBalance}
+              presets={whiteBalancePresets}
+              isDisabled={!canEdit || isBefore || isWhiteBalancePending || hidden.has('whiteBalance')}
+              onCommit={commit}
+              isPicking={isPickingWb}
+              onTogglePicker={() => setIsPickingWb((v) => !v)}
+            />
+          )}
+        </ControlGroup>
+        {group.id === 'tone' && (
+          <CurvesGroup
+            isOpen={sections.isOpen('curves')}
+            onToggle={() => sections.toggle('curves')}
+            hide={hideOf('curves')}
+            recipe={shownRecipe}
+            isDisabled={!canEdit || isBefore || hidden.has('curves')}
+            onDraft={setDraft}
+            onCommit={commit}
+          />
+        )}
+        {group.id === 'color' && (
+          <>
+            <TabbedGroup
+              title="Color by hue"
+              isOpen={sections.isOpen('colorByHue')}
+              onToggle={() => sections.toggle('colorByHue')}
+              hide={hideOf('colorByHue')}
+              tabs={COLOR_BY_HUE_TABS}
+              recipe={shownRecipe}
+              isDisabled={!canEdit || isBefore || hidden.has('colorByHue')}
+              onChange={handleSliderChange}
+              onCommit={handleSliderCommit}
+              onReset={commit}
+            />
+            <TabbedGroup
+              title="Color Grading"
+              isOpen={sections.isOpen('colorGrading')}
+              onToggle={() => sections.toggle('colorGrading')}
+              tabs={COLOR_GRADING_TABS}
+              sharedControls={COLOR_GRADING_SHARED}
+              hide={hideOf('colorGrading')}
+              recipe={shownRecipe}
+              isDisabled={!canEdit || isBefore || hidden.has('colorGrading')}
+              onChange={handleSliderChange}
+              onCommit={handleSliderCommit}
+              onReset={commit}
+              onFieldChange={setDraft}
+              onFieldCommit={commit}
+            />
+          </>
+        )}
+        </Fragment>
+      ))}
+      <div className={styles.panelFooter} data-card-name="Reset all">
+        <button
+          type="button"
+          className={styles.toolButton}
+          disabled={!canEdit || isBefore || isAllDefault}
+          onClick={() => onSetRecipe(beforeRecipe(savedRecipe), 'Reset all edits')}
+        >
+          Reset all
+        </button>
+      </div>
+      </>
+      )}
+    </div>
+    );
+
   return (
     <div className={styles.editView} data-testid="edit-view" data-status={status.kind}>
       <Bar className={styles.toolbar} aria-label={isUnderAppHeader ? 'Photo and tools' : undefined}>
@@ -1024,7 +1292,7 @@ export function EditView({
           <ArrowLeft size={16} aria-hidden />
           <span>{closeLabel}</span>
         </button>
-        {leftSections.length > 0 && (
+        {leftSections.length > 0 && !isMobile && (
           <button
             type="button"
             className={styles.iconButton}
@@ -1144,7 +1412,7 @@ export function EditView({
         )}
       </Bar>
       <div className={styles.body}>
-        <LeftColumn sections={leftSections} isOpen={isLeftOpen} onOpen={() => setIsLeftOpen(true)} />
+        {!isMobile && <LeftColumn sections={leftSections} isOpen={isLeftOpen} onOpen={() => setIsLeftOpen(true)} />}
         <main className={styles.main}>
           <div
             ref={stageRef}
@@ -1293,169 +1561,50 @@ export function EditView({
         </main>
         {/* One landmark for the toolbar and the panel it opens. */}
         <aside className={styles.side} aria-label="Edits">
-        {openPanel !== null && (
-        <div ref={panelRef} className={styles.panel} data-testid="edit-panel" data-panel={openPanel}>
-          <Histogram bins={histogram?.bins ?? null} hdrWhiteBin={histogram?.hdrWhiteBin ?? null} />
-          {isAreasOpen && (
-            <MaskPanel
-              recipe={shownRecipe}
-              selectedId={selectedAreaId}
-              isDisabled={!canEdit || isBefore || isCropping}
-              onAdd={handleAddArea}
-              onDuplicate={handleDuplicateArea}
-              onSelect={setSelectedAreaId}
-              onRename={(id, name) => commit({ [`areas.${id}.name`]: name }, 'Rename mask')}
-              onInvert={(id, isInverted) => {
-                commit({ [`areas.${id}.invert`]: isInverted }, `${labelOfArea(id)} ${isInverted ? 'inverted' : 'not inverted'}`);
-                // Inverting changes what the mask covers: the selected one shows for a moment, as after a change of shape.
-                if (id === selectedArea?.id) flashMask();
-              }}
-              onDelete={(id) => {
-                commit(removeArea(id), `Delete ${labelOfArea(id)}`);
-                if (selectedAreaId === id) setSelectedAreaId(null);
-              }}
-              onChange={(control, value) => {
-                endMaskFlash();
-                handleSliderChange(control, value);
-              }}
-              onCommit={handleSliderCommit}
-              onDraftChanges={(changes) => {
-                endMaskFlash();
-                setDraft(changes);
-              }}
-              onCommitChanges={commit}
-              hiddenIds={hiddenMasks}
-              onToggleHidden={(id) =>
-                setHiddenMasks((prev) => {
-                  const next = new Set(prev);
-                  if (!next.delete(id)) next.add(id);
-                  return next;
-                })
-              }
-              isHideDisabled={!canEdit || isBefore}
-              shapeFrame={areaFrame && docSize ? { frame: areaFrame, doc: docSize } : null}
-              onShapeChange={draftShape}
-              onShapeCommit={commitShape}
-            />
-          )}
-          {openPanel === 'edit' && (
-          <>
-          {photoInfo && (
-            <ProfileMenu
-              profiles={photoInfo.profiles}
-              profileId={shownRecipe.profile.id}
-              isDisabled={!canEdit || isBefore}
-              onSelect={handleProfile}
-              note={photoInfo.colorNote}
-            />
-          )}
-          {FRAMING_GROUP && (
-            <ControlGroup
-              group={FRAMING_GROUP}
-              isOpen={sections.isOpen(FRAMING_GROUP.id)}
-              onToggle={() => sections.toggle(FRAMING_GROUP?.id ?? 'framing')}
-              recipe={shownRecipe}
-              isDisabled={!canEdit || isBefore || isCropping}
-              onChange={handleSliderChange}
-              onCommit={handleSliderCommit}
-              onReset={handleGroupReset}
-              onAuto={() => setIsLevelling((v) => !v)}
-              autoLabel={isLevelling ? 'Cancel' : 'Level'}
-              autoTitle="Draw along something in the photo that should be level; the Angle slider straightens by keyboard"
-            />
-          )}
-          {GROUPS.map((group) => (
-            <Fragment key={group.id}>
-            <ControlGroup
-              group={group}
-              isOpen={sections.isOpen(group.id)}
-              onToggle={() => sections.toggle(group.id)}
-              hide={hideOf(group.id)}
-              recipe={shownRecipe}
-              isDisabled={!canEdit || isBefore || hidden.has(group.id) || (group.id === 'whiteBalance' && isWhiteBalancePending)}
-              {...(group.id === 'whiteBalance' && canEdit && isWhiteBalancePending ? { note: 'Reading the camera’s white balance…' } : {})}
-              onChange={handleSliderChange}
-              onCommit={group.id === 'whiteBalance' ? handleWhiteBalanceCommit : handleSliderCommit}
-              onReset={handleGroupReset}
-              {...(group.id === 'tone'
-                ? {
-                    onAuto: () => void handleAutoTone(),
-                    autoTitle: canEdit ? 'Set the tone controls from the histogram' : 'Auto is ready once the photo has loaded',
-                  }
-                : {})}
-              {...(group.id === 'whiteBalance' && temperatureDisplays ? { displays: temperatureDisplays } : {})}
-            >
-              {group.id === 'whiteBalance' && (
-                <WhiteBalanceMenu
-                  recipe={shownRecipe}
-                  auto={autoWhiteBalance}
-                  presets={whiteBalancePresets}
-                  isDisabled={!canEdit || isBefore || isWhiteBalancePending || hidden.has('whiteBalance')}
-                  onCommit={commit}
-                  isPicking={isPickingWb}
-                  onTogglePicker={() => setIsPickingWb((v) => !v)}
-                />
+          {isMobile ? (
+            <>
+              {mobileDrawer !== null && (
+                <Drawer
+                  key={mobileDrawer}
+                  label={mobileDrawer === 'sections' ? sectionsLabel : mobileDrawer === 'filmstrip' ? 'Filmstrip' : mobileDrawer === 'mask' ? 'Mask' : 'Edit'}
+                  side={isMobileLandscape ? 'right' : 'bottom'}
+                  isModal={false}
+                  className={mobileDrawer === 'filmstrip' ? `${styles.drawer} ${styles.stripDrawer}` : styles.drawer}
+                  // Edit and Mask stay open through a press on the photo: a mask is dragged there, and Level and the white-balance picker are used there.
+                  closesOnOutsidePress={mobileDrawer === 'sections' || mobileDrawer === 'filmstrip'}
+                  closesOnEscape={!isToolOpen}
+                  anchor={mobileMenuRef}
+                  onClose={closeMobileDrawer}
+                >
+                  {mobileDrawer === 'sections' && (
+                    <div ref={sectionCardsRef} className={styles.cards}>
+                      {leftSections.map((section) => (
+                        <section key={section.id} className={styles.card} aria-label={section.title}>
+                          <h2 className={styles.cardTitle}>{section.title}</h2>
+                          <div className={styles.cardBody}>{section.content}</div>
+                        </section>
+                      ))}
+                    </div>
+                  )}
+                  {mobileDrawer === 'filmstrip' && filmstrip && <Filmstrip items={filmstrip.items} currentId={filmstrip.currentId} onOpen={openFromStrip} />}
+                  {(mobileDrawer === 'edit' || mobileDrawer === 'mask') && editPanel}
+                  {/* Under a row of cards: how many there are, and which is in view. A phone on its side has them in one column. */}
+                  {!isMobileLandscape && mobileDrawer !== 'filmstrip' && (
+                    <CardDots
+                      scroller={mobileDrawer === 'sections' ? sectionCardsRef : panelRef}
+                      label={mobileDrawer === 'sections' ? 'Presets, versions and history' : mobileDrawer === 'mask' ? 'Mask cards' : 'Edit sections'}
+                    />
+                  )}
+                </Drawer>
               )}
-            </ControlGroup>
-            {group.id === 'tone' && (
-              <CurvesGroup
-                isOpen={sections.isOpen('curves')}
-                onToggle={() => sections.toggle('curves')}
-                hide={hideOf('curves')}
-                recipe={shownRecipe}
-                isDisabled={!canEdit || isBefore || hidden.has('curves')}
-                onDraft={setDraft}
-                onCommit={commit}
-              />
-            )}
-            {group.id === 'color' && (
-              <>
-                <TabbedGroup
-                  title="Color by hue"
-                  isOpen={sections.isOpen('colorByHue')}
-                  onToggle={() => sections.toggle('colorByHue')}
-                  hide={hideOf('colorByHue')}
-                  tabs={COLOR_BY_HUE_TABS}
-                  recipe={shownRecipe}
-                  isDisabled={!canEdit || isBefore || hidden.has('colorByHue')}
-                  onChange={handleSliderChange}
-                  onCommit={handleSliderCommit}
-                  onReset={commit}
-                />
-                <TabbedGroup
-                  title="Color Grading"
-                  isOpen={sections.isOpen('colorGrading')}
-                  onToggle={() => sections.toggle('colorGrading')}
-                  tabs={COLOR_GRADING_TABS}
-                  sharedControls={COLOR_GRADING_SHARED}
-                  hide={hideOf('colorGrading')}
-                  recipe={shownRecipe}
-                  isDisabled={!canEdit || isBefore || hidden.has('colorGrading')}
-                  onChange={handleSliderChange}
-                  onCommit={handleSliderCommit}
-                  onReset={commit}
-                  onFieldChange={setDraft}
-                  onFieldCommit={commit}
-                />
-              </>
-            )}
-            </Fragment>
-          ))}
-          <div className={styles.panelFooter}>
-            <button
-              type="button"
-              className={styles.toolButton}
-              disabled={!canEdit || isBefore || isAllDefault}
-              onClick={() => onSetRecipe(beforeRecipe(savedRecipe), 'Reset all edits')}
-            >
-              Reset all
-            </button>
-          </div>
-          </>
+              <EditMobileMenu ref={mobileMenuRef} items={mobileItems} openId={mobileDrawer} onSelect={selectMobileItem} />
+            </>
+          ) : (
+            <>
+              {editPanel}
+              <EditToolbar tools={tools} activeId={openPanel} onSelect={selectTool} actions={toolbarActions} />
+            </>
           )}
-        </div>
-        )}
-        <EditToolbar tools={tools} activeId={openPanel} onSelect={selectTool} actions={toolbarActions} />
         </aside>
       </div>
       {isHelpOpen && (
@@ -1485,7 +1634,7 @@ export function EditView({
           onClose={() => setIsCopyDialogOpen(false)}
         />
       )}
-      {filmstrip && <Filmstrip items={filmstrip.items} currentId={filmstrip.currentId} onOpen={openFromStrip} />}
+      {filmstrip && !isMobile && <Filmstrip items={filmstrip.items} currentId={filmstrip.currentId} onOpen={openFromStrip} />}
     </div>
   );
 }

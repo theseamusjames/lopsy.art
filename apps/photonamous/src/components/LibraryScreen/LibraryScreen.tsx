@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useLibraryView, useOrderedIds, useSyncStatus } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { dialogCovers, useInert } from '../../app/use-inert';
+import { useIsMobile } from '../../app/mobile';
+import { Drawer } from '@lopsy/ui/Drawer';
 import { copyEdits, copySource, createNamedVersion, runCommand, suggestedVersionName } from '../../app/commands';
 import { NewVersionDialog } from '../NewVersionDialog/NewVersionDialog';
 import { COPY_GROUPS, DEFAULT_COPY_GROUP_IDS } from '../../library/recipe-copy';
@@ -15,6 +17,7 @@ import { DeleteDialog } from '../DeleteDialog/DeleteDialog';
 import { DropZone } from '../DropZone/DropZone';
 import { EmptyState } from '../EmptyState/EmptyState';
 import { ExportDialog } from '../ExportDialog/ExportDialog';
+import { GridEdits } from '../GridEdits/GridEdits';
 import { GridToolbar } from '../GridToolbar/GridToolbar';
 import { useCollectionTitle } from '../GridToolbar/collection-title';
 import { FilterBar } from '../FilterBar/FilterBar';
@@ -41,6 +44,14 @@ export function LibraryScreen() {
   // Single and Compare take the grid's place; Full screen covers the whole screen.
   const isViewOpen = mode === 'single' || mode === 'compare';
   const infoOpen = useUi((s) => s.infoOpen);
+  // A phone has no side columns: the places and the details are drawers over the library, closed until asked for.
+  const isMobile = useIsMobile();
+  const mobilePanel = useUi((s) => (isMobile ? s.mobilePanel : null));
+  const closeMobilePanel = () => useUi.getState().setMobilePanel(null);
+  // A drawer left open as the window widens is closed, so it is not there again when the window narrows.
+  useEffect(() => {
+    if (!isMobile) useUi.getState().setMobilePanel(null);
+  }, [isMobile]);
   const dialog = useUi((s) => s.dialog);
   const collection = useUi((s) => s.collection);
   const text = useUi((s) => s.text);
@@ -60,7 +71,7 @@ export function LibraryScreen() {
    */
   const dialogOpen = useUi((s) => dialogCovers(s.dialog));
   const body = useRef<HTMLDivElement>(null);
-  useInert(layout, mode === 'cull' || dialogOpen);
+  useInert(layout, mode === 'cull' || dialogOpen || mobilePanel !== null);
   useInert(body, editing);
   const shown = focus === null ? undefined : view.assets.get(parseItem(focus).assetId);
 
@@ -151,11 +162,11 @@ export function LibraryScreen() {
 
   return (
     <div className={styles.screen}>
-      <div ref={layout} className={styles.layout} data-info={infoOpen}>
+      <div ref={layout} className={styles.layout} data-info={infoOpen && !isMobile}>
         <Header />
         {/* Everything under the header: one element to put out of reach, which the grid lays out as if it were not there. */}
         <div ref={body} className={styles.body}>
-        <Sidebar />
+        {!isMobile && <Sidebar />}
         <main className={styles.main}>
           {libraryEmpty && <h1 className={styles.visuallyHidden}>{title}</h1>}
           <div className={styles.views}>
@@ -172,7 +183,16 @@ export function LibraryScreen() {
               ) : (
                 <PhotoGrid orderedIds={orderedIds} />
               )}
-              {orderedIds.length > 0 && <ViewBar orderedIds={orderedIds} />}
+              {orderedIds.length > 0 &&
+                (isMobile ? (
+                  // A phone: two bars pinned over the foot of the photos, the edits above the size bar.
+                  <div className={styles.foot} data-testid="grid-foot">
+                    <GridEdits orderedIds={orderedIds} placement="foot" />
+                    <ViewBar orderedIds={orderedIds} />
+                  </div>
+                ) : (
+                  <ViewBar orderedIds={orderedIds} />
+                ))}
             </div>
             {isViewOpen && (
               <div className={styles.view}>
@@ -183,9 +203,19 @@ export function LibraryScreen() {
           <InterruptedImport />
           <ImportStrip />
         </main>
-        {infoOpen && <InfoPanel />}
+        {infoOpen && !isMobile && <InfoPanel />}
         </div>
       </div>
+      {mobilePanel === 'places' && (
+        <Drawer label="Library" side="left" onClose={closeMobilePanel}>
+          <Sidebar />
+        </Drawer>
+      )}
+      {mobilePanel === 'details' && (
+        <Drawer label="Details" side="right" onClose={closeMobilePanel}>
+          <InfoPanel />
+        </Drawer>
+      )}
       <p className={styles.visuallyHidden} role="status">
         {announcement}
       </p>

@@ -296,3 +296,48 @@
 .search input::placeholder {
   color: var(--ph-text-muted);
 }
+
+/*
+ * A phone (app/mobile.ts has the query): one line. The Library button,
+ * a short search field that takes what room is left, the filters as one
+ * button, and the order without its word (the menu is named Order by).
+ * Save search is not there (FilterBar.tsx).
+ */
+@media (max-width: 760px), (max-height: 500px) {
+  .bar {
+    flex-wrap: nowrap;
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .search {
+    flex: 1 1 0;
+    min-width: 72px;
+    max-width: 220px;
+    height: 28px;
+  }
+
+  .search input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+
+  .end {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  .sortLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .sort select {
+    height: 28px;
+  }
+}

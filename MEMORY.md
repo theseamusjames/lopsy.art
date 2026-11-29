@@ -935,3 +935,36 @@ adapter paces itself to ten requests a second in first-come order
 overtaken or usefully cancelled; and a fresh Playwright context has an
 empty device cache, so every preview is a network read, while a reload in
 the same context reads none.
+
+## A panel that slides in: focus it without scrolling, and measure it at rest
+
+Two things a slide-in animation (a `transform` from a few pixels off) does
+to a panel that takes focus as it opens (`@lopsy/ui/Drawer`):
+
+- `focus()` scrolls the focused element into view, and it scrolls
+  ancestors with `overflow: hidden` too. A panel that starts its slide
+  past the window's edge moved the whole Edit view up by the slide's
+  distance, for good. Focus it with `{ preventScroll: true }`.
+- An e2e test that reads its `boundingBox()` right after it opens gets a
+  place mid-slide. Wait for it:
+  `el.getAnimations({ subtree: true }).map((a) => a.finished)`
+  (`atRest` in `apps/photonamous/e2e/mobile-layout.spec.ts`).
+
+## Enter in a field that moves focus to a button presses the button
+
+A key press is three events. When Enter's `keydown` in a text field does
+something that moves focus to a button (closing the drawer the field is
+in gives focus back to the drawer's button), the `keypress` that follows
+lands on that button and clicks it: the drawer opened again. The field's
+handler calls `preventDefault()` on the Enter it acts on (the album name
+field in Photonamous' sidebar).
+
+## Playwright touch: a second `tap()` on the same element is a double tap
+
+With `hasTouch`, two `tap()`s on one element a few hundred milliseconds
+apart are a double tap to Chromium (`dblclick` fires), however much
+script ran between them. A test that only means to select the same tile
+again taps another tile instead. `hasTouch` alone also makes
+`(hover: none), (pointer: coarse)` match in Chromium, which is how a spec
+reaches a touch-only style; the WebKit fixture here (`e2e/test.ts`) does
+not pass `hasTouch` on, so such a test skips itself outside Chromium.

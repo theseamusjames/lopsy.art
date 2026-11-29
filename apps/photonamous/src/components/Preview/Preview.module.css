@@ -15,10 +15,32 @@
   object-fit: contain;
 }
 
-/* Zoomed: the preview at its own size, panned by object-position. */
+/*
+ * Zoomed: the picture at the zoom's size, placed by where the zoom looks.
+ * Along a side longer than the box, 0 puts its near edge at the box's and
+ * 1 its far edge; along a side shorter than the box it is centred.
+ */
 .zoomed .image {
+  position: absolute;
+  top: calc(min(0px, (100% - var(--zoom-h)) * var(--zoom-y)) + max(0px, (100% - var(--zoom-h)) / 2));
+  left: calc(min(0px, (100% - var(--zoom-w)) * var(--zoom-x)) + max(0px, (100% - var(--zoom-w)) / 2));
+  width: var(--zoom-w);
+  height: var(--zoom-h);
+  max-width: none;
+  object-fit: fill;
+}
+
+/* Zoomed before the picture's size is known: at its own size, the image placing itself. */
+.zoomedPlain .image {
   object-fit: none;
   object-position: var(--zoom-x) var(--zoom-y);
+}
+
+/* A photo with its view to itself, and any zoomed photo: fingers on it are the photo's (a pinch, a drag), not the page's. */
+.alone,
+.zoomed,
+.zoomedPlain {
+  touch-action: none;
 }
 
 .zoomable {
@@ -30,7 +52,8 @@
   outline-offset: -2px;
 }
 
-.zoomable.zoomed {
+.zoomable.zoomed,
+.zoomable.zoomedPlain {
   cursor: zoom-out;
 }
 

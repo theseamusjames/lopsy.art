@@ -9,7 +9,8 @@ import { isChromium } from './gpu-args';
  * (opened from the keyboard, outside the grid) give focus back to the tile
  * they came from; focus survives filters and scrolling; landmarks; the
  * sidebar's date tree; one h1 and a page title naming each view; and the
- * library reflowing to 320 px.
+ * library at 320 px wide, where it is the phone's layout
+ * (mobile-layout.spec.ts walks that layout at phone sizes).
  */
 
 test.use({ actionTimeout: 15_000 });
@@ -249,22 +250,32 @@ async function cutOffControls(page: Page): Promise<string[]> {
   });
 }
 
-test('at 320 px wide the library stacks into one column and nothing is cut off', async ({ page }) => {
+test('at 320 px wide (a window at 400 % zoom) the library is the phone layout and nothing is cut off', async ({ page }) => {
   test.setTimeout(180_000);
-  await page.setViewportSize({ width: 320, height: 640 });
   await openLibraryWithPhotos(page);
+  // The window narrows with the library open, as zooming in does: the layout follows.
+  await page.setViewportSize({ width: 320, height: 640 });
   await cell(page, 'a.jpg').click();
   expect(await cutOffControls(page)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-  // Sidebar, grid and details panel come one after another; the screen scrolls to each.
-  const nav = page.getByRole('navigation', { name: 'Library' });
-  const details = page.getByRole('complementary', { name: 'Details' });
-  const navBox = await nav.boundingBox();
-  const gridBox = await page.getByRole('grid').boundingBox();
-  expect(navBox && gridBox && navBox.y + navBox.height <= gridBox.y + 1).toBe(true);
-  await details.getByRole('radiogroup', { name: 'Rating' }).scrollIntoViewIfNeeded();
+  // The sidebar's lists and the details are drawers over the photos, each all on screen.
+  await expect(page.getByRole('navigation', { name: 'Library' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  const places = page.getByRole('dialog', { name: 'Library' });
+  await expect(places.getByRole('navigation', { name: 'Library' })).toBeInViewport();
+  await expect.poll(() => cutOffControls(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(places).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Details', exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'Details' });
   await expect(details.getByRole('radiogroup', { name: 'Rating' })).toBeInViewport();
+  await expect.poll(() => cutOffControls(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveCount(0);
 
+  await cell(page, 'a.jpg').click();
   await page.keyboard.press(' ');
   await expect(page.getByRole('heading', { level: 1, name: 'a.jpg' })).toBeVisible();
   expect(await cutOffControls(page)).toEqual([]);
