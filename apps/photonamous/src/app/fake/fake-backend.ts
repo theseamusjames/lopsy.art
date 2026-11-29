@@ -191,7 +191,7 @@ function fakeImport(files: readonly File[], session: FakeSession, options: Parti
 
 function fakeExport(request: ExportRequest): ExportJob {
   const total = request.versionIds.length;
-  const progress = new Observable<ExportProgress>({ total, done: 0, failures: [], finished: total === 0 });
+  const progress = new Observable<ExportProgress>({ total, done: 0, failures: [], stopped: 0, finished: total === 0 });
   let resolveFinished: (p: ExportProgress) => void = () => {};
   const finished = new Promise<ExportProgress>((r) => (resolveFinished = r));
   if (total === 0) resolveFinished(progress.get());

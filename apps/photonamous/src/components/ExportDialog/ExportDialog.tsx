@@ -10,6 +10,7 @@ import { tiffExportAvailable } from '../../app/export-capabilities';
 import {
   destinationWords,
   exportResultWords,
+  exportStoppedWords,
   rememberDestination,
   rememberSettings,
   rememberedDestination,
@@ -240,13 +241,19 @@ export function ExportDialog() {
   const exported = progress ? progress.done - progress.failures.length : 0;
   // In Google Drive the library is a folder of its own, which the path starts from.
   const libraryFolder = session.adapter.kind === 'google-drive' ? FOLDER_NAMES.library : null;
-  const resultWords = progress?.finished && started ? exportResultWords(started.destination, exported, started.name, where, started.zipName, libraryFolder) : null;
+  const wasStopped = progress !== null && progress.finished && progress.stopped > 0;
+  const resultWords =
+    progress?.finished && started
+      ? wasStopped
+        ? exportStoppedWords(started.destination, exported, progress.total, started.name, where, libraryFolder)
+        : exportResultWords(started.destination, exported, started.name, where, started.zipName, libraryFolder)
+      : null;
   // Said once at the start and once at the end, not for every photo; worded apart from the progress line on screen.
   const spoken =
     progress === null
       ? ''
       : progress.finished
-        ? `Export finished. ${resultWords ?? `${plural(exported, 'photo')} exported.`}${progress.failures.length > 0 ? ` ${progress.failures.length} failed.` : ''}`
+        ? `${wasStopped ? '' : 'Export finished. '}${resultWords ?? `${plural(exported, 'photo')} exported.`}${progress.failures.length > 0 ? ` ${progress.failures.length} failed.` : ''}`
         : `Export started: ${plural(progress.total, 'photo')}.`;
 
   // What the shown photo's file will be called.
@@ -369,6 +376,8 @@ export function ExportDialog() {
               </span>
             )}
             <Button onClick={close}>{running ? 'Keep going in the background' : 'Cancel'}</Button>
+            {/* The photos already made stay where they were saved; the rest are not made. */}
+            {running && <Button onClick={() => job?.cancel()}>Stop export</Button>}
             <SplitButton
               ref={startRef}
               options={options}
@@ -616,13 +625,13 @@ export function ExportDialog() {
               aria-label="Export progress"
               aria-valuemin={0}
               aria-valuemax={progress.total}
-              aria-valuenow={progress.finished ? progress.total : progress.done}
+              aria-valuenow={progress.finished && !wasStopped ? progress.total : progress.done}
             >
               {/* Done photos fill the bar; while one renders (a full-size RAW can take a while) a stripe moves in the rest. */}
               <span
                 className={styles.fill}
                 data-finished={progress.finished}
-                style={{ '--fraction': `${progress.finished || progress.total === 0 ? 100 : (progress.done / progress.total) * 100}%` } as React.CSSProperties}
+                style={{ '--fraction': `${(progress.finished && !wasStopped) || progress.total === 0 ? 100 : (progress.done / progress.total) * 100}%` } as React.CSSProperties}
               />
               {!progress.finished && <span className={styles.working} />}
             </div>

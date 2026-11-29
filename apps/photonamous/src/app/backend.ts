@@ -86,6 +86,8 @@ export interface ExportProgress {
   readonly total: number;
   readonly done: number;
   readonly failures: readonly ExportFailure[];
+  /** Photos not exported because the export was stopped: they are neither done nor failures. */
+  readonly stopped: number;
   readonly finished: boolean;
   /** A finished export into the library: its folder under Exports, for Show in Drive and sharing. */
   readonly folder?: ExportFolder;

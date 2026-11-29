@@ -98,3 +98,23 @@ export function exportResultWords(
   if (destination === 'download') return `Exported ${photos}: ${down}.`;
   return `Exported ${photos} to ${place}, and ${down}.`;
 }
+
+/**
+ * What an export stopped part way left: the photos already saved stay in
+ * their folder, and nothing is downloaded (a download is handed over only
+ * when the export is whole).
+ */
+export function exportStoppedWords(
+  destination: ExportDestinationChoice,
+  saved: number,
+  total: number,
+  folder: string,
+  where: string,
+  libraryFolder: string | null = null,
+): string {
+  if (destination === 'download') return 'Export stopped. Nothing was downloaded.';
+  if (saved === 0) return 'Export stopped. No photo was exported.';
+  const place = `${libraryFolder !== null ? `${libraryFolder} › ` : ''}Exports › ${folder} in ${where}`;
+  const kept = `Export stopped: ${saved} of ${total} photos ${saved === 1 ? 'was' : 'were'} saved to ${place}.`;
+  return destination === 'both' ? `${kept} Nothing was downloaded.` : kept;
+}

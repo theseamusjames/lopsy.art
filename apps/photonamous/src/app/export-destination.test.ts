@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
-import { destinationWords, exportResultWords, parseDestination, rememberSettings, rememberedSettings } from './export-destination';
+import { destinationWords, exportResultWords, exportStoppedWords, parseDestination, rememberSettings, rememberedSettings } from './export-destination';
 
 describe('where exports go', () => {
   it('opens on the library unless another was chosen', () => {
@@ -28,6 +28,17 @@ describe('where exports go', () => {
     expect(exportResultWords('download', 2, 'Trip', 'your library', null)).toBe('Exported 2 photos: downloaded as separate files.');
     expect(exportResultWords('both', 2, 'Trip', 'your library', 'Trip.zip')).toBe('Exported 2 photos to Exports › Trip in your library, and downloaded as Trip.zip.');
     expect(exportResultWords('both', 0, 'Trip', 'your library', 'Trip.zip')).toBe('No photo was exported.');
+  });
+
+  it('says what an export stopped part way left', () => {
+    expect(exportStoppedWords('library', 7, 50, 'Trip', 'Google Drive', 'Photonamous')).toBe(
+      'Export stopped: 7 of 50 photos were saved to Photonamous › Exports › Trip in Google Drive.',
+    );
+    expect(exportStoppedWords('both', 1, 50, 'Trip', 'your library')).toBe(
+      'Export stopped: 1 of 50 photos was saved to Exports › Trip in your library. Nothing was downloaded.',
+    );
+    expect(exportStoppedWords('download', 7, 50, 'Trip', 'your library')).toBe('Export stopped. Nothing was downloaded.');
+    expect(exportStoppedWords('both', 0, 50, 'Trip', 'your library')).toBe('Export stopped. No photo was exported.');
   });
 
   it('remembers the last export’s choices on this device, read back as a preset is', () => {
