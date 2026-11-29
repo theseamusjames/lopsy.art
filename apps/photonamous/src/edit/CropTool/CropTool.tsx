@@ -7,6 +7,7 @@ import {
   cropPixels,
   dragCrop,
   fitAspect,
+  startingAspect,
   type AspectId,
   type CropHandle,
   type Rect,
@@ -88,8 +89,9 @@ const isSameSize = (a: Size, b: Size): boolean => a.width === b.width && a.heigh
  */
 export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel, onBarRoom }: CropToolProps) {
   const imageAspect = imageSize.height > 0 ? imageSize.width / imageSize.height : 1;
-  const [aspect, setAspect] = useState<AspectId>('free');
-  const [isPortrait, setIsPortrait] = useState(imageAspect < 1);
+  // Original to begin with (the whole photo, or a crop of its shape); a crop of another shape opens on its own.
+  const [aspect, setAspect] = useState<AspectId>(() => startingAspect(rect, imageAspect).id);
+  const [isPortrait, setIsPortrait] = useState(() => startingAspect(rect, imageAspect).isPortrait);
   const [activeHandle, setActiveHandle] = useState<CropHandle | null>(null);
   const [field, setField] = useState<{ readonly id: CropField; readonly text: string } | null>(null);
   const [focusedEdge, setFocusedEdge] = useState<CropEdge | null>(null);
@@ -389,7 +391,8 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
               type="button"
               className={styles.button}
               onClick={() => {
-                setAspect('free');
+                setAspect('original');
+                setIsPortrait(imageAspect < 1);
                 onChange(FULL_RECT);
               }}
             >

@@ -66,6 +66,11 @@ test('crop edges move with the arrow keys, the crop takes typed pixels, and Ente
   const top = crop.getByRole('slider', { name: 'Top edge' });
   await expect(top).toBeFocused();
   await expect(top).toHaveAttribute('aria-valuetext', '0 % in from the top, 0 px');
+  // The tool opens on the photo's own shape; Free lets one edge move alone.
+  const aspect = crop.getByRole('combobox', { name: 'Aspect' });
+  await expect(aspect).toHaveValue('original');
+  await aspect.selectOption('free');
+  await top.focus();
   await page.keyboard.press('Shift+ArrowDown');
   await expect(top).toHaveAttribute('aria-valuetext', '10 % in from the top, 48 px');
   await expect(crop.getByLabel('Top', { exact: true })).toHaveValue('48');

@@ -10,6 +10,7 @@ import {
   fitAspect,
   inscribedScale,
   inverseRotation,
+  startingAspect,
   levelAngle,
   rotatedBounds,
   straightenedCrop,
@@ -224,5 +225,27 @@ describe('editedSize', () => {
     expect(size.width).toBeLessThan(6000);
     expect(size.height).toBeLessThan(4000);
     expect(size.width / size.height).toBeCloseTo(1.5, 1);
+  });
+});
+
+describe('the preset Crop opens on', () => {
+  it('is Original for the whole photo and for a crop of its shape', () => {
+    expect(startingAspect(FULL_RECT, 1.5)).toEqual({ id: 'original', isPortrait: false });
+    expect(startingAspect(FULL_RECT, 2 / 3)).toEqual({ id: 'original', isPortrait: true });
+    expect(startingAspect({ x: 0.1, y: 0.2, width: 0.5, height: 0.5 }, 1.5)).toEqual({ id: 'original', isPortrait: false });
+    // A 3 : 2 photo is Original, not 3 : 2.
+    expect(startingAspect(FULL_RECT, 3 / 2).id).toBe('original');
+  });
+
+  it('is the fixed ratio a crop already has, turned as the crop is', () => {
+    // A square of a 3 : 2 photo: two thirds of its width, all of its height.
+    expect(startingAspect({ x: 0, y: 0, width: 2 / 3, height: 1 }, 1.5)).toEqual({ id: '1:1', isPortrait: false });
+    // 4 : 5 upright: width over height 0.8 in pixels.
+    expect(startingAspect({ x: 0, y: 0, width: 0.8 / 1.5, height: 1 }, 1.5)).toEqual({ id: '4:5', isPortrait: true });
+    expect(startingAspect({ x: 0, y: 0, width: 1, height: (1.5 * 9) / 16 }, 1.5)).toEqual({ id: '16:9', isPortrait: false });
+  });
+
+  it('is Free for a crop of any other shape', () => {
+    expect(startingAspect({ x: 0, y: 0, width: 0.37, height: 0.9 }, 1.5).id).toBe('free');
   });
 });
