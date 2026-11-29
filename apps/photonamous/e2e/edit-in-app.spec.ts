@@ -106,7 +106,7 @@ test('Edit in the library: history, versions, presets, copy and paste, filmstrip
   const secondName = ((await edit.getByTitle(/\.jpg$/).first().textContent()) ?? '').replace(/\.jpg$/, '');
   await page.getByRole('banner').getByRole('button', { name: 'Export 1 photo' }).click();
   const exporting = page.getByRole('dialog', { name: 'Export 1 photo' });
-  await expect(exporting.getByText(new RegExp(`· ${secondName}\\.`))).toBeVisible();
+  await expect(exporting.getByRole('img', { name: `Preview of ${secondName}.jpg` })).toBeVisible();
   await exporting.getByRole('button', { name: 'Cancel' }).click();
   await expect(exporting).toHaveCount(0);
 
@@ -125,11 +125,25 @@ test('opening a photo shows its stored preview with "Loading…" before the engi
   // The import's previews are in place before Edit opens.
   await expect(tiles(page).first()).toHaveAttribute('data-preview-hash', /.+/, { timeout: 60_000 });
 
+  // The preview and its badge leave together when the render lands, which a warm engine can do between two assertions:
+  // record the badge's text whenever the preview is on the page.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __badgesWithPreview: string[] }).__badgesWithPreview = seen;
+    const record = (): void => {
+      if (!document.querySelector('[data-testid="stored-preview"]')) return;
+      const badge = document.querySelector('[data-testid="loading-badge"]');
+      seen.push(badge?.textContent ?? '');
+    };
+    new MutationObserver(record).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
   await tiles(page).first().click();
   await page.keyboard.press('Enter');
   const edit = page.getByTestId('edit-view');
   await expect(edit.getByTestId('stored-preview')).toBeVisible({ timeout: 10_000 });
-  await expect(edit.getByTestId('loading-badge')).toHaveText('Loading…');
   await waitForReady(page, 120_000);
+  const badges = await page.evaluate(() => (window as unknown as { __badgesWithPreview: string[] }).__badgesWithPreview);
+  expect(badges.length).toBeGreaterThan(0);
+  expect(new Set(badges)).toEqual(new Set(['Loading…']));
   await expect(edit.getByTestId('stored-preview')).toHaveCount(0);
 });
