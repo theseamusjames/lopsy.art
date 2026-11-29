@@ -3,6 +3,9 @@
   top: calc(100% + var(--space-1));
   z-index: var(--z-popover);
   min-width: 220px;
+  /* Never wider than the window, and moved back inside it when its trigger is near an edge (Popover.tsx). */
+  max-width: calc(100vw - 2 * var(--space-2));
+  translate: var(--popover-shift, 0) 0;
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
