@@ -85,6 +85,24 @@ describe('parseRawDescription', () => {
     expect(() => parseRawDescription(described({ developDefaults: {} }))).toThrow();
     expect(() => parseRawDescription(described({ whiteBalance: { ...FITTED.whiteBalance, matrix: 'sometimes' } }))).toThrow(/matrix/);
   });
+
+  it('reads the lens the file carries, and none when it is missing or malformed', () => {
+    const plane = { radial: [1, -0.02, 0, 0], tangential: [0, 0] };
+    const lens = {
+      centre: [3864.5, 2576.5],
+      radius: 4644,
+      axes: [1, 0, 0, 1],
+      warp: [plane, plane, plane],
+      falloff: null,
+      corrects: { distortion: true, fringes: false, falloff: false },
+    };
+    expect(parseRawDescription(described({ format: 'dng', lens })).lens).toEqual(lens);
+    expect(parseRawDescription(described()).lens).toBeNull();
+    expect(parseRawDescription(described({ lens: null })).lens).toBeNull();
+    // A malformed lens is none: the photo still opens.
+    expect(parseRawDescription(described({ lens: { ...lens, radius: 0 } })).lens).toBeNull();
+    expect(parseRawDescription(described({ lens: 'yes' })).lens).toBeNull();
+  });
 });
 
 /** An engine that answers as the real one is shaped, and counts its calls. */

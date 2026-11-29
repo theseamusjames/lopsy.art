@@ -15,7 +15,9 @@
  * has already loaded the photo at (the held image), so a tile asks no
  * more memory of each texture than the held image did. A straightened
  * photo's tile is made from the part of the framed image it is turned
- * from, a larger rectangle, which must fit the limit too.
+ * from, a larger rectangle, which must fit the limit too; with a lens
+ * correction, from the part the lens pass reads (the caller's
+ * `windowSize`, the engine's `lensWindowBound`), which must too.
  *
  * Every tile but the last in a row (or column) is the same size, so the
  * engine's texture pool, which keeps two free textures of each size it has
@@ -60,7 +62,12 @@ export interface TilePlanInput {
   readonly apron: number;
   /** The straighten angle in degrees; 0 when the photo is not turned. */
   readonly angle: number;
+  /** The window a tile of a size is made from, in place of `turnedWindowSize` at `angle` (a lens correction's). */
+  readonly windowSize?: WindowSize;
 }
+
+/** The size of the window a `width`×`height` tile is made from, before it is clipped to the framed image. */
+export type WindowSize = (width: number, height: number) => Size;
 
 /**
  * The most pixels a plan may render for each pixel of the document. Past
@@ -150,12 +157,12 @@ function tilesOf(document: Size, xs: readonly number[], ys: readonly number[], a
 
 /**
  * Whether a tile `width`×`height` fits: no side over `limit`, no more than
- * `maxTilePixels`, and turned by `angle` the window it is made from within
- * the limit too.
+ * `maxTilePixels`, and the window it is made from (turned by `angle`, or
+ * `windowSize`'s when given) within the limit too.
  */
-export function tileFits(width: number, height: number, limit: number, maxTilePixels: number, angle: number): boolean {
+export function tileFits(width: number, height: number, limit: number, maxTilePixels: number, angle: number, windowSize?: WindowSize): boolean {
   if (width > limit || height > limit || width * height > maxTilePixels) return false;
-  const window = turnedWindowSize(width, height, angle);
+  const window = windowSize ? windowSize(width, height) : turnedWindowSize(width, height, angle);
   return window.width <= limit && window.height <= limit;
 }
 
@@ -166,10 +173,10 @@ export function tileFits(width: number, height: number, limit: number, maxTilePi
  * `MAX_TILES`).
  */
 export function planTiles(input: TilePlanInput): TilePlan | null {
-  const { document, limit, maxTilePixels, angle } = input;
+  const { document, limit, maxTilePixels, angle, windowSize } = input;
   if (document.width <= 0 || document.height <= 0 || limit <= 0) return null;
   const apron = even(Math.max(0, input.apron));
-  const fits = (w: number, h: number) => tileFits(w, h, limit, maxTilePixels, angle);
+  const fits = (w: number, h: number) => tileFits(w, h, limit, maxTilePixels, angle, windowSize);
   const docPixels = document.width * document.height;
   // One tile, the document itself: a crop that fits though the photo does not (a straightened one, a small crop).
   if (fits(document.width, document.height)) {
@@ -259,5 +266,18 @@ export function turnedWindow(rect: PixelRect, angle: number, framed: Size): Pixe
   const y0 = Math.max(0, Math.floor(Math.min(...ys)) - WINDOW_MARGIN);
   const x1 = Math.min(framed.width, Math.ceil(Math.max(...xs)) + WINDOW_MARGIN);
   const y1 = Math.min(framed.height, Math.ceil(Math.max(...ys)) + WINDOW_MARGIN);
+  return { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) };
+}
+
+/**
+ * A source window as the engine's `lensSourceWindow` gives it (`[x0, y0,
+ * x1, y1]`, ends exclusive, not clipped) clipped to the framed image
+ * (`framed` its size), at least 1 × 1 and inside it.
+ */
+export function clipWindow(bounds: ArrayLike<number>, framed: Size): PixelRect {
+  const x0 = Math.min(framed.width - 1, Math.max(0, bounds[0] ?? 0));
+  const y0 = Math.min(framed.height - 1, Math.max(0, bounds[1] ?? 0));
+  const x1 = Math.min(framed.width, bounds[2] ?? framed.width);
+  const y1 = Math.min(framed.height, bounds[3] ?? framed.height);
   return { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) };
 }
