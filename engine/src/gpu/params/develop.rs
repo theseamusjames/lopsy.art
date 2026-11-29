@@ -252,6 +252,7 @@ uniforms! {
         pub shape: [f32; 4],
         pub background: [f32; 4],
         pub border_color: [f32; 4],
+        pub border_uneven: Vec4Array<9>,
         pub seed: u32,
         pub mode: i32,
     }
