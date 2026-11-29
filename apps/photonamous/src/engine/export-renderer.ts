@@ -10,6 +10,7 @@ import type { Asset, ImageFormat, Version } from '@lopsy/photos-core/library/typ
 import type { DevelopEngine } from './develop-engine';
 import { buildExportExif } from '@lopsy/photos-core/export/exif-writer';
 import { frameLayout, isFramed, scaleFrameLayout, type FrameLayout } from '@lopsy/photos-core/export/frame';
+import { WEBP_MAX_SIDE } from '@lopsy/photos-core/export/webp';
 import { extrasOf, outputSize } from '../library/export-size';
 import { developSource } from '../library/develop-source';
 import { grainSeed } from './finish-controls';
@@ -95,6 +96,17 @@ export interface ExportPreview {
 
 /** A sentence for an export that cannot be previewed, or made, as asked. */
 export class ExportSettingsError extends Error {}
+
+/**
+ * Refuses a WebP larger than the format can be, before anything is drawn:
+ * a photo at its own size, a size asked for, or a file with its frame.
+ */
+function refuseOversizeWebp(settings: ExportSettings, file: Size | null): void {
+  if (settings.format !== 'webp' || !file || (file.width <= WEBP_MAX_SIDE && file.height <= WEBP_MAX_SIDE)) return;
+  throw new ExportSettingsError(
+    `This photo would be a ${file.width} × ${file.height} WebP, and a WebP is at most ${WEBP_MAX_SIDE.toLocaleString('en-US')} pixels on each side. Choose a smaller size, or JPEG.`,
+  );
+}
 
 /** The version's previews at the grid's and Single view's sizes (photos-core PREVIEW_SIZES). */
 export interface RenderedPreviews {
@@ -208,6 +220,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     const base = e.imageSize();
     if (!base) throw new Error('No photo is loaded');
     const layout = layoutFor(base, settings);
+    refuseOversizeWebp(settings, layout);
     const limit = e.largestDrawnSide();
     if (layout.width > limit || layout.height > limit) {
       throw new ExportSettingsError(
@@ -255,11 +268,13 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     if (!isFramed(settings.frame)) {
       const from = own ?? base;
       const out = isAlwaysFullSize(settings.format) ? from : outputSize(from, isHdrFormat(settings.format) ? { ...extras, allowEnlarge: false } : extras);
+      refuseOversizeWebp(settings, out);
       const blob = await e.renderPreview(maxLongEdge, PREVIEW_QUALITY);
       checkSignal(signal);
       return { blob, width: out.width, height: out.height, photo: out, isFramed: false, reducedFrom: null };
     }
     const layout = layoutFor(base, settings);
+    refuseOversizeWebp(settings, layout);
     const small = scaleFrameLayout(layout, Math.max(1, Math.round(maxLongEdge)));
     const size = { width: small.photo.width, height: small.photo.height };
     const blob = await e.exportImage({
@@ -323,6 +338,8 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     const size = base ? sized(base) : null;
     // Before the engine draws: an 8-bit file in Rec. 2020 bands (photos-core colorSpacesFor).
     if (!colorSpacesFor(settings.format, extras.pngDepth).includes(space)) throw new Error('Rec. 2020 needs a 16-bit file (TIFF, or a 16-bit PNG).');
+    // The size the file is made at: in tiles the photo's own, else the held image's.
+    refuseOversizeWebp(settings, size ?? base);
     const blob = await e.exportImage({
       format: settings.format,
       quality: settings.quality,

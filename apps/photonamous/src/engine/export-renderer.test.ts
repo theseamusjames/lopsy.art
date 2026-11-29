@@ -252,6 +252,39 @@ describe('createEngineExportRenderer', () => {
     expect(fakes[0]?.exports.at(-1)).toMatchObject({ format: 'tiff', colorSpace: 'rec2020' });
   });
 
+  it('exports a WebP as an 8-bit file in its colour space, with its quality', async () => {
+    const r = renderer();
+    const signal = new AbortController().signal;
+    await r.render(assetA, harnessVersion(assetA, warm), { ...DEFAULT_EXPORT_SETTINGS, format: 'webp', colorSpace: 'display-p3', quality: 0.8 }, signal);
+    expect(fakes[0]?.exports.at(-1)).toEqual({ format: 'webp', quality: 0.8, maxSize: undefined, colorSpace: 'display-p3' });
+    const rec2020 = { ...DEFAULT_EXPORT_SETTINGS, format: 'webp' as const, colorSpace: 'rec2020' as const };
+    await expect(r.render(assetA, harnessVersion(assetA), rec2020, signal)).rejects.toThrow(/Rec\. 2020/);
+  });
+
+  it('refuses a WebP larger than 16,383 pixels a side before drawing anything: at its own size, in tiles, or with a frame', async () => {
+    const signal = new AbortController().signal;
+    const version = harnessVersion(assetA, warm);
+    const webp = { ...DEFAULT_EXPORT_SETTINGS, format: 'webp' as const };
+    // Held at 4000 × 3000, its own size 18000 × 5000: made in tiles at its own size, too large for a WebP.
+    const tiled = renderer({ width: 18000, height: 5000 });
+    await expect(tiled.render(assetA, version, webp, signal)).rejects.toThrow(
+      'This photo would be a 18000 × 5000 WebP, and a WebP is at most 16,383 pixels on each side. Choose a smaller size, or JPEG.',
+    );
+    await expect(tiled.renderExportPreview(assetA, version, webp, 1200, signal)).rejects.toThrow(/18000 × 5000 WebP/);
+    expect(fakes[0]?.exports).toEqual([]);
+    // Smaller, it is made.
+    const smaller = withExtras(webp, { ...DEFAULT_EXTRAS, size: { mode: 'long', px: 16383 } }) as typeof DEFAULT_EXPORT_SETTINGS;
+    await tiled.render(assetA, version, smaller, signal);
+    expect(fakes[0]?.exports.at(-1)).toMatchObject({ format: 'webp', size: { width: 16383, height: 4551 } });
+
+    // A frame: the file with it, not the photo inside.
+    const r = renderer();
+    const wide = { ...webp, allowEnlarge: true, frame: { canvas: { width: 16400, height: 6000 }, background: '#ffffff', border: null } };
+    await expect(r.render(assetA, version, wide, signal)).rejects.toThrow(/16400 × 6000 WebP/);
+    await r.render(assetA, version, { ...webp, frame: { canvas: null, background: '#ffffff', border: BORDER } }, signal);
+    expect(fakes[1]?.exports.at(-1)).toMatchObject({ format: 'webp', frame: { width: 4200, height: 3200 } });
+  });
+
   it('refuses Rec. 2020 for an 8-bit file', async () => {
     const r = renderer();
     const signal = new AbortController().signal;

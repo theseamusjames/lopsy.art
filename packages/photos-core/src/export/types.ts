@@ -11,8 +11,10 @@ import type { FileId } from '../storage/types';
  * The two HDR formats keep highlights above white: 'hdr-png' is a 16-bit
  * PNG in BT.2100 PQ (Rec. 2020, `encodePqPng`), 'hdr-jpeg' an ordinary sRGB
  * JPEG carrying a gain map (ISO 21496-1 and Ultra HDR, `assembleGainMapJpeg`).
+ * 'webp' is 8-bit, encoded by the browser as JPEG is, at most
+ * `WEBP_MAX_SIDE` on a side.
  */
-export type ExportFormat = 'jpeg' | 'png' | 'tiff' | 'hdr-png' | 'hdr-jpeg';
+export type ExportFormat = 'jpeg' | 'png' | 'webp' | 'tiff' | 'hdr-png' | 'hdr-jpeg';
 
 export type ExportColorSpace = 'srgb' | 'display-p3' | 'rec2020';
 
@@ -20,7 +22,7 @@ export interface ExportSettings {
   readonly format: ExportFormat;
   /** Absent means sRGB. Rec. 2020 only in a 16-bit file: TIFF, or PNG at 16 bits and full size (`colorSpacesFor`). */
   readonly colorSpace?: ExportColorSpace;
-  /** JPEG quality, 0 to 1. */
+  /** JPEG and WebP quality, 0 to 1. */
   readonly quality: number;
   /**
    * Longest edge in pixels, never enlarging; null for the full size. Kept
@@ -53,10 +55,12 @@ export interface ExportSettings {
 
 import { exportSizeFromJson, sizeProblem, type ExportSize } from './size';
 import { exportFrameFromJson, frameProblem, type ExportFrame } from './frame';
+import { WEBP_MAX_SIDE } from './webp';
 
 const MIME_TYPES: Readonly<Record<ExportFormat, string>> = {
   jpeg: 'image/jpeg',
   png: 'image/png',
+  webp: 'image/webp',
   tiff: 'image/tiff',
   'hdr-png': 'image/png',
   'hdr-jpeg': 'image/jpeg',
@@ -93,19 +97,20 @@ export function canEnlarge(format: ExportFormat): boolean {
 
 /** Whether the format's encoder takes the quality setting. The gain-map JPEG uses it for both of its pictures. */
 export function usesQuality(format: ExportFormat): boolean {
-  return format === 'jpeg' || format === 'hdr-jpeg';
+  return format === 'jpeg' || format === 'webp' || format === 'hdr-jpeg';
 }
 
-/** Which way of writing metadata a format's file takes: the PNG's eXIf chunk, the JPEG's APP1, or none (the engine's TIFF). */
-export function containerOf(format: ExportFormat): 'png' | 'jpeg' | 'tiff' {
+/** Which way of writing metadata a format's file takes: the PNG's eXIf chunk, the JPEG's APP1, the WebP's EXIF chunk, or none (the engine's TIFF). */
+export function containerOf(format: ExportFormat): 'png' | 'jpeg' | 'webp' | 'tiff' {
   if (format === 'png' || format === 'hdr-png') return 'png';
   if (format === 'tiff') return 'tiff';
+  if (format === 'webp') return 'webp';
   return 'jpeg';
 }
 
 /**
  * The colour spaces offered for a format: Rec. 2020 bands badly in 8 bits,
- * so it needs 16: TIFF, or PNG at its default 16 bits. An HDR format has
+ * so it needs 16: TIFF, or PNG at its default 16 bits (never JPEG or WebP). An HDR format has
  * one space and no choice: the PQ PNG is Rec. 2020, and the gain-map
  * JPEG's base picture is sRGB (plan decision 36).
  */
@@ -151,9 +156,14 @@ export function exportSettingsProblem(settings: ExportSettings): string | null {
     // The engine's TIFF is the photo at its full size, and its 16-bit PNG too; a fixed size resizes the photo.
     if (isAlwaysFullSize(settings.format)) return 'A TIFF is always the photo’s full size. Choose another file type for a fixed size.';
     if (space === 'rec2020' && settings.format === 'png') return 'A Rec. 2020 PNG is made at the original size. Choose Original size, or another colour space.';
+    const { width, height } = settings.frame.canvas;
+    if (settings.format === 'webp' && Math.max(width, height) > WEBP_MAX_SIDE) return WEBP_TOO_LARGE;
   }
   return null;
 }
+
+/** What a WebP larger than the format allows is refused with, when the settings ask for one. */
+export const WEBP_TOO_LARGE = `A WebP is at most ${WEBP_MAX_SIDE.toLocaleString('en-US')} pixels on each side. Choose a smaller size, or JPEG.`;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -168,7 +178,7 @@ export function exportSettingsFromJson(value: unknown): ExportSettings {
   const v = isRecord(value) ? value : {};
   const d = DEFAULT_EXPORT_SETTINGS;
   const format: ExportFormat =
-    v.format === 'png' || v.format === 'tiff' || v.format === 'hdr-png' || v.format === 'hdr-jpeg' ? v.format : 'jpeg';
+    v.format === 'png' || v.format === 'webp' || v.format === 'tiff' || v.format === 'hdr-png' || v.format === 'hdr-jpeg' ? v.format : 'jpeg';
   const space = v.colorSpace === 'display-p3' || v.colorSpace === 'rec2020' ? v.colorSpace : 'srgb';
   const offered = colorSpacesFor(format, v.pngDepth === 8 ? 8 : 16);
   const quality = typeof v.quality === 'number' && v.quality >= 0 && v.quality <= 1 ? v.quality : d.quality;

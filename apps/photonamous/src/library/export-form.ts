@@ -11,6 +11,7 @@ import {
   type ExportSettings,
 } from '@lopsy/photos-core/export/types';
 import { frameLayout, frameProblem, isFramed, type ExportFrame } from '@lopsy/photos-core/export/frame';
+import { WEBP_MAX_SIDE } from '@lopsy/photos-core/export/webp';
 import { maxLongEdgeOf, outputSize, type ExportExtras, type PixelSize, type SizeSpec } from './export-size';
 import { editableLimit, heldSize } from '../engine/full-size';
 
@@ -83,6 +84,15 @@ export function hdrUnavailableReason(isEightBit: boolean): string | null {
   return isEightBit ? 'HDR files are not available: this GPU cannot render in floating point.' : null;
 }
 
+/**
+ * Why WebP is not offered, or null when it is or the browser has not yet
+ * answered (`webp-support.ts`): a browser that cannot encode WebP gives
+ * another type, and the dialog never exports another format silently.
+ */
+export function webpUnavailableReason(canWrite: boolean | null): string | null {
+  return canWrite === false ? 'WebP is not offered: this browser cannot write WebP files.' : null;
+}
+
 /** The settings without a frame that draws nothing, and for a TIFF (always the photo's full size) without a fixed size. */
 function fitFrame(settings: ExportSettings): ExportSettings {
   const { frame, ...rest } = settings;
@@ -112,12 +122,13 @@ export type ProblemGroup = 'file' | 'size' | 'border';
 /**
  * The group whose controls fix what `exportSettingsProblem` says of these
  * settings, so the dialog can say it there: a fixed size's numbers in
- * Size, a border's in Border, everything else (a colour space the file
- * cannot hold at this size, a quality) in File. Only asked when there is a
- * problem.
+ * Size (a WebP's larger than the format allows too), a border's in
+ * Border, everything else (a colour space the file cannot hold at this
+ * size, a quality) in File. Only asked when there is a problem.
  */
 export function problemGroup(settings: ExportSettings): ProblemGroup {
   const frame = settings.frame;
+  if (settings.format === 'webp' && frame?.canvas && Math.max(frame.canvas.width, frame.canvas.height) > WEBP_MAX_SIDE) return 'size';
   if (frame && frameProblem(frame) !== null) {
     // A problem that is still there without the border is the fixed size's.
     return frameProblem({ ...frame, border: null }) !== null ? 'size' : 'border';
@@ -243,6 +254,8 @@ export function sizesLine(sizes: readonly (PixelSize | null)[], most = 3): strin
 function bytesPerPixel(settings: Pick<ExportSettings, 'format' | 'quality' | 'pngDepth'>): number {
   const jpeg = 0.1 + 0.6 * settings.quality * settings.quality;
   if (settings.format === 'jpeg') return jpeg;
+  // Lossy WebP is about a quarter smaller than a JPEG of the same quality.
+  if (settings.format === 'webp') return jpeg * 0.75;
   if (settings.format === 'hdr-jpeg') return jpeg * 1.3;
   if (settings.format === 'png') return settings.pngDepth === 8 ? 2.5 : 5.5;
   return settings.format === 'tiff' ? 6.5 : 5.5;

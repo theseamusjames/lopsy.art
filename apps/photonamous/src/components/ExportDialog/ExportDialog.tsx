@@ -28,6 +28,7 @@ import {
   framedDeviceNote,
   hdrUnavailableReason,
   locationKept,
+  webpUnavailableReason,
   problemGroup,
   sizeModeOf,
   sizesLine,
@@ -36,6 +37,7 @@ import {
 import { editedSize } from '../../engine/crop';
 import { currentStatus, onStatusChange } from '../../engine/engine-status';
 import { textureLimit } from '../../engine/texture-limit';
+import { onWebpSupport, webpSupport } from '../../engine/webp-support';
 import { DEFAULT_EXTRAS, extrasOf, extrasSettingKey, presetExtras, withExtras, type ExportExtras } from '../../library/export-size';
 import { ExportPresetBar } from '../ExportPresetBar/ExportPresetBar';
 import { ExportShare } from '../ExportShare/ExportShare';
@@ -126,6 +128,8 @@ export function ExportDialog() {
   const [tiff, setTiff] = useState(false);
   const engineStatus = useSyncExternalStore(onStatusChange, currentStatus);
   const hdrUnavailable = hdrUnavailableReason(engineStatus.isEightBit);
+  // Null until the browser has said whether it writes WebP: nothing is said of WebP until then.
+  const canWebp = useSyncExternalStore(onWebpSupport, webpSupport);
   const [destination, setDestination] = useState<ExportDestinationChoice>(rememberedDestination);
   const [name, setName] = useState(defaultName);
   const [shownIndex, setShownIndex] = useState(0);
@@ -168,6 +172,9 @@ export function ExportDialog() {
   const keepsLocation = locationKept(settings);
   const tiffBlocked = format === 'tiff' && !tiff;
   const hdrBlocked = isHdrFormat(format) && hdrUnavailable !== null;
+  // Never another format in its place: settings that ask for WebP where it cannot be written cannot be exported.
+  const webpUnavailable = format === 'webp' ? webpUnavailableReason(canWebp) : null;
+  const webpBlocked = webpUnavailable !== null;
   // The photos' own sizes, for what this device can export of them (full-size.ts).
   const ownSizes = useMemo(
     () =>
@@ -182,7 +189,7 @@ export function ExportDialog() {
   const deviceNote = isFramed(settings.frame)
     ? framedDeviceNote(ownSizes, textureLimit(), format, extras, settings.frame)
     : deviceSizeNote(ownSizes, textureLimit(), format, extras, !engineStatus.isEightBit);
-  const isBlocked = running || versionIds.length === 0 || problem !== null || tiffBlocked || hdrBlocked;
+  const isBlocked = running || versionIds.length === 0 || problem !== null || tiffBlocked || hdrBlocked || webpBlocked;
   const finished = progress?.finished ?? false;
 
   const photos = useMemo<ExportPreviewPhoto[]>(
@@ -314,11 +321,12 @@ export function ExportDialog() {
     );
   };
 
-  const whyOff = [tiffBlocked ? `${id}-tiff` : '', hdrBlocked ? `${id}-hdr` : '', problem ? `${id}-problem` : ''].filter(Boolean).join(' ') || undefined;
+  const whyOff =
+    [tiffBlocked ? `${id}-tiff` : '', hdrBlocked ? `${id}-hdr` : '', webpBlocked ? `${id}-webp` : '', problem ? `${id}-problem` : ''].filter(Boolean).join(' ') || undefined;
   /** What cannot be exported, said in the group whose controls fix it. */
   // The first reason the export is off takes focus when asked: a file type this build or this GPU cannot write, else the choices' own problem.
-  const reasonAt = tiffBlocked ? 'tiff' : hdrBlocked ? 'hdr' : problem !== null ? 'problem' : null;
-  const reasonProps = (which: 'tiff' | 'hdr' | 'problem') => (reasonAt === which ? { ref: problemRef, tabIndex: -1 } : {});
+  const reasonAt = tiffBlocked ? 'tiff' : hdrBlocked ? 'hdr' : webpBlocked ? 'webp' : problem !== null ? 'problem' : null;
+  const reasonProps = (which: 'tiff' | 'hdr' | 'webp' | 'problem') => (reasonAt === which ? { ref: problemRef, tabIndex: -1 } : {});
   const problemAt = (group: ProblemGroup) =>
     problem !== null &&
     problemIn === group && (
@@ -332,7 +340,7 @@ export function ExportDialog() {
    * Said by the button, marked on its tab, and told to a screen reader
    * whichever tab is open.
    */
-  const blockedIn: ProblemGroup | null = tiffBlocked || hdrBlocked ? 'file' : problemIn;
+  const blockedIn: ProblemGroup | null = tiffBlocked || hdrBlocked || webpBlocked ? 'file' : problemIn;
   const attention: { readonly tab: TabId; readonly words: string; readonly mark: string } | null =
     blockedIn !== null
       ? { tab: blockedIn, words: `Can’t export yet: see ${GROUP_NAMES[blockedIn]}`, mark: 'cannot be exported yet' }
@@ -478,7 +486,7 @@ export function ExportDialog() {
                 <SettingsSection title="File type" level={3}>
                   {(headingId) => (
                     <>
-                      <ExportFileOptions settings={settings} extras={extras} headingId={headingId} disabled={running} canTiff={tiff} hdrUnavailable={hdrUnavailable} onChange={change} />
+                      <ExportFileOptions settings={settings} extras={extras} headingId={headingId} disabled={running} canTiff={tiff} canWebp={canWebp} hdrUnavailable={hdrUnavailable} onChange={change} />
                       {tiffBlocked && (
                         <p {...reasonProps('tiff')} className={styles.warn} id={`${id}-tiff`} role="alert">
                           This build cannot write TIFF yet. Choose JPEG or PNG.
@@ -487,6 +495,11 @@ export function ExportDialog() {
                       {hdrBlocked && (
                         <p {...reasonProps('hdr')} className={styles.warn} id={`${id}-hdr`} role="alert">
                           {hdrUnavailable}
+                        </p>
+                      )}
+                      {webpBlocked && (
+                        <p {...reasonProps('webp')} className={styles.warn} id={`${id}-webp`} role="alert">
+                          {webpUnavailable}
                         </p>
                       )}
                       {problemAt('file')}

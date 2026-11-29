@@ -18,6 +18,7 @@ import {
   sizeChoicesFor,
   sizeModeOf,
   sizesLine,
+  webpUnavailableReason,
 } from './export-form';
 import { DEFAULT_EXTRAS } from './export-size';
 
@@ -35,6 +36,30 @@ describe('export form', () => {
     expect(locationKept(keep)).toBe(true);
     expect(locationKept({ ...keep, format: 'tiff' })).toBe(false);
     expect(locationKept({ ...keep, metadata: 'copyright' })).toBe(false);
+  });
+});
+
+describe('WebP in the export form', () => {
+  it('offers sRGB and Display P3, with quality, at any size', () => {
+    expect(offeredColorSpaces('webp')).toEqual(['srgb', 'display-p3']);
+    expect(fixedColorWords('webp')).toBeNull();
+    expect(sizeChoicesFor('webp', 'long')).toEqual({ canChoose: true, offersEnlarge: true, note: null });
+    expect(fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'webp', colorSpace: 'rec2020' }, DEFAULT_EXTRAS).settings.colorSpace).toBe('srgb');
+  });
+
+  it('says why WebP is not offered only once the browser has said it cannot write it', () => {
+    expect(webpUnavailableReason(null)).toBeNull();
+    expect(webpUnavailableReason(true)).toBeNull();
+    expect(webpUnavailableReason(false)).toBe('WebP is not offered: this browser cannot write WebP files.');
+  });
+
+  it('keeps the location, says a fixed size too large in Size, and estimates a file smaller than a JPEG', () => {
+    const keep = { ...DEFAULT_EXPORT_SETTINGS, format: 'webp' as const, removeLocation: false };
+    expect(locationKept(keep)).toBe(true);
+    const huge = { ...keep, frame: { canvas: { width: 16384, height: 6000 }, background: '#ffffff', border: null } };
+    expect(problemGroup(huge)).toBe('size');
+    const photo = { width: 6000, height: 4000 };
+    expect(estimateExportBytes([photo], keep, DEFAULT_EXTRAS)).toBeLessThan(estimateExportBytes([photo], DEFAULT_EXPORT_SETTINGS, DEFAULT_EXTRAS));
   });
 });
 

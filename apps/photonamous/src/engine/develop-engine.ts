@@ -147,6 +147,8 @@ import { currentStatus, noteEngineStarted, noteScreenHdr, onStatusChange } from 
 import type { DisplayInfo } from '@lopsy/engine-wasm/display';
 import { withJpegIccProfile, withPngColorTag } from '@lopsy/image-metadata';
 import { insertJpegExif } from '@lopsy/photos-core/export/exif-writer';
+import { withWebpIccProfile } from '@lopsy/photos-core/export/webp';
+import { WEBP_CANNOT_WRITE } from './webp-support';
 import { wasmUrlFor } from './engine-files';
 import { keepForOffline } from '../sw/register';
 import type { ImageFormat } from '@lopsy/photos-core/library/types';
@@ -296,10 +298,11 @@ export interface ExportOptions {
    * 'tiff' is the engine's 16-bit TIFF, always full size. 'hdr-png' (BT.2100
    * PQ, Rec. 2020) and 'hdr-jpeg' (sRGB with a gain map) are HDR files, at
    * the full size or smaller, never enlarged: the engine reduces the HDR
-   * picture but cannot enlarge it. Both need the working space.
+   * picture but cannot enlarge it. Both need the working space. 'webp' is
+   * made as an 8-bit JPEG is, encoded by the browser as WebP.
    */
-  readonly format: 'jpeg' | 'png' | 'tiff' | 'hdr-png' | 'hdr-jpeg';
-  /** JPEG quality, 0..1. */
+  readonly format: 'jpeg' | 'png' | 'webp' | 'tiff' | 'hdr-png' | 'hdr-jpeg';
+  /** JPEG and WebP quality, 0..1. */
   readonly quality?: number;
   /** Limit on the long edge, in pixels. Full size when omitted. Ignored for TIFF. */
   readonly maxSize?: number;
@@ -557,6 +560,7 @@ const MAX_WORKING_EDGE = 4096;
 /** Full resolution loads once the view shows the image at half its full size or closer. */
 const JPEG_MIME = 'image/jpeg';
 const PNG_MIME = 'image/png';
+const WEBP_MIME = 'image/webp';
 /** The engine's colour space codes (exportPng16, buildIccProfile, setDevelopWorkingSpace's source). */
 const SRGB = 0;
 const DISPLAY_P3 = 1;
@@ -568,16 +572,33 @@ function spaceCode(space: ExportColorSpace | undefined): number {
   return SRGB;
 }
 
+/** The browser encoder's type for an 8-bit file drawn on a canvas. */
+function canvasMime(format: ExportOptions['format']): string {
+  if (format === 'png') return PNG_MIME;
+  return format === 'webp' ? WEBP_MIME : JPEG_MIME;
+}
+
+/** The blob a browser encoded as `mime`: a browser that cannot write WebP gives a PNG instead, which is an error, never the file. */
+function encodedAs(blob: Blob, mime: string): Blob {
+  if (mime === WEBP_MIME && blob.type !== WEBP_MIME) throw new Error(WEBP_CANNOT_WRITE);
+  return blob;
+}
+
 /**
  * A browser-encoded PNG or JPEG with the profile of the space its pixels
  * are in, when the encoder left it untagged (Chromium tags a Display P3
  * canvas's files itself, not an sRGB one's). An sRGB PNG gets the sRGB
- * chunk alone, as the engine's own sRGB PNG does.
+ * chunk alone, as the engine's own sRGB PNG does. A WebP always gets the
+ * profile, in place of any the encoder wrote, sRGB included.
  */
 async function tagColor(blob: Blob, code: number): Promise<Blob> {
-  if (blob.type !== PNG_MIME && blob.type !== JPEG_MIME) return blob;
+  if (blob.type !== PNG_MIME && blob.type !== JPEG_MIME && blob.type !== WEBP_MIME) return blob;
   const data = new Uint8Array(await blob.arrayBuffer());
   const icc = { name: code === DISPLAY_P3 ? 'Display P3' : 'sRGB', data: buildIccProfile(code) };
+  if (blob.type === WEBP_MIME) {
+    const webp = withWebpIccProfile(data, icc.data);
+    return webp === data ? blob : new Blob([webp as BlobPart], { type: WEBP_MIME });
+  }
   const tagged = blob.type === PNG_MIME ? withPngColorTag(data, code === SRGB ? undefined : icc) : withJpegIccProfile(data, icc);
   return tagged === data ? blob : new Blob([tagged as BlobPart], { type: blob.type });
 }
@@ -3087,7 +3108,7 @@ class PhotoEngine implements DevelopEngine {
     const whole = { width: geometry.crop.width, height: geometry.crop.height };
     const space = spaceCode(options.colorSpace);
     const isPng16 = options.format === 'png' && options.pngDepth !== 8 && out.width === whole.width && out.height === whole.height;
-    if (options.format === 'jpeg' || (options.format === 'png' && !isPng16)) {
+    if (options.format === 'jpeg' || options.format === 'webp' || (options.format === 'png' && !isPng16)) {
       // As without tiles: an 8-bit file in Rec. 2020 would band.
       if (space === REC2020) throw new Error('Rec. 2020 is for 16-bit files (TIFF, 16-bit PNG)');
     }
@@ -3117,7 +3138,7 @@ class PhotoEngine implements DevelopEngine {
       if (isPng16 || options.format === 'tiff') begin(ASSEMBLE_16, space);
       if (options.format === 'hdr-png' || options.format === 'hdr-jpeg') begin(ASSEMBLE_HDR, HDR_PEAK);
       if (options.format === 'hdr-jpeg') begin(ASSEMBLE_8, 0);
-      const usesCanvas = options.format === 'jpeg' || options.format === 'hdr-jpeg' || (options.format === 'png' && !isPng16);
+      const usesCanvas = options.format === 'jpeg' || options.format === 'webp' || options.format === 'hdr-jpeg' || (options.format === 'png' && !isPng16);
       if (usesCanvas) canvas = this.tileCanvas(whole, options.format === 'hdr-jpeg' || space !== DISPLAY_P3 ? 'srgb' : 'display-p3');
       // The held image's layer is hidden, not taken out of the order: the order is the engine's list of layers.
       const held = this.layoutLayer;
@@ -3166,9 +3187,9 @@ class PhotoEngine implements DevelopEngine {
     if (options.format === 'png' && !canvas) return new Blob([encodeExportAssembly(this.engine, ASSEMBLED_PNG16, 0) as BlobPart], { type: PNG_MIME });
     if (!canvas) throw new Error('No picture was drawn');
     const quality = options.format === 'hdr-jpeg' ? (options.quality ?? 0.9) : options.quality;
-    const mime = options.format === 'png' ? PNG_MIME : JPEG_MIME;
+    const mime = canvasMime(options.format);
     const drawn = await canvas.encode(out, mime, quality);
-    if (options.format !== 'hdr-jpeg') return tagColor(drawn, space);
+    if (options.format !== 'hdr-jpeg') return tagColor(encodedAs(drawn, mime), space);
     // The gain map over the whole picture, its numbers from the whole; the base is the canvas's JPEG, as without tiles.
     const base = await tagColor(drawn, SRGB);
     const map = assembledGainMap(this.engine, SRGB, GAIN_MAP_SCALE);
@@ -3318,7 +3339,7 @@ class PhotoEngine implements DevelopEngine {
       return this.encodeHdr(options.format, image, hdrOut, options.quality ?? 0.9, options.exif ?? null, frame, options.frameSeed);
     }
     const out = options.size ?? limitSize(image, options.maxSize);
-    const mime = options.format === 'png' ? PNG_MIME : JPEG_MIME;
+    const mime = canvasMime(options.format);
     const isFullSize = out.width === image.width && out.height === image.height;
     if (options.format === 'png' && isFullSize && options.pngDepth !== 8) return this.encodePng16(space);
     // An 8-bit file in Rec. 2020 would band; the export dialog offers it for 16-bit files only.
@@ -3331,7 +3352,7 @@ class PhotoEngine implements DevelopEngine {
       );
     }
     const blob = drawn ? await drawn.convertToBlob({ type: mime, quality: options.quality }) : await this.encodeFromPng16(framed ?? out, mime, options.quality, space);
-    return tagColor(blob, space);
+    return tagColor(encodedAs(blob, mime), space);
   }
 
   canExportHdr(): boolean {
