@@ -332,3 +332,27 @@ export function deviceSizeNote(
     `${limit} pixels on its long edge, a crop smaller in proportion.${enlarged}`
   );
 }
+
+/** How many photos a failure's line names before it counts the rest. */
+const NAMED_FAILURES = 3;
+/** How many different failures the dialog lists. */
+const LISTED_FAILURES = 3;
+
+/**
+ * What failed in an export, a line for each different reason with the
+ * photos it stopped: "a.jpg, b.jpg and 4 more: the reason". In a large
+ * export "2 failed" alone does not say which two to look at.
+ */
+export function failureLines(failures: readonly { readonly versionId: string; readonly error: string }[], nameOf: (versionId: string) => string | null): string[] {
+  const byReason = new Map<string, string[]>();
+  for (const failure of failures) {
+    const names = byReason.get(failure.error) ?? [];
+    names.push(nameOf(failure.versionId) ?? 'A photo no longer in the library');
+    byReason.set(failure.error, names);
+  }
+  return [...byReason.entries()].slice(0, LISTED_FAILURES).map(([reason, names]) => {
+    const rest = names.length - NAMED_FAILURES;
+    const named = names.slice(0, NAMED_FAILURES).join(', ');
+    return `${named}${rest > 0 ? ` and ${rest} more` : ''}: ${reason}`;
+  });
+}

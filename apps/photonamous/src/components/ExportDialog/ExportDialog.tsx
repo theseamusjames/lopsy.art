@@ -23,6 +23,7 @@ import {
   deviceSizeNote,
   estimateExportBytes,
   exportFileSizes,
+  failureLines,
   fitExportChoices,
   framedDeviceNote,
   hdrUnavailableReason,
@@ -646,8 +647,11 @@ export function ExportDialog() {
             {running && signIn === 'needed' && <SignInPrompt sentence="Reconnect Google Drive to go on exporting." />}
             {progress.failures.length > 0 && (
               <ul className={styles.failures} role="alert">
-                {[...new Set(progress.failures.map((f) => f.error))].slice(0, 3).map((message) => (
-                  <li key={message}>{message}</li>
+                {failureLines(progress.failures, (versionId) => {
+                  const version = view.versions.get(versionId);
+                  return (version ? view.assets.get(version.assetId)?.fileName : undefined) ?? null;
+                }).map((line) => (
+                  <li key={line}>{line}</li>
                 ))}
               </ul>
             )}

@@ -6,6 +6,7 @@ import {
   deviceSizeNote,
   estimateExportBytes,
   exportFileSizes,
+  failureLines,
   fitExportChoices,
   framedDeviceNote,
   fixedColorWords,
@@ -265,5 +266,23 @@ describe('the sizes the exports will be', () => {
     expect(sizesLine(exportFileSizes(photos, DEFAULT_EXPORT_SETTINGS, extras))).toBe('6000 × 4000 | 4000 × 6000');
     const many = [1, 2, 3, 4, 5].map((n) => ({ width: n * 100, height: 50 }));
     expect(sizesLine(many)).toBe('100 × 50 | 200 × 50 | 300 × 50 | 2 more');
+  });
+});
+
+describe('what failed in an export', () => {
+  const names: Record<string, string> = { v1: 'a.jpg', v2: 'b.jpg', v3: 'c.jpg', v4: 'd.jpg', v5: 'e.jpg' };
+  const nameOf = (id: string) => names[id] ?? null;
+
+  it('names the photos each reason stopped, and counts past three', () => {
+    const failures = ['v1', 'v2', 'v3', 'v4', 'v5'].map((versionId) => ({ versionId, error: 'No room left in Google Drive' }));
+    expect(failureLines([...failures, { versionId: 'gone', error: 'Photo not in the library' }], nameOf)).toEqual([
+      'a.jpg, b.jpg, c.jpg and 2 more: No room left in Google Drive',
+      'A photo no longer in the library: Photo not in the library',
+    ]);
+  });
+
+  it('lists three reasons at most', () => {
+    const failures = ['v1', 'v2', 'v3', 'v4'].map((versionId, i) => ({ versionId, error: `reason ${i}` }));
+    expect(failureLines(failures, nameOf)).toEqual(['a.jpg: reason 0', 'b.jpg: reason 1', 'c.jpg: reason 2']);
   });
 });
