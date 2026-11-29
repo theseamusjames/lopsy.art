@@ -140,3 +140,16 @@ pub fn screen_target(engine: &EngineInner) -> OutputTarget {
         OutputTarget::Srgb
     }
 }
+
+/// The gamut warning's uniforms (`develop/gamut_warning.wgsl`) for a proof
+/// in `proof`: the method and its constants are `lopsy_core::output::out_of_gamut`'s.
+pub fn gamut_warning_params(proof: Gamut) -> crate::gpu::params::develop::GamutWarningParams {
+    use lopsy_core::output::{GAMUT_WARNING_FLOOR, GAMUT_WARNING_GREY, GAMUT_WARNING_MARGIN};
+    crate::gpu::params::develop::GamutWarningParams {
+        to_proof: mat3(conversion(Gamut::Rec2020, proof)),
+        luma: luma(Gamut::Rec2020),
+        margin: GAMUT_WARNING_MARGIN,
+        floor: GAMUT_WARNING_FLOOR,
+        grey: GAMUT_WARNING_GREY,
+    }
+}

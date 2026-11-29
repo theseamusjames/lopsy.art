@@ -595,6 +595,26 @@ pub fn set_clipping_warning(engine: &mut EngineInner, shadows: bool, highlights:
     engine.needs_recomposite = true;
 }
 
+/// Mark in a flat middle grey, on the live frame only (never in exports),
+/// the colours an SDR file in `proof` cannot hold: what its output step
+/// would map onto the boundary or pale from over white
+/// (`lopsy_core::output::out_of_gamut`), whatever the screen is. Only with
+/// the working space. sRGB and Display P3 are proofs; `None`, Rec. 2020
+/// (the working space itself, which holds every colour) and the HDR
+/// targets are off.
+pub fn set_gamut_warning(engine: &mut EngineInner, proof: Option<lopsy_core::output::OutputTarget>) {
+    use lopsy_core::output::OutputTarget;
+    engine.gamut_warning = proof.filter(|t| matches!(t, OutputTarget::Srgb | OutputTarget::DisplayP3));
+    engine.needs_recomposite = true;
+}
+
+/// The gamut warning's proof for a colour-space code as the exports take
+/// them (0 sRGB, 1 Display P3, 2 Rec. 2020); `None` for a negative or
+/// unknown code.
+pub fn gamut_warning_proof(code: i32) -> Option<lopsy_core::output::OutputTarget> {
+    u8::try_from(code).ok().and_then(|c| lopsy_core::output::OutputTarget::from_code(c).ok())
+}
+
 /// The white balance that makes the patch of `radius` document pixels
 /// around (`x`, `y`) neutral, as `[temperature, tint]` in the Photonamous
 /// recipe's units (`lopsy_core::develop_stats::neutral_temperature_tint`).

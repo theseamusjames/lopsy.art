@@ -332,6 +332,9 @@ pub struct EngineInner {
     pub area_overlay: i32,
     /// (shadows, highlights) clipping warnings on the live frame only.
     pub clipping_warning: (bool, bool),
+    /// The proof space of the gamut warning, live frame only: sRGB or
+    /// Display P3, independent of the screen's; `None` for off.
+    pub gamut_warning: Option<lopsy_core::output::OutputTarget>,
     /// Show the sharpening edge mask in place of the live frame.
     pub detail_mask_view: bool,
     /// Shaped vignette and grain (`lopsy_core::finish`), last in the develop
@@ -475,6 +478,7 @@ impl EngineInner {
             scene_capture: None,
             area_overlay: -1,
             clipping_warning: (false, false),
+            gamut_warning: None,
             detail_mask_view: false,
             finish: None,
             mask_edit_layer_id: None,
@@ -998,6 +1002,7 @@ impl EngineInner {
         self.finish = None;
         self.detail_mask_view = false;
         self.clipping_warning = (false, false);
+        self.gamut_warning = None;
         crate::commands::adjustment::reset_image_color_grading(&mut self.adjustments);
         self.needs_recomposite = true;
         // Clear text renderer layer state so stale text layouts don't persist

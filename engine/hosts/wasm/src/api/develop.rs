@@ -445,6 +445,14 @@ pub fn set_clipping_warning(engine: &mut Engine, shadows: bool, highlights: bool
     lopsy_engine::commands::develop::set_clipping_warning(&mut engine.inner, shadows, highlights)
 }
 
+/// Mark in grey, on screen only, the colours a file in `colorSpace` cannot
+/// hold (0 sRGB, 1 Display P3, the exports' codes); negative for off, and
+/// Rec. 2020 (2) or an unknown code is off. Needs the working space.
+#[wasm_bindgen(js_name = "setGamutWarning")]
+pub fn set_gamut_warning(engine: &mut Engine, color_space: i32) {
+    lopsy_engine::commands::develop::set_gamut_warning(&mut engine.inner, lopsy_engine::commands::develop::gamut_warning_proof(color_space))
+}
+
 readback_export! {
     /// `[temperature, tint]` (recipe units) that make the patch of
     /// `radius` document pixels around (x, y) neutral. Read before the RAW

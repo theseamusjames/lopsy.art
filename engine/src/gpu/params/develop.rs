@@ -143,6 +143,17 @@ uniforms! {
 }
 
 uniforms! {
+    /// `develop/gamut_warning.wgsl`
+    pub struct GamutWarningParams {
+        pub to_proof: Mat3,
+        pub luma: [f32; 3],
+        pub margin: f32,
+        pub floor: f32,
+        pub grey: f32,
+    }
+}
+
+uniforms! {
     /// `develop/finish.wgsl`
     pub struct FinishParams {
         pub vignette: [f32; 4],

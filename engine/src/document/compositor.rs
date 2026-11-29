@@ -487,6 +487,7 @@ pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
         // otherwise for the screen's SDR space. No dither here: the final
         // blit dithers an 8-bit screen.
         let screen = crate::develop::output::live_settings(engine);
+        apply_gamut_warning(engine);
         apply_output(engine, &screen);
     }
     // The selected area's mask, on screen only: exports composite again.
@@ -2922,6 +2923,26 @@ fn apply_clipping_warning(engine: &EngineInner) {
     doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_a)
         .draw(Target::Framebuffer(engine.composite_fbo));
+}
+
+/// The gamut warning over the live composite (never in exports), on its
+/// rendered data just before the output step: a flat middle grey where the
+/// proof space (`engine.gamut_warning`) cannot hold the colour, which the
+/// output step then renders as that grey for the screen. Called only with
+/// the working space, and after the rendered image is kept, so the
+/// statistics never see it.
+fn apply_gamut_warning(engine: &EngineInner) {
+    let Some(proof) = engine.gamut_warning else { return };
+    let program = match engine.shaders.gamut_warning() {
+        Ok(program) => program,
+        Err(e) => {
+            crate::host::log(crate::host::LogLevel::Error, &format!("Gamut warning shader: {e}"));
+            return;
+        }
+    };
+    let params = crate::develop::output::gamut_warning_params(proof.gamut());
+    let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
+    through_scratch_a(engine, pass, 1);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

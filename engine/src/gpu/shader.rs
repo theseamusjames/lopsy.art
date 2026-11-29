@@ -160,6 +160,7 @@ pub const COLOR_MIXER_FRAG: &str = translated!("develop/color_mixer");
 pub const AREAS_FRAG: &str = translated!("develop/areas");
 pub const AREA_LAYER_FRAG: &str = translated!("develop/area_layer");
 pub const CLIP_WARNING_FRAG: &str = translated!("develop/clip_warning");
+pub const GAMUT_WARNING_FRAG: &str = translated!("develop/gamut_warning");
 pub const FINISH_FRAG: &str = translated!("develop/finish");
 pub const BLUR_AXIS_FRAG: &str = translated!("develop/blur_axis");
 pub const NOISE_REDUCE_FRAG: &str = translated!("develop/noise_reduce");
@@ -265,6 +266,7 @@ typed_shaders! {
     AREAS: params::develop::AreasParams = AREAS_FRAG;
     AREA_LAYER: params::develop::AreaLayerParams = AREA_LAYER_FRAG;
     CLIP_WARNING: params::develop::ClipWarningParams = CLIP_WARNING_FRAG;
+    GAMUT_WARNING: params::develop::GamutWarningParams = GAMUT_WARNING_FRAG;
     FINISH: params::develop::FinishParams = FINISH_FRAG;
     BLUR_AXIS: params::develop::BlurAxisParams = BLUR_AXIS_FRAG;
     NOISE_REDUCE: params::develop::NoiseReduceParams = NOISE_REDUCE_FRAG;
@@ -466,6 +468,7 @@ pub struct ShaderPrograms {
     areas: RefCell<Option<Rc<ShaderProgram<params::develop::AreasParams>>>>,
     area_layer: RefCell<Option<Rc<ShaderProgram<params::develop::AreaLayerParams>>>>,
     clip_warning: RefCell<Option<Rc<ShaderProgram<params::develop::ClipWarningParams>>>>,
+    gamut_warning: RefCell<Option<Rc<ShaderProgram<params::develop::GamutWarningParams>>>>,
     finish: RefCell<Option<Rc<ShaderProgram<params::develop::FinishParams>>>>,
     blur_axis: RefCell<Option<Rc<ShaderProgram<params::develop::BlurAxisParams>>>>,
     noise_reduce: RefCell<Option<Rc<ShaderProgram<params::develop::NoiseReduceParams>>>>,
@@ -534,6 +537,11 @@ impl ShaderPrograms {
     /// `develop/clip_warning.wgsl`, compiled the first time it is asked for.
     pub fn clip_warning(&self) -> Result<Rc<ShaderProgram<params::develop::ClipWarningParams>>, String> {
         lazily(&self.clip_warning, || compile(&self.linker, &CLIP_WARNING))
+    }
+
+    /// `develop/gamut_warning.wgsl`, compiled the first time it is asked for.
+    pub fn gamut_warning(&self) -> Result<Rc<ShaderProgram<params::develop::GamutWarningParams>>, String> {
+        lazily(&self.gamut_warning, || compile(&self.linker, &GAMUT_WARNING))
     }
 
     /// `develop/finish.wgsl`, compiled the first time it is asked for.
@@ -716,6 +724,7 @@ impl ShaderPrograms {
             areas: RefCell::new(None),
             area_layer: RefCell::new(None),
             clip_warning: RefCell::new(None),
+            gamut_warning: RefCell::new(None),
             finish: RefCell::new(None),
             blur_axis: RefCell::new(None),
             noise_reduce: RefCell::new(None),

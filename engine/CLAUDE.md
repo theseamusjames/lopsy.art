@@ -157,6 +157,7 @@ gpu/shaders/
     local_contrast_log.wgsl # Large and small details on rendered linear data (working space on)
     haze.wgsl             # Haze on scene data, before the tone pass (working space on)
     color_mixer.wgsl, areas.wgsl, area_layer.wgsl, finish.wgsl, clip_warning.wgsl
+    gamut_warning.wgsl    # Screen only, before the output step: grey where a proof space cannot hold the colour
 ```
 
 ### The Photonamous develop chain

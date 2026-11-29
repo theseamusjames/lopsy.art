@@ -366,6 +366,84 @@ pub fn output_reference_at(rgba: &[f32], width: u32, s: &OutputSettings, region:
     out
 }
 
+/// How far past a proof target's boundary a rendered colour must be before
+/// the gamut warning marks it, as a fraction of its largest channel in the
+/// target: a channel below `−m · max`, or the largest one above `1 + m`.
+/// 2⁻⁸. A colour on the boundary is off it only by f32 rounding (about
+/// 1e-7). A half-float texture keeps 11 significant bits, so a store moves
+/// each Rec. 2020 channel by up to 2⁻¹¹ of itself rounding to nearest and
+/// 2⁻¹⁰ toward zero; Rec. 2020 to sRGB has rows whose absolute sums reach
+/// 2.32, and every Rec. 2020 channel of a colour inside sRGB is at most its
+/// largest sRGB channel, so one store can put an in-gamut colour up to
+/// 2.32 · 2⁻¹⁰ ≈ 0.0023 of its largest channel past the boundary (less for
+/// Display P3): the margin covers that with room for a second store. A
+/// neutral highlight rolled to white has its largest channel 1 within f32
+/// rounding. What it lets through moves by under 0.4% of its largest
+/// channel in linear light when the output step brings it inside, which
+/// does not change how it looks.
+pub const GAMUT_WARNING_MARGIN: f32 = 1.0 / 256.0;
+
+/// The gamut warning ignores a colour whose largest channel in the target
+/// is under this: the half float's smallest normal value, 2⁻¹⁴. Below it a
+/// texture keeps fewer significant bits than the margin assumes, so the
+/// relative test would mark rounding noise; such a colour is under a fifth
+/// of an 8-bit step on every target, black to the eye.
+pub const GAMUT_WARNING_FLOOR: f32 = 1.0 / 16384.0;
+
+/// The gamut warning's colour, linear light: a flat middle grey, encoded
+/// 0.5 by the sRGB curve (and so by Display P3's). Out-of-gamut colours are
+/// saturated by nature, so a grey reads against them, and it is neither of
+/// the clipping warning's red and blue. A grey is the same in every target,
+/// so the output step renders it as this grey whatever the screen is.
+pub const GAMUT_WARNING_GREY: f32 = 0.214_041_14;
+
+/// Whether the proof gamut `proof` cannot hold the rendered linear Rec. 2020
+/// colour `c` (the CPU reference of `develop/gamut_warning.wgsl`). Taken
+/// where the output step would map it for an SDR file in `proof`: after the
+/// SDR highlight roll-off (knee and peak 1: luminance above white scaled to
+/// white), converted to `proof`'s linear RGB; then outside when a channel's
+/// distance from the largest one, `(max − c) / max` as [`gamut_map`] measures
+/// it, is above `1 + m` (a channel below 0), or the largest channel is above
+/// `1 + m` (over white), `m` the [`GAMUT_WARNING_MARGIN`]. A colour whose
+/// largest channel is under [`GAMUT_WARNING_FLOOR`] renders black and is
+/// never outside. With `proof` Rec. 2020 it is the working space's own
+/// gamut, which the engine never proofs against.
+pub fn out_of_gamut(c: [f32; 3], proof: Gamut) -> bool {
+    out_of_gamut_with(c, &conversion(Gamut::Rec2020, proof))
+}
+
+/// [`out_of_gamut`] with Rec. 2020 to the proof's linear RGB, `to_proof`.
+fn out_of_gamut_with(c: [f32; 3], to_proof: &[f32; 9]) -> bool {
+    let w = luma(Gamut::Rec2020);
+    let y = w[0] * c[0] + w[1] * c[1] + w[2] * c[2];
+    let mut c = c;
+    if y > 1.0 {
+        let rolled = rolloff(y, 1.0, 1.0);
+        c = c.map(|v| v * (rolled / y));
+    }
+    let t = apply(to_proof, c);
+    let top = t[0].max(t[1]).max(t[2]);
+    if top < GAMUT_WARNING_FLOOR {
+        return false;
+    }
+    let limit = 1.0 + GAMUT_WARNING_MARGIN;
+    top > limit || t.iter().any(|&v| (top - v) / top > limit)
+}
+
+/// The gamut warning on the CPU over straight-alpha RGBA rendered linear
+/// Rec. 2020: each pixel [`out_of_gamut`] of `proof` becomes
+/// [`GAMUT_WARNING_GREY`], alpha kept; every other pixel is untouched.
+pub fn gamut_warning_reference(rgba: &[f32], proof: Gamut) -> Vec<f32> {
+    let to_proof = conversion(Gamut::Rec2020, proof);
+    let mut out = rgba.to_vec();
+    for px in out.chunks_exact_mut(4) {
+        if out_of_gamut_with([px[0], px[1], px[2]], &to_proof) {
+            px[..3].fill(GAMUT_WARNING_GREY);
+        }
+    }
+    out
+}
+
 /// Bins a channel of the HDR histogram has, as the SDR one
 /// (`develop_stats::BINS`), so the two can be drawn the same way.
 pub const HDR_HISTOGRAM_BINS: usize = 256;
@@ -633,5 +711,126 @@ mod tests {
         let h = linear(output_rgb(orange, &hdr), OutputTarget::ExtendedDisplayP3);
         let d = linear(output_rgb(orange, &sdr), OutputTarget::DisplayP3);
         assert!(h[0] > 1.25 && d[0] <= 1.0, "HDR {h:?}, SDR {d:?}");
+    }
+
+    /// `v` stored in a half-float texture, to nearest or toward zero.
+    fn half(v: f32, toward_zero: bool) -> f32 {
+        use crate::half::{f16_to_f32, f32_to_f16};
+        let bits = f32_to_f16(v);
+        let nearest = f16_to_f32(bits);
+        if toward_zero && nearest.abs() > v.abs() {
+            f16_to_f32(bits - 1)
+        } else {
+            nearest
+        }
+    }
+
+    /// Every 8-bit colour of a lattice (every value on the cube's edges,
+    /// where the boundary is, and a coarse grid inside), decoded from
+    /// `gamut`'s encoding into the working space.
+    fn encoded_lattice(gamut: Gamut) -> Vec<[f32; 3]> {
+        let to_2020 = conversion(gamut, Gamut::Rec2020);
+        let mut v = Vec::new();
+        let grid: Vec<u8> = (0..=255u8).step_by(15).chain([1, 2, 3, 254]).collect();
+        for &a in &grid {
+            for &b in &grid {
+                for &c in &grid {
+                    v.push([a, b, c]);
+                }
+            }
+        }
+        for k in 0..=255u8 {
+            for (a, b) in [(0, 0), (0, 255), (255, 0), (255, 255)] {
+                v.extend([[k, a, b], [a, k, b], [a, b, k]]);
+            }
+        }
+        v.into_iter().map(|e| apply(&to_2020, e.map(|x| srgb_decode(f32::from(x) / 255.0)))).collect()
+    }
+
+    #[test]
+    fn the_gamut_warning_grey_is_middle_grey_encoded() {
+        assert!((srgb_encode(GAMUT_WARNING_GREY) - 0.5).abs() < 1e-6);
+        assert!((srgb_decode(0.5) - GAMUT_WARNING_GREY).abs() < 1e-7);
+    }
+
+    #[test]
+    fn colours_on_the_boundary_and_inside_after_half_rounding_are_not_marked() {
+        for proof in [Gamut::Srgb, Gamut::DisplayP3] {
+            // Each corner of the proof's cube, exactly: on its boundary.
+            let to_2020 = conversion(proof, Gamut::Rec2020);
+            for corner in 0..8u32 {
+                let c = [corner & 1, corner >> 1 & 1, corner >> 2 & 1].map(|b| b as f32);
+                for k in [1.0f32, 0.5, 0.01, 1e-4] {
+                    let r = apply(&to_2020, c.map(|v| v * k));
+                    assert!(!out_of_gamut(r, proof), "{proof:?}: corner {c:?} at {k}");
+                }
+            }
+            // A photo encoded in the proof's space (an sRGB JPEG under an
+            // sRGB proof), stored as half floats either way a GPU rounds.
+            for (i, r) in encoded_lattice(proof).into_iter().enumerate() {
+                for toward_zero in [false, true] {
+                    let h = r.map(|v| half(v, toward_zero));
+                    assert!(!out_of_gamut(h, proof), "{proof:?}: colour {i} {r:?} as halves {h:?} (toward zero {toward_zero})");
+                }
+            }
+            // A Display P3 photo is inside a Display P3 proof whatever it holds.
+            if proof == Gamut::DisplayP3 {
+                for r in encoded_lattice(Gamut::Srgb) {
+                    assert!(!out_of_gamut(r.map(|v| half(v, true)), proof));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_neutral_highlight_rolled_to_white_and_black_are_not_marked() {
+        for proof in [Gamut::Srgb, Gamut::DisplayP3] {
+            for i in 0..=2000 {
+                let l = i as f32 / 2000.0 * 64.0;
+                assert!(!out_of_gamut([l, l, l], proof), "{proof:?}: grey {l}");
+                let h = half(l, true);
+                assert!(!out_of_gamut([h, h, h], proof), "{proof:?}: grey {h} as a half");
+            }
+            assert!(!out_of_gamut([0.0; 3], proof));
+            assert!(!out_of_gamut([-0.2, -0.1, -0.3], proof), "no positive channel renders black");
+            assert!(!out_of_gamut([1e-5, -1e-5, 0.0], proof), "under the floor");
+            assert!(!out_of_gamut([f32::NAN; 3], proof));
+        }
+    }
+
+    #[test]
+    fn saturated_colours_outside_the_proof_are_marked() {
+        // Rec. 2020's green is outside both.
+        for k in [0.05f32, 0.5, 1.0, 3.0] {
+            assert!(out_of_gamut([0.0, k, 0.0], Gamut::Srgb), "green at {k}");
+            assert!(out_of_gamut([0.0, k, 0.0], Gamut::DisplayP3), "green at {k}");
+        }
+        // Display P3's primaries are outside sRGB and on a Display P3 proof's boundary.
+        let p3 = conversion(Gamut::DisplayP3, Gamut::Rec2020);
+        for primary in [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.8, 0.0], [0.6, 0.0, 0.0]] {
+            let r = apply(&p3, primary);
+            assert!(out_of_gamut(r, Gamut::Srgb), "P3 {primary:?} under sRGB");
+            assert!(!out_of_gamut(r, Gamut::DisplayP3), "P3 {primary:?} under P3");
+        }
+        // A bright orange inside sRGB's hue range whose largest channel is
+        // over white though its luminance is not: the SDR file pales it.
+        let orange = apply(&conversion(Gamut::Srgb, Gamut::Rec2020), [1.3, 0.5, 0.1]);
+        assert!(out_of_gamut(orange, Gamut::Srgb));
+        // Just past the margin and just inside it.
+        let srgb = conversion(Gamut::Srgb, Gamut::Rec2020);
+        let m = GAMUT_WARNING_MARGIN;
+        assert!(out_of_gamut(apply(&srgb, [0.8, -0.8 * m * 1.1, 0.2]), Gamut::Srgb));
+        assert!(!out_of_gamut(apply(&srgb, [0.8, -0.8 * m * 0.9, 0.2]), Gamut::Srgb));
+        assert!(out_of_gamut(apply(&srgb, [1.0 + m * 1.1, 0.3, 0.2]), Gamut::Srgb));
+        assert!(!out_of_gamut(apply(&srgb, [1.0 + m * 0.5, 0.3, 0.2]), Gamut::Srgb));
+    }
+
+    #[test]
+    fn the_gamut_warning_reference_greys_what_is_outside_and_keeps_the_rest() {
+        let img = [0.0f32, 0.5, 0.0, 0.25, 0.18, 0.18, 0.18, 1.0, 0.3, 0.2, 0.1, 0.0];
+        let out = gamut_warning_reference(&img, Gamut::Srgb);
+        let g = GAMUT_WARNING_GREY;
+        assert_eq!(out, [g, g, g, 0.25, 0.18, 0.18, 0.18, 1.0, 0.3, 0.2, 0.1, 0.0]);
+        assert_eq!(gamut_warning_reference(&img[4..], Gamut::DisplayP3), img[4..]);
     }
 }

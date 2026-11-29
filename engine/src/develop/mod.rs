@@ -42,6 +42,7 @@
 //! | 11 | Output: highlight roll-off, gamut mapping, the target's transfer curve, dither for 8 bits; for the screen (the space `setScreenOutput` said; the HDR canvas with the HDR view's peak while the screen is HDR and the view on) or the file (SDR, or linear Rec. 2020 up to a peak for an HDR file) | rendered → target | [`output`] | `develop/output.wgsl` | `output::output_reference` |
 //! | E | The export's photo (exports and their previews only, after 11 and any resize, before the frame): output sharpening, a Gaussian unsharp mask on encoded luma with a soft limit, then a watermark laid on source-over at its place in the whole photo; on the canvas, the final blit's dither after them | the file's or screen's encoding (linear for the HDR read: encoded and decoded round it) | [`export_photo`] | `develop/export_photo.wgsl` | `output_sharpen`, `watermark::export_photo_reference` |
 //! | 10 | Screen only, after 11: sharpening mask view (in place of 8), area mask overlay, clipping warning (at white, or at the peak in the HDR view) | screen | `compositor` (live frame) | `develop/detail_sharpen.wgsl`, `develop/areas.wgsl`, `develop/clip_warning.wgsl` | `areas::overlay_reference` |
+//! | 10g | Screen only, just before 11: gamut warning (`setGamutWarning`). **Working space on only**: a flat middle grey where an SDR file in the proof space (sRGB or Display P3, whatever the screen is) cannot hold the colour, judged after 11's SDR roll-off; 11 then renders the grey for the screen | rendered | `compositor::apply_gamut_warning` (live frame) | `develop/gamut_warning.wgsl` | `output::gamut_warning_reference` (`output::out_of_gamut`) |
 //!
 //! Blurs for stages 2n, 2h, 3, 4 and 8 are `develop/blur_axis.wgsl`, separable up
 //! to σ = 4 working pixels and box-downscaled first above that
@@ -65,7 +66,7 @@
 //! **Exports.** The 16-bit exports (`exportPng16`, `exportTiff16`) run stages
 //! 1–9. The 8-bit `compositeForExport` and Flatten run 1–9 except 5:
 //! they never applied the document's image adjustments in Lopsy, and that
-//! is unchanged. Stage 10 never reaches an export. With the working space,
+//! is unchanged. Stages 10 and 10g never reach an export. With the working space,
 //! each export ends with stage 11 for its file's space: the 16-bit ones for
 //! their `colorSpace` (0 sRGB, 1 Display P3, 2 Rec. 2020), not dithered; the
 //! 8-bit one for sRGB, dithered when the photo is RAW; Flatten for sRGB, not
@@ -112,8 +113,11 @@
 //! an HDR canvas shows with 1.0 at its SDR white. Nothing after the output
 //! step clamps: the area overlay mixes toward red, the clipping warning
 //! replaces a pixel, the final blit passes values through (it dithers only
-//! an 8-bit screen), and every texture on the way is half float. On WebGL
-//! the HDR request is ignored and `screenIsHdr` is false.
+//! an 8-bit screen), and every texture on the way is half float. The gamut
+//! warning (10g) runs just before the output step instead, on rendered
+//! data, so its grey is rendered for the screen like any other colour; it
+//! judges against its proof space's SDR file, not the screen, HDR or not.
+//! On WebGL the HDR request is ignored and `screenIsHdr` is false.
 //!
 //! **HDR files.** `readHdrOutputF32` runs the 8-bit export's chain at the
 //! document's size and then stage 11 for linear Rec. 2020 up to a peak, and
@@ -137,7 +141,7 @@
 //! render of the whole gives, bit for bit (`tests/tiles.rs`). Everything
 //! the host sets keeps the whole picture's coordinates. Per stage, with a
 //! region: stage 1 moves each layer (and its mask) by the region's origin;
-//! 2, 2i, 2t's profile, 5, 6, 6L's colour, D, D′ and 11's mapping are per
+//! 2, 2i, 2t's profile, 5, 6, 6L's colour, D, D′, 10g and 11's mapping are per
 //! pixel and unchanged (5's vignette, Lopsy's, which Photonamous never
 //! sets, stays the tile's own; so do layer effects); every area mask (2t, 6L, 7, 7b's mix) and 9's
 //! vignette and grain evaluate at the pixel's place in the whole, the
@@ -170,7 +174,7 @@
 //! The histogram (`readDevelopHistogram`, and so Auto tone) and the pixel
 //! readout (`sampleColor`) read that image through stage 11 for sRGB with no
 //! dither (`compositor::statistics_image`), whatever the screen is and
-//! without stage 10. The HDR histogram (`readHdrHistogram`) reads it through
+//! without stages 10 and 10g. The HDR histogram (`readHdrHistogram`) reads it through
 //! stage 11 for the HDR canvas in sRGB primaries with the peak it is given
 //! (`compositor::hdr_statistics_image`), the same way. `readRenderedF32` reads it as it is. The kept image is
 //! always the photo: while the sharpening mask view (stage 10) draws, the
@@ -183,8 +187,8 @@
 //! **Lazily compiled.** Every shader under `gpu/shaders/develop/` (raw
 //! develop, colour mixer, areas, blur, noise reduction, sharpening, local
 //! contrast, its linear version and its statistics, haze, finish, clipping
-//! warning, working space, tone, look, output, the frame, the export's
-//! photo) is compiled the first time a stage
+//! and gamut warnings, working space, tone, look, output, the frame, the
+//! export's photo) is compiled the first time a stage
 //! asks for it through `ShaderPrograms::<name>()`, never in `compile_all`,
 //! so a Lopsy session never links them and a driver that rejects one cannot
 //! stop the engine from starting.
@@ -346,7 +350,8 @@
 //!
 //! Views, screen only: `setImageAreaOverlay(engine, index)`,
 //! `setClippingWarning(engine, shadows, highlights)`,
-//! `setImageDetailMaskView(engine, on)`.
+//! `setImageDetailMaskView(engine, on)`, `setGamutWarning(engine,
+//! colorSpace)` (0 sRGB, 1 Display P3; negative, 2 or unknown for off).
 //!
 //! Export: `exportPng16(engine, colorSpace)` and `exportTiff16(engine,
 //! colorSpace)` (readbacks, `lib.rs`; `lopsy_core::tiff` for the TIFF),
