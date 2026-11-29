@@ -795,7 +795,10 @@ the newer version made.
   changes nothing makes none.
 - **Crop** tool: drag the frame; **Aspect** Free, Original, 1 : 1,
   4 : 5, 3 : 2 or 16 : 9, made landscape or portrait; Reset, Done (Enter)
-  or Cancel (Escape). The crop follows rotation and flips. These options
+  or Cancel (Escape). It opens on Original, so a drag keeps the photo's
+  shape until another is chosen (a crop already made in a fixed ratio
+  opens on that one, and one of any other shape on Free). The crop
+  follows rotation and flips. These options
   sit at the bottom of the stage, and while Crop is open a fitted photo
   is fitted above them, so they do not hide its bottom edge (when a
   zoomed photo would put that edge under them, they go to the top). Their
@@ -1189,7 +1192,10 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   phone): at the left, the
   number of photos shown and, when any are, how many are selected; in the
   Edit view, the photo's size and the size it is being edited at ("full
-  size" once the full resolution is loaded). At the right, the engine
+  size" once the full resolution is loaded). At the right, while photos
+  are uploading, which one the upload is on ("Uploading 121 of 248…"),
+  so it stays in sight in the Edit view and with one photo open, where
+  the import's own strip is not shown; then the engine
   that draws (WebGPU or WebGL, once it has started) and the display's
   colour (sRGB or Display P3), then, while the canvas really is HDR,
   "HDR" and a sun button beside it: pressed, the Edit view shows the HDR
