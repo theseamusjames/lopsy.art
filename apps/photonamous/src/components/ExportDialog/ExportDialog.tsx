@@ -578,7 +578,7 @@ export function ExportDialog() {
                     <label className={form.option}>
                       <input type="checkbox" checked={extras.zip} disabled={running} onChange={(e) => change({}, { zip: e.target.checked })} />
                       <span>
-                        Download as one zip <span className={form.hint}>Off: each photo downloads as its own file</span>
+                        Download as one zip <span className={form.hint}>Off: each photo downloads as its own file, and the browser may ask to allow that</span>
                       </span>
                     </label>
                   )}

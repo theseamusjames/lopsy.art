@@ -148,9 +148,16 @@ function today(): string {
   return `Export ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** Hands a finished download export to the browser. */
-function downloadResult(result: ExportResult, zip: boolean): void {
-  for (const file of filesToDownload(result, zip)) downloadBlob(file.blob, file.name);
+/** How long apart separate files are handed to the browser: one after another at once, and browsers drop some. */
+const DOWNLOAD_GAP_MS = 200;
+
+/** Hands a finished download export to the browser: the zip, or each file a moment after the last. */
+async function downloadResult(result: ExportResult, zip: boolean): Promise<void> {
+  const files = filesToDownload(result, zip);
+  for (const [index, file] of files.entries()) {
+    if (index > 0) await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP_MS));
+    downloadBlob(file.blob, file.name);
+  }
 }
 
 /** The gate a job waits on for sign-in, where the storage has one. */
