@@ -46,9 +46,9 @@
 //!   ([`wobble`]), a slow wander of [`WOBBLE_SLOW`] `· s` over cells of
 //!   [`WOBBLE_SLOW_CELL`] `· s` (a few hundredths of a millimetre along
 //!   some centimetres), a much fainter one of [`WOBBLE_FINE`] `· s` over
-//!   cells of [`WOBBLE_FINE_CELL`] `· s`, and the grain's own roughness,
-//!   [`EDGE_GRAIN`] `· s` over the grain's cells, so that close up the edge
-//!   is not a drawn curve. The slow cells are measured in `s`, so a
+//!   cells of [`WOBBLE_FINE_CELL`] `· s`, and a roughness as fine as film
+//!   grain, [`EDGE_GRAIN`] `· s` over cells of [`GRAIN_CELL`] `· s` (at
+//!   least a pixel), so that close up the edge is not a drawn curve. The slow cells are measured in `s`, so a
 //!   preview and a full-size export have the same edge;
 //! - it is a little soft, and not equally all the way round: the photo
 //!   fades over `±` [`SOFTNESS`] `· s` (about a tenth of a millimetre in
@@ -61,11 +61,12 @@
 //!   at each side (under one per cent of `s`), nothing outside its own
 //!   pixels ever shows, and no light of the picture reaches the border:
 //!   scans show none there;
-//! - the film is not perfectly even: the border's colour is moved by grain,
-//!   up to `±` [`GRAIN`] over cells of [`GRAIN_CELL`] `· s` (at least a
-//!   pixel), and by a slow unevenness of up to `±` [`MOTTLE`] over cells of
-//!   [`MOTTLE_CELL`] `· s`, both laid over the whole canvas from its top
-//!   left corner.
+//! - the film is not perfectly even: the border's colour is moved by a
+//!   slow unevenness of up to `±` [`MOTTLE`] over cells of
+//!   [`MOTTLE_CELL`] `· s`, laid over the whole canvas from its top left
+//!   corner. It carries no grain: the border is the colour that was
+//!   chosen, and grain on it read as the photo's grain drawn over the
+//!   border.
 //!
 //! Nothing else of a film strip is imitated: no perforations, no edge
 //! printing, no maker's name.
@@ -101,11 +102,9 @@ pub const WOBBLE_SLOW_CELL: f32 = 0.16;
 /// The fine roughness of a film edge, of the shorter side, and its cell.
 pub const WOBBLE_FINE: f32 = 0.0003;
 pub const WOBBLE_FINE_CELL: f32 = 0.021;
-/// The grain's roughness in a film edge's place, of the shorter side, over the grain's cells.
+/// The roughness of a film edge that is as fine as grain, of the shorter side.
 pub const EDGE_GRAIN: f32 = 0.0003;
-/// How far the film's grain moves the border's colour, each way.
-pub const GRAIN: f32 = 0.022;
-/// The grain's cell, of the shorter side; never under a pixel.
+/// That roughness's cell, of the shorter side; never under a pixel.
 pub const GRAIN_CELL: f32 = 0.0012;
 /// How far the film's slow unevenness moves the border's colour, each way, and its cell, of the shorter side.
 pub const MOTTLE: f32 = 0.012;
@@ -298,11 +297,10 @@ pub fn frame_at(frame: &Frame, colours: &Colours, p: [f32; 2]) -> ([f32; 3], f32
     if cover <= 0.0 {
         return (colour, 0.0);
     }
-    // The film's grain and slow unevenness, where the border shows. Over the canvas, not the photo: the border
+    // The film's slow unevenness, where the border shows, and no grain. Over the canvas, not the photo: the border
     // reaches far outside the photo, where a lattice counted from the photo's corner runs out.
-    let grain = 2.0 * GRAIN * (value_noise(p[0], p[1], grain_cell, frame.seed.wrapping_add(2)) - 0.5);
     let mottle = 2.0 * MOTTLE * (value_noise(p[0], p[1], MOTTLE_CELL * short, frame.seed.wrapping_add(6)) - 0.5);
-    let uneven = frame.film * outer * (grain + mottle);
+    let uneven = frame.film * outer * mottle;
     (colour.map(|c| (c + uneven).clamp(0.0, 1.0)), cover)
 }
 
@@ -428,13 +426,15 @@ mod tests {
         for p in [[40.5, 1000.5], [198.5, 1000.5], [1400.5, 12.5]] {
             let (colour, cover) = frame_at(&frame, &colours, p);
             assert_eq!(cover, 1.0);
-            assert!(colour.iter().all(|&c| (c - 0.2).abs() <= GRAIN + MOTTLE + 1e-6), "{colour:?} at {p:?}");
+            assert!(colour.iter().all(|&c| (c - 0.2).abs() <= MOTTLE + 1e-6), "{colour:?} at {p:?}");
         }
-        // The grain differs from place to place, across the border and down it, far from the photo too.
-        for (dx, dy) in [(7.0, 0.0), (0.0, 7.0)] {
-            let grains: Vec<f32> = (0..24).map(|i| frame_at(&frame, &colours, [8.5 + dx * i as f32, 8.5 + dy * i as f32]).0[0]).collect();
-            let (low, high) = grains.iter().fold((f32::MAX, f32::MIN), |(l, h), &x| (l.min(x), h.max(x)));
-            assert!(high - low > GRAIN * 0.5, "the border's grain spans {} along ({dx}, {dy})", high - low);
+        // The border carries no grain: from one pixel to the next its colour moves only as far as the slow
+        // unevenness does over a pixel of its cell, across the border and down it, far from the photo too.
+        let step = 2.0 * MOTTLE * 1.5 / (MOTTLE_CELL * 1600.0);
+        for (dx, dy) in [(1.0, 0.0), (0.0, 1.0)] {
+            let along: Vec<f32> = (0..160).map(|i| frame_at(&frame, &colours, [8.5 + dx * i as f32, 8.5 + dy * i as f32]).0[0]).collect();
+            let roughest = along.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+            assert!(roughest <= step, "the border's colour jumps {roughest} between neighbours along ({dx}, {dy})");
         }
         // The edge is a little soft: across it the cover rises through a few pixels, not one and not dozens.
         let covers: Vec<f32> = (0..30).map(|i| cover([216.5 - i as f32, 1000.5])).collect();

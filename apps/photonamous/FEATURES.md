@@ -971,7 +971,8 @@ the newer version made.
   35 mm negative's frame, after scans of negatives and contact sheets:
   a little soft (more in some places than others), nearly but not quite
   straight, with small rounded corners that are not all alike, in dark
-  film that is not perfectly even. It is subtle on purpose. The edge lies
+  film that is not perfectly even: its colour drifts very slightly across
+  the border, with no grain on it. It is subtle on purpose. The edge lies
   just inside the photo, so the photo gives up a sliver at each side
   (under one per cent of its shorter side), and no light of the picture
   shows in the border. Turning it on makes a white border film black
