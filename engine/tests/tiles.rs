@@ -836,3 +836,69 @@ fn a_picture_drawn_apart_from_the_screen_is_the_one_render_draws() {
     assert_eq!(all_exports(&mut engine), whole);
     assert_no_gpu_errors();
 }
+
+/// One component's 12 floats (`lopsy_core::mask`).
+fn component(kind: f32, op: f32, values: &[f32]) -> Vec<f32> {
+    let mut c = vec![0.0; lopsy_core::mask::COMPONENT_STRIDE];
+    c[0] = kind;
+    c[1] = op;
+    c[2..2 + values.len()].copy_from_slice(values);
+    c
+}
+
+/// One stroke in the wire format.
+fn wire_stroke(points: &[[f32; 3]], feather: f32, flow: f32, erase: bool) -> Vec<f32> {
+    let mut v = vec![points.len() as f32, feather, flow, if erase { 1.0 } else { 0.0 }];
+    v.extend(points.iter().flatten());
+    v
+}
+
+/// Composed masks in a picture `w`×`h`, beside an analytic area: area 0 a
+/// brush (strokes across the tiles' edges, a tapered one and an erase)
+/// with a brightness range intersected and a linear gradient subtracted,
+/// area 5 (the second texture) a colour range added to a radial.
+fn composed(e: &mut EngineInner, w: f32, h: f32) {
+    per_pixel(e);
+    let mut areas = Vec::new();
+    for i in 0..6 {
+        let mut a = vec![0.0f32; lopsy_core::areas::STRIDE];
+        match i {
+            0 | 5 => {
+                a[0] = 2.0;
+                a[2] = 0.9;
+                a[9] = if i == 0 { 0.7 } else { -0.4 };
+                a[10] = 25.0;
+                a[15] = -30.0;
+            }
+            _ => {
+                a[0] = 1.0;
+                a[2] = 1.0;
+                a[3..9].copy_from_slice(&[0.2 * w, 0.8 * h, 0.1 * w, 0.1 * h, 0.0, 0.5]);
+                a[9] = 0.1 * i as f32;
+            }
+        }
+        areas.extend(a);
+    }
+    commands::develop::set_image_areas(e, &areas).expect("areas");
+    let wave: Vec<[f32; 3]> = (0..120).map(|k| [0.05 * w + k as f32 * 5.0, 0.35 * h + 60.0 * (k as f32 * 0.08).sin(), 28.0]).collect();
+    let mut run = wire_stroke(&wave, 0.5, 0.8, false);
+    run.extend(wire_stroke(&[[0.2 * w, 0.1 * h, 70.0], [0.75 * w, 0.75 * h, 6.0]], 0.0, 1.0, false));
+    run.extend(wire_stroke(&[[0.0, 0.5 * h, 25.0], [w, 0.55 * h, 25.0]], 0.6, 0.9, true));
+    run.extend(wire_stroke(&[[0.66 * w, 0.33 * h, 40.0]], 0.3, 0.6, false));
+    let brush = [
+        component(2.0, 0.0, &[0.0, 4.0]),
+        component(3.0, 2.0, &[0.1, 0.9, 0.15]),
+        component(0.0, 1.0, &[0.9 * w, 0.0, 0.6 * w, 0.0]),
+    ]
+    .concat();
+    commands::develop::set_image_area_mask(e, 0, &brush, &run).expect("brush mask");
+    let colour = [component(1.0, 0.0, &[0.5 * w, 0.5 * h, 0.3 * w, 0.2 * h, 0.4, 0.5]), component(4.0, 0.0, &[0.05, 0.02, 0.06, 0.1])].concat();
+    commands::develop::set_image_area_mask(e, 5, &colour, &[]).expect("colour mask");
+}
+
+#[test]
+fn composed_masks_tile_exactly_at_their_place_in_the_whole() {
+    let settings = Settings { name: "composed masks", set: |e| composed(e, SMALL.0 as f32, SMALL.1 as f32) };
+    // A composed mask is per pixel (ranges have no smoothing): no apron.
+    assert_tiles_match(SMALL, &settings, (0, 0));
+}
