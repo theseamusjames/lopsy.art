@@ -12,6 +12,9 @@ struct Params {
     // In the encoding of the picture the frame is drawn over.
     u_background: vec4<f32>,
     u_borderColor: vec4<f32>,
+    // The border moved by a film edge's unevenness, darkest to lightest
+    // (lopsy_core::frame::Colours::border_uneven), in that encoding too.
+    u_borderUneven: array<vec4<f32>, 9>,
     u_seed: u32,
     // 0: over the canvas, where the final blit has drawn the photo;
     // premultiplied, for the pass to blend. 1: the whole framed picture,
@@ -37,6 +40,7 @@ const GRAIN: f32 = 0.022;
 const GRAIN_CELL: f32 = 0.0012;
 const MOTTLE: f32 = 0.012;
 const MOTTLE_CELL: f32 = 0.22;
+const UNEVEN_END: f32 = GRAIN + MOTTLE;
 
 fn smoothstep1(e0: f32, e1: f32, x: f32) -> f32 {
     let t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
@@ -129,8 +133,11 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         if (cover > 0.0) {
             let grain = 2.0 * GRAIN * (valueNoise(p, grainCell, params.u_seed + 2u) - 0.5);
             let mottle = 2.0 * MOTTLE * (valueNoise(p, MOTTLE_CELL * short, params.u_seed + 6u) - 0.5);
-            let uneven = film * outer * (grain + mottle);
-            colour = clamp(colour + uneven, vec3<f32>(0.0), vec3<f32>(1.0));
+            // lopsy_core::frame::Colours::border_moved.
+            let t = clamp(film * (grain + mottle) / UNEVEN_END * 0.5 + 0.5, 0.0, 1.0) * 8.0;
+            let step = min(u32(floor(t)), 7u);
+            let moved = lerp3(params.u_borderUneven[step].rgb, params.u_borderUneven[step + 1u].rgb, t - f32(step));
+            colour = lerp3(params.u_background.rgb, moved, outer);
         }
     }
 

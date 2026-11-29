@@ -65,7 +65,13 @@
 //!   up to `±` [`GRAIN`] over cells of [`GRAIN_CELL`] `· s` (at least a
 //!   pixel), and by a slow unevenness of up to `±` [`MOTTLE`] over cells of
 //!   [`MOTTLE_CELL`] `· s`, both laid over the whole canvas from its top
-//!   left corner.
+//!   left corner. The colour is moved as an sRGB-encoded one, whatever the
+//!   picture's encoding: [`Colours::border_uneven`] holds the border's
+//!   colour moved by steps from the most it darkens to the most it
+//!   lightens, each taken to the picture's encoding, and a pixel reads
+//!   between two of them. Moved in the picture's own encoding instead, an
+//!   HDR file's border, which holds linear light, was lightened by ten
+//!   times as much as an SDR file's.
 //!
 //! Nothing else of a film strip is imitated: no perforations, no edge
 //! printing, no maker's name.
@@ -110,6 +116,11 @@ pub const GRAIN_CELL: f32 = 0.0012;
 /// How far the film's slow unevenness moves the border's colour, each way, and its cell, of the shorter side.
 pub const MOTTLE: f32 = 0.012;
 pub const MOTTLE_CELL: f32 = 0.22;
+/// The most the film's unevenness moves the border's colour, each way.
+pub const UNEVEN_END: f32 = GRAIN + MOTTLE;
+/// How many colours [`Colours::border_uneven`] holds, from the border
+/// darkened by [`UNEVEN_END`] to it lightened by as much.
+pub const UNEVEN_STEPS: usize = 9;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
@@ -181,13 +192,26 @@ impl Frame {
 
     /// The frame with its two colours taken to `target`'s encoding.
     pub fn colours_for(&self, target: OutputTarget) -> Colours {
-        Colours { background: colour_for(target, self.background), border: colour_for(target, self.border_color) }
+        Colours {
+            background: colour_for(target, self.background),
+            border: colour_for(target, self.border_color),
+            border_uneven: self.uneven_steps().map(|c| colour_for(target, c)),
+        }
+    }
+
+    /// The border's sRGB-encoded colour moved by the film's unevenness, in
+    /// even steps from −[`UNEVEN_END`] to +[`UNEVEN_END`], kept within 0..1.
+    fn uneven_steps(&self) -> [[f32; 3]; UNEVEN_STEPS] {
+        std::array::from_fn(|i| {
+            let moved = UNEVEN_END * (2.0 * i as f32 / (UNEVEN_STEPS - 1) as f32 - 1.0);
+            self.border_color.map(|c| (c + moved).clamp(0.0, 1.0))
+        })
     }
 
     /// The frame's colours as they are: for a picture that holds
     /// sRGB-encoded values.
     pub fn colours(&self) -> Colours {
-        Colours { background: self.background, border: self.border_color }
+        Colours { background: self.background, border: self.border_color, border_uneven: self.uneven_steps() }
     }
 }
 
@@ -196,6 +220,21 @@ impl Frame {
 pub struct Colours {
     pub background: [f32; 3],
     pub border: [f32; 3],
+    /// The border moved by a film edge's unevenness: [`UNEVEN_STEPS`]
+    /// colours from the darkest it gets to the lightest, moved as sRGB
+    /// values and then taken to the picture's encoding.
+    pub border_uneven: [[f32; 3]; UNEVEN_STEPS],
+}
+
+impl Colours {
+    /// The border's colour where a film edge's unevenness moves it by
+    /// `moved` (sRGB-encoded, within ±[`UNEVEN_END`]): read between the two
+    /// nearest of [`Colours::border_uneven`].
+    pub fn border_moved(&self, moved: f32) -> [f32; 3] {
+        let t = (moved / UNEVEN_END * 0.5 + 0.5).clamp(0.0, 1.0) * (UNEVEN_STEPS - 1) as f32;
+        let i = (t.floor() as usize).min(UNEVEN_STEPS - 2);
+        mix(self.border_uneven[i], self.border_uneven[i + 1], t - i as f32)
+    }
 }
 
 /// An sRGB-encoded colour as `target` holds it: its primaries and its
@@ -302,8 +341,7 @@ pub fn frame_at(frame: &Frame, colours: &Colours, p: [f32; 2]) -> ([f32; 3], f32
     // reaches far outside the photo, where a lattice counted from the photo's corner runs out.
     let grain = 2.0 * GRAIN * (value_noise(p[0], p[1], grain_cell, frame.seed.wrapping_add(2)) - 0.5);
     let mottle = 2.0 * MOTTLE * (value_noise(p[0], p[1], MOTTLE_CELL * short, frame.seed.wrapping_add(6)) - 0.5);
-    let uneven = frame.film * outer * (grain + mottle);
-    (colour.map(|c| (c + uneven).clamp(0.0, 1.0)), cover)
+    (mix(colours.background, colours.border_moved(frame.film * (grain + mottle)), outer), cover)
 }
 
 /// The framed picture: `photo` (straight RGBA, the frame's photo size, rows
@@ -451,6 +489,34 @@ mod tests {
         let shares: Vec<f32> = [[1.0, 1.0], [2399.0, 1.0], [1.0, 1599.0], [2399.0, 1599.0]].iter().map(|&l| corner_share(l, size, 3)).collect();
         assert!(shares.iter().all(|&s| (CORNER_LOW..=CORNER_HIGH).contains(&s)), "{shares:?}");
         assert!(shares.iter().any(|&s| (s - shares[0]).abs() > 0.05), "{shares:?}");
+    }
+
+    /// The film's unevenness is the same picture in every encoding: an
+    /// HDR file's border, held in linear light, is the SDR file's border
+    /// taken to linear light, not the border lightened by the same number.
+    #[test]
+    fn a_film_edges_unevenness_is_the_same_in_an_hdr_file() {
+        // Film black, as the dialog sets it.
+        let v = [2800.0, 2000.0, 200.0, 200.0, 2400.0, 1600.0, 0.0, 0.0, 2800.0, 2000.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.043, 0.043, 0.047, 1.0, 3.0];
+        let frame = Frame::from_values(&v).unwrap();
+        let (sdr, hdr) = (frame.colours(), frame.colours_for(OutputTarget::LinearRec2020));
+        let mut lightest = 0.0f32;
+        for i in 0..400 {
+            let p = [20.5 + 6.0 * i as f32, 40.5 + (i % 7) as f32 * 9.0];
+            let (encoded, cover) = frame_at(&frame, &sdr, p);
+            let (linear, _) = frame_at(&frame, &hdr, p);
+            assert_eq!(cover, 1.0);
+            let expected = colour_for(OutputTarget::LinearRec2020, encoded);
+            for c in 0..3 {
+                assert!((linear[c] - expected[c]).abs() < 2e-4, "{linear:?} against {expected:?} at {p:?}");
+            }
+            lightest = lightest.max(linear[1]);
+        }
+        // sRGB 0.043 + 0.034 is 0.0068 of linear light; added in linear light it was 0.037.
+        assert!(lightest < 0.008, "the border reaches {lightest} in linear light");
+        // An sRGB picture's border is moved exactly as before.
+        let (colour, _) = frame_at(&frame, &sdr, [40.5, 1000.5]);
+        assert!((colour[0] - 0.043).abs() <= UNEVEN_END + 1e-6 && colour[0] != 0.043);
     }
 
     #[test]

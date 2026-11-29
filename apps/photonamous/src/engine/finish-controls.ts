@@ -7,8 +7,10 @@
  * The recipe's `finish.vignette` darkens when positive; the engine's
  * amount darkens when negative, so it is sent negated.
  *
- * Grain is seeded per photo, from its asset ID, so every render and export
- * of a photo has the same grain. Its size is measured on a reference frame
+ * Grain is seeded per photo, from its asset ID, and by its own three
+ * settings (`grainPattern`), so every render and export of a photo with
+ * the same settings has the same grain, and a nudge of any grain slider
+ * gives another pattern: the way to vary the grain. Its size is measured on a reference frame
  * (`GRAIN_REFERENCE_EDGE`), not in the photo's own pixels, so the same
  * settings look the same across the frame on a small photo and a large one.
  */
@@ -65,6 +67,24 @@ export function grainSeed(assetId: string): number {
   return hash & SEED_MASK;
 }
 
+/**
+ * The seed the engine draws a photo's grain with: the photo's seed mixed
+ * with the grain's amount, size and roughness (FNV-1a over their
+ * hundredths), 24 bits. The same settings always give the same pattern;
+ * any other setting, a different one.
+ */
+export function grainPattern(seed: number, grain: { readonly amount: number; readonly size: number; readonly roughness: number }): number {
+  let hash = (0x811c9dc5 ^ (seed & SEED_MASK)) >>> 0;
+  for (const value of [grain.amount, grain.size, grain.roughness]) {
+    const hundredths = Math.round(value * 100);
+    for (let shift = 0; shift < 24; shift += 8) {
+      hash ^= (hundredths >> shift) & 0xff;
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+  }
+  return (hash ^ (hash >>> 24)) & SEED_MASK;
+}
+
 /** The nine floats, or null when there is no vignette and no grain (the engine's pass is then cleared). */
 export function finishValues(finish: FinishFields, seed: number, grainScale: number): Float32Array | null {
   const grain = finish.grain;
@@ -78,7 +98,7 @@ export function finishValues(finish: FinishFields, seed: number, grainScale: num
     grainAmount,
     grain?.size ?? FINISH_DEFAULTS.grainSize,
     grain?.roughness ?? FINISH_DEFAULTS.grainRoughness,
-    seed & SEED_MASK,
+    grain ? grainPattern(seed, grain) : seed & SEED_MASK,
     grainScale,
   ]);
 }

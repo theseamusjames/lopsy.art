@@ -15,6 +15,7 @@ use lopsy_core::output::OutputTarget;
 use crate::engine::EngineInner;
 use crate::gpu::params::develop::FrameParams;
 use crate::gpu::pass::{Blend, Target};
+use crate::gpu::uniforms::Vec4Array;
 use crate::gpu::texture_pool::TextureHandle;
 
 const OVER_SCREEN: i32 = 0;
@@ -23,6 +24,7 @@ const WHOLE_PICTURE: i32 = 1;
 fn params(frame: &Frame, colours: &Colours, mode: i32) -> FrameParams {
     let [br, bg, bb] = colours.background;
     let [cr, cg, cb] = colours.border;
+    let uneven: Vec<f32> = colours.border_uneven.iter().flat_map(|c| [c[0], c[1], c[2], 1.0]).collect();
     FrameParams {
         canvas: frame.canvas,
         photo: frame.photo,
@@ -30,6 +32,7 @@ fn params(frame: &Frame, colours: &Colours, mode: i32) -> FrameParams {
         shape: [frame.outer_radius, frame.inner_radius, frame.film, 0.0],
         background: [br, bg, bb, 1.0],
         border_color: [cr, cg, cb, 1.0],
+        border_uneven: Vec4Array::from_floats(&uneven),
         seed: frame.seed,
         mode,
     }

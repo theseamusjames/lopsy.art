@@ -745,7 +745,12 @@ the newer version made.
   come back when it settles.
 - **Finish**: Vignette, with its Midpoint, Roundness and Feather; and
   Grain, Grain size and Roughness. Grain is the same on every render and
-  export of a photo. Its size is a share of the frame, not a number of
+  export of a photo while its three sliders stay where they are; moving
+  any of them, even by one, draws another pattern, which is the way to
+  vary it. Grain size runs from the finest a pixel can hold to coarse
+  grain that shows with the whole photo on screen (below about 30 the
+  cells are smaller than a screen pixel there, and size shows as
+  strength until you zoom in). Its size is a share of the frame, not a number of
   pixels: the same settings look the same across the picture on a small
   photo and a large one (a frame 8000 pixels wide is the measure, the
   photo's uncropped size counts, and a crop enlarges the grain with the
