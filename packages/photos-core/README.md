@@ -17,7 +17,7 @@ instead of repeating it. The app's rules are in
 | `auth/` | Where Drive gets its token: the Google Identity Services client, or a fixed token in tests. |
 | `library/` | The synced database ([spec 6.6](../../docs/photonamous-spec.md#66-the-library-database)). `session.ts` holds `openLibrary` and `LibrarySession`, which is the only way to change the library. `sync.ts` holds the sync engine. Data model: `types.ts`. Edit recipe: `recipe.ts`. |
 | `import/` | The import job ([6.8](../../docs/photonamous-spec.md#68-import-and-upload)): hashing, EXIF/TIFF/RAF inspection, previews, RAW+JPEG pairs, staging, resume, waiting for sign-in (`needsSignIn`), interrupted imports and re-picking them (`interrupted.ts`), and adding from storage. |
-| `export/` | The export job ([6.11](../../docs/photonamous-spec.md#611-export)): to the library's Exports folder, as a download, or both, with several downloads zipped as they are made (`zip.ts`, a streaming store-only writer with ZIP64). Export settings and presets, a frame's settings and its layout arithmetic (`frame.ts`: a fixed size, a border), the EXIF writer, the WebP container (`webp.ts`: the extended form, for an ICC profile and EXIF) and file names. Rendering is injected. |
+| `export/` | The export job ([6.11](../../docs/photonamous-spec.md#611-export)): to the library's Exports folder, as a download, or both, with several downloads zipped as they are made (`zip.ts`, a streaming store-only writer with ZIP64). Export settings and presets, a frame's settings and its layout arithmetic (`frame.ts`: a fixed size, a border), output sharpening's table (`sharpen.ts`: the choices to the engine's numbers), a text watermark's settings and where it lies on the photo (`watermark.ts`, measuring passed in), the EXIF writer, the WebP container (`webp.ts`: the extended form, for an ICC profile and EXIF) and file names. Rendering is injected. |
 | `cache/` | Originals and previews on the device ([6.7](../../docs/photonamous-spec.md#67-storage-on-the-device)): OPFS blob caches, checked downloads, and Keep originals. |
 | `search/` | Saved-search rules, text search, facets, dates and bursts over a `LibraryView`. |
 | `xmp/` | Reading and writing XMP sidecars, including the mapping of other editors' `crs:` develop settings (`crs-mapping.ts`, a commented table). |
@@ -213,7 +213,10 @@ written is validated before use.
     `sanitizeRecipeValues`.
   - Export settings are re-read through `exportSettingsFromJson`, which
     accepts location-keeping presets; the UI shows them with
-    `exportKeepsLocation`.
+    `exportKeepsLocation`. A preset's watermark text is cut to
+    `MAX_WATERMARK_TEXT` and made one line, and its other fields fall back
+    to their defaults one by one (`exportWatermarkFromJson`); sharpening
+    that is not one of the table's choices is off.
   - Saved searches are validated in `search/rules.ts`.
 - **Imported files**: the EXIF, TIFF and RAF parsers (`import/`) bound
   every offset and count.

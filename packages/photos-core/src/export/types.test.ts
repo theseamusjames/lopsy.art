@@ -146,3 +146,29 @@ describe('an export’s frame in its settings', () => {
     expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'png', colorSpace: 'rec2020', frame: { ...frame, canvas: null } })).toBeNull();
   });
 });
+
+describe('output sharpening and a watermark in the settings', () => {
+  const watermark = { enabled: true, text: '© 2026', font: 'mono' as const, size: 4, opacity: 0.5, color: 'black' as const, place: 'top-left' as const, margin: 2 };
+
+  it('are read back from a stored preset, and absent when there are none', () => {
+    const read = exportSettingsFromJson(JSON.parse(JSON.stringify({ format: 'jpeg', sharpen: { for: 'glossy', amount: 'high' }, watermark })));
+    expect(read.sharpen).toEqual({ for: 'glossy', amount: 'high' });
+    expect(read.watermark).toEqual(watermark);
+    const plain = exportSettingsFromJson({ format: 'jpeg' });
+    expect('sharpen' in plain).toBe(false);
+    expect('watermark' in plain).toBe(false);
+  });
+
+  it('drop what is not valid: sharpening off, the watermark’s fields their defaults', () => {
+    const read = exportSettingsFromJson({ format: 'png', sharpen: { for: 'paper', amount: 'standard' }, watermark: { ...watermark, size: 50, place: 'middle' } });
+    expect('sharpen' in read).toBe(false);
+    expect(read.watermark).toEqual({ ...watermark, size: 3, place: 'bottom-right' });
+    expect('watermark' in exportSettingsFromJson({ format: 'png', watermark: 'text' })).toBe(false);
+  });
+
+  it('say why a watermark cannot be used', () => {
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, watermark, sharpen: { for: 'screen', amount: 'low' } })).toBeNull();
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, watermark: { ...watermark, opacity: 0 } })).toMatch(/opacity/);
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, watermark: { ...watermark, enabled: false, opacity: 0 } })).toBeNull();
+  });
+});

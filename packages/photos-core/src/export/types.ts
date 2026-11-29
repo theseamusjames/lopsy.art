@@ -44,6 +44,10 @@ export interface ExportSettings {
    * fixed size, `size` and `maxLongEdge` do not apply.
    */
   readonly frame?: ExportFrame;
+  /** Output sharpening for the photo at its exported size (export/sharpen.ts). Absent: off. */
+  readonly sharpen?: ExportSharpen;
+  /** A text watermark over the photo (export/watermark.ts). Absent, off or without text: none. */
+  readonly watermark?: ExportWatermark;
   /** all: camera, exposure, date, copyright (and location unless removed); copyright: Artist and Copyright only; none. */
   readonly metadata: 'all' | 'copyright' | 'none';
   readonly removeLocation: boolean;
@@ -56,6 +60,8 @@ export interface ExportSettings {
 import { exportSizeFromJson, sizeProblem, type ExportSize } from './size';
 import { exportFrameFromJson, frameProblem, type ExportFrame } from './frame';
 import { WEBP_MAX_SIDE } from './webp';
+import { exportSharpenFromJson, type ExportSharpen } from './sharpen';
+import { exportWatermarkFromJson, watermarkProblem, type ExportWatermark } from './watermark';
 
 const MIME_TYPES: Readonly<Record<ExportFormat, string>> = {
   jpeg: 'image/jpeg',
@@ -152,6 +158,8 @@ export function exportSettingsProblem(settings: ExportSettings): string | null {
   if (settings.pngDepth !== undefined && settings.pngDepth !== 8 && settings.pngDepth !== 16) return 'PNG depth must be 8 or 16 bits.';
   const frame = frameProblem(settings.frame);
   if (frame !== null) return frame;
+  const watermark = watermarkProblem(settings.watermark);
+  if (watermark !== null) return watermark;
   if (settings.frame?.canvas) {
     // The engine's TIFF is the photo at its full size, and its 16-bit PNG too; a fixed size resizes the photo.
     if (isAlwaysFullSize(settings.format)) return 'A TIFF is always the photo’s full size. Choose another file type for a fixed size.';
@@ -184,6 +192,8 @@ export function exportSettingsFromJson(value: unknown): ExportSettings {
   const quality = typeof v.quality === 'number' && v.quality >= 0 && v.quality <= 1 ? v.quality : d.quality;
   const edge = v.maxLongEdge;
   const maxLongEdge = typeof edge === 'number' && Number.isInteger(edge) && edge > 0 && edge <= 100_000 ? edge : null;
+  const sharpen = exportSharpenFromJson(v.sharpen);
+  const watermark = exportWatermarkFromJson(v.watermark);
   return {
     format,
     colorSpace: offered.includes(space) ? space : (offered[0] ?? 'srgb'),
@@ -196,6 +206,8 @@ export function exportSettingsFromJson(value: unknown): ExportSettings {
     pngDepth: v.pngDepth === 8 ? 8 : 16,
     zip: v.zip !== false,
     ...frameFromJson(v.frame, format),
+    ...(sharpen ? { sharpen } : {}),
+    ...(watermark ? { watermark } : {}),
     metadata: v.metadata === 'copyright' || v.metadata === 'none' ? v.metadata : 'all',
     removeLocation: typeof v.removeLocation === 'boolean' ? v.removeLocation : d.removeLocation,
     fileNameTemplate:
