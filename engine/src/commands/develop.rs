@@ -18,6 +18,22 @@ use crate::task::Cx;
 /// the base curve as a small LUT texture, reusing the previous one when it
 /// is the same size.
 pub fn set_raw_develop(engine: &mut EngineInner, settings: RawDevelopSettings) -> Result<(), String> {
+    set_raw_develop_with_reference(engine, settings, lopsy_core::mask::ReferenceSettings::default())
+}
+
+/// `set_raw_develop`, with what composed masks' ranges are measured with:
+/// the photo's as-shot camera matrix and baseline exposure
+/// (`lopsy_core::mask::ReferenceSettings`; each absent is the current
+/// `cam_to_rgb` and 0 EV).
+pub fn set_raw_develop_with_reference(
+    engine: &mut EngineInner,
+    settings: RawDevelopSettings,
+    reference: lopsy_core::mask::ReferenceSettings,
+) -> Result<(), String> {
+    let finite = reference.reference_cam_to_rgb.iter().flatten().chain(&reference.reference_exposure_ev).all(|v| v.is_finite());
+    if !finite {
+        return Err("Raw develop reference settings must be finite numbers".to_string());
+    }
     let finite = settings.wb_ratio.iter().chain(&settings.cam_to_rgb).all(|v| v.is_finite())
         && settings.exposure_ev.is_finite()
         && settings.saturation.is_finite();
@@ -72,7 +88,7 @@ pub fn set_raw_develop(engine: &mut EngineInner, settings: RawDevelopSettings) -
         engine.texture_pool.release(t);
     }
 
-    engine.raw_develop = Some(RawDevelopState { settings, curve_texture, curve_size });
+    engine.raw_develop = Some(RawDevelopState { settings, curve_texture, curve_size, reference });
     engine.needs_recomposite = true;
     Ok(())
 }
@@ -422,8 +438,61 @@ pub fn set_image_areas(engine: &mut EngineInner, values: &[f32]) -> Result<(), S
 pub fn clear_image_areas(engine: &mut EngineInner) {
     engine.areas = None;
     engine.clear_area_layers();
+    engine.masks.reset(&mut engine.texture_pool);
     engine.area_overlay = -1;
     engine.needs_recomposite = true;
+}
+
+/// What composed area `index` (kind 2 in `set_image_areas`, 0..`MAX_AREAS`)
+/// is made of, replacing what was set: `components`, 12 floats each, and
+/// `strokes`, the brushes' strokes, in the layout of `lopsy_core::mask`
+/// (whole-document pixels). Validated and clamped there; a malformed block
+/// is an error and changes nothing. It stays until `clear_image_area_mask`
+/// or `clear_image_areas`. A composed area with no mask set has the value 0.
+pub fn set_image_area_mask(engine: &mut EngineInner, index: u32, components: &[f32], strokes: &[f32]) -> Result<(), String> {
+    let index = index as usize;
+    if index >= lopsy_core::areas::MAX_AREAS {
+        return Err(format!("Area index must be below {}", lopsy_core::areas::MAX_AREAS));
+    }
+    let mask = lopsy_core::mask::parse(components, strokes)?;
+    if engine.masks.set(index, components, strokes, mask) {
+        engine.needs_recomposite = true;
+    }
+    Ok(())
+}
+
+/// Area `index`'s composed mask off; an index out of range does nothing.
+pub fn clear_image_area_mask(engine: &mut EngineInner, index: u32) {
+    if (index as usize) < lopsy_core::areas::MAX_AREAS {
+        engine.masks.clear(index as usize);
+        engine.needs_recomposite = true;
+    }
+}
+
+/// What a range picker selects: `[L, a, b]` (`lopsy_core::mask::reference`:
+/// brightness 0..1 and the chromaticity) averaged over the pixels whose
+/// centres lie within `radius` (0..64, rounded) document pixels of pixel
+/// (`x`, `y`), read from the composite at stage 1 (the layers, before the
+/// RAW step and every edit) through the reference decode, as the ranges
+/// are measured. Changes nothing in the document.
+pub fn sample_mask_reference(engine: &mut EngineInner, x: f32, y: f32, radius: f32) -> Read<Vec<f32>> {
+    let (w, h) = (engine.doc_width as i32, engine.doc_height as i32);
+    if !(x.is_finite() && y.is_finite() && radius.is_finite()) || w == 0 || h == 0 {
+        return Read::failed("Sample position must be finite numbers inside a document".to_string());
+    }
+    let r = radius.clamp(0.0, 64.0).round() as i32;
+    let (cx, cy) = ((x.floor() as i32).clamp(0, w - 1), (y.floor() as i32).clamp(0, h - 1));
+    let (x0, y0) = ((cx - r).max(0), (cy - r).max(0));
+    let (x1, y1) = ((cx + r).min(w - 1), (cy + r).min(h - 1));
+    if let Err(e) = compositor::composite_layers_only(engine) {
+        return Read::failed(e);
+    }
+    let decode = crate::develop::masks::reference_decode(engine);
+    let (pw, ph) = ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
+    engine
+        .gpu()
+        .read_rgba_f32(engine.composite_texture, x0, y0, pw, ph)
+        .map(move |px| lopsy_core::mask::mean_reference(&px, pw as usize, (x0, y0), (cx, cy), r, &decode).to_vec())
 }
 
 // An area's layer (`lopsy_core::areas`, "An area's layer"): after the areas
@@ -721,7 +790,10 @@ pub fn read_hdr_histogram(engine: &mut EngineInner, peak: f32) -> Read<Vec<u32>>
 pub fn set_raw_develop_json(engine: &mut EngineInner, json: &str) -> Result<(), String> {
     let settings: RawDevelopSettings =
         serde_json::from_str(json).map_err(|e| format!("Raw develop settings: {e}"))?;
-    set_raw_develop(engine, settings)
+    // `referenceCamToRgb` and `referenceExposureEv`, optional, beside the settings.
+    let reference: lopsy_core::mask::ReferenceSettings =
+        serde_json::from_str(json).map_err(|e| format!("Raw develop reference settings: {e}"))?;
+    set_raw_develop_with_reference(engine, settings, reference)
 }
 
 /// The last live frame's rendered image, the working space's linear

@@ -2,6 +2,8 @@
 // lopsy_core::areas::mask, the CPU reference; change the two together.
 // a0, a1 and a2 are the first three vectors of the area's 16 floats:
 // (kind, invert, amount, x0), (y0, x1, y1, rotation), (feather, ...).
+// A shader that includes this declares the textures u_maskA and u_maskB
+// (areaMaskAt reads them for a composed area).
 fn smoothstep1(e0: f32, e1: f32, x: f32) -> f32 {
     let t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
     return t * t * (3.0 - 2.0 * t);
@@ -29,4 +31,26 @@ fn areaMask(a0: vec4<f32>, a1: vec4<f32>, a2: vec4<f32>, p: vec2<f32>) -> f32 {
         m = 1.0 - m;
     }
     return m * a0.z;
+}
+
+// Area `i`'s mask at the fragment's own texel. A composed area (kind 2)
+// takes the value the engine built before invert and amount
+// (engine/src/develop/masks.rs): u_maskA holds areas 0..3 and u_maskB
+// areas 4..7, area i in channel i mod 4. Then invert and amount, as for
+// the others. Kinds 0 and 1 are areaMask, unchanged.
+fn areaMaskAt(i: i32, a0: vec4<f32>, a1: vec4<f32>, a2: vec4<f32>, p: vec2<f32>, texel: vec2<i32>) -> f32 {
+    if (a0.x == 2.0) {
+        var v: vec4<f32>;
+        if (i < 4) {
+            v = textureLoad(u_maskA, texel, 0);
+        } else {
+            v = textureLoad(u_maskB, texel, 0);
+        }
+        var m = v[i % 4];
+        if (a0.y >= 0.5) {
+            m = 1.0 - m;
+        }
+        return m * a0.z;
+    }
+    return areaMask(a0, a1, a2, p);
 }

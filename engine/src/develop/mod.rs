@@ -23,6 +23,7 @@
 //! | # | Stage | Space (working space on) | Pass | Shader (`gpu/shaders/`) | CPU reference (`lopsy_core::`) |
 //! |---|---|---|---|---|---|
 //! | 1 | Layers composited | camera RGB (RAW) or the photo's encoding | `document::compositor` | `blend.wgsl` | — |
+//! | 1m | Composed masks built, only while an area is composed (kind 2): each one's brushes rastered into an atlas, then its components combined into its channel of a mask texture, ranges measured on this stage's composite through the reference decode (a RAW photo's as-shot matrix and baseline exposure, or the input decode). Kept until its mask, the document's size or region changes; one with a range is built on every run | reads stage 1 | [`masks`], [`strokes`] | `develop/stroke_segments.wgsl`, `develop/solid.wgsl`, then `develop/area_mask_build.wgsl` | `mask::Mask::value`, `mask::strokes::fold` |
 //! | 2 | RAW develop (a RAF or a DNG). Working space off: white balance, camera matrix, exposure, saturation, highlight desaturation, base curve, sRGB. On: white balance, camera matrix to Rec. 2020, exposure, nothing else. A DNG's matrix comes from its own calibration and is recomputed on the CPU for each white balance (`dng::camera_color`) | camera RGB → scene | this module | `develop/raw_develop.wgsl` | `raf::develop::develop_reference`, `raf::develop::scene_reference` |
 //! | 2i | Input step, a photo that is not RAW: decode sRGB or Display P3 to linear Rec. 2020, no curve (rendered equals scene) | encoded → scene | `compositor::enter_working_space` | `develop/working_space.wgsl` | `working_space::input_reference` |
 //! | 2n | Noise reduction on scene data. **Working space on only**: stage 3's algorithm inside a D and D′ of its own, a RAW photo's thresholds divided by `detail::NR_SCENE_THRESHOLD_SCALE` (data before the base curve), nothing clamped | scene, display-encoded | [`detail::apply_noise_reduction_scene`] | `develop/noise_reduce.wgsl` | `detail::noise_reduce_run_reference` |
@@ -43,6 +44,12 @@
 //! | E | The export's photo (exports and their previews only, after 11 and any resize, before the frame): output sharpening, a Gaussian unsharp mask on encoded luma with a soft limit, then a watermark laid on source-over at its place in the whole photo; on the canvas, the final blit's dither after them | the file's or screen's encoding (linear for the HDR read: encoded and decoded round it) | [`export_photo`] | `develop/export_photo.wgsl` | `output_sharpen`, `watermark::export_photo_reference` |
 //! | 10 | Screen only, after 11: sharpening mask view (in place of 8), area mask overlay, clipping warning (at white, or at the peak in the HDR view) | screen | `compositor` (live frame) | `develop/detail_sharpen.wgsl`, `develop/areas.wgsl`, `develop/clip_warning.wgsl` | `areas::overlay_reference` |
 //! | 10g | Screen only, just before 11: gamut warning (`setGamutWarning`). **Working space on only**: a flat middle grey where an SDR file in the proof space (sRGB or Display P3, whatever the screen is) cannot hold the colour, judged after 11's SDR roll-off; 11 then renders the grey for the screen | rendered | `compositor::apply_gamut_warning` (live frame) | `develop/gamut_warning.wgsl` | `output::gamut_warning_reference` (`output::out_of_gamut`) |
+//!
+//! An area's mask, wherever it is read (2t, 6L, 7, 7b's mix and 10's
+//! overlay), is a linear or radial gradient evaluated in the shader, or for
+//! a composed area (kind 2) the value 1m built, read at the pixel's own texel
+//! (`include/area_mask.wgsl`, `areaMaskAt`); invert and amount follow for
+//! both.
 //!
 //! Blurs for stages 2n, 2h, 3, 4 and 8 are `develop/blur_axis.wgsl`, separable up
 //! to σ = 4 working pixels and box-downscaled first above that
@@ -143,7 +150,9 @@
 //! region: stage 1 moves each layer (and its mask) by the region's origin;
 //! 2, 2i, 2t's profile, 5, 6, 6L's colour, D, D′, 10g and 11's mapping are per
 //! pixel and unchanged (5's vignette, Lopsy's, which Photonamous never
-//! sets, stays the tile's own; so do layer effects); every area mask (2t, 6L, 7, 7b's mix) and 9's
+//! sets, stays the tile's own; so do layer effects); every area mask (2t, 6L, 7, 7b's mix), each
+//! composed mask's build (1m: its strokes, gradients and ranges, which are
+//! per pixel) and 9's
 //! vignette and grain evaluate at the pixel's place in the whole, the
 //! vignette in a frame of the whole's size; 11's dither hashes the whole's
 //! pixel (`include/region.wgsl`, `wholePoint`). Blurs (2n, 2h, 3, 4, 7b,
@@ -182,13 +191,15 @@
 //! the stages after it, and then draws the mask for the screen from the
 //! same point (`compositor::run_live_develop_chain`); with the view off the
 //! frame runs the chain once. The white balance
-//! picker (`sampleNeutralWhiteBalance`) reads stage 1, as before.
+//! picker (`sampleNeutralWhiteBalance`) reads stage 1, as before; so does
+//! the range picker (`sampleMaskReference`), through the reference decode.
 //!
 //! **Lazily compiled.** Every shader under `gpu/shaders/develop/` (raw
 //! develop, colour mixer, areas, blur, noise reduction, sharpening, local
 //! contrast, its linear version and its statistics, haze, finish, clipping
 //! and gamut warnings, working space, tone, look, output, the frame, the
-//! export's photo) is compiled the first time a stage
+//! export's photo, the composed masks' build, stroke raster and solid
+//! fill) is compiled the first time a stage
 //! asks for it through `ShaderPrograms::<name>()`, never in `compile_all`,
 //! so a Lopsy session never links them and a driver that rejects one cannot
 //! stop the engine from starting.
@@ -269,6 +280,7 @@
 //! - `rafAutoWhiteBalanceClipped(linearRgba, clipLevels)`: the same, leaving out clipped and reconstructed pixels; `rawAutoWhiteBalance` is the same call for any format.
 //! - `rafWhiteBalancePresets(rafBytes)`, `rafWhiteBalanceKelvin(rafBytes)`: the camera's presets read from the file, in recipe units (clamped to Temperature and Tint's ±200), and the Kelvin scale, a line fitted through the camera's whites for illuminants A and D65, which the file also carries (a RAF's one matrix does not follow the white, so its Kelvin is a readout, not a measured colour temperature). A DNG's Kelvin is real: `dngWhiteBalance` and `dngWhiteBalanceKelvin`.
 //! - `sampleNeutralWhiteBalance(engine, x, y, radius)` (readback): the picker; leaves out clipped and reconstructed pixels when `setRawDevelop`'s JSON has `clipLevels`.
+//! - `sampleMaskReference(engine, x, y, radius)` (readback): the range pickers, `[L, a, b]`, brightness 0..1 and chromaticity (`lopsy_core::mask::reference`) of stage 1 through the reference decode, the mean over the pixels within `radius` (0..64) of pixel (x, y).
 //! - `readDevelopHistogram(engine)` (readback): 4 × 256 bins of the displayed result; with the working space, of the sRGB output.
 //! - `readHdrHistogram(engine, peak)` (readback, working space only): 4 × 256 bins of the HDR rendering for the HDR canvas in sRGB primaries, encoded values from black (bin 0) to the peak (bin 255); `hdrHistogramWhiteBin(peak)` is where white falls (139.7 for 4).
 //! - `sampleColor(engine, x, y, size)` (readback, `drawing.rs`): the pixel readout; with the working space, of the sRGB output.
@@ -321,7 +333,16 @@
 //!
 //! Areas: `setImageAreas` / `clearImageAreas` (16 floats an area, at most 8;
 //! the six signed sliders ±150, saturation −100..150; stage 7, without the
-//! working space, holds them to ±100, `areas::LEGACY_LIMIT`).
+//! working space, holds them to ±100, `areas::LEGACY_LIMIT`). An area of
+//! kind 2 is composed: `setImageAreaMask(engine, index, components,
+//! strokes)` sets what it is made of (12 floats a component, at most 8, of
+//! which 3 brushes of 300 strokes; strokes as `[n, feather, flow, erase]`
+//! then n × `[x, y, radius]`, at most 400 points; whole-document pixels;
+//! `lopsy_core::mask` has the layout), `clearImageAreaMask(engine, index)`
+//! takes it off (the area is then 0), and `clearImageAreas` clears them all.
+//! `setRawDevelop`'s JSON may carry `referenceCamToRgb` and
+//! `referenceExposureEv`, the as-shot matrix and baseline exposure the ranges
+//! are measured with (absent: `camToRgb` and 0 EV).
 //! An area's layer, by the area's index: `setImageAreaTone` (whites,
 //! blacks, vibrance), `setImageAreaCurvesLut`, `setImageAreaColorGrading`,
 //! `setImageAreaColorMixer`, `setImageAreaDetail`,
@@ -440,7 +461,9 @@ pub mod detail;
 pub mod export_photo;
 pub mod frame;
 pub mod look;
+pub mod masks;
 pub mod output;
+pub mod strokes;
 pub mod tile;
 pub mod tone;
 pub mod working_space;
@@ -468,6 +491,10 @@ pub struct RawDevelopState {
     pub curve_texture: Option<TextureHandle>,
     /// Entries in `curve_texture`.
     pub curve_size: u32,
+    /// What composed masks' ranges are measured with (`develop::masks`):
+    /// the as-shot matrix and baseline exposure `setRawDevelop`'s JSON may
+    /// carry beside the settings.
+    pub reference: lopsy_core::mask::ReferenceSettings,
 }
 
 /// The curve as RGBA f32 texels: each entry in R, G and B, alpha 1, padded

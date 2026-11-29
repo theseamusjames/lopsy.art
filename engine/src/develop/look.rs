@@ -139,8 +139,8 @@ pub fn params(run: &LookRun) -> LookParams {
     }
 }
 
-/// The look pass over `source`, with `program` from `engine.shaders.look()`.
-/// Without curves the curves sampler points at unit 0, the source, so it
+/// The look pass over `source`, with `program` from `engine.shaders.look()`,
+/// and composed areas' built masks (`develop::masks::bind`). Without curves the curves sampler points at unit 0, the source, so it
 /// cannot alias the render target. Returns the pass and how many texture
 /// units it bound.
 pub fn pass<'a>(
@@ -155,8 +155,10 @@ pub fn pass<'a>(
         uniforms.curve_on = [0.0; 4];
     }
     let pass = engine.pass(program, uniforms).texture("u_tex", source);
-    match lut {
+    let (pass, units) = match lut {
         Some(lut) => (pass.texture("u_curves", lut), 2),
         None => (pass.sampler_unit("u_curves", 0), 1),
-    }
+    };
+    let (pass, mask_units) = crate::develop::masks::bind(engine, pass);
+    (pass, units + mask_units)
 }

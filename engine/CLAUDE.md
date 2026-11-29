@@ -53,6 +53,8 @@ engine/
       monochrome.rs   # A file shot in a camera's monochrome mode, said the same way for every format
       scene_tone.rs   # Tone on scene data: the tone sliders and masks, a monotone map in stops
       look.rs         # Colour in OkLab, colour grading and curves on rendered linear data
+      mask/           # Composed masks: components combined in order, brightness and colour ranges
+                      # on the photo before any edit; strokes.rs: brush coverage, of use to any tool
       detail.rs       # Noise reduction, sharpening, and local contrast and haze on encoded values
       linear_detail.rs # Large and small details on log luminance, haze on scene data
       tile.rs         # A document as one rectangle of a larger picture: regions, the whole's blur grid
@@ -158,6 +160,9 @@ gpu/shaders/
     haze.wgsl             # Haze on scene data, before the tone pass (working space on)
     color_mixer.wgsl, areas.wgsl, area_layer.wgsl, finish.wgsl, clip_warning.wgsl
     gamut_warning.wgsl    # Screen only, before the output step: grey where a proof space cannot hold the colour
+    area_mask_build.wgsl  # A composed area's mask: its components combined into its channel of a mask texture
+    stroke_segments.wgsl  # Brush strokes as exact coverage, up to 16 segments a draw (develop/strokes.rs)
+    solid.wgsl            # One value, for a blended or write-masked fill (the stroke raster's fold and clear)
 ```
 
 ### The Photonamous develop chain
@@ -192,7 +197,7 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   (histogram, pixel readout) read the output rendered for sRGB, never the
   screen's space.
 - Every stage has a CPU reference in `lopsy-core` (`raf::develop`,
-  `detail`, `linear_detail`, `color_mixer`, `areas`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
+  `detail`, `linear_detail`, `color_mixer`, `areas`, `mask`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
   `output`). Change a shader and its
   reference together; the tests compare them.
 - **Camera colour.** The RAW step takes a white-balance gain (`wbRatio`)

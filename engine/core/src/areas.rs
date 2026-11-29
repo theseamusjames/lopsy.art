@@ -20,13 +20,18 @@
 //!
 //! | # | field | units |
 //! |---|---|---|
-//! | 0 | kind | 0 = linear, 1 = radial |
+//! | 0 | kind | 0 = linear, 1 = radial, 2 = composed |
 //! | 1 | invert | 0 or 1 |
 //! | 2 | amount | 0..1, multiplies the mask |
 //! | 3, 4 | linear: p0 (full effect) x, y · radial: centre x, y | document pixels |
 //! | 5, 6 | linear: p1 (no effect) x, y · radial: radius x, y | document pixels |
 //! | 7 | radial rotation (linear: ignored) | radians |
 //! | 8 | radial feather (linear: ignored) | 0..1 |
+//!
+//! A composed area (kind 2) holds 0 in floats 3..8, which are ignored: its
+//! mask is made of components (`crate::mask`, `setImageAreaMask`) that the
+//! engine builds into a texture, and its value before invert and amount
+//! comes from there.
 //! | 9 | exposure | EV, −4..4 |
 //! | 10 | contrast | −150..150 |
 //! | 11 | highlights | −150..150 |
@@ -38,15 +43,18 @@
 //! Document pixel coordinates have their origin at the top-left corner of
 //! the document and pixel (x, y) has its centre at (x + 0.5, y + 0.5).
 //! Values are clamped to their ranges; a length that is not a multiple of
-//! the stride, more than `MAX_AREAS` areas, a kind other than 0 or 1 or a
-//! non-finite value is an error.
+//! the stride, more than `MAX_AREAS` areas, a kind other than 0, 1 or 2 or
+//! a non-finite value is an error.
 //!
 //! **Masks.** Linear: `t` is the position along p0 → p1 (0 at p0, 1 at
 //! p1) and the mask is `1 − smoothstep(0, 1, t)`; p0 = p1 gives no
 //! effect. Radial: the point is rotated by −rotation about the centre and
 //! scaled by the radii to `r` (1 on the ellipse); the mask is
 //! `1 − smoothstep(1 − feather, 1, r)` (feather floored at 0.001). Then
-//! `invert` flips it and `amount` scales it.
+//! `invert` flips it and `amount` scales it ([`mask_from`]). A composed
+//! area's value comes from the caller, who builds it with
+//! `crate::mask::Mask::value`; [`mask`] takes it as 0, the value of a
+//! composed area with no mask set.
 //!
 //! **Adjustments**, each scaled by the mask `m`, in this order, with the
 //! five signed sliders and saturation held to ±100 first ([`LEGACY_LIMIT`]):
@@ -95,6 +103,9 @@ pub const STRIDE: usize = 16;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Area {
     pub radial: bool,
+    /// Kind 2: the mask is made of components (`crate::mask`); `radial`,
+    /// `geom`, `rotation` and `feather` are unused.
+    pub composed: bool,
     pub invert: bool,
     pub amount: f32,
     pub geom: [f32; 4],
@@ -125,15 +136,17 @@ pub fn parse_areas(values: &[f32]) -> Result<(Vec<Area>, Vec<f32>), String> {
     let mut areas = Vec::with_capacity(count);
     let mut clamped = Vec::with_capacity(values.len());
     for v in values.chunks_exact(STRIDE) {
-        let radial = match v[0] {
-            k if k == 0.0 => false,
-            k if k == 1.0 => true,
-            k => return Err(format!("Area kind must be 0 (linear) or 1 (radial), got {k}")),
+        let (radial, composed) = match v[0] {
+            k if k == 0.0 => (false, false),
+            k if k == 1.0 => (true, false),
+            k if k == 2.0 => (false, true),
+            k => return Err(format!("Area kind must be 0 (linear), 1 (radial) or 2 (composed), got {k}")),
         };
         let slider = |x: f32| x.clamp(-SLIDER_END, SLIDER_END);
         let wb = |x: f32| x.clamp(-WB_SLIDER_END, WB_SLIDER_END);
         let a = Area {
             radial,
+            composed,
             invert: v[1] >= 0.5,
             amount: v[2].clamp(0.0, 1.0),
             geom: [v[3], v[4], v[5], v[6]],
@@ -148,7 +161,7 @@ pub fn parse_areas(values: &[f32]) -> Result<(Vec<Area>, Vec<f32>), String> {
             saturation: v[15].clamp(crate::look::CHROMA_FLOOR, SLIDER_END),
         };
         clamped.extend_from_slice(&[
-            if a.radial { 1.0 } else { 0.0 },
+            if a.composed { 2.0 } else if a.radial { 1.0 } else { 0.0 },
             if a.invert { 1.0 } else { 0.0 },
             a.amount,
             a.geom[0], a.geom[1], a.geom[2], a.geom[3],
@@ -165,27 +178,50 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The area's mask at document point (`x`, `y`), after invert and amount.
-pub fn mask(a: &Area, x: f32, y: f32) -> f32 {
-    let m = if a.radial {
-        let (qx, qy) = (x - a.geom[0], y - a.geom[1]);
-        let (s, c) = a.rotation.sin_cos();
-        let u = (qx * c + qy * s) / a.geom[2].abs().max(1e-3);
-        let v = (-qx * s + qy * c) / a.geom[3].abs().max(1e-3);
-        let r = (u * u + v * v).sqrt();
-        1.0 - smoothstep(1.0 - a.feather.max(1e-3), 1.0, r)
+/// A linear gradient's value at point (`x`, `y`): 1 at `p0`, 0 from `p1`
+/// on, `1 − smoothstep(0, 1, t)` between; 0 everywhere when they meet.
+pub fn linear_value(p0: [f32; 2], p1: [f32; 2], x: f32, y: f32) -> f32 {
+    let (dx, dy) = (p1[0] - p0[0], p1[1] - p0[1]);
+    let len2 = dx * dx + dy * dy;
+    if len2 < 1e-6 {
+        0.0
     } else {
-        let (dx, dy) = (a.geom[2] - a.geom[0], a.geom[3] - a.geom[1]);
-        let len2 = dx * dx + dy * dy;
-        if len2 < 1e-6 {
-            0.0
-        } else {
-            let t = ((x - a.geom[0]) * dx + (y - a.geom[1]) * dy) / len2;
-            1.0 - smoothstep(0.0, 1.0, t)
-        }
-    };
-    let m = if a.invert { 1.0 - m } else { m };
+        let t = ((x - p0[0]) * dx + (y - p0[1]) * dy) / len2;
+        1.0 - smoothstep(0.0, 1.0, t)
+    }
+}
+
+/// A radial gradient's value at point (`x`, `y`): 1 inside `1 − feather`
+/// of the ellipse of `radii` about `centre` turned by `rotation`, 0 outside it.
+pub fn radial_value(centre: [f32; 2], radii: [f32; 2], rotation: f32, feather: f32, x: f32, y: f32) -> f32 {
+    let (qx, qy) = (x - centre[0], y - centre[1]);
+    let (s, c) = rotation.sin_cos();
+    let u = (qx * c + qy * s) / radii[0].abs().max(1e-3);
+    let v = (-qx * s + qy * c) / radii[1].abs().max(1e-3);
+    let r = (u * u + v * v).sqrt();
+    1.0 - smoothstep(1.0 - feather.max(1e-3), 1.0, r)
+}
+
+/// The area's mask from `value`, its shape's value at a point: invert,
+/// then amount. Where a plane of a composed area's values is supplied
+/// (`crate::mask::Mask::value`), this makes its mask.
+pub fn mask_from(a: &Area, value: f32) -> f32 {
+    let m = if a.invert { 1.0 - value } else { value };
     m * a.amount
+}
+
+/// The area's mask at document point (`x`, `y`), after invert and amount.
+/// A composed area's value is not known here and is taken as 0 (its value
+/// with no mask set): pass its own to [`mask_from`].
+pub fn mask(a: &Area, x: f32, y: f32) -> f32 {
+    let value = if a.composed {
+        0.0
+    } else if a.radial {
+        radial_value([a.geom[0], a.geom[1]], [a.geom[2], a.geom[3]], a.rotation, a.feather, x, y)
+    } else {
+        linear_value([a.geom[0], a.geom[1]], [a.geom[2], a.geom[3]], x, y)
+    };
+    mask_from(a, value)
 }
 
 fn to_linear(c: f32) -> f32 {
@@ -333,7 +369,9 @@ mod tests {
         assert!(parse_areas(&[0.0; 15]).is_err());
         assert!(parse_areas(&[0.0; STRIDE * 9]).is_err());
         let mut bad = linear((0.0, 0.0), (1.0, 0.0));
-        bad[0] = 2.0;
+        bad[0] = 3.0;
+        assert!(parse_areas(&bad).is_err());
+        bad[0] = 0.5;
         assert!(parse_areas(&bad).is_err());
         bad[0] = 0.0;
         bad[9] = f32::NAN;
@@ -345,6 +383,23 @@ mod tests {
         assert_eq!((a[0].exposure, a[0].saturation), (4.0, -100.0));
         assert_eq!(clamped.len(), STRIDE);
         assert_eq!(clamped[9], 4.0);
+    }
+
+    #[test]
+    fn a_composed_area_parses_takes_its_value_from_the_caller_and_keeps_invert_and_amount() {
+        let mut v = [0.0; STRIDE];
+        v[0] = 2.0;
+        v[1] = 1.0;
+        v[2] = 0.5;
+        let (parsed, clamped) = parse_areas(&v).unwrap();
+        let a = parsed[0];
+        assert!(a.composed && !a.radial);
+        assert_eq!(clamped[0], 2.0);
+        assert_eq!(mask(&a, 3.0, 4.0), 0.5, "no value set: 0, inverted, at half amount");
+        assert_eq!(mask_from(&a, 0.2), 0.4);
+        let plain = area(linear((10.0, 0.0), (30.0, 0.0)));
+        assert!(!plain.composed);
+        assert_eq!(mask_from(&plain, linear_value([10.0, 0.0], [30.0, 0.0], 20.0, 0.0)), mask(&plain, 20.0, 0.0));
     }
 
     #[test]

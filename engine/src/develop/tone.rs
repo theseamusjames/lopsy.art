@@ -146,7 +146,8 @@ pub fn pass<'a>(
 }
 
 /// The tone pass over `source`, the profile's part from `raw` (`None` for
-/// a photo that is not RAW). Without a curve, the LUT sampler points at
+/// a photo that is not RAW), with composed areas' built masks
+/// (`develop::masks::bind`). Without a curve, the LUT sampler points at
 /// unit 0, the source, so it cannot alias the render target.
 pub fn pass_for<'a>(
     engine: &'a EngineInner,
@@ -155,8 +156,10 @@ pub fn pass_for<'a>(
     raw: Option<&RawDevelopState>,
 ) -> (Pass<'a, ToneParams>, u32) {
     let pass = engine.pass(program, params(engine, raw)).texture("u_tex", source);
-    match raw.and_then(|s| s.curve_texture).filter(|&h| engine.gpu().has_texture(h)) {
+    let (pass, units) = match raw.and_then(|s| s.curve_texture).filter(|&h| engine.gpu().has_texture(h)) {
         Some(lut) => (pass.texture("u_curveLut", lut), 2),
         None => (pass.sampler_unit("u_curveLut", 0), 1),
-    }
+    };
+    let (pass, mask_units) = crate::develop::masks::bind(engine, pass);
+    (pass, units + mask_units)
 }

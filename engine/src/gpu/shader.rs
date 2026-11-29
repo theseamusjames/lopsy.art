@@ -175,6 +175,9 @@ pub const LOOK_FRAG: &str = translated!("develop/look");
 pub const OUTPUT_FRAG: &str = translated!("develop/output");
 pub const FRAME_FRAG: &str = translated!("develop/frame");
 pub const EXPORT_PHOTO_FRAG: &str = translated!("develop/export_photo");
+pub const SOLID_FRAG: &str = translated!("develop/solid");
+pub const STROKE_SEGMENTS_FRAG: &str = translated!("develop/stroke_segments");
+pub const AREA_MASK_BUILD_FRAG: &str = translated!("develop/area_mask_build");
 
 /// Declares the typed shaders: each source tagged with the uniform struct
 /// its passes are created with. A test checks every struct against its
@@ -281,6 +284,9 @@ typed_shaders! {
     OUTPUT: params::develop::OutputParams = OUTPUT_FRAG;
     FRAME: params::develop::FrameParams = FRAME_FRAG;
     EXPORT_PHOTO: params::develop::ExportPhotoParams = EXPORT_PHOTO_FRAG;
+    SOLID: params::develop::SolidParams = SOLID_FRAG;
+    STROKE_SEGMENTS: params::develop::StrokeSegmentsParams = STROKE_SEGMENTS_FRAG;
+    AREA_MASK_BUILD: params::develop::AreaMaskBuildParams = AREA_MASK_BUILD_FRAG;
     GRADIENT_LINEAR: params::gradient::GradientLinearParams = GRADIENT_LINEAR_FRAG;
     GRADIENT_RADIAL: params::gradient::GradientRadialParams = GRADIENT_RADIAL_FRAG;
     SHAPE_FILL: params::shape::ShapeFillParams = SHAPE_FILL_FRAG;
@@ -483,6 +489,9 @@ pub struct ShaderPrograms {
     output: RefCell<Option<Rc<ShaderProgram<params::develop::OutputParams>>>>,
     frame: RefCell<Option<Rc<ShaderProgram<params::develop::FrameParams>>>>,
     export_photo: RefCell<Option<Rc<ShaderProgram<params::develop::ExportPhotoParams>>>>,
+    solid: RefCell<Option<Rc<ShaderProgram<params::develop::SolidParams>>>>,
+    stroke_segments: RefCell<Option<Rc<ShaderProgram<params::develop::StrokeSegmentsParams>>>>,
+    area_mask_build: RefCell<Option<Rc<ShaderProgram<params::develop::AreaMaskBuildParams>>>>,
     pub mask_luminance: ShaderProgram<()>,
     pub liquify_dab: ShaderProgram<params::filters::LiquifyDabParams>,
     // Text
@@ -614,6 +623,21 @@ impl ShaderPrograms {
         lazily(&self.export_photo, || compile(&self.linker, &EXPORT_PHOTO))
     }
 
+    /// `develop/solid.wgsl`, compiled the first time it is asked for.
+    pub fn solid(&self) -> Result<Rc<ShaderProgram<params::develop::SolidParams>>, String> {
+        lazily(&self.solid, || compile(&self.linker, &SOLID))
+    }
+
+    /// `develop/stroke_segments.wgsl`, compiled the first time it is asked for.
+    pub fn stroke_segments(&self) -> Result<Rc<ShaderProgram<params::develop::StrokeSegmentsParams>>, String> {
+        lazily(&self.stroke_segments, || compile(&self.linker, &STROKE_SEGMENTS))
+    }
+
+    /// `develop/area_mask_build.wgsl`, compiled the first time it is asked for.
+    pub fn area_mask_build(&self) -> Result<Rc<ShaderProgram<params::develop::AreaMaskBuildParams>>, String> {
+        lazily(&self.area_mask_build, || compile(&self.linker, &AREA_MASK_BUILD))
+    }
+
     pub fn compile_all(ctx: &crate::gpu::context::GpuContext) -> Result<Self, String> {
         let linker = &ctx.linker();
 
@@ -739,6 +763,9 @@ impl ShaderPrograms {
             output: RefCell::new(None),
             frame: RefCell::new(None),
             export_photo: RefCell::new(None),
+            solid: RefCell::new(None),
+            stroke_segments: RefCell::new(None),
+            area_mask_build: RefCell::new(None),
             mask_luminance: compile(linker, &MASK_LUMINANCE)?,
             liquify_dab: compile(linker, &LIQUIFY_DAB)?,
             // Text

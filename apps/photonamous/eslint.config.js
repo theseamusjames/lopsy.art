@@ -24,6 +24,7 @@ const TWO_TYPED = [
   'rendererName',
   'resumeTask',
   'sampleColor',
+  'sampleMaskReference',
   'sampleNeutralWhiteBalance',
   'compositeForExport',
   'compositeForExportSized',

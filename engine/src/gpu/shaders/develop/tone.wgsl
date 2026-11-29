@@ -65,6 +65,9 @@ struct Params {
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
 @group(0) @binding(2) var u_curveLut: texture_2d<f32>;
+// Composed areas' built masks (include/area_mask.wgsl, areaMaskAt).
+@group(0) @binding(3) var u_maskA: texture_2d<f32>;
+@group(0) @binding(4) var u_maskB: texture_2d<f32>;
 
 //#include base_curve
 //#include area_mask
@@ -163,7 +166,7 @@ fn toneGain(l: f32, s: vec4<f32>, b: f32) -> f32 {
     return exp2(ys - xs);
 }
 
-fn sceneTone(rgb_in: vec3<f32>, p: vec2<f32>) -> vec3<f32> {
+fn sceneTone(rgb_in: vec3<f32>, p: vec2<f32>, texel: vec2<i32>) -> vec3<f32> {
     var rgb = rgb_in;
     var ev = params.u_exposure;
     var t = params.u_temperature;
@@ -178,7 +181,7 @@ fn sceneTone(rgb_in: vec3<f32>, p: vec2<f32>) -> vec3<f32> {
         }
         let a2 = areas[i * 4 + 2];
         let a3 = areas[i * 4 + 3];
-        let mk = areaMask(areas[i * 4], areas[i * 4 + 1], a2, p);
+        let mk = areaMaskAt(i, areas[i * 4], areas[i * 4 + 1], a2, p, texel);
         if (mk > 0.0) {
             ev = ev + mk * a2.y;
             t = t + mk * a3.y;
@@ -203,11 +206,12 @@ fn sceneTone(rgb_in: vec3<f32>, p: vec2<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let c = textureLoad(u_tex, vec2<i32>(position.xy), 0);
+    let texel = vec2<i32>(position.xy);
+    let c = textureLoad(u_tex, texel, 0);
     var rgb = c.rgb;
 
     if (params.u_sceneOn == 1) {
-        rgb = sceneTone(rgb, wholePoint(position.xy, params.u_region));
+        rgb = sceneTone(rgb, wholePoint(position.xy, params.u_region), texel);
     }
 
     let sat = params.u_saturation;

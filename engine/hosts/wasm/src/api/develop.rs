@@ -5,7 +5,10 @@
 //!    "look": { "perChannel": f32, "hueTable": [12 × [3 floats]], "lightnessChroma": [a, b] } | null }`
 //! (`look` may be left out: no film look, `lopsy_core::film_look`),
 //! the shape of a RAW description's `developDefaults` (`rawPrepare`), and of
-//! `rafDevelopDefaults`.
+//! `rafDevelopDefaults`. It may also carry `"referenceCamToRgb": [9 floats]`
+//! and `"referenceExposureEv": f32`, the photo's as-shot matrix and baseline
+//! exposure, which composed masks' ranges are measured with
+//! (`lopsy_core::mask::ReferenceSettings`); absent, `camToRgb` and 0 EV.
 
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -347,8 +350,8 @@ pub fn clear_image_local_contrast(engine: &mut Engine) {
 }
 
 /// Areas: 16 floats per area, at most 8 (throws otherwise, or on a kind
-/// other than 0/1 or a non-finite value). Per area:
-/// `[kind (0 linear, 1 radial), invert (0/1), amount 0..1,
+/// other than 0/1/2 or a non-finite value). Per area:
+/// `[kind (0 linear, 1 radial, 2 composed), invert (0/1), amount 0..1,
 ///   x0, y0, x1, y1, rotation (rad), feather 0..1,
 ///   exposure (EV −4..4), contrast, highlights, shadows,
 ///   temperature, tint (−200..200), saturation (−100..150)]`, clamped
@@ -357,15 +360,38 @@ pub fn clear_image_local_contrast(engine: &mut Engine) {
 /// ±100; with it the tone and look passes take them whole.
 /// Linear: (x0, y0) = p0 (full effect), (x1, y1) = p1 (no effect).
 /// Radial: (x0, y0) = centre, (x1, y1) = radii; rotation and feather apply.
+/// Composed: x0..feather are 0 and ignored; the mask is `setImageAreaMask`'s.
 /// Coordinates are document pixels.
 #[wasm_bindgen(js_name = "setImageAreas")]
 pub fn set_image_areas(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
     lopsy_engine::commands::develop::set_image_areas(&mut engine.inner, values).map_err(|e| JsError::new(&e))
 }
 
+/// Every area off, with its layer and its composed mask.
 #[wasm_bindgen(js_name = "clearImageAreas")]
 pub fn clear_image_areas(engine: &mut Engine) {
     lopsy_engine::commands::develop::clear_image_areas(&mut engine.inner)
+}
+
+/// What composed area `index` (kind 2 in `setImageAreas`, 0..7) is made
+/// of, replacing what was set. `components`: 12 floats each, at most 8,
+/// `[kind (0 linear, 1 radial, 2 brush, 3 brightness, 4 colour), op (0 add,
+/// 1 subtract, 2 intersect; ignored for the first), ...]`: linear x0, y0,
+/// x1, y1; radial cx, cy, rx, ry, rotation (rad), feather 0..1; brush first
+/// stroke, stroke count (at most 3 brushes of 300 strokes); brightness lo,
+/// hi, soft (0..1); colour a0, b0, radius, soft; the rest 0. `strokes`: each
+/// `[n points (1..400), feather 0..1, flow 0..1, erase 0/1]` then n × `[x,
+/// y, radius]`. Whole-document pixels. Throws on a malformed block, changing
+/// nothing (`lopsy_core::mask`).
+#[wasm_bindgen(js_name = "setImageAreaMask")]
+pub fn set_image_area_mask(engine: &mut Engine, index: u32, components: &[f32], strokes: &[f32]) -> Result<(), JsError> {
+    lopsy_engine::commands::develop::set_image_area_mask(&mut engine.inner, index, components, strokes).map_err(|e| JsError::new(&e))
+}
+
+/// Composed area `index`'s mask off: the area's value is 0 until one is set.
+#[wasm_bindgen(js_name = "clearImageAreaMask")]
+pub fn clear_image_area_mask(engine: &mut Engine, index: u32) {
+    lopsy_engine::commands::develop::clear_image_area_mask(&mut engine.inner, index)
 }
 
 // An area's layer: after the areas pass, the image is run through the
@@ -460,6 +486,18 @@ readback_export! {
     #[wasm_bindgen(js_name = "sampleNeutralWhiteBalance")]
     pub fn sample_neutral_white_balance(engine, x: f32, y: f32, radius: f32) -> Result<Vec<f32>> {
         read(lopsy_engine::commands::develop::sample_neutral_white_balance(engine, x, y, radius))
+    }
+}
+
+readback_export! {
+    /// `[L, a, b]` that a range picker selects: brightness (0..1) and
+    /// chromaticity of the photo before any edit, averaged over the pixels
+    /// within `radius` document pixels of (x, y): the reference the
+    /// brightness and colour ranges are measured on (`lopsy_core::mask`).
+    /// Read before the RAW stage and every adjustment. Wrap with `'any-time'`.
+    #[wasm_bindgen(js_name = "sampleMaskReference")]
+    pub fn sample_mask_reference(engine, x: f32, y: f32, radius: f32) -> Result<Vec<f32>> {
+        read(lopsy_engine::commands::develop::sample_mask_reference(engine, x, y, radius))
     }
 }
 
