@@ -36,6 +36,12 @@ export interface ExportSettings {
   readonly pngDepth?: 8 | 16;
   /** Download only: several files packed into one zip. Default true. */
   readonly zip?: boolean;
+  /**
+   * A fixed size for the file with the photo contained in it, and a border
+   * round the photo (export/frame.ts). Absent: the photo alone. With a
+   * fixed size, `size` and `maxLongEdge` do not apply.
+   */
+  readonly frame?: ExportFrame;
   /** all: camera, exposure, date, copyright (and location unless removed); copyright: Artist and Copyright only; none. */
   readonly metadata: 'all' | 'copyright' | 'none';
   readonly removeLocation: boolean;
@@ -46,6 +52,7 @@ export interface ExportSettings {
 }
 
 import { exportSizeFromJson, sizeProblem, type ExportSize } from './size';
+import { exportFrameFromJson, frameProblem, type ExportFrame } from './frame';
 
 const MIME_TYPES: Readonly<Record<ExportFormat, string>> = {
   jpeg: 'image/jpeg',
@@ -138,6 +145,13 @@ export function exportSettingsProblem(settings: ExportSettings): string | null {
   }
   if (settings.size !== undefined && exportSizeFromJson(settings.size) === null) return sizeProblem(settings.size);
   if (settings.pngDepth !== undefined && settings.pngDepth !== 8 && settings.pngDepth !== 16) return 'PNG depth must be 8 or 16 bits.';
+  const frame = frameProblem(settings.frame);
+  if (frame !== null) return frame;
+  if (settings.frame?.canvas) {
+    // The engine's TIFF is the photo at its full size, and its 16-bit PNG too; a fixed size resizes the photo.
+    if (isAlwaysFullSize(settings.format)) return 'A TIFF is always the photo’s full size. Choose another file type for a fixed size.';
+    if (space === 'rec2020' && settings.format === 'png') return 'A Rec. 2020 PNG is made at the original size. Choose Original size, or another colour space.';
+  }
   return null;
 }
 
@@ -171,6 +185,7 @@ export function exportSettingsFromJson(value: unknown): ExportSettings {
     allowEnlarge: !isHdrFormat(format) && v.allowEnlarge === true,
     pngDepth: v.pngDepth === 8 ? 8 : 16,
     zip: v.zip !== false,
+    ...frameFromJson(v.frame, format),
     metadata: v.metadata === 'copyright' || v.metadata === 'none' ? v.metadata : 'all',
     removeLocation: typeof v.removeLocation === 'boolean' ? v.removeLocation : d.removeLocation,
     fileNameTemplate:
@@ -178,6 +193,14 @@ export function exportSettingsFromJson(value: unknown): ExportSettings {
     ...(typeof v.copyright === 'string' ? { copyright: v.copyright.slice(0, 500) } : {}),
     ...(typeof v.creator === 'string' ? { creator: v.creator.slice(0, 500) } : {}),
   };
+}
+
+/** A stored frame as a format can carry it: a TIFF is always the photo's full size, so it keeps a border but no fixed size. */
+function frameFromJson(value: unknown, format: ExportFormat): { frame?: ExportFrame } {
+  const frame = exportFrameFromJson(value);
+  if (!frame) return {};
+  if (!isAlwaysFullSize(format) || frame.canvas === null) return { frame };
+  return frame.border ? { frame: { ...frame, canvas: null } } : {};
 }
 
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
