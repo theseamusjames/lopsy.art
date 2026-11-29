@@ -66,6 +66,7 @@ import { CardDots } from '../CardDots/CardDots';
 import { EditMobileMenu, type EditMobileMenuItem } from '../EditMobileMenu/EditMobileMenu';
 import { Drawer } from '@lopsy/ui/Drawer';
 import { isMobileNow, useIsMobile, useIsMobileLandscape } from '../../app/mobile';
+import { span } from '../../components/Preview/preview-zoom';
 import { AreaHandles } from '../AreaHandles/AreaHandles';
 import { areaLabel } from '../area-edit';
 import { newId } from '@lopsy/photos-core/library/ids';
@@ -825,14 +826,41 @@ export function EditView({
 
   const panPointer = useRef<{ id: number; x: number; y: number } | null>(null);
 
+  // Fingers on the photo: one drags it, as a mouse does; two pinch it, closer or further about the place between them.
+  const stageFingers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ readonly distance: number; readonly middle: { readonly x: number; readonly y: number } } | null>(null);
+  const fingerSpan = () => {
+    const [first, second] = [...stageFingers.current.values()];
+    return first && second ? span(first, second) : null;
+  };
+
   const handleStagePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !engine || e.target !== canvasRef.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    panPointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    stageFingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const between = fingerSpan();
+    if (between) {
+      // A second finger: the drag becomes a pinch.
+      pinch.current = { distance: Math.max(1, between.distance), middle: between.middle };
+      panPointer.current = null;
+    } else {
+      panPointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    }
     engine.setViewGesture(true);
   };
 
   const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (stageFingers.current.has(e.pointerId)) stageFingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const was = pinch.current;
+    const between = was ? fingerSpan() : null;
+    if (was && between && engine) {
+      // The place between the fingers moves with them, and the photo grows or shrinks about it.
+      const rect = e.currentTarget.getBoundingClientRect();
+      engine.panBy(between.middle.x - was.middle.x, between.middle.y - was.middle.y);
+      engine.setZoom((engine.getView().zoom * between.distance) / was.distance, { x: between.middle.x - rect.left, y: between.middle.y - rect.top });
+      pinch.current = { distance: Math.max(1, between.distance), middle: between.middle };
+      return;
+    }
     const p = panPointer.current;
     if (!p || p.id !== e.pointerId || !engine) {
       pixel.onPointerMove(e.clientX, e.clientY);
@@ -864,6 +892,15 @@ export function EditView({
   }, photoKey);
 
   const handleStagePointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    const wasDown = stageFingers.current.delete(e.pointerId);
+    if (pinch.current && wasDown) {
+      // One finger of a pinch lifts: the other carries on as a drag from where it is.
+      pinch.current = null;
+      const [rest] = [...stageFingers.current.entries()];
+      panPointer.current = rest ? { id: rest[0], x: rest[1].x, y: rest[1].y } : null;
+      if (!rest) engine?.setViewGesture(false);
+      return;
+    }
     if (panPointer.current?.id !== e.pointerId) return;
     panPointer.current = null;
     engine?.setViewGesture(false);
