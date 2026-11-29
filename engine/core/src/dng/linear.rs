@@ -61,9 +61,17 @@
 //! (`camera_curve`, [`develop_defaults_with`]), when it is usable
 //! ([`camera_curve_points`]).
 //!
+//! **The lens opcodes** (`OpcodeList3`'s `WarpRectilinear` and
+//! `FixVignetteRadial`, and a `FixVignetteRadial` in `OpcodeList2`) are
+//! not applied to the plane: they are read into a `lens::LensDescription`
+//! on the oriented frame ([`DngPrepared::lens`], `dng::opcodes`), which the
+//! lens pass applies to the photo's layer, and `OpcodeList3` leaves the
+//! not-applied list when everything required in it is applied; what is
+//! not keeps a sentence naming it ("OpcodeList3: GainMap is not applied").
+//!
 //! **What is not applied**, each a fallback-free omission the picture
-//! shows: opcode lists (`OpcodeList1–3`: lens shading `GainMap`, distortion
-//! and vignette corrections, bad pixels), `ProfileHueSatMap` and `ProfileLookTable` (the
+//! shows: the rest of the opcode lists (`OpcodeList1`'s bad pixels, and
+//! lens shading `GainMap`), `ProfileHueSatMap` and `ProfileLookTable` (the
 //! profile's hue and saturation twists), `ProfileToneCurve` (the engine's
 //! Standard curve is used instead, except as above), a `DefaultCrop` that is not whole
 //! pixels or comes with a `DefaultScale` (the whole active area is kept
@@ -177,6 +185,10 @@ pub struct DngPrepared {
     /// The DNG features that affect the picture and were not applied.
     pub unhandled: Vec<String>,
     pub debug_log: Vec<String>,
+    /// The lens corrections the file offers (`dng::opcodes`), on the
+    /// oriented frame at full size; `None` when it offers none this decode
+    /// can apply.
+    pub lens: Option<crate::lens::LensDescription>,
 }
 
 fn rational9(ifd0: &[IfdEntry], main: &[IfdEntry], tag: TagId) -> Result<Option<[f64; 9]>, String> {
@@ -673,6 +685,17 @@ pub fn prepare_dng_with(data: &[u8], options: PrepareOptions) -> Result<DngPrepa
     } else {
         unique
     };
+    // The lens opcodes (`dng::opcodes`): OpcodeList2's vignette only when
+    // the rest of that list is applied.
+    let opcode_list3 = main.iter().find(|e| e.tag == TagId::OpcodeList3 as u16).or_else(|| ifd0.iter().find(|e| e.tag == TagId::OpcodeList3 as u16));
+    let lens_image = super::opcodes::LensImage { active_width: area.active_width, active_height: area.active_height, from_active: area.from_active, width: w, height: h, orientation };
+    let lens_read = super::opcodes::read_lens_opcodes(opcode_list2.filter(|_| maps.is_some()).map(|e| e.raw_bytes.as_slice()), opcode_list3.map(|e| e.raw_bytes.as_slice()), &lens_image);
+    if opcode_list3.is_some() {
+        unhandled.retain(|u| !u.starts_with("OpcodeList3 ("));
+    }
+    unhandled.extend(lens_read.not_applied);
+    debug_log.extend(lens_read.debug_log);
+
     let white_level = whites.iter().copied().max().unwrap_or(default_white);
     debug_log.push(format!(
         "[DNG linear] {camera_model}: {kind:?} {w}×{h}, white {white_level}, black max {plane_black_max:?}, as-shot gain {gain:?}, baseline {:.3} EV",
@@ -698,7 +721,7 @@ pub fn prepare_dng_with(data: &[u8], options: PrepareOptions) -> Result<DngPrepa
         camera_curve,
         standard_exposure_ev: None,
     };
-    Ok(DngPrepared { params, plane, unhandled, debug_log })
+    Ok(DngPrepared { params, plane, unhandled, debug_log, lens: lens_read.lens })
 }
 
 /// What the band and binned renders need to know about a prepared plane:
