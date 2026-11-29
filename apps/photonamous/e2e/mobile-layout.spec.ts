@@ -226,6 +226,25 @@ for (const size of PHONES) {
         expect(b.right).toBeLessThanOrEqual(win.width);
       }
 
+      // The filters' menu opens inside the screen, though its button is nearer the right edge than the menu is wide.
+      const filtersButton = filters.getByRole('button', { name: /^Filters/ });
+      await filtersButton.click();
+      const filtersMenu = page.getByRole('dialog', { name: 'Filters', exact: true });
+      await expect(filtersMenu).toBeVisible();
+      const menuBox = await box(filtersMenu);
+      expect(menuBox.x).toBeGreaterThanOrEqual(0);
+      expect(menuBox.right).toBeLessThanOrEqual(win.width);
+      expect(menuBox.bottom).toBeLessThanOrEqual(win.height);
+      // With a filter on, the menu gains Clear filters and its button a count: still inside.
+      await filtersMenu.getByRole('checkbox', { name: /^Not edited/ }).check();
+      await expect(filtersMenu.getByRole('button', { name: /^Clear filters/ })).toBeVisible();
+      const onBox = await box(filtersMenu);
+      expect(onBox.x).toBeGreaterThanOrEqual(0);
+      expect(onBox.right).toBeLessThanOrEqual(win.width);
+      expect(onBox.bottom).toBeLessThanOrEqual(win.height);
+      await filtersMenu.getByRole('button', { name: /^Clear filters/ }).click();
+      await expect(filtersMenu).toHaveCount(0);
+
       // It opens the sidebar's lists as a drawer from the left: focus moves in, and the library behind is out of reach.
       let places = await openPlaces(page);
       await expect(libraryButton).toHaveAttribute('aria-expanded', 'true');

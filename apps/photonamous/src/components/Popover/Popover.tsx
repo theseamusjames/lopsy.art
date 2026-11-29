@@ -13,11 +13,34 @@ interface PopoverProps {
 /** Keys a control or a scrolling list inside the popover uses, which the page's shortcuts must not also act on. */
 const OWN_KEYS = new Set(['Enter', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End']);
 
+/** The least room left between the panel and the window's edge, in pixels. */
+const EDGE = 8;
+
+/**
+ * Keeps `panel` inside the window: one that would run past the right or
+ * left edge is moved back by that much (`--popover-shift`), and it is told
+ * how much height there is under its top (`--popover-room`), for a list in
+ * it to scroll within.
+ */
+function placeInWindow(panel: HTMLElement): void {
+  panel.style.removeProperty('--popover-shift');
+  const rect = panel.getBoundingClientRect();
+  const page = document.documentElement;
+  const over = rect.right - (page.clientWidth - EDGE);
+  const under = EDGE - rect.left;
+  // Past the right edge: back to the left, but never past the left one. Past the left: to the right.
+  const shift = over > 0 ? -Math.min(over, Math.max(rect.left - EDGE, 0)) : Math.max(under, 0);
+  if (shift !== 0) panel.style.setProperty('--popover-shift', `${Math.round(shift)}px`);
+  panel.style.setProperty('--popover-room', `${Math.max(Math.floor(page.clientHeight - rect.top - EDGE), 0)}px`);
+}
+
 /**
  * A panel under its trigger. Place it inside a `position: relative` wrapper
  * that also holds the trigger. Focus moves into it when it opens and back to
  * where it was when it closes, unless the user clicked somewhere else. It
  * closes on Escape, on a click outside, and when focus moves out of it.
+ * It stays inside the window: next to an edge it is moved along its
+ * trigger's row instead of running off the screen.
  */
 export function Popover({ onClose, children, align = 'end', label }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -32,6 +55,13 @@ export function Popover({ onClose, children, align = 'end', label }: PopoverProp
     layer.current = own;
     const previous = focusedElement();
     let isClickedAway = false;
+    // Before focus moves in, so the browser does not scroll to a panel that is partly off the screen.
+    placeInWindow(root);
+    const place = () => placeInWindow(root);
+    window.addEventListener('resize', place);
+    // Its content changing width (a count appears, a list fills) can push it past the edge again.
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    sizes?.observe(root);
     (tabStops(root)[0] ?? root).focus();
 
     const isOutside = (target: EventTarget | null) => {
@@ -57,6 +87,8 @@ export function Popover({ onClose, children, align = 'end', label }: PopoverProp
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('keydown', onKey);
     return () => {
+      window.removeEventListener('resize', place);
+      sizes?.disconnect();
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('keydown', onKey);
