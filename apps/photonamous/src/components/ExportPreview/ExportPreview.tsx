@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import { handleRadioKeys, radioTabIndex } from '@lopsy/ui/a11y/radio-keys';
 import { useAnnouncement } from '@lopsy/ui/a11y/use-announcement';
-import { usePreviewUrl } from '../../app/hooks';
+import { usePreviewUrl, useThumbnailStrip, type PreviewUrlOptions } from '../../app/hooks';
 import { plural } from '../../import/import-summary';
 import styles from './ExportPreview.module.css';
 
@@ -35,55 +35,22 @@ interface ExportPreviewProps {
   readonly blocked?: string | null;
 }
 
-/** How far outside the strip a thumbnail starts loading. */
-const NEAR_MARGIN = '0px 240px';
-
-/**
- * Which of a strip's thumbnails are in or near view: only those read
- * their pictures, and one that leaves gives its read up (`usePreviewUrl`).
- * Every thumbnail counts where the browser has no IntersectionObserver.
- */
-function useNearView(count: number): { readonly stripRef: React.RefObject<HTMLDivElement | null>; readonly isNear: (index: number) => boolean } {
-  const stripRef = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState<ReadonlySet<number> | null>(null);
-  useEffect(() => {
-    const strip = stripRef.current;
-    if (!strip || typeof IntersectionObserver === 'undefined') {
-      setNear(null);
-      return;
-    }
-    const seen = new Set<number>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const index = Number(entry.target.getAttribute('data-index'));
-          if (entry.isIntersecting) seen.add(index);
-          else seen.delete(index);
-        }
-        setNear(new Set(seen));
-      },
-      { root: strip, rootMargin: NEAR_MARGIN },
-    );
-    for (const child of strip.children) observer.observe(child);
-    setNear(new Set());
-    return () => observer.disconnect();
-  }, [count]);
-  return { stripRef, isNear: (index) => near === null || near.has(index) };
-}
-
 interface ThumbProps {
   readonly photo: ExportPreviewPhoto;
   readonly index: number;
   readonly isSelected: boolean;
   readonly tabIndex: 0 | -1;
-  readonly loads: boolean;
+  /** Its place in the strip and whether it is near enough to read (`useThumbnailStrip`). */
+  readonly read: PreviewUrlOptions;
+  readonly itemRef: (element: HTMLElement | null) => void;
   readonly onSelect: (index: number) => void;
 }
 
-function Thumb({ photo, index, isSelected, tabIndex, loads, onSelect }: ThumbProps) {
-  const url = usePreviewUrl(photo.thumb, 'thumb', { load: loads });
+function Thumb({ photo, index, isSelected, tabIndex, read, itemRef, onSelect }: ThumbProps) {
+  const url = usePreviewUrl(photo.thumb, 'thumb', read);
   return (
     <button
+      ref={itemRef}
       type="button"
       role="radio"
       aria-checked={isSelected}
@@ -110,7 +77,17 @@ function Thumb({ photo, index, isSelected, tabIndex, loads, onSelect }: ThumbPro
 export function ExportPreview({ photos, selectedIndex, onSelect, url, isDrawing, error, fileName, fileSize, sizes, blocked = null }: ExportPreviewProps) {
   const shown = photos[selectedIndex];
   const stored = usePreviewUrl(shown?.screen ?? shown?.thumb ?? null, shown?.screen ? 'screen' : 'thumb');
-  const { stripRef, isNear } = useNearView(photos.length);
+  // Only the thumbnails in or near the strip's view are read, through the library's thumbnail queue, those in view first.
+  const strip = useThumbnailStrip();
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const { scrollerRef } = strip;
+  const setStrip = useCallback(
+    (element: HTMLDivElement | null) => {
+      stripRef.current = element;
+      scrollerRef(element);
+    },
+    [scrollerRef],
+  );
   // Said once the size has settled, not for every digit typed.
   const spoken = useAnnouncement(fileSize ? `This photo’s file will be ${fileSize.width} × ${fileSize.height} pixels.` : null, 900);
   const src = url ?? stored;
@@ -120,7 +97,7 @@ export function ExportPreview({ photos, selectedIndex, onSelect, url, isDrawing,
     const strip = stripRef.current;
     const thumb = strip?.children[selectedIndex];
     if (strip && thumb instanceof HTMLElement && typeof thumb.scrollIntoView === 'function') thumb.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [selectedIndex, stripRef]);
+  }, [selectedIndex]);
 
   return (
     <section className={styles.pane} aria-label="Preview">
@@ -143,7 +120,7 @@ export function ExportPreview({ photos, selectedIndex, onSelect, url, isDrawing,
         </div>
         {photos.length > 1 && (
           <div
-            ref={stripRef}
+            ref={setStrip}
             className={styles.strip}
             role="radiogroup"
             aria-label={`Photo to preview. All ${photos.length} are exported.`}
@@ -156,7 +133,8 @@ export function ExportPreview({ photos, selectedIndex, onSelect, url, isDrawing,
                 index={index}
                 isSelected={index === selectedIndex}
                 tabIndex={radioTabIndex(index, selectedIndex)}
-                loads={isNear(index)}
+                read={strip.read(index)}
+                itemRef={strip.itemRef(index)}
                 onSelect={onSelect}
               />
             ))}
