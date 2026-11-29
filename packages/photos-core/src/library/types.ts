@@ -366,7 +366,7 @@ export interface LibrarySession {
    */
   applyRecipeValues(versionIds: readonly VersionId[], values: Readonly<Record<string, Json>>, label: string): void;
 
-  /** Saves the recipe's values for `groups` as a preset. */
+  /** Saves the recipe's values for `groups` as a preset. Throws `PresetTooLargeError` when they do not fit in one (`presetFits`). */
   savePreset(name: string, recipe: Recipe, groups: readonly RecipeGroupId[]): PresetId;
   renamePreset(presetId: PresetId, name: string): void;
   deletePreset(presetId: PresetId): void;

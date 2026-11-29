@@ -16,6 +16,12 @@ const SEGMENT_PATTERN = /^(\d{12})-(\d{12})\.jsonl\.gz$/;
 export const MAX_SEGMENT_BYTES = 64 * 1024 * 1024;
 /** Lines longer than this are rejected without parsing. */
 export const MAX_LINE_LENGTH = 256 * 1024;
+/**
+ * What one op's fields may take, as JSON: half a line, leaving the
+ * envelope (IDs, stamp, step) ample room. A larger change is written as
+ * several ops (`LibrarySession`'s `emit`); a preset's values must fit in it.
+ */
+export const OP_SIZE_BUDGET = MAX_LINE_LENGTH / 2;
 
 export const SEGMENT_MIME_TYPE = 'application/gzip';
 

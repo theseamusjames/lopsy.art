@@ -350,7 +350,12 @@ export class MergeStore {
   }
 
   private fold(h: VersionHistory): void {
-    const drop = h.entries.splice(0, h.entries.length - HISTORY_KEEP);
+    // A step written as several ops is kept whole: the cut moves back past its earlier pieces.
+    let cut = h.entries.length - HISTORY_KEEP;
+    const stepAt = (i: number) => h.entries[i]?.step?.id;
+    while (cut > 0 && stepAt(cut) !== undefined && stepAt(cut - 1) === stepAt(cut)) cut -= 1;
+    if (cut === 0) return;
+    const drop = h.entries.splice(0, cut);
     for (const write of drop) {
       h.opIds.delete(write.opId);
       for (const [path, value] of Object.entries(write.fields)) {

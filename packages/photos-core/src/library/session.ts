@@ -23,7 +23,7 @@ import { notifyAll } from '../listeners';
 import { EMPTY_BOOKKEEPING, type LocalStore, type SyncBookkeeping } from './local-store';
 import { MergeStore, type RecipeWrite } from './merge-store';
 import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '../export/types';
-import { BUILT_IN_PREFIX, isStarterExportPreset, isStarterPreset } from './presets';
+import { BUILT_IN_PREFIX, isStarterExportPreset, isStarterPreset, PresetTooLargeError, presetFits } from './presets';
 import { isNewerPipeline, NewerPipelineError } from './pipeline';
 import {
   isRecipeGroupId,
@@ -64,7 +64,8 @@ import type {
   SyncStatus,
   VersionId,
 } from './types';
-import { OP_SCHEMA_VERSION, validateEnvelope } from './validate';
+import { OP_SIZE_BUDGET } from './journal';
+import { LIMITS, OP_SCHEMA_VERSION, validateEnvelope } from './validate';
 import { ViewCache } from './view';
 
 export interface OpenLibraryOptions {
@@ -877,6 +878,8 @@ class Session implements PhotosLibrarySession {
   savePreset(name: string, recipe: Recipe, groups: readonly RecipeGroupId[]): PresetId {
     const id = newId(this.now());
     const kept = [...new Set(groups)].filter(isRecipeGroupId);
+    const values = pickGroups(recipe, kept);
+    if (!presetFits(values)) throw new PresetTooLargeError();
     this.emit([
       {
         t: 'set',
@@ -885,7 +888,7 @@ class Session implements PhotosLibrarySession {
         fields: {
           name,
           groups: kept,
-          values: pickGroups(recipe, kept),
+          values,
           createdAt: new Date(this.now()).toISOString(),
           deleted: false,
         },
@@ -1005,7 +1008,11 @@ class Session implements PhotosLibrarySession {
    * values that are already there. A user's command is always written in
    * full, so it beats any older change from another device that has not
    * arrived yet; a recipe step that changes nothing here is written
-   * without a history step, so it does not show in history.
+   * without a history step, so it does not show in history. A `set` op
+   * with more fields than `LIMITS.fieldsPerOp`, or more than
+   * OP_SIZE_BUDGET of JSON, is written as several (`splitSetOp`) under the
+   * same step, each with the same `editedAt`; history merges a step's
+   * writes, so it undoes and redoes as one.
    */
   private emit(given: readonly Op[], step?: OpStep, internal = false): readonly OpEnvelope[] {
     if (this.lockLost) throw new LibraryLockLostError();
@@ -1020,20 +1027,22 @@ class Session implements PhotosLibrarySession {
       const effective = this.withoutNoOps(cleaned);
       if (effective) changesSomething = true;
       if (internal) {
-        if (effective) ops.push(effective);
+        if (effective) ops.push(...splitSetOp(effective, {}));
       } else if (effective && changesRecipe(effective) && this.merge.get('version', effective.id)?.fields.has('assetId')) {
         // An existing version's recipe changed (not a new version's first write): stamp when, for "Last edited".
+        // Every piece of a split op carries the same stamp.
         editedAt ??= new Date(this.now()).toISOString();
-        ops.push({ ...(cleaned as Extract<Op, { t: 'set' }>), fields: { ...(cleaned as Extract<Op, { t: 'set' }>).fields, editedAt } });
+        ops.push(...splitSetOp(cleaned, { editedAt }));
       } else {
-        ops.push(cleaned);
+        ops.push(...splitSetOp(cleaned, {}));
       }
     }
     if (ops.length === 0) return [];
     if (step && !undoRedo && !changesSomething) step = undefined;
     const envelopes: OpEnvelope[] = [];
+    // Seqs are taken only once every op has passed, so a refused piece leaves no gap.
+    let seq = this.nextSeq;
     for (const op of ops) {
-      const seq = this.nextSeq;
       const env: OpEnvelope = {
         id: `${this.deviceId}:${seq}`,
         device: this.deviceId,
@@ -1047,8 +1056,9 @@ class Session implements PhotosLibrarySession {
       const checked = validateEnvelope(env);
       if (typeof checked === 'string') throw new Error(`Invalid change: ${checked}`);
       envelopes.push(env);
-      this.nextSeq += 1;
+      seq += 1;
     }
+    this.nextSeq = seq;
     const changed = this.merge.applyOps(envelopes);
     this.engine.enqueue(envelopes, this.nextSeq);
     if (this.cache.defer(changed)) this.notify();
@@ -1091,6 +1101,49 @@ function changesRecipe(op: Op): op is Extract<Op, { t: 'set' }> {
 }
 
 const RECIPE_FIELD_PREFIX = 'recipe.';
+
+/** An op with at most this many fields, none of them an object or a long string, is not measured. */
+const SMALL_OP_FIELDS = 16;
+const LONG_STRING = 1000;
+
+/**
+ * A `set` op as the ops that write it: one, unless its fields (with
+ * `carry`, which every piece gets) number more than `LIMITS.fieldsPerOp` or
+ * take more than OP_SIZE_BUDGET as JSON. Then several ops for the same
+ * entity, with disjoint fields in their own order, which `emit` writes
+ * under one step. A single field larger than the budget is a piece of its
+ * own (validation decides whether it may be written at all).
+ */
+function splitSetOp(op: Op, carry: Readonly<Record<string, Json>>): Op[] {
+  if (op.t !== 'set') return [op];
+  const entries = Object.entries(op.fields);
+  const isSmall =
+    entries.length <= SMALL_OP_FIELDS &&
+    entries.every(([, v]) => (typeof v !== 'object' || v === null) && (typeof v !== 'string' || v.length <= LONG_STRING));
+  if (isSmall) return [{ ...op, fields: { ...op.fields, ...carry } }];
+  const carried = Object.entries(carry);
+  const maxFields = LIMITS.fieldsPerOp - carried.length;
+  const fieldBytes = (path: string, value: Json) => path.length + JSON.stringify(value).length + 4;
+  const carryBytes = carried.reduce((sum, [path, value]) => sum + fieldBytes(path, value), 2);
+  const pieces: Op[] = [];
+  let fields: Record<string, Json> = {};
+  let count = 0;
+  let bytes = carryBytes;
+  for (const [path, value] of entries) {
+    const size = fieldBytes(path, value);
+    if (count > 0 && (count >= maxFields || bytes + size > OP_SIZE_BUDGET)) {
+      pieces.push({ ...op, fields: { ...fields, ...carry } });
+      fields = {};
+      count = 0;
+      bytes = carryBytes;
+    }
+    fields[path] = value;
+    count += 1;
+    bytes += size;
+  }
+  pieces.push({ ...op, fields: { ...fields, ...carry } });
+  return pieces;
+}
 
 /** Callers may leave optional values undefined; JSON would drop them, so they are dropped here too. */
 function withoutUndefined(op: Extract<Op, { t: 'set' }>): Op {
