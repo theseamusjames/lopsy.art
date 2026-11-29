@@ -279,6 +279,27 @@ describe('startExport', () => {
     expect(max).toBe(1);
   });
 
+  it('a photo whose file was saved as the export was cancelled is exported: the count matches the folder', async () => {
+    const { adapter, selection, ctx } = await setup();
+    const create = adapter.createFile.bind(adapter);
+    let job: ReturnType<typeof startExport> | null = null;
+    // The cancel lands the moment the first file is in storage.
+    adapter.createFile = async (...args: Parameters<typeof create>) => {
+      const file = await create(...args);
+      job?.cancel();
+      return file;
+    };
+    job = startExport(selection, ctx({ destination: { kind: 'library', folderName: 'Out' } }));
+    const result = await job.finished;
+    expect(result.items.map((i) => [i.state, i.error])).toEqual([
+      ['done', null],
+      ['failed', 'Cancelled'],
+      ['failed', 'Cancelled'],
+    ]);
+    const saved = await adapter.listChildren(result.folderId ?? '');
+    expect(saved.map((f) => f.name)).toEqual([result.items[0]?.fileName]);
+  });
+
   it('cancels: the render in flight aborts and queued items stop', async () => {
     const { selection, ctx } = await setup();
     const r = renderer({ hang: true });

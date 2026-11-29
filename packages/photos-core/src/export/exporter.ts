@@ -174,7 +174,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
           properties: { 'lp.lib': session.libraryId, 'lp.role': 'export', 'lp.asset': asset.id },
         };
         fileId = (await withSignIn(signIn, () => session.adapter.createFile(newFile, blob, { signal: abort.signal }), { signal: abort.signal })).id;
-        checkCancelled();
+        // No check for a cancel here: the file is saved, so the photo is exported, and the count must match the folder.
       }
       if (zipWriter) {
         await zipWriter.add({ name, blob, modified: now() });
