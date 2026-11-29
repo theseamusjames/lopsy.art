@@ -1702,8 +1702,15 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
 - **⌘Z reaches a delete only right after it** (or through the message's
   Undo), because undoing a delete must also take the files out of the
   trash; library history covers marks, keywords, albums and versions.
-- **DNG files load at full size** in the Edit view; RAF, JPEG, PNG and
-  WebP edit on the working image.
+- **The Edit view edits at full size.** A photo opens on the working
+  image, and its full size replaces it a moment later, by itself, where
+  6.10 keeps the working image and renders only the visible region from
+  the full image once zoomed in. During a slider drag at full size the
+  picture follows more slowly for it, and the slider itself keeps the
+  display's rate (`apps/photonamous/FEATURES.md`, *Loading, the working
+  image and the full size*). A phone-sized window, and a photo larger than the
+  GPU's textures, keep the working image until zoomed to 50 %. DNG files
+  whose data is already linear RGB load at full size at once.
 
 ### Not built
 

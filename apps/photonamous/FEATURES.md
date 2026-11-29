@@ -446,7 +446,7 @@ Nothing in the app changes such a version meanwhile: a preset, pasted
 edits or Reset from the grid passes it by, and its previews stay the ones
 the newer version made.
 
-- **Loading and working size.** RAF, DNG, Sony ARW, Canon CR2 and Nikon NEF decode on a pool of
+- **Loading, the working image and the full size.** RAF, DNG, Sony ARW, Canon CR2 and Nikon NEF decode on a pool of
   workers into the engine's RAW develop stage; an iPhone ProRAW's local
   tone map (its gain table map) is applied there. A DNG's data may be
   uncompressed (8 to 16 bits a sample), lossless JPEG, lossy JPEG
@@ -465,12 +465,26 @@ the newer version made.
   licensed third-party codec and is not supported"). That is what a
   Canon sRAW or mRAW, a High Efficiency NEF, a Medium or Small NEF and a
   NEF whose white balance is not in the clear (a D70's) show. 16-bit
-  PNG at full depth; JPEG and WebP through the browser. Editing starts on
+  PNG at full depth; JPEG and WebP through the browser. A photo opens on
   a *working image* sized to the view (at most 4096 px on its long edge;
   a RAW file binned by a whole factor, so one less than twice that size
-  opens at full size), so a large photo is editable quickly; zooming
-  to 50 % or closer, or drawing a crop that will be shown so, loads the
-  full resolution ("Loading full resolution…"), and Edit in Lopsy and Done always render from it. While it loads, the version's stored preview shows
+  opens at full size), so a large photo is on screen and editable
+  quickly. Four tenths of a second after it is ready its full resolution
+  loads by itself ("Loading full resolution…", in the badge and aloud)
+  and replaces the working image, with the photo where it was: fitted,
+  or at the zoom and place chosen meanwhile. From then on it is shown
+  and edited at its full size. A large photo at full size takes the GPU
+  longer than a frame of the display to draw: while a slider is dragged
+  on one, the slider and its value follow the pointer at the display's
+  rate and the picture follows as fast as the GPU draws it, one picture
+  at a time and always the newest value, so the value let go of is the
+  one shown. A photo left before that moment, as when
+  stepping along the filmstrip, loads nothing, and leaving a photo ends
+  a load under way. The working image stays, until the photo is zoomed
+  to 50 % or closer or a crop that will be shown so is drawn, in a
+  phone-sized window and for a photo larger than the GPU's textures
+  (below). Edit in Lopsy and Done always render from the full
+  resolution. While a photo's original loads, the version's stored preview shows
   with "Loading…", and nothing of the photo shown before it: not its
   picture, nor its histogram, pixel readout, before side, zoom or tools
   (an open Crop is closed unapplied, as are Level and the white-balance
@@ -810,7 +824,9 @@ the newer version made.
   photo's own pixels, whatever size it is being edited at: what the crop
   is at full size (on a photo larger than the GPU, its own size, which a
   tiled export makes; the reduced image it is edited at is not counted).
-  A crop small enough to be shown, once applied, at 50 % of its own size
+  Where the photo is still on its working image (a phone-sized window,
+  a photo larger than the GPU, the first moment after opening), a crop
+  small enough to be shown, once applied, at 50 % of its own size
   or closer starts the full resolution loading while it is still being
   drawn ("Loading full resolution…"), so applying it usually shows it
   sharp at once; if it has not come yet, the crop shows at its final size
@@ -1191,8 +1207,9 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   Edit view (not on the start screen or in Full screen, and not on a
   phone): at the left, the
   number of photos shown and, when any are, how many are selected; in the
-  Edit view, the photo's size and the size it is being edited at ("full
-  size" once the full resolution is loaded). At the right, while photos
+  Edit view, the photo's size and the size it is being edited at (the
+  working image's at first, "full size" once the full resolution is
+  loaded). At the right, while photos
   are uploading, which one the upload is on ("Uploading 121 of 248…"),
   so it stays in sight in the Edit view and with one photo open, where
   the import's own strip is not shown; then the engine
@@ -1293,6 +1310,9 @@ tuned for a finger. A wider window is as it was.
     the filmstrip's drawers; Edit and Mask stay open through it, since a
     mask is dragged on the photo, and Level and the white-balance picker
     are used there. The filmstrip stays open from one photo to the next.
+  - A photo stays on its working image, and does not load its full
+    resolution by itself: zooming to 50 % or closer, or a crop that
+    will be shown so, loads it.
 - **A phone on its side** (at most 500 px tall and at least 560 px wide).
   The Edit view's menu is a rail at the right edge and the drawer opens
   beside the photo, not under it: its sections are one column that

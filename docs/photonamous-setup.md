@@ -443,8 +443,11 @@ cd apps/photonamous && PHOTONAMOUS_BROWSER=webkit npx playwright test     # one 
 ```
 
 **Measuring on the real GPU.** `e2e/edit-speed.spec.ts` times a RAF's
-load, one edit frame for four recipes at the working size and at 100 %,
-and full-size exports, on the new linear chain and on the old one. It
+load, its full size arriving by itself, a step to the next photo, one
+edit frame for four recipes at the working size, at 100 % and fitted at
+full size, one long drag and what the control does during it (`drag`,
+below), and full-size exports, on the new linear chain and on the old
+one. On WebGPU each series also says how much the page's textures hold. It
 runs only with `PHOTONAMOUS_GPU=hardware`, which starts the full Chromium
 binary on the machine's GPU (`hardwareGpuArgs` in `e2e/gpu-args.ts`;
 the spec fails on a software adapter), and with `LOPSY_RAF_SAMPLES`
@@ -468,6 +471,81 @@ a RAF decodes to its finished look and is edited as an ordinary photo, as
 on such a GPU (the texture pool is still the GPU's). Every GPU the browser
 tests run on, WebGL included, has float targets: this is how they reach
 that path.
+
+**A drag at full size.** A 40 MP photo at full size takes the GPU 40 to
+100 ms a picture, several frames of the display. The render call itself
+is under a millisecond on the main thread and a drag has no long task,
+but two things made the slider as slow as the picture. A render went out
+every animation frame, so five or six pictures queued on the GPU and the
+one on screen was 180 to 410 ms behind the pointer. And Chromium shows a
+canvas frame only once the GPU has taken all that was drawn for it: its
+GPU process waited 70 to 100 ms in the swap of each frame that carried a
+new picture (`IOSurfaceImageBacking::WaitForCommandsToBeScheduled` in a
+trace, on WebGPU and on WebGL), and every other frame of the page, the
+slider's thumb included, waited behind it. The page's animation frames
+came at the picture's rate, 10 to 22 a second.
+
+So the Edit view's screen draws one picture at a time, and a slow
+picture apart from the screen (`apps/photonamous/src/engine/gpu-work.ts`;
+the engine's `renderPicture` and `showPicture`): a frame that comes while
+the GPU is still drawing renders nothing, the picture is composited
+without touching the canvas, and a later frame shows it with one small
+pass once the GPU has finished. The frames in between carry only the
+controls. The newest value is what the next picture draws, so nothing
+queues and the value let go of is always drawn.
+
+The `drag` part of `e2e/edit-speed.spec.ts` measures it: 360 pointer
+moves 8 ms apart on Exposure and on Large details, with the heavy
+recipe, on the working image and at full size. For each drag it gives
+the gaps between the page's animation frames, between the frames in
+which the slider's value changed, and between the frames Chromium
+presented (each `PipelineReporter` that ended presented, from a trace
+taken through the browser), long tasks, the renders, how many were on
+the GPU at once and how long each stayed there. `SPEED_TRACE_DIR=<dir>`
+keeps the traces. On an M4 Max, with headless Chromium's display at 120
+frames a second, at full size:
+
+| A 2.9 s drag, heavy recipe | Frames presented | Gap between them, median (90th) | Pictures a second | On the GPU at once | A picture's time there |
+|---|---|---|---|---|---|
+| WebGPU, Exposure, before | 61 | 42 ms (50) | 23 | 5 | 178 ms |
+| WebGPU, Exposure, now | 280 | 8.3 ms (16.7) | 13 | 1 | 52 ms |
+| WebGPU, Large details, before | 39 | 75 ms (75) | 15 | 5 | 288 ms |
+| WebGPU, Large details, now | 293 | 8.3 ms (16.7) | 10 | 1 | 77 ms |
+| WebGL, Exposure, before | 49 | 58 ms (58) | 19 | 6 | 227 ms |
+| WebGL, Exposure, now | 265 | 8.3 ms (16.7) | 12 | 1 | 66 ms |
+| WebGL, Large details, before | 27 | 100 ms (108) | 11 | 5 | 411 ms |
+| WebGL, Large details, now | 270 | 8.3 ms (16.7) | 8 | 1 | 116 ms |
+
+(On WebGL the spec's own count of pictures on the GPU reads 2 now: its
+fence is read from timers, a little after the app's.) Every drag,
+before and now and on the working image too, has one gap of 100 to
+150 ms among its frames.
+
+On the working image the page presented 280 to 300 frames before and
+does now. Its pictures also go one at a time now: on WebGPU that is 45
+to 49 a second where 97 went out before (the GPU takes 10 ms over one,
+longer than a frame at 120 a second; at 60 a second nothing changes),
+and on WebGL, where the heavy recipe's Large details had nine pictures
+queued and the page at 200 frames, the page is back at 280 to 290. A picture counts as
+slow above 34 ms on the GPU, two frames at 60 a second, and as fast
+again below 24.
+
+A test cannot set how long a GPU takes, so the development build's
+handle holds it: `window.__photonamousScreenEngine.holdPictures(true)`
+makes every picture slow and never finished until it is let go, and
+`isScreenCurrent()` says whether anything is left to draw or show
+(`e2e/edit-slow-picture.spec.ts`).
+
+**The working image, held.** The Edit view loads an opened photo's full
+size by itself, 0.4 s after it is ready. `?full-size-delay=never` on a
+page of a development build keeps the photo on its working image until
+it is zoomed to 50 %, or a crop or an export asks, as a phone-sized
+window does; `?full-size-delay=N` waits N milliseconds
+(`apps/photonamous/src/engine/develop-override.ts`). Specs that test the
+working image or the swap, and those that edit camera files, hold it
+(`openHarness(page, { fullSize: 'held' })`, or `HOLD_WORKING_IMAGE` in a
+page's query; `e2e/harness.ts`). `e2e/edit-full-size.spec.ts` covers the
+load that starts by itself.
 
 **Colour.** Headless Chromium's display is sRGB. `e2e/display-p3.spec.ts`
 starts its browser with `--force-color-profile=display-p3-d65`, which gives

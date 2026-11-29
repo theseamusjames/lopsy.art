@@ -6,11 +6,13 @@ import { setMaskValue } from './masks';
 import { chooseExportDestination, exportTab, startExport } from './export-dialog';
 
 /**
- * The Edit view edits a working image (spec 6.10) and loads the full size
- * for a full-size export. Everything sized in pixels (sharpening and local
- * contrast radii, masks, straighten, the crop) must follow it there, so the
- * Edit view's export matches the export renderer's, which loads the full
- * size from the start.
+ * The Edit view opens a photo on a working image (spec 6.10) and replaces
+ * it with the full size: by itself a moment later, or, where the working
+ * image is kept (a phone; here, a page that holds it), when a full-size
+ * export asks. Everything sized in pixels (sharpening and local contrast
+ * radii, masks, straighten, the crop) must follow it there, so the Edit
+ * view's export of edits made on the working image matches the export
+ * renderer's, which loads the full size from the start.
  *
  * No straighten here: its inscribed crop makes the document smaller than
  * the 2048 px preview, whose render would load the full size before
@@ -128,7 +130,8 @@ test('a full-size export from the working image matches the export renderer’s'
   const started = Date.now();
   const log = (what: string) => console.log(`${what}: ${((Date.now() - started) / 1000).toFixed(1)} s`);
   // The Edit view's own export is the Edit harness's (in the app, Export is the header's): the same photo, the same edits.
-  await openHarness(page);
+  // Held on the working image, so the edits are made on it and Export is what loads the full size.
+  await openHarness(page, { fullSize: 'held' });
   const photo = await generatedJpeg(page, 200, WIDTH, HEIGHT);
   await page.getByTestId('harness-file').setInputFiles({ name: 'large.jpg', mimeType: 'image/jpeg', buffer: photo });
   await waitForReady(page, 120_000);

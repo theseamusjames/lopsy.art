@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './test';
 import type { Page } from './test';
-import { lastExportSize, loadFullResolution, waitForReady } from './harness';
+import { lastExportSize, waitForFullSize, waitForReady } from './harness';
 
 /**
  * Real DNGs in the Edit view on the RAW path: the engine prepares the file
@@ -90,7 +90,7 @@ test.describe('DNG on the RAW path', () => {
   test.setTimeout(8 * 60_000);
 
   for (const dng of DNGS) {
-    test(`${dng.name}: opens as RAW, at its working size, then full size, and exports at its size`, async ({ page }) => {
+    test(`${dng.name}: opens as RAW, at its working size, then full size by itself, and exports at its size`, async ({ page }) => {
       test.skip(!dng.path, 'Set LOPSY_DNG_ADOBE_SAMPLES and LOPSY_DNG_SAMPLES to the DNG samples to run this test');
       await open(page, dng.path ?? '');
       await waitForReady(page, 150_000);
@@ -102,7 +102,9 @@ test.describe('DNG on the RAW path', () => {
       await expect(page.getByTestId('color-note')).toHaveCount(0);
 
       if (dng.isWorkingSmaller) {
-        await loadFullResolution(page);
+        // The working image first; the full size replaces it a moment later, with no zoom.
+        await waitForFullSize(page);
+        await expect(page.getByTestId('zoom-readout')).not.toHaveValue('100%');
       } else {
         // Already the full size: Full asks for nothing more.
         await page.getByRole('button', { name: 'Full', exact: true }).click();

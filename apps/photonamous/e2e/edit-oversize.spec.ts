@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from './test';
 import type { Page } from './test';
-import { imageStats, jpegSize, lastExportSize, openGeneratedImage, openHarness, waitForPreview, waitForReady, type ImageStats } from './harness';
+import { fullSizeLoads, imageStats, jpegSize, lastExportSize, openGeneratedImage, openHarness, waitForPreview, waitForReady, type ImageStats } from './harness';
 import { generatedJpeg, importFiles, importStrip, toast } from './library';
 import { chooseExportDestination, exportTab, startExport } from './export-dialog';
 
@@ -213,6 +213,10 @@ test.describe('a photo larger than the GPU’s textures', () => {
       await openGeneratedImage(page, 8400, 600, type);
       await waitForReady(page);
       await skipUnlessTooLarge(page, 8400);
+      // Larger than the GPU can edit: left alone it stays on its working image, well past the moment a photo that fits loads its full size.
+      await page.waitForTimeout(1500);
+      expect(await fullSizeLoads(page)).toEqual({ started: 0, loaded: 0 });
+      await expect(page.getByTestId('size-note')).toHaveCount(0);
       await page.getByRole('button', { name: 'Full', exact: true }).click();
       await expect(page.getByTestId('loading-badge')).toHaveCount(0, { timeout: 2 * 60_000 });
       // 600 · 8190 / 8400 = 585.

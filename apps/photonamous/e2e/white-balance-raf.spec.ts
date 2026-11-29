@@ -54,7 +54,7 @@ test.describe('White balance on a RAF', () => {
   test.setTimeout(10 * 60_000);
 
   test('lists the body presets, applies Daylight, and reads Temperature in Kelvin', async ({ page }) => {
-    await openHarness(page);
+    await openHarness(page, { fullSize: 'held' });
     // Every frame while the RAF loads: Temperature never takes input before it reads in Kelvin.
     await page.evaluate(() => {
       const seen: string[] = [];
@@ -132,7 +132,7 @@ test.describe('White balance on a RAF', () => {
     expect(clamped).toBeLessThan(6500);
   });
   test('every preset in the menu can be chosen, and the menu then shows it', async ({ page }) => {
-    await openHarness(page);
+    await openHarness(page, { fullSize: 'held' });
     await page.getByTestId('harness-file').setInputFiles(sample ?? '');
     await waitForReady(page, 120_000);
     const mode = page.getByLabel('White balance mode');

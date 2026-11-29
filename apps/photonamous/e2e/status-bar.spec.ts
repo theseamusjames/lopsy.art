@@ -15,8 +15,8 @@ function bar(page: Page) {
   return page.getByTestId('status-bar');
 }
 
-async function openLibraryWith(page: Page, files: { name: string; width: number; height: number }[]): Promise<void> {
-  await page.goto('/');
+async function openLibraryWith(page: Page, files: { name: string; width: number; height: number }[], query = ''): Promise<void> {
+  await page.goto(`/${query}`);
   await expect(bar(page)).toHaveCount(0);
   await page.getByRole('button', { name: /This browser/ }).click();
   await expect(page.getByText('Your library is empty')).toBeVisible();
@@ -54,16 +54,17 @@ test('the library: photos shown and selected, the renderer and the display', asy
   expect(name?.width ?? 0).toBeLessThanOrEqual(1);
 });
 
-test('the Edit view: the photo size and the working size, then full size', async ({ page }) => {
+test('the Edit view: the photo size and the working size, then full size by itself', async ({ page }) => {
   test.setTimeout(120_000);
-  await openLibraryWith(page, [{ name: 'big.jpg', width: 6000, height: 4000 }]);
+  // The full size is asked for five seconds after the photo is ready, not at once, so the working size is there to read.
+  await openLibraryWith(page, [{ name: 'big.jpg', width: 6000, height: 4000 }], '?full-size-delay=5000');
   const tile = tiles(page).first();
   await tile.hover();
   await tile.getByRole('button', { name: /^Edit / }).click();
   await waitForReady(page, 60_000);
   await expect(page.getByTestId('status-shown')).toHaveCount(0);
   await expect(page.getByTestId('status-photo-size')).toHaveText('Photo size: 6000 × 4000 px');
-  // A 6000 px photo is edited at a working size of at most 4096 px on its long edge (spec 6.10).
+  // A 6000 px photo opens on a working image of at most 4096 px on its long edge (spec 6.10).
   const working = page.getByTestId('status-working-size');
   await expect(working).toHaveText(/^Editing at: \d+ × \d+ px$/);
   const [w = 0, h = 0] = ((await working.textContent()) ?? '').match(/\d+/g)?.map(Number) ?? [];
@@ -71,9 +72,11 @@ test('the Edit view: the photo size and the working size, then full size', async
   expect(Math.abs(w / h - 1.5)).toBeLessThan(0.01);
   await expect(page.getByTestId('status-renderer')).toHaveText(`Renderer: ${RENDERER_NAMES[suiteRenderer]}`);
 
-  // 100 % loads the full resolution, and the bar says so.
-  await page.getByTestId('edit-view').getByRole('button', { name: 'Full', exact: true }).click();
+  // The full size comes by itself, still fitted, and the bar says so.
+  const zoom = await page.getByTestId('zoom-readout').inputValue();
   await expect(working).toHaveText('Editing at: full size', { timeout: 30_000 });
+  await expect(page.getByTestId('zoom-readout')).toHaveValue(zoom);
+  expect(Number(zoom.replace('%', ''))).toBeLessThan(50);
 
   // Going back to the library brings its counts back.
   await page.keyboard.press('Escape');

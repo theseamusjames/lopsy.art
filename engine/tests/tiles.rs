@@ -754,3 +754,47 @@ fn a_held_screen_changes_no_export_and_keeps_rendering_what_statistics_read() {
     assert_eq!(all_exports(&mut engine), free);
     assert_no_gpu_errors();
 }
+
+#[test]
+fn a_picture_drawn_apart_from_the_screen_is_the_one_render_draws() {
+    let (w, h) = (160, 120);
+    let Some((mut engine, _)) = small_document(w, h) else { return };
+    let whole = all_exports(&mut engine);
+    // A changed document: the picture is drawn, the screen is not, and no hold is left on.
+    engine.needs_recomposite = true;
+    assert!(compositor::render_picture(&mut engine), "a picture waits to be shown");
+    assert!(!engine.needs_recomposite);
+    assert!(engine.needs_present, "the screen has not been drawn");
+    assert!(!engine.is_screen_held);
+    // A change meanwhile is not drawn by showing the picture; the next render draws it.
+    engine.needs_recomposite = true;
+    assert!(compositor::show_picture(&mut engine));
+    assert!(!engine.needs_present);
+    assert!(engine.needs_recomposite, "showing the picture composites nothing");
+    assert!(!compositor::show_picture(&mut engine), "a picture is shown once");
+    // Nothing changed: there is no picture to wait for.
+    assert!(compositor::render_picture(&mut engine));
+    assert!(compositor::show_picture(&mut engine));
+    assert!(!compositor::render_picture(&mut engine));
+    // Only the screen's own state changed: drawn at once, as `render` draws it.
+    engine.needs_present = true;
+    assert!(!compositor::render_picture(&mut engine));
+    assert!(!engine.needs_present);
+    // A picture that waits is gone once the document is resized, composited again or drawn on the screen.
+    engine.needs_recomposite = true;
+    assert!(compositor::render_picture(&mut engine));
+    engine.set_document_size(w, h).expect("size");
+    assert!(!compositor::show_picture(&mut engine), "a resized document holds no picture");
+    assert!(compositor::render_picture(&mut engine));
+    engine.needs_recomposite = true;
+    compositor::render(&mut engine);
+    assert!(!compositor::show_picture(&mut engine), "a render has drawn the screen");
+    // A held screen keeps its frame, as with `render`.
+    commands::develop::hold_screen(&mut engine, true);
+    engine.needs_recomposite = true;
+    assert!(!compositor::render_picture(&mut engine));
+    assert!(engine.is_screen_held);
+    commands::develop::hold_screen(&mut engine, false);
+    assert_eq!(all_exports(&mut engine), whole);
+    assert_no_gpu_errors();
+}

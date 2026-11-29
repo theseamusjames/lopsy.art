@@ -67,3 +67,38 @@ export const textureLimitOverride: number | null = import.meta.env.DEV
 export function effectiveTextureLimit(gpuLimit: number, override: number | null = textureLimitOverride): number {
   return override !== null ? Math.min(gpuLimit, override) : gpuLimit;
 }
+
+/**
+ * `?full-size-delay=…` in the URL of a development build: when the Edit
+ * view loads an opened photo's full size by itself (`fullSizeDelayMs` in
+ * src/edit/EditView/use-full-size.ts). `never`: it does not, so the photo
+ * stays on its working image until it is zoomed to 50 %, or a crop or an
+ * export asks, which is how the e2e suite holds the working image to test
+ * it and the swap. A whole number of milliseconds: that long after the
+ * photo is ready, in place of the app's own delay. Null (the app's delay)
+ * in a production build, where the query is not read.
+ */
+export type FullSizeDelayOverride = number | 'never' | null;
+
+export const MAX_FULL_SIZE_DELAY_MS = 60_000;
+
+/** The delay `search` asks for; null outside a development build, without the query, or for any other value. */
+export function fullSizeDelayOverrideFrom(search: string, isDevelopment: boolean): FullSizeDelayOverride {
+  if (!isDevelopment) return null;
+  const value = new URLSearchParams(search).get('full-size-delay');
+  if (value === 'never') return 'never';
+  if (value === null || !/^\d+$/.test(value)) return null;
+  const delay = Number(value);
+  return delay <= MAX_FULL_SIZE_DELAY_MS ? delay : null;
+}
+
+/** Read once, at page load. */
+export const fullSizeDelayOverride: FullSizeDelayOverride = import.meta.env.DEV
+  ? fullSizeDelayOverrideFrom(typeof location === 'undefined' ? '' : location.search, true)
+  : null;
+
+/** How long after a photo is ready its full size is asked for: the app's `delayMs`, or the override's; null for never. */
+export function effectiveFullSizeDelay(delayMs: number, override: FullSizeDelayOverride = fullSizeDelayOverride): number | null {
+  if (override === 'never') return null;
+  return override ?? delayMs;
+}

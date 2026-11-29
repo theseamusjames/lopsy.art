@@ -128,6 +128,39 @@ header alone (an SR2, a COOLPIX NRW; a CR3 is not a TIFF); a variant
 only the decoder can tell (an sRAW, a High Efficiency NEF) imports with its
 preview. `e2e/raw-parity.spec.ts` pins every format's render exactly.
 
+**The working image and the full size.** The Edit view's engine opens a
+photo on a working image sized to the view, and `src/edit/EditView/use-full-size.ts`
+asks for the full size a moment after the photo is ready
+(`openFullResolution`), which replaces it with the view kept
+(`swapInLayer`). Not in a phone-sized window, and not for a photo larger
+than the GPU can edit: those keep the working image until a zoom to 50 %,
+a crop or an export asks (`ensureFullResolution`). Leaving a photo ends
+its load (`cancelFullResolution`). The export and preview engines are not
+part of this. A development build's `?full-size-delay=never` holds the
+working image (`develop-override.ts`): an e2e test of the working image,
+of the swap, or of edits to a camera file asks for it
+(`openHarness(page, { fullSize: 'held' })`), and `e2e/edit-full-size.spec.ts`
+covers the load that starts by itself.
+
+**One picture at a time.** The screen's renders go through `invalidate`
+and `drawFrame` in `src/engine/develop-engine.ts`, never out of a pointer
+handler: a control's value and the engine's state change at once, and the
+picture follows when the GPU is free. `src/engine/gpu-work.ts` says
+whether the GPU is still drawing the last render (`isPending`: a frame
+then renders nothing and asks again on the next) and whether a picture is
+slow (`isSlow`: it is composited apart from the screen with the engine's
+`renderPicture`, and a later frame shows it with `showPicture`). Without
+this a drag at full size queues pictures on the GPU and the browser holds
+the page's own frames, the slider's thumb with them, to the picture's
+rate (`docs/photonamous-setup.md`, "A drag at full size"). A read that
+needs the frame now still draws it (`renderFrameNow`). Do not add per-move
+work that only the settled value needs: the histogram and the previews
+already wait out a drag. Tests hold the GPU with the development handle's
+`holdPictures` and wait on `isScreenCurrent`
+(`e2e/edit-slow-picture.spec.ts`); a screenshot of the canvas straight
+after a change may be a frame or two early, so wait on `isScreenCurrent`
+or poll.
+
 **Photos larger than the GPU.** One threshold, in `src/engine/full-size.ts`:
 a photo whose own long edge is larger than `editableLimit(textureLimit)`
 opens at the largest size the GPU can edit (the held image), and the

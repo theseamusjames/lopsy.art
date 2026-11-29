@@ -171,6 +171,20 @@ pub fn render(engine: &mut Engine) {
     compositor::render(&mut engine.inner);
 }
 
+/// A changed document composited without drawing the screen; true when a
+/// picture then waits for `showPicture`: `compositor::render_picture`.
+#[wasm_bindgen(js_name = "renderPicture")]
+pub fn render_picture(engine: &mut Engine) -> bool {
+    compositor::render_picture(&mut engine.inner)
+}
+
+/// The waiting picture drawn on the screen, or false when it is no
+/// longer there: `compositor::show_picture`.
+#[wasm_bindgen(js_name = "showPicture")]
+pub fn show_picture(engine: &mut Engine) -> bool {
+    compositor::show_picture(&mut engine.inner)
+}
+
 #[wasm_bindgen(js_name = "markAllDirty")]
 pub fn mark_all_dirty(engine: &mut Engine) {
     engine.inner.mark_all_dirty();

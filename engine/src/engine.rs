@@ -243,6 +243,10 @@ pub struct EngineInner {
     /// renders draw everything but the final blit, which waits for the
     /// first render after the hold ends. Off by default.
     pub is_screen_held: bool,
+    /// The composite texture holds a picture `compositor::render_picture`
+    /// drew for `show_picture` and nothing has replaced since: a new
+    /// composite, a draw on the screen and a resized document all end it.
+    pub is_picture_waiting: bool,
     pub bg_color: [f32; 4],
     /// Document color mode: 0 = RGB (also grayscale/indexed, which are
     /// RGBA-constrained), 1 = Lab, 2 = CMYK. Drives the display-decode branch
@@ -436,6 +440,7 @@ impl EngineInner {
             export_frame: None,
             screen_region: false,
             is_screen_held: false,
+            is_picture_waiting: false,
             bg_color: [1.0, 1.0, 1.0, 1.0],
             doc_color_mode: 0,
             needs_recomposite: true,
@@ -576,6 +581,7 @@ impl EngineInner {
         self.texture_pool.release(self.composite_texture);
         self.texture_pool.release(self.scratch_texture_a);
         self.texture_pool.release(self.scratch_texture_b);
+        self.is_picture_waiting = false;
 
         let textures = match self.acquire_document_textures(width, height) {
             Ok(textures) => textures,

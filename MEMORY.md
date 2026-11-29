@@ -985,3 +985,25 @@ in a weave whose period is `cell / (cell − 1)` pixels. Dividing by the
 spread of the interpolation weights evens the contrast but leaves a weave
 of sharpness; whole-pixel cells, with a size in between drawn as a mix of
 the two lattices either side, leave none (`finish::grain_octave`).
+
+## A slow canvas frame holds back the whole page's frames (Chromium)
+
+A render call only hands the GPU its passes; it returns in under a
+millisecond however long the picture takes. So a free main thread says
+nothing about whether the page keeps up. Chromium presents a canvas frame
+only once the GPU has taken everything drawn for it, and its GPU process
+waits for that in the swap (`IOSurfaceImageBacking::WaitForCommandsToBeScheduled`
+in a trace, on WebGPU and WebGL alike): every other frame of the page, a
+slider's thumb included, waits behind a picture that takes 70 ms. Two
+things fix it together, and one alone does not: render one picture at a
+time (`queue.onSubmittedWorkDone()` on WebGPU, a fence on WebGL), and
+draw a slow picture without touching the canvas, then blit it in a later
+frame once the GPU is done (the engine's `renderPicture` and
+`showPicture`; `apps/photonamous/src/engine/gpu-work.ts`). To see what is
+really presented, read `PipelineReporter` events from a trace
+(`browser.startTracing`), as `dragSeries` in
+`apps/photonamous/e2e/edit-speed.spec.ts` does.
+
+Do not edit anything under `src/` while a Playwright run is measuring or
+testing: Vite reloads the page in the middle of it, and the failure looks
+like a bug in the app.
