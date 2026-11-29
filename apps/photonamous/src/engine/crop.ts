@@ -118,6 +118,27 @@ export const ASPECT_PRESETS: readonly AspectPreset[] = [
 ];
 
 /**
+ * The preset the Crop tool opens on for the crop `rect` of an image of
+ * `imageAspect`: Original for the whole photo and for any crop of the
+ * photo's own shape, the fixed ratio a crop already has, and Free only
+ * for a crop of some other shape (its edges would otherwise be pulled to
+ * a ratio it was not drawn at).
+ */
+export function startingAspect(rect: Rect, imageAspect: number): { readonly id: AspectId; readonly isPortrait: boolean } {
+  const ratio = rect.height > 0 ? (rect.width / rect.height) * imageAspect : imageAspect;
+  const isAlike = (a: number, b: number) => Math.abs(a / b - 1) < 0.005;
+  if (isAlike(ratio, imageAspect)) return { id: 'original', isPortrait: imageAspect < 1 };
+  for (const preset of ASPECT_PRESETS) {
+    if (preset.id === 'free' || preset.id === 'original') continue;
+    for (const isPortrait of [false, true]) {
+      const fixed = aspectRatio(preset.id, imageAspect, isPortrait);
+      if (fixed !== null && isAlike(ratio, fixed)) return { id: preset.id, isPortrait };
+    }
+  }
+  return { id: 'free', isPortrait: imageAspect < 1 };
+}
+
+/**
  * Width over height in pixels for a preset on an image of `imageAspect`
  * (width over height), or null for Free. Fixed ratios are landscape;
  * `isPortrait` turns them (1:1 stays square).

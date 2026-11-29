@@ -22,6 +22,11 @@ export const Library: Story = {};
 export const Selected: Story = { args: { selectedCount: 12 } };
 
 /** The Edit view: the photo's size and the working size it is edited at. */
+/** An upload under way shows at the right in every view, the Edit view's too. */
+export const Uploading: Story = {
+  args: { isEditing: true, editSizes: { photo: { width: 6240, height: 4160 }, working: { width: 3072, height: 2045 } }, upload: 'Uploading 121 of 248…' },
+};
+
 export const Editing: Story = {
   args: { isEditing: true, editSizes: { photo: { width: 6240, height: 4160 }, working: { width: 3072, height: 2045 } } },
 };
