@@ -1016,7 +1016,10 @@ the newer version made.
   zip's, or both) and the file names.
 - **Downloads**: one photo downloads as its file. Several download as
   **one zip** (stored, not compressed: photos do not compress), or with
-  **Download as one zip** off, each as its own file. The zip is built in
+  **Download as one zip** off, each as its own file, handed to the
+  browser a fifth of a second apart once all are made (a browser asks
+  once whether the site may download several files; the dialog says so
+  beside the choice). The zip is built in
   the browser as each photo is made; Google Drive's API has no call that
   zips files, so nothing is asked of Drive for it. A download estimated
   at a gigabyte or more is written straight to a file the person chooses
@@ -1025,8 +1028,8 @@ the newer version made.
   never held in memory; the dialog says so beforehand, and closing the
   browser's dialog starts nothing. Elsewhere, and below that size, the
   zip is handed to the browser's downloads when it is whole. Archives
-  past 4 GB or 65,535 files are written as ZIP64. A cancelled export
-  leaves no zip.
+  past 4 GB or 65,535 files are written as ZIP64. A stopped export
+  leaves no zip and downloads nothing.
 - **Export presets**: the three a library starts with and the user's
   own in one list, saved, renamed and deleted from the dialog; a saved
   preset keeps every choice above, fixed size and border included (where
@@ -1044,7 +1047,23 @@ the newer version made.
   Drive** and **Copy share link** (as in the sync panel). **New export**
   goes back to the choices as they were, for the same photos another
   way; **Done** closes.
-- An export can **keep going in the background** while the user goes on.
+- **Photos that fail** do not stop the rest: the sentence counts them
+  ("Exported 49 photos … 1 failed."), and under it each different reason
+  is listed with the photos it stopped, by file name (three names, then
+  how many more).
+- **Stop export**, while one runs, ends it after the photo being made:
+  the photos already saved to the library stay in their folder, nothing
+  is downloaded, the bar stays where it stopped, and the dialog says so
+  ("Export stopped: 6 of 50 photos were saved to Exports › Trip in your
+  library. Nothing was downloaded."). The photos not made are not counted
+  as failures. The sync panel says "(stopped)".
+- An export can **keep going in the background** while the user goes on;
+  opening the dialog again shows it, with Stop. Closing or reloading the
+  page while an export runs asks first, as it does during an import.
+- Photos are exported one after another. Fifty are the size the tests
+  hold: `e2e/export-batch.spec.ts` and `export-batch.drive.spec.ts`
+  (every file there, once, at its size; one refused by Drive; stopped;
+  in the background).
 
 ## Lopsy round trips
 

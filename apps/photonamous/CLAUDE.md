@@ -170,7 +170,9 @@ new option that changes the picture must reach both through
 `ExportSettings`, never be drawn by the dialog. `e2e/export-frame.spec.ts`
 compares the canvas's frame with the engine's read and the preview with
 the export; `e2e/export-samples.config.ts` makes pictures of the dialog
-and sample exports to look at.
+and sample exports to look at, and with `EXPORT_BATCH_PHOTOS` exports a
+whole folder of real files and writes what it measured
+(`export-batch.record.ts`).
 
 The UI this app shares with Lopsy is `packages/ui` (`@lopsy/ui`, see its
 `README.md`): the design tokens, reset and fonts (`src/styles/index.css`
