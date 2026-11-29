@@ -13,10 +13,31 @@
  */
 
 import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '../export/types';
+import { OP_SIZE_BUDGET } from './journal';
 import { groupOfPath, sanitizeRecipeValues, type RecipeGroupId } from './recipe';
 import type { ExportPreset, Json, Preset } from './types';
+import { isBoundedJson } from './validate';
 
 export const BUILT_IN_PREFIX = 'builtin:';
+
+/**
+ * Whether a preset's values can be saved: they are one field of one op, so
+ * they must be JSON within the bounds every device checks a field against
+ * (`isBoundedJson`: depth, `LIMITS.jsonNodes` nodes, string length) and
+ * within OP_SIZE_BUDGET as text, or the op's line would be refused. Masks
+ * with many brush strokes are what pass them.
+ */
+export function presetFits(values: Readonly<Record<string, Json>>): boolean {
+  return isBoundedJson(values) && JSON.stringify(values).length <= OP_SIZE_BUDGET;
+}
+
+/** `savePreset` was given more than a preset can hold (`presetFits`). */
+export class PresetTooLargeError extends Error {
+  constructor() {
+    super('This preset is too large to save. Leave out the masks, or paint fewer strokes, and try again.');
+    this.name = 'PresetTooLargeError';
+  }
+}
 
 function preset(id: string, name: string, values: Readonly<Record<string, Json>>): Preset {
   const clean = sanitizeRecipeValues(values);
