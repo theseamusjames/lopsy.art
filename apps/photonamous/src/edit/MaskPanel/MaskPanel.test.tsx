@@ -2,7 +2,7 @@
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_RECIPE, addArea, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, addArea, addComponent, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { AreaFrame } from '../../engine/areas';
 import { applyChanges } from '../edit-controls';
 import { MaskPanel, type MaskPanelProps } from './MaskPanel';
@@ -186,6 +186,44 @@ describe('MaskPanel', () => {
     click(position);
     expect(body?.hidden).toBe(true);
     expect(sliderNames(host)).toHaveLength(8);
+  });
+
+  it('moves the mask\'s first linear or radial component from Position, by its ID', () => {
+    const onShapeCommit = vi.fn();
+    const host = mount(<Panel onShapeCommit={onShapeCommit} />);
+    click(button(host, 'Position'));
+    const box = host.querySelector<HTMLInputElement>('input[aria-label="Center X value"]');
+    if (!box) throw new Error('no Center X');
+    act(() => box.focus());
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(box, '30');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(onShapeCommit).toHaveBeenCalledTimes(1);
+    const [areaId, componentId, geometry, label] = onShapeCommit.mock.calls[0] ?? [];
+    expect([areaId, componentId, label]).toEqual(['r1', 'base', 'Mask: move']);
+    expect((geometry as { cx: number }).cx).toBeCloseTo(0.3);
+  });
+
+  it('names the mask by its kind, and has no Position for a mask with no linear or radial component', () => {
+    const host = mount(<Panel />);
+    expect(host.querySelector('[data-mask="r1"]')?.textContent).toContain('Radial');
+    act(() => root?.unmount());
+    const added = addArea(DEFAULT_RECIPE, 'brush', 'r1');
+    if (!added) throw new Error('no mask');
+    const brush = mount(<Panel recipe={applyChanges(DEFAULT_RECIPE, added.values)} />);
+    expect(brush.querySelector('[data-mask="r1"]')?.textContent).toContain('Brush');
+    expect([...brush.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Position')).toBe(false);
+    act(() => root?.unmount());
+    const one = radialRecipe();
+    const part = addComponent(one, 'r1', 'brush', 'p1', 'add');
+    if (!part) throw new Error('no component');
+    const both = mount(<Panel recipe={applyChanges(one, part.values)} />);
+    expect(both.querySelector('[data-mask="r1"]')?.textContent).toContain('Combined');
+    expect(button(both, 'Position')).toBeTruthy();
   });
 
   it('gives each mask a section: its name to open it, a pencil beside it, Delete and an eye; one is open at a time', () => {

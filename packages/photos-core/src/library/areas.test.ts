@@ -1,28 +1,52 @@
 import { describe, expect, it } from 'vitest';
-import { newId } from './ids';
+import { newId, newShortId } from './ids';
 import { MemoryLocalStore } from './local-store';
 import {
   addArea,
+  addComponent,
   areaEffectPath,
   areaEffectPaths,
+  BASE_COMPONENT,
   isAreaEffectPath,
   DEFAULT_COPY_GROUPS,
+  clearStrokesValues,
+  componentPath,
+  DEFAULT_BRIGHTNESS_RANGE,
+  DEFAULT_COLOR_RANGE,
   DEFAULT_RECIPE,
+  decodeStrokeInts,
   duplicateArea,
+  encodeStrokeInts,
+  findComponent,
+  isSimpleArea,
   liveAreas,
   MAX_AREAS,
+  MAX_BRUSHES,
+  MAX_COMPONENT_ID_LENGTH,
+  MAX_COMPONENTS,
+  MAX_STROKE_POINTS,
+  MAX_STROKES,
   pickGroups,
   rangeForPath,
   recipeFromPaths,
   recipeHash,
+  recipeLeafJson,
   recipeToPaths,
   removeArea,
+  removeComponent,
+  removedAreaValues,
   sanitizeRecipeValues,
+  strokeValues,
+  STROKE_UNIT,
+  type BrushStrokeShape,
+  type ComponentKind,
+  type MaskOp,
   type Recipe,
 } from './recipe';
 import { openLibrary, type PhotosLibrarySession } from './session';
 import { TestAdapter } from './test-support/test-adapter';
-import type { NewAsset } from './types';
+import { isBoundedJson, LIMITS } from './validate';
+import type { Json, NewAsset } from './types';
 
 const PHOTO: NewAsset = {
   kind: 'original',
@@ -47,7 +71,7 @@ const PHOTO: NewAsset = {
   renderFileId: null,
 };
 
-function withArea(recipe: Recipe, kind: 'linear' | 'radial', at: number): { recipe: Recipe; id: string } {
+function withArea(recipe: Recipe, kind: ComponentKind, at: number): { recipe: Recipe; id: string } {
   const made = addArea(recipe, kind, newId(at));
   if (!made) throw new Error('full');
   return { recipe: recipeFromPaths({ ...recipeToPaths(recipe), ...made.values }), id: made.id };
@@ -233,7 +257,9 @@ describe('areas across devices', () => {
     await exchange(a, b);
     for (const s of [a, b]) {
       const area = s.getView().versions.get(versionId)!.recipe.areas[made.id];
-      expect(area?.geometry).toEqual({ cx: 0.2, cy: 0.3, rx: 0.1, ry: 0.2, angle: 15, feather: 30 });
+      expect(area?.components).toEqual([
+        { id: BASE_COMPONENT, op: 'add', kind: 'radial', geometry: { cx: 0.2, cy: 0.3, rx: 0.1, ry: 0.2, angle: 15, feather: 30 } },
+      ]);
       expect(area?.adjustments.exposure).toBe(1.5);
     }
   });
@@ -290,6 +316,33 @@ describe('areas in whole-recipe writes', () => {
   });
 });
 
+describe('masks across devices and in whole-recipe writes', () => {
+  it('merge strokes painted on two devices, and setRecipe removes the parts and strokes it leaves out', async () => {
+    const { a, b, versionId } = await twoDevices();
+    const made = addArea(DEFAULT_RECIPE, 'brush', newId(2_000_000))!;
+    a.editRecipe(versionId, made.values, 'Add mask');
+    await exchange(a, b);
+    const [s1, s2] = [newShortId(2_000_100), newShortId(2_000_200)];
+    a.editRecipe(versionId, strokeValues(made.id, BASE_COMPONENT, s1, DOT), 'Paint');
+    b.editRecipe(versionId, strokeValues(made.id, BASE_COMPONENT, s2, LINE), 'Paint');
+    const part = addComponent(b.getView().versions.get(versionId)!.recipe, made.id, 'brightness', newShortId(2_000_300), 'intersect')!;
+    b.editRecipe(versionId, part.values, 'Add to mask');
+    await exchange(a, b);
+    const recipe = a.getView().versions.get(versionId)!.recipe;
+    const area = recipe.areas[made.id]!;
+    expect(area.components.map((c) => c.kind)).toEqual(['brush', 'brightness']);
+    const brush = area.components[0]!;
+    if (brush.kind !== 'brush') throw new Error('not a brush');
+    expect(brush.strokes.map((s) => s.id)).toEqual([s1, s2]);
+    expect(b.getView().versions.get(versionId)!.recipe.areas).toEqual(recipe.areas);
+
+    const fewer: Recipe = { ...recipe, areas: { [made.id]: { ...area, components: [{ ...brush, strokes: brush.strokes.slice(1) }] } } };
+    a.setRecipe(versionId, fewer, 'Flip');
+    await exchange(a, b);
+    for (const s of [a, b]) expect(s.getView().versions.get(versionId)!.recipe.areas).toEqual(fewer.areas);
+  });
+});
+
 describe('versions in albums and the primary version', () => {
   it('holds one version or the whole photo, as separate memberships', async () => {
     const { a, b, versionId } = await twoDevices();
@@ -322,5 +375,492 @@ describe('versions in albums and the primary version', () => {
     expect(() => a.setPrimaryVersion(assetId, other.versionId)).toThrow();
     a.deleteVersion(versionId);
     expect(() => a.setPrimaryVersion(assetId, versionId)).toThrow();
+  });
+});
+
+const KINDS: readonly ComponentKind[] = ['linear', 'radial', 'brush', 'brightness', 'color'];
+
+function apply(recipe: Recipe, values: Readonly<Record<string, unknown>>): Recipe {
+  return recipeFromPaths({ ...recipeToPaths(recipe), ...values });
+}
+
+function withPart(recipe: Recipe, areaId: string, kind: ComponentKind, op: MaskOp, at: number): { recipe: Recipe; id: string } {
+  const made = addComponent(recipe, areaId, kind, newShortId(at), op);
+  if (!made) throw new Error('full');
+  return { recipe: apply(recipe, made.values), id: made.id };
+}
+
+const pts = (values: readonly number[]) => encodeStrokeInts(values, 2);
+const prs = (values: readonly number[]) => encodeStrokeInts(values, 1);
+
+const DOT: BrushStrokeShape = { p: [10000, 10000], s: 0.02, f: 50, w: 100, e: false };
+const LINE: BrushStrokeShape = { p: [0, 0, 5000, 2500, 9000, 9000], s: 0.01, f: 20, w: 80, e: true, r: [40, 70, 100] };
+
+describe('masks made of components', () => {
+  it('reads a linear or radial area as one base component and writes exactly the leaves it had', () => {
+    // Pinned before masks were made of components: these hashes must never change.
+    const pinned = recipeFromPaths({
+      'tone.exposure': 0.3,
+      'areas.0190a1b2-linear.kind': 'linear',
+      'areas.0190a1b2-linear.geometry': { x0: 0.1, y0: 0.2, x1: 0.6, y1: 0.9 },
+      'areas.0190a1b2-linear.amount': 70,
+      'areas.0190a1b2-linear.name': 'Sky',
+      'areas.0190a1b2-linear.adjustments.exposure': -0.5,
+      'areas.0190a1b3-radial.kind': 'radial',
+      'areas.0190a1b3-radial.geometry': { cx: 0.4, cy: 0.55, rx: 0.2, ry: 0.3, angle: 12.5, feather: 40 },
+      'areas.0190a1b3-radial.invert': true,
+      'areas.0190a1b3-radial.adjustments.saturation': 25,
+      'areas.0190a1b3-radial.fx.tone.whites': 20,
+    });
+    expect(recipeHash(pinned)).toBe('4e8c0a724c0765c8');
+    const linear = addArea(DEFAULT_RECIPE, 'linear', 'id-linear')!;
+    const radial = addArea(DEFAULT_RECIPE, 'radial', 'id-radial')!;
+    expect(recipeHash(apply(DEFAULT_RECIPE, { ...linear.values, ...radial.values }))).toBe('a84c375541c909c7');
+    const zero = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, temperature: 0, tint: 0, saturation: 0, localContrast: 0 };
+    expect(linear.values).toEqual({
+      'areas.id-linear.deleted': false,
+      'areas.id-linear.kind': 'linear',
+      'areas.id-linear.geometry': { x0: 0.5, y0: 0.25, x1: 0.5, y1: 0.75 },
+      'areas.id-linear.invert': false,
+      'areas.id-linear.amount': 100,
+      'areas.id-linear.name': '',
+      ...Object.fromEntries(Object.entries(zero).map(([k, v]) => [`areas.id-linear.adjustments.${k}`, v])),
+    });
+    const area = pinned.areas['0190a1b2-linear']!;
+    expect(area.components).toEqual([{ id: BASE_COMPONENT, op: 'add', kind: 'linear', geometry: { x0: 0.1, y0: 0.2, x1: 0.6, y1: 0.9 } }]);
+    expect(isSimpleArea(area)).toBe(true);
+    expect(Object.keys(recipeToPaths(pinned)).some((p) => /\.(parts|strokes)\.|\.range$/.test(p))).toBe(false);
+  });
+
+  it('starts an area from any kind, and round-trips each kind as the base and as a part', () => {
+    for (const kind of KINDS) {
+      const { recipe, id } = withArea(DEFAULT_RECIPE, kind, 1000);
+      const [base] = recipe.areas[id]!.components;
+      expect(base, kind).toMatchObject({ id: BASE_COMPONENT, op: 'add', kind });
+      if (kind === 'brush') expect(base).toMatchObject({ strokes: [] });
+      if (kind === 'brightness') expect(base).toMatchObject({ range: DEFAULT_BRIGHTNESS_RANGE });
+      if (kind === 'color') expect(base).toMatchObject({ range: DEFAULT_COLOR_RANGE });
+      expect(recipeFromPaths(recipeToPaths(recipe)), kind).toEqual(recipe);
+      expect(recipeFromPaths(JSON.parse(JSON.stringify(recipeToPaths(recipe)))), kind).toEqual(recipe);
+      expect(isSimpleArea(recipe.areas[id]!), kind).toBe(kind === 'linear' || kind === 'radial');
+
+      const radial = withArea(DEFAULT_RECIPE, 'radial', 1000);
+      const part = withPart(radial.recipe, radial.id, kind, 'subtract', 2000);
+      const area = part.recipe.areas[radial.id]!;
+      expect(area.components.map((c) => [c.id, c.kind, c.op]), kind).toEqual([
+        [BASE_COMPONENT, 'radial', 'add'],
+        [part.id, kind, 'subtract'],
+      ]);
+      expect(isSimpleArea(area)).toBe(false);
+      expect(recipeFromPaths(JSON.parse(JSON.stringify(recipeToPaths(part.recipe)))), kind).toEqual(part.recipe);
+      expect(componentPath(radial.id, part.id)).toBe(`areas.${radial.id}.parts.${part.id}.`);
+      expect(componentPath(radial.id, BASE_COMPONENT)).toBe(`areas.${radial.id}.`);
+    }
+  });
+
+  it('combines parts in creation order by their op, and starts the mask with add whatever is stored', () => {
+    const { recipe: one, id } = withArea(DEFAULT_RECIPE, 'radial', 1000);
+    const a = withPart(one, id, 'brightness', 'intersect', 2000);
+    const c = withPart(a.recipe, id, 'color', 'subtract', 3000);
+    const b = withPart(c.recipe, id, 'linear', 'add', 2500);
+    const area = b.recipe.areas[id]!;
+    expect(area.components.map((x) => [x.id, x.op])).toEqual([
+      [BASE_COMPONENT, 'add'],
+      [a.id, 'intersect'],
+      [b.id, 'add'],
+      [c.id, 'subtract'],
+    ]);
+    // With the base removed, the oldest part starts the mask.
+    const noBase = apply(b.recipe, removeComponent(b.recipe, id, BASE_COMPONENT));
+    expect(noBase.areas[id]!.components.map((x) => [x.id, x.op])).toEqual([
+      [a.id, 'add'],
+      [b.id, 'add'],
+      [c.id, 'subtract'],
+    ]);
+    // A part with an unknown op or kind, or none, is left out.
+    const p = `areas.${id}.parts.`;
+    const odd = apply(b.recipe, { [`${p}${a.id}.op`]: 'xor', [`${p}${b.id}.kind`]: 'none', [`${p}${c.id}.kind`]: 'lasso' });
+    expect(odd.areas[id]!.components.map((x) => x.id)).toEqual([BASE_COMPONENT]);
+  });
+
+  it('keeps an empty mask live, and fills its base slot before adding parts', () => {
+    const { recipe, id } = withArea(DEFAULT_RECIPE, 'linear', 1000);
+    expect(removeComponent(recipe, id, BASE_COMPONENT)).toEqual({ [`areas.${id}.kind`]: 'none' });
+    const empty = apply(recipe, removeComponent(recipe, id, BASE_COMPONENT));
+    expect(empty.areas[id]!.components).toEqual([]);
+    expect(isSimpleArea(empty.areas[id]!)).toBe(false);
+    expect(recipeToPaths(empty)[`areas.${id}.kind`]).toBe('none');
+    expect(recipeFromPaths(recipeToPaths(empty))).toEqual(empty);
+    // An area that is only a 'none' kind is a live, empty mask.
+    expect(recipeFromPaths({ 'areas.x.kind': 'none' }).areas['x']?.components).toEqual([]);
+
+    const filled = addComponent(empty, id, 'brush', newShortId(2000), 'subtract')!;
+    expect(filled.id).toBe(BASE_COMPONENT);
+    expect(filled.values).toEqual({ [`areas.${id}.kind`]: 'brush' });
+    const brush = apply(empty, filled.values);
+    expect(brush.areas[id]!.components).toEqual([{ id: BASE_COMPONENT, op: 'add', kind: 'brush', strokes: [] }]);
+    const next = addComponent(brush, id, 'color', newShortId(3000), 'intersect')!;
+    expect(next.id).not.toBe(BASE_COMPONENT);
+    expect(next.values).toEqual({
+      [`areas.${id}.parts.${next.id}.deleted`]: false,
+      [`areas.${id}.parts.${next.id}.kind`]: 'color',
+      [`areas.${id}.parts.${next.id}.range`]: DEFAULT_COLOR_RANGE,
+      [`areas.${id}.parts.${next.id}.op`]: 'intersect',
+    });
+    expect(addComponent(DEFAULT_RECIPE, 'missing', 'brush', newShortId(1), 'add')).toBeNull();
+    expect(() => addComponent(brush, id, 'brush', BASE_COMPONENT, 'add')).toThrow();
+    expect(() => addComponent(brush, id, 'brush', 'bad id!', 'add')).toThrow();
+  });
+
+  it('removes a part with a tombstone that a later edit of the part does not undo', () => {
+    const { recipe: one, id } = withArea(DEFAULT_RECIPE, 'radial', 1000);
+    const part = withPart(one, id, 'brightness', 'add', 2000);
+    const values = removeComponent(part.recipe, id, part.id);
+    expect(values).toEqual({ [`areas.${id}.parts.${part.id}.deleted`]: true });
+    const removed = apply(part.recipe, values);
+    expect(removed.areas[id]!.components.map((c) => c.id)).toEqual([BASE_COMPONENT]);
+    const edited = apply(removed, { [`areas.${id}.parts.${part.id}.range`]: { lo: 10, hi: 20, soft: 5 } });
+    expect(edited.areas[id]!.components.map((c) => c.id)).toEqual([BASE_COMPONENT]);
+  });
+
+  it('drops an area whose base is malformed and has no live part, and keeps one with parts on the parts alone', () => {
+    const { recipe: one, id } = withArea(DEFAULT_RECIPE, 'linear', 1000);
+    const broken = { [`areas.${id}.geometry`]: { x0: 0.5, y0: 0.5, x1: 0.5, y1: 0.5 } };
+    // Even inverted: a corrupt area never comes to cover the whole photo.
+    expect(apply(one, { ...broken, [`areas.${id}.invert`]: true }).areas).toEqual({});
+    const part = withPart(one, id, 'brightness', 'subtract', 2000);
+    const withParts = apply(part.recipe, broken).areas[id];
+    expect(withParts?.components.map((c) => [c.id, c.kind, c.op])).toEqual([[part.id, 'brightness', 'add']]);
+    // A part that is itself malformed is no live part.
+    expect(apply(part.recipe, { ...broken, [`areas.${id}.parts.${part.id}.range`]: 'x' }).areas).toEqual({});
+    expect(apply(part.recipe, { ...broken, [`areas.${id}.parts.${part.id}.deleted`]: true }).areas).toEqual({});
+  });
+
+  it('holds a mask to MAX_COMPONENTS and MAX_BRUSHES, keeping the oldest', () => {
+    const { recipe, id } = withArea(DEFAULT_RECIPE, 'radial', 1000);
+    const paths: Record<string, Json> = {};
+    const parts = Array.from({ length: 10 }, (_, i) => newShortId(2000 + i));
+    for (const pid of parts) Object.assign(paths, addComponent(recipe, id, 'brightness', pid, 'add')!.values);
+    const full = apply(recipe, paths);
+    expect(full.areas[id]!.components.map((c) => c.id)).toEqual([BASE_COMPONENT, ...parts.slice(0, MAX_COMPONENTS - 1)]);
+    expect(addComponent(full, id, 'color', newShortId(9000), 'add')).toBeNull();
+
+    const brushes = Array.from({ length: 5 }, (_, i) => newShortId(2000 + i));
+    const later = newShortId(3000);
+    const brushPaths: Record<string, Json> = {};
+    for (const pid of brushes) Object.assign(brushPaths, addComponent(recipe, id, 'brush', pid, 'add')!.values);
+    Object.assign(brushPaths, addComponent(recipe, id, 'color', later, 'subtract')!.values);
+    const many = apply(recipe, brushPaths);
+    expect(many.areas[id]!.components.map((c) => c.id)).toEqual([BASE_COMPONENT, ...brushes.slice(0, MAX_BRUSHES), later]);
+    expect(addComponent(many, id, 'brush', newShortId(9000), 'add')).toBeNull();
+    expect(addComponent(many, id, 'linear', newShortId(9000), 'add')).not.toBeNull();
+  });
+
+  it('reads strokes in ID order, the oldest MAX_STROKES, each cut to MAX_STROKE_POINTS', () => {
+    const { recipe, id } = withArea(DEFAULT_RECIPE, 'brush', 1000);
+    const ids = Array.from({ length: MAX_STROKES + 5 }, (_, i) => newShortId(10_000 + i));
+    const values: Record<string, Json> = {};
+    // Written newest first: the order they read in is their IDs'.
+    for (const sid of [...ids].reverse()) Object.assign(values, strokeValues(id, BASE_COMPONENT, sid, DOT));
+    const brush = apply(recipe, values).areas[id]!.components[0]!;
+    expect(brush.kind === 'brush' && brush.strokes.map((s) => s.id)).toEqual(ids.slice(0, MAX_STROKES));
+
+    const long = (n: number) => ({
+      p: pts(Array.from({ length: n * 2 }, (_, i) => i)),
+      s: 0.01,
+      f: 0,
+      w: 100,
+      r: prs(Array.from({ length: n }, () => 50)),
+    });
+    const read = apply(recipe, { [`areas.${id}.strokes.${ids[0]}`]: long(MAX_STROKE_POINTS + 50) }).areas[id]!.components[0]!;
+    if (read.kind !== 'brush') throw new Error('not a brush');
+    expect(read.strokes[0]!.p).toHaveLength(MAX_STROKE_POINTS * 2);
+    expect(read.strokes[0]!.r).toHaveLength(MAX_STROKE_POINTS);
+    expect(read.strokes[0]!.p.slice(-2)).toEqual([MAX_STROKE_POINTS * 2 - 2, MAX_STROKE_POINTS * 2 - 1]);
+    // Far past the cap is no stroke: reading it is bounded.
+    const huge = apply(recipe, { ...values, [`areas.${id}.strokes.${ids[0]}`]: long(MAX_STROKE_POINTS * 5) }).areas[id]!.components[0]!;
+    expect(huge.kind === 'brush' && huge.strokes.map((s) => s.id)).toEqual(ids.slice(1, MAX_STROKES + 1));
+  });
+
+  it('drops a stroke that is no stroke, and repairs one that is only out of range', () => {
+    const { recipe, id } = withArea(DEFAULT_RECIPE, 'brush', 1000);
+    const ok = { s: 0.01, f: 10, w: 50 };
+    const leaves: Record<string, Json> = {
+      a: null,
+      // An odd count of numbers, none, or numbers as an array (not text).
+      b: { ...ok, p: prs([1, 2, 3]) },
+      c: { ...ok, p: '' },
+      d: { ...ok, p: [1, 2] },
+      e: { ...ok, p: pts([-50_000, 90_000]) },
+      // Not text the decoder reads.
+      f: { ...ok, p: 'B*' },
+      g: { ...ok, p: pts([1, 2, 3, 4]), r: prs([50]) },
+      h: { ...ok, p: pts([1, 2, 3, 4]), r: prs([0, 250]) },
+      i: { ...ok, p: pts([1, 2]), r: null },
+      j: { p: pts([1, 2]), s: 5, f: -1, w: 0 },
+      k: { p: pts([1, 2]), s: 0, f: 101, w: 101, e: 1 },
+      l: { p: pts([1, 2]), f: 10, w: 50 },
+      m: { ...ok, p: pts([1, 2]), e: true },
+      n: { ...ok, p: pts([1, 2]), e: 0 },
+      o: 'stroke',
+      q: [1, 2],
+      r: { ...ok, p: pts([1, 2]), r: [100] },
+      t: { ...ok, p: 5 },
+    };
+    const values = Object.fromEntries(Object.entries(leaves).map(([sid, leaf]) => [`areas.${id}.strokes.${sid}`, leaf]));
+    const brush = apply(recipe, values).areas[id]!.components[0]!;
+    if (brush.kind !== 'brush') throw new Error('not a brush');
+    const byId = Object.fromEntries(brush.strokes.map(({ id: sid, ...rest }) => [sid, rest]));
+    expect(Object.keys(byId).sort()).toEqual(['e', 'h', 'i', 'j', 'k', 'm', 'n']);
+    expect(byId['e']).toEqual({ ...ok, p: [-STROKE_UNIT, 2 * STROKE_UNIT], e: false });
+    expect(byId['h']).toEqual({ ...ok, p: [1, 2, 3, 4], r: [1, 100], e: false });
+    expect(byId['i']).toEqual({ ...ok, p: [1, 2], e: false });
+    expect(byId['j']).toEqual({ p: [1, 2], s: 0.25, f: 0, w: 1, e: false });
+    expect(byId['k']).toEqual({ p: [1, 2], s: 0.0005, f: 100, w: 100, e: true });
+    expect(byId['m']?.e).toBe(true);
+    expect(byId['n']?.e).toBe(false);
+  });
+
+  it('clamps ranges, puts lo and hi in order, and reads a malformed range as no component', () => {
+    const { recipe, id } = withArea(DEFAULT_RECIPE, 'brightness', 1000);
+    const p = `areas.${id}.`;
+    const range = (values: Record<string, unknown>) => {
+      // A base with a malformed range and no part: the area is dropped.
+      const c = apply(recipe, values).areas[id]?.components[0];
+      return c && (c.kind === 'brightness' || c.kind === 'color') ? c.range : null;
+    };
+    expect(range({ [`${p}range`]: { lo: 80, hi: 20, soft: 500 } })).toEqual({ lo: 20, hi: 80, soft: 100 });
+    expect(range({ [`${p}range`]: { lo: -5, hi: 120, soft: -3 } })).toEqual({ lo: 0, hi: 100, soft: 0 });
+    expect(range({ [`${p}range`]: { lo: 10, hi: 20 } })).toBeNull();
+    expect(range({ [`${p}range`]: DEFAULT_COLOR_RANGE })).toBeNull();
+    expect(range({ [`${p}kind`]: 'color', [`${p}range`]: { hue: 400, chroma: -1, range: 0, soft: 150 } })).toEqual({
+      hue: 360,
+      chroma: 0,
+      range: 1,
+      soft: 100,
+    });
+    expect(range({ [`${p}kind`]: 'color', [`${p}range`]: { hue: 'red', chroma: 1, range: 1, soft: 1 } })).toBeNull();
+    // The sliders' ranges, the base's and a part's alike.
+    expect(rangeForPath(`${p}range.lo`)).toEqual({ min: 0, max: 100, step: 1 });
+    expect(rangeForPath(`${p}range.hue`)).toEqual({ min: 0, max: 360, step: 1 });
+    expect(rangeForPath(`${p}parts.${newId(2)}.range.range`)).toEqual({ min: 1, max: 100, step: 1 });
+    expect(rangeForPath(`${p}parts.${newId(2)}.range.chroma`)).toEqual({ min: 0, max: 100, step: 1 });
+    expect(rangeForPath(`${p}parts.${newId(2)}.geometry.feather`)).toEqual({ min: 0, max: 100, step: 1 });
+  });
+
+  it('writes a stroke as its leaf, and keeps the leaf and the stroke from one read to the next', () => {
+    const { recipe, id } = withArea(DEFAULT_RECIPE, 'brush', 1000);
+    const sid = newShortId(2000);
+    const values = strokeValues(id, BASE_COMPONENT, sid, DOT);
+    const path = `areas.${id}.strokes.${sid}`;
+    expect(values).toEqual({ [path]: { p: pts([10000, 10000]), s: 0.02, f: 50, w: 100 } });
+    expect(typeof (values[path] as { p: unknown }).p).toBe('string');
+    const one = apply(recipe, values);
+    const stroke = (r: Recipe) => {
+      const c = r.areas[id]!.components[0]!;
+      return c.kind === 'brush' ? c.strokes[0] : undefined;
+    };
+    expect(stroke(one)).toEqual({ id: sid, ...DOT });
+    // The stored leaf goes back out as itself, and reads back as the same stroke.
+    expect(recipeToPaths(one)[path]).toBe(values[path]);
+    expect(stroke(recipeFromPaths(recipeToPaths(one)))).toBe(stroke(one));
+    expect(stroke(apply(one, { 'tone.exposure': 1 }))).toBe(stroke(one));
+    // A leaf that needed repair goes out repaired.
+    const repaired = apply(recipe, { [path]: { p: pts([-50_000, 3]), s: 0.02, f: 50, w: 100, e: true } });
+    expect(recipeToPaths(repaired)[path]).toEqual({ p: pts([-STROKE_UNIT, 3]), s: 0.02, f: 50, w: 100, e: 1 });
+    expect(stroke(recipeFromPaths(recipeToPaths(repaired)))).toBe(stroke(repaired));
+    // Copied as JSON; in memory the points and pressure are numbers again.
+    const line = strokeValues(id, BASE_COMPONENT, sid, LINE)[path]!;
+    expect(line).toEqual({ p: pts(LINE.p), s: 0.01, f: 20, w: 80, e: 1, r: prs(LINE.r!) });
+    const copy = recipeLeafJson(line as never);
+    expect(copy).toEqual(line);
+    expect(copy).not.toBe(line);
+    expect(stroke(apply(recipe, { [path]: line }))).toEqual({ id: sid, ...LINE });
+    // A part's strokes are under the part.
+    expect(Object.keys(strokeValues(id, 'part-1', sid, DOT))).toEqual([`areas.${id}.parts.part-1.strokes.${sid}`]);
+    expect(() => strokeValues(id, BASE_COMPONENT, 'bad id!', DOT)).toThrow();
+    expect(() => strokeValues(id, BASE_COMPONENT, sid, { ...DOT, p: [] })).toThrow();
+    // Nothing the helpers write passes the journal's limit on a field's path.
+    expect(() => strokeValues(id, BASE_COMPONENT, 's'.repeat(MAX_COMPONENT_ID_LENGTH + 1), DOT)).toThrow();
+    expect(() => strokeValues(id, 'p'.repeat(MAX_COMPONENT_ID_LENGTH + 1), sid, DOT)).toThrow();
+    expect(() => addComponent(recipe, id, 'color', 'p'.repeat(MAX_COMPONENT_ID_LENGTH + 1), 'add')).toThrow();
+    const longest = strokeValues('a'.repeat(64), 'p'.repeat(MAX_COMPONENT_ID_LENGTH), 's'.repeat(MAX_COMPONENT_ID_LENGTH), DOT);
+    const [longestPath] = Object.keys(longest);
+    expect(`recipe.${longestPath}`.length).toBeLessThanOrEqual(LIMITS.fieldPathLength);
+    expect(`recipe.areas.${newId()}.parts.${newShortId()}.strokes.${newShortId()}`.length).toBeLessThanOrEqual(LIMITS.fieldPathLength);
+  });
+
+  it('clears a brush, and removing a base brush removes its strokes', () => {
+    const { recipe, id } = withArea(DEFAULT_RECIPE, 'brush', 1000);
+    const [s1, s2] = [newShortId(2000), newShortId(2001)];
+    const painted = apply(recipe, { ...strokeValues(id, BASE_COMPONENT, s1, DOT), ...strokeValues(id, BASE_COMPONENT, s2, LINE) });
+    const nulls = { [`areas.${id}.strokes.${s1}`]: null, [`areas.${id}.strokes.${s2}`]: null };
+    expect(clearStrokesValues(painted, id, BASE_COMPONENT)).toEqual(nulls);
+    expect(apply(painted, clearStrokesValues(painted, id, BASE_COMPONENT)).areas[id]!.components).toEqual([
+      { id: BASE_COMPONENT, op: 'add', kind: 'brush', strokes: [] },
+    ]);
+    expect(clearStrokesValues(painted, id, 'missing')).toEqual({});
+    expect(removeComponent(painted, id, BASE_COMPONENT)).toEqual({ [`areas.${id}.kind`]: 'none', ...nulls });
+  });
+
+  it('duplicates the whole mask: its parts, their ops and the strokes', () => {
+    const { recipe: one, id } = withArea(DEFAULT_RECIPE, 'radial', 1000);
+    const brush = withPart(one, id, 'brush', 'add', 2000);
+    const color = withPart(brush.recipe, id, 'color', 'subtract', 3000);
+    const sid = newShortId(4000);
+    const painted = apply(color.recipe, { ...strokeValues(id, brush.id, sid, LINE), [`areas.${id}.name`]: 'Sky' });
+    const copyId = newId(5000);
+    const made = duplicateArea(painted, id, copyId)!;
+    expect(made.values[`areas.${copyId}.parts.${brush.id}.strokes.${sid}`]).toEqual({ p: pts(LINE.p), s: 0.01, f: 20, w: 80, e: 1, r: prs(LINE.r!) });
+    expect(made.values[`areas.${copyId}.parts.${color.id}.op`]).toBe('subtract');
+    const both = apply(painted, made.values);
+    const [source, copy] = liveAreas(both);
+    expect(copy).toEqual({ ...source, id: copyId, name: 'Sky copy' });
+    expect(copy!.components).toHaveLength(3);
+  });
+
+  it('removedAreaValues tombstones parts, nulls strokes and the shape a component no longer uses', () => {
+    const { recipe: one, id } = withArea(DEFAULT_RECIPE, 'brush', 1000);
+    const [s1, s2] = [newShortId(1500), newShortId(1501)];
+    const painted = apply(one, { ...strokeValues(id, BASE_COMPONENT, s1, DOT), ...strokeValues(id, BASE_COMPONENT, s2, DOT) });
+    const p1 = withPart(painted, id, 'brightness', 'add', 2000);
+    const p2 = withPart(p1.recipe, id, 'color', 'subtract', 3000);
+    const current = p2.recipe;
+    const area = current.areas[id]!;
+    const [base, , color] = area.components;
+    if (base?.kind !== 'brush' || !color) throw new Error('unexpected mask');
+    const p = `areas.${id}.`;
+    const with_ = (components: typeof area.components): Recipe => ({ ...current, areas: { [id]: { ...area, components } } });
+
+    // A stroke and a part left out.
+    const fewer = with_([{ ...base, strokes: base.strokes.slice(0, 1) }, color]);
+    expect(removedAreaValues(current, fewer)).toEqual({ [`${p}strokes.${s2}`]: null, [`${p}parts.${p1.id}.deleted`]: true });
+    // Writing the new recipe and what it removes gives the new recipe.
+    expect(apply(current, { ...recipeToPaths(fewer), ...removedAreaValues(current, fewer) })).toEqual(fewer);
+
+    // The base turned into a gradient: its strokes go.
+    const gradient = with_([{ id: BASE_COMPONENT, op: 'add', kind: 'linear', geometry: { x0: 0, y0: 0, x1: 1, y1: 1 } }, color]);
+    expect(removedAreaValues(current, gradient)).toEqual({
+      [`${p}strokes.${s1}`]: null,
+      [`${p}strokes.${s2}`]: null,
+      [`${p}parts.${p1.id}.deleted`]: true,
+    });
+    // And then into a range, or emptied: its geometry goes.
+    const ranged = { ...gradient, areas: { [id]: { ...area, components: [{ id: BASE_COMPONENT, op: 'add' as const, kind: 'brightness' as const, range: DEFAULT_BRIGHTNESS_RANGE }] } } };
+    expect(removedAreaValues(gradient, ranged)).toEqual({ [`${p}geometry`]: null, [`${p}parts.${color.id}.deleted`]: true });
+    // (The part left first starts the mask: it reads as add.)
+    const emptied = with_([{ ...color, op: 'add' }]);
+    expect(removedAreaValues(gradient, emptied)).toEqual({ [`${p}geometry`]: null });
+    expect(apply(gradient, { ...recipeToPaths(emptied), ...removedAreaValues(gradient, emptied) })).toEqual(emptied);
+    // A whole area left out: its tombstone.
+    expect(removedAreaValues(current, { ...current, areas: {} })).toEqual({ [`${p}deleted`]: true });
+    expect(removedAreaValues(current, current)).toEqual({});
+  });
+
+  it('sanitizes the new leaves one by one and drops junk', () => {
+    const a = 'areas.a.';
+    expect(
+      sanitizeRecipeValues({
+        [`${a}kind`]: 'brush',
+        'areas.b.kind': 'none',
+        'areas.c.kind': 'blob',
+        [`${a}range`]: { lo: 90, hi: 10, soft: 200 },
+        'areas.b.range': { hue: 500, chroma: 50, range: 50, soft: 50 },
+        'areas.c.range': { lo: 1 },
+        [`${a}geometry`]: { x0: 0, y0: 0, x1: 1, y1: 1 },
+        [`${a}strokes.s1`]: { p: pts([1, 2]), s: 0.01, f: 10, w: 50, extra: true },
+        [`${a}strokes.s2`]: null,
+        [`${a}strokes.s3`]: { p: prs([1]), s: 0.01, f: 10, w: 50 },
+        [`${a}strokes.s5`]: { p: [1, 2], s: 0.01, f: 10, w: 50 },
+        [`${a}strokes.bad!`]: null,
+        [`${a}parts.p1.kind`]: 'color',
+        [`${a}parts.p1.deleted`]: true,
+        [`${a}parts.p1.op`]: 'subtract',
+        [`${a}parts.p1.range`]: { hue: -20, chroma: 50, range: 0, soft: 50 },
+        [`${a}parts.p1.strokes.s4`]: { p: pts([1, 2]), s: 1, f: 10, w: 50, e: true },
+        [`${a}parts.p2.kind`]: 'none',
+        [`${a}parts.p2.op`]: 'xor',
+        [`${a}parts.p2.nonsense`]: 1,
+        [`${a}parts.base.kind`]: 'linear',
+        [`${a}parts.p3.deleted`]: 'yes',
+      }),
+    ).toEqual({
+      [`${a}kind`]: 'brush',
+      'areas.b.kind': 'none',
+      [`${a}range`]: { lo: 10, hi: 90, soft: 100 },
+      'areas.b.range': { hue: 360, chroma: 50, range: 50, soft: 50 },
+      [`${a}geometry`]: { x0: 0, y0: 0, x1: 1, y1: 1 },
+      [`${a}strokes.s1`]: { p: pts([1, 2]), s: 0.01, f: 10, w: 50 },
+      [`${a}strokes.s2`]: null,
+      [`${a}parts.p1.kind`]: 'color',
+      [`${a}parts.p1.deleted`]: true,
+      [`${a}parts.p1.op`]: 'subtract',
+      [`${a}parts.p1.range`]: { hue: 0, chroma: 50, range: 1, soft: 50 },
+      [`${a}parts.p1.strokes.s4`]: { p: pts([1, 2]), s: 0.25, f: 10, w: 50, e: 1 },
+      [`${a}parts.p3.deleted`]: false,
+    });
+  });
+
+  it('finds a component by ID, and tells a mask the engine renders analytically', () => {
+    const { recipe: one, id } = withArea(DEFAULT_RECIPE, 'radial', 1000);
+    const part = withPart(one, id, 'linear', 'subtract', 2000);
+    const area = part.recipe.areas[id]!;
+    expect(findComponent(area, BASE_COMPONENT)?.kind).toBe('radial');
+    expect(findComponent(area, part.id)?.kind).toBe('linear');
+    expect(findComponent(area, 'missing')).toBeUndefined();
+    expect(findComponent(undefined, BASE_COMPONENT)).toBeUndefined();
+    // One linear part, its base removed: still one gradient.
+    const single = apply(part.recipe, removeComponent(part.recipe, id, BASE_COMPONENT)).areas[id]!;
+    expect(single.components.map((c) => [c.kind, c.op])).toEqual([['linear', 'add']]);
+    expect(isSimpleArea(single)).toBe(true);
+    expect(isSimpleArea(area)).toBe(false);
+  });
+});
+
+describe('stroke points as text', () => {
+  it('round-trips points and pressure, negatives and the extremes included', () => {
+    const points = [-20000, 40000, 40000, -20000, 0, 0, 123, -456, -20000, -20000, 40000, 40000];
+    expect(decodeStrokeInts(encodeStrokeInts(points, 2), 2, 100)).toEqual(points);
+    expect(decodeStrokeInts(encodeStrokeInts([1, 100, 50, 1, 1], 1), 1, 100)).toEqual([1, 100, 50, 1, 1]);
+    expect(decodeStrokeInts(encodeStrokeInts([7, -3], 2), 2, 2)).toEqual([7, -3]);
+    expect(encodeStrokeInts([], 2)).toBe('');
+    expect(decodeStrokeInts('', 2, 10)).toEqual([]);
+    // A small step is one character.
+    expect(encodeStrokeInts([0, 0, 1, -1, 2, 0], 2)).toHaveLength(6);
+    const walk = Array.from({ length: MAX_STROKE_POINTS * 2 }, (_, i) => Math.round(10000 + 3000 * Math.sin(i / 37) + (i % 2) * 500));
+    expect(decodeStrokeInts(encodeStrokeInts(walk, 2), 2, MAX_STROKE_POINTS * 2)).toEqual(walk);
+    expect(() => encodeStrokeInts([1.5], 1)).toThrow();
+    expect(() => encodeStrokeInts([Number.NaN], 1)).toThrow();
+  });
+
+  it('reads nothing from text that is not such a list, and never reads past its bound', () => {
+    const ok = encodeStrokeInts([1, 2, 3, 4], 2);
+    // A character outside the alphabet.
+    expect(decodeStrokeInts(`${ok}*`, 2, 10)).toBeNull();
+    expect(decodeStrokeInts('A A', 1, 10)).toBeNull();
+    expect(decodeStrokeInts('é', 1, 10)).toBeNull();
+    // A value left unfinished: 'g' is 0 with "more follows".
+    expect(decodeStrokeInts(`${ok}g`, 2, 10)).toBeNull();
+    // Past 32 bits, and more digits than a value can have.
+    expect(decodeStrokeInts('_______', 1, 10)).toBeNull();
+    expect(decodeStrokeInts('ggggggggA', 1, 10)).toBeNull();
+    expect(decodeStrokeInts(encodeStrokeInts([-0x80000000], 1), 1, 10)).not.toBeNull();
+    // A count that is not a multiple of the stride, and more than the bound.
+    expect(decodeStrokeInts(encodeStrokeInts([1, 2, 3], 1), 2, 10)).toBeNull();
+    expect(decodeStrokeInts(encodeStrokeInts([1, 2, 3, 4], 1), 1, 3)).toBeNull();
+    expect(decodeStrokeInts('A'.repeat(1_000_000), 1, 100)).toBeNull();
+    expect(decodeStrokeInts(5 as unknown as string, 1, 10)).toBeNull();
+  });
+
+  it('keeps a 400-point stroke with pressure under 4,000 characters, a few JSON nodes', () => {
+    const p = Array.from({ length: MAX_STROKE_POINTS }, (_, i) => [
+      Math.round(4000 + 30 * i + 800 * Math.sin(i / 9)),
+      Math.round(6000 + 12 * i + 900 * Math.cos(i / 11)),
+    ]).flat();
+    const r = Array.from({ length: MAX_STROKE_POINTS }, (_, i) => Math.round(55 + 40 * Math.sin(i / 15)));
+    const leaf = Object.values(strokeValues('a', BASE_COMPONENT, 's1', { p, s: 0.02, f: 50, w: 70, e: true, r }))[0]!;
+    expect(JSON.stringify(leaf).length).toBeLessThan(4000);
+    expect(isBoundedJson(leaf)).toBe(true);
+    expect(Object.keys(leaf as object)).toHaveLength(6);
   });
 });

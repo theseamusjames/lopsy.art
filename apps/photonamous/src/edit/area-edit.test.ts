@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, addArea, liveAreas } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, addArea, addComponent, liveAreas, removeComponent } from '@lopsy/photos-core/library/recipe';
 import { applyChanges } from './edit-controls';
-import { MIN_RADIUS, areaLabel, dragLinear, dragRadial, ellipseAxes, hasAreaEffects, isAreaInUse } from './area-edit';
+import { MIN_RADIUS, areaLabel, dragLinear, dragRadial, ellipseAxes, hasAreaEffects, isAreaInUse, maskKindLabel } from './area-edit';
 
 describe('dragLinear', () => {
   const start = { p0: { x: 10, y: 10 }, p1: { x: 10, y: 50 } };
@@ -46,6 +46,25 @@ describe('areaLabel', () => {
     if (!area) throw new Error('no area');
     expect(areaLabel(area, 1)).toBe('Mask 2');
     expect(areaLabel({ ...area, name: 'Sky' }, 0)).toBe('Sky');
+  });
+});
+
+describe('maskKindLabel', () => {
+  it('names a one-component mask by its kind, and a mask of several or none as such', () => {
+    const linear = addArea(DEFAULT_RECIPE, 'linear', 'l1');
+    const radial = addArea(DEFAULT_RECIPE, 'radial', 'r1');
+    if (!linear || !radial) throw new Error('no area');
+    const [l] = liveAreas(applyChanges(DEFAULT_RECIPE, linear.values));
+    const one = applyChanges(DEFAULT_RECIPE, radial.values);
+    const [r] = liveAreas(one);
+    const part = addComponent(one, 'r1', 'brush', 'p1', 'add');
+    if (!l || !r || !part) throw new Error('no area');
+    expect(maskKindLabel(l)).toBe('Linear');
+    expect(maskKindLabel(r)).toBe('Radial');
+    const [both] = liveAreas(applyChanges(one, part.values));
+    const [none] = liveAreas(applyChanges(one, removeComponent(one, 'r1', 'base')));
+    expect(both && maskKindLabel(both)).toBe('Combined');
+    expect(none && maskKindLabel(none)).toBe('Empty');
   });
 });
 

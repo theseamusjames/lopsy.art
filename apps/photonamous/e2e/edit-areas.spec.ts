@@ -128,8 +128,8 @@ test.describe('Masks', () => {
     await page.mouse.up();
     expect(await page.evaluate(() => window.__photosHarness?.steps)).toEqual(['Add radial mask', 'Mask: move']);
     const recipe = await page.evaluate(() => window.__photosHarness?.recipe);
-    const area = Object.values((recipe as { areas: Record<string, { geometry: { cx: number } }> }).areas)[0];
-    expect(area?.geometry.cx).toBeGreaterThan(0.55);
+    const area = Object.values((recipe as { areas: Record<string, { components: { geometry: { cx: number } }[] }> }).areas)[0];
+    expect(area?.components[0]?.geometry.cx).toBeGreaterThan(0.55);
   });
 
   test('a mask has Amount and the seven adjustments, and the shape under Position, closed', async ({ page }) => {
@@ -166,8 +166,8 @@ test.describe('Masks', () => {
     await centreX.press('Enter');
     expect(await page.evaluate(() => window.__photosHarness?.steps)).toEqual(['Add radial mask', 'Mask: move']);
     const recipe = await page.evaluate(() => window.__photosHarness?.recipe);
-    const mask = Object.values((recipe as { areas: Record<string, { geometry: { cx: number } }> }).areas)[0];
-    expect(mask?.geometry.cx).toBeCloseTo(0.3, 2);
+    const mask = Object.values((recipe as { areas: Record<string, { components: { geometry: { cx: number } }[] }> }).areas)[0];
+    expect(mask?.components[0]?.geometry.cx).toBeCloseTo(0.3, 2);
 
     await position.click();
     await expect(position).toHaveAttribute('aria-expanded', 'false');
@@ -344,10 +344,12 @@ test.describe('Masks', () => {
     await expect(panel.getByRole('button', { name: 'Invert Mask 2' })).toHaveAttribute('aria-pressed', 'true');
     await expect(panel.getByRole('group', { name: 'Mask 2 adjustments' }).getByLabel('Exposure value', { exact: true })).toHaveValue('−1.00');
     expect((await page.evaluate(() => window.__photosHarness?.steps))?.at(-1)).toBe('Duplicate Mask 1');
-    const areas = await page.evaluate(() => Object.values((window.__photosHarness?.recipe as { areas: Record<string, { kind: string; geometry: unknown }> }).areas));
+    const areas = await page.evaluate(() =>
+      Object.values((window.__photosHarness?.recipe as { areas: Record<string, { components: { kind: string; geometry: unknown }[] }> }).areas),
+    );
     expect(areas).toHaveLength(2);
-    expect(areas[1]?.kind).toBe('radial');
-    expect(areas[1]?.geometry).toEqual(areas[0]?.geometry);
+    expect(areas[1]?.components.map((c) => c.kind)).toEqual(['radial']);
+    expect(areas[1]?.components[0]?.geometry).toEqual(areas[0]?.components[0]?.geometry);
 
     // Opening one folds the other; the bar stays at the foot of the column.
     await maskHeading(page, 'Mask 1').click();

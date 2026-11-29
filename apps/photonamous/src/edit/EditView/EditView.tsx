@@ -69,6 +69,7 @@ import { isMobileNow, useIsMobile, useIsMobileLandscape } from '../../app/mobile
 import { span } from '../../components/Preview/preview-zoom';
 import { AreaHandles } from '../AreaHandles/AreaHandles';
 import { areaLabel } from '../area-edit';
+import { shapeComponentOf } from '../area-shape';
 import { newId } from '@lopsy/photos-core/library/ids';
 import { LevelTool } from '../LevelTool/LevelTool';
 import { SplitView } from '../SplitView/SplitView';
@@ -717,12 +718,12 @@ export function EditView({
     setIsMaskShown(isShown);
     endMaskFlash();
   };
-  const draftShape = (id: string, geometry: LinearGeometry | RadialGeometry) => {
-    setDraft({ [`areas.${id}.geometry`]: { ...geometry } });
+  const draftShape = (id: string, componentId: string, geometry: LinearGeometry | RadialGeometry) => {
+    setDraft({ [`${componentPath(id, componentId)}geometry`]: { ...geometry } });
     flashMask();
   };
-  const commitShape = (id: string, geometry: LinearGeometry | RadialGeometry, label: string) => {
-    commit({ [`areas.${id}.geometry`]: { ...geometry } }, label);
+  const commitShape = (id: string, componentId: string, geometry: LinearGeometry | RadialGeometry, label: string) => {
+    commit({ [`${componentPath(id, componentId)}geometry`]: { ...geometry } }, label);
     flashMask();
   };
 
@@ -798,15 +799,16 @@ export function EditView({
   const areaFrame = selectedArea && canEdit && !isCropping ? engine?.areaFrame() ?? null : null;
   const docSize = areaFrame ? engine?.imageSize() ?? null : null;
   const areaBox = boxOf(docSize);
+  const selectedShape = selectedArea ? shapeComponentOf(selectedArea) : undefined;
   const areaHandles =
-    selectedArea && areaFrame && docSize && areaBox ? (
+    selectedArea && selectedShape && areaFrame && docSize && areaBox ? (
       <AreaHandles
-        area={selectedArea}
+        component={selectedShape}
         frame={areaFrame}
         box={areaBox}
         docWidth={docSize.width}
-        onDraft={(geometry) => draftShape(selectedArea.id, geometry)}
-        onCommit={(geometry, label) => commitShape(selectedArea.id, geometry, label)}
+        onDraft={(geometry) => draftShape(selectedArea.id, selectedShape.id, geometry)}
+        onCommit={(geometry, label) => commitShape(selectedArea.id, selectedShape.id, geometry, label)}
       />
     ) : null;
 

@@ -6,7 +6,7 @@
  * and cropped, so a point goes through the same steps as the crop and back.
  */
 
-import { liveAreas, type Area, type LinearGeometry, type RadialGeometry, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { isSimpleArea, liveAreas, type Area, type LinearGeometry, type RadialGeometry, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { colorGradeValues, colorMixerValues, curvesLut } from './color-controls';
 import { isIdentityCurves } from './curves';
 import { curvesKey, developAreaLookValues, developCurvesValues } from './develop-stages';
@@ -35,6 +35,16 @@ export interface Point {
 
 /** Floats per area in `setImageAreas`. */
 export const AREA_FLOATS = 16;
+
+/**
+ * An area's kind in `setImageAreas` (float 0): a gradient and an ellipse
+ * the engine works out itself; a composed mask it builds from the
+ * components it is given for that area (`setImageAreaMask`), and with none
+ * given its value is 0.
+ */
+export const AREA_KIND_LINEAR = 0;
+export const AREA_KIND_RADIAL = 1;
+export const AREA_KIND_COMPOSED = 2;
 
 function framedSize(frame: AreaFrame): { width: number; height: number } {
   const isQuarter = frame.framing.rotate === 90 || frame.framing.rotate === 270;
@@ -134,16 +144,25 @@ export function linearFromDoc(p0: Point, p1: Point, frame: AreaFrame): LinearGeo
   return { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
 }
 
+/**
+ * An area's floats for `setImageAreas`. A mask of one linear or radial
+ * component gives its geometry; any other is composed, with floats 3..8
+ * zero.
+ */
 function areaFloats(area: Area, frame: AreaFrame): number[] {
   const adj = area.adjustments;
   const tail = [adj.exposure, adj.contrast, adj.highlights, adj.shadows, adj.temperature, adj.tint, adj.saturation];
-  const head = [area.kind === 'linear' ? 0 : 1, area.invert ? 1 : 0, Math.min(1, Math.max(0, area.amount / 100))];
-  if (area.kind === 'linear') {
-    const { p0, p1 } = linearToDoc(area.geometry, frame);
-    return [...head, p0.x, p0.y, p1.x, p1.y, 0, 0, ...tail];
+  const blend = [area.invert ? 1 : 0, Math.min(1, Math.max(0, area.amount / 100))];
+  const only = isSimpleArea(area) ? area.components[0] : undefined;
+  if (only?.kind === 'linear') {
+    const { p0, p1 } = linearToDoc(only.geometry, frame);
+    return [AREA_KIND_LINEAR, ...blend, p0.x, p0.y, p1.x, p1.y, 0, 0, ...tail];
   }
-  const e = radialToDoc(area.geometry, frame);
-  return [...head, e.cx, e.cy, e.rx, e.ry, (e.angle * Math.PI) / 180, area.geometry.feather / 100, ...tail];
+  if (only?.kind === 'radial') {
+    const e = radialToDoc(only.geometry, frame);
+    return [AREA_KIND_RADIAL, ...blend, e.cx, e.cy, e.rx, e.ry, (e.angle * Math.PI) / 180, only.geometry.feather / 100, ...tail];
+  }
+  return [AREA_KIND_COMPOSED, ...blend, 0, 0, 0, 0, 0, 0, ...tail];
 }
 
 /**

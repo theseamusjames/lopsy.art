@@ -14,6 +14,14 @@ export const MASK_FLASH_MS = 1000;
 /** What a drag in progress does to a mask: changes its shape, adjusts it, or neither. */
 export type MaskActivity = 'shape' | 'adjust' | null;
 
+/** The fields under `areas.<id>.` that make the mask's shape: its first component's kind, geometry, range and strokes, and every further component (`parts.…`). */
+const SHAPE_FIELDS = ['kind', 'geometry', 'range'];
+const SHAPE_PREFIXES = ['geometry.', 'range.', 'strokes.', 'parts.'];
+
+function isShapeField(field: string): boolean {
+  return SHAPE_FIELDS.includes(field) || SHAPE_PREFIXES.some((prefix) => field.startsWith(prefix));
+}
+
 /** What `draft` (the recipe values of a drag in progress, by path) does to the mask `id`. */
 export function maskActivity(draft: Readonly<Record<string, unknown>> | null, id: string): MaskActivity {
   if (!draft) return null;
@@ -23,7 +31,7 @@ export function maskActivity(draft: Readonly<Record<string, unknown>> | null, id
     if (!path.startsWith(prefix)) continue;
     const field = path.slice(prefix.length);
     if (field === 'amount' || field.startsWith('adjustments.')) return 'adjust';
-    if (field === 'geometry' || field.startsWith('geometry.')) activity = 'shape';
+    if (isShapeField(field)) activity = 'shape';
   }
   return activity;
 }

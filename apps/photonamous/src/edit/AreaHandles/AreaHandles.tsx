@@ -1,11 +1,13 @@
 import { useRef, type PointerEvent } from 'react';
-import type { Area, LinearGeometry, RadialGeometry } from '@lopsy/photos-core/library/recipe';
+import type { LinearGeometry, RadialGeometry } from '@lopsy/photos-core/library/recipe';
 import { linearFromDoc, linearToDoc, radialFromDoc, radialToDoc, type AreaFrame, type Point } from '../../engine/areas';
 import { dragLinear, dragRadial, ellipseAxes, type LinearHandle, type RadialHandle } from '../area-edit';
+import type { ShapeComponent } from '../area-shape';
 import styles from './AreaHandles.module.css';
 
 export interface AreaHandlesProps {
-  readonly area: Area;
+  /** The mask component the handles move (its `id` names it in the recipe). */
+  readonly component: ShapeComponent;
   readonly frame: AreaFrame;
   /** Where the document is on the stage, in CSS pixels, and its size in document pixels. */
   readonly box: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
@@ -22,22 +24,22 @@ interface Drag {
   readonly pointerId: number;
   readonly handle: Handle;
   readonly from: Point;
-  readonly area: Area;
+  readonly component: ShapeComponent;
   geometry: LinearGeometry | RadialGeometry | null;
 }
 
 const ROTATE_OFFSET = 28;
 
 /**
- * The selected mask's handles over the image (an area in the recipe): for
- * a linear mask the lines of full and no effect with a handle at each and
- * one to move both; for a radial one the ellipse, a handle per radius, a
+ * Handles over the image for one linear or radial component of a mask (an
+ * area in the recipe): for a linear one the lines of full and no effect
+ * with a handle at each and one to move both; for a radial one the ellipse, a handle per radius, a
  * turn handle and a feather ring. Drags work in document pixels and hand
  * back source geometry. The handles are for the pointer: the Masks panel's
  * shape sliders do the same by keyboard, so they stay out of the
  * accessibility tree.
  */
-export function AreaHandles({ area, frame, box, docWidth, onDraft, onCommit }: AreaHandlesProps) {
+export function AreaHandles({ component, frame, box, docWidth, onDraft, onCommit }: AreaHandlesProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const k = docWidth > 0 ? box.width / docWidth : 1;
@@ -50,7 +52,7 @@ export function AreaHandles({ area, frame, box, docWidth, onDraft, onCommit }: A
     return { x: (x - box.left) / k, y: (y - box.top) / k };
   };
 
-  const geometryFor = (start: Area, handle: Handle, from: Point, to: Point): LinearGeometry | RadialGeometry => {
+  const geometryFor = (start: ShapeComponent, handle: Handle, from: Point, to: Point): LinearGeometry | RadialGeometry => {
     if (start.kind === 'linear') {
       const d = dragLinear(linearToDoc(start.geometry, frame), handle as LinearHandle, from, to);
       return linearFromDoc(d.p0, d.p1, frame);
@@ -64,13 +66,13 @@ export function AreaHandles({ area, frame, box, docWidth, onDraft, onCommit }: A
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { pointerId: e.pointerId, handle, from: toDoc(e.clientX, e.clientY), area, geometry: null };
+    drag.current = { pointerId: e.pointerId, handle, from: toDoc(e.clientX, e.clientY), component, geometry: null };
   };
 
   const handleMove = (e: PointerEvent<SVGSVGElement>) => {
     const d = drag.current;
     if (!d || d.pointerId !== e.pointerId) return;
-    d.geometry = geometryFor(d.area, d.handle, d.from, toDoc(e.clientX, e.clientY));
+    d.geometry = geometryFor(d.component, d.handle, d.from, toDoc(e.clientX, e.clientY));
     onDraft(d.geometry);
   };
 
@@ -91,15 +93,15 @@ export function AreaHandles({ area, frame, box, docWidth, onDraft, onCommit }: A
       onPointerUp={handleUp}
       onPointerCancel={handleUp}
     >
-      {area.kind === 'linear' ? linearShape(area, frame, toScreen, begin) : radialShape(area, frame, k, toScreen, begin)}
+      {component.kind === 'linear' ? linearShape(component, frame, toScreen, begin) : radialShape(component, frame, k, toScreen, begin)}
     </svg>
   );
 }
 
 type Begin = (handle: Handle) => (e: PointerEvent<SVGElement>) => void;
 
-function linearShape(area: Extract<Area, { kind: 'linear' }>, frame: AreaFrame, toScreen: (p: Point) => Point, begin: Begin) {
-  const { p0, p1 } = linearToDoc(area.geometry, frame);
+function linearShape(component: Extract<ShapeComponent, { kind: 'linear' }>, frame: AreaFrame, toScreen: (p: Point) => Point, begin: Begin) {
+  const { p0, p1 } = linearToDoc(component.geometry, frame);
   const a = toScreen(p0);
   const b = toScreen(p1);
   const dx = b.x - a.x;
@@ -121,13 +123,13 @@ function linearShape(area: Extract<Area, { kind: 'linear' }>, frame: AreaFrame, 
   );
 }
 
-function radialShape(area: Extract<Area, { kind: 'radial' }>, frame: AreaFrame, k: number, toScreen: (p: Point) => Point, begin: Begin) {
-  const e = radialToDoc(area.geometry, frame);
+function radialShape(component: Extract<ShapeComponent, { kind: 'radial' }>, frame: AreaFrame, k: number, toScreen: (p: Point) => Point, begin: Begin) {
+  const e = radialToDoc(component.geometry, frame);
   const c = toScreen({ x: e.cx, y: e.cy });
   const { u, v } = ellipseAxes(e);
   const rx = e.rx * k;
   const ry = e.ry * k;
-  const inner = 1 - area.geometry.feather / 100;
+  const inner = 1 - component.geometry.feather / 100;
   const at = (axis: Point, r: number): Point => ({ x: c.x + axis.x * r, y: c.y + axis.y * r });
   const hx = at(u, rx);
   const hy = at(v, ry);

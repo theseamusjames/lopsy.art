@@ -4,10 +4,17 @@
  * (`recipe.tone.exposure`), so edits to different sliders made on two
  * devices both survive a merge (spec 6.6).
  *
- * Curves are one JSON-array leaf per channel and a crop or an area's
- * geometry one object leaf, so each merges as a whole; every other control
- * is one leaf. Areas are keyed by ID (`areas.<id>.…`) with a `deleted`
- * tombstone. Spot removal (spec 5.4) is not in the recipe yet.
+ * Curves are one JSON-array leaf per channel, and a crop, a mask
+ * component's geometry or range and a brush stroke one object leaf each, so
+ * each merges as a whole; every other control is one leaf. Areas are keyed
+ * by ID (`areas.<id>.…`) with a `deleted` tombstone. An area's mask is a
+ * list of components combined in order: the first in the area's own leaves
+ * (`areas.<id>.kind`, `geometry`, `range`, `strokes.<strokeId>`), the
+ * others as parts (`areas.<id>.parts.<partId>.…`), each with a tombstone of
+ * its own, so components and strokes added on two devices both survive.
+ * Part and stroke IDs are short (`newShortId`), which keeps the longest
+ * path within the journal's limit, and a stroke stores its points as text
+ * (`encodeStrokeInts`). Spot removal (spec 5.4) is not in the recipe yet.
  *
  * Controls added after the first release count in `recipeHash` only when
  * they differ from their default (`LATER_PATHS`, `LATER_GROUPS`), so a
@@ -83,10 +90,123 @@ export interface ColorGrading {
   readonly balance: number;
 }
 
-export type AreaKind = 'linear' | 'radial';
+/** What a mask component is: a gradient, an ellipse, painted strokes, or a range of the photo's brightness or colour. */
+export type ComponentKind = 'linear' | 'radial' | 'brush' | 'brightness' | 'color';
+/** The kinds a new area can start from: any component's. */
+export type AreaKind = ComponentKind;
+export const COMPONENT_KINDS: readonly ComponentKind[] = ['linear', 'radial', 'brush', 'brightness', 'color'];
 
 /**
- * A linear area: full effect on the (x0, y0) side, none past (x1, y1),
+ * How a component after the first combines with the mask so far (m) and
+ * its own value (v): `add` is the union (m + v − m·v), `subtract` cuts it
+ * away (m·(1 − v)), `intersect` keeps the overlap (m·v).
+ */
+export type MaskOp = 'add' | 'subtract' | 'intersect';
+export const MASK_OPS: readonly MaskOp[] = ['add', 'subtract', 'intersect'];
+
+/** The ID of the component held in the area's own leaves (`areas.<id>.kind` and the rest): the first slot. */
+export const BASE_COMPONENT = 'base';
+
+/** The most components a mask holds; past it, the newest are dropped. */
+export const MAX_COMPONENTS = 8;
+/** The most brush components a mask holds; past it, the newest brushes are dropped. */
+export const MAX_BRUSHES = 3;
+/** The most strokes a brush holds; past it, the newest are dropped. */
+export const MAX_STROKES = 300;
+/** The most points a stroke holds; past it, the stroke is cut short. */
+export const MAX_STROKE_POINTS = 400;
+/** A stroke point's units across the source image's width (x) or height (y). */
+export const STROKE_UNIT = 20000;
+/** A stroke's radius, as a fraction of the source image's long edge. */
+export const MIN_STROKE_RADIUS = 0.0005;
+export const MAX_STROKE_RADIUS = 0.25;
+/**
+ * The longest part or stroke ID the helpers take: a short ID
+ * (`newShortId`, 12 characters) fits. With an area's longest ID it keeps
+ * 'recipe.areas.<id>.parts.<partId>.strokes.<strokeId>' within the
+ * journal's limit on a field's path.
+ */
+export const MAX_COMPONENT_ID_LENGTH = 16;
+
+/**
+ * A brightness range: where the photo's lightness (OkLab L of the photo
+ * before any edit, 0..100) lies between `lo` and `hi`, fading over `soft`
+ * on either side. Each 0..100, `lo` <= `hi`.
+ */
+export interface BrightnessRange {
+  readonly lo: number;
+  readonly hi: number;
+  readonly soft: number;
+}
+
+/**
+ * A colour range: where the photo's chromaticity (of the photo before any
+ * edit) lies within `range` of the colour at `hue` degrees (0..360) and
+ * `chroma` (0..100), fading over `soft` (0..100) past it; `range` 1..100.
+ */
+export interface ColorRange {
+  readonly hue: number;
+  readonly chroma: number;
+  readonly range: number;
+  readonly soft: number;
+}
+
+/**
+ * One painted stroke of a brush, with what it was painted with. Points are
+ * `p` = x0, y0, x1, y1, …: integers, STROKE_UNIT per source width (x) and
+ * height (y) of the unrotated source image, −STROKE_UNIT..2·STROKE_UNIT
+ * (a stroke may run off the photo). One point is a dot. In memory the
+ * points and pressure are numbers; the leaf stores them as text
+ * (`BrushStrokeLeaf`).
+ */
+export interface BrushStroke {
+  /** Its leaf's key (`strokes.<id>`, a `newShortId`): time-ordered, so strokes sort into the order they were painted. */
+  readonly id: string;
+  readonly p: readonly number[];
+  /** Radius, as a fraction of the source image's long edge, MIN_STROKE_RADIUS..MAX_STROKE_RADIUS. */
+  readonly s: number;
+  /** Feather, 0..100. */
+  readonly f: number;
+  /** Flow, 1..100: how much one stroke lays down. */
+  readonly w: number;
+  /** Whether it erases. */
+  readonly e: boolean;
+  /** Per-point radius scale (pen pressure), integers 1..100, one per point; absent is 100 throughout. */
+  readonly r?: readonly number[];
+}
+
+/**
+ * A stroke as its leaf stores it: no ID (that is the path), `e: 1` only
+ * when it erases, and the points and pressure as text
+ * (`encodeStrokeInts`), which keeps a stroke a handful of JSON nodes and a
+ * few kilobytes at most.
+ */
+export interface BrushStrokeLeaf {
+  /** The points, `encodeStrokeInts(p, 2)`. */
+  readonly p: string;
+  readonly s: number;
+  readonly f: number;
+  readonly w: number;
+  readonly e?: 1;
+  /** The pressure, `encodeStrokeInts(r, 1)`. */
+  readonly r?: string;
+}
+
+/**
+ * One component of a mask. `id` is BASE_COMPONENT for the first slot, else
+ * the part's ID. The first component's `op` is always 'add'.
+ */
+export type MaskComponent = { readonly id: string; readonly op: MaskOp } & (
+  | { readonly kind: 'linear'; readonly geometry: LinearGeometry }
+  | { readonly kind: 'radial'; readonly geometry: RadialGeometry }
+  /** Live strokes in ID order (the order they were painted). */
+  | { readonly kind: 'brush'; readonly strokes: readonly BrushStroke[] }
+  | { readonly kind: 'brightness'; readonly range: BrightnessRange }
+  | { readonly kind: 'color'; readonly range: ColorRange }
+);
+
+/**
+ * A linear component: full effect on the (x0, y0) side, none past (x1, y1),
  * fading in between. Points are normalized to the unrotated source image
  * (like `CropRect`) and may lie outside it (-1..2).
  */
@@ -98,7 +218,7 @@ export interface LinearGeometry {
 }
 
 /**
- * A radial area: an ellipse centred on (cx, cy) with radii rx, ry (as
+ * A radial component: an ellipse centred on (cx, cy) with radii rx, ry (as
  * fractions of the source image's width and height), turned by `angle`
  * degrees, softened over `feather` percent of its radius. Normalized to
  * the unrotated source image.
@@ -153,7 +273,14 @@ export type Area = {
    * through the area's mask. Leaves are `areas.<id>.fx.<recipe path>`.
    */
   readonly effects: Recipe;
-} & ({ readonly kind: 'linear'; readonly geometry: LinearGeometry } | { readonly kind: 'radial'; readonly geometry: RadialGeometry });
+  /**
+   * The mask, combined in order: the base (BASE_COMPONENT) first unless
+   * its slot is empty (`kind: 'none'`), then the live parts in creation
+   * order. None is a mask of 0 (with Invert, the whole photo). Invert and
+   * Amount apply after them.
+   */
+  readonly components: readonly MaskComponent[];
+};
 
 /** The most live areas a recipe holds; past it, the newest are dropped. */
 export const MAX_AREAS = 8;
@@ -220,7 +347,8 @@ export interface Recipe {
   /**
    * Live areas by ID; `liveAreas` lists them in creation order. Each field
    * is its own leaf (`areas.<id>.adjustments.exposure`), so edits to one
-   * area on two devices merge; deletion is the leaf `areas.<id>.deleted`.
+   * area on two devices merge; deletion is the leaf `areas.<id>.deleted`,
+   * and a part's `areas.<id>.parts.<partId>.deleted`.
    */
   readonly areas: Readonly<Record<string, Area>>;
 }
@@ -346,19 +474,38 @@ export const RECIPE_RANGES: Readonly<Record<string, RecipeRange>> = {
   'areas.*.geometry.ry': { min: 0.005, max: 4, step: 0.001 },
   'areas.*.geometry.angle': { min: -180, max: 180, step: 0.1 },
   'areas.*.geometry.feather': { min: 0, max: 100, step: 1 },
+  // A brightness range: OkLab lightness, 0 black to 100 white; softness on the same scale.
+  'areas.*.range.lo': { min: 0, max: 100, step: 1 },
+  'areas.*.range.hi': { min: 0, max: 100, step: 1 },
+  'areas.*.range.soft': { min: 0, max: 100, step: 1 },
+  // A colour range: degrees round the colour wheel, then how strong the colour is.
+  'areas.*.range.hue': { min: 0, max: 360, step: 1 },
+  'areas.*.range.chroma': { min: 0, max: 100, step: 1 },
+  // How far from the colour still matches; 0 would match nothing.
+  'areas.*.range.range': { min: 1, max: 100, step: 1 },
 };
 
-/** An area's ID: letters, digits, '-' and '_' (a UUIDv7 from `newId`). */
+/** An area's ID: letters, digits, '-' and '_' (a UUIDv7 from `newId`). Part and stroke IDs read by the same pattern. */
 const AREA_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const AREA_PATH = /^areas\.([A-Za-z0-9_-]{1,64})\.(.+)$/;
+/** Within an area: a part's leaf ('parts.<partId>.<field>'). */
+const PART_FIELD = /^parts\.([A-Za-z0-9_-]{1,64})\.(.+)$/;
+/** Within a component: a stroke's leaf ('strokes.<strokeId>'). */
+const STROKE_FIELD = /^strokes\.([A-Za-z0-9_-]{1,64})$/;
 
-/** The range for a recipe path, area paths included ('areas.<id>.amount' -> 'areas.*.amount', 'areas.<id>.fx.tone.whites' -> 'tone.whites'). */
+/**
+ * The range for a recipe path, area paths included ('areas.<id>.amount' ->
+ * 'areas.*.amount', 'areas.<id>.parts.<partId>.range.hue' ->
+ * 'areas.*.range.hue', 'areas.<id>.fx.tone.whites' -> 'tone.whites').
+ */
 export function rangeForPath(path: string): RecipeRange | undefined {
   const m = AREA_PATH.exec(path);
   const field = m?.[2];
   if (field === undefined) return RECIPE_RANGES[path];
   // An area's own effect has the range of the recipe setting it mirrors.
-  return RECIPE_RANGES[field.startsWith('fx.') ? field.slice('fx.'.length) : `areas.*.${field}`];
+  if (field.startsWith('fx.')) return RECIPE_RANGES[field.slice('fx.'.length)];
+  // A part's fields have the ranges of the base's.
+  return RECIPE_RANGES[`areas.*.${PART_FIELD.exec(field)?.[2] ?? field}`];
 }
 
 export const IDENTITY_CURVE: readonly CurvePoint[] = [
@@ -461,6 +608,9 @@ export type RecipeLeaf =
   | readonly CurvePoint[]
   | LinearGeometry
   | RadialGeometry
+  | BrightnessRange
+  | ColorRange
+  | BrushStrokeLeaf
   | null;
 
 /** The recipe flattened to dotted paths ('tone.exposure' -> 0.3). */
@@ -507,20 +657,52 @@ export function recipeToPaths(recipe: Recipe): Record<string, RecipeLeaf> {
   return out;
 }
 
-/** An area's leaves, by full recipe path. */
+/**
+ * An area's leaves, by full recipe path. An area whose mask is one linear
+ * or radial base and no parts writes exactly the leaves areas had before
+ * masks were made of components (`kind`, `geometry`, …), so its hash is
+ * unchanged.
+ */
 function areaPaths(area: Area): Record<string, RecipeLeaf> {
   const p = `areas.${area.id}.`;
-  const out: Record<string, RecipeLeaf> = {
-    [`${p}kind`]: area.kind,
-    [`${p}geometry`]: area.geometry,
-    [`${p}invert`]: area.invert,
-    [`${p}amount`]: area.amount,
-    [`${p}name`]: area.name,
-  };
+  const components = area.components ?? [];
+  const base = components.find((c) => c.id === BASE_COMPONENT);
+  const out: Record<string, RecipeLeaf> = {};
+  if (base) componentLeaves(p, base, out);
+  else out[`${p}kind`] = 'none';
+  out[`${p}invert`] = area.invert;
+  out[`${p}amount`] = area.amount;
+  out[`${p}name`] = area.name;
   for (const key of AREA_ADJUSTMENTS) out[`${p}adjustments.${key}`] = area.adjustments[key];
   const effects = recipeToPaths(area.effects ?? DEFAULT_RECIPE);
   for (const path of areaEffectPaths()) out[`${p}${AREA_FX}${path}`] = effects[path] ?? null;
+  for (const c of components) {
+    if (c === base) continue;
+    const pp = `${p}parts.${c.id}.`;
+    componentLeaves(pp, c, out);
+    out[`${pp}op`] = c.op;
+  }
   return out;
+}
+
+/** A component's kind and shape, under `prefix` (its `componentPath`). */
+function componentLeaves(prefix: string, c: MaskComponent, out: Record<string, RecipeLeaf>): void {
+  out[`${prefix}kind`] = c.kind;
+  if (c.kind === 'linear' || c.kind === 'radial') out[`${prefix}geometry`] = c.geometry;
+  else if (c.kind === 'brightness' || c.kind === 'color') out[`${prefix}range`] = c.range;
+  else {
+    for (const stroke of c.strokes) {
+      const leaf = strokeLeaf(stroke);
+      if (leaf) out[`${prefix}strokes.${stroke.id}`] = leaf;
+    }
+  }
+}
+
+/** The one object leaf that holds a component's shape, by kind; null for a brush, whose strokes are a leaf each. */
+function shapeField(kind: ComponentKind): 'geometry' | 'range' | null {
+  if (kind === 'linear' || kind === 'radial') return 'geometry';
+  if (kind === 'brightness' || kind === 'color') return 'range';
+  return null;
 }
 
 /** The live areas in creation order (their IDs are time-ordered). */
@@ -528,42 +710,393 @@ export function liveAreas(recipe: Recipe): readonly Area[] {
   return Object.values(recipe.areas ?? {}).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
+/** The leaves of component `componentId` of area `areaId` start with this: the area's own for BASE_COMPONENT, else its part's. */
+export function componentPath(areaId: string, componentId: string): string {
+  return componentId === BASE_COMPONENT ? `areas.${areaId}.` : `areas.${areaId}.parts.${componentId}.`;
+}
+
+/** The component with this ID; undefined when the area has none such. */
+export function findComponent(area: Area | undefined, componentId: string): MaskComponent | undefined {
+  return area?.components.find((c) => c.id === componentId);
+}
+
+/** Whether the mask is one linear or radial component, which the engine renders analytically. */
+export function isSimpleArea(area: Area): boolean {
+  const only = area.components.length === 1 ? area.components[0] : undefined;
+  return only?.kind === 'linear' || only?.kind === 'radial';
+}
+
+/** A part or stroke ID the helpers take: the ID pattern, at most MAX_COMPONENT_ID_LENGTH long. */
+function isComponentId(id: string): boolean {
+  return id.length <= MAX_COMPONENT_ID_LENGTH && AREA_ID.test(id);
+}
+
+function isComponentKind(value: unknown): value is ComponentKind {
+  return typeof value === 'string' && (COMPONENT_KINDS as readonly string[]).includes(value);
+}
+
+function isMaskOp(value: unknown): value is MaskOp {
+  return typeof value === 'string' && (MASK_OPS as readonly string[]).includes(value);
+}
+
 const LINEAR_KEYS = ['x0', 'y0', 'x1', 'y1'] as const;
 const RADIAL_KEYS = ['cx', 'cy', 'rx', 'ry', 'angle', 'feather'] as const;
+const BRIGHTNESS_KEYS = ['lo', 'hi', 'soft'] as const;
+const COLOR_KEYS = ['hue', 'chroma', 'range', 'soft'] as const;
 
-/** Geometry of the kind, clamped to its ranges; null when malformed or degenerate. */
-function geometryFrom(kind: AreaKind, value: unknown): LinearGeometry | RadialGeometry | null {
+/** The object's numbers at `keys`, each clamped to the range of 'areas.*.<leaf>.<key>'; null when one is missing or not finite. */
+function numbersFrom<K extends string>(value: unknown, keys: readonly K[], leaf: 'geometry' | 'range'): Record<K, number> | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
-  const keys = kind === 'linear' ? LINEAR_KEYS : RADIAL_KEYS;
-  const out: Record<string, number> = {};
+  const out = {} as Record<K, number>;
   for (const key of keys) {
     const n = v[key];
     if (typeof n !== 'number' || !Number.isFinite(n)) return null;
-    out[key] = clamp(`areas.*.geometry.${key}`, n, n);
+    out[key] = clamp(`areas.*.${leaf}.${key}`, n, n);
   }
+  return out;
+}
+
+/** Linear geometry, clamped to its ranges; null when malformed or degenerate. */
+function linearFrom(value: unknown): LinearGeometry | null {
+  const g = numbersFrom(value, LINEAR_KEYS, 'geometry');
+  // Both ends at one point give no direction.
+  if (!g || Math.hypot(g.x1 - g.x0, g.y1 - g.y0) < 1e-4) return null;
+  return { x0: g.x0, y0: g.y0, x1: g.x1, y1: g.y1 };
+}
+
+/** Radial geometry, clamped to its ranges; null when malformed. */
+function radialFrom(value: unknown): RadialGeometry | null {
+  const g = numbersFrom(value, RADIAL_KEYS, 'geometry');
+  return g ? { cx: g.cx, cy: g.cy, rx: g.rx, ry: g.ry, angle: g.angle, feather: g.feather } : null;
+}
+
+/** A brightness range, clamped, with `lo` and `hi` in order; null when malformed. */
+function brightnessFrom(value: unknown): BrightnessRange | null {
+  const r = numbersFrom(value, BRIGHTNESS_KEYS, 'range');
+  if (!r) return null;
+  return { lo: Math.min(r.lo, r.hi), hi: Math.max(r.lo, r.hi), soft: r.soft };
+}
+
+/** A colour range, clamped; null when malformed. */
+function colorFrom(value: unknown): ColorRange | null {
+  const r = numbersFrom(value, COLOR_KEYS, 'range');
+  return r ? { hue: r.hue, chroma: r.chroma, range: r.range, soft: r.soft } : null;
+}
+
+/** The 64 characters of a stroke's text, URL-safe: each is 5 value bits and, at 32 and up, "more follows". */
+const STROKE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+/** A character code's place in STROKE_ALPHABET; −1 for one outside it. */
+const STROKE_DIGIT: readonly number[] = Array.from({ length: 128 }, (_, code) => STROKE_ALPHABET.indexOf(String.fromCharCode(code)));
+/** The largest zig-zagged delta a value may be: 32 bits. */
+const MAX_STROKE_DELTA = 0xffffffff;
+/** The most characters one value takes: 7 × 5 bits holds 32. */
+const MAX_DIGITS_PER_VALUE = 7;
+
+/**
+ * Integers as text: each value as its difference from the value `stride`
+ * places before it (the first `stride` from 0), so x follows x and y
+ * follows y; the difference zig-zagged to a non-negative integer (0, −1,
+ * 1, −2, … as 0, 1, 2, 3, …) and written five bits at a time, lowest first,
+ * one character of STROKE_ALPHABET each, every character but a value's last
+ * with 32 added. Throws for a value that is not a safe integer, or a
+ * difference past 32 bits.
+ */
+export function encodeStrokeInts(values: readonly number[], stride: 1 | 2): string {
+  let out = '';
+  const prev = [0, 0];
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i] as number;
+    if (!Number.isSafeInteger(v)) throw new RangeError(`Not an integer: ${v}`);
+    const d = v - (prev[i % stride] ?? 0);
+    prev[i % stride] = v;
+    let z = d >= 0 ? 2 * d : -2 * d - 1;
+    if (z > MAX_STROKE_DELTA) throw new RangeError(`Too large a step: ${d}`);
+    do {
+      const low = z % 32;
+      z = Math.floor(z / 32);
+      out += STROKE_ALPHABET[z > 0 ? low + 32 : low];
+    } while (z > 0);
+  }
+  return out;
+}
+
+/**
+ * The integers `encodeStrokeInts` wrote, or null when the text is not such
+ * a list: a character outside the alphabet, a value left unfinished, one
+ * past 32 bits, a count that is not a multiple of `stride`, or more than
+ * `maxValues` values. Bounded by `maxValues`, and never throws.
+ */
+export function decodeStrokeInts(text: string, stride: 1 | 2, maxValues: number): number[] | null {
+  if (typeof text !== 'string' || text.length > maxValues * MAX_DIGITS_PER_VALUE) return null;
+  const out: number[] = [];
+  const prev = [0, 0];
+  let z = 0;
+  let scale = 1;
+  let digits = 0;
+  for (let i = 0; i < text.length; i++) {
+    const digit = STROKE_DIGIT[text.charCodeAt(i)] ?? -1;
+    if (digit < 0 || ++digits > MAX_DIGITS_PER_VALUE) return null;
+    z += (digit & 31) * scale;
+    if (z > MAX_STROKE_DELTA) return null;
+    if (digit & 32) {
+      scale *= 32;
+      continue;
+    }
+    if (out.length >= maxValues) return null;
+    const slot = out.length % stride;
+    const v = (prev[slot] ?? 0) + (z % 2 === 0 ? z / 2 : -(z + 1) / 2);
+    prev[slot] = v;
+    out.push(v);
+    z = 0;
+    scale = 1;
+    digits = 0;
+  }
+  if (digits > 0 || out.length % stride !== 0) return null;
+  return out;
+}
+
+/** Strokes by the object they were read from (its leaf), so an unchanged stroke is read once and stays the same object. */
+const strokeByLeaf = new WeakMap<object, BrushStroke>();
+/** The leaf a stroke writes: the stored leaf itself when it read unchanged. */
+const leafByStroke = new WeakMap<BrushStroke, BrushStrokeLeaf>();
+
+/**
+ * The most points a stored stroke may hold and still be read (cut to
+ * MAX_STROKE_POINTS); one with more is no stroke. Bounds the decoding.
+ */
+const MAX_READ_POINTS = 4 * MAX_STROKE_POINTS;
+
+/** A stroke's numbers, held to their ranges. */
+interface StrokeData {
+  readonly p: readonly number[];
+  readonly s: number;
+  readonly f: number;
+  readonly w: number;
+  readonly e: boolean;
+  readonly r: readonly number[] | null;
+}
+
+/** An integer in min..max, or null when not a finite number. */
+function intIn(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+/**
+ * A stroke's numbers as they read: points and pressure rounded and
+ * clamped, past MAX_STROKE_POINTS cut off, the settings clamped. Null when
+ * they are no stroke: no point or an odd count of numbers, a number that
+ * is not finite, a pressure list whose length is not the points', or a
+ * setting missing.
+ */
+function strokeData(p: readonly unknown[], r: readonly unknown[] | null, s: unknown, f: unknown, w: unknown, e: boolean): StrokeData | null {
+  if (p.length < 2 || p.length % 2 !== 0) return null;
+  if (r && r.length !== p.length / 2) return null;
+  if (typeof s !== 'number' || !Number.isFinite(s)) return null;
+  if (typeof f !== 'number' || !Number.isFinite(f)) return null;
+  if (typeof w !== 'number' || !Number.isFinite(w)) return null;
+  const count = Math.min(p.length / 2, MAX_STROKE_POINTS);
+  const points: number[] = [];
+  for (let i = 0; i < count * 2; i++) {
+    const n = intIn(p[i], -STROKE_UNIT, 2 * STROKE_UNIT);
+    if (n === null) return null;
+    points.push(n);
+  }
+  let pressure: number[] | null = null;
+  if (r) {
+    pressure = [];
+    for (let i = 0; i < count; i++) {
+      const n = intIn(r[i], 1, 100);
+      if (n === null) return null;
+      pressure.push(n);
+    }
+  }
+  return {
+    p: points,
+    s: Math.min(MAX_STROKE_RADIUS, Math.max(MIN_STROKE_RADIUS, s)),
+    f: Math.min(100, Math.max(0, f)),
+    w: Math.min(100, Math.max(1, w)),
+    e,
+    r: pressure,
+  };
+}
+
+/**
+ * The numbers a stored stroke leaf holds; null when it is no stroke: not
+ * an object, points or pressure that are not text `decodeStrokeInts` reads
+ * (an array is not), or numbers that are no stroke.
+ */
+function strokeDataFromLeaf(value: unknown): StrokeData | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { p, s, f, w, e, r } = value as Record<string, unknown>;
+  if (typeof p !== 'string') return null;
+  const points = decodeStrokeInts(p, 2, 2 * MAX_READ_POINTS);
+  if (!points) return null;
+  let pressure: number[] | null = null;
+  if (r !== undefined && r !== null) {
+    if (typeof r !== 'string') return null;
+    pressure = decodeStrokeInts(r, 1, MAX_READ_POINTS);
+    if (!pressure) return null;
+  }
+  return strokeData(points, pressure, s, f, w, e === 1 || e === true);
+}
+
+/** The leaf that stores the numbers. */
+function leafOf(d: StrokeData): BrushStrokeLeaf {
+  return {
+    p: encodeStrokeInts(d.p, 2),
+    s: d.s,
+    f: d.f,
+    w: d.w,
+    ...(d.e ? { e: 1 as const } : {}),
+    ...(d.r ? { r: encodeStrokeInts(d.r, 1) } : {}),
+  };
+}
+
+/** Whether `value` holds exactly the leaf: the same keys and values. */
+function isSameStrokeLeaf(value: object, leaf: BrushStrokeLeaf): boolean {
+  const v = value as Record<string, unknown>;
+  const keys = Object.keys(leaf) as (keyof BrushStrokeLeaf)[];
+  return Object.keys(v).length === keys.length && keys.every((key) => v[key] === leaf[key]);
+}
+
+function sameNumbers(a: readonly number[] | null | undefined, b: readonly number[] | null | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  return a.length === b.length && a.every((n, i) => b[i] === n);
+}
+
+/**
+ * The stroke a leaf holds, or null when it holds none. A leaf that reads
+ * unchanged is kept as the stroke's own leaf, and a leaf read before gives
+ * back the same stroke: so a stroke keeps its identity from one recipe to
+ * the next, and a recipe written to paths and read back decodes no stroke
+ * twice.
+ */
+function strokeFrom(id: string, value: unknown): BrushStroke | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const known = strokeByLeaf.get(value);
+  if (known?.id === id) return known;
+  const data = strokeDataFromLeaf(value);
+  if (!data) return null;
+  const made = leafOf(data);
+  const leaf = isSameStrokeLeaf(value, made) ? (value as BrushStrokeLeaf) : made;
+  const stroke: BrushStroke = { id, p: data.p, s: data.s, f: data.f, w: data.w, e: data.e, ...(data.r ? { r: data.r } : {}) };
+  strokeByLeaf.set(value, stroke);
+  strokeByLeaf.set(leaf, stroke);
+  leafByStroke.set(stroke, leaf);
+  return stroke;
+}
+
+/** A stroke's shape without its ID, as `strokeValues` takes it: the points and pressure as numbers. */
+export type BrushStrokeShape = Omit<BrushStroke, 'id'>;
+
+function shapeData(stroke: BrushStrokeShape): StrokeData | null {
+  return strokeData(stroke.p ?? [], stroke.r ?? null, stroke.s, stroke.f, stroke.w, stroke.e === true);
+}
+
+/** The leaf a stroke writes: the one it was read from, else one made (and kept) for it; null for a stroke that is no stroke. */
+function strokeLeaf(stroke: BrushStroke): BrushStrokeLeaf | null {
+  const known = leafByStroke.get(stroke);
+  if (known) return known;
+  const data = shapeData(stroke);
+  if (!data) return null;
+  const leaf = leafOf(data);
+  leafByStroke.set(stroke, leaf);
+  // Read back, the leaf gives this stroke only when it holds what the stroke does.
+  const same =
+    sameNumbers(data.p, stroke.p) &&
+    sameNumbers(data.r, stroke.r) &&
+    data.s === stroke.s &&
+    data.f === stroke.f &&
+    data.w === stroke.w &&
+    data.e === stroke.e;
+  if (same) strokeByLeaf.set(leaf, stroke);
+  return leaf;
+}
+
+/** A brush's live strokes, in ID order, the oldest MAX_STROKES. */
+function strokesFrom(prefix: string, paths: Readonly<Record<string, unknown>>, ids: string[] | undefined): BrushStroke[] {
+  const out: BrushStroke[] = [];
+  for (const id of (ids ?? []).sort()) {
+    if (out.length >= MAX_STROKES) break;
+    const stroke = strokeFrom(id, paths[`${prefix}strokes.${id}`]);
+    if (stroke) out.push(stroke);
+  }
+  return out;
+}
+
+/** The component of the kind whose leaves start with `prefix`; null when its shape is malformed. */
+function componentFrom(
+  kind: ComponentKind,
+  id: string,
+  op: MaskOp,
+  prefix: string,
+  paths: Readonly<Record<string, unknown>>,
+  strokeIds: string[] | undefined,
+): MaskComponent | null {
   if (kind === 'linear') {
-    const g = out as unknown as LinearGeometry;
-    // Both ends at one point give no direction.
-    if (Math.hypot(g.x1 - g.x0, g.y1 - g.y0) < 1e-4) return null;
-    return { x0: g.x0, y0: g.y0, x1: g.x1, y1: g.y1 };
+    const geometry = linearFrom(paths[`${prefix}geometry`]);
+    return geometry ? { id, op, kind, geometry } : null;
   }
-  const g = out as unknown as RadialGeometry;
-  return { cx: g.cx, cy: g.cy, rx: g.rx, ry: g.ry, angle: g.angle, feather: g.feather };
+  if (kind === 'radial') {
+    const geometry = radialFrom(paths[`${prefix}geometry`]);
+    return geometry ? { id, op, kind, geometry } : null;
+  }
+  if (kind === 'brightness') {
+    const range = brightnessFrom(paths[`${prefix}range`]);
+    return range ? { id, op, kind, range } : null;
+  }
+  if (kind === 'color') {
+    const range = colorFrom(paths[`${prefix}range`]);
+    return range ? { id, op, kind, range } : null;
+  }
+  return { id, op, kind, strokes: strokesFrom(prefix, paths, strokeIds) };
+}
+
+/** What an area's paths hold besides its fixed leaves: the IDs of its parts, and of each component's strokes. */
+interface AreaIndex {
+  readonly parts: Set<string>;
+  /** Stroke IDs by component ID (BASE_COMPONENT for the base's). */
+  readonly strokes: Map<string, string[]>;
 }
 
 /** The areas the paths hold: tombstoned and malformed ones dropped, then the oldest MAX_AREAS kept. */
 function areasFrom(paths: Readonly<Record<string, unknown>>): Record<string, Area> {
-  const ids = new Set<string>();
+  // One pass finds every area, part and stroke; an area then reads only its own leaves.
+  const index = new Map<string, AreaIndex>();
   for (const path of Object.keys(paths)) {
+    if (!path.startsWith('areas.')) continue;
     const m = AREA_PATH.exec(path);
-    if (m?.[1] !== undefined) ids.add(m[1]);
+    const id = m?.[1];
+    const field = m?.[2];
+    if (id === undefined || field === undefined) continue;
+    let entry = index.get(id);
+    if (!entry) {
+      entry = { parts: new Set(), strokes: new Map() };
+      index.set(id, entry);
+    }
+    let component = BASE_COMPONENT;
+    let rest = field;
+    const part = PART_FIELD.exec(field);
+    if (part?.[1] !== undefined && part[2] !== undefined) {
+      // A part cannot take the base's ID.
+      if (part[1] === BASE_COMPONENT) continue;
+      component = part[1];
+      rest = part[2];
+      entry.parts.add(component);
+    }
+    const stroke = STROKE_FIELD.exec(rest)?.[1];
+    if (stroke === undefined) continue;
+    const strokes = entry.strokes.get(component);
+    if (strokes) strokes.push(stroke);
+    else entry.strokes.set(component, [stroke]);
   }
   const out: Record<string, Area> = {};
   let kept = 0;
-  for (const id of [...ids].sort()) {
+  for (const id of [...index.keys()].sort()) {
     if (kept >= MAX_AREAS) break;
-    const area = areaFrom(id, paths);
+    const area = areaFrom(id, paths, index.get(id) ?? { parts: new Set(), strokes: new Map() });
     if (!area) continue;
     out[id] = area;
     kept++;
@@ -571,18 +1104,45 @@ function areasFrom(paths: Readonly<Record<string, unknown>>): Record<string, Are
   return out;
 }
 
-function areaFrom(id: string, paths: Readonly<Record<string, unknown>>): Area | null {
+/**
+ * The area, or null when it is deleted, its `kind` is neither a
+ * component's nor 'none', or its base's shape is malformed and no part is
+ * live (so a corrupt area never turns into an empty mask, which with
+ * Invert would cover the whole photo). Only a base `kind` of 'none' (what
+ * Remove writes) makes an empty mask. A part whose shape is malformed is
+ * left out of the mask, and a malformed base with live parts leaves the
+ * parts alone; past MAX_COMPONENTS, or MAX_BRUSHES brushes, the newest are.
+ */
+function areaFrom(id: string, paths: Readonly<Record<string, unknown>>, index: AreaIndex): Area | null {
   const p = `areas.${id}.`;
   if (paths[`${p}deleted`] === true) return null;
   const kind = paths[`${p}kind`];
-  if (kind !== 'linear' && kind !== 'radial') return null;
-  const geometry = geometryFrom(kind, paths[`${p}geometry`]);
-  if (!geometry) return null;
+  if (kind !== 'none' && !isComponentKind(kind)) return null;
+  const components: MaskComponent[] = [];
+  let brushes = 0;
+  const take = (componentKind: ComponentKind, componentId: string, op: MaskOp, prefix: string) => {
+    if (componentKind === 'brush' && brushes >= MAX_BRUSHES) return;
+    // The first component starts the mask, whatever its part says.
+    const c = componentFrom(componentKind, componentId, components.length === 0 ? 'add' : op, prefix, paths, index.strokes.get(componentId));
+    if (!c) return;
+    if (componentKind === 'brush') brushes++;
+    components.push(c);
+  };
+  if (kind !== 'none') take(kind, BASE_COMPONENT, 'add', p);
+  for (const partId of [...index.parts].sort()) {
+    if (components.length >= MAX_COMPONENTS) break;
+    const pp = `${p}parts.${partId}.`;
+    if (paths[`${pp}deleted`] === true) continue;
+    const partKind = paths[`${pp}kind`];
+    const op = paths[`${pp}op`];
+    if (isComponentKind(partKind) && isMaskOp(op)) take(partKind, partId, op, pp);
+  }
+  if (kind !== 'none' && components.length === 0) return null;
   const name = paths[`${p}name`];
   const adjustments = Object.fromEntries(
     AREA_ADJUSTMENTS.map((key) => [key, clamp(`${p}adjustments.${key}`, paths[`${p}adjustments.${key}`], 0)]),
   ) as unknown as AreaAdjustments;
-  const common = {
+  return {
     id,
     invert: paths[`${p}invert`] === true,
     amount: clamp(`${p}amount`, paths[`${p}amount`], 100),
@@ -590,10 +1150,8 @@ function areaFrom(id: string, paths: Readonly<Record<string, unknown>>): Area | 
     adjustments,
     // Read as a recipe is, so each leaf is held to its range and a missing or broken one is its default.
     effects: recipeFromPaths(Object.fromEntries(areaEffectPaths().map((path) => [path, paths[`${p}${AREA_FX}${path}`]]))),
+    components,
   };
-  return kind === 'linear'
-    ? { ...common, kind, geometry: geometry as LinearGeometry }
-    : { ...common, kind, geometry: geometry as RadialGeometry };
 }
 
 /** A leaf of an area, as `recipeFromPaths` would read it on its own; undefined to drop it. */
@@ -602,7 +1160,7 @@ function areaLeafJson(path: string, value: unknown): Json | undefined {
   const field = m?.[2];
   if (field === undefined) return undefined;
   if (field === 'deleted') return value === true;
-  if (field === 'kind') return value === 'linear' || value === 'radial' ? value : undefined;
+  if (field === 'kind') return value === 'none' || isComponentKind(value) ? value : undefined;
   if (field === 'invert') return value === true;
   if (field === 'name') return typeof value === 'string' ? value.slice(0, 100) : '';
   if (field === 'amount') return clamp(path, value, 100);
@@ -614,10 +1172,35 @@ function areaLeafJson(path: string, value: unknown): Json | undefined {
     if (!areaEffectPaths().includes(effect)) return undefined;
     return recipeLeafJson(recipeToPaths(recipeFromPaths({ [effect]: value }))[effect] ?? null);
   }
+  const part = PART_FIELD.exec(field);
+  if (part?.[1] !== undefined && part[2] !== undefined) {
+    if (part[1] === BASE_COMPONENT) return undefined;
+    const partField = part[2];
+    if (partField === 'deleted') return value === true;
+    // A part is never empty: removing one is its tombstone.
+    if (partField === 'kind') return isComponentKind(value) ? value : undefined;
+    if (partField === 'op') return isMaskOp(value) ? value : undefined;
+    return shapeLeafJson(partField, value);
+  }
+  return shapeLeafJson(field, value);
+}
+
+/** A component's shape leaf (geometry, range or a stroke) as it reads on its own; undefined to drop it. */
+function shapeLeafJson(field: string, value: unknown): Json | undefined {
+  // The kind is not known here: a shape that fits any kind is kept, and checked again when read.
   if (field === 'geometry') {
-    // The kind is not known here: geometry that fits either is kept, and checked again when read.
-    const g = geometryFrom('radial', value) ?? geometryFrom('linear', value);
-    return g ? ({ ...g } as Json) : undefined;
+    const g = radialFrom(value) ?? linearFrom(value);
+    return g ? recipeLeafJson(g) : undefined;
+  }
+  if (field === 'range') {
+    const r = colorFrom(value) ?? brightnessFrom(value);
+    return r ? recipeLeafJson(r) : undefined;
+  }
+  if (STROKE_FIELD.test(field)) {
+    // Null removes a stroke; a stroke that is malformed is dropped, so it removes nothing.
+    if (value === null) return null;
+    const data = strokeDataFromLeaf(value);
+    return data ? recipeLeafJson(leafOf(data)) : undefined;
   }
   return undefined;
 }
@@ -628,26 +1211,48 @@ export interface NewArea {
   readonly values: Record<string, Json>;
 }
 
+/** Where a new linear or radial component starts: across or over the middle of the image. */
+const NEW_LINEAR: LinearGeometry = { x0: 0.5, y0: 0.25, x1: 0.5, y1: 0.75 };
+const NEW_RADIAL: RadialGeometry = { cx: 0.5, cy: 0.5, rx: 0.25, ry: 0.25, angle: 0, feather: 50 };
+/** A new brightness range: the brighter half, softly. */
+export const DEFAULT_BRIGHTNESS_RANGE: BrightnessRange = { lo: 50, hi: 100, soft: 10 };
+/** A new colour range: a moderate blue, a sky's. */
+export const DEFAULT_COLOR_RANGE: ColorRange = { hue: 250, chroma: 30, range: 30, soft: 20 };
+
+/** A new component of the kind; a brush starts with no strokes. */
+function newComponent(kind: ComponentKind, id: string, op: MaskOp): MaskComponent {
+  if (kind === 'linear') return { id, op, kind, geometry: NEW_LINEAR };
+  if (kind === 'radial') return { id, op, kind, geometry: NEW_RADIAL };
+  if (kind === 'brightness') return { id, op, kind, range: DEFAULT_BRIGHTNESS_RANGE };
+  if (kind === 'color') return { id, op, kind, range: DEFAULT_COLOR_RANGE };
+  return { id, op, kind, strokes: [] };
+}
+
+/** Leaves as recipe values, each copied into plain JSON. */
+function leafValues(leaves: Readonly<Record<string, RecipeLeaf>>): Record<string, Json> {
+  const out: Record<string, Json> = {};
+  for (const [path, value] of Object.entries(leaves)) out[path] = recipeLeafJson(value);
+  return out;
+}
+
 /**
- * A new area with neutral adjustments over the middle of the image; null
- * when the recipe already holds MAX_AREAS. `id` is normally `newId()`.
+ * A new area with neutral adjustments whose mask is one component of the
+ * kind (a gradient or an ellipse over the middle of the image, a brush with
+ * no strokes, DEFAULT_BRIGHTNESS_RANGE or DEFAULT_COLOR_RANGE); null when
+ * the recipe already holds MAX_AREAS. `id` is normally `newId()`.
  */
 export function addArea(recipe: Recipe, kind: AreaKind, id: string, name = ''): NewArea | null {
   if (!AREA_ID.test(id)) throw new Error(`Invalid area ID: ${id}`);
   if (liveAreas(recipe).length >= MAX_AREAS) return null;
-  const geometry: LinearGeometry | RadialGeometry =
-    kind === 'linear'
-      ? { x0: 0.5, y0: 0.25, x1: 0.5, y1: 0.75 }
-      : { cx: 0.5, cy: 0.5, rx: 0.25, ry: 0.25, angle: 0, feather: 50 };
-  const area = {
+  const area: Area = {
     id,
     invert: false,
     amount: 100,
     name,
     adjustments: Object.fromEntries(AREA_ADJUSTMENTS.map((k) => [k, 0])) as unknown as AreaAdjustments,
     effects: DEFAULT_RECIPE,
-    ...(kind === 'linear' ? { kind, geometry: geometry as LinearGeometry } : { kind, geometry: geometry as RadialGeometry }),
-  } as Area;
+    components: [newComponent(kind, BASE_COMPONENT, 'add')],
+  };
   const values: Record<string, Json> = { [`areas.${id}.deleted`]: false };
   // A new area's own effects are all at their defaults, which a missing leaf reads as: they are not written.
   for (const [path, value] of Object.entries(areaPaths(area))) {
@@ -656,20 +1261,90 @@ export function addArea(recipe: Recipe, kind: AreaKind, id: string, name = ''): 
   return { id, values };
 }
 
+export interface NewComponent {
+  /** BASE_COMPONENT when it filled the empty base slot, else the new part's ID. */
+  readonly id: string;
+  /** Recipe values that create it, for `editRecipe`. */
+  readonly values: Record<string, Json>;
+}
+
 /**
- * A copy of the live area `sourceId` under a new ID: its kind, shape,
- * amount, invert and adjustments, and its name with " copy" when it has
- * one. Null when there is no such area or the recipe already holds
- * MAX_AREAS.
+ * A new component of the kind for the live area `areaId`, combined by
+ * `op`: the base when the mask is empty (its base slot 'none' and no live
+ * part), else a new part `partId` (normally `newShortId()`). Null when
+ * there is no such area, or the mask already holds MAX_COMPONENTS, or
+ * MAX_BRUSHES brushes for a brush. Throws for an invalid `partId` or one
+ * longer than MAX_COMPONENT_ID_LENGTH.
+ */
+export function addComponent(recipe: Recipe, areaId: string, kind: ComponentKind, partId: string, op: MaskOp): NewComponent | null {
+  if (!isComponentId(partId) || partId === BASE_COMPONENT) throw new Error(`Invalid component ID: ${partId}`);
+  if (!isMaskOp(op)) throw new Error(`Invalid mask op: ${String(op)}`);
+  const area = (recipe.areas ?? {})[areaId];
+  if (!area || area.components.length >= MAX_COMPONENTS) return null;
+  if (kind === 'brush' && area.components.filter((c) => c.kind === 'brush').length >= MAX_BRUSHES) return null;
+  const isBase = area.components.length === 0;
+  const component = newComponent(kind, isBase ? BASE_COMPONENT : partId, isBase ? 'add' : op);
+  const prefix = componentPath(areaId, component.id);
+  const leaves: Record<string, RecipeLeaf> = {};
+  if (!isBase) leaves[`${prefix}deleted`] = false;
+  componentLeaves(prefix, component, leaves);
+  if (!isBase) leaves[`${prefix}op`] = op;
+  return { id: component.id, values: leafValues(leaves) };
+}
+
+/** The nulls that remove every live stroke of a brush component; none for any other. */
+function strokeNulls(areaId: string, component: MaskComponent | undefined): Record<string, Json> {
+  const out: Record<string, Json> = {};
+  if (component?.kind !== 'brush') return out;
+  const prefix = componentPath(areaId, component.id);
+  for (const stroke of component.strokes) out[`${prefix}strokes.${stroke.id}`] = null;
+  return out;
+}
+
+/**
+ * The values that remove a component from area `areaId`: a part's
+ * tombstone, or for the base an empty slot (`kind: 'none'`) and its
+ * strokes removed, so a brush that fills the slot later starts clean.
+ */
+export function removeComponent(recipe: Recipe, areaId: string, componentId: string): Record<string, Json> {
+  if (componentId !== BASE_COMPONENT) return { [`${componentPath(areaId, componentId)}deleted`]: true };
+  const base = findComponent((recipe.areas ?? {})[areaId], BASE_COMPONENT);
+  return { [`areas.${areaId}.kind`]: 'none', ...strokeNulls(areaId, base) };
+}
+
+/**
+ * The value that adds or replaces stroke `strokeId` (normally
+ * `newShortId()`) of brush component `componentId`: its leaf, the points
+ * and pressure encoded, rounded and clamped as they read. Throws for an
+ * invalid or too long ID, or a stroke that is no stroke.
+ */
+export function strokeValues(areaId: string, componentId: string, strokeId: string, stroke: BrushStrokeShape): Record<string, Json> {
+  if (!isComponentId(strokeId)) throw new Error(`Invalid stroke ID: ${strokeId}`);
+  if (!isComponentId(componentId)) throw new Error(`Invalid component ID: ${componentId}`);
+  const data = shapeData(stroke);
+  if (!data) throw new Error('Invalid stroke');
+  return { [`${componentPath(areaId, componentId)}strokes.${strokeId}`]: recipeLeafJson(leafOf(data)) };
+}
+
+/** The values that remove every live stroke of brush component `componentId`; none when it is not a brush of the area. */
+export function clearStrokesValues(recipe: Recipe, areaId: string, componentId: string): Record<string, Json> {
+  return strokeNulls(areaId, findComponent((recipe.areas ?? {})[areaId], componentId));
+}
+
+/**
+ * A copy of the live area `sourceId` under a new ID: its mask (every
+ * component, part and stroke; parts keep their IDs, under the new area),
+ * amount, invert, adjustments and own effects, and its name with " copy"
+ * when it has one. Null when there is no such area or the recipe already
+ * holds MAX_AREAS.
  */
 export function duplicateArea(recipe: Recipe, sourceId: string, id: string): NewArea | null {
   if (!AREA_ID.test(id)) throw new Error(`Invalid area ID: ${id}`);
   const source = (recipe.areas ?? {})[sourceId];
   if (!source || liveAreas(recipe).length >= MAX_AREAS) return null;
   const name = source.name.trim() ? `${source.name.trim()} copy`.slice(0, 100) : '';
-  const copy = { ...source, id, name } as Area;
-  const values: Record<string, Json> = { [`areas.${id}.deleted`]: false };
-  for (const [path, value] of Object.entries(areaPaths(copy))) values[path] = recipeLeafJson(value);
+  const copy: Area = { ...source, id, name };
+  const values: Record<string, Json> = { [`areas.${id}.deleted`]: false, ...leafValues(areaPaths(copy)) };
   return { id, values };
 }
 
@@ -679,12 +1354,35 @@ export function removeArea(id: string): Record<string, Json> {
 }
 
 /**
- * Values that delete every live area of `current` not in `next`: what a
- * whole-recipe write needs, since a missing area is otherwise left as is.
+ * Values that remove from `current` what `next` leaves out, since a missing
+ * leaf is otherwise left as is: what a whole-recipe write needs. An area
+ * not in `next` gets its tombstone; for an area in both, a part `next` no
+ * longer has gets its, a stroke it no longer has a null, and a component
+ * whose kind changed (or a base now empty) a null for the shape leaf it no
+ * longer uses.
  */
 export function removedAreaValues(current: Recipe, next: Recipe): Record<string, Json> {
   const out: Record<string, Json> = {};
-  for (const id of Object.keys(current.areas ?? {})) if (!(next.areas ?? {})[id]) Object.assign(out, removeArea(id));
+  for (const [id, area] of Object.entries(current.areas ?? {})) {
+    const after = (next.areas ?? {})[id];
+    if (!after) {
+      Object.assign(out, removeArea(id));
+      continue;
+    }
+    for (const c of area.components) {
+      const kept = findComponent(after, c.id);
+      const prefix = componentPath(id, c.id);
+      if (!kept && c.id !== BASE_COMPONENT) {
+        out[`${prefix}deleted`] = true;
+        continue;
+      }
+      const field = shapeField(c.kind);
+      if (field && (!kept || shapeField(kept.kind) !== field)) out[`${prefix}${field}`] = null;
+      if (c.kind !== 'brush') continue;
+      const strokes = new Set(kept?.kind === 'brush' ? kept.strokes.map((s) => s.id) : []);
+      for (const stroke of c.strokes) if (!strokes.has(stroke.id)) out[`${prefix}strokes.${stroke.id}`] = null;
+    }
+  }
   return out;
 }
 
@@ -933,11 +1631,11 @@ export function groupOfPath(path: string): RecipeGroupId | null {
   return RECIPE_GROUPS.find((g) => g.prefixes.some((p) => path.startsWith(p)))?.id ?? null;
 }
 
-/** A recipe leaf as JSON: crops and curve points are copied into plain objects. */
+/** A recipe leaf as JSON: crops, curve points, geometry, ranges and strokes are copied into plain objects. */
 export function recipeLeafJson(value: RecipeLeaf): Json {
   if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return (value as readonly CurvePoint[]).map((p) => ({ x: p.x, y: p.y }));
-  return { ...(value as unknown as Record<string, number>) };
+  return { ...(value as unknown as Record<string, Json>) };
 }
 
 /** The recipe's values for the given groups, by path, ready for `applyRecipeValues` or a preset. */

@@ -13,6 +13,11 @@ describe('maskActivity', () => {
   it('tells a shape drag from an adjustment', () => {
     expect(maskActivity(shape, 'm1')).toBe('shape');
     expect(maskActivity({ 'areas.m1.geometry.cx': 0.4 }, 'm1')).toBe('shape');
+    expect(maskActivity({ 'areas.m1.range': { lo: 40, hi: 100, soft: 10 } }, 'm1')).toBe('shape');
+    expect(maskActivity({ 'areas.m1.kind': 'none' }, 'm1')).toBe('shape');
+    expect(maskActivity({ 'areas.m1.strokes.s1': null }, 'm1')).toBe('shape');
+    expect(maskActivity({ 'areas.m1.parts.p1.geometry': {} }, 'm1')).toBe('shape');
+    expect(maskActivity({ 'areas.m1.parts.p1.strokes.s1': null }, 'm1')).toBe('shape');
     expect(maskActivity(exposure, 'm1')).toBe('adjust');
     expect(maskActivity(amount, 'm1')).toBe('adjust');
   });

@@ -228,21 +228,19 @@ const EVERYTHING: RecipePatch = {
   areas: {
     'area-a': {
       id: 'area-a',
-      kind: 'radial',
       invert: false,
       amount: 100,
       name: 'Radial',
-      geometry: { cx: 0.6, cy: 0.45, rx: 0.25, ry: 0.2, angle: 20, feather: 50 },
+      components: [{ id: 'base', op: 'add', kind: 'radial', geometry: { cx: 0.6, cy: 0.45, rx: 0.25, ry: 0.2, angle: 20, feather: 50 } }],
       adjustments: { exposure: 0.4, contrast: 10, highlights: 0, shadows: 15, temperature: 10, tint: 0, saturation: 10, localContrast: 0 },
       effects: { sharpness: { amount: 40, radius: 1, edges: 0 }, noise: { luminance: 30, color: 0, detail: 50 } },
     },
     'area-b': {
       id: 'area-b',
-      kind: 'linear',
       invert: false,
       amount: 80,
       name: 'Linear',
-      geometry: { x0: 0.1, y0: 0.1, x1: 0.4, y1: 0.6 },
+      components: [{ id: 'base', op: 'add', kind: 'linear', geometry: { x0: 0.1, y0: 0.1, x1: 0.4, y1: 0.6 } }],
       adjustments: { exposure: -0.3, contrast: 0, highlights: -20, shadows: 0, temperature: -15, tint: 5, saturation: 0, localContrast: 20 },
       effects: {},
     },
@@ -258,11 +256,10 @@ const PER_PIXEL: RecipePatch = {
   areas: {
     'area-a': {
       id: 'area-a',
-      kind: 'radial',
       invert: true,
       amount: 100,
       name: 'Radial',
-      geometry: { cx: 0.4, cy: 0.5, rx: 0.3, ry: 0.25, angle: -15, feather: 60 },
+      components: [{ id: 'base', op: 'add', kind: 'radial', geometry: { cx: 0.4, cy: 0.5, rx: 0.3, ry: 0.25, angle: -15, feather: 60 } }],
       adjustments: { exposure: -0.5, contrast: 0, highlights: 0, shadows: 0, temperature: 15, tint: 0, saturation: -20, localContrast: 0 },
       effects: {},
     },

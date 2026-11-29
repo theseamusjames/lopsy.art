@@ -4,7 +4,7 @@
  * recipe's source-normalized geometry (engine/areas.ts).
  */
 
-import { DEFAULT_RECIPE, areaEffectPaths, recipeToPaths, type Area } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, areaEffectPaths, recipeToPaths, type Area, type ComponentKind } from '@lopsy/photos-core/library/recipe';
 import type { DocEllipse, Point } from '../engine/areas';
 
 export type LinearHandle = 'move' | 'start' | 'end';
@@ -64,6 +64,22 @@ export function dragRadial(start: RadialDrag, handle: RadialHandle, from: Point,
 /** The name an area shows, as a mask in the UI: its own, or "Mask 2" by its place in the list. */
 export function areaLabel(area: Area, index: number): string {
   return area.name.trim() || `Mask ${index + 1}`;
+}
+
+/** A mask component's kind in words. */
+export const COMPONENT_KIND_LABELS: Readonly<Record<ComponentKind, string>> = {
+  linear: 'Linear',
+  radial: 'Radial',
+  brush: 'Brush',
+  brightness: 'Brightness',
+  color: 'Color',
+};
+
+/** What a mask is made of, in words: its one component's kind ('Linear', 'Radial'), else 'Combined', or 'Empty' for none. */
+export function maskKindLabel(area: Area): string {
+  const [first] = area.components;
+  if (!first) return 'Empty';
+  return area.components.length === 1 ? COMPONENT_KIND_LABELS[first.kind] : 'Combined';
 }
 
 /** The adjustment sliders a mask shows (local contrast is not rendered per mask yet). */

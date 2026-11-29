@@ -276,11 +276,10 @@ const EVERYTHING: RecipePatch = {
   areas: {
     'area-a': {
       id: 'area-a',
-      kind: 'radial',
       invert: false,
       amount: 100,
       name: 'Radial',
-      geometry: { cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.15, angle: 20, feather: 50 },
+      components: [{ id: 'base', op: 'add', kind: 'radial', geometry: { cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.15, angle: 20, feather: 50 } }],
       adjustments: { exposure: 0.4, contrast: 10, highlights: 0, shadows: 15, temperature: 10, tint: 0, saturation: 10, localContrast: 0 },
       effects: { sharpness: { amount: 40, radius: 1, edges: 0 }, noise: { luminance: 30, color: 0, detail: 50 } },
     },

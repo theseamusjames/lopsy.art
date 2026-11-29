@@ -204,8 +204,8 @@ test('a radial mask is added, shaped and renamed by keyboard', async ({ page }) 
   await shape.getByLabel('Feather value').press('Enter');
   expect(await steps(page)).toEqual(['Add radial mask', 'Mask: move', 'Mask: resize', 'Mask: turn', 'Mask: turn', 'Mask: feather']);
   const geometry = await page.evaluate(() => {
-    const recipe = window.__photosHarness?.recipe as { areas: Record<string, { geometry: Record<string, number> }> } | undefined;
-    return Object.values(recipe?.areas ?? {})[0]?.geometry;
+    const recipe = window.__photosHarness?.recipe as { areas: Record<string, { components: { geometry: Record<string, number> }[] }> } | undefined;
+    return Object.values(recipe?.areas ?? {})[0]?.components[0]?.geometry;
   });
   expect(geometry?.cx).toBeCloseTo(0.6, 3);
   expect(geometry?.rx).toBeCloseTo(0.245, 3);
