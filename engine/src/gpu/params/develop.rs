@@ -309,5 +309,10 @@ uniforms! {
         pub source_origin: [i32; 2],
         pub content_origin: [i32; 2],
         pub content_size: [i32; 2],
+        pub gain_map_on: i32,
+        pub gain_map_after_warp: i32,
+        pub grid_size: [i32; 2],
+        pub to_grid_x: [f32; 3],
+        pub to_grid_y: [f32; 3],
     }
 }

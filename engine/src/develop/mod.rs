@@ -22,7 +22,7 @@
 //!
 //! | # | Stage | Space (working space on) | Pass | Shader (`gpu/shaders/`) | CPU reference (`lopsy_core::`) |
 //! |---|---|---|---|---|---|
-//! | 1L | Lens: the photo's layer resampled before the layers are composited — the file's or the manual distortion, each colour plane at its own place (fringes), fall-off as a gain; Straighten joins the same resample. Not a compositor stage: a layer operation, as straighten is | camera RGB (RAW) or the photo's encoding | `document::layer_transform_gpu` (`TransformParams::Lens`) | `develop/lens.wgsl` | `lens::lens_reference` |
+//! | 1L | Lens: the photo's layer resampled before the layers are composited — the file's or the manual distortion, each colour plane at its own place (fringes), fall-off and the file's lens shading (gain map) as a gain; Straighten joins the same resample. Not a compositor stage: a layer operation, as straighten is | camera RGB (RAW) or the photo's encoding | `document::layer_transform_gpu` (`TransformParams::Lens`) | `develop/lens.wgsl` | `lens::lens_reference` |
 //! | 1 | Layers composited | camera RGB (RAW) or the photo's encoding | `document::compositor` | `blend.wgsl` | — |
 //! | 2 | RAW develop (a RAF or a DNG). Working space off: white balance, camera matrix, exposure, saturation, highlight desaturation, base curve, sRGB. On: white balance, camera matrix to Rec. 2020, exposure, nothing else. A DNG's matrix comes from its own calibration and is recomputed on the CPU for each white balance (`dng::camera_color`) | camera RGB → scene | this module | `develop/raw_develop.wgsl` | `raf::develop::develop_reference`, `raf::develop::scene_reference` |
 //! | 2i | Input step, a photo that is not RAW: decode sRGB or Display P3 to linear Rec. 2020, no curve (rendered equals scene) | encoded → scene | `compositor::enter_working_space` | `develop/working_space.wgsl` | `working_space::input_reference` |
@@ -153,7 +153,12 @@
 //! pixel of T, `toSource` gives the framed source pixel, the lens model
 //! moves each plane to where it is on the sensor, and a Catmull-Rom read
 //! (4×4 texels by `textureLoad`, clamped to the nearest 2×2's range) takes
-//! it, times the gain. The frame keeps its size: the file's warp is applied
+//! it, times the gain: the file's radial fall-off, Vignetting, and the
+//! file's gain map (lens shading, a grid of colour gains read bilinearly
+//! where the plane is on the sensor, or at the corrected position when
+//! the file applies it after its warp). The map's gains come beside the
+//! settings and go up as a small half-float texture for the call, freed
+//! after it. The frame keeps its size: the file's warp is applied
 //! as the file gives it and manual Distortion is scaled to keep the frame
 //! filled. Crop rectangles and the masks' areas are normalized to the
 //! corrected frame, so everything downstream (crop, masks, stages 2–11,
@@ -303,11 +308,14 @@
 //!
 //! Lens (`layer.rs`, `develop.rs`; `lopsy_core::lens`, whose
 //! `LensSettings` is the JSON, camelCase):
-//! - `compositeLayerTransformLens(engine, settingsJson, sourceX, sourceY)`:
-//!   the layer transform's render through the lens pass, in place of
-//!   `compositeLayerTransformAffine`; (`sourceX`, `sourceY`) is the framed
-//!   source pixel of the lifted content's first texel (the window's origin
-//!   for a tile). Throws with `lens::resolve`'s sentence on bad settings.
+//! - `compositeLayerTransformLens(engine, settingsJson, sourceX, sourceY,
+//!   gains?)`: the layer transform's render through the lens pass, in place
+//!   of `compositeLayerTransformAffine`; (`sourceX`, `sourceY`) is the
+//!   framed source pixel of the lifted content's first texel (the window's
+//!   origin for a tile), and `gains` (`Float32Array`, `cols × rows × 3`)
+//!   the description's `lens.gainMap.gains` when the settings carry a
+//!   `gainMap`, left out otherwise. Throws with `lens::resolve`'s or
+//!   `lens::check_gains`'s sentence on bad settings.
 //! - `lensSourceWindow(settingsJson, x, y, width, height)`: `Int32Array`
 //!   `[x0, y0, x1, y1]`, the framed source pixels the destination rectangle
 //!   reads, kernel reach included, not clipped.
@@ -452,9 +460,12 @@
 //!   `lopsy_core::dng::camera_color`, with Kelvin and tint from
 //!   `lopsy_core::cct`; the matrix is computed on the CPU for each white
 //!   balance and the GPU stage is the same. Of a DNG's opcode lists,
-//!   WarpRectilinear and FixVignetteRadial are applied, through the
-//!   description's lens model (stage 1L); every other opcode is listed per
-//!   file in its description's `notApplied`. Its gain table map,
+//!   WarpRectilinear, FixVignetteRadial and GainMap are applied, through
+//!   the description's lens model (stage 1L), as gains and a resample of
+//!   the demosaiced layer: a Bayer file's per-phase gain maps act per
+//!   colour after demosaic rather than on the mosaic, and no value is
+//!   clipped after an opcode; every other opcode is listed per file in its
+//!   description's `notApplied`. Its gain table map,
 //!   hue/saturation and look tables, tone curve and default crop are not
 //!   applied (`dng::linear`). Clipped channels of a RAF are reconstructed on the
 //!   CPU, once, in the linear decode (`lopsy_core::raf::highlights`), not

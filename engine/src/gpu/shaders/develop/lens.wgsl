@@ -1,7 +1,7 @@
 // The lens pass: the photo's layer resampled once through the lens
 // correction (the file's warp or the manual distortion, each colour plane
 // at its own place for the fringes, straighten in u_toSource) with the
-// fall-off as a gain. lopsy_core::lens is the CPU reference
+// fall-off and the file's gain map (lens shading) as a gain. lopsy_core::lens is the CPU reference
 // (lens_reference, lens_pixel); every helper below is one of its
 // functions, with the same order of operations. Change the two together.
 //
@@ -31,8 +31,8 @@ struct Params {
     u_geometry: i32,
     // 1: all three planes are read at one place (one sample, not three).
     u_samePlanes: i32,
-    // 1: a gain other than 1 (a fall-off or Vignetting); without one an
-    // encoded value is not decoded and encoded again.
+    // 1: a gain other than 1 (a fall-off, a gain map or Vignetting);
+    // without one an encoded value is not decoded and encoded again.
     u_gain: i32,
     // Manual Distortion's k and scale, and Vignetting's signed a.
     u_manual: vec3<f32>,
@@ -56,9 +56,22 @@ struct Params {
     // border), and its size: every tap is clamped to the content.
     u_contentOrigin: vec2<i32>,
     u_contentSize: vec2<i32>,
+    // 1: the file's gain map is applied; 0: u_gainMap is not read.
+    u_gainMapOn: i32,
+    // 1: it follows the warp (read at the corrected picture's position),
+    // 0: it precedes it (read where each plane is on the sensor).
+    u_gainMapAfterWarp: i32,
+    // Its points, columns and rows.
+    u_gridSize: vec2<i32>,
+    // The rows of the 2×3 affine: framed source pixel → grid coordinates.
+    u_toGridX: vec3<f32>,
+    u_toGridY: vec3<f32>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
+// The gain map: point (i, j) is texel (i, j), its red, green and blue gains
+// divided by lens::GAIN_TEXEL_SCALE.
+@group(0) @binding(2) var u_gainMap: texture_2d<f32>;
 
 //#include working_space
 
@@ -103,6 +116,40 @@ fn manualGain(a: f32, r2: f32) -> f32 {
         return g;
     }
     return 1.0 / g;
+}
+
+// lens::grid_position: toGrid · pos, clamped to the grid, so that past its
+// edge the edge's gains carry on.
+fn gridPosition(pos: vec2<f32>) -> vec2<f32> {
+    let g = applyAffine(params.u_toGridX, params.u_toGridY, pos);
+    return clamp(g, vec2<f32>(0.0), vec2<f32>(params.u_gridSize - 1));
+}
+
+// One point of the gain map (exact: the scale is a power of two).
+fn gainPoint(i: i32, j: i32) -> vec3<f32> {
+    return textureLoad(u_gainMap, vec2<i32>(i, j), 0).rgb * 4.0;
+}
+
+// lens::sample_gain_map: bilinear between the four points round `g`,
+// (a·(1 − tx) + b·tx)·(1 − ty) + (c·(1 − tx) + d·tx)·ty.
+fn sampleGainMap(g: vec2<f32>) -> vec3<f32> {
+    let f = floor(g);
+    let t = g - f;
+    let i0 = i32(f.x);
+    let j0 = i32(f.y);
+    let i1 = min(i0 + 1, params.u_gridSize.x - 1);
+    let j1 = min(j0 + 1, params.u_gridSize.y - 1);
+    let a = gainPoint(i0, j0);
+    let b = gainPoint(i1, j0);
+    let c = gainPoint(i0, j1);
+    let d = gainPoint(i1, j1);
+    let u = 1.0 - t;
+    return (a * u.x + b * t.x) * u.y + (c * u.x + d * t.x) * t.y;
+}
+
+// The gain map's gains at a framed source position.
+fn gainMapAt(pos: vec2<f32>) -> vec3<f32> {
+    return sampleGainMap(gridPosition(pos));
 }
 
 // lens::catmull_rom_weights, in the same Horner form.
@@ -151,11 +198,12 @@ fn sampleAt(q: vec2<f32>) -> vec4<f32> {
     return sampleCatmullRom(q - vec2<f32>(params.u_sourceOrigin));
 }
 
-// One plane's value times its gain (lens_pixel's last step).
-fn gained(v: f32, afterR2: f32, sensor: vec2<f32>) -> f32 {
+// One plane's value times its gain (lens_pixel's last step): the file's
+// fall-off, Vignetting, then the gain map's `mapGain`.
+fn gained(v: f32, afterR2: f32, sensor: vec2<f32>, mapGain: f32) -> f32 {
     let sensorR2 = lengthSquared(sensor);
     let r2 = select(sensorR2, afterR2, params.u_gainAfterWarp != 0);
-    let g = fileGain(r2) * manualGain(params.u_manual.z, sensorR2);
+    let g = fileGain(r2) * manualGain(params.u_manual.z, sensorR2) * mapGain;
     if (params.u_encoded != 0) {
         return srgbEncodeExt(srgbDecodeExt(v) * g);
     }
@@ -213,6 +261,23 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     if (params.u_gain == 0) {
         return vec4<f32>(red, green.g, blue, green.a);
     }
+    // lens::gain_map_gains: at the corrected position after the warp, else
+    // at each plane's own (once when they share it).
+    var mapGain = vec3<f32>(1.0);
+    if (params.u_gainMapOn != 0) {
+        if (params.u_gainMapAfterWarp != 0) {
+            var corrected = pf;
+            if (params.u_geometry != 0) {
+                corrected = applyAffine(params.u_fromLensX, params.u_fromLensY, dm);
+            }
+            mapGain = gainMapAt(corrected);
+        } else if (params.u_samePlanes != 0) {
+            mapGain = gainMapAt(qG);
+        } else {
+            let g = gainMapAt(qG);
+            mapGain = vec3<f32>(gainMapAt(qR).r, g.g, gainMapAt(qB).b);
+        }
+    }
     let afterR2 = lengthSquared(dm);
-    return vec4<f32>(gained(red, afterR2, sR), gained(green.g, afterR2, sG), gained(blue, afterR2, sB), green.a);
+    return vec4<f32>(gained(red, afterR2, sR, mapGain.r), gained(green.g, afterR2, sG, mapGain.g), gained(blue, afterR2, sB, mapGain.b), green.a);
 }

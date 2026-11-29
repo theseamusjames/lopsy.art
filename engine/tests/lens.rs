@@ -10,7 +10,9 @@
 //! detail and values above 1 and below 0; check that a destination cut
 //! into rectangles, each made from only the source window
 //! `lens::source_window` gives, assembles to the whole bit for bit; and
-//! that with nothing to do the layer's texels come back unchanged.
+//! that with nothing to do the layer's texels come back unchanged. A
+//! file's gain map (lens shading) rides along: its gains go up as a small
+//! texture of half floats, which the reference reads as the same halves.
 //!
 //! A machine with no GPU adapter skips them: every test returns early with
 //! a note on stderr.
@@ -121,8 +123,8 @@ fn encoded_picture(w: u32, h: u32) -> Vec<f32> {
 }
 
 /// What a test asks of the lens, in the app's terms: the framed source's
-/// size, a straighten angle in degrees, the file's warp and fall-off, and
-/// the three sliders.
+/// size, a straighten angle in degrees, the file's warp, fall-off and gain
+/// map (`Some(after_warp)`, [`gain_map`]), and the three sliders.
 #[derive(Clone, Copy)]
 struct Case {
     name: &'static str,
@@ -130,6 +132,7 @@ struct Case {
     angle: f64,
     warp: Option<[[f64; 6]; 3]>,
     falloff: Option<([f64; 5], bool)>,
+    gain_map: Option<bool>,
     distortion: f64,
     vignetting: f64,
     fringes: f64,
@@ -138,7 +141,7 @@ struct Case {
 
 impl Case {
     fn new(name: &'static str, size: (u32, u32)) -> Self {
-        Self { name, size, angle: 0.0, warp: None, falloff: None, distortion: 0.0, vignetting: 0.0, fringes: 0.0, encoded: false }
+        Self { name, size, angle: 0.0, warp: None, falloff: None, gain_map: None, distortion: 0.0, vignetting: 0.0, fringes: 0.0, encoded: false }
     }
 
     /// `toSource`: the inverse straighten rotation about the framed image's
@@ -180,10 +183,18 @@ impl Case {
             None => "null".to_string(),
             Some((k, after)) => format!(r#"{{"gain":[{},{},{},{},{}],"afterWarp":{after}}}"#, k[0], k[1], k[2], k[3], k[4]),
         };
+        let gain_map = match self.map() {
+            None => "null".to_string(),
+            Some(map) => {
+                // The framed image is the oriented frame at full size here.
+                let g = map.to_grid(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+                format!(r#"{{"toGrid":[{}],"size":[{},{}],"afterWarp":{}}}"#, g.map(|v| v.to_string()).join(","), map.cols, map.rows, map.after_warp)
+            }
+        };
         let m = self.to_source();
         format!(
             r#"{{"toSource":[{}],"toLens":[{},0,{},0,{},{}],"fromLens":[{r},0,{cx},0,{r},{cy}],"sourceSize":[{w},{h}],
-               "warp":{warp},"falloff":{falloff},"distortion":{},"vignetting":{},"fringes":{},"encoded":{}}}"#,
+               "warp":{warp},"falloff":{falloff},"gainMap":{gain_map},"distortion":{},"vignetting":{},"fringes":{},"encoded":{}}}"#,
             m.map(|v| v.to_string()).join(","),
             1.0 / r,
             -cx / r,
@@ -203,6 +214,41 @@ impl Case {
     fn source(&self) -> Vec<f32> {
         if self.encoded { encoded_picture(self.size.0, self.size.1) } else { picture(self.size.0, self.size.1) }
     }
+
+    fn map(&self) -> Option<lens::LensGainMap> {
+        self.gain_map.map(|after| gain_map(self.size, after))
+    }
+
+    /// The gains the engine is given: none without a map.
+    fn gains(&self) -> Vec<f32> {
+        self.map().map_or(Vec::new(), |m| m.gains)
+    }
+}
+
+/// A gain map like a phone's lens shading over a `size` frame: 9 × 6
+/// points reaching a little past the frame's top-left and short of its
+/// bottom-right, brighter towards the corners, by more in red and blue
+/// than in green, and a little off-centre.
+fn gain_map(size: (u32, u32), after_warp: bool) -> lens::LensGainMap {
+    let (cols, rows) = (9u32, 6u32);
+    let (w, h) = (size.0 as f64, size.1 as f64);
+    let spacing = [(w + 2.0) / 8.0, (h - 1.0) / 5.0];
+    let gains = (0..rows)
+        .flat_map(|j| (0..cols).map(move |i| (i, j)))
+        .flat_map(|(i, j)| {
+            let (u, v) = (i as f32 / 8.0 - 0.45, j as f32 / 5.0 - 0.52);
+            let r2 = u * u + v * v;
+            [1.0 + 1.6 * r2 + 0.03 * u, 1.0 + 1.1 * r2, 1.0 + 1.9 * r2 - 0.04 * v]
+        })
+        .collect();
+    lens::LensGainMap { cols, rows, origin: [-4.0, -3.0], spacing, after_warp, gains }
+}
+
+/// The gains as the GPU holds them: divided by the texel scale, stored as
+/// half floats (the upload rounds to nearest), multiplied back.
+fn as_halves(gains: &[f32]) -> Vec<f32> {
+    use lopsy_core::half::{f16_to_f32, f32_to_f16};
+    gains.iter().map(|&g| f16_to_f32(f32_to_f16(g / lens::GAIN_TEXEL_SCALE)) * lens::GAIN_TEXEL_SCALE).collect()
 }
 
 /// A lens like a camera file's: barrel corrected, each plane a little
@@ -232,11 +278,11 @@ fn upload(engine: &mut EngineInner, id: &str, pixels: &[f32], size: (u32, u32), 
 /// Layer `id` resampled into `target` (in T's pixels) through the lens,
 /// as the app does it; returns the target's texels. `source_origin` is
 /// the framed source pixel of the layer's texel (0, 0).
-fn resample(engine: &mut EngineInner, id: &str, size: (u32, u32), json: &str, source_origin: (i32, i32), target: Rect) -> Vec<f32> {
+fn resample(engine: &mut EngineInner, id: &str, size: (u32, u32), json: &str, gains: &[f32], source_origin: (i32, i32), target: Rect) -> Vec<f32> {
     let content = commands::layer::begin_layer_transform(engine, id, 0, 0, size.0, size.1).expect("begin");
     assert_eq!(content.len(), 4, "the layer is lifted");
     commands::layer::prepare_layer_transform_target(engine, id, target.x, target.y, target.width, target.height).expect("target");
-    let drawn = commands::layer::composite_layer_transform_lens(engine, json, source_origin.0, source_origin.1);
+    let drawn = commands::layer::composite_layer_transform_lens(engine, json, source_origin.0, source_origin.1, gains);
     commands::layer::drop_float(engine);
     drawn.expect("lens");
     let bounds = commands::layer::get_layer_engine_bounds(engine, id);
@@ -306,11 +352,11 @@ fn assert_matches_reference(case: &Case) {
     let Some(mut engine) = engine(size.0, size.1) else { return };
     let source = upload(&mut engine, "photo", &case.source(), size, (0, 0));
     let target = case.target();
-    let gpu = resample(&mut engine, "photo", size, &case.json(), (0, 0), target);
+    let gpu = resample(&mut engine, "photo", size, &case.json(), &case.gains(), (0, 0), target);
     assert_no_gpu_errors();
 
     let pass = lens::resolve(&case.settings()).expect("resolve");
-    let reference = lens::lens_reference(&source, size.0, size.1, [0, 0], &pass, [target.x, target.y, target.width as i32, target.height as i32]);
+    let reference = lens::lens_reference(&source, size.0, size.1, [0, 0], &pass, &as_halves(&case.gains()), [target.x, target.y, target.width as i32, target.height as i32]);
     assert_eq!(gpu.len(), reference.len());
 
     let (rounding, mean, diffs) = [HalfRounding::Nearest, HalfRounding::TowardZero]
@@ -409,6 +455,61 @@ fn an_encoded_layer_matches_the_reference() {
     assert_matches_reference(&case);
 }
 
+#[test]
+fn a_gain_map_with_no_geometry_matches_the_reference() {
+    let mut case = Case::new("gain map, no geometry", REFERENCE_SIZE);
+    case.gain_map = Some(false);
+    assert_matches_reference(&case);
+    case.name = "gain map, fall-off and vignetting, no geometry";
+    case.falloff = Some((FALLOFF, false));
+    case.vignetting = -20.0;
+    assert_matches_reference(&case);
+}
+
+#[test]
+fn a_gain_map_before_and_after_the_warp_matches_the_reference() {
+    for (name, after) in [("gain map before the warp, fringes", false), ("gain map after the warp, fringes", true)] {
+        let mut case = Case::new(name, REFERENCE_SIZE);
+        case.warp = Some(FILE_WARP);
+        case.gain_map = Some(after);
+        assert_matches_reference(&case);
+    }
+    let mut case = Case::new("gain map before the warp, one plane, straightened 3°", REFERENCE_SIZE);
+    case.warp = Some(FILE_WARP_ONE_PLANE);
+    case.gain_map = Some(false);
+    case.angle = 3.0;
+    assert_matches_reference(&case);
+}
+
+#[test]
+fn an_encoded_layer_with_a_gain_map_matches_the_reference() {
+    let mut case = Case::new("encoded, warp and gain map", REFERENCE_SIZE);
+    case.encoded = true;
+    case.warp = Some(FILE_WARP);
+    case.gain_map = Some(true);
+    assert_matches_reference(&case);
+}
+
+/// Gains that do not fit the settings are refused with a sentence, and the
+/// layer is left as it was.
+#[test]
+fn gains_that_do_not_fit_the_settings_are_refused() {
+    let mut case = Case::new("refused", (40, 30));
+    case.gain_map = Some(false);
+    let Some(mut engine) = engine(case.size.0, case.size.1) else { return };
+    upload(&mut engine, "photo", &case.source(), case.size, (0, 0));
+    commands::layer::begin_layer_transform(&mut engine, "photo", 0, 0, 40, 30).expect("begin");
+    commands::layer::prepare_layer_transform_target(&mut engine, "photo", 0, 0, 40, 30).expect("target");
+    let short = commands::layer::composite_layer_transform_lens(&mut engine, &case.json(), 0, 0, &case.gains()[..10]).unwrap_err();
+    assert!(short.contains("needs 162 gains, not 10"), "{short}");
+    let missing = commands::layer::composite_layer_transform_lens(&mut engine, &case.json(), 0, 0, &[]).unwrap_err();
+    assert!(missing.contains("needs 162 gains, not 0"), "{missing}");
+    let extra = commands::layer::composite_layer_transform_lens(&mut engine, &Case::new("plain", (40, 30)).json(), 0, 0, &[1.0; 3]).unwrap_err();
+    assert!(extra.contains("no gain map"), "{extra}");
+    commands::layer::drop_float(&mut engine);
+    assert_no_gpu_errors();
+}
+
 // ---------------------------------------------------------------------------
 // Tiles
 // ---------------------------------------------------------------------------
@@ -448,12 +549,13 @@ fn assert_tiles_equal_the_whole(case: &Case) {
     let size = case.size;
     let pixels = case.source();
     let json = case.json();
+    let gains = case.gains();
     let settings = case.settings();
     let target = case.target();
 
     let Some(mut engine) = engine(size.0, size.1) else { return };
     upload(&mut engine, "whole", &pixels, size, (0, 0));
-    let whole = resample(&mut engine, "whole", size, &json, (0, 0), target);
+    let whole = resample(&mut engine, "whole", size, &json, &gains, (0, 0), target);
 
     let mut assembled = vec![f32::NAN; whole.len()];
     for (i, rect) in rectangles(target).into_iter().enumerate() {
@@ -468,7 +570,7 @@ fn assert_tiles_equal_the_whole(case: &Case) {
         let at = if i % 2 == 0 { (window.x, window.y) } else { (rect.x - 7, rect.y + 3) };
         let id = format!("tile{i}");
         upload(&mut engine, &id, &part, (window.width, window.height), at);
-        let tile = resample(&mut engine, &id, (window.width, window.height), &json, (window.x, window.y), rect);
+        let tile = resample(&mut engine, &id, (window.width, window.height), &json, &gains, (window.x, window.y), rect);
         commands::layer::remove_layer(&mut engine, &id);
         for row in 0..rect.height {
             let from = (row * rect.width * 4) as usize;
@@ -532,6 +634,23 @@ fn tiles_equal_the_whole_with_manual_corrections() {
 }
 
 #[test]
+fn tiles_equal_the_whole_with_a_gain_map() {
+    let mut case = Case::new("gain map before the warp, fringes", TILE_SIZE);
+    case.warp = Some(FILE_WARP);
+    case.gain_map = Some(false);
+    assert_tiles_equal_the_whole(&case);
+    case.name = "gain map after the warp, fringes, straightened 2.2°";
+    case.gain_map = Some(true);
+    case.angle = 2.2;
+    assert_tiles_equal_the_whole(&case);
+    case.name = "gain map alone, encoded";
+    case.warp = None;
+    case.angle = 0.0;
+    case.encoded = true;
+    assert_tiles_equal_the_whole(&case);
+}
+
+#[test]
 fn encoded_tiles_equal_the_whole() {
     let mut case = Case::new("encoded, warp with fringes, fall-off", TILE_SIZE);
     case.encoded = true;
@@ -558,7 +677,7 @@ fn with_nothing_to_do_the_layer_comes_back_unchanged() {
         let Some(mut engine) = engine(case.size.0, case.size.1) else { return };
         let source = upload(&mut engine, "photo", &case.source(), case.size, (0, 0));
         let target = Rect::new(0, 0, case.size.0, case.size.1);
-        let out = resample(&mut engine, "photo", case.size, &case.json(), (0, 0), target);
+        let out = resample(&mut engine, "photo", case.size, &case.json(), &[], (0, 0), target);
         assert_no_gpu_errors();
         let differ = out.iter().zip(&source).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
         assert_eq!(differ, 0, "encoded {encoded}: {differ} values changed");

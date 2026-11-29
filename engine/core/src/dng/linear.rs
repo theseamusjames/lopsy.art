@@ -61,17 +61,20 @@
 //! (`camera_curve`, [`develop_defaults_with`]), when it is usable
 //! ([`camera_curve_points`]).
 //!
-//! **The lens opcodes** (`OpcodeList3`'s `WarpRectilinear` and
-//! `FixVignetteRadial`, and a `FixVignetteRadial` in `OpcodeList2`) are
-//! not applied to the plane: they are read into a `lens::LensDescription`
-//! on the oriented frame ([`DngPrepared::lens`], `dng::opcodes`), which the
-//! lens pass applies to the photo's layer, and `OpcodeList3` leaves the
+//! **The lens opcodes** (`OpcodeList3`'s `WarpRectilinear`,
+//! `FixVignetteRadial` and `GainMap`, and a `FixVignetteRadial` and lens
+//! shading `GainMap`s in `OpcodeList2`, a Bayer file's four phases named
+//! through its `CFAPattern` at the active area's top-left) are not applied
+//! to the plane: they are read into a `lens::LensDescription` on the
+//! oriented frame ([`DngPrepared::lens`], `dng::opcodes`), which the lens
+//! pass applies to the photo's layer, and `OpcodeList3` leaves the
 //! not-applied list when everything required in it is applied; what is
-//! not keeps a sentence naming it ("OpcodeList3: GainMap is not applied").
+//! not keeps a sentence naming it ("OpcodeList3: WarpFisheye is not
+//! applied"). An opcode list of no bytes or no opcodes is not listed.
 //!
 //! **What is not applied**, each a fallback-free omission the picture
 //! shows: the rest of the opcode lists (`OpcodeList1`'s bad pixels, and
-//! lens shading `GainMap`), `ProfileHueSatMap` and `ProfileLookTable` (the
+//! a gain map the lens model cannot take), `ProfileHueSatMap` and `ProfileLookTable` (the
 //! profile's hue and saturation twists), `ProfileToneCurve` (the engine's
 //! Standard curve is used instead, except as above), a `DefaultCrop` that is not whole
 //! pixels or comes with a `DefaultScale` (the whole active area is kept
@@ -326,7 +329,12 @@ pub fn unhandled_features(ifd0: &[IfdEntry], main: &[IfdEntry]) -> Vec<String> {
         (TagId::ColorMatrix3, "a third calibration (ColorMatrix3)"),
         (TagId::ProfileHueSatMapData2, "a second ProfileHueSatMap"),
     ];
-    checks.iter().filter(|(tag, _)| has_tag(ifd0, main, *tag)).map(|(_, what)| what.to_string()).collect()
+    // An opcode list of no bytes or no opcodes asks for nothing.
+    let empty_list = |tag: TagId| {
+        matches!(tag, TagId::OpcodeList1 | TagId::OpcodeList2 | TagId::OpcodeList3)
+            && ifd0.iter().chain(main).filter(|e| e.tag == tag as u16).all(|e| e.raw_bytes.len() < 4 || e.raw_bytes[..4] == [0; 4])
+    };
+    checks.iter().filter(|(tag, _)| has_tag(ifd0, main, *tag) && !empty_list(*tag)).map(|(_, what)| what.to_string()).collect()
 }
 
 /// The as-shot gain for a calibration: `1 / as-shot neutral`, green = 1.
@@ -567,7 +575,9 @@ pub fn prepare_dng_with(data: &[u8], options: PrepareOptions) -> Result<DngPrepa
     if area.default_crop_applied {
         unhandled.retain(|u| !u.starts_with("DefaultCrop"));
     }
-    // The pattern and black levels start at the active area's top-left.
+    // The pattern and black levels start at the active area's top-left,
+    // where OpcodeList2's Bayer-phase gain maps name their colours.
+    let cfa_active = cfa;
     cfa = shift_cfa(cfa, area.from_active);
     crate::decode::check_image_size(w as u32, h as u32, 4 * spp as u64)?;
 
@@ -606,7 +616,8 @@ pub fn prepare_dng_with(data: &[u8], options: PrepareOptions) -> Result<DngPrepa
     // OpcodeList2, when it can be applied whole (`dng::opcodes`): lossy
     // data needs it to be linear, so a lossy file whose list cannot be
     // applied is refused; a lossless one leaves it unapplied, as before.
-    let opcode_list2 = main.iter().find(|e| e.tag == TagId::OpcodeList2 as u16).or_else(|| ifd0.iter().find(|e| e.tag == TagId::OpcodeList2 as u16));
+    // A list of no bytes is no list.
+    let opcode_list2 = main.iter().find(|e| e.tag == TagId::OpcodeList2 as u16).or_else(|| ifd0.iter().find(|e| e.tag == TagId::OpcodeList2 as u16)).filter(|e| !e.raw_bytes.is_empty());
     let maps = match opcode_list2.map(|e| super::opcodes::read_opcode_list2(&e.raw_bytes, stored.width, stored.height, spp)) {
         Some(Ok(maps)) => {
             unhandled.retain(|u| !u.starts_with("OpcodeList2"));
@@ -687,8 +698,8 @@ pub fn prepare_dng_with(data: &[u8], options: PrepareOptions) -> Result<DngPrepa
     };
     // The lens opcodes (`dng::opcodes`): OpcodeList2's vignette only when
     // the rest of that list is applied.
-    let opcode_list3 = main.iter().find(|e| e.tag == TagId::OpcodeList3 as u16).or_else(|| ifd0.iter().find(|e| e.tag == TagId::OpcodeList3 as u16));
-    let lens_image = super::opcodes::LensImage { active_width: area.active_width, active_height: area.active_height, from_active: area.from_active, width: w, height: h, orientation };
+    let opcode_list3 = main.iter().find(|e| e.tag == TagId::OpcodeList3 as u16).or_else(|| ifd0.iter().find(|e| e.tag == TagId::OpcodeList3 as u16)).filter(|e| !e.raw_bytes.is_empty());
+    let lens_image = super::opcodes::LensImage { active_width: area.active_width, active_height: area.active_height, from_active: area.from_active, width: w, height: h, orientation, cfa: (kind == DngKind::Bayer).then_some(cfa_active) };
     let lens_read = super::opcodes::read_lens_opcodes(opcode_list2.filter(|_| maps.is_some()).map(|e| e.raw_bytes.as_slice()), opcode_list3.map(|e| e.raw_bytes.as_slice()), &lens_image);
     if opcode_list3.is_some() {
         unhandled.retain(|u| !u.starts_with("OpcodeList3 ("));
@@ -1221,6 +1232,17 @@ mod tests {
 
     fn long_entry(tag: TagId, values: &[u32]) -> IfdEntry {
         IfdEntry { tag: tag as u16, typ: 4, count: values.len() as u32, raw_bytes: values.iter().flat_map(|v| v.to_ne_bytes()).collect() }
+    }
+
+    /// An opcode list of no bytes, or of no opcodes, asks for nothing and is
+    /// not listed; one with an opcode is.
+    #[test]
+    fn empty_opcode_lists_are_not_listed() {
+        let entry = |tag: TagId, bytes: Vec<u8>| IfdEntry { tag: tag as u16, typ: 7, count: bytes.len() as u32, raw_bytes: bytes };
+        let main = vec![entry(TagId::OpcodeList1, vec![]), entry(TagId::OpcodeList2, vec![0; 4]), entry(TagId::OpcodeList3, vec![])];
+        assert!(unhandled_features(&[], &main).is_empty(), "{:?}", unhandled_features(&[], &main));
+        let one = vec![entry(TagId::OpcodeList1, [1u32, 4, 0x0103_0000, 1, 0].iter().flat_map(|v| v.to_be_bytes()).collect())];
+        assert_eq!(unhandled_features(&[], &one), ["OpcodeList1 (corrections on the stored data)"]);
     }
 
     /// Under an `ActiveArea` and a `DefaultCrop`, each kept pixel gets the

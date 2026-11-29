@@ -429,10 +429,11 @@ pub fn composite_layer_transform_perspective(
 /// The session's render through the lens pass (`lopsy_core::lens`), in
 /// place of `compositeLayerTransformAffine`: `settingsJson` is a
 /// `LensSettings`, (`sourceX`, `sourceY`) the framed source pixel of the
-/// lifted content's first texel (a tile's window origin).
+/// lifted content's first texel (a tile's window origin), and `gains` its
+/// gain map's gains, left out without one.
 #[wasm_bindgen(js_name = "compositeLayerTransformLens")]
-pub fn composite_layer_transform_lens(engine: &mut Engine, settings_json: &str, source_x: i32, source_y: i32) -> Result<(), JsError> {
-    lopsy_engine::commands::layer::composite_layer_transform_lens(&mut engine.inner, settings_json, source_x, source_y).map_err(|e| JsError::new(&e))
+pub fn composite_layer_transform_lens(engine: &mut Engine, settings_json: &str, source_x: i32, source_y: i32, gains: Option<Vec<f32>>) -> Result<(), JsError> {
+    lopsy_engine::commands::layer::composite_layer_transform_lens(&mut engine.inner, settings_json, source_x, source_y, gains.as_deref().unwrap_or(&[])).map_err(|e| JsError::new(&e))
 }
 
 #[wasm_bindgen(js_name = "hasLayerTransform")]

@@ -47,8 +47,10 @@ pub enum TransformParams {
     /// `source_origin` is the framed source pixel of the lifted content's
     /// texel (0, 0). The host gives it because a tile's layer holds a window
     /// of the source placed anywhere in the document; the source texture's
-    /// own document rect only says where its border is.
-    Lens { pass: lopsy_core::lens::LensPass, source_origin: [i32; 2] },
+    /// own document rect only says where its border is. `gain_map` is the
+    /// texture of the pass's gain map ([`gain_map_texture`]), when it has
+    /// one.
+    Lens { pass: lopsy_core::lens::LensPass, source_origin: [i32; 2], gain_map: Option<TextureHandle> },
 }
 
 /// Doc-space placement of the texture a transform samples and of the one it
@@ -113,10 +115,13 @@ pub fn draw_transform(engine: &EngineInner, params: &TransformParams, t: &Transf
             });
             finish_transform(pass.texture("u_floatTex", t.source), draw)
         }
-        TransformParams::Lens { pass, source_origin } => {
+        TransformParams::Lens { pass, source_origin, gain_map } => {
             let Ok(program) = engine.shaders.lens() else { return false };
             let params = lens_params(pass, *source_origin, t);
-            finish_transform(engine.pass(&program, params).texture("u_tex", t.source), draw)
+            // Without a map the shader does not read u_gainMap; the source
+            // stands in for it.
+            let map = gain_map.filter(|_| pass.gain_map.is_some()).unwrap_or(t.source);
+            finish_transform(engine.pass(&program, params).texture("u_tex", t.source).texture("u_gainMap", map), draw)
         }
     }
 }
@@ -129,6 +134,7 @@ fn lens_params(pass: &lopsy_core::lens::LensPass, source_origin: [i32; 2], t: &T
     let [cx, cy, cw, ch] = t.content_rect.unwrap_or([t.source_offset.0, t.source_offset.1, t.source_size.0, t.source_size.1]);
     let per_plane = |v: [[f32; 2]; 3]| Vec4Array(v.map(|p| [p[0], p[1], 0.0, 0.0]));
     let k = pass.file_gain;
+    let grid = pass.gain_map.map_or([0.0; 6], |m| m.to_grid);
     LensParams {
         // Row-major in the pass, column-major in the shader.
         to_source: Mat3([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]),
@@ -151,7 +157,32 @@ fn lens_params(pass: &lopsy_core::lens::LensPass, source_origin: [i32; 2], t: &T
         source_origin,
         content_origin: [(cx - t.source_offset.0) as i32, (cy - t.source_offset.1) as i32],
         content_size: [cw as i32, ch as i32],
+        gain_map_on: i32::from(pass.gain_map.is_some()),
+        gain_map_after_warp: i32::from(pass.gain_map.is_some_and(|m| m.after_warp)),
+        grid_size: pass.gain_map.map_or([1, 1], |m| [m.size[0] as i32, m.size[1] as i32]),
+        to_grid_x: [grid[0], grid[1], grid[2]],
+        to_grid_y: [grid[3], grid[4], grid[5]],
     }
+}
+
+/// A texture holding a gain map of `size` points (`[cols, rows]`) from its
+/// `gains`, three a point: point (i, j) is texel (i, j), each gain divided
+/// by `lens::GAIN_TEXEL_SCALE` (exact; the shader multiplies it back). It
+/// is made for one draw and deleted after it: a map is a few thousand
+/// texels.
+pub fn gain_map_texture(engine: &mut EngineInner, size: [u32; 2], gains: &[f32]) -> Result<TextureHandle, String> {
+    let [cols, rows] = size;
+    if gains.len() != cols as usize * rows as usize * 3 {
+        return Err(format!("a {cols} × {rows} gain map needs {} gains, not {}", cols as usize * rows as usize * 3, gains.len()));
+    }
+    let scale = lopsy_core::lens::GAIN_TEXEL_SCALE;
+    let texels: Vec<f32> = gains.chunks_exact(3).flat_map(|g| [g[0] / scale, g[1] / scale, g[2] / scale, 1.0]).collect();
+    let texture = engine.texture_pool.acquire(cols, rows)?;
+    if let Err(e) = engine.texture_pool.upload_rgba_f32(texture, 0, 0, cols, rows, &texels) {
+        engine.texture_pool.delete(texture);
+        return Err(e);
+    }
+    Ok(texture)
 }
 
 fn finish_transform<P>(pass: Pass<'_, P>, draw: &TransformDraw) -> bool {

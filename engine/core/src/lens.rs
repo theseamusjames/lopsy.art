@@ -1,6 +1,6 @@
 //! Lens corrections: distortion, colour fringes (lateral chromatic
-//! aberration) and light fall-off (vignetting), as one resample of the
-//! photo's own layer. The CPU reference of
+//! aberration), light fall-off (vignetting) and lens shading, as one
+//! resample of the photo's own layer. The CPU reference of
 //! `engine/src/gpu/shaders/develop/lens.wgsl`; change them together.
 //!
 //! **What it corrects, and where.** The pass makes the photo's layer from
@@ -28,14 +28,32 @@
 //! Everything is in pixels of the layer being made, at its scale.
 //!
 //! **The file's model.** A file offers, on S at full size, a warp per
-//! colour plane and a radial gain (DNG's `WarpRectilinear` and
-//! `FixVignetteRadial`, read by `dng::opcodes`): for each destination pixel
-//! the warp gives where each plane is on the sensor,
+//! colour plane, a radial gain and a gain map (DNG's `WarpRectilinear`,
+//! `FixVignetteRadial` and `GainMap`, read by `dng::opcodes`): for each
+//! destination pixel the warp gives where each plane is on the sensor,
 //! `Δs = Δ·f(r²) + t(Δ)` with `f = kr0 + kr1 r² + kr2 r⁴ + kr3 r⁶` and
-//! the tangential terms `t`, and the gain is
-//! `1 + k0 r² + k1 r⁴ + k2 r⁶ + k3 r⁸ + k4 r¹⁰`. They are applied as the
-//! file gives them: a camera writes a warp that fills its frame, so the
-//! corrected picture keeps the frame's size.
+//! the tangential terms `t`, the radial gain is
+//! `1 + k0 r² + k1 r⁴ + k2 r⁶ + k3 r⁸ + k4 r¹⁰`, and the gain map
+//! ([`LensGainMap`]) is a grid of red, green and blue gains over the frame
+//! (lens shading: how phones and drones store fall-off and its colour
+//! cast), bilinear between its points and its edge's values past them.
+//! They are applied as the file gives them: a camera writes a warp that
+//! fills its frame, so the corrected picture keeps the frame's size.
+//!
+//! **Where the gain map is read.** A map the file applies before its warp
+//! belongs to the sensor, so each plane reads it where that plane is on
+//! the sensor (`q`, one read when the planes share it); one after the warp
+//! belongs to the corrected picture, read at `fromLens · Δm` (with no
+//! geometry both are `pf`). Its grid comes as `toGrid`
+//! ([`GainMapSettings`], [`LensGainMap::to_grid`]), from a framed pixel to
+//! grid coordinates, and its gains beside the settings, not in their JSON:
+//! a map is a few thousand numbers. The GPU holds them as a small texture
+//! of half floats ([`GAIN_TEXEL_SCALE`]). A phone's map is written per
+//! Bayer phase, for the mosaic before demosaic; here the four are one
+//! colour map applied after demosaic, per colour, which differs from the
+//! specification's order only by the demosaic's interpolation of a gain
+//! that changes over hundreds of pixels: nothing a picture shows, except
+//! where a clipped channel is reconstructed.
 //!
 //! **The manual models** are this project's own choices, not anyone's
 //! standard; their constants are ours, picked to give a useful range on
@@ -72,9 +90,10 @@
 //! [`warp_plane`], and `q = fromLens · Δs`. Each plane's value is
 //! [`sample_catmull_rom`] at its `q`, alpha the green plane's; when the
 //! three planes share `q` ([`LensPass::same_planes`]) the texture is
-//! sampled once. Then the gain ([`file_gain`] × [`manual_gain`]), the
-//! file's at `|Δm|²` when it follows the warp in the file and at `|Δs|²`
-//! when it precedes it, the manual one at `|Δs|²`.
+//! sampled once. Then the gain ([`file_gain`] × [`manual_gain`] ×
+//! [`gain_map_gains`]), the file's at `|Δm|²` when it follows the warp in
+//! the file and at `|Δs|²` when it precedes it, the manual one at `|Δs|²`,
+//! the map's as above. No value is clipped, here or after.
 //!
 //! **Why texel reads.** The kernel reads texels one by one (`textureLoad`
 //! in the shader, no sampler) with weights from the position's fraction,
@@ -134,6 +153,39 @@ pub struct LensFalloff {
     pub after_warp: bool,
 }
 
+/// A gain map (lens shading: DNG's `GainMap`), an RGB grid on the oriented
+/// frame at full size. Grid point `(i, j)` sits at frame position
+/// `origin + (i·spacing[0], j·spacing[1])` (pixel `i`'s centre is
+/// `i + 0.5`), and its gains are `gains[3·(j·cols + i) ..][..3]`, red,
+/// green, blue. Between points the gain is bilinear; outside the grid the
+/// edge's values carry on ([`sample_gain_map`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LensGainMap {
+    pub cols: u32,
+    pub rows: u32,
+    pub origin: [f64; 2],
+    /// Pixels between points, each positive.
+    pub spacing: [f64; 2],
+    /// The file applies it after its warp (on corrected positions), or
+    /// before (on where each plane is on the sensor).
+    pub after_warp: bool,
+    pub gains: Vec<f32>,
+}
+
+impl LensGainMap {
+    /// `toGrid` for the lens settings: `to_frame` is the row-major 2 × 3
+    /// affine from a framed source pixel of the layer being made to the
+    /// oriented frame at full size (what `toLens` starts with, before the
+    /// lens centre and radius), and the result takes the same pixel to
+    /// continuous grid coordinates, `(to_frame · p − origin) / spacing`.
+    pub fn to_grid(&self, to_frame: &[f64; 6]) -> [f64; 6] {
+        let (sx, sy) = (self.spacing[0], self.spacing[1]);
+        let m = to_frame;
+        [m[0] / sx, m[1] / sx, (m[2] - self.origin[0]) / sx, m[3] / sy, m[4] / sy, (m[5] - self.origin[1]) / sy]
+    }
+}
+
 /// What a file's lens data corrects, for the app to say.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -142,7 +194,7 @@ pub struct LensCorrects {
     pub distortion: bool,
     /// A warp whose planes differ.
     pub fringes: bool,
-    /// A gain that is not 1.
+    /// A gain that is not 1: a radial fall-off or a gain map.
     pub falloff: bool,
 }
 
@@ -162,18 +214,37 @@ pub struct LensDescription {
     /// The warp of the red, green and blue planes.
     pub warp: Option<[PlaneWarp; 3]>,
     pub falloff: Option<LensFalloff>,
+    /// Lens shading: a gain per colour over the frame.
+    #[serde(default)]
+    pub gain_map: Option<LensGainMap>,
     pub corrects: LensCorrects,
 }
 
 impl LensCorrects {
-    /// What a warp and a fall-off correct.
-    pub fn of(warp: Option<&[PlaneWarp; 3]>, falloff: Option<&LensFalloff>) -> LensCorrects {
+    /// What a warp, a fall-off and a gain map correct.
+    pub fn of(warp: Option<&[PlaneWarp; 3]>, falloff: Option<&LensFalloff>, gain_map: Option<&LensGainMap>) -> LensCorrects {
         LensCorrects {
             distortion: warp.is_some_and(|w| w.iter().any(|p| !p.is_identity())),
             fringes: warp.is_some_and(|w| w[0] != w[1] || w[2] != w[1]),
-            falloff: falloff.is_some_and(|f| f.gain.iter().any(|&k| k != 0.0)),
+            falloff: falloff.is_some_and(|f| f.gain.iter().any(|&k| k != 0.0)) || gain_map.is_some_and(|m| m.gains.iter().any(|&g| g != 1.0)),
         }
     }
+}
+
+/// The lens settings' gain map: where the host's gains are (they travel
+/// beside the JSON, `cols × rows × 3` values, [`LensGainMap::gains`]).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GainMapSettings {
+    /// Row-major 2 × 3 affine: framed source pixel to continuous grid
+    /// coordinates, where an integer is a grid point
+    /// ([`LensGainMap::to_grid`]).
+    pub to_grid: [f64; 6],
+    /// `[cols, rows]`.
+    pub size: [u32; 2],
+    /// Sampled at the corrected picture's position (after the warp) or at
+    /// each plane's sensor position (before it).
+    pub after_warp: bool,
 }
 
 /// The lens pass's settings, built by the host (JSON, camelCase). Lengths
@@ -196,6 +267,10 @@ pub struct LensSettings {
     /// The file's fall-off; `None` when off or absent.
     #[serde(default)]
     pub falloff: Option<LensFalloff>,
+    /// The file's gain map; `None` when off or absent. Its gains are given
+    /// beside the settings.
+    #[serde(default)]
+    pub gain_map: Option<GainMapSettings>,
     /// The recipe's sliders, −100..100.
     pub distortion: f64,
     pub vignetting: f64,
@@ -204,11 +279,30 @@ pub struct LensSettings {
     pub encoded: bool,
 }
 
-/// Whether the settings do nothing lens-related: no warp, no fall-off, all
-/// three sliders 0. Then the host takes today's path and this pass does not
-/// run.
+/// Whether the settings do nothing lens-related: no warp, no fall-off, no
+/// gain map, all three sliders 0. Then the host takes today's path and this
+/// pass does not run.
 pub fn is_identity(settings: &LensSettings) -> bool {
-    settings.warp.is_none() && settings.falloff.is_none() && settings.distortion == 0.0 && settings.vignetting == 0.0 && settings.fringes == 0.0
+    settings.warp.is_none()
+        && settings.falloff.is_none()
+        && settings.gain_map.is_none()
+        && settings.distortion == 0.0
+        && settings.vignetting == 0.0
+        && settings.fringes == 0.0
+}
+
+/// The most grid points a gain map may have on either side.
+pub const MAX_GAIN_MAP_SIDE: u32 = 1024;
+/// The most grid points a gain map may have in all.
+pub const MAX_GAIN_MAP_POINTS: u32 = 1 << 18;
+
+/// A gain map's grid in the pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GainMapPass {
+    pub to_grid: [f32; 6],
+    /// `[cols, rows]`.
+    pub size: [u32; 2],
+    pub after_warp: bool,
 }
 
 /// The numbers the shader and the reference both use, from the settings
@@ -220,8 +314,9 @@ pub struct LensPass {
     pub geometry: bool,
     /// The three planes sample at one position (sample once).
     pub same_planes: bool,
-    /// A gain other than 1 is applied (a fall-off or Vignetting); without
-    /// one an encoded value is not decoded and encoded again.
+    /// A gain other than 1 is applied (a fall-off, a gain map or
+    /// Vignetting); without one an encoded value is not decoded and encoded
+    /// again.
     pub gain: bool,
     pub to_source: [f32; 9],
     pub to_lens: [f32; 6],
@@ -238,7 +333,34 @@ pub struct LensPass {
     pub gain_after_warp: bool,
     /// Vignetting's signed `a`: brightens towards the edge when positive.
     pub manual_gain: f32,
+    /// The file's gain map; its gains are given beside the pass.
+    pub gain_map: Option<GainMapPass>,
     pub encoded: bool,
+}
+
+impl LensPass {
+    /// How many gains the pass reads: `cols × rows × 3` with a gain map, 0
+    /// without one.
+    pub fn gain_count(&self) -> usize {
+        self.gain_map.map_or(0, |m| m.size[0] as usize * m.size[1] as usize * 3)
+    }
+}
+
+/// Check the gains given beside the settings against the pass: as many as
+/// its gain map has (none without one), each a number. An error is a
+/// sentence.
+pub fn check_gains(pass: &LensPass, gains: &[f32]) -> Result<(), String> {
+    let want = pass.gain_count();
+    if gains.len() != want {
+        return Err(match pass.gain_map {
+            Some(m) => format!("the gain map is {} × {} points, so it needs {want} gains, not {}", m.size[0], m.size[1], gains.len()),
+            None => format!("the lens settings have no gain map, but {} gains were given", gains.len()),
+        });
+    }
+    if !gains.iter().all(|g| g.is_finite()) {
+        return Err("a gain of the gain map is not a number".into());
+    }
+    Ok(())
 }
 
 fn finite(v: &[f64]) -> bool {
@@ -313,6 +435,15 @@ pub fn resolve(settings: &LensSettings) -> Result<LensPass, String> {
             return Err("a fall-off coefficient is not a number".into());
         }
     }
+    if let Some(m) = &s.gain_map {
+        if !finite(&m.to_grid) {
+            return Err("the gain map's toGrid holds a value that is not a number".into());
+        }
+        let [cols, rows] = m.size;
+        if !(1..=MAX_GAIN_MAP_SIDE).contains(&cols) || !(1..=MAX_GAIN_MAP_SIDE).contains(&rows) || cols * rows > MAX_GAIN_MAP_POINTS {
+            return Err(format!("a {cols} × {rows} gain map is not a size the lens pass takes (at most {MAX_GAIN_MAP_SIDE} a side, {MAX_GAIN_MAP_POINTS} points)"));
+        }
+    }
 
     // Distortion: the largest scale that keeps the frame filled.
     let k = DISTORTION_K * s.distortion / 100.0;
@@ -334,7 +465,7 @@ pub fn resolve(settings: &LensSettings) -> Result<LensPass, String> {
     let same_planes = !geometry || (warp[0] == warp[1] && warp[2] == warp[1] && plane_scale[0] == plane_scale[1] && plane_scale[2] == plane_scale[1]);
     let falloff = s.falloff.unwrap_or(LensFalloff { gain: [0.0; 5], after_warp: false });
     let manual_gain = VIGNETTING_A * s.vignetting / 100.0;
-    let gain = falloff.gain.iter().any(|&k| k != 0.0) || manual_gain != 0.0;
+    let gain = falloff.gain.iter().any(|&k| k != 0.0) || manual_gain != 0.0 || s.gain_map.is_some();
     Ok(LensPass {
         geometry,
         same_planes,
@@ -351,6 +482,7 @@ pub fn resolve(settings: &LensSettings) -> Result<LensPass, String> {
         file_gain: falloff.gain.map(|x| x as f32),
         gain_after_warp: falloff.after_warp,
         manual_gain: manual_gain as f32,
+        gain_map: s.gain_map.map(|m| GainMapPass { to_grid: std::array::from_fn(|i| m.to_grid[i] as f32), size: m.size, after_warp: m.after_warp }),
         encoded: s.encoded,
     })
 }
@@ -423,6 +555,47 @@ pub fn manual_gain(a: f32, r2: f32) -> f32 {
     } else {
         1.0 / g
     }
+}
+
+/// What the GPU stores a gain map's gains divided by, so that its texture
+/// holds them in 0..1 for the most part. A power of two: on a float texture
+/// the division and the shader's multiplication back are exact, and on an
+/// 8-bit one (the WebGL fallback) gains up to 4 survive, in steps of
+/// 4/255.
+pub const GAIN_TEXEL_SCALE: f32 = 4.0;
+
+/// Continuous grid coordinates of the framed position `pos`:
+/// `toGrid · pos` ([`apply_affine`]), each clamped to `0..=size − 1`
+/// ([`clamp_to_range`]), so a position outside the grid takes the values
+/// of its edge, as the DNG specification has it.
+#[inline]
+pub fn grid_position(to_grid: &[f32; 6], size: [u32; 2], pos: [f32; 2]) -> [f32; 2] {
+    let g = apply_affine(to_grid, pos);
+    [clamp_to_range(g[0], 0.0, (size[0] - 1) as f32), clamp_to_range(g[1], 0.0, (size[1] - 1) as f32)]
+}
+
+#[inline]
+fn gain_point(gains: &[f32], cols: u32, i: i32, j: i32) -> [f32; 3] {
+    let at = (j as usize * cols as usize + i as usize) * 3;
+    [gains[at], gains[at + 1], gains[at + 2]]
+}
+
+/// The gain map's red, green and blue gains at grid coordinates `g` (from
+/// [`grid_position`], so inside the grid): with `f = floor(g)` and
+/// `t = g − f`, the points `f` and `f + 1` each way (the second clamped to
+/// the last point), and per channel
+/// `(a·(1 − tx) + b·tx)·(1 − ty) + (c·(1 − tx) + d·tx)·ty`, `a`, `b` the
+/// row at `f.y` and `c`, `d` the next.
+#[inline]
+pub fn sample_gain_map(gains: &[f32], size: [u32; 2], g: [f32; 2]) -> [f32; 3] {
+    let (fx, fy) = (g[0].floor(), g[1].floor());
+    let (tx, ty) = (g[0] - fx, g[1] - fy);
+    let (i0, j0) = (fx as i32, fy as i32);
+    let (i1, j1) = ((i0 + 1).min(size[0] as i32 - 1), (j0 + 1).min(size[1] as i32 - 1));
+    let (a, b) = (gain_point(gains, size[0], i0, j0), gain_point(gains, size[0], i1, j0));
+    let (c, d) = (gain_point(gains, size[0], i0, j1), gain_point(gains, size[0], i1, j1));
+    let (ux, uy) = (1.0 - tx, 1.0 - ty);
+    std::array::from_fn(|k| (a[k] * ux + b[k] * tx) * uy + (c[k] * ux + d[k] * tx) * ty)
 }
 
 /// Catmull-Rom weights for the four taps around a position whose fraction
@@ -510,6 +683,9 @@ pub struct SamplePositions {
     /// Where each plane is on the sensor, in lens coordinates (`Δ` with no
     /// geometry).
     pub delta_s: [[f32; 2]; 3],
+    /// The corrected picture's framed position, `fromLens · Δm` (`pf` with
+    /// no geometry): where a gain map that follows the warp is read.
+    pub corrected: [f32; 2],
 }
 
 /// The positions of the destination point `p` (a pixel's centre in T):
@@ -525,14 +701,32 @@ fn positions(pass: &LensPass, p: [f32; 2], inside: bool) -> Option<SamplePositio
     }
     let d = apply_affine(&pass.to_lens, pf);
     if !pass.geometry {
-        return Some(SamplePositions { q: [pf; 3], delta_m: d, delta_s: [d; 3] });
+        return Some(SamplePositions { q: [pf; 3], delta_m: d, delta_s: [d; 3], corrected: pf });
     }
     let dm = manual_distortion(d, pass.manual_k, pass.manual_scale);
     let delta_s: [[f32; 2]; 3] = std::array::from_fn(|k| {
         let dk = [dm[0] * pass.plane_scale[k], dm[1] * pass.plane_scale[k]];
         warp_plane(dk, pass.radial[k], pass.tangential[k])
     });
-    Some(SamplePositions { q: delta_s.map(|ds| apply_affine(&pass.from_lens, ds)), delta_m: dm, delta_s })
+    Some(SamplePositions { q: delta_s.map(|ds| apply_affine(&pass.from_lens, ds)), delta_m: dm, delta_s, corrected: apply_affine(&pass.from_lens, dm) })
+}
+
+/// The gain map's gain for each plane at `at`: read at the corrected
+/// position when the map follows the warp, else at each plane's sensor
+/// position `q` (once when the planes share it), each time
+/// [`grid_position`] then [`sample_gain_map`], plane `k` taking channel
+/// `k`.
+#[inline]
+pub fn gain_map_gains(map: &GainMapPass, same_planes: bool, gains: &[f32], at: &SamplePositions) -> [f32; 3] {
+    let read = |pos: [f32; 2]| sample_gain_map(gains, map.size, grid_position(&map.to_grid, map.size, pos));
+    if map.after_warp {
+        read(at.corrected)
+    } else if same_planes {
+        read(at.q[1])
+    } else {
+        let g = read(at.q[1]);
+        [read(at.q[0])[0], g[1], read(at.q[2])[2]]
+    }
 }
 
 /// [`positions`] of a destination point, with the frame checked.
@@ -542,12 +736,14 @@ pub fn sample_positions(pass: &LensPass, p: [f32; 2]) -> Option<SamplePositions>
 
 /// One destination pixel whose centre is `p`, from the texture `src`
 /// (`src_w × src_h` RGBA f32) whose texel (0, 0) is framed pixel
-/// `src_origin`.
-pub fn lens_pixel(src: &[f32], src_w: u32, src_h: u32, src_origin: [i32; 2], pass: &LensPass, p: [f32; 2]) -> [f32; 4] {
-    lens_pixel_observed(src, src_w, src_h, src_origin, pass, p, &mut |_, _| {})
+/// `src_origin`, with the gain map's `gains` (empty without one).
+pub fn lens_pixel(src: &[f32], src_w: u32, src_h: u32, src_origin: [i32; 2], pass: &LensPass, gains: &[f32], p: [f32; 2]) -> [f32; 4] {
+    assert_eq!(gains.len(), pass.gain_count(), "the gains are not the gain map's");
+    lens_pixel_observed(src, src_w, src_h, src_origin, pass, gains, p, &mut |_, _| {})
 }
 
-fn lens_pixel_observed<F: FnMut(i32, i32)>(src: &[f32], src_w: u32, src_h: u32, origin: [i32; 2], pass: &LensPass, p: [f32; 2], taps: &mut F) -> [f32; 4] {
+#[allow(clippy::too_many_arguments)]
+fn lens_pixel_observed<F: FnMut(i32, i32)>(src: &[f32], src_w: u32, src_h: u32, origin: [i32; 2], pass: &LensPass, gains: &[f32], p: [f32; 2], taps: &mut F) -> [f32; 4] {
     let Some(at) = positions(pass, p, true) else { return [0.0; 4] };
     let (ox, oy) = (origin[0] as f32, origin[1] as f32);
     let mut tap = |x: i32, y: i32| taps(x + origin[0], y + origin[1]);
@@ -561,9 +757,10 @@ fn lens_pixel_observed<F: FnMut(i32, i32)>(src: &[f32], src_w: u32, src_h: u32, 
     };
     if pass.gain {
         let after = length_squared(at.delta_m);
+        let map = pass.gain_map.map_or([1.0; 3], |m| gain_map_gains(&m, pass.same_planes, gains, &at));
         for k in 0..3 {
             let sensor = length_squared(at.delta_s[k]);
-            let g = file_gain(&pass.file_gain, if pass.gain_after_warp { after } else { sensor }) * manual_gain(pass.manual_gain, sensor);
+            let g = file_gain(&pass.file_gain, if pass.gain_after_warp { after } else { sensor }) * manual_gain(pass.manual_gain, sensor) * map[k];
             out[k] = if pass.encoded { srgb_encode(srgb_decode(out[k]) * g) } else { out[k] * g };
         }
     }
@@ -571,23 +768,32 @@ fn lens_pixel_observed<F: FnMut(i32, i32)>(src: &[f32], src_w: u32, src_h: u32, 
 }
 
 /// The CPU reference. `src` is RGBA f32 rows of a `src_w × src_h` texture
-/// whose texel (0, 0) is the framed source pixel `src_origin`; returns RGBA
-/// f32 for the destination rectangle `[x, y, w, h]` in T.
+/// whose texel (0, 0) is the framed source pixel `src_origin`; `gains` the
+/// gain map's (`cols × rows × 3`, empty without one); returns RGBA f32 for
+/// the destination rectangle `[x, y, w, h]` in T. The GPU holds the gains
+/// in a texture of the layer's float format (half floats; divided by
+/// [`GAIN_TEXEL_SCALE`] and multiplied back, both exact), so the reference
+/// matches it given the gains as halves.
 ///
 /// # Panics
-/// When `src` does not hold `src_w × src_h` pixels, or is empty.
-pub fn lens_reference(src: &[f32], src_w: u32, src_h: u32, src_origin: [i32; 2], pass: &LensPass, dst: [i32; 4]) -> Vec<f32> {
-    lens_reference_observed(src, src_w, src_h, src_origin, pass, dst, &mut |_, _| {})
+/// When `src` does not hold `src_w × src_h` pixels, or is empty, or
+/// `gains` fails [`check_gains`].
+pub fn lens_reference(src: &[f32], src_w: u32, src_h: u32, src_origin: [i32; 2], pass: &LensPass, gains: &[f32], dst: [i32; 4]) -> Vec<f32> {
+    lens_reference_observed(src, src_w, src_h, src_origin, pass, gains, dst, &mut |_, _| {})
 }
 
-fn lens_reference_observed<F: FnMut(i32, i32)>(src: &[f32], src_w: u32, src_h: u32, origin: [i32; 2], pass: &LensPass, dst: [i32; 4], taps: &mut F) -> Vec<f32> {
+#[allow(clippy::too_many_arguments)]
+fn lens_reference_observed<F: FnMut(i32, i32)>(src: &[f32], src_w: u32, src_h: u32, origin: [i32; 2], pass: &LensPass, gains: &[f32], dst: [i32; 4], taps: &mut F) -> Vec<f32> {
     assert!(src_w > 0 && src_h > 0 && src.len() == src_w as usize * src_h as usize * 4, "the source is not {src_w} × {src_h} RGBA");
+    if let Err(why) = check_gains(pass, gains) {
+        panic!("{why}");
+    }
     let [x0, y0, w, h] = dst;
     let mut out = Vec::with_capacity(w.max(0) as usize * h.max(0) as usize * 4);
     for y in y0..y0 + h {
         for x in x0..x0 + w {
             let p = [x as f32 + 0.5, y as f32 + 0.5];
-            out.extend_from_slice(&lens_pixel_observed(src, src_w, src_h, origin, pass, p, taps));
+            out.extend_from_slice(&lens_pixel_observed(src, src_w, src_h, origin, pass, gains, p, taps));
         }
     }
     out
@@ -718,6 +924,7 @@ mod tests {
             source_size: [w, h],
             warp: None,
             falloff: None,
+            gain_map: None,
             distortion: 0.0,
             vignetting: 0.0,
             fringes: 0.0,
@@ -820,17 +1027,17 @@ mod tests {
         let s = plain(w as f64, h as f64);
         let pass = resolve(&s).unwrap();
         assert!(!pass.geometry && pass.same_planes && !pass.gain);
-        assert_bits(&lens_reference(&src, w, h, [0, 0], &pass, [0, 0, w as i32, h as i32]), &src, "identity");
+        assert_bits(&lens_reference(&src, w, h, [0, 0], &pass, &[], [0, 0, w as i32, h as i32]), &src, "identity");
         // A window of the source placed at its own origin reads the same.
         let win: Vec<f32> = (5..12).flat_map(|y| src[(y * w as usize + 3) * 4..(y * w as usize + 15) * 4].to_vec()).collect();
-        let whole = lens_reference(&src, w, h, [0, 0], &pass, [5, 7, 6, 3]);
-        assert_bits(&lens_reference(&win, 12, 7, [3, 5], &pass, [5, 7, 6, 3]), &whole, "window");
+        let whole = lens_reference(&src, w, h, [0, 0], &pass, &[], [5, 7, 6, 3]);
+        assert_bits(&lens_reference(&win, 12, 7, [3, 5], &pass, &[], [5, 7, 6, 3]), &whole, "window");
         // With a gain: the texel times the gain, linear and encoded.
         for encoded in [false, true] {
             let g = LensSettings { vignetting: 40.0, falloff: Some(LensFalloff { gain: [0.3, -0.1, 0.0, 0.0, 0.01], after_warp: false }), encoded, ..s.clone() };
             let pass = resolve(&g).unwrap();
             assert!(!pass.geometry && pass.gain);
-            let out = lens_reference(&src, w, h, [0, 0], &pass, [0, 0, w as i32, h as i32]);
+            let out = lens_reference(&src, w, h, [0, 0], &pass, &[], [0, 0, w as i32, h as i32]);
             for y in 0..h {
                 for x in 0..w {
                     let i = ((y * w + x) * 4) as usize;
@@ -853,7 +1060,7 @@ mod tests {
         let src: Vec<f32> = (0..w * h).flat_map(|_| [0.5, 0.5, 0.5, 1.0]).collect();
         let s = settings_for(w as f64, h as f64, [20.0, 15.0], 25.0, 0.3);
         let pass = resolve(&s).unwrap();
-        let out = lens_reference(&src, w, h, [0, 0], &pass, [-10, -10, 60, 50]);
+        let out = lens_reference(&src, w, h, [0, 0], &pass, &[], [-10, -10, 60, 50]);
         let at = |x: i32, y: i32| out[(((y + 10) * 60 + x + 10) * 4) as usize + 3];
         assert_eq!(at(-10, -10), 0.0);
         assert_eq!(at(20, 15), 1.0);
@@ -894,19 +1101,46 @@ mod tests {
         vec![[0, 0, 64, 48], [10, 7, 21, 13], [-6, -5, 30, 20], [40, 30, 30, 25], [63, 47, 1, 1], [0, 20, 64, 9]]
     }
 
-    fn window_cases() -> Vec<(&'static str, LensSettings)> {
+    /// A 7 × 5 gain map over a 64 × 48 frame, reaching a little past it on
+    /// the left and top and short of it on the right and bottom, with a
+    /// different shading per colour.
+    fn test_gain_map(after_warp: bool) -> LensGainMap {
+        let (cols, rows) = (7u32, 5u32);
+        let gains = (0..rows)
+            .flat_map(|j| (0..cols).map(move |i| (i, j)))
+            .flat_map(|(i, j)| {
+                let (u, v) = (i as f32 / 6.0 - 0.5, j as f32 / 4.0 - 0.5);
+                let r2 = u * u + v * v;
+                [1.0 + 0.9 * r2 + 0.05 * u, 1.0 + 0.6 * r2, 1.0 + 0.4 * r2 - 0.07 * v]
+            })
+            .collect();
+        LensGainMap { cols, rows, origin: [-1.5, -2.0], spacing: [10.25, 11.5], after_warp, gains }
+    }
+
+    /// Settings with `map` on the frame as it is (framed = oriented, full size).
+    fn with_map(s: &LensSettings, map: &LensGainMap) -> LensSettings {
+        let to_grid = map.to_grid(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+        LensSettings { gain_map: Some(GainMapSettings { to_grid, size: [map.cols, map.rows], after_warp: map.after_warp }), ..s.clone() }
+    }
+
+    fn window_cases() -> Vec<(&'static str, LensSettings, Vec<f32>)> {
         let (w, h) = (64.0, 48.0);
         let base = settings_for(w, h, [30.0, 25.0], 40.0, 0.0);
         let turned = settings_for(w, h, [30.0, 25.0], 40.0, -0.21);
+        let (before, after) = (test_gain_map(false), test_gain_map(true));
+        let fringes = LensSettings { fringes: 100.0, warp: Some(barrel()), vignetting: -50.0, ..turned.clone() };
         vec![
-            ("plain", base.clone()),
-            ("straighten", turned.clone()),
-            ("warp", LensSettings { warp: Some(barrel()), ..base.clone() }),
-            ("one-plane warp", LensSettings { warp: Some([barrel()[1]; 3]), ..base.clone() }),
-            ("pincushion", LensSettings { warp: Some([PlaneWarp { radial: [0.97, 0.06, 0.02, -0.01], tangential: [0.0, 0.0] }; 3]), ..turned.clone() }),
-            ("distortion", LensSettings { distortion: 80.0, ..turned.clone() }),
-            ("negative distortion", LensSettings { distortion: -100.0, ..base.clone() }),
-            ("fringes", LensSettings { fringes: 100.0, warp: Some(barrel()), vignetting: -50.0, ..turned.clone() }),
+            ("plain", base.clone(), vec![]),
+            ("straighten", turned.clone(), vec![]),
+            ("warp", LensSettings { warp: Some(barrel()), ..base.clone() }, vec![]),
+            ("one-plane warp", LensSettings { warp: Some([barrel()[1]; 3]), ..base.clone() }, vec![]),
+            ("pincushion", LensSettings { warp: Some([PlaneWarp { radial: [0.97, 0.06, 0.02, -0.01], tangential: [0.0, 0.0] }; 3]), ..turned.clone() }, vec![]),
+            ("distortion", LensSettings { distortion: 80.0, ..turned.clone() }, vec![]),
+            ("negative distortion", LensSettings { distortion: -100.0, ..base.clone() }, vec![]),
+            ("fringes", fringes.clone(), vec![]),
+            ("gain map, no geometry", with_map(&base, &before), before.gains.clone()),
+            ("gain map before the warp, fringes", with_map(&fringes, &before), before.gains.clone()),
+            ("gain map after the warp, fringes", with_map(&fringes, &after), after.gains.clone()),
         ]
     }
 
@@ -914,13 +1148,13 @@ mod tests {
     fn the_source_window_holds_every_tap_and_a_window_render_is_the_whole() {
         let (w, h) = (64u32, 48u32);
         let src = picture(w, h);
-        for (name, s) in window_cases() {
+        for (name, s, gains) in window_cases() {
             let pass = resolve(&s).unwrap();
-            let whole = lens_reference(&src, w, h, [0, 0], &pass, [0, 0, w as i32, h as i32]);
+            let whole = lens_reference(&src, w, h, [0, 0], &pass, &gains, [0, 0, w as i32, h as i32]);
             for r in rectangles() {
                 let win = source_window(&s, r).unwrap();
                 let (mut lo, mut hi) = ([i32::MAX; 2], [i32::MIN; 2]);
-                lens_reference_observed(&src, w, h, [0, 0], &pass, r, &mut |x, y| {
+                lens_reference_observed(&src, w, h, [0, 0], &pass, &gains, r, &mut |x, y| {
                     lo = [lo[0].min(x), lo[1].min(y)];
                     hi = [hi[0].max(x), hi[1].max(y)];
                 });
@@ -935,7 +1169,7 @@ mod tests {
                 }
                 let (cw, ch) = ((c[2] - c[0]) as usize, (c[3] - c[1]) as usize);
                 let cut: Vec<f32> = (c[1] as usize..c[3] as usize).flat_map(|y| src[(y * w as usize + c[0] as usize) * 4..(y * w as usize + c[2] as usize) * 4].to_vec()).collect();
-                let part = lens_reference(&cut, cw as u32, ch as u32, [c[0], c[1]], &pass, r);
+                let part = lens_reference(&cut, cw as u32, ch as u32, [c[0], c[1]], &pass, &gains, r);
                 let mut same = Vec::new();
                 for y in r[1]..r[1] + r[3] {
                     for x in r[0]..r[0] + r[2] {
@@ -943,7 +1177,7 @@ mod tests {
                             let i = ((y as u32 * w + x as u32) * 4) as usize;
                             same.extend_from_slice(&whole[i..i + 4]);
                         } else {
-                            same.extend_from_slice(&lens_reference(&src, w, h, [0, 0], &pass, [x, y, 1, 1]));
+                            same.extend_from_slice(&lens_reference(&src, w, h, [0, 0], &pass, &gains, [x, y, 1, 1]));
                         }
                     }
                 }
@@ -954,6 +1188,109 @@ mod tests {
                 let win = source_window(&s, r).unwrap();
                 assert!(((win[2] - win[0]) as u32) <= bound[0] && ((win[3] - win[1]) as u32) <= bound[1], "{name}: {win:?} over the bound {bound:?}");
             }
+        }
+    }
+
+    /// The bilinear read against the same done in f64 from the map's own
+    /// definition (points at `origin + i·spacing`), inside the grid and
+    /// out past each edge, where the edge's values carry on.
+    #[test]
+    fn the_gain_map_is_bilinear_and_replicates_its_edges() {
+        let map = test_gain_map(false);
+        let s = with_map(&plain(64.0, 48.0), &map);
+        let pass = resolve(&s).unwrap();
+        let m = pass.gain_map.unwrap();
+        assert!(pass.gain && !pass.geometry);
+        let point = |i: usize, j: usize, k: usize| f64::from(map.gains[(j * 7 + i) * 3 + k]);
+        let expected = |x: f64, y: f64, k: usize| {
+            let gx = ((x - map.origin[0]) / map.spacing[0]).clamp(0.0, 6.0);
+            let gy = ((y - map.origin[1]) / map.spacing[1]).clamp(0.0, 4.0);
+            let (i, j) = ((gx.floor() as usize).min(5), (gy.floor() as usize).min(3));
+            let (tx, ty) = (gx - i as f64, gy - j as f64);
+            let top = point(i, j, k) * (1.0 - tx) + point(i + 1, j, k) * tx;
+            let bottom = point(i, j + 1, k) * (1.0 - tx) + point(i + 1, j + 1, k) * tx;
+            top * (1.0 - ty) + bottom * ty
+        };
+        let mut worst = 0.0f64;
+        for y in -40..=120 {
+            for x in -40..=150 {
+                let p = [x as f32 * 0.5 + 0.25, y as f32 * 0.5 + 0.25];
+                let got = sample_gain_map(&map.gains, m.size, grid_position(&m.to_grid, m.size, p));
+                for k in 0..3 {
+                    worst = worst.max((f64::from(got[k]) - expected(f64::from(p[0]), f64::from(p[1]), k)).abs());
+                }
+            }
+        }
+        assert!(worst < 2e-6, "worst {worst}");
+        // On a grid point, its own gains exactly; past a corner, the corner's.
+        let at = |i: f64, j: f64| [(map.origin[0] + i * map.spacing[0]) as f32, (map.origin[1] + j * map.spacing[1]) as f32];
+        let on = sample_gain_map(&map.gains, m.size, grid_position(&m.to_grid, m.size, at(3.0, 2.0)));
+        assert_eq!(on, [map.gains[(2 * 7 + 3) * 3], map.gains[(2 * 7 + 3) * 3 + 1], map.gains[(2 * 7 + 3) * 3 + 2]]);
+        let far = sample_gain_map(&map.gains, m.size, grid_position(&m.to_grid, m.size, [500.0, 500.0]));
+        assert_eq!(far, [map.gains[34 * 3], map.gains[34 * 3 + 1], map.gains[34 * 3 + 2]]);
+        // A 1 × 1 map is one gain everywhere.
+        let one = sample_gain_map(&[1.5, 1.25, 2.0], [1, 1], grid_position(&[0.1, 0.0, -3.0, 0.0, 0.1, 7.0], [1, 1], [13.0, 2.0]));
+        assert_eq!(one, [1.5, 1.25, 2.0]);
+        // With no geometry the pass is the texel times the map's gain.
+        let src = picture(64, 48);
+        let out = lens_reference(&src, 64, 48, [0, 0], &pass, &map.gains, [0, 0, 64, 48]);
+        for y in 0..48 {
+            for x in 0..64 {
+                let i = ((y * 64 + x) * 4) as usize;
+                let g = sample_gain_map(&map.gains, m.size, grid_position(&m.to_grid, m.size, [x as f32 + 0.5, y as f32 + 0.5]));
+                for k in 0..3 {
+                    assert_eq!(out[i + k].to_bits(), (src[i + k] * (1.0 * 1.0 * g[k])).to_bits(), "{x},{y} channel {k}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn gain_map_settings_parse_and_are_checked() {
+        let s = plain(40.0, 30.0);
+        // Settings without the field parse as before.
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"gainMap\":null"), "{json}");
+        assert_eq!(serde_json::from_str::<LensSettings>(&json.replace(",\"gainMap\":null", "")).unwrap(), s);
+        let map = test_gain_map(true);
+        let with = with_map(&s, &map);
+        assert!(!is_identity(&with));
+        let json = serde_json::to_string(&with).unwrap();
+        assert!(json.contains("\"gainMap\":{\"toGrid\":[") && json.contains("\"size\":[7,5],\"afterWarp\":true}"), "{json}");
+        assert_eq!(serde_json::from_str::<LensSettings>(&json).unwrap(), with);
+        assert!(serde_json::from_str::<LensSettings>(&json.replace("\"afterWarp\":true", "\"afterWarp\":true,\"gains\":[]")).is_err());
+        let pass = resolve(&with).unwrap();
+        assert!(pass.gain && pass.gain_count() == 105);
+        assert!(check_gains(&pass, &map.gains).is_ok());
+        assert!(check_gains(&pass, &map.gains[..104]).unwrap_err().contains("needs 105 gains, not 104"));
+        assert!(check_gains(&resolve(&s).unwrap(), &[1.0; 3]).unwrap_err().contains("no gain map"));
+        let mut nan = map.gains.clone();
+        nan[7] = f32::NAN;
+        assert!(check_gains(&pass, &nan).unwrap_err().contains("not a number"));
+        let bad = |f: &dyn Fn(&mut GainMapSettings)| {
+            let mut w = with.clone();
+            f(w.gain_map.as_mut().unwrap());
+            resolve(&w).unwrap_err()
+        };
+        assert!(bad(&|m| m.size = [0, 5]).contains("gain map"));
+        assert!(bad(&|m| m.size = [2000, 5]).contains("gain map"));
+        assert!(bad(&|m| m.size = [1000, 1000]).contains("gain map"));
+        assert!(bad(&|m| m.to_grid[4] = f64::INFINITY).contains("toGrid"));
+    }
+
+    /// `to_grid` takes a framed pixel at the layer's scale to the grid
+    /// through the frame map the host gives it.
+    #[test]
+    fn to_grid_composes_the_frame_map_and_the_grid() {
+        let map = test_gain_map(false);
+        // The layer at half size, flipped left to right in a 64-wide frame.
+        let to_frame = [-2.0, 0.0, 64.0, 0.0, 2.0, 0.0];
+        let g = map.to_grid(&to_frame);
+        for p in [[0.0, 0.0], [10.5, 3.25], [31.0, 23.5]] {
+            let s = [to_frame[0] * p[0] + to_frame[1] * p[1] + to_frame[2], to_frame[3] * p[0] + to_frame[4] * p[1] + to_frame[5]];
+            let want = [(s[0] - map.origin[0]) / map.spacing[0], (s[1] - map.origin[1]) / map.spacing[1]];
+            let got = [g[0] * p[0] + g[1] * p[1] + g[2], g[3] * p[0] + g[4] * p[1] + g[5]];
+            assert!((got[0] - want[0]).abs() < 1e-12 && (got[1] - want[1]).abs() < 1e-12, "{p:?}: {got:?} against {want:?}");
         }
     }
 

@@ -56,6 +56,7 @@ engine/
       detail.rs       # Noise reduction, sharpening, and local contrast and haze on encoded values
       linear_detail.rs # Large and small details on log luminance, haze on scene data
       tile.rs         # A document as one rectangle of a larger picture: regions, the whole's blur grid
+      lens.rs         # The lens pass's model and reference: warp, fall-off, gain map, manual sliders, tile windows
       output.rs       # The develop output step: roll-off, gamut mapping, transfer, dither
       frame.rs        # The export frame: a photo on a canvas with a background, a border and a film edge
       output_sharpen.rs # Output sharpening of an export's photo at its exported size (unsharp mask on encoded luma)
@@ -152,7 +153,7 @@ gpu/shaders/
     output.wgsl           # Output step: rendered → the screen's or a file's space
     frame.wgsl            # The export frame, over the canvas or round an export's read (not a stage)
     export_photo.wgsl     # An export's photo: output sharpening, then a watermark, before the frame (not a stage)
-    lens.wgsl             # Lens: the photo's layer resampled through the lens model, fall-off as a gain (not a stage)
+    lens.wgsl             # Lens: the photo's layer resampled through the lens model, fall-off and gain map as a gain (not a stage)
     noise_reduce.wgsl, local_contrast.wgsl, detail_sharpen.wgsl, blur_axis.wgsl
     luminance_stats.wgsl  # What the linear local contrast and haze blur: log-luminance moments, the veil
     local_contrast_log.wgsl # Large and small details on rendered linear data (working space on)
