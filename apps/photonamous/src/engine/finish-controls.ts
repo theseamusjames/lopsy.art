@@ -2,13 +2,15 @@
  * The Finish group (vignette shape and grain) as the engine's
  * `setImageFinish` takes it: nine floats, `[vignetteAmount −100..100,
  * size 0..100, roundness −100..100, feather 0..100, grainAmount 0..150,
- * grainSize 0..150, grainRoughness 0..100, seed, pixelScale]`.
+ * grainSize 0..150, grainRoughness 0..100, seed, grainScale]`.
  *
  * The recipe's `finish.vignette` darkens when positive; the engine's
  * amount darkens when negative, so it is sent negated.
  *
  * Grain is seeded per photo, from its asset ID, so every render and export
- * of a photo has the same grain.
+ * of a photo has the same grain. Its size is measured on a reference frame
+ * (`GRAIN_REFERENCE_EDGE`), not in the photo's own pixels, so the same
+ * settings look the same across the frame on a small photo and a large one.
  */
 
 import { DEFAULT_VIGNETTE_FEATHER, DEFAULT_VIGNETTE_SIZE } from '@lopsy/photos-core/library/recipe';
@@ -31,6 +33,25 @@ export const FINISH_DEFAULTS = {
   grainRoughness: 50,
 } as const;
 
+/**
+ * The longer side of the frame Grain size is measured on, in pixels: on a
+ * photo this size a cell at Grain size 0 is one pixel. A 40-megapixel
+ * photo is about this wide; a smaller photo's grain is finer in its own
+ * pixels by its share of this, a larger one's coarser.
+ */
+export const GRAIN_REFERENCE_EDGE = 8000;
+
+/**
+ * The engine's `grainScale` for a document at `pixelScale` of a photo
+ * whose full size is `full`: how many document pixels one pixel of the
+ * reference frame is. The photo's full size, uncropped: a crop enlarges
+ * the grain with the picture, as it does on film.
+ */
+export function grainScale(pixelScale: number, full: { readonly width: number; readonly height: number } | null): number {
+  const edge = full ? Math.max(full.width, full.height) : 0;
+  return edge > 0 ? (pixelScale * edge) / GRAIN_REFERENCE_EDGE : pixelScale;
+}
+
 /** The largest integer a float32 holds exactly, so the seed survives the trip into the engine. */
 const SEED_MASK = 0xffffff;
 
@@ -45,7 +66,7 @@ export function grainSeed(assetId: string): number {
 }
 
 /** The nine floats, or null when there is no vignette and no grain (the engine's pass is then cleared). */
-export function finishValues(finish: FinishFields, seed: number, pixelScale: number): Float32Array | null {
+export function finishValues(finish: FinishFields, seed: number, grainScale: number): Float32Array | null {
   const grain = finish.grain;
   const grainAmount = grain?.amount ?? 0;
   if (finish.vignette === 0 && grainAmount === 0) return null;
@@ -58,12 +79,12 @@ export function finishValues(finish: FinishFields, seed: number, pixelScale: num
     grain?.size ?? FINISH_DEFAULTS.grainSize,
     grain?.roughness ?? FINISH_DEFAULTS.grainRoughness,
     seed & SEED_MASK,
-    pixelScale,
+    grainScale,
   ]);
 }
 
 /** Changes whenever the engine's finish pass must be set again. */
-export function finishKey(finish: FinishFields, seed: number, pixelScale: number): string {
-  const values = finishValues(finish, seed, pixelScale);
+export function finishKey(finish: FinishFields, seed: number, grainScale: number): string {
+  const values = finishValues(finish, seed, grainScale);
   return values ? Array.from(values).join(',') : 'none';
 }

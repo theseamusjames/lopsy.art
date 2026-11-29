@@ -106,7 +106,7 @@ describe('areaValues', () => {
 });
 
 describe('linearAreaLayerValues', () => {
-  const OPTIONS = { pixelScale: 1, grainSeed: 0, isInteractive: false };
+  const OPTIONS = { pixelScale: 1, grainScale: 1, grainSeed: 0, isInteractive: false };
 
   function areaWith(changes: Record<string, number>): Area {
     const added = addArea(DEFAULT_RECIPE, 'radial', 'a1');

@@ -7,7 +7,7 @@
 //! `setImageFinish` takes 9 floats:
 //! `[vignetteAmount −100..100, size 0..100, roundness −100..100,
 //!   feather 0..100, grainAmount 0..150, grainSize 0..150,
-//!   grainRoughness 0..100, seed, pixelScale]`.
+//!   grainRoughness 0..100, seed, grainScale]`.
 //! The vignette's ends are real ones: at ±100 the corners reach black or
 //! white (past it the darkening factor goes below 0 and the lightening
 //! passes white), the midpoint at 100 already sits beyond the corners,
@@ -28,9 +28,17 @@
 //! (`v + a·k·(1 − v)`).
 //!
 //! **Grain.** Two octaves of lattice noise, the second at half the cell
-//! size, mixed by roughness. A cell is `1 + 3 · size/100` full-resolution
-//! pixels wide. A lattice's cells are a whole number of pixels: a size
-//! between two whole numbers is a mix of the lattices either side of it
+//! size, mixed by roughness. Grain is sized on a reference frame, not in
+//! the photo's own pixels: a cell is `1 + 3 · size/100` reference pixels
+//! wide, and `grainScale` says how many document pixels one reference
+//! pixel is. The host chooses the reference (Photonamous: a frame 8000
+//! pixels along its longer side, so `grainScale` is the document's share
+//! of the photo's full size times the photo's longer side over 8000). The
+//! same settings then give the same grain across the frame on a small
+//! photo, a large one and a working image of either.
+//!
+//! A lattice's cells are a whole number of pixels: a size between two
+//! whole numbers is a mix of the lattices either side of it
 //! (`grain_octave`), and one pixel is the smallest cell. A lattice whose
 //! cells were a fraction of a pixel wide would drift against the pixel
 //! grid, and the grain's contrast and sharpness would rise and fall with
@@ -39,19 +47,26 @@
 //! photo and the same on every backend; values are interpolated bilinearly
 //! with a smoothstep and divided by the spread of the weights
 //! (`lattice_noise`), so every pixel has the same contrast wherever it
-//! lies in its cell. At full resolution (`pixelScale` 1, every export) the
-//! lattices are in document pixels. On a working image (`pixelScale` < 1)
-//! the grain is drawn as the full-size grain looks once downscaled: a cell
-//! spans `cell · pixelScale` working pixels, floored at one, and its
-//! contrast is scaled by the averaging a downscale does
-//! (`working_octave`). The pattern then differs from the export's; its
-//! apparent size and contrast match. The grain is added to all channels,
-//! weighted toward the midtones. An octave's standard deviation is
-//! `GRAIN_EVEN / √12`, about 0.21: at amount 100 that is 0.05 of the range
-//! in the midtones with roughness at either end, and 0.036 at roughness 50.
+//! lies in its cell.
+//!
+//! With `grainScale` 1 or more the cells are `cell · grainScale` document
+//! pixels at the grain's whole contrast. Below 1 (a working image, or a
+//! photo smaller than the reference frame) the grain is drawn as the
+//! reference frame's grain looks once the frame is made that much smaller:
+//! a cell spans `cell · grainScale` document pixels, floored at one, and
+//! its contrast is scaled by the averaging a downscale does
+//! (`working_octave`). A working image's pattern then differs from its
+//! export's; the apparent size and contrast match. The grain is added to
+//! all channels, weighted toward the midtones. An octave's standard
+//! deviation is `GRAIN_EVEN / √12`, about 0.21: at amount 100 and
+//! `grainScale` 1 that is 0.05 of the range in the midtones with roughness
+//! at either end, and 0.036 at roughness 50.
 
 /// Floats `setImageFinish` takes.
 pub const VALUES_LEN: usize = 9;
+
+/// The largest `grainScale`: a photo sixteen times the reference frame.
+pub const GRAIN_SCALE_END: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FinishSettings {
@@ -63,7 +78,8 @@ pub struct FinishSettings {
     pub grain_size: f32,
     pub roughness: f32,
     pub seed: u32,
-    pub pixel_scale: f32,
+    /// Document pixels per pixel of the frame grain is sized on.
+    pub grain_scale: f32,
 }
 
 impl FinishSettings {
@@ -80,7 +96,7 @@ impl FinishSettings {
             grain_size: v[5].clamp(0.0, crate::scene_tone::SLIDER_END),
             roughness: v[6].clamp(0.0, 100.0),
             seed: v[7].abs().min(16_777_216.0) as u32,
-            pixel_scale: v[8].clamp(1e-3, 1.0),
+            grain_scale: v[8].clamp(1e-3, GRAIN_SCALE_END),
         })
     }
     pub fn is_active(&self) -> bool {
@@ -203,13 +219,13 @@ pub fn grain_noise(s: &FinishSettings, x: f32, y: f32) -> f32 {
     let cell = 1.0 + 3.0 * s.grain_size / 100.0;
     let r = s.roughness / 100.0;
     let (px, py) = (x.floor().max(0.0) as u32, y.floor().max(0.0) as u32);
-    if s.pixel_scale >= 1.0 {
-        let coarse = grain_octave(px, py, cell, s.seed);
-        let fine = grain_octave(px, py, 0.5 * cell, s.seed ^ FINE_SEED);
+    if s.grain_scale >= 1.0 {
+        let coarse = grain_octave(px, py, cell * s.grain_scale, s.seed);
+        let fine = grain_octave(px, py, 0.5 * cell * s.grain_scale, s.seed ^ FINE_SEED);
         return coarse + r * (fine - coarse);
     }
-    let coarse = working_octave(px, py, cell, s.pixel_scale, s.seed);
-    let fine = working_octave(px, py, 0.5 * cell, s.pixel_scale, s.seed ^ FINE_SEED);
+    let coarse = working_octave(px, py, cell, s.grain_scale, s.seed);
+    let fine = working_octave(px, py, 0.5 * cell, s.grain_scale, s.seed ^ FINE_SEED);
     (1.0 - r) * coarse + r * fine
 }
 
@@ -235,8 +251,9 @@ fn downscale_keeps(n: u32, scale: f32) -> f32 {
     cells / (cells * cells + 1.0).sqrt()
 }
 
-/// One octave of grain on a working image at `scale` (< 1): what a
-/// downscale of the full-size octave looks like. A cell spans
+/// One octave of grain at a `scale` under 1 (a working image, a photo
+/// smaller than the reference frame): what a downscale of the reference
+/// frame's octave looks like. A cell spans
 /// `cell · scale` working pixels, floored at one, and the octave's
 /// contrast is what the downscale leaves of its two lattices.
 fn working_octave(px: u32, py: u32, cell: f32, scale: f32, seed: u32) -> f32 {
@@ -448,7 +465,7 @@ mod tests {
         for factor in [2usize, 3, 5] {
             for (size, roughness) in [(0.0, 0.0), (0.0, 100.0), (25.0, 50.0), (50.0, 30.0), (100.0, 0.0), (100.0, 100.0), (150.0, 0.0)] {
                 let full = settings([0.0, 0.0, 0.0, 0.0, 60.0, size, roughness, 77.0, 1.0]);
-                let working = FinishSettings { pixel_scale: 1.0 / factor as f32, ..full };
+                let working = FinishSettings { grain_scale: 1.0 / factor as f32, ..full };
                 // The export at full size, box-downscaled, against the
                 // working render of the same area.
                 let exported = grain_std(&full, 120 * factor, 80 * factor, factor);
@@ -480,6 +497,24 @@ mod tests {
         assert_ne!(grain_octave(px, py, 2.5, 42), grain_octave(px, py, 2.0, 42));
         // Half a pixel is no cell: the smallest is one.
         assert_eq!(grain_octave(px, py, 0.5, 42), grain_octave(px, py, 1.0, 42));
+    }
+
+    /// Grain is sized on a reference frame: a photo twice the frame has
+    /// cells twice as many pixels wide, at the same contrast, and the scale
+    /// has an end.
+    #[test]
+    fn a_larger_frame_has_larger_cells_at_the_same_contrast() {
+        let twice = settings([0.0, 0.0, 0.0, 0.0, 60.0, 50.0, 30.0, 42.0, 2.0]);
+        let cell = 1.0 + 3.0 * 50.0 / 100.0;
+        let coarse = grain_octave(17, 9, 2.0 * cell, 42);
+        let fine = grain_octave(17, 9, cell, 42 ^ FINE_SEED);
+        assert_eq!(grain_noise(&twice, 17.5, 9.5), coarse + 0.3 * (fine - coarse));
+        let once = settings([0.0, 0.0, 0.0, 0.0, 60.0, 50.0, 30.0, 42.0, 1.0]);
+        let std = |s: &FinishSettings| grain_std(s, 400, 400, 1);
+        assert!((std(&twice) / std(&once) - 1.0).abs() < 0.05, "{} against {}", std(&twice), std(&once));
+        // The same grain across the frame: the larger photo reduced to the smaller one's size.
+        assert!((grain_std(&twice, 800, 800, 2) / grain_std(&FinishSettings { grain_scale: 0.5, ..once }, 200, 200, 1) - 1.0).abs() < 0.3);
+        assert_eq!(settings([0.0, 0.0, 0.0, 0.0, 60.0, 50.0, 30.0, 42.0, 1e9]).grain_scale, GRAIN_SCALE_END);
     }
 
     #[test]

@@ -164,6 +164,8 @@ export interface AreaLayerValues {
 export interface AreaLayerOptions {
   /** Working width over full width, for the effects measured in pixels. */
   readonly pixelScale: number;
+  /** Document pixels per pixel of the frame grain is sized on (finish-controls.ts `grainScale`). */
+  readonly grainScale: number;
   /** The photo's grain seed. */
   readonly grainSeed: number;
   /** While a slider is dragged the blurred passes are left out, as the photo's own are. */
@@ -184,7 +186,7 @@ export function areaLayerValues(area: Area, options: AreaLayerOptions): AreaLaye
     grade: colorGradeValues(fx),
     detail: options.isInteractive ? null : detailValues(fx, options.pixelScale),
     localContrast: options.isInteractive ? null : localContrastValues(fx, options.pixelScale),
-    finish: finishValues(fx.finish, options.grainSeed, options.pixelScale),
+    finish: finishValues(fx.finish, options.grainSeed, options.grainScale),
   };
   return Object.values(values).every((v) => v === null) ? null : values;
 }
@@ -223,7 +225,7 @@ export function linearAreaLayerValues(area: Area, options: AreaLayerOptions): Li
     curves: () => (hasCurves ? developCurvesValues(fx) : null),
     detail: options.isInteractive ? null : detailValues(fx, options.pixelScale),
     localContrast: options.isInteractive ? null : localContrastValues(fx, options.pixelScale),
-    finish: finishValues(fx.finish, options.grainSeed, options.pixelScale),
+    finish: finishValues(fx.finish, options.grainSeed, options.grainScale),
   };
   const isEmpty = !values.look && !hasCurves && !values.detail && !values.localContrast && !values.finish;
   return isEmpty ? null : values;

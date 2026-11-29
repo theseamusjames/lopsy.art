@@ -163,7 +163,7 @@ import {
 } from './recipe-to-adjustments';
 import { appliedCropSize, cropPixels, inverseRotation, isFullCrop, rotatedBounds, straightenedCrop, toFramed, type Rect } from './crop';
 import { detailKey, detailValues, localContrastValues } from './detail-controls';
-import { finishKey, finishValues } from './finish-controls';
+import { finishKey, finishValues, grainScale } from './finish-controls';
 import { renderCounts, type RenderKind } from './render-counts';
 import { ScreenViews } from './screen-views';
 import { UpgradeSlot } from './upgrade-slot';
@@ -1872,13 +1872,18 @@ class PhotoEngine implements DevelopEngine {
     return this.sizedFor ? 1 : this.pixelScale;
   }
 
+  /** The scale grain is drawn at in a document at `pixelScale` of the photo: its size is measured on a reference frame. */
+  private grainScaleAt(pixelScale: number): number {
+    return grainScale(pixelScale, this.fullSize);
+  }
+
   /** The areas in the pixels of `frame`'s document, sized for `pixelScale`; what changed since the last send. */
   private sendAreas(frame: AreaFrame, pixelScale: number): void {
     const out = areaValues(this.recipe, frame);
     // A read under way keeps the overlay off; the last one to end shows what was asked for meanwhile.
     const overlay = this.views.isHeld() ? null : this.overlayAreaId;
     // Each area's own layer (its further effects), by its place among the areas.
-    const layerOptions = { pixelScale, grainSeed: this.grainSeedValue, isInteractive: this.isInteractive };
+    const layerOptions = { pixelScale, grainScale: this.grainScaleAt(pixelScale), grainSeed: this.grainSeedValue, isInteractive: this.isInteractive };
     const areas = out ? liveAreas(this.recipe) : [];
     const linearLayers = this.path === 'linear' ? areas.map((area) => linearAreaLayerValues(area, layerOptions)) : [];
     const legacyLayers = this.path === 'legacy' ? areas.map((area) => areaLayerValues(area, layerOptions)) : [];
@@ -2011,11 +2016,11 @@ class PhotoEngine implements DevelopEngine {
     this.applyFinish();
   }
 
-  /** Vignette shape and grain in one engine pass (it replaces setImageVignette); grain scales with the working size. */
+  /** Vignette shape and grain in one engine pass (it replaces setImageVignette); grain scales with the working size and the photo's. */
   private applyFinish(): void {
     // An area's grain shares the seed.
     this.applyAreas();
-    const scale = this.sizedScale();
+    const scale = this.grainScaleAt(this.sizedScale());
     const key = finishKey(this.recipe.finish, this.grainSeedValue, scale);
     if (key === this.finishKeyApplied) return;
     this.finishKeyApplied = key;
@@ -2862,7 +2867,7 @@ class PhotoEngine implements DevelopEngine {
     const local = localContrastValues(this.recipe, 1);
     if (local) setImageLocalContrast(this.engine, local);
     else clearImageLocalContrast(this.engine);
-    const finish = finishValues(this.recipe.finish, this.grainSeedValue, 1);
+    const finish = finishValues(this.recipe.finish, this.grainSeedValue, this.grainScaleAt(1));
     if (finish) setImageFinish(this.engine, finish);
     else clearImageFinish(this.engine);
     this.sendAreas(ownAreaFrame(geometry), 1);

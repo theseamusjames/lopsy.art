@@ -2767,7 +2767,7 @@ fn apply_finish(engine: &EngineInner) {
     };
     let params = crate::gpu::params::develop::FinishParams {
         vignette: [s.vignette, s.size, s.roundness, s.feather],
-        grain: [s.grain, s.grain_size, s.roughness, s.pixel_scale],
+        grain: [s.grain, s.grain_size, s.roughness, s.grain_scale],
         doc_size: [engine.doc_width as f32, engine.doc_height as f32],
         seed: s.seed,
         region: engine.region_uniform(),

@@ -4,7 +4,8 @@
 struct Params {
     // Vignette: amount, size, roundness, feather (recipe units).
     u_vignette: vec4<f32>,
-    // Grain: amount, size, roughness, and the pixel scale.
+    // Grain: amount, size, roughness, and the grain scale (document pixels
+    // per pixel of the frame grain is sized on).
     u_grain: vec4<f32>,
     // Document width and height in pixels.
     u_docSize: vec2<f32>,
@@ -93,7 +94,7 @@ fn downscaleKeeps(n: u32, scale: f32) -> f32 {
     return cells / sqrt(cells * cells + 1.0);
 }
 
-// A working image's octave: the full-size one as a downscale shows it
+// An octave at a scale under 1: the reference frame's as a downscale shows it
 // (lopsy_core::finish::working_octave).
 fn workingOctave(px: u32, py: u32, cell: f32, scale: f32, seed: u32) -> f32 {
     let lat = latticeMix(cell);
@@ -133,8 +134,8 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         let fineSeed = params.u_seed ^ 0x9E3779B9u;
         var n = 0.0;
         if (scale >= 1.0) {
-            let coarse = grainOctave(px, py, cell, params.u_seed);
-            let fine = grainOctave(px, py, 0.5 * cell, fineSeed);
+            let coarse = grainOctave(px, py, cell * scale, params.u_seed);
+            let fine = grainOctave(px, py, 0.5 * cell * scale, fineSeed);
             n = coarse + r * (fine - coarse);
         } else {
             let coarse = workingOctave(px, py, cell, scale, params.u_seed);

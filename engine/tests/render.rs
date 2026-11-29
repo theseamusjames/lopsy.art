@@ -1130,6 +1130,8 @@ fn finish_matches_its_cpu_reference() {
         ("finish, working size", [50.0, 20.0, -70.0, 30.0, 80.0, 20.0, 70.0, 11.0, 0.4]),
         // Grain's amount and size at their new top.
         ("finish, grain at its top", [-100.0, 0.0, 100.0, 100.0, 150.0, 150.0, 100.0, 3.0, 1.0]),
+        // A photo larger than the frame grain is sized on: larger cells.
+        ("finish, a larger frame", [0.0, 50.0, 0.0, 50.0, 70.0, 25.0, 50.0, 5.0, 1.3]),
     ] {
         let Some(run) = run_stage(&|e| commands::develop::set_image_finish(e, &values).expect("finish")) else { return };
         let s = FinishSettings::from_values(&values).unwrap();

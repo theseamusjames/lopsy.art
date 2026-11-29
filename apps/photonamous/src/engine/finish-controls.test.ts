@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_VIGNETTE_FEATHER, DEFAULT_VIGNETTE_SIZE } from '@lopsy/photos-core/library/recipe';
-import { finishKey, finishValues, grainSeed } from './finish-controls';
+import { finishKey, finishValues, GRAIN_REFERENCE_EDGE, grainScale, grainSeed } from './finish-controls';
 
 describe('finish controls', () => {
   it('seeds grain from the asset ID, the same every time and exact in a float32', () => {
@@ -38,6 +38,22 @@ describe('finish controls', () => {
         ) ?? [],
       ),
     ).toEqual([-20, 70, -40, 10, 35, 60, 80, 123, 1]);
+  });
+
+  it('sizes grain on a reference frame, by the photo\'s longer side at full size', () => {
+    // A photo as large as the reference at its own size: one document pixel is one reference pixel.
+    expect(grainScale(1, { width: GRAIN_REFERENCE_EDGE, height: 5333 })).toBe(1);
+    expect(grainScale(1, { width: 5333, height: GRAIN_REFERENCE_EDGE })).toBe(1);
+    // A photo a quarter as wide has grain a quarter the size in its own pixels; its working image, less again.
+    expect(grainScale(1, { width: 2000, height: 1333 })).toBe(0.25);
+    expect(grainScale(0.5, { width: 2000, height: 1333 })).toBe(0.125);
+    // A larger photo's cells are more of its pixels.
+    expect(grainScale(1, { width: 12000, height: 8000 })).toBe(1.5);
+    // The same share of the frame at every size the photo is drawn at: scale over drawn width is constant.
+    const full = { width: 6000, height: 4000 };
+    expect(grainScale(0.5, full) / 3000).toBeCloseTo(grainScale(1, full) / 6000, 12);
+    // Before a photo's size is known, the scale it is drawn at.
+    expect(grainScale(0.5, null)).toBe(0.5);
   });
 
   it('changes key with the working size', () => {
