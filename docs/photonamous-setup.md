@@ -443,8 +443,10 @@ cd apps/photonamous && PHOTONAMOUS_BROWSER=webkit npx playwright test     # one 
 ```
 
 **Measuring on the real GPU.** `e2e/edit-speed.spec.ts` times a RAF's
-load, one edit frame for four recipes at the working size and at 100 %,
-and full-size exports, on the new linear chain and on the old one. It
+load, its full size arriving by itself, a step to the next photo, one
+edit frame for four recipes at the working size, at 100 % and fitted at
+full size, and full-size exports, on the new linear chain and on the old
+one. On WebGPU each series also says how much the page's textures hold. It
 runs only with `PHOTONAMOUS_GPU=hardware`, which starts the full Chromium
 binary on the machine's GPU (`hardwareGpuArgs` in `e2e/gpu-args.ts`;
 the spec fails on a software adapter), and with `LOPSY_RAF_SAMPLES`

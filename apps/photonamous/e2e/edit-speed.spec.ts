@@ -13,8 +13,11 @@ import { chooseExportDestination, exportTab, startExport } from './export-dialog
  * section 7, Speed): the new linear chain against the old one
  * (`?develop=legacy`, src/engine/develop-override.ts), in one build, on
  * the renderer the run is started with. Measures how long a RAF takes to
- * show and to reach full resolution, one edit frame at the working size
- * and at 100 % for a set of recipes, and full-size exports.
+ * show and to reach full resolution, one edit frame at the working size,
+ * at 100 % and fitted at full size for a set of recipes, and full-size
+ * exports. Those parts hold the working image (`?full-size-delay=never`)
+ * so each size is measured when it is asked for; `auto` opens a photo as
+ * a person does and times its full size arriving by itself.
  *
  * Runs only with PHOTONAMOUS_GPU=hardware and LOPSY_RAF_SAMPLES, one
  * renderer per run (docs/photonamous-setup.md, "Measuring on the real GPU"):
@@ -22,9 +25,10 @@ import { chooseExportDestination, exportTab, startExport } from './export-dialog
  *   PHOTONAMOUS_GPU=hardware LOPSY_RAF_SAMPLES=<dir> VITE_PORT=5184 npx playwright test e2e/edit-speed.spec.ts
  *
  * SPEED_OUT=<file> appends every series as a line of JSON. SPEED_CHAINS
- * (linear,legacy), SPEED_PARTS (load,frames,zoom,export), SPEED_RECIPES
+ * (linear,legacy), SPEED_PARTS (load,auto,flip,frames,zoom,export), SPEED_RECIPES
  * (a,b,c,d), SPEED_SLIDERS (Exposure,Large details), SPEED_SAMPLES and
- * SPEED_EXPORT_SAMPLES (file names) and SPEED_CHANGES (30) narrow a run.
+ * SPEED_EXPORT_SAMPLES (file names) and SPEED_CHANGES (30) narrow a run;
+ * SPEED_VIEWPORT (2560x1440) sets the window's size.
  *
  * An edit frame is one step of a drag on a slider, a draft: the Edit view
  * renders the screen and nothing else for it. Each frame is
@@ -42,7 +46,7 @@ const list = (name: string, fallback: string): string[] =>
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 const CHAINS = list('SPEED_CHAINS', 'linear,legacy') as ('linear' | 'legacy')[];
-const PARTS = new Set(list('SPEED_PARTS', 'load,frames,zoom,export'));
+const PARTS = new Set(list('SPEED_PARTS', 'load,auto,flip,frames,zoom,export'));
 const SAMPLES = list('SPEED_SAMPLES', 'DSCF8005.RAF,DSCF7795.RAF');
 const EXPORT_SAMPLES = list('SPEED_EXPORT_SAMPLES', 'DSCF8005.RAF');
 const CHANGES = Number(process.env.SPEED_CHANGES ?? 30);
@@ -57,6 +61,8 @@ const RECIPES = new Set(list('SPEED_RECIPES', 'a,b,c,d'));
 const SLIDERS: Readonly<Record<string, string>> = { Exposure: 'tone.exposure', 'Large details': 'localContrast.large' };
 const SLIDER_NAMES = list('SPEED_SLIDERS', 'Exposure,Large details');
 const OUT = process.env.SPEED_OUT;
+/** SPEED_VIEWPORT=2560x1440: the window's size, for a large monitor's canvas; the suite's own otherwise. */
+const VIEWPORT = /^(\d+)x(\d+)$/.exec(process.env.SPEED_VIEWPORT ?? '');
 
 type Chain = 'linear' | 'legacy';
 type Changes = Record<string, number | string | boolean | { x: number; y: number }[] | null>;
@@ -148,8 +154,11 @@ async function instrument(page: Page): Promise<void> {
       isHooked: boolean;
       passes: number;
       pixels: number;
+      /** WebGPU: the bytes of every texture made and not destroyed, and the most that has been at once. */
+      textureBytes: number;
+      texturePeak: number;
     }
-    const speed: Speed = { lastMove: 0, queues: new Set(), onScreen: null, isHooked: false, passes: 0, pixels: 0 };
+    const speed: Speed = { lastMove: 0, queues: new Set(), onScreen: null, isHooked: false, passes: 0, pixels: 0, textureBytes: 0, texturePeak: 0 };
     (window as unknown as { __speed: Speed }).__speed = speed;
     addEventListener('pointermove', (event) => (speed.lastMove = event.timeStamp), { capture: true });
     const queue = (globalThis as unknown as { GPUQueue?: { prototype: { submit: (...args: unknown[]) => unknown } } }).GPUQueue;
@@ -158,6 +167,34 @@ async function instrument(page: Page): Promise<void> {
       queue.prototype.submit = function (this: { onSubmittedWorkDone: () => Promise<void> }, ...args: unknown[]) {
         speed.queues.add(this);
         return submit.apply(this, args);
+      };
+    }
+    // WebGPU: what the page's textures hold, by their sizes and formats (the canvas's own are not counted).
+    const device = (globalThis as unknown as { GPUDevice?: { prototype: { createTexture: (desc: TextureDesc) => object } } }).GPUDevice;
+    const destroyable = (globalThis as unknown as { GPUTexture?: { prototype: { destroy: () => void } } }).GPUTexture;
+    interface TextureDesc {
+      size: number[] | { width: number; height?: number; depthOrArrayLayers?: number };
+      format: string;
+    }
+    const held = new WeakMap<object, number>();
+    const bytesOf = (format: string): number =>
+      format.startsWith('rgba32') ? 16 : format.startsWith('rgba16') ? 8 : format.startsWith('rg16') || format.startsWith('r32') ? 4 : format.startsWith('r16') || format.startsWith('rg8') ? 2 : format.startsWith('r8') ? 1 : 4;
+    if (device && destroyable) {
+      const createTexture = device.prototype.createTexture;
+      device.prototype.createTexture = function (this: unknown, desc: TextureDesc) {
+        const texture = createTexture.call(this, desc);
+        const [width = 1, height = 1, layers = 1] = Array.isArray(desc.size) ? desc.size : [desc.size.width, desc.size.height ?? 1, desc.size.depthOrArrayLayers ?? 1];
+        const bytes = width * height * layers * bytesOf(desc.format);
+        held.set(texture, bytes);
+        speed.textureBytes += bytes;
+        speed.texturePeak = Math.max(speed.texturePeak, speed.textureBytes);
+        return texture;
+      };
+      const destroy = destroyable.prototype.destroy;
+      destroyable.prototype.destroy = function (this: object) {
+        speed.textureBytes -= held.get(this) ?? 0;
+        held.delete(this);
+        destroy.call(this);
       };
     }
     // WebGPU: the render passes a frame encodes and the pixels their first targets hold, as the engine
@@ -432,14 +469,24 @@ async function sliderSeries(page: Page, base: Omit<Series, 'run' | 'at'>, name: 
 }
 
 /** The canvas's drawing-buffer size and the zoom readout. */
-async function screenState(page: Page): Promise<{ canvas: string; zoom: string; sizes: string }> {
+async function screenState(page: Page): Promise<{ canvas: string; zoom: string; sizes: string; textureMB: number; texturePeakMB: number }> {
   const canvas = await page.getByTestId('edit-canvas').evaluate((c: HTMLCanvasElement) => `${c.width}×${c.height}`);
   const zoom = await page.getByTestId('zoom-readout').inputValue();
   const sizes = await page.evaluate(async () => {
     const { useUi } = await import('/src/app/store.ts');
     return JSON.stringify(useUi.getState().editSizes);
   });
-  return { canvas, zoom, sizes };
+  // WebGPU only (0 on WebGL): the textures the page holds now, and the most it has held.
+  const textures = await page.evaluate(() => {
+    const speed = (window as unknown as { __speed: { textureBytes: number; texturePeak: number } }).__speed;
+    return { now: speed.textureBytes, peak: speed.texturePeak };
+  });
+  return { canvas, zoom, sizes, textureMB: Math.round(textures.now / 1e6), texturePeakMB: Math.round(textures.peak / 1e6) };
+}
+
+/** Waits for the full size to be in and nothing loading (`isSettled`). */
+async function waitForFullSize(page: Page): Promise<void> {
+  await page.waitForFunction(() => window.__photonamousScreenEngine?.isSettled() === true, undefined, { timeout: 10 * 60_000 });
 }
 
 /** Peak JS heap (CDP) and peak resident memory of the browser's processes (ps), sampled while `work` runs. */
@@ -522,8 +569,10 @@ async function exportOnce(page: Page, format: 'jpeg' | 'tiff' | 'hdr-jpeg' | 'hd
   return { ms, bytes, name };
 }
 
-function search(chain: Chain): string {
-  return chain === 'legacy' ? '?develop=legacy' : '';
+/** The page's query: the chain, and whether the working image is held until the full size is asked for. */
+function search(chain: Chain, fullSize: 'held' | 'auto' = 'held'): string {
+  const parts = [...(chain === 'legacy' ? ['develop=legacy'] : []), ...(fullSize === 'held' ? ['full-size-delay=never'] : [])];
+  return parts.length > 0 ? `?${parts.join('&')}` : '';
 }
 
 async function checkPage(page: Page, chain: Chain): Promise<string> {
@@ -555,6 +604,7 @@ test.describe('Edit speed on the real GPU', () => {
   test.skip(!isHardwareGpu, 'Set PHOTONAMOUS_GPU=hardware to measure on the machine’s GPU');
   test.skip(!samples || !SAMPLES.every((s) => existsSync(join(samples, s))), 'Set LOPSY_RAF_SAMPLES to a directory holding the samples');
   test.setTimeout(90 * 60_000);
+  if (VIEWPORT) test.use({ viewport: { width: Number(VIEWPORT[1]), height: Number(VIEWPORT[2]) } });
 
   for (const chain of CHAINS) {
     test(`${chain} chain`, async ({ page }) => {
@@ -581,6 +631,63 @@ test.describe('Edit speed on the real GPU', () => {
             const fullMs = Date.now() - fullStarted;
             record({ ...base, sample, what: 'load', run, at, unit: 'ms', firstPicture: firstMs, fullAfterFull: fullMs, fullFromChoose: firstMs + fullMs, adapter, ...(await screenState(page)) });
           }
+        }
+      }
+
+      // A photo opened as a person opens it: the working image, then the full size by itself, with no zoom.
+      if (PARTS.has('auto')) {
+        for (const sample of SAMPLES) {
+          for (let run = 1; run <= 2; run++) {
+            await page.goto(`/edit-harness.html${search(chain, 'auto')}`);
+            await expect(page.getByTestId('harness-file')).toBeAttached();
+            const at = now();
+            const started = Date.now();
+            await page.getByTestId('harness-file').setInputFiles(join(dir, sample));
+            await waitForReady(page, 300_000);
+            const firstMs = Date.now() - started;
+            const atFirst = await screenState(page);
+            await waitForFullSize(page);
+            const fullMs = Date.now() - started;
+            const state = await screenState(page);
+            expect(state.zoom, 'the photo is still fitted').toBe(atFirst.zoom);
+            expect(state.sizes).not.toBe(atFirst.sizes);
+            record({ ...base, sample, what: 'open to full size', run, at, unit: 'ms', firstPicture: firstMs, fullFromChoose: fullMs, fullAfterFirst: fullMs - firstMs, workingTextureMB: atFirst.textureMB, ...state });
+          }
+        }
+      }
+
+      // Stepping to the next photo: from the key to its first picture, with nothing of the last photo's full size in
+      // the way (held), with its full-size load under way (which the step ends), and with its full size in.
+      if (PARTS.has('flip') && SAMPLES.length >= 2) {
+        for (const state of ['held', 'loading', 'full'] as const) {
+          await page.goto(`/edit-harness.html${search(chain, state === 'held' ? 'held' : 'auto')}`);
+          await expect(page.getByTestId('harness-file')).toBeAttached();
+          await page.getByTestId('harness-file').setInputFiles(SAMPLES.slice(0, 2).map((s) => join(dir, s)));
+          await waitForReady(page, 300_000);
+          await page.evaluate(() => {
+            const times = { key: 0, ready: 0 };
+            (window as unknown as { __flip: typeof times }).__flip = times;
+            addEventListener('keydown', () => ((times.key = performance.now()), (times.ready = 0)), { capture: true });
+            const view = document.querySelector('[data-testid="edit-view"]');
+            if (!view) throw new Error('no Edit view');
+            new MutationObserver(() => {
+              if (view.getAttribute('data-status') === 'ready' && times.ready === 0 && times.key > 0) times.ready = performance.now();
+            }).observe(view, { attributes: true, attributeFilter: ['data-status'] });
+          });
+          const steps: number[] = [];
+          for (let i = 0; i < 6; i++) {
+            if (state === 'loading') await expect(page.getByTestId('loading-badge')).toHaveText('Loading full resolution…', { timeout: 30_000 });
+            else if (state === 'full') await waitForFullSize(page);
+            else await page.waitForTimeout(1500);
+            await page.locator('body').press(i % 2 === 0 ? 'ArrowRight' : 'ArrowLeft');
+            await page.waitForFunction(() => (window as unknown as { __flip: { ready: number } }).__flip.ready > 0, undefined, { timeout: 300_000 });
+            steps.push(round(await page.evaluate(() => {
+              const times = (window as unknown as { __flip: { key: number; ready: number } }).__flip;
+              return times.ready - times.key;
+            })));
+          }
+          const loads = await page.evaluate(() => window.__photonamousScreenEngine?.fullSizeLoads() ?? null);
+          record({ ...base, sample: SAMPLES.slice(0, 2).join('+'), what: `step to the next photo (${state})`, run: 1, at: now(), unit: 'ms', median: quantile(steps, 0.5), steps, loads });
         }
       }
 
@@ -672,6 +779,13 @@ test.describe('Edit speed on the real GPU', () => {
             for (const path of heavyPaths) back[path] = original[path] ?? null;
             await editRecipe(page, back, 'Speed: tone only');
             await frameSeries(page, { ...base, sample, what: 'frame 100% (b) tone', ...(await screenState(page)) }, 'b');
+            await editRecipe(page, HEAVY, 'Speed: heavy');
+            // Fitted again with the full size in: what a photo is edited at once its full size has come by itself.
+            await page.getByRole('button', { name: 'Fit', exact: true }).click();
+            await settle(page);
+            await frameSeries(page, { ...base, sample, what: 'frame fit at full size (c) heavy', ...(await screenState(page)) }, 'c');
+            await editRecipe(page, back, 'Speed: tone only');
+            await frameSeries(page, { ...base, sample, what: 'frame fit at full size (b) tone', ...(await screenState(page)) }, 'b');
             await editRecipe(page, HEAVY, 'Speed: heavy');
           }
           await settle(page);
