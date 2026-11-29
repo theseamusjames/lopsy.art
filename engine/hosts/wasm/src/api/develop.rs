@@ -8,6 +8,7 @@
 //! `rafDevelopDefaults`.
 
 use wasm_bindgen::prelude::*;
+use web_sys::HtmlCanvasElement;
 
 use crate::readback::{read, readback_export, task};
 use crate::Engine;
@@ -89,6 +90,30 @@ pub fn set_export_frame(engine: &mut Engine, values: &[f32]) -> Result<(), JsErr
 #[wasm_bindgen(js_name = "clearExportFrame")]
 pub fn clear_export_frame(engine: &mut Engine) {
     lopsy_engine::commands::develop::clear_export_frame(&mut engine.inner)
+}
+
+/// `commands::develop::set_export_sharpen`.
+#[wasm_bindgen(js_name = "setExportSharpen")]
+pub fn set_export_sharpen(engine: &mut Engine, amount: f32, sigma: f32, limit: f32) -> Result<(), JsError> {
+    lopsy_engine::commands::develop::set_export_sharpen(&mut engine.inner, amount, sigma, limit).map_err(|e| JsError::new(&e))
+}
+
+/// `commands::develop::clear_export_sharpen`.
+#[wasm_bindgen(js_name = "clearExportSharpen")]
+pub fn clear_export_sharpen(engine: &mut Engine) {
+    lopsy_engine::commands::develop::clear_export_sharpen(&mut engine.inner)
+}
+
+/// `commands::develop::set_export_watermark`, the mark the canvas holds at its own size.
+#[wasm_bindgen(js_name = "setExportWatermark")]
+pub fn set_export_watermark(engine: &mut Engine, canvas: &HtmlCanvasElement, x: i32, y: i32, opacity: f32) -> Result<(), JsError> {
+    lopsy_engine::commands::develop::set_export_watermark(&mut engine.inner, canvas, canvas.width(), canvas.height(), x, y, opacity).map_err(|e| JsError::new(&e))
+}
+
+/// `commands::develop::clear_export_watermark`.
+#[wasm_bindgen(js_name = "clearExportWatermark")]
+pub fn clear_export_watermark(engine: &mut Engine) {
+    lopsy_engine::commands::develop::clear_export_watermark(&mut engine.inner)
 }
 
 /// Turn the develop working space on (`on`) or off. On, the image is held

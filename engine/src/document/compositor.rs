@@ -645,25 +645,40 @@ pub fn present(engine: &mut EngineInner) -> Result<(), String> {
     // whatever the viewport says, and is drawn round it after the blit.
     let (zoom, pan) = crate::develop::frame::screen_view(engine, screen_w, screen_h)
         .unwrap_or((engine.viewport.zoom as f32, [engine.viewport.pan_x as f32, engine.viewport.pan_y as f32]));
-    engine
-        .pass(&engine.shaders.final_blit, FinalBlitParams {
-            resolution: [screen_w as f32, screen_h as f32],
-            zoom,
-            pan,
-            doc_size: [engine.doc_width as f32, engine.doc_height as f32],
-            bg_alpha: engine.bg_color[3],
-            seamless_enabled: if engine.overlays.seamless_pattern { 1.0 } else { 0.0 },
-            seamless_dim: if engine.overlays.seamless_dim { 1.0 } else { 0.0 },
-            channel_mask: [channel_mask[0], channel_mask[1], channel_mask[2], channel_mask[3]],
-            doc_color_mode: engine.doc_color_mode as i32,
-            dither: if engine.gpu_ctx.is_screen_hdr() { 0.0 } else { 1.0 },
-            dither_region,
-            screen_region,
-        })
-        .blend(Blend::Off)
-        .viewport(0, 0, screen_w, screen_h)
-        .texture("u_compositeTex", engine.composite_texture)
-        .draw(Target::Screen);
+    let dither = if engine.gpu_ctx.is_screen_hdr() { 0.0 } else { 1.0 };
+    let blit = |engine: &EngineInner, dither: f32| FinalBlitParams {
+        resolution: [screen_w as f32, screen_h as f32],
+        zoom,
+        pan,
+        doc_size: [engine.doc_width as f32, engine.doc_height as f32],
+        bg_alpha: engine.bg_color[3],
+        seamless_enabled: if engine.overlays.seamless_pattern { 1.0 } else { 0.0 },
+        seamless_dim: if engine.overlays.seamless_dim { 1.0 } else { 0.0 },
+        channel_mask: [channel_mask[0], channel_mask[1], channel_mask[2], channel_mask[3]],
+        doc_color_mode: engine.doc_color_mode as i32,
+        dither,
+        dither_region,
+        screen_region,
+    };
+    // An export's photo (`develop::export_photo`): the blit undithered into
+    // a texture, then the sharpening and the watermark to the screen with
+    // the blit's dither. Without one, or if it cannot draw, the blit itself.
+    let is_photo_drawn = engine.export_photo.is_some()
+        && match crate::develop::export_photo::present(engine, blit(engine, 0.0), (screen_w, screen_h), zoom, pan, dither, dither_region) {
+            Ok(()) => true,
+            Err(e) => {
+                crate::host::log(crate::host::LogLevel::Error, &format!("Export photo on the canvas: {e}"));
+                false
+            }
+        };
+    if !is_photo_drawn {
+        engine
+            .pass(&engine.shaders.final_blit, blit(engine, dither))
+            .blend(Blend::Off)
+            .viewport(0, 0, screen_w, screen_h)
+            .texture("u_compositeTex", engine.composite_texture)
+            .draw(Target::Screen);
+    }
     crate::develop::frame::draw_over_screen(engine, screen_w, screen_h);
     crate::document::paint::stamp_preview_gpu::draw(engine, screen_w, screen_h);
     engine.needs_present = false;
@@ -1756,12 +1771,14 @@ fn export_output_settings(engine: &EngineInner, output: ExportOutput, with_adjus
     }
 }
 
-/// With an export frame set (`commands::develop::set_export_frame`), the
-/// read of a whole export's picture is the read of that picture in its
-/// frame: `source`'s texels (0, 0) to `size`, rendered for `target`, drawn
-/// into a texture of the frame's canvas size (`develop::frame::render`),
-/// which `read` then reads whole. The export's own `rect` reads, a tile's,
-/// never come here.
+/// The read of a whole export's picture, `source`'s texels (0, 0) to
+/// `size`, rendered for `target`: with an export photo set
+/// (`develop::export_photo`), that picture sharpened and watermarked
+/// first; then, with an export frame set
+/// (`commands::develop::set_export_frame`), drawn in its frame into a
+/// texture of the frame's canvas size (`develop::frame::render`), which
+/// `read` then reads whole. The export's own `rect` reads, a tile's, never
+/// come here: they read through [`read_export_rect`].
 fn read_in_frame<T: 'static>(
     engine: &mut EngineInner,
     source: TextureHandle,
@@ -1769,16 +1786,52 @@ fn read_in_frame<T: 'static>(
     target: lopsy_core::output::OutputTarget,
     read: impl FnOnce(&EngineInner, TextureHandle, u32, u32) -> Read<Vec<T>>,
 ) -> Read<Vec<T>> {
-    let Some(frame) = engine.export_frame else {
-        return read(engine, source, size.0, size.1);
+    let encoding = crate::develop::export_photo::encoding_for(target);
+    let photo = match crate::develop::export_photo::render(engine, source, size, encoding) {
+        Ok(photo) => photo,
+        Err(e) => return Read::failed(e),
     };
-    let colours = crate::develop::frame::colours_for(engine, &frame, target);
-    match crate::develop::frame::render(engine, source, size, colours) {
-        Ok(framed) => {
-            let (width, height) = frame.canvas_size();
+    let picture = photo.unwrap_or(source);
+    let pixels = match engine.export_frame {
+        None => read(engine, picture, size.0, size.1),
+        Some(frame) => {
+            let colours = crate::develop::frame::colours_for(engine, &frame, target);
+            match crate::develop::frame::render(engine, picture, size, colours) {
+                Ok(framed) => {
+                    let (width, height) = frame.canvas_size();
+                    // The read copies the texture now, so the pool can have it back.
+                    let pixels = read(engine, framed, width, height);
+                    engine.texture_pool.release(framed);
+                    pixels
+                }
+                Err(e) => Read::failed(e),
+            }
+        }
+    };
+    if let Some(texture) = photo {
+        engine.texture_pool.release(texture);
+    }
+    pixels
+}
+
+/// The read of `rect` of the export picture in the composite, rendered for
+/// `target`: with an export photo set, of the whole document sharpened and
+/// watermarked first (`develop::export_photo::render`, the document a
+/// tile's or the whole's), so a tile's kept part is the whole's there.
+fn read_export_rect<T: 'static>(
+    engine: &mut EngineInner,
+    rect: Rect,
+    target: lopsy_core::output::OutputTarget,
+    read: impl FnOnce(&EngineInner, TextureHandle, Rect) -> Read<Vec<T>>,
+) -> Read<Vec<T>> {
+    let size = (engine.doc_width, engine.doc_height);
+    let encoding = crate::develop::export_photo::encoding_for(target);
+    match crate::develop::export_photo::render(engine, engine.composite_texture, size, encoding) {
+        Ok(None) => read(engine, engine.composite_texture, rect),
+        Ok(Some(photo)) => {
             // The read copies the texture now, so the pool can have it back.
-            let pixels = read(engine, framed, width, height);
-            engine.texture_pool.release(framed);
+            let pixels = read(engine, photo, rect);
+            engine.texture_pool.release(photo);
             pixels
         }
         Err(e) => Read::failed(e),
@@ -1821,7 +1874,8 @@ pub fn composite_for_export_rect(engine: &mut EngineInner, rect: Rect) -> Read<V
     // (PNG/JPEG encode, eyedropper, e2e pixel probes) expects sRGB, so decode
     // here with the same math final_blit.wgsl uses for the screen.
     let doc_color_mode = engine.doc_color_mode;
-    engine.gpu().read_rgba(engine.composite_texture, rect.x, rect.y, rect.width, rect.height).map(move |mut pixels| {
+    let target = output.target;
+    read_export_rect(engine, rect, target, |e, texture, r| e.gpu().read_rgba(texture, r.x, r.y, r.width, r.height)).map(move |mut pixels| {
         decode_native_color_mode(doc_color_mode, &mut pixels);
         pixels
     })
@@ -1949,7 +2003,7 @@ pub fn composite_for_export_u16_rect(engine: &mut EngineInner, target: lopsy_cor
     engine.needs_recomposite = true;
 
     let is_lab = engine.doc_color_mode == 1;
-    engine.gpu().read_rgba_u16(engine.composite_texture, rect.x, rect.y, rect.width, rect.height).map(move |mut pixels| {
+    read_export_rect(engine, rect, target, |e, texture, r| e.gpu().read_rgba_u16(texture, r.x, r.y, r.width, r.height)).map(move |mut pixels| {
         // Lab is stored 8-bit-encoded even in a 16-bit texture, so decoding steps
         // down to bytes and back; the extra precision is in the alpha/geometry, not
         // the encoded Lab channels.
@@ -2008,7 +2062,7 @@ pub fn composite_for_export_hdr_f32_rect(engine: &mut EngineInner, peak: f32, re
         return Read::failed(e);
     }
     engine.needs_recomposite = true;
-    engine.gpu().read_rgba_f32(engine.composite_texture, rect.x, rect.y, rect.width, rect.height)
+    read_export_rect(engine, rect, output.target, |e, texture, r| e.gpu().read_rgba_f32(texture, r.x, r.y, r.width, r.height))
 }
 
 /// The widest footprint, in source texels on an axis, of which one

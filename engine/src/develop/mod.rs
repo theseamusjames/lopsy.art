@@ -40,6 +40,7 @@
 //! | 9 | Finish: shaped vignette, grain | display | `compositor::apply_finish` | `develop/finish.wgsl` | `finish::finish_reference` |
 //! | D′ | Back from the display encoding, after the last of 3–9 that drew | display → rendered | `compositor::convert_composite` | `develop/working_space.wgsl` | `working_space::from_display_reference` |
 //! | 11 | Output: highlight roll-off, gamut mapping, the target's transfer curve, dither for 8 bits; for the screen (the space `setScreenOutput` said; the HDR canvas with the HDR view's peak while the screen is HDR and the view on) or the file (SDR, or linear Rec. 2020 up to a peak for an HDR file) | rendered → target | [`output`] | `develop/output.wgsl` | `output::output_reference` |
+//! | E | The export's photo (exports and their previews only, after 11 and any resize, before the frame): output sharpening, a Gaussian unsharp mask on encoded luma with a soft limit, then a watermark laid on source-over at its place in the whole photo; on the canvas, the final blit's dither after them | the file's or screen's encoding (linear for the HDR read: encoded and decoded round it) | [`export_photo`] | `develop/export_photo.wgsl` | `output_sharpen`, `watermark::export_photo_reference` |
 //! | 10 | Screen only, after 11: sharpening mask view (in place of 8), area mask overlay, clipping warning (at white, or at the peak in the HDR view) | screen | `compositor` (live frame) | `develop/detail_sharpen.wgsl`, `develop/areas.wgsl`, `develop/clip_warning.wgsl` | `areas::overlay_reference` |
 //!
 //! Blurs for stages 2n, 2h, 3, 4 and 8 are `develop/blur_axis.wgsl`, separable up
@@ -81,6 +82,23 @@
 //! export read gives (`compositor::read_in_frame`), which is then the
 //! canvas's size. The photo's pixels are the export's own: the frame never
 //! resamples them. A tile's reads and the live composite are never framed.
+//!
+//! **The export's photo.** Not a stage of the chain either: an export can
+//! be sharpened for its output and watermarked (`setExportSharpen`,
+//! `setExportWatermark`, [`export_photo`], `lopsy_core::output_sharpen`,
+//! `lopsy_core::watermark`), at its exported size, after stage 11 and any
+//! resize and before the frame, by `develop/export_photo.wgsl`. On the
+//! canvas the final blit draws into a texture with its dither off and the
+//! pass draws that to the screen, with the photo's rectangle where the
+//! blit put the document and the blit's dither added after
+//! (`include/dither.wgsl`, the one formula), then the frame over it as
+//! before; every whole-document export read (`compositor::read_in_frame`)
+//! runs it on the picture before the frame, and a tile's reads on the
+//! tile's document before its rectangle is read
+//! (`compositor::read_export_rect`). Reads add no dither. The HDR read is
+//! linear: the pass encodes it with the extended sRGB curve for the
+//! arithmetic and decodes it after. Unset (the default), nothing draws it
+//! and every path is as it was.
 //!
 //! **The screen.** With the working space, the live frame's output step
 //! renders for the screen (`output::live_settings`). While the screen
@@ -135,7 +153,9 @@
 //! `developApron`), and ends exactly at a picture edge. The final blit
 //! dithers a tile drawn at its own size (an 8-bit export's draw) at its
 //! pixels' places in the whole too (`final_blit.wgsl`'s
-//! `u_ditherRegion`); a tile on the screen (`setScreenRegion`) is drawn
+//! `u_ditherRegion`); the export's photo (E) adds its sharpening's reach
+//! to the apron and places its watermark at the tile's place in the whole;
+//! a tile on the screen (`setScreenRegion`) is drawn
 //! where the whole picture's viewport shows it, the pixel found in the
 //! whole and moved by the region's origin, and dithered by canvas pixel
 //! as the whole is (`u_screenRegion`). The encoders that take whole pictures run on one
@@ -163,7 +183,8 @@
 //! **Lazily compiled.** Every shader under `gpu/shaders/develop/` (raw
 //! develop, colour mixer, areas, blur, noise reduction, sharpening, local
 //! contrast, its linear version and its statistics, haze, finish, clipping
-//! warning, working space, tone, look, output) is compiled the first time a stage
+//! warning, working space, tone, look, output, the frame, the export's
+//! photo) is compiled the first time a stage
 //! asks for it through `ShaderPrograms::<name>()`, never in `compile_all`,
 //! so a Lopsy session never links them and a driver that rejects one cannot
 //! stop the engine from starting.
@@ -203,6 +224,8 @@
 //! - `setDevelopHdr(engine, on, peak)`: the HDR view of the live frame, on by default; `peak` in units of SDR white (4.0 to start, 1..=64).
 //! - `readHdrOutputF32(engine, peak)` (readback): the HDR picture for a file, linear Rec. 2020 RGBA f32 at the document's size, 1.0 = SDR white, up to `peak`.
 //! - `readHdrOutputF32Sized(engine, peak, width, height)` (readback): the same at `width × height` (each at most the document's, neither 0), `width × height × 4` floats; `compositeForExportSized(engine, width, height)` (readback): `compositeForExport` at that size, `width × height × 4` bytes of 8-bit sRGB, its SDR twin for a gain map. Both re-composite the document (the next frame rebuilds the live composite), so neither is an any-time read.
+//! - `setExportSharpen(engine, amount, sigma, limit)`, `clearExportSharpen(engine)`: output sharpening for every export read and the canvas (`commands::develop::set_export_sharpen`); set it before `developApron`.
+//! - `setExportWatermark(engine, canvas, x, y, opacity)`, `clearExportWatermark(engine)`: a watermark drawn on `canvas` (straight alpha, at its own size), kept in a texture until cleared or replaced, laid at (`x`, `y`) of the whole photo.
 //!
 //! Tiles (`develop.rs`, `layer.rs`):
 //! - `setDocumentRegion(engine, x, y, wholeWidth, wholeHeight)`: the
@@ -409,6 +432,7 @@
 
 pub mod assembly;
 pub mod detail;
+pub mod export_photo;
 pub mod frame;
 pub mod look;
 pub mod output;

@@ -9,7 +9,8 @@
 //! neighbourhood stages that run, in order, since each widens what the next
 //! reads. The per-stage reaches are `lopsy_core::detail`'s and
 //! `linear_detail`'s; this walks the chain (`compositor::MIDDLE_STAGES` and
-//! the working space's scene stages) to add up the ones that draw.
+//! the working space's scene stages) to add up the ones that draw, and adds
+//! the export's output sharpening (`lopsy_core::output_sharpen::REACH`).
 
 use lopsy_core::detail::{self, DetailSettings, LocalContrastSettings};
 use lopsy_core::linear_detail;
@@ -21,7 +22,10 @@ use crate::engine::{AreaLayer, EngineInner};
 /// the whole picture's: the reaches of every neighbourhood stage the export
 /// chain runs, the areas' layers included, at their own pixel scales. 0
 /// when only per-pixel stages run. The same for every export (8-bit,
-/// 16-bit, HDR): they differ only in per-pixel stages.
+/// 16-bit, HDR): they differ only in per-pixel stages. The export's output
+/// sharpening (`develop::export_photo`) runs after the chain on its result,
+/// so its reach adds to theirs; its watermark is placed in the whole
+/// picture and needs none.
 pub fn apron(engine: &EngineInner) -> u32 {
     let ws = engine.working_space.is_some();
     let reduces = engine.detail.filter(DetailSettings::reduces_noise);
@@ -32,7 +36,9 @@ pub fn apron(engine: &EngineInner) -> u32 {
     for layer in engine.area_layers[..count].iter().flatten() {
         total += area_layer_apron(layer, ws);
     }
-    total + sharpens.map_or(0, |d| detail::sharpen_reach(&d))
+    total += sharpens.map_or(0, |d| detail::sharpen_reach(&d));
+    // The export's output sharpening, on the picture the chain made.
+    total + crate::develop::export_photo::apron(engine)
 }
 
 /// Local contrast and haze. With the working space haze (on scene data, or

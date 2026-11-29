@@ -58,6 +58,8 @@ engine/
       tile.rs         # A document as one rectangle of a larger picture: regions, the whole's blur grid
       output.rs       # The develop output step: roll-off, gamut mapping, transfer, dither
       frame.rs        # The export frame: a photo on a canvas with a background, a border and a film edge
+      output_sharpen.rs # Output sharpening of an export's photo at its exported size (unsharp mask on encoded luma)
+      watermark.rs    # A watermark over an export's photo, and the export photo pass's whole CPU reference
       compress.rs     # RLE compression for undo snapshots
       layer.rs        # Layer descriptor types (GlowDesc, ShadowDesc, etc.)
       pixel_buffer.rs # crop_to_content_bounds, pixel utilities
@@ -149,6 +151,7 @@ gpu/shaders/
     look.wgsl             # Look pass: OkLab colour, colour grading, curves on rendered linear data
     output.wgsl           # Output step: rendered → the screen's or a file's space
     frame.wgsl            # The export frame, over the canvas or round an export's read (not a stage)
+    export_photo.wgsl     # An export's photo: output sharpening, then a watermark, before the frame (not a stage)
     noise_reduce.wgsl, local_contrast.wgsl, detail_sharpen.wgsl, blur_axis.wgsl
     luminance_stats.wgsl  # What the linear local contrast and haze blur: log-luminance moments, the veil
     local_contrast_log.wgsl # Large and small details on rendered linear data (working space on)
@@ -249,6 +252,18 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   preview and a full-size export agree. `tests/frame.rs` compares the
   shader with the reference; the canvas's side is compared in the browser
   (`apps/photonamous/e2e/export-frame.spec.ts`).
+- **The export's photo** (`setExportSharpen`, `setExportWatermark`,
+  `develop/export_photo.rs`, `lopsy_core::output_sharpen`,
+  `lopsy_core::watermark`) is output sharpening and a watermark, drawn on
+  an export's photo at its exported size, after the resize and before the
+  frame: on the canvas, where the final blit draws into a texture with its
+  dither off and the pass adds that dither (`include/dither.wgsl`) after
+  its own work, and in every export read, a tile's included. The mark is
+  an image the host draws, kept in a texture the engine owns until it is
+  cleared, and placed in the whole photo's pixels; the sharpening's reach
+  adds to a tile's apron. The HDR read is encoded for the arithmetic and
+  decoded after. Unset, every path is byte-identical to one without it.
+  `tests/export_photo.rs` compares the shader with the reference.
 - Screen-only views (overlays, clipping warning, mask view) run only in the
   live `compositor::composite`, never on an export path, and a test checks
   that exports are byte-identical with them on.

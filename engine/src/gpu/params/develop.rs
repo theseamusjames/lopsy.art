@@ -257,3 +257,20 @@ uniforms! {
         pub mode: i32,
     }
 }
+
+uniforms! {
+    /// `develop/export_photo.wgsl`
+    pub struct ExportPhotoParams {
+        pub target: [f32; 2],
+        pub flip: i32,
+        pub photo: [f32; 4],
+        pub origin: [f32; 2],
+        pub sharpen: [f32; 4],
+        pub weights: [f32; 4],
+        pub mark: [f32; 4],
+        pub mark_opacity: f32,
+        pub encoding: i32,
+        pub dither: f32,
+        pub dither_region: [f32; 4],
+    }
+}

@@ -173,6 +173,7 @@ pub const TONE_FRAG: &str = translated!("develop/tone");
 pub const LOOK_FRAG: &str = translated!("develop/look");
 pub const OUTPUT_FRAG: &str = translated!("develop/output");
 pub const FRAME_FRAG: &str = translated!("develop/frame");
+pub const EXPORT_PHOTO_FRAG: &str = translated!("develop/export_photo");
 
 /// Declares the typed shaders: each source tagged with the uniform struct
 /// its passes are created with. A test checks every struct against its
@@ -277,6 +278,7 @@ typed_shaders! {
     LOOK: params::develop::LookParams = LOOK_FRAG;
     OUTPUT: params::develop::OutputParams = OUTPUT_FRAG;
     FRAME: params::develop::FrameParams = FRAME_FRAG;
+    EXPORT_PHOTO: params::develop::ExportPhotoParams = EXPORT_PHOTO_FRAG;
     GRADIENT_LINEAR: params::gradient::GradientLinearParams = GRADIENT_LINEAR_FRAG;
     GRADIENT_RADIAL: params::gradient::GradientRadialParams = GRADIENT_RADIAL_FRAG;
     SHAPE_FILL: params::shape::ShapeFillParams = SHAPE_FILL_FRAG;
@@ -477,6 +479,7 @@ pub struct ShaderPrograms {
     look: RefCell<Option<Rc<ShaderProgram<params::develop::LookParams>>>>,
     output: RefCell<Option<Rc<ShaderProgram<params::develop::OutputParams>>>>,
     frame: RefCell<Option<Rc<ShaderProgram<params::develop::FrameParams>>>>,
+    export_photo: RefCell<Option<Rc<ShaderProgram<params::develop::ExportPhotoParams>>>>,
     pub mask_luminance: ShaderProgram<()>,
     pub liquify_dab: ShaderProgram<params::filters::LiquifyDabParams>,
     // Text
@@ -596,6 +599,11 @@ impl ShaderPrograms {
     /// `develop/frame.wgsl`, compiled the first time it is asked for.
     pub fn frame(&self) -> Result<Rc<ShaderProgram<params::develop::FrameParams>>, String> {
         lazily(&self.frame, || compile(&self.linker, &FRAME))
+    }
+
+    /// `develop/export_photo.wgsl`, compiled the first time it is asked for.
+    pub fn export_photo(&self) -> Result<Rc<ShaderProgram<params::develop::ExportPhotoParams>>, String> {
+        lazily(&self.export_photo, || compile(&self.linker, &EXPORT_PHOTO))
     }
 
     pub fn compile_all(ctx: &crate::gpu::context::GpuContext) -> Result<Self, String> {
@@ -721,6 +729,7 @@ impl ShaderPrograms {
             look: RefCell::new(None),
             output: RefCell::new(None),
             frame: RefCell::new(None),
+            export_photo: RefCell::new(None),
             mask_luminance: compile(linker, &MASK_LUMINANCE)?,
             liquify_dab: compile(linker, &LIQUIFY_DAB)?,
             // Text
