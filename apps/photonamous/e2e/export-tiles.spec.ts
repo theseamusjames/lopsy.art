@@ -1,9 +1,9 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { inflateSync } from 'node:zlib';
 import { expect, test, type Page } from './test';
 import { HOLD_WORKING_IMAGE, waitForReady } from './harness';
 import { isHardwareGpu } from './gpu-args';
+import { decodeInPage, decodePng, decodeTiff, markedByBrowser, regionDifference, type Decoded, type Rect } from './export-photo';
 
 /**
  * Tiles (plan section 10): a photo larger than the GPU's textures is
@@ -38,8 +38,6 @@ import { isHardwareGpu } from './gpu-args';
 
 declare global {
   interface Window {
-    __photosHarnessExport?: (settings: Record<string, unknown>, recipe?: unknown, abort?: { aborted: boolean }) => Promise<Blob>;
-    __photosHarnessNotes?: string[];
     __photonamousTiles?: {
       plan: { columns: number; rows: number; apron: number; tiles: readonly { kept: Rect; rect: Rect }[] } | null;
       done: number;
@@ -49,13 +47,6 @@ declare global {
     __photosHarnessAbort?: { aborted: boolean };
     __photonamousEngine?: { rendererName: () => string };
   }
-}
-
-interface Rect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
 }
 
 type Plan = NonNullable<NonNullable<Window['__photonamousTiles']>['plan']>;
@@ -162,132 +153,6 @@ async function lastPlan(page: Page): Promise<Plan> {
   const plan = await page.evaluate(() => window.__photonamousTiles?.plan ?? null);
   if (!plan) throw new Error('no tiled export ran');
   return plan;
-}
-
-// ---- reading the files -----------------------------------------------------
-
-interface Decoded {
-  readonly width: number;
-  readonly height: number;
-  readonly channels: number;
-  /** 8- or 16-bit values, row by row. */
-  readonly data: Uint16Array;
-}
-
-/** A PNG's pixels (8 or 16 bits, RGB or RGBA), unfiltered here: the test reads files the app wrote. */
-function decodePng(bytes: Buffer): Decoded {
-  let at = 8;
-  let width = 0;
-  let height = 0;
-  let depth = 0;
-  let colorType = 0;
-  const idat: Buffer[] = [];
-  while (at + 12 <= bytes.length) {
-    const length = bytes.readUInt32BE(at);
-    const type = bytes.subarray(at + 4, at + 8).toString('latin1');
-    const data = bytes.subarray(at + 8, at + 8 + length);
-    if (type === 'IHDR') {
-      width = data.readUInt32BE(0);
-      height = data.readUInt32BE(4);
-      depth = data[8] ?? 0;
-      colorType = data[9] ?? 0;
-    } else if (type === 'IDAT') idat.push(data);
-    at += 12 + length;
-  }
-  const channels = colorType === 6 ? 4 : 3;
-  const bytesPer = depth / 8;
-  const bpp = channels * bytesPer;
-  const stride = width * bpp;
-  const raw = inflateSync(Buffer.concat(idat));
-  const out = new Uint16Array(width * height * channels);
-  let prev = Buffer.alloc(stride);
-  for (let y = 0; y < height; y++) {
-    const row = Buffer.alloc(stride);
-    const filter = raw[y * (stride + 1)] ?? 0;
-    for (let x = 0; x < stride; x++) {
-      const v = raw[y * (stride + 1) + 1 + x] ?? 0;
-      const a = x >= bpp ? (row[x - bpp] ?? 0) : 0;
-      const b = prev[x] ?? 0;
-      const c = x >= bpp ? (prev[x - bpp] ?? 0) : 0;
-      let value = v;
-      if (filter === 1) value = v + a;
-      else if (filter === 2) value = v + b;
-      else if (filter === 3) value = v + ((a + b) >> 1);
-      else if (filter === 4) {
-        const p = a + b - c;
-        const pa = Math.abs(p - a);
-        const pb = Math.abs(p - b);
-        const pc = Math.abs(p - c);
-        value = v + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
-      }
-      row[x] = value & 0xff;
-    }
-    for (let i = 0; i < width * channels; i++) {
-      out[y * width * channels + i] = bytesPer === 2 ? row.readUInt16BE(i * 2) : (row[i] ?? 0);
-    }
-    prev = row;
-  }
-  return { width, height, channels, data: out };
-}
-
-/** The engine's 16-bit RGBA TIFF (little-endian, Deflate strips, horizontal predictor), unpacked here. */
-function decodeTiff(bytes: Buffer): Decoded {
-  const ifd = bytes.readUInt32LE(4);
-  const count = bytes.readUInt16LE(ifd);
-  const tags = new Map<number, { type: number; count: number; value: number }>();
-  for (let i = 0; i < count; i++) {
-    const at = ifd + 2 + i * 12;
-    const type = bytes.readUInt16LE(at + 2);
-    const n = bytes.readUInt32LE(at + 4);
-    tags.set(bytes.readUInt16LE(at), { type, count: n, value: type === 3 && n === 1 ? bytes.readUInt16LE(at + 8) : bytes.readUInt32LE(at + 8) });
-  }
-  const tag = (id: number) => {
-    const t = tags.get(id);
-    if (!t) throw new Error(`no TIFF tag ${id}`);
-    return t;
-  };
-  const width = tag(256).value;
-  const height = tag(257).value;
-  const rowsPerStrip = tag(278).value;
-  const list = (id: number): number[] => {
-    const t = tag(id);
-    if (t.count === 1) return [t.value];
-    return Array.from({ length: t.count }, (_, i) => (t.type === 3 ? bytes.readUInt16LE(t.value + i * 2) : bytes.readUInt32LE(t.value + i * 4)));
-  };
-  const offsets = list(273);
-  const lengths = list(279);
-  const out = new Uint16Array(width * height * 4);
-  offsets.forEach((offset, strip) => {
-    const raw = inflateSync(bytes.subarray(offset, offset + (lengths[strip] ?? 0)));
-    const rows = Math.min(rowsPerStrip, height - strip * rowsPerStrip);
-    for (let r = 0; r < rows; r++) {
-      const y = strip * rowsPerStrip + r;
-      for (let i = 0; i < width * 4; i++) {
-        const v = raw.readUInt16LE((r * width * 4 + i) * 2);
-        // Predictor 2: each sample is the difference from the same channel of the pixel to its left.
-        out[y * width * 4 + i] = i >= 4 ? (v + (out[y * width * 4 + i - 4] ?? 0)) & 0xffff : v;
-      }
-    }
-  });
-  return { width, height, channels: 4, data: out };
-}
-
-/** A JPEG's or PNG's 8-bit RGBA pixels, decoded by the browser with no colour conversion. */
-async function decodeInPage(page: Page, bytes: Buffer): Promise<Decoded> {
-  const values = await page.evaluate(async (base64) => {
-    const binary = atob(base64);
-    const data = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-    const bitmap = await createImageBitmap(new Blob([data]), { colorSpaceConversion: 'none' });
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('no 2d context');
-    ctx.drawImage(bitmap, 0, 0);
-    const pixels = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
-    let out = '';
-    for (let i = 0; i < pixels.length; i += 0x8000) out += String.fromCharCode(...pixels.subarray(i, i + 0x8000));
-    return { width: bitmap.width, height: bitmap.height, data: btoa(out) };
-  }, bytes.toString('base64'));
-  return { width: values.width, height: values.height, channels: 4, data: Uint16Array.from(Buffer.from(values.data, 'base64')) };
 }
 
 interface Difference {
@@ -563,6 +428,121 @@ test.describe('exports in tiles', () => {
     const { whole, tiled, plan } = await exportBoth(page, join(dir ?? '', name ?? ''), RAF_LIMIT, RAF_EDIT, [PNG16]);
     expect(plan.tiles.length).toBeGreaterThan(1);
     await expectNearlyWhole(page, 'RAW, 16-bit PNG', whole[0], tiled[0], plan, 'png', SIXTEEN);
+  });
+});
+
+/**
+ * The export's photo (output sharpening and a watermark, engine/CLAUDE.md)
+ * is drawn on each tile at the photo's own size, the sharpening's reach in
+ * the apron and the mark placed in the whole photo's pixels, so a tiled file
+ * is the whole one as before. At another size than the photo's own the
+ * browser resizes the assembled picture after the engine: the mark is drawn
+ * over it there, and the sharpening is left out and said.
+ */
+/** In the middle of a 3 × 3 grid of a 1500-pixel photo, across two tiles' edges; narrower than the 640 the tests take the GPU's limit to be, which caps the mark's canvas (a wider line is set smaller to fit it). */
+const MARK = { enabled: true, text: 'Tiles 2026 Fg', font: 'inter', size: 6, opacity: 0.8, color: 'white', place: 'center', margin: 3 };
+const SHARPEN = { for: 'glossy', amount: 'high' };
+const UNSHARPENED = 'Output sharpening was not applied to this photo: this device’s graphics had to resize it after rendering.';
+
+/** Where the app's mark lies on a photo of `photo` pixels (engine/watermark-canvas.ts, through the harness). */
+async function markRect(page: Page, photo: { width: number; height: number }, watermark: Record<string, unknown>): Promise<Rect> {
+  const rect = await page.evaluate(
+    async ({ photo, watermark }) => {
+      const draw = window.__photosHarnessWatermark;
+      if (!draw) throw new Error('no watermark hook');
+      const mark = await draw(photo, watermark, 16384);
+      return mark && { x: mark.x, y: mark.y, width: mark.canvas.width, height: mark.canvas.height };
+    },
+    { photo, watermark },
+  );
+  if (!rect) throw new Error('no mark for this photo');
+  return rect;
+}
+
+test.describe('the export’s photo in tiles', () => {
+  test.setTimeout(20 * 60_000);
+
+  test('sharpened and watermarked: the JPEG, 16-bit PNG, TIFF, HDR PNG and HDR JPEG are the whole photo’s, the mark across the tiles’ edges', async ({ page }) => {
+    const file = { name: 'grid.jpg', mimeType: 'image/jpeg', buffer: await picture(page, 1500, 1500) };
+    const photo = { sharpen: SHARPEN, watermark: MARK };
+    const formats = [JPEG, PNG16, TIFF, HDR_PNG, HDR_JPEG].map((f) => ({ ...f, ...photo }));
+    const { whole, tiled, plan, notes } = await exportBoth(page, file, 640, PER_PIXEL, formats);
+    expect(notes).toEqual([]);
+    expect([plan.columns, plan.rows]).toEqual([3, 3]);
+    // The edit reaches no neighbours (an apron of 0 without the sharpening); the sharpening reaches 3 pixels, which
+    // the apron takes, rounded up to even (tile-plan.ts).
+    expect(plan.apron).toBe(4);
+    // The mark lies across the tiles' edges.
+    const own = decodePng(tiled[1] ?? Buffer.alloc(0));
+    const rect = await markRect(page, { width: own.width, height: own.height }, MARK);
+    const crossed = plan.tiles.filter(({ kept }) => kept.x < rect.x + rect.width && rect.x < kept.x + kept.width && kept.y < rect.y + rect.height && rect.y < kept.y + kept.height);
+    console.log(`the mark ${JSON.stringify(rect)} lies on ${crossed.length} tiles`);
+    expect(crossed.length).toBeGreaterThanOrEqual(2);
+    await expectNearlyWhole(page, 'marked, JPEG', whole[0], tiled[0], plan, 'page', JPEG_LIMITS);
+    await expectNearlyWhole(page, 'marked, 16-bit PNG', whole[1], tiled[1], plan, 'png', SIXTEEN);
+    await expectNearlyWhole(page, 'marked, TIFF', whole[2], tiled[2], plan, 'tiff', SIXTEEN);
+    await expectNearlyWhole(page, 'marked, HDR PNG', whole[3], tiled[3], plan, 'png', SIXTEEN);
+    await expectNearlyWhole(page, 'marked, HDR JPEG', whole[4], tiled[4], plan, 'page', JPEG_LIMITS);
+    // And it is there: the whole 16-bit PNG without it differs inside the mark only.
+    await open(page, file, '');
+    const unmarked = decodePng(await exportBytes(page, { ...PNG16, sharpen: SHARPEN }, PER_PIXEL));
+    let inside = 0;
+    let outside = 0;
+    const marked = decodePng(whole[1] ?? Buffer.alloc(0));
+    for (let y = 0; y < own.height; y++) {
+      for (let x = 0; x < own.width; x++) {
+        const i = (y * own.width + x) * own.channels;
+        const differs = [0, 1, 2].some((ch) => marked.data[i + ch] !== unmarked.data[i + ch]);
+        if (!differs) continue;
+        if (x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height) inside++;
+        else outside++;
+      }
+    }
+    expect(inside).toBeGreaterThan(1000);
+    expect(outside).toBe(0);
+  });
+
+  test('in tiles at another size than the photo’s own: the mark is drawn after the resize, and the sharpening is said to be left out', async ({ page }) => {
+    const file = { name: 'wide.jpg', mimeType: 'image/jpeg', buffer: await picture(page, 1600, 1100) };
+    await open(page, file, '?texture-limit=640');
+    // An 8-bit PNG, drawn into the tiles' canvas as a JPEG is, and lossless, so the mark can be compared exactly.
+    const smaller = { format: 'png', pngDepth: 8, metadata: 'none', size: { mode: 'long', px: 1200 } };
+    const plain = await exportBytes(page, smaller, PER_PIXEL);
+    expect(await page.evaluate(() => window.__photonamousTiles?.finished), 'made in tiles').toBe(true);
+    expect(await page.evaluate(() => window.__photosHarnessNotes)).toEqual([]);
+    const marked = await exportBytes(page, { ...smaller, sharpen: SHARPEN, watermark: MARK }, PER_PIXEL);
+    expect(await page.evaluate(() => window.__photonamousTiles?.finished), 'made in tiles').toBe(true);
+    expect(await page.evaluate(() => window.__photosHarnessNotes)).toEqual([UNSHARPENED]);
+    const a = await decodeInPage(page, plain);
+    const b = await decodeInPage(page, marked);
+    const rect = await markRect(page, { width: a.width, height: a.height }, MARK);
+    let inside = 0;
+    let outsideSum = 0;
+    let outsideValues = 0;
+    for (let y = 0; y < a.height; y++) {
+      for (let x = 0; x < a.width; x++) {
+        const isInside = x >= rect.x - 8 && x < rect.x + rect.width + 8 && y >= rect.y - 8 && y < rect.y + rect.height + 8;
+        for (let ch = 0; ch < 3; ch++) {
+          const i = (y * a.width + x) * 4 + ch;
+          const d = Math.abs((a.data[i] ?? 0) - (b.data[i] ?? 0));
+          if (isInside) inside += d > 24 ? 1 : 0;
+          else {
+            outsideSum += d;
+            outsideValues++;
+          }
+        }
+      }
+    }
+    console.log(`at 1200 in tiles: ${inside} values changed by the mark, ${(outsideSum / outsideValues).toFixed(4)} on average outside it`);
+    expect(inside).toBeGreaterThan(1000);
+    // Not sharpened: outside the mark nothing moves.
+    expect(outsideSum / outsideValues).toBe(0);
+    // Drawn once, at its opacity, over the resized picture: the browser's own drawing of it over the unmarked file.
+    const over = await markedByBrowser(page, plain, { width: a.width, height: a.height }, MARK);
+    const d = regionDifference(b, over.image, over.rect);
+    console.log(`at 1200 in tiles, against the browser’s mark: ${JSON.stringify(d)}`);
+    expect(d.outside.count).toBe(0);
+    expect(d.inside.max).toBeLessThanOrEqual(1);
   });
 });
 

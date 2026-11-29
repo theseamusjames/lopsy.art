@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Cha
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, Json, Preset, PreviewRef, Version } from '@lopsy/photos-core/library/types';
 import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '@lopsy/photos-core/export/types';
-import { createEngineExportRenderer, type EngineRenderer } from '../../engine/export-renderer';
+import { createEngineExportRenderer, type EngineRenderer, type ExportPreview, type ExportPreviewOptions } from '../../engine/export-renderer';
+import { drawWatermark, type PlacedWatermark } from '../../engine/watermark-canvas';
+import type { ExportWatermark } from '@lopsy/photos-core/export/watermark';
 import { EditView } from '../EditView/EditView';
 import type { FilmstripItem } from '../Filmstrip/Filmstrip';
 import { applyChanges } from '../edit-controls';
@@ -33,6 +35,18 @@ declare global {
      * `abort`, when given, is checked by the export like a cancel button.
      */
     __photosHarnessExport?: (settings: Partial<ExportSettings>, recipe?: Recipe, abort?: { aborted: boolean }) => Promise<Blob>;
+    /**
+     * The Export dialog's preview of the open photo with `settings`, drawn by
+     * the harness's export renderer (`renderExportPreview`), for e2e tests of
+     * the preview against the export.
+     */
+    __photosHarnessPreview?: (settings: Partial<ExportSettings>, maxLongEdge: number, options?: ExportPreviewOptions) => Promise<ExportPreview>;
+    /**
+     * The watermark's canvas and place for a photo of `photo` pixels, as an
+     * export draws it (engine/watermark-canvas.ts), for e2e tests that lay it
+     * over an unmarked export themselves and compare.
+     */
+    __photosHarnessWatermark?: (photo: { width: number; height: number }, watermark: ExportWatermark, maxSide: number) => Promise<PlacedWatermark | null>;
     /** The notes the harness's export renderer gave (`onNote`), in order. */
     __photosHarnessNotes?: string[];
     /** Development: `recipe` as the open version's next step, for e2e tests. */
@@ -114,6 +128,19 @@ export function EditHarness() {
   useEffect(() => {
     window.__photosHarnessExport = renderExport;
   }, [renderExport]);
+  const renderPreview = useCallback(
+    (settings: Partial<ExportSettings>, maxLongEdge: number, options?: ExportPreviewOptions): Promise<ExportPreview> => {
+      const renderer = exportRenderer.current;
+      if (!shownAsset || !shownRecipe || !renderer) return Promise.reject(new Error('No photo is open'));
+      const version = harnessVersion(shownAsset, shownRecipe);
+      return renderer.renderExportPreview(shownAsset, version, { ...DEFAULT_EXPORT_SETTINGS, ...settings }, maxLongEdge, new AbortController().signal, options);
+    },
+    [shownAsset, shownRecipe],
+  );
+  useEffect(() => {
+    window.__photosHarnessPreview = renderPreview;
+    window.__photosHarnessWatermark = drawWatermark;
+  }, [renderPreview]);
 
   useEffect(() => () => thumbnails.forEach((url) => URL.revokeObjectURL(url)), [thumbnails]);
 

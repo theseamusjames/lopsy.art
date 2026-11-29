@@ -6,6 +6,21 @@ import { isChromium } from './gpu-args';
 import { generatedJpeg, importFiles } from './library';
 import { chooseExportDestination, exportButton, exportTab, startExport } from './export-dialog';
 import { zipEntries, zipNames } from './zip-read';
+import {
+  cropped,
+  decodeInPage,
+  decodePng,
+  decodeTiff,
+  editHarnessRecipe,
+  harnessExport,
+  harnessPreview,
+  markedByBrowser,
+  openInHarness,
+  regionDifference,
+  regionStats,
+  changedBox,
+  type Decoded as Pixels,
+} from './export-photo';
 
 /**
  * The Export dialog's preview, fixed size, border and film edge, and the
@@ -646,7 +661,7 @@ test('the dialog passes axe, works from the keyboard, and gives focus back', asy
   await expect(dialog).toBeVisible();
   // Its choices are tabs, one Tab stop, moved through with the arrows; each tab's choices are under headings.
   const tabs = dialog.getByRole('tablist', { name: 'Export choices' }).getByRole('tab');
-  await expect(tabs).toHaveText(['File', 'Size', 'Border', 'Details', 'Save to']);
+  await expect(tabs).toHaveText(['File', 'Size', 'Border', 'Watermark', 'Details', 'Save to']);
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['File type']);
   await tabs.first().focus();
@@ -790,3 +805,321 @@ for (const phone of [
     });
   });
 }
+
+// ---- the export's photo: output sharpening and a watermark ------------------
+
+/**
+ * Output sharpening and a watermark are drawn by the engine on the photo at
+ * its exported size, before the frame, on every way out (engine/CLAUDE.md,
+ * "The export's photo"). These tests make exports through the Edit
+ * harness's export renderer, the app's export path, and hold them to three
+ * things: the canvas's drawing (an 8-bit PNG) is the engine's own read (the
+ * 16-bit PNG) within its dither; the mark is the app's mark canvas laid over
+ * the unmarked export by the browser at its opacity (so it is where the
+ * layout says, upright, unmirrored, with no fringe), and nothing outside it
+ * changes; and the preview is the export.
+ */
+test.describe('the export’s photo', () => {
+  test.setTimeout(300_000);
+
+  const MARK = { enabled: true, text: 'Fg 2026 Rq', font: 'inter', size: 8, opacity: 0.7, color: 'white', place: 'bottom-right', margin: 3 };
+  const SHARPEN = { for: 'matte', amount: 'high' };
+  const PNG8 = { format: 'png', pngDepth: 8, metadata: 'none' };
+  const PNG16 = { format: 'png', pngDepth: 16, metadata: 'none' };
+  const JPEG = { format: 'jpeg', quality: 0.95, metadata: 'none' };
+  const FIXED: Record<string, unknown> = {
+    canvas: { width: 800, height: 800 },
+    background: '#f4e8d0',
+    border: { size: 20, unit: 'px', color: '#204060', outerRadius: 0, innerRadius: 0, filmEdge: false },
+  };
+  /** 900 × 600 in an 800 × 800 file less a 20 px border: 760 × 507, at (20, 146). */
+  const FIXED_PHOTO = { x: 20, y: 146, width: 760, height: 507 };
+
+  /** A picture for the pass: white at the top left, a dark gradient elsewhere, and fine lines for the sharpening to find. */
+  async function picture(page: Page, width = 900, height = 600): Promise<{ name: string; mimeType: string; buffer: Buffer }> {
+    const bytes = await page.evaluate(
+      async ({ width, height }) => {
+        const canvas = new OffscreenCanvas(width, height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('no 2d context');
+        const g = ctx.createLinearGradient(0, 0, width, 0);
+        g.addColorStop(0, '#202830');
+        g.addColorStop(1, '#605040');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, width, height);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width / 2, height / 2);
+        ctx.strokeStyle = '#a0a0a0';
+        ctx.lineWidth = 1;
+        for (let x = width / 2 + 0.5; x < width; x += 6) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, height / 2);
+          ctx.stroke();
+        }
+        for (let y = height / 2 + 0.5; y < height; y += 9) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(width, y);
+          ctx.stroke();
+        }
+        const blob = await canvas.convertToBlob({ type: 'image/png' });
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+      },
+      { width, height },
+    );
+    return { name: 'pass.png', mimeType: 'image/png', buffer: Buffer.from(bytes) };
+  }
+
+  test('a watermark, sharpening and both: the canvas’s drawing is the engine’s read, and the mark is the layout’s, upright and clean', async ({ page }) => {
+    await page.goto('/edit-harness.html');
+    await openInHarness(page, await picture(page));
+    const photo = { width: 900, height: 600 };
+    const none = await harnessExport(page, PNG8);
+    const decoded = async (bytes: Buffer) => decodeInPage(page, bytes);
+
+    // The canvas's drawing (8 bits) against the engine's read (16 bits) of the same settings.
+    const canvasAndRead = async (extra: Record<string, unknown>, label: string) => {
+      const eight = await harnessExport(page, { ...PNG8, ...extra });
+      const sixteen = await harnessExport(page, { ...PNG16, ...extra });
+      const d = regionDifference(await decoded(eight), await decoded(sixteen), null);
+      console.log(`${label}, canvas against read: ${JSON.stringify(d.outside)}`);
+      expect.soft(d.outside.max, `${label}: canvas against read`).toBeLessThanOrEqual(2);
+      expect.soft(d.outside.mean, `${label}: canvas against read`).toBeLessThan(0.6);
+      return eight;
+    };
+
+    // A watermark alone: the browser's own drawing of the mark over the unmarked file, and nothing else changed.
+    const marked = await canvasAndRead({ watermark: MARK }, 'watermark');
+    const expected = await markedByBrowser(page, none, photo, MARK);
+    // Bottom right, 3 % of 600 (18 px) in from the edges.
+    expect(expected.rect.x + expected.rect.width).toBe(900 - 18);
+    expect(expected.rect.y + expected.rect.height).toBe(600 - 18);
+    const mark = regionDifference(await decoded(marked), expected.image, expected.rect);
+    console.log(`watermark against the browser’s: ${JSON.stringify(mark)}`);
+    expect(mark.outside.count, 'outside the mark nothing changes').toBe(0);
+    expect(mark.inside.max, 'the mark is the browser’s drawing of it').toBeLessThanOrEqual(2);
+    const changed = regionDifference(await decoded(marked), await decoded(none), expected.rect);
+    expect(changed.inside.count, 'the mark shows').toBeGreaterThan(500);
+
+    // White text on white stays white: no dark fringe round the glyphs.
+    const onWhite = { ...MARK, place: 'top-left' };
+    const white = await decoded(await harnessExport(page, { ...PNG8, watermark: onWhite }));
+    const whiteRect = (await markedByBrowser(page, none, photo, onWhite)).rect;
+    expect(whiteRect.x + whiteRect.width).toBeLessThan(450);
+    expect(regionStats(white, whiteRect).mean.every((v) => v >= 254.5), 'white on white').toBe(true);
+    expect(regionStats(white, whiteRect).spread).toBeLessThanOrEqual(1);
+
+    // Sharpening alone changes the picture, the same on the canvas and in the read.
+    const sharp = await canvasAndRead({ sharpen: SHARPEN }, 'sharpening');
+    const sharpened = regionDifference(await decoded(sharp), await decoded(none), null);
+    console.log(`sharpening against none: ${JSON.stringify(sharpened.outside)}`);
+    expect(sharpened.outside.mean).toBeGreaterThan(0.3);
+
+    // Both: the sharpened picture, the mark over it.
+    const both = await canvasAndRead({ sharpen: SHARPEN, watermark: MARK }, 'both');
+    const overSharp = await markedByBrowser(page, sharp, photo, MARK);
+    const d = regionDifference(await decoded(both), overSharp.image, overSharp.rect);
+    console.log(`both against the browser’s mark over the sharpened: ${JSON.stringify(d)}`);
+    expect(d.outside.count).toBe(0);
+    expect(d.inside.max).toBeLessThanOrEqual(2);
+
+    // A JPEG at another size takes the mark laid out for that size.
+    const smaller = { ...JPEG, size: { mode: 'long', px: 600 } };
+    const plainJpeg = await harnessExport(page, smaller);
+    const markedJpeg = await decoded(await harnessExport(page, { ...smaller, watermark: MARK }));
+    const overJpeg = await markedByBrowser(page, plainJpeg, { width: 600, height: 400 }, MARK);
+    const j = regionDifference(markedJpeg, overJpeg.image, overJpeg.rect, 8);
+    console.log(`a JPEG at 600 against the browser’s mark: ${JSON.stringify(j)}`);
+    expect(j.inside.mean).toBeLessThan(2);
+    expect(j.outside.max).toBeLessThanOrEqual(4);
+  });
+
+  test('in a frame: the border and background are the frame’s, and the photo’s rectangle is the unframed export at that size', async ({ page }) => {
+    await page.goto('/edit-harness.html');
+    await openInHarness(page, await picture(page));
+    const photoOptions = { sharpen: SHARPEN, watermark: MARK };
+    const framed = await decodeInPage(page, await harnessExport(page, { ...PNG8, ...photoOptions, frame: FIXED }));
+    const alone = await decodeInPage(page, await harnessExport(page, { ...PNG8, ...photoOptions, size: { mode: 'long', px: 760 } }));
+    expect([framed.width, framed.height]).toEqual([800, 800]);
+    expect([alone.width, alone.height]).toEqual([760, 507]);
+    const p = FIXED_PHOTO;
+    let wrong = 0;
+    for (let y = 0; y < 800; y++) {
+      for (let x = 0; x < 800; x++) {
+        const inPhoto = x >= p.x && x < p.x + p.width && y >= p.y && y < p.y + p.height;
+        if (inPhoto) continue;
+        const inBorder = x >= p.x - 20 && x < p.x + p.width + 20 && y >= p.y - 20 && y < p.y + p.height + 20;
+        const want = inBorder ? [0x20, 0x40, 0x60] : [0xf4, 0xe8, 0xd0];
+        const i = (y * 800 + x) * 4;
+        if (want.some((v, ch) => framed.data[i + ch] !== v)) wrong++;
+      }
+    }
+    expect(wrong, 'pixels of the border and background that are not exactly theirs').toBe(0);
+    const d = regionDifference(cropped(framed, p), alone, null);
+    console.log(`the framed photo against the unframed: ${JSON.stringify(d.outside)}`);
+    expect(d.outside.max).toBeLessThanOrEqual(2);
+    expect(d.outside.mean).toBeLessThan(0.6);
+  });
+
+  test('the preview is the export: the mark in the same place at any scale, and the sharpening at the file’s size', async ({ page }) => {
+    await page.goto('/edit-harness.html');
+    await openInHarness(page, await picture(page));
+    const settings = { ...JPEG, sharpen: SHARPEN, watermark: MARK };
+    const file = await harnessExport(page, settings);
+    const half = await harnessPreview(page, settings, 450);
+    expect(half.meta).toMatchObject({ width: 900, height: 600, photo: { width: 900, height: 600 }, view: 'fit', crop: null, showsSharpening: false });
+    const shown = await decodeInPage(page, half.bytes);
+    expect([shown.width, shown.height]).toEqual([450, 300]);
+    // The mark's ink in the preview and in the file, each against the same drawing without it: the same place, at half the size.
+    const shownPlain = await decodeInPage(page, (await harnessPreview(page, { ...settings, watermark: undefined }, 450)).bytes);
+    const filePlain = await decodeInPage(page, await harnessExport(page, { ...settings, watermark: undefined }));
+    const inPreview = changedBox(shown, shownPlain, 24);
+    const inFile = changedBox(await decodeInPage(page, file), filePlain, 24);
+    console.log(`the mark's ink: in the preview ${JSON.stringify(inPreview)}, in the file ${JSON.stringify(inFile)}`);
+    expect(inPreview && inFile).toBeTruthy();
+    if (inPreview && inFile) {
+      // In the bottom right: its right and bottom edges within a pixel and a half of the file's halved. Its size the
+      // same share of the photo within 4 %: text set at 24 px is not exactly half as wide as at 48 (measured 2 % wider).
+      expect(Math.abs(inPreview.x + inPreview.width - (inFile.x + inFile.width) / 2)).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(inPreview.y + inPreview.height - (inFile.y + inFile.height) / 2)).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(inPreview.width / (inFile.width / 2) - 1)).toBeLessThan(0.04);
+      expect(Math.abs(inPreview.height / (inFile.height / 2) - 1)).toBeLessThan(0.08);
+      expect(inPreview.count / inFile.count).toBeGreaterThan(0.2);
+      expect(inPreview.count / inFile.count).toBeLessThan(0.33);
+    }
+
+    // A file small enough that the preview is at its size: sharpened, and the export itself.
+    // At the preview's own JPEG quality, so the two are the same drawing compressed the same way.
+    const small = { ...settings, quality: 0.9, maxLongEdge: 400, size: { mode: 'long', px: 400 } };
+    const one = await harnessPreview(page, small, 1200);
+    expect(one.meta).toMatchObject({ width: 400, height: 267, showsSharpening: true });
+    const same = regionDifference(await decodeInPage(page, one.bytes), await decodeInPage(page, await harnessExport(page, small)), null);
+    console.log(`the preview at the file’s size against the export: ${JSON.stringify(same.outside)}`);
+    expect(same.outside.mean).toBeLessThan(0.5);
+    expect(same.outside.max).toBeLessThanOrEqual(12);
+  });
+
+  test('the 100 % preview is the file’s own pixels, unframed and framed', async ({ page }) => {
+    await page.goto('/edit-harness.html');
+    await openInHarness(page, await picture(page));
+    const centred = { ...MARK, place: 'center', size: 12 };
+    for (const [label, extra, photoAt] of [
+      ['unframed', {}, { x: 0, y: 0 }],
+      ['framed', { frame: FIXED }, { x: FIXED_PHOTO.x, y: FIXED_PHOTO.y }],
+    ] as const) {
+      const settings = { ...JPEG, sharpen: SHARPEN, watermark: centred, ...extra };
+      // The file losslessly, so the only compression between the two is the preview's.
+      const file = await decodeInPage(page, await harnessExport(page, { ...settings, ...PNG8 }));
+      const { bytes, meta } = await harnessPreview(page, settings, 300, { view: 'actual' });
+      const crop = meta.crop;
+      expect(meta).toMatchObject({ view: 'actual', showsSharpening: true });
+      expect(crop, `${label}: a crop`).not.toBeNull();
+      if (!crop) continue;
+      expect([crop.width, crop.height]).toEqual([300, 300]);
+      expect(crop).toEqual(label === 'unframed' ? { x: 300, y: 150, width: 300, height: 300 } : { x: 230, y: 103, width: 300, height: 300 });
+      const shown = await decodeInPage(page, bytes);
+      expect([shown.width, shown.height]).toEqual([300, 300]);
+      const part = cropped(file, { x: photoAt.x + crop.x, y: photoAt.y + crop.y, width: crop.width, height: crop.height });
+      // Away from the crop's edge, where the sharpening's reach ends at the canvas.
+      const inner = { x: 3, y: 3, width: 294, height: 294 };
+      const d = regionDifference(shown, part, null, 0, inner);
+      // The same part a pixel to the right, for scale: what the preview would be off by if it were placed a pixel wrong.
+      const moved = regionDifference(shown, cropped(file, { x: photoAt.x + crop.x + 1, y: photoAt.y + crop.y, width: crop.width, height: crop.height }), null, 0, inner);
+      console.log(`${label}: the 100 % preview against the file: ${JSON.stringify(d.outside)}; a pixel off: ${JSON.stringify(moved.outside)}`);
+      // The preview's JPEG (quality 0.9) of one-pixel lines: measured 1.2 on average, 19 at most.
+      expect(d.outside.mean, label).toBeLessThan(2);
+      expect(d.outside.max, label).toBeLessThanOrEqual(28);
+      expect(moved.outside.mean, `${label}: a pixel off is much further`).toBeGreaterThan(4 * d.outside.mean);
+    }
+  });
+
+  test('the gamut warning marks what the file’s colours cannot hold, in the preview only', async ({ page }) => {
+    await page.goto('/edit-harness.html');
+    const bytes = await page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(600, 400);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('no 2d context');
+      ctx.fillStyle = '#e8181c';
+      ctx.fillRect(0, 0, 300, 400);
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(300, 0, 300, 400);
+      const blob = await canvas.convertToBlob({ type: 'image/png' });
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    });
+    await openInHarness(page, { name: 'gamut.png', mimeType: 'image/png', buffer: Buffer.from(bytes) });
+    const plain = { ...PNG8 };
+    const before = await harnessExport(page, plain);
+    // A little saturation takes the red past what sRGB holds, not past Display P3 (measured: 240, 37, 40 in P3).
+    await editHarnessRecipe(page, { color: { saturation: 10 } });
+    const exportedBefore = await harnessExport(page, plain);
+    const srgb = await harnessPreview(page, JPEG, 600, { gamutWarning: true });
+    test.skip(!srgb.meta.showsGamutWarning, 'this GPU renders in 8 bits: no working space, no gamut warning');
+    const shown = await decodeInPage(page, srgb.bytes);
+    const red = { x: 40, y: 40, width: 220, height: 320 };
+    const grey = { x: 340, y: 40, width: 220, height: 320 };
+    const marked = regionStats(shown, red);
+    console.log(`sRGB warning: red ${JSON.stringify(marked)}, grey ${JSON.stringify(regionStats(shown, grey))}`);
+    expect(marked.mean.every((v) => Math.abs(v - 128) <= 2), 'the red is marked in middle grey').toBe(true);
+    const unmarked = await decodeInPage(page, (await harnessPreview(page, JPEG, 600)).bytes);
+    expect(regionStats(unmarked, red).mean[0], 'without the warning the red is red').toBeGreaterThan(200);
+    const neutral = regionDifference(shown, unmarked, null, 0, grey);
+    expect(neutral.outside.max, 'the neutral patch is not marked').toBeLessThanOrEqual(2);
+    // Display P3 holds this red.
+    const p3 = await harnessPreview(page, { ...JPEG, colorSpace: 'display-p3' }, 600, { gamutWarning: true });
+    expect(p3.meta.showsGamutWarning).toBe(true);
+    const p3Shown = await decodeInPage(page, p3.bytes);
+    console.log(`P3 warning: red ${JSON.stringify(regionStats(p3Shown, red))}`);
+    expect(regionStats(p3Shown, red).mean[0], 'a colour Display P3 holds is not marked').toBeGreaterThan(200);
+    // Much more saturation is past Display P3 too.
+    await editHarnessRecipe(page, { color: { saturation: 60 } });
+    const past = await decodeInPage(page, (await harnessPreview(page, { ...JPEG, colorSpace: 'display-p3' }, 600, { gamutWarning: true })).bytes);
+    expect(regionStats(past, red).mean.every((v) => Math.abs(v - 128) <= 2), 'past Display P3, marked').toBe(true);
+    await editHarnessRecipe(page, { color: { saturation: 10 } });
+    // The exports never carry it: the same bytes after the warning as before it was ever on.
+    expect((await harnessExport(page, plain)).equals(exportedBefore)).toBe(true);
+    expect(before.equals(exportedBefore)).toBe(false);
+  });
+
+  test('every kind of file carries the mark: JPEG at another size, 16-bit PNG, TIFF, HDR PNG, HDR JPEG, WebP', async ({ page }) => {
+    await page.goto('/edit-harness.html');
+    await openInHarness(page, await picture(page));
+    const plainEight = await harnessExport(page, PNG8);
+    const atOwn = (await markedByBrowser(page, plainEight, { width: 900, height: 600 }, MARK)).rect;
+    const kinds: { label: string; settings: Record<string, unknown>; decode: 'png' | 'tiff' | 'page'; lossless: boolean; hdr?: boolean }[] = [
+      { label: 'JPEG at 600', settings: { ...JPEG, size: { mode: 'long', px: 600 } }, decode: 'page', lossless: false },
+      { label: '16-bit PNG', settings: PNG16, decode: 'png', lossless: true },
+      { label: 'TIFF', settings: { format: 'tiff', metadata: 'none' }, decode: 'tiff', lossless: true },
+      { label: 'HDR PNG', settings: { format: 'hdr-png', metadata: 'none' }, decode: 'png', lossless: true, hdr: true },
+      { label: 'HDR JPEG', settings: { format: 'hdr-jpeg', quality: 0.95, metadata: 'none' }, decode: 'page', lossless: false, hdr: true },
+      { label: 'WebP', settings: { format: 'webp', quality: 0.95, metadata: 'none' }, decode: 'page', lossless: false },
+    ];
+    const canHdr = await harnessExport(page, { format: 'hdr-png', metadata: 'none' }).then(
+      () => true,
+      () => false,
+    );
+    for (const kind of kinds) {
+      if (kind.hdr && !canHdr) {
+        console.log(`${kind.label}: skipped, this GPU renders in 8 bits`);
+        continue;
+      }
+      const read = async (bytes: Buffer): Promise<Pixels> =>
+        kind.decode === 'png' ? decodePng(bytes) : kind.decode === 'tiff' ? decodeTiff(bytes) : decodeInPage(page, bytes);
+      const without = await read(await harnessExport(page, kind.settings));
+      const withMark = await read(await harnessExport(page, { ...kind.settings, watermark: MARK }));
+      const rect =
+        without.width === 900
+          ? atOwn
+          : (await markedByBrowser(page, await harnessExport(page, { ...JPEG, size: { mode: 'long', px: 600 } }), { width: 600, height: 400 }, MARK)).rect;
+      const d = regionDifference(withMark, without, rect, kind.lossless ? 0 : 8);
+      console.log(`${kind.label}: ${JSON.stringify(d)}`);
+      const steps = without.data.some((v) => v > 255) ? 257 : 1;
+      expect.soft(d.inside.count, `${kind.label}: the mark is there`).toBeGreaterThan(300);
+      // White over the dark gradient: most of the 8-bit range, and in PQ (white at 203 nits) more than a fifth of it.
+      expect.soft(d.inside.max / steps, `${kind.label}: the mark is bright`).toBeGreaterThan(kind.label === 'HDR PNG' ? 45 : 100);
+      if (kind.lossless) expect.soft(d.outside.count, `${kind.label}: nothing changes outside the mark`).toBe(0);
+      // A JPEG's 8 × 8 blocks round the mark, a WebP's prediction further: measured 0.04 and 0.36 on average.
+      else expect.soft(d.outside.mean, `${kind.label}: little changes outside the mark`).toBeLessThan(kind.label === 'WebP' ? 0.6 : 0.2);
+    }
+  });
+});

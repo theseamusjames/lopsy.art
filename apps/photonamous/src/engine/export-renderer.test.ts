@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { DEFAULT_WATERMARK } from '@lopsy/photos-core/export/watermark';
 import { harnessAsset, harnessVersion } from '../edit/EditHarness/harness-asset';
 import type { DevelopEngine, ExportOptions } from './develop-engine';
 import { createEngineExportRenderer, type ReducedExport } from './export-renderer';
@@ -191,7 +192,9 @@ describe('createEngineExportRenderer', () => {
     const [f] = fakes;
     expect(f?.resolution).toBe('working');
     expect(f?.recipes).toEqual([warm]);
-    expect(f?.previews).toEqual([1200]);
+    // Through the export's own pass, at the file's shape scaled into the box.
+    expect(f?.previews).toEqual([]);
+    expect(f?.exports.at(-1)).toEqual({ format: 'jpeg', quality: 0.9, maxSize: 1200, size: { width: 1200, height: 900 } });
     // The size said is the file's, worked out from the full size without loading it.
     expect(plain).toMatchObject({ width: 2000, height: 1500, photo: { width: 2000, height: 1500 }, isFramed: false, reducedFrom: null });
 
@@ -353,5 +356,149 @@ describe('createEngineExportRenderer', () => {
     r.dispose();
     await vi.advanceTimersByTimeAsync(0);
     expect(fakes[1]?.isDisposed).toBe(true);
+  });
+
+  const MARK = { ...DEFAULT_WATERMARK, enabled: true, text: '© 2026' };
+  const SHARP = { for: 'glossy' as const, amount: 'high' as const };
+  const SHARP_VALUES = { amount: 1.3, sigma: 0.9, limit: 0.12 };
+
+  it('passes the sharpening’s numbers and the watermark on every route: framed, unframed, HDR, tiled', async () => {
+    const notes: [string, ReducedExport][] = [];
+    const r = renderer({ width: 8000, height: 6000 }, (note, reduced) => notes.push([note, reduced]));
+    const signal = new AbortController().signal;
+    const version = harnessVersion(assetA, warm);
+    const withPhoto = { ...DEFAULT_EXPORT_SETTINGS, sharpen: SHARP, watermark: MARK };
+    const routes = [
+      withPhoto,
+      { ...withPhoto, format: 'png' as const },
+      { ...withPhoto, format: 'tiff' as const },
+      { ...withPhoto, format: 'webp' as const },
+      { ...withPhoto, format: 'hdr-png' as const },
+      { ...withPhoto, format: 'hdr-jpeg' as const },
+      { ...withPhoto, frame: { canvas: null, background: '#ffffff', border: BORDER } },
+    ];
+    for (const settings of routes) {
+      await r.render(assetA, version, settings, signal);
+      expect(fakes[0]?.exports.at(-1), settings.format).toMatchObject({ sharpen: SHARP_VALUES, watermark: MARK });
+    }
+    // A note about the sharpening reaches the person as the tiles' notes do, with the photo's format.
+    fakes[0]?.exports.at(-1)?.onNote?.('not sharpened');
+    expect(notes.at(-1)).toEqual(['not sharpened', { format: assetA.format, cause: 'unsharpened' }]);
+  });
+
+  it('passes no sharpening, and no mark for a watermark that is off or empty', async () => {
+    const r = renderer();
+    const signal = new AbortController().signal;
+    const version = harnessVersion(assetA, warm);
+    for (const watermark of [{ ...MARK, enabled: false }, { ...MARK, text: ' ' }, undefined]) {
+      await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, ...(watermark ? { watermark } : {}) }, signal);
+      const options = fakes[0]?.exports.at(-1);
+      expect(options?.watermark).toBeUndefined();
+      expect(options?.sharpen).toBeUndefined();
+      expect(options?.onNote).toBeUndefined();
+    }
+  });
+
+  it('never asks an export for a crop or a gamut warning, whatever the settings', async () => {
+    const r = renderer({ width: 8000, height: 6000 });
+    const signal = new AbortController().signal;
+    const version = harnessVersion(assetA, warm);
+    const all = [
+      DEFAULT_EXPORT_SETTINGS,
+      { ...DEFAULT_EXPORT_SETTINGS, sharpen: SHARP, watermark: MARK, colorSpace: 'display-p3' as const },
+      { ...DEFAULT_EXPORT_SETTINGS, format: 'png' as const, colorSpace: 'rec2020' as const },
+      { ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-jpeg' as const, sharpen: SHARP },
+      { ...DEFAULT_EXPORT_SETTINGS, frame: { canvas: { width: 1080, height: 1080 }, background: '#000000', border: null }, watermark: MARK },
+    ];
+    for (const settings of all) await r.render(assetA, version, settings, signal);
+    // A preview in between leaves nothing behind for the next export.
+    await r.renderExportPreview(assetA, version, all[1] ?? DEFAULT_EXPORT_SETTINGS, 1200, signal, { view: 'actual', gamutWarning: true });
+    await r.render(assetA, version, all[1] ?? DEFAULT_EXPORT_SETTINGS, signal);
+    const exports = fakes[0]?.exports ?? [];
+    const made = exports.filter((_, i) => i !== exports.length - 2);
+    expect(made).toHaveLength(all.length + 1);
+    for (const options of made) {
+      expect('crop' in options).toBe(false);
+      expect('gamutWarning' in options).toBe(false);
+    }
+  });
+
+  it('previews the fit view through the export’s pass: the mark always, the sharpening only at the file’s own size', async () => {
+    const r = renderer();
+    const signal = new AbortController().signal;
+    const version = harnessVersion(assetA, warm);
+    const settings = { ...DEFAULT_EXPORT_SETTINGS, sharpen: SHARP, watermark: MARK };
+    const scaled = await r.renderExportPreview(assetA, version, settings, 1200, signal);
+    expect(scaled).toMatchObject({ view: 'fit', crop: null, showsSharpening: false, showsGamutWarning: false, width: 4000, height: 3000 });
+    const drawn = fakes[0]?.exports.at(-1);
+    expect(drawn).toMatchObject({ format: 'jpeg', size: { width: 1200, height: 900 }, watermark: MARK });
+    expect(drawn?.sharpen).toBeUndefined();
+    expect(drawn?.onNote).toBeUndefined();
+
+    const small = { ...settings, maxLongEdge: 1000, size: { mode: 'long' as const, px: 1000 } };
+    const one = await r.renderExportPreview(assetA, version, small, 1200, signal);
+    expect(one).toMatchObject({ showsSharpening: true, width: 1000, height: 750 });
+    expect(fakes[0]?.exports.at(-1)).toMatchObject({ size: { width: 1000, height: 750 }, sharpen: SHARP_VALUES, watermark: MARK });
+    expect(fakes[0]?.resolution).toBe('working');
+
+    // In a frame drawn at its own size: sharpened too.
+    const framed = { ...small, frame: { canvas: { width: 1000, height: 1000 }, background: '#ffffff', border: null } };
+    const inFrame = await r.renderExportPreview(assetA, version, framed, 1200, signal);
+    expect(inFrame).toMatchObject({ showsSharpening: true, isFramed: true, photo: { width: 1000, height: 750 } });
+    expect(fakes[0]?.exports.at(-1)).toMatchObject({ size: { width: 1000, height: 750 }, sharpen: SHARP_VALUES, frame: { width: 1000, height: 1000 } });
+  });
+
+  it('previews the 100 % view: a centred crop of the photo at the file’s size, from the full image when it is larger than the working one', async () => {
+    const r = renderer();
+    const signal = new AbortController().signal;
+    const version = harnessVersion(assetA, warm);
+    const settings = { ...DEFAULT_EXPORT_SETTINGS, sharpen: SHARP, watermark: MARK, maxLongEdge: 1600, size: { mode: 'long' as const, px: 1600 } };
+    const small = await r.renderExportPreview(assetA, version, settings, 1000, signal, { view: 'actual' });
+    expect(small).toMatchObject({ view: 'actual', crop: { x: 300, y: 100, width: 1000, height: 1000 }, showsSharpening: true, width: 1600, height: 1200 });
+    expect(fakes[0]?.exports.at(-1)).toMatchObject({ format: 'jpeg', size: { width: 1600, height: 1200 }, crop: { x: 300, y: 100, width: 1000, height: 1000 }, sharpen: SHARP_VALUES, watermark: MARK, maxSize: 1600 });
+    expect(fakes[0]?.resolution).toBe('working');
+
+    // The original size is larger than the working image: the full image, and the photo without its border.
+    const framed = { ...DEFAULT_EXPORT_SETTINGS, frame: { canvas: null, background: '#ffffff', border: BORDER } };
+    const big = await r.renderExportPreview(assetA, version, framed, 1200, signal, { view: 'actual' });
+    expect(fakes[0]?.resolution).toBe('full');
+    expect(big).toMatchObject({ width: 4200, height: 3200, photo: { width: 4000, height: 3000 }, isFramed: true, crop: { x: 1400, y: 900, width: 1200, height: 1200 }, showsSharpening: false });
+    const drawn = fakes[0]?.exports.at(-1);
+    expect(drawn).toMatchObject({ size: { width: 4000, height: 3000 }, crop: { x: 1400, y: 900, width: 1200, height: 1200 } });
+    expect(drawn && 'frame' in drawn).toBe(false);
+  });
+
+  it('previews the gamut warning for the file’s colour space, where the engine has the working space', async () => {
+    const r = renderer();
+    const signal = new AbortController().signal;
+    const version = harnessVersion(assetA, warm);
+    const p3 = await r.renderExportPreview(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, colorSpace: 'display-p3' }, 1200, signal, { gamutWarning: true });
+    expect(p3.showsGamutWarning).toBe(true);
+    expect(fakes[0]?.exports.at(-1)).toMatchObject({ format: 'jpeg', gamutWarning: 'display-p3' });
+    expect(fakes[0]?.exports.at(-1)?.colorSpace).toBeUndefined();
+    await r.renderExportPreview(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-jpeg' }, 1200, signal, { gamutWarning: true });
+    expect(fakes[0]?.exports.at(-1)?.gamutWarning).toBe('srgb');
+    for (const settings of [{ ...DEFAULT_EXPORT_SETTINGS, format: 'tiff' as const, colorSpace: 'rec2020' as const }, { ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-png' as const }]) {
+      const none = await r.renderExportPreview(assetA, version, settings, 1200, signal, { gamutWarning: true });
+      expect(none.showsGamutWarning).toBe(false);
+      expect(fakes[0]?.exports.at(-1) && 'gamutWarning' in (fakes[0]?.exports.at(-1) ?? {})).toBe(false);
+    }
+    const off = await r.renderExportPreview(assetA, version, DEFAULT_EXPORT_SETTINGS, 1200, signal);
+    expect(off.showsGamutWarning).toBe(false);
+  });
+
+  it('previews no gamut warning on an engine without the working space', async () => {
+    const r = createEngineExportRenderer({
+      loadOriginal: loadOriginal as unknown as (asset: typeof assetA, signal: AbortSignal) => Promise<Blob>,
+      createEngine: async () => {
+        const f = fakeEngine();
+        fakes.push(f);
+        return Object.assign(f.engine, { canExportHdr: () => false });
+      },
+    });
+    const shown = await r.renderExportPreview(assetA, harnessVersion(assetA), DEFAULT_EXPORT_SETTINGS, 1200, new AbortController().signal, { gamutWarning: true });
+    expect(shown.showsGamutWarning).toBe(false);
+    expect(fakes[0]?.exports.at(-1)?.gamutWarning).toBeUndefined();
+    r.dispose();
   });
 });

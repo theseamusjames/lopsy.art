@@ -54,7 +54,7 @@ import {
   type StorageChoice,
 } from '../backend';
 import { getExportRenderer, setExportRendererFactory } from '../export-renderer-registry';
-import { createEngineExportRenderer, type EngineRenderer, type ExportPreview } from '../../engine/export-renderer';
+import { createEngineExportRenderer, type EngineRenderer, type ExportPreview, type ExportPreviewOptions } from '../../engine/export-renderer';
 import { PreviewRefresher } from '../preview-refresh';
 import { useUi } from '../store';
 import {
@@ -186,10 +186,10 @@ export class RealBackend implements PhotosBackend {
         if (!session) return Promise.reject(new Error('No library is open'));
         return this.loadOriginal(session, asset, { signal });
       },
-      // A photo meant for tiles made at the held size instead: said once the Export dialog, which shows the result, has closed.
+      // A photo meant for tiles made at the held size instead, or made without its sharpening: said once the Export dialog, which shows the result, has closed.
       onNote: (note, reduced) => {
         afterDialog('export', () => showToast(note, 12_000));
-        track.error(reducedExportFileError(reduced.cause, reduced.format));
+        if (reduced.cause !== 'unsharpened') track.error(reducedExportFileError(reduced.cause, reduced.format));
       },
     });
     return this.engineRenderer;
@@ -589,12 +589,19 @@ export class RealBackend implements PhotosBackend {
     return untrashAssets(session, assetIds);
   }
 
-  async renderExportPreview(session: LibrarySession, versionId: VersionId, settings: ExportSettings, maxLongEdge: number, signal: AbortSignal): Promise<ExportPreview> {
+  async renderExportPreview(
+    session: LibrarySession,
+    versionId: VersionId,
+    settings: ExportSettings,
+    maxLongEdge: number,
+    signal: AbortSignal,
+    options?: ExportPreviewOptions,
+  ): Promise<ExportPreview> {
     const view = session.getView();
     const version = view.versions.get(versionId);
     const asset = version ? view.assets.get(version.assetId) : undefined;
     if (!version || !asset) throw new Error('Photo not in the library');
-    return this.getEngineRenderer().renderExportPreview(asset, version, settings, maxLongEdge, signal);
+    return this.getEngineRenderer().renderExportPreview(asset, version, settings, maxLongEdge, signal, options);
   }
 
   exportVersions(session: LibrarySession, request: ExportRequest): ExportJob {
