@@ -1705,9 +1705,10 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
 - **The Edit view edits at full size.** A photo opens on the working
   image, and its full size replaces it a moment later, by itself, where
   6.10 keeps the working image and renders only the visible region from
-  the full image once zoomed in. A slider drag at full size is slower
-  for it (`apps/photonamous/FEATURES.md`, *Loading, the working image
-  and the full size*). A phone-sized window, and a photo larger than the
+  the full image once zoomed in. During a slider drag at full size the
+  picture follows more slowly for it, and the slider itself keeps the
+  display's rate (`apps/photonamous/FEATURES.md`, *Loading, the working
+  image and the full size*). A phone-sized window, and a photo larger than the
   GPU's textures, keep the working image until zoomed to 50 %. DNG files
   whose data is already linear RGB load at full size at once.
 

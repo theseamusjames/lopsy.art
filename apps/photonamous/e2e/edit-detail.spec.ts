@@ -139,6 +139,8 @@ async function settled(page: Page, isDetail: boolean): Promise<void> {
   await page.waitForFunction(() => window.__photonamousScreenEngine?.isSettled(), undefined, { timeout: 240_000 });
   await expect(page.getByTestId('loading-badge')).toHaveCount(0, { timeout: 240_000 });
   if (isDetail) await page.waitForFunction(() => window.__photonamousDetail?.shown != null, undefined, { timeout: 240_000 });
+  // Nothing is left to draw or to show: a picture the GPU is slow over reaches the screen frames after its render.
+  await page.waitForFunction(() => window.__photonamousScreenEngine?.isScreenCurrent(), undefined, { timeout: 240_000 });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.waitForTimeout(300);
 }

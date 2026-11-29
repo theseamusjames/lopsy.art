@@ -473,7 +473,12 @@ the newer version made.
   loads by itself ("Loading full resolution…", in the badge and aloud)
   and replaces the working image, with the photo where it was: fitted,
   or at the zoom and place chosen meanwhile. From then on it is shown
-  and edited at its full size. A photo left before that moment, as when
+  and edited at its full size. A large photo at full size takes the GPU
+  longer than a frame of the display to draw: while a slider is dragged
+  on one, the slider and its value follow the pointer at the display's
+  rate and the picture follows as fast as the GPU draws it, one picture
+  at a time and always the newest value, so the value let go of is the
+  one shown. A photo left before that moment, as when
   stepping along the filmstrip, loads nothing, and leaving a photo ends
   a load under way. The working image stays, until the photo is zoomed
   to 50 % or closer or a crop that will be shown so is drawn, in a

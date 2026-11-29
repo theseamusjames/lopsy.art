@@ -115,6 +115,8 @@ import initWasm, {
   developApron,
   setScreenRegion,
   holdScreen,
+  renderPicture,
+  showPicture,
   beginExportAssembly,
   encodeExportAssembly,
   assembledGainMap,
@@ -167,6 +169,7 @@ import { finishKey, finishValues, grainScale } from './finish-controls';
 import { renderCounts, type RenderKind } from './render-counts';
 import { ScreenViews } from './screen-views';
 import { UpgradeSlot } from './upgrade-slot';
+import { GpuWork, workSignalFor } from './gpu-work';
 import { FullSizeLoads, type FullSizeNote } from './full-size';
 import { planTiles, tileFits, turnedWindow, unframeRect, type PixelRect, type Tile, type TilePlan } from './tile-plan';
 import { contains, detailTile, magnifiesHeld, ownViewport, visibleRect, type DetailTile, type OwnViewport } from './detail-view';
@@ -221,6 +224,13 @@ declare global {
       setView: (ownZoom: number, panX: number, panY: number) => void;
       /** The pixel readout's read at a point of the document (`sampleAt`). */
       sampleAt: (x: number, y: number) => Promise<readonly number[] | null>;
+      /**
+       * While on, every picture counts as slow and the GPU as never done with one (`GpuWork.hold`): the
+       * state of a drag on a photo the GPU takes long over, held still for a test.
+       */
+      holdPictures: (isOn: boolean) => void;
+      /** Whether the screen shows the current state: nothing waits to be drawn or shown. */
+      isScreenCurrent: () => boolean;
     };
     /**
      * Development builds: the last tiled export, for e2e tests: its plan
@@ -1041,6 +1051,10 @@ class PhotoEngine implements DevelopEngine {
   private isHdrCanvas = false;
   /** The Edit view's engine: it may ask for an HDR canvas and follows the HDR switch. */
   private readonly isScreen: boolean;
+  /** What the GPU still has to draw of the last render: the screen's renders go one at a time. */
+  private readonly gpuWork: GpuWork;
+  /** A picture drawn apart from the screen that no frame has shown yet; a frame is asked for while it waits. */
+  private isPictureWaiting = false;
   /** The HDR switch as last sent to the engine (`setDevelopHdr`). */
   private hdrViewSent: boolean | null = null;
   private readonly stopDisplay: () => void;
@@ -1079,6 +1093,7 @@ class PhotoEngine implements DevelopEngine {
     this.hasFloat = hasFloat;
     this.isWorkingSpace = isWorkingSpace;
     this.isScreen = isScreen;
+    this.gpuWork = new GpuWork(isScreen ? workSignalFor(canvas, rendererName()) : null);
     this.path = developPathFor(isWorkingSpace);
     // Told at start-up whatever the display, then whenever it changes.
     this.screenSpace = this.setCanvasSpace(this.screenSpaceFor(currentStatus().display), this.wantsHdr(currentStatus().display));
@@ -1111,6 +1126,8 @@ class PhotoEngine implements DevelopEngine {
         view: () => this.view,
         setView: (ownZoom, panX, panY) => this.setView({ zoom: ownZoom / (this.pixelScale || 1), panX, panY, isFit: false }),
         sampleAt: (x, y) => this.sampleAt(x, y),
+        holdPictures: (isOn) => this.gpuWork.hold(isOn),
+        isScreenCurrent: () => this.isFrameCurrent && !this.isPictureWaiting && this.frameRequest === null,
       };
     }
     this.resizeObserver = new ResizeObserver((entries) => this.handleResize(entries));
@@ -1151,7 +1168,7 @@ class PhotoEngine implements DevelopEngine {
       this.fullLoads.setOwn(this.fullSize);
       // The canvas holds this photo before the caller hears it has loaded: the Edit view shows the canvas from then on,
       // and must never show it with the last photo's frame, whenever the next animation frame comes.
-      if (this.isScreen && this.frameRequest !== null) this.renderFrameNow();
+      if (this.isScreen && this.frameRequest !== null) this.drawScreenNow();
       return size;
     } finally {
       if (this.loadAbort === abort) this.loadAbort = null;
@@ -2417,9 +2434,18 @@ class PhotoEngine implements DevelopEngine {
   // ---- rendering -----------------------------------------------------
 
   /** One engine render, counted by what it was for (render-counts.ts). */
-  private renderFor(kind: RenderKind): void {
+  private renderFor(kind: RenderKind, isApart = false): void {
     renderCounts[kind] += 1;
-    render(this.engine);
+    // An animation frame's render of a slow picture is drawn apart from the screen (gpu-work.ts), where the
+    // document changed: a later frame shows it. Any other render draws the screen as it always has.
+    if (isApart) {
+      this.isPictureWaiting = renderPicture(this.engine);
+      this.gpuWork.submitted(this.isPictureWaiting);
+    } else {
+      render(this.engine);
+      this.isPictureWaiting = false;
+      this.gpuWork.submitted(kind === 'screen');
+    }
     // A render at another size leaves the screen's frame to be drawn again;
     // any other shows the current state, so a pending screen render would repeat it.
     this.isFrameCurrent = kind !== 'offscreen';
@@ -2427,10 +2453,16 @@ class PhotoEngine implements DevelopEngine {
       cancelAnimationFrame(this.frameRequest);
       this.frameRequest = null;
     }
+    if (this.isPictureWaiting) this.frameRequest = requestAnimationFrame(this.drawFrame);
   }
 
-  /** Brings the rendered frame up to date: the pending screen render now, or nothing when it already is. */
+  /**
+   * Brings the rendered frame up to date for what reads it: the pending
+   * screen render now, or nothing when it already is. A picture that only
+   * waits to be shown is up to date, and is left to the frame that shows it.
+   */
   private renderFrameNow(): void {
+    if (this.isPictureWaiting && this.isFrameCurrent) return;
     if (this.frameRequest !== null) {
       cancelAnimationFrame(this.frameRequest);
       this.frameRequest = null;
@@ -2440,17 +2472,53 @@ class PhotoEngine implements DevelopEngine {
     }
   }
 
+  /** Brings the screen itself up to date, whatever the GPU is doing: a picture that waits is shown, anything else drawn. */
+  private drawScreenNow(): void {
+    if (this.isPictureWaiting && this.isFrameCurrent) this.showWaitingPicture();
+    else this.renderFrameNow();
+  }
+
+  /** Draws the picture composited apart from the screen on it (one small pass). */
+  private showWaitingPicture(): void {
+    if (this.frameRequest !== null) cancelAnimationFrame(this.frameRequest);
+    this.frameRequest = null;
+    this.isPictureWaiting = false;
+    // A picture the engine no longer holds (the document was resized meanwhile) is drawn afresh instead.
+    const isShown = showPicture(this.engine);
+    this.gpuWork.submitted(false);
+    // What changed while the picture was drawn is drawn by a frame after this one.
+    if (!isShown || !this.isFrameCurrent) this.invalidate();
+  }
+
   private invalidate(): void {
     this.isFrameCurrent = false;
     if (this.frameRequest !== null || this.isDisposed || this.isTiling) return;
-    this.frameRequest = requestAnimationFrame(() => {
-      this.frameRequest = null;
-      if (this.isDisposed) return;
-      // A detail set aside for a read of the held document comes back before the screen is drawn.
-      if (this.parkedDetail && this.heldReads === 0) this.resumeDetail();
-      this.renderFor('screen');
-    });
+    this.frameRequest = requestAnimationFrame(this.drawFrame);
   }
+
+  /**
+   * An animation frame of the screen's: its render, or nothing while the
+   * GPU is still drawing the last one, which the next frame asks about
+   * again (gpu-work.ts). A picture drawn apart from the screen is shown by
+   * the first frame that finds the GPU done with it, and what changed
+   * meanwhile is drawn by a frame after that one, so the frame that shows
+   * a picture never carries the next one's work.
+   */
+  private readonly drawFrame = (): void => {
+    this.frameRequest = null;
+    if (this.isDisposed) return;
+    if (this.gpuWork.isPending()) {
+      this.frameRequest = requestAnimationFrame(this.drawFrame);
+      return;
+    }
+    if (this.isPictureWaiting) {
+      this.showWaitingPicture();
+      return;
+    }
+    // A detail set aside for a read of the held document comes back before the screen is drawn.
+    if (this.parkedDetail && this.heldReads === 0) this.resumeDetail();
+    this.renderFor('screen', this.gpuWork.isSlow());
+  };
 
   async renderPreview(maxSize: number, quality = 0.85, recipe?: Recipe): Promise<Blob> {
     renderCounts.previewEncodes += 1;
@@ -3505,6 +3573,7 @@ class PhotoEngine implements DevelopEngine {
     this.closeDetailSource();
     this.resizeObserver.disconnect();
     if (this.frameRequest !== null) cancelAnimationFrame(this.frameRequest);
+    this.gpuWork.dispose();
     this.viewListeners.clear();
     this.engine.free();
   }
