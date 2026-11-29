@@ -1,4 +1,6 @@
-import type { BrowserContext, Page, Route } from '@playwright/test';
+import type { BrowserContext, Locator, Page, Route } from '@playwright/test';
+import { expect } from './test';
+import { gisStubInitScript, routeFakeDrive } from '../../../packages/photos-core/src/storage/google-drive/playwright-fake-drive';
 import { StaticTokenSource } from '../../../packages/photos-core/src/auth/static-token-source';
 import { MemoryLocalStore } from '../../../packages/photos-core/src/library/local-store';
 import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeHash } from '../../../packages/photos-core/src/library/recipe';
@@ -201,4 +203,29 @@ export async function watchThumbnailReads(target: BrowserContext | Page, library
       }
     },
   };
+}
+
+export interface OpenedSeeded {
+  readonly grid: Locator;
+  readonly library: SeededLibrary;
+  readonly watch: ThumbnailWatch;
+}
+
+/**
+ * Signs in to a fake Drive that already holds a library of `count` photos,
+ * and waits for the grid; with `held`, Drive does not answer thumbnail
+ * reads until `watch.letGo()`.
+ */
+export async function openSeededLibrary(page: Page, count: number, options: { latencyMs?: number; held?: boolean } = {}): Promise<OpenedSeeded> {
+  const drive = await routeFakeDrive(page.context());
+  await page.addInitScript(gisStubInitScript());
+  await page.goto('/');
+  const library = await seedDriveLibrary(drive, await thumbnailJpegs(page, 12), count);
+  const watch = await watchThumbnailReads(page.context(), library, options.latencyMs ?? 0);
+  if (options.held) watch.hold();
+  await page.getByRole('button', { name: 'Try it now' }).click();
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  const grid = page.getByRole('grid', { name: 'Photos' });
+  await expect(grid.getByRole('gridcell').first()).toBeVisible({ timeout: 60_000 });
+  return { grid, library, watch };
 }

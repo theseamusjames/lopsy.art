@@ -1,6 +1,5 @@
 import { BLOB_BODY_SKIP, expect, test, type Locator, type Page } from './test';
-import { gisStubInitScript, routeFakeDrive } from '../../../packages/photos-core/src/storage/google-drive/playwright-fake-drive';
-import { seedDriveLibrary, thumbnailJpegs, watchThumbnailReads, type SeededLibrary, type ThumbnailWatch } from './seeded-drive';
+import { openSeededLibrary, type SeededLibrary } from './seeded-drive';
 
 /**
  * The grid of a large library loads lazily. A thousand photos in the fake
@@ -19,25 +18,9 @@ const COUNT = 1000;
 /** The most thumbnail reads the app has under way at once (app/preview-cache.ts THUMBNAIL_READS). */
 const READS_AT_ONCE = 6;
 
-interface Opened {
-  readonly grid: Locator;
-  readonly library: SeededLibrary;
-  readonly watch: ThumbnailWatch;
-}
-
 /** Signs in to a Drive that already holds the library; with `held`, Drive does not answer thumbnail reads until `watch.letGo()`. */
-async function openSeeded(page: Page, options: { latencyMs?: number; held?: boolean } = {}): Promise<Opened> {
-  const drive = await routeFakeDrive(page.context());
-  await page.addInitScript(gisStubInitScript());
-  await page.goto('/');
-  const library = await seedDriveLibrary(drive, await thumbnailJpegs(page, 12), COUNT);
-  const watch = await watchThumbnailReads(page.context(), library, options.latencyMs ?? 0);
-  if (options.held) watch.hold();
-  await page.getByRole('button', { name: 'Try it now' }).click();
-  await page.getByRole('button', { name: 'Continue with Google' }).click();
-  const grid = page.getByRole('grid', { name: 'Photos' });
-  await expect(grid.getByRole('gridcell').first()).toBeVisible({ timeout: 60_000 });
-  return { grid, library, watch };
+function openSeeded(page: Page, options: { latencyMs?: number; held?: boolean } = {}) {
+  return openSeededLibrary(page, COUNT, options);
 }
 
 function tile(page: Page, name: string): Locator {
