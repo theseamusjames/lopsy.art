@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { expect, test, type Page } from './test';
@@ -20,6 +20,11 @@ import { isHardwareGpu, suiteRenderer } from './gpu-args';
  * wide, more than SwiftShader's textures (8192): the suite's GPU holds it
  * below its own size, as edit-oversize.spec.ts says, so the detail's
  * comparison with a whole render of it runs only on a GPU that holds it.
+ *
+ * The gain-map test opens a DNG whose lens data includes a gain map (lens
+ * shading, as phones and drones write it) from LOPSY_DNG_LENS_SAMPLES and
+ * skips without it: it reads the folder for DNG files and takes the first
+ * whose Lens note says it corrects light fall-off.
  *
  * Renders are compared exactly by a hash of the screen engine's read
  * (`readRendered`, as raw-parity.spec.ts and edit-dng.spec.ts do); tiled
@@ -752,6 +757,109 @@ test.describe('lens corrections from the file’s own data', () => {
     test.skip(limit - 2 < Q2_OWN.width, `this GPU holds ${limit} pixels on a side, so the Q2 has no whole render at its own size to compare with`);
     const { whole, tiled } = await compareDetail(page, q2 ?? '', 4096, {});
     expectDetailNearlyWhole('the file’s lens', whole, tiled);
+  });
+});
+
+// ---- a file whose lens data is a gain map --------------------------------------------
+
+const lensSamples = process.env.LOPSY_DNG_LENS_SAMPLES;
+const LENS_SAMPLES_SKIP = 'Set LOPSY_DNG_LENS_SAMPLES to a folder with a DNG whose lens data includes a gain map to run this test';
+const FALLOFF = 'light fall-off';
+
+/** The DNG files in `dir`, by name. */
+function dngFiles(dir: string): string[] {
+  return readdirSync(dir)
+    .filter((name: string) => /\.dng$/i.test(name))
+    .sort()
+    .map((name: string) => join(dir, name));
+}
+
+/** The Lens switch's note (its accessible description), once the photo's lens data is known. */
+async function lensNote(page: Page): Promise<string> {
+  const read = () =>
+    lensSwitch(page).evaluate((el) => {
+      const id = el.getAttribute('aria-describedby');
+      return id ? (document.getElementById(id)?.textContent ?? '') : '';
+    });
+  await expect.poll(read, { timeout: 30_000 }).not.toBe('');
+  return read();
+}
+
+/** Opens the first DNG in the folder whose lens data corrects light fall-off, with the Lens section open; null when none does. */
+async function openFalloffFile(page: Page, dir: string): Promise<string | null> {
+  for (const file of dngFiles(dir)) {
+    try {
+      await openFile(page, file);
+    } catch (err) {
+      console.log(`a DNG in LOPSY_DNG_LENS_SAMPLES did not open: ${String(err).split('\n')[0]}`);
+      continue;
+    }
+    await openSection(page, 'Lens');
+    if ((await lensNote(page)).includes(FALLOFF)) return file;
+  }
+  return null;
+}
+
+/**
+ * The mean of the four corners' boxes (an eighth of each side) over the
+ * centre's box, of R, G and B in the screen engine's linear read: how much
+ * darker the corners are than the middle.
+ */
+async function cornerToCentre(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const hook = (window as unknown as { __photonamousScreenEngine?: ScreenHook }).__photonamousScreenEngine;
+    const read = await hook?.readRendered();
+    if (!read || read.kind !== 'linear-f32') throw new Error('no linear render to read');
+    const { width: w, height: h, pixels } = read;
+    const bw = Math.max(1, Math.floor(w / 8));
+    const bh = Math.max(1, Math.floor(h / 8));
+    const mean = (x0: number, y0: number) => {
+      let sum = 0;
+      for (let y = y0; y < y0 + bh; y++) {
+        for (let x = x0; x < x0 + bw; x++) {
+          const p = (y * w + x) * 4;
+          sum += (pixels[p] ?? 0) + (pixels[p + 1] ?? 0) + (pixels[p + 2] ?? 0);
+        }
+      }
+      return sum / (bw * bh * 3);
+    };
+    const corners = (mean(0, 0) + mean(w - bw, 0) + mean(0, h - bh) + mean(w - bw, h - bh)) / 4;
+    return corners / mean(Math.floor((w - bw) / 2), Math.floor((h - bh) / 2));
+  });
+}
+
+test.describe('lens corrections from a gain map', () => {
+  test.setTimeout(20 * 60_000);
+
+  test('the switch says it corrects light fall-off; off darkens the corners against the centre, on restores the render exactly; tiles are the whole’s', async ({ page }) => {
+    test.skip(!lensSamples, LENS_SAMPLES_SKIP);
+    const file = await openFalloffFile(page, lensSamples ?? '');
+    test.skip(file === null, `no DNG in LOPSY_DNG_LENS_SAMPLES corrects ${FALLOFF}`);
+    const toggle = lensSwitch(page);
+    await expect(toggle).toBeChecked();
+    await expect(toggle).toBeEnabled();
+    expect(await lensNote(page)).toContain(FALLOFF);
+
+    const on = await settledHash(page);
+    const ratioOn = await cornerToCentre(page);
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    const off = await changedHash(page, on);
+    expect(off).not.toBe(on);
+    const ratioOff = await cornerToCentre(page);
+    console.log(`corners over centre: ${ratioOn.toFixed(4)} with the lens data, ${ratioOff.toFixed(4)} without (× ${(ratioOn / ratioOff).toFixed(4)})`);
+    expect(ratioOn, 'the corners are brighter against the centre with the gain map').toBeGreaterThan(ratioOff);
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expectHash(page, on);
+    expect(await harnessSteps(page)).toEqual(['Lens data off', 'Lens data on']);
+
+    // A corner of the frame, where the shading is strongest, large enough to need tiles at a limit of 1024.
+    const crop = { x: 0.02, y: 0.03, width: 0.4, height: 0.4 };
+    const tiled = await exportWholeAndTiled(page, file ?? '', 1024, { framing: { crop } });
+    expectNearlyWhole('the file’s gain map, 16-bit PNG', tiled.whole, tiled.tiled, tiled.plan);
+    const uncorrected = await exportBytes(page, PNG16, { framing: { crop }, lens: { profile: false } });
+    expect(uncorrected.equals(tiled.tiled), 'the export with the lens off differs').toBe(false);
   });
 });
 

@@ -6,6 +6,11 @@
  * the oriented frame at full size; nothing here knows which format it came
  * from.
  *
+ * A gain map's gains (`LensGainMap.gains`) are calibration numbers, a few
+ * thousand of them, not pixels: they are read into one `Float32Array` when
+ * the description is read and handed to the engine beside the settings'
+ * JSON (`LensCall`), never inside it.
+ *
  * The spaces (`engine/src/develop/mod.rs`, "Lens"): S, the oriented frame,
  * where the lens model lives; F, framed, S after Rotate and Flip, what the
  * layer's kept copy holds; T, turned, F after Straighten about F's centre,
@@ -28,6 +33,23 @@ export interface LensFalloff {
   readonly afterWarp: boolean;
 }
 
+/**
+ * The file's lens shading: an RGB grid of gains on the oriented frame at
+ * full size. Point (i, j) sits at `origin + (i·spacing[0], j·spacing[1])`
+ * (pixel i's centre is i + 0.5); `gains` is row-major, red, green and blue
+ * for each point, `cols × rows × 3` long.
+ */
+export interface LensGainMap {
+  readonly cols: number;
+  readonly rows: number;
+  readonly origin: readonly [number, number];
+  /** Pixels between points, each positive. */
+  readonly spacing: readonly [number, number];
+  /** The file applies it after its warp (on corrected positions), or before (where each plane is on the sensor). */
+  readonly afterWarp: boolean;
+  readonly gains: Float32Array;
+}
+
 /** What the file's data corrects. */
 export interface LensCorrects {
   readonly distortion: boolean;
@@ -46,6 +68,8 @@ export interface LensDescription {
   /** The warp for R, G and B; null when the file has none. */
   readonly warp: readonly [PlaneWarp, PlaneWarp, PlaneWarp] | null;
   readonly falloff: LensFalloff | null;
+  /** Lens shading; null when the file has none (or one this app cannot use). */
+  readonly gainMap: LensGainMap | null;
   readonly corrects: LensCorrects;
 }
 
@@ -86,6 +110,39 @@ function readFalloff(v: unknown): LensFalloff | null | undefined {
   return { gain, afterWarp: v.afterWarp };
 }
 
+/** The most grid points a gain map may have on either side, and in all (the engine's `MAX_GAIN_MAP_SIDE`, `MAX_GAIN_MAP_POINTS`). */
+const MAX_GAIN_MAP_SIDE = 1024;
+const MAX_GAIN_MAP_POINTS = 1 << 18;
+
+function isGridSide(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= MAX_GAIN_MAP_SIDE;
+}
+
+/**
+ * The gain map: null when absent; undefined when it is there but malformed
+ * (a size the engine does not take, a grid it could not place, gains that
+ * are not as many as its points or not each a finite number of at least 0,
+ * as a 32-bit float holds it).
+ */
+function readGainMap(v: unknown): LensGainMap | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!isRecord(v)) return undefined;
+  const { cols, rows, afterWarp, gains } = v;
+  if (!isGridSide(cols) || !isGridSide(rows) || cols * rows > MAX_GAIN_MAP_POINTS) return undefined;
+  const origin = numbers(v.origin, 2);
+  const spacing = numbers(v.spacing, 2);
+  if (!origin || !spacing || !(spacing[0] > 0) || !(spacing[1] > 0)) return undefined;
+  if (typeof afterWarp !== 'boolean') return undefined;
+  if (!Array.isArray(gains) || gains.length !== cols * rows * 3) return undefined;
+  const out = new Float32Array(gains.length);
+  for (let i = 0; i < gains.length; i++) {
+    const g: unknown = gains[i];
+    if (typeof g !== 'number' || !(g >= 0) || !Number.isFinite(Math.fround(g))) return undefined;
+    out[i] = g;
+  }
+  return { cols, rows, origin, spacing, afterWarp, gains: out };
+}
+
 function readCorrects(v: unknown): LensCorrects | null {
   if (!isRecord(v)) return null;
   const { distortion, fringes, falloff } = v;
@@ -97,7 +154,11 @@ function readCorrects(v: unknown): LensCorrects | null {
  * The RAW description's `lens`, read defensively: null when it is missing,
  * when anything in it is malformed (a lens frame the pass could not use, a
  * correction it claims without the data for it), or when it corrects
- * nothing, so a photo either offers usable corrections or none.
+ * nothing, so a photo either offers usable corrections or none. A gain map
+ * is the one exception: a malformed one is left out (`gainMap` null) and
+ * the rest of the lens kept, and when it was the only fall-off data the
+ * lens no longer says it corrects fall-off. Fall-off data is a radial
+ * fall-off or a gain map, either or both.
  */
 export function readLensDescription(raw: unknown): LensDescription | null {
   if (!isRecord(raw)) return null;
@@ -110,12 +171,18 @@ export function readLensDescription(raw: unknown): LensDescription | null {
   if (Math.abs(a * d - b * c) < 1e-9) return null;
   const warp = readWarp(raw.warp);
   const falloff = readFalloff(raw.falloff);
-  const corrects = readCorrects(raw.corrects);
+  const read = readGainMap(raw.gainMap);
+  const gainMap = read ?? null;
+  let corrects = readCorrects(raw.corrects);
   if (warp === undefined || falloff === undefined || !corrects) return null;
   if ((corrects.distortion || corrects.fringes) && warp === null) return null;
-  if (corrects.falloff && falloff === null) return null;
+  if (corrects.falloff && falloff === null && gainMap === null) {
+    // Fall-off claimed with no data for it: a file's error, unless the data was a gain map left out above.
+    if (read !== undefined) return null;
+    corrects = { ...corrects, falloff: false };
+  }
   if (!corrects.distortion && !corrects.fringes && !corrects.falloff) return null;
-  return { centre, radius, axes, warp, falloff, corrects };
+  return { centre, radius, axes, warp, falloff, gainMap, corrects };
 }
 
 // ---- the lens pass's settings -------------------------------------------------
@@ -124,9 +191,22 @@ export function readLensDescription(raw: unknown): LensDescription | null {
 export type Affine = readonly [number, number, number, number, number, number];
 
 /**
+ * The settings' gain map: where its grid is. Its gains go to the engine
+ * beside the JSON (`LensCall.gains`).
+ */
+export interface GainMapSettings {
+  /** Framed source pixel to continuous grid coordinates, an integer at a grid point: `(toFrame(p) − origin) / spacing`. */
+  readonly toGrid: Affine;
+  /** `[cols, rows]`. */
+  readonly size: readonly [number, number];
+  readonly afterWarp: boolean;
+}
+
+/**
  * What `compositeLayerTransformLens` reads (the engine reads it with
  * `deny_unknown_fields`: exactly these fields), in the pixels of the layer
- * being made.
+ * being made. `gainMap` is there only when a gain map is in use, so the
+ * settings of a photo without one are what they were before gain maps.
  */
 export interface LensSettings {
   /** Row-major 3 × 3 homography: a destination pixel (x, y, 1) in T to the framed source pixel, before the lens. */
@@ -139,11 +219,23 @@ export interface LensSettings {
   readonly sourceSize: readonly [number, number];
   readonly warp: LensDescription['warp'];
   readonly falloff: LensFalloff | null;
+  readonly gainMap?: GainMapSettings;
   readonly distortion: number;
   readonly vignetting: number;
   readonly fringes: number;
   /** The layer holds encoded values, not a RAW photo's linear data. */
   readonly encoded: boolean;
+}
+
+/**
+ * What the lens pass is called with: the settings, whose JSON
+ * (`lensKey`) the engine reads, and the gain map's gains to give beside
+ * it, exactly when the settings have a `gainMap` (the description's own
+ * array, made once when it was read).
+ */
+export interface LensCall {
+  readonly settings: LensSettings;
+  readonly gains: Float32Array | undefined;
 }
 
 export interface LensSettingsInput {
@@ -213,25 +305,27 @@ export function unframeAffine(framing: Framing, source: Size): Affine {
 }
 
 /**
- * The settings for the lens pass that makes the photo's layer, or null when
- * there is nothing for it to do (no file correction in use and every slider
- * at 0): then the layer is made exactly as without lens corrections.
+ * The settings for the lens pass that makes the photo's layer, with the
+ * gains to give beside them, or null when there is nothing for it to do (no
+ * file correction in use and every slider at 0): then the layer is made
+ * exactly as without lens corrections.
  *
  * The lens frame (centre, radius, axes) is the file's whenever it has a
  * lens, whether or not its corrections are used, so a manual slider means
  * the same either way; without one it is the oriented frame's centre and
- * half-diagonal. The file's warp and fall-off are used only with
+ * half-diagonal. The file's warp, fall-off and gain map are used only with
  * `profile` on, each when the file says it corrects with it.
  */
-export function lensSettings(input: LensSettingsInput): LensSettings | null {
+export function lensSettings(input: LensSettingsInput): LensCall | null {
   const { lens, description, framing, angle, source, full } = input;
   const useFile = lens.profile && description !== null;
   const warp = useFile && (description.corrects.distortion || description.corrects.fringes) ? description.warp : null;
   const falloff = useFile && description.corrects.falloff ? description.falloff : null;
+  const map = useFile && description.corrects.falloff ? description.gainMap : null;
   const distortion = slider(lens.distortion);
   const vignetting = slider(lens.vignetting);
   const fringes = slider(lens.fringes);
-  if (!warp && !falloff && distortion === 0 && vignetting === 0 && fringes === 0) return null;
+  if (!warp && !falloff && !map && distortion === 0 && vignetting === 0 && fringes === 0) return null;
   if (source.width <= 0 || source.height <= 0 || full.width <= 0 || full.height <= 0) return null;
 
   const isQuarter = framing.rotate === 90 || framing.rotate === 270;
@@ -241,23 +335,37 @@ export function lensSettings(input: LensSettingsInput): LensSettings | null {
   const centre = description ? description.centre : ([full.width / 2, full.height / 2] as const);
   const radius = description ? description.radius : Math.hypot(full.width, full.height) / 2;
   const axes = description ? description.axes : ([1, 0, 0, 1] as const);
-  // Framed pixel → oriented pixel → the photo's own pixels → the model's centred, unit-radius axes.
-  const toOwn = compose([full.width / source.width, 0, 0, 0, full.height / source.height, 0], unframeAffine(framing, source));
-  const centred = compose([1 / radius, 0, -centre[0] / radius, 0, 1 / radius, -centre[1] / radius], toOwn);
+  // Framed pixel → oriented pixel → the photo's own pixels (toFrame), where the file's lens and gain map are;
+  // then the model's centred, unit-radius axes.
+  const toFrame = compose([full.width / source.width, 0, 0, 0, full.height / source.height, 0], unframeAffine(framing, source));
+  const centred = compose([1 / radius, 0, -centre[0] / radius, 0, 1 / radius, -centre[1] / radius], toFrame);
   const toLens = compose([axes[0], axes[1], 0, axes[2], axes[3], 0], centred);
 
-  return {
+  const settings: LensSettings = {
     toSource,
     toLens,
     fromLens: invertAffine(toLens),
     sourceSize: [framed.width, framed.height],
     warp,
     falloff,
+    ...(map ? { gainMap: { toGrid: toGrid(map, toFrame), size: [map.cols, map.rows] as const, afterWarp: map.afterWarp } } : {}),
     distortion,
     vignetting,
     fringes,
     encoded: input.encoded,
   };
+  return { settings, gains: map ? map.gains : undefined };
+}
+
+/**
+ * A framed pixel to the gain map's grid coordinates, `(toFrame(p) − origin)
+ * / spacing` (the engine's `LensGainMap::to_grid`), `toFrame` the framed
+ * pixel's place in the oriented frame at full size.
+ */
+function toGrid(map: LensGainMap, toFrame: Affine): Affine {
+  const [sx, sy] = map.spacing;
+  const [ox, oy] = map.origin;
+  return [toFrame[0] / sx, toFrame[1] / sx, (toFrame[2] - ox) / sx, toFrame[3] / sy, toFrame[4] / sy, (toFrame[5] - oy) / sy];
 }
 
 /**
@@ -276,7 +384,11 @@ function straightenToSource(angle: number, framed: Size): LensSettings['toSource
   return [c, s, cx - c * cx - s * cy, -s, c, cy + s * cx - c * cy, 0, 0, 1];
 }
 
-/** The settings as the engine reads them, which is also the key of the geometry a layer was made with; '' for none. */
-export function lensKey(settings: LensSettings | null): string {
-  return settings ? JSON.stringify(settings) : '';
+/**
+ * The settings as the engine reads them, which is also the key of the
+ * geometry a layer was made with; '' for none. A gain map is identified by
+ * its grid (`toGrid`, `size`, `afterWarp`): its gains are fixed for a photo.
+ */
+export function lensKey(call: LensCall | null): string {
+  return call ? JSON.stringify(call.settings) : '';
 }

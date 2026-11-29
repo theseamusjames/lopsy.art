@@ -96,7 +96,8 @@ describe('parseRawDescription', () => {
       falloff: null,
       corrects: { distortion: true, fringes: false, falloff: false },
     };
-    expect(parseRawDescription(described({ format: 'dng', lens })).lens).toEqual(lens);
+    // A description without a gain map reads as one that says it has none.
+    expect(parseRawDescription(described({ format: 'dng', lens })).lens).toEqual({ ...lens, gainMap: null });
     expect(parseRawDescription(described()).lens).toBeNull();
     expect(parseRawDescription(described({ lens: null })).lens).toBeNull();
     // A malformed lens is none: the photo still opens.

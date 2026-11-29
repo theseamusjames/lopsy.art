@@ -182,7 +182,7 @@ import { UpgradeSlot } from './upgrade-slot';
 import { GpuWork, workSignalFor } from './gpu-work';
 import { FullSizeLoads, type FullSizeNote } from './full-size';
 import { clipWindow, planTiles, tileFits, turnedWindow, unframeRect, type PixelRect, type Tile, type TilePlan, type WindowSize } from './tile-plan';
-import { lensKey, lensSettings, type LensSettings } from './lens';
+import { lensKey, lensSettings, type LensCall } from './lens';
 import { contains, detailTile, magnifiesHeld, ownViewport, visibleRect, type DetailTile, type OwnViewport } from './detail-view';
 import { noteTextureLimit } from './texture-limit';
 import { LOPSY_LAYER_MIME } from './lopsy-layer';
@@ -915,8 +915,8 @@ interface OwnGeometry {
   readonly angle: number;
   /** The crop, in framed pixels: the document. */
   readonly crop: PixelRect;
-  /** The lens pass's settings at this size (lens.ts `lensSettings`); null when the photo takes none. */
-  readonly lens: LensSettings | null;
+  /** The lens pass's settings at this size and the gains beside them (lens.ts `lensSettings`); null when the photo takes none. */
+  readonly lens: LensCall | null;
 }
 
 /** Where a tile's pixels come from: `fill` puts a window of the oriented frame in a layer whose texture is that window. */
@@ -974,6 +974,21 @@ function windowSizeOf(geometry: OwnGeometry): WindowSize | undefined {
     }
     return size;
   };
+}
+
+/**
+ * The lens pass on the layer being transformed: `json` is `lensKey(call)`,
+ * and the gain map's gains go beside it exactly when the settings have a
+ * gain map (the engine refuses gains without one, or the wrong number).
+ */
+function compositeThroughLens(engine: Engine, call: LensCall, json: string, sourceX: number, sourceY: number): void {
+  if (!call.gains) {
+    compositeLayerTransformLens(engine, json, sourceX, sourceY);
+    return;
+  }
+  // Typed here with the gains, which a package built before gain maps does not declare.
+  const withGains: (engine: Engine, json: string, sourceX: number, sourceY: number, gains: Float32Array) => void = compositeLayerTransformLens;
+  withGains(engine, json, sourceX, sourceY, call.gains);
 }
 
 /** The areas' frame for the photo at its own size: its oriented size, framing, straighten and crop there. */
@@ -2084,7 +2099,7 @@ class PhotoEngine implements DevelopEngine {
    * photo's layer holds linear camera RGB only on the RAW path (`raw`); the
    * baked decode, finished bands and every other photo hold encoded values.
    */
-  private layerLensSettings(angle: number): LensSettings | null {
+  private layerLensSettings(angle: number): LensCall | null {
     if (!this.sourceSize) return null;
     return lensSettings({
       lens: this.recipe.lens,
@@ -2182,7 +2197,7 @@ class PhotoEngine implements DevelopEngine {
    * and at 0°, where the lens pass writes exactly the framed rectangle).
    * The kept copy's texel (0, 0) is the framed pixel (0, 0).
    */
-  private resampleThroughLens(angle: number, lens: LensSettings, key: string): void {
+  private resampleThroughLens(angle: number, lens: LensCall, key: string): void {
     if (!this.sourceSize) return;
     const { width, height } = framedSize(this.sourceSize.width, this.sourceSize.height, this.framing.rotate);
     if (this.pristineId && this.isResampled()) duplicateLayerTexture(this.engine, this.pristineId, this.layerId);
@@ -2206,7 +2221,7 @@ class PhotoEngine implements DevelopEngine {
     const target = fits ? bounds : framed;
     try {
       prepareLayerTransformTarget(this.engine, this.layerId, target.x, target.y, target.width, target.height);
-      compositeLayerTransformLens(this.engine, lensKey(lens), 0, 0);
+      compositeThroughLens(this.engine, lens, key, 0, 0);
     } finally {
       dropFloat(this.engine);
     }
@@ -3253,7 +3268,8 @@ class PhotoEngine implements DevelopEngine {
   private async fillTileLayer(layer: string, tile: Tile, geometry: OwnGeometry, source: TileSource, isVisible = true): Promise<PixelRect> {
     const { crop, framing, framed, angle, oriented } = geometry;
     const target: PixelRect = { x: tile.rect.x + crop.x, y: tile.rect.y + crop.y, width: tile.rect.width, height: tile.rect.height };
-    const lensJson = geometry.lens ? lensKey(geometry.lens) : null;
+    const lens = geometry.lens;
+    const lensJson = lens ? lensKey(lens) : null;
     const window = lensJson
       ? clipWindow(lensSourceWindow(lensJson, target.x, target.y, target.width, target.height), framed)
       : turnedWindow(target, angle, framed);
@@ -3275,7 +3291,7 @@ class PhotoEngine implements DevelopEngine {
     try {
       prepareLayerTransformTarget(this.engine, layer, target.x, target.y, target.width, target.height);
       // The lens pass is told where the window is in the framed image; the shift above only places the layer.
-      if (lensJson !== null) compositeLayerTransformLens(this.engine, lensJson, window.x, window.y);
+      if (lens && lensJson !== null) compositeThroughLens(this.engine, lens, lensJson, window.x, window.y);
       else compositeLayerTransformAffine(this.engine, inverseRotation(angle), framed.width / 2 + dx, framed.height / 2 + dy, framed.width / 2, framed.height / 2);
     } finally {
       dropFloat(this.engine);
