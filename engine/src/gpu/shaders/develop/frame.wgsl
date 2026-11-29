@@ -33,6 +33,7 @@ const WOBBLE_SLOW_CELL: f32 = 0.16;
 const WOBBLE_FINE: f32 = 0.0003;
 const WOBBLE_FINE_CELL: f32 = 0.021;
 const EDGE_GRAIN: f32 = 0.0003;
+const GRAIN: f32 = 0.022;
 const GRAIN_CELL: f32 = 0.0012;
 const MOTTLE: f32 = 0.012;
 const MOTTLE_CELL: f32 = 0.22;
@@ -126,8 +127,9 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         let d = sdRoundRect(p, params.u_photo, radius) + film * wander + soft;
         cover = smoothstep1(-soft, soft, d);
         if (cover > 0.0) {
+            let grain = 2.0 * GRAIN * (valueNoise(p, grainCell, params.u_seed + 2u) - 0.5);
             let mottle = 2.0 * MOTTLE * (valueNoise(p, MOTTLE_CELL * short, params.u_seed + 6u) - 0.5);
-            let uneven = film * outer * mottle;
+            let uneven = film * outer * (grain + mottle);
             colour = clamp(colour + uneven, vec3<f32>(0.0), vec3<f32>(1.0));
         }
     }
