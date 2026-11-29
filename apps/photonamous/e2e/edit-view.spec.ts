@@ -529,3 +529,44 @@ test.describe('Working image and keys', () => {
     await expect(page.getByTestId('edit-view')).toHaveCount(0);
   });
 });
+
+test.describe('Edit view on a photo larger than its working image', () => {
+  test('the photo stays where it is when the full size replaces the working image', async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await openHarness(page);
+    await openGeneratedImage(page, 6000, 4000);
+    await waitForReady(page);
+    const view = () =>
+      page.evaluate(() => {
+        const engine = window.__photonamousScreenEngine;
+        if (!engine) throw new Error('no screen engine (a development build is needed)');
+        return { ...engine.view(), isSettled: engine.isSettled(), image: engine.imageSize() };
+      });
+    // Below 50 % the working image stays: zoomed a little and dragged away from the centre.
+    const zoom = page.getByTestId('zoom-readout');
+    await zoom.fill('45');
+    await zoom.press('Enter');
+    const stage = await page.getByTestId('edit-view').locator('canvas').first().boundingBox();
+    if (!stage) throw new Error('no canvas');
+    await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(stage.x + stage.width / 2 - 300, stage.y + stage.height / 2 - 200, { steps: 4 });
+    await page.mouse.up();
+    const panned = await view();
+    expect(panned.isSettled).toBe(false);
+    expect(panned.image?.width ?? 0).toBeLessThan(6000);
+    expect([Math.round(panned.panX), Math.round(panned.panY)]).toEqual([-300, -200]);
+
+    // All the way in: the full size loads and replaces the working image.
+    await zoom.fill('400');
+    await zoom.press('Enter');
+    await expect.poll(async () => (await view()).isSettled, { timeout: 60_000 }).toBe(true);
+    const full = await view();
+    expect(full.image).toEqual({ width: 6000, height: 4000 });
+    await expect(zoom).toHaveValue('400%');
+    // The same part of the photo is at the stage's centre: the pan grew with the zoom about the centre, and was kept.
+    const scale = 400 / 45;
+    expect(Math.abs(full.panX - -300 * scale)).toBeLessThan(2);
+    expect(Math.abs(full.panY - -200 * scale)).toBeLessThan(2);
+  });
+});

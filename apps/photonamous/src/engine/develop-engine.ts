@@ -213,6 +213,8 @@ declare global {
       isSettled: () => boolean;
       /** The held document's size as the Edit view sees it (`imageSize`), whether or not a detail tile is the engine's document. */
       imageSize: () => { width: number; height: number } | null;
+      /** The view: its zoom of the held image and its pan in CSS pixels from the stage's centre. */
+      view: () => View;
       /** The view at `ownZoom` of the photo's own size (1 is 100 %), its centre panned by (panX, panY) CSS pixels. */
       setView: (ownZoom: number, panX: number, panY: number) => void;
       /** The pixel readout's read at a point of the document (`sampleAt`). */
@@ -1091,6 +1093,7 @@ class PhotoEngine implements DevelopEngine {
         textureLimit: () => this.textureLimit,
         isSettled: () => this.isFullResolution() && !this.isLoadingFullResolution() && !this.isLoadingDetail(),
         imageSize: () => this.imageSize(),
+        view: () => this.view,
         setView: (ownZoom, panX, panY) => this.setView({ zoom: ownZoom / (this.pixelScale || 1), panX, panY, isFit: false }),
         sampleAt: (x, y) => this.sampleAt(x, y),
       };
@@ -1685,15 +1688,17 @@ class PhotoEngine implements DevelopEngine {
     this.layerId = layer;
     updateLayer(this.engine, layerDesc(layer, size.width, size.height, true));
     setLayerOrder(this.engine, JSON.stringify([layer]));
-    const wasFit = this.view.isFit;
-    const zoom = this.view.zoom * (previous.width / size.width);
+    // The view as the user left it: applyRecipe lays the larger document out, which fits it to the stage again.
+    const chosen = this.view;
+    const zoom = chosen.zoom * (previous.width / size.width);
     this.sourceSize = size;
     // The new layer is unframed; applyRecipe frames and turns it to the recipe.
     this.framing = { rotate: 0, flipH: false };
     this.forgetSizedState();
     this.applyRecipe();
-    if (wasFit) this.fit();
-    else this.setView({ ...this.view, zoom, isFit: false });
+    // The pan is in CSS pixels from the stage's centre, so with the zoom scaled the same part of the photo stays put.
+    if (chosen.isFit) this.fit();
+    else this.setView({ ...chosen, zoom, isFit: false });
     this.invalidate();
   }
 
