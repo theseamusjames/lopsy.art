@@ -610,6 +610,14 @@ engine's real-file tests (`engine/core/tests/raw_formats.rs`,
 the review recorder take the Leica files from raw.pixls.us (CC0) by
 these names: `Leica-Q2.dng`, `Leica-M10-R-compressed.dng`,
 `Leica-M-Typ240-compressed.dng` and `Leica-M9-8bit-compressed.dng`.
+`LOPSY_DNG_LENS_SAMPLES` names a folder of DNGs whose opcode lists carry
+lens corrections beyond a warp (a radial vignette fix, gain maps): CC0
+files from raw.pixls.us, a drone's and a phone's. The engine's
+`core/tests/dng_lens.rs` (`--release`) and `e2e/edit-lens.spec.ts` take
+every `.dng` in it and know each by what its description says, not by
+name; the Leica Q2 in `LOPSY_DNG_CAMERA_SAMPLES` is their sample with a
+warp for each colour. `dng_lens.rs` also measures the corrected render
+against the picture the camera embedded in the file.
 The Canon and Nikon tests (photos-core's `import/cr2-nef.test.ts`,
 `e2e/import-cr2.spec.ts`, `e2e/import-nef.spec.ts`, the engine's
 `cr2_*`, `cr3_*` and `nef_*` tests) read the raw.pixls.us files (CC0) in

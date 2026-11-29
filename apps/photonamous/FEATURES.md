@@ -452,8 +452,13 @@ the newer version made.
   uncompressed (8 to 16 bits a sample), lossless JPEG, lossy JPEG
   (Adobe's lossy conversions, 8-bit linear tiles) or deflate; one in
   JPEG XL is not read. DNGs written by a camera open the same way
-  (Leica's M, Q and SL bodies), without the lens corrections the file
-  carries. Canon CR2 opens full size, 12- and 14-bit (a dual-pixel
+  (Leica's M, Q and SL bodies, phones, drones), with the lens corrections
+  the file carries applied (see *Lens* in the Edit view): its
+  rectilinear warp for each colour (distortion and colour fringes), its
+  radial vignette correction, and its gain maps (a phone's or a drone's
+  lens shading). A fisheye warp and the newer warp of DNG 1.6 are not
+  applied, nor is the file's list of bad pixels. Fujifilm RAF and Sony
+  ARW do not have their lens corrections applied either. Canon CR2 opens full size, 12- and 14-bit (a dual-pixel
   RAW from its first frame); Nikon NEF opens 12- and 14-bit,
   uncompressed and compressed (lossless and lossy). Neither applies the lens corrections or picture styles the
   camera records. A file the
@@ -590,7 +595,7 @@ the newer version made.
   **Edit in Lopsy** (the paintbrush) sends this version to Lopsy.
 - **Edit panel.** The profile, then a section for each group of
   controls: Straighten, White balance, Tone, Curves, Color, Color by
-  hue, Color Grading, Local contrast, Sharpness & noise and Finish. Each
+  hue, Color Grading, Local contrast, Sharpness & noise, Lens and Finish. Each
   is folded to its heading until it is opened, and one is open at a
   time, as a group's effects are in Lopsy: opening a section folds the
   one that was open. The one open is remembered on this device. A
@@ -599,7 +604,8 @@ the newer version made.
   their defaults. **Reset all** is at the foot.
 - **A section's eye.** Every section but Straighten has an eye at the
   right of its heading. It shows the photo without that section, as its
-  Reset would leave it, and changes nothing in the edit: the history,
+  Reset would leave it (Lens: with the file's corrections off too), and
+  changes nothing in the edit: the history,
   the previews, Export, Done and Edit in Lopsy keep the section. While a
   section is hidden its eye is blue, its controls wait, and the photo
   says which are left out ("Without Tone", "Without Tone and Color",
@@ -757,6 +763,32 @@ the newer version made.
 - **Sharpness & noise**: Sharpen, Radius, Edges only, Noise, Color noise,
   Keep detail. While a slider drags these passes are left out, and they
   come back when it settles.
+- **Lens**: **Use the photo's lens data**, and Distortion, Vignetting
+  and Color fringes.
+  - The switch is on to start with. A RAW photo whose file carries its
+    lens's corrections (a DNG's, see *Loading and working size*) opens
+    with them applied, and the line under the switch says which:
+    distortion, colour fringes, light fall-off. Turning it off shows the
+    photo as the sensor recorded it. A photo whose file carries none has
+    the switch off and unavailable, with "This photo carries no lens
+    data."
+  - The three sliders (−100..100) work on any photo, RAW or not, on top
+    of the file's corrections when those are on. Distortion straightens
+    lines that bow outwards (positive) or inwards (negative), and keeps
+    the frame filled, so a strong setting loses a little at the edges.
+    Vignetting lightens (positive) or darkens the corners. Color fringes
+    moves red and blue apart from the centre outwards, one way or the
+    other, to close the coloured edges a lens leaves near the corners.
+  - The photo keeps its size. The corrections come before everything
+    else: the crop, Straighten and Level, Rotate and Flip, the masks,
+    the histogram, the pickers, previews and exports all see the
+    corrected photo, and Straighten and the corrections are one
+    resampling of the photo, not two. A crop and a mask stay where they
+    were drawn on the frame when a correction changes, so the picture
+    under them moves by as much as the correction does.
+  - The section's eye shows the photo with no lens correction at all,
+    the file's included.
+  - Copy edits has a **Lens** group, copied by default.
 - **Finish**: Vignette, with its Midpoint, Roundness and Feather; and
   Grain, Grain size and Roughness. Grain is the same on every render and
   export of a photo while its three sliders stay where they are; moving
