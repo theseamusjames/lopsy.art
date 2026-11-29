@@ -968,3 +968,20 @@ again taps another tile instead. `hasTouch` alone also makes
 `(hover: none), (pointer: coarse)` match in Chromium, which is how a spec
 reaches a touch-only style; the WebKit fixture here (`e2e/test.ts`) does
 not pass `hasTouch` on, so such a test skips itself outside Chromium.
+
+## Noise on a lattice: test the hash, and keep cells to whole pixels
+
+Two things made Photonamous' grain repeat, and neither shows in a small
+crop or a unit test of one value. First, a hash that mixes its inputs
+almost linearly (`lopsy_core::finish::hash`, a two-word PCG) is 30 to 43 %
+correlated with itself at a handful of offsets a few hundred pixels long,
+whatever the seed: measure a new hash by the autocorrelation of a field of
+it (an FFT over 2048 × 2048; chance is about 0.002) before using it for a
+fine pattern. `cell_hash` / `include/lattice_hash.wgsl` passes. Second,
+value noise whose cells are a fraction of a pixel wide (1.05, 1.75) drifts
+against the pixel grid: a pixel on a lattice point has the hash's full
+contrast and one midway between four has half, so contrast rises and falls
+in a weave whose period is `cell / (cell − 1)` pixels. Dividing by the
+spread of the interpolation weights evens the contrast but leaves a weave
+of sharpness; whole-pixel cells, with a size in between drawn as a mix of
+the two lattices either side, leave none (`finish::grain_octave`).

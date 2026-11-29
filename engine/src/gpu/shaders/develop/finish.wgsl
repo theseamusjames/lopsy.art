@@ -17,6 +17,7 @@ struct Params {
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
 
 //#include region
+//#include lattice_hash
 
 fn smoothstep1(e0: f32, e1: f32, x: f32) -> f32 {
     let t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
@@ -38,32 +39,68 @@ fn vignetteMask(p: vec2<f32>, size: vec2<f32>) -> f32 {
     return smoothstep1(mid - 0.5 * width, mid + 0.5 * width, d);
 }
 
-fn hash(ix: u32, iy: u32, seed: u32) -> f32 {
-    var a = (ix + seed * 747796405u) * 1664525u + 1013904223u;
-    var b = iy * 1664525u + 1013904223u;
-    a = a + b * 1664525u;
-    b = b + a * 1664525u;
-    a = a ^ (a >> 16u);
-    b = b ^ (b >> 16u);
-    a = a + b * 1664525u;
-    a = a ^ (a >> 16u);
-    return f32(a >> 8u) / 16777216.0;
-}
+// lopsy_core::finish::GRAIN_EVEN, LATTICE_SEED_STEP and GRAIN_PREVIEW_GAIN.
+const GRAIN_EVEN: f32 = 26.0 / f32(35.0);
+const LATTICE_SEED_STEP: u32 = 0x632be5abu;
+const GRAIN_PREVIEW_GAIN: f32 = 1.2;
 
-fn valueNoise(p: vec2<f32>, cell: f32, seed: u32) -> f32 {
-    let g = p / cell;
-    let i = floor(g);
-    let fx = smoothstep1(0.0, 1.0, g.x - i.x);
-    let fy = smoothstep1(0.0, 1.0, g.y - i.y);
-    let ix = u32(max(i.x, 0.0));
-    let iy = u32(max(i.y, 0.0));
-    let n00 = hash(ix, iy, seed);
-    let n10 = hash(ix + 1u, iy, seed);
-    let n01 = hash(ix, iy + 1u, seed);
-    let n11 = hash(ix + 1u, iy + 1u, seed);
+// Noise on a lattice of cells `n` pixels wide, as strong at every pixel
+// (lopsy_core::finish::lattice_noise).
+fn latticeNoise(px: u32, py: u32, n: u32, seed: u32) -> f32 {
+    if (n <= 1u) {
+        return GRAIN_EVEN * (lattice_hash_u32(px, py, seed) - 0.5);
+    }
+    let ix = px / n;
+    let iy = py / n;
+    let fx = smoothstep1(0.0, 1.0, (f32(px - ix * n) + 0.5) / f32(n));
+    let fy = smoothstep1(0.0, 1.0, (f32(py - iy * n) + 0.5) / f32(n));
+    let n00 = lattice_hash_u32(ix, iy, seed) - 0.5;
+    let n10 = lattice_hash_u32(ix + 1u, iy, seed) - 0.5;
+    let n01 = lattice_hash_u32(ix, iy + 1u, seed) - 0.5;
+    let n11 = lattice_hash_u32(ix + 1u, iy + 1u, seed) - 0.5;
     let top = n00 + fx * (n10 - n00);
     let bottom = n01 + fx * (n11 - n01);
-    return top + fy * (bottom - top);
+    let spread = (fx * fx + (1.0 - fx) * (1.0 - fx)) * (fy * fy + (1.0 - fy) * (1.0 - fy));
+    return GRAIN_EVEN * (top + fy * (bottom - top)) / sqrt(spread);
+}
+
+// The lower of the two lattices an octave of cell `cell` is mixed from,
+// and the two weights (lopsy_core::finish::lattice_mix).
+fn latticeMix(cell: f32) -> vec3<f32> {
+    let c = max(cell, 1.0);
+    let lower = floor(c);
+    let t = c - lower;
+    let norm = sqrt((1.0 - t) * (1.0 - t) + t * t);
+    return vec3<f32>(lower, (1.0 - t) / norm, t / norm);
+}
+
+fn grainOctave(px: u32, py: u32, cell: f32, seed: u32) -> f32 {
+    let lat = latticeMix(cell);
+    let lower = u32(lat.x);
+    let a = latticeNoise(px, py, lower, seed + lower * LATTICE_SEED_STEP);
+    if (lat.z <= 0.0) {
+        return a;
+    }
+    let b = latticeNoise(px, py, lower + 1u, seed + (lower + 1u) * LATTICE_SEED_STEP);
+    return lat.y * a + lat.z * b;
+}
+
+fn downscaleKeeps(n: u32, scale: f32) -> f32 {
+    if (n <= 1u) {
+        return scale;
+    }
+    let cells = scale * f32(n) * GRAIN_PREVIEW_GAIN;
+    return cells / sqrt(cells * cells + 1.0);
+}
+
+// A working image's octave: the full-size one as a downscale shows it
+// (lopsy_core::finish::working_octave).
+fn workingOctave(px: u32, py: u32, cell: f32, scale: f32, seed: u32) -> f32 {
+    let lat = latticeMix(cell);
+    let lower = u32(lat.x);
+    let a = lat.y * downscaleKeeps(lower, scale);
+    let b = lat.z * downscaleKeeps(lower + 1u, scale);
+    return sqrt(a * a + b * b) * grainOctave(px, py, cell * scale, seed);
 }
 
 @fragment
@@ -91,23 +128,18 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         let scale = params.u_grain.w;
         let cell = 1.0 + 3.0 * params.u_grain.y / 100.0;
         let r = params.u_grain.z / 100.0;
+        let px = u32(max(floor(p.x), 0.0));
+        let py = u32(max(floor(p.y), 0.0));
+        let fineSeed = params.u_seed ^ 0x9E3779B9u;
         var n = 0.0;
         if (scale >= 1.0) {
-            let g = p / scale;
-            let coarse = valueNoise(g, cell, params.u_seed);
-            let fine = valueNoise(g, 0.5 * cell, params.u_seed ^ 0x9E3779B9u);
-            n = coarse + r * (fine - coarse) - 0.5;
+            let coarse = grainOctave(px, py, cell, params.u_seed);
+            let fine = grainOctave(px, py, 0.5 * cell, fineSeed);
+            n = coarse + r * (fine - coarse);
         } else {
-            // A working image: the full-size grain as a downscale shows it
-            // (lopsy_core::finish::working_octave).
-            let coarseCell = cell * scale;
-            let fineCell = 0.5 * cell * scale;
-            let coarse = valueNoise(p, max(coarseCell, 1.0), params.u_seed) - 0.5;
-            let fine = valueNoise(p, max(fineCell, 1.0), params.u_seed ^ 0x9E3779B9u) - 0.5;
-            // GRAIN_PREVIEW_GAIN in lopsy_core::finish.
-            let coarseAmp = min(1.6 * max(cell, 1.0) * scale, 1.0);
-            let fineAmp = min(1.6 * max(0.5 * cell, 1.0) * scale, 1.0);
-            n = (1.0 - r) * coarseAmp * coarse + r * fineAmp * fine;
+            let coarse = workingOctave(px, py, cell, scale, params.u_seed);
+            let fine = workingOctave(px, py, 0.5 * cell, scale, fineSeed);
+            n = (1.0 - r) * coarse + r * fine;
         }
         c = c + vec3<f32>(0.24 * grain / 100.0 * mid * n);
     }

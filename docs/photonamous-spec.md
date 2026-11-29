@@ -1703,8 +1703,7 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
   Undo), because undoing a delete must also take the files out of the
   trash; library history covers marks, keywords, albums and versions.
 - **DNG files load at full size** in the Edit view; RAF, JPEG, PNG and
-  WebP edit on the working image. Grain previewed on the working image
-  looks a little stronger than in a full-size export.
+  WebP edit on the working image.
 
 ### Not built
 
