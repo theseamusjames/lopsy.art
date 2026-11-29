@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_VIGNETTE_FEATHER, DEFAULT_VIGNETTE_SIZE } from '@lopsy/photos-core/library/recipe';
-import { finishKey, finishValues, GRAIN_REFERENCE_EDGE, grainScale, grainSeed } from './finish-controls';
+import { finishKey, finishValues, GRAIN_REFERENCE_EDGE, grainPattern, grainScale, grainSeed } from './finish-controls';
 
 describe('finish controls', () => {
   it('seeds grain from the asset ID, the same every time and exact in a float32', () => {
@@ -37,7 +37,7 @@ describe('finish controls', () => {
           1,
         ) ?? [],
       ),
-    ).toEqual([-20, 70, -40, 10, 35, 60, 80, 123, 1]);
+    ).toEqual([-20, 70, -40, 10, 35, 60, 80, grainPattern(123, { amount: 35, size: 60, roughness: 80 }), 1]);
   });
 
   it('sizes grain on a reference frame, by the photo\'s longer side at full size', () => {
@@ -54,6 +54,27 @@ describe('finish controls', () => {
     expect(grainScale(0.5, full) / 3000).toBeCloseTo(grainScale(1, full) / 6000, 12);
     // Before a photo's size is known, the scale it is drawn at.
     expect(grainScale(0.5, null)).toBe(0.5);
+  });
+
+  it('draws another pattern when any grain slider moves, and the same one for the same settings', () => {
+    const grain = { amount: 40, size: 25, roughness: 50 };
+    const pattern = grainPattern(7, grain);
+    expect(grainPattern(7, { ...grain })).toBe(pattern);
+    expect(Float32Array.from([pattern])[0]).toBe(pattern);
+    const others = [
+      grainPattern(7, { ...grain, amount: 41 }),
+      grainPattern(7, { ...grain, size: 26 }),
+      grainPattern(7, { ...grain, roughness: 51 }),
+      grainPattern(8, grain),
+      // A typed value between two whole ones is its own setting.
+      grainPattern(7, { ...grain, amount: 40.5 }),
+    ];
+    expect(new Set([pattern, ...others]).size).toBe(others.length + 1);
+    // Back to the first setting, back to the first pattern.
+    expect(grainPattern(7, { ...grain, amount: 41 - 1 })).toBe(pattern);
+    // Many settings, few collisions: 200 neighbouring ones are all different.
+    const many = new Set(Array.from({ length: 200 }, (_, i) => grainPattern(7, { amount: i, size: 25, roughness: 50 })));
+    expect(many.size).toBe(200);
   });
 
   it('changes key with the working size', () => {
