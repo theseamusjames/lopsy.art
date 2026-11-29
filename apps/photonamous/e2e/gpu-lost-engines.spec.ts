@@ -1,6 +1,7 @@
 import { expect, test, type Page } from './test';
 import { generatedJpeg, importFiles, tiles } from './library';
 import { suiteRenderer } from './gpu-args';
+import { chooseExportDestination, startExport } from './export-dialog';
 
 /**
  * The export renderer has an engine of its own beside the Edit view's
@@ -30,9 +31,9 @@ async function openInEdit(page: Page, lost: string[]): Promise<void> {
 async function exportOne(page: Page): Promise<void> {
   await page.getByRole('banner').getByRole('button', { name: /^Export 1/ }).click();
   await page.getByRole('radio', { name: /^JPEG/ }).check();
-  await page.getByRole('radio', { name: 'Download to this computer' }).check();
+  await chooseExportDestination(page, 'download');
   const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await startExport(page);
   await (await download).delete();
   await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
 }
@@ -85,7 +86,7 @@ test('an export whose GPU is lost while its read is out ends, and the next expor
   await page.getByRole('button', { name: /^Export 1/ }).click();
   await page.getByRole('radio', { name: /^PNG/ }).check();
   await page.getByRole('radio', { name: '16-bit', exact: true }).check();
-  await page.getByRole('radio', { name: 'Download to this computer' }).check();
+  await chooseExportDestination(page, 'download');
   const settled = page.waitForEvent('download', { timeout: 60_000 }).then(
     async (download) => {
       await download.delete();
@@ -93,7 +94,7 @@ test('an export whose GPU is lost while its read is out ends, and the next expor
     },
     () => 'no download',
   );
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await startExport(page);
   // Lose the export engine's device the moment one of its reads is out.
   const wasLost = await page.evaluate(
     () =>
@@ -123,8 +124,8 @@ test('an export whose GPU is lost while its read is out ends, and the next expor
   await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: /^Export 1/ }).click();
   await page.getByRole('radio', { name: /^JPEG/ }).check();
-  await page.getByRole('radio', { name: 'Download to this computer' }).check();
+  await chooseExportDestination(page, 'download');
   const next = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await startExport(page);
   await (await next).delete();
 });

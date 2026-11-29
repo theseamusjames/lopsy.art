@@ -1,6 +1,7 @@
 import { expect, test } from './test';
 import { raiseExposure, waitForReady } from './harness';
 import { generatedJpeg, importFiles, tiles } from './library';
+import { exportTab, startExport } from './export-dialog';
 
 /**
  * The library in "This browser" storage (OPFS + IndexedDB), end to end:
@@ -57,9 +58,10 @@ test('This browser: import, rate, edit, reload, delete', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.getByRole('combobox', { name: 'Export preset' })).toHaveValue(/.+/);
   await expect(page.getByRole('combobox', { name: 'Export preset' }).locator('option', { hasText: 'My web' })).toHaveCount(1);
+  await exportTab(page, 'Save to');
   await page.getByRole('textbox', { name: 'Folder name' }).fill('E2E');
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await expect(page.getByText('Exported 1 photo.')).toBeVisible({ timeout: 120_000 });
+  await startExport(page);
+  await expect(page.getByText(/^Exported 1 photo\b/)).toBeVisible({ timeout: 120_000 });
   await page.getByRole('button', { name: 'Done' }).click();
   const exported = await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();

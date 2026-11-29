@@ -79,6 +79,18 @@ pub fn clear_export_assembly(engine: &mut Engine) {
     lopsy_engine::commands::develop::clear_export_assembly(&mut engine.inner)
 }
 
+/// `commands::develop::set_export_frame`.
+#[wasm_bindgen(js_name = "setExportFrame")]
+pub fn set_export_frame(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
+    lopsy_engine::commands::develop::set_export_frame(&mut engine.inner, values).map_err(|e| JsError::new(&e))
+}
+
+/// `commands::develop::clear_export_frame`.
+#[wasm_bindgen(js_name = "clearExportFrame")]
+pub fn clear_export_frame(engine: &mut Engine) {
+    lopsy_engine::commands::develop::clear_export_frame(&mut engine.inner)
+}
+
 /// Turn the develop working space on (`on`) or off. On, the image is held
 /// as unclamped linear Rec. 2020 float from the RAW step (after
 /// `setRawDevelop`) or, for a photo that is not RAW, from an input step that

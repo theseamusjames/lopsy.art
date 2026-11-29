@@ -1,0 +1,95 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The browser's colour well, sized as the other controls. */
+.picker {
+  width: 36px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--ph-control-edge);
+  border-radius: var(--radius-sm);
+  background: var(--color-input-bg);
+  cursor: pointer;
+}
+
+.text {
+  width: 84px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--ph-control-edge);
+  border-radius: var(--radius-sm);
+  background: var(--color-input-bg);
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.text[aria-invalid='true'] {
+  border-color: var(--ph-error-text);
+}
+
+.swatch {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--ph-control-edge);
+  border-radius: var(--radius-round);
+  background: var(--swatch);
+  cursor: pointer;
+}
+
+/* The colour in use: a dot in its middle, light on dark and dark on light. */
+.swatch[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: var(--radius-round);
+  background: #ffffff;
+  mix-blend-mode: difference;
+}
+
+.picker:focus-visible,
+.text:focus-visible,
+.swatch:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 2px;
+}
+
+.picker:disabled,
+.swatch:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.problem {
+  color: var(--ph-error-text);
+  font-size: var(--font-size-sm);
+}
+
+@media (forced-colors: active) {
+  .swatch {
+    forced-color-adjust: none;
+  }
+
+  .swatch[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}

@@ -6,7 +6,7 @@
 import type { Asset, AssetId, LibrarySession, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { ImportJob, ImportOptions } from '@lopsy/photos-core/import/types';
 import type { FileId, StorageAdapter, StorageQuota } from '@lopsy/photos-core/storage/types';
-import { isHdrFormat, type ExportProgress as CoreProgress, type ExportResult } from '@lopsy/photos-core/export/types';
+import { isHdrFormat, type ExportProgress as CoreProgress, type ExportResult, type ExportSettings } from '@lopsy/photos-core/export/types';
 import { openLibrary } from '@lopsy/photos-core/library/session';
 import { IndexedDbLocalStore } from '@lopsy/photos-core/library/local-store';
 import { openBrowserStorage, openPickedFolder } from '@lopsy/photos-core/storage/local-folder-adapter';
@@ -54,7 +54,7 @@ import {
   type StorageChoice,
 } from '../backend';
 import { getExportRenderer, setExportRendererFactory } from '../export-renderer-registry';
-import { createEngineExportRenderer, type EngineRenderer } from '../../engine/export-renderer';
+import { createEngineExportRenderer, type EngineRenderer, type ExportPreview } from '../../engine/export-renderer';
 import { PreviewRefresher } from '../preview-refresh';
 import { useUi } from '../store';
 import {
@@ -67,7 +67,7 @@ import {
   uploadSessionStoreName,
 } from './connection-memory';
 import { ensureReadWrite, loadFolderHandle, pickFolder, saveFolderHandle } from './folder-handle-store';
-import { filesToDownload, fromCoreProgress, toExportDestination, toExportSelection, toExportSettings } from './export-mapping';
+import { CANCELLED, filesToDownload, fromCoreProgress, toExportDestination, toExportSelection, toExportSettings } from './export-mapping';
 import { getPreviewSource, setPreviewSource } from './preview-source';
 import { storeEditPreviews } from './edit-previews';
 import { guardSession, unguarded } from '../guard-session';
@@ -148,9 +148,16 @@ function today(): string {
   return `Export ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** Hands a finished download export to the browser. */
-function downloadResult(result: ExportResult, zip: boolean): void {
-  for (const file of filesToDownload(result, zip)) downloadBlob(file.blob, file.name);
+/** How long apart separate files are handed to the browser: one after another at once, and browsers drop some. */
+const DOWNLOAD_GAP_MS = 200;
+
+/** Hands a finished download export to the browser: the zip, or each file a moment after the last. */
+async function downloadResult(result: ExportResult, zip: boolean): Promise<void> {
+  const files = filesToDownload(result, zip);
+  for (const [index, file] of files.entries()) {
+    if (index > 0) await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP_MS));
+    downloadBlob(file.blob, file.name);
+  }
 }
 
 /** The gate a job waits on for sign-in, where the storage has one. */
@@ -582,13 +589,21 @@ export class RealBackend implements PhotosBackend {
     return untrashAssets(session, assetIds);
   }
 
+  async renderExportPreview(session: LibrarySession, versionId: VersionId, settings: ExportSettings, maxLongEdge: number, signal: AbortSignal): Promise<ExportPreview> {
+    const view = session.getView();
+    const version = view.versions.get(versionId);
+    const asset = version ? view.assets.get(version.assetId) : undefined;
+    if (!version || !asset) throw new Error('Photo not in the library');
+    return this.getEngineRenderer().renderExportPreview(asset, version, settings, maxLongEdge, signal);
+  }
+
   exportVersions(session: LibrarySession, request: ExportRequest): ExportJob {
     const selection = toExportSelection(session.getView(), request.versionIds);
     const listeners = new Set<() => void>();
     let core: { getProgress(): CoreProgress; cancel(): void } | null = null;
     let cancelled = false;
     let lastCore: CoreProgress | null = null;
-    let snapshot: ExportProgress = { total: selection.length, done: 0, failures: [], finished: false };
+    let snapshot: ExportProgress = { total: selection.length, done: 0, failures: [], stopped: 0, finished: false };
     const notify = () => {
       for (const l of listeners) l();
     };
@@ -602,25 +617,36 @@ export class RealBackend implements PhotosBackend {
       notify();
     };
     const fail = (message: string): ExportProgress => {
+      // Nothing was made: a file chosen for the zip is not left behind.
+      void request.zipTarget?.discard();
       snapshot = {
         total: selection.length,
         done: selection.length,
         failures: selection.map((s) => ({ versionId: s.versionId, error: message })),
+        stopped: 0,
         finished: true,
       };
+      notify();
+      return snapshot;
+    };
+    /** Stopped before anything was made. */
+    const stoppedAtOnce = (): ExportProgress => {
+      void request.zipTarget?.discard();
+      snapshot = { total: selection.length, done: 0, failures: [], stopped: selection.length, finished: true };
       notify();
       return snapshot;
     };
 
     const finished: Promise<ExportProgress> = getExportRenderer().then(
       async (renderer) => {
-        if (cancelled) return fail('Cancelled');
+        if (cancelled) return stoppedAtOnce();
         const job = startExport(selection, {
           session: unguarded(session),
           renderer,
           settings: toExportSettings(request),
           destination: toExportDestination(request, today()),
           ...signInOf(this.extras.get(session)?.tokenSource),
+          ...(request.zipTarget ? { zipSink: request.zipTarget.sink } : {}),
         });
         core = job;
         const unsubscribe = job.subscribe(refresh);
@@ -628,18 +654,26 @@ export class RealBackend implements PhotosBackend {
         const result = await job.finished;
         unsubscribe();
         // An HDR file of a large photo can run out of memory; say so where it is seen, not only in the dialog.
-        const hdrFailure = isHdrFormat(request.format) ? result.items.find((item) => item.state === 'failed' && item.error !== 'Cancelled') : undefined;
+        const hdrFailure = isHdrFormat(request.format) ? result.items.find((item) => item.state === 'failed' && item.error !== CANCELLED) : undefined;
         if (hdrFailure?.error) showErrorToast(hdrFailure.error);
         lastCore = null;
         core = { getProgress: () => result, cancel: () => {} };
         refresh();
-        if (request.destination === 'download') downloadResult(result, request.extras?.zip ?? true);
-        if (request.destination === 'library' && result.folderId !== null) {
+        if (request.zipTarget) {
+          // The zip written as the photos were made: kept when it holds something, else no file is left.
+          const target = request.zipTarget;
+          await (result.zipEntries > 0 ? target.close() : target.discard()).catch((error: unknown) => {
+            showErrorToast(`The zip could not be finished: ${messageOf(error)}`);
+          });
+        }
+        // The files, or the zip built here; nothing when the zip went to a chosen file, and nothing of a stopped export.
+        if (request.destination !== 'library' && !cancelled) await downloadResult(result, request.extras?.zip ?? true);
+        if (request.destination !== 'download' && result.folderId !== null) {
           const folderId = result.folderId;
           const webLink = session.adapter.webLink ? await session.adapter.webLink(folderId).catch(() => null) : null;
           snapshot = { ...snapshot, folder: { id: folderId, name: request.name, webLink } };
           notify();
-          if (webLink !== null) {
+          if (webLink !== null && !cancelled) {
             const where = session.adapter.kind === 'google-drive' ? 'Drive' : 'storage';
             // After the Export dialog, which is still open and says the export is done: a toast now would sit on its Done button.
             afterDialog('export', () =>

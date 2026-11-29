@@ -105,7 +105,7 @@ export function SyncPanel() {
           {exportProgress && (
             <p className={styles.muted}>
               Export: {exportProgress.done} of {exportProgress.total}
-              {exportProgress.finished ? ' (finished)' : ''}
+              {exportProgress.finished ? (exportProgress.stopped > 0 ? ' (stopped)' : ' (finished)') : ''}
             </p>
           )}
           {exportProgress?.finished && exportProgress.folder && (

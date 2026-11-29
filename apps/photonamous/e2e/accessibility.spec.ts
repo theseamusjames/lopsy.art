@@ -3,6 +3,7 @@ import { expect, test, type Page } from './test';
 import { axeViolations } from './axe';
 import { generatedJpeg, importStrip, tiles, toast } from './library';
 import { newMask } from './masks';
+import { exportTab } from './export-dialog';
 
 /**
  * Accessibility (WCAG 2.2 AA): axe-core's rules run on every view of the
@@ -145,9 +146,58 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
   await step(page, 'export dialog, HDR PNG', async () => {
     await page.getByRole('radio', { name: 'HDR PNG (16-bit, PQ)' }).check();
+    await exportTab(page, 'Size');
     await page.getByRole('combobox', { name: 'Size' }).selectOption('long');
     await expect(page.getByText('HDR files are never enlarged: a photo smaller than this stays as it is.')).toBeVisible({ timeout: 15_000 });
   });
+  // The other tabs. Size, with a fixed size: the shapes, the numbers with their units, the colour as picker, text and buttons.
+  await step(page, 'export dialog, a fixed size', async () => {
+    await exportTab(page, 'File');
+    await page.getByRole('radio', { name: /^PNG/ }).check();
+    await page.getByRole('combobox', { name: 'Colours' }).selectOption('srgb');
+    await exportTab(page, 'Size');
+    await page.getByRole('combobox', { name: 'Size' }).selectOption('fixed');
+    await expect(page.getByText('At this size the PNG is written in 8 bits', { exact: false })).toBeVisible({ timeout: 15_000 });
+  });
+  await step(page, 'export dialog, a number out of range', async () => {
+    await page.getByRole('spinbutton', { name: 'Height (px)' }).fill('3');
+    await expect(page.getByRole('spinbutton', { name: 'Height (px)' })).toHaveAttribute('aria-invalid', 'true');
+  });
+  await step(page, 'export dialog, a border and a film edge', async () => {
+    await page.getByRole('spinbutton', { name: 'Height (px)' }).fill('1350');
+    await exportTab(page, 'Border');
+    await page.getByRole('checkbox', { name: 'Add a border' }).check();
+    await page.getByRole('spinbutton', { name: 'Outer corner radius' }).fill('3');
+    await page.getByRole('checkbox', { name: /^Film edge/ }).check();
+  });
+  await step(page, 'export dialog, details', async () => {
+    await exportTab(page, 'Details');
+    await expect(page.getByRole('checkbox', { name: 'Remove location' })).toBeVisible({ timeout: 15_000 });
+  });
+  await step(page, 'export dialog, save to', async () => {
+    await exportTab(page, 'Save to');
+    await expect(page.getByRole('textbox', { name: 'File names' })).toBeVisible({ timeout: 15_000 });
+  });
+  // Choices that cannot be exported (a border too wide for the fixed size): said in the tab that fixes them, which is marked, and by the button.
+  await step(page, 'export dialog, choices that cannot be exported', async () => {
+    await exportTab(page, 'Border');
+    await page.getByRole('combobox', { name: 'Measured in' }).selectOption('px');
+    await page.getByRole('spinbutton', { name: 'Border width (px)' }).fill('600');
+    await exportTab(page, 'File');
+    await expect(page.getByRole('tab', { name: /Border.*cannot be exported yet/ })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /^Can’t export yet: see Border/ })).toBeVisible();
+  });
+  await step(page, 'export dialog, the reason it cannot be exported', async () => {
+    await page.getByRole('button', { name: /^Can’t export yet: see Border/ }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'The border leaves no room' })).toBeFocused({ timeout: 15_000 });
+  });
+  // Where the export goes: the menu beside the button that starts it.
+  await step(page, 'export dialog, where it goes', async () => {
+    await page.getByRole('spinbutton', { name: 'Border width (px)' }).fill('20');
+    await page.getByRole('dialog').getByRole('button', { name: 'Where the export goes' }).click();
+    await expect(page.getByRole('menu', { name: 'Where the export goes' })).toBeVisible({ timeout: 15_000 });
+  });
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
   await step(page, 'new version dialog', async () => {

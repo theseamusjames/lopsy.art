@@ -262,6 +262,19 @@ export function appliedCropSize(rect: Rect | null, angleDeg: number, width: numb
 }
 
 /**
+ * The size in pixels of an oriented `width`×`height` photo once a recipe's
+ * framing is applied (its quarter turns, straighten and crop): what the
+ * engine's document is at the photo's own size, worked out without it.
+ */
+export function editedSize(width: number, height: number, framing: FramingLike & { readonly angle?: number; readonly crop: Rect | null }): { width: number; height: number } {
+  const isTurned = framing.rotate === 90 || framing.rotate === 270;
+  const framed = isTurned ? { width: height, height: width } : { width, height };
+  const rect = framing.crop ? toFramed(framing.crop, framing) : null;
+  const angle = typeof framing.angle === 'number' && Number.isFinite(framing.angle) ? Math.max(-45, Math.min(45, framing.angle)) : 0;
+  return appliedCropSize(rect, angle, framed.width, framed.height);
+}
+
+/**
  * The inverse of a turn by `angleDeg` (clockwise on screen, y down), as the
  * column-major 3×3 `compositeLayerTransformAffine` takes.
  */

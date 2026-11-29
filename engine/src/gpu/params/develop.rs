@@ -242,3 +242,17 @@ uniforms! {
         pub region: [f32; 4],
     }
 }
+
+uniforms! {
+    /// `develop/frame.wgsl`
+    pub struct FrameParams {
+        pub canvas: [f32; 2],
+        pub photo: [f32; 4],
+        pub border: [f32; 4],
+        pub shape: [f32; 4],
+        pub background: [f32; 4],
+        pub border_color: [f32; 4],
+        pub seed: u32,
+        pub mode: i32,
+    }
+}

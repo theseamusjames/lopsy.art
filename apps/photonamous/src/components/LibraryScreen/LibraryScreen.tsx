@@ -118,11 +118,11 @@ export function LibraryScreen() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Leaving while photos are still uploading would lose them.
+  // Leaving while photos are still uploading would lose them, and an export under way would stop part made.
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
-      const job = useUi.getState().importJob;
-      if (job && !job.getProgress().finished) e.preventDefault();
+      const { importJob, exportJob } = useUi.getState();
+      if ((importJob && !importJob.getProgress().finished) || (exportJob && !exportJob.getProgress().finished)) e.preventDefault();
     };
     window.addEventListener('beforeunload', onUnload);
     return () => window.removeEventListener('beforeunload', onUnload);

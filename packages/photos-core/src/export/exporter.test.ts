@@ -9,6 +9,7 @@ import { startExport } from './exporter';
 import type { ExportContext, ExportSelection } from './exporter';
 import { browserJpeg } from './test-support/fixtures';
 import type { ExportRenderer } from './types';
+import { blobPartsSink } from './zip';
 
 const facts = (name: string, sha: string): NewAsset => ({
   kind: 'original',
@@ -66,6 +67,30 @@ async function setup(names = ['DSCF0001.RAF', 'DSCF0002.RAF', 'DSCF0003.RAF']) {
     ...extra,
   });
   return { adapter, session, selection, exportsId: exports.id, ctx };
+}
+
+/** Where a zip's end record starts, or -1 when it has none. */
+function findEnd(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = bytes.length - 22; at >= 0; at--) if (view.getUint32(at, true) === 0x06054b50) return at;
+  return -1;
+}
+
+/** The names in a zip's central directory, in order. */
+async function zipNames(blob: Blob): Promise<string[]> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  const end = findEnd(bytes);
+  if (end < 0) throw new Error('not a zip');
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  const names: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const nameLength = view.getUint16(at + 28, true);
+    names.push(new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength)));
+    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return names;
 }
 
 describe('startExport', () => {
@@ -137,6 +162,90 @@ describe('startExport', () => {
     expect(result.zip).toBeNull();
   });
 
+  it('both: each file goes to the library folder and into the download', async () => {
+    const { adapter, selection, ctx } = await setup(['A.RAF', 'B.RAF']);
+    const result = await startExport(selection, ctx({ destination: { kind: 'both', folderName: 'Out', zipName: 'Mine.zip' } })).finished;
+    expect(result.items.map((i) => [i.state, i.fileName])).toEqual([
+      ['done', 'A.jpg'],
+      ['done', 'B.jpg'],
+    ]);
+    const stored = await adapter.listChildren(result.folderId ?? '');
+    expect(stored.map((f) => f.name).sort()).toEqual(['A.jpg', 'B.jpg']);
+    expect(result.items.every((i) => i.fileId !== null)).toBe(true);
+    expect(result.files.map((f) => f.name)).toEqual(['A.jpg', 'B.jpg']);
+    expect(result.zip?.name).toBe('Mine.zip');
+    expect(await zipNames(result.zip?.blob ?? new Blob())).toEqual(['A.jpg', 'B.jpg']);
+
+    const one = await setup(['ONE.RAF']);
+    const single = await startExport(one.selection, one.ctx({ destination: { kind: 'both', folderName: 'Out' } })).finished;
+    expect(single.files.map((f) => f.name)).toEqual(['ONE.jpg']);
+    expect(single.zip).toBeNull();
+    expect(single.items[0]?.fileId).not.toBeNull();
+  });
+
+  it('several downloads without a zip are handed back as files', async () => {
+    const { selection, ctx } = await setup(['A.RAF', 'B.RAF']);
+    const result = await startExport(selection, ctx({ settings: { zip: false } })).finished;
+    expect(result.files.map((f) => f.name)).toEqual(['A.jpg', 'B.jpg']);
+    expect(result.zip).toBeNull();
+    expect(result.zipEntries).toBe(0);
+  });
+
+  it('writes a zip to its sink file by file, as each is rendered, and keeps none of them', async () => {
+    const { selection, ctx } = await setup();
+    const { sink, toBlob } = blobPartsSink();
+    const seen: string[] = [];
+    const watched: ExportContext['zipSink'] = {
+      async write(part) {
+        seen.push(`${job.getProgress().items.filter((i) => i.state === 'done').length} done`);
+        await sink.write(part);
+      },
+    };
+    const job = startExport(selection, ctx({ zipSink: watched, destination: { kind: 'download', zipName: 'x.zip' } }));
+    const result = await job.finished;
+    expect(result.zipEntries).toBe(3);
+    expect(result.zip).toBeNull();
+    expect(result.files).toEqual([]);
+    // A header and its file before each photo is marked done, then the directory once all three are.
+    expect(seen).toEqual(['0 done', '0 done', '1 done', '1 done', '2 done', '2 done', '3 done']);
+    expect(await zipNames(toBlob())).toEqual(['DSCF0001.jpg', 'DSCF0002.jpg', 'DSCF0003.jpg']);
+  });
+
+  it('a zip with a failed photo holds the others; one with nothing in it is not finished', async () => {
+    const { selection, ctx } = await setup();
+    const some = blobPartsSink();
+    const partial = await startExport(selection, ctx({ zipSink: some.sink, renderer: renderer({ failFor: 'DSCF0002.RAF' }) })).finished;
+    expect(partial.zipEntries).toBe(2);
+    expect(await zipNames(some.toBlob())).toEqual(['DSCF0001.jpg', 'DSCF0003.jpg']);
+
+    const none = blobPartsSink();
+    const all = { ...renderer(), render: () => Promise.reject(new Error('GPU lost')) };
+    const empty = await startExport(selection, ctx({ zipSink: none.sink, renderer: all })).finished;
+    expect(empty.zipEntries).toBe(0);
+    expect(none.toBlob().size).toBe(0);
+  });
+
+  it('a cancelled zip is not finished', async () => {
+    const { selection, ctx } = await setup();
+    const { sink, toBlob } = blobPartsSink();
+    let rendered = 0;
+    const r = renderer();
+    const stopping: ExportRenderer = {
+      async render(asset, version, settings, signal) {
+        if (rendered++ === 1) job.cancel();
+        return r.render(asset, version, settings, signal);
+      },
+    };
+    const job = startExport(selection, ctx({ zipSink: sink, renderer: stopping }));
+    const result = await job.finished;
+    expect(result.zipEntries).toBe(0);
+    expect(result.items.map((i) => i.state)).toEqual(['done', 'failed', 'failed']);
+    // The first file's header and bytes are there; no directory was written after them.
+    const bytes = new Uint8Array(await toBlob().arrayBuffer());
+    expect(new DataView(bytes.buffer).getUint32(0, true)).toBe(0x04034b50);
+    expect(findEnd(bytes)).toBe(-1);
+  });
+
   it('fails single items (render failure, missing version, storage error) and goes on', async () => {
     const { adapter, selection, ctx } = await setup();
     const bad = [...selection, { assetId: selection[0]?.assetId ?? '', versionId: 'nope' }];
@@ -168,6 +277,27 @@ describe('startExport', () => {
     };
     await startExport(selection, ctx({ renderer: slow })).finished;
     expect(max).toBe(1);
+  });
+
+  it('a photo whose file was saved as the export was cancelled is exported: the count matches the folder', async () => {
+    const { adapter, selection, ctx } = await setup();
+    const create = adapter.createFile.bind(adapter);
+    let job: ReturnType<typeof startExport> | null = null;
+    // The cancel lands the moment the first file is in storage.
+    adapter.createFile = async (...args: Parameters<typeof create>) => {
+      const file = await create(...args);
+      job?.cancel();
+      return file;
+    };
+    job = startExport(selection, ctx({ destination: { kind: 'library', folderName: 'Out' } }));
+    const result = await job.finished;
+    expect(result.items.map((i) => [i.state, i.error])).toEqual([
+      ['done', null],
+      ['failed', 'Cancelled'],
+      ['failed', 'Cancelled'],
+    ]);
+    const saved = await adapter.listChildren(result.folderId ?? '');
+    expect(saved.map((f) => f.name)).toEqual([result.items[0]?.fileName]);
   });
 
   it('cancels: the render in flight aborts and queued items stop', async () => {

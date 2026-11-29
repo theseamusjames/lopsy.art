@@ -5,10 +5,11 @@
  * a row is decoded once) and released after a short idle.
  */
 
-import { colorSpacesFor, isAlwaysFullSize, isHdrFormat, type ExportRenderer, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { colorSpacesFor, exportSettingsProblem, isAlwaysFullSize, isHdrFormat, type ExportRenderer, type ExportSettings } from '@lopsy/photos-core/export/types';
 import type { Asset, ImageFormat, Version } from '@lopsy/photos-core/library/types';
 import type { DevelopEngine } from './develop-engine';
 import { buildExportExif } from '@lopsy/photos-core/export/exif-writer';
+import { frameLayout, isFramed, scaleFrameLayout, type FrameLayout } from '@lopsy/photos-core/export/frame';
 import { extrasOf, outputSize } from '../library/export-size';
 import { developSource } from '../library/develop-source';
 import { grainSeed } from './finish-controls';
@@ -73,6 +74,28 @@ function checkSignal(signal: AbortSignal): void {
   if (signal.aborted) throw new ExportAbortedError();
 }
 
+/** What the Export dialog shows of one photo with the settings chosen (`EngineRenderer.renderExportPreview`). */
+export interface ExportPreview {
+  /** A JPEG of the file as it would be made, its long edge at most the size asked for. */
+  readonly blob: Blob;
+  /** The size of the file the export would write. */
+  readonly width: number;
+  readonly height: number;
+  /** Where the photo lies in that file; the whole of it when there is no frame. */
+  readonly photo: { readonly width: number; readonly height: number };
+  /** Whether the file has a frame (a fixed size or a border). */
+  readonly isFramed: boolean;
+  /**
+   * Set when the photo is larger than this device's graphics can edit and
+   * the export is made from the largest size they can: that size's long
+   * edge. A framed export is never made a part at a time.
+   */
+  readonly reducedFrom: { readonly own: Size; readonly held: Size } | null;
+}
+
+/** A sentence for an export that cannot be previewed, or made, as asked. */
+export class ExportSettingsError extends Error {}
+
 /** The version's previews at the grid's and Single view's sizes (photos-core PREVIEW_SIZES). */
 export interface RenderedPreviews {
   readonly thumb: Blob;
@@ -85,9 +108,19 @@ export interface EngineRenderer extends ExportRenderer {
    * exports, after any export queued before it (one render at a time).
    */
   renderPreviews(asset: Asset, version: Version, signal: AbortSignal): Promise<RenderedPreviews>;
+  /**
+   * What an export of the version with `settings` would look like: the
+   * photo in its frame, drawn by the same engine and shader as the export,
+   * from the working image, with its long edge at most `maxLongEdge`. It
+   * shows the picture and its frame, in sRGB; not the file type's
+   * compression, colour space or HDR.
+   */
+  renderExportPreview(asset: Asset, version: Version, settings: ExportSettings, maxLongEdge: number, signal: AbortSignal): Promise<ExportPreview>;
   dispose(): void;
 }
 
+/** The JPEG quality of the Export dialog's preview. */
+const PREVIEW_QUALITY = 0.9;
 const THUMB_LONG_EDGE = 512;
 const SCREEN_LONG_EDGE = 2048;
 
@@ -151,7 +184,100 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     return e;
   };
 
+  /**
+   * The frame of a photo whose full-size document is `base`, as the
+   * settings ask: the layout, and the size the photo is rendered at in it.
+   * An HDR file is never enlarged, and a TIFF is always the photo's size.
+   */
+  const layoutFor = (base: Size, settings: ExportSettings): FrameLayout => {
+    const extras = extrasOf(settings);
+    const fullSize = isAlwaysFullSize(settings.format);
+    const layout = frameLayout(base, {
+      frame: settings.frame,
+      size: fullSize ? { mode: 'original' } : extras.size,
+      allowEnlarge: extras.allowEnlarge && !isHdrFormat(settings.format) && !fullSize,
+    });
+    if (!layout) throw new ExportSettingsError(exportSettingsProblem(settings) ?? 'The border or fixed size cannot be made with these settings.');
+    return layout;
+  };
+
+  /** A framed export: the photo at the size of its rectangle, the engine drawing the frame round it. Never in tiles. */
+  const renderFramed = async (asset: Asset, version: Version, settings: ExportSettings, signal: AbortSignal): Promise<Blob> => {
+    const e = await loaded(asset, signal, 'full');
+    e.setRecipe(version.recipe);
+    const base = e.imageSize();
+    if (!base) throw new Error('No photo is loaded');
+    const layout = layoutFor(base, settings);
+    const limit = e.largestDrawnSide();
+    if (layout.width > limit || layout.height > limit) {
+      throw new ExportSettingsError(
+        `With its border this photo is ${layout.width} × ${layout.height} pixels, more than this device’s graphics can draw (${limit} on a side). Choose a smaller size or a narrower border.`,
+      );
+    }
+    const isHdr = isHdrFormat(settings.format);
+    if (isHdr && !e.canExportHdr()) throw new Error('HDR files need a GPU that renders in floating point, and this one does not. Choose JPEG or PNG.');
+    const space = settings.colorSpace ?? 'srgb';
+    const extras = extrasOf(settings);
+    if (!isHdr && !colorSpacesFor(settings.format, extras.pngDepth).includes(space)) throw new Error('Rec. 2020 needs a 16-bit file (TIFF, or a 16-bit PNG).');
+    // A photo larger than the GPU can edit is made from the held image: say so, as an export that falls back from tiles does.
+    const own = e.tiledExportSize();
+    if (own && (own.width > base.width || own.height > base.height)) {
+      const asked = isAlwaysFullSize(settings.format) ? own : settings.frame?.canvas ? null : outputSize(own, extras);
+      if (asked && (asked.width > base.width || asked.height > base.height)) {
+        options.onNote?.(
+          `With a border, this photo was exported from the largest size this device’s graphics can edit, ${base.width} × ${base.height}, not a part at a time from its full ${own.width} × ${own.height}.`,
+          { format: asset.format, cause: 'settings' },
+        );
+      }
+    }
+    const blob = await e.exportImage({
+      format: settings.format,
+      quality: settings.quality,
+      ...(isHdr ? { exif: settings.format === 'hdr-jpeg' ? buildExportExif(asset, settings) : null } : { colorSpace: space }),
+      size: { width: layout.photo.width, height: layout.photo.height },
+      ...(settings.format === 'png' ? { pngDepth: extras.pngDepth } : {}),
+      frame: layout,
+      frameSeed: grainSeed(asset.id),
+    });
+    checkSignal(signal);
+    return blob;
+  };
+
+  const renderExportPreviewOne = async (asset: Asset, version: Version, settings: ExportSettings, maxLongEdge: number, signal: AbortSignal): Promise<ExportPreview> => {
+    // The working image covers a preview; the full size's dimensions are known without loading it.
+    const e = await loaded(asset, signal, 'working');
+    e.setRecipe(version.recipe);
+    const base = e.fullResolutionSize() ?? e.imageSize();
+    const working = e.imageSize();
+    if (!base || !working) throw new Error('No photo is loaded');
+    const own = e.tiledExportSize();
+    const extras = extrasOf(settings);
+    if (!isFramed(settings.frame)) {
+      const from = own ?? base;
+      const out = isAlwaysFullSize(settings.format) ? from : outputSize(from, isHdrFormat(settings.format) ? { ...extras, allowEnlarge: false } : extras);
+      const blob = await e.renderPreview(maxLongEdge, PREVIEW_QUALITY);
+      checkSignal(signal);
+      return { blob, width: out.width, height: out.height, photo: out, isFramed: false, reducedFrom: null };
+    }
+    const layout = layoutFor(base, settings);
+    const small = scaleFrameLayout(layout, Math.max(1, Math.round(maxLongEdge)));
+    const size = { width: small.photo.width, height: small.photo.height };
+    const blob = await e.exportImage({
+      format: 'jpeg',
+      quality: PREVIEW_QUALITY,
+      // The photo's rectangle may be enlarged past the working image; a preview is never worth the full size.
+      maxSize: Math.min(Math.max(size.width, size.height), Math.max(working.width, working.height)),
+      size,
+      frame: small,
+      frameSeed: grainSeed(asset.id),
+    });
+    checkSignal(signal);
+    const reducedFrom = own && (own.width > base.width || own.height > base.height) ? { own, held: base } : null;
+    return { blob, width: layout.width, height: layout.height, photo: { width: layout.photo.width, height: layout.photo.height }, isFramed: true, reducedFrom };
+  };
+
   const renderOne = async (asset: Asset, version: Version, settings: ExportSettings, signal: AbortSignal): Promise<Blob> => {
+    if (isFramed(settings.frame)) return renderFramed(asset, version, settings, signal);
     // A small export can come from the working image; anything larger, and every TIFF, needs the full size.
     // Sizes by short edge or megapixels, and enlarging, are worked out from the full image.
     const extras = extrasOf(settings);
@@ -240,6 +366,9 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     },
     renderPreviews(asset, version, signal) {
       return enqueue(() => renderPreviewsOne(asset, version, signal));
+    },
+    renderExportPreview(asset, version, settings, maxLongEdge, signal) {
+      return enqueue(() => renderExportPreviewOne(asset, version, settings, maxLongEdge, signal));
     },
     dispose() {
       isDisposed = true;

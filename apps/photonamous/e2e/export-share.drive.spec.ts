@@ -2,6 +2,7 @@ import { expect, test } from './test';
 import { suiteBrowser } from './gpu-args';
 import { gisStubInitScript, routeFakeDrive } from '../../../packages/photos-core/src/storage/google-drive/playwright-fake-drive';
 import { generatedJpeg, importFiles, tiles } from './library';
+import { exportTab, startExport } from './export-dialog';
 
 /**
  * After an export to Drive (spec 5.5, Afterwards): Show in Drive, and Copy
@@ -25,9 +26,10 @@ test('Google Drive: share an export folder by link, then stop sharing', async ({
   await expect(tiles(page)).toHaveCount(1);
   await tiles(page).first().click();
   await page.getByRole('button', { name: /^Export 1/ }).click();
+  await exportTab(page, 'Save to');
   await page.getByRole('textbox', { name: 'Folder name' }).fill('Shared trip');
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await expect(page.getByText('Exported 1 photo.')).toBeVisible({ timeout: 120_000 });
+  await startExport(page);
+  await expect(page.getByText(/^Exported 1 photo\b/)).toBeVisible({ timeout: 120_000 });
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.getByText('Exported to “Shared trip”. Share it from the sync panel.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Show in Drive' }).first()).toBeVisible();

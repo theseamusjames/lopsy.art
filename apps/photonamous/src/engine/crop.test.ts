@@ -19,6 +19,7 @@ import {
   toFramed,
   type FramingLike,
   type Rect,
+  editedSize,
 } from './crop';
 
 function close(a: Rect, b: Rect) {
@@ -200,5 +201,28 @@ describe('appliedCropSize', () => {
     expect(whole.width).toBeLessThan(6000);
     // A small crop in the middle is inside the inscribed frame: kept as it is.
     expect(appliedCropSize({ x: 0.4, y: 0.4, width: 0.2, height: 0.2 }, 10, 6000, 4000)).toEqual({ width: 1200, height: 800 });
+  });
+});
+
+describe('editedSize', () => {
+  const plain = { rotate: 0 as const, flipH: false, flipV: false, angle: 0, crop: null };
+  it('is the photo’s size until it is turned or cropped', () => {
+    expect(editedSize(6000, 4000, plain)).toEqual({ width: 6000, height: 4000 });
+    expect(editedSize(6000, 4000, { ...plain, rotate: 90 })).toEqual({ width: 4000, height: 6000 });
+    expect(editedSize(6000, 4000, { ...plain, rotate: 180 })).toEqual({ width: 6000, height: 4000 });
+  });
+
+  it('takes the crop in, in the photo’s own frame', () => {
+    const crop = { x: 0.25, y: 0, width: 0.5, height: 1 };
+    expect(editedSize(6000, 4000, { ...plain, crop })).toEqual({ width: 3000, height: 4000 });
+    // Turned a quarter, the same crop is a band across the upright picture.
+    expect(editedSize(6000, 4000, { ...plain, rotate: 90, crop })).toEqual({ width: 4000, height: 3000 });
+  });
+
+  it('a straightened photo loses its corners', () => {
+    const size = editedSize(6000, 4000, { ...plain, angle: 5 });
+    expect(size.width).toBeLessThan(6000);
+    expect(size.height).toBeLessThan(4000);
+    expect(size.width / size.height).toBeCloseTo(1.5, 1);
   });
 });

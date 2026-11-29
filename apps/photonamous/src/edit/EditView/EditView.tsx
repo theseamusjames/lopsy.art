@@ -22,7 +22,7 @@ import { LeftColumn, type LeftColumnSection } from '../LeftColumn/LeftColumn';
 import { HistoryPanel } from '../HistoryPanel/HistoryPanel';
 import { VersionsPanel } from '../VersionsPanel/VersionsPanel';
 import { movesTo, stepToRedo, stepToUndo } from '../history-nav';
-import { Filmstrip, type FilmstripItem } from '../Filmstrip/Filmstrip';
+import { Filmstrip, type FilmstripItem, type FilmstripThumbnails } from '../Filmstrip/Filmstrip';
 import { ControlGroup } from '../ControlGroup/ControlGroup';
 import { CurvesGroup } from '../CurvesGroup/CurvesGroup';
 import { TabbedGroup } from '../TabbedGroup/TabbedGroup';
@@ -143,7 +143,14 @@ export interface EditViewProps {
   /** The version's stored screen preview, shown at once while the engine loads the photo. */
   readonly storedPreviewUrl?: string | null;
   /** The current view's photos along the bottom; ← and → move along it. `onOpen` gets the item's id. */
-  readonly filmstrip?: { readonly items: readonly FilmstripItem[]; readonly currentId: string; readonly onOpen: (id: string) => void } | undefined;
+  readonly filmstrip?:
+    | {
+        readonly items: readonly FilmstripItem[];
+        readonly currentId: string;
+        readonly onOpen: (id: string) => void;
+        readonly thumbnails?: FilmstripThumbnails | undefined;
+      }
+    | undefined;
   /**
    * Layer mode (Grade in Photonamous): a Done button that hands over the
    * saved recipe and a renderer of the full-size 16-bit PNG. Export and
@@ -1586,7 +1593,7 @@ export function EditView({
                       ))}
                     </div>
                   )}
-                  {mobileDrawer === 'filmstrip' && filmstrip && <Filmstrip items={filmstrip.items} currentId={filmstrip.currentId} onOpen={openFromStrip} />}
+                  {mobileDrawer === 'filmstrip' && filmstrip && <Filmstrip items={filmstrip.items} currentId={filmstrip.currentId} onOpen={openFromStrip} thumbnails={filmstrip.thumbnails} />}
                   {(mobileDrawer === 'edit' || mobileDrawer === 'mask') && editPanel}
                   {/* Under a row of cards: how many there are, and which is in view. A phone on its side has them in one column. */}
                   {!isMobileLandscape && mobileDrawer !== 'filmstrip' && (
@@ -1634,7 +1641,7 @@ export function EditView({
           onClose={() => setIsCopyDialogOpen(false)}
         />
       )}
-      {filmstrip && !isMobile && <Filmstrip items={filmstrip.items} currentId={filmstrip.currentId} onOpen={openFromStrip} />}
+      {filmstrip && !isMobile && <Filmstrip items={filmstrip.items} currentId={filmstrip.currentId} onOpen={openFromStrip} thumbnails={filmstrip.thumbnails} />}
     </div>
   );
 }

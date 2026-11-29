@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './test';
 import { generatedJpeg, importFiles } from './library';
+import { chooseExportDestination, exportTab, startExport } from './export-dialog';
 
 /** The names in a zip's central directory. */
 function zipNames(bytes: Buffer): string[] {
@@ -44,17 +45,21 @@ test('export two photos as one zip, named by a template and sized by short edge'
   await page.keyboard.press('Control+a');
 
   await page.getByRole('button', { name: /^Export 2/ }).click();
+  await exportTab(page, 'Save to');
   await page.getByRole('textbox', { name: 'File names' }).fill('trip-{seq:3}-{name}');
+  await exportTab(page, 'Size');
   await page.getByRole('combobox', { name: 'Size' }).selectOption('short');
   await page.getByRole('spinbutton', { name: 'Pixels' }).fill('160');
   // Remove location is on and shown; the default keeps nothing that says where.
+  await exportTab(page, 'Details');
   await expect(page.getByRole('checkbox', { name: 'Remove location' })).toBeChecked();
-  await page.getByRole('radio', { name: 'Download to this computer' }).check();
+  await chooseExportDestination(page, 'download');
+  await exportTab(page, 'Save to');
   await expect(page.getByRole('checkbox', { name: 'As one zip' })).toBeChecked();
   await page.getByRole('textbox', { name: 'Zip name' }).fill('Trip');
 
   const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await startExport(page);
   const file = await download;
   expect(file.suggestedFilename()).toBe('Trip.zip');
   const bytes = await readFile(await file.path());
@@ -63,7 +68,7 @@ test('export two photos as one zip, named by a template and sized by short edge'
   expect(names).toHaveLength(2);
   expect(names.every((n) => /^trip-00[12]-(alpha|beta)\.jpg$/.test(n))).toBe(true);
   expect(new Set(names.map((n) => n.slice(0, 8))).size).toBe(2);
-  await expect(page.getByText('Exported 2 photos.')).toBeVisible();
+  await expect(page.getByText(/^Exported 2 photos\b/)).toBeVisible();
   // Done means a full bar.
   await expect(page.getByRole('progressbar', { name: 'Export progress' })).toHaveAttribute('aria-valuenow', '2');
 
@@ -71,11 +76,17 @@ test('export two photos as one zip, named by a template and sized by short edge'
   await page.getByRole('button', { name: 'Done' }).click();
   await page.locator('[role="gridcell"][title="alpha.jpg"]').click();
   await page.getByRole('button', { name: /^Export 1/ }).click();
-  await page.getByRole('combobox', { name: 'Size' }).selectOption('short');
-  await page.getByRole('spinbutton', { name: 'Pixels' }).fill('160');
-  await page.getByRole('radio', { name: 'Download to this computer' }).check();
+  // The dialog opens on the last export's choices, and on where it went.
+  await exportTab(page, 'Save to');
+  await expect(page.getByRole('textbox', { name: 'File names' })).toHaveValue('trip-{seq:3}-{name}');
+  await exportTab(page, 'Size');
+  await expect(page.getByRole('combobox', { name: 'Size' })).toHaveValue('short');
+  await expect(page.getByRole('spinbutton', { name: 'Pixels' })).toHaveValue('160');
+  await exportTab(page, 'Save to');
+  await page.getByRole('textbox', { name: 'File names' }).fill('{name}');
+  await chooseExportDestination(page, 'download');
   const single = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await startExport(page);
   const one = await single;
   expect(one.suggestedFilename()).toBe('alpha.jpg');
   const jpeg = await readFile(await one.path());
@@ -87,9 +98,12 @@ test('export two photos as one zip, named by a template and sized by short edge'
   await page.getByRole('button', { name: /^Export 1/ }).click();
   await page.getByRole('radio', { name: /^PNG/ }).check();
   await page.getByRole('radio', { name: /^8-bit/ }).check();
+  await exportTab(page, 'Size');
   await page.getByRole('combobox', { name: 'Size' }).selectOption('short');
   await page.getByRole('spinbutton', { name: 'Pixels' }).fill('160');
+  await exportTab(page, 'Details');
   await page.getByRole('radio', { name: 'None', exact: true }).check();
+  await exportTab(page, 'Save to');
   await page.getByRole('textbox', { name: 'File names' }).fill('{date}-{name}');
   await page.getByRole('button', { name: 'Save these settings as a preset' }).click();
   await page.getByRole('textbox', { name: 'Preset name' }).fill('Small PNG');
@@ -100,8 +114,11 @@ test('export two photos as one zip, named by a template and sized by short edge'
   await page.getByRole('combobox', { name: 'Export preset' }).selectOption({ label: 'Small PNG' });
   await expect(page.getByRole('radio', { name: /^PNG/ })).toBeChecked();
   await expect(page.getByRole('radio', { name: /^8-bit/ })).toBeChecked();
+  await exportTab(page, 'Size');
   await expect(page.getByRole('combobox', { name: 'Size' })).toHaveValue('short');
   await expect(page.getByRole('spinbutton', { name: 'Pixels' })).toHaveValue('160');
+  await exportTab(page, 'Details');
   await expect(page.getByRole('radio', { name: 'None', exact: true })).toBeChecked();
+  await exportTab(page, 'Save to');
   await expect(page.getByRole('textbox', { name: 'File names' })).toHaveValue('{date}-{name}');
 });

@@ -6,6 +6,7 @@ import { isHardwareGpu, suiteRenderer } from './gpu-args';
 import { waitForReady } from './harness';
 import { tiles, toast } from './library';
 import { newMask } from './masks';
+import { chooseExportDestination, exportTab, startExport } from './export-dialog';
 
 /**
  * Speed of the develop chain on the machine's GPU (docs/photonamous-linear-plan.md
@@ -500,21 +501,23 @@ async function exportOnce(page: Page, format: 'jpeg' | 'tiff' | 'hdr-jpeg' | 'hd
   }[format];
   await expect(radio).toBeVisible({ timeout: 30_000 });
   await radio.check();
+  await exportTab(page, 'Size');
   const size = page.getByRole('combobox', { name: 'Size' });
   if (await size.isEnabled()) await size.selectOption('original');
+  await exportTab(page, 'File');
   const colours = page.getByRole('combobox', { name: 'Colours' });
   if ((await colours.count()) > 0) await colours.selectOption('srgb');
-  await page.getByRole('radio', { name: 'Download to this computer' }).check();
+  await chooseExportDestination(page, 'download');
   const download = page.waitForEvent('download', { timeout: 900_000 });
   const started = Date.now();
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await startExport(page);
   const file = await download;
   const ms = Date.now() - started;
   const path = await file.path();
   const bytes = Number(execFileSync('stat', ['-f', '%z', path]).toString().trim());
   const name = file.suggestedFilename();
   await file.delete();
-  await expect(page.getByText(/^Exported \d+ photos?\.$/)).toBeVisible({ timeout: 900_000 });
+  await expect(page.getByText(/^Exported \d+ photos?\b/)).toBeVisible({ timeout: 900_000 });
   await page.getByRole('button', { name: 'Done' }).click();
   return { ms, bytes, name };
 }

@@ -1,7 +1,7 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 .srOnly {
@@ -16,110 +16,176 @@
   border: 0;
 }
 
-.group {
+/* Two up: what the export will look like on the left, its choices on the right. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  gap: var(--space-6);
+  /* One height whatever the tab shows, so the dialog does not jump from tab to tab. */
+  height: min(600px, calc(100vh - 250px));
+  min-height: 280px;
+}
+
+.preview {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  border: none;
+  min-width: 0;
+  min-height: 0;
 }
 
-.legend {
-  margin-bottom: var(--space-1);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-ui);
-  color: var(--color-text-secondary);
-}
-
-.option {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  cursor: pointer;
-}
-
-.option input,
-.range input {
-  accent-color: var(--color-accent);
-}
-
-.option input:focus-visible,
-.range input:focus-visible {
-  outline: 2px solid var(--ph-focus-ring);
-  outline-offset: 2px;
-}
-
-.muted {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-
-.range {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding-left: var(--space-6);
-  font-size: var(--font-size-sm);
-}
-
-.range input {
+.preview > * {
   flex: 1;
 }
 
-.value {
-  min-width: 24px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
 }
 
-.field {
+.preset {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: var(--space-1);
 }
 
-/* Longhands: a select's right padding and background image are its arrow (styles/index.css). */
-.select,
-.input {
-  height: 28px;
-  padding-left: var(--space-2);
-  border: 1px solid var(--ph-control-edge);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-input-bg);
-  color: var(--color-text-primary);
+/* The choices' sections, in a row: the one shown is filled, as the chosen section of Settings is. */
+.tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border-subtle);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
   font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.tab[aria-selected='true'] {
+  background: var(--color-bg-active);
+  color: var(--color-text-primary);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: -2px;
+}
+
+/* A tab whose choices cannot be exported: a dot after its name (and words for a screen reader). */
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-round);
+  background: var(--color-warning);
+}
+
+/* A tab's choices. Most fit; a long one (the file types on a short window) scrolls here and nowhere else. */
+.panels {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for the focus rings of controls at its edges, which its scrolling would clip. */
+  padding: 0 var(--space-2) var(--space-1) var(--space-1);
+}
+
+.tabPanel[hidden] {
+  display: none;
+}
+
+.warn {
+  color: var(--color-warning);
+  font-size: var(--font-size-sm);
+}
+
+/* Right beside the buttons, as their caption: where to look when the export is off, and a press goes there. */
+.footNote {
+  align-self: center;
+  margin-right: var(--space-2);
+}
+
+/* Under the presets: where the choices came from, and the way back to the defaults. It keeps its line when empty. */
+.defaults {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-height: 24px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* What the export did: the dialog's last word, in the dialog's own text. */
+.result {
+  color: var(--color-text-primary);
   font-size: var(--font-size-md);
 }
 
-.input {
-  padding-right: var(--space-2);
+.example {
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+  /* The name as its characters are: the font would otherwise draw the x between two numbers as a multiplication sign. */
+  font-feature-settings: 'calt' 0;
 }
 
-.select:focus-visible,
-.input:focus-visible,
-.number:focus-visible,
-.text:focus-visible {
-  border-color: var(--ph-focus-ring);
-  outline: 2px solid var(--ph-focus-ring);
-  outline-offset: 1px;
+.indent {
+  padding-left: var(--space-6);
 }
 
-.named {
+.pair {
   display: flex;
-  flex-direction: column;
-  margin-left: var(--space-6);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
 }
 
 .labelled {
   display: flex;
   flex: 1;
   flex-direction: column;
+  align-self: stretch;
+  gap: var(--space-1);
   min-width: 140px;
 }
 
-.labelled .text {
-  flex: none;
+.text {
+  align-self: stretch;
   width: 100%;
   min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--ph-control-edge);
+  border-radius: var(--radius-sm);
+  background: var(--color-input-bg);
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+}
+
+.text:focus-visible {
+  border-color: var(--ph-focus-ring);
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 1px;
 }
 
 .progress {
@@ -193,67 +259,48 @@
   }
 }
 
-.warn {
-  color: var(--color-warning);
-  font-size: var(--font-size-sm);
+/* A phone: the preview above the choices, and the dialog scrolls as a whole. */
+@media (max-width: 760px), (max-height: 500px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    height: auto;
+    min-height: 0;
+  }
+
+  .panels {
+    overflow: visible;
+    padding: 0;
+  }
 }
 
-.inline {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-}
+/* A phone on its side: too short to stack, so the preview stands beside the choices, which scroll by themselves. */
+@media (max-height: 500px) and (min-width: 560px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    height: max(170px, calc(100vh - 150px));
+  }
 
-.number,
-.text {
-  height: 28px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--ph-control-edge);
-  border-radius: var(--radius-sm);
-  background: var(--color-input-bg);
-  color: var(--color-text-primary);
-  font-family: var(--font-ui);
-  font-size: var(--font-size-md);
-}
+  /* The presets scroll away with the choices; the tabs stay at the top of what is left. */
+  .options {
+    display: block;
+    overflow-y: auto;
+    padding-right: var(--space-2);
+  }
 
-.number {
-  width: 96px;
-}
+  .preset {
+    margin-bottom: var(--space-2);
+  }
 
-.text {
-  flex: 1;
-  min-width: 140px;
-}
+  .tabs {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--color-bg-secondary);
+  }
 
-.indent {
-  padding-left: var(--space-6);
-}
-
-/* Two columns, so the dialog fits a laptop screen without scrolling. */
-.columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: var(--space-4) var(--space-6);
-}
-
-.column {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
-/* The HDR formats sit under their own heading inside File type. */
-.subhead {
-  margin-top: var(--space-2);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-ui);
-  color: var(--color-text-secondary);
-}
-
-.hdrOption {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  .panels {
+    overflow: visible;
+    padding: var(--space-2) 0 0;
+  }
 }

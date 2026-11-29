@@ -63,6 +63,20 @@ describe('export mapping', () => {
         { ...base, id: '3', versionId: 'v3', state: 'rendering' },
       ],
     });
-    expect(p).toEqual({ total: 3, done: 2, failures: [{ versionId: 'v2', error: 'No engine' }], finished: false });
+    expect(p).toEqual({ total: 3, done: 2, failures: [{ versionId: 'v2', error: 'No engine' }], stopped: 0, finished: false });
+  });
+
+  it('counts the photos a stopped export did not make apart from failures', () => {
+    const base = { assetId: 'a', fileName: null, byteSize: null, fileId: null, error: null };
+    const p = fromCoreProgress({
+      finished: true,
+      items: [
+        { ...base, id: '1', versionId: 'v1', state: 'done' },
+        { ...base, id: '2', versionId: 'v2', state: 'failed', error: 'No engine' },
+        { ...base, id: '3', versionId: 'v3', state: 'failed', error: 'Cancelled' },
+        { ...base, id: '4', versionId: 'v4', state: 'failed', error: 'Cancelled' },
+      ],
+    });
+    expect(p).toEqual({ total: 4, done: 2, failures: [{ versionId: 'v2', error: 'No engine' }], stopped: 2, finished: true });
   });
 });

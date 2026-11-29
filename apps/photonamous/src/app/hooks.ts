@@ -14,7 +14,8 @@ import { findAssets, type FacetFilter, type FindResult } from '../library/findin
 import { parseTextQuery, TextIndex } from '@lopsy/photos-core/search/text';
 import { readSavedSearches, type SavedSearch } from '@lopsy/photos-core/search/rules';
 import { pairPartners, versionCounts, type Collection, type SortOrder } from '../library/asset-query';
-import { peekPreviewUrl, requestPreviewUrl } from './preview-cache';
+import { peekPreviewUrl, requestPreviewUrl, setThumbnailView } from './preview-cache';
+import { useStripWindow, type StripWindow } from './use-strip-window';
 import { isReadDropped } from '../library/read-queue';
 import { lopsyRefusalHere } from './lopsy-handoff';
 import { parseItem } from '../library/items';
@@ -169,10 +170,12 @@ export function usePairPartners(): ReadonlyMap<AssetId, AssetId> {
 }
 
 export interface PreviewUrlOptions {
-  /** The asking tile's place in the grid (its item index): thumbnails nearest the view are read first. */
+  /** The asking tile's place in its list (the grid's item index, unless `list` names another): thumbnails nearest the view are read first. */
   readonly position?: number;
   /** False: show the preview if it is already here, but do not read it (a tile kept in the page out of view). */
   readonly load?: boolean;
+  /** The list `position` is in, when it is not the grid: a strip's own (`useStripWindow`), whose view it reports. */
+  readonly list?: string;
 }
 
 /**
@@ -185,12 +188,12 @@ export function usePreviewUrl(ref: PreviewRef | null, size: 'thumb' | 'screen', 
   const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null);
   const key = ref ? `${ref.fileId}|${ref.recipeHash}` : null;
   const peeked = ref ? peekPreviewUrl(size, ref) : undefined;
-  const { position, load = true } = options;
+  const { position, load = true, list } = options;
 
   useEffect(() => {
     if (!ref || !key || peeked || !load) return;
     let live = true;
-    const request = requestPreviewUrl(session, size, ref, position ?? null);
+    const request = requestPreviewUrl(session, size, ref, position ?? null, list);
     request.promise
       .then((url) => {
         if (live) setLoaded({ key, url });
@@ -204,10 +207,19 @@ export function usePreviewUrl(ref: PreviewRef | null, size: 'thumb' | 'screen', 
     };
     // The key stands for the ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, size, key, peeked, load, position]);
+  }, [session, size, key, peeked, load, position, list]);
 
   if (peeked) return peeked;
   return loaded && loaded.key === key ? loaded.url : null;
+}
+
+/**
+ * A strip of library thumbnails that scrolls, lazy (`useStripWindow`): its
+ * items' reads are placed by the strip's own view, given to the thumbnail
+ * queue, and only those in or near view are read.
+ */
+export function useThumbnailStrip(): StripWindow {
+  return useStripWindow(setThumbnailView);
 }
 
 /** Whether an import item has stopped moving (done, skipped or failed). */

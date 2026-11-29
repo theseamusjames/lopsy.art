@@ -87,3 +87,32 @@ describe('HDR export formats', () => {
     expect(exportSettingsFromJson({ format: 'hdr-jpeg' })).toMatchObject({ format: 'hdr-jpeg', colorSpace: 'srgb' });
   });
 });
+
+describe('an export’s frame in its settings', () => {
+  const frame = {
+    canvas: { width: 1080, height: 1350 },
+    background: '#ffffff',
+    border: { size: 4, unit: 'percent' as const, color: '#101010', outerRadius: 0, innerRadius: 1, filmEdge: false },
+  };
+
+  it('is read back from a stored preset, and absent when there is none', () => {
+    expect(exportSettingsFromJson({ format: 'jpeg', frame })).toMatchObject({ frame });
+    expect('frame' in exportSettingsFromJson({ format: 'jpeg' })).toBe(false);
+    expect('frame' in exportSettingsFromJson({ format: 'jpeg', frame: { canvas: null, border: null } })).toBe(false);
+  });
+
+  it('a TIFF keeps its border and loses a fixed size', () => {
+    expect(exportSettingsFromJson({ format: 'tiff', frame }).frame).toEqual({ ...frame, canvas: null });
+    expect('frame' in exportSettingsFromJson({ format: 'tiff', frame: { ...frame, border: null } })).toBe(false);
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', frame })).toMatch(/TIFF is always the photo’s full size/);
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', frame: { ...frame, canvas: null } })).toBeNull();
+  });
+
+  it('says why a frame cannot be used', () => {
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, frame })).toBeNull();
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-jpeg', frame })).toBeNull();
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, frame: { ...frame, canvas: { width: 8, height: 8 } } })).toMatch(/fixed size/);
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'png', colorSpace: 'rec2020', frame })).toMatch(/Rec. 2020 PNG is made at the original size/);
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'png', colorSpace: 'rec2020', frame: { ...frame, canvas: null } })).toBeNull();
+  });
+});

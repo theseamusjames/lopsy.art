@@ -4,14 +4,14 @@
  * bounded however far the grid scrolls.
  *
  * Thumbnails are read through a queue (library/read-queue.ts): a few at a
- * time, the ones nearest the grid's view first, and a read whose tile has
- * gone before its turn is never made. The screen previews are few and
- * are read at once.
+ * time, the ones nearest the view of their list first (the grid's, or a
+ * strip's: app/use-strip-window.ts), and a read whose tile has gone before
+ * its turn is never made. The screen previews are few and are read at once.
  */
 
 import type { LibrarySession, PreviewRef } from '@lopsy/photos-core/library/types';
 import { LruCache } from '../library/lru';
-import { ReadQueue, type ReadPosition, type ReadRequest, type ReadView } from '../library/read-queue';
+import { MAIN_LIST, ReadQueue, type ReadPosition, type ReadRequest, type ReadView } from '../library/read-queue';
 import { getBackend } from './backend-registry';
 
 type Size = 'thumb' | 'screen';
@@ -44,13 +44,20 @@ export function peekPreviewUrl(size: Size, ref: PreviewRef): string | undefined 
 }
 
 /**
- * Asks for a preview's URL. `position` is the asking tile's place in the
- * grid (its item index), which decides its turn; leave it out for a
- * picture shown by itself, which goes ahead of the grid's. `release` says
- * the asker has gone: a read that has not started by then is dropped and
- * its promise rejects (`isReadDropped`).
+ * Asks for a preview's URL. `position` is the asking tile's place in its
+ * list (the grid's item index, or a strip's, named by `list`), which
+ * decides its turn; leave it out for a picture shown by itself, which goes
+ * ahead of every list's. `release` says the asker has gone: a read that
+ * has not started by then is dropped and its promise rejects
+ * (`isReadDropped`).
  */
-export function requestPreviewUrl(session: LibrarySession, size: Size, ref: PreviewRef, position: ReadPosition = null): ReadRequest<string> {
+export function requestPreviewUrl(
+  session: LibrarySession,
+  size: Size,
+  ref: PreviewRef,
+  position: ReadPosition = null,
+  list: string = MAIN_LIST,
+): ReadRequest<string> {
   const key = previewKey(ref);
   const cached = caches[size].get(key);
   if (cached) return { promise: Promise.resolve(cached), release: () => {} };
@@ -65,6 +72,7 @@ export function requestPreviewUrl(session: LibrarySession, size: Size, ref: Prev
           return url;
         }),
     position,
+    list,
   );
 }
 
@@ -73,9 +81,13 @@ export function loadPreviewUrl(session: LibrarySession, size: Size, ref: Preview
   return requestPreviewUrl(session, size, ref).promise;
 }
 
-/** The grid's items in view (indices, both inclusive), or null when no grid is shown: thumbnails nearest them are read first. */
-export function setThumbnailView(view: ReadView | null): void {
-  queues.thumb.setView(view);
+/**
+ * The items in view in `list` (indices, both inclusive; the grid's unless
+ * another list is named), or null when it is not shown: thumbnails nearest
+ * them are read first.
+ */
+export function setThumbnailView(view: ReadView | null, list: string = MAIN_LIST): void {
+  queues.thumb.setView(view, list);
 }
 
 export function clearPreviewCache(): void {

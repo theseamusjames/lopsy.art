@@ -1,8 +1,11 @@
 /**
  * The export job (spec 5.5, 6.11): each selected version is rendered by
  * the injected renderer, given the metadata the settings ask for, then
- * written to `Exports/<folderName>/` or collected for download (zipped
- * when there are several). One item at a time: the GPU is the bottleneck.
+ * written to `Exports/<folderName>/`, handed back for download, or both.
+ * Several downloads are zipped (stored, not compressed) as they are made:
+ * each file goes into the zip when it is rendered, to the sink the export
+ * was given (a file on disk, so nothing is held), or else into a Blob
+ * handed back at the end. One item at a time: the GPU is the bottleneck.
  * Failures are per item and never stop the job.
  *
  * POC scope: the queue is not persisted in IndexedDB (spec 6.11), so a
@@ -32,7 +35,7 @@ import type {
   ExportSettings,
   ExportedFile,
 } from './types';
-import { createZip } from './zip';
+import { blobPartsSink, createZipWriter, type ZipSink } from './zip';
 
 export interface ExportContext {
   readonly session: LibrarySession;
@@ -42,6 +45,14 @@ export interface ExportContext {
   readonly now?: () => Date;
   /** The storage's sign-in: writing to a library folder refused for sign-in waits for the next token (auth/sign-in-wait.ts). */
   readonly signIn?: SignInGate;
+  /**
+   * Where a download's zip is written as its files are made (a file the
+   * person chose). Used only when the export zips (a download of several
+   * files with `zip` on); the caller closes it when the job has finished,
+   * or discards it when `zipEntries` is 0 or the job was cancelled.
+   * Without one the zip is kept and handed back (`ExportResult.zip`).
+   */
+  readonly zipSink?: ZipSink;
 }
 
 export interface ExportSelection {
@@ -104,13 +115,20 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
   };
 
   const files: ExportedFile[] = [];
+  const savesToLibrary = destination.kind !== 'download';
+  const downloads = destination.kind !== 'library';
+  // Several downloads go into one zip, each as it is made.
+  const zips = downloads && selection.length > 1 && settings.zip !== false;
+  const kept = zips && !ctx.zipSink ? blobPartsSink() : null;
+  const zipWriter = zips ? createZipWriter(ctx.zipSink ?? kept?.sink ?? blobPartsSink().sink) : null;
+  let zipEntries = 0;
   const taken = new Set<string>();
   const folderCache: FolderCache = new Map();
   let folderId: FileId | null = null;
   let folderNamesRead = false;
 
   const libraryFolder = async (): Promise<FileId> => {
-    if (destination.kind !== 'library') throw new Error('Not a library export');
+    if (destination.kind === 'download') throw new Error('Not a library export');
     const id = await ensureFolderPath(
       session.adapter,
       session.layout.exportsId,
@@ -144,22 +162,27 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
       checkCancelled();
 
       patch(index, { state: 'writing' });
-      const parentId = destination.kind === 'library' ? await withSignIn(signIn, libraryFolder, { signal: abort.signal }) : null;
+      const parentId = savesToLibrary ? await withSignIn(signIn, libraryFolder, { signal: abort.signal }) : null;
       checkCancelled();
       const name = exportFileName(settings.fileNameTemplate, { asset, version, seq: index + 1 }, settings.format, taken);
-      if (parentId === null) {
-        files.push({ name, blob });
-        patch(index, { state: 'done', fileName: name, byteSize: blob.size });
-        return;
+      let fileId: FileId | null = null;
+      if (parentId !== null) {
+        const newFile = {
+          parentId,
+          name,
+          mimeType: mimeTypeFor(settings.format),
+          properties: { 'lp.lib': session.libraryId, 'lp.role': 'export', 'lp.asset': asset.id },
+        };
+        fileId = (await withSignIn(signIn, () => session.adapter.createFile(newFile, blob, { signal: abort.signal }), { signal: abort.signal })).id;
+        // No check for a cancel here: the file is saved, so the photo is exported, and the count must match the folder.
       }
-      const newFile = {
-        parentId,
-        name,
-        mimeType: mimeTypeFor(settings.format),
-        properties: { 'lp.lib': session.libraryId, 'lp.role': 'export', 'lp.asset': asset.id },
-      };
-      const stored = await withSignIn(signIn, () => session.adapter.createFile(newFile, blob, { signal: abort.signal }), { signal: abort.signal });
-      patch(index, { state: 'done', fileName: name, byteSize: blob.size, fileId: stored.id });
+      if (zipWriter) {
+        await zipWriter.add({ name, blob, modified: now() });
+        zipEntries++;
+      }
+      // A zip written to a sink has the file now, and nothing keeps it; a kept zip holds the same Blob.
+      if (downloads && !ctx.zipSink) files.push({ name, blob });
+      patch(index, { state: 'done', fileName: name, byteSize: blob.size, fileId });
     } catch (error) {
       const wasCancelled =
         cancelled || error instanceof Cancelled || (isStorageError(error) && error.code === 'aborted');
@@ -175,14 +198,18 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
   const done = (async (): Promise<ExportResult> => {
     for (let index = 0; index < selection.length; index++) await run(index);
     let zip: ExportedFile | null = null;
-    if (destination.kind === 'download' && files.length > 1 && settings.zip !== false && !cancelled) {
-      const base = sanitizeFileName(destination.zipName ?? `Lopsy export ${localDay(now())}`).replace(/\.zip$/i, '');
-      zip = { name: `${base}.zip`, blob: await createZip(files.map((f) => ({ name: f.name, blob: f.blob, modified: now() }))) };
+    // A cancelled zip, or one nothing went into, is never finished: there is no archive to hand over.
+    if (zipWriter && zipEntries > 0 && !cancelled) {
+      await zipWriter.finish();
+      if (kept && destination.kind !== 'library') {
+        const base = sanitizeFileName(destination.zipName ?? `Lopsy export ${localDay(now())}`).replace(/\.zip$/i, '');
+        zip = { name: `${base}.zip`, blob: kept.toBlob() };
+      }
     }
     finished = true;
     snapshot = null;
     notify();
-    return { ...getProgress(), files: files.slice(), zip, folderId };
+    return { ...getProgress(), files: files.slice(), zip, zipEntries: ctx.zipSink && !cancelled ? zipEntries : 0, folderId };
   })();
 
   return {

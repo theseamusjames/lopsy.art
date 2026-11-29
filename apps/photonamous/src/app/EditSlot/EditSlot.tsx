@@ -3,13 +3,13 @@ import { Paintbrush, RotateCw } from 'lucide-react';
 import type { Asset, AssetId, Json, PresetId, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { Recipe, RecipeGroupId } from '@lopsy/photos-core/library/recipe';
 import { isNewerPipeline } from '@lopsy/photos-core/library/pipeline';
-import type { FilmstripItem } from '../../edit/Filmstrip/Filmstrip';
+import { FilmstripPicture, type FilmstripItem, type FilmstripThumbnails } from '../../edit/Filmstrip/Filmstrip';
 import { pasteRecipeValues, type CopiedEdits } from '../../library/recipe-copy';
 import { versionsByAsset, type ItemId } from '../../library/items';
 import { currentStripId, editTargetOf, filmstripEntries, type PhotoVersion } from '../../library/filmstrip';
-import { loadPreviewUrl, peekPreviewUrl } from '../preview-cache';
+import { setThumbnailView } from '../preview-cache';
 import { useUi } from '../store';
-import { useOrderedIds, usePresets, usePreviewUrl } from '../hooks';
+import { useOrderedIds, usePresets, usePreviewUrl, type PreviewUrlOptions } from '../hooks';
 import { EditView } from '../../edit/EditView/EditView';
 import { EditNotice } from '../../edit/EditNotice/EditNotice';
 import { getBackend } from '../backend-registry';
@@ -224,6 +224,7 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
             ? {
                 items: filmstrip.items,
                 currentId: filmstrip.currentId,
+                thumbnails: filmstrip.thumbnails,
                 onOpen: (id: ItemId) => {
                   // The Edit view calls this once this photo's previews are saved: read the tile from the library as it is then.
                   const next = editTargetOf(session.getView(), id);
@@ -260,47 +261,37 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   );
 }
 
-/** How many tiles either side of the open one the filmstrip loads thumbnails for. */
-const FILMSTRIP_REACH = 40;
+interface LibraryStripPictureProps {
+  readonly thumb: PreviewRef | null;
+  readonly label: string;
+  readonly read: PreviewUrlOptions;
+}
 
-function thumbKey(ref: PreviewRef): string {
-  return `${ref.fileId}|${ref.recipeHash}`;
+/** A filmstrip tile's thumbnail, read through the thumbnail queue once the tile is near the strip's view. */
+function LibraryStripPicture({ thumb, label, read }: LibraryStripPictureProps) {
+  return <FilmstripPicture url={usePreviewUrl(thumb, 'thumb', read)} label={label} />;
 }
 
 /**
  * The grid's tiles for the filmstrip: its photos and their versions' own
- * tiles, without Lopsy documents (library/filmstrip.ts); the open one, and
- * thumbnails loaded around it.
+ * tiles, without Lopsy documents (library/filmstrip.ts), and the open one.
+ * Each tile reads its thumbnail once it is in or near the strip's view.
  */
-function useFilmstrip(orderedIds: readonly ItemId[], open: PhotoVersion): { items: FilmstripItem[]; currentId: ItemId } {
-  const session = useSession();
+function useFilmstrip(
+  orderedIds: readonly ItemId[],
+  open: PhotoVersion,
+): { items: FilmstripItem[]; currentId: ItemId; thumbnails: FilmstripThumbnails } {
   const view = useLibraryView();
-  const [urls, setUrls] = useState<ReadonlyMap<string, string>>(new Map());
   const entries = useMemo(() => filmstripEntries(orderedIds, view), [orderedIds, view]);
   const currentId = currentStripId(entries, view, open);
-  const index = entries.findIndex((e) => e.id === currentId);
-
-  useEffect(() => {
-    let live = true;
-    entries.forEach((entry, i) => {
-      const isNear = index < 0 || Math.abs(i - index) <= FILMSTRIP_REACH;
-      if (!isNear || !entry.thumb || peekPreviewUrl('thumb', entry.thumb)) return;
-      const key = thumbKey(entry.thumb);
-      loadPreviewUrl(session, 'thumb', entry.thumb)
-        .then((url) => {
-          if (live) setUrls((prev) => new Map(prev).set(key, url));
-        })
-        .catch(() => undefined);
-    });
-    return () => {
-      live = false;
-    };
-  }, [entries, index, session]);
-
-  const items = entries.map((e) => ({
-    id: e.id,
-    label: e.label,
-    thumbnail: e.thumb ? (peekPreviewUrl('thumb', e.thumb) ?? urls.get(thumbKey(e.thumb)) ?? null) : null,
-  }));
-  return { items, currentId };
+  const thumbs = useMemo(() => new Map(entries.map((e) => [e.id, e.thumb])), [entries]);
+  const items = useMemo(() => entries.map((e) => ({ id: e.id, label: e.label, thumbnail: null })), [entries]);
+  const thumbnails = useMemo<FilmstripThumbnails>(
+    () => ({
+      render: (item, read) => <LibraryStripPicture thumb={thumbs.get(item.id) ?? null} label={item.label} read={read} />,
+      onView: setThumbnailView,
+    }),
+    [thumbs],
+  );
+  return { items, currentId, thumbnails };
 }

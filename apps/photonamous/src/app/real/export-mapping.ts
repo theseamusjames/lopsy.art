@@ -42,7 +42,9 @@ export function exportFolderName(name: string, fallback: string): string {
 
 export function toExportDestination(request: ExportRequest, fallbackName: string): ExportDestination {
   const name = exportFolderName(request.name, fallbackName);
-  return request.destination === 'library' ? { kind: 'library', folderName: name } : { kind: 'download', zipName: `${name}.zip` };
+  if (request.destination === 'library') return { kind: 'library', folderName: name };
+  if (request.destination === 'both') return { kind: 'both', folderName: name, zipName: `${name}.zip` };
+  return { kind: 'download', zipName: `${name}.zip` };
 }
 
 /** The versions to export with their assets; versions no longer in the library are left out. */
@@ -58,15 +60,23 @@ export function toExportSelection(view: LibraryView, versionIds: readonly Versio
   return out;
 }
 
+/** The error photos-core's export job gives the items a cancelled export did not make. */
+export const CANCELLED = 'Cancelled';
+
 export function fromCoreProgress(progress: CoreProgress): ExportProgress {
   let done = 0;
+  let stopped = 0;
   const failures: { versionId: VersionId; error: string }[] = [];
   for (const item of progress.items) {
     if (item.state === 'done') done++;
     else if (item.state === 'failed') {
-      done++;
-      failures.push({ versionId: item.versionId, error: item.error ?? 'Failed' });
+      // A photo a stopped export never made did not fail.
+      if (item.error === CANCELLED) stopped++;
+      else {
+        done++;
+        failures.push({ versionId: item.versionId, error: item.error ?? 'Failed' });
+      }
     }
   }
-  return { total: progress.items.length, done, failures, finished: progress.finished };
+  return { total: progress.items.length, done, failures, stopped, finished: progress.finished };
 }

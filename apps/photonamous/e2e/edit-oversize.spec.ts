@@ -5,6 +5,7 @@ import { expect, test } from './test';
 import type { Page } from './test';
 import { imageStats, jpegSize, lastExportSize, openGeneratedImage, openHarness, waitForPreview, waitForReady, type ImageStats } from './harness';
 import { generatedJpeg, importFiles, importStrip, toast } from './library';
+import { chooseExportDestination, exportTab, startExport } from './export-dialog';
 
 /**
  * A photo wider than the GPU's largest texture. Headless Chromium's
@@ -250,6 +251,7 @@ test.describe('a photo larger than the GPU’s textures', () => {
     });
     test.skip(limit - 2 >= 8400, `this GPU holds ${limit} pixels on a side, so the photo fits at its own size`);
 
+    await exportTab(page, 'Size');
     const note = page.getByTestId('export-device-size');
     await expect(note).toHaveText(
       'This photo is 8400 × 600 pixels, more than this device’s graphics can edit at once (8190 on a side). It is exported at its full size, a part at a time.',
@@ -263,14 +265,14 @@ test.describe('a photo larger than the GPU’s textures', () => {
     await size.selectOption('original');
     await expect(note).toBeVisible();
 
-    await page.getByRole('radio', { name: 'Download to this computer' }).check();
+    await chooseExportDestination(page, 'download');
     const download = page.waitForEvent('download', { timeout: 3 * 60_000 });
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await startExport(page);
     const file = await download;
     const bytes = await readFile(await file.path());
     await file.delete();
     expect(jpegSize(Uint8Array.from(bytes))).toEqual({ width: 8400, height: 600 });
-    await expect(page.getByText('Exported 1 photo.')).toBeVisible();
+    await expect(page.getByText(/^Exported 1 photo\b/)).toBeVisible();
   });
 
   test('a library export of the Q2 is made at its own size, in tiles', async ({ page }) => {
@@ -288,15 +290,16 @@ test.describe('a photo larger than the GPU’s textures', () => {
     await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^All photos/ }).click();
     await page.locator('[role="gridcell"][title="Leica-Q2.dng"]').click();
     await page.getByRole('button', { name: /^Export 1/ }).click();
+    await exportTab(page, 'Size');
     await expect(page.getByTestId('export-device-size')).toContainText('It is exported at its full size, a part at a time.');
 
-    await page.getByRole('radio', { name: 'Download to this computer' }).check();
+    await chooseExportDestination(page, 'download');
     const download = page.waitForEvent('download', { timeout: 6 * 60_000 });
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await startExport(page);
     const file = await download;
     const bytes = await readFile(await file.path());
     await file.delete();
     expect(jpegSize(Uint8Array.from(bytes))).toEqual(OWN);
-    await expect(page.getByText('Exported 1 photo.')).toBeVisible();
+    await expect(page.getByText(/^Exported 1 photo\b/)).toBeVisible();
   });
 });

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './test';
 import { generatedJpeg, importFiles } from './library';
+import { chooseExportDestination, startExport } from './export-dialog';
 
 /** One IFD entry: tag, type, count and the value or offset (little-endian TIFF). */
 interface Entry {
@@ -38,10 +39,11 @@ test('export the 16-bit TIFF, Display P3 preset to a download', async ({ page })
   await expect(page.getByRole('radio', { name: /^TIFF, 16-bit/ })).toBeChecked();
   await expect(page.getByRole('combobox', { name: 'Colours' })).toHaveValue('display-p3');
   // TIFF keeps no EXIF, so the metadata choices are off.
+  await page.getByRole('dialog').getByRole('tab', { name: 'Details' }).click();
   await expect(page.getByRole('radio', { name: 'Copyright and contact only' })).toBeDisabled();
-  await page.getByRole('radio', { name: 'Download to this computer' }).check();
+  await chooseExportDestination(page, 'download');
   const download = page.waitForEvent('download', { timeout: 120_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await startExport(page);
   const file = await download;
   expect(file.suggestedFilename()).toMatch(/\.tif$/);
   const path = await file.path();
@@ -67,5 +69,5 @@ test('export the 16-bit TIFF, Display P3 preset to a download', async ({ page })
   const profile = bytes.subarray(icc.value, icc.value + icc.count);
   expect(profile.subarray(36, 40).toString('latin1')).toBe('acsp');
   expect(profile.toString('latin1')).toMatch(/P\0?3/);
-  await expect(page.getByText('Exported 1 photo.')).toBeVisible();
+  await expect(page.getByText(/^Exported 1 photo\b/)).toBeVisible();
 });

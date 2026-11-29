@@ -11,11 +11,19 @@
  *   started. One that has started runs to its end: it is nearly paid for,
  *   and what it fetched is kept by whoever made it.
  *
+ * More than one list can be on screen at once (the grid, and the Edit
+ * view's filmstrip over it): each has its own view, named by `list`, and
+ * a reader's place is judged by the view of its own list. Of two lists,
+ * the reader nearer its own view goes first.
+ *
  * Readers of the same key share one read. Pure: no timers, no DOM.
  */
 
 /** A reader's place in the list the view looks at (the grid's item index), or null for a reader that is not in it. */
 export type ReadPosition = number | null;
+
+/** The grid's list: the one a reader is in, and a view is of, unless they name another. */
+export const MAIN_LIST = 'grid';
 
 /** The places in view, both inclusive. */
 export interface ReadView {
@@ -41,6 +49,16 @@ export function isReadDropped(error: unknown): boolean {
   return error instanceof ReadDroppedError;
 }
 
+interface Place {
+  readonly position: ReadPosition;
+  readonly list: string;
+}
+
+interface ListView {
+  readonly view: ReadView | null;
+  readonly towardsEnd: boolean;
+}
+
 interface Entry<T> {
   readonly key: string;
   readonly run: () => Promise<T>;
@@ -48,7 +66,7 @@ interface Entry<T> {
   readonly resolve: (value: T) => void;
   readonly reject: (error: unknown) => void;
   /** Each reader still waiting, and where it is. */
-  readonly readers: Map<number, ReadPosition>;
+  readonly readers: Map<number, Place>;
   /** When it was first asked for; the last tie-break. */
   readonly order: number;
   running: boolean;
@@ -84,8 +102,7 @@ export function compareReads(a: ReadPosition, b: ReadPosition, view: ReadView | 
 export class ReadQueue<T> {
   private readonly entries = new Map<string, Entry<T>>();
   private readonly limit: number;
-  private view: ReadView | null = null;
-  private towardsEnd = true;
+  private readonly views = new Map<string, ListView>();
   private runningCount = 0;
   private nextOrder = 0;
   private nextReader = 0;
@@ -109,20 +126,28 @@ export class ReadQueue<T> {
   }
 
   /**
-   * Says what is in view, so the reads nearest it go first. A view further
-   * on than the last one means the list is being moved through forwards,
-   * and of two reads as near as each other the one ahead goes first.
+   * Says what is in view in `list`, so the reads nearest it go first. A
+   * view further on than the last one means the list is being moved
+   * through forwards, and of two reads as near as each other the one
+   * ahead goes first. Null for a list other than the grid's forgets it.
    */
-  setView(view: ReadView | null): void {
-    if (view && this.view && view.first !== this.view.first) this.towardsEnd = view.first > this.view.first;
-    this.view = view;
+  setView(view: ReadView | null, list: string = MAIN_LIST): void {
+    const before = this.views.get(list);
+    if (view === null && list !== MAIN_LIST) {
+      this.views.delete(list);
+      return;
+    }
+    let towardsEnd = before?.towardsEnd ?? true;
+    if (view && before?.view && view.first !== before.view.first) towardsEnd = view.first > before.view.first;
+    this.views.set(list, { view, towardsEnd });
   }
 
   /**
-   * Asks for `key`, read by `run` when its turn comes. A read of the same
-   * key already waiting or under way is shared, and `run` is not used.
+   * Asks for `key`, read by `run` when its turn comes, for a reader at
+   * `position` in `list`. A read of the same key already waiting or under
+   * way is shared, and `run` is not used.
    */
-  request(key: string, run: () => Promise<T>, position: ReadPosition = null): ReadRequest<T> {
+  request(key: string, run: () => Promise<T>, position: ReadPosition = null, list: string = MAIN_LIST): ReadRequest<T> {
     let entry = this.entries.get(key);
     if (!entry) {
       let resolve: (value: T) => void = () => {};
@@ -138,7 +163,7 @@ export class ReadQueue<T> {
     }
     const reader = this.nextReader++;
     const asked = entry;
-    asked.readers.set(reader, position);
+    asked.readers.set(reader, { position, list });
     this.schedule();
     return {
       promise: asked.promise,
@@ -182,7 +207,7 @@ export class ReadQueue<T> {
 
   private nearest(): Entry<T> | null {
     let best: Entry<T> | null = null;
-    let bestAt: ReadPosition = null;
+    let bestAt: Place = { position: null, list: MAIN_LIST };
     for (const entry of this.entries.values()) {
       if (entry.running) continue;
       const at = this.placeOf(entry);
@@ -191,7 +216,7 @@ export class ReadQueue<T> {
         bestAt = at;
         continue;
       }
-      const order = compareReads(at, bestAt, this.view, this.towardsEnd) || entry.order - best.order;
+      const order = this.comparePlaces(at, bestAt) || entry.order - best.order;
       if (order < 0) {
         best = entry;
         bestAt = at;
@@ -200,13 +225,20 @@ export class ReadQueue<T> {
     return best;
   }
 
-  /** The place of the entry's reader that is nearest the view. */
-  private placeOf(entry: Entry<T>): ReadPosition {
-    let best: ReadPosition | undefined;
-    for (const position of entry.readers.values()) {
-      if (best === undefined || compareReads(position, best, this.view, this.towardsEnd) < 0) best = position;
+  /** Within a list, as `compareReads` says by its view; across lists, the one nearer its own view. */
+  private comparePlaces(a: Place, b: Place): number {
+    const aView = this.views.get(a.list);
+    if (a.list === b.list) return compareReads(a.position, b.position, aView?.view ?? null, aView?.towardsEnd ?? true);
+    return readDistance(a.position, aView?.view ?? null) - readDistance(b.position, this.views.get(b.list)?.view ?? null);
+  }
+
+  /** The place of the entry's reader that is nearest its view. */
+  private placeOf(entry: Entry<T>): Place {
+    let best: Place | undefined;
+    for (const place of entry.readers.values()) {
+      if (best === undefined || this.comparePlaces(place, best) < 0) best = place;
     }
-    return best ?? null;
+    return best ?? { position: null, list: MAIN_LIST };
   }
 
   private start(entry: Entry<T>): void {

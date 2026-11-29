@@ -3,6 +3,7 @@ import { expect, test, type Download, type Page } from './test';
 import { openHarness, waitForReady } from './harness';
 import { generatedJpeg, importFiles, tiles } from './library';
 import { setMaskValue } from './masks';
+import { chooseExportDestination, exportTab, startExport } from './export-dialog';
 
 /**
  * The Edit view edits a working image (spec 6.10) and loads the full size
@@ -170,10 +171,11 @@ test('a full-size export from the working image matches the export renderer’s'
   await page.getByRole('banner').getByRole('button', { name: /^Export 1/ }).click();
   await page.getByRole('radio', { name: /^JPEG/ }).check();
   await page.getByRole('slider', { name: /Quality/ }).fill('92');
+  await exportTab(page, 'Size');
   await page.getByRole('combobox', { name: 'Size' }).selectOption({ label: 'Original size' });
-  await page.getByRole('radio', { name: 'Download to this computer' }).check();
+  await chooseExportDestination(page, 'download');
   const fromRenderer = page.waitForEvent('download', { timeout: 300_000 });
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await startExport(page);
   const rendererBytes = await bytesOf(await fromRenderer);
   log('renderer export');
 
