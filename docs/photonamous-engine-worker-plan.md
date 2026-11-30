@@ -11,18 +11,23 @@ engine") and its deviation "The engine runs on the main thread", for
 Photonamous only. Lopsy shares the engine and its browser host and must
 not change.
 
-Status: planned, nothing built. Written 2026-11-30 against `origin/main`
-87f86d299. The numbers in section 2 were measured that day. Section 15
-is for progress and decisions taken while building.
+Status: **shelved** on 2026-11-30, the day it was written, against
+`origin/main` 87f86d299. Seamus read the measurements in section 2 and
+judged the plan high touch for low gain: on WebGPU the main thread is
+already free while a photo is edited, and only exports hold it. What is
+built instead is the small part that removes most of those stalls, the
+export encoders in a CPU worker (section 15). The stages below are kept
+as the record of what a worker engine would take, should the numbers
+change.
 
 | Stage | What | State |
 |---|---|---|
-| 1 | One interface, the engine still on the page behind it | Not started |
-| 2 | The host draws to an `OffscreenCanvas`, on both backends | Not started |
-| 3 | Export and preview engines in a worker | Not started |
-| 4 | The Edit view's engine in a worker, behind a switch | Not started |
-| 5 | One compiled module for a worker and its RAW decoders | Not started |
-| 6 | The worker by default where it is supported, and the documents | Not started |
+| 1 | One interface, the engine still on the page behind it | Shelved |
+| 2 | The host draws to an `OffscreenCanvas`, on both backends | Shelved |
+| 3 | Export and preview engines in a worker | Shelved |
+| 4 | The Edit view's engine in a worker, behind a switch | Shelved |
+| 5 | One compiled module for a worker and its RAW decoders | Shelved |
+| 6 | The worker by default where it is supported, and the documents | Shelved |
 
 Paths that start with `src/` or `e2e/` are under `apps/photonamous/`.
 Line numbers are `origin/main`'s at 87f86d299.
@@ -863,4 +868,25 @@ it; anything in Lopsy.
 
 ## 15. Progress, and decisions taken while building
 
-Nothing yet.
+### Decided
+
+1. **The worker engine is shelved** (Seamus, 2026-11-30). Six PRs, a
+   mirrored interface and a host change, for stalls that on WebGPU happen
+   only during exports, is the wrong trade. None of stages 1 to 6 is
+   built.
+2. **The export encoders move to a worker instead.** Section 2's profile
+   puts the export stalls in CPU encoders running in wasm on the main
+   thread, not in GPU work: the 16-bit TIFF and PNG encoders, the PQ PNG
+   encoder and the gain map. Each is a plain function over a pixel
+   buffer, so each can run in a CPU-only worker with its own instance of
+   the module, as the RAW decoders do, with the buffer transferred. One
+   PR, no `OffscreenCanvas`, no host change beyond new exports, nothing
+   in Lopsy.
+
+### Not done
+
+- WebGL exports still block in `readPixels` while the GPU finishes, and
+  opening a photo on WebGL still costs the page a third to half a
+  second. A worker engine is what would remove those.
+- Tiled exports encode from the picture the engine assembles in its own
+  memory (`encodeExportAssembly`), on the main thread as before.
