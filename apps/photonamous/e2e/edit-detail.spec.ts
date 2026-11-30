@@ -17,8 +17,9 @@ import { isHardwareGpu } from './gpu-args';
  * (but for Straighten); on SwiftShader they differ by its rounding (see
  * export-tiles.spec.ts), with no seam.
  *
- * The RAW case reads a real camera file from LOPSY_RAF_SAMPLES and is
- * skipped without it.
+ * The RAW cases read a real camera file from LOPSY_RAF_SAMPLES and are
+ * skipped without it: one as it opens (the sharpening and noise reduction a
+ * RAW opens with), one with Noise and Color noise raised.
  */
 
 declare global {
@@ -323,6 +324,7 @@ const TURNED_QUARTER: RecipePatch = {
 };
 const STRAIGHTENED: RecipePatch = { areas: { 'area-c': COMPOSED_AREA }, sharpness: { amount: 50, radius: 1, edges: 0 }, framing: { angle: 7 } };
 const VIEW = { zoom: 1, panX: 140, panY: -90 };
+const RAW_CROP = { x: 0.2, y: 0.2, width: 0.6, height: 0.6 };
 
 test.describe('the detail at 100 %', () => {
   test.setTimeout(15 * 60_000);
@@ -347,13 +349,22 @@ test.describe('the detail at 100 %', () => {
     expectNearlyWhole('Straighten', difference(whole, tiled), { max: 16, mean: 0.2 });
   });
 
-  test('a RAW file', async ({ page }) => {
+  test('a RAW file as it opens, with its own sharpening and noise reduction', async ({ page }) => {
     const dir = process.env.LOPSY_RAF_SAMPLES;
     const path = dir ? join(dir, 'DSCF8078.RAF') : '';
     test.skip(!dir || !existsSync(path), 'Set LOPSY_RAF_SAMPLES to the sample-raf-images folder to run this test');
-    const { whole, tiled, record } = await compareDetail(page, path, 4096, { framing: { crop: { x: 0.2, y: 0.2, width: 0.6, height: 0.6 } } }, VIEW);
+    const { whole, tiled, record } = await compareDetail(page, path, 4096, { framing: RAW_CROP }, VIEW);
     expect(record.shown).not.toBeNull();
     expectNearlyWhole('RAW', difference(whole, tiled));
+  });
+
+  test('a RAW file with Noise and Color noise raised', async ({ page }) => {
+    const dir = process.env.LOPSY_RAF_SAMPLES;
+    const path = dir ? join(dir, 'DSCF8078.RAF') : '';
+    test.skip(!dir || !existsSync(path), 'Set LOPSY_RAF_SAMPLES to the sample-raf-images folder to run this test');
+    const { whole, tiled, record } = await compareDetail(page, path, 4096, { noise: { luminance: 60, color: 60 }, framing: RAW_CROP }, VIEW);
+    expect(record.shown).not.toBeNull();
+    expectNearlyWhole('RAW, Noise and Color noise 60', difference(whole, tiled));
   });
 });
 

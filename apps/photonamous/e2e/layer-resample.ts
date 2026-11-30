@@ -205,6 +205,8 @@ function difference(a: Decoded, b: Decoded, plan: TilePlan | null): Difference {
  * GPU the files must be the same bytes.
  */
 const SIXTEEN = { max: 2048, mean: 0.1, seam: 32 };
+/** The mean difference a RAW photo's lens resample is held to (`isRawLens`, below). */
+const RAW_LENS_MEAN = 0.3;
 
 /**
  * `isRawLens`: a lens resample of a RAW photo's linear data, at its own
@@ -216,7 +218,11 @@ const SIXTEEN = { max: 2048, mean: 0.1, seam: 32 };
  * off), while on the machine's GPU, WebGPU and WebGL, every such file is
  * the whole's bytes (measured 2026-11-30). So there the share along the
  * edges is not held to the share elsewhere; how large the differences
- * along the edges are still is, and the machine's GPU's bytes.
+ * along the edges are still is, and the machine's GPU's bytes. Such a
+ * photo opens with its own sharpening and noise reduction, which pass over
+ * the resampled layer and widen SwiftShader's rounding (a RAF's corner as
+ * it opens: 0.163 on average, measured 2026-11-30), so its mean is held to
+ * 0.3; the machine's GPU's bytes still are held.
  */
 export function expectNearlyWhole(name: string, whole: Buffer, tiled: Buffer, plan: TilePlan | null, isRawLens = false): void {
   if (whole.equals(tiled)) {
@@ -227,7 +233,7 @@ export function expectNearlyWhole(name: string, whole: Buffer, tiled: Buffer, pl
   const d = difference(decodePng(whole), decodePng(tiled), plan);
   console.log(`${name}: ${JSON.stringify(d)}`);
   expect.soft(d.max, `${name}: the largest difference`).toBeLessThanOrEqual(SIXTEEN.max);
-  expect.soft(d.mean, `${name}: the mean difference`).toBeLessThan(SIXTEEN.mean);
+  expect.soft(d.mean, `${name}: the mean difference`).toBeLessThan(isRawLens ? RAW_LENS_MEAN : SIXTEEN.mean);
   expect.soft(d.seamMax, `${name}: along the tiles' edges, against elsewhere`).toBeLessThanOrEqual(Math.max(d.elsewhereMax, 1) + SIXTEEN.seam);
   if (!isRawLens) expect.soft(d.seamRate, `${name}: the share that differs along the tiles' edges`).toBeLessThanOrEqual(2 * d.elsewhereRate + 0.001);
 }

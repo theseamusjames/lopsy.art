@@ -32,8 +32,9 @@ import { decodeInPage, decodePng, decodeTiff, markedByBrowser, regionDifference,
  * turned from windows of the framed image, and the affine transform's
  * bilinear read rounds differently again; it is held to a few 8-bit steps.
  *
- * The RAW case reads a real camera file from LOPSY_RAF_SAMPLES and is
- * skipped without it.
+ * The RAW cases read a real camera file from LOPSY_RAF_SAMPLES and are
+ * skipped without it: one as it opens (the sharpening and noise reduction a
+ * RAW opens with), one with every stage and the noise reduction raised.
  */
 
 declare global {
@@ -323,7 +324,11 @@ const HDR_JPEG = { format: 'hdr-jpeg', maxLongEdge: null, metadata: 'none', qual
 /** The RAW sample, cropped to a part of its frame (so the files stay small enough to hand back), and a limit that makes that a few tiles. */
 const RAF_SAMPLE = 'DSCF8078.RAF';
 const RAF_LIMIT = 2048;
-const RAF_EDIT: RecipePatch = { ...EVERYTHING, framing: { crop: { x: 0.31, y: 0.27, width: 0.42, height: 0.44 } } };
+const RAF_FRAMING = { crop: { x: 0.31, y: 0.27, width: 0.42, height: 0.44 } };
+/** Every stage, with the noise reduction raised (the RAW's own, which follows its measured noise) to reach far. */
+const RAF_EDIT: RecipePatch = { ...EVERYTHING, noise: { luminance: 60, color: 60, detail: 50 }, framing: RAF_FRAMING };
+/** The photo as it opens: the sharpening and noise reduction a RAW opens with, and the crop. */
+const RAF_AS_OPENED: RecipePatch = { framing: RAF_FRAMING };
 
 const STRAIGHTENED_SIXTEEN = { max: 1024, mean: 2, seam: 64 };
 const STRAIGHTENED_JPEG = { max: 16, mean: 0.2, seam: 2 };
@@ -388,11 +393,13 @@ const JPEG_LIMITS: Limits = { max: 16, mean: 0.02, seam: 0 };
 /**
  * A RAW photo whose file's lens corrections are in use (a RAF opens with
  * them): its layer is resampled once more, and SwiftShader rounds a tile's
- * reads of it a little differently from the whole's (measured 2026-11-30:
- * 0.167 on average, WebGPU and WebGL alike, against 0.041 with the Lens
- * switch off). On the machine's GPU the files must still be the same bytes.
+ * reads of it a little differently from the whole's (measured 2026-11-30,
+ * with Noise and Color noise at 60: 0.393 on average, WebGPU and WebGL
+ * alike, against 0.098 with the Lens switch off; as the photo opens: 0.088
+ * against 0.017). On the machine's GPU the files must still be the same
+ * bytes.
  */
-const RAW_LENS_SIXTEEN: Limits = { max: 2048, mean: 0.3, seam: 32 };
+const RAW_LENS_SIXTEEN: Limits = { max: 2048, mean: 0.6, seam: 32 };
 
 type Decoder = 'png' | 'tiff' | 'page';
 
@@ -442,8 +449,12 @@ test.describe('exports in tiles', () => {
 
   test('Rotate and Flip: the tiles’ windows are turned as the whole is', async ({ page }) => {
     const file = { name: 'turned.jpg', mimeType: 'image/jpeg', buffer: await picture(page, 1600, 1000) };
-    const { whole, tiled, plan } = await exportBoth(page, file, 1024, TURNED_QUARTER, [PNG16]);
-    expect(plan.tiles.length).toBeGreaterThan(1);
+    // 860 makes 2 × 2 tiles whose edges are clear of this picture's hard
+    // lines. SwiftShader's rounding differs from the whole's along those
+    // lines whatever the tiles are (the same rows differ under any plan),
+    // and an edge that lands beside one would be read as a seam.
+    const { whole, tiled, plan } = await exportBoth(page, file, 860, TURNED_QUARTER, [PNG16]);
+    expect([plan.columns, plan.rows]).toEqual([2, 2]);
     const a = decodePng(whole[0] ?? Buffer.alloc(0));
     expect([a.width, a.height]).toEqual([880, 1440]);
     await expectNearlyWhole(page, 'Rotate and Flip, 16-bit PNG', whole[0], tiled[0], plan, 'png', SIXTEEN);
@@ -466,6 +477,17 @@ test.describe('exports in tiles', () => {
     const { whole, tiled, plan } = await exportBoth(page, join(dir ?? '', name ?? ''), RAF_LIMIT, RAF_EDIT, [PNG16]);
     expect(plan.tiles.length).toBeGreaterThan(1);
     await expectNearlyWhole(page, 'RAW, 16-bit PNG', whole[0], tiled[0], plan, 'png', RAW_LENS_SIXTEEN);
+  });
+
+  test('a RAW photo as it opens, with its own sharpening and noise reduction: the tiles are the whole photo’s', async ({ page }) => {
+    const dir = process.env.LOPSY_RAF_SAMPLES;
+    const name = dir && existsSync(dir) ? readdirSync(dir).find((f) => f === RAF_SAMPLE) : undefined;
+    test.skip(!dir || !name, 'Set LOPSY_RAF_SAMPLES to the sample-raf-images folder to run this test');
+    const { whole, tiled, plan } = await exportBoth(page, join(dir ?? '', name ?? ''), RAF_LIMIT, RAF_AS_OPENED, [PNG16]);
+    expect(plan.tiles.length).toBeGreaterThan(1);
+    // The defaults sharpen and reduce noise: the tiles carry an apron for them.
+    expect(plan.apron).toBeGreaterThan(0);
+    await expectNearlyWhole(page, 'RAW as it opens, 16-bit PNG', whole[0], tiled[0], plan, 'png', RAW_LENS_SIXTEEN);
   });
 });
 
