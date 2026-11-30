@@ -277,7 +277,8 @@ describe('recipeWithChanges', () => {
       }
       expect(liveAreas(recipe).length, `seed ${seed} made areas`).toBeGreaterThan(0);
     }
-  });
+    // 1,800 edits, each read twice and compared whole: seconds on a slow runner.
+  }, 60_000);
 
   it('keeps every area and the record itself for an edit that names no area, and only the others for one that does', () => {
     const first = addArea(DEFAULT_RECIPE, 'brush', areaId(20));
