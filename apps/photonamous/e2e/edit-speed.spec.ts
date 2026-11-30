@@ -53,13 +53,15 @@ import { newId, newShortId } from '../../../packages/photos-core/src/library/ids
  * SPEED_EXPORT_SAMPLES (file names) and SPEED_CHANGES (30) narrow a run;
  * SPEED_VIEWPORT (2560x1440) sets the window's size. SPEED_DRAG_MOVES (360)
  * and SPEED_DRAG_MOVE_MS (8) shape the long drag, and SPEED_TRACE_DIR keeps
- * its traces.
+ * its traces (and, with SPEED_PARTS including profile, each profiled edit
+ * frame series' CPU profile).
  *
  * The masks made of components (brush, brightness and colour ranges,
  * combined) are measured only when asked for. SPEED_RECIPES takes e and f:
  * (e) is (b) and (f) is (c) with four such masks (`fourMasks`), framed at
  * the working size and, with zoom, fitted at full size, where zoom then
- * also frames (d). SPEED_DRAG_RECIPES (c; any of b,c,d,e,f) are the
+ * also frames (d), and (c) again once the masks are gone, so (c) and (f)
+ * are also compared one after the other. SPEED_DRAG_RECIPES (c; any of b,c,d,e,f) are the
  * recipes the long drag is made with. Three more parts, on (b) with one
  * mask, on the working image and at full size: `paint` paints one stroke of
  * SPEED_PAINT_MOVES (120) pointer moves on a brush that holds each of
@@ -275,6 +277,8 @@ interface FrameTimes {
   readonly render: number;
   /** The render call itself, on the main thread (wasm encoding and submitting the passes), ms. */
   readonly call: number;
+  /** The page's handling of the step's pointer move and input event, ms (`instrument`). */
+  readonly handling: number;
   /** WebGPU only: render passes the frame encoded, and the megapixels of their targets (0 on WebGL). */
   readonly passes: number;
   readonly megapixels: number;
@@ -326,10 +330,19 @@ async function instrument(page: Page, countsGl = false): Promise<void> {
       /** WebGPU: the bytes of every texture made and not destroyed, and the most that has been at once. */
       textureBytes: number;
       texturePeak: number;
+      /** The ms the page has spent handling pointer moves and input events, each from the window's capture to its bubble. */
+      handling: number;
     }
-    const speed: Speed = { lastMove: 0, queues: new Set(), onScreen: null, isHooked: false, passes: 0, pixels: 0, textureBytes: 0, texturePeak: 0 };
+    const speed: Speed = { lastMove: 0, queues: new Set(), onScreen: null, isHooked: false, passes: 0, pixels: 0, textureBytes: 0, texturePeak: 0, handling: 0 };
     (window as unknown as { __speed: Speed }).__speed = speed;
     addEventListener('pointermove', (event) => (speed.lastMove = event.timeStamp), { capture: true });
+    // A slider's draft is rendered within its input event (React's discrete update, effects included); a
+    // handler that stops the event's propagation goes uncounted.
+    for (const type of ['pointermove', 'input']) {
+      let started = 0;
+      addEventListener(type, () => (started = performance.now()), { capture: true });
+      addEventListener(type, () => (speed.handling += performance.now() - started));
+    }
     const queue = (globalThis as unknown as { GPUQueue?: { prototype: { submit: (...args: unknown[]) => unknown } } }).GPUQueue;
     if (queue) {
       const submit = queue.prototype.submit;
@@ -467,11 +480,13 @@ async function timeFrame(page: Page, act: () => Promise<void>): Promise<FrameTim
       lastMove: number;
       queues: Set<{ onSubmittedWorkDone: () => Promise<void> }>;
       onScreen: ((at: number) => void) | null;
-      frame: Promise<{ latency: number; render: number; call: number; passes: number; megapixels: number } | null>;
+      frame: Promise<{ latency: number; render: number; call: number; handling: number; passes: number; megapixels: number } | null>;
       passes: number;
       pixels: number;
+      handling: number;
     }
     const speed = (window as unknown as { __speed: Speed }).__speed;
+    speed.handling = 0;
     speed.frame = new Promise((resolve) => {
       const timer = setTimeout(() => {
         speed.onScreen = null;
@@ -505,7 +520,7 @@ async function timeFrame(page: Page, act: () => Promise<void>): Promise<FrameTim
             if (error !== gl.NO_ERROR) throw new Error(`the one-pixel read failed (GL error ${error})`);
           }
           const done = performance.now();
-          resolve({ latency: done - speed.lastMove, render: done - renderAt, call: returned - renderAt, passes, megapixels });
+          resolve({ latency: done - speed.lastMove, render: done - renderAt, call: returned - renderAt, handling: speed.handling, passes, megapixels });
         });
       };
     });
@@ -702,11 +717,17 @@ function frameStats(frames: readonly FrameTimes[], misses: readonly number[]) {
   const latency = frames.map((f) => f.latency);
   const render = frames.map((f) => f.render);
   const call = frames.map((f) => f.call);
+  // Pointer event to the start of the render call: the main thread's work for the draft, and the wait for the animation frame.
+  const beforeRender = frames.map((f) => f.latency - f.render);
   return {
     frames: frames.length,
     misses,
     latencyMedian: round(quantile(latency, 0.5)),
     latencyP90: round(quantile(latency, 0.9)),
+    beforeRenderMedian: round(quantile(beforeRender, 0.5)),
+    beforeRenderP90: round(quantile(beforeRender, 0.9)),
+    handlingMedian: round(quantile(frames.map((f) => f.handling), 0.5)),
+    handlingP90: round(quantile(frames.map((f) => f.handling), 0.9)),
     renderMedian: round(quantile(render, 0.5)),
     renderP90: round(quantile(render, 0.9)),
     callMedian: round(quantile(call, 0.5)),
@@ -753,6 +774,7 @@ async function stepSeries(page: Page, base: Omit<Series, 'run' | 'at'>, slider: 
     let hot: { name: string; ms: number }[] | null = null;
     if (cdp) {
       const { profile } = await cdp.send('Profiler.stop');
+      if (TRACE_DIR) writeFileSync(join(TRACE_DIR, `profile-${suiteRenderer}-${base.what.replace(/[^a-z0-9]+/gi, '-')}.cpuprofile`), JSON.stringify(profile));
       hot = hotFunctions(profile as unknown as { nodes: ProfileNode[]; samples?: number[]; timeDeltas?: number[] });
       await cdp.detach();
     }
@@ -889,6 +911,8 @@ interface DragWatch {
   readonly longTasks: number[];
   /** Each live-view render: when its call started, and when the GPU had finished it (0 when that was never seen). */
   readonly renders: { start: number; done: number }[];
+  /** The ms spent handling pointer moves and input events during the drag (`instrument`). */
+  readonly handling: number;
   readonly start: number;
   readonly end: number;
 }
@@ -905,11 +929,13 @@ async function watchDrag(page: Page, name: string): Promise<void> {
     interface Speed {
       queues: Set<{ onSubmittedWorkDone: () => Promise<void> }>;
       onScreen: ((at: number) => void) | null;
+      handling: number;
       drag: {
         frames: { t: number; value: string }[];
         moves: { at: number; handled: number; coalesced: number }[];
         longTasks: number[];
         renders: { start: number; done: number }[];
+        handling: number;
         start: number;
         end: number;
         stop: () => void;
@@ -928,11 +954,13 @@ async function watchDrag(page: Page, name: string): Promise<void> {
       moves: [],
       longTasks: [],
       renders: [],
+      handling: speed.handling,
       start: performance.now(),
       end: 0,
       stop: () => {
         isOn = false;
         drag.end = performance.now();
+        drag.handling = speed.handling - drag.handling;
         removeEventListener('pointermove', onMove, { capture: true });
         tasks.disconnect();
         speed.onScreen = null;
@@ -985,8 +1013,8 @@ async function readDrag(page: Page): Promise<DragWatch> {
     const drag = (window as unknown as { __speed: { drag: DragWatch & { stop: () => void } } }).__speed.drag;
     drag.stop();
     performance.mark('speed-drag-end');
-    const { frames, moves, longTasks, renders, start, end } = drag;
-    return { frames, moves, longTasks, renders, start, end };
+    const { frames, moves, longTasks, renders, handling, start, end } = drag;
+    return { frames, moves, longTasks, renders, handling, start, end };
   });
 }
 
@@ -1108,6 +1136,8 @@ async function dragSeries(page: Page, base: Omit<Series, 'run' | 'at'>): Promise
         drainMs,
         movesHandled: watch.moves.length,
         moveDelay: spread(watch.moves.map((m) => m.handled - m.at)),
+        handlingMs: round(watch.handling),
+        handlingPerMove: round(watch.handling / Math.max(1, watch.moves.length)),
         animationFrames: watch.frames.length,
         animationFrameGap: spread(gaps(frameTimes)),
         valueFrames: changed.length,
@@ -1446,6 +1476,8 @@ test.describe('Edit speed on the real GPU', () => {
                 if (!RECIPES.has(step)) continue;
                 await withRecipe(page, step, own, async (what, masks) => frameSeries(page, { ...base, sample, what: `frame fit at full size ${what}`, masks, ...(await screenState(page)) }, step));
               }
+              // (c) once more, after the masks have come and gone: measured where (f) was, on the same footing.
+              await frameSeries(page, { ...base, sample, what: 'frame fit at full size (c) heavy, after the masks', ...(await screenState(page)) }, 'c');
             }
           }
           // One long drag, as a hand makes it, and whether the control keeps up with the pointer during it, for
