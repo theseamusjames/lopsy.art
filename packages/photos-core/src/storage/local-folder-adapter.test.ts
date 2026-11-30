@@ -205,6 +205,37 @@ describe('LocalFolderAdapter on a folder with files it does not know', () => {
     await reopened.trash(file.id);
     expect((await reopened.getFile(file.id))?.trashed).toBe(true);
   });
+
+  it('leaves no file on disk when a new file’s write fails', async () => {
+    const disk = new FakeDirectoryHandle('Pictures');
+    const adapter = await open(disk);
+    const root = await adapter.getRoot();
+    failNextWrites(1);
+    await expect(adapter.createFile({ parentId: root.id, name: 'full.jpg', mimeType: 'image/jpeg' }, new Blob(['jpeg']))).rejects.toMatchObject({
+      code: 'quota-exceeded',
+    });
+    expect(await listPaths(disk)).not.toContain('full.jpg');
+    expect(await adapter.listChildren(root.id)).toEqual([]);
+  });
+
+  it('leaves no file on disk when a new file’s write is cancelled part way', async () => {
+    const disk = new FakeDirectoryHandle('Pictures');
+    const adapter = await open(disk);
+    const root = await adapter.getRoot();
+    const controller = new AbortController();
+    // The cancel lands once the file exists on disk, as an export's Stop can during the write.
+    const original = disk.getFileHandle.bind(disk);
+    disk.getFileHandle = async (name: string, options?: { create?: boolean }) => {
+      const handle = await original(name, options);
+      if (name === 'stopped.jpg') controller.abort();
+      return handle;
+    };
+    await expect(
+      adapter.createFile({ parentId: root.id, name: 'stopped.jpg', mimeType: 'image/jpeg' }, new Blob(['jpeg']), { signal: controller.signal }),
+    ).rejects.toMatchObject({ code: 'aborted' });
+    expect(await listPaths(disk)).not.toContain('stopped.jpg');
+    expect(await adapter.listChildren(root.id)).toEqual([]);
+  });
 });
 
 describe('LocalFolderAdapter when the index cannot be saved', () => {
