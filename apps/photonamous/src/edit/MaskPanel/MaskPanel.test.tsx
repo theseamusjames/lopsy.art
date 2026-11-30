@@ -2,7 +2,7 @@
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_RECIPE, addArea, addComponent, strokeValues, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, addArea, addComponent, removeComponent, strokeValues, type ComponentKind, type MaskOp, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { AreaFrame } from '../../engine/areas';
 import { applyChanges } from '../edit-controls';
 import { DEFAULT_STROKE_SETTINGS } from '../strokes/stroke-capture';
@@ -171,7 +171,7 @@ describe('MaskPanel', () => {
     expect(onCommitChanges).toHaveBeenLastCalledWith({ 'areas.r1.fx.sharpness.amount': 0 }, 'Mask 1: remove sharpness & noise');
   });
 
-  it('keeps the shape under a closed Position', () => {
+  it('keeps the selected shape under a closed Position, before Amount', () => {
     const host = mount(<Panel />);
     const position = button(host, 'Position');
     expect(position.getAttribute('aria-expanded')).toBe('false');
@@ -182,7 +182,7 @@ describe('MaskPanel', () => {
     click(position);
     expect(position.getAttribute('aria-expanded')).toBe('true');
     expect(body?.hidden).toBe(false);
-    expect(sliderNames(host).slice(8)).toEqual(['Center X', 'Center Y', 'Width', 'Height', 'Turn', 'Feather']);
+    expect(sliderNames(host).slice(0, 7)).toEqual(['Center X', 'Center Y', 'Width', 'Height', 'Turn', 'Feather', 'Amount']);
 
     click(position);
     expect(body?.hidden).toBe(true);
@@ -223,7 +223,10 @@ describe('MaskPanel', () => {
     const part = addComponent(one, 'r1', 'brush', 'p1', 'add');
     if (!part) throw new Error('no component');
     const both = mount(<Panel recipe={applyChanges(one, part.values)} />);
-    expect(both.querySelector('[data-mask="r1"]')?.textContent).toContain('Combined');
+    expect(both.querySelector('[data-mask="r1"]')?.textContent).toContain('Radial, Brush');
+    // The brush is selected, the last: no Position until the ellipse is.
+    expect([...both.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Position')).toBe(false);
+    act(() => root?.render(<Panel recipe={applyChanges(one, part.values)} selectedComponentId="base" />));
     expect(button(both, 'Position')).toBeTruthy();
   });
 
@@ -292,6 +295,165 @@ describe('MaskPanel', () => {
     expect(onAdd).toHaveBeenLastCalledWith('brightness');
     choose(button(foot, 'New mask'), 'Color range');
     expect(onAdd).toHaveBeenLastCalledWith('color');
+  });
+
+  describe("a mask's components", () => {
+    /** A radial mask with further parts of these kinds, each combined by `op`. */
+    function combined(parts: readonly ComponentKind[], op: MaskOp = 'add'): Recipe {
+      return parts.reduce((recipe, kind, i) => {
+        const part = addComponent(recipe, 'r1', kind, `p${i + 1}`, op);
+        if (!part) throw new Error(`no ${kind}`);
+        return applyChanges(recipe, part.values);
+      }, radialRecipe());
+    }
+
+    function list(host: HTMLElement): HTMLElement {
+      const found = host.querySelector<HTMLElement>('[role="list"][aria-label="Mask 1 components"]');
+      if (!found) throw new Error('no list');
+      return found;
+    }
+
+    function rows(host: HTMLElement): string[] {
+      return [...list(host).querySelectorAll('li')].map((row) =>
+        [...row.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '').join(' | '),
+      );
+    }
+
+    it('lists each component with its kind, how it combines (all but the first) and Remove; the last is selected', () => {
+      const host = mount(<Panel recipe={combined(['brush', 'brightness'], 'subtract')} />);
+      expect(rows(host)).toEqual([
+        'Radial | Remove Radial from Mask 1',
+        'Brush | How Brush combines: Subtract | Remove Brush from Mask 1',
+        'Brightness range | How Brightness range combines: Subtract | Remove Brightness range from Mask 1',
+      ]);
+      const pressed = [...list(host).querySelectorAll('[aria-pressed]')].map((b) => b.getAttribute('aria-pressed'));
+      expect(pressed).toEqual(['false', 'false', 'true']);
+      expect(list(host).querySelector('[data-selected]')?.getAttribute('data-component')).toBe('p2');
+      // The kinds in order beside Invert, and the selected one's controls under the list.
+      expect(host.querySelector('[data-mask="r1"]')?.textContent).toContain('Radial, Brush, Brightness');
+      expect(host.querySelector('[aria-label="Mask 1 brightness range"]')).not.toBeNull();
+    });
+
+    it('numbers a kind from its second on, so each has a name of its own', () => {
+      const host = mount(<Panel recipe={combined(['radial', 'brush', 'brush'])} />);
+      expect(rows(host).map((r) => r.split(' | ')[0])).toEqual(['Radial', 'Radial 2', 'Brush', 'Brush 2']);
+      expect(button(host, 'Remove Brush 2 from Mask 1')).toBeDefined();
+    });
+
+    it('selects a component from its row; its controls show', () => {
+      const onSelectComponent = vi.fn();
+      const recipe = combined(['brush']);
+      const host = mount(<Panel recipe={recipe} onSelectComponent={onSelectComponent} />);
+      expect(host.querySelector('[aria-label="Mask 1 brush"]')).not.toBeNull();
+      click(button(list(host), 'Radial'));
+      expect(onSelectComponent).toHaveBeenCalledWith('r1', 'base');
+      act(() => root?.render(<Panel recipe={recipe} onSelectComponent={onSelectComponent} selectedComponentId="base" />));
+      expect(host.querySelector('[aria-label="Mask 1 brush"]')).toBeNull();
+      expect(button(host, 'Position')).toBeDefined();
+    });
+
+    it('changes how a component combines from its menu, as one step, and not when the same is chosen', () => {
+      const onComponentsChange = vi.fn();
+      const host = mount(<Panel recipe={combined(['brush'])} onComponentsChange={onComponentsChange} />);
+      const op = button(host, 'How Brush combines: Add');
+      click(op);
+      expect([...document.querySelectorAll('[role="menu"][aria-label="How Brush combines"] [role="menuitem"]')].map((i) => i.textContent)).toEqual([
+        'AddAdds its part to the mask',
+        'SubtractTakes its part away from the mask',
+        'IntersectKeeps only where the mask and it meet',
+      ]);
+      click(op);
+      choose(op, 'Subtract');
+      expect(onComponentsChange).toHaveBeenCalledWith({ 'areas.r1.parts.p1.op': 'subtract' }, 'Mask 1: brush subtracts');
+      choose(op, 'Add');
+      expect(onComponentsChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('adds any of the five kinds with Add to mask', () => {
+      const onAddComponent = vi.fn();
+      const host = mount(<Panel onAddComponent={onAddComponent} />);
+      const add = button(host, 'Add to mask');
+      click(add);
+      expect([...document.querySelectorAll('[role="menu"][aria-label="Add to mask"] [role="menuitem"]')].map((i) => i.textContent)).toEqual([
+        'LinearA gradient across the photo',
+        'RadialAn ellipse',
+        'BrushPaint it on the photo',
+        'Brightness rangeEverything as bright as what you click',
+        'Color rangeEverything the color of what you click',
+      ]);
+      click(add);
+      choose(add, 'Color range');
+      expect(onAddComponent).toHaveBeenCalledWith('r1', 'color');
+    });
+
+    it('holds Add to mask at eight components, and Brush in its menu at three brushes, saying why', () => {
+      const onAddComponent = vi.fn();
+      const full = mount(<Panel recipe={combined(['linear', 'radial', 'brush', 'brightness', 'color', 'linear', 'radial'])} onAddComponent={onAddComponent} />);
+      expect(rows(full)).toHaveLength(8);
+      expect(button(full, 'Add to mask').disabled).toBe(true);
+      expect(button(full, 'Add to mask').title).toBe('A mask holds 8 components');
+      act(() => root?.unmount());
+      const brushes = mount(<Panel recipe={combined(['brush', 'brush', 'brush'])} onAddComponent={onAddComponent} />);
+      const add = button(brushes, 'Add to mask');
+      expect(add.disabled).toBe(false);
+      click(add);
+      const brush = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.startsWith('Brush'));
+      expect(brush?.getAttribute('aria-disabled')).toBe('true');
+      expect(brush?.textContent).toBe('BrushA mask holds 3 brushes');
+      if (brush) click(brush);
+      expect(onAddComponent).not.toHaveBeenCalled();
+    });
+
+    it('removes a component as one step; the selected one hands selection and focus to its neighbour', () => {
+      const onComponentsChange = vi.fn();
+      const onSelectComponent = vi.fn();
+      const recipe = combined(['brush', 'linear']);
+      const host = mount(<Panel recipe={recipe} onComponentsChange={onComponentsChange} onSelectComponent={onSelectComponent} selectedComponentId="p1" />);
+      click(button(host, 'Remove Brush from Mask 1'));
+      expect(onComponentsChange).toHaveBeenCalledWith({ 'areas.r1.parts.p1.deleted': true }, 'Mask 1: remove brush');
+      expect(onSelectComponent).toHaveBeenLastCalledWith('r1', 'p2');
+      expect(document.activeElement?.closest('[data-component]')?.getAttribute('data-component')).toBe('p2');
+      // The base: its slot left empty, the parts read on.
+      click(button(host, 'Remove Radial from Mask 1'));
+      expect(onComponentsChange).toHaveBeenLastCalledWith(removeComponent(recipe, 'r1', 'base'), 'Mask 1: remove radial');
+    });
+
+    it('reads the first part as the start once the base is removed: it has no menu of how it combines', () => {
+      const recipe = combined(['brush', 'linear'], 'subtract');
+      const host = mount(<Panel recipe={applyChanges(recipe, removeComponent(recipe, 'r1', 'base'))} />);
+      expect(rows(host)).toEqual(['Brush | Remove Brush from Mask 1', 'Linear | How Linear combines: Subtract | Remove Linear from Mask 1']);
+      expect(host.querySelector('[data-mask="r1"]')?.textContent).toContain('Brush, Linear');
+    });
+
+    it("works on the selected part, not the first component: a brush part's Clear strokes, a range part's sliders", () => {
+      const onCommitChanges = vi.fn();
+      const onRangeCommit = vi.fn();
+      const withBrush = combined(['brush', 'brightness']);
+      const painted = applyChanges(withBrush, strokeValues('r1', 'p1', 's1', { p: [100, 100], s: 0.04, f: 50, w: 100, e: false }));
+      const host = mount(<Panel recipe={painted} selectedComponentId="p1" onCommitChanges={onCommitChanges} onRangeCommit={onRangeCommit} />);
+      click(button(host, 'Clear strokes'));
+      expect(onCommitChanges).toHaveBeenCalledWith({ 'areas.r1.parts.p1.strokes.s1': null }, 'Mask 1: clear strokes');
+      act(() => root?.render(<Panel recipe={painted} selectedComponentId="p2" onCommitChanges={onCommitChanges} onRangeCommit={onRangeCommit} />));
+      const from = host.querySelector<HTMLInputElement>('[aria-label="Mask 1 brightness range"] input[type="range"][aria-label="From"]');
+      if (!from) throw new Error('no From');
+      act(() => {
+        from.focus();
+        from.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(from, '60');
+        from.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => from.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })));
+      expect(onRangeCommit).toHaveBeenCalledWith('r1', 'p2', { lo: 60, hi: 100, soft: 10 }, 'Mask 1 brightness: from 60');
+    });
+
+    it('says an empty mask has nothing yet', () => {
+      const recipe = radialRecipe();
+      const host = mount(<Panel recipe={applyChanges(recipe, removeComponent(recipe, 'r1', 'base'))} />);
+      expect(host.querySelector('[role="list"]')).toBeNull();
+      expect(host.querySelector('[data-mask="r1"]')?.textContent).toContain('Nothing yet: add a component');
+      expect(host.querySelector('[data-mask="r1"]')?.textContent).toContain('Empty');
+      expect(button(host, 'Add to mask').disabled).toBe(false);
+    });
   });
 
   describe('a range mask, open', () => {

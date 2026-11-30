@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, addArea, addComponent, liveAreas, removeComponent } from '@lopsy/photos-core/library/recipe';
 import { applyChanges } from './edit-controls';
-import { MIN_RADIUS, areaLabel, dragLinear, dragRadial, ellipseAxes, hasAreaEffects, isAreaInUse, maskKindLabel, selectedComponentOf } from './area-edit';
+import {
+  MIN_RADIUS,
+  addComponentLabel,
+  addMaskLabel,
+  areaLabel,
+  componentNames,
+  dragLinear,
+  dragRadial,
+  ellipseAxes,
+  hasAreaEffects,
+  isAreaInUse,
+  maskKindLabel,
+  neighbourComponent,
+  opStepLabel,
+  removeComponentLabel,
+  selectedComponentOf,
+} from './area-edit';
 
 describe('dragLinear', () => {
   const start = { p0: { x: 10, y: 10 }, p1: { x: 10, y: 50 } };
@@ -50,7 +66,7 @@ describe('areaLabel', () => {
 });
 
 describe('maskKindLabel', () => {
-  it('names a one-component mask by its kind, and a mask of several or none as such', () => {
+  it('names a mask by its components\' kinds in order, or by their count when they would not fit, and an empty one as such', () => {
     const linear = addArea(DEFAULT_RECIPE, 'linear', 'l1');
     const radial = addArea(DEFAULT_RECIPE, 'radial', 'r1');
     if (!linear || !radial) throw new Error('no area');
@@ -63,8 +79,53 @@ describe('maskKindLabel', () => {
     expect(maskKindLabel(r)).toBe('Radial');
     const [both] = liveAreas(applyChanges(one, part.values));
     const [none] = liveAreas(applyChanges(one, removeComponent(one, 'r1', 'base')));
-    expect(both && maskKindLabel(both)).toBe('Combined');
+    expect(both && maskKindLabel(both)).toBe('Radial, Brush');
     expect(none && maskKindLabel(none)).toBe('Empty');
+    // Four, two of them ranges: too long for the line beside Invert.
+    const many = [['brightness', 'p2'], ['color', 'p3']].reduce((recipe, [kind, id]) => {
+      const more = addComponent(recipe, 'r1', kind as 'brightness' | 'color', id ?? '', 'intersect');
+      if (!more) throw new Error('no component');
+      return applyChanges(recipe, more.values);
+    }, applyChanges(one, part.values));
+    const [four] = liveAreas(many);
+    expect(four && maskKindLabel(four)).toBe('4 components');
+  });
+});
+
+describe('componentNames', () => {
+  it('names each component by its kind, numbering a kind from its second on', () => {
+    const added = addArea(DEFAULT_RECIPE, 'brush', 'm1');
+    if (!added) throw new Error('no area');
+    let recipe = applyChanges(DEFAULT_RECIPE, added.values);
+    for (const [kind, id] of [['radial', 'p1'], ['brush', 'p2'], ['brightness', 'p3'], ['brush', 'p4']] as const) {
+      const more = addComponent(recipe, 'm1', kind, id, 'subtract');
+      if (!more) throw new Error(`no ${kind}`);
+      recipe = applyChanges(recipe, more.values);
+    }
+    const [area] = liveAreas(recipe);
+    if (!area) throw new Error('no area');
+    expect(componentNames(area)).toEqual(['Brush', 'Radial', 'Brush 2', 'Brightness range', 'Brush 3']);
+    // The next after a removed one, else the one before; none when it was the only one.
+    expect(neighbourComponent(area, 'p2')).toBe('p3');
+    expect(neighbourComponent(area, 'p4')).toBe('p3');
+    expect(neighbourComponent(area, 'base')).toBe('p1');
+    expect(neighbourComponent(area, 'gone')).toBeNull();
+    const [lone] = liveAreas(applyChanges(DEFAULT_RECIPE, added.values));
+    expect(lone && neighbourComponent(lone, 'base')).toBeNull();
+  });
+});
+
+describe('history labels', () => {
+  it('name the mask and the component', () => {
+    expect(addMaskLabel('linear')).toBe('Add linear mask');
+    expect(addMaskLabel('brightness')).toBe('Add brightness range mask');
+    expect(addMaskLabel('color')).toBe('Add color range mask');
+    expect(addComponentLabel('Mask 1', 'brush')).toBe('Mask 1: add brush');
+    expect(addComponentLabel('Sky', 'color')).toBe('Sky: add color range');
+    expect(opStepLabel('Mask 1', 'Brush 2', 'subtract')).toBe('Mask 1: brush 2 subtracts');
+    expect(opStepLabel('Mask 1', 'Radial', 'intersect')).toBe('Mask 1: radial intersects');
+    expect(opStepLabel('Mask 1', 'Linear', 'add')).toBe('Mask 1: linear adds');
+    expect(removeComponentLabel('Mask 1', 'Brush')).toBe('Mask 1: remove brush');
   });
 });
 
