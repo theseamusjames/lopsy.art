@@ -40,7 +40,11 @@ import { newId, newShortId } from '../../../packages/photos-core/src/library/ids
  * a person does and times its full size arriving by itself. `drag` makes
  * one long drag and says whether the slider kept up with the pointer
  * during it (`dragSeries`; docs/photonamous-setup.md, "A drag at full
- * size").
+ * size"). `auto`, `paint` (in a second, continuous stroke) and `export`
+ * also say what the page's main thread did meanwhile (`mainStart`,
+ * `mainRead`): its long tasks and the gaps between its animation frames,
+ * the longest of which is how long nothing on the page could move
+ * (docs/photonamous-engine-worker-plan.md, section 2).
  *
  * Runs only with PHOTONAMOUS_GPU=hardware and LOPSY_RAF_SAMPLES, one
  * renderer per run (docs/photonamous-setup.md, "Measuring on the real GPU"):
@@ -335,6 +339,27 @@ async function instrument(page: Page, countsGl = false): Promise<void> {
     }
     const speed: Speed = { lastMove: 0, queues: new Set(), onScreen: null, isHooked: false, passes: 0, pixels: 0, textureBytes: 0, texturePeak: 0, handling: 0 };
     (window as unknown as { __speed: Speed }).__speed = speed;
+    // The main thread's long tasks (always noted) and, between `start` and `stop`, its animation frames.
+    const main = { from: 0, run: 0, tasks: [] as { start: number; duration: number }[], frames: [] as number[] };
+    (speed as unknown as { main: typeof main }).main = main;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) main.tasks.push({ start: entry.startTime, duration: entry.duration });
+    }).observe({ type: 'longtask', buffered: true });
+    (speed as unknown as { mainStart: () => void }).mainStart = () => {
+      main.from = performance.now();
+      main.frames = [];
+      // One loop per start: a loop from an earlier start ends at its next frame.
+      const run = ++main.run;
+      const tick = () => {
+        if (main.run !== run) return;
+        main.frames.push(performance.now());
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    };
+    (speed as unknown as { mainStop: () => void }).mainStop = () => {
+      main.run += 1;
+    };
     addEventListener('pointermove', (event) => (speed.lastMove = event.timeStamp), { capture: true });
     // A slider's draft is rendered within its input event (React's discrete update, effects included); a
     // handler that stops the event's propagation goes uncounted.
@@ -450,6 +475,58 @@ async function instrument(page: Page, countsGl = false): Promise<void> {
       };
     }
   }, countsGl);
+}
+
+/** What the main thread did since `mainStart`: its long tasks (over 50 ms) and the gaps between its animation frames. */
+interface MainWatch {
+  readonly ms: number;
+  readonly longTasks: number;
+  readonly longTaskTotal: number;
+  readonly longTaskMax: number;
+  /** The sum of each long task's time past 50 ms (total blocking time). */
+  readonly blocked: number;
+  readonly longest: number[];
+  readonly frames: number;
+  readonly frameGapMedian: number;
+  readonly frameGapP99: number;
+  readonly frameGapMax: number;
+  readonly gapsOver50: number;
+  readonly gapsOver100: number;
+  /** Frames that did not come: each gap's length in median gaps, less one, summed. */
+  readonly framesMissed: number;
+}
+
+async function mainStart(page: Page): Promise<void> {
+  await page.evaluate(() => (window as unknown as { __speed: { mainStart: () => void } }).__speed.mainStart());
+}
+
+async function mainRead(page: Page, stop = false): Promise<MainWatch> {
+  return page.evaluate((stop) => {
+    const speed = (window as unknown as { __speed: { main: { from: number; tasks: { start: number; duration: number }[]; frames: number[] }; mainStop: () => void } }).__speed;
+    const { from, tasks, frames } = speed.main;
+    const until = performance.now();
+    if (stop) speed.mainStop();
+    const round = (n: number) => Math.round(n * 10) / 10;
+    const long = tasks.filter((t) => t.start + t.duration > from).map((t) => t.duration);
+    const gaps = frames.slice(1).map((t, i) => t - (frames[i] ?? t)).sort((a, b) => a - b);
+    const at = (q: number) => gaps[Math.min(gaps.length - 1, Math.max(0, Math.ceil(q * gaps.length) - 1))] ?? 0;
+    const median = at(0.5);
+    return {
+      ms: round(until - from),
+      longTasks: long.length,
+      longTaskTotal: round(long.reduce((sum, d) => sum + d, 0)),
+      longTaskMax: round(Math.max(0, ...long)),
+      blocked: round(long.reduce((sum, d) => sum + Math.max(0, d - 50), 0)),
+      longest: [...long].sort((a, b) => b - a).slice(0, 8).map(round),
+      frames: frames.length,
+      frameGapMedian: round(median),
+      frameGapP99: round(at(0.99)),
+      frameGapMax: round(gaps[gaps.length - 1] ?? 0),
+      gapsOver50: gaps.filter((g) => g > 50).length,
+      gapsOver100: gaps.filter((g) => g > 100).length,
+      framesMissed: median > 0 ? gaps.reduce((sum, g) => sum + Math.max(0, Math.round(g / median) - 1), 0) : 0,
+    };
+  }, stop);
 }
 
 /** Wraps the render counts' `screen` so the page knows when each live-view render starts. */
@@ -848,7 +925,33 @@ async function paintSeries(page: Page, base: SeriesBase, size: string, strokes: 
         await page.mouse.move(2, 2);
         await settle(page);
         expect(await strokeCount(page, id), 'the stroke painted is kept').toBe(strokes + 1);
-        record({ ...base, what: `${size} paint ${what} + a brush of ${strokes} strokes`, run, at, unit: 'ms', strokesBefore: strokes, moves: PAINT_MOVES, ...frameStats(frames, misses), ...(await screenState(page)) });
+        // A second stroke as a hand paints it: a move every DRAG_MOVE_MS, sent without waiting for the page.
+        const cdp = await page.context().newCDPSession(page);
+        const continuous = await paintPath(page, DRAG_MOVES + 2);
+        const [first, next] = continuous;
+        if (!first || !next) throw new Error('no path');
+        await page.mouse.move(first.x, first.y);
+        await page.mouse.down();
+        await page.mouse.move(next.x, next.y);
+        await page.waitForTimeout(400);
+        const screenBefore = await page.evaluate(() => (window as unknown as { __lopsyRenderCounts: { screen: number } }).__lopsyRenderCounts.screen);
+        await mainStart(page);
+        const sent: Promise<unknown>[] = [];
+        const begun = Date.now();
+        for (const [i, point] of continuous.slice(2).entries()) {
+          sent.push(cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y, button: 'left', buttons: 1 }));
+          const wait = begun + (i + 1) * DRAG_MOVE_MS - Date.now();
+          if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        }
+        await Promise.all(sent);
+        const main = await mainRead(page, true);
+        const screenAfter = await page.evaluate(() => (window as unknown as { __lopsyRenderCounts: { screen: number } }).__lopsyRenderCounts.screen);
+        await page.mouse.up();
+        await cdp.detach();
+        await page.mouse.move(2, 2);
+        await settle(page);
+        expect(await strokeCount(page, id), 'the second stroke is kept').toBe(strokes + 2);
+        record({ ...base, what: `${size} paint ${what} + a brush of ${strokes} strokes`, run, at, unit: 'ms', strokesBefore: strokes, moves: PAINT_MOVES, ...frameStats(frames, misses), continuousMoves: DRAG_MOVES, continuousRenders: screenAfter - screenBefore, main, ...(await screenState(page)) });
       },
       mask,
     );
@@ -1335,17 +1438,32 @@ test.describe('Edit speed on the real GPU', () => {
             await page.goto(`/edit-harness.html${search(chain, 'auto')}`);
             await expect(page.getByTestId('harness-file')).toBeAttached();
             const at = now();
+            const cdp = PARTS.has('profile') && run === 1 ? await page.context().newCDPSession(page) : null;
+            if (cdp) {
+              await cdp.send('Profiler.enable');
+              await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
+              await cdp.send('Profiler.start');
+            }
+            await mainStart(page);
             const started = Date.now();
             await page.getByTestId('harness-file').setInputFiles(join(dir, sample));
             await waitForReady(page, 300_000);
             const firstMs = Date.now() - started;
+            const mainToFirst = await mainRead(page);
             const atFirst = await screenState(page);
             await waitForFullSize(page);
             const fullMs = Date.now() - started;
+            const mainToFull = await mainRead(page, true);
+            let hot: { name: string; ms: number }[] | null = null;
+            if (cdp) {
+              const { profile } = await cdp.send('Profiler.stop');
+              hot = hotFunctions(profile as unknown as { nodes: ProfileNode[]; samples?: number[]; timeDeltas?: number[] }, 25);
+              await cdp.detach();
+            }
             const state = await screenState(page);
             expect(state.zoom, 'the photo is still fitted').toBe(atFirst.zoom);
             expect(state.sizes).not.toBe(atFirst.sizes);
-            record({ ...base, sample, what: 'open to full size', run, at, unit: 'ms', firstPicture: firstMs, fullFromChoose: fullMs, fullAfterFirst: fullMs - firstMs, workingTextureMB: atFirst.textureMB, ...state });
+            record({ ...base, sample, what: 'open to full size', run, at, unit: 'ms', firstPicture: firstMs, fullFromChoose: fullMs, fullAfterFirst: fullMs - firstMs, workingTextureMB: atFirst.textureMB, mainToFirst, mainToFull, ...(hot ? { hot } : {}), ...state });
           }
         }
       }
@@ -1529,14 +1647,16 @@ test.describe('Edit speed on the real GPU', () => {
                 await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
                 await cdp.send('Profiler.start');
               }
+              await mainStart(page);
               const { result, heapMB, rssMB } = await withMemory(page, () => exportOnce(page, format));
+              const main = await mainRead(page, true);
               let hot: { name: string; ms: number }[] | null = null;
               if (cdp) {
                 const { profile } = await cdp.send('Profiler.stop');
                 hot = hotFunctions(profile as unknown as { nodes: ProfileNode[]; samples?: number[]; timeDeltas?: number[] }, 20);
                 await cdp.detach();
               }
-              record({ ...base, sample, what: `export ${format} (c)${hot ? ' (profiled)' : ''}`, run, at, unit: 'ms', ms: result.ms, bytes: result.bytes, file: result.name, peakHeapMB: heapMB, peakRssMB: rssMB, ...(hot ? { hot } : {}) });
+              record({ ...base, sample, what: `export ${format} (c)${hot ? ' (profiled)' : ''}`, run, at, unit: 'ms', ms: result.ms, bytes: result.bytes, file: result.name, peakHeapMB: heapMB, peakRssMB: rssMB, main, ...(hot ? { hot } : {}) });
             }
           }
         }
