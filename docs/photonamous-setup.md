@@ -677,7 +677,17 @@ thirteen minutes with four workers. A change that
 is meant to move the RAW develop records new fingerprints for the
 renderer a run is on with `LOPSY_RAW_PARITY_UPDATE=1` (run it once per
 renderer, with `-g` to record only the samples meant to change); one
-that is not must leave them as they are.
+that is not must leave them as they are. A RAF opens with its lens
+corrections on, so where the page offers the Lens switch (not on the
+no-float way, whose baked decode has no lens data) each RAF recipe is
+also fingerprinted with the switch turned off, under
+`<key> <recipe>:lens-off`. Those records are the fingerprints stored
+before RAFs had lens corrections, moved to the new key unchanged: they
+prove the switch off renders exactly as before. Update mode compares
+them and never rewrites them; only `LOPSY_RAW_PARITY_UPDATE_LENS_OFF=1`
+does, which throws that proof away. Another sample gets the lens-off
+pass only where such a record is stored (none is). With it the eight
+RAFs take about fifteen minutes with four workers, on each renderer.
 
 **Renders for review.** `e2e/raw-review.config.ts` (not part of the
 suite) opens every DNG and ARW sample, and one RAF, in the Edit view at
