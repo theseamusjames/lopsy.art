@@ -1,0 +1,14 @@
+.area {
+  position: relative;
+  width: 480px;
+  height: 320px;
+  overflow: hidden;
+  cursor: none;
+}
+
+/* Bright on the left, dark on the right: the ring has to show on both. */
+.picture {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--color-primary-text) 0 50%, var(--color-bg-canvas) 50% 100%);
+}

@@ -15,7 +15,19 @@ export type EditShortcut =
   | 'crop'
   | 'linearArea'
   | 'radialArea'
+  | 'brushArea'
+  | 'brushSmaller'
+  | 'brushLarger'
   | 'showMask';
+
+/** The shortcuts of the photo's tools: Crop, the masks and the brush. */
+export type ToolShortcut = Extract<EditShortcut, 'crop' | 'linearArea' | 'radialArea' | 'brushArea' | 'brushSmaller' | 'brushLarger' | 'showMask'>;
+
+const TOOL_SHORTCUTS: ReadonlySet<EditShortcut> = new Set<ToolShortcut>(['crop', 'linearArea', 'radialArea', 'brushArea', 'brushSmaller', 'brushLarger', 'showMask']);
+
+export function isToolShortcut(shortcut: EditShortcut): shortcut is ToolShortcut {
+  return TOOL_SHORTCUTS.has(shortcut);
+}
 
 export interface KeyInfo {
   readonly key: string;
@@ -45,6 +57,9 @@ export function shortcutFor(e: KeyInfo): EditShortcut | null {
   if (e.shiftKey) return null;
   if (key === 'r') return 'crop';
   if (key === 'o') return 'showMask';
+  if (key === 'b') return 'brushArea';
+  if (e.key === '[') return 'brushSmaller';
+  if (e.key === ']') return 'brushLarger';
   if (e.key === '\\') return 'before';
   if (e.key === 'ArrowLeft') return 'previous';
   if (e.key === 'ArrowRight') return 'next';
@@ -104,6 +119,8 @@ export const EDIT_SHORTCUTS: readonly { readonly keys: string; readonly action: 
   { keys: 'R', action: 'Crop, and Done' },
   { keys: 'M', action: 'Add a linear mask' },
   { keys: '⇧M', action: 'Add a radial mask' },
+  { keys: 'B', action: 'Add a brush mask' },
+  { keys: '[ ]', action: 'Smaller or larger brush, with a brush mask open' },
   { keys: 'O', action: 'Show or hide the selected mask, with Masks open' },
   { keys: '← →', action: 'Previous or next photo in the filmstrip' },
   { keys: 'Esc', action: 'Back to the library, or cancel the tool in use' },

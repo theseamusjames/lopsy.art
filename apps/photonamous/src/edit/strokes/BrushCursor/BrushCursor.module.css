@@ -1,0 +1,39 @@
+/* A zero-sized drawing at the pointer: the rings are centred on its origin and drawn outside it. */
+.cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  transform: translate(var(--cursor-x, 0), var(--cursor-y, 0));
+  pointer-events: none;
+  visibility: hidden;
+}
+
+/* Over the photo (data-shown, set as the pointer moves), or at a place of its own (data-preview). */
+.cursor[data-shown],
+.cursor[data-preview] {
+  visibility: visible;
+}
+
+.under,
+.over {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Dark under light, so the ring shows on bright and dark parts of a photo alike (the handles' tones). */
+.under {
+  stroke: rgb(0 0 0 / 60%);
+  stroke-width: 3px;
+}
+
+.over {
+  stroke: var(--color-text-primary);
+  stroke-width: 1px;
+}
+
+.dashed {
+  stroke-dasharray: 4 4;
+}

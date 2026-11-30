@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState, type CSSProperties } from 'react';
-import { DEFAULT_RECIPE, addArea, duplicateArea, removeArea, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, STROKE_UNIT, addArea, duplicateArea, removeArea, strokeValues, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import { applyChanges, sliderChanges } from '../edit-controls';
+import { DEFAULT_STROKE_SETTINGS } from '../strokes/stroke-capture';
 import { MaskPanel } from './MaskPanel';
 
 const meta: Meta<typeof MaskPanel> = {
@@ -28,12 +29,21 @@ function withMasks(): Recipe {
   return applyChanges(one, face?.values ?? {});
 }
 
+/** A brush mask with two strokes across the sky, darkened. */
+function withBrush(): Recipe {
+  const added = addArea(DEFAULT_RECIPE, 'brush', 'm1', 'Sky');
+  const stroke = (id: string, y: number) =>
+    strokeValues('m1', 'base', id, { p: [0.1 * STROKE_UNIT, y * STROKE_UNIT, 0.9 * STROKE_UNIT, y * STROKE_UNIT], s: 0.06, f: 50, w: 100, e: false });
+  return applyChanges(DEFAULT_RECIPE, { ...(added?.values ?? {}), ...stroke('s1', 0.15), ...stroke('s2', 0.3), 'areas.m1.adjustments.exposure': -0.6 });
+}
+
 /** The panel over a recipe kept here, as the Edit view keeps it: every button does what it does there. */
 function Controlled({ initial }: { readonly initial: Recipe }) {
   const [recipe, setRecipe] = useState(initial);
   const [selectedId, setSelectedId] = useState<string | null>('m1');
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [count, setCount] = useState(3);
+  const [brush, setBrush] = useState(DEFAULT_STROKE_SETTINGS);
   const change = (changes: Readonly<Record<string, Json>>) => setRecipe((r) => applyChanges(r, changes));
   const nextId = () => {
     setCount((n) => n + 1);
@@ -72,6 +82,8 @@ function Controlled({ initial }: { readonly initial: Recipe }) {
           })
         }
         isHideDisabled={false}
+        brushSettings={brush}
+        onBrushSettingsChange={setBrush}
       />
     </div>
   );
@@ -83,4 +95,9 @@ export const TwoMasks: Story = {
 
 export const NoMasks: Story = {
   render: () => <Controlled initial={DEFAULT_RECIPE} />,
+};
+
+/** A brush mask open: the brush's Size, Feather, Flow, Erase and Clear strokes over the mask's adjustments. */
+export const BrushMask: Story = {
+  render: () => <Controlled initial={withBrush()} />,
 };

@@ -4,7 +4,7 @@
  * recipe's source-normalized geometry (engine/areas.ts).
  */
 
-import { DEFAULT_RECIPE, areaEffectPaths, recipeToPaths, type Area, type ComponentKind } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, areaEffectPaths, findComponent, recipeToPaths, type Area, type ComponentKind, type MaskComponent } from '@lopsy/photos-core/library/recipe';
 import type { DocEllipse, Point } from '../engine/areas';
 
 export type LinearHandle = 'move' | 'start' | 'end';
@@ -80,6 +80,11 @@ export function maskKindLabel(area: Area): string {
   const [first] = area.components;
   if (!first) return 'Empty';
   return area.components.length === 1 ? COMPONENT_KIND_LABELS[first.kind] : 'Combined';
+}
+
+/** The component of an open mask whose tool is on the photo: the one chosen, else (none chosen, or gone) its last. */
+export function selectedComponentOf(area: Area, componentId: string | null): MaskComponent | undefined {
+  return (componentId === null ? undefined : findComponent(area, componentId)) ?? area.components.at(-1);
 }
 
 /** The adjustment sliders a mask shows (local contrast is not rendered per mask yet). */

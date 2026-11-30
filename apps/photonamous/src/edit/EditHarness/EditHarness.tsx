@@ -20,6 +20,8 @@ export interface HarnessRecord {
   readonly previews: { readonly recipeHash: string; readonly thumb: Blob; readonly screen: Blob }[];
   readonly exports: { readonly blob: Blob; readonly fileName: string }[];
   readonly steps: string[];
+  /** Each edit's recipe values as the Edit view hands them over (what a session writes), with its step's label. */
+  readonly edits: { readonly label: string; readonly changes: Readonly<Record<string, Json>> }[];
   /** What Edit in Lopsy would hand over: the 16-bit PNGs, in order. */
   readonly lopsyPngs: ArrayBuffer[];
   recipe: Recipe | null;
@@ -75,7 +77,7 @@ export function EditHarness() {
   const [userPresets, setUserPresets] = useState<readonly Preset[]>([]);
   const presets = useMemo(() => [...BUILT_IN_PRESETS, ...userPresets], [userPresets]);
   const counter = useRef(0);
-  const record = useMemo<HarnessRecord>(() => ({ previews: [], exports: [], steps: [], lopsyPngs: [], recipe: null }), []);
+  const record = useMemo<HarnessRecord>(() => ({ previews: [], exports: [], steps: [], edits: [], lopsyPngs: [], recipe: null }), []);
   const photo = currentPhoto(state);
   const current = currentVersion(state);
   const filesRef = useRef(files);
@@ -196,9 +198,11 @@ export function EditHarness() {
   const presentRecipe = current?.history.present ?? null;
   const handleEdit = useCallback(
     (changes: Readonly<Record<string, Json>>, label: string) => {
-      if (presentRecipe) step(applyChanges(presentRecipe, changes), label);
+      if (!presentRecipe) return;
+      record.edits.push({ label, changes });
+      step(applyChanges(presentRecipe, changes), label);
     },
-    [presentRecipe, step],
+    [presentRecipe, step, record],
   );
 
   const loadOriginal = useCallback(

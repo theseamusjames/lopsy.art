@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Circle, Copy, Pencil, Plus, Rows2, Trash2, X } from 'lucide-react';
+import { Brush, ChevronDown, ChevronRight, Circle, Copy, Pencil, Plus, Rows2, Trash2, X } from 'lucide-react';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu, MenuItem } from '@lopsy/ui/Menu';
-import { MAX_AREAS, liveAreas, type Area, type AreaKind, type LinearGeometry, type RadialGeometry, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { MAX_AREAS, clearStrokesValues, liveAreas, type Area, type AreaKind, type LinearGeometry, type MaskComponent, type RadialGeometry, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import type { AreaFrame } from '../../engine/areas';
-import { AREA_SLIDERS, areaLabel, isAreaInUse, maskKindLabel } from '../area-edit';
+import { AREA_SLIDERS, areaLabel, isAreaInUse, maskKindLabel, selectedComponentOf } from '../area-edit';
 import { formatShape, parseShape, shapeComponentOf, shapeControls, shapeValue, withShapeValue, type AreaShapeControl, type DocSize, type ShapeComponent, type ShapeUnit } from '../area-shape';
 import { areaEffectResetChanges, areaExtras, defaultAt, numberAt, rangeOf, type AreaExtraDef, type ControlDef } from '../edit-controls';
 import { CurvesControls } from '../CurvesControls/CurvesControls';
@@ -13,7 +13,8 @@ import { EditSection } from '../EditSection/EditSection';
 import { EditSlider, type SliderReadout } from '../EditSlider/EditSlider';
 import { TabbedControls } from '../TabbedControls/TabbedControls';
 import { placeMenu, type MenuPlace } from './menu-place';
-import { isMobileNow } from '../../app/mobile';
+import { DEFAULT_STROKE_SETTINGS, STROKE_FEATHER, STROKE_FLOW, STROKE_SIZE, type StrokeRange, type StrokeSettings } from '../strokes/stroke-capture';
+import { isMobileNow, useIsMobile } from '../../app/mobile';
 import styles from './MaskPanel.module.css';
 
 export interface MaskPanelProps {
@@ -45,6 +46,12 @@ export interface MaskPanelProps {
   readonly onShapeChange?: (areaId: string, componentId: string, geometry: LinearGeometry | RadialGeometry) => void;
   /** Once, when it is let go. */
   readonly onShapeCommit?: (areaId: string, componentId: string, geometry: LinearGeometry | RadialGeometry, label: string) => void;
+  /** The open mask's component whose tool is on the photo; null (or one it no longer has) is its last. */
+  readonly selectedComponentId?: string | null;
+  /** The brush's Size, Feather, Flow and Erase: the tool's, not the edit's. */
+  readonly brushSettings?: StrokeSettings;
+  /** A brush setting changed; `isSliding` while Size or Feather is dragged. */
+  readonly onBrushSettingsChange?: (settings: StrokeSettings, isSliding: boolean) => void;
 }
 
 /** Where focus goes once the panel has rendered again. */
@@ -60,6 +67,13 @@ const READOUTS: Readonly<Record<ShapeUnit, SliderReadout>> = {
   percent: { format: (v) => formatShape(v, 'percent'), parse: parseShape },
   degrees: { format: (v) => formatShape(v, 'degrees'), parse: parseShape },
 };
+
+/** The brush's size, to half a percent of the photo's long edge. */
+const SIZE_READOUT: SliderReadout = { format: (v) => `${Number(v.toFixed(1))} %`, parse: parseShape };
+
+/** How to paint, under a brush's controls; a phone has no Alt or [ and ]. */
+const BRUSH_HELP = 'Paint on the photo. Hold Alt to erase. [ and ] change the size.';
+const BRUSH_HELP_TOUCH = 'Paint on the photo with one finger. Two fingers move and zoom it.';
 
 interface MenuChoice {
   readonly key: string;
@@ -168,7 +182,10 @@ function MenuButton({ label, ariaLabel, title, className, isDisabled, choices, b
  * engine). Each mask is a section, as the Edit panel's are: its name, a
  * pencil to rename it, Delete and its eye, folded until it is opened. The
  * open one is the selected one, whose handles are on the photo; one is open
- * at a time. Inside: Invert, Amount and the mask's own Exposure, Contrast,
+ * at a time. Inside: Invert; for a brush, its tool (Size, Feather and Flow,
+ * kept on the device, not in the edit), Erase and Clear strokes, since
+ * painting is for the pointer and the keyboard takes strokes away with
+ * Undo, Clear strokes or Delete; then Amount and the mask's own Exposure, Contrast,
  * Highlights, Shadows, Temperature, Tint and Saturation, then the shape
  * sliders under a closed Position (the keyboard's way to do what dragging
  * the handles does: WCAG 2.1.1, 2.5.7), and at the bottom Add adjustment,
@@ -200,7 +217,11 @@ export function MaskPanel({
   shapeFrame,
   onShapeChange,
   onShapeCommit,
+  selectedComponentId = null,
+  brushSettings = DEFAULT_STROKE_SETTINGS,
+  onBrushSettingsChange,
 }: MaskPanelProps) {
+  const isMobile = useIsMobile();
   const areas = liveAreas(recipe);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [focusAfter, setFocusAfter] = useState<FocusTarget | null>(null);
@@ -362,6 +383,54 @@ export function MaskPanel({
     />
   );
 
+  /** A brush's controls: the tool's Size, Feather, Flow and Erase, and Clear strokes, which takes its strokes away as one step. */
+  const brushControls = (area: Area, label: string, component: Extract<MaskComponent, { readonly kind: 'brush' }>, isOff: boolean) => {
+    const set = (change: Partial<StrokeSettings>, isSliding: boolean) => onBrushSettingsChange?.({ ...brushSettings, ...change }, isSliding);
+    const brushSlider = (key: 'size' | 'feather' | 'flow', name: string, range: StrokeRange, readout: SliderReadout, isShownOnPhoto: boolean) => (
+      <EditSlider
+        label={name}
+        value={brushSettings[key]}
+        min={range.min}
+        max={range.max}
+        step={range.step}
+        defaultValue={DEFAULT_STROKE_SETTINGS[key]}
+        disabled={isOff}
+        {...readout}
+        onChange={(v) => set({ [key]: v }, isShownOnPhoto)}
+        onCommit={(v) => set({ [key]: v }, false)}
+      />
+    );
+    return (
+      <div className={styles.brush} role="group" aria-label={`${label} brush`}>
+        {brushSlider('size', 'Size', STROKE_SIZE, SIZE_READOUT, true)}
+        {brushSlider('feather', 'Feather', STROKE_FEATHER, READOUTS.percent, true)}
+        {brushSlider('flow', 'Flow', STROKE_FLOW, READOUTS.percent, false)}
+        <div className={styles.brushRow}>
+          <button
+            type="button"
+            className={styles.button}
+            aria-pressed={brushSettings.erase}
+            title="Paint to take the mask away"
+            disabled={isOff}
+            onClick={() => set({ erase: !brushSettings.erase }, false)}
+          >
+            Erase
+          </button>
+          <button
+            type="button"
+            className={styles.button}
+            title={component.strokes.length === 0 ? 'Nothing painted yet' : 'Take every stroke of this brush away'}
+            disabled={isOff || component.strokes.length === 0}
+            onClick={() => onCommitChanges(clearStrokesValues(recipe, area.id, component.id), `${label}: clear strokes`)}
+          >
+            Clear strokes
+          </button>
+        </div>
+        <p className={styles.help}>{isMobile ? BRUSH_HELP_TOUCH : BRUSH_HELP}</p>
+      </div>
+    );
+  };
+
   const maskSection = (area: Area, index: number) => {
     const label = areaLabel(area, index);
     const isOpen = area.id === selectedId;
@@ -372,6 +441,7 @@ export function MaskPanel({
     const extras = all.filter((extra) => shown.has(extra.key) || Object.keys(areaEffectResetChanges(recipe, extra.paths)).length > 0);
     const waiting = all.filter((extra) => !extras.includes(extra));
     const shape = shapeComponentOf(area);
+    const component = isOpen ? selectedComponentOf(area, selectedComponentId) : undefined;
     return (
       <div key={area.id} data-mask={area.id}>
         <EditSection
@@ -440,6 +510,7 @@ export function MaskPanel({
               Invert
             </button>
           </div>
+          {component?.kind === 'brush' && brushControls(area, label, component, isOff)}
           <div className={styles.controls} aria-label={`${label} adjustments`} role="group">
             {slider({ path: `areas.${area.id}.amount`, label: 'Amount', historyLabel: `${label} amount` }, isOff)}
             {AREA_SLIDERS.map((s) =>
@@ -488,6 +559,7 @@ export function MaskPanel({
   const kinds: readonly MenuChoice[] = [
     { key: 'linear', label: 'Linear', detail: 'A gradient across the photo (M)', icon: <Rows2 size={16} aria-hidden />, onSelect: () => onAdd('linear') },
     { key: 'radial', label: 'Radial', detail: 'An ellipse (Shift+M)', icon: <Circle size={16} aria-hidden />, onSelect: () => onAdd('radial') },
+    { key: 'brush', label: 'Brush', detail: 'Paint it on the photo (B)', icon: <Brush size={16} aria-hidden />, onSelect: () => onAdd('brush') },
   ];
 
   return (

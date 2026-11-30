@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, addArea, addComponent, liveAreas, removeComponent } from '@lopsy/photos-core/library/recipe';
 import { applyChanges } from './edit-controls';
-import { MIN_RADIUS, areaLabel, dragLinear, dragRadial, ellipseAxes, hasAreaEffects, isAreaInUse, maskKindLabel } from './area-edit';
+import { MIN_RADIUS, areaLabel, dragLinear, dragRadial, ellipseAxes, hasAreaEffects, isAreaInUse, maskKindLabel, selectedComponentOf } from './area-edit';
 
 describe('dragLinear', () => {
   const start = { p0: { x: 10, y: 10 }, p1: { x: 10, y: 50 } };
@@ -83,5 +83,23 @@ describe('isAreaInUse', () => {
     const graded = { ...still, effects: { ...still.effects, colorGrading: { ...still.effects.colorGrading, global: { hue: 30, saturation: 20, luminance: 0 } } } };
     expect(hasAreaEffects(graded)).toBe(true);
     expect(isAreaInUse(graded)).toBe(true);
+  });
+});
+
+describe('selectedComponentOf', () => {
+  it('is the chosen component, else the last', () => {
+    const added = addArea(DEFAULT_RECIPE, 'brush', 'a1');
+    if (!added) throw new Error('no area');
+    const one = applyChanges(DEFAULT_RECIPE, added.values);
+    const part = addComponent(one, 'a1', 'radial', 'p1', 'add');
+    if (!part) throw new Error('no component');
+    const area = liveAreas(applyChanges(one, part.values))[0];
+    if (!area) throw new Error('no area');
+    expect(selectedComponentOf(area, 'base')?.kind).toBe('brush');
+    expect(selectedComponentOf(area, null)?.id).toBe('p1');
+    expect(selectedComponentOf(area, 'gone')?.id).toBe('p1');
+    const empty = liveAreas(applyChanges(one, removeComponent(one, 'a1', 'base')))[0];
+    if (!empty) throw new Error('no area');
+    expect(selectedComponentOf(empty, null)).toBeUndefined();
   });
 });

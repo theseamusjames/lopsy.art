@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PAN_LARGE_STEP, PAN_STEP, ZOOM_STEP, isPreviewStale, isTypingTarget, neighbourId, shortcutFor, splitAfterKey, splitSidesText, splitValueText, stageKeyAction, type KeyInfo } from './edit-keys';
+import { blocksShortcut } from '../shortcuts/character-keys';
+import { EDIT_SHORTCUTS, PAN_LARGE_STEP, PAN_STEP, ZOOM_STEP, isPreviewStale, isToolShortcut, isTypingTarget, neighbourId, shortcutFor, splitAfterKey, splitSidesText, splitValueText, stageKeyAction, type KeyInfo } from './edit-keys';
 
 function key(k: string, mods: Partial<KeyInfo> = {}): KeyInfo {
   return { key: k, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods };
@@ -32,6 +33,20 @@ describe('shortcutFor', () => {
     expect(shortcutFor(key('o', { metaKey: true }))).toBeNull();
     expect(shortcutFor(key('r', { altKey: true }))).toBeNull();
     expect(shortcutFor(key('?', { shiftKey: true }))).toBe('help');
+  });
+
+  it('maps the brush: B adds a brush mask, [ and ] change its size', () => {
+    expect(shortcutFor(key('b'))).toBe('brushArea');
+    expect(shortcutFor(key('['))).toBe('brushSmaller');
+    expect(shortcutFor(key(']'))).toBe('brushLarger');
+    expect(shortcutFor(key('B', { shiftKey: true }))).toBeNull();
+    expect(shortcutFor(key('b', { metaKey: true }))).toBeNull();
+    expect(shortcutFor(key('[', { altKey: true }))).toBeNull();
+    for (const s of ['brushArea', 'brushSmaller', 'brushLarger', 'linearArea', 'crop'] as const) expect(isToolShortcut(s)).toBe(true);
+    expect(isToolShortcut('undo')).toBe(false);
+    expect(EDIT_SHORTCUTS.map((s) => s.keys)).toEqual(expect.arrayContaining(['B', '[ ]']));
+    // Single-character keys: Settings' switch for them turns these off too.
+    for (const k of ['b', '[', ']']) expect(blocksShortcut({ ...key(k), target: null }, false)).toBe(true);
   });
 
   it('ignores everything else', () => {

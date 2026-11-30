@@ -149,6 +149,12 @@
   cursor: grabbing;
 }
 
+/* Painting a brush: its ring (BrushCursor) is the cursor. */
+.stage[data-brush],
+.stage[data-brush]:active {
+  cursor: none;
+}
+
 .stage:focus-visible {
   outline: 2px solid var(--ph-focus-ring);
   outline-offset: -2px;

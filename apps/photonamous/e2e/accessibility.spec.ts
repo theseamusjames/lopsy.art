@@ -328,6 +328,11 @@ test('every view, as a user reaches it', async ({ page }) => {
     await expect(position).toHaveAttribute('aria-expanded', 'true');
   });
 
+  await step(page, 'edit view, masks, a brush mask open with its controls', async () => {
+    await newMask(page, 'Brush');
+    await expect(edit.getByRole('group', { name: 'Mask 2 brush', exact: true })).toBeVisible();
+  });
+
   await step(page, 'edit view, split before and after', async () => {
     await edit.getByRole('button', { name: 'Split' }).click();
   });

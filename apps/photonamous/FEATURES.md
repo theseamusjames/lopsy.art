@@ -833,14 +833,21 @@ the newer version made.
   from the working image until it does. Cancel leaves the photo as it
   was (a full resolution that has come stays).
 - **Mask** (its own panel, from the toolbar): linear masks (a gradient
-  across the photo) and radial ones (an ellipse), up to eight. Each mask
+  across the photo), radial ones (an ellipse) and brush masks (painted
+  on the photo), up to eight. Each mask
   is a section, as the Edit panel's are: its name ("Mask 1" until it has
   its own) opens and folds it, a pencil beside the name renames it, and
   at the right of the heading are Delete and its eye; a dot after the
   name says its adjustments are in use. One is open at a time, and the
   open one is the selected one, whose handles are on the photo. Inside:
   its kind and **Invert** (a toggle: the adjustments go to the rest of
-  the photo), **Amount** and its own Exposure, Contrast, Highlights,
+  the photo); for a brush mask, the brush: **Size** (its width, in
+  percent of the photo's long edge), **Feather**, **Flow** (how much one
+  stroke lays down; going over a place again in another stroke builds it
+  up), **Erase** (a toggle: strokes take the mask away) and **Clear
+  strokes** (every stroke gone, as one step), with a line of help. The
+  brush's settings are the tool's, kept on this device, not part of the
+  edit; each stroke keeps what it was painted with. Then **Amount** and its own Exposure, Contrast, Highlights,
   Shadows, Temperature, Tint and Saturation (worked out as the photo's
   own sliders are, so a mask's Temperature or Exposure moves as far as the
   photo's does), then **Position**, closed
@@ -866,12 +873,26 @@ the newer version made.
   section's does ("Without Mask 1"). With no mask yet, the middle of
   the panel has one button, **Add a mask**. A bar at the foot of the panel
   stays in place while the masks scroll: **New mask** (a menu: Linear,
-  Radial) and **Duplicate mask** (a copy of the open one, in the same
-  place, with its adjustments, Amount and Invert).
+  Radial, Brush) and **Duplicate mask** (a copy of the open one, in the same
+  place, with its strokes, adjustments, Amount and Invert).
   Handles on the image move the selected mask, resize it, turn it and
   set its feather; each drag or slider release is one history step
-  ("Mask: move"). The selected mask shows in red on screen (never in
-  exports, previews or the histogram) while its shape changes and for a
+  ("Mask: move"). A brush mask is painted on the photo with the pointer:
+  a mouse's button, a pen (its pressure makes the stroke thinner and
+  thicker) or one finger. A ring shows the brush at the size it paints,
+  with a dashed ring where its feather starts, and at the photo's middle
+  while Size or Feather is dragged. Holding Alt as a stroke starts erases
+  with it (or paints, with Erase on), holding Space drags the photo
+  instead, a second finger stops the stroke and pinches, and Escape
+  drops the stroke being painted. Each stroke is one history step
+  ("Mask 1: brush stroke", "Mask 1: erase stroke"). A brush holds 300
+  strokes; past that a note says so and the stroke does not start. **[**
+  and **]** make the brush smaller and larger. Painting is for the
+  pointer. From the keyboard, a brush mask's strokes are taken away with
+  Undo, Clear strokes or Delete, and a linear or radial mask, placed by
+  its Position sliders, is the way to a mask. The selected mask shows in red on screen (never in
+  exports, previews or the histogram) while its shape changes (a stroke
+  being painted too) and for a
   second after, and for a second after it is added, chosen or inverted,
   or its eye is turned back on; it hides while its Amount or an
   adjustment slider is dragged. **O** (Show mask) keeps it shown the
@@ -1493,7 +1514,9 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
     Center X and Y, Width, Height, Turn and Feather (radial), in percent
     of the photo as shown. Each mask has Rename beside its name, Invert
     says whether it is on, and New mask is a menu the arrow keys move
-    through.
+    through. A brush mask is painted with the pointer; its Size, Feather
+    and Flow sliders and Erase work by keyboard, and its strokes are taken
+    away with Undo, Clear strokes or Delete.
   - *Curves*: points are sliders. Up and Down change the output, Left and
     Right the input (Shift for ten levels), Delete removes a point, and
     Add point adds one in the widest gap.
@@ -1537,7 +1560,8 @@ Shown in the app with `?`. The one-key shortcuts below (digits, letters,
 
 In the Edit view: ⌘Z undo, ⇧⌘Z or ⌘Y redo, ⌘0 fit, ⌘1 full size (100%), ⇧⌘C and
 ⇧⌘V copy and paste edits, hold `\` for before, J for clipping, R crop,
-M a linear mask, ⇧M a radial mask, O Show mask (with the Mask panel open), ← →
+M a linear mask, ⇧M a radial mask, B a brush mask, [ and ] a smaller or
+larger brush (with a brush mask open), O Show mask (with the Mask panel open), ← →
 the previous or next photo, Escape back to the library (or out of the
 tool in use), ? the Edit view's shortcuts. With the photo focused, the
 arrow keys move a zoomed photo and + and − zoom.

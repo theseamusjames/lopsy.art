@@ -3,6 +3,7 @@ import { ArrowLeft, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Ey
 import { DEFAULT_RECIPE, recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, HistoryStep, Json, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
 import {
+  BASE_COMPONENT,
   DEFAULT_COPY_GROUPS,
   RECIPE_GROUPS,
   addArea,
@@ -48,7 +49,7 @@ import {
   type ControlDef,
   type GroupDef,
 } from '../edit-controls';
-import { EDIT_SHORTCUTS, isFieldKey, neighbourId, shortcutFor, splitSidesText, stageKeyAction } from '../edit-keys';
+import { EDIT_SHORTCUTS, isFieldKey, isToolShortcut, neighbourId, shortcutFor, splitSidesText, stageKeyAction, type ToolShortcut } from '../edit-keys';
 import { Modal } from '../../components/Modal/Modal';
 import type { PhotoInfo } from '../../engine/develop-engine';
 import type { DevelopProfile } from '../../engine/profiles';
@@ -70,8 +71,8 @@ import { Drawer } from '@lopsy/ui/Drawer';
 import { isMobileNow, useIsMobile, useIsMobileLandscape } from '../../app/mobile';
 import { span } from '../../components/Preview/preview-zoom';
 import { AreaHandles } from '../AreaHandles/AreaHandles';
-import { areaLabel } from '../area-edit';
-import { shapeComponentOf } from '../area-shape';
+import { COMPONENT_KIND_LABELS, areaLabel, selectedComponentOf } from '../area-edit';
+import { isShapeComponent } from '../area-shape';
 import { newId } from '@lopsy/photos-core/library/ids';
 import { LevelTool } from '../LevelTool/LevelTool';
 import { SplitView } from '../SplitView/SplitView';
@@ -83,6 +84,7 @@ import { usePhotoEngine } from './use-photo-engine';
 import { usePreviews } from './use-previews';
 import { useSplitBefore } from './use-split-before';
 import { useMaskOverlay } from './use-mask-overlay';
+import { useMaskBrush } from './use-mask-brush';
 import { usePixelReadout } from './use-pixel-readout';
 import { useClippingWarningOnEngine } from '../clipping-warning';
 import { useGrainSeed } from '../grain-seed';
@@ -514,7 +516,7 @@ export function EditView({
     } else onPasteEdits?.();
   };
   // Set once the tools below are defined; the key handler reads it.
-  const toolShortcuts = useRef<(shortcut: 'crop' | 'linearArea' | 'radialArea' | 'showMask') => void>(() => undefined);
+  const toolShortcuts = useRef<(shortcut: ToolShortcut) => void>(() => undefined);
   const isToolOpen = isCropping || isLevelling || isPickingWb || isCopyDialogOpen || isHelpOpen;
   const handlers = useRef({ onUndo: handleUndo, onRedo: handleRedo, engine, filmstrip, isCropping: false, onCopyPaste: handleCopyPaste, isToolOpen, leave: () => {}, openFromStrip });
   handlers.current = { onUndo: handleUndo, onRedo: handleRedo, engine, filmstrip, isCropping, onCopyPaste: handleCopyPaste, isToolOpen, leave: () => void handleClose(), openFromStrip };
@@ -534,7 +536,7 @@ export function EditView({
         h.openFromStrip(next);
         return;
       }
-      if (shortcut === 'crop' || shortcut === 'linearArea' || shortcut === 'radialArea' || shortcut === 'showMask') {
+      if (isToolShortcut(shortcut)) {
         e.preventDefault();
         toolShortcuts.current(shortcut);
         return;
@@ -705,6 +707,10 @@ export function EditView({
   }, [areaFocus]);
   const shownAreas = liveAreas(shownRecipe);
   const selectedArea = isAreasOpen ? shownAreas.find((a) => a.id === selectedAreaId) ?? null : null;
+  // The open mask's component whose tool is on the photo, chosen per mask; none chosen is its last.
+  const [chosenComponent, setChosenComponent] = useState<{ readonly areaId: string; readonly componentId: string } | null>(null);
+  const selectedComponentId = chosenComponent && chosenComponent.areaId === selectedArea?.id ? chosenComponent.componentId : null;
+  const selectedComponent = selectedArea ? selectedComponentOf(selectedArea, selectedComponentId) : undefined;
   const labelOfArea = (id: string) => {
     const index = shownAreas.findIndex((a) => a.id === id);
     const area = shownAreas[index];
@@ -733,8 +739,9 @@ export function EditView({
     const id = newId();
     const added = addArea(savedRecipe, kind, id);
     if (!added) return;
-    commit(added.values, kind === 'linear' ? 'Add linear mask' : 'Add radial mask');
+    commit(added.values, `Add ${COMPONENT_KIND_LABELS[kind].toLowerCase()} mask`);
     setSelectedAreaId(id);
+    setChosenComponent({ areaId: id, componentId: BASE_COMPONENT });
     setAreaFocus({ id });
   };
 
@@ -794,17 +801,22 @@ export function EditView({
       if (isAreasOpen) showMask(!isMaskShown);
       return;
     }
+    if (shortcut === 'brushSmaller' || shortcut === 'brushLarger') {
+      maskBrush.stepSize(shortcut === 'brushLarger' ? 1 : -1);
+      return;
+    }
     setOpenPanel('mask');
-    handleAddArea(shortcut === 'linearArea' ? 'linear' : 'radial');
+    handleAddArea(shortcut === 'linearArea' ? 'linear' : shortcut === 'radialArea' ? 'radial' : 'brush');
   };
 
   const areaFrame = selectedArea && canEdit && !isCropping ? engine?.areaFrame() ?? null : null;
   const docSize = areaFrame ? engine?.imageSize() ?? null : null;
   const areaBox = boxOf(docSize);
-  const selectedShape = selectedArea ? shapeComponentOf(selectedArea) : undefined;
+  const selectedShape = selectedComponent && isShapeComponent(selectedComponent) ? selectedComponent : undefined;
   const areaHandles =
     selectedArea && selectedShape && areaFrame && docSize && areaBox ? (
       <AreaHandles
+        key={`${selectedArea.id}:${selectedShape.id}`}
         component={selectedShape}
         frame={areaFrame}
         box={areaBox}
@@ -813,6 +825,22 @@ export function EditView({
         onCommit={(geometry, label) => commitShape(selectedArea.id, selectedShape.id, geometry, label)}
       />
     ) : null;
+  // A brush is painted on the photo while nothing else is drawn over it and its mask is shown.
+  const canPaint = selectedArea && selectedComponent?.kind === 'brush' && canEdit && !isBefore && !isCropping && !isPickingWb && !isLevelling && !hiddenMasks.has(selectedArea.id);
+  const maskBrush = useMaskBrush({
+    stageRef,
+    canvasRef,
+    target: canPaint ? { areaId: selectedArea.id, component: selectedComponent, label: labelOfArea(selectedArea.id) } : null,
+    box: areaBox,
+    docSize,
+    frame: areaFrame,
+    onDraft: setDraft,
+    onCommit: (changes, label) => {
+      commit(changes, label);
+      flashMask();
+    },
+    onCancel: () => setDraft(null),
+  });
 
   // ---- split before and after ---------------------------------------
 
@@ -853,9 +881,12 @@ export function EditView({
     stageFingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const between = fingerSpan();
     if (between) {
-      // A second finger: the drag becomes a pinch.
+      // A second finger: the drag becomes a pinch, and a stroke under way is dropped.
+      maskBrush.painting.cancel();
       pinch.current = { distance: Math.max(1, between.distance), middle: between.middle };
       panPointer.current = null;
+    } else if (maskBrush.painting.begin(e)) {
+      return;
     } else {
       panPointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
     }
@@ -864,6 +895,7 @@ export function EditView({
 
   const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (stageFingers.current.has(e.pointerId)) stageFingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (maskBrush.painting.move(e)) return;
     const was = pinch.current;
     const between = was ? fingerSpan() : null;
     if (was && between && engine) {
@@ -906,6 +938,7 @@ export function EditView({
 
   const handleStagePointerUp = (e: PointerEvent<HTMLDivElement>) => {
     const wasDown = stageFingers.current.delete(e.pointerId);
+    if (maskBrush.painting.end(e)) return;
     if (pinch.current && wasDown) {
       // One finger of a pinch lifts: the other carries on as a drag from where it is.
       pinch.current = null;
@@ -1187,6 +1220,9 @@ export function EditView({
           shapeFrame={areaFrame && docSize ? { frame: areaFrame, doc: docSize } : null}
           onShapeChange={draftShape}
           onShapeCommit={commitShape}
+          selectedComponentId={selectedComponentId}
+          brushSettings={maskBrush.settings}
+          onBrushSettingsChange={maskBrush.onSettingsChange}
         />
       )}
       {openPanel === 'edit' && (
@@ -1440,6 +1476,7 @@ export function EditView({
             onPointerUp={handleStagePointerUp}
             onPointerCancel={handleStagePointerUp}
             onPointerLeave={pixel.onPointerLeave}
+            data-brush={maskBrush.isActive || undefined}
           >
             {/* Until this photo is ready the canvas may hold the last one's picture: it is not shown, nor anything over it but this photo's. */}
             <canvas
@@ -1470,6 +1507,7 @@ export function EditView({
             )}
             {isLevelling && canEdit && <LevelTool onLine={handleLevelLine} onCancel={() => setIsLevelling(false)} />}
             {areaHandles}
+            {maskBrush.cursor}
             {pixel.readout && canEdit && (
               <span className={styles.pixelReadout} data-testid="pixel-readout">
                 R {pixel.readout[0]} G {pixel.readout[1]} B {pixel.readout[2]}

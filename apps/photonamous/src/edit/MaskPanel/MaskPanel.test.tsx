@@ -2,9 +2,10 @@
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_RECIPE, addArea, addComponent, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, addArea, addComponent, strokeValues, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { AreaFrame } from '../../engine/areas';
 import { applyChanges } from '../edit-controls';
+import { DEFAULT_STROKE_SETTINGS } from '../strokes/stroke-capture';
 import { MaskPanel, type MaskPanelProps } from './MaskPanel';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -269,6 +270,105 @@ describe('MaskPanel', () => {
     act(() => form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     expect(onRename).toHaveBeenCalledWith('r1', '');
     expect(document.activeElement).toBe(button(host, 'Mask 1'));
+  });
+
+  it('offers Linear, Radial and Brush as new masks', () => {
+    const onAdd = vi.fn();
+    const host = mount(<Panel onAdd={onAdd} />);
+    const foot = host.querySelector<HTMLElement>('[role="group"][aria-label="Masks"]');
+    if (!foot) throw new Error('no foot');
+    click(button(foot, 'New mask'));
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent)).toEqual([
+      'LinearA gradient across the photo (M)',
+      'RadialAn ellipse (Shift+M)',
+      'BrushPaint it on the photo (B)',
+    ]);
+    click(button(foot, 'New mask'));
+    choose(button(foot, 'New mask'), 'Brush');
+    expect(onAdd).toHaveBeenCalledWith('brush');
+  });
+
+  describe('a brush mask, open', () => {
+    function brushRecipe(strokes = 0): Recipe {
+      const added = addArea(DEFAULT_RECIPE, 'brush', 'r1');
+      if (!added) throw new Error('no mask');
+      const values = { ...added.values };
+      for (let i = 0; i < strokes; i++) Object.assign(values, strokeValues('r1', 'base', `s${i}`, { p: [100 * i, 100], s: 0.04, f: 50, w: 100, e: false }));
+      return applyChanges(DEFAULT_RECIPE, values);
+    }
+
+    function brushGroup(host: HTMLElement): HTMLElement {
+      const group = host.querySelector<HTMLElement>('[role="group"][aria-label="Mask 1 brush"]');
+      if (!group) throw new Error('no brush controls');
+      return group;
+    }
+
+    it("shows the brush's Size, Feather and Flow first, then Erase, Clear strokes and how to paint", () => {
+      const host = mount(<Panel recipe={brushRecipe()} brushSettings={{ size: 12.5, feather: 30, flow: 70, erase: false }} />);
+      const group = brushGroup(host);
+      expect(sliderNames(group)).toEqual(['Size', 'Feather', 'Flow']);
+      expect(sliderNames(host).slice(0, 4)).toEqual(['Size', 'Feather', 'Flow', 'Amount']);
+      expect([...group.querySelectorAll<HTMLInputElement>('input[type="range"]')].map((r) => r.value)).toEqual(['12.5', '30', '70']);
+      expect(group.querySelector<HTMLInputElement>('[aria-label="Size value"]')?.value).toBe('12.5 %');
+      expect(button(group, 'Erase').getAttribute('aria-pressed')).toBe('false');
+      expect(button(group, 'Clear strokes').disabled).toBe(true);
+      expect(group.querySelector('p')?.textContent).toBe('Paint on the photo. Hold Alt to erase. [ and ] change the size.');
+    });
+
+    it('sets the tool, not the edit: Size and Feather say they are sliding while they move, Erase turns over', () => {
+      const onBrushSettingsChange = vi.fn();
+      const onCommitChanges = vi.fn();
+      const host = mount(<Panel recipe={brushRecipe()} onBrushSettingsChange={onBrushSettingsChange} onCommitChanges={onCommitChanges} />);
+      const group = brushGroup(host);
+      const size = group.querySelector<HTMLInputElement>('input[type="range"][aria-label="Size"]');
+      if (!size) throw new Error('no Size');
+      act(() => {
+        size.focus();
+        size.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(size, '8.5');
+        size.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(onBrushSettingsChange).toHaveBeenLastCalledWith({ ...DEFAULT_STROKE_SETTINGS, size: 8.5 }, true);
+      act(() => size.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })));
+      expect(onBrushSettingsChange).toHaveBeenLastCalledWith({ ...DEFAULT_STROKE_SETTINGS, size: 8.5 }, false);
+      click(button(group, 'Erase'));
+      expect(onBrushSettingsChange).toHaveBeenLastCalledWith({ ...DEFAULT_STROKE_SETTINGS, erase: true }, false);
+      expect(onCommitChanges).not.toHaveBeenCalled();
+    });
+
+    it('takes every stroke away as one step with Clear strokes', () => {
+      const onCommitChanges = vi.fn();
+      const host = mount(<Panel recipe={brushRecipe(2)} onCommitChanges={onCommitChanges} brushSettings={{ ...DEFAULT_STROKE_SETTINGS, erase: true }} />);
+      const group = brushGroup(host);
+      expect(button(group, 'Erase').getAttribute('aria-pressed')).toBe('true');
+      click(button(group, 'Clear strokes'));
+      expect(onCommitChanges).toHaveBeenCalledTimes(1);
+      expect(onCommitChanges).toHaveBeenCalledWith({ 'areas.r1.strokes.s0': null, 'areas.r1.strokes.s1': null }, 'Mask 1: clear strokes');
+    });
+
+    it('holds its controls while the mask is hidden, and shows none for a mask that is not a brush or is folded', () => {
+      const hidden = mount(<Panel recipe={brushRecipe(1)} hiddenIds={new Set(['r1'])} />);
+      const group = brushGroup(hidden);
+      expect([...group.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input[type="range"], button')].every((c) => c.disabled)).toBe(true);
+      act(() => root?.unmount());
+      const radial = mount(<Panel />);
+      expect(radial.querySelector('[aria-label="Mask 1 brush"]')).toBeNull();
+      act(() => root?.unmount());
+      const folded = mount(<Panel recipe={brushRecipe()} />);
+      click(button(folded, 'Mask 1'));
+      expect(folded.querySelector('[aria-label="Mask 1 brush"]')).toBeNull();
+    });
+
+    it("shows the selected component's controls: the brush of a mask that also has an ellipse", () => {
+      const one = radialRecipe();
+      const part = addComponent(one, 'r1', 'brush', 'p1', 'add');
+      if (!part) throw new Error('no component');
+      const both = applyChanges(one, part.values);
+      const host = mount(<Panel recipe={both} />);
+      expect(host.querySelector('[aria-label="Mask 1 brush"]')).not.toBeNull();
+      act(() => root?.render(<Panel recipe={both} selectedComponentId="base" />));
+      expect(host.querySelector('[aria-label="Mask 1 brush"]')).toBeNull();
+    });
   });
 
   it('has a bar at its foot: New mask with the two kinds, and Duplicate for the open mask', () => {
