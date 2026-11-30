@@ -6,7 +6,19 @@
  * and cropped, so a point goes through the same steps as the crop and back.
  */
 
-import { isSimpleArea, liveAreas, type Area, type LinearGeometry, type RadialGeometry, type Recipe } from '@lopsy/photos-core/library/recipe';
+import {
+  STROKE_UNIT,
+  isSimpleArea,
+  liveAreas,
+  type Area,
+  type BrushStroke,
+  type ComponentKind,
+  type LinearGeometry,
+  type MaskComponent,
+  type MaskOp,
+  type RadialGeometry,
+  type Recipe,
+} from '@lopsy/photos-core/library/recipe';
 import { colorGradeValues, colorMixerValues, curvesLut } from './color-controls';
 import { isIdentityCurves } from './curves';
 import { curvesKey, developAreaLookValues, developCurvesValues } from './develop-stages';
@@ -163,6 +175,143 @@ function areaFloats(area: Area, frame: AreaFrame): number[] {
     return [AREA_KIND_RADIAL, ...blend, e.cx, e.cy, e.rx, e.ry, (e.angle * Math.PI) / 180, only.geometry.feather / 100, ...tail];
   }
   return [AREA_KIND_COMPOSED, ...blend, 0, 0, 0, 0, 0, 0, ...tail];
+}
+
+/**
+ * A colour range's units (mask-design section 3): the engine compares the
+ * photo's chromaticity, OkLab (a, b) over L + 0.05, with the range's colour
+ * at `chroma / 100 × COLOR_CHROMA_SCALE` in the hue's direction, within
+ * `range / 100 × COLOR_RANGE_SCALE`, softened over `soft / 100 ×
+ * COLOR_RANGE_SCALE`. The pickers read a sample back through the same two.
+ */
+export const COLOR_CHROMA_SCALE = 0.6;
+export const COLOR_RANGE_SCALE = 0.3;
+
+/** Floats per component in `setImageAreaMask`. */
+export const COMPONENT_FLOATS = 12;
+
+const COMPONENT_CODES: Readonly<Record<ComponentKind, number>> = { linear: 0, radial: 1, brush: 2, brightness: 3, color: 4 };
+const OP_CODES: Readonly<Record<MaskOp, number>> = { add: 0, subtract: 1, intersect: 2 };
+
+/** What `setImageAreaMask` takes for a composed area, and a key that changes whenever either block does. */
+export interface AreaMaskValues {
+  /** COMPONENT_FLOATS a component, in the mask's order. */
+  readonly components: Float32Array;
+  /** Every brush's strokes, one run: `[n, feather, flow, erase]` then n × `[x, y, radius]` in document pixels. */
+  readonly strokes: Float32Array;
+  readonly key: string;
+}
+
+function frameKey(frame: AreaFrame): string {
+  const { framing, angle, sourceWidth, sourceHeight, cropX, cropY } = frame;
+  return `${framing.rotate},${framing.flipH ? 1 : 0},${angle},${sourceWidth}x${sourceHeight},${cropX},${cropY}`;
+}
+
+/** A stroke's block in document pixels, kept by the stroke's identity for the frame it was worked out for. */
+const strokeBlocks = new WeakMap<BrushStroke, { readonly frame: string; readonly block: Float32Array }>();
+
+/**
+ * One stroke as the engine takes it: its point count, feather, flow and
+ * erase, then each point in document pixels with its radius (the stroke's
+ * `s` of the source's long edge, scaled by the point's pressure). Worked
+ * out once per stroke and frame: the same stroke object gives back the
+ * same block.
+ */
+export function strokeBlock(stroke: BrushStroke, frame: AreaFrame): Float32Array {
+  const key = frameKey(frame);
+  const known = strokeBlocks.get(stroke);
+  if (known?.frame === key) return known.block;
+  const n = Math.floor(stroke.p.length / 2);
+  const block = new Float32Array(4 + 3 * n);
+  block[0] = n;
+  block[1] = stroke.f / 100;
+  block[2] = stroke.w / 100;
+  block[3] = stroke.e ? 1 : 0;
+  const radius = stroke.s * Math.max(frame.sourceWidth, frame.sourceHeight);
+  for (let i = 0; i < n; i++) {
+    const doc = sourceToDoc({ x: (stroke.p[2 * i] ?? 0) / STROKE_UNIT, y: (stroke.p[2 * i + 1] ?? 0) / STROKE_UNIT }, frame);
+    const at = 4 + 3 * i;
+    block[at] = doc.x;
+    block[at + 1] = doc.y;
+    block[at + 2] = radius * (stroke.r ? (stroke.r[i] ?? 100) / 100 : 1);
+  }
+  strokeBlocks.set(stroke, { frame: key, block });
+  return block;
+}
+
+/** What tells one stroke from another of the same ID: its settings, its point count and its ends. */
+function strokeKey(stroke: BrushStroke): string {
+  const p = stroke.p;
+  const n = p.length;
+  return `${stroke.id}:${n}:${stroke.s},${stroke.f},${stroke.w},${stroke.e ? 1 : 0}:${p[0]},${p[1]},${p[n - 2]},${p[n - 1]}:${stroke.r?.length ?? 0}`;
+}
+
+/**
+ * The key of a composed area's mask in `frame`, null for a simple area
+ * (it has none). Made of the frame and each component's kind, op and
+ * numbers, and each stroke's ID, settings, point count and ends, never of
+ * every point, so it stays cheap on every recipe change. A stroke is only
+ * ever added, grown while it is painted, or removed.
+ */
+export function areaMaskKey(area: Area, frame: AreaFrame): string | null {
+  if (isSimpleArea(area)) return null;
+  const parts = [frameKey(frame)];
+  for (const c of area.components) {
+    if (c.kind === 'brush') parts.push(`brush:${c.op}:${c.strokes.map(strokeKey).join(';')}`);
+    else if (c.kind === 'linear' || c.kind === 'radial') parts.push(`${c.kind}:${c.op}:${Object.values(c.geometry).join(',')}`);
+    else parts.push(`${c.kind}:${c.op}:${Object.values(c.range).join(',')}`);
+  }
+  return parts.join('|');
+}
+
+/**
+ * A composed area's mask for `setImageAreaMask` (mask-design section 4.1),
+ * or null for a simple one (one linear or radial component, which
+ * `setImageAreas` carries). Positions go through `sourceToDoc`.
+ */
+export function areaMaskValues(area: Area, frame: AreaFrame): AreaMaskValues | null {
+  const key = areaMaskKey(area, frame);
+  if (key === null) return null;
+  const components = new Float32Array(area.components.length * COMPONENT_FLOATS);
+  const blocks: Float32Array[] = [];
+  area.components.forEach((c, i) => {
+    const at = i * COMPONENT_FLOATS;
+    components[at] = COMPONENT_CODES[c.kind];
+    components[at + 1] = i === 0 ? 0 : OP_CODES[c.op];
+    const values = componentFloats(c, frame, blocks.length);
+    components.set(values, at + 2);
+    if (c.kind === 'brush') for (const stroke of c.strokes) blocks.push(strokeBlock(stroke, frame));
+  });
+  const strokes = new Float32Array(blocks.reduce((sum, b) => sum + b.length, 0));
+  let offset = 0;
+  for (const b of blocks) {
+    strokes.set(b, offset);
+    offset += b.length;
+  }
+  return { components, strokes, key };
+}
+
+/** A component's floats after its kind and op. `firstStroke` is where a brush's strokes start in the run. */
+function componentFloats(c: MaskComponent, frame: AreaFrame, firstStroke: number): number[] {
+  switch (c.kind) {
+    case 'linear': {
+      const { p0, p1 } = linearToDoc(c.geometry, frame);
+      return [p0.x, p0.y, p1.x, p1.y];
+    }
+    case 'radial': {
+      const e = radialToDoc(c.geometry, frame);
+      return [e.cx, e.cy, e.rx, e.ry, (e.angle * Math.PI) / 180, c.geometry.feather / 100];
+    }
+    case 'brush':
+      return [firstStroke, c.strokes.length];
+    case 'brightness':
+      return [c.range.lo / 100, c.range.hi / 100, c.range.soft / 100];
+    case 'color': {
+      const chroma = (c.range.chroma / 100) * COLOR_CHROMA_SCALE;
+      const hue = (c.range.hue * Math.PI) / 180;
+      return [chroma * Math.cos(hue), chroma * Math.sin(hue), (c.range.range / 100) * COLOR_RANGE_SCALE, (c.range.soft / 100) * COLOR_RANGE_SCALE];
+    }
+  }
 }
 
 /**

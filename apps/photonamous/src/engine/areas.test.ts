@@ -1,9 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, addArea, addComponent, liveAreas, removeComponent, type Area, type QuarterTurns, type Recipe } from '@lopsy/photos-core/library/recipe';
+import {
+  DEFAULT_RECIPE,
+  STROKE_UNIT,
+  addArea,
+  addComponent,
+  liveAreas,
+  removeComponent,
+  strokeValues,
+  type Area,
+  type BrushStrokeShape,
+  type QuarterTurns,
+  type Recipe,
+} from '@lopsy/photos-core/library/recipe';
 import { applyChanges as applyRecipeChanges } from '../edit/edit-controls';
 import {
   AREA_FLOATS,
   AREA_KIND_COMPOSED,
+  COLOR_CHROMA_SCALE,
+  COLOR_RANGE_SCALE,
+  COMPONENT_FLOATS,
+  areaMaskKey,
+  areaMaskValues,
   areaValues,
   docAngle,
   docToSource,
@@ -15,6 +32,7 @@ import {
   radialToDoc,
   sourceAngle,
   sourceToDoc,
+  strokeBlock,
   type AreaFrame,
 } from './areas';
 
@@ -152,5 +170,143 @@ describe('linearAreaLayerValues', () => {
     const before = linearAreaLayerKey(values ?? null);
     const lifted = areaWith({ 'areas.a1.fx.tone.whites': 25, 'areas.a1.fx.colorGrading.global.saturation': 40 });
     expect(linearAreaLayerKey(linearAreaLayerValues(lifted, OPTIONS))).toBe(before);
+  });
+});
+
+describe('areaMaskValues', () => {
+  /** A stroke from (0.25, 0.5) to (0.75, 0.5) of the source: a tenth of the long edge across. */
+  const STROKE: BrushStrokeShape = { p: [STROKE_UNIT / 4, STROKE_UNIT / 2, (3 * STROKE_UNIT) / 4, STROKE_UNIT / 2], s: 0.05, f: 40, w: 80, e: false };
+
+  function brushRecipe(strokes: Readonly<Record<string, BrushStrokeShape>> = { s1: STROKE }): Recipe {
+    const added = addArea(DEFAULT_RECIPE, 'brush', 'a1');
+    if (!added) throw new Error('no area');
+    const values = { ...added.values };
+    for (const [id, stroke] of Object.entries(strokes)) Object.assign(values, strokeValues('a1', 'base', id, stroke));
+    return applyRecipeChanges(DEFAULT_RECIPE, values);
+  }
+
+  function only(r: Recipe): Area {
+    const area = liveAreas(r)[0];
+    if (!area) throw new Error('no area');
+    return area;
+  }
+
+  it('is null for one gradient or ellipse, which setImageAreas carries', () => {
+    const linear = addArea(DEFAULT_RECIPE, 'linear', 'a1');
+    const radial = addArea(DEFAULT_RECIPE, 'radial', 'a1');
+    if (!linear || !radial) throw new Error('no area');
+    expect(areaMaskValues(only(applyRecipeChanges(DEFAULT_RECIPE, linear.values)), PLAIN)).toBeNull();
+    expect(areaMaskKey(only(applyRecipeChanges(DEFAULT_RECIPE, radial.values)), PLAIN)).toBeNull();
+  });
+
+  it('sends a brush as its stroke run, in document pixels with the radius of the long edge', () => {
+    const out = areaMaskValues(only(brushRecipe()), PLAIN);
+    expect(Array.from(out?.components ?? [])).toEqual([2, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const strokes = Array.from(out?.strokes ?? []);
+    // Two points; feather 0.4, flow 0.8, adding; the radius 5 % of 600.
+    expect(strokes.slice(0, 4).map((v) => Number(v.toFixed(5)))).toEqual([2, 0.4, 0.8, 0]);
+    expect(strokes.slice(4)).toEqual([150, 200, 30, 450, 200, 30]);
+  });
+
+  it('scales each point by its pressure and marks an erasing stroke', () => {
+    const out = areaMaskValues(only(brushRecipe({ s1: { ...STROKE, e: true, r: [100, 50] } })), PLAIN);
+    const strokes = Array.from(out?.strokes ?? []);
+    expect(strokes[3]).toBe(1);
+    expect(strokes[6]).toBe(30);
+    expect(strokes[9]).toBe(15);
+  });
+
+  it('runs every brush of a mask in one block, each with its first stroke and count', () => {
+    let r = brushRecipe({ s1: STROKE, s2: { ...STROKE, p: [0, 0] } });
+    const part = addComponent(r, 'a1', 'brush', 'p1', 'subtract');
+    if (!part) throw new Error('no component');
+    r = applyRecipeChanges(r, { ...part.values, ...strokeValues('a1', 'p1', 's3', { ...STROKE, p: [STROKE_UNIT, STROKE_UNIT] }) });
+    const out = areaMaskValues(only(r), PLAIN);
+    const c = Array.from(out?.components ?? []);
+    expect(c).toHaveLength(2 * COMPONENT_FLOATS);
+    expect(c.slice(0, 4)).toEqual([2, 0, 0, 2]);
+    expect(c.slice(12, 16)).toEqual([2, 1, 2, 1]);
+    // Three strokes of 2, 1 and 1 points; the block ends at the last.
+    expect(out?.strokes).toHaveLength(3 * 4 + (2 + 1 + 1) * 3);
+    expect(Array.from(out?.strokes ?? []).slice(-3, -1)).toEqual([600, 400]);
+  });
+
+  it("sends each kind's floats and op", () => {
+    let r = brushRecipe();
+    for (const [kind, id, op] of [
+      ['linear', 'p1', 'intersect'],
+      ['radial', 'p2', 'subtract'],
+      ['brightness', 'p3', 'add'],
+      ['color', 'p4', 'subtract'],
+    ] as const) {
+      const part = addComponent(r, 'a1', kind, id, op);
+      if (!part) throw new Error('no component');
+      r = applyRecipeChanges(r, part.values);
+    }
+    r = applyRecipeChanges(r, {
+      'areas.a1.parts.p3.range': { lo: 20, hi: 70, soft: 5 },
+      'areas.a1.parts.p4.range': { hue: 90, chroma: 50, range: 40, soft: 10 },
+    });
+    const c = Array.from(areaMaskValues(only(r), PLAIN)?.components ?? []);
+    const at = (i: number) => c.slice(i * COMPONENT_FLOATS, (i + 1) * COMPONENT_FLOATS);
+    expect(at(1).slice(0, 6)).toEqual([0, 2, 300, 100, 300, 300]);
+    const radial = at(2);
+    expect(radial.slice(0, 6)).toEqual([1, 1, 300, 200, 150, 100]);
+    expect(radial[7]).toBeCloseTo(0.5);
+    expect(at(3).slice(0, 5).map((v) => Number(v.toFixed(5)))).toEqual([3, 0, 0.2, 0.7, 0.05]);
+    const color = at(4);
+    expect(color.slice(0, 2)).toEqual([4, 1]);
+    expect(color[2]).toBeCloseTo(0, 6);
+    expect(color[3]).toBeCloseTo(0.5 * COLOR_CHROMA_SCALE, 6);
+    expect(color[4]).toBeCloseTo(0.4 * COLOR_RANGE_SCALE, 6);
+    expect(color[5]).toBeCloseTo(0.1 * COLOR_RANGE_SCALE, 6);
+  });
+
+  it('puts a stroke on the same part of the picture through Rotate, Flip, Straighten and crop', () => {
+    const area = only(brushRecipe());
+    for (const frame of FRAMES) {
+      const strokes = Array.from(areaMaskValues(area, frame)?.strokes ?? []);
+      // Float32 in the block: within a thousandth of a pixel.
+      const start = sourceToDoc({ x: 0.25, y: 0.5 }, frame);
+      const end = sourceToDoc({ x: 0.75, y: 0.5 }, frame);
+      for (const [got, want] of [[strokes[4], start.x], [strokes[5], start.y], [strokes[7], end.x], [strokes[8], end.y]]) expect(got).toBeCloseTo(want ?? 0, 3);
+      expect(strokes[6]).toBeCloseTo(30, 4);
+    }
+  });
+
+  it('keys on the mask and the frame, and on nothing else', () => {
+    const r = brushRecipe();
+    const key = areaMaskKey(only(r), PLAIN);
+    expect(areaMaskKey(only(applyRecipeChanges(r, { 'areas.a1.adjustments.exposure': -1, 'areas.a1.amount': 40, 'areas.a1.invert': true })), PLAIN)).toBe(key);
+    expect(areaMaskKey(only(applyRecipeChanges(r, { exposure: 1 } as Record<string, number>)), PLAIN)).toBe(key);
+    expect(areaMaskKey(only(r), { ...PLAIN })).toBe(key);
+    const changed = [
+      brushRecipe({ s1: STROKE, s2: STROKE }),
+      brushRecipe({ s1: { ...STROKE, e: true } }),
+      brushRecipe({ s1: { ...STROKE, p: [...STROKE.p, 100, 100] } }),
+      brushRecipe({ s1: { ...STROKE, p: [STROKE.p[0] ?? 0, 0, ...STROKE.p.slice(2)] } }),
+      brushRecipe({ s2: STROKE }),
+      brushRecipe({}),
+    ];
+    for (const other of changed) expect(areaMaskKey(only(other), PLAIN)).not.toBe(key);
+    for (const frame of [{ ...PLAIN, cropX: 1 }, { ...PLAIN, angle: 2 }, { ...PLAIN, sourceWidth: 300 }, { ...PLAIN, framing: { rotate: 90 as QuarterTurns, flipH: false } }]) {
+      expect(areaMaskKey(only(r), frame)).not.toBe(key);
+    }
+    expect(areaMaskValues(only(r), PLAIN)?.key).toBe(key);
+  });
+
+  it("works out a stroke's points once for a frame", () => {
+    const r = brushRecipe();
+    const stroke = only(r).components[0];
+    if (stroke?.kind !== 'brush' || !stroke.strokes[0]) throw new Error('no stroke');
+    const first = strokeBlock(stroke.strokes[0], PLAIN);
+    expect(strokeBlock(stroke.strokes[0], { ...PLAIN })).toBe(first);
+    // The next recipe hands back the same stroke object, so its points are not worked out again.
+    const next = only(applyRecipeChanges(r, { 'areas.a1.amount': 30 })).components[0];
+    if (next?.kind !== 'brush' || !next.strokes[0]) throw new Error('no stroke');
+    expect(next.strokes[0]).toBe(stroke.strokes[0]);
+    expect(strokeBlock(next.strokes[0], PLAIN)).toBe(first);
+    const turned = { ...PLAIN, framing: { rotate: 180 as QuarterTurns, flipH: false } };
+    expect(strokeBlock(stroke.strokes[0], turned)).not.toBe(first);
   });
 });

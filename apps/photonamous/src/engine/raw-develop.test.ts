@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
-import { WB_LUMA_WEIGHTS, parseRawDevelopSettings, rawSettingsFor, rawSettingsJson, temperatureTintFor, wbRatioFor } from './raw-develop';
+import { WB_LUMA_WEIGHTS, parseRawDevelopSettings, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, wbRatioFor } from './raw-develop';
 
 const DEFAULTS_JSON = JSON.stringify({
   wbRatio: [1, 1, 1],
@@ -196,5 +196,45 @@ describe('profiles in the develop settings', () => {
     expect(s.baseCurve).toEqual([0, 1]);
     expect(s.exposureEv).toBeCloseTo(0.7, 10);
     expect(s.camToRgb).toEqual(defaults.camToRgb);
+  });
+});
+
+describe('rawReferenceFor', () => {
+  const defaults = parseRawDevelopSettings(DEFAULTS_JSON);
+  const profiles = [
+    { id: 'standard', name: 'Camera', settings: { exposureEv: 0.25 } },
+    { id: 'standard-look', name: 'Standard', settings: { exposureEv: -0.5, camToRgb: [2, 0, 0, 0, 2, 0, 0, 0, 2] } },
+  ];
+
+  it("is the camera's standard profile's matrix and baseline exposure, for a fixed matrix", () => {
+    const fixed = { settingsFor: (t: number, m: number) => ({ wbRatio: wbRatioFor(t, m), camToRgb: null }) };
+    expect(rawReferenceFor(defaults)).toEqual({ referenceCamToRgb: defaults.camToRgb, referenceExposureEv: 0.38 });
+    expect(rawReferenceFor(defaults, profiles, fixed)).toEqual({ referenceCamToRgb: defaults.camToRgb, referenceExposureEv: 0.25 });
+  });
+
+  it("is the as-shot white's matrix where the matrix follows the white", () => {
+    const asShot = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    const calls: [number, number][] = [];
+    const perWhite = {
+      settingsFor: (t: number, m: number) => {
+        calls.push([t, m]);
+        return { wbRatio: [1, 1, 1] as const, camToRgb: t === 0 && m === 0 ? asShot : [3, 0, 0, 0, 3, 0, 0, 0, 3] };
+      },
+    };
+    expect(rawReferenceFor(defaults, profiles, perWhite)).toEqual({ referenceCamToRgb: asShot, referenceExposureEv: 0.25 });
+    expect(calls).toEqual([[0, 0]]);
+  });
+
+  it('goes beside the settings in the JSON, and follows no slider and no profile', () => {
+    const fixed = { settingsFor: (t: number, m: number) => ({ wbRatio: wbRatioFor(t, m), camToRgb: null }) };
+    const reference = rawReferenceFor(defaults, profiles, fixed);
+    const json = (edit: Recipe) => JSON.parse(rawSettingsJson(rawSettingsFor(defaults, edit, profiles, fixed), reference)) as Record<string, unknown>;
+    const plain = json(recipe({}));
+    const edited = json(recipe({ temperature: 60, tint: -20, exposure: 1.5, profile: 'standard-look' }));
+    expect(plain.referenceExposureEv).toBe(0.25);
+    expect(plain.referenceCamToRgb).toEqual(defaults.camToRgb);
+    expect(edited.referenceExposureEv).toBe(plain.referenceExposureEv);
+    expect(edited.referenceCamToRgb).toEqual(plain.referenceCamToRgb);
+    expect(edited.exposureEv).not.toBe(plain.exposureEv);
   });
 });

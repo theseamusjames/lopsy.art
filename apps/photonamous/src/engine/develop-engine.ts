@@ -42,6 +42,7 @@ import initWasm, {
   setDevelopLook,
   setDevelopTone,
   clearImageAreaLayer,
+  clearImageAreaMask,
   clearImageAreas,
   setImageAreaColorGrading,
   setImageAreaColorMixer,
@@ -51,6 +52,7 @@ import initWasm, {
   setImageAreaLocalContrast,
   setImageAreaOverlay,
   setImageAreaTone,
+  setImageAreaMask,
   setImageAreas,
   clearImageDetail,
   clearImageLocalContrast,
@@ -141,6 +143,7 @@ import {
   readSceneStatistics,
   rendererName,
   sampleColor,
+  sampleMaskReference,
   sampleNeutralWhiteBalance,
 } from './wasm';
 import { fallBackToWebgl, markWgpuFailed, type Renderer } from './renderer-choice';
@@ -159,7 +162,7 @@ import type { ExportWatermark } from '@lopsy/photos-core/export/watermark';
 import { clearExportPhoto, drawMarkOn, hasExportPhoto, markAfterResize, setExportPhoto, type OutputSharpenValues } from './export-photo';
 import { cropPan, type DrawView, type PhotoRect } from './export-crop';
 import type { PlacedWatermark } from './watermark-canvas';
-import { DEFAULT_RECIPE, liveAreas, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, liveAreas, type Area, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { KelvinReadout, WhiteBalancePresetValues } from './white-balance';
 import {
   framedSize,
@@ -184,14 +187,14 @@ import { noteTextureLimit } from './texture-limit';
 import { LOPSY_LAYER_MIME } from './lopsy-layer';
 
 export { LOPSY_LAYER_MIME };
-import { areaLayerKey, areaLayerValues, areaValues, linearAreaLayerKey, linearAreaLayerValues, type AreaFrame } from './areas';
+import { areaLayerKey, areaLayerValues, areaMaskKey, areaMaskValues, areaValues, linearAreaLayerKey, linearAreaLayerValues, type AreaFrame } from './areas';
 import { developPathFor, developStages, type DevelopPath, type LegacyStages, type LinearStages } from './develop-stages';
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
 import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
 import { decodeRawInWorkers, DecodeAbortedError, openRawFrame, RawPrepareError, RawRefusedError, type FrameSize } from './raw/raw-decode';
 import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
-import { rawSettingsFor, rawSettingsJson, temperatureTintFor, type RawDevelopSettings } from './raw-develop';
+import { rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, type RawDevelopSettings } from './raw-develop';
 import { profilesFor, type DevelopProfile } from './profiles';
 
 export { DecodeAbortedError };
@@ -543,6 +546,13 @@ export interface DevelopEngine {
    * [0, 0].
    */
   sampleWhiteBalance(x: number, y: number, radius: number): Promise<{ temperature: number; tint: number } | null>;
+  /**
+   * What a range mask measures in the patch of `radius` document pixels
+   * around (x, y), on the photo before any edit: brightness `l` 0..1 and
+   * the chromaticity (`a`, `b`) a colour range compares (areas.ts
+   * COLOR_CHROMA_SCALE); null before a load.
+   */
+  sampleMaskReference(x: number, y: number, radius: number): Promise<{ l: number; a: number; b: number } | null>;
   /** Which build draws: 'wgpu' (WebGPU) or 'webgl'. */
   rendererName(): Renderer;
   /**
@@ -1008,6 +1018,8 @@ class PhotoEngine implements DevelopEngine {
   private areasKey: string | null = null;
   /** What each area's layer was last sent as, by the area's place (areaLayerKey). */
   private areaLayerKeys: readonly string[] = [];
+  /** What each area's composed mask was last sent as, by the area's place (areaMaskKey); null for none. */
+  private areaMaskKeys: readonly (string | null)[] = [];
   /** The area the Edit view asks to show in red; it shows while no read holds the screen-only views off. */
   private overlayAreaId: string | null = null;
   /** The clipping warning and the sharpening mask view, held off while any read that draws the frame is out. */
@@ -1802,8 +1814,9 @@ class PhotoEngine implements DevelopEngine {
   private forgetSizedState(): void {
     this.layoutKey = null;
     this.areasKey = null;
-    // No key an area's layer can have: each place is cleared and sent again.
+    // No key an area's layer or mask can have: each place is cleared and sent again.
     this.areaLayerKeys = this.areaLayerKeys.map(() => 'resend');
+    this.areaMaskKeys = this.areaMaskKeys.map(() => 'resend');
     this.detailKeyApplied = null;
     this.finishKeyApplied = null;
   }
@@ -1926,7 +1939,8 @@ class PhotoEngine implements DevelopEngine {
     this.applyDetail();
     this.applyFinish();
     if (this.rawDefaults) {
-      const json = rawSettingsJson(rawSettingsFor(this.rawDefaults, this.recipe, this.engineProfiles, this.raw?.whiteBalance));
+      const white = this.raw?.whiteBalance;
+      const json = rawSettingsJson(rawSettingsFor(this.rawDefaults, this.recipe, this.engineProfiles, white), rawReferenceFor(this.rawDefaults, this.engineProfiles, white));
       if (json !== this.appliedRawJson) {
         setRawDevelop(this.engine, json);
         this.appliedRawJson = json;
@@ -1989,11 +2003,13 @@ class PhotoEngine implements DevelopEngine {
     const linearLayers = this.path === 'linear' ? areas.map((area) => linearAreaLayerValues(area, layerOptions)) : [];
     const legacyLayers = this.path === 'legacy' ? areas.map((area) => areaLayerValues(area, layerOptions)) : [];
     const layerKeys = this.path === 'linear' ? linearLayers.map(linearAreaLayerKey) : legacyLayers.map(areaLayerKey);
-    const key = out ? `${Array.from(out.values).join(',')}|${overlay ?? ''}|${layerKeys.join(';')}` : 'none';
+    const maskKeys = areas.map((area) => areaMaskKey(area, frame));
+    const key = out ? `${Array.from(out.values).join(',')}|${overlay ?? ''}|${layerKeys.join(';')}|${maskKeys.join(';')}` : 'none';
     if (key === this.areasKey) return;
     this.areasKey = key;
     if (out) setImageAreas(this.engine, out.values);
     else clearImageAreas(this.engine);
+    this.sendAreaMasks(areas, maskKeys, frame, out !== null);
     // The engine keeps a layer by its area's place. Only a place whose layer changed is sent again: a place
     // that lost its area, or whose area is another one now, is cleared first.
     const sent = out ? this.areaLayerKeys : [];
@@ -2025,6 +2041,28 @@ class PhotoEngine implements DevelopEngine {
     const index = out && overlay ? out.ids.indexOf(overlay) : -1;
     setImageAreaOverlay(this.engine, index);
     this.invalidate();
+  }
+
+  /**
+   * Each composed area's mask, by its place, sent again only where its key
+   * changed; `isKept` is false after `clearImageAreas`, which cleared them all.
+   */
+  private sendAreaMasks(areas: readonly Area[], keys: readonly (string | null)[], frame: AreaFrame, isKept: boolean): void {
+    const sent = isKept ? this.areaMaskKeys : [];
+    for (let index = 0; index < Math.max(sent.length, keys.length); index++) {
+      const key = keys[index] ?? null;
+      if (key === (sent[index] ?? null)) continue;
+      const area = areas[index];
+      const mask = key !== null && area ? areaMaskValues(area, frame) : null;
+      try {
+        if (mask) setImageAreaMask(this.engine, index, mask.components, mask.strokes);
+        else clearImageAreaMask(this.engine, index);
+      } catch (err) {
+        console.warn('Photonamous: a mask could not be sent', err);
+        clearImageAreaMask(this.engine, index);
+      }
+    }
+    this.areaMaskKeys = keys;
   }
 
   /** Puts the unturned framed image back in the layer and forgets the copy kept for turning it. */
@@ -2265,6 +2303,14 @@ class PhotoEngine implements DevelopEngine {
     const tint = out[1];
     if (temperature === undefined || tint === undefined || !Number.isFinite(temperature) || !Number.isFinite(tint)) return null;
     return { temperature, tint };
+  }
+
+  async sampleMaskReference(x: number, y: number, radius: number): Promise<{ l: number; a: number; b: number } | null> {
+    if (!this.sourceSize || this.isDisposed) return null;
+    const out = await this.withHeldDocument(() => sampleMaskReference(this.engine, x, y, Math.max(0, Math.min(64, radius))));
+    const [l, a, b] = [out[0], out[1], out[2]];
+    if (l === undefined || a === undefined || b === undefined || ![l, a, b].every(Number.isFinite)) return null;
+    return { l, a, b };
   }
   async readHdrHistogram(): Promise<Uint32Array | null> {
     if (!this.sourceSize || this.isDisposed || !this.isWorkingSpace) return null;
@@ -2708,6 +2754,7 @@ class PhotoEngine implements DevelopEngine {
   private forgetScaledSettings(): void {
     this.areasKey = null;
     this.areaLayerKeys = this.areaLayerKeys.map(() => 'resend');
+    this.areaMaskKeys = this.areaMaskKeys.map(() => 'resend');
     this.detailKeyApplied = null;
     this.finishKeyApplied = null;
   }
