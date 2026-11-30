@@ -185,9 +185,11 @@ export function defaultAt(path: string, facts: PhotoFacts | null): number {
  * The value to write for a slider's `value`: the number, except that a leaf
  * whose default is the photo's own, set to exactly that default, goes back
  * to unset (null), so it follows the photo again (copied edits, presets).
+ * A mask's own leaves have no photo default: theirs is written as the
+ * number, 0 for none, as their paths hold it (`Area.effects`).
  */
 function sliderValue(path: string, value: number, facts: PhotoFacts | null): Json {
-  return photoDefaultField(path) !== null && value === defaultAt(path, facts) ? null : value;
+  return PHOTO_DEFAULT_LEAVES[path] !== undefined && value === defaultAt(path, facts) ? null : value;
 }
 
 /** Recipe with dotted-path changes applied, clamped to their ranges; the masks no change names are kept as they are (`recipeWithChanges`). */
@@ -231,7 +233,7 @@ export function changeLabel(label: string, path: string, value: number): string 
 /**
  * The change one slider makes. Moving Temperature or Tint makes the white
  * balance custom. Sharpen, Edges only, Noise and Color noise at the photo's
- * default (`facts`; a mask's: none) are written unset.
+ * default (`facts`) are written unset; a mask's are written as numbers.
  */
 export function sliderChanges(path: string, value: number, facts: PhotoFacts | null): Record<string, Json> {
   const changes: Record<string, Json> = { [path]: sliderValue(path, value, facts) };

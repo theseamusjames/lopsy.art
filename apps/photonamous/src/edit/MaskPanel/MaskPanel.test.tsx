@@ -168,7 +168,7 @@ describe('MaskPanel', () => {
     if (!detail) throw new Error('no sharpness & noise');
     expect(detail.getAttribute('aria-label')).toBe('Mask 1 sharpness & noise');
     click(button(detail, 'Remove Sharpness & noise'));
-    expect(onCommitChanges).toHaveBeenLastCalledWith({ 'areas.r1.fx.sharpness.amount': null }, 'Mask 1: remove sharpness & noise');
+    expect(onCommitChanges).toHaveBeenLastCalledWith({ 'areas.r1.fx.sharpness.amount': 0 }, 'Mask 1: remove sharpness & noise');
   });
 
   it('keeps the selected shape under a closed Position, before Amount', () => {

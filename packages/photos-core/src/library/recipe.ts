@@ -272,7 +272,9 @@ export type Area = {
    * the photo with all its other edits, run through these, laid over it
    * through the area's mask. Leaves are `areas.<id>.fx.<recipe path>`.
    * Here a sharpness or noise leaf left null is none (0): an area has no
-   * photo default of its own.
+   * photo default of its own. Its PHOTO_DEFAULT_PATHS leaves are null here
+   * for none and written as 0 in its paths (as before they could be null),
+   * so a hash is unchanged; a 0 there reads back as null.
    */
   readonly effects: Recipe;
   /**
@@ -567,6 +569,14 @@ const NEUTRAL_GRADE: ColorGrading = {
 /** What follows 'areas.<id>.' in the path of one of an area's own effects. */
 const AREA_FX = 'fx.';
 
+/** The leaves whose default is the photo's own (`detail-defaults.ts`): null in a recipe until set. */
+export const PHOTO_DEFAULT_PATHS: ReadonlySet<string> = new Set(['sharpness.amount', 'sharpness.edges', 'noise.luminance', 'noise.color']);
+
+/** An area's own value of recipe path `path` as its leaf holds it: unset (null) at a PHOTO_DEFAULT_PATHS leaf is 0 there. */
+function areaEffectLeaf(path: string, value: RecipeLeaf | undefined): RecipeLeaf {
+  return value ?? (PHOTO_DEFAULT_PATHS.has(path) ? 0 : null);
+}
+
 /**
  * Whether a recipe path ('tone.whites', 'curves.red') is a setting an area
  * can also have of its own. Exposure, contrast, highlights, shadows,
@@ -721,7 +731,9 @@ const pathsByArea = new WeakMap<Area, Readonly<Record<string, RecipeLeaf>>>();
  * An area's leaves, by full recipe path. An area whose mask is one linear
  * or radial base and no parts writes exactly the leaves areas had before
  * masks were made of components (`kind`, `geometry`, …), so its hash is
- * unchanged. Worked out once per area object, and frozen.
+ * unchanged; for the same reason its own effects' unset PHOTO_DEFAULT_PATHS
+ * leaves are written as 0, never null (`areaEffectLeaf`). Worked out once
+ * per area object, and frozen.
  */
 function areaPaths(area: Area): Readonly<Record<string, RecipeLeaf>> {
   const known = pathsByArea.get(area);
@@ -737,7 +749,7 @@ function areaPaths(area: Area): Readonly<Record<string, RecipeLeaf>> {
   out[`${p}name`] = area.name;
   for (const key of AREA_ADJUSTMENTS) out[`${p}adjustments.${key}`] = area.adjustments[key];
   const effects = recipeToPaths(area.effects ?? DEFAULT_RECIPE);
-  for (const path of areaEffectPaths()) out[`${p}${AREA_FX}${path}`] = effects[path] ?? null;
+  for (const path of areaEffectPaths()) out[`${p}${AREA_FX}${path}`] = areaEffectLeaf(path, effects[path]);
   for (const c of components) {
     if (c === base) continue;
     const pp = `${p}parts.${c.id}.`;
@@ -1264,18 +1276,27 @@ function areaFrom(id: string, paths: Readonly<Record<string, unknown>>, index: A
 function effectsFrom(prefix: string, paths: Readonly<Record<string, unknown>>): Recipe {
   const effectPaths = areaEffectPaths();
   if (effectPaths.every((path) => readsAsDefault(path, paths[`${prefix}${path}`]))) return defaultEffects();
-  return recipeFromPaths(Object.fromEntries(effectPaths.map((path) => [path, paths[`${prefix}${path}`]])));
+  return recipeFromPaths(
+    Object.fromEntries(
+      effectPaths.map((path) => {
+        const value = paths[`${prefix}${path}`];
+        // An area's 0 at a PHOTO_DEFAULT_PATHS leaf is none, held as null.
+        return [path, PHOTO_DEFAULT_PATHS.has(path) && readsAsDefault(path, value) ? null : value];
+      }),
+    ),
+  );
 }
 
 /**
  * Whether `recipeFromPaths` reads the value at one of an area's own effect
  * paths as that setting's default: a curve that reads as the identity, or
  * a number that clamps to the default (missing and broken ones fall back
- * to it).
+ * to it; at a PHOTO_DEFAULT_PATHS leaf, an area's default is 0).
  */
 function readsAsDefault(path: string, value: unknown): boolean {
   if (value === undefined) return true;
   if (path.startsWith('curves.')) return curveFrom(value) === IDENTITY_CURVE;
+  if (PHOTO_DEFAULT_PATHS.has(path)) return clamp(path, value, 0) === 0;
   const fallback = DEFAULT_PATHS[path];
   return typeof fallback === 'number' && Object.is(clamp(path, value, fallback), fallback);
 }
@@ -1312,7 +1333,7 @@ function areaLeafJson(path: string, value: unknown): Json | undefined {
   if (field.startsWith(AREA_FX)) {
     const effect = field.slice(AREA_FX.length);
     if (!areaEffectPaths().includes(effect)) return undefined;
-    return recipeLeafJson(recipeToPaths(recipeFromPaths({ [effect]: value }))[effect] ?? null);
+    return recipeLeafJson(areaEffectLeaf(effect, recipeToPaths(recipeFromPaths({ [effect]: value }))[effect]));
   }
   const part = PART_FIELD.exec(field);
   if (part?.[1] !== undefined && part[2] !== undefined) {

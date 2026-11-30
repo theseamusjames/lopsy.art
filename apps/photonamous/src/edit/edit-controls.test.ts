@@ -322,17 +322,19 @@ describe("Sharpness & noise at the photo's defaults", () => {
     expect(withoutSections(DEFAULT_RECIPE, new Set(['detail']), JPEG)).toBe(DEFAULT_RECIPE);
   });
 
-  it("keeps a mask's own sliders at none: 0 is their default, written unset", () => {
+  it("keeps a mask's own sliders at none: 0 is their default, written as 0", () => {
     const area = addArea(DEFAULT_RECIPE, 'radial', 'r1');
     const withArea = applyChanges(DEFAULT_RECIPE, area?.values ?? {});
     const path = areaEffectPath('r1', 'sharpness.amount');
     expect(numberAt(withArea, path, RAW_3200)).toBe(0);
     expect(defaultAt(path, RAW_3200)).toBe(0);
-    expect(sliderChanges(path, 0, RAW_3200)).toEqual({ [path]: null });
+    expect(sliderChanges(path, 0, RAW_3200)).toEqual({ [path]: 0 });
     expect(sliderChanges(path, 30, RAW_3200)).toEqual({ [path]: 30 });
-    // An explicit 0 on a mask (written before) is none, as unset is: nothing to take off.
-    expect(areaEffectResetChanges(applyChanges(withArea, { [path]: 0 }), [path])).toEqual({});
-    expect(areaEffectResetChanges(applyChanges(withArea, { [path]: 30 }), [path])).toEqual({ [path]: null });
+    // A 0 on a mask is none, as unset is: nothing to take off, and the mask is as it was.
+    const atZero = applyChanges(withArea, { [path]: 0 });
+    expect(areaEffectResetChanges(atZero, [path])).toEqual({});
+    expect(atZero.areas['r1']?.effects).toBe(withArea.areas['r1']?.effects);
+    expect(areaEffectResetChanges(applyChanges(withArea, { [path]: 30 }), [path])).toEqual({ [path]: 0 });
   });
 
   it("names a commit at the photo's default by the value shown", () => {
