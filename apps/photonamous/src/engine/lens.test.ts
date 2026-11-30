@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
 import { docToSource } from './areas';
 import { inverseRotation } from './crop';
-import { applyAffine, lensKey, lensSettings, readLensDescription, unframeAffine, type LensCall, type LensDescription, type LensSettings, type LensSettingsInput } from './lens';
+import { applyAffine, invertAffine, lensKey, lensSettings, readLensDescription, unframeAffine, type LensCall, type LensDescription, type LensSettings, type LensSettingsInput } from './lens';
 import type { Framing } from './recipe-to-adjustments';
 
 const PLANE = { radial: [1, -0.02, 0.004, 0], tangential: [0, 0] };
@@ -23,7 +23,7 @@ function lens(patch: Record<string, unknown> = {}): unknown {
 
 describe('readLensDescription', () => {
   it('reads every field', () => {
-    expect(readLensDescription(lens())).toEqual({ ...LENS, gainMap: null });
+    expect(readLensDescription(lens())).toEqual({ ...LENS, gainMap: null, curves: null });
   });
 
   it('reads a lens with only a warp, or only a fall-off', () => {
@@ -192,7 +192,84 @@ describe('readLensDescription: the gain map', () => {
   });
 });
 
-const FRAMINGS: Framing[] = [0, 90, 180, 270].flatMap((rotate) => [false, true].map((flipH) => ({ rotate: rotate as Framing['rotate'], flipH })));
+/** A curve of the engine's 64 samples, rising a little from 1. */
+const CURVE = Array.from({ length: 64 }, (_, i) => 1 + i / 1000);
+const GAIN_CURVE = Array.from({ length: 64 }, (_, i) => 1 + i / 50);
+/** Radial curves as the engine describes them: a warp curve for each plane and a gain curve. */
+const CURVES = { step: 0.025, warp: [CURVE, CURVE.map((v) => v + 0.001), CURVE], gain: GAIN_CURVE };
+/** A lens whose only corrections are its curves. */
+const CURVES_ONLY = { ...LENS, warp: null, falloff: null, curves: CURVES, corrects: { distortion: true, fringes: true, falloff: true } };
+
+describe('readLensDescription: the curves', () => {
+  it('reads the curves, as copies', () => {
+    const raw = lens({ curves: CURVES }) as { curves: { warp: number[][]; gain: number[] } };
+    const read = readLensDescription(raw);
+    expect(read?.curves).toEqual(CURVES);
+    expect(read?.warp).toEqual(LENS.warp);
+    raw.curves.warp[0]![0] = 7;
+    raw.curves.gain[0] = 7;
+    expect([read?.curves?.warp?.[0]?.[0], read?.curves?.gain?.[0]]).toEqual([1, 1]);
+  });
+
+  it('reads no curves as none: the key absent or null, or both curves null', () => {
+    expect(readLensDescription(lens())?.curves).toBeNull();
+    expect(readLensDescription(lens({ curves: null }))?.curves).toBeNull();
+    expect(readLensDescription(lens({ curves: { step: 0.025, warp: null, gain: null } }))).toEqual(readLensDescription(lens()));
+    // With nothing else, that leaves a lens that corrects with no data.
+    expect(readLensDescription(lens({ ...CURVES_ONLY, curves: { step: 0.025, warp: null, gain: null } }))).toBeNull();
+  });
+
+  it('reads one curve alone, the other null', () => {
+    expect(readLensDescription(lens({ curves: { ...CURVES, gain: null } }))?.curves).toEqual({ ...CURVES, gain: null });
+    expect(readLensDescription(lens({ curves: { ...CURVES, warp: null } }))?.curves).toEqual({ ...CURVES, warp: null });
+  });
+
+  it('is a usable lens when the curves are its only corrections', () => {
+    const read = readLensDescription(lens(CURVES_ONLY));
+    expect(read).not.toBeNull();
+    expect([read?.warp, read?.falloff, read?.gainMap]).toEqual([null, null, null]);
+    expect(read?.curves).toEqual(CURVES);
+    expect(read?.corrects).toEqual({ distortion: true, fringes: true, falloff: true });
+    // A correction claimed whose curve is missing is still the file's error.
+    expect(readLensDescription(lens({ ...CURVES_ONLY, curves: { ...CURVES, warp: null } }))).toBeNull();
+    expect(readLensDescription(lens({ ...CURVES_ONLY, curves: { ...CURVES, gain: null } }))).toBeNull();
+    expect(readLensDescription(lens({ ...CURVES_ONLY, curves: { ...CURVES, gain: null }, corrects: { distortion: true, fringes: false, falloff: false } }))).not.toBeNull();
+  });
+
+  it('is null when the curves are malformed', () => {
+    for (const patch of [
+      { step: 0 },
+      { step: -0.025 },
+      { step: '0.025' },
+      { step: null },
+      { step: undefined },
+      { warp: [CURVE, CURVE] },
+      { warp: [CURVE, CURVE, CURVE, CURVE] },
+      { warp: [CURVE, CURVE, null] },
+      { warp: [CURVE, CURVE, CURVE.slice(1)] },
+      { warp: [CURVE, CURVE, [...CURVE, 1]] },
+      { warp: [CURVE, CURVE, [0, ...CURVE.slice(1)]] },
+      { warp: [CURVE, CURVE, [-1, ...CURVE.slice(1)]] },
+      { warp: [CURVE, CURVE, ['1', ...CURVE.slice(1)]] },
+      { warp: CURVE },
+      { warp: 'warp' },
+      { gain: GAIN_CURVE.slice(1) },
+      { gain: [0, ...GAIN_CURVE.slice(1)] },
+      { gain: [null, ...GAIN_CURVE.slice(1)] },
+      { gain: [GAIN_CURVE] },
+      { gain: 2 },
+    ]) {
+      expect(readLensDescription(lens({ curves: { ...CURVES, ...patch } })), JSON.stringify(patch)).toBeNull();
+    }
+    for (const curves of ['curves', [CURVES], 3]) expect(readLensDescription(lens({ curves }))).toBeNull();
+    // Not finite: JSON cannot carry these, an object can.
+    expect(readLensDescription({ ...LENS, curves: { ...CURVES, step: Number.POSITIVE_INFINITY } })).toBeNull();
+    expect(readLensDescription({ ...LENS, curves: { ...CURVES, gain: [Number.NaN, ...GAIN_CURVE.slice(1)] } })).toBeNull();
+    expect(readLensDescription({ ...LENS, curves: { ...CURVES, warp: [CURVE, CURVE, [Number.POSITIVE_INFINITY, ...CURVE.slice(1)]] } })).toBeNull();
+  });
+});
+
+const FRAMINGS: Framing[] =[0, 90, 180, 270].flatMap((rotate) => [false, true].map((flipH) => ({ rotate: rotate as Framing['rotate'], flipH })));
 /** The photo's own oriented size, and a working image of it whose two scales differ a little. */
 const FULL = { width: 6000, height: 4000 };
 const WORKING = { width: 1503, height: 1000 };
@@ -453,5 +530,61 @@ describe('lensSettings', () => {
     const corner = applyAffine(s.toLens, 4000, 0);
     expect(corner[0]).toBeCloseTo(-3000 / radius, 12);
     expect(corner[1]).toBeCloseTo(-2000 / radius, 12);
+  });
+});
+
+describe('lensSettings: the curves', () => {
+  const PROFILE = { ...OFF, profile: true };
+  const WITH_CURVES = readLensDescription(lens(CURVES_ONLY)) as LensDescription;
+
+  it('passes the curves the file corrects with, with the switch on', () => {
+    const on = settings({ lens: PROFILE, description: WITH_CURVES });
+    expect(on.curves).toEqual(CURVES);
+    expect([on.warp, on.falloff, on.distortion, on.vignetting, on.fringes]).toEqual([null, null, 0, 0, 0]);
+    expect(JSON.parse(lensKey(call({ lens: PROFILE, description: WITH_CURVES }))) as { curves: unknown }).toHaveProperty('curves', CURVES);
+    // Beside a warp and a fall-off, each kept.
+    const both = readLensDescription(lens({ curves: CURVES })) as LensDescription;
+    const s = settings({ lens: PROFILE, description: both });
+    expect([s.warp, s.falloff, s.curves]).toEqual([LENS.warp, LENS.falloff, CURVES]);
+  });
+
+  it('passes no curves with the switch off: nothing to do without a slider, no curves with one', () => {
+    expect(lensSettings(input({ lens: OFF, description: WITH_CURVES }))).toBeNull();
+    const off = settings({ lens: { ...OFF, vignetting: 20 }, description: WITH_CURVES });
+    expect('curves' in off).toBe(false);
+    expect(Object.keys(JSON.parse(lensKey(call({ lens: { ...OFF, vignetting: 20 }, description: WITH_CURVES }))) as object)).not.toContain('curves');
+  });
+
+  it('passes each curve only where the file corrects with it, the other null', () => {
+    const falloffOnly = { ...WITH_CURVES, corrects: { distortion: false, fringes: false, falloff: true } };
+    expect(settings({ lens: PROFILE, description: falloffOnly }).curves).toEqual({ step: CURVES.step, warp: null, gain: CURVES.gain });
+    const fringesOnly = { ...WITH_CURVES, corrects: { distortion: false, fringes: true, falloff: false } };
+    expect(settings({ lens: PROFILE, description: fringesOnly }).curves).toEqual({ step: CURVES.step, warp: CURVES.warp, gain: null });
+    // A curve the file does not correct with is no curve in use: with nothing else, nothing to do.
+    const gainUnused = { ...WITH_CURVES, curves: { ...CURVES, warp: null }, corrects: { distortion: true, fringes: false, falloff: false } };
+    expect(lensSettings(input({ lens: PROFILE, description: gainUnused }))).toBeNull();
+    expect('curves' in settings({ lens: { ...PROFILE, distortion: 5 }, description: gainUnused })).toBe(false);
+  });
+
+  it('serialises the settings of a photo without curves exactly as before them', () => {
+    const before = ['toSource', 'toLens', 'fromLens', 'sourceSize', 'warp', 'falloff', 'distortion', 'vignetting', 'fringes', 'encoded'];
+    const c = call({ lens: PROFILE, description: DESCRIPTION, source: FULL });
+    expect('curves' in c.settings).toBe(false);
+    expect(Object.keys(c.settings)).toEqual(before);
+    // Worked out from the description by hand: the frame at scale 1, its centre and radius.
+    const toLens = [1 / 3606, 0, -3000.5 / 3606, 0, 1 / 3606, -2000.5 / 3606] as const;
+    const expected = JSON.stringify({
+      toSource: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      toLens,
+      fromLens: invertAffine(toLens),
+      sourceSize: [6000, 4000],
+      warp: LENS.warp,
+      falloff: LENS.falloff,
+      distortion: 0,
+      vignetting: 0,
+      fringes: 0,
+      encoded: true,
+    });
+    expect(lensKey(c)).toBe(expected);
   });
 });

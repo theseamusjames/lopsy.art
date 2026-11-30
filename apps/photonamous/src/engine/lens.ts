@@ -9,7 +9,8 @@
  * A gain map's gains (`LensGainMap.gains`) are calibration numbers, a few
  * thousand of them, not pixels: they are read into one `Float32Array` when
  * the description is read and handed to the engine beside the settings'
- * JSON (`LensCall`), never inside it.
+ * JSON (`LensCall`), never inside it. Radial curves (`LensCurves`) are a
+ * few hundred numbers and go in the JSON.
  *
  * The spaces (`engine/src/develop/mod.rs`, "Lens"): S, the oriented frame,
  * where the lens model lives; F, framed, S after Rotate and Flip, what the
@@ -50,6 +51,20 @@ export interface LensGainMap {
   readonly gains: Float32Array;
 }
 
+/**
+ * Lens data as tables sampled evenly in radius rather than as a polynomial:
+ * sample i is at lens radius i·step, and past the last sample its value
+ * carries on.
+ */
+export interface LensCurves {
+  /** Lens radius between samples, positive. */
+  readonly step: number;
+  /** Each plane's scale at the destination radius, R, G and B; null when the file has no warp curve. */
+  readonly warp: readonly [readonly number[], readonly number[], readonly number[]] | null;
+  /** The gain at the plane's sensor radius; null when the file has no gain curve. */
+  readonly gain: readonly number[] | null;
+}
+
 /** What the file's data corrects. */
 export interface LensCorrects {
   readonly distortion: boolean;
@@ -70,6 +85,8 @@ export interface LensDescription {
   readonly falloff: LensFalloff | null;
   /** Lens shading; null when the file has none (or one this app cannot use). */
   readonly gainMap: LensGainMap | null;
+  /** Radial curves; null when the file has none. */
+  readonly curves: LensCurves | null;
   readonly corrects: LensCorrects;
 }
 
@@ -143,6 +160,36 @@ function readGainMap(v: unknown): LensGainMap | null | undefined {
   return { cols, rows, origin, spacing, afterWarp, gains: out };
 }
 
+/** The samples in each radial curve (the engine's `CURVE_SAMPLES`). */
+const CURVE_SAMPLES = 64;
+
+/** A copy of one curve: exactly `CURVE_SAMPLES` finite numbers, each positive; null otherwise. */
+function readCurve(v: unknown): readonly number[] | null {
+  if (!Array.isArray(v) || v.length !== CURVE_SAMPLES) return null;
+  return v.every((x) => typeof x === 'number' && Number.isFinite(x) && x > 0) ? (v as number[]).slice() : null;
+}
+
+/** The radial curves: null when absent or empty; undefined when they are there but malformed. */
+function readCurves(v: unknown): LensCurves | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!isRecord(v)) return undefined;
+  const { step } = v;
+  if (typeof step !== 'number' || !Number.isFinite(step) || step <= 0) return undefined;
+  let warp: LensCurves['warp'] = null;
+  if (v.warp !== null && v.warp !== undefined) {
+    if (!Array.isArray(v.warp) || v.warp.length !== 3) return undefined;
+    const [r, g, b] = v.warp.map(readCurve);
+    if (!r || !g || !b) return undefined;
+    warp = [r, g, b];
+  }
+  let gain: LensCurves['gain'] = null;
+  if (v.gain !== null && v.gain !== undefined) {
+    gain = readCurve(v.gain);
+    if (!gain) return undefined;
+  }
+  return warp || gain ? { step, warp, gain } : null;
+}
+
 function readCorrects(v: unknown): LensCorrects | null {
   if (!isRecord(v)) return null;
   const { distortion, fringes, falloff } = v;
@@ -157,8 +204,9 @@ function readCorrects(v: unknown): LensCorrects | null {
  * nothing, so a photo either offers usable corrections or none. A gain map
  * is the one exception: a malformed one is left out (`gainMap` null) and
  * the rest of the lens kept, and when it was the only fall-off data the
- * lens no longer says it corrects fall-off. Fall-off data is a radial
- * fall-off or a gain map, either or both.
+ * lens no longer says it corrects fall-off. Warp data is a warp or a warp
+ * curve; fall-off data is a radial fall-off, a gain map or a gain curve,
+ * any of them.
  */
 export function readLensDescription(raw: unknown): LensDescription | null {
   if (!isRecord(raw)) return null;
@@ -173,16 +221,17 @@ export function readLensDescription(raw: unknown): LensDescription | null {
   const falloff = readFalloff(raw.falloff);
   const read = readGainMap(raw.gainMap);
   const gainMap = read ?? null;
+  const curves = readCurves(raw.curves);
   let corrects = readCorrects(raw.corrects);
-  if (warp === undefined || falloff === undefined || !corrects) return null;
-  if ((corrects.distortion || corrects.fringes) && warp === null) return null;
-  if (corrects.falloff && falloff === null && gainMap === null) {
+  if (warp === undefined || falloff === undefined || curves === undefined || !corrects) return null;
+  if ((corrects.distortion || corrects.fringes) && warp === null && !curves?.warp) return null;
+  if (corrects.falloff && falloff === null && gainMap === null && !curves?.gain) {
     // Fall-off claimed with no data for it: a file's error, unless the data was a gain map left out above.
     if (read !== undefined) return null;
     corrects = { ...corrects, falloff: false };
   }
   if (!corrects.distortion && !corrects.fringes && !corrects.falloff) return null;
-  return { centre, radius, axes, warp, falloff, gainMap, corrects };
+  return { centre, radius, axes, warp, falloff, gainMap, curves, corrects };
 }
 
 // ---- the lens pass's settings -------------------------------------------------
@@ -205,8 +254,9 @@ export interface GainMapSettings {
 /**
  * What `compositeLayerTransformLens` reads (the engine reads it with
  * `deny_unknown_fields`: exactly these fields), in the pixels of the layer
- * being made. `gainMap` is there only when a gain map is in use, so the
- * settings of a photo without one are what they were before gain maps.
+ * being made. `gainMap` is there only when a gain map is in use, and
+ * `curves` only when a curve is, so the settings of a photo without them
+ * are what they were before either.
  */
 export interface LensSettings {
   /** Row-major 3 × 3 homography: a destination pixel (x, y, 1) in T to the framed source pixel, before the lens. */
@@ -220,6 +270,8 @@ export interface LensSettings {
   readonly warp: LensDescription['warp'];
   readonly falloff: LensFalloff | null;
   readonly gainMap?: GainMapSettings;
+  /** The file's curves in use, the unused one null. */
+  readonly curves?: LensCurves;
   readonly distortion: number;
   readonly vignetting: number;
   readonly fringes: number;
@@ -313,19 +365,25 @@ export function unframeAffine(framing: Framing, source: Size): Affine {
  * The lens frame (centre, radius, axes) is the file's whenever it has a
  * lens, whether or not its corrections are used, so a manual slider means
  * the same either way; without one it is the oriented frame's centre and
- * half-diagonal. The file's warp, fall-off and gain map are used only with
- * `profile` on, each when the file says it corrects with it.
+ * half-diagonal. The file's warp, fall-off, gain map and curves are used
+ * only with `profile` on, each when the file says it corrects with it.
  */
 export function lensSettings(input: LensSettingsInput): LensCall | null {
   const { lens, description, framing, angle, source, full } = input;
   const useFile = lens.profile && description !== null;
-  const warp = useFile && (description.corrects.distortion || description.corrects.fringes) ? description.warp : null;
-  const falloff = useFile && description.corrects.falloff ? description.falloff : null;
-  const map = useFile && description.corrects.falloff ? description.gainMap : null;
+  const usesWarp = useFile && (description.corrects.distortion || description.corrects.fringes);
+  const usesFalloff = useFile && description.corrects.falloff;
+  const warp = usesWarp ? description.warp : null;
+  const falloff = usesFalloff ? description.falloff : null;
+  const map = usesFalloff ? description.gainMap : null;
+  const fileCurves = useFile ? description.curves : null;
+  const curveWarp = usesWarp && fileCurves ? fileCurves.warp : null;
+  const curveGain = usesFalloff && fileCurves ? fileCurves.gain : null;
+  const curves: LensCurves | null = fileCurves && (curveWarp || curveGain) ? { step: fileCurves.step, warp: curveWarp, gain: curveGain } : null;
   const distortion = slider(lens.distortion);
   const vignetting = slider(lens.vignetting);
   const fringes = slider(lens.fringes);
-  if (!warp && !falloff && !map && distortion === 0 && vignetting === 0 && fringes === 0) return null;
+  if (!warp && !falloff && !map && !curves && distortion === 0 && vignetting === 0 && fringes === 0) return null;
   if (source.width <= 0 || source.height <= 0 || full.width <= 0 || full.height <= 0) return null;
 
   const isQuarter = framing.rotate === 90 || framing.rotate === 270;
@@ -349,6 +407,7 @@ export function lensSettings(input: LensSettingsInput): LensCall | null {
     warp,
     falloff,
     ...(map ? { gainMap: { toGrid: toGrid(map, toFrame), size: [map.cols, map.rows] as const, afterWarp: map.afterWarp } } : {}),
+    ...(curves ? { curves } : {}),
     distortion,
     vignetting,
     fringes,
