@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
+import type { PhotoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import { EditSlider, type SliderReadout } from '../EditSlider/EditSlider';
 import { EditSection, type SectionHide } from '../EditSection/EditSection';
 import { defaultAt, isGroupDefault, numberAt, rangeOf, type ControlDef, type GroupDef } from '../edit-controls';
@@ -10,6 +11,8 @@ export interface ControlGroupProps {
   readonly group: GroupDef;
   /** The recipe the sliders show, including a drag in progress. */
   readonly recipe: Recipe;
+  /** The photo's facts (photos-core `photoFacts`): Sharpen, Edges only, Noise and Color noise show, mark and reset to its defaults. */
+  readonly facts: PhotoFacts | null;
   readonly isDisabled: boolean;
   /** Folded to its heading or open (EditSection). */
   readonly isOpen: boolean;
@@ -39,8 +42,8 @@ export interface ControlGroupProps {
   readonly children?: ReactNode;
 }
 
-export function ControlGroup({ group, recipe, isDisabled, isOpen, onToggle, hide, onChange, onCommit, onReset, onAuto, autoTitle, autoLabel = 'Auto', autoRef, displays, note, values, controlNotes, children }: ControlGroupProps) {
-  const isDefault = isGroupDefault(recipe, group);
+export function ControlGroup({ group, recipe, facts, isDisabled, isOpen, onToggle, hide, onChange, onCommit, onReset, onAuto, autoTitle, autoLabel = 'Auto', autoRef, displays, note, values, controlNotes, children }: ControlGroupProps) {
+  const isDefault = isGroupDefault(recipe, group, facts);
   return (
     <EditSection
       title={group.title}
@@ -82,11 +85,11 @@ export function ControlGroup({ group, recipe, isDisabled, isOpen, onToggle, hide
             <EditSlider
               key={control.path}
               label={control.label}
-              value={values?.[control.path] ?? numberAt(recipe, control.path)}
+              value={values?.[control.path] ?? numberAt(recipe, control.path, facts)}
               min={range.min}
               max={range.max}
               step={range.step}
-              defaultValue={defaultAt(control.path)}
+              defaultValue={defaultAt(control.path, facts)}
               disabled={isDisabled || controlNote !== undefined}
               onChange={(v) => onChange(control, v)}
               onCommit={(v) => onCommit(control, v)}

@@ -454,17 +454,18 @@ export function MaskPanel({
     );
   };
 
+  // A mask's own sliders have no photo default: its sharpening and noise reduction start at none.
   const slider = (control: ControlDef, isOff: boolean) => {
     const range = rangeOf(control.path);
     return (
       <EditSlider
         key={control.path}
         label={control.label}
-        value={numberAt(recipe, control.path)}
+        value={numberAt(recipe, control.path, null)}
         min={range.min}
         max={range.max}
         step={range.step}
-        defaultValue={defaultAt(control.path)}
+        defaultValue={defaultAt(control.path, null)}
         disabled={isOff}
         onChange={(v) => onChange(control, v)}
         onCommit={(v) => onCommit(control, v)}

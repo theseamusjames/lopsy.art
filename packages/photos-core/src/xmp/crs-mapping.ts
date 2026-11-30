@@ -47,6 +47,12 @@
  * | Tint (JPEG, TIFF)                    | -100..100       | whiteBalance.tint              | x1; ours -200..200, written within theirs |
  * | CropAngle                            | -45..45 deg     | framing.angle                  | x1; see read.ts for the crop itself |
  *
+ * Sharpen, Edges only, Noise and Color noise are written as the photo has
+ * them (`detailOf`): a leaf left at the photo's default is written as that
+ * default's number, so another editor shows the sharpening and noise
+ * reduction the photo really has. A sidecar that names none of them leaves
+ * them at the photo's default when read.
+ *
  * Unmapped: PostCropVignetteStyle and PostCropVignetteHighlightContrast,
  * lens and transform corrections, calibration, the older split toning
  * and PV2010 controls, masks and local adjustments, spot removal, and
@@ -55,6 +61,7 @@
 
 import { CURVE_CHANNELS, DEFAULT_RECIPE, GRADE_RANGES, HUE_BANDS, MAX_CURVE_POINTS, recipeToPaths, WB_SLIDER_END } from '../library/recipe';
 import type { CurveChannel, CurvePoint, GradeRange, HueBand, Recipe, RecipeLeaf } from '../library/recipe';
+import { detailOf, isRawFormat, type PhotoFacts } from '../library/detail-defaults';
 
 /** A crs: number read as the recipe path's value, times `scale`. */
 export interface CrsScalar {
@@ -287,11 +294,29 @@ const IMPLIED_DETAIL_DEFAULTS: readonly (readonly [crs: string, path: string])[]
 ];
 
 /**
- * Attributes for the detail controls `written` leaves out, at our values:
- * without them another editor would add its own sharpening and noise reduction.
+ * The recipe's leaves as written to crs:, with sharpening and noise
+ * reduction as this photo has them (a leaf left at the photo's default is
+ * that default's number).
  */
-export function explicitDetailDefaults(recipe: Recipe, written: readonly string[]): string[] {
-  const paths = recipeToPaths(recipe);
+function crsPaths(recipe: Recipe, facts: PhotoFacts): Readonly<Record<string, RecipeLeaf>> {
+  const detail = detailOf(recipe, facts);
+  // A copy: the recipe's own paths are shared by every reader of that recipe.
+  return {
+    ...recipeToPaths(recipe),
+    'sharpness.amount': detail.amount,
+    'sharpness.edges': detail.edges,
+    'noise.luminance': detail.luminance,
+    'noise.color': detail.color,
+  };
+}
+
+/**
+ * Attributes for the detail controls `written` leaves out, at the photo's
+ * values: without them another editor would add its own sharpening and
+ * noise reduction.
+ */
+export function explicitDetailDefaults(recipe: Recipe, facts: PhotoFacts, written: readonly string[]): string[] {
+  const paths = crsPaths(recipe, facts);
   return IMPLIED_DETAIL_DEFAULTS.filter(([crs]) => !written.some((a) => a.startsWith(`crs:${crs}=`))).map(
     ([crs, path]) => `crs:${crs}="${String(paths[path])}"`,
   );
@@ -323,23 +348,27 @@ function signed(value: number): string {
 }
 
 /**
- * The recipe as crs: settings: attributes for everything that maps,
- * and `rdf:Seq` elements for curves. Values at our defaults are left out.
- * A custom white balance is written as relative Temperature and Tint for
- * JPEGs, and as Kelvin for RAW files when the photo's `kelvinScale` is
- * known; a RAW file without it is written As Shot, the only safe value.
+ * The recipe as crs: settings for the photo `facts` describes: attributes
+ * for everything that maps, and `rdf:Seq` elements for curves. Values at
+ * our defaults are left out; sharpening and noise reduction are the
+ * photo's own (`crsPaths`), left out at 0. A custom white balance is
+ * written as relative Temperature and Tint for JPEGs, and as Kelvin for
+ * RAW files when the photo's `kelvinScale` is known; a RAW file without it
+ * is written As Shot, the only safe value.
  */
 export function recipeToCrs(
   recipe: Recipe,
-  isRaw: boolean,
+  facts: PhotoFacts,
   kelvinScale?: KelvinScale | null,
 ): { attributes: string[]; elements: string[] } {
-  const paths = recipeToPaths(recipe);
+  const isRaw = isRawFormat(facts.format);
+  const paths = crsPaths(recipe, facts);
   const defaults = recipeToPaths(DEFAULT_RECIPE);
   const attributes: string[] = [];
   for (const { crs, path, scale, theirs } of CRS_SCALARS) {
     const value = paths[path];
-    if (typeof value !== 'number' || value === defaults[path]) continue;
+    // A leaf whose default is the photo's own (null) is left out at no effect.
+    if (typeof value !== 'number' || value === (defaults[path] ?? 0)) continue;
     attributes.push(`crs:${crs}="${signed(within(value / (scale ?? 1), theirs) + 0)}"`);
   }
   for (const { when, scalars } of CRS_DEPENDENT) {

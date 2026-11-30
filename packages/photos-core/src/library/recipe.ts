@@ -271,6 +271,8 @@ export type Area = {
    * contrast, sharpness, noise and finish). Rendered as the area's layer:
    * the photo with all its other edits, run through these, laid over it
    * through the area's mask. Leaves are `areas.<id>.fx.<recipe path>`.
+   * Here a sharpness or noise leaf left null is none (0): an area has no
+   * photo default of its own.
    */
   readonly effects: Recipe;
   /**
@@ -343,16 +345,23 @@ export interface Recipe {
   };
   /** Local contrast at large and small scales (−100..150), and haze removal (−150..100). */
   readonly localContrast: { readonly large: number; readonly small: number; readonly haze: number };
+  /**
+   * Sharpening and noise reduction. `amount`, `edges`, `luminance` and
+   * `color` are null until set: null is "this photo's default", which
+   * depends on the photo (`detail-defaults.ts` `detailOf` is the one place
+   * that resolves it; for an area's own effects it is 0). A number, 0
+   * included, is a value of its own.
+   */
   readonly sharpness: {
-    /** 0..150. */
-    readonly amount: number;
+    /** 0..150, or null for the photo's default. */
+    readonly amount: number | null;
     /** 0.5..3, in full-resolution pixels. */
     readonly radius: number;
-    /** Masks sharpening to edges, 0..150. */
-    readonly edges: number;
+    /** Masks sharpening to edges, 0..150, or null for the photo's default. */
+    readonly edges: number | null;
   };
-  /** Noise reduction: luminance 0..150, colour and `detail` 0..100; `detail` keeps texture (default 50). */
-  readonly noise: { readonly luminance: number; readonly color: number; readonly detail: number };
+  /** Noise reduction: luminance 0..150 and colour 0..100 (each null for the photo's default), and `detail` 0..100, which keeps texture (default 50). */
+  readonly noise: { readonly luminance: number | null; readonly color: number | null; readonly detail: number };
   /**
    * Lens corrections. `profile` uses the corrections the file itself carries
    * (a DNG's opcode lists) when it has them; Distortion, Vignetting and Color
@@ -610,9 +619,9 @@ export const DEFAULT_RECIPE: Recipe = {
   // A perspective of 0, 0 does nothing; the focal length matters only once it does.
   framing: { rotate: 0, flipH: false, flipV: false, angle: 0, crop: null, perspective: { vertical: 0, horizontal: 0, focal: 28 } },
   localContrast: { large: 0, small: 0, haze: 0 },
-  // No sharpening by default, RAW included: the owner's choice (spec 5.4).
-  sharpness: { amount: 0, radius: 1, edges: 0 },
-  noise: { luminance: 0, color: 0, detail: 50 },
+  // Null is the photo's own default (`detail-defaults.ts`): some sharpening and noise reduction for a RAW, none otherwise.
+  sharpness: { amount: null, radius: 1, edges: null },
+  noise: { luminance: null, color: null, detail: 50 },
   // The file's own corrections are used when it carries them.
   lens: { profile: true, distortion: 0, vignetting: 0, fringes: 0 },
   curves: { luminance: IDENTITY_CURVE, red: IDENTITY_CURVE, green: IDENTITY_CURVE, blue: IDENTITY_CURVE },
@@ -1572,7 +1581,9 @@ function isIdentityCurve(points: readonly CurvePoint[]): boolean {
 /**
  * Builds a recipe from dotted paths, falling back to defaults for missing
  * or invalid values and clamping numbers to their ranges. Unknown paths are
- * ignored, so a recipe written by a newer app still opens.
+ * ignored, so a recipe written by a newer app still opens. The leaves whose
+ * default is the photo's own (Sharpen, Edges only, Noise, Color noise) read
+ * a missing or invalid value as null, that default.
  */
 export function recipeFromPaths(paths: Readonly<Record<string, unknown>>): Recipe {
   return readRecipe(paths, null);
@@ -1600,6 +1611,11 @@ export function recipeWithChanges(recipe: Recipe, changes: Readonly<Record<strin
 function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | null): Recipe {
   const d = DEFAULT_RECIPE;
   const num = (path: string, fallback: number) => clamp(path, paths[path], fallback);
+  // A leaf whose default is the photo's own: a number is clamped, anything else is unset.
+  const numOrUnset = (path: string): number | null => {
+    const value = paths[path];
+    return typeof value === 'number' && Number.isFinite(value) ? clamp(path, value, 0) : null;
+  };
   const rotate = paths['framing.rotate'];
   const mode = paths['whiteBalance.mode'];
   const pipeline = paths['pipeline'];
@@ -1659,13 +1675,13 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
       haze: num('localContrast.haze', 0),
     },
     sharpness: {
-      amount: num('sharpness.amount', d.sharpness.amount),
+      amount: numOrUnset('sharpness.amount'),
       radius: num('sharpness.radius', d.sharpness.radius),
-      edges: num('sharpness.edges', d.sharpness.edges),
+      edges: numOrUnset('sharpness.edges'),
     },
     noise: {
-      luminance: num('noise.luminance', d.noise.luminance),
-      color: num('noise.color', d.noise.color),
+      luminance: numOrUnset('noise.luminance'),
+      color: numOrUnset('noise.color'),
       detail: num('noise.detail', d.noise.detail),
     },
     lens: {

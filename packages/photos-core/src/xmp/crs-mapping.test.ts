@@ -240,11 +240,34 @@ describe('crs: edit mapping', () => {
     }
   });
 
-  it('writes no sharpening explicitly, so another editor does not add its own', () => {
+  it("writes the sharpening and noise reduction the photo has, so another editor adds none of its own", () => {
     const recipe = recipeFromPaths({ 'tone.exposure': 1 });
-    const asset = { id: 'a', format: 'raf', rating: 0, setAside: false, label: null, keywords: [], title: null, caption: null } as unknown as Asset;
-    const text = writeXmp(asset, { id: 'v', assetId: 'a', name: 'Original', recipe } as unknown as Version);
-    expect(text).toContain('crs:Sharpness="0"');
-    expect(text).toContain('crs:ColorNoiseReduction="0"');
+    expect(recipe.sharpness.amount).toBeNull();
+    const asset = { id: 'a', format: 'raf', rating: 0, setAside: false, label: null, keywords: [], title: null, caption: null, exposure: { iso: 3200, shutter: null, aperture: null, focalLength: null } } as unknown as Asset;
+    const version = { id: 'v', assetId: 'a', name: 'Original', recipe } as unknown as Version;
+    // A RAW at ISO 3200 left at its defaults: that row's numbers.
+    const raw = writeXmp(asset, version);
+    expect(raw).toContain('crs:Sharpness="+35"');
+    expect(raw).toContain('crs:SharpenEdgeMasking="+30"');
+    expect(raw).toContain('crs:LuminanceSmoothing="+15"');
+    expect(raw).toContain('crs:ColorNoiseReduction="+40"');
+    // Our own namespace keeps them unset.
+    expect(raw).toContain('lpp:sharpness.amount="null"');
+    // A JPEG has none, written as 0.
+    const jpeg = writeXmp({ ...asset, format: 'jpeg' } as Asset, version);
+    expect(jpeg).toContain('crs:Sharpness="0"');
+    expect(jpeg).toContain('crs:ColorNoiseReduction="0"');
+    expect(jpeg).toContain('crs:LuminanceSmoothing="0"');
+    // An explicit 0 on a RAW is written as 0.
+    const zero = writeXmp(asset, { ...version, recipe: recipeFromPaths({ 'tone.exposure': 1, 'sharpness.amount': 0 }) } as Version);
+    expect(zero).toContain('crs:Sharpness="0"');
+    expect(zero).toContain('lpp:sharpness.amount="0"');
+  });
+
+  it('leaves the detail leaves at the photo default when a sidecar names none', () => {
+    const doc = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+1"/></rdf:RDF></x:xmpmeta>`;
+    const r = recipeFromXmp(readXmp(doc)!, 1);
+    expect(r?.sharpness).toEqual({ amount: null, radius: 1, edges: null });
+    expect(r?.noise).toEqual({ luminance: null, color: null, detail: 50 });
   });
 });

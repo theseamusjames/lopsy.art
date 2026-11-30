@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, use
 import { ArrowLeft, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2, X } from 'lucide-react';
 import { DEFAULT_RECIPE, recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, HistoryStep, Json, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
+import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import {
   BASE_COMPONENT,
   DEFAULT_COPY_GROUPS,
@@ -277,6 +278,8 @@ export function EditView({
   const { engine, status, view, canvasKey } = usePhotoEngine(canvasRef, asset, loadOriginal);
   // The photo on show: what is read from the engine (histogram, pixel readout, before side) is kept with it.
   const photoKey = `${asset.id}|${asset.sha256}`;
+  // What this photo's sharpening and noise-reduction defaults depend on, from its record, as every renderer takes them.
+  const facts = useMemo(() => photoFacts(asset), [asset]);
   useClippingWarningOnEngine(engine);
   useGrainSeed(engine, asset.id);
   useEditSizes(engine, view, status.kind === 'ready');
@@ -378,8 +381,8 @@ export function EditView({
 
   /** What the canvas shows: the edit (with a hovered preset) less the sections and masks hidden by their eyes, or Before. */
   const engineRecipe = useMemo(
-    () => (isBefore ? beforeRecipe(displayedRecipe) : withoutAreas(withoutSections(displayedRecipe, hidden), hiddenMasks)),
-    [isBefore, displayedRecipe, hidden, hiddenMasks],
+    () => (isBefore ? beforeRecipe(displayedRecipe) : withoutAreas(withoutSections(displayedRecipe, hidden, facts), hiddenMasks)),
+    [isBefore, displayedRecipe, hidden, hiddenMasks, facts],
   );
   useEffect(() => {
     engine?.setRecipe(engineRecipe);
@@ -425,21 +428,25 @@ export function EditView({
     [version.recipe, committed, onEdit, endGrid],
   );
 
-  const handleSliderChange = useCallback((control: ControlDef, value: number) => {
-    setDraft(sliderChanges(control.path, value));
-  }, []);
+  const handleSliderChange = useCallback(
+    (control: ControlDef, value: number) => {
+      setDraft(sliderChanges(control.path, value, facts));
+    },
+    [facts],
+  );
 
+  // The history names the value the slider shows (the photo's default resolved), even when it is written unset.
   const handleSliderCommit = useCallback(
     (control: ControlDef, value: number) => {
-      commit(sliderChanges(control.path, value), changeLabel(control.historyLabel ?? control.label, control.path, value));
+      commit(sliderChanges(control.path, value, facts), changeLabel(control.historyLabel ?? control.label, control.path, value));
       if (isGridPath(control.path)) lingerGrid();
     },
-    [commit, lingerGrid],
+    [commit, facts, lingerGrid],
   );
 
   const handleGroupReset = useCallback(
-    (group: GroupDef) => commit(groupResetChanges(savedRecipe, group), `Reset ${group.title}`),
-    [commit, savedRecipe],
+    (group: GroupDef) => commit(groupResetChanges(savedRecipe, group, facts), `Reset ${group.title}`),
+    [commit, savedRecipe, facts],
   );
 
   // ---- photo info, histogram, Auto and Profile -----------------------
@@ -510,12 +517,12 @@ export function EditView({
   const handleWhiteBalanceCommit = useCallback(
     (control: ControlDef, value: number) => {
       if (control.path === 'whiteBalance.temperature' && temperatureDisplay) {
-        commit(sliderChanges(control.path, value), `Temperature ${temperatureDisplay.format(value)}`);
+        commit(sliderChanges(control.path, value, facts), `Temperature ${temperatureDisplay.format(value)}`);
       } else {
         handleSliderCommit(control, value);
       }
     },
-    [commit, handleSliderCommit, temperatureDisplay],
+    [commit, handleSliderCommit, temperatureDisplay, facts],
   );
   const [isPickingWb, setIsPickingWb] = useState(false);
   const handleWhiteBalancePick = useCallback(
@@ -1400,6 +1407,7 @@ export function EditView({
           isOpen={sections.isOpen(FRAMING_GROUP.id)}
           onToggle={() => sections.toggle(FRAMING_GROUP?.id ?? 'framing')}
           recipe={shownRecipe}
+          facts={facts}
           isDisabled={!canEdit || isBefore || isCropping}
           onChange={handleSliderChange}
           onCommit={handleSliderCommit}
@@ -1418,6 +1426,7 @@ export function EditView({
         isOpen={sections.isOpen(PERSPECTIVE_GROUP.id)}
         onToggle={() => sections.toggle(PERSPECTIVE_GROUP.id)}
         recipe={shownRecipe}
+        facts={facts}
         values={perspectiveValues(shownRecipe)}
         controlNotes={perspectiveNotes(shownRecipe)}
         displays={PERSPECTIVE_DISPLAYS}
@@ -1438,6 +1447,7 @@ export function EditView({
           onToggle={() => sections.toggle(group.id)}
           hide={hideOf(group.id)}
           recipe={shownRecipe}
+          facts={facts}
           isDisabled={!canEdit || isBefore || hidden.has(group.id) || (group.id === 'whiteBalance' && isWhiteBalancePending)}
           {...(group.id === 'whiteBalance' && canEdit && isWhiteBalancePending ? { note: 'Reading the camera’s white balance…' } : {})}
           onChange={handleSliderChange}

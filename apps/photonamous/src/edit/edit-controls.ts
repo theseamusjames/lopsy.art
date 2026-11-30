@@ -18,6 +18,7 @@ import {
   type RecipeRange,
 } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
+import { detailOf, type PhotoFacts, type ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
 import {
   RECIPE_GROUPS,
   isGroupDefault as isRecipeGroupDefault,
@@ -130,19 +131,63 @@ export function rangeOf(path: string): RecipeRange {
 
 /** The recipe path an area's own effect mirrors: 'areas.<id>.fx.tone.whites' -> 'tone.whites'. */
 const AREA_EFFECT = /^areas\.[^.]+\.fx\.(.+)$/;
+const AREA_EFFECT_OF = /^areas\.([^.]+)\.fx\.(.+)$/;
 
-export function numberAt(recipe: Recipe, path: string): number {
-  const value = recipeToPaths(recipe)[path];
-  return typeof value === 'number' ? value : 0;
+/**
+ * The leaves whose default is the photo's own (null in the recipe until set),
+ * by the field of `detailOf` that resolves them.
+ */
+const PHOTO_DEFAULT_LEAVES: Readonly<Record<string, keyof ResolvedDetail>> = {
+  'sharpness.amount': 'amount',
+  'sharpness.edges': 'edges',
+  'noise.luminance': 'luminance',
+  'noise.color': 'color',
+};
+
+/** The `detailOf` field of a leaf whose default is the photo's own, the photo's or an area's own; null for any other path. */
+function photoDefaultField(path: string): keyof ResolvedDetail | null {
+  return PHOTO_DEFAULT_LEAVES[path] ?? PHOTO_DEFAULT_LEAVES[AREA_EFFECT.exec(path)?.[1] ?? ''] ?? null;
 }
 
-export function defaultAt(path: string): number {
+/**
+ * The number a slider shows for `path`. A leaf left at the photo's default
+ * shows that default, resolved by `detailOf`: with `facts` for the photo's
+ * own, with none for an area's own effects (where unset is none).
+ */
+export function numberAt(recipe: Recipe, path: string, facts: PhotoFacts | null): number {
+  const value = recipeToPaths(recipe)[path];
+  if (typeof value === 'number') return value;
+  const field = photoDefaultField(path);
+  if (field !== null) {
+    const area = AREA_EFFECT_OF.exec(path);
+    if (area === null) return detailOf(recipe, facts)[field];
+    const effects = (recipe.areas ?? {})[area[1] ?? '']?.effects;
+    return detailOf(effects ?? DEFAULT_RECIPE, null)[field];
+  }
+  return 0;
+}
+
+/**
+ * A slider's default: its mark and what a double-click puts back. For
+ * Sharpen, Edges only, Noise and Color noise that is the photo's default
+ * (`facts`); a mask's own sliders start at none.
+ */
+export function defaultAt(path: string, facts: PhotoFacts | null): number {
   // A new area applies in full; its built-in adjustments start at 0.
   if (/^areas\.[^.]+\.amount$/.test(path)) return 100;
-  // One of an area's own effects starts where the recipe setting it mirrors does.
+  // One of an area's own effects starts where the recipe setting it mirrors does, with no photo of its own.
   const effect = AREA_EFFECT.exec(path)?.[1];
-  if (effect !== undefined) return numberAt(DEFAULT_RECIPE, effect);
-  return numberAt(DEFAULT_RECIPE, path);
+  if (effect !== undefined) return numberAt(DEFAULT_RECIPE, effect, null);
+  return numberAt(DEFAULT_RECIPE, path, facts);
+}
+
+/**
+ * The value to write for a slider's `value`: the number, except that a leaf
+ * whose default is the photo's own, set to exactly that default, goes back
+ * to unset (null), so it follows the photo again (copied edits, presets).
+ */
+function sliderValue(path: string, value: number, facts: PhotoFacts | null): Json {
+  return photoDefaultField(path) !== null && value === defaultAt(path, facts) ? null : value;
 }
 
 /** Recipe with dotted-path changes applied, clamped to their ranges; the masks no change names are kept as they are (`recipeWithChanges`). */
@@ -183,20 +228,24 @@ export function changeLabel(label: string, path: string, value: number): string 
   return `${label} ${magnitude}`;
 }
 
-/** The change one slider makes. Moving Temperature or Tint makes the white balance custom. */
-export function sliderChanges(path: string, value: number): Record<string, Json> {
-  const changes: Record<string, Json> = { [path]: value };
+/**
+ * The change one slider makes. Moving Temperature or Tint makes the white
+ * balance custom. Sharpen, Edges only, Noise and Color noise at the photo's
+ * default (`facts`; a mask's: none) are written unset.
+ */
+export function sliderChanges(path: string, value: number, facts: PhotoFacts | null): Record<string, Json> {
+  const changes: Record<string, Json> = { [path]: sliderValue(path, value, facts) };
   if (path.startsWith('whiteBalance.')) changes['whiteBalance.mode'] = 'custom';
   return changes;
 }
 
-/** The changes that put a group back to its defaults; empty when it already is. */
-export function groupResetChanges(recipe: Recipe, group: GroupDef): Record<string, Json> {
-  const changes: Record<string, Json> = {};
-  for (const control of group.controls) {
-    const def = defaultAt(control.path);
-    if (numberAt(recipe, control.path) !== def) changes[control.path] = def;
-  }
+/**
+ * The changes that put a group back to its defaults; empty when it already
+ * is. Its sliders are compared as they show, with the photo's defaults
+ * (`facts`), and one whose default is the photo's own is put back unset.
+ */
+export function groupResetChanges(recipe: Recipe, group: GroupDef, facts: PhotoFacts | null): Record<string, Json> {
+  const changes = resetChangesFor(recipe, group.controls, facts);
   if (group.id === 'whiteBalance' && recipe.whiteBalance.mode !== DEFAULT_RECIPE.whiteBalance.mode) {
     changes['whiteBalance.mode'] = DEFAULT_RECIPE.whiteBalance.mode;
   }
@@ -204,8 +253,8 @@ export function groupResetChanges(recipe: Recipe, group: GroupDef): Record<strin
   return changes;
 }
 
-export function isGroupDefault(recipe: Recipe, group: GroupDef): boolean {
-  return Object.keys(groupResetChanges(recipe, group)).length === 0;
+export function isGroupDefault(recipe: Recipe, group: GroupDef, facts: PhotoFacts | null): boolean {
+  return Object.keys(groupResetChanges(recipe, group, facts)).length === 0;
 }
 
 /** The recipe turned a quarter turn. The crop is stored on the unrotated image, so it turns with it. */
@@ -333,12 +382,12 @@ export const COLOR_GRADING_SHARED: readonly ControlDef[] = [
   { path: 'colorGrading.balance', label: 'Balance' },
 ];
 
-/** The changes that put numeric controls back to their defaults; empty when they are. */
-export function resetChangesFor(recipe: Recipe, controls: readonly ControlDef[]): Record<string, Json> {
+/** The changes that put numeric controls back to their defaults (the photo's, `facts`); empty when they are. */
+export function resetChangesFor(recipe: Recipe, controls: readonly ControlDef[], facts: PhotoFacts | null): Record<string, Json> {
   const changes: Record<string, Json> = {};
   for (const control of controls) {
-    const def = defaultAt(control.path);
-    if (numberAt(recipe, control.path) !== def) changes[control.path] = def;
+    const def = defaultAt(control.path, facts);
+    if (numberAt(recipe, control.path, facts) !== def) changes[control.path] = sliderValue(control.path, def, facts);
   }
   return changes;
 }
@@ -421,6 +470,12 @@ export function areaEffectResetChanges(recipe: Recipe, paths: readonly string[])
   for (const path of paths) {
     const effect = AREA_EFFECT.exec(path)?.[1];
     if (effect === undefined) continue;
+    // Sharpening and noise reduction are compared as their sliders show them: unset and 0 are both none.
+    if (photoDefaultField(path) !== null) {
+      const def = defaultAt(path, null);
+      if (numberAt(recipe, path, null) !== def) changes[path] = sliderValue(path, def, null);
+      continue;
+    }
     const def = recipeLeafJson(defaults[effect] ?? null);
     if (JSON.stringify(recipeLeafJson(now[path] ?? null)) !== JSON.stringify(def)) changes[path] = def;
   }
@@ -431,18 +486,35 @@ export function areaEffectResetChanges(recipe: Recipe, paths: readonly string[])
 export const FRAMING_GROUP: GroupDef | null =
   'framing.angle' in RECIPE_RANGES ? { id: 'framing', title: 'Straighten', controls: [{ path: 'framing.angle', label: 'Angle', unit: 'degrees', historyLabel: 'Straighten' }] } : null;
 
-/** A section of the Edit panel: its id (open-sections.ts), its heading, and the changes that reset it. */
+/** A section of the Edit panel: its id (open-sections.ts), its heading, and the changes that reset it for the photo `facts` describes. */
 export interface SectionDef {
   readonly id: string;
   readonly title: string;
-  readonly resetChanges: (recipe: Recipe) => Record<string, Json>;
+  readonly resetChanges: (recipe: Recipe, facts: PhotoFacts | null) => Record<string, Json>;
   /** What its eye takes away, where that is more than Reset does; Reset's changes otherwise. */
-  readonly hideChanges?: (recipe: Recipe) => Record<string, Json>;
+  readonly hideChanges?: (recipe: Recipe, facts: PhotoFacts | null) => Record<string, Json>;
 }
 
 function groupSection(group: GroupDef): SectionDef {
-  const section: SectionDef = { id: group.id, title: group.title, resetChanges: (recipe) => groupResetChanges(recipe, group) };
-  return group.id === 'lens' ? { ...section, hideChanges: lensHideChanges } : section;
+  const section: SectionDef = { id: group.id, title: group.title, resetChanges: (recipe, facts) => groupResetChanges(recipe, group, facts) };
+  if (group.id === 'lens') return { ...section, hideChanges: lensHideChanges };
+  if (group.id === 'detail') return { ...section, hideChanges: (recipe, facts) => detailHideChanges(recipe, group, facts) };
+  return section;
+}
+
+/**
+ * Sharpness & noise without its effect, for its eye: no sharpening and no
+ * noise reduction at all, written as explicit zeros. Reset puts the photo's
+ * defaults back, which on a RAW are some of both; the eye shows the photo
+ * without any.
+ */
+function detailHideChanges(recipe: Recipe, group: GroupDef, facts: PhotoFacts | null): Record<string, Json> {
+  const changes = groupResetChanges(recipe, group, facts);
+  for (const path of Object.keys(PHOTO_DEFAULT_LEAVES)) {
+    if (numberAt(recipe, path, facts) !== 0) changes[path] = 0;
+    else delete changes[path];
+  }
+  return changes;
 }
 
 // ---- Lens ------------------------------------------------------------
@@ -457,8 +529,8 @@ export function lensProfileChanges(isOn: boolean): { readonly changes: Record<st
  * the file's own corrections off. Reset leaves those on, since they are
  * the default; the eye shows the photo as the lens drew it.
  */
-function lensHideChanges(recipe: Recipe): Record<string, Json> {
-  const changes = resetChangesFor(recipe, GROUPS.find((g) => g.id === 'lens')?.controls ?? []);
+function lensHideChanges(recipe: Recipe, facts: PhotoFacts | null): Record<string, Json> {
+  const changes = resetChangesFor(recipe, GROUPS.find((g) => g.id === 'lens')?.controls ?? [], facts);
   if (recipe.lens.profile) changes['lens.profile'] = false;
   return changes;
 }
@@ -470,11 +542,12 @@ export const SECTIONS: readonly SectionDef[] = [
     ...(group.id === 'tone' ? [{ id: 'curves', title: 'Curves', resetChanges: curvesResetChanges }] : []),
     ...(group.id === 'color'
       ? [
-          { id: 'colorByHue', title: 'Color by hue', resetChanges: (recipe: Recipe) => resetChangesFor(recipe, COLOR_BY_HUE_TABS.flatMap((t) => t.controls)) },
+          { id: 'colorByHue', title: 'Color by hue', resetChanges: (recipe: Recipe, facts: PhotoFacts | null) => resetChangesFor(recipe, COLOR_BY_HUE_TABS.flatMap((t) => t.controls), facts) },
           {
             id: 'colorGrading',
             title: 'Color Grading',
-            resetChanges: (recipe: Recipe) => resetChangesFor(recipe, [...COLOR_GRADING_TABS.flatMap((t) => t.controls), ...COLOR_GRADING_SHARED]),
+            resetChanges: (recipe: Recipe, facts: PhotoFacts | null) =>
+              resetChangesFor(recipe, [...COLOR_GRADING_TABS.flatMap((t) => t.controls), ...COLOR_GRADING_SHARED], facts),
           },
         ]
       : []),
@@ -483,13 +556,15 @@ export const SECTIONS: readonly SectionDef[] = [
 
 /**
  * The recipe as the photo is shown while sections are hidden (a section's
- * eye): each hidden section as its Reset would leave it, the rest as they
- * are. Only what is shown: the edit itself keeps every section.
+ * eye): each hidden section as its Reset would leave it for this photo
+ * (`facts`), or without its effect where that is more (Lens, Sharpness &
+ * noise), the rest as they are. Only what is shown: the edit itself keeps
+ * every section.
  */
-export function withoutSections(recipe: Recipe, hidden: ReadonlySet<string>): Recipe {
+export function withoutSections(recipe: Recipe, hidden: ReadonlySet<string>, facts: PhotoFacts | null): Recipe {
   if (hidden.size === 0) return recipe;
   const changes: Record<string, Json> = {};
-  for (const section of SECTIONS) if (hidden.has(section.id)) Object.assign(changes, (section.hideChanges ?? section.resetChanges)(recipe));
+  for (const section of SECTIONS) if (hidden.has(section.id)) Object.assign(changes, (section.hideChanges ?? section.resetChanges)(recipe, facts));
   return Object.keys(changes).length === 0 ? recipe : applyChanges(recipe, changes);
 }
 

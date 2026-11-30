@@ -833,6 +833,26 @@ the newer version made.
 - **Sharpness & noise**: Sharpen, Radius, Edges only, Noise, Color noise,
   Keep detail. While a slider drags these passes are left out, and they
   come back when it settles.
+  - A RAW photo opens with some sharpening and colour noise reduction
+    already set, more the higher its ISO: Sharpen 40 and Color noise 25
+    at ISO 400 and below, then step by step less Sharpen and more Edges
+    only, Noise and Color noise, up to Sharpen 30, Edges only 60, Noise
+    30 and Color noise 60 at ISO 25600 and above. A RAW whose ISO is not
+    known opens as at ISO 400. A photo that is not RAW (a JPEG, PNG,
+    WebP or Lopsy document) opens with none. The sliders start at these
+    values, and exports have them too.
+  - On these four sliders the mark and a double-click are the photo's own
+    starting value, and the section's Reset puts all four back to it.
+    The section has no dot while they are there. Set to exactly that
+    value a slider follows the photo again; any other value, 0 included,
+    is kept as set.
+  - A slider left at the photo's starting value stays that way when edits
+    are copied or a preset is applied: the photo it lands on gets its own
+    starting value for its ISO. A value that was set is copied as it is.
+  - The section's eye shows the photo with no sharpening and no noise
+    reduction at all, not at its starting values.
+  - An XMP sidecar has the sharpening and noise reduction the photo shows,
+    starting values included, so another editor shows the same.
 - **Lens**: **Use the photo's lens data**, and Distortion, Vignetting
   and Color fringes.
   - The switch is on to start with. A RAW photo whose file carries its

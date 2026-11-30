@@ -39,9 +39,14 @@ export interface ImageStats {
  */
 export const HOLD_WORKING_IMAGE = 'full-size-delay=never';
 
-/** The Edit harness. `fullSize: 'held'` keeps a photo on its working image until the full size is asked for (`HOLD_WORKING_IMAGE`). */
-export async function openHarness(page: Page, options: { readonly fullSize?: 'auto' | 'held' } = {}): Promise<void> {
-  await page.goto(`/edit-harness.html${options.fullSize === 'held' ? `?${HOLD_WORKING_IMAGE}` : ''}`);
+/**
+ * The Edit harness. `fullSize: 'held'` keeps a photo on its working image until the full size is asked for
+ * (`HOLD_WORKING_IMAGE`). `iso` makes every photo opened say it was taken at that ISO (`?iso=`, harness-asset.ts
+ * `harnessIsoFrom`), for a RAW's sharpening and noise-reduction defaults; without it a photo's ISO is unknown.
+ */
+export async function openHarness(page: Page, options: { readonly fullSize?: 'auto' | 'held'; readonly iso?: number } = {}): Promise<void> {
+  const query = [...(options.fullSize === 'held' ? [HOLD_WORKING_IMAGE] : []), ...(options.iso !== undefined ? [`iso=${options.iso}`] : [])];
+  await page.goto(`/edit-harness.html${query.length > 0 ? `?${query.join('&')}` : ''}`);
   await expect(page.getByTestId('harness-file')).toBeAttached();
 }
 

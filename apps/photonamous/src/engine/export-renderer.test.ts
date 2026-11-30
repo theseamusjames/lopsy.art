@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
+import type { PhotoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
 import { DEFAULT_WATERMARK } from '@lopsy/photos-core/export/watermark';
 import { harnessAsset, harnessVersion } from '../edit/EditHarness/harness-asset';
@@ -11,6 +12,8 @@ import { DEFAULT_EXTRAS, withExtras } from '../library/export-size';
 interface FakeEngine {
   readonly engine: DevelopEngine;
   readonly loads: string[];
+  /** The photo facts each load was given. */
+  readonly facts: PhotoFacts[];
   readonly recipes: Recipe[];
   readonly exports: ExportOptions[];
   isDisposed: boolean;
@@ -30,6 +33,7 @@ interface FakeEngine {
 function fakeEngine(): FakeEngine {
   const fake: FakeEngine = {
     loads: [],
+    facts: [],
     recipes: [],
     exports: [],
     isDisposed: false,
@@ -43,8 +47,9 @@ function fakeEngine(): FakeEngine {
   };
   const engine: Partial<DevelopEngine> = {
     setGrainSeed: () => undefined,
-    load: async (source, _format, _onProgress, options) => {
+    load: async (source, _format, facts, _onProgress, options) => {
       fake.loads.push(await source.text());
+      fake.facts.push(facts);
       fake.resolution = options?.resolution === 'full' ? 'full' : 'working';
       return { width: 10, height: 10 };
     },
@@ -226,6 +231,8 @@ describe('createEngineExportRenderer', () => {
     expect(blob.type).toBe('image/jpeg');
     const [f] = fakes;
     expect(f?.loads).toEqual(['a']);
+    // The photo's facts come from its asset record, for its sharpening and noise-reduction defaults.
+    expect(f?.facts).toEqual([{ format: 'jpeg', iso: null }]);
     expect(f?.recipes).toEqual([warm]);
     expect(f?.exports).toEqual([{ format: 'jpeg', quality: 0.9, maxSize: 2048, colorSpace: 'srgb' }]);
   });

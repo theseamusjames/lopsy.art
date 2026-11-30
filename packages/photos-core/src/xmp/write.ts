@@ -8,7 +8,7 @@
 import { recipeToPaths } from '../library/recipe';
 import type { Recipe } from '../library/recipe';
 import type { Asset, ColorLabel, Version } from '../library/types';
-import { RAW_FORMATS } from '../import/pairs';
+import { photoFacts, type PhotoFacts } from '../library/detail-defaults';
 import { explicitDetailDefaults, recipeToCrs, type KelvinScale } from './crs-mapping';
 import { NS } from './read';
 
@@ -58,10 +58,10 @@ export function escapeXml(value: string): string {
 
 function crsSettings(
   recipe: Recipe,
-  isRaw: boolean,
+  facts: PhotoFacts,
   kelvinScale: KelvinScale | null | undefined,
 ): { attributes: string[]; elements: string[] } {
-  const { attributes: out, elements } = recipeToCrs(recipe, isRaw, kelvinScale);
+  const { attributes: out, elements } = recipeToCrs(recipe, facts, kelvinScale);
   const crop = recipe.framing.crop;
   // Our crop is of the squared-up picture under a perspective correction, which is not written: a plain crop would cut another part.
   const isSquared = recipe.framing.perspective.vertical !== 0 || recipe.framing.perspective.horizontal !== 0;
@@ -77,7 +77,7 @@ function crsSettings(
   }
   if (out.length > 0 || elements.length > 0) {
     out.unshift('crs:HasSettings="True"', 'crs:ProcessVersion="11.0"');
-    out.push(...explicitDetailDefaults(recipe, out));
+    out.push(...explicitDetailDefaults(recipe, facts, out));
   }
   return { attributes: out, elements };
 }
@@ -101,7 +101,8 @@ export function writeXmp(
   attributes.push(`xmp:Rating="${asset.setAside ? -1 : asset.rating}"`);
   if (asset.label) attributes.push(`xmp:Label="${LABEL_NAMES[asset.label]}"`);
   if (version) {
-    const crs = crsSettings(version.recipe, RAW_FORMATS.has(asset.format), options.kelvinScale);
+    // Sharpening and noise reduction as this photo has them; the lpp: leaves below keep an unset one unset.
+    const crs = crsSettings(version.recipe, photoFacts(asset), options.kelvinScale);
     attributes.push(...crs.attributes);
     children.push(...crs.elements);
     const paths = recipeToPaths(version.recipe);

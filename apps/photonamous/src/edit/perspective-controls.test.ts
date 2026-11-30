@@ -142,7 +142,7 @@ describe('Reset Perspective', () => {
       ...DEFAULT_RECIPE,
       framing: { ...DEFAULT_RECIPE.framing, rotate: 90, flipH: true, angle: 4, crop: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 }, perspective: { vertical: 12, horizontal: -3.5, focal: 35 } },
     };
-    expect(groupResetChanges(r, PERSPECTIVE_GROUP)).toEqual({ [VERTICAL_PATH]: 0, [HORIZONTAL_PATH]: 0, [FOCAL_PATH]: 28 });
-    expect(groupResetChanges(DEFAULT_RECIPE, PERSPECTIVE_GROUP)).toEqual({});
+    expect(groupResetChanges(r, PERSPECTIVE_GROUP, null)).toEqual({ [VERTICAL_PATH]: 0, [HORIZONTAL_PATH]: 0, [FOCAL_PATH]: 28 });
+    expect(groupResetChanges(DEFAULT_RECIPE, PERSPECTIVE_GROUP, null)).toEqual({});
   });
 });

@@ -95,7 +95,7 @@ async function gradeInPage(page: Page, changes: Record<string, unknown>): Promis
       document.body.append(canvas);
       const engine = await engineModule.createDevelopEngine(canvas);
       try {
-        await engine.load(new Blob([new Uint8Array(blob)], { type: engineModule.LOPSY_LAYER_MIME }), 'png');
+        await engine.load(new Blob([new Uint8Array(blob)], { type: engineModule.LOPSY_LAYER_MIME }), 'png', { format: 'png', iso: null });
         const asset = harness.harnessAsset('a', 'layer.png', 1, 'png', 'image/png');
         engine.setRecipe(controls.applyChanges(harness.harnessVersion(asset).recipe, changes));
         const png = new Uint8Array(await (await engine.exportImage({ format: 'png' })).arrayBuffer());

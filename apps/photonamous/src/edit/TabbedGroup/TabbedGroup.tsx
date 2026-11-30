@@ -43,7 +43,8 @@ export function TabbedGroup({
   onFieldChange,
   onFieldCommit,
 }: TabbedGroupProps) {
-  const resetChanges = resetChangesFor(recipe, [...tabs.flatMap((t) => t.controls), ...sharedControls]);
+  // Colour controls only: none has a default of the photo's own.
+  const resetChanges = resetChangesFor(recipe, [...tabs.flatMap((t) => t.controls), ...sharedControls], null);
   const isDefault = Object.keys(resetChanges).length === 0;
   return (
     <EditSection

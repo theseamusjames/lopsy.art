@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { Asset } from '@lopsy/photos-core/library/types';
+import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import {
   createDevelopEngine,
   DecodeAbortedError,
@@ -167,7 +168,8 @@ export function usePhotoEngine(
       .then((blob) => {
         if (isCancelled) return null;
         isDecoding = true;
-        return engine.load(blob, current.format, (progress) => {
+        // The facts are the asset's, not its develop source's: a document's render is not RAW, a RAW is from its record.
+        return engine.load(blob, current.format, photoFacts(assetRef.current), (progress) => {
           if (!isCancelled) setStatus({ kind: 'loading', progress }, key);
         });
       })

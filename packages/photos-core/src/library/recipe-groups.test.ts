@@ -15,10 +15,10 @@ import {
 } from './recipe';
 
 describe('the rest of the recipe', () => {
-  it('defaults to no local contrast, no sharpening and no noise reduction', () => {
+  it("defaults to no local contrast, and to the photo's own sharpening and noise reduction (unset)", () => {
     expect(DEFAULT_RECIPE.localContrast).toEqual({ large: 0, small: 0, haze: 0 });
-    expect(DEFAULT_RECIPE.sharpness).toEqual({ amount: 0, radius: 1, edges: 0 });
-    expect(DEFAULT_RECIPE.noise).toEqual({ luminance: 0, color: 0, detail: 50 });
+    expect(DEFAULT_RECIPE.sharpness).toEqual({ amount: null, radius: 1, edges: null });
+    expect(DEFAULT_RECIPE.noise).toEqual({ luminance: null, color: null, detail: 50 });
     expect(DEFAULT_RECIPE.framing).toMatchObject({ angle: 0, flipV: false });
     expect(recipeHash(DEFAULT_RECIPE)).toBe('7f20cac1cb53c8fd');
   });
@@ -35,12 +35,56 @@ describe('the rest of the recipe', () => {
     expect(recipe.framing.angle).toBe(45);
     expect(recipe.framing.flipV).toBe(true);
     expect(recipe.localContrast.haze).toBe(-150);
-    expect(recipe.sharpness).toEqual({ amount: 150, radius: 0.5, edges: 0 });
+    expect(recipe.sharpness).toEqual({ amount: 150, radius: 0.5, edges: null });
     expect(recipe.noise.detail).toBe(50);
     expect(recipeFromPaths(JSON.parse(JSON.stringify(recipeToPaths(recipe))))).toEqual(recipe);
     expect(RECIPE_RANGES['sharpness.radius']).toEqual({ min: 0.5, max: 3, step: 0.1 });
     expect(isDefaultRecipe(recipe)).toBe(false);
     expect(recipeHash(recipeFromPaths({ 'noise.detail': 51 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
+  });
+});
+
+describe("sharpening and noise reduction left to the photo's default", () => {
+  const FOUR = ['sharpness.amount', 'sharpness.edges', 'noise.luminance', 'noise.color'];
+
+  it('read a missing, null or broken value as unset, and clamp a number, 0 included', () => {
+    const read = recipeFromPaths({ 'sharpness.amount': null, 'sharpness.edges': 'x', 'noise.luminance': Number.NaN });
+    expect(read.sharpness).toEqual({ amount: null, radius: 1, edges: null });
+    expect(read.noise).toEqual({ luminance: null, color: null, detail: 50 });
+    const set = recipeFromPaths({ 'sharpness.amount': 0, 'sharpness.edges': 400, 'noise.luminance': -5, 'noise.color': 30 });
+    expect(set.sharpness).toEqual({ amount: 0, radius: 1, edges: 150 });
+    expect(set.noise).toEqual({ luminance: 0, color: 30, detail: 50 });
+  });
+
+  it('carry null through paths, JSON, pickGroups and sanitizeRecipeValues', () => {
+    const recipe = recipeFromPaths({ 'sharpness.amount': 0, 'noise.color': 30, 'tone.exposure': 1 });
+    const paths = recipeToPaths(recipe);
+    expect(FOUR.map((p) => paths[p])).toEqual([0, null, null, 30]);
+    expect(recipeFromPaths(JSON.parse(JSON.stringify(paths)))).toEqual(recipe);
+    const detail = pickGroups(recipe, ['detail']);
+    expect(detail).toEqual({
+      'sharpness.amount': 0,
+      'sharpness.radius': 1,
+      'sharpness.edges': null,
+      'noise.luminance': null,
+      'noise.color': 30,
+      'noise.detail': 50,
+    });
+    expect(sanitizeRecipeValues(detail)).toEqual(detail);
+    expect(sanitizeRecipeValues({ 'sharpness.amount': null, 'noise.color': 'x', 'noise.luminance': 500 })).toEqual({
+      'sharpness.amount': null,
+      'noise.color': null,
+      'noise.luminance': 150,
+    });
+  });
+
+  it('count as default only while unset, and keep the default hash', () => {
+    expect(isGroupDefault(DEFAULT_RECIPE, 'detail')).toBe(true);
+    expect(isDefaultRecipe(recipeFromPaths({ 'sharpness.amount': null }))).toBe(true);
+    expect(recipeHash(recipeFromPaths({ 'noise.color': null }))).toBe('7f20cac1cb53c8fd');
+    // An explicit 0 is a value of its own.
+    expect(isGroupDefault(recipeFromPaths({ 'sharpness.amount': 0 }), 'detail')).toBe(false);
+    expect(isDefaultRecipe(recipeFromPaths({ 'sharpness.amount': 0 }))).toBe(false);
   });
 });
 
