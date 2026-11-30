@@ -710,7 +710,9 @@ impl EngineInner {
 
     /// Report that `layer_id`'s pixels or mask changed. Every layer and
     /// mask texture writer calls this with the id it wrote; the effect cache
-    /// relies on it to know a layer's cached effects are stale.
+    /// relies on it to know a layer's cached effects are stale, and the
+    /// composed masks to know a range measured on stage 1 is
+    /// (`develop::masks`).
     pub fn mark_layer_dirty(&mut self, layer_id: &str) {
         self.needs_recomposite = true;
         self.groups.pre_adj_valid = false;

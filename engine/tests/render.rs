@@ -2921,7 +2921,7 @@ fn composed_masks_set_and_then_cleared_render_as_if_never_set() {
 }
 
 #[test]
-fn a_built_mask_is_kept_until_its_mask_changes_and_a_range_is_built_every_run() {
+fn a_built_mask_is_kept_until_its_mask_changes() {
     let Some(mut engine) = mask_engine(64, 48) else { return };
     let mut areas = composed_area(0.5);
     areas.extend(composed_area(0.5));
@@ -2931,19 +2931,288 @@ fn a_built_mask_is_kept_until_its_mask_changes_and_a_range_is_built_every_run() 
     commands::develop::set_image_area_mask(&mut engine, 0, &brush, &run).expect("brush");
     commands::develop::set_image_area_mask(&mut engine, 1, &component(3.0, 0.0, &[0.3, 0.9, 0.1]), &[]).expect("range");
     let first = built_mask(&mut engine, 0);
-    let range = built_mask(&mut engine, 1);
     // Mark the texture: a channel that is rebuilt loses the mark.
-    let texture = engine.masks.texture(0).expect("mask_a");
-    assert!(engine.gpu().clear(texture, [0.25; 4]));
+    mark_masks(&mut engine);
     commands::develop::set_develop_tone(&mut engine, &[0.4, 10.0, 0.0, 20.0, 0.0, 0.0, 0.0, 0.0]).expect("a slider");
-    assert!(built_mask(&mut engine, 0).iter().all(|&v| v == 0.25), "a slider that moves no mask keeps the brush");
-    assert_eq!(built_mask(&mut engine, 1), range, "a range is built again on every run");
+    assert!(is_marked(&built_mask(&mut engine, 0)), "a slider that moves no mask keeps the brush");
     // The same blocks again change nothing; new ones build.
     commands::develop::set_image_area_mask(&mut engine, 0, &brush, &run).expect("brush");
-    assert!(built_mask(&mut engine, 0).iter().all(|&v| v == 0.25));
+    assert!(is_marked(&built_mask(&mut engine, 0)));
     commands::develop::set_image_area_mask(&mut engine, 0, &component(2.0, 0.0, &[0.0, 4.0]), &run).expect("fewer strokes");
     let fewer = built_mask(&mut engine, 0);
     assert!(fewer.iter().all(|&v| v != 0.25) && fewer != first);
+    assert_no_gpu_errors();
+}
+
+/// Mark the texture of areas 0..3: a channel built again loses the mark.
+fn mark_masks(engine: &mut EngineInner) {
+    let texture = engine.masks.texture(0).expect("mask_a");
+    assert!(engine.gpu().clear(texture, [0.25; 4]));
+}
+
+/// Whether a channel still holds [`mark_masks`]' mark.
+fn is_marked(values: &[f32]) -> bool {
+    values.iter().all(|&v| v == 0.25)
+}
+
+/// Composed areas 0 (a brightness range), 1 (a brush, which reads no
+/// pixels) and 2 (a brush intersected with a brightness range, so the
+/// rebuild rasters the strokes too).
+fn set_range_masks(engine: &mut EngineInner) {
+    let mut areas = composed_area(0.5);
+    areas.extend(composed_area(0.5));
+    areas.extend(composed_area(-0.3));
+    commands::develop::set_image_areas(engine, &areas).expect("areas");
+    let run = test_strokes();
+    commands::develop::set_image_area_mask(engine, 0, &component(3.0, 0.0, &[0.3, 0.9, 0.1]), &[]).expect("range");
+    commands::develop::set_image_area_mask(engine, 1, &component(2.0, 0.0, &[0.0, 5.0]), &run).expect("brush");
+    let both = [component(2.0, 0.0, &[0.0, 5.0]), component(3.0, 2.0, &[0.2, 0.7, 0.1])].concat();
+    commands::develop::set_image_area_mask(engine, 2, &both, &run).expect("brush ∩ range");
+}
+
+/// The areas `set_range_masks` sets that have a range.
+const RANGED: [usize; 2] = [0, 2];
+
+#[test]
+fn a_range_mask_is_kept_while_nothing_stage_one_is_made_of_changes() {
+    let Some(mut engine) = mask_engine(64, 48) else { return };
+    set_range_masks(&mut engine);
+    let built: Vec<Vec<f32>> = (0..3).map(|i| built_mask(&mut engine, i)).collect();
+    assert!(RANGED.iter().all(|&i| !is_marked(&built[i]) && built[i].iter().any(|&v| v > 0.5)), "the ranges select something");
+    mark_masks(&mut engine);
+    let kept = |engine: &mut EngineInner, what: &str| {
+        for i in 0..3 {
+            assert!(is_marked(&built_mask(engine, i)), "{what}: area {i}'s mask is kept");
+        }
+    };
+    kept(&mut engine, "another export");
+    engine.needs_recomposite = true;
+    compositor::render(&mut engine);
+    kept(&mut engine, "a live frame");
+    commands::develop::set_develop_tone(&mut engine, &[0.4, 10.0, 0.0, 20.0, -30.0, 15.0, 0.0, 0.0]).expect("tone");
+    kept(&mut engine, "the tone sliders");
+    let mut look = vec![0.0f32; 44];
+    look[0] = 40.0;
+    look[1] = -20.0;
+    look[5] = 60.0;
+    commands::develop::set_develop_look(&mut engine, &look).expect("look");
+    kept(&mut engine, "the colour sliders");
+    let mut areas = composed_area(1.5);
+    areas.extend(composed_area(-1.0));
+    areas.extend(composed_area(0.7));
+    commands::develop::set_image_areas(&mut engine, &areas).expect("areas");
+    kept(&mut engine, "the masks' own sliders");
+    let mut layer_look = [0.0f32; commands::develop::AREA_LOOK_LEN];
+    layer_look[0] = 30.0;
+    layer_look[3 + 1] = 50.0;
+    commands::develop::set_develop_area_look(&mut engine, 0, &layer_look).expect("area look");
+    kept(&mut engine, "a mask's layer");
+    // The same pixels again are new pixels as far as the engine knows: the
+    // ranges are measured again, the same, and the brush is kept.
+    commands::layer::upload_layer_pixels_f32_rect(&mut engine, "raw", 64, 48, 0, 0, 64, 48, &range_picture(64, 48)).expect("pixels");
+    for i in RANGED {
+        assert_eq!(built_mask(&mut engine, i), built[i], "area {i} measured again on the same pixels");
+    }
+    assert!(is_marked(&built_mask(&mut engine, 1)), "a brush reads no pixels");
+    assert_no_gpu_errors();
+}
+
+/// One change to something stage 1 or the reference decode is made of.
+struct StageOneChange {
+    what: &'static str,
+    make: fn(u32, u32) -> Option<EngineInner>,
+    /// Done before the masks are set and first built.
+    setup: fn(&mut EngineInner),
+    change: fn(&mut EngineInner),
+    /// Whether the change leaves the mask texture and the region alone, so
+    /// a mask without a range is kept.
+    keeps_brush: bool,
+}
+
+/// `range_picture` with each channel times `k`.
+fn scaled_picture(w: u32, h: u32, k: f32) -> Vec<f32> {
+    range_picture(w, h).chunks_exact(4).flat_map(|p| [p[0] * k, p[1] * k, p[2] * k, 1.0]).collect()
+}
+
+/// `setRawDevelop`'s JSON for `develop_settings`, with `edit` made to it.
+fn set_raw(engine: &mut EngineInner, edit: impl FnOnce(&mut serde_json::Value)) {
+    let mut json = serde_json::to_value(develop_settings()).unwrap();
+    edit(&mut json);
+    commands::develop::set_raw_develop_json(engine, &json.to_string()).expect("develop");
+}
+
+/// A layer "over" at (10, 6), 30 × 20, of half-transparent colours.
+fn add_over(engine: &mut EngineInner) {
+    commands::layer::add_layer(engine, &layer_json("over", 10, 6, 30, 20, 0.8)).expect("layer");
+    let pixels: Vec<f32> = scaled_picture(30, 20, 0.5).chunks_exact(4).flat_map(|p| [p[2], p[0], p[1], 0.6]).collect();
+    commands::layer::upload_layer_pixels_f32_rect(engine, "over", 30, 20, 0, 0, 30, 20, &pixels).expect("pixels");
+}
+
+fn stage_one_changes() -> Vec<StageOneChange> {
+    let none: fn(&mut EngineInner) = |_| {};
+    let change = |what, change: fn(&mut EngineInner)| StageOneChange { what, make: mask_engine, setup: none, change, keeps_brush: true };
+    vec![
+        change("new pixels (uploadLayerPixelsF32Rect)", |e| {
+            commands::layer::upload_layer_pixels_f32_rect(e, "raw", 64, 48, 0, 0, 64, 48, &scaled_picture(64, 48, 0.6)).expect("pixels");
+        }),
+        change("new pixels in a band of the layer (uploadLayerPixelsF32Rect)", |e| {
+            let band: Vec<f32> = scaled_picture(64, 48, 1.8)[10 * 64 * 4..20 * 64 * 4].to_vec();
+            commands::layer::upload_layer_pixels_f32_rect(e, "raw", 64, 48, 0, 10, 64, 10, &band).expect("band");
+        }),
+        change("new pixels through a window (uploadLayerPixelsF32Window)", |e| {
+            let band = scaled_picture(80, 12, 0.4);
+            commands::layer::upload_layer_pixels_f32_window(e, "raw", 0, 0, 64, 48, -8, 20, 80, 12, &band).expect("window");
+        }),
+        change("a compressed blob (uploadLayerPixelsCompressedU16)", |e| {
+            add_over(e);
+            commands::layer::upload_layer_pixels_f32_rect(e, "over", 64, 48, 0, 0, 64, 48, &scaled_picture(64, 48, 0.3)).expect("pixels");
+            let blob = now(commands::layer::read_layer_pixels_lz4_u16(e, "over"));
+            commands::layer::remove_layer(e, "over");
+            commands::layer::upload_layer_pixels_compressed_u16(e, "raw", &blob).expect("blob");
+        }),
+        change("a decoded PNG (decodeAndUploadImage)", |e| {
+            let pixels: Vec<u16> = scaled_picture(64, 48, 0.7).iter().map(|v| (v.min(1.0) * 65535.0) as u16).collect();
+            let png = lopsy_core::export::encode_png_16(&pixels, 64, 48, lopsy_core::color::ColorSpace::Srgb).expect("png");
+            assert_eq!(commands::layer::decode_and_upload_image(e, "raw", &png), vec![64, 48]);
+        }),
+        change("8-bit pixels (uploadLayerPixels)", |e| {
+            let pixels: Vec<u8> = scaled_picture(64, 48, 0.8).iter().map(|v| (v.min(1.0) * 255.0) as u8).collect();
+            commands::layer::upload_layer_pixels(e, "raw", &pixels, 64, 48, 0, 0).expect("pixels");
+        }),
+        change("the layer moved", |e| commands::layer::update_layer(e, &layer_json("raw", 6, -4, 64, 48, 1.0)).expect("move")),
+        change("the layer's size", |e| {
+            commands::layer::upload_layer_pixels_f32_rect(e, "raw", 40, 30, 0, 0, 40, 30, &range_picture(40, 30)).expect("pixels");
+            commands::layer::update_layer(e, &layer_json("raw", 0, 0, 40, 30, 1.0)).expect("size");
+        }),
+        change("the layer flipped (flipLayer)", |e| commands::layer::flip_layer(e, "raw", true).expect("flip")),
+        change("the layer turned (rotateLayer90)", |e| commands::layer::rotate_layer_90(e, "raw", true).expect("turn")),
+        change("the layer's opacity", |e| commands::layer::update_layer(e, &layer_json("raw", 0, 0, 64, 48, 0.4)).expect("opacity")),
+        change("the layer hidden", |e| {
+            let json = layer_json("raw", 0, 0, 64, 48, 1.0).replace(r#""visible":true"#, r#""visible":false"#);
+            commands::layer::update_layer(e, &json).expect("hidden");
+        }),
+        change("a layer mask (uploadLayerMask)", |e| {
+            let mask: Vec<u8> = (0..64 * 48).map(|i| ((i % 64) * 4) as u8).collect();
+            commands::layer::upload_layer_mask(e, "raw", &mask, 64, 48);
+            let json = layer_json("raw", 0, 0, 64, 48, 1.0)
+                .replace(r#""mask":null"#, r#""mask":{"enabled":true,"linked":true,"width":64,"height":48}"#);
+            commands::layer::update_layer(e, &json).expect("mask on");
+        }),
+        change("a layer added", add_over),
+        StageOneChange { what: "a layer removed", setup: add_over, change: |e| commands::layer::remove_layer(e, "over"), ..change("", none) },
+        StageOneChange {
+            what: "the layers reordered",
+            setup: add_over,
+            change: |e| commands::layer::set_layer_order(e, r#"["over","raw"]"#).expect("order"),
+            ..change("", none)
+        },
+        StageOneChange {
+            what: "the background",
+            // Moved, so the background shows.
+            setup: |e| commands::layer::update_layer(e, &layer_json("raw", 12, 8, 64, 48, 1.0)).expect("move"),
+            change: |e| e.set_background_color(0.2, 0.5, 0.9, 1.0),
+            ..change("", none)
+        },
+        StageOneChange { what: "the document resized", change: |e| e.set_document_size(56, 40).expect("size"), keeps_brush: false, ..change("", none) },
+        StageOneChange {
+            what: "a region set",
+            change: |e| commands::develop::set_document_region(e, 8, 4, 128, 96).expect("region"),
+            keeps_brush: false,
+            ..change("", none)
+        },
+        StageOneChange {
+            what: "a region cleared",
+            setup: |e| commands::develop::set_document_region(e, 8, 4, 128, 96).expect("region"),
+            change: commands::develop::clear_document_region,
+            keeps_brush: false,
+            ..change("", none)
+        },
+        change("referenceCamToRgb", |e| {
+            set_raw(e, |j| {
+                j["referenceCamToRgb"] = serde_json::json!([1.3, -0.2, -0.1, -0.3, 1.5, -0.2, 0.1, -0.5, 1.4]);
+                j["referenceExposureEv"] = serde_json::json!(0.6);
+            })
+        }),
+        change("referenceExposureEv", |e| {
+            set_raw(e, |j| {
+                j["referenceCamToRgb"] = serde_json::json!([1.6, -0.5, -0.1, -0.2, 1.4, -0.2, 0.0, -0.4, 1.4]);
+                j["referenceExposureEv"] = serde_json::json!(-0.4);
+            })
+        }),
+        StageOneChange {
+            what: "camToRgb with no reference given",
+            setup: |e| set_raw(e, |_| {}),
+            change: |e| set_raw(e, |j| j["camToRgb"] = serde_json::json!([1.9, -0.8, -0.1, -0.1, 1.3, -0.2, 0.0, -0.3, 1.3])),
+            ..change("", none)
+        },
+        StageOneChange {
+            what: "the source space of a photo that is not RAW",
+            make: plain_engine,
+            change: |e| commands::develop::set_develop_working_space(e, true, 1).expect("Display P3"),
+            ..change("", none)
+        },
+        StageOneChange {
+            what: "the working space off for a photo in Display P3",
+            make: plain_engine,
+            setup: |e| commands::develop::set_develop_working_space(e, true, 1).expect("Display P3"),
+            change: |e| commands::develop::set_develop_working_space(e, false, 0).expect("off"),
+            ..change("", none)
+        },
+    ]
+}
+
+#[test]
+fn a_range_mask_is_built_again_after_each_change_to_stage_one_as_a_fresh_build_would() {
+    for case in stage_one_changes() {
+        let Some(mut engine) = (case.make)(64, 48) else { return };
+        (case.setup)(&mut engine);
+        set_range_masks(&mut engine);
+        for i in 0..3 {
+            built_mask(&mut engine, i);
+        }
+        mark_masks(&mut engine);
+        (case.change)(&mut engine);
+        let rebuilt: Vec<Vec<f32>> = (0..3).map(|i| built_mask(&mut engine, i)).collect();
+        let mut fresh = (case.make)(64, 48).expect("an engine");
+        (case.setup)(&mut fresh);
+        set_range_masks(&mut fresh);
+        (case.change)(&mut fresh);
+        for i in RANGED {
+            assert!(!is_marked(&rebuilt[i]), "{}: area {i}'s range is measured again", case.what);
+            assert_eq!(rebuilt[i], built_mask(&mut fresh, i), "{}: area {i} as a fresh engine builds it", case.what);
+        }
+        assert_eq!(is_marked(&rebuilt[1]), case.keeps_brush, "{}: a brush is kept unless its texture or region went", case.what);
+        assert_no_gpu_errors();
+    }
+}
+
+#[test]
+fn a_range_mask_is_built_on_every_run_while_stage_one_holds_a_stroke_or_a_mask_edit() {
+    let Some(mut engine) = mask_engine(64, 48) else { return };
+    set_range_masks(&mut engine);
+    let built = built_mask(&mut engine, 0);
+    let runs = |engine: &mut EngineInner, what: &str| {
+        for run in 0..2 {
+            mark_masks(engine);
+            assert!(!is_marked(&built_mask(engine, 0)), "{what}: built again on run {run}");
+            assert!(is_marked(&built_mask(engine, 1)), "{what}: the brush is kept");
+        }
+    };
+    commands::paint::begin_stroke(&mut engine, "raw").expect("stroke");
+    runs(&mut engine, "a brush stroke in progress");
+    commands::paint::end_stroke(&mut engine, "raw");
+    // The stroke's end marks the layer: built once more, then kept.
+    mark_masks(&mut engine);
+    assert_eq!(built_mask(&mut engine, 0), built, "after the stroke");
+    mark_masks(&mut engine);
+    assert!(is_marked(&built_mask(&mut engine, 0)), "kept once the stroke is over");
+    commands::adjustment::set_mask_edit_layer(&mut engine, "raw");
+    runs(&mut engine, "a mask being edited");
+    commands::adjustment::clear_mask_edit_layer(&mut engine);
+    mark_masks(&mut engine);
+    assert_eq!(built_mask(&mut engine, 0), built, "after the mask edit");
+    mark_masks(&mut engine);
+    assert!(is_marked(&built_mask(&mut engine, 0)), "kept once the mask edit is over");
     assert_no_gpu_errors();
 }
 
