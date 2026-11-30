@@ -457,8 +457,15 @@ the newer version made.
   rectilinear warp for each colour (distortion and colour fringes), its
   radial vignette correction, and its gain maps (a phone's or a drone's
   lens shading). A fisheye warp and the newer warp of DNG 1.6 are not
-  applied, nor is the file's list of bad pixels. Fujifilm RAF and Sony
-  ARW do not have their lens corrections applied either. Canon CR2 opens full size, 12- and 14-bit (a dual-pixel
+  applied, nor is the file's list of bad pixels. A Fujifilm RAF opens
+  with the lens corrections its own tables give, too: distortion, colour
+  fringes and light fall-off, each where the file has it: a lens without
+  data has none, and the fixed-lens X100 bodies carry fringes and
+  fall-off but no distortion (the camera's own picture corrects none
+  either). The correction is scaled as the camera's own picture is, so
+  the frame stays filled and keeps its size. On the 24 MP X-Trans bodies
+  (a 6000 × 4000 frame) the colour fringe correction is left out. A Sony
+  ARW does not have its lens corrections applied. Canon CR2 opens full size, 12- and 14-bit (a dual-pixel
   RAW from its first frame); Nikon NEF opens 12- and 14-bit,
   uncompressed and compressed (lossless and lossy). Neither applies the lens corrections or picture styles the
   camera records. A file the
@@ -777,7 +784,8 @@ the newer version made.
 - **Lens**: **Use the photo's lens data**, and Distortion, Vignetting
   and Color fringes.
   - The switch is on to start with. A RAW photo whose file carries its
-    lens's corrections (a DNG's, see *Loading and working size*) opens
+    lens's corrections (a DNG's or a Fujifilm RAF's, see *Loading, the
+    working image and the full size*) opens
     with them applied, and the line under the switch says which:
     distortion, colour fringes, light fall-off. Turning it off shows the
     photo as the sensor recorded it. A photo whose file carries none has
