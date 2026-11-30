@@ -180,6 +180,29 @@ function profileLook(defaults: RawDevelopSettings, id: string, profiles: readonl
   return {};
 }
 
-export function rawSettingsJson(settings: RawDevelopSettings): string {
-  return JSON.stringify(settings);
+/**
+ * What the range masks measure the photo with (mask-design section 3), sent
+ * beside the settings: the as-shot camera matrix and the camera's own
+ * baseline exposure. Never the White balance sliders, Exposure or the
+ * Profile, so no edit moves a range. The matrix and exposure are the
+ * camera's standard profile's (the recipe's `standard`); where the matrix
+ * follows the white, the matrix of the as-shot white (0, 0).
+ */
+export interface RawReference {
+  readonly referenceCamToRgb: readonly number[];
+  readonly referenceExposureEv: number;
+}
+
+export function rawReferenceFor(
+  defaults: RawDevelopSettings,
+  profiles: readonly DevelopProfile[] = [],
+  whiteBalance?: Pick<RawWhiteBalance, 'settingsFor'>,
+): RawReference {
+  const standard = { ...defaults, ...profileLook(defaults, 'standard', profiles) };
+  const asShot = whiteBalance?.settingsFor(0, 0).camToRgb ?? null;
+  return { referenceCamToRgb: asShot ?? standard.camToRgb, referenceExposureEv: standard.exposureEv };
+}
+
+export function rawSettingsJson(settings: RawDevelopSettings, reference?: RawReference): string {
+  return JSON.stringify(reference ? { ...settings, ...reference } : settings);
 }

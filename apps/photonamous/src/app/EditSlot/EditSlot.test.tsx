@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssetId, NewAsset, VersionId } from '@lopsy/photos-core/library/types';
-import { DEFAULT_RECIPE, PIPELINE_VERSION } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, PIPELINE_VERSION, addArea, strokeValues } from '@lopsy/photos-core/library/recipe';
 import type { EditViewProps } from '../../edit/EditView/EditView';
 import { versionItemId } from '../../library/items';
 import { setBackend } from '../backend-registry';
@@ -11,6 +11,8 @@ import { FakeBackend } from '../fake/fake-backend';
 import { FakeSession } from '../fake/fake-session';
 import { openInLopsy } from '../lopsy-handoff';
 import { useUi } from '../store';
+import { useToasts } from '../toasts';
+import { applyChanges } from '../../edit/edit-controls';
 import { EditSlot } from './EditSlot';
 
 // The Edit view needs the engine; here it only records what EditSlot hands it.
@@ -208,5 +210,31 @@ describe('a version edited with a newer pipeline than this build’s', () => {
     const { assetId, versionId } = session.addAsset(photo('DSCF0002.RAF', 2));
     show(assetId, versionId);
     expect(rendered.props?.version.id).toBe(versionId);
+  });
+});
+
+describe('saving a preset', () => {
+  it('says so in an error, and saves nothing, when the masks are more than a preset holds', () => {
+    const a = session.addAsset(photo('a.jpg', 3));
+    show(a.assetId, a.versionId);
+    const added = addArea(DEFAULT_RECIPE, 'brush', 'm1');
+    if (!added) throw new Error('no mask');
+    const values = { ...added.values };
+    // A hundred long, wandering strokes: far more text than one op takes.
+    for (let i = 0; i < 100; i++) {
+      const p = Array.from({ length: 800 }, (_, k) => ((k * 7919 + i * 104729) % 20000));
+      Object.assign(values, strokeValues('m1', 'base', `s${String(i).padStart(3, '0')}`, { p, s: 0.02, f: 50, w: 100, e: false }));
+    }
+    const recipe = applyChanges(DEFAULT_RECIPE, values);
+    const before = session.getView().presets.size;
+    act(() => rendered.props?.onSavePreset?.('Many strokes', recipe, ['areas']));
+    expect(session.getView().presets.size).toBe(before);
+    const last = useToasts.getState().toasts.at(-1);
+    expect(last?.isError).toBe(true);
+    expect(last?.message).toMatch(/too large to save/);
+
+    act(() => rendered.props?.onSavePreset?.('Plain', DEFAULT_RECIPE, ['tone']));
+    expect(session.getView().presets.size).toBe(before + 1);
+    expect(useToasts.getState().toasts.at(-1)?.message).toBe('Saved the preset “Plain”.');
   });
 });

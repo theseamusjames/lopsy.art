@@ -40,7 +40,7 @@ import {
   type RecipeGroupId,
 } from '@lopsy/photos-core/library/recipe';
 import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '@lopsy/photos-core/export/types';
-import { BUILT_IN_EXPORT_PRESETS, BUILT_IN_PRESETS } from '@lopsy/photos-core/library/presets';
+import { BUILT_IN_EXPORT_PRESETS, BUILT_IN_PRESETS, PresetTooLargeError, presetFits } from '@lopsy/photos-core/library/presets';
 import type { StorageAdapter, StorageKind } from '@lopsy/photos-core/storage/types';
 
 let counter = 0;
@@ -475,11 +475,14 @@ export class FakeSession implements LibrarySession {
   savePreset(name: string, recipe: Recipe, groups: readonly RecipeGroupId[]): PresetId {
     const id = fakeId('preset');
     const kept = [...new Set(groups)].filter(isRecipeGroupId);
+    const values = pickGroups(recipe, kept);
+    // As the real session: a preset that would not fit in one op is refused.
+    if (!presetFits(values)) throw new PresetTooLargeError();
     this.presets.set(id, {
       id,
       name,
       groups: kept,
-      values: pickGroups(recipe, kept),
+      values,
       createdAt: new Date().toISOString(),
       deleted: false,
     });
