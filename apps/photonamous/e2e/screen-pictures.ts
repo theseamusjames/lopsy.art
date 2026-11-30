@@ -1,4 +1,4 @@
-import type { Page } from './test';
+import { expect, type Page } from './test';
 
 /**
  * The screen's pictures, as the specs of one picture at a time read them
@@ -54,5 +54,12 @@ export async function framesPass(page: Page, count = 4): Promise<void> {
   }, count);
 }
 
-/** The photo as the screen shows it. */
-export const shown = (page: Page): Promise<Buffer> => page.getByTestId('edit-canvas').screenshot({ animations: 'disabled' });
+/**
+ * The photo as the screen shows it: the canvas's place on the page, once
+ * the straighten grid (drawn over it for a moment after Angle changes) has
+ * gone, so the picture alone is compared.
+ */
+export async function shown(page: Page): Promise<Buffer> {
+  await expect(page.getByTestId('straighten-grid')).toHaveCount(0);
+  return page.getByTestId('edit-canvas').screenshot({ animations: 'disabled' });
+}

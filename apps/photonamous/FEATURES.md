@@ -691,7 +691,18 @@ the newer version made.
   so sits in small text under the Profile menu, which a screen reader
   reads with the menu.
 - **Straighten**: Angle, and **Level** (draw along something that should
-  be level). The crop shrinks to the largest rectangle inside.
+  be level). The crop shrinks to the largest rectangle inside. While the
+  Angle slider is dragged, and for a moment (0.8 s) after an arrow-key
+  step, a typed value or the drag let go, a grid of square cells lies
+  over the photo, level with the screen, to judge lines in the picture
+  by: about twelve cells along the photo's longer side, laid out from its
+  centre, the pair of lines through the centre a little brighter, each
+  line a light hairline on a darker edge so it reads on light and dark
+  photos. A drag held still keeps it until it is let go. It is drawn
+  over the photo, never in it: not in exports, previews, the histogram
+  or the pixel readout, and a screen reader is not told of it. It does
+  not show while Level is in use or for the angle Level sets, nor for
+  undo, redo, Reset or a preset.
 - **White balance**: under its heading, a **Mode** menu (As shot; Auto,
   on RAW files; the RAW file's presets — on a RAF, the camera's own,
   read from the file: Daylight, Shade, Tungsten and three fluorescents
