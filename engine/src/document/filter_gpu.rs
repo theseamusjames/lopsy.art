@@ -115,6 +115,8 @@ pub fn begin_mask_filter_target(engine: &mut EngineInner, layer_id: &str) -> boo
         mask_origin,
         mask_size,
     });
+    // The layer's texture slot now holds another texture.
+    engine.mark_layer_dirty(layer_id);
     true
 }
 

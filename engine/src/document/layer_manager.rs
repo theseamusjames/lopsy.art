@@ -103,24 +103,28 @@ pub(crate) fn with_layer_texture<F>(
 where
     F: FnOnce(&mut EngineInner, crate::gpu::texture_pool::TextureHandle) -> Result<(), String>,
 {
-    if let Some(&tex_handle) = engine.layer_textures.get(layer_id) {
-        let (tw, th) = engine.texture_pool.get_size(tex_handle).unwrap_or((0, 0));
-        if tw != width || th != height {
-            engine.texture_pool.release(tex_handle);
-            let new_tex = engine.texture_pool.acquire(width, height)?;
-            engine.layer_textures.insert(layer_id.to_string(), new_tex);
-        }
-    } else {
-        let new_tex = engine.texture_pool.acquire(width, height)?;
-        engine.layer_textures.insert(layer_id.to_string(), new_tex);
-    }
-
-    if let Some(&tex_handle) = engine.layer_textures.get(layer_id) {
-        upload(engine, tex_handle)?;
-    }
-
+    // Marked whatever happens: a failure may come after the old texture
+    // went or part of the upload landed.
+    let result = sized_layer_texture(engine, layer_id, width, height).and_then(|tex_handle| upload(engine, tex_handle));
     engine.mark_layer_dirty(layer_id);
-    Ok(())
+    result
+}
+
+/// The layer's texture at `width`×`height`: its own when it is that size,
+/// otherwise a new one in its place. The old one leaves the layer before a
+/// new one is acquired, so a failed acquire leaves the layer with none
+/// rather than with a texture back in the pool.
+fn sized_layer_texture(engine: &mut EngineInner, layer_id: &str, width: u32, height: u32) -> Result<TextureHandle, String> {
+    if let Some(&tex_handle) = engine.layer_textures.get(layer_id) {
+        if engine.texture_pool.get_size(tex_handle) == Some((width, height)) {
+            return Ok(tex_handle);
+        }
+        engine.layer_textures.remove(layer_id);
+        engine.texture_pool.release(tex_handle);
+    }
+    let new_tex = engine.texture_pool.acquire(width, height)?;
+    engine.layer_textures.insert(layer_id.to_string(), new_tex);
+    Ok(new_tex)
 }
 
 pub fn upload_pixels(
@@ -249,28 +253,16 @@ pub fn duplicate_texture(
         .ok_or_else(|| format!("Source layer {src_id} not found"))?;
     let (sw, sh) = engine.texture_pool.get_size(src_handle).unwrap_or((1, 1));
 
-    // Ensure dst texture exists at the right size
-    if let Some(&old_dst) = engine.layer_textures.get(dst_id) {
-        let (dw, dh) = engine.texture_pool.get_size(old_dst).unwrap_or((0, 0));
-        if dw != sw || dh != sh {
-            engine.texture_pool.release(old_dst);
-            let new_tex = engine.texture_pool.acquire(sw, sh)?;
-            engine.layer_textures.insert(dst_id.to_string(), new_tex);
-        }
-    } else {
-        let new_tex = engine.texture_pool.acquire(sw, sh)?;
-        engine.layer_textures.insert(dst_id.to_string(), new_tex);
-    }
-
-    let dst_handle = *engine.layer_textures.get(dst_id).ok_or("dst layer texture missing")?;
-
-    engine.texture_pool.get(dst_handle).ok_or("Dst texture not found")?;
-    engine.texture_pool.get(src_handle).ok_or("Src texture not found")?;
-
-    copy_texture_exact(engine, src_handle, dst_handle, sw, sh);
-
+    // The dst texture at the source's size; marked whatever happens once it
+    // may have been replaced.
+    let result = sized_layer_texture(engine, dst_id, sw, sh).and_then(|dst_handle| {
+        engine.texture_pool.get(dst_handle).ok_or("Dst texture not found")?;
+        engine.texture_pool.get(src_handle).ok_or("Src texture not found")?;
+        copy_texture_exact(engine, src_handle, dst_handle, sw, sh);
+        Ok(())
+    });
     engine.mark_layer_dirty(dst_id);
-    Ok(())
+    result
 }
 
 /// GPU-side merge: composite top layer onto bottom layer using the blend shader.
@@ -839,30 +831,19 @@ pub fn clipboard_paste(
 
     engine.texture_pool.get(clip_tex_handle).ok_or("Clipboard texture not found")?;
 
-    // Ensure dst layer has a texture of the right size
-    if let Some(&old_dst) = engine.layer_textures.get(dst_layer_id) {
-        let (dw, dh) = engine.texture_pool.get_size(old_dst).unwrap_or((0, 0));
-        if dw != clip_w || dh != clip_h {
-            engine.texture_pool.release(old_dst);
-            let new_tex = engine.texture_pool.acquire(clip_w, clip_h)?;
-            engine.layer_textures.insert(dst_layer_id.to_string(), new_tex);
-        }
-    } else {
-        let new_tex = engine.texture_pool.acquire(clip_w, clip_h)?;
-        engine.layer_textures.insert(dst_layer_id.to_string(), new_tex);
-    }
-
-    let dst_handle = *engine.layer_textures.get(dst_layer_id).ok_or("dst layer texture missing")?;
-    engine.texture_pool.get(dst_handle).ok_or("Dst texture not found")?;
-
-    // Blit clipboard → dst
-    engine.pass(&engine.shaders.blit, ())
-        .texture("u_tex", clip_tex_handle)
-        .viewport(0, 0, clip_w as i32, clip_h as i32)
-        .draw(Target::Texture(dst_handle));
-
+    // The dst layer's texture at the clipboard's size; marked whatever
+    // happens once it may have been replaced.
+    let result = sized_layer_texture(engine, dst_layer_id, clip_w, clip_h).and_then(|dst_handle| {
+        engine.texture_pool.get(dst_handle).ok_or("Dst texture not found")?;
+        // Blit clipboard → dst
+        engine.pass(&engine.shaders.blit, ())
+            .texture("u_tex", clip_tex_handle)
+            .viewport(0, 0, clip_w as i32, clip_h as i32)
+            .draw(Target::Texture(dst_handle));
+        Ok(())
+    });
     engine.mark_layer_dirty(dst_layer_id);
-    Ok(())
+    result
 }
 
 /// Expand a layer's GPU texture to cover at least the full document area,
@@ -1811,29 +1792,67 @@ pub fn snapshot_texture(engine: &mut EngineInner, src_handle: TextureHandle) -> 
 /// Blit snapshot `snap_id` into `existing`, re-acquiring a texture at the
 /// snapshot's size when the dimensions differ. Returns the handle that now
 /// holds the restored content so the caller can store it back in its map.
+/// The snapshot is checked before `existing` is touched; a failure after
+/// `existing` went back to the pool says so, and the caller then leaves the
+/// layer without it.
 fn restore_snapshot_into(
     engine: &mut EngineInner,
     existing: Option<TextureHandle>,
     snap_id: u32,
-) -> Result<TextureHandle, String> {
+) -> Result<TextureHandle, RestoreError> {
     let snap = engine.snapshot_textures.get(snap_id as usize)
         .and_then(|s| s.as_ref())
-        .ok_or_else(|| "Invalid snapshot handle".to_string())?;
+        .ok_or(RestoreError::Untouched("Invalid snapshot handle".to_string()))?;
     let (sw, sh, snap_handle) = (snap.width, snap.height, snap.handle);
+    engine.texture_pool.get(snap_handle).ok_or(RestoreError::Untouched("Snapshot texture not found".to_string()))?;
 
-    let dst_handle = match existing {
-        Some(h) if engine.texture_pool.get_size(h) == Some((sw, sh)) => h,
+    let (dst_handle, is_released) = match existing {
+        Some(h) if engine.texture_pool.get_size(h) == Some((sw, sh)) => (h, false),
         Some(h) => {
             engine.texture_pool.release(h);
-            engine.texture_pool.acquire(sw, sh)?
+            (engine.texture_pool.acquire(sw, sh).map_err(RestoreError::Released)?, true)
         }
-        None => engine.texture_pool.acquire(sw, sh)?,
+        None => (engine.texture_pool.acquire(sw, sh).map_err(RestoreError::Untouched)?, false),
     };
 
-    engine.texture_pool.get(dst_handle).ok_or_else(|| "Dst texture not found".to_string())?;
-    engine.texture_pool.get(snap_handle).ok_or_else(|| "Snapshot texture not found".to_string())?;
+    if engine.texture_pool.get(dst_handle).is_none() {
+        let e = "Dst texture not found".to_string();
+        return Err(if is_released { RestoreError::Released(e) } else { RestoreError::Untouched(e) });
+    }
     copy_texture_exact(engine, snap_handle, dst_handle, sw, sh);
     Ok(dst_handle)
+}
+
+/// Why `restore_snapshot_into` failed: before it touched the texture it was
+/// given, or after giving it back to the pool.
+enum RestoreError {
+    Untouched(String),
+    Released(String),
+}
+
+/// `restore_snapshot_into` for the texture `slot` holds for `layer_id`
+/// (its pixels or its mask), stored back, and the layer marked whatever
+/// happened to the texture.
+fn restore_layer_slot(
+    engine: &mut EngineInner,
+    layer_id: &str,
+    snap_id: u32,
+    slot: fn(&mut EngineInner) -> &mut std::collections::HashMap<String, TextureHandle>,
+) -> Result<(), String> {
+    let existing = slot(engine).get(layer_id).copied();
+    let result = match restore_snapshot_into(engine, existing, snap_id) {
+        Ok(handle) => {
+            slot(engine).insert(layer_id.to_string(), handle);
+            Ok(())
+        }
+        Err(RestoreError::Released(e)) => {
+            slot(engine).remove(layer_id);
+            Err(e)
+        }
+        Err(RestoreError::Untouched(e)) => Err(e),
+    };
+    engine.mark_layer_dirty(layer_id);
+    result
 }
 
 /// Snapshot a layer's pixel texture into the snapshot store.
@@ -1846,11 +1865,7 @@ pub fn snapshot_layer(engine: &mut EngineInner, layer_id: &str) -> u32 {
 
 /// Restore a layer's pixel texture from a snapshot.
 pub fn restore_layer_from_snapshot(engine: &mut EngineInner, layer_id: &str, snap_id: u32) -> Result<(), String> {
-    let existing = engine.layer_textures.get(layer_id).copied();
-    let handle = restore_snapshot_into(engine, existing, snap_id)?;
-    engine.layer_textures.insert(layer_id.to_string(), handle);
-    engine.mark_layer_dirty(layer_id);
-    Ok(())
+    restore_layer_slot(engine, layer_id, snap_id, |e| &mut e.layer_textures)
 }
 
 /// Snapshot a layer's mask texture into the snapshot store (GPU→GPU blit,
@@ -1866,11 +1881,7 @@ pub fn snapshot_mask(engine: &mut EngineInner, layer_id: &str) -> u32 {
 /// Restore a layer's mask texture from a snapshot, creating the mask
 /// texture when the layer has none on the engine.
 pub fn restore_mask_from_snapshot(engine: &mut EngineInner, layer_id: &str, snap_id: u32) -> Result<(), String> {
-    let existing = engine.layer_masks.get(layer_id).copied();
-    let handle = restore_snapshot_into(engine, existing, snap_id)?;
-    engine.layer_masks.insert(layer_id.to_string(), handle);
-    engine.mark_layer_dirty(layer_id);
-    Ok(())
+    restore_layer_slot(engine, layer_id, snap_id, |e| &mut e.layer_masks)
 }
 
 #[cfg(test)]
