@@ -1163,8 +1163,13 @@ fn parse_camera_model(bytes: &[u8]) -> String {
 /// the file's base pattern. The green sublattice is physically ~1.8× brighter
 /// than R/B sites, so the correct alignment is the (row_shift, col_shift) whose
 /// green-labelled positions cluster tightest in per-position raw brightness.
-/// Among the (R/B-ambiguous) best-scoring ties, prefer the shift implied by the
-/// crop offset (sensor readout constant +4,+1 from crop%6) to resolve R vs B.
+/// Brightness cannot tell red from blue: the best score is shared by shifts
+/// that differ by three rows or three columns, which exchange the two. Among
+/// those ties the one whose pattern is `raw_frame_cfa`'s is taken, the
+/// file's own pattern at the crop. For the pattern rows X-Trans 4 and 5
+/// files carry that is the shift (crop + (4, 1)) % 6 that used to break the
+/// tie; for the rows X-Trans II and III files carry, that shift is not even
+/// among the ties.
 fn detect_cfa_shift(
     normalized: &[f32],
     w: usize,
@@ -1241,21 +1246,35 @@ fn detect_cfa_shift(
         }
     }
 
-    // Tie-break: the sensor readout places crop%6 at a constant (+4,+1) offset
-    // from the physically-correct phase. Use that formula to resolve R/B when
-    // multiple shifts score equally well.
-    let formula = ((crop_top % 6 + 4) % 6, (crop_left % 6 + 1) % 6);
-    if best_shifts.contains(&formula) {
-        return formula;
+    // Tie-break: red and blue as the file's own pattern places them.
+    let from_file = raw_frame_cfa(base_pat, crop_top, crop_left);
+    if let Some(&shift) = best_shifts.iter().find(|&&(rs, cs)| shift_cfa(base_pat, rs, cs) == from_file) {
+        return shift;
     }
 
     best_shifts.into_iter().next().unwrap_or((1, 1))
 }
 
-/// Shift the CFA pattern by the crop offset so it aligns with the
-/// cropped output pixels, and remap Fujifilm's color indices
-/// (0=B, 1=G, 2=R in RAF files) to the standard convention
-/// (0=R, 1=G, 2=B) used by the demosaicer.
+/// The file's 6×6 pattern (tag 0x0131) over the cropped picture, in
+/// standard indices (0 R, 1 G, 2 B). The tag lists the pattern of the
+/// uncropped raw frame last entry first, with 0 red and 2 blue: the colour
+/// of the frame's site (row, col) is entry 35 − (6 × (row % 6) + col % 6).
+/// For an X-Trans pattern this equals `shift_cfa` of the same entries at
+/// one phase (up to the three-row, three-column symmetry), which is how
+/// `detect_cfa_shift` uses it. Derived internally from publicly available
+/// sources.
+fn raw_frame_cfa(base_pat: &[u8; 36], crop_top: usize, crop_left: usize) -> [u8; 36] {
+    std::array::from_fn(|i| {
+        let (row, col) = (i / 6 + crop_top, i % 6 + crop_left);
+        base_pat[35 - ((row % 6) * 6 + col % 6)]
+    })
+}
+
+/// Shift the file's CFA pattern by (row_offset, col_offset) and exchange
+/// its indices 0 and 2, giving the standard convention (0=R, 1=G, 2=B)
+/// used by the demosaicer. Read forward this way, the file's entries are
+/// the picture's pattern at one shift, which `detect_cfa_shift` finds
+/// (`raw_frame_cfa` reads the same entries as the file lays them out).
 fn shift_cfa(pat: &[u8; 36], row_offset: usize, col_offset: usize) -> [u8; 36] {
     let mut out = [0u8; 36];
     for r in 0..6 {
@@ -1948,10 +1967,9 @@ mod tests {
     #[test]
     fn detect_cfa_shift_finds_correct_phase() {
         // Build a synthetic mosaic where green positions (per a (1,1)-shifted pattern)
-        // are 1.8× brighter than R/B sites. Use crop_top=3, crop_left=0 so that the
-        // formula tie-breaker resolves to exactly (1,1):
-        //   formula_rs = (3 % 6 + 4) % 6 = 1
-        //   formula_cs = (0 % 6 + 1) % 6 = 1
+        // are 1.8× brighter than R/B sites. Use crop_top=3, crop_left=0, at which
+        // the file's pattern (`raw_frame_cfa`) is this one at (1,1):
+        //   (3 % 6 + 4) % 6 = 1, (0 % 6 + 1) % 6 = 1
         let target_rs = 1usize;
         let target_cs = 1usize;
 
@@ -1971,11 +1989,72 @@ mod tests {
             }
         }
 
-        // crop_top=3, crop_left=0 → formula=(1,1); it is among the best-scoring
-        // ties, so the detector returns it.
+        // (1,1) is among the best-scoring ties and is the file's pattern, so
+        // the detector returns it.
         let (rs, cs) = detect_cfa_shift(&mosaic, w, h, &base_pat, 3, 0);
         assert_eq!((rs, cs), (target_rs, target_cs),
             "detector returned ({rs},{cs}), expected ({target_rs},{target_cs})");
+    }
+
+    /// The pattern rows X-Trans II and III files carry in tag 0x0131:
+    /// `DEFAULT_XTRANS_CFA` (what X-Trans 4 and 5 files carry) one row up.
+    const XTRANS_III_ROWS: [u8; 36] = [
+        2, 1, 1, 0, 1, 1,
+        0, 1, 1, 2, 1, 1,
+        1, 2, 0, 1, 0, 2,
+        0, 1, 1, 2, 1, 1,
+        2, 1, 1, 0, 1, 1,
+        1, 0, 2, 1, 2, 0,
+    ];
+
+    /// A mosaic whose green sites (standard index 1 of `cfa`) are brighter
+    /// than its red and blue ones, which are equal: brightness alone cannot
+    /// tell red from blue.
+    fn green_bright_mosaic(cfa: &[u8; 36], w: usize, h: usize) -> Vec<f32> {
+        (0..w * h).map(|i| if cfa[(i / w % 6) * 6 + i % w % 6] == 1 { 0.18 } else { 0.10 }).collect()
+    }
+
+    /// Whatever the crop, the detector settles red against blue as the
+    /// file's pattern lays them out, for both pattern layouts files carry:
+    /// that pattern is always among the green-equivalent ties.
+    #[test]
+    fn the_tie_break_takes_red_and_blue_from_the_files_pattern() {
+        let (w, h) = (48, 48);
+        for base_pat in [DEFAULT_XTRANS_CFA, XTRANS_III_ROWS] {
+            for crop_top in 12..18 {
+                for crop_left in 18..24 {
+                    let truth = raw_frame_cfa(&base_pat, crop_top, crop_left);
+                    let mosaic = green_bright_mosaic(&truth, w, h);
+                    let (rs, cs) = detect_cfa_shift(&mosaic, w, h, &base_pat, crop_top, crop_left);
+                    assert_eq!(shift_cfa(&base_pat, rs, cs), truth, "crop ({crop_top}, {crop_left}), pattern {:?}", &base_pat[..6]);
+                }
+            }
+        }
+    }
+
+    /// For the pattern rows X-Trans 4 and 5 files carry, the file's pattern
+    /// is the shift (crop + (4, 1)) % 6 the detector took before it read
+    /// the pattern this way: those files decode as they always did.
+    #[test]
+    fn xtrans_4_and_5_patterns_keep_their_phase() {
+        for t in 0..6 {
+            for l in 0..6 {
+                assert_eq!(raw_frame_cfa(&DEFAULT_XTRANS_CFA, t, l), shift_cfa(&DEFAULT_XTRANS_CFA, (t + 4) % 6, (l + 1) % 6), "crop ({t}, {l})");
+            }
+        }
+    }
+
+    /// An X-Trans III frame cropped at (16, 16): its picture opens on
+    /// green, red, green, green, blue, green, and the next row has red and
+    /// blue the other way round. Shift (crop + (4, 1)) % 6 is not even a
+    /// green-equivalent phase of these rows.
+    #[test]
+    fn an_xtrans_iii_crop_opens_on_green_then_red() {
+        let cfa = raw_frame_cfa(&XTRANS_III_ROWS, 16, 16);
+        assert_eq!(cfa[..6], [1, 0, 1, 1, 2, 1]);
+        assert_eq!(cfa[6..12], [1, 2, 1, 1, 0, 1]);
+        let old = shift_cfa(&XTRANS_III_ROWS, (16 + 4) % 6, (16 + 1) % 6);
+        assert!((0..36).any(|i| (old[i] == 1) != (cfa[i] == 1)));
     }
 
     #[test]
