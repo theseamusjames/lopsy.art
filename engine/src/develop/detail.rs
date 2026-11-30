@@ -2,7 +2,8 @@
 //! side of `lopsy_core::detail`, whose module notes give the maths, the
 //! stage placement and its deviations from spec 6.10, and, with the working
 //! space, of `lopsy_core::linear_detail` (large and small details on
-//! rendered linear data, haze on scene data).
+//! rendered linear data, haze on scene data). The document's noise
+//! reduction with the working space is [`super::denoise`]'s.
 //!
 //! Each stage reads the composite, makes the blurred copies it needs in
 //! pooled textures, combines them into scratch A and copies that back
@@ -27,7 +28,7 @@ use crate::gpu::params::develop::{
 use crate::gpu::pass::{Blend, Target};
 use crate::gpu::texture_pool::TextureHandle;
 
-fn log_error(what: &str, e: &str) {
+pub(crate) fn log_error(what: &str, e: &str) {
     crate::host::log(crate::host::LogLevel::Error, &format!("{what}: {e}"));
 }
 
@@ -138,7 +139,7 @@ fn blur(engine: &mut EngineInner, src: TextureHandle, w: u32, h: u32, sigma: f32
 }
 
 /// Copy scratch A over the composite, texel for texel.
-fn scratch_to_composite(engine: &EngineInner) {
+pub(crate) fn scratch_to_composite(engine: &EngineInner) {
     engine
         .pass(&engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_a)
@@ -148,25 +149,13 @@ fn scratch_to_composite(engine: &EngineInner) {
     engine.gpu().unbind_textures(1);
 }
 
-/// Noise reduction on the composite, when the document's detail settings
-/// reduce noise: on display-encoded values after the tone pass (without the
+/// Noise reduction on the composite, when the detail settings reduce
+/// noise: on display-encoded values after the tone pass (without the
 /// working space, and an area layer's with it), never clamped with the
-/// working space.
+/// working space. The document's own with the working space is
+/// [`super::denoise::apply`].
 pub fn apply_noise_reduction(engine: &mut EngineInner) {
-    let run = NoiseRun { keep_negative: engine.working_space.is_some(), ..detail::DISPLAY_RUN };
-    reduce_noise(engine, run);
-}
-
-/// The document's noise reduction with the working space, on scene data
-/// wrapped in the display encoding, before haze and the tone pass: a RAW
-/// photo's thresholds scaled for data before its base curve
-/// (`detail::NR_SCENE_THRESHOLD_SCALE`), nothing clamped.
-pub fn apply_noise_reduction_scene(engine: &mut EngineInner) {
-    let threshold_scale = if engine.raw_develop.is_some() { detail::NR_SCENE_THRESHOLD_SCALE } else { 1.0 };
-    reduce_noise(engine, NoiseRun { threshold_scale, keep_negative: true });
-}
-
-fn reduce_noise(engine: &mut EngineInner, run: NoiseRun) {
+    let run = NoiseRun { keep_negative: engine.working_space.is_some() };
     let Some(s) = engine.detail.filter(DetailSettings::reduces_noise) else { return };
     if let Err(e) = noise_reduction(engine, &s, run) {
         log_error("Noise reduction", &e);
@@ -180,8 +169,7 @@ fn noise_reduction(engine: &mut EngineInner, s: &DetailSettings, run: NoiseRun) 
     let params = NoiseReduceParams {
         luminance: lopsy_core::detail::nr_luminance_mix(s),
         color: s.nr_color / 100.0,
-        range_sigma: detail::nr_range_sigma(s) / run.threshold_scale,
-        guard_scale: run.threshold_scale,
+        range_sigma: detail::nr_range_sigma(s),
         keep_negative: i32::from(run.keep_negative),
         chroma_grid: chroma.grid,
     };

@@ -14,11 +14,13 @@
 //! whole chain is in `engine/src/develop/mod.rs`). Deviations: all of them
 //! work on display-referred (sRGB-encoded) values rather than linear
 //! light, and local contrast runs before the tone controls instead of
-//! after them. That is the chain without the working space. With it, noise
-//! reduction runs here, wrapped in the display encoding, on scene data
-//! before the tone pass ([`NoiseRun`]); sharpening runs here on rendered
-//! data, wrapped; and haze and local contrast are
-//! `crate::linear_detail`'s instead.
+//! after them. That is the chain without the working space. With it, the
+//! document's noise reduction is `crate::denoise`'s (on scene linear data
+//! before the tone pass, scaled by the photo's own noise), an area layer's
+//! still runs here on rendered data wrapped in the display encoding, with
+//! negative values kept ([`NoiseRun`]); sharpening runs here on rendered
+//! data, wrapped; and haze and local contrast are `crate::linear_detail`'s
+//! instead.
 //!
 //! **Resolution.** Radii are in full-resolution pixels; each stage takes
 //! `pixel_scale` = working width / full width and scales its radii by it,
@@ -262,12 +264,9 @@ pub fn nr_range_sigma(s: &DetailSettings) -> f32 {
     (0.02 + 0.10 * s.nr_luminance / 100.0) * (1.0 - 0.75 * s.nr_detail / 100.0)
 }
 
-/// How noise reduction is run: on what data, and so with what thresholds.
+/// How noise reduction is run.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NoiseRun {
-    /// The luminance thresholds (the bilateral's range σ and the colour
-    /// edge guard) are divided by this.
-    pub threshold_scale: f32,
     /// Leave negative values as they come out, rather than clamping them to
     /// 0: with the working space, whose encoded values go below 0 for a
     /// colour outside sRGB.
@@ -276,16 +275,7 @@ pub struct NoiseRun {
 
 /// Noise reduction as it always ran: on sRGB-encoded values after the tone
 /// curve, clamped at 0.
-pub const DISPLAY_RUN: NoiseRun = NoiseRun { threshold_scale: 1.0, keep_negative: false };
-
-/// With the working space, a RAW photo's noise reduction runs on scene data
-/// (still wrapped in the display encoding), before the tone pass and so
-/// before the camera's base curve, whose slope in encoded values over
-/// scene 0.05..0.3 is 0.92 to 1.53 on the sample files (1.3 on average;
-/// 0.76 to 1.3 below 0.02): noise there is that much smaller than after the
-/// curve. Its thresholds are divided by this so a slider value removes
-/// about as much as it did.
-pub const NR_SCENE_THRESHOLD_SCALE: f32 = 1.25;
+pub const DISPLAY_RUN: NoiseRun = NoiseRun { keep_negative: false };
 
 /// Noise reduction (`noise_reduce.wgsl`): a 5×5 bilateral on luminance,
 /// mixed in by the luminance amount, and chroma replaced by the chroma of
@@ -297,7 +287,7 @@ pub fn noise_reduce_reference(img: &[f32], chroma_blur: &[f32], w: usize, h: usi
 
 /// `noise_reduce_reference`, run as `run` says.
 pub fn noise_reduce_run_reference(img: &[f32], chroma_blur: &[f32], w: usize, h: usize, s: &DetailSettings, run: NoiseRun) -> Vec<f32> {
-    let sr = nr_range_sigma(s) / run.threshold_scale;
+    let sr = nr_range_sigma(s);
     let (lum, col) = (nr_luminance_mix(s), s.nr_color / 100.0);
     let mut out = img.to_vec();
     for y in 0..h {
@@ -320,7 +310,7 @@ pub fn noise_reduce_run_reference(img: &[f32], chroma_blur: &[f32], w: usize, h:
             let y_new = yc + lum * (acc / total - yc);
             let b = px(chroma_blur, i);
             let yb = luma(b);
-            let guard = (-((yb - yc) / 0.08 * run.threshold_scale).powi(2)).exp();
+            let guard = (-((yb - yc) / 0.08).powi(2)).exp();
             let k = col * guard;
             for ch in 0..3 {
                 let chroma = c[ch] - yc;

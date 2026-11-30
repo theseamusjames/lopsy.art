@@ -51,9 +51,46 @@ uniforms! {
         pub luminance: f32,
         pub color: f32,
         pub range_sigma: f32,
-        pub guard_scale: f32,
         pub keep_negative: i32,
         pub chroma_grid: [f32; 4],
+    }
+}
+
+uniforms! {
+    /// `develop/denoise_guide.wgsl`
+    pub struct DenoiseGuideParams {
+        pub luma: [f32; 3],
+    }
+}
+
+uniforms! {
+    /// `develop/denoise_first_level.wgsl` and `develop/denoise_level.wgsl`
+    /// (`include/denoise_level.wgsl`)
+    pub struct DenoiseLevelParams {
+        pub step: i32,
+        pub camera_from_ycc: Mat3,
+        pub noise_a: [f32; 3],
+        pub noise_b: [f32; 3],
+        pub luma_variance: [f32; 3],
+        pub chroma_variance: [f32; 3],
+        pub luma_factor: f32,
+        pub guard_factor: f32,
+        pub chroma_factor: f32,
+        pub removal: f32,
+        pub floor: f32,
+        pub luma: [f32; 3],
+    }
+}
+
+uniforms! {
+    /// `develop/denoise_finish.wgsl`
+    pub struct DenoiseFinishParams {
+        pub luma: [f32; 3],
+        pub mix: f32,
+        pub follow_floor: f32,
+        pub follow_min: f32,
+        pub follow_max: f32,
+        pub follow_epsilon: f32,
     }
 }
 

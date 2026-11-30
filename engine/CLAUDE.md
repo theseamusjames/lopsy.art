@@ -57,6 +57,10 @@ engine/
       mask/           # Composed masks: components combined in order, brightness and colour ranges
                       # on the photo before any edit; strokes.rs: brush coverage, of use to any tool
       detail.rs       # Noise reduction, sharpening, and local contrast and haze on encoded values
+      denoise.rs      # The working space's noise reduction: an edge-avoiding à-trous filter on luminance
+                      # and chroma, scaled by the photo's noise (noise_profile) through its camera matrix
+      noise_profile.rs # A RAW file's sensor noise measured from its own samples (variance a·x + b per
+                      # colour, into the develop defaults' `noise`), and how each demosaic spreads it
       linear_detail.rs # Large and small details on log luminance, haze on scene data
       tile.rs         # A document as one rectangle of a larger picture: regions, the whole's blur grid
       lens.rs         # The lens pass's model and reference: warp, fall-off, gain map, radial curves, manual sliders,
@@ -160,6 +164,9 @@ gpu/shaders/
     lens.wgsl             # Lens: the photo's layer resampled through straighten, perspective and the lens model,
                           # fall-off and gain map as a gain, prefiltered where perspective reduces (not a stage)
     noise_reduce.wgsl, local_contrast.wgsl, detail_sharpen.wgsl, blur_axis.wgsl
+    denoise_guide.wgsl, denoise_first_level.wgsl, denoise_level.wgsl, denoise_finish.wgsl
+                          # Noise reduction with the working space (2n): the guide, the à-trous levels
+                          # (both through include/denoise_level.wgsl) and the finish
     luminance_stats.wgsl  # What the linear local contrast and haze blur: log-luminance moments, the veil
     local_contrast_log.wgsl # Large and small details on rendered linear data (working space on)
     haze.wgsl             # Haze on scene data, before the tone pass (working space on)
@@ -191,8 +198,8 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   colour, grading and curves on rendered data in the look pass
   (`lopsy_core::scene_tone`, `lopsy_core::look`, set with `setDevelop…`);
   Lopsy's image adjustments, the old colour by hue and the old areas pass
-  do not run at all then. Noise reduction (today's algorithm, inside a
-  display encoding that keeps values above 1 and below 0) and haze run on
+  do not run at all then. Noise reduction (`lopsy_core::denoise`, on the
+  linear data as it is, scaled by the photo's own noise) and haze run on
   scene data before the tone pass (`compositor::scene_stages`), and large
   and small details on rendered data after it (`lopsy_core::linear_detail`;
   `setImageDetail` and `setImageLocalContrast` drive them). The stages that
@@ -203,7 +210,7 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   (histogram, pixel readout) read the output rendered for sRGB, never the
   screen's space.
 - Every stage has a CPU reference in `lopsy-core` (`raf::develop`,
-  `detail`, `linear_detail`, `color_mixer`, `areas`, `mask`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
+  `detail`, `denoise`, `linear_detail`, `color_mixer`, `areas`, `mask`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
   `output`). Change a shader and its
   reference together; the tests compare them.
 - **Camera colour.** The RAW step takes a white-balance gain (`wbRatio`)
