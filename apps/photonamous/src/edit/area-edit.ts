@@ -4,7 +4,7 @@
  * recipe's source-normalized geometry (engine/areas.ts).
  */
 
-import { DEFAULT_RECIPE, areaEffectPaths, findComponent, recipeToPaths, type Area, type ComponentKind, type MaskComponent } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, areaEffectPaths, findComponent, recipeToPaths, type Area, type ComponentKind, type MaskComponent, type MaskOp } from '@lopsy/photos-core/library/recipe';
 import type { DocEllipse, Point } from '../engine/areas';
 
 export type LinearHandle = 'move' | 'start' | 'end';
@@ -75,11 +75,69 @@ export const COMPONENT_KIND_LABELS: Readonly<Record<ComponentKind, string>> = {
   color: 'Color',
 };
 
-/** What a mask is made of, in words: its one component's kind ('Linear', 'Radial'), else 'Combined', or 'Empty' for none. */
+/** The longest the kind line beside Invert may be before it gives the count instead. */
+const KIND_LINE_LENGTH = 28;
+
+/**
+ * What a mask is made of, in words: its components' kinds in order
+ * ('Radial', 'Radial, Brush'), the count when that would not fit on the
+ * line ('4 components'), or 'Empty' for none.
+ */
 export function maskKindLabel(area: Area): string {
-  const [first] = area.components;
-  if (!first) return 'Empty';
-  return area.components.length === 1 ? COMPONENT_KIND_LABELS[first.kind] : 'Combined';
+  if (area.components.length === 0) return 'Empty';
+  const kinds = area.components.map((c) => COMPONENT_KIND_LABELS[c.kind]).join(', ');
+  return kinds.length <= KIND_LINE_LENGTH ? kinds : `${area.components.length} components`;
+}
+
+/** A component's kind as the list of a mask's components and Add to mask name it. */
+export const COMPONENT_NAMES: Readonly<Record<ComponentKind, string>> = {
+  linear: 'Linear',
+  radial: 'Radial',
+  brush: 'Brush',
+  brightness: 'Brightness range',
+  color: 'Color range',
+};
+
+/** Each component's name, in the mask's order: its kind, numbered from the second of a kind on ('Brush', 'Brush 2'), so each can be told apart by name. */
+export function componentNames(area: Area): string[] {
+  const seen = new Map<ComponentKind, number>();
+  return area.components.map((c) => {
+    const n = (seen.get(c.kind) ?? 0) + 1;
+    seen.set(c.kind, n);
+    return n === 1 ? COMPONENT_NAMES[c.kind] : `${COMPONENT_NAMES[c.kind]} ${n}`;
+  });
+}
+
+/** How a component combines with the ones before it, as its menu says it. */
+export const OP_LABELS: Readonly<Record<MaskOp, string>> = { add: 'Add', subtract: 'Subtract', intersect: 'Intersect' };
+
+const OP_VERBS: Readonly<Record<MaskOp, string>> = { add: 'adds', subtract: 'subtracts', intersect: 'intersects' };
+
+/** The history step that adds a mask of the kind: "Add brush mask", "Add brightness range mask". */
+export function addMaskLabel(kind: ComponentKind): string {
+  return `Add ${COMPONENT_NAMES[kind].toLowerCase()} mask`;
+}
+
+/** The history step that adds a component: "Mask 1: add brush". */
+export function addComponentLabel(mask: string, kind: ComponentKind): string {
+  return `${mask}: add ${COMPONENT_NAMES[kind].toLowerCase()}`;
+}
+
+/** The history step that changes how a component combines: "Mask 1: brush 2 subtracts". */
+export function opStepLabel(mask: string, name: string, op: MaskOp): string {
+  return `${mask}: ${name.toLowerCase()} ${OP_VERBS[op]}`;
+}
+
+/** The history step that removes a component: "Mask 1: remove brush". */
+export function removeComponentLabel(mask: string, name: string): string {
+  return `${mask}: remove ${name.toLowerCase()}`;
+}
+
+/** The component that is selected once `componentId` is removed: the next one, else the one before; null when it was the only one. */
+export function neighbourComponent(area: Area, componentId: string): string | null {
+  const at = area.components.findIndex((c) => c.id === componentId);
+  if (at < 0) return null;
+  return (area.components[at + 1] ?? area.components[at - 1])?.id ?? null;
 }
 
 /** The component of an open mask whose tool is on the photo: the one chosen, else (none chosen, or gone) its last. */

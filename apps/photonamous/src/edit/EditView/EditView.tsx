@@ -7,6 +7,7 @@ import {
   DEFAULT_COPY_GROUPS,
   RECIPE_GROUPS,
   addArea,
+  addComponent,
   componentPath,
   duplicateArea,
   liveAreas,
@@ -71,9 +72,9 @@ import { Drawer } from '@lopsy/ui/Drawer';
 import { isMobileNow, useIsMobile, useIsMobileLandscape } from '../../app/mobile';
 import { span } from '../../components/Preview/preview-zoom';
 import { AreaHandles } from '../AreaHandles/AreaHandles';
-import { COMPONENT_KIND_LABELS, areaLabel, selectedComponentOf } from '../area-edit';
+import { addComponentLabel, addMaskLabel, areaLabel, selectedComponentOf } from '../area-edit';
 import { isShapeComponent } from '../area-shape';
-import { newId } from '@lopsy/photos-core/library/ids';
+import { newId, newShortId } from '@lopsy/photos-core/library/ids';
 import { LevelTool } from '../LevelTool/LevelTool';
 import { SplitView } from '../SplitView/SplitView';
 import { FULL_RECT, levelAngle, recipeCrop, toFramed, type Rect } from '../../engine/crop';
@@ -741,11 +742,21 @@ export function EditView({
     const id = newId();
     const added = addArea(savedRecipe, kind, id);
     if (!added) return;
-    commit(added.values, `Add ${COMPONENT_KIND_LABELS[kind].toLowerCase()} mask`);
+    commit(added.values, addMaskLabel(kind));
     setSelectedAreaId(id);
     setChosenComponent({ areaId: id, componentId: BASE_COMPONENT });
     if (kind === 'brightness' || kind === 'color') rangePicker.startFor(id, BASE_COMPONENT);
     setAreaFocus({ id });
+  };
+
+  // A new component of the open mask is selected, and a range's picker turned on.
+  const handleAddComponent = (areaId: string, kind: AreaKind) => {
+    const added = addComponent(savedRecipe, areaId, kind, newShortId(), 'add');
+    if (!added) return;
+    commit(added.values, addComponentLabel(labelOfArea(areaId), kind));
+    setChosenComponent({ areaId, componentId: added.id });
+    if (kind === 'brightness' || kind === 'color') rangePicker.startFor(areaId, added.id);
+    flashMask();
   };
 
   const handleDuplicateArea = (sourceId: string) => {
@@ -1247,6 +1258,12 @@ export function EditView({
           }}
           onRangeCommit={(id, componentId, range, label) => {
             commit({ [`${componentPath(id, componentId)}range`]: { ...range } }, label);
+            flashMask();
+          }}
+          onSelectComponent={(areaId, componentId) => setChosenComponent({ areaId, componentId })}
+          onAddComponent={handleAddComponent}
+          onComponentsChange={(changes, label) => {
+            commit(changes, label);
             flashMask();
           }}
         />

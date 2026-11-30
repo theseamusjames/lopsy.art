@@ -1,6 +1,22 @@
 import { expect, test, type Page } from './test';
-import { imageStats, openHarness, waitForPreview, waitForReady } from './harness';
+import { harnessSteps as steps, imageStats, waitForPreview, waitForReady } from './harness';
 import { maskPanel, newMask, setMaskValue } from './masks';
+import {
+  NONE,
+  clickPhoto,
+  coloursAt as coloursAtPoints,
+  coveredAt,
+  expectNoRedAt,
+  isRed,
+  luma,
+  openPictures,
+  photoBox,
+  strengthsAt,
+  toggleShowMask,
+  type PhotoBox,
+  type PhotoPoint,
+  type Rgb,
+} from './mask-probe';
 
 /**
  * The test picture, drawn in the page and opened as a PNG, so every region
@@ -12,173 +28,35 @@ const DARK = '#484848';
 const ORANGE = '#d06020';
 const BLUE = '#2f5fd0';
 
-/** A point on the photo as fractions of its width and height, as it is shown. */
-interface PhotoPoint {
-  readonly x: number;
-  readonly y: number;
-}
-
 const AT_BRIGHT = { x: 0.5, y: 0.2 };
 const AT_DARK = { x: 0.5, y: 0.5 };
 const AT_ORANGE = { x: 0.25, y: 0.8 };
 const AT_BLUE = { x: 0.75, y: 0.8 };
 const REGIONS = [AT_BRIGHT, AT_DARK, AT_ORANGE, AT_BLUE];
 
-interface Rgb {
-  readonly r: number;
-  readonly g: number;
-  readonly b: number;
-}
-
-/** Where the photo is in the canvas, in CSS pixels from the canvas's top-left. */
-interface PhotoBox {
-  readonly left: number;
-  readonly top: number;
-  readonly width: number;
-  readonly height: number;
-}
-
 async function openPicture(page: Page): Promise<void> {
-  await openHarness(page);
-  await page.evaluate(
-    async ({ bright, dark, orange, blue }) => {
-      const canvas = new OffscreenCanvas(480, 360);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('no 2d context');
-      ctx.fillStyle = bright;
-      ctx.fillRect(0, 0, 480, 144);
-      ctx.fillStyle = dark;
-      ctx.fillRect(0, 144, 480, 72);
-      ctx.fillStyle = orange;
-      ctx.fillRect(0, 216, 240, 144);
-      ctx.fillStyle = blue;
-      ctx.fillRect(240, 216, 240, 144);
-      const blob = await canvas.convertToBlob({ type: 'image/png' });
-      const transfer = new DataTransfer();
-      transfer.items.add(new File([blob], 'ranges.png', { type: 'image/png' }));
-      const input = document.querySelector<HTMLInputElement>('[data-testid="harness-file"]');
-      if (!input) throw new Error('no file input');
-      input.files = transfer.files;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    },
-    { bright: BRIGHT, dark: DARK, orange: ORANGE, blue: BLUE },
-  );
+  await openPictures(page, [
+    { color: BRIGHT, x: 0, y: 0, width: 1, height: 0.4 },
+    { color: DARK, x: 0, y: 0.4, width: 1, height: 0.2 },
+    { color: ORANGE, x: 0, y: 0.6, width: 0.5, height: 0.4 },
+    { color: BLUE, x: 0.5, y: 0.6, width: 0.5, height: 0.4 },
+  ]);
   await waitForReady(page);
   await waitForPreview(page, 0);
 }
 
-/** The canvas as shown, decoded by the browser: each point's colour (the mean of a 5 × 5 patch), and the photo's box when none is given. */
-async function probe(page: Page, points: readonly PhotoPoint[], known?: PhotoBox): Promise<{ box: PhotoBox; colours: Rgb[] }> {
-  const canvas = page.getByTestId('edit-canvas');
-  const png = await canvas.screenshot();
-  const cssWidth = (await canvas.boundingBox())?.width ?? 1;
-  return page.evaluate(
-    async ({ base64, points, cssWidth, known }) => {
-      const blob = new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'image/png' });
-      const bitmap = await createImageBitmap(blob);
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('no 2d context');
-      ctx.drawImage(bitmap, 0, 0);
-      const { width, height } = bitmap;
-      const data = ctx.getImageData(0, 0, width, height).data;
-      const at = (x: number, y: number) => 4 * (y * width + x);
-      const scale = width / cssWidth;
-      let box = known;
-      if (!box) {
-        // The stage, inside the focus ring at its edge.
-        const corner = at(8, 8);
-        const bg = [data[corner] ?? 0, data[corner + 1] ?? 0, data[corner + 2] ?? 0];
-        const isPhoto = (x: number, y: number) => {
-          const i = at(x, y);
-          return [0, 1, 2].some((k) => Math.abs((data[i + k] ?? 0) - (bg[k] ?? 0)) > 16);
-        };
-        const rows: number[] = [];
-        for (let y = 4; y < height - 4; y++) {
-          let n = 0;
-          for (let x = 4; x < width - 4; x += 2) if (isPhoto(x, y)) n++;
-          if (n > width / 8) rows.push(y);
-        }
-        const cols: number[] = [];
-        for (let x = 4; x < width - 4; x++) {
-          let n = 0;
-          for (let y = 4; y < height - 4; y += 2) if (isPhoto(x, y)) n++;
-          if (n > height / 8) cols.push(x);
-        }
-        if (rows.length === 0 || cols.length === 0) throw new Error('no photo on the canvas');
-        const left = cols[0] ?? 0;
-        const top = rows[0] ?? 0;
-        box = { left: left / scale, top: top / scale, width: ((cols.at(-1) ?? 0) - left + 1) / scale, height: ((rows.at(-1) ?? 0) - top + 1) / scale };
-      }
-      const b = box;
-      const colours = points.map((p) => {
-        const cx = Math.round((b.left + p.x * b.width) * scale);
-        const cy = Math.round((b.top + p.y * b.height) * scale);
-        const sum = [0, 0, 0];
-        for (let dy = -2; dy <= 2; dy++) {
-          for (let dx = -2; dx <= 2; dx++) {
-            const i = at(Math.min(width - 1, Math.max(0, cx + dx)), Math.min(height - 1, Math.max(0, cy + dy)));
-            for (let k = 0; k < 3; k++) sum[k] = (sum[k] ?? 0) + (data[i + k] ?? 0);
-          }
-        }
-        return { r: (sum[0] ?? 0) / 25, g: (sum[1] ?? 0) / 25, b: (sum[2] ?? 0) / 25 };
-      });
-      return { box: b, colours };
-    },
-    { base64: png.toString('base64'), points, cssWidth, known },
-  );
-}
-
-const NONE: Rgb = { r: 0, g: 0, b: 0 };
-const luma = (c: Rgb) => (c.r + c.g + c.b) / 3;
-/** The mask's red over the photo: the red channel well above green and blue (the orange patch's own red is not this far above its blue). */
-const isRed = (c: Rgb) => c.r - c.g > 60 && c.r - c.b > 60 && c.g < 150;
-
-/**
- * Where the photo is, found while nothing is drawn over it: the picker's
- * hint over the canvas would be taken for photo. The pointer leaves the
- * photo first, so the pixel readout is not over it either.
- */
-async function photoBox(page: Page): Promise<PhotoBox> {
-  await page.mouse.move(2, 2);
-  return (await probe(page, [])).box;
-}
-
 async function coloursAt(page: Page, box: PhotoBox, points: readonly PhotoPoint[] = REGIONS): Promise<Rgb[]> {
-  await page.mouse.move(2, 2);
-  return (await probe(page, points, box)).colours;
+  return coloursAtPoints(page, box, points);
 }
 
-/**
- * How strongly the mask's red lies over each region, 0..1, against the
- * photo's own colours there (`plain`, read with no red over it): the
- * overlay takes the photo halfway to (255, 25, 25) where the mask is 1, so
- * the fall of green and blue under it, over their distance from 25, is
- * half the mask. For a photo the edit has not changed since `plain`.
- * The pointer leaves the photo first, unless it is dragging something.
- */
+/** How strongly the mask's red lies over each of the four regions, 0..1 (mask-probe.ts `strengthsAt`). */
 async function strengths(page: Page, box: PhotoBox, plain: readonly Rgb[], options: { readonly isPointerKept?: boolean } = {}): Promise<number[]> {
-  const now = options.isPointerKept ? (await probe(page, REGIONS, box)).colours : await coloursAt(page, box);
-  return now.map((c, i) => {
-    const p = plain[i] ?? NONE;
-    const strength = (p.g + p.b - (c.g + c.b)) / (p.g + p.b - 51) / 0.5;
-    return Math.round(Math.min(1.2, Math.max(-0.2, strength)) * 100) / 100;
-  });
+  return strengthsAt(page, box, REGIONS, plain, options);
 }
 
 /** Which of the four regions the mask covers (more than half). */
 async function coveredRegions(page: Page, box: PhotoBox, plain: readonly Rgb[]): Promise<boolean[]> {
-  return (await strengths(page, box, plain)).map((m) => m > 0.5);
-}
-
-async function clickPhoto(page: Page, box: PhotoBox, p: PhotoPoint): Promise<void> {
-  const canvas = await page.getByTestId('edit-canvas').boundingBox();
-  if (!canvas) throw new Error('no canvas');
-  await page.mouse.click(canvas.x + box.left + p.x * box.width, canvas.y + box.top + p.y * box.height);
-}
-
-async function steps(page: Page): Promise<string[]> {
-  return page.evaluate(() => [...(window.__photosHarness?.steps ?? [])]);
+  return coveredAt(page, box, REGIONS, plain);
 }
 
 /** Each live mask's first component's range, as the recipe the harness holds has it. */
@@ -197,17 +75,6 @@ async function setRangeValue(page: Page, kind: 'brightness' | 'color', label: st
   const box = rangeGroup(page, kind).getByLabel(`${label} value`, { exact: true });
   await box.fill(value);
   await box.press('Enter');
-}
-
-/** Show mask (O), from the photo. */
-async function toggleShowMask(page: Page): Promise<void> {
-  await page.getByRole('group', { name: 'Photo' }).focus();
-  await page.keyboard.press('o');
-}
-
-/** Waits until the red that shows for a moment after a change of shape has gone. */
-async function expectNoRedAt(page: Page, box: PhotoBox, at: PhotoPoint): Promise<void> {
-  await expect.poll(async () => isRed((await coloursAt(page, box, [at]))[0] ?? NONE), { timeout: 15_000 }).toBe(false);
 }
 
 /** The picture open, its box and plain colours known, the Mask panel open and a range mask of `kind` added. */
@@ -254,12 +121,12 @@ test.describe('Range masks', () => {
     await expect(page.getByTestId('range-picker')).toHaveCount(0);
     await expect(pick).toHaveAttribute('aria-pressed', 'false');
     await expect(page.getByTestId('edit-view')).toBeVisible();
-    expect(await steps(page)).toEqual(['Add brightness mask']);
+    expect(await steps(page)).toEqual(['Add brightness range mask']);
 
     await pick.click();
     await expect(page.getByTestId('range-picker')).toBeVisible();
     await clickPhoto(page, box, AT_BRIGHT);
-    await expect.poll(() => steps(page)).toEqual(['Add brightness mask', 'Mask 1: pick brightness']);
+    await expect.poll(() => steps(page)).toEqual(['Add brightness range mask', 'Mask 1: pick brightness']);
     await expect(page.getByTestId('range-picker')).toHaveCount(0);
     // The red shows for a moment after the pick, over the bright band.
     await expect.poll(async () => isRed((await coloursAt(page, box, [AT_BRIGHT]))[0] ?? NONE), { timeout: 5_000 }).toBe(true);
@@ -283,7 +150,7 @@ test.describe('Range masks', () => {
     const plainBottom = await imageStats(page, { kind: 'export', index: count, half: 'bottom' });
 
     await clickPhoto(page, box, AT_BRIGHT);
-    await expect.poll(() => steps(page)).toEqual(['Add brightness mask', 'Mask 1: pick brightness']);
+    await expect.poll(() => steps(page)).toEqual(['Add brightness range mask', 'Mask 1: pick brightness']);
     await setMaskValue(page, 'Mask 1', 'Exposure', '-2');
     await expectNoRedAt(page, box, AT_BRIGHT);
     await expect.poll(async () => luma((await coloursAt(page, box))[0] ?? NONE), { timeout: 15_000 }).toBeLessThan(luma(plain[0] ?? NONE) - 60);
@@ -302,7 +169,7 @@ test.describe('Range masks', () => {
   test('From, To and Softness change what is covered, and a slider drag is one history step', async ({ page }) => {
     const { box, plain } = await openWithRange(page, 'Brightness range');
     await clickPhoto(page, box, AT_BRIGHT);
-    await expect.poll(() => steps(page)).toEqual(['Add brightness mask', 'Mask 1: pick brightness']);
+    await expect.poll(() => steps(page)).toEqual(['Add brightness range mask', 'Mask 1: pick brightness']);
     await toggleShowMask(page);
     await expect.poll(() => coveredRegions(page, box, plain)).toEqual([true, false, false, false]);
 
@@ -349,7 +216,7 @@ test.describe('Range masks', () => {
     const { box, plain } = await openWithRange(page, 'Color range');
     await expect(rangeGroup(page, 'color').getByRole('button', { name: 'Pick from photo' })).toHaveAttribute('aria-pressed', 'true');
     await clickPhoto(page, box, AT_ORANGE);
-    await expect.poll(() => steps(page)).toEqual(['Add color mask', 'Mask 1: pick color']);
+    await expect.poll(() => steps(page)).toEqual(['Add color range mask', 'Mask 1: pick color']);
     await expect.poll(async () => (await rangesOf(page))[0]?.chroma).toBeGreaterThan(25);
     const [orange] = await rangesOf(page);
     // An orange: its hue between red and yellow, strongly coloured; Range and Softness as they were.
@@ -369,7 +236,7 @@ test.describe('Range masks', () => {
     // Picked again on the blue: the blue patch, not the orange.
     await rangeGroup(page, 'color').getByRole('button', { name: 'Pick from photo' }).click();
     await clickPhoto(page, box, AT_BLUE);
-    await expect.poll(() => steps(page)).toEqual(['Add color mask', 'Mask 1: pick color', 'Mask 1: pick color']);
+    await expect.poll(() => steps(page)).toEqual(['Add color range mask', 'Mask 1: pick color', 'Mask 1: pick color']);
     await expect.poll(async () => (await rangesOf(page))[0]?.hue).toBeGreaterThan(240);
     expect((await rangesOf(page))[0]?.hue).toBeLessThan(290);
     await expect.poll(() => coveredRegions(page, box, plain)).toEqual([false, false, false, true]);
@@ -379,7 +246,7 @@ test.describe('Range masks', () => {
     const { box, plain } = await openWithRange(page, 'Color range');
     const [initial] = await rangesOf(page);
     await clickPhoto(page, box, AT_ORANGE);
-    await expect.poll(() => steps(page)).toEqual(['Add color mask', 'Mask 1: pick color']);
+    await expect.poll(() => steps(page)).toEqual(['Add color range mask', 'Mask 1: pick color']);
     await expect.poll(async () => (await rangesOf(page))[0]).not.toEqual(initial);
     const [picked] = await rangesOf(page);
     expect(picked).not.toEqual(initial);
@@ -399,7 +266,7 @@ test.describe('Range masks', () => {
   test("the mask does not move when the photo's Exposure, Temperature and Contrast change", async ({ page }) => {
     const { box, plain } = await openWithRange(page, 'Brightness range');
     await clickPhoto(page, box, AT_BRIGHT);
-    await expect.poll(() => steps(page)).toEqual(['Add brightness mask', 'Mask 1: pick brightness']);
+    await expect.poll(() => steps(page)).toEqual(['Add brightness range mask', 'Mask 1: pick brightness']);
     await expectNoRedAt(page, box, AT_BRIGHT);
     // A point inside each region and on each edge between them, where a moved range would show first.
     const points = [...REGIONS, { x: 0.5, y: 0.39 }, { x: 0.5, y: 0.41 }, { x: 0.2, y: 0.05 }, { x: 0.9, y: 0.35 }];
@@ -429,7 +296,7 @@ test.describe('Range masks', () => {
   test('Invert, Amount, the eye and Duplicate work for a range mask', async ({ page }) => {
     const { box, plain } = await openWithRange(page, 'Brightness range');
     await clickPhoto(page, box, AT_BRIGHT);
-    await expect.poll(() => steps(page)).toEqual(['Add brightness mask', 'Mask 1: pick brightness']);
+    await expect.poll(() => steps(page)).toEqual(['Add brightness range mask', 'Mask 1: pick brightness']);
     await setMaskValue(page, 'Mask 1', 'Exposure', '-2');
     await expectNoRedAt(page, box, AT_BRIGHT);
     const isDarkened = async () => (await coloursAt(page, box)).map((c, i) => luma(c) < luma(plain[i] ?? NONE) - 12);
@@ -468,7 +335,7 @@ test.describe('Range masks', () => {
   test('after Rotate the covered part is the same part of the photo', async ({ page }) => {
     const { box, plain } = await openWithRange(page, 'Brightness range');
     await clickPhoto(page, box, AT_BRIGHT);
-    await expect.poll(() => steps(page)).toEqual(['Add brightness mask', 'Mask 1: pick brightness']);
+    await expect.poll(() => steps(page)).toEqual(['Add brightness range mask', 'Mask 1: pick brightness']);
     await setMaskValue(page, 'Mask 1', 'Exposure', '-2');
     await expectNoRedAt(page, box, AT_BRIGHT);
 

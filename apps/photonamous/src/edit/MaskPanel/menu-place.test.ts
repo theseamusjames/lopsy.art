@@ -15,4 +15,10 @@ describe('placeMenu', () => {
     expect(place.top).toBe(88);
     expect(place.maxHeight).toBe(204);
   });
+
+  it('keeps the menu inside the window on the right: from further left when the button is near the edge', () => {
+    expect(placeMenu({ left: 1142, top: 320, bottom: 344 }, 800, 200, 1280).left).toBe(1280 - 8 - 300);
+    expect(placeMenu({ left: 900, top: 320, bottom: 344 }, 800, 200, 1280).left).toBe(900);
+    expect(placeMenu({ left: 300, top: 320, bottom: 344 }, 800, 200, 250).left).toBe(8);
+  });
 });

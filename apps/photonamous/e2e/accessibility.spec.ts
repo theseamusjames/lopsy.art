@@ -348,6 +348,18 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
   await page.keyboard.press('Escape');
 
+  await step(page, 'edit view, masks, a combined mask open with its list of components', async () => {
+    await edit.getByRole('button', { name: 'Add to mask', exact: true }).click();
+    await page.getByRole('menu', { name: 'Add to mask' }).getByRole('menuitem', { name: /^Brush/ }).click();
+    await expect(edit.getByRole('list', { name: 'Mask 4 components', exact: true }).getByRole('listitem')).toHaveCount(2);
+  });
+
+  await step(page, 'edit view, masks, how a component combines, its menu open', async () => {
+    await edit.getByRole('button', { name: 'How Brush combines: Add', exact: true }).click();
+    await expect(page.getByRole('menu', { name: 'How Brush combines' })).toBeVisible();
+  });
+  await page.keyboard.press('Escape');
+
   await step(page, 'edit view, split before and after', async () => {
     await edit.getByRole('button', { name: 'Split' }).click();
   });

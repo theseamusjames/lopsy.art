@@ -216,6 +216,35 @@ function difference(a: Decoded, b: Decoded, plan: Plan | null): Difference {
 
 // ---- the edits -------------------------------------------------------------
 
+/**
+ * A mask made of components, which the engine builds into a texture: two
+ * brush strokes across the whole photo (so across every tile's edge) and an
+ * erase dot where they cross, kept to the middle brightnesses, less a
+ * gradient. Points are 20000 to the source's width and height (STROKE_UNIT).
+ */
+const COMPOSED_AREA = {
+  id: 'area-c',
+  invert: false,
+  amount: 100,
+  name: 'Composed',
+  components: [
+    {
+      id: 'base',
+      op: 'add',
+      kind: 'brush',
+      strokes: [
+        { id: 's1', p: [1000, 9000, 10000, 10500, 19000, 9500], s: 0.05, f: 40, w: 100, e: false },
+        { id: 's2', p: [10500, 1000, 9500, 19000], s: 0.04, f: 60, w: 80, e: false },
+        { id: 's3', p: [10000, 10000], s: 0.02, f: 50, w: 100, e: true },
+      ],
+    },
+    { id: 'p1', op: 'intersect', kind: 'brightness', range: { lo: 25, hi: 85, soft: 15 } },
+    { id: 'p2', op: 'subtract', kind: 'linear', geometry: { x0: 0.75, y0: 0.2, x1: 0.95, y1: 0.4 } },
+  ],
+  adjustments: { exposure: -0.6, contrast: 0, highlights: 0, shadows: 0, temperature: 20, tint: 0, saturation: -30, localContrast: 0 },
+  effects: {},
+};
+
 /** Every neighbourhood stage, the areas (one with layer effects of its own), Finish and a crop. */
 const EVERYTHING: RecipePatch = {
   tone: { exposure: 0.3, contrast: 20, highlights: -30, shadows: 25, whites: 10, blacks: -5 },
@@ -226,6 +255,7 @@ const EVERYTHING: RecipePatch = {
   finish: { vignette: 30, vignetteSize: 50, vignetteRoundness: 10, vignetteFeather: 50, grain: { amount: 25, size: 25, roughness: 50 } },
   framing: { crop: { x: 0.05, y: 0.04, width: 0.9, height: 0.92 } },
   areas: {
+    'area-c': COMPOSED_AREA,
     'area-a': {
       id: 'area-a',
       invert: false,
@@ -254,6 +284,7 @@ const PER_PIXEL: RecipePatch = {
   finish: { vignette: 40, vignetteSize: 50, vignetteRoundness: 0, vignetteFeather: 50, grain: { amount: 30, size: 25, roughness: 50 } },
   framing: { crop: { x: 0.02, y: 0.03, width: 0.95, height: 0.94 } },
   areas: {
+    'area-c': COMPOSED_AREA,
     'area-a': {
       id: 'area-a',
       invert: true,
@@ -266,8 +297,9 @@ const PER_PIXEL: RecipePatch = {
   },
 };
 
-/** A small neighbourhood (noise reduction and sharpening), with Rotate and Flip. */
+/** A small neighbourhood (noise reduction and sharpening) and the composed mask, with Rotate and Flip. */
 const TURNED_QUARTER: RecipePatch = {
+  areas: { 'area-c': COMPOSED_AREA },
   noise: { luminance: 30, color: 20, detail: 50 },
   sharpness: { amount: 50, radius: 1, edges: 0 },
   finish: { vignette: 25, vignetteSize: 50, vignetteRoundness: 0, vignetteFeather: 50, grain: { amount: 0, size: 25, roughness: 50 } },
@@ -275,6 +307,7 @@ const TURNED_QUARTER: RecipePatch = {
 };
 
 const STRAIGHTENED: RecipePatch = {
+  areas: { 'area-c': COMPOSED_AREA },
   noise: { luminance: 30, color: 20, detail: 50 },
   sharpness: { amount: 50, radius: 1, edges: 0 },
   framing: { angle: 7 },

@@ -4,21 +4,39 @@ import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu, MenuItem } from '@lopsy/ui/Menu';
 import {
   MAX_AREAS,
+  MAX_BRUSHES,
+  MAX_COMPONENTS,
   clearStrokesValues,
+  componentPath,
   liveAreas,
+  removeComponent,
   type Area,
   type AreaKind,
   type BrightnessRange,
   type ColorRange,
+  type ComponentKind,
   type LinearGeometry,
   type MaskComponent,
+  type MaskOp,
   type RadialGeometry,
   type Recipe,
 } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import type { AreaFrame } from '../../engine/areas';
-import { AREA_SLIDERS, areaLabel, isAreaInUse, maskKindLabel, selectedComponentOf } from '../area-edit';
-import { formatShape, parseShape, shapeComponentOf, shapeControls, shapeValue, withShapeValue, type AreaShapeControl, type DocSize, type ShapeComponent, type ShapeUnit } from '../area-shape';
+import {
+  AREA_SLIDERS,
+  COMPONENT_NAMES,
+  OP_LABELS,
+  areaLabel,
+  componentNames,
+  isAreaInUse,
+  maskKindLabel,
+  neighbourComponent,
+  opStepLabel,
+  removeComponentLabel,
+  selectedComponentOf,
+} from '../area-edit';
+import { formatShape, isShapeComponent, parseShape, shapeControls, shapeValue, withShapeValue, type AreaShapeControl, type DocSize, type ShapeComponent, type ShapeUnit } from '../area-shape';
 import { areaEffectResetChanges, areaExtras, defaultAt, numberAt, rangeOf, type AreaExtraDef, type ControlDef } from '../edit-controls';
 import { CurvesControls } from '../CurvesControls/CurvesControls';
 import { EditSection } from '../EditSection/EditSection';
@@ -83,6 +101,12 @@ export interface MaskPanelProps {
   readonly onRangeChange?: (areaId: string, componentId: string, range: BrightnessRange | ColorRange) => void;
   /** Once, when it is let go. */
   readonly onRangeCommit?: (areaId: string, componentId: string, range: BrightnessRange | ColorRange, label: string) => void;
+  /** A component of the open mask chosen in its list: its tool goes on the photo and its controls show. */
+  readonly onSelectComponent?: (areaId: string, componentId: string) => void;
+  /** Add to mask: a new component of the kind, combined by Add, as one step. */
+  readonly onAddComponent?: (areaId: string, kind: ComponentKind) => void;
+  /** Values that change what the mask is made of (how a component combines, a component removed), as one step. */
+  readonly onComponentsChange?: (changes: Record<string, Json>, label: string) => void;
 }
 
 /** Where focus goes once the panel has rendered again. */
@@ -90,7 +114,8 @@ type FocusTarget =
   | { readonly kind: 'area'; readonly id: string }
   | { readonly kind: 'new' }
   | { readonly kind: 'extra'; readonly id: string; readonly key: string }
-  | { readonly kind: 'addAdjustment'; readonly id: string };
+  | { readonly kind: 'addAdjustment'; readonly id: string }
+  | { readonly kind: 'component'; readonly id: string; readonly componentId: string | null };
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -111,8 +136,35 @@ interface MenuChoice {
   readonly label: string;
   readonly detail?: string;
   readonly icon?: ReactNode;
+  readonly isDisabled?: boolean;
   readonly onSelect: () => void;
 }
+
+/** Each kind's icon, in the menus and the list of a mask's components. */
+const KIND_ICONS: Readonly<Record<ComponentKind, (size: number) => ReactNode>> = {
+  linear: (size) => <Rows2 size={size} aria-hidden />,
+  radial: (size) => <Circle size={size} aria-hidden />,
+  brush: (size) => <Brush size={size} aria-hidden />,
+  brightness: (size) => <SunMedium size={size} aria-hidden />,
+  color: (size) => <Palette size={size} aria-hidden />,
+};
+
+/** Each kind in the menus: what it is, and its shortcut in New mask. */
+const KIND_DETAILS: Readonly<Record<ComponentKind, { readonly detail: string; readonly shortcut?: string }>> = {
+  linear: { detail: 'A gradient across the photo', shortcut: 'M' },
+  radial: { detail: 'An ellipse', shortcut: 'Shift+M' },
+  brush: { detail: 'Paint it on the photo', shortcut: 'B' },
+  brightness: { detail: 'Everything as bright as what you click' },
+  color: { detail: 'Everything the color of what you click' },
+};
+
+const KINDS: readonly ComponentKind[] = ['linear', 'radial', 'brush', 'brightness', 'color'];
+const OPS: readonly MaskOp[] = ['add', 'subtract', 'intersect'];
+const OP_DETAILS: Readonly<Record<MaskOp, string>> = {
+  add: 'Adds its part to the mask',
+  subtract: 'Takes its part away from the mask',
+  intersect: 'Keeps only where the mask and it meet',
+};
 
 interface MenuButtonProps {
   /** The menu's name. */
@@ -135,21 +187,28 @@ const DETAIL_HEIGHT = 18;
 function MenuButton({ label, ariaLabel, title, className, isDisabled, choices, buttonData, children }: MenuButtonProps) {
   const [place, setPlace] = useState<MenuPlace | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  // Where the button was when the menu was placed by it.
+  const placedAt = useRef<{ readonly left: number; readonly top: number } | null>(null);
   const close = () => setPlace(null);
   const open = () => {
     const rect = triggerRef.current?.getBoundingClientRect();
     if (!rect) return;
+    placedAt.current = { left: rect.left, top: rect.top };
     const wanted = 16 + choices.reduce((sum, c) => sum + CHOICE_HEIGHT + (c.detail ? DETAIL_HEIGHT : 0), 0);
-    setPlace(placeMenu(rect, window.innerHeight, wanted));
+    setPlace(placeMenu(rect, window.innerHeight, wanted, window.innerWidth));
   };
   const keys = useMenuKeys({ isOpen: place !== null, onClose: close, onOpen: open, triggerRef });
   const isOpen = place !== null;
 
   // The menu is placed in the window: when the panel scrolls under it, or the window changes, it closes.
+  // A scroll that moved nothing (the one that brought the button into view, answering late) leaves it.
   useEffect(() => {
     if (!isOpen) return;
     const onScroll = (e: Event) => {
       if (e.target instanceof Node && keys.menuRef.current?.contains(e.target)) return;
+      const rect = triggerRef.current?.getBoundingClientRect();
+      const at = placedAt.current;
+      if (rect && at && Math.abs(rect.left - at.left) < 1 && Math.abs(rect.top - at.top) < 1) return;
       setPlace(null);
     };
     const onResize = () => setPlace(null);
@@ -194,6 +253,7 @@ function MenuButton({ label, ariaLabel, title, className, isDisabled, choices, b
               key={choice.key}
               icon={choice.icon}
               detail={choice.detail}
+              disabled={choice.isDisabled}
               onSelect={() => {
                 close();
                 choice.onSelect();
@@ -213,15 +273,18 @@ function MenuButton({ label, ariaLabel, title, className, isDisabled, choices, b
  * engine). Each mask is a section, as the Edit panel's are: its name, a
  * pencil to rename it, Delete and its eye, folded until it is opened. The
  * open one is the selected one, whose handles are on the photo; one is open
- * at a time. Inside: Invert; for a brush, its tool (Size, Feather and Flow,
- * kept on the device, not in the edit), Erase and Clear strokes, since
- * painting is for the pointer and the keyboard takes strokes away with
- * Undo, Clear strokes or Delete; for a brightness or colour range, Pick
- * from photo (a click on the photo sets the range) and the range's sliders,
- * the keyboard's way to the same; then Amount and the mask's own Exposure, Contrast,
- * Highlights, Shadows, Temperature, Tint and Saturation, then the shape
- * sliders under a closed Position (the keyboard's way to do what dragging
- * the handles does: WCAG 2.1.1, 2.5.7), and at the bottom Add adjustment,
+ * at a time. Inside: its kinds and Invert; the list of its components
+ * (each selects itself, says how it combines with those above it, and has
+ * Remove) and Add to mask; then the selected component's controls: for a
+ * gradient or an ellipse the shape sliders under a closed Position (the
+ * keyboard's way to do what dragging the handles does: WCAG 2.1.1, 2.5.7);
+ * for a brush its tool (Size, Feather and Flow, kept on the device, not in
+ * the edit), Erase and Clear strokes, since painting is for the pointer and
+ * the keyboard takes strokes away with Undo, Clear strokes or Remove; for a
+ * brightness or colour range, Pick from photo (a click on the photo sets the
+ * range) and the range's sliders, the keyboard's way to the same. Then
+ * Amount and the mask's own Exposure, Contrast, Highlights, Shadows,
+ * Temperature, Tint and Saturation, and at the bottom Add adjustment,
  * as Lopsy's adjustments have: it gives the mask a further adjustment of
  * its own, any of the Edit panel's other sections (`areaExtras`), drawn as
  * the mask's layer over the photo's edits, and each has a button that takes
@@ -257,6 +320,9 @@ export function MaskPanel({
   onPickRange,
   onRangeChange,
   onRangeCommit,
+  onSelectComponent,
+  onAddComponent,
+  onComponentsChange,
 }: MaskPanelProps) {
   const isMobile = useIsMobile();
   const areas = liveAreas(recipe);
@@ -302,9 +368,11 @@ export function MaskPanel({
         ? panel?.querySelector<HTMLElement>('[data-area-add]')
         : focusAfter.kind === 'area'
           ? section?.querySelector<HTMLElement>('[data-area-id]')
-          : focusAfter.kind === 'extra'
-            ? section?.querySelector<HTMLElement>(`[data-extra="${focusAfter.key}"] :is([role="tab"][aria-selected="true"], input[type="range"])`)
-            : section?.querySelector<HTMLElement>('[data-add-adjustment]');
+          : focusAfter.kind === 'component'
+            ? section?.querySelector<HTMLElement>(focusAfter.componentId === null ? '[data-add-component]' : `[data-component="${focusAfter.componentId}"] [aria-pressed]`)
+            : focusAfter.kind === 'extra'
+              ? section?.querySelector<HTMLElement>(`[data-extra="${focusAfter.key}"] :is([role="tab"][aria-selected="true"], input[type="range"])`)
+              : section?.querySelector<HTMLElement>('[data-add-adjustment]');
     target?.focus();
     setFocusAfter(null);
   }, [focusAfter]);
@@ -517,6 +585,121 @@ export function MaskPanel({
     );
   };
 
+  /**
+   * What the mask is made of: a row for each component (its kind, which
+   * selects it; how it combines, for all but the first; Remove), then Add
+   * to mask. The first combines with nothing, whatever its part says.
+   */
+  const componentList = (area: Area, label: string, selected: MaskComponent | undefined, isOff: boolean) => {
+    const names = componentNames(area);
+    const brushes = area.components.filter((c) => c.kind === 'brush').length;
+    const isFull = area.components.length >= MAX_COMPONENTS;
+    const remove = (component: MaskComponent, name: string) => {
+      const next = component.id === selected?.id ? neighbourComponent(area, component.id) : selected?.id ?? null;
+      onComponentsChange?.(removeComponent(recipe, area.id, component.id), removeComponentLabel(label, name));
+      if (next !== null) onSelectComponent?.(area.id, next);
+      setFocusAfter({ kind: 'component', id: area.id, componentId: next });
+    };
+    const choices: readonly MenuChoice[] = KINDS.map((kind) => {
+      const isBrushFull = kind === 'brush' && brushes >= MAX_BRUSHES;
+      return {
+        key: kind,
+        label: COMPONENT_NAMES[kind],
+        detail: isBrushFull ? `A mask holds ${MAX_BRUSHES} brushes` : KIND_DETAILS[kind].detail,
+        icon: KIND_ICONS[kind](16),
+        isDisabled: isBrushFull,
+        onSelect: () => onAddComponent?.(area.id, kind),
+      };
+    });
+    return (
+      <div className={styles.components}>
+        {area.components.length === 0 ? (
+          <p className={styles.empty}>Nothing yet: add a component</p>
+        ) : (
+          <ul className={styles.componentList} role="list" aria-label={`${label} components`}>
+            {area.components.map((component, i) => {
+              const name = names[i] ?? COMPONENT_NAMES[component.kind];
+              const isSelected = component.id === selected?.id;
+              return (
+                <li key={component.id} className={styles.componentRow} data-component={component.id} data-selected={isSelected || undefined}>
+                  <button
+                    type="button"
+                    className={styles.componentButton}
+                    aria-pressed={isSelected}
+                    disabled={isDisabled}
+                    onClick={() => onSelectComponent?.(area.id, component.id)}
+                  >
+                    {KIND_ICONS[component.kind](14)}
+                    <span className={styles.componentName}>{name}</span>
+                  </button>
+                  {i > 0 && (
+                    <MenuButton
+                      label={`How ${name} combines`}
+                      ariaLabel={`How ${name} combines: ${OP_LABELS[component.op]}`}
+                      title={`How ${name} combines with what is above it`}
+                      className={styles.opButton}
+                      isDisabled={isOff}
+                      choices={OPS.map((op) => ({
+                        key: op,
+                        label: OP_LABELS[op],
+                        detail: OP_DETAILS[op],
+                        onSelect: () => {
+                          if (op !== component.op) onComponentsChange?.({ [`${componentPath(area.id, component.id)}op`]: op }, opStepLabel(label, name, op));
+                        },
+                      }))}
+                    >
+                      <span>{OP_LABELS[component.op]}</span>
+                      <ChevronDown size={12} aria-hidden />
+                    </MenuButton>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.icon}
+                    aria-label={`Remove ${name} from ${label}`}
+                    title={`Remove ${name}`}
+                    disabled={isOff}
+                    onClick={() => remove(component, name)}
+                  >
+                    <X size={13} aria-hidden />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className={styles.addRow}>
+          <MenuButton
+            label="Add to mask"
+            title={isFull ? `A mask holds ${MAX_COMPONENTS} components` : undefined}
+            className={styles.addAdjustment}
+            isDisabled={isOff || isFull}
+            buttonData={{ 'data-add-component': '' }}
+            choices={choices}
+          >
+            <Plus size={12} aria-hidden />
+            <span>Add to mask</span>
+          </MenuButton>
+        </div>
+      </div>
+    );
+  };
+
+  /** The Position sliders of a linear or radial component, under a heading that opens and closes them. */
+  const positionControls = (area: Area, label: string, shape: ShapeComponent, isOff: boolean) =>
+    shapeFrame && (
+      <div className={styles.position}>
+        <h3 className={styles.subheading}>
+          <button type="button" className={styles.disclosure} aria-expanded={isPositionOpen} aria-controls={positionId} onClick={() => setIsPositionOpen((v) => !v)}>
+            {isPositionOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+            <span>Position</span>
+          </button>
+        </h3>
+        <div id={positionId} className={styles.shape} role="group" aria-label={`${label} position`} hidden={!isPositionOpen}>
+          {isPositionOpen && shapeControls(shape).map((control) => shapeSlider(area, shape, shapeFrame.frame, shapeFrame.doc, control, isOff))}
+        </div>
+      </div>
+    );
+
   const maskSection = (area: Area, index: number) => {
     const label = areaLabel(area, index);
     const isOpen = area.id === selectedId;
@@ -526,7 +709,6 @@ export function MaskPanel({
     const shown = kept[area.id] ?? NONE;
     const extras = all.filter((extra) => shown.has(extra.key) || Object.keys(areaEffectResetChanges(recipe, extra.paths)).length > 0);
     const waiting = all.filter((extra) => !extras.includes(extra));
-    const shape = shapeComponentOf(area);
     const component = isOpen ? selectedComponentOf(area, selectedComponentId) : undefined;
     return (
       <div key={area.id} data-mask={area.id}>
@@ -596,6 +778,8 @@ export function MaskPanel({
               Invert
             </button>
           </div>
+          {isOpen && componentList(area, label, component, isOff)}
+          {component && isShapeComponent(component) && positionControls(area, label, component, isOff)}
           {component?.kind === 'brush' && brushControls(area, label, component, isOff)}
           {(component?.kind === 'brightness' || component?.kind === 'color') && rangeControls(area, label, component, isOff)}
           <div className={styles.controls} aria-label={`${label} adjustments`} role="group">
@@ -605,25 +789,6 @@ export function MaskPanel({
             )}
           </div>
           {extras.map((extra) => extraBlock(area, label, extra, isOff))}
-          {shapeFrame && shape && (
-            <div className={styles.position}>
-              <h3 className={styles.subheading}>
-                <button
-                  type="button"
-                  className={styles.disclosure}
-                  aria-expanded={isPositionOpen}
-                  aria-controls={positionId}
-                  onClick={() => setIsPositionOpen((v) => !v)}
-                >
-                  {isPositionOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-                  <span>Position</span>
-                </button>
-              </h3>
-              <div id={positionId} className={styles.shape} role="group" aria-label={`${label} position`} hidden={!isPositionOpen}>
-                {isPositionOpen && shapeControls(shape).map((control) => shapeSlider(area, shape, shapeFrame.frame, shapeFrame.doc, control, isOff))}
-              </div>
-            </div>
-          )}
           {waiting.length > 0 && (
             <div className={styles.addRow}>
               <MenuButton
@@ -643,19 +808,10 @@ export function MaskPanel({
     );
   };
 
-  const kinds: readonly MenuChoice[] = [
-    { key: 'linear', label: 'Linear', detail: 'A gradient across the photo (M)', icon: <Rows2 size={16} aria-hidden />, onSelect: () => onAdd('linear') },
-    { key: 'radial', label: 'Radial', detail: 'An ellipse (Shift+M)', icon: <Circle size={16} aria-hidden />, onSelect: () => onAdd('radial') },
-    { key: 'brush', label: 'Brush', detail: 'Paint it on the photo (B)', icon: <Brush size={16} aria-hidden />, onSelect: () => onAdd('brush') },
-    {
-      key: 'brightness',
-      label: 'Brightness range',
-      detail: 'Everything as bright as what you click',
-      icon: <SunMedium size={16} aria-hidden />,
-      onSelect: () => onAdd('brightness'),
-    },
-    { key: 'color', label: 'Color range', detail: 'Everything the color of what you click', icon: <Palette size={16} aria-hidden />, onSelect: () => onAdd('color') },
-  ];
+  const kinds: readonly MenuChoice[] = KINDS.map((kind) => {
+    const { detail, shortcut } = KIND_DETAILS[kind];
+    return { key: kind, label: COMPONENT_NAMES[kind], detail: shortcut ? `${detail} (${shortcut})` : detail, icon: KIND_ICONS[kind](16), onSelect: () => onAdd(kind) };
+  });
 
   return (
     <section ref={panelRef} className={styles.panel} aria-label="Mask">

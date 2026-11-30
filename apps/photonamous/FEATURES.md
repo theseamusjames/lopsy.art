@@ -832,93 +832,124 @@ the newer version made.
   sharp at once; if it has not come yet, the crop shows at its final size
   from the working image until it does. Cancel leaves the photo as it
   was (a full resolution that has come stays).
-- **Mask** (its own panel, from the toolbar): linear masks (a gradient
-  across the photo), radial ones (an ellipse), brush masks (painted
-  on the photo), brightness ranges (everything as bright as what is
-  clicked) and colour ranges (everything the colour of what is clicked),
-  up to eight. Each mask
-  is a section, as the Edit panel's are: its name ("Mask 1" until it has
-  its own) opens and folds it, a pencil beside the name renames it, and
-  at the right of the heading are Delete and its eye; a dot after the
-  name says its adjustments are in use. One is open at a time, and the
-  open one is the selected one, whose handles are on the photo. Inside:
-  its kind and **Invert** (a toggle: the adjustments go to the rest of
-  the photo); for a brush mask, the brush: **Size** (its width, in
-  percent of the photo's long edge), **Feather**, **Flow** (how much one
-  stroke lays down; going over a place again in another stroke builds it
-  up), **Erase** (a toggle: strokes take the mask away) and **Clear
-  strokes** (every stroke gone, as one step), with a line of help. The
-  brush's settings are the tool's, kept on this device, not part of the
-  edit; each stroke keeps what it was painted with. For a brightness
-  range, **Pick from photo** (a toggle), **From** and **To** (the
-  brightness it covers, 0 black to 100 white; From is never above To,
-  so moving one past the other takes the other along) and **Softness**
-  (how far past them it fades out); for a colour range, Pick from photo,
-  a swatch of its colour (at one lightness), **Hue**, **Saturation**,
-  **Range** (how near a colour must be) and **Softness**. Then **Amount** and its own Exposure, Contrast, Highlights,
-  Shadows, Temperature, Tint and Saturation (worked out as the photo's
-  own sliders are, so a mask's Temperature or Exposure moves as far as the
-  photo's does), then **Position**, closed
-  at first, which opens to the mask's shape sliders, and at the bottom
-  **Add adjustment**, as Lopsy's adjustments have. It gives the mask a
-  further adjustment of its own, any of the Edit panel's other
-  sections: **Whites & blacks**, **Curves**, **Vibrance**, **Color by
-  hue**, **Color grading**, **Local contrast**, **Sharpness & noise**
-  and **Vignette & grain**, each with the controls it has in the Edit
-  panel (the curve editor, the tabs, the colour field), for that mask
-  alone. They show in the Edit panel's order, each under its name. A
-  further adjustment is drawn as the mask's own layer: the photo with
-  all its other edits is run through the mask's settings and laid over
-  the photo with the mask as its opacity (so Amount and Invert apply to
-  it too), in previews and exports alike. So a mask's noise reduction
-  and local contrast work on the edited photo, after tone and colour.
-  The × beside an adjustment's name takes it off the mask again (back
-  to its defaults, as one step), and a mask that is using one shows it
-  when the panel opens. Sharpening, noise reduction and local contrast
-  of a mask wait while a slider is dragged, as the photo's own do.
-  The **eye** shows the
-  photo without that mask and changes nothing in the edit, as a
-  section's does ("Without Mask 1"). With no mask yet, the middle of
-  the panel has one button, **Add a mask**. A bar at the foot of the panel
-  stays in place while the masks scroll: **New mask** (a menu: Linear,
-  Radial, Brush, Brightness range, Color range) and **Duplicate mask** (a copy of the open one, in the same
-  place, with its strokes, adjustments, Amount and Invert).
-  Handles on the image move the selected mask, resize it, turn it and
-  set its feather; each drag or slider release is one history step
-  ("Mask: move"). A brush mask is painted on the photo with the pointer:
-  a mouse's button, a pen (its pressure makes the stroke thinner and
-  thicker) or one finger. A ring shows the brush at the size it paints,
-  with a dashed ring where its feather starts, and at the photo's middle
-  while Size or Feather is dragged. Holding Alt as a stroke starts erases
-  with it (or paints, with Erase on), holding Space drags the photo
-  instead, a second finger stops the stroke and pinches, and Escape
-  drops the stroke being painted. Each stroke is one history step
-  ("Mask 1: brush stroke", "Mask 1: erase stroke"). A brush holds 300
-  strokes; past that a note says so and the stroke does not start. **[**
-  and **]** make the brush smaller and larger. A range mask is picked
-  from the photo: adding one turns its picker on, as Pick from photo
-  does ("Click what the mask should cover · Esc to cancel"), and a click
-  on the photo then sets the range from a small patch there, as one
-  history step ("Mask 1: pick brightness", "Mask 1: pick color"): a
+- **Mask** (its own panel, from the toolbar): up to eight masks, each
+  made of up to eight components of five kinds: **Linear** (a gradient
+  across the photo), **Radial** (an ellipse), **Brush** (painted on the
+  photo; at most three in a mask), **Brightness range** (everything as
+  bright as what is clicked) and **Color range** (everything the colour
+  of what is clicked). Each mask is a section, as the Edit panel's are:
+  its name ("Mask 1" until it has its own) opens and folds it, a pencil
+  beside the name renames it, and at the right of the heading are Delete
+  and its eye; a dot after the name says its adjustments are in use. One
+  is open at a time, and the open one is the selected one. Inside, in
+  order:
+  - Its components' kinds in a line ("Radial, Brush", or "4
+    components" when they would not fit) and **Invert** (a toggle: the
+    adjustments go to the rest of the photo).
+  - The list of its components, one row each: the kind's icon and name
+    (a second of a kind is numbered, "Brush 2"), which selects it; for
+    every row but the first, how it combines with those above it, a menu
+    of **Add** (its part is added), **Subtract** (its part is taken
+    away) and **Intersect** (only where both are is kept); and Remove.
+    The selected row is filled. Under the list, **Add to mask**, a menu
+    of the five kinds; it is held at eight components, and Brush in it
+    at three brushes, each saying why. A new component combines by Add
+    and is selected; opening a mask selects its last; removing the
+    selected one selects the one after it (or before). Adding, changing
+    how one combines and removing are each one history step ("Mask 1:
+    add brush", "Mask 1: brush subtracts", "Mask 1: remove brush").
+    Removing the first leaves the next one starting the mask; with none
+    left the list says "Nothing yet: add a component" and the mask
+    covers nothing (with Invert, the whole photo).
+  - The selected component's controls. For a gradient or an ellipse,
+    **Position**, closed at first, which opens to its shape sliders,
+    and its handles on the photo. For a brush: **Size** (its width, in
+    percent of the photo's long edge), **Feather**, **Flow** (how much
+    one stroke lays down; going over a place again in another stroke
+    builds it up), **Erase** (a toggle: strokes take the brush's part
+    away) and **Clear strokes** (every stroke of that brush gone, as one
+    step), with a line of help. The brush's settings are the tool's,
+    kept on this device, not part of the edit; each stroke keeps what it
+    was painted with. For a brightness range, **Pick from photo** (a
+    toggle), **From** and **To** (the brightness it covers, 0 black to
+    100 white; From is never above To, so moving one past the other
+    takes the other along) and **Softness** (how far past them it fades
+    out); for a colour range, Pick from photo, a swatch of its colour
+    (at one lightness), **Hue**, **Saturation**, **Range** (how near a
+    colour must be) and **Softness**.
+  - **Amount** and its own Exposure, Contrast, Highlights, Shadows,
+    Temperature, Tint and Saturation (worked out as the photo's own
+    sliders are, so a mask's Temperature or Exposure moves as far as the
+    photo's does), and at the bottom **Add adjustment**, as Lopsy's
+    adjustments have. It gives the mask a further adjustment of its own,
+    any of the Edit panel's other sections: **Whites & blacks**,
+    **Curves**, **Vibrance**, **Color by hue**, **Color grading**,
+    **Local contrast**, **Sharpness & noise** and **Vignette & grain**,
+    each with the controls it has in the Edit panel (the curve editor,
+    the tabs, the colour field), for that mask alone. They show in the
+    Edit panel's order, each under its name. A further adjustment is
+    drawn as the mask's own layer: the photo with all its other edits is
+    run through the mask's settings and laid over the photo with the
+    mask as its opacity, in previews and exports alike. So a mask's
+    noise reduction and local contrast work on the edited photo, after
+    tone and colour. The × beside an adjustment's name takes it off the
+    mask again (back to its defaults, as one step), and a mask that is
+    using one shows it when the panel opens. Sharpening, noise reduction
+    and local contrast of a mask wait while a slider is dragged, as the
+    photo's own do.
+
+  The components are combined in order into one mask; Invert and Amount
+  then apply to the whole of it, and its adjustments and further
+  adjustments go through the whole. The **eye** shows the photo without
+  that mask and changes nothing in the edit, as a section's does
+  ("Without Mask 1"). With no mask yet, the middle of the panel has one
+  button, **Add a mask**. A bar at the foot of the panel stays in place
+  while the masks scroll: **New mask** (a menu: Linear, Radial, Brush,
+  Brightness range, Color range: a mask of that one component) and
+  **Duplicate mask** (a copy of the open one, in the same place, with
+  its components, strokes, adjustments, Amount and Invert).
+
+  Handles on the image move the selected gradient or ellipse, resize
+  it, turn it and set its feather; each drag or slider release is one
+  history step ("Mask: move"). A brush is painted on the photo with the
+  pointer: a mouse's button, a pen (its pressure makes the stroke
+  thinner and thicker) or one finger. A ring shows the brush at the
+  size it paints, with a dashed ring where its feather starts, and at
+  the photo's middle while Size or Feather is dragged. Holding Alt as a
+  stroke starts erases with it (or paints, with Erase on), holding Space
+  drags the photo instead, a second finger stops the stroke and
+  pinches, and Escape drops the stroke being painted. Each stroke is one
+  history step ("Mask 1: brush stroke", "Mask 1: erase stroke"). A brush
+  holds 300 strokes; past that a note says so and the stroke does not
+  start. **[** and **]** make the brush smaller and larger. A range is
+  picked from the photo: adding one turns its picker on, as Pick from
+  photo does ("Click what the mask should cover · Esc to cancel"), and a
+  click on the photo then sets the range from a small patch there, as
+  one history step ("Mask 1: pick brightness", "Mask 1: pick color"): a
   brightness range 8 either side of the brightness clicked, a colour
   range the hue and saturation clicked, keeping its Range and Softness.
-  Escape, another mask or closing the panel turns the picker off, and
-  while it is on a click does not paint or drag the photo. Each release
-  of a range slider is one history step ("Mask 1 brightness: from 40").
-  A range is measured on the photo as it was shot, before any edit, so
-  no slider, the photo's or the mask's own, moves what it covers;
-  rotating, flipping, straightening and cropping take it with the photo.
-  Painting and picking are for the pointer. From the keyboard, a brush mask's strokes are taken away with
-  Undo, Clear strokes or Delete, a range mask is set by its sliders, and a linear or radial mask, placed by
-  its Position sliders, is the way to a mask. The selected mask shows in red on screen (never in
-  exports, previews or the histogram) while its shape changes (a stroke
-  being painted or a range slider dragged too) and for a
-  second after, and for a second after it is added, chosen, inverted or picked,
-  or its eye is turned back on; it hides while its Amount or an
+  Escape, another component or mask, or closing the panel turns the
+  picker off, and while it is on a click does not paint or drag the
+  photo. Each release of a range slider is one history step ("Mask 1
+  brightness: from 40"). A range is measured on the photo as it was
+  shot, before any edit, so no slider, the photo's or the mask's own,
+  moves what it covers; rotating, flipping, straightening and cropping
+  take it with the photo.
+
+  Painting and picking are for the pointer. From the keyboard, every
+  control in the panel works (the lists, the menus, the sliders): a
+  brush's strokes are taken away with Undo, Clear strokes or Remove, a
+  range is set by its sliders, and a gradient or an ellipse is placed by
+  its Position sliders. The selected mask shows in red on screen (never
+  in exports, previews or the histogram) while its shape changes (a
+  stroke being painted or a range slider dragged too) and for a second
+  after, and for a second after it is added, chosen, inverted or
+  picked, after a component is added, removed or combined another way,
+  or when its eye is turned back on; it hides while its Amount or an
   adjustment slider is dragged. **O** (Show mask) keeps it shown the
-  rest of the time too; the panel has no button for it. The recipe stores masks
-  as `areas`, on the unrotated photo, so they follow rotation, flips,
-  straightening and the crop.
+  rest of the time too; the panel has no button for it. The recipe
+  stores masks as `areas`, on the unrotated photo, so they follow
+  rotation, flips, straightening and the crop.
 
 ## Export
 
@@ -1529,17 +1560,23 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
     options' grip ("Move crop options", next after the edges) takes the
     arrow keys, 10 px a press or 50 px with Shift, and Enter or Space
     sends the options to the top or the bottom without applying the crop.
-  - *Mask*: under **Position**, a button that opens and closes, the
-    selected mask's shape sliders set Start and End X and Y (linear), or
-    Center X and Y, Width, Height, Turn and Feather (radial), in percent
-    of the photo as shown. Each mask has Rename beside its name, Invert
-    says whether it is on, and New mask is a menu the arrow keys move
-    through. A brush mask is painted with the pointer; its Size, Feather
-    and Flow sliders and Erase work by keyboard, and its strokes are taken
-    away with Undo, Clear strokes or Delete. A range mask is picked from
-    the photo with the pointer; by keyboard its sliders set the same
-    (From and To for a brightness range, Hue and Saturation for a colour
-    range), and Pick from photo says whether the picker is on.
+  - *Mask*: a mask's components are a list ("Mask 1 components"): each
+    row's name is a button that says whether it is the selected one, how
+    it combines is a menu button named for it ("How Brush 2 combines:
+    Subtract"), and Remove names what it removes ("Remove Brush 2 from
+    Mask 1"); Add to mask, like New mask, is a menu the arrow keys move
+    through, and a choice it holds back says why. Removing the selected
+    component moves focus to the one selected next. Under **Position**, a
+    button that opens and closes, the selected gradient's or ellipse's
+    shape sliders set Start and End X and Y (linear), or Center X and Y,
+    Width, Height, Turn and Feather (radial), in percent of the photo as
+    shown. Each mask has Rename beside its name and Invert says whether it
+    is on. A brush is painted with the pointer; its Size, Feather and Flow
+    sliders and Erase work by keyboard, and its strokes are taken away
+    with Undo, Clear strokes or Remove. A range is picked from the photo
+    with the pointer; by keyboard its sliders set the same (From and To
+    for a brightness range, Hue and Saturation for a colour range), and
+    Pick from photo says whether the picker is on.
   - *Curves*: points are sliders. Up and Down change the output, Left and
     Right the input (Shift for ten levels), Delete removes a point, and
     Add point adds one in the widest gap.

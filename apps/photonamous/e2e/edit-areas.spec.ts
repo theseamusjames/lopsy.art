@@ -132,7 +132,7 @@ test.describe('Masks', () => {
     expect(area?.components[0]?.geometry.cx).toBeGreaterThan(0.55);
   });
 
-  test('a mask has Amount and the seven adjustments, and the shape under Position, closed', async ({ page }) => {
+  test('a mask has Amount and the seven adjustments, and above them the shape under Position, closed', async ({ page }) => {
     await openHarness(page);
     await openFlatImage(page);
     await waitForReady(page);
@@ -151,14 +151,16 @@ test.describe('Masks', () => {
     const adjustments = await panel.getByRole('group', { name: 'Mask 1 adjustments' }).boundingBox();
     const closed = await position.boundingBox();
     if (!adjustments || !closed) throw new Error('no adjustments or Position');
-    expect(closed.y).toBeGreaterThanOrEqual(adjustments.y + adjustments.height);
+    // The selected component's controls come before the mask's adjustments.
+    expect(closed.y + closed.height).toBeLessThanOrEqual(adjustments.y);
 
     await position.click();
     await expect(position).toHaveAttribute('aria-expanded', 'true');
     const shape = panel.getByRole('group', { name: 'Mask 1 position' });
     await expect(shape).toHaveAttribute('id', (await position.getAttribute('aria-controls')) ?? 'none');
     await expect(sliders).toHaveCount(14);
-    await expect(sliders.nth(8)).toHaveAccessibleName('Center X');
+    await expect(sliders.nth(0)).toHaveAccessibleName('Center X');
+    await expect(sliders.nth(6)).toHaveAccessibleName('Amount');
 
     // Its sliders move the mask as its handles do, one history step each.
     const centreX = shape.getByLabel('Center X value', { exact: true });

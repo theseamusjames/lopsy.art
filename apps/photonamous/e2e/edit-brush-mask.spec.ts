@@ -246,7 +246,8 @@ test.describe('Brush masks', () => {
     await setMaskValue(page, 'Mask 1', 'Exposure', '-2');
     await expectNoRed(page, ON);
     const darkAt = async (p: PhotoPoint) => luma((await probe(page, [p])).colours[0] ?? { r: 0, g: 0, b: 0 }) < 140;
-    expect([await darkAt(ON), await darkAt(OFF)]).toEqual([true, false]);
+    // The red goes at once when Exposure moves; the darker picture comes a frame or two later.
+    await expect.poll(async () => [await darkAt(ON), await darkAt(OFF)]).toEqual([true, false]);
 
     // A quarter turn right takes the photo's top edge to the right.
     await page.getByRole('button', { name: 'Rotate right', exact: true }).click();
@@ -315,8 +316,9 @@ test.describe('Brush masks', () => {
     await setMaskValue(page, 'Mask 1', 'Exposure', '-2');
     await expectNoRed(page, { x: 0.5, y: 0.5 });
     const r = radius / box.width;
+    // The red goes at once when Exposure moves; the darker picture comes a frame or two later.
+    await expect.poll(async () => luma((await probe(page, [{ x: 0.5 + r * 0.85, y: 0.5 }])).colours[0] ?? { r: 255, g: 255, b: 255 })).toBeLessThan(140);
     const inside = await probe(page, [{ x: 0.5 + r * 0.85, y: 0.5 }, { x: 0.5 + r * 1.15, y: 0.5 }]);
-    expect(luma(inside.colours[0] ?? { r: 255, g: 255, b: 255 })).toBeLessThan(140);
     expect(luma(inside.colours[1] ?? { r: 0, g: 0, b: 0 })).toBeGreaterThan(170);
 
     // ] makes it a quarter larger, [ smaller again; both from the keyboard, and B adds another brush mask.

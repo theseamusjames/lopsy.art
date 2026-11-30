@@ -253,6 +253,7 @@
   left: var(--menu-left, 0);
   z-index: var(--z-popover);
   min-width: 180px;
+  max-width: min(300px, calc(100vw - 16px));
   max-height: var(--menu-max-height, none);
   overflow-y: auto;
 }
@@ -323,11 +324,13 @@
   gap: var(--space-2);
 }
 
+/* Its lines evened out, so no word is left alone on the last. */
 .help {
   margin: 0;
   color: var(--ph-text-muted);
   font-size: var(--font-size-xs);
   line-height: 1.4;
+  text-wrap: balance;
 }
 
 /* Pick from photo, and a colour range's swatch at the row's other end. */
@@ -350,4 +353,114 @@
   background: var(--swatch);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
+}
+
+/* What a mask is made of: a row per component, then Add to mask; a rule sets them off from the selected one's controls. */
+.components {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.componentList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The selected one is filled, and its button says it is pressed; no edge stripe. */
+.componentRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 28px;
+  padding: 0 2px;
+  border-radius: var(--radius-sm);
+}
+
+.componentRow[data-selected] {
+  background: var(--color-accent-subtle);
+}
+
+.componentButton {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 var(--space-1);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.componentButton:hover:not(:disabled) {
+  color: var(--color-text-primary);
+}
+
+.componentButton[aria-pressed='true'] {
+  color: var(--color-text-primary);
+}
+
+.componentButton:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.componentName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* How a component combines: its op in words, which opens the menu of the three. */
+.opButton {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.opButton:hover:not(:disabled),
+.opButton[aria-expanded='true'] {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.opButton:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-1) 0;
+  color: var(--ph-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.componentButton:focus-visible,
+.opButton:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: -2px;
 }
