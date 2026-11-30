@@ -681,7 +681,16 @@ async function setViewWhenFull(page: Page, ownZoom: number, panX: number, panY: 
 async function settledView(page: Page, isDetail: boolean): Promise<void> {
   await page.waitForFunction(() => (window as unknown as { __photonamousScreenEngine?: ScreenHook }).__photonamousScreenEngine?.isSettled(), undefined, { timeout: 240_000 });
   await expect(page.getByTestId('loading-badge')).toHaveCount(0, { timeout: 240_000 });
-  if (isDetail) await page.waitForFunction(() => (window as unknown as { __photonamousDetail?: { shown: unknown } }).__photonamousDetail?.shown != null, undefined, { timeout: 240_000 });
+  // Nothing is left to draw or to show (a picture the GPU is slow over reaches the screen frames after its render), with
+  // the detail shown: a preview read sets it aside and the screen can show the held image until it is back.
+  await page.waitForFunction(
+    (isDetail) => {
+      const w = window as unknown as { __photonamousScreenEngine?: ScreenHook & { isScreenCurrent: () => boolean }; __photonamousDetail?: { shown: unknown } };
+      return w.__photonamousScreenEngine?.isScreenCurrent() === true && (!isDetail || w.__photonamousDetail?.shown != null);
+    },
+    isDetail,
+    { timeout: 240_000 },
+  );
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.waitForTimeout(300);
 }
