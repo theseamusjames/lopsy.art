@@ -883,10 +883,50 @@ it; anything in Lopsy.
    PR, no `OffscreenCanvas`, no host change beyond new exports, nothing
    in Lopsy.
 
+### Done
+
+- **The export encoders in a worker** (`apps/photonamous/src/engine/encode/`;
+  `apps/photonamous/CLAUDE.md`, "Export encoders"). The engine's 16-bit
+  exports gained a read and an encode apart (`readExportU16`,
+  `encodeTiff16`, `encodePng16`), which give the joined exports' bytes.
+  A worker that cannot start leaves the encode on the page, as before.
+
+### Verified
+
+Section 2's export rows again, the same day, the same files and window,
+two runs each (load average 18 to 30). The longest stall of the page
+during one export, before and after:
+
+| Export | WebGPU, 40 MP | WebGPU, 26 MP | WebGL, 40 MP | WebGL, 26 MP |
+|---|---|---|---|---|
+| TIFF, 16-bit | 2.1–2.2 s → 0.09–0.10 s | 1.5–1.7 s → 0.07–0.20 s | 2.6–2.7 s → 0.71–0.72 s | 1.8–1.9 s → 0.45–0.54 s |
+| HDR PNG | 1.2 s → 0.17 s | 0.86–1.15 s → 0.11 s | 1.5 s → 0.48–0.50 s | 1.0–1.2 s → 0.30–0.37 s |
+| HDR JPEG | 0.54 s → 0.20 s | 0.38–0.71 s → 0.11–0.27 s | 3.4–3.5 s → 1.8 s | 1.0–1.25 s → 0.78–0.93 s |
+| JPEG | 0.05–0.21 s → 0.05–0.19 s | 0.05–0.11 s → 0.04–0.12 s | 2.1–2.8 s → 0.76–0.85 s | 0.07–0.24 s → 0.07–0.23 s |
+
+- An export takes as long as it did (a 40 MP TIFF 2.2 to 2.3 s on
+  WebGPU): the work moved, it did not shrink.
+- The 40 MP JPEG on WebGL is larger than a drawing buffer there, so it
+  is made from the 16-bit PNG and gains with it.
+- What is left on WebGPU is the read's copy out of the engine and, for
+  the HDR JPEG, the base picture's own encode.
+- Memory: the browser's peak, all processes, during a 40 MP TIFF or HDR
+  JPEG was about 1 GB higher than before (6.1–6.3 GB against 4.9–5.6 GB
+  for the TIFF), since the picture is for a moment in the page's hands
+  and in the worker's. The worker ends 10 s after its last file.
+- The worker's TIFF and PQ PNG are the page's byte for byte
+  (`e2e/export-tiff.spec.ts`), and the production build encodes in its
+  worker within the CSP (`e2e/site.spec.ts`).
+
 ### Not done
 
-- WebGL exports still block in `readPixels` while the GPU finishes, and
-  opening a photo on WebGL still costs the page a third to half a
-  second. A worker engine is what would remove those.
+- WebGL exports still block in `readPixels` while the GPU finishes (the
+  0.5 to 1.8 s left above), and opening a photo on WebGL still costs the
+  page a third to half a second. A worker engine is what would remove
+  those.
 - Tiled exports encode from the picture the engine assembles in its own
   memory (`encodeExportAssembly`), on the main thread as before.
+- Cancelling an ordinary export still waits for its file: the encoders
+  take a signal and end their worker on it, but `export-renderer.ts`
+  passes one only to tiled exports.
+- Firefox and WebKit were not run.
