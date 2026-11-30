@@ -385,6 +385,14 @@ const SIXTEEN: Limits = { max: 2048, mean: 0.1, seam: 32 };
 const EIGHT: Limits = { max: 2, mean: 0.001, seam: 0 };
 /** JPEG: the same compression of two canvases a step apart here and there (measured: 11 at most, 0.006 on average). */
 const JPEG_LIMITS: Limits = { max: 16, mean: 0.02, seam: 0 };
+/**
+ * A RAW photo whose file's lens corrections are in use (a RAF opens with
+ * them): its layer is resampled once more, and SwiftShader rounds a tile's
+ * reads of it a little differently from the whole's (measured 2026-11-30:
+ * 0.167 on average, WebGPU and WebGL alike, against 0.041 with the Lens
+ * switch off). On the machine's GPU the files must still be the same bytes.
+ */
+const RAW_LENS_SIXTEEN: Limits = { max: 2048, mean: 0.3, seam: 32 };
 
 type Decoder = 'png' | 'tiff' | 'page';
 
@@ -457,7 +465,7 @@ test.describe('exports in tiles', () => {
     // A path: a camera file is larger than Playwright takes as a buffer.
     const { whole, tiled, plan } = await exportBoth(page, join(dir ?? '', name ?? ''), RAF_LIMIT, RAF_EDIT, [PNG16]);
     expect(plan.tiles.length).toBeGreaterThan(1);
-    await expectNearlyWhole(page, 'RAW, 16-bit PNG', whole[0], tiled[0], plan, 'png', SIXTEEN);
+    await expectNearlyWhole(page, 'RAW, 16-bit PNG', whole[0], tiled[0], plan, 'png', RAW_LENS_SIXTEEN);
   });
 });
 
