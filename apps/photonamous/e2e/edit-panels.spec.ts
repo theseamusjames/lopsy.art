@@ -15,7 +15,7 @@ test('the Edit panel’s sections start folded, open one at a time, mark the one
   await waitForReady(page);
   const edits = page.getByRole('complementary', { name: 'Edits' });
 
-  const titles = ['Straighten', 'White balance', 'Tone', 'Curves', 'Color', 'Color by hue', 'Color Grading', 'Local contrast', 'Sharpness & noise', 'Lens', 'Finish'];
+  const titles = ['Straighten', 'Perspective', 'White balance', 'Tone', 'Curves', 'Color', 'Color by hue', 'Color Grading', 'Local contrast', 'Sharpness & noise', 'Lens', 'Finish'];
   for (const title of titles) await expect(edits.getByRole('button', { name: title, exact: true })).toHaveAttribute('aria-expanded', 'false');
   await expect(edits.getByRole('slider')).toHaveCount(0);
 
@@ -84,11 +84,12 @@ test('a section’s eye shows the photo without that section, and the edit keeps
   const edits = page.getByRole('complementary', { name: 'Edits' });
   const badge = page.getByTestId('hidden-badge');
 
-  // Every section that changes how the photo looks has an eye; Straighten is framing and has none.
+  // Every section that changes how the photo looks has an eye; Straighten and Perspective are framing and have none.
   for (const title of ['White balance', 'Tone', 'Curves', 'Color', 'Color by hue', 'Color Grading', 'Local contrast', 'Sharpness & noise', 'Lens', 'Finish']) {
     await expect(edits.getByRole('button', { name: `Hide ${title}`, exact: true })).toHaveAttribute('aria-pressed', 'false');
   }
   await expect(edits.getByRole('button', { name: 'Hide Straighten' })).toHaveCount(0);
+  await expect(edits.getByRole('button', { name: 'Hide Perspective' })).toHaveCount(0);
 
   const unedited = await shownMean(page);
   await edits.getByRole('button', { name: 'Tone', exact: true }).click();

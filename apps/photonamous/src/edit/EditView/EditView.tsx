@@ -78,6 +78,11 @@ import { addComponentLabel, addMaskLabel, areaLabel, selectedComponentOf } from 
 import { isShapeComponent } from '../area-shape';
 import { newId, newShortId } from '@lopsy/photos-core/library/ids';
 import { LevelTool } from '../LevelTool/LevelTool';
+import { PerspectiveGuides } from '../PerspectiveGuides/PerspectiveGuides';
+import { PERSPECTIVE_DISPLAYS, PERSPECTIVE_GROUP, perspectiveChangeLabel, perspectiveNotes, perspectiveSliderChanges, perspectiveValues } from '../perspective-controls';
+import { GUIDES_LABEL, isFrameOf, solveDrawnGuides, type DrawnGuide } from '../perspective-guides';
+import type { AreaFrame } from '../../engine/areas';
+import type { DevelopEngine } from '../../engine/develop-engine';
 import { SplitView } from '../SplitView/SplitView';
 import { StraightenGrid } from '../StraightenGrid/StraightenGrid';
 import { isGridPath } from '../straighten-grid';
@@ -202,6 +207,24 @@ function baseName(fileName: string): string {
   return dot > 0 ? fileName.slice(0, dot) : fileName;
 }
 
+/** How many frames Apply waits for the picture to catch up with the recipe before it says so. */
+const SETTLE_FRAMES = 30;
+
+/**
+ * The engine's frame once it is the recipe's (perspective-guides.ts
+ * `isFrameOf`): a resample of the layer waits for the next render, so
+ * straight after a change the frame may be the last one's for a frame or
+ * two. Null when it has not caught up after SETTLE_FRAMES.
+ */
+async function settledFrame(engine: DevelopEngine, recipe: Recipe): Promise<AreaFrame | null> {
+  for (let i = 0; i <= SETTLE_FRAMES; i++) {
+    const frame = engine.areaFrame();
+    if (frame && engine.isLayerCurrent() && isFrameOf(frame, recipe)) return frame;
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  }
+  return null;
+}
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -266,21 +289,29 @@ export function EditView({
   const [isCopyDialogOpen, setIsCopyDialogOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isLevelling, setIsLevelling] = useState(false);
+  // The perspective guides tool (PerspectiveGuides): lines drawn over the photo, applied as Perspective and Straighten.
+  const [isGuiding, setIsGuiding] = useState(false);
+  // Guides' button in the Perspective heading: the tool gives focus back to it when it closes itself.
+  const guidesButtonRef = useRef<HTMLButtonElement>(null);
   const [cropDraft, setCropDraft] = useState<Rect | null>(null);
   const isCropping = cropDraft !== null;
   // While Crop is open, a fitted photo leaves room under it for Crop's options.
   const [cropRoom, setCropRoom] = useState(0);
+  // While Guides is open, a fitted photo leaves room over it for the guides' bar.
+  const [guidesRoom, setGuidesRoom] = useState(0);
   useEffect(() => {
-    engine?.setFitInsets(isCropping && cropRoom > 0 ? { ...NO_INSETS, bottom: cropRoom } : NO_INSETS);
-  }, [engine, isCropping, cropRoom]);
+    if (isCropping && cropRoom > 0) engine?.setFitInsets({ ...NO_INSETS, bottom: cropRoom });
+    else if (isGuiding && guidesRoom > 0) engine?.setFitInsets({ ...NO_INSETS, top: guidesRoom });
+    else engine?.setFitInsets(NO_INSETS);
+  }, [engine, isCropping, cropRoom, isGuiding, guidesRoom]);
   const cropButtonRef = useRef<HTMLButtonElement>(null);
   useFocusReturn(isCropping, cropButtonRef);
   const isReady = status.kind === 'ready';
   const canEdit = isReady;
   const isBefore = isBeforeToggled || isBeforeHeld;
   useFocusKept(isBefore);
-  // The grid over the photo while Straighten's angle changes by its slider (straighten-grid.ts); Level keeps its own line.
-  const { isShown: isGridShown, linger: lingerGrid, end: endGrid } = useStraightenGrid(draft, canEdit && !isCropping && !isLevelling && !isBefore, photoKey);
+  // The grid over the photo while Straighten's angle or Perspective changes by a slider (straighten-grid.ts); Level and Guides keep their own lines.
+  const { isShown: isGridShown, linger: lingerGrid, end: endGrid } = useStraightenGrid(draft, canEdit && !isCropping && !isLevelling && !isGuiding && !isBefore, photoKey);
   // The sections whose eye is off: the photo is shown without them, and the
   // edit keeps them. For this photo and version only.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(NO_SECTIONS);
@@ -296,7 +327,12 @@ export function EditView({
     setCropDraft(null);
     setIsLevelling(false);
     setIsPickingWb(false);
+    setIsGuiding(false);
   }, [engine, photoKey]);
+  // Before shows the photo without its edits: nothing is drawn over it.
+  useEffect(() => {
+    if (isBefore) setIsGuiding(false);
+  }, [isBefore]);
   const hideOf = (id: string): SectionHide => ({
     isHidden: hidden.has(id),
     isDisabled: !canEdit || isBefore,
@@ -534,7 +570,7 @@ export function EditView({
   };
   // Set once the tools below are defined; the key handler reads it.
   const toolShortcuts = useRef<(shortcut: ToolShortcut) => void>(() => undefined);
-  const isToolOpen = isCropping || isLevelling || isPickingWb || isCopyDialogOpen || isHelpOpen;
+  const isToolOpen = isCropping || isLevelling || isPickingWb || isGuiding || isCopyDialogOpen || isHelpOpen;
   const handlers = useRef({ onUndo: handleUndo, onRedo: handleRedo, engine, filmstrip, isCropping: false, onCopyPaste: handleCopyPaste, isToolOpen, leave: () => {}, openFromStrip });
   handlers.current = { onUndo: handleUndo, onRedo: handleRedo, engine, filmstrip, isCropping, onCopyPaste: handleCopyPaste, isToolOpen, leave: () => void handleClose(), openFromStrip };
 
@@ -619,8 +655,16 @@ export function EditView({
 
   // ---- crop ----------------------------------------------------------
 
+  /** The tools drawn over the photo take it one at a time: one that opens closes the others. */
+  const closePhotoTools = () => {
+    setIsLevelling(false);
+    setIsPickingWb(false);
+    setIsGuiding(false);
+  };
+
   const startCrop = () => {
     if (!engine) return;
+    closePhotoTools();
     engine.setCropEditing(true);
     const crop = savedRecipe.framing.crop;
     setCropDraft(crop ? toFramed(crop, effectiveFraming(savedRecipe.framing)) : FULL_RECT);
@@ -678,12 +722,64 @@ export function EditView({
     announce(label);
   };
 
+  // ---- perspective ----------------------------------------------------
+
+  /** A Perspective slider moved: its seen value written to the one stored path it is (perspective-controls.ts). */
+  const handlePerspectiveChange = (control: ControlDef, value: number) => {
+    setDraft(perspectiveSliderChanges(effectiveFraming(savedRecipe.framing), control.path, value));
+  };
+
+  const handlePerspectiveCommit = (control: ControlDef, value: number) => {
+    const changes = perspectiveSliderChanges(effectiveFraming(savedRecipe.framing), control.path, value);
+    commit(changes, perspectiveChangeLabel(control, value));
+    if (Object.keys(changes).some(isGridPath)) lingerGrid();
+  };
+
+  const toggleGuides = () => {
+    endGrid();
+    if (isGuiding) {
+      setIsGuiding(false);
+      return;
+    }
+    closePhotoTools();
+    setIsGuiding(true);
+  };
+
+  /** Apply in the guides tool: why nothing was applied, or null once it was (and the tool has closed). */
+  const handleGuidesApply = async (guides: readonly DrawnGuide[]): Promise<string | null> => {
+    if (!engine) return 'The photo is not ready.';
+    const recipe = savedRecipe;
+    const frame = await settledFrame(engine, recipe);
+    if (!frame) {
+      const text = 'The picture is still catching up with the last change: try Apply again in a moment.';
+      announce(text);
+      return text;
+    }
+    const outcome = solveDrawnGuides(guides, frame, recipe);
+    if (outcome.kind === 'refused') {
+      announce(outcome.message);
+      return outcome.message;
+    }
+    setIsGuiding(false);
+    if (Object.keys(outcome.changes).length === 0) {
+      announce('The lines are already upright and level as the picture is: nothing changed.');
+      return null;
+    }
+    commit(outcome.changes, GUIDES_LABEL);
+    announce(outcome.message);
+    return null;
+  };
+
   // ---- masks (areas in the recipe) -------------------------------------
 
   /** The panel open beside the toolbar: the edit controls, the masks, or none (the photo has the room). */
   // On a phone the panels are drawers under the photo, and none is open until one is asked for.
   const [openPanel, setOpenPanel] = useState<'edit' | 'mask' | null>(() => (isMobileNow() ? null : 'edit'));
   const isAreasOpen = openPanel === 'mask';
+  // A mask's handles are dragged on the photo: the guides give it up to them, and their button is in the Edit panel.
+  useEffect(() => {
+    if (isAreasOpen) setIsGuiding(false);
+  }, [isAreasOpen]);
   /**
    * On a phone (app/mobile.ts) the left column, the panels and the
    * filmstrip are drawers opened from a menu along the bottom, one at a
@@ -901,6 +997,9 @@ export function EditView({
   // The document's rectangle on the stage, as the split and the picker have it: it changes with the view, which a
   // straighten that resizes the crop changes too (a fit), never with a pointer move alone.
   const gridBox = isGridShown ? boxOf(engine?.imageSize() ?? null) : null;
+  // The guides are kept in document pixels and drawn where the document is now, so they stay on the photo through a zoom or a pan.
+  const guidesDoc = isGuiding && canEdit ? engine?.imageSize() ?? null : null;
+  const guidesBox = boxOf(guidesDoc);
   const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const beforeSrc = useSplitBefore(
     engine,
@@ -1202,6 +1301,14 @@ export function EditView({
   }, [isLevelling, announce]);
 
   useEffect(() => {
+    if (isGuiding) {
+      announce(
+        'Draw two lines along things in the photo that should be upright, two along things that should be level, or both, then press Apply or Enter; Escape cancels. The Vertical, Horizontal and Angle sliders do the same by keyboard.',
+      );
+    }
+  }, [isGuiding, announce]);
+
+  useEffect(() => {
     setProblem(null);
   }, [asset.id]);
 
@@ -1299,12 +1406,30 @@ export function EditView({
           onReset={handleGroupReset}
           onAuto={() => {
             endGrid();
-            setIsLevelling((v) => !v);
+            if (!isLevelling) closePhotoTools();
+            setIsLevelling(!isLevelling);
           }}
           autoLabel={isLevelling ? 'Cancel' : 'Level'}
           autoTitle="Draw along something in the photo that should be level; the Angle slider straightens by keyboard"
         />
       )}
+      <ControlGroup
+        group={PERSPECTIVE_GROUP}
+        isOpen={sections.isOpen(PERSPECTIVE_GROUP.id)}
+        onToggle={() => sections.toggle(PERSPECTIVE_GROUP.id)}
+        recipe={shownRecipe}
+        values={perspectiveValues(shownRecipe)}
+        controlNotes={perspectiveNotes(shownRecipe)}
+        displays={PERSPECTIVE_DISPLAYS}
+        isDisabled={!canEdit || isBefore || isCropping}
+        onChange={handlePerspectiveChange}
+        onCommit={handlePerspectiveCommit}
+        onReset={handleGroupReset}
+        onAuto={toggleGuides}
+        autoRef={guidesButtonRef}
+        autoLabel={isGuiding ? 'Cancel' : 'Guides'}
+        autoTitle="Draw lines along things in the photo that should be upright or level, and Apply; the Vertical, Horizontal and Angle sliders do the same by keyboard"
+      />
       {GROUPS.map((group) => (
         <Fragment key={group.id}>
         <ControlGroup
@@ -1334,7 +1459,10 @@ export function EditView({
               isDisabled={!canEdit || isBefore || isWhiteBalancePending || hidden.has('whiteBalance')}
               onCommit={commit}
               isPicking={isPickingWb}
-              onTogglePicker={() => setIsPickingWb((v) => !v)}
+              onTogglePicker={() => {
+                if (!isPickingWb) closePhotoTools();
+                setIsPickingWb(!isPickingWb);
+              }}
             />
           )}
           {group.id === 'lens' && (
@@ -1581,6 +1709,17 @@ export function EditView({
             )}
             {gridBox && <StraightenGrid left={gridBox.left} top={gridBox.top} width={gridBox.width} height={gridBox.height} />}
             {isLevelling && canEdit && <LevelTool onLine={handleLevelLine} onCancel={() => setIsLevelling(false)} />}
+            {guidesBox && guidesDoc && (
+              <PerspectiveGuides
+                box={guidesBox}
+                docSize={guidesDoc}
+                geometryKey={JSON.stringify(savedRecipe.framing)}
+                onApply={handleGuidesApply}
+                onCancel={() => setIsGuiding(false)}
+                returnFocusTo={guidesButtonRef}
+                onBarRoom={setGuidesRoom}
+              />
+            )}
             {areaHandles}
             {maskBrush.cursor}
             {rangePicker.overlay}

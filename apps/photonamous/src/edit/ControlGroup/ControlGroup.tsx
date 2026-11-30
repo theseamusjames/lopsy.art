@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import { EditSlider, type SliderReadout } from '../EditSlider/EditSlider';
@@ -25,15 +25,21 @@ export interface ControlGroupProps {
   readonly autoTitle?: string;
   /** The Auto button's text, when it does something else ('Level'). */
   readonly autoLabel?: string;
+  /** The Auto button, for a tool it opens to give focus back to (Guides). */
+  readonly autoRef?: Ref<HTMLButtonElement>;
   /** Readouts in other units, by control path (Temperature in Kelvin for RAW). */
   readonly displays?: Readonly<Record<string, SliderReadout>>;
   /** Why the controls are disabled, shown under the heading. */
   readonly note?: string;
+  /** Values shown in place of the recipe's, by control path (Perspective's sliders show the values as seen on the framed photo). */
+  readonly values?: Readonly<Record<string, number>>;
+  /** Controls that are disabled on their own, by path, with why: the reason is shown under the slider, where a screen reader reads it next. */
+  readonly controlNotes?: Readonly<Record<string, string>>;
   /** Rows shown under the heading, above the sliders (White balance's mode and picker). */
   readonly children?: ReactNode;
 }
 
-export function ControlGroup({ group, recipe, isDisabled, isOpen, onToggle, hide, onChange, onCommit, onReset, onAuto, autoTitle, autoLabel = 'Auto', displays, note, children }: ControlGroupProps) {
+export function ControlGroup({ group, recipe, isDisabled, isOpen, onToggle, hide, onChange, onCommit, onReset, onAuto, autoTitle, autoLabel = 'Auto', autoRef, displays, note, values, controlNotes, children }: ControlGroupProps) {
   const isDefault = isGroupDefault(recipe, group);
   return (
     <EditSection
@@ -45,7 +51,7 @@ export function ControlGroup({ group, recipe, isDisabled, isOpen, onToggle, hide
       actions={
         <>
           {onAuto && (
-            <button type="button" className={styles.actionButton} aria-label={`${autoLabel} ${group.title}`} title={autoTitle} disabled={isDisabled} onClick={onAuto}>
+            <button ref={autoRef} type="button" className={styles.actionButton} aria-label={`${autoLabel} ${group.title}`} title={autoTitle} disabled={isDisabled} onClick={onAuto}>
               {autoLabel}
             </button>
           )}
@@ -71,21 +77,31 @@ export function ControlGroup({ group, recipe, isDisabled, isOpen, onToggle, hide
       <div className={styles.controls}>
         {group.controls.map((control) => {
           const range = rangeOf(control.path);
-          return (
+          const controlNote = controlNotes?.[control.path];
+          const slider = (
             <EditSlider
               key={control.path}
               label={control.label}
-              value={numberAt(recipe, control.path)}
+              value={values?.[control.path] ?? numberAt(recipe, control.path)}
               min={range.min}
               max={range.max}
               step={range.step}
               defaultValue={defaultAt(control.path)}
-              disabled={isDisabled}
+              disabled={isDisabled || controlNote !== undefined}
               onChange={(v) => onChange(control, v)}
               onCommit={(v) => onCommit(control, v)}
               {...displays?.[control.path]}
               {...(control.unit ? { unit: control.unit } : {})}
             />
+          );
+          if (controlNote === undefined) return slider;
+          return (
+            <div key={control.path} className={styles.noted}>
+              {slider}
+              <p className={styles.note} data-testid="control-note">
+                {controlNote}
+              </p>
+            </div>
           );
         })}
       </div>

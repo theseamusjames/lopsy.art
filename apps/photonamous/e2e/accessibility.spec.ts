@@ -288,6 +288,26 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
   await page.keyboard.press('Escape');
 
+  // Two upright lines and a level one drawn: the bar says the level one is left out, and Apply is enabled.
+  await step(page, 'edit view, perspective guides with lines drawn', async () => {
+    await edit.getByRole('button', { name: 'Guides Perspective', exact: true }).click();
+    const surface = await page.getByTestId('perspective-guides').boundingBox();
+    if (!surface) throw new Error('no perspective guides');
+    const lines = [
+      [0.35, 0.4, 0.37, 0.85],
+      [0.65, 0.4, 0.63, 0.85],
+      [0.3, 0.6, 0.7, 0.62],
+    ] as const;
+    for (const [x0, y0, x1, y1] of lines) {
+      await page.mouse.move(surface.x + surface.width * x0, surface.y + surface.height * y0);
+      await page.mouse.down();
+      await page.mouse.move(surface.x + surface.width * x1, surface.y + surface.height * y1, { steps: 5 });
+      await page.mouse.up();
+    }
+    await expect(page.getByTestId('guides-text')).toHaveText('2 upright, 1 level: draw another level line, or Apply without it.');
+  });
+  await page.keyboard.press('Escape');
+
   await step(page, 'edit view, masks', async () => {
     await edit.getByRole('button', { name: 'Mask', exact: true }).click();
     await newMask(page, 'Radial');
