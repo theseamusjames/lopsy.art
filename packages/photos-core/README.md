@@ -113,13 +113,42 @@ library (`lock.ts`) allows one writer per device.
   this device, and rejects if that save failed.
   - Trashing originals waits on it (`apps/photonamous/src/app/real/trash-assets.ts`).
   - So does deleting an import's staged copy.
+- **Large changes are several ops.** `emit` splits a `set` op whose fields
+  pass `LIMITS.fieldsPerOp` or whose JSON passes `OP_SIZE_BUDGET` (half of
+  `MAX_LINE_LENGTH`) into ops for the same entity with disjoint fields,
+  all under one step and each with the same `editedAt` (a whole-recipe
+  write with many masks, a brush of hundreds of strokes). History merges
+  a step's writes, so it undoes and redoes as one, and the history fold
+  never cuts a step's pieces apart. Seqs are taken only once every piece
+  has passed validation. Tests: `split-ops.test.ts`.
+- **Presets fit in one field.** A preset's values are one field, so
+  `savePreset` throws `PresetTooLargeError` when `presetFits` says they
+  pass `isBoundedJson` or `OP_SIZE_BUDGET`. Beside eight default masks,
+  roughly 190 to 230 short strokes fit, or about 45 of 400 points.
 - **Commands are written in full.** A user's command is written even when
   the local value already matches, so it beats an older remote change that
   has not arrived yet. Internal writes (previews, repair marks) drop
   no-ops instead (`emit`'s `internal` flag).
 - **Recipe leaves and hashing** (`recipe.ts`, [spec 7](../../docs/photonamous-spec.md#7-data-model)).
-  - Each control is one leaf. A curve, a crop and an area's geometry are
-    each one object leaf.
+  - Each control is one leaf. A curve, a crop, a mask component's
+    geometry or range, and a brush stroke are each one object leaf.
+  - An area's mask is a list of components (linear, radial, brush,
+    brightness, colour) combined in order by `add`, `subtract` or
+    `intersect`. The first is in the area's own leaves (`areas.<id>.kind`,
+    `geometry`, `range`, `strokes.<strokeId>`; `kind: 'none'` when that
+    slot is empty), the rest are parts (`areas.<id>.parts.<partId>.…`,
+    each with its own `op`). An area whose mask is one linear or radial
+    component and no parts writes exactly the leaves areas had before
+    components, so its hash is unchanged.
+  - Part and stroke IDs are `newShortId()` (12 characters, time-ordered);
+    `addComponent` and `strokeValues` refuse one longer than 16, so no
+    path passes `LIMITS.fieldPathLength`.
+  - A stroke leaf is `{ p, s, f, w, e?, r? }` with the points and pressure
+    as text (`encodeStrokeInts`: deltas, zig-zagged, base-32 varints in a
+    URL-safe alphabet), a few kilobytes and five or six JSON nodes at most.
+    `decodeStrokeInts` is bounded and never throws. In memory they are
+    numbers. A stroke that reads unchanged keeps its stored leaf and its
+    identity from one `recipeFromPaths` to the next (the app caches by it).
   - `recipeFromPaths` validates and clamps every leaf, using `RECIPE_RANGES`
     and `rangeForPath`, and ignores unknown paths.
   - New versions store only non-default leaves, and their pipeline.
@@ -141,14 +170,25 @@ library (`lock.ts`) allows one writer per device.
     exactly as written. Tests: `pipeline.test.ts`.
 - **Tombstones.** Things that devices can delete while others edit them
   are deleted with a flag, not by removing them: `deleted` on assets,
-  versions, albums and presets, and `areas.<id>.deleted` on areas.
+  versions, albums and presets, `areas.<id>.deleted` on areas and
+  `areas.<id>.parts.<partId>.deleted` on a mask's parts. A brush stroke is
+  removed by setting its leaf to null.
   - A whole-recipe write (`setRecipe`) tombstones every area the new recipe
-    leaves out.
+    leaves out, and every part, and nulls every stroke, that an area it
+    keeps no longer has (`removedAreaValues`).
 - **At most 8 areas.**
   - `MAX_AREAS` live areas are kept, the oldest by ID (IDs are UUIDv7 and
     sort by creation time), so every device keeps the same ones.
-  - Areas with bad geometry are dropped.
-  - `addArea` returns null when the recipe is full.
+  - An area whose `kind` is unknown is dropped, and so is one whose base
+    is malformed and has no live part (a corrupt area must not become an
+    empty mask that, inverted, covers the photo). Only a base `kind` of
+    'none' (what Remove writes) is an empty live mask. A malformed part is
+    left out of its mask.
+  - A mask keeps its oldest `MAX_COMPONENTS` (8) components, of them at
+    most `MAX_BRUSHES` (3) brushes; a brush its oldest `MAX_STROKES` (300)
+    strokes, each cut to `MAX_STROKE_POINTS` (400) points.
+  - `addArea` returns null when the recipe is full, `addComponent` when
+    the mask is.
 - **Built-in IDs.** Built-in presets live in code (`presets.ts`) under the
   prefix `builtin:`.
   - Stored records that claim such an ID are ignored by the view.

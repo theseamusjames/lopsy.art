@@ -5,8 +5,8 @@ import { Menu, MenuItem } from '@lopsy/ui/Menu';
 import { MAX_AREAS, liveAreas, type Area, type AreaKind, type LinearGeometry, type RadialGeometry, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import type { AreaFrame } from '../../engine/areas';
-import { AREA_SLIDERS, areaLabel, isAreaInUse } from '../area-edit';
-import { formatShape, parseShape, shapeControls, shapeValue, withShapeValue, type AreaShapeControl, type DocSize, type ShapeUnit } from '../area-shape';
+import { AREA_SLIDERS, areaLabel, isAreaInUse, maskKindLabel } from '../area-edit';
+import { formatShape, parseShape, shapeComponentOf, shapeControls, shapeValue, withShapeValue, type AreaShapeControl, type DocSize, type ShapeComponent, type ShapeUnit } from '../area-shape';
 import { areaEffectResetChanges, areaExtras, defaultAt, numberAt, rangeOf, type AreaExtraDef, type ControlDef } from '../edit-controls';
 import { CurvesControls } from '../CurvesControls/CurvesControls';
 import { EditSection } from '../EditSection/EditSection';
@@ -41,10 +41,10 @@ export interface MaskPanelProps {
   readonly isHideDisabled: boolean;
   /** Where the photo is, for the open mask's shape sliders; they show once it is known. */
   readonly shapeFrame?: { readonly frame: AreaFrame; readonly doc: DocSize } | null;
-  /** While a shape slider moves. */
-  readonly onShapeChange?: (areaId: string, geometry: LinearGeometry | RadialGeometry) => void;
+  /** While a shape slider of component `componentId` of the mask moves. */
+  readonly onShapeChange?: (areaId: string, componentId: string, geometry: LinearGeometry | RadialGeometry) => void;
   /** Once, when it is let go. */
-  readonly onShapeCommit?: (areaId: string, geometry: LinearGeometry | RadialGeometry, label: string) => void;
+  readonly onShapeCommit?: (areaId: string, componentId: string, geometry: LinearGeometry | RadialGeometry, label: string) => void;
 }
 
 /** Where focus goes once the panel has rendered again. */
@@ -346,19 +346,19 @@ export function MaskPanel({
     );
   };
 
-  const shapeSlider = (area: Area, frame: AreaFrame, doc: DocSize, control: AreaShapeControl, isOff: boolean) => (
+  const shapeSlider = (area: Area, shape: ShapeComponent, frame: AreaFrame, doc: DocSize, control: AreaShapeControl, isOff: boolean) => (
     <EditSlider
       key={control.key}
       label={control.label}
-      value={shapeValue(area, frame, doc, control.key)}
+      value={shapeValue(shape, frame, doc, control.key)}
       min={control.min}
       max={control.max}
       step={control.step}
       defaultValue={control.defaultValue}
       disabled={isOff}
       {...READOUTS[control.unit]}
-      onChange={(v) => onShapeChange?.(area.id, withShapeValue(area, frame, doc, control.key, v))}
-      onCommit={(v) => onShapeCommit?.(area.id, withShapeValue(area, frame, doc, control.key, v), control.historyLabel)}
+      onChange={(v) => onShapeChange?.(area.id, shape.id, withShapeValue(shape, frame, doc, control.key, v))}
+      onCommit={(v) => onShapeCommit?.(area.id, shape.id, withShapeValue(shape, frame, doc, control.key, v), control.historyLabel)}
     />
   );
 
@@ -371,6 +371,7 @@ export function MaskPanel({
     const shown = kept[area.id] ?? NONE;
     const extras = all.filter((extra) => shown.has(extra.key) || Object.keys(areaEffectResetChanges(recipe, extra.paths)).length > 0);
     const waiting = all.filter((extra) => !extras.includes(extra));
+    const shape = shapeComponentOf(area);
     return (
       <div key={area.id} data-mask={area.id}>
         <EditSection
@@ -426,7 +427,7 @@ export function MaskPanel({
           hide={{ isHidden, isDisabled: isHideDisabled, onToggle: () => onToggleHidden(area.id) }}
         >
           <div className={styles.kindRow}>
-            <span className={styles.kind}>{area.kind === 'linear' ? 'Linear' : 'Radial'}</span>
+            <span className={styles.kind}>{maskKindLabel(area)}</span>
             <button
               type="button"
               className={styles.button}
@@ -446,7 +447,7 @@ export function MaskPanel({
             )}
           </div>
           {extras.map((extra) => extraBlock(area, label, extra, isOff))}
-          {shapeFrame && (
+          {shapeFrame && shape && (
             <div className={styles.position}>
               <h3 className={styles.subheading}>
                 <button
@@ -461,7 +462,7 @@ export function MaskPanel({
                 </button>
               </h3>
               <div id={positionId} className={styles.shape} role="group" aria-label={`${label} position`} hidden={!isPositionOpen}>
-                {isPositionOpen && shapeControls(area).map((control) => shapeSlider(area, shapeFrame.frame, shapeFrame.doc, control, isOff))}
+                {isPositionOpen && shapeControls(shape).map((control) => shapeSlider(area, shape, shapeFrame.frame, shapeFrame.doc, control, isOff))}
               </div>
             </div>
           )}

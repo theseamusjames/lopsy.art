@@ -6,6 +6,7 @@ import {
   DEFAULT_COPY_GROUPS,
   RECIPE_GROUPS,
   addArea,
+  componentPath,
   duplicateArea,
   liveAreas,
   pickGroups,
@@ -35,6 +36,7 @@ import {
   applyChanges,
   beforeRecipe,
   changeLabel,
+  changedValues,
   flipRecipe,
   rotateRecipe,
   groupResetChanges,
@@ -71,6 +73,7 @@ import { isMobileNow, useIsMobile, useIsMobileLandscape } from '../../app/mobile
 import { span } from '../../components/Preview/preview-zoom';
 import { AreaHandles } from '../AreaHandles/AreaHandles';
 import { areaLabel } from '../area-edit';
+import { shapeComponentOf } from '../area-shape';
 import { newId } from '@lopsy/photos-core/library/ids';
 import { LevelTool } from '../LevelTool/LevelTool';
 import { SplitView } from '../SplitView/SplitView';
@@ -719,12 +722,12 @@ export function EditView({
     setIsMaskShown(isShown);
     endMaskFlash();
   };
-  const draftShape = (id: string, geometry: LinearGeometry | RadialGeometry) => {
-    setDraft({ [`areas.${id}.geometry`]: { ...geometry } });
+  const draftShape = (id: string, componentId: string, geometry: LinearGeometry | RadialGeometry) => {
+    setDraft({ [`${componentPath(id, componentId)}geometry`]: { ...geometry } });
     flashMask();
   };
-  const commitShape = (id: string, geometry: LinearGeometry | RadialGeometry, label: string) => {
-    commit({ [`areas.${id}.geometry`]: { ...geometry } }, label);
+  const commitShape = (id: string, componentId: string, geometry: LinearGeometry | RadialGeometry, label: string) => {
+    commit({ [`${componentPath(id, componentId)}geometry`]: { ...geometry } }, label);
     flashMask();
   };
 
@@ -800,15 +803,16 @@ export function EditView({
   const areaFrame = selectedArea && canEdit && !isCropping ? engine?.areaFrame() ?? null : null;
   const docSize = areaFrame ? engine?.imageSize() ?? null : null;
   const areaBox = boxOf(docSize);
+  const selectedShape = selectedArea ? shapeComponentOf(selectedArea) : undefined;
   const areaHandles =
-    selectedArea && areaFrame && docSize && areaBox ? (
+    selectedArea && selectedShape && areaFrame && docSize && areaBox ? (
       <AreaHandles
-        area={selectedArea}
+        component={selectedShape}
         frame={areaFrame}
         box={areaBox}
         docWidth={docSize.width}
-        onDraft={(geometry) => draftShape(selectedArea.id, geometry)}
-        onCommit={(geometry, label) => commitShape(selectedArea.id, geometry, label)}
+        onDraft={(geometry) => draftShape(selectedArea.id, selectedShape.id, geometry)}
+        onCommit={(geometry, label) => commitShape(selectedArea.id, selectedShape.id, geometry, label)}
       />
     ) : null;
 
@@ -1338,7 +1342,7 @@ export function EditView({
             aria-label="Rotate left"
             title="Rotate left"
             disabled={!canEdit || isBefore || isCropping}
-            onClick={() => onSetRecipe(rotateRecipe(savedRecipe, false), 'Rotate left')}
+            onClick={() => commit(changedValues(savedRecipe, rotateRecipe(savedRecipe, false)), 'Rotate left')}
           >
             <RotateCcwSquare size={16} aria-hidden />
           </button>
@@ -1348,7 +1352,7 @@ export function EditView({
             aria-label="Rotate right"
             title="Rotate right"
             disabled={!canEdit || isBefore || isCropping}
-            onClick={() => onSetRecipe(rotateRecipe(savedRecipe, true), 'Rotate right')}
+            onClick={() => commit(changedValues(savedRecipe, rotateRecipe(savedRecipe, true)), 'Rotate right')}
           >
             <RotateCwSquare size={16} aria-hidden />
           </button>
@@ -1358,7 +1362,7 @@ export function EditView({
             aria-label="Flip"
             title="Flip left to right"
             disabled={!canEdit || isBefore || isCropping}
-            onClick={() => onSetRecipe(flipRecipe(savedRecipe), 'Flip')}
+            onClick={() => commit(changedValues(savedRecipe, flipRecipe(savedRecipe)), 'Flip')}
           >
             <FlipHorizontal2 size={16} aria-hidden />
           </button>

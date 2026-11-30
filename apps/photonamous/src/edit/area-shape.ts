@@ -1,14 +1,27 @@
 /**
- * An area's shape as sliders (WCAG 2.1.1, 2.5.7): what dragging its
- * handles does, by keyboard or by typing a number. Values are on the photo
+ * A mask's linear or radial component as sliders (WCAG 2.1.1, 2.5.7): what
+ * dragging its handles does, by keyboard or by typing a number. Values are on the photo
  * as it shows, cropped and turned: positions and sizes in percent of its
  * width and height, the turn in degrees, the feather in percent of the
  * radius. They go back to the recipe's source geometry through
  * engine/areas.ts, as the handles' drags do.
  */
 
-import type { Area, LinearGeometry, RadialGeometry } from '@lopsy/photos-core/library/recipe';
+import type { Area, LinearGeometry, MaskComponent, RadialGeometry } from '@lopsy/photos-core/library/recipe';
 import { linearFromDoc, linearToDoc, radialFromDoc, radialToDoc, type AreaFrame, type Point } from '../engine/areas';
+
+/** A mask component with a position on the photo: a gradient or an ellipse, which has handles and Position sliders. */
+export type ShapeComponent = Extract<MaskComponent, { readonly kind: 'linear' | 'radial' }>;
+
+/** Whether the component is a gradient or an ellipse. */
+export function isShapeComponent(component: MaskComponent): component is ShapeComponent {
+  return component.kind === 'linear' || component.kind === 'radial';
+}
+
+/** The mask's first linear or radial component, which its handles and Position sliders act on; undefined when it has none. */
+export function shapeComponentOf(area: Area): ShapeComponent | undefined {
+  return area.components.find(isShapeComponent);
+}
 
 export type AreaShapeKey = 'startX' | 'startY' | 'endX' | 'endY' | 'centerX' | 'centerY' | 'width' | 'height' | 'turn' | 'feather';
 
@@ -53,8 +66,8 @@ export const RADIAL_SHAPE: readonly AreaShapeControl[] = [
   { key: 'feather', label: 'Feather', min: 0, max: 100, step: 1, unit: 'percent', defaultValue: 50, historyLabel: 'Mask: feather' },
 ];
 
-export function shapeControls(area: Area): readonly AreaShapeControl[] {
-  return area.kind === 'linear' ? LINEAR_SHAPE : RADIAL_SHAPE;
+export function shapeControls(component: ShapeComponent): readonly AreaShapeControl[] {
+  return component.kind === 'linear' ? LINEAR_SHAPE : RADIAL_SHAPE;
 }
 
 function percentOf(value: number, whole: number): number {
@@ -65,34 +78,34 @@ function fromPercent(percent: number, whole: number): number {
   return (percent / 100) * whole;
 }
 
-/** One of the area's shape values on the photo as it shows. */
-export function shapeValue(area: Area, frame: AreaFrame, doc: DocSize, key: AreaShapeKey): number {
-  if (area.kind === 'linear') {
-    const { p0, p1 } = linearToDoc(area.geometry, frame);
+/** One of the component's shape values on the photo as it shows. */
+export function shapeValue(component: ShapeComponent, frame: AreaFrame, doc: DocSize, key: AreaShapeKey): number {
+  if (component.kind === 'linear') {
+    const { p0, p1 } = linearToDoc(component.geometry, frame);
     if (key === 'startX') return percentOf(p0.x, doc.width);
     if (key === 'startY') return percentOf(p0.y, doc.height);
     if (key === 'endX') return percentOf(p1.x, doc.width);
     if (key === 'endY') return percentOf(p1.y, doc.height);
     return 0;
   }
-  const e = radialToDoc(area.geometry, frame);
+  const e = radialToDoc(component.geometry, frame);
   if (key === 'centerX') return percentOf(e.cx, doc.width);
   if (key === 'centerY') return percentOf(e.cy, doc.height);
   if (key === 'width') return percentOf(2 * e.rx, doc.width);
   if (key === 'height') return percentOf(2 * e.ry, doc.height);
   if (key === 'turn') return e.angle;
-  if (key === 'feather') return area.geometry.feather;
+  if (key === 'feather') return component.geometry.feather;
   return 0;
 }
 
 /**
- * The area's geometry with one shape value set and the rest as they are.
- * A linear area whose ends would meet keeps its geometry: it would have no
- * direction, and the recipe drops such an area.
+ * The component's geometry with one shape value set and the rest as they
+ * are. A linear component whose ends would meet keeps its geometry: it
+ * would have no direction, and the recipe drops such a component.
  */
-export function withShapeValue(area: Area, frame: AreaFrame, doc: DocSize, key: AreaShapeKey, value: number): LinearGeometry | RadialGeometry {
-  if (area.kind === 'linear') {
-    const { p0, p1 } = linearToDoc(area.geometry, frame);
+export function withShapeValue(component: ShapeComponent, frame: AreaFrame, doc: DocSize, key: AreaShapeKey, value: number): LinearGeometry | RadialGeometry {
+  if (component.kind === 'linear') {
+    const { p0, p1 } = linearToDoc(component.geometry, frame);
     const start: Point = {
       x: key === 'startX' ? fromPercent(value, doc.width) : p0.x,
       y: key === 'startY' ? fromPercent(value, doc.height) : p0.y,
@@ -101,10 +114,10 @@ export function withShapeValue(area: Area, frame: AreaFrame, doc: DocSize, key: 
       x: key === 'endX' ? fromPercent(value, doc.width) : p1.x,
       y: key === 'endY' ? fromPercent(value, doc.height) : p1.y,
     };
-    if (Math.hypot(end.x - start.x, end.y - start.y) < 1) return area.geometry;
+    if (Math.hypot(end.x - start.x, end.y - start.y) < 1) return component.geometry;
     return linearFromDoc(start, end, frame);
   }
-  const e = radialToDoc(area.geometry, frame);
+  const e = radialToDoc(component.geometry, frame);
   const ellipse = {
     cx: key === 'centerX' ? fromPercent(value, doc.width) : e.cx,
     cy: key === 'centerY' ? fromPercent(value, doc.height) : e.cy,
@@ -112,7 +125,7 @@ export function withShapeValue(area: Area, frame: AreaFrame, doc: DocSize, key: 
     ry: key === 'height' ? fromPercent(value, doc.height) / 2 : e.ry,
     angle: key === 'turn' ? value : e.angle,
   };
-  const feather = key === 'feather' ? Math.round(Math.min(100, Math.max(0, value))) : area.geometry.feather;
+  const feather = key === 'feather' ? Math.round(Math.min(100, Math.max(0, value))) : component.geometry.feather;
   return radialFromDoc(ellipse, feather, frame);
 }
 
