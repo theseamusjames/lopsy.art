@@ -510,10 +510,11 @@ test.describe('Combined masks', () => {
 
   test('the export shows what the screen shows for a combined mask', async ({ page }) => {
     const opened = await openPicture(page);
+    const points = FRAMED_POINTS.map((p) => p.at);
+    // The photo's own colours, read before there is a mask to darken them.
+    const plain = await coloursAt(page, opened.box, points);
     await rangeBrushGradient(page, opened);
     await setMaskValue(page, 'Mask 1', 'Exposure', '-2');
-    const points = FRAMED_POINTS.map((p) => p.at);
-    const plain = await coloursAt(page, opened.box, points);
     await expectNoRedAt(page, opened.box, points[0] ?? TOP_LEFT);
     await expect
       .poll(async () => (await coloursAt(page, opened.box, points)).map((c, i) => luma(c) < luma(plain[i] ?? NONE) - 12))
