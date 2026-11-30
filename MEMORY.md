@@ -1007,3 +1007,22 @@ really presented, read `PipelineReporter` events from a trace
 Do not edit anything under `src/` while a Playwright run is measuring or
 testing: Vite reloads the page in the middle of it, and the failure looks
 like a bug in the app.
+
+## A canvas with no context cannot be encoded, and a browser may answer with another type
+
+`new OffscreenCanvas(1, 1).convertToBlob({ type })` throws ("has no
+rendering context") until the canvas has a context: ask for a 2D one
+first. And an encoder asked for a type it cannot write does not fail: it
+answers with a PNG, so the only way to know whether a browser writes WebP
+is to encode and read the blob's `type` (Photonamous'
+`src/engine/webp-support.ts`; Safari and Playwright's WebKit answer PNG).
+Anything that encodes WebP checks the type of every blob it gets back.
+
+## Only Inter and Jersey 10 are self-hosted
+
+`--font-mono` names JetBrains Mono first, but no file in either app's
+`public/fonts/` is JetBrains Mono: monospace text is drawn in the
+device's own face (`SF Mono` on a Mac). That is harmless in the UI and
+matters wherever text becomes pixels in a file: Photonamous' watermark
+names its second font "Monospace" for that reason, and its look can
+differ between devices.
