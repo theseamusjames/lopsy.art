@@ -2886,7 +2886,17 @@ fn a_composed_radial_renders_as_the_radial_area_through_every_consumer() {
 #[test]
 fn composed_masks_set_and_then_cleared_render_as_if_never_set() {
     let analytic = radial_area(30.0, 22.0, 20.0, 12.0, [0.6, 20.0, -30.0, 25.0, 30.0, -10.0, 15.0]);
-    let Some(never) = export_with(mask_engine, &analytic, None, &|_| {}) else { return };
+    let Some(mut never_engine) = mask_engine(64, 48) else { return };
+    commands::develop::set_image_areas(&mut never_engine, &analytic).expect("areas");
+    let never = now(compositor::composite_for_export_u16(&mut never_engine));
+    now(compositor::composite_for_export_u16(&mut never_engine));
+    // What an engine that never had a composed mask holds, in use and free.
+    let pool = |e: &EngineInner| (e.texture_pool.live_entry_count(), e.texture_pool.free_entry_count());
+    let (never_live, never_free) = pool(&never_engine);
+    let holds_no_more = |e: &EngineInner, when: &str| {
+        let (live, free) = pool(e);
+        assert!(live <= never_live && free <= never_free, "{when}: {live} textures ({free} free), against {never_live} ({never_free} free) never having had masks");
+    };
     let mut engine = mask_engine(64, 48).expect("an engine");
     let baseline = textures_in_use(&engine);
     let run = test_strokes();
@@ -2901,7 +2911,8 @@ fn composed_masks_set_and_then_cleared_render_as_if_never_set() {
     commands::develop::set_image_areas(&mut engine, &analytic).expect("areas");
     assert_eq!(now(compositor::composite_for_export_u16(&mut engine)), never);
     assert!(engine.masks.texture(0).is_none());
-    assert_eq!(textures_in_use(&engine), baseline, "the mask textures went back to the pool");
+    assert_eq!(textures_in_use(&engine), baseline, "the mask textures are given up");
+    holds_no_more(&engine, "the composed area gone");
     // Back, then the mask cleared: the area is 0, as one never given a mask.
     commands::develop::set_image_areas(&mut engine, &both).expect("areas");
     commands::develop::clear_image_area_mask(&mut engine, 1);
@@ -2914,9 +2925,11 @@ fn composed_masks_set_and_then_cleared_render_as_if_never_set() {
     now(compositor::composite_for_export_u16(&mut engine));
     commands::develop::clear_image_areas(&mut engine);
     assert_eq!(textures_in_use(&engine), baseline);
+    holds_no_more(&engine, "every area cleared");
     assert!(engine.masks.get(1).is_none());
     commands::develop::set_image_areas(&mut engine, &analytic).expect("areas");
     assert_eq!(now(compositor::composite_for_export_u16(&mut engine)), never);
+    holds_no_more(&engine, "rendered again with no composed area");
     assert_no_gpu_errors();
 }
 
@@ -3048,6 +3061,39 @@ fn add_over(engine: &mut EngineInner) {
     commands::layer::upload_layer_pixels_f32_rect(engine, "over", 30, 20, 0, 0, 30, 20, &pixels).expect("pixels");
 }
 
+/// `LensSettings` JSON for the 64 × 48 photo, unturned, with the manual
+/// distortion and vignetting sliders (the lens frame its centre and
+/// half-diagonal, as the app makes it without file data).
+fn lens_json(distortion: f32, vignetting: f32) -> String {
+    format!(
+        r#"{{"toSource":[1,0,0,0,1,0,0,0,1],"toLens":[0.025,0,-0.8,0,0.025,-0.6],"fromLens":[40,0,32,0,40,24],"sourceSize":[64,48],
+           "warp":null,"falloff":null,"gainMap":null,"distortion":{distortion},"vignetting":{vignetting},"fringes":0,"encoded":false}}"#
+    )
+}
+
+/// The photo's layer re-rendered through the open session: the lens pass
+/// with these sliders, into the framed rectangle.
+fn composite_lens(engine: &mut EngineInner, distortion: f32, vignetting: f32) {
+    commands::layer::prepare_layer_transform_target(engine, "raw", 0, 0, 64, 48).expect("target");
+    commands::layer::composite_layer_transform_lens(engine, &lens_json(distortion, vignetting), 0, 0, &[]).expect("lens");
+}
+
+/// The photo's layer re-rendered through the open session, turned by
+/// `degrees` about its centre, into the framed rectangle.
+fn composite_turned(engine: &mut EngineInner, degrees: f32) {
+    let (s, c) = (-degrees.to_radians()).sin_cos();
+    commands::layer::prepare_layer_transform_target(engine, "raw", 0, 0, 64, 48).expect("target");
+    commands::layer::composite_layer_transform_affine(engine, &[c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0], 32.0, 24.0, 32.0, 24.0).expect("turn");
+}
+
+/// A whole transform session as Photonamous runs one: begun, the layer
+/// re-rendered by `render`, ended.
+fn transform_session(engine: &mut EngineInner, render: impl FnOnce(&mut EngineInner)) {
+    commands::layer::begin_layer_transform(engine, "raw", 0, 0, 64, 48).expect("begin");
+    render(engine);
+    commands::layer::drop_float(engine);
+}
+
 fn stage_one_changes() -> Vec<StageOneChange> {
     let none: fn(&mut EngineInner) = |_| {};
     let change = |what, change: fn(&mut EngineInner)| StageOneChange { what, make: mask_engine, setup: none, change, keeps_brush: true };
@@ -3098,6 +3144,13 @@ fn stage_one_changes() -> Vec<StageOneChange> {
                 .replace(r#""mask":null"#, r#""mask":{"enabled":true,"linked":true,"width":64,"height":48}"#);
             commands::layer::update_layer(e, &json).expect("mask on");
         }),
+        StageOneChange {
+            what: "the layer resampled through the lens pass with other settings",
+            setup: |e| transform_session(e, |e| composite_lens(e, 25.0, 0.0)),
+            change: |e| transform_session(e, |e| composite_lens(e, -30.0, 40.0)),
+            ..change("", none)
+        },
+        change("the layer straightened", |e| transform_session(e, |e| composite_turned(e, 4.0))),
         change("a layer added", add_over),
         StageOneChange { what: "a layer removed", setup: add_over, change: |e| commands::layer::remove_layer(e, "over"), ..change("", none) },
         StageOneChange {
@@ -3184,6 +3237,48 @@ fn a_range_mask_is_built_again_after_each_change_to_stage_one_as_a_fresh_build_w
         assert_eq!(is_marked(&rebuilt[1]), case.keeps_brush, "{}: a brush is kept unless its texture or region went", case.what);
         assert_no_gpu_errors();
     }
+}
+
+#[test]
+fn a_range_mask_is_kept_while_a_transform_session_is_open_and_measured_again_after_each_render() {
+    let Some(mut engine) = mask_engine(64, 48) else { return };
+    set_range_masks(&mut engine);
+    commands::layer::begin_layer_transform(&mut engine, "raw", 0, 0, 64, 48).expect("begin");
+    composite_lens(&mut engine, 25.0, 0.0);
+    for i in RANGED {
+        built_mask(&mut engine, i);
+    }
+    mark_masks(&mut engine);
+    for i in RANGED {
+        assert!(is_marked(&built_mask(&mut engine, i)), "area {i}: kept while the session is open");
+    }
+    engine.needs_recomposite = true;
+    compositor::render(&mut engine);
+    assert!(is_marked(&built_mask(&mut engine, 0)), "kept through a live frame in the session");
+    // A fresh engine whose layer was rendered once, in a session of its own,
+    // as the open session renders it last.
+    let fresh = |render: fn(&mut EngineInner)| -> Vec<Vec<f32>> {
+        let mut fresh = mask_engine(64, 48).expect("an engine");
+        transform_session(&mut fresh, render);
+        set_range_masks(&mut fresh);
+        RANGED.iter().map(|&i| built_mask(&mut fresh, i)).collect()
+    };
+    let renders: [(&str, fn(&mut EngineInner)); 2] =
+        [("other lens settings", |e| composite_lens(e, -30.0, 40.0)), ("an angle", |e| composite_turned(e, 4.0))];
+    let mut last = Vec::new();
+    for (what, render) in renders {
+        render(&mut engine);
+        last = RANGED.iter().map(|&i| built_mask(&mut engine, i)).collect();
+        assert!(last.iter().all(|m| !is_marked(m)), "{what}: measured again");
+        assert_eq!(last, fresh(render), "{what}: as a fresh build");
+        mark_masks(&mut engine);
+    }
+    // Ending the session writes nothing: the masks are kept, and what they
+    // hold is still a fresh build of the layer as it is.
+    commands::layer::drop_float(&mut engine);
+    assert!(RANGED.iter().all(|&i| is_marked(&built_mask(&mut engine, i))), "kept once the session ends");
+    assert_eq!(last, fresh(|e| composite_turned(e, 4.0)));
+    assert_no_gpu_errors();
 }
 
 #[test]
