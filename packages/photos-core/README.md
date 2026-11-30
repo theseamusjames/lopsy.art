@@ -151,6 +151,16 @@ library (`lock.ts`) allows one writer per device.
     identity from one `recipeFromPaths` to the next (the app caches by it).
   - `recipeFromPaths` validates and clamps every leaf, using `RECIPE_RANGES`
     and `rangeForPath`, and ignores unknown paths.
+  - A recipe is a value: never changed once made. `recipeToPaths` and
+    `liveAreas` are worked out once per recipe object (and `areas`
+    record) and frozen; a caller copies before changing. An area whose
+    own effects are all at their defaults shares one frozen effects
+    recipe. `recipeWithChanges` reads a recipe with some leaves changed
+    as `recipeFromPaths` would, but keeps each area no change names (one
+    a read made, so it reads back the same) as the same object, and the
+    `areas` record when every area is kept: a draft costs the leaves it
+    changes. `recipe-reuse.test.ts` holds it to the plain read over
+    random edits of every kind of leaf.
   - New versions store only non-default leaves, and their pipeline.
   - Controls added after the first release (`LATER_PATHS`, `LATER_GROUPS`)
     count in `recipeHash` only when they are set. New fields must keep

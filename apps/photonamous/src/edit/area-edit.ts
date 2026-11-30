@@ -156,14 +156,21 @@ export const AREA_SLIDERS = [
   { key: 'saturation', label: 'Saturation' },
 ] as const;
 
+/** `hasAreaEffects`, by the effects recipe it was worked out for: recipes never change, and most masks share one. */
+const effectsInUse = new WeakMap<Area['effects'], boolean>();
+
 /**
  * Whether the mask's own effects (its layer: whites, curves, colour grading
  * and the rest, `Area.effects`) change anything.
  */
 export function hasAreaEffects(area: Area): boolean {
+  const known = effectsInUse.get(area.effects);
+  if (known !== undefined) return known;
   const own = recipeToPaths(area.effects);
   const defaults = recipeToPaths(DEFAULT_RECIPE);
-  return areaEffectPaths().some((path) => JSON.stringify(own[path]) !== JSON.stringify(defaults[path]));
+  const isInUse = areaEffectPaths().some((path) => JSON.stringify(own[path]) !== JSON.stringify(defaults[path]));
+  effectsInUse.set(area.effects, isInUse);
+  return isInUse;
 }
 
 /** Whether the mask changes the photo: a slider off zero, or an effect of its own doing something. */

@@ -625,8 +625,17 @@ export type RecipeLeaf =
   | BrushStrokeLeaf
   | null;
 
-/** The recipe flattened to dotted paths ('tone.exposure' -> 0.3). */
-export function recipeToPaths(recipe: Recipe): Record<string, RecipeLeaf> {
+/** Each recipe's leaves, by the recipe object: a recipe is a value, never changed once made. */
+const pathsByRecipe = new WeakMap<Recipe, Readonly<Record<string, RecipeLeaf>>>();
+
+/**
+ * The recipe flattened to dotted paths ('tone.exposure' -> 0.3). Worked
+ * out once per recipe object and shared by every caller, so the record is
+ * frozen: a caller that wants other leaves copies it first.
+ */
+export function recipeToPaths(recipe: Recipe): Readonly<Record<string, RecipeLeaf>> {
+  const known = pathsByRecipe.get(recipe);
+  if (known) return known;
   const out: Record<string, RecipeLeaf> = {};
   out['pipeline'] = recipe.pipeline;
   out['profile.id'] = recipe.profile.id;
@@ -670,16 +679,23 @@ export function recipeToPaths(recipe: Recipe): Record<string, RecipeLeaf> {
   out['colorGrading.blending'] = recipe.colorGrading.blending;
   out['colorGrading.balance'] = recipe.colorGrading.balance;
   for (const area of liveAreas(recipe)) Object.assign(out, areaPaths(area));
+  Object.freeze(out);
+  pathsByRecipe.set(recipe, out);
   return out;
 }
+
+/** Each area's leaves, by the area object, as a recipe's are kept by the recipe. */
+const pathsByArea = new WeakMap<Area, Readonly<Record<string, RecipeLeaf>>>();
 
 /**
  * An area's leaves, by full recipe path. An area whose mask is one linear
  * or radial base and no parts writes exactly the leaves areas had before
  * masks were made of components (`kind`, `geometry`, …), so its hash is
- * unchanged.
+ * unchanged. Worked out once per area object, and frozen.
  */
-function areaPaths(area: Area): Record<string, RecipeLeaf> {
+function areaPaths(area: Area): Readonly<Record<string, RecipeLeaf>> {
+  const known = pathsByArea.get(area);
+  if (known) return known;
   const p = `areas.${area.id}.`;
   const components = area.components ?? [];
   const base = components.find((c) => c.id === BASE_COMPONENT);
@@ -698,6 +714,8 @@ function areaPaths(area: Area): Record<string, RecipeLeaf> {
     componentLeaves(pp, c, out);
     out[`${pp}op`] = c.op;
   }
+  Object.freeze(out);
+  pathsByArea.set(area, out);
   return out;
 }
 
@@ -721,9 +739,19 @@ function shapeField(kind: ComponentKind): 'geometry' | 'range' | null {
   return null;
 }
 
-/** The live areas in creation order (their IDs are time-ordered). */
+const NO_AREAS: readonly Area[] = Object.freeze([]);
+/** The live areas in order, by the record that holds them (a recipe's `areas`). */
+const liveByRecord = new WeakMap<Readonly<Record<string, Area>>, readonly Area[]>();
+
+/** The live areas in creation order (their IDs are time-ordered). Worked out once per `areas` record, and frozen. */
 export function liveAreas(recipe: Recipe): readonly Area[] {
-  return Object.values(recipe.areas ?? {}).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const record = recipe.areas;
+  if (!record) return NO_AREAS;
+  const known = liveByRecord.get(record);
+  if (known) return known;
+  const list = Object.freeze(Object.values(record).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+  liveByRecord.set(record, list);
+  return list;
 }
 
 /** The leaves of component `componentId` of area `areaId` start with this: the area's own for BASE_COMPONENT, else its part's. */
@@ -1077,8 +1105,23 @@ interface AreaIndex {
   readonly strokes: Map<string, string[]>;
 }
 
-/** The areas the paths hold: tombstoned and malformed ones dropped, then the oldest MAX_AREAS kept. */
-function areasFrom(paths: Readonly<Record<string, unknown>>): Record<string, Area> {
+/**
+ * What a read may keep of the recipe the paths were flattened from
+ * (`recipeWithChanges`): its `areas` record, and those of its areas whose
+ * leaves in the paths are exactly their own, by ID.
+ */
+interface KeptAreas {
+  readonly record: Readonly<Record<string, Area>>;
+  readonly areas: ReadonlyMap<string, Area>;
+}
+
+/**
+ * The areas the paths hold: tombstoned and malformed ones dropped, then the
+ * oldest MAX_AREAS kept. An area `kept` holds is taken as it is in place of
+ * reading its leaves, and when the record would hold the same areas as
+ * `kept`'s, it is that record.
+ */
+function areasFrom(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | null): Readonly<Record<string, Area>> {
   // One pass finds every area, part and stroke; an area then reads only its own leaves.
   const index = new Map<string, AreaIndex>();
   for (const path of Object.keys(paths)) {
@@ -1092,6 +1135,8 @@ function areasFrom(paths: Readonly<Record<string, unknown>>): Record<string, Are
       entry = { parts: new Set(), strokes: new Map() };
       index.set(id, entry);
     }
+    // A kept area's leaves are not read.
+    if (kept?.areas.has(id)) continue;
     let component = BASE_COMPONENT;
     let rest = field;
     const part = PART_FIELD.exec(field);
@@ -1109,16 +1154,25 @@ function areasFrom(paths: Readonly<Record<string, unknown>>): Record<string, Are
     else entry.strokes.set(component, [stroke]);
   }
   const out: Record<string, Area> = {};
-  let kept = 0;
+  let count = 0;
   for (const id of [...index.keys()].sort()) {
-    if (kept >= MAX_AREAS) break;
-    const area = areaFrom(id, paths, index.get(id) ?? { parts: new Set(), strokes: new Map() });
+    if (count >= MAX_AREAS) break;
+    const area = kept?.areas.get(id) ?? areaFrom(id, paths, index.get(id) ?? { parts: new Set(), strokes: new Map() });
     if (!area) continue;
     out[id] = area;
-    kept++;
+    count++;
   }
-  return out;
+  return kept && isSameRecord(out, kept.record) ? kept.record : out;
 }
+
+/** Whether two records of areas hold the same area objects under the same IDs. */
+function isSameRecord(a: Readonly<Record<string, Area>>, b: Readonly<Record<string, Area>>): boolean {
+  const ids = Object.keys(a);
+  return ids.length === Object.keys(b).length && ids.every((id) => Object.prototype.hasOwnProperty.call(b, id) && b[id] === a[id]);
+}
+
+/** The areas `areaFrom` made: each reads back from its own leaves (`areaPaths`) as the same area. */
+const readAreas = new WeakSet<Area>();
 
 /**
  * The area, or null when it is deleted, its `kind` is neither a
@@ -1158,16 +1212,58 @@ function areaFrom(id: string, paths: Readonly<Record<string, unknown>>, index: A
   const adjustments = Object.fromEntries(
     AREA_ADJUSTMENTS.map((key) => [key, clamp(`${p}adjustments.${key}`, paths[`${p}adjustments.${key}`], 0)]),
   ) as unknown as AreaAdjustments;
-  return {
+  const area: Area = {
     id,
     invert: paths[`${p}invert`] === true,
     amount: clamp(`${p}amount`, paths[`${p}amount`], 100),
     name: typeof name === 'string' ? name.slice(0, 100) : '',
     adjustments,
-    // Read as a recipe is, so each leaf is held to its range and a missing or broken one is its default.
-    effects: recipeFromPaths(Object.fromEntries(areaEffectPaths().map((path) => [path, paths[`${p}${AREA_FX}${path}`]]))),
+    effects: effectsFrom(`${p}${AREA_FX}`, paths),
     components,
   };
+  readAreas.add(area);
+  return area;
+}
+
+/**
+ * An area's own effects, from its leaves under `prefix`: read as a recipe
+ * is, so each leaf is held to its range and a missing or broken one is its
+ * default. When every leaf reads as its default (as almost every area's
+ * do), the one recipe `defaultEffects` gives, which is what they read as.
+ */
+function effectsFrom(prefix: string, paths: Readonly<Record<string, unknown>>): Recipe {
+  const effectPaths = areaEffectPaths();
+  if (effectPaths.every((path) => readsAsDefault(path, paths[`${prefix}${path}`]))) return defaultEffects();
+  return recipeFromPaths(Object.fromEntries(effectPaths.map((path) => [path, paths[`${prefix}${path}`]])));
+}
+
+/**
+ * Whether `recipeFromPaths` reads the value at one of an area's own effect
+ * paths as that setting's default: a curve that reads as the identity, or
+ * a number that clamps to the default (missing and broken ones fall back
+ * to it).
+ */
+function readsAsDefault(path: string, value: unknown): boolean {
+  if (value === undefined) return true;
+  if (path.startsWith('curves.')) return curveFrom(value) === IDENTITY_CURVE;
+  const fallback = DEFAULT_PATHS[path];
+  return typeof fallback === 'number' && Object.is(clamp(path, value, fallback), fallback);
+}
+
+let noEffects: Recipe | null = null;
+
+/** The effects of an area that has none of its own: what no leaves read as, made once, frozen and shared. */
+function defaultEffects(): Recipe {
+  noEffects ??= freezeDeep(recipeFromPaths({}));
+  return noEffects;
+}
+
+function freezeDeep<T>(value: T): T {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) freezeDeep(child);
+  }
+  return value;
 }
 
 /** A leaf of an area, as `recipeFromPaths` would read it on its own; undefined to drop it. */
@@ -1458,6 +1554,29 @@ function isIdentityCurve(points: readonly CurvePoint[]): boolean {
  * ignored, so a recipe written by a newer app still opens.
  */
 export function recipeFromPaths(paths: Readonly<Record<string, unknown>>): Recipe {
+  return readRecipe(paths, null);
+}
+
+/**
+ * `recipe` with `changes` (recipe values by path) applied: what
+ * `recipeFromPaths({ ...recipeToPaths(recipe), ...changes })` reads, with
+ * each area of `recipe` that no change names, and that was itself read
+ * from paths, kept as the same object (its leaves are its own, so it would
+ * read back the same), and with every area kept, the `areas` record too.
+ * What an edit's draft costs is then the leaves it changes, not every mask.
+ */
+export function recipeWithChanges(recipe: Recipe, changes: Readonly<Record<string, unknown>>): Recipe {
+  const named = new Set<string>();
+  for (const path of Object.keys(changes)) {
+    const id = path.startsWith('areas.') ? AREA_PATH.exec(path)?.[1] : undefined;
+    if (id !== undefined) named.add(id);
+  }
+  const areas = new Map<string, Area>();
+  for (const area of liveAreas(recipe)) if (!named.has(area.id) && readAreas.has(area)) areas.set(area.id, area);
+  return readRecipe({ ...recipeToPaths(recipe), ...changes }, { record: recipe.areas ?? {}, areas });
+}
+
+function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | null): Recipe {
   const d = DEFAULT_RECIPE;
   const num = (path: string, fallback: number) => clamp(path, paths[path], fallback);
   const rotate = paths['framing.rotate'];
@@ -1553,7 +1672,7 @@ export function recipeFromPaths(paths: Readonly<Record<string, unknown>>): Recip
       blending: num('colorGrading.blending', DEFAULT_BLENDING),
       balance: num('colorGrading.balance', 0),
     },
-    areas: areasFrom(paths),
+    areas: areasFrom(paths, kept),
   };
 }
 
