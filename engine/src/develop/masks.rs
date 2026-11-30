@@ -30,13 +30,22 @@
 //! (each `setImageAreaMask` whose blocks differ from what is set takes a new
 //! generation; one with the same blocks keeps it), the document's size,
 //! its region and the texture it was drawn into. An area with a brightness
-//! or colour range is built again on every run of the chain: nothing the
-//! engine keeps says for certain that the stage-1 composite is what it was
-//! (layer pixels, positions, the background, a stroke or float being drawn
-//! all feed it), so correctness comes first. A slider that changes no mask
-//! rebuilds only those.
+//! or colour range also keeps the stage-1 key it was built with
+//! ([`StageOne`]): everything the stage-1 composite is made of (each layer's
+//! whole description in stack order, its content generation, its texture
+//! and its mask's, the background, the document's size, region and colour
+//! mode, seamless wrap) and the reference decode. Every writer of a layer's
+//! texture or mask marks the layer (`EngineInner::mark_layer_dirty`), which
+//! gives it a content generation never used before, so new pixels change
+//! the key. While stage 1 holds something the key does not describe (a
+//! stroke, float, transform, preview or mask edit in progress, an adjusted
+//! group, a layer effect: [`stage_one_is_described`]) there is no key, and
+//! an area with a range is built on every run of the chain. An area without
+//! one never reads stage 1, so a change to the layers does not rebuild it.
+//! A slider that changes no mask and nothing before the chain rebuilds none.
 
 use lopsy_core::areas::{MAX_AREAS, STRIDE};
+use lopsy_core::layer::LayerDesc;
 use lopsy_core::look::oklab_matrices;
 use lopsy_core::mask::{Component, Mask, Op, ReferenceDecode, COMPONENT_STRIDE, MAX_COMPONENTS};
 use lopsy_core::tile::Region;
@@ -65,13 +74,165 @@ pub struct AreaMaskSet {
 }
 
 /// What a built channel was built from.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct BuiltKey {
     /// The set's generation, 0 for none.
     generation: u64,
     size: (u32, u32),
     region: Option<Region>,
     texture: TextureHandle,
+    /// For a mask with a range, the stage-1 key it was measured on; `None`
+    /// for one without.
+    stage_one: Option<StageOneKey>,
+}
+
+/// Everything the stage-1 composite and the reference decode are made of,
+/// as far as the engine's state says, while [`stage_one_is_described`]
+/// holds. Equal for two runs of the chain only when stage 1 and the decode
+/// are the same. Its fields (and those below) are read only by the key,
+/// through `Debug`.
+#[derive(Debug)]
+#[allow(dead_code)]
+struct StageOne<'a> {
+    /// The stack in order, hidden layers included (a layer shown again
+    /// changes nothing else).
+    layers: Vec<StageOneLayer<'a>>,
+    background: [f32; 4],
+    size: (u32, u32),
+    region: Option<Region>,
+    /// The blend shader's display decode (`EngineInner::doc_color_mode`).
+    color_mode: u32,
+    /// Seamless wrap: each layer tiled across the document.
+    wraps: bool,
+    decode: ReferenceDecode,
+}
+
+/// One layer as stage 1 composites it.
+#[derive(Debug)]
+#[allow(dead_code)]
+struct StageOneLayer<'a> {
+    /// The whole description: position, size, opacity, blend mode,
+    /// visibility, effects, mask state and whatever is added to it later.
+    desc: &'a LayerDesc,
+    /// `EngineInner::layer_content_gen`: new for every write to the layer's
+    /// texture or its mask.
+    content_gen: u64,
+    texture: Option<TextureState>,
+    mask: Option<TextureState>,
+}
+
+/// A layer's texture or mask texture: its handle, its size and whether it
+/// is there. A handle is reused once released, so the content generation,
+/// not the handle, says the pixels are the same.
+#[derive(Debug)]
+#[allow(dead_code)]
+struct TextureState {
+    handle: TextureHandle,
+    size: Option<(u32, u32)>,
+    is_live: bool,
+}
+
+/// A stage-1 key: [`StageOne`] written out in full, every value as Rust
+/// prints it (a float as the shortest text that reads back as it, so −0,
+/// the infinities and NaN are each distinct), so two keys are equal only
+/// when every input is. Not a hash: no two different inputs share one.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct StageOneKey(String);
+
+impl StageOne<'_> {
+    fn key(&self) -> StageOneKey {
+        StageOneKey(format!("{self:?}"))
+    }
+}
+
+/// Whether the stage-1 composite is made only of what [`StageOne`] holds,
+/// so a range measured on it may be kept. It is not while any of these is
+/// in use, each of which `compositor::composite` draws into stage 1, or
+/// draws there differently from an export
+/// (`compositor::composite_layers_for_export_with`), with no content
+/// generation saying so:
+///
+/// - a brush, pencil or eraser stroke in progress (`brush.stroke_textures`:
+///   `composite` merges it with its layer for the effects, or blends it
+///   over the layer after it, "Active stroke texture"; never in an export);
+/// - a Dodge and Burn or Sponge stroke in progress
+///   (`brush.stroke_dodge_textures`, `brush.stroke_sponge_textures`:
+///   `coverage_stroke_gpu::render_preview` drawn in the layer's place);
+/// - a layer's mask being edited (`mask_edit_layer_id`: `composite` draws
+///   that layer without its mask and the blue overlay into the composite,
+///   `render_mask_overlay` and `render_routed_mask_edit_overlay`);
+/// - a filter run on a layer's mask (`mask_filter_target`: the mask sits in
+///   the layer's texture slot and its rectangle in the layer's description
+///   until `filter_gpu::end_mask_filter_target`);
+/// - an adjusted group (`groups.adjustments`: `composite` replays its
+///   children from the pre-adjustment cache, and on an HDR screen keeps
+///   what the outermost one pushes above white; an export does neither);
+/// - a layer effect, glow, shadow or stroke (`desc.effects`: `composite`
+///   replays them from the effect cache, an export draws them again).
+///
+/// And these, which reach stage 1 only through their layer's texture and
+/// mark it with each write, but are a drag in progress, so a range is not
+/// kept while one lasts: a floating selection (`float.layer_id`), a
+/// multi-layer transform (`layer_transform`), and a filter, gradient or
+/// shape preview (`previews`). Text being edited is not one: it reaches
+/// stage 1 as its layer's pixels (`text_transform_gpu`, which marks it).
+/// The quick mask, the area overlay and the screen's overlays are drawn
+/// after the chain, not into stage 1.
+pub(crate) fn stage_one_is_described(engine: &EngineInner) -> bool {
+    let brush = &engine.brush;
+    let has_effects = engine.layer_stack.iter().any(|l| {
+        let e = &l.effects;
+        e.outer_glow.as_ref().is_some_and(|g| g.enabled)
+            || e.inner_glow.as_ref().is_some_and(|g| g.enabled)
+            || e.drop_shadow.as_ref().is_some_and(|s| s.enabled)
+            || e.stroke.as_ref().is_some_and(|s| s.enabled)
+    });
+    brush.stroke_textures.is_empty()
+        && brush.stroke_dodge_textures.is_empty()
+        && brush.stroke_sponge_textures.is_empty()
+        && engine.mask_edit_layer_id.is_none()
+        && engine.mask_filter_target.is_none()
+        && engine.groups.adjustments.is_empty()
+        && !has_effects
+        && engine.float.layer_id.is_none()
+        && engine.layer_transform.is_empty()
+        && engine.previews.filter_layer_id.is_none()
+        && engine.previews.gradient_layer_id.is_none()
+        && engine.previews.shape_layer_id.is_none()
+}
+
+/// The stage-1 key of the engine as it is, or `None` while stage 1 holds
+/// something no key describes ([`stage_one_is_described`]).
+fn stage_one_key(engine: &EngineInner) -> Option<StageOneKey> {
+    if !stage_one_is_described(engine) {
+        return None;
+    }
+    let state = |handle: Option<&TextureHandle>| {
+        handle.map(|&handle| TextureState {
+            handle,
+            size: engine.texture_pool.get_size(handle),
+            is_live: engine.texture_pool.get(handle).is_some(),
+        })
+    };
+    let stage_one = StageOne {
+        layers: engine
+            .layer_stack
+            .iter()
+            .map(|desc| StageOneLayer {
+                desc,
+                content_gen: engine.layer_content_gen(&desc.id),
+                texture: state(engine.layer_textures.get(&desc.id)),
+                mask: state(engine.layer_masks.get(&desc.id)),
+            })
+            .collect(),
+        background: engine.bg_color,
+        size: (engine.doc_width, engine.doc_height),
+        region: engine.document_region,
+        color_mode: engine.doc_color_mode,
+        wraps: engine.overlays.seamless_pattern && engine.overlays.seamless_wrap,
+        decode: reference_decode(engine),
+    };
+    Some(stage_one.key())
 }
 
 /// The composed masks of a document and their textures.
@@ -199,8 +360,9 @@ fn build_params(engine: &EngineInner, mask: &Mask) -> AreaMaskBuildParams {
 }
 
 /// Build every composed area's mask whose key no longer holds (and every
-/// one with a range), and give back a group's texture once no area in it
-/// is composed. Failures are logged; the chain goes on.
+/// one with a range while there is no stage-1 key), and give back a
+/// group's texture once no area in it is composed. Failures are logged;
+/// the chain goes on.
 pub fn build(engine: &mut EngineInner) {
     let composed = composed(engine);
     if !composed.iter().any(|&c| c) && engine.masks.textures.iter().all(Option::is_none) {
@@ -224,18 +386,28 @@ pub fn build(engine: &mut EngineInner) {
             }
         }
     }
+    let ranged = |engine: &EngineInner, i: usize| engine.masks.sets[i].as_ref().is_some_and(|s| s.mask.has_range());
+    // Read once, and only when a composed area has a range.
+    let stage_one = if (0..MAX_AREAS).any(|i| composed[i] && ranged(engine, i)) { stage_one_key(engine) } else { None };
     for index in (0..MAX_AREAS).filter(|&i| composed[i]) {
         let Some(texture) = engine.masks.textures[index / AREAS_PER_TEXTURE] else { continue };
-        let set = engine.masks.sets[index].as_ref();
-        let key = BuiltKey { generation: set.map_or(0, |s| s.generation), size, region: engine.document_region, texture };
-        let has_range = set.is_some_and(|s| s.mask.has_range());
-        if !has_range && engine.masks.built[index] == Some(key) {
+        let has_range = ranged(engine, index);
+        // A range is kept only with a stage-1 key to keep it by.
+        let is_kept = !has_range || stage_one.is_some();
+        let key = BuiltKey {
+            generation: engine.masks.sets[index].as_ref().map_or(0, |s| s.generation),
+            size,
+            region: engine.document_region,
+            texture,
+            stage_one: if has_range { stage_one.clone() } else { None },
+        };
+        if is_kept && engine.masks.built[index].as_ref() == Some(&key) {
             continue;
         }
-        let mask = set.map(|s| s.mask.clone()).unwrap_or_default();
+        let mask = engine.masks.sets[index].as_ref().map(|s| s.mask.clone()).unwrap_or_default();
         engine.masks.built[index] = None;
         match build_area(engine, &mask, texture, index % AREAS_PER_TEXTURE) {
-            Ok(()) if !has_range => engine.masks.built[index] = Some(key),
+            Ok(()) if is_kept => engine.masks.built[index] = Some(key),
             Ok(()) => {}
             Err(e) => crate::host::log(crate::host::LogLevel::Error, &format!("Area mask {index}: {e}")),
         }
@@ -330,6 +502,81 @@ mod tests {
         assert_eq!(s[24..27], [2.0, 1.0, 1.0], "the second brush is channel 1");
         assert_eq!(s[36..44], [1.0, 0.0, 5.0, 6.0, 7.0, 8.0, 0.5, 0.25]);
         assert!(s[48..].iter().all(|&v| v == 0.0));
+    }
+
+    fn desc(id: &str) -> LayerDesc {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": id, "layer_type": "Raster", "visible": true, "locked": false,
+            "opacity": 1.0, "blend_mode": "Normal", "x": 0, "y": 0, "width": 64, "height": 48,
+            "clip_to_below": false, "mask": null,
+        }))
+        .unwrap()
+    }
+
+    fn texture(handle: usize) -> Option<TextureState> {
+        Some(TextureState { handle: TextureHandle(handle), size: Some((64, 48)), is_live: true })
+    }
+
+    /// The stage-1 key of `descs`, each with content generation 7 and a
+    /// texture, and `change` made first.
+    fn key_of(descs: &[LayerDesc], change: impl FnOnce(&mut StageOne)) -> StageOneKey {
+        let mut stage_one = StageOne {
+            layers: descs.iter().enumerate().map(|(i, desc)| StageOneLayer { desc, content_gen: 7, texture: texture(i + 3), mask: None }).collect(),
+            background: [1.0; 4],
+            size: (64, 48),
+            region: None,
+            color_mode: 0,
+            wraps: false,
+            decode: ReferenceDecode::encoded(SourceEncoding::Srgb),
+        };
+        change(&mut stage_one);
+        stage_one.key()
+    }
+
+    #[test]
+    fn the_stage_one_key_is_the_same_for_the_same_inputs_and_changes_with_each() {
+        let one = [desc("photo")];
+        let two = [desc("photo"), desc("over")];
+        let base = key_of(&one, |_| {});
+        assert_eq!(key_of(&one, |_| {}), base);
+        let changed = |what: &str, key: StageOneKey| assert_ne!(key, base, "{what} changes the key");
+        let edit = |f: fn(&mut LayerDesc)| {
+            let mut d = desc("photo");
+            f(&mut d);
+            d
+        };
+        // The descriptions outlive the keys made from them.
+        let moved = [edit(|d| d.x = 1)];
+        let sized = [edit(|d| d.width = 65)];
+        let faded = [edit(|d| d.opacity = 0.5)];
+        let hidden = [edit(|d| d.visible = false)];
+        let negative = [edit(|d| d.opacity = -0.0)];
+        changed("moving the layer", key_of(&moved, |_| {}));
+        changed("resizing the layer", key_of(&sized, |_| {}));
+        changed("its opacity", key_of(&faded, |_| {}));
+        changed("hiding it", key_of(&hidden, |_| {}));
+        assert_ne!(key_of(&negative, |_| {}), key_of(&[edit(|d| d.opacity = 0.0)], |_| {}), "-0 and 0 differ");
+        changed("adding a layer", key_of(&two, |_| {}));
+        let reordered = [desc("over"), desc("photo")];
+        assert_ne!(key_of(&reordered, |_| {}), key_of(&two, |_| {}), "reordering the stack changes the key");
+        changed("new pixels", key_of(&one, |s| s.layers[0].content_gen = 8));
+        changed("another texture", key_of(&one, |s| s.layers[0].texture = texture(9)));
+        changed("a texture of another size", key_of(&one, |s| s.layers[0].texture.as_mut().unwrap().size = Some((64, 47))));
+        changed("a texture gone", key_of(&one, |s| s.layers[0].texture.as_mut().unwrap().is_live = false));
+        changed("a mask", key_of(&one, |s| s.layers[0].mask = texture(4)));
+        changed("the background", key_of(&one, |s| s.background = [0.0, 0.0, 0.0, 1.0]));
+        changed("the document's size", key_of(&one, |s| s.size = (64, 49)));
+        changed("a region", key_of(&one, |s| s.region = Some(Region::new(0, 0, 128, 96, 64, 48).unwrap())));
+        changed("the colour mode", key_of(&one, |s| s.color_mode = 1));
+        changed("seamless wrap", key_of(&one, |s| s.wraps = true));
+        changed("the source space", key_of(&one, |s| s.decode = ReferenceDecode::encoded(SourceEncoding::DisplayP3)));
+        let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let raw = key_of(&one, |s| s.decode = ReferenceDecode::raw(&identity, 0.0));
+        changed("a RAW reference", raw.clone());
+        assert_ne!(key_of(&one, |s| s.decode = ReferenceDecode::raw(&identity, 0.5)), raw, "the baseline exposure");
+        let mut other = identity;
+        other[1] = 0.01;
+        assert_ne!(key_of(&one, |s| s.decode = ReferenceDecode::raw(&other, 0.0)), raw, "the as-shot matrix");
     }
 
     #[test]
