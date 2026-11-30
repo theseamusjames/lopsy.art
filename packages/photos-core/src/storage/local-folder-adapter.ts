@@ -142,7 +142,13 @@ export class LocalFolderAdapter implements StorageAdapter {
       const dir = await this.dirOf(parent, true);
       const diskName = await this.uniqueDiskName(parent, file.name, null, dir);
       options.onProgress?.(0, content.size);
-      await writeFile(dir, diskName, content, options.signal);
+      try {
+        await writeFile(dir, diskName, content, options.signal);
+      } catch (error) {
+        // The write made the file before it failed or was cancelled: nothing names it, so it goes too.
+        await ignoreNotFound(dir.removeEntry(diskName)).catch(() => undefined);
+        throw error;
+      }
       const entry = this.index.add({
         name: file.name,
         parentId: file.parentId,
