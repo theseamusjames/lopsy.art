@@ -50,8 +50,12 @@ fn referenceLab(texel: vec2<i32>) -> vec3<f32> {
     let rgb = max((params.u_refMatrix * c) * params.u_refGain, vec3<f32>(0.0));
     let lms = params.u_lmsFromRgb * rgb;
     let lab = params.u_labFromLms * vec3<f32>(cbrtOdd(lms.x), cbrtOdd(lms.y), cbrtOdd(lms.z));
-    let k = lab.x + 0.05;
-    return vec3<f32>(clamp(lab.x, 0.0, 1.0), lab.y / k, lab.z / k);
+    // The chromaticity, ab / max(L + 0.05, floor / L²): 0.05 is
+    // lopsy_core::mask::CHROMA_OFFSET and 0.016704 (0.24² · 0.29) its
+    // CHROMA_SHADOW_FLOOR; keep the two literals in step with them.
+    let l2 = lab.x * lab.x;
+    let k = l2 / max(l2 * (lab.x + 0.05), f32(0.016704));
+    return vec3<f32>(clamp(lab.x, 0.0, 1.0), lab.y * k, lab.z * k);
 }
 
 // lopsy_core::areas::linear_value.
