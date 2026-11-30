@@ -305,7 +305,7 @@ export function EditView({
       });
     },
   });
-  const savedRecipe = committed?.base === version.recipe ? applyChanges(version.recipe, committed.changes) : version.recipe;
+  const savedRecipe = useMemo(() => (committed?.base === version.recipe ? applyChanges(version.recipe, committed.changes) : version.recipe), [committed, version.recipe]);
   // A hidden mask that is gone (deleted, or its adding undone) hides nothing.
   const hiddenMaskTitles = liveAreas(savedRecipe).flatMap((area, i) => (hiddenMasks.has(area.id) ? [areaLabel(area, i)] : []));
   const hiddenSectionTitles = SECTIONS.filter((section) => hidden.has(section.id)).map((section) => section.title);
@@ -1108,7 +1108,7 @@ export function EditView({
     ...(filmstrip ? [{ id: 'filmstrip', label: 'Filmstrip', icon: <Images size={20} aria-hidden /> }] : []),
   ];
 
-  const isAllDefault = recipeHash(beforeRecipe(savedRecipe)) === recipeHash(savedRecipe);
+  const isAllDefault = useMemo(() => recipeHash(beforeRecipe(savedRecipe)) === recipeHash(savedRecipe), [savedRecipe]);
   // The zoom against the full image, whatever size the working image is.
   const workingScale = engine?.workingScale() ?? 1;
   const zoomPercent = view ? Math.round(view.zoom * workingScale * 100) : 100;

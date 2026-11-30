@@ -257,22 +257,33 @@ function strokeKey(stroke: BrushStroke): string {
   return `${stroke.id}:${n}:${stroke.s},${stroke.f},${stroke.w},${stroke.e ? 1 : 0}:${p[0]},${p[1]},${p[n - 2]},${p[n - 1]}:${stroke.r?.length ?? 0}`;
 }
 
+/** Each area's mask key, kept by the area for the frame it was worked out in. */
+const maskKeys = new WeakMap<Area, { readonly frame: string; readonly key: string | null }>();
+
 /**
  * The key of a composed area's mask in `frame`, null for a simple area
  * (it has none). Made of the frame and each component's kind, op and
  * numbers, and each stroke's ID, settings, point count and ends, never of
- * every point, so it stays cheap on every recipe change. A stroke is only
- * ever added, grown while it is painted, or removed.
+ * every point, so it stays cheap on every recipe change; worked out once
+ * per area object and frame. A stroke is only ever added, grown while it
+ * is painted, or removed.
  */
 export function areaMaskKey(area: Area, frame: AreaFrame): string | null {
-  if (isSimpleArea(area)) return null;
-  const parts = [frameKey(frame)];
-  for (const c of area.components) {
-    if (c.kind === 'brush') parts.push(`brush:${c.op}:${c.strokes.map(strokeKey).join(';')}`);
-    else if (c.kind === 'linear' || c.kind === 'radial') parts.push(`${c.kind}:${c.op}:${Object.values(c.geometry).join(',')}`);
-    else parts.push(`${c.kind}:${c.op}:${Object.values(c.range).join(',')}`);
+  const at = frameKey(frame);
+  const known = maskKeys.get(area);
+  if (known?.frame === at) return known.key;
+  let key: string | null = null;
+  if (!isSimpleArea(area)) {
+    const parts = [at];
+    for (const c of area.components) {
+      if (c.kind === 'brush') parts.push(`brush:${c.op}:${c.strokes.map(strokeKey).join(';')}`);
+      else if (c.kind === 'linear' || c.kind === 'radial') parts.push(`${c.kind}:${c.op}:${Object.values(c.geometry).join(',')}`);
+      else parts.push(`${c.kind}:${c.op}:${Object.values(c.range).join(',')}`);
+    }
+    key = parts.join('|');
   }
-  return parts.join('|');
+  maskKeys.set(area, { frame: at, key });
+  return key;
 }
 
 /**
@@ -351,8 +362,44 @@ export interface AreaLayerOptions {
   readonly isInteractive: boolean;
 }
 
-/** An area's layer, or null when its effects change nothing and it draws none. */
+function isSameOptions(a: AreaLayerOptions, b: AreaLayerOptions): boolean {
+  return Object.is(a.pixelScale, b.pixelScale) && Object.is(a.grainScale, b.grainScale) && Object.is(a.grainSeed, b.grainSeed) && a.isInteractive === b.isInteractive;
+}
+
+/**
+ * What `work` makes of an area's effects with `options`, kept in `kept` by
+ * the effects recipe (recipes never change, and most masks share one) for
+ * the options it was made with: the same values object while neither
+ * changes.
+ */
+function keptByEffects<T>(kept: WeakMap<Recipe, { readonly options: AreaLayerOptions; readonly values: T }>, area: Area, options: AreaLayerOptions, work: () => T): T {
+  const known = kept.get(area.effects);
+  if (known && isSameOptions(known.options, options)) return known.values;
+  const values = work();
+  kept.set(area.effects, { options: { ...options }, values });
+  return values;
+}
+
+/** Each key worked out for a layer's values, by the values object. */
+const layerKeys = new WeakMap<object, string>();
+
+function keptKey<T extends object>(values: T | null, work: (values: T) => string): string {
+  if (!values) return '';
+  const known = layerKeys.get(values);
+  if (known !== undefined) return known;
+  const key = work(values);
+  layerKeys.set(values, key);
+  return key;
+}
+
+const legacyLayers = new WeakMap<Recipe, { readonly options: AreaLayerOptions; readonly values: AreaLayerValues | null }>();
+
+/** An area's layer, or null when its effects change nothing and it draws none. Kept by its effects and the options. */
 export function areaLayerValues(area: Area, options: AreaLayerOptions): AreaLayerValues | null {
+  return keptByEffects(legacyLayers, area, options, () => legacyLayerValues(area, options));
+}
+
+function legacyLayerValues(area: Area, options: AreaLayerOptions): AreaLayerValues | null {
   // The legacy path's area layer is Lopsy's adjustments and the old colour passes, which take ±100.
   const limited = limitForLegacy(area.effects);
   const { whites, blacks } = limited.tone;
@@ -370,12 +417,13 @@ export function areaLayerValues(area: Area, options: AreaLayerOptions): AreaLaye
   return Object.values(values).every((v) => v === null) ? null : values;
 }
 
-/** Changes whenever the layer must be set again; '' for no layer. */
+/** Changes whenever the layer must be set again; '' for no layer. Worked out once per values object. */
 export function areaLayerKey(values: AreaLayerValues | null): string {
-  if (!values) return '';
-  return Object.values(values)
-    .map((v: ArrayLike<number> | null) => (v ? Array.from(v).join(',') : ''))
-    .join('|');
+  return keptKey(values, (v) =>
+    Object.values(v)
+      .map((part: ArrayLike<number> | null) => (part ? Array.from(part).join(',') : ''))
+      .join('|'),
+  );
 }
 
 /**
@@ -394,8 +442,14 @@ export interface LinearAreaLayerValues {
   readonly finish: Float32Array | null;
 }
 
-/** An area's linear layer, or null when its effects change nothing and it draws none. */
+const linearLayers = new WeakMap<Recipe, { readonly options: AreaLayerOptions; readonly values: LinearAreaLayerValues | null }>();
+
+/** An area's linear layer, or null when its effects change nothing and it draws none. Kept by its effects and the options. */
 export function linearAreaLayerValues(area: Area, options: AreaLayerOptions): LinearAreaLayerValues | null {
+  return keptByEffects(linearLayers, area, options, () => linearLayerValues(area, options));
+}
+
+function linearLayerValues(area: Area, options: AreaLayerOptions): LinearAreaLayerValues | null {
   const fx = area.effects;
   const hasCurves = developCurvesNeeded(fx);
   const values: LinearAreaLayerValues = {
@@ -410,11 +464,12 @@ export function linearAreaLayerValues(area: Area, options: AreaLayerOptions): Li
   return isEmpty ? null : values;
 }
 
-/** `areaLayerKey` for the linear path; '' for no layer. */
+/** `areaLayerKey` for the linear path; '' for no layer. Worked out once per values object. */
 export function linearAreaLayerKey(values: LinearAreaLayerValues | null): string {
-  if (!values) return '';
-  const list = (v: Float32Array | null) => (v ? Array.from(v).join(',') : '');
-  return [list(values.look), values.curvesKey, list(values.detail), list(values.localContrast), list(values.finish)].join('|');
+  return keptKey(values, (v) => {
+    const list = (part: Float32Array | null) => (part ? Array.from(part).join(',') : '');
+    return [list(v.look), v.curvesKey, list(v.detail), list(v.localContrast), list(v.finish)].join('|');
+  });
 }
 
 function developCurvesNeeded(fx: Recipe): boolean {

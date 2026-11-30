@@ -1,12 +1,32 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Locator } from '@playwright/test';
 import { expect, test, type Page } from './test';
 import { isHardwareGpu, suiteRenderer } from './gpu-args';
 import { waitForReady } from './harness';
 import { tiles, toast } from './library';
-import { newMask } from './masks';
+import { maskPanel, newMask } from './masks';
 import { chooseExportDestination, exportTab, startExport } from './export-dialog';
+import {
+  BASE_COMPONENT,
+  DEFAULT_RECIPE,
+  STROKE_UNIT,
+  addArea,
+  addComponent,
+  componentPath,
+  recipeFromPaths,
+  strokeValues,
+  type AreaAdjustments,
+  type AreaKind,
+  type BrightnessRange,
+  type BrushStrokeShape,
+  type ColorRange,
+  type ComponentKind,
+  type LinearGeometry,
+  type MaskOp,
+} from '../../../packages/photos-core/src/library/recipe';
+import { newId, newShortId } from '../../../packages/photos-core/src/library/ids';
 
 /**
  * Speed of the develop chain on the machine's GPU (docs/photonamous-linear-plan.md
@@ -33,7 +53,24 @@ import { chooseExportDestination, exportTab, startExport } from './export-dialog
  * SPEED_EXPORT_SAMPLES (file names) and SPEED_CHANGES (30) narrow a run;
  * SPEED_VIEWPORT (2560x1440) sets the window's size. SPEED_DRAG_MOVES (360)
  * and SPEED_DRAG_MOVE_MS (8) shape the long drag, and SPEED_TRACE_DIR keeps
- * its traces.
+ * its traces (and, with SPEED_PARTS including profile, each profiled edit
+ * frame series' CPU profile).
+ *
+ * The masks made of components (brush, brightness and colour ranges,
+ * combined) are measured only when asked for. SPEED_RECIPES takes e and f:
+ * (e) is (b) and (f) is (c) with four such masks (`fourMasks`), framed at
+ * the working size and, with zoom, fitted at full size, where zoom then
+ * also frames (d), and (c) again once the masks are gone, so (c) and (f)
+ * are also compared one after the other. SPEED_DRAG_RECIPES (c; any of b,c,d,e,f) are the
+ * recipes the long drag is made with. Three more parts, on (b) with one
+ * mask, on the working image and at full size: `paint` paints one stroke of
+ * SPEED_PAINT_MOVES (120) pointer moves on a brush that holds each of
+ * SPEED_PAINT_STROKES (100,299) strokes, each move's frame timed as an edit
+ * frame is (the mask is built again for every one); `range-drag` drags a
+ * brightness range's From as `frames` drags a slider (the mask is built
+ * again, one pass over the document); `textures` reads, at full size with
+ * (c), what the textures hold without the four masks, with them and once
+ * they are removed, and counts WebGL's textures too.
  *
  * An edit frame is one step of a drag on a slider, a draft: the Edit view
  * renders the screen and nothing else for it. Each frame is
@@ -61,6 +98,18 @@ const DRAG_MOVES = Number(process.env.SPEED_DRAG_MOVES ?? 360);
 const DRAG_MOVE_MS = Number(process.env.SPEED_DRAG_MOVE_MS ?? 8);
 /** SPEED_TRACE_DIR=<dir>: each continuous drag's Chromium trace is kept there. */
 const TRACE_DIR = process.env.SPEED_TRACE_DIR;
+/** The recipes `withRecipe` sets, by their letters, and what each is called in a series. */
+const RECIPE_NAMES = { b: 'tone', c: 'heavy', d: 'heavy + 2 masks', e: 'tone + 4 new masks', f: 'heavy + 4 new masks' } as const;
+type Step = keyof typeof RECIPE_NAMES;
+const isStep = (value: string): value is Step => Object.keys(RECIPE_NAMES).includes(value);
+/** The recipes the long drag is made with (`withRecipe`). */
+const DRAG_RECIPES = list('SPEED_DRAG_RECIPES', 'c').map((step) => {
+  if (!isStep(step)) throw new Error(`SPEED_DRAG_RECIPES takes b, c, d, e and f, not ${step}`);
+  return step;
+});
+/** `paint`: the strokes the brush holds before the one painted (the most it takes is MAX_STROKES), and that stroke's pointer moves. */
+const PAINT_STROKES = list('SPEED_PAINT_STROKES', '100,299').map(Number);
+const PAINT_MOVES = Number(process.env.SPEED_PAINT_MOVES ?? 120);
 
 /**
  * The sliders dragged, and the recipe path each sets. Dragging Exposure
@@ -75,7 +124,7 @@ const OUT = process.env.SPEED_OUT;
 const VIEWPORT = /^(\d+)x(\d+)$/.exec(process.env.SPEED_VIEWPORT ?? '');
 
 type Chain = 'linear' | 'legacy';
-type Changes = Record<string, number | string | boolean | { x: number; y: number }[] | null>;
+type Changes = Record<string, unknown>;
 
 /** (b): the tone sliders and Vibrance. */
 const TONE: Changes = {
@@ -113,6 +162,114 @@ const HEAVY: Changes = {
   'finish.grain.amount': 20,
 };
 
+/** A sequence of numbers in 0..1 from a seed (mulberry32): the same strokes on every run. */
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * `count` brush strokes from `seed`, spread over the photo: each 16 to 24 points on a wandering line from
+ * anywhere on it, radius 1 to 6 % of the long edge, any feather, flow 40 to 100, every eighth one erasing.
+ */
+function strokeShapes(count: number, seed: number): BrushStrokeShape[] {
+  const next = seeded(seed);
+  const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+  const out: BrushStrokeShape[] = [];
+  for (let i = 0; i < count; i++) {
+    const points = 16 + Math.floor(next() * 9);
+    let x = 0.05 + 0.9 * next();
+    let y = 0.05 + 0.9 * next();
+    let heading = next() * 2 * Math.PI;
+    const step = 0.01 + 0.02 * next();
+    const p: number[] = [];
+    for (let k = 0; k < points; k++) {
+      p.push(Math.round(x * STROKE_UNIT), Math.round(y * STROKE_UNIT));
+      heading += (next() - 0.5) * 0.8;
+      x = clamp01(x + step * Math.cos(heading));
+      y = clamp01(y + step * Math.sin(heading));
+    }
+    out.push({ p, s: 0.01 + 0.05 * next(), f: Math.round(100 * next()), w: 40 + Math.round(60 * next()), e: i % 8 === 7 });
+  }
+  return out;
+}
+
+/** The masks one recipe change makes: their IDs in creation order, and the values. */
+interface NewMasks {
+  readonly ids: string[];
+  readonly values: Changes;
+}
+
+/**
+ * A new area of `kind` called `name` with `adjustments`, written into `values`; answers its ID. `order`
+ * keeps the areas of one change in the order they are made (an area ID's time is its place).
+ */
+function newArea(values: Changes, kind: AreaKind, name: string, adjustments: Readonly<Partial<Record<keyof AreaAdjustments, number>>>, order: number): string {
+  const made = addArea(DEFAULT_RECIPE, kind, newId(Date.now() + order), name);
+  if (!made) throw new Error('the area was not made');
+  Object.assign(values, made.values);
+  for (const [key, value] of Object.entries(adjustments)) values[`areas.${made.id}.adjustments.${key}`] = value;
+  return made.id;
+}
+
+/** A new part of area `areaId` in `values`, combined by `op`; answers its ID. */
+function newPart(values: Changes, areaId: string, kind: ComponentKind, op: MaskOp): string {
+  const made = addComponent(recipeFromPaths(values), areaId, kind, newShortId(), op);
+  if (!made) throw new Error('the part was not made');
+  Object.assign(values, made.values);
+  return made.id;
+}
+
+function addStrokes(values: Changes, areaId: string, componentId: string, shapes: readonly BrushStrokeShape[]): void {
+  for (const shape of shapes) Object.assign(values, strokeValues(areaId, componentId, newShortId(), shape));
+}
+
+/**
+ * (e) and (f)'s four masks, each with adjustments of its own so it draws: a brush of 40 strokes, a
+ * brightness range, a colour range, and a linear gradient intersected with a brightness range less a brush
+ * of 10 strokes.
+ */
+function fourMasks(): NewMasks {
+  const values: Changes = {};
+  const brush = newArea(values, 'brush', 'Speed brush', { exposure: 0.5, saturation: 10 }, 0);
+  addStrokes(values, brush, BASE_COMPONENT, strokeShapes(40, 1));
+  const bright = newArea(values, 'brightness', 'Speed brightness', { highlights: -30, temperature: -10 }, 1);
+  values[`${componentPath(bright, BASE_COMPONENT)}range`] = { lo: 60, hi: 100, soft: 15 } satisfies BrightnessRange;
+  const colour = newArea(values, 'color', 'Speed colour', { saturation: 20, tint: 5 }, 2);
+  values[`${componentPath(colour, BASE_COMPONENT)}range`] = { hue: 40, chroma: 25, range: 40, soft: 25 } satisfies ColorRange;
+  const combined = newArea(values, 'linear', 'Speed combined', { exposure: -0.4, contrast: 10 }, 3);
+  values[`${componentPath(combined, BASE_COMPONENT)}geometry`] = { x0: 0.5, y0: 0, x1: 0.5, y1: 0.6 } satisfies LinearGeometry;
+  const range = newPart(values, combined, 'brightness', 'intersect');
+  values[`${componentPath(combined, range)}range`] = { lo: 30, hi: 80, soft: 10 } satisfies BrightnessRange;
+  const cut = newPart(values, combined, 'brush', 'subtract');
+  addStrokes(values, combined, cut, strokeShapes(10, 2));
+  return { ids: [brush, bright, colour, combined], values };
+}
+
+/** `paint`'s mask: a brush holding `strokes` strokes, with Exposure of its own. */
+const PAINT_MASK = 'Speed paint';
+function paintMask(strokes: number): NewMasks {
+  const values: Changes = {};
+  const id = newArea(values, 'brush', PAINT_MASK, { exposure: -0.7 }, 0);
+  addStrokes(values, id, BASE_COMPONENT, strokeShapes(strokes, 3));
+  return { ids: [id], values };
+}
+
+/** `range-drag`'s mask: a brightness range, with Exposure of its own. */
+const RANGE_MASK = 'Speed range';
+function rangeMask(): NewMasks {
+  const values: Changes = {};
+  const id = newArea(values, 'brightness', RANGE_MASK, { exposure: 0.4 }, 0);
+  values[`${componentPath(id, BASE_COMPONENT)}range`] = { lo: 40, hi: 90, soft: 10 } satisfies BrightnessRange;
+  return { ids: [id], values };
+}
+
 interface FrameTimes {
   /** Pointer event to the GPU done, ms. */
   readonly latency: number;
@@ -120,6 +277,8 @@ interface FrameTimes {
   readonly render: number;
   /** The render call itself, on the main thread (wasm encoding and submitting the passes), ms. */
   readonly call: number;
+  /** The page's handling of the step's pointer move and input event, ms (`instrument`). */
+  readonly handling: number;
   /** WebGPU only: render passes the frame encoded, and the megapixels of their targets (0 on WebGL). */
   readonly passes: number;
   readonly megapixels: number;
@@ -134,6 +293,9 @@ interface Series {
   readonly at: string;
   readonly [key: string]: unknown;
 }
+
+/** Where a series was measured, which every series of a part starts from. */
+type SeriesBase = Pick<Series, 'renderer' | 'chain' | 'sample'> & { readonly [key: string]: unknown };
 
 function record(series: Series): void {
   console.log(`SPEED ${JSON.stringify(series)}`);
@@ -153,10 +315,11 @@ const now = (): string => new Date().toTimeString().slice(0, 8);
 /**
  * In every page, before the app: notes each pointer move, the queues each
  * WebGPU submit goes to, and the time each live-view render starts (by
- * wrapping the render counts' `screen` field once they exist).
+ * wrapping the render counts' `screen` field once they exist). With
+ * `countsGl` it counts WebGL's textures as WebGPU's are counted.
  */
-async function instrument(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+async function instrument(page: Page, countsGl = false): Promise<void> {
+  await page.addInitScript((countsGl: boolean) => {
     interface Speed {
       lastMove: number;
       queues: Set<{ onSubmittedWorkDone: () => Promise<void> }>;
@@ -167,10 +330,19 @@ async function instrument(page: Page): Promise<void> {
       /** WebGPU: the bytes of every texture made and not destroyed, and the most that has been at once. */
       textureBytes: number;
       texturePeak: number;
+      /** The ms the page has spent handling pointer moves and input events, each from the window's capture to its bubble. */
+      handling: number;
     }
-    const speed: Speed = { lastMove: 0, queues: new Set(), onScreen: null, isHooked: false, passes: 0, pixels: 0, textureBytes: 0, texturePeak: 0 };
+    const speed: Speed = { lastMove: 0, queues: new Set(), onScreen: null, isHooked: false, passes: 0, pixels: 0, textureBytes: 0, texturePeak: 0, handling: 0 };
     (window as unknown as { __speed: Speed }).__speed = speed;
     addEventListener('pointermove', (event) => (speed.lastMove = event.timeStamp), { capture: true });
+    // A slider's draft is rendered within its input event (React's discrete update, effects included); a
+    // handler that stops the event's propagation goes uncounted.
+    for (const type of ['pointermove', 'input']) {
+      let started = 0;
+      addEventListener(type, () => (started = performance.now()), { capture: true });
+      addEventListener(type, () => (speed.handling += performance.now() - started));
+    }
     const queue = (globalThis as unknown as { GPUQueue?: { prototype: { submit: (...args: unknown[]) => unknown } } }).GPUQueue;
     if (queue) {
       const submit = queue.prototype.submit;
@@ -207,6 +379,52 @@ async function instrument(page: Page): Promise<void> {
         destroy.call(this);
       };
     }
+    // WebGL, when asked: each 2-D texture's level 0 as it is given storage, by its size and internal
+    // format, until it is deleted (the canvas's drawing buffer is not a texture, so it is not counted).
+    interface Gl {
+      getParameter: (name: number) => unknown;
+      texStorage2D: (...args: unknown[]) => void;
+      texImage2D: (...args: unknown[]) => void;
+      deleteTexture: (texture: object | null) => void;
+    }
+    const gl2 = (globalThis as unknown as { WebGL2RenderingContext?: { prototype: Gl } }).WebGL2RenderingContext;
+    if (countsGl && gl2) {
+      const TEXTURE_2D = 0x0de1;
+      const TEXTURE_BINDING_2D = 0x8069;
+      // RGBA8, RGBA16F, RGBA32F, R8, RG8, R16F, R32F, RG16F, RG32F, SRGB8_ALPHA8, RGBA; anything else as 4.
+      const glBytes: Readonly<Record<number, number>> = { 0x8058: 4, 0x881a: 8, 0x8814: 16, 0x8229: 1, 0x822b: 2, 0x822d: 2, 0x822e: 4, 0x822f: 4, 0x8230: 8, 0x8c43: 4, 0x1908: 4 };
+      const glHeld = new WeakMap<object, number>();
+      const note = (context: Gl, target: unknown, width: unknown, height: unknown, internal: unknown) => {
+        if (target !== TEXTURE_2D || typeof width !== 'number' || typeof height !== 'number') return;
+        const texture = context.getParameter(TEXTURE_BINDING_2D);
+        if (typeof texture !== 'object' || texture === null) return;
+        const bytes = width * height * (glBytes[Number(internal)] ?? 4);
+        speed.textureBytes += bytes - (glHeld.get(texture) ?? 0);
+        glHeld.set(texture, bytes);
+        speed.texturePeak = Math.max(speed.texturePeak, speed.textureBytes);
+      };
+      const { texStorage2D, texImage2D, deleteTexture } = gl2.prototype;
+      gl2.prototype.texStorage2D = function (this: Gl, ...args: unknown[]) {
+        texStorage2D.apply(this, args);
+        note(this, args[0], args[3], args[4], args[2]);
+      };
+      gl2.prototype.texImage2D = function (this: Gl, ...args: unknown[]) {
+        texImage2D.apply(this, args);
+        if (args[1] !== 0) return;
+        if (args.length >= 9) note(this, args[0], args[3], args[4], args[2]);
+        else {
+          const source = args[5] as { width?: number; height?: number; videoWidth?: number; videoHeight?: number } | null;
+          note(this, args[0], source?.videoWidth ?? source?.width, source?.videoHeight ?? source?.height, args[2]);
+        }
+      };
+      gl2.prototype.deleteTexture = function (this: Gl, texture: object | null) {
+        if (texture) {
+          speed.textureBytes -= glHeld.get(texture) ?? 0;
+          glHeld.delete(texture);
+        }
+        deleteTexture.call(this, texture);
+      };
+    }
     // WebGPU: the render passes a frame encodes and the pixels their first targets hold, as the engine
     // has no timing of its own per stage. A view is traced back to its texture for the size.
     type Sized = { width: number; height: number };
@@ -231,7 +449,7 @@ async function instrument(page: Page): Promise<void> {
         return beginRenderPass.call(this, desc);
       };
     }
-  });
+  }, countsGl);
 }
 
 /** Wraps the render counts' `screen` so the page knows when each live-view render starts. */
@@ -262,11 +480,13 @@ async function timeFrame(page: Page, act: () => Promise<void>): Promise<FrameTim
       lastMove: number;
       queues: Set<{ onSubmittedWorkDone: () => Promise<void> }>;
       onScreen: ((at: number) => void) | null;
-      frame: Promise<{ latency: number; render: number; call: number; passes: number; megapixels: number } | null>;
+      frame: Promise<{ latency: number; render: number; call: number; handling: number; passes: number; megapixels: number } | null>;
       passes: number;
       pixels: number;
+      handling: number;
     }
     const speed = (window as unknown as { __speed: Speed }).__speed;
+    speed.handling = 0;
     speed.frame = new Promise((resolve) => {
       const timer = setTimeout(() => {
         speed.onScreen = null;
@@ -300,7 +520,7 @@ async function timeFrame(page: Page, act: () => Promise<void>): Promise<FrameTim
             if (error !== gl.NO_ERROR) throw new Error(`the one-pixel read failed (GL error ${error})`);
           }
           const done = performance.now();
-          resolve({ latency: done - speed.lastMove, render: done - renderAt, call: returned - renderAt, passes, megapixels });
+          resolve({ latency: done - speed.lastMove, render: done - renderAt, call: returned - renderAt, handling: speed.handling, passes, megapixels });
         });
       };
     });
@@ -367,6 +587,81 @@ async function areaIds(page: Page): Promise<string[]> {
   });
 }
 
+/** How many strokes the first component of area `areaId` holds. */
+async function strokeCount(page: Page, areaId: string): Promise<number> {
+  return page.evaluate(async (areaId) => {
+    const { useUi } = await import('/src/app/store.ts');
+    const { connection, editing } = useUi.getState();
+    if (!connection || !editing) throw new Error('No photo is open in the Edit view');
+    const component = connection.session.getView().versions.get(editing.versionId)?.recipe.areas[areaId]?.components[0];
+    return component?.kind === 'brush' ? component.strokes.length : -1;
+  }, areaId);
+}
+
+/** (d)'s two masks, made in the Mask panel: the second with colour grading and local contrast of its own. */
+async function addTwoMasks(page: Page): Promise<string[]> {
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Mask', exact: true }).click();
+  await newMask(page, 'Linear');
+  await newMask(page, 'Radial');
+  const [first, second] = await areaIds(page);
+  if (!first || !second) throw new Error('the masks were not made');
+  await editRecipe(
+    page,
+    {
+      [`areas.${first}.adjustments.exposure`]: -0.5,
+      [`areas.${first}.adjustments.contrast`]: 15,
+      [`areas.${second}.adjustments.exposure`]: 0.4,
+      [`areas.${second}.adjustments.saturation`]: 10,
+      [`areas.${second}.fx.colorGrading.midtones.hue`]: 30,
+      [`areas.${second}.fx.colorGrading.midtones.saturation`]: 20,
+      [`areas.${second}.fx.localContrast.large`]: 25,
+      [`areas.${second}.fx.localContrast.small`]: 20,
+    },
+    'Speed: masks',
+  );
+  return [first, second];
+}
+
+/** Every mask of the open photo deleted, as one History step. */
+async function removeMasks(page: Page): Promise<void> {
+  const ids = await areaIds(page);
+  if (ids.length > 0) await editRecipe(page, Object.fromEntries(ids.map((id) => [`areas.${id}.deleted`, true])), 'Speed: no masks');
+  expect(await areaIds(page)).toEqual([]);
+}
+
+/**
+ * From (c) with no masks: puts the open photo's recipe in `step`, with `extra`'s masks too, runs `work`
+ * with the recipe's name and its masks' IDs, then puts (c) back. (b) and (e) take the heavy paths back to
+ * `original`, the photo's own; (d) makes its masks in the Mask panel, (e) and (f) set `fourMasks`.
+ */
+async function withRecipe(page: Page, step: Step, original: Changes, work: (what: string, masks: string[]) => Promise<void>, extra?: NewMasks): Promise<void> {
+  const isTone = step === 'b' || step === 'e';
+  if (isTone) await editRecipe(page, heavyBack(original), 'Speed: tone only');
+  if (step === 'd') await addTwoMasks(page);
+  if (step === 'e' || step === 'f') await editRecipe(page, fourMasks().values, 'Speed: four masks');
+  if (extra) await editRecipe(page, extra.values, 'Speed: a mask');
+  const masks = await areaIds(page);
+  await settle(page);
+  await work(`(${step}) ${RECIPE_NAMES[step]}`, masks);
+  await removeMasks(page);
+  if (isTone) await editRecipe(page, HEAVY, 'Speed: heavy');
+  await settle(page);
+}
+
+/** The heavy paths as the photo had them: (c) back to (b). */
+function heavyBack(original: Changes): Changes {
+  return Object.fromEntries(Object.keys(HEAVY).map((path) => [path, original[path] ?? null]));
+}
+
+/** The Mask panel open, with the mask `areaId` open in it (its tool on the photo). */
+async function openMask(page: Page, areaId: string): Promise<void> {
+  const panel = page.getByTestId('edit-panel');
+  if ((await panel.getAttribute('data-panel')) !== 'mask') await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Mask', exact: true }).click();
+  const toggle = maskPanel(page).locator(`[data-area-id="${areaId}"]`);
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 /** The Edit panel, not the Mask panel (whose selected mask has sliders of the same names). */
 async function openEditPanel(page: Page): Promise<void> {
   const panel = page.getByTestId('edit-panel');
@@ -414,8 +709,38 @@ async function frameSeries(page: Page, base: Omit<Series, 'run' | 'at'>, recipe:
 
 async function sliderSeries(page: Page, base: Omit<Series, 'run' | 'at'>, name: string): Promise<void> {
   await openEditPanel(page);
+  await stepSeries(page, base, page.getByTestId('edit-panel').getByRole('slider', { name, exact: true }), name);
+}
+
+/** What a series of timed frames says: the frames timed, the steps that drew none, and the times' spread. */
+function frameStats(frames: readonly FrameTimes[], misses: readonly number[]) {
+  const latency = frames.map((f) => f.latency);
+  const render = frames.map((f) => f.render);
+  const call = frames.map((f) => f.call);
+  // Pointer event to the start of the render call: the main thread's work for the draft, and the wait for the animation frame.
+  const beforeRender = frames.map((f) => f.latency - f.render);
+  return {
+    frames: frames.length,
+    misses,
+    latencyMedian: round(quantile(latency, 0.5)),
+    latencyP90: round(quantile(latency, 0.9)),
+    beforeRenderMedian: round(quantile(beforeRender, 0.5)),
+    beforeRenderP90: round(quantile(beforeRender, 0.9)),
+    handlingMedian: round(quantile(frames.map((f) => f.handling), 0.5)),
+    handlingP90: round(quantile(frames.map((f) => f.handling), 0.9)),
+    renderMedian: round(quantile(render, 0.5)),
+    renderP90: round(quantile(render, 0.9)),
+    callMedian: round(quantile(call, 0.5)),
+    callP90: round(quantile(call, 0.9)),
+    passesMedian: quantile(frames.map((f) => f.passes), 0.5),
+    megapixelsMedian: round(quantile(frames.map((f) => f.megapixels), 0.5)),
+    latencies: latency.map(round),
+  };
+}
+
+/** Two series of `CHANGES` drag steps on `slider`, each its own frame. */
+async function stepSeries(page: Page, base: Omit<Series, 'run' | 'at'>, slider: Locator, name: string): Promise<void> {
   await hookScreenRenders(page);
-  const slider = page.getByTestId('edit-panel').getByRole('slider', { name, exact: true });
   await slider.scrollIntoViewIfNeeded();
   for (let run = 1; run <= 2; run++) {
     await settle(page);
@@ -449,33 +774,132 @@ async function sliderSeries(page: Page, base: Omit<Series, 'run' | 'at'>, name: 
     let hot: { name: string; ms: number }[] | null = null;
     if (cdp) {
       const { profile } = await cdp.send('Profiler.stop');
+      if (TRACE_DIR) writeFileSync(join(TRACE_DIR, `profile-${suiteRenderer}-${base.what.replace(/[^a-z0-9]+/gi, '-')}.cpuprofile`), JSON.stringify(profile));
       hot = hotFunctions(profile as unknown as { nodes: ProfileNode[]; samples?: number[]; timeDeltas?: number[] });
       await cdp.detach();
     }
-    const latency = frames.map((f) => f.latency);
-    const render = frames.map((f) => f.render);
-    const call = frames.map((f) => f.call);
-    record({
-      ...base,
-      what: hot ? `${base.what} (profiled)` : base.what,
-      ...(hot ? { hot } : {}),
-      run,
-      at,
-      unit: 'ms',
-      frames: frames.length,
-      misses,
-      latencyMedian: round(quantile(latency, 0.5)),
-      latencyP90: round(quantile(latency, 0.9)),
-      renderMedian: round(quantile(render, 0.5)),
-      renderP90: round(quantile(render, 0.9)),
-      callMedian: round(quantile(call, 0.5)),
-      callP90: round(quantile(call, 0.9)),
-      passesMedian: quantile(frames.map((f) => f.passes), 0.5),
-      megapixelsMedian: round(quantile(frames.map((f) => f.megapixels), 0.5)),
-      latencies: latency.map(round),
-    });
+    record({ ...base, what: hot ? `${base.what} (profiled)` : base.what, ...(hot ? { hot } : {}), run, at, unit: 'ms', ...frameStats(frames, misses) });
   }
   await settle(page);
+}
+
+/**
+ * Where `paint` paints on the photo, in client pixels: `moves` points on a zigzag over its middle, four
+ * sweeps between 20 % and 80 % of its width while going down from 30 % to 70 % of its height, each step
+ * well past the brush's sample spacing. The photo is taken as fitted in the canvas.
+ */
+async function paintPath(page: Page, moves: number): Promise<{ x: number; y: number }[]> {
+  const canvas = await page.getByTestId('edit-canvas').boundingBox();
+  if (!canvas) throw new Error('no canvas');
+  const size = await page.evaluate(async () => {
+    const { useUi } = await import('/src/app/store.ts');
+    return useUi.getState().editSizes?.photo ?? null;
+  });
+  if (!size) throw new Error('no photo size');
+  const scale = Math.min(canvas.width / size.width, canvas.height / size.height);
+  const width = size.width * scale;
+  const height = size.height * scale;
+  const left = canvas.x + (canvas.width - width) / 2;
+  const top = canvas.y + (canvas.height - height) / 2;
+  return Array.from({ length: moves }, (_, i) => {
+    const t = i / Math.max(1, moves - 1);
+    const phase = (t * 8) % 2;
+    return { x: left + width * (0.2 + 0.6 * (phase <= 1 ? phase : 2 - phase)), y: top + height * (0.3 + 0.4 * t) };
+  });
+}
+
+/**
+ * `paint`: twice, a brush of `strokes` strokes is made on (b) and opened in the Mask panel, and one stroke of
+ * PAINT_MOVES pointer moves is painted on it with the mouse, each move timed as an edit frame (the stroke
+ * grows by a point, so the mask is built again). The stroke is then checked to have been kept.
+ */
+async function paintSeries(page: Page, base: SeriesBase, size: string, strokes: number, original: Changes): Promise<void> {
+  for (let run = 1; run <= 2; run++) {
+    const mask = paintMask(strokes);
+    await withRecipe(
+      page,
+      'b',
+      original,
+      async (what, masks) => {
+        const id = mask.ids[0] ?? '';
+        expect(masks).toEqual([id]);
+        await openMask(page, id);
+        await expect(page.getByRole('group', { name: `${PAINT_MASK} brush` })).toBeVisible();
+        await hookScreenRenders(page);
+        await settle(page);
+        const path = await paintPath(page, PAINT_MOVES + 2);
+        const at = now();
+        const [start, second] = path;
+        if (!start || !second) throw new Error('no path');
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        // An untimed first step: the stroke has started and drawn before the timed ones.
+        await page.mouse.move(second.x, second.y);
+        await page.waitForTimeout(400);
+        const frames: FrameTimes[] = [];
+        const misses: number[] = [];
+        for (const [i, point] of path.slice(2).entries()) {
+          const frame = await timeFrame(page, () => page.mouse.move(point.x, point.y));
+          if (frame) frames.push(frame);
+          else misses.push(i);
+          await page.waitForTimeout(80);
+        }
+        await page.mouse.up();
+        await page.mouse.move(2, 2);
+        await settle(page);
+        expect(await strokeCount(page, id), 'the stroke painted is kept').toBe(strokes + 1);
+        record({ ...base, what: `${size} paint ${what} + a brush of ${strokes} strokes`, run, at, unit: 'ms', strokesBefore: strokes, moves: PAINT_MOVES, ...frameStats(frames, misses), ...(await screenState(page)) });
+      },
+      mask,
+    );
+  }
+}
+
+/** `range-drag`: on (b) with a brightness range, its From dragged as `frames` drags a slider (the mask is built again each step). */
+async function rangeDragSeries(page: Page, base: SeriesBase, size: string, original: Changes): Promise<void> {
+  const mask = rangeMask();
+  await withRecipe(
+    page,
+    'b',
+    original,
+    async (what) => {
+      await openMask(page, mask.ids[0] ?? '');
+      const slider = page.getByRole('group', { name: `${RANGE_MASK} brightness range` }).getByRole('slider', { name: 'From', exact: true });
+      await stepSeries(page, { ...base, what: `${size} range drag ${what} + a brightness range [drag From]`, ...(await screenState(page)) }, slider, 'From');
+    },
+    mask,
+  );
+}
+
+/**
+ * `textures`: at full size with (c), what the page's textures hold (`screenState`) with no mask, with
+ * `fourMasks` drawn, and once they are removed (the engine's pool may keep what they took).
+ */
+async function textureSeries(page: Page, base: SeriesBase): Promise<void> {
+  await settle(page);
+  const at = now();
+  const without = await screenState(page);
+  await editRecipe(page, fourMasks().values, 'Speed: four masks');
+  await settle(page);
+  const drawn = await screenState(page);
+  await removeMasks(page);
+  await settle(page);
+  const removed = await screenState(page);
+  record({
+    ...base,
+    what: 'textures full size (c) heavy, then (f) heavy + 4 new masks',
+    run: 1,
+    at,
+    unit: 'MB',
+    withoutMasksMB: without.textureMB,
+    withMasksMB: drawn.textureMB,
+    masksMB: drawn.textureMB - without.textureMB,
+    afterRemovingMB: removed.textureMB,
+    texturePeakMB: removed.texturePeakMB,
+    canvas: removed.canvas,
+    zoom: removed.zoom,
+    sizes: removed.sizes,
+  });
 }
 
 /** What the page noted during one continuous drag (`watchDrag`). */
@@ -487,6 +911,8 @@ interface DragWatch {
   readonly longTasks: number[];
   /** Each live-view render: when its call started, and when the GPU had finished it (0 when that was never seen). */
   readonly renders: { start: number; done: number }[];
+  /** The ms spent handling pointer moves and input events during the drag (`instrument`). */
+  readonly handling: number;
   readonly start: number;
   readonly end: number;
 }
@@ -503,11 +929,13 @@ async function watchDrag(page: Page, name: string): Promise<void> {
     interface Speed {
       queues: Set<{ onSubmittedWorkDone: () => Promise<void> }>;
       onScreen: ((at: number) => void) | null;
+      handling: number;
       drag: {
         frames: { t: number; value: string }[];
         moves: { at: number; handled: number; coalesced: number }[];
         longTasks: number[];
         renders: { start: number; done: number }[];
+        handling: number;
         start: number;
         end: number;
         stop: () => void;
@@ -526,11 +954,13 @@ async function watchDrag(page: Page, name: string): Promise<void> {
       moves: [],
       longTasks: [],
       renders: [],
+      handling: speed.handling,
       start: performance.now(),
       end: 0,
       stop: () => {
         isOn = false;
         drag.end = performance.now();
+        drag.handling = speed.handling - drag.handling;
         removeEventListener('pointermove', onMove, { capture: true });
         tasks.disconnect();
         speed.onScreen = null;
@@ -583,8 +1013,8 @@ async function readDrag(page: Page): Promise<DragWatch> {
     const drag = (window as unknown as { __speed: { drag: DragWatch & { stop: () => void } } }).__speed.drag;
     drag.stop();
     performance.mark('speed-drag-end');
-    const { frames, moves, longTasks, renders, start, end } = drag;
-    return { frames, moves, longTasks, renders, start, end };
+    const { frames, moves, longTasks, renders, handling, start, end } = drag;
+    return { frames, moves, longTasks, renders, handling, start, end };
   });
 }
 
@@ -706,6 +1136,8 @@ async function dragSeries(page: Page, base: Omit<Series, 'run' | 'at'>): Promise
         drainMs,
         movesHandled: watch.moves.length,
         moveDelay: spread(watch.moves.map((m) => m.handled - m.at)),
+        handlingMs: round(watch.handling),
+        handlingPerMove: round(watch.handling / Math.max(1, watch.moves.length)),
         animationFrames: watch.frames.length,
         animationFrameGap: spread(gaps(frameTimes)),
         valueFrames: changed.length,
@@ -871,7 +1303,7 @@ test.describe('Edit speed on the real GPU', () => {
   for (const chain of CHAINS) {
     test(`${chain} chain`, async ({ page }) => {
       const dir = samples ?? '';
-      await instrument(page);
+      await instrument(page, PARTS.has('textures'));
       page.on('pageerror', (error) => console.log(`Page error: ${error.message}`));
       const base = { renderer: suiteRenderer, chain };
 
@@ -953,7 +1385,8 @@ test.describe('Edit speed on the real GPU', () => {
         }
       }
 
-      if (!PARTS.has('frames') && !PARTS.has('zoom') && !PARTS.has('drag') && !PARTS.has('export')) return;
+      const isOnPhoto = ['frames', 'zoom', 'drag', 'paint', 'range-drag', 'textures'].some((part) => PARTS.has(part));
+      if (!isOnPhoto && !PARTS.has('export')) return;
 
       await page.goto(`/${search(chain)}`);
       await page.getByRole('button', { name: /This browser/ }).click();
@@ -991,10 +1424,11 @@ test.describe('Edit speed on the real GPU', () => {
         const heavyPaths = Object.keys(HEAVY);
         const tonePaths = Object.keys(TONE);
         let original: Changes | null = null;
-        if (PARTS.has('frames') || PARTS.has('zoom') || PARTS.has('drag')) {
+        if (isOnPhoto) {
           await openInEdit(sample);
           const adapter = await checkPage(page, chain);
-          original = await recipeValues(page, [...tonePaths, ...heavyPaths]);
+          const own = await recipeValues(page, [...tonePaths, ...heavyPaths]);
+          original = own;
           if (PARTS.has('frames')) {
             await frameSeries(page, { ...base, sample, what: 'frame (a) defaults', adapter, ...(await screenState(page)) }, 'a');
             await editRecipe(page, TONE, 'Speed: tone');
@@ -1002,28 +1436,15 @@ test.describe('Edit speed on the real GPU', () => {
             await editRecipe(page, HEAVY, 'Speed: heavy');
             await frameSeries(page, { ...base, sample, what: 'frame (c) heavy', ...(await screenState(page)) }, 'c');
             // (d): two masks, the second with colour grading and local contrast of its own.
-            await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Mask', exact: true }).click();
-            await newMask(page, 'Linear');
-            await newMask(page, 'Radial');
-            const [first, second] = await areaIds(page);
-            if (!first || !second) throw new Error('the masks were not made');
-            await editRecipe(
-              page,
-              {
-                [`areas.${first}.adjustments.exposure`]: -0.5,
-                [`areas.${first}.adjustments.contrast`]: 15,
-                [`areas.${second}.adjustments.exposure`]: 0.4,
-                [`areas.${second}.adjustments.saturation`]: 10,
-                [`areas.${second}.fx.colorGrading.midtones.hue`]: 30,
-                [`areas.${second}.fx.colorGrading.midtones.saturation`]: 20,
-                [`areas.${second}.fx.localContrast.large`]: 25,
-                [`areas.${second}.fx.localContrast.small`]: 20,
-              },
-              'Speed: masks',
-            );
+            const [first, second] = await addTwoMasks(page);
             await frameSeries(page, { ...base, sample, what: 'frame (d) heavy + 2 masks', masks: [first, second], ...(await screenState(page)) }, 'd');
             await editRecipe(page, { [`areas.${first}.deleted`]: true, [`areas.${second}.deleted`]: true }, 'Speed: no masks');
             expect(await areaIds(page)).toEqual([]);
+            // (e) and (f): four masks made of components, on (b) and on (c).
+            for (const step of ['e', 'f'] as const) {
+              if (!RECIPES.has(step)) continue;
+              await withRecipe(page, step, own, async (what, masks) => frameSeries(page, { ...base, sample, what: `frame ${what}`, masks, ...(await screenState(page)) }, step));
+            }
           } else {
             await editRecipe(page, { ...TONE, ...HEAVY }, 'Speed: heavy');
           }
@@ -1049,14 +1470,32 @@ test.describe('Edit speed on the real GPU', () => {
             await editRecipe(page, back, 'Speed: tone only');
             await frameSeries(page, { ...base, sample, what: 'frame fit at full size (b) tone', ...(await screenState(page)) }, 'b');
             await editRecipe(page, HEAVY, 'Speed: heavy');
+            // With (e) or (f) asked for, the masks fitted at full size too, (d)'s beside them.
+            if (RECIPES.has('e') || RECIPES.has('f')) {
+              for (const step of ['d', 'e', 'f'] as const) {
+                if (!RECIPES.has(step)) continue;
+                await withRecipe(page, step, own, async (what, masks) => frameSeries(page, { ...base, sample, what: `frame fit at full size ${what}`, masks, ...(await screenState(page)) }, step));
+              }
+              // (c) once more, after the masks have come and gone: measured where (f) was, on the same footing.
+              await frameSeries(page, { ...base, sample, what: 'frame fit at full size (c) heavy, after the masks', ...(await screenState(page)) }, 'c');
+            }
           }
-          // One long drag, as a hand makes it, and whether the control keeps up with the pointer during it:
-          // on the working image, then with the full size in, the photo fitted both times.
-          if (PARTS.has('drag')) {
+          // One long drag, as a hand makes it, and whether the control keeps up with the pointer during it, for
+          // each of DRAG_RECIPES; then a stroke painted on a brush and a range's slider dragged: on the working
+          // image, then with the full size in, the photo fitted both times.
+          const onPhoto = async (size: string) => {
+            if (PARTS.has('drag')) {
+              for (const step of DRAG_RECIPES) await withRecipe(page, step, own, async (what) => dragSeries(page, { ...base, sample, what: `${size} ${what}`, ...(await screenState(page)) }));
+            }
+            if (PARTS.has('paint')) for (const strokes of PAINT_STROKES) await paintSeries(page, { ...base, sample }, size, strokes, own);
+            if (PARTS.has('range-drag')) await rangeDragSeries(page, { ...base, sample }, size, own);
+            await openEditPanel(page);
+          };
+          if (PARTS.has('drag') || PARTS.has('paint') || PARTS.has('range-drag') || PARTS.has('textures')) {
             await page.getByRole('button', { name: 'Fit', exact: true }).click();
             await settle(page);
             if (!(await page.evaluate(() => window.__photonamousScreenEngine?.isSettled() === true))) {
-              await dragSeries(page, { ...base, sample, what: 'working image (c) heavy', ...(await screenState(page)) });
+              await onPhoto('working image');
               await page.getByRole('button', { name: 'Full', exact: true }).click();
               await expect(page.getByTestId('zoom-readout')).toHaveValue('100%');
               await waitForFullSize(page);
@@ -1064,7 +1503,8 @@ test.describe('Edit speed on the real GPU', () => {
               await page.getByRole('button', { name: 'Fit', exact: true }).click();
               await settle(page);
             }
-            await dragSeries(page, { ...base, sample, what: 'full size (c) heavy', ...(await screenState(page)) });
+            await onPhoto('full size');
+            if (PARTS.has('textures')) await textureSeries(page, { ...base, sample });
           }
           await settle(page);
           await leaveEdit();

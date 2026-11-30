@@ -171,6 +171,35 @@ describe('linearAreaLayerValues', () => {
     const lifted = areaWith({ 'areas.a1.fx.tone.whites': 25, 'areas.a1.fx.colorGrading.global.saturation': 40 });
     expect(linearAreaLayerKey(linearAreaLayerValues(lifted, OPTIONS))).toBe(before);
   });
+
+  it('works a layer out once for its effects and options, and again for others, with the same values', () => {
+    const area = areaWith({ 'areas.a1.fx.tone.whites': 25, 'areas.a1.fx.localContrast.large': 30 });
+    const values = linearAreaLayerValues(area, OPTIONS);
+    expect(linearAreaLayerValues(area, { ...OPTIONS })).toBe(values);
+    // The same area in the next recipe, an edit elsewhere, keeps the layer.
+    const next = only(applyRecipeChanges({ ...DEFAULT_RECIPE, areas: { a1: area } }, { 'tone.exposure': 1 }));
+    expect(next).toBe(area);
+    const key = linearAreaLayerKey(values);
+    expect(linearAreaLayerKey(values)).toBe(key);
+    // Effects read afresh (another object) give equal values; other options give other values.
+    const fresh = structuredClone(area);
+    const again = linearAreaLayerValues({ ...area, effects: fresh.effects }, OPTIONS);
+    expect(again).not.toBe(values);
+    expect({ ...again, curves: null }).toEqual({ ...values, curves: null });
+    expect(linearAreaLayerKey(again)).toBe(key);
+    const dragged = linearAreaLayerValues(area, { ...OPTIONS, isInteractive: true });
+    expect(dragged).not.toBe(values);
+    expect(dragged?.localContrast).toBeNull();
+    expect(linearAreaLayerValues(area, { ...OPTIONS, pixelScale: 0.5 })?.localContrast).not.toEqual(values?.localContrast);
+    expect(linearAreaLayerValues(area, OPTIONS)).not.toBe(values);
+    expect(linearAreaLayerKey(linearAreaLayerValues(area, OPTIONS))).toBe(key);
+  });
+
+  function only(r: Recipe): Area {
+    const found = liveAreas(r)[0];
+    if (!found) throw new Error('no area');
+    return found;
+  }
 });
 
 describe('areaMaskValues', () => {
@@ -308,5 +337,16 @@ describe('areaMaskValues', () => {
     expect(strokeBlock(next.strokes[0], PLAIN)).toBe(first);
     const turned = { ...PLAIN, framing: { rotate: 180 as QuarterTurns, flipH: false } };
     expect(strokeBlock(stroke.strokes[0], turned)).not.toBe(first);
+  });
+
+  it('works a mask key out once per area and frame, the key a fresh area of the same mask has', () => {
+    const area = only(brushRecipe({ s1: STROKE, s2: { ...STROKE, p: [0, 0] } }));
+    const key = areaMaskKey(area, PLAIN);
+    expect(areaMaskKey(area, { ...PLAIN })).toBe(key);
+    expect(areaMaskKey(structuredClone(area), PLAIN)).toBe(key);
+    const turned = { ...PLAIN, framing: { rotate: 270 as QuarterTurns, flipH: true } };
+    expect(areaMaskKey(area, turned)).toBe(areaMaskKey(structuredClone(area), turned));
+    expect(areaMaskKey(area, turned)).not.toBe(key);
+    expect(areaMaskKey(area, PLAIN)).toBe(key);
   });
 });

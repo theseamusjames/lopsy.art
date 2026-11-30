@@ -9,9 +9,9 @@ import {
   areaEffectPath,
   isAreaEffectPath,
   rangeForPath,
-  recipeFromPaths,
   recipeLeafJson,
   recipeToPaths,
+  recipeWithChanges,
   removedAreaValues,
   type QuarterTurns,
   type Recipe,
@@ -145,9 +145,9 @@ export function defaultAt(path: string): number {
   return numberAt(DEFAULT_RECIPE, path);
 }
 
-/** Recipe with dotted-path changes applied, clamped to their ranges. */
+/** Recipe with dotted-path changes applied, clamped to their ranges; the masks no change names are kept as they are (`recipeWithChanges`). */
 export function applyChanges(recipe: Recipe, changes: Readonly<Record<string, Json>>): Recipe {
-  return recipeFromPaths({ ...recipeToPaths(recipe), ...changes });
+  return recipeWithChanges(recipe, changes);
 }
 
 /**
