@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { expect, test, type Page } from '@playwright/test';
 import { generatedJpeg, importFiles, tiles } from './library';
+import { chooseExportDestination, startExport } from './export-dialog';
 
 /**
  * Smoke test of Photonamous' production build at `/` on its own origin, as
@@ -154,6 +155,31 @@ test('Edit in Lopsy opens lopsy.art', async ({ page, context }) => {
   expect(url.origin).toBe('https://lopsy.art');
   expect(url.pathname).toBe('/');
   expect(url.searchParams.get('photos-handoff')).toBeTruthy();
+});
+
+test('a TIFF is encoded in the built site’s worker, within its CSP', async ({ page }) => {
+  const problems = watch(page);
+  const workers: string[] = [];
+  page.on('worker', (worker) => workers.push(worker.url()));
+  await page.goto('/');
+  await page.getByRole('button', { name: /This browser/ }).click();
+  await expect(page.getByText('Your library is empty')).toBeVisible();
+  await importFiles(page, [{ name: 'harbour.jpg', buffer: await generatedJpeg(page, 40, 480, 320) }]);
+  await page.getByRole('button', { name: /^All photos/ }).click();
+  await expect(tiles(page)).toHaveCount(1);
+  await tiles(page).first().click();
+  await page.getByRole('button', { name: /^Export 1/ }).click();
+  await page.getByRole('radio', { name: /^TIFF, 16-bit/ }).check();
+  await chooseExportDestination(page, 'download');
+  const download = page.waitForEvent('download', { timeout: 120_000 });
+  await startExport(page);
+  const file = readFileSync(await (await download).path());
+  // A little-endian TIFF, and the encoders' worker was what made it (src/engine/encode/).
+  expect(file.subarray(0, 4).toString('latin1')).toBe('II*\0');
+  expect(workers.filter((url) => /\/assets\/encode-worker-[^/]+\.js$/.test(url))).toHaveLength(1);
+  await expect(page.getByText(/^Exported 1 photo\b/)).toBeVisible();
+  expect(await cspViolations(page)).toEqual([]);
+  expect(problems.list).toEqual([]);
 });
 
 /**

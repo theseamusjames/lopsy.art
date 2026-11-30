@@ -3,6 +3,7 @@ import {
   developOverrideFrom,
   effectiveFullSizeDelay,
   effectiveTextureLimit,
+  encodeWorkerOffFrom,
   fullSizeDelayOverrideFrom,
   MAX_FULL_SIZE_DELAY_MS,
   textureLimitOverrideFrom,
@@ -103,5 +104,14 @@ describe('effectiveFullSizeDelay', () => {
     expect(effectiveFullSizeDelay(400, 2500)).toBe(2500);
     expect(effectiveFullSizeDelay(400, 0)).toBe(0);
     expect(effectiveFullSizeDelay(400, 'never')).toBeNull();
+  });
+});
+
+describe('encodeWorkerOffFrom', () => {
+  it('reads ?encode-worker=off in a development build only', () => {
+    expect(encodeWorkerOffFrom('?encode-worker=off', true)).toBe(true);
+    expect(encodeWorkerOffFrom('?encode-worker=off', false)).toBe(false);
+    expect(encodeWorkerOffFrom('?encode-worker=on', true)).toBe(false);
+    expect(encodeWorkerOffFrom('', true)).toBe(false);
   });
 });

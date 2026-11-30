@@ -16,7 +16,9 @@ import {
   createEngine as rawCreateEngine,
   exportPng16 as rawExportPng16,
   exportTiff16 as rawExportTiff16,
+  exportU16Size,
   readDevelopHistogram as rawReadDevelopHistogram,
+  readExportU16 as rawReadExportU16,
   readHdrHistogram as rawReadHdrHistogram,
   readHdrOutputF32 as rawReadHdrOutputF32,
   readHdrOutputF32Sized as rawReadHdrOutputF32Sized,
@@ -30,6 +32,7 @@ import {
   type Engine,
 } from '@lopsy/engine-pkg/lopsy_wasm';
 import { createReadbackQueue } from '@lopsy/engine-wasm/readback-order';
+import type { Picture16 } from './encode/encode-worker-protocol';
 import type { Renderer } from './renderer-choice';
 
 /** A new engine drawing into `canvas`. Await it: on WebGPU the device comes through a Promise. */
@@ -105,6 +108,24 @@ export const readHdrHistogram = readbacks.asyncReadback(rawReadHdrHistogram, 'an
  */
 export const readRenderedF32 = readbacks.asyncReadback(rawReadRenderedF32, 'any-time');
 export const exportTiff16 = readbacks.asyncReadback(rawExportTiff16);
+/**
+ * The 16-bit pixels `exportTiff16(engine, colorSpace)` and `exportPng16`
+ * encode, unencoded, for the encoder worker (encode/), with their size
+ * taken when the read is issued: the export frame, when set, sizes it. It
+ * re-composites, so it waits its turn.
+ */
+export function readExportU16(engine: Engine, colorSpace: number): Promise<Picture16> {
+  let size: ArrayLike<number> = [];
+  const read = readbacks.asyncReadback((issued: Engine, space: number) => {
+    size = exportU16Size(issued);
+    return rawReadExportU16(issued, space);
+  });
+  return read(engine, colorSpace).then((pixels) => {
+    const [width = 0, height = 0] = Array.from(size);
+    if (pixels.length !== width * height * 4) throw new Error(`the 16-bit picture is ${pixels.length / 4} pixels, not ${width} × ${height}`);
+    return { pixels, width, height };
+  });
+}
 /**
  * A tile's export read into the whole picture being assembled in the
  * engine (`beginExportAssembly`); the pixels stay in the module. It

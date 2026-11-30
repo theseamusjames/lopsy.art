@@ -290,6 +290,30 @@ never passes them. `e2e/export-frame.spec.ts` and `export-tiles.spec.ts`
 compare each of these with the file; `e2e/export-output.spec.ts` walks
 the dialog's controls.
 
+**Export encoders.** The 16-bit TIFF and PNG, the PQ PNG and the gain map
+are encoded in a worker (`src/engine/encode/`: `encode-worker.ts`, a
+module worker with its own instance of the engine's module, compiled once
+with the RAW workers' by `raw-decode.ts` `compileWasmModule`), so a large
+export no longer stops the page. `develop-engine.ts` reads the pixels
+where the joined export was called (`readExportU16` in `wasm.ts`, whose
+size is the export frame's when one is set, or `readHdrOutputF32`), and
+hands them to `exportEncoder` (`export-encoder.ts`, over
+`encode-client.ts`): the buffers are transferred, never copied, jobs run
+one at a time, and the worker ends after 10 s with nothing to do, which
+gives its memory back. The engine's split exports (`readExportU16`,
+`encodeTiff16`, `encodePng16`) give the joined ones' bytes
+(`engine/tests/export_photo.rs`). A worker that cannot be made, fails
+before it is ready or does not answer its start in 15 s is not tried
+again for the page load: the files are
+then encoded on the page with the calls there were before
+(`exportTiff16`, `exportPng16`, `encodePqPng`, `computeGainMap`), as a
+development build's `?encode-worker=off` does (`develop-override.ts`). An
+encode that fails in the worker rejects with the engine's message, and an
+abort ends the worker with `DecodeAbortedError`. Tiled exports still
+encode in the engine, on the main thread (`encodeExportAssembly`).
+`e2e/export-tiff.spec.ts` checks the worker's TIFF against the joined
+export's, byte for byte.
+
 The UI this app shares with Lopsy is `packages/ui` (`@lopsy/ui`, see its
 `README.md`): the design tokens, reset and fonts (`src/styles/index.css`
 imports them), the Slider, the Menu, the StatusBar, and the keyboard and focus helpers

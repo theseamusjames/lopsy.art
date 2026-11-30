@@ -69,7 +69,7 @@ let moduleRenderer: 'webgl' | 'wgpu' = 'webgl';
  * wasm, not both. The workers call only its pure decode functions, which
  * are the same on either build.
  */
-function compileWasmModule(): Promise<CompiledEngine> {
+export function compileWasmModule(): Promise<CompiledEngine> {
   const renderer = rendererName();
   if (modulePromise && moduleRenderer !== renderer) modulePromise = null;
   if (!modulePromise) {

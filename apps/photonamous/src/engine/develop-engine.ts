@@ -87,10 +87,8 @@ import initWasm, {
   setScreenOutput,
   setDevelopHdr,
   screenIsHdr,
-  encodePqPng,
   engineId,
   getCompositeSize,
-  computeGainMap,
   assembleGainMapJpeg,
   hdrHistogramWhiteBin,
   buildIccProfile,
@@ -139,6 +137,7 @@ import {
   exportPng16,
   exportTiff16,
   readDevelopHistogram,
+  readExportU16,
   readHdrHistogram,
   readHdrOutputF32,
   readHdrOutputF32Sized,
@@ -201,6 +200,7 @@ import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fi
 import { decodeRawInWorkers, DecodeAbortedError, openRawFrame, RawPrepareError, RawRefusedError, type FrameSize } from './raw/raw-decode';
 import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
+import { exportEncoder } from './encode/export-encoder';
 import { rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, type RawDevelopSettings } from './raw-develop';
 import { profilesFor, type DevelopProfile } from './profiles';
 
@@ -3744,7 +3744,7 @@ class PhotoEngine implements DevelopEngine {
     const image = this.imageSize();
     if (!image || this.isDisposed) throw new Error('No photo is loaded');
     const space = spaceCode(options.colorSpace);
-    if (options.format === 'tiff') return this.encodeTiff16(space);
+    if (options.format === 'tiff') return this.encodeTiff16(space, options.signal);
     const framed = frame ? { width: frame.width, height: frame.height } : null;
     if (options.format === 'hdr-png' || options.format === 'hdr-jpeg') {
       const hdrOut = options.size ?? limitSize(image, options.maxSize);
@@ -3753,7 +3753,7 @@ class PhotoEngine implements DevelopEngine {
     const out = options.size ?? limitSize(image, options.maxSize);
     const mime = canvasMime(options.format);
     const isFullSize = out.width === image.width && out.height === image.height;
-    if (options.format === 'png' && isFullSize && options.pngDepth !== 8) return this.encodePng16(space);
+    if (options.format === 'png' && isFullSize && options.pngDepth !== 8) return this.encodePng16(space, options.signal);
     // An 8-bit file in Rec. 2020 would band; the export dialog offers it for 16-bit files only.
     if (space === REC2020) throw new Error('Rec. 2020 is for 16-bit files (TIFF, 16-bit PNG)');
     const view = options.crop || options.gamutWarning ? { crop: options.crop ?? null, gamutWarning: options.gamutWarning ?? null } : undefined;
@@ -3804,7 +3804,7 @@ class PhotoEngine implements DevelopEngine {
     exif: Uint8Array | null,
     frame: FrameLayout | null = null,
     frameSeed?: number,
-    photo: Pick<ExportOptions, 'sharpen' | 'watermark' | 'onNote'> = {},
+    photo: Pick<ExportOptions, 'sharpen' | 'watermark' | 'onNote' | 'signal'> = {},
   ): Promise<Blob> {
     if (!this.isWorkingSpace) throw new Error('HDR files need a GPU that renders in floating point, and this one does not. Choose JPEG or PNG.');
     const isFullSize = out.width === image.width && out.height === image.height;
@@ -3821,25 +3821,17 @@ class PhotoEngine implements DevelopEngine {
       this.invalidate();
       if (hdr.length !== width * height * 4) throw new Error(`the HDR picture is ${hdr.length / 4} pixels, not ${width} × ${height}`);
       if (format === 'hdr-png') {
-        const bytes = encodePqPng(hdr, width, height, PQ_SDR_WHITE_NITS);
+        const bytes = await exportEncoder.encodePqPng(hdr, width, height, PQ_SDR_WHITE_NITS, photo.signal);
         hdr = null;
         return new Blob([bytes as BlobPart], { type: PNG_MIME });
       }
       const sdr: Uint8Array = isFullSize ? await compositeForExport(this.engine) : await compositeForExportSized(this.engine, out.width, out.height);
       this.isFrameCurrent = false;
       if (sdr.length !== width * height * 4) throw new Error(`the SDR picture is ${sdr.length / 4} pixels, not ${width} × ${height}`);
-      const map = computeGainMap(hdr, sdr, width, height, SRGB, GAIN_MAP_SCALE);
+      // Computed in the encoder's worker, which is given both pictures, while the base is made here.
+      const gainMap = exportEncoder.computeGainMap(hdr, sdr, width, height, SRGB, GAIN_MAP_SCALE, photo.signal);
+      gainMap.catch(() => undefined);
       hdr = null;
-      let mapPng: Uint8Array;
-      let metadata: Float64Array;
-      let mapSize: Size;
-      try {
-        mapPng = map.toPng();
-        metadata = Float64Array.from(map.metadata);
-        mapSize = { width: map.width, height: map.height };
-      } finally {
-        map.free();
-      }
       // In the same frame and the same export photo: `encode` sets them again and clears them, and nothing after this reads the engine.
       const base = await this.encode({
         format: 'jpeg',
@@ -3851,11 +3843,13 @@ class PhotoEngine implements DevelopEngine {
         watermark: photo.watermark,
         onNote: photo.onNote,
       });
+      const { png: mapPng, metadata, ...mapSize } = await gainMap;
       const mapJpeg = await encodeGreyJpeg(mapPng, mapSize, quality);
       const baseBytes = insertJpegExif(new Uint8Array(await base.arrayBuffer()), exif);
       const file = assembleGainMapJpeg(baseBytes, mapJpeg, metadata, SRGB);
       return new Blob([file as BlobPart], { type: JPEG_MIME });
     } catch (err) {
+      if (err instanceof DecodeAbortedError) throw err;
       const reason = err instanceof Error ? err.message : String(err);
       throw new Error(
         `The HDR file could not be made (${reason}). HDR files need about 16 bytes of memory for each pixel of the file; ` +
@@ -3864,9 +3858,11 @@ class PhotoEngine implements DevelopEngine {
     }
   }
 
-  private async encodeTiff16(space: number): Promise<Blob> {
+  private async encodeTiff16(space: number, signal?: AbortSignal): Promise<Blob> {
+    const inWorker = await exportEncoder.usable();
+    if (this.isDisposed) throw new Error('No photo is loaded');
     this.renderFor('readback');
-    const bytes = await exportTiff16(this.engine, space);
+    const bytes = inWorker ? await exportEncoder.encodeTiff16(await readExportU16(this.engine, space), space, signal) : await exportTiff16(this.engine, space);
     return new Blob([bytes as BlobPart], { type: TIFF_MIME });
   }
 
@@ -3975,9 +3971,11 @@ class PhotoEngine implements DevelopEngine {
     return size.width <= this.textureLimit && size.height <= this.textureLimit;
   }
 
-  private async encodePng16(space = SRGB): Promise<Blob> {
+  private async encodePng16(space = SRGB, signal?: AbortSignal): Promise<Blob> {
+    const inWorker = await exportEncoder.usable();
+    if (this.isDisposed) throw new Error('No photo is loaded');
     this.renderFor('readback');
-    const bytes = await exportPng16(this.engine, space);
+    const bytes = inWorker ? await exportEncoder.encodePng16(await readExportU16(this.engine, space), space, signal) : await exportPng16(this.engine, space);
     return new Blob([bytes as BlobPart], { type: PNG_MIME });
   }
 
