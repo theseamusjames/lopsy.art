@@ -76,6 +76,18 @@ import { newId, newShortId } from '../../../packages/photos-core/src/library/ids
  * (c), what the textures hold without the four masks, with them and once
  * they are removed, and counts WebGL's textures too.
  *
+ * `settle` times what an edit frame leaves out: a drag on Exposure leaves
+ * sharpening, noise reduction and local contrast out of its frames
+ * (`setInteractive`), and the first render after it is let go, the settle,
+ * puts them back. On the photo's own recipe with only its four detail leaves
+ * set (`SETTLE_RECIPES`, chosen with SPEED_SETTLE_RECIPES, 1,2,3,4,5), on the
+ * working image and fitted at full size, each of SPEED_SETTLES (10) settles
+ * is timed as an edit frame is, from the pointer-up to the GPU having
+ * finished that render; one before them, the first after the recipe changed,
+ * is recorded apart. SPEED_EXPORT_DETAIL (any of 1-5) makes `export` export
+ * the photo with those recipes instead of (c), SPEED_EXPORT_RUNS (2) times
+ * each, in SPEED_EXPORT_FORMATS (all the chain offers).
+ *
  * An edit frame is one step of a drag on a slider, a draft: the Edit view
  * renders the screen and nothing else for it. Each frame is
  * timed in the page from the pointer event to the GPU having finished the
@@ -114,6 +126,38 @@ const DRAG_RECIPES = list('SPEED_DRAG_RECIPES', 'c').map((step) => {
 /** `paint`: the strokes the brush holds before the one painted (the most it takes is MAX_STROKES), and that stroke's pointer moves. */
 const PAINT_STROKES = list('SPEED_PAINT_STROKES', '100,299').map(Number);
 const PAINT_MOVES = Number(process.env.SPEED_PAINT_MOVES ?? 120);
+
+/**
+ * `settle`'s recipes: the photo's own with Sharpen, Edges only, Noise and Color noise set (null is the
+ * photo's default, `detailOf`). (1) is what an untouched RAW drew before it had defaults; (4) is the
+ * defaults of ISO 6400 (photos-core `detail-defaults.ts`).
+ */
+const SETTLE_RECIPES = {
+  '1': { name: 'detail all 0', values: [0, 0, 0, 0] },
+  '2': { name: 'detail as the photo opens', values: [null, null, null, null] },
+  '3': { name: 'Sharpen 40 only', values: [40, 0, 0, 0] },
+  '4': { name: 'ISO 6400 defaults', values: [35, 40, 20, 45] },
+  '5': { name: 'Sharpen 40, Noise 60, Color noise 60', values: [40, 0, 60, 60] },
+} as const;
+type SettleRecipe = keyof typeof SETTLE_RECIPES;
+const DETAIL_PATHS = ['sharpness.amount', 'sharpness.edges', 'noise.luminance', 'noise.color'] as const;
+const settleRecipes = (name: string, fallback: string): SettleRecipe[] =>
+  list(name, fallback).map((key) => {
+    if (!(key in SETTLE_RECIPES)) throw new Error(`${name} takes ${Object.keys(SETTLE_RECIPES).join(', ')}, not ${key}`);
+    return key as SettleRecipe;
+  });
+const SETTLE_RECIPE_KEYS = settleRecipes('SPEED_SETTLE_RECIPES', '1,2,3,4,5');
+const SETTLES = Number(process.env.SPEED_SETTLES ?? 10);
+/** `export` with SPEED_EXPORT_DETAIL: these recipes instead of (c), each exported EXPORT_RUNS times. */
+const EXPORT_DETAIL = settleRecipes('SPEED_EXPORT_DETAIL', '');
+const EXPORT_RUNS = Number(process.env.SPEED_EXPORT_RUNS ?? 2);
+const EXPORT_FORMATS = list('SPEED_EXPORT_FORMATS', 'jpeg,tiff,hdr-jpeg,hdr-png');
+
+/** A settle recipe's four detail leaves as recipe changes. */
+function detailChanges(key: SettleRecipe): Changes {
+  const { values } = SETTLE_RECIPES[key];
+  return Object.fromEntries(DETAIL_PATHS.map((path, i) => [path, values[i]]));
+}
 
 /**
  * The sliders dragged, and the recipe path each sets. Dragging Exposure
@@ -326,6 +370,7 @@ async function instrument(page: Page, countsGl = false): Promise<void> {
   await page.addInitScript((countsGl: boolean) => {
     interface Speed {
       lastMove: number;
+      lastUp: number;
       queues: Set<{ onSubmittedWorkDone: () => Promise<void> }>;
       onScreen: ((at: number) => void) | null;
       isHooked: boolean;
@@ -337,7 +382,7 @@ async function instrument(page: Page, countsGl = false): Promise<void> {
       /** The ms the page has spent handling pointer moves and input events, each from the window's capture to its bubble. */
       handling: number;
     }
-    const speed: Speed = { lastMove: 0, queues: new Set(), onScreen: null, isHooked: false, passes: 0, pixels: 0, textureBytes: 0, texturePeak: 0, handling: 0 };
+    const speed: Speed = { lastMove: 0, lastUp: 0, queues: new Set(), onScreen: null, isHooked: false, passes: 0, pixels: 0, textureBytes: 0, texturePeak: 0, handling: 0 };
     (window as unknown as { __speed: Speed }).__speed = speed;
     // The main thread's long tasks (always noted) and, between `start` and `stop`, its animation frames.
     const main = { from: 0, run: 0, tasks: [] as { start: number; duration: number }[], frames: [] as number[] };
@@ -361,6 +406,7 @@ async function instrument(page: Page, countsGl = false): Promise<void> {
       main.run += 1;
     };
     addEventListener('pointermove', (event) => (speed.lastMove = event.timeStamp), { capture: true });
+    addEventListener('pointerup', (event) => (speed.lastUp = event.timeStamp), { capture: true });
     // A slider's draft is rendered within its input event (React's discrete update, effects included); a
     // handler that stops the event's propagation goes uncounted.
     for (const type of ['pointermove', 'input']) {
@@ -550,11 +596,15 @@ async function hookScreenRenders(page: Page): Promise<void> {
   });
 }
 
-/** Arms the page to time the next live-view render, then runs `act`, then answers that frame's times (null when none came). */
-async function timeFrame(page: Page, act: () => Promise<void>): Promise<FrameTimes | null> {
-  await page.evaluate((renderer) => {
+/**
+ * Arms the page to time the next live-view render, then runs `act`, then answers that frame's times (null when
+ * none came). Its latency is from the last pointer move, or with `from` 'up' from the last pointer-up.
+ */
+async function timeFrame(page: Page, act: () => Promise<void>, from: 'move' | 'up' = 'move'): Promise<FrameTimes | null> {
+  await page.evaluate(({ renderer, from }) => {
     interface Speed {
       lastMove: number;
+      lastUp: number;
       queues: Set<{ onSubmittedWorkDone: () => Promise<void> }>;
       onScreen: ((at: number) => void) | null;
       frame: Promise<{ latency: number; render: number; call: number; handling: number; passes: number; megapixels: number } | null>;
@@ -597,11 +647,11 @@ async function timeFrame(page: Page, act: () => Promise<void>): Promise<FrameTim
             if (error !== gl.NO_ERROR) throw new Error(`the one-pixel read failed (GL error ${error})`);
           }
           const done = performance.now();
-          resolve({ latency: done - speed.lastMove, render: done - renderAt, call: returned - renderAt, handling: speed.handling, passes, megapixels });
+          resolve({ latency: done - (from === 'up' ? speed.lastUp : speed.lastMove), render: done - renderAt, call: returned - renderAt, handling: speed.handling, passes, megapixels });
         });
       };
     });
-  }, suiteRenderer);
+  }, { renderer: suiteRenderer, from });
   await act();
   return page.evaluate(() => (window as unknown as { __speed: { frame: Promise<FrameTimes | null> } }).__speed.frame);
 }
@@ -728,6 +778,11 @@ async function withRecipe(page: Page, step: Step, original: Changes, work: (what
 /** The heavy paths as the photo had them: (c) back to (b). */
 function heavyBack(original: Changes): Changes {
   return Object.fromEntries(Object.keys(HEAVY).map((path) => [path, original[path] ?? null]));
+}
+
+/** The tone and heavy paths as the photo had them: its own recipe, (a). */
+function untouched(original: Changes): Changes {
+  return Object.fromEntries([...Object.keys(TONE), ...Object.keys(HEAVY)].map((path) => [path, original[path] ?? null]));
 }
 
 /** The Mask panel open, with the mask `areaId` open in it (its tool on the photo). */
@@ -857,6 +912,81 @@ async function stepSeries(page: Page, base: Omit<Series, 'run' | 'at'>, slider: 
     }
     record({ ...base, what: hot ? `${base.what} (profiled)` : base.what, ...(hot ? { hot } : {}), run, at, unit: 'ms', ...frameStats(frames, misses) });
   }
+  await settle(page);
+}
+
+/**
+ * `settle`: for each settle recipe, the open photo's four detail leaves set (the render that change makes is
+ * timed too, `change`), then SETTLES + 1 short drags on Exposure, each left to draw its frames and let go, the
+ * settle that follows timed from the pointer-up (`timeFrame`). The first is recorded apart. Exposure and the
+ * detail leaves are put back after.
+ */
+async function settleSeries(page: Page, base: SeriesBase, size: string): Promise<void> {
+  await openEditPanel(page);
+  await hookScreenRenders(page);
+  const slider = page.getByTestId('edit-panel').getByRole('slider', { name: 'Exposure', exact: true });
+  await slider.scrollIntoViewIfNeeded();
+  const before = await recipeValues(page, ['tone.exposure', ...DETAIL_PATHS]);
+  const state = await screenState(page);
+  const ms = (values: readonly number[]) => ({ median: round(quantile(values, 0.5)), min: round(Math.min(...values)), max: round(Math.max(...values)) });
+  for (const key of SETTLE_RECIPE_KEYS) {
+    await settle(page);
+    const at = now();
+    const change = await timeFrame(page, () => editRecipe(page, detailChanges(key), 'Speed: detail'));
+    const frames: FrameTimes[] = [];
+    const misses: number[] = [];
+    let first: FrameTimes | null = null;
+    for (let i = 0; i <= SETTLES; i++) {
+      await settle(page);
+      const box = await slider.boundingBox();
+      if (!box) throw new Error('no Exposure slider');
+      const y = box.y + box.height / 2;
+      const xs = [box.x + box.width * 0.55, box.x + box.width * 0.6];
+      await page.mouse.move(xs[0] ?? 0, y);
+      await page.mouse.down();
+      for (const x of [xs[1], xs[0], xs[1]]) {
+        await page.mouse.move(x ?? 0, y);
+        await page.waitForTimeout(60);
+      }
+      // The drag's frames finished before it is let go: the settle is all the GPU has.
+      await page.waitForTimeout(400);
+      await page.waitForFunction(() => window.__photonamousScreenEngine?.isScreenCurrent() === true);
+      const frame = await timeFrame(page, () => page.mouse.up(), 'up');
+      if (i === 0) first = frame;
+      else if (frame) frames.push(frame);
+      else misses.push(i);
+    }
+    record({
+      ...base,
+      what: `settle ${size} (${key}) ${SETTLE_RECIPES[key].name}`,
+      run: 1,
+      at,
+      unit: 'ms',
+      detail: detailChanges(key),
+      settles: frames.length,
+      misses,
+      latency: ms(frames.map((f) => f.latency)),
+      render: ms(frames.map((f) => f.render)),
+      call: ms(frames.map((f) => f.call)),
+      passesMedian: quantile(frames.map((f) => f.passes), 0.5),
+      megapixelsMedian: round(quantile(frames.map((f) => f.megapixels), 0.5)),
+      latencies: frames.map((f) => round(f.latency)),
+      first: first && { latency: round(first.latency), render: round(first.render), passes: first.passes, megapixels: round(first.megapixels) },
+      change: change && { render: round(change.render), passes: change.passes, megapixels: round(change.megapixels) },
+      ...state,
+    });
+  }
+  await editRecipe(page, before, 'Speed: put back');
+  await settle(page);
+}
+
+/** From the working image to the full size, fitted, with nothing loading. */
+async function toFullSize(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Full', exact: true }).click();
+  await expect(page.getByTestId('zoom-readout')).toHaveValue('100%');
+  await waitForFullSize(page);
+  await expect(page.getByTestId('loading-badge')).toHaveCount(0, { timeout: 10 * 60_000 });
+  await page.getByRole('button', { name: 'Fit', exact: true }).click();
   await settle(page);
 }
 
@@ -1503,7 +1633,7 @@ test.describe('Edit speed on the real GPU', () => {
         }
       }
 
-      const isOnPhoto = ['frames', 'zoom', 'drag', 'paint', 'range-drag', 'textures'].some((part) => PARTS.has(part));
+      const isOnPhoto = ['frames', 'zoom', 'drag', 'paint', 'range-drag', 'textures', 'settle'].some((part) => PARTS.has(part));
       if (!isOnPhoto && !PARTS.has('export')) return;
 
       await page.goto(`/${search(chain)}`);
@@ -1614,49 +1744,68 @@ test.describe('Edit speed on the real GPU', () => {
             await settle(page);
             if (!(await page.evaluate(() => window.__photonamousScreenEngine?.isSettled() === true))) {
               await onPhoto('working image');
-              await page.getByRole('button', { name: 'Full', exact: true }).click();
-              await expect(page.getByTestId('zoom-readout')).toHaveValue('100%');
-              await waitForFullSize(page);
-              await expect(page.getByTestId('loading-badge')).toHaveCount(0, { timeout: 10 * 60_000 });
-              await page.getByRole('button', { name: 'Fit', exact: true }).click();
-              await settle(page);
+              await toFullSize(page);
             }
             await onPhoto('full size');
             if (PARTS.has('textures')) await textureSeries(page, { ...base, sample });
+          }
+          // The settles, on the photo's own recipe but for its detail leaves: on the working image (unless the
+          // full size is already in), then fitted at full size.
+          if (PARTS.has('settle')) {
+            await openEditPanel(page);
+            await editRecipe(page, untouched(own), 'Speed: untouched');
+            await page.getByRole('button', { name: 'Fit', exact: true }).click();
+            await settle(page);
+            if (!(await page.evaluate(() => window.__photonamousScreenEngine?.isSettled() === true))) {
+              await settleSeries(page, { ...base, sample, adapter }, 'working image');
+              await toFullSize(page);
+            }
+            await settleSeries(page, { ...base, sample, adapter }, 'full size');
           }
           await settle(page);
           await leaveEdit();
         }
 
         if (PARTS.has('export') && EXPORT_SAMPLES.includes(sample)) {
-          if (!original) {
-            await openInEdit(sample);
-            await editRecipe(page, { ...TONE, ...HEAVY }, 'Speed: heavy');
-            await settle(page);
-            await leaveEdit();
-          }
-          await page.locator(`[data-asset-id="${await assetOf(sample)}"]`).click();
-          const formats = chain === 'linear' ? (['jpeg', 'tiff', 'hdr-jpeg', 'hdr-png'] as const) : (['jpeg', 'tiff'] as const);
-          for (const format of formats) {
-            for (let run = 1; run <= 2; run++) {
-              const at = now();
-              // With SPEED_PARTS including profile, each format's first export runs under the CPU profiler.
-              const cdp = PARTS.has('profile') && run === 1 ? await page.context().newCDPSession(page) : null;
-              if (cdp) {
-                await cdp.send('Profiler.enable');
-                await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
-                await cdp.send('Profiler.start');
+          const offered: readonly ('jpeg' | 'tiff' | 'hdr-jpeg' | 'hdr-png')[] = chain === 'linear' ? ['jpeg', 'tiff', 'hdr-jpeg', 'hdr-png'] : ['jpeg', 'tiff'];
+          const formats = offered.filter((format) => EXPORT_FORMATS.includes(format));
+          // (c), or with SPEED_EXPORT_DETAIL the photo's own recipe with each settle recipe's detail leaves.
+          for (const key of EXPORT_DETAIL.length > 0 ? EXPORT_DETAIL : [null]) {
+            if (key !== null) {
+              await openInEdit(sample);
+              original ??= await recipeValues(page, [...tonePaths, ...heavyPaths]);
+              await editRecipe(page, { ...untouched(original), ...detailChanges(key) }, 'Speed: detail');
+              await settle(page);
+              await leaveEdit();
+            } else if (!original) {
+              await openInEdit(sample);
+              await editRecipe(page, { ...TONE, ...HEAVY }, 'Speed: heavy');
+              await settle(page);
+              await leaveEdit();
+            }
+            const recipeName = key === null ? '(c)' : `(${key}) ${SETTLE_RECIPES[key].name}`;
+            await page.locator(`[data-asset-id="${await assetOf(sample)}"]`).click();
+            for (const format of formats) {
+              for (let run = 1; run <= EXPORT_RUNS; run++) {
+                const at = now();
+                // With SPEED_PARTS including profile, each format's first export runs under the CPU profiler.
+                const cdp = PARTS.has('profile') && run === 1 ? await page.context().newCDPSession(page) : null;
+                if (cdp) {
+                  await cdp.send('Profiler.enable');
+                  await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
+                  await cdp.send('Profiler.start');
+                }
+                await mainStart(page);
+                const { result, heapMB, rssMB } = await withMemory(page, () => exportOnce(page, format));
+                const main = await mainRead(page, true);
+                let hot: { name: string; ms: number }[] | null = null;
+                if (cdp) {
+                  const { profile } = await cdp.send('Profiler.stop');
+                  hot = hotFunctions(profile as unknown as { nodes: ProfileNode[]; samples?: number[]; timeDeltas?: number[] }, 20);
+                  await cdp.detach();
+                }
+                record({ ...base, sample, what: `export ${format} ${recipeName}${hot ? ' (profiled)' : ''}`, run, at, unit: 'ms', ms: result.ms, bytes: result.bytes, file: result.name, peakHeapMB: heapMB, peakRssMB: rssMB, main, ...(hot ? { hot } : {}) });
               }
-              await mainStart(page);
-              const { result, heapMB, rssMB } = await withMemory(page, () => exportOnce(page, format));
-              const main = await mainRead(page, true);
-              let hot: { name: string; ms: number }[] | null = null;
-              if (cdp) {
-                const { profile } = await cdp.send('Profiler.stop');
-                hot = hotFunctions(profile as unknown as { nodes: ProfileNode[]; samples?: number[]; timeDeltas?: number[] }, 20);
-                await cdp.detach();
-              }
-              record({ ...base, sample, what: `export ${format} (c)${hot ? ' (profiled)' : ''}`, run, at, unit: 'ms', ms: result.ms, bytes: result.bytes, file: result.name, peakHeapMB: heapMB, peakRssMB: rssMB, main, ...(hot ? { hot } : {}) });
             }
           }
         }

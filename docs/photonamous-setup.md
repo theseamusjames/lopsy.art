@@ -453,7 +453,11 @@ binary on the machine's GPU (`hardwareGpuArgs` in `e2e/gpu-args.ts`;
 the spec fails on a software adapter), and with `LOPSY_RAF_SAMPLES`
 holding `DSCF8005.RAF` and `DSCF7795.RAF`. One renderer per run;
 `SPEED_OUT=<file>` appends each series as JSON, and the spec's header
-lists the variables that narrow a run.
+lists the variables that narrow a run. Sharpening, noise reduction and
+local contrast are left out of a drag's frames, so the edit frames do not
+see them: `SPEED_PARTS=settle` times the render after a drag is let go
+(the settle), from the pointer-up to the GPU done, for the detail settings
+of `SPEED_SETTLE_RECIPES`, and `SPEED_EXPORT_DETAIL` exports with them.
 
 ```bash
 cd apps/photonamous && PHOTONAMOUS_GPU=hardware LOPSY_RAF_SAMPLES=<dir> npx playwright test e2e/edit-speed.spec.ts
