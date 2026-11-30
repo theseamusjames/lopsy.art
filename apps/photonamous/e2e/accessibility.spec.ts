@@ -333,6 +333,33 @@ test('every view, as a user reaches it', async ({ page }) => {
     await expect(edit.getByRole('group', { name: 'Mask 2 brush', exact: true })).toBeVisible();
   });
 
+  await step(page, 'edit view, masks, a brightness range open with its controls', async () => {
+    await newMask(page, 'Brightness range');
+    await expect(page.getByTestId('range-picker')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('range-picker')).toHaveCount(0);
+    await expect(edit.getByRole('group', { name: 'Mask 3 brightness range', exact: true })).toBeVisible();
+  });
+
+  await step(page, 'edit view, masks, a color range with its picker on', async () => {
+    await newMask(page, 'Color range');
+    await expect(edit.getByRole('group', { name: 'Mask 4 color range', exact: true })).toBeVisible();
+    await expect(page.getByTestId('range-picker-hint')).toBeVisible();
+  });
+  await page.keyboard.press('Escape');
+
+  await step(page, 'edit view, masks, a combined mask open with its list of components', async () => {
+    await edit.getByRole('button', { name: 'Add to mask', exact: true }).click();
+    await page.getByRole('menu', { name: 'Add to mask' }).getByRole('menuitem', { name: /^Brush/ }).click();
+    await expect(edit.getByRole('list', { name: 'Mask 4 components', exact: true }).getByRole('listitem')).toHaveCount(2);
+  });
+
+  await step(page, 'edit view, masks, how a component combines, its menu open', async () => {
+    await edit.getByRole('button', { name: 'How Brush combines: Add', exact: true }).click();
+    await expect(page.getByRole('menu', { name: 'How Brush combines' })).toBeVisible();
+  });
+  await page.keyboard.press('Escape');
+
   await step(page, 'edit view, split before and after', async () => {
     await edit.getByRole('button', { name: 'Split' }).click();
   });

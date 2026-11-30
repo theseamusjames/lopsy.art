@@ -186,13 +186,17 @@ function areaFloats(area: Area, frame: AreaFrame): number[] {
 
 /**
  * A colour range's units (mask-design section 3): the engine compares the
- * photo's chromaticity, OkLab (a, b) over L + 0.05, with the range's colour
+ * photo's chromaticity (OkLab (a, b) over L + 0.05 from L 0.24 up; in
+ * deeper shadow it falls toward grey), with the range's colour
  * at `chroma / 100 × COLOR_CHROMA_SCALE` in the hue's direction, within
  * `range / 100 × COLOR_RANGE_SCALE`, softened over `soft / 100 ×
  * COLOR_RANGE_SCALE`. The pickers read a sample back through the same two.
+ * Saturation reaches the strongest primaries (sRGB blue is about 0.6);
+ * most of what a photo holds lies within 0.15 of grey, so Range reaches
+ * 0.1 at most, and at its default, 30, a muted brown is told from a grey.
  */
 export const COLOR_CHROMA_SCALE = 0.6;
-export const COLOR_RANGE_SCALE = 0.3;
+export const COLOR_RANGE_SCALE = 0.1;
 
 /** Floats per component in `setImageAreaMask`. */
 export const COMPONENT_FLOATS = 12;

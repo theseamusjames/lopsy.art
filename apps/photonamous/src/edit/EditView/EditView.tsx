@@ -7,6 +7,7 @@ import {
   DEFAULT_COPY_GROUPS,
   RECIPE_GROUPS,
   addArea,
+  addComponent,
   componentPath,
   duplicateArea,
   liveAreas,
@@ -73,9 +74,9 @@ import { Drawer } from '@lopsy/ui/Drawer';
 import { isMobileNow, useIsMobile, useIsMobileLandscape } from '../../app/mobile';
 import { span } from '../../components/Preview/preview-zoom';
 import { AreaHandles } from '../AreaHandles/AreaHandles';
-import { COMPONENT_KIND_LABELS, areaLabel, selectedComponentOf } from '../area-edit';
+import { addComponentLabel, addMaskLabel, areaLabel, selectedComponentOf } from '../area-edit';
 import { isShapeComponent } from '../area-shape';
-import { newId } from '@lopsy/photos-core/library/ids';
+import { newId, newShortId } from '@lopsy/photos-core/library/ids';
 import { LevelTool } from '../LevelTool/LevelTool';
 import { SplitView } from '../SplitView/SplitView';
 import { FULL_RECT, levelAngle, recipeCrop, toFramed, type Rect } from '../../engine/crop';
@@ -87,6 +88,8 @@ import { usePreviews } from './use-previews';
 import { useSplitBefore } from './use-split-before';
 import { useMaskOverlay } from './use-mask-overlay';
 import { useMaskBrush } from './use-mask-brush';
+import { useRangePicker } from './use-range-picker';
+import { isRangeComponent } from '../range-edit';
 import { usePixelReadout } from './use-pixel-readout';
 import { useClippingWarningOnEngine } from '../clipping-warning';
 import { useGrainSeed } from '../grain-seed';
@@ -741,10 +744,21 @@ export function EditView({
     const id = newId();
     const added = addArea(savedRecipe, kind, id);
     if (!added) return;
-    commit(added.values, `Add ${COMPONENT_KIND_LABELS[kind].toLowerCase()} mask`);
+    commit(added.values, addMaskLabel(kind));
     setSelectedAreaId(id);
     setChosenComponent({ areaId: id, componentId: BASE_COMPONENT });
+    if (kind === 'brightness' || kind === 'color') rangePicker.startFor(id, BASE_COMPONENT);
     setAreaFocus({ id });
+  };
+
+  // A new component of the open mask is selected, and a range's picker turned on.
+  const handleAddComponent = (areaId: string, kind: AreaKind) => {
+    const added = addComponent(savedRecipe, areaId, kind, newShortId(), 'add');
+    if (!added) return;
+    commit(added.values, addComponentLabel(labelOfArea(areaId), kind));
+    setChosenComponent({ areaId, componentId: added.id });
+    if (kind === 'brightness' || kind === 'color') rangePicker.startFor(areaId, added.id);
+    flashMask();
   };
 
   const handleDuplicateArea = (sourceId: string) => {
@@ -827,8 +841,9 @@ export function EditView({
         onCommit={(geometry, label) => commitShape(selectedArea.id, selectedShape.id, geometry, label)}
       />
     ) : null;
-  // A brush is painted on the photo while nothing else is drawn over it and its mask is shown.
-  const canPaint = selectedArea && selectedComponent?.kind === 'brush' && canEdit && !isBefore && !isCropping && !isPickingWb && !isLevelling && !hiddenMasks.has(selectedArea.id);
+  // A brush is painted on the photo, and a range picked from it, while nothing else is drawn over it and its mask is shown.
+  const isPhotoFree = selectedArea && canEdit && !isBefore && !isCropping && !isPickingWb && !isLevelling && !hiddenMasks.has(selectedArea.id);
+  const canPaint = isPhotoFree && selectedComponent?.kind === 'brush';
   const maskBrush = useMaskBrush({
     stageRef,
     canvasRef,
@@ -842,6 +857,18 @@ export function EditView({
       flashMask();
     },
     onCancel: () => setDraft(null),
+  });
+  const rangePicker = useRangePicker({
+    engine,
+    target: selectedArea && selectedComponent && isRangeComponent(selectedComponent) ? { areaId: selectedArea.id, component: selectedComponent, label: labelOfArea(selectedArea.id) } : null,
+    isAvailable: Boolean(isPhotoFree),
+    box: areaBox,
+    docSize,
+    onCommit: (changes, label) => {
+      commit(changes, label);
+      flashMask();
+    },
+    announce,
   });
 
   // ---- split before and after ---------------------------------------
@@ -1225,6 +1252,22 @@ export function EditView({
           selectedComponentId={selectedComponentId}
           brushSettings={maskBrush.settings}
           onBrushSettingsChange={maskBrush.onSettingsChange}
+          isPickingRange={rangePicker.isPicking}
+          onPickRange={rangePicker.setPicking}
+          onRangeChange={(id, componentId, range) => {
+            setDraft({ [`${componentPath(id, componentId)}range`]: { ...range } });
+            flashMask();
+          }}
+          onRangeCommit={(id, componentId, range, label) => {
+            commit({ [`${componentPath(id, componentId)}range`]: { ...range } }, label);
+            flashMask();
+          }}
+          onSelectComponent={(areaId, componentId) => setChosenComponent({ areaId, componentId })}
+          onAddComponent={handleAddComponent}
+          onComponentsChange={(changes, label) => {
+            commit(changes, label);
+            flashMask();
+          }}
         />
       )}
       {openPanel === 'edit' && (
@@ -1521,6 +1564,7 @@ export function EditView({
             {isLevelling && canEdit && <LevelTool onLine={handleLevelLine} onCancel={() => setIsLevelling(false)} />}
             {areaHandles}
             {maskBrush.cursor}
+            {rangePicker.overlay}
             {pixel.readout && canEdit && (
               <span className={styles.pixelReadout} data-testid="pixel-readout">
                 R {pixel.readout[0]} G {pixel.readout[1]} B {pixel.readout[2]}
