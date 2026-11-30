@@ -16,6 +16,7 @@ const TWO_TYPED = [
   'exportPng16',
   'exportTiff16',
   'readDevelopHistogram',
+  'readExportU16',
   'readHdrHistogram',
   'readHdrOutputF32',
   'readHdrOutputF32Sized',

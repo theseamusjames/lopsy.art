@@ -43,6 +43,9 @@ What you may be looking for:
   `docs/photonamous-setup.md`.
 - **The plan to make Photonamous edit in linear light, with correct
   colour, WebGPU and HDR**: `docs/photonamous-linear-plan.md`.
+- **What Photonamous' main thread does today, measured, and the shelved
+  plan to move its engine into a worker**:
+  `docs/photonamous-engine-worker-plan.md`.
 - **Where pixel buffers still live in JavaScript**:
   `docs/pixel-data-debt.md`.
 - **Contributor workflow for AI-assisted PRs**: `AGENTS.md`.

@@ -102,3 +102,20 @@ export function effectiveFullSizeDelay(delayMs: number, override: FullSizeDelayO
   if (override === 'never') return null;
   return override ?? delayMs;
 }
+
+/**
+ * `?encode-worker=off` in the URL of a development build: the export
+ * encoders never start their worker (encode/export-encoder.ts), so every
+ * file is encoded on the page as a browser that cannot start the worker
+ * encodes it: the 16-bit TIFF and PNG by the engine's joined exports
+ * (`exportTiff16`, `exportPng16`). `e2e/export-tiff.spec.ts` compares the
+ * two. False in a production build, where the query is not read.
+ */
+export function encodeWorkerOffFrom(search: string, isDevelopment: boolean): boolean {
+  return isDevelopment && new URLSearchParams(search).get('encode-worker') === 'off';
+}
+
+/** Read once, at page load. */
+export const encodeWorkerOff: boolean = import.meta.env.DEV
+  ? encodeWorkerOffFrom(typeof location === 'undefined' ? '' : location.search, true)
+  : false;

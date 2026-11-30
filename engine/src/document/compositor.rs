@@ -1613,7 +1613,7 @@ impl ExportOutput {
 
 /// The output of an export's `color_space` code (0 sRGB, 1 Display P3,
 /// 2 Rec. 2020); an unknown code is sRGB, as the exports have always read it.
-fn export_target(color_space: u8) -> lopsy_core::output::OutputTarget {
+pub(crate) fn export_target(color_space: u8) -> lopsy_core::output::OutputTarget {
     lopsy_core::output::OutputTarget::from_code(color_space).unwrap_or(lopsy_core::output::OutputTarget::Srgb)
 }
 

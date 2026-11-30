@@ -62,6 +62,47 @@ fn export_16_to(engine: &mut EngineInner, pixels_in: u8, file_in: u8, encode: En
     })
 }
 
+// `compositor::export_png_16` and `export_tiff_16` in two halves, so a host
+// can encode the file away from the engine (Photonamous encodes in a
+// worker): the read, on the engine, and the encode, which touches neither
+// the engine nor the GPU. The read then the encode with the same
+// `color_space` give the joined export's file byte for byte
+// (`tests/export_photo.rs`).
+
+/// The colour space a 16-bit export's `color_space` code tags its file
+/// with, as `compositor::export_png_16` and `export_tiff_16` read it: 1
+/// Display P3, 2 Rec. 2020, anything else sRGB.
+pub fn export_file_space(color_space: u8) -> ColorSpace {
+    match color_space {
+        1 => ColorSpace::DisplayP3,
+        2 => ColorSpace::Rec2020,
+        _ => ColorSpace::Srgb,
+    }
+}
+
+/// The 16-bit RGBA pixels `compositor::export_png_16` and `export_tiff_16`
+/// encode for `color_space`, at [`export_u16_size`]: the export frame and
+/// the export's photo, when set, are drawn as for those.
+pub fn read_export_u16(engine: &mut EngineInner, color_space: u8) -> Read<Vec<u16>> {
+    compositor::composite_for_export_u16_to(engine, compositor::export_target(color_space))
+}
+
+/// The width and height of [`read_export_u16`]'s picture as the engine
+/// stands: the document's, or with an export frame set the frame's canvas.
+pub fn export_u16_size(engine: &EngineInner) -> (u32, u32) {
+    compositor::export_u16_size(engine)
+}
+
+/// [`read_export_u16`]'s pixels as `compositor::export_tiff_16`'s file.
+pub fn encode_tiff_16(pixels: &[u16], width: u32, height: u32, color_space: u8) -> Result<Vec<u8>, String> {
+    lopsy_core::tiff::encode_tiff_16(pixels, width, height, export_file_space(color_space))
+}
+
+/// [`read_export_u16`]'s pixels as `compositor::export_png_16`'s file.
+pub fn encode_png_16(pixels: &[u16], width: u32, height: u32, color_space: u8) -> Result<Vec<u8>, String> {
+    lopsy_core::export::encode_png_16(pixels, width, height, export_file_space(color_space))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,5 +113,26 @@ mod tests {
         assert_eq!(color_space_from_code(1), Ok(ColorSpace::DisplayP3));
         assert_eq!(color_space_from_code(2), Ok(ColorSpace::Rec2020));
         assert!(color_space_from_code(3).is_err());
+    }
+
+    #[test]
+    fn a_file_space_is_the_code_s_and_an_unknown_code_is_srgb() {
+        assert_eq!(export_file_space(0), ColorSpace::Srgb);
+        assert_eq!(export_file_space(1), ColorSpace::DisplayP3);
+        assert_eq!(export_file_space(2), ColorSpace::Rec2020);
+        // As the joined exports have always tagged it, where `color_space_from_code` refuses it.
+        assert_eq!(export_file_space(3), ColorSpace::Srgb);
+        assert_eq!(export_file_space(255), ColorSpace::Srgb);
+    }
+
+    #[test]
+    fn the_encoders_are_lopsy_core_s_in_the_code_s_space() {
+        let pixels: Vec<u16> = (0..3 * 2 * 4).map(|i| (i * 2719) as u16).collect();
+        for code in [0, 1, 2, 7] {
+            let space = export_file_space(code);
+            assert_eq!(encode_tiff_16(&pixels, 3, 2, code), lopsy_core::tiff::encode_tiff_16(&pixels, 3, 2, space), "TIFF, code {code}");
+            assert_eq!(encode_png_16(&pixels, 3, 2, code), lopsy_core::export::encode_png_16(&pixels, 3, 2, space), "PNG, code {code}");
+        }
+        assert!(encode_tiff_16(&pixels[..7], 3, 2, 0).is_err(), "too few pixels for the size");
     }
 }

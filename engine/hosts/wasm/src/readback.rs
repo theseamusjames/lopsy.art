@@ -70,6 +70,12 @@ mod later {
         }
     }
 
+    impl IntoJs for Vec<u16> {
+        fn into_js(self) -> JsValue {
+            js_sys::Uint16Array::from(self.as_slice()).into()
+        }
+    }
+
     impl IntoJs for Vec<f32> {
         fn into_js(self) -> JsValue {
             js_sys::Float32Array::from(self.as_slice()).into()
