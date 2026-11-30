@@ -114,12 +114,18 @@
 //!
 //! ## What is not applied
 //!
-//! Sony's lens corrections (vignetting, chromatic aberration and
-//! distortion parameters, tags 0x7032, 0x7035 and 0x7037, which the JPEG
-//! and `sips` do apply: the RX100 III's barrel distortion shows), the
-//! camera's tone curve and creative style, and highlight reconstruction
-//! (clipped channels stay clipped). [`linear::ArwPrepared::unhandled`]
-//! lists the corrections a file carries.
+//! Sony's lens data: up to three arrays in the raw IFD, each led by its
+//! count. Sony publishes no description of them; what they mean was
+//! derived internally from publicly available sources. 0x7037 is a
+//! distortion table, signed scale changes at evenly spaced radii; 0x7035
+//! is a colour fringe table, scale changes for the red plane, then the
+//! blue (established less firmly than the distortion table); what 0x7032
+//! holds is not established. None of them is
+//! applied, so where the camera's embedded JPEG has its distortion
+//! corrected this decode does not (the RX100 III sample's barrel
+//! distortion shows). Nor are the camera's tone curve and creative style,
+//! or highlight reconstruction (clipped channels stay clipped).
+//! [`linear::ArwPrepared::unhandled`] lists the lens data a file carries.
 //!
 //! Written from the published descriptions of the formats and from what
 //! the real files show; no code of another raw decoder was read or used.
@@ -144,9 +150,10 @@ const TAG_SONY_WB_RGGB: u16 = 0x7313;
 const TAG_SONY_CROP_TOP_LEFT: u16 = 0x74C7;
 const TAG_SONY_CROP_SIZE: u16 = 0x74C8;
 const TAG_SONY_CROP_CORNERS: u16 = 0x74C3;
-const TAG_SONY_VIGNETTING: u16 = 0x7032;
-const TAG_SONY_CHROMATIC_ABERRATION: u16 = 0x7035;
-const TAG_SONY_DISTORTION: u16 = 0x7037;
+const TAG_SONY_DISTORTION_TABLE: u16 = 0x7037;
+const TAG_SONY_FRINGE_TABLE: u16 = 0x7035;
+/// Lens data whose meaning is not established.
+const TAG_SONY_LENS_TABLE_7032: u16 = 0x7032;
 
 /// The white level of a lossy compressed raw whose raw IFD records none:
 /// the top of the 14-bit range its curve maps to (see `lossy`).
@@ -288,7 +295,7 @@ pub struct ArwInfo {
     /// `Make Model`.
     pub camera_model: String,
     pub sources: ArwSources,
-    /// Corrections the file records that the decode does not apply.
+    /// The lens data the file records, which the decode does not apply.
     pub unhandled: Vec<String>,
     pub debug_log: Vec<String>,
 }
@@ -474,9 +481,9 @@ pub fn read_info(data: &[u8]) -> Result<ArwInfo, String> {
     let camera_model = format!("{} {}", ascii(&ifd0, TagId::Make as u16), ascii(&ifd0, TagId::Model as u16)).trim().to_string();
     let has = |tag: u16| raw_ifd.iter().any(|e| e.tag == tag);
     let unhandled: Vec<String> = [
-        (TAG_SONY_VIGNETTING, "Sony's vignetting correction"),
-        (TAG_SONY_CHROMATIC_ABERRATION, "Sony's chromatic aberration correction"),
-        (TAG_SONY_DISTORTION, "Sony's distortion correction"),
+        (TAG_SONY_DISTORTION_TABLE, "lens distortion data (tag 0x7037)"),
+        (TAG_SONY_FRINGE_TABLE, "colour fringe data (tag 0x7035)"),
+        (TAG_SONY_LENS_TABLE_7032, "lens data whose meaning is not established (tag 0x7032)"),
     ]
     .iter()
     .filter(|(tag, _)| has(*tag))
@@ -595,7 +602,7 @@ pub struct ArwImage {
     pub image: DngImage,
     pub colour: ArwColour,
     pub camera_model: String,
-    /// Corrections the file records that the decode does not apply.
+    /// The lens data the file records, which the decode does not apply.
     pub not_applied: Vec<String>,
     /// The exposure applied to match the camera's preview, in stops (0
     /// when the file has no usable preview).

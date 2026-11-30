@@ -158,7 +158,7 @@ pub fn decode_and_upload_dng(
 /// 0, `toneCurve` empty), `colorApproximate` false for a body with measured
 /// colour (`lopsy_core::arw::colour`), else true with `colorNote` the
 /// sentence to show (absent when there is none), `notApplied` the
-/// corrections the file records that the decode does not apply,
+/// lens data the file records, which the decode does not apply,
 /// `previewExposureEv` the exposure in stops applied to match the camera's
 /// embedded preview (`lopsy_core::arw::exposure`; 0 without one). An error
 /// is a sentence a person can read (an unsupported Sony format or
