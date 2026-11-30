@@ -327,6 +327,19 @@ export interface Recipe {
     /** Straighten, degrees -45..45, applied before the crop. */
     readonly angle: number;
     readonly crop: CropRect | null;
+    /**
+     * Perspective correction (keystone). Stored on the oriented photo before
+     * Rotate and Flip, as the crop is, so a later rotation or flip turns the
+     * picture with its correction.
+     */
+    readonly perspective: {
+      /** −100..100: positive widens the top of the picture (verticals that converge upward are made parallel). On the unrotated photo, like the crop. */
+      readonly vertical: number;
+      /** −100..100: positive widens the right. */
+      readonly horizontal: number;
+      /** The lens's focal length as on a 35 mm camera, mm: how far the picture stretches as it is squared up. */
+      readonly focal: number;
+    };
   };
   /** Local contrast at large and small scales (−100..150), and haze removal (−150..100). */
   readonly localContrast: { readonly large: number; readonly small: number; readonly haze: number };
@@ -445,6 +458,10 @@ export const RECIPE_RANGES: Readonly<Record<string, RecipeRange>> = {
   'colorGrading.balance': WIDE,
   // Degrees.
   'framing.angle': { min: -45, max: 45, step: 0.1 },
+  // ±100 is the strongest tilt each way; focal lengths in mm, from ultra-wide to long.
+  'framing.perspective.vertical': { min: -100, max: 100, step: 0.1 },
+  'framing.perspective.horizontal': { min: -100, max: 100, step: 0.1 },
+  'framing.perspective.focal': { min: 14, max: 200, step: 1 },
   'localContrast.large': FLOOR_AT_GREY,
   'localContrast.small': FLOOR_AT_GREY,
   // +100 removes the whole measured veil.
@@ -590,7 +607,8 @@ export const DEFAULT_RECIPE: Recipe = {
     vignetteFeather: DEFAULT_VIGNETTE_FEATHER,
     grain: { amount: 0, size: 25, roughness: 50 },
   },
-  framing: { rotate: 0, flipH: false, flipV: false, angle: 0, crop: null },
+  // A perspective of 0, 0 does nothing; the focal length matters only once it does.
+  framing: { rotate: 0, flipH: false, flipV: false, angle: 0, crop: null, perspective: { vertical: 0, horizontal: 0, focal: 28 } },
   localContrast: { large: 0, small: 0, haze: 0 },
   // No sharpening by default, RAW included: the owner's choice (spec 5.4).
   sharpness: { amount: 0, radius: 1, edges: 0 },
@@ -656,6 +674,9 @@ export function recipeToPaths(recipe: Recipe): Readonly<Record<string, RecipeLea
   out['framing.flipV'] = recipe.framing.flipV;
   out['framing.angle'] = recipe.framing.angle;
   out['framing.crop'] = recipe.framing.crop;
+  out['framing.perspective.vertical'] = recipe.framing.perspective.vertical;
+  out['framing.perspective.horizontal'] = recipe.framing.perspective.horizontal;
+  out['framing.perspective.focal'] = recipe.framing.perspective.focal;
   for (const [key, value] of Object.entries(recipe.localContrast)) out[`localContrast.${key}`] = value;
   for (const [key, value] of Object.entries(recipe.sharpness)) out[`sharpness.${key}`] = value;
   for (const [key, value] of Object.entries(recipe.noise)) out[`noise.${key}`] = value;
@@ -1626,6 +1647,11 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
       flipV: paths['framing.flipV'] === true,
       angle: num('framing.angle', 0),
       crop: isCropRect(paths['framing.crop']) ? paths['framing.crop'] : null,
+      perspective: {
+        vertical: num('framing.perspective.vertical', d.framing.perspective.vertical),
+        horizontal: num('framing.perspective.horizontal', d.framing.perspective.horizontal),
+        focal: num('framing.perspective.focal', d.framing.perspective.focal),
+      },
     },
     localContrast: {
       large: num('localContrast.large', 0),
@@ -1680,6 +1706,9 @@ const LATER_GROUPS = ['curves.', 'colorByHue.', 'colorGrading.', 'localContrast.
 const LATER_PATHS: ReadonlySet<string> = new Set([
   'framing.angle',
   'framing.flipV',
+  'framing.perspective.vertical',
+  'framing.perspective.horizontal',
+  'framing.perspective.focal',
   'finish.vignetteSize',
   'finish.vignetteRoundness',
   'finish.vignetteFeather',

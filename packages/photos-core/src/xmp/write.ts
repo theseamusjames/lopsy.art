@@ -63,7 +63,9 @@ function crsSettings(
 ): { attributes: string[]; elements: string[] } {
   const { attributes: out, elements } = recipeToCrs(recipe, isRaw, kelvinScale);
   const crop = recipe.framing.crop;
-  if (crop && recipe.framing.rotate === 0 && !recipe.framing.flipH && !recipe.framing.flipV && recipe.framing.angle === 0) {
+  // Our crop is of the squared-up picture under a perspective correction, which is not written: a plain crop would cut another part.
+  const isSquared = recipe.framing.perspective.vertical !== 0 || recipe.framing.perspective.horizontal !== 0;
+  if (crop && recipe.framing.rotate === 0 && !recipe.framing.flipH && !recipe.framing.flipV && recipe.framing.angle === 0 && !isSquared) {
     out.push(
       `crs:HasCrop="True"`,
       `crs:CropLeft="${crop.x}"`,
