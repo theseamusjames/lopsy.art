@@ -76,6 +76,23 @@ impl RawFormat for Raf {
         Some(raf::render_band(src, p, band))
     }
 
+    /// The colour filter of the parameters, phase-aligned to the plane's
+    /// row 0 and column 0, as the renders read it (`develop`'s
+    /// `cfa_period_and_pattern`): 6 × 6 for X-Trans, else its first 2 × 2.
+    fn sample_layout(p: &RafRenderParams) -> crate::noise_profile::SampleLayout {
+        use crate::noise_profile::SampleLayout;
+        match <&[u8; 36]>::try_from(p.cfa.as_slice()) {
+            Ok(cfa) if p.is_xtrans => SampleLayout::xtrans(p.width, p.height, cfa),
+            _ => {
+                let mut cfa = [0u8, 1, 1, 2];
+                if p.cfa.len() >= 4 {
+                    cfa.copy_from_slice(&p.cfa[..4]);
+                }
+                SampleLayout::bayer(p.width, p.height, cfa)
+            }
+        }
+    }
+
     fn white_for_recipe(_p: &RafRenderParams, temperature: f32, tint: f32) -> Result<RawWhite, String> {
         Ok(super::white_balance::fixed_white(temperature, tint))
     }

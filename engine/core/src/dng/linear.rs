@@ -1076,6 +1076,7 @@ pub fn develop_defaults_with(params: &DngRenderParams, look: &crate::raw::Openin
         base_curve: Some(curve),
         look: None,
         clip_levels: params.clip_levels,
+        noise: None,
     })
 }
 

@@ -85,6 +85,10 @@ impl RawFormat for Arw {
         render_binned_linear_for(plane, p, min_long_edge)
     }
 
+    fn sample_layout(p: &ArwRenderParams) -> crate::noise_profile::SampleLayout {
+        crate::noise_profile::SampleLayout::from_plane(&p.layout())
+    }
+
     fn white_for_recipe(p: &ArwRenderParams, temperature: f32, tint: f32) -> Result<RawWhite, String> {
         match &p.calibration {
             Some(cal) => measured_white(cal, p.as_shot_gain, temperature, tint),

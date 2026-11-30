@@ -90,8 +90,10 @@ fn textures_in_use(engine: &EngineInner) -> usize {
     engine.texture_pool.live_entry_count() - engine.texture_pool.free_entry_count()
 }
 
-/// A RAW photo's settings: an X-Trans-like matrix and a film curve.
+/// A RAW photo's settings: an X-Trans-like matrix, a film curve and a
+/// noise profile (what the working space's noise reduction scales by).
 fn develop_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
+    use lopsy_core::noise_profile::{NoiseProfile, NoiseSource};
     use lopsy_core::raf::{base_curves, develop};
     develop::RawDevelopSettings {
         wb_ratio: [1.1, 1.0, 0.9],
@@ -102,6 +104,7 @@ fn develop_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
         base_curve: Some(base_curves::curve_lut(base_curves::curve_for_film_mode(None)).to_vec()),
         look: None,
         clip_levels: None,
+        noise: Some(NoiseProfile { a: [3.0e-4, 1.6e-4, 2.9e-4], b: [6.0e-6, 3.0e-6, 5.5e-6], source: NoiseSource::XTrans }),
     }
 }
 

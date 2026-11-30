@@ -36,6 +36,7 @@ pub mod window;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::noise_profile::SampleLayout;
 use crate::raf::develop::{DevelopProfile, ProfileRole, ProfileSettings, RawDevelopSettings};
 pub use look::{OpeningCurve, OpeningLook, STANDARD_SATURATION};
 use crate::raf::wb_presets::RecipeWbPreset;
@@ -254,6 +255,10 @@ pub trait RawFormat {
     fn render_finished_band(_src: &[f32], _p: &Self::Params, _band: RawBand) -> Option<Result<RawBandPixels, String>> {
         None
     }
+    /// How the prepared plane's samples are laid out, for measuring its
+    /// noise (`crate::noise_profile::estimate`): the colour of plane sample
+    /// (x, y) as the format's renders read it, or three samples a pixel.
+    fn sample_layout(p: &Self::Params) -> SampleLayout;
     /// The RAW step's white balance for the recipe's temperature and tint.
     fn white_for_recipe(p: &Self::Params, temperature: f32, tint: f32) -> Result<RawWhite, String>;
     /// The recipe temperature whose white reads `kelvin`, holding the
@@ -384,6 +389,17 @@ impl PreparedRaw {
         }
     }
 
+    /// How the plane's samples are laid out (`RawFormat::sample_layout`).
+    pub fn sample_layout(&self) -> SampleLayout {
+        match &self.prepared {
+            Prepared::Raf(p) => raf::Raf::sample_layout(&p.params),
+            Prepared::Dng(p) => dng::Dng::sample_layout(&p.params),
+            Prepared::Arw(p) => arw::Arw::sample_layout(&p.params),
+            Prepared::Cr2(p) => cr2::Cr2::sample_layout(&p.params),
+            Prepared::Nef(p) => nef::Nef::sample_layout(&p.params),
+        }
+    }
+
     /// The binned first view of the plane this still holds.
     pub fn binned_linear(&self, min_long_edge: u32) -> Result<(u32, u32, Vec<f32>), String> {
         match &self.prepared {
@@ -396,9 +412,18 @@ impl PreparedRaw {
     }
 }
 
+/// Prepare and describe a file, and measure its sensor noise from the
+/// prepared plane into the develop defaults (`crate::noise_profile`), with
+/// the description's clip levels, which are in the plane's units.
 fn finish<F: RawFormat>(data: &[u8], look: &OpeningLook, wrap: fn(RawPlane<F::Params>) -> Prepared) -> Result<PreparedRaw, String> {
-    let prep = F::prepare(data, look)?;
-    let description = F::describe(data, &prep, look)?;
+    let mut prep = F::prepare(data, look)?;
+    let mut description = F::describe(data, &prep, look)?;
+    let noise = crate::noise_profile::estimate(&prep.plane, &F::sample_layout(&prep.params), description.clip_levels);
+    prep.debug_log.push(match &noise {
+        Some(n) => format!("[noise] {:?}: a [{:.3e}, {:.3e}, {:.3e}], b [{:.3e}, {:.3e}, {:.3e}]", n.source, n.a[0], n.a[1], n.a[2], n.b[0], n.b[1], n.b[2]),
+        None => "[noise] not measured: the plane has too few smooth blocks".into(),
+    });
+    description.develop_defaults.noise = noise;
     let params_json = serde_json::to_string(&prep.params).map_err(|e| format!("JSON serialize: {e}"))?;
     Ok(PreparedRaw { format: F::ID, description, params_json, prepared: wrap(prep) })
 }

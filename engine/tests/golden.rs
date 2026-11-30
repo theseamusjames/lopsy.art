@@ -17,7 +17,9 @@
 //!
 //! Each file is decoded as Photonamous decodes it for its working image:
 //! `prepare_raf`, then the binned linear camera RGB with a long edge of at
-//! least `LONG_EDGE`, uploaded as the document's one layer. For each of
+//! least `LONG_EDGE`, uploaded as the document's one layer; its develop
+//! defaults carry the noise profile measured from the mosaic, as the RAW
+//! interface's `prepare` gives them. For each of
 //! `SETTINGS` the develop chain runs with the working space on, as
 //! Photonamous runs it, through `compositor::composite_for_export_u16`
 //! (rendered for sRGB), and the result is reduced to a
@@ -100,13 +102,21 @@ fn decode(path: &Path) -> Result<Decoded, String> {
     let prep = prepare_raf(&data, RafDecodeOpts::default())?;
     let (full_width, _) = prep.params.oriented_size();
     let (width, height, linear) = develop::render_binned_linear_for(&prep.mosaic, &prep.params, LONG_EDGE)?;
+    // The defaults carry the noise profile a real open measures: the RAW
+    // interface's `prepare` estimates it from the plane with the
+    // description's clip levels, which for a RAF are its parameters'.
+    let layout = <lopsy_core::raw::raf::Raf as lopsy_core::raw::RawFormat>::sample_layout(&prep.params);
+    let defaults = RawDevelopSettings {
+        noise: lopsy_core::noise_profile::estimate(&prep.mosaic, &layout, prep.params.clip_levels),
+        ..develop::develop_defaults(&prep.params)
+    };
     Ok(Decoded {
         name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
         bytes: data.len() as u64,
         width,
         height,
         linear,
-        defaults: develop::develop_defaults(&prep.params),
+        defaults,
         pixel_scale: width as f32 / full_width.max(1) as f32,
     })
 }
@@ -494,6 +504,7 @@ fn a_fingerprint_survives_writing_and_reading_and_reports_what_moved() {
             base_curve: None,
             look: None,
             clip_levels: None,
+            noise: None,
         },
         pixel_scale: 1.0,
     };

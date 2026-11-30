@@ -90,6 +90,7 @@ fn develop_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
         base_curve: Some(base_curves::curve_lut(base_curves::curve_for_film_mode(None)).to_vec()),
         look: None,
         clip_levels: None,
+        noise: None,
     }
 }
 

@@ -150,7 +150,10 @@ fn real_nefs_decode_and_match_the_cameras_rendering() {
         assert!(worst_ratio < 4.0, "{name}: row {worst_row} is {worst_ratio:.1} times rougher than the median row");
         let raw::Prepared::Nef(p) = &prep.prepared else { panic!("{name}: not prepared as a NEF") };
         let defaults = nef_linear::develop_defaults_with(&p.params, &raw::OpeningLook::default());
-        assert_eq!(d.develop_defaults, defaults);
+        // The interface adds the noise measured from the plane
+        // (`noise_profile`), which the NEF decode alone does not measure.
+        assert!(d.develop_defaults.noise.is_some(), "{name}: no noise profile");
+        assert_eq!(d.develop_defaults, lopsy_core::raf::develop::RawDevelopSettings { noise: d.develop_defaults.noise, ..defaults.clone() });
         assert_eq!(d.color_note.is_some(), p.params.colour == nef::NefColour::WhiteBalanceOnly);
 
         // The default develop of the binned view (working space on, output

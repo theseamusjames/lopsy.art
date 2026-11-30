@@ -35,6 +35,7 @@ pub mod dng;
 pub mod arw;
 pub mod nef;
 pub mod raw;
+pub mod noise_profile;
 pub mod raf;
 pub mod cr2;
 pub mod cr3;
