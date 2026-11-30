@@ -28,13 +28,28 @@
 //!
 //! ```text
 //! rgb = max(reference linear Rec. 2020, 0);  Lab = OkLab(rgb)
-//! L   = clamp(Lab.L, 0, 1);  ab = Lab.ab / (Lab.L + 0.05)   (chromaticity)
+//! L   = clamp(Lab.L, 0, 1)
+//! ab  = Lab.ab · Lab.L² / max(Lab.L² · (Lab.L + 0.05), 0.016704)   (chromaticity)
 //! brightness(lo, hi, soft), s = max(soft, 0.001):
 //!     v = smoothstep(lo − s, lo, L) · (1 − smoothstep(hi, hi + s, L))
 //!     (the first factor is 1 when lo <= 0, the second when hi >= 1)
 //! colour(a0, b0, radius, soft):
 //!     v = 1 − smoothstep(radius, radius + max(soft, 0.001), |ab − (a0, b0)|)
 //! ```
+//!
+//! **The chromaticity.** OkLab's `a`, `b` and `L` all scale by the cube
+//! root of a change of exposure, so `ab / L` is the same for a surface a
+//! stop brighter or darker; `ab / (L + 0.05)` stays finite at black. From
+//! `L` = 0.24 down ([`CHROMA_SHADOW_FLOOR`] is 0.24² · 0.29, where the two
+//! sides of the `max` meet) the divisor grows as `1 / L²` instead, so the
+//! chromaticity falls toward grey as `L³`: in deep shadow the noise that
+//! `ab / L` magnifies (and the clamp of negative channels, which turns it
+//! into saturated primaries) no longer reaches a colour picked on a lit
+//! surface, which a range would otherwise take as speckles. Above 0.24 the
+//! chromaticity is `ab / (L + 0.05)`, so a colour picked at L 0.3 or above
+//! still matches a stop darker (0.3 · 2^(−1/3) ≈ 0.238). Deep shadows read
+//! as near grey: a range picked on a near-neutral colour takes them, and a
+//! brightness range intersected with it is how to leave them out.
 //!
 //! **Wire format** ([`parse`]). `components`: [`COMPONENT_STRIDE`] (12)
 //! floats each, at most [`MAX_COMPONENTS`]:
@@ -72,6 +87,12 @@ pub const MAX_STROKES: usize = 300;
 /// What the chromaticity divides `a` and `b` by is `L` plus this, so it
 /// stays finite at black and does not change with exposure elsewhere.
 pub const CHROMA_OFFSET: f32 = 0.05;
+/// Below the lightness where `L² · (L + CHROMA_OFFSET)` falls under this
+/// (0.24² · 0.29: `L` = 0.24), the chromaticity's divisor is this over `L²`
+/// rather than `L + CHROMA_OFFSET`, so deep shadows fall toward grey (the
+/// module's "The chromaticity"). `develop/area_mask_build.wgsl` writes the
+/// same literal in `referenceLab`: change the two together.
+pub const CHROMA_SHADOW_FLOOR: f32 = 0.016704;
 /// The narrowest softness a range has, so its edges never divide by 0.
 pub const MIN_SOFT: f32 = 1e-3;
 
@@ -161,11 +182,14 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
 }
 
 /// `[L, a, b]` of a reference colour (linear Rec. 2020): brightness `L`
-/// (OkLab lightness, 0..1) and the chromaticity `ab / (L + 0.05)`.
+/// (OkLab lightness, 0..1) and the chromaticity, `ab / (L + 0.05)` from
+/// `L` = 0.24 up and falling toward grey below ([`CHROMA_SHADOW_FLOOR`]).
 pub fn reference(rgb_linear_rec2020: [f32; 3]) -> [f32; 3] {
     let lab = to_oklab(&oklab_matrices(), rgb_linear_rec2020.map(|v| v.max(0.0)));
-    let k = lab[0] + CHROMA_OFFSET;
-    [lab[0].clamp(0.0, 1.0), lab[1] / k, lab[2] / k]
+    // ab / max(L + 0.05, floor / L²), written so that black is 0, not 0 / 0.
+    let l2 = lab[0] * lab[0];
+    let k = l2 / (l2 * (lab[0] + CHROMA_OFFSET)).max(CHROMA_SHADOW_FLOOR);
+    [lab[0].clamp(0.0, 1.0), lab[1] * k, lab[2] * k]
 }
 
 /// A brightness range's value at brightness `l`.
@@ -412,6 +436,22 @@ mod tests {
         let darker = reference([0.1, 0.0125, 0.0075]);
         assert!((red[1] - brighter[1]).abs() < 0.01 && (red[2] - brighter[2]).abs() < 0.01, "{red:?} {brighter:?}");
         assert!((red[1] - darker[1]).abs() < 0.02, "{red:?} {darker:?}");
+        // Above L 0.24 the chromaticity is ab / (L + 0.05); below, it falls
+        // toward grey as L³, and black is grey.
+        let lab = |rgb: [f32; 3]| to_oklab(&oklab_matrices(), rgb);
+        let lit = lab([0.4, 0.05, 0.03]);
+        assert!(lit[0] > 0.3, "{lit:?}");
+        assert!((red[1] - lit[1] / (lit[0] + 0.05)).abs() < 1e-6 && (red[2] - lit[2] / (lit[0] + 0.05)).abs() < 1e-6, "{red:?} {lit:?}");
+        let deep = [0.4f32 / 64.0, 0.05 / 64.0, 0.03 / 64.0];
+        let (shadow, deep_lab) = (reference(deep), lab(deep));
+        assert!(deep_lab[0] < 0.24, "two stops below 0.24: {deep_lab:?}");
+        let fall = deep_lab[0] * deep_lab[0] / CHROMA_SHADOW_FLOOR;
+        assert!((shadow[1] - deep_lab[1] * fall).abs() < 1e-6 && (shadow[2] - deep_lab[2] * fall).abs() < 1e-6, "{shadow:?}");
+        // Six stops darker, L a quarter of the lit colour's: much nearer grey.
+        assert!(shadow[1] < 0.5 * red[1], "deep shadow is nearer grey: {shadow:?} {red:?}");
+        assert_eq!(reference([0.0, 0.0, 0.0]), [0.0, 0.0, 0.0]);
+        // The two sides meet at L = 0.24.
+        assert!((0.24f32 * 0.24 * (0.24 + CHROMA_OFFSET) - CHROMA_SHADOW_FLOOR).abs() < 1e-8);
         // Brightness: 0.5..0.8 with a soft edge of 0.1.
         assert_eq!(brightness_value(0.5, 0.8, 0.1, 0.6), 1.0);
         assert_eq!(brightness_value(0.5, 0.8, 0.1, 0.4), 0.0);
