@@ -15,8 +15,9 @@ import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chooseExportDestination, exportTab, startExport } from './export-dialog';
+import { addWatermark, chooseExportDestination, chooseSharpening, exportTab, startExport } from './export-dialog';
 import { importStrip } from './library';
+import { webpChunks, webpFrameSize, writesWebp } from './webp';
 import { jpegSize, zipEntries } from './zip-read';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -118,6 +119,73 @@ test('a large export of real files, measured', async ({ page }) => {
   await file.delete();
   await page.screenshot({ path: join(outDir, 'batch-3-finished.png') });
   await page.getByRole('button', { name: 'Done' }).click();
+
+  // One, again with output sharpening for the screen and a watermark: every file there, at the same size as without them.
+  const fullSizes = new Map([...entries].map(([name, entry]) => [name, jpegSize(entry)]));
+  /** The first and last files of a zip, decoded by the browser: the size each opens at. */
+  const opened = (zip: Map<string, Buffer>) =>
+    page.evaluate(async (files) => {
+      const out: { width: number; height: number }[] = [];
+      for (const base64 of files) {
+        const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))]));
+        out.push({ width: bitmap.width, height: bitmap.height });
+        bitmap.close();
+      }
+      return out;
+    }, [[...zip.values()][0], [...zip.values()][zip.size - 1]].map((entry) => (entry ?? Buffer.alloc(0)).toString('base64')));
+  const optionsExport = async (zipName: string): Promise<{ time: number; zip: number; entries: Map<string, Buffer>; heapBefore: number; heapAfter: number }> => {
+    await exportTab(page, 'Save to');
+    await page.getByRole('textbox', { name: 'Zip name' }).fill(zipName);
+    const before = await heap(page);
+    const began = Date.now();
+    const arriving = page.waitForEvent('download', { timeout: 40 * 60_000 });
+    await startExport(page);
+    const zipFile = await arriving;
+    const time = Date.now() - began;
+    const zipBytes = await readFile(await zipFile.path());
+    const zipped = zipEntries(zipBytes);
+    await expect(result).toHaveText(`Exported ${count} photos: downloaded as ${zipName}.zip.`, { timeout: 60_000 });
+    const after = await heap(page);
+    await zipFile.delete();
+    return { time, zip: zipBytes.length, entries: zipped, heapBefore: before, heapAfter: after };
+  };
+  const against = (time: number, plain: number) => `${seconds(time)} (${seconds(time / count)} a photo) against ${seconds(plain)} (${seconds(plain / count)}) plain: ${time >= plain ? '+' : ''}${seconds(time - plain)}, ${time >= plain ? '+' : ''}${(((time - plain) / plain) * 100).toFixed(0)} %`;
+  await open();
+  await chooseSharpening(page, 'Screen', 'Standard');
+  await addWatermark(page, { text: '© Photonamous 2026' });
+  await previewDrawn();
+  await page.screenshot({ path: join(outDir, 'batch-3b-sharpened-and-marked.png') });
+  const marked = await optionsExport('Sharpened and marked');
+  expect(marked.entries.size).toBe(count);
+  for (const [name, entry] of marked.entries) expect(jpegSize(entry), `${name} opens at its size`).toEqual(fullSizes.get(name));
+  const markedOpened = await opened(marked.entries);
+  expect(markedOpened).toEqual([fullSizes.get([...marked.entries.keys()][0] ?? ''), fullSizes.get([...marked.entries.keys()][count - 1] ?? '')]);
+  say(`Full size, sharpened for the screen (Standard) with a watermark, one zip: ${against(marked.time, fullTime)}; the zip is ${mb(marked.zip)} against ${mb(bytes.length)}; every file there, each at its size without them.`);
+  say(`JavaScript heap: ${mb(marked.heapBefore)} before, ${mb(marked.heapAfter)} after.`);
+  writeFileSync(join(outDir, 'batch-marked-first.jpg'), [...marked.entries.values()][0] ?? Buffer.alloc(0));
+  writeFileSync(join(outDir, 'batch-marked-last.jpg'), [...marked.entries.values()][count - 1] ?? Buffer.alloc(0));
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  // And the same as WebP, where the browser writes it: its time and zip against the JPEG's.
+  if (await writesWebp(page)) {
+    await open();
+    await exportTab(page, 'File');
+    await page.getByRole('dialog').getByRole('radio', { name: /^WebP/ }).check();
+    const webp = await optionsExport('Sharpened and marked WebP');
+    expect(webp.entries.size).toBe(count);
+    for (const [name, entry] of webp.entries) {
+      expect(entry.subarray(8, 12).toString('latin1'), `${name} is a WebP`).toBe('WEBP');
+      expect(webpFrameSize(webpChunks(entry)), `${name} opens at its size`).toEqual(fullSizes.get(name.replace(/\.webp$/i, '.jpg')));
+    }
+    const webpOpened = await opened(webp.entries);
+    expect(webpOpened).toEqual(markedOpened);
+    say(`The same as WebP, one zip: ${seconds(webp.time)} (${seconds(webp.time / count)} a photo) against ${seconds(marked.time)} as JPEG; the zip is ${mb(webp.zip)} against ${mb(marked.zip)} as JPEG; every file there and opens at its size.`);
+    say(`JavaScript heap: ${mb(webp.heapBefore)} before, ${mb(webp.heapAfter)} after.`);
+    writeFileSync(join(outDir, 'batch-marked-first.webp'), [...webp.entries.values()][0] ?? Buffer.alloc(0));
+    await page.getByRole('button', { name: 'Done' }).click();
+  } else say('This browser does not write WebP: no WebP export.');
+  // The next sections start without the two options and as JPEG, as they did after the first: the dialog forgets the last export's choices.
+  await page.evaluate(() => localStorage.removeItem('photonamous.exportSettings'));
 
   // Two: in a frame (a fixed size, a border, the film edge), to the library and a zip at once.
   await open();

@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { Slider } from '@lopsy/ui/Slider';
 import { usesQuality, type ExportColorSpace, type ExportFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
-import { COLOR_SPACE_WORDS, HDR_FORMATS, HDR_FORMAT_WORDS, fixedColorWords, isOriginalSize, offeredColorSpaces } from '../../library/export-form';
+import { COLOR_SPACE_WORDS, HDR_FORMATS, HDR_FORMAT_WORDS, fixedColorWords, isOriginalSize, offeredColorSpaces, webpUnavailableReason } from '../../library/export-form';
 import type { ExportExtras } from '../../library/export-size';
 import form from '../SettingsSection/settings-form.module.css';
 import styles from './ExportFileOptions.module.css';
@@ -14,18 +14,24 @@ interface ExportFileOptionsProps {
   readonly disabled: boolean;
   /** Whether this build's engine writes TIFF. */
   readonly canTiff: boolean;
+  /** Whether this browser writes WebP files; null until it has said (`webp-support.ts`). */
+  readonly canWebp: boolean | null;
   /** Why the HDR formats are not offered, or null when they are. */
   readonly hdrUnavailable: string | null;
   readonly onChange: (patch: Partial<ExportSettings>, extras?: Partial<ExportExtras>) => void;
 }
 
 /** The Export dialog's File group: the file type with what each is for, its quality or depth, and its colours. */
-export function ExportFileOptions({ settings, extras, headingId, disabled, canTiff, hdrUnavailable, onChange }: ExportFileOptionsProps) {
+export function ExportFileOptions({ settings, extras, headingId, disabled, canTiff, canWebp, hdrUnavailable, onChange }: ExportFileOptionsProps) {
   const id = useId();
   const format = settings.format;
   const fixedColors = fixedColorWords(format);
   const quality = Math.round(settings.quality * 100);
   const pick = (next: ExportFormat) => onChange({ format: next });
+  // Offered once the browser has said it writes WebP; while it has not, only to settings that already ask for it.
+  const offersWebp = canWebp === true || (canWebp === null && format === 'webp');
+  // Settings that ask for WebP where it cannot be written: the dialog says this as why it cannot export.
+  const webpUnavailable = format === 'webp' ? null : webpUnavailableReason(canWebp);
 
   const qualitySlider = (
     <div className={styles.quality}>
@@ -61,6 +67,15 @@ export function ExportFileOptions({ settings, extras, headingId, disabled, canTi
             </label>
           </div>
         )}
+        {offersWebp && (
+          <label className={form.option}>
+            <input type="radio" name={`${id}-format`} checked={format === 'webp'} onChange={() => pick('webp')} />
+            <span>
+              WebP <span className={form.hint}>Smaller files than JPEG, for the web</span>
+            </span>
+          </label>
+        )}
+        {format === 'webp' && offersWebp && qualitySlider}
         {(canTiff || format === 'tiff') && (
           <label className={form.option}>
             <input type="radio" name={`${id}-format`} checked={format === 'tiff'} onChange={() => pick('tiff')} />
@@ -69,6 +84,7 @@ export function ExportFileOptions({ settings, extras, headingId, disabled, canTi
             </span>
           </label>
         )}
+        {webpUnavailable !== null && <p className={form.muted}>{webpUnavailable}</p>}
         <div className={styles.hdrGroup} role="group" aria-labelledby={`${id}-hdr-head`}>
           <p className={styles.subhead} id={`${id}-hdr-head`}>
             HDR, highlights brighter than white

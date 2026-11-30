@@ -10,10 +10,15 @@ import type { Asset, ImageFormat, Version } from '@lopsy/photos-core/library/typ
 import type { DevelopEngine } from './develop-engine';
 import { buildExportExif } from '@lopsy/photos-core/export/exif-writer';
 import { frameLayout, isFramed, scaleFrameLayout, type FrameLayout } from '@lopsy/photos-core/export/frame';
+import { WEBP_MAX_SIDE } from '@lopsy/photos-core/export/webp';
 import { extrasOf, outputSize } from '../library/export-size';
 import { developSource } from '../library/develop-source';
 import { grainSeed } from './finish-controls';
-import type { Size } from './viewport';
+import { limitSize, type Size } from './viewport';
+import { sharpenValues } from '@lopsy/photos-core/export/sharpen';
+import { hasWatermark, type ExportWatermark } from '@lopsy/photos-core/export/watermark';
+import type { OutputSharpenValues } from './export-photo';
+import { centreCrop } from './export-crop';
 
 export interface EngineExportRendererOptions {
   readonly loadOriginal: (asset: Asset, signal: AbortSignal) => Promise<Blob>;
@@ -29,10 +34,15 @@ export interface EngineExportRendererOptions {
   readonly onNote?: (note: string, reduced: ReducedExport) => void;
 }
 
-/** An export made at the held size: the photo's format, and why (`ExportOptions.onReduced`). */
+/**
+ * A note about an export: the photo's format, and why. 'settings' and
+ * 'failed': made at the held size (`ExportOptions.onReduced`);
+ * 'unsharpened': made without its output sharpening, the browser having
+ * resized the picture after the engine (`ExportOptions.onNote`).
+ */
 export interface ReducedExport {
   readonly format: ImageFormat;
-  readonly cause: 'settings' | 'failed';
+  readonly cause: 'settings' | 'failed' | 'unsharpened';
 }
 
 export class ExportAbortedError extends Error {
@@ -91,10 +101,43 @@ export interface ExportPreview {
    * edge. A framed export is never made a part at a time.
    */
   readonly reducedFrom: { readonly own: Size; readonly held: Size } | null;
+  /** How the picture was drawn (`ExportPreviewOptions.view`). */
+  readonly view: 'fit' | 'actual';
+  /** For 'actual': the part of the photo shown, in the photo's exported pixels. Null for 'fit'. */
+  readonly crop: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
+  /** Whether output sharpening shows in this drawing: only when it is at the file's real pixel size. */
+  readonly showsSharpening: boolean;
+  /** Whether the gamut warning was drawn. */
+  readonly showsGamutWarning: boolean;
+}
+
+/** How the Export dialog's preview is drawn (`EngineRenderer.renderExportPreview`). */
+export interface ExportPreviewOptions {
+  /** 'fit' (the default): the whole file, scaled to `maxLongEdge`. 'actual': a centre crop of the photo at the file's real pixel size, at most `maxLongEdge` on a side, without its border. */
+  readonly view?: 'fit' | 'actual';
+  /** Marks the colours the settings' colour space cannot hold. Preview only; ignored where it cannot be shown. */
+  readonly gamutWarning?: boolean;
+}
+
+/** The colour space the gamut warning marks for: the file's, where it can hold less than the working space shows (not Rec. 2020). */
+function gamutSpaceOf(settings: ExportSettings): 'srgb' | 'display-p3' | undefined {
+  const space = isHdrFormat(settings.format) ? colorSpacesFor(settings.format)[0] : (settings.colorSpace ?? 'srgb');
+  return space === 'srgb' || space === 'display-p3' ? space : undefined;
 }
 
 /** A sentence for an export that cannot be previewed, or made, as asked. */
 export class ExportSettingsError extends Error {}
+
+/**
+ * Refuses a WebP larger than the format can be, before anything is drawn:
+ * a photo at its own size, a size asked for, or a file with its frame.
+ */
+function refuseOversizeWebp(settings: ExportSettings, file: Size | null): void {
+  if (settings.format !== 'webp' || !file || (file.width <= WEBP_MAX_SIDE && file.height <= WEBP_MAX_SIDE)) return;
+  throw new ExportSettingsError(
+    `This photo would be a ${file.width} × ${file.height} WebP, and a WebP is at most ${WEBP_MAX_SIDE.toLocaleString('en-US')} pixels on each side. Choose a smaller size, or JPEG.`,
+  );
+}
 
 /** The version's previews at the grid's and Single view's sizes (photos-core PREVIEW_SIZES). */
 export interface RenderedPreviews {
@@ -115,7 +158,7 @@ export interface EngineRenderer extends ExportRenderer {
    * shows the picture and its frame, in sRGB; not the file type's
    * compression, colour space or HDR.
    */
-  renderExportPreview(asset: Asset, version: Version, settings: ExportSettings, maxLongEdge: number, signal: AbortSignal): Promise<ExportPreview>;
+  renderExportPreview(asset: Asset, version: Version, settings: ExportSettings, maxLongEdge: number, signal: AbortSignal, options?: ExportPreviewOptions): Promise<ExportPreview>;
   dispose(): void;
 }
 
@@ -201,6 +244,19 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     return layout;
   };
 
+  /** What the settings ask of the export's photo, as the engine takes it (export-photo.ts). Never a crop or a gamut warning. */
+  const photoOptionsFor = (settings: ExportSettings): { sharpen: OutputSharpenValues | undefined; watermark: ExportWatermark | undefined } => ({
+    sharpen: settings.sharpen ? sharpenValues(settings.sharpen) : undefined,
+    watermark: hasWatermark(settings.watermark) ? settings.watermark : undefined,
+  });
+
+  /** An export's options for its photo, and where a note about it goes (`UNSHARPENED_NOTE`). */
+  const exportPhotoFor = (asset: Asset, settings: ExportSettings) => {
+    const photo = photoOptionsFor(settings);
+    if (!photo.sharpen) return photo;
+    return { ...photo, onNote: (note: string) => options.onNote?.(note, { format: asset.format, cause: 'unsharpened' as const }) };
+  };
+
   /** A framed export: the photo at the size of its rectangle, the engine drawing the frame round it. Never in tiles. */
   const renderFramed = async (asset: Asset, version: Version, settings: ExportSettings, signal: AbortSignal): Promise<Blob> => {
     const e = await loaded(asset, signal, 'full');
@@ -208,6 +264,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     const base = e.imageSize();
     if (!base) throw new Error('No photo is loaded');
     const layout = layoutFor(base, settings);
+    refuseOversizeWebp(settings, layout);
     const limit = e.largestDrawnSide();
     if (layout.width > limit || layout.height > limit) {
       throw new ExportSettingsError(
@@ -238,42 +295,80 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
       ...(settings.format === 'png' ? { pngDepth: extras.pngDepth } : {}),
       frame: layout,
       frameSeed: grainSeed(asset.id),
+      ...exportPhotoFor(asset, settings),
     });
     checkSignal(signal);
     return blob;
   };
 
-  const renderExportPreviewOne = async (asset: Asset, version: Version, settings: ExportSettings, maxLongEdge: number, signal: AbortSignal): Promise<ExportPreview> => {
-    // The working image covers a preview; the full size's dimensions are known without loading it.
-    const e = await loaded(asset, signal, 'working');
+  const renderExportPreviewOne = async (
+    asset: Asset,
+    version: Version,
+    settings: ExportSettings,
+    maxLongEdge: number,
+    signal: AbortSignal,
+    preview: ExportPreviewOptions,
+  ): Promise<ExportPreview> => {
+    const longest = Math.max(1, Math.round(maxLongEdge));
+    const isFramedExport = isFramed(settings.frame);
+    // The working image covers a fit preview; the full size's dimensions are known without loading it.
+    let e = await loaded(asset, signal, 'working');
     e.setRecipe(version.recipe);
     const base = e.fullResolutionSize() ?? e.imageSize();
-    const working = e.imageSize();
-    if (!base || !working) throw new Error('No photo is loaded');
+    if (!base) throw new Error('No photo is loaded');
     const own = e.tiledExportSize();
     const extras = extrasOf(settings);
-    if (!isFramed(settings.frame)) {
-      const from = own ?? base;
-      const out = isAlwaysFullSize(settings.format) ? from : outputSize(from, isHdrFormat(settings.format) ? { ...extras, allowEnlarge: false } : extras);
-      const blob = await e.renderPreview(maxLongEdge, PREVIEW_QUALITY);
+    const layout = isFramedExport ? layoutFor(base, settings) : null;
+    const from = own ?? base;
+    const out = isAlwaysFullSize(settings.format) ? from : outputSize(from, isHdrFormat(settings.format) ? { ...extras, allowEnlarge: false } : extras);
+    refuseOversizeWebp(settings, layout ?? out);
+    // A framed export is never made in tiles: it comes from the held image (`renderFramed`).
+    const reducedFrom = layout && own && (own.width > base.width || own.height > base.height) ? { own, held: base } : null;
+    const file = layout
+      ? { width: layout.width, height: layout.height, photo: { width: layout.photo.width, height: layout.photo.height }, isFramed: true, reducedFrom }
+      : { width: out.width, height: out.height, photo: out, isFramed: false, reducedFrom: null };
+    const gamutWarning = preview.gamutWarning === true && e.canExportHdr() ? gamutSpaceOf(settings) : undefined;
+    const photo = photoOptionsFor(settings);
+    const shown = { showsGamutWarning: gamutWarning !== undefined };
+    if (preview.view === 'actual') {
+      // The file's own pixels: the photo drawn at its exported size, from the full image when that is larger than the
+      // working one (a photo larger than the GPU: the held image, enlarged), and a part of it kept.
+      const size = file.photo;
+      const held = e.imageSize();
+      if (!held) throw new Error('No photo is loaded');
+      if (size.width > held.width || size.height > held.height) e = await loaded(asset, signal, 'full');
+      const crop = centreCrop(size, longest);
+      const blob = await e.exportImage({
+        format: 'jpeg',
+        quality: PREVIEW_QUALITY,
+        maxSize: Math.max(size.width, size.height),
+        size,
+        crop,
+        ...photo,
+        ...(gamutWarning ? { gamutWarning } : {}),
+      });
       checkSignal(signal);
-      return { blob, width: out.width, height: out.height, photo: out, isFramed: false, reducedFrom: null };
+      return { blob, ...file, view: 'actual', crop, showsSharpening: photo.sharpen !== undefined, ...shown };
     }
-    const layout = layoutFor(base, settings);
-    const small = scaleFrameLayout(layout, Math.max(1, Math.round(maxLongEdge)));
-    const size = { width: small.photo.width, height: small.photo.height };
+    const working = e.imageSize();
+    if (!working) throw new Error('No photo is loaded');
+    const small = layout ? scaleFrameLayout(layout, longest) : null;
+    const size = small ? { width: small.photo.width, height: small.photo.height } : limitSize(out, longest);
+    // Sharpening's radius is in the file's pixels: drawn only when the preview's photo is at the file's size.
+    const isFileSize = size.width === file.photo.width && size.height === file.photo.height;
     const blob = await e.exportImage({
       format: 'jpeg',
       quality: PREVIEW_QUALITY,
-      // The photo's rectangle may be enlarged past the working image; a preview is never worth the full size.
+      // The photo may be enlarged past the working image; a preview is never worth the full size.
       maxSize: Math.min(Math.max(size.width, size.height), Math.max(working.width, working.height)),
       size,
-      frame: small,
-      frameSeed: grainSeed(asset.id),
+      ...(small ? { frame: small, frameSeed: grainSeed(asset.id) } : {}),
+      watermark: photo.watermark,
+      ...(isFileSize && photo.sharpen ? { sharpen: photo.sharpen } : {}),
+      ...(gamutWarning ? { gamutWarning } : {}),
     });
     checkSignal(signal);
-    const reducedFrom = own && (own.width > base.width || own.height > base.height) ? { own, held: base } : null;
-    return { blob, width: layout.width, height: layout.height, photo: { width: layout.photo.width, height: layout.photo.height }, isFramed: true, reducedFrom };
+    return { blob, ...file, view: 'fit', crop: null, showsSharpening: isFileSize && photo.sharpen !== undefined, ...shown };
   };
 
   const renderOne = async (asset: Asset, version: Version, settings: ExportSettings, signal: AbortSignal): Promise<Blob> => {
@@ -313,6 +408,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
         maxSize: settings.maxLongEdge ?? undefined,
         ...(hdrSize && base && (own || hdrSize.width !== base.width || hdrSize.height !== base.height) ? { size: hdrSize } : {}),
         ...tiles(hdrSized),
+        ...exportPhotoFor(asset, settings),
       });
       checkSignal(signal);
       return blob;
@@ -323,6 +419,8 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     const size = base ? sized(base) : null;
     // Before the engine draws: an 8-bit file in Rec. 2020 bands (photos-core colorSpacesFor).
     if (!colorSpacesFor(settings.format, extras.pngDepth).includes(space)) throw new Error('Rec. 2020 needs a 16-bit file (TIFF, or a 16-bit PNG).');
+    // The size the file is made at: in tiles the photo's own, else the held image's.
+    refuseOversizeWebp(settings, size ?? base);
     const blob = await e.exportImage({
       format: settings.format,
       quality: settings.quality,
@@ -332,6 +430,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
       ...(size && base && (own || size.width !== base.width || size.height !== base.height) ? { size } : {}),
       ...(settings.format === 'png' ? { pngDepth: extras.pngDepth } : {}),
       ...tiles(sized),
+      ...exportPhotoFor(asset, settings),
     });
     checkSignal(signal);
     return blob;
@@ -367,8 +466,8 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     renderPreviews(asset, version, signal) {
       return enqueue(() => renderPreviewsOne(asset, version, signal));
     },
-    renderExportPreview(asset, version, settings, maxLongEdge, signal) {
-      return enqueue(() => renderExportPreviewOne(asset, version, settings, maxLongEdge, signal));
+    renderExportPreview(asset, version, settings, maxLongEdge, signal, previewOptions) {
+      return enqueue(() => renderExportPreviewOne(asset, version, settings, maxLongEdge, signal, previewOptions ?? {}));
     },
     dispose() {
       isDisposed = true;

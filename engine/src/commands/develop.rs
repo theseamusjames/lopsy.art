@@ -219,6 +219,110 @@ pub fn clear_export_frame(engine: &mut EngineInner) {
     }
 }
 
+/// Output sharpening for an export's photo at its exported size
+/// (`lopsy_core::output_sharpen`, `develop::export_photo`): `amount` 0 to
+/// 4, `sigma` 0.3 to 2 pixels of the exported file, `limit` above 0 in
+/// encoded units. While it is set the canvas (in the photo's rectangle)
+/// and every export read (`compositeForExport`, `compositeForExportSized`,
+/// `exportPng16`, `exportTiff16`, `readHdrOutputF32`,
+/// `readHdrOutputF32Sized`, and a tile's reads for an assembly) are
+/// sharpened after the resize and before the frame, and a tile's apron
+/// (`developApron`) is `lopsy_core::output_sharpen::REACH` wider: set it
+/// before asking for the apron. Replaces any sharpening set before.
+pub fn set_export_sharpen(engine: &mut EngineInner, amount: f32, sigma: f32, limit: f32) -> Result<(), String> {
+    let sharpen = lopsy_core::output_sharpen::OutputSharpen::new(amount, sigma, limit)?;
+    engine.export_photo.get_or_insert_with(Default::default).sharpen = Some(sharpen);
+    engine.needs_present = true;
+    Ok(())
+}
+
+/// No output sharpening.
+pub fn clear_export_sharpen(engine: &mut EngineInner) {
+    let Some(photo) = engine.export_photo.as_mut() else { return };
+    if photo.sharpen.take().is_some() {
+        engine.needs_present = true;
+    }
+    if photo.mark.is_none() {
+        engine.export_photo = None;
+    }
+}
+
+/// A watermark over an export's photo (`lopsy_core::watermark`,
+/// `develop::export_photo`), from a canvas the host drew it on (straight
+/// alpha; `width` × `height` its size): uploaded into a texture the engine
+/// keeps until the mark is cleared or replaced, and laid 1:1 with its top
+/// left at (`x`, `y`) of the whole photo at `opacity` (0 to 1), after the
+/// output sharpening, on the canvas and in every export read as
+/// [`set_export_sharpen`] says. A canvas can only be uploaded in the
+/// browser; [`set_export_watermark_pixels`] takes the pixels instead.
+pub fn set_export_watermark(
+    engine: &mut EngineInner,
+    canvas: &crate::gpu::ExternalImage,
+    width: u32,
+    height: u32,
+    x: i32,
+    y: i32,
+    opacity: f32,
+) -> Result<(), String> {
+    set_export_mark(engine, width, height, x, y, opacity, |engine, texture| engine.texture_pool.upload_canvas(texture, canvas, width, height))
+}
+
+/// [`set_export_watermark`] from `width` × `height` straight-alpha RGBA
+/// bytes, rows from the top: for a host without a canvas (the native
+/// tests, the command-line host).
+pub fn set_export_watermark_pixels(engine: &mut EngineInner, rgba: &[u8], width: u32, height: u32, x: i32, y: i32, opacity: f32) -> Result<(), String> {
+    let expected = width as usize * height as usize * 4;
+    if rgba.len() != expected {
+        return Err(format!("A {width}x{height} watermark is {expected} bytes, not {}", rgba.len()));
+    }
+    set_export_mark(engine, width, height, x, y, opacity, |engine, texture| engine.texture_pool.upload_rgba(texture, 0, 0, width, height, rgba))
+}
+
+/// The mark checked, its pixels uploaded by `upload` into a texture of its
+/// size, and then put in place of any mark before, whose texture is freed.
+/// On a failure the mark before stays, and nothing is held.
+fn set_export_mark(
+    engine: &mut EngineInner,
+    width: u32,
+    height: u32,
+    x: i32,
+    y: i32,
+    opacity: f32,
+    upload: impl FnOnce(&EngineInner, crate::gpu::texture_pool::TextureHandle) -> Result<(), String>,
+) -> Result<(), String> {
+    let placement = lopsy_core::watermark::Mark::new(x, y, width, height, opacity)?;
+    let max = engine.texture_pool.max_size();
+    if width > max || height > max {
+        return Err(format!("A {width}x{height} watermark is larger than this device's graphics can draw ({max} on a side)"));
+    }
+    let texture = engine.texture_pool.acquire(width, height)?;
+    if let Err(e) = upload(engine, texture) {
+        engine.texture_pool.release(texture);
+        return Err(e);
+    }
+    // Read 1:1 with textureLoad; nearest keeps any other read exact too.
+    engine.texture_pool.set_nearest_filter(texture);
+    let photo = engine.export_photo.get_or_insert_with(Default::default);
+    let old = photo.mark.replace(crate::develop::export_photo::Mark { placement, texture });
+    if let Some(old) = old {
+        engine.texture_pool.release(old.texture);
+    }
+    engine.needs_present = true;
+    Ok(())
+}
+
+/// No watermark; its texture is freed.
+pub fn clear_export_watermark(engine: &mut EngineInner) {
+    let Some(photo) = engine.export_photo.as_mut() else { return };
+    if let Some(mark) = photo.mark.take() {
+        engine.texture_pool.release(mark.texture);
+        engine.needs_present = true;
+    }
+    if photo.sharpen.is_none() {
+        engine.export_photo = None;
+    }
+}
+
 /// Turn the develop working space on or off (`develop::working_space`).
 /// On, the chain holds linear Rec. 2020 from the RAW step (with a RAW
 /// develop state) or the input step (without one) to the output step, and
@@ -489,6 +593,26 @@ pub fn set_image_detail_mask_view(engine: &mut EngineInner, on: bool) {
 pub fn set_clipping_warning(engine: &mut EngineInner, shadows: bool, highlights: bool) {
     engine.clipping_warning = (shadows, highlights);
     engine.needs_recomposite = true;
+}
+
+/// Mark in a flat middle grey, on the live frame only (never in exports),
+/// the colours an SDR file in `proof` cannot hold: what its output step
+/// would map onto the boundary or pale from over white
+/// (`lopsy_core::output::out_of_gamut`), whatever the screen is. Only with
+/// the working space. sRGB and Display P3 are proofs; `None`, Rec. 2020
+/// (the working space itself, which holds every colour) and the HDR
+/// targets are off.
+pub fn set_gamut_warning(engine: &mut EngineInner, proof: Option<lopsy_core::output::OutputTarget>) {
+    use lopsy_core::output::OutputTarget;
+    engine.gamut_warning = proof.filter(|t| matches!(t, OutputTarget::Srgb | OutputTarget::DisplayP3));
+    engine.needs_recomposite = true;
+}
+
+/// The gamut warning's proof for a colour-space code as the exports take
+/// them (0 sRGB, 1 Display P3, 2 Rec. 2020); `None` for a negative or
+/// unknown code.
+pub fn gamut_warning_proof(code: i32) -> Option<lopsy_core::output::OutputTarget> {
+    u8::try_from(code).ok().and_then(|c| lopsy_core::output::OutputTarget::from_code(c).ok())
 }
 
 /// The white balance that makes the patch of `radius` document pixels

@@ -15,7 +15,7 @@ import type { InterruptedImport } from '@lopsy/photos-core/import/interrupted';
 import type { SignInState } from '@lopsy/photos-core/auth/types';
 import type { FileId, StorageQuota } from '@lopsy/photos-core/storage/types';
 import type { RepairReport } from '@lopsy/photos-core/library/repair';
-import type { ExportPreview } from '../engine/export-renderer';
+import type { ExportPreview, ExportPreviewOptions } from '../engine/export-renderer';
 import type { ZipTarget } from './save-file';
 import type { ExportExtras } from '../library/export-size';
 import type { ExportColorSpace, ExportFormat as CoreExportFormat, ExportSettings } from '@lopsy/photos-core/export/types';
@@ -248,9 +248,17 @@ export interface PhotosBackend {
    * What an export of `versionId` with `settings` would look like, for the
    * Export dialog: the photo in its frame, drawn by the engine as the
    * export draws it, its long edge at most `maxLongEdge`
-   * (engine/export-renderer.ts `renderExportPreview`).
+   * (engine/export-renderer.ts `renderExportPreview`). `options` asks for
+   * the 100 % view or the gamut warning.
    */
-  renderExportPreview(session: LibrarySession, versionId: VersionId, settings: ExportSettings, maxLongEdge: number, signal: AbortSignal): Promise<ExportPreview>;
+  renderExportPreview(
+    session: LibrarySession,
+    versionId: VersionId,
+    settings: ExportSettings,
+    maxLongEdge: number,
+    signal: AbortSignal,
+    options?: ExportPreviewOptions,
+  ): Promise<ExportPreview>;
 
   /** Storage used and available (session.adapter.getQuota()). */
   getQuota(session: LibrarySession): Promise<StorageQuota>;

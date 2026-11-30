@@ -1,0 +1,20 @@
+/* Under the size, divided from it by a little room: its own group in the Size tab. */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+/* A group's name inside the tab, under the tab's heading (as File type's HDR heading). */
+.subhead {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-ui);
+  color: var(--color-text-secondary);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}

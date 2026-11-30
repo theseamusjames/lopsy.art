@@ -12,6 +12,7 @@ import {
   mimeTypeFor,
   usesQuality,
 } from './types';
+import { WEBP_MAX_SIDE } from './webp';
 
 describe('export colour spaces', () => {
   it('offers Rec. 2020 for 16-bit files only: TIFF, and PNG at 16 bits', () => {
@@ -38,6 +39,35 @@ describe('export colour spaces', () => {
     expect(exportSettingsFromJson({ format: 'png', colorSpace: 'rec2020' }).colorSpace).toBe('rec2020');
     expect(exportSettingsFromJson({ format: 'png', pngDepth: 8, colorSpace: 'rec2020' }).colorSpace).toBe('srgb');
     expect(exportSettingsFromJson({ format: 'jpeg', colorSpace: 'rec2020' }).colorSpace).toBe('srgb');
+  });
+});
+
+describe('WebP', () => {
+  it('is an 8-bit file with quality, in sRGB or Display P3, written as WebP', () => {
+    expect(colorSpacesFor('webp')).toEqual(['srgb', 'display-p3']);
+    expect(colorSpacesFor('webp', 16)).toEqual(['srgb', 'display-p3']);
+    expect(mimeTypeFor('webp')).toBe('image/webp');
+    expect(usesQuality('webp')).toBe(true);
+    expect(containerOf('webp')).toBe('webp');
+    expect(isSixteenBit('webp')).toBe(false);
+    expect(isHdrFormat('webp')).toBe(false);
+    expect(canEnlarge('webp')).toBe(true);
+  });
+
+  it('is read back from a stored preset, and refuses Rec. 2020', () => {
+    expect(exportSettingsFromJson({ format: 'webp', colorSpace: 'display-p3', quality: 0.8 })).toMatchObject({ format: 'webp', colorSpace: 'display-p3', quality: 0.8 });
+    expect(exportSettingsFromJson({ format: 'webp', colorSpace: 'rec2020' }).colorSpace).toBe('srgb');
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'webp', colorSpace: 'rec2020' })).toMatch(/16-bit/);
+  });
+
+  it('refuses a fixed size larger than a WebP can be, with a sentence', () => {
+    const fixed = (width: number, height: number) => ({ canvas: { width, height }, background: '#ffffff', border: null });
+    expect(WEBP_MAX_SIDE).toBe(16383);
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'webp', frame: fixed(16383, 6000) })).toBeNull();
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'webp', frame: fixed(16384, 1000) })).toBe(
+      'A WebP is at most 16,383 pixels on each side. Choose a smaller size, or JPEG.',
+    );
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg', frame: fixed(16384, 1000) })).toBeNull();
   });
 });
 
@@ -114,5 +144,31 @@ describe('an export’s frame in its settings', () => {
     expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, frame: { ...frame, canvas: { width: 8, height: 8 } } })).toMatch(/fixed size/);
     expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'png', colorSpace: 'rec2020', frame })).toMatch(/Rec. 2020 PNG is made at the original size/);
     expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'png', colorSpace: 'rec2020', frame: { ...frame, canvas: null } })).toBeNull();
+  });
+});
+
+describe('output sharpening and a watermark in the settings', () => {
+  const watermark = { enabled: true, text: '© 2026', font: 'mono' as const, size: 4, opacity: 0.5, color: 'black' as const, place: 'top-left' as const, margin: 2 };
+
+  it('are read back from a stored preset, and absent when there are none', () => {
+    const read = exportSettingsFromJson(JSON.parse(JSON.stringify({ format: 'jpeg', sharpen: { for: 'glossy', amount: 'high' }, watermark })));
+    expect(read.sharpen).toEqual({ for: 'glossy', amount: 'high' });
+    expect(read.watermark).toEqual(watermark);
+    const plain = exportSettingsFromJson({ format: 'jpeg' });
+    expect('sharpen' in plain).toBe(false);
+    expect('watermark' in plain).toBe(false);
+  });
+
+  it('drop what is not valid: sharpening off, the watermark’s fields their defaults', () => {
+    const read = exportSettingsFromJson({ format: 'png', sharpen: { for: 'paper', amount: 'standard' }, watermark: { ...watermark, size: 50, place: 'middle' } });
+    expect('sharpen' in read).toBe(false);
+    expect(read.watermark).toEqual({ ...watermark, size: 3, place: 'bottom-right' });
+    expect('watermark' in exportSettingsFromJson({ format: 'png', watermark: 'text' })).toBe(false);
+  });
+
+  it('say why a watermark cannot be used', () => {
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, watermark, sharpen: { for: 'screen', amount: 'low' } })).toBeNull();
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, watermark: { ...watermark, opacity: 0 } })).toMatch(/opacity/);
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, watermark: { ...watermark, enabled: false, opacity: 0 } })).toBeNull();
   });
 });

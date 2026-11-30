@@ -10,7 +10,8 @@ struct Params {
     // Document color mode: 0 = sRGB-backed (RGB, grayscale, indexed, CMYK), 1 = Lab.
     u_docColorMode: i32,
     // 1 for an 8-bit screen, where the dither hides banding; 0 for a float
-    // one (HDR), which has the precision and would only show the noise.
+    // one (HDR), which has the precision and would only show the noise, and
+    // for a draw an export's photo pass follows, which adds it instead.
     u_dither: f32,
     // A document that is a tile of a larger picture, drawn at its own size
     // (an export's draw): (x, y, 1, 0), the whole picture's pixel, counted
@@ -29,6 +30,9 @@ struct Params {
 // Lab documents store encoded CIELAB in the composite, so the screen needs
 // the inverse transform.
 //#include lab
+
+// The dither at the end, shared with develop/export_photo.wgsl.
+//#include dither
 
 // Zoomed out, a single bilinear tap only sees a 2x2 patch of the many texels
 // under each screen pixel, so fine detail (thin text strokes, hairlines)
@@ -160,17 +164,9 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         color = mix(vec4<f32>(0.18, 0.18, 0.18, 1.0), color, 0.75);
     }
 
-    // Seeded by the pixel, so the dither is the same pattern on both
-    // backends: WebGPU's own fragment position counts rows down. A tile is
-    // seeded by its pixel's place in the whole picture, a sum of whole
-    // numbers and a half that is exact, so tiles dither as the whole does.
-    var seed = pixel;
-    if (params.u_ditherRegion.z > 0.5) {
-        seed = pixel + params.u_ditherRegion.xy;
-    }
-    let n0 = fract(sin(dot(seed, vec2<f32>(12.9898, 78.233))) * 43758.5453);
-    let n1 = fract(sin(dot(seed, vec2<f32>(63.7264, 10.873))) * 28637.1136);
-    let dither = (n0 + n1 - 1.0) / 255.0 * params.u_dither;
+    // Seeded by the pixel (include/dither.wgsl), the tile's by its place
+    // in the whole picture.
+    let dither = screenDither(pixel, params.u_ditherRegion, params.u_dither);
 
     return vec4<f32>(color.rgb + dither, color.a);
 }

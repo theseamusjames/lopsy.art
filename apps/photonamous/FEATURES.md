@@ -885,28 +885,31 @@ the newer version made.
   the Edit view the one being edited, rendered by the engine at full
   quality.
 - **The dialog**: what the export will look like on the left, its choices
-  on the right in five tabs under the presets, as Settings has its
-  sections: **File** (the file type and its colours), **Size**,
-  **Border**, **Details** (the details kept in the file) and **Save to**
-  (where it goes, its folder or zip name, and the file names). One tab
+  on the right in six tabs under the presets, as Settings has its
+  sections: **File** (the file type and its colours), **Size** (and
+  sharpening for what the file is for), **Border**, **Watermark**,
+  **Details** (the details kept in the file) and **Save to** (where it
+  goes, its folder or zip name, and the file names). One tab
   shows at a time, and each keeps what was typed in it. On a phone the
   preview is a band above the tabs and the dialog scrolls as a whole; on
   a phone on its side the preview stands beside the choices, which
   scroll by themselves under the tabs. It opens on the choices of the
-  last export made on this device (file type, size, border, details,
-  names, and where it went), and on the defaults the first time. When
+  last export made on this device (file type, size, sharpening, border,
+  watermark, details, names, and where it went), and on the defaults the
+  first time. When
   they are the last export's, a line under the presets says so ("These
   are your last export's choices.") until a preset or the defaults
   replace them. A preset replaces them all, and **Start from the
   defaults** beside that line (shown whenever the choices are not the
-  defaults) goes back to them, keeping the Creator and Copyright typed.
+  defaults) goes back to them, keeping the Creator and Copyright typed,
+  and a watermark's text (turned off).
   Keeping the location is never remembered: Remove location is on again
   each time the dialog opens.
 - **Preview**: one photo drawn by the engine exactly as the export draws
   it (the same shader, from the working-size image), with its fixed size,
-  border and film edge. It is drawn again a moment after a choice that
-  changes the picture (size, border); file type, quality, colours and
-  names draw nothing. Until the first drawing comes the photo's stored
+  border, film edge and watermark. It is drawn again a moment after a
+  choice that changes the picture (size, border, watermark, sharpening);
+  file type, quality, colours and names draw nothing. Until the first drawing comes the photo's stored
   preview stands in, dimmed. It shows the picture and its frame in sRGB,
   not the file type's compression, colour space or HDR. With several
   photos their thumbnails lie along the foot of the preview's stage and
@@ -919,8 +922,34 @@ the newer version made.
   past three, how many more). The shown photo's size is the engine's
   own; the others' are worked out from each photo's size as edited. The
   shown file's size is said to screen readers once it has settled.
-- **File type**: JPEG with **Quality**, PNG 16-bit or 8-bit, or TIFF
-  16-bit (full size, no EXIF). **Colours**: sRGB or Display P3 for every
+- **100 %** (a toggle at the end of the preview's bar, "Show at 100 %"):
+  a part of the photo, from its middle, at the file's own pixels, one
+  file pixel to one screen pixel, as large as the stage and never
+  enlarged, without its border; sharpened and watermarked exactly as the
+  file is. This is where output sharpening is judged: its strength is
+  set in pixels of the file, so the fitted preview shows it only when
+  the file is no larger than the preview. Off is the fitted view. For a
+  file larger than the working image the photo's full size is loaded
+  first, which takes as long as an export of it does. It is not
+  remembered.
+- **Colours the file cannot hold** (the other toggle in the bar, "Show
+  colours outside sRGB", or "outside Display P3", following the Colours
+  chosen): the preview shows in a flat grey every colour of the picture
+  that the file's colour space cannot hold, as the clipping warnings
+  mark what clips, and a screen reader is told that it is showing. A
+  colour is marked when the export would have to bring it inside the
+  space: more saturated than its primaries, or brighter than the space
+  can make that colour (so a bright tinted highlight that clips is
+  marked under either space, as the highlight warning marks it). It is a
+  view only: never in a file, never part of a preset, off each time the
+  dialog opens. It is not offered for a Rec. 2020 file, the HDR PNG
+  included (the editor works in Rec. 2020, which holds every colour it
+  shows), or on a GPU without float targets, where the picture is
+  already sRGB; the button says why. This is a first step toward soft
+  proofing: it is not a proof against a printer's profile, and it is in
+  the Export dialog only, not the Edit view.
+- **File type**: JPEG with **Quality**, PNG 16-bit or 8-bit, WebP with
+  **Quality**, or TIFF 16-bit (full size, no EXIF). **Colours**: sRGB or Display P3 for every
   file, and Rec. 2020 for a 16-bit one (TIFF, or a 16-bit PNG at its
   original size; it is not offered for a PNG at another size or with a
   fixed size, and a choice of it falls back to sRGB when the size
@@ -928,6 +957,20 @@ the newer version made.
   chosen, and every file says which space it is in: an ICC profile (and
   for a wide-gamut PNG a `cICP` chunk), or the `sRGB` chunk for an sRGB
   PNG.
+- **WebP**: an 8-bit file encoded by the browser, in sRGB or Display P3,
+  tagged with the ICC profile of its space (sRGB included) and carrying
+  EXIF as the other formats do. A WebP is at most 16,383 pixels on each
+  side: a fixed size larger than that cannot be exported (said under
+  Size), and a photo that would come out larger is refused with a
+  sentence giving its size. Where the browser cannot write WebP files
+  (Safari today), WebP is not offered and a line under the file types
+  says why ("WebP is not offered: this browser cannot write WebP
+  files."). Choices that ask for it there, from the last export or a
+  preset, cannot be exported until another file type is chosen: the
+  File tab says so. The app never writes another format in its place.
+  The browser's WebP encoder is slow on large pictures: fifty full-size
+  photos took about six times as long as JPEG (3.2 s a photo against
+  0.5 s, measured on an M-series GPU), for a zip a fifth smaller.
 - **HDR files**, offered whatever the display (a file can be HDR even if
   this screen is not), under their own heading in File type, each with a
   line saying what it is:
@@ -972,6 +1015,21 @@ the newer version made.
   and the long edge they stop at), at which each is then made, a crop
   smaller in proportion, in every format (with enlarging allowed, a
   larger size is enlarged from it).
+- **Sharpen for** (in Size, under the size choices): Off (the default),
+  **Screen**, **Matte paper** or **Glossy paper**, and when it is on an
+  **Amount**: Low, Standard or High (a kind chosen from Off starts at
+  Standard). The engine sharpens the file at its exported size, after
+  the resize, so the same choice suits a 1080-pixel file and a full-size
+  one; paper takes more than a screen and matte more than glossy, with a
+  wider radius (the paper settings suit a print at roughly 240 to 360
+  pixels per inch). Only the photo is sharpened, never its border. Every
+  file type takes it, the HDR ones too (an HDR file's highlights are
+  sharpened as gently as its midtones). A photo exported a part at a
+  time at its own size is sharpened exactly as a whole one. Where this
+  device's graphics must hand the picture to the browser to resize (a
+  photo exported a part at a time at another size than its own, or a
+  file larger than the device can draw), sharpening is left out and a
+  message says so afterwards.
 - **Fixed size** (the last choice in Size): a width and height in pixels
   for the file, from 16 to 30,000 a side, with the photo fitted inside,
   never cropped, in the middle of a **Background** colour. Four shapes
@@ -1007,6 +1065,21 @@ the newer version made.
   (#0b0b0c), and off again white; a colour chosen by hand is kept. No
   perforations, edge printing or maker's name. Each photo has its own
   edge, the same in its preview and its export.
+- **Watermark** (its own tab): **Add a watermark**, then one line of
+  **Text** (a name or a copyright line, up to 200 characters), **Font**
+  (Inter, or Monospace: this device's own monospace face, so its look
+  can differ between devices), **Size** (1 to 20 % of the photo's short
+  edge), **Opacity** (5 to 100 %), **Colour** (white or black),
+  **Position** (nine places in a 3 × 3 grid: one Tab stop, the arrow
+  keys move through them in reading order) and **Margin** (0 to 20 % of
+  the short edge). Size and margin are shares of the photo, so photos of
+  different sizes get the same mark. A line too long for the photo is
+  set smaller to fit. The engine draws it on the photo, inside any
+  border, in every file type, and the preview shows it. While the box
+  is off the other controls keep their values; ticked with no text,
+  nothing is added and a line says "Type the text to add." The text is
+  kept with the last export's choices on this device and in a saved
+  preset, as Creator and Copyright are. Text only: no image or logo.
 - **What a border or fixed size costs**: the photo inside is the same
   render as an export without one at that size. The frame is drawn by the
   engine in the file's own colour space (a white border is exactly white
@@ -1018,7 +1091,7 @@ the newer version made.
   device can draw at all is refused with a sentence.
 - **Choices that cannot be exported** (a border too wide for a fixed
   size, a size outside what a file can be, a TIFF or an HDR file this
-  device cannot make) are said in the tab whose controls fix them, which
+  device cannot make, a WebP this browser cannot write) are said in the tab whose controls fix them, which
   is marked with a dot after its name (and "cannot be exported yet" for
   a screen reader); the button is off, **Can't export yet: see Size**
   right beside it goes to that tab and puts focus on the sentence that
@@ -1061,13 +1134,12 @@ the newer version made.
   leaves no zip and downloads nothing.
 - **Export presets**: the three a library starts with and the user's
   own in one list, saved, renamed and deleted from the dialog; a saved
-  preset keeps every choice above, fixed size and border included (where
-  it goes is not part of a preset).
+  preset keeps every choice above, fixed size, border, sharpening and
+  watermark included (where it goes is not part of a preset).
 - **After an export into the library** (Google Drive): **Show in Drive**
   opens the export's folder, and **Copy share link** shares that folder
   with anyone who has the link, only after a confirmation that says
   exactly that.
-- Not yet: WebP output and output sharpening.
 - Progress: a bar filled by the photos done, with a moving stripe while
   one renders (a full-size RAW can take a while), full when finished, and
   then a sentence saying what was done and where to look: "Exported 3

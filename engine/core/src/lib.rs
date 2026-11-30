@@ -47,6 +47,8 @@ pub mod linear_detail;
 pub mod areas;
 pub mod finish;
 pub mod frame;
+pub mod output_sharpen;
+pub mod watermark;
 pub mod working_space;
 pub mod tone;
 pub mod film_look;

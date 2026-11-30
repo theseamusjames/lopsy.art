@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './test';
 import { generatedJpeg, importFiles } from './library';
-import { chooseExportDestination, exportTab, startExport } from './export-dialog';
+import { chooseExportDestination, exportButton, exportTab, startExport } from './export-dialog';
+import { noWebpEncoder, writesWebp } from './webp';
 
 /** The names in a zip's central directory. */
 function zipNames(bytes: Buffer): string[] {
@@ -121,4 +122,65 @@ test('export two photos as one zip, named by a template and sized by short edge'
   await expect(page.getByRole('radio', { name: 'None', exact: true })).toBeChecked();
   await exportTab(page, 'Save to');
   await expect(page.getByRole('textbox', { name: 'File names' })).toHaveValue('{date}-{name}');
+});
+
+test('where the browser cannot write WebP it is not offered, and settings that ask for it cannot be exported', async ({ page }) => {
+  await page.goto('/');
+  // The preset is saved where WebP is offered, then the page is loaded again as a browser that cannot write it.
+  test.skip(!(await writesWebp(page)), 'This browser cannot write WebP files, so no WebP preset can be saved first.');
+  await page.getByRole('button', { name: /This browser/ }).click();
+  await expect(page.getByText('Your library is empty')).toBeVisible();
+  await importFiles(page, [{ name: 'alpha.jpg', buffer: await generatedJpeg(page, 40, 480, 320) }]);
+  await page.getByRole('button', { name: /^All photos/ }).click();
+  await page.getByRole('gridcell').first().click();
+  await page.getByRole('button', { name: /^Export 1/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('radio', { name: /^WebP/ }).check();
+  await expect(dialog.getByRole('slider', { name: 'Quality' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save these settings as a preset' }).click();
+  await page.getByRole('textbox', { name: 'Preset name' }).fill('Web WebP');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('combobox', { name: 'Export preset' }).locator('option', { hasText: 'Web WebP' })).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  // Let the preset reach storage before reloading.
+  await expect(page.getByRole('button', { name: /Saved/ })).toBeVisible({ timeout: 30_000 });
+
+  await page.addInitScript(noWebpEncoder);
+  await page.reload();
+  await page.getByRole('button', { name: /^All photos/ }).click();
+  await expect(page.getByRole('gridcell')).toHaveCount(1, { timeout: 30_000 });
+  await page.getByRole('gridcell').first().click();
+  await page.getByRole('button', { name: /^Export 1/ }).click();
+  const line = 'WebP is not offered: this browser cannot write WebP files.';
+  await expect(dialog.getByText(line)).toBeVisible();
+  await expect(dialog.getByRole('radio', { name: /^WebP/ })).toHaveCount(0);
+  await expect(dialog.getByRole('radio', { name: /^JPEG/ })).toBeChecked();
+  await expect(dialog.getByRole('button', { name: /^Can’t export yet/ })).toHaveCount(0);
+
+  // A preset that asks for WebP: never another format in its place. The File tab says why, and nothing is exported.
+  await page.getByRole('combobox', { name: 'Export preset' }).selectOption({ label: 'Web WebP' });
+  const why = dialog.getByRole('alert').filter({ hasText: line });
+  await expect(why).toBeVisible();
+  await expect(dialog.getByRole('radio', { name: /^WebP/ })).toHaveCount(0);
+  await expect(dialog.getByRole('radio', { name: /^JPEG/ })).not.toBeChecked();
+  await expect(dialog.getByRole('radio', { name: /^PNG/ })).not.toBeChecked();
+  await expect(dialog.getByRole('tab', { name: /File.*cannot be exported yet/ })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Can’t export yet: see File' })).toBeVisible();
+  await expect(exportButton(page)).toHaveAttribute('aria-disabled', 'true');
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await exportTab(page, 'Size');
+  // A press on the button, off as it is (a click would wait for it to be enabled).
+  await exportButton(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('tab', { name: /^File/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(why).toBeFocused();
+  await expect(dialog.getByRole('progressbar', { name: 'Export progress' })).toHaveCount(0);
+  expect(downloads).toBe(0);
+
+  // Another file type takes it away, and the line under the file types is back.
+  await dialog.getByRole('radio', { name: /^JPEG/ }).check();
+  await expect(why).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: /^Can’t export yet/ })).toHaveCount(0);
+  await expect(dialog.getByText(line)).toBeVisible();
 });

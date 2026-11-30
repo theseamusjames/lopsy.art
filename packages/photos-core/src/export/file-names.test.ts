@@ -40,3 +40,9 @@ describe('HDR file extensions', () => {
     expect(extensionFor('tiff')).toBe('.tif');
   });
 });
+
+describe('WebP file extension', () => {
+  it('is .webp', () => {
+    expect(extensionFor('webp')).toBe('.webp');
+  });
+});

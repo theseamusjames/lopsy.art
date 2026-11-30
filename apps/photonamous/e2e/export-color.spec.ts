@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
 import { expect, test, type Page } from './test';
 import { importFiles } from './library';
-import { chooseExportDestination, startExport } from './export-dialog';
+import { chooseExportDestination, exportTab, startExport } from './export-dialog';
+import { compareDecoded, webpCanvas, webpChunks, webpFrameSize, writesWebp } from './webp';
 
 /**
  * Every export is tagged with the space its pixels are in, and Rec. 2020
@@ -67,7 +68,7 @@ async function flatJpeg(page: Page, color: string): Promise<Buffer> {
   return Buffer.from(bytes);
 }
 
-async function exportOne(page: Page, choose: () => Promise<void>): Promise<Buffer> {
+async function exportFile(page: Page, choose: () => Promise<void>): Promise<{ name: string; bytes: Buffer }> {
   await page.getByRole('button', { name: /^Export 1/ }).click();
   await choose();
   await chooseExportDestination(page, 'download');
@@ -75,9 +76,25 @@ async function exportOne(page: Page, choose: () => Promise<void>): Promise<Buffe
   await startExport(page);
   const file = await download;
   const bytes = await readFile(await file.path());
+  const name = file.suggestedFilename();
   await file.delete();
   await page.getByRole('button', { name: 'Done' }).click();
-  return bytes;
+  return { name, bytes };
+}
+
+async function exportOne(page: Page, choose: () => Promise<void>): Promise<Buffer> {
+  return (await exportFile(page, choose)).bytes;
+}
+
+/** WebP or JPEG in `space`, 48 pixels on the long edge, the details kept as `details` says. */
+async function chooseSized(page: Page, format: RegExp, space: string, details: 'All' | 'None' = 'All'): Promise<void> {
+  await page.getByRole('radio', { name: format }).check();
+  await page.getByRole('combobox', { name: 'Colours' }).selectOption(space);
+  await exportTab(page, 'Size');
+  await page.getByRole('combobox', { name: 'Size' }).selectOption('long');
+  await page.getByRole('spinbutton', { name: 'Pixels' }).fill('48');
+  await exportTab(page, 'Details');
+  await page.getByRole('radio', details === 'All' ? { name: /^All\b/ } : { name: 'None', exact: true }).check();
 }
 
 async function choosePng16(page: Page, space: string): Promise<void> {
@@ -153,4 +170,68 @@ test('a JPEG and an 8-bit PNG are tagged sRGB, and a Display P3 JPEG as Display 
     await page.getByRole('combobox', { name: 'Colours' }).selectOption('display-p3');
   });
   expect(jpegIcc(p3)?.toString('latin1')).toMatch(/P\0?3/);
+});
+
+/** The WebP's ICC profile, after checking it sits where the extended form puts it: straight after VP8X. */
+function webpIcc(bytes: Buffer): Buffer {
+  const chunks = webpChunks(bytes);
+  expect(chunks[1]?.type).toBe('ICCP');
+  const icc = chunks[1]?.data ?? Buffer.alloc(0);
+  expect(icc.subarray(36, 40).toString('latin1')).toBe('acsp');
+  return icc;
+}
+
+for (const [space, words] of [
+  ['srgb', /s\0?R\0?G\0?B/],
+  ['display-p3', /P\0?3/],
+] as const) {
+  test(`a WebP in ${space} is extended, tagged with its profile, keeps EXIF, is the size asked for and the JPEG's picture`, async ({ page }) => {
+    test.skip(!(await writesWebp(page)), 'This browser cannot write WebP files.');
+    test.setTimeout(180_000);
+    const jpeg = await exportOne(page, () => chooseSized(page, /^JPEG/, space));
+    const { name, bytes } = await exportFile(page, () => chooseSized(page, /^WebP/, space));
+    expect(name).toBe('red.webp');
+
+    const chunks = webpChunks(bytes);
+    // VP8X first, ICC and EXIF flagged; ICCP before the image data and EXIF after it.
+    const canvas = webpCanvas(chunks);
+    expect(canvas.flags & 0x20).toBe(0x20);
+    expect(canvas.flags & 0x08).toBe(0x08);
+    const types = chunks.map((c) => c.type);
+    expect(types[0]).toBe('VP8X');
+    expect(types[1]).toBe('ICCP');
+    const image = types.findIndex((t) => t === 'VP8 ' || t === 'VP8L');
+    expect(image).toBeGreaterThan(1);
+    expect(types.indexOf('EXIF')).toBeGreaterThan(image);
+    expect(types.filter((t) => t === 'ICCP' || t === 'EXIF')).toHaveLength(2);
+
+    const icc = webpIcc(bytes).toString('latin1');
+    expect(icc).toMatch(words);
+    if (space === 'srgb') expect(icc).not.toMatch(/P\0?3/);
+    // The TIFF block itself, with no Exif header in front.
+    const exif = chunks.find((c) => c.type === 'EXIF')?.data;
+    expect(exif?.subarray(0, 4).toString('latin1')).toBe('MM\0*');
+
+    // 64 × 48 at 48 on the long edge: 48 × 36, in VP8X and in the frame's own header.
+    expect({ width: canvas.width, height: canvas.height }).toEqual({ width: 48, height: 36 });
+    expect(webpFrameSize(chunks)).toEqual({ width: 48, height: 36 });
+
+    // The same picture as the JPEG in the same space, within what two lossy codecs differ by.
+    const diff = await compareDecoded(page, bytes, jpeg);
+    expect({ width: diff.width, height: diff.height }).toEqual({ width: 48, height: 36 });
+    expect(diff.mean).toBeLessThan(4);
+    expect(diff.max).toBeLessThanOrEqual(24);
+  });
+}
+
+test('a WebP with Details "none" carries no EXIF, and is still tagged', async ({ page }) => {
+  test.skip(!(await writesWebp(page)), 'This browser cannot write WebP files.');
+  test.setTimeout(120_000);
+  const bytes = await exportOne(page, () => chooseSized(page, /^WebP/, 'srgb', 'None'));
+  const chunks = webpChunks(bytes);
+  expect(chunks.map((c) => c.type)).not.toContain('EXIF');
+  const { flags } = webpCanvas(chunks);
+  expect(flags & 0x08).toBe(0);
+  expect(flags & 0x20).toBe(0x20);
+  expect(webpIcc(bytes).toString('latin1')).toMatch(/s\0?R\0?G\0?B/);
 });

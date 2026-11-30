@@ -740,6 +740,7 @@ fn screen_only_views_never_reach_exports() {
     let shown = now(commands::develop::read_develop_histogram(&mut engine));
     commands::develop::set_clipping_warning(&mut engine, true, true);
     commands::develop::set_image_detail_mask_view(&mut engine, true);
+    commands::develop::set_gamut_warning(&mut engine, Some(lopsy_core::output::OutputTarget::Srgb));
     assert_ne!(now(commands::develop::read_develop_histogram(&mut engine)), shown, "the live frame shows them");
     assert_eq!(now(compositor::composite_for_export(&mut engine)), before);
     assert_eq!(now(compositor::export_png_16(&mut engine, 0)), before_png);
@@ -1429,6 +1430,174 @@ fn a_grey_ramp_comes_out_grey_through_every_target() {
     assert_no_gpu_errors();
 }
 
+/// How far rendered `c` is past the gamut warning's limits for `proof`
+/// (positive: marked), and how far its largest channel is above the floor:
+/// a pixel within rounding of either edge may fall either way on the GPU.
+fn gamut_warning_edges(c: [f32; 3], proof: Gamut) -> (f32, f32) {
+    use lopsy_core::output::{GAMUT_WARNING_FLOOR, GAMUT_WARNING_MARGIN};
+    use lopsy_core::working_space::{apply, conversion, luma};
+    let w = luma(Gamut::Rec2020);
+    let y = w[0] * c[0] + w[1] * c[1] + w[2] * c[2];
+    let c = if y > 1.0 { c.map(|v| v / y) } else { c };
+    let t = apply(&conversion(Gamut::Rec2020, proof), c);
+    let top = t[0].max(t[1]).max(t[2]);
+    let limit = 1.0 + GAMUT_WARNING_MARGIN;
+    let d = t.iter().map(|&v| (top - v) / top).fold(f32::MIN, f32::max);
+    ((top - limit).max(d - limit), top - GAMUT_WARNING_FLOOR)
+}
+
+#[test]
+fn the_gamut_warning_matches_its_cpu_reference() {
+    use lopsy_core::output::{gamut_warning_reference, GAMUT_WARNING_GREY};
+    use lopsy_core::working_space::{apply, conversion};
+    let Some(mut engine) = engine(4, 4) else { return };
+    let program = engine.shaders.gamut_warning().expect("compiles");
+    // Ramps from a grey across each proof's boundary and past it: Rec.
+    // 2020's green and blue, Display P3's green and red, an orange whose
+    // largest channel goes over white, a warm highlight above white; then
+    // the same green ramp near black, and every branch of the output tests.
+    let from = |g: Gamut, c: [f32; 3]| apply(&conversion(g, Gamut::Rec2020), c);
+    let ends = [
+        [0.0, 0.37, 0.0],
+        [0.0, 0.0, 1.2],
+        from(Gamut::DisplayP3, [0.0, 0.6, 0.0]),
+        from(Gamut::DisplayP3, [0.9, 0.0, 0.0]),
+        from(Gamut::Srgb, [1.4, 0.5, 0.1]),
+        [3.2, 2.9, 2.6],
+        [0.0, 2e-4, 0.0],
+    ];
+    let mut rendered = Vec::new();
+    for (k, end) in ends.iter().enumerate() {
+        let base = if k == 6 { 1e-4 } else { 0.25 };
+        for i in 0..32 {
+            let t = i as f32 / 31.0 * 1.25;
+            let c = end.map(|e| base + t * (e - base));
+            rendered.extend_from_slice(&[c[0], c[1], c[2], if i % 5 == 0 { 0.5 } else { 1.0 }]);
+        }
+    }
+    rendered.extend(working_space_picture());
+    let rows = (rendered.len() / 64) as u32;
+    let input = as_halves(&rendered);
+    let src = float_texture(&mut engine, 16, &rendered);
+    for proof in [Gamut::Srgb, Gamut::DisplayP3] {
+        let dst = engine.texture_pool.acquire(16, rows).expect("texture");
+        let params = lopsy_engine::develop::output::gamut_warning_params(proof);
+        assert!(engine.pass(&program, params).texture("u_tex", src).draw(Target::Texture(dst)));
+        let got = floats(&engine, dst);
+        engine.texture_pool.release(dst);
+        let expected = gamut_warning_reference(&input, proof);
+        let (mut marked, mut edges) = (0, 0);
+        for (i, (g, (e, px))) in got.chunks(4).zip(expected.chunks(4).zip(input.chunks(4))).enumerate() {
+            assert_eq!(g[3], px[3], "{proof:?}: pixel {i} keeps its alpha");
+            // The GPU either passed the pixel through as read or wrote the
+            // grey, stored to within a half-float ulp.
+            let gpu_marks = g != px;
+            if gpu_marks {
+                assert!(g[..3].iter().all(|&v| (v - GAMUT_WARNING_GREY).abs() <= GAMUT_WARNING_GREY / 1024.0), "{proof:?}: pixel {i} is {g:?}");
+            }
+            let cpu_marks = e != px;
+            let (past, above_floor) = gamut_warning_edges([px[0], px[1], px[2]], proof);
+            if past.abs() < 1e-5 || above_floor.abs() < 1e-9 {
+                edges += 1;
+                continue;
+            }
+            assert_eq!(gpu_marks, cpu_marks, "{proof:?}: pixel {i} {px:?} ({past} past the limit)");
+            marked += usize::from(cpu_marks);
+        }
+        let n = got.len() / 4;
+        eprintln!("gamut warning for {proof:?}: {marked} of {n} marked, {edges} on an edge");
+        assert!(marked > 20 && marked < n - 20, "{proof:?}: the picture crosses the boundary ({marked} of {n})");
+    }
+    assert_no_gpu_errors();
+}
+
+#[test]
+fn the_gamut_warning_marks_the_live_frame_for_its_proof_and_never_an_export() {
+    let Some(mut engine) = engine(8, 4) else { return };
+    commands::layer::add_layer(&mut engine, &layer_json("art", 0, 0, 8, 4, 1.0)).expect("layer");
+    // A Display P3 photo: its green primary on the left, a muted colour
+    // inside sRGB on the right.
+    let muted = [200u8, 120, 80, 255];
+    let texels: Vec<[u8; 4]> = (0..32).map(|i| if i % 8 < 4 { [0, 255, 0, 255] } else { muted }).collect();
+    let linear = lopsy_core::working_space::input_reference(&muted.map(|v| f32::from(v) / 255.0), SourceEncoding::DisplayP3);
+    assert!(!lopsy_core::output::out_of_gamut([linear[0], linear[1], linear[2]], Gamut::Srgb), "the muted colour is inside sRGB");
+    commands::layer::upload_layer_pixels(&mut engine, "art", texels.as_flattened(), 8, 4, 0, 0).expect("pixels");
+    commands::develop::set_develop_working_space(&mut engine, true, 1).expect("working space");
+    let exports = |engine: &mut EngineInner| {
+        (
+            now(compositor::composite_for_export(engine)),
+            now(compositor::composite_for_export_u16_to(engine, OutputTarget::Srgb)),
+            now(compositor::export_png_16(engine, 0)),
+        )
+    };
+    let frame = |engine: &mut EngineInner| {
+        engine.needs_recomposite = true;
+        compositor::render(engine);
+        now(engine.gpu().read_rgba(engine.composite_texture, 0, 0, 8, 4))
+    };
+    let before = exports(&mut engine);
+    let histogram = now(commands::develop::read_develop_histogram(&mut engine));
+    for p3_screen in [false, true] {
+        engine.set_screen_output(p3_screen, false);
+        commands::develop::set_gamut_warning(&mut engine, None);
+        let shown = frame(&mut engine);
+        commands::develop::set_gamut_warning(&mut engine, Some(OutputTarget::Srgb));
+        let warned = frame(&mut engine);
+        for (i, (w, s)) in warned.chunks(4).zip(shown.chunks(4)).enumerate() {
+            if i % 8 < 4 {
+                // Middle grey, encoded 0.5, on either screen.
+                assert!(w[0] == w[1] && w[1] == w[2] && (127..=128).contains(&w[0]) && w[3] == 255, "P3 screen {p3_screen}: pixel {i} is {w:?}");
+            } else {
+                assert_eq!(w, s, "P3 screen {p3_screen}: pixel {i} is inside sRGB and untouched");
+            }
+        }
+        // Display P3 holds the whole photo; Rec. 2020 is the working space.
+        commands::develop::set_gamut_warning(&mut engine, Some(OutputTarget::DisplayP3));
+        assert_eq!(frame(&mut engine), shown, "P3 screen {p3_screen}: nothing outside Display P3");
+        commands::develop::set_gamut_warning(&mut engine, commands::develop::gamut_warning_proof(2));
+        assert_eq!(engine.gamut_warning, None, "Rec. 2020 is off");
+        commands::develop::set_gamut_warning(&mut engine, Some(OutputTarget::Srgb));
+        assert_eq!(exports(&mut engine), before, "P3 screen {p3_screen}: exports never show it");
+        assert_eq!(now(commands::develop::read_develop_histogram(&mut engine)), histogram, "nor do the statistics");
+    }
+    for (code, proof) in [(-1, None), (0, Some(OutputTarget::Srgb)), (1, Some(OutputTarget::DisplayP3)), (3, None), (256, None)] {
+        assert_eq!(commands::develop::gamut_warning_proof(code), proof, "code {code}");
+    }
+    // Without the working space it does nothing.
+    commands::develop::set_develop_working_space(&mut engine, false, 0).expect("off");
+    let warned = frame(&mut engine);
+    commands::develop::set_gamut_warning(&mut engine, None);
+    assert_eq!(frame(&mut engine), warned);
+    // A new document starts with it off.
+    commands::develop::set_gamut_warning(&mut engine, Some(OutputTarget::Srgb));
+    engine.clear_all_layers();
+    assert_eq!(engine.gamut_warning, None);
+    assert_no_gpu_errors();
+}
+
+#[test]
+fn an_srgb_photo_shows_no_gamut_warning_under_an_srgb_proof() {
+    // Every combination of the ends and a few values near them and in the
+    // middle: the primaries, white, the darkest colours.
+    let levels = [0u8, 1, 2, 5, 64, 128, 254, 255];
+    let Some(mut engine) = engine(32, 16) else { return };
+    commands::layer::add_layer(&mut engine, &layer_json("art", 0, 0, 32, 16, 1.0)).expect("layer");
+    let texels: Vec<[u8; 4]> = (0..512).map(|i| [levels[i % 8], levels[i / 8 % 8], levels[i / 64], 255]).collect();
+    commands::layer::upload_layer_pixels(&mut engine, "art", texels.as_flattened(), 32, 16, 0, 0).expect("pixels");
+    for (source, proof) in [(0u8, OutputTarget::Srgb), (0, OutputTarget::DisplayP3), (1, OutputTarget::DisplayP3)] {
+        commands::develop::set_develop_working_space(&mut engine, true, source).expect("working space");
+        commands::develop::set_gamut_warning(&mut engine, None);
+        compositor::render(&mut engine);
+        let shown = now(engine.gpu().read_rgba(engine.composite_texture, 0, 0, 32, 16));
+        commands::develop::set_gamut_warning(&mut engine, Some(proof));
+        compositor::render(&mut engine);
+        let warned = now(engine.gpu().read_rgba(engine.composite_texture, 0, 0, 32, 16));
+        let marked: Vec<usize> = (0..512).filter(|&i| warned[i * 4..i * 4 + 4] != shown[i * 4..i * 4 + 4]).collect();
+        assert!(marked.is_empty(), "source {source}, proof {proof:?}: marked {:?}", marked.iter().map(|&i| texels[i]).collect::<Vec<_>>());
+    }
+    assert_no_gpu_errors();
+}
+
 #[test]
 fn scene_luminance_through_tone_and_output_is_monotonic_with_no_step_at_white() {
     let Some(mut engine) = engine(4, 4) else { return };
@@ -1586,6 +1755,7 @@ fn with_the_working_space_screen_only_views_still_never_reach_exports() {
     assert_ne!(warned, shown, "the live frame marks black and white as clipped");
     assert_eq!(&warned[..4], &[0, 0, 255, 255], "black is marked in blue");
     commands::develop::set_image_detail_mask_view(&mut engine, true);
+    commands::develop::set_gamut_warning(&mut engine, Some(OutputTarget::Srgb));
     assert_eq!(now(compositor::composite_for_export(&mut engine)), before);
     assert_eq!(now(compositor::export_png_16(&mut engine, 2)), before_png);
     commands::develop::set_develop_working_space(&mut engine, false, 0).expect("off");

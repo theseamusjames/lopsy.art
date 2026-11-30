@@ -62,8 +62,12 @@ P3 where the display has it (`@lopsy/engine-wasm/display`, watched), else
 sRGB. Anything copied out of the canvas (previews, 8-bit exports) sets the
 canvas to its file's space first; nothing relies on the browser converting
 it. Browser-encoded PNG and JPEG files are tagged with Lopsy's inserters
-(`@lopsy/image-metadata`). The status bar's engine and display state is
-`src/engine/engine-status.ts`.
+(`@lopsy/image-metadata`), a WebP with photos-core's `export/webp.ts`,
+which rewrites the browser's simple RIFF into the extended form to hold
+the profile and EXIF. Not every browser's canvas encodes WebP
+(`src/engine/webp-support.ts` asks once): where it cannot, the format is
+not offered, and a blob of another type is an error, never the file. The
+status bar's engine and display state is `src/engine/engine-status.ts`.
 
 **HDR.** One edit, two ways out (plan decision 1), at one peak,
 `HDR_PEAK` (4, two stops above SDR white) in `develop-engine.ts`. Only
@@ -206,6 +210,36 @@ the export; `e2e/export-samples.config.ts` makes pictures of the dialog
 and sample exports to look at, and with `EXPORT_BATCH_PHOTOS` exports a
 whole folder of real files and writes what it measured
 (`export-batch.record.ts`).
+
+**The export's photo.** Output sharpening and the watermark are drawn by
+the engine on the photo at its exported size, after the resize and
+before the frame (`engine/CLAUDE.md`, "The export's photo"), while they
+are set: `develop-engine.ts` sets them for one file beside the frame and
+clears them (`src/engine/export-photo.ts`), so the canvas's draw and
+every engine read carry them, tiles at the photo's own size included
+(set before `developApron` is read: sharpening adds to the apron). The
+sharpening's numbers are photos-core's table (`export/sharpen.ts`),
+in pixels of the file, so a preview shows it only at the file's own
+size. The watermark's glyphs reach the engine as a canvas, never as
+pixels: the browser draws the text on an `HTMLCanvasElement` laid out
+for that photo's size (`src/engine/watermark-canvas.ts`, photos-core
+`export/watermark.ts`), and the engine takes the element and uploads it
+as a texture (`setExportWatermark`). Only Inter is self-hosted; the
+Monospace choice is the device's own face. Where the browser resizes the
+picture after the engine (a tiled export at another size than the
+photo's own, `encodeFromPng16` at another size) the engine's pass would
+run at the wrong size: the state is left unset, the mark is drawn over
+the resized 2D canvas (`drawMarkOn`, the same source-over) and
+sharpening is left out with a note (`UNSHARPENED_NOTE`). The dialog's
+preview has two views of the same call (`ExportPreviewOptions`): fitted,
+and `'actual'`, a centre crop of the photo at the file's pixels, drawn
+with the viewport panned to it (`src/engine/export-crop.ts`). The gamut
+warning (`setGamutWarning`, a screen-only view for the file's colour
+space) is on for a preview's draw alone; `ExportOptions.crop` and
+`gamutWarning` are for previews, and a unit test holds that an export
+never passes them. `e2e/export-frame.spec.ts` and `export-tiles.spec.ts`
+compare each of these with the file; `e2e/export-output.spec.ts` walks
+the dialog's controls.
 
 The UI this app shares with Lopsy is `packages/ui` (`@lopsy/ui`, see its
 `README.md`): the design tokens, reset and fonts (`src/styles/index.css`

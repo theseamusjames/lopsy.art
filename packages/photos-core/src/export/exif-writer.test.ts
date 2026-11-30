@@ -4,7 +4,8 @@ import { readExifAt, readMetadata } from '../import/exif';
 import { getString, openTiff, readIfd } from '../import/tiff';
 import { buildPng } from '../import/test-support/builders';
 import { crc32 } from './crc32';
-import { applyExportMetadata, buildExportExif, insertJpegExif, insertPngExif, metadataWrittenByRenderer, shutterToRational } from './exif-writer';
+import { applyExportMetadata, buildExportExif, insertJpegExif, insertPngExif, insertWebpExif, metadataWrittenByRenderer, shutterToRational } from './exif-writer';
+import { readWebp } from './webp';
 import { browserJpeg, testAsset } from './test-support/fixtures';
 import { DEFAULT_EXPORT_SETTINGS } from './types';
 import type { ExportSettings } from './types';
@@ -143,6 +144,24 @@ describe('EXIF writer', () => {
     const out = await applyExportMetadata(png, testAsset(), { ...settings(), format: 'hdr-png', colorSpace: 'rec2020' });
     expect(out).not.toBe(png);
     expect(out.type).toBe('image/png');
+  });
+
+  it('writes a WebP EXIF chunk the importer reads back, and takes it out for none', async () => {
+    // A lossy 64 × 48 frame header and a few bytes standing for the picture.
+    const frame = [0x50, 0x01, 0x00, 0x9d, 0x01, 0x2a, 64, 0, 48, 0, 1, 2];
+    const body = [0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20, frame.length, 0, 0, 0, ...frame];
+    const webp = Uint8Array.from([0x52, 0x49, 0x46, 0x46, body.length, 0, 0, 0, ...body]);
+    const tiff = buildExportExif(testAsset(), settings());
+    const out = insertWebpExif(webp, tiff);
+    expect(readWebp(out)?.chunks.map((c) => c.type)).toEqual(['VP8X', 'VP8 ', 'EXIF']);
+    expect(readMetadata(out)).toMatchObject({ format: 'webp', width: 64, height: 48, camera: { model: 'X100VI' } });
+    expect(metadataWrittenByRenderer('webp')).toBe(false);
+    const blob = await applyExportMetadata(new Blob([webp], { type: 'image/webp' }), testAsset(), { ...settings(), format: 'webp' });
+    expect(blob.type).toBe('image/webp');
+    const written = new Uint8Array(await blob.arrayBuffer());
+    expect(readMetadata(written)?.lens).toBe('XF23mmF2 R WR');
+    const none = await applyExportMetadata(new Blob([written], { type: 'image/webp' }), testAsset(), { ...settings(), format: 'webp', metadata: 'none' });
+    expect(readWebp(new Uint8Array(await none.arrayBuffer()))?.chunks.map((c) => c.type)).toEqual(['VP8X', 'VP8 ']);
   });
 
   it('parses shutter strings', () => {

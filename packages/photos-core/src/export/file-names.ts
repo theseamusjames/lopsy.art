@@ -60,7 +60,9 @@ export function sanitizeFileName(name: string): string {
 
 export function extensionFor(format: ExportSettings['format']): string {
   const container = containerOf(format);
-  return container === 'png' ? '.png' : container === 'tiff' ? '.tif' : '.jpg';
+  if (container === 'png') return '.png';
+  if (container === 'tiff') return '.tif';
+  return container === 'webp' ? '.webp' : '.jpg';
 }
 
 /**

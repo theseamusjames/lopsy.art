@@ -143,6 +143,17 @@ uniforms! {
 }
 
 uniforms! {
+    /// `develop/gamut_warning.wgsl`
+    pub struct GamutWarningParams {
+        pub to_proof: Mat3,
+        pub luma: [f32; 3],
+        pub margin: f32,
+        pub floor: f32,
+        pub grey: f32,
+    }
+}
+
+uniforms! {
     /// `develop/finish.wgsl`
     pub struct FinishParams {
         pub vignette: [f32; 4],
@@ -255,5 +266,22 @@ uniforms! {
         pub border_uneven: Vec4Array<9>,
         pub seed: u32,
         pub mode: i32,
+    }
+}
+
+uniforms! {
+    /// `develop/export_photo.wgsl`
+    pub struct ExportPhotoParams {
+        pub target: [f32; 2],
+        pub flip: i32,
+        pub photo: [f32; 4],
+        pub origin: [f32; 2],
+        pub sharpen: [f32; 4],
+        pub weights: [f32; 4],
+        pub mark: [f32; 4],
+        pub mark_opacity: f32,
+        pub encoding: i32,
+        pub dither: f32,
+        pub dither_region: [f32; 4],
     }
 }

@@ -467,6 +467,44 @@ fn every_stage_with_the_area_layers_own_haze_and_details_tiles_exactly() {
     assert_tiles_match(LARGE, &settings, (449, 237));
 }
 
+/// The export's output sharpening and a watermark (`develop::export_photo`),
+/// the mark in whole-picture pixels across two of the tiles' edges.
+fn export_photo(e: &mut EngineInner) {
+    commands::develop::set_export_sharpen(e, 1.2, 1.5, 0.12).expect("export sharpening");
+    let (w, h) = (150u32, 90u32);
+    let bytes: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = (i % w, i / w);
+            let alpha = [255, 160, 40, 0][((x / 3 + y / 2) % 4) as usize];
+            [(x * 5 % 256) as u8, 220, (y * 11 % 256) as u8, alpha]
+        })
+        .collect();
+    commands::develop::set_export_watermark_pixels(e, &bytes, w, h, 190, 170, 0.8).expect("watermark");
+}
+
+#[test]
+fn the_exports_sharpening_and_watermark_tile_exactly() {
+    // Its reach is 3, after the chain; the mark needs none.
+    let settings = Settings { name: "export sharpening and watermark", set: export_photo };
+    assert_tiles_match(SMALL, &settings, (3, 3));
+    let settings = Settings {
+        name: "sharpening, then the export's",
+        set: |e| {
+            commands::develop::set_image_detail(e, &[120.0, 3.0, 30.0, 0.0, 0.0, 0.0, 1.0]).unwrap();
+            export_photo(e);
+        },
+    };
+    assert_tiles_match(SMALL, &settings, (13, 13));
+    // Without the reach the tiles' edges show, so the comparison can fail.
+    let pixels = picture(SMALL.0, SMALL.1);
+    let settings = Settings { name: "export sharpening and watermark", set: export_photo };
+    let Some(whole) = render_whole(SMALL, &pixels, true, &settings, &[Export::Sixteen]) else { return };
+    let Some(tiled) = render_tiled(SMALL, &pixels, true, &settings, &[Export::Sixteen], Some(0)) else { return };
+    let (count, worst) = tiled.assembled[0].differences(&whole[0]);
+    eprintln!("no apron for the export's sharpening: {count} values differ, the largest by {worst} steps");
+    assert!(count > 100, "an apron of 0 must not pass for one of {}", tiled.reported_apron);
+}
+
 #[test]
 fn an_apron_too_small_for_the_neighbourhood_stages_shows() {
     let pixels = picture(SMALL.0, SMALL.1);

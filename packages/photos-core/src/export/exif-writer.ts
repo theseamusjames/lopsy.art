@@ -1,12 +1,13 @@
 /**
  * Writes export metadata: a small big-endian EXIF TIFF block, inserted as
- * a JPEG APP1 segment or a PNG eXIf chunk into what the browser encoder
- * produced. Only container structure is touched, never pixel data.
+ * a JPEG APP1 segment, a PNG eXIf chunk or a WebP EXIF chunk into what the
+ * browser encoder produced. Only container structure is touched, never pixel data.
  */
 
 import type { Asset } from '../library/types';
 import { crc32 } from './crc32';
 import { containerOf, mimeTypeFor, type ExportSettings } from './types';
+import { replaceWebpChunk } from './webp';
 
 const ASCII = 2;
 const SHORT = 3;
@@ -258,6 +259,17 @@ export function insertPngExif(png: Uint8Array, tiff: Uint8Array | null): Uint8Ar
 }
 
 /**
+ * The WebP with `tiff` as its EXIF chunk, after the image data, in the
+ * extended form (webp.ts): the TIFF block itself, with no `Exif\0\0` in
+ * front as a JPEG's APP1 has. An existing EXIF chunk is dropped; a null
+ * `tiff` only removes it. Input that is not a well-formed WebP comes back
+ * unchanged.
+ */
+export function insertWebpExif(webp: Uint8Array, tiff: Uint8Array | null): Uint8Array {
+  return replaceWebpChunk(webp, 'EXIF', tiff);
+}
+
+/**
  * Whether the renderer writes (or leaves out) a format's metadata itself,
  * so `applyExportMetadata` passes the file through. The engine's TIFF
  * carries no EXIF. A gain-map JPEG's MPF index records the primary
@@ -276,7 +288,7 @@ export async function applyExportMetadata(blob: Blob, asset: Asset, settings: Ex
   const container = containerOf(settings.format);
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const tiff = buildExportExif(asset, settings);
-  const out = container === 'png' ? insertPngExif(bytes, tiff) : insertJpegExif(bytes, tiff);
+  const out = container === 'png' ? insertPngExif(bytes, tiff) : container === 'webp' ? insertWebpExif(bytes, tiff) : insertJpegExif(bytes, tiff);
   if (out === bytes) return blob;
   return new Blob([out.slice()], { type: mimeTypeFor(settings.format) });
 }

@@ -1,0 +1,124 @@
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  border: none;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.text {
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--ph-control-edge);
+  border-radius: var(--radius-sm);
+  background: var(--color-input-bg);
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-md);
+}
+
+.text:focus-visible {
+  border-color: var(--ph-focus-ring);
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 1px;
+}
+
+.text:disabled {
+  opacity: 0.6;
+}
+
+/* A group's name inside the tab, under the tab's heading (as File type's HDR heading). */
+.subhead {
+  margin-top: var(--space-1);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-ui);
+  color: var(--color-text-secondary);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.inter {
+  font-family: var(--font-ui);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.slider {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  --slider-label-width: 60px;
+}
+
+/* The nine places, as they lie on the photo. */
+.places {
+  display: grid;
+  grid-template-columns: repeat(3, 28px);
+  grid-auto-rows: 28px;
+  gap: 4px;
+  align-self: flex-start;
+}
+
+.place {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--ph-control-edge);
+  border-radius: var(--radius-sm);
+  background: var(--color-input-bg);
+  cursor: pointer;
+}
+
+.place:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+.place:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 1px;
+}
+
+.place:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* The place chosen: filled, with a dot in the middle. */
+.place[aria-checked='true'] {
+  background: var(--color-accent-subtle);
+}
+
+.mark {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-round);
+}
+
+.place[aria-checked='true'] .mark {
+  background: var(--color-accent);
+}
+
+@media (forced-colors: active) {
+  .place[aria-checked='true'] .mark {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}

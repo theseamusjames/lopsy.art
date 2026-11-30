@@ -51,15 +51,15 @@
   gap: var(--space-1);
 }
 
-/* The choices' sections, in a row: the one shown is filled, as the chosen section of Settings is. */
+/* The choices' sections, in a row: the one shown is filled, as the chosen section of Settings is. Six fit the choices'
+   column; where they do not (a phone, a narrow column) they wrap to a second row, so none is ever out of sight. */
 .tabs {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   gap: 2px;
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--color-border-subtle);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .tab {
@@ -67,7 +67,7 @@
   align-items: center;
   gap: var(--space-1);
   min-height: 28px;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-2);
   border: none;
   border-radius: var(--radius-md);
   background: transparent;

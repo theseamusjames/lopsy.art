@@ -234,6 +234,12 @@ pub struct EngineInner {
     /// canvas after the final blit, and round every picture an export reads.
     /// None (the default) changes nothing.
     pub export_frame: Option<lopsy_core::frame::Frame>,
+    /// What an export's photo gets at its exported size, before the frame
+    /// (`commands::develop::set_export_sharpen`, `set_export_watermark`,
+    /// `develop::export_photo`): output sharpening and a watermark, on the
+    /// canvas and in every export read. None (the default) changes nothing.
+    /// The watermark's texture is the engine's until it is cleared.
+    pub export_photo: Option<crate::develop::export_photo::ExportPhoto>,
     /// The screen shows the document as its region of the whole picture
     /// (`commands::develop::set_screen_region`): the viewport is the whole
     /// picture's, and the final blit shifts it to the region. Off (the
@@ -326,6 +332,9 @@ pub struct EngineInner {
     pub area_overlay: i32,
     /// (shadows, highlights) clipping warnings on the live frame only.
     pub clipping_warning: (bool, bool),
+    /// The proof space of the gamut warning, live frame only: sRGB or
+    /// Display P3, independent of the screen's; `None` for off.
+    pub gamut_warning: Option<lopsy_core::output::OutputTarget>,
     /// Show the sharpening edge mask in place of the live frame.
     pub detail_mask_view: bool,
     /// Shaped vignette and grain (`lopsy_core::finish`), last in the develop
@@ -438,6 +447,7 @@ impl EngineInner {
             document_region: None,
             export_assembly: Default::default(),
             export_frame: None,
+            export_photo: None,
             screen_region: false,
             is_screen_held: false,
             is_picture_waiting: false,
@@ -468,6 +478,7 @@ impl EngineInner {
             scene_capture: None,
             area_overlay: -1,
             clipping_warning: (false, false),
+            gamut_warning: None,
             detail_mask_view: false,
             finish: None,
             mask_edit_layer_id: None,
@@ -825,7 +836,8 @@ impl EngineInner {
     /// Release all layer textures, masks, stroke textures, selection,
     /// clipboard, float, brush tip, and shape preview. Resets the engine
     /// to a clean state without destroying the WebGL context. The develop
-    /// state goes with it, the working space included: an engine that
+    /// state goes with it, the working space and the export's sharpening
+    /// and watermark (its texture freed) included: an engine that
     /// wants the working space after a clear sets it again
     /// (`commands::develop::set_develop_working_space`).
     pub fn clear_all_layers(&mut self) {
@@ -983,10 +995,14 @@ impl EngineInner {
         if let Some(curves) = self.develop_curves.take() {
             self.texture_pool.release(curves.texture);
         }
+        if let Some(mark) = self.export_photo.take().and_then(|p| p.mark) {
+            self.texture_pool.release(mark.texture);
+        }
         self.area_overlay = -1;
         self.finish = None;
         self.detail_mask_view = false;
         self.clipping_warning = (false, false);
+        self.gamut_warning = None;
         crate::commands::adjustment::reset_image_color_grading(&mut self.adjustments);
         self.needs_recomposite = true;
         // Clear text renderer layer state so stale text layouts don't persist

@@ -123,6 +123,7 @@ import initWasm, {
   clearExportAssembly,
   setExportFrame,
   clearExportFrame,
+  setGamutWarning,
   type Engine,
 } from '@lopsy/engine-pkg/lopsy_wasm';
 import {
@@ -147,11 +148,17 @@ import { currentStatus, noteEngineStarted, noteScreenHdr, onStatusChange } from 
 import type { DisplayInfo } from '@lopsy/engine-wasm/display';
 import { withJpegIccProfile, withPngColorTag } from '@lopsy/image-metadata';
 import { insertJpegExif } from '@lopsy/photos-core/export/exif-writer';
+import { withWebpIccProfile } from '@lopsy/photos-core/export/webp';
+import { WEBP_CANNOT_WRITE } from './webp-support';
 import { wasmUrlFor } from './engine-files';
 import { keepForOffline } from '../sw/register';
 import type { ImageFormat } from '@lopsy/photos-core/library/types';
 import type { FrameLayout } from '@lopsy/photos-core/export/frame';
 import { frameValues } from './frame-values';
+import type { ExportWatermark } from '@lopsy/photos-core/export/watermark';
+import { clearExportPhoto, drawMarkOn, hasExportPhoto, markAfterResize, setExportPhoto, type OutputSharpenValues } from './export-photo';
+import { cropPan, type DrawView, type PhotoRect } from './export-crop';
+import type { PlacedWatermark } from './watermark-canvas';
 import { DEFAULT_RECIPE, liveAreas, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { KelvinReadout, WhiteBalancePresetValues } from './white-balance';
 import {
@@ -296,10 +303,11 @@ export interface ExportOptions {
    * 'tiff' is the engine's 16-bit TIFF, always full size. 'hdr-png' (BT.2100
    * PQ, Rec. 2020) and 'hdr-jpeg' (sRGB with a gain map) are HDR files, at
    * the full size or smaller, never enlarged: the engine reduces the HDR
-   * picture but cannot enlarge it. Both need the working space.
+   * picture but cannot enlarge it. Both need the working space. 'webp' is
+   * made as an 8-bit JPEG is, encoded by the browser as WebP.
    */
-  readonly format: 'jpeg' | 'png' | 'tiff' | 'hdr-png' | 'hdr-jpeg';
-  /** JPEG quality, 0..1. */
+  readonly format: 'jpeg' | 'png' | 'webp' | 'tiff' | 'hdr-png' | 'hdr-jpeg';
+  /** JPEG and WebP quality, 0..1. */
   readonly quality?: number;
   /** Limit on the long edge, in pixels. Full size when omitted. Ignored for TIFF. */
   readonly maxSize?: number;
@@ -349,6 +357,25 @@ export interface ExportOptions {
   readonly frame?: FrameLayout;
   /** A film edge's seed (finish-controls.ts `grainSeed`): the photo's, so its preview and its export share an edge. */
   readonly frameSeed?: number;
+  /** Output sharpening of the photo at its exported size (export-photo.ts). Absent: none. */
+  readonly sharpen?: OutputSharpenValues;
+  /** A watermark over the photo, laid out for its exported size (export-photo.ts). Absent: none. */
+  readonly watermark?: ExportWatermark;
+  /** Told, in a sentence for the person, when the file is made without something asked for (export-photo.ts `UNSHARPENED_NOTE`). */
+  readonly onNote?: (note: string) => void;
+  /**
+   * Preview only: a rectangle of the photo at its exported size (`size`),
+   * drawn alone on a canvas of the rectangle's size, as the export would
+   * draw those pixels. An unframed JPEG or 8-bit PNG on the canvas's path
+   * only: never with a frame, in tiles or from an engine read.
+   */
+  readonly crop?: PhotoRect;
+  /**
+   * Preview only: the engine's gamut warning for this colour space, on for
+   * the canvas's draw and off after it. Ignored without the working space,
+   * and for Rec. 2020, which holds every colour shown.
+   */
+  readonly gamutWarning?: ExportColorSpace;
 }
 
 /** What the loaded photo offers the Edit view. */
@@ -557,6 +584,7 @@ const MAX_WORKING_EDGE = 4096;
 /** Full resolution loads once the view shows the image at half its full size or closer. */
 const JPEG_MIME = 'image/jpeg';
 const PNG_MIME = 'image/png';
+const WEBP_MIME = 'image/webp';
 /** The engine's colour space codes (exportPng16, buildIccProfile, setDevelopWorkingSpace's source). */
 const SRGB = 0;
 const DISPLAY_P3 = 1;
@@ -568,16 +596,33 @@ function spaceCode(space: ExportColorSpace | undefined): number {
   return SRGB;
 }
 
+/** The browser encoder's type for an 8-bit file drawn on a canvas. */
+function canvasMime(format: ExportOptions['format']): string {
+  if (format === 'png') return PNG_MIME;
+  return format === 'webp' ? WEBP_MIME : JPEG_MIME;
+}
+
+/** The blob a browser encoded as `mime`: a browser that cannot write WebP gives a PNG instead, which is an error, never the file. */
+function encodedAs(blob: Blob, mime: string): Blob {
+  if (mime === WEBP_MIME && blob.type !== WEBP_MIME) throw new Error(WEBP_CANNOT_WRITE);
+  return blob;
+}
+
 /**
  * A browser-encoded PNG or JPEG with the profile of the space its pixels
  * are in, when the encoder left it untagged (Chromium tags a Display P3
  * canvas's files itself, not an sRGB one's). An sRGB PNG gets the sRGB
- * chunk alone, as the engine's own sRGB PNG does.
+ * chunk alone, as the engine's own sRGB PNG does. A WebP always gets the
+ * profile, in place of any the encoder wrote, sRGB included.
  */
 async function tagColor(blob: Blob, code: number): Promise<Blob> {
-  if (blob.type !== PNG_MIME && blob.type !== JPEG_MIME) return blob;
+  if (blob.type !== PNG_MIME && blob.type !== JPEG_MIME && blob.type !== WEBP_MIME) return blob;
   const data = new Uint8Array(await blob.arrayBuffer());
   const icc = { name: code === DISPLAY_P3 ? 'Display P3' : 'sRGB', data: buildIccProfile(code) };
+  if (blob.type === WEBP_MIME) {
+    const webp = withWebpIccProfile(data, icc.data);
+    return webp === data ? blob : new Blob([webp as BlobPart], { type: WEBP_MIME });
+  }
   const tagged = blob.type === PNG_MIME ? withPngColorTag(data, code === SRGB ? undefined : icc) : withJpegIccProfile(data, icc);
   return tagged === data ? blob : new Blob([tagged as BlobPart], { type: blob.type });
 }
@@ -892,7 +937,11 @@ const DETAIL_SOURCE_IDLE_MS = 60_000;
 /** The 2D canvas a tiled export of a canvas format assembles in (`PhotoEngine.tileCanvas`). */
 interface TileCanvas {
   draw(tile: Tile): void;
-  encode(out: Size, mime: string, quality: number | undefined): Promise<Blob>;
+  /** The whole picture's size. */
+  readonly width: number;
+  readonly height: number;
+  /** The whole picture as a file at `out`; at another size, resized by the browser with `mark` drawn over it (export-photo.ts). */
+  encode(out: Size, mime: string, quality: number | undefined, mark: PlacedWatermark | null): Promise<Blob>;
   close(): void;
 }
 
@@ -2526,6 +2575,9 @@ class PhotoEngine implements DevelopEngine {
   }
 
   async exportImage(options: ExportOptions): Promise<Blob> {
+    if (options.crop && (options.frame || !options.size || (options.format !== 'jpeg' && !(options.format === 'png' && options.pngDepth === 8)))) {
+      throw new Error('A crop is drawn only for an unframed JPEG or 8-bit PNG of a given size');
+    }
     // Exports and previews draw through the live path too: never with a screen-only view on, and of the held document.
     return this.withHeldDocument(() => this.withScreenViewsOff(() => this.exportClean(options)));
   }
@@ -2560,7 +2612,7 @@ class PhotoEngine implements DevelopEngine {
    */
   private async encodeTiledOrNot(options: ExportOptions): Promise<Blob> {
     // A frame is drawn round a whole picture the GPU holds: never round tiles.
-    if (options.frame) return this.encode(options);
+    if (options.frame || options.crop) return this.encode(options);
     const geometry = this.tiledExports ? this.ownGeometry() : null;
     const budget = this.fullLoads.tileBudget();
     const image = this.imageSize();
@@ -3087,7 +3139,7 @@ class PhotoEngine implements DevelopEngine {
     const whole = { width: geometry.crop.width, height: geometry.crop.height };
     const space = spaceCode(options.colorSpace);
     const isPng16 = options.format === 'png' && options.pngDepth !== 8 && out.width === whole.width && out.height === whole.height;
-    if (options.format === 'jpeg' || (options.format === 'png' && !isPng16)) {
+    if (options.format === 'jpeg' || options.format === 'webp' || (options.format === 'png' && !isPng16)) {
       // As without tiles: an 8-bit file in Rec. 2020 would band.
       if (space === REC2020) throw new Error('Rec. 2020 is for 16-bit files (TIFF, 16-bit PNG)');
     }
@@ -3104,6 +3156,9 @@ class PhotoEngine implements DevelopEngine {
     }
     try {
       checkAbort();
+      // At the photo's own size the engine sharpens and marks each tile (its reach in the apron); at another, the browser resizes after it.
+      if (out.width === whole.width && out.height === whole.height && hasExportPhoto(options)) await setExportPhoto(this.engine, whole, options, this.textureLimit);
+      checkAbort();
       this.sendOwnSizeSettings(geometry);
       const plan = this.planFor(geometry, budget, developApron(this.engine));
       const record = import.meta.env.DEV ? (window.__photonamousTiles ??= { plan: null, done: 0, finished: false, failAt: null }) : null;
@@ -3117,7 +3172,7 @@ class PhotoEngine implements DevelopEngine {
       if (isPng16 || options.format === 'tiff') begin(ASSEMBLE_16, space);
       if (options.format === 'hdr-png' || options.format === 'hdr-jpeg') begin(ASSEMBLE_HDR, HDR_PEAK);
       if (options.format === 'hdr-jpeg') begin(ASSEMBLE_8, 0);
-      const usesCanvas = options.format === 'jpeg' || options.format === 'hdr-jpeg' || (options.format === 'png' && !isPng16);
+      const usesCanvas = options.format === 'jpeg' || options.format === 'webp' || options.format === 'hdr-jpeg' || (options.format === 'png' && !isPng16);
       if (usesCanvas) canvas = this.tileCanvas(whole, options.format === 'hdr-jpeg' || space !== DISPLAY_P3 ? 'srgb' : 'display-p3');
       // The held image's layer is hidden, not taken out of the order: the order is the engine's list of layers.
       const held = this.layoutLayer;
@@ -3151,6 +3206,7 @@ class PhotoEngine implements DevelopEngine {
       source.close();
       this.isTiling = false;
       if (!this.isDisposed) {
+        clearExportPhoto(this.engine);
         clearExportAssembly(this.engine);
         clearDocumentRegion(this.engine);
         if (layer !== null) removeLayer(this.engine, layer);
@@ -3166,9 +3222,10 @@ class PhotoEngine implements DevelopEngine {
     if (options.format === 'png' && !canvas) return new Blob([encodeExportAssembly(this.engine, ASSEMBLED_PNG16, 0) as BlobPart], { type: PNG_MIME });
     if (!canvas) throw new Error('No picture was drawn');
     const quality = options.format === 'hdr-jpeg' ? (options.quality ?? 0.9) : options.quality;
-    const mime = options.format === 'png' ? PNG_MIME : JPEG_MIME;
-    const drawn = await canvas.encode(out, mime, quality);
-    if (options.format !== 'hdr-jpeg') return tagColor(drawn, space);
+    const mime = canvasMime(options.format);
+    const isResized = out.width !== canvas.width || out.height !== canvas.height;
+    const drawn = await canvas.encode(out, mime, quality, isResized ? await this.markAfterResize(options, out) : null);
+    if (options.format !== 'hdr-jpeg') return tagColor(encodedAs(drawn, mime), space);
     // The gain map over the whole picture, its numbers from the whole; the base is the canvas's JPEG, as without tiles.
     const base = await tagColor(drawn, SRGB);
     const map = assembledGainMap(this.engine, SRGB, GAIN_MAP_SCALE);
@@ -3222,6 +3279,8 @@ class PhotoEngine implements DevelopEngine {
       throw new Error(`the engine's canvas cannot be ${space}`);
     }
     return {
+      width: whole.width,
+      height: whole.height,
       draw: (tile) => {
         const { rect, kept } = tile;
         if (!this.canDrawAt(rect)) throw new Error(`the engine cannot draw ${rect.width} × ${rect.height}`);
@@ -3238,7 +3297,7 @@ class PhotoEngine implements DevelopEngine {
         // The same space as the canvas, so drawImage copies the numbers and converts nothing.
         ctx.drawImage(this.canvas, kept.x - rect.x, kept.y - rect.y, kept.width, kept.height, kept.x, kept.y, kept.width, kept.height);
       },
-      encode: async (out, mime, quality) => {
+      encode: async (out, mime, quality, mark) => {
         if (out.width === whole.width && out.height === whole.height) return big.convertToBlob({ type: mime, quality });
         // Another size: the whole picture resized once by the browser, in the same space.
         const sized = new OffscreenCanvas(out.width, out.height);
@@ -3246,6 +3305,7 @@ class PhotoEngine implements DevelopEngine {
         if (!sizedCtx) throw new Error(`the browser could not make a ${out.width} × ${out.height} canvas`);
         sizedCtx.imageSmoothingQuality = 'high';
         sizedCtx.drawImage(big, 0, 0, out.width, out.height);
+        drawMarkOn(sizedCtx, mark);
         return sized.convertToBlob({ type: mime, quality });
       },
       close,
@@ -3289,7 +3349,7 @@ class PhotoEngine implements DevelopEngine {
 
   private async encode(options: ExportOptions): Promise<Blob> {
     const frame = options.frame;
-    if (!frame) return this.encodeUnframed(options, null);
+    if (!frame) return this.withExportPhoto(options, () => this.encodeUnframed(options, null));
     const image = this.imageSize();
     if (!image || this.isDisposed) throw new Error('No photo is loaded');
     // The photo is rendered at the size of its rectangle in the frame; a TIFF is always the document's size.
@@ -3300,10 +3360,31 @@ class PhotoEngine implements DevelopEngine {
     // The engine draws the frame over a canvas of its size and round every read, until it is cleared.
     setExportFrame(this.engine, frameValues(frame, options.frameSeed ?? 0));
     try {
-      return await this.encodeUnframed(options, frame);
+      return await this.withExportPhoto(options, () => this.encodeUnframed(options, frame));
     } finally {
       if (!this.isDisposed) clearExportFrame(this.engine);
     }
+  }
+
+  /** `work` with the engine's export photo set for the photo at its exported size (export-photo.ts), cleared however it ends. */
+  private async withExportPhoto<T>(options: ExportOptions, work: () => Promise<T>): Promise<T> {
+    const image = this.imageSize();
+    if (!hasExportPhoto(options) || !image) return work();
+    // The size `encodeUnframed` makes the photo at, on every route.
+    const out = options.format === 'tiff' ? image : (options.size ?? limitSize(image, options.maxSize));
+    await setExportPhoto(this.engine, out, options, this.textureLimit);
+    try {
+      return await work();
+    } finally {
+      if (!this.isDisposed) clearExportPhoto(this.engine);
+    }
+  }
+
+  /** The engine's export photo left off for a picture the browser resizes to `out` after it, and the mark to draw over it instead. */
+  private async markAfterResize(options: ExportOptions, out: Size): Promise<PlacedWatermark | null> {
+    if (!hasExportPhoto(options)) return null;
+    clearExportPhoto(this.engine);
+    return markAfterResize(out, options, this.textureLimit);
   }
 
   /** The file, at the frame's size while the engine has `frame` set (`encode`), else the photo's. */
@@ -3315,23 +3396,27 @@ class PhotoEngine implements DevelopEngine {
     const framed = frame ? { width: frame.width, height: frame.height } : null;
     if (options.format === 'hdr-png' || options.format === 'hdr-jpeg') {
       const hdrOut = options.size ?? limitSize(image, options.maxSize);
-      return this.encodeHdr(options.format, image, hdrOut, options.quality ?? 0.9, options.exif ?? null, frame, options.frameSeed);
+      return this.encodeHdr(options.format, image, hdrOut, options.quality ?? 0.9, options.exif ?? null, frame, options.frameSeed, options);
     }
     const out = options.size ?? limitSize(image, options.maxSize);
-    const mime = options.format === 'png' ? PNG_MIME : JPEG_MIME;
+    const mime = canvasMime(options.format);
     const isFullSize = out.width === image.width && out.height === image.height;
     if (options.format === 'png' && isFullSize && options.pngDepth !== 8) return this.encodePng16(space);
     // An 8-bit file in Rec. 2020 would band; the export dialog offers it for 16-bit files only.
     if (space === REC2020) throw new Error('Rec. 2020 is for 16-bit files (TIFF, 16-bit PNG)');
-    const drawn = this.drawAtSizes([out], space === DISPLAY_P3 ? 'display-p3' : 'srgb', framed)[0] ?? null;
+    const view = options.crop || options.gamutWarning ? { crop: options.crop ?? null, gamutWarning: options.gamutWarning ?? null } : undefined;
+    const drawn = this.drawAtSizes([out], space === DISPLAY_P3 ? 'display-p3' : 'srgb', framed, view)[0] ?? null;
+    if (!drawn && options.crop) throw new Error(`This device’s graphics cannot draw a ${out.width} × ${out.height} photo`);
     if (!drawn && framed && !isFullSize) {
       // The other way to an 8-bit file is the engine's full-size picture resized by the browser, and a frame is drawn at its file's size.
       throw new Error(
         `This device’s graphics cannot draw a ${framed.width} × ${framed.height} picture in this colour space. Choose sRGB, the original size without a fixed size, or a smaller size.`,
       );
     }
-    const blob = drawn ? await drawn.convertToBlob({ type: mime, quality: options.quality }) : await this.encodeFromPng16(framed ?? out, mime, options.quality, space);
-    return tagColor(blob, space);
+    // Without a frame and at another size than the document's, the browser resizes the engine's PNG.
+    const mark = !drawn && !framed && !isFullSize ? await this.markAfterResize(options, out) : null;
+    const blob = drawn ? await drawn.convertToBlob({ type: mime, quality: options.quality }) : await this.encodeFromPng16(framed ?? out, mime, options.quality, space, mark);
+    return tagColor(encodedAs(blob, mime), space);
   }
 
   canExportHdr(): boolean {
@@ -3367,6 +3452,7 @@ class PhotoEngine implements DevelopEngine {
     exif: Uint8Array | null,
     frame: FrameLayout | null = null,
     frameSeed?: number,
+    photo: Pick<ExportOptions, 'sharpen' | 'watermark' | 'onNote'> = {},
   ): Promise<Blob> {
     if (!this.isWorkingSpace) throw new Error('HDR files need a GPU that renders in floating point, and this one does not. Choose JPEG or PNG.');
     const isFullSize = out.width === image.width && out.height === image.height;
@@ -3402,8 +3488,17 @@ class PhotoEngine implements DevelopEngine {
       } finally {
         map.free();
       }
-      // In the same frame: `encode` sets it again and clears it, and nothing after this reads the engine.
-      const base = await this.encode({ format: 'jpeg', quality, colorSpace: 'srgb', size: out, ...(frame ? { frame, ...(frameSeed !== undefined ? { frameSeed } : {}) } : {}) });
+      // In the same frame and the same export photo: `encode` sets them again and clears them, and nothing after this reads the engine.
+      const base = await this.encode({
+        format: 'jpeg',
+        quality,
+        colorSpace: 'srgb',
+        size: out,
+        ...(frame ? { frame, ...(frameSeed !== undefined ? { frameSeed } : {}) } : {}),
+        sharpen: photo.sharpen,
+        watermark: photo.watermark,
+        onNote: photo.onNote,
+      });
       const mapJpeg = await encodeGreyJpeg(mapPng, mapSize, quality);
       const baseBytes = insertJpegExif(new Uint8Array(await base.arrayBuffer()), exif);
       const file = assembleGainMapJpeg(baseBytes, mapJpeg, metadata, SRGB);
@@ -3430,7 +3525,7 @@ class PhotoEngine implements DevelopEngine {
    * rendered back once at the end. Null for a size the GPU cannot make a
    * drawing buffer that large for.
    */
-  private drawAtSizes(sizes: readonly Size[], space: CanvasSpace = 'srgb', framed: Size | null = null): (OffscreenCanvas | null)[] {
+  private drawAtSizes(sizes: readonly Size[], space: CanvasSpace = 'srgb', framed: Size | null = null, view?: DrawView): (OffscreenCanvas | null)[] {
     const image = this.imageSize();
     if (!image) return sizes.map(() => null);
     // Without the working space no output step renders for P3: the engine's P3 PNG converts instead (encodeFromPng16).
@@ -3439,7 +3534,7 @@ class PhotoEngine implements DevelopEngine {
     try {
       // The canvas holds the file's space, in SDR, while it is drawn and copied, so the copy is exact.
       if ((this.canvasSpace !== space || this.isHdrCanvas) && this.setCanvasSpace(space) !== space) return sizes.map(() => null);
-      return sizes.map((size) => this.drawOne(image, size, space, framed ?? size));
+      return sizes.map((size) => this.drawOne(image, size, space, view?.crop ?? framed ?? size, view));
     } finally {
       const hdr = this.wantsHdr(currentStatus().display);
       if (this.canvasSpace !== this.screenSpace || this.isHdrCanvas !== hdr) {
@@ -3476,9 +3571,10 @@ class PhotoEngine implements DevelopEngine {
   /**
    * The photo drawn at `size` on a canvas of `canvas` pixels and copied
    * out: the same size for a photo alone, the frame's for a photo in a
-   * frame, which the engine then places and draws round (`setExportFrame`).
+   * frame, which the engine then places and draws round (`setExportFrame`),
+   * or a crop's, the view panned to it (`DrawView`).
    */
-  private drawOne(image: Size, size: Size, space: CanvasSpace, canvas: Size): OffscreenCanvas | null {
+  private drawOne(image: Size, size: Size, space: CanvasSpace, canvas: Size, view?: DrawView): OffscreenCanvas | null {
     if (!this.canDrawAt(canvas)) return null;
     this.canvas.width = canvas.width;
     this.canvas.height = canvas.height;
@@ -3487,10 +3583,11 @@ class PhotoEngine implements DevelopEngine {
       const gl = this.canvas.getContext('webgl2');
       if (!gl || gl.drawingBufferWidth !== canvas.width || gl.drawingBufferHeight !== canvas.height) return null;
     }
-    setViewport(this.engine, size.width / image.width, 0, 0, canvas.width, canvas.height);
+    const pan = view?.crop ? cropPan(size, view.crop) : { x: 0, y: 0 };
+    setViewport(this.engine, size.width / image.width, pan.x, pan.y, canvas.width, canvas.height);
     // A draw that is copied out of the canvas draws through a held screen.
     if (this.isScreenHeld) holdScreen(this.engine, false);
-    this.renderFor('offscreen');
+    this.renderWithGamutWarning(view?.gamutWarning ?? null);
     if (this.isScreenHeld) holdScreen(this.engine, true);
     const out = new OffscreenCanvas(canvas.width, canvas.height);
     // The same space as the canvas, so drawImage copies the numbers and converts nothing.
@@ -3498,6 +3595,21 @@ class PhotoEngine implements DevelopEngine {
     if (!ctx) return null;
     ctx.drawImage(this.canvas, 0, 0);
     return out;
+  }
+
+  /** An offscreen render, with the engine's gamut warning for `space` on for it alone (export-crop.ts `DrawView`). */
+  private renderWithGamutWarning(space: ExportColorSpace | null): void {
+    const code = space === null || !this.isWorkingSpace ? -1 : spaceCode(space);
+    if (code !== SRGB && code !== DISPLAY_P3) {
+      this.renderFor('offscreen');
+      return;
+    }
+    setGamutWarning(this.engine, code);
+    try {
+      this.renderFor('offscreen');
+    } finally {
+      setGamutWarning(this.engine, -1);
+    }
   }
 
   /**
@@ -3518,7 +3630,7 @@ class PhotoEngine implements DevelopEngine {
   }
 
   /** For outputs larger than a drawing buffer: the engine's PNG, resized and re-encoded by the browser. */
-  private async encodeFromPng16(size: Size, mime: string, quality: number | undefined, space = SRGB): Promise<Blob> {
+  private async encodeFromPng16(size: Size, mime: string, quality: number | undefined, space = SRGB, mark: PlacedWatermark | null = null): Promise<Blob> {
     const png = await this.encodePng16(space);
     const bitmap = await createImageBitmap(png, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' });
     try {
@@ -3527,6 +3639,7 @@ class PhotoEngine implements DevelopEngine {
       const ctx = out.getContext('2d', { colorSpace: space === DISPLAY_P3 ? 'display-p3' : 'srgb' });
       if (!ctx) throw new Error('The browser could not make a canvas to encode with');
       ctx.drawImage(bitmap, 0, 0);
+      drawMarkOn(ctx, mark);
       return out.convertToBlob({ type: mime, quality });
     } finally {
       bitmap.close();
