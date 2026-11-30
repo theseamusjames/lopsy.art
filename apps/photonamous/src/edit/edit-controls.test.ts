@@ -9,6 +9,7 @@ import {
   rotateRecipe,
   groupResetChanges,
   isGroupDefault,
+  lensProfileChanges,
   numberAt,
   sliderChanges,
   toneChanges,
@@ -146,7 +147,7 @@ describe('hidden sections', () => {
   });
 
   it('lists the panel’s sections in its order, Straighten left out', () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'color', 'colorByHue', 'colorGrading', 'localContrast', 'detail', 'finish']);
+    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'color', 'colorByHue', 'colorGrading', 'localContrast', 'detail', 'lens', 'finish']);
   });
 
   it('shows the recipe itself while nothing is hidden, or what is hidden is at its defaults', () => {
@@ -196,5 +197,44 @@ describe('changedGroups', () => {
     expect(changedGroups(DEFAULT_RECIPE)).toEqual([]);
     const r = applyChanges(DEFAULT_RECIPE, { 'tone.exposure': 1, 'sharpness.amount': 40, 'framing.angle': 5 });
     expect(changedGroups(r)).toEqual(['tone', 'detail']);
+  });
+});
+
+describe('lens', () => {
+  it('has Distortion, Vignetting and Color fringes, −100..100 around 0, named in the history', () => {
+    const lens = group('lens');
+    expect(lens.title).toBe('Lens');
+    expect(lens.controls.map((c) => c.label)).toEqual(['Distortion', 'Vignetting', 'Color fringes']);
+    for (const c of lens.controls) expect(RECIPE_RANGES[c.path]).toEqual({ min: -100, max: 100, step: 1 });
+    const [distortion, vignetting, fringes] = lens.controls;
+    expect(changeLabel(distortion?.historyLabel ?? distortion?.label ?? '', 'lens.distortion', 12)).toBe('Distortion +12');
+    expect(changeLabel(vignetting?.historyLabel ?? '', 'lens.vignetting', -30)).toBe('Lens vignetting −30');
+    expect(changeLabel(fringes?.historyLabel ?? fringes?.label ?? '', 'lens.fringes', 5)).toBe('Color fringes +5');
+  });
+
+  it('turns the file’s corrections off and on as one history step', () => {
+    expect(lensProfileChanges(false)).toEqual({ changes: { 'lens.profile': false }, label: 'Lens data off' });
+    expect(lensProfileChanges(true)).toEqual({ changes: { 'lens.profile': true }, label: 'Lens data on' });
+  });
+
+  it('is in use when a slider moved or the file’s corrections are off, and resets to them on', () => {
+    const lens = group('lens');
+    expect(isGroupDefault(DEFAULT_RECIPE, lens)).toBe(true);
+    const off = applyChanges(DEFAULT_RECIPE, { 'lens.profile': false, 'lens.fringes': 20 });
+    expect(isGroupDefault(off, lens)).toBe(false);
+    expect(groupResetChanges(off, lens)).toEqual({ 'lens.profile': true, 'lens.fringes': 0 });
+    expect(isGroupDefault(applyChanges(DEFAULT_RECIPE, { 'lens.profile': false }), lens)).toBe(false);
+    expect(changedGroups(off)).toEqual(['lens']);
+  });
+
+  it('hides as the lens drew the photo: the sliders at 0 and the file’s corrections off', () => {
+    const edited = applyChanges(DEFAULT_RECIPE, { 'lens.distortion': 30, 'tone.exposure': 1 });
+    const shown = withoutSections(edited, new Set(['lens']));
+    expect(shown.lens).toEqual({ profile: false, distortion: 0, vignetting: 0, fringes: 0 });
+    expect(shown.tone.exposure).toBe(1);
+    expect(withoutSections(DEFAULT_RECIPE, new Set(['lens'])).lens.profile).toBe(false);
+    // Already without them, there is nothing to take away.
+    const bare = applyChanges(DEFAULT_RECIPE, { 'lens.profile': false });
+    expect(withoutSections(bare, new Set(['lens']))).toBe(bare);
   });
 });

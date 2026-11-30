@@ -861,6 +861,32 @@ pub fn composite_layer_transform_perspective(
         
 }
 
+/// Re-render every layer in the session through the lens pass
+/// (`lopsy_core::lens`): `settings_json` is a `LensSettings` (camelCase),
+/// and (`source_x`, `source_y`) the framed source pixel of the lifted
+/// content's texel (0, 0), which is the window's origin for a tile. The
+/// target rect, set with `prepare_layer_transform_target`, is in T's pixels.
+/// `gains` are the settings' gain map's (`cols × rows × 3`, red, green and
+/// blue a point, `lens::LensGainMap::gains`), empty without one; they go
+/// up as a small texture for this call and are freed after it. Errors are
+/// `lens::resolve`'s and `lens::check_gains`'s sentences, or the shader's
+/// that would not compile; nothing is drawn then.
+pub fn composite_layer_transform_lens(engine: &mut EngineInner, settings_json: &str, source_x: i32, source_y: i32, gains: &[f32]) -> Result<(), String> {
+    let pass = lopsy_core::lens::resolve(&crate::commands::develop::lens_settings(settings_json)?)?;
+    lopsy_core::lens::check_gains(&pass, gains)?;
+    engine.shaders.lens()?;
+    let gain_map = match pass.gain_map {
+        Some(m) => Some(layer_transform_gpu::gain_map_texture(engine, m.size, gains)?),
+        None => None,
+    };
+    let params = layer_transform_gpu::TransformParams::Lens { pass, source_origin: [source_x, source_y], gain_map };
+    let drawn = layer_transform_gpu::composite_layer_transform(&mut *engine, &params);
+    if let Some(texture) = gain_map {
+        engine.texture_pool.delete(texture);
+    }
+    drawn
+}
+
 /// Whether a multi-layer transform session is live.
 pub fn has_layer_transform(engine: &EngineInner) -> bool {
     !engine.layer_transform.is_empty()

@@ -7,6 +7,7 @@
  */
 
 import type { ImageFormat } from '@lopsy/photos-core/library/types';
+import { readLensDescription, type LensDescription } from '../lens';
 import { readDevelopProfiles, type DevelopProfile } from '../profiles';
 import { readRawDevelopSettings, type RawDevelopSettings } from '../raw-develop';
 import { readKelvinScale, readPresets, type KelvinScale, type WhiteBalancePresetValues } from '../white-balance';
@@ -72,6 +73,8 @@ export interface RawDescription {
   readonly whiteBalance: RawWhiteBalanceModel;
   /** Whether `rawRenderFinishedBand` renders the finished look (the path without float targets). */
   readonly finishedBands: boolean;
+  /** The lens corrections the file carries; null when it carries none (or none this app can read). */
+  readonly lens: LensDescription | null;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -136,5 +139,6 @@ export function parseRawDescription(json: string): RawDescription {
     profiles: readDevelopProfiles(raw.profiles),
     whiteBalance: readWhiteBalanceModel(raw.whiteBalance),
     finishedBands: raw.finishedBands === true,
+    lens: readLensDescription(raw.lens),
   };
 }

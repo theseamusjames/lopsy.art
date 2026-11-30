@@ -114,6 +114,9 @@ pub struct RawPlane<P> {
     pub plane: Vec<f32>,
     pub not_applied: Vec<String>,
     pub debug_log: Vec<String>,
+    /// The lens corrections the file offers (`crate::lens`); `None` for a
+    /// format that carries none this engine reads.
+    pub lens: Option<crate::lens::LensDescription>,
 }
 
 /// How the matrix of the RAW step relates to the white balance.
@@ -196,6 +199,10 @@ pub struct RawDescription {
     /// (`crate::monochrome`); then the camera entry and the defaults have
     /// no colour. `null` otherwise, and for a format that does not say.
     pub monochrome: Option<crate::monochrome::Monochrome>,
+    /// The lens corrections the file offers, on the oriented frame at full
+    /// size (`crate::lens::LensDescription`): today a DNG's opcode lists.
+    /// `null` when it offers none.
+    pub lens: Option<crate::lens::LensDescription>,
 }
 
 /// The RAW step's white balance for recipe values (see `white_balance`).

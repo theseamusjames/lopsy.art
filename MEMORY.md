@@ -1026,3 +1026,29 @@ device's own face (`SF Mono` on a Mac). That is harmless in the UI and
 matters wherever text becomes pixels in a file: Photonamous' watermark
 names its second font "Monospace" for that reason, and its look can
 differ between devices.
+
+## A resample that tiles must repeat exactly: texel reads and whole-picture positions
+
+Photonamous' lens pass (`engine/src/gpu/shaders/develop/lens.wgsl`) is
+bit-identical between a tile and the whole picture because of three
+choices, each of which a later geometric pass (perspective) must keep:
+the destination position is `@builtin(position)` plus the layer's integer
+origin, never an interpolated uv; source positions are computed in the
+whole picture's pixels and moved into the tile's texture by subtracting an
+integer origin, which is exact in f32; and the kernel reads texels with
+`textureLoad` and weights from the position's fraction, since a GPU's
+filtering hardware rounds its weights (8 bits of fraction) and differs
+between devices. `engine/tests/lens.rs` assembles tiles and compares
+`to_bits`; an origin off by one fails it, which is how to check such a
+test can fail.
+
+## Checking a lens model against the camera's own picture
+
+A camera's RAW usually embeds a JPEG the camera rendered with its
+corrections. Block matching the engine's reduced render against it
+(`engine/core/tests/dng_lens.rs`) proves a warp's sign, centre, radius and
+orientation conventions in one number (the Leica sample: 0.41 px mean at
+1/8 size corrected, 12.2 px uncorrected). It does not prove fall-off or
+colour: the JPEG has the camera's own tone and colour rendering, and a
+small preview may not be warped at all (a phone's was not).
+

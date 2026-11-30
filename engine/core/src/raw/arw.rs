@@ -26,7 +26,7 @@ impl RawFormat for Arw {
             prep.params.default_exposure_ev = ev;
             prep.debug_log.push(format!("[ARW] develop exposure {ev:+.3} EV, matched to the camera's preview"));
         }
-        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log })
+        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log, lens: None })
     }
 
     fn describe(_data: &[u8], prep: &RawPlane<ArwRenderParams>, look: &OpeningLook) -> Result<RawDescription, String> {
@@ -61,6 +61,7 @@ impl RawFormat for Arw {
             white_balance,
             finished_bands: Self::FINISHED_BANDS,
             monochrome: None,
+            lens: None,
         })
     }
 

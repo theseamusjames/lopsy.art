@@ -26,7 +26,7 @@ impl RawFormat for Cr2 {
             prep.params.default_exposure_ev = ev;
             prep.debug_log.push(format!("[CR2] develop exposure {ev:+.3} EV, matched to the camera's preview"));
         }
-        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log })
+        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log, lens: None })
     }
 
     fn describe(_data: &[u8], prep: &RawPlane<Cr2RenderParams>, look: &OpeningLook) -> Result<RawDescription, String> {
@@ -49,6 +49,7 @@ impl RawFormat for Cr2 {
             white_balance: WhiteBalanceModel { matrix: MatrixModel::Fixed, kelvin: KelvinModel::None, preset_source: PresetSource::None, presets: Vec::new() },
             finished_bands: Self::FINISHED_BANDS,
             monochrome: None,
+            lens: None,
         })
     }
 

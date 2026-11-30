@@ -58,6 +58,9 @@ import initWasm, {
   setImageLocalContrast,
   beginLayerTransform,
   compositeLayerTransformAffine,
+  compositeLayerTransformLens,
+  lensSourceWindow,
+  lensWindowBound,
   dropFloat,
   duplicateLayerTexture,
   getLayerEngineBounds,
@@ -178,7 +181,8 @@ import { ScreenViews } from './screen-views';
 import { UpgradeSlot } from './upgrade-slot';
 import { GpuWork, workSignalFor } from './gpu-work';
 import { FullSizeLoads, type FullSizeNote } from './full-size';
-import { planTiles, tileFits, turnedWindow, unframeRect, type PixelRect, type Tile, type TilePlan } from './tile-plan';
+import { clipWindow, planTiles, tileFits, turnedWindow, unframeRect, type PixelRect, type Tile, type TilePlan, type WindowSize } from './tile-plan';
+import { lensKey, lensSettings, type LensCall } from './lens';
 import { contains, detailTile, magnifiesHeld, ownViewport, visibleRect, type DetailTile, type OwnViewport } from './detail-view';
 import { noteTextureLimit } from './texture-limit';
 import { LOPSY_LAYER_MIME } from './lopsy-layer';
@@ -396,6 +400,8 @@ export interface PhotoInfo {
    * without a matrix none); null when it is the camera's.
    */
   readonly colorNote: string | null;
+  /** What the file's own lens data corrects (`RawDescription.lens`); null when the photo carries none or is not RAW. */
+  readonly lens: { readonly distortion: boolean; readonly fringes: boolean; readonly falloff: boolean } | null;
 }
 
 export type ToneValues = Recipe['tone'];
@@ -909,6 +915,8 @@ interface OwnGeometry {
   readonly angle: number;
   /** The crop, in framed pixels: the document. */
   readonly crop: PixelRect;
+  /** The lens pass's settings at this size and the gains beside them (lens.ts `lensSettings`); null when the photo takes none. */
+  readonly lens: LensCall | null;
 }
 
 /** Where a tile's pixels come from: `fill` puts a window of the oriented frame in a layer whose texture is that window. */
@@ -943,6 +951,38 @@ interface TileCanvas {
   /** The whole picture as a file at `out`; at another size, resized by the browser with `mark` drawn over it (export-photo.ts). */
   encode(out: Size, mime: string, quality: number | undefined, mark: PlacedWatermark | null): Promise<Blob>;
   close(): void;
+}
+
+/**
+ * The size of the window a tile of the photo at its own size is made from,
+ * when the lens pass reads it (the engine's `lensWindowBound` over the framed
+ * image, measured once per size); undefined without a lens correction, for
+ * the turned window of tile-plan.ts.
+ */
+function windowSizeOf(geometry: OwnGeometry): WindowSize | undefined {
+  const lens = geometry.lens;
+  if (!lens) return undefined;
+  const json = lensKey(lens);
+  const known = new Map<string, Size>();
+  return (width, height) => {
+    const id = `${width}x${height}`;
+    let size = known.get(id);
+    if (!size) {
+      const [w = width, h = height] = lensWindowBound(json, geometry.framed.width, geometry.framed.height, width, height);
+      size = { width: w, height: h };
+      known.set(id, size);
+    }
+    return size;
+  };
+}
+
+/**
+ * The lens pass on the layer being transformed: `json` is `lensKey(call)`,
+ * and the gain map's gains go beside it exactly when the settings have a
+ * gain map (the engine refuses gains without one, or the wrong number).
+ */
+function compositeThroughLens(engine: Engine, call: LensCall, json: string, sourceX: number, sourceY: number): void {
+  compositeLayerTransformLens(engine, json, sourceX, sourceY, call.gains);
 }
 
 /** The areas' frame for the photo at its own size: its oriented size, framing, straighten and crop there. */
@@ -992,8 +1032,19 @@ class PhotoEngine implements DevelopEngine {
   private isCropEditing = false;
   /** The straighten angle the layer is turned by, and the copy of the unturned image it is turned from. */
   private appliedAngle = 0;
+  /** The lens settings the layer was resampled with (lens.ts `lensKey`); '' when it was not. */
+  private appliedLensKey = '';
+  /**
+   * The screen's recipe has moved the layer's lens resample on, and the
+   * resample waits for the next render (`catchUpLayer`): until then the
+   * layer, `appliedAngle`, `appliedLensKey`, `turnedRect`, the layout and
+   * the areas all still describe the layer as it was.
+   */
+  private isLayerBehind = false;
+  /** While `setRecipe` applies the screen's recipe: a lens resample it asks for may wait for the next render. */
+  private isScreenRecipeChange = false;
   private pristineId: string | null = null;
-  /** Where the turned layer sits in the framed image's pixels; null when it is not turned. */
+  /** Where the resampled layer sits in the framed image's pixels; null when it is not resampled. */
   private turnedRect: { x: number; y: number; width: number; height: number } | null = null;
   /** Legacy path: what Curves, Color by hue and Color Grading last sent. */
   private colorKey: string | null = null;
@@ -1895,7 +1946,12 @@ class PhotoEngine implements DevelopEngine {
 
   setRecipe(recipe: Recipe): void {
     this.screenRecipe = recipe;
-    this.useRecipe(recipe);
+    this.isScreenRecipeChange = true;
+    try {
+      this.useRecipe(recipe);
+    } finally {
+      this.isScreenRecipeChange = false;
+    }
   }
 
   private useRecipe(recipe: Recipe): void {
@@ -1934,7 +1990,7 @@ class PhotoEngine implements DevelopEngine {
       }
     }
     this.applyFraming(effectiveFraming(this.recipe.framing));
-    this.applyAngle(framingAngle(this.recipe.framing));
+    this.applyAngle(framingAngle(this.recipe.framing), this.isScreenRecipeChange);
     this.layout();
     this.applyAreas();
     // Settings that reach further than the tile's apron: the held image until a wider tile loads.
@@ -2027,16 +2083,96 @@ class PhotoEngine implements DevelopEngine {
     this.invalidate();
   }
 
-  /** Puts the unturned framed image back in the layer and forgets the copy kept for turning it. */
+  /** Puts the framed image back in the layer, unturned and uncorrected, and forgets the copy kept for resampling it. */
   private unturn(): void {
     if (this.pristineId) {
-      if (this.appliedAngle !== 0) duplicateLayerTexture(this.engine, this.pristineId, this.layerId);
+      if (this.isResampled()) duplicateLayerTexture(this.engine, this.pristineId, this.layerId);
       removeLayer(this.engine, this.pristineId);
       this.pristineId = null;
     }
     this.appliedAngle = 0;
+    this.appliedLensKey = '';
+    this.isLayerBehind = false;
     this.turnedRect = null;
     this.layoutKey = null;
+  }
+
+  /** Whether the layer holds a resample of its kept copy (straightened, or through the lens pass) rather than the framed image itself. */
+  private isResampled(): boolean {
+    return this.appliedAngle !== 0 || this.appliedLensKey !== '';
+  }
+
+  /**
+   * The lens pass's settings for the layer as it is now (the image it holds,
+   * its framing) turned by `angle`; null when the photo takes none. A RAW
+   * photo's layer holds linear camera RGB only on the RAW path (`raw`); the
+   * baked decode, finished bands and every other photo hold encoded values.
+   */
+  private layerLensSettings(angle: number): LensCall | null {
+    if (!this.sourceSize) return null;
+    return lensSettings({
+      lens: this.recipe.lens,
+      description: this.raw?.description.lens ?? null,
+      framing: this.framing,
+      angle,
+      source: this.sourceSize,
+      full: this.fullSize ?? this.sourceSize,
+      encoded: this.raw === null,
+    });
+  }
+
+  /**
+   * The one place the layer is made from its kept copy of the framed image:
+   * for straighten and the lens corrections. With no lens correction
+   * (`layerLensSettings` null) it is straighten alone, as it always was:
+   * the layer re-rendered turned about its centre through the engine's
+   * affine layer transform. With one, the same flow through the lens pass,
+   * which turns it too, so the photo is resampled once (`resampleThroughLens`).
+   *
+   * A lens resample the screen's recipe asks for (`mayWait`, from
+   * `setRecipe`) is left to the next render, which brings the layer up to
+   * date first (`catchUpLayer`): a drag's steps then cost one resample a
+   * picture, made when the GPU is free (gpu-work.ts), however many pointer
+   * moves come between two pictures. Straighten alone is not deferred.
+   */
+  private applyAngle(angle: number, mayWait = false): void {
+    if (!this.sourceSize) return;
+    const lens = this.layerLensSettings(angle);
+    const key = lensKey(lens);
+    if (angle === this.appliedAngle && key === this.appliedLensKey) {
+      this.isLayerBehind = false;
+      return;
+    }
+    if (lens && mayWait && this.isScreen) {
+      this.isLayerBehind = true;
+      this.invalidate();
+      return;
+    }
+    this.isLayerBehind = false;
+    if (lens) {
+      try {
+        this.resampleThroughLens(angle, lens, key);
+        return;
+      } catch (err) {
+        // Settings the engine refuses: the framed image back, and straighten alone.
+        console.warn('Photonamous: the lens corrections could not be applied', err);
+        this.restoreFramed();
+      }
+    }
+    this.turnLayer(angle);
+  }
+
+  /** The framed image back in the layer from the kept copy, nothing resampled (a lens pass that failed part-way). */
+  private restoreFramed(): void {
+    if (this.pristineId) duplicateLayerTexture(this.engine, this.pristineId, this.layerId);
+    this.appliedAngle = 0;
+    this.appliedLensKey = '';
+    this.turnedRect = null;
+    this.layoutKey = null;
+    if (this.sourceSize) {
+      const { width, height } = framedSize(this.sourceSize.width, this.sourceSize.height, this.framing.rotate);
+      updateLayer(this.engine, layerDesc(this.layerId, width, height, true));
+    }
   }
 
   /**
@@ -2044,10 +2180,11 @@ class PhotoEngine implements DevelopEngine {
    * turned about its centre, through the engine's layer transform. The
    * layer grows to the turned bounds; layout() crops inside them.
    */
-  private applyAngle(angle: number): void {
-    if (angle === this.appliedAngle || !this.sourceSize) return;
+  private turnLayer(angle: number): void {
+    if (!this.sourceSize) return;
     const { width, height } = framedSize(this.sourceSize.width, this.sourceSize.height, this.framing.rotate);
-    if (this.pristineId && this.appliedAngle !== 0) duplicateLayerTexture(this.engine, this.pristineId, this.layerId);
+    if (this.pristineId && this.isResampled()) duplicateLayerTexture(this.engine, this.pristineId, this.layerId);
+    this.appliedLensKey = '';
     this.layoutKey = null;
     if (angle === 0) {
       this.appliedAngle = 0;
@@ -2075,6 +2212,70 @@ class PhotoEngine implements DevelopEngine {
     this.turnedRect = { x, y, width: w, height: h };
     this.appliedAngle = angle;
     this.invalidate();
+  }
+
+  /**
+   * The layer re-rendered from the kept copy through the lens pass, which
+   * straightens it by `angle` too: the flow `turnLayer` takes, the target
+   * the turned bounds (or the framed image where the GPU cannot hold them,
+   * and at 0°, where the lens pass writes exactly the framed rectangle).
+   * The kept copy's texel (0, 0) is the framed pixel (0, 0).
+   */
+  private resampleThroughLens(angle: number, lens: LensCall, key: string): void {
+    if (!this.sourceSize) return;
+    const { width, height } = framedSize(this.sourceSize.width, this.sourceSize.height, this.framing.rotate);
+    if (this.pristineId && this.isResampled()) duplicateLayerTexture(this.engine, this.pristineId, this.layerId);
+    this.layoutKey = null;
+    if (!this.pristineId) {
+      this.pristineId = this.nextLayerId();
+      addLayer(this.engine, layerDesc(this.pristineId, width, height, false));
+      duplicateLayerTexture(this.engine, this.layerId, this.pristineId);
+    }
+    // Restored, the layer is the framed image whatever it was before: what is
+    // known of it is no longer true, should the pass below throw.
+    this.appliedAngle = 0;
+    this.appliedLensKey = '';
+    this.turnedRect = null;
+    updateLayer(this.engine, layerDesc(this.layerId, width, height, true));
+    beginLayerTransform(this.engine, this.layerId, 0, 0, width, height);
+    const framed = { x: 0, y: 0, width, height };
+    const bounds = angle === 0 ? framed : rotatedBounds(width, height, angle);
+    // As turnLayer: turned bounds the GPU cannot hold keep to the framed image.
+    const fits = bounds.width <= this.textureLimit && bounds.height <= this.textureLimit;
+    const target = fits ? bounds : framed;
+    try {
+      prepareLayerTransformTarget(this.engine, this.layerId, target.x, target.y, target.width, target.height);
+      compositeThroughLens(this.engine, lens, key, 0, 0);
+    } finally {
+      dropFloat(this.engine);
+    }
+    renderCounts.lensResamples += 1;
+    const [x = 0, y = 0, w = width, h = height] = getLayerEngineBounds(this.engine, this.layerId);
+    this.turnedRect = { x, y, width: w, height: h };
+    this.appliedAngle = angle;
+    this.appliedLensKey = key;
+    this.invalidate();
+  }
+
+  /**
+   * The lens resample a screen recipe change left behind (`applyAngle`),
+   * made now, and what depends on the layer's place and size: the layout
+   * and the areas. Every render goes through here first (`renderFor`), and
+   * so does every read of the held document (`withHeldDocument`), the
+   * reads the engine composites for itself included: no render and no read
+   * of the picture sees a layer one step behind. Only what describes the
+   * layer without drawing it (`areaFrame`, `imageSize`) still does until
+   * then, as the screen does. A detail tile waits for it (`canShowDetail`),
+   * and may load once it is done.
+   */
+  private catchUpLayer(): void {
+    if (!this.isLayerBehind) return;
+    this.isLayerBehind = false;
+    if (this.isDisposed || !this.sourceSize) return;
+    this.applyAngle(framingAngle(this.recipe.framing));
+    this.layout();
+    this.applyAreas();
+    this.scheduleDetail();
   }
 
   private grainSeedValue = 0;
@@ -2231,6 +2432,7 @@ class PhotoEngine implements DevelopEngine {
       whiteBalancePresets: isRaw ? (this.raw?.whiteBalance.presets ?? []) : [],
       kelvin: isRaw ? (this.raw?.whiteBalance.kelvin ?? null) : null,
       colorNote: this.colorNote,
+      lens: isRaw ? (this.raw?.description.lens?.corrects ?? null) : null,
     };
   }
 
@@ -2484,6 +2686,7 @@ class PhotoEngine implements DevelopEngine {
 
   /** One engine render, counted by what it was for (render-counts.ts). */
   private renderFor(kind: RenderKind, isApart = false): void {
+    this.catchUpLayer();
     renderCounts[kind] += 1;
     // An animation frame's render of a slow picture is drawn apart from the screen (gpu-work.ts), where the
     // document changed: a later frame shows it. Any other render draws the screen as it always has.
@@ -2664,14 +2867,15 @@ class PhotoEngine implements DevelopEngine {
       this.fullLoads.isTooLarge() &&
       this.fullLoads.tileBudget() !== null &&
       !this.isCropEditing &&
+      !this.isLayerBehind &&
       this.tileSourceKind() !== null
     );
   }
 
-  /** The framing, straighten and crop as one key: a detail tile's pixels hold while it is the same. */
+  /** The framing, straighten, crop and lens settings as one key: a detail tile's pixels hold while it is the same. */
   private geometryKeyOf(): string {
     const geometry = this.ownGeometry();
-    return geometry ? JSON.stringify([geometry.framing, geometry.angle, geometry.crop]) : '';
+    return geometry ? JSON.stringify([geometry.framing, geometry.angle, geometry.crop, lensKey(geometry.lens)]) : '';
   }
 
   /** The view at the photo's own size (detail-view.ts `ownViewport`). */
@@ -2753,7 +2957,7 @@ class PhotoEngine implements DevelopEngine {
     const budget = this.fullLoads.tileBudget() ?? 0;
     const apron = Math.ceil(this.ownApron(geometry) / 2) * 2;
     const tile = detailTile(visible, { width: geometry.crop.width, height: geometry.crop.height }, apron, (w, h) =>
-      tileFits(w, h, this.fullLoads.limit, budget, geometry.angle),
+      tileFits(w, h, this.fullLoads.limit, budget, geometry.angle, windowSizeOf(geometry)),
     );
     // No workable tile: the held image stays.
     if (!tile) return;
@@ -2889,6 +3093,8 @@ class PhotoEngine implements DevelopEngine {
    * alone.
    */
   private async withHeldDocument<T>(work: () => Promise<T>): Promise<T> {
+    // A layer a screen change left behind is brought up to date first: some reads composite in the engine without a render here.
+    this.catchUpLayer();
     if (!this.detail && !this.parkedDetail && !this.detailLoad && this.heldReads === 0) return work();
     this.heldReads += 1;
     if (this.detail) {
@@ -2994,16 +3200,28 @@ class PhotoEngine implements DevelopEngine {
     const userCrop = this.recipe.framing.crop ? toFramed(this.recipe.framing.crop, framing) : null;
     const crop = straightenedCrop(userCrop, angle, framed.width, framed.height);
     const px = crop && !isFullCrop(crop) ? cropPixels(crop, framed.width, framed.height) : { x: 0, y: 0, ...framed };
-    return { oriented: this.fullSize, framing, framed, angle, crop: px };
+    // The lens pass as the layer takes it, at the photo's own size: scale 1.
+    const lens = lensSettings({
+      lens: this.recipe.lens,
+      description: this.raw?.description.lens ?? null,
+      framing,
+      angle,
+      source: this.fullSize,
+      full: this.fullSize,
+      encoded: this.raw === null,
+    });
+    return { oriented: this.fullSize, framing, framed, angle, crop: px, lens };
   }
 
   private planFor(geometry: OwnGeometry, budget: number, apron: number): TilePlan | null {
+    const windowSize = windowSizeOf(geometry);
     return planTiles({
       document: { width: geometry.crop.width, height: geometry.crop.height },
       limit: this.fullLoads.limit,
       maxTilePixels: budget,
       apron,
       angle: geometry.angle,
+      ...(windowSize ? { windowSize } : {}),
     });
   }
 
@@ -3091,18 +3309,26 @@ class PhotoEngine implements DevelopEngine {
    * it comes from, framed with the recipe's Rotate and Flip as the whole
    * image is (the same texture operations, on the window), and turned by
    * straighten as `applyAngle` turns the whole, about the framed image's
-   * centre, from the window it is turned from.
+   * centre, from the window it is turned from. With a lens correction the
+   * window is the one the lens pass reads (`lensSourceWindow`, clipped to
+   * the framed image), and the layer is made through the lens pass, at 0°
+   * too, with the window's corner as the source's: every position is the
+   * whole picture's, so the tile is the whole's there.
    */
   private async fillTileLayer(layer: string, tile: Tile, geometry: OwnGeometry, source: TileSource, isVisible = true): Promise<PixelRect> {
     const { crop, framing, framed, angle, oriented } = geometry;
     const target: PixelRect = { x: tile.rect.x + crop.x, y: tile.rect.y + crop.y, width: tile.rect.width, height: tile.rect.height };
-    const window = turnedWindow(target, angle, framed);
+    const lens = geometry.lens;
+    const lensJson = lens ? lensKey(lens) : null;
+    const window = lensJson
+      ? clipWindow(lensSourceWindow(lensJson, target.x, target.y, target.width, target.height), framed)
+      : turnedWindow(target, angle, framed);
     await source.fill(layer, unframeRect(window, framing, oriented), isVisible);
     for (const op of framingOps({ rotate: 0, flipH: false }, framing)) {
       if (op.kind === 'flipH') flipLayer(this.engine, layer, true);
       else rotateLayer90(this.engine, layer, op.clockwise);
     }
-    if (angle === 0) {
+    if (angle === 0 && lensJson === null) {
       updateLayer(this.engine, layerDesc(layer, target.width, target.height, isVisible, tile.rect.x, tile.rect.y));
       return { x: tile.rect.x, y: tile.rect.y, width: target.width, height: target.height };
     }
@@ -3114,7 +3340,9 @@ class PhotoEngine implements DevelopEngine {
     beginLayerTransform(this.engine, layer, 0, 0, window.width, window.height);
     try {
       prepareLayerTransformTarget(this.engine, layer, target.x, target.y, target.width, target.height);
-      compositeLayerTransformAffine(this.engine, inverseRotation(angle), framed.width / 2 + dx, framed.height / 2 + dy, framed.width / 2, framed.height / 2);
+      // The lens pass is told where the window is in the framed image; the shift above only places the layer.
+      if (lens && lensJson !== null) compositeThroughLens(this.engine, lens, lensJson, window.x, window.y);
+      else compositeLayerTransformAffine(this.engine, inverseRotation(angle), framed.width / 2 + dx, framed.height / 2 + dy, framed.width / 2, framed.height / 2);
     } finally {
       dropFloat(this.engine);
     }

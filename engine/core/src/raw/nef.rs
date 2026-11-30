@@ -24,7 +24,7 @@ impl RawFormat for Nef {
             prep.params.default_exposure_ev = ev;
             prep.debug_log.push(format!("[NEF] develop exposure {ev:+.3} EV, matched to the camera's preview"));
         }
-        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: Vec::new(), debug_log: prep.debug_log })
+        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: Vec::new(), debug_log: prep.debug_log, lens: None })
     }
 
     fn describe(_data: &[u8], prep: &RawPlane<NefRenderParams>, look: &OpeningLook) -> Result<RawDescription, String> {
@@ -47,6 +47,7 @@ impl RawFormat for Nef {
             white_balance: WhiteBalanceModel { matrix: MatrixModel::Fixed, kelvin: KelvinModel::None, preset_source: PresetSource::None, presets: Vec::new() },
             finished_bands: Self::FINISHED_BANDS,
             monochrome: None,
+            lens: None,
         })
     }
 

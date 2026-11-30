@@ -4,6 +4,13 @@
  * the engine (`setImageAreas`) wants document pixels. The document is the
  * source turned by Rotate, mirrored by Flip, straightened about its centre
  * and cropped, so a point goes through the same steps as the crop and back.
+ *
+ * "Source" here is the photo after its lens corrections (lens.ts): they
+ * resample the layer before anything else and keep the frame's size, so
+ * these mappings do not change with them, and a crop or an area stays
+ * where it was drawn on the frame when a correction changes. `sourceToDoc`
+ * and `docToSource` are the one mapping between stored coordinates and
+ * document pixels: anything drawn on the photo goes through them.
  */
 
 import { liveAreas, type Area, type LinearGeometry, type RadialGeometry, type Recipe } from '@lopsy/photos-core/library/recipe';

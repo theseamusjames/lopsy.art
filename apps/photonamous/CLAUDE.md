@@ -165,6 +165,32 @@ already wait out a drag. Tests hold the GPU with the development handle's
 after a change may be a frame or two early, so wait on `isScreenCurrent`
 or poll.
 
+**Lens corrections.** A file's lens data arrives as the description's
+`lens` (`src/engine/lens.ts`, `LensDescription`: a warp for each colour
+plane, a radial fall-off, a gain map), and the recipe's `lens` group
+adds the switch for it and three manual sliders. `lensSettings` in that
+file is the one builder of what the engine's lens pass takes
+(`engine/src/develop/mod.rs`, "Lens"); it returns nothing when no
+correction is in use, and then every call is the one it was before lens
+corrections existed: keep it so. The pass is a resample of the photo's
+layer from its kept copy, in `develop-engine.ts` `applyAngle`, where
+Straighten is: with a correction the lens pass turns the layer too, so
+the photo is resampled once, and perspective is meant to join the same
+map (`toSource`). A tile's source window comes from `lensSourceWindow`
+(`fillTileLayer`) and tiles are planned with `lensWindowBound`; the
+detail view's key includes the lens settings. A lens resample the
+screen's recipe asks for waits for the next render (`isLayerBehind`,
+`catchUpLayer`, called by every render and every read of the held
+document), so a drag costs one resample a picture however many pointer
+moves come between two; a new render or read path must go through one of
+those two. The corrected picture
+keeps the frame's size, and crop rectangles and the masks' areas are
+normalized to that corrected frame, so `areas.ts` `sourceToDoc` and
+`docToSource` stay the one mapping between stored coordinates and
+document pixels: a new mask or on-photo tool calls them and needs to
+know nothing about the lens. `e2e/edit-lens.spec.ts` covers the switch,
+the sliders, exports, tiles and the detail view on real DNGs.
+
 **Photos larger than the GPU.** One threshold, in `src/engine/full-size.ts`:
 a photo whose own long edge is larger than `editableLimit(textureLimit)`
 opens at the largest size the GPU can edit (the held image), and the

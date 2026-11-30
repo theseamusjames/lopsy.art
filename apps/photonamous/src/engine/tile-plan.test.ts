@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_OVERDRAW, frameRect, planTiles, tileSizeCount, turnedWindow, turnedWindowSize, unframeRect, type PixelRect, type TilePlan, type TilePlanInput } from './tile-plan';
+import { MAX_OVERDRAW, clipWindow, frameRect, planTiles, tileFits, tileSizeCount, turnedWindow, turnedWindowSize, unframeRect, type PixelRect, type TilePlan, type TilePlanInput } from './tile-plan';
 import type { Framing } from './recipe-to-adjustments';
 
 const Q2 = { width: 8368, height: 5584 };
@@ -107,6 +107,40 @@ describe('planTiles', () => {
   });
 });
 
+describe('planTiles with the window a lens correction reads', () => {
+  const document = { width: 6000, height: 4000 };
+  const base = { document, limit: 4094, maxTilePixels: 4094 * 2729, apron: 100 };
+
+  it('plans exactly as without one when the window is the turned one', () => {
+    for (const angle of [0, 10, -3.5]) {
+      const without = planTiles({ ...base, angle });
+      const withWindow = planTiles({ ...base, angle, windowSize: (w, h) => turnedWindowSize(w, h, angle) });
+      expect(withWindow, `${angle}°`).toEqual(without);
+    }
+  });
+
+  it('keeps every tile small enough that the window it reads fits, in place of the angle', () => {
+    // A lens that reads 300 pixels past each side of a tile (a strong distortion near the corners).
+    const windowSize = (w: number, h: number) => ({ width: w + 600, height: h + 600 });
+    const p = planTiles({ ...base, angle: 0, windowSize });
+    if (!p) throw new Error('no plan');
+    expectPartition(p, document);
+    expectWithin(p, { ...base });
+    for (const { rect } of p.tiles) {
+      expect(rect.width + 600).toBeLessThanOrEqual(4094);
+      expect(rect.height + 600).toBeLessThanOrEqual(4094);
+    }
+    // More tiles than the plan at 0° without a lens, whose tiles' windows are the tiles themselves.
+    expect(p.tiles.length).toBeGreaterThan(planTiles({ ...base, angle: 0 })?.tiles.length ?? 0);
+  });
+
+  it('asks the window size, not the angle, when one is given', () => {
+    expect(tileFits(4000, 2000, 4094, 4094 * 2729, 0, (w, h) => ({ width: w + 200, height: h }))).toBe(false);
+    expect(tileFits(4000, 2000, 4094, 4094 * 2729, 30, (w, h) => ({ width: w, height: h }))).toBe(true);
+    expect(tileFits(4000, 2000, 4094, 4094 * 2729, 30)).toBe(false);
+  });
+});
+
 describe('the window a tile is made from', () => {
   const source = { width: 40, height: 30 };
   const framings: Framing[] = [0, 90, 180, 270].flatMap((rotate) => [false, true].map((flipH) => ({ rotate: rotate as Framing['rotate'], flipH })));
@@ -156,5 +190,20 @@ describe('the window a tile is made from', () => {
     const edge = turnedWindow({ x: 0, y: 0, width: 100, height: 100 }, 20, framed);
     expect(edge.x).toBeGreaterThanOrEqual(0);
     expect(edge.y).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('clipWindow', () => {
+  const framed = { width: 1000, height: 600 };
+
+  it('clips the window the lens pass reads to the framed image', () => {
+    expect(clipWindow(Int32Array.from([-4, -4, 210, 160]), framed)).toEqual({ x: 0, y: 0, width: 210, height: 160 });
+    expect(clipWindow(Int32Array.from([890, 500, 1006, 606]), framed)).toEqual({ x: 890, y: 500, width: 110, height: 100 });
+    expect(clipWindow([100, 50, 300, 250], framed)).toEqual({ x: 100, y: 50, width: 200, height: 200 });
+  });
+
+  it('keeps at least one pixel inside the image', () => {
+    expect(clipWindow([1200, 700, 1300, 800], framed)).toEqual({ x: 999, y: 599, width: 1, height: 1 });
+    expect(clipWindow([-300, -200, -100, -50], framed)).toEqual({ x: 0, y: 0, width: 1, height: 1 });
   });
 });

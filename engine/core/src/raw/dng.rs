@@ -82,7 +82,7 @@ impl RawFormat for Dng {
                 }
             }
         }
-        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log })
+        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log, lens: prep.lens })
     }
 
     fn describe(_data: &[u8], prep: &RawPlane<DngRenderParams>, look: &OpeningLook) -> Result<RawDescription, String> {
@@ -111,6 +111,7 @@ impl RawFormat for Dng {
             },
             finished_bands: Self::FINISHED_BANDS,
             monochrome: None,
+            lens: prep.lens.clone(),
         })
     }
 

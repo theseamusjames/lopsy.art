@@ -1327,12 +1327,14 @@ On the final tree (86ca279f4) and the engine built from it:
   measured data use Sony's partial matrix.
 - **DNG**: JPEG XL tiles; a 48-megapixel ProRAW (untested);
   `ProfileGainTableMap` in the baked decode.
-- **Lens corrections a DNG carries** (`OpcodeList3`). A Leica Q2's
-  file holds a `WarpRectilinear` for each colour plane, and without it
-  the picture is wider than the camera's with dark rounded corners
-  (the lens's image circle). The same step would serve Sony's and
-  Fujifilm's lens data. `OpcodeList1`'s bad-pixel repair is not applied
-  either. The M Monochroms (no colour filter) are untested.
+- **Lens corrections a DNG carries** are applied since the lens stage
+  was built (`engine/src/develop/mod.rs`, "Lens"): `WarpRectilinear`,
+  `FixVignetteRadial` and `GainMap`. The same stage would serve Sony's
+  and Fujifilm's lens data, whose layouts are not established yet
+  (`docs/photonamous-spec.md`, "Not built"). `OpcodeList1`'s bad-pixel
+  repair is still not applied; on the three files examined that carry
+  it, it marks no pixel. The M Monochroms (no colour filter) are
+  untested.
 - **A picture wider or taller than the GPU's largest texture** (8368
   pixels on the Q2, where SwiftShader and some integrated GPUs stop at
   8192) opens at the largest size the GPU can edit (decision 75): it is

@@ -213,6 +213,12 @@ export interface Recipe {
   };
   /** Noise reduction: luminance 0..150, colour and `detail` 0..100; `detail` keeps texture (default 50). */
   readonly noise: { readonly luminance: number; readonly color: number; readonly detail: number };
+  /**
+   * Lens corrections. `profile` uses the corrections the file itself carries
+   * (a DNG's opcode lists) when it has them; Distortion, Vignetting and Color
+   * fringes are manual, −100..100, and work on any photo.
+   */
+  readonly lens: { readonly profile: boolean; readonly distortion: number; readonly vignetting: number; readonly fringes: number };
   /** One curve per channel; the identity is [{0,0},{1,1}]. */
   readonly curves: Readonly<Record<CurveChannel, readonly CurvePoint[]>>;
   readonly colorByHue: Readonly<Record<HueBand, HueAdjustment>>;
@@ -324,6 +330,10 @@ export const RECIPE_RANGES: Readonly<Record<string, RecipeRange>> = {
   'noise.color': { min: 0, max: 100, step: 1 },
   // Past about 133 the filter's range would be negative.
   'noise.detail': { min: 0, max: 100, step: 1 },
+  // ±100 is the strongest manual correction each way.
+  'lens.distortion': { min: -100, max: 100, step: 1 },
+  'lens.vignetting': { min: -100, max: 100, step: 1 },
+  'lens.fringes': { min: -100, max: 100, step: 1 },
   // Areas: keyed with `*` for the area ID; `rangeForPath` maps a real path here.
   // A share of the mask.
   'areas.*.amount': { min: 0, max: 100, step: 1 },
@@ -438,6 +448,8 @@ export const DEFAULT_RECIPE: Recipe = {
   // No sharpening by default, RAW included: the owner's choice (spec 5.4).
   sharpness: { amount: 0, radius: 1, edges: 0 },
   noise: { luminance: 0, color: 0, detail: 50 },
+  // The file's own corrections are used when it carries them.
+  lens: { profile: true, distortion: 0, vignetting: 0, fringes: 0 },
   curves: { luminance: IDENTITY_CURVE, red: IDENTITY_CURVE, green: IDENTITY_CURVE, blue: IDENTITY_CURVE },
   colorByHue: {
     red: NEUTRAL_HUE,
@@ -488,6 +500,10 @@ export function recipeToPaths(recipe: Recipe): Record<string, RecipeLeaf> {
   for (const [key, value] of Object.entries(recipe.localContrast)) out[`localContrast.${key}`] = value;
   for (const [key, value] of Object.entries(recipe.sharpness)) out[`sharpness.${key}`] = value;
   for (const [key, value] of Object.entries(recipe.noise)) out[`noise.${key}`] = value;
+  out['lens.profile'] = recipe.lens.profile;
+  out['lens.distortion'] = recipe.lens.distortion;
+  out['lens.vignetting'] = recipe.lens.vignetting;
+  out['lens.fringes'] = recipe.lens.fringes;
   for (const channel of CURVE_CHANNELS) out[`curves.${channel}`] = recipe.curves[channel];
   for (const band of HUE_BANDS) {
     const h = recipe.colorByHue[band];
@@ -809,6 +825,12 @@ export function recipeFromPaths(paths: Readonly<Record<string, unknown>>): Recip
       color: num('noise.color', d.noise.color),
       detail: num('noise.detail', d.noise.detail),
     },
+    lens: {
+      profile: typeof paths['lens.profile'] === 'boolean' ? paths['lens.profile'] : d.lens.profile,
+      distortion: num('lens.distortion', d.lens.distortion),
+      vignetting: num('lens.vignetting', d.lens.vignetting),
+      fringes: num('lens.fringes', d.lens.fringes),
+    },
     curves: {
       luminance: curveFrom(paths['curves.luminance']),
       red: curveFrom(paths['curves.red']),
@@ -837,7 +859,7 @@ export function recipeFromPaths(paths: Readonly<Record<string, unknown>>): Recip
   };
 }
 
-const LATER_GROUPS = ['curves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.'];
+const LATER_GROUPS = ['curves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'lens.'];
 const LATER_PATHS: ReadonlySet<string> = new Set([
   'framing.angle',
   'framing.flipV',
@@ -891,6 +913,7 @@ export type RecipeGroupId =
   | 'colorGrading'
   | 'localContrast'
   | 'detail'
+  | 'lens'
   | 'framing'
   | 'finish'
   | 'areas';
@@ -913,6 +936,7 @@ export const RECIPE_GROUPS: readonly RecipeGroup[] = [
   { id: 'colorGrading', label: 'Color grading', prefixes: ['colorGrading.'] },
   { id: 'localContrast', label: 'Local contrast', prefixes: ['localContrast.'] },
   { id: 'detail', label: 'Detail', prefixes: ['sharpness.', 'noise.'] },
+  { id: 'lens', label: 'Lens', prefixes: ['lens.'] },
   { id: 'framing', label: 'Framing', prefixes: ['framing.'] },
   { id: 'finish', label: 'Finish', prefixes: ['finish.'] },
   // The UI calls areas masks; the id stays, as saved presets name it.

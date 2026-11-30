@@ -136,9 +136,20 @@ const MARGIN = 0.03;
 // matrices for three of those bodies, and the parsers' hardening that
 // followed review. They add no exports: the RAW interface takes them, so
 // the glue stays inside its margin and keeps its budget.
+//
+// Both were re-based for Photonamous' lens corrections, to what a local
+// release build measures with them in (wasm 5,500,609 B raw, 2,255,746 B
+// gzip; glue 313,018 B raw, 40,785 B gzip; +3.09 % and +2.90 %, +2.23 %
+// and +3.12 % over the old budgets): the lens model and its CPU reference
+// (lopsy_core::lens), a DNG's lens opcodes with their gain maps, the lens
+// pass's shader in both translations, and three exports
+// (compositeLayerTransformLens, lensSourceWindow, lensWindowBound) had
+// taken the wasm to +2.74 % raw and the glue to +2.35 % gzip; the export's
+// photo pass (output sharpening and the watermark), which merged beside
+// them and kept the old budget, took both past the margin.
 const BUDGET = {
-  'lopsy_wasm_bg.wasm': { raw: 5_335_626, gzip: 2_192_272 },
-  'lopsy_wasm.js': { raw: 306_199, gzip: 39_552 },
+  'lopsy_wasm_bg.wasm': { raw: 5_500_609, gzip: 2_255_746 },
+  'lopsy_wasm.js': { raw: 313_018, gzip: 40_785 },
 };
 
 function format(bytes) {

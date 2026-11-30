@@ -58,6 +58,11 @@ required-features = ["native"]
 name = "export_photo"
 required-features = ["native"]
 
+# The lens pass against its CPU reference, and tiles of it against the whole, on a real GPU; see the file's header.
+[[test]]
+name = "lens"
+required-features = ["native"]
+
 [build-dependencies]
 lopsy-shaderc = { path = "shaderc" }
 
