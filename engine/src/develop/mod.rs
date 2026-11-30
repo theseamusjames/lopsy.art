@@ -174,8 +174,12 @@
 //! plane at the destination radius and a gain at the sensor radius, 64
 //! samples each, linear between them (`lens::LensCurves`). A pixel whose
 //! source is outside F, or behind the homography's horizon, is
-//! transparent. The read does not prefilter, so where perspective reduces
-//! the picture fine detail can alias. The map's gains come beside the settings and go up as a small
+//! transparent. Where a projective `toSource` reduces the picture, the
+//! pixel is prefiltered: the mean of that whole read, curves included, at
+//! three positions along each reduced axis, spread with the reduction from
+//! 0 (`lens::prefilter_steps`), premultiplied by alpha so the corrected
+//! picture's edge is antialiased; an affine `toSource` takes one position,
+//! as before. The map's gains come beside the settings and go up as a small
 //! half-float texture for the call, freed after it. The frame keeps its
 //! size: the file's warp is applied as the file gives it and manual
 //! Distortion is scaled to keep the frame filled. Crop rectangles and the

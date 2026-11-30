@@ -158,7 +158,7 @@ gpu/shaders/
     frame.wgsl            # The export frame, over the canvas or round an export's read (not a stage)
     export_photo.wgsl     # An export's photo: output sharpening, then a watermark, before the frame (not a stage)
     lens.wgsl             # Lens: the photo's layer resampled through straighten, perspective and the lens model,
-                          # fall-off and gain map as a gain (not a stage)
+                          # fall-off and gain map as a gain, prefiltered where perspective reduces (not a stage)
     noise_reduce.wgsl, local_contrast.wgsl, detail_sharpen.wgsl, blur_axis.wgsl
     luminance_stats.wgsl  # What the linear local contrast and haze blur: log-luminance moments, the veil
     local_contrast_log.wgsl # Large and small details on rendered linear data (working space on)

@@ -3,9 +3,11 @@
 // at its own place for the fringes, straighten and perspective in
 // u_toSource) with the fall-off, the file's gain map (lens shading) and its
 // radial curves as a gain (a file's tables of radius knots: a scale per
-// plane and a gain, each sampled evenly in radius). lopsy_core::lens is the
-// CPU reference (lens_reference, lens_pixel); every helper below is one of
-// its functions, with the same order of operations. Change the two
+// plane and a gain, each sampled evenly in radius); where a projective
+// u_toSource reduces the picture, each pixel is the mean of that at a few
+// positions (the prefilter). lopsy_core::lens is the CPU reference
+// (lens_reference, lens_pixel); every helper below is one of its
+// functions, with the same order of operations. Change the two
 // together.
 //
 // Positions are the whole picture's: the destination pixel is this
@@ -239,10 +241,86 @@ fn gained(v: f32, afterR2: f32, sensor: vec2<f32>, mapGain: f32) -> f32 {
     return v * g;
 }
 
+// lens::SPREAD_MIN, SPREAD_MAX, SPREAD_GAIN and THIRD (1/3 as f32).
+const SPREAD_MIN: f32 = 0.00390625;
+const SPREAD_MAX: f32 = 1.25;
+const SPREAD_GAIN: f32 = 1.2;
+const THIRD: f32 = 0.33333334;
+
+// lens::prefilter_step: the step between an axis's three positions, from
+// the source pixels one destination pixel moves along it; 0 for one.
+fn prefilterStep(j: vec2<f32>) -> f32 {
+    let e = lengthSquared(j) - 1.0;
+    if (!(e > 0.0)) {
+        return 0.0;
+    }
+    let s = SPREAD_GAIN * sqrt(e);
+    if (!(s >= SPREAD_MIN)) {
+        return 0.0;
+    }
+    return min(s, SPREAD_MAX) * THIRD;
+}
+
+// lens::prefilter_steps: along x and y at `p`, from the Jacobian of
+// u_toSource there; (0, 0) for an affine u_toSource and behind the horizon.
+fn prefilterSteps(p: vec2<f32>) -> vec2<f32> {
+    let m = params.u_toSource;
+    if (m[0].z == 0.0 && m[1].z == 0.0) {
+        return vec2<f32>(0.0);
+    }
+    let hz = m[0].z * p.x + m[1].z * p.y + m[2].z;
+    if (!(hz > 0.0)) {
+        return vec2<f32>(0.0);
+    }
+    let hx = m[0].x * p.x + m[1].x * p.y + m[2].x;
+    let hy = m[0].y * p.x + m[1].y * p.y + m[2].y;
+    let pf = vec2<f32>(hx / hz, hy / hz);
+    let jx = vec2<f32>((m[0].x - pf.x * m[0].z) / hz, (m[0].y - pf.y * m[0].z) / hz);
+    let jy = vec2<f32>((m[1].x - pf.x * m[1].z) / hz, (m[1].y - pf.y * m[1].z) / hz);
+    return vec2<f32>(prefilterStep(jx), prefilterStep(jy));
+}
+
+// lens::lens_pixel: one position at the pixel's centre when there is no
+// step (an affine u_toSource always), else the mean of a grid of three
+// positions along each axis with a step (one along one without), each the
+// whole pass of lensPoint, premultiplied by alpha (a position outside the
+// frame or behind the horizon has alpha 0).
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let p = floor(position.xy) + 0.5 + vec2<f32>(params.u_layerOrigin);
+    // An affine u_toSource takes its one position before any of the
+    // prefilter's arithmetic: kept apart like this the compiler makes the
+    // code it made before the prefilter (bit for bit on the GPU the tests
+    // were written on; sharing the homography's terms with prefilterSteps
+    // let it fuse them differently).
+    if (params.u_toSource[0].z == 0.0 && params.u_toSource[1].z == 0.0) {
+        return lensPoint(p);
+    }
+    let step = prefilterSteps(p);
+    if (step.x == 0.0 && step.y == 0.0) {
+        return lensPoint(p);
+    }
+    let nx = select(1, 3, step.x > 0.0);
+    let ny = select(1, 3, step.y > 0.0);
+    var sum = vec3<f32>(0.0);
+    var alpha = 0.0;
+    for (var j: i32 = 0; j < ny; j++) {
+        let y = p.y + f32(j - (ny - 1) / 2) * step.y;
+        for (var i: i32 = 0; i < nx; i++) {
+            let x = p.x + f32(i - (nx - 1) / 2) * step.x;
+            let v = lensPoint(vec2<f32>(x, y));
+            sum = vec3<f32>(sum.x + v.r * v.a, sum.y + v.g * v.a, sum.z + v.b * v.a);
+            alpha = alpha + v.a;
+        }
+    }
+    if (!(alpha > 0.0)) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(sum.x / alpha, sum.y / alpha, sum.z / alpha, alpha / f32(nx * ny));
+}
 
+// lens::lens_point_observed: the pass at one destination position `p`.
+fn lensPoint(p: vec2<f32>) -> vec4<f32> {
     // lens::apply_homography: each row summed left to right, then divided;
     // nothing behind the horizon.
     let m = params.u_toSource;

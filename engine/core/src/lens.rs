@@ -96,8 +96,9 @@
 //! Without file data the host puts the lens centre at the oriented frame's
 //! centre and the radius at its half-diagonal.
 //!
-//! **The pass, per destination pixel** ([`lens_pixel`]), in f32 and in
-//! this order, which the shader repeats helper for helper:
+//! **The pass, per destination position** (at a pixel's centre, or at
+//! each of the prefilter's positions below), in f32 and in this order,
+//! which the shader repeats helper for helper:
 //! `p` the pixel's centre; `pf = toSource · p` ([`apply_homography`]); a
 //! pixel behind the horizon (`w ≤ 0`) or whose `pf` is outside
 //! `[0, W] × [0, H]` (the framed image) is transparent black, as Straighten
@@ -126,11 +127,26 @@
 //! nearest 2 × 2 texels' range so it never rings past real values. Taps
 //! outside the texture clamp to its edge. With no geometry and `toSource`
 //! the identity, the weights are exactly (0, 1, 0, 0): the texel itself,
-//! times the gain. The read does not prefilter: where perspective reduces
-//! the picture (to about 0.45× near the corrected picture's edge at the
-//! strongest tilt and shortest focal length), detail finer than the
-//! destination's pixels comes back as a coarser false pattern instead of
-//! fading.
+//! times the gain.
+//!
+//! **The prefilter.** Where a projective `toSource` reduces the picture
+//! (to about 0.45× near the corrected picture's edge at the strongest
+//! tilt and shortest focal length, 0.8–0.9× at a moderate one), one read
+//! per pixel would let detail finer than the destination's pixels come
+//! back as a coarser false pattern. There a pixel is the mean of the whole
+//! single-position pass at a grid of destination positions
+//! ([`prefilter_steps`]): along each destination axis, from the Jacobian
+//! of `toSource` at the pixel, `r` source pixels a destination pixel, three
+//! positions over a spread `min(1.25, 1.2·√(r² − 1))` pixels where
+//! `r > 1`, one where it is not, averaged premultiplied by alpha so the
+//! picture's edge is antialiased, not darkened. The spread starts at 0
+//! where the reduction does, so no line across the picture marks where it
+//! begins. Box and kernel together hold back aliasing about as well as a
+//! Catmull-Rom scaled to the reduced picture; frequencies just above the
+//! destination's Nyquist still partly alias (at 0.75×, lines at 0.4 to 0.44
+//! cycles a source pixel come back at about 0.4 of their strength, where a
+//! scaled Catmull-Rom leaves 0.3–0.4). An affine `toSource` (Straighten,
+//! nothing) takes one position, bit for bit the pass without it.
 //!
 //! **Tiles.** [`source_window`] says which framed pixels a destination
 //! rectangle reads, so a tile's window can be cut from the framed image,
@@ -922,7 +938,8 @@ pub fn sample_positions(pass: &LensPass, p: [f32; 2]) -> Option<SamplePositions>
     positions(pass, p, true)
 }
 
-/// One destination pixel whose centre is `p`, from the texture `src`
+/// One destination pixel whose centre is `p` (prefiltered where a
+/// projective `toSource` reduces the picture), from the texture `src`
 /// (`src_w × src_h` RGBA f32) whose texel (0, 0) is framed pixel
 /// `src_origin`, with the gain map's `gains` (empty without one).
 pub fn lens_pixel(src: &[f32], src_w: u32, src_h: u32, src_origin: [i32; 2], pass: &LensPass, gains: &[f32], p: [f32; 2]) -> [f32; 4] {
@@ -930,8 +947,109 @@ pub fn lens_pixel(src: &[f32], src_w: u32, src_h: u32, src_origin: [i32; 2], pas
     lens_pixel_observed(src, src_w, src_h, src_origin, pass, gains, p, &mut |_, _| {})
 }
 
+/// Below this spread a destination axis takes one position (destination
+/// pixels). There the three positions sit ±1/768 of a pixel from the
+/// centre, about that of a texel: for the worst content, a full-range
+/// (−1..1) one-pixel checker, whose Catmull-Rom curvature is 12 a texel²,
+/// their mean moves the value by under 7e-6, less than half a 16-bit step,
+/// so the count changes where nothing can see it. (Two positions between
+/// one and three would not help: their mean differs from three's by a
+/// second moment of `0.012·s²`, so the change from two to three would have
+/// to come almost as early.)
+pub const SPREAD_MIN: f32 = 1.0 / 256.0;
+/// The widest spread, destination pixels: three positions a third of it
+/// apart stay within the pixel's own square.
+pub const SPREAD_MAX: f32 = 1.25;
+/// The spread is `SPREAD_GAIN·√(r² − 1)`. With 1.2 the box and the
+/// Catmull-Rom read together hold back aliasing about as well as a
+/// Catmull-Rom scaled to the reduced picture (the proper reduction with
+/// this kernel) and pass about as much below the destination's Nyquist
+/// (`√(1 − 1/r²)`, the box that adds the reduction's width in quadrature,
+/// was too narrow: half the aliasing left at 0.6×).
+pub const SPREAD_GAIN: f32 = 1.2;
+/// A third, as f32 (the shader's literal is the same number).
+const THIRD: f32 = 1.0 / 3.0;
+
+/// The prefilter's step along one destination axis, from `j`, the source
+/// pixels one destination pixel moves along it (`r = |j|`): the spread
+/// `s = min(SPREAD_MAX, SPREAD_GAIN·√(r² − 1))`, 0 at no reduction and
+/// growing continuously from there, and the step between the axis's
+/// three positions, `s / 3`; 0 (one position) while `r ≤ 1` or
+/// `s < SPREAD_MIN` (and for a NaN).
+#[inline]
+pub fn prefilter_step(j: [f32; 2]) -> f32 {
+    let e = length_squared(j) - 1.0;
+    if !(e > 0.0) {
+        return 0.0;
+    }
+    let s = SPREAD_GAIN * e.sqrt();
+    if !(s >= SPREAD_MIN) {
+        return 0.0;
+    }
+    s.min(SPREAD_MAX) * THIRD
+}
+
+/// The prefilter's steps along the destination's x and y at `p`, from
+/// `toSource` alone: with `w = m6·x + m7·y + m8` and `pf` as
+/// [`apply_homography`] makes it, the Jacobian's columns
+/// `((m0, m3) − pf·m6) / w` and `((m1, m4) − pf·m7) / w`, each through
+/// [`prefilter_step`]. `[0, 0]` (one position, the pass as it was) for an
+/// affine `toSource` (`m6` and `m7` both 0) and behind the horizon.
+#[inline]
+pub fn prefilter_steps(m: &[f32; 9], p: [f32; 2]) -> [f32; 2] {
+    if m[6] == 0.0 && m[7] == 0.0 {
+        return [0.0; 2];
+    }
+    let hz = m[6] * p[0] + m[7] * p[1] + m[8];
+    if !(hz > 0.0) {
+        return [0.0; 2];
+    }
+    let hx = m[0] * p[0] + m[1] * p[1] + m[2];
+    let hy = m[3] * p[0] + m[4] * p[1] + m[5];
+    let pf = [hx / hz, hy / hz];
+    let jx = [(m[0] - pf[0] * m[6]) / hz, (m[3] - pf[1] * m[6]) / hz];
+    let jy = [(m[1] - pf[0] * m[7]) / hz, (m[4] - pf[1] * m[7]) / hz];
+    [prefilter_step(jx), prefilter_step(jy)]
+}
+
+/// One destination pixel: with no prefilter step ([`prefilter_steps`]),
+/// [`lens_point_observed`] at its centre and nothing else, exactly the
+/// pass's arithmetic before the prefilter. Otherwise the mean over a grid
+/// of positions, three along each axis that has a step (at `−step, 0,
+/// +step` from the centre, rows then columns), one along one that has
+/// not, each through the whole single-position pass, premultiplied by
+/// alpha: `rgb = Σ rgb·a / Σ a`, `a = Σ a / n` (a position outside the
+/// frame or behind the horizon gives `a = 0`), so the picture's edge is
+/// antialiased, not darkened; transparent when `Σ a` is not positive.
 #[allow(clippy::too_many_arguments)]
 fn lens_pixel_observed<F: FnMut(i32, i32)>(src: &[f32], src_w: u32, src_h: u32, origin: [i32; 2], pass: &LensPass, gains: &[f32], p: [f32; 2], taps: &mut F) -> [f32; 4] {
+    let step = prefilter_steps(&pass.to_source, p);
+    if step[0] == 0.0 && step[1] == 0.0 {
+        return lens_point_observed(src, src_w, src_h, origin, pass, gains, p, taps);
+    }
+    let n = step.map(|s| if s > 0.0 { 3i32 } else { 1 });
+    let (mut sum, mut alpha) = ([0.0f32; 3], 0.0f32);
+    for j in 0..n[1] {
+        let y = p[1] + (j - (n[1] - 1) / 2) as f32 * step[1];
+        for i in 0..n[0] {
+            let x = p[0] + (i - (n[0] - 1) / 2) as f32 * step[0];
+            let v = lens_point_observed(src, src_w, src_h, origin, pass, gains, [x, y], taps);
+            for k in 0..3 {
+                sum[k] += v[k] * v[3];
+            }
+            alpha += v[3];
+        }
+    }
+    if !(alpha > 0.0) {
+        return [0.0; 4];
+    }
+    [sum[0] / alpha, sum[1] / alpha, sum[2] / alpha, alpha / (n[0] * n[1]) as f32]
+}
+
+/// The pass at one destination position `p`, no prefilter: the positions,
+/// each plane's read and the gains.
+#[allow(clippy::too_many_arguments)]
+fn lens_point_observed<F: FnMut(i32, i32)>(src: &[f32], src_w: u32, src_h: u32, origin: [i32; 2], pass: &LensPass, gains: &[f32], p: [f32; 2], taps: &mut F) -> [f32; 4] {
     let Some(at) = positions(pass, p, true) else { return [0.0; 4] };
     let (ox, oy) = (origin[0] as f32, origin[1] as f32);
     let mut tap = |x: i32, y: i32| taps(x + origin[0], y + origin[1]);
@@ -1003,8 +1121,11 @@ fn lens_reference_observed<F: FnMut(i32, i32)>(src: &[f32], src_w: u32, src_h: u
 /// past the frame's corner), so the rectangle's inside reads nothing its
 /// boundary does not bound. A projective `toSource` keeps that: with
 /// `w > 0` over the rectangle it is a convex quadrilateral in F, its edges
-/// straight, its extremes at its corners. A rectangle that reaches the
-/// horizon (some of it `w ≤ 0`; the host never asks for one) may read
+/// straight, its extremes at its corners; and since the prefilter's
+/// positions ([`prefilter_steps`]) are off the pixels' centres, but inside
+/// their squares, a projective map's rectangle is sampled along its outer
+/// edges instead of its outer pixels' centres. A rectangle that reaches
+/// the horizon (some of it `w ≤ 0`; the host never asks for one) may read
 /// anywhere: its window is the whole frame.
 pub fn source_window(settings: &LensSettings, dst: [i32; 4]) -> Result<[i32; 4], String> {
     let pass = resolve(settings)?;
@@ -1016,15 +1137,31 @@ fn window_of(pass: &LensPass, dst: [i32; 4]) -> Result<[i32; 4], String> {
     if w <= 0 || h <= 0 {
         return Err(format!("a {w} × {h} rectangle is empty"));
     }
-    let steps = |n: i32| (0..n).step_by(8).chain(std::iter::once(n - 1));
     let mut points: Vec<[f32; 2]> = Vec::new();
-    for i in steps(w) {
-        points.push([(x + i) as f32 + 0.5, y as f32 + 0.5]);
-        points.push([(x + i) as f32 + 0.5, (y + h - 1) as f32 + 0.5]);
-    }
-    for j in steps(h) {
-        points.push([x as f32 + 0.5, (y + j) as f32 + 0.5]);
-        points.push([(x + w - 1) as f32 + 0.5, (y + j) as f32 + 0.5]);
+    if pass.to_source[6] == 0.0 && pass.to_source[7] == 0.0 {
+        // Affine: one position a pixel, its centre.
+        let steps = |n: i32| (0..n).step_by(8).chain(std::iter::once(n - 1));
+        for i in steps(w) {
+            points.push([(x + i) as f32 + 0.5, y as f32 + 0.5]);
+            points.push([(x + i) as f32 + 0.5, (y + h - 1) as f32 + 0.5]);
+        }
+        for j in steps(h) {
+            points.push([x as f32 + 0.5, (y + j) as f32 + 0.5]);
+            points.push([(x + w - 1) as f32 + 0.5, (y + j) as f32 + 0.5]);
+        }
+    } else {
+        // Projective: the prefilter's positions lie within SPREAD_MAX / 3
+        // of a pixel's centre, so inside the pixels' own squares: the
+        // rectangle's outer edges bound them.
+        let steps = |n: i32| (0..=n).step_by(8).chain(std::iter::once(n));
+        for i in steps(w) {
+            points.push([(x + i) as f32, y as f32]);
+            points.push([(x + i) as f32, (y + h) as f32]);
+        }
+        for j in steps(h) {
+            points.push([x as f32, (y + j) as f32]);
+            points.push([(x + w) as f32, (y + j) as f32]);
+        }
     }
     let [sw, sh] = pass.source_size;
     let (mut lo, mut hi) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
@@ -1425,6 +1562,9 @@ mod tests {
             ("curves: warp, fringes and gain, straightened", with_curves(&turned, test_curves(true, true, true)), vec![]),
             ("curves with the file's warp and the sliders", with_curves(&fringes, test_curves(true, true, true)), vec![]),
             ("gain curve alone", with_curves(&base, test_curves(false, false, true)), vec![]),
+            ("strong perspective with curves", with_perspective(&with_curves(&base, test_curves(true, true, true)), [0.4, 0.4], F_SHORT, 0.0), vec![]),
+            ("perspective, curves, the file's warp and the sliders, turned", with_perspective(&with_curves(&fringes, test_curves(true, true, true)), [-0.3, 0.4], F_LONG, 5.0), vec![]),
+            ("perspective, gain curve alone, encoded", with_perspective(&LensSettings { encoded: true, ..with_curves(&base, test_curves(false, false, true)) }, [0.0, -0.4], F_SHORT, -2.0), vec![]),
             ("perspective, vertical", with_perspective(&base, [0.0, 0.4], F_SHORT, 0.0), vec![]),
             ("perspective, horizontal, long", with_perspective(&base, [-0.4, 0.0], F_LONG, 0.0), vec![]),
             ("strong perspective, short", with_perspective(&base, [0.4, 0.4], F_SHORT, 0.0), vec![]),
@@ -1786,6 +1926,8 @@ mod tests {
             ("across, long, turned −14°", with_perspective(&base, [-0.4, 0.15], F_LONG, -14.0)),
             ("both, short, turned 5°, warp and fringes", with_perspective(&warped, [0.4, 0.4], F_SHORT, 5.0)),
             ("no perspective, turned 5°, warp", LensSettings { to_source: perspective_to_source(640.0, 427.0, [0.0, 0.0], 1.0, 5.0), ..warped.clone() }),
+            ("both, short, turned −4°, curves", with_perspective(&with_curves(&base, test_curves(true, true, true)), [-0.4, 0.4], F_SHORT, -4.0)),
+            ("no perspective, turned 3°, curves and the warp", LensSettings { to_source: perspective_to_source(640.0, 427.0, [0.0, 0.0], 1.0, 3.0), ..with_curves(&warped, test_curves(true, true, true)) }),
         ];
         let mut tightest = f64::INFINITY;
         let mut failures = Vec::new();
@@ -1882,6 +2024,164 @@ mod tests {
         assert!(resolve(&LensSettings { to_source: [1.0, 2.0, 0.0, 0.5, 1.0, 0.0, 0.001, 0.002, 1.0], ..base.clone() }).unwrap_err().contains("invertible"));
         // w = 0 at the origin.
         assert!(resolve(&LensSettings { to_source: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.01, 0.0, 0.0], ..base.clone() }).unwrap_err().contains("toSource"));
+    }
+
+    /// With an affine `toSource` (nothing, Straighten up to ±45°, any lens
+    /// correction, radial curves included) the pass is what it was before
+    /// the prefilter: every
+    /// pixel is the single-position pass at its centre, bit for bit, with
+    /// no step and no averaging.
+    #[test]
+    fn an_affine_map_takes_one_position_bit_for_bit() {
+        let (w, h) = (64u32, 48u32);
+        let src = picture(w, h);
+        let mut cases = window_cases().into_iter().filter(|(_, s, _)| s.to_source[6] == 0.0 && s.to_source[7] == 0.0).collect::<Vec<_>>();
+        assert!(cases.len() >= 15, "the lens cases, curves included, are affine");
+        let base = settings_for(64.0, 48.0, [30.0, 25.0], 40.0, 0.0);
+        let fringes = LensSettings { fringes: 100.0, warp: Some(barrel()), vignetting: -50.0, ..base.clone() };
+        for angle in [45.0, -45.0, 30.0, -13.0, 0.25] {
+            let turn = perspective_to_source(64.0, 48.0, [0.0, 0.0], 1.0, angle);
+            cases.push(("turned", LensSettings { to_source: turn, ..base.clone() }, vec![]));
+            cases.push(("turned, fringes", LensSettings { to_source: turn, ..fringes.clone() }, vec![]));
+            cases.push(("turned, encoded gain map", with_map(&LensSettings { to_source: turn, encoded: true, ..fringes.clone() }, &test_gain_map(true)), test_gain_map(true).gains));
+            cases.push(("turned, curves", with_curves(&LensSettings { to_source: turn, ..base.clone() }, test_curves(true, true, true)), vec![]));
+            cases.push(("turned, curves with the file's warp and the sliders", with_curves(&LensSettings { to_source: turn, ..fringes.clone() }, test_curves(true, true, true)), vec![]));
+            cases.push(("turned, encoded gain curve", with_curves(&LensSettings { to_source: turn, encoded: true, ..base.clone() }, test_curves(false, false, true)), vec![]));
+        }
+        for (name, s, gains) in cases {
+            let pass = resolve(&s).unwrap();
+            for y in -8..56 {
+                for x in -8..72 {
+                    let p = [x as f32 + 0.5, y as f32 + 0.5];
+                    assert_eq!(prefilter_steps(&pass.to_source, p), [0.0; 2], "{name}");
+                    let whole = lens_pixel(&src, w, h, [0, 0], &pass, &gains, p);
+                    let point = lens_point_observed(&src, w, h, [0, 0], &pass, &gains, p, &mut |_, _| {});
+                    assert_bits(&whole, &point, &format!("{name} at {p:?}"));
+                }
+            }
+        }
+    }
+
+    /// The prefilter's steps: none on the side perspective magnifies, three
+    /// positions along an axis it reduces, the spread
+    /// `SPREAD_GAIN·√(r² − 1)` up to its cap; and where the count changes (`SPREAD_MIN`), the three
+    /// positions' mean on the worst content, a full-range (−1..1)
+    /// one-pixel checker, is within half a 16-bit step of the one.
+    #[test]
+    fn the_prefilter_steps_follow_the_reduction_and_start_unseen() {
+        // A pure reduction by 1 / r across, made projective by a third row
+        // too small to move w.
+        let across = |r: f32| [r, 0.0, 0.37, 0.0, 1.0, 0.0, 0.0, 1e-20, 1.0];
+        assert_eq!(prefilter_steps(&across(1.0), [10.5, 1.5]), [0.0, 0.0]);
+        assert_eq!(prefilter_steps(&across(0.7), [10.5, 1.5]), [0.0, 0.0]);
+        for r in [1.01f32, 1.25, 1.5, 3.0] {
+            let s = (SPREAD_GAIN * (r * r - 1.0).sqrt()).min(SPREAD_MAX);
+            let got = prefilter_steps(&across(r), [10.5, 1.5]);
+            assert!((got[0] - s / 3.0).abs() < 1e-6 && got[1] == 0.0, "r {r}: {got:?}");
+        }
+        let (w, h) = (64u32, 4u32);
+        let src: Vec<f32> = (0..w * h).flat_map(|i| { let v = if i % 2 == 0 { 1.0 } else { -1.0 }; [v, v, v, 1.0] }).collect();
+        let pass = resolve(&LensSettings { to_source: [1.0, 0.0, 0.37, 0.0, 1.0, 0.0, 0.0, 1e-20, 1.0], ..plain(64.0, 4.0) }).unwrap();
+        let step = SPREAD_MIN / 3.0;
+        let mut worst = 0.0f32;
+        for i in 0..200 {
+            let p = [10.0 + i as f32 * 0.137, 1.5];
+            let one = lens_point_observed(&src, w, h, [0, 0], &pass, &[], p, &mut |_, _| {})[0];
+            let three = (-1..=1).map(|k| lens_point_observed(&src, w, h, [0, 0], &pass, &[], [p[0] + k as f32 * step, p[1]], &mut |_, _| {})[0]).sum::<f32>() / 3.0;
+            worst = worst.max((one - three).abs());
+        }
+        eprintln!("at SPREAD_MIN the three positions move a ±1 checker by {worst:.2e} at most");
+        assert!(worst < 0.5 / 65535.0, "{worst}");
+    }
+
+    /// Where the frame's edge crosses a reduced pixel, the pixel holds part
+    /// of the picture: its alpha is the share of its positions inside, and
+    /// its colour is the inside's, not darkened by the transparent outside.
+    #[test]
+    fn a_reduced_pixel_on_the_frames_edge_is_antialiased_not_darkened() {
+        let (w, h) = (64u32, 48u32);
+        let colour = [0.7f32, 0.25, 1.4];
+        let src: Vec<f32> = (0..w * h).flat_map(|_| [colour[0], colour[1], colour[2], 1.0]).collect();
+        // A reduction by 1 / 1.6 across: x = 39.6875 in T reads the frame's
+        // right edge.
+        let pass = resolve(&LensSettings { to_source: [1.6, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 1e-20, 1.0], ..plain(64.0, 48.0) }).unwrap();
+        let row: Vec<[f32; 4]> = (36..44).map(|x| lens_pixel(&src, w, h, [0, 0], &pass, &[], [x as f32 + 0.5, 20.5])).collect();
+        let alphas: Vec<f32> = row.iter().map(|v| v[3]).collect();
+        eprintln!("alpha across the edge: {alphas:?}");
+        assert!(alphas.windows(2).all(|a| a[0] >= a[1]), "alpha falls across the edge: {alphas:?}");
+        assert_eq!(alphas[0], 1.0);
+        assert_eq!(*alphas.last().unwrap(), 0.0);
+        let edge: Vec<&[f32; 4]> = row.iter().filter(|v| v[3] > 0.0 && v[3] < 1.0).collect();
+        assert!(!edge.is_empty(), "a pixel holds part of the picture");
+        for v in &edge {
+            assert!((0.3..=0.7).contains(&v[3]), "{v:?}");
+            for k in 0..3 {
+                assert!((v[k] - colour[k]).abs() < 1e-6, "the inside's colour: {v:?}");
+            }
+        }
+    }
+
+    /// The prefilter against aliasing. Vertical lines
+    /// `0.5 + 0.25·cos(2π f0 i)` through a reduction to `s` across (a map
+    /// made projective by a third row too small to move `w`, so only the
+    /// local scale acts). "alias" is the RMS of what the destination shows
+    /// that is not the pattern at its own frequency, over the pattern's
+    /// RMS (0 for an ideal prefilter, 1 for a point sample; for
+    /// `f0 / s > 0.5` all of it); "passes" how much of the pattern comes
+    /// through where it can. At scale 1 nothing changes: the values are the
+    /// single-position read's, bit for bit.
+    #[test]
+    fn the_prefilter_holds_back_aliasing_under_reduction() {
+        let (sw, sh) = (4096u32, 4u32);
+        let mut table = std::collections::HashMap::new();
+        for f0 in [0.5f64, 0.44, 0.4, 0.35, 0.28, 0.2] {
+            let src: Vec<f32> = (0..sw * sh)
+                .flat_map(|i| {
+                    let v = (0.5 + 0.25 * (std::f64::consts::TAU * f0 * f64::from(i % sw)).cos()) as f32;
+                    [v, v, v, 1.0]
+                })
+                .collect();
+            let mut line = format!("f0 {f0:.2}:");
+            for s in [1.0f64, 0.9, 0.75, 0.6, 0.45] {
+                let to_source = [1.0 / s, 0.0, 0.37, 0.0, 1.0, 0.0, 0.0, 1e-20, 1.0];
+                let pass = resolve(&LensSettings { to_source, ..plain(f64::from(sw), f64::from(sh)) }).unwrap();
+                let n = ((f64::from(sw) - 40.0) * s) as i32 - 20;
+                let out = lens_reference(&src, sw, sh, [0, 0], &pass, &[], [10, 1, n, 1]);
+                if s == 1.0 {
+                    for (d, v) in out.chunks(4).enumerate() {
+                        let p = [(10 + d) as f32 + 0.5, 1.5];
+                        assert_bits(v, &lens_point_observed(&src, sw, sh, [0, 0], &pass, &[], p, &mut |_, _| {}), "scale 1");
+                    }
+                }
+                let v: Vec<f64> = out.chunks(4).map(|p| f64::from(p[0])).collect();
+                let mean = v.iter().sum::<f64>() / v.len() as f64;
+                let var = v.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / v.len() as f64;
+                let fd = f0 / s;
+                let (passes, alias_var) = if fd < 0.5 - 1e-6 {
+                    let (mut a, mut b) = (0.0, 0.0);
+                    for (d, x) in v.iter().enumerate() {
+                        let t = std::f64::consts::TAU * fd * (10.0 + d as f64);
+                        a += (x - mean) * t.cos();
+                        b += (x - mean) * t.sin();
+                    }
+                    let amp = 2.0 * a.hypot(b) / v.len() as f64;
+                    (amp / 0.25, (var - amp * amp / 2.0).max(0.0))
+                } else {
+                    (0.0, var)
+                };
+                let alias = alias_var.sqrt() / (0.25 / 2f64.sqrt());
+                table.insert(((f0 * 100.0) as i32, (s * 100.0) as i32), alias);
+                line += &format!("  {s:.2}×: passes {passes:.2}, alias {alias:.3};");
+            }
+            eprintln!("{line}");
+        }
+        // Without the prefilter every one of these was 0.64 to 0.99.
+        for f0 in [50, 44, 40] {
+            assert!(table[&(f0, 60)] < 0.25, "f0 0.{f0} at 0.6×: {}", table[&(f0, 60)]);
+        }
+        for f0 in [50, 44, 40, 35, 28] {
+            assert!(table[&(f0, 45)] < 0.35, "f0 0.{f0} at 0.45×: {}", table[&(f0, 45)]);
+        }
     }
 
     /// The bilinear read against the same done in f64 from the map's own
@@ -2018,4 +2318,5 @@ mod tests {
             }
         }
     }
+
 }
