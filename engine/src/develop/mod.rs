@@ -22,7 +22,7 @@
 //!
 //! | # | Stage | Space (working space on) | Pass | Shader (`gpu/shaders/`) | CPU reference (`lopsy_core::`) |
 //! |---|---|---|---|---|---|
-//! | 1L | Lens: the photo's layer resampled before the layers are composited — the file's or the manual distortion, each colour plane at its own place (fringes), fall-off and the file's lens shading (gain map) as a gain; Straighten joins the same resample. Not a compositor stage: a layer operation, as straighten is | camera RGB (RAW) or the photo's encoding | `document::layer_transform_gpu` (`TransformParams::Lens`) | `develop/lens.wgsl` | `lens::lens_reference` |
+//! | 1L | Lens: the photo's layer resampled before the layers are composited — the file's or the manual distortion, each colour plane at its own place (fringes), fall-off and the file's lens shading (gain map) as a gain, the file's model a DNG's polynomials or a RAF's radial curves; Straighten joins the same resample. Not a compositor stage: a layer operation, as straighten is | camera RGB (RAW) or the photo's encoding | `document::layer_transform_gpu` (`TransformParams::Lens`) | `develop/lens.wgsl` | `lens::lens_reference` |
 //! | 1 | Layers composited | camera RGB (RAW) or the photo's encoding | `document::compositor` | `blend.wgsl` | — |
 //! | 1m | Composed masks built, only while an area is composed (kind 2): each one's brushes rastered into an atlas (kept while runs raster, deleted after the first that does not), then its components combined into its channel of a mask texture, ranges measured on this stage's composite through the reference decode (a RAW photo's as-shot matrix and baseline exposure, or the input decode). Kept until its mask, the document's size or region changes; one with a range also until anything stage 1 or the reference decode is made of changes (the layers, their pixels and masks, the background), and is built on every run while a stroke, float, preview, mask edit, adjusted group or layer effect is in use | reads stage 1 | [`masks`], [`strokes`] | `develop/stroke_segments.wgsl`, `develop/solid.wgsl`, then `develop/area_mask_build.wgsl` | `mask::Mask::value`, `mask::strokes::fold` |
 //! | 2 | RAW develop (a RAF or a DNG). Working space off: white balance, camera matrix, exposure, saturation, highlight desaturation, base curve, sRGB. On: white balance, camera matrix to Rec. 2020, exposure, nothing else. A DNG's matrix comes from its own calibration and is recomputed on the CPU for each white balance (`dng::camera_color`) | camera RGB → scene | this module | `develop/raw_develop.wgsl` | `raf::develop::develop_reference`, `raf::develop::scene_reference` |
@@ -163,7 +163,10 @@
 //! it, times the gain: the file's radial fall-off, Vignetting, and the
 //! file's gain map (lens shading, a grid of colour gains read bilinearly
 //! where the plane is on the sensor, or at the corrected position when
-//! the file applies it after its warp). The map's gains come beside the
+//! the file applies it after its warp). A file whose lens data is tables
+//! of radius knots (a RAF's) gives radial curves instead of polynomials: a
+//! scale per plane at the destination radius and a gain at the sensor
+//! radius, 64 samples each, linear between them (`lens::LensCurves`). The map's gains come beside the
 //! settings and go up as a small half-float texture for the call, freed
 //! after it. The frame keeps its size: the file's warp is applied
 //! as the file gives it and manual Distortion is scaled to keep the frame

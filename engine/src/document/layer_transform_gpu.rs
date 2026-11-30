@@ -162,6 +162,11 @@ fn lens_params(pass: &lopsy_core::lens::LensPass, source_origin: [i32; 2], t: &T
         grid_size: pass.gain_map.map_or([1, 1], |m| [m.size[0] as i32, m.size[1] as i32]),
         to_grid_x: [grid[0], grid[1], grid[2]],
         to_grid_y: [grid[3], grid[4], grid[5]],
+        // Without curves the shader does not read the table.
+        curve: Vec4Array(pass.curve.as_ref().map_or([[1.0; 4]; lopsy_core::lens::CURVE_SAMPLES], |c| c.table)),
+        curve_inv_step: pass.curve.as_ref().map_or(0.0, |c| c.inv_step),
+        curve_warp: i32::from(pass.curve.as_ref().is_some_and(|c| c.warp)),
+        curve_gain: i32::from(pass.curve.as_ref().is_some_and(|c| c.gain)),
     }
 }
 

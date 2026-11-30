@@ -1,7 +1,9 @@
 // The lens pass: the photo's layer resampled once through the lens
 // correction (the file's warp or the manual distortion, each colour plane
 // at its own place for the fringes, straighten in u_toSource) with the
-// fall-off and the file's gain map (lens shading) as a gain. lopsy_core::lens is the CPU reference
+// fall-off, the file's gain map (lens shading) and its radial curves as a
+// gain (a file's tables of radius knots: a scale per plane and a gain, each
+// sampled evenly in radius). lopsy_core::lens is the CPU reference
 // (lens_reference, lens_pixel); every helper below is one of its
 // functions, with the same order of operations. Change the two together.
 //
@@ -66,6 +68,15 @@ struct Params {
     // The rows of the 2×3 affine: framed source pixel → grid coordinates.
     u_toGridX: vec3<f32>,
     u_toGridY: vec3<f32>,
+    // The file's radial curves (lens::CurvePass), sample i at lens radius
+    // i / u_curveInvStep: rgb the R, G and B planes' scale, a the gain; 1
+    // where a curve is absent.
+    u_curve: array<vec4<f32>, 64>,
+    u_curveInvStep: f32,
+    // 1: each plane's position is scaled by its warp curve.
+    u_curveWarp: i32,
+    // 1: the gain curve multiplies the gain.
+    u_curveGain: i32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
@@ -100,6 +111,18 @@ fn warpPlane(d: vec2<f32>, radial: vec4<f32>, tangential: vec2<f32>) -> vec2<f32
     let tx = tangential.x * xy2 + tangential.y * (r2 + 2.0 * d.x * d.x);
     let ty = tangential.y * xy2 + tangential.x * (r2 + 2.0 * d.y * d.y);
     return vec2<f32>(d.x * f + tx, d.y * f + ty);
+}
+
+// lens::curve_value for all four columns at once, at radius `r`: with
+// x = min(r·invStep, 63), i = min(floor(x), 62) and t = x − i, a + (b − a)·t,
+// a and b samples i and i + 1.
+fn curveAt(r: f32) -> vec4<f32> {
+    let x = min(r * params.u_curveInvStep, 63.0);
+    let i = min(floor(x), 62.0);
+    let t = x - i;
+    let a = params.u_curve[i32(i)];
+    let b = params.u_curve[i32(i) + 1];
+    return a + (b - a) * t;
 }
 
 // lens::file_gain: DNG FixVignetteRadial's gain at `r2`.
@@ -199,11 +222,15 @@ fn sampleAt(q: vec2<f32>) -> vec4<f32> {
 }
 
 // One plane's value times its gain (lens_pixel's last step): the file's
-// fall-off, Vignetting, then the gain map's `mapGain`.
+// fall-off, Vignetting, then the gain map's `mapGain`, then the gain curve
+// at the plane's sensor radius when there is one.
 fn gained(v: f32, afterR2: f32, sensor: vec2<f32>, mapGain: f32) -> f32 {
     let sensorR2 = lengthSquared(sensor);
     let r2 = select(sensorR2, afterR2, params.u_gainAfterWarp != 0);
-    let g = fileGain(r2) * manualGain(params.u_manual.z, sensorR2) * mapGain;
+    var g = fileGain(r2) * manualGain(params.u_manual.z, sensorR2) * mapGain;
+    if (params.u_curveGain != 0) {
+        g = g * curveAt(sqrt(sensorR2)).w;
+    }
     if (params.u_encoded != 0) {
         return srgbEncodeExt(srgbDecodeExt(v) * g);
     }
@@ -244,6 +271,18 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         sR = warpPlane(vec2<f32>(dm.x * scale.x, dm.y * scale.x), params.u_radial[0], params.u_tangential[0].xy);
         sG = warpPlane(vec2<f32>(dm.x * scale.y, dm.y * scale.y), params.u_radial[1], params.u_tangential[1].xy);
         sB = warpPlane(vec2<f32>(dm.x * scale.z, dm.y * scale.z), params.u_radial[2], params.u_tangential[2].xy);
+        if (params.u_curveWarp != 0) {
+            // Each plane's warp curve at the scaled plane's own radius.
+            let dR = vec2<f32>(dm.x * scale.x, dm.y * scale.x);
+            let dG = vec2<f32>(dm.x * scale.y, dm.y * scale.y);
+            let dB = vec2<f32>(dm.x * scale.z, dm.y * scale.z);
+            let cR = curveAt(sqrt(lengthSquared(dR))).x;
+            let cG = curveAt(sqrt(lengthSquared(dG))).y;
+            let cB = curveAt(sqrt(lengthSquared(dB))).z;
+            sR = vec2<f32>(sR.x * cR, sR.y * cR);
+            sG = vec2<f32>(sG.x * cG, sG.y * cG);
+            sB = vec2<f32>(sB.x * cB, sB.y * cB);
+        }
         qR = applyAffine(params.u_fromLensX, params.u_fromLensY, sR);
         qG = applyAffine(params.u_fromLensX, params.u_fromLensY, sG);
         qB = applyAffine(params.u_fromLensX, params.u_fromLensY, sB);

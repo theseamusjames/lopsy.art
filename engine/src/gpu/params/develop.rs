@@ -347,5 +347,9 @@ uniforms! {
         pub grid_size: [i32; 2],
         pub to_grid_x: [f32; 3],
         pub to_grid_y: [f32; 3],
+        pub curve: Vec4Array<64>,
+        pub curve_inv_step: f32,
+        pub curve_warp: i32,
+        pub curve_gain: i32,
     }
 }
