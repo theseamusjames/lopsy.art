@@ -691,7 +691,7 @@ so on, compressed ones included, with a High Efficiency one, a Small
 one, the D70's and a COOLPIX NRW that must be refused).
 
 **RAW parity.** `e2e/raw-parity.spec.ts` renders each RAF in
-`LOPSY_RAF_SAMPLES` in the Edit view at its working size under three
+`LOPSY_RAF_SAMPLES` in the Edit view at its working size under four
 recipes, on the page's own develop path (linear), with `?develop=legacy`
 and with `?develop=no-float`, and compares a fingerprint of the exact
 render (a 64-bit hash, with a 12 × 8 grid of cell means to say where a
@@ -701,8 +701,12 @@ Canon DNGs, lossless and lossy JPEG (`LOPSY_DNG_ADOBE_SAMPLES`), and the
 two ProRAW files (`LOPSY_DNG_SAMPLES`) and the Leica M10-R
 (`LOPSY_DNG_CAMERA_SAMPLES`), two Canon CR2s (`LOPSY_CR2_SAMPLES`) and
 three Nikon NEFs (`LOPSY_NEF_SAMPLES`) are fingerprinted the same way on
-the linear and no-float ways. It runs in Chromium only, in about
-thirteen minutes with four workers. A change that
+the linear and no-float ways. The first recipe is the photo as it opens,
+with the sharpening and noise reduction a RAW opens with; the second sets
+those four sliders to 0, which is the render every RAW opened with before
+it had them, so its fingerprints show that nothing else at open has
+moved. It runs in Chromium only, in about twenty-five minutes with four
+workers. A change that
 is meant to move the RAW develop records new fingerprints for the
 renderer a run is on with `LOPSY_RAW_PARITY_UPDATE=1` (run it once per
 renderer, with `-g` to record only the samples meant to change); one
@@ -712,11 +716,14 @@ no-float way, whose baked decode has no lens data) each RAF recipe is
 also fingerprinted with the switch turned off, under
 `<key> <recipe>:lens-off`. Those records are the fingerprints stored
 before RAFs had lens corrections, moved to the new key unchanged: they
-prove the switch off renders exactly as before. Update mode compares
+prove the switch off renders exactly as before. (Two were recorded later,
+when noise reduction changed: `raw-defaults` and the linear way's
+`tone-colour-detail`, each equal to that change's own record from before
+lens corrections.) Update mode compares
 them and never rewrites them; only `LOPSY_RAW_PARITY_UPDATE_LENS_OFF=1`
 does, which throws that proof away. Another sample gets the lens-off
 pass only where such a record is stored (none is). With it the eight
-RAFs take about fifteen minutes with four workers, on each renderer.
+RAFs take about twenty minutes with four workers, on each renderer.
 
 **Renders for review.** `e2e/raw-review.config.ts` (not part of the
 suite) opens every DNG and ARW sample, and one RAF, in the Edit view at
@@ -725,6 +732,23 @@ picture at 100 % to `samples/linear-pipeline-review/app-renders/raw-path/`:
 `LOPSY_ARW_SAMPLES=… LOPSY_DNG_SAMPLES=… LOPSY_DNG_ADOBE_SAMPLES=…
 LOPSY_DNG_CAMERA_SAMPLES=… LOPSY_RAF_SAMPLES=… VITE_PORT=5186 npx playwright test -c
 e2e/raw-review.config.ts` from `apps/photonamous`.
+
+**Noise.** `cargo test --release -p lopsy-core --test noise_profile --
+--nocapture` measures the sensor noise of every file in the RAW sample
+folders that are set, from the file's own samples, and prints one line a
+file. `LOPSY_NOISE_SAMPLES` names one more folder for it, of RAW files of
+any maker, high-ISO ones for choice; with it set, the test also checks
+that the measurement predicts the noise of the first Bayer and the first
+X-Trans file's smoothest areas after the demosaic.
+`engine/tests/noise_review.rs` renders 100 %
+crops of real files at any detail settings and measures the noise left on
+flat areas and the detail kept on texture, for judging a change to the
+noise reduction by eye and by number. It reads a plan file (its header
+gives the format) and is skipped without one:
+`LOPSY_NOISE_REVIEW=<plan> cargo test --release -p lopsy-engine --features
+native --test noise_review -- --nocapture` from `engine/`.
+`e2e/edit-raw-defaults.spec.ts` (the defaults a RAW opens with) reads the
+first RAF in `LOPSY_RAF_SAMPLES`.
 
 ## 6. What needs a real Google account to verify
 

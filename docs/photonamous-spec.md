@@ -1691,7 +1691,18 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
 - **Color Grading has sliders, not drawn wheels.** There is no Black &
   White per-hue mix.
 - **Presets are ordinary fields on new IDs**, not a `preset.add` op.
-- **No default sharpening or noise reduction**, even for RAW files.
+- **RAW photos open with sharpening and noise reduction for their ISO**
+  (photos that are not RAW with none): the four sliders are unset in the
+  recipe until moved, and unset means the photo's own default
+  (`packages/photos-core/src/library/detail-defaults.ts`). The default
+  sharpening is the Sharpness & noise section's, on rendered data, not a
+  capture sharpening on the RAW data as 6.10 has it.
+- **Noise reduction** (Phase 4's "better noise reduction") is built for
+  the photo as a whole: an edge-avoiding wavelet filter on scene-linear
+  data whose strength follows the noise measured from each RAW file's own
+  sensor data (`engine/core/src/noise_profile.rs`, `denoise.rs`). It runs
+  after the demosaic, not on the mosaic, and uses no learned model; a
+  mask's own noise reduction is still the first, simpler method.
 - **Masks have no local contrast of their own**: the recipe has the field;
   the engine doesn't render it.
 - **Rec. 2020 export and WebP export** are not offered, and TIFF carries no
@@ -1765,9 +1776,8 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
 
 ### Decisions for the owner
 
-1. **Default sharpening and noise reduction for RAW**, as most RAW developers apply.
-2. **A SIMD engine build**, measured 15 % faster at RAF decoding.
-3. **Deploying:** create the Pages project and its domain, do the Google
+1. **A SIMD engine build**, measured 15 % faster at RAF decoding.
+2. **Deploying:** create the Pages project and its domain, do the Google
    Cloud setup (section 15), then set `DEPLOY_PHOTONAMOUS` and the
    `PHOTONAMOUS_GOOGLE_*` variables (setup guide §3–4).
 

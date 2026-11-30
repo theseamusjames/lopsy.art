@@ -853,6 +853,28 @@ the newer version made.
     reduction at all, not at its starting values.
   - An XMP sidecar has the sharpening and noise reduction the photo shows,
     starting values included, so another editor shows the same.
+  - Noise reduction works on the photo's light before the tone sliders,
+    on brightness and colour apart, at five sizes of grain from a pixel
+    to blotches some thirty pixels across, and never across an edge. How
+    much counts as noise comes from the photo: when a RAW file is opened
+    its sensor's noise is measured from the file's own data, at every
+    brightness, so a slider value means about the same on a clean photo
+    and a noisy one, in the shadows and the highlights. A photo that is
+    not RAW is treated as a little noisy throughout.
+    - **Color noise** sets how large a difference in colour still counts
+      as noise. From about 10 up it takes the colour speckle and the
+      colour blotches away, and higher values reach larger differences,
+      at the cost of small patches of real colour. What grain is left
+      keeps the colour of the surface it is on.
+    - **Noise** takes away brightness grain that is weaker than an edge:
+      all of it at 100, and from 100 to 150 stronger grain too. **Keep
+      detail** puts the finest grain and texture back (at 100 nearly all
+      of the finest), while coarse mottling still goes.
+    - A mask's own Noise and Color noise still use the earlier, simpler
+      method on the edited photo, with fixed strengths.
+  - Exports made a part at a time and the picture at 100 % of a photo
+    larger than the device can draw have the same noise reduction as the
+    whole, exactly.
 - **Lens**: **Use the photo's lens data**, and Distortion, Vignetting
   and Color fringes.
   - The switch is on to start with. A RAW photo whose file carries its
