@@ -5,27 +5,34 @@
 //!
 //! **What it corrects, and where.** The pass makes the photo's layer from
 //! its kept copy of the framed image, before the layers are composited:
-//! where Straighten already resamples it, and doing Straighten too, so the
-//! photo is interpolated once. Each colour plane is sampled at its own
-//! place (that is how fringes are corrected), and fall-off is a gain on the
-//! sampled value. The layer holds linear camera RGB for a RAW photo, so the
-//! gain acts on the RAW data; an encoded photo (`encoded`: not RAW, or the
-//! 8-bit fallback) is decoded through the sRGB curve for the gain and
-//! encoded again (`working_space::srgb_decode` and `srgb_encode`, the curve
-//! extended past 0..1, odd about 0, so nothing is clipped on the way).
-//! Everything downstream reads the layer and agrees without knowing about
-//! the lens.
+//! where Straighten already resamples it, and doing Straighten and
+//! perspective too, so the photo is interpolated once. Each colour plane
+//! is sampled at its own place (that is how fringes are corrected), and
+//! fall-off is a gain on the sampled value. The layer holds linear camera
+//! RGB for a RAW photo, so the gain acts on the RAW data; an encoded photo
+//! (`encoded`: not RAW, or the 8-bit fallback) is decoded through the sRGB
+//! curve for the gain and encoded again (`working_space::srgb_decode` and
+//! `srgb_encode`, the curve extended past 0..1, odd about 0, so nothing is
+//! clipped on the way). Everything downstream reads the layer and agrees
+//! without knowing about the lens.
 //!
 //! **Spaces.** S, the oriented frame (what the RAW decode gives; a file's
 //! lens model lives here, [`LensDescription`]). F, the framed image: S
 //! after Rotate and Flip, exact texel moves; the layer's kept copy holds
-//! it. T, F after Straighten about F's centre: what the layer holds after
-//! this pass. Lens coordinates Δ: a framed pixel unframed back into S,
-//! less the lens centre, over the lens radius, turned into the model's
-//! axes, so |Δ| = 1 at the model's radius. The host builds the maps
-//! between them ([`LensSettings`]): `toSource` T → F (a homography;
-//! perspective joins there later), `toLens` F → Δ and `fromLens` back.
-//! Everything is in pixels of the layer being made, at its scale.
+//! it. Q, squared: F after perspective, in the same pixel box. T, Q after
+//! Straighten's turn about the box's centre: what the layer holds after
+//! this pass (D, the document, is T cropped). Forward, a photo goes lens
+//! correction (on S), Rotate and Flip, perspective, the turn, the crop;
+//! the pass runs it backwards per destination pixel: un-turn, then
+//! un-perspective (both in `toSource`), then the lens model. Lens
+//! coordinates Δ: a framed pixel unframed back into S, less the lens
+//! centre, over the lens radius, turned into the model's axes, so |Δ| = 1
+//! at the model's radius. The host builds the maps between them
+//! ([`LensSettings`]): `toSource` T → F, a homography (T → Q, the turn
+//! undone, then Q → F, the perspective undone; affine with Straighten
+//! alone), `toLens` F → Δ and `fromLens` back. The engine knows nothing of
+//! how the host models perspective: it is given the homography. Everything
+//! is in pixels of the layer being made, at its scale.
 //!
 //! **The file's model.** A file offers, on S at full size, a warp per
 //! colour plane, a radial gain and a gain map (DNG's `WarpRectilinear`,
@@ -92,10 +99,12 @@
 //! **The pass, per destination pixel** ([`lens_pixel`]), in f32 and in
 //! this order, which the shader repeats helper for helper:
 //! `p` the pixel's centre; `pf = toSource · p` ([`apply_homography`]); a
-//! `pf` outside `[0, W] × [0, H]` (the framed image) is transparent black,
-//! as Straighten leaves its corners. `Δ = toLens · pf`. With no geometry
-//! (no warp, Distortion and Color fringes 0) every plane is sampled at
-//! `pf` itself, exactly, with no trip through lens coordinates; otherwise
+//! pixel behind the horizon (`w ≤ 0`) or whose `pf` is outside
+//! `[0, W] × [0, H]` (the framed image) is transparent black, as Straighten
+//! and perspective leave the frame's corners. `Δ = toLens · pf`. With no
+//! geometry (no warp, Distortion and Color fringes 0) every plane is
+//! sampled at `pf` itself, exactly, with no trip through lens coordinates;
+//! otherwise
 //! [`manual_distortion`], then per plane the fringe scale and
 //! [`warp_plane`], times the warp curve's scale at the scaled plane's
 //! radius when there is one, and `q = fromLens · Δs`. Each plane's value is
@@ -117,11 +126,16 @@
 //! nearest 2 × 2 texels' range so it never rings past real values. Taps
 //! outside the texture clamp to its edge. With no geometry and `toSource`
 //! the identity, the weights are exactly (0, 1, 0, 0): the texel itself,
-//! times the gain.
+//! times the gain. The read does not prefilter: where perspective reduces
+//! the picture (to about 0.45× near the corrected picture's edge at the
+//! strongest tilt and shortest focal length), detail finer than the
+//! destination's pixels comes back as a coarser false pattern instead of
+//! fading.
 //!
 //! **Tiles.** [`source_window`] says which framed pixels a destination
 //! rectangle reads, so a tile's window can be cut from the framed image,
-//! and [`window_bound`] the largest such window for planning.
+//! and [`window_bound`] the largest such window for planning (with a
+//! projective `toSource`, from rectangles that hold every placement).
 
 use serde::{Deserialize, Serialize};
 
@@ -356,7 +370,10 @@ pub struct GainMapSettings {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LensSettings {
     /// Row-major 3 × 3 homography: a destination pixel `(x, y, 1)` in T to
-    /// the framed source image's pixel, before the lens.
+    /// the framed source image's pixel, before the lens (Straighten's turn
+    /// and perspective undone). Its `w` must be positive over the
+    /// destination: a pixel where it is not is behind the horizon and left
+    /// transparent.
     pub to_source: [f64; 9],
     /// Row-major 2 × 3 affine: framed source pixel to lens coordinates Δ.
     pub to_lens: [f64; 6],
@@ -387,11 +404,16 @@ pub struct LensSettings {
     pub encoded: bool,
 }
 
-/// Whether the settings do nothing lens-related: no warp, no fall-off, no
-/// gain map, no curve, all three sliders 0. Then the host takes today's
-/// path and this pass does not run.
+/// Whether the settings do nothing the affine layer transform cannot: no
+/// warp, no fall-off, no gain map, no curve, all three sliders 0, and
+/// `toSource` affine (its third row `0, 0, w`: Straighten alone, or
+/// nothing). Then the host may take today's path and this pass need not
+/// run. A projective `toSource` (perspective) needs the pass even with no
+/// lens correction.
 pub fn is_identity(settings: &LensSettings) -> bool {
-    settings.warp.is_none()
+    settings.to_source[6] == 0.0
+        && settings.to_source[7] == 0.0
+        && settings.warp.is_none()
         && settings.falloff.is_none()
         && settings.gain_map.is_none()
         && settings.curves.as_ref().is_none_or(|c| c.warp.is_none() && c.gain.is_none())
@@ -979,7 +1001,11 @@ fn lens_reference_observed<F: FnMut(i32, i32)>(src: &[f32], src_w: u32, src_h: u
 /// specification's constraint, what the manual model keeps, and what
 /// [`check_curves`] requires of a warp curve's radial map `r·scale(r)` out
 /// past the frame's corner), so the rectangle's inside reads nothing its
-/// boundary does not bound.
+/// boundary does not bound. A projective `toSource` keeps that: with
+/// `w > 0` over the rectangle it is a convex quadrilateral in F, its edges
+/// straight, its extremes at its corners. A rectangle that reaches the
+/// horizon (some of it `w ≤ 0`; the host never asks for one) may read
+/// anywhere: its window is the whole frame.
 pub fn source_window(settings: &LensSettings, dst: [i32; 4]) -> Result<[i32; 4], String> {
     let pass = resolve(settings)?;
     window_of(&pass, dst)
@@ -1002,8 +1028,12 @@ fn window_of(pass: &LensPass, dst: [i32; 4]) -> Result<[i32; 4], String> {
     }
     let [sw, sh] = pass.source_size;
     let (mut lo, mut hi) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
+    let mut behind = false;
     for p in points {
-        let Some(at) = positions(pass, p, false) else { continue };
+        let Some(at) = positions(pass, p, false) else {
+            behind = true;
+            continue;
+        };
         for q in at.q {
             let q = [q[0].clamp(0.0, sw), q[1].clamp(0.0, sh)];
             for a in 0..2 {
@@ -1017,24 +1047,61 @@ fn window_of(pass: &LensPass, dst: [i32; 4]) -> Result<[i32; 4], String> {
         // the frame's corner.
         return Ok([-4, -4, 4, 4]);
     }
+    if behind {
+        // Some of the rectangle is past the horizon (`w` is affine, so the
+        // corners say so) and some in front: the source position runs off
+        // to infinity between the last boundary sample in front and the
+        // horizon, so the pixels in front may read anywhere in the frame.
+        // The host never asks for this; take the whole frame.
+        return Ok([-4, -4, sw.ceil() as i32 + 4, sh.ceil() as i32 + 4]);
+    }
     Ok([lo[0].floor() as i32 - 4, lo[1].floor() as i32 - 4, hi[0].ceil() as i32 + 4, hi[1].ceil() as i32 + 4])
 }
 
 /// The largest source window any `w × h` rectangle of the destination frame
 /// `frame` (`[width, height]`) needs, `[width, height]`, for planning
-/// tiles: [`source_window`] at a 5 × 5 grid of places, plus 1 % and 2.
+/// tiles, plus 1 % and 2.
+///
+/// With an affine `toSource` (Straighten alone), [`source_window`] at a
+/// 5 × 5 grid of places: the warps change slowly over the frame.
+///
+/// With a projective one (perspective), the largest window is not at those
+/// places: the magnification grows towards where `w` is least, a corner
+/// of the frame, but there the source runs out of the framed image and the
+/// window is clipped to it, so the largest window sits somewhere along the
+/// edge of the corrected picture (at the strongest tilt, a 24-pixel
+/// square's window up to 89 pixels tall where the 5 × 5 places gave 56).
+/// So the bound is made from rectangles that hold every placement: a grid
+/// of steps an eighth of the rectangle's size, and at each step the
+/// rectangle grown by one step (clipped to the frame). A window only grows
+/// with its rectangle, so the largest of theirs bounds every `w × h`
+/// rectangle's, at the cost of up to an eighth more.
 pub fn window_bound(settings: &LensSettings, frame: [u32; 2], w: u32, h: u32) -> Result<[u32; 2], String> {
     let pass = resolve(settings)?;
     if w == 0 || h == 0 {
         return Err(format!("a {w} × {h} rectangle is empty"));
     }
-    let place = |i: u32, n: u32, size: u32| (f64::from(i) * f64::from(n.saturating_sub(size)) / 4.0).round() as i32;
     let mut most = [0i32; 2];
-    for j in 0..5 {
-        for i in 0..5 {
-            let win = window_of(&pass, [place(i, frame[0], w), place(j, frame[1], h), w as i32, h as i32])?;
-            most[0] = most[0].max(win[2] - win[0]);
-            most[1] = most[1].max(win[3] - win[1]);
+    let mut widen = |win: [i32; 4]| {
+        most[0] = most[0].max(win[2] - win[0]);
+        most[1] = most[1].max(win[3] - win[1]);
+    };
+    if pass.to_source[6] == 0.0 && pass.to_source[7] == 0.0 {
+        let place = |i: u32, n: u32, size: u32| (f64::from(i) * f64::from(n.saturating_sub(size)) / 4.0).round() as i32;
+        for j in 0..5 {
+            for i in 0..5 {
+                widen(window_of(&pass, [place(i, frame[0], w), place(j, frame[1], h), w as i32, h as i32])?);
+            }
+        }
+    } else {
+        let (cw, ch) = (w.div_ceil(8), h.div_ceil(8));
+        // Placement x in 0..=frame − w lies in [gx, gx + cw) for one step gx
+        // here, and its rectangle inside the grown one.
+        let grown = |at: u32, n: u32, size: u32, step: u32| (size + step).min(n.saturating_sub(at)).max(size) as i32;
+        for gy in (0..=frame[1].saturating_sub(h)).step_by(ch as usize) {
+            for gx in (0..=frame[0].saturating_sub(w)).step_by(cw as usize) {
+                widen(window_of(&pass, [gx as i32, gy as i32, grown(gx, frame[0], w, cw), grown(gy, frame[1], h, ch)])?);
+            }
         }
     }
     Ok(most.map(|m| (f64::from(m) * 1.01).ceil() as u32 + 2))
@@ -1108,6 +1175,46 @@ mod tests {
     fn plain(w: f64, h: f64) -> LensSettings {
         settings_for(w, h, [w / 2.0, h / 2.0], (w * w + h * h).sqrt() / 2.0, 0.0)
     }
+
+    fn mul3(a: &[f64; 9], b: &[f64; 9]) -> [f64; 9] {
+        std::array::from_fn(|i| (0..3).map(|k| a[i / 3 * 3 + k] * b[k * 3 + i % 3]).sum())
+    }
+
+    /// `toSource` as the host builds it for perspective and Straighten (the
+    /// engine is given only the homography; this is a test's model of the
+    /// host's, not an API). On a `w × h` framed image, `c` its centre and
+    /// `R` its half-diagonal, `u = (p − c) / R`. The tilt `g` and `f` give
+    /// the stretch `s = √(1 + f²|g|²)` along `ĝ`; Q → F is `w = M⁻¹u'`,
+    /// `u = w / (1 − g·w)`, `M⁻¹ = I + (1/s − 1) ĝĝᵀ`: in `u` the 3 × 3
+    /// `[[M⁻¹, 0], [−g/s, 1]]`. T → Q undoes Straighten's turn by `angle`
+    /// degrees about `c`. `toSource = (Q → F) ∘ (T → Q)` in pixels,
+    /// row-major, scaled so its last entry is 1.
+    pub(crate) fn perspective_to_source(w: f64, h: f64, g: [f64; 2], f: f64, angle: f64) -> [f64; 9] {
+        let (cx, cy, r) = (w / 2.0, h / 2.0, w.hypot(h) / 2.0);
+        let n = g[0].hypot(g[1]);
+        let q_to_f = if n == 0.0 {
+            [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        } else {
+            let s = (1.0 + f * f * n * n).sqrt();
+            let (ex, ey, k) = (g[0] / n, g[1] / n, 1.0 / s - 1.0);
+            [1.0 + k * ex * ex, k * ex * ey, 0.0, k * ex * ey, 1.0 + k * ey * ey, 0.0, -g[0] / s, -g[1] / s, 1.0]
+        };
+        let to_u = [1.0 / r, 0.0, -cx / r, 0.0, 1.0 / r, -cy / r, 0.0, 0.0, 1.0];
+        let from_u = [r, 0.0, cx, 0.0, r, cy, 0.0, 0.0, 1.0];
+        let (s, c) = angle.to_radians().sin_cos();
+        let t_to_q = [c, s, cx - c * cx - s * cy, -s, c, cy + s * cx - c * cy, 0.0, 0.0, 1.0];
+        let m = mul3(&mul3(&from_u, &mul3(&q_to_f, &to_u)), &t_to_q);
+        m.map(|v| v / m[8])
+    }
+
+    /// `s` with `toSource` replaced by [`perspective_to_source`] on its frame.
+    fn with_perspective(s: &LensSettings, g: [f64; 2], f: f64, angle: f64) -> LensSettings {
+        LensSettings { to_source: perspective_to_source(s.source_size[0], s.source_size[1], g, f, angle), ..s.clone() }
+    }
+
+    /// The strongest tilts and both ends of `f`, the host's range.
+    const F_SHORT: f64 = 0.65;
+    const F_LONG: f64 = 9.3;
 
     fn picture(w: u32, h: u32) -> Vec<f32> {
         let mut v = Vec::new();
@@ -1318,6 +1425,18 @@ mod tests {
             ("curves: warp, fringes and gain, straightened", with_curves(&turned, test_curves(true, true, true)), vec![]),
             ("curves with the file's warp and the sliders", with_curves(&fringes, test_curves(true, true, true)), vec![]),
             ("gain curve alone", with_curves(&base, test_curves(false, false, true)), vec![]),
+            ("perspective, vertical", with_perspective(&base, [0.0, 0.4], F_SHORT, 0.0), vec![]),
+            ("perspective, horizontal, long", with_perspective(&base, [-0.4, 0.0], F_LONG, 0.0), vec![]),
+            ("strong perspective, short", with_perspective(&base, [0.4, 0.4], F_SHORT, 0.0), vec![]),
+            ("strong perspective, long, turned", with_perspective(&base, [0.4, -0.4], F_LONG, 7.0), vec![]),
+            ("perspective, turned the other way", with_perspective(&base, [-0.25, 0.3], 1.4, -12.0), vec![]),
+            ("perspective with fringes", with_perspective(&fringes, [-0.4, -0.4], F_SHORT, 4.0), vec![]),
+            ("perspective, gain map after the warp, fringes", with_perspective(&with_map(&fringes, &after), [0.3, 0.4], 2.0, -3.0), after.gains.clone()),
+            ("perspective, distortion", with_perspective(&LensSettings { distortion: -90.0, ..base.clone() }, [0.4, 0.1], F_LONG, 2.0), vec![]),
+            // Beyond what the host makes: the horizon (w = 0) crosses the
+            // destination at y = 30.
+            ("horizon across the destination", LensSettings { to_source: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0 / 30.0, 1.0], ..base.clone() }, vec![]),
+            ("horizon across, with the warp", LensSettings { to_source: [1.0, 0.1, 0.0, -0.05, 1.0, 0.0, -1.0 / 50.0, -1.0 / 40.0, 1.0], warp: Some(barrel()), ..base.clone() }, vec![]),
         ]
     }
 
@@ -1598,6 +1717,171 @@ mod tests {
                 assert!(((win[2] - win[0]) as u32) <= bound[0] && ((win[3] - win[1]) as u32) <= bound[1], "{name}: {win:?} over the bound {bound:?}");
             }
         }
+    }
+
+    /// A destination rectangle that reaches the horizon (`w ≤ 0` past it;
+    /// the host never makes one, but nothing may go wrong if it does): the
+    /// pixels past it are transparent and read nothing, and the window
+    /// still holds every tap of the pixels in front of it. Sampling the
+    /// boundary every 8 pixels is not enough here: the source position runs
+    /// off to infinity between the last sample in front and the horizon,
+    /// so pixels between them can read past every sample (in the first
+    /// case pixel (33, 0) read column 58 of a window that ended at 54,
+    /// before `source_window` took the whole frame for such a rectangle).
+    #[test]
+    fn nothing_is_read_behind_the_horizon_and_the_window_holds_what_is_read_before_it() {
+        let (w, h) = (64u32, 48u32);
+        let src = picture(w, h);
+        let base = plain(64.0, 48.0);
+        let cases = [
+            // The horizon at x = 40.2, between the top edge's last two samples.
+            ([0.3, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0 / 40.2, 0.0, 1.0], vec![[0, 0, 41, 13], [0, 0, 64, 48], [30, 2, 20, 9]]),
+            ([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0 / 30.0, 1.0], vec![[0, 0, 64, 48], [5, 20, 30, 17], [0, 31, 64, 10]]),
+            ([0.8, 0.1, 2.0, -0.05, 0.9, 1.0, -1.0 / 50.0, -1.0 / 40.0, 1.0], vec![[0, 0, 64, 48], [10, 10, 40, 30], [-6, -5, 30, 20]]),
+        ];
+        for (to_source, rects) in cases {
+            for s in [LensSettings { to_source, ..base.clone() }, LensSettings { to_source, warp: Some(barrel()), ..base.clone() }] {
+                let pass = resolve(&s).unwrap();
+                for r in rects.iter().copied() {
+                    let win = source_window(&s, r).unwrap();
+                    for y in r[1]..r[1] + r[3] {
+                        for x in r[0]..r[0] + r[2] {
+                            let p = [x as f32 + 0.5, y as f32 + 0.5];
+                            let behind = !(pass.to_source[6] * p[0] + pass.to_source[7] * p[1] + pass.to_source[8] > 0.0);
+                            let mut taps = Vec::new();
+                            let out = lens_reference_observed(&src, w, h, [0, 0], &pass, &[], [x, y, 1, 1], &mut |tx, ty| taps.push((tx, ty)));
+                            if behind {
+                                assert!(taps.is_empty() && out == [0.0; 4], "{to_source:?} {r:?}: ({x}, {y}) is behind the horizon but read {} taps", taps.len());
+                            }
+                            for (tx, ty) in taps {
+                                assert!(tx >= win[0] && ty >= win[1] && tx < win[2] && ty < win[3], "{to_source:?} {r:?}: ({x}, {y}) reads ({tx}, {ty}) outside the window {win:?}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// `window_bound` against every placement: each tile size's rectangle at
+    /// every position of the frame on a fine grid (and the far edges), under
+    /// strong perspective, with a turn and with the file's warp, and once
+    /// without perspective. The 5 × 5 places the bound took for every map
+    /// missed the largest window under perspective by up to 38 pixels (the
+    /// window is clipped where the source leaves the frame, so the largest
+    /// is along the corrected picture's edge, not at a corner); a
+    /// projective map's bound now holds every placement by construction.
+    /// Without perspective the 5 × 5 places, unchanged, miss it by less
+    /// than a pixel, which the margin holds.
+    #[test]
+    fn the_window_bound_holds_every_placement_under_perspective() {
+        let (fw, fh) = (640u32, 427u32);
+        let base = settings_for(640.0, 427.0, [300.0, 220.0], 390.0, 0.0);
+        let warped = LensSettings { warp: Some(barrel()), fringes: 60.0, ..base.clone() };
+        let cases = [
+            ("vertical, short", with_perspective(&base, [0.0, 0.4], F_SHORT, 0.0)),
+            ("both, short", with_perspective(&base, [0.4, 0.4], F_SHORT, 0.0)),
+            ("both, long", with_perspective(&base, [-0.4, 0.4], F_LONG, 0.0)),
+            ("both, short, turned 9°", with_perspective(&base, [0.4, -0.4], F_SHORT, 9.0)),
+            ("across, long, turned −14°", with_perspective(&base, [-0.4, 0.15], F_LONG, -14.0)),
+            ("both, short, turned 5°, warp and fringes", with_perspective(&warped, [0.4, 0.4], F_SHORT, 5.0)),
+            ("no perspective, turned 5°, warp", LensSettings { to_source: perspective_to_source(640.0, 427.0, [0.0, 0.0], 1.0, 5.0), ..warped.clone() }),
+        ];
+        let mut tightest = f64::INFINITY;
+        let mut failures = Vec::new();
+        for (name, s) in &cases {
+            let pass = resolve(s).unwrap();
+            for (tw, th) in [(24u32, 24u32), (64, 40), (160, 160), (301, 97), (500, 380)] {
+                let bound = window_bound(s, [fw, fh], tw, th).unwrap();
+                let raw = bound.map(|b| f64::from(b - 2) / 1.01);
+                let positions = |n: u32, size: u32| {
+                    let last = n - size;
+                    let step = (last / 80).max(1);
+                    (0..=last).step_by(step as usize).chain(std::iter::once(last)).collect::<Vec<_>>()
+                };
+                let mut most = [0i32; 2];
+                let mut at = [[0u32; 2]; 2];
+                for &y in &positions(fh, th) {
+                    for &x in &positions(fw, tw) {
+                        let win = window_of(&pass, [x as i32, y as i32, tw as i32, th as i32]).unwrap();
+                        if win[2] - win[0] > most[0] { at[0] = [x, y]; }
+                        if win[3] - win[1] > most[1] { at[1] = [x, y]; }
+                        most = [most[0].max(win[2] - win[0]), most[1].max(win[3] - win[1])];
+                    }
+                }
+                if !(most[0] as u32 <= bound[0] && most[1] as u32 <= bound[1]) { failures.push(format!("{name}, {tw} × {th}: a window of {most:?} (at {at:?}) is over the bound {bound:?}")); }
+                tightest = tightest.min((raw[0] - f64::from(most[0])).min(raw[1] - f64::from(most[1])));
+                eprintln!("{name}, {tw} × {th}: largest window {most:?}, bound {bound:?} ({raw:.0?} before its margin)");
+            }
+        }
+        eprintln!("the bound before its margin misses the largest window by at most {:.1} pixels", -tightest.min(0.0));
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    /// The pass works in f32. At the far corners of a 12000 × 8000 frame
+    /// under the strongest tilt, `apply_homography` with the f32 matrix
+    /// (`resolve` rounds each entry) is within 0.01 of a pixel of the same
+    /// map in f64; the reference and the shader share that arithmetic, so
+    /// their agreement does not hide a large error.
+    #[test]
+    fn the_homography_in_f32_is_within_a_hundredth_of_a_pixel_on_a_large_frame() {
+        let (w, h) = (12000.0f64, 8000.0f64);
+        let base = plain(w, h);
+        let mut worst = 0.0f64;
+        for (g, f, angle) in [([0.4, 0.4], F_SHORT, 0.0), ([0.4, 0.4], F_LONG, 0.0), ([-0.4, 0.4], F_SHORT, 8.0), ([0.4, -0.4], F_LONG, -8.0), ([0.0, 0.4], F_SHORT, 3.0)] {
+            let s = with_perspective(&base, g, f, angle);
+            let pass = resolve(&s).unwrap();
+            let m = s.to_source;
+            // The destination box's corners and edges, and a little past
+            // them, where a turned layer's bounds reach.
+            for j in 0..=8 {
+                for i in 0..=8 {
+                    let p = [-600.0 + (w + 1200.0) * f64::from(i) / 8.0 - 0.5, -600.0 + (h + 1200.0) * f64::from(j) / 8.0 - 0.5];
+                    let p = [p[0].floor() + 0.5, p[1].floor() + 0.5];
+                    let z = m[6] * p[0] + m[7] * p[1] + m[8];
+                    let exact = [(m[0] * p[0] + m[1] * p[1] + m[2]) / z, (m[3] * p[0] + m[4] * p[1] + m[5]) / z];
+                    let got = apply_homography(&pass.to_source, [p[0] as f32, p[1] as f32]).unwrap();
+                    worst = worst.max((f64::from(got[0]) - exact[0]).hypot(f64::from(got[1]) - exact[1]));
+                }
+            }
+        }
+        eprintln!("f32 against f64 at 12000 × 8000: {worst:.5} px at most");
+        assert!(worst < 0.01, "{worst} px");
+    }
+
+    /// `resolve` takes the host's homographies, strong ones included, and
+    /// still refuses one it cannot use. "w positive at the origin": `w` is
+    /// affine in the destination point and its zero line is the horizon; a
+    /// homography and its negation are the same map of points, but the pass
+    /// reads only where `w > 0`, so the sign must say which side is in
+    /// front. The check fixes it at the destination's origin, the frame's
+    /// corner, which is in front of the horizon whenever the whole frame
+    /// is (as the host keeps it): the host's `toSource` has 1 there. A map
+    /// with its horizon across the frame is taken, the pixels past it left
+    /// transparent; its negation is refused.
+    #[test]
+    fn resolve_takes_projective_maps_and_refuses_a_degenerate_one() {
+        let base = plain(600.0, 400.0);
+        for (g, f, angle) in [([0.0, 0.4], F_SHORT, 0.0), ([0.4, 0.4], F_LONG, 0.0), ([-0.4, -0.4], F_SHORT, 30.0), ([0.4, -0.1], F_LONG, -45.0)] {
+            let s = with_perspective(&base, g, f, angle);
+            assert_eq!(s.to_source[8], 1.0);
+            let pass = resolve(&s).unwrap();
+            assert!(!pass.geometry && !pass.gain && pass.same_planes, "perspective alone is neither geometry nor a gain");
+            assert!(!is_identity(&s), "{g:?}: perspective is something to do");
+            // The whole frame is in front of the horizon.
+            for p in [[0.0, 0.0], [600.0, 0.0], [600.0, 400.0], [0.0, 400.0]] {
+                assert!(s.to_source[6] * p[0] + s.to_source[7] * p[1] + s.to_source[8] > 0.0);
+            }
+        }
+        // Straighten alone is still affine, and still nothing for the pass.
+        assert!(is_identity(&with_perspective(&base, [0.0, 0.0], F_SHORT, 4.0)));
+        let horizon = LensSettings { to_source: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0 / 300.0, 1.0], ..base.clone() };
+        assert!(resolve(&horizon).is_ok());
+        assert!(resolve(&LensSettings { to_source: horizon.to_source.map(|v| -v), ..base.clone() }).unwrap_err().contains("positive w"));
+        // Rank 2: the plane is sent onto a line.
+        assert!(resolve(&LensSettings { to_source: [1.0, 2.0, 0.0, 0.5, 1.0, 0.0, 0.001, 0.002, 1.0], ..base.clone() }).unwrap_err().contains("invertible"));
+        // w = 0 at the origin.
+        assert!(resolve(&LensSettings { to_source: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.01, 0.0, 0.0], ..base.clone() }).unwrap_err().contains("toSource"));
     }
 
     /// The bilinear read against the same done in f64 from the map's own

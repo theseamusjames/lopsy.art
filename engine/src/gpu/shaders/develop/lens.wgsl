@@ -1,11 +1,12 @@
 // The lens pass: the photo's layer resampled once through the lens
 // correction (the file's warp or the manual distortion, each colour plane
-// at its own place for the fringes, straighten in u_toSource) with the
-// fall-off, the file's gain map (lens shading) and its radial curves as a
-// gain (a file's tables of radius knots: a scale per plane and a gain, each
-// sampled evenly in radius). lopsy_core::lens is the CPU reference
-// (lens_reference, lens_pixel); every helper below is one of its
-// functions, with the same order of operations. Change the two together.
+// at its own place for the fringes, straighten and perspective in
+// u_toSource) with the fall-off, the file's gain map (lens shading) and its
+// radial curves as a gain (a file's tables of radius knots: a scale per
+// plane and a gain, each sampled evenly in radius). lopsy_core::lens is the
+// CPU reference (lens_reference, lens_pixel); every helper below is one of
+// its functions, with the same order of operations. Change the two
+// together.
 //
 // Positions are the whole picture's: the destination pixel is this
 // fragment's own position plus the layer's integer origin, never an
@@ -18,7 +19,8 @@
 // texture's row 0 is), as copy_exact.wgsl relies on.
 struct Params {
     // Destination pixel (x, y, 1) → framed source pixel, before the lens:
-    // the inverse straighten rotation, or the identity. Column-major.
+    // a homography, straighten's turn undone and then the perspective (the
+    // identity with neither). Column-major.
     u_toSource: mat3x3<f32>,
     // The rows of the 2×3 affines: framed source pixel → lens coordinates,
     // and back.
