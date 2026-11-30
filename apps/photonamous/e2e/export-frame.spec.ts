@@ -319,9 +319,11 @@ test('several photos: thumbnails choose the one shown, and all leave as a zip, a
   const strip = page.getByRole('radiogroup', { name: 'Photo to preview. All 3 are exported.' });
   await expect(strip.getByRole('radio')).toHaveCount(3);
   await expect(page.getByTestId('export-count')).toHaveText('3 exports');
-  await expect(page.getByTestId('export-file-size')).toHaveText('480 × 320 | 320 × 480');
   const names = await strip.getByRole('radio').evaluateAll((radios) => radios.map((r) => r.getAttribute('aria-label') ?? ''));
   expect([...names].sort()).toEqual(['alpha.jpg', 'beta.jpg', 'gamma.jpg']);
+  // The sizes follow the photos' order, which is the strip's: each size once.
+  const sizeOf = (name: string) => (name === 'beta.jpg' ? '320 × 480' : '480 × 320');
+  await expect(page.getByTestId('export-file-size')).toHaveText([...new Set(names.map(sizeOf))].join(' | '));
   await expect(strip.getByRole('radio').first()).toBeChecked();
 
   await exportTab(page, 'Size');
