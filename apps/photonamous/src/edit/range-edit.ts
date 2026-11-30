@@ -3,8 +3,9 @@
  * a pick on the photo sets it to, and the colour its swatch shows. A range
  * is measured on the photo before any edit (mask-design section 3): its
  * brightness is OkLab L, 0..1, and its colour a chromaticity, OkLab (a, b)
- * over (L + 0.05), which the recipe keeps as a hue and a chroma
- * (engine/areas.ts COLOR_CHROMA_SCALE).
+ * over (L + 0.05) from L 0.24 up and falling toward grey below (the
+ * engine's `lopsy_core::mask`), which the recipe keeps as a hue and a
+ * chroma (engine/areas.ts COLOR_CHROMA_SCALE).
  */
 
 import {
