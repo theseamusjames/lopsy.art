@@ -4,6 +4,7 @@ import { inflateSync } from 'node:zlib';
 import { expect, test, type Page } from './test';
 import { HOLD_WORKING_IMAGE, harnessSteps, imageStats, jpegSize, openGeneratedImage, openHarness, waitForPreview, waitForReady } from './harness';
 import { isHardwareGpu, suiteRenderer } from './gpu-args';
+import { framesPass, holdPictures, isScreenCurrent, renderCount, screenRenders, shown } from './screen-pictures';
 
 /**
  * Lens corrections (the Edit panel's Lens section; `src/engine/lens.ts`,
@@ -257,38 +258,10 @@ async function tileRun(page: Page): Promise<{ plan: TilePlan | null; finished: b
   });
 }
 
-// ---- the screen's pictures (as edit-slow-picture.spec.ts) ----------------------------
-
-/** The screen's renders so far (src/engine/render-counts.ts). */
-async function screenRenders(page: Page): Promise<number> {
-  return page.evaluate(() => (window as unknown as { __lopsyRenderCounts: { screen: number } }).__lopsyRenderCounts.screen);
-}
-
-async function holdPictures(page: Page, isOn: boolean): Promise<void> {
-  await page.evaluate((isOn) => {
-    const engine = (window as unknown as { __photonamousScreenEngine?: { holdPictures: (isOn: boolean) => void } }).__photonamousScreenEngine;
-    if (!engine) throw new Error('no screen engine (a development build is needed)');
-    engine.holdPictures(isOn);
-  }, isOn);
-}
-
-const isScreenCurrent = (page: Page): Promise<boolean> =>
-  page.evaluate(() => (window as unknown as { __photonamousScreenEngine?: { isScreenCurrent: () => boolean } }).__photonamousScreenEngine?.isScreenCurrent() === true);
-
-/** A few animation frames pass in the page: whatever a frame would draw has had its chance. */
-async function framesPass(page: Page, count = 4): Promise<void> {
-  await page.evaluate(async (count) => {
-    for (let i = 0; i < count; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
-  }, count);
-}
-
-/** The photo as the screen shows it. */
-const shown = (page: Page): Promise<Buffer> => page.getByTestId('edit-canvas').screenshot({ animations: 'disabled' });
+// ---- the screen's pictures (screen-pictures.ts, as edit-slow-picture.spec.ts) --------------
 
 /** The engine's lens resamples of the photo's layer so far (render-counts.ts); null on a build that does not count them. */
-async function lensResamples(page: Page): Promise<number | null> {
-  return page.evaluate(() => (window as unknown as { __lopsyRenderCounts?: { lensResamples?: number } }).__lopsyRenderCounts?.lensResamples ?? null);
-}
+const lensResamples = (page: Page): Promise<number | null> => renderCount(page, 'lensResamples');
 
 /** The slider named `name` in `section`, scrolled into view, and a point on its track at a share of its width. */
 async function sliderTrack(page: Page, section: string, name: string): Promise<{ at: (share: number) => { x: number; y: number }; slider: ReturnType<typeof edits> }> {
@@ -1150,9 +1123,12 @@ const DRAG_MOVE_MS = 8;
  * pointer move every 8 ms, back and forth along the track, sent without
  * waiting for the page. Answers the frames Chromium presented (a trace),
  * the screen's renders (the pictures) a second, each one's time on the GPU,
- * the most on the GPU at once, and the lens resamples the drag caused.
+ * the most on the GPU at once, and the lens resamples and the plain
+ * turns (Straighten with no lens correction) the drag caused. Without
+ * `isTraced` no trace is taken and the frames presented are not known:
+ * the page's animation frames say whether it kept the display's rate.
  */
-async function dragSeries(page: Page, section: string, name: string): Promise<Record<string, unknown>> {
+async function dragSeries(page: Page, section: string, name: string, isTraced = true): Promise<Record<string, unknown>> {
   await hookScreenRenders(page);
   const track = await sliderTrack(page, section, name);
   await settle(page);
@@ -1162,13 +1138,14 @@ async function dragSeries(page: Page, section: string, name: string): Promise<Re
   };
   const browser = page.context().browser();
   if (!browser) throw new Error('no browser');
-  await browser.startTracing(page, { categories: ['benchmark', 'cc', 'viz', 'gpu', 'input', 'blink.user_timing', 'disabled-by-default-devtools.timeline.frame'] });
+  if (isTraced) await browser.startTracing(page, { categories: ['benchmark', 'cc', 'viz', 'gpu', 'input', 'blink.user_timing', 'disabled-by-default-devtools.timeline.frame'] });
   const cdp = await page.context().newCDPSession(page);
   await page.mouse.move(xAt(0).x, xAt(0).y);
   await page.mouse.down();
   await page.mouse.move(xAt(1).x, xAt(1).y);
   await page.waitForTimeout(400);
   const resamplesBefore = await lensResamples(page);
+  const turnsBefore = await renderCount(page, 'turns');
   await page.evaluate((renderer) => {
     type Render = { start: number; done: number };
     const speed = (window as unknown as { __speed: { queues: Set<{ onSubmittedWorkDone: () => Promise<void> }>; onScreen: ((at: number) => void) | null; renders: Render[]; start: number; frames: number; isDragging: boolean } }).__speed;
@@ -1225,16 +1202,17 @@ async function dragSeries(page: Page, section: string, name: string): Promise<Re
     return { renders: speed.renders, frames: speed.frames, seconds: (performance.now() - speed.start) / 1000 };
   });
   const resamplesDuring = await lensResamples(page);
+  const turnsDuring = await renderCount(page, 'turns');
   const last = xAt(DRAG_MOVES + 1);
   await page.mouse.move(last.x, last.y);
   const shown = await track.slider.inputValue();
   await page.mouse.up();
   await cdp.detach();
-  const trace = await browser.stopTracing();
+  const trace = isTraced ? await browser.stopTracing() : null;
   await settle(page);
   const kept = await track.slider.inputValue();
   expect(kept, 'the value let go of is the value kept').toBe(shown);
-  const presented = presentedFrames(trace);
+  const presented = trace ? presentedFrames(trace) : null;
   const gpu = watch.renders.filter((r) => r.done > 0).map((r) => r.done - r.start);
   const inFlight = Math.max(0, ...watch.renders.map((r) => watch.renders.filter((o) => o.start <= r.start && (o.done === 0 || o.done > r.start)).length));
   return {
@@ -1246,7 +1224,10 @@ async function dragSeries(page: Page, section: string, name: string): Promise<Re
     picturesPerSecond: round(watch.renders.length / watch.seconds),
     gpuPerPicture: spread(gpu),
     picturesOnGpuMax: inFlight,
+    // The document the series ended on: after an Angle drag on the working image it is the full size.
+    document: await screenSize(page),
     lensResamples: resamplesBefore === null || resamplesDuring === null ? null : resamplesDuring - resamplesBefore,
+    turns: turnsBefore === null || turnsDuring === null ? null : turnsDuring - turnsBefore,
   };
 }
 
@@ -1303,6 +1284,24 @@ async function measureDrags(page: Page, label: string, file: string, size: 'work
   print('drag Angle, lens off', await dragSeries(page, 'Straighten', 'Angle'));
 }
 
+/**
+ * Straighten alone (no lens correction: the plain turn), with no trace
+ * taken, on one photo at one size: the page's animation frames say whether
+ * it kept the display's rate. Once an Angle drag on the working image is
+ * let go the photo goes to its full size (the preview is made, and the
+ * straightened crop leaves the working image smaller than the preview),
+ * so every series prints the document it ended on, and the working size
+ * is measured here, by the first Angle drag on a photo just opened.
+ */
+async function measureStraightenAlone(page: Page, label: string, file: string, size: 'working' | 'full'): Promise<void> {
+  await openToMeasure(page, file, size);
+  await openSection(page, 'Lens');
+  await lensSwitch(page).click();
+  const print = (what: string, result: unknown) => console.log(`LENS SPEED ${JSON.stringify({ renderer: suiteRenderer, photo: label, size, what, ...(result as object) })}`);
+  print('drag Exposure, lens off, no trace', await dragSeries(page, 'Tone', 'Exposure', false));
+  print('drag Angle, lens off, no trace', await dragSeries(page, 'Straighten', 'Angle', false));
+}
+
 test.describe('what a lens resample costs', () => {
   test.setTimeout(40 * 60_000);
 
@@ -1312,6 +1311,14 @@ test.describe('what a lens resample costs', () => {
     await instrument(page);
     await measureDrags(page, 'Leica Q2', q2 ?? '', 'working');
     await measureDrags(page, 'Leica Q2', q2 ?? '', 'full');
+  });
+
+  test('Straighten alone, untraced, at the working size and at full size, the Leica Q2', async ({ page }) => {
+    test.skip(!isHardwareGpu, 'Measures on the machine’s GPU: run with PHOTONAMOUS_GPU=hardware');
+    test.skip(!q2, Q2_SKIP);
+    await instrument(page);
+    await measureStraightenAlone(page, 'Leica Q2', q2 ?? '', 'working');
+    await measureStraightenAlone(page, 'Leica Q2', q2 ?? '', 'full');
   });
 
   test('a full-size export with the lens on and off, the Leica Q2', async ({ page }) => {

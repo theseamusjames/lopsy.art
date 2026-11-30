@@ -159,11 +159,12 @@ the page's own frames, the slider's thumb with them, to the picture's
 rate (`docs/photonamous-setup.md`, "A drag at full size"). A read that
 needs the frame now still draws it (`renderFrameNow`). Do not add per-move
 work that only the settled value needs: the histogram and the previews
-already wait out a drag. Tests hold the GPU with the development handle's
-`holdPictures` and wait on `isScreenCurrent`
-(`e2e/edit-slow-picture.spec.ts`); a screenshot of the canvas straight
-after a change may be a frame or two early, so wait on `isScreenCurrent`
-or poll.
+already wait out a drag, and so does the resample of the photo's layer
+for Straighten and the lens corrections (`applyAngle`, below). Tests hold
+the GPU with the development handle's `holdPictures` and wait on
+`isScreenCurrent` (`e2e/edit-slow-picture.spec.ts`, with the helpers in
+`e2e/screen-pictures.ts`); a screenshot of the canvas straight after a
+change may be a frame or two early, so wait on `isScreenCurrent` or poll.
 
 **Lens corrections.** A file's lens data arrives as the description's
 `lens` (`src/engine/lens.ts`, `LensDescription`: a warp for each colour
@@ -178,12 +179,16 @@ Straighten is: with a correction the lens pass turns the layer too, so
 the photo is resampled once, and perspective is meant to join the same
 map (`toSource`). A tile's source window comes from `lensSourceWindow`
 (`fillTileLayer`) and tiles are planned with `lensWindowBound`; the
-detail view's key includes the lens settings. A lens resample the
-screen's recipe asks for waits for the next render (`isLayerBehind`,
+detail view's key includes the lens settings. A resample of the layer
+the screen's recipe asks for, the lens pass or Straighten's plain turn
+alike (`layer-step.ts`), waits for the next render (`isLayerBehind`,
 `catchUpLayer`, called by every render and every read of the held
 document), so a drag costs one resample a picture however many pointer
-moves come between two; a new render or read path must go through one of
-those two. The corrected picture
+moves come between two (the render counts' `lensResamples` and `turns`);
+a new render or read path must go through one of those two. Until then
+the layout and the areas stay the picture on screen's, and the Edit view
+hears of the new ones as a view change. The export and preview engines
+resample at once. The corrected picture
 keeps the frame's size, and crop rectangles and the masks' areas are
 normalized to that corrected frame, so `areas.ts` `sourceToDoc` and
 `docToSource` stay the one mapping between stored coordinates and

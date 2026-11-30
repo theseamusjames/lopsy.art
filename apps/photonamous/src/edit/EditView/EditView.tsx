@@ -79,6 +79,8 @@ import { isShapeComponent } from '../area-shape';
 import { newId, newShortId } from '@lopsy/photos-core/library/ids';
 import { LevelTool } from '../LevelTool/LevelTool';
 import { SplitView } from '../SplitView/SplitView';
+import { StraightenGrid } from '../StraightenGrid/StraightenGrid';
+import { isGridPath } from '../straighten-grid';
 import { FULL_RECT, levelAngle, recipeCrop, toFramed, type Rect } from '../../engine/crop';
 import { effectiveFraming, framingAngle, framingFlipV } from '../../engine/recipe-to-adjustments';
 import { ProfileMenu } from '../ProfileMenu/ProfileMenu';
@@ -89,6 +91,7 @@ import { useSplitBefore } from './use-split-before';
 import { useMaskOverlay } from './use-mask-overlay';
 import { useMaskBrush } from './use-mask-brush';
 import { useRangePicker } from './use-range-picker';
+import { useStraightenGrid } from './use-straighten-grid';
 import { isRangeComponent } from '../range-edit';
 import { usePixelReadout } from './use-pixel-readout';
 import { useClippingWarningOnEngine } from '../clipping-warning';
@@ -276,6 +279,8 @@ export function EditView({
   const canEdit = isReady;
   const isBefore = isBeforeToggled || isBeforeHeld;
   useFocusKept(isBefore);
+  // The grid over the photo while Straighten's angle changes by its slider (straighten-grid.ts); Level keeps its own line.
+  const { isShown: isGridShown, linger: lingerGrid, end: endGrid } = useStraightenGrid(draft, canEdit && !isCropping && !isLevelling && !isBefore, photoKey);
   // The sections whose eye is off: the photo is shown without them, and the
   // edit keeps them. For this photo and version only.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(NO_SECTIONS);
@@ -375,11 +380,13 @@ export function EditView({
   const commit = useCallback(
     (changes: Readonly<Record<string, Json>>, label: string) => {
       setDraft(null);
+      // A change made any other way than a grid slider (Level, Reset, a preset, another control) ends the grid's moment.
+      endGrid();
       if (Object.keys(changes).length === 0) return;
       setCommitted({ base: version.recipe, changes: { ...(committed?.base === version.recipe ? committed.changes : {}), ...changes } });
       onEdit(changes, label);
     },
-    [version.recipe, committed, onEdit],
+    [version.recipe, committed, onEdit, endGrid],
   );
 
   const handleSliderChange = useCallback((control: ControlDef, value: number) => {
@@ -387,8 +394,11 @@ export function EditView({
   }, []);
 
   const handleSliderCommit = useCallback(
-    (control: ControlDef, value: number) => commit(sliderChanges(control.path, value), changeLabel(control.historyLabel ?? control.label, control.path, value)),
-    [commit],
+    (control: ControlDef, value: number) => {
+      commit(sliderChanges(control.path, value), changeLabel(control.historyLabel ?? control.label, control.path, value));
+      if (isGridPath(control.path)) lingerGrid();
+    },
+    [commit, lingerGrid],
   );
 
   const handleGroupReset = useCallback(
@@ -502,12 +512,14 @@ export function EditView({
   // Undo and Redo say what they did: by keyboard nothing else on screen speaks.
   const handleUndo = () => {
     const step = history ? stepToUndo(history) : null;
+    endGrid();
     onUndo();
     if (history) announce(step ? `Undone: ${step.label}` : 'Nothing to undo');
   };
 
   const handleRedo = () => {
     const step = history ? stepToRedo(history) : null;
+    endGrid();
     onRedo();
     if (history) announce(step ? `Redone: ${step.label}` : 'Nothing to redo');
   };
@@ -886,6 +898,9 @@ export function EditView({
   const wbDocSize = isPickingWb && canEdit ? engine?.imageSize() ?? null : null;
   const wbPickBox = boxOf(wbDocSize);
   const splitBox = isSplitShown ? boxOf(engine?.imageSize() ?? null) : null;
+  // The document's rectangle on the stage, as the split and the picker have it: it changes with the view, which a
+  // straighten that resizes the crop changes too (a fit), never with a pointer move alone.
+  const gridBox = isGridShown ? boxOf(engine?.imageSize() ?? null) : null;
   const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const beforeSrc = useSplitBefore(
     engine,
@@ -1282,7 +1297,10 @@ export function EditView({
           onChange={handleSliderChange}
           onCommit={handleSliderCommit}
           onReset={handleGroupReset}
-          onAuto={() => setIsLevelling((v) => !v)}
+          onAuto={() => {
+            endGrid();
+            setIsLevelling((v) => !v);
+          }}
           autoLabel={isLevelling ? 'Cancel' : 'Level'}
           autoTitle="Draw along something in the photo that should be level; the Angle slider straightens by keyboard"
         />
@@ -1561,6 +1579,7 @@ export function EditView({
                 onCancel={() => setIsPickingWb(false)}
               />
             )}
+            {gridBox && <StraightenGrid left={gridBox.left} top={gridBox.top} width={gridBox.width} height={gridBox.height} />}
             {isLevelling && canEdit && <LevelTool onLine={handleLevelLine} onCancel={() => setIsLevelling(false)} />}
             {areaHandles}
             {maskBrush.cursor}

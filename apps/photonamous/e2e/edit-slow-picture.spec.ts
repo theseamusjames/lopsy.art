@@ -1,5 +1,6 @@
 import { expect, test, type Page } from './test';
 import { harnessSteps, openGeneratedImage, openHarness, waitForReady } from './harness';
+import { framesPass, holdPictures, isScreenCurrent, readHistogram, renderCount, screenRenders, shown } from './screen-pictures';
 
 /**
  * A drag on a slider while the GPU is busy with a picture
@@ -16,42 +17,24 @@ import { harnessSteps, openGeneratedImage, openHarness, waitForReady } from './h
  * size is measured, not tested (edit-speed.spec.ts, `drag`).
  */
 
-/** The screen's renders so far (src/engine/render-counts.ts). */
-async function screenRenders(page: Page): Promise<number> {
-  return page.evaluate(() => (window as unknown as { __lopsyRenderCounts: { screen: number } }).__lopsyRenderCounts.screen);
-}
-
-async function holdPictures(page: Page, isOn: boolean): Promise<void> {
-  await page.evaluate((isOn) => {
-    const engine = window.__photonamousScreenEngine;
-    if (!engine) throw new Error('no screen engine (a development build is needed)');
-    engine.holdPictures(isOn);
-  }, isOn);
-}
-
-const isScreenCurrent = (page: Page): Promise<boolean> => page.evaluate(() => window.__photonamousScreenEngine?.isScreenCurrent() === true);
-
-/** A few animation frames pass in the page: whatever a frame would draw has had its chance. */
-async function framesPass(page: Page, count = 4): Promise<void> {
-  await page.evaluate(async (count) => {
-    for (let i = 0; i < count; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
-  }, count);
-}
-
-/** The photo as the screen shows it. */
-const shown = (page: Page): Promise<Buffer> => page.getByTestId('edit-canvas').screenshot({ animations: 'disabled' });
-
 interface Drag {
   /** Moves the pointer to the next place along the track and answers the value the slider then shows. */
   readonly step: () => Promise<string>;
 }
 
-/** Presses on the Exposure slider's track, right of its thumb, and waits until the screen shows that value. */
-async function startDrag(page: Page): Promise<Drag> {
-  const slider = page.getByTestId('edit-panel').getByRole('slider', { name: 'Exposure', exact: true });
+/** Opens one section of the Edit panel (one is open at a time). */
+async function openSection(page: Page, title: string): Promise<void> {
+  const button = page.getByTestId('edit-panel').getByRole('button', { name: title, exact: true });
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** Presses on a slider's track (Exposure's, unless named), right of its thumb, and waits until the screen shows that value. */
+async function startDrag(page: Page, name = 'Exposure'): Promise<Drag> {
+  const slider = page.getByTestId('edit-panel').getByRole('slider', { name, exact: true });
   await slider.scrollIntoViewIfNeeded();
   const box = await slider.boundingBox();
-  if (!box) throw new Error('no Exposure slider');
+  if (!box) throw new Error(`no ${name} slider`);
   const y = box.y + box.height / 2;
   let at = 0.55;
   await page.mouse.move(box.x + box.width * at, y);
@@ -61,7 +44,7 @@ async function startDrag(page: Page): Promise<Drag> {
     step: async () => {
       at += 0.04;
       await page.mouse.move(box.x + box.width * at, y);
-      return page.getByLabel('Exposure value').inputValue();
+      return page.getByLabel(`${name} value`, { exact: true }).inputValue();
     },
   };
 }
@@ -163,4 +146,62 @@ test('a key step and a typed value are drawn as they always were, with nothing h
   await expect.poll(() => harnessSteps(page)).toHaveLength(2);
   await expect.poll(() => isScreenCurrent(page)).toBe(true);
   expect((await shown(page)).equals(stepped)).toBe(false);
+});
+
+test('while the GPU is busy Straighten’s steps wait too: one turn for the last of them, and a read brings the layer up to date first', async ({ page }) => {
+  // As edit-lens.spec.ts's lens slider, with no lens correction: the plain turn of the layer waits for the next picture.
+  // A photo whose working image is its full size: once Angle is let go the preview is made, and on a larger photo
+  // the straightened crop would load the full size then, another picture between the two compared below.
+  await openHarness(page, { fullSize: 'held' });
+  await openGeneratedImage(page, 900, 600);
+  await waitForReady(page);
+  await expect.poll(() => isScreenCurrent(page)).toBe(true);
+  await openSection(page, 'Straighten');
+  const drag = await startDrag(page, 'Angle');
+  const turns = (await renderCount(page, 'turns')) ?? 0;
+  const resamples = await renderCount(page, 'lensResamples');
+  const renders = await screenRenders(page);
+  await holdPictures(page, true);
+
+  // The first step is drawn, its turn with it; the GPU then never finishes that picture.
+  const values = [await drag.step()];
+  await expect.poll(() => screenRenders(page)).toBe(renders + 1);
+  expect(await renderCount(page, 'turns')).toBe(turns + 1);
+  // Five more: the slider shows each, and none is turned or drawn while the GPU is busy.
+  for (let i = 0; i < 5; i++) values.push(await drag.step());
+  expect(new Set(values).size, `the slider moved with every step: ${values.join(', ')}`).toBe(values.length);
+  await framesPass(page);
+  expect(await screenRenders(page)).toBe(renders + 1);
+  expect(await renderCount(page, 'turns'), 'no turn waits behind the picture in flight').toBe(turns + 1);
+  expect(await isScreenCurrent(page)).toBe(false);
+
+  // A read that needs the picture now brings the layer up to the last value first: one turn.
+  await readHistogram(page);
+  expect(await renderCount(page, 'turns')).toBe(turns + 2);
+
+  // The GPU is done: the last value is on the screen, and nothing more is turned for it.
+  await holdPictures(page, false);
+  await expect.poll(() => isScreenCurrent(page)).toBe(true);
+  await framesPass(page);
+  expect(await renderCount(page, 'turns')).toBe(turns + 2);
+  await page.mouse.up();
+  const value = page.getByLabel('Angle value', { exact: true });
+  await expect(value).toHaveValue(values.at(-1) ?? '');
+  await expect.poll(() => harnessSteps(page)).toHaveLength(1);
+  await expect.poll(() => isScreenCurrent(page)).toBe(true);
+  await framesPass(page);
+  expect(await renderCount(page, 'turns'), 'letting go turns nothing more').toBe(turns + 2);
+  // No lens correction is in use: the lens pass never ran.
+  expect(await renderCount(page, 'lensResamples')).toBe(resamples);
+  const dragged = await shown(page);
+
+  // The same value typed afresh, with nothing held, is the same picture on the screen.
+  await value.fill('0');
+  await value.press('Enter');
+  await expect.poll(() => isScreenCurrent(page)).toBe(true);
+  await value.fill((values.at(-1) ?? '').replace('+', ''));
+  await value.press('Enter');
+  await expect(value).toHaveValue(values.at(-1) ?? '');
+  await expect.poll(() => isScreenCurrent(page)).toBe(true);
+  expect((await shown(page)).equals(dragged), 'the screen showed the last value’s picture').toBe(true);
 });

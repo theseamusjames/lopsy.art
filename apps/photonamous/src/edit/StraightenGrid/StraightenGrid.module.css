@@ -1,0 +1,46 @@
+/*
+ * Over the photo, level with the screen. A line is a 1 px light hairline on
+ * a 3 px dark one, so it reads on light and dark photos; the centre pair is
+ * the same, a little stronger. The colours are the picture's, not the UI's:
+ * white and black at fixed strengths, as the crop's thirds are.
+ */
+.grid {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  shape-rendering: crispEdges;
+  animation: grid-in var(--transition-fast) both;
+}
+
+.shade,
+.line,
+.centre {
+  fill: none;
+}
+
+.shade {
+  stroke: rgb(0 0 0 / 35%);
+  stroke-width: 3;
+}
+
+.line {
+  stroke: rgb(255 255 255 / 70%);
+  stroke-width: 1;
+}
+
+.centre {
+  stroke: rgb(255 255 255 / 90%);
+  stroke-width: 1;
+}
+
+@keyframes grid-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grid {
+    animation: none;
+  }
+}
