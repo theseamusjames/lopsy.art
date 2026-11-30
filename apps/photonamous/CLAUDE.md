@@ -178,7 +178,12 @@ Straighten is: with a correction the lens pass turns the layer too, so
 the photo is resampled once, and perspective is meant to join the same
 map (`toSource`). A tile's source window comes from `lensSourceWindow`
 (`fillTileLayer`) and tiles are planned with `lensWindowBound`; the
-detail view's key includes the lens settings. The corrected picture
+detail view's key includes the lens settings. A lens resample the
+screen's recipe asks for waits for the next render (`isLayerBehind`,
+`catchUpLayer`, called by every render and every read of the held
+document), so a drag costs one resample a picture however many pointer
+moves come between two; a new render or read path must go through one of
+those two. The corrected picture
 keeps the frame's size, and crop rectangles and the masks' areas are
 normalized to that corrected frame, so `areas.ts` `sourceToDoc` and
 `docToSource` stay the one mapping between stored coordinates and

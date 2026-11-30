@@ -982,13 +982,7 @@ function windowSizeOf(geometry: OwnGeometry): WindowSize | undefined {
  * gain map (the engine refuses gains without one, or the wrong number).
  */
 function compositeThroughLens(engine: Engine, call: LensCall, json: string, sourceX: number, sourceY: number): void {
-  if (!call.gains) {
-    compositeLayerTransformLens(engine, json, sourceX, sourceY);
-    return;
-  }
-  // Typed here with the gains, which a package built before gain maps does not declare.
-  const withGains: (engine: Engine, json: string, sourceX: number, sourceY: number, gains: Float32Array) => void = compositeLayerTransformLens;
-  withGains(engine, json, sourceX, sourceY, call.gains);
+  compositeLayerTransformLens(engine, json, sourceX, sourceY, call.gains);
 }
 
 /** The areas' frame for the photo at its own size: its oriented size, framing, straighten and crop there. */
@@ -1040,6 +1034,15 @@ class PhotoEngine implements DevelopEngine {
   private appliedAngle = 0;
   /** The lens settings the layer was resampled with (lens.ts `lensKey`); '' when it was not. */
   private appliedLensKey = '';
+  /**
+   * The screen's recipe has moved the layer's lens resample on, and the
+   * resample waits for the next render (`catchUpLayer`): until then the
+   * layer, `appliedAngle`, `appliedLensKey`, `turnedRect`, the layout and
+   * the areas all still describe the layer as it was.
+   */
+  private isLayerBehind = false;
+  /** While `setRecipe` applies the screen's recipe: a lens resample it asks for may wait for the next render. */
+  private isScreenRecipeChange = false;
   private pristineId: string | null = null;
   /** Where the resampled layer sits in the framed image's pixels; null when it is not resampled. */
   private turnedRect: { x: number; y: number; width: number; height: number } | null = null;
@@ -1943,7 +1946,12 @@ class PhotoEngine implements DevelopEngine {
 
   setRecipe(recipe: Recipe): void {
     this.screenRecipe = recipe;
-    this.useRecipe(recipe);
+    this.isScreenRecipeChange = true;
+    try {
+      this.useRecipe(recipe);
+    } finally {
+      this.isScreenRecipeChange = false;
+    }
   }
 
   private useRecipe(recipe: Recipe): void {
@@ -1982,7 +1990,7 @@ class PhotoEngine implements DevelopEngine {
       }
     }
     this.applyFraming(effectiveFraming(this.recipe.framing));
-    this.applyAngle(framingAngle(this.recipe.framing));
+    this.applyAngle(framingAngle(this.recipe.framing), this.isScreenRecipeChange);
     this.layout();
     this.applyAreas();
     // Settings that reach further than the tile's apron: the held image until a wider tile loads.
@@ -2084,6 +2092,7 @@ class PhotoEngine implements DevelopEngine {
     }
     this.appliedAngle = 0;
     this.appliedLensKey = '';
+    this.isLayerBehind = false;
     this.turnedRect = null;
     this.layoutKey = null;
   }
@@ -2119,12 +2128,27 @@ class PhotoEngine implements DevelopEngine {
    * the layer re-rendered turned about its centre through the engine's
    * affine layer transform. With one, the same flow through the lens pass,
    * which turns it too, so the photo is resampled once (`resampleThroughLens`).
+   *
+   * A lens resample the screen's recipe asks for (`mayWait`, from
+   * `setRecipe`) is left to the next render, which brings the layer up to
+   * date first (`catchUpLayer`): a drag's steps then cost one resample a
+   * picture, made when the GPU is free (gpu-work.ts), however many pointer
+   * moves come between two pictures. Straighten alone is not deferred.
    */
-  private applyAngle(angle: number): void {
+  private applyAngle(angle: number, mayWait = false): void {
     if (!this.sourceSize) return;
     const lens = this.layerLensSettings(angle);
     const key = lensKey(lens);
-    if (angle === this.appliedAngle && key === this.appliedLensKey) return;
+    if (angle === this.appliedAngle && key === this.appliedLensKey) {
+      this.isLayerBehind = false;
+      return;
+    }
+    if (lens && mayWait && this.isScreen) {
+      this.isLayerBehind = true;
+      this.invalidate();
+      return;
+    }
+    this.isLayerBehind = false;
     if (lens) {
       try {
         this.resampleThroughLens(angle, lens, key);
@@ -2225,11 +2249,33 @@ class PhotoEngine implements DevelopEngine {
     } finally {
       dropFloat(this.engine);
     }
+    renderCounts.lensResamples += 1;
     const [x = 0, y = 0, w = width, h = height] = getLayerEngineBounds(this.engine, this.layerId);
     this.turnedRect = { x, y, width: w, height: h };
     this.appliedAngle = angle;
     this.appliedLensKey = key;
     this.invalidate();
+  }
+
+  /**
+   * The lens resample a screen recipe change left behind (`applyAngle`),
+   * made now, and what depends on the layer's place and size: the layout
+   * and the areas. Every render goes through here first (`renderFor`), and
+   * so does every read of the held document (`withHeldDocument`), the
+   * reads the engine composites for itself included: no render and no read
+   * of the picture sees a layer one step behind. Only what describes the
+   * layer without drawing it (`areaFrame`, `imageSize`) still does until
+   * then, as the screen does. A detail tile waits for it (`canShowDetail`),
+   * and may load once it is done.
+   */
+  private catchUpLayer(): void {
+    if (!this.isLayerBehind) return;
+    this.isLayerBehind = false;
+    if (this.isDisposed || !this.sourceSize) return;
+    this.applyAngle(framingAngle(this.recipe.framing));
+    this.layout();
+    this.applyAreas();
+    this.scheduleDetail();
   }
 
   private grainSeedValue = 0;
@@ -2640,6 +2686,7 @@ class PhotoEngine implements DevelopEngine {
 
   /** One engine render, counted by what it was for (render-counts.ts). */
   private renderFor(kind: RenderKind, isApart = false): void {
+    this.catchUpLayer();
     renderCounts[kind] += 1;
     // An animation frame's render of a slow picture is drawn apart from the screen (gpu-work.ts), where the
     // document changed: a later frame shows it. Any other render draws the screen as it always has.
@@ -2820,6 +2867,7 @@ class PhotoEngine implements DevelopEngine {
       this.fullLoads.isTooLarge() &&
       this.fullLoads.tileBudget() !== null &&
       !this.isCropEditing &&
+      !this.isLayerBehind &&
       this.tileSourceKind() !== null
     );
   }
@@ -3045,6 +3093,8 @@ class PhotoEngine implements DevelopEngine {
    * alone.
    */
   private async withHeldDocument<T>(work: () => Promise<T>): Promise<T> {
+    // A layer a screen change left behind is brought up to date first: some reads composite in the engine without a render here.
+    this.catchUpLayer();
     if (!this.detail && !this.parkedDetail && !this.detailLoad && this.heldReads === 0) return work();
     this.heldReads += 1;
     if (this.detail) {

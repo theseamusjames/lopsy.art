@@ -460,6 +460,15 @@ cd apps/photonamous && PHOTONAMOUS_GPU=hardware LOPSY_RAF_SAMPLES=<dir> npx play
 cd apps/photonamous && PHOTONAMOUS_GPU=hardware PHOTONAMOUS_RENDERER=webgl LOPSY_RAF_SAMPLES=<dir> npx playwright test e2e/edit-speed.spec.ts
 ```
 
+`e2e/edit-lens.spec.ts` measures the lens resample the same way, in its
+last group ("what a lens resample costs"; only with
+`PHOTONAMOUS_GPU=hardware`): one step and one long drag of Exposure,
+Distortion and Angle at the working size and at full size, with the
+frames the page presented, the pictures drawn and the lens resamples
+counted, and a full-size export with the lens on and off, on the Leica Q2
+of `LOPSY_DNG_CAMERA_SAMPLES` and on the files of
+`LOPSY_DNG_LENS_SAMPLES`.
+
 The old chain is `?develop=legacy` on a page of a development build
 (`apps/photonamous/src/engine/develop-override.ts`; production builds
 ignore it): every engine keeps the working space off and the app sends

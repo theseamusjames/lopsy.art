@@ -17,12 +17,14 @@ export interface RenderCounts {
   readback: number;
   histogramReads: number;
   previewEncodes: number;
+  /** Lens passes over the photo's whole layer (develop-engine.ts `resampleThroughLens`); a tile's are not counted. */
+  lensResamples: number;
 }
 
 export type RenderKind = 'screen' | 'histogram' | 'offscreen' | 'restore' | 'readback';
 
 export function emptyCounts(): RenderCounts {
-  return { screen: 0, histogram: 0, offscreen: 0, restore: 0, readback: 0, histogramReads: 0, previewEncodes: 0 };
+  return { screen: 0, histogram: 0, offscreen: 0, restore: 0, readback: 0, histogramReads: 0, previewEncodes: 0, lensResamples: 0 };
 }
 
 export const renderCounts: RenderCounts = emptyCounts();
