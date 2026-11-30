@@ -504,3 +504,41 @@ fn what_is_out_of_range_is_refused_and_a_new_mark_replaces_the_old() {
     assert!(refused.is_err_and(|e| e.contains("Lab")));
     assert_no_gpu_errors();
 }
+
+/// The 16-bit read and the encode apart (`commands::export::read_export_u16`,
+/// `export_u16_size`, `encode_tiff_16`, `encode_png_16`), as Photonamous
+/// encodes in a worker, against the joined export's file: the same bytes,
+/// with the frame, sharpening and a mark set and without, with the working
+/// space and without, for every colour space code and an unknown one.
+#[test]
+fn the_read_and_the_encode_apart_give_the_joined_export_s_files() {
+    let (w, h) = (48u32, 32u32);
+    for ws in [false, true] {
+        let Some(mut engine) = engine_with_picture(w, h, ws) else { return };
+        let bytes = mark_bytes(20, 12);
+        for dressed in [false, true] {
+            if dressed {
+                commands::develop::set_export_frame(&mut engine, &frame_values(w, h)).expect("frame");
+                set_sharpen(&mut engine);
+                commands::develop::set_export_watermark_pixels(&mut engine, &bytes, 20, 12, 4, 3, 0.8).expect("mark");
+            }
+            for code in [0u8, 1, 2, 9] {
+                let what = format!("working space {ws}, framed and marked {dressed}, code {code}");
+                let (sw, sh) = commands::export::export_u16_size(&engine);
+                let pixels = now(commands::export::read_export_u16(&mut engine, code));
+                assert_eq!(pixels.len(), (sw * sh * 4) as usize, "{what}: the read is the size's");
+                let tiff = commands::export::encode_tiff_16(&pixels, sw, sh, code).expect("TIFF");
+                let png = commands::export::encode_png_16(&pixels, sw, sh, code).expect("PNG");
+                assert!(tiff == now(compositor::export_tiff_16(&mut engine, code)), "{what}: the TIFF");
+                assert!(png == now(compositor::export_png_16(&mut engine, code)), "{what}: the PNG");
+            }
+            if dressed {
+                assert_ne!(commands::export::export_u16_size(&engine), (w, h), "the frame sizes the read");
+                commands::develop::clear_export_frame(&mut engine);
+                commands::develop::clear_export_sharpen(&mut engine);
+                commands::develop::clear_export_watermark(&mut engine);
+            }
+        }
+        assert_no_gpu_errors();
+    }
+}
