@@ -333,6 +333,21 @@ test('every view, as a user reaches it', async ({ page }) => {
     await expect(edit.getByRole('group', { name: 'Mask 2 brush', exact: true })).toBeVisible();
   });
 
+  await step(page, 'edit view, masks, a brightness range open with its controls', async () => {
+    await newMask(page, 'Brightness range');
+    await expect(page.getByTestId('range-picker')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('range-picker')).toHaveCount(0);
+    await expect(edit.getByRole('group', { name: 'Mask 3 brightness range', exact: true })).toBeVisible();
+  });
+
+  await step(page, 'edit view, masks, a color range with its picker on', async () => {
+    await newMask(page, 'Color range');
+    await expect(edit.getByRole('group', { name: 'Mask 4 color range', exact: true })).toBeVisible();
+    await expect(page.getByTestId('range-picker-hint')).toBeVisible();
+  });
+  await page.keyboard.press('Escape');
+
   await step(page, 'edit view, split before and after', async () => {
     await edit.getByRole('button', { name: 'Split' }).click();
   });

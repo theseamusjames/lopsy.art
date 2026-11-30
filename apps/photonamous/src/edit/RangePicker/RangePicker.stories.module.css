@@ -1,0 +1,16 @@
+.stage {
+  position: relative;
+  width: 480px;
+  height: 320px;
+  background: var(--color-bg-canvas);
+}
+
+/* The document: a dark half and a bright half, where the stage's box says it is. */
+.picture {
+  position: absolute;
+  top: 40px;
+  left: 40px;
+  width: 400px;
+  height: 240px;
+  background: linear-gradient(90deg, var(--color-bg-secondary) 0 50%, var(--color-primary-text) 50% 100%);
+}

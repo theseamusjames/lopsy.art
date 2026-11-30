@@ -183,9 +183,12 @@ function areaFloats(area: Area, frame: AreaFrame): number[] {
  * at `chroma / 100 × COLOR_CHROMA_SCALE` in the hue's direction, within
  * `range / 100 × COLOR_RANGE_SCALE`, softened over `soft / 100 ×
  * COLOR_RANGE_SCALE`. The pickers read a sample back through the same two.
+ * Saturation reaches the strongest primaries (sRGB blue is about 0.6);
+ * most of what a photo holds lies within 0.15 of grey, so Range reaches
+ * 0.1 at most, and at its default, 30, a muted brown is told from a grey.
  */
 export const COLOR_CHROMA_SCALE = 0.6;
-export const COLOR_RANGE_SCALE = 0.3;
+export const COLOR_RANGE_SCALE = 0.1;
 
 /** Floats per component in `setImageAreaMask`. */
 export const COMPONENT_FLOATS = 12;
