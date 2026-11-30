@@ -465,7 +465,8 @@ last group ("what a lens resample costs"; only with
 `PHOTONAMOUS_GPU=hardware`): one step and one long drag of Exposure,
 Distortion and Angle at the working size and at full size, with the
 frames the page presented, the pictures drawn and the lens resamples
-counted, and a full-size export with the lens on and off, on the Leica Q2
+and plain turns counted, Straighten alone with no trace taken, and a
+full-size export with the lens on and off, on the Leica Q2
 of `LOPSY_DNG_CAMERA_SAMPLES` and on the files of
 `LOPSY_DNG_LENS_SAMPLES`.
 
@@ -538,6 +539,29 @@ and on WebGL, where the heavy recipe's Large details had nine pictures
 queued and the page at 200 frames, the page is back at 280 to 290. A picture counts as
 slow above 34 ms on the GPU, two frames at 60 a second, and as fast
 again below 24.
+
+The resample of the photo's layer waits its turn the same way, the
+lens pass and Straighten's plain turn alike: a recipe change from the
+screen leaves it to the next picture, so a drag makes one resample a
+picture. Before the plain turn waited, it ran on every pointer move.
+An 8368 × 5584 photo at full size, a 2.9 s drag of Straighten's Angle
+with no lens correction, on the same machine:
+
+| Straighten alone, full size | Frames presented a second | Pictures a second | Turns in the drag |
+|---|---|---|---|
+| WebGPU, before | 80 | 1 | one a pointer move |
+| WebGPU, now | 106 to 108 | 6 to 12 (13 to 16 with no trace taken) | 18 to 34 (37 to 45) |
+| WebGL, before | 6 | 0.4 | one a pointer move |
+| WebGL, now | 101 to 107 | 4 to 5 (7 with no trace taken) | 12 to 15 (19 to 21) |
+
+(Two runs each; the lower figures are from a run made while other work
+shared the GPU.) On the working image, with no trace taken, the page
+keeps 104 to 106 animation frames a second and draws 52 to 74 pictures a
+second on WebGPU and 53 to 63 on WebGL, a turn for each. (Only the first Angle drag on a photo measures
+the working size: once it is let go the preview is made, and a
+straightened crop that leaves the working image smaller than the preview
+loads the full size, which the series that follow run on. Each series
+prints the document it ended on.)
 
 A test cannot set how long a GPU takes, so the development build's
 handle holds it: `window.__photonamousScreenEngine.holdPictures(true)`

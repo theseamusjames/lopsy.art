@@ -1,10 +1,53 @@
 import { expect, test, type Page } from './test';
-import { imageStats, openGeneratedImage, openHarness, openTopBottomImage, settledPreview, waitForPreview, waitForReady } from './harness';
+import { harnessSteps, imageStats, openGeneratedImage, openHarness, openTopBottomImage, settledPreview, waitForPreview, waitForReady } from './harness';
+import { framesPass, isScreenCurrent, renderCount, shown } from './screen-pictures';
 
 async function setValue(page: Page, label: string, value: string): Promise<void> {
   const readout = page.getByLabel(`${label} value`, { exact: true });
   await readout.fill(value);
   await readout.press('Enter');
+}
+
+function edits(page: Page) {
+  return page.getByRole('complementary', { name: 'Edits' });
+}
+
+/** Opens one section of the Edit panel (one is open at a time). */
+async function openSection(page: Page, title: string): Promise<void> {
+  const button = edits(page).getByRole('button', { name: title, exact: true });
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** The open version's recipe with Straighten's angle set, as one step (the harness's 'Test edit'). */
+async function stepAngle(page: Page, angle: number): Promise<void> {
+  await page.evaluate((angle) => {
+    const w = window as unknown as { __photosHarness?: { recipe: { framing: Record<string, unknown> } | null }; __photosHarnessStep?: (recipe: unknown) => void };
+    const recipe = w.__photosHarness?.recipe;
+    if (!recipe || !w.__photosHarnessStep) throw new Error('no harness recipe');
+    w.__photosHarnessStep({ ...recipe, framing: { ...recipe.framing, angle } });
+  }, angle);
+}
+
+/** Straighten's angle in the open version's recipe. */
+async function recipeAngle(page: Page): Promise<number | null> {
+  return page.evaluate(() => {
+    const angle = (window as unknown as { __photosHarness?: { recipe: { framing: { angle?: number } } | null } }).__photosHarness?.recipe?.framing.angle;
+    return typeof angle === 'number' ? angle : null;
+  });
+}
+
+/** Draws a line with the Level tool from `a` to `b`, in pixels from the tool's top-left. */
+async function drawLevelLine(page: Page, a: { x: number; y: number }, b: { x: number; y: number }): Promise<void> {
+  await page.getByRole('button', { name: 'Level Straighten' }).click();
+  const tool = page.getByTestId('level-tool');
+  const box = await tool.boundingBox();
+  if (!box) throw new Error('no level tool');
+  await page.mouse.move(box.x + a.x, box.y + a.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + b.x, box.y + b.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(tool).toHaveCount(0);
 }
 
 async function exportJpeg(page: Page): Promise<number> {
@@ -38,17 +81,41 @@ test.describe('Straighten, flip vertical, presets and detail', () => {
     await openHarness(page);
     await openGeneratedImage(page);
     await waitForReady(page);
-    await page.getByRole('button', { name: 'Level Straighten' }).click();
-    const tool = page.getByTestId('level-tool');
-    const box = await tool.boundingBox();
-    if (!box) throw new Error('no level tool');
-    await page.mouse.move(box.x + 200, box.y + 300);
-    await page.mouse.down();
-    await page.mouse.move(box.x + 500, box.y + 330, { steps: 5 });
-    await page.mouse.up();
-    await expect(tool).toHaveCount(0);
+    await drawLevelLine(page, { x: 200, y: 300 }, { x: 500, y: 330 });
     const angle = Number((await page.getByLabel('Angle value', { exact: true }).inputValue()).replace('−', '-'));
     expect(angle).toBeCloseTo(-5.7, 0);
+  });
+
+  test('Level levels the line drawn: the angle is the line’s, and the picture on screen is that angle’s, turned once', async ({ page }) => {
+    // Straighten alone waits for the next picture (develop-engine.ts applyAngle); Level's angle is the line's all the same.
+    await openHarness(page, { fullSize: 'held' });
+    await openGeneratedImage(page, 900, 600);
+    await waitForReady(page);
+    await expect.poll(() => isScreenCurrent(page)).toBe(true);
+    await stepAngle(page, 3);
+    await expect.poll(() => recipeAngle(page)).toBe(3);
+    await expect.poll(() => isScreenCurrent(page)).toBe(true);
+    const turns = (await renderCount(page, 'turns')) ?? 0;
+
+    // A line 30 down over 300 across: levelAngle turns the photo by −5.71° more.
+    await drawLevelLine(page, { x: 200, y: 300 }, { x: 500, y: 330 });
+    const delta = Math.round(-((Math.atan2(30, 300) * 180) / Math.PI) * 100) / 100;
+    expect(delta).toBe(-5.71);
+    await expect.poll(() => recipeAngle(page)).toBe(Math.round((3 + delta) * 100) / 100);
+    await expect.poll(() => isScreenCurrent(page)).toBe(true);
+    await framesPass(page);
+    expect(await renderCount(page, 'turns'), 'one turn for the levelled angle').toBe(turns + 1);
+    const levelled = await shown(page);
+
+    // The same angle set afresh is the same picture: what is on the screen is the levelled angle's.
+    const angle = await recipeAngle(page);
+    await stepAngle(page, 0);
+    await expect.poll(() => recipeAngle(page)).toBe(0);
+    await expect.poll(() => isScreenCurrent(page)).toBe(true);
+    await stepAngle(page, angle ?? 0);
+    await expect.poll(() => recipeAngle(page)).toBe(angle);
+    await expect.poll(() => isScreenCurrent(page)).toBe(true);
+    expect((await shown(page)).equals(levelled), 'the screen shows the levelled angle').toBe(true);
   });
 
   test('Flip vertical turns the photo upside down', async ({ page }) => {
