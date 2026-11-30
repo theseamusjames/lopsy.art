@@ -200,7 +200,8 @@ pub struct RawDescription {
     /// no colour. `null` otherwise, and for a format that does not say.
     pub monochrome: Option<crate::monochrome::Monochrome>,
     /// The lens corrections the file offers, on the oriented frame at full
-    /// size (`crate::lens::LensDescription`): today a DNG's opcode lists.
+    /// size (`crate::lens::LensDescription`): today a DNG's opcode lists
+    /// and a RAF's lens tables (`crate::raf::lens`, as radial curves).
     /// `null` when it offers none.
     pub lens: Option<crate::lens::LensDescription>,
 }

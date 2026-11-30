@@ -14,7 +14,7 @@ impl RawFormat for Raf {
 
     fn prepare(data: &[u8], _look: &OpeningLook) -> Result<RawPlane<RafRenderParams>, String> {
         let prep = raf::prepare_raf(data, RafDecodeOpts::default()).map_err(|e| format!("RAF decode failed: {e}"))?;
-        Ok(RawPlane { params: prep.params, plane: prep.mosaic, not_applied: Vec::new(), debug_log: prep.debug_log, lens: None })
+        Ok(RawPlane { params: prep.params, plane: prep.mosaic, not_applied: Vec::new(), debug_log: prep.debug_log, lens: prep.lens })
     }
 
     fn describe(data: &[u8], prep: &RawPlane<RafRenderParams>, _look: &OpeningLook) -> Result<RawDescription, String> {
@@ -48,7 +48,7 @@ impl RawFormat for Raf {
             },
             finished_bands: Self::FINISHED_BANDS,
             monochrome: p.monochrome(),
-            lens: None,
+            lens: prep.lens.clone(),
         })
     }
 

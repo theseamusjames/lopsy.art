@@ -391,7 +391,7 @@ fn write_crops(dir: &std::path::Path, path: &std::path::Path, prep: &RafMosaic, 
     std::fs::create_dir_all(dir).unwrap();
     let (w, h) = (prep.params.width as usize, prep.params.height as usize);
     let plain = RafRenderParams { highlight_chroma: None, ..prep.params.clone() };
-    let plain_prep = RafMosaic { params: plain, mosaic: prep.mosaic.clone(), exif_info: prep.exif_info.clone(), debug_log: Vec::new() };
+    let plain_prep = RafMosaic { params: plain, mosaic: prep.mosaic.clone(), exif_info: prep.exif_info.clone(), debug_log: Vec::new(), lens: None };
     let before_whole = render_bands(&plain_prep, &[RafBand { y0: 0, y1: h as u32, src_y0: 0, src_y1: h as u32 }]);
     let clip = prep.params.clip_levels.unwrap();
     // Partly clipped pixels per 256-pixel tile; crops centred on the two fullest.

@@ -651,6 +651,13 @@ every `.dng` in it and know each by what its description says, not by
 name; the Leica Q2 in `LOPSY_DNG_CAMERA_SAMPLES` is their sample with a
 warp for each colour. `dng_lens.rs` also measures the corrected render
 against the picture the camera embedded in the file.
+A RAF's lens corrections are checked the same way by
+`core/tests/raf_lens.rs` (`--release`) on every `.raf` in
+`LOPSY_RAF_SAMPLES`, and on every one in `LOPSY_RAF_LENS_SAMPLES` when
+that names a folder of more bodies and lenses (uncompressed files,
+which this decoder opens for most bodies); it knows a file by what its
+description says, and prints for each how far the corrected render is
+from the camera's own picture.
 The Canon and Nikon tests (photos-core's `import/cr2-nef.test.ts`,
 `e2e/import-cr2.spec.ts`, `e2e/import-nef.spec.ts`, the engine's
 `cr2_*`, `cr3_*` and `nef_*` tests) read the raw.pixls.us files (CC0) in
@@ -677,7 +684,17 @@ thirteen minutes with four workers. A change that
 is meant to move the RAW develop records new fingerprints for the
 renderer a run is on with `LOPSY_RAW_PARITY_UPDATE=1` (run it once per
 renderer, with `-g` to record only the samples meant to change); one
-that is not must leave them as they are.
+that is not must leave them as they are. A RAF opens with its lens
+corrections on, so where the page offers the Lens switch (not on the
+no-float way, whose baked decode has no lens data) each RAF recipe is
+also fingerprinted with the switch turned off, under
+`<key> <recipe>:lens-off`. Those records are the fingerprints stored
+before RAFs had lens corrections, moved to the new key unchanged: they
+prove the switch off renders exactly as before. Update mode compares
+them and never rewrites them; only `LOPSY_RAW_PARITY_UPDATE_LENS_OFF=1`
+does, which throws that proof away. Another sample gets the lens-off
+pass only where such a record is stored (none is). With it the eight
+RAFs take about fifteen minutes with four workers, on each renderer.
 
 **Renders for review.** `e2e/raw-review.config.ts` (not part of the
 suite) opens every DNG and ARW sample, and one RAF, in the Edit view at

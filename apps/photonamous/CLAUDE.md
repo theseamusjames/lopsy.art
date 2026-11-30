@@ -168,7 +168,8 @@ change may be a frame or two early, so wait on `isScreenCurrent` or poll.
 
 **Lens corrections.** A file's lens data arrives as the description's
 `lens` (`src/engine/lens.ts`, `LensDescription`: a warp for each colour
-plane, a radial fall-off, a gain map), and the recipe's `lens` group
+plane, a radial fall-off, a gain map, or radial curves where the file
+gives tables of radius knots), and the recipe's `lens` group
 adds the switch for it and three manual sliders. `lensSettings` in that
 file is the one builder of what the engine's lens pass takes
 (`engine/src/develop/mod.rs`, "Lens"); it returns nothing when no
@@ -194,7 +195,8 @@ normalized to that corrected frame, so `areas.ts` `sourceToDoc` and
 `docToSource` stay the one mapping between stored coordinates and
 document pixels: a new mask or on-photo tool calls them and needs to
 know nothing about the lens. `e2e/edit-lens.spec.ts` covers the switch,
-the sliders, exports, tiles and the detail view on real DNGs.
+the sliders, exports, tiles and the detail view on real DNGs and a real
+RAF.
 
 **Photos larger than the GPU.** One threshold, in `src/engine/full-size.ts`:
 a photo whose own long edge is larger than `editableLimit(textureLimit)`

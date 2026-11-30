@@ -52,10 +52,32 @@ import { HOLD_WORKING_IMAGE, previewCount, settledPreview, waitForPreview, waitF
  * which has none, and a portrait Z 30 in Nikon's lossless compression). In recipe 2 a DNG, ARW, CR2 or NEF takes the first look after
  * its camera's (Neutral, or a ProRAW's Standard).
  *
+ * Lens-off records. A RAF opens with its own lens corrections in use (the
+ * Lens section's switch "Use the photo’s lens data" on), and with the
+ * switch off it must render exactly as it did before RAFs had lens
+ * corrections. So where the page offers the switch (it is unavailable on
+ * the no-float way, whose baked decode has no lens data) each recipe is
+ * fingerprinted twice: as it is, under `<key> <recipe>`, and with the
+ * switch turned off through the page, under `<key> <recipe>:lens-off`;
+ * the switch is then turned on again, which must give the first render
+ * back, before the next recipe. A RAF's lens-off records are the lines
+ * stored under `<key> <recipe>` before lens corrections came to RAFs,
+ * moved to the new key unchanged, so they prove that the switch turned off
+ * gives the old render. Another sample is fingerprinted with the switch off
+ * only where a lens-off record is stored for it (none is: the Leica Q2,
+ * whose switch is offered, had its fingerprints re-recorded with its lens
+ * data in use when a DNG's lens corrections came, so none from before is
+ * stored to hold it to).
+ *
  * Needs LOPSY_RAF_SAMPLES (and the others for their files); each set is
  * skipped without its variable. LOPSY_RAW_PARITY_UPDATE=1 records the
  * current renders for the key the run is on (other keys are kept): run it
- * with -g to record only the samples meant to change.
+ * with -g to record only the samples meant to change. It never rewrites a
+ * lens-off record, which it still compares: those are the fingerprints from
+ * before lens corrections, and a lens-off record remade from today's render
+ * would throw that proof away. Only LOPSY_RAW_PARITY_UPDATE_LENS_OFF=1
+ * (re)writes them, for every sample the run opens whose switch is offered:
+ * meant for a change that moves the render with the lens off too.
  */
 const samples = process.env.LOPSY_RAF_SAMPLES;
 const arwSamples = process.env.LOPSY_ARW_SAMPLES;
@@ -85,6 +107,10 @@ const OTHER_RAW: readonly { readonly dir: string | undefined; readonly name: str
   { dir: nefSamples, name: 'Z30_14bit_lossless.NEF' },
 ];
 const isUpdate = process.env.LOPSY_RAW_PARITY_UPDATE === '1';
+/** Rewrites the lens-off records: only on purpose, never with LOPSY_RAW_PARITY_UPDATE alone (see above). */
+const isUpdateLensOff = process.env.LOPSY_RAW_PARITY_UPDATE_LENS_OFF === '1';
+/** The suffix of a lens-off record's recipe: `<key> <recipe>:lens-off`. */
+const LENS_OFF = ':lens-off';
 const STORE = join(dirname(fileURLToPath(import.meta.url)), 'raw-parity');
 const GRID_COLUMNS = 12;
 const GRID_ROWS = 8;
@@ -218,6 +244,42 @@ async function pageKey(page: Page): Promise<string> {
   });
 }
 
+/**
+ * Adds the Lens section to the Edit panel's sections the suite starts with
+ * open (playwright.config.ts `withEditSectionsOpen`): its switch is then in
+ * reach without opening it, which would fold the sections the recipes use.
+ */
+async function keepLensSectionOpen(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const key = 'photonamous.edit-sections';
+    try {
+      const open: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+      if (Array.isArray(open) && !open.includes('lens')) localStorage.setItem(key, JSON.stringify([...open, 'lens']));
+    } catch {
+      // No storage: the test finds the switch missing and says so.
+    }
+  });
+}
+
+function lensSwitch(page: Page) {
+  return page.getByRole('complementary', { name: 'Edits' }).getByRole('checkbox', { name: 'Use the photo’s lens data' });
+}
+
+/** Whether the page offers the photo's lens corrections: the switch's note is known, and the switch is not unavailable. */
+async function offersLens(page: Page): Promise<boolean> {
+  const toggle = lensSwitch(page);
+  await expect(toggle).toHaveAttribute('aria-describedby', /./);
+  return (await toggle.getAttribute('aria-disabled')) !== 'true';
+}
+
+/** Turns the Lens switch to `isOn` and waits for the render, as a recipe's edit does. */
+async function setLensSwitch(page: Page, isOn: boolean): Promise<void> {
+  const toggle = lensSwitch(page);
+  await expect(toggle).toBeChecked({ checked: !isOn });
+  await edit(page, () => toggle.click());
+  await expect(toggle).toBeChecked({ checked: isOn });
+}
+
 const RECIPES: readonly { readonly name: string; readonly apply: (page: Page, storedProfile: string | null) => Promise<string> }[] = [
   { name: 'defaults', apply: async () => 'standard' },
   {
@@ -285,6 +347,9 @@ function writeStore(name: string, stored: Map<string, string[]>): void {
     '# Remade for the key a run is on with LOPSY_RAW_PARITY_UPDATE=1; a change to the RAW develop comes with new ones.',
     '# Per key (browser renderer, develop path) and recipe: the hash of the exact render and its size, then',
     `# ${GRID_ROWS} lines of ${GRID_COLUMNS} cells, the mean R,G,B of each (linear: Rec. 2020 floats; legacy: sRGB 0..255).`,
+    ...([...stored.keys()].some((id) => id.endsWith(LENS_OFF))
+      ? [`# A recipe ending ${LENS_OFF} is the render with the Lens switch off, as it was before lens corrections: rewritten only with LOPSY_RAW_PARITY_UPDATE_LENS_OFF=1.`]
+      : []),
   ];
   const body = [...stored.keys()].sort().flatMap((id) => stored.get(id) ?? []);
   writeFileSync(storePath(name), [...header, ...body, ''].join('\n'));
@@ -300,11 +365,33 @@ function gridMovement(expected: readonly string[], got: readonly string[]): stri
   return `largest cell-mean change ${worst}`;
 }
 
-/** Renders `path` each way and compares (or records) its fingerprints. */
-async function checkSample(page: Page, name: string, path: string, queries: readonly string[]): Promise<void> {
+/**
+ * Renders `path` each way and compares (or records) its fingerprints, and
+ * its lens-off fingerprints where the switch is offered and a lens-off
+ * record is stored, being recorded, or `requiresLensOff` (a RAF: every way
+ * that offers the switch must have them).
+ */
+async function checkSample(page: Page, name: string, path: string, queries: readonly string[], requiresLensOff = false): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 });
+  await keepLensSectionOpen(page);
   const stored = readStore(name);
   const problems: string[] = [];
+  /** Compares `print` with the stored record `<key> <recipe>`, or records it when `isRecording`. */
+  const check = (recipe: string, print: Fingerprint, profile: string, isRecording: boolean): void => {
+    const lines = linesFor(recipe, print, profile);
+    const id = `${print.key} ${recipe}`;
+    console.log(`${name} ${id}: ${print.hash} ${print.width}x${print.height}`);
+    if (isRecording) {
+      stored.set(id, lines);
+      return;
+    }
+    const expected = stored.get(id);
+    if (!expected) {
+      problems.push(`${id}: nothing stored (record with ${recipe.endsWith(LENS_OFF) ? 'LOPSY_RAW_PARITY_UPDATE_LENS_OFF' : 'LOPSY_RAW_PARITY_UPDATE'}=1)`);
+    } else if (expected[0] !== lines[0]) {
+      problems.push(`${id}: expected "${expected[0]}", got "${lines[0]}"; ${gridMovement(expected, lines)}`);
+    }
+  };
   for (const query of queries) {
     // The fingerprints are the working image's: the page holds it.
     await page.goto(`/edit-harness.html${query}${query ? '&' : '?'}${HOLD_WORKING_IMAGE}`);
@@ -316,25 +403,25 @@ async function checkSample(page: Page, name: string, path: string, queries: read
     await settledPreview(page, 0);
     const key = await pageKey(page);
     const storedProfile = / profile (\S+)$/.exec(stored.get(`${key} white-balance-exposure-profile`)?.[0] ?? '')?.[1] ?? null;
+    const hasLens = await offersLens(page);
+    const isLensOffStored = [...stored.keys()].some((id) => id.startsWith(`${key} `) && id.endsWith(LENS_OFF));
+    if (isLensOffStored && !hasLens) problems.push(`${key}: lens-off records are stored, but the page does not offer the Lens switch`);
+    const checksLensOff = hasLens && (isLensOffStored || requiresLensOff || isUpdateLensOff);
+    console.log(`${name} ${key}: the Lens switch is ${hasLens ? 'offered' : 'unavailable'}${checksLensOff ? '; lens-off fingerprints too' : ''}`);
     for (const recipe of RECIPES) {
       const profile = await recipe.apply(page, storedProfile);
       const print = await settledFingerprint(page);
-      const lines = linesFor(recipe.name, print, profile);
-      const id = `${print.key} ${recipe.name}`;
-      console.log(`${name} ${id}: ${print.hash} ${print.width}x${print.height}`);
-      if (isUpdate) {
-        stored.set(id, lines);
-        continue;
-      }
-      const expected = stored.get(id);
-      if (!expected) {
-        problems.push(`${id}: nothing stored (record with LOPSY_RAW_PARITY_UPDATE=1)`);
-      } else if (expected[0] !== lines[0]) {
-        problems.push(`${id}: expected "${expected[0]}", got "${lines[0]}"; ${gridMovement(expected, lines)}`);
-      }
+      check(recipe.name, print, profile, isUpdate);
+      if (!checksLensOff) continue;
+      // The same recipe with the switch off, then on again for the next (cumulative) recipe.
+      await setLensSwitch(page, false);
+      check(`${recipe.name}${LENS_OFF}`, await settledFingerprint(page), profile, isUpdateLensOff);
+      await setLensSwitch(page, true);
+      const again = await settledFingerprint(page);
+      if (again.hash !== print.hash) problems.push(`${print.key} ${recipe.name}: with the switch on again the render is ${again.hash}, not ${print.hash}`);
     }
   }
-  if (isUpdate) writeStore(name, stored);
+  if (isUpdate || isUpdateLensOff) writeStore(name, stored);
   expect(problems, name).toEqual([]);
 }
 
@@ -346,7 +433,7 @@ test.describe('RAW parity: each RAF renders as recorded', () => {
   for (const name of files) {
     // The page's own develop path (linear: every GPU the tests run on has float targets), the legacy
     // calls on the float RAW decode, and the path of a GPU without float targets (develop-override.ts).
-    test(name, ({ page }) => checkSample(page, name, join(samples ?? '', name), ['', '?develop=legacy', '?develop=no-float']));
+    test(name, ({ page }) => checkSample(page, name, join(samples ?? '', name), ['', '?develop=legacy', '?develop=no-float'], true));
   }
 });
 

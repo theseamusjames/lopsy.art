@@ -40,6 +40,16 @@
 //! They are applied as the file gives them: a camera writes a warp that
 //! fills its frame, so the corrected picture keeps the frame's size.
 //!
+//! **Radial curves.** A file whose lens data is tables of radius knots, not
+//! polynomials (a RAF's, read by `raf::lens`), arrives as [`LensCurves`]:
+//! curves through [`CURVE_SAMPLES`] evenly spaced samples, sample `i` at
+//! lens radius `r = i·step`, linear between samples ([`curve_value`]) and
+//! the last sample's value past the end. A warp curve gives each plane's
+//! scale at the destination radius, after the polynomial warp (the
+//! identity without one): `Δs_k = warp_plane(Δ_k) · scale_k(|Δ_k|)`. A
+//! gain curve gives a gain at the plane's sensor radius `|Δs_k|`. Either
+//! may be absent; without curves the pass is exactly what it was.
+//!
 //! **Where the gain map is read.** A map the file applies before its warp
 //! belongs to the sensor, so each plane reads it where that plane is on
 //! the sensor (`q`, one read when the planes share it); one after the warp
@@ -87,13 +97,15 @@
 //! (no warp, Distortion and Color fringes 0) every plane is sampled at
 //! `pf` itself, exactly, with no trip through lens coordinates; otherwise
 //! [`manual_distortion`], then per plane the fringe scale and
-//! [`warp_plane`], and `q = fromLens · Δs`. Each plane's value is
+//! [`warp_plane`], times the warp curve's scale at the scaled plane's
+//! radius when there is one, and `q = fromLens · Δs`. Each plane's value is
 //! [`sample_catmull_rom`] at its `q`, alpha the green plane's; when the
 //! three planes share `q` ([`LensPass::same_planes`]) the texture is
 //! sampled once. Then the gain ([`file_gain`] × [`manual_gain`] ×
-//! [`gain_map_gains`]), the file's at `|Δm|²` when it follows the warp in
-//! the file and at `|Δs|²` when it precedes it, the manual one at `|Δs|²`,
-//! the map's as above. No value is clipped, here or after.
+//! [`gain_map_gains`], times the gain curve at `|Δs|` when there is one),
+//! the file's at `|Δm|²` when it follows the warp in the file and at
+//! `|Δs|²` when it precedes it, the manual one at `|Δs|²`, the map's as
+//! above. No value is clipped, here or after.
 //!
 //! **Why texel reads.** The kernel reads texels one by one (`textureLoad`
 //! in the shader, no sampler) with weights from the position's fraction,
@@ -186,15 +198,44 @@ impl LensGainMap {
     }
 }
 
+/// How many samples a radial curve has ([`LensCurves`]).
+pub const CURVE_SAMPLES: usize = 64;
+
+/// The radius out to which [`resolve`] requires each plane's radial map
+/// `r·scale(r)` of a warp curve to keep increasing: the frame's corner
+/// (`r = 1` about the frame's centre) and a little past it, for the fringe
+/// scale and rounding.
+const CURVE_MONOTONE_TO: f64 = 1.02;
+
+/// Radial curves through evenly spaced samples: a file whose lens data is
+/// tables of radius knots (not a polynomial) arrives as these. Sample `i`
+/// is at lens radius `r = i·step`; between samples the value is linear in
+/// `r` ([`curve_value`]); past the last sample its value carries on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LensCurves {
+    /// The radius between samples, in lens units.
+    pub step: f64,
+    /// Each plane's scale at the destination radius, R, G, B, each
+    /// [`CURVE_SAMPLES`] long: `Δs = warp_plane(Δ)·scale_k(|Δ|)`.
+    #[serde(default)]
+    pub warp: Option<[Vec<f64>; 3]>,
+    /// The gain at the plane's sensor radius `|Δs_k|`, [`CURVE_SAMPLES`]
+    /// long.
+    #[serde(default)]
+    pub gain: Option<Vec<f64>>,
+}
+
 /// What a file's lens data corrects, for the app to say.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LensCorrects {
-    /// A warp that moves the green plane (or all planes alike).
+    /// A warp that moves the green plane (or all planes alike), or a warp
+    /// curve whose green scale is not constant over the frame.
     pub distortion: bool,
-    /// A warp whose planes differ.
+    /// A warp, or a warp curve, whose planes differ.
     pub fringes: bool,
-    /// A gain that is not 1: a radial fall-off or a gain map.
+    /// A gain that is not 1: a radial fall-off, a gain map or a gain curve.
     pub falloff: bool,
 }
 
@@ -217,6 +258,10 @@ pub struct LensDescription {
     /// Lens shading: a gain per colour over the frame.
     #[serde(default)]
     pub gain_map: Option<LensGainMap>,
+    /// Radial curves (a file whose lens data is tables of radius knots).
+    /// Left out of the JSON when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curves: Option<LensCurves>,
     pub corrects: LensCorrects,
 }
 
@@ -229,6 +274,64 @@ impl LensCorrects {
             falloff: falloff.is_some_and(|f| f.gain.iter().any(|&k| k != 0.0)) || gain_map.is_some_and(|m| m.gains.iter().any(|&g| g != 1.0)),
         }
     }
+
+    /// What radial curves correct: distortion when the green scale is not
+    /// constant over the frame (samples at `r ≤ 1`), fringes when the red or
+    /// blue scale differs from green's, fall-off when a gain is not 1.
+    pub fn of_curves(curves: &LensCurves) -> LensCorrects {
+        let inside = |i: usize| i as f64 * curves.step <= 1.0;
+        LensCorrects {
+            distortion: curves.warp.as_ref().is_some_and(|w| {
+                let g = &w[1];
+                g.iter().enumerate().any(|(i, &v)| inside(i) && v != g[0])
+            }),
+            fringes: curves.warp.as_ref().is_some_and(|w| w[0] != w[1] || w[2] != w[1]),
+            falloff: curves.gain.as_ref().is_some_and(|g| g.iter().any(|&v| v != 1.0)),
+        }
+    }
+}
+
+/// Check radial curves: the step a positive number, each curve
+/// [`CURVE_SAMPLES`] numbers, the scales and gains positive, and each
+/// plane's radial map `r·scale(r)` increasing at every sample out to just
+/// past the frame's corner (no fold). An error is a sentence.
+pub fn check_curves(curves: &LensCurves) -> Result<(), String> {
+    let step = curves.step;
+    if !(step.is_finite() && step > 0.0) {
+        return Err(format!("the lens curves' step must be a positive number, not {step}"));
+    }
+    let check = |what: &str, v: &[f64]| -> Result<(), String> {
+        if v.len() != CURVE_SAMPLES {
+            return Err(format!("the lens {what} curve has {} samples, not {CURVE_SAMPLES}", v.len()));
+        }
+        if !finite(v) {
+            return Err(format!("a sample of the lens {what} curve is not a number"));
+        }
+        if !v.iter().all(|&x| x > 0.0) {
+            return Err(format!("the lens {what} curve must be positive everywhere"));
+        }
+        Ok(())
+    };
+    if let Some(warp) = &curves.warp {
+        for (plane, name) in warp.iter().zip(["red", "green", "blue"]) {
+            check(&format!("{name} warp"), plane)?;
+            // r·scale(r) increasing from each sample to the next, out to
+            // the frame's corner and a little past it.
+            for i in 0..CURVE_SAMPLES - 1 {
+                let r = i as f64 * step;
+                if r >= CURVE_MONOTONE_TO {
+                    break;
+                }
+                if !(((i + 1) as f64 * step) * plane[i + 1] > r * plane[i]) {
+                    return Err(format!("the lens {name} warp curve folds back near r = {:.3}: a picture needs its radial map to keep increasing", (i + 1) as f64 * step));
+                }
+            }
+        }
+    }
+    if let Some(gain) = &curves.gain {
+        check("gain", gain)?;
+    }
+    Ok(())
 }
 
 /// The lens settings' gain map: where the host's gains are (they travel
@@ -271,6 +374,11 @@ pub struct LensSettings {
     /// beside the settings.
     #[serde(default)]
     pub gain_map: Option<GainMapSettings>,
+    /// The file's radial curves (the description's, possibly with `warp`
+    /// or `gain` turned off); `None` when off or absent. Left out of the
+    /// JSON when absent, so settings without curves are what they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curves: Option<LensCurves>,
     /// The recipe's sliders, −100..100.
     pub distortion: f64,
     pub vignetting: f64,
@@ -280,12 +388,13 @@ pub struct LensSettings {
 }
 
 /// Whether the settings do nothing lens-related: no warp, no fall-off, no
-/// gain map, all three sliders 0. Then the host takes today's path and this
-/// pass does not run.
+/// gain map, no curve, all three sliders 0. Then the host takes today's
+/// path and this pass does not run.
 pub fn is_identity(settings: &LensSettings) -> bool {
     settings.warp.is_none()
         && settings.falloff.is_none()
         && settings.gain_map.is_none()
+        && settings.curves.as_ref().is_none_or(|c| c.warp.is_none() && c.gain.is_none())
         && settings.distortion == 0.0
         && settings.vignetting == 0.0
         && settings.fringes == 0.0
@@ -305,18 +414,32 @@ pub struct GainMapPass {
     pub after_warp: bool,
 }
 
+/// The radial curves in the pass: a row per sample, (scale of R, G, B,
+/// gain), 1 in the columns of a curve that is absent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CurvePass {
+    /// `1 / step`.
+    pub inv_step: f32,
+    /// The warp columns are applied.
+    pub warp: bool,
+    /// The gain column is applied.
+    pub gain: bool,
+    pub table: [[f32; 4]; CURVE_SAMPLES],
+}
+
 /// The numbers the shader and the reference both use, from the settings
 /// ([`resolve`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LensPass {
-    /// Positions go through lens coordinates (a warp, Distortion or Color
-    /// fringes); otherwise every plane samples at `pf` itself.
+    /// Positions go through lens coordinates (a warp, a warp curve,
+    /// Distortion or Color fringes); otherwise every plane samples at `pf`
+    /// itself.
     pub geometry: bool,
     /// The three planes sample at one position (sample once).
     pub same_planes: bool,
-    /// A gain other than 1 is applied (a fall-off, a gain map or
-    /// Vignetting); without one an encoded value is not decoded and encoded
-    /// again.
+    /// A gain other than 1 is applied (a fall-off, a gain map, a gain curve
+    /// or Vignetting); without one an encoded value is not decoded and
+    /// encoded again.
     pub gain: bool,
     pub to_source: [f32; 9],
     pub to_lens: [f32; 6],
@@ -335,6 +458,8 @@ pub struct LensPass {
     pub manual_gain: f32,
     /// The file's gain map; its gains are given beside the pass.
     pub gain_map: Option<GainMapPass>,
+    /// The file's radial curves, when a warp or a gain curve is on.
+    pub curve: Option<CurvePass>,
     pub encoded: bool,
 }
 
@@ -444,6 +569,9 @@ pub fn resolve(settings: &LensSettings) -> Result<LensPass, String> {
             return Err(format!("a {cols} × {rows} gain map is not a size the lens pass takes (at most {MAX_GAIN_MAP_SIDE} a side, {MAX_GAIN_MAP_POINTS} points)"));
         }
     }
+    if let Some(c) = &s.curves {
+        check_curves(c)?;
+    }
 
     // Distortion: the largest scale that keeps the frame filled.
     let k = DISTORTION_K * s.distortion / 100.0;
@@ -461,11 +589,27 @@ pub fn resolve(settings: &LensSettings) -> Result<LensPass, String> {
     let e = FRINGES_E * s.fringes / 100.0;
     let plane_scale = [1.0 + e, 1.0, 1.0 - e];
     let warp = s.warp.unwrap_or([PlaneWarp::IDENTITY; 3]);
-    let geometry = s.warp.is_some() || s.distortion != 0.0 || s.fringes != 0.0;
-    let same_planes = !geometry || (warp[0] == warp[1] && warp[2] == warp[1] && plane_scale[0] == plane_scale[1] && plane_scale[2] == plane_scale[1]);
+    let curve = s.curves.as_ref().filter(|c| c.warp.is_some() || c.gain.is_some()).map(|c| {
+        let mut table = [[1.0f32; 4]; CURVE_SAMPLES];
+        for (i, row) in table.iter_mut().enumerate() {
+            if let Some(w) = &c.warp {
+                for k in 0..3 {
+                    row[k] = w[k][i] as f32;
+                }
+            }
+            if let Some(g) = &c.gain {
+                row[3] = g[i] as f32;
+            }
+        }
+        CurvePass { inv_step: (1.0 / c.step) as f32, warp: c.warp.is_some(), gain: c.gain.is_some(), table }
+    });
+    let curve_warp = curve.as_ref().is_some_and(|c| c.warp);
+    let curve_planes_differ = curve.as_ref().is_some_and(|c| c.warp && c.table.iter().any(|r| r[0] != r[1] || r[2] != r[1]));
+    let geometry = s.warp.is_some() || s.distortion != 0.0 || s.fringes != 0.0 || curve_warp;
+    let same_planes = !geometry || (warp[0] == warp[1] && warp[2] == warp[1] && plane_scale[0] == plane_scale[1] && plane_scale[2] == plane_scale[1] && !curve_planes_differ);
     let falloff = s.falloff.unwrap_or(LensFalloff { gain: [0.0; 5], after_warp: false });
     let manual_gain = VIGNETTING_A * s.vignetting / 100.0;
-    let gain = falloff.gain.iter().any(|&k| k != 0.0) || manual_gain != 0.0 || s.gain_map.is_some();
+    let gain = falloff.gain.iter().any(|&k| k != 0.0) || manual_gain != 0.0 || s.gain_map.is_some() || curve.as_ref().is_some_and(|c| c.gain);
     Ok(LensPass {
         geometry,
         same_planes,
@@ -483,6 +627,7 @@ pub fn resolve(settings: &LensSettings) -> Result<LensPass, String> {
         gain_after_warp: falloff.after_warp,
         manual_gain: manual_gain as f32,
         gain_map: s.gain_map.map(|m| GainMapPass { to_grid: std::array::from_fn(|i| m.to_grid[i] as f32), size: m.size, after_warp: m.after_warp }),
+        curve,
         encoded: s.encoded,
     })
 }
@@ -555,6 +700,19 @@ pub fn manual_gain(a: f32, r2: f32) -> f32 {
     } else {
         1.0 / g
     }
+}
+
+/// Column `col` of a radial curve's table at radius `r` (≥ 0): with
+/// `x = min(r·inv_step, CURVE_SAMPLES − 1)`, `i = min(floor(x),
+/// CURVE_SAMPLES − 2)` and `t = x − i`, `a + (b − a)·t`, `a` and `b`
+/// samples `i` and `i + 1`. Past the last sample, `t = 1`.
+#[inline]
+pub fn curve_value(table: &[[f32; 4]; CURVE_SAMPLES], col: usize, inv_step: f32, r: f32) -> f32 {
+    let x = (r * inv_step).min((CURVE_SAMPLES - 1) as f32);
+    let i = x.floor().min((CURVE_SAMPLES - 2) as f32);
+    let t = x - i;
+    let (a, b) = (table[i as usize][col], table[i as usize + 1][col]);
+    a + (b - a) * t
 }
 
 /// What the GPU stores a gain map's gains divided by, so that its texture
@@ -706,7 +864,15 @@ fn positions(pass: &LensPass, p: [f32; 2], inside: bool) -> Option<SamplePositio
     let dm = manual_distortion(d, pass.manual_k, pass.manual_scale);
     let delta_s: [[f32; 2]; 3] = std::array::from_fn(|k| {
         let dk = [dm[0] * pass.plane_scale[k], dm[1] * pass.plane_scale[k]];
-        warp_plane(dk, pass.radial[k], pass.tangential[k])
+        let w = warp_plane(dk, pass.radial[k], pass.tangential[k]);
+        match &pass.curve {
+            // The warp curve's scale at the scaled plane's radius.
+            Some(c) if c.warp => {
+                let s = curve_value(&c.table, k, c.inv_step, length_squared(dk).sqrt());
+                [w[0] * s, w[1] * s]
+            }
+            _ => w,
+        }
     });
     Some(SamplePositions { q: delta_s.map(|ds| apply_affine(&pass.from_lens, ds)), delta_m: dm, delta_s, corrected: apply_affine(&pass.from_lens, dm) })
 }
@@ -760,7 +926,11 @@ fn lens_pixel_observed<F: FnMut(i32, i32)>(src: &[f32], src_w: u32, src_h: u32, 
         let map = pass.gain_map.map_or([1.0; 3], |m| gain_map_gains(&m, pass.same_planes, gains, &at));
         for k in 0..3 {
             let sensor = length_squared(at.delta_s[k]);
-            let g = file_gain(&pass.file_gain, if pass.gain_after_warp { after } else { sensor }) * manual_gain(pass.manual_gain, sensor) * map[k];
+            let mut g = file_gain(&pass.file_gain, if pass.gain_after_warp { after } else { sensor }) * manual_gain(pass.manual_gain, sensor) * map[k];
+            if let Some(c) = pass.curve.as_ref().filter(|c| c.gain) {
+                // The gain curve at the plane's sensor radius.
+                g *= curve_value(&c.table, 3, c.inv_step, sensor.sqrt());
+            }
             out[k] = if pass.encoded { srgb_encode(srgb_decode(out[k]) * g) } else { out[k] * g };
         }
     }
@@ -806,8 +976,10 @@ fn lens_reference_observed<F: FnMut(i32, i32)>(src: &[f32], src_w: u32, src_h: u
 /// position to the framed image (the host clips the window to it anyway),
 /// and adds 2 for the kernel and 2 for rounding and the curve between
 /// samples. The warps increase along each axis over the frame (the DNG
-/// specification's constraint, and what the manual model keeps), so the
-/// rectangle's inside reads nothing its boundary does not bound.
+/// specification's constraint, what the manual model keeps, and what
+/// [`check_curves`] requires of a warp curve's radial map `r·scale(r)` out
+/// past the frame's corner), so the rectangle's inside reads nothing its
+/// boundary does not bound.
 pub fn source_window(settings: &LensSettings, dst: [i32; 4]) -> Result<[i32; 4], String> {
     let pass = resolve(settings)?;
     window_of(&pass, dst)
@@ -925,6 +1097,7 @@ mod tests {
             warp: None,
             falloff: None,
             gain_map: None,
+            curves: None,
             distortion: 0.0,
             vignetting: 0.0,
             fringes: 0.0,
@@ -1141,7 +1314,243 @@ mod tests {
             ("gain map, no geometry", with_map(&base, &before), before.gains.clone()),
             ("gain map before the warp, fringes", with_map(&fringes, &before), before.gains.clone()),
             ("gain map after the warp, fringes", with_map(&fringes, &after), after.gains.clone()),
+            ("curves: warp, fringes and gain", with_curves(&base, test_curves(true, true, true)), vec![]),
+            ("curves: warp, fringes and gain, straightened", with_curves(&turned, test_curves(true, true, true)), vec![]),
+            ("curves with the file's warp and the sliders", with_curves(&fringes, test_curves(true, true, true)), vec![]),
+            ("gain curve alone", with_curves(&base, test_curves(false, false, true)), vec![]),
         ]
+    }
+
+    /// Radial curves like a camera's tables give: a green scale that
+    /// corrects barrel distortion with a little wiggle no polynomial of low
+    /// order has, the red plane a little out and the blue a little in
+    /// (`fringes`), and a gain that brightens the corners. Each value is a
+    /// multiple of 2⁻¹², so it survives a trip through JSON exactly.
+    fn test_curves(warp: bool, fringes: bool, gain: bool) -> LensCurves {
+        let step = 1.0 / 64.0;
+        let r = |i: usize| i as f64 * step;
+        let q = |v: f64| (v * 4096.0).round() / 4096.0;
+        let green: Vec<f64> = (0..CURVE_SAMPLES).map(|i| q(0.985 * (1.0 + 0.035 * r(i) * r(i) - 0.006 * r(i).powi(4) + 0.002 * (5.0 * r(i)).sin()))).collect();
+        let part = |e: f64| -> Vec<f64> { green.iter().enumerate().map(|(i, g)| if fringes { q(g * (1.0 + e * r(i) * r(i))) } else { *g }).collect() };
+        LensCurves {
+            step,
+            warp: warp.then(|| [part(0.0021), green.clone(), part(-0.0016)]),
+            gain: gain.then(|| (0..CURVE_SAMPLES).map(|i| q(1.0 + 0.45 * r(i) * r(i) + 0.08 * r(i).powi(4))).collect()),
+        }
+    }
+
+    fn with_curves(s: &LensSettings, curves: LensCurves) -> LensSettings {
+        LensSettings { curves: Some(curves), ..s.clone() }
+    }
+
+    #[test]
+    fn curves_parse_and_settings_without_them_are_unchanged() {
+        let s = plain(40.0, 30.0);
+        // Settings without curves: no `curves` in their JSON, and that JSON
+        // parses back to the same settings.
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(!json.contains("curves"), "{json}");
+        assert_eq!(serde_json::from_str::<LensSettings>(&json).unwrap(), s);
+        let with = with_curves(&s, test_curves(true, true, true));
+        let json = serde_json::to_string(&with).unwrap();
+        assert!(json.contains("\"curves\":{\"step\":"), "{json}");
+        assert_eq!(serde_json::from_str::<LensSettings>(&json).unwrap(), with);
+        // Unknown fields are refused, in the curves as in the settings.
+        assert!(serde_json::from_str::<LensSettings>(&json.replace("\"step\":", "\"knots\":[],\"step\":")).is_err());
+        // A curve may be left out.
+        let gain_only = r#"{"step":0.5,"gain":[1.0]}"#;
+        assert_eq!(serde_json::from_str::<LensCurves>(gain_only).unwrap(), LensCurves { step: 0.5, warp: None, gain: Some(vec![1.0]) });
+        // Curves with nothing on do nothing.
+        assert!(is_identity(&with_curves(&s, LensCurves { step: 0.1, warp: None, gain: None })));
+        assert!(resolve(&with_curves(&s, LensCurves { step: 0.1, warp: None, gain: None })).unwrap().curve.is_none());
+        assert!(!is_identity(&with));
+        assert!(!is_identity(&with_curves(&s, test_curves(false, false, true))));
+        // A description without curves writes none and reads back.
+        let d = LensDescription { centre: [20.0, 15.0], radius: 25.0, axes: [1.0, 0.0, 0.0, 1.0], warp: None, falloff: None, gain_map: None, curves: None, corrects: LensCorrects::default() };
+        let json = serde_json::to_string(&d).unwrap();
+        assert!(!json.contains("curves"), "{json}");
+        assert_eq!(serde_json::from_str::<LensDescription>(&json).unwrap(), d);
+        let d = LensDescription { curves: Some(test_curves(true, false, true)), ..d };
+        assert_eq!(serde_json::from_str::<LensDescription>(&serde_json::to_string(&d).unwrap()).unwrap(), d);
+    }
+
+    #[test]
+    fn curves_are_checked_with_sentences() {
+        let s = with_curves(&plain(40.0, 30.0), test_curves(true, true, true));
+        assert!(resolve(&s).is_ok());
+        let bad = |f: &dyn Fn(&mut LensCurves)| {
+            let mut c = test_curves(true, true, true);
+            f(&mut c);
+            resolve(&with_curves(&s, c)).unwrap_err()
+        };
+        assert!(bad(&|c| c.step = 0.0).contains("step"));
+        assert!(bad(&|c| c.step = f64::NAN).contains("step"));
+        assert!(bad(&|c| {
+            c.warp.as_mut().unwrap()[2].pop();
+        })
+        .contains("blue warp curve has 63 samples, not 64"));
+        assert!(bad(&|c| c.gain.as_mut().unwrap().push(1.0)).contains("gain curve has 65 samples"));
+        assert!(bad(&|c| c.warp.as_mut().unwrap()[0][5] = f64::INFINITY).contains("not a number"));
+        assert!(bad(&|c| c.gain.as_mut().unwrap()[9] = f64::NAN).contains("not a number"));
+        assert!(bad(&|c| c.warp.as_mut().unwrap()[1][0] = 0.0).contains("positive"));
+        assert!(bad(&|c| c.gain.as_mut().unwrap()[40] = -1.0).contains("positive"));
+        // A scale that turns the radial map back on itself inside the frame.
+        let folds = bad(&|c| c.warp.as_mut().unwrap()[1] = (0..CURVE_SAMPLES).map(|i| 1.0 - 0.6 * (i as f64 / 64.0).powi(2)).collect());
+        assert!(folds.contains("green warp curve folds back"), "{folds}");
+        // Past the corner a fold is nobody's business: at a step of 1/60
+        // the last sample is at r = 1.05, past 1.02.
+        let mut late = LensCurves { step: 1.0 / 60.0, ..test_curves(true, false, false) };
+        for plane in late.warp.as_mut().unwrap() {
+            plane[63] = 0.5;
+        }
+        assert!(resolve(&with_curves(&s, late)).is_ok());
+    }
+
+    #[test]
+    fn a_curve_is_linear_between_samples_and_carries_on_past_the_end() {
+        let mut table = [[0.0f32; 4]; CURVE_SAMPLES];
+        for (i, row) in table.iter_mut().enumerate() {
+            *row = [i as f32 * 0.5, 1.0, 2.0 - i as f32 * 0.01, (i * i) as f32];
+        }
+        // At samples: the sample itself.
+        for i in 0..CURVE_SAMPLES {
+            assert_eq!(curve_value(&table, 0, 4.0, i as f32 / 4.0), table[i][0], "sample {i}");
+            assert_eq!(curve_value(&table, 3, 4.0, i as f32 / 4.0), table[i][3], "sample {i}");
+        }
+        // Between: a + (b − a)·t.
+        let v = curve_value(&table, 3, 4.0, 2.6 / 4.0);
+        let t = 2.6f32 / 4.0 * 4.0 - 2.0;
+        assert_eq!(v, 4.0 + (9.0 - 4.0) * t);
+        assert!((v - 7.0).abs() < 1e-5, "{v}");
+        assert!((curve_value(&table, 2, 4.0, 0.3) - (2.0 - 0.012)).abs() < 1e-6);
+        // Past the end: the last sample's value.
+        for r in [63.0 / 4.0, 16.0, 100.0, 1e9] {
+            assert_eq!(curve_value(&table, 0, 4.0, r), 31.5, "r {r}");
+            assert_eq!(curve_value(&table, 3, 4.0, r), 3969.0, "r {r}");
+        }
+    }
+
+    #[test]
+    fn curves_of_one_change_nothing() {
+        let (w, h) = (48u32, 36u32);
+        let src = picture(w, h);
+        let ones = || LensCurves { step: 1.0 / 60.0, warp: Some([vec![1.0; CURVE_SAMPLES], vec![1.0; CURVE_SAMPLES], vec![1.0; CURVE_SAMPLES]]), gain: Some(vec![1.0; CURVE_SAMPLES]) };
+        let base = settings_for(w as f64, h as f64, [22.0, 19.0], 30.0, 0.13);
+        let cases = [
+            LensSettings { warp: Some(barrel()), fringes: 40.0, vignetting: 20.0, falloff: Some(LensFalloff { gain: [0.2, 0.05, 0.0, 0.0, 0.0], after_warp: true }), ..base.clone() },
+            LensSettings { distortion: -60.0, vignetting: -35.0, encoded: true, ..base.clone() },
+            LensSettings { warp: Some([barrel()[1]; 3]), ..base.clone() },
+        ];
+        for (n, s) in cases.iter().enumerate() {
+            let without = resolve(s).unwrap();
+            let with = resolve(&with_curves(s, ones())).unwrap();
+            assert_eq!((with.geometry, with.same_planes), (without.geometry, without.same_planes), "case {n}");
+            let a = lens_reference(&src, w, h, [0, 0], &without, &[], [-3, -2, w as i32 + 6, h as i32 + 4]);
+            let b = lens_reference(&src, w, h, [0, 0], &with, &[], [-3, -2, w as i32 + 6, h as i32 + 4]);
+            assert_bits(&b, &a, &format!("case {n}"));
+        }
+        // A gain curve of one with no geometry: the texel itself.
+        let s = LensSettings { curves: Some(LensCurves { warp: None, ..ones() }), ..plain(w as f64, h as f64) };
+        let pass = resolve(&s).unwrap();
+        assert!(!pass.geometry && pass.gain && pass.same_planes);
+        assert_bits(&lens_reference(&src, w, h, [0, 0], &pass, &[], [0, 0, w as i32, h as i32]), &src, "gain curve of one");
+    }
+
+    /// `curve` (f64 samples at `step`) at `r`, linear between samples, held
+    /// past the last.
+    fn curve_f64(curve: &[f64], step: f64, r: f64) -> f64 {
+        let x = (r / step).min((CURVE_SAMPLES - 1) as f64);
+        let i = x.floor().min((CURVE_SAMPLES - 2) as f64);
+        let t = x - i;
+        curve[i as usize] + (curve[i as usize + 1] - curve[i as usize]) * t
+    }
+
+    #[test]
+    fn a_warp_curve_moves_each_plane_as_f64_math_does() {
+        let (w, h) = (300.0f64, 200.0f64);
+        let centre = [w / 2.0, h / 2.0];
+        let radius = (w * w + h * h).sqrt() / 2.0;
+        let c = test_curves(true, true, false);
+        let s = with_curves(&settings_for(w, h, centre, radius, 0.0), c.clone());
+        let pass = resolve(&s).unwrap();
+        assert!(pass.geometry && !pass.same_planes && !pass.gain);
+        let planes = c.warp.as_ref().unwrap();
+        let mut worst = 0.0f64;
+        for p in [[150.5, 100.5], [10.5, 12.5], [299.5, 0.5], [77.25, 180.75], [220.5, 60.5], [0.5, 199.5], [150.5, 0.5]] {
+            let at = sample_positions(&pass, [p[0] as f32, p[1] as f32]).unwrap();
+            let d = [(p[0] - centre[0]) / radius, (p[1] - centre[1]) / radius];
+            let r = d[0].hypot(d[1]);
+            for k in 0..3 {
+                let s = curve_f64(&planes[k], c.step, r);
+                let want = [centre[0] + radius * d[0] * s, centre[1] + radius * d[1] * s];
+                let got = at.q[k];
+                worst = worst.max((f64::from(got[0]) - want[0]).abs()).max((f64::from(got[1]) - want[1]).abs());
+            }
+        }
+        assert!(worst < 2e-3, "worst {worst} pixels");
+        // The red plane reads a little farther out than green and the blue
+        // a little nearer in, towards the corner.
+        let at = sample_positions(&pass, [290.5, 190.5]).unwrap();
+        let out = |q: [f32; 2]| (f64::from(q[0]) - centre[0]).hypot(f64::from(q[1]) - centre[1]);
+        assert!(out(at.q[0]) > out(at.q[1]) + 0.1 && out(at.q[2]) < out(at.q[1]) - 0.1, "{:?}", at.q);
+        // Without fringes the planes share one place.
+        let one = resolve(&with_curves(&s, test_curves(true, false, false))).unwrap();
+        assert!(one.geometry && one.same_planes);
+    }
+
+    #[test]
+    fn a_gain_curve_multiplies_at_the_sensor_radius() {
+        let (w, h) = (40u32, 30u32);
+        let src = picture(w, h);
+        // With no geometry: the texel times the curve at |Δ|, linear and
+        // encoded.
+        for encoded in [false, true] {
+            let s = LensSettings { encoded, ..with_curves(&plain(w as f64, h as f64), test_curves(false, false, true)) };
+            let pass = resolve(&s).unwrap();
+            assert!(!pass.geometry && pass.gain);
+            let c = pass.curve.as_ref().unwrap();
+            let out = lens_reference(&src, w, h, [0, 0], &pass, &[], [0, 0, w as i32, h as i32]);
+            for y in 0..h {
+                for x in 0..w {
+                    let i = ((y * w + x) * 4) as usize;
+                    let d = apply_affine(&pass.to_lens, [x as f32 + 0.5, y as f32 + 0.5]);
+                    let g = 1.0 * 1.0 * 1.0 * curve_value(&c.table, 3, c.inv_step, length_squared(d).sqrt());
+                    for k in 0..3 {
+                        let want = if encoded { srgb_encode(srgb_decode(src[i + k]) * g) } else { src[i + k] * g };
+                        assert_eq!(out[i + k].to_bits(), want.to_bits(), "{x},{y} channel {k}");
+                    }
+                }
+            }
+        }
+        // With a warp curve, each plane's gain is at its own sensor radius.
+        let base = with_curves(&settings_for(w as f64, h as f64, [20.0, 15.0], 25.0, 0.0), test_curves(true, true, false));
+        let without = resolve(&base).unwrap();
+        let with = resolve(&with_curves(&base, test_curves(true, true, true))).unwrap();
+        let a = lens_reference(&src, w, h, [0, 0], &without, &[], [0, 0, w as i32, h as i32]);
+        let b = lens_reference(&src, w, h, [0, 0], &with, &[], [0, 0, w as i32, h as i32]);
+        let c = with.curve.as_ref().unwrap();
+        for y in 0..h {
+            for x in 0..w {
+                let i = ((y * w + x) * 4) as usize;
+                let at = sample_positions(&with, [x as f32 + 0.5, y as f32 + 0.5]).unwrap();
+                for k in 0..3 {
+                    let g = curve_value(&c.table, 3, c.inv_step, length_squared(at.delta_s[k]).sqrt());
+                    assert_eq!(b[i + k].to_bits(), (a[i + k] * g).to_bits(), "{x},{y} channel {k}");
+                }
+                assert_eq!(b[i + 3], a[i + 3]);
+            }
+        }
+    }
+
+    #[test]
+    fn what_curves_correct() {
+        let all = LensCorrects::of_curves(&test_curves(true, true, true));
+        assert_eq!(all, LensCorrects { distortion: true, fringes: true, falloff: true });
+        assert_eq!(LensCorrects::of_curves(&test_curves(true, false, false)), LensCorrects { distortion: true, fringes: false, falloff: false });
+        assert_eq!(LensCorrects::of_curves(&test_curves(false, false, true)), LensCorrects { distortion: false, fringes: false, falloff: true });
+        // A constant green scale with planes apart: fringes, no distortion.
+        let flat = LensCurves { step: 1.0 / 60.0, warp: Some([vec![1.001; CURVE_SAMPLES], vec![0.99; CURVE_SAMPLES], vec![0.98; CURVE_SAMPLES]]), gain: Some(vec![1.0; CURVE_SAMPLES]) };
+        assert_eq!(LensCorrects::of_curves(&flat), LensCorrects { distortion: false, fringes: true, falloff: false });
     }
 
     #[test]

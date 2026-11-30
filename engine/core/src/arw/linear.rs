@@ -85,7 +85,7 @@ pub struct ArwPrepared {
     pub params: ArwRenderParams,
     /// `width × height` values, the Bayer mosaic of the crop.
     pub plane: Vec<f32>,
-    /// Corrections the file records that this decode does not apply.
+    /// The lens data the file records, which this decode does not apply.
     pub unhandled: Vec<String>,
     pub debug_log: Vec<String>,
 }

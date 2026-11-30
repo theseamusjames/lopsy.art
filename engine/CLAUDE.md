@@ -30,7 +30,8 @@ engine/
       working_space.rs # The develop working space: gamuts, matrices from primaries, the input step
       cct.rs          # Correlated colour temperature and tint of a white point, and back
       camera_colour.rs # Camera matrices for bodies whose files carry none they can use
-      raf/            # RAF decode: the baked import, and linear camera RGB for the develop chain
+      raf/            # RAF decode: the baked import, and linear camera RGB for the develop chain;
+                      # lens.rs: its lens tables as the lens pass's radial curves
       dng/            # DNG decode: the baked import (mod.rs), linear camera RGB (linear.rs),
                       # and camera colour by the DNG specification's method (camera_color.rs)
       arw/            # Sony ARW decode (lossy, uncompressed, lossless; the SR2 block) onto
@@ -58,7 +59,7 @@ engine/
       detail.rs       # Noise reduction, sharpening, and local contrast and haze on encoded values
       linear_detail.rs # Large and small details on log luminance, haze on scene data
       tile.rs         # A document as one rectangle of a larger picture: regions, the whole's blur grid
-      lens.rs         # The lens pass's model and reference: warp, fall-off, gain map, manual sliders, tile windows
+      lens.rs         # The lens pass's model and reference: warp, fall-off, gain map, radial curves, manual sliders, tile windows
       output.rs       # The develop output step: roll-off, gamut mapping, transfer, dither
       frame.rs        # The export frame: a photo on a canvas with a background, a border and a film edge
       output_sharpen.rs # Output sharpening of an export's photo at its exported size (unsharp mask on encoded luma)

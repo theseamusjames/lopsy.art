@@ -13,6 +13,8 @@
 //! that with nothing to do the layer's texels come back unchanged. A
 //! file's gain map (lens shading) rides along: its gains go up as a small
 //! texture of half floats, which the reference reads as the same halves.
+//! So do a file's radial curves (a scale per plane and a gain, sampled
+//! evenly in radius, as a RAF's tables arrive), in the settings' JSON.
 //!
 //! A machine with no GPU adapter skips them: every test returns early with
 //! a note on stderr.
@@ -122,9 +124,18 @@ fn encoded_picture(w: u32, h: u32) -> Vec<f32> {
         .collect()
 }
 
+/// Which of a file's radial curves a case carries ([`curves`]).
+#[derive(Clone, Copy)]
+struct Curves {
+    warp: bool,
+    fringes: bool,
+    gain: bool,
+}
+
 /// What a test asks of the lens, in the app's terms: the framed source's
-/// size, a straighten angle in degrees, the file's warp, fall-off and gain
-/// map (`Some(after_warp)`, [`gain_map`]), and the three sliders.
+/// size, a straighten angle in degrees, the file's warp, fall-off, gain
+/// map (`Some(after_warp)`, [`gain_map`]) and radial curves, and the three
+/// sliders.
 #[derive(Clone, Copy)]
 struct Case {
     name: &'static str,
@@ -133,6 +144,7 @@ struct Case {
     warp: Option<[[f64; 6]; 3]>,
     falloff: Option<([f64; 5], bool)>,
     gain_map: Option<bool>,
+    curves: Option<Curves>,
     distortion: f64,
     vignetting: f64,
     fringes: f64,
@@ -141,7 +153,7 @@ struct Case {
 
 impl Case {
     fn new(name: &'static str, size: (u32, u32)) -> Self {
-        Self { name, size, angle: 0.0, warp: None, falloff: None, gain_map: None, distortion: 0.0, vignetting: 0.0, fringes: 0.0, encoded: false }
+        Self { name, size, angle: 0.0, warp: None, falloff: None, gain_map: None, curves: None, distortion: 0.0, vignetting: 0.0, fringes: 0.0, encoded: false }
     }
 
     /// `toSource`: the inverse straighten rotation about the framed image's
@@ -191,10 +203,12 @@ impl Case {
                 format!(r#"{{"toGrid":[{}],"size":[{},{}],"afterWarp":{}}}"#, g.map(|v| v.to_string()).join(","), map.cols, map.rows, map.after_warp)
             }
         };
+        // Left out without curves, as the app leaves it out.
+        let curves = self.curves.map_or(String::new(), |c| format!(r#","curves":{}"#, serde_json::to_string(&curves(c)).expect("curves")));
         let m = self.to_source();
         format!(
             r#"{{"toSource":[{}],"toLens":[{},0,{},0,{},{}],"fromLens":[{r},0,{cx},0,{r},{cy}],"sourceSize":[{w},{h}],
-               "warp":{warp},"falloff":{falloff},"gainMap":{gain_map},"distortion":{},"vignetting":{},"fringes":{},"encoded":{}}}"#,
+               "warp":{warp},"falloff":{falloff},"gainMap":{gain_map}{curves},"distortion":{},"vignetting":{},"fringes":{},"encoded":{}}}"#,
             m.map(|v| v.to_string()).join(","),
             1.0 / r,
             -cx / r,
@@ -242,6 +256,23 @@ fn gain_map(size: (u32, u32), after_warp: bool) -> lens::LensGainMap {
         })
         .collect();
     lens::LensGainMap { cols, rows, origin: [-4.0, -3.0], spacing, after_warp, gains }
+}
+
+/// Radial curves like a camera's tables give (sampled at 1/60 of the lens
+/// radius, past the frame's corner): a green scale that corrects barrel
+/// distortion and fills the frame, with a ripple no low-order polynomial
+/// has; the red plane a little out and the blue a little in (`fringes`);
+/// a gain that brightens the corners by about two thirds of a stop.
+fn curves(c: Curves) -> lens::LensCurves {
+    let step = 1.0 / 60.0;
+    let r = |i: usize| i as f64 * step;
+    let green: Vec<f64> = (0..lens::CURVE_SAMPLES).map(|i| 0.982 * (1.0 + 0.03 * r(i) * r(i) - 0.004 * r(i).powi(4) + 0.0015 * (6.0 * r(i)).sin())).collect();
+    let part = |e: f64| -> Vec<f64> { green.iter().enumerate().map(|(i, g)| if c.fringes { g * (1.0 + e * r(i) * r(i)) } else { *g }).collect() };
+    lens::LensCurves {
+        step,
+        warp: c.warp.then(|| [part(0.0024), green.clone(), part(-0.0018)]),
+        gain: c.gain.then(|| (0..lens::CURVE_SAMPLES).map(|i| 1.0 + 0.42 * r(i) * r(i) + 0.15 * r(i).powi(4)).collect()),
+    }
 }
 
 /// The gains as the GPU holds them: divided by the texel scale, stored as
@@ -490,6 +521,50 @@ fn an_encoded_layer_with_a_gain_map_matches_the_reference() {
     assert_matches_reference(&case);
 }
 
+#[test]
+fn a_warp_curve_with_three_planes_matches_the_reference() {
+    let mut case = Case::new("warp curve, three planes", REFERENCE_SIZE);
+    case.curves = Some(Curves { warp: true, fringes: true, gain: false });
+    assert_matches_reference(&case);
+    case.name = "warp curve, one plane";
+    case.curves = Some(Curves { warp: true, fringes: false, gain: false });
+    assert_matches_reference(&case);
+}
+
+#[test]
+fn a_warp_curve_and_straighten_in_one_resample_match_the_reference() {
+    let mut case = Case::new("straighten 3.5° with a warp curve, three planes", REFERENCE_SIZE);
+    case.angle = 3.5;
+    case.curves = Some(Curves { warp: true, fringes: true, gain: false });
+    assert_matches_reference(&case);
+}
+
+#[test]
+fn a_gain_curve_matches_the_reference() {
+    let mut case = Case::new("gain curve, no geometry", REFERENCE_SIZE);
+    case.curves = Some(Curves { warp: false, fringes: false, gain: true });
+    assert_matches_reference(&case);
+    case.name = "gain curve, encoded";
+    case.encoded = true;
+    assert_matches_reference(&case);
+    case.name = "warp and gain curves, encoded";
+    case.curves = Some(Curves { warp: true, fringes: true, gain: true });
+    assert_matches_reference(&case);
+}
+
+#[test]
+fn curves_with_the_sliders_match_the_reference() {
+    let mut case = Case::new("curves with distortion, fringes and vignetting", REFERENCE_SIZE);
+    case.curves = Some(Curves { warp: true, fringes: true, gain: true });
+    case.distortion = 40.0;
+    case.fringes = -50.0;
+    case.vignetting = -30.0;
+    assert_matches_reference(&case);
+    case.name = "curves with the sliders, straightened −2.5°";
+    case.angle = -2.5;
+    assert_matches_reference(&case);
+}
+
 /// Gains that do not fit the settings are refused with a sentence, and the
 /// layer is left as it was.
 #[test]
@@ -647,6 +722,17 @@ fn tiles_equal_the_whole_with_a_gain_map() {
     case.warp = None;
     case.angle = 0.0;
     case.encoded = true;
+    assert_tiles_equal_the_whole(&case);
+}
+
+#[test]
+fn tiles_equal_the_whole_with_curves() {
+    let mut case = Case::new("warp curve with fringes, gain curve", TILE_SIZE);
+    case.curves = Some(Curves { warp: true, fringes: true, gain: true });
+    assert_tiles_equal_the_whole(&case);
+    case.name = "curves, straightened 2.8°, vignetting";
+    case.angle = 2.8;
+    case.vignetting = 20.0;
     assert_tiles_equal_the_whole(&case);
 }
 

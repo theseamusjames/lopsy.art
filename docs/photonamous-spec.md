@@ -279,7 +279,7 @@ can be switched off, to see what it does, and reset.
 | Color Grading | Shadows, midtones, highlights and global wheels; balance; blending | The same name and wheel (`ColorWheel`) as Lopsy's Color Grading |
 | Local contrast | Large details, Small details, Haze | |
 | Sharpness & noise | Sharpen (amount, radius, edges only); Noise (luminance, colour, keep detail) | |
-| Lens | Distortion, Vignetting, Color fringes; automatic when the file carries correction data | Built for DNG opcode lists (the rectilinear warp, the radial vignette fix, gain maps) and as manual sliders. Other formats' embedded data: see "Not built" |
+| Lens | Distortion, Vignetting, Color fringes; automatic when the file carries correction data | Built for DNG opcode lists (the rectilinear warp, the radial vignette fix, gain maps), for a Fujifilm RAF's distortion, fringe and fall-off tables, and as manual sliders. Other formats' embedded data: see "Not built" |
 | Framing | Crop (free or fixed aspect), Straighten (angle, auto-level), Rotate, Flip, Perspective (vertical, horizontal, auto) | Crop and straighten in Phase 2, perspective in Phase 4 |
 | Finish | Vignette (amount, size, roundness, feather), Grain (amount, size, roughness) | |
 | Masks | Brush, Gradient, Circle, Brightness range and Color range, which can be combined and inverted. Each mask has its own Tone, White balance, Color, Local contrast and Sharpness & noise sliders. | Phase 4. Subject and sky selection by an on-device model is later (open question 6) |
@@ -1428,7 +1428,7 @@ Nothing user-visible ships in this phase.
 | S4 | An engine instance in a worker, on both backends (E1) |
 | S5 | E2 on the sample corpus: is the old look reproducible within one 8-bit step? |
 | S6 | OPFS throughput and quota behaviour on Chrome, Safari and Firefox with 20 GB of originals |
-| S7 | Is Fujifilm's embedded lens-correction data documented well enough to use? Answered with the lens corrections: not documented by the maker; its distortion, fall-off and fringe tables were established by measurement for one lens, and more lenses are needed before building on them |
+| S7 | Is Fujifilm's embedded lens-correction data documented well enough to use? Answered with the lens corrections: not documented by the maker; the layout and meaning of its distortion, fall-off and fringe tables were derived internally from publicly available sources, confirmed across fixed-lens bodies, zooms, primes, four sensor generations and medium format, and built |
 
 **Exit criteria.**
 - Lopsy is unchanged: e2e green, bundle within budget.
@@ -1715,14 +1715,13 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
 ### Not built
 
 - Spot fixes; Perspective (Phase 4).
-- Lens corrections from the data in Fujifilm RAF, Sony ARW, Canon CR2
-  and Nikon NEF files (a DNG's are applied, and the manual sliders work
-  on every photo). No maker publishes the layout; spike S7 was answered
-  by measuring the camera's own JPEG against the sensor data, which
-  established Fujifilm's tables for one lens and Sony's distortion and
-  fringe arrays, and not yet Canon's or Nikon's. A DNG's `WarpFisheye`
-  and `WarpRectilinear2` opcodes are not applied (no sample carries
-  them).
+- Lens corrections from the data in Sony ARW, Canon CR2 and Nikon NEF
+  files (a DNG's and a Fujifilm RAF's are applied, and the manual sliders
+  work on every photo). No maker publishes the layout. Sony's distortion
+  and fringe arrays are partly established (derived internally from
+  publicly available sources) and not yet to the standard a correction
+  needs; Canon's and Nikon's are not. A DNG's `WarpFisheye` and
+  `WarpRectilinear2` opcodes are not applied (no sample carries them).
 - Proxies, "Open with Photonamous" from Drive's UI, the sign-in helper, a
   watermark on export, keyword paths (Phase 5).
 - RAW formats other than Fujifilm RAF, and Fujifilm's lossy compressed RAF

@@ -171,6 +171,7 @@ fn settings_at(lens: &LensDescription, w: u32, h: u32, f: f64) -> LensSettings {
         warp: lens.warp,
         falloff: None,
         gain_map: None,
+        curves: None,
         distortion: 0.0,
         vignetting: 0.0,
         fringes: 0.0,
