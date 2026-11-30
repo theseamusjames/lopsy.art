@@ -3,6 +3,7 @@ import { Paintbrush, RotateCw } from 'lucide-react';
 import type { Asset, AssetId, Json, PresetId, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { Recipe, RecipeGroupId } from '@lopsy/photos-core/library/recipe';
 import { isNewerPipeline } from '@lopsy/photos-core/library/pipeline';
+import { PresetTooLargeError } from '@lopsy/photos-core/library/presets';
 import { FilmstripPicture, type FilmstripItem, type FilmstripThumbnails } from '../../edit/Filmstrip/Filmstrip';
 import { pasteRecipeValues, type CopiedEdits } from '../../library/recipe-copy';
 import { versionsByAsset, type ItemId } from '../../library/items';
@@ -133,7 +134,14 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   );
   const onSavePreset = useCallback(
     (name: string, recipe: Recipe, groups: readonly RecipeGroupId[]) => {
-      session.savePreset(name, recipe, groups);
+      try {
+        session.savePreset(name, recipe, groups);
+      } catch (err) {
+        // Masks with very many brush strokes can be more than a preset holds; the sentence says what to do.
+        if (!(err instanceof PresetTooLargeError)) throw err;
+        showErrorToast(err.message);
+        return;
+      }
       showToast(`Saved the preset “${name}”.`);
     },
     [session],
