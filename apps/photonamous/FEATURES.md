@@ -934,7 +934,11 @@ the newer version made.
   brightness: from 40"). A range is measured on the photo as it was
   shot, before any edit, so no slider, the photo's or the mask's own,
   moves what it covers; rotating, flipping, straightening and cropping
-  take it with the photo.
+  take it with the photo. A colour range compares colour apart from
+  brightness, so a surface matches itself in light and in shade; the
+  deepest shadows count as grey, whatever their noise. A Brightness
+  range that intersects is how a colour range is kept to the light or
+  the dark. A range is worked out pixel by pixel, with no smoothing.
 
   Painting and picking are for the pointer. From the keyboard, every
   control in the panel works (the lists, the menus, the sliders): a

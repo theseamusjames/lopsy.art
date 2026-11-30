@@ -179,7 +179,8 @@ function areaFloats(area: Area, frame: AreaFrame): number[] {
 
 /**
  * A colour range's units (mask-design section 3): the engine compares the
- * photo's chromaticity, OkLab (a, b) over L + 0.05, with the range's colour
+ * photo's chromaticity (OkLab (a, b) over L + 0.05 from L 0.24 up; in
+ * deeper shadow it falls toward grey), with the range's colour
  * at `chroma / 100 × COLOR_CHROMA_SCALE` in the hue's direction, within
  * `range / 100 × COLOR_RANGE_SCALE`, softened over `soft / 100 ×
  * COLOR_RANGE_SCALE`. The pickers read a sample back through the same two.
