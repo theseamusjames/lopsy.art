@@ -161,3 +161,75 @@ describe('lens', () => {
     expect(pasted.tone.contrast).toBe(5);
   });
 });
+
+describe('perspective', () => {
+  const PERSPECTIVE_PATHS = ['framing.perspective.vertical', 'framing.perspective.horizontal', 'framing.perspective.focal'];
+
+  it('defaults to none at 28 mm, without changing hashes', () => {
+    expect(DEFAULT_RECIPE.framing.perspective).toEqual({ vertical: 0, horizontal: 0, focal: 28 });
+    expect(recipeFromPaths({}).framing.perspective).toEqual(DEFAULT_RECIPE.framing.perspective);
+    // Pinned from before the perspective was added: a recipe stored without it keeps its hash and its previews.
+    const before: [Record<string, unknown>, string][] = [
+      [{}, '7f20cac1cb53c8fd'],
+      [{ 'tone.exposure': 1, 'tone.contrast': 20, 'framing.crop': { x: 0.1, y: 0.2, width: 0.5, height: 0.6 } }, 'e3517525e5d59f8b'],
+      [{ 'framing.rotate': 90, 'framing.flipH': true, 'framing.flipV': true, 'framing.angle': 3.5 }, '07c2d717aa85ad11'],
+      [{ 'lens.distortion': 12, 'lens.profile': false, 'curves.red': [{ x: 0, y: 0 }, { x: 0.5, y: 0.6 }, { x: 1, y: 1 }] }, '27ebc8c5887605f7'],
+      [
+        {
+          'areas.a1.kind': 'radial',
+          'areas.a1.geometry': { cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.3, angle: 0, feather: 50 },
+          'areas.a1.adjustments.exposure': 0.5,
+          'areas.a1.fx.tone.whites': 10,
+        },
+        '1ad0e3cc029eca4c',
+      ],
+    ];
+    for (const [paths, hash] of before) {
+      expect(recipeHash(recipeFromPaths(paths))).toBe(hash);
+      // Written out at its defaults, the perspective still counts for nothing.
+      expect(recipeHash(recipeFromPaths({ ...paths, 'framing.perspective.vertical': 0, 'framing.perspective.focal': 28 }))).toBe(hash);
+    }
+    expect(isDefaultRecipe(recipeFromPaths({ 'framing.perspective.vertical': 0.1 }))).toBe(false);
+    expect(isDefaultRecipe(recipeFromPaths({ 'framing.perspective.horizontal': -5 }))).toBe(false);
+    expect(recipeHash(recipeFromPaths({ 'framing.perspective.focal': 50 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
+  });
+
+  it('round trips through paths, with its ranges', () => {
+    const recipe = recipeFromPaths({ 'framing.perspective.vertical': 32.5, 'framing.perspective.horizontal': -12.3, 'framing.perspective.focal': 50 });
+    expect(recipe.framing.perspective).toEqual({ vertical: 32.5, horizontal: -12.3, focal: 50 });
+    const paths = recipeToPaths(recipe);
+    expect(PERSPECTIVE_PATHS.map((p) => paths[p])).toEqual([32.5, -12.3, 50]);
+    expect(recipeFromPaths(JSON.parse(JSON.stringify(paths)))).toEqual(recipe);
+    expect(RECIPE_RANGES['framing.perspective.vertical']).toEqual({ min: -100, max: 100, step: 0.1 });
+    expect(RECIPE_RANGES['framing.perspective.horizontal']).toEqual({ min: -100, max: 100, step: 0.1 });
+    expect(RECIPE_RANGES['framing.perspective.focal']).toEqual({ min: 14, max: 200, step: 1 });
+  });
+
+  it('clamps out-of-range values and defaults wrong-typed ones', () => {
+    const clamped = recipeFromPaths({ 'framing.perspective.vertical': 250, 'framing.perspective.horizontal': -101, 'framing.perspective.focal': 8 });
+    expect(clamped.framing.perspective).toEqual({ vertical: 100, horizontal: -100, focal: 14 });
+    expect(recipeFromPaths({ 'framing.perspective.focal': 600 }).framing.perspective.focal).toBe(200);
+    const wrong = recipeFromPaths({ 'framing.perspective.vertical': '20', 'framing.perspective.horizontal': Number.NaN, 'framing.perspective.focal': null });
+    expect(wrong.framing.perspective).toEqual(DEFAULT_RECIPE.framing.perspective);
+    // The whole group as one object is not a leaf: it reads as the defaults.
+    expect(recipeFromPaths({ 'framing.perspective': { vertical: 10, horizontal: 0, focal: 28 } }).framing.perspective).toEqual(DEFAULT_RECIPE.framing.perspective);
+    expect(sanitizeRecipeValues({ 'framing.perspective.vertical': -300, 'framing.perspective.focal': 'wide' })).toEqual({
+      'framing.perspective.vertical': -100,
+      'framing.perspective.focal': 28,
+    });
+  });
+
+  it('belongs to Framing: left out of Copy edits by default, picked and pasted with the rest of it', () => {
+    for (const path of PERSPECTIVE_PATHS) expect(groupOfPath(path)).toBe('framing');
+    const recipe = recipeFromPaths({ 'framing.perspective.vertical': 18, 'framing.angle': 2, 'tone.exposure': 1 });
+    expect(Object.keys(pickGroups(recipe, DEFAULT_COPY_GROUPS)).filter((p) => p.startsWith('framing.'))).toEqual([]);
+    const picked = pickGroups(recipe, ['framing']);
+    expect(picked).toMatchObject({ 'framing.perspective.vertical': 18, 'framing.perspective.horizontal': 0, 'framing.perspective.focal': 28, 'framing.angle': 2 });
+    expect(isGroupDefault(recipe, 'framing')).toBe(false);
+    expect(isGroupDefault(recipeFromPaths({ 'framing.perspective.focal': 35 }), 'framing')).toBe(false);
+    const target = recipeFromPaths({ 'framing.perspective.horizontal': 30, 'tone.contrast': 5 });
+    const pasted = recipeFromPaths({ ...recipeToPaths(target), ...sanitizeRecipeValues(picked) });
+    expect(pasted.framing.perspective).toEqual({ vertical: 18, horizontal: 0, focal: 28 });
+    expect(pasted.tone.contrast).toBe(5);
+  });
+});

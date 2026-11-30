@@ -169,6 +169,13 @@ describe('writeXmp', () => {
     expect(x?.crop).toEqual({ x: 0.125, y: 0.25, width: 0.5, height: 0.5 });
   });
 
+  it('leaves the crop out of crs: under a perspective correction, and keeps both in our own namespace', () => {
+    const squared: Recipe = { ...recipe, framing: { ...recipe.framing, perspective: { vertical: 20, horizontal: 0, focal: 35 } } };
+    const x = readXmp(writeXmp(a, { ...version, recipe: squared }));
+    expect(x?.crop).toBeNull();
+    expect(x?.recipe).toEqual(squared);
+  });
+
   it('writes set-aside as a rejection and escapes everything', () => {
     const x = readXmp(writeXmp(asset({ setAside: true, rating: 4 }), null));
     expect(x).toMatchObject({ setAside: true, rating: 0, recipe: null });

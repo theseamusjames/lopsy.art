@@ -498,8 +498,8 @@ the newer version made.
   resolution. While a photo's original loads, the version's stored preview shows
   with "Loading…", and nothing of the photo shown before it: not its
   picture, nor its histogram, pixel readout, before side, zoom or tools
-  (an open Crop is closed unapplied, as are Level and the white-balance
-  picker).
+  (an open Crop is closed unapplied, as are Level, Guides and the
+  white-balance picker).
 - **A photo larger than the GPU's textures** (the Leica Q2's 8368 pixels
   where SwiftShader and some integrated GPUs stop at 8192): its full
   resolution is the largest size the GPU can edit, the long edge two
@@ -600,15 +600,15 @@ the newer version made.
   again closes the panel and gives the photo the room. Under them,
   **Edit in Lopsy** (the paintbrush) sends this version to Lopsy.
 - **Edit panel.** The profile, then a section for each group of
-  controls: Straighten, White balance, Tone, Curves, Color, Color by
+  controls: Straighten, Perspective, White balance, Tone, Curves, Color, Color by
   hue, Color Grading, Local contrast, Sharpness & noise, Lens and Finish. Each
   is folded to its heading until it is opened, and one is open at a
   time, as a group's effects are in Lopsy: opening a section folds the
   one that was open. The one open is remembered on this device. A
-  heading keeps its Reset (and Auto or Level) while
+  heading keeps its Reset (and Auto, Level or Guides) while
   folded, and has a dot after its name while its controls are not at
   their defaults. **Reset all** is at the foot.
-- **A section's eye.** Every section but Straighten has an eye at the
+- **A section's eye.** Every section but Straighten and Perspective has an eye at the
   right of its heading. It shows the photo without that section, as its
   Reset would leave it (Lens: with the file's corrections off too), and
   changes nothing in the edit: the history,
@@ -709,6 +709,59 @@ the newer version made.
   or the pixel readout, and a screen reader is not told of it. It does
   not show while Level is in use or for the angle Level sets, nor for
   undo, redo, Reset or a preset.
+- **Perspective**: squares up a picture taken with the camera tilted, as
+  a shift lens would have. **Vertical** (−100..100, in tenths) makes
+  lines that lean together upward or downward upright: a positive value
+  widens the top of the picture, a negative one the bottom. **Horizontal**
+  does the same across: a positive value widens the right. Both read
+  with a sign ("+12.0", "−3.5") and step by 0.1 with the arrow keys.
+  **Focal length** (14–200 mm, as on a 35 mm camera; 28 mm to begin with)
+  is the lens the photo was taken with: it sets how much the picture
+  stretches as it is squared up, so a corrected building keeps its
+  height. It is disabled, with a line under it saying so, while
+  Vertical and Horizontal are both 0, where it would change nothing.
+  The sliders show the picture as it is framed: after **Rotate** a
+  correction made with Vertical shows on Horizontal (with its sign as
+  the turned picture has it), and after **Flip** Horizontal changes sign,
+  because Rotate and Flip turn the picture with its correction. Each
+  change is a history step ("Vertical +12.0", "Horizontal −3.5", "Focal
+  length 35 mm"); Reset on the heading puts the three back as one step
+  and leaves the angle, the crop, Rotate and Flip alone. The crop shrinks
+  to the largest rectangle of the frame's shape inside the squared-up
+  picture, so no empty corners are kept. A mask stays where it was drawn
+  on the frame when the perspective changes: the picture moves under it.
+  Perspective has no eye and is not offered to masks; Copy edits and
+  presets carry it with **Framing**, which Copy edits leaves out unless
+  it is ticked. The straighten grid shows while Vertical or Horizontal
+  changes, as it does for Angle, not for the focal length. The section is
+  disabled while cropping and in Before.
+  **Guides** (on the heading; Cancel while it is on) sets it by drawing:
+  drag lines over the photo along things that should be upright or
+  level, two of a kind or both kinds. Each line is classed by how it
+  lies on the screen and drawn with small end marks, upright ones solid
+  and tagged V, level ones dashed and tagged H, light on a darker edge
+  so they read on light and dark photos; a third of a kind takes the
+  older one's place, and a line under about 20 px is left out. A bar at
+  the top of the stage (a fitted photo moves down clear of it, as it moves
+  up for Crop's options) takes focus and says what to do and how many there are ("2
+  upright, 1 level: draw another level line, or Apply without it"), with
+  **Apply** (once a kind has two; Enter), **Clear** (Backspace or Delete
+  removes the last line) and **Cancel** (Escape). Nothing changes until
+  Apply, which sets Vertical, Horizontal, the focal length (when both
+  kinds are drawn and they give one in range) and the angle as one
+  history step, "Perspective guides", and says what it set, and when the
+  lines asked for more than the sliders give. One pair sets what it can
+  and keeps the other slider as it was. Lines that give no correction
+  (two along one line, two that cross in the picture) leave the tool
+  open and say why. When it closes itself (Apply, Cancel, Escape) focus
+  goes back to Guides; when something else takes the photo, focus is left
+  to that. It is for the pointer: the Vertical, Horizontal and
+  Angle sliders do the same by keyboard, which it says when it opens.
+  It takes the photo from Level, Crop and the white-balance picker and
+  gives it up to them; Before, another photo and leaving end it; a
+  Rotate, Flip, undo or other change of the framing while it is open
+  clears the lines and says so. The grid does not show while it is on
+  or for what it applies.
 - **White balance**: under its heading, a **Mode** menu (As shot; Auto,
   on RAW files; the RAW file's presets — on a RAF, the camera's own,
   read from the file: Daylight, Shade, Tungsten and three fluorescents
@@ -1492,8 +1545,9 @@ tuned for a finger. A wider window is as it was.
   it.
   - In the Edit drawer the sections are side by side in a row that
     scrolls sideways, each a card as wide as the panel is on a wide
-    window: the histogram and Profile, then Straighten, White balance,
-    Tone, Curves and the rest. Every section starts open, whatever was
+    window: the histogram and Profile, then Straighten, Perspective,
+    White balance, Tone, Curves and the rest. The Guides bar sits at the
+    top of the photo, above the drawer, its words over its buttons. Every section starts open, whatever was
     open last on a wide window; each folds to its heading and opens
     again by itself, for the visit. The Mask drawer has the histogram's
     card and the masks'; it opens with a mask open (the last one chosen,
@@ -1506,7 +1560,7 @@ tuned for a finger. A wider window is as it was.
     leave the sliders under it in view; enlarged it is a square as ever.
   - Escape closes a drawer. A tap on the photo closes the sections' and
     the filmstrip's drawers; Edit and Mask stay open through it, since a
-    mask is dragged on the photo, and Level and the white-balance picker
+    mask is dragged on the photo, and Level, Guides and the white-balance picker
     are used there. The filmstrip stays open from one photo to the next.
   - A photo stays on its working image, and does not load its full
     resolution by itself: zooming to 50 % or closer, or a crop that

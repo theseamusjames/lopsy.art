@@ -160,7 +160,7 @@ rate (`docs/photonamous-setup.md`, "A drag at full size"). A read that
 needs the frame now still draws it (`renderFrameNow`). Do not add per-move
 work that only the settled value needs: the histogram and the previews
 already wait out a drag, and so does the resample of the photo's layer
-for Straighten and the lens corrections (`applyAngle`, below). Tests hold
+for Straighten, perspective and the lens corrections (`applyAngle`, below). Tests hold
 the GPU with the development handle's `holdPictures` and wait on
 `isScreenCurrent` (`e2e/edit-slow-picture.spec.ts`, with the helpers in
 `e2e/screen-pictures.ts`); a screenshot of the canvas straight after a
@@ -173,14 +173,27 @@ gives tables of radius knots), and the recipe's `lens` group
 adds the switch for it and three manual sliders. `lensSettings` in that
 file is the one builder of what the engine's lens pass takes
 (`engine/src/develop/mod.rs`, "Lens"); it returns nothing when no
-correction is in use, and then every call is the one it was before lens
-corrections existed: keep it so. The pass is a resample of the photo's
+correction and no perspective is in use, and then every call is the one
+it was before lens corrections existed: keep it so (`lens.test.ts` pins
+its output without a perspective). The pass is a resample of the photo's
 layer from its kept copy, in `develop-engine.ts` `applyAngle`, where
 Straighten is: with a correction the lens pass turns the layer too, so
-the photo is resampled once, and perspective is meant to join the same
-map (`toSource`). A tile's source window comes from `lensSourceWindow`
-(`fillTileLayer`) and tiles are planned with `lensWindowBound`; the
-detail view's key includes the lens settings. A resample of the layer
+the photo is resampled once. Perspective (the recipe's
+`framing.perspective`, stored on the unrotated photo; the maths in
+`src/engine/perspective.ts`) is in the same map: `toSource` is
+`geometryToSource`, the turn undone and then the perspective, and a
+perspective alone takes the pass with the lens fields at the identity. The
+order is lens, Rotate and Flip, perspective, Straighten, crop. A plain
+Straighten with neither still takes the affine turn (`turnLayer`).
+`geometryCrop` (and `geometryCropSize`) is the one place the kept
+rectangle is decided: the user's crop inside the largest rectangle of the
+frame's aspect the corrected, turned picture fills, exactly crop.ts
+`straightenedCrop` without a perspective; `layout` (with the tilt the
+layer was made with, `appliedTilt`), `prepareCrop`, `ownGeometry` and
+`framing-geometry.ts` `editedSize` (the Export dialog's sizes) all ask it.
+A tile's source window comes from `lensSourceWindow` (`fillTileLayer`)
+and tiles are planned with `lensWindowBound`; the detail view's key
+includes the lens settings, the perspective among them. A resample of the layer
 the screen's recipe asks for, the lens pass or Straighten's plain turn
 alike (`layer-step.ts`), waits for the next render (`isLayerBehind`,
 `catchUpLayer`, called by every render and every read of the held
@@ -191,12 +204,15 @@ the layout and the areas stay the picture on screen's, and the Edit view
 hears of the new ones as a view change. The export and preview engines
 resample at once. The corrected picture
 keeps the frame's size, and crop rectangles and the masks' areas are
-normalized to that corrected frame, so `areas.ts` `sourceToDoc` and
-`docToSource` stay the one mapping between stored coordinates and
-document pixels: a new mask or on-photo tool calls them and needs to
-know nothing about the lens. `e2e/edit-lens.spec.ts` covers the switch,
-the sliders, exports, tiles and the detail view on real DNGs and a real
-RAF.
+normalized to that corrected frame, after the lens and the perspective,
+so `areas.ts` `sourceToDoc` and `docToSource` stay the one mapping
+between stored coordinates and document pixels: a new mask or on-photo
+tool calls them and needs to know nothing about the lens or the
+perspective. A change of perspective moves the picture under an existing
+mask; the mask stays where it is on the frame. `e2e/edit-lens.spec.ts`
+covers the switch, the sliders, exports, tiles and the detail view on
+real DNGs and a real RAF; `e2e/edit-perspective.spec.ts` covers
+perspective's geometry, crop, exports, tiles and detail on drawn pictures.
 
 **Photos larger than the GPU.** One threshold, in `src/engine/full-size.ts`:
 a photo whose own long edge is larger than `editableLimit(textureLimit)`

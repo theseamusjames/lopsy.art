@@ -42,7 +42,7 @@ export interface ControlDef {
 }
 
 export interface GroupDef {
-  readonly id: 'whiteBalance' | 'tone' | 'color' | 'localContrast' | 'detail' | 'lens' | 'finish' | 'framing';
+  readonly id: 'whiteBalance' | 'tone' | 'color' | 'localContrast' | 'detail' | 'lens' | 'finish' | 'framing' | 'perspective';
   readonly title: string;
   readonly controls: readonly ControlDef[];
 }
@@ -393,7 +393,7 @@ export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[
   const sliders = (group: GroupDef): AreaExtraDef | null => {
     const controls = group.controls.filter((control) => isAreaEffectPath(control.path)).map(own);
     // A mask has no lens of its own: the lens stage runs once, on the photo, before the masks.
-    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'lens') return null;
+    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'perspective' || group.id === 'lens') return null;
     return { key: group.id, label: AREA_EXTRA_LABELS[group.id] ?? group.title, kind: 'sliders', controls, tabs: [], shared: [], paths: controls.map((c) => c.path) };
   };
   const tabbed = (key: 'colorByHue' | 'colorGrading', label: string, tabs: readonly TabDef[], shared: readonly ControlDef[]): AreaExtraDef => {

@@ -41,7 +41,7 @@ import {
   sizesLine,
   type ProblemGroup,
 } from '../../library/export-form';
-import { editedSize } from '../../engine/crop';
+import { editedSize } from '../../engine/framing-geometry';
 import { currentStatus, onStatusChange } from '../../engine/engine-status';
 import { textureLimit } from '../../engine/texture-limit';
 import { onWebpSupport, webpSupport } from '../../engine/webp-support';

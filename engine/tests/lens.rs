@@ -149,20 +149,37 @@ struct Case {
     vignetting: f64,
     fringes: f64,
     encoded: bool,
+    /// Perspective: the tilt `g` and `f` of [`perspective_to_framed`].
+    perspective: Option<([f64; 2], f64)>,
+    /// A `toSource` given as it is, in place of the one the angle and the
+    /// perspective make (one the host never makes, for the horizon).
+    homography: Option<[f64; 9]>,
 }
 
 impl Case {
     fn new(name: &'static str, size: (u32, u32)) -> Self {
-        Self { name, size, angle: 0.0, warp: None, falloff: None, gain_map: None, curves: None, distortion: 0.0, vignetting: 0.0, fringes: 0.0, encoded: false }
+        Self { name, size, angle: 0.0, warp: None, falloff: None, gain_map: None, curves: None, distortion: 0.0, vignetting: 0.0, fringes: 0.0, encoded: false, perspective: None, homography: None }
     }
 
     /// `toSource`: the inverse straighten rotation about the framed image's
-    /// centre, row-major, as the app's builder makes it.
+    /// centre (T → Q), then the perspective undone (Q → F) when there is
+    /// one, row-major and scaled so its last entry is 1, as the app's
+    /// builder makes it.
     fn to_source(&self) -> [f64; 9] {
+        if let Some(m) = self.homography {
+            return m;
+        }
         let (w, h) = (self.size.0 as f64, self.size.1 as f64);
         let (cx, cy) = (w / 2.0, h / 2.0);
         let (s, c) = (-self.angle.to_radians()).sin_cos();
-        [c, -s, cx - c * cx + s * cy, s, c, cy - s * cx - c * cy, 0.0, 0.0, 1.0]
+        let turn = [c, -s, cx - c * cx + s * cy, s, c, cy - s * cx - c * cy, 0.0, 0.0, 1.0];
+        match self.perspective {
+            None => turn,
+            Some((g, f)) => {
+                let m = multiply(&perspective_to_framed(w, h, g, f), &turn);
+                m.map(|v| v / m[8])
+            }
+        }
     }
 
     /// The turned bounds the layer grows to: the framed image turned by the
@@ -237,6 +254,28 @@ impl Case {
     fn gains(&self) -> Vec<f32> {
         self.map().map_or(Vec::new(), |m| m.gains)
     }
+}
+
+fn multiply(a: &[f64; 9], b: &[f64; 9]) -> [f64; 9] {
+    std::array::from_fn(|i| (0..3).map(|k| a[i / 3 * 3 + k] * b[k * 3 + i % 3]).sum())
+}
+
+/// Q → F, the perspective undone, as the host models it (the engine is
+/// given only the homography; this is the tests' copy of the model). On a
+/// `w × h` framed image, `c` its centre and `R` its half-diagonal,
+/// `u = (p − c) / R`; the tilt `g` (each part at most 0.4) and `f` (0.65 to
+/// 9.3) give the stretch `s = √(1 + f²|g|²)` along `ĝ`, and Q → F is
+/// `w = M⁻¹u'`, `u = w / (1 − g·w)`, `M⁻¹ = I + (1/s − 1) ĝĝᵀ`: in `u` the
+/// 3 × 3 `[[M⁻¹, 0], [−g/s, 1]]`. Row-major, in pixels.
+fn perspective_to_framed(w: f64, h: f64, g: [f64; 2], f: f64) -> [f64; 9] {
+    let (cx, cy, r) = (w / 2.0, h / 2.0, w.hypot(h) / 2.0);
+    let n = g[0].hypot(g[1]);
+    let s = (1.0 + f * f * n * n).sqrt();
+    let (ex, ey, k) = (g[0] / n, g[1] / n, 1.0 / s - 1.0);
+    let in_u = [1.0 + k * ex * ex, k * ex * ey, 0.0, k * ex * ey, 1.0 + k * ey * ey, 0.0, -g[0] / s, -g[1] / s, 1.0];
+    let to_u = [1.0 / r, 0.0, -cx / r, 0.0, 1.0 / r, -cy / r, 0.0, 0.0, 1.0];
+    let from_u = [r, 0.0, cx, 0.0, r, cy, 0.0, 0.0, 1.0];
+    multiply(&from_u, &multiply(&in_u, &to_u))
 }
 
 /// A gain map like a phone's lens shading over a `size` frame: 9 × 6
@@ -565,6 +604,216 @@ fn curves_with_the_sliders_match_the_reference() {
     assert_matches_reference(&case);
 }
 
+// ---------------------------------------------------------------------------
+// Perspective: a projective toSource
+// ---------------------------------------------------------------------------
+//
+// The host puts the perspective in `toSource` beside Straighten's turn and
+// calls the pass with an otherwise identity lens when only perspective is
+// in use. The same tolerance as above: the homography's division is the
+// one piece of arithmetic that differs, and it moves a position by far
+// less than a texel.
+
+/// The tilts: vertical only, horizontal only, both, at the strongest (each
+/// part 0.4) and at both ends of `f`, with and without a turn.
+const TILTS: [(&str, [f64; 2], f64, f64); 10] = [
+    ("perspective, vertical 0.4, f 0.65", [0.0, 0.4], 0.65, 0.0),
+    ("perspective, vertical −0.4, f 9.3", [0.0, -0.4], 9.3, 0.0),
+    ("perspective, horizontal 0.4, f 0.65", [0.4, 0.0], 0.65, 0.0),
+    ("perspective, horizontal −0.4, f 9.3", [-0.4, 0.0], 9.3, 0.0),
+    ("perspective, both 0.4, f 0.65", [0.4, 0.4], 0.65, 0.0),
+    ("perspective, both 0.4, f 9.3", [0.4, 0.4], 9.3, 0.0),
+    ("perspective, both, f 1.2, turned 4°", [-0.25, 0.3], 1.2, 4.0),
+    ("perspective, both 0.4, f 0.65, turned −6°", [0.4, -0.4], 0.65, -6.0),
+    ("perspective, both 0.4, f 9.3, turned 7.5°", [-0.4, -0.4], 9.3, 7.5),
+    ("perspective, vertical 0.4, f 0.65, turned 2°", [0.0, 0.4], 0.65, 2.0),
+];
+
+#[test]
+fn perspective_alone_matches_the_reference() {
+    for (name, g, f, angle) in TILTS {
+        let mut case = Case::new(name, REFERENCE_SIZE);
+        case.perspective = Some((g, f));
+        case.angle = angle;
+        let pass = lens::resolve(&case.settings()).expect("resolve");
+        assert!(!pass.geometry && pass.same_planes && !pass.gain, "{name}: perspective alone is one read at pf, no gain");
+        assert_matches_reference(&case);
+    }
+}
+
+#[test]
+fn perspective_with_the_files_warp_and_a_gain_matches_the_reference() {
+    let mut case = Case::new("perspective, the file's warp, fall-off and a gain map before the warp, turned 2.5°", REFERENCE_SIZE);
+    case.perspective = Some(([0.3, -0.2], 1.0));
+    case.angle = 2.5;
+    case.warp = Some(FILE_WARP);
+    case.falloff = Some((FALLOFF, false));
+    case.gain_map = Some(false);
+    assert_matches_reference(&case);
+    case.name = "strong perspective, the file's warp, fall-off and a gain map after the warp, vignetting, turned −3°";
+    case.perspective = Some(([-0.4, 0.4], 0.65));
+    case.angle = -3.0;
+    case.falloff = Some((FALLOFF, true));
+    case.gain_map = Some(true);
+    case.vignetting = 25.0;
+    assert_matches_reference(&case);
+    case.name = "strong perspective, f 9.3, manual distortion and fringes";
+    case.perspective = Some(([0.4, 0.4], 9.3));
+    case.angle = 0.0;
+    case.warp = None;
+    case.falloff = None;
+    case.gain_map = None;
+    case.vignetting = 0.0;
+    case.distortion = -60.0;
+    case.fringes = 70.0;
+    assert_matches_reference(&case);
+}
+
+/// Perspective with a file's radial curves: every position the prefilter
+/// takes goes through the curves (the warp curve's scale per plane, the
+/// gain curve at each plane's sensor radius).
+#[test]
+fn perspective_with_radial_curves_matches_the_reference() {
+    let mut case = Case::new("strong perspective, warp and gain curves, three planes", REFERENCE_SIZE);
+    case.perspective = Some(([0.4, 0.4], 0.65));
+    case.curves = Some(Curves { warp: true, fringes: true, gain: true });
+    assert_matches_reference(&case);
+    case.name = "perspective, curves with the sliders, turned −3.5°";
+    case.perspective = Some(([-0.3, 0.4], 1.5));
+    case.angle = -3.5;
+    case.distortion = 40.0;
+    case.fringes = -50.0;
+    case.vignetting = -30.0;
+    assert_matches_reference(&case);
+    case.name = "perspective, gain curve alone, encoded";
+    case.perspective = Some(([0.0, -0.4], 9.3));
+    case.angle = 0.0;
+    case.distortion = 0.0;
+    case.fringes = 0.0;
+    case.vignetting = 0.0;
+    case.curves = Some(Curves { warp: false, fringes: false, gain: true });
+    case.encoded = true;
+    assert_matches_reference(&case);
+}
+
+/// An encoded layer with perspective alone has no gain, so its values are
+/// read, not decoded and encoded again (`pass.gain` false, the shader's
+/// early return), and match the reference.
+#[test]
+fn an_encoded_layer_with_perspective_alone_matches_the_reference() {
+    let mut case = Case::new("encoded, perspective alone", REFERENCE_SIZE);
+    case.encoded = true;
+    case.perspective = Some(([0.35, 0.1], 0.65));
+    assert!(!lens::resolve(&case.settings()).expect("resolve").gain);
+    assert_matches_reference(&case);
+    case.name = "encoded, strong perspective, turned 3°";
+    case.perspective = Some(([-0.4, 0.4], 9.3));
+    case.angle = 3.0;
+    assert!(!lens::resolve(&case.settings()).expect("resolve").gain);
+    assert_matches_reference(&case);
+}
+
+/// Where a destination pixel's source is outside the framed image, or
+/// behind the horizon, the layer is transparent: every value 0. Inside it,
+/// the opaque photo stays opaque. Where perspective reduces the picture
+/// the pixel is prefiltered from positions across its square, so it is
+/// judged by its square: wholly outside (every corner past one edge of the
+/// frame), transparent; wholly inside, opaque; across the edge, partly
+/// covered where it is reduced. A thousandth of a pixel is left either
+/// side of the edge (f32 against f64).
+#[test]
+fn outside_the_frame_and_behind_the_horizon_is_transparent() {
+    let mut strong = Case::new("strong perspective, turned 5°", REFERENCE_SIZE);
+    strong.perspective = Some(([0.4, 0.4], 0.65));
+    strong.angle = 5.0;
+    // Beyond what the host makes: the horizon (w = 0) at y = 70, across the
+    // destination, with a little of a turn and a stretch in it. (Its x
+    // offset is not a round 2: with 2, one of pixel (19, 31)'s positions
+    // reads exactly texel 45's centre across, where the 2 × 2 clamp of the
+    // read is discontinuous, and the GPU, a last bit off, lands on the
+    // other side.)
+    let mut horizon = Case::new("the horizon across the destination", REFERENCE_SIZE);
+    horizon.homography = Some([1.1, 0.05, 2.013, -0.04, 1.0, 1.0, 0.0, -1.0 / 70.0, 1.0]);
+    for case in [strong, horizon] {
+        assert_matches_reference(&case);
+        let size = case.size;
+        let Some(mut engine) = engine(size.0, size.1) else { return };
+        upload(&mut engine, "photo", &case.source(), size, (0, 0));
+        let target = case.target();
+        let gpu = resample(&mut engine, "photo", size, &case.json(), &[], (0, 0), target);
+        assert_no_gpu_errors();
+        let m = case.to_source();
+        let (w, h) = (size.0 as f64, size.1 as f64);
+        let at_point = |x: f64, y: f64| {
+            let z = m[6] * x + m[7] * y + m[8];
+            (z > 0.0).then(|| [(m[0] * x + m[1] * y + m[2]) / z, (m[3] * x + m[4] * y + m[5]) / z])
+        };
+        let (mut clear, mut behind, mut opaque, mut partial) = (0, 0, 0, 0);
+        for j in 0..target.height {
+            for i in 0..target.width {
+                let (x, y) = (f64::from(target.x) + f64::from(i) + 0.5, f64::from(target.y) + f64::from(j) + 0.5);
+                let at = ((j * target.width + i) * 4) as usize;
+                let value = &gpu[at..at + 4];
+                if at_point(x, y).is_none() {
+                    assert_eq!(value, [0.0; 4], "{}: ({x}, {y}) is behind the horizon", case.name);
+                    behind += 1;
+                    continue;
+                }
+                let corners: Option<Vec<[f64; 2]>> = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].iter().map(|(dx, dy)| at_point(x + dx, y + dy)).collect();
+                let Some(corners) = corners else { continue };
+                let past = |f: &dyn Fn(&[f64; 2]) -> bool| corners.iter().all(f);
+                let outside = past(&|q| q[0] < -1e-3) || past(&|q| q[1] < -1e-3) || past(&|q| q[0] > w + 1e-3) || past(&|q| q[1] > h + 1e-3);
+                let inside = past(&|q| q[0] > 1e-3 && q[1] > 1e-3 && q[0] < w - 1e-3 && q[1] < h - 1e-3);
+                if outside {
+                    assert_eq!(value, [0.0; 4], "{}: ({x}, {y}) reads only outside the frame", case.name);
+                    clear += 1;
+                } else if inside {
+                    assert_eq!(value[3], 1.0, "{}: ({x}, {y}) reads only inside the frame", case.name);
+                    opaque += 1;
+                } else if value[3] > 0.0 && value[3] < 1.0 {
+                    partial += 1;
+                }
+            }
+        }
+        eprintln!("{}: {opaque} opaque, {partial} partly covered, {clear} transparent outside the frame, {behind} behind the horizon", case.name);
+        assert!(clear > 0 && opaque > 0, "{}: the frame's edge crosses the destination", case.name);
+        if case.homography.is_some() {
+            assert!(behind > 0, "{}: the horizon crosses the destination", case.name);
+        } else {
+            assert!(partial > 0, "{}: the reduced side's edge is antialiased", case.name);
+        }
+    }
+}
+
+/// A reduced pixel across the frame's edge is antialiased, not darkened:
+/// over a photo of one colour its alpha is the share of its positions
+/// inside and its colour is the photo's, to the half float's precision.
+#[test]
+fn a_reduced_pixel_across_the_edge_keeps_the_insides_colour() {
+    let mut case = Case::new("strong perspective, one colour", REFERENCE_SIZE);
+    case.perspective = Some(([0.4, 0.4], 0.65));
+    case.angle = -3.0;
+    let size = case.size;
+    let colour = [0.6f32, 0.3, 1.3];
+    let pixels: Vec<f32> = (0..size.0 * size.1).flat_map(|_| [colour[0], colour[1], colour[2], 1.0]).collect();
+    let Some(mut engine) = engine(size.0, size.1) else { return };
+    let source = upload(&mut engine, "photo", &pixels, size, (0, 0));
+    let target = case.target();
+    let gpu = resample(&mut engine, "photo", size, &case.json(), &[], (0, 0), target);
+    assert_no_gpu_errors();
+    let stored = &source[0..3];
+    let mut alphas = std::collections::BTreeSet::new();
+    for v in gpu.chunks(4).filter(|v| v[3] > 0.0 && v[3] < 1.0) {
+        alphas.insert((v[3] * 9.0).round() as i32);
+        for k in 0..3 {
+            let ulp = half_ulp_steps(stored[k]) / 65535.0;
+            assert!((v[k] - stored[k]).abs() <= ulp, "{v:?}: the inside's colour is {stored:?}");
+        }
+    }
+    eprintln!("{}: partly covered pixels with alpha in ninths {alphas:?}", case.name);
+    assert!(alphas.len() >= 3, "a range of coverage: {alphas:?}");
+}
+
 /// Gains that do not fit the settings are refused with a sentence, and the
 /// layer is left as it was.
 #[test]
@@ -748,6 +997,53 @@ fn encoded_tiles_equal_the_whole() {
     case.falloff = None;
     case.vignetting = 50.0;
     case.angle = 2.5;
+    assert_tiles_equal_the_whole(&case);
+}
+
+#[test]
+fn tiles_equal_the_whole_under_perspective() {
+    let mut case = Case::new("strong perspective alone, f 0.65", TILE_SIZE);
+    case.perspective = Some(([0.4, 0.4], 0.65));
+    assert_tiles_equal_the_whole(&case);
+    case.name = "strong perspective alone, f 9.3, turned −4°";
+    case.perspective = Some(([-0.4, 0.4], 9.3));
+    case.angle = -4.0;
+    assert_tiles_equal_the_whole(&case);
+    case.name = "perspective alone, encoded, turned 1.5°";
+    case.perspective = Some(([0.0, -0.4], 0.65));
+    case.angle = 1.5;
+    case.encoded = true;
+    assert_tiles_equal_the_whole(&case);
+}
+
+#[test]
+fn tiles_equal_the_whole_under_perspective_with_the_files_warp_and_fringes() {
+    let mut case = Case::new("perspective, warp with fringes, fall-off, turned −2.5°", TILE_SIZE);
+    case.perspective = Some(([-0.3, 0.4], 1.5));
+    case.angle = -2.5;
+    case.warp = Some(FILE_WARP);
+    case.falloff = Some((FALLOFF, true));
+    assert_tiles_equal_the_whole(&case);
+    case.name = "strong perspective, warp with fringes, gain map before the warp";
+    case.perspective = Some(([0.4, -0.4], 0.65));
+    case.angle = 0.0;
+    case.falloff = None;
+    case.gain_map = Some(false);
+    assert_tiles_equal_the_whole(&case);
+}
+
+#[test]
+fn tiles_equal_the_whole_under_perspective_with_radial_curves() {
+    let mut case = Case::new("strong perspective, warp and gain curves, three planes", TILE_SIZE);
+    case.perspective = Some(([0.4, -0.4], 0.65));
+    case.curves = Some(Curves { warp: true, fringes: true, gain: true });
+    assert_tiles_equal_the_whole(&case);
+    case.name = "perspective, curves with the file's warp and the sliders, turned 2°";
+    case.perspective = Some(([-0.3, 0.4], 1.5));
+    case.angle = 2.0;
+    case.warp = Some(FILE_WARP);
+    case.fringes = 30.0;
+    case.vignetting = 20.0;
     assert_tiles_equal_the_whole(&case);
 }
 

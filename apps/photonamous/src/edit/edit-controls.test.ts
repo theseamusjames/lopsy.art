@@ -82,7 +82,7 @@ describe('beforeRecipe', () => {
   it('keeps the framing and drops the rest', () => {
     const r: Recipe = {
       ...applyChanges(DEFAULT_RECIPE, { 'tone.exposure': 2 }),
-      framing: { rotate: 90, flipH: true, flipV: false, angle: 0, crop: null },
+      framing: { rotate: 90, flipH: true, flipV: false, angle: 0, crop: null, perspective: { vertical: 12, horizontal: 0, focal: 35 } },
     };
     const b = beforeRecipe(r);
     expect(b.tone.exposure).toBe(0);

@@ -5,12 +5,17 @@
  * source turned by Rotate, mirrored by Flip, straightened about its centre
  * and cropped, so a point goes through the same steps as the crop and back.
  *
- * "Source" here is the photo after its lens corrections (lens.ts): they
- * resample the layer before anything else and keep the frame's size, so
- * these mappings do not change with them, and a crop or an area stays
- * where it was drawn on the frame when a correction changes. `sourceToDoc`
- * and `docToSource` are the one mapping between stored coordinates and
- * document pixels: anything drawn on the photo goes through them.
+ * "Source" here is the photo after its lens corrections (lens.ts) and its
+ * perspective (perspective.ts): both resample the layer in the one lens
+ * pass, before anything else, and keep the frame's size, so these mappings
+ * do not change with them. A crop or an area lives on that corrected
+ * frame, as drawn: when a correction or the perspective changes, the
+ * picture moves under it and it stays where it is on the frame (a gradient
+ * stays straight and an ellipse an ellipse; nothing here is projective).
+ * Rotate and Flip turn the picture, its perspective and its areas together.
+ * `sourceToDoc` and `docToSource` are the one mapping between stored
+ * coordinates and document pixels: anything drawn on the photo goes
+ * through them.
  */
 
 import {

@@ -50,6 +50,12 @@
   gap: var(--space-3);
 }
 
+.noted {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .note {
   margin: 0;
   font-size: var(--font-size-xs);

@@ -465,7 +465,8 @@ last group ("what a lens resample costs"; only with
 `PHOTONAMOUS_GPU=hardware`): one step and one long drag of Exposure,
 Distortion and Angle at the working size and at full size, with the
 frames the page presented, the pictures drawn and the lens resamples
-and plain turns counted, Straighten alone with no trace taken, and a
+and plain turns counted, Straighten alone with no trace taken,
+Perspective's sliders, and a
 full-size export with the lens on and off, on the Leica Q2
 of `LOPSY_DNG_CAMERA_SAMPLES` and on the files of
 `LOPSY_DNG_LENS_SAMPLES`.
@@ -562,6 +563,27 @@ the working size: once it is let go the preview is made, and a
 straightened crop that leaves the working image smaller than the preview
 loads the full size, which the series that follow run on. Each series
 prints the document it ended on.)
+
+Perspective's Vertical and Horizontal go through the lens pass, which
+reads a pixel at up to nine places where the correction reduces the
+picture. The same photo and machine, a 2.9 s drag, two runs:
+
+| Perspective, full size | Frames presented a second | Pictures a second (no trace taken) |
+|---|---|---|
+| WebGPU, Vertical | 103 to 104 | 12 to 15 (20) |
+| WebGPU, Horizontal with Vertical set | | (9 to 10) |
+| WebGPU, Vertical with the file's lens data on | | (9 to 11) |
+| WebGL, Vertical | 93 to 99 | 7 (10 to 12) |
+| WebGL, Horizontal with Vertical set | | (4 to 6) |
+| WebGL, Vertical with the file's lens data on | | (6 to 7) |
+
+The page's own animation frames stay at 102 to 110 a second in every
+one of these but the last, where WebGL gives 63 to 103: a pixel is then
+read at nine places for each of three colour planes. On the working
+image the first Vertical drag draws 82 to 90 pictures a second on both
+renderers. An Exposure drag with a perspective set costs what it does
+without one (50 pictures a second on WebGPU, 47 on WebGL): the resample
+is made only when the perspective changes.
 
 A test cannot set how long a GPU takes, so the development build's
 handle holds it: `window.__photonamousScreenEngine.holdPictures(true)`

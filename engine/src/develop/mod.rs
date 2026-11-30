@@ -22,7 +22,7 @@
 //!
 //! | # | Stage | Space (working space on) | Pass | Shader (`gpu/shaders/`) | CPU reference (`lopsy_core::`) |
 //! |---|---|---|---|---|---|
-//! | 1L | Lens: the photo's layer resampled before the layers are composited — the file's or the manual distortion, each colour plane at its own place (fringes), fall-off and the file's lens shading (gain map) as a gain, the file's model a DNG's polynomials or a RAF's radial curves; Straighten joins the same resample. Not a compositor stage: a layer operation, as straighten is | camera RGB (RAW) or the photo's encoding | `document::layer_transform_gpu` (`TransformParams::Lens`) | `develop/lens.wgsl` | `lens::lens_reference` |
+//! | 1L | Lens: the photo's layer resampled before the layers are composited — the file's or the manual distortion, each colour plane at its own place (fringes), fall-off and the file's lens shading (gain map) as a gain, the file's model a DNG's polynomials or a RAF's radial curves; perspective (keystone) and Straighten join the same resample. Not a compositor stage: a layer operation, as straighten is | camera RGB (RAW) or the photo's encoding | `document::layer_transform_gpu` (`TransformParams::Lens`) | `develop/lens.wgsl` | `lens::lens_reference` |
 //! | 1 | Layers composited | camera RGB (RAW) or the photo's encoding | `document::compositor` | `blend.wgsl` | — |
 //! | 1m | Composed masks built, only while an area is composed (kind 2): each one's brushes rastered into an atlas (kept while runs raster, deleted after the first that does not), then its components combined into its channel of a mask texture, ranges measured on this stage's composite through the reference decode (a RAW photo's as-shot matrix and baseline exposure, or the input decode). Kept until its mask, the document's size or region changes; one with a range also until anything stage 1 or the reference decode is made of changes (the layers, their pixels and masks, the background), and is built on every run while a stroke, float, preview, mask edit, adjusted group or layer effect is in use | reads stage 1 | [`masks`], [`strokes`] | `develop/stroke_segments.wgsl`, `develop/solid.wgsl`, then `develop/area_mask_build.wgsl` | `mask::Mask::value`, `mask::strokes::fold` |
 //! | 2 | RAW develop (a RAF or a DNG). Working space off: white balance, camera matrix, exposure, saturation, highlight desaturation, base curve, sRGB. On: white balance, camera matrix to Rec. 2020, exposure, nothing else. A DNG's matrix comes from its own calibration and is recomputed on the CPU for each white balance (`dng::camera_color`) | camera RGB → scene | this module | `develop/raw_develop.wgsl` | `raf::develop::develop_reference`, `raf::develop::scene_reference` |
@@ -147,41 +147,56 @@
 //! kept copy of the framed image through the layer transform
 //! (`beginLayerTransform`, `prepareLayerTransformTarget`,
 //! `compositeLayerTransformLens`, `dropFloat`), and with a lens correction
-//! that one resample is the lens pass, which turns the picture for
-//! straighten too, so the photo is interpolated once. Fall-off and fringes
-//! belong with the RAW data: the layer holds linear camera RGB for a RAW
-//! photo, so the gain and each plane's place act on it; a layer that holds
-//! encoded values (not RAW, or the 8-bit fallback) is decoded for the gain
-//! and encoded again. Perspective will join the same resample, in
-//! `toSource`. The spaces (`lopsy_core::lens`): S, the oriented frame,
-//! where the lens model lives; F, framed, S after Rotate and Flip, what the
-//! kept copy holds; T, turned, F after Straighten about F's centre, what
-//! the layer holds afterwards; D, the document, T cropped. Per destination
-//! pixel of T, `toSource` gives the framed source pixel, the lens model
-//! moves each plane to where it is on the sensor, and a Catmull-Rom read
-//! (4×4 texels by `textureLoad`, clamped to the nearest 2×2's range) takes
-//! it, times the gain: the file's radial fall-off, Vignetting, and the
-//! file's gain map (lens shading, a grid of colour gains read bilinearly
-//! where the plane is on the sensor, or at the corrected position when
-//! the file applies it after its warp). A file whose lens data is tables
-//! of radius knots (a RAF's) gives radial curves instead of polynomials: a
-//! scale per plane at the destination radius and a gain at the sensor
-//! radius, 64 samples each, linear between them (`lens::LensCurves`). The map's gains come beside the
-//! settings and go up as a small half-float texture for the call, freed
-//! after it. The frame keeps its size: the file's warp is applied
-//! as the file gives it and manual Distortion is scaled to keep the frame
-//! filled. Crop rectangles and the masks' areas are normalized to the
-//! corrected frame, so everything downstream (crop, masks, stages 2–11,
+//! or perspective that one resample is the lens pass, which also turns the
+//! picture for Straighten and corrects its perspective, so the photo is
+//! interpolated once. Fall-off and fringes belong with the RAW data: the
+//! layer holds linear camera RGB for a RAW photo, so the gain and each
+//! plane's place act on it; a layer that holds encoded values (not RAW, or
+//! the 8-bit fallback) is decoded for the gain and encoded again, and not
+//! at all when there is no gain (perspective or Straighten alone). The
+//! spaces (`lopsy_core::lens`): S, the oriented frame, where the lens model
+//! lives; F, framed, S after Rotate and Flip, what the kept copy holds; Q,
+//! squared, F after perspective, in the same pixel box; T, turned, Q after
+//! Straighten about the box's centre, what the layer holds afterwards; D,
+//! the document, T cropped. Forward, a photo goes lens correction, Rotate
+//! and Flip, perspective, Straighten's turn, crop; the pass runs it
+//! backwards per destination pixel of T: `toSource`, a homography the host
+//! builds (the turn undone, then the perspective undone; affine with
+//! Straighten alone; the engine knows nothing of the perspective's model,
+//! only the map), gives the framed source pixel, the lens model moves each
+//! plane to where it is on the sensor, and a Catmull-Rom read (4×4 texels
+//! by `textureLoad`, clamped to the nearest 2×2's range) takes it, times
+//! the gain: the file's radial fall-off, Vignetting, and the file's gain
+//! map (lens shading, a grid of colour gains read bilinearly where the
+//! plane is on the sensor, or at the corrected position when the file
+//! applies it after its warp). A file whose lens data is tables of radius
+//! knots (a RAF's) gives radial curves instead of polynomials: a scale per
+//! plane at the destination radius and a gain at the sensor radius, 64
+//! samples each, linear between them (`lens::LensCurves`). A pixel whose
+//! source is outside F, or behind the homography's horizon, is
+//! transparent. Where a projective `toSource` reduces the picture, the
+//! pixel is prefiltered: the mean of that whole read, curves included, at
+//! three positions along each reduced axis, spread with the reduction from
+//! 0 (`lens::prefilter_steps`), premultiplied by alpha so the corrected
+//! picture's edge is antialiased; an affine `toSource` takes one position,
+//! as before. The map's gains come beside the settings and go up as a small
+//! half-float texture for the call, freed after it. The frame keeps its
+//! size: the file's warp is applied as the file gives it and manual
+//! Distortion is scaled to keep the frame filled. Crop rectangles and the
+//! masks' areas are normalized to the frame after lens correction and
+//! perspective, so everything downstream (crop, masks, stages 2–11,
 //! histogram, pickers, exports, tiles, the detail view) reads the corrected
-//! layer and knows nothing of the lens. A tile's layer is made the same
-//! way from only the source window its rectangle reads
+//! layer and knows nothing of the lens or the perspective. A tile's layer
+//! is made the same way from only the source window its rectangle reads
 //! (`lensSourceWindow`, kernel reach included, clipped to the framed image;
-//! `lensWindowBound` for planning), uploaded as its own layer, with the
-//! window's origin passed as the source origin: every position is computed
-//! in the whole picture's pixels (the fragment's own position plus the
-//! layer's integer origin) and moved into the window by subtracting its
-//! integer origin, which is exact, so a tile equals the whole bit for bit
-//! (`tests/lens.rs`). With no lens correction (`lens::is_identity`)
+//! `lensWindowBound` for planning, which under perspective holds every
+//! placement of the tile, not just a grid of them), uploaded as its own
+//! layer, with the window's origin passed as the source origin: every
+//! position is computed in the whole picture's pixels (the fragment's own
+//! position plus the layer's integer origin) and moved into the window by
+//! subtracting its integer origin, which is exact, so a tile equals the
+//! whole bit for bit (`tests/lens.rs`). With nothing for it to do
+//! (`lens::is_identity`: no lens correction and an affine `toSource`)
 //! nothing of it runs and the layer is made as before; since it is a layer
 //! operation, the rule that every stage off is byte-identical to Lopsy's
 //! holds trivially.
@@ -323,8 +338,9 @@
 //! Lens (`layer.rs`, `develop.rs`; `lopsy_core::lens`, whose
 //! `LensSettings` is the JSON, camelCase):
 //! - `compositeLayerTransformLens(engine, settingsJson, sourceX, sourceY,
-//!   gains?)`: the layer transform's render through the lens pass, in place
-//!   of `compositeLayerTransformAffine`; (`sourceX`, `sourceY`) is the
+//!   gains?)`: the layer transform's render through the lens pass (lens
+//!   correction, perspective and Straighten), in place of
+//!   `compositeLayerTransformAffine`; (`sourceX`, `sourceY`) is the
 //!   framed source pixel of the lifted content's first texel (the window's
 //!   origin for a tile), and `gains` (`Float32Array`, `cols × rows × 3`)
 //!   the description's `lens.gainMap.gains` when the settings carry a
