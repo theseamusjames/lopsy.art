@@ -6,7 +6,10 @@
 //! 2. JPEG preview with EXIF
 //! 3. CFA header (Fujifilm TLV: raw/output dims, crop offsets, CFA pattern)
 //! 4. CFA data section — a TIFF with Fujifilm tags (0xF001–0xF014)
-//!    pointing to the pixel strip
+//!    pointing to the pixel strip; besides the frame's size, bit depth,
+//!    strip, black levels (0xF00A) and as-shot white balance (0xF00D), its
+//!    0xF000 sub-IFD may hold the lens tables (0xF00B, 0xF00F, 0xF010) that
+//!    `lens` turns into the lens pass's radial curves
 //!
 //! ## Processing pipeline
 //!
@@ -23,6 +26,7 @@ pub mod dcp;
 pub mod develop;
 pub mod standard_curve;
 pub mod highlights;
+pub mod lens;
 mod markesteijn;
 pub mod wb_presets;
 pub mod xtrans;
@@ -166,6 +170,10 @@ pub struct RafMosaic {
     pub mosaic: Vec<f32>,
     pub exif_info: RafExifInfo,
     pub debug_log: Vec<String>,
+    /// The lens corrections the file's tables offer (`lens`), on the
+    /// oriented frame; the develop chain's lens pass applies them, the
+    /// baked decode (`read_raf`) does not.
+    pub lens: Option<crate::lens::LensDescription>,
 }
 
 /// How far (in rows) any `render_rgb` output pixel reaches into the mosaic:
@@ -331,7 +339,8 @@ pub fn read_raf(data: &[u8]) -> Result<RafImage, String> {
 /// always bilinear regardless). `opts.denoise` gates the chroma-median
 /// post-demosaic pass.
 pub fn read_raf_opts(data: &[u8], opts: RafDecodeOpts) -> Result<RafImage, String> {
-    let RafMosaic { params, mosaic, exif_info, debug_log } = prepare_raf(data, opts)?;
+    // The baked decode applies no lens correction, as DNG's does not.
+    let RafMosaic { params, mosaic, exif_info, debug_log, .. } = prepare_raf(data, opts)?;
     let mosaic = baked_mosaic(mosaic);
     let rgb = render_rgb(&mosaic, params.width as usize, params.height as usize, &params);
     drop(mosaic);
@@ -641,8 +650,9 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
     raf_log!("[RAF] film_mode={:?} → base curve: {}{}",
         exif_info.film_mode, base_curves::curve_for_film_mode(exif_info.film_mode).name,
         if sim.look.is_some() { ", in its film look" } else { " (luminance-preserving)" });
+    let lens = lens::describe(&cfa_meta.lens_tables, width, height, exif_orientation, is_xtrans, &mut debug_log);
 
-    Ok(RafMosaic { params, mosaic: normalized, exif_info, debug_log })
+    Ok(RafMosaic { params, mosaic: normalized, exif_info, debug_log, lens })
 }
 
 /// The decoder's local stage: demosaic → color matrix → denoise → tone →
@@ -1722,6 +1732,8 @@ struct CfaMeta {
     is_compressed: bool,
     black_level: Option<BlackLevels>,
     as_shot_wb: Option<[f32; 3]>,
+    /// The lens tables of the 0xF000 sub-IFD (`lens`).
+    lens_tables: lens::LensTables,
 }
 
 /// For each position of the black-level tile, a table from raw sample
@@ -1860,7 +1872,9 @@ fn parse_cfa_tiff(cfa_section: &[u8]) -> Result<CfaMeta, String> {
             Some([r / g, 1.0f32, b / g])
         });
 
-    Ok(CfaMeta { width, height, bits_per_sample: bits, strip_offset, strip_byte_count, is_compressed, black_level, as_shot_wb })
+    let lens_tables = lens::LensTables::from_ifd(&sub_ifd);
+
+    Ok(CfaMeta { width, height, bits_per_sample: bits, strip_offset, strip_byte_count, is_compressed, black_level, as_shot_wb, lens_tables })
 }
 
 // ── X-Trans detection ───────────────────────────────────────────
@@ -1957,7 +1971,7 @@ mod tests {
     /// with; the guess from the first bytes is for other sizes.
     #[test]
     fn a_strip_of_two_bytes_a_sample_is_not_compressed() {
-        let meta = |count: u32| CfaMeta { width: 16, height: 8, bits_per_sample: 14, strip_offset: 0, strip_byte_count: count, is_compressed: count < 16 * 8 * 2, black_level: None, as_shot_wb: None };
+        let meta = |count: u32| CfaMeta { width: 16, height: 8, bits_per_sample: 14, strip_offset: 0, strip_byte_count: count, is_compressed: count < 16 * 8 * 2, black_level: None, as_shot_wb: None, lens_tables: Default::default() };
         let busy = vec![0x7eu8; 16 * 8 * 2];
         assert!(compression::is_compressed_strip(&busy, 16, 8), "the guess alone calls it compressed");
         assert!(!strip_is_compressed(&meta(256), &busy, 16, 8));
