@@ -3,6 +3,7 @@ import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
 import { docToSource } from './areas';
 import { inverseRotation } from './crop';
 import { applyAffine, invertAffine, lensKey, lensSettings, readLensDescription, unframeAffine, type LensCall, type LensDescription, type LensSettings, type LensSettingsInput } from './lens';
+import { applyHomography, geometryFromSource, geometryToSource, tiltOf } from './perspective';
 import type { Framing } from './recipe-to-adjustments';
 
 const PLANE = { radial: [1, -0.02, 0.004, 0], tangential: [0, 0] };
@@ -282,6 +283,7 @@ function input(patch: Partial<LensSettingsInput> = {}): LensSettingsInput {
     description: null,
     framing: { rotate: 0, flipH: false },
     angle: 0,
+    tilt: null,
     source: WORKING,
     full: FULL,
     encoded: true,
@@ -318,6 +320,18 @@ function frame(x: number, y: number, framing: Framing, source: { width: number; 
   let [px, py, w, h] = [x, y, source.width, source.height];
   for (let turns = framing.rotate / 90; turns > 0; turns--) [px, py, w, h] = [h - py, px, h, w];
   return framing.flipH ? [w - px, py] : [px, py];
+}
+
+/** Two 32-bit FNV-1a sums of the text's UTF-16 units, with different seeds, as hex: a check, not a cryptographic hash. */
+function digest(text: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x01000193 ^ text.length;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13);
+  }
+  return `${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 describe('lensSettings', () => {
@@ -518,6 +532,76 @@ describe('lensSettings', () => {
         expect(gy).toBeCloseTo((py - MAP.origin[1]!) / MAP.spacing[1]!, 9);
       }
     }
+  });
+
+  it('gives, with no perspective, exactly the settings it gave before perspective existed, for a spread of inputs', () => {
+    // The digest was taken from the builder as it was before perspective joined it: every JSON (null as ''), in order.
+    const description = readLensDescription(JSON.parse(JSON.stringify({ ...LENS, gainMap: MAP }))) as LensDescription;
+    const lenses = [OFF, { ...OFF, profile: true }, { ...OFF, distortion: 20 }, { profile: true, distortion: -35.5, vignetting: 12, fringes: 250 }, { ...OFF, vignetting: -4 }];
+    const keys: string[] = [];
+    for (const lens of lenses) {
+      for (const d of [null, DESCRIPTION, description]) {
+        for (const framing of FRAMINGS) {
+          for (const angle of [0, 0.01, -2.5, 7, 45, -45]) {
+            for (const source of [WORKING, FULL]) {
+              for (const encoded of [true, false]) keys.push(lensKey(lensSettings(input({ lens, description: d, framing, angle, source, encoded }))));
+            }
+          }
+        }
+      }
+    }
+    expect(keys.length).toBe(5 * 3 * 8 * 6 * 2 * 2);
+    expect(digest(keys.join('\n'))).toBe('6da40f21333f0973');
+  });
+
+  it('takes a perspective alone, with the lens fields at the identity; null only with neither', () => {
+    const tilt = tiltOf({ vertical: 40, horizontal: -15, focal: 35 }, { rotate: 0, flipH: false });
+    expect(tilt).not.toBeNull();
+    // Nothing of the lens in use: null without a perspective, settings with one.
+    for (const description of [null, DESCRIPTION]) {
+      expect(lensSettings(input({ lens: OFF, description }))).toBeNull();
+      const alone = call({ lens: OFF, description, tilt });
+      expect([alone.settings.warp, alone.settings.falloff, alone.settings.distortion, alone.settings.vignetting, alone.settings.fringes]).toEqual([null, null, 0, 0, 0]);
+      expect('gainMap' in alone.settings).toBe(false);
+      expect(alone.gains).toBeUndefined();
+      // The lens frame is the one a slider would use, so turning a slider on keeps every other field.
+      const withSlider = call({ lens: { ...OFF, distortion: 20 }, description, tilt }).settings;
+      expect({ ...withSlider, distortion: 0 }).toEqual(alone.settings);
+    }
+    // A gain map the switch leaves off is not used for a perspective either.
+    const mapped = readLensDescription(JSON.parse(JSON.stringify(MAP_ONLY))) as LensDescription;
+    expect('gainMap' in call({ lens: OFF, description: mapped, tilt }).settings).toBe(false);
+    expect(call({ lens: { ...OFF, profile: true }, description: mapped, tilt }).settings.gainMap?.size).toEqual([5, 4]);
+  });
+
+  it('maps T to F through the turn and then the perspective, and only toSource changes with it', () => {
+    for (const framing of FRAMINGS) {
+      const tilt = tiltOf({ vertical: -60, horizontal: 25, focal: 50 }, framing);
+      for (const angle of [0, 4.5, -30]) {
+        const plain = settings({ framing, angle });
+        const tilted = settings({ framing, angle, tilt });
+        const framed = { width: plain.sourceSize[0], height: plain.sourceSize[1] };
+        expect(tilted.toSource).toEqual(geometryToSource(tilt, angle, framed));
+        expect(tilted.toSource).not.toEqual(plain.toSource);
+        expect({ ...tilted, toSource: plain.toSource }).toEqual(plain);
+        // w is positive across the destination, and toSource undoes geometryFromSource.
+        const back = geometryFromSource(tilt, angle, framed);
+        for (const [x, y] of POINTS) {
+          const m = tilted.toSource;
+          expect(m[6] * x + m[7] * y + m[8]).toBeGreaterThan(0);
+          const [fx, fy] = toSource(tilted, x, y);
+          const t = applyHomography(back, fx, fy);
+          expect(t?.[0]).toBeCloseTo(x, 6);
+          expect(t?.[1]).toBeCloseTo(y, 6);
+        }
+      }
+    }
+    // The key follows the perspective, so a layer made with one is made again for another.
+    const a = tiltOf({ vertical: 10, horizontal: 0, focal: 28 }, FRAMINGS[0]!);
+    const b = tiltOf({ vertical: 10.1, horizontal: 0, focal: 28 }, FRAMINGS[0]!);
+    const c = tiltOf({ vertical: 10, horizontal: 0, focal: 29 }, FRAMINGS[0]!);
+    const keys = new Set([lensKey(call({ lens: OFF, tilt: a })), lensKey(call({ lens: OFF, tilt: b })), lensKey(call({ lens: OFF, tilt: c })), lensKey(call({ lens: OFF, tilt: a, angle: 1 }))]);
+    expect(keys.size).toBe(4);
   });
 
   it('is the photo’s own pixels at scale 1 for a tile', () => {

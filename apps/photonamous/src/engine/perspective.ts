@@ -211,11 +211,14 @@ export function perspectiveInverse(tilt: Tilt | null, framed: Size): Homography 
 }
 
 /**
- * Straighten as lens.ts `straightenToSource` builds it, copied line for
- * line (it is not exported there, and a photo without perspective must get
- * exactly its numbers): T pixels to Q pixels, the identity at 0°.
+ * Straighten as the affine layer transform turns the layer
+ * (develop-engine.ts `turnLayer`: `inverseRotation(angle)` about the framed
+ * image's centre, source = centre + M · (destination − centre)), as a
+ * row-major homography: T pixels to Q pixels, the identity at 0°. The one
+ * copy: lens.ts takes it through `geometryToSource`, so a photo without
+ * perspective gets exactly these numbers.
  */
-function straightenToSource(angle: number, framed: Size): Homography {
+export function straightenToSource(angle: number, framed: Size): Homography {
   if (angle === 0) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
   const t = (angle * Math.PI) / 180;
   const c = Math.cos(t);
@@ -407,22 +410,29 @@ export function largestRectIn(polygon: readonly Point[], width: number, height: 
   return { x: mean(0) / width - k / 2, y: mean(1) / height - k / 2, width: k, height: k };
 }
 
+/** Pixels each end of the kept rectangle's shorter side gives up inside the corrected picture (`innerRect`). */
+export const INNER_INSET = 2;
+
 /** A centred rectangle of MIN_CROP a side: what is kept when the geometry leaves nothing usable. */
 const DEGENERATE: Rect = { x: (1 - MIN_CROP) / 2, y: (1 - MIN_CROP) / 2, width: MIN_CROP, height: MIN_CROP };
 
 /**
  * The largest rectangle of the frame's aspect that the corrected picture
  * fills, framed-normalized, made smaller so that each side gives up at
- * least one pixel of a `width`×`height` frame: after `cropPixels` rounds
- * its edges, every kept pixel's centre still maps inside the source (the
- * engine leaves a pixel transparent when its centre maps outside). The
- * shorter side gives up exactly one pixel at each end and the longer the
- * same share, so the aspect stays the frame's.
+ * least `INNER_INSET` pixels of a `width`×`height` frame: after
+ * `cropPixels` rounds its edges (half a pixel either way), every kept
+ * pixel still maps inside the source over its whole square, not only at
+ * its centre. The engine's pass reads a reduced pixel at several places
+ * within its square and leaves it partly transparent when one of them
+ * maps outside, and against a slanted edge of the picture one pixel's
+ * inset would not cover both. The shorter side gives up exactly that many
+ * pixels at each end and the longer the same share, so the aspect stays
+ * the frame's.
  */
 export function innerRect(tilt: Tilt, angleDeg: number, width: number, height: number): Rect {
   const largest = largestRectIn(pictureOutline(tilt, angleDeg, width, height), width, height);
   if (!largest) return DEGENERATE;
-  const k = largest.width - 2 / Math.min(width, height);
+  const k = largest.width - (2 * INNER_INSET) / Math.min(width, height);
   if (!(k >= MIN_CROP)) return DEGENERATE;
   const cx = largest.x + largest.width / 2;
   const cy = largest.y + largest.height / 2;

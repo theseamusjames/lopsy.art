@@ -14,6 +14,7 @@ import {
   geometryFromSource,
   geometryToSource,
   guideKind,
+  INNER_INSET,
   innerRect,
   isPerspectiveIdentity,
   largestRectIn,
@@ -109,7 +110,7 @@ describe('without perspective', () => {
         const isQuarter = framing.rotate === 90 || framing.rotate === 270;
         const framed = isQuarter ? { width: source.height, height: source.width } : source;
         for (const angle of [0, 3.5, -12.25, 45, -45]) {
-          const call = lensSettings({ lens: LENS_ONLY, description: null, framing, angle, source, full: source, encoded: false });
+          const call = lensSettings({ lens: LENS_ONLY, description: null, framing, angle, tilt: null, source, full: source, encoded: false });
           expect(geometryToSource(null, angle, framed)).toEqual(call?.settings.toSource);
         }
       }
@@ -420,7 +421,7 @@ describe('innerRect', () => {
       const k = largest.width * 1.01;
       const grown = { x: largest.x + largest.width / 2 - k / 2, y: largest.y + largest.height / 2 - k / 2, width: k, height: k };
       expect(rectCorners(grown, w, h).some(([x, y]) => !isInside(outline, x, y, 0)), label).toBe(true);
-      const inset = largest.width - 2 / Math.min(w, h);
+      const inset = largest.width - (2 * INNER_INSET) / Math.min(w, h);
       closeRect(innerRect(t, angle, w, h), { x: largest.x + (largest.width - inset) / 2, y: largest.y + (largest.height - inset) / 2, width: inset, height: inset }, 12);
     }
   });

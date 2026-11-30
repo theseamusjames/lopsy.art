@@ -8,7 +8,8 @@
  * - 'now': any other engine (exports, previews), or a change that is not
  *   the screen's, is made at once.
  * The plain affine turn (Straighten with no lens correction) and the lens
- * pass wait alike.
+ * pass wait alike. A perspective is in the lens settings (their `toSource`),
+ * so its change is a change of `lensKey`.
  */
 export type LayerStep = 'none' | 'wait' | 'now';
 

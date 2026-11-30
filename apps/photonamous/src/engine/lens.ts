@@ -15,10 +15,13 @@
  * The spaces (`engine/src/develop/mod.rs`, "Lens"): S, the oriented frame,
  * where the lens model lives; F, framed, S after Rotate and Flip, what the
  * layer's kept copy holds; T, turned, F after Straighten about F's centre,
- * what the layer holds after the resample.
+ * what the layer holds after the resample. Perspective (perspective.ts)
+ * comes between the last two: Q, squared, is F with its perspective
+ * corrected, in the same pixel box, and T is Q turned.
  */
 
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
+import { geometryToSource, type Tilt } from './perspective';
 import type { Framing } from './recipe-to-adjustments';
 import type { Size } from './viewport';
 
@@ -259,7 +262,11 @@ export interface GainMapSettings {
  * are what they were before either.
  */
 export interface LensSettings {
-  /** Row-major 3 × 3 homography: a destination pixel (x, y, 1) in T to the framed source pixel, before the lens. */
+  /**
+   * Row-major 3 × 3 homography: a destination pixel (x, y, 1) in T to the
+   * framed source pixel, before the lens: the turn undone, then the
+   * perspective (perspective.ts `geometryToSource`).
+   */
   readonly toSource: readonly [number, number, number, number, number, number, number, number, number];
   /** Framed source pixel to lens coordinates: unframed, scaled to full size, less the centre, over the radius, on the model's axes. */
   readonly toLens: Affine;
@@ -299,6 +306,11 @@ export interface LensSettingsInput {
   readonly framing: Framing;
   /** Straighten, degrees, clockwise on screen. */
   readonly angle: number;
+  /**
+   * The perspective in F (perspective.ts `tiltOf` of the recipe's
+   * `framing.perspective` and `framing`); null when it is the identity.
+   */
+  readonly tilt: Tilt | null;
   /** The oriented size of the image the layer is made from (the working, held or full size). */
   readonly source: Size;
   /** The photo's own oriented size: the description's frame, in which its centre and radius are measured. */
@@ -359,8 +371,11 @@ export function unframeAffine(framing: Framing, source: Size): Affine {
 /**
  * The settings for the lens pass that makes the photo's layer, with the
  * gains to give beside them, or null when there is nothing for it to do (no
- * file correction in use and every slider at 0): then the layer is made
- * exactly as without lens corrections.
+ * file correction in use, every slider at 0 and no perspective): then the
+ * layer is made exactly as without lens corrections. A perspective alone
+ * takes the pass with the lens fields at the identity (no warp, fall-off or
+ * gain map, the sliders 0); without one, every field is what it was before
+ * perspective existed (`toSource` is Straighten's turn alone).
  *
  * The lens frame (centre, radius, axes) is the file's whenever it has a
  * lens, whether or not its corrections are used, so a manual slider means
@@ -369,7 +384,7 @@ export function unframeAffine(framing: Framing, source: Size): Affine {
  * only with `profile` on, each when the file says it corrects with it.
  */
 export function lensSettings(input: LensSettingsInput): LensCall | null {
-  const { lens, description, framing, angle, source, full } = input;
+  const { lens, description, framing, angle, tilt, source, full } = input;
   const useFile = lens.profile && description !== null;
   const usesWarp = useFile && (description.corrects.distortion || description.corrects.fringes);
   const usesFalloff = useFile && description.corrects.falloff;
@@ -383,12 +398,12 @@ export function lensSettings(input: LensSettingsInput): LensCall | null {
   const distortion = slider(lens.distortion);
   const vignetting = slider(lens.vignetting);
   const fringes = slider(lens.fringes);
-  if (!warp && !falloff && !map && !curves && distortion === 0 && vignetting === 0 && fringes === 0) return null;
+  if (!warp && !falloff && !map && !curves && distortion === 0 && vignetting === 0 && fringes === 0 && tilt === null) return null;
   if (source.width <= 0 || source.height <= 0 || full.width <= 0 || full.height <= 0) return null;
 
   const isQuarter = framing.rotate === 90 || framing.rotate === 270;
   const framed = isQuarter ? { width: source.height, height: source.width } : source;
-  const toSource = straightenToSource(angle, framed);
+  const toSource = geometryToSource(tilt, angle, framed);
 
   const centre = description ? description.centre : ([full.width / 2, full.height / 2] as const);
   const radius = description ? description.radius : Math.hypot(full.width, full.height) / 2;
@@ -425,22 +440,6 @@ function toGrid(map: LensGainMap, toFrame: Affine): Affine {
   const [sx, sy] = map.spacing;
   const [ox, oy] = map.origin;
   return [toFrame[0] / sx, toFrame[1] / sx, (toFrame[2] - ox) / sx, toFrame[3] / sy, toFrame[4] / sy, (toFrame[5] - oy) / sy];
-}
-
-/**
- * Straighten as the affine layer transform turns the layer today
- * (develop-engine.ts `applyAngle`: `inverseRotation(angle)` about the framed
- * image's centre, source = centre + M · (destination − centre)), as a
- * row-major homography; the identity at 0°.
- */
-function straightenToSource(angle: number, framed: Size): LensSettings['toSource'] {
-  if (angle === 0) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
-  const t = (angle * Math.PI) / 180;
-  const c = Math.cos(t);
-  const s = Math.sin(t);
-  const cx = framed.width / 2;
-  const cy = framed.height / 2;
-  return [c, s, cx - c * cx - s * cy, -s, c, cy + s * cx - c * cy, 0, 0, 1];
 }
 
 /**
