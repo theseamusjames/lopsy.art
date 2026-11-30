@@ -6,7 +6,7 @@ export function maskPanel(page: Page): Locator {
 }
 
 /** New mask, at the panel's foot, then the kind from its menu. The Mask panel must be open. */
-export async function newMask(page: Page, kind: 'Linear' | 'Radial' | 'Brush'): Promise<void> {
+export async function newMask(page: Page, kind: 'Linear' | 'Radial' | 'Brush' | 'Brightness range' | 'Color range'): Promise<void> {
   await maskPanel(page).getByRole('button', { name: 'New mask', exact: true }).click();
   await page.getByRole('menu', { name: 'New mask' }).getByRole('menuitem', { name: new RegExp(`^${kind}`) }).click();
 }

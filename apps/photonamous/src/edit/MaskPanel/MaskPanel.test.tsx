@@ -272,7 +272,7 @@ describe('MaskPanel', () => {
     expect(document.activeElement).toBe(button(host, 'Mask 1'));
   });
 
-  it('offers Linear, Radial and Brush as new masks', () => {
+  it('offers Linear, Radial, Brush, Brightness range and Color range as new masks', () => {
     const onAdd = vi.fn();
     const host = mount(<Panel onAdd={onAdd} />);
     const foot = host.querySelector<HTMLElement>('[role="group"][aria-label="Masks"]');
@@ -282,10 +282,111 @@ describe('MaskPanel', () => {
       'LinearA gradient across the photo (M)',
       'RadialAn ellipse (Shift+M)',
       'BrushPaint it on the photo (B)',
+      'Brightness rangeEverything as bright as what you click',
+      'Color rangeEverything the color of what you click',
     ]);
     click(button(foot, 'New mask'));
     choose(button(foot, 'New mask'), 'Brush');
     expect(onAdd).toHaveBeenCalledWith('brush');
+    choose(button(foot, 'New mask'), 'Brightness range');
+    expect(onAdd).toHaveBeenLastCalledWith('brightness');
+    choose(button(foot, 'New mask'), 'Color range');
+    expect(onAdd).toHaveBeenLastCalledWith('color');
+  });
+
+  describe('a range mask, open', () => {
+    function rangeRecipe(kind: 'brightness' | 'color', range?: Readonly<Record<string, number>>): Recipe {
+      const added = addArea(DEFAULT_RECIPE, kind, 'r1');
+      if (!added) throw new Error('no mask');
+      return applyChanges(DEFAULT_RECIPE, { ...added.values, ...(range ? { 'areas.r1.range': { ...range } } : {}) });
+    }
+
+    function group(host: HTMLElement, kind: 'brightness' | 'color'): HTMLElement {
+      const found = host.querySelector<HTMLElement>(`[role="group"][aria-label="Mask 1 ${kind} range"]`);
+      if (!found) throw new Error(`no ${kind} range controls`);
+      return found;
+    }
+
+    function slide(slider: HTMLInputElement, value: string): void {
+      act(() => {
+        slider.focus();
+        slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(slider, value);
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    function letGo(slider: HTMLInputElement): void {
+      act(() => slider.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })));
+    }
+
+    function rangeSlider(within: HTMLElement, name: string): HTMLInputElement {
+      const found = within.querySelector<HTMLInputElement>(`input[type="range"][aria-label="${name}"]`);
+      if (!found) throw new Error(`no ${name}`);
+      return found;
+    }
+
+    it('shows Pick from photo, then From, To and Softness for a brightness range, before Amount', () => {
+      const host = mount(<Panel recipe={rangeRecipe('brightness', { lo: 30, hi: 70, soft: 12 })} />);
+      const controls = group(host, 'brightness');
+      expect(sliderNames(controls)).toEqual(['From', 'To', 'Softness']);
+      expect(sliderNames(host).slice(0, 4)).toEqual(['From', 'To', 'Softness', 'Amount']);
+      expect([...controls.querySelectorAll<HTMLInputElement>('input[type="range"]')].map((r) => r.value)).toEqual(['30', '70', '12']);
+      expect(button(controls, 'Pick from photo').getAttribute('aria-pressed')).toBe('false');
+      expect(controls.querySelector('[data-testid="range-swatch"]')).toBeNull();
+      expect(host.querySelector('[data-mask="r1"]')?.textContent).toContain('Brightness');
+    });
+
+    it('shows Pick from photo, a swatch for the eye only, then Hue, Saturation, Range and Softness for a color range', () => {
+      const host = mount(<Panel recipe={rangeRecipe('color', { hue: 90, chroma: 50, range: 40, soft: 10 })} isPickingRange />);
+      const controls = group(host, 'color');
+      expect(sliderNames(controls)).toEqual(['Hue', 'Saturation', 'Range', 'Softness']);
+      expect(controls.querySelector<HTMLInputElement>('[aria-label="Hue value"]')?.value).toBe('90°');
+      expect(button(controls, 'Pick from photo').getAttribute('aria-pressed')).toBe('true');
+      const swatch = controls.querySelector<HTMLElement>('[data-testid="range-swatch"]');
+      expect(swatch?.getAttribute('aria-hidden')).toBe('true');
+      expect(swatch?.style.getPropertyValue('--swatch')).toBe('oklab(0.7 0.0000 0.2250)');
+    });
+
+    it('turns the picker on and off with Pick from photo', () => {
+      const onPickRange = vi.fn();
+      const host = mount(<Panel recipe={rangeRecipe('brightness')} onPickRange={onPickRange} />);
+      click(button(group(host, 'brightness'), 'Pick from photo'));
+      expect(onPickRange).toHaveBeenLastCalledWith(true);
+      act(() => root?.render(<Panel recipe={rangeRecipe('brightness')} onPickRange={onPickRange} isPickingRange />));
+      click(button(group(host, 'brightness'), 'Pick from photo'));
+      expect(onPickRange).toHaveBeenLastCalledWith(false);
+    });
+
+    it('drafts the whole range while a slider moves and commits it once, From pushing To along', () => {
+      const onRangeChange = vi.fn();
+      const onRangeCommit = vi.fn();
+      const onChange = vi.fn();
+      const host = mount(<Panel recipe={rangeRecipe('brightness', { lo: 30, hi: 50, soft: 10 })} onRangeChange={onRangeChange} onRangeCommit={onRangeCommit} onChange={onChange} />);
+      const from = rangeSlider(group(host, 'brightness'), 'From');
+      slide(from, '60');
+      expect(onRangeChange).toHaveBeenLastCalledWith('r1', 'base', { lo: 60, hi: 60, soft: 10 });
+      expect(onRangeCommit).not.toHaveBeenCalled();
+      letGo(from);
+      expect(onRangeCommit).toHaveBeenCalledTimes(1);
+      expect(onRangeCommit).toHaveBeenCalledWith('r1', 'base', { lo: 60, hi: 60, soft: 10 }, 'Mask 1 brightness: from 60');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("names a color slider's step by the field and keeps the others", () => {
+      const onRangeCommit = vi.fn();
+      const host = mount(<Panel recipe={rangeRecipe('color', { hue: 250, chroma: 30, range: 30, soft: 20 })} onRangeCommit={onRangeCommit} />);
+      const saturation = rangeSlider(group(host, 'color'), 'Saturation');
+      slide(saturation, '45');
+      letGo(saturation);
+      expect(onRangeCommit).toHaveBeenCalledWith('r1', 'base', { hue: 250, chroma: 45, range: 30, soft: 20 }, 'Mask 1 color: saturation 45');
+    });
+
+    it('holds its controls while the mask is hidden', () => {
+      const host = mount(<Panel recipe={rangeRecipe('color')} hiddenIds={new Set(['r1'])} />);
+      const controls = group(host, 'color');
+      expect([...controls.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input[type="range"], button')].every((c) => c.disabled)).toBe(true);
+    });
   });
 
   describe('a brush mask, open', () => {

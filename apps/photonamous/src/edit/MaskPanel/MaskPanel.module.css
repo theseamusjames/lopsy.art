@@ -308,7 +308,7 @@
   outline-offset: -2px;
 }
 
-/* A brush's controls: the tool's sliders, Erase and Clear strokes, and how to paint; a rule sets them off from the mask's adjustments. */
+/* A brush's or a range's controls: the tool's sliders, its buttons, and how to paint; a rule sets them off from the mask's adjustments. */
 .brush {
   display: flex;
   flex-direction: column;
@@ -328,4 +328,26 @@
   color: var(--ph-text-muted);
   font-size: var(--font-size-xs);
   line-height: 1.4;
+}
+
+/* Pick from photo, and a colour range's swatch at the row's other end. */
+.rangeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.rangeRow .button {
+  gap: var(--space-1);
+}
+
+/* The colour a colour range is round, at one lightness (range-edit.ts swatchCss); the sliders say it in words. */
+.swatch {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  background: var(--swatch);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
 }

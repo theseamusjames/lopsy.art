@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState, type CSSProperties } from 'react';
-import { DEFAULT_RECIPE, STROKE_UNIT, addArea, duplicateArea, removeArea, strokeValues, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, STROKE_UNIT, addArea, componentPath, duplicateArea, removeArea, strokeValues, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import { applyChanges, sliderChanges } from '../edit-controls';
 import { DEFAULT_STROKE_SETTINGS } from '../strokes/stroke-capture';
@@ -37,13 +37,20 @@ function withBrush(): Recipe {
   return applyChanges(DEFAULT_RECIPE, { ...(added?.values ?? {}), ...stroke('s1', 0.15), ...stroke('s2', 0.3), 'areas.m1.adjustments.exposure': -0.6 });
 }
 
+/** A range mask of `kind` with `range`, its bright parts lifted. */
+function withRange(kind: 'brightness' | 'color', range: Readonly<Record<string, number>>): Recipe {
+  const added = addArea(DEFAULT_RECIPE, kind, 'm1');
+  return applyChanges(DEFAULT_RECIPE, { ...(added?.values ?? {}), 'areas.m1.range': { ...range }, 'areas.m1.adjustments.exposure': 0.4 });
+}
+
 /** The panel over a recipe kept here, as the Edit view keeps it: every button does what it does there. */
-function Controlled({ initial }: { readonly initial: Recipe }) {
+function Controlled({ initial, isPicking: isPickingAtFirst = false }: { readonly initial: Recipe; readonly isPicking?: boolean }) {
   const [recipe, setRecipe] = useState(initial);
   const [selectedId, setSelectedId] = useState<string | null>('m1');
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [count, setCount] = useState(3);
   const [brush, setBrush] = useState(DEFAULT_STROKE_SETTINGS);
+  const [isPicking, setIsPicking] = useState(isPickingAtFirst);
   const change = (changes: Readonly<Record<string, Json>>) => setRecipe((r) => applyChanges(r, changes));
   const nextId = () => {
     setCount((n) => n + 1);
@@ -84,6 +91,10 @@ function Controlled({ initial }: { readonly initial: Recipe }) {
         isHideDisabled={false}
         brushSettings={brush}
         onBrushSettingsChange={setBrush}
+        isPickingRange={isPicking}
+        onPickRange={setIsPicking}
+        onRangeChange={(id, componentId, range) => change({ [`${componentPath(id, componentId)}range`]: { ...range } })}
+        onRangeCommit={(id, componentId, range) => change({ [`${componentPath(id, componentId)}range`]: { ...range } })}
       />
     </div>
   );
@@ -100,4 +111,14 @@ export const NoMasks: Story = {
 /** A brush mask open: the brush's Size, Feather, Flow, Erase and Clear strokes over the mask's adjustments. */
 export const BrushMask: Story = {
   render: () => <Controlled initial={withBrush()} />,
+};
+
+/** A brightness range open: Pick from photo, From, To and Softness over the mask's adjustments. */
+export const BrightnessRange: Story = {
+  render: () => <Controlled initial={withRange('brightness', { lo: 62, hi: 88, soft: 12 })} />,
+};
+
+/** A color range picking from the photo: Pick from photo on, the swatch of its colour, Hue, Saturation, Range and Softness. */
+export const ColorRangePicking: Story = {
+  render: () => <Controlled initial={withRange('color', { hue: 250, chroma: 27, range: 30, soft: 20 })} isPicking />,
 };

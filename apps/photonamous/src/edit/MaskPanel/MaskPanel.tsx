@@ -1,8 +1,20 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Brush, ChevronDown, ChevronRight, Circle, Copy, Pencil, Plus, Rows2, Trash2, X } from 'lucide-react';
+import { Brush, ChevronDown, ChevronRight, Circle, Copy, Palette, Pencil, Pipette, Plus, Rows2, SunMedium, Trash2, X } from 'lucide-react';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu, MenuItem } from '@lopsy/ui/Menu';
-import { MAX_AREAS, clearStrokesValues, liveAreas, type Area, type AreaKind, type LinearGeometry, type MaskComponent, type RadialGeometry, type Recipe } from '@lopsy/photos-core/library/recipe';
+import {
+  MAX_AREAS,
+  clearStrokesValues,
+  liveAreas,
+  type Area,
+  type AreaKind,
+  type BrightnessRange,
+  type ColorRange,
+  type LinearGeometry,
+  type MaskComponent,
+  type RadialGeometry,
+  type Recipe,
+} from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import type { AreaFrame } from '../../engine/areas';
 import { AREA_SLIDERS, areaLabel, isAreaInUse, maskKindLabel, selectedComponentOf } from '../area-edit';
@@ -13,6 +25,18 @@ import { EditSection } from '../EditSection/EditSection';
 import { EditSlider, type SliderReadout } from '../EditSlider/EditSlider';
 import { TabbedControls } from '../TabbedControls/TabbedControls';
 import { placeMenu, type MenuPlace } from './menu-place';
+import {
+  BRIGHTNESS_CONTROLS,
+  COLOR_CONTROLS,
+  brightnessDefault,
+  brightnessStepLabel,
+  colorDefault,
+  colorStepLabel,
+  swatchCss,
+  withBrightnessValue,
+  withColorValue,
+  type RangeComponent,
+} from '../range-edit';
 import { DEFAULT_STROKE_SETTINGS, STROKE_FEATHER, STROKE_FLOW, STROKE_SIZE, type StrokeRange, type StrokeSettings } from '../strokes/stroke-capture';
 import { isMobileNow, useIsMobile } from '../../app/mobile';
 import styles from './MaskPanel.module.css';
@@ -52,6 +76,13 @@ export interface MaskPanelProps {
   readonly brushSettings?: StrokeSettings;
   /** A brush setting changed; `isSliding` while Size or Feather is dragged. */
   readonly onBrushSettingsChange?: (settings: StrokeSettings, isSliding: boolean) => void;
+  /** Whether the selected range's picker is on: a click on the photo sets the range. */
+  readonly isPickingRange?: boolean;
+  readonly onPickRange?: (isOn: boolean) => void;
+  /** While a range slider of component `componentId` of the mask moves: the whole range. */
+  readonly onRangeChange?: (areaId: string, componentId: string, range: BrightnessRange | ColorRange) => void;
+  /** Once, when it is let go. */
+  readonly onRangeCommit?: (areaId: string, componentId: string, range: BrightnessRange | ColorRange, label: string) => void;
 }
 
 /** Where focus goes once the panel has rendered again. */
@@ -185,7 +216,9 @@ function MenuButton({ label, ariaLabel, title, className, isDisabled, choices, b
  * at a time. Inside: Invert; for a brush, its tool (Size, Feather and Flow,
  * kept on the device, not in the edit), Erase and Clear strokes, since
  * painting is for the pointer and the keyboard takes strokes away with
- * Undo, Clear strokes or Delete; then Amount and the mask's own Exposure, Contrast,
+ * Undo, Clear strokes or Delete; for a brightness or colour range, Pick
+ * from photo (a click on the photo sets the range) and the range's sliders,
+ * the keyboard's way to the same; then Amount and the mask's own Exposure, Contrast,
  * Highlights, Shadows, Temperature, Tint and Saturation, then the shape
  * sliders under a closed Position (the keyboard's way to do what dragging
  * the handles does: WCAG 2.1.1, 2.5.7), and at the bottom Add adjustment,
@@ -220,6 +253,10 @@ export function MaskPanel({
   selectedComponentId = null,
   brushSettings = DEFAULT_STROKE_SETTINGS,
   onBrushSettingsChange,
+  isPickingRange = false,
+  onPickRange,
+  onRangeChange,
+  onRangeCommit,
 }: MaskPanelProps) {
   const isMobile = useIsMobile();
   const areas = liveAreas(recipe);
@@ -431,6 +468,55 @@ export function MaskPanel({
     );
   };
 
+  /** A brightness or colour range's controls: Pick from photo, the colour's swatch, then its sliders, each writing the whole range. */
+  const rangeControls = (area: Area, label: string, component: RangeComponent, isOff: boolean) => {
+    const rangeSlider = (key: string, name: string, value: number, defaultValue: number, next: (v: number) => BrightnessRange | ColorRange, stepLabel: (v: number) => string) => {
+      const range = rangeOf(`areas.${area.id}.range.${key}`);
+      return (
+        <EditSlider
+          key={key}
+          label={name}
+          value={value}
+          min={range.min}
+          max={range.max}
+          step={range.step}
+          defaultValue={defaultValue}
+          disabled={isOff}
+          {...(key === 'hue' ? READOUTS.degrees : {})}
+          onChange={(v) => onRangeChange?.(area.id, component.id, next(v))}
+          onCommit={(v) => onRangeCommit?.(area.id, component.id, next(v), stepLabel(v))}
+        />
+      );
+    };
+    return (
+      <div className={styles.brush} role="group" aria-label={`${label} ${component.kind} range`}>
+        <div className={styles.rangeRow}>
+          <button
+            type="button"
+            className={styles.button}
+            aria-pressed={isPickingRange}
+            title="Click what the mask should cover in the photo"
+            disabled={isOff}
+            onClick={() => onPickRange?.(!isPickingRange)}
+          >
+            <Pipette size={12} aria-hidden />
+            <span>Pick from photo</span>
+          </button>
+          {component.kind === 'color' && (
+            <span className={styles.swatch} style={{ '--swatch': swatchCss(component.range) } as CSSProperties} aria-hidden data-testid="range-swatch" />
+          )}
+        </div>
+        {component.kind === 'brightness'
+          ? BRIGHTNESS_CONTROLS.map((c) =>
+              rangeSlider(c.key, c.label, component.range[c.key], brightnessDefault(c.key), (v) => withBrightnessValue(component.range, c.key, v), (v) => brightnessStepLabel(label, c.key, v)),
+            )
+          : COLOR_CONTROLS.map((c) =>
+              rangeSlider(c.key, c.label, component.range[c.key], colorDefault(c.key), (v) => withColorValue(component.range, c.key, v), (v) => colorStepLabel(label, c.key, v)),
+            )}
+      </div>
+    );
+  };
+
   const maskSection = (area: Area, index: number) => {
     const label = areaLabel(area, index);
     const isOpen = area.id === selectedId;
@@ -511,6 +597,7 @@ export function MaskPanel({
             </button>
           </div>
           {component?.kind === 'brush' && brushControls(area, label, component, isOff)}
+          {(component?.kind === 'brightness' || component?.kind === 'color') && rangeControls(area, label, component, isOff)}
           <div className={styles.controls} aria-label={`${label} adjustments`} role="group">
             {slider({ path: `areas.${area.id}.amount`, label: 'Amount', historyLabel: `${label} amount` }, isOff)}
             {AREA_SLIDERS.map((s) =>
@@ -560,6 +647,14 @@ export function MaskPanel({
     { key: 'linear', label: 'Linear', detail: 'A gradient across the photo (M)', icon: <Rows2 size={16} aria-hidden />, onSelect: () => onAdd('linear') },
     { key: 'radial', label: 'Radial', detail: 'An ellipse (Shift+M)', icon: <Circle size={16} aria-hidden />, onSelect: () => onAdd('radial') },
     { key: 'brush', label: 'Brush', detail: 'Paint it on the photo (B)', icon: <Brush size={16} aria-hidden />, onSelect: () => onAdd('brush') },
+    {
+      key: 'brightness',
+      label: 'Brightness range',
+      detail: 'Everything as bright as what you click',
+      icon: <SunMedium size={16} aria-hidden />,
+      onSelect: () => onAdd('brightness'),
+    },
+    { key: 'color', label: 'Color range', detail: 'Everything the color of what you click', icon: <Palette size={16} aria-hidden />, onSelect: () => onAdd('color') },
   ];
 
   return (
