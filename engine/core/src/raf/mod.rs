@@ -650,7 +650,7 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
     raf_log!("[RAF] film_mode={:?} → base curve: {}{}",
         exif_info.film_mode, base_curves::curve_for_film_mode(exif_info.film_mode).name,
         if sim.look.is_some() { ", in its film look" } else { " (luminance-preserving)" });
-    let lens = lens::describe(&cfa_meta.lens_tables, width, height, exif_orientation, is_xtrans, &mut debug_log);
+    let lens = lens::describe(&cfa_meta.lens_tables, width, height, exif_orientation, &mut debug_log);
 
     Ok(RafMosaic { params, mosaic: normalized, exif_info, debug_log, lens })
 }

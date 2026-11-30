@@ -463,9 +463,8 @@ the newer version made.
   data has none, and the fixed-lens X100 bodies carry fringes and
   fall-off but no distortion (the camera's own picture corrects none
   either). The correction is scaled as the camera's own picture is, so
-  the frame stays filled and keeps its size. On the 24 MP X-Trans bodies
-  (a 6000 × 4000 frame) the colour fringe correction is left out. A Sony
-  ARW does not have its lens corrections applied. Canon CR2 opens full size, 12- and 14-bit (a dual-pixel
+  the frame stays filled and keeps its size. A Sony ARW does not have its
+  lens corrections applied. Canon CR2 opens full size, 12- and 14-bit (a dual-pixel
   RAW from its first frame); Nikon NEF opens 12- and 14-bit,
   uncompressed and compressed (lossless and lossy). Neither applies the lens corrections or picture styles the
   camera records. A file the

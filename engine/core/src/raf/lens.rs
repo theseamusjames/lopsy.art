@@ -40,11 +40,6 @@
 //!   `scale_R = scale_G · (1 + R(ρ))`, the same for blue.
 //! - Fall-off `V` (percent of the centre's light) at the sensor radius: the
 //!   gain is `100 / V`.
-//!
-//! **Withheld fringes.** On an X-Trans frame of 6000 × 4000 the fringe
-//! table is left out: this decoder does not yet tell red from blue reliably
-//! on that sensor, so the table cannot be put on the right planes there.
-//! Distortion and fall-off still apply.
 
 use crate::dng::tiff::IfdEntry;
 use crate::lens::{check_curves, LensCorrects, LensCurves, LensDescription, CURVE_SAMPLES};
@@ -251,21 +246,14 @@ pub(crate) fn fill_scale(distortion: &Table, width: f64, height: f64) -> f64 {
 /// The lens model of a decoded frame of `width × height` (before
 /// orientation) from its tables, on the oriented frame, or `None` with one
 /// line in `log` saying why.
-pub fn describe(tables: &LensTables, width: u32, height: u32, orientation: u16, is_xtrans: bool, log: &mut Vec<String>) -> Option<LensDescription> {
-    let mut parsed = match parse(tables) {
+pub fn describe(tables: &LensTables, width: u32, height: u32, orientation: u16, log: &mut Vec<String>) -> Option<LensDescription> {
+    let parsed = match parse(tables) {
         Ok(p) => p,
         Err(why) => {
             log.push(format!("[RAF lens] no lens corrections: {why}"));
             return None;
         }
     };
-    if is_xtrans && width == 6000 && height == 4000 {
-        // This decoder does not yet tell red from blue reliably on this
-        // sensor, so the fringe table cannot be put on the right planes.
-        parsed.red.values.iter_mut().for_each(|v| *v = 0.0);
-        parsed.blue.values.iter_mut().for_each(|v| *v = 0.0);
-        log.push("[RAF lens] fringe table withheld: on a 6000 × 4000 X-Trans frame this decoder does not yet tell red from blue reliably".into());
-    }
     let p = &parsed;
     let corrects = LensCorrects { distortion: p.distortion.any(|v| v != 0.0), fringes: p.red.any(|v| v != 0.0) || p.blue.any(|v| v != 0.0), falloff: p.falloff.any(|v| v != 100.0) };
     if corrects == LensCorrects::default() {
@@ -366,7 +354,7 @@ mod tests {
     fn each_layout_reads_and_its_curves_pass_the_lens_pass() {
         for layout in ['A', 'B', 'C'] {
             let mut log = Vec::new();
-            let d = describe(&tables(layout), 6240, 4160, 1, true, &mut log).unwrap_or_else(|| panic!("layout {layout}: {log:?}"));
+            let d = describe(&tables(layout), 6240, 4160, 1, &mut log).unwrap_or_else(|| panic!("layout {layout}: {log:?}"));
             assert_eq!(log.len(), 1, "{log:?}");
             assert!(log[0].starts_with(&format!("[RAF lens] layout {layout}:")), "{log:?}");
             assert_eq!(d.corrects, LensCorrects { distortion: true, fringes: true, falloff: true }, "layout {layout}");
@@ -388,7 +376,7 @@ mod tests {
             assert!((g[30] - 100.0 / (100.0 - 45.0 * u * u)).abs() < 1e-12);
         }
         // Orientation turns the frame, not the radial model.
-        let d = describe(&tables('B'), 6240, 4160, 6, true, &mut Vec::new()).unwrap();
+        let d = describe(&tables('B'), 6240, 4160, 6, &mut Vec::new()).unwrap();
         assert_eq!(d.centre, [2080.0, 3120.0]);
     }
 
@@ -433,7 +421,8 @@ mod tests {
         let want = 1.0 / (1.0 + 5.0 * RADIUS_UNIT.powi(2) / 100.0);
         assert!((fill_scale(&pincushion, w, h) - want).abs() < 1e-12, "{} against {want}", fill_scale(&pincushion, w, h));
         // Every edge point's source lies inside the frame.
-        let d = describe(&tables('A'), 6000, 4000, 1, false, &mut Vec::new()).unwrap();
+        let d = describe(&tables('A'), 6000, 4000, 1, &mut Vec::new()).unwrap();
+        assert!(d.corrects.fringes, "a 6000 × 4000 frame's fringes are described like any other frame's");
         let green = &d.curves.as_ref().unwrap().warp.as_ref().unwrap()[1];
         let half = 3000.0f64.hypot(2000.0);
         for (x, y) in [(3000.0, 0.0), (0.0, 2000.0), (3000.0, 2000.0), (1500.0, 2000.0)] {
@@ -453,17 +442,17 @@ mod tests {
             fringes: Some(array('C', true, &|_| 0.0, &|_| 0.0)),
             falloff: Some(array('C', false, &|_| 100.0, &|_| 0.0)),
         };
-        assert!(describe(&none, 6000, 4000, 1, false, &mut log).is_none());
+        assert!(describe(&none, 6000, 4000, 1, &mut log).is_none());
         assert_eq!(log.len(), 1);
         assert!(log[0].contains("correct nothing"), "{log:?}");
         // Fall-off alone: a gain and no warp.
         let falloff = LensTables { falloff: tables('C').falloff, ..none.clone() };
-        let d = describe(&falloff, 6000, 4000, 1, false, &mut Vec::new()).unwrap();
+        let d = describe(&falloff, 6000, 4000, 1, &mut Vec::new()).unwrap();
         assert_eq!(d.corrects, LensCorrects { distortion: false, fringes: false, falloff: true });
         assert!(d.curves.as_ref().unwrap().warp.is_none() && d.curves.as_ref().unwrap().gain.is_some());
         // Distortion alone: a warp whose planes agree, no gain.
         let distortion = LensTables { distortion: tables('C').distortion, ..none };
-        let d = describe(&distortion, 6000, 4000, 1, false, &mut Vec::new()).unwrap();
+        let d = describe(&distortion, 6000, 4000, 1, &mut Vec::new()).unwrap();
         let c = d.curves.as_ref().unwrap();
         assert_eq!(d.corrects, LensCorrects { distortion: true, fringes: false, falloff: false });
         assert!(c.gain.is_none());
@@ -472,27 +461,10 @@ mod tests {
     }
 
     #[test]
-    fn the_fringes_are_withheld_on_a_6000_by_4000_x_trans_frame() {
-        let mut log = Vec::new();
-        let d = describe(&tables('A'), 6000, 4000, 1, true, &mut log).unwrap();
-        assert_eq!(d.corrects, LensCorrects { distortion: true, fringes: false, falloff: true });
-        let w = d.curves.as_ref().unwrap().warp.as_ref().unwrap();
-        assert!(w[0] == w[1] && w[2] == w[1]);
-        assert!(log.iter().any(|l| l.contains("fringe table withheld")), "{log:?}");
-        // A Bayer frame of that size, or an X-Trans frame of another, keeps them.
-        for (w, h, xtrans) in [(6000, 4000, false), (6240, 4160, true), (4000, 6000, true)] {
-            let mut log = Vec::new();
-            let d = describe(&tables('A'), w, h, 1, xtrans, &mut log).unwrap();
-            assert!(d.corrects.fringes, "{w} × {h} X-Trans {xtrans}");
-            assert!(!log.iter().any(|l| l.contains("withheld")));
-        }
-    }
-
-    #[test]
     fn anything_else_is_refused_with_one_line() {
         let refused = |t: &LensTables, says: &str| {
             let mut log = Vec::new();
-            assert!(describe(t, 6000, 4000, 1, false, &mut log).is_none(), "{says}");
+            assert!(describe(t, 6000, 4000, 1, &mut log).is_none(), "{says}");
             assert_eq!(log.len(), 1, "{says}: {log:?}");
             assert!(log[0].starts_with("[RAF lens] no lens corrections: ") && log[0].contains(says), "{says}: {log:?}");
         };
@@ -525,6 +497,6 @@ mod tests {
         let mut past = good.clone();
         let n = past.distortion.as_ref().unwrap().len();
         past.distortion.as_mut().unwrap()[n - 1] = 1e6;
-        assert!(describe(&past, 6000, 4000, 1, false, &mut Vec::new()).is_some());
+        assert!(describe(&past, 6000, 4000, 1, &mut Vec::new()).is_some());
     }
 }
