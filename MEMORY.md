@@ -1052,3 +1052,14 @@ orientation conventions in one number (the Leica sample: 0.41 px mean at
 colour: the JPEG has the camera's own tone and colour rendering, and a
 small preview may not be warped at all (a phone's was not).
 
+Two measures that do work against a JPEG, both in
+`engine/core/tests/raf_lens.rs`. Fall-off: fit the JPEG's tone and the
+extra gain by radius together over blocks of the whole frame
+(`log2(render) = P(log2(jpeg)) − g(ρ)`); a tone line fitted on the centre
+alone reads the JPEG's shoulder as missing gain wherever the corners are
+brighter than the centre. Colour fringes: measure red and blue against
+green on planes made from the mosaic one colour at a time; a demosaiced
+render carries green's detail into red and blue and shows a third of the
+offset or less, and a JPEG's own red and blue edges follow its luma, so
+it hides most of what a camera left or over-corrected.
+
