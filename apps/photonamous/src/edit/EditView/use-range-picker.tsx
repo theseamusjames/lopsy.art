@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { componentPath } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import type { DevelopEngine } from '../../engine/develop-engine';
@@ -51,6 +51,9 @@ const keyOf = (areaId: string, componentId: string) => `${areaId}\u0000${compone
  */
 export function useRangePicker({ engine, target, isAvailable, box, docSize, onCommit, announce }: RangePickerOptions): RangePickerState {
   const [picking, setPickingKey] = useState<string | null>(null);
+  // The sample answers later: what it commits through is the Edit view's as it is then, so a step made meanwhile is kept.
+  const latest = useRef({ onCommit, announce });
+  latest.current = { onCommit, announce };
   const targetKey = target ? keyOf(target.areaId, target.component.id) : null;
   const isPicking = picking !== null && picking === targetKey;
 
@@ -69,8 +72,8 @@ export function useRangePicker({ engine, target, isAvailable, box, docSize, onCo
     setPickingKey(null);
     const sample = await engine?.sampleMaskReference(point.x, point.y, PICK_RADIUS);
     if (!sample) return;
-    onCommit({ [`${componentPath(areaId, component.id)}range`]: { ...pickedRange(component, sample) } }, pickStepLabel(label, component.kind));
-    announce(`${label} set from the picked spot.`);
+    latest.current.onCommit({ [`${componentPath(areaId, component.id)}range`]: { ...pickedRange(component, sample) } }, pickStepLabel(label, component.kind));
+    latest.current.announce(`${label} set from the picked spot.`);
   };
 
   const overlay =
