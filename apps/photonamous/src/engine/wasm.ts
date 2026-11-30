@@ -25,6 +25,7 @@ import {
   rendererName as rawRendererName,
   resumeTask,
   sampleColor as rawSampleColor,
+  sampleMaskReference as rawSampleMaskReference,
   sampleNeutralWhiteBalance as rawSampleNeutralWhiteBalance,
   type Engine,
 } from '@lopsy/engine-pkg/lopsy_wasm';
@@ -62,6 +63,11 @@ export const sampleColor = readbacks.asyncReadback(rawSampleColor, 'any-time');
 export const readDevelopHistogram = readbacks.asyncReadback(rawReadDevelopHistogram, 'any-time');
 /** The white balance picker's answer. It reads the source and changes nothing, so it need not wait its turn. */
 export const sampleNeutralWhiteBalance = readbacks.asyncReadback(rawSampleNeutralWhiteBalance, 'any-time');
+/**
+ * The range pickers' answer, `[L, a, b]` of the photo before any edit around
+ * a point. It reads the source and changes nothing, so it need not wait its turn.
+ */
+export const sampleMaskReference = readbacks.asyncReadback(rawSampleMaskReference, 'any-time');
 /**
  * Auto tone's scene statistics (8 floats). It renders a live frame of the
  * engine's current state and changes nothing in the document, so it need

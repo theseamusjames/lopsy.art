@@ -66,6 +66,43 @@ pub enum Blend {
     /// Straight-alpha source over destination, keeping destination alpha:
     /// `rgb = src.rgb * src.a + dst.rgb * (1 - src.a)`, `a = dst.a`.
     OverKeepAlpha,
+    /// The source over the destination by the destination's alpha:
+    /// `rgb = src.rgb * dst.a + dst.rgb * (1 - dst.a)`, `a = dst.a`. Its
+    /// users write-mask alpha off ([`ColorMask`]).
+    DstAlphaOver,
+}
+
+/// Which channels of the target a pass writes; the others keep what they
+/// held. A clear on the pass is limited the same way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColorMask {
+    pub r: bool,
+    pub g: bool,
+    pub b: bool,
+    pub a: bool,
+}
+
+impl ColorMask {
+    /// Every channel: what a pass writes unless told otherwise.
+    pub const ALL: ColorMask = ColorMask { r: true, g: true, b: true, a: true };
+    /// Alpha only.
+    pub const ALPHA: ColorMask = ColorMask { r: false, g: false, b: false, a: true };
+
+    /// Channel `index` only: 0 red, 1 green, 2 blue, 3 alpha.
+    pub const fn channel(index: usize) -> ColorMask {
+        ColorMask { r: index == 0, g: index == 1, b: index == 2, a: index == 3 }
+    }
+
+    /// The four flags as bits, red lowest.
+    pub const fn bits(self) -> u8 {
+        self.r as u8 | (self.g as u8) << 1 | (self.b as u8) << 2 | (self.a as u8) << 3
+    }
+}
+
+impl Default for ColorMask {
+    fn default() -> Self {
+        ColorMask::ALL
+    }
 }
 
 /// Byte layout of a readback through an 8-bit staging target.
@@ -135,6 +172,12 @@ impl<'a, P> Pass<'a, P> {
         self
     }
 
+    /// Write only the channels `mask` names ([`ColorMask::ALL`] by default).
+    pub fn write_mask(mut self, mask: ColorMask) -> Self {
+        self.raw.write_mask(mask);
+        self
+    }
+
     /// Clear the target to `color` before drawing. Like the draw itself,
     /// the clear is limited by the scissor.
     pub fn clear(mut self, color: [f32; 4]) -> Self {
@@ -201,5 +244,13 @@ mod tests {
     fn a_pass_replaces_the_whole_target_unless_told_otherwise() {
         assert_eq!(Blend::default(), Blend::Off);
         assert_eq!(Scissor::default(), Scissor::Off);
+        assert_eq!(ColorMask::default(), ColorMask::ALL);
+    }
+
+    #[test]
+    fn a_channel_mask_names_one_channel() {
+        assert_eq!(ColorMask::ALL.bits(), 0b1111);
+        assert_eq!(ColorMask::ALPHA, ColorMask::channel(3));
+        assert_eq!(ColorMask::channel(1).bits(), 0b0010);
     }
 }

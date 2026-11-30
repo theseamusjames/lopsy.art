@@ -129,6 +129,39 @@ uniforms! {
     pub struct AreaLayerParams {
         pub area: Vec4Array<4>,
         pub region: [f32; 4],
+        pub index: i32,
+    }
+}
+
+uniforms! {
+    /// `develop/solid.wgsl`
+    pub struct SolidParams {
+        pub value: [f32; 4],
+    }
+}
+
+uniforms! {
+    /// `develop/stroke_segments.wgsl`
+    pub struct StrokeSegmentsParams {
+        pub points: Vec4Array<17>,
+        pub count: i32,
+        pub feather: f32,
+        pub flow: f32,
+        pub region: [f32; 4],
+    }
+}
+
+uniforms! {
+    /// `develop/area_mask_build.wgsl`
+    pub struct AreaMaskBuildParams {
+        pub components: Vec4Array<24>,
+        pub count: i32,
+        pub ref_curve: i32,
+        pub ref_gain: f32,
+        pub ref_matrix: Mat3,
+        pub lms_from_rgb: Mat3,
+        pub lab_from_lms: Mat3,
+        pub region: [f32; 4],
     }
 }
 

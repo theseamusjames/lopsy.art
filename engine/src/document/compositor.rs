@@ -2571,9 +2571,12 @@ fn run_develop_chain(engine: &mut EngineInner, run: ChainRun) {
     back_to_rendered(engine, space);
 }
 
-/// The chain's start: the RAW step, and with the working space its entry
-/// (`enter_working_space`), after which the composite is rendered data.
+/// The chain's start: composed areas' masks built from the composite at
+/// stage 1 (`develop::masks`, nothing without one), the RAW step, and with
+/// the working space its entry (`enter_working_space`), after which the
+/// composite is rendered data.
 fn enter_develop_chain(engine: &mut EngineInner) {
+    crate::develop::masks::build(engine);
     apply_raw_develop(engine);
     if engine.working_space.is_some() {
         enter_working_space(engine);
@@ -2977,8 +2980,9 @@ fn apply_areas(engine: &EngineInner, mode: AreasMode) {
         region: engine.region_uniform(),
     };
     let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
+    let (pass, mask_units) = crate::develop::masks::bind(engine, pass);
     let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(1);
+    engine.gpu().unbind_textures(1 + mask_units);
     if !is_drawn {
         return;
     }
@@ -3005,7 +3009,7 @@ fn apply_area_layers(engine: &mut EngineInner) {
         let Some(layer) = engine.area_layers[index].clone().filter(|l| area_layer_draws(l, ws)) else {
             continue;
         };
-        if let Err(e) = area_layer(engine, &values[index * stride..(index + 1) * stride], layer) {
+        if let Err(e) = area_layer(engine, index, &values[index * stride..(index + 1) * stride], layer) {
             crate::host::log(crate::host::LogLevel::Error, &format!("Area layer: {e}"));
             return;
         }
@@ -3103,7 +3107,7 @@ fn area_layer_display(engine: &mut EngineInner, layer: crate::engine::AreaLayer)
     (engine.adjustments, engine.color_mixer, engine.detail, engine.local_contrast, engine.finish) = document;
 }
 
-fn area_layer(engine: &mut EngineInner, area: &[f32], layer: crate::engine::AreaLayer) -> Result<(), String> {
+fn area_layer(engine: &mut EngineInner, index: usize, area: &[f32], layer: crate::engine::AreaLayer) -> Result<(), String> {
     let program = engine.shaders.area_layer()?;
     let (w, h) = (engine.doc_width, engine.doc_height);
     // The image as it is, kept while the stages below work on the composite.
@@ -3123,10 +3127,15 @@ fn area_layer(engine: &mut EngineInner, area: &[f32], layer: crate::engine::Area
         area_layer_display(engine, layer);
     }
 
-    let params = crate::gpu::params::develop::AreaLayerParams { area: Vec4Array::from_floats(area), region: engine.region_uniform() };
+    let params = crate::gpu::params::develop::AreaLayerParams {
+        area: Vec4Array::from_floats(area),
+        region: engine.region_uniform(),
+        index: index as i32,
+    };
     let pass = engine.pass(&program, params).texture("u_tex", original).texture("u_adjusted", engine.composite_texture);
+    let (pass, mask_units) = crate::develop::masks::bind(engine, pass);
     let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(2);
+    engine.gpu().unbind_textures(2 + mask_units);
     engine.texture_pool.release(original);
     if is_drawn {
         doc_pass(engine, &engine.shaders.copy_exact, ())

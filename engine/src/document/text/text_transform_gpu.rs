@@ -106,6 +106,8 @@ fn layer_texture_sized(
         }
         engine.layer_textures.remove(layer_id);
         engine.texture_pool.delete(current);
+        // The layer's pixels are gone even if what follows fails.
+        engine.mark_layer_dirty(layer_id);
     }
     let handle = engine.texture_pool.acquire(width, height)?;
     engine.layer_textures.insert(layer_id.to_string(), handle);

@@ -1,9 +1,9 @@
 //! The pass layer on WebGL: what a [`Pass`](crate::gpu::pass::Pass) does
 //! to the context.
 //!
-//! Between passes the context is in one known state: blending off and the
-//! scissor test off. A pass that turns either on turns it off again when it
-//! ends, and nothing outside this module can touch them, so a pass that
+//! Between passes the context is in one known state: blending off, the
+//! scissor test off and every colour channel written. A pass that changes
+//! any of them puts it back when it ends, and nothing outside this module can touch them, so a pass that
 //! needs them off has nothing to set. [`Target::Texture`] unbinds the
 //! framebuffer afterwards; [`Target::Framebuffer`] leaves it bound.
 //!
@@ -18,7 +18,7 @@ use super::context::GpuContext;
 use super::framebuffer::{FramebufferHandle, FramebufferPool};
 use super::program::{LinkedProgram, ParamSink};
 use super::texture_pool::{TextureHandle, TexturePool};
-use crate::gpu::pass::{Blend, ReadFormat, Scissor, Target};
+use crate::gpu::pass::{Blend, ColorMask, ReadFormat, Scissor, Target};
 use crate::gpu::read::Read;
 use crate::gpu::shader::ShaderProgram;
 use crate::gpu::uniforms::Field;
@@ -240,6 +240,7 @@ pub(in crate::gpu) struct RawPass<'a> {
     viewport: Option<[i32; 4]>,
     scissor: Scissor,
     blend: Blend,
+    write_mask: ColorMask,
     clear: Option<[f32; 4]>,
 }
 impl<'a> RawPass<'a> {
@@ -252,6 +253,7 @@ impl<'a> RawPass<'a> {
             viewport: None,
             scissor: Scissor::Off,
             blend: Blend::Off,
+            write_mask: ColorMask::ALL,
             clear: None,
         }
     }
@@ -266,6 +268,10 @@ impl<'a> RawPass<'a> {
 
     pub(in crate::gpu) fn blend(&mut self, blend: Blend) {
         self.blend = blend;
+    }
+
+    pub(in crate::gpu) fn write_mask(&mut self, mask: ColorMask) {
+        self.write_mask = mask;
     }
 
     pub(in crate::gpu) fn clear(&mut self, color: [f32; 4]) {
@@ -425,6 +431,17 @@ impl<'a> RawPass<'a> {
                 gl.blend_equation(GL::FUNC_ADD);
                 gl.blend_func_separate(GL::SRC_ALPHA, GL::ONE_MINUS_SRC_ALPHA, GL::ZERO, GL::ONE);
             }
+            Blend::DstAlphaOver => {
+                gl.enable(GL::BLEND);
+                gl.blend_equation(GL::FUNC_ADD);
+                gl.blend_func_separate(GL::DST_ALPHA, GL::ONE_MINUS_DST_ALPHA, GL::ZERO, GL::ONE);
+            }
+        }
+
+        // The mask limits the clear below as well as the draws.
+        let m = self.write_mask;
+        if m != ColorMask::ALL {
+            gl.color_mask(m.r, m.g, m.b, m.a);
         }
 
         if let Some([r, g, b, a]) = self.clear {
@@ -437,6 +454,7 @@ impl<'a> RawPass<'a> {
             program: self.program,
             target,
             blend: self.blend,
+            write_mask: self.write_mask,
             is_scissor_enabled,
         })
     }
@@ -447,6 +465,7 @@ pub(in crate::gpu) struct RawActivePass<'a> {
     program: &'a LinkedProgram,
     target: Target,
     blend: Blend,
+    write_mask: ColorMask,
     is_scissor_enabled: bool,
 }
 impl RawActivePass<'_> {
@@ -483,6 +502,9 @@ impl Drop for RawActivePass<'_> {
         if self.is_scissor_enabled {
             gl.disable(GL::SCISSOR_TEST);
         }
+        if self.write_mask != ColorMask::ALL {
+            gl.color_mask(true, true, true, true);
+        }
         if matches!(self.target, Target::Texture(_)) {
             self.gpu.fbos.unbind();
         }
@@ -490,7 +512,7 @@ impl Drop for RawActivePass<'_> {
 }
 
 fn enables_blending(blend: Blend) -> bool {
-    matches!(blend, Blend::PremulOver | Blend::Max | Blend::OverKeepAlpha)
+    matches!(blend, Blend::PremulOver | Blend::Max | Blend::OverKeepAlpha | Blend::DstAlphaOver)
 }
 
 fn bytes_per_texel(format: ReadFormat) -> u32 {
@@ -510,5 +532,6 @@ mod tests {
         assert!(enables_blending(Blend::PremulOver));
         assert!(enables_blending(Blend::Max));
         assert!(enables_blending(Blend::OverKeepAlpha));
+        assert!(enables_blending(Blend::DstAlphaOver));
     }
 }

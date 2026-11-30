@@ -315,6 +315,10 @@ pub struct EngineInner {
     /// area's layer (`compositor::apply_area_layers`). `None`, or one with
     /// nothing set, draws no layer. Empty by default.
     pub area_layers: Vec<Option<AreaLayer>>,
+    /// Composed areas' masks (kind 2 in `areas`): what `setImageAreaMask`
+    /// set and the textures they are built into (`develop::masks`). Empty
+    /// by default.
+    pub masks: crate::develop::masks::MaskState,
     /// With the working space: tone on scene data (`setDevelopTone`), in the
     /// tone pass. `None` (the default) is the identity.
     pub develop_tone: Option<lopsy_core::scene_tone::ToneSliders>,
@@ -472,6 +476,7 @@ impl EngineInner {
             local_contrast: None,
             areas: None,
             area_layers: Vec::new(),
+            masks: Default::default(),
             develop_tone: None,
             develop_look: None,
             develop_curves: None,
@@ -593,6 +598,8 @@ impl EngineInner {
         self.texture_pool.release(self.scratch_texture_a);
         self.texture_pool.release(self.scratch_texture_b);
         self.is_picture_waiting = false;
+        // Built at the old size; the masks set stay for the new one.
+        self.masks.release_textures(&mut self.texture_pool);
 
         let textures = match self.acquire_document_textures(width, height) {
             Ok(textures) => textures,
@@ -703,7 +710,9 @@ impl EngineInner {
 
     /// Report that `layer_id`'s pixels or mask changed. Every layer and
     /// mask texture writer calls this with the id it wrote; the effect cache
-    /// relies on it to know a layer's cached effects are stale.
+    /// relies on it to know a layer's cached effects are stale, and the
+    /// composed masks to know a range measured on stage 1 is
+    /// (`develop::masks`).
     pub fn mark_layer_dirty(&mut self, layer_id: &str) {
         self.needs_recomposite = true;
         self.groups.pre_adj_valid = false;
@@ -990,6 +999,7 @@ impl EngineInner {
         self.local_contrast = None;
         self.areas = None;
         self.clear_area_layers();
+        self.masks.reset(&mut self.texture_pool);
         self.develop_tone = None;
         self.develop_look = None;
         if let Some(curves) = self.develop_curves.take() {

@@ -53,6 +53,8 @@ engine/
       monochrome.rs   # A file shot in a camera's monochrome mode, said the same way for every format
       scene_tone.rs   # Tone on scene data: the tone sliders and masks, a monotone map in stops
       look.rs         # Colour in OkLab, colour grading and curves on rendered linear data
+      mask/           # Composed masks: components combined in order, brightness and colour ranges
+                      # on the photo before any edit; strokes.rs: brush coverage, of use to any tool
       detail.rs       # Noise reduction, sharpening, and local contrast and haze on encoded values
       linear_detail.rs # Large and small details on log luminance, haze on scene data
       tile.rs         # A document as one rectangle of a larger picture: regions, the whole's blur grid
@@ -160,6 +162,9 @@ gpu/shaders/
     haze.wgsl             # Haze on scene data, before the tone pass (working space on)
     color_mixer.wgsl, areas.wgsl, area_layer.wgsl, finish.wgsl, clip_warning.wgsl
     gamut_warning.wgsl    # Screen only, before the output step: grey where a proof space cannot hold the colour
+    area_mask_build.wgsl  # A composed area's mask: its components combined into its channel of a mask texture
+    stroke_segments.wgsl  # Brush strokes as exact coverage, up to 16 segments a draw (develop/strokes.rs)
+    solid.wgsl            # One value, for a blended or write-masked fill (the stroke raster's fold and clear)
 ```
 
 ### The Photonamous develop chain
@@ -195,7 +200,7 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   (histogram, pixel readout) read the output rendered for sRGB, never the
   screen's space.
 - Every stage has a CPU reference in `lopsy-core` (`raf::develop`,
-  `detail`, `linear_detail`, `color_mixer`, `areas`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
+  `detail`, `linear_detail`, `color_mixer`, `areas`, `mask`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
   `output`). Change a shader and its
   reference together; the tests compare them.
 - **Camera colour.** The RAW step takes a white-balance gain (`wbRatio`)
@@ -411,7 +416,7 @@ Each frame: clear composite FBO → for each visible layer: render behind-effect
 
 When only the viewport (or channel mask) changed, `render` skips all of that and runs just the final blit (`compositor::present`) from the existing composite texture: those setters set `needs_present`, not `needs_recomposite`. A host whose composite takes the GPU several display frames can draw a frame in two: `render_picture` composites a changed document without drawing the screen, and `show_picture` draws that picture on the screen later, whatever has changed since (Photonamous does, `apps/photonamous/src/engine/gpu-work.ts`). Anything that writes the composite texture outside `composite()` (export, single-layer bake) must set `needs_recomposite`.
 
-Effect images (glows, shadow, stroke) are cached per layer in the live compositor (`effect_cache_gpu.rs`, policy in `engine/core/src/effect_cache.rs`) and replayed until the layer's content generation, position, opacity, mask state or effect settings change. The content generation is bumped by `mark_layer_dirty(id)`, so **every layer- or mask-texture writer must call `mark_layer_dirty` with the id it wrote** — a writer that doesn't leaves stale effects on screen. Export and Rasterize Layer Style never use the cache. The live compositor also scissors each layer blend (`blend_layer_rect_onto_target`) and effect blend (`EffectOut::clip`) to its rectangle — exact because the blend shader passes the destination through outside the source; seamless wrap keeps the full pass.
+Effect images (glows, shadow, stroke) are cached per layer in the live compositor (`effect_cache_gpu.rs`, policy in `engine/core/src/effect_cache.rs`) and replayed until the layer's content generation, position, opacity, mask state or effect settings change. The content generation is bumped by `mark_layer_dirty(id)`, so **every layer- or mask-texture writer must call `mark_layer_dirty` with the id it wrote** — a writer that doesn't leaves stale effects on screen and a composed mask's brightness or colour range measured on the old pixels (`develop::masks` keeps a range until something stage 1 is made of changes). Export and Rasterize Layer Style never use the cache. The live compositor also scissors each layer blend (`blend_layer_rect_onto_target`) and effect blend (`EffectOut::clip`) to its rectangle — exact because the blend shader passes the destination through outside the source; seamless wrap keeps the full pass.
 
 ### FP16 / Wide Gamut
 

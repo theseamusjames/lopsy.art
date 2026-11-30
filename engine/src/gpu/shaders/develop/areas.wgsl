@@ -16,6 +16,9 @@ struct Params {
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
+// Composed areas' built masks (include/area_mask.wgsl, areaMaskAt).
+@group(0) @binding(2) var u_maskA: texture_2d<f32>;
+@group(0) @binding(3) var u_maskB: texture_2d<f32>;
 
 //#include area_mask
 //#include region
@@ -71,12 +74,13 @@ fn adjust(rgb: vec3<f32>, a2in: vec4<f32>, a3in: vec4<f32>, m: f32) -> vec3<f32>
 
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let src = textureLoad(u_tex, vec2<i32>(position.xy), 0);
+    let texel = vec2<i32>(position.xy);
+    let src = textureLoad(u_tex, texel, 0);
     var areas = params.u_areas;
     let p = wholePoint(position.xy, params.u_region);
     if (params.u_mode == 1) {
         let i = params.u_overlay;
-        let k = 0.5 * areaMask(areas[i * 4], areas[i * 4 + 1], areas[i * 4 + 2], p);
+        let k = 0.5 * areaMaskAt(i, areas[i * 4], areas[i * 4 + 1], areas[i * 4 + 2], p, texel);
         return vec4<f32>(src.rgb + k * (vec3<f32>(1.0, 0.1, 0.1) - src.rgb), src.a);
     }
     var rgb = src.rgb;
@@ -84,7 +88,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         if (i >= params.u_count) {
             break;
         }
-        let m = areaMask(areas[i * 4], areas[i * 4 + 1], areas[i * 4 + 2], p);
+        let m = areaMaskAt(i, areas[i * 4], areas[i * 4 + 1], areas[i * 4 + 2], p, texel);
         rgb = adjust(rgb, areas[i * 4 + 2], areas[i * 4 + 3], m);
     }
     return vec4<f32>(rgb, src.a);
