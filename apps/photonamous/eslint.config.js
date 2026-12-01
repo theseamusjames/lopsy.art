@@ -29,6 +29,7 @@ const TWO_TYPED = [
   'resumeTask',
   'sampleColor',
   'sampleMaskReference',
+  'findSpotSource',
   'sampleNeutralWhiteBalance',
   'compositeForExport',
   'compositeForExportSized',

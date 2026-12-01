@@ -56,6 +56,8 @@ import initWasm, {
   setImageAreaTone,
   setImageAreaMask,
   setImageAreas,
+  setDevelopSpots,
+  clearDevelopSpots,
   clearImageDetail,
   clearImageLocalContrast,
   setImageDetail,
@@ -152,6 +154,7 @@ import {
   sampleColor,
   sampleMaskReference,
   sampleNeutralWhiteBalance,
+  findSpotSource,
 } from './wasm';
 import { fallBackToWebgl, markWgpuFailed, type Renderer } from './renderer-choice';
 import { sceneAutoWhiteBalance } from './scene-white-balance';
@@ -202,6 +205,7 @@ import { LOPSY_LAYER_MIME } from './lopsy-layer';
 
 export { LOPSY_LAYER_MIME };
 import { areaLayerKey, areaLayerValues, areaMaskKey, areaMasksReach, areaMaskValues, areaValues, linearAreaLayerKey, linearAreaLayerValues, type AreaFrame } from './areas';
+import { spotFloats, spotsKey, spotsValues, type DocSpot } from './spots';
 import { developMonochromeValues, developPathFor, developStages, type DevelopPath, type LegacyStages, type LinearStages } from './develop-stages';
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
 import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
@@ -541,6 +545,12 @@ export interface DevelopEngine {
   setInteractive(isInteractive: boolean): void;
   /** How the document sits on the source image, for Areas' handles; null before a load. */
   areaFrame(): AreaFrame | null;
+  /**
+   * The source offset (document pixels) whose surroundings best match the
+   * spot's (its own offset ignored), chosen on the photo before any edit;
+   * null when no place fits or before a load.
+   */
+  findSpotSource(spot: DocSpot): Promise<{ x: number; y: number } | null>;
   /**
    * Whether the photo's layer holds the recipe's straighten, perspective and
    * lens settings: false while a resample the screen asked for waits for the
@@ -1130,6 +1140,8 @@ class PhotoEngine implements DevelopEngine {
   /** The crop's corner in framed pixels: where the document starts. */
   private cropOrigin = { x: 0, y: 0 };
   private areasKey: string | null = null;
+  /** What the spot fixes were last sent as (spots.ts spotsKey). */
+  private spotsKeyApplied: string | null = null;
   /** What each area's layer was last sent as, by the area's place (areaLayerKey). */
   private areaLayerKeys: readonly string[] = [];
   /** What each area's composed mask was last sent as, by the area's place (areaMaskKey); null for none. */
@@ -1934,6 +1946,7 @@ class PhotoEngine implements DevelopEngine {
   private forgetSizedState(): void {
     this.layoutKey = null;
     this.areasKey = null;
+    this.spotsKeyApplied = null;
     // No key an area's layer or mask can have: each place is cleared and sent again.
     this.areaLayerKeys = this.areaLayerKeys.map(() => 'resend');
     this.areaMaskKeys = this.areaMaskKeys.map(() => 'resend');
@@ -2117,7 +2130,25 @@ class PhotoEngine implements DevelopEngine {
   /** The recipe's areas in document pixels: re-sent whenever they, the framing or the overlay shown change. */
   private applyAreas(): void {
     const frame = this.sizedFor ? ownAreaFrame(this.sizedFor) : this.areaFrame();
-    if (frame) this.sendAreas(frame, this.sizedScale());
+    if (!frame) return;
+    this.sendAreas(frame, this.sizedScale());
+    this.sendSpots(frame);
+  }
+
+  /** The recipe's spot fixes in the pixels of `frame`'s document, when they or the frame changed. */
+  private sendSpots(frame: AreaFrame): void {
+    const key = spotsKey(this.recipe, frame);
+    if (key === this.spotsKeyApplied) return;
+    this.spotsKeyApplied = key;
+    const values = spotsValues(this.recipe, frame);
+    try {
+      if (values) setDevelopSpots(this.engine, values);
+      else clearDevelopSpots(this.engine);
+    } catch (err) {
+      console.warn('Photonamous: the spot fixes could not be sent', err);
+      clearDevelopSpots(this.engine);
+    }
+    this.invalidate();
   }
 
   /** The pixel scale the size-scaled settings are sent at: the held image's, or 1 for the photo's own size. */
@@ -2654,6 +2685,15 @@ class PhotoEngine implements DevelopEngine {
     return { temperature, tint };
   }
 
+  async findSpotSource(spot: DocSpot): Promise<{ x: number; y: number } | null> {
+    if (!this.sourceSize || this.isDisposed) return null;
+    const values = new Float32Array(spotFloats({ ...spot, offset: { x: 0, y: 0 } }, 'heal', 0, 100));
+    const out = await this.withHeldDocument(() => findSpotSource(this.engine, values));
+    const [x, y] = [out[0], out[1]];
+    if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return { x, y };
+  }
+
   async sampleMaskReference(x: number, y: number, radius: number): Promise<{ l: number; a: number; b: number } | null> {
     if (!this.sourceSize || this.isDisposed) return null;
     const out = await this.withHeldDocument(() => sampleMaskReference(this.engine, x, y, Math.max(0, Math.min(64, radius))));
@@ -3166,6 +3206,7 @@ class PhotoEngine implements DevelopEngine {
   /** Forgets what was sent of the settings that scale with the size, so they are sent again. */
   private forgetScaledSettings(): void {
     this.areasKey = null;
+    this.spotsKeyApplied = null;
     this.areaLayerKeys = this.areaLayerKeys.map(() => 'resend');
     this.areaMaskKeys = this.areaMaskKeys.map(() => 'resend');
     this.detailKeyApplied = null;
@@ -3502,6 +3543,7 @@ class PhotoEngine implements DevelopEngine {
     if (finish) setImageFinish(this.engine, finish);
     else clearImageFinish(this.engine);
     this.sendAreas(ownAreaFrame(geometry), 1);
+    this.sendSpots(ownAreaFrame(geometry));
     this.forgetSizedState();
   }
 

@@ -31,6 +31,7 @@ import {
   resumeTask,
   sampleColor as rawSampleColor,
   sampleMaskReference as rawSampleMaskReference,
+  findSpotSource as rawFindSpotSource,
   sampleNeutralWhiteBalance as rawSampleNeutralWhiteBalance,
   type Engine,
 } from '@lopsy/engine-pkg/lopsy_wasm';
@@ -74,6 +75,12 @@ export const sampleNeutralWhiteBalance = readbacks.asyncReadback(rawSampleNeutra
  * a point. It reads the source and changes nothing, so it need not wait its turn.
  */
 export const sampleMaskReference = readbacks.asyncReadback(rawSampleMaskReference, 'any-time');
+/**
+ * A spot fix's automatic source, `[dx, dy]` in document pixels or empty, chosen
+ * on the photo before any edit. It reads the source and changes nothing, so it
+ * need not wait its turn.
+ */
+export const findSpotSource = readbacks.asyncReadback(rawFindSpotSource, 'any-time');
 /**
  * Auto tone's scene statistics (8 floats). It renders a live frame of the
  * engine's current state and changes nothing in the document, so it need
