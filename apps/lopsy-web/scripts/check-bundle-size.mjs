@@ -172,9 +172,22 @@ const MARGIN = 0.03;
 // detectPerspectiveLines), and spot fixes (lopsy_core::spots, the spot
 // shader, setDevelopSpots, findSpotSource); the glue by those exports.
 // Every develop pass compiles lazily, so Lopsy pays only the download.
+//
+// Both were re-based for Photonamous' image-quality work taken together, to
+// what CI measured with all of it in (run 46644959874: wasm 5,835,380 B raw
+// and 2,401,476 B gzip, +3.02 % and +2.50 %; glue 335,892 B and 44,997 B,
+// +2.95 % and +3.89 %): each piece stayed inside the margin alone. The wasm
+// grew most by camera profiles (DCP reading, their tables, calibration and
+// the profile's Amount: about +49 KB raw) and the print preview (an ICC
+// reader, CIEDE2000 and the baked proof table: about +55 KB), then the Bayer
+// demosaic (GBTF and MLRI, +24 KB), fringe removal near edges (+16 KB), an
+// ARW's lens tables (+13 KB) and the print export spaces (+4 KB); the glue
+// by their exports (setPrintPreview, showPrintPreview, clearPrintPreview,
+// describePrintProfile, setDevelopDefringe and its clear,
+// setCanvasFileOutput, and the camera-profile calls).
 const BUDGET = {
-  'lopsy_wasm_bg.wasm': { raw: 5_664_130, gzip: 2_342_839 },
-  'lopsy_wasm.js': { raw: 326_265, gzip: 43_314 },
+  'lopsy_wasm_bg.wasm': { raw: 5_835_380, gzip: 2_401_476 },
+  'lopsy_wasm.js': { raw: 335_892, gzip: 44_997 },
 };
 
 function format(bytes) {
