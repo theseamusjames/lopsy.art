@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCamera, formatCaptureTime, formatDimensions, formatExposure } from './format';
+import { formatCamera, formatCaptureTime, formatDimensions, formatExposure, formatName } from './format';
 
 describe('photo facts', () => {
   it('writes capture times as the camera recorded them', () => {
@@ -20,5 +20,14 @@ describe('photo facts', () => {
     expect(formatExposure({ iso: null, shutter: null, aperture: null, focalLength: null })).toBeNull();
     expect(formatDimensions(6000, 4000)).toBe('6000 × 4000 (24 MP)');
     expect(formatDimensions(null, 4000)).toBeNull();
+  });
+});
+
+describe('formatName', () => {
+  it("names a file type by its extension, and JPEG XL in words", () => {
+    expect(formatName('avif')).toBe('AVIF');
+    expect(formatName('heic')).toBe('HEIC');
+    expect(formatName('jxl')).toBe('JPEG XL');
+    expect(formatName('cr2')).toBe('CR2');
   });
 });

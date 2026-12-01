@@ -6,7 +6,7 @@ import { useLibraryView, useOrderedIds, useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { currentItems, currentTargets, setLabel, setRating, toggleSetAside } from '../../app/commands';
 import { formatBytes } from '../../import/import-summary';
-import { formatCamera, formatCaptureTime, formatDimensions, formatExposure } from '../../library/format';
+import { formatCamera, formatCaptureTime, formatDimensions, formatExposure, formatName } from '../../library/format';
 import { albumHasItem, parseItem, setAlbumItem } from '../../library/items';
 import { Button } from '../Button/Button';
 import { LabelPicker } from '../LabelPicker/LabelPicker';
@@ -67,7 +67,7 @@ export function InfoPanel() {
         ['Lens', one.lens],
         ['Exposure', formatExposure(one.exposure)],
         ['Size', formatDimensions(one.width, one.height)],
-        ['File', `${one.format.toUpperCase()}, ${formatBytes(one.byteSize)}`],
+        ['File', `${formatName(one.format)}, ${formatBytes(one.byteSize)}`],
         ['Added', formatCaptureTime(one.importedAt.slice(0, 16))],
       ]
     : [];

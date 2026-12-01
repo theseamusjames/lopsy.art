@@ -1,6 +1,11 @@
 /** How facts about a photo are written in the Info panel. */
 
-import type { CameraInfo, ExposureInfo } from '@lopsy/photos-core/library/types';
+import type { CameraInfo, ExposureInfo, ImageFormat } from '@lopsy/photos-core/library/types';
+
+/** A file type as the Info panel names it: its extension in capitals, JPEG XL in words. */
+export function formatName(format: ImageFormat): string {
+  return format === 'jxl' ? 'JPEG XL' : format.toUpperCase();
+}
 
 /** '2026-11-14T16:02:11' -> '14 Nov 2026, 16:02'. The camera's clock time is shown as is, with no time zone change. */
 export function formatCaptureTime(value: string | null): string {
