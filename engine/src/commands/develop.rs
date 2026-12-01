@@ -741,18 +741,31 @@ pub fn set_clipping_warning(engine: &mut EngineInner, shadows: bool, highlights:
 /// the colours an SDR file in `proof` cannot hold: what its output step
 /// would map onto the boundary or pale from over white
 /// (`lopsy_core::output::out_of_gamut`), whatever the screen is. Only with
-/// the working space. sRGB and Display P3 are proofs; `None`, Rec. 2020
-/// (the working space itself, which holds every colour) and the HDR
-/// targets are off.
+/// the working space. sRGB, Display P3 and Adobe RGB (1998) are proofs;
+/// `None`, Rec. 2020 (the working space itself, which holds every colour),
+/// ROMM RGB (which holds Rec. 2020) and the HDR targets are off.
 pub fn set_gamut_warning(engine: &mut EngineInner, proof: Option<lopsy_core::output::OutputTarget>) {
     use lopsy_core::output::OutputTarget;
-    engine.gamut_warning = proof.filter(|t| matches!(t, OutputTarget::Srgb | OutputTarget::DisplayP3));
+    engine.gamut_warning = proof.filter(|t| matches!(t, OutputTarget::Srgb | OutputTarget::DisplayP3 | OutputTarget::AdobeRgb));
     engine.needs_recomposite = true;
 }
 
+/// Has the live frame's output step render for the file space `target`
+/// (an SDR file's: never an HDR target) in place of the screen's, while an
+/// export is drawn on the canvas and copied out
+/// (`EngineInner::canvas_file_output`); `None` gives the screen its own
+/// space back. Only with the working space: without it no output step runs.
+pub fn set_canvas_file_output(engine: &mut EngineInner, target: Option<lopsy_core::output::OutputTarget>) {
+    let target = target.filter(|t| !t.is_hdr());
+    if engine.canvas_file_output != target {
+        engine.canvas_file_output = target;
+        engine.needs_recomposite = true;
+    }
+}
+
 /// The gamut warning's proof for a colour-space code as the exports take
-/// them (0 sRGB, 1 Display P3, 2 Rec. 2020); `None` for a negative or
-/// unknown code.
+/// them (0 sRGB, 1 Display P3, 2 Rec. 2020, 3 Adobe RGB (1998)
+/// compatible, 4 ROMM RGB); `None` for a negative or unknown code.
 pub fn gamut_warning_proof(code: i32) -> Option<lopsy_core::output::OutputTarget> {
     u8::try_from(code).ok().and_then(|c| lopsy_core::output::OutputTarget::from_code(c).ok())
 }

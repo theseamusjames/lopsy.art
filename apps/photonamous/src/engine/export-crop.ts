@@ -6,6 +6,7 @@
  */
 
 import type { Size } from './viewport';
+import type { ExportColorSpace } from './develop-engine';
 
 /** A rectangle of the photo at its exported size, in its pixels. */
 export interface PhotoRect {
@@ -20,7 +21,7 @@ export interface DrawView {
   /** The part of the photo drawn, on a canvas of its size; null for the whole. */
   readonly crop: PhotoRect | null;
   /** The colour space whose gamut warning is drawn; null for none. */
-  readonly gamutWarning: 'srgb' | 'display-p3' | 'rec2020' | null;
+  readonly gamutWarning: ExportColorSpace | null;
 }
 
 /**

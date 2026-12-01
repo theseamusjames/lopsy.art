@@ -299,6 +299,13 @@ pub struct EngineInner {
     /// through `set_screen_output`. Only the working space's output step
     /// reads it.
     pub screen_is_display_p3: bool,
+    /// While an export is drawn on the canvas in a space no canvas can be
+    /// tagged with (an Adobe RGB (1998)-compatible JPEG), the file's space,
+    /// which the live frame's output step renders for in place of the
+    /// screen's: the host tags the canvas sRGB, so its numbers are copied
+    /// out unconverted, and tags the file (`set_canvas_file_output`).
+    /// `None` (the default) is the screen's space.
+    pub canvas_file_output: Option<lopsy_core::output::OutputTarget>,
     /// The HDR view of the working space's live frame: whether it is on and
     /// its peak. It acts only while the screen is HDR
     /// (`develop::output::live_settings`). A way of viewing, so a new
@@ -487,6 +494,7 @@ impl EngineInner {
             camera_profile: None,
             working_space: None,
             screen_is_display_p3: false,
+            canvas_file_output: None,
             develop_hdr: crate::develop::output::HdrView::default(),
             color_mixer: None,
             detail: None,

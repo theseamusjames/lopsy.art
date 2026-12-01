@@ -1437,8 +1437,8 @@ the newer version made.
   first, which takes as long as an export of it does. It is not
   remembered.
 - **Colours the file cannot hold** (the other toggle in the bar, "Show
-  colours outside sRGB", or "outside Display P3", following the Colours
-  chosen): the preview shows in a flat grey every colour of the picture
+  colours outside sRGB", "outside Display P3" or "outside Adobe RGB
+  (1998) compatible", following the Colours chosen): the preview shows in a flat grey every colour of the picture
   that the file's colour space cannot hold, as the clipping warnings
   mark what clips, and a screen reader is told that it is showing. A
   colour is marked when the export would have to bring it inside the
@@ -1448,19 +1448,33 @@ the newer version made.
   view only: never in a file, never part of a preset, off each time the
   dialog opens. It is not offered for a Rec. 2020 file, the HDR PNG
   included (the editor works in Rec. 2020, which holds every colour it
-  shows), or on a GPU without float targets, where the picture is
+  shows), for a ProPhoto file (which holds all of Rec. 2020), or on a
+  GPU without float targets, where the picture is
   already sRGB; the button says why. This is a first step toward soft
   proofing: it is not a proof against a printer's profile, and it is in
   the Export dialog only, not the Edit view.
 - **File type**: JPEG with **Quality**, PNG 16-bit or 8-bit, WebP with
   **Quality**, or TIFF 16-bit (full size, no EXIF). **Colours**: sRGB or Display P3 for every
-  file, and Rec. 2020 for a 16-bit one (TIFF, or a 16-bit PNG at its
-  original size; it is not offered for a PNG at another size or with a
-  fixed size, and a choice of it falls back to sRGB when the size
-  changes). Each file's pixels are rendered straight into the space
-  chosen, and every file says which space it is in: an ICC profile (and
-  for a wide-gamut PNG a `cICP` chunk), or the `sRGB` chunk for an sRGB
-  PNG.
+  file; **Adobe RGB (1998) compatible** for print, in JPEG, PNG (8 or
+  16 bits) and TIFF but not WebP; and Rec. 2020 and **ProPhoto (ROMM
+  RGB)** for a 16-bit one only (TIFF, or a 16-bit PNG at its original
+  size; they are not offered for a PNG at another size or with a fixed
+  size, and a choice of one falls back to sRGB when the size changes).
+  A line under Colours says why: for an 8-bit file, that ProPhoto and
+  Rec. 2020 spread their steps so wide that 8 bits band in smooth skies
+  and skin; for a print space, what it is for. Each file's pixels are
+  rendered straight into the space chosen, and every file says which
+  space it is in: an ICC profile (and for a Display P3 or Rec. 2020 PNG
+  a `cICP` chunk), or the `sRGB` chunk for an sRGB PNG. The print
+  spaces' profiles are named "Adobe RGB (1998) compatible" (Adobe RGB
+  (1998)'s primaries, D65 white and pure 563/256 curve) and "ROMM RGB
+  (ProPhoto compatible)" (ROMM RGB's primaries, D50 white and 1.8 curve
+  with its linear toe; the editor's D65 white is adapted to D50). An
+  8-bit Adobe RGB file is drawn by the engine for that space on an
+  sRGB-tagged canvas, and the browser's own sRGB tag (Chromium tags every
+  JPEG) is replaced by the file's profile. The print spaces need a GPU
+  with float targets (the working space); without one the export says
+  so. Tiled exports of large photos make them as they make the others.
 - **WebP**: an 8-bit file encoded by the browser, in sRGB or Display P3,
   tagged with the ICC profile of its space (sRGB included) and carrying
   EXIF as the other formats do. A WebP is at most 16,383 pixels on each

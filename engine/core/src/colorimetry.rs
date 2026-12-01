@@ -31,6 +31,32 @@ pub const P3_PRIMARIES_XY: [(f64, f64); 3] = [(0.680, 0.320), (0.265, 0.690), (0
 /// Rec. 2020 primaries as CIE chromaticities: red, green, blue.
 pub const REC2020_PRIMARIES_XY: [(f64, f64); 3] = [(0.708, 0.292), (0.170, 0.797), (0.131, 0.046)];
 
+/// Adobe RGB (1998)'s primaries as CIE chromaticities: red, green, blue.
+/// Its white is D65.
+pub const ADOBE_RGB_PRIMARIES_XY: [(f64, f64); 3] = [(0.640, 0.330), (0.210, 0.710), (0.150, 0.060)];
+
+/// ROMM RGB's (ProPhoto RGB's) primaries as CIE chromaticities: red, green,
+/// blue (ISO 22028-2). Its white is D50 ([`D50_XY`]).
+pub const ROMM_PRIMARIES_XY: [(f64, f64); 3] = [(0.7347, 0.2653), (0.1596, 0.8404), (0.0366, 0.0001)];
+
+/// CIE chromaticities of the D50 white point as ROMM RGB defines it: the
+/// ICC connection space's white ([`PCS_D50`], X 0.9642, Z 0.8249), so that
+/// a ROMM RGB profile's colorants need no adaptation.
+pub const D50_XY: (f64, f64) = (
+    PCS_D50[0] / (PCS_D50[0] + PCS_D50[1] + PCS_D50[2]),
+    PCS_D50[1] / (PCS_D50[0] + PCS_D50[1] + PCS_D50[2]),
+);
+
+/// Adobe RGB (1998)'s curve: a pure power of 563/256 (about 2.2), the
+/// value its specification gives as an exact 8.8 fixed-point number.
+pub const ADOBE_RGB_GAMMA: f64 = 563.0 / 256.0;
+
+/// ROMM RGB's curve: a power of 1.8, linear (16·v) below 1/512 of linear
+/// light, where the two meet exactly at 1/32 encoded.
+pub const ROMM_GAMMA: f64 = 1.8;
+pub const ROMM_TOE: f64 = 1.0 / 512.0;
+pub const ROMM_TOE_SLOPE: f64 = 16.0;
+
 /// The constants of the BT.709 / BT.2020 OETF at full precision, the
 /// values that make its two segments meet (BT.2020 table 4, H.273).
 pub const BT709_ALPHA: f64 = 1.099_296_826_809_44;
@@ -46,6 +72,10 @@ pub enum Transfer {
     /// cICP code point.
     Bt709,
     Linear,
+    /// Adobe RGB (1998)'s pure power, [`ADOBE_RGB_GAMMA`].
+    AdobeRgbGamma,
+    /// ROMM RGB's power of 1.8 with its linear toe ([`ROMM_GAMMA`]).
+    Romm,
 }
 
 impl Transfer {
@@ -67,6 +97,14 @@ impl Transfer {
                 }
             }
             Transfer::Linear => v,
+            Transfer::AdobeRgbGamma => v.max(0.0).powf(ADOBE_RGB_GAMMA),
+            Transfer::Romm => {
+                if v < ROMM_TOE * ROMM_TOE_SLOPE {
+                    v / ROMM_TOE_SLOPE
+                } else {
+                    v.powf(ROMM_GAMMA)
+                }
+            }
         }
     }
 
@@ -88,6 +126,14 @@ impl Transfer {
                 }
             }
             Transfer::Linear => l,
+            Transfer::AdobeRgbGamma => l.max(0.0).powf(1.0 / ADOBE_RGB_GAMMA),
+            Transfer::Romm => {
+                if l < ROMM_TOE {
+                    ROMM_TOE_SLOPE * l
+                } else {
+                    l.powf(1.0 / ROMM_GAMMA)
+                }
+            }
         }
     }
 
@@ -105,6 +151,9 @@ impl Transfer {
             ],
             // A function-3 curve with c = a = 1, b = 0 and g = 1 is the identity.
             Transfer::Linear => [1.0, 1.0, 0.0, 1.0, 0.0],
+            // A pure power: the linear segment is never taken (d = 0).
+            Transfer::AdobeRgbGamma => [ADOBE_RGB_GAMMA, 1.0, 0.0, 1.0, 0.0],
+            Transfer::Romm => [ROMM_GAMMA, 1.0, 0.0, 1.0 / ROMM_TOE_SLOPE, ROMM_TOE * ROMM_TOE_SLOPE],
         }
     }
 }
@@ -124,8 +173,11 @@ pub fn rgb_space(color_space: ColorSpace) -> RgbSpace {
         ColorSpace::LinearSrgb => (SRGB_PRIMARIES_XY, Transfer::Linear),
         ColorSpace::DisplayP3 => (P3_PRIMARIES_XY, Transfer::Srgb),
         ColorSpace::Rec2020 => (REC2020_PRIMARIES_XY, Transfer::Bt709),
+        ColorSpace::AdobeRgbCompatible => (ADOBE_RGB_PRIMARIES_XY, Transfer::AdobeRgbGamma),
+        ColorSpace::Romm => (ROMM_PRIMARIES_XY, Transfer::Romm),
     };
-    RgbSpace { primaries, white: D65_XY, transfer }
+    let white = if color_space == ColorSpace::Romm { D50_XY } else { D65_XY };
+    RgbSpace { primaries, white, transfer }
 }
 
 pub fn xy_to_xyz(x: f64, y: f64) -> [f64; 3] {
@@ -230,7 +282,7 @@ mod tests {
 
     #[test]
     fn transfers_invert() {
-        for t in [Transfer::Srgb, Transfer::Bt709, Transfer::Linear] {
+        for t in [Transfer::Srgb, Transfer::Bt709, Transfer::Linear, Transfer::AdobeRgbGamma, Transfer::Romm] {
             for i in 0..=1000 {
                 let v = i as f64 / 1000.0;
                 assert!((t.from_linear(t.to_linear(v)) - v).abs() < 1e-12, "{t:?} at {v}");
@@ -241,12 +293,45 @@ mod tests {
     /// The parametric form reproduces each curve.
     #[test]
     fn parametric_curves_match_the_transfers() {
-        for t in [Transfer::Srgb, Transfer::Bt709, Transfer::Linear] {
+        for t in [Transfer::Srgb, Transfer::Bt709, Transfer::Linear, Transfer::AdobeRgbGamma, Transfer::Romm] {
             let [g, a, b, c, d] = t.icc_parametric();
             for i in 0..=1000 {
                 let v = i as f64 / 1000.0;
                 let y = if v >= d { (a * v + b).powf(g) } else { c * v };
                 assert!((y - t.to_linear(v)).abs() < 1e-9, "{t:?} at {v}: {y}");
+            }
+        }
+    }
+
+    /// ROMM's segments meet exactly: 16 · 2⁻⁹ = (2⁻⁹)^(1 / 1.8) = 2⁻⁵.
+    #[test]
+    fn romm_is_continuous() {
+        let lin = ROMM_TOE_SLOPE * ROMM_TOE;
+        assert_eq!(lin, 1.0 / 32.0);
+        assert!((ROMM_TOE.powf(1.0 / ROMM_GAMMA) - lin).abs() < 1e-15);
+        assert!((Transfer::Romm.from_linear(0.18) - 0.18f64.powf(1.0 / 1.8)).abs() < 1e-15);
+    }
+
+    /// The well-known Adobe RGB (1998) matrices: linear RGB to XYZ (D65), as
+    /// its specification gives them to four places, and ROMM RGB to XYZ
+    /// (D50) as ISO 22028-2 gives it.
+    #[test]
+    fn the_print_spaces_have_their_published_matrices() {
+        let a = rgb_space(ColorSpace::AdobeRgbCompatible);
+        let m = rgb_to_xyz_matrix(&a.primaries, &xy_to_xyz(a.white.0, a.white.1));
+        let want = [[0.5767, 0.1856, 0.1882], [0.2974, 0.6273, 0.0753], [0.0270, 0.0707, 0.9911]];
+        for (r, row) in m.iter().enumerate() {
+            for (c, v) in row.iter().enumerate() {
+                assert!((v - want[r][c]).abs() < 3e-4, "Adobe RGB [{r}][{c}] = {v}");
+            }
+        }
+        let p = rgb_space(ColorSpace::Romm);
+        assert_eq!(p.white, D50_XY);
+        let m = rgb_to_xyz_matrix(&p.primaries, &xy_to_xyz(p.white.0, p.white.1));
+        let want = [[0.7977, 0.1352, 0.0313], [0.2880, 0.7119, 0.0001], [0.0, 0.0, 0.8249]];
+        for (r, row) in m.iter().enumerate() {
+            for (c, v) in row.iter().enumerate() {
+                assert!((v - want[r][c]).abs() < 2e-4, "ROMM [{r}][{c}] = {v}");
             }
         }
     }

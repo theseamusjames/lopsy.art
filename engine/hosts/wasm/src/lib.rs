@@ -377,16 +377,12 @@ pub fn get_composite_size(engine: &Engine) -> Vec<u32> {
 }
 
 /// Build an ICC profile for the given color space (0 = sRGB, 1 = Display
-/// P3, 2 = Rec. 2020; anything else sRGB).
+/// P3, 2 = Rec. 2020, 3 = Adobe RGB (1998) compatible, 4 = ROMM RGB;
+/// anything else sRGB).
 /// Used by the JS export path to tag files when the browser encoder did not.
 #[wasm_bindgen(js_name = "buildIccProfile")]
 pub fn build_icc_profile(color_space: u8) -> Vec<u8> {
-    let cs = match color_space {
-        1 => lopsy_core::color::ColorSpace::DisplayP3,
-        2 => lopsy_core::color::ColorSpace::Rec2020,
-        _ => lopsy_core::color::ColorSpace::Srgb,
-    };
-    lopsy_core::export::build_icc_profile(cs)
+    lopsy_core::export::build_icc_profile(lopsy_engine::commands::export::export_file_space(color_space))
 }
 
 /// Convert an RGBA8 pixel buffer from one colour space to another (0 =

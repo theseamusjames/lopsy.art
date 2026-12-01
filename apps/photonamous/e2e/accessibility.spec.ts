@@ -150,6 +150,13 @@ test('every view, as a user reaches it', async ({ page }) => {
     await page.getByRole('combobox', { name: 'Size' }).selectOption('long');
     await expect(page.getByText('HDR files are never enlarged: a photo smaller than this stays as it is.')).toBeVisible({ timeout: 15_000 });
   });
+  // A print space, with the line under Colours that says what it is for.
+  await step(page, 'export dialog, Adobe RGB (1998) compatible', async () => {
+    await exportTab(page, 'File');
+    await page.getByRole('radio', { name: /^JPEG/ }).check();
+    await page.getByRole('combobox', { name: 'Colours' }).selectOption('adobe-rgb');
+    await expect(page.getByText(/^Tagged with an Adobe RGB \(1998\) compatible profile/)).toBeVisible({ timeout: 15_000 });
+  });
   // The other tabs. Size, with a fixed size: the shapes, the numbers with their units, the colour as picker, text and buttons.
   await step(page, 'export dialog, a fixed size', async () => {
     await exportTab(page, 'File');

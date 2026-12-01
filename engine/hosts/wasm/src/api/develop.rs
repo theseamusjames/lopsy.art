@@ -541,11 +541,23 @@ pub fn set_clipping_warning(engine: &mut Engine, shadows: bool, highlights: bool
 }
 
 /// Mark in grey, on screen only, the colours a file in `colorSpace` cannot
-/// hold (0 sRGB, 1 Display P3, the exports' codes); negative for off, and
-/// Rec. 2020 (2) or an unknown code is off. Needs the working space.
+/// hold (0 sRGB, 1 Display P3, 3 Adobe RGB (1998) compatible, the exports'
+/// codes); negative for off, and Rec. 2020 (2), ROMM RGB (4) or an unknown
+/// code is off. Needs the working space.
 #[wasm_bindgen(js_name = "setGamutWarning")]
 pub fn set_gamut_warning(engine: &mut Engine, color_space: i32) {
     lopsy_engine::commands::develop::set_gamut_warning(&mut engine.inner, lopsy_engine::commands::develop::gamut_warning_proof(color_space))
+}
+
+/// While an export is drawn on the canvas and copied out: render the
+/// frame's output step for the file space `colorSpace` (the exports' codes;
+/// 3 is Adobe RGB (1998) compatible) instead of the screen's, the canvas
+/// tagged sRGB so that its numbers reach the file unconverted. Negative or
+/// an unknown code gives the screen its own space back. Needs the working
+/// space.
+#[wasm_bindgen(js_name = "setCanvasFileOutput")]
+pub fn set_canvas_file_output(engine: &mut Engine, color_space: i32) {
+    lopsy_engine::commands::develop::set_canvas_file_output(&mut engine.inner, lopsy_engine::commands::develop::gamut_warning_proof(color_space))
 }
 
 readback_export! {

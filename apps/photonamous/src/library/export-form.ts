@@ -1,6 +1,7 @@
 /** What the Export dialog offers and says about photos-core's ExportSettings. Pure. */
 
 import {
+  COLOR_SPACE_NAMES,
   canEnlarge,
   colorSpacesFor,
   exportKeepsLocation,
@@ -20,9 +21,10 @@ import { editableLimit, heldSize } from '../engine/full-size';
 
 /**
  * The colour spaces the dialog offers for a format: sRGB and Display P3
- * always, Rec. 2020 too for a 16-bit file (TIFF, 16-bit PNG), which the
- * engine renders straight into that space and tags (`exportPng16`,
- * `exportTiff16`).
+ * always, Adobe RGB (1998) compatible for JPEG, PNG and TIFF, and Rec.
+ * 2020 and ProPhoto too for a 16-bit file (TIFF, 16-bit PNG). The engine
+ * renders straight into each and tags the file (`exportPng16`,
+ * `exportTiff16`, `buildIccProfile`).
  */
 export function offeredColorSpaces(format: ExportFormat, pngDepth: 8 | 16 = 16, isOriginalSize = true): ExportColorSpace[] {
   // A PNG at any size but the original is written in 8 bits whatever its depth says, and Rec. 2020 is for 16.
@@ -39,7 +41,23 @@ export const COLOR_SPACE_WORDS: Readonly<Record<ExportColorSpace, string>> = {
   srgb: 'sRGB — for screens and the web',
   'display-p3': 'Display P3 — wider colour, for recent screens',
   rec2020: 'Rec. 2020 — widest, for 16-bit files',
+  'adobe-rgb': 'Adobe RGB (1998) compatible — for print',
+  prophoto: 'ProPhoto (ROMM RGB) — widest, for print and editing in 16 bits',
 };
+
+/**
+ * What the dialog says under Colours, or null when there is nothing to
+ * add: for an 8-bit file, why the widest spaces are not offered; for a
+ * WebP, why Adobe RGB is not; for a print space, what the file is for.
+ */
+export function colorSpaceNote(format: ExportFormat, space: ExportColorSpace, offered: readonly ExportColorSpace[]): string | null {
+  if (isHdrFormat(format)) return null;
+  if (space === 'adobe-rgb') return 'Tagged with an Adobe RGB (1998) compatible profile: for print labs and programs that manage colour. On the web it shows correctly only in browsers that read the profile.';
+  if (space === 'prophoto') return 'Tagged with a ROMM RGB (ProPhoto) profile: for print and further editing. Programs that ignore the profile show it dull.';
+  if (offered.includes('prophoto')) return null;
+  const webp = format === 'webp' ? ' Adobe RGB (1998) compatible is for print, so JPEG, PNG and TIFF.' : '';
+  return `ProPhoto and Rec. 2020 are for 16-bit files (TIFF, or a 16-bit PNG at the original size): their colours are so far apart that 8 bits show bands in smooth skies and skin.${webp}`;
+}
 
 /** Whether the exported files will say where the photos were taken. The engine's TIFF carries no EXIF, so never for TIFF. */
 export function locationKept(settings: ExportSettings): boolean {
@@ -219,16 +237,23 @@ export function watermarkChoicesKey(w: ExportWatermark | undefined): string | nu
   return key === JSON.stringify(values(DEFAULT_WATERMARK)) ? null : key;
 }
 
-/** The colour space the preview's gamut warning marks colours outside of for these settings; null when there is none to mark (Rec. 2020). */
-export function gamutWarningTarget(settings: Pick<ExportSettings, 'format' | 'colorSpace'>): 'srgb' | 'display-p3' | null {
+/** A colour space the preview's gamut warning can mark colours outside of. */
+export type GamutWarningSpace = 'srgb' | 'display-p3' | 'adobe-rgb';
+
+/**
+ * The colour space the preview's gamut warning marks colours outside of for
+ * these settings; null when there is none to mark: Rec. 2020 is the
+ * editor's own, and ProPhoto holds all of it.
+ */
+export function gamutWarningTarget(settings: Pick<ExportSettings, 'format' | 'colorSpace'>): GamutWarningSpace | null {
   if (settings.format === 'hdr-png') return null;
   // An HDR JPEG's picture is always sRGB.
   if (settings.format === 'hdr-jpeg') return 'srgb';
   const space = settings.colorSpace ?? 'srgb';
-  return space === 'rec2020' ? null : space;
+  return space === 'rec2020' || space === 'prophoto' ? null : space;
 }
 
-const GAMUT_WORDS: Readonly<Record<ExportColorSpace, string>> = { srgb: 'sRGB', 'display-p3': 'Display P3', rec2020: 'Rec. 2020' };
+const GAMUT_WORDS: Readonly<Record<ExportColorSpace, string>> = COLOR_SPACE_NAMES;
 
 /** The gamut warning toggle's name: "Show colours outside sRGB", following the Colours chosen. */
 export function gamutWarningLabel(settings: Pick<ExportSettings, 'format' | 'colorSpace'>): string {
@@ -239,12 +264,15 @@ export function gamutWarningLabel(settings: Pick<ExportSettings, 'format' | 'col
 
 /**
  * Why the gamut warning cannot be shown, or null when it can: a Rec. 2020
- * file (an HDR PNG included) holds every colour the editor works in, and
- * the 8-bit fallback (no working space, `hdrUnavailableReason`) renders in
- * sRGB already.
+ * or ProPhoto file (an HDR PNG included) holds every colour the editor
+ * works in, and the 8-bit fallback (no working space,
+ * `hdrUnavailableReason`) renders in sRGB already.
  */
 export function gamutWarningUnavailable(settings: Pick<ExportSettings, 'format' | 'colorSpace'>, isEightBit: boolean): string | null {
-  if (gamutWarningTarget(settings) === null) return 'Rec. 2020 holds every colour the editor works in.';
+  if (gamutWarningTarget(settings) === null) {
+    const space = settings.format === 'hdr-png' ? 'rec2020' : (settings.colorSpace ?? 'srgb');
+    return `${GAMUT_WORDS[space]} holds every colour the editor works in.`;
+  }
   if (isEightBit) return 'Not available: this GPU cannot render in floating point, so the picture holds only sRGB colours.';
   return null;
 }
@@ -263,7 +291,7 @@ export function previewLongEdge(view: 'fit' | 'actual', stageLongEdge: number | 
 }
 
 /** What a screen reader hears after a drawing with the gamut warning on (the grey itself is colour alone). */
-export function gamutWarningWords(target: 'srgb' | 'display-p3'): string {
+export function gamutWarningWords(target: GamutWarningSpace): string {
   return `Colours outside ${GAMUT_WORDS[target]} are shown in grey.`;
 }
 

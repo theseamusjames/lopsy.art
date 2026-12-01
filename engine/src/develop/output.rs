@@ -19,6 +19,7 @@ pub fn params(s: &OutputSettings) -> OutputParams {
         Transfer::Gamma(g) => (1, g),
         Transfer::Bt709 => (2, 1.0),
         Transfer::Linear => (3, 1.0),
+        Transfer::Romm => (4, 1.0),
     };
     OutputParams {
         to_target: mat3(conversion(Gamut::Rec2020, s.target.gamut())),
@@ -125,15 +126,20 @@ pub fn live_settings(engine: &EngineInner) -> OutputSettings {
 /// [`live_settings`] for a surface that is HDR (`surface_is_hdr`) or not,
 /// so the choice can be tested on an engine with no canvas.
 pub fn live_settings_on(engine: &EngineInner, surface_is_hdr: bool) -> OutputSettings {
-    if engine.develop_hdr.on && surface_is_hdr {
+    if engine.develop_hdr.on && surface_is_hdr && engine.canvas_file_output.is_none() {
         hdr_settings_for(engine, OutputTarget::hdr_screen(engine.screen_is_display_p3), engine.develop_hdr.peak)
     } else {
         settings_for(engine, screen_target(engine), false, true)
     }
 }
 
-/// The canvas's space: Display P3 when the host said the screen is.
+/// The canvas's space: the file's while an export is drawn on it in a
+/// space no canvas holds (`set_canvas_file_output`), else Display P3 when
+/// the host said the screen is.
 pub fn screen_target(engine: &EngineInner) -> OutputTarget {
+    if let Some(file) = engine.canvas_file_output {
+        return file;
+    }
     if engine.screen_is_display_p3 {
         OutputTarget::DisplayP3
     } else {

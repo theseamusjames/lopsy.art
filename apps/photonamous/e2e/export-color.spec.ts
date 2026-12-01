@@ -112,16 +112,24 @@ test.beforeEach(async ({ page }) => {
   await page.locator('[role="gridcell"][title="red.jpg"]').click();
 });
 
-test('Rec. 2020 is offered for 16-bit files only', async ({ page }) => {
+test('Rec. 2020 and ProPhoto are offered for 16-bit files only', async ({ page }) => {
   await page.getByRole('button', { name: /^Export 1/ }).click();
   const colours = page.getByRole('combobox', { name: 'Colours' });
   await page.getByRole('radio', { name: /^JPEG/ }).check();
-  await expect(colours.locator('option')).toHaveText([/^sRGB/, /^Display P3/]);
+  await expect(colours.locator('option')).toHaveText([/^sRGB/, /^Display P3/, /^Adobe RGB \(1998\) compatible/]);
   await page.getByRole('radio', { name: /^PNG/ }).check();
   await page.getByRole('radio', { name: '16-bit', exact: true }).check();
-  await expect(colours.locator('option')).toHaveText([/^sRGB/, /^Display P3/, /^Rec\. 2020/]);
+  await expect(colours.locator('option')).toHaveText([/^sRGB/, /^Display P3/, /^Adobe RGB/, /^Rec\. 2020/, /^ProPhoto/]);
   await page.getByRole('radio', { name: /^8-bit/ }).check();
-  await expect(colours.locator('option')).toHaveText([/^sRGB/, /^Display P3/]);
+  await expect(colours.locator('option')).toHaveText([/^sRGB/, /^Display P3/, /^Adobe RGB/]);
+  // The note under Colours says why, and what a print space is for.
+  await expect(page.getByText(/^ProPhoto and Rec\. 2020 are for 16-bit files/)).toBeVisible();
+  await colours.selectOption('adobe-rgb');
+  await expect(page.getByText(/^Tagged with an Adobe RGB \(1998\) compatible profile/)).toBeVisible();
+  await expect(colours).toHaveAccessibleDescription(/^Tagged with an Adobe RGB/);
+  await page.getByRole('radio', { name: /^TIFF/ }).check();
+  await colours.selectOption('prophoto');
+  await expect(page.getByText(/^Tagged with a ROMM RGB \(ProPhoto\) profile/)).toBeVisible();
 });
 
 test('a Rec. 2020 16-bit PNG is tagged and holds Rec. 2020 numbers', async ({ page }) => {
