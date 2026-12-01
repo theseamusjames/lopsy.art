@@ -53,6 +53,7 @@ pub mod frame;
 pub mod output_sharpen;
 pub mod watermark;
 pub mod lens;
+pub mod perspective_lines;
 pub mod working_space;
 pub mod tone;
 pub mod film_look;

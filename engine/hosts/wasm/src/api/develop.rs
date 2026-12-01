@@ -319,6 +319,21 @@ readback_export! {
     }
 }
 
+readback_export! {
+    /// Automatic perspective's lines: layer `layerId` (the photo's layer as
+    /// it is now) read at 1024 pixels on its long edge, its straight edges
+    /// found and each family's vanishing point fitted
+    /// (`lopsy_core::perspective_lines::detect`): a `Float32Array` of 31,
+    /// the number of segments, then the upright and the level family, 15
+    /// each, in the layer's centred, normalized coordinates. `linear` for a
+    /// layer that holds linear values. Draws no frame and changes nothing.
+    /// Wrap with `'any-time'`.
+    #[wasm_bindgen(js_name = "detectPerspectiveLines")]
+    pub fn detect_perspective_lines(engine, layer_id: &str, linear: bool) -> Result<Vec<f32>> {
+        read(lopsy_engine::commands::develop::detect_perspective_lines(engine, layer_id, linear))
+    }
+}
+
 /// Auto tone from scene statistics (`readSceneStatistics`) and the current
 /// `{exposure, contrast, highlights, shadows, whites, blacks}` as JSON, the
 /// recipe's units; returns the new values as the same JSON

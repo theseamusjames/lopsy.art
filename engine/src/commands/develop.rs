@@ -1121,6 +1121,59 @@ pub fn read_scene_neutral(engine: &mut EngineInner) -> Read<Vec<f32>> {
     read
 }
 
+/// Automatic perspective's lines (`lopsy_core::perspective_lines`): layer
+/// `layer_id` as it is now (the photo's layer, framed, maybe already turned
+/// and corrected; pixels not wholly opaque are left out) box-downscaled to
+/// `DETECT_EDGE` on its long edge, its straight edges found, sorted into
+/// the upright and level families and each family's vanishing point
+/// fitted, packed as `perspective_lines::detect` says, in centred,
+/// normalized coordinates of the layer. `linear` for a layer that holds
+/// linear values (a RAW photo's camera RGB). Read as floats where the pool
+/// has them, else at 8 bits. Changes nothing; draws no frame.
+pub fn detect_perspective_lines(engine: &mut EngineInner, layer_id: &str, linear: bool) -> Read<Vec<f32>> {
+    use crate::gpu::pass::{ReadFormat, Target};
+    use crate::gpu::params::core::ThumbnailBoxParams;
+    use lopsy_core::perspective_lines::{detect, DETECT_EDGE};
+    let Some(&source) = engine.layer_textures.get(layer_id) else {
+        return Read::failed(format!("No layer {layer_id}"));
+    };
+    let Some((w, h)) = engine.texture_pool.get_size(source) else {
+        return Read::failed(format!("Layer {layer_id} has no texture"));
+    };
+    if w == 0 || h == 0 {
+        return Read::failed(format!("Layer {layer_id} is empty"));
+    }
+    let (tw, th) = thumbnail_gpu::thumbnail_size(w, h, DETECT_EDGE);
+    let params = ThumbnailBoxParams { dst_size: [tw as f32, th as f32], channel: thumbnail_gpu::COLOUR, region: lopsy_core::tile::NO_REGION };
+    let (width, height) = (tw as usize, th as usize);
+    if !engine.texture_pool.use_float() {
+        return engine
+            .pass(&engine.shaders.thumbnail_box, params)
+            .texture("u_tex", source)
+            .read_back(ReadFormat::Rgba8, tw, th)
+            .map(move |bytes| {
+                let pixels: Vec<f32> = bytes.iter().map(|&b| b as f32 / 255.0).collect();
+                detect(&pixels, width, height, linear)
+            });
+    }
+    let texture = match engine.texture_pool.acquire(tw, th) {
+        Ok(t) => t,
+        Err(e) => return Read::failed(e),
+    };
+    let is_drawn = engine
+        .pass(&engine.shaders.thumbnail_box, params)
+        .texture("u_tex", source)
+        .draw(Target::Texture(texture));
+    engine.gpu().unbind_textures(1);
+    if !is_drawn {
+        engine.texture_pool.release(texture);
+        return Read::failed("The layer could not be read");
+    }
+    let read = engine.gpu().read_rgba_f32(texture, 0, 0, tw, th).map(move |pixels| detect(&pixels, width, height, linear));
+    engine.texture_pool.release(texture);
+    read
+}
+
 /// Area `index`'s curves with the working space, in `set_develop_curves`'
 /// layout, and as it does: values that are not curves leave the area's
 /// curves as they were, a failed upload turns them off.
