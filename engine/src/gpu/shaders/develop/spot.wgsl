@@ -10,7 +10,7 @@ struct Params {
     // The shape's centre line: (x, y) pairs, two points a vec4; one point is a circle's centre.
     u_points: array<vec4<f32>, 32>,
     // The heal's boundary samples, at pixel centres: (x, y) pairs, two a vec4.
-    u_samples: array<vec4<f32>, 32>,
+    u_samples: array<vec4<f32>, 64>,
     u_count: i32,
     u_sampleCount: i32,
     // 1 heal, 0 clone.
@@ -19,6 +19,8 @@ struct Params {
     // Where the soft edge starts (lopsy_core::spots::Spot::inner_edge).
     u_inner: f32,
     u_opacity: f32,
+    // A brushed shape's window (lopsy_core::spots::Spot::window): samples fade to 0 that far away; 0 for none.
+    u_window: f32,
     // The source's offset, whole pixels.
     u_offset: vec2<f32>,
     // Where the document lies in a larger picture (include/region.wgsl).
@@ -94,18 +96,28 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         var samples = params.u_samples;
         var num = vec3<f32>(0.0);
         var den = 0.0;
-        for (var k = 0; k < 64; k++) {
+        for (var k = 0; k < 128; k++) {
             if (k >= params.u_sampleCount) {
                 break;
             }
             let b = pairAt(samples[k / 2], k);
             let dx = p.x - b.x;
             let dy = p.y - b.y;
-            let w = 1.0 / (dx * dx + dy * dy + 0.25);
+            let d2 = dx * dx + dy * dy;
+            var w = 1.0 / (d2 + 0.25);
+            if (params.u_window > 0.0) {
+                let fade = max(1.0 - sqrt(d2) / params.u_window, 0.0);
+                w = w * fade * fade;
+                if (w <= 0.0) {
+                    continue;
+                }
+            }
             num += w * (readAt(b).rgb - readAt(b + o).rgb);
             den += w;
         }
-        value += num / den;
+        if (den > 0.0) {
+            value += num / den;
+        }
     }
     return vec4<f32>(value, alpha);
 }

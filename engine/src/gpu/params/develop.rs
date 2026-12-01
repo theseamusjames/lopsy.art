@@ -192,13 +192,14 @@ uniforms! {
     /// `develop/spot.wgsl`
     pub struct SpotParams {
         pub points: Vec4Array<32>,
-        pub samples: Vec4Array<32>,
+        pub samples: Vec4Array<64>,
         pub count: i32,
         pub sample_count: i32,
         pub heal: i32,
         pub radius: f32,
         pub inner: f32,
         pub opacity: f32,
+        pub window: f32,
         pub offset: [f32; 2],
         pub region: [f32; 4],
         pub sizes: [f32; 4],

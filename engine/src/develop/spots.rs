@@ -67,6 +67,7 @@ pub fn params(spot: &Spot, whole: (u32, u32), region: [f32; 4], doc: (u32, u32))
         radius: spot.radius,
         inner: spot.inner_edge(),
         opacity: spot.opacity,
+        window: spot.window(),
         offset: [spot.offset[0] as f32, spot.offset[1] as f32],
         region,
         sizes: [whole.0 as f32, whole.1 as f32, doc.0 as f32, doc.1 as f32],
