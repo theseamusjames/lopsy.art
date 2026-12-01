@@ -4,6 +4,7 @@
  * the progress UI can be seen working. Use `?backend=fake&seed=N`.
  */
 
+import { addPrintProfile, readPrintProfile, removePrintProfile, type NewPrintProfile, type PrintProfile } from '@lopsy/photos-core/library/print-profiles';
 import type { Asset, AssetId, LibrarySession, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { KeepOriginals, OriginalsDownload } from '@lopsy/photos-core/cache/keep-originals';
 import type { PreviewRefresher } from '../preview-refresh';
@@ -363,6 +364,18 @@ export class FakeBackend implements PhotosBackend {
         height: old?.height ?? (size === 'thumb' ? 341 : 1365),
       });
     }
+  }
+
+  addPrintProfile(session: LibrarySession, profile: NewPrintProfile): Promise<PrintProfile> {
+    return addPrintProfile(session, profile);
+  }
+
+  readPrintProfile(session: LibrarySession, profile: PrintProfile): Promise<Blob> {
+    return readPrintProfile(session.adapter, profile);
+  }
+
+  removePrintProfile(session: LibrarySession, profile: PrintProfile): Promise<void> {
+    return removePrintProfile(session, profile);
   }
 
   async trashAssets(session: LibrarySession, assetIds: readonly AssetId[]): Promise<void> {

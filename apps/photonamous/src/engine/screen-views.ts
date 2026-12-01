@@ -1,6 +1,7 @@
 /**
- * The screen-only views (the clipping warning, the sharpening mask view and
- * the selected mask's red overlay) and the reads that must not see them.
+ * The screen-only views (the clipping warning, the sharpening mask view, the
+ * print preview and the selected mask's red overlay) and the reads that
+ * must not see them.
  *
  * A read that draws or counts the frame (an export, a preview, a histogram
  * on the 8-bit fallback) holds the views off for as long as it is out.
@@ -14,19 +15,23 @@ export interface ScreenViewState {
   readonly shadows: boolean;
   readonly highlights: boolean;
   readonly detailMask: boolean;
+  /** The print preview: off, on, or on with its gamut warning. */
+  readonly print: PrintView;
 }
 
+export type PrintView = 'off' | 'on' | 'warn';
+
 export interface ScreenViewOutput {
-  /** Sends the clipping warning and the sharpening mask view to the engine. */
+  /** Sends the clipping warning, the sharpening mask view and the print preview to the engine. */
   send(views: ScreenViewState): void;
   /** The views were just held off or let go: the overlay follows `isHeld()`. */
   holdChanged(): void;
 }
 
-const ALL_OFF: ScreenViewState = { shadows: false, highlights: false, detailMask: false };
+const ALL_OFF: ScreenViewState = { shadows: false, highlights: false, detailMask: false, print: 'off' };
 
 function same(a: ScreenViewState, b: ScreenViewState): boolean {
-  return a.shadows === b.shadows && a.highlights === b.highlights && a.detailMask === b.detailMask;
+  return a.shadows === b.shadows && a.highlights === b.highlights && a.detailMask === b.detailMask && a.print === b.print;
 }
 
 export class ScreenViews {
