@@ -176,7 +176,8 @@ import { fallBackToWebgl, markWgpuFailed, type Renderer } from './renderer-choic
 import { sceneAutoWhiteBalance } from './scene-white-balance';
 import { currentStatus, noteEngineStarted, noteScreenHdr, onStatusChange } from './engine-status';
 import type { DisplayInfo } from '@lopsy/engine-wasm/display';
-import { jpegHasIccProfile, pngHasColorChunk, withJpegIccProfile, withPngColorTag } from '@lopsy/image-metadata';
+import { withJpegIccProfile, withPngColorTag } from '@lopsy/image-metadata';
+import { withoutJpegIccProfile, withoutPngColorChunks } from '@lopsy/photos-core/export/color-tag';
 import { insertJpegExif } from '@lopsy/photos-core/export/exif-writer';
 import { withWebpIccProfile } from '@lopsy/photos-core/export/webp';
 import { WEBP_CANNOT_WRITE } from './webp-support';
@@ -802,18 +803,16 @@ function encodedAs(blob: Blob, mime: string): Blob {
  */
 async function tagColor(blob: Blob, code: number): Promise<Blob> {
   if (blob.type !== PNG_MIME && blob.type !== JPEG_MIME && blob.type !== WEBP_MIME) return blob;
-  const data = new Uint8Array(await blob.arrayBuffer());
+  const encoded = new Uint8Array(await blob.arrayBuffer());
+  // An Adobe RGB file was drawn on an sRGB canvas: a tag the browser wrote itself (Chromium tags every JPEG) says sRGB, and is taken out.
+  const data = code !== ADOBE_RGB ? encoded : blob.type === PNG_MIME ? withoutPngColorChunks(encoded) : blob.type === JPEG_MIME ? withoutJpegIccProfile(encoded) : encoded;
   const icc = { name: PROFILE_NAMES[code] ?? 'sRGB', data: buildIccProfile(code) };
-  // An Adobe RGB file was drawn on an sRGB canvas: a tag the browser wrote itself would say sRGB, and is never kept.
-  if (code === ADOBE_RGB && (blob.type === PNG_MIME ? pngHasColorChunk(data) : jpegHasIccProfile(data))) {
-    throw new Error('This browser tags the files it encodes, so they cannot be tagged Adobe RGB (1998) compatible here. Choose TIFF or a 16-bit PNG.');
-  }
   if (blob.type === WEBP_MIME) {
     const webp = withWebpIccProfile(data, icc.data);
     return webp === data ? blob : new Blob([webp as BlobPart], { type: WEBP_MIME });
   }
   const tagged = blob.type === PNG_MIME ? withPngColorTag(data, code === SRGB ? undefined : icc) : withJpegIccProfile(data, icc);
-  return tagged === data ? blob : new Blob([tagged as BlobPart], { type: blob.type });
+  return tagged === encoded ? blob : new Blob([tagged as BlobPart], { type: blob.type });
 }
 /**
  * The gain map's grey PNG (from the engine) as a JPEG, encoded by the
