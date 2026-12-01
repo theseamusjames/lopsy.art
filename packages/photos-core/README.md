@@ -44,6 +44,9 @@ Photonamous/                 role library
       <first>-<last>.jsonl.gz segment: 12-digit seqs, gzipped JSON lines, one op envelope each
     snapshots/<hlc>-<device>.json.gz   snapshot
     previews/                 previews (thumb 512, screen 2048)
+    print profiles/           print-profiles: ICC files added for the print preview, each role print-profile
+                              (made when the first is added; the records are synced settings `printProfile.<id>`,
+                              `library/print-profiles.ts`)
     devices/<deviceId>.json   device: { deviceId, name, appVersion, lastSeenAt }
     Camera profiles/          camera-profiles, made when the first is added
       <name>.dcp              camera-profile: a DNG camera profile the user added, as given; lp.profile, lp.camera, lp.name

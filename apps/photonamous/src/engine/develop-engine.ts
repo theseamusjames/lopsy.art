@@ -140,6 +140,9 @@ import initWasm, {
   clearExportFrame,
   setGamutWarning,
   setCanvasFileOutput,
+  setPrintPreview as engineSetPrintPreview,
+  showPrintPreview,
+  clearPrintPreview,
   type Engine,
 } from '@lopsy/engine-pkg/lopsy_wasm';
 import {
@@ -202,7 +205,8 @@ import { DETECTION_LEN, layerToFramed, readDetection, type Detection } from './p
 import { defringeValues, detailKey, detailValues, localContrastValues } from './detail-controls';
 import { finishKey, finishValues, grainScale } from './finish-controls';
 import { renderCounts, type RenderKind } from './render-counts';
-import { ScreenViews } from './screen-views';
+import { ScreenViews, type PrintView } from './screen-views';
+import { PRINT_INTENT_CODES, type PrintIntent } from './print-intent';
 import { UpgradeSlot } from './upgrade-slot';
 import { GpuWork, workSignalFor } from './gpu-work';
 import { FullSizeLoads, type FullSizeNote } from './full-size';
@@ -630,6 +634,15 @@ export interface DevelopEngine {
   setGrainSeed(seed: number): void;
   /** Shows what Sharpen affects instead of the photo, on the live frame (Alt while dragging a Sharpen slider). */
   setDetailMaskView(on: boolean): void;
+  /**
+   * Bakes the print preview of an ICC profile (print-preview.ts): the
+   * printer's intent and whether the paper's white and the ink's black
+   * show. Throws the engine's sentence for a profile it cannot read, and
+   * keeps the last one then. Null forgets it.
+   */
+  setPrintProfile(profile: { readonly bytes: Uint8Array; readonly intent: PrintIntent; readonly paperWhite: boolean } | null): void;
+  /** Shows the print preview on the live frame only ('warn': with its gamut warning); exports and previews never show it. */
+  setPrintView(view: PrintView): void;
   /**
    * The white balance (recipe units: absolute for RAW, relative for other
    * photos) that makes the patch of `radius` document pixels around (x, y)
@@ -1234,10 +1247,11 @@ class PhotoEngine implements DevelopEngine {
   private overlayAreaId: string | null = null;
   /** The clipping warning and the sharpening mask view, held off while any read that draws the frame is out. */
   private readonly views = new ScreenViews({
-    send: ({ shadows, highlights, detailMask }) => {
+    send: ({ shadows, highlights, detailMask, print }) => {
       if (this.isDisposed) return;
       engineSetClippingWarning(this.engine, shadows, highlights);
       setImageDetailMaskView(this.engine, detailMask);
+      showPrintPreview(this.engine, print !== 'off', print === 'warn');
       this.invalidate();
     },
     holdChanged: () => {
@@ -2622,6 +2636,21 @@ class PhotoEngine implements DevelopEngine {
 
   setDetailMaskView(on: boolean): void {
     this.views.set({ detailMask: on });
+  }
+
+  setPrintProfile(profile: { readonly bytes: Uint8Array; readonly intent: PrintIntent; readonly paperWhite: boolean } | null): void {
+    if (this.isDisposed) return;
+    if (profile === null) {
+      clearPrintPreview(this.engine);
+    } else {
+      // The paper white shows the ink's black too: a paper's white beside the screen's black would be no print.
+      engineSetPrintPreview(this.engine, profile.bytes, PRINT_INTENT_CODES[profile.intent], profile.paperWhite, profile.paperWhite);
+    }
+    this.invalidate();
+  }
+
+  setPrintView(view: PrintView): void {
+    this.views.set({ print: view });
   }
 
   /**

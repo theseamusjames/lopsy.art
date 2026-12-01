@@ -367,6 +367,9 @@ pub struct EngineInner {
     /// The proof space of the gamut warning, live frame only: sRGB or
     /// Display P3, independent of the screen's; `None` for off.
     pub gamut_warning: Option<lopsy_core::output::OutputTarget>,
+    /// The print preview (`setPrintPreview`), live frame only: a table
+    /// baked from a printer's profile, kept while the view is off.
+    pub print_preview: Option<crate::develop::print_preview::PrintPreview>,
     /// Show the sharpening edge mask in place of the live frame.
     pub detail_mask_view: bool,
     /// Shaped vignette and grain (`lopsy_core::finish`), last in the develop
@@ -518,6 +521,7 @@ impl EngineInner {
             area_overlay: -1,
             clipping_warning: (false, false),
             gamut_warning: None,
+            print_preview: None,
             detail_mask_view: false,
             finish: None,
             mask_edit_layer_id: None,

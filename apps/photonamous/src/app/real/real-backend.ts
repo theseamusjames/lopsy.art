@@ -70,6 +70,7 @@ import { ensureReadWrite, loadFolderHandle, pickFolder, saveFolderHandle } from 
 import { CANCELLED, filesToDownload, fromCoreProgress, toExportDestination, toExportSelection, toExportSettings } from './export-mapping';
 import { getPreviewSource, setPreviewSource } from './preview-source';
 import { storeEditPreviews } from './edit-previews';
+import { addPrintProfile, readPrintProfile, removePrintProfile, type NewPrintProfile, type PrintProfile } from '@lopsy/photos-core/library/print-profiles';
 import { guardSession, unguarded } from '../guard-session';
 import { trashAssets, untrashAssets } from './trash-assets';
 import { showErrorToast, showToast } from '../toasts';
@@ -579,6 +580,18 @@ export class RealBackend implements PhotosBackend {
   storeEditPreviews(session: LibrarySession, versionId: VersionId, previews: EditPreviews): Promise<void> {
     const cache = this.extras.get(session)?.caches?.previews ?? null;
     return this.withSignIn(session, () => storeEditPreviews(unguarded(session), versionId, previews, cache));
+  }
+
+  addPrintProfile(session: LibrarySession, profile: NewPrintProfile): Promise<PrintProfile> {
+    return this.withSignIn(session, () => addPrintProfile(unguarded(session), profile));
+  }
+
+  readPrintProfile(session: LibrarySession, profile: PrintProfile): Promise<Blob> {
+    return this.withSignIn(session, () => readPrintProfile(session.adapter, profile));
+  }
+
+  removePrintProfile(session: LibrarySession, profile: PrintProfile): Promise<void> {
+    return this.withSignIn(session, () => removePrintProfile(unguarded(session), profile));
   }
 
   trashAssets(session: LibrarySession, assetIds: readonly AssetId[]): Promise<void> {

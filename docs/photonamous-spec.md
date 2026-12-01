@@ -263,9 +263,22 @@ The Edit view is built for developing RAW files.
 - On the left, collapsible: Presets, Versions and History.
 - A toolbar holds:
   - viewing: before and after (toggle and split), clipping warnings, zoom
-    (fit, 100 %, 200 %);
+    (fit, 100 %, 200 %), and Preview a print (below);
   - tools: Crop, Straighten, Masks, Spot fixes, white-balance picker;
   - actions: Copy edits, Paste edits, Edit in Lopsy, Export.
+
+**Preview a print.** A view, never part of the recipe: the photo on
+screen as a printer and paper would print it, from an ICC profile the
+user adds (versions 2 and 4, RGB or CMYK; read by the engine from the
+ICC specification, `lopsy_core::icc`). The options choose the profile,
+how colours the printer cannot make come in (fitted smoothly, the
+perceptual table; or clipped, the colorimetric one), whether the
+paper's white and the ink's black show, and a grey mark for what the
+printer cannot make (its gamut tag, or a round trip to the device and
+back). The engine bakes the profile into a 3D table, drawn on the live
+frame only, so no export, preview or statistic ever sees it. Profiles
+are kept in the library, the files under `Library data/print profiles/`
+and the records as synced settings, so every device has them.
 
 **Control groups.** The final names come out of design review, but they
 must be Lopsy's own and must match Lopsy's existing names where the two

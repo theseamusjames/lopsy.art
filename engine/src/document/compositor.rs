@@ -487,6 +487,7 @@ pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
         // otherwise for the screen's SDR space. No dither here: the final
         // blit dithers an 8-bit screen.
         let screen = crate::develop::output::live_settings(engine);
+        apply_print_preview(engine);
         apply_gamut_warning(engine);
         apply_output(engine, &screen);
     }
@@ -2949,6 +2950,29 @@ fn apply_gamut_warning(engine: &EngineInner) {
     let params = crate::develop::output::gamut_warning_params(proof.gamut());
     let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
     through_scratch_a(engine, pass, 1);
+}
+
+/// The print preview over the live composite (never in exports), on its
+/// rendered data just before the gamut warning and the output step: each
+/// colour as the printer of `engine.print_preview`'s profile would print
+/// it, and with its warning a flat middle grey where it cannot
+/// (`develop::print_preview`). Called only with the working space, and
+/// after the rendered image is kept, so the statistics never see it.
+fn apply_print_preview(engine: &EngineInner) {
+    let Some(preview) = engine.print_preview.filter(|p| p.is_shown) else { return };
+    if engine.texture_pool.get(preview.texture).is_none() {
+        return;
+    }
+    let program = match engine.shaders.print_preview() {
+        Ok(program) => program,
+        Err(e) => {
+            crate::host::log(crate::host::LogLevel::Error, &format!("Print preview shader: {e}"));
+            return;
+        }
+    };
+    let params = crate::develop::print_preview::params(preview.size, preview.warns);
+    let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture).texture("u_table", preview.texture);
+    through_scratch_a(engine, pass, 2);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

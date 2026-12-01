@@ -16,6 +16,7 @@ import { formatOf, harnessAsset, harnessIsoFrom, harnessVersion } from './harnes
 import { historySteps } from './recipe-history';
 import { EMPTY_HARNESS, currentPhoto, currentVersion, harnessReducer } from './harness-state';
 import styles from './EditHarness.module.css';
+import { useHarnessPrintShelf } from './harness-print-profiles';
 
 /** What the harness records, for e2e tests and for poking at in the console. */
 export interface HarnessRecord {
@@ -81,6 +82,7 @@ export function EditHarness() {
   const [copied, setCopied] = useState<Readonly<Record<string, Json>> | null>(null);
   const [userPresets, setUserPresets] = useState<readonly Preset[]>([]);
   const presets = useMemo(() => [...BUILT_IN_PRESETS, ...userPresets], [userPresets]);
+  const printShelf = useHarnessPrintShelf();
   const counter = useRef(0);
   // Camera profiles added in the harness: kept for the page, as the library keeps them in storage.
   const cameraProfileStore = useMemo<CameraProfileStore>(() => {
@@ -285,6 +287,7 @@ export function EditHarness() {
           version={version}
           loadOriginal={loadOriginal}
           onEdit={handleEdit}
+          printProfiles={printShelf}
           onSetRecipe={step}
           onUndo={() => dispatch({ kind: 'undo' })}
           onRedo={() => dispatch({ kind: 'redo' })}

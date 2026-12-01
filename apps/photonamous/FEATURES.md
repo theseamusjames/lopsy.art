@@ -646,9 +646,33 @@ the newer version made.
   once.
 - **Top bar.** Back, the button that folds the left column, then the
   tools in four groups with a line between them: the two clipping warnings (a moon for shadows, a
-  sun for highlights; see Histogram below); Rotate left, Rotate right,
+  sun for highlights; see Histogram below) and **Preview a print** (below); Rotate left, Rotate right,
   Flip, Flip vertical and **Crop**; Undo / Redo (⌘Z, ⇧⌘Z or ⌘Y); and
   Copy edits / Paste edits (⇧⌘C, ⇧⌘V). The image pans by dragging and zooms with the wheel, with a pinch on a trackpad, and with two fingers on a touch screen (about the place between them).
+- **Preview a print.** The printer beside the clipping warnings shows
+  the photo on screen as a printer and paper would print it, from the
+  ICC profile made for them, and its arrow opens the options: **Printer
+  and paper** (the profiles kept in the library, by their own names;
+  **Add a profile…** takes an `.icc` or `.icm` file, version 2 or 4, of
+  an RGB or CMYK device, and **Remove** forgets one), **Colours the
+  printer cannot make** (*Fit them in smoothly*, the profile's perceptual
+  table, or *Clip them, keep the rest exact*, its colorimetric one),
+  **Show the paper's white and the ink's black** (on by default: the
+  paper's own colour and the deepest ink, rather than the screen's white
+  and black), and **Mark colours the printer cannot make** (flat middle
+  grey, as the export dialog's gamut warning; the profile's own gamut tag
+  where it has one, else a colour that moves by more than a CIEDE2000 of
+  3 on a round trip to the printer and back). Pressing the printer with
+  no profile yet opens the options. The engine reads a file before it is
+  kept and says in the options why it refuses one (not a profile, a
+  device link, a grey-only or six-ink printer, a damaged table, larger
+  than 16 MB). A profile is kept in the library: its file in `Library
+  data/print profiles/` in Drive, so every device of the library has it.
+  It is a view, not an edit: never in the recipe, the history, an export,
+  a preview or the histogram, kept in memory for the page load and off
+  when the Edit view closes (the profile and options chosen stay for the
+  next photo). It needs the linear working space, so the 8-bit fallback
+  shows it unavailable. Not on the Grade screen.
 - **Toolbar**, icons down the right edge, as Lopsy's panel toolbar is.
   **Edit**, **Mask** and **Spot fixes** each open their panel beside it, with the
   histogram above; the one whose panel is open is blue, and pressing it

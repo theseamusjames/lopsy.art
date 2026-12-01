@@ -69,6 +69,8 @@ pub mod scene_white;
 pub mod look;
 pub mod bw_mix;
 pub mod output;
+pub mod icc;
+pub mod print_preview;
 pub mod psd;
 pub mod text_types;
 pub mod vertical_orientation;

@@ -782,6 +782,60 @@ pub fn set_canvas_file_output(engine: &mut EngineInner, target: Option<lopsy_cor
     }
 }
 
+/// What `profile` is, as the JSON of `lopsy_core::icc::ProfileSummary`,
+/// or the sentence that says why it cannot be used to preview a print.
+/// Reads the bytes only; the engine is not involved.
+pub fn describe_print_profile(profile: &[u8]) -> Result<String, String> {
+    let summary = lopsy_core::icc::Profile::parse(profile)?.summary();
+    serde_json::to_string(&summary).map_err(|e| e.to_string())
+}
+
+/// Bakes the print preview of the ICC `profile` (`lopsy_core::print_preview`)
+/// through `intent` (0 perceptual, 1 relative colorimetric, 2 saturation),
+/// with the paper's white and the ink's black shown or not, and keeps it on
+/// the GPU; whether it is shown is `show_print_preview`'s, and stays as it
+/// was. A profile that cannot be read leaves the preview as it was and
+/// returns the sentence. Returns the profile's summary as JSON.
+pub fn set_print_preview(engine: &mut EngineInner, profile: &[u8], intent: u32, paper_white: bool, ink_black: bool) -> Result<String, String> {
+    use lopsy_core::print_preview::{bake, PreviewOptions};
+    let intent = lopsy_core::icc::Intent::from_code(intent)?;
+    let parsed = lopsy_core::icc::Profile::parse(profile)?;
+    let table = bake(&parsed, &PreviewOptions { intent, paper_white, ink_black })?;
+    let existing = engine.print_preview.map(|p| p.texture);
+    let texture = match crate::develop::print_preview::upload(engine, existing, &table) {
+        Ok(t) => t,
+        Err(e) => {
+            engine.print_preview = None;
+            engine.needs_recomposite = true;
+            return Err(e);
+        }
+    };
+    let (is_shown, warns) = engine.print_preview.map_or((false, false), |p| (p.is_shown, p.warns));
+    engine.print_preview = Some(crate::develop::print_preview::PrintPreview { texture, size: table.size as i32, is_shown, warns });
+    engine.needs_recomposite = true;
+    serde_json::to_string(&parsed.summary()).map_err(|e| e.to_string())
+}
+
+/// Shows or hides the print preview on the live frame (never in exports),
+/// and its gamut warning: a flat middle grey where the printer cannot make
+/// the colour. Only with the working space, and only once a profile is set
+/// (`set_print_preview`); otherwise nothing is drawn.
+pub fn show_print_preview(engine: &mut EngineInner, show: bool, warn: bool) {
+    if let Some(p) = engine.print_preview.as_mut() {
+        p.is_shown = show;
+        p.warns = warn;
+    }
+    engine.needs_recomposite = true;
+}
+
+/// Forgets the print preview's table and gives its texture back.
+pub fn clear_print_preview(engine: &mut EngineInner) {
+    if let Some(p) = engine.print_preview.take() {
+        engine.texture_pool.release(p.texture);
+    }
+    engine.needs_recomposite = true;
+}
+
 /// The gamut warning's proof for a colour-space code as the exports take
 /// them (0 sRGB, 1 Display P3, 2 Rec. 2020, 3 Adobe RGB (1998)
 /// compatible, 4 ROMM RGB); `None` for a negative or unknown code.

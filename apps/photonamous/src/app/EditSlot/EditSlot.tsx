@@ -1,3 +1,4 @@
+import { useLibraryPrintShelf } from '../../edit/print-preview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CameraProfileStore } from '../../edit/camera-profile-import';
 import { Paintbrush, RotateCw } from 'lucide-react';
@@ -50,6 +51,7 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   const orderedIds = useOrderedIds();
   const allPresets = usePresets();
   const presets = useMemo(() => allPresets.filter((p) => !p.deleted), [allPresets]);
+  const printProfiles = useLibraryPrintShelf();
   // The history and the versions change with the library view.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const history = useMemo(() => session.history(versionId), [session, versionId, view]);
@@ -234,6 +236,7 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
         onRenameVersion={onRenameVersion}
         onDeleteVersion={onDeleteVersion}
         presets={presets}
+        printProfiles={printProfiles}
         onSavePreset={onSavePreset}
         onDeletePreset={onDeletePreset}
         cameraProfileStore={cameraProfileStore}
