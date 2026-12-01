@@ -62,7 +62,12 @@
 //!    as it went in. A colour with no positive channel is black.
 //! 3. **The transfer curve**: the sRGB curve for sRGB and Display P3; for
 //!    Rec. 2020, [`REC2020_TRANSFER`] (the BT.709 / BT.2020 OETF its ICC
-//!    profile declares). The HDR canvas targets ([`OutputTarget::ExtendedSrgb`],
+//!    profile declares); for the print files, Adobe RGB (1998)'s pure
+//!    power ([`ADOBE_RGB_TRANSFER`]) and ROMM RGB's 1.8 curve with its
+//!    linear toe ([`romm_encode`]), as their profiles declare
+//!    (`crate::colorimetry`). ROMM RGB's white is D50: the conversion into
+//!    its primaries adapts D65 to it (`working_space::conversion`), so the
+//!    working space's white is the file's. The HDR canvas targets ([`OutputTarget::ExtendedSrgb`],
 //!    [`OutputTarget::ExtendedDisplayP3`]) use the sRGB curve continued past
 //!    1 (and mirrored below 0), which is what a WebGPU canvas configured
 //!    `rgba16float` with extended tone mapping holds: encoded 1.0 is the
@@ -88,6 +93,23 @@ pub enum Transfer {
     Bt709,
     /// None: linear light.
     Linear,
+    /// ROMM RGB's: `16·v` below 1/512, `v^(1/1.8)` above
+    /// ([`romm_encode`]).
+    Romm,
+}
+
+/// The transfer curve of an Adobe RGB (1998)-compatible output: the pure
+/// power its ICC profile declares, 563/256 (exact in f32).
+pub const ADOBE_RGB_TRANSFER: Transfer = Transfer::Gamma(563.0 / 256.0);
+
+/// ROMM RGB's curve on `v` (0 or more): the constants are
+/// `crate::colorimetry`'s, which its ICC profile is built from.
+pub fn romm_encode(v: f32) -> f32 {
+    if v < 1.0 / 512.0 {
+        16.0 * v
+    } else {
+        v.powf(1.0 / 1.8)
+    }
 }
 
 /// The transfer curve of a Rec. 2020 output: the curve its ICC profile
@@ -160,16 +182,25 @@ pub enum OutputTarget {
     ExtendedDisplayP3,
     /// An HDR file's picture: linear Rec. 2020, 1.0 = SDR white.
     LinearRec2020,
+    /// A file in Adobe RGB (1998)'s primaries and curve, for print.
+    AdobeRgb,
+    /// A file in ROMM RGB (ProPhoto RGB), for print: D50, its 1.8 curve.
+    Romm,
 }
 
 impl OutputTarget {
-    /// The code the exports take: 0 sRGB, 1 Display P3, 2 Rec. 2020.
+    /// The code the exports take: 0 sRGB, 1 Display P3, 2 Rec. 2020, 3
+    /// Adobe RGB (1998)-compatible, 4 ROMM RGB.
     pub fn from_code(code: u8) -> Result<Self, String> {
         match code {
             0 => Ok(Self::Srgb),
             1 => Ok(Self::DisplayP3),
             2 => Ok(Self::Rec2020),
-            _ => Err(format!("Colour space {code} is not 0 (sRGB), 1 (Display P3) or 2 (Rec. 2020)")),
+            3 => Ok(Self::AdobeRgb),
+            4 => Ok(Self::Romm),
+            _ => Err(format!(
+                "Colour space {code} is not 0 (sRGB), 1 (Display P3), 2 (Rec. 2020), 3 (Adobe RGB (1998) compatible) or 4 (ROMM RGB)"
+            )),
         }
     }
 
@@ -178,6 +209,8 @@ impl OutputTarget {
             Self::Srgb | Self::ExtendedSrgb => Gamut::Srgb,
             Self::DisplayP3 | Self::ExtendedDisplayP3 => Gamut::DisplayP3,
             Self::Rec2020 | Self::LinearRec2020 => Gamut::Rec2020,
+            Self::AdobeRgb => Gamut::AdobeRgb,
+            Self::Romm => Gamut::Romm,
         }
     }
 
@@ -186,6 +219,8 @@ impl OutputTarget {
             Self::Srgb | Self::DisplayP3 | Self::ExtendedSrgb | Self::ExtendedDisplayP3 => Transfer::Srgb,
             Self::Rec2020 => REC2020_TRANSFER,
             Self::LinearRec2020 => Transfer::Linear,
+            Self::AdobeRgb => ADOBE_RGB_TRANSFER,
+            Self::Romm => Transfer::Romm,
         }
     }
 
@@ -322,6 +357,7 @@ pub fn encode(v: f32, transfer: Transfer) -> f32 {
         Transfer::Gamma(g) => v.powf(1.0 / g),
         Transfer::Bt709 => bt709_oetf(v),
         Transfer::Linear => v,
+        Transfer::Romm => romm_encode(v),
     }
 }
 
@@ -338,6 +374,13 @@ pub fn decode(e: f32, transfer: Transfer) -> f32 {
             }
         }
         Transfer::Linear => e,
+        Transfer::Romm => {
+            if e < 16.0 / 512.0 {
+                e / 16.0
+            } else {
+                e.max(0.0).powf(1.8)
+            }
+        }
     }
 }
 
@@ -556,7 +599,7 @@ mod tests {
 
     #[test]
     fn brightening_a_colour_never_darkens_its_output() {
-        for target in [OutputTarget::Srgb, OutputTarget::DisplayP3, OutputTarget::Rec2020] {
+        for target in [OutputTarget::Srgb, OutputTarget::DisplayP3, OutputTarget::Rec2020, OutputTarget::AdobeRgb, OutputTarget::Romm] {
             let s = sdr(target);
             let wt = luma(target.gamut());
             for colour in [[1.3f32, 0.9, 0.6], [0.2, 1.0, 0.1], [0.1, 0.2, 1.2], [1.0, 0.0, 0.8], [0.0, 0.5, 0.0], [0.6, 0.6, 0.6]] {
@@ -584,6 +627,40 @@ mod tests {
         }
         assert_eq!(compress(0.5, GAMUT_THRESHOLD), 0.5);
         assert_eq!(compress(1.5, 1.0), 1.0);
+    }
+
+    #[test]
+    fn the_print_targets_use_their_own_curves_and_keep_colours_inside_them() {
+        let adobe = sdr(OutputTarget::AdobeRgb);
+        let romm = sdr(OutputTarget::Romm);
+        assert_eq!((OutputTarget::from_code(3), OutputTarget::from_code(4)), (Ok(OutputTarget::AdobeRgb), Ok(OutputTarget::Romm)));
+        assert!(OutputTarget::from_code(5).is_err());
+        // A grey: the same value on every channel, through each curve.
+        let g = output_rgb([0.18, 0.18, 0.18], &adobe);
+        assert!(g.iter().all(|v| (v - 0.18f32.powf(256.0 / 563.0)).abs() < 1e-5), "{g:?}");
+        let g = output_rgb([0.18, 0.18, 0.18], &romm);
+        assert!(g.iter().all(|v| (v - 0.18f32.powf(1.0 / 1.8)).abs() < 1e-5), "{g:?}");
+        // ROMM's toe, and white at 1 on both.
+        assert!((output_rgb([0.001, 0.001, 0.001], &romm)[0] - 0.016).abs() < 1e-5);
+        for s in [adobe, romm] {
+            assert!(output_rgb([1.0, 1.0, 1.0], &s).iter().all(|v| (v - 1.0).abs() < 1e-5));
+        }
+        // A colour inside the target comes out as itself: decoded and taken
+        // back to Rec. 2020 it is the colour that went in. ROMM's matrix
+        // adapts D65 to D50 and back.
+        for (s, colour) in [(adobe, [0.2f32, 0.5, 0.3]), (romm, [0.6, 0.25, 0.1]), (romm, [0.05, 0.4, 0.7])] {
+            let out = output_rgb(colour, &s);
+            let lin = out.map(|v| decode(v, s.target.transfer()));
+            let back = apply(&conversion(s.target.gamut(), Gamut::Rec2020), lin);
+            assert!(back.iter().zip(colour).all(|(a, b)| (a - b).abs() < 1e-5), "{:?}: {colour:?} came back {back:?}", s.target);
+        }
+        // Rec. 2020's green is outside Adobe RGB and comes inside.
+        let green = output_rgb([0.0, 0.5, 0.0], &adobe);
+        assert!(green.iter().all(|v| (0.0..=1.0).contains(v)) && green[1] > green[0].max(green[2]), "{green:?}");
+        // Neither is an HDR target, and ROMM RGB holds the working space.
+        assert!(!OutputTarget::AdobeRgb.is_hdr() && !OutputTarget::Romm.is_hdr());
+        assert_eq!(romm.gamut_threshold, 1.0);
+        assert_eq!(adobe.gamut_threshold, GAMUT_THRESHOLD);
     }
 
     #[test]

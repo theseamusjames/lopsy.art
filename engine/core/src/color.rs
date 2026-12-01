@@ -22,6 +22,13 @@ pub enum ColorSpace {
     DisplayP3,
     Rec2020,
     LinearSrgb,
+    /// Adobe RGB (1998)'s primaries and white (D65) with its pure power
+    /// curve of 563/256: a space for print that is compatible with it
+    /// (`colorimetry::ADOBE_RGB_PRIMARIES_XY`). Exports only.
+    AdobeRgbCompatible,
+    /// ROMM RGB (ISO 22028-2, known as ProPhoto RGB): its primaries, the D50
+    /// white and the 1.8 curve with its linear toe. Exports only.
+    Romm,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

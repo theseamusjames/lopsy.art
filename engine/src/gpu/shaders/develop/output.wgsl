@@ -18,7 +18,8 @@ struct Params {
     // compresses nothing and moves what is outside onto the boundary.
     u_gamutThreshold: f32,
     // 0 = the sRGB curve (extended past 1 for an HDR canvas), 1 =
-    // v^(1 / u_gamma), 2 = the BT.709 / BT.2020 OETF, 3 = none (linear).
+    // v^(1 / u_gamma), 2 = the BT.709 / BT.2020 OETF, 3 = none (linear),
+    // 4 = ROMM RGB's 1.8 curve with its linear toe.
     u_transfer: i32,
     u_gamma: f32,
     // Dither from end to end in encoded units; 0 for none.
@@ -81,6 +82,13 @@ fn encode(v: f32) -> f32 {
     }
     if (params.u_transfer == 1) {
         return pow(v, 1.0 / params.u_gamma);
+    }
+    if (params.u_transfer == 4) {
+        // lopsy_core::output::romm_encode.
+        if (v < 1.0 / 512.0) {
+            return 16.0 * v;
+        }
+        return pow(v, 1.0 / 1.8);
     }
     if (params.u_transfer == 2) {
         if (v < BT709_BETA) {
