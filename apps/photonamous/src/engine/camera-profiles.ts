@@ -146,6 +146,8 @@ export interface AddedProfileWhite {
   readonly wbRatio: readonly [number, number, number];
   readonly camToRgb: readonly number[];
   readonly weight: number;
+  /** The white's correlated colour temperature through the profile's colour; null when the engine gave none. */
+  readonly kelvin: number | null;
 }
 
 function isNumbers(v: unknown, length: number): v is number[] {
@@ -176,7 +178,8 @@ export function addedProfileWhite(
       const v = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
       if (!isNumbers(v.wbRatio, 3) || !isNumbers(v.camToRgb, 9)) throw new Error('The camera profile gave no white balance');
       const weight = typeof v.weight === 'number' && Number.isFinite(v.weight) ? Math.min(1, Math.max(0, v.weight)) : 1;
-      const white: AddedProfileWhite = { wbRatio: [v.wbRatio[0] ?? 1, v.wbRatio[1] ?? 1, v.wbRatio[2] ?? 1], camToRgb: v.camToRgb, weight };
+      const kelvin = typeof v.kelvin === 'number' && Number.isFinite(v.kelvin) && v.kelvin > 0 ? v.kelvin : null;
+      const white: AddedProfileWhite = { wbRatio: [v.wbRatio[0] ?? 1, v.wbRatio[1] ?? 1, v.wbRatio[2] ?? 1], camToRgb: v.camToRgb, weight, kelvin };
       if (memo.size > 2048) memo.clear();
       memo.set(key, white);
       return white;

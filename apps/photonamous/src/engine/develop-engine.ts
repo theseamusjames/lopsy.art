@@ -84,6 +84,7 @@ import initWasm, {
   cameraProfileMatches,
   cameraProfileWhite,
   cameraProfileDescribe,
+  cameraProfileTemperatureForKelvin,
   setDevelopCameraProfile,
   clearDevelopCameraProfile,
   decodeAndUploadImage,
@@ -446,7 +447,8 @@ export type ExportColorSpace = 'srgb' | 'display-p3' | 'rec2020';
 type CanvasSpace = 'srgb' | 'display-p3';
 
 export interface DevelopEngine {
-  photoInfo(): PhotoInfo;
+  /** What the Edit view shows of the photo; `profileId` (the recipe's, by default) decides the Kelvin readout of a profile the user added. */
+  photoInfo(profileId?: string): PhotoInfo;
   /** The engine's reading of a camera profile file, as JSON (`cameraProfileDescribe`); throws with the engine's sentence for one it refuses. */
   describeCameraProfile(bytes: Uint8Array): string;
   /** Whether a profile for the camera `profileModel` is for a photo from `photoModel` (`cameraProfileMatches`). */
@@ -2104,10 +2106,10 @@ class PhotoEngine implements DevelopEngine {
    * and the profile made for its camera. Null otherwise (the camera's own
    * look stands in).
    */
-  private usableCameraProfile(): LoadedCameraProfile | null {
+  private usableCameraProfile(profileId: string = this.recipe.profile.id): LoadedCameraProfile | null {
     const raw = this.raw;
     if (!raw || this.path !== 'linear' || !raw.description.asShotGain) return null;
-    const profile = cameraProfileById(this.recipe.profile.id);
+    const profile = cameraProfileById(profileId);
     if (!profile || !cameraProfileMatches(profile.description.cameraModel, raw.description.cameraModel)) return null;
     return profile;
   }
@@ -2721,14 +2723,14 @@ class PhotoEngine implements DevelopEngine {
     this.layoutKey = null;
   }
 
-  photoInfo(): PhotoInfo {
+  photoInfo(profileId: string = this.recipe.profile.id): PhotoInfo {
     const isRaw = this.rawDefaults !== null;
     return {
       isRaw,
       autoWhiteBalance: this.autoWb,
       profiles: profilesFor(isRaw, this.engineProfiles),
       whiteBalancePresets: isRaw ? (this.raw?.whiteBalance.presets ?? []) : [],
-      kelvin: isRaw ? (this.raw?.whiteBalance.kelvin ?? null) : null,
+      kelvin: isRaw ? (this.addedProfileKelvin(profileId) ?? this.raw?.whiteBalance.kelvin ?? null) : null,
       colorNote: this.colorNote,
       lens: isRaw ? (this.raw?.description.lens?.corrects ?? null) : null,
       cameraModel: isRaw ? (this.raw?.description.cameraModel ?? null) : null,
@@ -2743,6 +2745,40 @@ class PhotoEngine implements DevelopEngine {
 
   cameraProfileFits(profileModel: string, photoModel: string): boolean {
     return cameraProfileMatches(profileModel, photoModel);
+  }
+
+  /**
+   * Temperature in Kelvin through the camera profile the user added that
+   * the recipe names, when the photo uses it: the colour temperature of
+   * each white by the profile's own calibration (the DNG method), as a
+   * DNG's reads. Null otherwise, and when the profile gives no Kelvin.
+   */
+  private addedProfileKelvin(profileId: string): KelvinReadout | null {
+    const added = this.usableCameraProfile(profileId);
+    const gain = this.raw?.description.asShotGain;
+    if (!added || !gain) return null;
+    let white = this.addedWhites.get(added.id);
+    if (!white) {
+      white = addedProfileWhite(added.description, gain, cameraProfileWhite);
+      this.addedWhites.set(added.id, white);
+    }
+    const whites = white;
+    const kelvinAt = (temperature: number, tint: number): number | null => {
+      try {
+        return whites.settingsFor(temperature, tint).kelvin;
+      } catch {
+        return null;
+      }
+    };
+    const asShot = kelvinAt(0, 0);
+    if (asShot === null) return null;
+    const gains = Float32Array.from(gain);
+    return {
+      kind: 'measured',
+      asShotKelvin: asShot,
+      kelvinFor: kelvinAt,
+      temperatureFor: (kelvin, tint) => cameraProfileTemperatureForKelvin(added.description.calibrationJson, gains, kelvin, Math.round(tint)),
+    };
   }
 
   /** The loaded profiles the user added that are for this photo's camera. */

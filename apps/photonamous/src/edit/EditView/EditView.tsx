@@ -501,9 +501,11 @@ export function EditView({
   const [photoInfoFor, setPhotoInfoFor] = useState<{ readonly assetId: string; readonly info: PhotoInfo } | null>(null);
   // Camera profiles the user added, as this page has read them: the menu lists the photo's camera's.
   const addedProfiles = useSyncExternalStore(subscribeCameraProfiles, loadedCameraProfiles);
+  // A profile the user added reads Temperature in its own Kelvin: the profile chosen is read again.
+  const chosenProfile = savedRecipe.profile.id;
   useEffect(() => {
-    setPhotoInfoFor(engine && canEdit ? { assetId: asset.id, info: engine.photoInfo() } : null);
-  }, [engine, canEdit, status.kind, asset.id, addedProfiles]);
+    setPhotoInfoFor(engine && canEdit ? { assetId: asset.id, info: engine.photoInfo(chosenProfile) } : null);
+  }, [engine, canEdit, status.kind, asset.id, addedProfiles, chosenProfile]);
   // The library's profiles are read once an engine can read them (each kept for the page).
   useEffect(() => {
     if (!engine || !cameraProfileStore) return;
