@@ -501,10 +501,11 @@ the newer version made.
   and JPEG XL through the browser too, where it decodes them (above, in
   *Import*): a picture with more than 8 bits (a 10- or 12-bit AVIF) or a
   gamut wider than sRGB (an AVIF tagged Display P3 or BT.2020, a HEIC, a
-  JPEG XL) is drawn on a Display P3 canvas of half floats where the
-  browser has one, so its precision and its colours outside sRGB reach
-  the editor's working space (Display P3 red stays P3 red in a Display P3
-  or Rec. 2020 export); an 8-bit sRGB AVIF takes the ordinary canvas. An
+  JPEG XL) is drawn on a canvas of half floats where the browser has one
+  (else a Display P3 canvas), so its precision and its colours outside
+  sRGB reach the editor's working space (Display P3 red stays P3 red in a
+  Display P3 export, BT.2020 red stays BT.2020 red in a Rec. 2020 one);
+  an 8-bit sRGB AVIF takes the ordinary canvas. An
   HDR AVIF (PQ or HLG) is edited as the browser's SDR rendering of it,
   and a note under **Profile** says its highlights above white are not
   kept. In a browser that cannot decode the file (a HEIC outside Safari)

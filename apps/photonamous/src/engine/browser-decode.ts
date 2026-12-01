@@ -6,13 +6,16 @@
  * Most photos are 8-bit sRGB, and an ordinary canvas holds them. A picture
  * with more than 8 bits or a wider gamut (an AVIF tagged Display P3 or
  * BT.2020, a 10-bit AVIF; a HEIC or JPEG XL, which are usually both) is
- * drawn on a Display P3 canvas of half floats where the browser offers one
- * (`colorType: 'float16'`), else a Display P3 one: the engine's float
- * upload then takes its colours as extended sRGB values, outside 0 to 1
- * where they are outside sRGB, and the working space keeps them (measured
- * in Chromium's WebGL: P3 red arrives as 1.093, -0.227, -0.150). An HDR
- * picture (PQ or HLG) is tone-mapped to SDR by the browser's 2D canvas:
- * that is what is edited, and the Profile's note says so.
+ * drawn on an sRGB canvas of half floats where the browser offers one
+ * (`colorType: 'float16'`): it holds extended sRGB, values outside 0 to 1
+ * for colours outside sRGB, which the engine's float upload keeps and the
+ * working space decodes. Measured in Chromium's WebGL, Display P3 red
+ * arrives as 1.093, -0.227, -0.149 and BT.2020 red as 1.248, -0.388,
+ * -0.142. A canvas clips to its own gamut, half floats or not, so a
+ * Display P3 canvas would clip BT.2020's red to P3's: it is only the
+ * fallback where there are no half floats (it keeps Display P3 at least).
+ * An HDR picture (PQ or HLG) is tone-mapped to SDR by the browser's 2D
+ * canvas: that is what is edited, and the Profile's note says so.
  */
 
 import type { ImageFormat } from '@lopsy/photos-core/library/types';
@@ -47,7 +50,7 @@ export async function decodeColourOf(source: Blob, format: ImageFormat): Promise
 
 let wideSettings: CanvasRenderingContext2DSettings | null = null;
 
-/** The 2D canvas settings for `colour`: the plain canvas, or Display P3 in half floats where the browser has them. */
+/** The 2D canvas settings for `colour`: the plain canvas, or extended sRGB in half floats where the browser has them, else Display P3. */
 export function decodeCanvasSettings(colour: DecodeColour): CanvasRenderingContext2DSettings | undefined {
   if (!colour.wide) return undefined;
   if (wideSettings) return wideSettings;
@@ -55,7 +58,7 @@ export function decodeCanvasSettings(colour: DecodeColour): CanvasRenderingConte
   probe.width = 1;
   probe.height = 1;
   // `colorType` is newer than TypeScript's DOM types; a browser without it ignores the member.
-  const asked = { colorSpace: 'display-p3', colorType: 'float16' } as CanvasRenderingContext2DSettings;
+  const asked = { colorSpace: 'srgb', colorType: 'float16' } as CanvasRenderingContext2DSettings;
   const got = probe.getContext('2d', asked)?.getContextAttributes() as (CanvasRenderingContext2DSettings & { colorType?: string }) | undefined;
   wideSettings = got?.colorType === 'float16' ? asked : { colorSpace: 'display-p3' };
   return wideSettings;
