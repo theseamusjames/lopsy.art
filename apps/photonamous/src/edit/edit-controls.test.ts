@@ -186,7 +186,15 @@ describe('hidden sections', () => {
   });
 
   it('lists the panel’s sections in its order, Straighten left out', () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'colorCurves', 'color', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'detail', 'lens', 'finish']);
+    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'colorCurves', 'color', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'detail', 'lens', 'defringe', 'finish']);
+  });
+
+  it('hides defringe by its amounts alone, and resets its hue ranges too', () => {
+    const set = applyChanges(DEFAULT_RECIPE, { 'defringe.purple': 70, 'defringe.purpleHue': 290, 'defringe.green': 20 });
+    const shown = withoutSections(set, new Set(['defringe']), null);
+    expect(shown.defringe).toEqual({ ...set.defringe, purple: 0, green: 0 });
+    const reset = SECTIONS.find((s) => s.id === 'defringe')!.resetChanges(set, null);
+    expect(reset).toEqual({ 'defringe.purple': 0, 'defringe.purpleHue': 310, 'defringe.green': 0 });
   });
 
   it('shows the recipe itself while nothing is hidden, or what is hidden is at its defaults', () => {
