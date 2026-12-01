@@ -206,7 +206,7 @@ export interface EditViewProps {
 }
 
 /** Recipe paths of the controls whose engine passes are costly. */
-const DETAIL_PREFIXES = ['sharpness.', 'noise.', 'localContrast.'];
+const DETAIL_PREFIXES = ['sharpness.', 'noise.', 'localContrast.', 'defringe.'];
 
 /** How long the edit must rest before the histogram is read again. */
 const HISTOGRAM_DELAY_MS = 200;
@@ -404,8 +404,8 @@ export function EditView({
     setCommitted(null);
   }, [version.recipe]);
 
-  // Dragging a slider outside Local contrast and Sharpness & noise leaves
-  // their costly passes out until it is let go.
+  // Dragging a slider outside Local contrast, Sharpness & noise and
+  // Defringe leaves their costly passes out until it is let go.
   const isDraggingCheapControl = draft !== null && !Object.keys(draft).some((path) => DETAIL_PREFIXES.some((p) => path.startsWith(p)));
   useAltDragViews(engine, draft);
   useEffect(() => {
