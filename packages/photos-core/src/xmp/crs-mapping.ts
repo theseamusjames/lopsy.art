@@ -48,6 +48,17 @@
  * | Tint (RAW)                           | -150..150       | whiteBalance.tint              | /1.5, only with the scale; approximate: it takes the camera's as-shot tint as 0; ours -200..200 is theirs -300..300, written within theirs |
  * | Tint (JPEG, TIFF)                    | -100..100       | whiteBalance.tint              | x1; ours -200..200, written within theirs |
  * | CropAngle                            | -45..45 deg     | framing.angle                  | x1; see read.ts for the crop itself |
+ * | DefringePurpleAmount,                | 0..20           | defringe.purple, .green        | x5 (ours 0..100) |
+ * |   DefringeGreenAmount                |                 |                                |    |
+ * | DefringePurpleHueLo, …HueHi          | 0..100 (30, 70) | defringe.purpleHue, .purpleWidth | approximate: their 0..100 taken as OkLCh 240..360°, Lo and Hi as our range's ends (centre and width); read and written only with an amount |
+ * | DefringeGreenHueLo, …HueHi           | 0..100 (40, 60) | defringe.greenHue, .greenWidth | the same on OkLCh 90..210° |
+ *
+ * Defringe's amounts are linear in each other's; how each program finds a
+ * fringe and what it does to one differ, so the same amount takes out a
+ * similar share of a typical fringe, not the same pixels. Their hue scale
+ * is not published: ours spreads it evenly over the OkLCh hues of each
+ * band, so their defaults (purple 30..70, green 40..60) read as purple
+ * 276..324° and green 138..162°, near our defaults (280..340°, 125..175°).
  *
  * Sharpen, Edges only, Noise and Color noise are written as the photo has
  * them (`detailOf`): a leaf left at the photo's default is written as that
@@ -56,7 +67,7 @@
  * them at the photo's default when read.
  *
  * Unmapped: PostCropVignetteStyle and PostCropVignetteHighlightContrast,
- * lens and transform corrections, calibration, the older split toning
+ * lens and transform corrections (defringe aside), calibration, the older split toning
  * and PV2010 controls, masks and local adjustments, spot removal, and
  * camera profiles (crs:CameraProfile, crs:Look) other than black and white.
  */
@@ -164,6 +175,52 @@ const CRS_DEPENDENT: readonly { readonly when: string; readonly scalars: readonl
     ],
   },
 ];
+
+/** Defringe's two bands: their properties, our leaves and the OkLCh hues their 0..100 spans. */
+const DEFRINGE_BANDS = [
+  { crs: 'DefringePurple', amount: 'defringe.purple', hue: 'defringe.purpleHue', width: 'defringe.purpleWidth', hues: { min: 240, max: 360 } },
+  { crs: 'DefringeGreen', amount: 'defringe.green', hue: 'defringe.greenHue', width: 'defringe.greenWidth', hues: { min: 90, max: 210 } },
+] as const;
+
+/** Their defringe amount runs 0..20, ours 0..100. */
+const DEFRINGE_AMOUNT_SCALE = 5;
+const THEIR_DEFRINGE_AMOUNT = { min: 0, max: 20 } as const;
+const THEIR_HUE = { min: 0, max: 100 } as const;
+
+function defringeFromCrs(src: CrsSource, out: Record<string, RecipeLeaf>): void {
+  for (const band of DEFRINGE_BANDS) {
+    const amount = src.number(`${band.crs}Amount`);
+    if (amount === null) continue;
+    out[band.amount] = amount * DEFRINGE_AMOUNT_SCALE + 0;
+    const lo = src.number(`${band.crs}HueLo`);
+    const hi = src.number(`${band.crs}HueHi`);
+    if (amount <= 0 || lo === null || hi === null || hi < lo) continue;
+    const perUnit = (band.hues.max - band.hues.min) / 100;
+    out[band.hue] = Math.round((band.hues.min + ((lo + hi) / 2) * perUnit) * 10) / 10;
+    out[band.width] = Math.round((hi - lo) * perUnit * 10) / 10;
+  }
+}
+
+function defringeToCrs(paths: Readonly<Record<string, RecipeLeaf>>): string[] {
+  const out: string[] = [];
+  for (const band of DEFRINGE_BANDS) {
+    const amount = paths[band.amount];
+    const hue = paths[band.hue];
+    const width = paths[band.width];
+    if (typeof amount !== 'number' || amount <= 0 || typeof hue !== 'number' || typeof width !== 'number') continue;
+    const perUnit = (band.hues.max - band.hues.min) / 100;
+    const centre = (hue - band.hues.min) / perUnit;
+    const half = width / perUnit / 2;
+    const lo = Math.round(within(centre - half, THEIR_HUE));
+    const hi = Math.max(lo + 1, Math.round(within(centre + half, THEIR_HUE)));
+    out.push(
+      `crs:${band.crs}Amount="${Math.round(within(amount / DEFRINGE_AMOUNT_SCALE, THEIR_DEFRINGE_AMOUNT))}"`,
+      `crs:${band.crs}HueLo="${Math.min(lo, 99)}"`,
+      `crs:${band.crs}HueHi="${Math.min(hi, 100)}"`,
+    );
+  }
+  return out;
+}
 
 /** The profile id that is their black and white (`ConvertToGrayscale`). */
 const MONOCHROME_PROFILE = 'monochrome';
@@ -292,6 +349,7 @@ export function crsToRecipePaths(src: CrsSource, kelvinScale?: KelvinScale | nul
       if (v !== null) out[path] = v + 0; // + 0 turns -0 into 0
     }
   }
+  defringeFromCrs(src, out);
   for (const channel of CURVE_CHANNELS) {
     const curve = curveFromCrs(src.value(CRS_CURVES[channel]));
     if (curve) out[`curves.${channel}`] = curve;
@@ -405,6 +463,7 @@ export function recipeToCrs(
       if (typeof value === 'number') attributes.push(`crs:${crs}="${signed(Math.round(value) + 0)}"`);
     }
   }
+  attributes.push(...defringeToCrs(paths));
   const wb = recipe.whiteBalance;
   if (wb.mode === 'custom') {
     const kelvin = isRaw && isUsableScale(kelvinScale) ? kelvinToWrite(kelvinScale, wb.temperature) : null;

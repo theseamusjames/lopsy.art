@@ -199,7 +199,9 @@ describe('lens', () => {
     expect(DEFAULT_COPY_GROUPS).toContain('lens');
     const recipe = recipeFromPaths({ 'lens.profile': false, 'lens.distortion': 12, 'tone.exposure': 1 });
     const picked = pickGroups(recipe, ['lens']);
-    expect(picked).toEqual({ 'lens.profile': false, 'lens.distortion': 12, 'lens.vignetting': 0, 'lens.fringes': 0 });
+    expect(picked).toMatchObject({ 'lens.profile': false, 'lens.distortion': 12, 'lens.vignetting': 0, 'lens.fringes': 0 });
+    // Defringe is part of the Lens group (recipe-defringe.test.ts).
+    expect(Object.keys(picked).filter((p) => !p.startsWith('lens.') && !p.startsWith('defringe.'))).toEqual([]);
     expect(pickGroups(recipe, DEFAULT_COPY_GROUPS)).toMatchObject(picked);
     expect(isGroupDefault(recipe, 'lens')).toBe(false);
     expect(isGroupDefault(DEFAULT_RECIPE, 'lens')).toBe(true);
