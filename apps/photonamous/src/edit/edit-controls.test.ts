@@ -194,7 +194,7 @@ describe('hidden sections', () => {
     const shown = withoutSections(set, new Set(['defringe']), null);
     expect(shown.defringe).toEqual({ ...set.defringe, purple: 0, green: 0 });
     const reset = SECTIONS.find((s) => s.id === 'defringe')!.resetChanges(set, null);
-    expect(reset).toEqual({ 'defringe.purple': 0, 'defringe.purpleHue': 310, 'defringe.green': 0 });
+    expect(reset).toEqual({ 'defringe.purple': 0, 'defringe.purpleHue': 300, 'defringe.green': 0 });
   });
 
   it('shows the recipe itself while nothing is hidden, or what is hidden is at its defaults', () => {

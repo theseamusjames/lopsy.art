@@ -1118,6 +1118,34 @@ the newer version made.
   - The section's eye shows the photo with no lens correction at all,
     the file's included.
   - Copy edits has a **Lens** group, copied by default.
+- **Defringe**: **Purple fringes** and **Green fringes** (0..100, off at
+  0), each with its **hue** and **width** (degrees of hue: purple's from
+  240 to 360, green's from 90 to 210; widths 10 to 120). They take out
+  the purple (or blue) and green rims a lens leaves along bright,
+  high-contrast edges anywhere in the frame, in front of and behind the
+  plane of focus, which Color fringes in the Lens section cannot move.
+  - Only colours within the hue range, and only within a few pixels of a
+    strong edge (a step of about two stops or more), are touched: a
+    fringe loses its colour toward the colour beside it that is not
+    fringe (grey where there is none), its brightness kept. Everything
+    else is left exactly as it was, so a purple flower keeps its colour,
+    and so does the rim of a purple object large enough to fill the
+    neighbourhood. A small object of a fringe's colour against a bright
+    sky (a tiny purple flower, a few leaves) can lose some of its colour:
+    narrow the hue range or lower the amount.
+  - The hue ranges to start with are where fringes fall on real photos:
+    purple 270..330, green 135..175, clear of blue skies and of
+    foliage's yellow-greens. A blue fringe needs the purple hue moved
+    down toward 255.
+  - The reach is the same share of the photo at any size, so the working
+    image, the picture at 100 %, previews and exports agree, and exports
+    made a part at a time match the whole exactly.
+  - The section's eye shows the photo without it (both amounts at 0);
+    Reset puts the hue ranges back too. Masks have no Defringe of their
+    own. It is part of the **Lens** group for Copy edits and presets, and
+    is read from and written to XMP sidecars (`crs:DefringePurple…`,
+    `crs:DefringeGreen…`, approximately). On a device that cannot edit in
+    the linear working space it does nothing.
 - **Finish**: Vignette, with its Midpoint, Roundness and Feather; and
   Grain, Grain size and Roughness. Grain is the same on every render and
   export of a photo while its three sliders stay where they are; moving
