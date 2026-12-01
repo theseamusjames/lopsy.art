@@ -387,7 +387,7 @@ is `docs/photonamous-spec.md`; running and setup are in
   it has focus), and the strip goes. Any other end keeps the strip, with
   what failed (listed by file), **Retry** or **Resume**, until it is
   dismissed. The outcome counts photos as the grid does ("Imported 5
-  photos (6 files: RAW+JPEG pairs count once)"). Imports in the same
+  photos (6 files: a RAW and its JPEG or HEIF count once)"). Imports in the same
   minute are told apart in the sidebar by their seconds. An import that
   is interrupted (the tab closes, the network drops) resumes; uploads
   resume where Drive allows.
