@@ -151,7 +151,9 @@ import {
   compositeForExportSized,
   createEngine,
   exportPng16,
+  exportPng16To,
   exportTiff16,
+  exportTiff16To,
   readDevelopHistogram,
   readAutoMonochromeMix,
   readExportU16,
@@ -4291,11 +4293,35 @@ class PhotoEngine implements DevelopEngine {
   }
 
   private async encodeTiff16(space: number, signal?: AbortSignal): Promise<Blob> {
+    if (this.convertsOnFallback(space)) return this.encodeFallback16('tiff', space);
     const inWorker = await exportEncoder.usable();
     if (this.isDisposed) throw new Error('No photo is loaded');
     this.renderFor('readback');
     const bytes = inWorker ? await exportEncoder.encodeTiff16(await readExportU16(this.engine, space), space, signal) : await exportTiff16(this.engine, space);
     return new Blob([bytes as BlobPart], { type: TIFF_MIME });
+  }
+
+  /**
+   * Whether a 16-bit file in `space` needs the fallback's conversion:
+   * without the working space no output step renders the file's space,
+   * and the engine's picture holds sRGB numbers, which `readExportU16`
+   * and `exportTiff16` would write as they are under the other space's tag.
+   */
+  private convertsOnFallback(space: number): boolean {
+    return !this.isWorkingSpace && space !== SRGB;
+  }
+
+  /**
+   * The legacy path's 16-bit TIFF or PNG in Display P3 or Rec. 2020: the
+   * sRGB picture converted by the engine on the CPU to the file's space as
+   * it is encoded (`exportTiff16To`, `exportPng16To`). It is made on the
+   * page, not in the encoder's worker, which has no conversion.
+   */
+  private async encodeFallback16(format: 'tiff' | 'png', space: number): Promise<Blob> {
+    if (this.isDisposed) throw new Error('No photo is loaded');
+    this.renderFor('readback');
+    const bytes = format === 'tiff' ? await exportTiff16To(this.engine, SRGB, space) : await exportPng16To(this.engine, SRGB, space);
+    return new Blob([bytes as BlobPart], { type: format === 'tiff' ? TIFF_MIME : PNG_MIME });
   }
 
   /**
@@ -4312,7 +4338,7 @@ class PhotoEngine implements DevelopEngine {
     const image = this.imageSize();
     if (!image) return sizes.map(() => null);
     const space = canvasSpaceFor(fileSpace);
-    // Without the working space no output step renders for P3: the engine's P3 PNG converts instead (encodeFromPng16).
+    // Without the working space no output step renders for P3: the engine's P3 PNG, converted on the CPU, is drawn instead (encodeFromPng16).
     if (fileSpace !== SRGB && !this.isWorkingSpace) return sizes.map(() => null);
     const { width: savedW, height: savedH } = this.canvas;
     try {
@@ -4410,6 +4436,7 @@ class PhotoEngine implements DevelopEngine {
   }
 
   private async encodePng16(space = SRGB, signal?: AbortSignal): Promise<Blob> {
+    if (this.convertsOnFallback(space)) return this.encodeFallback16('png', space);
     const inWorker = await exportEncoder.usable();
     if (this.isDisposed) throw new Error('No photo is loaded');
     this.renderFor('readback');

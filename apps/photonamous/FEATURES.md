@@ -1591,6 +1591,10 @@ the newer version made.
   JPEG) is replaced by the file's profile. The print spaces need a GPU
   with float targets (the working space); without one the export says
   so. Tiled exports of large photos make them as they make the others.
+  On a GPU without float targets, where the picture is sRGB, a Display
+  P3 or Rec. 2020 file holds the same sRGB colours converted to its space
+  (on the page, not in the background encoder), so it looks the same as
+  the sRGB file in other software.
 - **WebP**: an 8-bit file encoded by the browser, in sRGB or Display P3,
   tagged with the ICC profile of its space (sRGB included) and carrying
   EXIF as the other formats do. A WebP is at most 16,383 pixels on each
