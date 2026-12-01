@@ -463,6 +463,21 @@ export function readHeif(bytes: Uint8Array): HeifInfo | null {
     }
   }
 
+  // A grid's colour may be said on its tiles and not on the grid itself
+  // (an iPhone X's files): the tiles of one picture share it, so the first
+  // tile's is the picture's.
+  if (colour.length === 0 && primary !== null) {
+    const tile = meta.refs.get('dimg')?.get(primary)?.[0];
+    for (const prop of tile === undefined ? [] : propertiesOf(meta, tile)) {
+      if (prop.type === 'colr') {
+        const c = readColour(bytes, prop);
+        if (c) colour.push(c);
+      } else {
+        configDepth ??= codecDepth(bytes, prop);
+      }
+    }
+  }
+
   let exif: Uint8Array | null = null;
   const described = meta.refs.get('cdsc');
   for (const [id, type] of meta.types) {

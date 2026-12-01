@@ -157,6 +157,32 @@ describe('a HEIF file', () => {
     });
   });
 
+  it("takes a grid's colour from its tiles when the grid itself says none, as an older iPhone's HEIC does", () => {
+    // Seen on a real iPhone X file: `colr` (Display P3) on each tile, none on the grid.
+    const grid = (gridProps: Uint8Array[], tileProps: Uint8Array[]) =>
+      buildHeif({
+        major: 'heic',
+        compatible: ['mif1', 'heic'],
+        primary: 1,
+        items: [
+          { id: 1, type: 'grid', data: new Uint8Array([0, 0, 1, 1, 0x0f, 0xc0, 0x0b, 0xd0]), inIdat: true, properties: [heifProperty.ispe(4032, 3024), ...gridProps] },
+          { id: 2, type: 'hvc1', data: new Uint8Array(40), properties: [heifProperty.hvcC(8), heifProperty.ispe(512, 512), ...tileProps] },
+          { id: 3, type: 'hvc1', data: new Uint8Array(40), properties: [heifProperty.hvcC(8), heifProperty.ispe(512, 512), ...tileProps] },
+        ],
+        refs: { dimg: [[1, 2, 3]] },
+      });
+    const onTiles = readHeif(grid([], [heifProperty.nclx(12, 13, 6)]));
+    expect(onTiles?.colour).toEqual([{ kind: 'nclx', primaries: 12, transfer: 13, matrix: 6, fullRange: expect.any(Boolean) }]);
+    expect(onTiles && heifNeedsWideDecode(onTiles)).toBe(true);
+    expect(onTiles?.bitDepth).toBe(8);
+    // The grid's own colour stands when it says one, whatever its tiles say.
+    expect(readHeif(grid([heifProperty.nclx(1, 13, 6)], [heifProperty.nclx(12, 13, 6)]))?.colour).toMatchObject([{ primaries: 1 }]);
+    // Neither says: none, and the plain decode.
+    const none = readHeif(grid([], []));
+    expect(none?.colour).toEqual([]);
+    expect(none && heifNeedsWideDecode(none)).toBe(false);
+  });
+
   it('takes the orientation from irot and imir, not from the EXIF, which browsers do not apply to a HEIF', () => {
     const file = (properties: Uint8Array[], exifOrientation: number) =>
       buildHeif({
