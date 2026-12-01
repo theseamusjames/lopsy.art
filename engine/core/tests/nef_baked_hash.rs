@@ -65,6 +65,13 @@ fn linear_hash(data: &[u8]) -> u64 {
 /// a file without one came to be placed where the camera's JPEG is (the
 /// two D3 files moved by one column) and compressed files came to open;
 /// both D850 files' with the matrix of the engine's own the D850 takes.
+///
+/// **The baked hashes are stale.** They were recorded with the bilinear
+/// demosaic; the baked decode now takes `dng::demosaic::demosaic` (GBTF
+/// green, MLRI red and blue), which changes every baked pixel, so this test
+/// fails on the samples until the baked column is recorded again with
+/// `LOPSY_NEF_HASH_PRINT=1` where they are. Nothing else moved: the linear
+/// column hashes the plane before the demosaic and must still match.
 const EXPECTED: [(&str, u64, u64); 15] = [
     ("NIKON D200 Packed { bits: 12, row_bytes: 5856, msb_first: true } 12-bit", 0xbcd76d0162bdde60, 0x3716b1fd36e83ca5),
     ("NIKON D3 Compressed { lossless: true } 12-bit", 0xe0859daa1241bb05, 0x229c5b78e3f35a4d),

@@ -59,6 +59,13 @@ fn linear_hash(data: &[u8]) -> u64 {
 /// (file, baked decode, linear plane and defaults), recorded when the CR2
 /// decoder was added; the 5D Mark III's and 5D Mark IV's again when those
 /// bodies took a matrix of the engine's own.
+///
+/// **The baked hashes are stale.** They were recorded with the bilinear
+/// demosaic; the baked decode now takes `dng::demosaic::demosaic` (GBTF
+/// green, MLRI red and blue), which changes every baked pixel, so this test
+/// fails on the samples until the baked column is recorded again with
+/// `LOPSY_CR2_HASH_PRINT=1` where they are. Nothing else moved: the linear
+/// column hashes the plane before the demosaic and must still match.
 const EXPECTED: [(&str, u64, u64); 7] = [
     ("EOS-20D_RAW.CR2", 0x83011e5be747bcff, 0xc84ac2fd34b289cc),
     ("EOS-40D_RAW.CR2", 0x8800fd339d3e0d97, 0xb29f82057675438f),

@@ -446,7 +446,7 @@ pub struct Cr2Image {
 }
 
 /// The baked decode: a CR2 to sRGB f32 RGBA, upright and cropped, through
-/// the DNG baked decode's steps (bilinear demosaic, the matrix, the sRGB
+/// the DNG baked decode's steps (the Bayer demosaic, the matrix, the sRGB
 /// transfer, orientation), with its exposure matched to the camera's
 /// preview as an ARW's is (`arw::read_arw`), or auto-levels without one.
 pub fn read_cr2(data: &[u8]) -> Result<Cr2Image, String> {
@@ -457,7 +457,7 @@ pub fn read_cr2(data: &[u8]) -> Result<Cr2Image, String> {
     for v in plane.iter_mut() {
         *v = v.max(0.0);
     }
-    let mut rgb = crate::dng::demosaic::try_bilinear(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Canon RAW's pixels")?;
+    let mut rgb = crate::dng::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Canon RAW's pixels")?;
     drop(plane);
     // A clipped channel carries its white-balance gain: clipped at the
     // lowest clip level, a clipped highlight is white before the matrix.

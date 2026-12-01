@@ -470,7 +470,15 @@ the newer version made.
 
 - **Loading, the working image and the full size.** RAF, DNG, Sony ARW, Canon CR2 and Nikon NEF decode on a pool of
   workers into the engine's RAW develop stage; an iPhone ProRAW's local
-  tone map (its gain table map) is applied there. A DNG's data may be
+  tone map (its gain table map) is applied there. A Fujifilm X-Trans RAF
+  is demosaiced with Markesteijn's method; a file with a Bayer filter (a
+  DNG from a camera or Adobe's converter, ARW, CR2, NEF) with a
+  directional one that keeps fine detail sharp and free of the zipper
+  edges and false colour plain interpolation leaves (green estimated
+  along rows and columns and blended by how smoothly each direction's
+  colour runs, green from its own samples alone at an edge between
+  saturated colours, red lettering on cyan, so such edges stay as clean
+  as before; then red and blue fitted to that green). A DNG's data may be
   uncompressed (8 to 16 bits a sample), lossless JPEG, lossy JPEG
   (Adobe's lossy conversions, 8-bit linear tiles) or deflate; one in
   JPEG XL is not read. DNGs written by a camera open the same way

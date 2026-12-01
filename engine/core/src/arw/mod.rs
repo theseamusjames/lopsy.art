@@ -101,7 +101,7 @@
 //!   is a `dng::linear::PlaneParams`). Its develop settings are a RAF's
 //!   model: a fixed matrix and channel-gain white balance.
 //! - [`read_arw`], the baked decode, takes that plane, demosaics it with
-//!   `dng::demosaic::bilinear` and finishes it with the DNG baked decode's
+//!   `dng::demosaic::demosaic` and finishes it with the DNG baked decode's
 //!   `bake_colour` (the matrix) and `bake_finish` (the engine's neutral
 //!   base curve where a DNG's profile tone curve goes, as the RAW develop
 //!   defaults use it; sRGB, auto-levels, orientation), to the same sRGB f32
@@ -610,7 +610,7 @@ pub struct ArwImage {
 }
 
 /// The baked decode: a Sony raw to sRGB f32 RGBA, upright and cropped,
-/// through the DNG baked decode's steps (bilinear demosaic, the camera
+/// through the DNG baked decode's steps (the Bayer demosaic, the camera
 /// matrix, the sRGB transfer, auto-levels, orientation).
 pub fn read_arw(data: &[u8]) -> Result<ArwImage, String> {
     let prep = linear::prepare_arw(data)?;
@@ -631,7 +631,7 @@ pub fn bake_matched(prep: linear::ArwPrepared, preview: &exposure::Preview) -> R
     for v in plane.iter_mut() {
         *v = v.max(0.0);
     }
-    let mut rgb = crate::dng::demosaic::try_bilinear(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Sony RAW's pixels")?;
+    let mut rgb = crate::dng::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Sony RAW's pixels")?;
     drop(plane);
     // A clipped channel carries its white-balance gain; clipped at the
     // lowest clip level, a clipped highlight is white before the matrix.
@@ -685,7 +685,7 @@ pub fn bake_prepared(prep: linear::ArwPrepared, exposure_ev: f32) -> Result<ArwI
             *v *= gain;
         }
     }
-    let mut rgb = crate::dng::demosaic::try_bilinear(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Sony RAW's pixels")?;
+    let mut rgb = crate::dng::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Sony RAW's pixels")?;
     // A clipped channel carries its white-balance gain (R and B clip at
     // their gains, above green's 1), which a calibrated matrix turns into
     // magenta highlights. With measured colour or the engine's table,

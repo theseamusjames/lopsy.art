@@ -35,7 +35,9 @@ engine/
       raf/            # RAF decode: the baked import, and linear camera RGB for the develop chain;
                       # lens.rs: its lens tables as the lens pass's radial curves
       dng/            # DNG decode: the baked import (mod.rs), linear camera RGB (linear.rs),
-                      # and camera colour by the DNG specification's method (camera_color.rs)
+                      # and camera colour by the DNG specification's method (camera_color.rs);
+                      # demosaic.rs: the Bayer demosaic every 2×2 format takes (GBTF green, MLRI
+                      # red and blue), tiled, band-exact within its REACH
       arw/            # Sony ARW decode (lossy, uncompressed, lossless; the SR2 block) onto
                       # the DNG decode's plane, renders and baked finish; measured colour for
                       # the bodies with data, camera_colour's matrix or Sony's (approximate) otherwise

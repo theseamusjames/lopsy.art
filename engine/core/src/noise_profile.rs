@@ -82,23 +82,28 @@
 //! - `Bayer` and `XTrans` were measured by simulating the engine's own
 //!   renders on a flat field with noise in one colour's samples at a time
 //!   (the `#[ignore]`d test `print_measured_spread_tables` prints them) and
-//!   are stored as literals. The X-Trans demosaic (Markesteijn's) is
-//!   adaptive, and the chroma median after it is not linear, so its table
-//!   is its behaviour on a flat noisy field, and the noise of all three
+//!   are stored as literals. Both demosaics are adaptive (the X-Trans one,
+//!   Markesteijn's, followed by a chroma median that is not linear; the
+//!   Bayer one's direction weights and fits follow the data), so a table is
+//!   its behaviour on a flat noisy field, and the noise of all three
 //!   colours together is not the sum of each alone: simulated with every
 //!   colour noisy at once (at a high-ISO file's sample variances, R : G : B
-//!   1.9 : 1 : 1.8 as on the real files), each channel's variance came out
-//!   about 1.35 times the table's sum at the pixel, the guide and level 1,
-//!   1.15 at level 2 and near 1 at levels 3 and 4, whatever the noise's
-//!   size. [`NoiseSpread::together`] holds those ratios (averaged over the
-//!   three channels; 1 for the linear demosaics), and a variance from the
-//!   table is multiplied by it. Every DNG-plane format (DNG,
-//!   ARW, CR2, NEF) takes the `Bayer` table, the bilinear demosaic's, which
-//!   is linear, so its sum is exact; a Bayer RAF takes it too, although
-//!   RAF's linear render runs its chroma median after that demosaic as
-//!   well, which leaves red and blue about 0.65 to 0.85 of the table's
-//!   variance at the pixel, the guide and level 1 and green about 1.05 to
-//!   1.1 (`NoiseSource` has no kind for that path).
+//!   1.9 : 1 : 1.8 as on the real files), each channel's variance came out,
+//!   for X-Trans, about 1.35 times the table's sum at the pixel, the guide
+//!   and level 1, 1.15 at level 2 and near 1 at levels 3 and 4, and for
+//!   Bayer 1.24 at the pixel, 0.93 to 0.96 at the guide and levels 1 and 2
+//!   and near 1 beyond, whatever the noise's size (the Bayer demosaic takes
+//!   green from its own samples alone where the colour difference is the
+//!   rougher, which noise in one colour alone makes it, so its table holds
+//!   no red or blue noise in green and the factors carry what all three
+//!   colours together put there). [`NoiseSpread::together`] holds those
+//!   ratios (averaged over the three channels; 1 for three samples a
+//!   pixel), and a variance from the table is multiplied by it. Every
+//!   DNG-plane format (DNG, ARW, CR2, NEF) takes the `Bayer` table; a Bayer
+//!   RAF takes it too, although RAF's linear render runs its chroma median
+//!   after that demosaic as well, which leaves red and blue about 0.42 to
+//!   0.78 of the table's variance at the pixel, the guide and level 1 and
+//!   green about 1.01 to 1.04 (`NoiseSource` has no kind for that path).
 
 use std::sync::OnceLock;
 
@@ -108,7 +113,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NoiseSource {
-    /// One sample a pixel behind a 2 × 2 Bayer filter, demosaiced bilinearly.
+    /// One sample a pixel behind a 2 × 2 Bayer filter (`dng::demosaic`).
     Bayer,
     /// One sample a pixel behind a 6 × 6 X-Trans filter (Markesteijn).
     XTrans,
@@ -472,9 +477,9 @@ pub struct NoiseSpread {
     pub stages: [[[f32; 6]; 3]; STAGES],
     /// Per stage, how much more noise each channel has when every colour's
     /// samples are noisy at once than the sum of `stages` over the colours
-    /// gives: 1 for a demosaic that is linear (Bayer's bilinear one, three
-    /// samples a pixel); measured for X-Trans, whose demosaic is adaptive
-    /// and whose chroma median is not linear. Multiply a variance from
+    /// gives: 1 for three samples a pixel; measured for the mosaics, whose
+    /// demosaics are adaptive (and X-Trans's chroma median is not linear).
+    /// Multiply a variance from
     /// [`NoiseSpread::variance`] by it.
     pub together: [f32; STAGES],
 }
@@ -518,48 +523,50 @@ fn linear_spread() -> NoiseSpread {
     NoiseSpread { stages, together: [1.0; STAGES] }
 }
 
-/// The bilinear Bayer demosaic's spread (`dng::demosaic::bilinear`),
-/// measured by `print_measured_spread_tables`.
+/// The Bayer demosaic's spread (`dng::demosaic::demosaic`), measured by
+/// `print_measured_spread_tables`.
 static BAYER_SPREAD: NoiseSpread = NoiseSpread {
     stages: [
         // pixel: from R, G and B samples; RR, GG, BB, RG, RB, GB
         [
-            [5.625131e-1, 0.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 6.245701e-1, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 5.620548e-1, 0.0, 0.0, 0.0],
+            [5.658789e-1, 4.266101e-12, 8.680318e-12, -9.043843e-10, 1.883544e-9, 2.128971e-12],
+            [4.528545e-6, 5.995903e-1, 4.536901e-6, 1.361805e-3, 3.500201e-6, 1.363975e-3],
+            [8.67069e-12, 4.262019e-12, 5.653901e-1, 2.131902e-12, 8.25216e-10, -8.412697e-11],
         ],
         // guide: from R, G and B samples; RR, GG, BB, RG, RB, GB
         [
-            [2.991921e-1, 0.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 2.002721e-1, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 2.987912e-1, 0.0, 0.0, 0.0],
+            [3.022311e-1, 6.001871e-13, 2.622786e-12, -5.873056e-10, 1.596526e-9, -3.287597e-13],
+            [5.84984e-7, 1.802834e-1, 5.863433e-7, 2.259152e-4, 3.036667e-7, 2.263159e-4],
+            [2.616384e-12, 5.977433e-13, 3.018028e-1, -3.22255e-13, 5.113294e-10, 7.380197e-11],
         ],
         // level 1: from R, G and B samples; RR, GG, BB, RG, RB, GB
         [
-            [2.037089e-1, 0.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 1.223407e-1, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 2.032885e-1, 0.0, 0.0, 0.0],
+            [2.065785e-1, 3.199081e-13, 1.823056e-12, -4.141642e-10, 1.278931e-9, -2.59083e-13],
+            [2.270178e-7, 1.111008e-1, 2.272091e-7, 1.003893e-4, 7.786742e-8, 1.00522e-4],
+            [1.815669e-12, 3.179967e-13, 2.061354e-1, -2.534218e-13, 3.430572e-10, 1.243321e-10],
         ],
         // level 2: from R, G and B samples; RR, GG, BB, RG, RB, GB
         [
-            [5.586737e-2, 0.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 2.922027e-2, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 5.553234e-2, 0.0, 0.0, 0.0],
+            [5.759943e-2, 6.775351e-14, 5.563145e-13, -4.873658e-11, 5.695359e-10, -7.409568e-14],
+            [1.803804e-8, 2.806515e-2, 1.803958e-8, 8.231986e-6, -6.264267e-9, 8.307394e-6],
+            [5.508305e-13, 6.741622e-14, 5.725545e-2, -7.188321e-14, 5.855126e-11, 9.768398e-11],
         ],
         // level 3: from R, G and B samples; RR, GG, BB, RG, RB, GB
         [
-            [1.42843e-2, 0.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 7.257848e-3, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 1.41423e-2, 0.0, 0.0, 0.0],
+            [1.457438e-2, 1.671359e-14, 1.44016e-13, 3.687535e-12, 4.534532e-10, -1.794816e-14],
+            [3.050062e-9, 7.17764e-3, 3.054989e-9, 4.848448e-7, -2.335835e-9, 5.498568e-7],
+            [1.437766e-13, 1.667708e-14, 1.442923e-2, -1.776483e-14, 1.403145e-10, 1.93415e-11],
         ],
         // level 4: from R, G and B samples; RR, GG, BB, RG, RB, GB
         [
-            [3.576022e-3, 0.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 1.81413e-3, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 3.586371e-3, 0.0, 0.0, 0.0],
+            [3.599874e-3, 4.18563e-15, 3.458734e-14, 5.17396e-12, 1.774312e-10, -4.216816e-15],
+            [7.373975e-10, 1.809754e-3, 7.394407e-10, 1.507166e-8, -6.038956e-10, 3.898104e-8],
+            [3.566866e-14, 4.221858e-15, 3.609695e-3, -4.63183e-15, 2.17273e-10, -5.29004e-11],
         ],
     ],
-    together: [1.0; STAGES],
+    // All three colours noisy at once (R : G : B sample variances 1.9 : 1 :
+    // 1.8), over the sum of each alone: pixel, guide, levels 1 to 4.
+    together: [1.243, 0.953, 0.929, 0.961, 0.995, 1.006],
 };
 
 /// The X-Trans linear render's spread (Markesteijn, then the chroma median),
@@ -852,7 +859,7 @@ mod tests {
         DngBayer,
         /// RAF's linear render of an X-Trans mosaic.
         RafXTrans,
-        /// RAF's linear render of a Bayer mosaic (bilinear, then the
+        /// RAF's linear render of a Bayer mosaic (the Bayer demosaic, then the
         /// chroma median): for comparison only.
         RafBayer,
     }
@@ -1017,8 +1024,7 @@ mod tests {
     }
 
     /// Measures the Bayer and X-Trans tables at 2304 × 2304 and prints them
-    /// as the literals above, with X-Trans's `together` factors (and
-    /// Bayer's, which a linear demosaic keeps at 1); also Bayer RAF's table
+    /// as the literals above, with their `together` factors; also Bayer RAF's table
     /// (with its chroma median), for comparison. Run with
     /// `cargo test -p lopsy-core --release noise_profile::tests::print_measured_spread_tables -- --ignored --nocapture`.
     #[test]
@@ -1027,13 +1033,14 @@ mod tests {
         const SIZE: u32 = 2304;
         let bayer = measure_spread(Path::DngBayer, SIZE, 100);
         let xtrans = measure_spread(Path::RafXTrans, SIZE, 200);
-        println!("{}", literal("BAYER_SPREAD", "The bilinear Bayer demosaic's spread (`dng::demosaic::bilinear`),\n/// measured by `print_measured_spread_tables`.", &bayer));
+        println!("{}", literal("BAYER_SPREAD", "The Bayer demosaic's spread (`dng::demosaic::demosaic`), measured by\n/// `print_measured_spread_tables`.", &bayer));
         println!("{}", literal("XTRANS_SPREAD", "The X-Trans linear render's spread (Markesteijn, then the chroma median),\n/// measured by `print_measured_spread_tables`.", &xtrans));
         let together = measure_together(Path::RafXTrans, &xtrans, SIZE, 400);
         let values: Vec<String> = together.iter().map(|v| format!("{v:.3}")).collect();
         println!("XTRANS_SPREAD's together: [{}]", values.join(", "));
         let bayer_together = measure_together(Path::DngBayer, &bayer, SIZE, 500);
-        println!("Bayer's together (1 for a linear demosaic): {bayer_together:.3?}");
+        let values: Vec<String> = bayer_together.iter().map(|v| format!("{v:.3}")).collect();
+        println!("BAYER_SPREAD's together: [{}]", values.join(", "));
         let raf_bayer = measure_spread(Path::RafBayer, SIZE, 300);
         for stage in 0..STAGES {
             let ratio: Vec<String> = (0..3).map(|c| format!("{:.3}", raf_bayer[stage][c][c] / bayer[stage][c][c])).collect();
@@ -1065,9 +1072,8 @@ mod tests {
         }
     }
 
-    /// Re-measures the `together` factors at 768 × 768: X-Trans's within 8 %
-    /// of the stored ones, and Bayer's (whose demosaic is linear, so its sum
-    /// is exact and its factors are 1) within 8 % of 1.
+    /// Re-measures the `together` factors at 768 × 768: X-Trans's and
+    /// Bayer's (both demosaics are adaptive) within 8 % of the stored ones.
     #[test]
     fn the_stored_together_factors_match_a_fresh_measurement() {
         for (path, source) in [(Path::RafXTrans, NoiseSource::XTrans), (Path::DngBayer, NoiseSource::Bayer)] {
