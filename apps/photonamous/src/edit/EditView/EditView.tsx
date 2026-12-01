@@ -61,6 +61,7 @@ import { ClippingButtons } from '../ClippingButtons/ClippingButtons';
 import { ZoomField } from '../ZoomField/ZoomField';
 import { CropTool } from '../CropTool/CropTool';
 import { WhiteBalanceMenu } from '../WhiteBalanceMenu/WhiteBalanceMenu';
+import type { WhiteBalanceValues } from '../WhiteBalanceMenu/white-balance-mode';
 import { LensProfileSwitch } from '../LensProfileSwitch/LensProfileSwitch';
 import { WhiteBalancePicker } from '../WhiteBalancePicker/WhiteBalancePicker';
 import { isWhiteBalanceWaiting, kelvinDisplay } from '../../engine/white-balance';
@@ -466,6 +467,24 @@ export function EditView({
   }, [engine, canEdit, status.kind, asset.id]);
   const photoInfo = photoInfoFor?.assetId === asset.id ? photoInfoFor.info : null;
 
+  // Auto white balance for a photo that is not RAW: measured by the engine on the photo before edits, once it is ready.
+  const [sceneAutoWbFor, setSceneAutoWbFor] = useState<{ readonly assetId: string; readonly values: WhiteBalanceValues } | null>(null);
+  const isSceneAutoWb = engine !== null && photoInfo !== null && !photoInfo.isRaw;
+  useEffect(() => {
+    if (!engine || !isSceneAutoWb) return;
+    let isCancelled = false;
+    const assetId = asset.id;
+    engine.autoWhiteBalance().then(
+      (values) => {
+        if (!isCancelled && values) setSceneAutoWbFor({ assetId, values });
+      },
+      (err: unknown) => console.warn('Photonamous: Auto white balance could not be measured', err),
+    );
+    return () => {
+      isCancelled = true;
+    };
+  }, [engine, isSceneAutoWb, asset.id]);
+
   // Kept with the photo it was read from: another photo shows none until its own is read.
   const [histogramFor, setHistogramFor] = useState<{ readonly key: string; readonly bins: Uint32Array; readonly hdrWhiteBin: number | null } | null>(null);
   const histogram = histogramFor?.key === photoKey ? histogramFor : null;
@@ -509,7 +528,8 @@ export function EditView({
     }
   }, [engine, savedRecipe, engineRecipe, commit, reportProblem]);
 
-  const autoWhiteBalance = photoInfo?.autoWhiteBalance ?? null;
+  const autoWhiteBalance =
+    photoInfo?.autoWhiteBalance ?? (isSceneAutoWb && sceneAutoWbFor?.assetId === asset.id ? sceneAutoWbFor.values : null);
   const whiteBalancePresets = useMemo(() => photoInfo?.whiteBalancePresets ?? [], [photoInfo]);
   const kelvinReadout = photoInfo?.kelvin ?? null;
   // Kelvin may depend on Tint too (measured Kelvin): the readout is the shown recipe's.
