@@ -1,5 +1,6 @@
 import { useLibraryPrintShelf } from '../../edit/print-preview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CameraProfileStore } from '../../edit/camera-profile-import';
 import { Paintbrush, RotateCw } from 'lucide-react';
 import type { Asset, AssetId, Json, PresetId, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { Recipe, RecipeGroupId } from '@lopsy/photos-core/library/recipe';
@@ -149,6 +150,15 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
     [session],
   );
   const onDeletePreset = useCallback((id: PresetId) => session.deletePreset(id), [session]);
+  // Camera profiles the user adds are files in the library (photos-core `camera-profiles.ts`).
+  const cameraProfileStore = useMemo<CameraProfileStore>(
+    () => ({
+      list: () => session.listCameraProfiles(),
+      read: (ref) => session.readCameraProfile(ref),
+      add: (bytes, info) => session.addCameraProfile(bytes, info),
+    }),
+    [session],
+  );
   const onCopyEdits = useCallback(
     (copied: CopiedEdits) => {
       setCopiedEdits(copied);
@@ -227,6 +237,7 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
         printProfiles={printProfiles}
         onSavePreset={onSavePreset}
         onDeletePreset={onDeletePreset}
+        cameraProfileStore={cameraProfileStore}
         onCopyEdits={onCopyEdits}
         onPasteEdits={onPasteEdits}
         canPasteEdits={copiedEdits !== null}

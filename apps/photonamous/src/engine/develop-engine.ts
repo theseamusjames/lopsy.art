@@ -83,6 +83,11 @@ import initWasm, {
   rawRendersFinishedBands,
   rawTemperatureForKelvin,
   rawWhiteBalance,
+  cameraProfileMatches,
+  cameraProfileWhite,
+  cameraProfileDescribe,
+  setDevelopCameraProfile,
+  clearDevelopCameraProfile,
   decodeAndUploadImage,
   flipLayer,
   removeLayer,
@@ -221,6 +226,7 @@ import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fi
 import { decodeRawInWorkers, DecodeAbortedError, openRawFrame, RawPrepareError, RawRefusedError, type FrameSize } from './raw/raw-decode';
 import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
+import { addedProfileWhite, cameraProfileById, loadedCameraProfiles, subscribeCameraProfiles, type LoadedCameraProfile } from './camera-profiles';
 import { exportEncoder } from './encode/export-encoder';
 import { rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, type RawDevelopSettings } from './raw-develop';
 import { MONOCHROME_PROFILE_ID, profilesFor, type DevelopProfile } from './profiles';
@@ -436,6 +442,15 @@ export interface PhotoInfo {
    * Null without lens data.
    */
   readonly lensOpens: { readonly distortion: boolean; readonly fringes: boolean; readonly falloff: boolean } | null;
+  /** The camera a RAW photo was taken with, as its file names it; null otherwise. */
+  readonly cameraModel: string | null;
+  /**
+   * Whether camera profiles the user adds can develop this photo: RAW, on
+   * the linear path, its white balance recorded.
+   */
+  readonly takesAddedProfiles: boolean;
+  /** The profiles the user added that are for this photo's camera (`camera-profiles.ts`), by name. */
+  readonly addedProfiles: readonly DevelopProfile[];
 }
 
 export type ToneValues = Recipe['tone'];
@@ -455,6 +470,10 @@ type CanvasSpace = 'srgb' | 'display-p3';
 
 export interface DevelopEngine {
   photoInfo(): PhotoInfo;
+  /** The engine's reading of a camera profile file, as JSON (`cameraProfileDescribe`); throws with the engine's sentence for one it refuses. */
+  describeCameraProfile(bytes: Uint8Array): string;
+  /** Whether a profile for the camera `profileModel` is for a photo from `photoModel` (`cameraProfileMatches`). */
+  cameraProfileFits(profileModel: string, photoModel: string): boolean;
   /** 4 × 256 bins (R, G, B, luminance) of the displayed render; null when the engine cannot read one now. */
   readHistogram(): Promise<Uint32Array | null>;
   /**
@@ -1226,6 +1245,11 @@ class PhotoEngine implements DevelopEngine {
   /** A photo that is not RAW: Auto white balance's answer for the photo loaded (`loaded`), kept for it. */
   private sceneAutoWb: { readonly loaded: object; readonly values: Promise<{ temperature: number; tint: number } | null> } | null = null;
   private engineProfiles: DevelopProfile[] = [];
+  /** The camera profile the user added that the engine holds (`setDevelopCameraProfile`), by id; null for none. */
+  private appliedCameraProfile: string | null = null;
+  /** Each added profile's white balance for this photo, by profile id (the photo's own gain). */
+  private addedWhites = new Map<string, ReturnType<typeof addedProfileWhite>>();
+  private readonly stopCameraProfiles: () => void;
   private colorNote: string | null = null;
   /** Oriented size, before framing. */
   private sourceSize: Size | null = null;
@@ -1340,6 +1364,13 @@ class PhotoEngine implements DevelopEngine {
     this.isScreen = isScreen;
     this.gpuWork = new GpuWork(isScreen ? workSignalFor(canvas, rendererName()) : null);
     this.path = developPathFor(isWorkingSpace);
+    // A profile the recipe names may be read after the photo opened: the recipe is applied again then.
+    this.stopCameraProfiles = subscribeCameraProfiles(() => {
+      if (this.isDisposed || !this.rawDefaults || !this.sourceSize) return;
+      this.appliedRawJson = null;
+      this.applyRecipe();
+      this.invalidate();
+    });
     // Told at start-up whatever the display, then whenever it changes.
     this.screenSpace = this.setCanvasSpace(this.screenSpaceFor(currentStatus().display), this.wantsHdr(currentStatus().display));
     this.noteScreen();
@@ -2116,12 +2147,64 @@ class PhotoEngine implements DevelopEngine {
   private setRawDefaults(defaults: RawDevelopSettings | null): void {
     this.rawDefaults = defaults;
     this.appliedRawJson = null;
+    this.addedWhites.clear();
     if (!defaults) {
       this.autoWb = null;
       this.engineProfiles = [];
       this.raw = null;
       clearRawDevelop(this.engine);
     }
+  }
+
+  /**
+   * The camera profile the user added that the recipe names, when this
+   * photo can use it: RAW on the linear path, its white balance recorded,
+   * and the profile made for its camera. Null otherwise (the camera's own
+   * look stands in).
+   */
+  private usableCameraProfile(): LoadedCameraProfile | null {
+    const raw = this.raw;
+    if (!raw || this.path !== 'linear' || !raw.description.asShotGain) return null;
+    const profile = cameraProfileById(this.recipe.profile.id);
+    if (!profile || !cameraProfileMatches(profile.description.cameraModel, raw.description.cameraModel)) return null;
+    return profile;
+  }
+
+  /** Puts the profile's tables in the engine, or takes them out; false when the engine refused the file. */
+  private holdCameraProfile(profile: LoadedCameraProfile | null): boolean {
+    const id = profile?.id ?? null;
+    if (id === this.appliedCameraProfile) return true;
+    try {
+      if (profile) setDevelopCameraProfile(this.engine, profile.bytes);
+      else clearDevelopCameraProfile(this.engine);
+      this.appliedCameraProfile = id;
+      return true;
+    } catch (error) {
+      console.warn('Photonamous: the camera profile could not be used', error);
+      clearDevelopCameraProfile(this.engine);
+      this.appliedCameraProfile = null;
+      return false;
+    }
+  }
+
+  /** `rawSettingsFor` for the recipe, through a camera profile the user added when the photo can use it. */
+  private rawSettings(defaults: RawDevelopSettings, white: RawWhiteBalance | undefined, isMixedMonochrome: boolean): RawDevelopSettings {
+    const added = this.usableCameraProfile();
+    const gain = this.raw?.description.asShotGain;
+    if (added && gain && this.holdCameraProfile(added)) {
+      try {
+        let addedWhite = this.addedWhites.get(added.id);
+        if (!addedWhite) {
+          addedWhite = addedProfileWhite(added.description, gain, cameraProfileWhite);
+          this.addedWhites.set(added.id, addedWhite);
+        }
+        return rawSettingsFor(defaults, this.recipe, this.engineProfiles, addedWhite, isMixedMonochrome, added.description);
+      } catch (error) {
+        console.warn('Photonamous: the camera profile gave no white balance; the camera look is used', error);
+      }
+    }
+    this.holdCameraProfile(null);
+    return rawSettingsFor(defaults, this.recipe, this.engineProfiles, white, isMixedMonochrome);
   }
 
   private applyRecipe(): void {
@@ -2139,7 +2222,7 @@ class PhotoEngine implements DevelopEngine {
     if (this.rawDefaults) {
       const white = this.raw?.whiteBalance;
       const json = rawSettingsJson(
-        rawSettingsFor(this.rawDefaults, this.recipe, this.engineProfiles, white, isMixedMonochrome),
+        this.rawSettings(this.rawDefaults, white, isMixedMonochrome),
         rawReferenceFor(this.rawDefaults, this.engineProfiles, white),
       );
       if (json !== this.appliedRawJson) {
@@ -2725,7 +2808,27 @@ class PhotoEngine implements DevelopEngine {
       colorNote: this.colorNote,
       lens: isRaw ? (this.raw?.description.lens?.corrects ?? null) : null,
       lensOpens: isRaw && this.raw?.description.lens ? (this.raw.description.lens.opening?.corrects ?? this.raw.description.lens.corrects) : null,
+      cameraModel: isRaw ? (this.raw?.description.cameraModel ?? null) : null,
+      takesAddedProfiles: isRaw && this.path === 'linear' && this.raw?.description.asShotGain != null,
+      addedProfiles: this.addedProfilesForPhoto(),
     };
+  }
+
+  describeCameraProfile(bytes: Uint8Array): string {
+    return cameraProfileDescribe(bytes);
+  }
+
+  cameraProfileFits(profileModel: string, photoModel: string): boolean {
+    return cameraProfileMatches(profileModel, photoModel);
+  }
+
+  /** The loaded profiles the user added that are for this photo's camera. */
+  private addedProfilesForPhoto(): DevelopProfile[] {
+    const raw = this.raw;
+    if (!raw || this.path !== 'linear' || !raw.description.asShotGain) return [];
+    return loadedCameraProfiles()
+      .filter((p) => cameraProfileMatches(p.description.cameraModel, raw.description.cameraModel))
+      .map((p) => ({ id: p.id, name: p.description.name, role: 'look' as const }));
   }
 
   async sampleAt(x: number, y: number, patch = 1): Promise<readonly [number, number, number] | null> {
@@ -4308,6 +4411,7 @@ class PhotoEngine implements DevelopEngine {
     if (this.isScreen) noteScreenHdr(false);
     this.isDisposed = true;
     this.stopDisplay();
+    this.stopCameraProfiles();
     window.removeEventListener(GPU_LOST_EVENT, this.handleGpuLost);
     this.canvas.removeEventListener('webglcontextlost', this.handleGpuLost);
     this.lostListeners.clear();

@@ -1,0 +1,101 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
+import { cameraProfileById, forgetCameraProfiles, loadLibraryCameraProfiles, loadedCameraProfiles, parseCameraProfileDescription } from '../engine/camera-profiles';
+import { importCameraProfile, type CameraProfileStore } from './camera-profile-import';
+
+/** What the engine's `cameraProfileDescribe` answers (the parts the app reads). */
+const DESCRIPTION = JSON.stringify({
+  name: 'Studio',
+  cameraModel: 'Fujifilm X-T3',
+  hasHueSatMap: true,
+  hasLookTable: false,
+  baseCurve: null,
+  baselineExposureOffset: -0.25,
+  calibration: { first: { illuminant: 21, colorMatrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, analogBalance: [1, 1, 1], baselineExposure: -0.25 },
+});
+
+function memoryStore(): CameraProfileStore & { readonly added: CameraProfileRef[] } {
+  const added: CameraProfileRef[] = [];
+  const bytes = new Map<string, Uint8Array>();
+  return {
+    added,
+    list: async () => added,
+    read: async (ref) => bytes.get(ref.id) ?? new Uint8Array(),
+    add: async (b, info) => {
+      const ref = { id: 'dcp:0123456789abcdef', name: info.name, cameraModel: info.cameraModel, fileId: 'f1', size: b.length };
+      added.push(ref);
+      bytes.set(ref.id, b);
+      return ref;
+    },
+  };
+}
+
+const fits = (profile: string, photo: string) => profile.toLowerCase().endsWith(photo.toLowerCase());
+
+afterEach(() => forgetCameraProfiles());
+
+describe('adding a camera profile', () => {
+  it('reads, checks the camera, stores and loads it', async () => {
+    const store = memoryStore();
+    const result = await importCameraProfile(new Blob([new Uint8Array([1, 2, 3])]), { cameraModel: 'X-T3', describe: () => DESCRIPTION, fits }, store);
+    expect(result.ok).toBe(true);
+    expect(store.added.map((r) => r.name)).toEqual(['Studio']);
+    const loaded = cameraProfileById('dcp:0123456789abcdef');
+    expect(loaded?.description.baselineExposureOffset).toBe(-0.25);
+    expect(loaded?.description.calibrationJson).toContain('colorMatrix');
+    expect(loadedCameraProfiles()).toHaveLength(1);
+  });
+
+  it('says why when the engine refuses the file or it is for another camera, and stores nothing', async () => {
+    const store = memoryStore();
+    const refused = await importCameraProfile(
+      new Blob([new Uint8Array([0])]),
+      {
+        cameraModel: 'X-T3',
+        describe: () => {
+          throw new Error('This is not a camera profile (.dcp) file');
+        },
+        fits,
+      },
+      store,
+    );
+    expect(refused).toEqual({ ok: false, message: 'This camera profile cannot be used: This is not a camera profile (.dcp) file' });
+    const other = await importCameraProfile(new Blob([new Uint8Array([1])]), { cameraModel: 'X-T4', describe: () => DESCRIPTION, fits }, store);
+    expect(other.ok).toBe(false);
+    if (!other.ok) expect(other.message).toBe('“Studio” is a profile for the Fujifilm X-T3, and this photo was taken with the X-T4.');
+    expect(store.added).toEqual([]);
+    expect(loadedCameraProfiles()).toEqual([]);
+  });
+
+  it('loads the library’s profiles once each, leaving out one the engine refuses', async () => {
+    const refs: CameraProfileRef[] = [
+      { id: 'dcp:aaaaaaaaaaaaaaaa', name: 'Good', cameraModel: 'X', fileId: 'a', size: 1 },
+      { id: 'dcp:bbbbbbbbbbbbbbbb', name: 'Bad', cameraModel: 'X', fileId: 'b', size: 1 },
+    ];
+    let reads = 0;
+    const source = {
+      list: async () => refs,
+      read: async (ref: CameraProfileRef) => {
+        reads += 1;
+        return new Uint8Array([ref.fileId === 'a' ? 1 : 2]);
+      },
+      describe: (bytes: Uint8Array) => {
+        if (bytes[0] === 2) throw new Error('broken');
+        return DESCRIPTION;
+      },
+    };
+    expect(await loadLibraryCameraProfiles(source)).toBe(1);
+    expect(await loadLibraryCameraProfiles(source)).toBe(1);
+    // The good one is read once; the bad one is tried again (it may have been repaired).
+    expect(reads).toBe(3);
+    expect(cameraProfileById('dcp:aaaaaaaaaaaaaaaa')).toBeDefined();
+    expect(cameraProfileById('standard')).toBeUndefined();
+  });
+
+  it('reads the engine’s description defensively', () => {
+    expect(() => parseCameraProfileDescription('{}')).toThrow();
+    const d = parseCameraProfileDescription(JSON.stringify({ ...JSON.parse(DESCRIPTION), baseCurve: [0, 'x'], baselineExposureOffset: 'no' }));
+    expect(d.baseCurve).toBeNull();
+    expect(d.baselineExposureOffset).toBe(0);
+  });
+});

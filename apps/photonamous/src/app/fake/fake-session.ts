@@ -42,6 +42,7 @@ import {
 import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '@lopsy/photos-core/export/types';
 import { BUILT_IN_EXPORT_PRESETS, BUILT_IN_PRESETS, PresetTooLargeError, presetFits } from '@lopsy/photos-core/library/presets';
 import type { StorageAdapter, StorageKind } from '@lopsy/photos-core/storage/types';
+import { cameraProfileId, type CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 
 let counter = 0;
 export function fakeId(prefix: string): string {
@@ -563,6 +564,32 @@ export class FakeSession implements LibrarySession {
   subscribeSync(listener: () => void): () => void {
     this.syncListeners.add(listener);
     return () => this.syncListeners.delete(listener);
+  }
+
+  /** Camera profiles the user added: kept in memory here, as the library keeps them in storage. */
+  private cameraProfileFiles = new Map<string, { readonly ref: CameraProfileRef; readonly bytes: Uint8Array }>();
+
+  async listCameraProfiles(): Promise<readonly CameraProfileRef[]> {
+    return [...this.cameraProfileFiles.values()].map((p) => p.ref).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async addCameraProfile(bytes: Uint8Array, info: { readonly name: string; readonly cameraModel: string }): Promise<CameraProfileRef> {
+    const id = await cameraProfileId(bytes);
+    const known = this.cameraProfileFiles.get(id);
+    if (known) return known.ref;
+    const ref: CameraProfileRef = { id, name: info.name, cameraModel: info.cameraModel, fileId: fakeId('profile'), size: bytes.length };
+    this.cameraProfileFiles.set(id, { ref, bytes: bytes.slice() });
+    return ref;
+  }
+
+  async readCameraProfile(ref: CameraProfileRef): Promise<Uint8Array> {
+    const file = this.cameraProfileFiles.get(ref.id);
+    if (!file) throw new Error('No such camera profile');
+    return file.bytes.slice();
+  }
+
+  async removeCameraProfile(ref: CameraProfileRef): Promise<void> {
+    this.cameraProfileFiles.delete(ref.id);
   }
 
   async close(): Promise<void> {

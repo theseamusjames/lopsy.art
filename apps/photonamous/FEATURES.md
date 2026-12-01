@@ -776,6 +776,39 @@ the newer version made.
   white balance is applied): the decoder's sentence saying
   so sits in small text under the Profile menu, which a screen reader
   reads with the menu.
+- **Amount** (RAW photos, under the Profile menu, 0..200, 100 to start):
+  how strongly the chosen profile's look applies. 100 is the profile as
+  it comes; 0 is its neutral rendering (the profile's colour matrix and
+  exposure with none of its saturation, tone curve or film look: the
+  scene's brightness passes straight through to the output's
+  highlight roll-off); 200 doubles what the look changes. It blends the
+  two pictures in linear light after the tone sliders, so it never moves
+  the white balance. Copied with the Profile group; one history step a
+  change ("Profile amount +80"). On the 8-bit fallback (a GPU without
+  float targets) it does nothing.
+- **Added profiles** (RAW photos): **Add profile…** under the Profile
+  menu takes a DNG camera profile file (`.dcp`, as cameras' makers and
+  profiling tools write them). The engine reads it and refuses, with a
+  sentence in the Edit view's message line, a file that is not one, is
+  damaged, or is larger than 16 MB, and a profile made for another camera
+  ("“Studio” is a profile for the Canon EOS R5, and this photo was taken
+  with the X-T3"; the maker's name in front of the model does not
+  matter). A profile that fits is kept in the library (Library
+  data/Camera profiles/, so every device has it; the same file added
+  twice is one profile), listed under **Added profiles** in the Profile
+  menu of every photo from that camera, and chosen at once (one history
+  step, "Profile: Studio"). It develops the photo as the DNG
+  specification describes: its colour matrices (and forward matrices)
+  for its two illuminants, interpolated for the white balance's colour
+  temperature, follow Temperature and Tint as a DNG's do; its
+  hue/saturation map corrects colour before the tone sliders, its look
+  table and tone curve are its look (under Amount), and its baseline
+  exposure offset adds to the camera's. Without a tone curve it keeps the
+  camera's. A photo whose file does not record its white balance, the
+  8-bit fallback, and a photo whose recipe names a profile that is gone
+  or for another camera develop with the camera's own look. XMP sidecars
+  write it as `crs:CameraProfile` with its name. The White balance
+  section's Kelvin readout and presets stay the photo's own.
 - **Straighten**: Angle, and **Level** (draw along something that should
   be level). The crop shrinks to the largest rectangle inside. While the
   Angle slider is dragged, and for a moment (0.8 s) after an arrow-key
@@ -1161,6 +1194,23 @@ the newer version made.
   is fainter, as it would be in a large one made that small.
 - **Local contrast** (Large details, Small details, Haze) and **Sharpness
   & noise**.
+- **Camera calibration** (RAW photos only, the last section): corrects
+  the camera's own colour before any other edit. **Red hue**, **Red
+  saturation**, **Green hue**, **Green saturation**, **Blue hue** and
+  **Blue saturation** (each −100..100) move the red, green and blue
+  primaries of the transform from the camera's colour to the working
+  space: hue turns a primary up to 25° toward its neighbour (red toward
+  yellow at +100, green toward cyan, blue toward magenta), saturation
+  makes it up to twice or half as strong, and white stays white.
+  **Shadows tint** (−100 green, +100 magenta) tints the deepest shadows,
+  fading out by one stop below middle grey. Each slider is an ordinary
+  Edit slider (keyboard, typed values, double-click to reset, one history
+  step a change); the section has Reset and an eye like the others, and
+  its own group in Copy edits and presets (copied by default). XMP
+  sidecars carry it as `crs:RedHue` … `crs:BlueSaturation` and
+  `crs:ShadowTint`, number for number (the same range and direction; the
+  size of a shift at a given value is this app's own). Not on the 8-bit
+  fallback.
 - **Slider ranges.** Where a value past 100 means something the slider
   runs to 150, and 100 is no longer its end: Temperature and Tint run
   −200 to 200 (a camera's own presets reach that far); Contrast,

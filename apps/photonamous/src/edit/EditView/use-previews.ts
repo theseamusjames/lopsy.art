@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { loadedCameraProfiles, subscribeCameraProfiles, waitsForCameraProfile } from '../../engine/camera-profiles';
 import { recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Version } from '@lopsy/photos-core/library/types';
 import { isMobileNow } from '../../app/mobile';
@@ -59,6 +60,8 @@ export function usePreviews(
       const callback = callbackRef.current;
       const hash = recipeHash(recipe);
       if (!engine || !callback || !isPreviewStale(previewed.current, hash)) return Promise.resolve();
+      // A profile the user added that is still being read: the preview waits for it (the effect below runs again then).
+      if (waitsForCameraProfile(recipe.profile.id)) return Promise.resolve();
       const run = async () => {
         try {
           const previews = await renderPreviews(engine, recipe, isMobileNow() ? 'held' : 'load');
@@ -75,11 +78,12 @@ export function usePreviews(
     [engine],
   );
 
+  const cameraProfiles = useSyncExternalStore(subscribeCameraProfiles, loadedCameraProfiles);
   useEffect(() => {
     if (!isSettled) return;
     const timer = setTimeout(() => void refreshPreviews(savedRecipe), SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [isSettled, savedRecipe, refreshPreviews]);
+  }, [isSettled, savedRecipe, refreshPreviews, cameraProfiles]);
 
   return { refreshPreviews };
 }

@@ -159,6 +159,50 @@ describe('rawSettingsFor', () => {
   });
 });
 
+describe('the profile amount and the camera calibration', () => {
+  const defaults = parseRawDevelopSettings(DEFAULTS_JSON);
+
+  it('are left out of the JSON while they change nothing', () => {
+    const json = rawSettingsJson(rawSettingsFor(defaults, recipe({})));
+    expect(json).not.toContain('profileAmount');
+    expect(json).not.toContain('calibration');
+  });
+
+  it('reach setRawDevelop beside the settings once set', () => {
+    const edited: Recipe = { ...recipe({}), profile: { id: 'standard', amount: 40 }, calibration: { ...DEFAULT_RECIPE.calibration, redHue: 30, shadowTint: -10 } };
+    const settings = rawSettingsFor(defaults, edited);
+    expect(settings.profileAmount).toBeCloseTo(0.4, 10);
+    expect(settings.calibration).toEqual({ ...DEFAULT_RECIPE.calibration, redHue: 30, shadowTint: -10 });
+    const back = JSON.parse(rawSettingsJson(settings)) as Record<string, unknown>;
+    expect(back.profileAmount).toBeCloseTo(0.4, 10);
+    expect((back.calibration as Record<string, number>).redHue).toBe(30);
+    // The Amount does not change what the profile itself is.
+    expect(settings.saturation).toBe(rawSettingsFor(defaults, recipe({})).saturation);
+  });
+});
+
+describe('a camera profile the user added', () => {
+  const defaults = parseRawDevelopSettings(DEFAULTS_JSON);
+  const white = { settingsFor: () => ({ wbRatio: [1.1, 1, 0.9] as const, camToRgb: [1, 0, 0, 0, 1, 0, 0, 0, 1], weight: 0.25 }) };
+
+  it('takes its matrix and weight from the white, its curve and offset, no saturation or film look', () => {
+    const s = rawSettingsFor(defaults, recipe({ exposure: 0.5 }), [], white, false, { baseCurve: [0, 0.5, 1], baselineExposureOffset: -0.3 });
+    expect(s.camToRgb).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    expect(s.wbRatio).toEqual([1.1, 1, 0.9]);
+    expect(s.profileWeight).toBe(0.25);
+    expect(s.baseCurve).toEqual([0, 0.5, 1]);
+    expect(s.saturation).toBe(1);
+    expect(s.look).toBeNull();
+    expect(s.exposureEv).toBeCloseTo(0.38 - 0.3 + 0.5, 10);
+  });
+
+  it("keeps the camera's curve when the profile has none, and sends no weight without one", () => {
+    const s = rawSettingsFor(defaults, recipe({}), [], white, false, { baseCurve: null, baselineExposureOffset: 0 });
+    expect(s.baseCurve).toEqual(defaults.baseCurve);
+    expect(rawSettingsFor(defaults, recipe({}), [], white).profileWeight).toBeUndefined();
+  });
+});
+
 describe('temperatureTintFor', () => {
   it('inverts wbRatioFor', () => {
     for (const t of [-100, -40, 0, 25, 100]) {

@@ -113,7 +113,11 @@ async function profilesFolder(adapter: StorageAdapter, layout: LibraryLayout): P
 
 /** A file name from the profile's name: what a person would recognise in Drive. */
 function fileNameFor(name: string, id: string): string {
-  const clean = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const clean = Array.from(name, (ch) => (ch.charCodeAt(0) < 32 || '\\/:*?"<>|'.includes(ch) ? ' ' : ch))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
   return `${clean || id.slice(CAMERA_PROFILE_PREFIX.length)}.dcp`;
 }
 

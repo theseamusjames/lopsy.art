@@ -1,0 +1,56 @@
+/**
+ * Adding a camera profile (a `.dcp` file) from the Edit view: the engine
+ * reads it (and refuses what is not one, with a sentence), it must be for
+ * the photo's camera, then the library keeps it and this page loads it
+ * (`engine/camera-profiles.ts`). The recipe then names it by its id.
+ */
+
+import { MAX_CAMERA_PROFILE_BYTES, type CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
+import { parseCameraProfileDescription, registerCameraProfile, type LoadedCameraProfile } from '../engine/camera-profiles';
+
+/** Where the Edit view keeps and finds profiles: the library's (`LibrarySession`), or the harness's. */
+export interface CameraProfileStore {
+  list(): Promise<readonly CameraProfileRef[]>;
+  read(ref: CameraProfileRef): Promise<Uint8Array>;
+  add(bytes: Uint8Array, info: { readonly name: string; readonly cameraModel: string }): Promise<CameraProfileRef>;
+}
+
+export type ImportResult = { readonly ok: true; readonly profile: LoadedCameraProfile } | { readonly ok: false; readonly message: string };
+
+/** What the import needs of the photo and the engine. */
+export interface ImportContext {
+  /** The photo's camera, as its file names it. */
+  readonly cameraModel: string;
+  /** `cameraProfileDescribe`: throws with the engine's sentence. */
+  readonly describe: (bytes: Uint8Array) => string;
+  /** `cameraProfileMatches`. */
+  readonly fits: (profileModel: string, photoModel: string) => boolean;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error && error.message !== '' ? error.message : String(error);
+}
+
+/** Reads, checks, stores and loads a profile file; the result says what went wrong in a sentence. */
+export async function importCameraProfile(file: Blob, context: ImportContext, store: CameraProfileStore): Promise<ImportResult> {
+  if (file.size > MAX_CAMERA_PROFILE_BYTES) return { ok: false, message: 'This file is larger than a camera profile can be.' };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let description;
+  try {
+    description = parseCameraProfileDescription(context.describe(bytes));
+  } catch (error) {
+    return { ok: false, message: `This camera profile cannot be used: ${messageOf(error)}` };
+  }
+  if (!context.fits(description.cameraModel, context.cameraModel)) {
+    return { ok: false, message: `“${description.name}” is a profile for the ${description.cameraModel}, and this photo was taken with the ${context.cameraModel}.` };
+  }
+  let ref: CameraProfileRef;
+  try {
+    ref = await store.add(bytes, { name: description.name, cameraModel: description.cameraModel });
+  } catch (error) {
+    return { ok: false, message: `The profile could not be saved in the library: ${messageOf(error)}` };
+  }
+  const profile: LoadedCameraProfile = { id: ref.id, bytes, description };
+  registerCameraProfile(profile);
+  return { ok: true, profile };
+}

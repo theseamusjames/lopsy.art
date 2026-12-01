@@ -41,6 +41,8 @@ import {
   COLOR_GRADING_TABS,
   FRAMING_GROUP,
   GROUPS,
+  PROFILE_AMOUNT_CONTROL,
+  RAW_ONLY_GROUPS,
   applyChanges,
   beforeRecipe,
   bwMixChanges,
@@ -107,6 +109,8 @@ import { isGridPath } from '../straighten-grid';
 import { FULL_RECT, levelAngle, recipeCrop, toFramed, type Rect } from '../../engine/crop';
 import { effectiveFraming, framingAngle, framingFlipV } from '../../engine/recipe-to-adjustments';
 import { ProfileMenu } from '../ProfileMenu/ProfileMenu';
+import { importCameraProfile, type CameraProfileStore } from '../camera-profile-import';
+import { loadLibraryCameraProfiles, loadedCameraProfiles, subscribeCameraProfiles } from '../../engine/camera-profiles';
 import { LoadStatus } from '../LoadStatus/LoadStatus';
 import { usePhotoEngine } from './use-photo-engine';
 import { usePreviews } from './use-previews';
@@ -177,6 +181,8 @@ export interface EditViewProps {
   readonly printProfiles?: PrintProfileShelf;
   /** Save preset…: the current edit's chosen groups (`LibrarySession.savePreset`). */
   readonly onSavePreset?: (name: string, recipe: Recipe, groups: readonly RecipeGroupId[]) => void;
+  /** Where camera profiles the user adds are kept (the library's); absent, Add profile… is not offered. */
+  readonly cameraProfileStore?: CameraProfileStore;
   readonly onDeletePreset?: (presetId: PresetId) => void;
   /**
    * Copy edits (⌘⇧C): the Edit view asks which groups (CopyEditsDialog)
@@ -285,6 +291,7 @@ export function EditView({
   printProfiles,
   onSavePreset,
   onDeletePreset,
+  cameraProfileStore,
   onDone,
   closeLabel = 'Back',
   isUnderAppHeader = false,
@@ -505,9 +512,19 @@ export function EditView({
   // Read once this photo is ready, and forgotten while another loads, so a
   // RAW's Kelvin scale is never stood in for by the last photo's answer.
   const [photoInfoFor, setPhotoInfoFor] = useState<{ readonly assetId: string; readonly info: PhotoInfo } | null>(null);
+  // Camera profiles the user added, as this page has read them: the menu lists the photo's camera's.
+  const addedProfiles = useSyncExternalStore(subscribeCameraProfiles, loadedCameraProfiles);
   useEffect(() => {
     setPhotoInfoFor(engine && canEdit ? { assetId: asset.id, info: engine.photoInfo() } : null);
-  }, [engine, canEdit, status.kind, asset.id]);
+  }, [engine, canEdit, status.kind, asset.id, addedProfiles]);
+  // The library's profiles are read once an engine can read them (each kept for the page).
+  useEffect(() => {
+    if (!engine || !cameraProfileStore) return;
+    loadLibraryCameraProfiles({ list: () => cameraProfileStore.list(), read: (ref) => cameraProfileStore.read(ref), describe: (bytes) => engine.describeCameraProfile(bytes) }).catch(
+      (error: unknown) => console.warn('Photonamous: the camera profiles could not be listed', error),
+    );
+  }, [engine, cameraProfileStore]);
+  const [isAddingProfile, setIsAddingProfile] = useState(false);
   const photoInfo = photoInfoFor?.assetId === asset.id ? photoInfoFor.info : null;
 
   // Auto white balance for a photo that is not RAW: measured by the engine on the photo before edits, once it is ready.
@@ -664,6 +681,31 @@ export function EditView({
       if (profile.id !== savedRecipe.profile.id) commit({ 'profile.id': profile.id }, `Profile: ${profile.name}`);
     },
     [commit, savedRecipe.profile.id],
+  );
+
+  // Add profile…: the engine reads the file, it must be for this photo's camera, the library keeps it, and it is chosen.
+  const handleAddProfile = useCallback(
+    async (file: File) => {
+      const cameraModel = photoInfo?.cameraModel;
+      if (!engine || !cameraProfileStore || !cameraModel) return;
+      setIsAddingProfile(true);
+      try {
+        const result = await importCameraProfile(
+          file,
+          { cameraModel, describe: (bytes) => engine.describeCameraProfile(bytes), fits: (a, b) => engine.cameraProfileFits(a, b) },
+          cameraProfileStore,
+        );
+        if (!result.ok) {
+          reportProblem(result.message);
+          return;
+        }
+        commit({ 'profile.id': result.profile.id }, `Profile: ${result.profile.description.name}`);
+        announce(`Added the profile ${result.profile.description.name}`);
+      } finally {
+        setIsAddingProfile(false);
+      }
+    },
+    [engine, cameraProfileStore, photoInfo?.cameraModel, commit, reportProblem, announce],
   );
 
   // ---- undo and redo -------------------------------------------------
@@ -1640,6 +1682,18 @@ export function EditView({
             isDisabled={!canEdit || isBefore}
             onSelect={handleProfile}
             note={photoInfo.colorNote}
+            amount={
+              photoInfo.isRaw
+                ? {
+                    value: shownRecipe.profile.amount,
+                    onChange: (value) => handleSliderChange(PROFILE_AMOUNT_CONTROL, value),
+                    onCommit: (value) => handleSliderCommit(PROFILE_AMOUNT_CONTROL, value),
+                  }
+                : null
+            }
+            added={photoInfo.addedProfiles}
+            onAddProfile={photoInfo.takesAddedProfiles && cameraProfileStore ? (file) => void handleAddProfile(file) : null}
+            isAdding={isAddingProfile}
           />
         )}
       </div>
@@ -1770,7 +1824,7 @@ export function EditView({
           </p>
         )}
       </ControlGroup>
-      {GROUPS.map((group) => (
+      {GROUPS.filter((group) => photoInfo?.isRaw === true || !RAW_ONLY_GROUPS.has(group.id)).map((group) => (
         <Fragment key={group.id}>
         <ControlGroup
           group={group}
