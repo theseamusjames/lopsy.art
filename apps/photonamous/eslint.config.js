@@ -13,6 +13,7 @@ const ENGINE_GLUE = ['@lopsy/engine-pkg/lopsy_wasm', '@lopsy/engine-pkg/lopsy_wa
 const TWO_TYPED = [
   'assembleExportTile',
   'createEngine',
+  'detectPerspectiveLines',
   'exportPng16',
   'exportTiff16',
   'readDevelopHistogram',
@@ -28,6 +29,7 @@ const TWO_TYPED = [
   'resumeTask',
   'sampleColor',
   'sampleMaskReference',
+  'findSpotSource',
   'sampleNeutralWhiteBalance',
   'compositeForExport',
   'compositeForExportSized',

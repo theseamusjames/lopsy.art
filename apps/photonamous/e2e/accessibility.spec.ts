@@ -358,6 +358,23 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
   await page.keyboard.press('Escape');
 
+  // Perspective's Auto: its menu open, then what it said once it looked for lines.
+  await step(page, 'edit view, perspective Auto menu open', async () => {
+    await edit.getByRole('button', { name: 'Auto Perspective', exact: true }).click();
+    await expect(page.getByRole('menu', { name: 'Auto perspective' })).toBeVisible();
+  });
+  await step(page, 'edit view, perspective Auto said what it did', async () => {
+    // What it says shows in the section, open.
+    const heading = edit.getByRole('region', { name: 'Perspective', exact: true }).getByRole('button', { name: 'Perspective', exact: true });
+    if ((await heading.getAttribute('aria-expanded')) !== 'true') {
+      await page.keyboard.press('Escape');
+      await heading.click();
+      await edit.getByRole('button', { name: 'Auto Perspective', exact: true }).click();
+    }
+    await page.getByRole('menu', { name: 'Auto perspective' }).getByRole('menuitem', { name: /^Upright and level / }).click();
+    await expect(edit.getByTestId('perspective-auto-note')).not.toBeEmpty({ timeout: 60_000 });
+  });
+
   await step(page, 'edit view, masks', async () => {
     await edit.getByRole('button', { name: 'Mask', exact: true }).click();
     await newMask(page, 'Radial');
@@ -441,6 +458,21 @@ test('every view, as a user reaches it', async ({ page }) => {
     await expect(page.getByRole('menu', { name: 'How Brush combines' })).toBeVisible();
   });
   await page.keyboard.press('Escape');
+
+  await step(page, 'edit view, spot fixes, a spot placed and selected', async () => {
+    await edit.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Spot fixes', exact: true }).click();
+    const canvas = await edit.getByTestId('edit-canvas').boundingBox();
+    if (!canvas) throw new Error('no canvas');
+    await page.mouse.click(canvas.x + canvas.width * 0.45, canvas.y + canvas.height * 0.5);
+    await expect(edit.getByTestId('spot-panel').getByRole('group', { name: 'Spot 1', exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(edit.getByTestId('spot-handles').locator('[data-spot-id]')).toHaveCount(1);
+  });
+
+  await step(page, 'edit view, spot fixes hidden by their eye', async () => {
+    await edit.getByRole('button', { name: 'Hide Spot fixes', exact: true }).click();
+    await expect(edit.getByTestId('hidden-badge')).toHaveText('Without Spot fixes');
+  });
+  await edit.getByRole('button', { name: 'Hide Spot fixes', exact: true }).click();
 
   await step(page, 'edit view, split before and after', async () => {
     await edit.getByRole('button', { name: 'Split' }).click();

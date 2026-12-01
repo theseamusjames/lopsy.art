@@ -507,3 +507,10 @@
     overflow-y: visible;
   }
 }
+
+/* What a section's Auto last said (Perspective), under its heading. */
+.sectionNote {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}

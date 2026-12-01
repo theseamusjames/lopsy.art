@@ -341,6 +341,21 @@ const STRAIGHTENED: RecipePatch = {
   framing: { angle: 7 },
 };
 
+/**
+ * Spot fixes (develop::spots): a healed circle and a cloned one whose
+ * sources lie across a tile's edge from them, and a healed brushed stroke
+ * across the middle, under a crop. Each tile reads every spot's ring and
+ * source within its apron.
+ */
+const SPOTS: RecipePatch = {
+  framing: { crop: { x: 0.02, y: 0.03, width: 0.95, height: 0.94 } },
+  spots: {
+    s1: { id: 's1', mode: 'heal', shape: { kind: 'circle', cx: 0.45, cy: 0.4, r: 0.03 }, dx: 0.08, dy: 0.05, feather: 40, opacity: 100 },
+    s2: { id: 's2', mode: 'clone', shape: { kind: 'circle', cx: 0.62, cy: 0.7, r: 0.02 }, dx: -0.1, dy: -0.12, feather: 10, opacity: 80 },
+    s3: { id: 's3', mode: 'heal', shape: { kind: 'brush', p: [4000, 10000, 9000, 11000, 15000, 9500], r: 0.01 }, dx: 0, dy: 0.06, feather: 50, opacity: 100 },
+  },
+};
+
 const PNG16 = { format: 'png', pngDepth: 16, maxLongEdge: null, metadata: 'none', quality: 1 };
 const PNG8 = { format: 'png', pngDepth: 8, maxLongEdge: null, metadata: 'none', quality: 1, colorSpace: 'display-p3' };
 const JPEG = { format: 'jpeg', maxLongEdge: null, metadata: 'none', quality: 0.92 };
@@ -466,6 +481,16 @@ test.describe('exports in tiles', () => {
     await expectNearlyWhole(page, '3 × 3, 8-bit PNG', whole[1], tiled[1], plan, 'png', EIGHT);
     // The gain-map JPEG's base picture, as a browser without HDR shows it.
     await expectNearlyWhole(page, '3 × 3, HDR JPEG', whole[2], tiled[2], plan, 'page', JPEG_LIMITS);
+  });
+
+  test('spot fixes: each tile reads every spot’s source and ring within its apron, so the tiles are the whole photo’s', async ({ page }) => {
+    const file = { name: 'spots.jpg', mimeType: 'image/jpeg', buffer: await picture(page, 1800, 1200) };
+    const { whole, tiled, plan } = await exportBoth(page, file, 1024, SPOTS, [PNG16, JPEG]);
+    expect(plan.tiles.length).toBeGreaterThan(1);
+    // The largest spot's ring (1.25 r + 2 on each side) and its source's offset, in the photo's own pixels.
+    expect(plan.apron).toBeGreaterThan(0.08 * 1800);
+    await expectNearlyWhole(page, 'spot fixes, 16-bit PNG', whole[0], tiled[0], plan, 'png', SIXTEEN);
+    await expectNearlyWhole(page, 'spot fixes, JPEG', whole[1], tiled[1], plan, 'page', JPEG_LIMITS);
   });
 
   test('Rotate and Flip: the tiles’ windows are turned as the whole is', async ({ page }) => {

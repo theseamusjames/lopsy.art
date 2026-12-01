@@ -61,8 +61,11 @@ engine/
       detail.rs       # Noise reduction, sharpening, and local contrast and haze on encoded values
       linear_detail.rs # Large and small details on log luminance, haze on scene data
       tile.rs         # A document as one rectangle of a larger picture: regions, the whole's blur grid
+      spots.rs        # Spot fixes: clone and heal, their reach for tiles, and the automatic source
       lens.rs         # The lens pass's model and reference: warp, fall-off, gain map, radial curves, manual sliders,
                       # tile windows; perspective and straighten come in its homography (toSource)
+      perspective_lines.rs # Automatic perspective: straight edges (LSD-style), their upright and level
+                      # families, each family's vanishing point and how precisely it is known
       output.rs       # The develop output step: roll-off, gamut mapping, transfer, dither
       frame.rs        # The export frame: a photo on a canvas with a background, a border and a film edge
       output_sharpen.rs # Output sharpening of an export's photo at its exported size (unsharp mask on encoded luma)
@@ -173,6 +176,7 @@ gpu/shaders/
     mask_guide.wgsl       # A composed mask's guide: OkLab of the reference, 3 × 3 texels a pixel
     mask_refine.wgsl      # A smoothed range's first pass, across the row (the build pass takes the second)
     solid.wgsl            # One value, for a blended or write-masked fill (the stroke raster's fold and clear)
+    spot.wgsl             # One spot fix (clone, or heal through a membrane on a ring round it), laid over the composite
 ```
 
 ### The Photonamous develop chain
@@ -208,7 +212,7 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   (histogram, pixel readout) read the output rendered for sRGB, never the
   screen's space.
 - Every stage has a CPU reference in `lopsy-core` (`raf::develop`,
-  `detail`, `linear_detail`, `color_mixer`, `areas`, `mask`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
+  `detail`, `linear_detail`, `color_mixer`, `areas`, `mask`, `spots`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
   `output`). Change a shader and its
   reference together; the tests compare them.
 - **Camera colour.** The RAW step takes a white-balance gain (`wbRatio`)
