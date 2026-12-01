@@ -27,6 +27,8 @@
  * | LuminanceNoiseReductionDetail        | 0..100          | noise.detail                   | x1 |
  * | Hue/Saturation/LuminanceAdjustment   | -100..100       | colorByHue.<band>.hue, etc.    | x1, the same eight bands (Aqua included); ours to 150, the same |
  * |   Red … Magenta                      |                 |                                |    |
+ * | ConvertToGrayscale                   | True, False     | profile.id                     | True -> 'monochrome'; written True for the Monochrome profile |
+ * | GrayMixer{Red … Magenta}             | -100..100       | bwMix.<band>                   | x1, the same eight bands; read and written only with ConvertToGrayscale True, all eight |
  * | ColorGrade{Shadow,Midtone,Highlight, | hue 0..359,     | colorGrading.<range>.hue,      | x1 |
  * |   Global}{Hue,Sat,Lum}               | sat 0..100,     |   .saturation, .luminance      |    |
  * |                                      | lum -100..100   |                                | ours lum -150..150, the same |
@@ -50,7 +52,7 @@
  * Unmapped: PostCropVignetteStyle and PostCropVignetteHighlightContrast,
  * lens and transform corrections, calibration, the older split toning
  * and PV2010 controls, masks and local adjustments, spot removal, and
- * camera profiles (crs:CameraProfile, crs:Look).
+ * camera profiles (crs:CameraProfile, crs:Look) other than black and white.
  */
 
 import { CURVE_CHANNELS, DEFAULT_RECIPE, GRADE_RANGES, HUE_BANDS, MAX_CURVE_POINTS, recipeToPaths, WB_SLIDER_END } from '../library/recipe';
@@ -155,6 +157,16 @@ const CRS_DEPENDENT: readonly { readonly when: string; readonly scalars: readonl
     ],
   },
 ];
+
+/** The profile id that is their black and white (`ConvertToGrayscale`). */
+const MONOCHROME_PROFILE = 'monochrome';
+
+/**
+ * Their gray mixer, our black and white mix. Read and written only with
+ * ConvertToGrayscale True: other editors write a mix of their own for a
+ * colour photo too, and a black and white one with no mix gets theirs, not 0.
+ */
+const CRS_GRAY_MIXER: readonly CrsScalar[] = HUE_BANDS.map((band) => ({ crs: `GrayMixer${BAND_NAMES[band]}`, path: `bwMix.${band}` }));
 
 /** The tone-curve properties by channel. */
 export const CRS_CURVES: Readonly<Record<CurveChannel, string>> = {
@@ -266,6 +278,13 @@ export function crsToRecipePaths(src: CrsSource, kelvinScale?: KelvinScale | nul
       if (v !== null) out[path] = v;
     }
   }
+  if (src.text('ConvertToGrayscale')?.trim().toLowerCase() === 'true') {
+    out['profile.id'] = MONOCHROME_PROFILE;
+    for (const { crs, path } of CRS_GRAY_MIXER) {
+      const v = src.number(crs);
+      if (v !== null) out[path] = v + 0; // + 0 turns -0 into 0
+    }
+  }
   for (const channel of CURVE_CHANNELS) {
     const curve = curveFromCrs(src.value(CRS_CURVES[channel]));
     if (curve) out[`curves.${channel}`] = curve;
@@ -348,6 +367,13 @@ export function recipeToCrs(
     for (const { crs, path, theirs } of scalars) {
       const value = paths[path];
       if (typeof value === 'number') attributes.push(`crs:${crs}="${signed(Math.round(within(value, theirs)))}"`);
+    }
+  }
+  if (recipe.profile.id === MONOCHROME_PROFILE) {
+    attributes.push(`crs:ConvertToGrayscale="True"`);
+    for (const { crs, path } of CRS_GRAY_MIXER) {
+      const value = paths[path];
+      if (typeof value === 'number') attributes.push(`crs:${crs}="${signed(Math.round(value) + 0)}"`);
     }
   }
   const wb = recipe.whiteBalance;

@@ -27,14 +27,25 @@
 //! frame and every export alike, and does nothing while no area is composed
 //! and no texture is held.
 //!
-//! **One area's build.** Its brushes first, each into its own channel (R, G,
-//! B) of a texture of the document's size, the atlas (`develop::strokes`);
-//! then one pass of `develop/area_mask_build.wgsl` over the document, written into
+//! **One area's build.** When it reads the reference's neighbourhood (a
+//! stroke that follows edges, a smoothed range: `lopsy_core::mask`), first
+//! the guide, a texture of the document's size holding OkLab of the
+//! reference, 3 × 3 texels a pixel (`develop/mask_guide.wgsl`), drawn once
+//! a run of the chain for every area that needs it. Its brushes, each into
+//! its own channel (R, G, B) of a texture of the document's size, the atlas
+//! (`develop::strokes`; a stroke that follows edges reads the guide). Each
+//! smoothed range's first pass, across the row (`develop/mask_refine.wgsl`),
+//! into its slot, a channel of the ranges' textures (`ranges[0]` for slots
+//! 0..3, `ranges[1]` for 4..7, each made only when a slot in it is used).
+//! Then one pass of `develop/area_mask_build.wgsl` over the document, written into
 //! the area's channel by a write mask, that combines the components: the
-//! gradients' maths, the atlas, and for ranges the stage-1 composite through
-//! the reference decode ([`reference_decode`]). A composed area with no mask
+//! gradients' maths, the atlas, for ranges the stage-1 composite through
+//! the reference decode ([`reference_decode`]), and for a smoothed range its
+//! second pass, down the column. A composed area with no mask
 //! set is drawn as 0. Every position is the pixel's place in the whole
-//! picture, so a tile's mask is the whole's.
+//! picture, so a tile's mask is the whole's where its apron holds the
+//! mask's reach ([`reach`]). The guide and the ranges' textures are kept
+//! and freed as the atlas is.
 //!
 //! **Cache.** A built channel is kept while its key holds: the mask as set
 //! (each `setImageAreaMask` whose blocks differ from what is set takes a new
@@ -53,7 +64,8 @@
 //! edit in progress, an adjusted group, a layer effect:
 //! [`stage_one_is_described`]) there is no key, and an area with a range
 //! is built on every run of the chain. An area without one never reads
-//! stage 1, so a change to the layers does not rebuild it.
+//! stage 1, so a change to the layers does not rebuild it. A stroke that
+//! follows edges reads stage 1 as a range does, and is kept the same way.
 //! A slider that changes no mask and nothing before the chain rebuilds none.
 
 use lopsy_core::areas::{MAX_AREAS, STRIDE};
@@ -65,10 +77,10 @@ use lopsy_core::working_space::SourceEncoding;
 
 use crate::develop::tone::mat3;
 use crate::engine::EngineInner;
-use crate::gpu::params::develop::AreaMaskBuildParams;
+use crate::gpu::params::develop::{AreaMaskBuildParams, MaskGuideParams, MaskRefineParams};
 use crate::gpu::pass::{Blend, ColorMask, Pass, Target};
 use crate::gpu::texture_pool::{TextureHandle, TexturePool};
-use crate::gpu::uniforms::Vec4Array;
+use crate::gpu::uniforms::{Mat3, Vec4Array};
 
 /// Areas one mask texture holds.
 pub const AREAS_PER_TEXTURE: usize = 4;
@@ -262,6 +274,11 @@ pub struct MaskState {
     textures: [Option<TextureHandle>; 2],
     /// The brushes' atlas, while the last run of the chain rastered one.
     atlas: Option<TextureHandle>,
+    /// The guide, while the last run of the chain drew one.
+    guide: Option<TextureHandle>,
+    /// The smoothed ranges' first passes (slots 0..3, 4..7), while the
+    /// last run of the chain drew one.
+    ranges: [Option<TextureHandle>; 2],
     built: [Option<BuiltKey>; MAX_AREAS],
     next_generation: u64,
 }
@@ -298,8 +315,8 @@ impl MaskState {
         for group in 0..2 {
             self.drop_group(group, pool, Disposal::Release);
         }
-        if let Some(atlas) = self.atlas.take() {
-            pool.release(atlas);
+        for texture in [self.atlas.take(), self.guide.take(), self.ranges[0].take(), self.ranges[1].take()].into_iter().flatten() {
+            pool.release(texture);
         }
     }
 
@@ -309,12 +326,36 @@ impl MaskState {
             self.drop_group(group, pool, Disposal::Delete);
         }
         self.delete_atlas(pool);
+        self.delete_guide(pool);
+        self.delete_ranges(pool, 0);
         self.sets = Default::default();
     }
 
     fn delete_atlas(&mut self, pool: &mut TexturePool) {
         if let Some(atlas) = self.atlas.take() {
             pool.delete(atlas);
+        }
+    }
+
+    fn delete_guide(&mut self, pool: &mut TexturePool) {
+        if let Some(guide) = self.guide.take() {
+            pool.delete(guide);
+        }
+    }
+
+    /// The ranges' textures from `from` on, freed.
+    fn delete_ranges(&mut self, pool: &mut TexturePool, from: usize) {
+        for texture in self.ranges[from..].iter_mut().filter_map(Option::take) {
+            pool.delete(texture);
+        }
+    }
+
+    /// The scratch texture `which` names.
+    fn scratch(&mut self, which: Scratch) -> &mut Option<TextureHandle> {
+        match which {
+            Scratch::Atlas => &mut self.atlas,
+            Scratch::Guide => &mut self.guide,
+            Scratch::Ranges(i) => &mut self.ranges[i],
         }
     }
 
@@ -331,6 +372,14 @@ impl MaskState {
             *key = None;
         }
     }
+}
+
+/// A texture of the document's size the builds draw into and read back.
+#[derive(Clone, Copy)]
+enum Scratch {
+    Atlas,
+    Guide,
+    Ranges(usize),
 }
 
 /// How a texture the masks no longer need goes: back to the pool for
@@ -362,10 +411,13 @@ pub fn reference_decode(engine: &EngineInner) -> ReferenceDecode {
 }
 
 /// The build shader's components: each part's clamped floats in the wire
-/// layout, a brush's first float after its op being its atlas channel.
+/// layout, a brush's first float after its op being its atlas channel, and
+/// a smoothed range's floats 8..11 its smoothing (σ, ρ, its slot, taps), the
+/// slots in order from 0.
 fn shader_components(mask: &Mask) -> [f32; MAX_COMPONENTS * COMPONENT_STRIDE] {
     let mut out = [0.0f32; MAX_COMPONENTS * COMPONENT_STRIDE];
     let mut brush = 0.0;
+    let mut slot = 0.0;
     for (part, c) in mask.parts.iter().zip(out.chunks_exact_mut(COMPONENT_STRIDE)) {
         c[1] = match part.op {
             Op::Add => 0.0,
@@ -384,8 +436,29 @@ fn shader_components(mask: &Mask) -> [f32; MAX_COMPONENTS * COMPONENT_STRIDE] {
         };
         c[0] = kind;
         c[2..2 + values.len()].copy_from_slice(&values);
+        if part.component.is_range() && part.smoothing.is_on() {
+            c[8..12].copy_from_slice(&[part.smoothing.sigma, part.smoothing.range, slot, part.smoothing.taps() as f32]);
+            slot += 1.0;
+        }
     }
     out
+}
+
+/// Whether `mask` reads the reference's neighbourhood, through the guide:
+/// a stroke that follows edges, or a smoothed range.
+fn needs_guide(mask: &Mask) -> bool {
+    mask.parts.iter().any(|p| match &p.component {
+        Component::Brush { strokes } => strokes.iter().any(|s| s.edges),
+        c => c.is_range() && p.smoothing.is_on(),
+    })
+}
+
+/// How far from a pixel any composed mask set reads the reference, in
+/// pixels (`lopsy_core::mask::Mask::reach`): what it adds to a tile's
+/// apron (`develop::tile::apron`).
+pub fn reach(engine: &EngineInner) -> u32 {
+    let composed = composed(engine);
+    (0..MAX_AREAS).filter(|&i| composed[i]).filter_map(|i| engine.masks.get(i)).map(|s| s.mask.reach()).max().unwrap_or(0)
 }
 
 /// The build pass's uniforms for `mask`.
@@ -434,10 +507,11 @@ pub fn build(engine: &mut EngineInner) {
             }
         }
     }
-    let ranged = |engine: &EngineInner, i: usize| engine.masks.sets[i].as_ref().is_some_and(|s| s.mask.has_range());
+    let ranged = |engine: &EngineInner, i: usize| engine.masks.sets[i].as_ref().is_some_and(|s| s.mask.reads_reference());
     // Read once, and only when a composed area has a range.
     let stage_one = if (0..MAX_AREAS).any(|i| composed[i] && ranged(engine, i)) { stage_one_key(engine) } else { None };
     let mut is_rastered = false;
+    let mut used = Used::default();
     for index in (0..MAX_AREAS).filter(|&i| composed[i]) {
         let Some(texture) = engine.masks.textures[index / AREAS_PER_TEXTURE] else { continue };
         let has_range = ranged(engine, index);
@@ -456,7 +530,7 @@ pub fn build(engine: &mut EngineInner) {
         let mask = engine.masks.sets[index].as_ref().map(|s| s.mask.clone()).unwrap_or_default();
         is_rastered |= mask.parts.iter().any(|p| matches!(p.component, Component::Brush { .. }));
         engine.masks.built[index] = None;
-        match build_area(engine, &mask, texture, index % AREAS_PER_TEXTURE) {
+        match build_area(engine, &mask, texture, index % AREAS_PER_TEXTURE, &mut used) {
             Ok(()) if is_kept => engine.masks.built[index] = Some(key),
             Ok(()) => {}
             Err(e) => crate::host::log(crate::host::LogLevel::Error, &format!("Area mask {index}: {e}")),
@@ -465,29 +539,113 @@ pub fn build(engine: &mut EngineInner) {
     if !is_rastered {
         engine.masks.delete_atlas(&mut engine.texture_pool);
     }
+    if !used.guide {
+        engine.masks.delete_guide(&mut engine.texture_pool);
+    }
+    let first_unused = if used.ranges[1] { 2 } else if used.ranges[0] { 1 } else { 0 };
+    engine.masks.delete_ranges(&mut engine.texture_pool, first_unused);
+}
+
+/// What one run of the chain drew of the scratch textures: the guide is
+/// drawn once a run, for every area that reads it.
+#[derive(Default)]
+struct Used {
+    guide: bool,
+    ranges: [bool; 2],
+}
+
+/// The scratch texture `which` at the document's size: the one kept from
+/// the last build, or a new one.
+fn scratch(engine: &mut EngineInner, which: Scratch) -> Result<TextureHandle, String> {
+    let size = (engine.doc_width, engine.doc_height);
+    let kept = *engine.masks.scratch(which);
+    if let Some(texture) = kept.filter(|&t| engine.texture_pool.get_size(t) == Some(size)) {
+        return Ok(texture);
+    }
+    if let Some(stale) = engine.masks.scratch(which).take() {
+        engine.texture_pool.delete(stale);
+    }
+    let texture = engine.texture_pool.acquire(size.0, size.1)?;
+    *engine.masks.scratch(which) = Some(texture);
+    Ok(texture)
 }
 
 /// The atlas at the document's size, cleared: the one kept from the last
 /// build, or a new one.
 fn atlas(engine: &mut EngineInner) -> Result<TextureHandle, String> {
-    let size = (engine.doc_width, engine.doc_height);
-    let atlas = match engine.masks.atlas.filter(|&t| engine.texture_pool.get_size(t) == Some(size)) {
-        Some(atlas) => atlas,
-        None => {
-            engine.masks.delete_atlas(&mut engine.texture_pool);
-            let atlas = engine.texture_pool.acquire(size.0, size.1)?;
-            engine.masks.atlas = Some(atlas);
-            atlas
-        }
-    };
+    let atlas = scratch(engine, Scratch::Atlas)?;
     engine.gpu().clear(atlas, [0.0; 4]);
     Ok(atlas)
 }
 
-/// `mask` drawn into `channel` of `texture`: its brushes into an atlas,
-/// then the build pass.
-fn build_area(engine: &mut EngineInner, mask: &Mask, texture: TextureHandle, channel: usize) -> Result<(), String> {
+/// The reference decode and the OkLab matrices as the mask shaders take
+/// them: the sRGB curve's switch, the gain, the decode's matrix, then
+/// OkLab's two.
+fn reference_uniforms(engine: &EngineInner) -> (i32, f32, [Mat3; 3]) {
+    let decode = reference_decode(engine);
+    let m = oklab_matrices();
+    (i32::from(decode.srgb_curve), decode.gain, [mat3(decode.matrix), mat3(m.lms_from_rgb), mat3(m.lab_from_lms)])
+}
+
+/// The guide, drawn from the stage-1 composite once a run of the chain.
+fn guide(engine: &mut EngineInner, used: &mut Used) -> Result<TextureHandle, String> {
+    let guide = scratch(engine, Scratch::Guide)?;
+    if used.guide {
+        return Ok(guide);
+    }
+    let program = engine.shaders.mask_guide()?;
+    let (ref_curve, ref_gain, [ref_matrix, lms_from_rgb, lab_from_lms]) = reference_uniforms(engine);
+    let is_drawn = engine
+        .pass(&program, MaskGuideParams { ref_curve, ref_gain, ref_matrix, lms_from_rgb, lab_from_lms })
+        .texture("u_tex", engine.composite_texture)
+        .blend(Blend::Off)
+        .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
+        .draw(Target::Texture(guide));
+    engine.gpu().unbind_textures(1);
+    if !is_drawn {
+        return Err("the mask's guide or the composite is gone".to_string());
+    }
+    used.guide = true;
+    Ok(guide)
+}
+
+/// Each smoothed range's first pass into its slot, the components packed as
+/// [`shader_components`] packs them.
+fn refine_ranges(engine: &mut EngineInner, components: &[f32], guide: TextureHandle, used: &mut Used) -> Result<(), String> {
+    let smoothed: Vec<&[f32]> = components.chunks_exact(COMPONENT_STRIDE).filter(|c| (c[0] == 3.0 || c[0] == 4.0) && c[11] > 0.0).collect();
+    if smoothed.is_empty() {
+        return Ok(());
+    }
+    let program = engine.shaders.mask_refine()?;
+    let (ref_curve, ref_gain, [ref_matrix, lms_from_rgb, lab_from_lms]) = reference_uniforms(engine);
+    for c in smoothed {
+        let slot = c[10] as usize;
+        let group = slot / AREAS_PER_TEXTURE;
+        let target = scratch(engine, Scratch::Ranges(group))?;
+        used.ranges[group] = true;
+        let params = MaskRefineParams { component: Vec4Array::from_floats(c), ref_curve, ref_gain, ref_matrix, lms_from_rgb, lab_from_lms };
+        let is_drawn = engine
+            .pass(&program, params)
+            .texture("u_tex", engine.composite_texture)
+            .texture("u_guide", guide)
+            .blend(Blend::Off)
+            .write_mask(ColorMask::channel(slot % AREAS_PER_TEXTURE))
+            .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
+            .draw(Target::Texture(target));
+        engine.gpu().unbind_textures(2);
+        if !is_drawn {
+            return Err("a smoothed range's texture or the composite is gone".to_string());
+        }
+    }
+    Ok(())
+}
+
+/// `mask` drawn into `channel` of `texture`: the guide when it reads the
+/// reference's neighbourhood, its brushes into an atlas, its smoothed
+/// ranges' first passes, then the build pass.
+fn build_area(engine: &mut EngineInner, mask: &Mask, texture: TextureHandle, channel: usize, used: &mut Used) -> Result<(), String> {
     let program = engine.shaders.area_mask_build()?;
+    let guide = if needs_guide(mask) { Some(guide(engine, used)?) } else { None };
     let brushes: Vec<_> = mask
         .parts
         .iter()
@@ -501,22 +659,29 @@ fn build_area(engine: &mut EngineInner, mask: &Mask, texture: TextureHandle, cha
     } else {
         let atlas = atlas(engine)?;
         for (k, strokes) in brushes.iter().enumerate() {
-            crate::develop::strokes::rasterize(engine, atlas, k, strokes)?;
+            crate::develop::strokes::rasterize_following(engine, atlas, k, strokes, guide)?;
         }
         Some(atlas)
     };
+    let components = shader_components(mask);
+    if let Some(guide) = guide {
+        refine_ranges(engine, &components[..mask.parts.len() * COMPONENT_STRIDE], guide, used)?;
+    }
     let params = build_params(engine, mask);
-    let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
-    let pass = match atlas {
-        Some(atlas) => pass.texture("u_atlas", atlas),
-        None => pass.sampler_unit("u_atlas", 0),
-    };
+    let ranges = if guide.is_some() { engine.masks.ranges } else { [None; 2] };
+    let mut pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
+    for (name, texture) in [("u_atlas", atlas), ("u_guide", guide), ("u_rangesA", ranges[0]), ("u_rangesB", ranges[1])] {
+        pass = match texture {
+            Some(texture) => pass.texture(name, texture),
+            None => pass.sampler_unit(name, 0),
+        };
+    }
     let is_drawn = pass
         .blend(Blend::Off)
         .write_mask(ColorMask::channel(channel))
         .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
         .draw(Target::Texture(texture));
-    engine.gpu().unbind_textures(2);
+    engine.gpu().unbind_textures(5);
     if is_drawn { Ok(()) } else { Err("the mask texture or the composite is gone".to_string()) }
 }
 
@@ -565,6 +730,33 @@ mod tests {
         assert_eq!(s[24..27], [2.0, 1.0, 1.0], "the second brush is channel 1");
         assert_eq!(s[36..44], [1.0, 0.0, 5.0, 6.0, 7.0, 8.0, 0.5, 0.25]);
         assert!(s[48..].iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn a_smoothed_range_gets_its_slot_and_taps_and_a_guide_is_asked_for_only_when_read() {
+        let mut c = vec![0.0f32; COMPONENT_STRIDE * 4];
+        c[0] = 3.0;
+        c[2..5].copy_from_slice(&[0.2, 0.8, 0.1]);
+        c[8..10].copy_from_slice(&[2.5, 0.08]);
+        c[12] = 4.0;
+        c[13] = 2.0;
+        c[24] = 3.0;
+        c[25] = 1.0;
+        c[36] = 4.0;
+        c[37] = 0.0;
+        c[44..46].copy_from_slice(&[0.4, 0.2]);
+        let mask = lopsy_core::mask::parse(&c, &[]).unwrap();
+        let s = shader_components(&mask);
+        assert_eq!(s[8..12], [2.5, 0.08, 0.0, 5.0], "slot 0, ceil(2 × 2.5) taps");
+        assert_eq!(s[20..24], [0.0; 4], "an unsmoothed range has no slot");
+        assert_eq!(s[32..36], [0.0; 4]);
+        assert_eq!(s[44..48], [0.4, 0.2, 1.0, 1.0], "the next smoothed range takes slot 1");
+        assert!(needs_guide(&mask));
+        assert!(!needs_guide(&lopsy_core::mask::parse(&c[12..36], &[]).unwrap()), "ranges without smoothing read no neighbours");
+        let edges = [1.0, 0.0, 1.0, 2.0, 5.0, 5.0, 3.0];
+        let brush = [2.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        assert!(needs_guide(&lopsy_core::mask::parse(&brush, &edges).unwrap()));
+        assert!(!needs_guide(&lopsy_core::mask::parse(&brush, &[1.0, 0.0, 1.0, 1.0, 5.0, 5.0, 3.0]).unwrap()));
     }
 
     fn desc(id: &str) -> LayerDesc {

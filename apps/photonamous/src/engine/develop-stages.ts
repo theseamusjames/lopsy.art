@@ -20,9 +20,10 @@
  * take the same calls on both paths.
  */
 
-import type { Recipe } from '@lopsy/photos-core/library/recipe';
+import { HUE_BANDS, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { colorControlsKey, colorGradeValues, colorMixerValues, curvesLut } from './color-controls';
 import { buildCurveTable, CURVE_TABLE_ENTRIES, isIdentityCurves, type Curves } from './curves';
+import { areColorCurvesNeutral, buildColorCurveTables } from './color-curves';
 import { limitForLegacy, recipeToAdjustments, type EngineAdjustments } from './recipe-to-adjustments';
 
 export type DevelopPath = 'linear' | 'legacy';
@@ -42,8 +43,15 @@ export const GRADE_LEN = 18;
 export const LOOK_LEN = 2 + MIXER_LEN + GRADE_LEN;
 /** Floats in `setDevelopAreaLook`: whites, blacks, vibrance, Color by hue, the grade. */
 export const AREA_LOOK_LEN = 3 + MIXER_LEN + GRADE_LEN;
+/** Floats in `setDevelopMonochrome`: the base, then the eight bands. */
+export const MONO_LEN = 1 + HUE_BANDS.length;
+/** Pixel's grey from OkLab lightness (Saturation −100's), or Rec. 2020 luminance (a RAW profile's saturation 0). */
+const MONO_BASE_LIGHTNESS = 0;
+const MONO_BASE_LUMINANCE = 1;
 /** Floats in `setDevelopCurves`: master, red, green, blue. */
 export const CURVES_LEN = 4 * CURVE_TABLE_ENTRIES;
+/** Floats in `setDevelopCurves` with the colour curves after the point curves. */
+export const ALL_CURVES_LEN = 8 * CURVE_TABLE_ENTRIES;
 
 /**
  * `setDevelopTone`'s 8 floats `[exposure, temperature, tint, contrast,
@@ -81,24 +89,55 @@ export function developLookValues(recipe: Recipe, isRaw: boolean): Float32Array 
   return out;
 }
 
+/**
+ * Black and white with a mix (`setDevelopMonochrome`'s 9 floats), linear
+ * path only; null, and the photo renders as it always has, unless the
+ * photo is grey (`isGrey`: Monochrome on a photo that is not RAW, or a RAW
+ * profile that is grey in the tone step, `rawProfileIsGrey`) and a band is
+ * set. Its base is that profile's own grey, so a mix of zeros would render
+ * the same; a RAW photo's RAW step keeps the colour while it is set
+ * (`rawSettingsFor`'s `keepsColour`).
+ */
+export function developMonochromeValues(recipe: Recipe, options: { readonly isRaw: boolean; readonly isGrey: boolean }): Float32Array | null {
+  if (!options.isGrey) return null;
+  const mix = HUE_BANDS.map((band) => recipe.bwMix[band]);
+  if (mix.every((v) => v === 0)) return null;
+  return Float32Array.from([options.isRaw ? MONO_BASE_LUMINANCE : MONO_BASE_LIGHTNESS, ...mix]);
+}
+
 function recipeCurves(recipe: Recipe): Curves {
   const c = recipe.curves;
   return { rgb: c.luminance, r: c.red, g: c.green, b: c.blue };
 }
 
-/** `setDevelopCurves`' 16384 floats (master, red, green, blue); null when every curve is the identity. */
+/**
+ * `setDevelopCurves`' floats: 16384 (master, red, green, blue), and 32768
+ * when a colour curve is bent, its four tables after those
+ * (color-curves.ts); null when every curve changes nothing.
+ */
 export function developCurvesValues(recipe: Recipe): Float32Array | null {
   const curves = recipeCurves(recipe);
-  if (isIdentityCurves(curves)) return null;
-  const out = new Float32Array(CURVES_LEN);
+  const hasColor = !areColorCurvesNeutral(recipe.colorCurves);
+  if (isIdentityCurves(curves) && !hasColor) return null;
+  const out = new Float32Array(hasColor ? ALL_CURVES_LEN : CURVES_LEN);
   [curves.rgb, curves.r, curves.g, curves.b].forEach((points, k) => out.set(buildCurveTable(points), k * CURVE_TABLE_ENTRIES));
+  if (hasColor) out.set(buildColorCurveTables(recipe.colorCurves), CURVES_LEN);
   return out;
+}
+
+/** Whether `developCurvesValues` sends anything: a point curve or a colour curve is bent. */
+export function hasDevelopCurves(recipe: Recipe): boolean {
+  return !isIdentityCurves(recipeCurves(recipe)) || !areColorCurvesNeutral(recipe.colorCurves);
 }
 
 /** Changes whenever the curves' tables do, without building them. */
 export function curvesKey(recipe: Recipe): string {
   const c = recipe.curves;
-  return [c.luminance, c.red, c.green, c.blue].map((points) => points.map((p) => `${p.x},${p.y}`).join(';')).join('|');
+  const key = (points: readonly { readonly x: number; readonly y: number }[]) => points.map((p) => `${p.x},${p.y}`).join(';');
+  const point = [c.luminance, c.red, c.green, c.blue].map(key).join('|');
+  if (areColorCurvesNeutral(recipe.colorCurves)) return point;
+  const cc = recipe.colorCurves;
+  return `${point}#${[cc.hueByHue, cc.saturationByHue, cc.lightnessByHue, cc.saturationByLightness].map(key).join('|')}`;
 }
 
 /**

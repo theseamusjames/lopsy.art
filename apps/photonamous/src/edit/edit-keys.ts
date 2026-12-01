@@ -18,12 +18,13 @@ export type EditShortcut =
   | 'brushArea'
   | 'brushSmaller'
   | 'brushLarger'
-  | 'showMask';
+  | 'showMask'
+  | 'spotFixes';
 
-/** The shortcuts of the photo's tools: Crop, the masks and the brush. */
-export type ToolShortcut = Extract<EditShortcut, 'crop' | 'linearArea' | 'radialArea' | 'brushArea' | 'brushSmaller' | 'brushLarger' | 'showMask'>;
+/** The shortcuts of the photo's tools: Crop, the masks, the brush and Spot fixes. */
+export type ToolShortcut = Extract<EditShortcut, 'crop' | 'linearArea' | 'radialArea' | 'brushArea' | 'brushSmaller' | 'brushLarger' | 'showMask' | 'spotFixes'>;
 
-const TOOL_SHORTCUTS: ReadonlySet<EditShortcut> = new Set<ToolShortcut>(['crop', 'linearArea', 'radialArea', 'brushArea', 'brushSmaller', 'brushLarger', 'showMask']);
+const TOOL_SHORTCUTS: ReadonlySet<EditShortcut> = new Set<ToolShortcut>(['crop', 'linearArea', 'radialArea', 'brushArea', 'brushSmaller', 'brushLarger', 'showMask', 'spotFixes']);
 
 export function isToolShortcut(shortcut: EditShortcut): shortcut is ToolShortcut {
   return TOOL_SHORTCUTS.has(shortcut);
@@ -58,6 +59,7 @@ export function shortcutFor(e: KeyInfo): EditShortcut | null {
   if (key === 'r') return 'crop';
   if (key === 'o') return 'showMask';
   if (key === 'b') return 'brushArea';
+  if (key === 'h') return 'spotFixes';
   if (e.key === '[') return 'brushSmaller';
   if (e.key === ']') return 'brushLarger';
   if (e.key === '\\') return 'before';
@@ -120,7 +122,8 @@ export const EDIT_SHORTCUTS: readonly { readonly keys: string; readonly action: 
   { keys: 'M', action: 'Add a linear mask' },
   { keys: '⇧M', action: 'Add a radial mask' },
   { keys: 'B', action: 'Add a brush mask' },
-  { keys: '[ ]', action: 'Smaller or larger brush, with a brush mask open' },
+  { keys: 'H', action: 'Spot fixes, and back' },
+  { keys: '[ ]', action: 'Smaller or larger brush, with a brush mask or Spot fixes open' },
   { keys: 'O', action: 'Show or hide the selected mask, with Masks open' },
   { keys: '← →', action: 'Previous or next photo in the filmstrip' },
   { keys: 'Esc', action: 'Back to the library, or cancel the tool in use' },

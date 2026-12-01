@@ -2574,12 +2574,16 @@ fn run_develop_chain(engine: &mut EngineInner, run: ChainRun) {
 /// The chain's start: composed areas' masks built from the composite at
 /// stage 1 (`develop::masks`, nothing without one), the RAW step, and with
 /// the working space its entry (`enter_working_space`), after which the
-/// composite is rendered data.
+/// composite is rendered data. The spot fixes (`develop::spots`) follow
+/// the RAW step at once without the working space, and the input step
+/// inside its entry with it.
 fn enter_develop_chain(engine: &mut EngineInner) {
     crate::develop::masks::build(engine);
     apply_raw_develop(engine);
     if engine.working_space.is_some() {
         enter_working_space(engine);
+    } else {
+        crate::develop::spots::apply(engine);
     }
 }
 
@@ -2678,7 +2682,9 @@ fn enter_working_space(engine: &mut EngineInner) {
     let Some(ws) = engine.working_space else { return };
     if engine.raw_develop.is_none() {
         convert_composite(engine, crate::develop::working_space::Conversion::Input(ws.source));
+        capture_into(engine, engine.neutral_capture);
     }
+    crate::develop::spots::apply(engine);
     scene_stages(engine);
     capture_scene(engine);
     match &engine.raw_develop {
@@ -2706,7 +2712,14 @@ fn scene_stages(engine: &mut EngineInner) {
 /// The scene image, before the tone pass, box-downscaled into
 /// `engine.scene_capture` when a statistics read asked for it.
 fn capture_scene(engine: &EngineInner) {
-    let Some(target) = engine.scene_capture else { return };
+    capture_into(engine, engine.scene_capture);
+}
+
+/// The composite box-downscaled into `target`, when a statistics read set
+/// one: `engine.neutral_capture` straight after the input step (Auto white
+/// balance), `engine.scene_capture` before the tone pass (Auto tone).
+fn capture_into(engine: &EngineInner, target: Option<TextureHandle>) {
+    let Some(target) = target else { return };
     let Some((tw, th)) = engine.texture_pool.get_size(target) else { return };
     let params = crate::gpu::params::core::ThumbnailBoxParams { dst_size: [tw as f32, th as f32], channel: -1, region: lopsy_core::tile::NO_REGION };
     engine

@@ -22,4 +22,5 @@ pub mod psd;
 pub mod raf;
 pub mod raw;
 pub mod selection;
+pub mod spots;
 pub mod text;

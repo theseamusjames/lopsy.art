@@ -155,8 +155,11 @@ export function rawSettingsFor(
   recipe: Recipe,
   profiles: readonly DevelopProfile[] = [],
   whiteBalance?: Pick<RawWhiteBalance, 'settingsFor'>,
+  keepsColour = false,
 ): RawDevelopSettings {
-  const look = { ...defaults, ...profileLook(defaults, recipe.profile.id, profiles) };
+  const profile = { ...defaults, ...profileLook(defaults, recipe.profile.id, profiles) };
+  // A black and white mix needs the colour: the look pass takes it away instead (`developMonochromeValues`).
+  const look = keepsColour ? { ...profile, saturation: 1 } : profile;
   const { temperature, tint } = recipe.whiteBalance;
   const base = {
     ...look,
@@ -165,6 +168,18 @@ export function rawSettingsFor(
   };
   const white = whiteBalance?.settingsFor(temperature, tint);
   return white?.camToRgb ? { ...base, wbRatio: white.wbRatio, camToRgb: white.camToRgb } : base;
+}
+
+/**
+ * Whether the recipe's profile renders a RAW photo grey in the tone step:
+ * saturation 0 on the camera's curve alone, no film look. The black and
+ * white mix then keeps the colour there (`rawSettingsFor`'s `keepsColour`)
+ * and takes it away in the look pass from the same luminance, so a mix
+ * of zeros is the profile's own grey.
+ */
+export function rawProfileIsGrey(defaults: RawDevelopSettings, recipe: Recipe, profiles: readonly DevelopProfile[] = []): boolean {
+  const look = { ...defaults, ...profileLook(defaults, recipe.profile.id, profiles) };
+  return look.saturation === 0 && !look.look;
 }
 
 /**

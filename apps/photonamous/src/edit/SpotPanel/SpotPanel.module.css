@@ -1,0 +1,204 @@
+/* The panel fills what the histogram leaves of the column: the spots scroll in their own room, and the count stays under them. */
+.panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Its lines evened out, so no word is left alone on the last. */
+.help {
+  margin: 0 0 var(--space-3);
+  color: var(--ph-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+/* The settings: the next spot's, or the selected spot's with its place, set off from the list by a rule. */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+}
+
+.groupName {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+
+/* Heal or Clone: two halves of one control, the chosen one filled. */
+.modes {
+  display: flex;
+}
+
+.mode {
+  flex: 1 1 0;
+  height: 28px;
+  background: transparent;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.mode:first-child {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.mode:last-child {
+  border-left: none;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.mode:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.mode[aria-checked='true'] {
+  background: var(--color-primary-bg);
+  border-color: var(--color-primary-bg);
+  color: var(--color-primary-text);
+}
+
+.mode:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.textButton,
+.deleteButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.deleteButton {
+  align-self: flex-start;
+}
+
+.textButton:hover:not(:disabled),
+.deleteButton:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.textButton:disabled,
+.deleteButton:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.reset:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.reset:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One spot: its name, and what it is at the other end; the selected one filled. */
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.item:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+.item[aria-pressed='true'] {
+  background: var(--color-bg-active);
+}
+
+.item[aria-pressed='true'] .kind {
+  color: var(--color-text-primary);
+}
+
+.kind {
+  color: var(--ph-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.mode:focus-visible,
+.textButton:focus-visible,
+.deleteButton:focus-visible,
+.reset:focus-visible,
+.item:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 2px;
+}
+
+.foot {
+  flex-shrink: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-bg-secondary);
+  border-top: 1px solid var(--color-border-subtle);
+  color: var(--ph-text-muted);
+  font-size: var(--font-size-xs);
+}

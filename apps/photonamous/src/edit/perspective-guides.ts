@@ -166,6 +166,32 @@ export function solutionText(solution: GuideSolution): string {
 }
 
 /**
+ * The recipe values a solution changes (seen values turned back to the
+ * stored ones by the framing): the stored Vertical and Horizontal, the
+ * focal length and the angle, each only where it differs from now. Guides'
+ * Apply and Auto (perspective-auto.ts) both make their step with it.
+ */
+export function solutionChanges(solution: GuideSolution, recipe: Recipe): Record<string, Json> {
+  const stored = recipe.framing.perspective;
+  const next = storedPerspective({ vertical: solution.vertical, horizontal: solution.horizontal }, effectiveFraming(recipe.framing));
+  const wanted: Record<string, number> = {
+    [VERTICAL_PATH]: next.vertical,
+    [HORIZONTAL_PATH]: next.horizontal,
+    [FOCAL_PATH]: solution.focal,
+    'framing.angle': solution.angle,
+  };
+  const now: Record<string, number> = {
+    [VERTICAL_PATH]: stored.vertical,
+    [HORIZONTAL_PATH]: stored.horizontal,
+    [FOCAL_PATH]: stored.focal,
+    'framing.angle': framingAngle(recipe.framing),
+  };
+  const changes: Record<string, Json> = {};
+  for (const [path, value] of Object.entries(wanted)) if (value !== now[path]) changes[path] = value;
+  return changes;
+}
+
+/**
  * The correction the drawn lines ask for, with the geometry of the picture
  * they were drawn on: `frame` (the engine's, which must be `recipe`'s,
  * `isFrameOf`) and the recipe's perspective.
@@ -183,20 +209,6 @@ export function solveDrawnGuides(guides: readonly DrawnGuide[], frame: AreaFrame
   const solution = solveGuides({ verticals, horizontals, framed, current });
   if (!solution) return { kind: 'refused', message: refusalText(refusalReason(verticals, horizontals, framed, current)) };
 
-  const next = storedPerspective({ vertical: solution.vertical, horizontal: solution.horizontal }, framing);
-  const wanted: Record<string, number> = {
-    [VERTICAL_PATH]: next.vertical,
-    [HORIZONTAL_PATH]: next.horizontal,
-    [FOCAL_PATH]: solution.focal,
-    'framing.angle': solution.angle,
-  };
-  const now: Record<string, number> = {
-    [VERTICAL_PATH]: stored.vertical,
-    [HORIZONTAL_PATH]: stored.horizontal,
-    [FOCAL_PATH]: stored.focal,
-    'framing.angle': framingAngle(recipe.framing),
-  };
-  const changes: Record<string, Json> = {};
-  for (const [path, value] of Object.entries(wanted)) if (value !== now[path]) changes[path] = value;
+  const changes = solutionChanges(solution, recipe);
   return { kind: 'solved', solution, changes, message: solutionText(solution) };
 }
