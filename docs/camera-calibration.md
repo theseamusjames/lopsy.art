@@ -96,6 +96,17 @@ Nothing in `camera_colour.rs` has changed.
 the sampling squares drawn on it, and `--zoom` makes that preview a part of
 the frame at full size.
 
+`--snap` makes rough corners exact (`chart_calibration::snap`). A square
+smaller than a patch is equally even anywhere inside it, so evenness alone
+cannot find a patch's middle; but the larger the square, the less room it
+has, and the largest even square fits only in the middle. The snap grows a
+square about every patch centre and, at each size, moves the corners
+(each coordinate, and the whole chart shifted, scaled and turned) to keep
+the 24 squares as even as they can be, stopping at the first size whose
+squares no longer fit. Corners up to about a quarter of a pitch out come
+back to within 0.02 of a pitch on the synthetic charts; the report says how
+far they moved, and warns past a fifth of a pitch.
+
 ### The reference values
 
 X-Rite's own published L*a*b* (D50, 2° observer) for the ColorChecker
@@ -270,12 +281,12 @@ $T ~/dpreview/canon-6d-ii.CR2 --preview /tmp/scene.png
 $T ~/dpreview/canon-6d-ii.CR2 --zoom 0.05,0.55,0.30,0.80 --preview /tmp/chart.png
 #    "its pixel (i, j) is the frame's (312 + i, 2934 + j)"
 #    Read the centres of dark skin, bluish green, black and white in chart.png
-#    and add the offset.
+#    and add the offset. Roughly is enough with --snap.
 
 # 3. Calibrate. Say the chart's edition and the light.
 $T ~/dpreview/canon-6d-ii.CR2 \
     --corners "1012,3121 1650,3118 1655,3540 1015,3546" \
-    --chart classic-2014 --illuminant d55 \
+    --chart classic-2014 --illuminant d55 --snap \
     --zoom 0.05,0.55,0.30,0.80 --preview /tmp/check.png --json /tmp/canon-6d-ii.json
 ```
 
@@ -316,11 +327,11 @@ Then check, in this order:
 
 ## Why not an automatic chart finder
 
-The tool takes four points rather than finding the chart. DPReview's
+The tool takes four points rather than finding the chart (`--snap` only
+refines them). DPReview's
 scene is a still life full of saturated, patterned objects, several of
 them colour targets; a finder that is right in most scenes and silently
 wrong in one would put a wrong matrix in the table. Four points read off a
 full-size zoom take a minute per body, the preview shows at once whether
-they are right, and the warnings catch the wrong order. A finder (and a
-snap that refines rough corners by the patches' edges) can come later if
-many bodies are calibrated.
+they are right, and the warnings catch the wrong order. A finder can come
+later if many bodies are calibrated.
