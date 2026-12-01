@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './test';
 import { harnessSteps, imageStats, previewCount, settledPreview, waitForPreview, waitForReady } from './harness';
-import { clickPhoto, coloursAt, luma, openPictures, photoBox, type PhotoBox, type Rgb } from './mask-probe';
+import { clickPhoto, clientAt, coloursAt, luma, openPictures, photoBox, type PhotoBox, type Rgb } from './mask-probe';
 
 /**
  * Spot fixes: a dark blot in the middle of a blue-grey picture whose right
@@ -101,6 +101,37 @@ test.describe('Spot fixes', () => {
     await expect.poll(() => harnessSteps(page)).toEqual(['Spot fix: clone', 'Spot fix: move source', 'Spot fix: delete']);
     expect(await spotsOf(page)).toEqual([]);
     await expect.poll(async () => luma(await blotColour(page)), { timeout: 15_000 }).toBeLessThan(30);
+  });
+
+  test('a drag paints a brushed spot that heals a line along it', async ({ page }) => {
+    await openPictures(page, [
+      { color: GROUND, x: 0, y: 0, width: 1, height: 1 },
+      { color: '#ffffff', x: 0.75, y: 0, width: 0.25, height: 1 },
+      { color: '#101010', x: 0.25, y: 0.495, width: 0.4, height: 0.012 },
+    ]);
+    await waitForReady(page);
+    await waitForPreview(page, 0);
+    const box = await photoBox(page);
+    const ON_LINE = [{ x: 0.3, y: 0.5 }, { x: 0.45, y: 0.5 }, { x: 0.6, y: 0.5 }];
+    expect((await coloursAt(page, box, ON_LINE)).map(luma).every((l) => l < 40)).toBe(true);
+    await spotTool(page).click();
+    await setValue(page, 'New spots', 'Size', '4');
+    const from = await clientAt(page, box, { x: 0.24, y: 0.5 });
+    const to = await clientAt(page, box, { x: 0.66, y: 0.5 });
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 24 });
+    await page.mouse.up();
+    await expect.poll(() => harnessSteps(page), { timeout: 30_000 }).toEqual(['Spot fix: heal']);
+    const kinds = await page.evaluate(() => {
+      const recipe = window.__photosHarness?.recipe as { spots?: Record<string, { shape: { kind: string } }> } | null | undefined;
+      return Object.values(recipe?.spots ?? {}).map((s) => s.shape.kind);
+    });
+    expect(kinds).toEqual(['brush']);
+    await spotTool(page).click();
+    await expect
+      .poll(async () => (await coloursAt(page, await photoBox(page), ON_LINE)).map((c) => Math.abs(luma(c) - GROUND_LUMA)).every((d) => d < 16), { timeout: 15_000 })
+      .toBe(true);
   });
 
   test('dragging the source moves it, and the eye shows the photo without its spot fixes', async ({ page }) => {
