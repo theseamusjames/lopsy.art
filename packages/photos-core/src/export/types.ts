@@ -16,11 +16,43 @@ import type { FileId } from '../storage/types';
  */
 export type ExportFormat = 'jpeg' | 'png' | 'webp' | 'tiff' | 'hdr-png' | 'hdr-jpeg';
 
-export type ExportColorSpace = 'srgb' | 'display-p3' | 'rec2020';
+/**
+ * The colour space of an exported file. 'adobe-rgb' is a space with Adobe
+ * RGB (1998)'s primaries, white and curve, tagged with a profile named as
+ * compatible with it; 'prophoto' is ROMM RGB (ISO 22028-2), known as
+ * ProPhoto RGB. Both are for print and further editing.
+ */
+export type ExportColorSpace = 'srgb' | 'display-p3' | 'rec2020' | 'adobe-rgb' | 'prophoto';
+
+/** Every colour space, in the order the dialog lists them. */
+export const EXPORT_COLOR_SPACES: readonly ExportColorSpace[] = ['srgb', 'display-p3', 'adobe-rgb', 'rec2020', 'prophoto'];
+
+/** Each colour space's name, as a sentence says it. */
+export const COLOR_SPACE_NAMES: Readonly<Record<ExportColorSpace, string>> = {
+  srgb: 'sRGB',
+  'display-p3': 'Display P3',
+  rec2020: 'Rec. 2020',
+  'adobe-rgb': 'Adobe RGB (1998) compatible',
+  prophoto: 'ProPhoto (ROMM RGB)',
+};
+
+/**
+ * Whether a colour space bands in 8 bits, so is only offered in a 16-bit
+ * file: Rec. 2020 and ProPhoto spread their 256 steps over so wide a gamut
+ * that a smooth sky or skin shows them. Adobe RGB (1998)'s gamut is
+ * narrower, and 8-bit Adobe RGB JPEGs are what cameras and print labs use.
+ */
+export function needsSixteenBits(space: ExportColorSpace): boolean {
+  return space === 'rec2020' || space === 'prophoto';
+}
 
 export interface ExportSettings {
   readonly format: ExportFormat;
-  /** Absent means sRGB. Rec. 2020 only in a 16-bit file: TIFF, or PNG at 16 bits and full size (`colorSpacesFor`). */
+  /**
+   * Absent means sRGB. Rec. 2020 and ProPhoto only in a 16-bit file: TIFF,
+   * or PNG at 16 bits and full size; Adobe RGB (1998) compatible in JPEG,
+   * PNG and TIFF, not WebP (`colorSpacesFor`).
+   */
   readonly colorSpace?: ExportColorSpace;
   /** JPEG and WebP quality, 0 to 1. */
   readonly quality: number;
@@ -115,16 +147,27 @@ export function containerOf(format: ExportFormat): 'png' | 'jpeg' | 'webp' | 'ti
 }
 
 /**
- * The colour spaces offered for a format: Rec. 2020 bands badly in 8 bits,
- * so it needs 16: TIFF, or PNG at its default 16 bits (never JPEG or WebP). An HDR format has
- * one space and no choice: the PQ PNG is Rec. 2020, and the gain-map
+ * The colour spaces offered for a format: Rec. 2020 and ProPhoto band
+ * badly in 8 bits (`needsSixteenBits`), so they need 16: TIFF, or PNG at
+ * its default 16 bits (never JPEG or WebP). Adobe RGB (1998) compatible is
+ * for print, so JPEG, PNG and TIFF; a WebP is for screens. An HDR format
+ * has one space and no choice: the PQ PNG is Rec. 2020, and the gain-map
  * JPEG's base picture is sRGB (plan decision 36).
  */
 export function colorSpacesFor(format: ExportFormat, pngDepth: 8 | 16 = 16): readonly ExportColorSpace[] {
   if (format === 'hdr-png') return ['rec2020'];
   if (format === 'hdr-jpeg') return ['srgb'];
+  if (format === 'webp') return ['srgb', 'display-p3'];
   const isWide = isSixteenBit(format) || (format === 'png' && pngDepth === 16);
-  return isWide ? ['srgb', 'display-p3', 'rec2020'] : ['srgb', 'display-p3'];
+  return EXPORT_COLOR_SPACES.filter((space) => isWide || !needsSixteenBits(space));
+}
+
+/** Why a file in `format` cannot be in `space`, or null when it can (`colorSpacesFor`, 16 bits allowing). */
+export function colorSpaceProblem(format: ExportFormat, space: ExportColorSpace, pngDepth: 8 | 16 = 16): string | null {
+  if (colorSpacesFor(format, pngDepth).includes(space)) return null;
+  if (needsSixteenBits(space)) return `${COLOR_SPACE_NAMES[space]} needs a 16-bit file (TIFF, or a 16-bit PNG): in 8 bits it bands.`;
+  if (format === 'webp') return `A WebP is for screens. For ${COLOR_SPACE_NAMES[space]}, choose JPEG, PNG or TIFF.`;
+  return `This file type cannot be ${COLOR_SPACE_NAMES[space]}.`;
 }
 
 /**
@@ -145,10 +188,13 @@ export function exportSettingsProblem(settings: ExportSettings): string | null {
     }
     // The engine reduces the HDR picture but cannot enlarge it.
     if (settings.allowEnlarge === true) return 'HDR files are never made larger than the photo.';
-  } else if (!colorSpacesFor(settings.format, settings.pngDepth ?? 16).includes(space)) return 'Rec. 2020 needs a 16-bit file (TIFF, or a 16-bit PNG).';
+  } else {
+    const problem = colorSpaceProblem(settings.format, space, settings.pngDepth ?? 16);
+    if (problem !== null) return problem;
+  }
   // The engine writes 16-bit PNG at the photo's own size; a resized PNG is encoded by the browser in 8 bits.
-  if (space === 'rec2020' && settings.format === 'png' && (settings.maxLongEdge !== null || (settings.size !== undefined && settings.size.mode !== 'original') || settings.allowEnlarge === true)) {
-    return 'A Rec. 2020 PNG is made at the original size. Choose Original size, or TIFF.';
+  if (needsSixteenBits(space) && settings.format === 'png' && (settings.maxLongEdge !== null || (settings.size !== undefined && settings.size.mode !== 'original') || settings.allowEnlarge === true)) {
+    return `A ${COLOR_SPACE_NAMES[space]} PNG is made at the original size. Choose Original size, or TIFF.`;
   }
   if (!(settings.quality >= 0 && settings.quality <= 1)) return 'Quality must be between 0 and 1.';
   if (settings.maxLongEdge !== null && !(Number.isInteger(settings.maxLongEdge) && settings.maxLongEdge > 0)) {
@@ -163,7 +209,7 @@ export function exportSettingsProblem(settings: ExportSettings): string | null {
   if (settings.frame?.canvas) {
     // The engine's TIFF is the photo at its full size, and its 16-bit PNG too; a fixed size resizes the photo.
     if (isAlwaysFullSize(settings.format)) return 'A TIFF is always the photo’s full size. Choose another file type for a fixed size.';
-    if (space === 'rec2020' && settings.format === 'png') return 'A Rec. 2020 PNG is made at the original size. Choose Original size, or another colour space.';
+    if (needsSixteenBits(space) && settings.format === 'png') return `A ${COLOR_SPACE_NAMES[space]} PNG is made at the original size. Choose Original size, or another colour space.`;
     const { width, height } = settings.frame.canvas;
     if (settings.format === 'webp' && Math.max(width, height) > WEBP_MAX_SIDE) return WEBP_TOO_LARGE;
   }
@@ -187,7 +233,7 @@ export function exportSettingsFromJson(value: unknown): ExportSettings {
   const d = DEFAULT_EXPORT_SETTINGS;
   const format: ExportFormat =
     v.format === 'png' || v.format === 'webp' || v.format === 'tiff' || v.format === 'hdr-png' || v.format === 'hdr-jpeg' ? v.format : 'jpeg';
-  const space = v.colorSpace === 'display-p3' || v.colorSpace === 'rec2020' ? v.colorSpace : 'srgb';
+  const space = EXPORT_COLOR_SPACES.find((s) => s === v.colorSpace) ?? 'srgb';
   const offered = colorSpacesFor(format, v.pngDepth === 8 ? 8 : 16);
   const quality = typeof v.quality === 'number' && v.quality >= 0 && v.quality <= 1 ? v.quality : d.quality;
   const edge = v.maxLongEdge;

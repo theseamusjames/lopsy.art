@@ -1,7 +1,16 @@
 import { useId } from 'react';
 import { Slider } from '@lopsy/ui/Slider';
 import { usesQuality, type ExportColorSpace, type ExportFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
-import { COLOR_SPACE_WORDS, HDR_FORMATS, HDR_FORMAT_WORDS, fixedColorWords, isOriginalSize, offeredColorSpaces, webpUnavailableReason } from '../../library/export-form';
+import {
+  COLOR_SPACE_WORDS,
+  HDR_FORMATS,
+  HDR_FORMAT_WORDS,
+  colorSpaceNote,
+  fixedColorWords,
+  isOriginalSize,
+  offeredColorSpaces,
+  webpUnavailableReason,
+} from '../../library/export-form';
 import type { ExportExtras } from '../../library/export-size';
 import form from '../SettingsSection/settings-form.module.css';
 import styles from './ExportFileOptions.module.css';
@@ -26,6 +35,8 @@ export function ExportFileOptions({ settings, extras, headingId, disabled, canTi
   const id = useId();
   const format = settings.format;
   const fixedColors = fixedColorWords(format);
+  const spaces = offeredColorSpaces(format, extras.pngDepth, isOriginalSize(settings, extras));
+  const spaceNote = colorSpaceNote(format, settings.colorSpace ?? 'srgb', spaces);
   const quality = Math.round(settings.quality * 100);
   const pick = (next: ExportFormat) => onChange({ format: next });
   // Offered once the browser has said it writes WebP; while it has not, only to settings that already ask for it.
@@ -114,22 +125,30 @@ export function ExportFileOptions({ settings, extras, headingId, disabled, canTi
           <span>{fixedColors}</span>
         </div>
       ) : (
-        <label className={styles.field}>
-          <span className={form.legend}>Colours</span>
-          <select
-            className={styles.select}
-            disabled={disabled}
-            aria-label="Colours"
-            value={settings.colorSpace ?? 'srgb'}
-            onChange={(e) => onChange({ colorSpace: e.target.value as ExportColorSpace })}
-          >
-            {offeredColorSpaces(format, extras.pngDepth, isOriginalSize(settings, extras)).map((space) => (
-              <option key={space} value={space}>
-                {COLOR_SPACE_WORDS[space]}
-              </option>
-            ))}
-          </select>
-        </label>
+        <>
+          <label className={styles.field}>
+            <span className={form.legend}>Colours</span>
+            <select
+              className={styles.select}
+              disabled={disabled}
+              aria-label="Colours"
+              aria-describedby={spaceNote !== null ? `${id}-space-note` : undefined}
+              value={settings.colorSpace ?? 'srgb'}
+              onChange={(e) => onChange({ colorSpace: e.target.value as ExportColorSpace })}
+            >
+              {spaces.map((space) => (
+                <option key={space} value={space}>
+                  {COLOR_SPACE_WORDS[space]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {spaceNote !== null && (
+            <p className={`${form.muted} ${styles.spaceNote}`} id={`${id}-space-note`}>
+              {spaceNote}
+            </p>
+          )}
+        </>
       )}
     </>
   );
