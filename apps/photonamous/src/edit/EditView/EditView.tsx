@@ -1492,7 +1492,7 @@ export function EditView({
     ...(leftSections.length > 0 ? [{ id: 'sections', label: sectionsLabel, icon: <MenuIcon size={20} aria-hidden /> }] : []),
     { id: 'edit', label: 'Edit', text: 'Edit', icon: <SlidersHorizontal size={18} aria-hidden /> },
     { id: 'mask', label: 'Mask', text: 'Mask', icon: <Spline size={18} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
-    { id: 'spot', label: 'Spot fixes', text: 'Spots', icon: <Bandage size={18} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
+    { id: 'spot', label: 'Spots', text: 'Spots', icon: <Bandage size={18} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
     ...(filmstrip ? [{ id: 'filmstrip', label: 'Filmstrip', icon: <Images size={20} aria-hidden /> }] : []),
   ];
 
