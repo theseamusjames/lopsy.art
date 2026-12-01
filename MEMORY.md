@@ -1165,3 +1165,13 @@ off (256). Measure such a convention with `engine/core/tests/arw_lens.rs`
 `LOPSY_ARW_LENS_MODEL` tries other units and knot radii without a code
 change. The conventions were measured locally on sample ARWs with
 these tables (an A5000, an A7 III, an A7 IV).
+
+The distortion table's knots reach the frame's corner (radius 1), and
+where the table is read depends on the lens: a barrel table that is 0 at
+the centre is read at the fill scale's multiple of the radius
+(`arw::lens::table_reach`), a pincushion table and one that carries its
+own scale at the centre at the radius itself. Two bodies had suggested
+the radius itself over knots to 0.95; on 29 files that left the corrected
+render 2.3 pixels from the camera's JPEG at the median, against 0.5.
+Measure a convention on many lenses of both kinds before fixing it: point
+`LOPSY_ARW_SAMPLES` at every ARW at hand, not the pinned few.

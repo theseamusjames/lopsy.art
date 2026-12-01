@@ -14,6 +14,14 @@
 //! fail, since the camera's JPEG may have had its vignetting and fringes
 //! corrected or not whatever the switches say.
 //!
+//! Not every body passes: on 47 ARWs of 40 bodies the geometry fails on
+//! four of the 29 whose camera corrected its JPEG (two bodies whose JPEG
+//! is 4 to 5 full-size pixels from the render under any reading of the
+//! table, a compact zoom and a full-frame body; `arw::lens` has the
+//! numbers), and on one whose uncorrected JPEG is 8 from the uncorrected
+//! render. The files the other tests pin (an RX100 III, an A6000, an
+//! A7 III and three A7 IV) all pass.
+//!
 //! For every ARW in `LOPSY_ARW_SAMPLES`; without it the test notes that and
 //! passes. `LOPSY_ARW_LENS_MODEL`, four numbers separated by commas (the
 //! distortion, fringe and vignetting units and the last knot's radius, as

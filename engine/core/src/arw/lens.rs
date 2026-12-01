@@ -31,23 +31,39 @@
 //!
 //! **Knots.** A table's `n` values sit at evenly spaced radii from the
 //! frame's centre (knot 0) to knot `n − 1` at [`SonyModel::radius_unit`]
-//! times the frame's half-diagonal (0.95, measured: the camera's corrected
-//! JPEG and the corrected render agree best there, 0.7 and 1.7 full-size
-//! pixels on average on the two bodies measured, against 0.8 and 2.4 at
-//! 1.0); a table is linear in the radius between knots and holds its last
-//! value past the last knot.
+//! times the frame's half-diagonal (1: the corner); a table is linear in
+//! the radius between knots and holds its last value past the last knot.
 //!
 //! **What the tables say**, `u` a destination radius:
 //! - Distortion `D`: the green plane's source is
-//!   `c · (1 + D(u) · distortion_unit) · Δ`, `c` the scale that keeps the
+//!   `c · (1 + D(k·u) · distortion_unit) · Δ`, `c` the scale that keeps the
 //!   frame filled (`crate::lens::fill_scale`). Negative values pull the
 //!   frame's edges in from the sensor: barrel distortion corrected.
+//!   `k` is where the table is read ([`table_reach`]): `c` itself where the
+//!   frame is drawn smaller to stay filled (`c > 1`, a barrel lens whose
+//!   table is 0 at the centre: the table is then a function of the radius
+//!   before that scale), and 1 otherwise (a pincushion lens, and a table
+//!   that carries its own scale at the centre, as the fixed-lens bodies'
+//!   do, whose `c` is 1).
+//!
+//!   Measured on 29 files of 26 bodies whose camera corrected its own
+//!   JPEG, as the corrected render's distance from that JPEG in full-size
+//!   pixels, each file's mean: a median of 0.50 over the files, 25 of them
+//!   within 2.5 (uncorrected, up to 78). Read at `u` instead, three barrel
+//!   zooms are 1.7 to 8 out where they are 0.9 to 1.3 here; read at `c·u`
+//!   whatever `c` is, four pincushion lenses are 2.4 to 8 out where they
+//!   are 0.4 to 1.6; with the last knot at 0.975 or 1.025 of the
+//!   half-diagonal the median is 1.1 and 1.6. Four files stay 3.8 to 7.3
+//!   out under every reading tried (two bodies whose JPEG is about 4 and 5
+//!   out whatever the table, a compact zoom and a full-frame body):
+//!   something the tables do not say.
 //! - Fringes `R`, `B`: the red and blue planes' scale against green's at
 //!   the green plane's sensor radius `ρ = u · scale_G(u)`,
 //!   `scale_R = scale_G · (1 + R(ρ) · fringe_unit)`, the same for blue.
 //! - Vignetting `V`, at the sensor radius: the gain is
 //!   `2^(V · vignetting_unit)` (the table in fractions of a stop). Not
-//!   measured: no file at hand had the camera's vignetting correction off.
+//!   measured, and a camera's JPEG cannot measure it: where the switch is
+//!   off the JPEG keeps the lens's fall-off as the raw data does.
 //!
 //! Anything else (a missing or damaged table, a count out of range, a
 //! value past the limits below, curves the lens pass refuses) offers no
@@ -115,9 +131,12 @@ pub struct SonyModel {
 /// (see the module docs and `tests/arw_lens.rs`): the distortion unit
 /// (2⁻¹⁴, and its sign) and the radius by block matching against the
 /// camera's corrected JPEG, the fringe unit (2⁻²¹) by the red and blue
-/// planes' offsets against green on the mosaic, which the table removes;
-/// the vignetting unit (2⁻¹³ stops) is not measured.
-pub const SONY: SonyModel = SonyModel { distortion_unit: 1.0 / 16384.0, fringe_unit: 1.0 / 2_097_152.0, vignetting_unit: 1.0 / 8192.0, radius_unit: 0.95 };
+/// planes' offsets against green on the mosaic, which the table removes
+/// (over 42 files the measured offset is 0.94 of the table's at the
+/// median, and the mean offset falls from 0.67 to 0.16 pixels for red and
+/// from 0.33 to 0.18 for blue); the vignetting unit (2⁻¹³ stops) is not
+/// measured.
+pub const SONY: SonyModel = SonyModel { distortion_unit: 1.0 / 16384.0, fringe_unit: 1.0 / 2_097_152.0, vignetting_unit: 1.0 / 8192.0, radius_unit: 1.0 };
 
 /// The three tables and their switches as the raw IFD holds them, each
 /// `None` when absent or not 16-bit integers.
@@ -263,6 +282,24 @@ pub fn describe(tables: &LensTables, width: u32, height: u32, orientation: u16, 
     describe_with(tables, &SONY, width, height, orientation, log)
 }
 
+/// Rounds of [`table_reach`]'s iteration: each brings `k` closer by the
+/// table's slope (a few percent a half-diagonal), so far fewer would do.
+const REACH_ROUNDS: usize = 24;
+
+/// Where a destination radius `u` reads the distortion table, as a
+/// multiple `k` of `u` (the module docs say why): the fill scale of the
+/// table read there where that is more than 1, else 1. The scale depends
+/// on where the table is read, so `k` is found by iteration from 1, which
+/// climbs to it (a barrel table falls with the radius, so reading farther
+/// out raises the fill scale).
+pub(crate) fn table_reach(distortion: &Table, width: f64, height: f64) -> f64 {
+    let mut k = 1.0;
+    for _ in 0..REACH_ROUNDS {
+        k = fill_scale(|u| 1.0 + distortion.at(k * u), width, height).max(1.0);
+    }
+    k
+}
+
 /// [`describe`] by `model`'s conventions.
 pub fn describe_with(tables: &LensTables, model: &SonyModel, width: u32, height: u32, orientation: u16, log: &mut Vec<String>) -> Option<LensDescription> {
     if !tables.any() {
@@ -279,7 +316,8 @@ pub fn describe_with(tables: &LensTables, model: &SonyModel, width: u32, height:
         return None;
     }
     let (w, h) = (f64::from(width), f64::from(height));
-    let scale_g = |u: f64| distortion.as_ref().map_or(1.0, |t| 1.0 + t.at(u));
+    let k = distortion.as_ref().map_or(1.0, |t| table_reach(t, w, h));
+    let scale_g = |u: f64| distortion.as_ref().map_or(1.0, |t| 1.0 + t.at(k * u));
     let c = if distortion.is_some() { fill_scale(scale_g, w, h) } else { 1.0 };
     let radius = |i: usize| i as f64 * CURVE_STEP;
     let warp = (corrects.distortion || corrects.fringes).then(|| {
@@ -305,7 +343,7 @@ pub fn describe_with(tables: &LensTables, model: &SonyModel, width: u32, height:
     let (d, v) = (range(distortion.as_ref()), range(vignetting.as_ref()));
     let (r, b) = fringes.as_ref().map_or(((0.0, 0.0), (0.0, 0.0)), |[r, b]| (r.range(), b.range()));
     log.push(format!(
-        "[ARW lens] distortion {:.3}..{:.3} %, fill scale {c:.5}; fringes red {:.6}..{:.6}, blue {:.6}..{:.6}; vignetting {:.2}..{:.2} stops",
+        "[ARW lens] distortion {:.3}..{:.3} %, fill scale {c:.5}, read at {k:.5} of the radius; fringes red {:.6}..{:.6}, blue {:.6}..{:.6}; vignetting {:.2}..{:.2} stops",
         d.0 * 100.0,
         d.1 * 100.0,
         r.0,
@@ -423,10 +461,20 @@ mod tests {
         assert!(!tables_of(&[]).any());
     }
 
+    /// The fill scale of `f`'s table read at that scale's multiple of the
+    /// radius, by the same iteration as the decoder's.
+    fn reach(f: &dyn Fn(f64) -> f64, w: f64, h: f64) -> f64 {
+        let mut k = 1.0f64;
+        for _ in 0..REACH_ROUNDS {
+            k = fill_scale(|u| 1.0 + at(k * u, f) / 16384.0, w, h).max(1.0);
+        }
+        k
+    }
+
     /// `f`'s knots over `n = 16` read at radius `u` as the decoder reads a
-    /// table: knots `k / 15` of 0.95, linear between them.
+    /// table: knots `k / 15` of the half-diagonal, linear between them.
     fn at(u: f64, f: &dyn Fn(f64) -> f64) -> f64 {
-        let k = (u / 0.95 * 15.0).min(15.0);
+        let k = (u * 15.0).min(15.0);
         let i = (k.floor() as usize).min(14);
         let (a, b) = (f(i as f64 / 15.0).round(), f((i + 1) as f64 / 15.0).round());
         a + (b - a) * (k - i as f64)
@@ -447,10 +495,16 @@ mod tests {
         assert_eq!(LensCorrects::of_curves(c), d.corrects);
         let w = c.warp.as_ref().unwrap();
         let dist = |x: f64| -1000.0 * x * x;
-        let scale = fill_scale(|u| 1.0 + at(u, &dist) / 16384.0, 6000.0, 4000.0);
+        // A barrel table that is 0 at the centre is read at the fill
+        // scale's multiple of the radius: the scale `c` that is the fill
+        // scale of the table read at `c·u`.
+        let scale = reach(&dist, 6000.0, 4000.0);
+        assert!((fill_scale(|u| 1.0 + at(scale * u, &dist) / 16384.0, 6000.0, 4000.0) - scale).abs() < 1e-12);
+        assert!(scale > fill_scale(|u| 1.0 + at(u, &dist) / 16384.0, 6000.0, 4000.0), "read farther out, the fill scale is larger");
+        assert!(log.last().unwrap().contains(&format!("fill scale {scale:.5}, read at {scale:.5} of the radius")), "{log:?}");
         for i in [0, 12, 30, 45, 57, 63] {
             let u = i as f64 * CURVE_STEP;
-            let green = scale * (1.0 + at(u, &dist) / 16384.0);
+            let green = scale * (1.0 + at(scale * u, &dist) / 16384.0);
             assert!((w[1][i] - green).abs() < 1e-12, "sample {i}: {} against {green}", w[1][i]);
             let rho = u * green;
             let red = green * (1.0 + at(rho, &|x| 400.0 * x) / 2_097_152.0);
@@ -472,8 +526,8 @@ mod tests {
         let d = describe(&tables_of(&entries(16, 256, barrel(16))), 6000, 4000, 1, &mut log).unwrap();
         assert_eq!(d.corrects, LensCorrects { distortion: true, fringes: true, falloff: true });
         let g = d.curves.as_ref().unwrap().gain.as_ref().unwrap();
-        // A stop at the last knot (radius 0.95 = sample 57) and past it.
-        assert!((g[57] - 2.0).abs() < 1e-12 && g[63] == g[57] && g[0] == 1.0, "{:?}", &g[55..]);
+        // A stop at the last knot (radius 1 = sample 60) and past it.
+        assert!((g[60] - 2.0).abs() < 1e-12 && g[63] == g[60] && g[0] == 1.0, "{:?}", &g[55..]);
         // No switch: not known, so not applied; 511: no table.
         let mut none = entries(16, 256, barrel(16));
         none.remove(0);
@@ -490,7 +544,7 @@ mod tests {
         let d = describe(&tables_of(&entries(11, 256, barrel(11))), 5456, 3632, 1, &mut log).unwrap();
         assert_eq!(d.corrects, LensCorrects { distortion: true, fringes: true, falloff: true }, "{log:?}");
         let g = d.curves.as_ref().unwrap().gain.as_ref().unwrap();
-        assert!((g[57] - 2.0).abs() < 1e-12, "the padding was read as knots: {}", g[57]);
+        assert!((g[60] - 2.0).abs() < 1e-12, "the padding was read as knots: {}", g[60]);
     }
 
     #[test]
@@ -586,8 +640,8 @@ mod tests {
         let warp = c.warp.as_ref().unwrap();
         // The table itself, read by hand: green's scale at u.
         let dist = |x: f64| -1000.0 * x * x;
-        let scale = fill_scale(|u| 1.0 + at(u, &dist) / 16384.0, 600.0, 400.0);
-        assert!((curve(&warp[1], u) - scale * (1.0 + at(u, &dist) / 16384.0)).abs() < 1e-4);
+        let scale = reach(&dist, 600.0, 400.0);
+        assert!((curve(&warp[1], u) - scale * (1.0 + at(scale * u, &dist) / 16384.0)).abs() < 1e-4);
         for (plane, k) in [("red", 0usize), ("green", 1), ("blue", 2)] {
             let s = curve(&warp[k], u);
             let (ex, ey) = (300.0 + dx * s, 200.0 + dy * s);
