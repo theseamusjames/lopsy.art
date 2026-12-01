@@ -206,6 +206,16 @@ fn the_baked_table_and_its_reference_lookup_agree_with_the_transform() {
 // ---- refusals and damaged files ---------------------------------------
 
 #[test]
+fn a_damaged_tag_that_is_not_read_is_ignored() {
+    let mut p = lut_profile(Tables::V4, Device::Rgb, false);
+    // The first tag is desc: point it past the end.
+    let len = p.len() as u32;
+    p[132 + 4..132 + 8].copy_from_slice(&len.to_be_bytes());
+    let profile = Profile::parse(&p).expect("reads without its description");
+    assert_eq!(profile.description, "");
+}
+
+#[test]
 fn every_refusal_is_a_sentence() {
     let good = lut_profile(Tables::V4, Device::Rgb, false);
     let with = |at: usize, bytes: &[u8]| {
@@ -224,7 +234,8 @@ fn every_refusal_is_a_sentence() {
         ("six inks", with(16, b"6CLR")),
         ("pcs", with(20, b"RGB ")),
         ("tag count", with(128, &u32::MAX.to_be_bytes())),
-        ("tag outside", with(132 + 4, &(good.len() as u32).to_be_bytes())),
+        // The third tag is A2B0 (desc, wtpt, A2B0, …): one the preview reads.
+        ("tag outside", with(132 + 12 * 2 + 4, &(good.len() as u32).to_be_bytes())),
         ("too large", vec![0u8; MAX_PROFILE_BYTES + 1]),
     ];
     for (name, bytes) in cases {

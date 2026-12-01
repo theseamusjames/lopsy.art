@@ -31,6 +31,11 @@ use crate::colorimetry::PCS_D50;
 pub const MAX_PROFILE_BYTES: usize = 16 << 20;
 /// The most tags a profile may list.
 pub const MAX_TAGS: usize = 1024;
+/// The tags this reads; a damaged tag of any other kind is ignored.
+const USED_TAGS: [&[u8; 4]; 14] = [
+    b"A2B0", b"A2B1", b"A2B2", b"B2A0", b"B2A1", b"B2A2", b"gamt", b"wtpt", b"rXYZ", b"gXYZ", b"bXYZ", b"rTRC", b"gTRC", b"bTRC",
+];
+
 /// The longest description kept, in characters.
 pub const MAX_DESCRIPTION_CHARS: usize = 200;
 
@@ -185,7 +190,11 @@ impl Profile {
             let offset = bytes.u32_at(at + 4)? as usize;
             let len = bytes.u32_at(at + 8)? as usize;
             if offset.checked_add(len).is_none_or(|e| e > size) || len < 8 {
-                return Err(format!("The profile's '{}' tag lies outside the profile.", sig_text(sig)));
+                // A tag this does not read may be damaged without harm; one it reads may not.
+                if USED_TAGS.contains(&&sig) {
+                    return Err(format!("The profile's '{}' tag lies outside the profile.", sig_text(sig)));
+                }
+                continue;
             }
             tags.push((sig, offset, len));
         }
