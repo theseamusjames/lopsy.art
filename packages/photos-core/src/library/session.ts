@@ -40,6 +40,7 @@ import {
   type Recipe,
 } from './recipe';
 import { loadNewestSnapshot } from './snapshot';
+import * as cameraProfiles from './camera-profiles';
 import { SyncEngine, type SyncTimers } from './sync';
 import type {
   AlbumId,
@@ -955,6 +956,24 @@ class Session implements PhotosLibrarySession {
 
   subscribeSync(listener: () => void): () => void {
     return this.engine.subscribe(listener);
+  }
+
+  listCameraProfiles(): Promise<readonly cameraProfiles.CameraProfileRef[]> {
+    return cameraProfiles.listCameraProfiles(this.adapter, this.libraryId);
+  }
+
+  addCameraProfile(bytes: Uint8Array, info: { readonly name: string; readonly cameraModel: string }): Promise<cameraProfiles.CameraProfileRef> {
+    if (this.readonlyFlag) return Promise.reject(new LibraryReadOnlyError());
+    return cameraProfiles.addCameraProfile(this.adapter, this.layout, bytes, info);
+  }
+
+  readCameraProfile(ref: cameraProfiles.CameraProfileRef): Promise<Uint8Array> {
+    return cameraProfiles.readCameraProfile(this.adapter, ref);
+  }
+
+  removeCameraProfile(ref: cameraProfiles.CameraProfileRef): Promise<void> {
+    if (this.readonlyFlag) return Promise.reject(new LibraryReadOnlyError());
+    return cameraProfiles.removeCameraProfile(this.adapter, ref);
   }
 
   async close(): Promise<void> {
