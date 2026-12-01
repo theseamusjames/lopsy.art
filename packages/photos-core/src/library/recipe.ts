@@ -323,9 +323,26 @@ export type Area = {
 /** The most live areas a recipe holds; past it, the newest are dropped. */
 export const MAX_AREAS = 8;
 
+/** The camera calibration's leaves, in panel order (`calibration.<key>`). */
+export const CALIBRATION_KEYS = ['redHue', 'redSaturation', 'greenHue', 'greenSaturation', 'blueHue', 'blueSaturation', 'shadowTint'] as const;
+export type CalibrationKey = (typeof CALIBRATION_KEYS)[number];
+
 export interface Recipe {
   readonly pipeline: number;
-  readonly profile: { readonly id: string };
+  /**
+   * The profile: `id` is the engine's (`standard`, the camera's own look),
+   * or `dcp:<id>` for a profile the user added to the library
+   * (`library/camera-profiles.ts`). `amount`, 0..200, is how strongly its
+   * look applies (100 the profile, 0 the neutral rendering).
+   */
+  readonly profile: { readonly id: string; readonly amount: number };
+  /**
+   * Camera calibration, each −100..100 (0 changes nothing): hue and
+   * saturation of the red, green and blue primaries of the camera's
+   * transform to the working space, and a green–magenta tint in the
+   * shadows (engine `lopsy_core::camera_calibration`). RAW photos only.
+   */
+  readonly calibration: Readonly<Record<CalibrationKey, number>>;
   readonly whiteBalance: {
     readonly mode: 'asShot' | 'custom';
     /** Relative shift, −200 (cooler) to 200 (warmer). Kelvin needs camera data (spec E9). */
@@ -497,6 +514,9 @@ const AMOUNT: RecipeRange = { min: 0, max: SLIDER_END, step: 1 };
  * is a real one, each named beside it.
  */
 export const RECIPE_RANGES: Readonly<Record<string, RecipeRange>> = {
+  // 100 is the profile as it comes; 0 its neutral rendering, 200 twice its look.
+  'profile.amount': { min: 0, max: 200, step: 1 },
+  ...Object.fromEntries(CALIBRATION_KEYS.map((key) => [`calibration.${key}`, { min: -100, max: 100, step: 1 }])),
   'whiteBalance.temperature': WHITE_BALANCE,
   'whiteBalance.tint': WHITE_BALANCE,
   // Stops.
@@ -720,7 +740,8 @@ export const DEFRINGE_GREEN_WIDTH = 40;
 
 export const DEFAULT_RECIPE: Recipe = {
   pipeline: PIPELINE_VERSION,
-  profile: { id: 'standard' },
+  profile: { id: 'standard', amount: 100 },
+  calibration: { redHue: 0, redSaturation: 0, greenHue: 0, greenSaturation: 0, blueHue: 0, blueSaturation: 0, shadowTint: 0 },
   whiteBalance: { mode: 'asShot', temperature: 0, tint: 0 },
   tone: { exposure: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0 },
   color: { vibrance: 0, saturation: 0 },
@@ -793,6 +814,8 @@ export function recipeToPaths(recipe: Recipe): Readonly<Record<string, RecipeLea
   const out: Record<string, RecipeLeaf> = {};
   out['pipeline'] = recipe.pipeline;
   out['profile.id'] = recipe.profile.id;
+  out['profile.amount'] = recipe.profile.amount;
+  for (const key of CALIBRATION_KEYS) out[`calibration.${key}`] = recipe.calibration[key];
   out['whiteBalance.mode'] = recipe.whiteBalance.mode;
   out['whiteBalance.temperature'] = recipe.whiteBalance.temperature;
   out['whiteBalance.tint'] = recipe.whiteBalance.tint;
@@ -2082,7 +2105,8 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
   return {
     // A version written before pipelines were recorded was edited with the first one.
     pipeline: pipelineFrom(pipeline),
-    profile: { id: typeof profile === 'string' && profile !== '' ? profile : d.profile.id },
+    profile: { id: typeof profile === 'string' && profile !== '' ? profile : d.profile.id, amount: num('profile.amount', d.profile.amount) },
+    calibration: Object.fromEntries(CALIBRATION_KEYS.map((key) => [key, num(`calibration.${key}`, 0)])) as Record<CalibrationKey, number>,
     whiteBalance: {
       mode: mode === 'custom' ? 'custom' : 'asShot',
       temperature: num('whiteBalance.temperature', d.whiteBalance.temperature),
@@ -2188,8 +2212,9 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
   };
 }
 
-const LATER_GROUPS = ['curves.', 'colorCurves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'lens.', 'bwMix.', 'spots.', 'defringe.'];
+const LATER_GROUPS = ['calibration.', 'curves.', 'colorCurves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'lens.', 'bwMix.', 'spots.', 'defringe.'];
 const LATER_PATHS: ReadonlySet<string> = new Set([
+  'profile.amount',
   'framing.angle',
   'framing.flipV',
   'framing.perspective.vertical',
@@ -2255,6 +2280,7 @@ const DEFAULT_PATHS: Readonly<Record<string, RecipeLeaf>> = recipeToPaths(DEFAUL
 
 export type RecipeGroupId =
   | 'profile'
+  | 'calibration'
   | 'whiteBalance'
   | 'tone'
   | 'curves'
@@ -2279,6 +2305,7 @@ export interface RecipeGroup {
 /** The control groups of spec 5.4, in panel order. */
 export const RECIPE_GROUPS: readonly RecipeGroup[] = [
   { id: 'profile', label: 'Profile', prefixes: ['profile.'] },
+  { id: 'calibration', label: 'Camera calibration', prefixes: ['calibration.'] },
   { id: 'whiteBalance', label: 'White balance', prefixes: ['whiteBalance.'] },
   { id: 'tone', label: 'Tone', prefixes: ['tone.'] },
   { id: 'curves', label: 'Curves', prefixes: ['curves.', 'colorCurves.'] },

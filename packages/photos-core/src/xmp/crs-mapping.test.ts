@@ -183,6 +183,24 @@ describe('crs: edit mapping', () => {
     expect(kelvin).toBeLessThanOrEqual(50000);
   });
 
+  it('maps the camera calibration both ways, one to one', () => {
+    const doc = (attrs: string) =>
+      `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" ${attrs}/></rdf:RDF></x:xmpmeta>`;
+    const read = recipeFromXmp(
+      readXmp(doc('crs:RedHue="+12" crs:RedSaturation="-8" crs:GreenHue="-30" crs:GreenSaturation="+5" crs:BlueHue="+40" crs:BlueSaturation="-100" crs:ShadowTint="+7"'))!,
+      1,
+    );
+    expect(read?.calibration).toEqual({ redHue: 12, redSaturation: -8, greenHue: -30, greenSaturation: 5, blueHue: 40, blueSaturation: -100, shadowTint: 7 });
+    const asset = { id: 'a', format: 'raf', rating: 0, setAside: false, label: null, keywords: [], title: null, caption: null } as unknown as Asset;
+    const version = { id: 'v', assetId: 'a', name: 'Original', recipe: read } as unknown as Version;
+    const text = writeXmp(asset, version);
+    for (const attr of ['crs:RedHue="+12"', 'crs:RedSaturation="-8"', 'crs:GreenHue="-30"', 'crs:BlueSaturation="-100"', 'crs:ShadowTint="+7"']) {
+      expect(text, attr).toContain(attr);
+    }
+    // At zero nothing is written.
+    expect(writeXmp(asset, { ...version, recipe: DEFAULT_RECIPE } as unknown as Version)).not.toContain('crs:RedHue');
+  });
+
   it("maps RAW Kelvin only against the photo's as-shot balance", () => {
     const doc = (attrs: string) =>
       `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" ${attrs}/></rdf:RDF></x:xmpmeta>`;

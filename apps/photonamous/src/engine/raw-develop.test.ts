@@ -19,7 +19,7 @@ function luma(r: readonly number[]): number {
 function recipe(patch: { temperature?: number; tint?: number; exposure?: number; profile?: string }): Recipe {
   return {
     ...DEFAULT_RECIPE,
-    profile: { id: patch.profile ?? 'standard' },
+    profile: { id: patch.profile ?? 'standard', amount: 100 },
     whiteBalance: { mode: 'custom', temperature: patch.temperature ?? 0, tint: patch.tint ?? 0 },
     tone: { ...DEFAULT_RECIPE.tone, exposure: patch.exposure ?? 0 },
   };
