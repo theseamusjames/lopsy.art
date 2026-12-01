@@ -934,11 +934,14 @@ pub fn clear_develop_monochrome(engine: &mut EngineInner) {
     engine.needs_recomposite = true;
 }
 
-/// Which of the four tables in `values` are not the identity, or why
-/// `values` are not curves. Setters call it before touching the curves in
-/// effect, so values that are not curves leave those in place.
-fn curves_on(values: &[f32]) -> Result<[bool; 4], String> {
-    Ok(lopsy_core::look::parse_curves(values)?.map(|t| t.is_some()))
+/// Which of the eight tables in `values` (the four point curves, then the
+/// colour curves, neutral when absent) change anything, or why `values`
+/// are not curves. Setters call it before touching the curves in effect,
+/// so values that are not curves leave those in place.
+fn curves_on(values: &[f32]) -> Result<[bool; 8], String> {
+    let (point, color) = lopsy_core::look::parse_all_curves(values)?;
+    let on = |t: &Option<Vec<f32>>| t.is_some();
+    Ok([on(&point[0]), on(&point[1]), on(&point[2]), on(&point[3]), on(&color[0]), on(&color[1]), on(&color[2]), on(&color[3])])
 }
 
 /// Four curve tables (`values`, already checked by `curves_on`) as a
@@ -949,9 +952,9 @@ fn upload_curves(
     engine: &mut EngineInner,
     existing: Option<crate::develop::look::CurvesState>,
     values: &[f32],
-    on: [bool; 4],
+    on: [bool; 8],
 ) -> Result<Option<crate::develop::look::CurvesState>, String> {
-    use crate::develop::look::{curve_texels, CurvesState, CURVE_ROWS};
+    use crate::develop::look::{curve_texels, CurvesState, CURVE_TEXTURE_ROWS};
     let reusable = existing.map(|c| c.texture).filter(|&t| engine.texture_pool.get(t).is_some());
     if !on.iter().any(|&o| o) {
         if let Some(old) = reusable {
@@ -961,9 +964,9 @@ fn upload_curves(
     }
     let texture = match reusable {
         Some(t) => t,
-        None => engine.texture_pool.acquire(CURVE_WIDTH, CURVE_ROWS)?,
+        None => engine.texture_pool.acquire(CURVE_WIDTH, CURVE_TEXTURE_ROWS)?,
     };
-    if let Err(e) = engine.texture_pool.upload_rgba_f32(texture, 0, 0, CURVE_WIDTH, CURVE_ROWS, &curve_texels(values)) {
+    if let Err(e) = engine.texture_pool.upload_rgba_f32(texture, 0, 0, CURVE_WIDTH, CURVE_TEXTURE_ROWS, &curve_texels(values)) {
         engine.texture_pool.release(texture);
         return Err(e);
     }
@@ -971,7 +974,9 @@ fn upload_curves(
 }
 
 /// Curves on rendered linear data: 4 × 4096 floats, master, red, green,
-/// blue, each table over encoded 0..1 (`lopsy_core::look`). Values that
+/// blue, each table over encoded 0..1, optionally followed by the four
+/// colour curves' 4 × 4096 (hue by hue, saturation by hue, lightness by
+/// hue, saturation by lightness; 0.5 changes nothing) (`lopsy_core::look`). Values that
 /// are not curves (the wrong length, or not finite) are an error and leave
 /// the curves in effect as they were; a failed upload turns them off.
 pub fn set_develop_curves(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {

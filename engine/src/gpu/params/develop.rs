@@ -301,6 +301,8 @@ uniforms! {
         pub curve_on: [f32; 4],
         pub curve_width: i32,
         pub curve_size: i32,
+        pub color_curve_on: [f32; 4],
+        pub color_curve_consts: [f32; 4],
         pub areas: Vec4Array<32>,
         pub area_count: i32,
         pub area_vibrance: Vec4Array<2>,

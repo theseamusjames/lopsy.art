@@ -35,7 +35,7 @@
 //! | 4 | Working space off: haze, large and small details on encoded values. On: large and small details only (haze is 2h), on log luminance in stops, each radius's detail shrunk by its neighbourhood's variance, one gain on all three channels | display (off); rendered (on) | [`detail::apply_local_contrast`] (off), [`detail::apply_local_contrast_linear`] (on) | `develop/local_contrast.wgsl` (off); `develop/luminance_stats.wgsl`, then `develop/local_contrast_log.wgsl` (on) | `detail::local_contrast_reference` (off); `linear_detail::statistics`, `linear_detail::local_contrast_log_reference` (on) |
 //! | 5 | Image adjustments: tone, colour, curves, levels, colour grading. **Working space off only** | display | `imaging::adjustments` | `filters/adjustments.wgsl` | — (Lopsy's) |
 //! | 6 | Colour by hue, on sRGB-encoded values. **Working space off only** | display | `compositor::apply_color_mixer` | `develop/color_mixer.wgsl` | `color_mixer::color_mixer_reference` |
-//! | 6L | Look pass. **Working space on only**: Saturation and Vibrance (each area's Saturation and its layer's Vibrance blended in through its mask) and Color by hue in OkLab, or in their place black and white with a mix (each pixel's grey, from OkLab lightness or Rec. 2020 luminance, moved by the mix at its OkLab hue); colour grading, curves (4096-entry float tables) through the sRGB curve on Rec. 2020 primaries; unclamped | rendered | [`look`] | `develop/look.wgsl` | `look::look_reference` (`bw_mix::mono_pixel`) |
+//! | 6L | Look pass. **Working space on only**: Saturation and Vibrance (each area's Saturation and its layer's Vibrance blended in through its mask) and Color by hue in OkLab, or in their place black and white with a mix (each pixel's grey, from OkLab lightness or Rec. 2020 luminance, moved by the mix at its OkLab hue); colour grading, curves (4096-entry float tables) through the sRGB curve on Rec. 2020 primaries, then the colour curves in OkLCh (hue by hue, saturation by hue, lightness by hue on periodic 4096-entry tables, saturation by lightness; the hue-keyed ones fade out below a chroma, so greys and near-neutral noise stay); unclamped | rendered | [`look`] | `develop/look.wgsl` | `look::look_reference` (`bw_mix::mono_pixel`, `look::color_curves_pixel`) |
 //! | 7 | Areas' built-in adjustments (linear and radial masks). **Working space off only**: with it they act in 2t and 6L | display | `compositor::apply_areas` | `develop/areas.wgsl` | `areas::areas_reference` |
 //! | 7b | Each area's layer, through its mask. Working space off: stages 3–6, 8 and 9 again with the area's own settings. On: 6L with the area's Color by hue, grade and curves on rendered data, then its 3 inside D and D′, its haze (2h's maths) and its 4 on rendered data, then its 8 and 9 inside D and D′ (one D and D′ round all of 3, 8 and 9 when it has no local contrast or haze) | display (off); rendered, with its own D and D′ (on) | `compositor::apply_area_layers` | those stages' shaders, then `develop/area_layer.wgsl` | `areas::area_layer_reference` (the mix) |
 //! | 8 | Sharpening | display | [`detail::apply_sharpening`] | `develop/detail_sharpen.wgsl` | `detail::sharpen_reference` |
@@ -400,12 +400,14 @@
 //!   1 Rec. 2020 luminance) and eight bands (−100..100,
 //!   `lopsy_core::bw_mix`); `clearDevelopMonochrome(engine)`.
 //! - `setDevelopCurves(engine, Float32Array(16384))`: master, red, green,
-//!   blue, 4096 entries each; `clearDevelopCurves(engine)`.
+//!   blue, 4096 entries each; or `Float32Array(32768)`, those and then the
+//!   colour curves (hue by hue, saturation by hue, lightness by hue,
+//!   saturation by lightness; 0.5 is neutral); `clearDevelopCurves(engine)`.
 //! - `clearDevelopAdjustments(engine)`: all of the above off.
 //! - `setDevelopAreaLook(engine, index, Float32Array(45))`: an area layer's
 //!   whites and blacks (±150), vibrance (−100..150), Color by hue's 24, a
 //!   grade's 18;
-//!   `setDevelopAreaCurves(engine, index, Float32Array(16384))`.
+//!   `setDevelopAreaCurves(engine, index, Float32Array(16384 or 32768))`.
 //!
 //! With the working space these older calls change nothing (they still
 //! work without it): Lopsy's image adjustments (`setImageExposure` …

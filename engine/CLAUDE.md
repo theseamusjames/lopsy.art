@@ -54,7 +54,7 @@ engine/
       monochrome.rs   # A file shot in a camera's monochrome mode, said the same way for every format
       scene_tone.rs   # Tone on scene data: the tone sliders and masks, a monotone map in stops
       scene_white.rs  # Auto white balance of a photo that is not RAW: its neutral, measured before edits
-      look.rs         # Colour in OkLab, colour grading and curves on rendered linear data
+      look.rs         # Colour in OkLab, colour grading, curves and colour curves (hue, lightness) on rendered linear data
       mask/           # Composed masks: components combined in order, brightness and colour ranges
                       # on the photo before any edit; strokes.rs: brush coverage, of use to any tool
       detail.rs       # Noise reduction, sharpening, and local contrast and haze on encoded values
@@ -158,7 +158,7 @@ gpu/shaders/
     working_space.wgsl    # Input step, and into and out of the display encoding
     tone.wgsl             # Tone pass: scene → rendered, linear Rec. 2020 (tone sliders, masks, profile;
                           # a profile's film look through include/film_look.wgsl, as raw_develop.wgsl)
-    look.wgsl             # Look pass: OkLab colour, colour grading, curves on rendered linear data
+    look.wgsl             # Look pass: OkLab colour, colour grading, curves, colour curves on rendered linear data
     output.wgsl           # Output step: rendered → the screen's or a file's space
     frame.wgsl            # The export frame, over the canvas or round an export's read (not a stage)
     export_photo.wgsl     # An export's photo: output sharpening, then a watermark, before the frame (not a stage)
