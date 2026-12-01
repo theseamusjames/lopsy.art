@@ -807,8 +807,11 @@ the newer version made.
   camera's. A photo whose file does not record its white balance, the
   8-bit fallback, and a photo whose recipe names a profile that is gone
   or for another camera develop with the camera's own look. XMP sidecars
-  write it as `crs:CameraProfile` with its name. The White balance
-  section's Kelvin readout and presets stay the photo's own. While an
+  write it as `crs:CameraProfile` with its name. While it is chosen,
+  Temperature reads in Kelvin by the profile's own calibration (the
+  colour temperature of each white, as a DNG's reads; a typed Kelvin goes
+  back through it), on a Canon or Nikon body without Kelvin of its own
+  too; the white balance presets stay the photo's own. While an
   added profile is chosen, **Remove profile…** asks first (a dialog that
   opens on Keep it) and then takes it out of the library on every device
   (its file goes to the storage's trash); the photo goes back to its

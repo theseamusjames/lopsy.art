@@ -168,6 +168,14 @@ test.describe('Camera colour', () => {
     const grey = await imageStats(page, { kind: 'preview', index: await settledPreview(page, count), which: 'screen' });
     expect(Math.abs(grey.red - grey.blue) + Math.abs(grey.green - grey.red), 'the profile’s map took the colour away').toBeLessThan(2);
 
+    // Temperature reads in the profile's own Kelvin, and a typed Kelvin goes back through it.
+    const kelvinBox = page.getByLabel('Temperature value', { exact: true });
+    await expect(kelvinBox).toHaveValue(/^\d+ K$/);
+    await kelvinBox.fill('4000');
+    await kelvinBox.press('Enter');
+    await expect.poll(() => harnessSteps(page)).toHaveLength(2);
+    await expect.poll(async () => Math.abs(Number.parseInt(await kelvinBox.inputValue(), 10) - 4000)).toBeLessThanOrEqual(100);
+
     // Remove profile…: a dialog that opens on Keep; removing takes the photo back to the camera's look.
     await page.getByRole('button', { name: 'Remove profile…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Remove the profile “Grey test”?' });
@@ -178,7 +186,7 @@ test.describe('Camera colour', () => {
     await dialog.getByRole('button', { name: 'Remove profile' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(menu.locator('optgroup')).toHaveCount(0);
-    await expect.poll(() => harnessSteps(page)).toHaveLength(2);
+    await expect.poll(() => harnessSteps(page)).toHaveLength(3);
     const back = await imageStats(page, { kind: 'preview', index: await settledPreview(page, again), which: 'screen' });
     expect(Math.abs(back.red - back.blue) + Math.abs(back.green - back.red), 'the camera look has colour again').toBeGreaterThan(3);
   });
