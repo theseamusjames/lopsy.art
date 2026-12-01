@@ -201,6 +201,14 @@ test.describe('HEIC outside Safari', () => {
 
   test('imports with the JPEG it holds as its preview, or without one and says so; the Edit view says why it cannot open', async ({ page }) => {
     test.setTimeout(180_000);
+    // The analytics stand-in (as in file-error-tracking.spec.ts): each refusal is reported, by format and count only.
+    await page.addInitScript(() => {
+      const tracked: { name: string; properties: unknown }[] = [];
+      Reflect.set(window, '__tracked', tracked);
+      Reflect.set(window, 'zaraz', { track: (name: string, properties?: unknown) => tracked.push({ name, properties }) });
+    });
+    const fileErrors = () =>
+      page.evaluate(() => (Reflect.get(window, '__tracked') as { name: string; properties: unknown }[]).filter((t) => t.name === 'file_error').map((t) => t.properties));
     await emptyLibrary(page);
     const thumbnail = await generatedJpeg(page, 200, 400, 300);
     await importChosen(
@@ -232,6 +240,10 @@ test.describe('HEIC outside Safari', () => {
     const alert = page.getByTestId('edit-view').getByRole('alert');
     await expect(alert).toContainText('This photo could not be opened', { timeout: 60_000 });
     await expect(alert).toContainText('This browser cannot open HEIC photos. The original is kept in your library as it is. Safari can open HEIC photos');
+    await expect.poll(fileErrors).toEqual([
+      { app: 'photonamous', kind: 'decode-failed', reason: 'Imported without a preview: this browser cannot open HEIC photos', format: 'heic', count: 1 },
+      { app: 'photonamous', kind: 'decode-failed', reason: 'This browser cannot open HEIC photos', format: 'heic', count: 1 },
+    ]);
     await page.screenshot({ path: test.info().outputPath('heic-refused.png') });
   });
 });
