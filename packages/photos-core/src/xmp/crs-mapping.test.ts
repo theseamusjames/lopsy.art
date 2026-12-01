@@ -201,6 +201,24 @@ describe('crs: edit mapping', () => {
     expect(writeXmp(asset, { ...version, recipe: DEFAULT_RECIPE } as unknown as Version)).not.toContain('crs:RedHue');
   });
 
+  it('writes a camera profile the user added by name, and reads a name the library has back to its id', () => {
+    const id = 'dcp:0123456789abcdef';
+    const recipe = recipeFromPaths({ 'profile.id': id });
+    const asset = { id: 'a', format: 'raf', rating: 0, setAside: false, label: null, keywords: [], title: null, caption: null } as unknown as Asset;
+    const version = { id: 'v', assetId: 'a', name: 'Original', recipe } as unknown as Version;
+    const text = writeXmp(asset, version, { cameraProfileName: 'Studio <Look>' });
+    expect(text).toContain('crs:CameraProfile="Studio &lt;Look&gt;"');
+    expect(text).toContain('crs:HasSettings="True"');
+    // Not written for the photo's own profiles, or without a name.
+    expect(writeXmp(asset, { ...version, recipe: DEFAULT_RECIPE } as unknown as Version, { cameraProfileName: 'X' })).not.toContain('crs:CameraProfile');
+    const doc = (attrs: string) =>
+      `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" ${attrs}/></rdf:RDF></x:xmpmeta>`;
+    const known = readXmp(doc('crs:CameraProfile="Studio" crs:Exposure2012="+0.5"'), { cameraProfiles: [{ id, name: 'Studio' }] });
+    expect(known && recipeFromXmp(known, 1)?.profile.id).toBe(id);
+    const unknown = readXmp(doc('crs:CameraProfile="Adobe Standard" crs:Exposure2012="+0.5"'), { cameraProfiles: [{ id, name: 'Studio' }] });
+    expect(unknown && recipeFromXmp(unknown, 1)?.profile.id).toBe('standard');
+  });
+
   it("maps RAW Kelvin only against the photo's as-shot balance", () => {
     const doc = (attrs: string) =>
       `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" ${attrs}/></rdf:RDF></x:xmpmeta>`;

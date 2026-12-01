@@ -52,6 +52,7 @@
  * |   GreenSaturation, BlueHue,          |                 |                                |    |
  * |   BlueSaturation                     |                 |                                |    |
  * | ShadowTint                           | -100..100       | calibration.shadowTint         | x1, the same: negative green, positive magenta, in the shadows only |
+ * | CameraProfile                        | a profile's name| profile.id                     | written for a camera profile the user added (`dcp:…`), by its name; read back only by a name equal to one in the library's list (`readXmp`'s `cameraProfiles`); other editors' built-in names are not mapped |
  *
  * Sharpen, Edges only, Noise and Color noise are written as the photo has
  * them (`detailOf`): a leaf left at the photo's default is written as that
@@ -62,7 +63,7 @@
  * Unmapped: PostCropVignetteStyle and PostCropVignetteHighlightContrast,
  * lens and transform corrections, the older split toning
  * and PV2010 controls, masks and local adjustments, spot removal, and
- * camera profiles (crs:CameraProfile, crs:Look) other than black and white.
+ * looks (crs:Look) and other editors' own camera profiles, other than black and white.
  */
 
 import { CURVE_CHANNELS, DEFAULT_RECIPE, GRADE_RANGES, HUE_BANDS, MAX_CURVE_POINTS, recipeToPaths, WB_SLIDER_END } from '../library/recipe';
