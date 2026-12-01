@@ -46,6 +46,7 @@
 //! | E | The export's photo (exports and their previews only, after 11 and any resize, before the frame): output sharpening, a Gaussian unsharp mask on encoded luma with a soft limit, then a watermark laid on source-over at its place in the whole photo; on the canvas, the final blit's dither after them | the file's or screen's encoding (linear for the HDR read: encoded and decoded round it) | [`export_photo`] | `develop/export_photo.wgsl` | `output_sharpen`, `watermark::export_photo_reference` |
 //! | 10 | Screen only, after 11: sharpening mask view (in place of 8), area mask overlay, clipping warning (at white, or at the peak in the HDR view) | screen | `compositor` (live frame) | `develop/detail_sharpen.wgsl`, `develop/areas.wgsl`, `develop/clip_warning.wgsl` | `areas::overlay_reference` |
 //! | 10g | Screen only, just before 11: gamut warning (`setGamutWarning`). **Working space on only**: a flat middle grey where an SDR file in the proof space (sRGB or Display P3, whatever the screen is) cannot hold the colour, judged after 11's SDR roll-off; 11 then renders the grey for the screen | rendered | `compositor::apply_gamut_warning` (live frame) | `develop/gamut_warning.wgsl` | `output::gamut_warning_reference` (`output::out_of_gamut`) |
+//! | 10p | Screen only, just before 10g: print preview (`setPrintPreview`, `showPrintPreview`). **Working space on only**: each colour, after 11's SDR roll-off, looked up in a 33³ table baked from a printer's ICC profile (`lopsy_core::icc`; to the device through the chosen intent, back through the colorimetric table, with the paper's white and the ink's black or not), so 11 renders what the print would show; with its warning, a flat middle grey where the printer cannot make the colour (the profile's `gamt`, else a round trip of more than CIEDE2000 3) | rendered | `compositor::apply_print_preview` (live frame) | `develop/print_preview.wgsl` | `print_preview::print_preview_reference` |
 //!
 //! An area's mask, wherever it is read (2t, 6L, 7, 7b's mix and 10's
 //! overlay), is a linear or radial gradient evaluated in the shader, or for
@@ -504,7 +505,11 @@
 //! Views, screen only: `setImageAreaOverlay(engine, index)`,
 //! `setClippingWarning(engine, shadows, highlights)`,
 //! `setImageDetailMaskView(engine, on)`, `setGamutWarning(engine,
-//! colorSpace)` (0 sRGB, 1 Display P3; negative, 2 or unknown for off).
+//! colorSpace)` (0 sRGB, 1 Display P3; negative, 2 or unknown for off),
+//! `setPrintPreview(engine, profileBytes, intent, paperWhite, inkBlack)`
+//! (bakes and keeps the table; throws the profile's refusal),
+//! `showPrintPreview(engine, show, warn)` and `clearPrintPreview(engine)`;
+//! `describePrintProfile(bytes)` reads a profile with no engine.
 //!
 //! Export: `exportPng16(engine, colorSpace)` and `exportTiff16(engine,
 //! colorSpace)` (readbacks, `lib.rs`; `lopsy_core::tiff` for the TIFF),
@@ -616,6 +621,7 @@ pub mod frame;
 pub mod look;
 pub mod masks;
 pub mod output;
+pub mod print_preview;
 pub mod spots;
 pub mod strokes;
 pub mod tile;
