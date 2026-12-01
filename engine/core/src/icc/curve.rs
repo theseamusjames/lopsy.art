@@ -49,6 +49,11 @@ impl Curve {
                 return y.powf(1.0 / g);
             }
         }
+        if let Curve::Table(t) = self {
+            if t.len() >= 2 {
+                return invert_table(t, y);
+            }
+        }
         let rising = self.eval(1.0) >= self.eval(0.0);
         let (mut lo, mut hi) = (0.0f64, 1.0f64);
         for _ in 0..48 {
@@ -142,6 +147,36 @@ fn sample_table(t: &[f32], x: f64) -> f64 {
     }
 }
 
+/// The exact inverse of a table's straight segments: the first segment
+/// that reaches `y` (a binary search, so a table that only rises or only
+/// falls is undone exactly; a flat run gives its start). `y` past the
+/// table's ends gives the nearer end.
+fn invert_table(t: &[f32], y: f64) -> f64 {
+    let n = t.len();
+    let rising = t[n - 1] >= t[0];
+    let at = |i: usize| if rising { t[i] as f64 } else { -(t[i] as f64) };
+    let y = if rising { y } else { -y };
+    if y <= at(0) {
+        return 0.0;
+    }
+    if y >= at(n - 1) {
+        return 1.0;
+    }
+    // The last index whose value is below y: at(lo) < y <= at(lo + 1).
+    let (mut lo, mut hi) = (0usize, n - 1);
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2;
+        if at(mid) < y {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let (a, b) = (at(lo), at(hi));
+    let f = if b > a { (y - a) / (b - a) } else { 0.0 };
+    (lo as f64 + f) / (n - 1) as f64
+}
+
 /// `(base)^g` with a base below 0 taken as 0 (a fractional power of a
 /// negative number is not a number).
 fn pow0(base: f64, g: f64) -> f64 {
@@ -214,6 +249,16 @@ mod tests {
             let want = if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) };
             assert!((c.eval(x) - want).abs() < 1e-9, "{x}");
             assert!((c.invert(want) - x).abs() < 1e-9, "{x}");
+        }
+    }
+
+    #[test]
+    fn a_rising_table_inverts_exactly() {
+        let t: Vec<f32> = (0..256).map(|i| (i as f32 / 255.0).powf(2.2)).collect();
+        let c = Curve::Table(t);
+        for i in 0..=40 {
+            let x = i as f64 / 40.0;
+            assert!((c.invert(c.eval(x)) - x).abs() < 1e-6, "{x}");
         }
     }
 

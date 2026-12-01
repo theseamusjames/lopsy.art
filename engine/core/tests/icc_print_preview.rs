@@ -180,7 +180,9 @@ fn the_perceptual_intent_brings_colours_in_differently() {
 #[test]
 fn the_baked_table_and_its_reference_lookup_agree_with_the_transform() {
     let p = Profile::parse(&lut_profile(Tables::Lut16, Device::Rgb, false)).unwrap();
+    let started = std::time::Instant::now();
     let table = bake(&p, &RELATIVE).unwrap();
+    eprintln!("baked a {GRID}-point table in {:?}", started.elapsed());
     assert_eq!(table.texels.len(), GRID * GRID * GRID * 4);
     assert!(table.texels.iter().all(|v| v.is_finite()));
     let black = black_point(&p);
@@ -306,7 +308,57 @@ fn truncation_never_panics() {
     }
 }
 
-/// The e2e suite adds this SYNTHETIC profile (`apps/photonamous/e2e/print-preview.spec.ts`).
+/// Real profiles, when `LOPSY_ICC_SAMPLES` names a folder of `.icc` and
+/// `.icm` files (none is in this repository): each one is read, or refused
+/// with a sentence, and one that is read bakes a finite table for both
+/// intents. Without it the test notes that and passes.
+#[test]
+fn real_profiles_from_lopsy_icc_samples() {
+    let Ok(dir) = std::env::var("LOPSY_ICC_SAMPLES") else {
+        eprintln!("LOPSY_ICC_SAMPLES is not set: no real profiles read");
+        return;
+    };
+    let mut entries: Vec<_> = std::fs::read_dir(&dir).expect("the folder").flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for path in entries {
+        let is_profile = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("icc") || e.eq_ignore_ascii_case("icm"));
+        if !is_profile {
+            continue;
+        }
+        let bytes = std::fs::read(&path).expect("reads");
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        match Profile::parse(&bytes) {
+            Err(e) => {
+                assert!(e.ends_with('.'), "{name}: {e}");
+                eprintln!("{name}: refused: {e}");
+            }
+            Ok(p) => {
+                let s = p.summary();
+                let black = black_point(&p);
+                let grey = mat_vec(&rec2020_to_pcs(), &[0.18, 0.18, 0.18]);
+                for intent in [Intent::Perceptual, Intent::RelativeColorimetric] {
+                    let options = PreviewOptions { intent, paper_white: false, ink_black: true };
+                    let started = std::time::Instant::now();
+                    let table = bake(&p, &options).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    let took = started.elapsed();
+                    let marked = table.texels.chunks(4).filter(|t| t[3] > OUTSIDE).count();
+                    let (shown, measure) = preview_colour(&p, &options, black, grey);
+                    eprintln!(
+                        "{name}: {intent:?} {} {} v{} '{}': black Y {black:.4}, mid grey moves ΔE {:.2} (measure {measure:.2}), {marked} of {} grid points outside, baked in {took:?}",
+                        s.class,
+                        s.device,
+                        s.version,
+                        s.description,
+                        de(shown, grey),
+                        GRID * GRID * GRID
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The e2e suite adds this SYNTHETIC profile (`apps/photonamous/e2e/edit-print-preview.spec.ts`).
 /// `LOPSY_ICC_FIXTURE_UPDATE=1` writes it again after a change to the writer.
 #[test]
 fn the_e2e_fixture_is_the_synthetic_printer() {
