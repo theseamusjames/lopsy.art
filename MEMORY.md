@@ -1102,3 +1102,32 @@ less noise reads darker (a dark frame's encoded mean fell by a quarter
 under both the old and the new noise reduction). Check a filter's bias on
 the linear data, as `lopsy_core::denoise`'s tests do, not on the rendered
 picture.
+
+## Telling a colour fringe from a coloured object: contrast in stops, then share
+
+A fringe (`lopsy_core::defringe`) is a thin rim of one hue beside a
+strong edge. Measuring the edge as contrast in stops (log luminance with
+a floor) within a few pixels makes the test the same at any exposure and
+keeps a purple flower against its leaves (a stop or two) out of it; the
+floor keeps noise in deep shadows from reading as stops. A purple object
+against a bright sky has a strong edge too: what tells it from a rim is
+how much of a larger box (three edge reaches) its hue fills (about
+1/(2·3) for a rim along a straight edge, about half at an object's own
+rim). Small objects of a fringe's hue (a flower a few pixels across) still
+read as fringes; no single-image method separates them. On scene-linear
+Rec. 2020, purple fringes measured on the sample RAFs sit at OkLCh
+270..330°, blue skies at 245..265° and foliage at 110..135°, so green
+fringes' range starts above 135.
+
+## The Photonamous e2e harness shows no toasts
+
+`openHarness` mounts the Edit view without the app's `Toasts`, so a
+`showToast` message is never on the page there: assert what the refusal
+did (no step, the tool ended), not its text.
+
+## Parallel agents can share the scratchpad directory
+
+Several agents started from one session may be given the same scratchpad
+path: a log written to a fixed name there can be another agent's. Write
+into a subdirectory named for the task.
+
