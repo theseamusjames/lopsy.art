@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import type { CameraProfileStore } from '../camera-profile-import';
+import { cameraProfileId, type CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, Json, Preset, PreviewRef, Version } from '@lopsy/photos-core/library/types';
 import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '@lopsy/photos-core/export/types';
@@ -80,6 +82,20 @@ export function EditHarness() {
   const [userPresets, setUserPresets] = useState<readonly Preset[]>([]);
   const presets = useMemo(() => [...BUILT_IN_PRESETS, ...userPresets], [userPresets]);
   const counter = useRef(0);
+  // Camera profiles added in the harness: kept for the page, as the library keeps them in storage.
+  const cameraProfileStore = useMemo<CameraProfileStore>(() => {
+    const files = new Map<string, { readonly ref: CameraProfileRef; readonly bytes: Uint8Array }>();
+    return {
+      list: async () => [...files.values()].map((f) => f.ref),
+      read: async (ref) => files.get(ref.id)?.bytes ?? new Uint8Array(),
+      add: async (bytes, info) => {
+        const id = await cameraProfileId(bytes);
+        const ref: CameraProfileRef = files.get(id)?.ref ?? { id, name: info.name, cameraModel: info.cameraModel, fileId: `harness-${id}`, size: bytes.length };
+        files.set(id, { ref, bytes });
+        return ref;
+      },
+    };
+  }, []);
   const record = useMemo<HarnessRecord>(() => ({ previews: [], exports: [], steps: [], edits: [], lopsyPngs: [], recipe: null }), []);
   const photo = currentPhoto(state);
   const current = currentVersion(state);
@@ -318,6 +334,7 @@ export function EditHarness() {
             setUserPresets((list) => [...list, preset]);
           }}
           onDeletePreset={(presetId) => setUserPresets((list) => list.filter((p) => p.id !== presetId))}
+          cameraProfileStore={cameraProfileStore}
           filmstrip={filmstrip.length > 1 ? { items: filmstrip, currentId: photo.asset.id, onOpen: (assetId) => dispatch({ kind: 'show', assetId }) } : undefined}
         />
       ) : (

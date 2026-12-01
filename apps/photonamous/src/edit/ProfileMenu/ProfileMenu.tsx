@@ -1,7 +1,15 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import type { DevelopProfile } from '../../engine/profiles';
 import { selectedProfile } from '../../engine/profiles';
+import { EditSlider } from '../EditSlider/EditSlider';
 import styles from './ProfileMenu.module.css';
+
+/** The profile's Amount slider: 0..200, 100 the profile as it comes. */
+export interface ProfileAmount {
+  readonly value: number;
+  readonly onChange: (value: number) => void;
+  readonly onCommit: (value: number) => void;
+}
 
 export interface ProfileMenuProps {
   readonly profiles: readonly DevelopProfile[];
@@ -14,12 +22,32 @@ export interface ProfileMenuProps {
    * is only approximate): shown under the menu and read with it.
    */
   readonly note?: string | null;
+  /** How strongly the profile's look applies (a RAW photo's); absent, no slider. */
+  readonly amount?: ProfileAmount | null;
+  /** Camera profiles the user added for this photo's camera, listed after the photo's own. */
+  readonly added?: readonly DevelopProfile[];
+  /** Add profile…: a `.dcp` file chosen; absent, no button. */
+  readonly onAddProfile?: ((file: File) => void) | null;
+  /** While a file is being read and stored. */
+  readonly isAdding?: boolean;
 }
 
 /** The Profile group (spec 5.4): the look the photo is developed with. */
-export function ProfileMenu({ profiles, profileId, isDisabled, onSelect, note = null }: ProfileMenuProps) {
-  const selected = selectedProfile(profiles, profileId);
+export function ProfileMenu({
+  profiles,
+  profileId,
+  isDisabled,
+  onSelect,
+  note = null,
+  amount = null,
+  added = [],
+  onAddProfile = null,
+  isAdding = false,
+}: ProfileMenuProps) {
+  const all = added.length > 0 ? [...profiles, ...added] : profiles;
+  const selected = added.find((p) => p.id === profileId) ?? selectedProfile(profiles, profileId);
   const noteId = useId();
+  const fileRef = useRef<HTMLInputElement>(null);
   return (
     <section className={styles.group} aria-label="Profile">
       <label className={styles.row}>
@@ -31,7 +59,7 @@ export function ProfileMenu({ profiles, profileId, isDisabled, onSelect, note = 
           value={selected?.id ?? ''}
           disabled={isDisabled || profiles.length === 0}
           onChange={(e) => {
-            const next = profiles.find((p) => p.id === e.currentTarget.value);
+            const next = all.find((p) => p.id === e.currentTarget.value);
             if (next) onSelect(next);
           }}
         >
@@ -40,8 +68,51 @@ export function ProfileMenu({ profiles, profileId, isDisabled, onSelect, note = 
               {p.name}
             </option>
           ))}
+          {added.length > 0 && (
+            <optgroup label="Added profiles">
+              {added.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
       </label>
+      {amount && (
+        <div className={styles.amount}>
+          <EditSlider
+            label="Amount"
+            value={amount.value}
+            min={0}
+            max={200}
+            step={1}
+            defaultValue={100}
+            disabled={isDisabled}
+            onChange={amount.onChange}
+            onCommit={amount.onCommit}
+          />
+        </div>
+      )}
+      {onAddProfile && (
+        <div className={styles.add}>
+          <button type="button" className={styles.addButton} disabled={isDisabled || isAdding} onClick={() => fileRef.current?.click()}>
+            {isAdding ? 'Adding profile…' : 'Add profile…'}
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".dcp"
+            hidden
+            data-testid="add-profile-file"
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = '';
+              if (file) onAddProfile(file);
+            }}
+          />
+        </div>
+      )}
       {note && (
         <p id={noteId} className={styles.note} data-testid="color-note">
           {note}

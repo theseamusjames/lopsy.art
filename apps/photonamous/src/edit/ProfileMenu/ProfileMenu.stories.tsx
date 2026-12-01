@@ -34,6 +34,46 @@ export const WithColorNote: Story = {
   ),
 };
 
+function WithAmountStory() {
+  const [value, setValue] = useState(100);
+  return <Controlled isDisabled={false} amount={{ value, onChange: setValue, onCommit: setValue }} />;
+}
+
+/** A RAW photo's menu: the Amount slider under it. */
+export const WithAmount: Story = {
+  render: () => <WithAmountStory />,
+};
+
+const ADDED: readonly DevelopProfile[] = [
+  { id: 'dcp:0123456789abcdef', name: 'Studio portrait' },
+  { id: 'dcp:fedcba9876543210', name: 'Landscape' },
+];
+
+function WithAddedStory() {
+  const [profileId, setProfileId] = useState('dcp:0123456789abcdef');
+  const [value, setValue] = useState(100);
+  return (
+    <ProfileMenu
+      isDisabled={false}
+      profiles={PROFILES}
+      added={ADDED}
+      profileId={profileId}
+      onSelect={(p) => setProfileId(p.id)}
+      amount={{ value, onChange: setValue, onCommit: setValue }}
+      onAddProfile={() => undefined}
+    />
+  );
+}
+
+/** Camera profiles the user added, after the photo's own, and Add profile…. */
+export const WithAddedProfiles: Story = {
+  render: () => <WithAddedStory />,
+};
+
+export const Adding: Story = {
+  render: () => <Controlled isDisabled={false} onAddProfile={() => undefined} isAdding />,
+};
+
 export const Disabled: Story = {
   render: () => <Controlled isDisabled />,
 };

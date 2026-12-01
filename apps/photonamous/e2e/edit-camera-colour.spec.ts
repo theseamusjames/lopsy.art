@@ -1,0 +1,177 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test, type Locator, type Page } from './test';
+import { axeViolations } from './axe';
+import { DCP_TAGS, hsvTable, writeDcp, type DcpValue } from './dcp-writer';
+import { harnessSteps, imageStats, openHarness, previewCount, settledPreview, waitForPreview, waitForReady, type ImageStats } from './harness';
+
+/**
+ * Camera colour on a real RAF (FEATURES.md, "Profile" and "Camera
+ * calibration"): the profile's Amount moves the photo between the neutral
+ * rendering (0) and twice the profile's look (200), and the calibration's
+ * sliders, each by keyboard, change the colour as they say, one history
+ * step each. A photo that is not RAW has neither. Needs LOPSY_RAF_SAMPLES
+ * for the RAF tests.
+ */
+
+function rafSample(): string | null {
+  const dir = process.env.LOPSY_RAF_SAMPLES;
+  const name = dir && existsSync(dir) ? readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.raf')).sort()[0] : undefined;
+  return dir && name ? join(dir, name) : null;
+}
+
+async function openRaf(page: Page, file: string): Promise<void> {
+  await openHarness(page, { fullSize: 'held' });
+  await page.getByTestId('harness-file').setInputFiles(file);
+  await waitForReady(page, 120_000);
+  await waitForPreview(page, 0, 5 * 60_000);
+}
+
+const calibration = (page: Page) => page.getByRole('region', { name: 'Camera calibration', exact: true });
+
+/** Types `value` into a slider's value box and answers the settled preview's statistics. */
+async function setValue(page: Page, scope: Locator, label: string, value: string): Promise<ImageStats> {
+  const count = await previewCount(page);
+  const box = scope.getByLabel(`${label} value`, { exact: true });
+  await box.fill(value);
+  await box.press('Enter');
+  return imageStats(page, { kind: 'preview', index: await settledPreview(page, count), which: 'screen' });
+}
+
+test.describe('Camera colour', () => {
+  test('a photo that is not RAW has no Amount and no calibration', async ({ page }) => {
+    await openHarness(page);
+    await page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(64, 48);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('no 2d context');
+      ctx.fillStyle = '#a05030';
+      ctx.fillRect(0, 0, 64, 48);
+      const blob = await canvas.convertToBlob({ type: 'image/png' });
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob], 'flat.png', { type: 'image/png' }));
+      const input = document.querySelector<HTMLInputElement>('[data-testid="harness-file"]');
+      if (!input) throw new Error('no file input');
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitForReady(page);
+    await expect(page.getByRole('combobox', { name: 'Profile' })).toBeVisible();
+    await expect(page.getByRole('slider', { name: 'Amount', exact: true })).toHaveCount(0);
+    await expect(calibration(page)).toHaveCount(0);
+  });
+
+  test('on a RAF, Amount runs from the neutral rendering to twice the profile', async ({ page }) => {
+    const file = rafSample();
+    test.skip(file === null, 'Set LOPSY_RAF_SAMPLES to a directory of RAF files to run this test');
+    test.setTimeout(10 * 60_000);
+    await openRaf(page, file ?? '');
+    const panel = page.getByTestId('edit-panel');
+    const base = await imageStats(page, { kind: 'preview', index: await settledPreview(page, 0), which: 'screen' });
+    const none = await setValue(page, panel, 'Amount', '0');
+    const twice = await setValue(page, panel, 'Amount', '200');
+    // The profile's curve and colour add contrast: none has less, twice more.
+    expect(none.spread, 'Amount 0 is flatter than the profile').toBeLessThan(base.spread - 1);
+    expect(twice.spread, 'Amount 200 is stronger than the profile').toBeGreaterThan(base.spread + 1);
+    await expect.poll(() => harnessSteps(page)).toEqual(['Profile amount 0', 'Profile amount +200']);
+    // Back to 100 is the profile again.
+    const back = await setValue(page, panel, 'Amount', '100');
+    expect(Math.abs(back.mean - base.mean)).toBeLessThan(0.5);
+    expect(Math.abs(back.spread - base.spread)).toBeLessThan(0.5);
+  });
+
+  test('on a RAF, the calibration works by keyboard and changes the colour as it says', async ({ page }) => {
+    const file = rafSample();
+    test.skip(file === null, 'Set LOPSY_RAF_SAMPLES to a directory of RAF files to run this test');
+    test.setTimeout(10 * 60_000);
+    await openRaf(page, file ?? '');
+    const section = calibration(page);
+    const toggle = section.getByRole('button', { name: 'Camera calibration', exact: true });
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    await expect(section.getByRole('slider')).toHaveCount(7);
+    // WCAG 2.2 AA with the section open and the Amount under the Profile menu (accessibility.spec.ts has no RAW).
+    await expect(page.getByRole('slider', { name: 'Amount', exact: true })).toBeVisible();
+    expect(await axeViolations(page)).toEqual([]);
+    const base = await imageStats(page, { kind: 'preview', index: await settledPreview(page, 0), which: 'screen' });
+
+    // By keyboard: three presses of Shadows tint toward magenta, a history step each.
+    let count = await previewCount(page);
+    const tint = section.getByRole('slider', { name: 'Shadows tint', exact: true });
+    await tint.focus();
+    for (let i = 0; i < 3; i++) await tint.press('ArrowRight');
+    await expect.poll(() => harnessSteps(page)).toEqual(['Shadows tint +1', 'Shadows tint +2', 'Shadows tint +3']);
+    await settledPreview(page, count);
+
+    // Shadows tint +100: less green against red and blue.
+    const magenta = await setValue(page, section, 'Shadows tint', '100');
+    expect(magenta.green - (magenta.red + magenta.blue) / 2).toBeLessThan(base.green - (base.red + base.blue) / 2 - 0.3);
+
+    // Blue saturation down and up: the blue channel moves one way and then the other.
+    await setValue(page, section, 'Shadows tint', '0');
+    const less = await setValue(page, section, 'Blue saturation', '-100');
+    const more = await setValue(page, section, 'Blue saturation', '100');
+    expect(Math.abs(more.blue - less.blue), 'blue saturation changes the blue channel').toBeGreaterThan(0.5);
+    // Red hue: the red channel moves.
+    await setValue(page, section, 'Blue saturation', '0');
+    const turned = await setValue(page, section, 'Red hue', '100');
+    expect(Math.abs(turned.red - base.red) + Math.abs(turned.green - base.green), 'red hue changes the colour').toBeGreaterThan(0.5);
+
+    // Reset puts the photo back.
+    count = await previewCount(page);
+    await section.getByRole('button', { name: 'Reset Camera calibration' }).click();
+    const reset = await imageStats(page, { kind: 'preview', index: await settledPreview(page, count), which: 'screen' });
+    expect(Math.abs(reset.mean - base.mean)).toBeLessThan(0.5);
+    expect(Math.abs(reset.blue - base.blue)).toBeLessThan(0.5);
+  });
+
+  test('on a RAF, a camera profile added for its camera develops it; one for another camera or a broken file is refused', async ({ page }) => {
+    const file = rafSample();
+    test.skip(file === null, 'Set LOPSY_RAF_SAMPLES to a directory of RAF files to run this test');
+    test.setTimeout(10 * 60_000);
+    // The RAF header names the camera (bytes 28..60, up to a NUL), as the engine reads it.
+    const header = readFileSync(file ?? '').subarray(28, 60);
+    const model = new TextDecoder().decode(header.subarray(0, Math.max(0, header.indexOf(0)))).trim();
+    expect(model).not.toBe('');
+    await openRaf(page, file ?? '');
+    const base = await imageStats(page, { kind: 'preview', index: (await previewCount(page)) - 1, which: 'screen' });
+    expect(Math.abs(base.red - base.blue) + Math.abs(base.green - base.red), 'the photo has colour').toBeGreaterThan(3);
+
+    // XYZ to an sRGB-like camera, and a hue/saturation map that takes every colour's saturation away.
+    const matrix = [3.2406, -1.5372, -0.4986, -0.9689, 1.8758, 0.0415, 0.0557, -0.204, 1.057];
+    const profile = (camera: string, name: string): Uint8Array =>
+      writeDcp([
+        [DCP_TAGS.uniqueCameraModel, { ascii: camera }],
+        [DCP_TAGS.profileName, { ascii: name }],
+        [DCP_TAGS.calibrationIlluminant1, { short: 21 }],
+        [DCP_TAGS.colorMatrix1, { srational: matrix }],
+        [DCP_TAGS.hueSatMapDims, { long: [6, 2, 1] }],
+        [DCP_TAGS.hueSatMapData1, { float: hsvTable(6, 2, 1, () => [0, 0, 1]) }],
+      ] satisfies (readonly [number, DcpValue])[]);
+    const input = page.getByTestId('add-profile-file');
+    const problem = page.getByTestId('edit-problem');
+
+    // Not a profile at all.
+    await input.setInputFiles({ name: 'broken.dcp', mimeType: 'application/octet-stream', buffer: Buffer.from('IIRC not really a profile') });
+    await expect(problem).toContainText('This camera profile cannot be used');
+    // For another camera.
+    await input.setInputFiles({ name: 'other.dcp', mimeType: 'application/octet-stream', buffer: Buffer.from(profile('Canon EOS R5', 'Other camera')) });
+    await expect(problem).toContainText('is a profile for the Canon EOS R5');
+    expect(await harnessSteps(page)).toEqual([]);
+
+    // For this camera, with the maker's name in front: added, chosen, and the photo is grey.
+    const count = await previewCount(page);
+    await input.setInputFiles({ name: 'grey.dcp', mimeType: 'application/octet-stream', buffer: Buffer.from(profile(`Fujifilm ${model}`, 'Grey test')) });
+    await expect.poll(() => harnessSteps(page)).toEqual(['Profile: Grey test']);
+    const menu = page.getByRole('combobox', { name: 'Profile' });
+    await expect(menu).toHaveValue(/^dcp:[0-9a-f]{16}$/);
+    await expect(menu.locator('optgroup[label="Added profiles"] option')).toHaveText(['Grey test']);
+    const grey = await imageStats(page, { kind: 'preview', index: await settledPreview(page, count), which: 'screen' });
+    expect(Math.abs(grey.red - grey.blue) + Math.abs(grey.green - grey.red), 'the profile’s map took the colour away').toBeLessThan(2);
+
+    // Back to the camera's look: colour again.
+    const again = previewCount(page);
+    await menu.selectOption({ index: 0 });
+    const back = await imageStats(page, { kind: 'preview', index: await settledPreview(page, await again), which: 'screen' });
+    expect(Math.abs(back.red - back.blue) + Math.abs(back.green - back.red)).toBeGreaterThan(3);
+  });
+});

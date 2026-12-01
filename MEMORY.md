@@ -1102,3 +1102,12 @@ less noise reads darker (a dark frame's encoded mean fell by a quarter
 under both the old and the new noise reduction). Check a filter's bias on
 the linear data, as `lopsy_core::denoise`'s tests do, not on the rendered
 picture.
+
+## An e2e run against the dev server reloads when a source file changes
+
+Playwright starts the Vite dev server for Photonamous, and Vite reloads the
+page when a file the page imports changes on disk. Editing `src/` while a
+spec runs resets the page under it (the harness's `previews` and `steps`
+start again from empty), and the test fails waiting on something that
+already happened. Edit tests, docs and Rust while a spec runs; leave the
+app's sources alone until it ends.

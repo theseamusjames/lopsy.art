@@ -14,7 +14,7 @@
  * colour moves.
  */
 
-import { WB_SLIDER_END, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { CALIBRATION_KEYS, WB_SLIDER_END, type CalibrationKey, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { DevelopProfile, ProfileSettings } from './profiles';
 import type { RawWhiteBalance } from './raw/raw-white-balance';
 
@@ -59,6 +59,27 @@ export interface RawDevelopSettings {
    * and white balance: this app never reads or changes it.
    */
   readonly noise?: RawNoiseProfile;
+  /**
+   * How strongly the profile's look applies, 0..2 (the recipe's Amount
+   * over 100); absent is 1, the profile. The working space only
+   * (engine `lopsy_core::camera_calibration`).
+   */
+  readonly profileAmount?: number;
+  /** The recipe's camera calibration, in its units; absent when all 0. The working space only. */
+  readonly calibration?: Readonly<Record<CalibrationKey, number>>;
+  /**
+   * With a camera profile the user added: its first illuminant's weight
+   * for the white (`cameraProfileWhite`), which mixes its two maps.
+   */
+  readonly profileWeight?: number;
+}
+
+/** What `rawSettingsFor` takes of a camera profile the user added (`camera-profiles.ts`). */
+export interface AddedProfileLook {
+  /** Its tone curve as a base curve; null keeps the camera's. */
+  readonly baseCurve: readonly number[] | null;
+  /** EV added to the camera's baseline exposure. */
+  readonly baselineExposureOffset: number;
 }
 
 /** The engine's noise profile of a RAW photo: `a` and `b` for each of its three channels, and the data it was measured on. */
@@ -183,8 +204,9 @@ export function rawSettingsFor(
   profiles: readonly DevelopProfile[] = [],
   whiteBalance?: Pick<RawWhiteBalance, 'settingsFor'>,
   keepsColour = false,
+  added?: AddedProfileLook,
 ): RawDevelopSettings {
-  const profile = { ...defaults, ...profileLook(defaults, recipe.profile.id, profiles) };
+  const profile = { ...defaults, ...(added ? addedLook(defaults, profiles, added) : profileLook(defaults, recipe.profile.id, profiles)) };
   // A black and white mix needs the colour: the look pass takes it away instead (`developMonochromeValues`).
   const look = keepsColour ? { ...profile, saturation: 1 } : profile;
   const { temperature, tint } = recipe.whiteBalance;
@@ -194,7 +216,40 @@ export function rawSettingsFor(
     exposureEv: look.exposureEv + recipe.tone.exposure,
   };
   const white = whiteBalance?.settingsFor(temperature, tint);
-  return white?.camToRgb ? { ...base, wbRatio: white.wbRatio, camToRgb: white.camToRgb } : base;
+  const balanced = white?.camToRgb ? { ...base, wbRatio: white.wbRatio, camToRgb: white.camToRgb } : base;
+  const weight = added && white?.weight !== undefined ? { profileWeight: white.weight } : {};
+  return { ...balanced, ...profileControlsFor(recipe), ...weight };
+}
+
+/**
+ * A camera profile the user added: the camera's standard look's exposure
+ * plus the profile's offset, its tone curve (or the camera's), no added
+ * saturation and no film look; its matrix comes with each white
+ * (`whiteBalance`), its tables in the engine.
+ */
+function addedLook(defaults: RawDevelopSettings, profiles: readonly DevelopProfile[], added: AddedProfileLook): ProfileSettings {
+  const standard = { ...defaults, ...profileLook(defaults, 'standard', profiles) };
+  return {
+    exposureEv: standard.exposureEv + added.baselineExposureOffset,
+    saturation: 1,
+    baseCurve: added.baseCurve ?? standard.baseCurve,
+    look: null,
+  };
+}
+
+/**
+ * The profile's Amount and the camera calibration as `setRawDevelop`
+ * takes them beside the settings: each only when it changes something,
+ * so a recipe without them sends what it always sent.
+ */
+export function profileControlsFor(recipe: Recipe): Pick<RawDevelopSettings, 'profileAmount' | 'calibration'> {
+  const amount = recipe.profile.amount;
+  const calibration = recipe.calibration;
+  const calibrated = CALIBRATION_KEYS.some((key) => calibration[key] !== 0);
+  return {
+    ...(amount !== 100 ? { profileAmount: amount / 100 } : {}),
+    ...(calibrated ? { calibration: { ...calibration } } : {}),
+  };
 }
 
 /**

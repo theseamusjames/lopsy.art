@@ -14,6 +14,8 @@ export interface RawWhiteSettings {
   readonly wbRatio: readonly [number, number, number];
   /** The matrix to send with `wbRatio`; null keeps the profile's (the matrix is fixed). */
   readonly camToRgb: readonly number[] | null;
+  /** Through a camera profile the user added: its first illuminant's weight for this white. */
+  readonly weight?: number;
 }
 
 export interface RawWhiteBalance {
