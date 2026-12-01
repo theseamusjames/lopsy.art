@@ -33,6 +33,7 @@ impl RawFormat for Nef {
         let (width, height) = p.oriented_size();
         Ok(RawDescription {
             format: RawFormatId::Nef,
+            as_shot_gain: Some(p.as_shot_gain),
             width,
             height,
             plane_width: p.width,

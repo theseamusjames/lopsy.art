@@ -29,6 +29,7 @@ impl RawFormat for Raf {
         };
         Ok(RawDescription {
             format: RawFormatId::Raf,
+            as_shot_gain: as_shot.filter(|a| a.iter().all(|v| v.is_finite() && *v > 0.0)).map(|a| a.map(|v| v / a[1])),
             width,
             height,
             plane_width: p.width,

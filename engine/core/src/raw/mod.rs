@@ -205,6 +205,11 @@ pub struct RawDescription {
     /// and a RAF's lens tables (`crate::raf::lens`, as radial curves).
     /// `null` when it offers none.
     pub lens: Option<crate::lens::LensDescription>,
+    /// The gain the decode applied to camera RGB (the as-shot white
+    /// balance, green 1), which a camera profile the user adds
+    /// (`crate::dcp`) needs to find the camera neutral of any white.
+    /// `null` when the file does not record its white balance.
+    pub as_shot_gain: Option<[f32; 3]>,
 }
 
 /// The RAW step's white balance for recipe values (see `white_balance`).

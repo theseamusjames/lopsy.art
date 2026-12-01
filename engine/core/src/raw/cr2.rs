@@ -35,6 +35,7 @@ impl RawFormat for Cr2 {
         let (width, height) = p.oriented_size();
         Ok(RawDescription {
             format: RawFormatId::Cr2,
+            as_shot_gain: Some(p.as_shot_gain),
             width,
             height,
             plane_width: p.width,

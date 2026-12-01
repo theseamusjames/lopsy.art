@@ -286,6 +286,10 @@ pub struct EngineInner {
     /// The RAW develop stage (`develop/`), applied to the composite before
     /// `adjustments`. `None` (the default) leaves the composite untouched.
     pub raw_develop: Option<crate::develop::RawDevelopState>,
+    /// A camera profile the user added (`setDevelopCameraProfile`,
+    /// `develop::camera_profile`): its tables on the GPU for the tone pass
+    /// of a RAW document. `None` (the default) runs no table.
+    pub camera_profile: Option<crate::develop::camera_profile::CameraProfileState>,
     /// The develop chain's working space (`develop::working_space`): with
     /// it, the composite is linear Rec. 2020 from the RAW or input step to
     /// the output step. `None` (the default, and always in Lopsy) leaves
@@ -488,6 +492,7 @@ impl EngineInner {
             layer_transform: Vec::new(),
             adjustments: ImageAdjustmentState::default(),
             raw_develop: None,
+            camera_profile: None,
             working_space: None,
             screen_is_display_p3: false,
             develop_hdr: crate::develop::output::HdrView::default(),
@@ -1015,6 +1020,9 @@ impl EngineInner {
         self.adjustments.has_gradient_map = false;
         if let Some(curve) = self.raw_develop.take().and_then(|d| d.curve_texture) {
             self.texture_pool.release(curve);
+        }
+        if let Some(tables) = self.camera_profile.take().and_then(|p| p.texture) {
+            self.texture_pool.release(tables);
         }
         if let Some(rendered) = self.working_space.take().and_then(|w| w.rendered) {
             self.texture_pool.release(rendered);

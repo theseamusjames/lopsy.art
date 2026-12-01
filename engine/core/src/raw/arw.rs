@@ -48,6 +48,7 @@ impl RawFormat for Arw {
         };
         Ok(RawDescription {
             format: RawFormatId::Arw,
+            as_shot_gain: Some(p.as_shot_gain),
             width,
             height,
             plane_width: p.width,

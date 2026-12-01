@@ -1361,6 +1361,42 @@ fn the_profile_amount_in_the_tone_step_matches_its_cpu_reference() {
     assert_no_gpu_errors();
 }
 
+#[test]
+fn a_camera_profiles_tables_in_the_tone_pass_match_their_cpu_reference() {
+    use lopsy_core::dcp::test_writer::{Value, Writer};
+    let Some(mut engine) = engine(16, 3) else { return };
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    let s = develop_settings();
+    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
+    // A map that halves saturation by hue and a look table that turns hue by value.
+    let map: Vec<f32> = (0..12 * 3).flat_map(|i| [0.0, if i % 12 < 6 { 0.5 } else { 1.2 }, 1.0]).collect();
+    let look: Vec<f32> = (0..6 * 2 * 4).flat_map(|i| [(i / 12) as f32 * 10.0, 1.0, 0.9]).collect();
+    let bytes = Writer::new()
+        .tag(50708, Value::Ascii("Test Camera".into()))
+        .tag(50721, Value::SRational(vec![0.8, -0.2, -0.05, -0.4, 1.2, 0.15, -0.05, 0.15, 0.6]))
+        .tag(50778, Value::Short(21))
+        .tag(50937, Value::Long(vec![12, 3, 1]))
+        .tag(50938, Value::Float(map))
+        .tag(50981, Value::Long(vec![6, 2, 4]))
+        .tag(50982, Value::Float(look))
+        .tag(51108, Value::Long(vec![1]))
+        .bytes();
+    commands::develop::set_develop_camera_profile(&mut engine, &bytes).expect("profile");
+    let scene = working_space_picture();
+    let got = gpu_tone(&mut engine, &scene, true);
+    let tables = engine.camera_profile.as_ref().expect("profile").tables.clone();
+    let mapped = lopsy_core::dcp::table_reference(&as_halves(&scene), tables.hue_sat.as_ref().unwrap());
+    let tone = lopsy_core::tone::ToneSettings { look_table: tables.look.as_ref(), ..lopsy_core::raf::develop::tone_settings(&s) };
+    let expected = lopsy_core::tone::tone_reference(&mapped, &tone);
+    let plain = cpu_tone(&engine, &scene, Some(&s));
+    assert!(expected.iter().zip(&plain).any(|(a, b)| (a - b).abs() > 0.01), "the tables change the picture");
+    assert_within_halves("tone pass with a camera profile's tables", &got, &as_halves(&expected), 6.0);
+    // Cleared, the pass is as it was.
+    commands::develop::clear_develop_camera_profile(&mut engine);
+    assert_within_halves("tone pass without the tables", &gpu_tone(&mut engine, &scene, true), &as_halves(&plain), 4.0);
+    assert_no_gpu_errors();
+}
+
 /// The output step drawn on the GPU over `rendered` (16 wide).
 fn gpu_output(engine: &mut EngineInner, rendered: &[f32], settings: &OutputSettings) -> Vec<f32> {
     let program = engine.shaders.output().expect("compiles");

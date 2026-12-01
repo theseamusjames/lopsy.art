@@ -155,6 +155,16 @@ pub struct TiffReader<'a> {
 
 impl<'a> TiffReader<'a> {
     pub fn new(data: &'a [u8]) -> Result<Self, String> {
+        Self::with_magic(data, 42)
+    }
+
+    /// A camera profile file (a DCP): a TIFF whose magic number is 0x4352
+    /// ("RC") in place of 42, as the DNG specification defines it.
+    pub fn camera_profile(data: &'a [u8]) -> Result<Self, String> {
+        Self::with_magic(data, 0x4352)
+    }
+
+    fn with_magic(data: &'a [u8], expected: u16) -> Result<Self, String> {
         if data.len() < 8 {
             return Err("File too small for TIFF header".into());
         }
@@ -171,8 +181,8 @@ impl<'a> TiffReader<'a> {
             u16::from_be_bytes([data[2], data[3]])
         };
 
-        if magic != 42 {
-            return Err(format!("Not a TIFF file (magic = {magic}, expected 42)"));
+        if magic != expected {
+            return Err(format!("Not a TIFF file (magic = {magic}, expected {expected})"));
         }
 
         let ifd0_offset = if le {

@@ -336,3 +336,37 @@ mod tests {
         assert!(band.take_pixels().is_empty());
     }
 }
+
+/// What a camera profile file (`.dcp`) is, as JSON (`lopsy_core::dcp::
+/// ProfileDescription`: `name`, `cameraModel`, `copyright`,
+/// `illuminants`, `hasHueSatMap`, `hasLookTable`, `baseCurve`,
+/// `baselineExposureOffset`, `calibration`), or an error with a sentence
+/// saying why it is not one.
+#[wasm_bindgen(js_name = "cameraProfileDescribe")]
+pub fn camera_profile_describe(bytes: &[u8]) -> Result<String, JsError> {
+    lopsy_core::dcp::describe_json(bytes).map_err(err)
+}
+
+/// Whether a profile for the camera `profile_model` (its
+/// `cameraModel`) is for a photo whose camera is `photo_model`.
+#[wasm_bindgen(js_name = "cameraProfileMatches")]
+pub fn camera_profile_matches(profile_model: &str, photo_model: &str) -> bool {
+    lopsy_core::dcp::camera_matches(profile_model, photo_model)
+}
+
+/// The RAW step's white balance through a camera profile's colour (its
+/// description's `calibration`, as JSON) for a photo whose decode applied
+/// `as_shot_gain`: JSON `{ wbRatio, camToRgb, kelvin, tint, weight }`.
+#[wasm_bindgen(js_name = "cameraProfileWhite")]
+pub fn camera_profile_white(calibration_json: &str, as_shot_gain: &[f32], temperature: f32, tint: f32) -> Result<String, JsError> {
+    let gain: [f32; 3] = as_shot_gain.try_into().map_err(|_| JsError::new("asShotGain must have three values"))?;
+    lopsy_core::dcp::white_json(calibration_json, gain, temperature, tint).map_err(err)
+}
+
+/// The recipe Temperature whose white reads `kelvin` through a camera
+/// profile's colour.
+#[wasm_bindgen(js_name = "cameraProfileTemperatureForKelvin")]
+pub fn camera_profile_temperature_for_kelvin(calibration_json: &str, as_shot_gain: &[f32], kelvin: f32, tint: f32) -> Result<f32, JsError> {
+    let gain: [f32; 3] = as_shot_gain.try_into().map_err(|_| JsError::new("asShotGain must have three values"))?;
+    lopsy_core::dcp::temperature_for_kelvin(calibration_json, gain, kelvin, tint).map_err(err)
+}

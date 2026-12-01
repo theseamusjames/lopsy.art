@@ -18,7 +18,7 @@ use lopsy_core::look::oklab_matrices;
 use lopsy_core::tone::{curve_top, SHOULDER_HEADROOM};
 use lopsy_core::working_space::{conversion, luma, Gamut};
 
-use crate::develop::{RawDevelopState, CURVE_WIDTH};
+use crate::develop::{camera_profile, RawDevelopState, CURVE_WIDTH};
 use crate::engine::EngineInner;
 use crate::gpu::params::develop::ToneParams;
 use crate::gpu::pass::Pass;
@@ -92,6 +92,8 @@ pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams
         None => (1.0, false, None, 0),
     };
     let (top, slope) = curve.map_or((1.0, 0.0), curve_top);
+    let tables = active_tables(engine, raw);
+    let prophoto = lopsy_core::dcp::prophoto_matrices();
     let sliders = engine.develop_tone.unwrap_or_default();
     let tone = sliders.tone();
     let areas = engine.areas.as_deref().filter(|_| engine.working_space.is_some()).unwrap_or(&[]);
@@ -131,7 +133,19 @@ pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams
         look_consts: look.consts,
         look_table: look.table,
         profile_amount: raw.map_or(1.0, |s| s.controls.profile_amount),
+        to_prophoto: mat3(prophoto.0),
+        from_prophoto: mat3(prophoto.1),
+        hue_sat_dims: camera_profile::dims(tables.and_then(|p| p.tables.hue_sat.as_ref())),
+        look_dims: camera_profile::dims(tables.and_then(|p| p.tables.look.as_ref())),
+        table_info: [tables.map_or(0.0, |p| p.look_offset as f32), camera_profile::WIDTH as f32, 0.0, 0.0],
     }
+}
+
+/// The camera profile's tables when the tone pass runs them: a RAW
+/// document's, with its texture on the GPU.
+fn active_tables<'a>(engine: &'a EngineInner, raw: Option<&RawDevelopState>) -> Option<&'a camera_profile::CameraProfileState> {
+    raw?;
+    engine.camera_profile.as_ref().filter(|p| p.texture.is_some_and(|t| engine.gpu().has_texture(t)))
 }
 
 /// The tone pass over `source` for a RAW document with `state`, with
@@ -162,5 +176,10 @@ pub fn pass_for<'a>(
         None => (pass.sampler_unit("u_curveLut", 0), 1),
     };
     let (pass, mask_units) = crate::develop::masks::bind(engine, pass);
-    (pass, units + mask_units)
+    // The camera profile's tables; without them the sampler points at unit 0, the source.
+    let (pass, table_units) = match active_tables(engine, raw).and_then(|p| p.texture) {
+        Some(t) => (pass.texture("u_profileTables", t), 1),
+        None => (pass.sampler_unit("u_profileTables", 0), 0),
+    };
+    (pass, units + mask_units + table_units)
 }

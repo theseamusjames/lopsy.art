@@ -629,6 +629,7 @@
 //! baked DNG decode (that one stretches levels to fill 0..1).
 
 pub mod assembly;
+pub mod camera_profile;
 pub mod defringe;
 pub mod denoise;
 pub mod detail;

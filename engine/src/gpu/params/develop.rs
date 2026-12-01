@@ -345,6 +345,11 @@ uniforms! {
         pub look_consts: [f32; 4],
         pub look_table: Vec4Array<9>,
         pub profile_amount: f32,
+        pub to_prophoto: Mat3,
+        pub from_prophoto: Mat3,
+        pub hue_sat_dims: [f32; 4],
+        pub look_dims: [f32; 4],
+        pub table_info: [f32; 4],
     }
 }
 
