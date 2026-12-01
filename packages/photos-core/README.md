@@ -154,6 +154,13 @@ library (`lock.ts`) allows one writer per device.
     `decodeStrokeInts` is bounded and never throws. In memory they are
     numbers. A stroke that reads unchanged keeps its stored leaf and its
     identity from one `recipeFromPaths` to the next (the app caches by it).
+  - Spot fixes are `spots.<id>.…` (`newShortId()`, time-ordered: the
+    order they are laid over the photo), each `mode` (`heal` or `clone`),
+    `shape` (one object leaf: a circle's `{ cx, cy, r }`, or a brushed
+    shape's `{ p, r }` with its points as a stroke's text), `source`
+    (`{ dx, dy }`, one object leaf), `feather`, `opacity` and `deleted`.
+    At most `MAX_SPOTS` (200) live ones are read, the oldest. Their own
+    Copy edits group, Spot fixes, is not copied by default.
   - `recipeFromPaths` validates and clamps every leaf, using `RECIPE_RANGES`
     and `rangeForPath`, and ignores unknown paths.
   - A recipe is a value: never changed once made. `recipeToPaths` and
@@ -186,11 +193,12 @@ library (`lock.ts`) allows one writer per device.
 - **Tombstones.** Things that devices can delete while others edit them
   are deleted with a flag, not by removing them: `deleted` on assets,
   versions, albums and presets, `areas.<id>.deleted` on areas and
-  `areas.<id>.parts.<partId>.deleted` on a mask's parts. A brush stroke is
+  `areas.<id>.parts.<partId>.deleted` on a mask's parts, `spots.<id>.deleted`
+  on spot fixes. A brush stroke is
   removed by setting its leaf to null.
   - A whole-recipe write (`setRecipe`) tombstones every area the new recipe
     leaves out, and every part, and nulls every stroke, that an area it
-    keeps no longer has (`removedAreaValues`).
+    keeps no longer has, and every spot fix it leaves out (`removedAreaValues`).
 - **At most 8 areas.**
   - `MAX_AREAS` live areas are kept, the oldest by ID (IDs are UUIDv7 and
     sort by creation time), so every device keeps the same ones.

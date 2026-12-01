@@ -570,7 +570,7 @@ export function withoutAreas(recipe: Recipe, hidden: ReadonlySet<string>): Recip
   return { ...recipe, areas: Object.fromEntries(Object.entries(areas).filter(([id]) => !hidden.has(id))) };
 }
 
-/** The groups a new preset starts with: the ones this edit changed, framing left out (spec 5.4). */
+/** The groups a new preset starts with: the ones this edit changed, framing and spot fixes (this photo's own) left out (spec 5.4). */
 export function changedGroups(recipe: Recipe): RecipeGroupId[] {
-  return RECIPE_GROUPS.map((g) => g.id).filter((id) => id !== 'framing' && !isRecipeGroupDefault(recipe, id));
+  return RECIPE_GROUPS.map((g) => g.id).filter((id) => id !== 'framing' && id !== 'spots' && !isRecipeGroupDefault(recipe, id));
 }

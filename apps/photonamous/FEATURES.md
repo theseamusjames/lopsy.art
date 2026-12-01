@@ -304,7 +304,8 @@ is `docs/photonamous-spec.md`; running and setup are in
   selected, the details panel adds that version.
 - **Copy edits…** (⇧⌘C) asks which groups to copy; **Paste edits**
   (⇧⌘V) puts them on the selected photos, as one step, changing nothing
-  else.
+  else. Framing, Masks and Spot fixes are not ticked at first: they
+  belong to one photo's picture.
 - **Presets** (grid toolbar): apply one to the selected photos. A
   library starts with five (Cool, Monochrome, Punchy, Soft matte, Warm);
   they and the ones saved from the Edit view are one list, by name, and
@@ -570,7 +571,8 @@ the newer version made.
   8-bit steps); on a software GPU they differ by its rounding, far less
   than a step in 8 bits on average, with no seam.
 - **Left column**: **Presets** (apply one, delete one, or **Save
-  preset…** from this edit, choosing its groups), **Versions** (switch, rename, **New
+  preset…** from this edit, choosing its groups: the ones it changed are
+  ticked at first, but for Framing and Spot fixes), **Versions** (switch, rename, **New
   version**) and **History** (every step; clicking one goes back to it,
   or forward to an undone one). Nothing is deleted from History: after
   going back and editing again, the steps the new edits replaced stay
@@ -596,7 +598,7 @@ the newer version made.
   Flip, Flip vertical and **Crop**; Undo / Redo (⌘Z, ⇧⌘Z or ⌘Y); and
   Copy edits / Paste edits (⇧⌘C, ⇧⌘V). The image pans by dragging and zooms with the wheel, with a pinch on a trackpad, and with two fingers on a touch screen (about the place between them).
 - **Toolbar**, icons down the right edge, as Lopsy's panel toolbar is.
-  **Edit** and **Mask** each open their panel beside it, with the
+  **Edit**, **Mask** and **Spot fixes** each open their panel beside it, with the
   histogram above; the one whose panel is open is blue, and pressing it
   again closes the panel and gives the photo the room. Under them,
   **Edit in Lopsy** (the paintbrush) sends this version to Lopsy.
@@ -1223,7 +1225,65 @@ the newer version made.
   stores masks as `areas`, on the unrotated photo, so they follow
   rotation, flips, straightening and the crop.
 
+- **Spot fixes** (its own panel, from the toolbar, or **H**): dust,
+  blemishes and small things removed, as part of the edit. A click on
+  the photo fixes a circle there, at the tool's **Size**; a drag paints
+  over a longer shape (a hair, a wire), drawn as it is painted. The
+  engine then chooses where the patch comes from: of the places a few
+  radii around it, the one whose surroundings best match the spot's,
+  kept clear of the spot itself and inside the photo, measured on the
+  photo before any edit. Each placement is one history step ("Spot fix:
+  heal", "Spot fix: clone"). **Heal** takes the source's texture and
+  blends it into the light and colour round the spot (the difference
+  between the two surroundings is carried smoothly across it, so no
+  edge shows); **Clone** copies the source as it is. Feather softens
+  the edge, Opacity lets some of the spot show through.
+
+  While the panel is open every spot shows on the photo: a solid
+  outline where it fixes and a dashed one where its source is, joined
+  by a line, the selected one in the accent colour; outlines are drawn
+  on the stage only, never in a preview or an export. A press on either
+  outline selects the spot, and a drag moves that end: the spot with its
+  source left where it was ("Spot fix: move"), or the source alone
+  ("Spot fix: move source"). **Delete** (or Backspace) removes the
+  selected spot ("Spot fix: delete"); **[** and **]** make the tool
+  smaller and larger, and its ring shows the size it places.
+
+  The panel is one section, **Spot fixes**, with its eye (the photo
+  without its spot fixes, "Without Spot fixes", the edit unchanged) and
+  **Delete every spot fix** (one step) on its heading; a dot says it is
+  in use. Inside: a line of help; **Heal** and **Clone**, **Size** (the
+  diameter in percent of the photo's long edge), **Feather** and
+  **Opacity**, which set the next spot (kept on this device) or, with a
+  spot selected, that spot (one step each, "Spot 2: size"); for the
+  selected spot also **Across** and **Down** (where it is, in percent
+  of the photo as shown) and **Source across** and **Source down**
+  (where its source is), the keyboard's way to do what dragging does,
+  **Delete Spot 2** and **Done** (nothing selected); then the list of
+  spots in the order they were placed ("Spot 1", Heal or Clone,
+  "brushed"), each selecting it, Delete on a focused row removing it.
+  The count is at the foot; a photo holds 200 spot fixes, and the foot
+  says so when it is full (a placement then says why it does not
+  happen). Painting is for the pointer; a phone's finger places and
+  paints too, and every control in the panel works from the keyboard.
+
+  Spot fixes are the first thing done to the photo, before noise
+  reduction, tone and every other edit (with the working space, on the
+  scene's linear light, right after the RAW step), so every later
+  setting sees the fixed photo; spots overlap in the order they were
+  placed, each taking its source from the photo before any spot. The
+  recipe stores them as `spots`, on the unrotated photo, so they follow
+  rotation, flips, straightening, perspective, lens corrections and the
+  crop. A spot whose source lies outside the crop takes the crop's edge
+  pixels there: move the source back in. Previews, exports, exports made
+  in tiles (each tile's apron holds every spot's source and
+  surroundings) and the zoomed-in detail of a photo larger than the GPU
+  all carry them. On the 8-bit fallback (no float textures) they work
+  the same on the encoded picture. Not in Lightroom's XMP sidecars.
+
 ## Export
+
+- **Export…** (header, tile menu)## Export
 
 - **Export…** (header, tile menu): the selected photos' versions, or in
   the Edit view the one being edited, rendered by the engine at full
@@ -1904,8 +1964,9 @@ Shown in the app with `?`. The one-key shortcuts below (digits, letters,
 
 In the Edit view: ⌘Z undo, ⇧⌘Z or ⌘Y redo, ⌘0 fit, ⌘1 full size (100%), ⇧⌘C and
 ⇧⌘V copy and paste edits, hold `\` for before, J for clipping, R crop,
-M a linear mask, ⇧M a radial mask, B a brush mask, [ and ] a smaller or
-larger brush (with a brush mask open), O Show mask (with the Mask panel open), ← →
+M a linear mask, ⇧M a radial mask, B a brush mask, H Spot fixes, [ and ] a smaller or
+larger brush (with a brush mask or Spot fixes open), Delete the selected spot fix
+(with Spot fixes open), O Show mask (with the Mask panel open), ← →
 the previous or next photo, Escape back to the library (or out of the
 tool in use), ? the Edit view's shortcuts. With the photo focused, the
 arrow keys move a zoomed photo and + and − zoom.
