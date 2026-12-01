@@ -373,6 +373,12 @@ export interface Recipe {
   /** One curve per channel; the identity is [{0,0},{1,1}]. */
   readonly curves: Readonly<Record<CurveChannel, readonly CurvePoint[]>>;
   readonly colorByHue: Readonly<Record<HueBand, HueAdjustment>>;
+  /**
+   * Black and white with a mix: how each hue band's colours become greys
+   * while the photo is monochrome (its profile gives no colour), −100
+   * (darker) to 100 (lighter). All 0 is the profile's own grey.
+   */
+  readonly bwMix: Readonly<Record<HueBand, number>>;
   readonly colorGrading: ColorGrading;
   /**
    * Live areas by ID; `liveAreas` lists them in creation order. Each field
@@ -455,6 +461,8 @@ export const RECIPE_RANGES: Readonly<Record<string, RecipeRange>> = {
       [`colorByHue.${band}.luminance`, WIDE],
     ]),
   ),
+  // ±100 moves a vivid colour's grey two stops darker or lighter.
+  ...Object.fromEntries(HUE_BANDS.map((band) => [`bwMix.${band}`, { min: -100, max: 100, step: 1 }])),
   ...Object.fromEntries(
     GRADE_RANGES.flatMap((range) => [
       // Degrees round the colour wheel.
@@ -552,6 +560,8 @@ export const IDENTITY_CURVE: readonly CurvePoint[] = [
 ];
 
 const NEUTRAL_HUE: HueAdjustment = { hue: 0, saturation: 0, luminance: 0 };
+/** A black and white mix that leaves the profile's grey as it is. */
+const NEUTRAL_BW_MIX: Readonly<Record<HueBand, number>> = { red: 0, orange: 0, yellow: 0, green: 0, aqua: 0, blue: 0, purple: 0, magenta: 0 };
 const NEUTRAL_WHEEL: GradeWheel = { hue: 0, saturation: 0, luminance: 0 };
 /** Lopsy's DEFAULT_GRADE_BLENDING. */
 const DEFAULT_BLENDING = 50;
@@ -645,6 +655,7 @@ export const DEFAULT_RECIPE: Recipe = {
     purple: NEUTRAL_HUE,
     magenta: NEUTRAL_HUE,
   },
+  bwMix: NEUTRAL_BW_MIX,
   colorGrading: NEUTRAL_GRADE,
   areas: {},
 };
@@ -710,6 +721,7 @@ export function recipeToPaths(recipe: Recipe): Readonly<Record<string, RecipeLea
     out[`colorByHue.${band}.saturation`] = h.saturation;
     out[`colorByHue.${band}.luminance`] = h.luminance;
   }
+  for (const band of HUE_BANDS) out[`bwMix.${band}`] = recipe.bwMix[band];
   for (const range of GRADE_RANGES) {
     const w = recipe.colorGrading[range];
     out[`colorGrading.${range}.hue`] = w.hue;
@@ -1727,6 +1739,7 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
         },
       ]),
     ) as Record<HueBand, HueAdjustment>,
+    bwMix: Object.fromEntries(HUE_BANDS.map((band) => [band, num(`bwMix.${band}`, 0)])) as Record<HueBand, number>,
     colorGrading: {
       shadows: wheel('shadows'),
       midtones: wheel('midtones'),
@@ -1739,7 +1752,7 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
   };
 }
 
-const LATER_GROUPS = ['curves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'lens.'];
+const LATER_GROUPS = ['curves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'lens.', 'bwMix.'];
 const LATER_PATHS: ReadonlySet<string> = new Set([
   'framing.angle',
   'framing.flipV',
@@ -1815,7 +1828,7 @@ export const RECIPE_GROUPS: readonly RecipeGroup[] = [
   { id: 'whiteBalance', label: 'White balance', prefixes: ['whiteBalance.'] },
   { id: 'tone', label: 'Tone', prefixes: ['tone.'] },
   { id: 'curves', label: 'Curves', prefixes: ['curves.'] },
-  { id: 'color', label: 'Color', prefixes: ['color.', 'colorByHue.'] },
+  { id: 'color', label: 'Color', prefixes: ['color.', 'colorByHue.', 'bwMix.'] },
   { id: 'colorGrading', label: 'Color grading', prefixes: ['colorGrading.'] },
   { id: 'localContrast', label: 'Local contrast', prefixes: ['localContrast.'] },
   { id: 'detail', label: 'Detail', prefixes: ['sharpness.', 'noise.'] },
