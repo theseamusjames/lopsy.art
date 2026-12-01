@@ -26,7 +26,7 @@ import { framesPass, holdPictures, isScreenCurrent, renderCount, screenRenders, 
  * `develop-engine.ts` `applyAngle`): the photo's layer is resampled once,
  * before anything is composited, through the engine's lens pass, which
  * straightens it too. A photo whose file carries lens data opens with it
- * in use; Distortion, Vignetting and Color fringes work on any photo; with
+ * in use (an ARW's opens off); Distortion, Vignetting and Color fringes work on any photo; with
  * nothing in use the layer is made as it was before lens corrections
  * existed.
  *
@@ -45,6 +45,10 @@ import { framesPass, holdPictures, isScreenCurrent, renderCount, screenRenders, 
  * SwiftShader's textures, so its detail is compared with a whole render on
  * any GPU. That the switch turned off renders a RAF exactly as before RAFs
  * had lens corrections is raw-parity.spec.ts's (its lens-off records).
+ *
+ * The ARW tests open the A7 III sample from LOPSY_ARW_SAMPLES (or the file
+ * LOPSY_ARW_LENS_SAMPLE names) and skip without it: its lens tables correct
+ * distortion and colour fringes, and an ARW opens with them off.
  *
  * The gain-map test opens a DNG whose lens data includes a gain map (lens
  * shading, as phones and drones write it) from LOPSY_DNG_LENS_SAMPLES and
@@ -567,6 +571,49 @@ test.describe('lens corrections from a RAF’s own tables', () => {
   test('the detail at 100 % is the whole render', async ({ page }) => {
     test.skip(!RAF_PRIME, RAF_SKIP);
     await expectDetailIsWhole(page, RAF_PRIME ?? '', RAF_PRIME_OWN.width);
+  });
+});
+
+// ---- a Sony ARW's own lens tables ----------------------------------------------------
+
+const arwDir = process.env.LOPSY_ARW_SAMPLES;
+/** The A7 III sample raw-parity.spec.ts pins, or the ARW LOPSY_ARW_LENS_SAMPLE names: one whose file corrects distortion and colour fringes. */
+const ARW =
+  process.env.LOPSY_ARW_LENS_SAMPLE ?? (arwDir && existsSync(join(arwDir, 'ILCE-7M3_DSC0009.ARW')) ? join(arwDir, 'ILCE-7M3_DSC0009.ARW') : null);
+const ARW_SKIP = 'Set LOPSY_ARW_SAMPLES to the folder with ILCE-7M3_DSC0009.ARW (or LOPSY_ARW_LENS_SAMPLE to an ARW with lens tables) to run this test';
+
+test.describe('lens corrections from an ARW’s own tables', () => {
+  test.setTimeout(12 * 60_000);
+
+  test('the switch is offered but off when the photo opens; on changes the render, off restores it exactly, and Reset puts it back off', async ({ page }) => {
+    test.skip(!ARW, ARW_SKIP);
+    await openFile(page, ARW ?? '', HELD);
+    await openSection(page, 'Lens');
+    const toggle = lensSwitch(page);
+    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).toHaveAccessibleDescription('Corrects distortion and colour fringes.');
+    const opened = await settledHash(page);
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    const on = await changedHash(page, opened);
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expectHash(page, opened);
+    await toggle.click();
+    await expectHash(page, on);
+    await edits(page).getByRole('button', { name: 'Reset Lens' }).click();
+    await expect(toggle).not.toBeChecked();
+    await expectHash(page, opened);
+    expect(await harnessSteps(page)).toEqual(['Lens data on', 'Lens data off', 'Lens data on', 'Reset Lens']);
+  });
+
+  test('tiled exports with the lens on are the whole photo’s, and unlike the export as it opens', async ({ page }) => {
+    test.skip(!ARW, ARW_SKIP);
+    const corrected = await exportWholeAndTiled(page, ARW ?? '', 2048, { framing: { crop: CORNER }, lens: { profile: true } });
+    expectNearlyWhole('the ARW’s lens, 16-bit PNG', corrected.whole, corrected.tiled, corrected.plan, true);
+    const opened = await exportBytes(page, PNG16, { framing: { crop: CORNER } });
+    expect(opened.equals(corrected.tiled), 'the export as the photo opens differs').toBe(false);
   });
 });
 

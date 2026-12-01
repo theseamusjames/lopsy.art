@@ -423,6 +423,8 @@ export interface PhotoInfo {
   readonly colorNote: string | null;
   /** What the file's own lens data corrects (`RawDescription.lens`); null when the photo carries none or is not RAW. */
   readonly lens: { readonly distortion: boolean; readonly fringes: boolean; readonly falloff: boolean } | null;
+  /** Whether that data is in use while the recipe's `lens.profile` is unset (`LensDescription.opensInUse`); true without any. */
+  readonly lensOpensInUse: boolean;
 }
 
 export type ToneValues = Recipe['tone'];
@@ -2683,6 +2685,7 @@ class PhotoEngine implements DevelopEngine {
       kelvin: isRaw ? (this.raw?.whiteBalance.kelvin ?? null) : null,
       colorNote: this.colorNote,
       lens: isRaw ? (this.raw?.description.lens?.corrects ?? null) : null,
+      lensOpensInUse: isRaw ? (this.raw?.description.lens?.opensInUse ?? true) : true,
     };
   }
 
