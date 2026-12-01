@@ -127,7 +127,7 @@ what each piece is and what it lacks for this app.
 | Need | In the repository | Missing for Photonamous |
 |---|---|---|
 | Fujifilm RAF decode | `engine/core/src/raf/`: X-Trans Markesteijn demosaic, Fujifilm 14-bit lossless decompression, CFA-phase detection, as-shot white balance. A worker pool renders row bands bit-identically (`apps/lopsy-web/src/io/raf-decode.ts`). | The decode bakes a final look and clamps it to 0..1: film-simulation saturation, a 1.3× exposure boost, highlight desaturation, base curve, sRGB gamma, capture sharpening. Develop needs it to stop at linear, unclamped camera RGB. Lossy and 12-bit compressed RAF are unsupported. |
-| DNG decode | `engine/core/src/dng/`: CFA and Linear DNG (Apple ProRAW), lossless JPEG, deflate, LinearizationTable, ForwardMatrix and ColorMatrix paths | Bilinear Bayer demosaic only. Opcode lists (lens correction data) are not applied. Only iPhone ProRAW has been tested. Lossy JPEG and JPEG XL DNGs are unsupported. Also clamps to 0..1. |
+| DNG decode | `engine/core/src/dng/`: CFA and Linear DNG (Apple ProRAW), lossless JPEG, deflate, LinearizationTable, ForwardMatrix and ColorMatrix paths | Bilinear Bayer demosaic only (since replaced: E14, Appendix B). Opcode lists (lens correction data) are not applied. Only iPhone ProRAW has been tested. Lossy JPEG and JPEG XL DNGs are unsupported. Also clamps to 0..1. |
 | White-balance presets | `engine/core/src/raf/wb_presets.rs`: reads the camera's own presets and its illuminant A and D65 whites from the RAF itself | Read only from files whose header has the layout it was identified on (the X100VI, X-E5 and X-T5 samples); another body gets no presets. |
 | Camera profiles | `engine/core/src/dcp.rs`: a DCP reader (matrices, tone curve, hue/sat maps, look table), hardened for files the user adds | Applied: the matrices per white through `dng::camera_color`, the tables in the tone pass, the curve as the base curve, at the exposure that keeps the photo's median where the camera's look put it when the opening exposure was matched to the camera's preview. Profiles the user adds are kept in the library and listed in the Profile control for their camera. A profile's embed policy is honoured: only one that says "no restrictions" is used on a photo that is not a DNG. |
 | Camera looks | `engine/core/src/raf/base_curves.rs`: film-simulation tone curves and saturation | Baked into decode. They become profiles. |
@@ -1684,6 +1684,7 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
 | 6.6 Library database | Per-device journals of last-writer-wins fields stamped with hybrid logical clocks, snapshots, roll-up, the Drive change feed, a Web Locks single writer per device, durable-before-destructive ordering, and merging of duplicate library roots. A 50,000-photo library opens cold in about 2 s. |
 | 6.2 Code layout | `packages/ui` (`@lopsy/ui`), which both apps import: the design tokens, reset and fonts; the Slider, Lopsy's, which Photonamous' Edit view now uses too; a Menu with Photonamous' look, used by Import photos; and the keyboard and focus helpers from the accessibility pass (`@lopsy/ui/a11y`). `packages/handoff` and `packages/photos-core` as specified. The engine bridge is still in `apps/lopsy-web`. |
 | 6.3 Hosting | Its own Pages project, `photonamous`, for `photonamous.com`, with its own CSP; Lopsy hands off to it there. Deployed only when the repository variable `DEPLOY_PHOTONAMOUS` is `true`. CI runs Photonamous' typecheck, lint and unit tests. |
+| E14 Bayer demosaic | Every Bayer format (DNG, ARW, CR2, NEF, a Bayer RAF) is demosaiced by `engine/core/src/dng/demosaic.rs`: green by the gradient-based threshold-free method (Pekkucuksen and Altunbasak, ICIP 2010), red and blue by minimized-Laplacian residual interpolation guided by it (Kiku, Monno, Tanaka and Okutomi, SPIE 2014 and IEEE TIP 2016), its slope bounded to 0..1. Measured against known images mosaicked in all four phases (`engine/core/tests/bayer_demosaic.rs`), not against other converters' renders: on the eight X-Trans samples reduced 2× it raises CPSNR from 37.8 to 43.4 dB and cuts zipper pixels from 15 % to 1.8 %; on saturated colour edges whose channels go opposite ways it is about 2 dB worse than bilinear, as colour-difference methods are. In wasm it costs about half of Markesteijn's X-Trans demosaic a pixel; bands stay bit-identical to the whole frame. |
 | Accessibility | WCAG 2.2 AA: AA contrast tokens, 24 px targets, a visible focus ring, every function by keyboard (crop edges, curve points and masks included, with fields or sliders instead of dragging), focus that moves into dialogs and menus and back, live announcements, page titles, landmarks, a reflowing library, and a setting that turns single-key shortcuts off. `e2e/accessibility.spec.ts` runs axe-core on every view; keyboard specs cover each area. |
 
 ### Where it departs from the design
@@ -1813,6 +1814,13 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
   still took 5–8 s, and an exposure change on a 40 MP RAF about 13 s; on a
   GPU each render should take milliseconds. Profile it on real hardware
   first.
+- **The Bayer demosaic was never run on a Bayer RAW file.** No Bayer
+  sample was reachable when it was built: it was measured on mosaics made
+  from the X-Trans samples and synthetic patterns. The baked-decode hashes
+  (`engine/core/tests/{dng,arw,cr2,nef}_baked_hash.rs`) and the raw-parity
+  fingerprints of the Bayer samples (`apps/photonamous/e2e/raw-parity/`)
+  still hold the bilinear demosaic's values and must be made again where
+  the samples are.
 - **Chromium only.**
 
 ### Decisions for the owner
