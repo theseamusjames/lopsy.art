@@ -13,7 +13,7 @@
 //! about 85 % of its pitch on a ColorChecker Classic, so a `half` of 0.25
 //! (the default) leaves room for corners placed a fifth of a pitch out.
 //!
-//! The mean is robust: samples at or near a channel's clip level and
+//! The mean is robust: samples near a channel's clip level and
 //! samples that are not numbers are left out and counted, and each
 //! channel's highest and lowest `trim` of what is left are dropped before
 //! the mean (dust, a speck of specular glare, a hot pixel). The patch's
@@ -24,8 +24,11 @@ use super::reference::{COLUMNS, ROWS};
 use crate::homography::{self, Homography};
 
 /// A sample at or above this fraction of its channel's clip level counts
-/// as clipped.
-pub const CLIP_FRACTION: f32 = 0.98;
+/// as clipped: where the decoders' highlight reconstruction starts to
+/// blend a channel toward its neighbours' colour
+/// (`raf::highlights::RAMP_START`), so a value above it may not be the
+/// sensor's own.
+pub const CLIP_FRACTION: f32 = crate::raf::highlights::RAMP_START;
 
 /// The chart's place in a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]

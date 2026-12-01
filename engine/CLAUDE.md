@@ -30,6 +30,8 @@ engine/
       working_space.rs # The develop working space: gamuts, matrices from primaries, the input step
       cct.rs          # Correlated colour temperature and tint of a white point, and back
       camera_colour.rs # Camera matrices for bodies whose files carry none they can use
+      chart_calibration/ # A camera matrix fitted to a ColorChecker in a RAW file (the
+                      # `lopsy-calibrate` binary, src/bin/; docs/camera-calibration.md)
       raf/            # RAF decode: the baked import, and linear camera RGB for the develop chain;
                       # lens.rs: its lens tables as the lens pass's radial curves
       dng/            # DNG decode: the baked import (mod.rs), linear camera RGB (linear.rs),

@@ -163,6 +163,11 @@ mod tests {
             }
         }
         assert_eq!(chart_by_id("classic-2014"), Some(&COLORCHECKER_2014));
+        // How far apart the editions are (docs/camera-calibration.md).
+        let d: Vec<f64> = (0..24).map(|i| super::super::delta_e::de2000(COLORCHECKER_2014.lab[i], COLORCHECKER_2005.lab[i])).collect();
+        let mean = d.iter().sum::<f64>() / 24.0;
+        let (max, at) = d.iter().enumerate().fold((0.0, 0), |m, (i, &v)| if v > m.0 { (v, i) } else { m });
+        assert!((mean - 0.85).abs() < 0.005 && (max - 1.95).abs() < 0.005 && at == 18, "{mean} {max} {at}");
         assert_eq!(chart_by_id("passport"), None);
     }
 }

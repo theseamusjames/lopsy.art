@@ -1102,3 +1102,25 @@ less noise reads darker (a dark frame's encoded mean fell by a quarter
 under both the old and the new noise reduction). Check a filter's bias on
 the linear data, as `lopsy_core::denoise`'s tests do, not on the rendered
 picture.
+
+## A synthetic X-Trans RAF with real colours: the pattern's 0 is red
+
+`engine/core/tests/support/synthetic_raf.rs` writes `XTRANS_PATTERN` into
+the file's CFA tag and its original `pixels` put blue at 0 and red at 2,
+which nothing checked. The decoder reads that tag with 0 as red
+(`raf::raw_frame_cfa`) and finds the phase from the data, so a picture
+built that way comes back with red and blue swapped. `build_scene` lays
+the colours out as the decoder reads them; a chart through it gives a
+camera matrix back to 0.001 (`tests/chart_calibration.rs`).
+
+## Camera matrices from a chart: measure through the RAW interface, divide by the clip levels
+
+The RAW interface's linear renders are camera RGB times the as-shot gains,
+and every format's `clip_levels` are those gains (the white level is 1
+before them), so render ÷ clip level is the camera's own RGB, what a DNG
+ColorMatrix is written for. Samples above `raf::highlights::RAMP_START`
+(0.9 of the clip level) may already be blended by highlight
+reconstruction: leave them out of any colour measurement
+(`chart_calibration::sample::CLIP_FRACTION`). `lopsy-calibrate` and
+`docs/camera-calibration.md` have the rest.
+
