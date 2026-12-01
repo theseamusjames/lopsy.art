@@ -58,7 +58,7 @@
  * similar share of a typical fringe, not the same pixels. Their hue scale
  * is not published: ours spreads it evenly over the OkLCh hues of each
  * band, so their defaults (purple 30..70, green 40..60) read as purple
- * 276..324° and green 138..162°, near our defaults (280..340°, 125..175°).
+ * 276..324° and green 138..162°, near our defaults (270..330°, 135..175°).
  *
  * Sharpen, Edges only, Noise and Color noise are written as the photo has
  * them (`detailOf`): a leaf left at the photo's default is written as that
