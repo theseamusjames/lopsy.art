@@ -1,16 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, addArea, liveAreas } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, addArea, liveAreas, type BrightnessRange } from '@lopsy/photos-core/library/recipe';
 import { COLOR_CHROMA_SCALE, areaMaskValues, type AreaFrame } from '../engine/areas';
 import { applyChanges } from './edit-controls';
 import {
+  BRIGHTNESS_CONTROLS,
+  COLOR_CONTROLS,
   PICK_BRIGHTNESS_SPAN,
   SWATCH_LIGHTNESS,
+  brightnessDefault,
   brightnessStepLabel,
+  colorDefault,
   colorStepLabel,
   hueChromaOf,
   pickStepLabel,
   pickedBrightness,
   pickedColor,
+  rangeValue,
   swatchCss,
   swatchOkLab,
   withBrightnessValue,
@@ -39,6 +44,34 @@ describe('withBrightnessValue', () => {
 describe('withColorValue', () => {
   it('moves one field', () => {
     expect(withColorValue({ hue: 250, chroma: 30, range: 30, soft: 20 }, 'chroma', 55)).toEqual({ hue: 250, chroma: 55, range: 30, soft: 20 });
+  });
+});
+
+describe('Smoothness', () => {
+  it('is kept above 0 and left out at 0, so a range back at 0 is the range it was before', () => {
+    const range = { lo: 30, hi: 60, soft: 10 };
+    expect(withBrightnessValue(range, 'smooth', 45)).toEqual({ ...range, smooth: 45 });
+    expect(withBrightnessValue({ ...range, smooth: 45 }, 'smooth', 0)).toEqual(range);
+    expect(withBrightnessValue({ ...range, smooth: 45 }, 'lo', 20)).toEqual({ lo: 20, hi: 60, soft: 10, smooth: 45 });
+    const colour = { hue: 250, chroma: 30, range: 30, soft: 20 };
+    expect(withColorValue(colour, 'smooth', 5)).toEqual({ ...colour, smooth: 5 });
+    expect(withColorValue({ ...colour, smooth: 5 }, 'smooth', 0)).toEqual(colour);
+    expect(rangeValue<BrightnessRange>(range, 'smooth')).toBe(0);
+    expect(rangeValue({ ...colour, smooth: 5 }, 'smooth')).toBe(5);
+    expect(brightnessDefault('smooth')).toBe(0);
+    expect(colorDefault('smooth')).toBe(0);
+    expect(BRIGHTNESS_CONTROLS.at(-1)).toEqual({ key: 'smooth', label: 'Smoothness' });
+    expect(COLOR_CONTROLS.at(-1)).toEqual({ key: 'smooth', label: 'Smoothness' });
+  });
+
+  it('is kept by a pick, which sets only where the range is', () => {
+    expect(pickedBrightness({ lo: 0, hi: 100, soft: 17, smooth: 30 }, { l: 0.5, a: 0, b: 0 })).toEqual({ lo: 42, hi: 58, soft: 17, smooth: 30 });
+    expect(pickedColor({ hue: 250, chroma: 30, range: 22, soft: 14, smooth: 60 }, { l: 0.5, a: 0.1, b: 0 })?.smooth).toBe(60);
+  });
+
+  it('names its step', () => {
+    expect(brightnessStepLabel('Mask 2', 'smooth', 40)).toBe('Mask 2 brightness: smoothness 40');
+    expect(colorStepLabel('Sky', 'smooth', 12.4)).toBe('Sky color: smoothness 12');
   });
 });
 
