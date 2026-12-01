@@ -6,13 +6,17 @@
  */
 
 import { MAX_CAMERA_PROFILE_BYTES, type CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
-import { parseCameraProfileDescription, registerCameraProfile, type LoadedCameraProfile } from '../engine/camera-profiles';
+import { forgetCameraProfiles, parseCameraProfileDescription, registerCameraProfile, type LoadedCameraProfile } from '../engine/camera-profiles';
 
 /** Where the Edit view keeps and finds profiles: the library's (`LibrarySession`), or the harness's. */
 export interface CameraProfileStore {
   list(): Promise<readonly CameraProfileRef[]>;
   read(ref: CameraProfileRef): Promise<Uint8Array>;
   add(bytes: Uint8Array, info: { readonly name: string; readonly cameraModel: string }): Promise<CameraProfileRef>;
+  /** Takes a profile out of the library (its file to the storage's trash). */
+  remove(ref: CameraProfileRef): Promise<void>;
+  /** Where a removed profile's file goes, for the confirmation ("Google Drive’s trash"). */
+  readonly trashName: string;
 }
 
 export type ImportResult = { readonly ok: true; readonly profile: LoadedCameraProfile } | { readonly ok: false; readonly message: string };
@@ -29,6 +33,16 @@ export interface ImportContext {
 
 function messageOf(error: unknown): string {
   return error instanceof Error && error.message !== '' ? error.message : String(error);
+}
+
+/**
+ * Removes a profile from the library and from this page: every recipe
+ * that names it renders with the camera's own look from then on.
+ */
+export async function removeCameraProfile(id: string, store: CameraProfileStore): Promise<void> {
+  const ref = (await store.list()).find((p) => p.id === id);
+  if (ref) await store.remove(ref);
+  forgetCameraProfiles(id);
 }
 
 /** Reads, checks, stores and loads a profile file; the result says what went wrong in a sentence. */

@@ -168,10 +168,18 @@ test.describe('Camera colour', () => {
     const grey = await imageStats(page, { kind: 'preview', index: await settledPreview(page, count), which: 'screen' });
     expect(Math.abs(grey.red - grey.blue) + Math.abs(grey.green - grey.red), 'the profile’s map took the colour away').toBeLessThan(2);
 
-    // Back to the camera's look: colour again.
-    const again = previewCount(page);
-    await menu.selectOption({ index: 0 });
-    const back = await imageStats(page, { kind: 'preview', index: await settledPreview(page, await again), which: 'screen' });
-    expect(Math.abs(back.red - back.blue) + Math.abs(back.green - back.red)).toBeGreaterThan(3);
+    // Remove profile…: a dialog that opens on Keep; removing takes the photo back to the camera's look.
+    await page.getByRole('button', { name: 'Remove profile…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Remove the profile “Grey test”?' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Keep it' })).toBeFocused();
+    expect(await axeViolations(page)).toEqual([]);
+    const again = await previewCount(page);
+    await dialog.getByRole('button', { name: 'Remove profile' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(menu.locator('optgroup')).toHaveCount(0);
+    await expect.poll(() => harnessSteps(page)).toHaveLength(2);
+    const back = await imageStats(page, { kind: 'preview', index: await settledPreview(page, again), which: 'screen' });
+    expect(Math.abs(back.red - back.blue) + Math.abs(back.green - back.red), 'the camera look has colour again').toBeGreaterThan(3);
   });
 });

@@ -96,6 +96,10 @@ export function EditHarness() {
         files.set(id, { ref, bytes });
         return ref;
       },
+      remove: async (ref) => {
+        files.delete(ref.id);
+      },
+      trashName: 'the trash',
     };
   }, []);
   const record = useMemo<HarnessRecord>(() => ({ previews: [], exports: [], steps: [], edits: [], lopsyPngs: [], recipe: null }), []);

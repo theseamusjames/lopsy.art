@@ -109,7 +109,8 @@ import { isGridPath } from '../straighten-grid';
 import { FULL_RECT, levelAngle, recipeCrop, toFramed, type Rect } from '../../engine/crop';
 import { effectiveFraming, framingAngle, framingFlipV } from '../../engine/recipe-to-adjustments';
 import { ProfileMenu } from '../ProfileMenu/ProfileMenu';
-import { importCameraProfile, type CameraProfileStore } from '../camera-profile-import';
+import { importCameraProfile, removeCameraProfile, type CameraProfileStore } from '../camera-profile-import';
+import { RemoveProfileDialog } from '../RemoveProfileDialog/RemoveProfileDialog';
 import { loadLibraryCameraProfiles, loadedCameraProfiles, subscribeCameraProfiles } from '../../engine/camera-profiles';
 import { LoadStatus } from '../LoadStatus/LoadStatus';
 import { usePhotoEngine } from './use-photo-engine';
@@ -525,6 +526,8 @@ export function EditView({
     );
   }, [engine, cameraProfileStore]);
   const [isAddingProfile, setIsAddingProfile] = useState(false);
+  // Remove profile…'s confirmation, for this profile.
+  const [removingProfile, setRemovingProfile] = useState<DevelopProfile | null>(null);
   const photoInfo = photoInfoFor?.assetId === asset.id ? photoInfoFor.info : null;
 
   // Auto white balance for a photo that is not RAW: measured by the engine on the photo before edits, once it is ready.
@@ -706,6 +709,17 @@ export function EditView({
       }
     },
     [engine, cameraProfileStore, photoInfo?.cameraModel, commit, reportProblem, announce],
+  );
+
+  // Remove profile…: out of the library (and this page); this version goes back to the camera's own look.
+  const handleRemoveProfile = useCallback(
+    async (profile: DevelopProfile) => {
+      if (!cameraProfileStore) return;
+      await removeCameraProfile(profile.id, cameraProfileStore);
+      if (savedRecipe.profile.id === profile.id) commit({ 'profile.id': DEFAULT_RECIPE.profile.id }, `Profile: ${photoInfo?.profiles[0]?.name ?? 'Standard'}`);
+      announce(`Removed the profile ${profile.name}`);
+    },
+    [cameraProfileStore, savedRecipe.profile.id, commit, photoInfo, announce],
   );
 
   // ---- undo and redo -------------------------------------------------
@@ -1694,6 +1708,7 @@ export function EditView({
             added={photoInfo.addedProfiles}
             onAddProfile={photoInfo.takesAddedProfiles && cameraProfileStore ? (file) => void handleAddProfile(file) : null}
             isAdding={isAddingProfile}
+            onRemoveProfile={cameraProfileStore ? setRemovingProfile : null}
           />
         )}
       </div>
@@ -2347,6 +2362,14 @@ export function EditView({
             ))}
           </dl>
         </Modal>
+      )}
+      {removingProfile && cameraProfileStore && (
+        <RemoveProfileDialog
+          name={removingProfile.name}
+          where={cameraProfileStore.trashName}
+          onRemove={() => handleRemoveProfile(removingProfile)}
+          onClose={() => setRemovingProfile(null)}
+        />
       )}
       {isCopyDialogOpen && onCopyEdits && (
         <CopyEditsDialog
