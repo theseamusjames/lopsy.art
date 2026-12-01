@@ -9,7 +9,10 @@
 //! a patch, `w = raw / n`. The fitted matrix `F` (balanced camera RGB → CIE
 //! XYZ relative to D50) is held to `F · (1, 1, 1) = D50`: whatever the
 //! camera calls neutral under that light is exactly neutral, so the grey
-//! axis cannot pick up a cast however the other patches pull. A patch's
+//! axis cannot pick up a cast however the other patches pull. (The chart's
+//! greys are themselves a little off neutral; `super::calibrate` measures
+//! the neutral again against their reference colours once a matrix is
+//! fitted, [`neutral_against`].) A patch's
 //! prediction is `s · F · w`, `s` the exposure (one number for the chart).
 //! `F` is what the DNG specification calls a forward matrix.
 //!
@@ -51,46 +54,74 @@ impl Default for Metric {
 /// The reference white of the Lab values: the ICC D50 white.
 pub const WHITE: [f64; 3] = colorimetry::PCS_D50;
 
-/// A matrix and the chart's exposure: patch XYZ (D50) = `scale · forward ·
-/// balanced camera RGB`, and `forward · (1, 1, 1) = D50`.
+/// A matrix, the chart's exposure and how the light falls across it: patch
+/// XYZ (D50) = `scale · light(position) · forward · balanced camera RGB`,
+/// `forward · (1, 1, 1) = D50`, and `light(p) = 1 + gradient · p`, a
+/// patch's position being its column and row across the chart and its
+/// squared distance from the frame's centre (`super::light_position`).
+/// `light` is the gain that undoes uneven light: above 1 where the chart
+/// was lit less (or the lens darkened it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ForwardFit {
     pub forward: Mat3,
     pub scale: f64,
+    /// How the light changes with a patch's [`FitPatch::position`]: all
+    /// 0 unless the fit was asked to find it.
+    pub gradient: [f64; 3],
 }
 
 impl ForwardFit {
-    pub fn predict_xyz(&self, w: [f64; 3]) -> [f64; 3] {
-        colorimetry::mat_vec(&self.forward, &w).map(|v| v * self.scale)
+    pub fn new(forward: Mat3, scale: f64) -> Self {
+        ForwardFit { forward, scale, gradient: [0.0; 3] }
     }
 
-    pub fn predict_lab(&self, w: [f64; 3]) -> [f64; 3] {
-        xyz_to_lab(self.predict_xyz(w), WHITE)
+    /// The gain that undoes the light's unevenness at a position.
+    pub fn light(&self, position: [f64; 3]) -> f64 {
+        1.0 + (0..3).map(|k| self.gradient[k] * position[k]).sum::<f64>()
     }
 
-    fn params(&self) -> [f64; 7] {
+    pub fn predict_xyz(&self, w: [f64; 3], position: [f64; 3]) -> [f64; 3] {
+        let k = self.scale * self.light(position);
+        colorimetry::mat_vec(&self.forward, &w).map(|v| v * k)
+    }
+
+    pub fn predict_lab(&self, w: [f64; 3], position: [f64; 3]) -> [f64; 3] {
+        xyz_to_lab(self.predict_xyz(w, position), WHITE)
+    }
+
+    /// `p1`, `p2` and `s` (see the module notes), and the gradient when
+    /// it is fitted.
+    fn params(&self, with_light: bool) -> Vec<f64> {
         let p = |r: usize, c: usize| self.forward[r][c] * self.scale;
-        [p(0, 0), p(1, 0), p(2, 0), p(0, 1), p(1, 1), p(2, 1), self.scale]
+        let mut t = vec![p(0, 0), p(1, 0), p(2, 0), p(0, 1), p(1, 1), p(2, 1), self.scale];
+        if with_light {
+            t.extend_from_slice(&self.gradient);
+        }
+        t
     }
 
-    fn from_params(t: &[f64; 7]) -> ForwardFit {
+    fn from_params(t: &[f64]) -> ForwardFit {
         let s = t[6];
         let mut forward = [[0.0; 3]; 3];
         for r in 0..3 {
             let (c1, c2) = (t[r], t[3 + r]);
             forward[r] = [c1 / s, c2 / s, WHITE[r] - (c1 + c2) / s];
         }
-        ForwardFit { forward, scale: s }
+        let gradient = if t.len() >= 10 { [t[7], t[8], t[9]] } else { [0.0; 3] };
+        ForwardFit { forward, scale: s, gradient }
     }
 }
 
 /// A patch for the fit: its white-balanced camera RGB, its reference
-/// L*a*b* (D50) and its weight (0 leaves it out).
+/// L*a*b* (D50), its weight (0 leaves it out) and where it is on the chart
+/// and in the frame (`super::light_position`; only the light's gradient
+/// reads it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FitPatch {
     pub balanced: [f64; 3],
     pub lab: [f64; 3],
     pub weight: f64,
+    pub position: [f64; 3],
 }
 
 /// The camera's neutral (green 1) from grey patches: per channel, the
@@ -103,6 +134,20 @@ pub fn neutral_from_greys(raw: &[[f64; 3]], reference_y: &[f64]) -> Option<[f64;
         for c in 0..3 {
             slope[c] += rgb[c] * y / yy;
         }
+    }
+    (slope.iter().all(|v| v.is_finite() && *v > 0.0)).then(|| slope.map(|v| v / slope[1]))
+}
+
+/// The camera's neutral (green 1) from grey patches whose balanced camera
+/// RGB under a fitted matrix is `expected` (the matrix's inverse applied to
+/// their reference XYZ): per channel, the least-squares slope through the
+/// origin of camera value against expected value. With `expected` all
+/// grey this is [`neutral_from_greys`].
+pub fn neutral_against(raw: &[[f64; 3]], expected: &[[f64; 3]]) -> Option<[f64; 3]> {
+    let mut slope = [0.0; 3];
+    for c in 0..3 {
+        let (num, den) = raw.iter().zip(expected).fold((0.0, 0.0), |(n, d), (r, e)| (n + r[c] * e[c], d + e[c] * e[c]));
+        slope[c] = num / den;
     }
     (slope.iter().all(|v| v.is_finite() && *v > 0.0)).then(|| slope.map(|v| v / slope[1]))
 }
@@ -134,7 +179,6 @@ pub fn fit_linear(patches: &[FitPatch]) -> Result<ForwardFit, String> {
         return Err(format!("{used} usable patches: a matrix needs at least 4"));
     }
     let t = solve(ata, atb).ok_or("the patches do not determine a matrix (their colours are too alike)")?;
-    let t: [f64; 7] = t.try_into().unwrap();
     if !(t[6] > 0.0) {
         return Err("the fitted exposure is not positive: are the patches in the right order?".into());
     }
@@ -146,7 +190,7 @@ pub fn fit_linear(patches: &[FitPatch]) -> Result<ForwardFit, String> {
 fn residuals(fit: &ForwardFit, patches: &[FitPatch], metric: Metric, out: &mut Vec<f64>) {
     out.clear();
     for p in patches.iter().filter(|p| p.weight > 0.0) {
-        let lab = fit.predict_lab(p.balanced);
+        let lab = fit.predict_lab(p.balanced, p.position);
         let k = p.weight.sqrt();
         let r = match metric {
             Metric::De2000 { kl } => de2000_terms(p.lab, lab, De2000Weights { kl, ..Default::default() }),
@@ -162,8 +206,13 @@ fn cost(r: &[f64]) -> f64 {
 
 /// Levenberg–Marquardt from `start` on the colour difference of every
 /// weighted patch, the neutral constraint kept (see the module notes).
-pub fn refine(start: ForwardFit, patches: &[FitPatch], metric: Metric) -> ForwardFit {
-    let mut t = start.params();
+/// With `fit_light` the light's gradient is fitted too: three more
+/// numbers (across the chart, down it, and with the square of the distance
+/// from the frame's centre, as a lens darkens toward its corners), for a
+/// chart lit unevenly, which would otherwise pull the matrix.
+pub fn refine(start: ForwardFit, patches: &[FitPatch], metric: Metric, fit_light: bool) -> ForwardFit {
+    let mut t = start.params(fit_light);
+    let k = t.len();
     let mut r = Vec::new();
     residuals(&ForwardFit::from_params(&t), patches, metric, &mut r);
     let mut c = cost(&r);
@@ -172,10 +221,10 @@ pub fn refine(start: ForwardFit, patches: &[FitPatch], metric: Metric) -> Forwar
     for _ in 0..200 {
         // Central-difference Jacobian.
         let m = r.len();
-        let mut jac = vec![[0.0; 7]; m];
-        for j in 0..7 {
+        let mut jac = vec![vec![0.0; k]; m];
+        for j in 0..k {
             let h = 1e-6 * t[j].abs().max(1e-3);
-            let (mut tp, mut tm) = (t, t);
+            let (mut tp, mut tm) = (t.clone(), t.clone());
             tp[j] += h;
             tm[j] -= h;
             residuals(&ForwardFit::from_params(&tp), patches, metric, &mut plus);
@@ -184,12 +233,12 @@ pub fn refine(start: ForwardFit, patches: &[FitPatch], metric: Metric) -> Forwar
                 jac[i][j] = (plus[i] - minus[i]) / (2.0 * h);
             }
         }
-        let mut jtj = vec![vec![0.0; 7]; 7];
-        let mut jtr = vec![0.0; 7];
+        let mut jtj = vec![vec![0.0; k]; k];
+        let mut jtr = vec![0.0; k];
         for (row, ri) in jac.iter().zip(&r) {
-            for a in 0..7 {
+            for a in 0..k {
                 jtr[a] -= row[a] * ri;
-                for b in 0..7 {
+                for b in 0..k {
                     jtj[a][b] += row[a] * row[b];
                 }
             }
@@ -204,8 +253,8 @@ pub fn refine(start: ForwardFit, patches: &[FitPatch], metric: Metric) -> Forwar
                 lambda *= 10.0;
                 continue;
             };
-            let mut next = t;
-            for a in 0..7 {
+            let mut next = t.clone();
+            for a in 0..k {
                 next[a] += step[a];
             }
             if !(next[6] > 0.0) {
@@ -233,9 +282,10 @@ pub fn refine(start: ForwardFit, patches: &[FitPatch], metric: Metric) -> Forwar
 }
 
 /// The exposure that minimises the summed squared colour difference of
-/// `forward` over the weighted patches: a golden-section search on log
-/// scale around the exposure that matches the patches' luminance.
-pub fn best_scale(forward: &Mat3, patches: &[FitPatch], metric: Metric) -> f64 {
+/// `forward` over the weighted patches, under the light `gradient`: a
+/// golden-section search on log scale around the exposure that matches the
+/// patches' luminance.
+pub fn best_scale(forward: &Mat3, gradient: [f64; 3], patches: &[FitPatch], metric: Metric) -> f64 {
     let (mut num, mut den) = (0.0, 0.0);
     for p in patches.iter().filter(|p| p.weight > 0.0) {
         let y = colorimetry::mat_vec(forward, &p.balanced)[1];
@@ -244,7 +294,7 @@ pub fn best_scale(forward: &Mat3, patches: &[FitPatch], metric: Metric) -> f64 {
     }
     let start = if den > 0.0 && num > 0.0 { num / den } else { 1.0 };
     let total = |log_s: f64| {
-        let fit = ForwardFit { forward: *forward, scale: log_s.exp() };
+        let fit = ForwardFit { forward: *forward, scale: log_s.exp(), gradient };
         let mut r = Vec::new();
         residuals(&fit, patches, metric, &mut r);
         cost(&r)
@@ -274,7 +324,7 @@ pub fn best_scale(forward: &Mat3, patches: &[FitPatch], metric: Metric) -> f64 {
 /// A patch's colour differences under a fit: (ΔE00, ΔE*ab), and the
 /// predicted L*a*b*.
 pub fn patch_error(fit: &ForwardFit, p: &FitPatch) -> (f64, f64, [f64; 3]) {
-    let lab = fit.predict_lab(p.balanced);
+    let lab = fit.predict_lab(p.balanced, p.position);
     (de2000(p.lab, lab), de76(p.lab, lab), lab)
 }
 
@@ -377,7 +427,7 @@ mod tests {
             .iter()
             .map(|lab| {
                 let xyz = lab_to_xyz(*lab, WHITE);
-                FitPatch { balanced: colorimetry::mat_vec(&inv, &xyz).map(|v| v / scale), lab: *lab, weight: 1.0 }
+                FitPatch { balanced: colorimetry::mat_vec(&inv, &xyz).map(|v| v / scale), lab: *lab, weight: 1.0, position: [0.0; 3] }
             })
             .collect()
     }
@@ -406,7 +456,7 @@ mod tests {
         let linear = fit_linear(&patches).unwrap();
         assert!(max_diff(&linear.forward, &f) < 1e-6, "{:?}", linear.forward);
         assert!((linear.scale - 0.8).abs() < 1e-6);
-        let fitted = refine(linear, &patches, Metric::default());
+        let fitted = refine(linear, &patches, Metric::default(), false);
         assert!(max_diff(&fitted.forward, &f) < 1e-6);
         for p in &patches {
             assert!(patch_error(&fitted, p).0 < 1e-6);
@@ -424,7 +474,7 @@ mod tests {
             p.balanced = std::array::from_fn(|c| p.balanced[c] * k[c]);
         }
         let linear = fit_linear(&patches).unwrap();
-        let fitted = refine(linear, &patches, Metric::default());
+        let fitted = refine(linear, &patches, Metric::default(), false);
         let total = |fit: &ForwardFit| patches.iter().map(|p| patch_error(fit, p).0.powi(2)).sum::<f64>();
         assert!(total(&fitted) < total(&linear), "{} ≥ {}", total(&fitted), total(&linear));
         // The constraint survives the refinement.
@@ -436,7 +486,7 @@ mod tests {
     fn the_best_exposure_of_a_fixed_matrix_is_found() {
         let f = truth();
         let patches = chart(&f, 1.7);
-        let s = best_scale(&f, &patches, Metric::default());
+        let s = best_scale(&f, [0.0; 3], &patches, Metric::default());
         assert!((s - 1.7).abs() < 1e-6, "{s}");
     }
 

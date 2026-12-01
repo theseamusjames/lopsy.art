@@ -92,6 +92,20 @@ impl Illuminant {
     }
 }
 
+/// Where patch `i` is, for the light's gradient in the fit: its column
+/// and row across the chart scaled to −1..1, and the squared distance of
+/// its centre from the frame's centre over the squared half-diagonal (0 at
+/// the centre, 1 in a corner). Without a frame, the chart alone.
+pub fn light_position(i: usize, geometry: Option<(&sample::ChartGeometry, (u32, u32))>) -> [f64; 3] {
+    let [u, v] = reference::chart_position(i);
+    let r2 = geometry.map_or(0.0, |(g, (w, h))| {
+        let c = g.patch_centre(i);
+        let (hw, hh) = (f64::from(w) / 2.0, f64::from(h) / 2.0);
+        ((c[0] - hw).powi(2) + (c[1] - hh).powi(2)) / (hw * hw + hh * hh)
+    });
+    [u, v, r2]
+}
+
 /// The CIE daylight locus (CIE 15): the chromaticity of a CIE daylight of
 /// correlated colour temperature `kelvin` (4000 K to 25000 K).
 pub fn daylight_xy(kelvin: f64) -> (f64, f64) {
@@ -106,13 +120,18 @@ pub fn daylight_xy(kelvin: f64) -> (f64, f64) {
 
 /// What the fit is given: each patch's camera RGB (unbalanced; `None` for
 /// a patch that could not be measured), the reference L*a*b* (D50), which
-/// patches set the white balance, and each patch's weight (0 leaves it out).
+/// patches set the white balance, each patch's weight (0 leaves it out)
+/// and its place on the chart and in the frame ([`light_position`]).
 #[derive(Clone, Debug)]
 pub struct CalibrationInput<'a> {
     pub camera_rgb: Vec<Option<[f64; 3]>>,
     pub reference: &'a [[f64; 3]],
     pub neutral_patches: &'a [usize],
     pub weights: Vec<f64>,
+    pub positions: Vec<[f64; 3]>,
+    /// Fit the light's gradient across the chart along with the matrix
+    /// (`fit::refine`).
+    pub fit_light: bool,
     /// The body's current matrix (balanced camera RGB → linear sRGB, rows
     /// summing to one), to compare with.
     pub current_cam_to_srgb: Option<[f32; 9]>,
@@ -133,6 +152,8 @@ pub struct PatchError {
 pub struct PatchResult {
     /// Whether the fit used it.
     pub used: bool,
+    /// Its place on the chart and in the frame ([`light_position`]).
+    pub position: [f64; 3],
     pub reference: [f64; 3],
     /// White-balanced camera RGB.
     pub balanced: Option<[f64; 3]>,
@@ -221,8 +242,8 @@ impl Calibration {
 /// White balance from the grey patches, then the fit (see `fit`).
 pub fn calibrate(input: &CalibrationInput) -> Result<Calibration, String> {
     let n = input.reference.len();
-    if input.camera_rgb.len() != n || input.weights.len() != n {
-        return Err("every patch needs a camera value and a weight".into());
+    if input.camera_rgb.len() != n || input.weights.len() != n || input.positions.len() != n {
+        return Err("every patch needs a camera value, a weight and a position".into());
     }
     let white = fit::WHITE;
     let greys: Vec<(usize, [f64; 3])> = input
@@ -236,19 +257,42 @@ pub fn calibrate(input: &CalibrationInput) -> Result<Calibration, String> {
     }
     let raw: Vec<[f64; 3]> = greys.iter().map(|g| g.1).collect();
     let ys: Vec<f64> = greys.iter().map(|g| delta_e::lab_to_xyz(input.reference[g.0], white)[1]).collect();
-    let neutral = fit::neutral_from_greys(&raw, &ys).ok_or("the grey patches give no light in some channel")?;
+    let mut neutral = fit::neutral_from_greys(&raw, &ys).ok_or("the grey patches give no light in some channel")?;
 
-    let patches: Vec<FitPatch> = (0..n)
-        .map(|i| match input.camera_rgb[i] {
-            Some(rgb) => FitPatch { balanced: std::array::from_fn(|c| rgb[c] / neutral[c]), lab: input.reference[i], weight: input.weights[i].max(0.0) },
-            None => FitPatch { balanced: [0.0; 3], lab: input.reference[i], weight: 0.0 },
-        })
-        .collect();
-    let linear = fit::fit_linear(&patches)?;
-    let fitted = fit::refine(linear, &patches, input.metric);
+    // The greys are not quite neutral (the 2014 chart's neutral 8 is a* −0.57,
+    // b* 0.44): once a matrix is fitted, the camera RGB each grey's own
+    // reference colour should give is known, and the neutral is measured
+    // again against that instead of against grey. Two rounds settle it to
+    // well under 0.01 %.
+    let balanced = |neutral: [f64; 3]| -> Vec<FitPatch> {
+        (0..n)
+            .map(|i| match input.camera_rgb[i] {
+                Some(rgb) => FitPatch { balanced: std::array::from_fn(|c| rgb[c] / neutral[c]), lab: input.reference[i], weight: input.weights[i].max(0.0), position: input.positions[i] },
+                None => FitPatch { balanced: [0.0; 3], lab: input.reference[i], weight: 0.0, position: input.positions[i] },
+            })
+            .collect()
+    };
+    let mut patches = balanced(neutral);
+    let mut linear = fit::fit_linear(&patches)?;
+    let mut fitted = fit::refine(linear, &patches, input.metric, input.fit_light);
+    for _ in 0..2 {
+        let inv = crate::colorimetry::mat_inverse(&fitted.forward);
+        let expected: Vec<[f64; 3]> = greys
+            .iter()
+            .map(|g| {
+                let light = fitted.light(input.positions[g.0]);
+                crate::colorimetry::mat_vec(&inv, &delta_e::lab_to_xyz(input.reference[g.0], white)).map(|v| v * light)
+            })
+            .collect();
+        let Some(next) = fit::neutral_against(&raw, &expected) else { break };
+        neutral = next;
+        patches = balanced(neutral);
+        linear = fit::fit_linear(&patches)?;
+        fitted = fit::refine(linear, &patches, input.metric, input.fit_light);
+    }
     let current = input.current_cam_to_srgb.map(|m| {
         let forward = fit::forward_from_cam_to_srgb(&m);
-        ForwardFit { forward, scale: fit::best_scale(&forward, &patches, input.metric) }
+        ForwardFit { forward, scale: fit::best_scale(&forward, fitted.gradient, &patches, input.metric), gradient: fitted.gradient }
     });
     let error = |f: &ForwardFit, p: &FitPatch| {
         let (de2000, de76, lab) = fit::patch_error(f, p);
@@ -260,6 +304,7 @@ pub fn calibrate(input: &CalibrationInput) -> Result<Calibration, String> {
             let measured = input.camera_rgb[i].is_some();
             PatchResult {
                 used: p.weight > 0.0,
+                position: p.position,
                 reference: p.lab,
                 balanced: measured.then_some(p.balanced),
                 linear: measured.then(|| error(&linear, p)),

@@ -72,6 +72,19 @@ pub fn text_report(cal: &Calibration, ctx: &ReportContext) -> String {
     let _ = writeln!(o, "Assumed light: {} (only the ColorMatrix depends on it)", ctx.light.name());
     let n = cal.neutral;
     let _ = writeln!(o, "Camera neutral (the light in camera RGB, green 1): [{}]", list(&n));
+    let g = cal.fitted.gradient;
+    if g != [0.0; 3] {
+        // `light` is the gain that undid the unevenness; the light itself
+        // went the other way.
+        let change = |from: f64, to: f64| ((1.0 + from) / (1.0 + to) - 1.0) * 100.0;
+        let _ = writeln!(
+            o,
+            "Light on the chart (fitted): {:+.1}% from its left to its right, {:+.1}% from its top to its bottom, {:+.1}% from the frame's centre to a corner",
+            change(-g[0], g[0]),
+            change(-g[1], g[1]),
+            change(0.0, g[2])
+        );
+    }
     for note in &ctx.notes {
         let _ = writeln!(o, "Note: {note}");
     }
@@ -136,7 +149,7 @@ pub fn text_report(cal: &Calibration, ctx: &ReportContext) -> String {
         .filter_map(|&i| {
             let p = cal.patches.get(i)?;
             let b = p.balanced?;
-            let y = cal.fitted.predict_xyz(b)[1];
+            let y = cal.fitted.predict_xyz(b, p.position)[1];
             let r = lab_to_xyz(p.reference, WHITE)[1];
             Some(format!("{} {:+.1}%", PATCH_NAMES[i], (y / r - 1.0) * 100.0))
         })
@@ -209,6 +222,7 @@ pub fn json_report(cal: &Calibration, ctx: &ReportContext) -> serde_json::Value 
         "light": { "name": ctx.light.name(), "exifCode": ctx.light.exif_code(), "xy": [ctx.light.xy().0, ctx.light.xy().1] },
         "neutral": cal.neutral,
         "exposure": cal.fitted.scale,
+        "lightGradient": cal.fitted.gradient,
         "camToSrgb": rows_summing_to_one(&cal.cam_to_srgb()),
         "cameraColourEntry": camera_colour_entry(ctx.camera_model, &cal.cam_to_srgb()),
         "forwardMatrix": flat(&cal.fitted.forward),

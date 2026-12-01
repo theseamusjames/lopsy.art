@@ -54,6 +54,15 @@ pub const ROWS: usize = 4;
 /// neutral and the first patch to clip. Black is left out: flare lifts it.
 pub const NEUTRAL_PATCHES: [usize; 4] = [19, 20, 21, 22];
 
+/// Where patch `i` is on the chart, its column and row scaled to −1..1
+/// (left to right, top to bottom as printed): what the light's gradient
+/// in the fit is measured along.
+pub fn chart_position(i: usize) -> [f64; 2] {
+    let half_c = (COLUMNS - 1) as f64 / 2.0;
+    let half_r = (ROWS - 1) as f64 / 2.0;
+    [((i % COLUMNS) as f64 - half_c) / half_c, ((i / COLUMNS) as f64 - half_r) / half_r]
+}
+
 /// The whole grey row, white to black, by index.
 pub const GREY_ROW: [usize; 6] = [18, 19, 20, 21, 22, 23];
 

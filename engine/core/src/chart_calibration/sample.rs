@@ -139,7 +139,7 @@ pub struct PatchPixels {
 /// A patch's robust measure.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PatchStats {
-    /// The trimmed mean of each channel.
+    /// The trimmed mean of each channel (not a number when `count` is 0).
     pub mean: [f64; 3],
     /// The standard deviation of each channel's kept samples, over its mean.
     pub relative_spread: [f64; 3],
@@ -174,11 +174,20 @@ impl PatchPixels {
     }
 
     /// The robust measure, dropping each channel's highest and lowest
-    /// `trim` (0..0.5) of samples; `None` with no samples.
+    /// `trim` (0..0.5) of samples; `None` when the square held no pixel.
+    /// When every pixel was left out (all clipped, say) the counts are kept
+    /// and the mean is not a number.
     pub fn stats(&self, trim: f64) -> Option<PatchStats> {
         let n = self.values[0].len();
         if n == 0 {
-            return None;
+            return (self.clipped + self.not_numbers > 0).then_some(PatchStats {
+                mean: [f64::NAN; 3],
+                relative_spread: [f64::NAN; 3],
+                count: 0,
+                clipped: self.clipped,
+                not_numbers: self.not_numbers,
+                unevenness: 0.0,
+            });
         }
         let drop = ((n as f64) * trim.clamp(0.0, 0.49)).floor() as usize;
         let mut mean = [0.0; 3];

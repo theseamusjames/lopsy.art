@@ -1,0 +1,392 @@
+//! `lopsy-calibrate`: a camera matrix from a RAW photograph of a
+//! ColorChecker Classic (`lopsy_core::chart_calibration`, and
+//! `docs/camera-calibration.md` for how to use it).
+//!
+//! ```text
+//! cargo run -p lopsy-core --release --bin lopsy-calibrate -- <RAW file> --preview chart.png
+//! cargo run -p lopsy-core --release --bin lopsy-calibrate -- <RAW file> \
+//!     --corners "x,y x,y x,y x,y" [--preview check.png] [--json out.json]
+//! ```
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use lopsy_core::chart_calibration::fit::Metric;
+use lopsy_core::chart_calibration::measure::{measure_raw, SampleOptions};
+use lopsy_core::chart_calibration::reference::{chart_by_id, ChartReference, COLORCHECKER_2014, NEUTRAL_PATCHES, PATCH_NAMES};
+use lopsy_core::chart_calibration::report::{json_report, text_report, ReportContext};
+use lopsy_core::chart_calibration::sample::ChartGeometry;
+use lopsy_core::chart_calibration::{calibrate, light_position, CalibrationInput, Illuminant};
+use lopsy_core::raw::{self, MatrixModel, PreparedRaw, RawFormatId};
+
+const HELP: &str = "\
+lopsy-calibrate: a camera matrix from a RAW photograph of a ColorChecker Classic
+
+USAGE
+  lopsy-calibrate <RAW file> --preview <out.png>
+      Write the picture (binned, about 1600 pixels across) to find the chart in.
+  lopsy-calibrate <RAW file> --corners \"x,y x,y x,y x,y\" [options]
+      Measure the chart and fit the matrix.
+
+THE CHART
+  --corners \"x,y x,y x,y x,y\"   The centres of the four corner patches, in the
+                               picture's pixels as it is shown (orientation applied),
+                               in this order: dark skin (top left as printed),
+                               bluish green (top right), black (bottom right),
+                               white (bottom left).
+  --corners-frac \"…\"           The same as fractions of the picture's width and
+                               height (0..1), so they can be read off any preview.
+  --chart classic-2014|classic-2005
+                               The chart's edition (default classic-2014: made after
+                               November 2014).
+
+OPTIONS
+  --illuminant d50|d55|d65|d75|<K>k
+                               The light the chart was lit by, for the ColorMatrix
+                               only (default d55, daylight-balanced studio light).
+  --metric de2000|de76         What the fit minimises (default de2000).
+  --kl <n>                     CIEDE2000's lightness weight in the fit (default 1;
+                               2 halves the pull of uneven light on the chart).
+  --sample <f>                 The sampling square's side as a fraction of the
+                               patch pitch (default 0.5).
+  --trim <f>                   Fraction of each channel's samples dropped at each
+                               end (default 0.1).
+  --exclude <n,n,…>            Leave patches out of the fit (1..24).
+  --fit-light                  Fit how the light falls across the chart with the matrix
+                               (three more numbers: across it, down it, and toward the
+                               frame's corners), for a chart lit unevenly.
+  --model <name>               The key for camera_colour (default: the file's Model).
+  --preview <out.png>          Write the picture with the sampling squares drawn on it
+                               (green: used, red: left out, yellow outline: dark skin).
+  --json <out.json>            Write the whole report as JSON too.
+  -h, --help                   This text.
+";
+
+struct Args {
+    file: PathBuf,
+    corners: Option<[[f64; 2]; 4]>,
+    corners_are_fractions: bool,
+    chart: &'static ChartReference,
+    light: Illuminant,
+    metric: Metric,
+    sample: f64,
+    trim: f64,
+    exclude: Vec<usize>,
+    fit_light: bool,
+    model: Option<String>,
+    preview: Option<PathBuf>,
+    json: Option<PathBuf>,
+}
+
+fn parse_corners(text: &str) -> Result<[[f64; 2]; 4], String> {
+    let points: Vec<[f64; 2]> = text
+        .split(|c: char| c.is_whitespace() || c == ';')
+        .filter(|s| !s.is_empty())
+        .map(|p| {
+            let v: Vec<f64> = p.split(',').map(|n| n.trim().parse::<f64>()).collect::<Result<_, _>>().map_err(|_| format!("`{p}` is not a point: write x,y"))?;
+            match v[..] {
+                [x, y] => Ok([x, y]),
+                _ => Err(format!("`{p}` is not a point: write x,y")),
+            }
+        })
+        .collect::<Result<_, _>>()?;
+    points.try_into().map_err(|p: Vec<[f64; 2]>| format!("give four corners, not {}", p.len()))
+}
+
+fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Args>, String> {
+    let mut a = Args {
+        file: PathBuf::new(),
+        corners: None,
+        corners_are_fractions: false,
+        chart: &COLORCHECKER_2014,
+        light: Illuminant::Standard(20),
+        metric: Metric::default(),
+        sample: 0.5,
+        trim: 0.1,
+        exclude: Vec::new(),
+        fit_light: false,
+        model: None,
+        preview: None,
+        json: None,
+    };
+    let mut file = None;
+    let mut metric = "de2000".to_string();
+    let mut kl = 1.0;
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
+        let mut value = |name: &str| it.next().ok_or(format!("`{name}` needs a value after it"));
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(None),
+            "--corners" => a.corners = Some(parse_corners(&value("--corners")?)?),
+            "--corners-frac" => {
+                a.corners = Some(parse_corners(&value("--corners-frac")?)?);
+                a.corners_are_fractions = true;
+            }
+            "--chart" => {
+                let id = value("--chart")?;
+                a.chart = chart_by_id(&id).ok_or(format!("no chart `{id}`: say classic-2014 or classic-2005"))?;
+            }
+            "--illuminant" => a.light = Illuminant::parse(&value("--illuminant")?)?,
+            "--metric" => metric = value("--metric")?,
+            "--kl" => kl = value("--kl")?.parse().map_err(|_| "`--kl` takes a number")?,
+            "--sample" => a.sample = value("--sample")?.parse().map_err(|_| "`--sample` takes a number")?,
+            "--trim" => a.trim = value("--trim")?.parse().map_err(|_| "`--trim` takes a number")?,
+            "--exclude" => {
+                for n in value("--exclude")?.split(',').filter(|s| !s.is_empty()) {
+                    let i: usize = n.trim().parse().map_err(|_| format!("`{n}` is not a patch number"))?;
+                    if !(1..=24).contains(&i) {
+                        return Err(format!("patch {i} is not on the chart (1..24)"));
+                    }
+                    a.exclude.push(i - 1);
+                }
+            }
+            "--model" => a.model = Some(value("--model")?),
+            "--fit-light" => a.fit_light = true,
+            "--preview" => a.preview = Some(PathBuf::from(value("--preview")?)),
+            "--json" => a.json = Some(PathBuf::from(value("--json")?)),
+            flag if flag.starts_with("--") => return Err(format!("unknown option `{flag}`")),
+            path => {
+                if file.replace(PathBuf::from(path)).is_some() {
+                    return Err("give one RAW file".into());
+                }
+            }
+        }
+    }
+    a.file = file.ok_or("no RAW file given (see --help)")?;
+    a.metric = match metric.as_str() {
+        "de2000" => Metric::De2000 { kl },
+        "de76" => Metric::De76,
+        other => return Err(format!("no metric `{other}`: say de2000 or de76")),
+    };
+    if !(a.sample > 0.0 && a.sample < 0.9) {
+        return Err("`--sample` is a fraction of the pitch between 0 and 0.9".into());
+    }
+    if !(0.0..0.45).contains(&a.trim) {
+        return Err("`--trim` is a fraction between 0 and 0.45".into());
+    }
+    Ok(Some(a))
+}
+
+/// The key the decoders look a body up by in `camera_colour`: IFD0's
+/// `Model`. A Sony description says "SONY ILCE-…", whose table takes the
+/// model alone; the others already are the Model.
+fn table_key(format: RawFormatId, camera_model: &str) -> String {
+    match format {
+        RawFormatId::Arw => camera_model.strip_prefix("SONY ").unwrap_or(camera_model).to_string(),
+        _ => camera_model.to_string(),
+    }
+}
+
+fn is_identity(m: &[f32; 9]) -> bool {
+    m.iter().enumerate().all(|(i, v)| (v - if i % 4 == 0 { 1.0 } else { 0.0 }).abs() < 1e-6)
+}
+
+/// The binned picture in the develop chain's opening matrix, sRGB-encoded,
+/// with the sampling squares drawn on it.
+fn write_preview(path: &Path, prepared: &PreparedRaw, squares: &[([[f64; 2]; 4], [u8; 3])]) -> Result<(), String> {
+    let (bw, bh, rgba) = prepared.binned_linear(1600)?;
+    let d = &prepared.description;
+    let m = d.develop_defaults.cam_to_rgb;
+    let mut rgb: Vec<f32> = rgba
+        .chunks_exact(4)
+        .flat_map(|p| [0, 1, 2].map(|r| (m[r * 3] * p[0] + m[r * 3 + 1] * p[1] + m[r * 3 + 2] * p[2]).max(0.0)))
+        .collect();
+    // Expose for the 99th percentile of green at 0.9.
+    let mut g: Vec<f32> = rgb.iter().skip(1).step_by(3).copied().filter(|v| v.is_finite()).collect();
+    g.sort_unstable_by(f32::total_cmp);
+    let p99 = g.get(g.len() * 99 / 100).copied().unwrap_or(1.0).max(1e-6);
+    let gain = 0.9 / p99;
+    let encode = |v: f32| (lopsy_core::working_space::srgb_encode((v * gain).clamp(0.0, 1.0)) * 255.0 + 0.5) as u8;
+    let mut px: Vec<u8> = rgb.iter_mut().map(|v| encode(*v)).collect();
+    let scale = f64::from(bw) / f64::from(d.width);
+    let mut plot = |x: f64, y: f64, c: [u8; 3]| {
+        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let (xi, yi) = (x.floor() as i64 + dx, y.floor() as i64 + dy);
+            if xi >= 0 && yi >= 0 && (xi as u32) < bw && (yi as u32) < bh {
+                let o = (yi as usize * bw as usize + xi as usize) * 3;
+                px[o..o + 3].copy_from_slice(&c);
+            }
+        }
+    };
+    for (corners, colour) in squares {
+        for k in 0..4 {
+            let (a, b) = (corners[k], corners[(k + 1) % 4]);
+            let (ax, ay, bx, by) = (a[0] * scale, a[1] * scale, b[0] * scale, b[1] * scale);
+            let steps = ((bx - ax).hypot(by - ay).ceil() as usize).max(1);
+            for s in 0..=steps {
+                let t = s as f64 / steps as f64;
+                plot(ax + (bx - ax) * t, ay + (by - ay) * t, *colour);
+            }
+        }
+    }
+    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), bw, bh);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().and_then(|mut w| w.write_image_data(&px)).map_err(|e| format!("{}: {e}", path.display()))?;
+    eprintln!("Wrote {} ({bw}×{bh}: one preview pixel is {:.2} picture pixels)", path.display(), 1.0 / scale);
+    Ok(())
+}
+
+fn run(a: Args) -> Result<(), String> {
+    let data = std::fs::read(&a.file).map_err(|e| format!("{}: {e}", a.file.display()))?;
+    let prepared = raw::prepare(&data)?;
+    let d = &prepared.description;
+    eprintln!("{} ({}): {}×{} after orientation", d.camera_model, prepared.format.as_str(), d.width, d.height);
+
+    let Some(mut corners) = a.corners else {
+        let Some(path) = &a.preview else {
+            return Err("say where the chart is with --corners (or write a preview to find it with --preview)".into());
+        };
+        write_preview(path, &prepared, &[])?;
+        eprintln!("Find the centres of the dark skin, bluish green, black and white patches, then run again with --corners or --corners-frac.");
+        return Ok(());
+    };
+    if a.corners_are_fractions {
+        for c in corners.iter_mut() {
+            c[0] *= f64::from(d.width);
+            c[1] *= f64::from(d.height);
+        }
+    }
+    let geometry = ChartGeometry::from_corner_centres(corners)?;
+    let options = SampleOptions { half: a.sample / 2.0, trim: a.trim };
+    let measurement = measure_raw(&prepared, &geometry, options)?;
+
+    let mut notes = Vec::new();
+    notes.push(format!("patches {:.0} pixels apart; each sampled over a square {:.0}% of that across", geometry.pitch(), a.sample * 100.0));
+    if !measurement.clip_levels_known {
+        notes.push("the file gives no clip levels, so the camera RGB is as balanced as shot: the ColorMatrix is not the camera's own".into());
+    }
+    let mut weights = vec![1.0; 24];
+    let mut camera_rgb = Vec::with_capacity(24);
+    for i in 0..24 {
+        let stats = measurement.patches[i];
+        let name = PATCH_NAMES[i];
+        match stats {
+            None => {
+                notes.push(format!("patch {} ({name}) has no usable pixels: left out", i + 1));
+                weights[i] = 0.0;
+            }
+            Some(s) => {
+                let clipped_share = s.clipped as f64 / (s.count + s.clipped) as f64;
+                if clipped_share > 0.01 {
+                    notes.push(format!("patch {} ({name}) is {:.0}% clipped: left out", i + 1, clipped_share * 100.0));
+                    weights[i] = 0.0;
+                } else if s.count < 20 {
+                    notes.push(format!("patch {} ({name}) has only {} pixels: left out", i + 1, s.count));
+                    weights[i] = 0.0;
+                }
+                if s.unevenness > 0.03 {
+                    notes.push(format!("patch {} ({name}) is uneven ({:.1}% between quadrants): check its square in the preview", i + 1, s.unevenness * 100.0));
+                }
+            }
+        }
+        camera_rgb.push(measurement.camera_rgb(i));
+    }
+    for &i in &a.exclude {
+        weights[i] = 0.0;
+        notes.push(format!("patch {} ({}) left out as asked", i + 1, PATCH_NAMES[i]));
+    }
+
+    let current = d.develop_defaults.cam_to_rgb;
+    let mut current_label = match (d.white_balance.matrix, is_identity(&current)) {
+        (_, true) => "white balance only: the decoder has no matrix for this body".to_string(),
+        (MatrixModel::PerWhite, _) => "the file's own calibration (DNG method) at its as-shot white".to_string(),
+        (MatrixModel::Fixed, _) => format!("the decoder's fixed matrix for {}", d.camera_model),
+    };
+    if let Some(note) = &d.color_note {
+        current_label.push_str(&format!("; the decoder says: {note}"));
+    }
+
+    let input = CalibrationInput {
+        camera_rgb,
+        reference: &a.chart.lab,
+        neutral_patches: &NEUTRAL_PATCHES,
+        weights,
+        positions: (0..24).map(|i| light_position(i, Some((&geometry, (d.width, d.height))))).collect(),
+        fit_light: a.fit_light,
+        current_cam_to_srgb: Some(current),
+        metric: a.metric,
+    };
+    let cal = calibrate(&input)?;
+
+    let model = a.model.clone().unwrap_or_else(|| table_key(prepared.format, &d.camera_model));
+    let file = a.file.display().to_string();
+    let ctx = ReportContext { file: &file, camera_model: &model, chart: a.chart, light: a.light, current_label: Some(current_label), stats: Some(&measurement.patches), notes };
+    print!("{}", text_report(&cal, &ctx));
+    if let Some(path) = &a.json {
+        let text = serde_json::to_string_pretty(&json_report(&cal, &ctx)).map_err(|e| e.to_string())?;
+        std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        eprintln!("Wrote {}", path.display());
+    }
+    if let Some(path) = &a.preview {
+        let squares: Vec<([[f64; 2]; 4], [u8; 3])> = (0..24)
+            .map(|i| {
+                let colour = if i == 0 { [255, 230, 0] } else if cal.patches[i].used { [0, 230, 0] } else { [255, 40, 40] };
+                (geometry.sampling_square(i, options.half), colour)
+            })
+            .collect();
+        write_preview(path, &prepared, &squares)?;
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match parse(std::env::args().skip(1)) {
+        Ok(None) => {
+            print!("{HELP}");
+            ExitCode::SUCCESS
+        }
+        Ok(Some(args)) => match run(args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("lopsy-calibrate: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        Err(e) => {
+            eprintln!("lopsy-calibrate: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(s: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut quoted = None::<String>;
+        for w in s.split(' ') {
+            match &mut quoted {
+                Some(q) => {
+                    q.push(' ');
+                    q.push_str(w.trim_end_matches('"'));
+                    if w.ends_with('"') {
+                        out.push(quoted.take().unwrap());
+                    }
+                }
+                None if w.starts_with('"') && !(w.len() > 1 && w.ends_with('"')) => quoted = Some(w.trim_start_matches('"').to_string()),
+                None => out.push(w.trim_matches('"').to_string()),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn arguments_parse() {
+        let a = parse(words("shot.RAF --corners \"10,20 110,20 110,80 10,80\" --illuminant 5600k --kl 2 --exclude 19,24")).unwrap().unwrap();
+        assert_eq!(a.file, PathBuf::from("shot.RAF"));
+        assert_eq!(a.corners, Some([[10.0, 20.0], [110.0, 20.0], [110.0, 80.0], [10.0, 80.0]]));
+        assert_eq!(a.light, Illuminant::Daylight(5600.0));
+        assert_eq!(a.metric, Metric::De2000 { kl: 2.0 });
+        assert_eq!(a.exclude, vec![18, 23]);
+        assert!(parse(words("--help")).unwrap().is_none());
+        assert!(parse(words("a.RAF --corners \"1,2 3,4\"")).is_err());
+        assert!(parse(words("a.RAF --exclude 25")).is_err());
+        assert!(parse(words("a.RAF b.RAF")).is_err());
+        assert_eq!(table_key(RawFormatId::Arw, "SONY ILCE-6000"), "ILCE-6000");
+        assert_eq!(table_key(RawFormatId::Nef, "NIKON D850"), "NIKON D850");
+    }
+}

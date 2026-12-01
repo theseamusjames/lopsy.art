@@ -34,7 +34,8 @@ impl Default for SampleOptions {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RawMeasurement {
     /// In the renders' units (as-shot white balance); `None` for a patch
-    /// whose square holds no usable sample.
+    /// whose square holds no pixel (see `PatchStats::count` for one whose
+    /// pixels were all left out).
     pub patches: Vec<Option<PatchStats>>,
     /// The renders' clip levels, which divide them back to the camera's
     /// own RGB; `[1, 1, 1]` when the file gives none (then the "camera RGB"
@@ -50,7 +51,7 @@ impl RawMeasurement {
     /// A patch's mean in the camera's own RGB (unbalanced, over the white
     /// level).
     pub fn camera_rgb(&self, i: usize) -> Option<[f64; 3]> {
-        self.patches[i].map(|s| std::array::from_fn(|c| s.mean[c] / self.clip_levels[c]))
+        self.patches[i].filter(|s| s.count > 0).map(|s| std::array::from_fn(|c| s.mean[c] / self.clip_levels[c]))
     }
 }
 
@@ -80,21 +81,7 @@ pub fn measure_raw(prepared: &PreparedRaw, geometry: &ChartGeometry, options: Sa
             .get(band.src_y0 as usize * row..band.src_y1 as usize * row)
             .ok_or("the band reaches past the prepared plane")?;
         let out = raw::render_linear_band(prepared.format, src, &prepared.params_json, band)?;
-        for j in 0..out.height {
-            let py = out.y + j;
-            if py < y || py >= y + h {
-                continue;
-            }
-            for i in 0..out.width {
-                let px = out.x + i;
-                if px < x || px >= x + w {
-                    continue;
-                }
-                let Some((patch, offset)) = geometry.patch_at(f64::from(px) + 0.5, f64::from(py) + 0.5, options.half) else { continue };
-                let o = ((j * out.width + i) * 4) as usize;
-                pixels[patch].add([out.pixels[o], out.pixels[o + 1], out.pixels[o + 2]], offset, clip);
-            }
-        }
+        gather(&mut pixels, geometry, options.half, (out.x, out.y, out.width, out.height), &out.pixels, (x, y, w, h), clip);
     }
     Ok(RawMeasurement {
         patches: pixels.iter().map(|p| p.stats(options.trim)).collect(),
@@ -102,4 +89,38 @@ pub fn measure_raw(prepared: &PreparedRaw, geometry: &ChartGeometry, options: Sa
         clip_levels_known: clip.is_some(),
         frame: (width, height),
     })
+}
+
+/// The patches of the chart at `geometry` measured in an RGBA f32 picture
+/// already in memory (`width`×`height`), in its own units; `clip` is each
+/// channel's clip level when known. For pictures that are not RAW files,
+/// and for tests.
+pub fn measure_rgba(rgba: &[f32], width: u32, height: u32, geometry: &ChartGeometry, options: SampleOptions, clip: Option<[f32; 3]>) -> Vec<Option<PatchStats>> {
+    let mut pixels: Vec<PatchPixels> = vec![PatchPixels::default(); 24];
+    if let Some(bounds) = geometry.sampling_bounds(options.half, width, height) {
+        gather(&mut pixels, geometry, options.half, (0, 0, width, height), rgba, bounds, clip);
+    }
+    pixels.iter().map(|p| p.stats(options.trim)).collect()
+}
+
+/// Add the samples of an RGBA f32 rectangle (`at`: x, y, width, height in
+/// the picture) that lie inside `bounds` and a patch's sampling square.
+fn gather(pixels: &mut [PatchPixels], geometry: &ChartGeometry, half: f64, at: (u32, u32, u32, u32), rgba: &[f32], bounds: (u32, u32, u32, u32), clip: Option<[f32; 3]>) {
+    let (ax, ay, aw, ah) = at;
+    let (x, y, w, h) = bounds;
+    for j in 0..ah {
+        let py = ay + j;
+        if py < y || py >= y + h {
+            continue;
+        }
+        for i in 0..aw {
+            let px = ax + i;
+            if px < x || px >= x + w {
+                continue;
+            }
+            let Some((patch, offset)) = geometry.patch_at(f64::from(px) + 0.5, f64::from(py) + 0.5, half) else { continue };
+            let o = ((j * aw + i) * 4) as usize;
+            pixels[patch].add([rgba[o], rgba[o + 1], rgba[o + 2]], offset, clip);
+        }
+    }
 }
