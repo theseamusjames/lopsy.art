@@ -1,6 +1,10 @@
 /**
  * The preview a file carries: RAF's embedded JPEG, a DNG's, ARW's, CR2's
  * or NEF's largest JPEG preview, or the file itself for JPEG, PNG and WebP.
+ * For AVIF, HEIC/HEIF and JPEG XL it is the file itself, decoded by the
+ * browser where it can (every browser decodes AVIF; HEIC and JPEG XL only
+ * some), with the JPEG a HEIF file holds, if any, as the fallback: a
+ * thumbnail item coded as JPEG, or the EXIF's thumbnail.
  *
  * `EmbeddedPreview.orientation` is relative to a browser decode, which
  * applies the preview's own EXIF orientation (`<img>` and
@@ -12,7 +16,10 @@
 
 import type { ImageFormat } from '../library/types';
 import { readRafHeader, scanJpeg, scanPng, scanWebp } from './containers';
+import { MIME_TYPES } from './detect-format';
 import { readExifAt, swapsAxes } from './exif';
+import { readHeif } from './heif';
+import { readJxl } from './jxl';
 import { normalizeOrientation, remainingOrientation } from './orientation';
 import { findTiffPreview, jpegSliceIsDecodable, withinFile, type Slice } from './tiff-preview';
 import type { EmbeddedPreview } from './types';
@@ -32,6 +39,25 @@ function jpegPreview(bytes: Uint8Array, slice: Slice, wanted: number, blob: Blob
     height: swap ? info.width : info.height,
     orientation: remainingOrientation(wanted, own),
   };
+}
+
+/** A preview the browser decodes with `own` orientation applied, of stored size `width` x `height`. */
+function decodedPreview(blob: Blob, width: number | null, height: number | null, own: number, wanted: number): EmbeddedPreview {
+  const swap = swapsAxes(own);
+  return { blob, width: swap ? height : width, height: swap ? width : height, orientation: remainingOrientation(wanted, own) };
+}
+
+/**
+ * A JPEG a HEIF file holds (heif.ts `jpeg`), else its EXIF's thumbnail
+ * (IFD1). Both are taken to be stored as the primary picture is, before
+ * its rotation, so the photo's whole orientation is left to apply.
+ */
+function heifJpeg(jpeg: Uint8Array | null, exif: Uint8Array | null, wanted: number): EmbeddedPreview | null {
+  if (jpeg && jpegSliceIsDecodable(jpeg, { start: 0, end: jpeg.length })) {
+    return jpegPreview(jpeg, { start: 0, end: jpeg.length }, wanted, new Blob([jpeg.slice()], { type: 'image/jpeg' }));
+  }
+  const thumb = exif ? findTiffPreview(exif) : null;
+  return exif && thumb ? jpegPreview(exif, thumb, wanted, sliceBlob(exif, thumb, 'image/jpeg')) : null;
 }
 
 /**
@@ -75,6 +101,19 @@ export function extractPreview(
     case 'nef': {
       const slice = findTiffPreview(bytes);
       return slice ? jpegPreview(bytes, slice, wanted, sliceBlob(bytes, slice, 'image/jpeg')) : null;
+    }
+    case 'avif':
+    case 'heic': {
+      const heif = readHeif(bytes);
+      const own = normalizeOrientation(heif?.orientation);
+      const main = decodedPreview(whole(MIME_TYPES[format]), heif?.width ?? null, heif?.height ?? null, own, wanted);
+      const fallback = heif ? heifJpeg(heif.jpeg, heif.exif, wanted) : null;
+      return fallback ? { ...main, fallback } : main;
+    }
+    case 'jxl': {
+      const jxl = readJxl(bytes);
+      const own = normalizeOrientation(jxl?.orientation);
+      return decodedPreview(whole(MIME_TYPES.jxl), jxl?.width ?? null, jxl?.height ?? null, own, wanted);
     }
     case 'lopsy':
       return null;

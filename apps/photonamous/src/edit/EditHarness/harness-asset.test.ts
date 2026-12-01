@@ -17,6 +17,14 @@ describe('formatOf', () => {
     expect(formatOf('photo.JPG', 'image/jpeg')).toBe('jpeg');
     expect(formatOf('blob', 'image/webp')).toBe('webp');
     expect(formatOf('notes.txt', 'text/plain')).toBeNull();
+    // A phone's photo: AVIF, HEIC (or HEIF, or a Canon .HIF) and JPEG XL, by name or by type.
+    expect(formatOf('PXL_0001.avif', '')).toBe('avif');
+    expect(formatOf('IMG_0001.HEIC', '')).toBe('heic');
+    expect(formatOf('IMG_0001.HEIF', '')).toBe('heic');
+    expect(formatOf('IMG_0001.HIF', '')).toBe('heic');
+    expect(formatOf('blob', 'image/heif')).toBe('heic');
+    expect(formatOf('photo.jxl', '')).toBe('jxl');
+    expect(formatOf('blob', 'image/jxl')).toBe('jxl');
   });
 });
 

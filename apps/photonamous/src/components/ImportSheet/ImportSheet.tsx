@@ -105,7 +105,7 @@ export function ImportSheet() {
       }
     >
       {summary.photoCount === 0 ? (
-        <p>None of these files are photos this app can read (RAF, DNG, ARW, CR2, NEF, JPEG, PNG or WebP).</p>
+        <p>None of these files are photos this app can read (RAF, DNG, ARW, CR2, NEF, JPEG, PNG, WebP, AVIF, HEIC/HEIF or JPEG XL).</p>
       ) : (
         <div className={styles.body}>
           <p className={styles.big}>
@@ -138,7 +138,7 @@ export function ImportSheet() {
           {summary.pairCount > 0 && (
             <fieldset className={styles.choice}>
               <legend className={styles.legend}>
-                {plural(summary.pairCount, 'photo was', 'photos were')} saved as both RAW and JPEG
+                {plural(summary.pairCount, 'photo was', 'photos were')} saved as both RAW and {summary.pairWords ?? 'JPEG'}
               </legend>
               <label className={styles.option}>
                 <input type="radio" name="pairs" checked={pairs === 'both'} onChange={() => setPairs('both')} />

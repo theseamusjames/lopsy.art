@@ -1126,3 +1126,24 @@ spec runs resets the page under it (the harness's `previews` and `steps`
 start again from empty), and the test fails waiting on something that
 already happened. Edit tests, docs and Rust while a spec runs; leave the
 app's sources alone until it ends.
+
+## What the browser hands the engine from a wide-gamut or HDR picture (Chromium, measured)
+
+A canvas uploaded to a WebGL **float** texture (`texImage2D(RGBA16F, FLOAT,
+canvas)`, what `uploadLayerPixelsFromCanvas` does on a float pool) arrives
+converted to sRGB but **unclamped**: a Display P3 canvas (8-bit or
+`colorType: 'float16'`) filled with P3 red reads back 1.093, -0.227,
+-0.150. The working space's input step decodes the extended sRGB curve, so
+those colours survive into linear Rec. 2020 with no engine change
+(Photonamous' `src/engine/browser-decode.ts` relies on it). The 8-bit pool
+clamps. Drawing an image on a 2D canvas clips it to **the canvas's** gamut:
+a BT.2020 AVIF's red on a Display P3 canvas becomes P3's red. An **sRGB
+float16** canvas is not clipped at all (it holds extended sRGB): the same
+red reads 1.248, -0.388, -0.142, so that is the canvas to decode wide
+pictures into. A 2D canvas, float16 or not, tone-maps an HDR (PQ/HLG) picture to
+SDR: `toneMapping: { mode: 'extended' }` is not taken on a headless SDR
+display, and `rec2100-*` are not `PredefinedColorSpace` values. An
+`ImageBitmap` uploaded straight to a float texture keeps HDR: a 10,000-nit
+PQ white reads 5.23 (extended sRGB, about 48× SDR white). The wgpu
+upload (`copy_external_image_to_texture`) was not measured. The headless
+shell (Chrome for Testing 158) also decodes JPEG XL.

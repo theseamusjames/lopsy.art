@@ -12,7 +12,7 @@ import { Button } from '../Button/Button';
 import { IconButton } from '../IconButton/IconButton';
 import styles from './InterruptedImport.module.css';
 
-const ACCEPT = '.raf,.dng,.arw,.jpg,.jpeg,.png,.webp,.xmp,image/jpeg,image/png,image/webp';
+const ACCEPT = '.raf,.dng,.arw,.cr2,.nef,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.hif,.jxl,.xmp,image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/jxl';
 
 /**
  * What a reload left of an import whose files were never staged on this

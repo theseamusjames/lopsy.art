@@ -182,3 +182,163 @@ export function buildWebp(options: { width: number; height: number; kind: 'vp8x'
   const body = concat([ascii('WEBP'), ...chunks]);
   return concat([ascii('RIFF'), u32le(body.length), body]);
 }
+
+/** An ISO media box: size, type, payload. */
+export function isoBox(type: string, ...payload: (readonly number[] | Uint8Array)[]): Uint8Array<ArrayBuffer> {
+  const body = concat(payload);
+  return concat([u32be(8 + body.length), ascii(type), body]);
+}
+
+/** A FullBox: version and flags before the payload. */
+export function isoFullBox(type: string, version: number, flags: number, ...payload: (readonly number[] | Uint8Array)[]): Uint8Array<ArrayBuffer> {
+  return isoBox(type, [version, (flags >> 16) & 0xff, (flags >> 8) & 0xff, flags & 0xff], ...payload);
+}
+
+function u16be(v: number): number[] {
+  return [(v >>> 8) & 0xff, v & 0xff];
+}
+
+export interface HeifItemSpec {
+  readonly id: number;
+  readonly type: string;
+  readonly data: Uint8Array;
+  /** Property boxes (from `heifProperty`), associated with this item in order. */
+  readonly properties?: readonly Uint8Array[];
+  /** Kept in the `idat` box (construction method 1) instead of `mdat`. */
+  readonly inIdat?: boolean;
+  /** Split into two extents. */
+  readonly split?: boolean;
+}
+
+/**
+ * A HEIF file's box structure: `ftyp`, then `meta` (hdlr, pitm, iloc
+ * version 1, iinf of version-2 `infe`s, iref, iprp, idat), then `mdat`.
+ * The items' data are whatever the test gives; nothing is coded.
+ */
+export function buildHeif(options: {
+  readonly major: string;
+  readonly compatible?: readonly string[];
+  readonly primary: number;
+  readonly items: readonly HeifItemSpec[];
+  /** Reference type -> [from, ...to][]. */
+  readonly refs?: Readonly<Record<string, readonly (readonly number[])[]>>;
+}): Uint8Array<ArrayBuffer> {
+  const ftyp = isoBox('ftyp', ascii(options.major), [0, 0, 0, 0], ...(options.compatible ?? []).map(ascii));
+  const hdlr = isoFullBox('hdlr', 0, 0, [0, 0, 0, 0], ascii('pict'), new Uint8Array(12), [0]);
+  const pitm = isoFullBox('pitm', 0, 0, u16be(options.primary));
+  const infes = options.items.map((item) => isoFullBox('infe', 2, 0, u16be(item.id), [0, 0], ascii(item.type), [0]));
+  const iinf = isoFullBox('iinf', 0, 0, u16be(options.items.length), ...infes);
+  const refEntries = Object.entries(options.refs ?? {}).flatMap(([type, list]) =>
+    list.map(([from = 0, ...to]) => isoBox(type, u16be(from), u16be(to.length), ...to.map(u16be))),
+  );
+  const iref = refEntries.length > 0 ? isoFullBox('iref', 0, 0, ...refEntries) : new Uint8Array(0);
+  const properties: Uint8Array[] = [];
+  const associations: number[][] = [];
+  for (const item of options.items) {
+    const indexes: number[] = [];
+    for (const prop of item.properties ?? []) {
+      properties.push(prop);
+      indexes.push(properties.length);
+    }
+    if (indexes.length > 0) associations.push([...u16be(item.id), indexes.length, ...indexes.map((i) => i & 0x7f)]);
+  }
+  const iprp = isoBox('iprp', isoBox('ipco', ...properties), isoFullBox('ipma', 0, 0, u32be(associations.length), ...associations));
+  const idatData = concat(options.items.filter((item) => item.inIdat).map((item) => item.data));
+  const idat = idatData.length > 0 ? isoBox('idat', idatData) : new Uint8Array(0);
+
+  // iloc v1: offsets and lengths of 4 bytes, no base offset. Filled in once the meta box's size is known.
+  const ilocFor = (mdatData: number) => {
+    let idatAt = 0;
+    let mdatAt = mdatData;
+    const entries = options.items.map((item) => {
+      const length = item.data.length;
+      const at = item.inIdat ? idatAt : mdatAt;
+      if (item.inIdat) idatAt += length;
+      else mdatAt += length;
+      const half = Math.floor(length / 2);
+      const extents = item.split ? [[at, half], [at + half, length - half]] : [[at, length]];
+      const header = [...u16be(item.id), ...u16be(item.inIdat ? 1 : 0), ...u16be(0), ...u16be(extents.length)];
+      return [...header, ...extents.flatMap(([o = 0, l = 0]) => [...u32be(o), ...u32be(l)])];
+    });
+    return isoFullBox('iloc', 1, 0, [0x44, 0x00], u16be(options.items.length), ...entries);
+  };
+  const metaWith = (iloc: Uint8Array) => isoFullBox('meta', 0, 0, hdlr, pitm, iloc, iinf, iref, iprp, idat);
+  const mdatPayload = concat(options.items.filter((item) => !item.inIdat).map((item) => item.data));
+  const draft = metaWith(ilocFor(0));
+  const meta = metaWith(ilocFor(ftyp.length + draft.length + 8));
+  return concat([ftyp, meta, isoBox('mdat', mdatPayload)]);
+}
+
+/** HEIF item properties. */
+export const heifProperty = {
+  ispe: (width: number, height: number) => isoFullBox('ispe', 0, 0, u32be(width), u32be(height)),
+  irot: (angle: number) => isoBox('irot', [angle & 3]),
+  imir: (mode: 0 | 1) => isoBox('imir', [mode]),
+  pixi: (...depths: number[]) => isoFullBox('pixi', 0, 0, [depths.length], depths),
+  nclx: (primaries: number, transfer: number, matrix: number) =>
+    isoBox('colr', ascii('nclx'), u16be(primaries), u16be(transfer), u16be(matrix), [0x80]),
+  icc: (profile: Uint8Array) => isoBox('colr', ascii('prof'), profile),
+  clap: (width: number, height: number) =>
+    isoBox('clap', u32be(width), u32be(1), u32be(height), u32be(1), u32be(0), u32be(1), u32be(0), u32be(1)),
+  av1C: (depth: 8 | 10 | 12) => isoBox('av1C', [0x81, 0x00, depth === 8 ? 0x0c : depth === 10 ? 0x4c : 0x6c, 0x00]),
+  /** An hvcC whose bitDepthLumaMinus8 (byte 17) says `depth`; the rest is zeros. */
+  hvcC: (depth: number) => isoBox('hvcC', [1, ...new Array<number>(16).fill(0), 0xf8 | (depth - 8), 0xf8 | (depth - 8), 0, 0, 0, 0]),
+};
+
+/** An EXIF item's payload: the offset of the TIFF header from after it (here 6, past "Exif\0\0"), then the TIFF. */
+export function heifExifItem(tiff: Uint8Array): Uint8Array<ArrayBuffer> {
+  return concat([u32be(6), ascii('Exif\0\0'), tiff]);
+}
+
+/** Writes bits least significant first, as JPEG XL's headers are. */
+class BitWriter {
+  private readonly bytes: number[] = [];
+  private bit = 0;
+  write(value: number, count: number) {
+    for (let i = 0; i < count; i++) {
+      if (this.bit % 8 === 0) this.bytes.push(0);
+      const b = Math.floor(value / 2 ** i) % 2;
+      const last = this.bytes.length - 1;
+      this.bytes[last] = (this.bytes[last] ?? 0) | (b << (this.bit % 8));
+      this.bit++;
+    }
+  }
+  size(value: number) {
+    const widths = [9, 13, 18, 30];
+    const selector = widths.findIndex((w) => value < 2 ** w);
+    this.write(selector, 2);
+    this.write(value, widths[selector] ?? 30);
+  }
+  done(): number[] {
+    return this.bytes;
+  }
+}
+
+/** A JPEG XL codestream's first headers (SizeHeader, then ImageMetadata's orientation) and zeros standing for the rest. */
+export function buildJxlCodestream(options: { width: number; height: number; orientation?: number; ratio?: number }): Uint8Array<ArrayBuffer> {
+  const bits = new BitWriter();
+  bits.write(0, 1); // div8
+  bits.size(options.height - 1);
+  bits.write(options.ratio ?? 0, 3);
+  if ((options.ratio ?? 0) === 0) bits.size(options.width - 1);
+  const orientation = options.orientation ?? 1;
+  if (orientation === 1) {
+    bits.write(1, 1); // all_default
+  } else {
+    bits.write(0, 1);
+    bits.write(1, 1); // extra_fields
+    bits.write(orientation - 1, 3);
+  }
+  return concat([[0xff, 0x0a], bits.done(), new Uint8Array(16)]);
+}
+
+/** A JPEG XL container: the signature box, ftyp, an optional Exif box, and the codestream in `jxlc` (or one `jxlp`). */
+export function buildJxlContainer(codestream: Uint8Array, options: { exif?: Uint8Array; partial?: boolean } = {}): Uint8Array<ArrayBuffer> {
+  const parts: Uint8Array[] = [
+    concat([[0, 0, 0, 0x0c], ascii('JXL '), [0x0d, 0x0a, 0x87, 0x0a]]),
+    isoBox('ftyp', ascii('jxl '), [0, 0, 0, 0], ascii('jxl ')),
+  ];
+  if (options.exif) parts.push(isoBox('Exif', u32be(0), options.exif));
+  parts.push(options.partial ? isoBox('jxlp', u32be(0x80000000), codestream) : isoBox('jxlc', codestream));
+  return concat(parts);
+}

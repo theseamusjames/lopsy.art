@@ -16,6 +16,7 @@
 import { isCameraProfileId } from '@lopsy/photos-core/library/camera-profiles';
 import { cameraProfileById } from '../engine/camera-profiles';
 import { isDevelopable } from '../library/develop-source';
+import { isKnownUndecodable } from '../engine/browser-decode';
 import { isNewerPipeline, isPreviewCurrent } from '@lopsy/photos-core/library/pipeline';
 import { recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, LibraryView, PreviewRef, Version, VersionId } from '@lopsy/photos-core/library/types';
@@ -42,7 +43,8 @@ function renderable(asset: Asset | undefined): asset is Asset {
   if (asset === undefined || asset.deleted) return false;
   // A Lopsy document renders from its flattened render (developSource).
   if (asset.kind === 'document') return isDevelopable(asset);
-  return asset.kind === 'original' && asset.originalStatus !== 'missing';
+  // A format this browser has already failed to decode (a HEIC outside Safari): its original is not downloaded again.
+  return asset.kind === 'original' && asset.originalStatus !== 'missing' && !isKnownUndecodable(asset.format);
 }
 
 export function isStale(version: Version, hash: string): boolean {

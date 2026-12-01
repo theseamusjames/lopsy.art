@@ -43,7 +43,7 @@ test('a RAW+JPEG pair is one tile with its badge, counted once', async ({ page }
   await (await chooser).setFiles([sample, jpegPath]);
   await page.getByRole('button', { name: /^Import \d+ photo/ }).click();
   // The import's outcome (a toast) counts photos, as the grid does: the pair is one.
-  await expect(toast(page, 'Imported 1 photo (2 files: RAW+JPEG pairs count once)')).toBeVisible({ timeout: 150_000 });
+  await expect(toast(page, 'Imported 1 photo (2 files: a RAW and its JPEG or HEIF count once)')).toBeVisible({ timeout: 150_000 });
 
   const sidebar = page.getByRole('navigation', { name: 'Library' });
   await sidebar.getByRole('button', { name: /^All photos/ }).click();

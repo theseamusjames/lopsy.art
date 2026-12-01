@@ -707,6 +707,15 @@ so on, with an sRAW, an mRAW and the CR3s that must be refused;
 (NEFs by body, depth and compression, `D850_14bit_uncompressed.NEF` and
 so on, compressed ones included, with a High Efficiency one, a Small
 one, the D70's and a COOLPIX NRW that must be refused).
+The phone formats need no samples: photos-core's
+`import/modern-formats.test.ts` reads small real AVIF and JPEG XL files
+kept as text (`import/test-support/modern-fixtures.ts`) and HEIF and JPEG
+XL structures it builds, and `e2e/import-modern-formats.spec.ts` imports
+`e2e/fixtures/phone-p3.avif` and `phone.jxl` (2 and 3 KB) and HEICs it
+builds. They were made with Pillow 13 (its libavif) and ffmpeg's libjxl,
+test-only tools that are not in the repository; no HEIC with a real HEVC
+picture is kept (HEVC carries patent licensing), so the HEIC tests are
+of the browsers that cannot decode one, and skip in WebKit.
 
 **RAW parity.** `e2e/raw-parity.spec.ts` renders each RAF in
 `LOPSY_RAF_SAMPLES` in the Edit view at its working size under four

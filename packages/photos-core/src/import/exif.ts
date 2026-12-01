@@ -15,6 +15,8 @@ import {
   readPointedIfd,
 } from './tiff';
 import type { TiffFile, TiffIfd } from './tiff';
+import { readHeif } from './heif';
+import { readJxl } from './jxl';
 import { findTiffPreview, jpegSliceIsDecodable } from './tiff-preview';
 import type { ImageMetadata } from './types';
 
@@ -231,8 +233,15 @@ function camera(make: string | null, model: string | null): CameraInfo | null {
 
 interface Facts {
   readonly tags: TiffMetadata;
+  /** Stored size, before orientation. */
   readonly width: number | null;
   readonly height: number | null;
+  /**
+   * The orientation a decoder applies, when the container says it and not
+   * the EXIF: HEIF's `irot`/`imir`, JPEG XL's codestream header. Their
+   * EXIF orientation is left out (browsers do not apply it).
+   */
+  readonly orientation?: number;
   readonly fallbackMake?: string;
   readonly fallbackModel?: string;
 }
@@ -285,6 +294,19 @@ function readFacts(bytes: Uint8Array, format: ImageFormat): Facts {
       const size = makerRawImageSize(bytes, tiff, ifd0);
       return { tags: readTiffMetadata(tiff, ifd0), width: size?.width ?? null, height: size?.height ?? null };
     }
+    case 'avif':
+    case 'heic': {
+      const heif = readHeif(bytes);
+      if (!heif) return { tags: EMPTY_TIFF_METADATA, width: null, height: null };
+      const tags = heif.exif ? readExifAt(heif.exif, 0) : EMPTY_TIFF_METADATA;
+      return { tags, width: heif.width, height: heif.height, orientation: heif.orientation };
+    }
+    case 'jxl': {
+      const jxl = readJxl(bytes);
+      if (!jxl) return { tags: EMPTY_TIFF_METADATA, width: null, height: null };
+      const tags = jxl.exif ? readExifAt(jxl.exif, 0) : EMPTY_TIFF_METADATA;
+      return { tags, width: jxl.width, height: jxl.height, orientation: jxl.orientation };
+    }
     case 'lopsy':
       return { tags: EMPTY_TIFF_METADATA, width: null, height: null };
   }
@@ -295,7 +317,7 @@ export function readMetadata(bytes: Uint8Array): ImageMetadata | null {
   const format = detectFormat(bytes);
   if (format === null) return null;
   const facts = readFacts(bytes, format);
-  const orientation = facts.tags.orientation ?? 1;
+  const orientation = facts.orientation ?? facts.tags.orientation ?? 1;
   const swap = swapsAxes(orientation);
   return {
     format,

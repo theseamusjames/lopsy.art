@@ -72,10 +72,13 @@ describe('RAW+JPEG pairing', () => {
       { id: 'd', name: 'DSCF5555.DNG' },
       { id: 'e', name: 'DSCF5555.JPEG' },
       { id: 'f', name: 'DSCF5555.jpg' },
+      { id: 'g', name: 'DSC07777.ARW' },
+      { id: 'h', name: 'DSC07777.HIF' },
     ]);
     expect([...pairs]).toEqual([
       ['b', 'a'],
       ['e', 'd'],
+      ['h', 'g'],
     ]);
   });
 
@@ -88,7 +91,9 @@ describe('RAW+JPEG pairing', () => {
       { id: '4', name: 'DSCF2.JPG', format: 'jpeg', capturedAt: '2026-11-14T17:00:00' },
       { id: '5', name: 'DSCF3.PNG', format: 'png', capturedAt: t },
       { id: '6', name: 'DSCF3.JPG', format: 'jpeg', capturedAt: t },
+      { id: '7', name: 'DSCF4.RAF', format: 'raf', capturedAt: t },
+      { id: '8', name: 'DSCF4.HIF', format: 'heic', capturedAt: t },
     ]);
-    expect(pairs.map((p) => [p.raw.id, p.jpeg.id])).toEqual([['1', '2']]);
+    expect(pairs.map((p) => [p.raw.id, p.jpeg.id])).toEqual([['1', '2'], ['7', '8']]);
   });
 });
