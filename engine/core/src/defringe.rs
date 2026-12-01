@@ -288,31 +288,31 @@ pub fn strength(s: &DefringeSettings, window: [f32; 4], weights: [f32; 2]) -> f3
     edge * bands.clamp(0.0, 1.0)
 }
 
-/// Pass 3 (`defringe_apply.wgsl`): the source corrected, from the guide and
-/// the windows (after both directions).
-pub fn apply_pass(img: &[f32], guide: &[f32], windows: &[f32], w: usize, h: usize, s: &DefringeSettings) -> Vec<f32> {
+/// Pass 3 (`defringe_apply.wgsl`): the source corrected, from the windows
+/// (after both directions). The pixel's and the taps' fringe weights are
+/// worked out again from the source, at full precision, so the guide's
+/// texture is free for the window down.
+pub fn apply_pass(img: &[f32], windows: &[f32], w: usize, h: usize, s: &DefringeSettings) -> Vec<f32> {
     let m = oklab_matrices();
     let r = s.edge_radius() as i64;
     let mut out = img.to_vec();
     for y in 0..h as i64 {
         for x in 0..w as i64 {
             let i = (y as usize * w + x as usize) * 4;
-            let g = [guide[i + 2], guide[i + 3]];
+            let lab = to_oklab(&m, [img[i], img[i + 1], img[i + 2]]);
+            let g = [band_weight(&s.purple, lab), band_weight(&s.green, lab)];
             let k = strength(s, [windows[i], windows[i + 1], windows[i + 2], windows[i + 3]], g);
             if k <= 0.0 {
                 continue;
             }
-            let p = [img[i], img[i + 1], img[i + 2]];
-            let lab = to_oklab(&m, p);
             let mut acc = [0.0f32; 2];
             let mut total = 0.0f32;
             for ring in 1..=2 {
                 for d in TAP_DIRECTIONS {
                     let (qx, qy) = (x + d[0] as i64 * r * ring, y + d[1] as i64 * r * ring);
                     let q = load(img, w, h, qx, qy);
-                    let gq = load(guide, w, h, qx, qy);
-                    let nw = 1.0 - gq[2].max(gq[3]).clamp(0.0, 1.0);
                     let lq = to_oklab(&m, [q[0], q[1], q[2]]);
+                    let nw = 1.0 - band_weight(&s.purple, lq).max(band_weight(&s.green, lq));
                     let inv = 1.0 / lq[0].max(L_FLOOR);
                     acc[0] += nw * lq[1] * inv;
                     acc[1] += nw * lq[2] * inv;
@@ -363,7 +363,7 @@ pub fn defringe_reference_stored(img: &[f32], w: usize, h: usize, s: &DefringeSe
     store(&mut across);
     let mut down = window_pass(&across, w, h, s, false);
     store(&mut down);
-    apply_pass(img, &guide, &down, w, h, s)
+    apply_pass(img, &down, w, h, s)
 }
 
 /// [`defringe_reference_stored`] with nothing rounded.

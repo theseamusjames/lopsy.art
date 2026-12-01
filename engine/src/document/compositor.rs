@@ -2696,10 +2696,12 @@ fn enter_working_space(engine: &mut EngineInner) {
 
 /// The stages on scene data, before the tone pass (and before the scene
 /// statistics are read, so they describe what the tone pass sees): noise
-/// reduction on the linear data as it is (`lopsy_core::denoise`), then haze
+/// reduction on the linear data as it is (`lopsy_core::denoise`), then
+/// defringe (`lopsy_core::defringe`), then haze
 /// (`lopsy_core::linear_detail`). Each is skipped when it has nothing to do.
 fn scene_stages(engine: &mut EngineInner) {
     crate::develop::denoise::apply(engine);
+    crate::develop::defringe::apply(engine);
     crate::develop::detail::apply_haze(engine);
 }
 

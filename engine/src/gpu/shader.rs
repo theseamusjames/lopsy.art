@@ -187,6 +187,9 @@ pub const MASK_GUIDE_FRAG: &str = translated!("develop/mask_guide");
 pub const MASK_REFINE_FRAG: &str = translated!("develop/mask_refine");
 pub const STROKE_EDGES_FRAG: &str = translated!("develop/stroke_edges");
 pub const SPOT_FRAG: &str = translated!("develop/spot");
+pub const DEFRINGE_GUIDE_FRAG: &str = translated!("develop/defringe_guide");
+pub const DEFRINGE_WINDOW_FRAG: &str = translated!("develop/defringe_window");
+pub const DEFRINGE_APPLY_FRAG: &str = translated!("develop/defringe_apply");
 
 /// Declares the typed shaders: each source tagged with the uniform struct
 /// its passes are created with. A test checks every struct against its
@@ -305,6 +308,9 @@ typed_shaders! {
     MASK_REFINE: params::develop::MaskRefineParams = MASK_REFINE_FRAG;
     STROKE_EDGES: params::develop::StrokeEdgesParams = STROKE_EDGES_FRAG;
     SPOT: params::develop::SpotParams = SPOT_FRAG;
+    DEFRINGE_GUIDE: params::develop::DefringeGuideParams = DEFRINGE_GUIDE_FRAG;
+    DEFRINGE_WINDOW: params::develop::DefringeWindowParams = DEFRINGE_WINDOW_FRAG;
+    DEFRINGE_APPLY: params::develop::DefringeApplyParams = DEFRINGE_APPLY_FRAG;
     GRADIENT_LINEAR: params::gradient::GradientLinearParams = GRADIENT_LINEAR_FRAG;
     GRADIENT_RADIAL: params::gradient::GradientRadialParams = GRADIENT_RADIAL_FRAG;
     SHAPE_FILL: params::shape::ShapeFillParams = SHAPE_FILL_FRAG;
@@ -519,6 +525,9 @@ pub struct ShaderPrograms {
     mask_refine: RefCell<Option<Rc<ShaderProgram<params::develop::MaskRefineParams>>>>,
     stroke_edges: RefCell<Option<Rc<ShaderProgram<params::develop::StrokeEdgesParams>>>>,
     spot: RefCell<Option<Rc<ShaderProgram<params::develop::SpotParams>>>>,
+    defringe_guide: RefCell<Option<Rc<ShaderProgram<params::develop::DefringeGuideParams>>>>,
+    defringe_window: RefCell<Option<Rc<ShaderProgram<params::develop::DefringeWindowParams>>>>,
+    defringe_apply: RefCell<Option<Rc<ShaderProgram<params::develop::DefringeApplyParams>>>>,
     pub mask_luminance: ShaderProgram<()>,
     pub liquify_dab: ShaderProgram<params::filters::LiquifyDabParams>,
     // Text
@@ -710,6 +719,21 @@ impl ShaderPrograms {
         lazily(&self.spot, || compile(&self.linker, &SPOT))
     }
 
+    /// `develop/defringe_guide.wgsl`, compiled the first time it is asked for.
+    pub fn defringe_guide(&self) -> Result<Rc<ShaderProgram<params::develop::DefringeGuideParams>>, String> {
+        lazily(&self.defringe_guide, || compile(&self.linker, &DEFRINGE_GUIDE))
+    }
+
+    /// `develop/defringe_window.wgsl`, compiled the first time it is asked for.
+    pub fn defringe_window(&self) -> Result<Rc<ShaderProgram<params::develop::DefringeWindowParams>>, String> {
+        lazily(&self.defringe_window, || compile(&self.linker, &DEFRINGE_WINDOW))
+    }
+
+    /// `develop/defringe_apply.wgsl`, compiled the first time it is asked for.
+    pub fn defringe_apply(&self) -> Result<Rc<ShaderProgram<params::develop::DefringeApplyParams>>, String> {
+        lazily(&self.defringe_apply, || compile(&self.linker, &DEFRINGE_APPLY))
+    }
+
     pub fn compile_all(ctx: &crate::gpu::context::GpuContext) -> Result<Self, String> {
         let linker = &ctx.linker();
 
@@ -847,6 +871,9 @@ impl ShaderPrograms {
             mask_refine: RefCell::new(None),
             stroke_edges: RefCell::new(None),
             spot: RefCell::new(None),
+            defringe_guide: RefCell::new(None),
+            defringe_window: RefCell::new(None),
+            defringe_apply: RefCell::new(None),
             mask_luminance: compile(linker, &MASK_LUMINANCE)?,
             liquify_dab: compile(linker, &LIQUIFY_DAB)?,
             // Text
