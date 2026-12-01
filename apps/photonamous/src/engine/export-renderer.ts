@@ -5,7 +5,7 @@
  * a row is decoded once) and released after a short idle.
  */
 
-import { colorSpacesFor, exportSettingsProblem, isAlwaysFullSize, isHdrFormat, type ExportRenderer, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { colorSpaceProblem, colorSpacesFor, exportSettingsProblem, isAlwaysFullSize, isHdrFormat, type ExportRenderer, type ExportSettings } from '@lopsy/photos-core/export/types';
 import type { Asset, ImageFormat, Version } from '@lopsy/photos-core/library/types';
 import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import type { DevelopEngine } from './develop-engine';
@@ -120,10 +120,10 @@ export interface ExportPreviewOptions {
   readonly gamutWarning?: boolean;
 }
 
-/** The colour space the gamut warning marks for: the file's, where it can hold less than the working space shows (not Rec. 2020). */
-function gamutSpaceOf(settings: ExportSettings): 'srgb' | 'display-p3' | undefined {
+/** The colour space the gamut warning marks for: the file's, where it can hold less than the working space shows (not Rec. 2020 or ProPhoto). */
+function gamutSpaceOf(settings: ExportSettings): 'srgb' | 'display-p3' | 'adobe-rgb' | undefined {
   const space = isHdrFormat(settings.format) ? colorSpacesFor(settings.format)[0] : (settings.colorSpace ?? 'srgb');
-  return space === 'srgb' || space === 'display-p3' ? space : undefined;
+  return space === 'srgb' || space === 'display-p3' || space === 'adobe-rgb' ? space : undefined;
 }
 
 /** A sentence for an export that cannot be previewed, or made, as asked. */
@@ -277,7 +277,8 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     if (isHdr && !e.canExportHdr()) throw new Error('HDR files need a GPU that renders in floating point, and this one does not. Choose JPEG or PNG.');
     const space = settings.colorSpace ?? 'srgb';
     const extras = extrasOf(settings);
-    if (!isHdr && !colorSpacesFor(settings.format, extras.pngDepth).includes(space)) throw new Error('Rec. 2020 needs a 16-bit file (TIFF, or a 16-bit PNG).');
+    const spaceProblem = isHdr ? null : colorSpaceProblem(settings.format, space, extras.pngDepth);
+    if (spaceProblem !== null) throw new Error(spaceProblem);
     // A photo larger than the GPU can edit is made from the held image: say so, as an export that falls back from tiles does.
     const own = e.tiledExportSize();
     if (own && (own.width > base.width || own.height > base.height)) {
@@ -419,8 +420,9 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     const base = own ?? image;
     const sized = (from: Size) => (fullSize ? null : outputSize(from, extras));
     const size = base ? sized(base) : null;
-    // Before the engine draws: an 8-bit file in Rec. 2020 bands (photos-core colorSpacesFor).
-    if (!colorSpacesFor(settings.format, extras.pngDepth).includes(space)) throw new Error('Rec. 2020 needs a 16-bit file (TIFF, or a 16-bit PNG).');
+    // Before the engine draws: an 8-bit file in Rec. 2020 or ProPhoto bands (photos-core colorSpacesFor).
+    const spaceProblem = colorSpaceProblem(settings.format, space, extras.pngDepth);
+    if (spaceProblem !== null) throw new Error(spaceProblem);
     // The size the file is made at: in tiles the photo's own, else the held image's.
     refuseOversizeWebp(settings, size ?? base);
     const blob = await e.exportImage({

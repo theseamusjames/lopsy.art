@@ -131,6 +131,7 @@ import initWasm, {
   setExportFrame,
   clearExportFrame,
   setGamutWarning,
+  setCanvasFileOutput,
   type Engine,
 } from '@lopsy/engine-pkg/lopsy_wasm';
 import {
@@ -160,7 +161,7 @@ import { fallBackToWebgl, markWgpuFailed, type Renderer } from './renderer-choic
 import { sceneAutoWhiteBalance } from './scene-white-balance';
 import { currentStatus, noteEngineStarted, noteScreenHdr, onStatusChange } from './engine-status';
 import type { DisplayInfo } from '@lopsy/engine-wasm/display';
-import { withJpegIccProfile, withPngColorTag } from '@lopsy/image-metadata';
+import { jpegHasIccProfile, pngHasColorChunk, withJpegIccProfile, withPngColorTag } from '@lopsy/image-metadata';
 import { insertJpegExif } from '@lopsy/photos-core/export/exif-writer';
 import { withWebpIccProfile } from '@lopsy/photos-core/export/webp';
 import { WEBP_CANNOT_WRITE } from './webp-support';
@@ -333,7 +334,11 @@ export interface ExportOptions {
   readonly quality?: number;
   /** Limit on the long edge, in pixels. Full size when omitted. Ignored for TIFF. */
   readonly maxSize?: number;
-  /** sRGB when omitted. Rec. 2020 for the 16-bit files only (TIFF, 16-bit PNG). */
+  /**
+   * sRGB when omitted. Rec. 2020 and ProPhoto for the 16-bit files only
+   * (TIFF, 16-bit PNG); the print spaces (Adobe RGB (1998) compatible,
+   * ProPhoto) need the working space.
+   */
   readonly colorSpace?: ExportColorSpace;
   /**
    * The edit to render, when it is not the one on screen. It is applied
@@ -395,7 +400,7 @@ export interface ExportOptions {
   /**
    * Preview only: the engine's gamut warning for this colour space, on for
    * the canvas's draw and off after it. Ignored without the working space,
-   * and for Rec. 2020, which holds every colour shown.
+   * and for Rec. 2020 and ProPhoto, which hold every colour shown.
    */
   readonly gamutWarning?: ExportColorSpace;
 }
@@ -424,8 +429,13 @@ export interface PhotoInfo {
 
 export type ToneValues = Recipe['tone'];
 
-/** The spaces a file can be in. The engine renders each straight from the working space and tags the file. */
-export type ExportColorSpace = 'srgb' | 'display-p3' | 'rec2020';
+/**
+ * The spaces a file can be in. The engine renders each straight from the
+ * working space and tags the file. 'adobe-rgb' is Adobe RGB (1998)'s
+ * primaries and curve, its profile named as compatible with it; 'prophoto'
+ * is ROMM RGB (photos-core `ExportColorSpace`).
+ */
+export type ExportColorSpace = 'srgb' | 'display-p3' | 'rec2020' | 'adobe-rgb' | 'prophoto';
 
 /** What a canvas can hold. */
 type CanvasSpace = 'srgb' | 'display-p3';
@@ -660,11 +670,44 @@ const WEBP_MIME = 'image/webp';
 const SRGB = 0;
 const DISPLAY_P3 = 1;
 const REC2020 = 2;
+const ADOBE_RGB = 3;
+const ROMM = 4;
 
 function spaceCode(space: ExportColorSpace | undefined): number {
   if (space === 'display-p3') return DISPLAY_P3;
   if (space === 'rec2020') return REC2020;
+  if (space === 'adobe-rgb') return ADOBE_RGB;
+  if (space === 'prophoto') return ROMM;
   return SRGB;
+}
+
+/**
+ * Each code's profile name, as the engine's profile carries it in its
+ * `desc` (`lopsy_core::export::profile_description`) and a PNG's `iCCP`
+ * names it.
+ */
+const PROFILE_NAMES: Readonly<Record<number, string>> = {
+  [SRGB]: 'sRGB',
+  [DISPLAY_P3]: 'Display P3',
+  [REC2020]: 'Rec. 2020',
+  [ADOBE_RGB]: 'Adobe RGB (1998) compatible',
+  [ROMM]: 'ROMM RGB (ProPhoto compatible)',
+};
+
+/** Why an 8-bit file cannot be in the space of `code`, or null when it can: Rec. 2020 and ProPhoto band in 8 bits. */
+function eightBitRefusal(code: number): string | null {
+  if (code === REC2020) return 'Rec. 2020 is for 16-bit files (TIFF, 16-bit PNG)';
+  if (code === ROMM) return 'ProPhoto is for 16-bit files (TIFF, 16-bit PNG): in 8 bits it bands';
+  return null;
+}
+
+/** What an export in a print space says without the working space, whose output step is what renders into those spaces. */
+const PRINT_SPACE_NEEDS_FLOAT =
+  'Adobe RGB (1998) compatible and ProPhoto files need a GPU that renders in floating point, and this one does not. Choose sRGB or Display P3.';
+
+/** The canvas an 8-bit file in the space of `code` is drawn on: Display P3's own, and sRGB for the rest, whose numbers the engine renders for the file (`setCanvasFileOutput`). */
+function canvasSpaceFor(code: number): CanvasSpace {
+  return code === DISPLAY_P3 ? 'display-p3' : 'srgb';
 }
 
 /** The browser encoder's type for an 8-bit file drawn on a canvas. */
@@ -689,7 +732,11 @@ function encodedAs(blob: Blob, mime: string): Blob {
 async function tagColor(blob: Blob, code: number): Promise<Blob> {
   if (blob.type !== PNG_MIME && blob.type !== JPEG_MIME && blob.type !== WEBP_MIME) return blob;
   const data = new Uint8Array(await blob.arrayBuffer());
-  const icc = { name: code === DISPLAY_P3 ? 'Display P3' : 'sRGB', data: buildIccProfile(code) };
+  const icc = { name: PROFILE_NAMES[code] ?? 'sRGB', data: buildIccProfile(code) };
+  // An Adobe RGB file was drawn on an sRGB canvas: a tag the browser wrote itself would say sRGB, and is never kept.
+  if (code === ADOBE_RGB && (blob.type === PNG_MIME ? pngHasColorChunk(data) : jpegHasIccProfile(data))) {
+    throw new Error('This browser tags the files it encodes, so they cannot be tagged Adobe RGB (1998) compatible here. Choose TIFF or a 16-bit PNG.');
+  }
   if (blob.type === WEBP_MIME) {
     const webp = withWebpIccProfile(data, icc.data);
     return webp === data ? blob : new Blob([webp as BlobPart], { type: WEBP_MIME });
@@ -2761,7 +2808,7 @@ class PhotoEngine implements DevelopEngine {
       if (!image) return null;
       const scale = Math.min(1, QUICK_VIEW_LONG_EDGE / Math.max(image.width, image.height));
       const size = { width: Math.max(1, Math.round(image.width * scale)), height: Math.max(1, Math.round(image.height * scale)) };
-      const drawn = this.drawAtSizes([size], 'srgb')[0];
+      const drawn = this.drawAtSizes([size], SRGB)[0];
       if (!drawn) return null;
       return { path: this.path, kind: 'srgb8-png', ...size, png: await drawn.convertToBlob({ type: PNG_MIME }) };
     }));
@@ -3668,9 +3715,11 @@ class PhotoEngine implements DevelopEngine {
     const whole = { width: geometry.crop.width, height: geometry.crop.height };
     const space = spaceCode(options.colorSpace);
     const isPng16 = options.format === 'png' && options.pngDepth !== 8 && out.width === whole.width && out.height === whole.height;
+    if ((space === ADOBE_RGB || space === ROMM) && !this.isWorkingSpace) throw new Error(PRINT_SPACE_NEEDS_FLOAT);
     if (options.format === 'jpeg' || options.format === 'webp' || (options.format === 'png' && !isPng16)) {
-      // As without tiles: an 8-bit file in Rec. 2020 would band.
-      if (space === REC2020) throw new Error('Rec. 2020 is for 16-bit files (TIFF, 16-bit PNG)');
+      // As without tiles: an 8-bit file in Rec. 2020 or ProPhoto would band.
+      const refusal = eightBitRefusal(space);
+      if (refusal !== null) throw new Error(refusal);
     }
     const checkAbort = () => {
       if (signal?.aborted || this.isDisposed) throw new DecodeAbortedError();
@@ -3702,7 +3751,7 @@ class PhotoEngine implements DevelopEngine {
       if (options.format === 'hdr-png' || options.format === 'hdr-jpeg') begin(ASSEMBLE_HDR, HDR_PEAK);
       if (options.format === 'hdr-jpeg') begin(ASSEMBLE_8, 0);
       const usesCanvas = options.format === 'jpeg' || options.format === 'webp' || options.format === 'hdr-jpeg' || (options.format === 'png' && !isPng16);
-      if (usesCanvas) canvas = this.tileCanvas(whole, options.format === 'hdr-jpeg' || space !== DISPLAY_P3 ? 'srgb' : 'display-p3');
+      if (usesCanvas) canvas = this.tileCanvas(whole, options.format === 'hdr-jpeg' ? SRGB : space);
       // The held image's layer is hidden, not taken out of the order: the order is the engine's list of layers.
       const held = this.layoutLayer;
       if (held) updateLayer(this.engine, layerDesc(this.layerId, held.width, held.height, false, held.x, held.y));
@@ -3778,9 +3827,13 @@ class PhotoEngine implements DevelopEngine {
    * A 2D canvas of the whole picture's size in `space`, into which each
    * tile drawn on the engine's canvas (as `drawOne` draws an export, the
    * canvas in the file's space, SDR, at the tile's own size) gives its kept
-   * part. Throws when the browser will not make a canvas that large.
+   * part. A file in a space no canvas holds (Adobe RGB) is drawn on an
+   * sRGB canvas with the engine rendering for the file's space
+   * (`setCanvasFileOutput`) until the canvas is closed. Throws when the
+   * browser will not make a canvas that large.
    */
-  private tileCanvas(whole: Size, space: CanvasSpace): TileCanvas {
+  private tileCanvas(whole: Size, fileSpace: number): TileCanvas {
+    const space = canvasSpaceFor(fileSpace);
     const big = new OffscreenCanvas(whole.width, whole.height);
     const ctx = big.getContext('2d', { colorSpace: space });
     if (!ctx || big.width !== whole.width || big.height !== whole.height) {
@@ -3793,6 +3846,7 @@ class PhotoEngine implements DevelopEngine {
       isClosed = true;
       big.width = 1;
       big.height = 1;
+      setCanvasFileOutput(this.engine, -1);
       const hdr = this.wantsHdr(currentStatus().display);
       if (this.canvasSpace !== this.screenSpace || this.isHdrCanvas !== hdr) {
         this.setCanvasSpace(this.screenSpace, hdr);
@@ -3807,6 +3861,7 @@ class PhotoEngine implements DevelopEngine {
       close();
       throw new Error(`the engine's canvas cannot be ${space}`);
     }
+    setCanvasFileOutput(this.engine, fileSpace === ADOBE_RGB ? ADOBE_RGB : -1);
     return {
       width: whole.width,
       height: whole.height,
@@ -3921,6 +3976,7 @@ class PhotoEngine implements DevelopEngine {
     const image = this.imageSize();
     if (!image || this.isDisposed) throw new Error('No photo is loaded');
     const space = spaceCode(options.colorSpace);
+    if ((space === ADOBE_RGB || space === ROMM) && !this.isWorkingSpace) throw new Error(PRINT_SPACE_NEEDS_FLOAT);
     if (options.format === 'tiff') return this.encodeTiff16(space, options.signal);
     const framed = frame ? { width: frame.width, height: frame.height } : null;
     if (options.format === 'hdr-png' || options.format === 'hdr-jpeg') {
@@ -3931,10 +3987,11 @@ class PhotoEngine implements DevelopEngine {
     const mime = canvasMime(options.format);
     const isFullSize = out.width === image.width && out.height === image.height;
     if (options.format === 'png' && isFullSize && options.pngDepth !== 8) return this.encodePng16(space, options.signal);
-    // An 8-bit file in Rec. 2020 would band; the export dialog offers it for 16-bit files only.
-    if (space === REC2020) throw new Error('Rec. 2020 is for 16-bit files (TIFF, 16-bit PNG)');
+    // An 8-bit file in Rec. 2020 or ProPhoto would band; the export dialog offers them for 16-bit files only.
+    const refusal = eightBitRefusal(space);
+    if (refusal !== null) throw new Error(refusal);
     const view = options.crop || options.gamutWarning ? { crop: options.crop ?? null, gamutWarning: options.gamutWarning ?? null } : undefined;
-    const drawn = this.drawAtSizes([out], space === DISPLAY_P3 ? 'display-p3' : 'srgb', framed, view)[0] ?? null;
+    const drawn = this.drawAtSizes([out], space, framed, view)[0] ?? null;
     if (!drawn && options.crop) throw new Error(`This device’s graphics cannot draw a ${out.width} × ${out.height} photo`);
     if (!drawn && framed && !isFullSize) {
       // The other way to an 8-bit file is the engine's full-size picture resized by the browser, and a frame is drawn at its file's size.
@@ -4048,19 +4105,25 @@ class PhotoEngine implements DevelopEngine {
    * each of `sizes` and copies each into an OffscreenCanvas, all in one
    * task, so the browser never shows the resized canvas, and the view is
    * rendered back once at the end. Null for a size the GPU cannot make a
-   * drawing buffer that large for.
+   * drawing buffer that large for. `fileSpace` is the file's colour space
+   * code: Adobe RGB, which no canvas holds, is drawn on an sRGB canvas
+   * with the engine rendering for it (`setCanvasFileOutput`), so the
+   * numbers copied out are the file's.
    */
-  private drawAtSizes(sizes: readonly Size[], space: CanvasSpace = 'srgb', framed: Size | null = null, view?: DrawView): (OffscreenCanvas | null)[] {
+  private drawAtSizes(sizes: readonly Size[], fileSpace = SRGB, framed: Size | null = null, view?: DrawView): (OffscreenCanvas | null)[] {
     const image = this.imageSize();
     if (!image) return sizes.map(() => null);
+    const space = canvasSpaceFor(fileSpace);
     // Without the working space no output step renders for P3: the engine's P3 PNG converts instead (encodeFromPng16).
-    if (space !== 'srgb' && !this.isWorkingSpace) return sizes.map(() => null);
+    if (fileSpace !== SRGB && !this.isWorkingSpace) return sizes.map(() => null);
     const { width: savedW, height: savedH } = this.canvas;
     try {
       // The canvas holds the file's space, in SDR, while it is drawn and copied, so the copy is exact.
       if ((this.canvasSpace !== space || this.isHdrCanvas) && this.setCanvasSpace(space) !== space) return sizes.map(() => null);
+      if (fileSpace === ADOBE_RGB) setCanvasFileOutput(this.engine, ADOBE_RGB);
       return sizes.map((size) => this.drawOne(image, size, space, view?.crop ?? framed ?? size, view));
     } finally {
+      if (fileSpace === ADOBE_RGB) setCanvasFileOutput(this.engine, -1);
       const hdr = this.wantsHdr(currentStatus().display);
       if (this.canvasSpace !== this.screenSpace || this.isHdrCanvas !== hdr) {
         this.setCanvasSpace(this.screenSpace, hdr);
@@ -4125,7 +4188,7 @@ class PhotoEngine implements DevelopEngine {
   /** An offscreen render, with the engine's gamut warning for `space` on for it alone (export-crop.ts `DrawView`). */
   private renderWithGamutWarning(space: ExportColorSpace | null): void {
     const code = space === null || !this.isWorkingSpace ? -1 : spaceCode(space);
-    if (code !== SRGB && code !== DISPLAY_P3) {
+    if (code !== SRGB && code !== DISPLAY_P3 && code !== ADOBE_RGB) {
       this.renderFor('offscreen');
       return;
     }
@@ -4159,11 +4222,13 @@ class PhotoEngine implements DevelopEngine {
   /** For outputs larger than a drawing buffer: the engine's PNG, resized and re-encoded by the browser. */
   private async encodeFromPng16(size: Size, mime: string, quality: number | undefined, space = SRGB, mark: PlacedWatermark | null = null): Promise<Blob> {
     const png = await this.encodePng16(space);
-    const bitmap = await createImageBitmap(png, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' });
+    // An Adobe RGB PNG's numbers are kept as they are, on an sRGB canvas, and the file is tagged after (tagColor).
+    const conversion: ImageBitmapOptions = space === ADOBE_RGB ? { colorSpaceConversion: 'none' } : {};
+    const bitmap = await createImageBitmap(png, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high', ...conversion });
     try {
       const out = new OffscreenCanvas(size.width, size.height);
       // A P3 canvas keeps the P3 PNG's colours and tags the encoded file as Display P3.
-      const ctx = out.getContext('2d', { colorSpace: space === DISPLAY_P3 ? 'display-p3' : 'srgb' });
+      const ctx = out.getContext('2d', { colorSpace: canvasSpaceFor(space) });
       if (!ctx) throw new Error('The browser could not make a canvas to encode with');
       ctx.drawImage(bitmap, 0, 0);
       drawMarkOn(ctx, mark);

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
 import { DEFAULT_WATERMARK, WATERMARK_PLACES } from '@lopsy/photos-core/export/watermark';
 import {
+  COLOR_SPACE_WORDS,
   HDR_FORMATS,
   SHARPEN_FOR_WORDS,
+  colorSpaceNote,
   WATERMARK_PLACE_WORDS,
   gamutWarningLabel,
   gamutWarningTarget,
@@ -35,11 +37,23 @@ import {
 import { DEFAULT_EXTRAS } from './export-size';
 
 describe('export form', () => {
-  it('offers Rec. 2020 for the 16-bit files only', () => {
-    expect(offeredColorSpaces('tiff')).toEqual(['srgb', 'display-p3', 'rec2020']);
-    expect(offeredColorSpaces('png', 16)).toEqual(['srgb', 'display-p3', 'rec2020']);
-    expect(offeredColorSpaces('png', 8)).toEqual(['srgb', 'display-p3']);
-    expect(offeredColorSpaces('jpeg')).toEqual(['srgb', 'display-p3']);
+  it('offers Rec. 2020 and ProPhoto for the 16-bit files only, Adobe RGB for every print file', () => {
+    expect(offeredColorSpaces('tiff')).toEqual(['srgb', 'display-p3', 'adobe-rgb', 'rec2020', 'prophoto']);
+    expect(offeredColorSpaces('png', 16)).toEqual(['srgb', 'display-p3', 'adobe-rgb', 'rec2020', 'prophoto']);
+    expect(offeredColorSpaces('png', 8)).toEqual(['srgb', 'display-p3', 'adobe-rgb']);
+    expect(offeredColorSpaces('jpeg')).toEqual(['srgb', 'display-p3', 'adobe-rgb']);
+    expect(COLOR_SPACE_WORDS['adobe-rgb']).toBe('Adobe RGB (1998) compatible — for print');
+    expect(COLOR_SPACE_WORDS.prophoto).toMatch(/^ProPhoto \(ROMM RGB\)/);
+  });
+
+  it('says under Colours why ProPhoto is not offered in 8 bits, and what a print space is for', () => {
+    const eight = offeredColorSpaces('jpeg');
+    expect(colorSpaceNote('jpeg', 'srgb', eight)).toMatch(/^ProPhoto and Rec. 2020 are for 16-bit files .* 8 bits show bands/);
+    expect(colorSpaceNote('webp', 'srgb', offeredColorSpaces('webp'))).toMatch(/Adobe RGB \(1998\) compatible is for print, so JPEG, PNG and TIFF\.$/);
+    expect(colorSpaceNote('tiff', 'srgb', offeredColorSpaces('tiff'))).toBeNull();
+    expect(colorSpaceNote('jpeg', 'adobe-rgb', eight)).toMatch(/^Tagged with an Adobe RGB \(1998\) compatible profile/);
+    expect(colorSpaceNote('tiff', 'prophoto', offeredColorSpaces('tiff'))).toMatch(/^Tagged with a ROMM RGB \(ProPhoto\) profile/);
+    expect(colorSpaceNote('hdr-png', 'rec2020', ['rec2020'])).toBeNull();
   });
 
   it('says when the location will be kept', () => {
@@ -252,7 +266,7 @@ describe('Rec. 2020 and a PNG that is not at its original size', () => {
   const png = { ...DEFAULT_EXPORT_SETTINGS, format: 'png' as const, colorSpace: 'rec2020' as const };
   it('is offered only where the PNG is 16-bit in fact', () => {
     expect(offeredColorSpaces('png', 16, true)).toContain('rec2020');
-    expect(offeredColorSpaces('png', 16, false)).toEqual(['srgb', 'display-p3']);
+    expect(offeredColorSpaces('png', 16, false)).toEqual(['srgb', 'display-p3', 'adobe-rgb']);
     expect(offeredColorSpaces('tiff', 16, false)).toContain('rec2020');
     expect(isOriginalSize(png, extras)).toBe(true);
     expect(isOriginalSize(png, { ...extras, size: { mode: 'long', px: 2048 } })).toBe(false);
@@ -392,6 +406,8 @@ describe('the preview’s gamut warning', () => {
     expect(gamutWarningTarget({ format: 'tiff', colorSpace: 'rec2020' })).toBeNull();
     expect(gamutWarningTarget({ format: 'hdr-png', colorSpace: 'rec2020' })).toBeNull();
     expect(gamutWarningTarget({ format: 'hdr-jpeg', colorSpace: 'srgb' })).toBe('srgb');
+    expect(gamutWarningTarget({ format: 'jpeg', colorSpace: 'adobe-rgb' })).toBe('adobe-rgb');
+    expect(gamutWarningTarget({ format: 'tiff', colorSpace: 'prophoto' })).toBeNull();
   });
 
   it('is named for that space', () => {
@@ -400,12 +416,16 @@ describe('the preview’s gamut warning', () => {
     expect(gamutWarningLabel({ format: 'png', colorSpace: 'rec2020' })).toBe('Show colours outside Rec. 2020');
     expect(gamutWarningLabel({ format: 'hdr-png' })).toBe('Show colours outside Rec. 2020');
     expect(gamutWarningWords('srgb')).toBe('Colours outside sRGB are shown in grey.');
+    expect(gamutWarningLabel({ format: 'jpeg', colorSpace: 'adobe-rgb' })).toBe('Show colours outside Adobe RGB (1998) compatible');
+    expect(gamutWarningWords('adobe-rgb')).toBe('Colours outside Adobe RGB (1998) compatible are shown in grey.');
   });
 
   it('says why it cannot be shown for Rec. 2020 and on the 8-bit fallback', () => {
     expect(gamutWarningUnavailable({ format: 'jpeg', colorSpace: 'display-p3' }, false)).toBeNull();
     expect(gamutWarningUnavailable({ format: 'png', colorSpace: 'rec2020' }, false)).toBe('Rec. 2020 holds every colour the editor works in.');
     expect(gamutWarningUnavailable({ format: 'hdr-png' }, false)).toBe('Rec. 2020 holds every colour the editor works in.');
+    expect(gamutWarningUnavailable({ format: 'tiff', colorSpace: 'prophoto' }, false)).toBe('ProPhoto (ROMM RGB) holds every colour the editor works in.');
+    expect(gamutWarningUnavailable({ format: 'jpeg', colorSpace: 'adobe-rgb' }, false)).toBeNull();
     expect(gamutWarningUnavailable({ format: 'jpeg' }, true)).toMatch(/^Not available: this GPU cannot render in floating point/);
   });
 });

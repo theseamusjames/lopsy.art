@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_EXPORT_SETTINGS,
   canEnlarge,
+  COLOR_SPACE_NAMES,
+  colorSpaceProblem,
   colorSpacesFor,
   containerOf,
   exportSettingsFromJson,
@@ -10,16 +12,69 @@ import {
   isHdrFormat,
   isSixteenBit,
   mimeTypeFor,
+  needsSixteenBits,
   usesQuality,
 } from './types';
 import { WEBP_MAX_SIDE } from './webp';
 
 describe('export colour spaces', () => {
-  it('offers Rec. 2020 for 16-bit files only: TIFF, and PNG at 16 bits', () => {
-    expect(colorSpacesFor('tiff')).toEqual(['srgb', 'display-p3', 'rec2020']);
-    expect(colorSpacesFor('png')).toEqual(['srgb', 'display-p3', 'rec2020']);
-    expect(colorSpacesFor('png', 8)).toEqual(['srgb', 'display-p3']);
-    expect(colorSpacesFor('jpeg')).toEqual(['srgb', 'display-p3']);
+  it('offers Rec. 2020 and ProPhoto for 16-bit files only: TIFF, and PNG at 16 bits', () => {
+    expect(colorSpacesFor('tiff')).toEqual(['srgb', 'display-p3', 'adobe-rgb', 'rec2020', 'prophoto']);
+    expect(colorSpacesFor('png')).toEqual(['srgb', 'display-p3', 'adobe-rgb', 'rec2020', 'prophoto']);
+    expect(colorSpacesFor('png', 8)).toEqual(['srgb', 'display-p3', 'adobe-rgb']);
+    expect(colorSpacesFor('jpeg')).toEqual(['srgb', 'display-p3', 'adobe-rgb']);
+    expect(needsSixteenBits('prophoto') && needsSixteenBits('rec2020')).toBe(true);
+    expect(needsSixteenBits('adobe-rgb') || needsSixteenBits('display-p3') || needsSixteenBits('srgb')).toBe(false);
+  });
+
+  it('offers Adobe RGB (1998) compatible for print files, in 8 or 16 bits, but not WebP', () => {
+    for (const settings of [
+      { format: 'jpeg' as const },
+      { format: 'png' as const, pngDepth: 8 as const },
+      { format: 'png' as const, pngDepth: 16 as const },
+      { format: 'tiff' as const },
+    ]) {
+      expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, ...settings, colorSpace: 'adobe-rgb' })).toBeNull();
+    }
+    // A resized 16-bit PNG is an 8-bit one, which Adobe RGB is fine in.
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'png', colorSpace: 'adobe-rgb', maxLongEdge: 2048, size: { mode: 'long', px: 2048 } })).toBeNull();
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'webp', colorSpace: 'adobe-rgb' })).toBe(
+      'A WebP is for screens. For Adobe RGB (1998) compatible, choose JPEG, PNG or TIFF.',
+    );
+    expect(colorSpaceProblem('webp', 'adobe-rgb')).toMatch(/JPEG, PNG or TIFF/);
+    expect(colorSpaceProblem('jpeg', 'adobe-rgb')).toBeNull();
+  });
+
+  it('names the print spaces without either trade name alone', () => {
+    expect(COLOR_SPACE_NAMES['adobe-rgb']).toBe('Adobe RGB (1998) compatible');
+    expect(COLOR_SPACE_NAMES.prophoto).toBe('ProPhoto (ROMM RGB)');
+  });
+
+  it('says why an 8-bit file cannot be ProPhoto, and makes a ProPhoto PNG at the original size only', () => {
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg', colorSpace: 'prophoto' })).toBe(
+      'ProPhoto (ROMM RGB) needs a 16-bit file (TIFF, or a 16-bit PNG): in 8 bits it bands.',
+    );
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'png', pngDepth: 8, colorSpace: 'prophoto' })).toMatch(/16-bit/);
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'webp', colorSpace: 'prophoto' })).toMatch(/16-bit/);
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', colorSpace: 'prophoto' })).toBeNull();
+    const png = { ...DEFAULT_EXPORT_SETTINGS, format: 'png' as const, pngDepth: 16 as const, colorSpace: 'prophoto' as const };
+    expect(exportSettingsProblem({ ...png, maxLongEdge: null, size: { mode: 'original' } })).toBeNull();
+    expect(exportSettingsProblem({ ...png, maxLongEdge: 2048, size: { mode: 'long', px: 2048 } })).toBe(
+      'A ProPhoto (ROMM RGB) PNG is made at the original size. Choose Original size, or TIFF.',
+    );
+    const frame = { canvas: { width: 3000, height: 2000 }, background: '#ffffff', border: null };
+    expect(exportSettingsProblem({ ...png, frame })).toMatch(/ProPhoto \(ROMM RGB\) PNG is made at the original size/);
+  });
+
+  it('keeps a stored print space only where the file can carry it', () => {
+    expect(exportSettingsFromJson({ format: 'tiff', colorSpace: 'prophoto' }).colorSpace).toBe('prophoto');
+    expect(exportSettingsFromJson({ format: 'png', colorSpace: 'prophoto' }).colorSpace).toBe('prophoto');
+    expect(exportSettingsFromJson({ format: 'png', pngDepth: 8, colorSpace: 'prophoto' }).colorSpace).toBe('srgb');
+    expect(exportSettingsFromJson({ format: 'jpeg', colorSpace: 'prophoto' }).colorSpace).toBe('srgb');
+    expect(exportSettingsFromJson({ format: 'jpeg', colorSpace: 'adobe-rgb' }).colorSpace).toBe('adobe-rgb');
+    expect(exportSettingsFromJson({ format: 'png', pngDepth: 8, colorSpace: 'adobe-rgb' }).colorSpace).toBe('adobe-rgb');
+    expect(exportSettingsFromJson({ format: 'webp', colorSpace: 'adobe-rgb' }).colorSpace).toBe('srgb');
+    expect(exportSettingsFromJson({ format: 'jpeg', colorSpace: 'adobe' }).colorSpace).toBe('srgb');
   });
 
   it('says why an 8-bit file cannot be Rec. 2020', () => {
