@@ -43,6 +43,7 @@ pub mod develop_stats;
 pub mod color_mixer;
 pub mod tiff;
 pub mod detail;
+pub mod defringe;
 pub mod denoise;
 pub mod tile;
 pub mod linear_detail;
