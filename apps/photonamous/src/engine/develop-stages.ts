@@ -20,7 +20,7 @@
  * take the same calls on both paths.
  */
 
-import type { Recipe } from '@lopsy/photos-core/library/recipe';
+import { HUE_BANDS, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { colorControlsKey, colorGradeValues, colorMixerValues, curvesLut } from './color-controls';
 import { buildCurveTable, CURVE_TABLE_ENTRIES, isIdentityCurves, type Curves } from './curves';
 import { limitForLegacy, recipeToAdjustments, type EngineAdjustments } from './recipe-to-adjustments';
@@ -42,6 +42,11 @@ export const GRADE_LEN = 18;
 export const LOOK_LEN = 2 + MIXER_LEN + GRADE_LEN;
 /** Floats in `setDevelopAreaLook`: whites, blacks, vibrance, Color by hue, the grade. */
 export const AREA_LOOK_LEN = 3 + MIXER_LEN + GRADE_LEN;
+/** Floats in `setDevelopMonochrome`: the base, then the eight bands. */
+export const MONO_LEN = 1 + HUE_BANDS.length;
+/** Pixel's grey from OkLab lightness (Saturation −100's), or Rec. 2020 luminance (a RAW profile's saturation 0). */
+const MONO_BASE_LIGHTNESS = 0;
+const MONO_BASE_LUMINANCE = 1;
 /** Floats in `setDevelopCurves`: master, red, green, blue. */
 export const CURVES_LEN = 4 * CURVE_TABLE_ENTRIES;
 
@@ -79,6 +84,22 @@ export function developLookValues(recipe: Recipe, isRaw: boolean): Float32Array 
   out.set(colorMixerValues(recipe) ?? new Float32Array(MIXER_LEN), 2);
   out.set(colorGradeValues(recipe) ?? new Float32Array(GRADE_LEN), 2 + MIXER_LEN);
   return out;
+}
+
+/**
+ * Black and white with a mix (`setDevelopMonochrome`'s 9 floats), linear
+ * path only; null, and the photo renders as it always has, unless the
+ * photo is grey (`isGrey`: Monochrome on a photo that is not RAW, or a RAW
+ * profile that is grey in the tone step, `rawProfileIsGrey`) and a band is
+ * set. Its base is that profile's own grey, so a mix of zeros would render
+ * the same; a RAW photo's RAW step keeps the colour while it is set
+ * (`rawSettingsFor`'s `keepsColour`).
+ */
+export function developMonochromeValues(recipe: Recipe, options: { readonly isRaw: boolean; readonly isGrey: boolean }): Float32Array | null {
+  if (!options.isGrey) return null;
+  const mix = HUE_BANDS.map((band) => recipe.bwMix[band]);
+  if (mix.every((v) => v === 0)) return null;
+  return Float32Array.from([options.isRaw ? MONO_BASE_LUMINANCE : MONO_BASE_LIGHTNESS, ...mix]);
 }
 
 function recipeCurves(recipe: Recipe): Curves {

@@ -36,6 +36,8 @@ import initWasm, {
   autoTone as engineAutoTone,
   autoToneScene,
   clearDevelopCurves,
+  clearDevelopMonochrome,
+  setDevelopMonochrome,
   setDevelopAreaCurves,
   setDevelopAreaLook,
   setDevelopCurves,
@@ -137,6 +139,7 @@ import {
   exportPng16,
   exportTiff16,
   readDevelopHistogram,
+  readAutoMonochromeMix,
   readExportU16,
   readHdrHistogram,
   readHdrOutputF32,
@@ -166,7 +169,7 @@ import type { ExportWatermark } from '@lopsy/photos-core/export/watermark';
 import { clearExportPhoto, drawMarkOn, hasExportPhoto, markAfterResize, setExportPhoto, type OutputSharpenValues } from './export-photo';
 import { cropPan, type DrawView, type PhotoRect } from './export-crop';
 import type { PlacedWatermark } from './watermark-canvas';
-import { DEFAULT_RECIPE, liveAreas, type Area, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, HUE_BANDS, liveAreas, type Area, type HueBand, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { detailOf, type PhotoFacts, type ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
 import type { KelvinReadout, WhiteBalancePresetValues } from './white-balance';
 import {
@@ -197,15 +200,15 @@ import { LOPSY_LAYER_MIME } from './lopsy-layer';
 
 export { LOPSY_LAYER_MIME };
 import { areaLayerKey, areaLayerValues, areaMaskKey, areaMaskValues, areaValues, linearAreaLayerKey, linearAreaLayerValues, type AreaFrame } from './areas';
-import { developPathFor, developStages, type DevelopPath, type LegacyStages, type LinearStages } from './develop-stages';
+import { developMonochromeValues, developPathFor, developStages, type DevelopPath, type LegacyStages, type LinearStages } from './develop-stages';
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
 import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
 import { decodeRawInWorkers, DecodeAbortedError, openRawFrame, RawPrepareError, RawRefusedError, type FrameSize } from './raw/raw-decode';
 import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
 import { exportEncoder } from './encode/export-encoder';
-import { rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, type RawDevelopSettings } from './raw-develop';
-import { profilesFor, type DevelopProfile } from './profiles';
+import { rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, type RawDevelopSettings } from './raw-develop';
+import { MONOCHROME_PROFILE_ID, profilesFor, type DevelopProfile } from './profiles';
 
 export { DecodeAbortedError };
 
@@ -451,6 +454,8 @@ export interface DevelopEngine {
    * cannot measure it.
    */
   autoWhiteBalance(): Promise<{ temperature: number; tint: number } | null>;
+  /** Auto's black and white mix from the photo's colours, by band; null where it cannot be read (the 8-bit fallback). */
+  autoMonochromeMix(recipe: Recipe): Promise<Record<HueBand, number> | null>;
   /**
    * Decodes `source` into the engine, replacing any image already loaded. Resolves with its oriented size.
    * `facts` are the photo's, from its asset record (photos-core `photoFacts`): what an unset sharpening or
@@ -1108,6 +1113,8 @@ class PhotoEngine implements DevelopEngine {
   /** Linear path: what `setDevelopTone`, `setDevelopLook` and `setDevelopCurves` last sent. */
   private toneKey: string | null = null;
   private lookKey: string | null = null;
+  /** Linear path: what `setDevelopMonochrome` last sent ('' for cleared). */
+  private monoKey: string | null = null;
   private curvesKeyApplied: string | null = null;
   private detailKeyApplied: string | null = null;
   private isInteractive = false;
@@ -1875,6 +1882,7 @@ class PhotoEngine implements DevelopEngine {
     this.applied = null;
     this.toneKey = null;
     this.lookKey = null;
+    this.monoKey = null;
     this.appliedRawJson = null;
     this.applyRecipe();
     this.fit();
@@ -2045,11 +2053,15 @@ class PhotoEngine implements DevelopEngine {
     const stages = developStages(this.recipe, { isRaw: this.rawDefaults !== null, path: this.path });
     if (stages.path === 'linear') this.applyLinearStages(stages);
     else this.applyLegacyStages(stages);
+    const isMixedMonochrome = this.applyMonochrome();
     this.applyDetail();
     this.applyFinish();
     if (this.rawDefaults) {
       const white = this.raw?.whiteBalance;
-      const json = rawSettingsJson(rawSettingsFor(this.rawDefaults, this.recipe, this.engineProfiles, white), rawReferenceFor(this.rawDefaults, this.engineProfiles, white));
+      const json = rawSettingsJson(
+        rawSettingsFor(this.rawDefaults, this.recipe, this.engineProfiles, white, isMixedMonochrome),
+        rawReferenceFor(this.rawDefaults, this.engineProfiles, white),
+      );
       if (json !== this.appliedRawJson) {
         setRawDevelop(this.engine, json);
         this.appliedRawJson = json;
@@ -2532,6 +2544,26 @@ class PhotoEngine implements DevelopEngine {
     }
   }
 
+  /**
+   * Black and white with a mix, on the linear path only (the 8-bit
+   * fallback renders the profile's grey). Sent only when it changed;
+   * true while a mix is set, when a RAW photo's RAW step keeps its colour.
+   */
+  private applyMonochrome(): boolean {
+    if (this.path !== 'linear') return false;
+    const isRaw = this.rawDefaults !== null;
+    const isGrey = this.rawDefaults ? rawProfileIsGrey(this.rawDefaults, this.recipe, this.engineProfiles) : this.recipe.profile.id === MONOCHROME_PROFILE_ID;
+    const values = developMonochromeValues(this.recipe, { isRaw, isGrey });
+    const key = values ? values.join(',') : '';
+    if (key !== this.monoKey) {
+      this.monoKey = key;
+      if (values) setDevelopMonochrome(this.engine, values);
+      else clearDevelopMonochrome(this.engine);
+      this.invalidate();
+    }
+    return values !== null;
+  }
+
   /** The 8-bit fallback's image adjustments, curves LUT, Color by hue and grade. */
   private applyLegacyStages(stages: LegacyStages): void {
     const adj = stages.adjustments;
@@ -2713,6 +2745,18 @@ class PhotoEngine implements DevelopEngine {
       );
     }
     return this.sceneAutoWb.values;
+  }
+
+  /**
+   * Auto's black and white mix from the photo's colours (`readAutoMonochromeMix`),
+   * by band; null where it cannot be read (the 8-bit fallback has no scene image).
+   */
+  async autoMonochromeMix(recipe: Recipe): Promise<Record<HueBand, number> | null> {
+    if (this.path !== 'linear') return null;
+    this.setRecipe(recipe);
+    const mix: unknown = await this.withHeldDocument(async () => (this.sourceSize && !this.isDisposed ? readAutoMonochromeMix(this.engine) : null));
+    if (!(mix instanceof Float32Array) || mix.length !== HUE_BANDS.length || !mix.every(Number.isFinite)) return null;
+    return Object.fromEntries(HUE_BANDS.map((band, i) => [band, mix[i] ?? 0])) as Record<HueBand, number>;
   }
 
   /** The 8-bit fallback's Auto tone, from the displayed histogram. */

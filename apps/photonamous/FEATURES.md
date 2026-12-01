@@ -349,8 +349,9 @@ is `docs/photonamous-spec.md`; running and setup are in
   (`<name>.xmp` or `<name>.<ext>.xmp`) is not imported as a file: its
   rating, label, title, caption, keywords and develop settings
   (`crs:`, mapped approximately onto the recipe: tone, presence, detail,
-  curves, colour by hue, colour grading, crop and straighten, vignette and
-  grain) are applied to the photo it belongs to, also when that photo is
+  curves, colour by hue, black and white with its gray mixer, colour
+  grading, crop and straighten, vignette and grain) are applied to the
+  photo it belongs to, also when that photo is
   already in the library. White balance comes across for JPEG, PNG and
   TIFF photos; a RAW file keeps its as-shot white balance, because
   a sidecar's Kelvin values only map through the photo's own scale.
@@ -826,6 +827,31 @@ the newer version made.
   orange, yellow, green, aqua, blue, purple, magenta). Its heading has an
   **on-photo tool** (the crosshair) that moves the bands of a colour
   dragged on the photo.
+- **Black & white mix**: while the profile gives the photo no colour
+  (Monochrome, or a RAF's Camera (monochrome)), this section takes Color
+  by hue's place: a slider for each of the same eight bands, −100..100,
+  making that colour's greys darker or lighter (up to two stops for a
+  vivid colour, less for a muted one, none for a grey), each one history
+  step ("Black & white blue −40"). Bands blend smoothly into each other as
+  Color by hue's do, so a sky or any gradient stays smooth. All at 0 is
+  the profile's own grey, exactly as before. **Auto** sets the mix from
+  the photo's colours in one step ("Auto black & white mix"): a colour
+  brighter than the photo is lightened and a darker one darkened, so
+  colours that stood apart stay apart in grey, warm colours leaning
+  lighter and cool ones darker; colours the photo hardly has stay at 0.
+  Reset puts the bands to 0 and the eye shows the profile's grey. Color
+  Grading and Curves still apply after it, so a toned black and white is
+  a colour grade on top. The mix lives in the Color group (Copy edits,
+  presets), keeps the values when the profile goes back to colour, and
+  is written to an XMP sidecar as `crs:GrayMixer…` with
+  `crs:ConvertToGrayscale` (and read from one: a sidecar that converts to
+  grayscale chooses Monochrome). While a mix is set the photo is wholly
+  grey, so Saturation, Vibrance, Color by hue and a mask's Saturation do
+  nothing to it (as on a monochrome RAW already). Not offered as a mask's
+  own adjustment: a mask's layer works on the photo once it is already
+  grey. On a GPU without float rendering (the 8-bit fallback) the mix
+  does not render, the photo shows the profile's grey, and Auto says it
+  cannot set one.
 - **Adjusting on the photo.** The crosshair in the heading of Color by
   hue or Curves turns that section's tool on (pressed, blue; it opens the
   section, and Curves shows its Luminance tab). Then a press on a part of

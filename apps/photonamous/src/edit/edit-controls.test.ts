@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, RECIPE_RANGES, addArea, addComponent, areaEffectPath, liveAreas, recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { PhotoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import {
+  BW_MIX_GROUP,
   GROUPS,
   applyChanges,
+  bwMixChanges,
   beforeRecipe,
   changeLabel,
   changedValues,
@@ -181,7 +183,7 @@ describe('hidden sections', () => {
   });
 
   it('lists the panel’s sections in its order, Straighten left out', () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'color', 'colorByHue', 'colorGrading', 'localContrast', 'detail', 'lens', 'finish']);
+    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'color', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'detail', 'lens', 'finish']);
   });
 
   it('shows the recipe itself while nothing is hidden, or what is hidden is at its defaults', () => {
@@ -345,5 +347,34 @@ describe("Sharpness & noise at the photo's defaults", () => {
     const b = beforeRecipe(applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 90 }));
     expect(b.sharpness.amount).toBeNull();
     expect(numberAt(b, 'sharpness.amount', RAW_3200)).toBe(35);
+  });
+});
+
+describe('black & white mix', () => {
+  const mixed = applyChanges(DEFAULT_RECIPE, { 'profile.id': 'monochrome', 'bwMix.red': 30, 'bwMix.blue': -55 });
+
+  it('is a slider per band, each a readable history step', () => {
+    expect(BW_MIX_GROUP.controls.map((c) => c.path)).toEqual(['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'].map((b) => `bwMix.${b}`));
+    const blue = BW_MIX_GROUP.controls[5]!;
+    expect(changeLabel(blue.historyLabel ?? blue.label, blue.path, -55)).toBe('Black & white blue −55');
+    expect(RECIPE_RANGES['bwMix.blue']).toEqual({ min: -100, max: 100, step: 1 });
+  });
+
+  it('resets to zeros and its eye shows the profile’s own grey, the profile kept', () => {
+    expect(groupResetChanges(mixed, BW_MIX_GROUP, null)).toEqual({ 'bwMix.red': 0, 'bwMix.blue': 0 });
+    expect(isGroupDefault(mixed, BW_MIX_GROUP, null)).toBe(false);
+    const shown = withoutSections(mixed, new Set(['bwMix']), null);
+    expect(shown.bwMix).toEqual(DEFAULT_RECIPE.bwMix);
+    expect(shown.profile.id).toBe('monochrome');
+  });
+
+  it('Auto changes only the bands that differ', () => {
+    const mix = { red: 30, orange: 12, yellow: 0, green: 0, aqua: -20, blue: -55, purple: 0, magenta: 0 };
+    expect(bwMixChanges(mixed, mix)).toEqual({ 'bwMix.orange': 12, 'bwMix.aqua': -20 });
+    expect(bwMixChanges(mixed, mixed.bwMix)).toEqual({});
+  });
+
+  it('is copied with the Color group', () => {
+    expect(changedGroups(mixed)).toContain('color');
   });
 });

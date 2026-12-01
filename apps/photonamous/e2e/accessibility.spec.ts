@@ -291,6 +291,15 @@ test('every view, as a user reaches it', async ({ page }) => {
     await expect(page.getByTestId('targeted-adjust-hint')).toContainText('tone');
   });
   await page.keyboard.press('Escape');
+  await step(page, 'edit view, monochrome with the black & white mix open', async () => {
+    await edit.getByRole('combobox', { name: 'Profile' }).selectOption({ label: 'Monochrome' });
+    const mix = edit.getByRole('region', { name: 'Black & white mix', exact: true });
+    await expect(mix).toBeVisible({ timeout: 15_000 });
+    const toggle = mix.getByRole('button', { name: 'Black & white mix', exact: true });
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+    await expect(mix.getByRole('slider', { name: 'Blue', exact: true })).toBeVisible();
+  });
+  await edit.getByRole('combobox', { name: 'Profile' }).selectOption({ index: 0 });
 
   await step(page, 'edit view, crop tool', async () => {
     await page.keyboard.press('r');

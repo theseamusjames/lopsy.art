@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IMAGE_PROFILES, RAW_FALLBACK_PROFILES, parseDevelopProfiles, profilesFor, selectedProfile } from './profiles';
+import { IMAGE_PROFILES, RAW_FALLBACK_PROFILES, isMonochromeProfile, parseDevelopProfiles, profilesFor, selectedProfile } from './profiles';
 
 describe('parseDevelopProfiles', () => {
   it('reads the engine list, with the camera look under the recipe id', () => {
@@ -104,5 +104,16 @@ describe('selectedProfile', () => {
     expect(selectedProfile(RAW_FALLBACK_PROFILES, 'neutral')?.name).toBe('Neutral');
     expect(selectedProfile(RAW_FALLBACK_PROFILES, 'astia')?.id).toBe('standard');
     expect(selectedProfile([], 'x')).toBeNull();
+  });
+});
+
+describe('isMonochromeProfile', () => {
+  it('is Monochrome, an engine entry in that role, or one with no colour', () => {
+    expect(isMonochromeProfile('monochrome', IMAGE_PROFILES)).toBe(true);
+    expect(isMonochromeProfile('monochrome', [])).toBe(true);
+    expect(isMonochromeProfile('standard', IMAGE_PROFILES)).toBe(false);
+    expect(isMonochromeProfile('acros', [{ id: 'acros', name: 'Acros', role: 'monochrome' }])).toBe(true);
+    expect(isMonochromeProfile('standard', [{ id: 'standard', name: 'Camera (monochrome)', role: 'camera', settings: { saturation: 0 } }])).toBe(true);
+    expect(isMonochromeProfile('neutral', RAW_FALLBACK_PROFILES)).toBe(false);
   });
 });

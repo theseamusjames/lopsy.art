@@ -43,7 +43,7 @@ export interface ControlDef {
 }
 
 export interface GroupDef {
-  readonly id: 'whiteBalance' | 'tone' | 'color' | 'localContrast' | 'detail' | 'lens' | 'finish' | 'framing' | 'perspective';
+  readonly id: 'whiteBalance' | 'tone' | 'color' | 'bwMix' | 'localContrast' | 'detail' | 'lens' | 'finish' | 'framing' | 'perspective';
   readonly title: string;
   readonly controls: readonly ControlDef[];
 }
@@ -357,6 +357,31 @@ export const COLOR_BY_HUE_TABS: readonly TabDef[] = HUE_FIELDS.map((field) => ({
   })),
 }));
 
+/**
+ * Black & white mix: a slider per hue band, how that band's colours become
+ * greys while the photo is monochrome. The Edit view shows it in place of
+ * Color by hue then (`isMonochromeProfile`).
+ */
+export const BW_MIX_GROUP: GroupDef = {
+  id: 'bwMix',
+  title: 'Black & white mix',
+  controls: HUE_BANDS.map((band) => ({
+    path: `bwMix.${band}`,
+    label: HUE_BAND_LABELS[band],
+    historyLabel: `Black & white ${HUE_BAND_LABELS[band].toLowerCase()}`,
+  })),
+};
+
+/** The changes that set the black & white mix to `mix` (Auto), only for the bands that differ. */
+export function bwMixChanges(recipe: Recipe, mix: Readonly<Record<HueBand, number>>): Record<string, Json> {
+  const changes: Record<string, Json> = {};
+  for (const band of HUE_BANDS) {
+    const value = mix[band];
+    if (Number.isFinite(value) && value !== recipe.bwMix[band]) changes[`bwMix.${band}`] = value;
+  }
+  return changes;
+}
+
 const GRADE_LABELS: Readonly<Record<GradeRange, string>> = {
   shadows: 'Shadows',
   midtones: 'Midtones',
@@ -445,7 +470,7 @@ export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[
   const sliders = (group: GroupDef): AreaExtraDef | null => {
     const controls = group.controls.filter((control) => isAreaEffectPath(control.path)).map(own);
     // A mask has no lens of its own: the lens stage runs once, on the photo, before the masks.
-    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'perspective' || group.id === 'lens') return null;
+    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'perspective' || group.id === 'lens' || group.id === 'bwMix') return null;
     return { key: group.id, label: AREA_EXTRA_LABELS[group.id] ?? group.title, kind: 'sliders', controls, tabs: [], shared: [], paths: controls.map((c) => c.path) };
   };
   const tabbed = (key: 'colorByHue' | 'colorGrading', label: string, tabs: readonly TabDef[], shared: readonly ControlDef[]): AreaExtraDef => {
@@ -546,6 +571,8 @@ export const SECTIONS: readonly SectionDef[] = [
     ...(group.id === 'color'
       ? [
           { id: 'colorByHue', title: 'Color by hue', resetChanges: (recipe: Recipe, facts: PhotoFacts | null) => resetChangesFor(recipe, COLOR_BY_HUE_TABS.flatMap((t) => t.controls), facts) },
+          // Shown in Color by hue's place while the photo is monochrome; its eye shows the profile's own grey.
+          groupSection(BW_MIX_GROUP),
           {
             id: 'colorGrading',
             title: 'Color Grading',

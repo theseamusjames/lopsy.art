@@ -17,6 +17,7 @@ import {
   exportPng16 as rawExportPng16,
   exportTiff16 as rawExportTiff16,
   exportU16Size,
+  readAutoMonochromeMix as rawReadAutoMonochromeMix,
   readDevelopHistogram as rawReadDevelopHistogram,
   readExportU16 as rawReadExportU16,
   readHdrHistogram as rawReadHdrHistogram,
@@ -85,6 +86,8 @@ export const readSceneStatistics = readbacks.asyncReadback(rawReadSceneStatistic
  * wait its turn.
  */
 export const readSceneNeutral = readbacks.asyncReadback(rawReadSceneNeutral, 'any-time');
+/** Auto's black and white mix (8 floats), from the same scene image: as `readSceneStatistics`, any time. */
+export const readAutoMonochromeMix = readbacks.asyncReadback(rawReadAutoMonochromeMix, 'any-time');
 export const exportPng16 = readbacks.asyncReadback(rawExportPng16);
 /** The document as RGBA8 sRGB at its own size: the gain map's SDR picture. */
 export const compositeForExport = readbacks.asyncReadback(rawCompositeForExport);
