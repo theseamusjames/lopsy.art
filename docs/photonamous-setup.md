@@ -589,6 +589,20 @@ renderers. An Exposure drag with a perspective set costs what it does
 without one (50 pictures a second on WebGPU, 47 on WebGL): the resample
 is made only when the perspective changes.
 
+Those figures were taken while the engine's texture pool still kept two
+free textures of every size it had seen. Straighten and perspective
+change the document's size at every step, so a drag left two more
+document-sized textures behind with each picture (11 GB after thirty
+steps of a 24 MP picture; a phone's browser ended the page within
+seconds). The pool now keeps no more free than it has in use
+(`engine/src/gpu/pool_policy.rs`; `e2e/edit-texture-memory.spec.ts`
+counts the textures alive). One run of the same drags since, no trace
+taken: Straighten 15 pictures a second on WebGPU and 8 on WebGL;
+Vertical 18 and 10; Horizontal with Vertical set 18 and 10; Vertical
+with the file's lens data on 18 and 11, with the page at 104 to 110
+animation frames a second throughout. An Exposure drag makes no texture
+at all, with or without a perspective set.
+
 A test cannot set how long a GPU takes, so the development build's
 handle holds it: `window.__photonamousScreenEngine.holdPictures(true)`
 makes every picture slow and never finished until it is let go, and
