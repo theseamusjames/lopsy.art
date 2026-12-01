@@ -32,7 +32,7 @@ import type { PairableFile } from './pairs';
 import type { ImportItemRecord, ImportJobRecord, ImportQueueStore } from './queue-store';
 import { InterruptedIndex, type InterruptedMatch } from './interrupted';
 import type { StagingStore } from './staging';
-import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars } from '../xmp/sidecars';
+import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars, sidecarCameraProfiles } from '../xmp/sidecars';
 import type {
   AuthorizationSignal,
   EmbeddedPreview,
@@ -690,6 +690,19 @@ function runJob(setup: JobSetup): ImportJob {
     await Promise.race([signedIn.promise, jobStopped]);
   };
 
+  // The library's camera profiles, for a sidecar that names one: refused for sign-in, the list waits like an upload.
+  const cameraProfiles = sidecarCameraProfiles(async () => {
+    for (;;) {
+      const epoch = authEpoch;
+      try {
+        return await session.listCameraProfiles();
+      } catch (error) {
+        if (!isSignInRefused(error) || stopping) throw error;
+        await waitForSignIn(epoch);
+      }
+    }
+  });
+
   const unstage = async (work: Work) => {
     if (!staging) return;
     for (const key of [work.stagedKey, work.sidecarKey]) {
@@ -913,7 +926,7 @@ function runJob(setup: JobSetup): ImportJob {
     if (options.skipDuplicates) {
       const existing = existingAsset(sha);
       if (existing !== null && existing !== work.assetId) {
-        const note = work.sidecar ? await applySidecarToExisting(session, existing, work.sidecar) : null;
+        const note = work.sidecar ? await applySidecarToExisting(session, existing, work.sidecar, cameraProfiles) : null;
         await endEarly(work, 'duplicate', { assetId: existing, ...(note ? { error: note } : {}) }, existing);
         return null;
       }
@@ -1065,7 +1078,7 @@ function runJob(setup: JobSetup): ImportJob {
     if (await session.whenDurable().then(() => true, warn('saving the new photo on this device'))) await unstage(work);
     let note = previews.error;
     if (work.sidecar) {
-      const applied = await applySidecarFile(session, assetId, versionId, work.sidecar, metadata.orientation).catch(() => null);
+      const applied = await applySidecarFile(session, assetId, versionId, work.sidecar, metadata.orientation, cameraProfiles).catch(() => null);
       if (!applied) note = 'Its XMP sidecar could not be read';
     }
     for (const size of ['thumb', 'screen'] as const) {

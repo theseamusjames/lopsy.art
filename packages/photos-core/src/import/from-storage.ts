@@ -24,7 +24,7 @@ import { DEFAULT_IMPORT_OPTIONS, MAX_ORIGINAL_BYTES, PREVIEW_SIZES } from './imp
 import { inspectImage } from './inspect';
 import { isRawJpegPair, pairCandidatesByName } from './pairs';
 import type { PairableFile } from './pairs';
-import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars } from '../xmp/sidecars';
+import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars, sidecarCameraProfiles } from '../xmp/sidecars';
 import type { EmbeddedPreview, ImportItem, ImportItemState, ImportJob, ImportOptions, ImportProgress, PreviewRenderer } from './types';
 
 export interface StorageImportOptions extends ImportOptions {
@@ -153,6 +153,8 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
     notify();
   };
   const storage = <T>(call: () => Promise<T>): Promise<T> => withSignIn(ctx.signIn ?? null, call, { signal: abort.signal, onWait });
+  // The library's camera profiles, for a sidecar that names one (crs:CameraProfile).
+  const cameraProfiles = sidecarCameraProfiles(() => storage(() => session.listCameraProfiles()));
 
   let indexedView: LibraryView | null = null;
   let libraryBySha = new Map<string, AssetId>();
@@ -194,7 +196,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
     const sidecarId = work.sidecar.id;
     const blob = await storage(() => session.adapter.readContent(sidecarId, { signal: abort.signal })).catch(() => null);
     if (!blob) return { error: 'Photo already in the library; its XMP sidecar could not be read' };
-    return { error: await applySidecarToExisting(session, assetId, blob) };
+    return { error: await applySidecarToExisting(session, assetId, blob, cameraProfiles) };
   };
 
   const folderCache: FolderCache = new Map();
@@ -363,7 +365,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
       if (work.sidecar) {
         const sidecar = work.sidecar;
         const applied = await storage(() => session.adapter.readContent(sidecar.id, { signal: abort.signal }))
-          .then((blob) => applySidecarFile(session, assetId, versionId, blob, metadata.orientation))
+          .then((blob) => applySidecarFile(session, assetId, versionId, blob, metadata.orientation, cameraProfiles))
           .catch(() => null);
         if (!applied) note = 'Its XMP sidecar could not be read';
       }
