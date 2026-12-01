@@ -20,7 +20,7 @@ mod synthetic_raf;
 use lopsy_core::chart_calibration::delta_e::lab_to_xyz;
 use lopsy_core::chart_calibration::fit::{self, Metric, WHITE};
 use lopsy_core::chart_calibration::measure::{measure_raw, measure_rgba, SampleOptions};
-use lopsy_core::chart_calibration::reference::{COLORCHECKER_2014, NEUTRAL_PATCHES};
+use lopsy_core::chart_calibration::reference::{COLORCHECKER_2014, GREY_ROW, NEUTRAL_PATCHES};
 use lopsy_core::chart_calibration::sample::{ChartGeometry, PatchStats};
 use lopsy_core::chart_calibration::{calibrate, light_position, Calibration, CalibrationInput, Which};
 use lopsy_core::colorimetry::{mat_inverse, mat_vec, Mat3};
@@ -188,6 +188,7 @@ fn an_exact_chart_gives_back_the_camera() {
     assert!(matrix_error(&cal) < 1e-4, "{}", matrix_error(&cal));
     assert!(neutral_error(&cal) < 1e-5);
     assert!(cal.summary(Which::Fitted).unwrap().max < 1e-3);
+    assert!(cal.warnings(&GREY_ROW).is_empty(), "{:?}", cal.warnings(&GREY_ROW));
     // Every patch measured from at least a few hundred pixels.
     assert!(stats.iter().all(|s| s.unwrap().count > 300), "{:?}", stats.iter().map(|s| s.unwrap().count).collect::<Vec<_>>());
 }
@@ -281,11 +282,9 @@ fn a_clipped_white_is_left_out_and_the_rest_still_fit() {
     assert!(matrix_error(&cal) < 0.03, "{}", matrix_error(&cal));
 }
 
-/// Through a real decode: the chart written as a Fujifilm X-Trans RAF,
-/// prepared by the RAW interface (as-shot white balance, clip levels,
-/// demosaic, chroma noise filter) and measured from its window renders.
-#[test]
-fn a_chart_in_a_raf_gives_back_the_camera() {
+/// The chart written as a Fujifilm X-Trans RAF (model X-T5, 600×420),
+/// under `conditions`: the file's bytes.
+fn chart_raf(conditions: Conditions) -> Vec<u8> {
     let (w, h) = (600u16, 420u16);
     let mut cfg = SyntheticRaf::small(w, h);
     cfg.model = "X-T5";
@@ -296,19 +295,91 @@ fn a_chart_in_a_raf_gives_back_the_camera() {
     let mut field = vec![[0f32; 3]; w as usize * h as usize];
     for y in 0..h as usize {
         for x in 0..w as usize {
-            let v = scene(&geometry, &raw, (u32::from(w), u32::from(h)), REALISTIC, x as f64 + 0.5, y as f64 + 0.5);
-            field[y * w as usize + x] = v.map(|v| noisy(v, REALISTIC, &mut noise) as f32);
+            let v = scene(&geometry, &raw, (u32::from(w), u32::from(h)), conditions, x as f64 + 0.5, y as f64 + 0.5);
+            field[y * w as usize + x] = v.map(|v| noisy(v, conditions, &mut noise) as f32);
         }
     }
-    let data = cfg.build_scene(|x, y| field[y.min(h as usize - 1) * w as usize + x.min(w as usize - 1)]);
-    let prepared = lopsy_core::raw::prepare(&data).unwrap();
-    assert_eq!((prepared.description.width, prepared.description.height), (u32::from(w), u32::from(h)));
-    let m = measure_raw(&prepared, &geometry, SampleOptions::default()).unwrap();
-    assert!(m.clip_levels_known);
-    let cal = calibrate_patches((0..24).map(|i| m.camera_rgb(i)).collect(), Metric::default(), false, (&geometry, (u32::from(w), u32::from(h))));
+    cfg.build_scene(|x, y| field[y.min(h as usize - 1) * w as usize + x.min(w as usize - 1)])
+}
+
+/// Through a real decode: the chart written as an X-Trans RAF, prepared by
+/// the RAW interface (as-shot white balance, clip levels, demosaic, chroma
+/// noise filter) and measured from its window renders.
+#[test]
+fn a_chart_in_a_raf_gives_back_the_camera() {
+    let (w, h) = (600, 420);
+    let geometry = ChartGeometry::from_corner_centres(corners(f64::from(w), f64::from(h))).unwrap();
+    let measure = |conditions| {
+        let prepared = lopsy_core::raw::prepare(&chart_raf(conditions)).unwrap();
+        assert_eq!((prepared.description.width, prepared.description.height), (w, h));
+        let m = measure_raw(&prepared, &geometry, SampleOptions::default()).unwrap();
+        assert!(m.clip_levels_known);
+        (0..24).map(|i| m.camera_rgb(i)).collect::<Vec<Option<[f64; 3]>>>()
+    };
+    // An exact chart: what the decode itself (14-bit samples, the
+    // demosaic, the chroma filter) leaves.
+    let exact = calibrate_patches(measure(CLEAN), Metric::default(), false, (&geometry, (w, h)));
+    report("exact chart in an X-Trans RAF", &exact);
+    assert!(matrix_error(&exact) < 0.01, "{}", matrix_error(&exact));
+    let rgb = measure(REALISTIC);
+    let cal = calibrate_patches(rgb.clone(), Metric::default(), false, (&geometry, (w, h)));
     report("X-Trans RAF through the RAW interface", &cal);
     assert!(matrix_error(&cal) < 0.03, "{}", matrix_error(&cal));
     assert!(neutral_error(&cal) < 0.01, "{}", neutral_error(&cal));
     let fitted = cal.summary(Which::Fitted).unwrap();
-    assert!(fitted.mean < 1.5, "{fitted:?}");
+    assert!(fitted.mean < 1.0, "{fitted:?}");
+    let lit = calibrate_patches(rgb, Metric::default(), true, (&geometry, (w, h)));
+    report("    the same with the light fitted", &lit);
+    assert!(matrix_error(&lit) < 0.015, "{}", matrix_error(&lit));
+}
+
+/// The command-line tool on that RAF: its `camera_colour` line is the
+/// camera's matrix.
+#[test]
+fn the_command_line_tool_writes_the_cameras_matrix() {
+    let dir = std::env::temp_dir().join(format!("lopsy-calibrate-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("chart.RAF");
+    std::fs::write(&file, chart_raf(REALISTIC)).unwrap();
+    let c = corners(600.0, 420.0);
+    let corner_text = c.iter().map(|p| format!("{},{}", p[0], p[1])).collect::<Vec<_>>().join(" ");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_lopsy-calibrate"))
+        .arg(&file)
+        .args(["--corners", &corner_text, "--json"])
+        .arg(dir.join("chart.json"))
+        .args(["--preview"])
+        .arg(dir.join("chart.png"))
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}\n{}", text, String::from_utf8_lossy(&out.stderr));
+    println!("{text}");
+    let line = text.lines().find(|l| l.trim_start().starts_with("(\"X-T5\", [")).expect("a camera_colour line");
+    let numbers: Vec<f64> = line.split('[').nth(1).unwrap().trim_end_matches("]),").split(", ").map(|v| v.parse().unwrap()).collect();
+    let t = true_cam_to_srgb();
+    for i in 0..9 {
+        assert!((numbers[i] - t[i]).abs() < 0.015, "{line}");
+    }
+    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("chart.json")).unwrap()).unwrap();
+    assert_eq!(json["patches"].as_array().unwrap().len(), 24);
+    assert!(json["notes"].as_array().unwrap().iter().all(|n| !n.as_str().unwrap().starts_with("WARNING")), "{}", json["notes"]);
+    assert!(dir.join("chart.png").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Corners given in the wrong order (the chart read upside down) measure
+/// the patches in the wrong places, and the calibration says so.
+#[test]
+fn a_chart_read_the_wrong_way_round_is_flagged() {
+    let (w, h) = (900, 600);
+    let geometry = ChartGeometry::from_corner_centres(corners(900.0, 600.0)).unwrap();
+    let gain = [2.05, 1.0, 1.52];
+    let rgba = picture(w, h, &geometry, &patch_raw(0.7), REALISTIC, gain);
+    let c = corners(900.0, 600.0);
+    let turned = ChartGeometry::from_corner_centres([c[2], c[3], c[0], c[1]]).unwrap();
+    let stats = measure_rgba(&rgba, w, h, &turned, SampleOptions::default(), Some(gain.map(|g| g as f32)));
+    let cal = calibrate_patches(camera_rgb(&stats, gain), Metric::default(), false, (&turned, (w, h)));
+    let warnings = cal.warnings(&GREY_ROW);
+    println!("{warnings:#?}");
+    assert!(warnings.iter().any(|w| w.contains("grey")), "{warnings:?}");
 }

@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use lopsy_core::chart_calibration::fit::Metric;
 use lopsy_core::chart_calibration::measure::{measure_raw, SampleOptions};
-use lopsy_core::chart_calibration::reference::{chart_by_id, ChartReference, COLORCHECKER_2014, NEUTRAL_PATCHES, PATCH_NAMES};
+use lopsy_core::chart_calibration::reference::{chart_by_id, ChartReference, COLORCHECKER_2014, GREY_ROW, NEUTRAL_PATCHES, PATCH_NAMES};
 use lopsy_core::chart_calibration::report::{json_report, text_report, ReportContext};
 use lopsy_core::chart_calibration::sample::ChartGeometry;
 use lopsy_core::chart_calibration::{calibrate, light_position, CalibrationInput, Illuminant};
@@ -52,9 +52,10 @@ OPTIONS
   --trim <f>                   Fraction of each channel's samples dropped at each
                                end (default 0.1).
   --exclude <n,n,…>            Leave patches out of the fit (1..24).
-  --fit-light                  Fit how the light falls across the chart with the matrix
-                               (three more numbers: across it, down it, and toward the
-                               frame's corners), for a chart lit unevenly.
+  --even-light                 Take the light on the chart as even. By default how it
+                               falls across the chart is fitted with the matrix (three
+                               more numbers: across it, down it, and toward the frame's
+                               corners); the report gives the other choice's numbers too.
   --model <name>               The key for camera_colour (default: the file's Model).
   --preview <out.png>          Write the picture with the sampling squares drawn on it
                                (green: used, red: left out, yellow outline: dark skin).
@@ -104,7 +105,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Args>, String>
         sample: 0.5,
         trim: 0.1,
         exclude: Vec::new(),
-        fit_light: false,
+        fit_light: true,
         model: None,
         preview: None,
         json: None,
@@ -141,7 +142,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Args>, String>
                 }
             }
             "--model" => a.model = Some(value("--model")?),
-            "--fit-light" => a.fit_light = true,
+            "--even-light" => a.fit_light = false,
             "--preview" => a.preview = Some(PathBuf::from(value("--preview")?)),
             "--json" => a.json = Some(PathBuf::from(value("--json")?)),
             flag if flag.starts_with("--") => return Err(format!("unknown option `{flag}`")),
@@ -309,7 +310,20 @@ fn run(a: Args) -> Result<(), String> {
         metric: a.metric,
     };
     let cal = calibrate(&input)?;
+    // The other choice about the light, for comparison.
+    if let Ok(other) = calibrate(&CalibrationInput { fit_light: !a.fit_light, ..input.clone() }) {
+        let (m, o) = (cal.cam_to_srgb(), other.cam_to_srgb());
+        let apart = (0..9).map(|i| (m[i / 3][i % 3] - o[i / 3][i % 3]).abs()).fold(0.0, f64::max);
+        let mean = other.summary(lopsy_core::chart_calibration::Which::Fitted).map_or(f64::NAN, |s| s.mean);
+        notes.push(format!(
+            "{}: mean ΔE00 {mean:.2}, its camera_colour matrix up to {apart:.4} from this one's",
+            if a.fit_light { "with the light taken as even (--even-light)" } else { "with the light fitted (without --even-light)" }
+        ));
+    }
 
+    for w in cal.warnings(&GREY_ROW) {
+        notes.push(format!("WARNING: {w}"));
+    }
     let model = a.model.clone().unwrap_or_else(|| table_key(prepared.format, &d.camera_model));
     let file = a.file.display().to_string();
     let ctx = ReportContext { file: &file, camera_model: &model, chart: a.chart, light: a.light, current_label: Some(current_label), stats: Some(&measurement.patches), notes };

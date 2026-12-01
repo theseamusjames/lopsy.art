@@ -237,6 +237,43 @@ impl Calibration {
     pub fn color_matrix(&self, light: Illuminant) -> Mat3 {
         fit::color_matrix(&self.fitted.forward, self.neutral, light.xy())
     }
+
+    /// What says the picture was not a chart placed right, as sentences:
+    /// greys that disagree on the light's colour, a grey row that does not
+    /// darken from white to black, a poor fit, an implausible matrix. Empty
+    /// for a calibration that looks sound. `grey_row` lists the grey
+    /// patches from white to black (`reference::GREY_ROW` for the chart).
+    pub fn warnings(&self, grey_row: &[usize]) -> Vec<String> {
+        let mut out = Vec::new();
+        let greys: Vec<(usize, [f64; 3])> = grey_row.iter().filter_map(|&i| Some((i, self.patches.get(i)?.balanced?))).collect();
+        let spread = greys
+            .iter()
+            .filter(|(i, _)| self.patches[*i].used)
+            .filter(|(_, w)| w[1] > 0.0)
+            .map(|(_, w)| {
+                let mean = (w[0] + w[1] + w[2]) / 3.0;
+                w.iter().map(|v| (v / mean - 1.0).abs()).fold(0.0, f64::max)
+            })
+            .fold(0.0, f64::max);
+        if spread > 0.05 {
+            out.push(format!("the grey patches disagree on the light's colour by up to {:.0}%: is the chart placed right, its corners in the right order, the light one colour?", spread * 100.0));
+        }
+        let lightness: Vec<f64> = greys.iter().map(|(_, w)| w[0] + w[1] + w[2]).collect();
+        if lightness.windows(2).any(|p| p[1] >= p[0]) {
+            out.push("the grey row does not darken from white to black: the corners may be in the wrong order".into());
+        }
+        if let Some(s) = self.summary(Which::Fitted) {
+            if s.mean > 3.0 {
+                out.push(format!("the fit is poor (mean ΔE00 {:.1}): do not use this matrix before finding out why", s.mean));
+            }
+        }
+        let m = self.cam_to_srgb();
+        let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        if m.iter().flatten().any(|v| v.abs() > 4.0) || !(det > 0.0) {
+            out.push("the matrix is implausible for a camera (an entry beyond ±4, or it turns colours inside out)".into());
+        }
+        out
+    }
 }
 
 /// White balance from the grey patches, then the fit (see `fit`).
