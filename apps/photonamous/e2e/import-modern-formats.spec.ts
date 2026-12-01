@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from './test';
-import { suiteBrowser } from './gpu-args';
+import { isChromium, suiteBrowser } from './gpu-args';
 import { chooseExportDestination, startExport } from './export-dialog';
 import { decodePng, harnessExport, openInHarness, type Decoded } from './export-photo';
 import { jpegSize, waitForReady } from './harness';
@@ -29,6 +29,9 @@ import { buildHeif, buildTiff, heifExifItem, heifProperty } from '@lopsy/photos-
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const AVIF = join(FIXTURES, 'phone-p3.avif');
 const JXL = join(FIXTURES, 'phone.jxl');
+
+/** Where the wide canvas's colours have been measured to reach the engine unclipped (MEMORY.md). */
+const WIDE_CANVAS_SKIP = "the wide decode is measured in Chromium; Firefox's and WebKit's half-float and Display P3 canvases are not yet";
 
 async function emptyLibrary(page: Page): Promise<void> {
   // Wide enough that the filters are buttons in their row, not one menu.
@@ -125,6 +128,7 @@ test.describe('AVIF', () => {
   });
 
   test('its Display P3 red reaches the engine unclipped', async ({ page }) => {
+    test.skip(!isChromium, WIDE_CANVAS_SKIP);
     test.setTimeout(180_000);
     await openInHarness(page, { name: 'phone-p3.avif', mimeType: 'image/avif', buffer: await readFile(AVIF) });
     const png = decodePng(await harnessExport(page, { format: 'png', pngDepth: 16, colorSpace: 'display-p3', metadata: 'none' }));
@@ -156,6 +160,7 @@ async function retaggedAvif(primaries: number): Promise<Buffer> {
 }
 
 test('a BT.2020 AVIF keeps its colours outside Display P3 too', async ({ page }) => {
+  test.skip(!isChromium, WIDE_CANVAS_SKIP);
   test.setTimeout(180_000);
   await openInHarness(page, { name: 'bt2020.avif', mimeType: 'image/avif', buffer: await retaggedAvif(9) });
   const png = decodePng(await harnessExport(page, { format: 'png', pngDepth: 16, colorSpace: 'rec2020', metadata: 'none' }));
