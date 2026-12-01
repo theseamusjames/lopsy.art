@@ -7,7 +7,7 @@
 //! - `ljpeg.rs`   — Lossless JPEG decoder (SOF3, all 7 predictor modes). Apple
 //!                  ProRAW uses this for pixel data compression. Not the same as
 //!                  regular lossy JPEG.
-//! - `demosaic.rs` — Bilinear Bayer CFA demosaicing for standard raw DNG files.
+//! - `demosaic.rs` — Bayer CFA demosaicing (GBTF green, MLRI red and blue) for every Bayer format.
 //!                  Not used for Linear DNG (Apple ProRAW) which is pre-demosaiced.
 //! - `color.rs`   — White balance, color matrix (camera RGB → XYZ → sRGB),
 //!                  sRGB gamma, and LUT application.
@@ -574,7 +574,7 @@ pub fn read_dng(data: &[u8]) -> Result<DngImage, String> {
             })
             .collect();
 
-        rgb_f32 = demosaic::bilinear(&normalized, width, height, &cfa_pattern);
+        rgb_f32 = demosaic::demosaic(&normalized, width, height, &cfa_pattern);
     } else {
         return Err(format!("Unsupported PhotometricInterpretation: {photo_interp}"));
     }

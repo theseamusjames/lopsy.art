@@ -29,10 +29,10 @@
 //! when it is whole pixels at `DefaultScale` 1 (`dng::image_area`); the
 //! black level tile and `CFAPattern` start at the active area's top-left.
 //!
-//! **Demosaic.** A Bayer DNG is demosaiced with the engine's bilinear
-//! Bayer interpolation (`dng::demosaic::bilinear`), the same one a Bayer
-//! RAF gets: soft, with colour fringes on fine detail. A LinearRaw DNG is
-//! already demosaiced.
+//! **Demosaic.** A Bayer DNG is demosaiced with the engine's Bayer
+//! demosaic (`dng::demosaic::demosaic`: GBTF green, then red and blue by
+//! minimized-Laplacian residual interpolation), the same one a Bayer RAF,
+//! an ARW, a CR2 and a NEF get. A LinearRaw DNG is already demosaiced.
 //!
 //! **Checked on real files**: Apple ProRAW (LinearRaw, `dng_develop.rs`),
 //! and Adobe DNG Converter 9.8 files of one Canon EOS 5D Mark III frame
@@ -797,15 +797,19 @@ impl PlaneParams for DngRenderParams {
     }
 }
 
-/// How far (in rows) a rendered pixel reaches into the plane: one row for
-/// the bilinear demosaic, and the reconstruction's `REACH_ROWS` more when
+/// How far (in rows) a rendered pixel reaches into the plane: the Bayer
+/// demosaic's `REACH`, and the reconstruction's `REACH_ROWS` more when
 /// clipped channels are reconstructed; none for LinearRaw.
 pub fn reach_rows<P: PlaneParams + ?Sized>(params: &P) -> u32 {
     match params.layout().kind {
         DngKind::Linear => 0,
-        DngKind::Bayer => 1 + if params.highlight_chroma().is_some() { crate::raf::highlights::REACH_ROWS } else { 0 },
+        DngKind::Bayer => super::demosaic::REACH + if params.highlight_chroma().is_some() { crate::raf::highlights::REACH_ROWS } else { 0 },
     }
 }
+
+// Bands come from `raf::plan_bands`, whose halo must cover a Bayer plane's
+// reach.
+const _: () = assert!(super::demosaic::REACH + crate::raf::highlights::REACH_ROWS <= crate::raf::BAND_HALO_ROWS);
 
 fn check_band(src: &[f32], params: &PlaneLayout, band: RafBand, reach: u32) -> Result<usize, String> {
     let phase_ok = params.kind == DngKind::Linear || band.src_y0 % 2 == 0;
@@ -877,7 +881,7 @@ pub fn render_linear_band<P: PlaneParams + ?Sized>(src: &[f32], params: &P, band
                 None => None,
             };
             let src = reconstructed.as_deref().unwrap_or(src);
-            let rgb = super::demosaic::try_bilinear(src, params.width, src_h as u32, &params.cfa).ok_or(NO_MEMORY)?;
+            let rgb = super::demosaic::try_demosaic(src, params.width, src_h as u32, &params.cfa).ok_or(NO_MEMORY)?;
             // Pixels clipped in every channel, neutral (`neutral_clipped`);
             // without a chroma grid nothing came near its clip level.
             let clip = grid.map(|g| g.clip);
