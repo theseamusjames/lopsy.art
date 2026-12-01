@@ -110,7 +110,7 @@ fn exposure_matched_to_the_cameras_jpeg() {
         let jpeg = smallest_jpeg(&data, f64::from(ow) / f64::from(oh)).expect("an embedded JPEG of the whole picture");
         let (j_med, j_clip) = stats(&jpeg);
         let bake = |ev: f32| {
-            let copy = arw_linear::ArwPrepared { params: prep.params.clone(), plane: prep.plane.clone(), unhandled: Vec::new(), debug_log: Vec::new() };
+            let copy = arw_linear::ArwPrepared { params: prep.params.clone(), plane: prep.plane.clone(), unhandled: Vec::new(), debug_log: Vec::new(), lens: prep.lens.clone() };
             let img = arw::bake_prepared(copy, ev).unwrap().image;
             Picture::from_rgba_encoded(img.width, img.height, &img.pixels).resample(2000)
         };
