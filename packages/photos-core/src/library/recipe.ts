@@ -150,6 +150,15 @@ export interface BrightnessRange {
   readonly lo: number;
   readonly hi: number;
   readonly soft: number;
+  /**
+   * Smoothness, 1..100 (absent is 0, the range worked out pixel by pixel
+   * as before): the range evened out over the parts of the photo that look
+   * alike, so noise no longer takes pixels in and out of it while an edge
+   * stays where it is (`lopsy_core::mask`, "Smoothing"). Only a value above
+   * 0 is stored, so a range without it keeps its leaf, and its recipe its
+   * hash. A colour range's is the same.
+   */
+  readonly smooth?: number;
 }
 
 /**
@@ -162,6 +171,8 @@ export interface ColorRange {
   readonly chroma: number;
   readonly range: number;
   readonly soft: number;
+  /** Smoothness, as a brightness range's. */
+  readonly smooth?: number;
 }
 
 /**
@@ -186,6 +197,12 @@ export interface BrushStroke {
   readonly e: boolean;
   /** Per-point radius scale (pen pressure), integers 1..100, one per point; absent is 100 throughout. */
   readonly r?: readonly number[];
+  /**
+   * Whether it follows edges: it lays itself down only on what looks like
+   * the photo (before any edit) under the brush's centre, so painting a sky
+   * stops at a roof. Absent is false; only true is kept.
+   */
+  readonly g?: true;
 }
 
 /**
@@ -203,6 +220,8 @@ export interface BrushStrokeLeaf {
   readonly e?: 1;
   /** The pressure, `encodeStrokeInts(r, 1)`. */
   readonly r?: string;
+  /** Present only when it follows edges. */
+  readonly g?: 1;
 }
 
 /**
@@ -538,6 +557,8 @@ export const RECIPE_RANGES: Readonly<Record<string, RecipeRange>> = {
   'areas.*.range.chroma': { min: 0, max: 100, step: 1 },
   // How far from the colour still matches; 0 would match nothing.
   'areas.*.range.range': { min: 1, max: 100, step: 1 },
+  // Either range's Smoothness; 0 (absent) is pixel by pixel.
+  'areas.*.range.smooth': { min: 0, max: 100, step: 1 },
 };
 
 /** An area's ID: letters, digits, '-' and '_' (a UUIDv7 from `newId`). Part and stroke IDs read by the same pattern. */
@@ -878,17 +899,29 @@ function radialFrom(value: unknown): RadialGeometry | null {
   return g ? { cx: g.cx, cy: g.cy, rx: g.rx, ry: g.ry, angle: g.angle, feather: g.feather } : null;
 }
 
+/**
+ * A range's Smoothness as it is kept: `{ smooth }` when the object holds a
+ * finite number that clamps above 0, else nothing (absent, 0, or broken
+ * all read as 0, the range as it was before Smoothness).
+ */
+function smoothFrom(value: unknown): { readonly smooth?: number } {
+  const n = typeof value === 'object' && value !== null ? (value as Record<string, unknown>).smooth : undefined;
+  if (typeof n !== 'number' || !Number.isFinite(n)) return {};
+  const smooth = clamp('areas.*.range.smooth', n, 0);
+  return smooth > 0 ? { smooth } : {};
+}
+
 /** A brightness range, clamped, with `lo` and `hi` in order; null when malformed. */
 function brightnessFrom(value: unknown): BrightnessRange | null {
   const r = numbersFrom(value, BRIGHTNESS_KEYS, 'range');
   if (!r) return null;
-  return { lo: Math.min(r.lo, r.hi), hi: Math.max(r.lo, r.hi), soft: r.soft };
+  return { lo: Math.min(r.lo, r.hi), hi: Math.max(r.lo, r.hi), soft: r.soft, ...smoothFrom(value) };
 }
 
 /** A colour range, clamped; null when malformed. */
 function colorFrom(value: unknown): ColorRange | null {
   const r = numbersFrom(value, COLOR_KEYS, 'range');
-  return r ? { hue: r.hue, chroma: r.chroma, range: r.range, soft: r.soft } : null;
+  return r ? { hue: r.hue, chroma: r.chroma, range: r.range, soft: r.soft, ...smoothFrom(value) } : null;
 }
 
 /** The 64 characters of a stroke's text, URL-safe: each is 5 value bits and, at 32 and up, "more follows". */
@@ -982,6 +1015,8 @@ interface StrokeData {
   readonly w: number;
   readonly e: boolean;
   readonly r: readonly number[] | null;
+  /** Whether it follows edges. */
+  readonly g: boolean;
 }
 
 /** An integer in min..max, or null when not a finite number. */
@@ -997,7 +1032,7 @@ function intIn(value: unknown, min: number, max: number): number | null {
  * is not finite, a pressure list whose length is not the points', or a
  * setting missing.
  */
-function strokeData(p: readonly unknown[], r: readonly unknown[] | null, s: unknown, f: unknown, w: unknown, e: boolean): StrokeData | null {
+function strokeData(p: readonly unknown[], r: readonly unknown[] | null, s: unknown, f: unknown, w: unknown, e: boolean, g = false): StrokeData | null {
   if (p.length < 2 || p.length % 2 !== 0) return null;
   if (r && r.length !== p.length / 2) return null;
   if (typeof s !== 'number' || !Number.isFinite(s)) return null;
@@ -1026,6 +1061,7 @@ function strokeData(p: readonly unknown[], r: readonly unknown[] | null, s: unkn
     w: Math.min(100, Math.max(1, w)),
     e,
     r: pressure,
+    g,
   };
 }
 
@@ -1036,7 +1072,7 @@ function strokeData(p: readonly unknown[], r: readonly unknown[] | null, s: unkn
  */
 function strokeDataFromLeaf(value: unknown): StrokeData | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  const { p, s, f, w, e, r } = value as Record<string, unknown>;
+  const { p, s, f, w, e, r, g } = value as Record<string, unknown>;
   if (typeof p !== 'string') return null;
   const points = decodeStrokeInts(p, 2, 2 * MAX_READ_POINTS);
   if (!points) return null;
@@ -1046,7 +1082,7 @@ function strokeDataFromLeaf(value: unknown): StrokeData | null {
     pressure = decodeStrokeInts(r, 1, MAX_READ_POINTS);
     if (!pressure) return null;
   }
-  return strokeData(points, pressure, s, f, w, e === 1 || e === true);
+  return strokeData(points, pressure, s, f, w, e === 1 || e === true, g === 1 || g === true);
 }
 
 /** The leaf that stores the numbers. */
@@ -1058,6 +1094,7 @@ function leafOf(d: StrokeData): BrushStrokeLeaf {
     w: d.w,
     ...(d.e ? { e: 1 as const } : {}),
     ...(d.r ? { r: encodeStrokeInts(d.r, 1) } : {}),
+    ...(d.g ? { g: 1 as const } : {}),
   };
 }
 
@@ -1088,7 +1125,7 @@ function strokeFrom(id: string, value: unknown): BrushStroke | null {
   if (!data) return null;
   const made = leafOf(data);
   const leaf = isSameStrokeLeaf(value, made) ? (value as BrushStrokeLeaf) : made;
-  const stroke: BrushStroke = { id, p: data.p, s: data.s, f: data.f, w: data.w, e: data.e, ...(data.r ? { r: data.r } : {}) };
+  const stroke: BrushStroke = { id, p: data.p, s: data.s, f: data.f, w: data.w, e: data.e, ...(data.r ? { r: data.r } : {}), ...(data.g ? { g: true as const } : {}) };
   strokeByLeaf.set(value, stroke);
   strokeByLeaf.set(leaf, stroke);
   leafByStroke.set(stroke, leaf);
@@ -1099,7 +1136,7 @@ function strokeFrom(id: string, value: unknown): BrushStroke | null {
 export type BrushStrokeShape = Omit<BrushStroke, 'id'>;
 
 function shapeData(stroke: BrushStrokeShape): StrokeData | null {
-  return strokeData(stroke.p ?? [], stroke.r ?? null, stroke.s, stroke.f, stroke.w, stroke.e === true);
+  return strokeData(stroke.p ?? [], stroke.r ?? null, stroke.s, stroke.f, stroke.w, stroke.e === true, stroke.g === true);
 }
 
 /** The leaf a stroke writes: the one it was read from, else one made (and kept) for it; null for a stroke that is no stroke. */
@@ -1117,7 +1154,8 @@ function strokeLeaf(stroke: BrushStroke): BrushStrokeLeaf | null {
     data.s === stroke.s &&
     data.f === stroke.f &&
     data.w === stroke.w &&
-    data.e === stroke.e;
+    data.e === stroke.e &&
+    data.g === (stroke.g === true);
   if (same) strokeByLeaf.set(leaf, stroke);
   return leaf;
 }

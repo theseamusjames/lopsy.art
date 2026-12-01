@@ -144,7 +144,11 @@ library (`lock.ts`) allows one writer per device.
   - Part and stroke IDs are `newShortId()` (12 characters, time-ordered);
     `addComponent` and `strokeValues` refuse one longer than 16, so no
     path passes `LIMITS.fieldPathLength`.
-  - A stroke leaf is `{ p, s, f, w, e?, r? }` with the points and pressure
+  - Optional fields of an object leaf are stored only when set, so a leaf
+    written before them reads, writes and hashes as it did: a range's
+    `smooth` (Smoothness, only above 0) and a stroke's `g` (follows edges,
+    only `1`).
+  - A stroke leaf is `{ p, s, f, w, e?, r?, g? }` with the points and pressure
     as text (`encodeStrokeInts`: deltas, zig-zagged, base-32 varints in a
     URL-safe alphabet), a few kilobytes and five or six JSON nodes at most.
     `decodeStrokeInts` is bounded and never throws. In memory they are
