@@ -114,7 +114,7 @@ export const GROUPS: readonly GroupDef[] = [
     // Fringes the lens pass cannot move away (axial ones), taken out near
     // strong edges by their hue; part of the recipe's Lens group.
     id: 'defringe',
-    title: 'Defringe',
+    title: 'Edge fringes',
     controls: [
       { path: 'defringe.purple', label: 'Purple fringes' },
       { path: 'defringe.purpleHue', label: 'Purple hue', unit: 'degrees' },

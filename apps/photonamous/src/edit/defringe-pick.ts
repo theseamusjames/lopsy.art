@@ -53,7 +53,7 @@ export function fringePick(recipe: Recipe, sample: FringeSample): FringePick {
   const bands = (['purple', 'green'] as const).map((band) => ({ band, range: hueRange(band), off: outside(hue, hueRange(band)) }));
   const best = bands.reduce((a, b) => (b.off < a.off ? b : a));
   if (best.off > PICK_SLACK) {
-    return { kind: 'refused', message: 'That colour is neither a purple nor a green fringe; the hue sliders reach every hue Defringe can take out.' };
+    return { kind: 'refused', message: 'That colour is neither a purple nor a green fringe; the hue sliders reach every hue Edge fringes can take out.' };
   }
   const { band, range } = best;
   // Onto the band's own scale (purple's runs to 360, past 0), held to its ends.

@@ -1032,7 +1032,7 @@ the newer version made.
   - The section's eye shows the photo with no lens correction at all,
     the file's included.
   - Copy edits has a **Lens** group, copied by default.
-- **Defringe**: **Purple fringes** and **Green fringes** (0..100, off at
+- **Edge fringes**: **Purple fringes** and **Green fringes** (0..100, off at
   0), each with its **hue** and **width** (degrees of hue: purple's from
   240 to 360, green's from 90 to 210; widths 10 to 120). They take out
   the purple (or blue) and green rims a lens leaves along bright,
@@ -1055,7 +1055,7 @@ the newer version made.
     image, the picture at 100 %, previews and exports agree, and exports
     made a part at a time match the whole exactly.
   - The section's eye shows the photo without it (both amounts at 0);
-    Reset puts the hue ranges back too. Masks have no Defringe of their
+    Reset puts the hue ranges back too. Masks have no Edge fringes of their
     own. It is part of the **Lens** group for Copy edits and presets, and
     is read from and written to XMP sidecars (`crs:DefringePurple…`,
     `crs:DefringeGreen…`, approximately). On a device that cannot edit in
