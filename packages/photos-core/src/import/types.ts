@@ -38,6 +38,12 @@ export interface EmbeddedPreview {
    * preview usually has no EXIF, so this is IFD0's orientation.
    */
   readonly orientation: number;
+  /**
+   * What to render when the browser cannot decode `blob`: a HEIC's
+   * embedded JPEG, where the file itself (HEVC) decodes only in some
+   * browsers. Absent when there is nothing else to try.
+   */
+  readonly fallback?: EmbeddedPreview;
 }
 
 export interface InspectedImage {

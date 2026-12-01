@@ -10,7 +10,7 @@
 import type { OriginalsCache } from '../cache/originals-cache';
 import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeHash } from '../library/recipe';
 import type { Recipe } from '../library/recipe';
-import type { AlbumId, AssetId, LibrarySession, LibraryView, NewAsset, VersionId } from '../library/types';
+import type { AlbumId, AssetId, ImageFormat, LibrarySession, LibraryView, NewAsset, VersionId } from '../library/types';
 import { isStorageError } from '../storage/errors';
 import { notifyAll } from '../listeners';
 import { shownMessage } from '../shown-message';
@@ -22,6 +22,7 @@ import type { FolderCache } from './folders';
 import { sha256Hex } from './hash';
 import { DEFAULT_IMPORT_OPTIONS, MAX_ORIGINAL_BYTES, PREVIEW_SIZES } from './importer';
 import { inspectImage } from './inspect';
+import { renderImportPreviews } from './render-previews';
 import { isRawJpegPair, pairCandidatesByName } from './pairs';
 import type { PairableFile } from './pairs';
 import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars } from '../xmp/sidecars';
@@ -200,16 +201,8 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
   const folderCache: FolderCache = new Map();
   const previewRecipeHash = recipeHash(DEFAULT_RECIPE);
 
-  const renderPreviews = async (preview: EmbeddedPreview | null) => {
-    if (!preview) return { thumb: null, screen: null, error: 'No preview the browser can show' };
-    try {
-      const screen = await previewRenderer.render(preview.blob, PREVIEW_SIZES.screen, preview.orientation);
-      const thumb = await previewRenderer.render(preview.blob, PREVIEW_SIZES.thumb, preview.orientation);
-      return { thumb, screen, error: null };
-    } catch (error) {
-      return { thumb: null, screen: null, error: `Preview not rendered: ${errorMessage(error)}` };
-    }
-  };
+  const renderPreviews = (preview: EmbeddedPreview | null, format: ImageFormat | null) =>
+    renderImportPreviews(previewRenderer, preview, format, PREVIEW_SIZES);
 
   const download = async (work: Work, file: StoredFile): Promise<Blob> => {
     const onProgress = (received: number) => patch(work.index, { sentBytes: received }, false);
@@ -310,7 +303,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
         }
       }
 
-      const previews = await renderPreviews(inspected.preview);
+      const previews = await renderPreviews(inspected.preview, metadata.format);
       checkStopped();
 
       patch(index, { state: 'uploading', sentBytes: file.size });

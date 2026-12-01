@@ -16,7 +16,7 @@
 import { findPreset } from '../library/presets';
 import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeFromPaths, recipeHash, recipeToPaths } from '../library/recipe';
 import type { Recipe } from '../library/recipe';
-import type { AlbumId, AssetId, LibrarySession, LibraryView, NewAsset, VersionId } from '../library/types';
+import type { AlbumId, AssetId, ImageFormat, LibrarySession, LibraryView, NewAsset, VersionId } from '../library/types';
 import { isStorageError } from '../storage/errors';
 import { notifyAll } from '../listeners';
 import { shownMessage } from '../shown-message';
@@ -27,6 +27,7 @@ import { ensureFolderPath, originalsFolderSegments, uniqueName } from './folders
 import type { FolderCache } from './folders';
 import { sha256Hex } from './hash';
 import { inspectImage } from './inspect';
+import { renderImportPreviews, type RenderedPreview } from './render-previews';
 import { isRawJpegPair, pairCandidatesByName } from './pairs';
 import type { PairableFile } from './pairs';
 import type { ImportItemRecord, ImportJobRecord, ImportQueueStore } from './queue-store';
@@ -208,12 +209,6 @@ interface Prepared {
   /** An earlier copy of the same file in this job; this one waits for it at upload. */
   readonly earlierCopy: Work | null;
   readonly unstagedNote: string | null;
-}
-
-interface RenderedPreview {
-  readonly blob: Blob;
-  readonly width: number;
-  readonly height: number;
 }
 
 class Stopped extends Error {
@@ -754,16 +749,8 @@ function runJob(setup: JobSetup): ImportJob {
     if (stopping === 'cancel') throw new Stopped();
   };
 
-  const renderPreviews = async (preview: EmbeddedPreview | null) => {
-    if (!preview) return { thumb: null, screen: null, error: 'No preview the browser can show' };
-    try {
-      const screen: RenderedPreview = await previewRenderer.render(preview.blob, PREVIEW_SIZES.screen, preview.orientation);
-      const thumb: RenderedPreview = await previewRenderer.render(preview.blob, PREVIEW_SIZES.thumb, preview.orientation);
-      return { thumb, screen, error: null };
-    } catch (error) {
-      return { thumb: null, screen: null, error: `Preview not rendered: ${errorMessage(error)}` };
-    }
-  };
+  const renderPreviews = (preview: EmbeddedPreview | null, format: ImageFormat | null) =>
+    renderImportPreviews(previewRenderer, preview, format, PREVIEW_SIZES);
 
   // Previews are made from the camera's JPEG, not from the recipe, so they
   // carry the default recipe's hash: a preset applied at import then shows
@@ -1004,7 +991,7 @@ function runJob(setup: JobSetup): ImportJob {
     }
 
     const inspected = inspectImage(new Uint8Array(await content.arrayBuffer()), content);
-    const previews = await renderPreviews(inspected?.preview ?? null);
+    const previews = await renderPreviews(inspected?.preview ?? null, inspected?.metadata.format ?? null);
     checkStopped();
 
     patch(index, { state: 'uploading', sentBytes: 0, error: prep.unstagedNote });
