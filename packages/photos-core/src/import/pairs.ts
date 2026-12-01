@@ -1,6 +1,8 @@
 /**
  * RAW+JPEG pairs (spec 6.8): the same base name, ignoring case, and
- * capture times within 2 s of each other (or both unknown).
+ * capture times within 2 s of each other (or both unknown). The camera's
+ * own picture may be a HEIF instead of a JPEG (Fujifilm's and Sony's
+ * RAW+HEIF): it pairs the same way, and "JPEG" below means either.
  */
 
 import type { ImageFormat } from '../library/types';
@@ -8,7 +10,10 @@ import type { ImageFormat } from '../library/types';
 export const RAW_FORMATS: ReadonlySet<ImageFormat> = new Set(['raf', 'dng', 'arw', 'cr2', 'nef']);
 
 const RAW_EXTENSIONS = new Set(['raf', 'dng', 'arw', 'cr2', 'nef']);
-const JPEG_EXTENSIONS = new Set(['jpg', 'jpeg']);
+const JPEG_EXTENSIONS = new Set(['jpg', 'jpeg', 'heic', 'heif', 'hif']);
+
+/** The formats of the camera's own picture beside its RAW: JPEG, or HEIF (import's 'heic'). */
+export const PAIRED_PICTURE_FORMATS: ReadonlySet<ImageFormat> = new Set<ImageFormat>(['jpeg', 'heic']);
 const PAIR_WINDOW_MS = 2000;
 
 function splitName(name: string): { base: string; ext: string } {
@@ -84,7 +89,7 @@ export interface PairableFile {
 export function isRawJpegPair(raw: PairableFile, jpeg: PairableFile): boolean {
   return (
     RAW_FORMATS.has(raw.format) &&
-    jpeg.format === 'jpeg' &&
+    PAIRED_PICTURE_FORMATS.has(jpeg.format) &&
     pairBaseName(raw.name) === pairBaseName(jpeg.name) &&
     captureTimesMatch(raw.capturedAt, jpeg.capturedAt)
   );
@@ -95,7 +100,7 @@ export function findRawJpegPairs(files: readonly PairableFile[]): { raw: Pairabl
   const out: { raw: PairableFile; jpeg: PairableFile }[] = [];
   const used = new Set<string>();
   for (const jpeg of files) {
-    if (jpeg.format !== 'jpeg') continue;
+    if (!PAIRED_PICTURE_FORMATS.has(jpeg.format)) continue;
     const raw = files.find((r) => !used.has(r.id) && isRawJpegPair(r, jpeg));
     if (raw) {
       used.add(raw.id);

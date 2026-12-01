@@ -138,7 +138,7 @@ export function ImportSheet() {
           {summary.pairCount > 0 && (
             <fieldset className={styles.choice}>
               <legend className={styles.legend}>
-                {plural(summary.pairCount, 'photo was', 'photos were')} saved as both RAW and JPEG
+                {plural(summary.pairCount, 'photo was', 'photos were')} saved as both RAW and {summary.pairWords ?? 'JPEG'}
               </legend>
               <label className={styles.option}>
                 <input type="radio" name="pairs" checked={pairs === 'both'} onChange={() => setPairs('both')} />

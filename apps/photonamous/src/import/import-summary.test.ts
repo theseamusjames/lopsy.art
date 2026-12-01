@@ -75,6 +75,22 @@ describe("a phone's photos", () => {
     expect(s.photoCount).toBe(6);
     expect(s.skippedNames).toEqual([]);
     expect(s.pairCount).toBe(0);
+    expect(s.pairWords).toBeNull();
+  });
+
+  it("pairs a camera's HEIF with its RAW, as a JPEG, and says which", () => {
+    const heif = summarizeImport([
+      { name: 'DSCF0001.RAF', size: 50_000_000 },
+      { name: 'DSCF0001.HIF', size: 6_000_000 },
+    ]);
+    expect([heif.pairCount, heif.pairJpegBytes, heif.pairWords]).toEqual([1, 6_000_000, 'HEIF']);
+    const both = summarizeImport([
+      { name: 'DSCF0001.RAF', size: 50_000_000 },
+      { name: 'DSCF0001.HIF', size: 6_000_000 },
+      { name: 'DSC00002.ARW', size: 40_000_000 },
+      { name: 'DSC00002.JPG', size: 9_000_000 },
+    ]);
+    expect([both.pairCount, both.pairWords]).toEqual([2, 'JPEG or HEIF']);
   });
 });
 
