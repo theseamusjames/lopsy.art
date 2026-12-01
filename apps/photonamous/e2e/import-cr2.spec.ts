@@ -118,7 +118,7 @@ test.describe('Canon CR2', () => {
     test.skip(cr3.length === 0, 'needs the CR3 samples in LOPSY_CR2_SAMPLES');
     await emptyLibrary(page);
     await choose(page, cr3.map((f) => join(samples ?? '', f)));
-    await expect(page.getByText('None of these files are photos this app can read (RAF, DNG, ARW, CR2, NEF, JPEG, PNG or WebP).')).toBeVisible();
+    await expect(page.getByText('None of these files are photos this app can read (RAF, DNG, ARW, CR2, NEF, JPEG, PNG, WebP, AVIF, HEIC/HEIF or JPEG XL).')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Import 0 photos' })).toBeDisabled();
   });
 

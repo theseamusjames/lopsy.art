@@ -62,13 +62,13 @@ test('an import reports the files it leaves out and the files it refuses, by for
   await (await chooser).setFiles([
     { name: 'harbour.jpg', mimeType: 'image/jpeg', buffer: await generatedJpeg(page, 30, 480, 320) },
     { name: 'Ada Lovelace notes.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('These are notes, not a photo.') },
-    { name: 'Ada portrait.heic', mimeType: 'image/heic', buffer: Buffer.from('not read here') },
+    { name: 'Ada portrait.psd', mimeType: 'image/vnd.adobe.photoshop', buffer: Buffer.from('not read here') },
     { name: 'Ada recipe.txt', mimeType: 'text/plain', buffer: Buffer.from('flour, eggs') },
   ]);
   // The sheet says the two that are not photos are left out: that is when they are reported.
   await expect(page.getByText('2 files are not photos and will be left out')).toBeVisible();
   const left = [
-    { name: 'file_error', properties: { app: 'photonamous', kind: 'unsupported-type', reason: 'File type not supported', format: 'heic', count: 1 } },
+    { name: 'file_error', properties: { app: 'photonamous', kind: 'unsupported-type', reason: 'File type not supported', format: 'psd', count: 1 } },
     { name: 'file_error', properties: { app: 'photonamous', kind: 'unsupported-type', reason: 'File type not supported', format: 'other', count: 1 } },
   ];
   expect(await settledFileErrors(page, 2)).toEqual(left);
