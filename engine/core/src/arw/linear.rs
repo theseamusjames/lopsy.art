@@ -85,9 +85,13 @@ pub struct ArwPrepared {
     pub params: ArwRenderParams,
     /// `width × height` values, the Bayer mosaic of the crop.
     pub plane: Vec<f32>,
-    /// The lens data the file records, which this decode does not apply.
+    /// What the file records that this decode does not apply: lens tables
+    /// it carries but that could not be read.
     pub unhandled: Vec<String>,
     pub debug_log: Vec<String>,
+    /// The lens corrections the file's tables offer (`super::lens`), on the
+    /// oriented crop at full size.
+    pub lens: Option<crate::lens::LensDescription>,
 }
 
 /// Decode an ARW to linear camera RGB for the develop chain. An error is a
@@ -122,7 +126,12 @@ pub fn prepare_arw(data: &[u8]) -> Result<ArwPrepared, String> {
         default_exposure_ev: 0.0,
         highlight_chroma: None,
     };
-    Ok(ArwPrepared { params, plane, unhandled: stored.unhandled, debug_log: stored.debug_log })
+    let (mut unhandled, mut debug_log) = (stored.unhandled, stored.debug_log);
+    let lens = super::lens::describe(&stored.lens_tables, c.width, c.height, stored.orientation, &mut debug_log);
+    if lens.is_none() && stored.lens_tables.any() {
+        unhandled.push("lens data (tags 0x7031–0x7037) this decoder could not read".into());
+    }
+    Ok(ArwPrepared { params, plane, unhandled, debug_log, lens })
 }
 
 /// The develop settings an ARW opens with: the as-shot white balance
