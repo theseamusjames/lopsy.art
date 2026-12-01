@@ -274,6 +274,18 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   in the RAW step, its shadows tint follows the exposure there, and the
   Amount blends the tone step's profile part with the colour before it.
   Absent or at their defaults, nothing is composed or blended.
+- **Camera profiles the user adds** (`lopsy_core::dcp`, from the DNG
+  specification only) are untrusted files: `CameraProfile::parse` caps
+  the size and every table, checks every count against the file and
+  every number for finiteness, and refuses with a sentence. Their
+  matrices give `camToRgb` per white through `dng::camera_color`
+  (`cameraProfileWhite`, with the photo's `asShotGain` from the RAW
+  description); their hue/saturation map and look table run in the tone
+  pass from one float texture (`setDevelopCameraProfile`,
+  `develop::camera_profile`), the map first on scene data, the look
+  table inside the Amount; their tone curve is the base curve. Tests
+  write their own profiles (`dcp::test_writer`); `tests/render.rs`
+  compares the pass with `dcp::table_reference` and `tone_reference`.
 - Develop shaders compile lazily through `ShaderPrograms::<name>()`, never
   in `compile_all`.
 - **Tiles.** A document can be one rectangle of a larger picture
