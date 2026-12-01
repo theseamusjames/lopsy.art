@@ -5,7 +5,6 @@ import { MAX_PRINT_PROFILE_BYTES, printProfileName } from '@lopsy/photos-core/li
 import { Button } from '../../components/Button/Button';
 import { IconButton } from '../../components/IconButton/IconButton';
 import { Popover } from '../../components/Popover/Popover';
-import { showErrorToast, showToast } from '../../app/toasts';
 import { track } from '../../app/track';
 import { printProfileFileError } from '../../app/file-error-events';
 import type { PrintProfileSummary } from '../../engine/print-profile-summary';
@@ -39,6 +38,9 @@ export function PrintPreview({ shelf, isDisabled = false, describe }: PrintPrevi
   const choice = usePrintPreview();
   const [isOpen, setIsOpen] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
+  // What the last add or remove did, said in the panel (a live region), where the person is.
+  const [message, setMessage] = useState<{ readonly kind: 'done' | 'error'; readonly text: string } | null>(null);
+  const say = (kind: 'done' | 'error', text: string) => setMessage({ kind, text });
   const fileRef = useRef<HTMLInputElement>(null);
   const id = useId();
   const profile = chosenProfile(shelf.profiles, choice.profileId);
@@ -54,8 +56,9 @@ export function PrintPreview({ shelf, isDisabled = false, describe }: PrintPrevi
   };
 
   const addFile = async (file: File) => {
+    setMessage(null);
     if (file.size > MAX_PRINT_PROFILE_BYTES) {
-      showErrorToast(`“${file.name}” is larger than the ${MAX_PRINT_PROFILE_BYTES / (1024 * 1024)} MB a printer profile is read up to.`);
+      say('error', `“${file.name}” is larger than the ${MAX_PRINT_PROFILE_BYTES / (1024 * 1024)} MB a printer profile is read up to.`);
       track.error(printProfileFileError('too-large', MAX_PRINT_PROFILE_BYTES));
       return;
     }
@@ -66,16 +69,16 @@ export function PrintPreview({ shelf, isDisabled = false, describe }: PrintPrevi
       try {
         summary = describe(bytes);
       } catch (err) {
-        showErrorToast(`“${file.name}” cannot be used to preview a print. ${err instanceof Error ? err.message : String(err)}`);
+        say('error', `“${file.name}” cannot be used to preview a print. ${err instanceof Error ? err.message : String(err)}`);
         track.error(printProfileFileError('unreadable', MAX_PRINT_PROFILE_BYTES));
         return;
       }
       const added = await shelf.add({ content: file, name: printProfileName(summary.description, file.name), device: summary.device });
       rememberProfileBytes(added, bytes);
       choice.set({ profileId: added.id, isOn: true });
-      showToast(`Added “${added.name}”. The print preview is on.`);
+      say('done', `Added “${added.name}”. The print preview is on.`);
     } catch (err) {
-      showErrorToast(`The profile could not be kept in the library. ${err instanceof Error ? err.message : String(err)}`);
+      say('error', `The profile could not be kept in the library. ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsWorking(false);
     }
@@ -89,13 +92,14 @@ export function PrintPreview({ shelf, isDisabled = false, describe }: PrintPrevi
 
   const remove = async () => {
     if (!profile) return;
+    setMessage(null);
     setIsWorking(true);
     try {
       await shelf.remove(profile);
       choice.set({ profileId: null, isOn: false });
-      showToast(`Removed “${profile.name}”.`);
+      say('done', `Removed “${profile.name}”.`);
     } catch (err) {
-      showErrorToast(`The profile could not be removed. ${err instanceof Error ? err.message : String(err)}`);
+      say('error', `The profile could not be removed. ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsWorking(false);
     }
@@ -177,6 +181,13 @@ export function PrintPreview({ shelf, isDisabled = false, describe }: PrintPrevi
                   data-testid="print-profile-input"
                 />
               </div>
+              {/* Two live regions, always there, so a message is announced when it arrives. */}
+              <p className={styles.done} role="status">
+                {message?.kind === 'done' ? message.text : ''}
+              </p>
+              <p className={styles.error} role="alert">
+                {message?.kind === 'error' ? message.text : ''}
+              </p>
               <div className={styles.group}>
                 <span id={`${id}-intent`} className={styles.legend}>
                   Colours the printer cannot make
