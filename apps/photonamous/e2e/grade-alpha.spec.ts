@@ -141,6 +141,7 @@ test.describe('grading a layer keeps its transparency', () => {
     tone: { 'tone.exposure': 1, 'tone.contrast': 40, 'tone.highlights': -50, 'tone.shadows': 50, 'tone.whites': 20, 'tone.blacks': -20 },
     color: { 'color.vibrance': 50, 'color.saturation': -30 },
     curves: { 'curves.luminance': [{ x: 0, y: 0.2 }, { x: 0.5, y: 0.6 }, { x: 1, y: 1 }] },
+    'color curves': { 'colorCurves.saturationByHue': [{ x: 0.2, y: 0.9 }, { x: 0.6, y: 0.3 }], 'colorCurves.hueByHue': [{ x: 0.5, y: 0.8 }] },
     'color by hue': { 'colorByHue.blue.saturation': 60, 'colorByHue.green.hue': 30 },
     'color grading': { 'colorGrading.shadows.saturation': 60, 'colorGrading.shadows.hue': 200, 'colorGrading.highlights.saturation': 40 },
     detail: { 'sharpness.amount': 120, 'noise.luminance': 60, 'noise.color': 60 },

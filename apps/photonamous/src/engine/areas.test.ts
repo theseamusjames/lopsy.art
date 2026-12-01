@@ -19,7 +19,13 @@ import {
   COLOR_CHROMA_SCALE,
   COLOR_RANGE_SCALE,
   COMPONENT_FLOATS,
+  SMOOTH_RANGE_MAX,
+  SMOOTH_RANGE_MIN,
+  SMOOTH_SIGMA_SCALE,
+  STROKE_ERASES,
+  STROKE_FOLLOWS_EDGES,
   areaMaskKey,
+  areaMasksReach,
   areaMaskValues,
   areaValues,
   docAngle,
@@ -30,6 +36,7 @@ import {
   linearToDoc,
   radialFromDoc,
   radialToDoc,
+  smoothingFloats,
   sourceAngle,
   sourceToDoc,
   strokeBlock,
@@ -243,6 +250,64 @@ describe('areaMaskValues', () => {
     expect(strokes[3]).toBe(1);
     expect(strokes[6]).toBe(30);
     expect(strokes[9]).toBe(15);
+  });
+
+  it('marks a stroke that follows edges in its flags, alone and with erase', () => {
+    const out = areaMaskValues(only(brushRecipe({ s1: { ...STROKE, g: true }, s2: { ...STROKE, e: true, g: true } })), PLAIN);
+    const strokes = Array.from(out?.strokes ?? []);
+    expect(strokes[3]).toBe(STROKE_FOLLOWS_EDGES);
+    expect(strokes[4 + 6 + 3]).toBe(STROKE_ERASES + STROKE_FOLLOWS_EDGES);
+    const key = areaMaskKey(only(brushRecipe()), PLAIN);
+    expect(areaMaskKey(only(brushRecipe({ s1: { ...STROKE, g: true } })), PLAIN)).not.toBe(key);
+  });
+
+  it("sends a range's Smoothness as σ in pixels of the long edge and ρ, and nothing more when it has none", () => {
+    const part = addComponent(brushRecipe(), 'a1', 'brightness', 'p1', 'intersect');
+    const colour = part && addComponent(applyRecipeChanges(brushRecipe(), part.values), 'a1', 'color', 'p2', 'add');
+    if (!part || !colour) throw new Error('no component');
+    const base = applyRecipeChanges(applyRecipeChanges(brushRecipe(), part.values), colour.values);
+    const smoothed = applyRecipeChanges(base, {
+      'areas.a1.parts.p1.range': { lo: 20, hi: 70, soft: 5, smooth: 50 },
+      'areas.a1.parts.p2.range': { hue: 90, chroma: 50, range: 40, soft: 10, smooth: 100 },
+    });
+    const floats = (r: Recipe, frame = PLAIN) => Array.from(areaMaskValues(only(r), frame)?.components ?? []);
+    const at = (c: number[], i: number) => c.slice(i * COMPONENT_FLOATS, (i + 1) * COMPONENT_FLOATS);
+    expect(at(floats(base), 1).slice(5)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(at(floats(base), 2).slice(6)).toEqual([0, 0, 0, 0, 0, 0]);
+    const b = at(floats(smoothed), 1);
+    expect(b.slice(0, 5).map((v) => Number(v.toFixed(5)))).toEqual([3, 2, 0.2, 0.7, 0.05]);
+    // Half of SMOOTH_SIGMA_SCALE of the 600-pixel long edge, and ρ halfway.
+    expect(b[8]).toBeCloseTo(0.5 * SMOOTH_SIGMA_SCALE * 600, 5);
+    expect(b[9]).toBeCloseTo((SMOOTH_RANGE_MIN + SMOOTH_RANGE_MAX) / 2, 6);
+    expect(b.slice(5, 8)).toEqual([0, 0, 0]);
+    const c = at(floats(smoothed), 2);
+    expect(c[4]).toBeCloseTo(0.4 * COLOR_RANGE_SCALE, 6);
+    expect(c[8]).toBeCloseTo(SMOOTH_SIGMA_SCALE * 600, 5);
+    expect(c[9]).toBeCloseTo(SMOOTH_RANGE_MAX, 6);
+    // In pixels of the document: twice the source, twice the σ.
+    const doubled = at(floats(smoothed, { ...PLAIN, sourceWidth: 2 * PLAIN.sourceWidth, sourceHeight: 2 * PLAIN.sourceHeight }), 1);
+    expect(doubled[8]).toBeCloseTo(2 * (b[8] ?? 0), 5);
+    expect(smoothingFloats(0, PLAIN)).toBeNull();
+    expect(smoothingFloats(undefined, PLAIN)).toBeNull();
+    expect(areaMaskKey(only(smoothed), PLAIN)).not.toBe(areaMaskKey(only(base), PLAIN));
+  });
+
+  it("knows how far round a pixel the masks read, as the engine's apron counts it", () => {
+    expect(areaMasksReach(brushRecipe(), PLAIN)).toBe(0);
+    // A stroke of radius 5 % of 600 that follows edges: 30 and two pixels; twice the size, twice the radius.
+    const edges = brushRecipe({ s1: { ...STROKE, g: true }, s2: STROKE });
+    expect(areaMasksReach(edges, PLAIN)).toBe(32);
+    expect(areaMasksReach(edges, { ...PLAIN, sourceWidth: 1200, sourceHeight: 800 })).toBe(62);
+    expect(areaMasksReach(brushRecipe({ s1: { ...STROKE, g: true, r: [100, 50] } }), PLAIN)).toBe(32);
+    const part = addComponent(brushRecipe(), 'a1', 'brightness', 'p1', 'add');
+    if (!part) throw new Error('no component');
+    const ranged = applyRecipeChanges(brushRecipe(), part.values);
+    expect(areaMasksReach(ranged, PLAIN)).toBe(0);
+    // Smoothness 100 at 600 px: σ 1.8, ceil(3.6) taps and the guide's pixel.
+    const smoothed = applyRecipeChanges(ranged, { 'areas.a1.parts.p1.range': { lo: 20, hi: 70, soft: 5, smooth: 100 } });
+    expect(areaMasksReach(smoothed, PLAIN)).toBe(5);
+    // Held to the engine's widest: 64 taps.
+    expect(areaMasksReach(smoothed, { ...PLAIN, sourceWidth: 20000 })).toBe(65);
   });
 
   it('runs every brush of a mask in one block, each with its first stroke and count', () => {

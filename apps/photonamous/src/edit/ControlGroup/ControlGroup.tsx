@@ -37,9 +37,11 @@ export interface ControlGroupProps {
   readonly controlNotes?: Readonly<Record<string, string>>;
   /** Rows shown under the heading, above the sliders (White balance's mode and picker). */
   readonly children?: ReactNode;
+  /** More of the heading's buttons, before the Auto button (Perspective's Auto menu). */
+  readonly headingActions?: ReactNode;
 }
 
-export function ControlGroup({ group, recipe, isDisabled, isOpen, onToggle, hide, onChange, onCommit, onReset, onAuto, autoTitle, autoLabel = 'Auto', autoRef, displays, note, values, controlNotes, children }: ControlGroupProps) {
+export function ControlGroup({ group, recipe, isDisabled, isOpen, onToggle, hide, onChange, onCommit, onReset, onAuto, autoTitle, autoLabel = 'Auto', autoRef, displays, note, values, controlNotes, children, headingActions }: ControlGroupProps) {
   const isDefault = isGroupDefault(recipe, group);
   return (
     <EditSection
@@ -50,6 +52,7 @@ export function ControlGroup({ group, recipe, isDisabled, isOpen, onToggle, hide
       hide={hide}
       actions={
         <>
+          {headingActions}
           {onAuto && (
             <button ref={autoRef} type="button" className={styles.actionButton} aria-label={`${autoLabel} ${group.title}`} title={autoTitle} disabled={isDisabled} onClick={onAuto}>
               {autoLabel}

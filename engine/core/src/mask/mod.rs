@@ -19,12 +19,13 @@
 //!
 //! **Components.** Linear and radial are `crate::areas`' gradients
 //! ([`crate::areas::linear_value`], [`crate::areas::radial_value`]). A
-//! brush is its strokes folded in order ([`strokes::fold`]). Brightness and
+//! brush is its strokes folded in order ([`strokes::fold_following`]; a
+//! stroke that follows edges is measured on the reference, below). Brightness and
 //! colour ranges are measured on the **reference**: the photo before any
 //! edit, the composite at stage 1 of the develop chain taken to linear
 //! Rec. 2020 by [`ReferenceDecode`] (a RAW photo's as-shot camera matrix and
 //! baseline exposure, or the input decode of any other), so no slider moves
-//! a range. Per pixel, no smoothing:
+//! a range. Per pixel, before any smoothing:
 //!
 //! ```text
 //! rgb = max(reference linear Rec. 2020, 0);  Lab = OkLab(rgb)
@@ -36,6 +37,29 @@
 //! colour(a0, b0, radius, soft):
 //!     v = 1 − smoothstep(radius, radius + max(soft, 0.001), |ab − (a0, b0)|)
 //! ```
+//!
+//! **Smoothing** ([`Smoothing`], a range's `σ` in pixels and `ρ` in OkLab):
+//! a range with `σ` > 0 is refined against the reference by a joint
+//! bilateral filter, run across and then down, each a pass of
+//! `T = min(ceil(2σ), 64)` texels either side:
+//!
+//! ```text
+//! w(k, q, p) = exp(−(k² / (2σ²) + |lab(q) − lab(p)|² / (2ρ²)))
+//! across(p)  = Σ_k w(k, p + (k, 0), p) · v(p + (k, 0)) / Σ_k w(k, p + (k, 0), p)
+//! down(p)    = Σ_k w(k, p + (0, k), p) · across(p + (0, k)) / Σ_k w(…)
+//! ```
+//!
+//! `v` is the range's value per pixel, as above, and `lab` the guide: OkLab
+//! of the mean of the 3 × 3 texels round a pixel (as a stroke that follows
+//! edges compares), so the noise in the guide is a third of the picture's
+//! and the weights do not keep the very noise the smoothing is to take out
+//! (an edge moves by at most a pixel for it). Neighbours alike the pixel
+//! are averaged, so the noise that took a range in and out pixel by pixel
+//! averages out, while across an edge (a difference well past `ρ`) the
+//! weights fall to nothing and the edge stays where it is. A texel off the
+//! picture is its nearest edge texel (as a GPU clamps), so a tile with an
+//! apron of `T + 1` ([`Mask::reach`]) is the whole's. With `σ` = 0 the range is
+//! the per-pixel value, as it always was.
 //!
 //! **The chromaticity.** OkLab's `a`, `b` and `L` all scale by the cube
 //! root of a change of exposure, so `ab / L` is the same for a surface a
@@ -63,6 +87,7 @@
 //! | | brush: first stroke, stroke count (into `strokes`, counted in strokes) |
 //! | | brightness: lo, hi, soft (0..1) |
 //! | | colour: a0, b0, radius, soft |
+//! | 8, 9 | a range's smoothing: σ (pixels, 0 off, to [`MAX_SMOOTH_SIGMA`]), ρ (OkLab, at least [`MIN_SMOOTH_RANGE`]) |
 //!
 //! The rest of a component's floats are 0 and ignored. `strokes` is a run
 //! of strokes in [`strokes::parse`]'s format, in whole-document pixels. At
@@ -95,6 +120,42 @@ pub const CHROMA_OFFSET: f32 = 0.05;
 pub const CHROMA_SHADOW_FLOOR: f32 = 0.016704;
 /// The narrowest softness a range has, so its edges never divide by 0.
 pub const MIN_SOFT: f32 = 1e-3;
+/// The widest a range's smoothing is, σ in pixels: 64 texels either side.
+pub const MAX_SMOOTH_SIGMA: f32 = 32.0;
+/// The narrowest a smoothing's ρ is, so its weights never divide by 0.
+pub const MIN_SMOOTH_RANGE: f32 = 1e-3;
+/// The most texels either side one pass of a smoothing reads.
+pub const MAX_SMOOTH_TAPS: u32 = 64;
+
+/// A range's smoothing (the module's "Smoothing"): off when `sigma` is 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Smoothing {
+    /// The spatial σ, in pixels, 0..=[`MAX_SMOOTH_SIGMA`].
+    pub sigma: f32,
+    /// How unlike (OkLab distance) a neighbour may be and still count.
+    pub range: f32,
+}
+
+impl Smoothing {
+    pub fn is_on(&self) -> bool {
+        self.sigma > 0.0
+    }
+
+    /// Texels either side each pass reads: 0 when off.
+    pub fn taps(&self) -> u32 {
+        if self.is_on() { ((2.0 * self.sigma).ceil() as u32).clamp(1, MAX_SMOOTH_TAPS) } else { 0 }
+    }
+
+    /// The weight of the texel `k` along from the pixel, of OkLab `q`, for
+    /// a pixel of OkLab `p`. `develop/area_mask_build.wgsl` and
+    /// `develop/mask_refine.wgsl` write the same expression.
+    pub fn weight(&self, k: i32, q: [f32; 3], p: [f32; 3]) -> f32 {
+        let (d0, d1, d2) = (q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+        let d2 = d0 * d0 + d1 * d1 + d2 * d2;
+        let k2 = (k * k) as f32;
+        (-(k2 / (2.0 * self.sigma * self.sigma) + d2 / (2.0 * self.range * self.range))).exp()
+    }
+}
 
 /// How a component combines with what came before it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,6 +190,8 @@ impl Component {
 pub struct Part {
     pub op: Op,
     pub component: Component,
+    /// A range's smoothing; off for any other component.
+    pub smoothing: Smoothing,
 }
 
 /// A parsed mask: its parts in order. The first part's op is `Add`.
@@ -143,10 +206,33 @@ impl Mask {
         self.parts.iter().any(|p| p.component.is_range())
     }
 
+    /// Whether anything in it is measured on the reference: a range, or a
+    /// stroke that follows edges.
+    pub fn reads_reference(&self) -> bool {
+        self.has_range() || self.parts.iter().any(|p| matches!(&p.component, Component::Brush { strokes } if strokes.iter().any(|s| s.edges)))
+    }
+
+    /// How far from a pixel its value reads the reference, in pixels: the
+    /// widest smoothing's taps, or a stroke that follows edges' reach
+    /// ([`strokes::edge_reach`]); 0 when every part is per pixel.
+    pub fn reach(&self) -> u32 {
+        self.parts
+            .iter()
+            .map(|p| match &p.component {
+                Component::Brush { strokes } => strokes.iter().map(strokes::edge_reach).max().unwrap_or(0),
+                c if c.is_range() && p.smoothing.is_on() => p.smoothing.taps() + 1,
+                _ => 0,
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
     /// The value at document point (`x`, `y`) (a pixel's centre in the
     /// whole picture), before the area's invert and amount. `reference`
     /// gives the pixel's `[L, a, b]` ([`reference`]); it is called at most
-    /// once, and only when a range needs it.
+    /// once, and only when a range needs it. Per pixel only: a range is
+    /// taken unsmoothed and a stroke that follows edges as one that does
+    /// not; [`Mask::render`] is the whole reference.
     pub fn value(&self, x: f32, y: f32, reference: impl Fn() -> [f32; 3]) -> f32 {
         let mut lab: Option<[f32; 3]> = None;
         let mut m = 0.0f32;
@@ -155,16 +241,145 @@ impl Mask {
                 Component::Linear { p0, p1 } => linear_value(*p0, *p1, x, y),
                 Component::Radial { centre, radii, rotation, feather } => radial_value(*centre, *radii, *rotation, *feather, x, y),
                 Component::Brush { strokes } => strokes::fold(strokes, x, y),
-                Component::Brightness { lo, hi, soft } => brightness_value(*lo, *hi, *soft, lab.get_or_insert_with(&reference)[0]),
-                Component::Color { a0, b0, radius, soft } => {
-                    let r = lab.get_or_insert_with(&reference);
-                    color_value(*a0, *b0, *radius, *soft, [r[1], r[2]])
-                }
+                c => range_value(c, *lab.get_or_insert_with(&reference)),
             };
             m = combine(if i == 0 { Op::Add } else { part.op }, m, v);
         }
         m
     }
+
+    /// The mask over `picture`, one value a texel in rows: every component
+    /// as the GPU builds it, strokes that follow edges and smoothed ranges
+    /// included, each pixel at its place in the whole (`picture.origin`).
+    pub fn render(&self, picture: &ReferencePicture) -> Vec<f32> {
+        let smoothed: Vec<Option<Vec<f32>>> =
+            self.parts.iter().map(|p| (p.component.is_range() && p.smoothing.is_on()).then(|| smooth_range(&p.component, p.smoothing, picture))).collect();
+        let lab = |px: i64, py: i64| picture.mean_lab(px, py);
+        let (w, h) = (picture.width, picture.height);
+        let mut out = Vec::with_capacity(w * h);
+        for ty in 0..h {
+            for tx in 0..w {
+                let x = (picture.origin.0 + tx as i64) as f32 + 0.5;
+                let y = (picture.origin.1 + ty as i64) as f32 + 0.5;
+                let mut m = 0.0f32;
+                for (i, part) in self.parts.iter().enumerate() {
+                    let v = match &part.component {
+                        Component::Linear { p0, p1 } => linear_value(*p0, *p1, x, y),
+                        Component::Radial { centre, radii, rotation, feather } => radial_value(*centre, *radii, *rotation, *feather, x, y),
+                        Component::Brush { strokes } => strokes::fold_following(strokes, x, y, Some(&lab)),
+                        c => match &smoothed[i] {
+                            Some(values) => values[ty * w + tx],
+                            None => range_value(c, picture.range_lab(tx as i64, ty as i64)),
+                        },
+                    };
+                    m = combine(if i == 0 { Op::Add } else { part.op }, m, v);
+                }
+                out.push(m);
+            }
+        }
+        out
+    }
+}
+
+/// A range component's value for a pixel of reference `[L, a, b]`
+/// ([`reference`]); 0 for a component that is no range.
+pub fn range_value(component: &Component, lab: [f32; 3]) -> f32 {
+    match component {
+        Component::Brightness { lo, hi, soft } => brightness_value(*lo, *hi, *soft, lab[0]),
+        Component::Color { a0, b0, radius, soft } => color_value(*a0, *b0, *radius, *soft, [lab[1], lab[2]]),
+        _ => 0.0,
+    }
+}
+
+/// The reference of a picture (or of a tile of one): the stage-1 composite
+/// through the reference decode, linear Rec. 2020 with negatives at 0, for
+/// what reads neighbours (smoothing, strokes that follow edges).
+#[derive(Clone, Debug)]
+pub struct ReferencePicture {
+    pub width: usize,
+    pub height: usize,
+    /// The whole-picture pixel of its first texel.
+    pub origin: (i64, i64),
+    linear: Vec<[f32; 3]>,
+}
+
+impl ReferencePicture {
+    /// From each texel's linear Rec. 2020, in rows.
+    pub fn new(width: usize, height: usize, origin: (i64, i64), linear: Vec<[f32; 3]>) -> Self {
+        assert_eq!(linear.len(), width * height, "one colour a texel");
+        let linear = linear.into_iter().map(|c| c.map(|v| v.max(0.0))).collect();
+        ReferencePicture { width, height, origin, linear }
+    }
+
+    /// From stage-1 pixels (RGBA f32 rows) through `decode`.
+    pub fn from_rgba(pixels: &[f32], width: usize, height: usize, origin: (i64, i64), decode: &ReferenceDecode) -> Self {
+        Self::new(width, height, origin, pixels.chunks_exact(4).map(|p| decode.apply([p[0], p[1], p[2]])).collect())
+    }
+
+    /// The texel at (`tx`, `ty`), clamped to the picture as a GPU clamps.
+    fn texel(&self, tx: i64, ty: i64) -> [f32; 3] {
+        let x = tx.clamp(0, self.width as i64 - 1) as usize;
+        let y = ty.clamp(0, self.height as i64 - 1) as usize;
+        self.linear[y * self.width + x]
+    }
+
+    /// OkLab of texel (`tx`, `ty`).
+    pub fn oklab(&self, tx: i64, ty: i64) -> [f32; 3] {
+        to_oklab(&oklab_matrices(), self.texel(tx, ty))
+    }
+
+    /// [`reference`] of texel (`tx`, `ty`): what a range measures.
+    pub fn range_lab(&self, tx: i64, ty: i64) -> [f32; 3] {
+        reference_from_oklab(self.oklab(tx, ty))
+    }
+
+    /// OkLab of the mean of the 3 × 3 texels round whole-picture pixel
+    /// (`px`, `py`): what a stroke that follows edges compares, and a
+    /// smoothing's guide. A pixel off the picture is its nearest edge
+    /// texel's, as the GPU reads its guide texture.
+    pub fn mean_lab(&self, px: i64, py: i64) -> [f32; 3] {
+        let tx = (px - self.origin.0).clamp(0, self.width as i64 - 1);
+        let ty = (py - self.origin.1).clamp(0, self.height as i64 - 1);
+        let mut sum = [0.0f32; 3];
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let c = self.texel(tx + dx, ty + dy);
+                for k in 0..3 {
+                    sum[k] += c[k];
+                }
+            }
+        }
+        to_oklab(&oklab_matrices(), sum.map(|v| v / 9.0))
+    }
+}
+
+/// A range's value over `picture`, smoothed (the module's "Smoothing"):
+/// across, then down.
+pub fn smooth_range(component: &Component, smoothing: Smoothing, picture: &ReferencePicture) -> Vec<f32> {
+    let (w, h) = (picture.width, picture.height);
+    let (ox, oy) = picture.origin;
+    let lab: Vec<[f32; 3]> = (0..w * h).map(|i| picture.mean_lab(ox + (i % w) as i64, oy + (i / w) as i64)).collect();
+    let values: Vec<f32> = (0..w * h).map(|i| range_value(component, picture.range_lab((i % w) as i64, (i / w) as i64))).collect();
+    let taps = smoothing.taps() as i32;
+    let pass = |source: &[f32], (sx, sy): (i64, i64)| -> Vec<f32> {
+        (0..w * h)
+            .map(|i| {
+                let (x, y) = ((i % w) as i64, (i / w) as i64);
+                let (mut sum, mut total) = (0.0f32, 0.0f32);
+                for k in -taps..=taps {
+                    let qx = (x + sx * i64::from(k)).clamp(0, w as i64 - 1) as usize;
+                    let qy = (y + sy * i64::from(k)).clamp(0, h as i64 - 1) as usize;
+                    let q = qy * w + qx;
+                    let wt = smoothing.weight(k, lab[q], lab[i]);
+                    sum += wt * source[q];
+                    total += wt;
+                }
+                sum / total
+            })
+            .collect()
+    };
+    let across = pass(&values, (1, 0));
+    pass(&across, (0, 1))
 }
 
 /// `m` with `v` combined into it by `op`.
@@ -185,7 +400,11 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
 /// (OkLab lightness, 0..1) and the chromaticity, `ab / (L + 0.05)` from
 /// `L` = 0.24 up and falling toward grey below ([`CHROMA_SHADOW_FLOOR`]).
 pub fn reference(rgb_linear_rec2020: [f32; 3]) -> [f32; 3] {
-    let lab = to_oklab(&oklab_matrices(), rgb_linear_rec2020.map(|v| v.max(0.0)));
+    reference_from_oklab(to_oklab(&oklab_matrices(), rgb_linear_rec2020.map(|v| v.max(0.0))))
+}
+
+/// [`reference`] of a colour already in OkLab.
+pub fn reference_from_oklab(lab: [f32; 3]) -> [f32; 3] {
     // ab / max(L + 0.05, floor / L²), written so that black is 0, not 0 / 0.
     let l2 = lab[0] * lab[0];
     let k = l2 / (l2 * (lab[0] + CHROMA_OFFSET)).max(CHROMA_SHADOW_FLOOR);
@@ -349,7 +568,9 @@ pub fn parse(components: &[f32], strokes: &[f32]) -> Result<Mask, String> {
             k if k == 4.0 => Component::Color { a0: c[2].clamp(-1.0, 1.0), b0: c[3].clamp(-1.0, 1.0), radius: unit(c[4]), soft: unit(c[5]) },
             k => return Err(format!("Mask component {i}'s kind must be 0 to 4, got {k}")),
         };
-        parts.push(Part { op, component });
+        let sigma = c[8].clamp(0.0, MAX_SMOOTH_SIGMA);
+        let smoothing = if component.is_range() && sigma > 0.0 { Smoothing { sigma, range: c[9].clamp(MIN_SMOOTH_RANGE, 1.0) } } else { Smoothing::default() };
+        parts.push(Part { op, component, smoothing });
     }
     Ok(Mask { parts })
 }
@@ -564,5 +785,139 @@ mod tests {
                 assert_eq!(m.value(px, py, NO_REF), crate::areas::mask(&a, px, py), "({x}, {y})");
             }
         }
+    }
+
+    /// A noisy picture of two tones, linear 0.05 left of column `edge` and
+    /// 0.4 from it on, each pixel's level scaled by up to ±`noise` (a fixed
+    /// hash, so every run is the same).
+    fn noisy_two_tone(w: usize, h: usize, edge: usize, noise: f32) -> ReferencePicture {
+        let mut seed = 0x2545_f491u32;
+        let linear = (0..w * h)
+            .map(|i| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                let jitter = (seed as f32 / u32::MAX as f32) * 2.0 - 1.0;
+                let level = if i % w < edge { 0.05 } else { 0.4 };
+                [level * (1.0 + noise * jitter); 3]
+            })
+            .collect();
+        ReferencePicture::new(w, h, (0, 0), linear)
+    }
+
+    /// Smoothing of `sigma` pixels and `rho` in a range's floats 8 and 9.
+    fn smoothed_brightness(lo: f32, soft: f32, sigma: f32, rho: f32) -> Vec<f32> {
+        comp(3.0, 0.0, &[lo, 1.0, soft, 0.0, 0.0, 0.0, sigma, rho])
+    }
+
+    #[test]
+    fn smoothing_cleans_a_noisy_range_and_keeps_its_edge_where_it_is() {
+        let (w, h, edge) = (64usize, 40usize, 32usize);
+        let picture = noisy_two_tone(w, h, edge, 0.3);
+        // The light side's L is about 0.74, give or take its noise: a range
+        // from 0.72 takes some of its pixels and not others.
+        let raw = parse(&smoothed_brightness(0.72, 0.01, 0.0, 0.0), &[]).unwrap().render(&picture);
+        let smooth = parse(&smoothed_brightness(0.72, 0.01, 3.0, 0.12), &[]).unwrap().render(&picture);
+        let light = |m: &[f32]| -> Vec<f32> { (0..h).flat_map(|y| (edge + 3..w).map(move |x| (x, y))).map(|(x, y)| m[y * w + x]).collect() };
+        let deviation = |v: &[f32]| {
+            let mean = v.iter().sum::<f32>() / v.len() as f32;
+            (v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / v.len() as f32).sqrt()
+        };
+        let raw_light = light(&raw);
+        assert!(raw_light.iter().filter(|&&v| v == 0.0).count() > raw_light.len() / 10, "unsmoothed, the noise takes pixels out");
+        assert!(raw_light.iter().filter(|&&v| v == 1.0).count() > raw_light.len() / 10, "and leaves others in");
+        let smooth_light = light(&smooth);
+        let (before, after) = (deviation(&raw_light), deviation(&smooth_light));
+        eprintln!("light side: deviation {before} unsmoothed, {after} smoothed; least {}", smooth_light.iter().fold(1.0f32, |a, &b| a.min(b)));
+        assert!(before > 0.4 && after < before / 4.0, "smoothed, the light side is even: deviation {before} before, {after} after");
+        assert!(smooth_light.iter().all(|&v| v > 0.25), "and none of it drops out");
+        // The edge stays within a pixel: the dark side is out up to the pixel
+        // before it, the light side in from the pixel after it (the guide's
+        // 3 × 3 mean mixes the two at the pixels either side).
+        for y in 0..h {
+            for x in 0..edge - 1 {
+                assert!(smooth[y * w + x] < 0.02, "dark pixel ({x}, {y}) is {}", smooth[y * w + x]);
+            }
+            for x in edge + 1..w {
+                assert!(smooth[y * w + x] > 0.2, "light pixel ({x}, {y}) is {}", smooth[y * w + x]);
+            }
+        }
+        // Off, it is the per-pixel value, as `value` gives it.
+        let off = parse(&smoothed_brightness(0.72, 0.01, 0.0, 0.3), &[]).unwrap();
+        assert!(!off.parts[0].smoothing.is_on());
+        for (i, &v) in raw.iter().enumerate() {
+            let (x, y) = (i % w, i / w);
+            assert_eq!(v, off.value(x as f32 + 0.5, y as f32 + 0.5, || picture.range_lab(x as i64, y as i64)), "({x}, {y})");
+        }
+    }
+
+    #[test]
+    fn a_smoothing_reads_within_its_taps_so_a_tile_with_that_apron_is_the_whole() {
+        let (w, h) = (48usize, 36usize);
+        let whole = noisy_two_tone(w, h, 20, 0.6);
+        let colour = comp(4.0, 0.0, &[0.0, 0.0, 0.05, 0.05, 0.0, 0.0, 2.2, 0.2]);
+        let brightness = smoothed_brightness(0.5, 0.1, 1.4, 0.05);
+        let mask = parse(&[brightness, colour].concat(), &[]).unwrap();
+        assert_eq!(mask.reach(), 6, "ceil(2 × 2.2), and the guide's 3 × 3");
+        let full = mask.render(&whole);
+        // A tile at (10, 8), 20 × 14 kept, with an apron of 6 round it.
+        let (x0, y0, tw, th) = (4usize, 2usize, 32usize, 26usize);
+        let linear: Vec<[f32; 3]> = (0..tw * th).map(|i| whole.texel((x0 + i % tw) as i64, (y0 + i / tw) as i64)).collect();
+        let tile = mask.render(&ReferencePicture::new(tw, th, (x0 as i64, y0 as i64), linear));
+        for y in 8..22 {
+            for x in 10..30 {
+                assert_eq!(tile[(y - y0) * tw + x - x0], full[y * w + x], "({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
+    fn a_brush_that_follows_edges_stays_on_its_side_of_a_noisy_edge() {
+        let (w, h, edge) = (64usize, 40usize, 32usize);
+        let picture = noisy_two_tone(w, h, edge, 0.15);
+        // A stroke down the dark side, its radius reaching 10 px past the edge.
+        let run = |flags: f32| vec![2.0, 0.0, 1.0, flags, 26.0, -5.0, 16.0, 26.0, 50.0, 16.0];
+        let mask = |flags: f32| parse(&comp(2.0, 0.0, &[0.0, 1.0]), &run(flags)).unwrap();
+        let plain = mask(0.0).render(&picture);
+        let following = mask(2.0);
+        assert!(following.reads_reference() && !mask(0.0).reads_reference());
+        assert_eq!(following.reach(), 18);
+        let m = following.render(&picture);
+        for y in 0..h {
+            assert_eq!(plain[y * w + edge + 4], 1.0, "without edges it crosses");
+            for x in 12..edge - 1 {
+                assert_eq!(m[y * w + x], 1.0, "dark pixel ({x}, {y}) under the brush");
+            }
+            for x in edge..w {
+                assert_eq!(m[y * w + x], 0.0, "light pixel ({x}, {y}) is past the edge");
+            }
+        }
+        // Erasing with it takes away only the side its centre is on.
+        let mut both = run(0.0);
+        both.extend([1.0, 0.0, 1.0, 3.0, 40.0, 20.0, 30.0]);
+        let erased = parse(&comp(2.0, 0.0, &[0.0, 2.0]), &both).unwrap().render(&picture);
+        assert_eq!(erased[20 * w + 20], 1.0, "the dark side keeps the first stroke");
+        let big = parse(&comp(2.0, 0.0, &[0.0, 1.0]), &[1.0, 0.0, 1.0, 0.0, 40.0, 20.0, 30.0]).unwrap().render(&picture);
+        assert_eq!(big[20 * w + 50], 1.0);
+        assert_eq!(erased[20 * w + 50], 0.0, "nothing painted there to take");
+    }
+
+    #[test]
+    fn smoothing_is_read_from_a_ranges_floats_and_held_to_its_limits() {
+        let m = parse(&smoothed_brightness(0.5, 0.1, 100.0, -1.0), &[]).unwrap();
+        assert_eq!(m.parts[0].smoothing, Smoothing { sigma: MAX_SMOOTH_SIGMA, range: MIN_SMOOTH_RANGE });
+        assert_eq!(m.parts[0].smoothing.taps(), MAX_SMOOTH_TAPS);
+        let m = parse(&smoothed_brightness(0.5, 0.1, 0.2, 0.05), &[]).unwrap();
+        assert_eq!(m.parts[0].smoothing.taps(), 1, "a fraction of a pixel still reads its neighbours");
+        assert_eq!(m.reach(), 2);
+        let m = parse(&smoothed_brightness(0.5, 0.1, -3.0, 0.05), &[]).unwrap();
+        assert!(!m.parts[0].smoothing.is_on() && m.reach() == 0);
+        // Only a range smooths: a radial component's floats 8 and 9 are nothing.
+        let m = parse(&comp(1.0, 0.0, &[1.0, 2.0, 3.0, 4.0, 0.5, 0.2, 9.0, 0.1]), &[]).unwrap();
+        assert_eq!(m.parts[0].smoothing, Smoothing::default());
+        let w = Smoothing { sigma: 2.0, range: 0.1 };
+        assert_eq!(w.weight(0, [0.5, 0.0, 0.0], [0.5, 0.0, 0.0]), 1.0, "the pixel itself counts whole");
+        assert!((w.weight(2, [0.5, 0.0, 0.0], [0.5, 0.0, 0.0]) - (-0.5f32).exp()).abs() < 1e-7);
+        assert!((w.weight(0, [0.6, 0.0, 0.0], [0.5, 0.0, 0.0]) - (-0.5f32).exp()).abs() < 1e-6);
     }
 }

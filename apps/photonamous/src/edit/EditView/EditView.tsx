@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react';
-import { ArrowLeft, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2, X } from 'lucide-react';
+import { ArrowLeft, Bandage, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2, X } from 'lucide-react';
 import { DEFAULT_RECIPE, recipeHash, type CurveChannel, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, HistoryStep, Json, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
 import {
@@ -13,6 +13,9 @@ import {
   liveAreas,
   pickGroups,
   removeArea,
+  liveSpots,
+  removeSpot,
+  spotValues,
   type AreaKind,
   type LinearGeometry,
   type RadialGeometry,
@@ -28,6 +31,7 @@ import { movesTo, stepToRedo, stepToUndo } from '../history-nav';
 import { Filmstrip, type FilmstripItem, type FilmstripThumbnails } from '../Filmstrip/Filmstrip';
 import { ControlGroup } from '../ControlGroup/ControlGroup';
 import { CurvesGroup } from '../CurvesGroup/CurvesGroup';
+import { ColorCurvesGroup } from '../ColorCurvesGroup/ColorCurvesGroup';
 import { TabbedGroup } from '../TabbedGroup/TabbedGroup';
 import {
   BW_MIX_GROUP,
@@ -77,6 +81,8 @@ import { Drawer } from '@lopsy/ui/Drawer';
 import { isMobileNow, useIsMobile, useIsMobileLandscape } from '../../app/mobile';
 import { span } from '../../components/Preview/preview-zoom';
 import { AreaHandles } from '../AreaHandles/AreaHandles';
+import { SpotHandles } from '../SpotHandles/SpotHandles';
+import { SpotPanel } from '../SpotPanel/SpotPanel';
 import { addComponentLabel, addMaskLabel, areaLabel, selectedComponentOf } from '../area-edit';
 import { isShapeComponent } from '../area-shape';
 import { newId, newShortId } from '@lopsy/photos-core/library/ids';
@@ -84,6 +90,9 @@ import { LevelTool } from '../LevelTool/LevelTool';
 import { PerspectiveGuides } from '../PerspectiveGuides/PerspectiveGuides';
 import { PERSPECTIVE_DISPLAYS, PERSPECTIVE_GROUP, perspectiveChangeLabel, perspectiveNotes, perspectiveSliderChanges, perspectiveValues } from '../perspective-controls';
 import { GUIDES_LABEL, isFrameOf, solveDrawnGuides, type DrawnGuide } from '../perspective-guides';
+import { AUTO_LABEL, solveAutoPerspective } from '../perspective-auto';
+import { PerspectiveAutoMenu } from '../PerspectiveAutoMenu/PerspectiveAutoMenu';
+import type { AutoMode } from '../../engine/perspective-auto';
 import type { AreaFrame } from '../../engine/areas';
 import type { DevelopEngine } from '../../engine/develop-engine';
 import { SplitView } from '../SplitView/SplitView';
@@ -98,6 +107,7 @@ import { usePreviews } from './use-previews';
 import { useSplitBefore } from './use-split-before';
 import { useMaskOverlay } from './use-mask-overlay';
 import { useMaskBrush } from './use-mask-brush';
+import { useSpotTool } from './use-spot-tool';
 import { useRangePicker } from './use-range-picker';
 import { targetedButtonHint, useTargetedAdjust, type TargetedSection } from './use-targeted-adjust';
 import { TargetedAdjustButton } from '../TargetedAdjustButton/TargetedAdjustButton';
@@ -304,6 +314,9 @@ export function EditView({
   const [curveChannel, setCurveChannel] = useState<CurveChannel>('luminance');
   // Guides' button in the Perspective heading: the tool gives focus back to it when it closes itself.
   const guidesButtonRef = useRef<HTMLButtonElement>(null);
+  // Perspective's Auto: looking for lines, and what it last said, shown in the section while the photo's framing is what Auto left.
+  const [isFindingLines, setIsFindingLines] = useState(false);
+  const [autoNote, setAutoNote] = useState<{ readonly photo: string; readonly framing: string; readonly text: string } | null>(null);
   const [cropDraft, setCropDraft] = useState<Rect | null>(null);
   const isCropping = cropDraft !== null;
   // While Crop is open, a fitted photo leaves room under it for Crop's options.
@@ -328,9 +341,12 @@ export function EditView({
   const [hidden, setHidden] = useState<ReadonlySet<string>>(NO_SECTIONS);
   // The masks whose eye is off, by area ID: the same, for masks.
   const [hiddenMasks, setHiddenMasks] = useState<ReadonlySet<string>>(NO_SECTIONS);
+  // Spot fixes' eye: the photo shown without its spot fixes.
+  const [isSpotsHidden, setIsSpotsHidden] = useState(false);
   useEffect(() => {
     setHidden(NO_SECTIONS);
     setHiddenMasks(NO_SECTIONS);
+    setIsSpotsHidden(false);
   }, [asset.id, version.id]);
   // The tools drawn over the photo are this photo's: another photo (or a new engine) closes them, the crop unapplied.
   useEffect(() => {
@@ -367,7 +383,7 @@ export function EditView({
   // A hidden mask that is gone (deleted, or its adding undone) hides nothing.
   const hiddenMaskTitles = liveAreas(savedRecipe).flatMap((area, i) => (hiddenMasks.has(area.id) ? [areaLabel(area, i)] : []));
   const hiddenSectionTitles = SECTIONS.filter((section) => hidden.has(section.id)).map((section) => section.title);
-  const hiddenTitles = [...hiddenSectionTitles, ...hiddenMaskTitles];
+  const hiddenTitles = [...hiddenSectionTitles, ...hiddenMaskTitles, ...(isSpotsHidden && liveSpots(savedRecipe).length > 0 ? ['Spot fixes'] : [])];
   const hiddenNoun = hiddenMaskTitles.length === 0 ? 'sections' : hiddenSectionTitles.length === 0 ? 'masks' : 'edits';
   const withoutLabel = hiddenTitles.length > 2 ? `Without ${hiddenTitles.length} ${hiddenNoun}` : `Without ${hiddenTitles.join(' and ')}`;
   const isAnythingHidden = hiddenTitles.length > 0;
@@ -395,8 +411,12 @@ export function EditView({
 
   /** What the canvas shows: the edit (with a hovered preset) less the sections and masks hidden by their eyes, or Before. */
   const engineRecipe = useMemo(
-    () => (isBefore ? beforeRecipe(displayedRecipe) : withoutAreas(withoutSections(displayedRecipe, hidden), hiddenMasks)),
-    [isBefore, displayedRecipe, hidden, hiddenMasks],
+    () => {
+      if (isBefore) return beforeRecipe(displayedRecipe);
+      const shown = withoutAreas(withoutSections(displayedRecipe, hidden), hiddenMasks);
+      return isSpotsHidden && liveSpots(shown).length > 0 ? { ...shown, spots: {} } : shown;
+    },
+    [isBefore, displayedRecipe, hidden, hiddenMasks, isSpotsHidden],
   );
   useEffect(() => {
     engine?.setRecipe(engineRecipe);
@@ -835,11 +855,54 @@ export function EditView({
     return null;
   };
 
+  /**
+   * Auto in the Perspective heading: the photo's lines found by the engine
+   * on the picture as it is, and the correction for `mode` set on the
+   * sliders as one step (perspective-auto.ts), or why nothing changed.
+   * Said in the section and to screen readers.
+   */
+  const handlePerspectiveAuto = async (mode: AutoMode) => {
+    if (!engine || isFindingLines) return;
+    endGrid();
+    closePhotoTools();
+    setIsFindingLines(true);
+    const recipe = savedRecipe;
+    const say = (text: string, after: Recipe = recipe) => {
+      setAutoNote({ photo: photoKey, framing: JSON.stringify(after.framing), text });
+      announce(text);
+    };
+    try {
+      const frame = await settledFrame(engine, recipe);
+      if (!frame) {
+        say('The picture is still catching up with the last change: try Auto again in a moment.');
+        return;
+      }
+      const detection = await engine.detectPerspective();
+      if (!detection) {
+        say('Auto could not read the photo’s lines.');
+        return;
+      }
+      const outcome = solveAutoPerspective(detection, frame, recipe, mode);
+      if (outcome.kind === 'solved') {
+        commit(outcome.changes, AUTO_LABEL);
+        if (Object.keys(outcome.changes).some(isGridPath)) lingerGrid();
+        say(outcome.message, applyChanges(recipe, outcome.changes));
+      } else {
+        say(outcome.message);
+      }
+    } catch (err) {
+      console.error('Photonamous: perspective Auto failed', err);
+      say('Auto could not read the photo’s lines.');
+    } finally {
+      setIsFindingLines(false);
+    }
+  };
+
   // ---- masks (areas in the recipe) -------------------------------------
 
   /** The panel open beside the toolbar: the edit controls, the masks, or none (the photo has the room). */
   // On a phone the panels are drawers under the photo, and none is open until one is asked for.
-  const [openPanel, setOpenPanel] = useState<'edit' | 'mask' | null>(() => (isMobileNow() ? null : 'edit'));
+  const [openPanel, setOpenPanel] = useState<'edit' | 'mask' | 'spot' | null>(() => (isMobileNow() ? null : 'edit'));
   const isAreasOpen = openPanel === 'mask';
   // A mask's handles are dragged on the photo: the guides give it up to them, and their button is in the Edit panel.
   useEffect(() => {
@@ -958,6 +1021,7 @@ export function EditView({
   /** A toolbar button: its panel opens in place of the one that was open, or closes if it was the open one. */
   const selectTool = (id: string) => {
     if (id === 'mask') toggleAreas();
+    else if (id === 'spot') toggleSpots();
     else setOpenPanel((open) => (open === 'edit' ? null : 'edit'));
   };
 
@@ -972,7 +1036,7 @@ export function EditView({
     setMobileExtra(null);
   };
   const selectMobileItem = (id: string) => {
-    if (id === 'edit' || id === 'mask') {
+    if (id === 'edit' || id === 'mask' || id === 'spot') {
       setMobileExtra(null);
       selectTool(id);
     } else if (id === 'sections' || id === 'filmstrip') {
@@ -994,7 +1058,11 @@ export function EditView({
       return;
     }
     if (shortcut === 'brushSmaller' || shortcut === 'brushLarger') {
-      maskBrush.stepSize(shortcut === 'brushLarger' ? 1 : -1);
+      if (!spotTool.stepSize(shortcut === 'brushLarger' ? 1 : -1)) maskBrush.stepSize(shortcut === 'brushLarger' ? 1 : -1);
+      return;
+    }
+    if (shortcut === 'spotFixes') {
+      toggleSpots();
       return;
     }
     setOpenPanel('mask');
@@ -1087,6 +1155,88 @@ export function EditView({
     />
   );
 
+  // ---- spot fixes -----------------------------------------------------
+
+  const isSpotsOpen = openPanel === 'spot';
+  const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  // A spot's circles are dragged on the photo: the guides and an on-photo adjusting tool give it up to them, as they do to a mask's handles.
+  useEffect(() => {
+    if (isSpotsOpen) {
+      setIsGuiding(false);
+      setTargeted(null);
+    }
+  }, [isSpotsOpen]);
+  const toggleSpots = () => {
+    if (!canEdit || isBefore || isCropping) return;
+    setOpenPanel((open) => (open === 'spot' ? null : 'spot'));
+  };
+  const shownSpots = liveSpots(shownRecipe);
+  const spotFrame = isSpotsOpen && canEdit && !isCropping ? engine?.areaFrame() ?? null : null;
+  const spotDoc = spotFrame ? engine?.imageSize() ?? null : null;
+  const spotBox = boxOf(spotDoc);
+  // New spots go on the photo while nothing else is drawn over it and the spot fixes are shown.
+  const canPlaceSpots = isSpotsOpen && canEdit && !isBefore && !isCropping && !isPickingWb && !isLevelling && !isGuiding && !isSpotsHidden;
+  const spotLabelOf = (id: string) => {
+    const index = liveSpots(savedRecipe).findIndex((spot) => spot.id === id);
+    return index >= 0 ? `Spot ${index + 1}` : 'Spot';
+  };
+  const deleteSpot = (id: string) => {
+    const label = spotLabelOf(id);
+    commit(removeSpot(id), 'Spot fix: delete');
+    if (selectedSpotId === id) setSelectedSpotId(null);
+    announce(`${label} deleted`);
+  };
+  const deleteAllSpots = () => {
+    const spots = liveSpots(savedRecipe);
+    if (spots.length === 0) return;
+    commit(Object.assign({}, ...spots.map((spot) => removeSpot(spot.id))) as Record<string, Json>, 'Spot fixes: delete all');
+    setSelectedSpotId(null);
+    announce('Every spot fix deleted');
+  };
+  const spotTool = useSpotTool({
+    stageRef,
+    canvasRef,
+    engine,
+    isActive: canPlaceSpots,
+    recipe: savedRecipe,
+    box: spotBox,
+    docSize: spotDoc,
+    frame: spotFrame,
+    onCommit: commit,
+    onPlaced: setSelectedSpotId,
+    announce,
+  });
+  // Delete takes the selected spot away while Spot fixes is open, unless a field or a button has the key.
+  const deleteSelectedSpot = useRef<() => void>(() => undefined);
+  deleteSelectedSpot.current = () => {
+    if (canPlaceSpots && selectedSpotId && shownSpots.some((spot) => spot.id === selectedSpotId)) deleteSpot(selectedSpotId);
+  };
+  useEffect(() => {
+    if (!isSpotsOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.defaultPrevented || isFieldKey(e.key, e.target)) return;
+      if (e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) return;
+      e.preventDefault();
+      deleteSelectedSpot.current();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isSpotsOpen]);
+  const spotHandles =
+    isSpotsOpen && canEdit && !isBefore && !isSpotsHidden && spotFrame && spotDoc && spotBox ? (
+      <SpotHandles
+        spots={shownSpots}
+        selectedId={selectedSpotId}
+        frame={spotFrame}
+        box={spotBox}
+        docWidth={spotDoc.width}
+        painted={spotTool.painted}
+        onSelect={setSelectedSpotId}
+        onDraft={(id, spot) => setDraft(spotValues(id, spot))}
+        onCommit={(id, spot, label) => commit(spotValues(id, spot), label)}
+      />
+    ) : null;
+
   // ---- split before and after ---------------------------------------
 
   const [isSplit, setIsSplit] = useState(false);
@@ -1134,9 +1284,10 @@ export function EditView({
     if (between) {
       // A second finger: the drag becomes a pinch, and a stroke under way is dropped.
       maskBrush.painting.cancel();
+      spotTool.painting.cancel();
       pinch.current = { distance: Math.max(1, between.distance), middle: between.middle };
       panPointer.current = null;
-    } else if (maskBrush.painting.begin(e)) {
+    } else if (maskBrush.painting.begin(e) || spotTool.painting.begin(e)) {
       return;
     } else {
       panPointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
@@ -1146,7 +1297,7 @@ export function EditView({
 
   const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (stageFingers.current.has(e.pointerId)) stageFingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (maskBrush.painting.move(e)) return;
+    if (maskBrush.painting.move(e) || spotTool.painting.move(e)) return;
     const was = pinch.current;
     const between = was ? fingerSpan() : null;
     if (was && between && engine) {
@@ -1189,7 +1340,7 @@ export function EditView({
 
   const handleStagePointerUp = (e: PointerEvent<HTMLDivElement>) => {
     const wasDown = stageFingers.current.delete(e.pointerId);
-    if (maskBrush.painting.end(e)) return;
+    if (maskBrush.painting.end(e) || spotTool.painting.end(e)) return;
     if (pinch.current && wasDown) {
       // One finger of a pinch lifts: the other carries on as a drag from where it is.
       pinch.current = null;
@@ -1303,6 +1454,13 @@ export function EditView({
       icon: <Spline size={16} aria-hidden />,
       isDisabled: !canEdit || isBefore || isCropping,
     },
+    {
+      id: 'spot',
+      label: 'Spot fixes',
+      title: 'Spot fixes: heal or clone away dust and blemishes (H)',
+      icon: <Bandage size={16} aria-hidden />,
+      isDisabled: !canEdit || isBefore || isCropping,
+    },
   ];
   const toolbarActions: EditToolbarAction[] = onEditInLopsy
     ? [
@@ -1327,6 +1485,7 @@ export function EditView({
     ...(leftSections.length > 0 ? [{ id: 'sections', label: sectionsLabel, icon: <MenuIcon size={20} aria-hidden /> }] : []),
     { id: 'edit', label: 'Edit', text: 'Edit', icon: <SlidersHorizontal size={18} aria-hidden /> },
     { id: 'mask', label: 'Mask', text: 'Mask', icon: <Spline size={18} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
+    { id: 'spot', label: 'Spots', text: 'Spots', icon: <Bandage size={18} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
     ...(filmstrip ? [{ id: 'filmstrip', label: 'Filmstrip', icon: <Images size={20} aria-hidden /> }] : []),
   ];
 
@@ -1500,6 +1659,23 @@ export function EditView({
           }}
         />
       )}
+      {isSpotsOpen && (
+        <SpotPanel
+          recipe={shownRecipe}
+          selectedId={selectedSpotId}
+          isDisabled={!canEdit || isBefore || isCropping}
+          placeFrame={spotFrame && spotDoc ? { frame: spotFrame, doc: spotDoc } : null}
+          settings={spotTool.settings}
+          onSettingsChange={spotTool.onSettingsChange}
+          hide={{ isHidden: isSpotsHidden, isDisabled: !canEdit || isBefore, onToggle: () => setIsSpotsHidden((was) => !was) }}
+          isTouch={isMobile}
+          onSelect={setSelectedSpotId}
+          onDraft={(id, spot) => setDraft(spotValues(id, spot))}
+          onCommit={(id, spot, label) => commit(spotValues(id, spot), label)}
+          onDelete={deleteSpot}
+          onDeleteAll={deleteAllSpots}
+        />
+      )}
       {openPanel === 'edit' && (
       <>
       {FRAMING_GROUP && (
@@ -1534,10 +1710,19 @@ export function EditView({
         onCommit={handlePerspectiveCommit}
         onReset={handleGroupReset}
         onAuto={toggleGuides}
+        headingActions={
+          <PerspectiveAutoMenu isDisabled={!canEdit || isBefore || isCropping} isBusy={isFindingLines} onChoose={(mode) => void handlePerspectiveAuto(mode)} />
+        }
         autoRef={guidesButtonRef}
         autoLabel={isGuiding ? 'Cancel' : 'Guides'}
         autoTitle="Draw lines along things in the photo that should be upright or level, and Apply; the Vertical, Horizontal and Angle sliders do the same by keyboard"
-      />
+      >
+        {autoNote && autoNote.photo === photoKey && autoNote.framing === JSON.stringify(savedRecipe.framing) && (
+          <p className={styles.sectionNote} data-testid="perspective-auto-note">
+            {autoNote.text}
+          </p>
+        )}
+      </ControlGroup>
       {GROUPS.map((group) => (
         <Fragment key={group.id}>
         <ControlGroup
@@ -1597,6 +1782,17 @@ export function EditView({
             tool={targetedButton('curves', 'Curves')}
             channel={curveChannel}
             onChannelChange={setCurveChannel}
+          />
+        )}
+        {group.id === 'tone' && (
+          <ColorCurvesGroup
+            isOpen={sections.isOpen('colorCurves')}
+            onToggle={() => sections.toggle('colorCurves')}
+            hide={hideOf('colorCurves')}
+            recipe={shownRecipe}
+            isDisabled={!canEdit || isBefore || hidden.has('colorCurves')}
+            onDraft={setDraft}
+            onCommit={commit}
           />
         )}
         {group.id === 'color' && (
@@ -1808,7 +2004,7 @@ export function EditView({
             onPointerUp={handleStagePointerUp}
             onPointerCancel={handleStagePointerUp}
             onPointerLeave={pixel.onPointerLeave}
-            data-brush={maskBrush.isActive || undefined}
+            data-brush={maskBrush.isActive || spotTool.isActive || undefined}
           >
             {/* Until this photo is ready the canvas may hold the last one's picture: it is not shown, nor anything over it but this photo's. */}
             <canvas
@@ -1851,7 +2047,9 @@ export function EditView({
               />
             )}
             {areaHandles}
+            {spotHandles}
             {maskBrush.cursor}
+            {spotTool.cursor}
             {rangePicker.overlay}
             {targetedOverlay}
             {pixel.readout && canEdit && (
@@ -1963,7 +2161,7 @@ export function EditView({
               {mobileDrawer !== null && (
                 <Drawer
                   key={mobileDrawer}
-                  label={mobileDrawer === 'sections' ? sectionsLabel : mobileDrawer === 'filmstrip' ? 'Filmstrip' : mobileDrawer === 'mask' ? 'Mask' : 'Edit'}
+                  label={mobileDrawer === 'sections' ? sectionsLabel : mobileDrawer === 'filmstrip' ? 'Filmstrip' : mobileDrawer === 'mask' ? 'Mask' : mobileDrawer === 'spot' ? 'Spot fixes' : 'Edit'}
                   side={isMobileLandscape ? 'right' : 'bottom'}
                   isModal={false}
                   className={mobileDrawer === 'filmstrip' ? `${styles.drawer} ${styles.stripDrawer}` : styles.drawer}
@@ -1984,9 +2182,9 @@ export function EditView({
                     </div>
                   )}
                   {mobileDrawer === 'filmstrip' && filmstrip && <Filmstrip items={filmstrip.items} currentId={filmstrip.currentId} onOpen={openFromStrip} thumbnails={filmstrip.thumbnails} />}
-                  {(mobileDrawer === 'edit' || mobileDrawer === 'mask') && editPanel}
+                  {(mobileDrawer === 'edit' || mobileDrawer === 'mask' || mobileDrawer === 'spot') && editPanel}
                   {/* Under a row of cards: how many there are, and which is in view. A phone on its side has them in one column. */}
-                  {!isMobileLandscape && mobileDrawer !== 'filmstrip' && (
+                  {!isMobileLandscape && mobileDrawer !== 'filmstrip' && mobileDrawer !== 'spot' && (
                     <CardDots
                       scroller={mobileDrawer === 'sections' ? sectionCardsRef : panelRef}
                       label={mobileDrawer === 'sections' ? 'Presets, versions and history' : mobileDrawer === 'mask' ? 'Mask cards' : 'Edit sections'}

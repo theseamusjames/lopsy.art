@@ -4,7 +4,7 @@
  * (`recipe.tone.exposure`), so edits to different sliders made on two
  * devices both survive a merge (spec 6.6).
  *
- * Curves are one JSON-array leaf per channel, and a crop, a mask
+ * Curves are one JSON-array leaf per channel (and per colour curve), and a crop, a mask
  * component's geometry or range and a brush stroke one object leaf each, so
  * each merges as a whole; every other control is one leaf. Areas are keyed
  * by ID (`areas.<id>.…`) with a `deleted` tombstone. An area's mask is a
@@ -14,7 +14,9 @@
  * its own, so components and strokes added on two devices both survive.
  * Part and stroke IDs are short (`newShortId`), which keeps the longest
  * path within the journal's limit, and a stroke stores its points as text
- * (`encodeStrokeInts`). Spot removal (spec 5.4) is not in the recipe yet.
+ * (`encodeStrokeInts`). Spot fixes (spec 5.4) are keyed by short ID
+ * (`spots.<id>.…`) with a tombstone, like areas; a spot's shape and its
+ * source are one object leaf each (`spots.<id>.shape`, `spots.<id>.source`).
  *
  * Controls added after the first release count in `recipeHash` only when
  * they differ from their default (`LATER_PATHS`, `LATER_GROUPS`), so a
@@ -55,6 +57,19 @@ export interface CurvePoint {
 
 export type CurveChannel = 'luminance' | 'red' | 'green' | 'blue';
 export const CURVE_CHANNELS: readonly CurveChannel[] = ['luminance', 'red', 'green', 'blue'];
+
+/**
+ * The colour curves, keyed on hue or lightness in OkLCh: what each
+ * changes, by what. A hue-keyed curve is periodic (x 0..1 is hue 0..360°,
+ * wrapping); every one is neutral as a flat line at y 0.5.
+ */
+export type ColorCurve = 'hueByHue' | 'saturationByHue' | 'lightnessByHue' | 'saturationByLightness';
+export const COLOR_CURVES: readonly ColorCurve[] = ['hueByHue', 'saturationByHue', 'lightnessByHue', 'saturationByLightness'];
+
+/** Whether a colour curve is keyed on hue, and so wraps round at 360°. */
+export function isHueKeyed(curve: ColorCurve): boolean {
+  return curve !== 'saturationByLightness';
+}
 
 export type HueBand = 'red' | 'orange' | 'yellow' | 'green' | 'aqua' | 'blue' | 'purple' | 'magenta';
 export const HUE_BANDS: readonly HueBand[] = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'];
@@ -137,6 +152,15 @@ export interface BrightnessRange {
   readonly lo: number;
   readonly hi: number;
   readonly soft: number;
+  /**
+   * Smoothness, 1..100 (absent is 0, the range worked out pixel by pixel
+   * as before): the range evened out over the parts of the photo that look
+   * alike, so noise no longer takes pixels in and out of it while an edge
+   * stays where it is (`lopsy_core::mask`, "Smoothing"). Only a value above
+   * 0 is stored, so a range without it keeps its leaf, and its recipe its
+   * hash. A colour range's is the same.
+   */
+  readonly smooth?: number;
 }
 
 /**
@@ -149,6 +173,8 @@ export interface ColorRange {
   readonly chroma: number;
   readonly range: number;
   readonly soft: number;
+  /** Smoothness, as a brightness range's. */
+  readonly smooth?: number;
 }
 
 /**
@@ -173,6 +199,12 @@ export interface BrushStroke {
   readonly e: boolean;
   /** Per-point radius scale (pen pressure), integers 1..100, one per point; absent is 100 throughout. */
   readonly r?: readonly number[];
+  /**
+   * Whether it follows edges: it lays itself down only on what looks like
+   * the photo (before any edit) under the brush's centre, so painting a sky
+   * stops at a roof. Absent is false; only true is kept.
+   */
+  readonly g?: true;
 }
 
 /**
@@ -190,6 +222,8 @@ export interface BrushStrokeLeaf {
   readonly e?: 1;
   /** The pressure, `encodeStrokeInts(r, 1)`. */
   readonly r?: string;
+  /** Present only when it follows edges. */
+  readonly g?: 1;
 }
 
 /**
@@ -361,6 +395,13 @@ export interface Recipe {
   readonly lens: { readonly profile: boolean; readonly distortion: number; readonly vignetting: number; readonly fringes: number };
   /** One curve per channel; the identity is [{0,0},{1,1}]. */
   readonly curves: Readonly<Record<CurveChannel, readonly CurvePoint[]>>;
+  /**
+   * The colour curves (`ColorCurve`), each its points, y 0.5 changing
+   * nothing: a hue-keyed one's x in 0..1 (hue/360, no end points, read
+   * periodically), saturation by lightness's from 0 to 1 with its ends.
+   * Neutral is [] (`NEUTRAL_COLOR_CURVE`).
+   */
+  readonly colorCurves: Readonly<Record<ColorCurve, readonly CurvePoint[]>>;
   readonly colorByHue: Readonly<Record<HueBand, HueAdjustment>>;
   /**
    * Black and white with a mix: how each hue band's colours become greys
@@ -376,6 +417,12 @@ export interface Recipe {
    * and a part's `areas.<id>.parts.<partId>.deleted`.
    */
   readonly areas: Readonly<Record<string, Area>>;
+  /**
+   * Live spot fixes by ID; `liveSpots` lists them in the order they were
+   * placed, which is the order they are laid over the photo. Deletion is
+   * the leaf `spots.<id>.deleted`.
+   */
+  readonly spots: Readonly<Record<string, Spot>>;
 }
 
 export interface RecipeRange {
@@ -518,6 +565,11 @@ export const RECIPE_RANGES: Readonly<Record<string, RecipeRange>> = {
   'areas.*.range.chroma': { min: 0, max: 100, step: 1 },
   // How far from the colour still matches; 0 would match nothing.
   'areas.*.range.range': { min: 1, max: 100, step: 1 },
+  // Either range's Smoothness; 0 (absent) is pixel by pixel.
+  'areas.*.range.smooth': { min: 0, max: 100, step: 1 },
+  // Spot fixes: how wide the soft edge is, as a share of the radius, and how much of the fix shows.
+  'spots.*.feather': { min: 0, max: 100, step: 1 },
+  'spots.*.opacity': { min: 1, max: 100, step: 1 },
 };
 
 /** An area's ID: letters, digits, '-' and '_' (a UUIDv7 from `newId`). Part and stroke IDs read by the same pattern. */
@@ -534,6 +586,8 @@ const STROKE_FIELD = /^strokes\.([A-Za-z0-9_-]{1,64})$/;
  * 'areas.*.range.hue', 'areas.<id>.fx.tone.whites' -> 'tone.whites').
  */
 export function rangeForPath(path: string): RecipeRange | undefined {
+  const spotField = path.startsWith('spots.') ? SPOT_PATH.exec(path)?.[2] : undefined;
+  if (spotField !== undefined) return RECIPE_RANGES[`spots.*.${spotField}`];
   const m = AREA_PATH.exec(path);
   const field = m?.[2];
   if (field === undefined) return RECIPE_RANGES[path];
@@ -547,6 +601,9 @@ export const IDENTITY_CURVE: readonly CurvePoint[] = [
   { x: 0, y: 0 },
   { x: 1, y: 1 },
 ];
+
+/** A colour curve that changes nothing: no points, a flat line at the middle. */
+export const NEUTRAL_COLOR_CURVE: readonly CurvePoint[] = Object.freeze([]);
 
 const NEUTRAL_HUE: HueAdjustment = { hue: 0, saturation: 0, luminance: 0 };
 /** A black and white mix that leaves the profile's grey as it is. */
@@ -579,7 +636,7 @@ export function isAreaEffectPath(path: string): boolean {
   return AREA_EFFECT_GROUPS.some((prefix) => path.startsWith(prefix));
 }
 
-const AREA_EFFECT_GROUPS = ['curves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'finish.'] as const;
+const AREA_EFFECT_GROUPS = ['curves.', 'colorCurves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'finish.'] as const;
 
 let areaEffectPathList: readonly string[] | null = null;
 
@@ -626,6 +683,12 @@ export const DEFAULT_RECIPE: Recipe = {
   // The file's own corrections are used when it carries them.
   lens: { profile: true, distortion: 0, vignetting: 0, fringes: 0 },
   curves: { luminance: IDENTITY_CURVE, red: IDENTITY_CURVE, green: IDENTITY_CURVE, blue: IDENTITY_CURVE },
+  colorCurves: {
+    hueByHue: NEUTRAL_COLOR_CURVE,
+    saturationByHue: NEUTRAL_COLOR_CURVE,
+    lightnessByHue: NEUTRAL_COLOR_CURVE,
+    saturationByLightness: NEUTRAL_COLOR_CURVE,
+  },
   colorByHue: {
     red: NEUTRAL_HUE,
     orange: NEUTRAL_HUE,
@@ -639,6 +702,7 @@ export const DEFAULT_RECIPE: Recipe = {
   bwMix: NEUTRAL_BW_MIX,
   colorGrading: NEUTRAL_GRADE,
   areas: {},
+  spots: {},
 };
 
 export type RecipeLeaf =
@@ -652,6 +716,8 @@ export type RecipeLeaf =
   | BrightnessRange
   | ColorRange
   | BrushStrokeLeaf
+  | SpotShapeLeaf
+  | SpotSource
   | null;
 
 /** Each recipe's leaves, by the recipe object: a recipe is a value, never changed once made. */
@@ -696,6 +762,7 @@ export function recipeToPaths(recipe: Recipe): Readonly<Record<string, RecipeLea
   out['lens.vignetting'] = recipe.lens.vignetting;
   out['lens.fringes'] = recipe.lens.fringes;
   for (const channel of CURVE_CHANNELS) out[`curves.${channel}`] = recipe.curves[channel];
+  for (const curve of COLOR_CURVES) out[`colorCurves.${curve}`] = recipe.colorCurves[curve];
   for (const band of HUE_BANDS) {
     const h = recipe.colorByHue[band];
     out[`colorByHue.${band}.hue`] = h.hue;
@@ -712,6 +779,7 @@ export function recipeToPaths(recipe: Recipe): Readonly<Record<string, RecipeLea
   out['colorGrading.blending'] = recipe.colorGrading.blending;
   out['colorGrading.balance'] = recipe.colorGrading.balance;
   for (const area of liveAreas(recipe)) Object.assign(out, areaPaths(area));
+  for (const spot of liveSpots(recipe)) Object.assign(out, spotPaths(spot));
   Object.freeze(out);
   pathsByRecipe.set(recipe, out);
   return out;
@@ -848,17 +916,29 @@ function radialFrom(value: unknown): RadialGeometry | null {
   return g ? { cx: g.cx, cy: g.cy, rx: g.rx, ry: g.ry, angle: g.angle, feather: g.feather } : null;
 }
 
+/**
+ * A range's Smoothness as it is kept: `{ smooth }` when the object holds a
+ * finite number that clamps above 0, else nothing (absent, 0, or broken
+ * all read as 0, the range as it was before Smoothness).
+ */
+function smoothFrom(value: unknown): { readonly smooth?: number } {
+  const n = typeof value === 'object' && value !== null ? (value as Record<string, unknown>).smooth : undefined;
+  if (typeof n !== 'number' || !Number.isFinite(n)) return {};
+  const smooth = clamp('areas.*.range.smooth', n, 0);
+  return smooth > 0 ? { smooth } : {};
+}
+
 /** A brightness range, clamped, with `lo` and `hi` in order; null when malformed. */
 function brightnessFrom(value: unknown): BrightnessRange | null {
   const r = numbersFrom(value, BRIGHTNESS_KEYS, 'range');
   if (!r) return null;
-  return { lo: Math.min(r.lo, r.hi), hi: Math.max(r.lo, r.hi), soft: r.soft };
+  return { lo: Math.min(r.lo, r.hi), hi: Math.max(r.lo, r.hi), soft: r.soft, ...smoothFrom(value) };
 }
 
 /** A colour range, clamped; null when malformed. */
 function colorFrom(value: unknown): ColorRange | null {
   const r = numbersFrom(value, COLOR_KEYS, 'range');
-  return r ? { hue: r.hue, chroma: r.chroma, range: r.range, soft: r.soft } : null;
+  return r ? { hue: r.hue, chroma: r.chroma, range: r.range, soft: r.soft, ...smoothFrom(value) } : null;
 }
 
 /** The 64 characters of a stroke's text, URL-safe: each is 5 value bits and, at 32 and up, "more follows". */
@@ -952,6 +1032,8 @@ interface StrokeData {
   readonly w: number;
   readonly e: boolean;
   readonly r: readonly number[] | null;
+  /** Whether it follows edges. */
+  readonly g: boolean;
 }
 
 /** An integer in min..max, or null when not a finite number. */
@@ -967,7 +1049,7 @@ function intIn(value: unknown, min: number, max: number): number | null {
  * is not finite, a pressure list whose length is not the points', or a
  * setting missing.
  */
-function strokeData(p: readonly unknown[], r: readonly unknown[] | null, s: unknown, f: unknown, w: unknown, e: boolean): StrokeData | null {
+function strokeData(p: readonly unknown[], r: readonly unknown[] | null, s: unknown, f: unknown, w: unknown, e: boolean, g = false): StrokeData | null {
   if (p.length < 2 || p.length % 2 !== 0) return null;
   if (r && r.length !== p.length / 2) return null;
   if (typeof s !== 'number' || !Number.isFinite(s)) return null;
@@ -996,6 +1078,7 @@ function strokeData(p: readonly unknown[], r: readonly unknown[] | null, s: unkn
     w: Math.min(100, Math.max(1, w)),
     e,
     r: pressure,
+    g,
   };
 }
 
@@ -1006,7 +1089,7 @@ function strokeData(p: readonly unknown[], r: readonly unknown[] | null, s: unkn
  */
 function strokeDataFromLeaf(value: unknown): StrokeData | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  const { p, s, f, w, e, r } = value as Record<string, unknown>;
+  const { p, s, f, w, e, r, g } = value as Record<string, unknown>;
   if (typeof p !== 'string') return null;
   const points = decodeStrokeInts(p, 2, 2 * MAX_READ_POINTS);
   if (!points) return null;
@@ -1016,7 +1099,7 @@ function strokeDataFromLeaf(value: unknown): StrokeData | null {
     pressure = decodeStrokeInts(r, 1, MAX_READ_POINTS);
     if (!pressure) return null;
   }
-  return strokeData(points, pressure, s, f, w, e === 1 || e === true);
+  return strokeData(points, pressure, s, f, w, e === 1 || e === true, g === 1 || g === true);
 }
 
 /** The leaf that stores the numbers. */
@@ -1028,6 +1111,7 @@ function leafOf(d: StrokeData): BrushStrokeLeaf {
     w: d.w,
     ...(d.e ? { e: 1 as const } : {}),
     ...(d.r ? { r: encodeStrokeInts(d.r, 1) } : {}),
+    ...(d.g ? { g: 1 as const } : {}),
   };
 }
 
@@ -1058,7 +1142,7 @@ function strokeFrom(id: string, value: unknown): BrushStroke | null {
   if (!data) return null;
   const made = leafOf(data);
   const leaf = isSameStrokeLeaf(value, made) ? (value as BrushStrokeLeaf) : made;
-  const stroke: BrushStroke = { id, p: data.p, s: data.s, f: data.f, w: data.w, e: data.e, ...(data.r ? { r: data.r } : {}) };
+  const stroke: BrushStroke = { id, p: data.p, s: data.s, f: data.f, w: data.w, e: data.e, ...(data.r ? { r: data.r } : {}), ...(data.g ? { g: true as const } : {}) };
   strokeByLeaf.set(value, stroke);
   strokeByLeaf.set(leaf, stroke);
   leafByStroke.set(stroke, leaf);
@@ -1069,7 +1153,7 @@ function strokeFrom(id: string, value: unknown): BrushStroke | null {
 export type BrushStrokeShape = Omit<BrushStroke, 'id'>;
 
 function shapeData(stroke: BrushStrokeShape): StrokeData | null {
-  return strokeData(stroke.p ?? [], stroke.r ?? null, stroke.s, stroke.f, stroke.w, stroke.e === true);
+  return strokeData(stroke.p ?? [], stroke.r ?? null, stroke.s, stroke.f, stroke.w, stroke.e === true, stroke.g === true);
 }
 
 /** The leaf a stroke writes: the one it was read from, else one made (and kept) for it; null for a stroke that is no stroke. */
@@ -1087,7 +1171,8 @@ function strokeLeaf(stroke: BrushStroke): BrushStrokeLeaf | null {
     data.s === stroke.s &&
     data.f === stroke.f &&
     data.w === stroke.w &&
-    data.e === stroke.e;
+    data.e === stroke.e &&
+    data.g === (stroke.g === true);
   if (same) strokeByLeaf.set(leaf, stroke);
   return leaf;
 }
@@ -1146,6 +1231,8 @@ interface AreaIndex {
 interface KeptAreas {
   readonly record: Readonly<Record<string, Area>>;
   readonly areas: ReadonlyMap<string, Area>;
+  /** The recipe's spots, kept when they read back as the same spot objects. */
+  readonly spots?: Readonly<Record<string, Spot>>;
 }
 
 /**
@@ -1279,6 +1366,7 @@ function effectsFrom(prefix: string, paths: Readonly<Record<string, unknown>>): 
 function readsAsDefault(path: string, value: unknown): boolean {
   if (value === undefined) return true;
   if (path.startsWith('curves.')) return curveFrom(value) === IDENTITY_CURVE;
+  if (path.startsWith('colorCurves.')) return colorCurveFrom(path.slice('colorCurves.'.length) as ColorCurve, value) === NEUTRAL_COLOR_CURVE;
   const fallback = DEFAULT_PATHS[path];
   return typeof fallback === 'number' && Object.is(clamp(path, value, fallback), fallback);
 }
@@ -1504,10 +1592,11 @@ export function removeArea(id: string): Record<string, Json> {
  * not in `next` gets its tombstone; for an area in both, a part `next` no
  * longer has gets its, a stroke it no longer has a null, and a component
  * whose kind changed (or a base now empty) a null for the shape leaf it no
- * longer uses.
+ * longer uses. A spot fix not in `next` gets its tombstone too.
  */
 export function removedAreaValues(current: Recipe, next: Recipe): Record<string, Json> {
-  const out: Record<string, Json> = {};
+  // Spot fixes the same way: a spot `next` no longer has gets its tombstone.
+  const out: Record<string, Json> = removedSpotValues(current, next);
   for (const [id, area] of Object.entries(current.areas ?? {})) {
     const after = (next.areas ?? {})[id];
     if (!after) {
@@ -1529,6 +1618,270 @@ export function removedAreaValues(current: Recipe, next: Recipe): Record<string,
     }
   }
   return out;
+}
+
+// ---- Spot fixes (spec 5.4) ------------------------------------------
+
+/** Heal blends the copied patch into its surroundings; clone copies it as it is. */
+export type SpotMode = 'heal' | 'clone';
+export const SPOT_MODES: readonly SpotMode[] = ['heal', 'clone'];
+
+/** A circle: centre normalized to the unrotated source image (like `RadialGeometry`), radius a fraction of its long edge. */
+export interface CircleSpotShape {
+  readonly kind: 'circle';
+  readonly cx: number;
+  readonly cy: number;
+  readonly r: number;
+}
+
+/**
+ * A brushed shape: one stroke, its points `p` = x0, y0, x1, y1, … as a
+ * brush stroke's (integers, STROKE_UNIT per source width and height),
+ * every point at radius `r` (a fraction of the source's long edge).
+ */
+export interface BrushSpotShape {
+  readonly kind: 'brush';
+  readonly p: readonly number[];
+  readonly r: number;
+}
+
+export type SpotShape = CircleSpotShape | BrushSpotShape;
+
+/**
+ * One spot fix: the pixels under `shape` replaced by those `dx`, `dy`
+ * away (fractions of the unrotated source image's width and height), healed
+ * into their surroundings or cloned, with a soft edge `feather` (0..100,
+ * a share of the radius) and `opacity` (1..100).
+ */
+export interface Spot {
+  /** Its leaves' key (`spots.<id>.…`, a `newShortId`): time-ordered, so spots sort into the order they were placed. */
+  readonly id: string;
+  readonly mode: SpotMode;
+  readonly shape: SpotShape;
+  readonly dx: number;
+  readonly dy: number;
+  readonly feather: number;
+  readonly opacity: number;
+}
+
+/** A spot's shape as its leaf stores it: a circle's numbers, or a brushed shape's points as text (`encodeStrokeInts`). */
+export type SpotShapeLeaf = { readonly cx: number; readonly cy: number; readonly r: number } | { readonly p: string; readonly r: number };
+
+/** A spot's source as its leaf stores it. */
+export interface SpotSource {
+  readonly dx: number;
+  readonly dy: number;
+}
+
+/** The most live spots a recipe holds; past it, the newest are dropped. */
+export const MAX_SPOTS = 200;
+/** A spot's radius, as a fraction of the source image's long edge. */
+export const MIN_SPOT_RADIUS = 0.001;
+export const MAX_SPOT_RADIUS = 0.25;
+/** The most points a brushed spot holds; past it, it is cut short. */
+export const MAX_SPOT_POINTS = MAX_STROKE_POINTS;
+/** How far a centre may lie outside the source, and a source from its spot, as fractions of the source. */
+const SPOT_CENTRE_MIN = -0.5;
+const SPOT_CENTRE_MAX = 1.5;
+const SPOT_SOURCE_MAX = 1;
+/** A new spot's feather and opacity. */
+export const DEFAULT_SPOT_FEATHER = 40;
+export const DEFAULT_SPOT_OPACITY = 100;
+
+const SPOT_PATH = /^spots\.([A-Za-z0-9_-]{1,64})\.(.+)$/;
+const SPOT_FIELDS: ReadonlySet<string> = new Set(['deleted', 'mode', 'shape', 'source', 'feather', 'opacity']);
+
+function isSpotMode(value: unknown): value is SpotMode {
+  return value === 'heal' || value === 'clone';
+}
+
+function finiteIn(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Math.min(max, Math.max(min, value));
+}
+
+/** Spot shapes by the leaf they were read from, so an unchanged brushed shape is decoded once and stays the same object. */
+const spotShapeByLeaf = new WeakMap<object, SpotShape>();
+/** The leaf a shape writes: the one it was read from when it read unchanged. */
+const leafBySpotShape = new WeakMap<SpotShape, SpotShapeLeaf>();
+
+/** The shape a leaf holds, clamped; null when it holds none (no numbers, no points, an odd count, points that do not decode). */
+function spotShapeFrom(value: unknown): SpotShape | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const known = spotShapeByLeaf.get(value);
+  if (known) return known;
+  const v = value as Record<string, unknown>;
+  const r = finiteIn(v['r'], MIN_SPOT_RADIUS, MAX_SPOT_RADIUS);
+  if (r === null) return null;
+  let shape: SpotShape;
+  if (typeof v['p'] === 'string') {
+    const points = decodeStrokeInts(v['p'], 2, 2 * 4 * MAX_SPOT_POINTS);
+    if (!points || points.length < 2) return null;
+    const p = points.slice(0, 2 * MAX_SPOT_POINTS).map((n) => Math.min(2 * STROKE_UNIT, Math.max(-STROKE_UNIT, n)));
+    shape = { kind: 'brush', p, r };
+  } else {
+    const cx = finiteIn(v['cx'], SPOT_CENTRE_MIN, SPOT_CENTRE_MAX);
+    const cy = finiteIn(v['cy'], SPOT_CENTRE_MIN, SPOT_CENTRE_MAX);
+    if (cx === null || cy === null) return null;
+    shape = { kind: 'circle', cx, cy, r };
+  }
+  spotShapeByLeaf.set(value, shape);
+  return shape;
+}
+
+/** The leaf a shape writes; throws for points that are not integers (`encodeStrokeInts`). */
+export function spotShapeLeaf(shape: SpotShape): SpotShapeLeaf {
+  const known = leafBySpotShape.get(shape);
+  if (known) return known;
+  const leaf: SpotShapeLeaf = shape.kind === 'circle' ? { cx: shape.cx, cy: shape.cy, r: shape.r } : { p: encodeStrokeInts(shape.p, 2), r: shape.r };
+  leafBySpotShape.set(shape, leaf);
+  // Read back, the leaf gives this shape.
+  spotShapeByLeaf.set(leaf, shape);
+  return leaf;
+}
+
+/** A source offset, clamped; null when malformed. */
+function spotSourceFrom(value: unknown): SpotSource | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const dx = finiteIn(v['dx'], -SPOT_SOURCE_MAX, SPOT_SOURCE_MAX);
+  const dy = finiteIn(v['dy'], -SPOT_SOURCE_MAX, SPOT_SOURCE_MAX);
+  return dx === null || dy === null ? null : { dx, dy };
+}
+
+/** The spot whose leaves start `spots.<id>.`; null when deleted or its shape or source is malformed. */
+function spotFrom(id: string, paths: Readonly<Record<string, unknown>>): Spot | null {
+  const p = `spots.${id}.`;
+  if (paths[`${p}deleted`] === true) return null;
+  const shape = spotShapeFrom(paths[`${p}shape`]);
+  const source = spotSourceFrom(paths[`${p}source`]);
+  if (!shape || !source) return null;
+  const mode = paths[`${p}mode`];
+  return {
+    id,
+    mode: isSpotMode(mode) ? mode : 'heal',
+    shape,
+    dx: source.dx,
+    dy: source.dy,
+    feather: clamp(`${p}feather`, paths[`${p}feather`], DEFAULT_SPOT_FEATHER),
+    opacity: clamp(`${p}opacity`, paths[`${p}opacity`], DEFAULT_SPOT_OPACITY),
+  };
+}
+
+function isSameSpot(a: Spot, b: Spot): boolean {
+  return a.id === b.id && a.mode === b.mode && a.shape === b.shape && a.dx === b.dx && a.dy === b.dy && a.feather === b.feather && a.opacity === b.opacity;
+}
+
+/**
+ * The spots the paths hold, the oldest MAX_SPOTS live ones. A spot that
+ * reads as one of `kept`'s is that object, and when every spot is, the
+ * record is `kept`.
+ */
+function spotsFrom(paths: Readonly<Record<string, unknown>>, kept: Readonly<Record<string, Spot>> | null): Readonly<Record<string, Spot>> {
+  const ids = new Set<string>();
+  for (const path of Object.keys(paths)) {
+    if (!path.startsWith('spots.')) continue;
+    const id = SPOT_PATH.exec(path)?.[1];
+    if (id !== undefined) ids.add(id);
+  }
+  const out: Record<string, Spot> = {};
+  let count = 0;
+  let isAllKept = true;
+  for (const id of [...ids].sort()) {
+    if (count >= MAX_SPOTS) break;
+    const read = spotFrom(id, paths);
+    if (!read) continue;
+    const before = kept?.[id];
+    const spot = before && isSameSpot(before, read) ? before : read;
+    if (spot !== before) isAllKept = false;
+    out[id] = spot;
+    count++;
+  }
+  return kept && isAllKept && count === Object.keys(kept).length ? kept : out;
+}
+
+const NO_SPOTS: readonly Spot[] = Object.freeze([]);
+const liveSpotsByRecord = new WeakMap<Readonly<Record<string, Spot>>, readonly Spot[]>();
+
+/** The live spots in the order they were placed (their IDs are time-ordered), which is the order they are laid over the photo. */
+export function liveSpots(recipe: Recipe): readonly Spot[] {
+  const record = recipe.spots;
+  if (!record) return NO_SPOTS;
+  const known = liveSpotsByRecord.get(record);
+  if (known) return known;
+  const list = Object.freeze(Object.values(record).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+  liveSpotsByRecord.set(record, list);
+  return list;
+}
+
+/** A spot's leaves, by full recipe path. */
+function spotPaths(spot: Spot): Record<string, RecipeLeaf> {
+  const p = `spots.${spot.id}.`;
+  return {
+    [`${p}mode`]: spot.mode,
+    [`${p}shape`]: spotShapeLeaf(spot.shape),
+    [`${p}source`]: { dx: spot.dx, dy: spot.dy },
+    [`${p}feather`]: spot.feather,
+    [`${p}opacity`]: spot.opacity,
+  };
+}
+
+/** The leaf of spot `id` that holds `field` ('mode', 'shape', 'source', 'feather', 'opacity' or 'deleted'). */
+export function spotPath(id: string, field: string): string {
+  return `spots.${id}.${field}`;
+}
+
+/** A spot's fields without its ID, as `spotValues` takes them. */
+export type SpotFields = Omit<Spot, 'id'>;
+
+/**
+ * The values that write spot `id` (normally `newShortId()`) whole, clamped
+ * as it reads, with its tombstone cleared. Throws for an invalid or too
+ * long ID, or a brushed shape whose points are not integers.
+ */
+export function spotValues(id: string, spot: SpotFields): Record<string, Json> {
+  if (!isComponentId(id)) throw new Error(`Invalid spot ID: ${id}`);
+  const out: Record<string, Json> = { [spotPath(id, 'deleted')]: false };
+  for (const [path, value] of Object.entries(spotPaths({ ...spot, id }))) {
+    const leaf = spotLeafJson(path, recipeLeafJson(value));
+    if (leaf === undefined) throw new Error('Invalid spot');
+    out[path] = leaf;
+  }
+  return out;
+}
+
+/** The values that place a new spot; null when the recipe already holds MAX_SPOTS. */
+export function addSpot(recipe: Recipe, id: string, spot: SpotFields): Record<string, Json> | null {
+  if (liveSpots(recipe).length >= MAX_SPOTS) return null;
+  return spotValues(id, spot);
+}
+
+/** The value that deletes a spot (a tombstone, so a concurrent edit cannot bring it back). */
+export function removeSpot(id: string): Record<string, Json> {
+  return { [spotPath(id, 'deleted')]: true };
+}
+
+/** The tombstones of every spot `current` has and `next` leaves out. */
+export function removedSpotValues(current: Recipe, next: Recipe): Record<string, Json> {
+  const out: Record<string, Json> = {};
+  for (const id of Object.keys(current.spots ?? {})) if (!(next.spots ?? {})[id]) Object.assign(out, removeSpot(id));
+  return out;
+}
+
+/** A leaf of a spot, as `recipeFromPaths` would read it on its own; undefined to drop it. */
+function spotLeafJson(path: string, value: unknown): Json | undefined {
+  const field = SPOT_PATH.exec(path)?.[2];
+  if (field === undefined || !SPOT_FIELDS.has(field)) return undefined;
+  if (field === 'deleted') return value === true;
+  if (field === 'mode') return isSpotMode(value) ? value : undefined;
+  if (field === 'feather') return clamp(path, value, DEFAULT_SPOT_FEATHER);
+  if (field === 'opacity') return clamp(path, value, DEFAULT_SPOT_OPACITY);
+  if (field === 'source') {
+    const source = spotSourceFrom(value);
+    return source ? { dx: source.dx, dy: source.dy } : undefined;
+  }
+  const shape = spotShapeFrom(value);
+  return shape ? recipeLeafJson(spotShapeLeaf(shape)) : undefined;
 }
 
 function clamp(path: string, value: unknown, fallback: number): number {
@@ -1582,6 +1935,33 @@ function isIdentityCurve(points: readonly CurvePoint[]): boolean {
 }
 
 /**
+ * A colour curve of up to 16 points, x strictly increasing and y in 0..1:
+ * a hue-keyed one's x in 0..1 (1 is 0 again, so below it), saturation by
+ * lightness's from 0 to 1 with at least its two ends. Anything else, and
+ * a curve whose points all sit at y 0.5, is `NEUTRAL_COLOR_CURVE`. Points
+ * are copied.
+ */
+function colorCurveFrom(curve: ColorCurve, value: unknown): readonly CurvePoint[] {
+  if (!Array.isArray(value) || value.length > MAX_CURVE_POINTS) return NEUTRAL_COLOR_CURVE;
+  const points: CurvePoint[] = [];
+  for (const p of value as unknown[]) {
+    if (typeof p !== 'object' || p === null) return NEUTRAL_COLOR_CURVE;
+    const { x, y } = p as Record<string, unknown>;
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return NEUTRAL_COLOR_CURVE;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return NEUTRAL_COLOR_CURVE;
+    const prev = points[points.length - 1];
+    if (prev && x <= prev.x) return NEUTRAL_COLOR_CURVE;
+    points.push({ x, y });
+  }
+  if (isHueKeyed(curve)) {
+    if (points.some((p) => p.x >= 1)) return NEUTRAL_COLOR_CURVE;
+  } else if (points.length > 0 && (points.length < 2 || points[0]?.x !== 0 || points[points.length - 1]?.x !== 1)) {
+    return NEUTRAL_COLOR_CURVE;
+  }
+  return points.every((p) => p.y === 0.5) ? NEUTRAL_COLOR_CURVE : points;
+}
+
+/**
  * Builds a recipe from dotted paths, falling back to defaults for missing
  * or invalid values and clamping numbers to their ranges. Unknown paths are
  * ignored, so a recipe written by a newer app still opens.
@@ -1606,7 +1986,7 @@ export function recipeWithChanges(recipe: Recipe, changes: Readonly<Record<strin
   }
   const areas = new Map<string, Area>();
   for (const area of liveAreas(recipe)) if (!named.has(area.id) && readAreas.has(area)) areas.set(area.id, area);
-  return readRecipe({ ...recipeToPaths(recipe), ...changes }, { record: recipe.areas ?? {}, areas });
+  return readRecipe({ ...recipeToPaths(recipe), ...changes }, { record: recipe.areas ?? {}, areas, spots: recipe.spots ?? {} });
 }
 
 function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | null): Recipe {
@@ -1692,6 +2072,12 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
       green: curveFrom(paths['curves.green']),
       blue: curveFrom(paths['curves.blue']),
     },
+    colorCurves: {
+      hueByHue: colorCurveFrom('hueByHue', paths['colorCurves.hueByHue']),
+      saturationByHue: colorCurveFrom('saturationByHue', paths['colorCurves.saturationByHue']),
+      lightnessByHue: colorCurveFrom('lightnessByHue', paths['colorCurves.lightnessByHue']),
+      saturationByLightness: colorCurveFrom('saturationByLightness', paths['colorCurves.saturationByLightness']),
+    },
     colorByHue: Object.fromEntries(
       HUE_BANDS.map((band) => [
         band,
@@ -1712,10 +2098,11 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
       balance: num('colorGrading.balance', 0),
     },
     areas: areasFrom(paths, kept),
+    spots: spotsFrom(paths, kept?.spots ?? null),
   };
 }
 
-const LATER_GROUPS = ['curves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'lens.', 'bwMix.'];
+const LATER_GROUPS = ['curves.', 'colorCurves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'lens.', 'bwMix.', 'spots.'];
 const LATER_PATHS: ReadonlySet<string> = new Set([
   'framing.angle',
   'framing.flipV',
@@ -1734,6 +2121,23 @@ function isLaterPath(path: string): boolean {
   return LATER_PATHS.has(path) || LATER_GROUPS.some((g) => path.startsWith(g));
 }
 
+/**
+ * An area's own effects added after areas had effects: every area writes
+ * all its effect leaves, so these count in the hash only when set, as
+ * `LATER_GROUPS` do for the photo.
+ */
+const LATER_AREA_EFFECT_GROUPS = ['colorCurves.'];
+
+/** Whether `path` is a later control (the photo's, or one of an area's own effects) at its default. */
+function isUnsetLaterPath(path: string, value: RecipeLeaf | undefined): boolean {
+  if (isLaterPath(path)) return JSON.stringify(value) === JSON.stringify(DEFAULT_PATHS[path]);
+  if (!path.startsWith('areas.')) return false;
+  const field = AREA_PATH.exec(path)?.[2];
+  if (!field?.startsWith(AREA_FX)) return false;
+  const effect = field.slice(AREA_FX.length);
+  return LATER_AREA_EFFECT_GROUPS.some((g) => effect.startsWith(g)) && JSON.stringify(value) === JSON.stringify(DEFAULT_PATHS[effect]);
+}
+
 /** Whether the recipe changes nothing (shows the badge-free tile). */
 export function isDefaultRecipe(recipe: Recipe): boolean {
   return recipeHash(recipe) === recipeHash(DEFAULT_RECIPE);
@@ -1747,7 +2151,7 @@ export function recipeHash(recipe: Recipe): string {
   const paths = recipeToPaths(recipe);
   const text = Object.keys(paths)
     // Controls added after the first release count only when set, so older recipes keep their hash.
-    .filter((k) => !(isLaterPath(k) && JSON.stringify(paths[k]) === JSON.stringify(DEFAULT_PATHS[k])))
+    .filter((k) => !isUnsetLaterPath(k, paths[k]))
     .sort()
     .map((k) => `${k}=${JSON.stringify(paths[k])}`)
     .join('\n');
@@ -1775,7 +2179,8 @@ export type RecipeGroupId =
   | 'lens'
   | 'framing'
   | 'finish'
-  | 'areas';
+  | 'areas'
+  | 'spots';
 
 export interface RecipeGroup {
   readonly id: RecipeGroupId;
@@ -1790,7 +2195,7 @@ export const RECIPE_GROUPS: readonly RecipeGroup[] = [
   { id: 'profile', label: 'Profile', prefixes: ['profile.'] },
   { id: 'whiteBalance', label: 'White balance', prefixes: ['whiteBalance.'] },
   { id: 'tone', label: 'Tone', prefixes: ['tone.'] },
-  { id: 'curves', label: 'Curves', prefixes: ['curves.'] },
+  { id: 'curves', label: 'Curves', prefixes: ['curves.', 'colorCurves.'] },
   { id: 'color', label: 'Color', prefixes: ['color.', 'colorByHue.', 'bwMix.'] },
   { id: 'colorGrading', label: 'Color grading', prefixes: ['colorGrading.'] },
   { id: 'localContrast', label: 'Local contrast', prefixes: ['localContrast.'] },
@@ -1800,11 +2205,12 @@ export const RECIPE_GROUPS: readonly RecipeGroup[] = [
   { id: 'finish', label: 'Finish', prefixes: ['finish.'] },
   // The UI calls areas masks; the id stays, as saved presets name it.
   { id: 'areas', label: 'Masks', prefixes: ['areas.'] },
+  { id: 'spots', label: 'Spot fixes', prefixes: ['spots.'] },
 ];
 
-/** Copy edits copies everything but framing and areas by default (spec 5.4, Copy and paste). */
+/** Copy edits copies everything but framing, areas and spot fixes by default (spec 5.4, Copy and paste). */
 export const DEFAULT_COPY_GROUPS: readonly RecipeGroupId[] = RECIPE_GROUPS.map((g) => g.id).filter(
-  (id) => id !== 'framing' && id !== 'areas',
+  (id) => id !== 'framing' && id !== 'areas' && id !== 'spots',
 );
 
 export function isRecipeGroupId(value: unknown): value is RecipeGroupId {
@@ -1852,8 +2258,7 @@ export function sanitizeRecipeValues(values: Readonly<Record<string, unknown>>):
   const out: Record<string, Json> = {};
   // Area leaves are checked one by one: an edit names only some of an area's leaves.
   for (const [path, value] of Object.entries(values)) {
-    if (!path.startsWith('areas.')) continue;
-    const leaf = areaLeafJson(path, value);
+    const leaf = path.startsWith('areas.') ? areaLeafJson(path, value) : path.startsWith('spots.') ? spotLeafJson(path, value) : undefined;
     if (leaf !== undefined) out[path] = leaf;
   }
   const known = Object.keys(DEFAULT_PATHS).filter((p) => p !== 'pipeline' && Object.prototype.hasOwnProperty.call(values, p));

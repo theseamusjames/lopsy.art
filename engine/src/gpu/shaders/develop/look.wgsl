@@ -2,8 +2,9 @@
 // (engine/src/develop/look.rs): colour in OkLab (Saturation and Vibrance,
 // blended per pixel with the areas' through their masks, then Color by
 // hue; or, for black and white with a mix, the grey of lopsy_core::bw_mix),
-// colour grading and curves through the sRGB curve on Rec. 2020
-// primaries. The maths is lopsy_core::look, the CPU reference; change the
+// colour grading, curves through the sRGB curve on Rec. 2020 primaries,
+// then the colour curves in OkLCh. The maths is lopsy_core::look, the CPU
+// reference; change the
 // two together. Straight alpha, untouched; nothing clamped.
 struct Params {
     // OkLab from and to linear Rec. 2020 (lopsy_core::look::oklab_matrices).
@@ -36,6 +37,13 @@ struct Params {
     u_curveOn: vec4<f32>,
     u_curveWidth: i32,
     u_curveSize: i32,
+    // 1 where a colour curve (hue by hue, saturation by hue, lightness by
+    // hue, saturation by lightness) is not neutral; its tables follow the
+    // point curves' in the curves texture. Then the hue shift at the
+    // curve's top (degrees), the lightness gain at its top (stops), and the
+    // chroma where hue curves start and where they act fully.
+    u_colorCurveOn: vec4<f32>,
+    u_colorCurveConsts: vec4<f32>,
     // The areas' 16 floats each and how many; each area's layer Vibrance.
     u_areas: array<vec4<f32>, 32>,
     u_areaCount: i32,
@@ -277,6 +285,68 @@ fn curvesStep(c: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(srgbDecodeExt(r), srgbDecodeExt(g), srgbDecodeExt(b));
 }
 
+// Colour table `ch` (0 hue by hue … 3 saturation by lightness), entry i.
+fn colorCurveEntry(i: i32, ch: i32) -> f32 {
+    var t = curveTexel(params.u_curveSize + i);
+    return t[ch];
+}
+
+// A hue table at hue h (degrees): lopsy_core::look::hue_curve_at.
+fn hueCurveAt(h: f32, ch: i32) -> f32 {
+    let n = params.u_curveSize;
+    let x = h / 360.0;
+    let idx = (x - floor(x)) * f32(n);
+    let lo = min(i32(floor(idx)), n - 1);
+    let frac = idx - f32(lo);
+    var hi = lo + 1;
+    if (hi == n) {
+        hi = 0;
+    }
+    return colorCurveEntry(lo, ch) * (1.0 - frac) + colorCurveEntry(hi, ch) * frac;
+}
+
+// Saturation by lightness at L, its ends held: lopsy_core::look::held_curve_at.
+fn heldCurveAt(v: f32) -> f32 {
+    let n = params.u_curveSize - 1;
+    let maxIdx = f32(n);
+    let idx = clamp(v, 0.0, 1.0) * maxIdx;
+    let lo = min(i32(floor(idx)), n - 1);
+    let frac = idx - f32(lo);
+    return colorCurveEntry(lo, 3) * (1.0 - frac) + colorCurveEntry(lo + 1, 3) * frac;
+}
+
+// lopsy_core::look::color_curves_pixel.
+fn colorCurvesStep(c: vec3<f32>) -> vec3<f32> {
+    let on = params.u_colorCurveOn;
+    let k4 = params.u_colorCurveConsts;
+    let lab = toLab(c);
+    let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
+    let hue = degrees(atan2(lab.z, lab.y));
+    let w = smoothstep1(k4.z, k4.w, chroma);
+    var dh = 0.0;
+    var k = 1.0;
+    var stops = 0.0;
+    if (on.x > 0.5) {
+        dh = w * 2.0 * (hueCurveAt(hue, 0) - 0.5) * k4.x;
+    }
+    if (on.y > 0.5) {
+        k = 1.0 + w * 2.0 * (hueCurveAt(hue, 1) - 0.5);
+    }
+    if (on.z > 0.5) {
+        stops = w * 2.0 * (hueCurveAt(hue, 2) - 0.5) * k4.y;
+    }
+    if (on.w > 0.5) {
+        k = k * 2.0 * heldCurveAt(lab.x);
+    }
+    let newC = chroma * max(k, 0.0);
+    if (dh == 0.0 && stops == 0.0 && newC == chroma) {
+        return c;
+    }
+    let g = exp2(stops / 3.0);
+    let h = radians(hue + dh);
+    return fromLab(vec3<f32>(lab.x * g, newC * g * cos(h), newC * g * sin(h)));
+}
+
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let texel = vec2<i32>(position.xy);
@@ -309,6 +379,9 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     }
     if (any(params.u_curveOn > vec4<f32>(0.5))) {
         rgb = curvesStep(rgb);
+    }
+    if (any(params.u_colorCurveOn > vec4<f32>(0.5))) {
+        rgb = colorCurvesStep(rgb);
     }
     return vec4<f32>(rgb, src.a);
 }

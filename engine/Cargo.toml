@@ -63,6 +63,11 @@ required-features = ["native"]
 name = "lens"
 required-features = ["native"]
 
+# The spot stage against its CPU reference, and the automatic source, on a real GPU; see the file's header.
+[[test]]
+name = "spots"
+required-features = ["native"]
+
 [build-dependencies]
 lopsy-shaderc = { path = "shaderc" }
 

@@ -10,7 +10,8 @@
 //! reads. The per-stage reaches are `lopsy_core::detail`'s and
 //! `linear_detail`'s; this walks the chain (`compositor::MIDDLE_STAGES` and
 //! the working space's scene stages) to add up the ones that draw, and adds
-//! the export's output sharpening (`lopsy_core::output_sharpen::REACH`).
+//! the export's output sharpening (`lopsy_core::output_sharpen::REACH`),
+//! with the spot fixes' reach (`lopsy_core::spots::reach`) first.
 
 use lopsy_core::detail::{self, DetailSettings, LocalContrastSettings};
 use lopsy_core::linear_detail;
@@ -30,7 +31,12 @@ pub fn apron(engine: &EngineInner) -> u32 {
     let ws = engine.working_space.is_some();
     let reduces = engine.detail.filter(DetailSettings::reduces_noise);
     let sharpens = engine.detail.filter(DetailSettings::sharpens);
-    let mut total = reduces.map_or(0, |d| detail::noise_reduction_reach(&d));
+    // The spot fixes and the composed masks (built on stage 1: what they
+    // read round a pixel, a smoothed range or a stroke that follows edges)
+    // come first; each adds its own reach.
+    let mut total = lopsy_core::spots::reach(&engine.spots);
+    total += crate::develop::masks::reach(engine);
+    total += reduces.map_or(0, |d| detail::noise_reduction_reach(&d));
     total += local_contrast_apron(engine.local_contrast, ws);
     let count = engine.areas.as_ref().map_or(0, |v| v.len() / lopsy_core::areas::STRIDE).min(engine.area_layers.len());
     for layer in engine.area_layers[..count].iter().flatten() {
