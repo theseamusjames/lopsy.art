@@ -293,6 +293,20 @@ readback_export! {
     }
 }
 
+readback_export! {
+    /// Auto white balance's measurement for a photo that is not RAW, with
+    /// the working space: a `Float32Array` of 5, the share of the photo
+    /// measured, the share of that the estimate rests on, then the neutral's
+    /// red, green and blue in linear Rec. 2020 (green 1), of the image
+    /// straight after the input step, before every edit, read at 256 pixels
+    /// on its long edge (`lopsy_core::scene_white`). Renders a live frame.
+    /// Fails for a RAW photo. Wrap with `'any-time'`.
+    #[wasm_bindgen(js_name = "readSceneNeutral")]
+    pub fn read_scene_neutral(engine) -> Result<Vec<f32>> {
+        read(lopsy_engine::commands::develop::read_scene_neutral(engine))
+    }
+}
+
 /// Auto tone from scene statistics (`readSceneStatistics`) and the current
 /// `{exposure, contrast, highlights, shadows, whites, blacks}` as JSON, the
 /// recipe's units; returns the new values as the same JSON

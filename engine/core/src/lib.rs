@@ -59,6 +59,7 @@ pub mod film_look;
 pub mod monochrome;
 pub mod scene_tone;
 pub mod scene_stats;
+pub mod scene_white;
 pub mod look;
 pub mod output;
 pub mod psd;

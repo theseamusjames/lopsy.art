@@ -376,6 +376,11 @@
 //!   before the tone pass, current exposure applied; with
 //!   `autoToneScene(stats, currentJson)`, Auto tone on linear statistics
 //!   (`lopsy_core::scene_stats`), the one to use with the working space.
+//! - `readSceneNeutral(engine)` (readback, working space, not RAW): 5
+//!   floats, the shares measured and the neutral's linear Rec. 2020 colour
+//!   (green 1) of the image straight after the input step, before every
+//!   edit: Auto white balance for a photo that is not RAW
+//!   (`lopsy_core::scene_white`).
 //!
 //! Tone, colour and curves with the working space (`develop.rs`; all zeros
 //! is the identity, and each acts only with the working space):

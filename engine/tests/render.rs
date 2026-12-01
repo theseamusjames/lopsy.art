@@ -2128,6 +2128,38 @@ fn scene_statistics_are_read_before_tone_with_the_exposure_applied() {
     assert_no_gpu_errors();
 }
 
+#[test]
+fn the_scene_neutral_is_read_before_every_edit() {
+    let Some(mut engine) = engine(64, 32) else { return };
+    commands::layer::add_layer(&mut engine, &layer_json("art", 0, 0, 64, 32, 1.0)).expect("layer");
+    // Greys under a warm light (sRGB 150, 128, 100: linear 0.305, 0.216,
+    // 0.127), beside a saturated blue no light could make.
+    let texels: Vec<[u8; 4]> = (0..64 * 32).map(|i| if i % 64 < 40 { [150, 128, 100, 255] } else { [20, 40, 200, 255] }).collect();
+    commands::layer::upload_layer_pixels(&mut engine, "art", texels.as_flattened(), 64, 32, 0, 0).expect("pixels");
+    assert!(block_on(commands::develop::read_scene_neutral(&mut engine)).is_err(), "no working space, no measurement");
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    let plain = now(commands::develop::read_scene_neutral(&mut engine));
+    assert_eq!(plain.len(), lopsy_core::scene_white::SCENE_NEUTRAL_LEN);
+    let expected = lopsy_core::working_space::input_reference(&[150.0 / 255.0, 128.0 / 255.0, 100.0 / 255.0, 1.0], lopsy_core::working_space::SourceEncoding::Srgb);
+    let (r, b) = (expected[0] / expected[1], expected[2] / expected[1]);
+    assert!(plain[0] > 0.99 && (plain[2] - r).abs() < 0.01 && plain[3] == 1.0 && (plain[4] - b).abs() < 0.01, "{plain:?}, warm grey {r} 1 {b}");
+    // The sliders, white balance among them, and haze act after the read.
+    commands::develop::set_develop_tone(&mut engine, &[1.0, -60.0, 20.0, 40.0, 0.0, 0.0, 0.0, 0.0]).expect("tone");
+    let edited = now(commands::develop::read_scene_neutral(&mut engine));
+    for k in 0..5 {
+        assert!((edited[k] - plain[k]).abs() < 1e-5, "{plain:?} {edited:?}");
+    }
+    assert!(engine.neutral_capture.is_none() && engine.scene_capture.is_none());
+    // Its answer, applied, makes the warm grey neutral on screen.
+    let [t, m] = lopsy_core::scene_white::temperature_tint_for([plain[2], plain[3], plain[4]]);
+    commands::develop::set_develop_tone(&mut engine, &[0.0, t, m, 0.0, 0.0, 0.0, 0.0, 0.0]).expect("tone");
+    let out = now(compositor::composite_for_export_u16(&mut engine));
+    let px = &out[..3];
+    let spread = f32::from(*px.iter().max().unwrap()) / f32::from((*px.iter().min().unwrap()).max(1));
+    assert!(spread < 1.03, "balanced: {px:?}");
+    assert_no_gpu_errors();
+}
+
 // ---------------------------------------------------------------------------
 // Local contrast and haze in linear light (`lopsy_core::linear_detail`):
 // each pass against its reference, and what it must do
