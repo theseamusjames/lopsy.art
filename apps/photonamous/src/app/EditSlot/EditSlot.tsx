@@ -154,6 +154,8 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
       list: () => session.listCameraProfiles(),
       read: (ref) => session.readCameraProfile(ref),
       add: (bytes, info) => session.addCameraProfile(bytes, info),
+      remove: (ref) => session.removeCameraProfile(ref),
+      trashName: session.adapter.kind === 'google-drive' ? 'Google Drive’s trash' : 'the trash',
     }),
     [session],
   );

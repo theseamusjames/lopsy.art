@@ -30,6 +30,8 @@ export interface ProfileMenuProps {
   readonly onAddProfile?: ((file: File) => void) | null;
   /** While a file is being read and stored. */
   readonly isAdding?: boolean;
+  /** Remove profile…, offered while an added profile is chosen; absent, no button. */
+  readonly onRemoveProfile?: ((profile: DevelopProfile) => void) | null;
 }
 
 /** The Profile group (spec 5.4): the look the photo is developed with. */
@@ -43,11 +45,13 @@ export function ProfileMenu({
   added = [],
   onAddProfile = null,
   isAdding = false,
+  onRemoveProfile = null,
 }: ProfileMenuProps) {
   const all = added.length > 0 ? [...profiles, ...added] : profiles;
   const selected = added.find((p) => p.id === profileId) ?? selectedProfile(profiles, profileId);
   const noteId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
+  const chosenAdded = added.find((p) => p.id === profileId) ?? null;
   return (
     <section className={styles.group} aria-label="Profile">
       <label className={styles.row}>
@@ -94,11 +98,18 @@ export function ProfileMenu({
           />
         </div>
       )}
-      {onAddProfile && (
+      {(onAddProfile || (onRemoveProfile && chosenAdded)) && (
         <div className={styles.add}>
-          <button type="button" className={styles.addButton} disabled={isDisabled || isAdding} onClick={() => fileRef.current?.click()}>
-            {isAdding ? 'Adding profile…' : 'Add profile…'}
-          </button>
+          {onRemoveProfile && chosenAdded && (
+            <button type="button" className={styles.addButton} disabled={isDisabled || isAdding} onClick={() => onRemoveProfile(chosenAdded)}>
+              Remove profile…
+            </button>
+          )}
+          {onAddProfile && (
+            <button type="button" className={styles.addButton} disabled={isDisabled || isAdding} onClick={() => fileRef.current?.click()}>
+              {isAdding ? 'Adding profile…' : 'Add profile…'}
+            </button>
+          )}
           <input
             ref={fileRef}
             type="file"
@@ -108,7 +119,7 @@ export function ProfileMenu({
             onChange={(e) => {
               const file = e.currentTarget.files?.[0];
               e.currentTarget.value = '';
-              if (file) onAddProfile(file);
+              if (file) onAddProfile?.(file);
             }}
           />
         </div>

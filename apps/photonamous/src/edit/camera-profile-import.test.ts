@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import { cameraProfileById, forgetCameraProfiles, loadLibraryCameraProfiles, loadedCameraProfiles, parseCameraProfileDescription } from '../engine/camera-profiles';
-import { importCameraProfile, type CameraProfileStore } from './camera-profile-import';
+import { importCameraProfile, removeCameraProfile, type CameraProfileStore } from './camera-profile-import';
 
 /** What the engine's `cameraProfileDescribe` answers (the parts the app reads). */
 const DESCRIPTION = JSON.stringify({
@@ -21,6 +21,10 @@ function memoryStore(): CameraProfileStore & { readonly added: CameraProfileRef[
     added,
     list: async () => added,
     read: async (ref) => bytes.get(ref.id) ?? new Uint8Array(),
+    trashName: 'the trash',
+    remove: async (ref) => {
+      added.splice(added.findIndex((r) => r.id === ref.id), 1);
+    },
     add: async (b, info) => {
       const ref = { id: 'dcp:0123456789abcdef', name: info.name, cameraModel: info.cameraModel, fileId: 'f1', size: b.length };
       added.push(ref);
@@ -90,6 +94,15 @@ describe('adding a camera profile', () => {
     expect(reads).toBe(3);
     expect(cameraProfileById('dcp:aaaaaaaaaaaaaaaa')).toBeDefined();
     expect(cameraProfileById('standard')).toBeUndefined();
+  });
+
+  it('removes a profile from the library and from the page', async () => {
+    const store = memoryStore();
+    const result = await importCameraProfile(new Blob([new Uint8Array([4])]), { cameraModel: 'X-T3', describe: () => DESCRIPTION, fits }, store);
+    expect(result.ok).toBe(true);
+    await removeCameraProfile('dcp:0123456789abcdef', store);
+    expect(store.added).toEqual([]);
+    expect(cameraProfileById('dcp:0123456789abcdef')).toBeUndefined();
   });
 
   it('reads the engine’s description defensively', () => {
