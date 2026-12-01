@@ -1,0 +1,71 @@
+/* Over the whole stage while the tool is on: up and down is what a drag does. */
+.tool {
+  position: absolute;
+  inset: 0;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+/* At the top of the photo, as the pickers' hint is; on a narrow stage it wraps rather than run off. */
+.bar {
+  position: absolute;
+  top: var(--space-3);
+  left: 50%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-3));
+  transform: translateX(-50%);
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: default;
+}
+
+.hint {
+  padding: 0 var(--space-1);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+
+.choice {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--color-bg-tertiary);
+  border-radius: var(--radius-sm);
+}
+
+.option {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.option:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.option[aria-checked='true'] {
+  background: var(--color-accent-subtle);
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.option:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 1px;
+}

@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react';
 import { ArrowLeft, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2, X } from 'lucide-react';
-import { DEFAULT_RECIPE, recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, recipeHash, type CurveChannel, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, HistoryStep, Json, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
 import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import {
@@ -97,6 +97,9 @@ import { useSplitBefore } from './use-split-before';
 import { useMaskOverlay } from './use-mask-overlay';
 import { useMaskBrush } from './use-mask-brush';
 import { useRangePicker } from './use-range-picker';
+import { targetedButtonHint, useTargetedAdjust, type TargetedSection } from './use-targeted-adjust';
+import { TargetedAdjustButton } from '../TargetedAdjustButton/TargetedAdjustButton';
+import type { HueField } from '../targeted-adjust';
 import { useStraightenGrid } from './use-straighten-grid';
 import { isRangeComponent } from '../range-edit';
 import { usePixelReadout } from './use-pixel-readout';
@@ -294,6 +297,11 @@ export function EditView({
   const [isLevelling, setIsLevelling] = useState(false);
   // The perspective guides tool (PerspectiveGuides): lines drawn over the photo, applied as Perspective and Straighten.
   const [isGuiding, setIsGuiding] = useState(false);
+  // The on-photo tool of Color by hue or Curves (use-targeted-adjust.tsx): a drag on the photo adjusts that section.
+  const [targeted, setTargeted] = useState<TargetedSection | null>(null);
+  // Color by hue's open tab, which its on-photo tool follows; and Curves' channel, which shows Luminance while its tool is on.
+  const [hueField, setHueField] = useState<HueField>('hue');
+  const [curveChannel, setCurveChannel] = useState<CurveChannel>('luminance');
   // Guides' button in the Perspective heading: the tool gives focus back to it when it closes itself.
   const guidesButtonRef = useRef<HTMLButtonElement>(null);
   const [cropDraft, setCropDraft] = useState<Rect | null>(null);
@@ -331,10 +339,14 @@ export function EditView({
     setIsLevelling(false);
     setIsPickingWb(false);
     setIsGuiding(false);
+    setTargeted(null);
   }, [engine, photoKey]);
   // Before shows the photo without its edits: nothing is drawn over it.
   useEffect(() => {
-    if (isBefore) setIsGuiding(false);
+    if (isBefore) {
+      setIsGuiding(false);
+      setTargeted(null);
+    }
   }, [isBefore]);
   const hideOf = (id: string): SectionHide => ({
     isHidden: hidden.has(id),
@@ -342,6 +354,8 @@ export function EditView({
     onToggle: () => {
       // The picker sets what is about to be hidden.
       if (id === 'whiteBalance') setIsPickingWb(false);
+      // So does an on-photo tool.
+      if (id === targeted) setTargeted(null);
       setHidden((prev) => {
         const next = new Set(prev);
         if (!next.delete(id)) next.add(id);
@@ -577,7 +591,7 @@ export function EditView({
   };
   // Set once the tools below are defined; the key handler reads it.
   const toolShortcuts = useRef<(shortcut: ToolShortcut) => void>(() => undefined);
-  const isToolOpen = isCropping || isLevelling || isPickingWb || isGuiding || isCopyDialogOpen || isHelpOpen;
+  const isToolOpen = isCropping || isLevelling || isPickingWb || isGuiding || targeted !== null || isCopyDialogOpen || isHelpOpen;
   const handlers = useRef({ onUndo: handleUndo, onRedo: handleRedo, engine, filmstrip, isCropping: false, onCopyPaste: handleCopyPaste, isToolOpen, leave: () => {}, openFromStrip });
   handlers.current = { onUndo: handleUndo, onRedo: handleRedo, engine, filmstrip, isCropping, onCopyPaste: handleCopyPaste, isToolOpen, leave: () => void handleClose(), openFromStrip };
 
@@ -667,6 +681,7 @@ export function EditView({
     setIsLevelling(false);
     setIsPickingWb(false);
     setIsGuiding(false);
+    setTargeted(null);
   };
 
   const startCrop = () => {
@@ -785,7 +800,10 @@ export function EditView({
   const isAreasOpen = openPanel === 'mask';
   // A mask's handles are dragged on the photo: the guides give it up to them, and their button is in the Edit panel.
   useEffect(() => {
-    if (isAreasOpen) setIsGuiding(false);
+    if (isAreasOpen) {
+      setIsGuiding(false);
+      setTargeted(null);
+    }
   }, [isAreasOpen]);
   /**
    * On a phone (app/mobile.ts) the left column, the panels and the
@@ -957,7 +975,7 @@ export function EditView({
       />
     ) : null;
   // A brush is painted on the photo, and a range picked from it, while nothing else is drawn over it and its mask is shown.
-  const isPhotoFree = selectedArea && canEdit && !isBefore && !isCropping && !isPickingWb && !isLevelling && !hiddenMasks.has(selectedArea.id);
+  const isPhotoFree = selectedArea && canEdit && !isBefore && !isCropping && !isPickingWb && !isLevelling && targeted === null && !hiddenMasks.has(selectedArea.id);
   const canPaint = isPhotoFree && selectedComponent?.kind === 'brush';
   const maskBrush = useMaskBrush({
     stageRef,
@@ -985,6 +1003,46 @@ export function EditView({
     },
     announce,
   });
+
+  // ---- adjusting on the photo ------------------------------------------
+
+  /** A section heading's on-photo tool pressed: on (the others off, its section open), or off again. */
+  const toggleTargeted = (section: TargetedSection) => {
+    if (targeted === section) {
+      setTargeted(null);
+      return;
+    }
+    closePhotoTools();
+    endGrid();
+    if (!sections.isOpen(section)) sections.toggle(section);
+    if (section === 'curves') setCurveChannel('luminance');
+    setTargeted(section);
+  };
+  const targetedDoc = targeted && canEdit ? engine?.imageSize() ?? null : null;
+  const targetedOverlay = useTargetedAdjust({
+    engine,
+    section: targeted,
+    isAvailable: canEdit && !isBefore && !isCropping && targeted !== null && !hidden.has(targeted),
+    box: boxOf(targetedDoc),
+    docSize: targetedDoc,
+    field: hueField,
+    onFieldChange: setHueField,
+    saved: savedRecipe,
+    shown: engineRecipe,
+    onDraft: setDraft,
+    onCommit: commit,
+    onClose: () => setTargeted(null),
+    announce,
+  });
+  const targetedButton = (section: TargetedSection, title: string) => (
+    <TargetedAdjustButton
+      section={title}
+      hint={targetedButtonHint(section)}
+      isOn={targeted === section}
+      isDisabled={!canEdit || isBefore || isCropping || hidden.has(section)}
+      onToggle={() => toggleTargeted(section)}
+    />
+  );
 
   // ---- split before and after ---------------------------------------
 
@@ -1496,6 +1554,9 @@ export function EditView({
             isDisabled={!canEdit || isBefore || hidden.has('curves')}
             onDraft={setDraft}
             onCommit={commit}
+            tool={targetedButton('curves', 'Curves')}
+            channel={curveChannel}
+            onChannelChange={setCurveChannel}
           />
         )}
         {group.id === 'color' && (
@@ -1511,6 +1572,9 @@ export function EditView({
               onChange={handleSliderChange}
               onCommit={handleSliderCommit}
               onReset={commit}
+              tool={targetedButton('colorByHue', 'Color by hue')}
+              tabId={hueField}
+              onTabChange={(id) => setHueField(id as HueField)}
             />
             <TabbedGroup
               title="Color Grading"
@@ -1733,6 +1797,7 @@ export function EditView({
             {areaHandles}
             {maskBrush.cursor}
             {rangePicker.overlay}
+            {targetedOverlay}
             {pixel.readout && canEdit && (
               <span className={styles.pixelReadout} data-testid="pixel-readout">
                 R {pixel.readout[0]} G {pixel.readout[1]} B {pixel.readout[2]}
