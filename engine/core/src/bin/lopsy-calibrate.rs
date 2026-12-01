@@ -59,6 +59,8 @@ OPTIONS
   --model <name>               The key for camera_colour (default: the file's Model).
   --preview <out.png>          Write the picture with the sampling squares drawn on it
                                (green: used, red: left out, yellow outline: dark skin).
+  --zoom x0,y0,x1,y1           Make the preview that part of the frame (fractions of its
+                               width and height) at full size, to read corners exactly.
   --json <out.json>            Write the whole report as JSON too.
   -h, --help                   This text.
 ";
@@ -76,6 +78,7 @@ struct Args {
     fit_light: bool,
     model: Option<String>,
     preview: Option<PathBuf>,
+    zoom: Option<[f64; 4]>,
     json: Option<PathBuf>,
 }
 
@@ -108,6 +111,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Args>, String>
         fit_light: true,
         model: None,
         preview: None,
+        zoom: None,
         json: None,
     };
     let mut file = None;
@@ -144,6 +148,11 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Args>, String>
             "--model" => a.model = Some(value("--model")?),
             "--even-light" => a.fit_light = false,
             "--preview" => a.preview = Some(PathBuf::from(value("--preview")?)),
+            "--zoom" => {
+                let text = value("--zoom")?;
+                let v: Vec<f64> = text.split(',').map(|n| n.trim().parse::<f64>()).collect::<Result<_, _>>().map_err(|_| format!("`{text}` is not x0,y0,x1,y1"))?;
+                a.zoom = Some(v.try_into().map_err(|_| format!("`{text}` is not x0,y0,x1,y1"))?);
+            }
             "--json" => a.json = Some(PathBuf::from(value("--json")?)),
             flag if flag.starts_with("--") => return Err(format!("unknown option `{flag}`")),
             path => {
@@ -182,13 +191,49 @@ fn is_identity(m: &[f32; 9]) -> bool {
     m.iter().enumerate().all(|(i, v)| (v - if i % 4 == 0 { 1.0 } else { 0.0 }).abs() < 1e-6)
 }
 
-/// The binned picture in the develop chain's opening matrix, sRGB-encoded,
-/// with the sampling squares drawn on it.
-fn write_preview(path: &Path, prepared: &PreparedRaw, squares: &[([[f64; 2]; 4], [u8; 3])]) -> Result<(), String> {
-    let (bw, bh, rgba) = prepared.binned_linear(1600)?;
+/// A picture to look at: linear camera RGBA, its size, and where it sits
+/// in the frame (frame point p is picture point `(p − origin) · scale`).
+struct View {
+    width: u32,
+    height: u32,
+    rgba: Vec<f32>,
+    origin: [f64; 2],
+    scale: f64,
+}
+
+/// The whole frame binned to about 1600 pixels across, or a window of it
+/// (x, y, width, height in frame pixels) at full size.
+fn render_view(prepared: &PreparedRaw, window: Option<(u32, u32, u32, u32)>) -> Result<View, String> {
     let d = &prepared.description;
-    let m = d.develop_defaults.cam_to_rgb;
-    let mut rgb: Vec<f32> = rgba
+    let Some((x, y, w, h)) = window else {
+        let (width, height, rgba) = prepared.binned_linear(1600)?;
+        return Ok(View { width, height, rgba, origin: [0.0; 2], scale: f64::from(width) / f64::from(d.width) });
+    };
+    let row = (d.plane_width * d.samples_per_pixel) as usize;
+    let mut rgba = vec![0f32; w as usize * h as usize * 4];
+    for band in raw::plan_window_bands(prepared.format, &prepared.params_json, x, y, w, h, (w.max(h) / 256).max(1))? {
+        let src = prepared.plane().get(band.src_y0 as usize * row..band.src_y1 as usize * row).ok_or("the band reaches past the prepared plane")?;
+        let out = raw::render_linear_band(prepared.format, src, &prepared.params_json, band)?;
+        for j in 0..out.height {
+            for i in 0..out.width {
+                let (fx, fy) = (out.x + i, out.y + j);
+                if fx >= x && fx < x + w && fy >= y && fy < y + h {
+                    let (s, t) = (((j * out.width + i) * 4) as usize, (((fy - y) * w + (fx - x)) * 4) as usize);
+                    rgba[t..t + 4].copy_from_slice(&out.pixels[s..s + 4]);
+                }
+            }
+        }
+    }
+    Ok(View { width: w, height: h, rgba, origin: [f64::from(x), f64::from(y)], scale: 1.0 })
+}
+
+/// The view in the develop chain's opening matrix, sRGB-encoded, with the
+/// sampling squares drawn on it.
+fn write_preview(path: &Path, prepared: &PreparedRaw, view: &View, squares: &[([[f64; 2]; 4], [u8; 3])]) -> Result<(), String> {
+    let (bw, bh) = (view.width, view.height);
+    let m = prepared.description.develop_defaults.cam_to_rgb;
+    let rgb: Vec<f32> = view
+        .rgba
         .chunks_exact(4)
         .flat_map(|p| [0, 1, 2].map(|r| (m[r * 3] * p[0] + m[r * 3 + 1] * p[1] + m[r * 3 + 2] * p[2]).max(0.0)))
         .collect();
@@ -198,8 +243,7 @@ fn write_preview(path: &Path, prepared: &PreparedRaw, squares: &[([[f64; 2]; 4],
     let p99 = g.get(g.len() * 99 / 100).copied().unwrap_or(1.0).max(1e-6);
     let gain = 0.9 / p99;
     let encode = |v: f32| (lopsy_core::working_space::srgb_encode((v * gain).clamp(0.0, 1.0)) * 255.0 + 0.5) as u8;
-    let mut px: Vec<u8> = rgb.iter_mut().map(|v| encode(*v)).collect();
-    let scale = f64::from(bw) / f64::from(d.width);
+    let mut px: Vec<u8> = rgb.iter().map(|v| encode(*v)).collect();
     let mut plot = |x: f64, y: f64, c: [u8; 3]| {
         for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
             let (xi, yi) = (x.floor() as i64 + dx, y.floor() as i64 + dy);
@@ -209,14 +253,14 @@ fn write_preview(path: &Path, prepared: &PreparedRaw, squares: &[([[f64; 2]; 4],
             }
         }
     };
+    let to_view = |p: [f64; 2]| [(p[0] - view.origin[0]) * view.scale, (p[1] - view.origin[1]) * view.scale];
     for (corners, colour) in squares {
         for k in 0..4 {
-            let (a, b) = (corners[k], corners[(k + 1) % 4]);
-            let (ax, ay, bx, by) = (a[0] * scale, a[1] * scale, b[0] * scale, b[1] * scale);
-            let steps = ((bx - ax).hypot(by - ay).ceil() as usize).max(1);
+            let (a, b) = (to_view(corners[k]), to_view(corners[(k + 1) % 4]));
+            let steps = ((b[0] - a[0]).hypot(b[1] - a[1]).ceil() as usize).max(1);
             for s in 0..=steps {
                 let t = s as f64 / steps as f64;
-                plot(ax + (bx - ax) * t, ay + (by - ay) * t, *colour);
+                plot(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, *colour);
             }
         }
     }
@@ -225,8 +269,27 @@ fn write_preview(path: &Path, prepared: &PreparedRaw, squares: &[([[f64; 2]; 4],
     enc.set_color(png::ColorType::Rgb);
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header().and_then(|mut w| w.write_image_data(&px)).map_err(|e| format!("{}: {e}", path.display()))?;
-    eprintln!("Wrote {} ({bw}×{bh}: one preview pixel is {:.2} picture pixels)", path.display(), 1.0 / scale);
+    if view.scale == 1.0 {
+        eprintln!("Wrote {} ({bw}×{bh}, full size): its pixel (i, j) is the frame's ({:.0} + i, {:.0} + j)", path.display(), view.origin[0], view.origin[1]);
+    } else {
+        eprintln!("Wrote {} ({bw}×{bh}): its pixel (i, j) is the frame's ({:.2}·i, {:.2}·j); as fractions, (i / {bw}, j / {bh})", path.display(), 1.0 / view.scale, 1.0 / view.scale);
+    }
     Ok(())
+}
+
+/// The window `--zoom` names (fractions of the frame), in frame pixels.
+fn zoom_window(zoom: [f64; 4], width: u32, height: u32) -> Result<(u32, u32, u32, u32), String> {
+    let [x0, y0, x1, y1] = zoom;
+    if !(0.0 <= x0 && x0 < x1 && x1 <= 1.0 && 0.0 <= y0 && y0 < y1 && y1 <= 1.0) {
+        return Err("`--zoom` is x0,y0,x1,y1 as fractions of the frame, with x0 < x1 and y0 < y1".into());
+    }
+    let (fw, fh) = (f64::from(width), f64::from(height));
+    let (x, y) = ((x0 * fw).floor() as u32, (y0 * fh).floor() as u32);
+    let (w, h) = (((x1 * fw).ceil() as u32).min(width) - x, ((y1 * fh).ceil() as u32).min(height) - y);
+    if u64::from(w) * u64::from(h) > 40_000_000 {
+        return Err(format!("a {w}×{h} zoom is too large to write: zoom in further"));
+    }
+    Ok((x, y, w.max(1), h.max(1)))
 }
 
 fn run(a: Args) -> Result<(), String> {
@@ -239,7 +302,8 @@ fn run(a: Args) -> Result<(), String> {
         let Some(path) = &a.preview else {
             return Err("say where the chart is with --corners (or write a preview to find it with --preview)".into());
         };
-        write_preview(path, &prepared, &[])?;
+        let window = a.zoom.map(|z| zoom_window(z, d.width, d.height)).transpose()?;
+        write_preview(path, &prepared, &render_view(&prepared, window)?, &[])?;
         eprintln!("Find the centres of the dark skin, bluish green, black and white patches, then run again with --corners or --corners-frac.");
         return Ok(());
     };
@@ -340,7 +404,8 @@ fn run(a: Args) -> Result<(), String> {
                 (geometry.sampling_square(i, options.half), colour)
             })
             .collect();
-        write_preview(path, &prepared, &squares)?;
+        let window = a.zoom.map(|z| zoom_window(z, d.width, d.height)).transpose()?;
+        write_preview(path, &prepared, &render_view(&prepared, window)?, &squares)?;
     }
     Ok(())
 }
