@@ -24,8 +24,28 @@
 //! starting at 0: one that adds gives `c + (1 − c) · s`, one that erases
 //! `c · (1 − s)`. Going over a place in another stroke builds it up.
 //!
+//! **Following edges.** A stroke that follows edges lays itself down only
+//! on what looks like the picture under the brush's centre. For each
+//! segment, at the point `c = a + t·(b − a)` that measures the pixel, the
+//! segment's coverage is multiplied by how alike the two places are:
+//!
+//! ```text
+//! d   = |lab(pixel) − lab(c)|          (OkLab, each the mean of the 3 × 3 texels
+//!                                       of the reference round the texel holding it)
+//! cov = cov · (1 − smoothstep(EDGE_TOLERANCE, EDGE_TOLERANCE + EDGE_SOFT, d))
+//! ```
+//!
+//! and the stroke lays down `flow ·` the largest of those. The texel holding
+//! a point is its whole-picture pixel, `floor(x), floor(y)`. `lab` is the
+//! caller's: a mask measures it on its reference (`crate::mask`,
+//! [`crate::mask::ReferencePicture`]), the photo before any edit, so no
+//! slider moves the stroke. What it reads lies within the brush's radius
+//! and two pixels of the pixel ([`edge_reach`]). A caller with no picture
+//! ([`fold`]) draws such a stroke as one that does not follow edges.
+//!
 //! **Wire format** ([`parse`]): a run of strokes, each
-//! `[n points, feather, flow, erase 0|1]` then `n × [x, y, radius]`.
+//! `[n points, feather, flow, flags]` then `n × [x, y, radius]`; the flags
+//! are 1 to erase plus 2 to follow edges (0 to 3; before edges, `erase 0|1`).
 
 /// Floats before a stroke's points.
 pub const HEADER: usize = 4;
@@ -40,6 +60,16 @@ pub const EDGE_PIXELS: f32 = 1.5;
 /// Largest magnitude a coordinate or radius is clamped to, in pixels, so
 /// every bound converts to an integer exactly.
 pub const COORDINATE_LIMIT: f32 = 1.0e7;
+/// The flag that makes a stroke erase.
+pub const FLAG_ERASE: f32 = 1.0;
+/// The flag that makes a stroke follow edges.
+pub const FLAG_EDGES: f32 = 2.0;
+/// How far apart (OkLab distance) the pixel and the brush's centre may be
+/// and still take the whole of the stroke...
+pub const EDGE_TOLERANCE: f32 = 0.04;
+/// ...and over how much more the stroke fades out: past
+/// `EDGE_TOLERANCE + EDGE_SOFT` it lays down nothing.
+pub const EDGE_SOFT: f32 = 0.06;
 
 /// One stroke.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +79,8 @@ pub struct Stroke {
     pub feather: f32,
     pub flow: f32,
     pub erase: bool,
+    /// Whether it follows edges (the module's "Following edges").
+    pub edges: bool,
 }
 
 fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
@@ -70,24 +102,85 @@ pub fn segment_coverage(a: [f32; 3], b: [f32; 3], feather: f32, x: f32, y: f32) 
     1.0 - smoothstep(1.0 - f, 1.0, d / r)
 }
 
+/// The point of segment `a` → `b` that measures (`x`, `y`): its brush's
+/// centre there, `a + t·(b − a)` with `segment_coverage`'s `t`.
+pub fn segment_centre(a: [f32; 3], b: [f32; 3], x: f32, y: f32) -> [f32; 2] {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 { (((x - a[0]) * dx + (y - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    [a[0] + t * dx, a[1] + t * dy]
+}
+
+/// How alike two reference colours are for a stroke that follows edges:
+/// 1 within [`EDGE_TOLERANCE`], 0 past it and [`EDGE_SOFT`].
+pub fn edge_likeness(p: [f32; 3], c: [f32; 3]) -> f32 {
+    let d = ((p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + (p[2] - c[2]).powi(2)).sqrt();
+    1.0 - smoothstep(EDGE_TOLERANCE, EDGE_TOLERANCE + EDGE_SOFT, d)
+}
+
+/// What a caller gives a stroke that follows edges: the reference's OkLab
+/// at a whole-picture pixel (the mean of the 3 × 3 texels round it).
+pub type EdgeLab<'a> = &'a dyn Fn(i64, i64) -> [f32; 3];
+
 /// What `stroke` lays down at point (`x`, `y`): flow times its largest
 /// segment coverage there.
 pub fn coverage(stroke: &Stroke, x: f32, y: f32) -> f32 {
+    coverage_following(stroke, x, y, None)
+}
+
+/// [`coverage`], with a stroke that follows edges measured on `lab`; with
+/// none, it is drawn as one that does not.
+pub fn coverage_following(stroke: &Stroke, x: f32, y: f32, lab: Option<EdgeLab>) -> f32 {
     let p = &stroke.points;
-    let most = match p.len() {
-        0 => 0.0,
-        1 => segment_coverage(p[0], p[0], stroke.feather, x, y),
-        _ => p.windows(2).map(|s| segment_coverage(s[0], s[1], stroke.feather, x, y)).fold(0.0, f32::max),
+    let segments: Vec<([f32; 3], [f32; 3])> = match p.len() {
+        0 => Vec::new(),
+        1 => vec![(p[0], p[0])],
+        _ => p.windows(2).map(|s| (s[0], s[1])).collect(),
     };
+    let lab = lab.filter(|_| stroke.edges);
+    let mut most = 0.0f32;
+    let mut here: Option<[f32; 3]> = None;
+    for (a, b) in segments {
+        let cov = segment_coverage(a, b, stroke.feather, x, y);
+        // A segment that covers no more than the most so far cannot add to it.
+        if cov <= most {
+            continue;
+        }
+        most = match lab {
+            None => cov,
+            Some(lab) => {
+                let at = *here.get_or_insert_with(|| lab(x.floor() as i64, y.floor() as i64));
+                let c = segment_centre(a, b, x, y);
+                most.max(cov * edge_likeness(at, lab(c[0].floor() as i64, c[1].floor() as i64)))
+            }
+        };
+    }
     stroke.flow * most
 }
 
-/// The strokes folded in order at point (`x`, `y`), from 0.
+/// The strokes folded in order at point (`x`, `y`), from 0; a stroke that
+/// follows edges is drawn as one that does not ([`fold_following`]).
 pub fn fold(strokes: &[Stroke], x: f32, y: f32) -> f32 {
+    fold_following(strokes, x, y, None)
+}
+
+/// [`fold`], with the strokes that follow edges measured on `lab`.
+pub fn fold_following(strokes: &[Stroke], x: f32, y: f32, lab: Option<EdgeLab>) -> f32 {
     strokes.iter().fold(0.0, |c, s| {
-        let v = coverage(s, x, y);
+        let v = coverage_following(s, x, y, lab);
         if s.erase { c * (1.0 - v) } else { c + (1.0 - c) * v }
     })
+}
+
+/// How far from a pixel a stroke that follows edges reads the reference,
+/// in pixels: its widest radius, one pixel for the centre's texel and one
+/// for the 3 × 3 mean round it; 0 for one that does not.
+pub fn edge_reach(stroke: &Stroke) -> u32 {
+    if !stroke.edges {
+        return 0;
+    }
+    let r = stroke.points.iter().map(|p| p[2].max(MIN_RADIUS)).fold(0.0f32, f32::max);
+    r.ceil() as u32 + 2
 }
 
 /// Bounds of `points` (`[x, y, radius]`): `[x0, y0, x1, y1]`, the whole
@@ -110,7 +203,7 @@ pub fn bounds(points: &[[f32; 3]]) -> [i64; 4] {
 /// Parse a run of strokes in the wire format, clamping feather and flow to
 /// 0..1, radii to 0 and up, and coordinates to ±[`COORDINATE_LIMIT`]. A
 /// value that is not finite, a point count that is not a whole number from
-/// 1 to [`MAX_POINTS`], an erase flag other than 0 or 1, or a run that does
+/// 1 to [`MAX_POINTS`], flags other than 0 to 3, or a run that does
 /// not end exactly at its last stroke is an error.
 pub fn parse(values: &[f32]) -> Result<Vec<Stroke>, String> {
     if !values.iter().all(|v| v.is_finite()) {
@@ -125,17 +218,17 @@ pub fn parse(values: &[f32]) -> Result<Vec<Stroke>, String> {
         if n.fract() != 0.0 || !(1.0..=MAX_POINTS as f32).contains(&n) {
             return Err(format!("A stroke has 1 to {MAX_POINTS} points, stroke {} has {n}", strokes.len()));
         }
-        let erase = match header[3] {
-            e if e == 0.0 => false,
-            e if e == 1.0 => true,
-            e => return Err(format!("A stroke's erase flag is 0 or 1, stroke {} has {e}", strokes.len())),
-        };
+        let flags = header[3];
+        if flags.fract() != 0.0 || !(0.0..=FLAG_ERASE + FLAG_EDGES).contains(&flags) {
+            return Err(format!("A stroke's flags are 0 to 3 (1 erases, 2 follows edges), stroke {} has {flags}", strokes.len()));
+        }
+        let (erase, edges) = (flags as u32 & 1 != 0, flags as u32 & 2 != 0);
         let n = n as usize;
         let body = values
             .get(at + HEADER..at + HEADER + n * POINT_STRIDE)
             .ok_or_else(|| format!("Stroke {} is cut short in its points", strokes.len()))?;
         let points = body.chunks_exact(POINT_STRIDE).map(|p| [limit(p[0]), limit(p[1]), p[2].clamp(0.0, COORDINATE_LIMIT)]).collect();
-        strokes.push(Stroke { points, feather: header[1].clamp(0.0, 1.0), flow: header[2].clamp(0.0, 1.0), erase });
+        strokes.push(Stroke { points, feather: header[1].clamp(0.0, 1.0), flow: header[2].clamp(0.0, 1.0), erase, edges });
         at += HEADER + n * POINT_STRIDE;
     }
     Ok(strokes)
@@ -146,7 +239,7 @@ mod tests {
     use super::*;
 
     fn stroke(points: &[[f32; 3]], feather: f32, flow: f32, erase: bool) -> Stroke {
-        Stroke { points: points.to_vec(), feather, flow, erase }
+        Stroke { points: points.to_vec(), feather, flow, erase, edges: false }
     }
 
     #[test]
@@ -229,6 +322,51 @@ mod tests {
     }
 
     #[test]
+    fn a_stroke_that_follows_edges_stays_on_the_side_its_centre_is_on() {
+        // Two tones, the edge between x = 49 and x = 50; a stroke along x = 45.
+        let (dark, light) = ([0.3, 0.0, 0.0], [0.8, 0.01, -0.05]);
+        let lab = |x: i64, _y: i64| if x < 50 { dark } else { light };
+        let mut along = stroke(&[[45.0, 0.0, 10.0], [45.0, 100.0, 10.0]], 0.0, 1.0, false);
+        assert_eq!(coverage(&along, 52.5, 40.5), 1.0, "without edges it crosses");
+        along.edges = true;
+        assert_eq!(coverage_following(&along, 48.5, 40.5, Some(&lab)), 1.0);
+        assert_eq!(coverage_following(&along, 52.5, 40.5, Some(&lab)), 0.0, "it stops at the edge");
+        assert_eq!(coverage(&along, 52.5, 40.5), 1.0, "with no picture it is drawn as one that does not follow");
+        // A stroke across the edge lays itself down on both sides: its centre is on each.
+        let mut across = stroke(&[[20.0, 20.0, 10.0], [80.0, 20.0, 10.0]], 0.0, 1.0, false);
+        across.edges = true;
+        assert_eq!(coverage_following(&across, 30.5, 25.5, Some(&lab)), 1.0);
+        assert_eq!(coverage_following(&across, 70.5, 25.5, Some(&lab)), 1.0);
+        // A dot on the dark side, its edge reaching past x = 50.
+        let mut dot = stroke(&[[47.0, 50.0, 6.0]], 0.0, 0.5, false);
+        dot.edges = true;
+        assert_eq!(coverage_following(&dot, 46.5, 50.5, Some(&lab)), 0.5, "flow still scales it");
+        assert_eq!(coverage_following(&dot, 51.5, 50.5, Some(&lab)), 0.0);
+        // Folded with an erase that follows edges: it takes away only its own side.
+        let mut fill = stroke(&[[40.0, 50.0, 20.0]], 0.0, 1.0, false);
+        let mut wipe = stroke(&[[52.0, 50.0, 20.0]], 0.0, 1.0, true);
+        wipe.edges = true;
+        assert_eq!(fold_following(&[fill.clone(), wipe.clone()], 45.5, 50.5, Some(&lab)), 1.0, "the dark side keeps it");
+        assert_eq!(fold_following(&[fill.clone(), wipe.clone()], 55.5, 50.5, Some(&lab)), 0.0);
+        fill.edges = true;
+        assert_eq!(edge_reach(&fill), 22, "its radius and two pixels");
+        assert_eq!(edge_reach(&stroke(&[[0.0, 0.0, 30.0]], 0.0, 1.0, false)), 0);
+    }
+
+    #[test]
+    fn likeness_falls_over_the_soft_band_past_the_tolerance() {
+        let a = [0.5, 0.0, 0.0];
+        assert_eq!(edge_likeness(a, a), 1.0);
+        assert_eq!(edge_likeness(a, [0.5 + EDGE_TOLERANCE * 0.99, 0.0, 0.0]), 1.0);
+        let mid = edge_likeness(a, [0.5, 0.0, EDGE_TOLERANCE + EDGE_SOFT / 2.0]);
+        assert!((mid - 0.5).abs() < 1e-4, "{mid}");
+        assert_eq!(edge_likeness(a, [0.5 + EDGE_TOLERANCE + EDGE_SOFT, 0.0, 0.0]), 0.0);
+        assert_eq!(segment_centre([0.0, 0.0, 1.0], [10.0, 0.0, 1.0], 4.0, 3.0), [4.0, 0.0]);
+        assert_eq!(segment_centre([0.0, 0.0, 1.0], [10.0, 0.0, 1.0], -4.0, 3.0), [0.0, 0.0]);
+        assert_eq!(segment_centre([2.0, 3.0, 1.0], [2.0, 3.0, 1.0], 9.0, 9.0), [2.0, 3.0]);
+    }
+
+    #[test]
     fn the_wire_format_parses_clamps_and_refuses_what_is_malformed() {
         let run = [2.0, 1.5, -0.5, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, -6.0, 1.0, 0.2, 0.8, 1.0, 9.0, 9.0, 1.0];
         let s = parse(&run).unwrap();
@@ -240,7 +378,13 @@ mod tests {
         assert!(parse(&[0.0, 0.0, 1.0, 0.0]).is_err(), "no points");
         assert!(parse(&[1.5, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]).is_err(), "a fraction of a point");
         assert!(parse(&[401.0, 0.0, 1.0, 0.0]).is_err(), "past the cap");
-        assert!(parse(&[1.0, 0.0, 1.0, 0.5, 0.0, 0.0, 1.0]).is_err(), "erase is 0 or 1");
+        assert!(parse(&[1.0, 0.0, 1.0, 0.5, 0.0, 0.0, 1.0]).is_err(), "the flags are whole");
+        assert!(parse(&[1.0, 0.0, 1.0, 4.0, 0.0, 0.0, 1.0]).is_err(), "the flags are 0 to 3");
+        assert!(parse(&[1.0, 0.0, 1.0, -1.0, 0.0, 0.0, 1.0]).is_err());
+        let flagged = parse(&[1.0, 0.0, 1.0, 2.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 3.0, 0.0, 0.0, 1.0]).unwrap();
+        assert_eq!((flagged[0].erase, flagged[0].edges), (false, true));
+        assert_eq!((flagged[1].erase, flagged[1].edges), (true, true));
+        assert_eq!((s[0].edges, s[1].edges), (false, false), "before edges: 0 and 1 follow none");
         assert!(parse(&[2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]).is_err(), "cut short");
         assert!(parse(&[1.0, 0.0, 1.0, 0.0, 0.0, 0.0]).is_err(), "cut short in a point");
         assert!(parse(&[1.0, 0.0, 1.0]).is_err(), "cut short in the header");

@@ -304,7 +304,8 @@ is `docs/photonamous-spec.md`; running and setup are in
   selected, the details panel adds that version.
 - **Copy edits…** (⇧⌘C) asks which groups to copy; **Paste edits**
   (⇧⌘V) puts them on the selected photos, as one step, changing nothing
-  else.
+  else. Framing, Masks and Spot fixes are not ticked at first: they
+  belong to one photo's picture.
 - **Presets** (grid toolbar): apply one to the selected photos. A
   library starts with five (Cool, Monochrome, Punchy, Soft matte, Warm);
   they and the ones saved from the Edit view are one list, by name, and
@@ -570,7 +571,8 @@ the newer version made.
   8-bit steps); on a software GPU they differ by its rounding, far less
   than a step in 8 bits on average, with no seam.
 - **Left column**: **Presets** (apply one, delete one, or **Save
-  preset…** from this edit, choosing its groups), **Versions** (switch, rename, **New
+  preset…** from this edit, choosing its groups: the ones it changed are
+  ticked at first, but for Framing and Spot fixes), **Versions** (switch, rename, **New
   version**) and **History** (every step; clicking one goes back to it,
   or forward to an undone one). Nothing is deleted from History: after
   going back and editing again, the steps the new edits replaced stay
@@ -596,7 +598,7 @@ the newer version made.
   Flip, Flip vertical and **Crop**; Undo / Redo (⌘Z, ⇧⌘Z or ⌘Y); and
   Copy edits / Paste edits (⇧⌘C, ⇧⌘V). The image pans by dragging and zooms with the wheel, with a pinch on a trackpad, and with two fingers on a touch screen (about the place between them).
 - **Toolbar**, icons down the right edge, as Lopsy's panel toolbar is.
-  **Edit** and **Mask** each open their panel beside it, with the
+  **Edit**, **Mask** and **Spot fixes** each open their panel beside it, with the
   histogram above; the one whose panel is open is blue, and pressing it
   again closes the panel and gives the photo the room. Under them,
   **Edit in Lopsy** (the paintbrush) sends this version to Lopsy.
@@ -763,6 +765,29 @@ the newer version made.
   Rotate, Flip, undo or other change of the framing while it is open
   clears the lines and says so. The grid does not show while it is on
   or for what it applies.
+  **Auto** (on the heading, beside Guides) finds the lines by itself: a
+  menu of **Upright** (uprights made vertical and parallel: Vertical and
+  the angle), **Level** (level lines made horizontal and parallel:
+  Horizontal and the angle) and **Upright and level** (both, from the
+  lines the photo shows clearly). The menu opens from the keyboard too
+  (Enter, Space or ArrowDown on the button). The engine reads the photo
+  as it is now (turned and corrected, the lens correction included)
+  at 1024 px, finds its straight edges and where each family of them
+  meets, and the result goes through Guides' own solver, so the values
+  land on the sliders as one history step, "Perspective: auto", to adjust
+  by hand; the focal length is kept. The button reads "Finding…" while
+  it looks. A line under the heading says what it did: the values it set;
+  that a slight lean was corrected in part; that a family asked for was
+  not clear and was left as it was; that the lines asked for more than
+  the sliders give; or that nothing changed. It is careful rather than
+  bold: it leaves a family whose lines lean less than 0.3° (or less than
+  what the photo lets it measure, when that is coarser) at either edge,
+  corrects a lean between that and twice that in part and anything past
+  it in full, and refuses ("No clear upright lines found", with why when
+  there is one) a photo with too few distinct lines, lines that disagree,
+  or lines leaning more than 16°: Auto on a portrait or foliage changes
+  nothing. Pressing it again on its own result changes nothing. The same
+  on both engine paths (the 8-bit fallback reads the layer at 8 bits).
 - **White balance**: under its heading, a **Mode** menu (As shot; Auto;
   the RAW file's presets — on a RAF, the camera's own,
   read from the file: Daylight, Shade, Tungsten and three fluorescents
@@ -1089,16 +1114,19 @@ the newer version made.
     percent of the photo's long edge), **Feather**, **Flow** (how much
     one stroke lays down; going over a place again in another stroke
     builds it up), **Erase** (a toggle: strokes take the brush's part
-    away) and **Clear strokes** (every stroke of that brush gone, as one
-    step), with a line of help. The brush's settings are the tool's,
-    kept on this device, not part of the edit; each stroke keeps what it
-    was painted with. For a brightness range, **Pick from photo** (a
+    away), **Follow edges** (a toggle: each stroke keeps to what looks
+    like the photo under the brush's centre, below) and **Clear strokes**
+    (every stroke of that brush gone, as one step), with a line of help.
+    The brush's settings are the tool's, kept on this device, not part
+    of the edit; each stroke keeps what it was painted with, Follow
+    edges included. For a brightness range, **Pick from photo** (a
     toggle), **From** and **To** (the brightness it covers, 0 black to
     100 white; From is never above To, so moving one past the other
-    takes the other along) and **Softness** (how far past them it fades
-    out); for a colour range, Pick from photo, a swatch of its colour
-    (at one lightness), **Hue**, **Saturation**, **Range** (how near a
-    colour must be) and **Softness**.
+    takes the other along), **Softness** (how far past them it fades
+    out) and **Smoothness** (below); for a colour range, Pick from
+    photo, a swatch of its colour (at one lightness), **Hue**,
+    **Saturation**, **Range** (how near a colour must be), **Softness**
+    and **Smoothness**.
   - **Amount** and its own Exposure, Contrast, Highlights, Shadows,
     Temperature, Tint and Saturation (worked out as the photo's own
     sliders are, so a mask's Temperature or Exposure moves as far as the
@@ -1160,7 +1188,27 @@ the newer version made.
   brightness, so a surface matches itself in light and in shade; the
   deepest shadows count as grey, whatever their noise. A Brightness
   range that intersects is how a colour range is kept to the light or
-  the dark. A range is worked out pixel by pixel, with no smoothing.
+  the dark. At Smoothness 0 (where a range starts) it is worked out
+  pixel by pixel, as before Smoothness, so noise in the photo can take
+  single pixels in and out of it. Smoothness evens the range out over
+  the parts of the photo that look alike (an edge-preserving filter on
+  the photo before any edit): the speckle becomes one even value, while
+  across an edge, where the photo changes, nothing is averaged, so a
+  hard edge stays hard and in place (within a pixel). Its reach is a
+  share of the photo's long edge, so the mask looks the same on screen,
+  at full size, in the detail view and in an export, tiles included;
+  more Smoothness also evens out larger differences. Each release is
+  one history step ("Mask 1 brightness: smoothness 40").
+
+  A stroke painted with **Follow edges** on lays itself down only on
+  what looks like the photo (as shot, before any edit) under the
+  brush's centre as it passes: painting a sky with a wide brush stops
+  at a roof's edge, whatever the brush's size, and an erase stroke with
+  it takes the mask away only from its own side. Where the brush's
+  centre crosses the edge, the stroke goes over with it. A stroke
+  painted without it is unchanged, and so is every stroke painted
+  before Follow edges existed. Both work the same on the 8-bit
+  fallback.
 
   Painting and picking are for the pointer. From the keyboard, every
   control in the panel works (the lists, the menus, the sliders): a
@@ -1177,7 +1225,65 @@ the newer version made.
   stores masks as `areas`, on the unrotated photo, so they follow
   rotation, flips, straightening and the crop.
 
+- **Spot fixes** (its own panel, from the toolbar, or **H**): dust,
+  blemishes and small things removed, as part of the edit. A click on
+  the photo fixes a circle there, at the tool's **Size**; a drag paints
+  over a longer shape (a hair, a wire), drawn as it is painted. The
+  engine then chooses where the patch comes from: of the places a few
+  radii around it, the one whose surroundings best match the spot's,
+  kept clear of the spot itself and inside the photo, measured on the
+  photo before any edit. Each placement is one history step ("Spot fix:
+  heal", "Spot fix: clone"). **Heal** takes the source's texture and
+  blends it into the light and colour round the spot (the difference
+  between the two surroundings is carried smoothly across it, so no
+  edge shows); **Clone** copies the source as it is. Feather softens
+  the edge, Opacity lets some of the spot show through.
+
+  While the panel is open every spot shows on the photo: a solid
+  outline where it fixes and a dashed one where its source is, joined
+  by a line, the selected one in the accent colour; outlines are drawn
+  on the stage only, never in a preview or an export. A press on either
+  outline selects the spot, and a drag moves that end: the spot with its
+  source left where it was ("Spot fix: move"), or the source alone
+  ("Spot fix: move source"). **Delete** (or Backspace) removes the
+  selected spot ("Spot fix: delete"); **[** and **]** make the tool
+  smaller and larger, and its ring shows the size it places.
+
+  The panel is one section, **Spot fixes**, with its eye (the photo
+  without its spot fixes, "Without Spot fixes", the edit unchanged) and
+  **Delete every spot fix** (one step) on its heading; a dot says it is
+  in use. Inside: a line of help; **Heal** and **Clone**, **Size** (the
+  diameter in percent of the photo's long edge), **Feather** and
+  **Opacity**, which set the next spot (kept on this device) or, with a
+  spot selected, that spot (one step each, "Spot 2: size"); for the
+  selected spot also **Across** and **Down** (where it is, in percent
+  of the photo as shown) and **Source across** and **Source down**
+  (where its source is), the keyboard's way to do what dragging does,
+  **Delete Spot 2** and **Done** (nothing selected); then the list of
+  spots in the order they were placed ("Spot 1", Heal or Clone,
+  "brushed"), each selecting it, Delete on a focused row removing it.
+  The count is at the foot; a photo holds 200 spot fixes, and the foot
+  says so when it is full (a placement then says why it does not
+  happen). Painting is for the pointer; a phone's finger places and
+  paints too, and every control in the panel works from the keyboard.
+
+  Spot fixes are the first thing done to the photo, before noise
+  reduction, tone and every other edit (with the working space, on the
+  scene's linear light, right after the RAW step), so every later
+  setting sees the fixed photo; spots overlap in the order they were
+  placed, each taking its source from the photo before any spot. The
+  recipe stores them as `spots`, on the unrotated photo, so they follow
+  rotation, flips, straightening, perspective, lens corrections and the
+  crop. A spot whose source lies outside the crop takes the crop's edge
+  pixels there: move the source back in. Previews, exports, exports made
+  in tiles (each tile's apron holds every spot's source and
+  surroundings) and the zoomed-in detail of a photo larger than the GPU
+  all carry them. On the 8-bit fallback (no float textures) they work
+  the same on the encoded picture. Not in Lightroom's XMP sidecars.
+
 ## Export
+
+- **Export…** (header, tile menu)## Export
 
 - **Export…** (header, tile menu): the selected photos' versions, or in
   the Edit view the one being edited, rendered by the engine at full
@@ -1803,10 +1909,11 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
     Width, Height, Turn and Feather (radial), in percent of the photo as
     shown. Each mask has Rename beside its name and Invert says whether it
     is on. A brush is painted with the pointer; its Size, Feather and Flow
-    sliders and Erase work by keyboard, and its strokes are taken away
+    sliders, Erase and Follow edges work by keyboard, and its strokes are taken away
     with Undo, Clear strokes or Remove. A range is picked from the photo
     with the pointer; by keyboard its sliders set the same (From and To
-    for a brightness range, Hue and Saturation for a colour range), and
+    for a brightness range, Hue and Saturation for a colour range, and
+    either's Smoothness), and
     Pick from photo says whether the picker is on.
   - *Curves*: points are sliders. Up and Down change the output, Left and
     Right the input (Shift for ten levels), Delete removes a point, and
@@ -1857,8 +1964,9 @@ Shown in the app with `?`. The one-key shortcuts below (digits, letters,
 
 In the Edit view: ⌘Z undo, ⇧⌘Z or ⌘Y redo, ⌘0 fit, ⌘1 full size (100%), ⇧⌘C and
 ⇧⌘V copy and paste edits, hold `\` for before, J for clipping, R crop,
-M a linear mask, ⇧M a radial mask, B a brush mask, [ and ] a smaller or
-larger brush (with a brush mask open), O Show mask (with the Mask panel open), ← →
+M a linear mask, ⇧M a radial mask, B a brush mask, H Spot fixes, [ and ] a smaller or
+larger brush (with a brush mask or Spot fixes open), Delete the selected spot fix
+(with Spot fixes open), O Show mask (with the Mask panel open), ← →
 the previous or next photo, Escape back to the library (or out of the
 tool in use), ? the Edit view's shortcuts. With the photo focused, the
 arrow keys move a zoomed photo and + and − zoom.

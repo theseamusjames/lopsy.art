@@ -16,7 +16,7 @@ import {
 } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import { applyChanges, sliderChanges } from '../edit-controls';
-import { DEFAULT_STROKE_SETTINGS } from '../strokes/stroke-capture';
+import { DEFAULT_STROKE_SETTINGS, type StrokeSettings } from '../strokes/stroke-capture';
 import { MaskPanel } from './MaskPanel';
 
 const meta: Meta<typeof MaskPanel> = {
@@ -79,12 +79,20 @@ function emptyMask(): Recipe {
 }
 
 /** The panel over a recipe kept here, as the Edit view keeps it: every button does what it does there. */
-function Controlled({ initial, isPicking: isPickingAtFirst = false }: { readonly initial: Recipe; readonly isPicking?: boolean }) {
+function Controlled({
+  initial,
+  isPicking: isPickingAtFirst = false,
+  brushSettings = DEFAULT_STROKE_SETTINGS,
+}: {
+  readonly initial: Recipe;
+  readonly isPicking?: boolean;
+  readonly brushSettings?: StrokeSettings;
+}) {
   const [recipe, setRecipe] = useState(initial);
   const [selectedId, setSelectedId] = useState<string | null>('m1');
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [count, setCount] = useState(3);
-  const [brush, setBrush] = useState(DEFAULT_STROKE_SETTINGS);
+  const [brush, setBrush] = useState(brushSettings);
   const [isPicking, setIsPicking] = useState(isPickingAtFirst);
   const [chosen, setChosen] = useState<string | null>(null);
   const [partCount, setPartCount] = useState(20);
@@ -155,17 +163,27 @@ export const NoMasks: Story = {
   render: () => <Controlled initial={DEFAULT_RECIPE} />,
 };
 
-/** A brush mask open: the brush's Size, Feather, Flow, Erase and Clear strokes over the mask's adjustments. */
+/** A brush mask open: the brush's Size, Feather, Flow, Erase, Follow edges and Clear strokes over the mask's adjustments. */
 export const BrushMask: Story = {
   render: () => <Controlled initial={withBrush()} />,
 };
 
-/** A brightness range open: Pick from photo, From, To and Softness over the mask's adjustments. */
+/** A brush that follows edges: Follow edges pressed, so the next stroke keeps to what is under the brush's centre. */
+export const BrushFollowingEdges: Story = {
+  render: () => <Controlled initial={withBrush()} brushSettings={{ ...DEFAULT_STROKE_SETTINGS, edges: true }} />,
+};
+
+/** A brightness range open: Pick from photo, From, To, Softness and Smoothness over the mask's adjustments. */
 export const BrightnessRange: Story = {
   render: () => <Controlled initial={withRange('brightness', { lo: 62, hi: 88, soft: 12 })} />,
 };
 
-/** A color range picking from the photo: Pick from photo on, the swatch of its colour, Hue, Saturation, Range and Softness. */
+/** A brightness range smoothed: Smoothness at 45, its speckle evened out over what looks alike. */
+export const SmoothedBrightnessRange: Story = {
+  render: () => <Controlled initial={withRange('brightness', { lo: 62, hi: 88, soft: 12, smooth: 45 })} />,
+};
+
+/** A color range picking from the photo: Pick from photo on, the swatch of its colour, Hue, Saturation, Range, Softness and Smoothness. */
 export const ColorRangePicking: Story = {
   render: () => <Controlled initial={withRange('color', { hue: 250, chroma: 27, range: 30, soft: 20 })} isPicking />,
 };

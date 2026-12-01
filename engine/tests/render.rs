@@ -2915,6 +2915,50 @@ fn built_range_masks_match_their_cpu_reference_alone_and_combined() {
     assert_no_gpu_errors();
 }
 
+#[test]
+fn smoothed_ranges_and_strokes_that_follow_edges_match_their_cpu_reference() {
+    let (w, h) = (64u32, 48u32);
+    let Some(mut engine) = mask_engine(w, h) else { return };
+    let mut areas = composed_area(0.5);
+    areas.extend(composed_area(-0.3));
+    areas.extend(composed_area(0.2));
+    commands::develop::set_image_areas(&mut engine, &areas).expect("areas");
+    // A brightness range smoothed over 2.5 px; a colour range over 1.2 px
+    // intersected with it (two slots); a brush whose strokes follow edges.
+    let brightness = component(3.0, 0.0, &[0.45, 0.8, 0.06, 0.0, 0.0, 0.0, 2.5, 0.08]);
+    let both = [brightness.clone(), component(4.0, 2.0, &[0.05, 0.02, 0.06, 0.05, 0.0, 0.0, 1.2, 0.15])].concat();
+    let mut run = vec![3.0, 0.2, 1.0, 2.0, 8.0, 10.0, 9.0, 30.0, 18.0, 9.0, 56.0, 12.0, 9.0];
+    run.extend([1.0, 0.0, 0.8, 3.0, 30.0, 30.0, 12.0]);
+    let brush = component(2.0, 0.0, &[0.0, 2.0]);
+    commands::develop::set_image_area_mask(&mut engine, 0, &brightness, &[]).expect("brightness");
+    commands::develop::set_image_area_mask(&mut engine, 1, &both, &[]).expect("both");
+    commands::develop::set_image_area_mask(&mut engine, 2, &brush, &run).expect("brush");
+    assert_eq!(lopsy_engine::develop::masks::reach(&engine), 14, "the erasing stroke's radius 12 and two pixels");
+    let gpu: Vec<Vec<f32>> = (0..3).map(|i| built_mask(&mut engine, i)).collect();
+    let decode = lopsy_engine::develop::masks::reference_decode(&engine);
+    let composite = stage_one(&mut engine);
+    let picture = cmask::ReferencePicture::from_rgba(&composite, w as usize, h as usize, (0, 0), &decode);
+    let expected = |components: &[f32], strokes: &[f32]| cmask::parse(components, strokes).unwrap().render(&picture);
+    let (b, c, s) = (expected(&brightness, &[]), expected(&both, &[]), expected(&brush, &run));
+    assert!(b.iter().any(|&v| v > 0.9) && b.iter().any(|&v| v < 0.1), "the range takes some pixels and not others");
+    assert!(s.iter().any(|&v| v == 1.0) && s.iter().any(|&v| v == 0.0), "the brush stops somewhere under its radius");
+    // The GPU keeps the guide (a and b plus 0.5) and the first pass in half
+    // floats: a weight's distance is off by up to 5e-4 and a first pass by
+    // half a step, which the second pass averages; 0.004 covers both. A
+    // stroke's likeness falls over 0.06 of distance, so the guide's 5e-4
+    // moves a pixel on that slope by up to 0.0125; most are 0 or 1.
+    assert_mask_matches("smoothed brightness", &gpu[0], &b, w as usize, 2.0, 0.004);
+    assert_mask_matches("smoothed brightness ∩ smoothed colour", &gpu[1], &c, w as usize, 2.0, 0.006);
+    assert_mask_matches("strokes that follow edges", &gpu[2], &s, w as usize, 2.0, 0.0125);
+    // Nothing is held once no mask reads a neighbourhood.
+    commands::develop::set_image_area_mask(&mut engine, 0, &component(3.0, 0.0, &[0.45, 0.8, 0.06]), &[]).expect("unsmoothed");
+    commands::develop::clear_image_area_mask(&mut engine, 1);
+    commands::develop::clear_image_area_mask(&mut engine, 2);
+    assert_eq!(lopsy_engine::develop::masks::reach(&engine), 0);
+    let _ = built_mask(&mut engine, 0);
+    assert_no_gpu_errors();
+}
+
 /// An engine whose document is `range_picture` as an sRGB photo that is
 /// not RAW, with the working space: no profile curve after the tone sliders.
 fn plain_engine(w: u32, h: u32) -> Option<EngineInner> {

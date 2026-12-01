@@ -306,11 +306,54 @@ const TURNED_QUARTER: RecipePatch = {
   framing: { rotate: 90, flipH: true, crop: { x: 0.03, y: 0.05, width: 0.9, height: 0.88 } },
 };
 
+/**
+ * The composed mask with what reads round a pixel: its strokes follow
+ * edges and its brightness range is smoothed, across every tile's edge,
+ * with Rotate and Flip; nothing else reaches past a pixel.
+ */
+const FOLLOWING_AREA = {
+  ...COMPOSED_AREA,
+  id: 'area-f',
+  components: [
+    {
+      id: 'base',
+      op: 'add',
+      kind: 'brush',
+      strokes: [
+        { id: 's1', p: [1000, 9000, 10000, 10500, 19000, 9500], s: 0.05, f: 40, w: 100, e: false, g: true },
+        { id: 's2', p: [10500, 1000, 9500, 19000], s: 0.04, f: 60, w: 80, e: false, g: true },
+        { id: 's3', p: [10000, 10000], s: 0.02, f: 50, w: 100, e: true, g: true },
+      ],
+    },
+    { id: 'p1', op: 'intersect', kind: 'brightness', range: { lo: 25, hi: 85, soft: 15, smooth: 60 } },
+    { id: 'p2', op: 'subtract', kind: 'linear', geometry: { x0: 0.75, y0: 0.2, x1: 0.95, y1: 0.4 } },
+  ],
+};
+const FOLLOWING_EDGES: RecipePatch = {
+  areas: { 'area-f': FOLLOWING_AREA },
+  framing: { rotate: 90, flipH: true },
+};
+
 const STRAIGHTENED: RecipePatch = {
   areas: { 'area-c': COMPOSED_AREA },
   noise: { luminance: 30, color: 20, detail: 50 },
   sharpness: { amount: 50, radius: 1, edges: 0 },
   framing: { angle: 7 },
+};
+
+/**
+ * Spot fixes (develop::spots): a healed circle and a cloned one whose
+ * sources lie across a tile's edge from them, and a healed brushed stroke
+ * across the middle, under a crop. Each tile reads every spot's ring and
+ * source within its apron.
+ */
+const SPOTS: RecipePatch = {
+  framing: { crop: { x: 0.02, y: 0.03, width: 0.95, height: 0.94 } },
+  spots: {
+    s1: { id: 's1', mode: 'heal', shape: { kind: 'circle', cx: 0.45, cy: 0.4, r: 0.03 }, dx: 0.08, dy: 0.05, feather: 40, opacity: 100 },
+    s2: { id: 's2', mode: 'clone', shape: { kind: 'circle', cx: 0.62, cy: 0.7, r: 0.02 }, dx: -0.1, dy: -0.12, feather: 10, opacity: 80 },
+    s3: { id: 's3', mode: 'heal', shape: { kind: 'brush', p: [4000, 10000, 9000, 11000, 15000, 9500], r: 0.01 }, dx: 0, dy: 0.06, feather: 50, opacity: 100 },
+  },
 };
 
 const PNG16 = { format: 'png', pngDepth: 16, maxLongEdge: null, metadata: 'none', quality: 1 };
@@ -440,6 +483,16 @@ test.describe('exports in tiles', () => {
     await expectNearlyWhole(page, '3 × 3, HDR JPEG', whole[2], tiled[2], plan, 'page', JPEG_LIMITS);
   });
 
+  test('spot fixes: each tile reads every spot’s source and ring within its apron, so the tiles are the whole photo’s', async ({ page }) => {
+    const file = { name: 'spots.jpg', mimeType: 'image/jpeg', buffer: await picture(page, 1800, 1200) };
+    const { whole, tiled, plan } = await exportBoth(page, file, 1024, SPOTS, [PNG16, JPEG]);
+    expect(plan.tiles.length).toBeGreaterThan(1);
+    // The largest spot's ring (1.25 r + 2 on each side) and its source's offset, in the photo's own pixels.
+    expect(plan.apron).toBeGreaterThan(0.08 * 1800);
+    await expectNearlyWhole(page, 'spot fixes, 16-bit PNG', whole[0], tiled[0], plan, 'png', SIXTEEN);
+    await expectNearlyWhole(page, 'spot fixes, JPEG', whole[1], tiled[1], plan, 'page', JPEG_LIMITS);
+  });
+
   test('Rotate and Flip: the tiles’ windows are turned as the whole is', async ({ page }) => {
     const file = { name: 'turned.jpg', mimeType: 'image/jpeg', buffer: await picture(page, 1600, 1000) };
     const { whole, tiled, plan } = await exportBoth(page, file, 1024, TURNED_QUARTER, [PNG16]);
@@ -447,6 +500,15 @@ test.describe('exports in tiles', () => {
     const a = decodePng(whole[0] ?? Buffer.alloc(0));
     expect([a.width, a.height]).toEqual([880, 1440]);
     await expectNearlyWhole(page, 'Rotate and Flip, 16-bit PNG', whole[0], tiled[0], plan, 'png', SIXTEEN);
+  });
+
+  test('a smoothed range and strokes that follow edges: the tiles’ apron holds what they read, and the tiles are the whole’s', async ({ page }) => {
+    const file = { name: 'edges.jpg', mimeType: 'image/jpeg', buffer: await picture(page, 1600, 1000) };
+    const { whole, tiled, plan } = await exportBoth(page, file, 1024, FOLLOWING_EDGES, [PNG16]);
+    expect(plan.tiles.length).toBeGreaterThan(1);
+    // The widest stroke's radius (5 % of 1600) and two pixels.
+    expect(plan.apron).toBeGreaterThanOrEqual(82);
+    await expectNearlyWhole(page, 'masks that read round a pixel, 16-bit PNG', whole[0], tiled[0], plan, 'png', SIXTEEN);
   });
 
   test('Straighten: the tiles differ from the whole by a bilinear read’s rounding, and no more at their edges', async ({ page }) => {

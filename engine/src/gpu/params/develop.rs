@@ -152,6 +152,24 @@ uniforms! {
 }
 
 uniforms! {
+    /// `develop/spot.wgsl`
+    pub struct SpotParams {
+        pub points: Vec4Array<32>,
+        pub samples: Vec4Array<64>,
+        pub count: i32,
+        pub sample_count: i32,
+        pub heal: i32,
+        pub radius: f32,
+        pub inner: f32,
+        pub opacity: f32,
+        pub window: f32,
+        pub offset: [f32; 2],
+        pub region: [f32; 4],
+        pub sizes: [f32; 4],
+    }
+}
+
+uniforms! {
     /// `develop/area_mask_build.wgsl`
     pub struct AreaMaskBuildParams {
         pub components: Vec4Array<24>,
@@ -162,6 +180,42 @@ uniforms! {
         pub lms_from_rgb: Mat3,
         pub lab_from_lms: Mat3,
         pub region: [f32; 4],
+    }
+}
+
+uniforms! {
+    /// `develop/mask_guide.wgsl`
+    pub struct MaskGuideParams {
+        pub ref_curve: i32,
+        pub ref_gain: f32,
+        pub ref_matrix: Mat3,
+        pub lms_from_rgb: Mat3,
+        pub lab_from_lms: Mat3,
+    }
+}
+
+uniforms! {
+    /// `develop/mask_refine.wgsl`
+    pub struct MaskRefineParams {
+        pub component: Vec4Array<3>,
+        pub ref_curve: i32,
+        pub ref_gain: f32,
+        pub ref_matrix: Mat3,
+        pub lms_from_rgb: Mat3,
+        pub lab_from_lms: Mat3,
+    }
+}
+
+uniforms! {
+    /// `develop/stroke_edges.wgsl`
+    pub struct StrokeEdgesParams {
+        pub points: Vec4Array<17>,
+        pub count: i32,
+        pub feather: f32,
+        pub flow: f32,
+        pub region: [f32; 4],
+        pub tolerance: f32,
+        pub soft: f32,
     }
 }
 

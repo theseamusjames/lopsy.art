@@ -24,9 +24,10 @@
 //! |---|---|---|---|---|---|
 //! | 1L | Lens: the photo's layer resampled before the layers are composited — the file's or the manual distortion, each colour plane at its own place (fringes), fall-off and the file's lens shading (gain map) as a gain, the file's model a DNG's polynomials or a RAF's radial curves; perspective (keystone) and Straighten join the same resample. Not a compositor stage: a layer operation, as straighten is | camera RGB (RAW) or the photo's encoding | `document::layer_transform_gpu` (`TransformParams::Lens`) | `develop/lens.wgsl` | `lens::lens_reference` |
 //! | 1 | Layers composited | camera RGB (RAW) or the photo's encoding | `document::compositor` | `blend.wgsl` | — |
-//! | 1m | Composed masks built, only while an area is composed (kind 2): each one's brushes rastered into an atlas (kept while runs raster, deleted after the first that does not), then its components combined into its channel of a mask texture, ranges measured on this stage's composite through the reference decode (a RAW photo's as-shot matrix and baseline exposure, or the input decode). Kept until its mask, the document's size or region changes; one with a range also until anything stage 1 or the reference decode is made of changes (the layers, their pixels and masks, the background), and is built on every run while a stroke, float, preview, mask edit, adjusted group or layer effect is in use | reads stage 1 | [`masks`], [`strokes`] | `develop/stroke_segments.wgsl`, `develop/solid.wgsl`, then `develop/area_mask_build.wgsl` | `mask::Mask::value`, `mask::strokes::fold` |
+//! | 1m | Composed masks built, only while an area is composed (kind 2): the guide first when a mask reads round its pixels (OkLab of the reference, 3 × 3 texels a pixel, once a run), then each one's brushes rastered into an atlas (kept while runs raster, deleted after the first that does not; a stroke that follows edges keeps to what is like the reference under the brush's centre, on the guide), each smoothed range's first pass (a joint bilateral across the row on the guide) into its slot, then its components combined into its channel of a mask texture, ranges measured on this stage's composite through the reference decode (a RAW photo's as-shot matrix and baseline exposure, or the input decode), a smoothed one's second pass down the column. Kept until its mask, the document's size or region changes; one with a range or a stroke that follows edges also until anything stage 1 or the reference decode is made of changes (the layers, their pixels and masks, the background), and is built on every run while a stroke, float, preview, mask edit, adjusted group or layer effect is in use | reads stage 1 | [`masks`], [`strokes`] | `develop/mask_guide.wgsl`, `develop/stroke_segments.wgsl` or `develop/stroke_edges.wgsl`, `develop/solid.wgsl`, `develop/mask_refine.wgsl`, then `develop/area_mask_build.wgsl` | `mask::Mask::render` (`Mask::value` per pixel), `mask::strokes::fold_following`, `mask::smooth_range` |
 //! | 2 | RAW develop (a RAF or a DNG). Working space off: white balance, camera matrix, exposure, saturation, highlight desaturation, base curve, sRGB. On: white balance, camera matrix to Rec. 2020, exposure, nothing else. A DNG's matrix comes from its own calibration and is recomputed on the CPU for each white balance (`dng::camera_color`) | camera RGB → scene | this module | `develop/raw_develop.wgsl` | `raf::develop::develop_reference`, `raf::develop::scene_reference` |
 //! | 2i | Input step, a photo that is not RAW: decode sRGB or Display P3 to linear Rec. 2020, no curve (rendered equals scene) | encoded → scene | `compositor::enter_working_space` | `develop/working_space.wgsl` | `working_space::input_reference` |
+//! | S | Spot fixes, each in order: the pixels under its circle or brushed stroke replaced, feathered and at its opacity, by those its source offset away (clone), or by those plus the difference between the shape's surroundings and the source's, carried in smoothly (heal: a membrane, the harmonic interpolation of the differences on a ring round the shape, in closed form). Every spot reads the image as it was before the first, so none takes another's fix. Here, before noise reduction and everything else, because a spot is a fix of the photo itself: a dust spot or a blemish is removed from the scene data it is part of, and every later stage (noise reduction's statistics, haze's veil, the tone pass's statistics, sharpening) then sees the fixed photo. After 2 and 2i, so the source and its place are in the same space, linear for a RAW photo; without the working space, right after stage 2 on its encoded values | scene (display without the working space) | [`spots`] | `develop/spot.wgsl` | `spots::spots_reference` |
 //! | 2n | Noise reduction on scene data. **Working space on only**: stage 3's algorithm inside a D and D′ of its own, a RAW photo's thresholds divided by `detail::NR_SCENE_THRESHOLD_SCALE` (data before the base curve), nothing clamped | scene, display-encoded | [`detail::apply_noise_reduction_scene`] | `develop/noise_reduce.wgsl` | `detail::noise_reduce_run_reference` |
 //! | 2h | Haze on scene data. **Working space on only**: the blurred darkest channel is the veil, taken away softly with exposure compensation (or a veil of the neighbourhood's light added) | scene | [`detail::apply_haze`] | `develop/luminance_stats.wgsl`, then `develop/haze.wgsl` | `linear_detail::statistics`, `linear_detail::haze_reference` |
 //! | 2t | Tone pass (the scene statistics are read just before it, after 2n and 2h). First tone on scene data: the photo's Exposure, Temperature and Tint (not RAW: the RAW step has a RAW photo's), Contrast, Highlights, Shadows, Whites and Blacks, with each area's Exposure, Temperature, Tint, Contrast, Highlights, Shadows and its layer's Whites and Blacks blended in through its mask; a gain, then the tone map on luminance in stops. Then a RAW photo's profile: saturation and the base curve with its shoulder above 1 (no highlight desaturation: the decode reconstructs clipped channels). A photo that is not RAW runs it only when tone on scene data has something to do | scene → rendered | [`tone`] | `develop/tone.wgsl` | `scene_tone::scene_tone_reference`, then `tone::tone_reference` |
@@ -51,6 +52,12 @@
 //! a composed area (kind 2) the value 1m built, read at the pixel's own texel
 //! (`include/area_mask.wgsl`, `areaMaskAt`); invert and amount follow for
 //! both.
+//!
+//! The spot stage (S) is drawn as one pass per spot, scissored to its
+//! bounds and laid onto the composite with `Blend::OverKeepAlpha`, reading
+//! a copy of the composite in scratch A; its reach, the largest spot's
+//! ring and source offset, adds to a tile's apron (`spots::reach`). The
+//! automatic source (`findSpotSource`) reads stage 1, like the pickers.
 //!
 //! Blurs for stages 2n, 2h, 3, 4 and 8 are `develop/blur_axis.wgsl`, separable up
 //! to σ = 4 working pixels and box-downscaled first above that
@@ -211,8 +218,10 @@
 //! 2, 2i, 2t's profile, 5, 6, 6L's colour, D, D′, 10g and 11's mapping are per
 //! pixel and unchanged (5's vignette, Lopsy's, which Photonamous never
 //! sets, stays the tile's own; so do layer effects); every area mask (2t, 6L, 7, 7b's mix), each
-//! composed mask's build (1m: its strokes, gradients and ranges, which are
-//! per pixel) and 9's
+//! composed mask's build (1m: its strokes, gradients and ranges, per pixel
+//! but for a smoothed range and a stroke that follows edges, which read the
+//! reference round the pixel and add their reach to the apron,
+//! `masks::reach`) and 9's
 //! vignette and grain evaluate at the pixel's place in the whole, the
 //! vignette in a frame of the whole's size; 11's dither hashes the whole's
 //! pixel (`include/region.wgsl`, `wholePoint`). Blurs (2n, 2h, 3, 4, 7b,
@@ -258,8 +267,8 @@
 //! develop, colour mixer, areas, blur, noise reduction, sharpening, local
 //! contrast, its linear version and its statistics, haze, finish, clipping
 //! and gamut warnings, working space, tone, look, output, lens, the frame, the
-//! export's photo, the composed masks' build, stroke raster and solid
-//! fill) is compiled the first time a stage
+//! export's photo, the composed masks' guide, build, smoothing, stroke
+//! rasters and solid fill) is compiled the first time a stage
 //! asks for it through `ShaderPrograms::<name>()`, never in `compile_all`,
 //! so a Lopsy session never links them and a driver that rejects one cannot
 //! stop the engine from starting.
@@ -353,6 +362,16 @@
 //!   height)`: `Uint32Array` `[width, height]`, the largest source window
 //!   any rectangle of that size in the frame needs, for planning tiles.
 //!
+//! Automatic perspective (`develop.rs`; `lopsy_core::perspective_lines`):
+//! - `detectPerspectiveLines(engine, layerId, linear)` (readback): layer
+//!   `layerId` as it is now, box-downscaled to 1024 on its long edge (as
+//!   floats where the pool has them), its straight edges found and each
+//!   family's vanishing point fitted on the CPU: 31 floats, the number of
+//!   segments, then the upright and level families (point, agreement,
+//!   spread, the lean at either edge and its precision, distinct lines),
+//!   in the layer's centred, normalized coordinates. Not a stage: it draws
+//!   no frame and changes nothing.
+//!
 //! White balance and statistics:
 //! - `rafAutoWhiteBalance(linearRgba)`: near-neutral-pixel white balance, as `wbRatio`.
 //! - `rafAutoWhiteBalanceClipped(linearRgba, clipLevels)`: the same, leaving out clipped and reconstructed pixels; `rawAutoWhiteBalance` is the same call for any format.
@@ -423,14 +442,24 @@
 //! working space the same values drive 2n (noise reduction), 2h (haze) and
 //! the linear 4 (large and small details); their layouts are unchanged.
 //!
+//! Spot fixes (`hosts/wasm/src/api/spots.rs`, `commands::spots`;
+//! `lopsy_core::spots` has the layout): `setDevelopSpots(engine, values)`,
+//! a run of spots, each `[kind, mode, opacity, feather, dx, dy, radius, n]`
+//! then `n × [x, y]` in whole-document pixels (kind 0 a circle, 1 a brushed
+//! stroke of at most 400 points, simplified to 64; mode 0 clone, 1 heal; at
+//! most 200 spots), `clearDevelopSpots(engine)`; `findSpotSource(engine,
+//! values)` (readback): `[dx, dy]` for one spot, chosen on stage 1, or
+//! empty when no place fits.
+//!
 //! Areas: `setImageAreas` / `clearImageAreas` (16 floats an area, at most 8;
 //! the six signed sliders ±150, saturation −100..150; stage 7, without the
 //! working space, holds them to ±100, `areas::LEGACY_LIMIT`). An area of
 //! kind 2 is composed: `setImageAreaMask(engine, index, components,
 //! strokes)` sets what it is made of (12 floats a component, at most 8, of
-//! which 3 brushes of 300 strokes; strokes as `[n, feather, flow, erase]`
-//! then n × `[x, y, radius]`, at most 400 points; whole-document pixels;
-//! `lopsy_core::mask` has the layout), `clearImageAreaMask(engine, index)`
+//! which 3 brushes of 300 strokes; strokes as `[n, feather, flow, flags]`
+//! (1 erases, 2 follows edges) then n × `[x, y, radius]`, at most 400
+//! points; whole-document pixels; a range's floats 8 and 9 its smoothing,
+//! σ in pixels and ρ in OkLab; `lopsy_core::mask` has the layout), `clearImageAreaMask(engine, index)`
 //! takes it off (the area is then 0), and `clearImageAreas` clears them all.
 //! `setRawDevelop`'s JSON may carry `referenceCamToRgb` and
 //! `referenceExposureEv`, the as-shot matrix and baseline exposure the ranges
@@ -478,6 +507,12 @@
 //!
 //! This is a proof of concept on Lopsy's compositor, not the scene-referred
 //! pipeline the spec describes:
+//! - Spot fixes (S) run on the composite after the lens resample (1L), not
+//!   before the geometry in source coordinates: the app stores them on the
+//!   corrected frame, as it does masks, so one mapping (`areas.ts`
+//!   `sourceToDoc`) places both; a source outside the crop reads the crop's
+//!   edge. Heal is a closed-form membrane (`lopsy_core::spots`), not an
+//!   iterative Poisson solve.
 //! - Without the working space, everything after the RAW stage is
 //!   display-referred (sRGB-encoded) in sRGB primaries. With it, noise
 //!   reduction (2n), haze (2h) and tone (2t) act on scene data, and local
@@ -561,6 +596,7 @@ pub mod frame;
 pub mod look;
 pub mod masks;
 pub mod output;
+pub mod spots;
 pub mod strokes;
 pub mod tile;
 pub mod tone;
