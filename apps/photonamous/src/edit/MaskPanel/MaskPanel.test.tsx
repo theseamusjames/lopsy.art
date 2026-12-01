@@ -3,6 +3,7 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_RECIPE, addArea, addComponent, removeComponent, strokeValues, type ComponentKind, type MaskOp, type Recipe } from '@lopsy/photos-core/library/recipe';
+import type { Json } from '@lopsy/photos-core/library/types';
 import type { AreaFrame } from '../../engine/areas';
 import { applyChanges } from '../edit-controls';
 import { DEFAULT_STROKE_SETTINGS } from '../strokes/stroke-capture';
@@ -12,7 +13,7 @@ import { MaskPanel, type MaskPanelProps } from './MaskPanel';
 
 const FRAME: AreaFrame = { framing: { rotate: 0, flipH: false }, angle: 0, sourceWidth: 600, sourceHeight: 400, cropX: 0, cropY: 0 };
 
-function radialRecipe(changes: Readonly<Record<string, number>> = {}): Recipe {
+function radialRecipe(changes: Readonly<Record<string, Json>> = {}): Recipe {
   const added = addArea(DEFAULT_RECIPE, 'radial', 'r1');
   if (!added) throw new Error('no mask');
   return applyChanges(DEFAULT_RECIPE, { ...added.values, ...changes });
@@ -108,7 +109,7 @@ describe('MaskPanel', () => {
 
     click(add);
     expect([...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent)).toEqual([
-      'Whites & blacks', 'Curves', 'Vibrance', 'Color by hue', 'Color grading', 'Local contrast', 'Sharpness & noise', 'Vignette & grain',
+      'Whites & blacks', 'Curves', 'Color curves', 'Vibrance', 'Color by hue', 'Color grading', 'Local contrast', 'Sharpness & noise', 'Vignette & grain',
     ]);
     click(add);
     choose(add, 'Color grading');
@@ -169,6 +170,32 @@ describe('MaskPanel', () => {
     expect(detail.getAttribute('aria-label')).toBe('Mask 1 sharpness & noise');
     click(button(detail, 'Remove Sharpness & noise'));
     expect(onCommitChanges).toHaveBeenLastCalledWith({ 'areas.r1.fx.sharpness.amount': 0 }, 'Mask 1: remove sharpness & noise');
+  });
+
+  it('shows a mask’s own colour curves, edits them by keyboard as its own leaves, and takes them off as one step', () => {
+    const onCommitChanges = vi.fn();
+    const recipe = radialRecipe({ 'areas.r1.fx.colorCurves.saturationByHue': [{ x: 0.3, y: 0.5 }, { x: 0.4, y: 0.2 }] });
+    const host = mount(<Panel recipe={recipe} onCommitChanges={onCommitChanges} />);
+    const block = host.querySelector<HTMLElement>('[data-extra="colorCurves"]');
+    if (!block) throw new Error('no color curves');
+    expect(block.getAttribute('aria-label')).toBe('Mask 1 color curves');
+    const tab = [...block.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent?.startsWith('Saturation by hue'));
+    expect(tab?.textContent).toBe('Saturation by hue (changed)');
+    if (!tab) throw new Error('no tab');
+    click(tab);
+    const point = block.querySelector<SVGElement>('[role="slider"][aria-label="Point 2"]');
+    expect(point?.getAttribute('aria-valuetext')).toBe('hue 144°, green: saturation \u221260');
+    if (!point) throw new Error('no point');
+    act(() => {
+      point.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      point.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp', bubbles: true }));
+    });
+    expect(onCommitChanges).toHaveBeenLastCalledWith(
+      { 'areas.r1.fx.colorCurves.saturationByHue': [{ x: 0.3, y: 0.5 }, { x: 0.4, y: 0.205 }] },
+      'Mask 1 color curves: Saturation by hue',
+    );
+    click(button(block, 'Remove Color curves'));
+    expect(onCommitChanges).toHaveBeenLastCalledWith({ 'areas.r1.fx.colorCurves.saturationByHue': [] }, 'Mask 1: remove color curves');
   });
 
   it('keeps the selected shape under a closed Position, before Amount', () => {

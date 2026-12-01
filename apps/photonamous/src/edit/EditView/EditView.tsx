@@ -29,6 +29,7 @@ import { movesTo, stepToRedo, stepToUndo } from '../history-nav';
 import { Filmstrip, type FilmstripItem, type FilmstripThumbnails } from '../Filmstrip/Filmstrip';
 import { ControlGroup } from '../ControlGroup/ControlGroup';
 import { CurvesGroup } from '../CurvesGroup/CurvesGroup';
+import { ColorCurvesGroup } from '../ColorCurvesGroup/ColorCurvesGroup';
 import { TabbedGroup } from '../TabbedGroup/TabbedGroup';
 import {
   BW_MIX_GROUP,
@@ -1607,6 +1608,17 @@ export function EditView({
             tool={targetedButton('curves', 'Curves')}
             channel={curveChannel}
             onChannelChange={setCurveChannel}
+          />
+        )}
+        {group.id === 'tone' && (
+          <ColorCurvesGroup
+            isOpen={sections.isOpen('colorCurves')}
+            onToggle={() => sections.toggle('colorCurves')}
+            hide={hideOf('colorCurves')}
+            recipe={shownRecipe}
+            isDisabled={!canEdit || isBefore || hidden.has('colorCurves')}
+            onDraft={setDraft}
+            onCommit={commit}
           />
         )}
         {group.id === 'color' && (

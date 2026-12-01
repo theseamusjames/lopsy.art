@@ -1,0 +1,131 @@
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.editor {
+  display: block;
+  width: 100%;
+  aspect-ratio: 10 / 7;
+  overflow: visible;
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.editor[data-disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The spectrum behind the curve, faint enough that the line reads over every hue. */
+.wash {
+  opacity: 0.22;
+}
+
+.grid line {
+  stroke: var(--color-border-subtle);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.middle {
+  stroke: var(--color-text-secondary);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.curve {
+  fill: none;
+  stroke: var(--color-text-primary);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.point {
+  fill: var(--color-bg-secondary);
+  stroke: var(--color-text-primary);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.point[data-active] {
+  fill: var(--color-text-primary);
+}
+
+.target {
+  fill: transparent;
+  stroke: none;
+  outline: none;
+}
+
+.target:focus-visible {
+  stroke: var(--ph-focus-ring);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+}
+
+.add {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.add:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.add:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.add:focus-visible {
+  outline: 2px solid var(--ph-focus-ring);
+  outline-offset: 2px;
+}
+
+.readout {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ph-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

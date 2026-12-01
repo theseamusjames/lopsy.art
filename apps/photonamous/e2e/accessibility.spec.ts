@@ -300,6 +300,17 @@ test('every view, as a user reaches it', async ({ page }) => {
     await expect(mix.getByRole('slider', { name: 'Blue', exact: true })).toBeVisible();
   });
   await edit.getByRole('combobox', { name: 'Profile' }).selectOption({ index: 0 });
+  // Color curves open on Saturation by hue, a point bent by keyboard and focused: its tab carries a dot, the readout shows.
+  await step(page, 'edit view, color curves with one bent', async () => {
+    const section = edit.getByRole('region', { name: 'Color curves', exact: true });
+    const heading = section.getByRole('button', { name: 'Color curves', exact: true });
+    if ((await heading.getAttribute('aria-expanded')) !== 'true') await heading.click();
+    await section.getByRole('tab', { name: 'Saturation by hue' }).click();
+    const point = section.getByRole('slider', { name: 'Point 3', exact: true });
+    await point.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(section.getByRole('tab', { name: 'Saturation by hue (changed)' })).toBeVisible();
+  });
 
   await step(page, 'edit view, crop tool', async () => {
     await page.keyboard.press('r');
@@ -356,6 +367,12 @@ test('every view, as a user reaches it', async ({ page }) => {
     await edit.getByRole('button', { name: 'Add adjustment', exact: true }).click();
     await page.getByRole('menu', { name: 'Adjustments' }).getByRole('menuitem', { name: 'Color grading', exact: true }).click();
     await expect(edit.getByRole('group', { name: 'Mask 1 color grading', exact: true })).toBeVisible();
+  });
+
+  await step(page, 'edit view, masks, color curves added to one', async () => {
+    await edit.getByRole('button', { name: 'Add adjustment', exact: true }).click();
+    await page.getByRole('menu', { name: 'Adjustments' }).getByRole('menuitem', { name: 'Color curves', exact: true }).click();
+    await expect(edit.getByRole('group', { name: 'Mask 1 color curves', exact: true })).toBeVisible();
   });
 
   await step(page, 'edit view, masks, one hidden by its eye', async () => {

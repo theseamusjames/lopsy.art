@@ -24,9 +24,11 @@ import {
   isGroupDefault as isRecipeGroupDefault,
   type RecipeGroupId,
   CURVE_CHANNELS,
+  COLOR_CURVES,
   GRADE_RANGES,
   HUE_BANDS,
   IDENTITY_CURVE,
+  type ColorCurve,
   type CurveChannel,
   type GradeRange,
   type HueBand,
@@ -310,6 +312,26 @@ export function curvesResetChanges(recipe: Recipe): Record<string, Json> {
   return changes;
 }
 
+export interface ColorCurveDef {
+  readonly id: ColorCurve;
+  /** Its name: on its tab, over its editor, and in the history ("Color curves: Saturation by hue"). */
+  readonly label: string;
+}
+
+/** The colour curves, in the Color curves section's order. */
+export const COLOR_CURVE_DEFS: readonly ColorCurveDef[] = COLOR_CURVES.map((id) => ({
+  id,
+  label:
+    id === 'hueByHue' ? 'Hue by hue' : id === 'saturationByHue' ? 'Saturation by hue' : id === 'lightnessByHue' ? 'Lightness by hue' : 'Saturation by lightness',
+}));
+
+/** The changes that flatten every bent colour curve; empty when all are flat. */
+export function colorCurvesResetChanges(recipe: Recipe): Record<string, Json> {
+  const changes: Record<string, Json> = {};
+  for (const curve of COLOR_CURVES) if (recipe.colorCurves[curve].length > 0) changes[`colorCurves.${curve}`] = [];
+  return changes;
+}
+
 /** A hue and saturation pair that a tab also shows as a field to pick from (ColorField). */
 export interface ColorFieldDef {
   /** The field's name ("Shadows color"), and its history step unless `historyLabel` gives another. */
@@ -422,11 +444,11 @@ export function resetChangesFor(recipe: Recipe, controls: readonly ControlDef[],
 
 /** A further adjustment a mask can be given with Add adjustment: the Edit panel's other sections, on the mask's own leaves. */
 export interface AreaExtraDef {
-  readonly key: 'tone' | 'curves' | 'color' | 'colorByHue' | 'colorGrading' | 'localContrast' | 'detail' | 'finish';
+  readonly key: 'tone' | 'curves' | 'colorCurves' | 'color' | 'colorByHue' | 'colorGrading' | 'localContrast' | 'detail' | 'finish';
   /** Its name in the menu and over its controls. */
   readonly label: string;
-  /** Plain sliders (`controls`), sliders under tabs (`tabs` and `shared`), or the curve editor. */
-  readonly kind: 'sliders' | 'tabs' | 'curves';
+  /** Plain sliders (`controls`), sliders under tabs (`tabs` and `shared`), the curve editor, or the colour curves' editor. */
+  readonly kind: 'sliders' | 'tabs' | 'curves' | 'colorCurves';
   readonly controls: readonly ControlDef[];
   readonly tabs: readonly TabDef[];
   readonly shared: readonly ControlDef[];
@@ -483,7 +505,18 @@ export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[
     return [
       ...(extra ? [extra] : []),
       ...(group.id === 'tone'
-        ? [{ key: 'curves' as const, label: 'Curves', kind: 'curves' as const, controls: [], tabs: [], shared: [], paths: CURVE_CHANNELS.map((ch) => areaEffectPath(areaId, `curves.${ch}`)) }]
+        ? [
+            { key: 'curves' as const, label: 'Curves', kind: 'curves' as const, controls: [], tabs: [], shared: [], paths: CURVE_CHANNELS.map((ch) => areaEffectPath(areaId, `curves.${ch}`)) },
+            {
+              key: 'colorCurves' as const,
+              label: 'Color curves',
+              kind: 'colorCurves' as const,
+              controls: [],
+              tabs: [],
+              shared: [],
+              paths: COLOR_CURVES.map((c) => areaEffectPath(areaId, `colorCurves.${c}`)),
+            },
+          ]
         : []),
       ...(group.id === 'color' ? [tabbed('colorByHue', 'Color by hue', COLOR_BY_HUE_TABS, []), tabbed('colorGrading', 'Color grading', COLOR_GRADING_TABS, COLOR_GRADING_SHARED)] : []),
     ];
@@ -567,7 +600,12 @@ function lensHideChanges(recipe: Recipe, facts: PhotoFacts | null): Record<strin
 export const SECTIONS: readonly SectionDef[] = [
   ...GROUPS.flatMap((group): SectionDef[] => [
     groupSection(group),
-    ...(group.id === 'tone' ? [{ id: 'curves', title: 'Curves', resetChanges: curvesResetChanges }] : []),
+    ...(group.id === 'tone'
+      ? [
+          { id: 'curves', title: 'Curves', resetChanges: curvesResetChanges },
+          { id: 'colorCurves', title: 'Color curves', resetChanges: colorCurvesResetChanges },
+        ]
+      : []),
     ...(group.id === 'color'
       ? [
           { id: 'colorByHue', title: 'Color by hue', resetChanges: (recipe: Recipe, facts: PhotoFacts | null) => resetChangesFor(recipe, COLOR_BY_HUE_TABS.flatMap((t) => t.controls), facts) },
