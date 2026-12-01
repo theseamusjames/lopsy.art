@@ -61,7 +61,15 @@ Rec. 2020 working space where the GPU renders to float targets (not on the
 P3 where the display has it (`@lopsy/engine-wasm/display`, watched), else
 sRGB. Anything copied out of the canvas (previews, 8-bit exports) sets the
 canvas to its file's space first; nothing relies on the browser converting
-it. Browser-encoded PNG and JPEG files are tagged with Lopsy's inserters
+it. A file space no canvas holds (Adobe RGB (1998) compatible) is drawn on
+an sRGB canvas with the engine rendering for the file
+(`setCanvasFileOutput`), and the encoder's own tag is replaced by the
+file's profile (photos-core `export/color-tag.ts`). The export spaces
+are sRGB, Display P3, Adobe RGB (1998) compatible, Rec. 2020 and ProPhoto
+(ROMM RGB); the last two only in 16-bit files (photos-core
+`colorSpacesFor`), each profile built by the engine from the primaries
+its output step renders with (`buildIccProfile`). Browser-encoded PNG
+and JPEG files are tagged with Lopsy's inserters
 (`@lopsy/image-metadata`), a WebP with photos-core's `export/webp.ts`,
 which rewrites the browser's simple RIFF into the extended form to hold
 the profile and EXIF. Not every browser's canvas encodes WebP
