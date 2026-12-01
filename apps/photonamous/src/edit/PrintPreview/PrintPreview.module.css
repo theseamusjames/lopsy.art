@@ -155,3 +155,17 @@
   color: var(--ph-text-muted);
   font-size: var(--font-size-sm);
 }
+
+.done,
+.error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.done {
+  color: var(--color-text-primary);
+}
+
+.error {
+  color: var(--ph-error-text);
+}
