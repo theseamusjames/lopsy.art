@@ -16,12 +16,14 @@
 import { BrowserCannotDecodeError, isBrowserDecoded } from './browser-decode';
 import { scanJpeg, scanPng, scanWebp } from './containers';
 import { detectFormat } from './detect-format';
+import { readHeif } from './heif';
+import { readJxl } from './jxl';
 import type { ContainerInfo } from './containers';
 import { readExifAt, swapsAxes } from './exif';
 import { normalizeOrientation } from './orientation';
 import type { PreviewRenderer } from './types';
 
-/** Enough for the APP segments before a JPEG's SOF, or a PNG/WebP header. */
+/** Enough for the APP segments before a JPEG's SOF, a PNG/WebP header, or a HEIF's meta box. */
 const HEAD_BYTES = 1024 * 1024;
 
 export interface BrowserPreviewRendererOptions {
@@ -37,10 +39,15 @@ interface Size {
 /** The size the browser will decode `source` to, its own orientation applied; null when unknown. */
 async function decodedSize(source: Blob): Promise<Size | null> {
   const head = new Uint8Array(await source.slice(0, HEAD_BYTES).arrayBuffer());
+  // AVIF, HEIC and JPEG XL: the size their own boxes give, turned as the browser turns them (irot/imir, the codestream's).
+  const modern = readHeif(head) ?? readJxl(head);
+  if (modern) {
+    if (modern.width === null || modern.height === null) return null;
+    return swapsAxes(modern.orientation) ? { width: modern.height, height: modern.width } : { width: modern.width, height: modern.height };
+  }
   let info: ContainerInfo;
   if (head[0] === 0xff && head[1] === 0xd8) info = scanJpeg(head);
   else if (head[0] === 0x89) info = scanPng(head);
-  // AVIF, HEIC and JPEG XL: decoded at their own size and drawn smaller (`fit`).
   else info = scanWebp(head);
   if (info.width === null || info.height === null) return null;
   const own = normalizeOrientation(readExifAt(head, info.exifBase).orientation);
