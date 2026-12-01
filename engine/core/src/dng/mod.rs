@@ -574,7 +574,7 @@ pub fn read_dng(data: &[u8]) -> Result<DngImage, String> {
             })
             .collect();
 
-        rgb_f32 = demosaic::demosaic(&normalized, width, height, &cfa_pattern);
+        rgb_f32 = demosaic_balanced(normalized, width, height, &cfa_pattern, &as_shot_neutral);
     } else {
         return Err(format!("Unsupported PhotometricInterpretation: {photo_interp}"));
     }
@@ -766,6 +766,34 @@ pub(crate) fn log_centre(debug_log: &mut Vec<String>, ci: usize, label: &str, rg
     if ci + 2 < rgb.len() {
         debug_log.push(format!("[DNG step] {}: r={:.5} g={:.5} b={:.5}", label, rgb[ci], rgb[ci + 1], rgb[ci + 2]));
     }
+}
+
+/// The Bayer demosaic of a mosaic of camera values, run at the as-shot
+/// white balance: each sample scaled by its colour's white-balance
+/// multiplier first and each channel scaled back after, so what follows
+/// (which applies the white balance itself) is unchanged. The demosaic
+/// interpolates through colour differences, which are smooth only on
+/// balanced values: run on the camera's own, it lost 18 dB on a neutral zone
+/// plate and 1.2 dB on photographs (`tests/bayer_demosaic.rs`'s images, at
+/// gains of 0.48, 1 and 0.62). Without `AsShotNeutral` the values go in as
+/// they are.
+fn demosaic_balanced(mut mosaic: Vec<f32>, width: u32, height: u32, cfa: &[u8], as_shot_neutral: &[f64]) -> Vec<f32> {
+    if as_shot_neutral.len() < 3 || cfa.len() < 4 {
+        return demosaic::demosaic(&mosaic, width, height, cfa);
+    }
+    let wb = color::white_balance_multipliers(as_shot_neutral);
+    let w = width as usize;
+    for (i, v) in mosaic.iter_mut().enumerate() {
+        *v *= wb[usize::from(cfa[(i / w & 1) * 2 + (i % w & 1)]).min(2)];
+    }
+    let mut rgb = demosaic::demosaic(&mosaic, width, height, cfa);
+    drop(mosaic);
+    for px in rgb.chunks_exact_mut(3) {
+        for (v, g) in px.iter_mut().zip(wb) {
+            *v /= g;
+        }
+    }
+    rgb
 }
 
 /// The baked decode's colour steps on demosaiced camera RGB (interleaved,
@@ -1302,6 +1330,28 @@ pub(crate) fn get_rational(entries: &[IfdEntry], tag: TagId) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A neutral scene seen through unbalanced channels demosaics, once the
+    /// white balance is divided out, as the balanced scene does: the
+    /// mosaic is balanced before the demosaic, not after.
+    #[test]
+    fn the_baked_bayer_demosaic_runs_at_the_as_shot_balance() {
+        let (w, h) = (48usize, 40usize);
+        let cfa = [0u8, 1, 1, 2];
+        let neutral = [0.5f64, 1.0, 0.7];
+        // A neutral pattern with detail near the sampling limit.
+        let grey: Vec<f32> = (0..w * h).map(|i| 0.4 + 0.3 * (((i % w) as f32) * 1.9).sin() * (((i / w) as f32) * 0.7).cos()).collect();
+        let camera: Vec<f32> = grey.iter().enumerate().map(|(i, v)| v * neutral[cfa[(i / w & 1) * 2 + (i % w & 1)] as usize] as f32).collect();
+        let out = demosaic_balanced(camera.clone(), w as u32, h as u32, &cfa, &neutral);
+        let want = demosaic::demosaic(&grey, w as u32, h as u32, &cfa);
+        for (px, q) in out.chunks_exact(3).zip(want.chunks_exact(3)) {
+            for c in 0..3 {
+                assert!((px[c] / neutral[c] as f32 - q[c]).abs() < 1e-4, "{px:?} against {q:?}");
+            }
+        }
+        // Without a neutral, the camera values go in as they are.
+        assert_eq!(demosaic_balanced(camera.clone(), w as u32, h as u32, &cfa, &[]), demosaic::demosaic(&camera, w as u32, h as u32, &cfa));
+    }
 
     #[test]
     fn packed_samples_are_read_high_bit_first_with_each_row_on_a_byte() {
