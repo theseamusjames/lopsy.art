@@ -9,7 +9,7 @@ import { blocksCrossSiteCookies, chooseDrivePicker, type DrivePicker } from '../
 import { DrivePickerHelp } from '../DrivePickerHelp/DrivePickerHelp';
 import styles from './ImportButton.module.css';
 
-const ACCEPT = '.raf,.dng,.arw,.cr2,.nef,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp';
+const ACCEPT = '.raf,.dng,.arw,.cr2,.nef,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.hif,.jxl,image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/jxl';
 
 export interface ImportActions {
   /** Opens the browser's file dialog. Call straight from a click. */

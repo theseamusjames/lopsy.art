@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ImportItem, ImportItemState } from '@lopsy/photos-core/import/types';
+import { noPreviewNote } from '@lopsy/photos-core/import/browser-decode';
 import {
+  browserDecodeFileError,
   fullSizeFileError,
   importFileErrors,
   lopsyRefusalFileError,
@@ -109,5 +111,33 @@ describe('Edit in Lopsy and exports', () => {
   it('reports an export made smaller than its full size, and why', () => {
     expect(reducedExportFileError('settings', 'dng')).toEqual({ kind: 'too-large', reason: 'Export made smaller: settings cannot be made in parts', format: 'dng' });
     expect(reducedExportFileError('failed', 'jpeg')).toEqual({ kind: 'too-large', reason: 'Export made smaller: making it in parts failed', format: 'jpeg' });
+  });
+});
+
+describe('photos this browser cannot decode', () => {
+  it('reports the photos an import kept without a preview, one event per format with the count, and nothing of their names', () => {
+    const errors = importFileErrors([
+      item('Ada.HEIC', 'done', noPreviewNote('heic')),
+      item('Lovelace.heif', 'done', noPreviewNote('heic')),
+      item('Passport.jxl', 'done', noPreviewNote('jxl')),
+      item('Holiday.avif', 'done', null),
+      item('1AbC.heic', 'done', 'Its XMP sidecar could not be read'),
+    ]);
+    expect(errors).toEqual([
+      { kind: 'decode-failed', reason: 'Imported without a preview: this browser cannot open HEIC photos', format: 'heic', count: 2 },
+      { kind: 'decode-failed', reason: 'Imported without a preview: this browser cannot open JPEG XL photos', format: 'jxl', count: 1 },
+    ]);
+    expect(JSON.stringify(errors)).not.toMatch(PRIVATE);
+  });
+
+  it('reports a photo the Edit view could not open in this browser by its format, in fixed words', () => {
+    expect(browserDecodeFileError('heic')).toEqual({ kind: 'decode-failed', reason: 'This browser cannot open HEIC photos', format: 'heic' });
+    expect(browserDecodeFileError('jxl').reason).toBe('This browser cannot open JPEG XL photos');
+  });
+
+  it('counts an AVIF, a HEIC or a JPEG XL the importer refused as a file that is not what its name says', () => {
+    expect(importFileErrors([item('Ada.avif', 'unsupported', 'Not a supported photo format')])).toEqual([
+      { kind: 'decode-failed', reason: 'Not a supported photo format', format: 'avif', count: 1 },
+    ]);
   });
 });

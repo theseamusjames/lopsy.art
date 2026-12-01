@@ -62,6 +62,22 @@ describe('Canon and Nikon RAW', () => {
   });
 });
 
+describe("a phone's photos", () => {
+  it('counts AVIF, HEIC, HEIF, a Canon HIF and JPEG XL as photos, none of them half of a pair', () => {
+    const s = summarizeImport([
+      { name: 'PXL_0001.avif', size: 2_000_000 },
+      { name: 'IMG_0002.HEIC', size: 3_000_000 },
+      { name: 'IMG_0002.JPG', size: 3_000_000 },
+      { name: 'IMG_0003.heif', size: 3_000_000 },
+      { name: 'IMG_0004.HIF', size: 9_000_000 },
+      { name: 'photo.jxl', size: 1_000_000 },
+    ]);
+    expect(s.photoCount).toBe(6);
+    expect(s.skippedNames).toEqual([]);
+    expect(s.pairCount).toBe(0);
+  });
+});
+
 describe('formatting', () => {
   it('formats sizes', () => {
     expect(formatBytes(512)).toBe('512 B');
