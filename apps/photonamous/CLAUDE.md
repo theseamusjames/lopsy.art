@@ -138,10 +138,11 @@ preview. `e2e/raw-parity.spec.ts` pins every format's render exactly.
 **Formats the browser decodes.** JPEG, PNG, WebP, AVIF, HEIC/HEIF and
 JPEG XL reach the engine through the browser's decode, never a decoder of
 our own (HEVC carries patent licensing): `src/engine/browser-decode.ts`
-draws a picture with more than 8 bits or a gamut wider than sRGB on a
-Display P3 half-float canvas, whose colours the engine's float upload
-takes as extended sRGB values (the working space keeps them; an 8-bit
-sRGB picture keeps the plain canvas), and turns a decode that fails for
+draws a picture with more than 8 bits or a gamut wider than sRGB on an
+sRGB half-float canvas, which holds extended sRGB and which the engine's
+float upload keeps (the working space decodes it; an 8-bit sRGB picture
+keeps the plain canvas; a canvas clips to its own gamut, so not a Display
+P3 one, which is only the fallback without half floats), and turns a decode that fails for
 AVIF, HEIC or JPEG XL into photos-core's `BrowserCannotDecodeError`,
 whose sentence says why and where the photo opens. A format that failed
 is not downloaded to be tried again in that page load (`isKnownUndecodable`:

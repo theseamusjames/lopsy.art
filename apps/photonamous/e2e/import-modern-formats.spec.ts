@@ -146,6 +146,26 @@ test.describe('AVIF', () => {
   });
 });
 
+/** The fixture AVIF with its nclx primaries changed from 12 (Display P3) to `primaries`: the same numbers, read in another gamut. */
+async function retaggedAvif(primaries: number): Promise<Buffer> {
+  const bytes = Buffer.from(await readFile(AVIF));
+  const at = bytes.indexOf('colrnclx', 0, 'latin1');
+  expect(bytes.readUInt16BE(at + 8)).toBe(12);
+  bytes.writeUInt16BE(primaries, at + 8);
+  return bytes;
+}
+
+test('a BT.2020 AVIF keeps its colours outside Display P3 too', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openInHarness(page, { name: 'bt2020.avif', mimeType: 'image/avif', buffer: await retaggedAvif(9) });
+  const png = decodePng(await harnessExport(page, { format: 'png', pngDepth: 16, colorSpace: 'rec2020', metadata: 'none' }));
+  // BT.2020's own red, which lies outside Display P3 as well as sRGB, is (1, 0, 0) in a Rec. 2020 file.
+  const [r = 0, g = 0, b = 0] = mean(png, 240, 30, 40, 60).map((v) => v / 65535);
+  expect(r).toBeGreaterThan(0.95);
+  expect(g).toBeLessThan(0.08);
+  expect(b).toBeLessThan(0.08);
+});
+
 /** An iPhone-like HEIC's structure, its pictures' data dummy bytes: only Safari would try to decode them. */
 function heic(jpegThumbnail: Buffer | null): Buffer {
   const exif = buildTiff(
