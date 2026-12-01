@@ -48,6 +48,10 @@
  * | Tint (RAW)                           | -150..150       | whiteBalance.tint              | /1.5, only with the scale; approximate: it takes the camera's as-shot tint as 0; ours -200..200 is theirs -300..300, written within theirs |
  * | Tint (JPEG, TIFF)                    | -100..100       | whiteBalance.tint              | x1; ours -200..200, written within theirs |
  * | CropAngle                            | -45..45 deg     | framing.angle                  | x1; see read.ts for the crop itself |
+ * | RedHue, RedSaturation, GreenHue,     | -100..100       | calibration.redHue, …          | x1. Close: the same range, direction and what each moves (a primary of the camera's transform, before every other edit); the size of a shift at one value is ours (engine `camera_calibration`) |
+ * |   GreenSaturation, BlueHue,          |                 |                                |    |
+ * |   BlueSaturation                     |                 |                                |    |
+ * | ShadowTint                           | -100..100       | calibration.shadowTint         | x1, the same: negative green, positive magenta, in the shadows only |
  *
  * Sharpen, Edges only, Noise and Color noise are written as the photo has
  * them (`detailOf`): a leaf left at the photo's default is written as that
@@ -56,7 +60,7 @@
  * them at the photo's default when read.
  *
  * Unmapped: PostCropVignetteStyle and PostCropVignetteHighlightContrast,
- * lens and transform corrections, calibration, the older split toning
+ * lens and transform corrections, the older split toning
  * and PV2010 controls, masks and local adjustments, spot removal, and
  * camera profiles (crs:CameraProfile, crs:Look) other than black and white.
  */
@@ -140,6 +144,13 @@ export const CRS_SCALARS: readonly CrsScalar[] = [
   { crs: 'ColorGradeBalance', path: 'colorGrading.balance', theirs: SIGNED_100 },
   { crs: 'PostCropVignetteAmount', path: 'finish.vignette', scale: -1 },
   { crs: 'GrainAmount', path: 'finish.grain.amount', theirs: UP_TO_100 },
+  { crs: 'RedHue', path: 'calibration.redHue' },
+  { crs: 'RedSaturation', path: 'calibration.redSaturation' },
+  { crs: 'GreenHue', path: 'calibration.greenHue' },
+  { crs: 'GreenSaturation', path: 'calibration.greenSaturation' },
+  { crs: 'BlueHue', path: 'calibration.blueHue' },
+  { crs: 'BlueSaturation', path: 'calibration.blueSaturation' },
+  { crs: 'ShadowTint', path: 'calibration.shadowTint' },
 ];
 
 /**

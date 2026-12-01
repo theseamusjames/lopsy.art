@@ -243,6 +243,33 @@ describe('curves, colour by hue and colour grading', () => {
   });
 });
 
+describe('profile amount and camera calibration', () => {
+  it('default to rendering as before and keep older recipes’ hashes', () => {
+    expect(DEFAULT_RECIPE.profile.amount).toBe(100);
+    expect(Object.values(DEFAULT_RECIPE.calibration).every((v) => v === 0)).toBe(true);
+    // An edited recipe written before these leaves existed keeps its hash.
+    const older = { 'tone.exposure': 0.5, 'profile.id': 'neutral' };
+    const pinned = recipeHash(recipeFromPaths(older));
+    expect(pinned).toBe('18d35a6603a42344');
+    expect(recipeHash(recipeFromPaths({ ...older, 'profile.amount': 100, 'calibration.redHue': 0, 'calibration.shadowTint': 0 }))).toBe(pinned);
+    expect(recipeHash(DEFAULT_RECIPE)).toBe('7f20cac1cb53c8fd');
+    expect(recipeHash(recipeFromPaths({ 'profile.amount': 80 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
+    expect(recipeHash(recipeFromPaths({ 'calibration.blueSaturation': 1 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
+  });
+
+  it('clamp to their ranges, sit in their groups and copy with them', () => {
+    const r = recipeFromPaths({ 'profile.amount': 260, 'calibration.redHue': -140, 'calibration.greenSaturation': 'x' });
+    expect(r.profile.amount).toBe(200);
+    expect(r.calibration.redHue).toBe(-100);
+    expect(r.calibration.greenSaturation).toBe(0);
+    expect(recipeFromPaths({ 'profile.amount': -3 }).profile.amount).toBe(0);
+    expect(groupOfPath('profile.amount')).toBe('profile');
+    expect(groupOfPath('calibration.shadowTint')).toBe('calibration');
+    expect(pickGroups(r, ['calibration'])['calibration.redHue']).toBe(-100);
+    expect(sanitizeRecipeValues({ 'calibration.blueHue': 300, 'profile.amount': 50 })).toEqual({ 'calibration.blueHue': 100, 'profile.amount': 50 });
+  });
+});
+
 describe('black and white mix', () => {
   it('is eight bands at 0 by default, clamped to ±100, and in the Color group', () => {
     expect(HUE_BANDS.map((b) => DEFAULT_RECIPE.bwMix[b])).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);

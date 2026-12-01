@@ -123,7 +123,7 @@ describe('readXmp', () => {
 describe('writeXmp', () => {
   const recipe: Recipe = {
     ...DEFAULT_RECIPE,
-    profile: { id: 'vivid "quoted" <&>' },
+    profile: { id: 'vivid "quoted" <&>', amount: 100 },
     whiteBalance: { mode: 'custom', temperature: 12, tint: -3 },
     tone: { ...DEFAULT_RECIPE.tone, exposure: -1.25, shadows: 40 },
     color: { vibrance: 10, saturation: 0 },
