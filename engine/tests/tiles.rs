@@ -912,9 +912,45 @@ fn composed(e: &mut EngineInner, w: f32, h: f32) {
     commands::develop::set_image_area_mask(e, 5, &colour, &[]).expect("colour mask");
 }
 
+/// Composed masks that read round each pixel: a smoothed brightness range
+/// (σ 3: 6 taps and the guide's 3 × 3) subtracting from a radial, and a
+/// brush whose strokes follow edges (radius 12: 14 px), across the tiles'
+/// edges.
+fn neighbourhood_masks(e: &mut EngineInner, w: f32, h: f32) {
+    per_pixel(e);
+    let mut areas = Vec::new();
+    for i in 0..2 {
+        let mut a = vec![0.0f32; lopsy_core::areas::STRIDE];
+        a[0] = 2.0;
+        a[2] = 0.9;
+        a[9] = if i == 0 { 0.6 } else { -0.5 };
+        a[15] = 20.0;
+        areas.extend(a);
+    }
+    commands::develop::set_image_areas(e, &areas).expect("areas");
+    let ranges = [
+        component(1.0, 0.0, &[0.5 * w, 0.5 * h, 0.4 * w, 0.4 * h, 0.2, 0.4]),
+        component(3.0, 1.0, &[0.2, 0.6, 0.1, 0.0, 0.0, 0.0, 3.0, 0.1]),
+    ]
+    .concat();
+    commands::develop::set_image_area_mask(e, 0, &ranges, &[]).expect("smoothed range");
+    let mut run = wire_stroke(&[[0.1 * w, 0.3 * h, 12.0], [0.9 * w, 0.35 * h, 12.0], [0.5 * w, 0.8 * h, 9.0]], 0.4, 1.0, false);
+    run[3] = 2.0;
+    let mut erase = wire_stroke(&[[0.34 * w, 0.0, 10.0], [0.32 * w, h, 10.0]], 0.0, 0.7, true);
+    erase[3] = 3.0;
+    run.extend(erase);
+    commands::develop::set_image_area_mask(e, 1, &component(2.0, 0.0, &[0.0, 2.0]), &run).expect("brush that follows edges");
+}
+
+#[test]
+fn masks_that_read_round_a_pixel_tile_exactly_with_their_reach_as_the_apron() {
+    let settings = Settings { name: "smoothed range, strokes that follow edges", set: |e| neighbourhood_masks(e, SMALL.0 as f32, SMALL.1 as f32) };
+    assert_tiles_match(SMALL, &settings, (14, 14));
+}
+
 #[test]
 fn composed_masks_tile_exactly_at_their_place_in_the_whole() {
     let settings = Settings { name: "composed masks", set: |e| composed(e, SMALL.0 as f32, SMALL.1 as f32) };
-    // A composed mask is per pixel (ranges have no smoothing): no apron.
+    // These composed masks are per pixel (no range is smoothed, no stroke follows edges): no apron.
     assert_tiles_match(SMALL, &settings, (0, 0));
 }

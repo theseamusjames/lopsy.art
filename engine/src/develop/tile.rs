@@ -31,9 +31,12 @@ pub fn apron(engine: &EngineInner) -> u32 {
     let ws = engine.working_space.is_some();
     let reduces = engine.detail.filter(DetailSettings::reduces_noise);
     let sharpens = engine.detail.filter(DetailSettings::sharpens);
+    // The composed masks, built first, on stage 1: what they read round a
+    // pixel (a smoothed range, a stroke that follows edges).
+    let mut total = crate::develop::masks::reach(engine);
     // With the working space the document's noise reduction is the
     // à-trous filter (`develop::denoise`), without it the old stage.
-    let mut total = match reduces {
+    total += match reduces {
         Some(d) if ws => denoise::reach(&crate::develop::denoise::document_model(engine, &d)),
         Some(d) => detail::noise_reduction_reach(&d),
         None => 0,

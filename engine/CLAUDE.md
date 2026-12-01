@@ -56,7 +56,8 @@ engine/
       scene_white.rs  # Auto white balance of a photo that is not RAW: its neutral, measured before edits
       look.rs         # Colour in OkLab, colour grading, curves and colour curves (hue, lightness) on rendered linear data
       mask/           # Composed masks: components combined in order, brightness and colour ranges
-                      # on the photo before any edit; strokes.rs: brush coverage, of use to any tool
+                      # on the photo before any edit, smoothed on request; strokes.rs: brush coverage,
+                      # of use to any tool, and strokes that follow edges
       detail.rs       # Noise reduction, sharpening, and local contrast and haze on encoded values
       denoise.rs      # The working space's noise reduction: an edge-avoiding à-trous filter on luminance
                       # and chroma, scaled by the photo's noise (noise_profile) through its camera matrix
@@ -175,6 +176,9 @@ gpu/shaders/
     gamut_warning.wgsl    # Screen only, before the output step: grey where a proof space cannot hold the colour
     area_mask_build.wgsl  # A composed area's mask: its components combined into its channel of a mask texture
     stroke_segments.wgsl  # Brush strokes as exact coverage, up to 16 segments a draw (develop/strokes.rs)
+    stroke_edges.wgsl     # The same for a stroke that follows edges: coverage kept to what is like the brush's centre
+    mask_guide.wgsl       # A composed mask's guide: OkLab of the reference, 3 × 3 texels a pixel
+    mask_refine.wgsl      # A smoothed range's first pass, across the row (the build pass takes the second)
     solid.wgsl            # One value, for a blended or write-masked fill (the stroke raster's fold and clear)
 ```
 

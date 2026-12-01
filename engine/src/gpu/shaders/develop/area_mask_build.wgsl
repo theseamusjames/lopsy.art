@@ -4,13 +4,17 @@
 // lopsy_core::mask, the CPU reference; change the two together. Ranges are
 // measured on the reference: u_tex, the composite at stage 1, decoded to
 // linear Rec. 2020 as the photo was shot. Brushes read the atlas the brush
-// raster drew (one brush per channel, R, G, B). Every position is the
-// pixel's place in the whole (include/region.wgsl), so a tile's mask is
-// the whole's.
+// raster drew (one brush per channel, R, G, B). A smoothed range reads its
+// first pass (develop/mask_refine.wgsl, across the row) from its slot of
+// u_rangesA (slots 0..3) or u_rangesB (4..7) and takes the second, down the
+// column, here, both weighed on the guide (u_guide, develop/mask_guide.wgsl;
+// lopsy_core::mask::smooth_range). Every position is the pixel's place in
+// the whole (include/region.wgsl), so a tile's mask is the whole's.
 struct Params {
     // Up to 8 components, three vectors each: their 12 floats
     // (lopsy_core::mask), (kind, op, f2, f3), (f4..f7), (f8..f11), except
-    // that a brush's f2 is its channel of the atlas.
+    // that a brush's f2 is its channel of the atlas and a range's f10 and
+    // f11 are its smoothing's slot and taps (0 taps: not smoothed).
     u_components: array<vec4<f32>, 24>,
     u_count: i32,
     // The reference decode: 1 = the sRGB curve first; a gain after the
@@ -27,35 +31,42 @@ struct Params {
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
 @group(0) @binding(2) var u_atlas: texture_2d<f32>;
+@group(0) @binding(3) var u_guide: texture_2d<f32>;
+@group(0) @binding(4) var u_rangesA: texture_2d<f32>;
+@group(0) @binding(5) var u_rangesB: texture_2d<f32>;
 
 //#include region
 //#include working_space
+//#include mask_range
+//#include mask_guide
 
-fn smoothstepMask(e0: f32, e1: f32, x: f32) -> f32 {
-    let t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-}
-
-fn cbrtOdd(v: f32) -> f32 {
-    let r = pow(abs(v), 1.0 / f32(3.0));
-    return select(r, -r, v < 0.0);
-}
-
-// lopsy_core::mask::reference of the stage-1 pixel at `texel`.
-fn referenceLab(texel: vec2<i32>) -> vec3<f32> {
-    var c = textureLoad(u_tex, texel, 0).rgb;
-    if (params.u_refCurve == 1) {
-        c = vec3<f32>(srgbDecodeExt(c.r), srgbDecodeExt(c.g), srgbDecodeExt(c.b));
+// A smoothed range's first pass at `texel`, from its slot.
+fn firstPass(slot: i32, texel: vec2<i32>) -> f32 {
+    var h = vec4<f32>(0.0);
+    if (slot < 4) {
+        h = textureLoad(u_rangesA, texel, 0);
+    } else {
+        h = textureLoad(u_rangesB, texel, 0);
     }
-    let rgb = max((params.u_refMatrix * c) * params.u_refGain, vec3<f32>(0.0));
-    let lms = params.u_lmsFromRgb * rgb;
-    let lab = params.u_labFromLms * vec3<f32>(cbrtOdd(lms.x), cbrtOdd(lms.y), cbrtOdd(lms.z));
-    // The chromaticity, ab / max(L + 0.05, floor / L²): 0.05 is
-    // lopsy_core::mask::CHROMA_OFFSET and 0.016704 (0.24² · 0.29) its
-    // CHROMA_SHADOW_FLOOR; keep the two literals in step with them.
-    let l2 = lab.x * lab.x;
-    let k = l2 / max(l2 * (lab.x + 0.05), f32(0.016704));
-    return vec3<f32>(clamp(lab.x, 0.0, 1.0), lab.y * k, lab.z * k);
+    return h[slot % 4];
+}
+
+// A smoothed range's second pass at `texel`: its first pass down the
+// column, weighed on the guide; c2 = (σ, ρ, slot, taps).
+fn smoothedRange(c2: vec4<f32>, texel: vec2<i32>) -> f32 {
+    let taps = i32(c2.w);
+    let slot = i32(c2.z);
+    let size = vec2<i32>(textureDimensions(u_guide, 0));
+    let p = guideLab(textureLoad(u_guide, texel, 0));
+    var sum = 0.0;
+    var total = 0.0;
+    for (var k = -taps; k <= taps; k++) {
+        let q = clamp(texel + vec2<i32>(0, k), vec2<i32>(0), size - vec2<i32>(1));
+        let w = smoothingWeight(k, guideLab(textureLoad(u_guide, q, 0)), p, c2.x, c2.y);
+        sum = sum + w * firstPass(slot, q);
+        total = total + w;
+    }
+    return sum / total;
 }
 
 // lopsy_core::areas::linear_value.
@@ -80,28 +91,6 @@ fn radialValue(c0: vec4<f32>, c1: vec4<f32>, p: vec2<f32>) -> f32 {
     return 1.0 - smoothstepMask(1.0 - max(c1.w, 1e-3), 1.0, r);
 }
 
-// lopsy_core::mask::brightness_value.
-fn brightnessValue(lo: f32, hi: f32, soft: f32, l: f32) -> f32 {
-    let s = max(soft, 1e-3);
-    var low = 1.0;
-    if (lo > 0.0) {
-        low = smoothstepMask(lo - s, lo, l);
-    }
-    var high = 1.0;
-    if (hi < 1.0) {
-        high = 1.0 - smoothstepMask(hi, hi + s, l);
-    }
-    return low * high;
-}
-
-// lopsy_core::mask::color_value.
-fn colorValue(c0: vec4<f32>, c1: vec4<f32>, ab: vec2<f32>) -> f32 {
-    let da = ab.x - c0.z;
-    let db = ab.y - c0.w;
-    let d = sqrt(da * da + db * db);
-    return 1.0 - smoothstepMask(c1.x, c1.x + max(c1.y, 1e-3), d);
-}
-
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let texel = vec2<i32>(position.xy);
@@ -116,6 +105,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         }
         let c0 = comps[i * 3];
         let c1 = comps[i * 3 + 1];
+        let c2 = comps[i * 3 + 2];
         let kind = c0.x;
         var v = 0.0;
         if (kind == 0.0) {
@@ -125,16 +115,14 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         } else if (kind == 2.0) {
             var brush = textureLoad(u_atlas, texel, 0);
             v = brush[i32(c0.z)];
+        } else if (c2.w > 0.0) {
+            v = smoothedRange(c2, texel);
         } else {
             if (!hasRef) {
                 lab = referenceLab(texel);
                 hasRef = true;
             }
-            if (kind == 3.0) {
-                v = brightnessValue(c0.z, c0.w, c1.x, lab.x);
-            } else {
-                v = colorValue(c0, c1, lab.yz);
-            }
+            v = rangeValue(c0, c1, lab);
         }
         var op = c0.y;
         if (i == 0) {
