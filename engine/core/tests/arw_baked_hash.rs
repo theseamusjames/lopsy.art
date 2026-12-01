@@ -57,6 +57,13 @@ fn linear_hash(data: &[u8]) -> u64 {
 /// (file, baked decode, linear plane and defaults), recorded when these
 /// bodies' colour came to be their matrix in `camera_colour` in place of
 /// Sony's partial one.
+///
+/// **The baked hashes are stale.** They were recorded with the bilinear
+/// demosaic; the baked decode now takes `dng::demosaic::demosaic` (GBTF
+/// green, MLRI red and blue), which changes every baked pixel, so this test
+/// fails on the samples until the baked column is recorded again with
+/// `LOPSY_ARW_HASH_PRINT=1` where they are. Nothing else moved: the linear
+/// column hashes the plane before the demosaic and must still match.
 const EXPECTED: [(&str, u64, u64); 2] = [
     ("DSC-RX100M3_DSC00734.ARW", 0x052362f37c4cec63, 0xead44ca94be9cc89),
     ("ILCE-6000_DSC01542.ARW", 0xb749ce843e006fbd, 0xf025762ea5388316),

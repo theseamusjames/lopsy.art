@@ -1102,3 +1102,24 @@ less noise reads darker (a dark frame's encoded mean fell by a quarter
 under both the old and the new noise reduction). Check a filter's bias on
 the linear data, as `lopsy_core::denoise`'s tests do, not on the rendered
 picture.
+
+## Judging a demosaic without RAW samples, and timing engine code in wasm
+
+`engine/core/tests/bayer_demosaic.rs` makes its own ground truth: the
+X-Trans samples decoded at full size, reduced 2× by area and cropped, plus
+synthetic patterns, mosaicked in all four Bayer phases; it reports CPSNR,
+ΔE, false colour and Lu and Tan's zipper measure. Such truth favours
+colour-difference methods (the reduced Markesteijn output is smooth and
+its channels correlate strongly), so keep the synthetic saturated colour
+edges in the table: they are where those methods lose to bilinear. A stage
+that reads neighbours stays band-exact only if every sum is taken in the
+same order at every position (no running sums down columns) and its
+`REACH` is proved by a test that moves one sample and finds how far the
+change goes (`dng::demosaic::tests::reach_is_the_reach`).
+
+To time engine code in wasm without a browser: a scratch `cdylib` crate
+that depends on `lopsy-core` by path and exports plain `extern "C"`
+functions, built with `cargo build --release --target
+wasm32-unknown-unknown` (the target is installed), instantiated in Node
+with no imports and timed with `performance.now()`. On this machine the
+Bayer demosaic ran at 157 ns a pixel there and Markesteijn at 325.
