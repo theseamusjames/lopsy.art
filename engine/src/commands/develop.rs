@@ -919,6 +919,21 @@ pub fn set_develop_look(engine: &mut EngineInner, values: &[f32]) -> Result<(), 
     Ok(())
 }
 
+/// Black and white with a mix, in place of the look pass's colour step:
+/// `lopsy_core::bw_mix::MonoMix::parse`'s 9 floats, the base (0 OkLab
+/// lightness, as Saturation −100 gives it; 1 Rec. 2020 luminance, as a RAW
+/// profile's saturation of 0 does) and the eight bands (−100..100, clamped).
+pub fn set_develop_monochrome(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
+    engine.develop_mono = Some(lopsy_core::bw_mix::MonoMix::parse(values)?);
+    engine.needs_recomposite = true;
+    Ok(())
+}
+
+pub fn clear_develop_monochrome(engine: &mut EngineInner) {
+    engine.develop_mono = None;
+    engine.needs_recomposite = true;
+}
+
 /// Which of the four tables in `values` are not the identity, or why
 /// `values` are not curves. Setters call it before touching the curves in
 /// effect, so values that are not curves leave those in place.
@@ -974,10 +989,11 @@ pub fn clear_develop_curves(engine: &mut EngineInner) {
     engine.needs_recomposite = true;
 }
 
-/// Tone, look and curves all off.
+/// Tone, look (black and white with a mix included) and curves all off.
 pub fn clear_develop_adjustments(engine: &mut EngineInner) {
     engine.develop_tone = None;
     engine.develop_look = None;
+    engine.develop_mono = None;
     clear_develop_curves(engine);
 }
 
@@ -1011,7 +1027,32 @@ pub fn set_develop_area_look(engine: &mut EngineInner, index: u32, values: &[f32
 /// the statistics are of the scene with the current exposure applied.
 /// Renders a live frame to read it. Fails without the working space.
 pub fn read_scene_statistics(engine: &mut EngineInner) -> Read<Vec<f32>> {
-    use lopsy_core::scene_stats::{scene_statistics, SCENE_STATS_EDGE};
+    use lopsy_core::scene_stats::scene_statistics;
+    let shift = if engine.raw_develop.is_some() { 0.0 } else { engine.develop_tone.map_or(0.0, |t| t.exposure) };
+    read_scene_capture(engine).map(move |pixels| {
+        let mut stats = scene_statistics(&pixels);
+        if stats[0] > 0.0 {
+            for v in &mut stats[1..] {
+                *v += shift;
+            }
+        }
+        stats.to_vec()
+    })
+}
+
+/// Auto's black and white mix (`lopsy_core::bw_mix::auto_mix`), with the
+/// working space: eight whole numbers, red to magenta, from the colours of
+/// the scene image `read_scene_statistics` reads (which keeps its colour
+/// under a monochrome profile). Renders a live frame.
+pub fn read_auto_monochrome_mix(engine: &mut EngineInner) -> Read<Vec<f32>> {
+    read_scene_capture(engine).map(|pixels| lopsy_core::bw_mix::auto_mix(&pixels).to_vec())
+}
+
+/// The scene image before the tone pass, rendered into a small float
+/// texture during one live frame and read back: RGBA f32 at
+/// `SCENE_STATS_EDGE` on its long edge.
+fn read_scene_capture(engine: &mut EngineInner) -> Read<Vec<f32>> {
+    use lopsy_core::scene_stats::SCENE_STATS_EDGE;
     if engine.working_space.is_none() {
         return Read::failed("The document has no working space".to_string());
     }
@@ -1032,16 +1073,7 @@ pub fn read_scene_statistics(engine: &mut EngineInner) -> Read<Vec<f32>> {
         engine.texture_pool.release(texture);
         return Read::failed(e);
     }
-    let shift = if engine.raw_develop.is_some() { 0.0 } else { engine.develop_tone.map_or(0.0, |t| t.exposure) };
-    let read = engine.gpu().read_rgba_f32(texture, 0, 0, tw, th).map(move |pixels| {
-        let mut stats = scene_statistics(&pixels);
-        if stats[0] > 0.0 {
-            for v in &mut stats[1..] {
-                *v += shift;
-            }
-        }
-        stats.to_vec()
-    });
+    let read = engine.gpu().read_rgba_f32(texture, 0, 0, tw, th);
     engine.texture_pool.release(texture);
     read
 }

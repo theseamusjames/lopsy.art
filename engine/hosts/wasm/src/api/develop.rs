@@ -307,6 +307,18 @@ readback_export! {
     }
 }
 
+readback_export! {
+    /// Auto's black and white mix, with the working space: a
+    /// `Float32Array` of 8 whole numbers (−60..60), red, orange, yellow,
+    /// green, aqua, blue, purple, magenta, chosen from the colours of the
+    /// scene image `readSceneStatistics` reads (`lopsy_core::bw_mix`).
+    /// Renders a live frame. Wrap with `'any-time'`.
+    #[wasm_bindgen(js_name = "readAutoMonochromeMix")]
+    pub fn read_auto_monochrome_mix(engine) -> Result<Vec<f32>> {
+        read(lopsy_engine::commands::develop::read_auto_monochrome_mix(engine))
+    }
+}
+
 /// Auto tone from scene statistics (`readSceneStatistics`) and the current
 /// `{exposure, contrast, highlights, shadows, whites, blacks}` as JSON, the
 /// recipe's units; returns the new values as the same JSON
@@ -581,6 +593,21 @@ pub fn set_develop_tone(engine: &mut Engine, values: &[f32]) -> Result<(), JsErr
 #[wasm_bindgen(js_name = "setDevelopLook")]
 pub fn set_develop_look(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
     lopsy_engine::commands::develop::set_develop_look(&mut engine.inner, values).map_err(|e| JsError::new(&e))
+}
+
+/// Black and white with a mix, in place of `setDevelopLook`'s colour step
+/// (Saturation, Vibrance, Color by hue): 9 floats `[base (0 the grey of
+/// OkLab lightness, as Saturation −100; 1 Rec. 2020 luminance, as a RAW
+/// profile's saturation of 0), red, orange, yellow, green, aqua, blue,
+/// purple, magenta (−100..100)]`. The grade and curves still follow.
+#[wasm_bindgen(js_name = "setDevelopMonochrome")]
+pub fn set_develop_monochrome(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
+    lopsy_engine::commands::develop::set_develop_monochrome(&mut engine.inner, values).map_err(|e| JsError::new(&e))
+}
+
+#[wasm_bindgen(js_name = "clearDevelopMonochrome")]
+pub fn clear_develop_monochrome(engine: &mut Engine) {
+    lopsy_engine::commands::develop::clear_develop_monochrome(&mut engine.inner)
 }
 
 /// Curves: 16384 floats, four tables of 4096 (master, red, green, blue),

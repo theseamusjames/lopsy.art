@@ -325,6 +325,10 @@ pub struct EngineInner {
     /// With the working space: colour and grading on rendered linear data
     /// (`setDevelopLook`), in the look pass. `None` by default.
     pub develop_look: Option<lopsy_core::look::LookSettings>,
+    /// With the working space: black and white with a mix
+    /// (`setDevelopMonochrome`), in place of the look pass's colour step.
+    /// `None` by default.
+    pub develop_mono: Option<lopsy_core::bw_mix::MonoMix>,
     /// With the working space: the curves (`setDevelopCurves`), in the look
     /// pass. `None` by default.
     pub develop_curves: Option<crate::develop::look::CurvesState>,
@@ -483,6 +487,7 @@ impl EngineInner {
             masks: Default::default(),
             develop_tone: None,
             develop_look: None,
+            develop_mono: None,
             develop_curves: None,
             scene_capture: None,
             neutral_capture: None,
@@ -1007,6 +1012,7 @@ impl EngineInner {
         self.masks.reset(&mut self.texture_pool);
         self.develop_tone = None;
         self.develop_look = None;
+        self.develop_mono = None;
         if let Some(curves) = self.develop_curves.take() {
             self.texture_pool.release(curves.texture);
         }
