@@ -11,7 +11,8 @@
 //! `linear_detail`'s and, for the document's noise reduction with the
 //! working space, `denoise`'s; this walks the chain (`compositor::MIDDLE_STAGES` and
 //! the working space's scene stages) to add up the ones that draw, and adds
-//! the export's output sharpening (`lopsy_core::output_sharpen::REACH`).
+//! the export's output sharpening (`lopsy_core::output_sharpen::REACH`),
+//! with the spot fixes' reach (`lopsy_core::spots::reach`) first.
 
 use lopsy_core::detail::{self, DetailSettings, LocalContrastSettings};
 use lopsy_core::{denoise, linear_detail};
@@ -31,9 +32,11 @@ pub fn apron(engine: &EngineInner) -> u32 {
     let ws = engine.working_space.is_some();
     let reduces = engine.detail.filter(DetailSettings::reduces_noise);
     let sharpens = engine.detail.filter(DetailSettings::sharpens);
+    // The spot fixes come first: what they read reaches furthest.
+    let mut total = lopsy_core::spots::reach(&engine.spots);
     // The composed masks, built first, on stage 1: what they read round a
     // pixel (a smoothed range, a stroke that follows edges).
-    let mut total = crate::develop::masks::reach(engine);
+    total += crate::develop::masks::reach(engine);
     // With the working space the document's noise reduction is the
     // à-trous filter (`develop::denoise`), without it the old stage.
     total += match reduces {

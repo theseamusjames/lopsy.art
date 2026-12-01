@@ -48,6 +48,7 @@ pub mod tile;
 pub mod linear_detail;
 pub mod areas;
 pub mod mask;
+pub mod spots;
 pub mod finish;
 pub mod frame;
 pub mod output_sharpen;

@@ -425,6 +425,22 @@ fn areas_finish_and_the_dither_tile_exactly_at_their_place_in_the_whole() {
     assert_tiles_match(SMALL, &settings, (0, 0));
 }
 
+/// A healed circle, a cloned one and a healed brushed shape, in whole
+/// pixels of the SMALL picture.
+const SPOTS: [f32; 34] = [
+    0.0, 1.0, 1.0, 0.4, 60.0, -30.0, 20.0, 1.0, 300.0, 300.0, //
+    0.0, 0.0, 0.8, 0.0, -70.0, 10.0, 12.0, 1.0, 250.0, 420.0, //
+    1.0, 1.0, 1.0, 0.5, 0.0, 40.0, 8.0, 3.0, 400.0, 250.0, 430.0, 262.0, 460.0, 280.0,
+];
+
+#[test]
+fn spot_fixes_tile_exactly_with_their_reach() {
+    let reach = lopsy_core::spots::reach(&lopsy_core::spots::parse_spots(&SPOTS).unwrap());
+    assert!(reach > 0 && reach < 212, "the middle tile has the reach each side");
+    let settings = Settings { name: "spot fixes", set: |e| commands::spots::set_develop_spots(e, &SPOTS).unwrap() };
+    assert_tiles_match(SMALL, &settings, (reach, reach));
+}
+
 #[test]
 fn noise_reduction_alone_tiles_exactly() {
     // With the working space the à-trous filter (`lopsy_core::denoise`):

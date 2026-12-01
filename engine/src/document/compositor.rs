@@ -2574,12 +2574,16 @@ fn run_develop_chain(engine: &mut EngineInner, run: ChainRun) {
 /// The chain's start: composed areas' masks built from the composite at
 /// stage 1 (`develop::masks`, nothing without one), the RAW step, and with
 /// the working space its entry (`enter_working_space`), after which the
-/// composite is rendered data.
+/// composite is rendered data. The spot fixes (`develop::spots`) follow
+/// the RAW step at once without the working space, and the input step
+/// inside its entry with it.
 fn enter_develop_chain(engine: &mut EngineInner) {
     crate::develop::masks::build(engine);
     apply_raw_develop(engine);
     if engine.working_space.is_some() {
         enter_working_space(engine);
+    } else {
+        crate::develop::spots::apply(engine);
     }
 }
 
@@ -2680,6 +2684,7 @@ fn enter_working_space(engine: &mut EngineInner) {
         convert_composite(engine, crate::develop::working_space::Conversion::Input(ws.source));
         capture_into(engine, engine.neutral_capture);
     }
+    crate::develop::spots::apply(engine);
     scene_stages(engine);
     capture_scene(engine);
     match &engine.raw_develop {

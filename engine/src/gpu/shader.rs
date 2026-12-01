@@ -186,6 +186,7 @@ pub const AREA_MASK_BUILD_FRAG: &str = translated!("develop/area_mask_build");
 pub const MASK_GUIDE_FRAG: &str = translated!("develop/mask_guide");
 pub const MASK_REFINE_FRAG: &str = translated!("develop/mask_refine");
 pub const STROKE_EDGES_FRAG: &str = translated!("develop/stroke_edges");
+pub const SPOT_FRAG: &str = translated!("develop/spot");
 
 /// Declares the typed shaders: each source tagged with the uniform struct
 /// its passes are created with. A test checks every struct against its
@@ -303,6 +304,7 @@ typed_shaders! {
     MASK_GUIDE: params::develop::MaskGuideParams = MASK_GUIDE_FRAG;
     MASK_REFINE: params::develop::MaskRefineParams = MASK_REFINE_FRAG;
     STROKE_EDGES: params::develop::StrokeEdgesParams = STROKE_EDGES_FRAG;
+    SPOT: params::develop::SpotParams = SPOT_FRAG;
     GRADIENT_LINEAR: params::gradient::GradientLinearParams = GRADIENT_LINEAR_FRAG;
     GRADIENT_RADIAL: params::gradient::GradientRadialParams = GRADIENT_RADIAL_FRAG;
     SHAPE_FILL: params::shape::ShapeFillParams = SHAPE_FILL_FRAG;
@@ -516,6 +518,7 @@ pub struct ShaderPrograms {
     mask_guide: RefCell<Option<Rc<ShaderProgram<params::develop::MaskGuideParams>>>>,
     mask_refine: RefCell<Option<Rc<ShaderProgram<params::develop::MaskRefineParams>>>>,
     stroke_edges: RefCell<Option<Rc<ShaderProgram<params::develop::StrokeEdgesParams>>>>,
+    spot: RefCell<Option<Rc<ShaderProgram<params::develop::SpotParams>>>>,
     pub mask_luminance: ShaderProgram<()>,
     pub liquify_dab: ShaderProgram<params::filters::LiquifyDabParams>,
     // Text
@@ -702,6 +705,11 @@ impl ShaderPrograms {
         lazily(&self.stroke_edges, || compile(&self.linker, &STROKE_EDGES))
     }
 
+    /// `develop/spot.wgsl`, compiled the first time it is asked for.
+    pub fn spot(&self) -> Result<Rc<ShaderProgram<params::develop::SpotParams>>, String> {
+        lazily(&self.spot, || compile(&self.linker, &SPOT))
+    }
+
     pub fn compile_all(ctx: &crate::gpu::context::GpuContext) -> Result<Self, String> {
         let linker = &ctx.linker();
 
@@ -838,6 +846,7 @@ impl ShaderPrograms {
             mask_guide: RefCell::new(None),
             mask_refine: RefCell::new(None),
             stroke_edges: RefCell::new(None),
+            spot: RefCell::new(None),
             mask_luminance: compile(linker, &MASK_LUMINANCE)?,
             liquify_dab: compile(linker, &LIQUIFY_DAB)?,
             // Text
