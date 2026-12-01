@@ -135,6 +135,14 @@ test.describe('AVIF', () => {
     expect(r).toBeGreaterThan(0.95);
     expect(g).toBeLessThan(0.08);
     expect(b).toBeLessThan(0.08);
+
+    // Made in tiles, as for a photo larger than the GPU (each window drawn on the same wide canvas): the same picture.
+    await openInHarness(page, { name: 'phone-p3.avif', mimeType: 'image/avif', buffer: await readFile(AVIF) }, '?texture-limit=256');
+    const tiled = decodePng(await harnessExport(page, { format: 'png', pngDepth: 16, colorSpace: 'display-p3', metadata: 'none' }));
+    expect(await page.evaluate(() => (Reflect.get(window, '__photonamousTiles') as { finished?: boolean } | undefined)?.finished)).toBe(true);
+    expect([tiled.width, tiled.height]).toEqual([320, 480]);
+    const inTiles = mean(tiled, 240, 30, 40, 60).map((v) => v / 65535);
+    for (const [i, v] of inTiles.entries()) expect(Math.abs(v - ([r, g, b][i] ?? 0))).toBeLessThan(0.01);
   });
 });
 
