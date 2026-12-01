@@ -16,6 +16,8 @@ export interface PrintPreviewProps {
   /** Where the printer profiles are kept. */
   readonly shelf: PrintProfileShelf;
   readonly isDisabled?: boolean;
+  /** Why this device cannot preview a print (the 8-bit fallback): the toggle says so and does nothing. */
+  readonly unavailable?: string;
   /** Reads a profile's bytes with the engine (print-profile.ts `describePrintProfileBytes`); throws its refusal. */
   readonly describe: (bytes: Uint8Array) => PrintProfileSummary;
 }
@@ -34,7 +36,7 @@ const INTENTS: readonly { readonly id: PrintIntent; readonly label: string; read
  * for what it cannot make. A view of the screen only: never in an export,
  * never in the recipe.
  */
-export function PrintPreview({ shelf, isDisabled = false, describe }: PrintPreviewProps) {
+export function PrintPreview({ shelf, isDisabled = false, unavailable, describe }: PrintPreviewProps) {
   const choice = usePrintPreview();
   const [isOpen, setIsOpen] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
@@ -114,10 +116,11 @@ export function PrintPreview({ shelf, isDisabled = false, describe }: PrintPrevi
         size="sm"
         className={styles.toggle}
         label="Preview a print"
-        title={title}
+        title={unavailable ?? title}
         icon={<Printer size={16} aria-hidden />}
         pressed={isOn}
         disabled={isDisabled}
+        {...(unavailable !== undefined ? { unavailable } : {})}
         onClick={toggle}
         data-testid="tool-print-preview"
       />
@@ -130,7 +133,7 @@ export function PrintPreview({ shelf, isDisabled = false, describe }: PrintPrevi
           active={isOpen}
           aria-expanded={isOpen}
           aria-haspopup="dialog"
-          disabled={isDisabled}
+          disabled={isDisabled || unavailable !== undefined}
           onClick={() => setIsOpen((open) => !open)}
           data-testid="print-preview-options"
         />

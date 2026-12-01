@@ -1102,3 +1102,15 @@ less noise reads darker (a dark frame's encoded mean fell by a quarter
 under both the old and the new noise reduction). Check a filter's bias on
 the linear data, as `lopsy_core::denoise`'s tests do, not on the rendered
 picture.
+
+## Test ICC profiles are written by the tests, and kept as one fixture
+
+No real printer profile is in the repository. `engine/core/tests/support/synthetic_icc.rs`
+writes SYNTHETIC ones from the ICC layouts (an invented printer of a known
+gamut: half sRGB's chroma, a lifted black, a warm paper; and a matrix/TRC
+profile), and `engine/tests/render.rs` includes the same file by `#[path]`.
+The print preview's e2e fixture, `apps/photonamous/e2e/fixtures/synthetic-print.icc`,
+is that writer's output: `the_e2e_fixture_is_the_synthetic_printer` fails
+when they differ, and `LOPSY_ICC_FIXTURE_UPDATE=1` writes it again. For
+real profiles, point `LOPSY_ICC_SAMPLES` at a folder of them (ghostscript's
+`iccprofiles/` are a quick public set) and read the test's notes.

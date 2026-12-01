@@ -293,6 +293,22 @@ never passes them. `e2e/export-frame.spec.ts` and `export-tiles.spec.ts`
 compare each of these with the file; `e2e/export-output.spec.ts` walks
 the dialog's controls.
 
+**Preview a print.** A screen-only view, not part of the recipe
+(`src/edit/print-preview.ts`, the store and `usePrintPreviewOnEngine`;
+the top bar's `edit/PrintPreview`). The engine reads ICC profiles
+(`describePrintProfile`) and bakes the chosen one into a table
+(`setPrintPreview`, `engine/CLAUDE.md`); `develop-engine.ts`
+`setPrintProfile` sends it and `setPrintView` shows it through
+`ScreenViews`, so every export and preview holds it off as it holds the
+clipping warning. The profiles reach the Edit view as a
+`PrintProfileShelf`: the library's (photos-core
+`library/print-profiles.ts`: the files under `Library data/print
+profiles/`, the records as synced settings `printProfile.<id>`, through
+the backend's `addPrintProfile`, `readPrintProfile` and
+`removePrintProfile`), or the harness's in memory. Without a shelf (the
+Grade screen) the control is not shown. `e2e/edit-print-preview.spec.ts`
+adds the SYNTHETIC fixture (`e2e/print-profiles.ts`) and compares exports.
+
 **Export encoders.** The 16-bit TIFF and PNG, the PQ PNG and the gain map
 are encoded in a worker (`src/engine/encode/`: `encode-worker.ts`, a
 module worker with its own instance of the engine's module, compiled once
