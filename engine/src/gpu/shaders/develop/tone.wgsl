@@ -61,6 +61,10 @@ struct Params {
     u_lookShape: vec4<f32>,
     u_lookConsts: vec4<f32>,
     u_lookTable: array<vec4<f32>, 9>,
+    // How strongly the profile's part applies, 0..2 (lopsy_core::
+    // camera_calibration, "Amount"): the colour before it plus this times
+    // what it changes. 1 skips the blend.
+    u_profileAmount: f32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
@@ -214,6 +218,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         rgb = sceneTone(rgb, wholePoint(position.xy, params.u_region), texel);
     }
 
+    let neutral = rgb;
     let sat = params.u_saturation;
     if (abs(sat - 1.0) >= 1e-4) {
         let l = dot(rgb, params.u_luma);
@@ -241,6 +246,11 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         } else {
             rgb = rgb * (toneCurve(lum, size, width) / lum);
         }
+    }
+
+    let amount = params.u_profileAmount;
+    if (abs(amount - 1.0) >= 1e-6) {
+        rgb = neutral + amount * (rgb - neutral);
     }
 
     return vec4<f32>(rgb, c.a);

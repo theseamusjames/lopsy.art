@@ -30,6 +30,19 @@ pub fn set_raw_develop_with_reference(
     settings: RawDevelopSettings,
     reference: lopsy_core::mask::ReferenceSettings,
 ) -> Result<(), String> {
+    set_raw_develop_with_controls(engine, settings, reference, lopsy_core::camera_calibration::ProfileControls::default())
+}
+
+/// `set_raw_develop_with_reference`, with the profile's Amount and the
+/// camera calibration (`lopsy_core::camera_calibration`), which act with
+/// the working space only.
+pub fn set_raw_develop_with_controls(
+    engine: &mut EngineInner,
+    settings: RawDevelopSettings,
+    reference: lopsy_core::mask::ReferenceSettings,
+    controls: lopsy_core::camera_calibration::ProfileControls,
+) -> Result<(), String> {
+    controls.check()?;
     let finite = reference.reference_cam_to_rgb.iter().flatten().chain(&reference.reference_exposure_ev).all(|v| v.is_finite());
     if !finite {
         return Err("Raw develop reference settings must be finite numbers".to_string());
@@ -88,7 +101,7 @@ pub fn set_raw_develop_with_reference(
         engine.texture_pool.release(t);
     }
 
-    engine.raw_develop = Some(RawDevelopState { settings, curve_texture, curve_size, reference });
+    engine.raw_develop = Some(RawDevelopState { settings, curve_texture, curve_size, reference, controls });
     engine.needs_recomposite = true;
     Ok(())
 }
@@ -887,7 +900,10 @@ pub fn set_raw_develop_json(engine: &mut EngineInner, json: &str) -> Result<(), 
     // `referenceCamToRgb` and `referenceExposureEv`, optional, beside the settings.
     let reference: lopsy_core::mask::ReferenceSettings =
         serde_json::from_str(json).map_err(|e| format!("Raw develop reference settings: {e}"))?;
-    set_raw_develop_with_reference(engine, settings, reference)
+    // `profileAmount` and `calibration`, optional, beside them too.
+    let controls: lopsy_core::camera_calibration::ProfileControls =
+        serde_json::from_str(json).map_err(|e| format!("Raw develop profile controls: {e}"))?;
+    set_raw_develop_with_controls(engine, settings, reference, controls)
 }
 
 /// The last live frame's rendered image, the working space's linear

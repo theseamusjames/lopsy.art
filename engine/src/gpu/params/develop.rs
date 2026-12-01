@@ -27,6 +27,8 @@ uniforms! {
         pub look_shape: [f32; 4],
         pub look_consts: [f32; 4],
         pub look_table: Vec4Array<9>,
+        pub shadow_tint: [f32; 4],
+        pub shadow_consts: [f32; 4],
     }
 }
 
@@ -342,6 +344,7 @@ uniforms! {
         pub look_shape: [f32; 4],
         pub look_consts: [f32; 4],
         pub look_table: Vec4Array<9>,
+        pub profile_amount: f32,
     }
 }
 
