@@ -1,8 +1,12 @@
 /**
  * A minimal LibrarySession for import tests: it keeps assets and versions
  * in memory and implements what the importer uses (getView, addAsset,
- * setPreview, setKeyword, setAlbumMember). Everything else throws.
+ * setPreview, setKeyword, setAlbumMember, listCameraProfiles). Camera
+ * profiles are the library's own code on the adapter; adding one needs
+ * a `dataId`. Everything else throws.
  */
+
+import * as cameraProfiles from '../../library/camera-profiles';
 
 import { DEFAULT_RECIPE } from '../../library/recipe';
 import type {
@@ -51,7 +55,7 @@ export class FakeLibrarySession implements LibrarySession {
 
   constructor(
     adapter: StorageAdapter,
-    folders: { rootId: FileId; originalsId: FileId; previewsId: FileId; exportsId?: FileId },
+    folders: { rootId: FileId; originalsId: FileId; previewsId: FileId; exportsId?: FileId; dataId?: FileId },
   ) {
     this.adapter = adapter;
     this.layout = {
@@ -60,7 +64,7 @@ export class FakeLibrarySession implements LibrarySession {
       originalsId: folders.originalsId,
       documentsId: 'unused-documents',
       exportsId: folders.exportsId ?? 'unused-exports',
-      dataId: 'unused-data',
+      dataId: folders.dataId ?? 'unused-data',
       journalId: 'unused-journal',
       snapshotsId: 'unused-snapshots',
       previewsId: folders.previewsId,
@@ -241,19 +245,19 @@ export class FakeLibrarySession implements LibrarySession {
   }
   async close(): Promise<void> {}
 
-  listCameraProfiles(): never {
-    return unused('listCameraProfiles');
+  listCameraProfiles(): Promise<readonly cameraProfiles.CameraProfileRef[]> {
+    return cameraProfiles.listCameraProfiles(this.adapter, this.libraryId);
   }
 
-  addCameraProfile(): never {
-    return unused('addCameraProfile');
+  addCameraProfile(bytes: Uint8Array, info: { readonly name: string; readonly cameraModel: string }): Promise<cameraProfiles.CameraProfileRef> {
+    return cameraProfiles.addCameraProfile(this.adapter, this.layout, bytes, info);
   }
 
-  readCameraProfile(): never {
-    return unused('readCameraProfile');
+  readCameraProfile(ref: cameraProfiles.CameraProfileRef): Promise<Uint8Array> {
+    return cameraProfiles.readCameraProfile(this.adapter, ref);
   }
 
-  removeCameraProfile(): never {
-    return unused('removeCameraProfile');
+  removeCameraProfile(ref: cameraProfiles.CameraProfileRef): Promise<void> {
+    return cameraProfiles.removeCameraProfile(this.adapter, ref);
   }
 }

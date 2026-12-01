@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { ArrowLeft, Bandage, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2, X } from 'lucide-react';
 import { DEFAULT_RECIPE, recipeHash, type CurveChannel, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, HistoryStep, Json, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
@@ -184,6 +184,11 @@ export interface EditViewProps {
   readonly onSavePreset?: (name: string, recipe: Recipe, groups: readonly RecipeGroupId[]) => void;
   /** Where camera profiles the user adds are kept (the library's); absent, Add profile… is not offered. */
   readonly cameraProfileStore?: CameraProfileStore;
+  /**
+   * What Add profile… and Remove profile… show while they wait for the
+   * library's storage: on Drive with sign-in needed, the Reconnect prompt.
+   */
+  readonly profileSignIn?: ReactNode;
   readonly onDeletePreset?: (presetId: PresetId) => void;
   /**
    * Copy edits (⌘⇧C): the Edit view asks which groups (CopyEditsDialog)
@@ -293,6 +298,7 @@ export function EditView({
   onSavePreset,
   onDeletePreset,
   cameraProfileStore,
+  profileSignIn = null,
   onDone,
   closeLabel = 'Back',
   isUnderAppHeader = false,
@@ -1710,6 +1716,7 @@ export function EditView({
             added={photoInfo.addedProfiles}
             onAddProfile={photoInfo.takesAddedProfiles && cameraProfileStore ? (file) => void handleAddProfile(file) : null}
             isAdding={isAddingProfile}
+            waiting={profileSignIn}
             onRemoveProfile={cameraProfileStore ? setRemovingProfile : null}
           />
         )}
@@ -2371,6 +2378,7 @@ export function EditView({
           where={cameraProfileStore.trashName}
           onRemove={() => handleRemoveProfile(removingProfile)}
           onClose={() => setRemovingProfile(null)}
+          waiting={profileSignIn}
         />
       )}
       {isCopyDialogOpen && onCopyEdits && (

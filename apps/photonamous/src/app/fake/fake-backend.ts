@@ -6,6 +6,7 @@
 
 import { addPrintProfile, readPrintProfile, removePrintProfile, type NewPrintProfile, type PrintProfile } from '@lopsy/photos-core/library/print-profiles';
 import type { Asset, AssetId, LibrarySession, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
+import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import type { KeepOriginals, OriginalsDownload } from '@lopsy/photos-core/cache/keep-originals';
 import type { PreviewRefresher } from '../preview-refresh';
 import type { ExportPreview } from '../../engine/export-renderer';
@@ -376,6 +377,23 @@ export class FakeBackend implements PhotosBackend {
 
   removePrintProfile(session: LibrarySession, profile: PrintProfile): Promise<void> {
     return removePrintProfile(session, profile);
+  }
+
+  // Camera profiles: the fake session keeps them in memory, and this library never waits for sign-in.
+  listCameraProfiles(session: LibrarySession): Promise<readonly CameraProfileRef[]> {
+    return session.listCameraProfiles();
+  }
+
+  readCameraProfile(session: LibrarySession, ref: CameraProfileRef): Promise<Uint8Array> {
+    return session.readCameraProfile(ref);
+  }
+
+  addCameraProfile(session: LibrarySession, bytes: Uint8Array, info: { readonly name: string; readonly cameraModel: string }): Promise<CameraProfileRef> {
+    return session.addCameraProfile(bytes, info);
+  }
+
+  removeCameraProfile(session: LibrarySession, ref: CameraProfileRef): Promise<void> {
+    return session.removeCameraProfile(ref);
   }
 
   async trashAssets(session: LibrarySession, assetIds: readonly AssetId[]): Promise<void> {

@@ -807,7 +807,11 @@ the newer version made.
   camera's. A photo whose file does not record its white balance, the
   8-bit fallback, and a photo whose recipe names a profile that is gone
   or for another camera develop with the camera's own look. XMP sidecars
-  write it as `crs:CameraProfile` with its name. While it is chosen,
+  write it as `crs:CameraProfile` with its name. On Google Drive with sign-in
+  needed, adding, listing, reading and removing profiles wait for
+  Reconnect instead of failing: **Add profile…** (and the Remove
+  dialog) show the Reconnect prompt while they wait, and go on by
+  themselves once it is done. While it is chosen,
   Temperature reads in Kelvin by the profile's own calibration (the
   colour temperature of each white, as a DNG's reads; a typed Kelvin goes
   back through it), on a Canon or Nikon body without Kelvin of its own
