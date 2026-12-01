@@ -30,7 +30,10 @@ pub fn apron(engine: &EngineInner) -> u32 {
     let ws = engine.working_space.is_some();
     let reduces = engine.detail.filter(DetailSettings::reduces_noise);
     let sharpens = engine.detail.filter(DetailSettings::sharpens);
-    let mut total = reduces.map_or(0, |d| detail::noise_reduction_reach(&d));
+    // The composed masks, built first, on stage 1: what they read round a
+    // pixel (a smoothed range, a stroke that follows edges).
+    let mut total = crate::develop::masks::reach(engine);
+    total += reduces.map_or(0, |d| detail::noise_reduction_reach(&d));
     total += local_contrast_apron(engine.local_contrast, ws);
     let count = engine.areas.as_ref().map_or(0, |v| v.len() / lopsy_core::areas::STRIDE).min(engine.area_layers.len());
     for layer in engine.area_layers[..count].iter().flatten() {

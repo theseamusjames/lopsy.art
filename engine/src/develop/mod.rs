@@ -24,7 +24,7 @@
 //! |---|---|---|---|---|---|
 //! | 1L | Lens: the photo's layer resampled before the layers are composited — the file's or the manual distortion, each colour plane at its own place (fringes), fall-off and the file's lens shading (gain map) as a gain, the file's model a DNG's polynomials or a RAF's radial curves; perspective (keystone) and Straighten join the same resample. Not a compositor stage: a layer operation, as straighten is | camera RGB (RAW) or the photo's encoding | `document::layer_transform_gpu` (`TransformParams::Lens`) | `develop/lens.wgsl` | `lens::lens_reference` |
 //! | 1 | Layers composited | camera RGB (RAW) or the photo's encoding | `document::compositor` | `blend.wgsl` | — |
-//! | 1m | Composed masks built, only while an area is composed (kind 2): each one's brushes rastered into an atlas (kept while runs raster, deleted after the first that does not), then its components combined into its channel of a mask texture, ranges measured on this stage's composite through the reference decode (a RAW photo's as-shot matrix and baseline exposure, or the input decode). Kept until its mask, the document's size or region changes; one with a range also until anything stage 1 or the reference decode is made of changes (the layers, their pixels and masks, the background), and is built on every run while a stroke, float, preview, mask edit, adjusted group or layer effect is in use | reads stage 1 | [`masks`], [`strokes`] | `develop/stroke_segments.wgsl`, `develop/solid.wgsl`, then `develop/area_mask_build.wgsl` | `mask::Mask::value`, `mask::strokes::fold` |
+//! | 1m | Composed masks built, only while an area is composed (kind 2): the guide first when a mask reads round its pixels (OkLab of the reference, 3 × 3 texels a pixel, once a run), then each one's brushes rastered into an atlas (kept while runs raster, deleted after the first that does not; a stroke that follows edges keeps to what is like the reference under the brush's centre, on the guide), each smoothed range's first pass (a joint bilateral across the row on the guide) into its slot, then its components combined into its channel of a mask texture, ranges measured on this stage's composite through the reference decode (a RAW photo's as-shot matrix and baseline exposure, or the input decode), a smoothed one's second pass down the column. Kept until its mask, the document's size or region changes; one with a range or a stroke that follows edges also until anything stage 1 or the reference decode is made of changes (the layers, their pixels and masks, the background), and is built on every run while a stroke, float, preview, mask edit, adjusted group or layer effect is in use | reads stage 1 | [`masks`], [`strokes`] | `develop/mask_guide.wgsl`, `develop/stroke_segments.wgsl` or `develop/stroke_edges.wgsl`, `develop/solid.wgsl`, `develop/mask_refine.wgsl`, then `develop/area_mask_build.wgsl` | `mask::Mask::render` (`Mask::value` per pixel), `mask::strokes::fold_following`, `mask::smooth_range` |
 //! | 2 | RAW develop (a RAF or a DNG). Working space off: white balance, camera matrix, exposure, saturation, highlight desaturation, base curve, sRGB. On: white balance, camera matrix to Rec. 2020, exposure, nothing else. A DNG's matrix comes from its own calibration and is recomputed on the CPU for each white balance (`dng::camera_color`) | camera RGB → scene | this module | `develop/raw_develop.wgsl` | `raf::develop::develop_reference`, `raf::develop::scene_reference` |
 //! | 2i | Input step, a photo that is not RAW: decode sRGB or Display P3 to linear Rec. 2020, no curve (rendered equals scene) | encoded → scene | `compositor::enter_working_space` | `develop/working_space.wgsl` | `working_space::input_reference` |
 //! | 2n | Noise reduction on scene data. **Working space on only**: stage 3's algorithm inside a D and D′ of its own, a RAW photo's thresholds divided by `detail::NR_SCENE_THRESHOLD_SCALE` (data before the base curve), nothing clamped | scene, display-encoded | [`detail::apply_noise_reduction_scene`] | `develop/noise_reduce.wgsl` | `detail::noise_reduce_run_reference` |
@@ -211,8 +211,10 @@
 //! 2, 2i, 2t's profile, 5, 6, 6L's colour, D, D′, 10g and 11's mapping are per
 //! pixel and unchanged (5's vignette, Lopsy's, which Photonamous never
 //! sets, stays the tile's own; so do layer effects); every area mask (2t, 6L, 7, 7b's mix), each
-//! composed mask's build (1m: its strokes, gradients and ranges, which are
-//! per pixel) and 9's
+//! composed mask's build (1m: its strokes, gradients and ranges, per pixel
+//! but for a smoothed range and a stroke that follows edges, which read the
+//! reference round the pixel and add their reach to the apron,
+//! `masks::reach`) and 9's
 //! vignette and grain evaluate at the pixel's place in the whole, the
 //! vignette in a frame of the whole's size; 11's dither hashes the whole's
 //! pixel (`include/region.wgsl`, `wholePoint`). Blurs (2n, 2h, 3, 4, 7b,
@@ -258,8 +260,8 @@
 //! develop, colour mixer, areas, blur, noise reduction, sharpening, local
 //! contrast, its linear version and its statistics, haze, finish, clipping
 //! and gamut warnings, working space, tone, look, output, lens, the frame, the
-//! export's photo, the composed masks' build, stroke raster and solid
-//! fill) is compiled the first time a stage
+//! export's photo, the composed masks' guide, build, smoothing, stroke
+//! rasters and solid fill) is compiled the first time a stage
 //! asks for it through `ShaderPrograms::<name>()`, never in `compile_all`,
 //! so a Lopsy session never links them and a driver that rejects one cannot
 //! stop the engine from starting.
@@ -428,9 +430,10 @@
 //! working space, holds them to ±100, `areas::LEGACY_LIMIT`). An area of
 //! kind 2 is composed: `setImageAreaMask(engine, index, components,
 //! strokes)` sets what it is made of (12 floats a component, at most 8, of
-//! which 3 brushes of 300 strokes; strokes as `[n, feather, flow, erase]`
-//! then n × `[x, y, radius]`, at most 400 points; whole-document pixels;
-//! `lopsy_core::mask` has the layout), `clearImageAreaMask(engine, index)`
+//! which 3 brushes of 300 strokes; strokes as `[n, feather, flow, flags]`
+//! (1 erases, 2 follows edges) then n × `[x, y, radius]`, at most 400
+//! points; whole-document pixels; a range's floats 8 and 9 its smoothing,
+//! σ in pixels and ρ in OkLab; `lopsy_core::mask` has the layout), `clearImageAreaMask(engine, index)`
 //! takes it off (the area is then 0), and `clearImageAreas` clears them all.
 //! `setRawDevelop`'s JSON may carry `referenceCamToRgb` and
 //! `referenceExposureEv`, the as-shot matrix and baseline exposure the ranges
