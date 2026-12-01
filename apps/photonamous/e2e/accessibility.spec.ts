@@ -270,6 +270,17 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
   await edit.getByRole('button', { name: 'Hide Tone', exact: true }).click();
 
+  // The on-photo tools: Color by hue's with its choice of control in the bar over the photo, and Curves'.
+  await step(page, 'edit view, Color by hue adjusted on the photo', async () => {
+    await edit.getByRole('button', { name: 'Adjust Color by hue on the photo', exact: true }).click();
+    await expect(page.getByRole('radiogroup', { name: 'Color by hue adjusts' })).toBeVisible();
+  });
+  await step(page, 'edit view, Curves adjusted on the photo', async () => {
+    await edit.getByRole('button', { name: 'Adjust Curves on the photo', exact: true }).click();
+    await expect(page.getByTestId('targeted-adjust-hint')).toContainText('tone');
+  });
+  await page.keyboard.press('Escape');
+
   await step(page, 'edit view, crop tool', async () => {
     await page.keyboard.press('r');
   });

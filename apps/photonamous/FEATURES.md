@@ -805,9 +805,50 @@ the newer version made.
   of saturation or hue keeps a colour's brightness.
 - **Curves**: a luminance curve and red, green and blue curves, edited by
   dragging points. They apply to the rendered picture, as they look on
-  screen.
+  screen. Its heading has an **on-photo tool** (the crosshair, see
+  *Adjusting on the photo* below) for the luminance curve.
 - **Color by hue**: Hue, Saturation and Luminance for eight bands (red,
-  orange, yellow, green, aqua, blue, purple, magenta).
+  orange, yellow, green, aqua, blue, purple, magenta). Its heading has an
+  **on-photo tool** (the crosshair) that moves the bands of a colour
+  dragged on the photo.
+- **Adjusting on the photo.** The crosshair in the heading of Color by
+  hue or Curves turns that section's tool on (pressed, blue; it opens the
+  section, and Curves shows its Luminance tab). Then a press on a part of
+  the photo and a drag up or down changes what is there, live, and
+  letting go is one history step; the tool stays on for the next drag
+  until the crosshair is pressed again or Escape. Escape during a drag
+  puts the photo back and makes no step. Shift while dragging moves a
+  fifth as far. A bar at the top of the photo says what to do, and what
+  the drag under way changes. The colour pressed is read from the engine
+  (the mean of 5 × 5 pixels as the screen shows them), once, at the
+  press.
+  - *Color by hue*: the colour's hue is placed between the two band
+    centres it lies between; the nearer band follows the drag (half a
+    unit a pixel), the other by its weight over the nearer's, as the
+    bands themselves blend. Which control it moves (Hue, Saturation or
+    Luminance) is the section's open tab, and the bar over the photo has
+    the same choice as radio buttons. A colour already turned by a
+    band's Hue is traced back to the hue the bands saw, so a press on it
+    moves the band that turned it. A press on a near-grey changes
+    nothing, and the bar says why. "Color by hue: orange saturation +12".
+  - *Curves*: the tone pressed (the colour's luminance, as a level) is
+    traced back through the luminance curve as it is, and a point there
+    is added to the curve, or the point already within two hundredths of
+    it moved, up or down (half a level a pixel). A curve that already
+    has 16 points takes no new one: the bar says so. "Curves: point at
+    72".
+  - The colour is traced back through the stage adjusted only: not
+    through what else the screen shows over it (colour grading and the
+    curves after Color by hue, the finish, a mask's own Color by hue or
+    curves). Both paths (the working space and the 8-bit fallback) work
+    the same way.
+  - A tool hands the photo to and from Crop, Level, Guides, the
+    white-balance picker and the masks as they do to each other: one that
+    opens ends it, and opening it ends theirs; the Mask panel, Before,
+    another photo or hiding the section ends it; it cannot be turned on
+    while Crop is open. It is for the pointer: the section's sliders, and
+    the curve's points and Add point, do the same by keyboard, which the
+    bar and the button's description say.
 - **Color Grading**: a tab each for shadows, midtones, highlights and
   global, then Blending and Balance. A tab has a **colour field**, a
   square as wide as the panel with hue running left to right and
@@ -1574,8 +1615,8 @@ tuned for a finger. A wider window is as it was.
     leave the sliders under it in view; enlarged it is a square as ever.
   - Escape closes a drawer. A tap on the photo closes the sections' and
     the filmstrip's drawers; Edit and Mask stay open through it, since a
-    mask is dragged on the photo, and Level, Guides and the white-balance picker
-    are used there. The filmstrip stays open from one photo to the next.
+    mask is dragged on the photo, and Level, Guides, the white-balance picker
+    and the on-photo tools of Color by hue and Curves are used there. The filmstrip stays open from one photo to the next.
   - A photo stays on its working image, and does not load its full
     resolution by itself: zooming to 50 % or closer, or a crop that
     will be shown so, loads it.
