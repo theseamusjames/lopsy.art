@@ -16,6 +16,7 @@ import {
   heifExifItem,
   heifProperty,
   isoBox,
+  isoFullBox,
 } from './test-support/builders';
 import { CAMERA_AVIF, JXL, P3_10BIT_AVIF } from './test-support/modern-fixtures';
 import type { EmbeddedPreview, PreviewRenderer } from './types';
@@ -213,6 +214,15 @@ describe('a HEIF file', () => {
       expect(() => readMetadata(whole.subarray(0, cut))).not.toThrow();
       expect(() => inspectImage(whole.subarray(0, cut))).not.toThrow();
     }
+    // An EXIF item of 60,000 extents, each the whole file (length 0), is not copied 60,000 times.
+    const ascii = (t: string) => [...t].map((c) => c.charCodeAt(0));
+    const count = 60_000;
+    const extents = new Uint8Array(count * 8);
+    const iloc = isoFullBox('iloc', 0, 0, [0x44, 0x00], [0, 1], [0, 2], [0, 0], [count >> 8, count & 0xff], extents);
+    const infes = [isoFullBox('infe', 2, 0, [0, 1], [0, 0], ascii('hvc1'), [0]), isoFullBox('infe', 2, 0, [0, 2], [0, 0], ascii('Exif'), [0])];
+    const meta = isoFullBox('meta', 0, 0, isoFullBox('pitm', 0, 0, [0, 1]), iloc, isoFullBox('iinf', 0, 0, [0, 2], ...infes));
+    const greedy = new Uint8Array([...isoBox('ftyp', ascii('heic'), [0, 0, 0, 0]), ...meta]);
+    expect(readHeif(greedy)).toMatchObject({ primaryType: 'hvc1', exif: null });
     const metaless = isoBox('ftyp', [...'heic'].map((c) => c.charCodeAt(0)), [0, 0, 0, 0], [...'mif1heic'].map((c) => c.charCodeAt(0)));
     expect(readMetadata(metaless)).toMatchObject({ format: 'heic', width: null, height: null, orientation: 1, camera: null });
   });

@@ -307,11 +307,15 @@ function itemData(b: Uint8Array, meta: Meta, id: number): Uint8Array | null {
     return null;
   }
   const parts: Uint8Array[] = [];
+  let total = 0;
   for (const { offset, length } of location.extents) {
     const start = base + offset;
     // A length of 0 means "to the end of the file" (or of the idat).
     const stop = length === 0 ? end : start + length;
     if (start < base || stop > end || stop <= start) return null;
+    // Extents that add up to more than the file holds overlap: a hostile file, never copied.
+    total += stop - start;
+    if (total > end - base) return null;
     parts.push(b.subarray(start, stop));
   }
   if (parts.length === 1) return parts[0] ?? null;
