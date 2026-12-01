@@ -59,6 +59,8 @@ engine/
                       # on the photo before any edit, smoothed on request; strokes.rs: brush coverage,
                       # of use to any tool, and strokes that follow edges
       detail.rs       # Noise reduction, sharpening, and local contrast and haze on encoded values
+      defringe.rs     # Defringe: purple and green (axial) fringes beside strong edges, found by OkLCh hue,
+                      # held back where the hue fills the neighbourhood, moved toward the non-fringe colour
       denoise.rs      # The working space's noise reduction: an edge-avoiding à-trous filter on luminance
                       # and chroma, scaled by the photo's noise (noise_profile) through its camera matrix
       noise_profile.rs # A RAW file's sensor noise measured from its own samples (variance a·x + b per
@@ -173,6 +175,9 @@ gpu/shaders/
     denoise_guide.wgsl, denoise_first_level.wgsl, denoise_level.wgsl, denoise_finish.wgsl
                           # Noise reduction with the working space (2n): the guide, the à-trous levels
                           # (both through include/denoise_level.wgsl) and the finish
+    defringe_guide.wgsl, defringe_window.wgsl, defringe_apply.wgsl
+                          # Defringe (2f): the guide, the windows (contrast and each band's share; across, then
+                          # down) and the correction, through include/defringe.wgsl
     luminance_stats.wgsl  # What the linear local contrast and haze blur: log-luminance moments, the veil
     local_contrast_log.wgsl # Large and small details on rendered linear data (working space on)
     haze.wgsl             # Haze on scene data, before the tone pass (working space on)
@@ -193,7 +198,7 @@ gpu/shaders/
 the photo's layer before it is composited, RAW develop, noise
 reduction, local contrast and haze, image adjustments, colour mixer, areas
 and each area's layer, sharpening, finish, then the screen-only views; with
-the working space, noise reduction and haze on scene data, the tone pass,
+the working space, noise reduction, defringe and haze on scene data, the tone pass,
 local contrast, the look pass, the areas' layers, sharpening, finish,
 output), where each pass lives, the
 JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
@@ -209,7 +214,8 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   (`lopsy_core::scene_tone`, `lopsy_core::look`, set with `setDevelop…`);
   Lopsy's image adjustments, the old colour by hue and the old areas pass
   do not run at all then. Noise reduction (`lopsy_core::denoise`, on the
-  linear data as it is, scaled by the photo's own noise) and haze run on
+  linear data as it is, scaled by the photo's own noise), defringe
+  (`lopsy_core::defringe`, `setDevelopDefringe`) and haze run on
   scene data before the tone pass (`compositor::scene_stages`), and large
   and small details on rendered data after it (`lopsy_core::linear_detail`;
   `setImageDetail` and `setImageLocalContrast` drive them). The stages that
@@ -220,7 +226,7 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   (histogram, pixel readout) read the output rendered for sRGB, never the
   screen's space.
 - Every stage has a CPU reference in `lopsy-core` (`raf::develop`,
-  `detail`, `denoise`, `linear_detail`, `color_mixer`, `areas`, `mask`, `spots`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
+  `detail`, `denoise`, `defringe`, `linear_detail`, `color_mixer`, `areas`, `mask`, `spots`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
   `output`). Change a shader and its
   reference together; the tests compare them.
 - **Camera colour.** The RAW step takes a white-balance gain (`wbRatio`)

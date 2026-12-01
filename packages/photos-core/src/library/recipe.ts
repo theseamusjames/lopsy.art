@@ -421,6 +421,21 @@ export interface Recipe {
    * fringes are manual, −100..100, and work on any photo.
    */
   readonly lens: { readonly profile: boolean; readonly distortion: number; readonly vignetting: number; readonly fringes: number };
+  /**
+   * Defringe: purple and green fringes (axial chromatic aberration) taken
+   * out near strong edges, anywhere in the frame. Each colour has an
+   * amount (0..100, 0 is off) and a range of hues, its centre and width in
+   * OkLCh degrees (purple's centre 240..360, green's 90..210, widths
+   * 10..120). The engine's stage 2f (`lopsy_core::defringe`).
+   */
+  readonly defringe: {
+    readonly purple: number;
+    readonly purpleHue: number;
+    readonly purpleWidth: number;
+    readonly green: number;
+    readonly greenHue: number;
+    readonly greenWidth: number;
+  };
   /** One curve per channel; the identity is [{0,0},{1,1}]. */
   readonly curves: Readonly<Record<CurveChannel, readonly CurvePoint[]>>;
   /**
@@ -565,6 +580,13 @@ export const RECIPE_RANGES: Readonly<Record<string, RecipeRange>> = {
   'lens.distortion': { min: -100, max: 100, step: 1 },
   'lens.vignetting': { min: -100, max: 100, step: 1 },
   'lens.fringes': { min: -100, max: 100, step: 1 },
+  // OkLCh degrees: purple and blue fringes, green and cyan ones (the engine holds them to these).
+  'defringe.purple': { min: 0, max: 100, step: 1 },
+  'defringe.purpleHue': { min: 240, max: 360, step: 1 },
+  'defringe.purpleWidth': { min: 10, max: 120, step: 1 },
+  'defringe.green': { min: 0, max: 100, step: 1 },
+  'defringe.greenHue': { min: 90, max: 210, step: 1 },
+  'defringe.greenWidth': { min: 10, max: 120, step: 1 },
   // Areas: keyed with `*` for the area ID; `rangeForPath` maps a real path here.
   // A share of the mask.
   'areas.*.amount': { min: 0, max: 100, step: 1 },
@@ -700,6 +722,18 @@ export function areaEffectPath(areaId: string, path: string): string {
 export const DEFAULT_VIGNETTE_SIZE = 6000 / 95;
 export const DEFAULT_VIGNETTE_FEATHER = 6500 / 95;
 
+/**
+ * Defringe's hue ranges by default, OkLCh degrees of scene-linear colour:
+ * where the chroma beside strong edges on real photos has more than the
+ * rest of the photo (violet, 270..330), and green fringes kept clear of
+ * foliage's yellow-greens (below 135) and of blue skies (below 265).
+ * `engine/core/tests/defringe_raf.rs` measures them.
+ */
+export const DEFRINGE_PURPLE_HUE = 300;
+export const DEFRINGE_PURPLE_WIDTH = 60;
+export const DEFRINGE_GREEN_HUE = 155;
+export const DEFRINGE_GREEN_WIDTH = 40;
+
 export const DEFAULT_RECIPE: Recipe = {
   pipeline: PIPELINE_VERSION,
   profile: { id: 'standard', amount: 100 },
@@ -722,6 +756,8 @@ export const DEFAULT_RECIPE: Recipe = {
   noise: { luminance: null, color: null, detail: 50 },
   // The file's own corrections are used when it carries them.
   lens: { profile: true, distortion: 0, vignetting: 0, fringes: 0 },
+  // Off; the hue ranges are where fringes measured on real photos fall (lopsy_core::defringe).
+  defringe: { purple: 0, purpleHue: DEFRINGE_PURPLE_HUE, purpleWidth: DEFRINGE_PURPLE_WIDTH, green: 0, greenHue: DEFRINGE_GREEN_HUE, greenWidth: DEFRINGE_GREEN_WIDTH },
   curves: { luminance: IDENTITY_CURVE, red: IDENTITY_CURVE, green: IDENTITY_CURVE, blue: IDENTITY_CURVE },
   colorCurves: {
     hueByHue: NEUTRAL_COLOR_CURVE,
@@ -803,6 +839,7 @@ export function recipeToPaths(recipe: Recipe): Readonly<Record<string, RecipeLea
   out['lens.distortion'] = recipe.lens.distortion;
   out['lens.vignetting'] = recipe.lens.vignetting;
   out['lens.fringes'] = recipe.lens.fringes;
+  for (const [key, value] of Object.entries(recipe.defringe)) out[`defringe.${key}`] = value;
   for (const channel of CURVE_CHANNELS) out[`curves.${channel}`] = recipe.curves[channel];
   for (const curve of COLOR_CURVES) out[`colorCurves.${curve}`] = recipe.colorCurves[curve];
   for (const band of HUE_BANDS) {
@@ -2127,6 +2164,14 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
       vignetting: num('lens.vignetting', d.lens.vignetting),
       fringes: num('lens.fringes', d.lens.fringes),
     },
+    defringe: {
+      purple: num('defringe.purple', d.defringe.purple),
+      purpleHue: num('defringe.purpleHue', d.defringe.purpleHue),
+      purpleWidth: num('defringe.purpleWidth', d.defringe.purpleWidth),
+      green: num('defringe.green', d.defringe.green),
+      greenHue: num('defringe.greenHue', d.defringe.greenHue),
+      greenWidth: num('defringe.greenWidth', d.defringe.greenWidth),
+    },
     curves: {
       luminance: curveFrom(paths['curves.luminance']),
       red: curveFrom(paths['curves.red']),
@@ -2163,7 +2208,7 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
   };
 }
 
-const LATER_GROUPS = ['calibration.', 'curves.', 'colorCurves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'lens.', 'bwMix.', 'spots.'];
+const LATER_GROUPS = ['calibration.', 'curves.', 'colorCurves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'lens.', 'bwMix.', 'spots.', 'defringe.'];
 const LATER_PATHS: ReadonlySet<string> = new Set([
   'profile.amount',
   'framing.angle',
@@ -2264,7 +2309,7 @@ export const RECIPE_GROUPS: readonly RecipeGroup[] = [
   { id: 'colorGrading', label: 'Color grading', prefixes: ['colorGrading.'] },
   { id: 'localContrast', label: 'Local contrast', prefixes: ['localContrast.'] },
   { id: 'detail', label: 'Detail', prefixes: ['sharpness.', 'noise.'] },
-  { id: 'lens', label: 'Lens', prefixes: ['lens.'] },
+  { id: 'lens', label: 'Lens', prefixes: ['lens.', 'defringe.'] },
   { id: 'framing', label: 'Framing', prefixes: ['framing.'] },
   { id: 'finish', label: 'Finish', prefixes: ['finish.'] },
   // The UI calls areas masks; the id stays, as saved presets name it.

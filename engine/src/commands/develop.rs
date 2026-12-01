@@ -498,6 +498,25 @@ pub fn clear_image_local_contrast(engine: &mut EngineInner) {
     engine.needs_recomposite = true;
 }
 
+/// Defringe: `[purple amount 0..100, purple hue, purple width, green
+/// amount 0..100, green hue, green width, pixelScale]`, hues and widths in
+/// OkLCh degrees, held to `lopsy_core::defringe`'s ranges. With the working
+/// space only: purple and green fringes taken out near strong edges on
+/// scene data (stage 2f). Both amounts 0 runs nothing.
+pub fn set_develop_defringe(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
+    let s = lopsy_core::defringe::DefringeSettings::from_values(values)?;
+    engine.defringe = s.draws().then_some(s);
+    engine.needs_recomposite = true;
+    Ok(())
+}
+
+/// No defringe.
+pub fn clear_develop_defringe(engine: &mut EngineInner) {
+    if engine.defringe.take().is_some() {
+        engine.needs_recomposite = true;
+    }
+}
+
 /// Areas: `lopsy_core::areas::STRIDE` (16) floats per area, at most 8;
 /// the layout is in `lopsy_core::areas`. An empty slice is the same as
 /// `clear_image_areas`.

@@ -458,3 +458,43 @@ uniforms! {
         pub curve_gain: i32,
     }
 }
+
+uniforms! {
+    /// `develop/defringe_guide.wgsl`
+    pub struct DefringeGuideParams {
+        pub luma: [f32; 3],
+        pub log_floor: f32,
+        pub lms_from_rgb: Mat3,
+        pub lab_from_lms: Mat3,
+        pub purple: [f32; 4],
+        pub green: [f32; 4],
+        pub directions: [f32; 4],
+        pub gate: [f32; 4],
+    }
+}
+
+uniforms! {
+    /// `develop/defringe_window.wgsl`
+    pub struct DefringeWindowParams {
+        pub axis: i32,
+        pub edge_radius: i32,
+        pub share_radius: i32,
+    }
+}
+
+uniforms! {
+    /// `develop/defringe_apply.wgsl`
+    pub struct DefringeApplyParams {
+        pub lms_from_rgb: Mat3,
+        pub lab_from_lms: Mat3,
+        pub rgb_from_lms: Mat3,
+        pub lms_from_lab: Mat3,
+        pub purple: [f32; 4],
+        pub green: [f32; 4],
+        pub directions: [f32; 4],
+        pub gate: [f32; 4],
+        pub edge: [f32; 4],
+        pub pull: [f32; 2],
+        pub edge_radius: i32,
+    }
+}

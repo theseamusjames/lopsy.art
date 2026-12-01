@@ -307,6 +307,30 @@ describe('crs: edit mapping', () => {
     expect(r?.noise).toEqual({ luminance: null, color: null, detail: 50 });
   });
 
+  it('reads and writes defringe, its hue ranges only with an amount', () => {
+    const doc = (attrs: string) =>
+      `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" ${attrs}/></rdf:RDF></x:xmpmeta>`;
+    const on = recipeFromXmp(
+      readXmp(doc('crs:DefringePurpleAmount="8" crs:DefringePurpleHueLo="30" crs:DefringePurpleHueHi="70" crs:DefringeGreenAmount="0" crs:DefringeGreenHueLo="40" crs:DefringeGreenHueHi="60"'))!,
+      1,
+    )!;
+    // Their 0..100 spread over OkLCh 240..360°: 30..70 is 276..324°.
+    expect(on.defringe).toEqual({ ...DEFAULT_RECIPE.defringe, purple: 40, purpleHue: 300, purpleWidth: 48 });
+
+    const asset = { id: 'a', format: 'raf', rating: 0, setAside: false, label: null, keywords: [], title: null, caption: null } as unknown as Asset;
+    const write = (recipe: Recipe) => writeXmp(asset, { id: 'v', assetId: 'a', name: 'Original', recipe } as unknown as Version);
+    const text = write(recipeFromPaths({ 'defringe.green': 100, 'defringe.greenHue': 150, 'defringe.greenWidth': 30 }));
+    expect(text).toContain('crs:DefringeGreenAmount="20"');
+    expect(text).toContain('crs:DefringeGreenHueLo="38"');
+    expect(text).toContain('crs:DefringeGreenHueHi="63"');
+    expect(text).not.toContain('DefringePurple');
+    const back = recipeFromXmp(readXmp(text.replace(/\s+lpp:[^=\s]+="[^"]*"/g, ''))!, 1)!;
+    expect(back.defringe.green).toBe(100);
+    expect(Math.abs(back.defringe.greenHue - 150)).toBeLessThanOrEqual(1);
+    expect(Math.abs(back.defringe.greenWidth - 30)).toBeLessThanOrEqual(1.5);
+    expect(write(DEFAULT_RECIPE)).not.toContain('Defringe');
+  });
+
   it('reads and writes the gray mixer only for black and white', () => {
     const doc = (attrs: string) =>
       `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" ${attrs}/></rdf:RDF></x:xmpmeta>`;

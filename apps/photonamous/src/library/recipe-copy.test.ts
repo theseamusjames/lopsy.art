@@ -29,7 +29,20 @@ describe('copying edits', () => {
     expect(DEFAULT_COPY_GROUP_IDS).toContain('lens');
     const lensed = { ...recipe, lens: { profile: false, distortion: 15, vignetting: 0, fringes: -5 } };
     expect(pickRecipeValues(lensed, DEFAULT_COPY_GROUP_IDS)).toMatchObject({ 'lens.profile': false, 'lens.distortion': 15, 'lens.fringes': -5 });
-    expect(pickRecipeValues(lensed, ['lens'])).toEqual({ 'lens.profile': false, 'lens.distortion': 15, 'lens.vignetting': 0, 'lens.fringes': -5 });
+    // Defringe goes with Lens.
+    const d = recipe.defringe;
+    expect(pickRecipeValues(lensed, ['lens'])).toEqual({
+      'lens.profile': false,
+      'lens.distortion': 15,
+      'lens.vignetting': 0,
+      'lens.fringes': -5,
+      'defringe.purple': d.purple,
+      'defringe.purpleHue': d.purpleHue,
+      'defringe.purpleWidth': d.purpleWidth,
+      'defringe.green': d.green,
+      'defringe.greenHue': d.greenHue,
+      'defringe.greenWidth': d.greenWidth,
+    });
     expect(pasteLabel({ values: {}, groupIds: ['lens'], sourceName: 'a' })).toBe('Paste lens');
   });
 

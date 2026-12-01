@@ -326,6 +326,11 @@ pub struct EngineInner {
     /// photo in order right after the RAW or input step; empty (the
     /// default) changes nothing.
     pub spots: Vec<lopsy_core::spots::Spot>,
+    /// Defringe (`commands::develop::set_develop_defringe`,
+    /// `develop::defringe`): purple and green fringes taken out near strong
+    /// edges on scene data, with the working space only. `None` (the
+    /// default) runs nothing.
+    pub defringe: Option<lopsy_core::defringe::DefringeSettings>,
     /// Each area's own further settings, by its place in `areas`: the
     /// area's layer (`compositor::apply_area_layers`). `None`, or one with
     /// nothing set, draws no layer. Empty by default.
@@ -501,6 +506,7 @@ impl EngineInner {
             local_contrast: None,
             areas: None,
             spots: Vec::new(),
+            defringe: None,
             area_layers: Vec::new(),
             masks: Default::default(),
             develop_tone: None,
@@ -1028,6 +1034,7 @@ impl EngineInner {
         self.color_mixer = None;
         self.detail = None;
         self.local_contrast = None;
+        self.defringe = None;
         self.areas = None;
         self.clear_area_layers();
         self.masks.reset(&mut self.texture_pool);

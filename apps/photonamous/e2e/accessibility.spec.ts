@@ -288,6 +288,16 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
   await edit.getByRole('button', { name: 'Hide Tone', exact: true }).click();
 
+  // Defringe's picker: its bar over the photo, the button pressed.
+  const defringe = edit.getByRole('button', { name: 'Edge fringes', exact: true });
+  if ((await defringe.getAttribute('aria-expanded')) !== 'true') await defringe.click();
+  await step(page, 'edit view, Edge fringes picking a fringe', async () => {
+    await edit.getByRole('button', { name: 'Pick a fringe', exact: true }).click();
+    await expect(page.getByTestId('range-picker-hint')).toHaveText('Click a coloured fringe · Esc to cancel');
+  });
+  await edit.getByRole('button', { name: 'Pick a fringe', exact: true }).click();
+  await expect(page.getByTestId('range-picker-hint')).toHaveCount(0);
+
   // The on-photo tools: Color by hue's with its choice of control in the bar over the photo, and Curves'.
   await step(page, 'edit view, Color by hue adjusted on the photo', async () => {
     await edit.getByRole('button', { name: 'Adjust Color by hue on the photo', exact: true }).click();

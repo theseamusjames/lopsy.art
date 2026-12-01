@@ -418,6 +418,22 @@ pub fn clear_image_local_contrast(engine: &mut Engine) {
     lopsy_engine::commands::develop::clear_image_local_contrast(&mut engine.inner)
 }
 
+/// Defringe, with the working space only: 7 floats `[purple amount 0..100,
+/// purple hue, purple width, green amount 0..100, green hue, green width,
+/// pixelScale]`, hues and widths in OkLCh degrees (purple's hue 240..360,
+/// green's 90..210, widths 10..120), held to those. Throws on another
+/// length or a value that is not finite.
+#[wasm_bindgen(js_name = "setDevelopDefringe")]
+pub fn set_develop_defringe(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
+    lopsy_engine::commands::develop::set_develop_defringe(&mut engine.inner, values).map_err(|e| JsError::new(&e))
+}
+
+/// No defringe.
+#[wasm_bindgen(js_name = "clearDevelopDefringe")]
+pub fn clear_develop_defringe(engine: &mut Engine) {
+    lopsy_engine::commands::develop::clear_develop_defringe(&mut engine.inner)
+}
+
 /// Areas: 16 floats per area, at most 8 (throws otherwise, or on a kind
 /// other than 0/1/2 or a non-finite value). Per area:
 /// `[kind (0 linear, 1 radial, 2 composed), invert (0/1), amount 0..1,

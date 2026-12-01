@@ -8,8 +8,8 @@
 //! composite is byte-identical to Lopsy's. Each pass reads the composite,
 //! draws into scratch A and is copied back texel for texel. The chain is
 //! run by `compositor::run_develop_chain` (stages 2–9) for the live frame
-//! and every export alike; stages 3–9 are its `MIDDLE_STAGES`, and 2n, 2h
-//! and 2t its entry to the working space (`compositor::enter_working_space`).
+//! and every export alike; stages 3–9 are its `MIDDLE_STAGES`, and 2n, 2f,
+//! 2h and 2t its entry to the working space (`compositor::enter_working_space`).
 //!
 //! **The working space.** A document that asks for it
 //! (`setDevelopWorkingSpace`, [`working_space`]; Photonamous does for every
@@ -18,7 +18,7 @@
 //! it (1.0 is white, above it HDR headroom). The column "space" says what
 //! each stage reads and writes then; without the working space every stage
 //! reads and writes sRGB-encoded values in sRGB primaries, as it always has,
-//! and stages 2i, 2n, 2h, 2t, D, D′ and 11 do not run.
+//! and stages 2i, 2n, 2f, 2h, 2t, D, D′ and 11 do not run.
 //!
 //! | # | Stage | Space (working space on) | Pass | Shader (`gpu/shaders/`) | CPU reference (`lopsy_core::`) |
 //! |---|---|---|---|---|---|
@@ -29,6 +29,7 @@
 //! | 2i | Input step, a photo that is not RAW: decode sRGB or Display P3 to linear Rec. 2020, no curve (rendered equals scene) | encoded → scene | `compositor::enter_working_space` | `develop/working_space.wgsl` | `working_space::input_reference` |
 //! | S | Spot fixes, each in order: the pixels under its circle or brushed stroke replaced, feathered and at its opacity, by those its source offset away (clone), or by those plus the difference between the shape's surroundings and the source's, carried in smoothly (heal: a membrane, the harmonic interpolation of the differences on a ring round the shape, in closed form). Every spot reads the image as it was before the first, so none takes another's fix. Here, before noise reduction and everything else, because a spot is a fix of the photo itself: a dust spot or a blemish is removed from the scene data it is part of, and every later stage (noise reduction's statistics, haze's veil, the tone pass's statistics, sharpening) then sees the fixed photo. After 2 and 2i, so the source and its place are in the same space, linear for a RAW photo; without the working space, right after stage 2 on its encoded values | scene (display without the working space) | [`spots`] | `develop/spot.wgsl` | `spots::spots_reference` |
 //! | 2n | Noise reduction on scene data. **Working space on only**: an edge-avoiding à-trous wavelet filter on luminance and two chroma differences, five B3-spline levels (steps 1 to 16; fewer at a reduced size), each tap's weight set by its difference in standard deviations of the photo's own noise there (the RAW file's measured profile through the camera matrix and the demosaic's spread, or a nominal one for a photo that is not RAW); luminance detail taken per level, chroma from the last level scaled to follow each pixel's luminance (so grain keeps the surface's colour) and mixed in; nothing clamped | scene | [`denoise::apply`] | `develop/denoise_guide.wgsl`, `develop/denoise_first_level.wgsl`, `develop/denoise_level.wgsl` (both `include/denoise_level.wgsl`), `develop/denoise_finish.wgsl` | `denoise::denoise_reference` |
+//! | 2f | Defringe on scene data. **Working space on only**: purple and green fringes (axial chromatic aberration, which the lens pass's plane scaling cannot move) taken out near strong edges. A guide of log luminance and each band's fringe weight (OkLCh hue within the band's range, by the cosine to its centre, times a gate on relative chroma); windows across and down: the contrast in stops within the edge reach (5 full-resolution pixels times the pixel scale) and each band's mean weight within three reaches (its share); then each pixel whose strength (edge test × amount × weight × protection by share, an object of that hue filling the box being no fringe) is above 0 has its OkLab a, b moved toward its non-fringe neighbourhood's colour at its own lightness (16 taps at one and two reaches), never gaining chroma; every other pixel comes back bit for bit | scene | [`defringe`] | `develop/defringe_guide.wgsl`, `develop/defringe_window.wgsl` (twice), `develop/defringe_apply.wgsl` (`include/defringe.wgsl`) | `defringe::defringe_reference` |
 //! | 2h | Haze on scene data. **Working space on only**: the blurred darkest channel is the veil, taken away softly with exposure compensation (or a veil of the neighbourhood's light added) | scene | [`detail::apply_haze`] | `develop/luminance_stats.wgsl`, then `develop/haze.wgsl` | `linear_detail::statistics`, `linear_detail::haze_reference` |
 //! | 2t | Tone pass (the scene statistics are read just before it, after 2n and 2h). First tone on scene data: the photo's Exposure, Temperature and Tint (not RAW: the RAW step has a RAW photo's), Contrast, Highlights, Shadows, Whites and Blacks, with each area's Exposure, Temperature, Tint, Contrast, Highlights, Shadows and its layer's Whites and Blacks blended in through its mask; a gain, then the tone map on luminance in stops. Before all of it, a camera profile the user added runs its hue/saturation map on the scene data (`develop::camera_profile`, `lopsy_core::dcp`). Then a RAW photo's profile: an added profile's look table, saturation and the base curve with its shoulder above 1 (no highlight desaturation: the decode reconstructs clipped channels), blended with the colour before it by the profile's Amount (`lopsy_core::camera_calibration`; at 1 not blended). A photo that is not RAW runs it only when tone on scene data has something to do | scene → rendered | [`tone`] | `develop/tone.wgsl` | `dcp::table_reference` (the map), `scene_tone::scene_tone_reference`, then `tone::tone_reference` |
 //! | D | Into the display encoding, before the first `Display` stage of a run of them that draws: sRGB primaries, sRGB curve extended past 0..1 | rendered → display | `compositor::convert_composite` | `develop/working_space.wgsl` | `working_space::to_display_reference` |
@@ -229,7 +230,9 @@
 //! vignette in a frame of the whole's size; 11's dither hashes the whole's
 //! pixel (`include/region.wgsl`, `wholePoint`). 2n reads only whole texels
 //! at fixed steps, clamped, and depends on no position, so it runs on the
-//! tile as it is (its reach, `denoise::reach`, is 63 pixels at full size).
+//! tile as it is (its reach, `denoise::reach`, is 63 pixels at full size);
+//! so does 2f (its reach, `defringe::reach`, the share's box, is 15 pixels
+//! at full size).
 //! Blurs (2h, 3, 4, 7b, 8): up to σ = 4 they run on the tile as they
 //! always do; above it the
 //! smaller image is the whole picture's (as large, on the same grid), with
@@ -454,6 +457,12 @@
 //! from 10) and widens its tolerance, and keep detail puts back most of the
 //! finest levels' share (`lopsy_core::denoise`, "What each slider does").
 //!
+//! Defringe (`develop.rs`; `lopsy_core::defringe`; working space only):
+//! `setDevelopDefringe(engine, Float32Array(7))`: purple amount (0..100),
+//! hue (OkLCh degrees, the range's centre, 240..360) and width (10..120),
+//! green's three (hue 90..210), the pixel scale; held to those ranges; both
+//! amounts 0 runs nothing. `clearDevelopDefringe(engine)`.
+//!
 //! Spot fixes (`hosts/wasm/src/api/spots.rs`, `commands::spots`;
 //! `lopsy_core::spots` has the layout): `setDevelopSpots(engine, values)`,
 //! a run of spots, each `[kind, mode, opacity, feather, dx, dy, radius, n]`
@@ -530,6 +539,12 @@
 //!   reduction (2n), haze (2h) and tone (2t) act on scene data, and local
 //!   contrast (4), colour, grading and curves (6L) on rendered linear data,
 //!   but sharpening and finish still run on a display encoding (D, D′).
+//! - Defringe (2f) finds a fringe by its hue beside a strong edge, not by
+//!   modelling the lens: a small object of a fringe's hue right against a
+//!   bright edge (a purple flower a few pixels across against the sky) is
+//!   taken for one, and a fringe wider than the share's box allows is held
+//!   back as an object. It has no stage without the working space, and
+//!   masks have no defringe of their own.
 //! - Noise reduction (2n) is an edge-avoiding à-trous wavelet filter scaled
 //!   by a noise model, not a transform-domain or patch-based denoiser. The
 //!   model is exact for its demosaic's spread at full size only; at a
@@ -611,6 +626,7 @@
 
 pub mod assembly;
 pub mod camera_profile;
+pub mod defringe;
 pub mod denoise;
 pub mod detail;
 pub mod export_photo;
