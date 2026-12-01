@@ -85,6 +85,9 @@ import { LevelTool } from '../LevelTool/LevelTool';
 import { PerspectiveGuides } from '../PerspectiveGuides/PerspectiveGuides';
 import { PERSPECTIVE_DISPLAYS, PERSPECTIVE_GROUP, perspectiveChangeLabel, perspectiveNotes, perspectiveSliderChanges, perspectiveValues } from '../perspective-controls';
 import { GUIDES_LABEL, isFrameOf, solveDrawnGuides, type DrawnGuide } from '../perspective-guides';
+import { AUTO_LABEL, solveAutoPerspective } from '../perspective-auto';
+import { PerspectiveAutoMenu } from '../PerspectiveAutoMenu/PerspectiveAutoMenu';
+import type { AutoMode } from '../../engine/perspective-auto';
 import type { AreaFrame } from '../../engine/areas';
 import type { DevelopEngine } from '../../engine/develop-engine';
 import { SplitView } from '../SplitView/SplitView';
@@ -305,6 +308,9 @@ export function EditView({
   const [curveChannel, setCurveChannel] = useState<CurveChannel>('luminance');
   // Guides' button in the Perspective heading: the tool gives focus back to it when it closes itself.
   const guidesButtonRef = useRef<HTMLButtonElement>(null);
+  // Perspective's Auto: looking for lines, and what it last said, shown in the section while the photo's framing is what Auto left.
+  const [isFindingLines, setIsFindingLines] = useState(false);
+  const [autoNote, setAutoNote] = useState<{ readonly photo: string; readonly framing: string; readonly text: string } | null>(null);
   const [cropDraft, setCropDraft] = useState<Rect | null>(null);
   const isCropping = cropDraft !== null;
   // While Crop is open, a fitted photo leaves room under it for Crop's options.
@@ -834,6 +840,49 @@ export function EditView({
     commit(outcome.changes, GUIDES_LABEL);
     announce(outcome.message);
     return null;
+  };
+
+  /**
+   * Auto in the Perspective heading: the photo's lines found by the engine
+   * on the picture as it is, and the correction for `mode` set on the
+   * sliders as one step (perspective-auto.ts), or why nothing changed.
+   * Said in the section and to screen readers.
+   */
+  const handlePerspectiveAuto = async (mode: AutoMode) => {
+    if (!engine || isFindingLines) return;
+    endGrid();
+    closePhotoTools();
+    setIsFindingLines(true);
+    const recipe = savedRecipe;
+    const say = (text: string, after: Recipe = recipe) => {
+      setAutoNote({ photo: photoKey, framing: JSON.stringify(after.framing), text });
+      announce(text);
+    };
+    try {
+      const frame = await settledFrame(engine, recipe);
+      if (!frame) {
+        say('The picture is still catching up with the last change: try Auto again in a moment.');
+        return;
+      }
+      const detection = await engine.detectPerspective();
+      if (!detection) {
+        say('Auto could not read the photo’s lines.');
+        return;
+      }
+      const outcome = solveAutoPerspective(detection, frame, recipe, mode);
+      if (outcome.kind === 'solved') {
+        commit(outcome.changes, AUTO_LABEL);
+        if (Object.keys(outcome.changes).some(isGridPath)) lingerGrid();
+        say(outcome.message, applyChanges(recipe, outcome.changes));
+      } else {
+        say(outcome.message);
+      }
+    } catch (err) {
+      console.error('Photonamous: perspective Auto failed', err);
+      say('Auto could not read the photo’s lines.');
+    } finally {
+      setIsFindingLines(false);
+    }
   };
 
   // ---- masks (areas in the recipe) -------------------------------------
@@ -1535,10 +1584,19 @@ export function EditView({
         onCommit={handlePerspectiveCommit}
         onReset={handleGroupReset}
         onAuto={toggleGuides}
+        headingActions={
+          <PerspectiveAutoMenu isDisabled={!canEdit || isBefore || isCropping} isBusy={isFindingLines} onChoose={(mode) => void handlePerspectiveAuto(mode)} />
+        }
         autoRef={guidesButtonRef}
         autoLabel={isGuiding ? 'Cancel' : 'Guides'}
         autoTitle="Draw lines along things in the photo that should be upright or level, and Apply; the Vertical, Horizontal and Angle sliders do the same by keyboard"
-      />
+      >
+        {autoNote && autoNote.photo === photoKey && autoNote.framing === JSON.stringify(savedRecipe.framing) && (
+          <p className={styles.sectionNote} data-testid="perspective-auto-note">
+            {autoNote.text}
+          </p>
+        )}
+      </ControlGroup>
       {GROUPS.map((group) => (
         <Fragment key={group.id}>
         <ControlGroup

@@ -14,6 +14,7 @@ import {
   compositeForExport as rawCompositeForExport,
   compositeForExportSized as rawCompositeForExportSized,
   createEngine as rawCreateEngine,
+  detectPerspectiveLines as rawDetectPerspectiveLines,
   exportPng16 as rawExportPng16,
   exportTiff16 as rawExportTiff16,
   exportU16Size,
@@ -88,6 +89,12 @@ export const readSceneStatistics = readbacks.asyncReadback(rawReadSceneStatistic
 export const readSceneNeutral = readbacks.asyncReadback(rawReadSceneNeutral, 'any-time');
 /** Auto's black and white mix (8 floats), from the same scene image: as `readSceneStatistics`, any time. */
 export const readAutoMonochromeMix = readbacks.asyncReadback(rawReadAutoMonochromeMix, 'any-time');
+/**
+ * Perspective Auto's lines (31 floats): the photo's layer read small and
+ * its straight lines found. It draws no frame and changes nothing in the
+ * document, so it need not wait its turn.
+ */
+export const detectPerspectiveLines = readbacks.asyncReadback(rawDetectPerspectiveLines, 'any-time');
 export const exportPng16 = readbacks.asyncReadback(rawExportPng16);
 /** The document as RGBA8 sRGB at its own size: the gain map's SDR picture. */
 export const compositeForExport = readbacks.asyncReadback(rawCompositeForExport);

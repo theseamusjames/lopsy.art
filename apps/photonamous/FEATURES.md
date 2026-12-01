@@ -763,6 +763,29 @@ the newer version made.
   Rotate, Flip, undo or other change of the framing while it is open
   clears the lines and says so. The grid does not show while it is on
   or for what it applies.
+  **Auto** (on the heading, beside Guides) finds the lines by itself: a
+  menu of **Upright** (uprights made vertical and parallel: Vertical and
+  the angle), **Level** (level lines made horizontal and parallel:
+  Horizontal and the angle) and **Upright and level** (both, from the
+  lines the photo shows clearly). The menu opens from the keyboard too
+  (Enter, Space or ArrowDown on the button). The engine reads the photo
+  as it is now (turned and corrected, the lens correction included)
+  at 1024 px, finds its straight edges and where each family of them
+  meets, and the result goes through Guides' own solver, so the values
+  land on the sliders as one history step, "Perspective: auto", to adjust
+  by hand; the focal length is kept. The button reads "Finding…" while
+  it looks. A line under the heading says what it did: the values it set;
+  that a slight lean was corrected in part; that a family asked for was
+  not clear and was left as it was; that the lines asked for more than
+  the sliders give; or that nothing changed. It is careful rather than
+  bold: it leaves a family whose lines lean less than 0.3° (or less than
+  what the photo lets it measure, when that is coarser) at either edge,
+  corrects a lean between that and twice that in part and anything past
+  it in full, and refuses ("No clear upright lines found", with why when
+  there is one) a photo with too few distinct lines, lines that disagree,
+  or lines leaning more than 16°: Auto on a portrait or foliage changes
+  nothing. Pressing it again on its own result changes nothing. The same
+  on both engine paths (the 8-bit fallback reads the layer at 8 bits).
 - **White balance**: under its heading, a **Mode** menu (As shot; Auto;
   the RAW file's presets — on a RAF, the camera's own,
   read from the file: Daylight, Shade, Tungsten and three fluorescents
