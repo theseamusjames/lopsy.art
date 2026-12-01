@@ -20,6 +20,7 @@
 //! Nothing here runs in the app: it is a tool for making `camera_colour`
 //! entries from real measurements.
 
+pub mod dcp;
 pub mod delta_e;
 pub mod fit;
 pub mod locate;

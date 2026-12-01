@@ -349,7 +349,7 @@ fn the_command_line_tool_writes_the_cameras_matrix() {
     let rough: [[f64; 2]; 4] = std::array::from_fn(|k| [exact[k][0] + offsets[k][0] * pitch, exact[k][1] + offsets[k][1] * pitch]);
     for (c, snap) in [(Some(exact), false), (Some(rough), true), (None, false)] {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_lopsy-calibrate"));
-        command.arg(&file).arg("--json").arg(dir.join("chart.json")).arg("--preview").arg(dir.join("chart.png"));
+        command.arg(&file).arg("--json").arg(dir.join("chart.json")).arg("--preview").arg(dir.join("chart.png")).arg("--dcp").arg(dir.join("chart.dcp"));
         match c {
             Some(c) => {
                 let corner_text = c.iter().map(|p| format!("{:.1},{:.1}", p[0], p[1])).collect::<Vec<_>>().join(" ");
@@ -376,6 +376,7 @@ fn the_command_line_tool_writes_the_cameras_matrix() {
         assert_eq!(json["patches"].as_array().unwrap().len(), 24);
         assert!(json["notes"].as_array().unwrap().iter().all(|n| !n.as_str().unwrap().starts_with("WARNING")), "{}", json["notes"]);
         assert!(dir.join("chart.png").exists());
+        assert!(std::fs::read(dir.join("chart.dcp")).unwrap().starts_with(b"IIRC"));
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

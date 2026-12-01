@@ -91,7 +91,10 @@ Nothing in `camera_colour.rs` has changed.
      light's XYZ at Y = 1 maps to the camera neutral, green 1) and
      `ForwardMatrix1 = F`. A test runs the pair back through the engine's
      own DNG colour method (`dng::camera_color::DngCalibration`) and gets
-     `F` again.
+     `F` again. `--dcp` writes the pair as a DNG camera profile file
+     (`chart_calibration::dcp`: the matrices alone, one illuminant), to
+     load in other RAW software and compare; its camera name is a best
+     guess at Adobe's spelling (`--dcp-camera` sets it).
 
 `--json` writes all of it for scripts, `--preview` writes the picture with
 the sampling squares drawn on it, and `--zoom` makes that preview a part of

@@ -16,6 +16,7 @@ use lopsy_core::chart_calibration::measure::{measure_raw, SampleOptions};
 use lopsy_core::chart_calibration::reference::{chart_by_id, ChartReference, COLORCHECKER_2014, GREY_ROW, NEUTRAL_PATCHES, PATCH_NAMES};
 use lopsy_core::chart_calibration::report::{json_report, text_report, ReportContext};
 use lopsy_core::chart_calibration::sample::ChartGeometry;
+use lopsy_core::chart_calibration::dcp;
 use lopsy_core::chart_calibration::locate::locate;
 use lopsy_core::chart_calibration::snap::{snap, Picture};
 use lopsy_core::chart_calibration::{calibrate, light_position, CalibrationInput, Illuminant};
@@ -72,6 +73,11 @@ OPTIONS
   --zoom x0,y0,x1,y1           Make the preview that part of the frame (fractions of its
                                width and height) at full size, to read corners exactly.
   --json <out.json>            Write the whole report as JSON too.
+  --dcp <out.dcp>              Write a DNG camera profile of the fit (one illuminant,
+                               the matrices alone), to compare in other RAW software.
+                               Needs a standard --illuminant (d50, d55, d65, d75).
+  --dcp-camera <name>          The profile's camera name (default: the make and model
+                               in Adobe's spelling, a best guess).
   -h, --help                   This text.
 ";
 
@@ -92,6 +98,8 @@ struct Args {
     snap: bool,
     find: bool,
     json: Option<PathBuf>,
+    dcp: Option<PathBuf>,
+    dcp_camera: Option<String>,
 }
 
 fn parse_corners(text: &str) -> Result<[[f64; 2]; 4], String> {
@@ -127,6 +135,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Args>, String>
         snap: false,
         find: false,
         json: None,
+        dcp: None,
+        dcp_camera: None,
     };
     let mut file = None;
     let mut metric = "de2000".to_string();
@@ -170,6 +180,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Args>, String>
                 a.zoom = Some(v.try_into().map_err(|_| format!("`{text}` is not x0,y0,x1,y1"))?);
             }
             "--json" => a.json = Some(PathBuf::from(value("--json")?)),
+            "--dcp" => a.dcp = Some(PathBuf::from(value("--dcp")?)),
+            "--dcp-camera" => a.dcp_camera = Some(value("--dcp-camera")?),
             flag if flag.starts_with("--") => return Err(format!("unknown option `{flag}`")),
             path => {
                 if file.replace(PathBuf::from(path)).is_some() {
@@ -471,6 +483,14 @@ fn run(a: Args) -> Result<(), String> {
         let text = serde_json::to_string_pretty(&json_report(&cal, &ctx)).map_err(|e| e.to_string())?;
         std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
         eprintln!("Wrote {}", path.display());
+    }
+    if let Some(path) = &a.dcp {
+        let code = a.light.exif_code().ok_or("--dcp needs a standard --illuminant (d50, d55, d65 or d75): DNG has no code for a daylight by temperature")?;
+        let camera = a.dcp_camera.clone().unwrap_or_else(|| dcp::unique_camera_model(prepared.format, &d.camera_model));
+        let name = format!("Lopsy chart calibration ({})", a.light.name());
+        let bytes = dcp::write(&dcp::Profile { camera: &camera, name: &name, copyright: "", illuminant: code, color_matrix: cal.color_matrix(a.light), forward_matrix: cal.fitted.forward });
+        std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        eprintln!("Wrote {} (camera \"{camera}\")", path.display());
     }
     if let Some(path) = &a.preview {
         let squares: Vec<([[f64; 2]; 4], [u8; 3])> = (0..24)
