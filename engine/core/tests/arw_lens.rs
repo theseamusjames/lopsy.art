@@ -25,7 +25,9 @@
 //! For every ARW in `LOPSY_ARW_SAMPLES`; without it the test notes that and
 //! passes. `LOPSY_ARW_LENS_MODEL`, four numbers separated by commas (the
 //! distortion, fringe and vignetting units and the last knot's radius, as
-//! `arw::lens::SonyModel`), measures other conventions in place of Sony's.
+//! `arw::lens::SonyModel`), measures other conventions in place of Sony's,
+//! with the vignetting table offered (Sony's own hold it back: its unit is
+//! not measured).
 //! Full-size files: `--release`.
 //!
 //! ```bash
@@ -52,7 +54,7 @@ fn model_asked() -> Option<SonyModel> {
     let text = std::env::var("LOPSY_ARW_LENS_MODEL").ok()?;
     let v: Vec<f64> = text.split(',').map(|s| s.trim().parse().expect("LOPSY_ARW_LENS_MODEL: four numbers")).collect();
     let [distortion_unit, fringe_unit, vignetting_unit, radius_unit] = v[..] else { panic!("LOPSY_ARW_LENS_MODEL: four numbers, not {}", v.len()) };
-    Some(SonyModel { distortion_unit, fringe_unit, vignetting_unit, radius_unit })
+    Some(SonyModel { distortion_unit, fringe_unit, vignetting_unit, radius_unit, applies_vignetting: true })
 }
 
 #[test]

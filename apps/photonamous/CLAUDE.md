@@ -198,9 +198,8 @@ gives tables of radius knots: a RAF's, `raf::lens`, and a Sony ARW's,
 adds the switch for it and three manual sliders. The switch,
 `lens.profile`, is null until set: then the description's `opensInUse`
 decides (`usesLensData`, the one place that resolves it; the engine says
-false for an ARW until its tables' conventions are checked on more
-bodies, so an ARW opens as it did before, and true for every other
-file). `lensSettings` in that
+true for every format today, and would say false for one whose lens
+model is still to be checked on more cameras). `lensSettings` in that
 file is the one builder of what the engine's lens pass takes
 (`engine/src/develop/mod.rs`, "Lens"); it returns nothing when no
 correction and no perspective is in use, and then every call is the one
@@ -241,8 +240,8 @@ tool calls them and needs to know nothing about the lens or the
 perspective. A change of perspective moves the picture under an existing
 mask; the mask stays where it is on the frame. `e2e/edit-lens.spec.ts`
 covers the switch, the sliders, exports, tiles and the detail view on
-real DNGs and a real RAF (and an ARW from `LOPSY_ARW_SAMPLES`, where the
-switch opens off); `e2e/edit-perspective.spec.ts` covers
+real DNGs, a real RAF and an ARW from `LOPSY_ARW_SAMPLES`;
+`e2e/edit-perspective.spec.ts` covers
 perspective's geometry, crop, exports, tiles and detail on drawn pictures.
 
 **Photos larger than the GPU.** One threshold, in `src/engine/full-size.ts`:

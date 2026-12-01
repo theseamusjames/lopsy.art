@@ -1175,3 +1175,9 @@ the radius itself over knots to 0.95; on 29 files that left the corrected
 render 2.3 pixels from the camera's JPEG at the median, against 0.5.
 Measure a convention on many lenses of both kinds before fixing it: point
 `LOPSY_ARW_SAMPLES` at every ARW at hand, not the pinned few.
+
+An ARW opens with its distortion and fringe tables in use. Its
+vignetting table is read but not offered (`SonyModel::applies_vignetting`,
+off in `SONY`): the unit is a guess, and the camera's JPEG cannot measure
+it, since where the switch says off the JPEG keeps the fall-off too. A
+flat field shot with the correction off would settle it.

@@ -26,8 +26,8 @@
 //! the camera's vignetting correction on, the raw data already has it (on
 //! every file measured, the uncorrected render's fall-off is the camera
 //! JPEG's within 0.08 EV, and the table would add 0.6 to 1 EV more at
-//! radius 0.85), so the vignetting table is applied only where its switch
-//! says the correction was off (256).
+//! radius 0.85), so the vignetting table can apply only where its switch
+//! says the correction was off (256); it is not offered at all yet (below).
 //!
 //! **Knots.** A table's `n` values sit at evenly spaced radii from the
 //! frame's centre (knot 0) to knot `n − 1` at [`SonyModel::radius_unit`]
@@ -63,7 +63,11 @@
 //! - Vignetting `V`, at the sensor radius: the gain is
 //!   `2^(V · vignetting_unit)` (the table in fractions of a stop). Not
 //!   measured, and a camera's JPEG cannot measure it: where the switch is
-//!   off the JPEG keeps the lens's fall-off as the raw data does.
+//!   off the JPEG keeps the lens's fall-off as the raw data does. So the
+//!   table is read and checked but not offered
+//!   ([`SonyModel::applies_vignetting`], off in [`SONY`]) until a flat
+//!   field has measured its unit: an ARW opens with its corrections in
+//!   use, and one of unknown strength is not put on a photo by default.
 //!
 //! Anything else (a missing or damaged table, a count out of range, a
 //! value past the limits below, curves the lens pass refuses) offers no
@@ -95,13 +99,6 @@ const VIGNETTING_OFF: i16 = 256;
 pub const MIN_KNOTS: usize = 2;
 pub const MAX_KNOTS: usize = 16;
 
-/// Whether an ARW's lens corrections are in use when the photo opens. Off:
-/// every ARW opened without them before they came, and the RAW parity
-/// fingerprints pin that render; the conventions above are to be checked on
-/// more bodies before the corrections are made the default (as a RAF's and
-/// a DNG's are).
-pub const OPENS_IN_USE: bool = false;
-
 /// The radius between the curves' samples: 64 samples reach r = 1.05.
 pub const CURVE_STEP: f64 = 1.0 / 60.0;
 
@@ -125,6 +122,9 @@ pub struct SonyModel {
     pub vignetting_unit: f64,
     /// The last knot's radius, frame half-diagonals.
     pub radius_unit: f64,
+    /// Whether the vignetting table is offered where the camera left the
+    /// vignetting in the raw data. A measurement of the unit turns it on.
+    pub applies_vignetting: bool,
 }
 
 /// The conventions read from the documentation and measured on real files
@@ -135,8 +135,8 @@ pub struct SonyModel {
 /// (over 42 files the measured offset is 0.94 of the table's at the
 /// median, and the mean offset falls from 0.67 to 0.16 pixels for red and
 /// from 0.33 to 0.18 for blue); the vignetting unit (2⁻¹³ stops) is not
-/// measured.
-pub const SONY: SonyModel = SonyModel { distortion_unit: 1.0 / 16384.0, fringe_unit: 1.0 / 2_097_152.0, vignetting_unit: 1.0 / 8192.0, radius_unit: 1.0 };
+/// measured, so the vignetting table is not offered.
+pub const SONY: SonyModel = SonyModel { distortion_unit: 1.0 / 16384.0, fringe_unit: 1.0 / 2_097_152.0, vignetting_unit: 1.0 / 8192.0, radius_unit: 1.0, applies_vignetting: false };
 
 /// The three tables and their switches as the raw IFD holds them, each
 /// `None` when absent or not 16-bit integers.
@@ -310,6 +310,13 @@ pub fn describe_with(tables: &LensTables, model: &SonyModel, width: u32, height:
     let distortion = p.distortion.filter(|t| t.values.iter().any(|&v| v != t.values[0]));
     let fringes = p.fringes.filter(|[r, b]| r.values.iter().chain(&b.values).any(|&v| v != 0.0));
     let vignetting = p.vignetting.filter(|t| t.values.iter().any(|&v| v != 0.0));
+    let vignetting = match vignetting {
+        Some(_) if !model.applies_vignetting => {
+            log.push("[ARW lens] no vignetting correction: the vignetting table's unit is not measured, so it is not applied".into());
+            None
+        }
+        v => v,
+    };
     let corrects = LensCorrects { distortion: distortion.is_some(), fringes: fringes.is_some(), falloff: vignetting.is_some() };
     if corrects == LensCorrects::default() {
         log.push("[ARW lens] no lens corrections: the tables read correct nothing".into());
@@ -363,7 +370,7 @@ pub fn describe_with(tables: &LensTables, model: &SonyModel, width: u32, height:
         gain_map: None,
         curves: Some(curves),
         corrects,
-        opens_in_use: OPENS_IN_USE,
+        opens_in_use: true,
     })
 }
 
@@ -436,6 +443,10 @@ mod tests {
         table(&knots(n, |x| -1000.0 * x * x), 17)
     }
 
+    /// [`SONY`] with the vignetting table offered, as a measurement of its
+    /// unit reads it.
+    const WITH_VIGNETTING: SonyModel = SonyModel { applies_vignetting: true, ..SONY };
+
     fn tables_of(entries: &[(u16, u16, Vec<i16>)]) -> LensTables {
         let bytes = tiff(entries);
         LensTables::from_ifd(&TiffReader::new(&bytes).unwrap().read_ifd(0).unwrap())
@@ -486,7 +497,7 @@ mod tests {
         let d = describe(&tables_of(&entries(16, 257, barrel(16))), 6000, 4000, 1, &mut log).unwrap();
         // The camera's vignetting correction was on: the raw data has it.
         assert_eq!(d.corrects, LensCorrects { distortion: true, fringes: true, falloff: false });
-        assert!(!d.opens_in_use, "an ARW's corrections open off");
+        assert!(d.opens_in_use, "an ARW's corrections open in use");
         assert!(log.iter().any(|l| l.contains("no vignetting correction") && l.contains("switch 257")), "{log:?}");
         assert!(log.last().unwrap().starts_with("[ARW lens] distortion -6.104..0.000 %"), "{log:?}");
         assert_eq!((d.centre, d.radius, d.axes), ([3000.0, 2000.0], 3000.0f64.hypot(2000.0), [1.0, 0.0, 0.0, 1.0]));
@@ -521,8 +532,28 @@ mod tests {
     }
 
     #[test]
+    fn the_vignetting_table_is_not_offered_while_its_unit_is_unmeasured() {
+        // The camera left the vignetting in (256): the table would apply,
+        // but Sony's conventions hold it back and the log says why.
+        let mut log = Vec::new();
+        let d = describe(&tables_of(&entries(16, 256, barrel(16))), 6000, 4000, 1, &mut log).unwrap();
+        assert_eq!(d.corrects, LensCorrects { distortion: true, fringes: true, falloff: false });
+        assert!(d.curves.as_ref().unwrap().gain.is_none());
+        assert!(log.iter().any(|l| l.contains("no vignetting correction") && l.contains("not measured")), "{log:?}");
+        // The rest of the description is the one with the table offered.
+        let with = describe_with(&tables_of(&entries(16, 256, barrel(16))), &WITH_VIGNETTING, 6000, 4000, 1, &mut Vec::new()).unwrap();
+        assert_eq!(with.curves.as_ref().unwrap().warp, d.curves.as_ref().unwrap().warp);
+        // A file whose only table is vignetting offers nothing.
+        let only = vec![(VIGNETTING_SWITCH_TAG, 8, vec![256]), (VIGNETTING_TAG, 8, table(&knots(16, |x| 8192.0 * x * x), 17))];
+        let mut log = Vec::new();
+        assert!(describe(&tables_of(&only), 6000, 4000, 1, &mut log).is_none());
+        assert!(log.last().unwrap().contains("correct nothing"), "{log:?}");
+    }
+
+    #[test]
     fn vignetting_is_applied_only_where_the_camera_left_it_in() {
         let mut log = Vec::new();
+        let describe = |t: &LensTables, w, h, o, log: &mut Vec<String>| describe_with(t, &WITH_VIGNETTING, w, h, o, log);
         let d = describe(&tables_of(&entries(16, 256, barrel(16))), 6000, 4000, 1, &mut log).unwrap();
         assert_eq!(d.corrects, LensCorrects { distortion: true, fringes: true, falloff: true });
         let g = d.curves.as_ref().unwrap().gain.as_ref().unwrap();
@@ -541,7 +572,7 @@ mod tests {
     fn a_table_of_fewer_knots_reads_its_count() {
         // Eleven knots, padded with zeros to 17 values (33 for fringes).
         let mut log = Vec::new();
-        let d = describe(&tables_of(&entries(11, 256, barrel(11))), 5456, 3632, 1, &mut log).unwrap();
+        let d = describe_with(&tables_of(&entries(11, 256, barrel(11))), &WITH_VIGNETTING, 5456, 3632, 1, &mut log).unwrap();
         assert_eq!(d.corrects, LensCorrects { distortion: true, fringes: true, falloff: true }, "{log:?}");
         let g = d.curves.as_ref().unwrap().gain.as_ref().unwrap();
         assert!((g[60] - 2.0).abs() < 1e-12, "the padding was read as knots: {}", g[60]);
@@ -623,7 +654,7 @@ mod tests {
         // Positions with the camera's vignetting left out (its gain would
         // scale the coordinates), the gain with it in.
         let d = describe(&tables_of(&entries(16, 257, barrel(16))), w, h, 1, &mut Vec::new()).unwrap();
-        let lit = describe(&tables_of(&entries(16, 256, barrel(16))), w, h, 1, &mut Vec::new()).unwrap();
+        let lit = describe_with(&tables_of(&entries(16, 256, barrel(16))), &WITH_VIGNETTING, w, h, 1, &mut Vec::new()).unwrap();
         assert_eq!(lit.curves.as_ref().unwrap().warp, d.curves.as_ref().unwrap().warp);
         let c = lit.curves.as_ref().unwrap();
         // Destination pixel (450, 300), half-way out to the corner.

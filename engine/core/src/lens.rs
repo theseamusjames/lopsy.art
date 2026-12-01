@@ -294,8 +294,8 @@ pub struct LensDescription {
     pub curves: Option<LensCurves>,
     pub corrects: LensCorrects,
     /// Whether the corrections are in use when the photo opens (the
-    /// switch's default): true for every file but one whose model is still
-    /// to be checked on more cameras (an ARW's, `arw::lens::OPENS_IN_USE`).
+    /// switch's default). True for every format today; false is for one
+    /// whose model is still to be checked on more cameras, as an ARW's was.
     #[serde(default = "opens_in_use_default")]
     pub opens_in_use: bool,
 }

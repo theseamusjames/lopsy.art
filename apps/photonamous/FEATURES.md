@@ -1057,15 +1057,15 @@ the newer version made.
     whole, exactly.
 - **Lens**: **Use the photo's lens data**, and Distortion, Vignetting
   and Color fringes.
-  - A RAW photo whose file carries its lens's corrections (a DNG's or a
-    Fujifilm RAF's, see *Loading, the working image and the full size*)
-    opens with the switch on and them applied, and the line under the
-    switch says which: distortion, colour fringes, light fall-off.
-    Turning it off shows the photo as the sensor recorded it. A Sony
-    ARW's corrections are offered the same way but open with the switch
-    off. Reset puts the switch back to how the photo opens. A photo whose
-    file carries none has the switch off and unavailable, with "This
-    photo carries no lens data."
+  - A RAW photo whose file carries its lens's corrections (a DNG's, a
+    Fujifilm RAF's or a Sony ARW's, see *Loading, the working image and
+    the full size*) opens with the switch on and them applied, and the
+    line under the switch says which: distortion, colour fringes, light
+    fall-off. Turning it off shows the photo as the sensor recorded it.
+    A Sony ARW's are distortion and colour fringes only: its light
+    fall-off table is not applied. Reset puts the switch back on. A
+    photo whose file carries none has the switch off and unavailable,
+    with "This photo carries no lens data."
   - The three sliders (−100..100) work on any photo, RAW or not, on top
     of the file's corrections when those are on. Distortion straightens
     lines that bow outwards (positive) or inwards (negative), and keeps

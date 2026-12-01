@@ -26,7 +26,7 @@ import { framesPass, holdPictures, isScreenCurrent, renderCount, screenRenders, 
  * `develop-engine.ts` `applyAngle`): the photo's layer is resampled once,
  * before anything is composited, through the engine's lens pass, which
  * straightens it too. A photo whose file carries lens data opens with it
- * in use (an ARW's opens off); Distortion, Vignetting and Color fringes work on any photo; with
+ * in use; Distortion, Vignetting and Color fringes work on any photo; with
  * nothing in use the layer is made as it was before lens corrections
  * existed.
  *
@@ -48,7 +48,7 @@ import { framesPass, holdPictures, isScreenCurrent, renderCount, screenRenders, 
  *
  * The ARW tests open the A7 III sample from LOPSY_ARW_SAMPLES (or the file
  * LOPSY_ARW_LENS_SAMPLE names) and skip without it: its lens tables correct
- * distortion and colour fringes, and an ARW opens with them off.
+ * distortion and colour fringes, and it opens with them in use.
  *
  * The gain-map test opens a DNG whose lens data includes a gain map (lens
  * shading, as phones and drones write it) from LOPSY_DNG_LENS_SAMPLES and
@@ -585,36 +585,36 @@ const ARW_SKIP = 'Set LOPSY_ARW_SAMPLES to the folder with ILCE-7M3_DSC0009.ARW 
 test.describe('lens corrections from an ARW’s own tables', () => {
   test.setTimeout(12 * 60_000);
 
-  test('the switch is offered but off when the photo opens; on changes the render, off restores it exactly, and Reset puts it back off', async ({ page }) => {
+  test('the switch is on when the photo opens; off changes the render, on restores it exactly, and Reset puts it back on', async ({ page }) => {
     test.skip(!ARW, ARW_SKIP);
     await openFile(page, ARW ?? '', HELD);
     await openSection(page, 'Lens');
     const toggle = lensSwitch(page);
-    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toBeChecked();
     await expect(toggle).toBeEnabled();
     await expect(toggle).toHaveAccessibleDescription('Corrects distortion and colour fringes.');
     const opened = await settledHash(page);
     await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    const off = await changedHash(page, opened);
+    await toggle.click();
     await expect(toggle).toBeChecked();
-    const on = await changedHash(page, opened);
-    await toggle.click();
-    await expect(toggle).not.toBeChecked();
     await expectHash(page, opened);
     await toggle.click();
-    await expectHash(page, on);
+    await expectHash(page, off);
     await edits(page).getByRole('button', { name: 'Reset Lens' }).click();
-    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toBeChecked();
     await expectHash(page, opened);
-    expect(await harnessSteps(page)).toEqual(['Lens data on', 'Lens data off', 'Lens data on', 'Reset Lens']);
+    expect(await harnessSteps(page)).toEqual(['Lens data off', 'Lens data on', 'Lens data off', 'Reset Lens']);
   });
 
-  test('tiled exports with the lens on are the whole photo’s, and unlike the export as it opens', async ({ page }) => {
+  test('tiled exports as the photo opens are the whole photo’s, and unlike the export with the lens off', async ({ page }) => {
     test.skip(!ARW, ARW_SKIP);
     // A 24 MP frame's corner fits one tile at 2048: in tiles at 1024.
-    const corrected = await exportWholeAndTiled(page, ARW ?? '', 1024, { framing: { crop: CORNER }, lens: { profile: true } });
+    const corrected = await exportWholeAndTiled(page, ARW ?? '', 1024, { framing: { crop: CORNER } });
     expectNearlyWhole('the ARW’s lens, 16-bit PNG', corrected.whole, corrected.tiled, corrected.plan, true);
-    const opened = await exportBytes(page, PNG16, { framing: { crop: CORNER } });
-    expect(opened.equals(corrected.tiled), 'the export as the photo opens differs').toBe(false);
+    const uncorrected = await exportBytes(page, PNG16, { framing: { crop: CORNER }, lens: { profile: false } });
+    expect(uncorrected.equals(corrected.tiled), 'the export with the lens off differs').toBe(false);
   });
 });
 
