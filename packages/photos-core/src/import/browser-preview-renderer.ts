@@ -13,7 +13,9 @@
  * argument is 1 and the turn is never applied twice.
  */
 
+import { BrowserCannotDecodeError, isBrowserDecoded } from './browser-decode';
 import { scanJpeg, scanPng, scanWebp } from './containers';
+import { detectFormat } from './detect-format';
 import type { ContainerInfo } from './containers';
 import { readExifAt, swapsAxes } from './exif';
 import { normalizeOrientation } from './orientation';
@@ -38,6 +40,7 @@ async function decodedSize(source: Blob): Promise<Size | null> {
   let info: ContainerInfo;
   if (head[0] === 0xff && head[1] === 0xd8) info = scanJpeg(head);
   else if (head[0] === 0x89) info = scanPng(head);
+  // AVIF, HEIC and JPEG XL: decoded at their own size and drawn smaller (`fit`).
   else info = scanWebp(head);
   if (info.width === null || info.height === null) return null;
   const own = normalizeOrientation(readExifAt(head, info.exifBase).orientation);
@@ -95,11 +98,26 @@ function orientationTransform(orientation: number, w: number, h: number): [numbe
   }
 }
 
+/**
+ * The browser's decode, or, for a format only some browsers decode (HEIC,
+ * JPEG XL) that this one could not, `BrowserCannotDecodeError`.
+ */
+async function decodeOrSay(source: Blob, maxSize: number): Promise<{ bitmap: ImageBitmap; size: Size }> {
+  try {
+    return await decode(source, maxSize);
+  } catch (error) {
+    const head = new Uint8Array(await source.slice(0, HEAD_BYTES).arrayBuffer());
+    const format = detectFormat(head);
+    if (format !== null && isBrowserDecoded(format)) throw new BrowserCannotDecodeError(format);
+    throw error;
+  }
+}
+
 export function createBrowserPreviewRenderer(options: BrowserPreviewRendererOptions = {}): PreviewRenderer {
   const quality = options.quality ?? 0.85;
   return {
     async render(source, maxSize, orientation) {
-      const { bitmap, size } = await decode(source, maxSize);
+      const { bitmap, size } = await decodeOrSay(source, maxSize);
       try {
         const turn = normalizeOrientation(orientation);
         const swap = swapsAxes(turn);
