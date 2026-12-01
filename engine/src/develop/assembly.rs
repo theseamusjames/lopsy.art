@@ -162,11 +162,7 @@ pub fn encode(engine: &mut EngineInner, file: AssembledFile, sdr_white_nits: f32
             let (w, h) = (assembly.width, assembly.height);
             let pixels = assembly.into_pixels()?;
             // As `compositor::export_png_16` tags its file.
-            let space = match code {
-                1 => lopsy_core::color::ColorSpace::DisplayP3,
-                2 => lopsy_core::color::ColorSpace::Rec2020,
-                _ => lopsy_core::color::ColorSpace::Srgb,
-            };
+            let space = crate::commands::export::export_file_space(code);
             if file == AssembledFile::Png16 {
                 lopsy_core::export::encode_png_16(&pixels, w, h, space)
             } else {

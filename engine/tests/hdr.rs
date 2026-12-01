@@ -374,6 +374,26 @@ fn a_gain_map_from_the_hdr_read_and_the_8bit_export_rebuilds_the_hdr_luminance()
 }
 
 #[test]
+fn an_export_drawn_on_the_canvas_is_rendered_for_its_file_space() {
+    use lopsy_engine::develop::output::{live_settings_on, settings_for, screen_target};
+    let Some(mut engine) = hdr_document(32, 8) else { return };
+    engine.set_screen_output(true, false);
+    assert_eq!(screen_target(&engine), OutputTarget::DisplayP3);
+    // An Adobe RGB (1998)-compatible file drawn on a canvas tagged sRGB.
+    commands::develop::set_canvas_file_output(&mut engine, commands::develop::gamut_warning_proof(3));
+    assert!(engine.needs_recomposite);
+    assert_eq!(screen_target(&engine), OutputTarget::AdobeRgb);
+    // Always SDR, even on a surface that is HDR with the view on.
+    assert_eq!(live_settings_on(&engine, true), settings_for(&engine, OutputTarget::AdobeRgb, false, true));
+    // An HDR target is refused; a negative code gives the screen back.
+    commands::develop::set_canvas_file_output(&mut engine, Some(OutputTarget::LinearRec2020));
+    assert_eq!(engine.canvas_file_output, None);
+    commands::develop::set_canvas_file_output(&mut engine, commands::develop::gamut_warning_proof(-1));
+    assert_eq!(screen_target(&engine), OutputTarget::DisplayP3);
+    assert_no_gpu_errors();
+}
+
+#[test]
 fn with_the_hdr_view_off_an_hdr_screen_is_given_the_sdr_rendering() {
     use lopsy_engine::develop::output::{live_settings, live_settings_on, settings_for, screen_target};
     let (w, h) = (32u32, 8u32);

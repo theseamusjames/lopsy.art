@@ -11,43 +11,68 @@
 //! and no table of rounded constants can drift from another.
 
 /// An RGB colour space the develop chain reads from or writes to. Each is
-/// defined by its primaries; all share the D65 white.
+/// defined by its primaries and white: D65 for all but ROMM RGB, whose
+/// white is D50 (a conversion to or from it adapts the white with Bradford,
+/// as an ICC profile's connection space does).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gamut {
     Srgb,
     DisplayP3,
     Rec2020,
+    /// Adobe RGB (1998)'s primaries (`ColorSpace::AdobeRgbCompatible`).
+    AdobeRgb,
+    /// ROMM RGB, known as ProPhoto RGB (`ColorSpace::Romm`).
+    Romm,
 }
 
 impl Gamut {
-    /// The CIE xy chromaticities of red, green and blue.
+    /// The CIE xy chromaticities of red, green and blue
+    /// (`crate::colorimetry`'s, which the export profiles are built from).
     const fn primaries(self) -> [[f64; 2]; 3] {
         match self {
             Gamut::Srgb => [[0.640, 0.330], [0.300, 0.600], [0.150, 0.060]],
             Gamut::DisplayP3 => [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]],
             Gamut::Rec2020 => [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046]],
+            Gamut::AdobeRgb => [[0.640, 0.330], [0.210, 0.710], [0.150, 0.060]],
+            Gamut::Romm => [[0.7347, 0.2653], [0.1596, 0.8404], [0.0366, 0.0001]],
         }
     }
 
-    /// How wide the gamut is: each one here holds every colour of the
-    /// ones ranked below it (Display P3's red is outside Rec. 2020 by 0.12%
-    /// of a channel, which counts as inside).
-    const fn rank(self) -> u8 {
+    /// The white's xy chromaticity.
+    const fn white(self) -> [f64; 2] {
         match self {
-            Gamut::Srgb => 0,
-            Gamut::DisplayP3 => 1,
-            Gamut::Rec2020 => 2,
+            Gamut::Romm => D50,
+            _ => D65,
         }
     }
 
-    /// Whether every colour of `self` is inside `other`.
+    /// Whether every colour of `self` is inside `other`. sRGB is inside
+    /// every other; Display P3 and Adobe RGB each reach outside the other
+    /// (P3's red, Adobe RGB's green); both are inside Rec. 2020, and
+    /// Rec. 2020 inside ROMM RGB. Display P3's red is outside Rec. 2020 by
+    /// 0.12% of a channel, and Rec. 2020's red outside ROMM RGB by 0.28% of
+    /// its largest, both under the gamut warning's margin (1/256), which
+    /// counts as inside
+    /// (`containment_follows_the_primaries` measures each).
     pub const fn is_inside(self, other: Gamut) -> bool {
-        self.rank() <= other.rank()
+        use Gamut::*;
+        matches!(
+            (self, other),
+            (Srgb, _)
+                | (DisplayP3, DisplayP3 | Rec2020 | Romm)
+                | (AdobeRgb, AdobeRgb | Rec2020 | Romm)
+                | (Rec2020, Rec2020 | Romm)
+                | (Romm, Romm)
+        )
     }
 }
 
 /// The D65 white point's xy chromaticity.
 const D65: [f64; 2] = [0.3127, 0.3290];
+
+/// The D50 white point's xy chromaticity, as ROMM RGB defines it
+/// (`crate::colorimetry::D50_XY`, the ICC connection space's white).
+const D50: [f64; 2] = [crate::colorimetry::D50_XY.0, crate::colorimetry::D50_XY.1];
 
 fn xy_to_xyz([x, y]: [f64; 2]) -> [f64; 3] {
     [x / y, 1.0, (1.0 - x - y) / y]
@@ -78,21 +103,30 @@ fn invert(m: &M3) -> M3 {
     inv.map(|row| row.map(|v| v / det))
 }
 
-/// Linear RGB in `gamut` to CIE XYZ, white at Y = 1.
+/// Linear RGB in `gamut` to CIE XYZ relative to its own white, at Y = 1.
 fn rgb_to_xyz(gamut: Gamut) -> M3 {
     let p = gamut.primaries().map(xy_to_xyz);
     // Columns are the primaries' XYZ, each scaled so that they add up to white.
     let columns: M3 = [[p[0][0], p[1][0], p[2][0]], [p[0][1], p[1][1], p[2][1]], [p[0][2], p[1][2], p[2][2]]];
-    let w = xy_to_xyz(D65);
+    let w = xy_to_xyz(gamut.white());
     let inv = invert(&columns);
     let s: [f64; 3] = std::array::from_fn(|r| (0..3).map(|k| inv[r][k] * w[k]).sum());
     columns.map(|row| [row[0] * s[0], row[1] * s[1], row[2] * s[2]])
 }
 
 /// The matrix that takes linear RGB in `from` to linear RGB in `to`,
-/// row-major. White maps to white, so each row sums to 1.
+/// row-major. White maps to white, so each row sums to 1. Between two
+/// whites the XYZ is adapted with Bradford (`colorimetry::bradford_adaptation`);
+/// between spaces that share one nothing is added, so their matrices are
+/// the ones they have always been.
 pub fn conversion(from: Gamut, to: Gamut) -> [f32; 9] {
-    let m = mul(&invert(&rgb_to_xyz(to)), &rgb_to_xyz(from));
+    let to_xyz = if from.white() == to.white() {
+        rgb_to_xyz(from)
+    } else {
+        let adapt = crate::colorimetry::bradford_adaptation(&xy_to_xyz(from.white()), &xy_to_xyz(to.white()));
+        mul(&adapt, &rgb_to_xyz(from))
+    };
+    let m = mul(&invert(&rgb_to_xyz(to)), &to_xyz);
     [m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]].map(|v| v as f32)
 }
 
@@ -267,5 +301,54 @@ mod tests {
         // P3's red sits a hair outside Rec. 2020's red-blue edge.
         assert!(red[..3].iter().all(|v| (-0.002..=1.0).contains(v)), "{red:?}");
         assert!(Gamut::Srgb.is_inside(Gamut::DisplayP3) && !Gamut::Rec2020.is_inside(Gamut::DisplayP3));
+    }
+
+    const ALL: [Gamut; 5] = [Gamut::Srgb, Gamut::DisplayP3, Gamut::Rec2020, Gamut::AdobeRgb, Gamut::Romm];
+
+    /// `is_inside` is what the primaries say: a gamut is inside another when
+    /// each of its primaries, in the other's linear RGB, has no channel
+    /// below −1/256 of the largest, the gamut warning's margin (the
+    /// tolerance that lets Display P3 in Rec. 2020 and Rec. 2020 in ROMM RGB
+    /// count as inside).
+    #[test]
+    fn containment_follows_the_primaries() {
+        for a in ALL {
+            for b in ALL {
+                let m = conversion(a, b);
+                let measured = (0..3).all(|p| {
+                    let mut c = [0.0f32; 3];
+                    c[p] = 1.0;
+                    let t = apply(&m, c);
+                    let top = t[0].max(t[1]).max(t[2]);
+                    t.iter().all(|&v| v >= -top / 256.0)
+                });
+                assert_eq!(a.is_inside(b), measured, "{a:?} inside {b:?}");
+            }
+        }
+        assert!(!Gamut::DisplayP3.is_inside(Gamut::AdobeRgb) && !Gamut::AdobeRgb.is_inside(Gamut::DisplayP3));
+    }
+
+    /// Every conversion keeps white white, the D50 one's included (Bradford
+    /// adapts the whites), and a conversion there and back is the identity.
+    /// The D65 spaces' matrices do not involve an adaptation at all.
+    #[test]
+    fn the_print_gamuts_convert_white_to_white_and_back() {
+        for a in ALL {
+            for b in ALL {
+                let there = conversion(a, b);
+                let back = conversion(b, a);
+                for row in there.chunks(3) {
+                    assert!(close(row.iter().sum(), 1.0, 2e-6), "{a:?} -> {b:?}: {there:?}");
+                }
+                let c = [0.3, 0.7, 0.1];
+                let round = apply(&back, apply(&there, c));
+                assert!(round.iter().zip(c).all(|(x, y)| close(*x, y, 2e-6)), "{a:?} -> {b:?}: {round:?}");
+            }
+        }
+        // sRGB to Adobe RGB (1998), as its specification's matrices give it.
+        let m = conversion(Gamut::Srgb, Gamut::AdobeRgb);
+        for (got, want) in m.iter().zip([0.7152, 0.2848, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0412, 0.9588]) {
+            assert!(close(*got, want, 2e-4), "{m:?}");
+        }
     }
 }
