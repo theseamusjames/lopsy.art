@@ -30,9 +30,10 @@ Nothing in `camera_colour.rs` has changed.
    DNG ColorMatrix is written for. Every format the RAW interface opens
    works: RAF, DNG, ARW, CR2, NEF.
 2. **Finds the patches.** You give the centres of the four corner patches
-   (or `--find` looks for the chart, below), in this order: dark skin, bluish green, black, white (the chart's top
-   left, top right, bottom right and bottom left as it is printed,
-   whichever way it lies in the picture). A projective map from them
+   (or `--find` looks for the chart, below), in this order: dark skin,
+   bluish green, black, white (the chart's top left, top right, bottom
+   right and bottom left as it is printed, whichever way it lies in the
+   picture). A projective map from them
    places every patch, so a chart seen at an angle is sampled where its
    patches are. Each patch is sampled over a square half its pitch across,
    about its centre (`--sample`); a patch fills about 85 % of its pitch,
@@ -41,8 +42,8 @@ Nothing in `camera_colour.rs` has changed.
 3. **Measures each patch robustly.** Samples at or above 90 % of a
    channel's clip level, where the decoders' highlight reconstruction
    starts to blend a channel (`raf::highlights::RAMP_START`), are left out
-   and counted; a patch more than 1 %
-   clipped, or with fewer than 20 samples, is left out of the fit. Each
+   and counted; a patch more than 1 % clipped, or with fewer than 20
+   samples, is left out of the fit. Each
    channel's highest and lowest 10 % are dropped before the mean
    (`--trim`): dust, specks of glare, hot pixels. The report gives each
    patch's spread and how much its four quadrants differ (a square that
@@ -108,7 +109,7 @@ square about every patch centre and, at each size, moves the corners
 (each coordinate, and the whole chart shifted, scaled and turned) to keep
 the 24 squares as even as they can be, stopping at the first size whose
 squares no longer fit. Corners up to about a quarter of a pitch out come
-back to within 0.02 of a pitch on the synthetic charts; the report says how
+back to within 0.03 of a pitch on the synthetic charts; the report says how
 far they moved, and warns past a quarter of a pitch.
 
 ### The reference values
@@ -124,8 +125,8 @@ colour-science project carries
 (`colour.characterisation.datasets.colour_checkers`, BSD-3-Clause, which
 cites X-Rite 2016). The two editions differ by 0.85 ΔE00 on average, by
 1.95 at most (the white patch); use the edition of the chart in the
-picture. The ColorChecker Passport's 24-patch target is specified to the
-same values, in the same layout.
+picture. The ColorChecker Passport's 24-patch target has the same layout;
+whether X-Rite specifies it to exactly these values was not checked.
 
 ### Assumptions and limits
 
@@ -155,15 +156,15 @@ same values, in the same layout.
   (`chart_calibration_spectral.rs`).
 - **Flare and glare.** Veiling glare lifts the dark patches toward the
   light's colour; it is why black is left out of the white balance, and
-  the grey row's luminance against the fit shows it (black reading
-  several per cent bright). A glossy reflection on a patch shows as
+  the grey row's luminance against the fit shows it (black typically
+  reading a few per cent bright). A glossy reflection on a patch shows as
   spread and quadrant unevenness. Matte charts, light from the side and a
   lens hood avoid both.
 - **An old or faded chart** is not the reference any more; nothing here
   can tell. Prefer a chart within its stated life.
 - **The decode is the develop chain's.** A RAF's linear renders pass
-  through its chroma noise filter (through the X-Trans matrix and back) and
-  its demosaic; on an exact synthetic chart that leaves the matrix within
+  through its chroma noise filter (through the body's matrix and back)
+  and its demosaic; on an exact synthetic chart that leaves the matrix within
   0.001 of the truth. Highlight reconstruction does not touch a sample
   below 90 % of its clip level, which is all the tool uses: expose the
   chart so its white patch stays under that.
@@ -194,8 +195,9 @@ the white level and a read noise of 8 levels in 16,383 (variance
 `2e-5 · v + 0.0005²` of the white level). Each patch is measured from about
 1,300 (the RAF) to 2,800 pixels. Every case passes its test's tolerance
 with seven other noise draws. With ten times that noise variance (about
-ISO 1600), the RAF case's matrix moved by 0.025 to 0.05 from one noise draw
-to the next: calibrate from base-ISO shots.
+ISO 1600), the RAF case without the light fitted came out 0.024 to 0.049
+off over five noise draws, against 0.029 to 0.036 at base ISO: calibrate
+from base-ISO shots.
 
 ## Which bodies to calibrate first
 
