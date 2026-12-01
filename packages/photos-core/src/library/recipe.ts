@@ -702,11 +702,17 @@ export function areaEffectPath(areaId: string, path: string): string {
 export const DEFAULT_VIGNETTE_SIZE = 6000 / 95;
 export const DEFAULT_VIGNETTE_FEATHER = 6500 / 95;
 
-/** Defringe's hue ranges by default, OkLCh degrees: where purple and green fringes fall on real photos. */
-export const DEFRINGE_PURPLE_HUE = 310;
+/**
+ * Defringe's hue ranges by default, OkLCh degrees of scene-linear colour:
+ * where the chroma beside strong edges on real photos has more than the
+ * rest of the photo (violet, 270..330), and green fringes kept clear of
+ * foliage's yellow-greens (below 135) and of blue skies (below 265).
+ * `engine/core/tests/defringe_raf.rs` measures them.
+ */
+export const DEFRINGE_PURPLE_HUE = 300;
 export const DEFRINGE_PURPLE_WIDTH = 60;
-export const DEFRINGE_GREEN_HUE = 150;
-export const DEFRINGE_GREEN_WIDTH = 50;
+export const DEFRINGE_GREEN_HUE = 155;
+export const DEFRINGE_GREEN_WIDTH = 40;
 
 export const DEFAULT_RECIPE: Recipe = {
   pipeline: PIPELINE_VERSION,

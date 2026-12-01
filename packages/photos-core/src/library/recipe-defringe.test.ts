@@ -12,7 +12,7 @@ import {
 
 describe('defringe in the recipe', () => {
   it('is off by default, with the measured hue ranges', () => {
-    expect(DEFAULT_RECIPE.defringe).toEqual({ purple: 0, purpleHue: 310, purpleWidth: 60, green: 0, greenHue: 150, greenWidth: 50 });
+    expect(DEFAULT_RECIPE.defringe).toEqual({ purple: 0, purpleHue: 300, purpleWidth: 60, green: 0, greenHue: 155, greenWidth: 40 });
     expect(recipeFromPaths({}).defringe).toEqual(DEFAULT_RECIPE.defringe);
   });
 
@@ -37,7 +37,7 @@ describe('defringe in the recipe', () => {
       'defringe.greenHue': 400,
       'defringe.greenWidth': 'wide',
     });
-    expect(r.defringe).toEqual({ purple: 100, purpleHue: 240, purpleWidth: 120, green: 0, greenHue: 210, greenWidth: 50 });
+    expect(r.defringe).toEqual({ purple: 100, purpleHue: 240, purpleWidth: 120, green: 0, greenHue: 210, greenWidth: 40 });
     const paths = recipeToPaths(r);
     expect(paths['defringe.purpleHue']).toBe(240);
     expect(recipeFromPaths(paths).defringe).toEqual(r.defringe);
@@ -45,11 +45,11 @@ describe('defringe in the recipe', () => {
 
   it('belongs to the Lens group: copied, pasted and saved in presets with it', () => {
     expect(groupOfPath('defringe.purple')).toBe('lens');
-    const r = recipeFromPaths({ 'defringe.purple': 60, 'defringe.purpleHue': 300 });
+    const r = recipeFromPaths({ 'defringe.purple': 60, 'defringe.purpleHue': 290 });
     expect(isGroupDefault(r, 'lens')).toBe(false);
     const picked = pickGroups(r, ['lens']);
     expect(picked['defringe.purple']).toBe(60);
-    expect(picked['defringe.purpleHue']).toBe(300);
+    expect(picked['defringe.purpleHue']).toBe(290);
     expect(picked['defringe.green']).toBe(0);
     expect(sanitizeRecipeValues({ 'defringe.green': 500, 'defringe.nonsense': 3 })).toEqual({ 'defringe.green': 100 });
   });
