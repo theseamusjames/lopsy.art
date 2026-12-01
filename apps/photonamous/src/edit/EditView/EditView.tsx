@@ -542,6 +542,8 @@ export function EditView({
   // The section that goes away takes its eye with it, so nothing is hidden that has no eye on screen.
   useEffect(() => {
     const gone = isMonochrome ? 'colorByHue' : BW_MIX_GROUP.id;
+    // Color by hue's on-photo tool goes with its section.
+    if (isMonochrome) setTargeted((on) => (on === 'colorByHue' ? null : on));
     setHidden((prev) => {
       if (!prev.has(gone)) return prev;
       const next = new Set(prev);
