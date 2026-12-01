@@ -57,6 +57,7 @@ pub mod lens;
 pub mod perspective_lines;
 pub mod working_space;
 pub mod tone;
+pub mod camera_calibration;
 pub mod film_look;
 pub mod monochrome;
 pub mod scene_tone;

@@ -255,6 +255,14 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   decoded), a Canon sRAW or mRAW, a High Efficiency, Medium or Small NEF,
   a NEF whose white balance is not in the clear (the D70's) and a COOLPIX
   NRW.
+- **Camera calibration and the profile's Amount**
+  (`lopsy_core::camera_calibration`) come beside the RAW develop settings
+  in `setRawDevelop`'s JSON (`calibration`, `profileAmount`) and act on
+  the working space only: the calibration's matrix (the working space's
+  primaries moved in hue and saturation, white kept) follows `camToRgb`
+  in the RAW step, its shadows tint follows the exposure there, and the
+  Amount blends the tone step's profile part with the colour before it.
+  Absent or at their defaults, nothing is composed or blended.
 - Develop shaders compile lazily through `ShaderPrograms::<name>()`, never
   in `compile_all`.
 - **Tiles.** A document can be one rectangle of a larger picture

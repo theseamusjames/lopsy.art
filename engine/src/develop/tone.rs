@@ -130,6 +130,7 @@ pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams
         look_shape: look.shape,
         look_consts: look.consts,
         look_table: look.table,
+        profile_amount: raw.map_or(1.0, |s| s.controls.profile_amount),
     }
 }
 

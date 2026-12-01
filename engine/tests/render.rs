@@ -1339,6 +1339,28 @@ fn the_tone_step_matches_its_cpu_reference() {
     assert_no_gpu_errors();
 }
 
+#[test]
+fn the_profile_amount_in_the_tone_step_matches_its_cpu_reference() {
+    let Some(mut engine) = engine(4, 4) else { return };
+    let program = engine.shaders.tone().expect("compiles");
+    let s = develop_settings();
+    for amount in [0.0f32, 0.5, 2.0] {
+        let mut json: serde_json::Value = serde_json::to_value(&s).unwrap();
+        json["profileAmount"] = serde_json::json!(amount);
+        commands::develop::set_raw_develop_json(&mut engine, &json.to_string()).expect("develop");
+        let scene = working_space_picture();
+        let src = float_texture(&mut engine, 16, &scene);
+        let dst = engine.texture_pool.acquire(16, 3).expect("texture");
+        let state = engine.raw_develop.as_ref().expect("state");
+        let (pass, _) = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
+        assert!(pass.draw(Target::Texture(dst)));
+        let tone = lopsy_core::tone::ToneSettings { amount, ..lopsy_core::raf::develop::tone_settings(&s) };
+        let expected = lopsy_core::tone::tone_reference(&as_halves(&scene), &tone);
+        assert_within_halves(&format!("tone at amount {amount}"), &floats(&engine, dst), &as_halves(&expected), 4.0);
+    }
+    assert_no_gpu_errors();
+}
+
 /// The output step drawn on the GPU over `rendered` (16 wide).
 fn gpu_output(engine: &mut EngineInner, rendered: &[f32], settings: &OutputSettings) -> Vec<f32> {
     let program = engine.shaders.output().expect("compiles");
@@ -1670,6 +1692,30 @@ fn the_scene_raw_step_matches_its_cpu_reference() {
     let expected = lopsy_core::raf::develop::scene_reference(&as_halves(&linear), &s);
     assert!(expected.iter().any(|&v| v < 0.0) && expected.iter().any(|&v| v > 1.0), "the picture leaves 0..1 in Rec. 2020");
     assert_within_halves("scene RAW step", &got, &as_halves(&expected), 4.0);
+    assert_no_gpu_errors();
+}
+
+#[test]
+fn the_scene_raw_step_with_a_calibration_matches_its_cpu_reference() {
+    let size = 16u32;
+    let Some(mut engine) = engine(size, size) else { return };
+    commands::layer::add_layer(&mut engine, &layer_json("raw", 0, 0, size, size, 1.0)).expect("layer");
+    let linear = linear_camera_rgb(size);
+    commands::layer::upload_layer_pixels_f32_rect(&mut engine, "raw", size, size, 0, 0, size, size, &linear).expect("pixels");
+    let s = lopsy_core::raf::develop::RawDevelopSettings { base_curve: None, saturation: 1.0, highlight_desaturation: false, ..develop_settings() };
+    let controls: lopsy_core::camera_calibration::ProfileControls = serde_json::from_value(serde_json::json!({
+        "calibration": { "redHue": 60, "greenSaturation": -40, "blueHue": -80, "shadowTint": 70 }
+    }))
+    .unwrap();
+    let mut json = serde_json::to_value(&s).unwrap();
+    json["calibration"] = serde_json::to_value(controls.calibration).unwrap();
+    commands::develop::set_raw_develop_json(&mut engine, &json.to_string()).expect("develop");
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    let got = now(commands::develop::read_rendered_f32(&mut engine));
+    let expected = lopsy_core::raf::develop::scene_reference_with(&as_halves(&linear), &s, &controls);
+    let plain = lopsy_core::raf::develop::scene_reference(&as_halves(&linear), &s);
+    assert!(expected.iter().zip(&plain).any(|(a, b)| (a - b).abs() > 0.01), "the calibration changes the picture");
+    assert_within_halves("scene RAW step with a calibration", &got, &as_halves(&expected), 4.0);
     assert_no_gpu_errors();
 }
 
