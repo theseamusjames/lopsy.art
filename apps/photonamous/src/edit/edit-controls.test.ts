@@ -186,7 +186,14 @@ describe('hidden sections', () => {
   });
 
   it('lists the panel’s sections in its order, Straighten left out', () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'colorCurves', 'color', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'detail', 'lens', 'finish']);
+    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'colorCurves', 'color', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'detail', 'lens', 'finish', 'calibration']);
+  });
+
+  it('hides the camera calibration back to none', () => {
+    const calibrated = applyChanges(DEFAULT_RECIPE, { 'calibration.redHue': 40, 'calibration.shadowTint': -20, 'tone.exposure': 1 });
+    const shown = withoutSections(calibrated, new Set(['calibration']), null);
+    expect(shown.calibration).toEqual(DEFAULT_RECIPE.calibration);
+    expect(shown.tone.exposure).toBe(1);
   });
 
   it('shows the recipe itself while nothing is hidden, or what is hidden is at its defaults', () => {
