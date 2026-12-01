@@ -87,7 +87,7 @@
 //! As for an ARW (`arw`), on the DNG decode's own steps: [`linear`] makes
 //! the prepared plane with `dng::linear::fill_plane` and renders it with
 //! the DNG renders; [`read_nef`], the baked decode, demosaics that plane
-//! bilinearly and finishes it with the DNG baked decode's steps, its
+//! (`dng::demosaic`) and finishes it with the DNG baked decode's steps, its
 //! exposure matched to the camera's preview ([`exposure`]) when the file
 //! has one.
 //!
@@ -541,7 +541,7 @@ pub fn read_nef(data: &[u8]) -> Result<NefImage, String> {
     for v in plane.iter_mut() {
         *v = v.max(0.0);
     }
-    let mut rgb = crate::dng::demosaic::try_bilinear(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Nikon RAW's pixels")?;
+    let mut rgb = crate::dng::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Nikon RAW's pixels")?;
     drop(plane);
     // A clipped channel carries its white-balance gain; with a calibrated
     // matrix (or with the preview's roll-off) every channel is clipped at

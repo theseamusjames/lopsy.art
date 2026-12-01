@@ -58,8 +58,9 @@ use crate::dng::color;
 use crate::film_look::FilmLook;
 
 /// How far (in rows) a linear output pixel reaches into the mosaic: the
-/// highlight reconstruction's window, the demosaic and the separable chroma
-/// median of radius 1. No sharpening.
+/// highlight reconstruction's window, the demosaic (Markesteijn's; the
+/// Bayer one reaches less, `raf::mod`) and the separable chroma median of
+/// radius 1. No sharpening.
 pub const LINEAR_REACH_ROWS: u32 = super::highlights::REACH_ROWS + super::markesteijn::REACH as u32 + 1;
 
 // The linear render reuses `render_band`'s halo, so it must be enough.
