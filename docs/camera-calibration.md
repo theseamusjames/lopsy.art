@@ -10,7 +10,8 @@ calibrated with it yet, because the studio scenes it was built for
 (DPReview's) could not be downloaded from the sandbox it was written in.
 Nothing in `camera_colour.rs` has changed.
 
-- The tool: `engine/core/src/bin/lopsy-calibrate.rs`.
+- The tool: `engine/core/src/bin/lopsy-calibrate.rs` (`--help` lists its
+  options).
 - The method: `engine/core/src/chart_calibration/` (`mod.rs` is the map).
 - Its tests: `engine/core/tests/chart_calibration.rs` (synthetic charts,
   and a synthetic X-Trans RAF through the RAW interface) and
@@ -28,8 +29,8 @@ Nothing in `camera_colour.rs` has changed.
    as-shot gains) gives the camera's own RGB over its white level: what a
    DNG ColorMatrix is written for. Every format the RAW interface opens
    works: RAF, DNG, ARW, CR2, NEF.
-2. **Finds the patches.** You give the centres of the four corner patches,
-   in this order: dark skin, bluish green, black, white (the chart's top
+2. **Finds the patches.** You give the centres of the four corner patches
+   (or `--find` looks for the chart, below), in this order: dark skin, bluish green, black, white (the chart's top
    left, top right, bottom right and bottom left as it is printed,
    whichever way it lies in the picture). A projective map from them
    places every patch, so a chart seen at an angle is sampled where its
@@ -273,6 +274,12 @@ cd engine
 cargo build -p lopsy-core --release --bin lopsy-calibrate
 T=./target/release/lopsy-calibrate
 
+# 0. Let the tool look for the chart. If it finds one, this is the whole job;
+#    check /tmp/check.png and the notes as below.
+$T ~/dpreview/canon-6d-ii.CR2 --find --chart classic-2014 --illuminant d55 \
+    --preview /tmp/check.png --json /tmp/canon-6d-ii.json
+
+# Otherwise, by hand:
 # 1. The whole scene, to find the chart.
 $T ~/dpreview/canon-6d-ii.CR2 --preview /tmp/scene.png
 #    "its pixel (i, j) is the frame's (3.00·i, 3.00·j); as fractions, (i / 2000, j / 1333)"
@@ -325,13 +332,30 @@ Then check, in this order:
    the chart edition and light assumed, and the fitted and current mean
    ΔE00.
 
-## Why not an automatic chart finder
+## The chart finder
 
-The tool takes four points rather than finding the chart (`--snap` only
-refines them). DPReview's
-scene is a still life full of saturated, patterned objects, several of
-them colour targets; a finder that is right in most scenes and silently
-wrong in one would put a wrong matrix in the table. Four points read off a
-full-size zoom take a minute per body, the preview shows at once whether
-they are right, and the warnings catch the wrong order. A finder can come
-later if many bodies are calibrated.
+`--find` looks for the chart when no corners are given
+(`chart_calibration::locate`). It searches the binned view (about 1600
+pixels across) for a chart facing the camera, upright or turned a quarter,
+a half or three quarters: every pitch from 10 pixels up in steps of 6 %,
+every position a third of a pitch apart, with summed-area tables so each
+patch's mean and spread is a few lookups. A placement counts only if its
+grey row darkens in order (each step at least 15 %, white at least four
+times black), its middle greys agree on the light's colour to 12 %, and,
+white-balanced by them, its 18 colour patches' log chromaticities
+correlate with the reference patches' through sRGB primaries. The score is
+that correlation less the patches' spread; the best placement is snapped,
+in the binned view and again at full size.
+
+Measured: on synthetic scenes (a patterned background, 40 coloured cards,
+and a decoy grid with the chart's grey row and its colours in reverse
+order) it finds the chart at all four quarter turns, tilted up to 2°, at
+pitches of 15 to 34 pixels, to within 0.03 of a pitch, scoring 0.83 to 0.87
+while the decoy scores about 0; on the eight sample RAFs, none of which
+holds a chart, the best placements score 0.12 to 0.47, and the tool
+refuses anything under 0.6. It takes about 6 seconds on a 40-megapixel
+file. It has not seen a real chart: on DPReview's still life, full of
+saturated objects and other targets, check its preview every time, and
+fall back to `--corners` (with `--snap`) when it refuses or picks the
+wrong thing. A placement elsewhere scoring within 0.3 of the best is
+reported as a warning.
