@@ -376,6 +376,12 @@ is `docs/photonamous-spec.md`; running and setup are in
   already in the library. White balance comes across for JPEG, PNG and
   TIFF photos; a RAW file keeps its as-shot white balance, because
   a sidecar's Kelvin values only map through the photo's own scale.
+  A `crs:CameraProfile` that names a camera profile the library has
+  (**Added profiles**, by its exact name) chooses it; another name (an
+  editor's built-in profiles) is left alone and the photo keeps its
+  camera's look. The library's profiles are listed once an import, and
+  only when a sidecar names one; on Google Drive that list waits for
+  Reconnect like the uploads do.
 - Each file is hashed, uploaded into `Originals/<year>/<month>/`, checked
   against its hash, and added with its metadata (capture time,
   orientation, camera, lens, exposure, GPS). Previews (512 and 2048 px)
@@ -807,7 +813,8 @@ the newer version made.
   camera's. A photo whose file does not record its white balance, the
   8-bit fallback, and a photo whose recipe names a profile that is gone
   or for another camera develop with the camera's own look. XMP sidecars
-  write it as `crs:CameraProfile` with its name. On Google Drive with sign-in
+  write it as `crs:CameraProfile` with its name, and a sidecar imported
+  with a photo chooses it by that name. On Google Drive with sign-in
   needed, adding, listing, reading and removing profiles wait for
   Reconnect instead of failing: **Add profile…** (and the Remove
   dialog) show the Reconnect prompt while they wait, and go on by

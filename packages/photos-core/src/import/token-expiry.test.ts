@@ -6,6 +6,8 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { addCameraProfile } from '../library/camera-profiles';
+import type { Recipe } from '../library/recipe';
 import { sha256Hex } from './hash';
 import { startImport } from './importer';
 import type { ImportContext } from './importer';
@@ -187,5 +189,39 @@ describe('an import that outlives the Google token', () => {
     const result = await job.finished;
     expect(result.items.every((i) => i.state === 'queued' && i.error === 'Paused')).toBe(true);
     expect(result.needsSignIn).toBe(false);
+  });
+});
+
+describe('a sidecar that names a camera profile, on Drive', () => {
+  it("waits for sign-in to list the library's profiles, then selects the one it names", async () => {
+    const h = await driveImportHarness();
+    const root = await h.adapter.getRoot();
+    const studio = await addCameraProfile(h.adapter, { ...h.session.layout, dataId: root.id }, new Uint8Array(200).fill(9), {
+      name: 'Studio Look',
+      cameraModel: 'Fujifilm X-T3',
+    });
+    const recipes = new Map<string, Recipe>();
+    Object.assign(h.session, { setRecipe: (versionId: string, recipe: Recipe) => recipes.set(versionId, recipe) });
+    let refused = false;
+    h.beforeFetch = (request) => {
+      // The token runs out just as the importer asks Drive for the library's camera profiles.
+      if (!refused && decodeURIComponent(request.url).includes("value='camera-profile'")) {
+        refused = true;
+        h.expireAll();
+      }
+    };
+    const sidecar = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:HasSettings="True" crs:CameraProfile="Studio Look"/></rdf:RDF></x:xmpmeta>`;
+    const job = startImport([jpegFile('IMG_0001.JPG', 1), new File([sidecar], 'IMG_0001.xmp')], context(h));
+    await waitForSignInNeeded(job);
+    expect(refused).toBe(true);
+    expect(job.getProgress().items.some((i) => i.state === 'failed')).toBe(false);
+    await h.tokens.requestInteractive();
+    const result = await job.finished;
+    expect(result.items.map((i) => [i.state, i.state === 'done' ? i.error : null])).toEqual([
+      ['done', null],
+      ['skipped', null],
+    ]);
+    const asset = h.session.getView().assets.get(result.items[0]?.assetId ?? '');
+    expect(recipes.get(asset?.primaryVersionId ?? '')?.profile.id).toBe(studio.id);
   });
 });
