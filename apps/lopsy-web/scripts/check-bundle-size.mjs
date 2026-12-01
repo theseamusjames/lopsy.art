@@ -156,9 +156,25 @@ const MARGIN = 0.03;
 // the check failed on every PR, whether or not it touched the engine. The
 // wasm was inside the margin (-0.59 % raw, +0.71 % gzip) and keeps its
 // budget.
+//
+// Both were re-based after Photonamous' editing tools, to what CI measured
+// with all of them in and #1881's noise reduction merged (run 46588277948:
+// wasm 5,664,130 B raw and 2,342,839 B gzip, +2.97 % and +3.86 % over the
+// old budget; glue 326,265 B and 43,314 B, +1.81 % and +2.97 %), because
+// together they had used the whole margin though each stayed inside it.
+// The wasm grew by #1881's wavelet noise reduction and noise profiles
+// (+0.46 % raw, +1.63 % gzip on its own, merged without a raise) and by
+// the tools: Auto white balance's neutral (lopsy_core::scene_white,
+// readSceneNeutral), the black & white mix (lopsy_core::bw_mix,
+// setDevelopMonochrome, readAutoMonochromeMix), the colour curves in the
+// look pass, masks that follow edges and smoothed ranges (three develop
+// shaders), the perspective line finder (lopsy_core::perspective_lines,
+// detectPerspectiveLines), and spot fixes (lopsy_core::spots, the spot
+// shader, setDevelopSpots, findSpotSource); the glue by those exports.
+// Every develop pass compiles lazily, so Lopsy pays only the download.
 const BUDGET = {
-  'lopsy_wasm_bg.wasm': { raw: 5_500_609, gzip: 2_255_746 },
-  'lopsy_wasm.js': { raw: 320_452, gzip: 42_065 },
+  'lopsy_wasm_bg.wasm': { raw: 5_664_130, gzip: 2_342_839 },
+  'lopsy_wasm.js': { raw: 326_265, gzip: 43_314 },
 };
 
 function format(bytes) {
