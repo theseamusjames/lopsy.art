@@ -2012,6 +2012,48 @@ fn the_look_pass_matches_its_cpu_reference() {
     assert_no_gpu_errors();
 }
 
+/// Black and white with a mix (both bases, a mix that changes sharply
+/// from band to band, with a grade and curves after it and an area whose
+/// Saturation it ignores) against `lopsy_core::look::look_reference`.
+#[test]
+fn black_and_white_mix_matches_the_reference() {
+    let Some(mut engine) = engine(16, 3) else { return };
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    commands::develop::set_image_areas(&mut engine, &radial_area(8.0, 1.5, 5.0, 2.0, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 70.0])).expect("areas");
+    let rendered = working_space_picture();
+    let mut look = vec![30.0f32, 50.0];
+    look.extend((0..24).map(|k| if k % 3 == 2 { 60.0 } else { 0.0 }));
+    look.extend_from_slice(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.04, 0.0, -0.04, 0.0, 1.0, 0.2]);
+    commands::develop::set_develop_look(&mut engine, &look).expect("look");
+    let mut curves = curve_table(0.05, 0.55, 0.95);
+    curves.extend(curve_table(0.0, 0.5, 1.0).repeat(3));
+    commands::develop::set_develop_curves(&mut engine, &curves).expect("curves");
+    let mix = [100.0f32, -100.0, 70.0, -40.0, 100.0, -100.0, 30.0, -60.0];
+    for base in [0.0f32, 1.0] {
+        let mut values = vec![base];
+        values.extend_from_slice(&mix);
+        commands::develop::set_develop_monochrome(&mut engine, &values).expect("monochrome");
+        let gpu = gpu_look(&mut engine, &rendered);
+        let tables = lopsy_core::look::parse_curves(&as_halves(&curves)).unwrap();
+        let tables = [0, 1, 2, 3].map(|k| if k == 0 { tables[k].clone() } else { None });
+        let areas = lopsy_core::areas::parse_areas(engine.areas.as_deref().unwrap()).unwrap().0;
+        let inputs = lopsy_core::look::LookInputs {
+            settings: lopsy_engine::develop::look::document_run(&engine).settings,
+            curves: &tables,
+            areas: &areas,
+            area_vibrance: &[],
+        };
+        assert!(inputs.settings.mono.is_some());
+        let expected = lopsy_core::look::look_reference(&as_halves(&rendered), 16, 3, &inputs);
+        // The look pass's own trip into OkLab (cube roots, atan2) and the
+        // mix's exp2: as for the colour step, 4 half-float units.
+        assert_within_halves(&format!("black and white, base {base}"), &gpu, &as_halves(&expected), 4.0);
+    }
+    commands::develop::clear_develop_monochrome(&mut engine);
+    assert!(lopsy_engine::develop::look::document_run(&engine).settings.mono.is_none());
+    assert_no_gpu_errors();
+}
+
 #[test]
 fn saturation_down_gives_equal_channels_and_zero_looks_change_nothing() {
     let Some(mut engine) = engine(16, 3) else { return };

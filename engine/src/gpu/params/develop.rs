@@ -305,6 +305,10 @@ uniforms! {
         pub area_count: i32,
         pub area_vibrance: Vec4Array<2>,
         pub region: [f32; 4],
+        pub mono_on: i32,
+        pub mono_base: i32,
+        pub mono_consts: [f32; 2],
+        pub mono_mix: Vec4Array<2>,
     }
 }
 

@@ -4,9 +4,12 @@
 //! and its CPU reference. The document's look also blends each area's
 //! Saturation and its layer's Vibrance through the area's mask; an area's
 //! layer runs the pass again with its own Color by hue, grade and curves
-//! over a copy of the image (`compositor::apply_area_layers`).
+//! over a copy of the image (`compositor::apply_area_layers`). Black and
+//! white with a mix (`setDevelopMonochrome`, `lopsy_core::bw_mix`) is the
+//! document's run only: it replaces the colour step there.
 
 use lopsy_core::areas::{MAX_AREAS, STRIDE};
+use lopsy_core::bw_mix::{FULL_CHROMA as MONO_FULL_CHROMA, MAX_STOPS as MONO_MAX_STOPS};
 use lopsy_core::color_mixer::{BAND_HUES, HUE_SHIFT_MAX_DEG, LUM_FULL_CHROMA, LUM_SHIFT_MAX};
 use lopsy_core::look::{oklab_matrices, LookSettings, CURVE_ENTRIES, VIBRANCE_CHROMA, VIBRANCE_STRENGTH};
 use lopsy_core::scene_tone::AreaTone;
@@ -83,6 +86,9 @@ pub struct LookRun<'a> {
 impl LookRun<'_> {
     fn color_on(&self) -> bool {
         let s = &self.settings;
+        if s.mono.is_some() {
+            return true;
+        }
         let areas = self.areas.chunks_exact(STRIDE).enumerate().any(|(i, a)| a[15] != 0.0 || self.area_vibrance[i] != 0.0);
         s.vibrance != 0.0 || s.saturation != 0.0 || s.has_mixer() || areas
     }
@@ -96,7 +102,7 @@ impl LookRun<'_> {
 /// The document's own run: its look, its curves, its areas.
 pub fn document_run(engine: &EngineInner) -> LookRun<'_> {
     LookRun {
-        settings: engine.develop_look.unwrap_or_default(),
+        settings: LookSettings { mono: engine.develop_mono, ..engine.develop_look.unwrap_or_default() },
         curves: engine.develop_curves,
         areas: engine.areas.as_deref().unwrap_or(&[]),
         area_vibrance: area_vibrance(engine),
@@ -105,7 +111,7 @@ pub fn document_run(engine: &EngineInner) -> LookRun<'_> {
 
 /// An area layer's own run: its Color by hue, grade and curves, no areas.
 pub fn area_run(look: Option<AreaLook>, curves: Option<CurvesState>) -> LookRun<'static> {
-    let settings = look.map_or_else(LookSettings::default, |l| LookSettings { vibrance: 0.0, saturation: 0.0, ..l.settings });
+    let settings = look.map_or_else(LookSettings::default, |l| LookSettings { vibrance: 0.0, saturation: 0.0, mono: None, ..l.settings });
     LookRun { settings, curves, areas: &[], area_vibrance: [0.0; MAX_AREAS] }
 }
 
@@ -136,6 +142,10 @@ pub fn params(run: &LookRun) -> LookParams {
         area_count: (run.areas.len() / STRIDE) as i32,
         area_vibrance: Vec4Array::from_floats(&run.area_vibrance),
         region: lopsy_core::tile::NO_REGION,
+        mono_on: i32::from(s.mono.is_some()),
+        mono_base: s.mono.map_or(0, |m| m.base_flag()),
+        mono_consts: [MONO_MAX_STOPS, MONO_FULL_CHROMA],
+        mono_mix: Vec4Array::from_floats(&s.mono.map_or([0.0; 8], |m| m.mix)),
     }
 }
 

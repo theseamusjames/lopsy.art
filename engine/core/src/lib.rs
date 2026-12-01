@@ -61,6 +61,7 @@ pub mod scene_tone;
 pub mod scene_stats;
 pub mod scene_white;
 pub mod look;
+pub mod bw_mix;
 pub mod output;
 pub mod psd;
 pub mod text_types;

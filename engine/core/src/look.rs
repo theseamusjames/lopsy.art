@@ -20,6 +20,10 @@
 //!    gamut limit and without clamping; the output step maps the gamut. Its
 //!    hue and luminance run ±150 and its saturation −100..150 here
 //!    ([`MIXER_LIMITS`]); the old pass keeps ±100.
+//!    **Black and white with a mix** (`LookSettings::mono`) replaces this
+//!    step while it is set: each pixel becomes its grey by `crate::bw_mix`,
+//!    and Saturation, Vibrance, Color by hue and the areas' Saturation and
+//!    Vibrance do nothing (there is no colour for them to act on).
 //! 2. **Colour grading**, the 18 values of `setImageColorGrading` (four
 //!    wheels of tint and luminance offsets, the balance exponent and the
 //!    crossover width), with its ranges on rendered luminance through the
@@ -39,6 +43,7 @@
 //! as it does on an sRGB image.
 
 use crate::areas::{self, Area};
+use crate::bw_mix::{mono_pixel, MonoMix};
 use crate::scene_tone::SLIDER_END;
 use crate::color_mixer::{band_weights, HUE_SHIFT_MAX_DEG, LUM_FULL_CHROMA, LUM_SHIFT_MAX, VALUES_LEN as MIXER_LEN};
 use crate::working_space::{conversion, luma, srgb_decode, srgb_encode, Gamut};
@@ -138,18 +143,21 @@ pub const MIXER_LIMITS: [(f32, f32); 3] = [(-SLIDER_END, SLIDER_END), (CHROMA_FL
 
 /// The look's settings: Vibrance and Saturation (−100..150), Color by hue
 /// (24 values, `crate::color_mixer`'s layout) and a colour grade, `None`
-/// when its wheels are all neutral.
+/// when its wheels are all neutral, and black and white with a mix in place
+/// of the colour step (`setDevelopMonochrome`), `None` when the photo keeps
+/// its colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LookSettings {
     pub vibrance: f32,
     pub saturation: f32,
     pub mixer: [f32; MIXER_LEN],
     pub grading: Option<[f32; GRADING_LEN]>,
+    pub mono: Option<MonoMix>,
 }
 
 impl Default for LookSettings {
     fn default() -> Self {
-        Self { vibrance: 0.0, saturation: 0.0, mixer: [0.0; MIXER_LEN], grading: None }
+        Self { vibrance: 0.0, saturation: 0.0, mixer: [0.0; MIXER_LEN], grading: None, mono: None }
     }
 }
 
@@ -189,6 +197,7 @@ impl LookSettings {
             saturation: saturation.clamp(CHROMA_FLOOR, SLIDER_END),
             mixer: m,
             grading: has_grade.then_some(g),
+            mono: None,
         })
     }
 
@@ -197,7 +206,7 @@ impl LookSettings {
     }
 
     pub fn is_identity(&self) -> bool {
-        self.vibrance == 0.0 && self.saturation == 0.0 && !self.has_mixer() && self.grading.is_none()
+        self.vibrance == 0.0 && self.saturation == 0.0 && !self.has_mixer() && self.grading.is_none() && self.mono.is_none()
     }
 }
 
@@ -341,6 +350,15 @@ pub fn look_reference_at(rgba: &[f32], w: usize, h: usize, inputs: &LookInputs, 
     for y in 0..h {
         for x in 0..w {
             let i = (y * w + x) * 4;
+            if let Some(mono) = &s.mono {
+                let mut c = mono_pixel(&m, [out[i], out[i + 1], out[i + 2]], mono);
+                if let Some(g) = &s.grading {
+                    c = grade_pixel(c, g);
+                }
+                c = curves_pixel(c, inputs.curves);
+                out[i..i + 3].copy_from_slice(&c);
+                continue;
+            }
             let (mut sat, mut vib) = (s.saturation, s.vibrance);
             for (k, a) in inputs.areas.iter().enumerate() {
                 let (px, py) = crate::tile::whole_point(region, x, y);
@@ -509,6 +527,34 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Black and white with a mix: every pixel grey, whatever Saturation,
+    /// Vibrance and Color by hue say, and a grade after it still tones the
+    /// greys (a toned black and white).
+    #[test]
+    fn a_mix_makes_greys_and_a_grade_tones_them() {
+        use crate::bw_mix::{MonoBase, MonoMix};
+        let px = picture();
+        let mono = MonoMix { base: MonoBase::Luminance, mix: [60.0, 0.0, 0.0, 0.0, 0.0, -80.0, 0.0, 0.0] };
+        let settings = LookSettings { saturation: 80.0, vibrance: 40.0, mixer: [50.0; MIXER_LEN], mono: Some(mono), ..Default::default() };
+        let grey = run(&px, settings, &NO_CURVES);
+        for p in grey.chunks(4) {
+            assert!(p[0] == p[1] && p[1] == p[2], "{p:?}");
+        }
+        let mut g = [0.0f32; GRADING_LEN];
+        g[12] = 0.04;
+        g[14] = -0.04;
+        g[16] = 1.0;
+        g[17] = 0.2;
+        let toned = run(&px, LookSettings { grading: Some(g), ..settings }, &NO_CURVES);
+        for (t, p) in toned.chunks(4).zip(grey.chunks(4)) {
+            if p[0] > 0.01 {
+                assert!(t[0] > t[2], "warm: {t:?} from {p:?}");
+            }
+            assert_eq!(t[3], p[3]);
+        }
+        assert!(!LookSettings { mono: Some(mono), ..Default::default() }.is_identity());
     }
 
     #[test]
