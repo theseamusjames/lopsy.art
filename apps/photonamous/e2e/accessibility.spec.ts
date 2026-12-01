@@ -409,6 +409,12 @@ test('every view, as a user reaches it', async ({ page }) => {
     await expect(edit.getByRole('group', { name: 'Mask 2 brush', exact: true })).toBeVisible();
   });
 
+  await step(page, 'edit view, masks, a brush that follows edges', async () => {
+    const follow = edit.getByRole('group', { name: 'Mask 2 brush', exact: true }).getByRole('button', { name: 'Follow edges', exact: true });
+    await follow.click();
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  });
+
   await step(page, 'edit view, masks, a brightness range open with its controls', async () => {
     await newMask(page, 'Brightness range');
     await expect(page.getByTestId('range-picker')).toBeVisible();

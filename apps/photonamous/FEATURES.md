@@ -1131,16 +1131,19 @@ the newer version made.
     percent of the photo's long edge), **Feather**, **Flow** (how much
     one stroke lays down; going over a place again in another stroke
     builds it up), **Erase** (a toggle: strokes take the brush's part
-    away) and **Clear strokes** (every stroke of that brush gone, as one
-    step), with a line of help. The brush's settings are the tool's,
-    kept on this device, not part of the edit; each stroke keeps what it
-    was painted with. For a brightness range, **Pick from photo** (a
+    away), **Follow edges** (a toggle: each stroke keeps to what looks
+    like the photo under the brush's centre, below) and **Clear strokes**
+    (every stroke of that brush gone, as one step), with a line of help.
+    The brush's settings are the tool's, kept on this device, not part
+    of the edit; each stroke keeps what it was painted with, Follow
+    edges included. For a brightness range, **Pick from photo** (a
     toggle), **From** and **To** (the brightness it covers, 0 black to
     100 white; From is never above To, so moving one past the other
-    takes the other along) and **Softness** (how far past them it fades
-    out); for a colour range, Pick from photo, a swatch of its colour
-    (at one lightness), **Hue**, **Saturation**, **Range** (how near a
-    colour must be) and **Softness**.
+    takes the other along), **Softness** (how far past them it fades
+    out) and **Smoothness** (below); for a colour range, Pick from
+    photo, a swatch of its colour (at one lightness), **Hue**,
+    **Saturation**, **Range** (how near a colour must be), **Softness**
+    and **Smoothness**.
   - **Amount** and its own Exposure, Contrast, Highlights, Shadows,
     Temperature, Tint and Saturation (worked out as the photo's own
     sliders are, so a mask's Temperature or Exposure moves as far as the
@@ -1202,7 +1205,27 @@ the newer version made.
   brightness, so a surface matches itself in light and in shade; the
   deepest shadows count as grey, whatever their noise. A Brightness
   range that intersects is how a colour range is kept to the light or
-  the dark. A range is worked out pixel by pixel, with no smoothing.
+  the dark. At Smoothness 0 (where a range starts) it is worked out
+  pixel by pixel, as before Smoothness, so noise in the photo can take
+  single pixels in and out of it. Smoothness evens the range out over
+  the parts of the photo that look alike (an edge-preserving filter on
+  the photo before any edit): the speckle becomes one even value, while
+  across an edge, where the photo changes, nothing is averaged, so a
+  hard edge stays hard and in place (within a pixel). Its reach is a
+  share of the photo's long edge, so the mask looks the same on screen,
+  at full size, in the detail view and in an export, tiles included;
+  more Smoothness also evens out larger differences. Each release is
+  one history step ("Mask 1 brightness: smoothness 40").
+
+  A stroke painted with **Follow edges** on lays itself down only on
+  what looks like the photo (as shot, before any edit) under the
+  brush's centre as it passes: painting a sky with a wide brush stops
+  at a roof's edge, whatever the brush's size, and an erase stroke with
+  it takes the mask away only from its own side. Where the brush's
+  centre crosses the edge, the stroke goes over with it. A stroke
+  painted without it is unchanged, and so is every stroke painted
+  before Follow edges existed. Both work the same on the 8-bit
+  fallback.
 
   Painting and picking are for the pointer. From the keyboard, every
   control in the panel works (the lists, the menus, the sliders): a
@@ -1845,10 +1868,11 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
     Width, Height, Turn and Feather (radial), in percent of the photo as
     shown. Each mask has Rename beside its name and Invert says whether it
     is on. A brush is painted with the pointer; its Size, Feather and Flow
-    sliders and Erase work by keyboard, and its strokes are taken away
+    sliders, Erase and Follow edges work by keyboard, and its strokes are taken away
     with Undo, Clear strokes or Remove. A range is picked from the photo
     with the pointer; by keyboard its sliders set the same (From and To
-    for a brightness range, Hue and Saturation for a colour range), and
+    for a brightness range, Hue and Saturation for a colour range, and
+    either's Smoothness), and
     Pick from photo says whether the picker is on.
   - *Curves*: points are sliders. Up and Down change the output, Left and
     Right the input (Shift for ten levels), Delete removes a point, and

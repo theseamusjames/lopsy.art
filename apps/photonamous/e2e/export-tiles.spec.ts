@@ -307,6 +307,34 @@ const TURNED_QUARTER: RecipePatch = {
   framing: { rotate: 90, flipH: true, crop: { x: 0.03, y: 0.05, width: 0.9, height: 0.88 } },
 };
 
+/**
+ * The composed mask with what reads round a pixel: its strokes follow
+ * edges and its brightness range is smoothed, across every tile's edge,
+ * with Rotate and Flip; nothing else reaches past a pixel.
+ */
+const FOLLOWING_AREA = {
+  ...COMPOSED_AREA,
+  id: 'area-f',
+  components: [
+    {
+      id: 'base',
+      op: 'add',
+      kind: 'brush',
+      strokes: [
+        { id: 's1', p: [1000, 9000, 10000, 10500, 19000, 9500], s: 0.05, f: 40, w: 100, e: false, g: true },
+        { id: 's2', p: [10500, 1000, 9500, 19000], s: 0.04, f: 60, w: 80, e: false, g: true },
+        { id: 's3', p: [10000, 10000], s: 0.02, f: 50, w: 100, e: true, g: true },
+      ],
+    },
+    { id: 'p1', op: 'intersect', kind: 'brightness', range: { lo: 25, hi: 85, soft: 15, smooth: 60 } },
+    { id: 'p2', op: 'subtract', kind: 'linear', geometry: { x0: 0.75, y0: 0.2, x1: 0.95, y1: 0.4 } },
+  ],
+};
+const FOLLOWING_EDGES: RecipePatch = {
+  areas: { 'area-f': FOLLOWING_AREA },
+  framing: { rotate: 90, flipH: true },
+};
+
 const STRAIGHTENED: RecipePatch = {
   areas: { 'area-c': COMPOSED_AREA },
   noise: { luminance: 30, color: 20, detail: 50 },
@@ -458,6 +486,15 @@ test.describe('exports in tiles', () => {
     const a = decodePng(whole[0] ?? Buffer.alloc(0));
     expect([a.width, a.height]).toEqual([880, 1440]);
     await expectNearlyWhole(page, 'Rotate and Flip, 16-bit PNG', whole[0], tiled[0], plan, 'png', SIXTEEN);
+  });
+
+  test('a smoothed range and strokes that follow edges: the tiles’ apron holds what they read, and the tiles are the whole’s', async ({ page }) => {
+    const file = { name: 'edges.jpg', mimeType: 'image/jpeg', buffer: await picture(page, 1600, 1000) };
+    const { whole, tiled, plan } = await exportBoth(page, file, 1024, FOLLOWING_EDGES, [PNG16]);
+    expect(plan.tiles.length).toBeGreaterThan(1);
+    // The widest stroke's radius (5 % of 1600) and two pixels.
+    expect(plan.apron).toBeGreaterThanOrEqual(82);
+    await expectNearlyWhole(page, 'masks that read round a pixel, 16-bit PNG', whole[0], tiled[0], plan, 'png', SIXTEEN);
   });
 
   test('Straighten: the tiles differ from the whole by a bilinear read’s rounding, and no more at their edges', async ({ page }) => {

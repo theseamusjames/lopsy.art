@@ -515,21 +515,22 @@ describe('MaskPanel', () => {
       return found;
     }
 
-    it('shows Pick from photo, then From, To and Softness for a brightness range, before Amount', () => {
+    it('shows Pick from photo, then From, To, Softness and Smoothness for a brightness range, before Amount', () => {
       const host = mount(<Panel recipe={rangeRecipe('brightness', { lo: 30, hi: 70, soft: 12 })} />);
       const controls = group(host, 'brightness');
-      expect(sliderNames(controls)).toEqual(['From', 'To', 'Softness']);
-      expect(sliderNames(host).slice(0, 4)).toEqual(['From', 'To', 'Softness', 'Amount']);
-      expect([...controls.querySelectorAll<HTMLInputElement>('input[type="range"]')].map((r) => r.value)).toEqual(['30', '70', '12']);
+      expect(sliderNames(controls)).toEqual(['From', 'To', 'Softness', 'Smoothness']);
+      expect(sliderNames(host).slice(0, 5)).toEqual(['From', 'To', 'Softness', 'Smoothness', 'Amount']);
+      expect([...controls.querySelectorAll<HTMLInputElement>('input[type="range"]')].map((r) => r.value)).toEqual(['30', '70', '12', '0']);
       expect(button(controls, 'Pick from photo').getAttribute('aria-pressed')).toBe('false');
       expect(controls.querySelector('[data-testid="range-swatch"]')).toBeNull();
       expect(host.querySelector('[data-mask="r1"]')?.textContent).toContain('Brightness');
     });
 
-    it('shows Pick from photo, a swatch for the eye only, then Hue, Saturation, Range and Softness for a color range', () => {
-      const host = mount(<Panel recipe={rangeRecipe('color', { hue: 90, chroma: 50, range: 40, soft: 10 })} isPickingRange />);
+    it('shows Pick from photo, a swatch for the eye only, then Hue, Saturation, Range, Softness and Smoothness for a color range', () => {
+      const host = mount(<Panel recipe={rangeRecipe('color', { hue: 90, chroma: 50, range: 40, soft: 10, smooth: 35 })} isPickingRange />);
       const controls = group(host, 'color');
-      expect(sliderNames(controls)).toEqual(['Hue', 'Saturation', 'Range', 'Softness']);
+      expect(sliderNames(controls)).toEqual(['Hue', 'Saturation', 'Range', 'Softness', 'Smoothness']);
+      expect(rangeSlider(controls, 'Smoothness').value).toBe('35');
       expect(controls.querySelector<HTMLInputElement>('[aria-label="Hue value"]')?.value).toBe('90°');
       expect(button(controls, 'Pick from photo').getAttribute('aria-pressed')).toBe('true');
       const swatch = controls.querySelector<HTMLElement>('[data-testid="range-swatch"]');
@@ -571,6 +572,20 @@ describe('MaskPanel', () => {
       expect(onRangeCommit).toHaveBeenCalledWith('r1', 'base', { hue: 250, chroma: 45, range: 30, soft: 20 }, 'Mask 1 color: saturation 45');
     });
 
+    it('sets Smoothness as one step, and leaves it out of the range at 0', () => {
+      const onRangeCommit = vi.fn();
+      const host = mount(<Panel recipe={rangeRecipe('brightness', { lo: 30, hi: 50, soft: 10 })} onRangeCommit={onRangeCommit} />);
+      const smooth = rangeSlider(group(host, 'brightness'), 'Smoothness');
+      slide(smooth, '40');
+      letGo(smooth);
+      expect(onRangeCommit).toHaveBeenLastCalledWith('r1', 'base', { lo: 30, hi: 50, soft: 10, smooth: 40 }, 'Mask 1 brightness: smoothness 40');
+      act(() => root?.render(<Panel recipe={rangeRecipe('brightness', { lo: 30, hi: 50, soft: 10, smooth: 40 })} onRangeCommit={onRangeCommit} />));
+      const again = rangeSlider(group(host, 'brightness'), 'Smoothness');
+      slide(again, '0');
+      letGo(again);
+      expect(onRangeCommit).toHaveBeenLastCalledWith('r1', 'base', { lo: 30, hi: 50, soft: 10 }, 'Mask 1 brightness: smoothness 0');
+    });
+
     it('holds its controls while the mask is hidden', () => {
       const host = mount(<Panel recipe={rangeRecipe('color')} hiddenIds={new Set(['r1'])} />);
       const controls = group(host, 'color');
@@ -593,14 +608,16 @@ describe('MaskPanel', () => {
       return group;
     }
 
-    it("shows the brush's Size, Feather and Flow first, then Erase, Clear strokes and how to paint", () => {
-      const host = mount(<Panel recipe={brushRecipe()} brushSettings={{ size: 12.5, feather: 30, flow: 70, erase: false }} />);
+    it("shows the brush's Size, Feather and Flow first, then Erase, Follow edges, Clear strokes and how to paint", () => {
+      const host = mount(<Panel recipe={brushRecipe()} brushSettings={{ size: 12.5, feather: 30, flow: 70, erase: false, edges: false }} />);
       const group = brushGroup(host);
       expect(sliderNames(group)).toEqual(['Size', 'Feather', 'Flow']);
       expect(sliderNames(host).slice(0, 4)).toEqual(['Size', 'Feather', 'Flow', 'Amount']);
       expect([...group.querySelectorAll<HTMLInputElement>('input[type="range"]')].map((r) => r.value)).toEqual(['12.5', '30', '70']);
       expect(group.querySelector<HTMLInputElement>('[aria-label="Size value"]')?.value).toBe('12.5 %');
       expect(button(group, 'Erase').getAttribute('aria-pressed')).toBe('false');
+      expect(button(group, 'Follow edges').getAttribute('aria-pressed')).toBe('false');
+      expect([...group.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Erase', 'Follow edges', 'Clear strokes']);
       expect(button(group, 'Clear strokes').disabled).toBe(true);
       expect(group.querySelector('p')?.textContent).toBe('Paint on the photo. Hold Alt to erase. [ and ] change the size.');
     });
@@ -623,6 +640,8 @@ describe('MaskPanel', () => {
       expect(onBrushSettingsChange).toHaveBeenLastCalledWith({ ...DEFAULT_STROKE_SETTINGS, size: 8.5 }, false);
       click(button(group, 'Erase'));
       expect(onBrushSettingsChange).toHaveBeenLastCalledWith({ ...DEFAULT_STROKE_SETTINGS, erase: true }, false);
+      click(button(group, 'Follow edges'));
+      expect(onBrushSettingsChange).toHaveBeenLastCalledWith({ ...DEFAULT_STROKE_SETTINGS, edges: true }, false);
       expect(onCommitChanges).not.toHaveBeenCalled();
     });
 

@@ -199,7 +199,7 @@ import { noteTextureLimit } from './texture-limit';
 import { LOPSY_LAYER_MIME } from './lopsy-layer';
 
 export { LOPSY_LAYER_MIME };
-import { areaLayerKey, areaLayerValues, areaMaskKey, areaMaskValues, areaValues, linearAreaLayerKey, linearAreaLayerValues, type AreaFrame } from './areas';
+import { areaLayerKey, areaLayerValues, areaMaskKey, areaMasksReach, areaMaskValues, areaValues, linearAreaLayerKey, linearAreaLayerValues, type AreaFrame } from './areas';
 import { developMonochromeValues, developPathFor, developStages, type DevelopPath, type LegacyStages, type LinearStages } from './develop-stages';
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
 import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
@@ -3113,7 +3113,10 @@ class PhotoEngine implements DevelopEngine {
   /**
    * The apron the edit needs at the photo's own size: the size-scaled
    * settings sent for it for a moment, the apron read, the held image's put
-   * back, in one task (no frame in between). In detail, the one sent.
+   * back, in one task (no frame in between). In detail, the one sent. The
+   * masks are not sent (that would build them again twice): their reach at
+   * the held size is taken out and theirs at the photo's own put in
+   * (`areaMasksReach`).
    */
   private ownApron(geometry: OwnGeometry): number {
     if (this.detail) return developApron(this.engine);
@@ -3126,7 +3129,9 @@ class PhotoEngine implements DevelopEngine {
     this.forgetScaledSettings();
     this.applyDetail();
     this.applyFinish();
-    return apron;
+    const held = this.areaFrame();
+    const masks = areaMasksReach(this.recipe, ownAreaFrame(geometry)) - (held ? areaMasksReach(this.recipe, held) : 0);
+    return apron + Math.max(0, masks);
   }
 
   /** Forgets what was sent of the settings that scale with the size, so they are sent again. */

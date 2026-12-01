@@ -19,9 +19,11 @@ export interface StrokeSettings {
   /** How much one stroke lays down, 1..100. */
   readonly flow: number;
   readonly erase: boolean;
+  /** Follow edges: each stroke keeps to what looks like the photo under the brush's centre (the recipe's `BrushStroke.g`). */
+  readonly edges: boolean;
 }
 
-export const DEFAULT_STROKE_SETTINGS: StrokeSettings = { size: 8, feather: 50, flow: 100, erase: false };
+export const DEFAULT_STROKE_SETTINGS: StrokeSettings = { size: 8, feather: 50, flow: 100, erase: false, edges: false };
 
 export interface StrokeRange {
   readonly min: number;
@@ -72,6 +74,7 @@ export function cleanStrokeSettings(value: unknown): StrokeSettings {
     feather: num(v.feather, STROKE_FEATHER, DEFAULT_STROKE_SETTINGS.feather),
     flow: num(v.flow, STROKE_FLOW, DEFAULT_STROKE_SETTINGS.flow),
     erase: v.erase === true,
+    edges: v.edges === true,
   };
 }
 
@@ -186,7 +189,7 @@ function quantise(v: number): number {
 function shapeOf(stroke: StrokeCapture, indices: readonly number[]): BrushStrokeShape {
   const { settings } = stroke;
   const p = indices.flatMap((i) => [quantise(stroke.xs[i] ?? 0), quantise(stroke.ys[i] ?? 0)]);
-  const shape: BrushStrokeShape = { p, s: strokeRadius(settings.size), f: settings.feather, w: settings.flow, e: settings.erase };
+  const shape: BrushStrokeShape = { p, s: strokeRadius(settings.size), f: settings.feather, w: settings.flow, e: settings.erase, ...(settings.edges ? { g: true as const } : {}) };
   if (!hasVaryingPressure(stroke)) return shape;
   return { ...shape, r: indices.map((i) => Math.round((stroke.pressures[i] ?? 1) * 100)) };
 }
