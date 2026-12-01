@@ -17,8 +17,8 @@
 //! **Heal** puts `I(p + o) + D(p)`, where `D` carries the difference between
 //! the place and its source at the shape's surroundings into it smoothly:
 //! the boundary samples `b_k` lie on a ring `RING · r + RING_GAP` pixels
-//! out from the shape (64 on a circle; on a brushed shape, the points of
-//! that distance round its stroke), each at a pixel's centre, and
+//! out from the shape (64 on a circle; on a brushed shape, up to 128 of the
+//! points of that distance round its stroke), each at a pixel's centre, and
 //!
 //! ```text
 //! D(p) = Σ w_k · (I(b_k) − I(b_k + o)) / Σ w_k,   w_k = 1 / (|p − b_k|² + 0.25)
@@ -27,7 +27,10 @@
 //! On a circle these weights are its Poisson kernel's, so `D` is the
 //! harmonic (membrane) interpolation of the ring's differences: the
 //! seamless clone of Pérez et al. with the source's own gradients, solved
-//! in closed form. Every read is one pixel, clamped to the whole picture.
+//! in closed form. On a brushed shape, which has no closed form, the same
+//! weights (Shepard's) are faded to 0 at `WINDOW` ring radii, `w_k ·= (1 −
+//! |p − b_k| / window)²`, so a long stroke is healed from the surroundings
+//! near each part of it and a tile need not read the whole stroke's ring. Every read is one pixel, clamped to the whole picture.
 //! The spots lay over the image in order, each `mix(current, value,
 //! alpha)` with the value read from the image before any spot, so a
 //! spot's source never takes another spot's fix and a tile reads only
@@ -48,8 +51,13 @@ pub const HEADER: usize = 8;
 pub const MAX_POINTS: usize = 400;
 /// The points a brushed spot's stroke is drawn with (the shader's array).
 pub const GPU_POINTS: usize = 64;
-/// Boundary samples a heal reads (the shader's array).
-pub const SAMPLES: usize = 64;
+/// Boundary samples a heal reads at most (the shader's array): a brushed shape's.
+pub const SAMPLES: usize = 128;
+/// A circle's boundary samples.
+pub const CIRCLE_SAMPLES: usize = 64;
+/// How far a brushed shape's heal reads its boundary samples, in ring radii: each
+/// sample's weight fades to 0 there, so a pixel never reads further, however long the stroke.
+pub const WINDOW: f32 = 4.0;
 /// How far out the boundary ring is: `RING · r + RING_GAP` pixels from the shape.
 pub const RING: f32 = 1.25;
 pub const RING_GAP: f32 = 2.0;
@@ -230,11 +238,11 @@ impl Spot {
                 .collect()
         };
         let mut candidates = if self.points.len() == 1 {
-            ring(self.points[0], SAMPLES)
+            ring(self.points[0], CIRCLE_SAMPLES)
         } else {
             let outer: Vec<[f32; 2]> =
                 self.points.iter().flat_map(|&c| ring(c, 16)).filter(|&q| self.distance(q) >= rb * 0.999).collect();
-            if outer.is_empty() { ring(self.points[0], SAMPLES) } else { outer }
+            if outer.is_empty() { ring(self.points[0], CIRCLE_SAMPLES) } else { outer }
         };
         if candidates.len() > SAMPLES {
             let n = candidates.len();
@@ -244,11 +252,22 @@ impl Spot {
         candidates.into_iter().map(|q| [centre(q[0], whole.0), centre(q[1], whole.1)]).collect()
     }
 
-    /// How far from what a tile keeps it reads, in pixels: its ring's
-    /// extent and its offset.
+    /// How far a brushed shape's heal reads its boundary samples from a
+    /// pixel (`WINDOW` ring radii); 0 for a circle, whose heal reads its
+    /// whole ring (the Poisson kernel's weights, not cut off).
+    pub fn window(&self) -> f32 {
+        if self.is_circle { 0.0 } else { WINDOW * self.ring_radius() }
+    }
+
+    /// How far from what a tile keeps it reads, in pixels: a circle's ring's
+    /// extent, or a brushed shape's window, and its offset.
     pub fn reach(&self) -> u32 {
-        let b = self.points_bounds(self.ring_radius() + 1.0);
-        let extent = (b[2] - b[0]).max(b[3] - b[1]);
+        let extent = if self.is_circle {
+            let b = self.points_bounds(self.ring_radius() + 1.0);
+            (b[2] - b[0]).max(b[3] - b[1])
+        } else {
+            self.window().ceil() as i64 + 1
+        };
         let offset = i64::from(self.offset[0].unsigned_abs().max(self.offset[1].unsigned_abs()));
         (extent + offset + 2).clamp(0, i64::from(u32::MAX)) as u32
     }
@@ -291,9 +310,18 @@ fn spot_value(spot: &Spot, samples: &[[f32; 2]], read: &Reader, p: [f32; 2]) -> 
     if spot.mode == SpotMode::Heal {
         let mut num = [0.0f32; 3];
         let mut den = 0.0f32;
+        let window = spot.window();
         for b in samples {
             let (dx, dy) = (p[0] - b[0], p[1] - b[1]);
-            let w = 1.0 / (dx * dx + dy * dy + 0.25);
+            let d2 = dx * dx + dy * dy;
+            let mut w = 1.0 / (d2 + 0.25);
+            if window > 0.0 {
+                let fade = (1.0 - d2.sqrt() / window).max(0.0);
+                w *= fade * fade;
+                if w <= 0.0 {
+                    continue;
+                }
+            }
             let t = read.get(b[0], b[1]);
             let u = read.get(b[0] + ox, b[1] + oy);
             for c in 0..3 {
@@ -301,8 +329,10 @@ fn spot_value(spot: &Spot, samples: &[[f32; 2]], read: &Reader, p: [f32; 2]) -> 
             }
             den += w;
         }
-        for c in 0..3 {
-            value[c] += num[c] / den;
+        if den > 0.0 {
+            for c in 0..3 {
+                value[c] += num[c] / den;
+            }
         }
     }
     value
@@ -595,6 +625,36 @@ mod tests {
     }
 
     #[test]
+    fn a_long_brushed_heal_reads_only_its_window_so_a_tile_shorter_than_it_is_the_wholes() {
+        let (w, h) = (160usize, 48usize);
+        let mut whole = picture(w, h);
+        // A stroke across most of the picture, its source below it.
+        let v = [1.0, 1.0, 1.0, 0.3, 0.0, 14.0, 3.0, 3.0, 10.0, 20.0, 80.0, 22.0, 150.0, 18.0];
+        let spots = parse_spots(&v).unwrap();
+        let apron = reach(&spots) as usize;
+        assert!(apron < 60, "the reach {apron} is the window's, not the stroke's");
+        let original = whole.clone();
+        spots_reference(&mut whole, w, h, None, &spots);
+        let (kx0, kx1) = (70usize, 90usize);
+        let (tx0, tx1) = (kx0 - apron.min(kx0), (kx1 + apron).min(w));
+        let tw = tx1 - tx0;
+        let mut tile = vec![0.0f32; tw * h * 4];
+        for y in 0..h {
+            let src = (y * w + tx0) * 4;
+            tile[y * tw * 4..(y + 1) * tw * 4].copy_from_slice(&original[src..src + tw * 4]);
+        }
+        let region = Region::new(tx0 as u32, 0, w as u32, h as u32, tw as u32, h as u32).unwrap();
+        spots_reference(&mut tile, tw, h, Some(region), &spots);
+        for y in 0..h {
+            for x in kx0..kx1 {
+                let a = &whole[(y * w + x) * 4..(y * w + x) * 4 + 4];
+                let b = &tile[(y * tw + x - tx0) * 4..(y * tw + x - tx0) * 4 + 4];
+                assert_eq!(a, b, "pixel ({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
     fn the_reach_holds_the_ring_and_the_offset() {
         let spots = parse_spots(&circle(1.0, 100.0, 100.0, 10.0, -30.0, 5.0, 0.5, 1.0)).unwrap();
         let ring = 10.0 * RING + RING_GAP;
@@ -606,7 +666,7 @@ mod tests {
     fn samples_sit_at_pixel_centres_inside_the_picture() {
         let spot = &parse_spots(&circle(1.0, 2.0, 50.0, 8.0, 0.0, 0.0, 0.5, 1.0)).unwrap()[0];
         let samples = spot.samples((100, 100));
-        assert_eq!(samples.len(), SAMPLES);
+        assert_eq!(samples.len(), CIRCLE_SAMPLES);
         assert!(samples.iter().all(|s| s[0] >= 0.5 && s[0] <= 99.5 && s[0].fract() == 0.5 && s[1].fract() == 0.5));
         let brushed = &parse_spots(&[1.0, 1.0, 1.0, 0.5, 0.0, 0.0, 4.0, 2.0, 20.0, 20.0, 60.0, 20.0]).unwrap()[0];
         let ring = brushed.samples((100, 100));
