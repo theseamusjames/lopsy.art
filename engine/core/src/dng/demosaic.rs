@@ -101,7 +101,6 @@ pub const REACH: u32 = (GREEN_REACH + RED_BLUE_REACH) as u32;
 
 const R: usize = REACH as usize;
 
-
 /// Side of the square tiles the frame is processed in.
 const TILE: usize = 256;
 
@@ -338,7 +337,7 @@ impl Tile {
     /// Green at every position `GREEN_REACH..n - GREEN_REACH` of the tile:
     /// the sample at a green site; elsewhere the sample plus the four
     /// directions' differences, weighted (GBTF, step 2), or green alone where
-/// the difference is the rougher (step 3).
+    /// the difference is the rougher (step 3).
     fn fuse_green(&mut self, by: usize, bx: usize, layout: Layout) {
         let (dh, dvt, m, g) = (&self.dh, &self.dvt, &self.m, &mut self.g);
         let lr = LINE_REACH;
