@@ -283,7 +283,7 @@ is `docs/photonamous-spec.md`; running and setup are in
 - **Find photos**, one row under the toolbar: a text search over file
   names, titles, captions and keywords, then filters for rating, label (including *No label*), edits
   (*Edited*, *Not edited*), file type (RAW (Fujifilm), RAW (DNG), RAW
-  (Sony), RAW (Canon), RAW (Nikon), JPEG, PNG, WebP, Lopsy document), camera and lens, and at the right end the
+  (Sony), RAW (Canon), RAW (Nikon), JPEG, PNG, WebP, AVIF, HEIC/HEIF, JPEG XL, Lopsy document), camera and lens, and at the right end the
   order. Where the row has not the room for all of that on one line (a
   small window, the details panel open, or filters whose buttons have
   grown with what they are set to), the filters are one **Filters** menu, opened by the button beside the search
@@ -329,8 +329,8 @@ is `docs/photonamous-spec.md`; running and setup are in
   (everything in it, including folders inside, where the browser can pick
   folders) or, in a Drive library, *Add from Google Drive…*; or drop files
   or folders on the window.
-- Reads **RAF, DNG, ARW (Sony), CR2 (Canon), NEF (Nikon), JPEG, PNG and
-  WebP**, each known by its bytes, not its name. The sheet counts what it
+- Reads **RAF, DNG, ARW (Sony), CR2 (Canon), NEF (Nikon), JPEG, PNG,
+  WebP, AVIF, HEIC/HEIF and JPEG XL**, each known by its bytes, not its name. The sheet counts what it
   found, says what it cannot read, and shows RAW+JPEG pairs as one photo
   (or imports the RAW only). An ARW (lossy, uncompressed or lossless), a
   CR2 or a NEF shows in the library with the camera's largest embedded
@@ -339,6 +339,25 @@ is `docs/photonamous-spec.md`; running and setup are in
   Nikon's COOLPIX compacts are not read: the sheet leaves them out as
   files it cannot read. A CR2 or NEF the Edit view cannot open (below)
   is imported like any other, with its preview.
+- **The formats phones save: AVIF, HEIC/HEIF and JPEG XL.** An AVIF is
+  known by its `avif` or `avis` brand, a HEIC by `heic`, `heix` or
+  another HEVC brand (a Canon `.HIF` too), a HEIF of brand `mif1` only by
+  what its picture is, and a JPEG XL by its codestream or its container.
+  Their EXIF is read (camera, lens, exposure, capture time, GPS), and the
+  size and orientation from the file's own boxes: a HEIF's `ispe`, clean
+  aperture and `irot`/`imir`, a JPEG XL's size header and orientation.
+  These are what browsers apply; the EXIF orientation inside such a file
+  is not (an iPhone writes both, the same). Every one is imported as its
+  original, untouched, whatever the browser can decode. The preview is
+  the browser's decode of the file itself: every current browser decodes
+  AVIF; HEIC only Safari (HEVC carries patent licensing, so the app has
+  no decoder of its own); JPEG XL Safari and the browsers that have
+  turned it on. Where the browser cannot, a HEIC's preview is the JPEG it
+  holds (a thumbnail item coded as JPEG, or the EXIF's thumbnail), and a
+  photo with neither is imported without one: the tile shows its
+  placeholder, and the import's outcome says so ("Imported 3 photos. 1
+  has no preview: this browser cannot open HEIC photos"). Such a photo
+  is reported to the usage statistics by its format and count.
 - **Photos already in the library are skipped** (by SHA-256), and the
   picked files are never changed. Before importing, the sheet names the
   ones that look like photos already there (same name and size) and
@@ -478,7 +497,24 @@ the newer version made.
   licensed third-party codec and is not supported"). That is what a
   Canon sRAW or mRAW, a High Efficiency NEF, a Medium or Small NEF and a
   NEF whose white balance is not in the clear (a D70's) show. 16-bit
-  PNG at full depth; JPEG and WebP through the browser. A photo opens on
+  PNG at full depth; JPEG and WebP through the browser. AVIF, HEIC/HEIF
+  and JPEG XL through the browser too, where it decodes them (above, in
+  *Import*): a picture with more than 8 bits (a 10- or 12-bit AVIF) or a
+  gamut wider than sRGB (an AVIF tagged Display P3 or BT.2020, a HEIC, a
+  JPEG XL) is drawn on a Display P3 canvas of half floats where the
+  browser has one, so its precision and its colours outside sRGB reach
+  the editor's working space (Display P3 red stays P3 red in a Display P3
+  or Rec. 2020 export); an 8-bit sRGB AVIF takes the ordinary canvas. An
+  HDR AVIF (PQ or HLG) is edited as the browser's SDR rendering of it,
+  and a note under **Profile** says its highlights above white are not
+  kept. In a browser that cannot decode the file (a HEIC outside Safari)
+  the Edit view says why, and where it opens: "This photo could not be
+  opened", then "This browser cannot open HEIC photos. The original is
+  kept in your library as it is. Safari can open HEIC photos (their
+  pictures are coded with HEVC, which other browsers do not decode)."
+  The failure is reported to the usage statistics; the page does not
+  download another photo of that format to try again (it says so at
+  once), and its previews are not made in the background meanwhile. A photo opens on
   a *working image* sized to the view (at most 4096 px on its long edge;
   a RAW file binned by a whole factor, so one less than twice that size
   opens at full size), so a large photo is on screen and editable
@@ -512,7 +548,7 @@ the newer version made.
   resolution is the largest size the GPU can edit, the long edge two
   pixels under the GPU's largest texture (room for Straighten), aspect
   kept: a RAW file rendered reduced by area, band by band, in the decode
-  workers; JPEG, WebP and PNG reduced by the browser's decode (a 16-bit
+  workers; JPEG, WebP, PNG, AVIF, HEIC and JPEG XL reduced by the browser's decode (a 16-bit
   PNG then loses its depth); a RAW file opened as the finished picture
   (a GPU without float targets) reduced before its upload. A full-size
   load that fails for any other reason (memory) is tried again at three

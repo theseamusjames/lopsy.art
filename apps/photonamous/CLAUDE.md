@@ -135,6 +135,24 @@ header alone (an SR2, a COOLPIX NRW; a CR3 is not a TIFF); a variant
 only the decoder can tell (an sRAW, a High Efficiency NEF) imports with its
 preview. `e2e/raw-parity.spec.ts` pins every format's render exactly.
 
+**Formats the browser decodes.** JPEG, PNG, WebP, AVIF, HEIC/HEIF and
+JPEG XL reach the engine through the browser's decode, never a decoder of
+our own (HEVC carries patent licensing): `src/engine/browser-decode.ts`
+draws a picture with more than 8 bits or a gamut wider than sRGB on a
+Display P3 half-float canvas, whose colours the engine's float upload
+takes as extended sRGB values (the working space keeps them; an 8-bit
+sRGB picture keeps the plain canvas), and turns a decode that fails for
+AVIF, HEIC or JPEG XL into photos-core's `BrowserCannotDecodeError`,
+whose sentence says why and where the photo opens. A format that failed
+is not downloaded to be tried again in that page load (`isKnownUndecodable`:
+the Edit view says why at once; `preview-refresh.ts` passes it by).
+Import reads their metadata from the file's boxes (photos-core
+`import/heif.ts`, `import/jxl.ts`), imports them in every browser, and
+takes a HEIC's own JPEG as the preview where the browser cannot decode
+the file (`EmbeddedPreview.fallback`). An HDR picture is edited as the
+browser's SDR rendering, with a colour note. `e2e/import-modern-formats.spec.ts`
+covers it.
+
 **The working image and the full size.** The Edit view's engine opens a
 photo on a working image sized to the view, and `src/edit/EditView/use-full-size.ts`
 asks for the full size a moment after the photo is ready
