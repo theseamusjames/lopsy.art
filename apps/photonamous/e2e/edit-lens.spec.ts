@@ -610,7 +610,8 @@ test.describe('lens corrections from an ARW’s own tables', () => {
 
   test('tiled exports with the lens on are the whole photo’s, and unlike the export as it opens', async ({ page }) => {
     test.skip(!ARW, ARW_SKIP);
-    const corrected = await exportWholeAndTiled(page, ARW ?? '', 2048, { framing: { crop: CORNER }, lens: { profile: true } });
+    // A 24 MP frame's corner fits one tile at 2048: in tiles at 1024.
+    const corrected = await exportWholeAndTiled(page, ARW ?? '', 1024, { framing: { crop: CORNER }, lens: { profile: true } });
     expectNearlyWhole('the ARW’s lens, 16-bit PNG', corrected.whole, corrected.tiled, corrected.plan, true);
     const opened = await exportBytes(page, PNG16, { framing: { crop: CORNER } });
     expect(opened.equals(corrected.tiled), 'the export as the photo opens differs').toBe(false);
