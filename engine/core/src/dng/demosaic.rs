@@ -187,6 +187,8 @@ struct Tile {
     /// transposed).
     ghs: Vec<f32>,
     gvs: Vec<f32>,
+    /// One direction's gradients before they are summed.
+    grad: Vec<f32>,
     g: Vec<f32>,
     red: Vec<f32>,
     blue: Vec<f32>,
@@ -208,8 +210,15 @@ struct FitScratch {
     res: Vec<f32>,
 }
 
+/// `v` cleared to `n` zeros, for a plane written only in places.
 fn reset(v: &mut Vec<f32>, n: usize) {
     v.clear();
+    v.resize(n, 0.0);
+}
+
+/// `v` at `n` values, whatever they were: for a plane every value of which
+/// that is read is written first.
+fn size(v: &mut Vec<f32>, n: usize) {
     v.resize(n, 0.0);
 }
 
@@ -245,7 +254,7 @@ impl Tile {
         let (by, bx) = (th + 2 * R, tw + 2 * R);
         let n = by * bx;
         for v in [&mut self.m, &mut self.mt, &mut self.dh, &mut self.dvt, &mut self.ghs, &mut self.gvs, &mut self.g, &mut self.red, &mut self.blue] {
-            reset(v, n);
+            size(v, n);
         }
         // The tile and its margin, the frame reflected about its edges.
         let cols: Vec<usize> = (0..bx).map(|j| reflect(tx as isize + j as isize - R as isize, w)).collect();
@@ -296,16 +305,28 @@ impl Tile {
         // |d(k + 1) - d(k - 1)| along each direction, summed over the 5
         // pixels across it (rows for the row differences; the column ones
         // transposed).
-        let gh = |i: usize, j: usize| (dh[i * bx + j + 1] - dh[i * bx + j - 1]).abs();
-        for i in 2..by - 2 {
+        let grad = &mut self.grad;
+        size(grad, by * bx);
+        for i in 0..by {
             for j in lr + 1..bx - lr - 1 {
-                self.ghs[i * bx + j] = gh(i - 2, j) + gh(i - 1, j) + gh(i, j) + gh(i + 1, j) + gh(i + 2, j);
+                grad[i * bx + j] = (dh[i * bx + j + 1] - dh[i * bx + j - 1]).abs();
             }
         }
-        let gv = |j: usize, i: usize| (dvt[j * by + i + 1] - dvt[j * by + i - 1]).abs();
+        for i in 2..by - 2 {
+            for j in lr + 1..bx - lr - 1 {
+                let k = i * bx + j;
+                self.ghs[k] = grad[k - 2 * bx] + grad[k - bx] + grad[k] + grad[k + bx] + grad[k + 2 * bx];
+            }
+        }
+        for j in 0..bx {
+            for i in lr + 1..by - lr - 1 {
+                grad[j * by + i] = (dvt[j * by + i + 1] - dvt[j * by + i - 1]).abs();
+            }
+        }
         for j in 2..bx - 2 {
             for i in lr + 1..by - lr - 1 {
-                self.gvs[j * by + i] = gv(j - 2, i) + gv(j - 1, i) + gv(j, i) + gv(j + 1, i) + gv(j + 2, i);
+                let k = j * by + i;
+                self.gvs[k] = grad[k - 2 * by] + grad[k - by] + grad[k] + grad[k + by] + grad[k + 2 * by];
             }
         }
         let t = FUSION_TAPS;
@@ -365,8 +386,11 @@ const fn lines_holding(centre_holds: bool) -> usize {
 #[allow(clippy::too_many_arguments)]
 fn fit_colour(m: &[f32], g: &[f32], by: usize, bx: usize, c: usize, layout: Layout, s: &mut FitScratch, out: &mut [f32]) {
     let n = by * bx;
-    for v in s.q.iter_mut().chain(s.t.iter_mut()).chain([&mut s.a, &mut s.b, &mut s.abar, &mut s.bbar, &mut s.tmp, &mut s.res]) {
+    for v in s.q.iter_mut().chain([&mut s.res]) {
         reset(v, n);
+    }
+    for v in s.t.iter_mut().chain([&mut s.a, &mut s.b, &mut s.abar, &mut s.bbar, &mut s.tmp]) {
+        size(v, n);
     }
     // The colour's sites: rows of one parity and columns of one parity.
     let (ri, cj) = (0..2).flat_map(|i| (0..2).map(move |j| (i, j))).find(|&(i, j)| layout.colour(i, j) == c).unwrap_or((0, 0));
@@ -385,26 +409,58 @@ fn fit_colour(m: &[f32], g: &[f32], by: usize, bx: usize, c: usize, layout: Layo
         }
     }
     // Window sums, across rows then down columns: positions from `lo` in.
+    // Each sum is taken in the same order at every position (no running
+    // sums), so a pixel's result does not depend on where the tile is; the
+    // loops run along rows so that they vectorize.
     let box_sum = |src: &[f32], dst: &mut [f32], tmp: &mut [f32], lo: usize| {
+        let span = lo..bx - lo;
         for i in lo - WINDOW..by - lo + WINDOW {
-            for j in lo..bx - lo {
-                let row = &src[i * bx + j - WINDOW..=i * bx + j + WINDOW];
-                tmp[i * bx + j] = row.iter().sum();
+            let row = &mut tmp[i * bx..(i + 1) * bx][span.clone()];
+            row.fill(0.0);
+            for t in 0..=2 * WINDOW {
+                let from = &src[i * bx + lo + t - WINDOW..];
+                for (v, &x) in row.iter_mut().zip(from) {
+                    *v += x;
+                }
             }
         }
         for i in lo..by - lo {
-            for j in lo..bx - lo {
-                let mut acc = 0.0f32;
-                for k in i - WINDOW..=i + WINDOW {
-                    acc += tmp[k * bx + j];
+            let row = &mut dst[i * bx..(i + 1) * bx][span.clone()];
+            row.fill(0.0);
+            for k in i - WINDOW..=i + WINDOW {
+                for (v, &x) in row.iter_mut().zip(&tmp[k * bx + lo..]) {
+                    *v += x;
                 }
-                dst[i * bx + j] = acc;
+            }
+        }
+    };
+    // The same over the colour's samples only: they sit on rows of parity
+    // `ri` and columns of parity `cj`, and every other value is 0.
+    let lattice_sum = |src: &[f32], dst: &mut [f32], tmp: &mut [f32], lo: usize| {
+        for i in (lo - WINDOW..by - lo + WINDOW).filter(|i| i & 1 == ri) {
+            for j in lo..bx - lo {
+                let first = j - WINDOW + ((j - WINDOW + cj) & 1);
+                let mut acc = 0.0f32;
+                for k in (first..=j + WINDOW).step_by(2) {
+                    acc += src[i * bx + k];
+                }
+                tmp[i * bx + j] = acc;
+            }
+        }
+        for i in lo..by - lo {
+            let first = i - WINDOW + ((i - WINDOW + ri) & 1);
+            let row = &mut dst[i * bx..(i + 1) * bx][lo..bx - lo];
+            row.fill(0.0);
+            for k in (first..=i + WINDOW).step_by(2) {
+                for (v, &x) in row.iter_mut().zip(&tmp[k * bx + lo..]) {
+                    *v += x;
+                }
             }
         }
     };
     let lo = r0 + WINDOW;
     for q in 0..4 {
-        box_sum(&s.q[q], &mut s.t[q], &mut s.tmp, lo);
+        lattice_sum(&s.q[q], &mut s.t[q], &mut s.tmp, lo);
     }
     // The fit in each window: the slope that makes the residual's Laplacian
     // smallest, kept within 0..=1, and the offset that makes its mean 0.
