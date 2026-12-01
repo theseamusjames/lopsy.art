@@ -33,8 +33,7 @@ import {
   type Recipe,
 } from '@lopsy/photos-core/library/recipe';
 import { colorGradeValues, colorMixerValues, curvesLut } from './color-controls';
-import { isIdentityCurves } from './curves';
-import { curvesKey, developAreaLookValues, developCurvesValues } from './develop-stages';
+import { curvesKey, developAreaLookValues, developCurvesValues, hasDevelopCurves } from './develop-stages';
 import { detailValues, localContrastValues } from './detail-controls';
 import { finishValues } from './finish-controls';
 import { limitForLegacy, type Framing } from './recipe-to-adjustments';
@@ -481,8 +480,7 @@ export function linearAreaLayerKey(values: LinearAreaLayerValues | null): string
 }
 
 function developCurvesNeeded(fx: Recipe): boolean {
-  const c = fx.curves;
-  return !isIdentityCurves({ rgb: c.luminance, r: c.red, g: c.green, b: c.blue });
+  return hasDevelopCurves(fx);
 }
 
 /**
