@@ -1046,6 +1046,44 @@ pub fn read_scene_statistics(engine: &mut EngineInner) -> Read<Vec<f32>> {
     read
 }
 
+/// Auto white balance's measurement for a photo that is not RAW
+/// (`lopsy_core::scene_white`): the image straight after the input step,
+/// before noise reduction, haze, the tone pass and every slider (the photo
+/// before edits), box-downscaled to `SCENE_STATS_EDGE` on its long edge,
+/// measured as `scene_white::scene_neutral` says in the photo's own
+/// primaries. Renders a live frame to read it. Fails without the working
+/// space and for a RAW photo, whose Auto is measured in camera space.
+pub fn read_scene_neutral(engine: &mut EngineInner) -> Read<Vec<f32>> {
+    use lopsy_core::scene_stats::SCENE_STATS_EDGE;
+    use lopsy_core::scene_white::scene_neutral;
+    let Some(ws) = engine.working_space else {
+        return Read::failed("The document has no working space".to_string());
+    };
+    if engine.raw_develop.is_some() {
+        return Read::failed("A RAW photo's auto white balance is measured in camera space".to_string());
+    }
+    let (tw, th) = thumbnail_gpu::thumbnail_size(engine.doc_width, engine.doc_height, SCENE_STATS_EDGE);
+    let texture = match engine.texture_pool.acquire(tw, th) {
+        Ok(t) => t,
+        Err(e) => return Read::failed(e),
+    };
+    engine.neutral_capture = Some(texture);
+    // Composited here, as `read_scene_statistics` does, so that a failed
+    // frame is an error rather than a blank texture read as a measurement.
+    let result = compositor::composite(engine);
+    engine.gpu().finish_frame();
+    engine.neutral_capture = None;
+    if let Err(e) = result {
+        engine.needs_recomposite = true;
+        engine.texture_pool.release(texture);
+        return Read::failed(e);
+    }
+    let source = ws.source.gamut();
+    let read = engine.gpu().read_rgba_f32(texture, 0, 0, tw, th).map(move |pixels| scene_neutral(&pixels, source).to_vec());
+    engine.texture_pool.release(texture);
+    read
+}
+
 /// Area `index`'s curves with the working space, in `set_develop_curves`'
 /// layout, and as it does: values that are not curves leave the area's
 /// curves as they were, a failed upload turns them off.

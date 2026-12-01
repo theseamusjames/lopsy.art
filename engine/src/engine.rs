@@ -332,6 +332,10 @@ pub struct EngineInner {
     /// small float texture the chain box-downscales the scene image into,
     /// before the tone pass. `None` otherwise.
     pub scene_capture: Option<TextureHandle>,
+    /// While `commands::develop::read_scene_neutral` renders a frame: the
+    /// small float texture the chain box-downscales the image into straight
+    /// after the input step, before any stage or slider. `None` otherwise.
+    pub neutral_capture: Option<TextureHandle>,
     /// The area whose mask the live frame shows in red, or −1. Never in exports.
     pub area_overlay: i32,
     /// (shadows, highlights) clipping warnings on the live frame only.
@@ -481,6 +485,7 @@ impl EngineInner {
             develop_look: None,
             develop_curves: None,
             scene_capture: None,
+            neutral_capture: None,
             area_overlay: -1,
             clipping_warning: (false, false),
             gamut_warning: None,

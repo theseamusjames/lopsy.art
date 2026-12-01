@@ -53,6 +53,7 @@ engine/
                       # luminance, mixed, then colour by hue in OkLab (raf/film_looks.rs: Fujifilm's)
       monochrome.rs   # A file shot in a camera's monochrome mode, said the same way for every format
       scene_tone.rs   # Tone on scene data: the tone sliders and masks, a monotone map in stops
+      scene_white.rs  # Auto white balance of a photo that is not RAW: its neutral, measured before edits
       look.rs         # Colour in OkLab, colour grading and curves on rendered linear data
       mask/           # Composed masks: components combined in order, brightness and colour ranges
                       # on the photo before any edit; strokes.rs: brush coverage, of use to any tool
