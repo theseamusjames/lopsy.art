@@ -91,14 +91,18 @@
 //!   1.9 : 1 : 1.8 as on the real files), each channel's variance came out,
 //!   for X-Trans, about 1.35 times the table's sum at the pixel, the guide
 //!   and level 1, 1.15 at level 2 and near 1 at levels 3 and 4, and for
-//!   Bayer 1.27 at the pixel, 1.07 at the guide and near 1 from level 1 on,
-//!   whatever the noise's size. [`NoiseSpread::together`] holds those
+//!   Bayer 1.24 at the pixel, 0.93 to 0.96 at the guide and levels 1 and 2
+//!   and near 1 beyond, whatever the noise's size (the Bayer demosaic takes
+//!   green from its own samples alone where the colour difference is the
+//!   rougher, which noise in one colour alone makes it, so its table holds
+//!   no red or blue noise in green and the factors carry what all three
+//!   colours together put there). [`NoiseSpread::together`] holds those
 //!   ratios (averaged over the three channels; 1 for three samples a
 //!   pixel), and a variance from the table is multiplied by it. Every
 //!   DNG-plane format (DNG, ARW, CR2, NEF) takes the `Bayer` table; a Bayer
 //!   RAF takes it too, although RAF's linear render runs its chroma median
-//!   after that demosaic as well, which leaves red and blue about 0.67 to
-//!   0.87 of the table's variance at the pixel, the guide and level 1 and
+//!   after that demosaic as well, which leaves red and blue about 0.42 to
+//!   0.78 of the table's variance at the pixel, the guide and level 1 and
 //!   green about 1.01 to 1.04 (`NoiseSource` has no kind for that path).
 
 use std::sync::OnceLock;
@@ -525,44 +529,44 @@ static BAYER_SPREAD: NoiseSpread = NoiseSpread {
     stages: [
         // pixel: from R, G and B samples; RR, GG, BB, RG, RB, GB
         [
-            [3.939051e-1, 8.562206e-2, 8.562206e-2, 1.306729e-1, 1.306729e-1, 8.562206e-2],
-            [4.529225e-6, 5.995854e-1, 4.537545e-6, 1.361909e-3, 3.500732e-6, 1.364077e-3],
-            [8.55595e-2, 8.55595e-2, 3.933842e-1, 8.55595e-2, 1.30623e-1, 1.30623e-1],
+            [5.658789e-1, 4.266101e-12, 8.680318e-12, -9.043843e-10, 1.883544e-9, 2.128971e-12],
+            [4.528545e-6, 5.995903e-1, 4.536901e-6, 1.361805e-3, 3.500201e-6, 1.363975e-3],
+            [8.67069e-12, 4.262019e-12, 5.653901e-1, 2.131902e-12, 8.25216e-10, -8.412697e-11],
         ],
         // guide: from R, G and B samples; RR, GG, BB, RG, RB, GB
         [
-            [2.000503e-1, 9.085189e-3, 9.085189e-3, 2.609909e-2, 2.609909e-2, 9.085189e-3],
-            [5.850771e-7, 1.802794e-1, 5.86433e-7, 2.259321e-4, 3.03712e-7, 2.263332e-4],
-            [9.084763e-3, 9.084763e-3, 1.996143e-1, 9.084763e-3, 2.609604e-2, 2.609604e-2],
+            [3.022311e-1, 6.001871e-13, 2.622786e-12, -5.873056e-10, 1.596526e-9, -3.287597e-13],
+            [5.84984e-7, 1.802834e-1, 5.863433e-7, 2.259152e-4, 3.036667e-7, 2.263159e-4],
+            [2.616384e-12, 5.977433e-13, 3.018028e-1, -3.22255e-13, 5.113294e-10, 7.380197e-11],
         ],
         // level 1: from R, G and B samples; RR, GG, BB, RG, RB, GB
         [
-            [1.473051e-1, 2.842798e-3, 2.842798e-3, 1.241171e-2, 1.241171e-2, 2.842798e-3],
-            [2.270582e-7, 1.110983e-1, 2.272489e-7, 1.003977e-4, 7.788086e-8, 1.00531e-4],
-            [2.845426e-3, 2.845426e-3, 1.46891e-1, 2.845426e-3, 1.240839e-2, 1.240839e-2],
+            [2.065785e-1, 3.199081e-13, 1.823056e-12, -4.141642e-10, 1.278931e-9, -2.59083e-13],
+            [2.270178e-7, 1.111008e-1, 2.272091e-7, 1.003893e-4, 7.786742e-8, 1.00522e-4],
+            [1.815669e-12, 3.179967e-13, 2.061354e-1, -2.534218e-13, 3.430572e-10, 1.243321e-10],
         ],
         // level 2: from R, G and B samples; RR, GG, BB, RG, RB, GB
         [
-            [5.072822e-2, 7.133186e-5, 7.133186e-5, 1.152903e-3, 1.152903e-3, 7.133186e-5],
-            [1.80415e-8, 2.806485e-2, 1.804267e-8, 8.232964e-6, -6.264715e-9, 8.308562e-6],
-            [7.114761e-5, 7.114761e-5, 5.042832e-2, 7.114761e-5, 1.14563e-3, 1.14563e-3],
+            [5.759943e-2, 6.775351e-14, 5.563145e-13, -4.873658e-11, 5.695359e-10, -7.409568e-14],
+            [1.803804e-8, 2.806515e-2, 1.803958e-8, 8.231986e-6, -6.264267e-9, 8.307394e-6],
+            [5.508305e-13, 6.741622e-14, 5.725545e-2, -7.188321e-14, 5.855126e-11, 9.768398e-11],
         ],
         // level 3: from R, G and B samples; RR, GG, BB, RG, RB, GB
         [
-            [1.405983e-2, 4.178508e-6, 4.178508e-6, 8.005439e-5, 8.005439e-5, 4.178508e-6],
-            [3.050565e-9, 7.177621e-3, 3.055399e-9, 4.849229e-7, -2.33617e-9, 5.498855e-7],
-            [4.172842e-6, 4.172842e-6, 1.393275e-2, 4.172842e-6, 7.705473e-5, 7.705473e-5],
+            [1.457438e-2, 1.671359e-14, 1.44016e-13, 3.687535e-12, 4.534532e-10, -1.794816e-14],
+            [3.050062e-9, 7.17764e-3, 3.054989e-9, 4.848448e-7, -2.335835e-9, 5.498568e-7],
+            [1.437766e-13, 1.667708e-14, 1.442923e-2, -1.776483e-14, 1.403145e-10, 1.93415e-11],
         ],
         // level 4: from R, G and B samples; RR, GG, BB, RG, RB, GB
         [
-            [3.567312e-3, 8.013741e-7, 8.013741e-7, 4.216162e-6, 4.216162e-6, 8.013741e-7],
-            [7.375163e-10, 1.80976e-3, 7.395616e-10, 1.507098e-8, -6.039872e-10, 3.895707e-8],
-            [8.065549e-7, 8.065549e-7, 3.58584e-3, 8.065549e-7, 2.76024e-6, 2.76024e-6],
+            [3.599874e-3, 4.18563e-15, 3.458734e-14, 5.17396e-12, 1.774312e-10, -4.216816e-15],
+            [7.373975e-10, 1.809754e-3, 7.394407e-10, 1.507166e-8, -6.038956e-10, 3.898104e-8],
+            [3.566866e-14, 4.221858e-15, 3.609695e-3, -4.63183e-15, 2.17273e-10, -5.29004e-11],
         ],
     ],
     // All three colours noisy at once (R : G : B sample variances 1.9 : 1 :
     // 1.8), over the sum of each alone: pixel, guide, levels 1 to 4.
-    together: [1.270, 1.066, 1.028, 1.002, 1.003, 1.004],
+    together: [1.243, 0.953, 0.929, 0.961, 0.995, 1.006],
 };
 
 /// The X-Trans linear render's spread (Markesteijn, then the chroma median),

@@ -21,6 +21,15 @@
 //!    summed over the 5 × 5 pixels on that side)², each direction's
 //!    difference itself a one-sided filter (0.56, 0.35, 0.08, 0.01) along
 //!    it. Green is the sample plus that difference.
+//! 3. Not in GBTF: where the colour difference is rougher than green
+//!    itself (its smoothest side's summed gradient against green's, over
+//!    the same windows: `DOMAIN_RAMP`), green comes from its own four
+//!    neighbours in the same weights instead, smoothly. That is a saturated
+//!    edge between colours whose channels go opposite ways (red lettering
+//!    on cyan): there the difference jumps by more than any channel does,
+//!    and interpolating through it left black and white beads along thin
+//!    lines that bilinear does not. Neutral detail has a smooth colour
+//!    difference and keeps step 2's green.
 //!
 //! Red and blue then come by minimized-Laplacian residual interpolation
 //! (MLRI; D. Kiku, Y. Monno, M. Tanaka and M. Okutomi, "Minimized-
@@ -29,27 +38,37 @@
 //! interpolation for color image demosaicking", IEEE TIP 25(3), 2016),
 //! guided by the complete green:
 //!
-//! 3. In a 7 × 7 window round every pixel, a linear fit `a·G + b` to the
+//! 4. In a 7 × 7 window round every pixel, a linear fit `a·G + b` to the
 //!    colour's samples, its slope `a` the one that makes the Laplacian of
 //!    the residual smallest at the samples (on the colour's own lattice,
 //!    steps of 2) and its offset `b` the mean residual. Here the slope is
 //!    kept within 0..=1 (not in the paper): where the window aliases, an
 //!    unbounded slope made fine neutral lines worse than bilinear did
 //!    (measured, `tests/bayer_demosaic.rs`).
-//! 4. Each fit averaged over the windows that hold the pixel and applied to
+//! 5. Each fit averaged over the windows that hold the pixel and applied to
 //!    its green, as a guided filter does; the residual of that estimate at
 //!    the colour's samples interpolated bilinearly on their lattice and
 //!    added.
 //!
 //! Why this over the alternatives, measured on mosaics of known images
 //! (`tests/bayer_demosaic.rs`, which says how; CPSNR, mean of the eight
-//! photographs, bilinear 37.1 dB): GBTF alone 42.3 dB; with MLRI red and
-//! blue 42.9 dB, and markedly better on saturated colour edges, where every
-//! colour-difference method loses to bilinear; a residual-interpolated
-//! green (MLRI's own, as read from the papers) was no better than GBTF's on
-//! the photographs, four times slower and much worse on a neutral zone
-//! plate; a green kept inside its neighbours' range gained 0.4 dB on the
-//! photographs and lost 7 dB on the zone plate.
+//! photographs at 512 pixels square, bilinear 37.1 dB):
+//!
+//! - GBTF alone 42.3 dB; with MLRI red and blue 42.9 dB, and better on
+//!   saturated colour edges, where every colour-difference method loses
+//!   to bilinear.
+//! - Step 3 brings those edges level with bilinear or better (24.1 dB
+//!   against 21.4 without it and bilinear's 23.7, on the anti-aliased
+//!   pattern) and leaves the photographs and the zone plate as they were,
+//!   with or without noise added to the mosaic, at the cost of some of the
+//!   gain on one-pixel neutral lines (22.9 dB against 26.0 without it;
+//!   bilinear 16.6). Limiting the Laplacian term where the colours
+//!   anticorrelate instead barely helped the edges.
+//! - A residual-interpolated green (MLRI's own, as read from the papers)
+//!   was no better than GBTF's on the photographs, four times slower and
+//!   much worse on a neutral zone plate; a green kept inside its
+//!   neighbours' range gained 0.4 dB on the photographs and lost 7 dB on
+//!   the zone plate.
 //!
 //! # Reach, tiles and bands
 //!
@@ -82,11 +101,23 @@ pub const REACH: u32 = (GREEN_REACH + RED_BLUE_REACH) as u32;
 
 const R: usize = REACH as usize;
 
+
 /// Side of the square tiles the frame is processed in.
 const TILE: usize = 256;
 
 /// The weights of a direction's differences, nearest first (GBTF's).
 const FUSION_TAPS: [f32; 4] = [0.56, 0.35, 0.08, 0.01];
+
+/// Where green stops being interpolated through the colour difference: the
+/// ratio of the colour difference's roughness to green's own over which
+/// the estimate moves from the colour difference's (at or below the first)
+/// to green's alone (at or above the second), smoothly. Chosen on the
+/// measures of `tests/bayer_demosaic.rs`: lower lets more neutral fine
+/// detail go soft, higher leaves saturated colour edges beaded.
+const DOMAIN_RAMP: (f32, f32) = (0.75, 1.5);
+
+/// Keeps the roughness ratio finite where green is flat.
+const ROUGHNESS_EPS: f32 = 1e-4;
 
 /// Keeps a direction weight finite on a perfectly flat area.
 const FUSION_EPS: f32 = 1e-10;
@@ -189,6 +220,9 @@ struct Tile {
     gvs: Vec<f32>,
     /// One direction's gradients before they are summed.
     grad: Vec<f32>,
+    /// Green's own gradients summed the same way.
+    ggs_h: Vec<f32>,
+    ggs_v: Vec<f32>,
     g: Vec<f32>,
     red: Vec<f32>,
     blue: Vec<f32>,
@@ -281,6 +315,11 @@ impl Tile {
         for j in 0..bx {
             line_difference(&self.mt[j * by..(j + 1) * by], green_at(j), &mut self.dvt[j * by..(j + 1) * by]);
         }
+        for v in [&mut self.ggs_h, &mut self.ggs_v] {
+            size(v, n);
+        }
+        green_roughness(&self.m, by, bx, &green_at, &mut self.grad, &mut self.ggs_h);
+        green_roughness(&self.mt, bx, by, &green_at, &mut self.grad, &mut self.ggs_v);
         self.fuse_green(by, bx, layout);
         fit_colour(&self.m, &self.g, by, bx, 0, layout, &mut self.fit, &mut self.red);
         fit_colour(&self.m, &self.g, by, bx, 2, layout, &mut self.fit, &mut self.blue);
@@ -298,7 +337,8 @@ impl Tile {
 
     /// Green at every position `GREEN_REACH..n - GREEN_REACH` of the tile:
     /// the sample at a green site; elsewhere the sample plus the four
-    /// directions' differences, weighted (GBTF, step 2).
+    /// directions' differences, weighted (GBTF, step 2), or green alone where
+/// the difference is the rougher (step 3).
     fn fuse_green(&mut self, by: usize, bx: usize, layout: Layout) {
         let (dh, dvt, m, g) = (&self.dh, &self.dvt, &self.m, &mut self.g);
         let lr = LINE_REACH;
@@ -340,17 +380,33 @@ impl Tile {
                 }
                 let row = &self.ghs[i * bx..(i + 1) * bx];
                 let col = &self.gvs[j * by..(j + 1) * by];
-                let ww = weight(row[j - 4] + row[j - 3] + row[j - 2] + row[j - 1] + row[j]);
-                let we = weight(row[j] + row[j + 1] + row[j + 2] + row[j + 3] + row[j + 4]);
-                let wn = weight(col[i - 4] + col[i - 3] + col[i - 2] + col[i - 1] + col[i]);
-                let ws = weight(col[i] + col[i + 1] + col[i + 2] + col[i + 3] + col[i + 4]);
+                let (sw, se) = (row[j - 4] + row[j - 3] + row[j - 2] + row[j - 1] + row[j], row[j] + row[j + 1] + row[j + 2] + row[j + 3] + row[j + 4]);
+                let (sn, ss) = (col[i - 4] + col[i - 3] + col[i - 2] + col[i - 1] + col[i], col[i] + col[i + 1] + col[i + 2] + col[i + 3] + col[i + 4]);
+                let (ww, we, wn, ws) = (weight(sw), weight(se), weight(sn), weight(ss));
                 let drow = &dh[i * bx..(i + 1) * bx];
                 let dcol = &dvt[j * by..(j + 1) * by];
                 let vw = t[0] * drow[j] + t[1] * drow[j - 1] + t[2] * drow[j - 2] + t[3] * drow[j - 3];
                 let ve = t[0] * drow[j] + t[1] * drow[j + 1] + t[2] * drow[j + 2] + t[3] * drow[j + 3];
                 let vn = t[0] * dcol[i] + t[1] * dcol[i - 1] + t[2] * dcol[i - 2] + t[3] * dcol[i - 3];
                 let vs = t[0] * dcol[i] + t[1] * dcol[i + 1] + t[2] * dcol[i + 2] + t[3] * dcol[i + 3];
-                g[s] = m[s] + (ww * vw + we * ve + wn * vn + ws * vs) / (ww + we + wn + ws);
+                let sum = ww + we + wn + ws;
+                let through_difference = m[s] + (ww * vw + we * ve + wn * vn + ws * vs) / sum;
+                // Step 3: the colour difference's roughness (its smoothest
+                // side's) against green's own (likewise), and green alone,
+                // its four neighbours in the same weights, where the
+                // difference is the rougher.
+                let grow = &self.ggs_h[i * bx..(i + 1) * bx];
+                let gcol = &self.ggs_v[j * by..(j + 1) * by];
+                let green_rough = (grow[j - 4] + grow[j - 3] + grow[j - 2] + grow[j - 1] + grow[j])
+                    .min(grow[j] + grow[j + 1] + grow[j + 2] + grow[j + 3] + grow[j + 4])
+                    .min(gcol[i - 4] + gcol[i - 3] + gcol[i - 2] + gcol[i - 1] + gcol[i])
+                    .min(gcol[i] + gcol[i + 1] + gcol[i + 2] + gcol[i + 3] + gcol[i + 4]);
+                let ratio = sw.min(se).min(sn).min(ss) / (green_rough + ROUGHNESS_EPS);
+                let (lo, hi) = DOMAIN_RAMP;
+                let t = ((ratio - lo) / (hi - lo)).clamp(0.0, 1.0);
+                let t = t * t * (3.0 - 2.0 * t);
+                let alone = (ww * m[s - 1] + we * m[s + 1] + wn * m[s - bx] + ws * m[s + bx]) / sum;
+                g[s] = through_difference + t * (alone - through_difference);
             }
         }
     }
@@ -364,6 +420,26 @@ fn line_difference(l: &[f32], gp: usize, d: &mut [f32]) {
     for x in LINE_REACH..n.saturating_sub(LINE_REACH) {
         let est = 0.5 * (l[x - 1] + l[x + 1]) + 0.25 * (2.0 * l[x] - l[x - 2] - l[x + 2]);
         d[x] = if x & 1 == gp { l[x] - est } else { est - l[x] };
+    }
+}
+
+/// Green's gradient along each line (across two pixels, from green samples
+/// only), summed over the 5 lines across it, as `fuse_green` sums the
+/// differences'.
+fn green_roughness(m: &[f32], lines: usize, len: usize, green_at: &impl Fn(usize) -> usize, grad: &mut Vec<f32>, out: &mut [f32]) {
+    size(grad, lines * len);
+    for i in 0..lines {
+        let l = &m[i * len..(i + 1) * len];
+        let gp = green_at(i);
+        for x in 2..len - 2 {
+            grad[i * len + x] = if x & 1 == gp { 0.5 * (l[x + 2] - l[x - 2]).abs() } else { (l[x + 1] - l[x - 1]).abs() };
+        }
+    }
+    for i in 2..lines - 2 {
+        for x in 2..len - 2 {
+            let k = i * len + x;
+            out[k] = grad[k - 2 * len] + grad[k - len] + grad[k] + grad[k + len] + grad[k + 2 * len];
+        }
     }
 }
 
@@ -381,7 +457,7 @@ const fn lines_holding(centre_holds: bool) -> usize {
 }
 
 /// Colour `c` (0 red, 2 blue) at every position `R..n - R`, by MLRI guided
-/// by green (steps 3 and 4 of the module notes). Green must be valid from
+/// by green (steps 4 and 5 of the module notes). Green must be valid from
 /// `GREEN_REACH` in.
 #[allow(clippy::too_many_arguments)]
 fn fit_colour(m: &[f32], g: &[f32], by: usize, bx: usize, c: usize, layout: Layout, s: &mut FitScratch, out: &mut [f32]) {

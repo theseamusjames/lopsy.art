@@ -482,9 +482,9 @@ the newer version made.
   directional one that keeps fine detail sharp and free of the zipper
   edges and false colour plain interpolation leaves (green estimated
   along rows and columns and blended by how smoothly each direction's
-  colour runs, then red and blue fitted to that green). Saturated
-  edges between colours that share little, red lettering on green, can
-  fringe a little more than they did. A DNG's data may be
+  colour runs, green from its own samples alone at an edge between
+  saturated colours, red lettering on cyan, so such edges stay as clean
+  as before; then red and blue fitted to that green). A DNG's data may be
   uncompressed (8 to 16 bits a sample), lossless JPEG, lossy JPEG
   (Adobe's lossy conversions, 8-bit linear tiles) or deflate; one in
   JPEG XL is not read. DNGs written by a camera open the same way
