@@ -38,6 +38,7 @@ export const BRIGHTNESS_CONTROLS: readonly RangeControl<BrightnessKey>[] = [
   { key: 'lo', label: 'From' },
   { key: 'hi', label: 'To' },
   { key: 'soft', label: 'Softness' },
+  { key: 'smooth', label: 'Smoothness' },
 ];
 
 /** A colour range's sliders, in the panel's order. */
@@ -46,25 +47,40 @@ export const COLOR_CONTROLS: readonly RangeControl<ColorKey>[] = [
   { key: 'chroma', label: 'Saturation' },
   { key: 'range', label: 'Range' },
   { key: 'soft', label: 'Softness' },
+  { key: 'smooth', label: 'Smoothness' },
 ];
 
-/** What a slider resets to on a double-click: the kind's new range. */
+/** What a slider resets to on a double-click: the kind's new range (Smoothness 0, which a new range has none of). */
 export function brightnessDefault(key: BrightnessKey): number {
-  return DEFAULT_BRIGHTNESS_RANGE[key];
+  return DEFAULT_BRIGHTNESS_RANGE[key] ?? 0;
 }
 
 export function colorDefault(key: ColorKey): number {
-  return DEFAULT_COLOR_RANGE[key];
+  return DEFAULT_COLOR_RANGE[key] ?? 0;
+}
+
+/** A range's slider value: Smoothness is 0 where the range has none. */
+export function rangeValue<R extends BrightnessRange | ColorRange>(range: R, key: keyof R & string): number {
+  const v = range[key];
+  return typeof v === 'number' ? v : 0;
+}
+
+/** `range` with Smoothness `value`: kept only above 0, so a range at 0 writes the leaf it had before Smoothness. */
+function withSmooth<R extends BrightnessRange | ColorRange>(range: R, value: number): R {
+  const { smooth: _dropped, ...rest } = range;
+  return (value > 0 ? { ...rest, smooth: value } : rest) as R;
 }
 
 /** A brightness range with one field moved. From is never above To: moving one past the other takes the other along. */
 export function withBrightnessValue(range: BrightnessRange, key: BrightnessKey, value: number): BrightnessRange {
   if (key === 'lo') return { ...range, lo: value, hi: Math.max(range.hi, value) };
   if (key === 'hi') return { ...range, hi: value, lo: Math.min(range.lo, value) };
+  if (key === 'smooth') return withSmooth(range, value);
   return { ...range, soft: value };
 }
 
 export function withColorValue(range: ColorRange, key: ColorKey, value: number): ColorRange {
+  if (key === 'smooth') return withSmooth(range, value);
   return { ...range, [key]: value };
 }
 
@@ -80,13 +96,13 @@ export const PICK_BRIGHTNESS_SPAN = 8;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** The brightness range a pick at `sample` sets: PICK_BRIGHTNESS_SPAN either side of it, inside 0..100, with the range's softness kept. */
+/** The brightness range a pick at `sample` sets: PICK_BRIGHTNESS_SPAN either side of it, inside 0..100, with the range's Softness and Smoothness kept. */
 export function pickedBrightness(range: BrightnessRange, sample: MaskSample): BrightnessRange {
   const at = sample.l * 100;
   return {
+    ...range,
     lo: clamp(Math.round(at - PICK_BRIGHTNESS_SPAN), 0, 100),
     hi: clamp(Math.round(at + PICK_BRIGHTNESS_SPAN), 0, 100),
-    soft: range.soft,
   };
 }
 
@@ -97,7 +113,7 @@ export function hueChromaOf(a: number, b: number): { readonly hue: number; reado
   return { hue: ((degrees % 360) + 360) % 360, chroma };
 }
 
-/** The colour range a pick at `sample` sets: its hue and saturation, with Range and Softness kept. A grey keeps the range's hue. */
+/** The colour range a pick at `sample` sets: its hue and saturation, with Range, Softness and Smoothness kept. A grey keeps the range's hue. */
 export function pickedColor(range: ColorRange, sample: MaskSample): ColorRange {
   const { hue, chroma } = hueChromaOf(sample.a, sample.b);
   return { ...range, hue: chroma === 0 ? range.hue : hue, chroma };
@@ -119,8 +135,8 @@ export function swatchCss(range: Pick<ColorRange, 'hue' | 'chroma'>): string {
   return `oklab(${l} ${a.toFixed(4)} ${b.toFixed(4)})`;
 }
 
-const BRIGHTNESS_WORDS: Readonly<Record<BrightnessKey, string>> = { lo: 'from', hi: 'to', soft: 'softness' };
-const COLOR_WORDS: Readonly<Record<ColorKey, string>> = { hue: 'hue', chroma: 'saturation', range: 'range', soft: 'softness' };
+const BRIGHTNESS_WORDS: Readonly<Record<BrightnessKey, string>> = { lo: 'from', hi: 'to', soft: 'softness', smooth: 'smoothness' };
+const COLOR_WORDS: Readonly<Record<ColorKey, string>> = { hue: 'hue', chroma: 'saturation', range: 'range', soft: 'softness', smooth: 'smoothness' };
 
 /** A range slider's history step: "Mask 1 brightness: from 40", "Mask 1 color: hue 250". */
 export function brightnessStepLabel(mask: string, key: BrightnessKey, value: number): string {

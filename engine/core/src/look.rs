@@ -20,6 +20,10 @@
 //!    gamut limit and without clamping; the output step maps the gamut. Its
 //!    hue and luminance run ±150 and its saturation −100..150 here
 //!    ([`MIXER_LIMITS`]); the old pass keeps ±100.
+//!    **Black and white with a mix** (`LookSettings::mono`) replaces this
+//!    step while it is set: each pixel becomes its grey by `crate::bw_mix`,
+//!    and Saturation, Vibrance, Color by hue and the areas' Saturation and
+//!    Vibrance do nothing (there is no colour for them to act on).
 //! 2. **Colour grading**, the 18 values of `setImageColorGrading` (four
 //!    wheels of tint and luminance offsets, the balance exponent and the
 //!    crossover width), with its ranges on rendered luminance through the
@@ -32,6 +36,22 @@
 //!    own). Below 0 and above 1 each continues along its end segment's
 //!    slope. A table equal to the identity is skipped, so an identity curve
 //!    is exactly the identity.
+//! 4. **Colour curves**, in OkLCh: four more tables of [`CURVE_ENTRIES`]
+//!    floats, each 0.5 where it changes nothing (a flat line at the
+//!    middle): hue by hue, saturation by hue, lightness by hue and
+//!    saturation by lightness ([`color_curves_pixel`]). The three keyed on
+//!    hue are periodic, entry `i` at hue `360 · i / CURVE_ENTRIES`, read
+//!    with linear interpolation across 360°; saturation by lightness spans
+//!    OkLab L 0..1 and holds its end values outside it. A hue curve moves
+//!    hue by up to ±[`HUE_CURVE_SHIFT_DEG`], scales chroma from 0 to 2
+//!    (0.5 is ×1) and lightness by up to ±[`HUE_CURVE_STOPS`] stops (a gain
+//!    on the linear colour, so its hue and saturation stay); each is
+//!    weighted by `smoothstep(COLOR_CURVE_GREY_CHROMA,
+//!    COLOR_CURVE_FULL_CHROMA, C)`, so greys and near-neutral noise, whose
+//!    hue means nothing, are left alone. Saturation by lightness scales
+//!    chroma from 0 to 2 by the colour's own lightness (a grey stays grey).
+//!    All four read the colour as it comes into the step. The app smooths
+//!    the tables it sends, so a steep curve never bands.
 //!
 //! **The display-like encoding** of steps 2 and 3 is the sRGB curve,
 //! extended odd and past 1 (`working_space::srgb_encode`), on Rec. 2020
@@ -39,6 +59,7 @@
 //! as it does on an sRGB image.
 
 use crate::areas::{self, Area};
+use crate::bw_mix::{mono_pixel, MonoMix};
 use crate::scene_tone::SLIDER_END;
 use crate::color_mixer::{band_weights, HUE_SHIFT_MAX_DEG, LUM_FULL_CHROMA, LUM_SHIFT_MAX, VALUES_LEN as MIXER_LEN};
 use crate::working_space::{conversion, luma, srgb_decode, srgb_encode, Gamut};
@@ -51,6 +72,20 @@ pub const VIBRANCE_CHROMA: f32 = 0.2;
 pub const CURVE_ENTRIES: usize = 4096;
 /// Floats in `setDevelopCurves`: master, red, green, blue.
 pub const CURVES_LEN: usize = 4 * CURVE_ENTRIES;
+/// Floats in `setDevelopCurves` with the colour curves after the point
+/// curves: hue by hue, saturation by hue, lightness by hue, saturation by
+/// lightness.
+pub const ALL_CURVES_LEN: usize = 8 * CURVE_ENTRIES;
+/// A colour curve's value where it changes nothing.
+pub const COLOR_CURVE_NEUTRAL: f32 = 0.5;
+/// Hue by hue's shift at the top (1.0) and bottom (0.0) of the curve, degrees.
+pub const HUE_CURVE_SHIFT_DEG: f32 = 90.0;
+/// Lightness by hue's gain at the top and bottom of the curve, stops.
+pub const HUE_CURVE_STOPS: f32 = 2.0;
+/// OkLab chroma at or below which a hue curve leaves a colour alone.
+pub const COLOR_CURVE_GREY_CHROMA: f32 = 0.01;
+/// OkLab chroma at and above which a hue curve acts fully.
+pub const COLOR_CURVE_FULL_CHROMA: f32 = 0.05;
 /// Floats of a colour grade (`setImageColorGrading`'s layout).
 pub const GRADING_LEN: usize = 18;
 
@@ -138,18 +173,21 @@ pub const MIXER_LIMITS: [(f32, f32); 3] = [(-SLIDER_END, SLIDER_END), (CHROMA_FL
 
 /// The look's settings: Vibrance and Saturation (−100..150), Color by hue
 /// (24 values, `crate::color_mixer`'s layout) and a colour grade, `None`
-/// when its wheels are all neutral.
+/// when its wheels are all neutral, and black and white with a mix in place
+/// of the colour step (`setDevelopMonochrome`), `None` when the photo keeps
+/// its colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LookSettings {
     pub vibrance: f32,
     pub saturation: f32,
     pub mixer: [f32; MIXER_LEN],
     pub grading: Option<[f32; GRADING_LEN]>,
+    pub mono: Option<MonoMix>,
 }
 
 impl Default for LookSettings {
     fn default() -> Self {
-        Self { vibrance: 0.0, saturation: 0.0, mixer: [0.0; MIXER_LEN], grading: None }
+        Self { vibrance: 0.0, saturation: 0.0, mixer: [0.0; MIXER_LEN], grading: None, mono: None }
     }
 }
 
@@ -189,6 +227,7 @@ impl LookSettings {
             saturation: saturation.clamp(CHROMA_FLOOR, SLIDER_END),
             mixer: m,
             grading: has_grade.then_some(g),
+            mono: None,
         })
     }
 
@@ -197,7 +236,7 @@ impl LookSettings {
     }
 
     pub fn is_identity(&self) -> bool {
-        self.vibrance == 0.0 && self.saturation == 0.0 && !self.has_mixer() && self.grading.is_none()
+        self.vibrance == 0.0 && self.saturation == 0.0 && !self.has_mixer() && self.grading.is_none() && self.mono.is_none()
     }
 }
 
@@ -220,6 +259,52 @@ pub fn parse_curves(values: &[f32]) -> Result<[Option<Vec<f32>>; 4], String> {
         let t = &values[k * CURVE_ENTRIES..(k + 1) * CURVE_ENTRIES];
         (!is_identity_curve(t)).then(|| t.to_vec())
     }))
+}
+
+/// Whether a colour curve's table changes nothing: every entry 0.5.
+pub fn is_neutral_color_curve(table: &[f32]) -> bool {
+    table.iter().all(|&v| (v - COLOR_CURVE_NEUTRAL).abs() <= 1e-6)
+}
+
+/// The point curves and the colour curves in `values`, `CURVES_LEN`
+/// floats (the point curves alone, the colour curves all neutral) or
+/// `ALL_CURVES_LEN`; each table `None` when it changes nothing.
+#[allow(clippy::type_complexity)]
+pub fn parse_all_curves(values: &[f32]) -> Result<([Option<Vec<f32>>; 4], [Option<Vec<f32>>; 4]), String> {
+    if values.len() != CURVES_LEN && values.len() != ALL_CURVES_LEN {
+        return Err(format!("Develop curves need {CURVES_LEN} or {ALL_CURVES_LEN} floats, got {}", values.len()));
+    }
+    let point = parse_curves(&values[..CURVES_LEN])?;
+    if values.len() == CURVES_LEN {
+        return Ok((point, [None, None, None, None]));
+    }
+    let rest = &values[CURVES_LEN..];
+    if !rest.iter().all(|v| v.is_finite()) {
+        return Err("Develop curves must be finite".to_string());
+    }
+    let color = std::array::from_fn(|k| {
+        let t = &rest[k * CURVE_ENTRIES..(k + 1) * CURVE_ENTRIES];
+        (!is_neutral_color_curve(t)).then(|| t.to_vec())
+    });
+    Ok((point, color))
+}
+
+/// A hue curve's table at hue `h` (degrees, any range): linear between
+/// entries, entry `CURVE_ENTRIES` being entry 0 again.
+pub fn hue_curve_at(t: &[f32], h: f32) -> f32 {
+    let n = t.len();
+    let x = h / 360.0;
+    let x = x - x.floor();
+    let idx = x * n as f32;
+    let lo = (idx as usize).min(n - 1);
+    let frac = idx - lo as f32;
+    let hi = if lo + 1 == n { 0 } else { lo + 1 };
+    t[lo] * (1.0 - frac) + t[hi] * frac
+}
+
+/// A table over 0..1 at `v`, its end values held outside it.
+pub fn held_curve_at(t: &[f32], v: f32) -> f32 {
+    curve_at(t, v.clamp(0.0, 1.0))
 }
 
 /// A table at `v`: linear between entries over 0..1, the end segments'
@@ -317,11 +402,41 @@ pub fn curves_pixel(c: [f32; 3], curves: &[Option<Vec<f32>>; 4]) -> [f32; 3] {
     })
 }
 
+/// Step 4 on one pixel: the colour curves (hue by hue, saturation by
+/// hue, lightness by hue, saturation by lightness), each `None` where it
+/// changes nothing.
+pub fn color_curves_pixel(m: &OkLabMatrices, c: [f32; 3], curves: &[Option<Vec<f32>>; 4]) -> [f32; 3] {
+    if curves.iter().all(Option::is_none) {
+        return c;
+    }
+    let lab = to_oklab(m, c);
+    let chroma = (lab[1] * lab[1] + lab[2] * lab[2]).sqrt();
+    let hue = lab[2].atan2(lab[1]).to_degrees();
+    let w = smoothstep(COLOR_CURVE_GREY_CHROMA, COLOR_CURVE_FULL_CHROMA, chroma);
+    let centred = |t: &Option<Vec<f32>>| t.as_ref().map_or(0.0, |t| 2.0 * (hue_curve_at(t, hue) - COLOR_CURVE_NEUTRAL));
+    let dh = w * centred(&curves[0]) * HUE_CURVE_SHIFT_DEG;
+    let mut k = 1.0 + w * centred(&curves[1]);
+    let stops = w * centred(&curves[2]) * HUE_CURVE_STOPS;
+    if let Some(t) = &curves[3] {
+        k *= 2.0 * held_curve_at(t, lab[0]);
+    }
+    let new_c = chroma * k.max(0.0);
+    if dh == 0.0 && stops == 0.0 && new_c == chroma {
+        return c;
+    }
+    // A gain of 2^stops on linear light is 2^(stops/3) on OkLab's L, a and b.
+    let g = (stops / 3.0).exp2();
+    let h = (hue + dh).to_radians();
+    from_oklab(m, [lab[0] * g, new_c * g * h.cos(), new_c * g * h.sin()])
+}
+
 /// What the look pass is given: the settings, the curves, and each area's
 /// built-in Saturation (from its 16 floats) and its layer's Vibrance.
 pub struct LookInputs<'a> {
     pub settings: LookSettings,
     pub curves: &'a [Option<Vec<f32>>; 4],
+    /// The colour curves (step 4), each `None` where it changes nothing.
+    pub color_curves: &'a [Option<Vec<f32>>; 4],
     pub areas: &'a [Area],
     pub area_vibrance: &'a [f32],
 }
@@ -341,6 +456,15 @@ pub fn look_reference_at(rgba: &[f32], w: usize, h: usize, inputs: &LookInputs, 
     for y in 0..h {
         for x in 0..w {
             let i = (y * w + x) * 4;
+            if let Some(mono) = &s.mono {
+                let mut c = mono_pixel(&m, [out[i], out[i + 1], out[i + 2]], mono);
+                if let Some(g) = &s.grading {
+                    c = grade_pixel(c, g);
+                }
+                c = curves_pixel(c, inputs.curves);
+                out[i..i + 3].copy_from_slice(&c);
+                continue;
+            }
             let (mut sat, mut vib) = (s.saturation, s.vibrance);
             for (k, a) in inputs.areas.iter().enumerate() {
                 let (px, py) = crate::tile::whole_point(region, x, y);
@@ -355,6 +479,7 @@ pub fn look_reference_at(rgba: &[f32], w: usize, h: usize, inputs: &LookInputs, 
                 c = grade_pixel(c, g);
             }
             c = curves_pixel(c, inputs.curves);
+            c = color_curves_pixel(&m, c, inputs.color_curves);
             out[i..i + 3].copy_from_slice(&c);
         }
     }
@@ -368,7 +493,7 @@ mod tests {
     const NO_CURVES: [Option<Vec<f32>>; 4] = [None, None, None, None];
 
     fn run(px: &[f32], settings: LookSettings, curves: &[Option<Vec<f32>>; 4]) -> Vec<f32> {
-        look_reference(px, px.len() / 4, 1, &LookInputs { settings, curves, areas: &[], area_vibrance: &[] })
+        look_reference(px, px.len() / 4, 1, &LookInputs { settings, curves, color_curves: &NO_CURVES, areas: &[], area_vibrance: &[] })
     }
 
     fn picture() -> Vec<f32> {
@@ -487,6 +612,171 @@ mod tests {
         assert!((srgb_encode(out[2]) - (0.9 + 0.8 * (e4 - 1.0))).abs() < 1e-4);
     }
 
+    fn neutral() -> Vec<f32> {
+        vec![COLOR_CURVE_NEUTRAL; CURVE_ENTRIES]
+    }
+
+    /// A hue table that is `value` within `width` degrees of `hue` (wrapping
+    /// round 360°) and neutral elsewhere.
+    fn hue_bump(hue: f32, width: f32, value: f32) -> Vec<f32> {
+        (0..CURVE_ENTRIES)
+            .map(|i| {
+                let h = 360.0 * i as f32 / CURVE_ENTRIES as f32;
+                let d = (h - hue).rem_euclid(360.0);
+                if d.min(360.0 - d) <= width { value } else { COLOR_CURVE_NEUTRAL }
+            })
+            .collect()
+    }
+
+    fn lch(m: &OkLabMatrices, c: [f32; 3]) -> [f32; 3] {
+        let l = to_oklab(m, c);
+        [l[0], l[1].hypot(l[2]), l[2].atan2(l[1]).to_degrees().rem_euclid(360.0)]
+    }
+
+    /// A linear Rec. 2020 colour of OkLCh lightness `l`, chroma `c`, hue `h`.
+    fn from_lch(m: &OkLabMatrices, l: f32, c: f32, h: f32) -> [f32; 3] {
+        let r = h.to_radians();
+        from_oklab(m, [l, c * r.cos(), c * r.sin()])
+    }
+
+    fn hue_gap(a: f32, b: f32) -> f32 {
+        let d = (a - b).rem_euclid(360.0);
+        d.min(360.0 - d)
+    }
+
+    #[test]
+    fn neutral_colour_curves_parse_to_nothing_and_the_short_layout_still_reads() {
+        let identity: Vec<f32> = (0..CURVES_LEN).map(|i| (i % CURVE_ENTRIES) as f32 / (CURVE_ENTRIES - 1) as f32).collect();
+        let (point, color) = parse_all_curves(&identity).unwrap();
+        assert!(point.iter().chain(&color).all(Option::is_none));
+        let mut all = identity.clone();
+        all.extend(neutral().repeat(4));
+        let (point, color) = parse_all_curves(&all).unwrap();
+        assert!(point.iter().chain(&color).all(Option::is_none));
+        all[CURVES_LEN + 2 * CURVE_ENTRIES + 7] = 0.6;
+        let (_, color) = parse_all_curves(&all).unwrap();
+        assert_eq!(color.each_ref().map(Option::is_some), [false, false, true, false]);
+        all[CURVES_LEN + 5] = f32::NAN;
+        assert!(parse_all_curves(&all).is_err());
+        assert!(parse_all_curves(&all[..CURVES_LEN + 1]).is_err());
+    }
+
+    #[test]
+    fn a_hue_table_wraps_round_360_degrees() {
+        let mut t = neutral();
+        t[0] = 1.0;
+        let step = 360.0 / CURVE_ENTRIES as f32;
+        assert!((hue_curve_at(&t, 0.0) - 1.0).abs() < 1e-6);
+        assert!((hue_curve_at(&t, 360.0) - 1.0).abs() < 1e-6);
+        assert!((hue_curve_at(&t, -720.0) - 1.0).abs() < 1e-6);
+        // Half way between the last entry and entry 0, across the seam.
+        assert!((hue_curve_at(&t, 360.0 - step / 2.0) - 0.75).abs() < 1e-4);
+        assert!((hue_curve_at(&t, step / 2.0) - 0.75).abs() < 1e-4);
+    }
+
+    #[test]
+    fn hue_by_hue_turns_only_the_hues_it_is_raised_at() {
+        let m = oklab_matrices();
+        let curves = [Some(hue_bump(140.0, 30.0, 1.0)), None, None, None];
+        let green = from_lch(&m, 0.6, 0.12, 140.0);
+        let out = lch(&m, color_curves_pixel(&m, green, &curves));
+        assert!(hue_gap(out[2], 140.0 + HUE_CURVE_SHIFT_DEG) < 0.05, "{out:?}");
+        assert!((out[0] - 0.6).abs() < 1e-4 && (out[1] - 0.12).abs() < 1e-4, "{out:?}");
+        // Across the seam: a bump at 0° moves hue 355° and 5°.
+        let seam = [Some(hue_bump(0.0, 20.0, 0.25)), None, None, None];
+        for h in [355.0f32, 5.0] {
+            let out = lch(&m, color_curves_pixel(&m, from_lch(&m, 0.6, 0.12, h), &seam));
+            assert!(hue_gap(out[2], h - HUE_CURVE_SHIFT_DEG / 2.0) < 0.05, "{h}: {out:?}");
+        }
+        let blue = from_lch(&m, 0.5, 0.15, 260.0);
+        assert_eq!(color_curves_pixel(&m, blue, &curves), blue);
+    }
+
+    #[test]
+    fn hue_curves_leave_greys_and_near_neutral_colours_alone() {
+        let m = oklab_matrices();
+        let every = [Some(vec![1.0; CURVE_ENTRIES]), Some(vec![1.0; CURVE_ENTRIES]), Some(vec![0.0; CURVE_ENTRIES]), None];
+        for grey in [[0.0f32; 3], [0.18; 3], [1.0; 3], [6.0; 3]] {
+            assert_eq!(color_curves_pixel(&m, grey, &every), grey);
+        }
+        // Noise-like colours below the grey chroma are not touched at all.
+        for h in [10.0f32, 100.0, 200.0, 300.0] {
+            let c = from_lch(&m, 0.4, COLOR_CURVE_GREY_CHROMA * 0.9, h);
+            assert_eq!(color_curves_pixel(&m, c, &every), c);
+        }
+        // Between grey and full chroma they act in part.
+        let half = (COLOR_CURVE_GREY_CHROMA + COLOR_CURVE_FULL_CHROMA) / 2.0;
+        let shift = [Some(vec![1.0; CURVE_ENTRIES]), None, None, None];
+        let out = lch(&m, color_curves_pixel(&m, from_lch(&m, 0.5, half, 100.0), &shift));
+        assert!(hue_gap(out[2], 100.0 + HUE_CURVE_SHIFT_DEG / 2.0) < 0.1, "{out:?}");
+    }
+
+    #[test]
+    fn saturation_and_lightness_by_hue_act_on_their_hue() {
+        let m = oklab_matrices();
+        let orange = from_lch(&m, 0.7, 0.1, 55.0);
+        let blue = from_lch(&m, 0.5, 0.15, 260.0);
+        let grey_out = [None, Some(hue_bump(55.0, 20.0, 0.0)), None, None];
+        let o = lch(&m, color_curves_pixel(&m, orange, &grey_out));
+        assert!(o[1] < 1e-4 && (o[0] - 0.7).abs() < 1e-4, "{o:?}");
+        assert_eq!(color_curves_pixel(&m, blue, &grey_out), blue);
+        let double = [None, Some(hue_bump(55.0, 20.0, 1.0)), None, None];
+        assert!((lch(&m, color_curves_pixel(&m, orange, &double))[1] - 0.2).abs() < 1e-4);
+        // Lightness at the top: two stops brighter, the same hue and the
+        // same chroma for its lightness (a gain on the linear colour).
+        let darker = [None, None, Some(hue_bump(260.0, 20.0, 1.0)), None];
+        let out = color_curves_pixel(&m, blue, &darker);
+        for k in 0..3 {
+            assert!((out[k] - blue[k] * 4.0).abs() < 1e-4 * blue[k].abs().max(1.0), "{out:?} {blue:?}");
+        }
+    }
+
+    #[test]
+    fn saturation_by_lightness_follows_the_colour_s_own_lightness() {
+        let m = oklab_matrices();
+        // Grey in the shadows, unchanged in the highlights.
+        let t: Vec<f32> = (0..CURVE_ENTRIES).map(|i| (i as f32 / (CURVE_ENTRIES - 1) as f32).min(0.5)).collect();
+        let curves = [None, None, None, Some(t)];
+        let dark = lch(&m, color_curves_pixel(&m, from_lch(&m, 0.02, 0.01, 30.0), &curves));
+        assert!((dark[1] - 0.01 * 0.04).abs() < 1e-4, "{dark:?}");
+        let shadow = lch(&m, color_curves_pixel(&m, from_lch(&m, 0.25, 0.08, 30.0), &curves));
+        assert!((shadow[1] - 0.04).abs() < 1e-3, "{shadow:?}");
+        let light = from_lch(&m, 0.8, 0.08, 30.0);
+        assert_eq!(color_curves_pixel(&m, light, &curves), light);
+        // Above white the end value holds.
+        let hdr = from_lch(&m, 1.4, 0.1, 30.0);
+        assert_eq!(color_curves_pixel(&m, hdr, &curves), hdr);
+    }
+
+    #[test]
+    fn colour_curves_at_their_ends_give_no_nan_or_infinity() {
+        let m = oklab_matrices();
+        let ends = [0.0f32, 1.0];
+        for &a in &ends {
+            for &b in &ends {
+                let curves = [Some(vec![a; CURVE_ENTRIES]), Some(vec![b; CURVE_ENTRIES]), Some(vec![a; CURVE_ENTRIES]), Some(vec![b; CURVE_ENTRIES])];
+                for c in [[0.0f32; 3], [1.0; 3], [8.0, 0.1, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [-0.05, 0.4, 1.3], [0.02, 0.0, 0.05], [1e-6, 0.0, 0.0]] {
+                    let out = color_curves_pixel(&m, c, &curves);
+                    assert!(out.iter().all(|v| v.is_finite()), "{a} {b} {c:?}: {out:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_look_reference_runs_the_colour_curves_last() {
+        let m = oklab_matrices();
+        let px = picture();
+        let color = [Some(hue_bump(40.0, 60.0, 0.8)), None, None, None];
+        let out = look_reference(&px, 5, 1, &LookInputs { settings: LookSettings::default(), curves: &NO_CURVES, color_curves: &color, areas: &[], area_vibrance: &[] });
+        for (p, q) in px.chunks(4).zip(out.chunks(4)) {
+            let want = color_curves_pixel(&m, [p[0], p[1], p[2]], &color);
+            assert_eq!(&q[..3], &want[..]);
+            assert_eq!(q[3], p[3]);
+        }
+        assert_ne!(out, px, "the orange pixel turns");
+    }
+
     /// A balance exponent of 0 or below and a width of 0 or below are
     /// raised to `MIN_GRADE_SHAPE` when parsed, for the photo's look and an
     /// area's, and the grade then gives finite values.
@@ -509,6 +799,34 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Black and white with a mix: every pixel grey, whatever Saturation,
+    /// Vibrance and Color by hue say, and a grade after it still tones the
+    /// greys (a toned black and white).
+    #[test]
+    fn a_mix_makes_greys_and_a_grade_tones_them() {
+        use crate::bw_mix::{MonoBase, MonoMix};
+        let px = picture();
+        let mono = MonoMix { base: MonoBase::Luminance, mix: [60.0, 0.0, 0.0, 0.0, 0.0, -80.0, 0.0, 0.0] };
+        let settings = LookSettings { saturation: 80.0, vibrance: 40.0, mixer: [50.0; MIXER_LEN], mono: Some(mono), ..Default::default() };
+        let grey = run(&px, settings, &NO_CURVES);
+        for p in grey.chunks(4) {
+            assert!(p[0] == p[1] && p[1] == p[2], "{p:?}");
+        }
+        let mut g = [0.0f32; GRADING_LEN];
+        g[12] = 0.04;
+        g[14] = -0.04;
+        g[16] = 1.0;
+        g[17] = 0.2;
+        let toned = run(&px, LookSettings { grading: Some(g), ..settings }, &NO_CURVES);
+        for (t, p) in toned.chunks(4).zip(grey.chunks(4)) {
+            if p[0] > 0.01 {
+                assert!(t[0] > t[2], "warm: {t:?} from {p:?}");
+            }
+            assert_eq!(t[3], p[3]);
+        }
+        assert!(!LookSettings { mono: Some(mono), ..Default::default() }.is_identity());
     }
 
     #[test]

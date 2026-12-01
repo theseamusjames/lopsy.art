@@ -17,8 +17,8 @@ const SOURCE = { width: 1000, height: 500 };
 describe('stroke settings', () => {
   it('holds stored settings to their ranges and falls back for what is not a number', () => {
     expect(cleanStrokeSettings(null)).toEqual(DEFAULT_STROKE_SETTINGS);
-    expect(cleanStrokeSettings({ size: 900, feather: -4, flow: 0, erase: 'yes' })).toEqual({ size: 50, feather: 0, flow: 1, erase: false });
-    expect(cleanStrokeSettings({ size: 3.26, feather: 20.4, flow: 70, erase: true })).toEqual({ size: 3.5, feather: 20, flow: 70, erase: true });
+    expect(cleanStrokeSettings({ size: 900, feather: -4, flow: 0, erase: 'yes', edges: 1 })).toEqual({ size: 50, feather: 0, flow: 1, erase: false, edges: false });
+    expect(cleanStrokeSettings({ size: 3.26, feather: 20.4, flow: 70, erase: true, edges: true })).toEqual({ size: 3.5, feather: 20, flow: 70, erase: true, edges: true });
   });
 
   it('keeps the radius as a fraction of the long edge, inside the recipe’s limits', () => {
@@ -113,7 +113,7 @@ describe('stroke capture', () => {
   });
 
   it('carries its settings, and quantises points that run off the photo within the recipe’s limits', () => {
-    const stroke = beginStroke({ size: 20, feather: 10, flow: 30, erase: true }, SOURCE);
+    const stroke = beginStroke({ size: 20, feather: 10, flow: 30, erase: true, edges: false }, SOURCE);
     addSample(stroke, { x: -2, y: 0.5 }, null);
     addSample(stroke, { x: 3, y: 0.5 }, null);
     const shape = finishStroke(stroke);
@@ -121,6 +121,16 @@ describe('stroke capture', () => {
     // And it is a stroke the recipe takes.
     if (!shape) throw new Error('no stroke');
     expect(() => strokeValues('a1', 'base', 's1', shape)).not.toThrow();
+  });
+
+  it('carries Follow edges as the stroke\'s g, and leaves it out when off', () => {
+    const on = beginStroke({ ...DEFAULT_STROKE_SETTINGS, edges: true }, SOURCE);
+    addSample(on, { x: 0.2, y: 0.5 }, null);
+    expect(finishStroke(on)?.g).toBe(true);
+    expect(liveStroke(on)?.g).toBe(true);
+    const off = beginStroke(DEFAULT_STROKE_SETTINGS, SOURCE);
+    addSample(off, { x: 0.2, y: 0.5 }, null);
+    expect(finishStroke(off)).not.toHaveProperty('g');
   });
 
   it('is nothing before its first sample', () => {

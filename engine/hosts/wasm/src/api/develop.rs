@@ -293,6 +293,47 @@ readback_export! {
     }
 }
 
+readback_export! {
+    /// Auto white balance's measurement for a photo that is not RAW, with
+    /// the working space: a `Float32Array` of 5, the share of the photo
+    /// measured, the share of that the estimate rests on, then the neutral's
+    /// red, green and blue in linear Rec. 2020 (green 1), of the image
+    /// straight after the input step, before every edit, read at 256 pixels
+    /// on its long edge (`lopsy_core::scene_white`). Renders a live frame.
+    /// Fails for a RAW photo. Wrap with `'any-time'`.
+    #[wasm_bindgen(js_name = "readSceneNeutral")]
+    pub fn read_scene_neutral(engine) -> Result<Vec<f32>> {
+        read(lopsy_engine::commands::develop::read_scene_neutral(engine))
+    }
+}
+
+readback_export! {
+    /// Auto's black and white mix, with the working space: a
+    /// `Float32Array` of 8 whole numbers (−60..60), red, orange, yellow,
+    /// green, aqua, blue, purple, magenta, chosen from the colours of the
+    /// scene image `readSceneStatistics` reads (`lopsy_core::bw_mix`).
+    /// Renders a live frame. Wrap with `'any-time'`.
+    #[wasm_bindgen(js_name = "readAutoMonochromeMix")]
+    pub fn read_auto_monochrome_mix(engine) -> Result<Vec<f32>> {
+        read(lopsy_engine::commands::develop::read_auto_monochrome_mix(engine))
+    }
+}
+
+readback_export! {
+    /// Automatic perspective's lines: layer `layerId` (the photo's layer as
+    /// it is now) read at 1024 pixels on its long edge, its straight edges
+    /// found and each family's vanishing point fitted
+    /// (`lopsy_core::perspective_lines::detect`): a `Float32Array` of 31,
+    /// the number of segments, then the upright and the level family, 15
+    /// each, in the layer's centred, normalized coordinates. `linear` for a
+    /// layer that holds linear values. Draws no frame and changes nothing.
+    /// Wrap with `'any-time'`.
+    #[wasm_bindgen(js_name = "detectPerspectiveLines")]
+    pub fn detect_perspective_lines(engine, layer_id: &str, linear: bool) -> Result<Vec<f32>> {
+        read(lopsy_engine::commands::develop::detect_perspective_lines(engine, layer_id, linear))
+    }
+}
+
 /// Auto tone from scene statistics (`readSceneStatistics`) and the current
 /// `{exposure, contrast, highlights, shadows, whites, blacks}` as JSON, the
 /// recipe's units; returns the new values as the same JSON
@@ -569,10 +610,28 @@ pub fn set_develop_look(engine: &mut Engine, values: &[f32]) -> Result<(), JsErr
     lopsy_engine::commands::develop::set_develop_look(&mut engine.inner, values).map_err(|e| JsError::new(&e))
 }
 
+/// Black and white with a mix, in place of `setDevelopLook`'s colour step
+/// (Saturation, Vibrance, Color by hue): 9 floats `[base (0 the grey of
+/// OkLab lightness, as Saturation −100; 1 Rec. 2020 luminance, as a RAW
+/// profile's saturation of 0), red, orange, yellow, green, aqua, blue,
+/// purple, magenta (−100..100)]`. The grade and curves still follow.
+#[wasm_bindgen(js_name = "setDevelopMonochrome")]
+pub fn set_develop_monochrome(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
+    lopsy_engine::commands::develop::set_develop_monochrome(&mut engine.inner, values).map_err(|e| JsError::new(&e))
+}
+
+#[wasm_bindgen(js_name = "clearDevelopMonochrome")]
+pub fn clear_develop_monochrome(engine: &mut Engine) {
+    lopsy_engine::commands::develop::clear_develop_monochrome(&mut engine.inner)
+}
+
 /// Curves: 16384 floats, four tables of 4096 (master, red, green, blue),
 /// entry `i` the curve's output at input `i / 4095`, both on the sRGB
 /// curve's encoding (as Lopsy's 256-entry LUT, over 0..1). A table equal
-/// to the identity is skipped.
+/// to the identity is skipped. Or 32768: those, then the four colour
+/// curves in OkLCh, 0.5 where they change nothing: hue by hue, saturation
+/// by hue and lightness by hue (entry `i` at hue `360 · i / 4096`,
+/// periodic), and saturation by lightness (entry `i` at OkLab L `i / 4095`).
 #[wasm_bindgen(js_name = "setDevelopCurves")]
 pub fn set_develop_curves(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
     lopsy_engine::commands::develop::set_develop_curves(&mut engine.inner, values).map_err(|e| JsError::new(&e))
@@ -599,7 +658,7 @@ pub fn set_develop_area_look(engine: &mut Engine, index: u32, values: &[f32]) ->
     lopsy_engine::commands::develop::set_develop_area_look(&mut engine.inner, index, values).map_err(|e| JsError::new(&e))
 }
 
-/// Area `index`'s curves, in `setDevelopCurves`' layout.
+/// Area `index`'s curves, in `setDevelopCurves`' layout (either length).
 #[wasm_bindgen(js_name = "setDevelopAreaCurves")]
 pub fn set_develop_area_curves(engine: &mut Engine, index: u32, values: &[f32]) -> Result<(), JsError> {
     lopsy_engine::commands::develop::set_develop_area_curves(&mut engine.inner, index, values).map_err(|e| JsError::new(&e))

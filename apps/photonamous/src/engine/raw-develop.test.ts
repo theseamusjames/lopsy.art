@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
-import { WB_LUMA_WEIGHTS, parseRawDevelopSettings, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, wbRatioFor } from './raw-develop';
+import { WB_LUMA_WEIGHTS, parseRawDevelopSettings, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, wbRatioFor, type FilmLook } from './raw-develop';
 
 const DEFAULTS_JSON = JSON.stringify({
   wbRatio: [1, 1, 1],
@@ -236,5 +236,27 @@ describe('rawReferenceFor', () => {
     expect(edited.referenceExposureEv).toBe(plain.referenceExposureEv);
     expect(edited.referenceCamToRgb).toEqual(plain.referenceCamToRgb);
     expect(edited.exposureEv).not.toBe(plain.exposureEv);
+  });
+});
+
+describe('black and white with a mix on RAW', () => {
+  const defaults = parseRawDevelopSettings(DEFAULTS_JSON)!;
+
+  it('knows a profile that is grey in the tone step, and not one with a film look', () => {
+    expect(rawProfileIsGrey(defaults, recipe({ profile: 'monochrome' }))).toBe(true);
+    expect(rawProfileIsGrey(defaults, recipe({ profile: 'standard' }))).toBe(false);
+    const camera = [{ id: 'standard', name: 'Camera (monochrome)', settings: { saturation: 0 } }];
+    expect(rawProfileIsGrey(defaults, recipe({ profile: 'standard' }), camera)).toBe(true);
+    const look: FilmLook = { perChannel: 0.5, hueTable: [], lightnessChroma: [0, 0] };
+    const filmGrey = [{ id: 'standard', name: 'Film', settings: { saturation: 0, look } }];
+    expect(rawProfileIsGrey(defaults, recipe({ profile: 'standard' }), filmGrey)).toBe(false);
+  });
+
+  it('keeps the colour in the RAW step while a mix is set, and nothing else changes', () => {
+    const mono = recipe({ profile: 'monochrome' });
+    const grey = rawSettingsFor(defaults, mono);
+    const kept = rawSettingsFor(defaults, mono, [], undefined, true);
+    expect(grey.saturation).toBe(0);
+    expect(kept).toEqual({ ...grey, saturation: 1 });
   });
 });

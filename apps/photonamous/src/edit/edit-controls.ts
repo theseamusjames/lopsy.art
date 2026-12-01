@@ -23,9 +23,11 @@ import {
   isGroupDefault as isRecipeGroupDefault,
   type RecipeGroupId,
   CURVE_CHANNELS,
+  COLOR_CURVES,
   GRADE_RANGES,
   HUE_BANDS,
   IDENTITY_CURVE,
+  type ColorCurve,
   type CurveChannel,
   type GradeRange,
   type HueBand,
@@ -42,7 +44,7 @@ export interface ControlDef {
 }
 
 export interface GroupDef {
-  readonly id: 'whiteBalance' | 'tone' | 'color' | 'localContrast' | 'detail' | 'lens' | 'finish' | 'framing' | 'perspective';
+  readonly id: 'whiteBalance' | 'tone' | 'color' | 'bwMix' | 'localContrast' | 'detail' | 'lens' | 'finish' | 'framing' | 'perspective';
   readonly title: string;
   readonly controls: readonly ControlDef[];
 }
@@ -259,6 +261,26 @@ export function curvesResetChanges(recipe: Recipe): Record<string, Json> {
   return changes;
 }
 
+export interface ColorCurveDef {
+  readonly id: ColorCurve;
+  /** Its name: on its tab, over its editor, and in the history ("Color curves: Saturation by hue"). */
+  readonly label: string;
+}
+
+/** The colour curves, in the Color curves section's order. */
+export const COLOR_CURVE_DEFS: readonly ColorCurveDef[] = COLOR_CURVES.map((id) => ({
+  id,
+  label:
+    id === 'hueByHue' ? 'Hue by hue' : id === 'saturationByHue' ? 'Saturation by hue' : id === 'lightnessByHue' ? 'Lightness by hue' : 'Saturation by lightness',
+}));
+
+/** The changes that flatten every bent colour curve; empty when all are flat. */
+export function colorCurvesResetChanges(recipe: Recipe): Record<string, Json> {
+  const changes: Record<string, Json> = {};
+  for (const curve of COLOR_CURVES) if (recipe.colorCurves[curve].length > 0) changes[`colorCurves.${curve}`] = [];
+  return changes;
+}
+
 /** A hue and saturation pair that a tab also shows as a field to pick from (ColorField). */
 export interface ColorFieldDef {
   /** The field's name ("Shadows color"), and its history step unless `historyLabel` gives another. */
@@ -277,7 +299,8 @@ export interface TabDef {
   readonly field?: ColorFieldDef;
 }
 
-const HUE_BAND_LABELS: Readonly<Record<HueBand, string>> = {
+/** Each hue band's name, as its slider has it. */
+export const HUE_BAND_LABELS: Readonly<Record<HueBand, string>> = {
   red: 'Red',
   orange: 'Orange',
   yellow: 'Yellow',
@@ -304,6 +327,31 @@ export const COLOR_BY_HUE_TABS: readonly TabDef[] = HUE_FIELDS.map((field) => ({
     historyLabel: `${HUE_BAND_LABELS[band]} ${field.label.toLowerCase()}`,
   })),
 }));
+
+/**
+ * Black & white mix: a slider per hue band, how that band's colours become
+ * greys while the photo is monochrome. The Edit view shows it in place of
+ * Color by hue then (`isMonochromeProfile`).
+ */
+export const BW_MIX_GROUP: GroupDef = {
+  id: 'bwMix',
+  title: 'Black & white mix',
+  controls: HUE_BANDS.map((band) => ({
+    path: `bwMix.${band}`,
+    label: HUE_BAND_LABELS[band],
+    historyLabel: `Black & white ${HUE_BAND_LABELS[band].toLowerCase()}`,
+  })),
+};
+
+/** The changes that set the black & white mix to `mix` (Auto), only for the bands that differ. */
+export function bwMixChanges(recipe: Recipe, mix: Readonly<Record<HueBand, number>>): Record<string, Json> {
+  const changes: Record<string, Json> = {};
+  for (const band of HUE_BANDS) {
+    const value = mix[band];
+    if (Number.isFinite(value) && value !== recipe.bwMix[band]) changes[`bwMix.${band}`] = value;
+  }
+  return changes;
+}
 
 const GRADE_LABELS: Readonly<Record<GradeRange, string>> = {
   shadows: 'Shadows',
@@ -345,11 +393,11 @@ export function resetChangesFor(recipe: Recipe, controls: readonly ControlDef[])
 
 /** A further adjustment a mask can be given with Add adjustment: the Edit panel's other sections, on the mask's own leaves. */
 export interface AreaExtraDef {
-  readonly key: 'tone' | 'curves' | 'color' | 'colorByHue' | 'colorGrading' | 'localContrast' | 'detail' | 'finish';
+  readonly key: 'tone' | 'curves' | 'colorCurves' | 'color' | 'colorByHue' | 'colorGrading' | 'localContrast' | 'detail' | 'finish';
   /** Its name in the menu and over its controls. */
   readonly label: string;
-  /** Plain sliders (`controls`), sliders under tabs (`tabs` and `shared`), or the curve editor. */
-  readonly kind: 'sliders' | 'tabs' | 'curves';
+  /** Plain sliders (`controls`), sliders under tabs (`tabs` and `shared`), the curve editor, or the colour curves' editor. */
+  readonly kind: 'sliders' | 'tabs' | 'curves' | 'colorCurves';
   readonly controls: readonly ControlDef[];
   readonly tabs: readonly TabDef[];
   readonly shared: readonly ControlDef[];
@@ -393,7 +441,7 @@ export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[
   const sliders = (group: GroupDef): AreaExtraDef | null => {
     const controls = group.controls.filter((control) => isAreaEffectPath(control.path)).map(own);
     // A mask has no lens of its own: the lens stage runs once, on the photo, before the masks.
-    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'perspective' || group.id === 'lens') return null;
+    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'perspective' || group.id === 'lens' || group.id === 'bwMix') return null;
     return { key: group.id, label: AREA_EXTRA_LABELS[group.id] ?? group.title, kind: 'sliders', controls, tabs: [], shared: [], paths: controls.map((c) => c.path) };
   };
   const tabbed = (key: 'colorByHue' | 'colorGrading', label: string, tabs: readonly TabDef[], shared: readonly ControlDef[]): AreaExtraDef => {
@@ -406,7 +454,18 @@ export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[
     return [
       ...(extra ? [extra] : []),
       ...(group.id === 'tone'
-        ? [{ key: 'curves' as const, label: 'Curves', kind: 'curves' as const, controls: [], tabs: [], shared: [], paths: CURVE_CHANNELS.map((ch) => areaEffectPath(areaId, `curves.${ch}`)) }]
+        ? [
+            { key: 'curves' as const, label: 'Curves', kind: 'curves' as const, controls: [], tabs: [], shared: [], paths: CURVE_CHANNELS.map((ch) => areaEffectPath(areaId, `curves.${ch}`)) },
+            {
+              key: 'colorCurves' as const,
+              label: 'Color curves',
+              kind: 'colorCurves' as const,
+              controls: [],
+              tabs: [],
+              shared: [],
+              paths: COLOR_CURVES.map((c) => areaEffectPath(areaId, `colorCurves.${c}`)),
+            },
+          ]
         : []),
       ...(group.id === 'color' ? [tabbed('colorByHue', 'Color by hue', COLOR_BY_HUE_TABS, []), tabbed('colorGrading', 'Color grading', COLOR_GRADING_TABS, COLOR_GRADING_SHARED)] : []),
     ];
@@ -467,10 +526,17 @@ function lensHideChanges(recipe: Recipe): Record<string, Json> {
 export const SECTIONS: readonly SectionDef[] = [
   ...GROUPS.flatMap((group): SectionDef[] => [
     groupSection(group),
-    ...(group.id === 'tone' ? [{ id: 'curves', title: 'Curves', resetChanges: curvesResetChanges }] : []),
+    ...(group.id === 'tone'
+      ? [
+          { id: 'curves', title: 'Curves', resetChanges: curvesResetChanges },
+          { id: 'colorCurves', title: 'Color curves', resetChanges: colorCurvesResetChanges },
+        ]
+      : []),
     ...(group.id === 'color'
       ? [
           { id: 'colorByHue', title: 'Color by hue', resetChanges: (recipe: Recipe) => resetChangesFor(recipe, COLOR_BY_HUE_TABS.flatMap((t) => t.controls)) },
+          // Shown in Color by hue's place while the photo is monochrome; its eye shows the profile's own grey.
+          groupSection(BW_MIX_GROUP),
           {
             id: 'colorGrading',
             title: 'Color Grading',
@@ -504,7 +570,7 @@ export function withoutAreas(recipe: Recipe, hidden: ReadonlySet<string>): Recip
   return { ...recipe, areas: Object.fromEntries(Object.entries(areas).filter(([id]) => !hidden.has(id))) };
 }
 
-/** The groups a new preset starts with: the ones this edit changed, framing left out (spec 5.4). */
+/** The groups a new preset starts with: the ones this edit changed, framing and spot fixes (this photo's own) left out (spec 5.4). */
 export function changedGroups(recipe: Recipe): RecipeGroupId[] {
-  return RECIPE_GROUPS.map((g) => g.id).filter((id) => id !== 'framing' && !isRecipeGroupDefault(recipe, id));
+  return RECIPE_GROUPS.map((g) => g.id).filter((id) => id !== 'framing' && id !== 'spots' && !isRecipeGroupDefault(recipe, id));
 }

@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, HUE_BANDS, isDefaultRecipe, RECIPE_RANGES, rangeForPath, recipeFromPaths, recipeHash, recipeToPaths, sanitizeRecipeValues } from './recipe';
+import {
+  addArea,
+  areaEffectPath,
+  areaEffectPaths,
+  COLOR_CURVES,
+  DEFAULT_RECIPE,
+  groupOfPath,
+  HUE_BANDS,
+  isDefaultRecipe,
+  NEUTRAL_COLOR_CURVE,
+  pickGroups, RECIPE_RANGES,   rangeForPath,
+  recipeFromPaths,
+  recipeHash,
+  recipeToPaths,
+  sanitizeRecipeValues,
+} from './recipe';
 
 describe('recipeFromPaths', () => {
   it('gives the default recipe for no paths', () => {
@@ -225,5 +240,107 @@ describe('curves, colour by hue and colour grading', () => {
     expect(recipeHash(recipeFromPaths({ 'colorGrading.balance': 1 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
     expect(recipeHash(recipeFromPaths({ 'colorByHue.red.hue': 1 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
     expect(isDefaultRecipe(recipeFromPaths({ 'curves.blue': [{ x: 0, y: 0 }, { x: 1, y: 1 }] }))).toBe(true);
+  });
+});
+
+describe('black and white mix', () => {
+  it('is eight bands at 0 by default, clamped to ±100, and in the Color group', () => {
+    expect(HUE_BANDS.map((b) => DEFAULT_RECIPE.bwMix[b])).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    const r = recipeFromPaths({ 'bwMix.red': 250, 'bwMix.blue': -40, 'bwMix.aqua': 'x' });
+    expect(r.bwMix.red).toBe(100);
+    expect(r.bwMix.blue).toBe(-40);
+    expect(r.bwMix.aqua).toBe(0);
+    expect(rangeForPath('bwMix.magenta')).toEqual({ min: -100, max: 100, step: 1 });
+    expect(recipeToPaths(r)['bwMix.blue']).toBe(-40);
+    expect(groupOfPath('bwMix.green')).toBe('color');
+    expect(pickGroups(r, ['color'])['bwMix.red']).toBe(100);
+    expect(sanitizeRecipeValues({ 'bwMix.yellow': -300 })).toEqual({ 'bwMix.yellow': -100 });
+  });
+
+  it('keeps older recipes’ hashes and changes the hash once a band is set', () => {
+    expect(recipeHash(recipeFromPaths({ 'bwMix.red': 0 }))).toBe(recipeHash(DEFAULT_RECIPE));
+    expect(recipeHash(recipeFromPaths({ 'profile.id': 'monochrome', 'bwMix.red': 0 }))).toBe(recipeHash(recipeFromPaths({ 'profile.id': 'monochrome' })));
+    expect(recipeHash(recipeFromPaths({ 'bwMix.red': 1 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
+    expect(isDefaultRecipe(recipeFromPaths({ 'bwMix.purple': 0 }))).toBe(true);
+  });
+});
+
+describe('colour curves', () => {
+  const bump = [
+    { x: 0.1, y: 0.5 },
+    { x: 0.39, y: 0.8 },
+    { x: 0.6, y: 0.5 },
+  ];
+
+  it('are neutral, no points, by default, and every one is a leaf of the Curves group', () => {
+    for (const curve of COLOR_CURVES) {
+      expect(DEFAULT_RECIPE.colorCurves[curve]).toBe(NEUTRAL_COLOR_CURVE);
+      expect(recipeToPaths(DEFAULT_RECIPE)[`colorCurves.${curve}`]).toEqual([]);
+      expect(groupOfPath(`colorCurves.${curve}`)).toBe('curves');
+      expect(areaEffectPaths()).toContain(`colorCurves.${curve}`);
+    }
+  });
+
+  it('keep a hue curve’s points, which need no ends, and copy them', () => {
+    const recipe = recipeFromPaths({ 'colorCurves.saturationByHue': bump, 'colorCurves.hueByHue': [{ x: 0.95, y: 0.2 }] });
+    expect(recipe.colorCurves.saturationByHue).toEqual(bump);
+    expect(recipe.colorCurves.saturationByHue).not.toBe(bump);
+    expect(recipe.colorCurves.hueByHue).toEqual([{ x: 0.95, y: 0.2 }]);
+    expect(recipeFromPaths(JSON.parse(JSON.stringify(recipeToPaths(recipe))))).toEqual(recipe);
+  });
+
+  it('need both ends for saturation by lightness', () => {
+    const line = [
+      { x: 0, y: 0.2 },
+      { x: 1, y: 0.5 },
+    ];
+    expect(recipeFromPaths({ 'colorCurves.saturationByLightness': line }).colorCurves.saturationByLightness).toEqual(line);
+    expect(recipeFromPaths({ 'colorCurves.saturationByLightness': bump }).colorCurves.saturationByLightness).toBe(NEUTRAL_COLOR_CURVE);
+  });
+
+  it('turn invalid or flat curves into neutral', () => {
+    for (const bad of [
+      null,
+      'curve',
+      [{ x: 1, y: 0.7 }],
+      [{ x: 0.5, y: 0.7 }, { x: 0.5, y: 0.6 }],
+      [{ x: 0.7, y: 0.7 }, { x: 0.3, y: 0.6 }],
+      [{ x: -0.1, y: 0.7 }],
+      [{ x: 0.2, y: 1.2 }],
+      [{ x: 0.2, y: Number.NaN }],
+      [{ x: 0.2, y: 0.5 }, 'p'],
+      [{ x: 0.2, y: 0.5 }, { x: 0.6, y: 0.5 }],
+      Array.from({ length: 17 }, (_, i) => ({ x: i / 17, y: 0.6 })),
+    ]) {
+      expect(recipeFromPaths({ 'colorCurves.lightnessByHue': bad }).colorCurves.lightnessByHue).toBe(NEUTRAL_COLOR_CURVE);
+    }
+  });
+
+  it('keep older recipes’ hashes, masks’ included, and change the hash once bent', () => {
+    expect(recipeHash(recipeFromPaths({ 'colorCurves.hueByHue': [] }))).toBe('7f20cac1cb53c8fd');
+    const bent = recipeFromPaths({ 'colorCurves.hueByHue': bump });
+    expect(isDefaultRecipe(bent)).toBe(false);
+    expect(recipeHash(bent)).not.toBe(recipeHash(recipeFromPaths({ 'colorCurves.saturationByHue': bump })));
+    const made = addArea(DEFAULT_RECIPE, 'radial', 'a1');
+    if (!made) throw new Error('no area');
+    const masked = recipeFromPaths(made.values);
+    const id = Object.keys(masked.areas)[0] ?? '';
+    // The mask's own colour curves count only once one is bent.
+    const without = Object.fromEntries(Object.entries(recipeToPaths(masked)).filter(([path]) => !path.includes('.fx.colorCurves.')));
+    expect(recipeHash(masked)).toBe(recipeHash(recipeFromPaths(without)));
+    const maskBent = recipeFromPaths({ ...made.values, [areaEffectPath(id, 'colorCurves.saturationByHue')]: bump });
+    expect(maskBent.areas[id]?.effects.colorCurves.saturationByHue).toEqual(bump);
+    expect(recipeHash(maskBent)).not.toBe(recipeHash(masked));
+  });
+
+  it('are copied and pasted with Curves', () => {
+    const recipe = recipeFromPaths({ 'colorCurves.lightnessByHue': bump, 'tone.exposure': 1 });
+    const picked = pickGroups(recipe, ['curves']);
+    expect(picked['colorCurves.lightnessByHue']).toEqual(bump);
+    expect(picked['tone.exposure']).toBeUndefined();
+    expect(sanitizeRecipeValues({ 'colorCurves.hueByHue': 'junk', 'colorCurves.lightnessByHue': bump })).toEqual({
+      'colorCurves.hueByHue': [],
+      'colorCurves.lightnessByHue': bump,
+    });
   });
 });

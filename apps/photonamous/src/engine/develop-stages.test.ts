@@ -10,7 +10,9 @@ import {
   developAreaLookValues,
   developCurvesValues,
   developLookValues,
+  developMonochromeValues,
   developPathFor,
+  MONO_LEN,
   developStages,
   developToneValues,
 } from './develop-stages';
@@ -194,5 +196,26 @@ describe('developStages', () => {
     expect(Array.from(legacy.grade() ?? [])).toEqual(Array.from(compileColorGrade(grade)));
     // Within ±100 the legacy path sends what it always did.
     expect(limitForLegacy(EDITED)).toEqual(EDITED);
+  });
+});
+
+describe('developMonochromeValues', () => {
+  const mixed = recipeFromPaths({ 'profile.id': 'monochrome', 'bwMix.red': 40, 'bwMix.blue': -70 });
+
+  it('sends the base and the eight bands while a grey photo has a mix', () => {
+    const image = developMonochromeValues(mixed, { isRaw: false, isGrey: true });
+    expect(image && Array.from(image)).toEqual([0, 40, 0, 0, 0, 0, -70, 0, 0]);
+    expect(image).toHaveLength(MONO_LEN);
+    // A RAW photo's grey is the tone step's luminance.
+    expect(developMonochromeValues(mixed, { isRaw: true, isGrey: true })?.[0]).toBe(1);
+  });
+
+  it('sends nothing for a colour photo or a mix of zeros, so those render as before', () => {
+    expect(developMonochromeValues(mixed, { isRaw: false, isGrey: false })).toBeNull();
+    expect(developMonochromeValues(recipeFromPaths({ 'profile.id': 'monochrome' }), { isRaw: true, isGrey: true })).toBeNull();
+  });
+
+  it('leaves the look as it was: Monochrome on a photo that is not RAW is still Saturation −100', () => {
+    expect(developLookValues(mixed, false)[1]).toBe(-100);
   });
 });

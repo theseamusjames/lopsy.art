@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
@@ -25,6 +26,11 @@ export interface TabbedGroupProps {
   readonly onFieldChange?: (changes: Record<string, Json>) => void;
   /** And once it is let go, as one step. */
   readonly onFieldCommit?: (changes: Record<string, Json>, label: string) => void;
+  /** An on-photo tool's button, in the heading before Reset. */
+  readonly tool?: ReactNode;
+  /** The tab shown, when the owner keeps it (TabbedControls). */
+  readonly tabId?: string;
+  readonly onTabChange?: (id: string) => void;
 }
 
 /** A section of the Edit panel whose sliders are split over tabs (Color by hue, Color Grading): the heading, its Reset and eye, over `TabbedControls`. */
@@ -42,6 +48,9 @@ export function TabbedGroup({
   onReset,
   onFieldChange,
   onFieldCommit,
+  tool,
+  tabId,
+  onTabChange,
 }: TabbedGroupProps) {
   const resetChanges = resetChangesFor(recipe, [...tabs.flatMap((t) => t.controls), ...sharedControls]);
   const isDefault = Object.keys(resetChanges).length === 0;
@@ -53,6 +62,8 @@ export function TabbedGroup({
       isChanged={!isDefault}
       hide={hide}
       actions={
+        <>
+        {tool}
         <button
           type="button"
           className={styles.reset}
@@ -63,6 +74,7 @@ export function TabbedGroup({
         >
           <RotateCcw size={14} aria-hidden />
         </button>
+        </>
       }
     >
       <TabbedControls
@@ -75,6 +87,8 @@ export function TabbedGroup({
         onCommit={onCommit}
         onFieldChange={onFieldChange}
         onFieldCommit={onFieldCommit}
+        tabId={tabId}
+        onTabChange={onTabChange}
       />
     </EditSection>
   );

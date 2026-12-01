@@ -311,6 +311,10 @@ pub struct EngineInner {
     /// Areas (`lopsy_core::areas`): the clamped floats, `STRIDE` per area.
     /// `None` (the default) runs no pass.
     pub areas: Option<Vec<f32>>,
+    /// Spot fixes (`commands::spots`, `develop::spots`), laid over the
+    /// photo in order right after the RAW or input step; empty (the
+    /// default) changes nothing.
+    pub spots: Vec<lopsy_core::spots::Spot>,
     /// Each area's own further settings, by its place in `areas`: the
     /// area's layer (`compositor::apply_area_layers`). `None`, or one with
     /// nothing set, draws no layer. Empty by default.
@@ -325,6 +329,10 @@ pub struct EngineInner {
     /// With the working space: colour and grading on rendered linear data
     /// (`setDevelopLook`), in the look pass. `None` by default.
     pub develop_look: Option<lopsy_core::look::LookSettings>,
+    /// With the working space: black and white with a mix
+    /// (`setDevelopMonochrome`), in place of the look pass's colour step.
+    /// `None` by default.
+    pub develop_mono: Option<lopsy_core::bw_mix::MonoMix>,
     /// With the working space: the curves (`setDevelopCurves`), in the look
     /// pass. `None` by default.
     pub develop_curves: Option<crate::develop::look::CurvesState>,
@@ -332,6 +340,10 @@ pub struct EngineInner {
     /// small float texture the chain box-downscales the scene image into,
     /// before the tone pass. `None` otherwise.
     pub scene_capture: Option<TextureHandle>,
+    /// While `commands::develop::read_scene_neutral` renders a frame: the
+    /// small float texture the chain box-downscales the image into straight
+    /// after the input step, before any stage or slider. `None` otherwise.
+    pub neutral_capture: Option<TextureHandle>,
     /// The area whose mask the live frame shows in red, or −1. Never in exports.
     pub area_overlay: i32,
     /// (shadows, highlights) clipping warnings on the live frame only.
@@ -475,12 +487,15 @@ impl EngineInner {
             detail: None,
             local_contrast: None,
             areas: None,
+            spots: Vec::new(),
             area_layers: Vec::new(),
             masks: Default::default(),
             develop_tone: None,
             develop_look: None,
+            develop_mono: None,
             develop_curves: None,
             scene_capture: None,
+            neutral_capture: None,
             area_overlay: -1,
             clipping_warning: (false, false),
             gamut_warning: None,
@@ -1002,6 +1017,7 @@ impl EngineInner {
         self.masks.reset(&mut self.texture_pool);
         self.develop_tone = None;
         self.develop_look = None;
+        self.develop_mono = None;
         if let Some(curves) = self.develop_curves.take() {
             self.texture_pool.release(curves.texture);
         }

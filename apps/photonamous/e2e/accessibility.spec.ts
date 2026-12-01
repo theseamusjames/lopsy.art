@@ -258,6 +258,17 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
 
   const edit = page.getByTestId('edit-view');
+  await step(page, 'edit view, white balance set to Auto on a JPEG', async () => {
+    const section = edit.getByRole('button', { name: 'White balance', exact: true });
+    if ((await section.getAttribute('aria-expanded')) === 'false') await section.click();
+    const mode = edit.getByLabel('White balance mode');
+    await expect(mode.locator('option[value="auto"]')).toBeAttached({ timeout: 30_000 });
+    await mode.selectOption('auto');
+    await expect(mode).toHaveValue('auto');
+  });
+  // Back as it was for the states after this one.
+  await edit.getByLabel('White balance mode').selectOption('asShot', { timeout: 5_000 }).catch(() => undefined);
+
   await step(page, 'edit view, every group open', async () => {
     for (const toggle of await edit.locator('button[aria-expanded="false"]').all()) {
       if (await toggle.isVisible()) await toggle.click();
@@ -269,6 +280,37 @@ test('every view, as a user reaches it', async ({ page }) => {
     await expect(page.getByTestId('hidden-badge')).toHaveText('Without Tone');
   });
   await edit.getByRole('button', { name: 'Hide Tone', exact: true }).click();
+
+  // The on-photo tools: Color by hue's with its choice of control in the bar over the photo, and Curves'.
+  await step(page, 'edit view, Color by hue adjusted on the photo', async () => {
+    await edit.getByRole('button', { name: 'Adjust Color by hue on the photo', exact: true }).click();
+    await expect(page.getByRole('radiogroup', { name: 'Color by hue adjusts' })).toBeVisible();
+  });
+  await step(page, 'edit view, Curves adjusted on the photo', async () => {
+    await edit.getByRole('button', { name: 'Adjust Curves on the photo', exact: true }).click();
+    await expect(page.getByTestId('targeted-adjust-hint')).toContainText('tone');
+  });
+  await page.keyboard.press('Escape');
+  await step(page, 'edit view, monochrome with the black & white mix open', async () => {
+    await edit.getByRole('combobox', { name: 'Profile' }).selectOption({ label: 'Monochrome' });
+    const mix = edit.getByRole('region', { name: 'Black & white mix', exact: true });
+    await expect(mix).toBeVisible({ timeout: 15_000 });
+    const toggle = mix.getByRole('button', { name: 'Black & white mix', exact: true });
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+    await expect(mix.getByRole('slider', { name: 'Blue', exact: true })).toBeVisible();
+  });
+  await edit.getByRole('combobox', { name: 'Profile' }).selectOption({ index: 0 });
+  // Color curves open on Saturation by hue, a point bent by keyboard and focused: its tab carries a dot, the readout shows.
+  await step(page, 'edit view, color curves with one bent', async () => {
+    const section = edit.getByRole('region', { name: 'Color curves', exact: true });
+    const heading = section.getByRole('button', { name: 'Color curves', exact: true });
+    if ((await heading.getAttribute('aria-expanded')) !== 'true') await heading.click();
+    await section.getByRole('tab', { name: 'Saturation by hue' }).click();
+    const point = section.getByRole('slider', { name: 'Point 3', exact: true });
+    await point.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(section.getByRole('tab', { name: 'Saturation by hue (changed)' })).toBeVisible();
+  });
 
   await step(page, 'edit view, crop tool', async () => {
     await page.keyboard.press('r');
@@ -316,6 +358,23 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
   await page.keyboard.press('Escape');
 
+  // Perspective's Auto: its menu open, then what it said once it looked for lines.
+  await step(page, 'edit view, perspective Auto menu open', async () => {
+    await edit.getByRole('button', { name: 'Auto Perspective', exact: true }).click();
+    await expect(page.getByRole('menu', { name: 'Auto perspective' })).toBeVisible();
+  });
+  await step(page, 'edit view, perspective Auto said what it did', async () => {
+    // What it says shows in the section, open.
+    const heading = edit.getByRole('region', { name: 'Perspective', exact: true }).getByRole('button', { name: 'Perspective', exact: true });
+    if ((await heading.getAttribute('aria-expanded')) !== 'true') {
+      await page.keyboard.press('Escape');
+      await heading.click();
+      await edit.getByRole('button', { name: 'Auto Perspective', exact: true }).click();
+    }
+    await page.getByRole('menu', { name: 'Auto perspective' }).getByRole('menuitem', { name: /^Upright and level / }).click();
+    await expect(edit.getByTestId('perspective-auto-note')).not.toBeEmpty({ timeout: 60_000 });
+  });
+
   await step(page, 'edit view, masks', async () => {
     await edit.getByRole('button', { name: 'Mask', exact: true }).click();
     await newMask(page, 'Radial');
@@ -325,6 +384,12 @@ test('every view, as a user reaches it', async ({ page }) => {
     await edit.getByRole('button', { name: 'Add adjustment', exact: true }).click();
     await page.getByRole('menu', { name: 'Adjustments' }).getByRole('menuitem', { name: 'Color grading', exact: true }).click();
     await expect(edit.getByRole('group', { name: 'Mask 1 color grading', exact: true })).toBeVisible();
+  });
+
+  await step(page, 'edit view, masks, color curves added to one', async () => {
+    await edit.getByRole('button', { name: 'Add adjustment', exact: true }).click();
+    await page.getByRole('menu', { name: 'Adjustments' }).getByRole('menuitem', { name: 'Color curves', exact: true }).click();
+    await expect(edit.getByRole('group', { name: 'Mask 1 color curves', exact: true })).toBeVisible();
   });
 
   await step(page, 'edit view, masks, one hidden by its eye', async () => {
@@ -361,6 +426,12 @@ test('every view, as a user reaches it', async ({ page }) => {
     await expect(edit.getByRole('group', { name: 'Mask 2 brush', exact: true })).toBeVisible();
   });
 
+  await step(page, 'edit view, masks, a brush that follows edges', async () => {
+    const follow = edit.getByRole('group', { name: 'Mask 2 brush', exact: true }).getByRole('button', { name: 'Follow edges', exact: true });
+    await follow.click();
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  });
+
   await step(page, 'edit view, masks, a brightness range open with its controls', async () => {
     await newMask(page, 'Brightness range');
     await expect(page.getByTestId('range-picker')).toBeVisible();
@@ -387,6 +458,21 @@ test('every view, as a user reaches it', async ({ page }) => {
     await expect(page.getByRole('menu', { name: 'How Brush combines' })).toBeVisible();
   });
   await page.keyboard.press('Escape');
+
+  await step(page, 'edit view, spot fixes, a spot placed and selected', async () => {
+    await edit.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Spot fixes', exact: true }).click();
+    const canvas = await edit.getByTestId('edit-canvas').boundingBox();
+    if (!canvas) throw new Error('no canvas');
+    await page.mouse.click(canvas.x + canvas.width * 0.45, canvas.y + canvas.height * 0.5);
+    await expect(edit.getByTestId('spot-panel').getByRole('group', { name: 'Spot 1', exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(edit.getByTestId('spot-handles').locator('[data-spot-id]')).toHaveCount(1);
+  });
+
+  await step(page, 'edit view, spot fixes hidden by their eye', async () => {
+    await edit.getByRole('button', { name: 'Hide Spot fixes', exact: true }).click();
+    await expect(edit.getByTestId('hidden-badge')).toHaveText('Without Spot fixes');
+  });
+  await edit.getByRole('button', { name: 'Hide Spot fixes', exact: true }).click();
 
   await step(page, 'edit view, split before and after', async () => {
     await edit.getByRole('button', { name: 'Split' }).click();

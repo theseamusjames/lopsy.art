@@ -1999,6 +1999,7 @@ fn the_look_pass_matches_its_cpu_reference() {
         let inputs = lopsy_core::look::LookInputs {
             settings: engine.develop_look.unwrap_or_default(),
             curves: &tables,
+            color_curves: &[None, None, None, None],
             areas: &areas,
             area_vibrance: &[80.0],
         };
@@ -2008,6 +2009,118 @@ fn the_look_pass_matches_its_cpu_reference() {
         // that stays under a half-float unit, so 4 of them.
         assert_within_halves(&format!("look pass, case {n}"), &gpu, &as_halves(&expected), 4.0);
     }
+    assert_no_gpu_errors();
+}
+
+/// Black and white with a mix (both bases, a mix that changes sharply
+/// from band to band, with a grade and curves after it and an area whose
+/// Saturation it ignores) against `lopsy_core::look::look_reference`.
+#[test]
+fn black_and_white_mix_matches_the_reference() {
+    let Some(mut engine) = engine(16, 3) else { return };
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    commands::develop::set_image_areas(&mut engine, &radial_area(8.0, 1.5, 5.0, 2.0, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 70.0])).expect("areas");
+    let rendered = working_space_picture();
+    let mut look = vec![30.0f32, 50.0];
+    look.extend((0..24).map(|k| if k % 3 == 2 { 60.0 } else { 0.0 }));
+    look.extend_from_slice(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.04, 0.0, -0.04, 0.0, 1.0, 0.2]);
+    commands::develop::set_develop_look(&mut engine, &look).expect("look");
+    let mut curves = curve_table(0.05, 0.55, 0.95);
+    curves.extend(curve_table(0.0, 0.5, 1.0).repeat(3));
+    commands::develop::set_develop_curves(&mut engine, &curves).expect("curves");
+    let mix = [100.0f32, -100.0, 70.0, -40.0, 100.0, -100.0, 30.0, -60.0];
+    for base in [0.0f32, 1.0] {
+        let mut values = vec![base];
+        values.extend_from_slice(&mix);
+        commands::develop::set_develop_monochrome(&mut engine, &values).expect("monochrome");
+        let gpu = gpu_look(&mut engine, &rendered);
+        let tables = lopsy_core::look::parse_curves(&as_halves(&curves)).unwrap();
+        let tables = [0, 1, 2, 3].map(|k| if k == 0 { tables[k].clone() } else { None });
+        let no_colour: [Option<Vec<f32>>; 4] = Default::default();
+        let areas = lopsy_core::areas::parse_areas(engine.areas.as_deref().unwrap()).unwrap().0;
+        let inputs = lopsy_core::look::LookInputs {
+            settings: lopsy_engine::develop::look::document_run(&engine).settings,
+            curves: &tables,
+            color_curves: &no_colour,
+            areas: &areas,
+            area_vibrance: &[],
+        };
+        assert!(inputs.settings.mono.is_some());
+        let expected = lopsy_core::look::look_reference(&as_halves(&rendered), 16, 3, &inputs);
+        // The look pass's own trip into OkLab (cube roots, atan2) and the
+        // mix's exp2: as for the colour step, 4 half-float units.
+        assert_within_halves(&format!("black and white, base {base}"), &gpu, &as_halves(&expected), 4.0);
+    }
+    commands::develop::clear_develop_monochrome(&mut engine);
+    assert!(lopsy_engine::develop::look::document_run(&engine).settings.mono.is_none());
+}
+
+/// A colour curve's table: `f(x)` at entry `i`, x = i / 4096 for a hue
+/// curve (periodic) and i / 4095 for saturation by lightness.
+fn color_table(periodic: bool, f: impl Fn(f32) -> f32) -> Vec<f32> {
+    let n = lopsy_core::look::CURVE_ENTRIES;
+    let d = if periodic { n } else { n - 1 } as f32;
+    (0..n).map(|i| f(i as f32 / d)).collect()
+}
+
+/// The colour curves (hue by hue, saturation by hue, lightness by hue,
+/// saturation by lightness) on the GPU against `color_curves_pixel`, each
+/// alone and all four together, after point curves and with the look's
+/// colour step, through the half-float tables.
+#[test]
+fn the_colour_curves_match_their_cpu_reference() {
+    use lopsy_core::look::{parse_all_curves, CURVE_ENTRIES};
+    let Some(mut engine) = engine(16, 3) else { return };
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    let rendered = working_space_picture();
+    let identity = curve_table(0.0, 0.5, 1.0);
+    let neutral = vec![0.5f32; CURVE_ENTRIES];
+    // Smooth bumps that wrap the seam, as the app's tables do.
+    let wave = |phase: f32, amp: f32| color_table(true, move |x| 0.5 + amp * (std::f32::consts::TAU * (x + phase)).sin());
+    let colour = [wave(0.1, 0.4), wave(0.6, 0.45), wave(0.3, 0.3), color_table(false, |x| 0.25 + 0.6 * x)];
+    let mut cases: Vec<(Vec<f32>, Vec<f32>)> = (0..4)
+        .map(|k| {
+            let mut v = identity.repeat(4);
+            for (j, t) in colour.iter().enumerate() {
+                v.extend(if j == k { t } else { &neutral });
+            }
+            (vec![0.0; 44], v)
+        })
+        .collect();
+    let mut all = curve_table(0.05, 0.55, 0.95);
+    all.extend(identity.repeat(3));
+    colour.iter().for_each(|t| all.extend(t));
+    let mut look = vec![20.0f32, 10.0];
+    look.extend((0..24).map(|k| if k % 3 == 0 { 30.0 } else { 0.0 }));
+    look.extend_from_slice(&[0.0; 16]);
+    look.extend_from_slice(&[1.0, 0.2]);
+    cases.push((look, all));
+    for (n, (look, curves)) in cases.into_iter().enumerate() {
+        commands::develop::set_develop_look(&mut engine, &look).expect("look");
+        commands::develop::set_develop_curves(&mut engine, &curves).expect("curves");
+        let gpu = gpu_look(&mut engine, &rendered);
+        let (point, color) = parse_all_curves(&as_halves(&curves)).unwrap();
+        let inputs = lopsy_core::look::LookInputs {
+            settings: engine.develop_look.unwrap_or_default(),
+            curves: &point,
+            color_curves: &color,
+            areas: &[],
+            area_vibrance: &[],
+        };
+        let expected = lopsy_core::look::look_reference(&as_halves(&rendered), 16, 3, &inputs);
+        // Two trips through OkLab, the hue's atan2 and the tables'
+        // interpolation: a few f32 units apart, under a few half-float ones.
+        assert_within_halves(&format!("colour curves, case {n}"), &gpu, &as_halves(&expected), 6.0);
+    }
+    // The short layout still sets the point curves alone, colour curves off.
+    commands::develop::set_develop_curves(&mut engine, &curve_table(0.05, 0.55, 0.95).repeat(4)).expect("curves");
+    assert_eq!(engine.develop_curves.expect("on").on, [true, true, true, true, false, false, false, false]);
+    // Neutral everywhere is nothing to draw.
+    let mut none = identity.repeat(4);
+    none.extend(neutral.repeat(4));
+    commands::develop::set_develop_look(&mut engine, &[0.0; 44]).expect("look");
+    commands::develop::set_develop_curves(&mut engine, &none).expect("curves");
+    assert!(engine.develop_curves.is_none() && !compositor::look_draws(&engine));
     assert_no_gpu_errors();
 }
 
@@ -2124,6 +2237,38 @@ fn scene_statistics_are_read_before_tone_with_the_exposure_applied() {
     assert!(engine.scene_capture.is_none());
     let tone = lopsy_core::scene_stats::auto_tone_scene(&brighter, &lopsy_core::develop_stats::ToneSettings { exposure: 1.0, ..Default::default() });
     assert!((tone.exposure - (1.0 - brighter[4])).abs() < 0.051, "the median goes to middle grey: {tone:?}");
+    assert_no_gpu_errors();
+}
+
+#[test]
+fn the_scene_neutral_is_read_before_every_edit() {
+    let Some(mut engine) = engine(64, 32) else { return };
+    commands::layer::add_layer(&mut engine, &layer_json("art", 0, 0, 64, 32, 1.0)).expect("layer");
+    // Greys under a warm light (sRGB 150, 128, 100: linear 0.305, 0.216,
+    // 0.127), beside a saturated blue no light could make.
+    let texels: Vec<[u8; 4]> = (0..64 * 32).map(|i| if i % 64 < 40 { [150, 128, 100, 255] } else { [20, 40, 200, 255] }).collect();
+    commands::layer::upload_layer_pixels(&mut engine, "art", texels.as_flattened(), 64, 32, 0, 0).expect("pixels");
+    assert!(block_on(commands::develop::read_scene_neutral(&mut engine)).is_err(), "no working space, no measurement");
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    let plain = now(commands::develop::read_scene_neutral(&mut engine));
+    assert_eq!(plain.len(), lopsy_core::scene_white::SCENE_NEUTRAL_LEN);
+    let expected = lopsy_core::working_space::input_reference(&[150.0 / 255.0, 128.0 / 255.0, 100.0 / 255.0, 1.0], lopsy_core::working_space::SourceEncoding::Srgb);
+    let (r, b) = (expected[0] / expected[1], expected[2] / expected[1]);
+    assert!(plain[0] > 0.99 && (plain[2] - r).abs() < 0.01 && plain[3] == 1.0 && (plain[4] - b).abs() < 0.01, "{plain:?}, warm grey {r} 1 {b}");
+    // The sliders, white balance among them, and haze act after the read.
+    commands::develop::set_develop_tone(&mut engine, &[1.0, -60.0, 20.0, 40.0, 0.0, 0.0, 0.0, 0.0]).expect("tone");
+    let edited = now(commands::develop::read_scene_neutral(&mut engine));
+    for k in 0..5 {
+        assert!((edited[k] - plain[k]).abs() < 1e-5, "{plain:?} {edited:?}");
+    }
+    assert!(engine.neutral_capture.is_none() && engine.scene_capture.is_none());
+    // Its answer, applied, makes the warm grey neutral on screen.
+    let [t, m] = lopsy_core::scene_white::temperature_tint_for([plain[2], plain[3], plain[4]]);
+    commands::develop::set_develop_tone(&mut engine, &[0.0, t, m, 0.0, 0.0, 0.0, 0.0, 0.0]).expect("tone");
+    let out = now(compositor::composite_for_export_u16(&mut engine));
+    let px = &out[..3];
+    let spread = f32::from(*px.iter().max().unwrap()) / f32::from((*px.iter().min().unwrap()).max(1));
+    assert!(spread < 1.03, "balanced: {px:?}");
     assert_no_gpu_errors();
 }
 
@@ -2767,6 +2912,50 @@ fn built_range_masks_match_their_cpu_reference_alone_and_combined() {
     assert_mask_matches("brightness", &gpu[0], &b, w as usize, 2.0, 2e-5);
     assert_mask_matches("colour", &gpu[1], &c, w as usize, 2.0, 2e-5);
     assert_mask_matches("brush ∩ brightness − linear", &gpu[2], &all, w as usize, 2.0, 2e-5);
+    assert_no_gpu_errors();
+}
+
+#[test]
+fn smoothed_ranges_and_strokes_that_follow_edges_match_their_cpu_reference() {
+    let (w, h) = (64u32, 48u32);
+    let Some(mut engine) = mask_engine(w, h) else { return };
+    let mut areas = composed_area(0.5);
+    areas.extend(composed_area(-0.3));
+    areas.extend(composed_area(0.2));
+    commands::develop::set_image_areas(&mut engine, &areas).expect("areas");
+    // A brightness range smoothed over 2.5 px; a colour range over 1.2 px
+    // intersected with it (two slots); a brush whose strokes follow edges.
+    let brightness = component(3.0, 0.0, &[0.45, 0.8, 0.06, 0.0, 0.0, 0.0, 2.5, 0.08]);
+    let both = [brightness.clone(), component(4.0, 2.0, &[0.05, 0.02, 0.06, 0.05, 0.0, 0.0, 1.2, 0.15])].concat();
+    let mut run = vec![3.0, 0.2, 1.0, 2.0, 8.0, 10.0, 9.0, 30.0, 18.0, 9.0, 56.0, 12.0, 9.0];
+    run.extend([1.0, 0.0, 0.8, 3.0, 30.0, 30.0, 12.0]);
+    let brush = component(2.0, 0.0, &[0.0, 2.0]);
+    commands::develop::set_image_area_mask(&mut engine, 0, &brightness, &[]).expect("brightness");
+    commands::develop::set_image_area_mask(&mut engine, 1, &both, &[]).expect("both");
+    commands::develop::set_image_area_mask(&mut engine, 2, &brush, &run).expect("brush");
+    assert_eq!(lopsy_engine::develop::masks::reach(&engine), 14, "the erasing stroke's radius 12 and two pixels");
+    let gpu: Vec<Vec<f32>> = (0..3).map(|i| built_mask(&mut engine, i)).collect();
+    let decode = lopsy_engine::develop::masks::reference_decode(&engine);
+    let composite = stage_one(&mut engine);
+    let picture = cmask::ReferencePicture::from_rgba(&composite, w as usize, h as usize, (0, 0), &decode);
+    let expected = |components: &[f32], strokes: &[f32]| cmask::parse(components, strokes).unwrap().render(&picture);
+    let (b, c, s) = (expected(&brightness, &[]), expected(&both, &[]), expected(&brush, &run));
+    assert!(b.iter().any(|&v| v > 0.9) && b.iter().any(|&v| v < 0.1), "the range takes some pixels and not others");
+    assert!(s.iter().any(|&v| v == 1.0) && s.iter().any(|&v| v == 0.0), "the brush stops somewhere under its radius");
+    // The GPU keeps the guide (a and b plus 0.5) and the first pass in half
+    // floats: a weight's distance is off by up to 5e-4 and a first pass by
+    // half a step, which the second pass averages; 0.004 covers both. A
+    // stroke's likeness falls over 0.06 of distance, so the guide's 5e-4
+    // moves a pixel on that slope by up to 0.0125; most are 0 or 1.
+    assert_mask_matches("smoothed brightness", &gpu[0], &b, w as usize, 2.0, 0.004);
+    assert_mask_matches("smoothed brightness ∩ smoothed colour", &gpu[1], &c, w as usize, 2.0, 0.006);
+    assert_mask_matches("strokes that follow edges", &gpu[2], &s, w as usize, 2.0, 0.0125);
+    // Nothing is held once no mask reads a neighbourhood.
+    commands::develop::set_image_area_mask(&mut engine, 0, &component(3.0, 0.0, &[0.45, 0.8, 0.06]), &[]).expect("unsmoothed");
+    commands::develop::clear_image_area_mask(&mut engine, 1);
+    commands::develop::clear_image_area_mask(&mut engine, 2);
+    assert_eq!(lopsy_engine::develop::masks::reach(&engine), 0);
+    let _ = built_mask(&mut engine, 0);
     assert_no_gpu_errors();
 }
 
