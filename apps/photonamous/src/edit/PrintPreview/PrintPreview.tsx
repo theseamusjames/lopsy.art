@@ -109,7 +109,7 @@ export function PrintPreview({ shelf, isDisabled = false, describe }: PrintPrevi
   const title = profile ? (isOn ? `Stop previewing the print on ${profile.name}` : `Preview the print on ${profile.name}`) : 'Preview a print: add a printer profile first';
 
   return (
-    <div className={styles.control} role="group" aria-label="Print preview">
+    <div className={styles.control}>
       <IconButton
         size="sm"
         className={styles.toggle}
