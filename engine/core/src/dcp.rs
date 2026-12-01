@@ -17,7 +17,7 @@
 //! | 50937 | ProfileHueSatMapDims | hue, saturation, value divisions |
 //! | 50938, 50939 | ProfileHueSatMapData1, 2 | per illuminant |
 //! | 50940 | ProfileToneCurve | (x, y) pairs in 0..1 |
-//! | 50941 | ProfileEmbedPolicy | read, not enforced (nothing is embedded) |
+//! | 50941 | ProfileEmbedPolicy | honoured: it decides which photos the profile may be used on ([`policy_allows`]) |
 //! | 50942 | ProfileCopyright | kept for the record |
 //! | 50981, 50982 | ProfileLookTableDims, Data | the look |
 //! | 51107, 51108 | ProfileHueSatMapEncoding, ProfileLookTableEncoding | 0 linear, 1 sRGB: how the value axis is indexed |
@@ -26,6 +26,15 @@
 //! Not read: the third illuminant of DNG 1.6 (`CalibrationIlluminant3`,
 //! `ColorMatrix3`, …), `DefaultBlackRender`, `ProfileCalibrationSignature`
 //! (a DCP has no camera calibration of its own to match).
+//!
+//! **The embed policy.** A profile says how it may be used
+//! (ProfileEmbedPolicy; 0, "allow copying", when the tag is absent). The
+//! specification lets a profile of policy 0, 1 or 2 process DNG files and
+//! says of them that it "may not be used to process non-DNG files"; only
+//! 3, "no restrictions", is free of that. Nothing here embeds a profile
+//! in a file or copies one out of one, so that is the whole of the policy
+//! for this engine: [`policy_allows`], which the host asks before it
+//! offers or applies a profile on a photo.
 //!
 //! **Untrusted input.** The file comes from the user and may be anything:
 //! the size is capped ([`MAX_DCP_BYTES`]), the IFD reader bounds every
@@ -92,6 +101,19 @@ const TAG_HUE_SAT_MAP_ENCODING: u16 = 51107;
 const TAG_LOOK_TABLE_ENCODING: u16 = 51108;
 const TAG_BASELINE_EXPOSURE_OFFSET: u16 = 51109;
 
+/// ProfileEmbedPolicy's "no restrictions": the one policy under which a
+/// profile may be used on a file that is not a DNG.
+pub const EMBED_NO_RESTRICTIONS: u32 = 3;
+
+/// Whether a profile whose ProfileEmbedPolicy is `embed_policy` may be
+/// used on a photo of the RAW format `format` (`RawFormatId::as_str`): on a
+/// DNG whatever the policy, on any other file only with "no restrictions"
+/// (the module docs quote the rule). A policy past 3 is not one the
+/// specification defines and is held to the strictest reading.
+pub fn policy_allows(embed_policy: u32, format: &str) -> bool {
+    embed_policy == EMBED_NO_RESTRICTIONS || format == crate::raw::RawFormatId::Dng.as_str()
+}
+
 /// A hue/saturation/value table: per cell a hue shift in degrees and
 /// saturation and value scales, value divisions outermost, then hue, then
 /// saturation (the specification's nesting).
@@ -133,6 +155,8 @@ pub struct ProfileDescription {
     pub name: String,
     pub camera_model: String,
     pub copyright: String,
+    /// ProfileEmbedPolicy, 0..3 ([`policy_allows`]).
+    pub embed_policy: u32,
     pub illuminants: Vec<u16>,
     pub has_hue_sat_map: bool,
     pub has_look_table: bool,
@@ -286,7 +310,8 @@ impl CameraProfile {
             name: text(&ifd, TAG_PROFILE_NAME),
             camera_model,
             copyright: text(&ifd, TAG_PROFILE_COPYRIGHT),
-            embed_policy: number(&ifd, TAG_PROFILE_EMBED_POLICY)?.map_or(0, |v| v.clamp(0.0, 3.0) as u32),
+            // Absent is 0 by the specification; a value it does not define is held to 0 too, the strictest.
+            embed_policy: number(&ifd, TAG_PROFILE_EMBED_POLICY)?.map_or(0, |v| if v.fract() == 0.0 && (0.0..=3.0).contains(&v) { v as u32 } else { 0 }),
             illuminant1,
             color_matrix1,
             forward_matrix1,
@@ -324,6 +349,12 @@ impl CameraProfile {
         camera_matches(&self.camera_model, model)
     }
 
+    /// Whether its embed policy lets it be used on a photo of `format`
+    /// ([`policy_allows`]).
+    pub fn allows_format(&self, format: &str) -> bool {
+        policy_allows(self.embed_policy, format)
+    }
+
     /// What the app is told about it.
     pub fn describe(&self) -> ProfileDescription {
         let mut illuminants = vec![self.illuminant1];
@@ -334,6 +365,7 @@ impl CameraProfile {
             name: if self.name.is_empty() { self.camera_model.clone() } else { self.name.clone() },
             camera_model: self.camera_model.clone(),
             copyright: self.copyright.clone(),
+            embed_policy: self.embed_policy,
             illuminants,
             has_hue_sat_map: self.hue_sat_map.is_some(),
             has_look_table: self.look_table.is_some(),
@@ -809,6 +841,29 @@ mod tests {
             bad[i] ^= 0xa5;
             let _ = CameraProfile::parse(&bad);
         }
+    }
+
+    #[test]
+    fn the_embed_policy_decides_the_files_a_profile_may_be_used_on() {
+        // Absent is "allow copying": DNG files only.
+        let absent = CameraProfile::parse(&base().bytes()).unwrap();
+        assert_eq!(absent.embed_policy, 0);
+        assert!(absent.allows_format("dng") && !absent.allows_format("raf"));
+        for (policy, elsewhere) in [(0u32, false), (1, false), (2, false), (3, true)] {
+            let p = CameraProfile::parse(&base().tag(50941, Value::Long(vec![policy])).bytes()).unwrap();
+            assert_eq!((p.embed_policy, p.describe().embed_policy), (policy, policy));
+            assert!(p.allows_format("dng"), "policy {policy} on a DNG");
+            for format in ["raf", "arw", "cr2", "nef", ""] {
+                assert_eq!(p.allows_format(format), elsewhere, "policy {policy} on {format:?}");
+            }
+        }
+        // A value the specification does not define is read as the strictest.
+        let odd = CameraProfile::parse(&base().tag(50941, Value::Long(vec![7])).bytes()).unwrap();
+        assert_eq!(odd.embed_policy, 0);
+        assert!(policy_allows(7, "dng") && !policy_allows(7, "raf"));
+        // The description says it, for the host.
+        let json: serde_json::Value = serde_json::from_str(&describe_json(&base().tag(50941, Value::Long(vec![3])).bytes()).unwrap()).unwrap();
+        assert_eq!(json["embedPolicy"], 3);
     }
 
     #[test]

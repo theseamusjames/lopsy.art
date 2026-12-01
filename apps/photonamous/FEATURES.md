@@ -799,10 +799,16 @@ the newer version made.
   damaged, or is larger than 16 MB, and a profile made for another camera
   ("“Studio” is a profile for the Canon EOS R5, and this photo was taken
   with the X-T3"; the maker's name in front of the model does not
-  matter). A profile that fits is kept in the library (Library
+  matter). A profile also says where it may be used (its embed policy,
+  in the file), and that is honoured: only one that says "no
+  restrictions" is accepted on a photo that is not a DNG, and any other,
+  one that says nothing included, is accepted on DNG photos alone
+  ("“Studio” may only be used on DNG photos: its embed policy does not
+  allow other files."). A profile that fits is kept in the library (Library
   data/Camera profiles/, so every device has it; the same file added
   twice is one profile), listed under **Added profiles** in the Profile
-  menu of every photo from that camera, and chosen at once (one history
+  menu of every photo from that camera whose file its embed policy
+  allows, and chosen at once (one history
   step, "Profile: Studio"). It develops the photo as the DNG
   specification describes: its colour matrices (and forward matrices)
   for its two illuminants, interpolated for the white balance's colour
@@ -811,8 +817,9 @@ the newer version made.
   table and tone curve are its look (under Amount), and its baseline
   exposure offset adds to the camera's. Without a tone curve it keeps the
   camera's. A photo whose file does not record its white balance, the
-  8-bit fallback, and a photo whose recipe names a profile that is gone
-  or for another camera develop with the camera's own look. XMP sidecars
+  8-bit fallback, and a photo whose recipe names a profile that is gone,
+  for another camera or not allowed on its file develop with the
+  camera's own look. XMP sidecars
   write it as `crs:CameraProfile` with its name, and a sidecar imported
   with a photo chooses it by that name. On Google Drive with sign-in
   needed, adding, listing, reading and removing profiles wait for

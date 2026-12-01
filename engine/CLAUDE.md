@@ -283,8 +283,12 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   description); their hue/saturation map and look table run in the tone
   pass from one float texture (`setDevelopCameraProfile`,
   `develop::camera_profile`), the map first on scene data, the look
-  table inside the Amount; their tone curve is the base curve. Tests
-  write their own profiles (`dcp::test_writer`); `tests/render.rs`
+  table inside the Amount; their tone curve is the base curve. A
+  profile's embed policy is honoured: `dcp::policy_allows`
+  (`cameraProfileUsableOn`) says whether it may be used on a photo of a
+  format, on a DNG always and on anything else only with "no
+  restrictions", and the host asks it before offering or applying one.
+  Tests write their own profiles (`dcp::test_writer`); `tests/render.rs`
   compares the pass with `dcp::table_reference` and `tone_reference`.
 - Develop shaders compile lazily through `ShaderPrograms::<name>()`, never
   in `compile_all`.

@@ -23,6 +23,8 @@ export const DCP_TAGS = {
   hueSatMapData1: 50938,
   hueSatMapData2: 50939,
   profileToneCurve: 50940,
+  /** 0..3; 3, "no restrictions", is the one that lets a profile develop a photo that is not a DNG. */
+  profileEmbedPolicy: 50941,
   lookTableDims: 50981,
   lookTableData: 50982,
 } as const;

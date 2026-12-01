@@ -2,8 +2,8 @@
  * Camera profiles the user added (DNG camera profile files), as the
  * develop engines use them: each one's bytes (which the engine reads again
  * for its tables, `setDevelopCameraProfile`) and the engine's reading of
- * it (`cameraProfileDescribe`: its name, camera, tone curve, baseline
- * exposure offset and colour). The library keeps the files (photos-core
+ * it (`cameraProfileDescribe`: its name, camera, embed policy, tone curve,
+ * baseline exposure offset and colour). The library keeps the files (photos-core
  * `library/camera-profiles.ts`); this page keeps the ones it has read, for
  * every engine on it, so an export or a preview renders a recipe that
  * names one as the Edit view does (`loadLibraryCameraProfiles`).
@@ -17,6 +17,13 @@ import { CAMERA_PROFILE_PREFIX, isCameraProfileId, type CameraProfileRef } from 
 export interface CameraProfileDescription {
   readonly name: string;
   readonly cameraModel: string;
+  /**
+   * The profile's own rule for where it may be used (the DNG
+   * specification's ProfileEmbedPolicy, 0..3). The engine reads it
+   * (`cameraProfileUsableOn`): only 3 lets a profile develop a photo that
+   * is not a DNG. 0, the strictest, when the engine gave none.
+   */
+  readonly embedPolicy: number;
   readonly hasHueSatMap: boolean;
   readonly hasLookTable: boolean;
   /** The profile's tone curve as a base curve, 4096 entries; null when it has none (the camera's is kept). */
@@ -44,9 +51,11 @@ export function parseCameraProfileDescription(json: string): CameraProfileDescri
   const curve = v.baseCurve;
   const isCurve = Array.isArray(curve) && curve.length >= 2 && curve.every((n) => typeof n === 'number' && Number.isFinite(n));
   const offset = typeof v.baselineExposureOffset === 'number' && Number.isFinite(v.baselineExposureOffset) ? v.baselineExposureOffset : 0;
+  const policy = v.embedPolicy;
   return {
     name: v.name,
     cameraModel: v.cameraModel,
+    embedPolicy: typeof policy === 'number' && Number.isInteger(policy) && policy >= 0 && policy <= 3 ? policy : 0,
     hasHueSatMap: v.hasHueSatMap === true,
     hasLookTable: v.hasLookTable === true,
     baseCurve: isCurve ? (curve as number[]) : null,

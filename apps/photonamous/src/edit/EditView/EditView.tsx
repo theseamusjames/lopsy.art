@@ -694,7 +694,7 @@ export function EditView({
     [commit, savedRecipe.profile.id],
   );
 
-  // Add profile…: the engine reads the file, it must be for this photo's camera, the library keeps it, and it is chosen.
+  // Add profile…: the engine reads the file, it must be for this photo's camera and allowed on its file, the library keeps it, and it is chosen.
   const handleAddProfile = useCallback(
     async (file: File) => {
       const cameraModel = photoInfo?.cameraModel;
@@ -703,7 +703,12 @@ export function EditView({
       try {
         const result = await importCameraProfile(
           file,
-          { cameraModel, describe: (bytes) => engine.describeCameraProfile(bytes), fits: (a, b) => engine.cameraProfileFits(a, b) },
+          {
+            cameraModel,
+            describe: (bytes) => engine.describeCameraProfile(bytes),
+            fits: (a, b) => engine.cameraProfileFits(a, b),
+            allowed: (embedPolicy) => engine.cameraProfileAllowed(embedPolicy),
+          },
           cameraProfileStore,
         );
         if (!result.ok) {

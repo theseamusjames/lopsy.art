@@ -84,6 +84,7 @@ import initWasm, {
   rawTemperatureForKelvin,
   rawWhiteBalance,
   cameraProfileMatches,
+  cameraProfileUsableOn,
   cameraProfileWhite,
   cameraProfileDescribe,
   cameraProfileTemperatureForKelvin,
@@ -476,6 +477,13 @@ export interface DevelopEngine {
   describeCameraProfile(bytes: Uint8Array): string;
   /** Whether a profile for the camera `profileModel` is for a photo from `photoModel` (`cameraProfileMatches`). */
   cameraProfileFits(profileModel: string, photoModel: string): boolean;
+  /**
+   * Whether a profile whose embed policy is `embedPolicy` may be used on
+   * the open photo (`cameraProfileUsableOn` with the photo's format: only
+   * "no restrictions" lets a profile develop a file that is not a DNG);
+   * false when the photo is not RAW.
+   */
+  cameraProfileAllowed(embedPolicy: number): boolean;
   /** 4 × 256 bins (R, G, B, luminance) of the displayed render; null when the engine cannot read one now. */
   readHistogram(): Promise<Uint32Array | null>;
   /**
@@ -2161,15 +2169,27 @@ class PhotoEngine implements DevelopEngine {
   /**
    * The camera profile the user added that the recipe names, when this
    * photo can use it: RAW on the linear path, its white balance recorded,
-   * and the profile made for its camera. Null otherwise (the camera's own
-   * look stands in).
+   * and the profile made for its camera and allowed on its file
+   * (`isProfileForPhoto`). Null otherwise (the camera's own look stands
+   * in).
    */
   private usableCameraProfile(profileId: string = this.recipe.profile.id): LoadedCameraProfile | null {
     const raw = this.raw;
     if (!raw || this.path !== 'linear' || !raw.description.asShotGain) return null;
     const profile = cameraProfileById(profileId);
-    if (!profile || !cameraProfileMatches(profile.description.cameraModel, raw.description.cameraModel)) return null;
+    if (!profile || !this.isProfileForPhoto(profile, raw.description)) return null;
     return profile;
+  }
+
+  /**
+   * Whether `profile` is for the photo `description` describes: made for
+   * its camera, and its embed policy allows the photo's file. The one
+   * place a render and the Profile menu decide it, so a recipe that names
+   * a profile the photo may not use (copied settings, a preset, a
+   * sidecar) develops with the camera's own look.
+   */
+  private isProfileForPhoto(profile: LoadedCameraProfile, description: RawDescription): boolean {
+    return cameraProfileMatches(profile.description.cameraModel, description.cameraModel) && cameraProfileUsableOn(profile.description.embedPolicy, description.format);
   }
 
   /** Puts the profile's tables in the engine, or takes them out; false when the engine refused the file. */
@@ -2824,6 +2844,10 @@ class PhotoEngine implements DevelopEngine {
     return cameraProfileMatches(profileModel, photoModel);
   }
 
+  cameraProfileAllowed(embedPolicy: number): boolean {
+    return this.raw !== null && cameraProfileUsableOn(embedPolicy, this.raw.description.format);
+  }
+
   /**
    * Temperature in Kelvin through the camera profile the user added that
    * the recipe names, when the photo uses it: the colour temperature of
@@ -2858,12 +2882,12 @@ class PhotoEngine implements DevelopEngine {
     };
   }
 
-  /** The loaded profiles the user added that are for this photo's camera. */
+  /** The loaded profiles the user added that are for this photo's camera and allowed on its file. */
   private addedProfilesForPhoto(): DevelopProfile[] {
     const raw = this.raw;
     if (!raw || this.path !== 'linear' || !raw.description.asShotGain) return [];
     return loadedCameraProfiles()
-      .filter((p) => cameraProfileMatches(p.description.cameraModel, raw.description.cameraModel))
+      .filter((p) => this.isProfileForPhoto(p, raw.description))
       .map((p) => ({ id: p.id, name: p.description.name, role: 'look' as const }));
   }
 

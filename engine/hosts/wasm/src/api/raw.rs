@@ -338,7 +338,7 @@ mod tests {
 }
 
 /// What a camera profile file (`.dcp`) is, as JSON (`lopsy_core::dcp::
-/// ProfileDescription`: `name`, `cameraModel`, `copyright`,
+/// ProfileDescription`: `name`, `cameraModel`, `copyright`, `embedPolicy`,
 /// `illuminants`, `hasHueSatMap`, `hasLookTable`, `baseCurve`,
 /// `baselineExposureOffset`, `calibration`), or an error with a sentence
 /// saying why it is not one.
@@ -352,6 +352,15 @@ pub fn camera_profile_describe(bytes: &[u8]) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = "cameraProfileMatches")]
 pub fn camera_profile_matches(profile_model: &str, photo_model: &str) -> bool {
     lopsy_core::dcp::camera_matches(profile_model, photo_model)
+}
+
+/// Whether a profile whose description's `embedPolicy` is `embed_policy`
+/// may be used on a photo of the RAW format `format` (a description's
+/// `format`): on a DNG always, on another file only when the profile says
+/// "no restrictions" (`lopsy_core::dcp::policy_allows`).
+#[wasm_bindgen(js_name = "cameraProfileUsableOn")]
+pub fn camera_profile_usable_on(embed_policy: u32, format: &str) -> bool {
+    lopsy_core::dcp::policy_allows(embed_policy, format)
 }
 
 /// The RAW step's white balance through a camera profile's colour (its

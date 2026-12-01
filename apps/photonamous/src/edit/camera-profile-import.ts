@@ -1,7 +1,8 @@
 /**
  * Adding a camera profile (a `.dcp` file) from the Edit view: the engine
  * reads it (and refuses what is not one, with a sentence), it must be for
- * the photo's camera, then the library keeps it and this page loads it
+ * the photo's camera and allowed on the photo's file by its own embed
+ * policy, then the library keeps it and this page loads it
  * (`engine/camera-profiles.ts`). The recipe then names it by its id.
  */
 
@@ -29,6 +30,8 @@ export interface ImportContext {
   readonly describe: (bytes: Uint8Array) => string;
   /** `cameraProfileMatches`. */
   readonly fits: (profileModel: string, photoModel: string) => boolean;
+  /** Whether a profile with that embed policy may be used on the photo's file (`DevelopEngine.cameraProfileAllowed`). */
+  readonly allowed: (embedPolicy: number) => boolean;
 }
 
 function messageOf(error: unknown): string {
@@ -57,6 +60,9 @@ export async function importCameraProfile(file: Blob, context: ImportContext, st
   }
   if (!context.fits(description.cameraModel, context.cameraModel)) {
     return { ok: false, message: `“${description.name}” is a profile for the ${description.cameraModel}, and this photo was taken with the ${context.cameraModel}.` };
+  }
+  if (!context.allowed(description.embedPolicy)) {
+    return { ok: false, message: `“${description.name}” may only be used on DNG photos: its embed policy does not allow other files.` };
   }
   let ref: CameraProfileRef;
   try {
