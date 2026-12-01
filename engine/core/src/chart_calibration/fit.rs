@@ -12,9 +12,11 @@
 //! axis cannot pick up a cast however the other patches pull. (The chart's
 //! greys are themselves a little off neutral; `super::calibrate` measures
 //! the neutral again against their reference colours once a matrix is
-//! fitted, [`neutral_against`].) A patch's
-//! prediction is `s · F · w`, `s` the exposure (one number for the chart).
-//! `F` is what the DNG specification calls a forward matrix.
+//! fitted, [`neutral_against`].) A patch's prediction is `s · F · w`, `s`
+//! the exposure (one number for the chart), times the light's gain at the
+//! patch when the fit is asked to find how the light falls across the
+//! chart ([`ForwardFit::light`]). `F` is what the DNG specification calls
+//! a forward matrix.
 //!
 //! **The parameters.** `P = s · F` has columns `p1`, `p2` and
 //! `p3 = s · D50 − p1 − p2`, so the constraint holds by construction and
@@ -23,7 +25,8 @@
 //! weighted least-squares solution in XYZ (each patch weighted by
 //! `Y^(−4/3)`, about how a lightness difference grows as Y falls); the
 //! refinement is Levenberg–Marquardt on the colour difference of every
-//! patch, from that start.
+//! patch, from that start, with the light's three numbers added when they
+//! are fitted.
 //!
 //! Everything a body's entry in `camera_colour` needs follows from `F`: the
 //! matrix to linear sRGB is `xyz_d50_to_linear_srgb · F`, whose rows sum to
