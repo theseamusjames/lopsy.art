@@ -101,38 +101,75 @@ export function recipeCrop(framedRect: Rect, framing: FramingLike): CropRect | n
 
 // ---- aspect ----------------------------------------------------------
 
-export type AspectId = 'free' | 'original' | '1:1' | '4:5' | '3:2' | '16:9';
+export type AspectId = 'free' | 'original' | '1:1' | '4:5' | '8.5:11' | '4:3' | '5:7' | '3:2' | '16:9' | '65:24' | 'custom';
 
 export interface AspectPreset {
   readonly id: AspectId;
   readonly label: string;
 }
 
+/** Free and Original, the fixed ratios from square to wide, and Custom. Each fixed ratio is made landscape or portrait. */
 export const ASPECT_PRESETS: readonly AspectPreset[] = [
   { id: 'free', label: 'Free' },
   { id: 'original', label: 'Original' },
   { id: '1:1', label: '1 : 1' },
   { id: '4:5', label: '4 : 5' },
+  { id: '8.5:11', label: '8.5 : 11 (letter)' },
+  { id: '4:3', label: '4 : 3' },
+  { id: '5:7', label: '5 : 7' },
   { id: '3:2', label: '3 : 2' },
   { id: '16:9', label: '16 : 9' },
+  { id: '65:24', label: '65 : 24 (panorama)' },
+  { id: 'custom', label: 'Custom' },
 ];
+
+/** A ratio typed for Custom, width to height, both above 0 (edit/crop-ratio.ts checks what is typed). */
+export interface CustomRatio {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface StartingAspect {
+  readonly id: AspectId;
+  readonly isPortrait: boolean;
+  /** For Custom: the ratio the crop has, turned as the crop is. */
+  readonly custom?: CustomRatio;
+}
+
+/** Whether two widths over heights are one shape, within what rounding to whole pixels leaves. */
+export function isSameAspect(a: number, b: number): boolean {
+  return Math.abs(a / b - 1) < 0.005;
+}
+
+/** A ratio with its long side across (landscape) or down (portrait); a square stays as it is. */
+export function orientRatio(ratio: CustomRatio, isPortrait: boolean): CustomRatio {
+  const long = Math.max(ratio.width, ratio.height);
+  const short = Math.min(ratio.width, ratio.height);
+  return isPortrait ? { width: short, height: long } : { width: long, height: short };
+}
 
 /**
  * The preset the Crop tool opens on for the crop `rect` of an image of
  * `imageAspect`: Original for the whole photo and for any crop of the
- * photo's own shape, the fixed ratio a crop already has, and Free only
- * for a crop of some other shape (its edges would otherwise be pulled to
- * a ratio it was not drawn at).
+ * photo's own shape, the fixed ratio a crop already has, Custom for a
+ * crop of one of the `customs` ratios typed on this device (newest first),
+ * and Free only for a crop of some other shape (its edges would otherwise
+ * be pulled to a ratio it was not drawn at).
  */
-export function startingAspect(rect: Rect, imageAspect: number): { readonly id: AspectId; readonly isPortrait: boolean } {
+export function startingAspect(rect: Rect, imageAspect: number, customs: readonly CustomRatio[] = []): StartingAspect {
   const ratio = rect.height > 0 ? (rect.width / rect.height) * imageAspect : imageAspect;
-  const isAlike = (a: number, b: number) => Math.abs(a / b - 1) < 0.005;
-  if (isAlike(ratio, imageAspect)) return { id: 'original', isPortrait: imageAspect < 1 };
+  if (isSameAspect(ratio, imageAspect)) return { id: 'original', isPortrait: imageAspect < 1 };
   for (const preset of ASPECT_PRESETS) {
-    if (preset.id === 'free' || preset.id === 'original') continue;
+    if (preset.id === 'free' || preset.id === 'original' || preset.id === 'custom') continue;
     for (const isPortrait of [false, true]) {
       const fixed = aspectRatio(preset.id, imageAspect, isPortrait);
-      if (fixed !== null && isAlike(ratio, fixed)) return { id: preset.id, isPortrait };
+      if (fixed !== null && isSameAspect(ratio, fixed)) return { id: preset.id, isPortrait };
+    }
+  }
+  for (const custom of customs) {
+    for (const isPortrait of [false, true]) {
+      const fixed = aspectRatio('custom', imageAspect, isPortrait, custom);
+      if (fixed !== null && isSameAspect(ratio, fixed)) return { id: 'custom', isPortrait, custom: orientRatio(custom, isPortrait) };
     }
   }
   return { id: 'free', isPortrait: imageAspect < 1 };
@@ -140,12 +177,19 @@ export function startingAspect(rect: Rect, imageAspect: number): { readonly id: 
 
 /**
  * Width over height in pixels for a preset on an image of `imageAspect`
- * (width over height), or null for Free. Fixed ratios are landscape;
- * `isPortrait` turns them (1:1 stays square).
+ * (width over height), or null for Free. Fixed ratios, and Custom's
+ * `custom`, are taken landscape; `isPortrait` turns them (a square stays
+ * square). Custom without a usable ratio is Free.
  */
-export function aspectRatio(id: AspectId, imageAspect: number, isPortrait: boolean): number | null {
+export function aspectRatio(id: AspectId, imageAspect: number, isPortrait: boolean, custom?: CustomRatio | null): number | null {
   if (id === 'free') return null;
-  const [a = 1, b = 1] = id === 'original' ? [imageAspect, 1] : id.split(':').map(Number);
+  let terms: readonly number[];
+  if (id === 'original') terms = [imageAspect, 1];
+  else if (id === 'custom') {
+    if (!custom || !(custom.width > 0) || !(custom.height > 0) || !Number.isFinite(custom.width) || !Number.isFinite(custom.height)) return null;
+    terms = [custom.width, custom.height];
+  } else terms = id.split(':').map(Number);
+  const [a = 1, b = 1] = terms;
   const landscape = Math.max(a, b) / Math.min(a, b);
   return isPortrait ? 1 / landscape : landscape;
 }

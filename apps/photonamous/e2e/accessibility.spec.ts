@@ -273,6 +273,14 @@ test('every view, as a user reaches it', async ({ page }) => {
   await step(page, 'edit view, crop tool', async () => {
     await page.keyboard.press('r');
   });
+  // Custom's width and height boxes, one refused and the reason under the options.
+  await step(page, 'edit view, crop tool, custom ratio refused', async () => {
+    const bar = page.getByRole('group', { name: 'Crop options' });
+    await bar.getByRole('combobox', { name: 'Aspect' }).selectOption('custom');
+    await bar.getByRole('textbox', { name: 'Ratio width' }).fill('0');
+    await expect(bar.getByText('Each side of the ratio needs a number above 0.')).toBeVisible();
+  });
+  await page.getByRole('group', { name: 'Crop options' }).getByRole('combobox', { name: 'Aspect' }).selectOption('original');
   // The options dragged by their grip to the stage's top right corner, where they stay.
   await step(page, 'edit view, crop tool, options moved', async () => {
     const stage = await page.getByTestId('crop-tool').boundingBox();
