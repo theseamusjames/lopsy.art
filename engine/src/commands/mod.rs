@@ -17,4 +17,5 @@ pub mod overlay;
 pub mod paint;
 pub mod psd;
 pub mod selection;
+pub mod spots;
 pub mod text;
