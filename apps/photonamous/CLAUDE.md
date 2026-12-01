@@ -315,7 +315,13 @@ encode that fails in the worker rejects with the engine's message, and an
 abort ends the worker with `DecodeAbortedError`. Tiled exports still
 encode in the engine, on the main thread (`encodeExportAssembly`).
 `e2e/export-tiff.spec.ts` checks the worker's TIFF against the joined
-export's, byte for byte.
+export's, byte for byte. Without the working space (the 8-bit fallback)
+no output step renders a file's space and the picture holds sRGB
+numbers, which `readExportU16` would write under the other space's tag:
+a 16-bit Display P3 or Rec. 2020 file, and the P3 PNG an 8-bit P3 file
+is drawn from, is made on the page by `exportTiff16To` or
+`exportPng16To`, which convert from sRGB on the CPU (`encodeFallback16`).
+`e2e/export-color-fallback.spec.ts` checks each file's numbers there.
 
 The UI this app shares with Lopsy is `packages/ui` (`@lopsy/ui`, see its
 `README.md`): the design tokens, reset and fonts (`src/styles/index.css`
