@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import type { DevelopProfile } from '../../engine/profiles';
+import { SignInPrompt } from '../../components/SignInPrompt/SignInPrompt';
 import { ProfileMenu, type ProfileMenuProps } from './ProfileMenu';
 
 const meta: Meta<typeof ProfileMenu> = {
@@ -72,6 +73,18 @@ export const WithAddedProfiles: Story = {
 
 export const Adding: Story = {
   render: () => <Controlled isDisabled={false} onAddProfile={() => undefined} isAdding />,
+};
+
+/** On Drive with sign-in needed, Add profile… waits and says how to go on. */
+export const AddingWaitsForSignIn: Story = {
+  render: () => (
+    <Controlled
+      isDisabled={false}
+      onAddProfile={() => undefined}
+      isAdding
+      waiting={<SignInPrompt sentence="Reconnect Google Drive to go on with the camera profile." />}
+    />
+  ),
 };
 
 export const Disabled: Story = {

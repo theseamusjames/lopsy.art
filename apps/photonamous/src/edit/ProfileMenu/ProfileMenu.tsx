@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import type { DevelopProfile } from '../../engine/profiles';
 import { selectedProfile } from '../../engine/profiles';
 import { EditSlider } from '../EditSlider/EditSlider';
@@ -30,6 +30,8 @@ export interface ProfileMenuProps {
   readonly onAddProfile?: ((file: File) => void) | null;
   /** While a file is being read and stored. */
   readonly isAdding?: boolean;
+  /** Shown under the buttons while adding waits for the library's storage (its sign-in's Reconnect prompt). */
+  readonly waiting?: ReactNode;
   /** Remove profile…, offered while an added profile is chosen; absent, no button. */
   readonly onRemoveProfile?: ((profile: DevelopProfile) => void) | null;
 }
@@ -45,6 +47,7 @@ export function ProfileMenu({
   added = [],
   onAddProfile = null,
   isAdding = false,
+  waiting = null,
   onRemoveProfile = null,
 }: ProfileMenuProps) {
   const all = added.length > 0 ? [...profiles, ...added] : profiles;
@@ -124,6 +127,7 @@ export function ProfileMenu({
           />
         </div>
       )}
+      {isAdding && waiting && <div className={styles.waiting}>{waiting}</div>}
       {note && (
         <p id={noteId} className={styles.note} data-testid="color-note">
           {note}
