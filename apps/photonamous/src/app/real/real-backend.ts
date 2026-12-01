@@ -70,6 +70,7 @@ import { ensureReadWrite, loadFolderHandle, pickFolder, saveFolderHandle } from 
 import { CANCELLED, filesToDownload, fromCoreProgress, toExportDestination, toExportSelection, toExportSettings } from './export-mapping';
 import { getPreviewSource, setPreviewSource } from './preview-source';
 import { storeEditPreviews } from './edit-previews';
+import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import { guardSession, unguarded } from '../guard-session';
 import { trashAssets, untrashAssets } from './trash-assets';
 import { showErrorToast, showToast } from '../toasts';
@@ -579,6 +580,23 @@ export class RealBackend implements PhotosBackend {
   storeEditPreviews(session: LibrarySession, versionId: VersionId, previews: EditPreviews): Promise<void> {
     const cache = this.extras.get(session)?.caches?.previews ?? null;
     return this.withSignIn(session, () => storeEditPreviews(unguarded(session), versionId, previews, cache));
+  }
+
+  // Camera profiles are files in the library: refused for sign-in, each waits for Reconnect (the Edit view says so) and goes on.
+  listCameraProfiles(session: LibrarySession): Promise<readonly CameraProfileRef[]> {
+    return this.withSignIn(session, () => session.listCameraProfiles());
+  }
+
+  readCameraProfile(session: LibrarySession, ref: CameraProfileRef): Promise<Uint8Array> {
+    return this.withSignIn(session, () => session.readCameraProfile(ref));
+  }
+
+  addCameraProfile(session: LibrarySession, bytes: Uint8Array, info: { readonly name: string; readonly cameraModel: string }): Promise<CameraProfileRef> {
+    return this.withSignIn(session, () => unguarded(session).addCameraProfile(bytes, info));
+  }
+
+  removeCameraProfile(session: LibrarySession, ref: CameraProfileRef): Promise<void> {
+    return this.withSignIn(session, () => unguarded(session).removeCameraProfile(ref));
   }
 
   trashAssets(session: LibrarySession, assetIds: readonly AssetId[]): Promise<void> {

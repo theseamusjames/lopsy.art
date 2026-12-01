@@ -86,3 +86,7 @@
   line-height: 1.4;
   color: var(--ph-text-muted);
 }
+
+.waiting {
+  margin-top: var(--space-2);
+}

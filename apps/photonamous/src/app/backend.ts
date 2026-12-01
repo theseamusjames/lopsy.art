@@ -15,6 +15,7 @@ import type { InterruptedImport } from '@lopsy/photos-core/import/interrupted';
 import type { SignInState } from '@lopsy/photos-core/auth/types';
 import type { FileId, StorageQuota } from '@lopsy/photos-core/storage/types';
 import type { RepairReport } from '@lopsy/photos-core/library/repair';
+import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import type { ExportPreview, ExportPreviewOptions } from '../engine/export-renderer';
 import type { ZipTarget } from './save-file';
 import type { ExportExtras } from '../library/export-size';
@@ -235,6 +236,18 @@ export interface PhotosBackend {
 
   /** Stores the Edit view's rendered previews as the version's thumb and screen, replacing the old ones. */
   storeEditPreviews(session: LibrarySession, versionId: VersionId, previews: EditPreviews): Promise<void>;
+
+  /** The camera profiles the user added to the library (`Library data/Camera profiles/`), read from storage. */
+  listCameraProfiles(session: LibrarySession): Promise<readonly CameraProfileRef[]>;
+
+  /** A kept camera profile's file. */
+  readCameraProfile(session: LibrarySession, ref: CameraProfileRef): Promise<Uint8Array>;
+
+  /** Keeps a camera profile file the engine has read in the library; the one already there for the same file. */
+  addCameraProfile(session: LibrarySession, bytes: Uint8Array, info: { readonly name: string; readonly cameraModel: string }): Promise<CameraProfileRef>;
+
+  /** Takes a camera profile out of the library: its file goes to the storage's trash. */
+  removeCameraProfile(session: LibrarySession, ref: CameraProfileRef): Promise<void>;
 
   /** Tombstones the assets and moves their original files to the storage's trash. */
   trashAssets(session: LibrarySession, assetIds: readonly AssetId[]): Promise<void>;
