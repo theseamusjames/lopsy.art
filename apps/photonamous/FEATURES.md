@@ -157,7 +157,7 @@ is `docs/photonamous-spec.md`; running and setup are in
   off, crop and rotation included, as one History step for each photo.
   Photos with no edits are left alone.
 - Tiles show the photo's 512 px preview, its colour label and stars, and
-  badges: a version count, **RAW+JPEG** for a pair shot together (shown
+  badges: a version count, **RAW+JPEG** (or **RAW+HEIF**) for a pair shot together (shown
   as one photo, the RAW in front, and counted once everywhere: All
   photos, Dates, Imports), a burst count, and a Lopsy-document count.
   Each of those opens or folds its stack. An edited photo has a mark
@@ -332,7 +332,8 @@ is `docs/photonamous-spec.md`; running and setup are in
 - Reads **RAF, DNG, ARW (Sony), CR2 (Canon), NEF (Nikon), JPEG, PNG,
   WebP, AVIF, HEIC/HEIF and JPEG XL**, each known by its bytes, not its name. The sheet counts what it
   found, says what it cannot read, and shows RAW+JPEG pairs as one photo
-  (or imports the RAW only). An ARW (lossy, uncompressed or lossless), a
+  (or imports the RAW only); a camera that saves its own picture as HEIF
+  beside the RAW (Fujifilm's and Sony's RAW+HEIF) pairs the same way. An ARW (lossy, uncompressed or lossless), a
   CR2 or a NEF shows in the library with the camera's largest embedded
   JPEG as its preview and the picture's size (the camera's crop, not the
   sensor's). Sony's older SR2 and SRF files, Canon's CR3 and the NRW of
