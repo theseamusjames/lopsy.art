@@ -10,8 +10,11 @@ function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
 describe('stroke settings on the device', () => {
   it('reads back what was kept, under its own key', () => {
     const storage = memoryStorage();
-    saveStrokeSettings('a', { size: 12, feather: 30, flow: 60, erase: true }, storage);
-    expect(loadStrokeSettings('a', storage)).toEqual({ size: 12, feather: 30, flow: 60, erase: true });
+    saveStrokeSettings('a', { size: 12, feather: 30, flow: 60, erase: true, edges: true }, storage);
+    expect(loadStrokeSettings('a', storage)).toEqual({ size: 12, feather: 30, flow: 60, erase: true, edges: true });
+    // Kept before Follow edges: it reads as off.
+    storage.setItem('c', JSON.stringify({ size: 12, feather: 30, flow: 60, erase: true }));
+    expect(loadStrokeSettings('c', storage)).toEqual({ size: 12, feather: 30, flow: 60, erase: true, edges: false });
     expect(loadStrokeSettings('b', storage)).toEqual(DEFAULT_STROKE_SETTINGS);
   });
 

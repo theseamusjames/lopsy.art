@@ -14,9 +14,11 @@ import {
   compositeForExport as rawCompositeForExport,
   compositeForExportSized as rawCompositeForExportSized,
   createEngine as rawCreateEngine,
+  detectPerspectiveLines as rawDetectPerspectiveLines,
   exportPng16 as rawExportPng16,
   exportTiff16 as rawExportTiff16,
   exportU16Size,
+  readAutoMonochromeMix as rawReadAutoMonochromeMix,
   readDevelopHistogram as rawReadDevelopHistogram,
   readExportU16 as rawReadExportU16,
   readHdrHistogram as rawReadHdrHistogram,
@@ -29,6 +31,7 @@ import {
   resumeTask,
   sampleColor as rawSampleColor,
   sampleMaskReference as rawSampleMaskReference,
+  findSpotSource as rawFindSpotSource,
   sampleNeutralWhiteBalance as rawSampleNeutralWhiteBalance,
   type Engine,
 } from '@lopsy/engine-pkg/lopsy_wasm';
@@ -73,6 +76,12 @@ export const sampleNeutralWhiteBalance = readbacks.asyncReadback(rawSampleNeutra
  */
 export const sampleMaskReference = readbacks.asyncReadback(rawSampleMaskReference, 'any-time');
 /**
+ * A spot fix's automatic source, `[dx, dy]` in document pixels or empty, chosen
+ * on the photo before any edit. It reads the source and changes nothing, so it
+ * need not wait its turn.
+ */
+export const findSpotSource = readbacks.asyncReadback(rawFindSpotSource, 'any-time');
+/**
  * Auto tone's scene statistics (8 floats). It renders a live frame of the
  * engine's current state and changes nothing in the document, so it need
  * not wait its turn.
@@ -85,6 +94,14 @@ export const readSceneStatistics = readbacks.asyncReadback(rawReadSceneStatistic
  * wait its turn.
  */
 export const readSceneNeutral = readbacks.asyncReadback(rawReadSceneNeutral, 'any-time');
+/** Auto's black and white mix (8 floats), from the same scene image: as `readSceneStatistics`, any time. */
+export const readAutoMonochromeMix = readbacks.asyncReadback(rawReadAutoMonochromeMix, 'any-time');
+/**
+ * Perspective Auto's lines (31 floats): the photo's layer read small and
+ * its straight lines found. It draws no frame and changes nothing in the
+ * document, so it need not wait its turn.
+ */
+export const detectPerspectiveLines = readbacks.asyncReadback(rawDetectPerspectiveLines, 'any-time');
 export const exportPng16 = readbacks.asyncReadback(rawExportPng16);
 /** The document as RGBA8 sRGB at its own size: the gain map's SDR picture. */
 export const compositeForExport = readbacks.asyncReadback(rawCompositeForExport);

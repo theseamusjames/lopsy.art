@@ -919,11 +919,29 @@ pub fn set_develop_look(engine: &mut EngineInner, values: &[f32]) -> Result<(), 
     Ok(())
 }
 
-/// Which of the four tables in `values` are not the identity, or why
-/// `values` are not curves. Setters call it before touching the curves in
-/// effect, so values that are not curves leave those in place.
-fn curves_on(values: &[f32]) -> Result<[bool; 4], String> {
-    Ok(lopsy_core::look::parse_curves(values)?.map(|t| t.is_some()))
+/// Black and white with a mix, in place of the look pass's colour step:
+/// `lopsy_core::bw_mix::MonoMix::parse`'s 9 floats, the base (0 OkLab
+/// lightness, as Saturation −100 gives it; 1 Rec. 2020 luminance, as a RAW
+/// profile's saturation of 0 does) and the eight bands (−100..100, clamped).
+pub fn set_develop_monochrome(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
+    engine.develop_mono = Some(lopsy_core::bw_mix::MonoMix::parse(values)?);
+    engine.needs_recomposite = true;
+    Ok(())
+}
+
+pub fn clear_develop_monochrome(engine: &mut EngineInner) {
+    engine.develop_mono = None;
+    engine.needs_recomposite = true;
+}
+
+/// Which of the eight tables in `values` (the four point curves, then the
+/// colour curves, neutral when absent) change anything, or why `values`
+/// are not curves. Setters call it before touching the curves in effect,
+/// so values that are not curves leave those in place.
+fn curves_on(values: &[f32]) -> Result<[bool; 8], String> {
+    let (point, color) = lopsy_core::look::parse_all_curves(values)?;
+    let on = |t: &Option<Vec<f32>>| t.is_some();
+    Ok([on(&point[0]), on(&point[1]), on(&point[2]), on(&point[3]), on(&color[0]), on(&color[1]), on(&color[2]), on(&color[3])])
 }
 
 /// Four curve tables (`values`, already checked by `curves_on`) as a
@@ -934,9 +952,9 @@ fn upload_curves(
     engine: &mut EngineInner,
     existing: Option<crate::develop::look::CurvesState>,
     values: &[f32],
-    on: [bool; 4],
+    on: [bool; 8],
 ) -> Result<Option<crate::develop::look::CurvesState>, String> {
-    use crate::develop::look::{curve_texels, CurvesState, CURVE_ROWS};
+    use crate::develop::look::{curve_texels, CurvesState, CURVE_TEXTURE_ROWS};
     let reusable = existing.map(|c| c.texture).filter(|&t| engine.texture_pool.get(t).is_some());
     if !on.iter().any(|&o| o) {
         if let Some(old) = reusable {
@@ -946,9 +964,9 @@ fn upload_curves(
     }
     let texture = match reusable {
         Some(t) => t,
-        None => engine.texture_pool.acquire(CURVE_WIDTH, CURVE_ROWS)?,
+        None => engine.texture_pool.acquire(CURVE_WIDTH, CURVE_TEXTURE_ROWS)?,
     };
-    if let Err(e) = engine.texture_pool.upload_rgba_f32(texture, 0, 0, CURVE_WIDTH, CURVE_ROWS, &curve_texels(values)) {
+    if let Err(e) = engine.texture_pool.upload_rgba_f32(texture, 0, 0, CURVE_WIDTH, CURVE_TEXTURE_ROWS, &curve_texels(values)) {
         engine.texture_pool.release(texture);
         return Err(e);
     }
@@ -956,7 +974,9 @@ fn upload_curves(
 }
 
 /// Curves on rendered linear data: 4 × 4096 floats, master, red, green,
-/// blue, each table over encoded 0..1 (`lopsy_core::look`). Values that
+/// blue, each table over encoded 0..1, optionally followed by the four
+/// colour curves' 4 × 4096 (hue by hue, saturation by hue, lightness by
+/// hue, saturation by lightness; 0.5 changes nothing) (`lopsy_core::look`). Values that
 /// are not curves (the wrong length, or not finite) are an error and leave
 /// the curves in effect as they were; a failed upload turns them off.
 pub fn set_develop_curves(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
@@ -974,10 +994,11 @@ pub fn clear_develop_curves(engine: &mut EngineInner) {
     engine.needs_recomposite = true;
 }
 
-/// Tone, look and curves all off.
+/// Tone, look (black and white with a mix included) and curves all off.
 pub fn clear_develop_adjustments(engine: &mut EngineInner) {
     engine.develop_tone = None;
     engine.develop_look = None;
+    engine.develop_mono = None;
     clear_develop_curves(engine);
 }
 
@@ -1011,7 +1032,32 @@ pub fn set_develop_area_look(engine: &mut EngineInner, index: u32, values: &[f32
 /// the statistics are of the scene with the current exposure applied.
 /// Renders a live frame to read it. Fails without the working space.
 pub fn read_scene_statistics(engine: &mut EngineInner) -> Read<Vec<f32>> {
-    use lopsy_core::scene_stats::{scene_statistics, SCENE_STATS_EDGE};
+    use lopsy_core::scene_stats::scene_statistics;
+    let shift = if engine.raw_develop.is_some() { 0.0 } else { engine.develop_tone.map_or(0.0, |t| t.exposure) };
+    read_scene_capture(engine).map(move |pixels| {
+        let mut stats = scene_statistics(&pixels);
+        if stats[0] > 0.0 {
+            for v in &mut stats[1..] {
+                *v += shift;
+            }
+        }
+        stats.to_vec()
+    })
+}
+
+/// Auto's black and white mix (`lopsy_core::bw_mix::auto_mix`), with the
+/// working space: eight whole numbers, red to magenta, from the colours of
+/// the scene image `read_scene_statistics` reads (which keeps its colour
+/// under a monochrome profile). Renders a live frame.
+pub fn read_auto_monochrome_mix(engine: &mut EngineInner) -> Read<Vec<f32>> {
+    read_scene_capture(engine).map(|pixels| lopsy_core::bw_mix::auto_mix(&pixels).to_vec())
+}
+
+/// The scene image before the tone pass, rendered into a small float
+/// texture during one live frame and read back: RGBA f32 at
+/// `SCENE_STATS_EDGE` on its long edge.
+fn read_scene_capture(engine: &mut EngineInner) -> Read<Vec<f32>> {
+    use lopsy_core::scene_stats::SCENE_STATS_EDGE;
     if engine.working_space.is_none() {
         return Read::failed("The document has no working space".to_string());
     }
@@ -1032,16 +1078,7 @@ pub fn read_scene_statistics(engine: &mut EngineInner) -> Read<Vec<f32>> {
         engine.texture_pool.release(texture);
         return Read::failed(e);
     }
-    let shift = if engine.raw_develop.is_some() { 0.0 } else { engine.develop_tone.map_or(0.0, |t| t.exposure) };
-    let read = engine.gpu().read_rgba_f32(texture, 0, 0, tw, th).map(move |pixels| {
-        let mut stats = scene_statistics(&pixels);
-        if stats[0] > 0.0 {
-            for v in &mut stats[1..] {
-                *v += shift;
-            }
-        }
-        stats.to_vec()
-    });
+    let read = engine.gpu().read_rgba_f32(texture, 0, 0, tw, th);
     engine.texture_pool.release(texture);
     read
 }
@@ -1080,6 +1117,59 @@ pub fn read_scene_neutral(engine: &mut EngineInner) -> Read<Vec<f32>> {
     }
     let source = ws.source.gamut();
     let read = engine.gpu().read_rgba_f32(texture, 0, 0, tw, th).map(move |pixels| scene_neutral(&pixels, source).to_vec());
+    engine.texture_pool.release(texture);
+    read
+}
+
+/// Automatic perspective's lines (`lopsy_core::perspective_lines`): layer
+/// `layer_id` as it is now (the photo's layer, framed, maybe already turned
+/// and corrected; pixels not wholly opaque are left out) box-downscaled to
+/// `DETECT_EDGE` on its long edge, its straight edges found, sorted into
+/// the upright and level families and each family's vanishing point
+/// fitted, packed as `perspective_lines::detect` says, in centred,
+/// normalized coordinates of the layer. `linear` for a layer that holds
+/// linear values (a RAW photo's camera RGB). Read as floats where the pool
+/// has them, else at 8 bits. Changes nothing; draws no frame.
+pub fn detect_perspective_lines(engine: &mut EngineInner, layer_id: &str, linear: bool) -> Read<Vec<f32>> {
+    use crate::gpu::pass::{ReadFormat, Target};
+    use crate::gpu::params::core::ThumbnailBoxParams;
+    use lopsy_core::perspective_lines::{detect, DETECT_EDGE};
+    let Some(&source) = engine.layer_textures.get(layer_id) else {
+        return Read::failed(format!("No layer {layer_id}"));
+    };
+    let Some((w, h)) = engine.texture_pool.get_size(source) else {
+        return Read::failed(format!("Layer {layer_id} has no texture"));
+    };
+    if w == 0 || h == 0 {
+        return Read::failed(format!("Layer {layer_id} is empty"));
+    }
+    let (tw, th) = thumbnail_gpu::thumbnail_size(w, h, DETECT_EDGE);
+    let params = ThumbnailBoxParams { dst_size: [tw as f32, th as f32], channel: thumbnail_gpu::COLOUR, region: lopsy_core::tile::NO_REGION };
+    let (width, height) = (tw as usize, th as usize);
+    if !engine.texture_pool.use_float() {
+        return engine
+            .pass(&engine.shaders.thumbnail_box, params)
+            .texture("u_tex", source)
+            .read_back(ReadFormat::Rgba8, tw, th)
+            .map(move |bytes| {
+                let pixels: Vec<f32> = bytes.iter().map(|&b| b as f32 / 255.0).collect();
+                detect(&pixels, width, height, linear)
+            });
+    }
+    let texture = match engine.texture_pool.acquire(tw, th) {
+        Ok(t) => t,
+        Err(e) => return Read::failed(e),
+    };
+    let is_drawn = engine
+        .pass(&engine.shaders.thumbnail_box, params)
+        .texture("u_tex", source)
+        .draw(Target::Texture(texture));
+    engine.gpu().unbind_textures(1);
+    if !is_drawn {
+        engine.texture_pool.release(texture);
+        return Read::failed("The layer could not be read");
+    }
+    let read = engine.gpu().read_rgba_f32(texture, 0, 0, tw, th).map(move |pixels| detect(&pixels, width, height, linear));
     engine.texture_pool.release(texture);
     read
 }

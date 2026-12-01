@@ -36,6 +36,8 @@ import initWasm, {
   autoTone as engineAutoTone,
   autoToneScene,
   clearDevelopCurves,
+  clearDevelopMonochrome,
+  setDevelopMonochrome,
   setDevelopAreaCurves,
   setDevelopAreaLook,
   setDevelopCurves,
@@ -54,6 +56,8 @@ import initWasm, {
   setImageAreaTone,
   setImageAreaMask,
   setImageAreas,
+  setDevelopSpots,
+  clearDevelopSpots,
   clearImageDetail,
   clearImageLocalContrast,
   setImageDetail,
@@ -137,6 +141,7 @@ import {
   exportPng16,
   exportTiff16,
   readDevelopHistogram,
+  readAutoMonochromeMix,
   readExportU16,
   readHdrHistogram,
   readHdrOutputF32,
@@ -144,10 +149,12 @@ import {
   readRenderedF32,
   readSceneNeutral,
   readSceneStatistics,
+  detectPerspectiveLines,
   rendererName,
   sampleColor,
   sampleMaskReference,
   sampleNeutralWhiteBalance,
+  findSpotSource,
 } from './wasm';
 import { fallBackToWebgl, markWgpuFailed, type Renderer } from './renderer-choice';
 import { sceneAutoWhiteBalance } from './scene-white-balance';
@@ -166,7 +173,7 @@ import type { ExportWatermark } from '@lopsy/photos-core/export/watermark';
 import { clearExportPhoto, drawMarkOn, hasExportPhoto, markAfterResize, setExportPhoto, type OutputSharpenValues } from './export-photo';
 import { cropPan, type DrawView, type PhotoRect } from './export-crop';
 import type { PlacedWatermark } from './watermark-canvas';
-import { DEFAULT_RECIPE, liveAreas, type Area, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, HUE_BANDS, liveAreas, type Area, type HueBand, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { KelvinReadout, WhiteBalancePresetValues } from './white-balance';
 import {
   framedSize,
@@ -180,6 +187,7 @@ import {
 import { cropPixels, inverseRotation, isFullCrop, rotatedBounds, toFramed, type Rect } from './crop';
 import { framingTilt } from './framing-geometry';
 import { geometryCrop, geometryCropSize, type Tilt } from './perspective';
+import { DETECTION_LEN, layerToFramed, readDetection, type Detection } from './perspective-auto';
 import { detailKey, detailValues, localContrastValues } from './detail-controls';
 import { finishKey, finishValues, grainScale } from './finish-controls';
 import { renderCounts, type RenderKind } from './render-counts';
@@ -195,16 +203,17 @@ import { noteTextureLimit } from './texture-limit';
 import { LOPSY_LAYER_MIME } from './lopsy-layer';
 
 export { LOPSY_LAYER_MIME };
-import { areaLayerKey, areaLayerValues, areaMaskKey, areaMaskValues, areaValues, linearAreaLayerKey, linearAreaLayerValues, type AreaFrame } from './areas';
-import { developPathFor, developStages, type DevelopPath, type LegacyStages, type LinearStages } from './develop-stages';
+import { areaLayerKey, areaLayerValues, areaMaskKey, areaMasksReach, areaMaskValues, areaValues, linearAreaLayerKey, linearAreaLayerValues, type AreaFrame } from './areas';
+import { spotFloats, spotsKey, spotsValues, type DocSpot } from './spots';
+import { developMonochromeValues, developPathFor, developStages, type DevelopPath, type LegacyStages, type LinearStages } from './develop-stages';
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
 import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
 import { decodeRawInWorkers, DecodeAbortedError, openRawFrame, RawPrepareError, RawRefusedError, type FrameSize } from './raw/raw-decode';
 import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
 import { exportEncoder } from './encode/export-encoder';
-import { rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, type RawDevelopSettings } from './raw-develop';
-import { profilesFor, type DevelopProfile } from './profiles';
+import { rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, type RawDevelopSettings } from './raw-develop';
+import { MONOCHROME_PROFILE_ID, profilesFor, type DevelopProfile } from './profiles';
 
 export { DecodeAbortedError };
 
@@ -450,6 +459,8 @@ export interface DevelopEngine {
    * cannot measure it.
    */
   autoWhiteBalance(): Promise<{ temperature: number; tint: number } | null>;
+  /** Auto's black and white mix from the photo's colours, by band; null where it cannot be read (the 8-bit fallback). */
+  autoMonochromeMix(recipe: Recipe): Promise<Record<HueBand, number> | null>;
   /** Decodes `source` into the engine, replacing any image already loaded. Resolves with its oriented size. */
   load(source: Blob, format: ImageFormat, onProgress?: (progress: LoadProgress) => void, options?: LoadOptions): Promise<Size>;
   /** The working image's width over the full image's: 1 at full resolution. */
@@ -530,6 +541,12 @@ export interface DevelopEngine {
   /** How the document sits on the source image, for Areas' handles; null before a load. */
   areaFrame(): AreaFrame | null;
   /**
+   * The source offset (document pixels) whose surroundings best match the
+   * spot's (its own offset ignored), chosen on the photo before any edit;
+   * null when no place fits or before a load.
+   */
+  findSpotSource(spot: DocSpot): Promise<{ x: number; y: number } | null>;
+  /**
    * Whether the photo's layer holds the recipe's straighten, perspective and
    * lens settings: false while a resample the screen asked for waits for the
    * next picture, when `areaFrame` and `imageSize` still describe the layer
@@ -585,6 +602,13 @@ export interface DevelopEngine {
    * COLOR_CHROMA_SCALE); null before a load.
    */
   sampleMaskReference(x: number, y: number, radius: number): Promise<{ l: number; a: number; b: number } | null>;
+  /**
+   * Perspective Auto's lines: the straight lines of the photo as the layer
+   * holds it now, sorted into the upright and level families, each family's
+   * vanishing point on the framed photo before perspective
+   * (perspective-auto.ts); null before a load.
+   */
+  detectPerspective(): Promise<Detection | null>;
   /** Which build draws: 'wgpu' (WebGPU) or 'webgl'. */
   rendererName(): Renderer;
   /**
@@ -1103,12 +1127,16 @@ class PhotoEngine implements DevelopEngine {
   /** Linear path: what `setDevelopTone`, `setDevelopLook` and `setDevelopCurves` last sent. */
   private toneKey: string | null = null;
   private lookKey: string | null = null;
+  /** Linear path: what `setDevelopMonochrome` last sent ('' for cleared). */
+  private monoKey: string | null = null;
   private curvesKeyApplied: string | null = null;
   private detailKeyApplied: string | null = null;
   private isInteractive = false;
   /** The crop's corner in framed pixels: where the document starts. */
   private cropOrigin = { x: 0, y: 0 };
   private areasKey: string | null = null;
+  /** What the spot fixes were last sent as (spots.ts spotsKey). */
+  private spotsKeyApplied: string | null = null;
   /** What each area's layer was last sent as, by the area's place (areaLayerKey). */
   private areaLayerKeys: readonly string[] = [];
   /** What each area's composed mask was last sent as, by the area's place (areaMaskKey); null for none. */
@@ -1867,6 +1895,7 @@ class PhotoEngine implements DevelopEngine {
     this.applied = null;
     this.toneKey = null;
     this.lookKey = null;
+    this.monoKey = null;
     this.appliedRawJson = null;
     this.applyRecipe();
     this.fit();
@@ -1909,6 +1938,7 @@ class PhotoEngine implements DevelopEngine {
   private forgetSizedState(): void {
     this.layoutKey = null;
     this.areasKey = null;
+    this.spotsKeyApplied = null;
     // No key an area's layer or mask can have: each place is cleared and sent again.
     this.areaLayerKeys = this.areaLayerKeys.map(() => 'resend');
     this.areaMaskKeys = this.areaMaskKeys.map(() => 'resend');
@@ -2037,11 +2067,15 @@ class PhotoEngine implements DevelopEngine {
     const stages = developStages(this.recipe, { isRaw: this.rawDefaults !== null, path: this.path });
     if (stages.path === 'linear') this.applyLinearStages(stages);
     else this.applyLegacyStages(stages);
+    const isMixedMonochrome = this.applyMonochrome();
     this.applyDetail();
     this.applyFinish();
     if (this.rawDefaults) {
       const white = this.raw?.whiteBalance;
-      const json = rawSettingsJson(rawSettingsFor(this.rawDefaults, this.recipe, this.engineProfiles, white), rawReferenceFor(this.rawDefaults, this.engineProfiles, white));
+      const json = rawSettingsJson(
+        rawSettingsFor(this.rawDefaults, this.recipe, this.engineProfiles, white, isMixedMonochrome),
+        rawReferenceFor(this.rawDefaults, this.engineProfiles, white),
+      );
       if (json !== this.appliedRawJson) {
         setRawDevelop(this.engine, json);
         this.appliedRawJson = json;
@@ -2088,7 +2122,25 @@ class PhotoEngine implements DevelopEngine {
   /** The recipe's areas in document pixels: re-sent whenever they, the framing or the overlay shown change. */
   private applyAreas(): void {
     const frame = this.sizedFor ? ownAreaFrame(this.sizedFor) : this.areaFrame();
-    if (frame) this.sendAreas(frame, this.sizedScale());
+    if (!frame) return;
+    this.sendAreas(frame, this.sizedScale());
+    this.sendSpots(frame);
+  }
+
+  /** The recipe's spot fixes in the pixels of `frame`'s document, when they or the frame changed. */
+  private sendSpots(frame: AreaFrame): void {
+    const key = spotsKey(this.recipe, frame);
+    if (key === this.spotsKeyApplied) return;
+    this.spotsKeyApplied = key;
+    const values = spotsValues(this.recipe, frame);
+    try {
+      if (values) setDevelopSpots(this.engine, values);
+      else clearDevelopSpots(this.engine);
+    } catch (err) {
+      console.warn('Photonamous: the spot fixes could not be sent', err);
+      clearDevelopSpots(this.engine);
+    }
+    this.invalidate();
   }
 
   /** The pixel scale the size-scaled settings are sent at: the held image's, or 1 for the photo's own size. */
@@ -2514,6 +2566,26 @@ class PhotoEngine implements DevelopEngine {
     }
   }
 
+  /**
+   * Black and white with a mix, on the linear path only (the 8-bit
+   * fallback renders the profile's grey). Sent only when it changed;
+   * true while a mix is set, when a RAW photo's RAW step keeps its colour.
+   */
+  private applyMonochrome(): boolean {
+    if (this.path !== 'linear') return false;
+    const isRaw = this.rawDefaults !== null;
+    const isGrey = this.rawDefaults ? rawProfileIsGrey(this.rawDefaults, this.recipe, this.engineProfiles) : this.recipe.profile.id === MONOCHROME_PROFILE_ID;
+    const values = developMonochromeValues(this.recipe, { isRaw, isGrey });
+    const key = values ? values.join(',') : '';
+    if (key !== this.monoKey) {
+      this.monoKey = key;
+      if (values) setDevelopMonochrome(this.engine, values);
+      else clearDevelopMonochrome(this.engine);
+      this.invalidate();
+    }
+    return values !== null;
+  }
+
   /** The 8-bit fallback's image adjustments, curves LUT, Color by hue and grade. */
   private applyLegacyStages(stages: LegacyStages): void {
     const adj = stages.adjustments;
@@ -2595,6 +2667,15 @@ class PhotoEngine implements DevelopEngine {
     return { temperature, tint };
   }
 
+  async findSpotSource(spot: DocSpot): Promise<{ x: number; y: number } | null> {
+    if (!this.sourceSize || this.isDisposed) return null;
+    const values = new Float32Array(spotFloats({ ...spot, offset: { x: 0, y: 0 } }, 'heal', 0, 100));
+    const out = await this.withHeldDocument(() => findSpotSource(this.engine, values));
+    const [x, y] = [out[0], out[1]];
+    if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return { x, y };
+  }
+
   async sampleMaskReference(x: number, y: number, radius: number): Promise<{ l: number; a: number; b: number } | null> {
     if (!this.sourceSize || this.isDisposed) return null;
     const out = await this.withHeldDocument(() => sampleMaskReference(this.engine, x, y, Math.max(0, Math.min(64, radius))));
@@ -2602,6 +2683,26 @@ class PhotoEngine implements DevelopEngine {
     if (l === undefined || a === undefined || b === undefined || ![l, a, b].every(Number.isFinite)) return null;
     return { l, a, b };
   }
+  /**
+   * Perspective Auto's lines (perspective-auto.ts): the photo's layer as it
+   * is now (turned and corrected, or the framed image), read small by the
+   * engine and its lines found, their vanishing points taken back to the
+   * framed photo before perspective with the geometry the layer was made
+   * with. Null when there is no photo or the engine's answer is not one.
+   */
+  async detectPerspective(): Promise<Detection | null> {
+    if (!this.sourceSize || this.isDisposed) return null;
+    return this.withHeldDocument(async () => {
+      if (!this.sourceSize || this.isDisposed) return null;
+      const framed = framedSize(this.sourceSize.width, this.sourceSize.height, this.framing.rotate);
+      const placement = this.turnedRect ?? { x: 0, y: 0, width: framed.width, height: framed.height };
+      const toFramed = layerToFramed(this.appliedTilt, this.appliedAngle, framed);
+      const out: unknown = await detectPerspectiveLines(this.engine, this.layerId, this.raw !== null);
+      if (!(out instanceof Float32Array) || out.length !== DETECTION_LEN) return null;
+      return readDetection(out, placement, toFramed, framed);
+    });
+  }
+
   async readHdrHistogram(): Promise<Uint32Array | null> {
     if (!this.sourceSize || this.isDisposed || !this.isWorkingSpace) return null;
     return this.withHeldDocument(() => this.withStatisticsViewsOff(async () => {
@@ -2695,6 +2796,18 @@ class PhotoEngine implements DevelopEngine {
       );
     }
     return this.sceneAutoWb.values;
+  }
+
+  /**
+   * Auto's black and white mix from the photo's colours (`readAutoMonochromeMix`),
+   * by band; null where it cannot be read (the 8-bit fallback has no scene image).
+   */
+  async autoMonochromeMix(recipe: Recipe): Promise<Record<HueBand, number> | null> {
+    if (this.path !== 'linear') return null;
+    this.setRecipe(recipe);
+    const mix: unknown = await this.withHeldDocument(async () => (this.sourceSize && !this.isDisposed ? readAutoMonochromeMix(this.engine) : null));
+    if (!(mix instanceof Float32Array) || mix.length !== HUE_BANDS.length || !mix.every(Number.isFinite)) return null;
+    return Object.fromEntries(HUE_BANDS.map((band, i) => [band, mix[i] ?? 0])) as Record<HueBand, number>;
   }
 
   /** The 8-bit fallback's Auto tone, from the displayed histogram. */
@@ -3051,7 +3164,10 @@ class PhotoEngine implements DevelopEngine {
   /**
    * The apron the edit needs at the photo's own size: the size-scaled
    * settings sent for it for a moment, the apron read, the held image's put
-   * back, in one task (no frame in between). In detail, the one sent.
+   * back, in one task (no frame in between). In detail, the one sent. The
+   * masks are not sent (that would build them again twice): their reach at
+   * the held size is taken out and theirs at the photo's own put in
+   * (`areaMasksReach`).
    */
   private ownApron(geometry: OwnGeometry): number {
     if (this.detail) return developApron(this.engine);
@@ -3064,12 +3180,15 @@ class PhotoEngine implements DevelopEngine {
     this.forgetScaledSettings();
     this.applyDetail();
     this.applyFinish();
-    return apron;
+    const held = this.areaFrame();
+    const masks = areaMasksReach(this.recipe, ownAreaFrame(geometry)) - (held ? areaMasksReach(this.recipe, held) : 0);
+    return apron + Math.max(0, masks);
   }
 
   /** Forgets what was sent of the settings that scale with the size, so they are sent again. */
   private forgetScaledSettings(): void {
     this.areasKey = null;
+    this.spotsKeyApplied = null;
     this.areaLayerKeys = this.areaLayerKeys.map(() => 'resend');
     this.areaMaskKeys = this.areaMaskKeys.map(() => 'resend');
     this.detailKeyApplied = null;
@@ -3406,6 +3525,7 @@ class PhotoEngine implements DevelopEngine {
     if (finish) setImageFinish(this.engine, finish);
     else clearImageFinish(this.engine);
     this.sendAreas(ownAreaFrame(geometry), 1);
+    this.sendSpots(ownAreaFrame(geometry));
     this.forgetSizedState();
   }
 
