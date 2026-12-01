@@ -11,6 +11,8 @@ export interface RangePickerProps {
   /** The document pixel clicked. */
   readonly onPick: (point: Point) => void;
   readonly onCancel: () => void;
+  /** What the bar over the photo says; a range mask's by default. */
+  readonly hint?: string;
 }
 
 /**
@@ -19,7 +21,7 @@ export interface RangePickerProps {
  * sliders do the same by keyboard. It covers the stage while it is on, so
  * a click neither paints nor drags the photo.
  */
-export function RangePicker({ imageBox, documentSize, onPick, onCancel }: RangePickerProps) {
+export function RangePicker({ imageBox, documentSize, onPick, onCancel, hint = 'Click what the mask should cover · Esc to cancel' }: RangePickerProps) {
   const cancel = useRef(onCancel);
   cancel.current = onCancel;
   useEffect(() => {
@@ -47,7 +49,7 @@ export function RangePicker({ imageBox, documentSize, onPick, onCancel }: RangeP
       }}
     >
       <span className={styles.hint} data-testid="range-picker-hint">
-        Click what the mask should cover · Esc to cancel
+        {hint}
       </span>
     </div>
   );

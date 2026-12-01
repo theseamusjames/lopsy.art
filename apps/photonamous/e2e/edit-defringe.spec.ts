@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './test';
 import { harnessSteps, waitForReady } from './harness';
-import { openPictures } from './mask-probe';
+import { clickPhoto, openPictures, photoBox } from './mask-probe';
 import type { ScreenHook } from './layer-resample';
 
 /**
@@ -145,12 +145,42 @@ test.describe('Defringe', () => {
     expect(await harnessSteps(page)).toEqual(['Purple fringes +100', 'Green fringes +100', 'Purple hue +250', 'Purple width +10']);
 
     // The eye: the photo as it would be without Defringe.
-    await setValue(page, 'Purple hue', '310');
+    await setValue(page, 'Purple hue', '300');
     await setValue(page, 'Purple width', '60');
     await expect.poll(async () => (await chroma(page, false)).purple, { timeout: 20_000 }).toBeLessThan(before.purple * 0.4);
     const region = edits(page).getByRole('region', { name: 'Defringe', exact: true });
     await expect(region).toHaveAttribute('data-in-use', 'true');
     await region.getByRole('button', { name: 'Hide Defringe', exact: true }).click();
     await expect.poll(async () => (await chroma(page, false)).purple, { timeout: 20_000 }).toBeGreaterThan(before.purple * 0.95);
+  });
+
+  test('the picker sets the hue from a clicked fringe, and a grey spot sets nothing', async ({ page }) => {
+    await openFringes(page);
+    const box = await photoBox(page);
+    await openSection(page, 'Defringe');
+    const pick = edits(page).getByRole('button', { name: 'Pick a fringe', exact: true });
+    await expect(pick).toHaveAttribute('aria-pressed', 'false');
+    // The white sky has no hue: the picker ends and nothing is set (the
+    // app's toast says why; the harness shows no toasts).
+    await pick.click();
+    await expect(pick).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('range-picker-hint')).toHaveText('Click a coloured fringe · Esc to cancel');
+    await clickPhoto(page, box, { x: 0.5, y: 0.2 });
+    await expect(pick).toHaveAttribute('aria-pressed', 'false');
+    await page.waitForTimeout(500);
+    expect(await harnessSteps(page)).toEqual([]);
+    // The purple rim: its hue, and Purple fringes on.
+    await pick.click();
+    await clickPhoto(page, box, { x: 0.5, y: (EDGE + RIM / 2) / H });
+    await expect.poll(() => harnessSteps(page), { timeout: 15_000 }).toEqual(['Purple fringes: picked']);
+    const hue = Number(await edits(page).getByLabel('Purple hue value', { exact: true }).inputValue());
+    expect(hue).toBeGreaterThan(270);
+    expect(hue).toBeLessThan(330);
+    await expect(edits(page).getByLabel('Purple fringes value', { exact: true })).toHaveValue('60');
+    // Escape ends the picker without a step.
+    await pick.click();
+    await page.keyboard.press('Escape');
+    await expect(pick).toHaveAttribute('aria-pressed', 'false');
+    expect(await harnessSteps(page)).toEqual(['Purple fringes: picked']);
   });
 });
