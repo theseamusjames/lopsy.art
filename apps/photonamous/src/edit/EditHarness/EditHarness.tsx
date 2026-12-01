@@ -60,7 +60,7 @@ function previewRef(hash: string, blob: Blob): PreviewRef {
   return { fileId: `preview-${hash}-${blob.size}`, recipeHash: hash, pipeline: PIPELINE_VERSION, width: 0, height: 0 };
 }
 
-const OPENABLE = /\.(raf|dng|arw|cr2|nef|jpe?g|png|webp)$/i;
+const OPENABLE = /\.(raf|dng|arw|cr2|nef|jpe?g|png|webp|avif|heic|heif|hif|jxl)$/i;
 
 /** `?iso=N` (development builds): the ISO every opened photo says it was taken at. Read once, at page load. */
 const HARNESS_ISO = harnessIsoFrom(typeof location === 'undefined' ? '' : location.search, import.meta.env.DEV);
@@ -161,7 +161,7 @@ export function EditHarness() {
       const asset = harnessAsset(`harness-${counter.current}`, file.name, file.size, format, file.type, HARNESS_ISO);
       assets.push(asset);
       byId.set(asset.id, file);
-      if (format === 'jpeg' || format === 'png' || format === 'webp') thumbs.set(asset.id, URL.createObjectURL(file));
+      if (format === 'jpeg' || format === 'png' || format === 'webp' || format === 'avif') thumbs.set(asset.id, URL.createObjectURL(file));
     }
     if (assets.length === 0) {
       setMessage(`${list[0]?.name ?? 'That file'} is not a photo the Edit view can open.`);
@@ -242,7 +242,7 @@ export function EditHarness() {
         className={styles.fileInput}
         data-testid="harness-file"
         onChange={handleInput}
-        accept=".raf,.dng,.arw,.cr2,.nef,.jpg,.jpeg,.png,.webp"
+        accept=".raf,.dng,.arw,.cr2,.nef,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.hif,.jxl"
       />
       <span>Open photos</span>
     </label>
@@ -323,7 +323,7 @@ export function EditHarness() {
       ) : (
         <main className={styles.empty}>
           <h1 className={styles.title}>Edit view harness</h1>
-          <p className={styles.hint}>Drop RAF, DNG, ARW, CR2, NEF, JPEG, PNG or WebP files here, or</p>
+          <p className={styles.hint}>Drop RAF, DNG, ARW, CR2, NEF, JPEG, PNG, WebP, AVIF, HEIC or JPEG XL files here, or</p>
           {picker}
           {message && (
             <p className={styles.message} role="alert">

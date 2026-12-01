@@ -9,7 +9,7 @@ export interface FileLike {
   readonly size: number;
 }
 
-const PHOTO_EXTENSIONS = new Set(['raf', 'dng', 'arw', 'cr2', 'nef', 'jpg', 'jpeg', 'png', 'webp']);
+const PHOTO_EXTENSIONS = new Set(['raf', 'dng', 'arw', 'cr2', 'nef', 'jpg', 'jpeg', 'png', 'webp', 'avif', 'heic', 'heif', 'hif', 'jxl']);
 const RAW_EXTENSIONS = new Set(['raf', 'dng', 'arw', 'cr2', 'nef']);
 const JPEG_EXTENSIONS = new Set(['jpg', 'jpeg']);
 

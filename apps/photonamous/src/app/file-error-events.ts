@@ -9,6 +9,7 @@
 import { engineReason, formatFromName, type FileError, type FileFormat } from '@lopsy/tracking/file-error';
 import type { ImportItem } from '@lopsy/photos-core/import/types';
 import { MAX_ORIGINAL_BYTES } from '@lopsy/photos-core/import/importer';
+import { cannotDecodeSentence, noPreviewNote, type BrowserDecodedFormat } from '@lopsy/photos-core/import/browser-decode';
 import type { FullSizeOutcome } from '../engine/full-size';
 
 /** Files an import sheet leaves out because the app does not read their type: one event per format, with the count. */
@@ -22,7 +23,16 @@ export function skippedFileErrors(names: readonly string[]): FileError[] {
 }
 
 /** Formats the importer reads; a file of one of these it refuses was named as one and is not one. */
-const READABLE: ReadonlySet<FileFormat> = new Set(['raf', 'dng', 'arw', 'jpeg', 'png', 'webp']);
+const READABLE: ReadonlySet<FileFormat> = new Set(['raf', 'dng', 'arw', 'cr2', 'nef', 'jpeg', 'png', 'webp', 'avif', 'heic', 'jxl']);
+
+const BROWSER_DECODED: readonly BrowserDecodedFormat[] = ['avif', 'heic', 'jxl'];
+
+/** An imported photo with no preview because this browser cannot decode its format (its import note says so). */
+function noPreviewError(item: ImportItem): Omit<FileError, 'count'> | null {
+  if (item.state !== 'done' || item.error === null) return null;
+  const format = BROWSER_DECODED.find((f) => item.error === noPreviewNote(f));
+  return format ? { kind: 'decode-failed', reason: noPreviewNote(format), format } : null;
+}
 
 
 /**
@@ -46,12 +56,16 @@ function itemError(item: ImportItem): Omit<FileError, 'count'> | null {
   }
 }
 
-/** The files an import refused, one event per reason and format, with the count. Duplicates are not failures. */
+/**
+ * The files an import refused, and the photos it imported without a
+ * preview because this browser cannot decode them (a HEIC outside
+ * Safari): one event per reason and format, with the count. Duplicates
+ * are not failures.
+ */
 export function importFileErrors(items: readonly ImportItem[]): FileError[] {
   const groups = new Map<string, { error: Omit<FileError, 'count'>; count: number }>();
   for (const item of items) {
-    if (item.state !== 'unsupported') continue;
-    const error = itemError(item);
+    const error = item.state === 'unsupported' ? itemError(item) : noPreviewError(item);
     if (!error) continue;
     const key = `${error.kind}|${error.reason}|${error.format}`;
     const group = groups.get(key);
@@ -59,6 +73,11 @@ export function importFileErrors(items: readonly ImportItem[]): FileError[] {
     else groups.set(key, { error, count: 1 });
   }
   return [...groups.values()].map(({ error, count }) => ({ ...error, count }));
+}
+
+/** A photo the Edit view could not open because this browser does not decode its format (a HEIC outside Safari). */
+export function browserDecodeFileError(format: BrowserDecodedFormat): FileError {
+  return { kind: 'decode-failed', reason: cannotDecodeSentence(format), format };
 }
 
 /** Why a photo is shown below its own size for the device's sake, as an event. */

@@ -12,6 +12,7 @@ import {
   buildJxlCodestream,
   buildJxlContainer,
   buildTiff,
+  type HeifItemSpec,
   heifExifItem,
   heifProperty,
   isoBox,
@@ -54,7 +55,7 @@ function iphoneExif(orientation = 6, thumbnail?: Uint8Array): Uint8Array {
 
 /** An iPhone-like HEIC: a 'grid' primary of HEVC tiles, 4032 x 3024 turned by irot 3, with EXIF and an HEVC thumbnail. */
 function iphoneHeic(options: { thumbnail?: Uint8Array; exifThumb?: Uint8Array; jpegThumb?: Uint8Array } = {}): Uint8Array {
-  const items = [
+  const items: HeifItemSpec[] = [
     { id: 1, type: 'grid', data: new Uint8Array([0, 0, 1, 1, 0x0f, 0xc0, 0x0b, 0xd0]), inIdat: true, properties: [heifProperty.ispe(4032, 3024), heifProperty.nclx(12, 13, 6), heifProperty.irot(3)] },
     { id: 2, type: 'hvc1', data: new Uint8Array(40), properties: [heifProperty.hvcC(8), heifProperty.ispe(512, 512)] },
     { id: 3, type: 'Exif', data: heifExifItem(iphoneExif(6, options.exifThumb)), split: true },

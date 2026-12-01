@@ -198,6 +198,7 @@ import { ScreenViews } from './screen-views';
 import { UpgradeSlot } from './upgrade-slot';
 import { GpuWork, workSignalFor } from './gpu-work';
 import { FullSizeLoads, type FullSizeNote } from './full-size';
+import { decodeBitmap, decodeCanvasSettings, decodeColourOf, hdrDecodeNote } from './browser-decode';
 import { clipWindow, planTiles, tileFits, turnedWindow, unframeRect, type PixelRect, type Tile, type TilePlan, type WindowSize } from './tile-plan';
 import { lensKey, lensSettings, type LensCall } from './lens';
 import { layerStep } from './layer-step';
@@ -836,16 +837,26 @@ interface BakedRawMeta {
   readonly colorNote?: string;
 }
 
-/** The browser's decode, drawn at most `maxLongEdge` on its long edge (the browser resamples). */
-
-async function decodeToCanvas(source: Blob, maxLongEdge: number | undefined): Promise<{ canvas: HTMLCanvasElement; fullWidth: number; fullHeight: number }> {
-  const bitmap = await createImageBitmap(source);
+/**
+ * The browser's decode, drawn at most `maxLongEdge` on its long edge (the
+ * browser resamples), on a canvas made with `settings` (browser-decode.ts
+ * `decodeCanvasSettings`: the plain one, or a wide one for a photo with
+ * more than 8 bits or a wider gamut). `format` names the file for a
+ * decode that fails (`decodeBitmap`).
+ */
+async function decodeToCanvas(
+  source: Blob,
+  maxLongEdge: number | undefined,
+  format: ImageFormat | null,
+  settings: CanvasRenderingContext2DSettings | undefined,
+): Promise<{ canvas: HTMLCanvasElement; fullWidth: number; fullHeight: number }> {
+  const bitmap = await decodeBitmap(source, format);
   try {
     const size = limitSize({ width: bitmap.width, height: bitmap.height }, maxLongEdge);
     const canvas = document.createElement('canvas');
     canvas.width = size.width;
     canvas.height = size.height;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', settings);
     if (!ctx) throw new Error('The browser could not make a canvas to decode into');
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bitmap, 0, 0, size.width, size.height);
@@ -1218,6 +1229,8 @@ class PhotoEngine implements DevelopEngine {
   private readonly fullLoads: FullSizeLoads;
   /** The original, kept to load the full size on demand. */
   private loaded: { source: Blob; format: ImageFormat } | null = null;
+  /** The 2D canvas the loaded photo is drawn on from the browser's decode (browser-decode.ts); undefined for the plain one. */
+  private decodeSettings: CanvasRenderingContext2DSettings | undefined = undefined;
   /** The full image's oriented size, before framing. */
   private fullSize: Size | null = null;
   /** Whether exports larger than the held image are made in tiles (`DevelopEngineOptions.tiledExports`). */
@@ -1367,6 +1380,7 @@ class PhotoEngine implements DevelopEngine {
       report('reading', null);
       this.setRawDefaults(null);
       this.colorNote = null;
+      this.decodeSettings = undefined;
       this.pixelScale = 1;
       this.loaded = { source, format };
       this.fullSize = null;
@@ -1543,8 +1557,11 @@ class PhotoEngine implements DevelopEngine {
     }
     if (format === 'lopsy') throw new Error('Lopsy documents open in Lopsy, not in the Edit view');
     report('decoding', null);
+    const colour = await decodeColourOf(source, format);
+    this.decodeSettings = decodeCanvasSettings(colour);
+    this.colorNote = hdrDecodeNote(colour);
     // The full size is the largest the GPU can edit: the photo's own when it fits.
-    const decoded = await decodeToCanvas(source, mode === 'working' ? this.workingLongEdge() : this.fullLoads.limit);
+    const decoded = await decodeToCanvas(source, mode === 'working' ? this.workingLongEdge() : this.fullLoads.limit, format, this.decodeSettings);
     this.checkLive(signal);
     report('uploading', null);
     const { canvas, fullWidth, fullHeight } = decoded;
@@ -1568,7 +1585,7 @@ class PhotoEngine implements DevelopEngine {
 
   /** The browser's decode at `longEdge` at most, as the photo's image. */
   private async decodeImageAt(source: Blob, signal: AbortSignal, longEdge: number): Promise<Size> {
-    const { canvas, fullWidth } = await decodeToCanvas(source, longEdge);
+    const { canvas, fullWidth } = await decodeToCanvas(source, longEdge, this.loaded?.format ?? null, this.decodeSettings);
     this.checkLive(signal);
     this.resetLayer(canvas.width, canvas.height);
     uploadLayerPixelsFromCanvas(this.engine, this.layerId, canvas, canvas.width, canvas.height);
@@ -1578,7 +1595,7 @@ class PhotoEngine implements DevelopEngine {
 
   /** The image at `size` (its own, or smaller) into a hidden layer that then replaces the working one. */
   private async upgradeImage(source: Blob, signal: AbortSignal, size: Size): Promise<void> {
-    const decoded = await decodeToCanvas(source, Math.max(size.width, size.height));
+    const decoded = await decodeToCanvas(source, Math.max(size.width, size.height), this.loaded?.format ?? null, this.decodeSettings);
     this.checkLive(signal);
     const previous = this.sourceSize;
     if (!previous) return;
@@ -3596,7 +3613,8 @@ class PhotoEngine implements DevelopEngine {
       };
     }
     // The decode the held image was made from (decodeToCanvas), at its own size: each window is drawn from it at 1:1.
-    const bitmap = await createImageBitmap(loaded.source);
+    const bitmap = await decodeBitmap(loaded.source, loaded.format);
+    const settings = this.decodeSettings;
     if (bitmap.width !== own.width || bitmap.height !== own.height) {
       bitmap.close();
       throw new Error('The browser decoded the photo at another size');
@@ -3606,7 +3624,7 @@ class PhotoEngine implements DevelopEngine {
       fill: (layer, window, isVisible) => {
         canvas.width = window.width;
         canvas.height = window.height;
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', settings);
         if (!ctx) throw new Error('The browser could not make a canvas for a part of the photo');
         ctx.drawImage(bitmap, window.x, window.y, window.width, window.height, 0, 0, window.width, window.height);
         updateLayer(this.engine, layerDesc(layer, window.width, window.height, isVisible));
