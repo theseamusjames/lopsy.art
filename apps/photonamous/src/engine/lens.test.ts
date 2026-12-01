@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
 import { docToSource } from './areas';
 import { inverseRotation } from './crop';
-import { applyAffine, invertAffine, lensKey, lensSettings, readLensDescription, unframeAffine, type LensCall, type LensDescription, type LensSettings, type LensSettingsInput } from './lens';
+import { applyAffine, invertAffine, lensKey, lensSettings, readLensDescription, unframeAffine, usesLensData, type LensCall, type LensDescription, type LensSettings, type LensSettingsInput } from './lens';
 import { applyHomography, geometryFromSource, geometryToSource, tiltOf } from './perspective';
 import type { Framing } from './recipe-to-adjustments';
 
@@ -24,7 +24,13 @@ function lens(patch: Record<string, unknown> = {}): unknown {
 
 describe('readLensDescription', () => {
   it('reads every field', () => {
-    expect(readLensDescription(lens())).toEqual({ ...LENS, gainMap: null, curves: null });
+    expect(readLensDescription(lens())).toEqual({ ...LENS, gainMap: null, curves: null, opensInUse: true });
+  });
+
+  it('reads whether the corrections open in use, true unless the engine says false', () => {
+    expect(readLensDescription(lens({ opensInUse: false }))?.opensInUse).toBe(false);
+    expect(readLensDescription(lens({ opensInUse: true }))?.opensInUse).toBe(true);
+    for (const opensInUse of [null, 0, 'false', {}]) expect(readLensDescription(lens({ opensInUse }))?.opensInUse, JSON.stringify(opensInUse)).toBe(true);
   });
 
   it('reads a lens with only a warp, or only a fall-off', () => {
@@ -344,6 +350,16 @@ describe('lensSettings', () => {
       expect(lensSettings(input({ lens: { ...OFF, [slider]: -1 } }))?.settings[slider], slider).toBe(-1);
     }
     expect(lensSettings(input({ lens: { ...OFF, profile: true }, description: DESCRIPTION }))).not.toBeNull();
+  });
+
+  it('follows the file’s own default while the switch is unset', () => {
+    const unset = { ...OFF, profile: null };
+    const opensOff: LensDescription = { ...DESCRIPTION, opensInUse: false };
+    expect(lensSettings(input({ lens: unset, description: DESCRIPTION }))).toEqual(lensSettings(input({ lens: { ...OFF, profile: true }, description: DESCRIPTION })));
+    expect(lensSettings(input({ lens: unset, description: opensOff }))).toBeNull();
+    expect(lensSettings(input({ lens: { ...OFF, profile: true }, description: opensOff }))).toEqual(lensSettings(input({ lens: { ...OFF, profile: true }, description: DESCRIPTION })));
+    expect(lensSettings(input({ lens: OFF, description: DESCRIPTION }))).toBeNull();
+    expect([usesLensData(null, false), usesLensData(null, true), usesLensData(null, undefined), usesLensData(true, false), usesLensData(false, true)]).toEqual([false, true, true, true, false]);
   });
 
   it('uses the file’s warp and fall-off only with the switch on, each where the file corrects with it', () => {

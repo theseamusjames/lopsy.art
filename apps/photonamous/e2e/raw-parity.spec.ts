@@ -81,7 +81,9 @@ import { HOLD_WORKING_IMAGE, previewCount, settledPreview, waitForPreview, waitF
  * only where a lens-off record is stored for it (none is: the Leica Q2,
  * whose switch is offered, had its fingerprints re-recorded with its lens
  * data in use when a DNG's lens corrections came, so none from before is
- * stored to hold it to).
+ * stored to hold it to). A Sony ARW with lens tables offers the switch but
+ * opens with it off, so its records are still its render without lens
+ * corrections, as they were before ARWs had them.
  *
  * Needs LOPSY_RAF_SAMPLES (and the others for their files); each set is
  * skipped without its variable. LOPSY_RAW_PARITY_UPDATE=1 records the

@@ -114,18 +114,13 @@
 //!
 //! ## What is not applied
 //!
-//! Sony's lens data: up to three arrays in the raw IFD, each led by its
-//! count. Sony publishes no description of them; what they mean was
-//! derived internally from publicly available sources. 0x7037 is a
-//! distortion table, signed scale changes at evenly spaced radii; 0x7035
-//! is a colour fringe table, scale changes for the red plane, then the
-//! blue (established less firmly than the distortion table); what 0x7032
-//! holds is not established. None of them is
-//! applied, so where the camera's embedded JPEG has its distortion
-//! corrected this decode does not (the RX100 III sample's barrel
-//! distortion shows). Nor are the camera's tone curve and creative style,
-//! or highlight reconstruction (clipped channels stay clipped).
-//! [`linear::ArwPrepared::unhandled`] lists the lens data a file carries.
+//! The camera's tone curve and creative style, and highlight reconstruction
+//! in the baked decode (clipped channels stay clipped there). The lens
+//! tables (distortion, colour fringes and vignetting, 0x7031–0x7037 in the
+//! raw IFD) are read by [`lens`] into the lens pass's radial curves for the
+//! develop chain; the baked decode does not apply them.
+//! [`linear::ArwPrepared::unhandled`] lists lens data a file carries that
+//! could not be read.
 //!
 //! Written from the published descriptions of the formats and from what
 //! the real files show; no code of another raw decoder was read or used.
@@ -133,6 +128,7 @@
 pub mod colour;
 pub mod colour_table;
 pub mod exposure;
+pub mod lens;
 pub mod linear;
 pub mod lossless;
 pub mod lossy;
@@ -150,10 +146,6 @@ const TAG_SONY_WB_RGGB: u16 = 0x7313;
 const TAG_SONY_CROP_TOP_LEFT: u16 = 0x74C7;
 const TAG_SONY_CROP_SIZE: u16 = 0x74C8;
 const TAG_SONY_CROP_CORNERS: u16 = 0x74C3;
-const TAG_SONY_DISTORTION_TABLE: u16 = 0x7037;
-const TAG_SONY_FRINGE_TABLE: u16 = 0x7035;
-/// Lens data whose meaning is not established.
-const TAG_SONY_LENS_TABLE_7032: u16 = 0x7032;
 
 /// The white level of a lossy compressed raw whose raw IFD records none:
 /// the top of the 14-bit range its curve maps to (see `lossy`).
@@ -295,7 +287,9 @@ pub struct ArwInfo {
     /// `Make Model`.
     pub camera_model: String,
     pub sources: ArwSources,
-    /// The lens data the file records, which the decode does not apply.
+    /// The lens tables of the raw IFD (`lens`).
+    pub lens_tables: lens::LensTables,
+    /// What the file records that the decode does not apply.
     pub unhandled: Vec<String>,
     pub debug_log: Vec<String>,
 }
@@ -479,16 +473,8 @@ pub fn read_info(data: &[u8]) -> Result<ArwInfo, String> {
     };
     let calibration = calibration.filter(|_| colour == ArwColour::Measured);
     let camera_model = format!("{} {}", ascii(&ifd0, TagId::Make as u16), ascii(&ifd0, TagId::Model as u16)).trim().to_string();
-    let has = |tag: u16| raw_ifd.iter().any(|e| e.tag == tag);
-    let unhandled: Vec<String> = [
-        (TAG_SONY_DISTORTION_TABLE, "lens distortion data (tag 0x7037)"),
-        (TAG_SONY_FRINGE_TABLE, "colour fringe data (tag 0x7035)"),
-        (TAG_SONY_LENS_TABLE_7032, "lens data whose meaning is not established (tag 0x7032)"),
-    ]
-    .iter()
-    .filter(|(tag, _)| has(*tag))
-    .map(|(_, what)| what.to_string())
-    .collect();
+    let lens_tables = lens::LensTables::from_ifd(&raw_ifd);
+    let unhandled = Vec::new();
     debug_log.push(format!(
         "[ARW] {camera_model}: {encoding:?} {bits}-bit {width}×{height}, crop {crop:?}, black {black:?}, white {white}, as-shot gain {as_shot_gain:?}, colour {colour:?} {cam_to_rgb:?}, orientation {orientation}, from {sources:?}"
     ));
@@ -510,6 +496,7 @@ pub fn read_info(data: &[u8]) -> Result<ArwInfo, String> {
         calibration,
         camera_model,
         sources,
+        lens_tables,
         unhandled,
         debug_log,
     })
@@ -627,7 +614,7 @@ pub fn read_arw(data: &[u8]) -> Result<ArwImage, String> {
 /// highlight roll-off, the neutral base curve and the sRGB transfer, with
 /// no auto-levels.
 pub fn bake_matched(prep: linear::ArwPrepared, preview: &exposure::Preview) -> Result<ArwImage, String> {
-    let linear::ArwPrepared { params, mut plane, unhandled, mut debug_log } = prep;
+    let linear::ArwPrepared { params, mut plane, unhandled, mut debug_log, .. } = prep;
     for v in plane.iter_mut() {
         *v = v.max(0.0);
     }
@@ -673,7 +660,7 @@ pub fn bake_matched(prep: linear::ArwPrepared, preview: &exposure::Preview) -> R
 /// added before the colour steps (0 as shipped; other values are for
 /// experiments).
 pub fn bake_prepared(prep: linear::ArwPrepared, exposure_ev: f32) -> Result<ArwImage, String> {
-    let linear::ArwPrepared { params, mut plane, unhandled, mut debug_log } = prep;
+    let linear::ArwPrepared { params, mut plane, unhandled, mut debug_log, .. } = prep;
     // The baked decode starts from black, as `read_dng`'s normalization
     // does; the plane already carries the as-shot white balance.
     for v in plane.iter_mut() {

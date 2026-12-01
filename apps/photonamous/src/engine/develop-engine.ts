@@ -445,6 +445,8 @@ export interface PhotoInfo {
   readonly takesAddedProfiles: boolean;
   /** The profiles the user added that are for this photo's camera (`camera-profiles.ts`), by name. */
   readonly addedProfiles: readonly DevelopProfile[];
+  /** Whether that data is in use while the recipe's `lens.profile` is unset (`LensDescription.opensInUse`); true without any. */
+  readonly lensOpensInUse: boolean;
 }
 
 export type ToneValues = Recipe['tone'];
@@ -2806,6 +2808,7 @@ class PhotoEngine implements DevelopEngine {
       cameraModel: isRaw ? (this.raw?.description.cameraModel ?? null) : null,
       takesAddedProfiles: isRaw && this.path === 'linear' && this.raw?.description.asShotGain != null,
       addedProfiles: this.addedProfilesForPhoto(),
+      lensOpensInUse: isRaw ? (this.raw?.description.lens?.opensInUse ?? true) : true,
     };
   }
 

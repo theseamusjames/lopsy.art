@@ -1221,3 +1221,20 @@ functions, built with `cargo build --release --target
 wasm32-unknown-unknown` (the target is installed), instantiated in Node
 with no imports and timed with `performance.now()`. On this machine the
 Bayer demosaic ran at 211 ns a pixel there and Markesteijn at 315.
+
+## A Sony ARW's vignetting is already in its sensor data when the camera corrected it
+
+An ARW's raw IFD carries the lens's distortion, colour fringe and
+vignetting tables (0x7037, 0x7035, 0x7032) and a switch for each (0x7036,
+0x7034, 0x7031). The sensor data keeps the lens's distortion and fringes
+whatever their switch says, but not its vignetting: with the camera's
+vignetting correction on (switch 257, or 272), the uncorrected render's
+fall-off matched the camera's JPEG within 0.08 EV on three bodies, and
+applying the table again overcorrected by 0.6 to 0.9 EV at radius 0.85.
+So `arw::lens` applies the vignetting table only where the switch says
+off (256). Measure such a convention with `engine/core/tests/arw_lens.rs`
+(the RAF lens check, shared in `tests/support/lens_check.rs`);
+`LOPSY_ARW_LENS_MODEL` tries other units and knot radii without a code
+change. Public ARWs with these tables (an A5000, an A7 III, an A7 IV) are
+in the `drewnoakes/metadata-extractor-images` repository on GitHub
+(`arw/`), fetched from raw.githubusercontent.com.

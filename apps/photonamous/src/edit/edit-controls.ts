@@ -631,12 +631,13 @@ export function lensProfileChanges(isOn: boolean): { readonly changes: Record<st
 
 /**
  * The Lens section without its effect, for its eye: the sliders at 0 and
- * the file's own corrections off. Reset leaves those on, since they are
- * the default; the eye shows the photo as the lens drew it.
+ * the file's own corrections off. Reset puts the switch back to the
+ * file's own default; the eye shows the photo as the lens drew it.
  */
 function lensHideChanges(recipe: Recipe, facts: PhotoFacts | null): Record<string, Json> {
   const changes = resetChangesFor(recipe, GROUPS.find((g) => g.id === 'lens')?.controls ?? [], facts);
-  if (recipe.lens.profile) changes['lens.profile'] = false;
+  // Unset may be on (the file's default): the eye turns it off either way.
+  if (recipe.lens.profile !== false) changes['lens.profile'] = false;
   return changes;
 }
 
