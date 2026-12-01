@@ -432,8 +432,13 @@ export interface DevelopEngine {
   readHdrHistogram(): Promise<Uint32Array | null>;
   /** Where SDR white sits on `readHdrHistogram`'s axis, in bins (about 139.7 at a peak of 4). */
   hdrWhiteBin(): number;
-  /** The rendered colour at a document pixel, 0..255, with the screen-only views off; null outside the image or when the engine cannot read it. */
-  sampleAt(x: number, y: number): Promise<readonly [number, number, number] | null>;
+  /**
+   * The rendered colour at a document pixel, 0..255, with the screen-only
+   * views off; null outside the image or when the engine cannot read it.
+   * `patch` (odd, default 1) reads the mean of a square that many pixels
+   * across round it, as the on-photo adjustments do.
+   */
+  sampleAt(x: number, y: number, patch?: number): Promise<readonly [number, number, number] | null>;
   /** Auto tone for `recipe`: renders it, reads its histogram and returns the tone values the engine suggests. */
   autoTone(recipe: Recipe): Promise<ToneValues>;
   /**
@@ -2562,7 +2567,8 @@ class PhotoEngine implements DevelopEngine {
     };
   }
 
-  async sampleAt(x: number, y: number): Promise<readonly [number, number, number] | null> {
+  async sampleAt(x: number, y: number, patch = 1): Promise<readonly [number, number, number] | null> {
+    const across = Math.max(1, Math.min(15, Math.round(patch)));
     const size = this.imageSize();
     if (!size || this.isDisposed || x < 0 || y < 0 || x >= size.width || y >= size.height) return null;
     // In detail, the pixel of the photo at its own size under the same point, read from the tile.
@@ -2571,7 +2577,7 @@ class PhotoEngine implements DevelopEngine {
       const at = inTile;
       return this.withStatisticsViewsOff(async () => {
         this.renderFrameNow();
-        const rgba: unknown = await sampleColor(this.engine, at.x, at.y, 1);
+        const rgba: unknown = await sampleColor(this.engine, at.x, at.y, across);
         if (!(rgba instanceof Uint8Array) || rgba.length < 3) return null;
         return [rgba[0] ?? 0, rgba[1] ?? 0, rgba[2] ?? 0] as const;
       });
@@ -2580,7 +2586,7 @@ class PhotoEngine implements DevelopEngine {
     // clipping colours, the sharpening mask or a mask's red.
     return this.withStatisticsViewsOff(async () => {
       this.renderFrameNow();
-      const rgba: unknown = await sampleColor(this.engine, Math.floor(x), Math.floor(y), 1);
+      const rgba: unknown = await sampleColor(this.engine, Math.floor(x), Math.floor(y), across);
       if (!(rgba instanceof Uint8Array) || rgba.length < 3) return null;
       return [rgba[0] ?? 0, rgba[1] ?? 0, rgba[2] ?? 0] as const;
     });

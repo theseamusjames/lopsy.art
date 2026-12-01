@@ -1,5 +1,6 @@
+import type { ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { Recipe } from '@lopsy/photos-core/library/recipe';
+import type { CurveChannel, Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import { CurvesControls } from '../CurvesControls/CurvesControls';
 import { curvesResetChanges } from '../edit-controls';
@@ -17,10 +18,15 @@ export interface CurvesGroupProps {
   /** Live, while a point moves. */
   readonly onDraft: (changes: Record<string, Json>) => void;
   readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  /** An on-photo tool's button, in the heading before Reset. */
+  readonly tool?: ReactNode;
+  /** The channel shown, when the owner keeps it (CurvesControls). */
+  readonly channel?: CurveChannel;
+  readonly onChannelChange?: (channel: CurveChannel) => void;
 }
 
 /** The Curves section of the Edit panel: its heading, Reset and eye, over `CurvesControls`. */
-export function CurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraft, onCommit }: CurvesGroupProps) {
+export function CurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraft, onCommit, tool, channel, onChannelChange }: CurvesGroupProps) {
   const resetChanges = curvesResetChanges(recipe);
   const isDefault = Object.keys(resetChanges).length === 0;
   return (
@@ -31,6 +37,8 @@ export function CurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraf
       isChanged={!isDefault}
       hide={hide}
       actions={
+        <>
+        {tool}
         <button
           type="button"
           className={styles.reset}
@@ -41,6 +49,7 @@ export function CurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraf
         >
           <RotateCcw size={14} aria-hidden />
         </button>
+        </>
       }
     >
       <CurvesControls
@@ -50,6 +59,8 @@ export function CurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraf
         isDisabled={isDisabled}
         onDraft={onDraft}
         onCommit={onCommit}
+        channel={channel}
+        onChannelChange={onChannelChange}
       />
     </EditSection>
   );

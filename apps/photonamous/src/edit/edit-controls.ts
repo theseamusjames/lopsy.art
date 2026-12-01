@@ -328,7 +328,8 @@ export interface TabDef {
   readonly field?: ColorFieldDef;
 }
 
-const HUE_BAND_LABELS: Readonly<Record<HueBand, string>> = {
+/** Each hue band's name, as its slider has it. */
+export const HUE_BAND_LABELS: Readonly<Record<HueBand, string>> = {
   red: 'Red',
   orange: 'Orange',
   yellow: 'Yellow',
