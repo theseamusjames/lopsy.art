@@ -762,8 +762,8 @@ the newer version made.
   Rotate, Flip, undo or other change of the framing while it is open
   clears the lines and says so. The grid does not show while it is on
   or for what it applies.
-- **White balance**: under its heading, a **Mode** menu (As shot; Auto,
-  on RAW files; the RAW file's presets — on a RAF, the camera's own,
+- **White balance**: under its heading, a **Mode** menu (As shot; Auto;
+  the RAW file's presets — on a RAF, the camera's own,
   read from the file: Daylight, Shade, Tungsten and three fluorescents
   (daylight, day white, cool white), none on a RAF whose header does not
   hold them (one whose values are those of another is listed once); on a DNG or a Sony ARW with
@@ -785,9 +785,24 @@ the newer version made.
   is relative. On
   every RAW file the group waits,
   "Reading the camera's white balance…", until the photo is read. On
-  other photos the sliders are relative. Each choice, pick or slider
-  release is one history step ("White balance: Daylight", "White
-  balance: picked", "Temperature 6500 K" on RAW).
+  other photos (JPEG, PNG, WebP, a Lopsy document's render) the sliders
+  are relative. **Auto** is the camera file's own measurement on a RAW
+  file; on any other photo the engine measures the photo before edits,
+  a moment after it is ready (Auto joins the menu then): the colour of
+  what can be neutral in it (pixels that are neither clipped nor very
+  dark and that some light could have made grey, narrowed round by
+  round to the near-neutral ones), turned into the Temperature and Tint
+  that make it grey, which the sliders then show. It is conservative: an
+  answer that rests on little of the photo is applied in proportion, a
+  strong correction is softened past 60 so a candlelit room or a sunset
+  keeps some of its colour, and a photo that is already balanced is left
+  as shot. Because it measures the photo before edits, choosing Auto
+  again gives the same values. Not on the 8-bit fallback (a GPU without
+  float targets), whose menu has no Auto on these photos. Auto is stored
+  as its slider values (the menu shows Auto while the sliders hold them,
+  Custom once one moves). Each choice, pick or slider
+  release is one history step ("White balance: Auto", "White balance:
+  Daylight", "White balance: picked", "Temperature 6500 K" on RAW).
 - **Tone**: Exposure, Contrast, Highlights, Shadows, Whites, Blacks, with
   **Auto**, which the engine sets conservatively, as one history step;
   pressing it again changes little. The tone sliders work on the photo's

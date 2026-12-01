@@ -23,6 +23,7 @@ import {
   readHdrOutputF32 as rawReadHdrOutputF32,
   readHdrOutputF32Sized as rawReadHdrOutputF32Sized,
   readRenderedF32 as rawReadRenderedF32,
+  readSceneNeutral as rawReadSceneNeutral,
   readSceneStatistics as rawReadSceneStatistics,
   rendererName as rawRendererName,
   resumeTask,
@@ -77,6 +78,13 @@ export const sampleMaskReference = readbacks.asyncReadback(rawSampleMaskReferenc
  * not wait its turn.
  */
 export const readSceneStatistics = readbacks.asyncReadback(rawReadSceneStatistics, 'any-time');
+/**
+ * Auto white balance's measurement of a photo that is not RAW (5 floats:
+ * the shares measured, then the neutral's linear Rec. 2020 colour). It
+ * renders a live frame and changes nothing in the document, so it need not
+ * wait its turn.
+ */
+export const readSceneNeutral = readbacks.asyncReadback(rawReadSceneNeutral, 'any-time');
 export const exportPng16 = readbacks.asyncReadback(rawExportPng16);
 /** The document as RGBA8 sRGB at its own size: the gain map's SDR picture. */
 export const compositeForExport = readbacks.asyncReadback(rawCompositeForExport);

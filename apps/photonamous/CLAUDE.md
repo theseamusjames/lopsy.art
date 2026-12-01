@@ -96,8 +96,11 @@ has two paths, chosen once per engine with the working space
 (`developPathFor`). With it ('linear'): `setDevelopTone`,
 `setDevelopLook` and `setDevelopCurves` (4096-entry float tables sampled
 from the app's curve splines, `buildCurveTable`), per mask
-`setDevelopAreaLook` and `setDevelopAreaCurves`, and Auto tone from
-`readSceneStatistics` + `autoToneScene`. Without it ('legacy', the 8-bit
+`setDevelopAreaLook` and `setDevelopAreaCurves`, Auto tone from
+`readSceneStatistics` + `autoToneScene`, and a photo that is not RAW's
+Auto white balance from `readSceneNeutral` (the photo before edits) +
+`scene-white-balance.ts`; the fallback has no Auto white balance for
+those. Without it ('legacy', the 8-bit
 fallback): Lopsy's image adjustments (`recipe-to-adjustments.ts`), the
 256-entry curves LUT, `setImageColorMixer`, `setImageColorGrading`, the
 `setImageArea…` look setters and the histogram's `autoTone`; with the

@@ -258,6 +258,17 @@ test('every view, as a user reaches it', async ({ page }) => {
   });
 
   const edit = page.getByTestId('edit-view');
+  await step(page, 'edit view, white balance set to Auto on a JPEG', async () => {
+    const section = edit.getByRole('button', { name: 'White balance', exact: true });
+    if ((await section.getAttribute('aria-expanded')) === 'false') await section.click();
+    const mode = edit.getByLabel('White balance mode');
+    await expect(mode.locator('option[value="auto"]')).toBeAttached({ timeout: 30_000 });
+    await mode.selectOption('auto');
+    await expect(mode).toHaveValue('auto');
+  });
+  // Back as it was for the states after this one.
+  await edit.getByLabel('White balance mode').selectOption('asShot', { timeout: 5_000 }).catch(() => undefined);
+
   await step(page, 'edit view, every group open', async () => {
     for (const toggle of await edit.locator('button[aria-expanded="false"]').all()) {
       if (await toggle.isVisible()) await toggle.click();

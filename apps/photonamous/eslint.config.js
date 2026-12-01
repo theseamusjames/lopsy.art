@@ -21,6 +21,7 @@ const TWO_TYPED = [
   'readHdrOutputF32',
   'readHdrOutputF32Sized',
   'readRenderedF32',
+  'readSceneNeutral',
   'readSceneStatistics',
   'rendererName',
   'resumeTask',

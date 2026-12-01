@@ -142,6 +142,7 @@ import {
   readHdrOutputF32,
   readHdrOutputF32Sized,
   readRenderedF32,
+  readSceneNeutral,
   readSceneStatistics,
   rendererName,
   sampleColor,
@@ -149,6 +150,7 @@ import {
   sampleNeutralWhiteBalance,
 } from './wasm';
 import { fallBackToWebgl, markWgpuFailed, type Renderer } from './renderer-choice';
+import { sceneAutoWhiteBalance } from './scene-white-balance';
 import { currentStatus, noteEngineStarted, noteScreenHdr, onStatusChange } from './engine-status';
 import type { DisplayInfo } from '@lopsy/engine-wasm/display';
 import { withJpegIccProfile, withPngColorTag } from '@lopsy/image-metadata';
@@ -393,7 +395,7 @@ export interface ExportOptions {
 export interface PhotoInfo {
   /** Developed by the engine's RAW stage: white balance in camera space, profiles. */
   readonly isRaw: boolean;
-  /** Auto white balance's answer, as slider values; null when there is none (not RAW). */
+  /** A RAW photo's Auto white balance, as slider values; null otherwise (another photo's is `DevelopEngine.autoWhiteBalance`). */
   readonly autoWhiteBalance: { readonly temperature: number; readonly tint: number } | null;
   /** The Profile menu. */
   readonly profiles: readonly DevelopProfile[];
@@ -441,6 +443,14 @@ export interface DevelopEngine {
   sampleAt(x: number, y: number, patch?: number): Promise<readonly [number, number, number] | null>;
   /** Auto tone for `recipe`: renders it, reads its histogram and returns the tone values the engine suggests. */
   autoTone(recipe: Recipe): Promise<ToneValues>;
+  /**
+   * Auto white balance as slider values: a RAW photo's from its decode
+   * (`photoInfo().autoWhiteBalance`), any other's measured by the engine on
+   * the photo before edits (`scene-white-balance.ts`) once per photo; null
+   * on the 8-bit fallback, before a photo has loaded, or when the engine
+   * cannot measure it.
+   */
+  autoWhiteBalance(): Promise<{ temperature: number; tint: number } | null>;
   /**
    * Decodes `source` into the engine, replacing any image already loaded. Resolves with its oriented size.
    * `facts` are the photo's, from its asset record (photos-core `photoFacts`): what an unset sharpening or
@@ -1133,6 +1143,8 @@ class PhotoEngine implements DevelopEngine {
   /** The displayed (cropped) size. */
   private displaySize: Size | null = null;
   private autoWb: { temperature: number; tint: number } | null = null;
+  /** A photo that is not RAW: Auto white balance's answer for the photo loaded (`loaded`), kept for it. */
+  private sceneAutoWb: { readonly loaded: object; readonly values: Promise<{ temperature: number; tint: number } | null> } | null = null;
   private engineProfiles: DevelopProfile[] = [];
   private colorNote: string | null = null;
   /** Oriented size, before framing. */
@@ -2680,6 +2692,27 @@ class PhotoEngine implements DevelopEngine {
     const stats: unknown = await readSceneStatistics(this.engine);
     if (!(stats instanceof Float32Array) || stats.length !== 8) return null;
     return autoToneScene(stats, JSON.stringify(recipe.tone));
+  }
+
+  async autoWhiteBalance(): Promise<{ temperature: number; tint: number } | null> {
+    if (!this.sourceSize || this.isDisposed || !this.loaded) return null;
+    if (this.rawDefaults !== null) return this.autoWb;
+    if (this.path !== 'linear') return null;
+    const loaded = this.loaded;
+    if (this.sceneAutoWb?.loaded !== loaded) {
+      // Measured before every edit, so one read serves the photo for as long as it is open (its full size included).
+      const values = this.withHeldDocument(async () => sceneAutoWhiteBalance(await readSceneNeutral(this.engine)));
+      this.sceneAutoWb = { loaded, values };
+      values.then(
+        (answer) => {
+          if (answer === null && this.sceneAutoWb?.values === values) this.sceneAutoWb = null;
+        },
+        () => {
+          if (this.sceneAutoWb?.values === values) this.sceneAutoWb = null;
+        },
+      );
+    }
+    return this.sceneAutoWb.values;
   }
 
   /** The 8-bit fallback's Auto tone, from the displayed histogram. */
