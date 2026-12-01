@@ -4,7 +4,7 @@
  * (`recipe.tone.exposure`), so edits to different sliders made on two
  * devices both survive a merge (spec 6.6).
  *
- * Curves are one JSON-array leaf per channel, and a crop, a mask
+ * Curves are one JSON-array leaf per channel (and per colour curve), and a crop, a mask
  * component's geometry or range and a brush stroke one object leaf each, so
  * each merges as a whole; every other control is one leaf. Areas are keyed
  * by ID (`areas.<id>.…`) with a `deleted` tombstone. An area's mask is a
@@ -55,6 +55,19 @@ export interface CurvePoint {
 
 export type CurveChannel = 'luminance' | 'red' | 'green' | 'blue';
 export const CURVE_CHANNELS: readonly CurveChannel[] = ['luminance', 'red', 'green', 'blue'];
+
+/**
+ * The colour curves, keyed on hue or lightness in OkLCh: what each
+ * changes, by what. A hue-keyed curve is periodic (x 0..1 is hue 0..360°,
+ * wrapping); every one is neutral as a flat line at y 0.5.
+ */
+export type ColorCurve = 'hueByHue' | 'saturationByHue' | 'lightnessByHue' | 'saturationByLightness';
+export const COLOR_CURVES: readonly ColorCurve[] = ['hueByHue', 'saturationByHue', 'lightnessByHue', 'saturationByLightness'];
+
+/** Whether a colour curve is keyed on hue, and so wraps round at 360°. */
+export function isHueKeyed(curve: ColorCurve): boolean {
+  return curve !== 'saturationByLightness';
+}
 
 export type HueBand = 'red' | 'orange' | 'yellow' | 'green' | 'aqua' | 'blue' | 'purple' | 'magenta';
 export const HUE_BANDS: readonly HueBand[] = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'];
@@ -372,6 +385,13 @@ export interface Recipe {
   readonly lens: { readonly profile: boolean; readonly distortion: number; readonly vignetting: number; readonly fringes: number };
   /** One curve per channel; the identity is [{0,0},{1,1}]. */
   readonly curves: Readonly<Record<CurveChannel, readonly CurvePoint[]>>;
+  /**
+   * The colour curves (`ColorCurve`), each its points, y 0.5 changing
+   * nothing: a hue-keyed one's x in 0..1 (hue/360, no end points, read
+   * periodically), saturation by lightness's from 0 to 1 with its ends.
+   * Neutral is [] (`NEUTRAL_COLOR_CURVE`).
+   */
+  readonly colorCurves: Readonly<Record<ColorCurve, readonly CurvePoint[]>>;
   readonly colorByHue: Readonly<Record<HueBand, HueAdjustment>>;
   /**
    * Black and white with a mix: how each hue band's colours become greys
@@ -559,6 +579,9 @@ export const IDENTITY_CURVE: readonly CurvePoint[] = [
   { x: 1, y: 1 },
 ];
 
+/** A colour curve that changes nothing: no points, a flat line at the middle. */
+export const NEUTRAL_COLOR_CURVE: readonly CurvePoint[] = Object.freeze([]);
+
 const NEUTRAL_HUE: HueAdjustment = { hue: 0, saturation: 0, luminance: 0 };
 /** A black and white mix that leaves the profile's grey as it is. */
 const NEUTRAL_BW_MIX: Readonly<Record<HueBand, number>> = { red: 0, orange: 0, yellow: 0, green: 0, aqua: 0, blue: 0, purple: 0, magenta: 0 };
@@ -598,7 +621,7 @@ export function isAreaEffectPath(path: string): boolean {
   return AREA_EFFECT_GROUPS.some((prefix) => path.startsWith(prefix));
 }
 
-const AREA_EFFECT_GROUPS = ['curves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'finish.'] as const;
+const AREA_EFFECT_GROUPS = ['curves.', 'colorCurves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'finish.'] as const;
 
 let areaEffectPathList: readonly string[] | null = null;
 
@@ -645,6 +668,12 @@ export const DEFAULT_RECIPE: Recipe = {
   // The file's own corrections are used when it carries them.
   lens: { profile: true, distortion: 0, vignetting: 0, fringes: 0 },
   curves: { luminance: IDENTITY_CURVE, red: IDENTITY_CURVE, green: IDENTITY_CURVE, blue: IDENTITY_CURVE },
+  colorCurves: {
+    hueByHue: NEUTRAL_COLOR_CURVE,
+    saturationByHue: NEUTRAL_COLOR_CURVE,
+    lightnessByHue: NEUTRAL_COLOR_CURVE,
+    saturationByLightness: NEUTRAL_COLOR_CURVE,
+  },
   colorByHue: {
     red: NEUTRAL_HUE,
     orange: NEUTRAL_HUE,
@@ -715,6 +744,7 @@ export function recipeToPaths(recipe: Recipe): Readonly<Record<string, RecipeLea
   out['lens.vignetting'] = recipe.lens.vignetting;
   out['lens.fringes'] = recipe.lens.fringes;
   for (const channel of CURVE_CHANNELS) out[`curves.${channel}`] = recipe.curves[channel];
+  for (const curve of COLOR_CURVES) out[`colorCurves.${curve}`] = recipe.colorCurves[curve];
   for (const band of HUE_BANDS) {
     const h = recipe.colorByHue[band];
     out[`colorByHue.${band}.hue`] = h.hue;
@@ -1308,6 +1338,7 @@ function effectsFrom(prefix: string, paths: Readonly<Record<string, unknown>>): 
 function readsAsDefault(path: string, value: unknown): boolean {
   if (value === undefined) return true;
   if (path.startsWith('curves.')) return curveFrom(value) === IDENTITY_CURVE;
+  if (path.startsWith('colorCurves.')) return colorCurveFrom(path.slice('colorCurves.'.length) as ColorCurve, value) === NEUTRAL_COLOR_CURVE;
   if (PHOTO_DEFAULT_PATHS.has(path)) return clamp(path, value, 0) === 0;
   const fallback = DEFAULT_PATHS[path];
   return typeof fallback === 'number' && Object.is(clamp(path, value, fallback), fallback);
@@ -1612,6 +1643,33 @@ function isIdentityCurve(points: readonly CurvePoint[]): boolean {
 }
 
 /**
+ * A colour curve of up to 16 points, x strictly increasing and y in 0..1:
+ * a hue-keyed one's x in 0..1 (1 is 0 again, so below it), saturation by
+ * lightness's from 0 to 1 with at least its two ends. Anything else, and
+ * a curve whose points all sit at y 0.5, is `NEUTRAL_COLOR_CURVE`. Points
+ * are copied.
+ */
+function colorCurveFrom(curve: ColorCurve, value: unknown): readonly CurvePoint[] {
+  if (!Array.isArray(value) || value.length > MAX_CURVE_POINTS) return NEUTRAL_COLOR_CURVE;
+  const points: CurvePoint[] = [];
+  for (const p of value as unknown[]) {
+    if (typeof p !== 'object' || p === null) return NEUTRAL_COLOR_CURVE;
+    const { x, y } = p as Record<string, unknown>;
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return NEUTRAL_COLOR_CURVE;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return NEUTRAL_COLOR_CURVE;
+    const prev = points[points.length - 1];
+    if (prev && x <= prev.x) return NEUTRAL_COLOR_CURVE;
+    points.push({ x, y });
+  }
+  if (isHueKeyed(curve)) {
+    if (points.some((p) => p.x >= 1)) return NEUTRAL_COLOR_CURVE;
+  } else if (points.length > 0 && (points.length < 2 || points[0]?.x !== 0 || points[points.length - 1]?.x !== 1)) {
+    return NEUTRAL_COLOR_CURVE;
+  }
+  return points.every((p) => p.y === 0.5) ? NEUTRAL_COLOR_CURVE : points;
+}
+
+/**
  * Builds a recipe from dotted paths, falling back to defaults for missing
  * or invalid values and clamping numbers to their ranges. Unknown paths are
  * ignored, so a recipe written by a newer app still opens. The leaves whose
@@ -1729,6 +1787,12 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
       green: curveFrom(paths['curves.green']),
       blue: curveFrom(paths['curves.blue']),
     },
+    colorCurves: {
+      hueByHue: colorCurveFrom('hueByHue', paths['colorCurves.hueByHue']),
+      saturationByHue: colorCurveFrom('saturationByHue', paths['colorCurves.saturationByHue']),
+      lightnessByHue: colorCurveFrom('lightnessByHue', paths['colorCurves.lightnessByHue']),
+      saturationByLightness: colorCurveFrom('saturationByLightness', paths['colorCurves.saturationByLightness']),
+    },
     colorByHue: Object.fromEntries(
       HUE_BANDS.map((band) => [
         band,
@@ -1752,7 +1816,7 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
   };
 }
 
-const LATER_GROUPS = ['curves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'lens.', 'bwMix.'];
+const LATER_GROUPS = ['curves.', 'colorCurves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'lens.', 'bwMix.'];
 const LATER_PATHS: ReadonlySet<string> = new Set([
   'framing.angle',
   'framing.flipV',
@@ -1771,6 +1835,23 @@ function isLaterPath(path: string): boolean {
   return LATER_PATHS.has(path) || LATER_GROUPS.some((g) => path.startsWith(g));
 }
 
+/**
+ * An area's own effects added after areas had effects: every area writes
+ * all its effect leaves, so these count in the hash only when set, as
+ * `LATER_GROUPS` do for the photo.
+ */
+const LATER_AREA_EFFECT_GROUPS = ['colorCurves.'];
+
+/** Whether `path` is a later control (the photo's, or one of an area's own effects) at its default. */
+function isUnsetLaterPath(path: string, value: RecipeLeaf | undefined): boolean {
+  if (isLaterPath(path)) return JSON.stringify(value) === JSON.stringify(DEFAULT_PATHS[path]);
+  if (!path.startsWith('areas.')) return false;
+  const field = AREA_PATH.exec(path)?.[2];
+  if (!field?.startsWith(AREA_FX)) return false;
+  const effect = field.slice(AREA_FX.length);
+  return LATER_AREA_EFFECT_GROUPS.some((g) => effect.startsWith(g)) && JSON.stringify(value) === JSON.stringify(DEFAULT_PATHS[effect]);
+}
+
 /** Whether the recipe changes nothing (shows the badge-free tile). */
 export function isDefaultRecipe(recipe: Recipe): boolean {
   return recipeHash(recipe) === recipeHash(DEFAULT_RECIPE);
@@ -1784,7 +1865,7 @@ export function recipeHash(recipe: Recipe): string {
   const paths = recipeToPaths(recipe);
   const text = Object.keys(paths)
     // Controls added after the first release count only when set, so older recipes keep their hash.
-    .filter((k) => !(isLaterPath(k) && JSON.stringify(paths[k]) === JSON.stringify(DEFAULT_PATHS[k])))
+    .filter((k) => !isUnsetLaterPath(k, paths[k]))
     .sort()
     .map((k) => `${k}=${JSON.stringify(paths[k])}`)
     .join('\n');
@@ -1827,7 +1908,7 @@ export const RECIPE_GROUPS: readonly RecipeGroup[] = [
   { id: 'profile', label: 'Profile', prefixes: ['profile.'] },
   { id: 'whiteBalance', label: 'White balance', prefixes: ['whiteBalance.'] },
   { id: 'tone', label: 'Tone', prefixes: ['tone.'] },
-  { id: 'curves', label: 'Curves', prefixes: ['curves.'] },
+  { id: 'curves', label: 'Curves', prefixes: ['curves.', 'colorCurves.'] },
   { id: 'color', label: 'Color', prefixes: ['color.', 'colorByHue.', 'bwMix.'] },
   { id: 'colorGrading', label: 'Color grading', prefixes: ['colorGrading.'] },
   { id: 'localContrast', label: 'Local contrast', prefixes: ['localContrast.'] },
