@@ -226,7 +226,7 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   screen's space.
 - Every stage has a CPU reference in `lopsy-core` (`raf::develop`,
   `detail`, `denoise`, `linear_detail`, `color_mixer`, `areas`, `mask`, `spots`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
-  `output`). Change a shader and its
+  `output`, `print_preview`). Change a shader and its
   reference together; the tests compare them.
 - **Camera colour.** The RAW step takes a white-balance gain (`wbRatio`)
   and a camera matrix (`camToRgb`, to linear sRGB, carried on to Rec.

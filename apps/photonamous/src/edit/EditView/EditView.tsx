@@ -1905,7 +1905,15 @@ export function EditView({
         </h1>
         {/* The tools, in groups with a line between them: clipping warnings, framing, undo and redo, then copy and paste edits. */}
         <ClippingButtons bins={histogram?.bins ?? null} isDisabled={!canEdit} isHdr={(histogram?.hdrWhiteBin ?? null) !== null} />
-        {printProfiles && <PrintPreview shelf={printProfiles} describe={describePrintProfileBytes} isDisabled={!canEdit || !(engine?.canExportHdr() ?? false)} />}
+        {printProfiles && (
+          <PrintPreview
+            shelf={printProfiles}
+            describe={describePrintProfileBytes}
+            isDisabled={!canEdit}
+            // The 8-bit fallback has no working space for the preview to run in.
+            {...(canEdit && engine && !engine.canExportHdr() ? { unavailable: 'Preview a print needs graphics that draw in floating point, which this browser does not offer.' } : {})}
+          />
+        )}
         <span className={styles.toolDivider} aria-hidden data-testid="tool-divider" />
         <div className={styles.toolGroup}>
           <button
