@@ -13,6 +13,7 @@
 import type { FileId, StorageAdapter } from '../storage/types';
 import type { ExportSettings } from '../export/types';
 import type { Recipe, RecipeGroupId } from './recipe';
+import type { CameraProfileRef } from './camera-profiles';
 
 export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 
@@ -405,6 +406,18 @@ export interface LibrarySession {
   syncNow(): Promise<void>;
   getSyncStatus(): SyncStatus;
   subscribeSync(listener: () => void): () => void;
+
+  /**
+   * Camera profiles the user added (`camera-profiles.ts`): files in the
+   * library, read from storage each call. A recipe names one by its id.
+   */
+  listCameraProfiles(): Promise<readonly CameraProfileRef[]>;
+  /** Stores a profile file the engine has read; the one already there for the same file. */
+  addCameraProfile(bytes: Uint8Array, info: { readonly name: string; readonly cameraModel: string }): Promise<CameraProfileRef>;
+  readCameraProfile(ref: CameraProfileRef): Promise<Uint8Array>;
+  /** Moves the profile's file to the storage's trash. */
+  removeCameraProfile(ref: CameraProfileRef): Promise<void>;
+
   /** Flushes what it can, stops timers. */
   close(): Promise<void>;
 }

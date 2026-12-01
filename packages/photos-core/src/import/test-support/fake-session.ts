@@ -240,4 +240,20 @@ export class FakeLibrarySession implements LibrarySession {
     return () => {};
   }
   async close(): Promise<void> {}
+
+  listCameraProfiles(): never {
+    return unused('listCameraProfiles');
+  }
+
+  addCameraProfile(): never {
+    return unused('addCameraProfile');
+  }
+
+  readCameraProfile(): never {
+    return unused('readCameraProfile');
+  }
+
+  removeCameraProfile(): never {
+    return unused('removeCameraProfile');
+  }
 }
