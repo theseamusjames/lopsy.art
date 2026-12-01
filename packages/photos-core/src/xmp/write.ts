@@ -5,6 +5,7 @@
  * the full recipe in our namespace, which reads back exactly.
  */
 
+import { isCameraProfileId } from '../library/camera-profiles';
 import { recipeToPaths } from '../library/recipe';
 import type { Recipe } from '../library/recipe';
 import type { Asset, ColorLabel, Version } from '../library/types';
@@ -60,8 +61,11 @@ function crsSettings(
   recipe: Recipe,
   facts: PhotoFacts,
   kelvinScale: KelvinScale | null | undefined,
+  cameraProfileName: string | null | undefined,
 ): { attributes: string[]; elements: string[] } {
   const { attributes: out, elements } = recipeToCrs(recipe, facts, kelvinScale);
+  // A camera profile the user added is written by its name, as other editors name theirs; ours goes back by the lpp: id.
+  if (cameraProfileName && isCameraProfileId(recipe.profile.id)) out.push(`crs:CameraProfile="${escapeXml(cameraProfileName)}"`);
   const crop = recipe.framing.crop;
   // Our crop is of the squared-up picture under a perspective correction, which is not written: a plain crop would cut another part.
   const isSquared = recipe.framing.perspective.vertical !== 0 || recipe.framing.perspective.horizontal !== 0;
@@ -94,7 +98,11 @@ function altElement(qname: string, value: string): string {
 export function writeXmp(
   asset: Asset,
   version: Version | null,
-  options: { readonly kelvinScale?: KelvinScale | null } = {},
+  options: {
+    readonly kelvinScale?: KelvinScale | null;
+    /** The name of the camera profile the recipe names, when it is one the user added (`library/camera-profiles.ts`). */
+    readonly cameraProfileName?: string | null;
+  } = {},
 ): string {
   const attributes: string[] = ['rdf:about=""'];
   const children: string[] = [];
@@ -102,7 +110,7 @@ export function writeXmp(
   if (asset.label) attributes.push(`xmp:Label="${LABEL_NAMES[asset.label]}"`);
   if (version) {
     // Sharpening and noise reduction as this photo has them; the lpp: leaves below keep an unset one unset.
-    const crs = crsSettings(version.recipe, photoFacts(asset), options.kelvinScale);
+    const crs = crsSettings(version.recipe, photoFacts(asset), options.kelvinScale, options.cameraProfileName);
     attributes.push(...crs.attributes);
     children.push(...crs.elements);
     const paths = recipeToPaths(version.recipe);

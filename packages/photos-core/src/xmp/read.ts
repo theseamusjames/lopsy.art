@@ -149,7 +149,14 @@ function readCrop(props: Map<string, Value>): CropRect | null {
  * Reads a sidecar; null when it is not well-formed XMP. `kelvinScale` is
  * the photo's (crs-mapping.ts), needed to read a RAW sidecar's white balance.
  */
-export function readXmp(source: string, options: { readonly kelvinScale?: KelvinScale | null } = {}): XmpData | null {
+export function readXmp(
+  source: string,
+  options: {
+    readonly kelvinScale?: KelvinScale | null;
+    /** The library's camera profiles: a `crs:CameraProfile` that names one of them exactly chooses it. */
+    readonly cameraProfiles?: readonly { readonly id: string; readonly name: string }[];
+  } = {},
+): XmpData | null {
   if (source.length > MAX_XMP_CHARS) return null;
   const root = parseXml(source);
   if (!root) return null;
@@ -185,6 +192,9 @@ export function readXmp(source: string, options: { readonly kelvinScale?: Kelvin
     text: (local) => text(props, NS.crs, local),
     value: (local) => props.get(`${NS.crs}|${local}`),
   }, options.kelvinScale);
+  const profileName = text(props, NS.crs, 'CameraProfile')?.trim();
+  const named = profileName ? options.cameraProfiles?.find((p) => p.name === profileName) : undefined;
+  if (named && edits['profile.id'] === undefined) edits['profile.id'] = named.id;
   const orientation = number(props, NS.tiff, 'Orientation');
 
   return {
