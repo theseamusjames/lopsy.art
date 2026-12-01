@@ -432,6 +432,7 @@ pub fn tone_settings(settings: &RawDevelopSettings) -> crate::tone::ToneSettings
         curve: settings.base_curve.as_deref().filter(|c| c.len() >= 2),
         look: settings.look.as_ref(),
         amount: 1.0,
+        look_table: None,
     }
 }
 

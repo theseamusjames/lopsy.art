@@ -68,6 +68,9 @@ pub struct ToneSettings<'a> {
     /// before it plus `amount` times what it changes
     /// (`crate::camera_calibration`, "Amount"). 1 is the step above.
     pub amount: f32,
+    /// A camera profile's look table (`crate::dcp`), applied first in the
+    /// profile's part (inside the Amount); `None` for none.
+    pub look_table: Option<&'a crate::dcp::HsvTable>,
 }
 
 /// The table's last value and the slope of its last segment, per unit of
@@ -112,8 +115,12 @@ pub fn tone_reference(scene_rgba: &[f32], settings: &ToneSettings) -> Vec<f32> {
     let curve = settings.curve.filter(|c| c.len() >= 2);
     let space = settings.look.map(|_| LookSpace::new());
     let blends = (settings.amount - 1.0).abs() >= 1e-6;
+    let prophoto = settings.look_table.map(|_| crate::dcp::prophoto_matrices());
     map_rgb(scene_rgba, |mut c| {
         let neutral = c;
+        if let (Some(table), Some((to, from))) = (settings.look_table, prophoto.as_ref()) {
+            c = crate::dcp::apply_table(c, table, to, from);
+        }
         let sat = settings.saturation;
         if (sat - 1.0).abs() >= 1e-4 {
             let l = lum(c);
@@ -182,7 +189,7 @@ mod tests {
     fn an_in_gamut_colour_tones_as_the_old_raw_step_did() {
         // The old step's maths, in sRGB primaries, from `raf::develop`.
         let curve = provia();
-        let settings = ToneSettings { saturation: 1.25, highlight_desaturation: true, curve: Some(&curve), look: None, amount: 1.0 };
+        let settings = ToneSettings { saturation: 1.25, highlight_desaturation: true, curve: Some(&curve), look: None, amount: 1.0, look_table: None };
         let srgb = [0.5f32, 0.3, 0.2, 1.0, 0.9, 0.95, 0.7, 1.0];
         let to_2020 = conversion(Gamut::Srgb, Gamut::Rec2020);
         let to_srgb = conversion(Gamut::Rec2020, Gamut::Srgb);
@@ -205,7 +212,7 @@ mod tests {
 
     #[test]
     fn without_a_curve_luminance_passes_through_unclamped() {
-        let settings = ToneSettings { saturation: 1.0, highlight_desaturation: false, curve: None, look: None, amount: 1.0 };
+        let settings = ToneSettings { saturation: 1.0, highlight_desaturation: false, curve: None, look: None, amount: 1.0, look_table: None };
         let px = [4.0f32, -0.2, 0.5, 0.25];
         assert_eq!(tone_reference(&px, &settings), px);
     }
@@ -215,7 +222,7 @@ mod tests {
         let curve = provia();
         let px = [0.3f32, 0.12, 0.05, 1.0, 1.4, 0.9, 0.7, 0.5];
         let at = |amount: f32| {
-            let settings = ToneSettings { saturation: 1.3, highlight_desaturation: false, curve: Some(&curve), look: None, amount };
+            let settings = ToneSettings { saturation: 1.3, highlight_desaturation: false, curve: Some(&curve), look: None, amount, look_table: None };
             tone_reference(&px, &settings)
         };
         let (none, half, full, double) = (at(0.0), at(0.5), at(1.0), at(2.0));
@@ -228,7 +235,7 @@ mod tests {
             assert!((double[i] - (px[i] + 2.0 * (full[i] - px[i]))).abs() < 1e-5);
         }
         // 1 is exactly the step without the blend.
-        let plain = ToneSettings { saturation: 1.3, highlight_desaturation: false, curve: Some(&curve), look: None, amount: 1.0 };
+        let plain = ToneSettings { saturation: 1.3, highlight_desaturation: false, curve: Some(&curve), look: None, amount: 1.0, look_table: None };
         assert_eq!(tone_reference(&px, &plain), full);
     }
 }

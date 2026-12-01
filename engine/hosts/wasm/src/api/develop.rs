@@ -21,6 +21,19 @@ pub fn set_raw_develop(engine: &mut Engine, json: &str) -> Result<(), JsError> {
     lopsy_engine::commands::develop::set_raw_develop_json(&mut engine.inner, json).map_err(|e| JsError::new(&e))
 }
 
+/// Develop with a camera profile the user added: its `.dcp` bytes;
+/// `commands::develop::set_develop_camera_profile`.
+#[wasm_bindgen(js_name = "setDevelopCameraProfile")]
+pub fn set_develop_camera_profile(engine: &mut Engine, bytes: &[u8]) -> Result<(), JsError> {
+    lopsy_engine::commands::develop::set_develop_camera_profile(&mut engine.inner, bytes).map_err(|e| JsError::new(&e))
+}
+
+/// No camera profile of the user's.
+#[wasm_bindgen(js_name = "clearDevelopCameraProfile")]
+pub fn clear_develop_camera_profile(engine: &mut Engine) {
+    lopsy_engine::commands::develop::clear_develop_camera_profile(&mut engine.inner)
+}
+
 #[wasm_bindgen(js_name = "clearRawDevelop")]
 pub fn clear_raw_develop(engine: &mut Engine) {
     lopsy_engine::commands::develop::clear_raw_develop(&mut engine.inner)

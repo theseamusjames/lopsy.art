@@ -103,7 +103,46 @@ pub fn set_raw_develop_with_controls(
 
     engine.raw_develop = Some(RawDevelopState { settings, curve_texture, curve_size, reference, controls });
     engine.needs_recomposite = true;
+    // A new white mixes a camera profile's two maps anew.
+    if let Some(weight) = controls.profile_weight {
+        let mixes = engine.camera_profile.as_ref().is_some_and(|p| {
+            (p.weight - weight).abs() > 1e-6 && p.profile.hue_sat_map.as_ref().is_some_and(|(_, second)| second.is_some())
+        });
+        if mixes {
+            if let Some(state) = engine.camera_profile.take() {
+                let profile = state.profile.clone();
+                engine.camera_profile = Some(state);
+                crate::develop::camera_profile::upload(engine, profile, weight)?;
+            }
+        }
+    }
     Ok(())
+}
+
+/// Develop the document with a camera profile the user added: `bytes` is
+/// its `.dcp` file (`lopsy_core::dcp`), read and checked again here. Its
+/// hue/saturation map and look table run in the tone pass of a RAW
+/// document from the next frame, mixed for the last `profileWeight`
+/// `setRawDevelop` was given (the first illuminant's until then). Fails,
+/// keeping no profile, for a file that is not one.
+pub fn set_develop_camera_profile(engine: &mut EngineInner, bytes: &[u8]) -> Result<(), String> {
+    let weight = engine.raw_develop.as_ref().and_then(|r| r.controls.profile_weight).unwrap_or(1.0);
+    let profile = match lopsy_core::dcp::CameraProfile::parse(bytes) {
+        Ok(p) => p,
+        Err(e) => {
+            clear_develop_camera_profile(engine);
+            return Err(e);
+        }
+    };
+    crate::develop::camera_profile::upload(engine, profile, weight)
+}
+
+/// No camera profile of the user's: the tone pass runs no table.
+pub fn clear_develop_camera_profile(engine: &mut EngineInner) {
+    if let Some(texture) = engine.camera_profile.take().and_then(|p| p.texture) {
+        engine.texture_pool.release(texture);
+    }
+    engine.needs_recomposite = true;
 }
 
 /// Stop developing: the composite is shown as its layers hold it.

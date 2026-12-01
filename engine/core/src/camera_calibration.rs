@@ -86,11 +86,15 @@ pub struct ProfileControls {
     /// How strongly the profile's look applies, 0..2; 1 is the profile.
     pub profile_amount: f32,
     pub calibration: Option<Calibration>,
+    /// With a camera profile the user added (`crate::dcp`): the weight of
+    /// its first illuminant for the white balance, 0..1, which mixes its
+    /// two hue/saturation maps. Absent: as it was.
+    pub profile_weight: Option<f32>,
 }
 
 impl Default for ProfileControls {
     fn default() -> Self {
-        Self { profile_amount: 1.0, calibration: None }
+        Self { profile_amount: 1.0, calibration: None, profile_weight: None }
     }
 }
 
@@ -102,6 +106,9 @@ impl ProfileControls {
         }
         if let Some(c) = &self.calibration {
             c.check()?;
+        }
+        if self.profile_weight.is_some_and(|w| !(w.is_finite() && (0.0..=1.0).contains(&w))) {
+            return Err("Profile weight must be 0 to 1".to_string());
         }
         Ok(())
     }
@@ -300,8 +307,8 @@ mod tests {
         assert!(some.blends());
         assert_eq!(some.calibration.unwrap().red_hue, 10.0);
         assert!(some.check().is_ok());
-        assert!(ProfileControls { profile_amount: 2.5, calibration: None }.check().is_err());
-        assert!(ProfileControls { profile_amount: 1.0, calibration: Some(cal(|c| c.blue_hue = 101.0)) }.check().is_err());
-        assert!(ProfileControls { profile_amount: f32::NAN, calibration: None }.check().is_err());
+        assert!(ProfileControls { profile_amount: 2.5, ..Default::default() }.check().is_err());
+        assert!(ProfileControls { calibration: Some(cal(|c| c.blue_hue = 101.0)), ..Default::default() }.check().is_err());
+        assert!(ProfileControls { profile_amount: f32::NAN, ..Default::default() }.check().is_err());
     }
 }
