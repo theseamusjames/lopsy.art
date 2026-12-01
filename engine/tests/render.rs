@@ -2797,6 +2797,81 @@ fn noise_reduction_with_the_working_space_matches_its_cpu_reference() {
     }
 }
 
+/// Scene linear Rec. 2020 with what defringe looks for: a bright sky over a
+/// dark branch whose edge has a purple rim below it and a green one above
+/// (axial aberration), a flat purple patch away from any edge, and a purple
+/// object right against the sky, on a little texture.
+fn fringe_picture(w: u32, h: u32) -> Vec<f32> {
+    let edge = h as f32 * 0.4;
+    (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = ((i % w) as f32, (i / w) as f32);
+            let t = 0.01 * lopsy_core::finish::hash(x as u32, y as u32, 7);
+            let d = y - edge;
+            let plane = |sigma: f32| 0.03 + 0.97 * (1.0 - 1.0 / (1.0 + (-d / sigma).exp()));
+            let mut c = [plane(1.6), plane(0.6), plane(2.5)];
+            if x < 20.0 && y > edge + 10.0 {
+                c = [0.20, 0.03, 0.30];
+            }
+            if x > w as f32 - 24.0 && d > 0.0 && d < 12.0 {
+                c = [0.25, 0.04, 0.36];
+            }
+            [c[0] + t, c[1] + t, c[2] + t, 1.0]
+        })
+        .collect()
+}
+
+#[test]
+fn defringe_matches_its_cpu_reference() {
+    use lopsy_core::defringe::{self, DefringeSettings};
+    let (w, h) = (STAGE_W as usize, STAGE_H as usize);
+    let picture = fringe_picture(STAGE_W, STAGE_H);
+    let cases: [(&str, [f32; 7]); 3] = [
+        ("both bands, full size", [100.0, 310.0, 60.0, 100.0, 150.0, 50.0, 1.0]),
+        ("purple, wide, half size", [60.0, 300.0, 100.0, 0.0, 150.0, 50.0, 0.5]),
+        ("green only, narrow", [0.0, 310.0, 60.0, 80.0, 160.0, 20.0, 1.0]),
+    ];
+    for (name, values) in cases {
+        let set = |e: &mut EngineInner| commands::develop::set_develop_defringe(e, &values).expect("defringe");
+        let Some((input, gpu)) = run_on_composite(&picture, &set, lopsy_engine::develop::defringe::apply) else { return };
+        let s = DefringeSettings::from_values(&values).unwrap();
+        let reference = |rounding: HalfRounding| defringe::defringe_reference_stored(&input, w, h, &s, &mut |v| rounding.store(v));
+        assert!(gpu.iter().zip(&input).any(|(g, i)| g != i), "{name}: the stage draws");
+        // The windows are stored as halves both ways a GPU may round, so a
+        // contrast or share on a smoothstep's slope can move by a half ulp;
+        // the correction's OkLab round trip (pow for the cube root) adds a
+        // few f32 ulps. A wrong formula is off by many half ulps.
+        assert_matches_in_halves(name, &gpu, &reference, 0.1, 8.0);
+    }
+}
+
+#[test]
+fn defringe_runs_before_tone_and_only_with_the_working_space() {
+    let (w, h) = (STAGE_W, STAGE_H);
+    let Some(mut engine) = engine(w, h) else { return };
+    commands::layer::add_layer(&mut engine, &layer_json("art", 0, 0, w, h, 1.0)).expect("layer");
+    commands::layer::upload_layer_pixels_f32_rect(&mut engine, "art", w, h, 0, 0, w, h, &fringe_picture(w, h)).expect("pixels");
+    let values = [100.0, 310.0, 60.0, 100.0, 150.0, 50.0, 1.0];
+    // Without the working space it changes nothing.
+    let plain = now(compositor::composite_for_export_u16(&mut engine));
+    commands::develop::set_develop_defringe(&mut engine, &values).expect("defringe");
+    assert_eq!(now(compositor::composite_for_export_u16(&mut engine)), plain, "no working space, no defringe");
+    commands::develop::clear_develop_defringe(&mut engine);
+    // The layer is read as sRGB: the sky's edge is then stronger still, and
+    // the purples stay purple.
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    let without = now(commands::develop::read_scene_statistics(&mut engine));
+    let none = now(compositor::composite_for_export_u16(&mut engine));
+    commands::develop::set_develop_defringe(&mut engine, &values).expect("defringe");
+    assert_ne!(now(compositor::composite_for_export_u16(&mut engine)), none, "it draws");
+    assert_ne!(now(commands::develop::read_scene_statistics(&mut engine)), without, "the scene statistics are taken after it");
+    // Both amounts at 0: nothing runs, byte for byte.
+    commands::develop::set_develop_defringe(&mut engine, &[0.0, 310.0, 60.0, 0.0, 150.0, 50.0, 1.0]).expect("zeros");
+    assert!(engine.defringe.is_none());
+    assert_eq!(now(compositor::composite_for_export_u16(&mut engine)), none);
+    assert_no_gpu_errors();
+}
+
 #[test]
 fn noise_reduction_with_the_working_space_runs_before_tone_keeps_colours_outside_srgb_and_is_off_at_zero() {
     let (w, h) = (16u32, 8u32);

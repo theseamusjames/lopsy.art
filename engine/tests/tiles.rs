@@ -460,6 +460,14 @@ fn noise_reduction_alone_at_half_size_tiles_exactly() {
 }
 
 #[test]
+fn defringe_alone_tiles_exactly() {
+    // With the working space only: the share's box (3 edge reaches of 5
+    // pixels) round each pixel. Without it the stage does not run.
+    let settings = Settings { name: "defringe", set: |e| commands::develop::set_develop_defringe(e, &[100.0, 310.0, 60.0, 100.0, 150.0, 50.0, 1.0]).unwrap() };
+    assert_tiles_match(SMALL, &settings, (15, 0));
+}
+
+#[test]
 fn sharpening_alone_tiles_exactly() {
     let settings = Settings { name: "sharpening", set: |e| commands::develop::set_image_detail(e, &[120.0, 3.0, 30.0, 0.0, 0.0, 0.0, 1.0]).unwrap() };
     // σ 3: 9 taps, and the edge mask's gradient one more.
