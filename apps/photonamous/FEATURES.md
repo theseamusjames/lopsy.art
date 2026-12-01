@@ -601,8 +601,8 @@ the newer version made.
   again closes the panel and gives the photo the room. Under them,
   **Edit in Lopsy** (the paintbrush) sends this version to Lopsy.
 - **Edit panel.** The profile, then a section for each group of
-  controls: Straighten, Perspective, White balance, Tone, Curves, Color, Color by
-  hue, Color Grading, Local contrast, Sharpness & noise, Lens and Finish. Each
+  controls: Straighten, Perspective, White balance, Tone, Curves, Color
+  curves, Color, Color by hue, Color Grading, Local contrast, Sharpness & noise, Lens and Finish. Each
   is folded to its heading until it is opened, and one is open at a
   time, as a group's effects are in Lopsy: opening a section folds the
   one that was open. The one open is remembered on this device. A
@@ -823,6 +823,29 @@ the newer version made.
   dragging points. They apply to the rendered picture, as they look on
   screen. Its heading has an **on-photo tool** (the crosshair, see
   *Adjusting on the photo* below) for the luminance curve.
+- **Color curves**: four curves under tabs, for targeted colour fixes:
+  **Hue by hue** (turns the colours of one hue toward another, up to 90°
+  either way), **Saturation by hue** (from grey to twice as saturated),
+  **Lightness by hue** (up to two stops darker or brighter, keeping the
+  colour) and **Saturation by lightness** (saturation by how light a
+  colour is, from black to white). The middle line changes nothing. The
+  three keyed on hue lie over the hue spectrum and wrap round: the curve
+  runs on past the right edge into the left, and a point dragged or
+  moved past one edge comes back at the other. A flat hue curve shows a
+  point on the middle line at red, yellow, green, cyan, blue and
+  magenta, so a first drag bends the curve round one colour and holds
+  the others; any point can be removed. Saturation by lightness has its
+  two ends over a grey ramp. Up to 16 points a curve. Under the curve,
+  **Add point** and a readout of the point in hand ("144° green ·
+  −40"). A tab whose curve is bent has a dot. They work on
+  hue and lightness in OkLab, on the picture after Curves (what is on
+  screen is what they key on); the hue curves leave greys and
+  near-neutral colours alone, fading in from a low chroma, so they never
+  tint a grey or colour noise in a neutral area, and the curves are
+  smoothed over about a degree of hue, so a steep one does not band.
+  Copy edits and presets carry them with Curves; an XMP sidecar has no
+  equivalent and leaves them out. On the 8-bit fallback they do nothing
+  (see *Colour*).
 - **Color by hue**: Hue, Saturation and Luminance for eight bands (red,
   orange, yellow, green, aqua, blue, purple, magenta). Its heading has an
   **on-photo tool** (the crosshair) that moves the bands of a colour
@@ -1082,7 +1105,7 @@ the newer version made.
     photo's does), and at the bottom **Add adjustment**, as Lopsy's
     adjustments have. It gives the mask a further adjustment of its own,
     any of the Edit panel's other sections: **Whites & blacks**,
-    **Curves**, **Vibrance**, **Color by hue**, **Color grading**,
+    **Curves**, **Color curves**, **Vibrance**, **Color by hue**, **Color grading**,
     **Local contrast**, **Sharpness & noise** and **Vignette & grain**,
     each with the controls it has in the Edit panel (the curve editor,
     the tabs, the colour field), for that mask alone. They show in the
@@ -1542,6 +1565,7 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   screen values after the RAW look, as they did before the linear working
   space, so the same edit looks somewhat different there, and a tone,
   white balance or colour slider past 100 (and a mask's) works as 100.
+  Color curves are not drawn there at all.
 - **HDR on screen.** On WebGPU, while the display reports high dynamic
   range, the Edit view's canvas is HDR (16-bit float, extended tone
   mapping) and highlights above white show brighter than the page's
@@ -1787,6 +1811,12 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
   - *Curves*: points are sliders. Up and Down change the output, Left and
     Right the input (Shift for ten levels), Delete removes a point, and
     Add point adds one in the widest gap.
+  - *Color curves*: the same, a point's value read as its hue (or
+    lightness) and its change ("hue 144°, green: saturation −40"): Up
+    and Down change it by one (a degree for Hue by hue), Left and Right
+    move it a degree of hue round the circle (or a step of lightness),
+    Shift for ten, Home and End to the bottom and top; Add point adds one
+    in the widest gap, round the circle for a hue curve.
   - With the photo focused, the arrow keys move a zoomed photo and + and
     − zoom. The before/after divider takes the arrow, Page, Home and End
     keys, and Enter swaps its sides (its tooltip says so).

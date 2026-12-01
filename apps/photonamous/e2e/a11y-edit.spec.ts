@@ -110,7 +110,7 @@ test('curve points are added, moved and removed by keyboard', async ({ page }) =
   await openPhoto(page);
   await waitForPreview(page, 0);
   const before = await imageStats(page, { kind: 'preview', index: 0, which: 'screen' });
-  const curves = page.getByRole('region', { name: 'Curves' });
+  const curves = page.getByRole('region', { name: 'Curves', exact: true });
   const curve = curves.getByRole('group', { name: 'Luminance curve' });
   await expect(curve).toHaveAccessibleDescription('Straight: every tone stays as it is.');
 

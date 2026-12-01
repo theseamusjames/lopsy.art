@@ -39,6 +39,7 @@ import {
 import { formatShape, isShapeComponent, parseShape, shapeControls, shapeValue, withShapeValue, type AreaShapeControl, type DocSize, type ShapeComponent, type ShapeUnit } from '../area-shape';
 import { areaEffectResetChanges, areaExtras, defaultAt, numberAt, rangeOf, type AreaExtraDef, type ControlDef } from '../edit-controls';
 import { CurvesControls } from '../CurvesControls/CurvesControls';
+import { ColorCurvesControls } from '../ColorCurvesControls/ColorCurvesControls';
 import { EditSection } from '../EditSection/EditSection';
 import { EditSlider, type SliderReadout } from '../EditSlider/EditSlider';
 import { TabbedControls } from '../TabbedControls/TabbedControls';
@@ -445,6 +446,16 @@ export function MaskPanel({
             curves={area.effects.curves}
             pathOf={(channel) => extra.paths.find((path) => path.endsWith(`.curves.${channel}`)) ?? ''}
             historyLabel={(channel) => `${label} curves: ${channel}`}
+            isDisabled={isOff}
+            onDraft={onDraftChanges}
+            onCommit={onCommitChanges}
+          />
+        )}
+        {extra.kind === 'colorCurves' && (
+          <ColorCurvesControls
+            curves={area.effects.colorCurves}
+            pathOf={(curve) => extra.paths.find((path) => path.endsWith(`.colorCurves.${curve}`)) ?? ''}
+            historyLabel={(curve) => `${label} color curves: ${curve}`}
             isDisabled={isOff}
             onDraft={onDraftChanges}
             onCommit={onCommitChanges}
