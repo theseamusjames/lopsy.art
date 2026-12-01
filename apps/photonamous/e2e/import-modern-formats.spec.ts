@@ -248,6 +248,50 @@ test.describe('HEIC outside Safari', () => {
   });
 });
 
+test("a camera's RAW+HEIF pair is one tile, the RAW in front, with its badge", async ({ page }) => {
+  test.setTimeout(120_000);
+  await emptyLibrary(page);
+  // A DNG's structure with the camera's JPEG inside (import reads no raw data), and the HEIF shot with it: same name, same time.
+  const preview = await generatedJpeg(page, 40, 600, 400);
+  const when = { tag: 0x8769, ifds: [{ entries: [{ tag: 0x9003, ascii: '2026:11:14 16:02:11' }] }] };
+  const dng = buildTiff({
+    entries: [
+      { tag: 0x00fe, type: 4, values: [1] },
+      { tag: 0x010f, ascii: 'FUJIFILM' },
+      { tag: 0x0110, ascii: 'X-H2' },
+      { tag: 0x0201, blob: new Uint8Array(preview) },
+      { tag: 0x0202, type: 4, values: [preview.length] },
+      { tag: 0xc612, type: 1, values: [1, 4, 0, 0] },
+      when,
+    ],
+  });
+  const heif = buildHeif({
+    major: 'heix',
+    compatible: ['mif1', 'heic'],
+    primary: 1,
+    items: [
+      { id: 1, type: 'hvc1', data: new Uint8Array(64), properties: [heifProperty.ispe(600, 400)] },
+      { id: 2, type: 'Exif', data: heifExifItem(buildTiff({ entries: [when] })) },
+    ],
+    refs: { cdsc: [[2, 1]] },
+  });
+  await page.getByRole('button', { name: /Import photos/ }).first().click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: /Choose photos/ }).click();
+  await (await chooser).setFiles([
+    { name: 'DSCF0001.DNG', mimeType: 'image/x-adobe-dng', buffer: Buffer.from(dng) },
+    { name: 'DSCF0001.HIF', mimeType: 'image/heic', buffer: Buffer.from(heif) },
+  ]);
+  await expect(page.getByText('1 photo was saved as both RAW and HEIF')).toBeVisible();
+  await page.getByRole('button', { name: /^Import 2 photos/ }).click();
+  await expect(toast(page, /^Imported 1 photo \(2 files/)).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('button', { name: /^All photos/ }).click();
+  await expect(page.getByRole('gridcell')).toHaveCount(1);
+  const tile = page.getByRole('gridcell').first();
+  await expect(tile).toHaveAttribute('title', 'DSCF0001.DNG');
+  await expect(tile.getByText('RAW+HEIF')).toBeVisible();
+});
+
 test.describe('JPEG XL', () => {
   test('imports and opens where the browser decodes it, and says why where it does not', async ({ page }) => {
     test.setTimeout(180_000);

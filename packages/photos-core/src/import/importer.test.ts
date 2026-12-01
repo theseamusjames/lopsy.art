@@ -4,7 +4,7 @@ import { StorageError } from '../storage/errors';
 import { sha256Hex } from './hash';
 import { startImport } from './importer';
 import type { ImportContext } from './importer';
-import { buildJpeg, buildTiff } from './test-support/builders';
+import { buildHeif, buildJpeg, buildTiff, heifExifItem, heifProperty } from './test-support/builders';
 import { FakeLibrarySession } from './test-support/fake-session';
 import { TestMemoryAdapter } from './test-support/memory-adapter';
 import type { PreviewRenderer } from './types';
@@ -27,6 +27,22 @@ function jpegFile(name: string, date = '2026:11:14 16:02:11', seed = 0): File {
   return new File([buildJpeg({ width: 600 + seed, height: 400, exif: exif(date, seed) })], name, {
     lastModified: IMPORT_DAY.getTime(),
   });
+}
+
+/** A HEIF a camera writes beside its RAW (Fujifilm's RAW+HEIF): its structure and EXIF, no coded picture. */
+function heifFile(name: string, date: string): File {
+  const tiff = buildTiff({ entries: [{ tag: 0x8769, ifds: [{ entries: [{ tag: 0x9003, ascii: date }] }] }] });
+  const bytes = buildHeif({
+    major: 'heix',
+    compatible: ['mif1', 'heic'],
+    primary: 1,
+    items: [
+      { id: 1, type: 'hvc1', data: new Uint8Array(16), properties: [heifProperty.ispe(6240, 4160)] },
+      { id: 2, type: 'Exif', data: heifExifItem(tiff) },
+    ],
+    refs: { cdsc: [[2, 1]] },
+  });
+  return new File([bytes], name, { lastModified: IMPORT_DAY.getTime() });
 }
 
 /**
@@ -316,6 +332,20 @@ describe('startImport', () => {
       const result = await startImport(files, ctx({ options: { rawPlusJpeg: 'raw-only' } })).finished;
       expect(result.items.map((i) => i.state)).toEqual(['done', 'skipped']);
       expect(session.getView().assets.size).toBe(1);
+    });
+
+    it("pairs a camera's HEIF with its RAW as it does a JPEG, and leaves it out with 'raw-only'", async () => {
+      const both = await setup();
+      const files = [heifFile('DSCF9.HIF', '2026:11:14 16:02:11'), dngFile('DSCF9.DNG', '2026:11:14 16:02:11')];
+      const result = await startImport(files, both.ctx({ options: { concurrency: 2 } })).finished;
+      expect(result.items.map((i) => i.state)).toEqual(['done', 'done']);
+      const heif = both.session.getView().assets.get(result.items[0]?.assetId ?? '');
+      expect(heif?.format).toBe('heic');
+      expect(heif?.pairedWith).toBe(result.items[1]?.assetId);
+
+      const rawOnly = await setup();
+      const kept = await startImport([dngFile('DSCF9.DNG', '2026:11:14 16:02:11'), heifFile('DSCF9.HEIF', '2026:11:14 16:02:11')], rawOnly.ctx({ options: { rawPlusJpeg: 'raw-only' } })).finished;
+      expect(kept.items.map((i) => i.state)).toEqual(['done', 'skipped']);
     });
 
     it('does not pair when the capture times are more than 2 s apart', async () => {

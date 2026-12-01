@@ -23,7 +23,7 @@ import { sha256Hex } from './hash';
 import { DEFAULT_IMPORT_OPTIONS, MAX_ORIGINAL_BYTES, PREVIEW_SIZES } from './importer';
 import { inspectImage } from './inspect';
 import { renderImportPreviews } from './render-previews';
-import { isRawJpegPair, pairCandidatesByName } from './pairs';
+import { PAIRED_PICTURE_FORMATS, isRawJpegPair, pairCandidatesByName } from './pairs';
 import type { PairableFile } from './pairs';
 import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars } from '../xmp/sidecars';
 import type { EmbeddedPreview, ImportItem, ImportItemState, ImportJob, ImportOptions, ImportProgress, PreviewRenderer } from './types';
@@ -290,7 +290,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
       let pairedWith: AssetId | null = null;
       const rawIndex = pairOf.get(String(index));
       const rawWork = rawIndex === undefined ? undefined : works[Number(rawIndex)];
-      if (rawWork && metadata.format === 'jpeg') {
+      if (rawWork && PAIRED_PICTURE_FORMATS.has(metadata.format)) {
         const raw = await rawWork.read.promise;
         const self: PairableFile = { id: String(index), name: file.name, format: metadata.format, capturedAt: metadata.capturedAt };
         if (raw && isRawJpegPair(raw, self)) {

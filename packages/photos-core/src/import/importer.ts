@@ -28,7 +28,7 @@ import type { FolderCache } from './folders';
 import { sha256Hex } from './hash';
 import { inspectImage } from './inspect';
 import { renderImportPreviews, type RenderedPreview } from './render-previews';
-import { isRawJpegPair, pairCandidatesByName } from './pairs';
+import { PAIRED_PICTURE_FORMATS, isRawJpegPair, pairCandidatesByName } from './pairs';
 import type { PairableFile } from './pairs';
 import type { ImportItemRecord, ImportJobRecord, ImportQueueStore } from './queue-store';
 import { InterruptedIndex, type InterruptedMatch } from './interrupted';
@@ -916,7 +916,7 @@ function runJob(setup: JobSetup): ImportJob {
     let pairCandidate: AssetId | null = work.settled?.pairedWith ?? work.pairHint;
     const rawIndex = pairOf.get(String(index));
     const rawWork = rawIndex === undefined ? undefined : works[Number(rawIndex)];
-    if (!work.settled && rawWork && metadata.format === 'jpeg') {
+    if (!work.settled && rawWork && PAIRED_PICTURE_FORMATS.has(metadata.format)) {
       const raw = await rawWork.read.promise;
       const self: PairableFile = { id: String(index), name: work.fileName, format: metadata.format, capturedAt: metadata.capturedAt };
       if (raw && isRawJpegPair(raw, self)) {
