@@ -726,9 +726,11 @@ function encodedAs(blob: Blob, mime: string): Blob {
 /**
  * A browser-encoded PNG or JPEG with the profile of the space its pixels
  * are in, when the encoder left it untagged (Chromium tags a Display P3
- * canvas's files itself, not an sRGB one's). An sRGB PNG gets the sRGB
- * chunk alone, as the engine's own sRGB PNG does. A WebP always gets the
- * profile, in place of any the encoder wrote, sRGB included.
+ * canvas's files itself, and every JPEG, an sRGB one's as sRGB). An sRGB
+ * PNG gets the sRGB chunk alone, as the engine's own sRGB PNG does. A WebP
+ * always gets the profile, in place of any the encoder wrote, sRGB
+ * included. An Adobe RGB file was drawn on an sRGB canvas, so whatever tag
+ * the encoder wrote is taken out and its own profile put in.
  */
 async function tagColor(blob: Blob, code: number): Promise<Blob> {
   if (blob.type !== PNG_MIME && blob.type !== JPEG_MIME && blob.type !== WEBP_MIME) return blob;

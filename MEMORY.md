@@ -127,6 +127,21 @@ detect existing color chunks/segments and skip — a second profile is
 invalid and readers pick the first one. Verified empirically with the
 Playwright Chromium build (2026-06).
 
+## A file space no canvas holds: render for it on an sRGB canvas, then retag
+
+A canvas can only be tagged sRGB or Display P3, but an 8-bit export in
+another space (Photonamous' Adobe RGB (1998)-compatible JPEG) can still
+come out of one: the engine's output step renders for the file
+(`setCanvasFileOutput`), the canvas stays sRGB so `drawImage` and the
+encoder copy its numbers unconverted, and the file is tagged after.
+Chromium tags every JPEG it encodes (an sRGB canvas's as sRGB), and Lopsy's
+`withJpegIccProfile` keeps an existing profile, so the browser's tag must be
+taken out first (photos-core `export/color-tag.ts`) or the file is labelled
+sRGB. A space with another white (ROMM RGB, D50) is converted with Bradford
+in `working_space::conversion`, and its ICC white is the profile
+connection space's D50 itself, so its `chad` is the identity and the
+profile's colorants equal ISO 22028-2's matrix.
+
 ## cargo fmt/clippy are not CI-enforced and the repo doesn't conform
 
 `.github/workflows/pr.yml` runs only wasm-build, ESLint, typecheck, and
