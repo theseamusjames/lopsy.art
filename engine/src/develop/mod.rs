@@ -507,6 +507,12 @@
 //!
 //! This is a proof of concept on Lopsy's compositor, not the scene-referred
 //! pipeline the spec describes:
+//! - Spot fixes (S) run on the composite after the lens resample (1L), not
+//!   before the geometry in source coordinates: the app stores them on the
+//!   corrected frame, as it does masks, so one mapping (`areas.ts`
+//!   `sourceToDoc`) places both; a source outside the crop reads the crop's
+//!   edge. Heal is a closed-form membrane (`lopsy_core::spots`), not an
+//!   iterative Poisson solve.
 //! - Without the working space, everything after the RAW stage is
 //!   display-referred (sRGB-encoded) in sRGB primaries. With it, noise
 //!   reduction (2n), haze (2h) and tone (2t) act on scene data, and local
