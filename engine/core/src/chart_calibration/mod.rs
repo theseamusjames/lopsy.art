@@ -22,6 +22,7 @@
 
 pub mod delta_e;
 pub mod fit;
+pub mod locate;
 pub mod measure;
 pub mod reference;
 pub mod report;

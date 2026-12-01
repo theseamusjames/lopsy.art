@@ -16,6 +16,7 @@ use lopsy_core::chart_calibration::measure::{measure_raw, SampleOptions};
 use lopsy_core::chart_calibration::reference::{chart_by_id, ChartReference, COLORCHECKER_2014, GREY_ROW, NEUTRAL_PATCHES, PATCH_NAMES};
 use lopsy_core::chart_calibration::report::{json_report, text_report, ReportContext};
 use lopsy_core::chart_calibration::sample::ChartGeometry;
+use lopsy_core::chart_calibration::locate::locate;
 use lopsy_core::chart_calibration::snap::{snap, Picture};
 use lopsy_core::chart_calibration::{calibrate, light_position, CalibrationInput, Illuminant};
 use lopsy_core::raw::{self, MatrixModel, PreparedRaw, RawFormatId};
@@ -27,6 +28,7 @@ USAGE
   lopsy-calibrate <RAW file> --preview <out.png>
       Write the picture (binned, about 1600 pixels across) to find the chart in.
   lopsy-calibrate <RAW file> --corners \"x,y x,y x,y x,y\" [options]
+  lopsy-calibrate <RAW file> --find [options]
       Measure the chart and fit the matrix.
 
 THE CHART
@@ -37,6 +39,9 @@ THE CHART
                                white (bottom left).
   --corners-frac \"…\"           The same as fractions of the picture's width and
                                height (0..1), so they can be read off any preview.
+  --find                       Without --corners: look for the chart (facing the camera,
+                               at any quarter turn), then snap its corners. Check the
+                               preview: it was tested on synthetic scenes only.
   --snap                       Move the corners, when they are within about a quarter
                                of a pitch, to where the patches' squares are largest
                                and still even: the centres, to a few hundredths of a
@@ -85,6 +90,7 @@ struct Args {
     preview: Option<PathBuf>,
     zoom: Option<[f64; 4]>,
     snap: bool,
+    find: bool,
     json: Option<PathBuf>,
 }
 
@@ -119,6 +125,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Args>, String>
         preview: None,
         zoom: None,
         snap: false,
+        find: false,
         json: None,
     };
     let mut file = None;
@@ -155,6 +162,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Args>, String>
             "--model" => a.model = Some(value("--model")?),
             "--even-light" => a.fit_light = false,
             "--snap" => a.snap = true,
+            "--find" => a.find = true,
             "--preview" => a.preview = Some(PathBuf::from(value("--preview")?)),
             "--zoom" => {
                 let text = value("--zoom")?;
@@ -332,23 +340,45 @@ fn run(a: Args) -> Result<(), String> {
     let d = &prepared.description;
     eprintln!("{} ({}): {}×{} after orientation", d.camera_model, prepared.format.as_str(), d.width, d.height);
 
-    let Some(mut corners) = a.corners else {
-        let Some(path) = &a.preview else {
-            return Err("say where the chart is with --corners (or write a preview to find it with --preview)".into());
-        };
-        let window = a.zoom.map(|z| zoom_window(z, d.width, d.height)).transpose()?;
-        write_preview(path, &prepared, &render_view(&prepared, window)?, &[])?;
-        eprintln!("Find the centres of the dark skin, bluish green, black and white patches, then run again with --corners or --corners-frac.");
-        return Ok(());
-    };
-    if a.corners_are_fractions {
-        for c in corners.iter_mut() {
-            c[0] *= f64::from(d.width);
-            c[1] *= f64::from(d.height);
-        }
-    }
     let mut notes = Vec::new();
-    if a.snap {
+    let mut snap_corners_too = a.snap;
+    let mut corners = match a.corners {
+        Some(mut corners) => {
+            if a.corners_are_fractions {
+                for c in corners.iter_mut() {
+                    c[0] *= f64::from(d.width);
+                    c[1] *= f64::from(d.height);
+                }
+            }
+            corners
+        }
+        None if a.find => {
+            let view = render_view(&prepared, None)?;
+            let picture = Picture { rgba: &view.rgba, width: view.width, height: view.height, origin: view.origin, scale: view.scale };
+            let found = locate(&picture, a.chart).ok_or("no chart found: give its corners with --corners")?;
+            let text = found.corners.iter().map(|p| format!("{:.0},{:.0}", p[0], p[1])).collect::<Vec<_>>().join(" ");
+            eprintln!("The most chart-like placement: \"{text}\", score {:.2} (best elsewhere {})", found.score, found.runner_up.map_or("none".into(), |r| format!("{r:.2}")));
+            if found.score < 0.6 {
+                return Err(format!("no chart found (the best placement scores {:.2}, a chart scores about 0.8 or more): give its corners with --corners", found.score));
+            }
+            notes.push(format!("chart found automatically at \"{text}\" (score {:.2}): check the preview", found.score));
+            if found.runner_up.is_some_and(|r| r > found.score - 0.3) {
+                notes.push("WARNING: something else in the picture scores almost as well as the chart found: check the preview, or give --corners".into());
+            }
+            snap_corners_too = true;
+            found.corners
+        }
+        None => {
+            let Some(path) = &a.preview else {
+                return Err("say where the chart is with --corners, or --find it (or write a preview to find it in with --preview)".into());
+            };
+            let window = a.zoom.map(|z| zoom_window(z, d.width, d.height)).transpose()?;
+            write_preview(path, &prepared, &render_view(&prepared, window)?, &[])?;
+            eprintln!("Find the centres of the dark skin, bluish green, black and white patches, then run again with --corners or --corners-frac.");
+            return Ok(());
+        }
+    };
+    if snap_corners_too {
         let rough = ChartGeometry::from_corner_centres(corners)?;
         let snapped = snap_corners(&prepared, &rough, corners)?;
         let text = snapped.corners.iter().map(|p| format!("{:.0},{:.0}", p[0], p[1])).collect::<Vec<_>>().join(" ");

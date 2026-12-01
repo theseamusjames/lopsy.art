@@ -334,7 +334,8 @@ fn a_chart_in_a_raf_gives_back_the_camera() {
 }
 
 /// The command-line tool on that RAF: its `camera_colour` line is the
-/// camera's matrix, from exact corners and from rough ones snapped.
+/// camera's matrix, from exact corners, from rough ones snapped, and from
+/// none (`--find`).
 #[test]
 fn the_command_line_tool_writes_the_cameras_matrix() {
     let dir = std::env::temp_dir().join(format!("lopsy-calibrate-test-{}", std::process::id()));
@@ -345,10 +346,18 @@ fn the_command_line_tool_writes_the_cameras_matrix() {
     let pitch = ChartGeometry::from_corner_centres(exact).unwrap().pitch();
     let offsets = [[-0.15, 0.1], [0.12, 0.15], [-0.1, -0.15], [0.15, -0.08]];
     let rough: [[f64; 2]; 4] = std::array::from_fn(|k| [exact[k][0] + offsets[k][0] * pitch, exact[k][1] + offsets[k][1] * pitch]);
-    for (c, snap) in [(exact, false), (rough, true)] {
-        let corner_text = c.iter().map(|p| format!("{:.1},{:.1}", p[0], p[1])).collect::<Vec<_>>().join(" ");
+    for (c, snap) in [(Some(exact), false), (Some(rough), true), (None, false)] {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_lopsy-calibrate"));
-        command.arg(&file).args(["--corners", &corner_text, "--json"]).arg(dir.join("chart.json")).arg("--preview").arg(dir.join("chart.png"));
+        command.arg(&file).arg("--json").arg(dir.join("chart.json")).arg("--preview").arg(dir.join("chart.png"));
+        match c {
+            Some(c) => {
+                let corner_text = c.iter().map(|p| format!("{:.1},{:.1}", p[0], p[1])).collect::<Vec<_>>().join(" ");
+                command.args(["--corners", &corner_text]);
+            }
+            None => {
+                command.arg("--find");
+            }
+        }
         if snap {
             command.arg("--snap");
         }
@@ -410,3 +419,104 @@ fn rough_corners_snap_to_the_patches() {
     let still = snap(truth, &picture).unwrap();
     assert!(still.moved < 0.03, "{}", still.moved);
 }
+
+/// The corner patches' centres of a chart centred at `centre`, `pitch`
+/// pixels a patch, turned `degrees` clockwise (dark skin at the top left
+/// at 0).
+fn placed(centre: [f64; 2], pitch: f64, degrees: f64) -> [[f64; 2]; 4] {
+    let (s, c) = degrees.to_radians().sin_cos();
+    [[-2.5, -1.5], [2.5, -1.5], [2.5, 1.5], [-2.5, 1.5]].map(|[u, v]: [f64; 2]| [centre[0] + pitch * (u * c - v * s), centre[1] + pitch * (u * s + v * c)])
+}
+
+/// A chart's camera RGB at a frame point, when the point is on the chart
+/// (a patch, or the black card round the patches).
+fn on_chart(geometry: &ChartGeometry, raw: &[[f64; 3]], x: f64, y: f64) -> Option<[f64; 3]> {
+    let [u, v] = geometry.to_chart(x, y)?;
+    if !((-0.65..=5.65).contains(&u) && (-0.65..=3.65).contains(&v)) {
+        return None;
+    }
+    let (col, row) = (u.round(), v.round());
+    let in_patch = (0.0..=5.0).contains(&col) && (0.0..=3.0).contains(&row) && (u - col).abs() < 0.42 && (v - row).abs() < 0.42;
+    Some(if in_patch { raw[(row as usize) * 6 + col as usize] } else { NEUTRAL.map(|n| 0.012 * n) })
+}
+
+/// A busy scene: a patterned background, coloured cards, a decoy grid with
+/// the chart's grey row and its colours in the wrong order, and the chart.
+fn busy_scene(w: u32, h: u32, chart: &ChartGeometry, decoy: &ChartGeometry, seed: u64) -> Vec<f32> {
+    let mut rng = Noise(seed);
+    let raw = patch_raw(0.65);
+    let mut decoy_raw = raw.clone();
+    decoy_raw[..18].reverse();
+    let cards: Vec<([f64; 4], [f64; 3])> = (0..40)
+        .map(|_| {
+            let (x, y) = (rng.uniform() * f64::from(w), rng.uniform() * f64::from(h));
+            let (cw, ch) = (15.0 + rng.uniform() * 140.0, 15.0 + rng.uniform() * 140.0);
+            ([x, y, x + cw, y + ch], [0.02 + 0.6 * rng.uniform(), 0.02 + 0.6 * rng.uniform(), 0.02 + 0.6 * rng.uniform()])
+        })
+        .collect();
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+            let mut v = [0.2 + 0.1 * (fx / 37.0).sin() * (fy / 23.0).cos(), 0.22 + 0.12 * (fx / 61.0).cos(), 0.15 + 0.1 * ((fx + fy) / 45.0).sin()];
+            for (r, c) in &cards {
+                if fx >= r[0] && fx < r[2] && fy >= r[1] && fy < r[3] {
+                    v = *c;
+                }
+            }
+            if let Some(d) = on_chart(decoy, &decoy_raw, fx, fy) {
+                v = d;
+            }
+            if let Some(c) = on_chart(chart, &raw, fx, fy) {
+                v = c;
+            }
+            for c in v {
+                out.push(noisy(c, REALISTIC, &mut rng) as f32);
+            }
+            out.push(1.0);
+        }
+    }
+    out
+}
+
+/// The chart is found in busy scenes, at four turns and several sizes, and
+/// not mistaken for a decoy with its grey row.
+#[test]
+fn the_chart_is_found_in_a_busy_scene() {
+    use lopsy_core::chart_calibration::locate::locate;
+    use lopsy_core::chart_calibration::snap::Picture;
+    let (w, h) = (640u32, 430u32);
+    let cases = [([170.0, 140.0], 34.0, 0.0), ([470.0, 260.0], 22.0, 92.0), ([200.0, 300.0], 15.0, 181.5), ([450.0, 150.0], 26.0, 268.0)];
+    for (n, (centre, pitch, degrees)) in cases.into_iter().enumerate() {
+        let truth = placed(centre, pitch, degrees);
+        let chart = ChartGeometry::from_corner_centres(truth).unwrap();
+        let decoy_centre = [f64::from(w) - centre[0], f64::from(h) - centre[1]];
+        let decoy = ChartGeometry::from_corner_centres(placed(decoy_centre, 20.0, 0.0)).unwrap();
+        let rgba = busy_scene(w, h, &chart, &decoy, 0x5eed + n as u64);
+        let picture = Picture { rgba: &rgba, width: w, height: h, origin: [0.0; 2], scale: 1.0 };
+        let started = std::time::Instant::now();
+        let found = locate(&picture, &COLORCHECKER_2014).unwrap_or_else(|| panic!("case {n}: no chart found"));
+        println!("case {n}: found in {:.2} s", started.elapsed().as_secs_f64());
+        let off = (0..4).map(|k| (found.corners[k][0] - truth[k][0]).hypot(found.corners[k][1] - truth[k][1])).fold(0.0, f64::max) / pitch;
+        println!("case {n}: pitch {pitch}, turned {degrees}°: score {:.3}, runner-up {:?}, corners {off:.3} of a pitch from the truth", found.score, found.runner_up);
+        assert!(off < 0.05, "case {n}: {off}");
+        assert!(found.runner_up.is_none_or(|r| r < found.score - 0.3), "case {n}: {found:?}");
+    }
+}
+
+/// A scene with no chart (only the decoy) is not given one.
+#[test]
+fn no_chart_is_found_where_there_is_none() {
+    use lopsy_core::chart_calibration::locate::locate;
+    use lopsy_core::chart_calibration::snap::Picture;
+    let (w, h) = (640u32, 430u32);
+    // The "chart" lies outside the frame.
+    let away = ChartGeometry::from_corner_centres(placed([5000.0, 5000.0], 30.0, 0.0)).unwrap();
+    let decoy = ChartGeometry::from_corner_centres(placed([320.0, 200.0], 30.0, 0.0)).unwrap();
+    let rgba = busy_scene(w, h, &away, &decoy, 0xfeed);
+    let picture = Picture { rgba: &rgba, width: w, height: h, origin: [0.0; 2], scale: 1.0 };
+    let found = locate(&picture, &COLORCHECKER_2014);
+    println!("{found:?}");
+    assert!(found.is_none_or(|f| f.score < 0.6), "{found:?}");
+}
+

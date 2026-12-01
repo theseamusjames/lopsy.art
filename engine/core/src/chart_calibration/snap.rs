@@ -20,9 +20,9 @@
 use super::sample::ChartGeometry;
 
 /// The squares' half sides tried, in pitches, smallest first.
-const SIZES: [f64; 7] = [0.28, 0.32, 0.35, 0.38, 0.40, 0.42, 0.44];
+const SIZES: [f64; 6] = [0.30, 0.35, 0.38, 0.40, 0.42, 0.44];
 /// Sample points along each side of a square.
-const GRID: usize = 15;
+const GRID: usize = 11;
 /// How much the best spread may grow over the smallest size's before a
 /// size counts as too large.
 const GROWTH: f64 = 2.0;
