@@ -110,7 +110,10 @@ Appendix A. Re-check them before building on them.
 - Video and audio. Files that are not images are skipped at import, with
   a count.
 - RAW formats other than RAF and DNG, and HEIC (open question 3). Users
-  with other cameras can convert to DNG first.
+  with other cameras can convert to DNG first. (Built since: Sony ARW,
+  Canon CR2, Nikon NEF; AVIF, HEIC/HEIF and JPEG XL import everywhere and
+  edit where the browser decodes them, which for HEIC is Safari only;
+  see "Not built".)
 - A phone layout (tablet comes after 1.0), printing, tethered capture,
   face recognition and plug-ins.
 - HDR editing and HDR export. The pipeline is built so they can come
@@ -1171,7 +1174,7 @@ interface Asset {
   sha256: string;
   fileName: string;              // as imported
   byteSize: number;
-  format: 'raf' | 'dng' | 'jpeg' | 'png' | 'webp' | 'lopsy';
+  format: 'raf' | 'dng' | 'arw' | 'cr2' | 'nef' | 'jpeg' | 'png' | 'webp' | 'avif' | 'heic' | 'jxl' | 'lopsy';
   capturedAt: string | null;     // EXIF DateTimeOriginal, with offset when known
   importedAt: string;
   importId: string;
@@ -1748,6 +1751,22 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
 - RAW formats other than Fujifilm RAF, and Fujifilm's lossy compressed RAF
   (about 2–3 days with a sample file); HDR editing and export (Phase 6).
 - Tiled rendering for images larger than the GPU's texture limit.
+- **A decoder of our own for HEIC/HEIF and JPEG XL.** Both import in
+  every browser (the original untouched, its EXIF, size and orientation
+  read from the file's boxes) and open wherever the browser decodes them:
+  HEIC in Safari only, JPEG XL in Safari and the browsers that have turned
+  it on. Elsewhere a HEIC's preview is the JPEG it holds, if any, and the
+  Edit view says why it cannot open the photo and where it can. HEVC
+  carries patent licensing, so no HEVC decoder is planned; a JPEG XL
+  decoder (royalty-free) could be compiled into the engine if browsers
+  that lack one matter (`apps/photonamous/FEATURES.md`, *Import*).
+- **HDR AVIF, HEIC and JPEG XL as HDR.** A PQ or HLG picture is edited as
+  the browser's SDR rendering: the 2D canvas the browser decodes into
+  tone-maps it. Chromium does give the HDR values to a WebGL float
+  texture uploaded straight from the `ImageBitmap` (measured: a PQ white
+  of 10,000 nits arrives as 5.23, extended sRGB, about 48 times SDR
+  white), so an engine upload from an `ImageBitmap` would keep them; not
+  built.
 
 ### Verified, and not
 
