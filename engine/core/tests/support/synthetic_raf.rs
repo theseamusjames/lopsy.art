@@ -40,9 +40,40 @@ impl SyntheticRaf {
     }
 
     pub fn build(&self) -> Vec<u8> {
-        let pixels = self.pixels();
+        self.build_from(&self.pixels())
+    }
+
+    /// The file with `scene` as its picture: `scene(x, y)` is the camera's
+    /// own RGB at pixel (x, y) of the cropped frame (before orientation),
+    /// as a fraction of the range from the black level (1024) to the 14-bit
+    /// white level (16383), clipped there. Rows above the crop are at the
+    /// black level, as `build`'s are; columns left of it take the scene's
+    /// first column.
+    pub fn build_scene(&self, scene: impl Fn(usize, usize) -> [f32; 3]) -> Vec<u8> {
+        let (w, h) = (self.raw_w as usize, self.raw_h as usize);
+        let (top, left) = (self.crop_top as usize, self.crop_left as usize);
+        let mut px = vec![1024u16; w * h];
+        for row in top..h {
+            for col in 0..w {
+                let rgb = scene(col.saturating_sub(left), row - top);
+                // The decoder reads this file's pattern with 0 as red and 2
+                // as blue (`raf::raw_frame_cfa`), and finds its phase from
+                // the data; `pixels`, whose colours nothing checks, has
+                // them the other way round.
+                let v = match XTRANS_PATTERN[(row % 6) * 6 + (col % 6)] {
+                    0 => rgb[0],
+                    1 => rgb[1],
+                    _ => rgb[2],
+                };
+                px[row * w + col] = (1024.0 + v.clamp(0.0, 1.0) * (16383.0 - 1024.0)).round() as u16;
+            }
+        }
+        self.build_from(&px)
+    }
+
+    fn build_from(&self, pixels: &[u16]) -> Vec<u8> {
         let cfa_header = self.cfa_header();
-        let cfa_tiff = cfa_tiff(self.raw_w, self.raw_h, &pixels);
+        let cfa_tiff = cfa_tiff(self.raw_w, self.raw_h, pixels);
         let jpeg = exif_jpeg(self.orientation);
 
         let jpeg_off = 160u32;
