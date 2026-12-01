@@ -1,0 +1,163 @@
+import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { MAX_SPOTS, addSpot, liveSpots, type BrushStrokeShape, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { newShortId } from '@lopsy/photos-core/library/ids';
+import type { Json } from '@lopsy/photos-core/library/types';
+import { docToSource, type AreaFrame } from '../../engine/areas';
+import { offsetFromDoc, spotToDoc } from '../../engine/spots';
+import type { DevelopEngine } from '../../engine/develop-engine';
+import { showToast } from '../../app/toasts';
+import { clientToDoc, docScale, isOnDocument, type DocumentSize, type StageBox } from '../stage-point';
+import { BrushCursor } from '../strokes/BrushCursor/BrushCursor';
+import { useStrokePainting, type StrokePainting } from '../strokes/use-stroke-painting';
+import { cleanSpotSettings, fallbackOffset, placeLabel, shapeFromStroke, sizeToRadius, steppedSpotSize, type SpotToolSettings } from '../spot-edit';
+
+/** Where the spot tool's settings are kept on the device. */
+const SETTINGS_KEY = 'photonamous.spot-tool';
+
+function loadSettings(): SpotToolSettings {
+  try {
+    return cleanSpotSettings(JSON.parse(globalThis.localStorage?.getItem(SETTINGS_KEY) ?? 'null'));
+  } catch {
+    return cleanSpotSettings(null);
+  }
+}
+
+function saveSettings(settings: SpotToolSettings): void {
+  try {
+    globalThis.localStorage?.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Storage is full or off: the settings still hold for this visit.
+  }
+}
+
+export interface SpotToolOptions {
+  readonly stageRef: RefObject<HTMLElement | null>;
+  readonly canvasRef: RefObject<HTMLCanvasElement | null>;
+  readonly engine: DevelopEngine | null;
+  /** Whether the photo takes new spots now: Spot fixes open, nothing else drawn over the photo, not Before. */
+  readonly isActive: boolean;
+  /** The recipe a new spot is added to (the saved one). */
+  readonly recipe: Recipe;
+  readonly box: StageBox | null;
+  readonly docSize: DocumentSize | null;
+  readonly frame: AreaFrame | null;
+  readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  /** A spot was placed: it is the selected one. */
+  readonly onPlaced: (id: string) => void;
+  readonly announce: (text: string) => void;
+}
+
+export interface SpotTool {
+  readonly painting: StrokePainting;
+  readonly isActive: boolean;
+  readonly settings: SpotToolSettings;
+  readonly onSettingsChange: (settings: SpotToolSettings, isSliding: boolean) => void;
+  /** [ and ]: one size smaller or larger; false when the tool is not in use. */
+  readonly stepSize: (direction: -1 | 1) => boolean;
+  /** The stroke being painted, normalized to the source, to show on the photo; null when none is. */
+  readonly painted: BrushStrokeShape | null;
+  /** Whether a spot is being placed (its source looked for). */
+  readonly isPlacing: boolean;
+  readonly cursor: ReactNode;
+}
+
+/**
+ * Placing spot fixes on the photo: a click puts a circle of the tool's
+ * Size there, a drag paints a brushed shape; then the engine looks for the
+ * source whose surroundings best match (`findSpotSource`), and the spot is
+ * added as one step with that source.
+ */
+export function useSpotTool({ stageRef, canvasRef, engine, isActive, recipe, box, docSize, frame, onCommit, onPlaced, announce }: SpotToolOptions): SpotTool {
+  const [settings, setSettingsState] = useState(loadSettings);
+  const [isSliding, setIsSliding] = useState(false);
+  const [painted, setPainted] = useState<BrushStrokeShape | null>(null);
+  const [isPlacing, setIsPlacing] = useState(false);
+  const latest = useRef({ recipe, frame, docSize, engine, settings });
+  latest.current = { recipe, frame, docSize, engine, settings };
+
+  const setSettings = useCallback((next: SpotToolSettings) => {
+    const clean = cleanSpotSettings(next);
+    setSettingsState(clean);
+    saveSettings(clean);
+  }, []);
+
+  const place = async (stroke: BrushStrokeShape) => {
+    const { frame: f, docSize: doc, engine: e, settings: s } = latest.current;
+    if (!f || !doc) return;
+    const shape = shapeFromStroke(stroke, { width: f.sourceWidth, height: f.sourceHeight });
+    const fields = { mode: s.mode, shape, dx: 0, dy: 0, feather: s.feather, opacity: s.opacity };
+    const docSpot = spotToDoc(fields, f);
+    setIsPlacing(true);
+    let found: { x: number; y: number } | null = null;
+    try {
+      found = e ? await e.findSpotSource(docSpot) : null;
+    } catch (err) {
+      console.warn('Photonamous: no source was found for the spot', err);
+    } finally {
+      setIsPlacing(false);
+    }
+    const offset = found ?? fallbackOffset(docSpot, doc);
+    const { dx, dy } = offsetFromDoc(docSpot.points[0] ?? { x: 0, y: 0 }, offset, f);
+    const id = newShortId();
+    const values = addSpot(latest.current.recipe, id, { ...fields, dx, dy });
+    if (!values) {
+      showToast(`A photo holds ${MAX_SPOTS} spot fixes. Delete one to add another.`);
+      return;
+    }
+    onCommit(values, placeLabel(s.mode));
+    onPlaced(id);
+    announce(found ? `${placeLabel(s.mode)} added, with a source chosen nearby` : `${placeLabel(s.mode)} added`);
+  };
+
+  // A spot's shape is the brush's whole footprint: it never follows edges.
+  const strokeSettings = { size: settings.size, feather: settings.feather, flow: 100, erase: false, edges: false };
+  const painting = useStrokePainting({
+    locate: (clientX, clientY) => {
+      const stage = stageRef.current;
+      if (!stage || !box || !docSize || !frame) return null;
+      const doc = clientToDoc(clientX, clientY, stage.getBoundingClientRect(), box, docSize);
+      return { source: docToSource(doc, frame), isOnPhoto: isOnDocument(doc, docSize) };
+    },
+    sourceSize: () => (frame ? { width: frame.sourceWidth, height: frame.sourceHeight } : null),
+    settings: strokeSettings,
+    canStart: () => {
+      if (!isActive || isPlacing) return false;
+      if (liveSpots(recipe).length >= MAX_SPOTS) {
+        showToast(`A photo holds ${MAX_SPOTS} spot fixes. Delete one to add another.`);
+        return false;
+      }
+      return true;
+    },
+    onDraft: setPainted,
+    onCommit: (stroke) => {
+      setPainted(null);
+      void place({ ...stroke, s: sizeToRadius(latest.current.settings.size) });
+    },
+    onCancel: () => setPainted(null),
+  });
+
+  const onSettingsChange = (next: SpotToolSettings, sliding: boolean) => {
+    setSettings(next);
+    setIsSliding(sliding);
+  };
+
+  const stepSize = (direction: -1 | 1) => {
+    if (!isActive) return false;
+    setSettings({ ...settings, size: steppedSpotSize(settings.size, direction) });
+    return true;
+  };
+
+  const isShown = isActive && box !== null && docSize !== null && frame !== null;
+  const radius = isShown ? sizeToRadius(settings.size) * Math.max(frame.sourceWidth, frame.sourceHeight) * docScale(box, docSize) : 0;
+  const cursor = isShown ? (
+    <BrushCursor
+      areaRef={stageRef}
+      paintRef={canvasRef}
+      radius={radius}
+      feather={settings.feather}
+      previewAt={isSliding ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null}
+    />
+  ) : null;
+
+  return { painting, isActive: isShown, settings, onSettingsChange, stepSize, painted, isPlacing, cursor };
+}
