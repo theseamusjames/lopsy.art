@@ -73,7 +73,7 @@ describe('how an import ends', () => {
     const done = { finished: true, items: [item('done', 100), item('done', 100), item('duplicate', 100)] };
     expect(importHeadline(done, importStats(done), 0)).toBe('Imported 2 photos, skipped 1 already in the library');
     // The JPEG half of a RAW+JPEG pair is a file, not a photo.
-    expect(importHeadline(done, importStats(done), 1)).toBe('Imported 1 photo (2 files: RAW+JPEG pairs count once), skipped 1 already in the library');
+    expect(importHeadline(done, importStats(done), 1)).toBe('Imported 1 photo (2 files: a RAW and its JPEG or HEIF count once), skipped 1 already in the library');
     const parked = { finished: true, items: [item('done', 100), { ...item('queued', 100), error: 'Waiting to retry: network down' }] };
     expect(importHeadline(parked, importStats(parked), 0)).toBe('Imported 1 photo · 1 photo waiting to try again');
     const paused = { finished: true, items: [item('done', 100), { ...item('queued', 100), error: 'Paused' }] };

@@ -105,7 +105,7 @@ export function endedCleanly(end: ImportEnd): boolean {
 /**
  * The strip's headline, and a clean import's toast: progress while it runs,
  * then its outcome, counting photos as the grid does (`pairHalves` JPEG
- * halves of RAW+JPEG pairs are files, not photos of their own).
+ * halves of RAW+JPEG and RAW+HEIF pairs are files, not photos of their own).
  */
 export function importHeadline(progress: ImportProgress, stats: ImportStats, pairHalves: number): string {
   if (progress.stopped && !progress.finished) return 'Stopping the import…';
@@ -114,7 +114,7 @@ export function importHeadline(progress: ImportProgress, stats: ImportStats, pai
   if (progress.finished && stats.paused > 0) return `Import paused · ${plural(stats.paused, 'photo')} still to go`;
   if (progress.finished && waiting > 0) return `Imported ${plural(stats.done, 'photo')} · ${plural(waiting, 'photo')} waiting to try again`;
   if (progress.finished) {
-    const pairs = pairHalves > 0 ? ` (${plural(stats.done, 'file')}: RAW+JPEG pairs count once)` : '';
+    const pairs = pairHalves > 0 ? ` (${plural(stats.done, 'file')}: a RAW and its JPEG or HEIF count once)` : '';
     const skipped = stats.duplicates > 0 ? `, skipped ${stats.duplicates} already in the library` : '';
     return `Imported ${plural(stats.done - pairHalves, 'photo')}${pairs}${skipped}${unshownWords(progress.items)}`;
   }
