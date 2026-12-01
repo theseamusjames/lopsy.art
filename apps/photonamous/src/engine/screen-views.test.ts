@@ -16,7 +16,7 @@ function setup(): { views: ScreenViews; sent: ScreenViewState[]; engine: () => S
     send: (state) => sent.push(state),
     holdChanged: () => holdChanges.push(views.isHeld()),
   });
-  const engine = (): ScreenViewState => sent[sent.length - 1] ?? { shadows: false, highlights: false, detailMask: false };
+  const engine = (): ScreenViewState => sent[sent.length - 1] ?? { shadows: false, highlights: false, detailMask: false, print: 'off' };
   return { views, sent, engine, holdChanges };
 }
 
@@ -24,25 +24,25 @@ describe('ScreenViews', () => {
   it('sends a change at once while no read is out', () => {
     const { views, engine } = setup();
     views.set({ shadows: true, highlights: true });
-    expect(engine()).toEqual({ shadows: true, highlights: true, detailMask: false });
+    expect(engine()).toEqual({ shadows: true, highlights: true, detailMask: false, print: 'off' });
   });
 
   it('keeps the views off until the last of overlapping reads ends', async () => {
     const { views, engine } = setup();
-    views.set({ shadows: true, highlights: true, detailMask: true });
+    views.set({ shadows: true, highlights: true, detailMask: true, print: 'off' });
     const exportRead = deferred();
     const sampleRead = deferred();
     const exporting = views.hold(() => exportRead.promise);
-    expect(engine()).toEqual({ shadows: false, highlights: false, detailMask: false });
+    expect(engine()).toEqual({ shadows: false, highlights: false, detailMask: false, print: 'off' });
     const sampling = views.hold(() => sampleRead.promise);
     sampleRead.resolve();
     await sampling;
     // The export is still out: a sample that ended first must not turn the warning back on.
-    expect(engine()).toEqual({ shadows: false, highlights: false, detailMask: false });
+    expect(engine()).toEqual({ shadows: false, highlights: false, detailMask: false, print: 'off' });
     expect(views.isHeld()).toBe(true);
     exportRead.resolve();
     await exporting;
-    expect(engine()).toEqual({ shadows: true, highlights: true, detailMask: true });
+    expect(engine()).toEqual({ shadows: true, highlights: true, detailMask: true, print: 'off' });
     expect(views.isHeld()).toBe(false);
   });
 
@@ -52,19 +52,19 @@ describe('ScreenViews', () => {
     const reading = views.hold(() => read.promise);
     const before = sent.length;
     views.set({ highlights: true });
-    views.set({ detailMask: true });
+    views.set({ detailMask: true, print: 'off' });
     expect(sent.length).toBe(before);
-    expect(views.wanted()).toEqual({ shadows: false, highlights: true, detailMask: true });
+    expect(views.wanted()).toEqual({ shadows: false, highlights: true, detailMask: true, print: 'off' });
     read.resolve();
     await reading;
-    expect(engine()).toEqual({ shadows: false, highlights: true, detailMask: true });
+    expect(engine()).toEqual({ shadows: false, highlights: true, detailMask: true, print: 'off' });
   });
 
   it('lets the views go when the read fails', async () => {
     const { views, engine } = setup();
     views.set({ shadows: true });
     await expect(views.hold(() => Promise.reject(new Error('lost')))).rejects.toThrow('lost');
-    expect(engine()).toEqual({ shadows: true, highlights: false, detailMask: false });
+    expect(engine()).toEqual({ shadows: true, highlights: false, detailMask: false, print: 'off' });
     expect(views.isHeld()).toBe(false);
   });
 
@@ -85,5 +85,19 @@ describe('ScreenViews', () => {
     const { views, sent } = setup();
     await views.hold(() => Promise.resolve());
     expect(sent).toEqual([]);
+  });
+
+  it('holds the print preview off while an export draws, and shows it again after', async () => {
+    const { views, engine } = setup();
+    views.set({ print: 'warn' });
+    expect(engine().print).toBe('warn');
+    const read = deferred();
+    const out = views.hold(() => read.promise);
+    expect(engine().print).toBe('off');
+    views.set({ print: 'on' });
+    expect(engine().print).toBe('off');
+    read.resolve();
+    await out;
+    expect(engine().print).toBe('on');
   });
 });

@@ -108,3 +108,10 @@ export function openFailureFileError(
   }
   return { kind: 'decode-failed', reason: 'Photo could not be decoded', format };
 }
+
+/** A file added as a printer profile that the engine could not read, or one too large to keep: never its name or its contents. */
+export function printProfileFileError(cause: 'unreadable' | 'too-large', limit: number): FileError {
+  return cause === 'too-large'
+    ? { kind: 'too-large', reason: 'Printer profile larger than the limit', format: 'other', limit }
+    : { kind: 'decode-failed', reason: 'Printer profile could not be read', format: 'other' };
+}
