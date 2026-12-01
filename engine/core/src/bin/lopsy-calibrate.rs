@@ -384,8 +384,8 @@ fn run(a: Args) -> Result<(), String> {
         let text = snapped.corners.iter().map(|p| format!("{:.0},{:.0}", p[0], p[1])).collect::<Vec<_>>().join(" ");
         eprintln!("Snapped the corners to \"{text}\" (moved up to {:.2} of a pitch)", snapped.moved);
         notes.push(format!("corners snapped to \"{text}\", moved up to {:.2} of a pitch; squares of {:.0}% of a pitch fit the patches", snapped.moved, snapped.half * 200.0));
-        if snapped.moved > 0.2 {
-            notes.push("WARNING: the snap moved a corner more than a fifth of a pitch: check the preview, and give closer corners".into());
+        if snapped.moved > 0.25 {
+            notes.push("WARNING: the snap moved a corner more than a quarter of a pitch, further than it can be trusted to: check the preview, and give closer corners".into());
         }
         corners = snapped.corners;
     }

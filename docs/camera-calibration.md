@@ -106,7 +106,7 @@ square about every patch centre and, at each size, moves the corners
 the 24 squares as even as they can be, stopping at the first size whose
 squares no longer fit. Corners up to about a quarter of a pitch out come
 back to within 0.02 of a pitch on the synthetic charts; the report says how
-far they moved, and warns past a fifth of a pitch.
+far they moved, and warns past a quarter of a pitch.
 
 ### The reference values
 
@@ -176,18 +176,23 @@ one the fits are compared with.
 | Case | Matrix off | Mean ΔE00 fitted | X-T5's matrix |
 |---|---|---|---|
 | Exact chart, seen at an angle | 0.0000 | 0.00 | 1.95 |
-| Noise, white balance, 30 % lens fall-off, light taken as even | 0.035 | 0.56 | 2.02 |
-| the same, kL = 2 | 0.019 | 0.56 | |
-| the same, light fitted | 0.003 | 0.08 | |
-| Light falling 20 % across the frame, light taken as even | 0.016 | 0.69 | |
-| the same, light fitted | 0.004 | 0.08 | |
-| White patch clipped and left out | 0.029 | 0.51 | |
+| Noise, white balance, 30 % lens fall-off, light taken as even | 0.033 | 0.54 | 2.02 |
+| the same, kL = 2 | 0.017 | 0.55 | |
+| the same, light fitted | 0.0006 | 0.03 | |
+| Light falling 20 % across the frame, light taken as even | 0.015 | 0.68 | |
+| the same, light fitted | 0.0014 | 0.03 | |
+| White patch clipped and left out (light taken as even) | 0.027 | 0.50 | |
 | Exact chart in a synthetic X-Trans RAF, through the RAW interface | 0.0009 | 0.02 | 1.95 |
-| Noisy chart with fall-off in that RAF, light fitted | 0.012 | 0.23 | 2.00 |
+| Noise and fall-off in that RAF, light taken as even | 0.029 | 0.54 | 2.02 |
+| the same, light fitted | 0.0045 | 0.07 | 1.96 |
 
-The noise is shot and read noise (variance `2e-4 · v + 0.002²` of the
-white level); each patch is measured from about 1,300 (the RAF) to 2,800
-pixels.
+The noise is a base-ISO sensor's: shot noise of about 50,000 electrons at
+the white level and a read noise of 8 levels in 16,383 (variance
+`2e-5 · v + 0.0005²` of the white level). Each patch is measured from about
+1,300 (the RAF) to 2,800 pixels. Every case passes its test's tolerance
+with seven other noise draws. With ten times that noise variance (about
+ISO 1600), the RAF case's matrix moved by 0.025 to 0.05 from one noise draw
+to the next: calibrate from base-ISO shots.
 
 ## Which bodies to calibrate first
 
