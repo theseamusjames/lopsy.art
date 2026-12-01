@@ -953,10 +953,24 @@ the newer version made.
   history step named after it ("Exposure +0.50"); a click or key that
   changes nothing makes none.
 - **Crop** tool: drag the frame; **Aspect** Free, Original, 1 : 1,
-  4 : 5, 3 : 2 or 16 : 9, made landscape or portrait; Reset, Done (Enter)
-  or Cancel (Escape). It opens on Original, so a drag keeps the photo's
-  shape until another is chosen (a crop already made in a fixed ratio
-  opens on that one, and one of any other shape on Free). The crop
+  4 : 5, 8.5 : 11 (letter), 4 : 3, 5 : 7, 3 : 2, 16 : 9, 65 : 24
+  (panorama) or **Custom**, made landscape or portrait; Reset, Done
+  (Enter) or Cancel (Escape). Custom shows a width and a height box: a
+  ratio typed there (whole numbers or decimals, a point or a comma; a
+  whole ratio such as "16:9" or "65 x 24" typed in one box fills both)
+  is taken as it is typed, each fitted into the crop as it was when the
+  typing began. Each side must be above 0 and at most 10000, and the
+  long side at most 10 times the short one; a ratio outside that is
+  not taken, its box is marked and the reason shows under the options
+  (and is read out). The width and height say which way up it is, and
+  the landscape and portrait button swaps them. The ratios typed are
+  remembered on this device (the last eight, newest first): Custom
+  starts from the last one, or the first time from the crop's own shape
+  in small numbers (4 : 3, not 640 : 480). It opens on Original, so a
+  drag keeps the photo's shape until another is chosen (a crop already
+  made in a fixed ratio opens on that one, one made at a Custom ratio
+  remembered on this device opens on Custom with it, and one of any
+  other shape on Free). The crop
   follows rotation and flips. These options
   sit at the bottom of the stage, and while Crop is open a fitted photo
   is fitted above them, so they do not hide its bottom edge (when a
@@ -1710,6 +1724,9 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
     options' grip ("Move crop options", next after the edges) takes the
     arrow keys, 10 px a press or 50 px with Shift, and Enter or Space
     sends the options to the top or the bottom without applying the crop.
+    Custom's boxes ("Ratio width", "Ratio height", a group named "Custom
+    ratio") follow the Aspect menu; a refused one is marked invalid and
+    described by the reason, which a live region also reads out.
   - *Mask*: a mask's components are a list ("Mask 1 components"): each
     row's name is a button that says whether it is the selected one, how
     it combines is a menu button named for it ("How Brush 2 combines:

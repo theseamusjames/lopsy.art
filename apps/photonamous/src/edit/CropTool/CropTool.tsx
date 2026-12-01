@@ -1,7 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
-import { Check, GripVertical, RectangleHorizontal, RectangleVertical, RotateCcw, X } from 'lucide-react';
+import { Check, GripVertical, RotateCcw, X } from 'lucide-react';
 import {
-  ASPECT_PRESETS,
   FULL_RECT,
   aspectRatio,
   cropPixels,
@@ -10,10 +9,13 @@ import {
   startingAspect,
   type AspectId,
   type CropHandle,
+  type CustomRatio,
   type Rect,
 } from '../../engine/crop';
 import { BAR_CLEARANCE, BAR_EDGE_GAP, CROP_EDGES, cropAfterEdgeKey, cropWithField, edgePosition, edgeValueText, isBarOnTop, type CropEdge, type CropField, type PixelSize } from '../crop-keys';
 import { barOffset, isBarDrag, isBarHigh, loadBarPlace, otherEnd, placeAfterKey, placeAt, saveBarPlace, type BarPlace, type Size } from '../crop-bar';
+import { loadCustomRatios, nearestRatio, rememberCustomRatio } from '../crop-ratio';
+import { CropAspect } from '../CropAspect/CropAspect';
 import styles from './CropTool.module.css';
 
 export interface CropToolProps {
@@ -89,9 +91,18 @@ const isSameSize = (a: Size, b: Size): boolean => a.width === b.width && a.heigh
  */
 export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel, onBarRoom }: CropToolProps) {
   const imageAspect = imageSize.height > 0 ? imageSize.width / imageSize.height : 1;
-  // Original to begin with (the whole photo, or a crop of its shape); a crop of another shape opens on its own.
-  const [aspect, setAspect] = useState<AspectId>(() => startingAspect(rect, imageAspect).id);
-  const [isPortrait, setIsPortrait] = useState(() => startingAspect(rect, imageAspect).isPortrait);
+  // Original to begin with (the whole photo, or a crop of its shape); a crop of another shape opens on its own,
+  // Custom's among them when it is one typed on this device.
+  const [start] = useState(() => {
+    const customs = loadCustomRatios();
+    return { ...startingAspect(rect, imageAspect, customs), lastCustom: customs[0] ?? null };
+  });
+  const [aspect, setAspect] = useState<AspectId>(start.id);
+  const [isPortrait, setIsPortrait] = useState(start.isPortrait);
+  // Custom's ratio, width to height as its boxes show it: the crop's, else the last one typed here, else none yet.
+  const [custom, setCustom] = useState<CustomRatio | null>(start.custom ?? start.lastCustom);
+  // The crop that typing a Custom ratio fits each ratio into, so that typing 16 : 9 over 3 : 2 does not shrink it at "1".
+  const customBase = useRef<Rect | null>(null);
   const [activeHandle, setActiveHandle] = useState<CropHandle | null>(null);
   const [field, setField] = useState<{ readonly id: CropField; readonly text: string } | null>(null);
   const [focusedEdge, setFocusedEdge] = useState<CropEdge | null>(null);
@@ -109,7 +120,7 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
   const barRef = useRef<HTMLDivElement>(null);
   const hintId = useId();
   const gripHintId = useId();
-  const ratio = aspectRatio(aspect, imageAspect, isPortrait);
+  const ratio = aspectRatio(aspect, imageAspect, isPortrait, custom);
 
   useEffect(() => {
     firstEdge.current?.focus();
@@ -140,8 +151,13 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
   }, [room]);
   useEffect(() => () => onBarRoomRef.current?.(0), []);
 
-  const keys = useRef({ onDone, onCancel });
-  keys.current = { onDone, onCancel };
+  // A crop made at a Custom ratio remembers it, so that it reopens on Custom (crop.ts startingAspect).
+  const done = () => {
+    if (aspect === 'custom' && custom) rememberCustomRatio(custom);
+    onDone();
+  };
+  const keys = useRef({ onDone: done, onCancel });
+  keys.current = { onDone: done, onCancel };
   useEffect(() => {
     const handleKey = (e: globalThis.KeyboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : null;
@@ -160,11 +176,40 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
     return () => window.removeEventListener('keydown', handleKey);
   }, []);
 
-  const applyAspect = (nextAspect: AspectId, nextPortrait: boolean) => {
+  const applyAspect = (nextAspect: AspectId, nextPortrait: boolean, nextCustom: CustomRatio | null = custom) => {
     setAspect(nextAspect);
     setIsPortrait(nextPortrait);
-    const r = aspectRatio(nextAspect, imageAspect, nextPortrait);
+    setCustom(nextCustom);
+    const r = aspectRatio(nextAspect, imageAspect, nextPortrait, nextCustom);
     if (r !== null) onChange(fitAspect(nextAspect === aspect && nextPortrait !== isPortrait ? FULL_RECT : rect, r, imageAspect));
+  };
+
+  /** A ratio's way up: portrait when it is taller than wide, as it was when square. */
+  const isTall = (r: CustomRatio, otherwise: boolean) => (r.width === r.height ? otherwise : r.width < r.height);
+
+  const handleAspect = (id: AspectId) => {
+    if (id !== 'custom') {
+      applyAspect(id, isPortrait);
+      return;
+    }
+    // The last ratio typed on this device, or, the first time, the crop's own shape in small numbers.
+    const pixels = cropPixels(rect, imageSize.width, imageSize.height);
+    const next = custom ?? nearestRatio(pixels.height > 0 ? pixels.width / pixels.height : imageAspect);
+    applyAspect('custom', isTall(next, isPortrait), next);
+  };
+
+  const handleTurn = () => {
+    // Custom's boxes say which way up it is: turning swaps them.
+    const turned = aspect === 'custom' && custom ? { width: custom.height, height: custom.width } : custom;
+    applyAspect(aspect, !isPortrait, turned);
+  };
+
+  const handleCustom = (next: CustomRatio) => {
+    const nextPortrait = isTall(next, isPortrait);
+    setCustom(next);
+    setIsPortrait(nextPortrait);
+    const r = aspectRatio('custom', imageAspect, nextPortrait, next);
+    if (r !== null) onChange(fitAspect(customBase.current ?? rect, r, imageAspect));
   };
 
   const handlePointerDown = (handle: CropHandle) => (e: PointerEvent<HTMLElement>) => {
@@ -187,6 +232,8 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
   const handlePointerUp = (e: PointerEvent<HTMLElement>) => {
     if (drag.current?.pointerId !== e.pointerId) return;
     drag.current = null;
+    // A drag while a Custom box keeps focus: the next ratio typed fits into the crop as it now is.
+    if (customBase.current) customBase.current = rect;
     setActiveHandle(null);
   };
 
@@ -365,28 +412,21 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
         </button>
         <div className={styles.controls}>
           <div className={styles.row}>
-            <select
-              className={styles.select}
-              aria-label="Aspect"
-              value={aspect}
-              onChange={(e) => applyAspect(e.currentTarget.value as AspectId, isPortrait)}
-            >
-              {ASPECT_PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className={styles.iconButton}
-              aria-label={isPortrait ? 'Make landscape' : 'Make portrait'}
-              title={isPortrait ? 'Landscape' : 'Portrait'}
-              disabled={aspect === 'free' || aspect === '1:1'}
-              onClick={() => applyAspect(aspect, !isPortrait)}
-            >
-              {isPortrait ? <RectangleVertical size={16} aria-hidden /> : <RectangleHorizontal size={16} aria-hidden />}
-            </button>
+            <CropAspect
+              aspect={aspect}
+              isPortrait={isPortrait}
+              custom={custom}
+              onAspect={handleAspect}
+              onTurn={handleTurn}
+              onCustom={handleCustom}
+              onCustomStart={() => {
+                customBase.current = rect;
+              }}
+              onCustomEnd={(typed) => {
+                customBase.current = null;
+                rememberCustomRatio(typed);
+              }}
+            />
             <button
               type="button"
               className={styles.button}
@@ -403,7 +443,7 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
               <X size={14} aria-hidden />
               <span>Cancel</span>
             </button>
-            <button type="button" className={styles.primary} onClick={onDone}>
+            <button type="button" className={styles.primary} onClick={done}>
               <Check size={14} aria-hidden />
               <span>Done</span>
             </button>

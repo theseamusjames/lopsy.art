@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { QuarterTurns } from '@lopsy/photos-core/library/recipe';
 import {
+  ASPECT_PRESETS,
   FULL_RECT,
   appliedCropSize,
+  orientRatio,
   aspectRatio,
   clampRect,
   cropPixels,
@@ -88,6 +90,39 @@ describe('aspect', () => {
     expect(aspectRatio('1:1', 2, true)).toBe(1);
     expect(aspectRatio('original', 4 / 3, false)).toBeCloseTo(4 / 3);
     expect(aspectRatio('original', 2 / 3, true)).toBeCloseTo(2 / 3);
+  });
+
+  it('gives the print and panorama ratios', () => {
+    expect(aspectRatio('4:3', 1, false)).toBeCloseTo(4 / 3);
+    expect(aspectRatio('5:7', 1, false)).toBeCloseTo(7 / 5);
+    expect(aspectRatio('5:7', 1, true)).toBeCloseTo(5 / 7);
+    expect(aspectRatio('8.5:11', 1, true)).toBeCloseTo(8.5 / 11);
+    expect(aspectRatio('65:24', 1, false)).toBeCloseTo(65 / 24);
+  });
+
+  it('lists every fixed ratio once, from square to wide, between Original and Custom', () => {
+    const ids = ASPECT_PRESETS.map((p) => p.id);
+    expect(ids[0]).toBe('free');
+    expect(ids[1]).toBe('original');
+    expect(ids.at(-1)).toBe('custom');
+    const fixed = ids.slice(2, -1).map((id) => aspectRatio(id, 1, false) ?? 0);
+    expect(fixed).toEqual([...fixed].sort((a, b) => a - b));
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("takes Custom's ratio landscape, turned for portrait, and is Free without one", () => {
+    expect(aspectRatio('custom', 1.5, false, { width: 7, height: 3 })).toBeCloseTo(7 / 3);
+    expect(aspectRatio('custom', 1.5, true, { width: 7, height: 3 })).toBeCloseTo(3 / 7);
+    expect(aspectRatio('custom', 1.5, true, { width: 3, height: 7 })).toBeCloseTo(3 / 7);
+    expect(aspectRatio('custom', 1.5, true, { width: 2, height: 2 })).toBe(1);
+    expect(aspectRatio('custom', 1.5, false, null)).toBeNull();
+    expect(aspectRatio('custom', 1.5, false, { width: 0, height: 3 })).toBeNull();
+  });
+
+  it('turns a ratio either way up', () => {
+    expect(orientRatio({ width: 3, height: 7 }, false)).toEqual({ width: 7, height: 3 });
+    expect(orientRatio({ width: 7, height: 3 }, true)).toEqual({ width: 3, height: 7 });
+    expect(orientRatio({ width: 7, height: 3 }, false)).toEqual({ width: 7, height: 3 });
   });
 
   it('fits a square inside a 640x480 image', () => {
@@ -221,7 +256,32 @@ describe('the preset Crop opens on', () => {
     expect(startingAspect({ x: 0, y: 0, width: 1, height: (1.5 * 9) / 16 }, 1.5)).toEqual({ id: '16:9', isPortrait: false });
   });
 
+  it('knows the print and panorama ratios', () => {
+    // 5 : 7 upright on a 3 : 2 photo: all of its height.
+    expect(startingAspect({ x: 0, y: 0, width: 5 / 7 / 1.5, height: 1 }, 1.5)).toEqual({ id: '5:7', isPortrait: true });
+    expect(startingAspect({ x: 0, y: 0, width: 1, height: (1.5 * 24) / 65 }, 1.5)).toEqual({ id: '65:24', isPortrait: false });
+    expect(startingAspect({ x: 0, y: 0, width: 8.5 / 11 / 1.5, height: 1 }, 1.5)).toEqual({ id: '8.5:11', isPortrait: true });
+    // A 3 : 2 photo cropped to 4 : 3.
+    expect(startingAspect({ x: 0, y: 0, width: 8 / 9, height: 1 }, 1.5)).toEqual({ id: '4:3', isPortrait: false });
+  });
+
   it('is Free for a crop of any other shape', () => {
     expect(startingAspect({ x: 0, y: 0, width: 0.37, height: 0.9 }, 1.5).id).toBe('free');
+  });
+
+  it("is Custom for a crop of a ratio typed on this device, either way up, with that ratio as it is turned", () => {
+    // 7 : 3 across a 3 : 2 photo: all of its width.
+    const wide = { x: 0, y: 0, width: 1, height: (1.5 * 3) / 7 };
+    const customs = [
+      { width: 2.2, height: 1 },
+      { width: 3, height: 7 },
+    ];
+    expect(startingAspect(wide, 1.5, customs)).toEqual({ id: 'custom', isPortrait: false, custom: { width: 7, height: 3 } });
+    const tall = { x: 0, y: 0, width: 3 / 7 / 1.5, height: 1 };
+    expect(startingAspect(tall, 1.5, customs)).toEqual({ id: 'custom', isPortrait: true, custom: { width: 3, height: 7 } });
+    // Without it remembered, the same crop is Free.
+    expect(startingAspect(wide, 1.5).id).toBe('free');
+    // A listed ratio is the preset's, even when it was typed.
+    expect(startingAspect({ x: 0, y: 0, width: 2 / 3, height: 1 }, 1.5, [{ width: 1, height: 1 }]).id).toBe('1:1');
   });
 });
