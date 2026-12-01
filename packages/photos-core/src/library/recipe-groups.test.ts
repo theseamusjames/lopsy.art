@@ -156,11 +156,13 @@ describe('finish', () => {
 describe('lens', () => {
   const LENS_PATHS = ['lens.profile', 'lens.distortion', 'lens.vignetting', 'lens.fringes'];
 
-  it('defaults to the file’s own corrections and no manual ones, without changing hashes', () => {
-    expect(DEFAULT_RECIPE.lens).toEqual({ profile: true, distortion: 0, vignetting: 0, fringes: 0 });
+  it('defaults to the file’s own choice and no manual corrections, without changing hashes', () => {
+    expect(DEFAULT_RECIPE.lens).toEqual({ profile: null, distortion: 0, vignetting: 0, fringes: 0 });
     expect(recipeFromPaths({}).lens).toEqual(DEFAULT_RECIPE.lens);
-    expect(isDefaultRecipe(recipeFromPaths({ 'lens.profile': true }))).toBe(true);
-    expect(recipeHash(recipeFromPaths({ 'lens.profile': true, 'lens.fringes': 0 }))).toBe(recipeHash(DEFAULT_RECIPE));
+    expect(isDefaultRecipe(recipeFromPaths({ 'lens.profile': null }))).toBe(true);
+    expect(recipeHash(recipeFromPaths({ 'lens.profile': null, 'lens.fringes': 0 }))).toBe(recipeHash(DEFAULT_RECIPE));
+    // Set either way, the switch is an edit: a file whose data opens off renders differently with it on.
+    expect(isDefaultRecipe(recipeFromPaths({ 'lens.profile': true }))).toBe(false);
     expect(isDefaultRecipe(recipeFromPaths({ 'lens.profile': false }))).toBe(false);
     expect(isDefaultRecipe(recipeFromPaths({ 'lens.distortion': 1 }))).toBe(false);
     expect(recipeHash(recipeFromPaths({ 'lens.vignetting': -1 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
@@ -177,16 +179,18 @@ describe('lens', () => {
 
   it('clamps out-of-range values and defaults wrong-typed ones', () => {
     const clamped = recipeFromPaths({ 'lens.distortion': 250, 'lens.vignetting': -101, 'lens.fringes': Number.NaN });
-    expect(clamped.lens).toEqual({ profile: true, distortion: 100, vignetting: -100, fringes: 0 });
+    expect(clamped.lens).toEqual({ profile: null, distortion: 100, vignetting: -100, fringes: 0 });
     const wrong = recipeFromPaths({ 'lens.profile': 'no', 'lens.distortion': '20', 'lens.vignetting': null, 'lens.fringes': {} });
     expect(wrong.lens).toEqual(DEFAULT_RECIPE.lens);
-    expect(recipeFromPaths({ 'lens.profile': 0 }).lens.profile).toBe(true);
+    expect(recipeFromPaths({ 'lens.profile': 0 }).lens.profile).toBe(null);
     expect(sanitizeRecipeValues({ 'lens.profile': 'off', 'lens.distortion': -300, 'lens.fringes': 'x', 'lens.other': 1 })).toEqual({
-      'lens.profile': true,
+      'lens.profile': null,
       'lens.distortion': -100,
       'lens.fringes': 0,
     });
     expect(sanitizeRecipeValues({ 'lens.profile': false })).toEqual({ 'lens.profile': false });
+    expect(sanitizeRecipeValues({ 'lens.profile': true })).toEqual({ 'lens.profile': true });
+    expect(sanitizeRecipeValues({ 'lens.profile': null })).toEqual({ 'lens.profile': null });
   });
 
   it('is its own group, copied by default, picked and pasted whole', () => {

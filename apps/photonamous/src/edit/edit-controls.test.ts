@@ -261,7 +261,9 @@ describe('lens', () => {
     expect(isGroupDefault(DEFAULT_RECIPE, lens, null)).toBe(true);
     const off = applyChanges(DEFAULT_RECIPE, { 'lens.profile': false, 'lens.fringes': 20 });
     expect(isGroupDefault(off, lens, null)).toBe(false);
-    expect(groupResetChanges(off, lens, null)).toEqual({ 'lens.profile': true, 'lens.fringes': 0 });
+    expect(groupResetChanges(off, lens, null)).toEqual({ 'lens.profile': null, 'lens.fringes': 0 });
+    // Set on, it resets to the file's own default too.
+    expect(groupResetChanges(applyChanges(DEFAULT_RECIPE, { 'lens.profile': true }), lens, null)).toEqual({ 'lens.profile': null });
     expect(isGroupDefault(applyChanges(DEFAULT_RECIPE, { 'lens.profile': false }), lens, null)).toBe(false);
     expect(changedGroups(off)).toEqual(['lens']);
   });
@@ -272,6 +274,8 @@ describe('lens', () => {
     expect(shown.lens).toEqual({ profile: false, distortion: 0, vignetting: 0, fringes: 0 });
     expect(shown.tone.exposure).toBe(1);
     expect(withoutSections(DEFAULT_RECIPE, new Set(['lens']), null).lens.profile).toBe(false);
+    // Unset may mean on (the file's default), and set on is on: both turn off.
+    expect(withoutSections(applyChanges(DEFAULT_RECIPE, { 'lens.profile': true }), new Set(['lens']), null).lens.profile).toBe(false);
     // Already without them, there is nothing to take away.
     const bare = applyChanges(DEFAULT_RECIPE, { 'lens.profile': false });
     expect(withoutSections(bare, new Set(['lens']), null)).toBe(bare);

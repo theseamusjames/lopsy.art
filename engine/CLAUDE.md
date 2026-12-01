@@ -36,7 +36,8 @@ engine/
                       # and camera colour by the DNG specification's method (camera_color.rs)
       arw/            # Sony ARW decode (lossy, uncompressed, lossless; the SR2 block) onto
                       # the DNG decode's plane, renders and baked finish; measured colour for
-                      # the bodies with data, camera_colour's matrix or Sony's (approximate) otherwise
+                      # the bodies with data, camera_colour's matrix or Sony's (approximate) otherwise;
+                      # lens.rs: its lens tables as the lens pass's radial curves
       cr2/            # Canon CR2 decode (lossless JPEG in slices; levels and colour filter measured
                       # from the sensor data) onto the DNG decode's plane, renders and baked finish
       cr3/            # Canon CR3: the container read (boxes, metadata, tracks); its codec is not

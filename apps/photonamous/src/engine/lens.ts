@@ -91,6 +91,21 @@ export interface LensDescription {
   /** Radial curves; null when the file has none. */
   readonly curves: LensCurves | null;
   readonly corrects: LensCorrects;
+  /**
+   * Whether the corrections are in use when the photo opens: the recipe's
+   * `lens.profile` while it is null (`usesLensData`). The engine says, per
+   * file; absent, true.
+   */
+  readonly opensInUse: boolean;
+}
+
+/**
+ * Whether the file's own lens data is in use: the recipe's `lens.profile`
+ * when set, else the file's default (`LensDescription.opensInUse`, true
+ * when the photo is not read yet or carries none).
+ */
+export function usesLensData(profile: boolean | null, opensInUse: boolean | undefined): boolean {
+  return profile ?? opensInUse ?? true;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -234,7 +249,8 @@ export function readLensDescription(raw: unknown): LensDescription | null {
     corrects = { ...corrects, falloff: false };
   }
   if (!corrects.distortion && !corrects.fringes && !corrects.falloff) return null;
-  return { centre, radius, axes, warp, falloff, gainMap, curves, corrects };
+  const opensInUse = typeof raw.opensInUse === 'boolean' ? raw.opensInUse : true;
+  return { centre, radius, axes, warp, falloff, gainMap, curves, corrects, opensInUse };
 }
 
 // ---- the lens pass's settings -------------------------------------------------
@@ -381,11 +397,13 @@ export function unframeAffine(framing: Framing, source: Size): Affine {
  * lens, whether or not its corrections are used, so a manual slider means
  * the same either way; without one it is the oriented frame's centre and
  * half-diagonal. The file's warp, fall-off, gain map and curves are used
- * only with `profile` on, each when the file says it corrects with it.
+ * only while its data is in use (`usesLensData`: `profile` on, or unset and
+ * the file's data opens in use), each when the file says it corrects with
+ * it.
  */
 export function lensSettings(input: LensSettingsInput): LensCall | null {
   const { lens, description, framing, angle, tilt, source, full } = input;
-  const useFile = lens.profile && description !== null;
+  const useFile = description !== null && usesLensData(lens.profile, description.opensInUse);
   const usesWarp = useFile && (description.corrects.distortion || description.corrects.fringes);
   const usesFalloff = useFile && description.corrects.falloff;
   const warp = usesWarp ? description.warp : null;
