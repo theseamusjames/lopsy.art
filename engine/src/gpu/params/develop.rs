@@ -278,6 +278,17 @@ uniforms! {
 }
 
 uniforms! {
+    /// `develop/print_preview.wgsl`
+    pub struct PrintPreviewParams {
+        pub luma: [f32; 3],
+        pub size: i32,
+        pub warn: i32,
+        pub outside: f32,
+        pub grey: f32,
+    }
+}
+
+uniforms! {
     /// `develop/finish.wgsl`
     pub struct FinishParams {
         pub vignette: [f32; 4],
