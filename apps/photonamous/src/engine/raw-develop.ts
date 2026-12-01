@@ -52,6 +52,30 @@ export interface RawDevelopSettings {
    * balance picker leaves out pixels at or near it.
    */
   readonly clipLevels?: readonly [number, number, number];
+  /**
+   * The sensor's noise for this photo, as the engine's `developDefaults`
+   * give it (the noise reduction's model of it); absent when the engine did
+   * not say. Passed back to `setRawDevelop` unchanged, whatever the profile
+   * and white balance: this app never reads or changes it.
+   */
+  readonly noise?: RawNoiseProfile;
+}
+
+/** The engine's noise profile of a RAW photo: `a` and `b` for each of its three channels, and the data it was measured on. */
+export interface RawNoiseProfile {
+  readonly a: readonly [number, number, number];
+  readonly b: readonly [number, number, number];
+  readonly source: 'bayer' | 'xtrans' | 'linear';
+}
+
+const NOISE_SOURCES: ReadonlySet<string> = new Set<RawNoiseProfile['source']>(['bayer', 'xtrans', 'linear']);
+
+/** A noise profile as the engine gives it, or null when `value` is not one. */
+function readNoiseProfile(value: unknown): RawNoiseProfile | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { a, b, source } = value as Record<string, unknown>;
+  if (!isNumberArray(a, 3) || !isNumberArray(b, 3) || typeof source !== 'string' || !NOISE_SOURCES.has(source)) return null;
+  return { a: [a[0] ?? 0, a[1] ?? 0, a[2] ?? 0], b: [b[0] ?? 0, b[1] ?? 0, b[2] ?? 0], source: source as RawNoiseProfile['source'] };
 }
 
 /** Stops of red and blue at Temperature ±100. */
@@ -129,6 +153,7 @@ export function readRawDevelopSettings(raw: unknown): RawDevelopSettings {
   }
   const curve = v.baseCurve;
   const clip = v.clipLevels;
+  const noise = readNoiseProfile(v.noise);
   return {
     wbRatio: [v.wbRatio[0] ?? 1, v.wbRatio[1] ?? 1, v.wbRatio[2] ?? 1],
     camToRgb: v.camToRgb,
@@ -138,6 +163,7 @@ export function readRawDevelopSettings(raw: unknown): RawDevelopSettings {
     baseCurve: isNumberArray(curve) && curve.length >= 2 ? curve : null,
     look: readFilmLook(v.look),
     ...(isNumberArray(clip, 3) ? { clipLevels: [clip[0] ?? 0, clip[1] ?? 0, clip[2] ?? 0] as const } : {}),
+    ...(noise ? { noise } : {}),
   };
 }
 
@@ -148,7 +174,8 @@ export function readRawDevelopSettings(raw: unknown): RawDevelopSettings {
  * is the camera's own look. `whiteBalance` is the format's white-balance
  * model: where the matrix follows the white, its gains and matrix replace
  * the profile's; where it is fixed (or not given), the gains are
- * `wbRatioFor` and the profile keeps its matrix.
+ * `wbRatioFor` and the profile keeps its matrix. The defaults' clip levels
+ * and noise profile go through unchanged.
  */
 export function rawSettingsFor(
   defaults: RawDevelopSettings,

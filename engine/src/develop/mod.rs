@@ -27,7 +27,7 @@
 //! | 1m | Composed masks built, only while an area is composed (kind 2): each one's brushes rastered into an atlas (kept while runs raster, deleted after the first that does not), then its components combined into its channel of a mask texture, ranges measured on this stage's composite through the reference decode (a RAW photo's as-shot matrix and baseline exposure, or the input decode). Kept until its mask, the document's size or region changes; one with a range also until anything stage 1 or the reference decode is made of changes (the layers, their pixels and masks, the background), and is built on every run while a stroke, float, preview, mask edit, adjusted group or layer effect is in use | reads stage 1 | [`masks`], [`strokes`] | `develop/stroke_segments.wgsl`, `develop/solid.wgsl`, then `develop/area_mask_build.wgsl` | `mask::Mask::value`, `mask::strokes::fold` |
 //! | 2 | RAW develop (a RAF or a DNG). Working space off: white balance, camera matrix, exposure, saturation, highlight desaturation, base curve, sRGB. On: white balance, camera matrix to Rec. 2020, exposure, nothing else. A DNG's matrix comes from its own calibration and is recomputed on the CPU for each white balance (`dng::camera_color`) | camera RGB → scene | this module | `develop/raw_develop.wgsl` | `raf::develop::develop_reference`, `raf::develop::scene_reference` |
 //! | 2i | Input step, a photo that is not RAW: decode sRGB or Display P3 to linear Rec. 2020, no curve (rendered equals scene) | encoded → scene | `compositor::enter_working_space` | `develop/working_space.wgsl` | `working_space::input_reference` |
-//! | 2n | Noise reduction on scene data. **Working space on only**: stage 3's algorithm inside a D and D′ of its own, a RAW photo's thresholds divided by `detail::NR_SCENE_THRESHOLD_SCALE` (data before the base curve), nothing clamped | scene, display-encoded | [`detail::apply_noise_reduction_scene`] | `develop/noise_reduce.wgsl` | `detail::noise_reduce_run_reference` |
+//! | 2n | Noise reduction on scene data. **Working space on only**: an edge-avoiding à-trous wavelet filter on luminance and two chroma differences, five B3-spline levels (steps 1 to 16; fewer at a reduced size), each tap's weight set by its difference in standard deviations of the photo's own noise there (the RAW file's measured profile through the camera matrix and the demosaic's spread, or a nominal one for a photo that is not RAW); luminance detail taken per level, chroma from the last level scaled to follow each pixel's luminance (so grain keeps the surface's colour) and mixed in; nothing clamped | scene | [`denoise::apply`] | `develop/denoise_guide.wgsl`, `develop/denoise_first_level.wgsl`, `develop/denoise_level.wgsl` (both `include/denoise_level.wgsl`), `develop/denoise_finish.wgsl` | `denoise::denoise_reference` |
 //! | 2h | Haze on scene data. **Working space on only**: the blurred darkest channel is the veil, taken away softly with exposure compensation (or a veil of the neighbourhood's light added) | scene | [`detail::apply_haze`] | `develop/luminance_stats.wgsl`, then `develop/haze.wgsl` | `linear_detail::statistics`, `linear_detail::haze_reference` |
 //! | 2t | Tone pass (the scene statistics are read just before it, after 2n and 2h). First tone on scene data: the photo's Exposure, Temperature and Tint (not RAW: the RAW step has a RAW photo's), Contrast, Highlights, Shadows, Whites and Blacks, with each area's Exposure, Temperature, Tint, Contrast, Highlights, Shadows and its layer's Whites and Blacks blended in through its mask; a gain, then the tone map on luminance in stops. Then a RAW photo's profile: saturation and the base curve with its shoulder above 1 (no highlight desaturation: the decode reconstructs clipped channels). A photo that is not RAW runs it only when tone on scene data has something to do | scene → rendered | [`tone`] | `develop/tone.wgsl` | `scene_tone::scene_tone_reference`, then `tone::tone_reference` |
 //! | D | Into the display encoding, before the first `Display` stage of a run of them that draws: sRGB primaries, sRGB curve extended past 0..1 | rendered → display | `compositor::convert_composite` | `develop/working_space.wgsl` | `working_space::to_display_reference` |
@@ -52,24 +52,27 @@
 //! (`include/area_mask.wgsl`, `areaMaskAt`); invert and amount follow for
 //! both.
 //!
-//! Blurs for stages 2n, 2h, 3, 4 and 8 are `develop/blur_axis.wgsl`, separable up
+//! Blurs for stages 2h, 3, 4 and 8 are `develop/blur_axis.wgsl`, separable up
 //! to σ = 4 working pixels and box-downscaled first above that
 //! ([`detail`]). Radii are in full-resolution pixels times a `pixelScale`
 //! (working width / full width), so the reduced working image and the
-//! full-size export blur over the same part of the picture.
+//! full-size export blur over the same part of the picture. Stage 2n blurs
+//! nothing that way: its levels read texels at integer steps
+//! (`lopsy_core::denoise`), the steps scaled by the same `pixelScale`.
 //!
 //! With the working space, the stages that still assume sRGB-encoded
 //! values (8, 9 and an area layer's own 3, 8 and 9) run between D and D′,
 //! once each way for each run of consecutive ones that draw, and not at all
 //! when none does; 4, 6L and 7b work on rendered data
 //! (`compositor::MIDDLE_STAGES`, each stage's `space`). Noise reduction
-//! (2n) runs between a D and D′ of its own on scene data, before haze (2h)
-//! and the tone pass. The image adjustments (5), the old colour by hue (6)
+//! (2n) runs on the scene linear data as it is, before haze (2h) and the
+//! tone pass. The image adjustments (5), the old colour by hue (6)
 //! and the old areas pass (7) do not run at all then, so nothing clamps the
 //! image to sRGB any more and the output step maps whatever gamut it
 //! reaches (`output::source_gamut`). Sharpening (8) and finish (9) still
 //! clamp negative encoded values to 0 and keep the rest of a value above 1;
-//! noise reduction keeps negative values with the working space.
+//! noise reduction (2n, and an area layer's 3) keeps negative values with
+//! the working space.
 //!
 //! **Exports.** The 16-bit exports (`exportPng16`, `exportTiff16`) run stages
 //! 1–9. The 8-bit `compositeForExport` and Flatten run 1–9 except 5:
@@ -215,8 +218,11 @@
 //! per pixel) and 9's
 //! vignette and grain evaluate at the pixel's place in the whole, the
 //! vignette in a frame of the whole's size; 11's dither hashes the whole's
-//! pixel (`include/region.wgsl`, `wholePoint`). Blurs (2n, 2h, 3, 4, 7b,
-//! 8): up to σ = 4 they run on the tile as they always do; above it the
+//! pixel (`include/region.wgsl`, `wholePoint`). 2n reads only whole texels
+//! at fixed steps, clamped, and depends on no position, so it runs on the
+//! tile as it is (its reach, `denoise::reach`, is 63 pixels at full size).
+//! Blurs (2h, 3, 4, 7b, 8): up to σ = 4 they run on the tile as they
+//! always do; above it the
 //! smaller image is the whole picture's (as large, on the same grid), with
 //! only the texels the tile meets drawn (`thumbnail_box.wgsl`'s region,
 //! `tile::low_rect`), and the combining shader reads it at the whole
@@ -255,7 +261,8 @@
 //! the range picker (`sampleMaskReference`), through the reference decode.
 //!
 //! **Lazily compiled.** Every shader under `gpu/shaders/develop/` (raw
-//! develop, colour mixer, areas, blur, noise reduction, sharpening, local
+//! develop, colour mixer, areas, blur, noise reduction (the old one, and the
+//! working space's guide, levels and finish), sharpening, local
 //! contrast, its linear version and its statistics, haze, finish, clipping
 //! and gamut warnings, working space, tone, look, output, lens, the frame, the
 //! export's photo, the composed masks' build, stroke raster and solid
@@ -407,7 +414,11 @@
 //! `setImageLocalContrast` / `clearImageLocalContrast` (4 floats: large and
 //! small details −100..150, haze −150..100, pixel scale). With the
 //! working space the same values drive 2n (noise reduction), 2h (haze) and
-//! the linear 4 (large and small details); their layouts are unchanged.
+//! the linear 4 (large and small details); their layouts are unchanged. In
+//! 2n luminance is the share of each level's luminance detail taken (past
+//! 100, a wider tolerance), colour mixes in the last level's chroma (whole
+//! from 10) and widens its tolerance, and keep detail puts back most of the
+//! finest levels' share (`lopsy_core::denoise`, "What each slider does").
 //!
 //! Areas: `setImageAreas` / `clearImageAreas` (16 floats an area, at most 8;
 //! the six signed sliders ±150, saturation −100..150; stage 7, without the
@@ -468,8 +479,16 @@
 //!   display-referred (sRGB-encoded) in sRGB primaries. With it, noise
 //!   reduction (2n), haze (2h) and tone (2t) act on scene data, and local
 //!   contrast (4), colour, grading and curves (6L) on rendered linear data,
-//!   but noise reduction is still today's algorithm inside a display
-//!   encoding, and sharpening and finish still run on one (D, D′).
+//!   but sharpening and finish still run on a display encoding (D, D′).
+//! - Noise reduction (2n) is an edge-avoiding à-trous wavelet filter scaled
+//!   by a noise model, not a transform-domain or patch-based denoiser. The
+//!   model is exact for its demosaic's spread at full size only; at a
+//!   reduced size (the binned first view, a held image) it treats a pixel's
+//!   noise as white, an approximation that overstates the fine noise
+//!   between a scale of 0.5 and 1. A photo that is not RAW has no measured
+//!   noise and takes a nominal profile. Its intermediate images are half
+//!   floats, which hold chroma to 1/2048 of its size, so a dark channel of
+//!   a saturated colour carries its chroma's precision.
 //! - Large and small details are a Wiener filter on log luminance at two
 //!   fixed radii (`lopsy_core::linear_detail`), not a multi-scale or
 //!   bilateral decomposition: a strong edge's halo is bounded (about
@@ -541,6 +560,7 @@
 //! baked DNG decode (that one stretches levels to fill 0..1).
 
 pub mod assembly;
+pub mod denoise;
 pub mod detail;
 pub mod export_photo;
 pub mod frame;

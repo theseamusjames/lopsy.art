@@ -7,13 +7,14 @@
 //! so near a tile edge that is not the picture's edge its result can differ
 //! from the whole's; how far in it can is the sum of the reaches of the
 //! neighbourhood stages that run, in order, since each widens what the next
-//! reads. The per-stage reaches are `lopsy_core::detail`'s and
-//! `linear_detail`'s; this walks the chain (`compositor::MIDDLE_STAGES` and
+//! reads. The per-stage reaches are `lopsy_core::detail`'s,
+//! `linear_detail`'s and, for the document's noise reduction with the
+//! working space, `denoise`'s; this walks the chain (`compositor::MIDDLE_STAGES` and
 //! the working space's scene stages) to add up the ones that draw, and adds
 //! the export's output sharpening (`lopsy_core::output_sharpen::REACH`).
 
 use lopsy_core::detail::{self, DetailSettings, LocalContrastSettings};
-use lopsy_core::linear_detail;
+use lopsy_core::{denoise, linear_detail};
 
 use crate::engine::{AreaLayer, EngineInner};
 
@@ -30,7 +31,13 @@ pub fn apron(engine: &EngineInner) -> u32 {
     let ws = engine.working_space.is_some();
     let reduces = engine.detail.filter(DetailSettings::reduces_noise);
     let sharpens = engine.detail.filter(DetailSettings::sharpens);
-    let mut total = reduces.map_or(0, |d| detail::noise_reduction_reach(&d));
+    // With the working space the document's noise reduction is the
+    // à-trous filter (`develop::denoise`), without it the old stage.
+    let mut total = match reduces {
+        Some(d) if ws => denoise::reach(&crate::develop::denoise::document_model(engine, &d)),
+        Some(d) => detail::noise_reduction_reach(&d),
+        None => 0,
+    };
     total += local_contrast_apron(engine.local_contrast, ws);
     let count = engine.areas.as_ref().map_or(0, |v| v.len() / lopsy_core::areas::STRIDE).min(engine.area_layers.len());
     for layer in engine.area_layers[..count].iter().flatten() {

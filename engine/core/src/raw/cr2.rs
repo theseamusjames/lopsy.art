@@ -73,6 +73,10 @@ impl RawFormat for Cr2 {
         render_binned_linear_for(plane, p, min_long_edge)
     }
 
+    fn sample_layout(p: &Cr2RenderParams) -> crate::noise_profile::SampleLayout {
+        crate::noise_profile::SampleLayout::from_plane(&p.layout())
+    }
+
     fn white_for_recipe(_p: &Cr2RenderParams, temperature: f32, tint: f32) -> Result<RawWhite, String> {
         Ok(fixed_white(temperature, tint))
     }

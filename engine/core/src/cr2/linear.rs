@@ -156,6 +156,7 @@ pub fn develop_defaults_with(params: &Cr2RenderParams, look: &crate::raw::Openin
         base_curve: Some(look.curve.lut()),
         look: None,
         clip_levels: params.clip_levels,
+        noise: None,
     }
 }
 

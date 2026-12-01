@@ -833,6 +833,48 @@ the newer version made.
 - **Sharpness & noise**: Sharpen, Radius, Edges only, Noise, Color noise,
   Keep detail. While a slider drags these passes are left out, and they
   come back when it settles.
+  - A RAW photo opens with some sharpening and colour noise reduction
+    already set, more the higher its ISO: Sharpen 40 and Color noise 25
+    at ISO 400 and below, then step by step less Sharpen and more Edges
+    only, Noise and Color noise, up to Sharpen 30, Edges only 60, Noise
+    30 and Color noise 60 at ISO 25600 and above. A RAW whose ISO is not
+    known opens as at ISO 400. A photo that is not RAW (a JPEG, PNG,
+    WebP or Lopsy document) opens with none. The sliders start at these
+    values, and exports have them too.
+  - On these four sliders the mark and a double-click are the photo's own
+    starting value, and the section's Reset puts all four back to it.
+    The section has no dot while they are there. Set to exactly that
+    value a slider follows the photo again; any other value, 0 included,
+    is kept as set.
+  - A slider left at the photo's starting value stays that way when edits
+    are copied or a preset is applied: the photo it lands on gets its own
+    starting value for its ISO. A value that was set is copied as it is.
+  - The section's eye shows the photo with no sharpening and no noise
+    reduction at all, not at its starting values.
+  - An XMP sidecar has the sharpening and noise reduction the photo shows,
+    starting values included, so another editor shows the same.
+  - Noise reduction works on the photo's light before the tone sliders,
+    on brightness and colour apart, at five sizes of grain from a pixel
+    to blotches some thirty pixels across, and never across an edge. How
+    much counts as noise comes from the photo: when a RAW file is opened
+    its sensor's noise is measured from the file's own data, at every
+    brightness, so a slider value means about the same on a clean photo
+    and a noisy one, in the shadows and the highlights. A photo that is
+    not RAW is treated as a little noisy throughout.
+    - **Color noise** sets how large a difference in colour still counts
+      as noise. From about 10 up it takes the colour speckle and the
+      colour blotches away, and higher values reach larger differences,
+      at the cost of small patches of real colour. What grain is left
+      keeps the colour of the surface it is on.
+    - **Noise** takes away brightness grain that is weaker than an edge:
+      all of it at 100, and from 100 to 150 stronger grain too. **Keep
+      detail** puts the finest grain and texture back (at 100 nearly all
+      of the finest), while coarse mottling still goes.
+    - A mask's own Noise and Color noise still use the earlier, simpler
+      method on the edited photo, with fixed strengths.
+  - Exports made a part at a time and the picture at 100 % of a photo
+    larger than the device can draw have the same noise reduction as the
+    whole, exactly.
 - **Lens**: **Use the photo's lens data**, and Distortion, Vignetting
   and Color fringes.
   - The switch is on to start with. A RAW photo whose file carries its

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
-import { formatOf, harnessAsset, harnessVersion } from './harness-asset';
+import { formatOf, harnessAsset, harnessIsoFrom, harnessVersion } from './harness-asset';
 
 describe('formatOf', () => {
   it('reads the extension first, then the type', () => {
@@ -27,5 +27,21 @@ describe('harness records', () => {
     expect(version.id).toBe(asset.primaryVersionId);
     expect(version.assetId).toBe('a1');
     expect(version.recipe).toBe(DEFAULT_RECIPE);
+  });
+});
+
+describe('harnessIsoFrom', () => {
+  it('reads ?iso= in a development build only, as a positive number', () => {
+    expect(harnessIsoFrom('?iso=3200', true)).toBe(3200);
+    expect(harnessIsoFrom('?full-size-delay=never&iso=800', true)).toBe(800);
+    expect(harnessIsoFrom('?iso=3200', false)).toBeNull();
+    expect(harnessIsoFrom('', true)).toBeNull();
+    expect(harnessIsoFrom('?iso=0', true)).toBeNull();
+    expect(harnessIsoFrom('?iso=lots', true)).toBeNull();
+  });
+
+  it("gives the photo that ISO as its exposure", () => {
+    expect(harnessAsset('a', 'x.dng', 1, 'dng', '', 6400).exposure?.iso).toBe(6400);
+    expect(harnessAsset('a', 'x.dng', 1, 'dng', '').exposure).toBeNull();
   });
 });

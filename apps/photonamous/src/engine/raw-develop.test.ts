@@ -79,6 +79,35 @@ describe('parseRawDevelopSettings', () => {
   });
 });
 
+describe('the noise profile', () => {
+  const NOISE = { a: [0.0021, 0.0012, 0.0024], b: [0.00001, 0.000008, 0.000012], source: 'xtrans' };
+  const withNoise = (noise: unknown) => parseRawDevelopSettings(JSON.stringify({ ...(JSON.parse(DEFAULTS_JSON) as Record<string, unknown>), noise }));
+
+  it('is read from the defaults, and left out when absent or malformed', () => {
+    expect(withNoise(NOISE).noise).toEqual(NOISE);
+    expect('noise' in parseRawDevelopSettings(DEFAULTS_JSON)).toBe(false);
+    for (const broken of [null, 3, { a: [1, 2], b: [1, 2, 3], source: 'bayer' }, { ...NOISE, source: 'foveon' }, { ...NOISE, b: [1, 'x', 3] }, { ...NOISE, a: [1, Number.NaN, 3] }]) {
+      expect('noise' in withNoise(broken), JSON.stringify(broken)).toBe(false);
+    }
+  });
+
+  it('reaches setRawDevelop unchanged for every profile and white balance', () => {
+    const defaults = withNoise(NOISE);
+    const profiles = [{ id: 'velvia', name: 'Velvia', settings: { saturation: 1.8, baseCurve: null, look: null } }];
+    const matrix = { settingsFor: () => ({ wbRatio: [2, 1, 1.5] as [number, number, number], camToRgb: [1, 0, 0, 0, 1, 0, 0, 0, 1] }) };
+    for (const profile of ['standard', 'neutral', 'monochrome', 'velvia']) {
+      for (const whiteBalance of [undefined, matrix]) {
+        for (const temperature of [0, -80, 150]) {
+          const sent = JSON.parse(rawSettingsJson(rawSettingsFor(defaults, recipe({ profile, temperature, tint: 12 }), profiles, whiteBalance))) as Record<string, unknown>;
+          expect(sent.noise, `${profile} ${temperature} ${whiteBalance ? 'matrix' : 'fixed'}`).toEqual(NOISE);
+        }
+      }
+    }
+    const sent = JSON.parse(rawSettingsJson(rawSettingsFor(parseRawDevelopSettings(DEFAULTS_JSON), recipe({})))) as Record<string, unknown>;
+    expect('noise' in sent).toBe(false);
+  });
+});
+
 describe('rawSettingsFor', () => {
   const defaults = parseRawDevelopSettings(DEFAULTS_JSON);
 

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, RECIPE_RANGES, addArea, addComponent, liveAreas, recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, RECIPE_RANGES, addArea, addComponent, areaEffectPath, liveAreas, recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
+import type { PhotoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import {
   GROUPS,
   applyChanges,
   beforeRecipe,
   changeLabel,
   changedValues,
+  defaultAt,
   flipRecipe,
   rotateRecipe,
   groupResetChanges,
@@ -21,6 +23,7 @@ import {
   curvesResetChanges,
   resetChangesFor,
   SECTIONS,
+  areaEffectResetChanges,
   withoutAreas,
   withoutSections,
 } from './edit-controls';
@@ -50,28 +53,28 @@ describe('applyChanges', () => {
     const r = applyChanges(DEFAULT_RECIPE, { 'tone.exposure': 0.5, 'tone.contrast': 400 });
     expect(r.tone.exposure).toBe(0.5);
     expect(r.tone.contrast).toBe(150);
-    expect(numberAt(r, 'tone.exposure')).toBe(0.5);
+    expect(numberAt(r, 'tone.exposure', null)).toBe(0.5);
   });
 });
 
 describe('sliderChanges', () => {
   it('makes white balance custom', () => {
-    expect(sliderChanges('whiteBalance.tint', 4)).toEqual({ 'whiteBalance.tint': 4, 'whiteBalance.mode': 'custom' });
-    expect(sliderChanges('tone.shadows', 4)).toEqual({ 'tone.shadows': 4 });
+    expect(sliderChanges('whiteBalance.tint', 4, null)).toEqual({ 'whiteBalance.tint': 4, 'whiteBalance.mode': 'custom' });
+    expect(sliderChanges('tone.shadows', 4, null)).toEqual({ 'tone.shadows': 4 });
   });
 });
 
 describe('group reset', () => {
   it('resets only what changed', () => {
     const r: Recipe = applyChanges(DEFAULT_RECIPE, { 'tone.exposure': 1, 'tone.blacks': -3, 'color.vibrance': 9 });
-    expect(groupResetChanges(r, group('tone'))).toEqual({ 'tone.exposure': 0, 'tone.blacks': 0 });
-    expect(isGroupDefault(r, group('finish'))).toBe(true);
-    expect(isGroupDefault(r, group('color'))).toBe(false);
+    expect(groupResetChanges(r, group('tone'), null)).toEqual({ 'tone.exposure': 0, 'tone.blacks': 0 });
+    expect(isGroupDefault(r, group('finish'), null)).toBe(true);
+    expect(isGroupDefault(r, group('color'), null)).toBe(false);
   });
 
   it('puts white balance back to as shot', () => {
-    const r = applyChanges(DEFAULT_RECIPE, sliderChanges('whiteBalance.temperature', 20));
-    expect(groupResetChanges(r, group('whiteBalance'))).toEqual({
+    const r = applyChanges(DEFAULT_RECIPE, sliderChanges('whiteBalance.temperature', 20, null));
+    expect(groupResetChanges(r, group('whiteBalance'), null)).toEqual({
       'whiteBalance.temperature': 0,
       'whiteBalance.mode': 'asShot',
     });
@@ -161,7 +164,7 @@ describe('colour controls', () => {
       'curves.red': [{ x: 0, y: 0.1 }, { x: 1, y: 1 }],
     });
     const controls = [...COLOR_BY_HUE_TABS.flatMap((t) => t.controls), ...COLOR_GRADING_SHARED];
-    expect(resetChangesFor(r, controls)).toEqual({ 'colorByHue.aqua.hue': 0, 'colorGrading.blending': 50 });
+    expect(resetChangesFor(r, controls, null)).toEqual({ 'colorByHue.aqua.hue': 0, 'colorGrading.blending': 50 });
     expect(curvesResetChanges(r)).toEqual({ 'curves.red': [{ x: 0, y: 0 }, { x: 1, y: 1 }] });
     expect(curvesResetChanges(DEFAULT_RECIPE)).toEqual({});
   });
@@ -182,12 +185,12 @@ describe('hidden sections', () => {
   });
 
   it('shows the recipe itself while nothing is hidden, or what is hidden is at its defaults', () => {
-    expect(withoutSections(edited, new Set())).toBe(edited);
-    expect(withoutSections(edited, new Set(['finish']))).toBe(edited);
+    expect(withoutSections(edited, new Set(), null)).toBe(edited);
+    expect(withoutSections(edited, new Set(['finish']), null)).toBe(edited);
   });
 
   it('puts only the hidden sections back to their defaults', () => {
-    const shown = withoutSections(edited, new Set(['tone', 'curves', 'colorGrading']));
+    const shown = withoutSections(edited, new Set(['tone', 'curves', 'colorGrading']), null);
     expect(shown.tone.exposure).toBe(0);
     expect(shown.curves.red).toEqual(DEFAULT_RECIPE.curves.red);
     expect(shown.colorGrading.blending).toBe(50);
@@ -199,8 +202,8 @@ describe('hidden sections', () => {
   });
 
   it('hides white balance as its Reset would: back to as shot', () => {
-    const custom = applyChanges(DEFAULT_RECIPE, sliderChanges('whiteBalance.temperature', 30));
-    expect(withoutSections(custom, new Set(['whiteBalance'])).whiteBalance).toEqual(DEFAULT_RECIPE.whiteBalance);
+    const custom = applyChanges(DEFAULT_RECIPE, sliderChanges('whiteBalance.temperature', 30, null));
+    expect(withoutSections(custom, new Set(['whiteBalance']), null).whiteBalance).toEqual(DEFAULT_RECIPE.whiteBalance);
   });
 });
 
@@ -250,22 +253,97 @@ describe('lens', () => {
 
   it('is in use when a slider moved or the file’s corrections are off, and resets to them on', () => {
     const lens = group('lens');
-    expect(isGroupDefault(DEFAULT_RECIPE, lens)).toBe(true);
+    expect(isGroupDefault(DEFAULT_RECIPE, lens, null)).toBe(true);
     const off = applyChanges(DEFAULT_RECIPE, { 'lens.profile': false, 'lens.fringes': 20 });
-    expect(isGroupDefault(off, lens)).toBe(false);
-    expect(groupResetChanges(off, lens)).toEqual({ 'lens.profile': true, 'lens.fringes': 0 });
-    expect(isGroupDefault(applyChanges(DEFAULT_RECIPE, { 'lens.profile': false }), lens)).toBe(false);
+    expect(isGroupDefault(off, lens, null)).toBe(false);
+    expect(groupResetChanges(off, lens, null)).toEqual({ 'lens.profile': true, 'lens.fringes': 0 });
+    expect(isGroupDefault(applyChanges(DEFAULT_RECIPE, { 'lens.profile': false }), lens, null)).toBe(false);
     expect(changedGroups(off)).toEqual(['lens']);
   });
 
   it('hides as the lens drew the photo: the sliders at 0 and the file’s corrections off', () => {
     const edited = applyChanges(DEFAULT_RECIPE, { 'lens.distortion': 30, 'tone.exposure': 1 });
-    const shown = withoutSections(edited, new Set(['lens']));
+    const shown = withoutSections(edited, new Set(['lens']), null);
     expect(shown.lens).toEqual({ profile: false, distortion: 0, vignetting: 0, fringes: 0 });
     expect(shown.tone.exposure).toBe(1);
-    expect(withoutSections(DEFAULT_RECIPE, new Set(['lens'])).lens.profile).toBe(false);
+    expect(withoutSections(DEFAULT_RECIPE, new Set(['lens']), null).lens.profile).toBe(false);
     // Already without them, there is nothing to take away.
     const bare = applyChanges(DEFAULT_RECIPE, { 'lens.profile': false });
-    expect(withoutSections(bare, new Set(['lens']))).toBe(bare);
+    expect(withoutSections(bare, new Set(['lens']), null)).toBe(bare);
+  });
+});
+
+describe("Sharpness & noise at the photo's defaults", () => {
+  const RAW_3200: PhotoFacts = { format: 'raf', iso: 3200 };
+  const JPEG: PhotoFacts = { format: 'jpeg', iso: 3200 };
+  const detail = group('detail');
+
+  it("shows an unset slider at the photo's default, marked there, and an explicit value as itself", () => {
+    expect(numberAt(DEFAULT_RECIPE, 'sharpness.amount', RAW_3200)).toBe(35);
+    expect(numberAt(DEFAULT_RECIPE, 'noise.color', RAW_3200)).toBe(40);
+    expect(numberAt(DEFAULT_RECIPE, 'sharpness.amount', JPEG)).toBe(0);
+    expect(defaultAt('sharpness.edges', RAW_3200)).toBe(30);
+    expect(defaultAt('noise.luminance', RAW_3200)).toBe(15);
+    // Radius and Keep detail are the same on every photo.
+    expect(defaultAt('sharpness.radius', RAW_3200)).toBe(1);
+    expect(defaultAt('noise.detail', RAW_3200)).toBe(50);
+    expect(numberAt(applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 0 }), 'sharpness.amount', RAW_3200)).toBe(0);
+  });
+
+  it("writes a value equal to the photo's default unset, and any other value as itself", () => {
+    expect(sliderChanges('sharpness.amount', 35, RAW_3200)).toEqual({ 'sharpness.amount': null });
+    expect(sliderChanges('sharpness.amount', 0, RAW_3200)).toEqual({ 'sharpness.amount': 0 });
+    expect(sliderChanges('sharpness.amount', 0, JPEG)).toEqual({ 'sharpness.amount': null });
+    expect(sliderChanges('noise.color', 60, RAW_3200)).toEqual({ 'noise.color': 60 });
+    // Only the four whose default is the photo's: Radius at its default is the number.
+    expect(sliderChanges('sharpness.radius', 1, RAW_3200)).toEqual({ 'sharpness.radius': 1 });
+  });
+
+  it("is not in use at the photo's defaults; Reset puts them back unset", () => {
+    expect(isGroupDefault(DEFAULT_RECIPE, detail, RAW_3200)).toBe(true);
+    // An explicit value equal to the default is shown as the default, and is not in use either.
+    expect(isGroupDefault(applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 35 }), detail, RAW_3200)).toBe(true);
+    const off = applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 0, 'noise.color': 70, 'noise.detail': 80 });
+    expect(isGroupDefault(off, detail, RAW_3200)).toBe(false);
+    expect(groupResetChanges(off, detail, RAW_3200)).toEqual({ 'sharpness.amount': null, 'noise.color': null, 'noise.detail': 50 });
+    // A JPEG's explicit 0 is its default: nothing to reset.
+    expect(isGroupDefault(applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 0 }), detail, JPEG)).toBe(true);
+    // Reset of the section, through SECTIONS, takes the facts too.
+    expect(SECTIONS.find((s) => s.id === 'detail')?.resetChanges(off, RAW_3200)).toEqual({ 'sharpness.amount': null, 'noise.color': null, 'noise.detail': 50 });
+  });
+
+  it('hides as no sharpening and no noise reduction at all, not as the defaults', () => {
+    const shown = withoutSections(DEFAULT_RECIPE, new Set(['detail']), RAW_3200);
+    expect(shown.sharpness).toEqual({ amount: 0, radius: 1, edges: 0 });
+    expect(shown.noise).toEqual({ luminance: 0, color: 0, detail: 50 });
+    const edited = applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 0, 'noise.luminance': 60, 'sharpness.radius': 2 });
+    expect(withoutSections(edited, new Set(['detail']), RAW_3200).sharpness).toEqual({ amount: 0, radius: 1, edges: 0 });
+    // A photo that has none already: nothing to take away.
+    expect(withoutSections(DEFAULT_RECIPE, new Set(['detail']), JPEG)).toBe(DEFAULT_RECIPE);
+  });
+
+  it("keeps a mask's own sliders at none: 0 is their default, written as 0", () => {
+    const area = addArea(DEFAULT_RECIPE, 'radial', 'r1');
+    const withArea = applyChanges(DEFAULT_RECIPE, area?.values ?? {});
+    const path = areaEffectPath('r1', 'sharpness.amount');
+    expect(numberAt(withArea, path, RAW_3200)).toBe(0);
+    expect(defaultAt(path, RAW_3200)).toBe(0);
+    expect(sliderChanges(path, 0, RAW_3200)).toEqual({ [path]: 0 });
+    expect(sliderChanges(path, 30, RAW_3200)).toEqual({ [path]: 30 });
+    // A 0 on a mask is none, as unset is: nothing to take off, and the mask is as it was.
+    const atZero = applyChanges(withArea, { [path]: 0 });
+    expect(areaEffectResetChanges(atZero, [path])).toEqual({});
+    expect(atZero.areas['r1']?.effects).toBe(withArea.areas['r1']?.effects);
+    expect(areaEffectResetChanges(applyChanges(withArea, { [path]: 30 }), [path])).toEqual({ [path]: 0 });
+  });
+
+  it("names a commit at the photo's default by the value shown", () => {
+    expect(changeLabel('Sharpen', 'sharpness.amount', numberAt(DEFAULT_RECIPE, 'sharpness.amount', RAW_3200))).toBe('Sharpen +35');
+  });
+
+  it('shows Before at the photo defaults: it is the default recipe', () => {
+    const b = beforeRecipe(applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 90 }));
+    expect(b.sharpness.amount).toBeNull();
+    expect(numberAt(b, 'sharpness.amount', RAW_3200)).toBe(35);
   });
 });

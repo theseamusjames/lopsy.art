@@ -1063,3 +1063,39 @@ render carries green's detail into red and blue and shows a third of the
 offset or less, and a JPEG's own red and blue edges follow its luma, so
 it hides most of what a camera left or over-corrected.
 
+## A recipe leaf whose default depends on the photo: null, not a second default
+
+Photonamous' Sharpen, Edges only, Noise and Color noise default to values
+that depend on the photo (RAW or not, its ISO). They are `null` in the
+recipe until set, and `null` means "this photo's default", resolved in
+one place (`packages/photos-core/src/library/detail-defaults.ts`,
+`detailOf`). That keeps one constant default recipe, so `recipeHash`,
+`isDefaultRecipe`, the leaves a new version writes, undo's value-before
+and the import's preview hashes need no knowledge of the photo, and
+copied edits and presets carry "unset" to a photo with other defaults.
+The alternative, resolving the default where a stored version is read,
+would have had to teach each of those about the photo. A consequence to
+remember: retuning the defaults' table does not change any recipe's hash,
+so stored previews of untouched RAW photos do not re-render by themselves.
+
+## Chroma smoothed apart from luminance must follow it, or grain turns to colour
+
+A noise filter that smooths chroma (R − Y, B − Y) and adds it back to an
+unsmoothed luminance puts the luminance grain into all three channels as
+the same absolute amount. On a coloured surface that changes the ratio
+between channels pixel by pixel: dark grain comes out more saturated (red
+speckle on skin). `lopsy_core::denoise`'s finish scales the smoothed
+chroma by the pixel's luminance over the smoothed luminance (clamped, with
+a floor for deep shadow), so grain keeps the surface's colour. The
+measures in `engine/tests/noise_review.rs` showed it as fine colour noise
+that no Color noise setting removed.
+
+## Measuring noise after a nonlinear curve: the mean moves without a bias
+
+A filter that keeps the mean of linear data still changes the mean of the
+encoded picture: the display curve is concave, so less noise reads a
+little brighter in midtones, and near black, where negative values clip,
+less noise reads darker (a dark frame's encoded mean fell by a quarter
+under both the old and the new noise reduction). Check a filter's bias on
+the linear data, as `lopsy_core::denoise`'s tests do, not on the rendered
+picture.

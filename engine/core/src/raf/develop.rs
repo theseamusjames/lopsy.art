@@ -102,6 +102,14 @@ pub struct RawDevelopSettings {
     /// level. Optional; absent, the picker measures every pixel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip_levels: Option<[f32; 3]>,
+    /// The photo's sensor noise (`crate::noise_profile`): the variance of a
+    /// sample of each colour by its level, in the same units as
+    /// `clip_levels`, measured once from the RAW file's own samples when
+    /// the RAW interface prepares it (`raw::prepare`). Optional; absent,
+    /// nothing was measured (a format's own `develop_defaults` measure
+    /// nothing).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noise: Option<crate::noise_profile::NoiseProfile>,
 }
 
 /// The defaults are what reproduces today's import.
@@ -120,6 +128,7 @@ pub fn develop_defaults(params: &RafRenderParams) -> RawDevelopDefaults {
         base_curve: Some(sim.curve),
         look: sim.look,
         clip_levels: params.clip_levels,
+        noise: None,
     }
 }
 
@@ -643,6 +652,7 @@ mod tests {
             base_curve: p.base_curve.clone(),
             look: p.look,
             clip_levels: None,
+            noise: None,
         }
     }
 
@@ -864,6 +874,7 @@ mod tests {
             base_curve: None,
             look: None,
             clip_levels: None,
+            noise: None,
         };
         let json = serde_json::to_string(&s).unwrap();
         for key in ["wbRatio", "camToRgb", "exposureEv", "saturation", "highlightDesaturation", "baseCurve"] {
@@ -889,6 +900,7 @@ mod tests {
             base_curve: None,
             look: None,
             clip_levels: None,
+            noise: None,
         };
         let out = develop_reference(&[0.18, -0.1, 2.0, 0.5], &s);
         assert!((out[0] - 0.4613).abs() < 1e-3);

@@ -1656,7 +1656,7 @@ fn auto_wb_gray_world(normalized: &[f32], w: usize, h: usize, cfa: &[u8], cfa_pe
     ]
 }
 
-const DEFAULT_XTRANS_CFA: [u8; 36] = [
+pub(crate) const DEFAULT_XTRANS_CFA: [u8; 36] = [
     1, 0, 2, 1, 2, 0,
     2, 1, 1, 0, 1, 1,
     0, 1, 1, 2, 1, 1,

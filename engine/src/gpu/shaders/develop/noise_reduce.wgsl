@@ -5,10 +5,8 @@ struct Params {
     // 0..1 each.
     u_luminance: f32,
     u_color: f32,
-    // Range sigma of the bilateral (nr_range_sigma over the threshold scale).
+    // Range sigma of the bilateral (nr_range_sigma).
     u_rangeSigma: f32,
-    // The colour edge guard's threshold is 0.08 over this (NoiseRun).
-    u_guardScale: f32,
     // 1 leaves negative results as they are (the working space); 0 clamps.
     u_keepNegative: i32,
     // How u_chroma is read (include/region.wgsl, blurUv).
@@ -49,7 +47,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     }
     let yNew = yc + params.u_luminance * (acc / total - yc);
     let yb = luma(blurred);
-    let g = (yb - yc) / 0.08 * params.u_guardScale;
+    let g = (yb - yc) / 0.08;
     let k = params.u_color * exp(-(g * g));
     let chroma = src.rgb - vec3<f32>(yc);
     let chromaB = blurred - vec3<f32>(yb);

@@ -164,6 +164,10 @@ pub const GAMUT_WARNING_FRAG: &str = translated!("develop/gamut_warning");
 pub const FINISH_FRAG: &str = translated!("develop/finish");
 pub const BLUR_AXIS_FRAG: &str = translated!("develop/blur_axis");
 pub const NOISE_REDUCE_FRAG: &str = translated!("develop/noise_reduce");
+pub const DENOISE_GUIDE_FRAG: &str = translated!("develop/denoise_guide");
+pub const DENOISE_FIRST_LEVEL_FRAG: &str = translated!("develop/denoise_first_level");
+pub const DENOISE_LEVEL_FRAG: &str = translated!("develop/denoise_level");
+pub const DENOISE_FINISH_FRAG: &str = translated!("develop/denoise_finish");
 pub const DETAIL_SHARPEN_FRAG: &str = translated!("develop/detail_sharpen");
 pub const LOCAL_CONTRAST_FRAG: &str = translated!("develop/local_contrast");
 pub const LUMINANCE_STATS_FRAG: &str = translated!("develop/luminance_stats");
@@ -274,6 +278,10 @@ typed_shaders! {
     FINISH: params::develop::FinishParams = FINISH_FRAG;
     BLUR_AXIS: params::develop::BlurAxisParams = BLUR_AXIS_FRAG;
     NOISE_REDUCE: params::develop::NoiseReduceParams = NOISE_REDUCE_FRAG;
+    DENOISE_GUIDE: params::develop::DenoiseGuideParams = DENOISE_GUIDE_FRAG;
+    DENOISE_FIRST_LEVEL: params::develop::DenoiseLevelParams = DENOISE_FIRST_LEVEL_FRAG;
+    DENOISE_LEVEL: params::develop::DenoiseLevelParams = DENOISE_LEVEL_FRAG;
+    DENOISE_FINISH: params::develop::DenoiseFinishParams = DENOISE_FINISH_FRAG;
     DETAIL_SHARPEN: params::develop::DetailSharpenParams = DETAIL_SHARPEN_FRAG;
     LOCAL_CONTRAST: params::develop::LocalContrastParams = LOCAL_CONTRAST_FRAG;
     LUMINANCE_STATS: params::develop::LuminanceStatsParams = LUMINANCE_STATS_FRAG;
@@ -480,6 +488,10 @@ pub struct ShaderPrograms {
     finish: RefCell<Option<Rc<ShaderProgram<params::develop::FinishParams>>>>,
     blur_axis: RefCell<Option<Rc<ShaderProgram<params::develop::BlurAxisParams>>>>,
     noise_reduce: RefCell<Option<Rc<ShaderProgram<params::develop::NoiseReduceParams>>>>,
+    denoise_guide: RefCell<Option<Rc<ShaderProgram<params::develop::DenoiseGuideParams>>>>,
+    denoise_first_level: RefCell<Option<Rc<ShaderProgram<params::develop::DenoiseLevelParams>>>>,
+    denoise_level: RefCell<Option<Rc<ShaderProgram<params::develop::DenoiseLevelParams>>>>,
+    denoise_finish: RefCell<Option<Rc<ShaderProgram<params::develop::DenoiseFinishParams>>>>,
     detail_sharpen: RefCell<Option<Rc<ShaderProgram<params::develop::DetailSharpenParams>>>>,
     local_contrast: RefCell<Option<Rc<ShaderProgram<params::develop::LocalContrastParams>>>>,
     luminance_stats: RefCell<Option<Rc<ShaderProgram<params::develop::LuminanceStatsParams>>>>,
@@ -569,6 +581,26 @@ impl ShaderPrograms {
     /// `develop/noise_reduce.wgsl`, compiled the first time it is asked for.
     pub fn noise_reduce(&self) -> Result<Rc<ShaderProgram<params::develop::NoiseReduceParams>>, String> {
         lazily(&self.noise_reduce, || compile(&self.linker, &NOISE_REDUCE))
+    }
+
+    /// `develop/denoise_guide.wgsl`, compiled the first time it is asked for.
+    pub fn denoise_guide(&self) -> Result<Rc<ShaderProgram<params::develop::DenoiseGuideParams>>, String> {
+        lazily(&self.denoise_guide, || compile(&self.linker, &DENOISE_GUIDE))
+    }
+
+    /// `develop/denoise_first_level.wgsl`, compiled the first time it is asked for.
+    pub fn denoise_first_level(&self) -> Result<Rc<ShaderProgram<params::develop::DenoiseLevelParams>>, String> {
+        lazily(&self.denoise_first_level, || compile(&self.linker, &DENOISE_FIRST_LEVEL))
+    }
+
+    /// `develop/denoise_level.wgsl`, compiled the first time it is asked for.
+    pub fn denoise_level(&self) -> Result<Rc<ShaderProgram<params::develop::DenoiseLevelParams>>, String> {
+        lazily(&self.denoise_level, || compile(&self.linker, &DENOISE_LEVEL))
+    }
+
+    /// `develop/denoise_finish.wgsl`, compiled the first time it is asked for.
+    pub fn denoise_finish(&self) -> Result<Rc<ShaderProgram<params::develop::DenoiseFinishParams>>, String> {
+        lazily(&self.denoise_finish, || compile(&self.linker, &DENOISE_FINISH))
     }
 
     /// `develop/detail_sharpen.wgsl`, compiled the first time it is asked for.
@@ -760,6 +792,10 @@ impl ShaderPrograms {
             finish: RefCell::new(None),
             blur_axis: RefCell::new(None),
             noise_reduce: RefCell::new(None),
+            denoise_guide: RefCell::new(None),
+            denoise_first_level: RefCell::new(None),
+            denoise_level: RefCell::new(None),
+            denoise_finish: RefCell::new(None),
             detail_sharpen: RefCell::new(None),
             local_contrast: RefCell::new(None),
             luminance_stats: RefCell::new(None),

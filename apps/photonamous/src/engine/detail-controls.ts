@@ -4,16 +4,20 @@
  * full-resolution pixels; `pixelScale` is the working image's width over
  * the full image's (below 1 for the first view of a RAW file), so a preview
  * looks like the export. Each answers null when the recipe leaves it off.
+ *
+ * Sharpening and noise reduction arrive resolved for the photo
+ * (photos-core `detailOf`): the caller says which photo's defaults an
+ * unset leaf takes, an area's own being none.
  */
 
+import type { ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 
 /** `[amount, radius, edges, nrLuminance, nrColor, nrDetail, pixelScale]`. */
-export function detailValues(recipe: Recipe, pixelScale: number): Float32Array | null {
-  const { amount, radius, edges } = recipe.sharpness;
-  const { luminance, color, detail } = recipe.noise;
+export function detailValues(detail: ResolvedDetail, pixelScale: number): Float32Array | null {
+  const { amount, radius, edges, luminance, color } = detail;
   if (amount === 0 && luminance === 0 && color === 0) return null;
-  return Float32Array.from([amount, radius, edges, luminance, color, detail, pixelScale]);
+  return Float32Array.from([amount, radius, edges, luminance, color, detail.detail, pixelScale]);
 }
 
 /** `[large, small, haze, pixelScale]`. */
@@ -23,9 +27,8 @@ export function localContrastValues(recipe: Recipe, pixelScale: number): Float32
   return Float32Array.from([large, small, haze, pixelScale]);
 }
 
-export function detailKey(recipe: Recipe, pixelScale: number): string {
-  const s = recipe.sharpness;
-  const n = recipe.noise;
-  const l = recipe.localContrast;
-  return [s.amount, s.radius, s.edges, n.luminance, n.color, n.detail, l.large, l.small, l.haze, pixelScale].join(',');
+/** Changes whenever the detail or local contrast sent to the engine would. */
+export function detailKey(detail: ResolvedDetail, localContrast: Recipe['localContrast'], pixelScale: number): string {
+  const l = localContrast;
+  return [detail.amount, detail.radius, detail.edges, detail.luminance, detail.color, detail.detail, l.large, l.small, l.haze, pixelScale].join(',');
 }

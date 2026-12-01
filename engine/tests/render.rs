@@ -492,6 +492,7 @@ fn develop_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
         base_curve: Some(base_curves::curve_lut(base_curves::curve_for_film_mode(None)).to_vec()),
         look: None,
         clip_levels: None,
+        noise: None,
     }
 }
 
@@ -2426,40 +2427,122 @@ fn an_areas_layer_local_contrast_is_the_linear_stage_through_its_mask() {
     assert_no_gpu_errors();
 }
 
-#[test]
-fn noise_reduction_on_scene_data_matches_its_cpu_reference_and_keeps_negatives() {
-    use lopsy_core::detail::{self, DetailSettings, NoiseRun};
-    let (w, h) = (STAGE_W as usize, STAGE_H as usize);
-    // Display-encoded scene data: the test picture stretched past 0..1 at
-    // both ends, as a colour outside sRGB and a highlight above white are.
-    let picture: Vec<f32> = develop_test_picture(STAGE_W, STAGE_H)
+/// A RAW photo's settings with a high-ISO X-Trans noise profile.
+fn noisy_raw_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
+    use lopsy_core::noise_profile::{NoiseProfile, NoiseSource};
+    lopsy_core::raf::develop::RawDevelopSettings {
+        noise: Some(NoiseProfile { a: [3.0e-4, 1.6e-4, 2.9e-4], b: [6.0e-6, 3.0e-6, 5.5e-6], source: NoiseSource::XTrans }),
+        ..develop_settings()
+    }
+}
+
+/// Scene data for noise reduction: the linear test picture with a fine
+/// noise of its own, values above white toward the right, and a dark
+/// corner pushed below 0 in some channels, as a colour outside sRGB is.
+fn scene_noise_picture() -> Vec<f32> {
+    let w = STAGE_W as usize;
+    linear_test_picture(STAGE_W, STAGE_H)
         .chunks_exact(4)
-        .flat_map(|p| [1.4 * p[0] - 0.15, 1.4 * p[1] - 0.1, 1.4 * p[2] - 0.2, p[3]])
-        .collect();
-    let values = [0.0, 1.0, 0.0, 70.0, 80.0, 30.0, 1.0];
-    let set = |e: &mut EngineInner| commands::develop::set_image_detail(e, &values).expect("detail");
-    let Some((input, gpu)) = run_on_composite(&picture, &set, lopsy_engine::develop::detail::apply_noise_reduction_scene) else { return };
-    let s = DetailSettings::from_values(&values).unwrap();
-    // Not a RAW document: no base curve to scale for.
-    let run = NoiseRun { threshold_scale: 1.0, keep_negative: true };
-    let reference = |rounding| {
-        let chroma = engine_blur(&input, w, h, detail::NR_CHROMA_SIGMA * s.pixel_scale, rounding);
-        detail::noise_reduce_run_reference(&input, &chroma, w, h, &s, run)
-    };
-    assert!(gpu.iter().any(|&v| v < -0.05), "negatives come out as they are");
-    // As in the display test: the result's ulp where a value straddles a
-    // boundary, and an ulp of the colour blur carried through the edge
-    // guard, whose slope reaches 11, into a value near 0, whose ulps are
-    // the floor's (1/65536). Measured: a mean of 0.04 ulps, a worst of 10.
-    assert_matches_in_halves("noise reduction on scene data", &gpu, &reference, 0.25, 24.0);
+        .enumerate()
+        .flat_map(|(i, p)| {
+            let (x, y) = ((i % w) as u32, (i / w) as u32);
+            let grain = |k: u32| 0.02 * (lopsy_core::finish::hash(x, y, k + 10) - 0.5);
+            let dark = x < 24 && y > 40;
+            let push = if dark { [-0.06, 0.0, -0.03] } else { [0.0; 3] };
+            [p[0] + grain(1) + push[0], p[1] + grain(2) + push[1], p[2] + grain(3) + push[2], p[3]]
+        })
+        .collect()
+}
+
+/// The largest of a pixel's |Y|, |C1| and |C2| (`lopsy_core::denoise::ycc`),
+/// at least 1/64: what sets the precision of the half-float level textures
+/// the noise reduction carries the pixel in.
+fn ycc_scale(p: &[f32]) -> f32 {
+    let c = lopsy_core::denoise::ycc([p[0], p[1], p[2]], lopsy_core::working_space::luma(Gamut::Rec2020));
+    c.iter().fold(1.0f32 / 64.0, |m, v| m.max(v.abs()))
+}
+
+/// `assert_matches_in_halves` for the noise reduction, in half-float units
+/// of each pixel's `ycc_scale` rather than of each value: its levels hold
+/// Y, C1 and C2 at half precision, so a dark channel of a saturated pixel
+/// carries the precision of its chroma, not its own.
+fn assert_matches_in_ycc_halves(what: &str, gpu: &[f32], reference: &dyn Fn(HalfRounding) -> Vec<f32>, mean_ulps: f32, worst_ulps: f32) {
+    let (rounding, expected, offs) = [HalfRounding::Nearest, HalfRounding::TowardZero]
+        .into_iter()
+        .map(|rounding| {
+            let mut expected = reference(rounding);
+            rounding.store(&mut expected);
+            let offs: Vec<f32> = gpu
+                .chunks_exact(4)
+                .zip(expected.chunks_exact(4))
+                .flat_map(|(g, e)| {
+                    let ulp = ycc_scale(e) / 1024.0;
+                    (0..4).map(move |c| (g[c] - e[c]).abs() / if c == 3 { e[3].abs().max(1.0 / 64.0) / 1024.0 } else { ulp })
+                })
+                .collect();
+            (rounding, expected, offs)
+        })
+        .min_by(|a, b| a.2.iter().sum::<f32>().total_cmp(&b.2.iter().sum::<f32>()))
+        .unwrap();
+    let mean = offs.iter().sum::<f32>() / offs.len() as f32;
+    let (i, worst) = offs.iter().copied().enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+    let over = |k: f32| offs.iter().filter(|&&o| o > k).count();
+    eprintln!("{what}: rounding {rounding:?}, mean {mean:.3} ulps, worst {worst:.2} at value {i}; over 1 ulp: {}, over 2: {}", over(1.0), over(2.0));
+    assert!(mean <= mean_ulps, "{what}: off by {mean:.3} half-float ulps on average (rounding {rounding:?})");
+    assert!(worst <= worst_ulps, "{what}: value {i} is {}, the reference {}: {worst:.2} ulps (rounding {rounding:?})", gpu[i], expected[i]);
 }
 
 #[test]
-fn with_the_working_space_noise_reduction_runs_before_tone_and_keeps_colours_outside_srgb() {
+fn noise_reduction_with_the_working_space_matches_its_cpu_reference() {
+    use lopsy_core::denoise;
+    use lopsy_core::detail::DetailSettings;
+    let (w, h) = (STAGE_W as usize, STAGE_H as usize);
+    let picture = scene_noise_picture();
+    // A RAW photo with a profile and a camera matrix at full size (five
+    // levels), a photo that is not RAW (the nominal profile in working
+    // RGB), and the RAW photo at half size (four levels of white noise),
+    // with every slider somewhere along it.
+    let cases: [(&str, bool, [f32; 7]); 4] = [
+        ("RAW, full size", true, [0.0, 1.0, 0.0, 70.0, 40.0, 30.0, 1.0]),
+        ("not RAW, full size", false, [0.0, 1.0, 0.0, 100.0, 100.0, 0.0, 1.0]),
+        ("RAW, half size", true, [0.0, 1.0, 0.0, 150.0, 25.0, 60.0, 0.5]),
+        ("not RAW, colour only, half size", false, [0.0, 1.0, 0.0, 0.0, 5.0, 0.0, 0.5]),
+    ];
+    for (name, raw, values) in cases {
+        let set = |e: &mut EngineInner| {
+            if raw {
+                commands::develop::set_raw_develop(e, noisy_raw_settings()).expect("raw develop");
+            }
+            commands::develop::set_image_detail(e, &values).expect("detail");
+        };
+        let Some((input, gpu)) = run_on_composite(&picture, &set, lopsy_engine::develop::denoise::apply) else { return };
+        let s = DetailSettings::from_values(&values).unwrap();
+        let settings = noisy_raw_settings();
+        let model = denoise::document_model(raw.then_some(&settings), s.pixel_scale);
+        assert_eq!(model.levels.len(), if s.pixel_scale < 1.0 { 4 } else { 5 }, "{name}");
+        let reference = |rounding: HalfRounding| denoise::denoise_reference_stored(&input, w, h, &s, &model, &mut |v| rounding.store(v));
+        assert!(gpu.iter().zip(&input).any(|(g, i)| g != i), "{name}: the stage draws");
+        // The CPU stores the guide and every level's output as halves, both
+        // ways a GPU may round, and computes each pass from them as the
+        // shaders do, so what is left is a value whose f32 maths (the GPU's
+        // exp, a fused multiply-add) lands on the other side of a half's
+        // rounding boundary in an intermediate. That moves the image compared
+        // by one half ulp at one pixel, which moves its neighbours' weights a
+        // little at the levels after. Measured in units of each pixel's YCC
+        // scale (the precision the levels carry it at) on this GPU: a mean of
+        // about 0.01 ulps and a worst of 2.4, at about 70 of 24576 values
+        // over 1; 4 are allowed for another GPU's exp. A wrong formula is off
+        // by many ulps nearly everywhere.
+        assert_matches_in_ycc_halves(name, &gpu, &reference, 0.1, 4.0);
+        assert!(gpu.iter().any(|&v| v < -0.02), "{name}: negative values come out as they are");
+    }
+}
+
+#[test]
+fn noise_reduction_with_the_working_space_runs_before_tone_keeps_colours_outside_srgb_and_is_off_at_zero() {
     let (w, h) = (16u32, 8u32);
     let Some(mut engine) = engine(w, h) else { return };
     commands::layer::add_layer(&mut engine, &layer_json("art", 0, 0, w, h, 1.0)).expect("layer");
-    commands::layer::upload_layer_pixels_f32_rect(&mut engine, "art", w, h, 0, 0, w, h, &develop_test_picture(w, h)).expect("pixels");
     commands::develop::set_develop_working_space(&mut engine, true, 1).expect("working space, Display P3");
     // A flat Display P3 green, outside sRGB: its red is below 0 in sRGB.
     let green: Vec<f32> = (0..w * h).flat_map(|_| [0.1f32, 0.8, 0.1, 1.0]).collect();
@@ -2467,8 +2550,13 @@ fn with_the_working_space_noise_reduction_runs_before_tone_and_keeps_colours_out
     let plain = now(commands::develop::read_rendered_f32(&mut engine));
     commands::develop::set_image_detail(&mut engine, &[0.0, 1.0, 0.0, 80.0, 100.0, 50.0, 1.0]).expect("detail");
     let reduced = now(commands::develop::read_rendered_f32(&mut engine));
-    for (a, b) in plain.iter().zip(&reduced) {
-        assert!((a - b).abs() <= a.abs().max(1.0 / 64.0) / 256.0, "a flat colour outside sRGB comes through: {a} -> {b}");
+    // Within a half-float unit of the pixel's YCC scale, the precision the
+    // levels hold its chroma at (its blue is a few hundredths, its chroma
+    // nearly half), and one of the value itself, which the composite stores
+    // after the stage adds what may be a tiny change.
+    for (a, b) in plain.chunks_exact(4).zip(reduced.chunks_exact(4)) {
+        let scale = ycc_scale(a);
+        assert!(a.iter().zip(b).all(|(x, y)| (x - y).abs() <= (scale + x.abs()) / 1024.0), "a flat colour outside sRGB comes through: {a:?} -> {b:?}");
     }
     // It runs before the tone pass: the scene statistics see it.
     commands::layer::upload_layer_pixels_f32_rect(&mut engine, "art", w, h, 0, 0, w, h, &develop_test_picture(w, h)).expect("pixels");
@@ -2476,6 +2564,12 @@ fn with_the_working_space_noise_reduction_runs_before_tone_and_keeps_colours_out
     commands::develop::clear_image_detail(&mut engine);
     let without = now(commands::develop::read_scene_statistics(&mut engine));
     assert_ne!(with_nr, without, "the scene statistics are taken after noise reduction");
+    // Both sliders at 0 (keep detail set): nothing runs, byte for byte.
+    let none = now(compositor::composite_for_export_u16(&mut engine));
+    commands::develop::set_image_detail(&mut engine, &[0.0, 1.0, 0.0, 0.0, 0.0, 60.0, 1.0]).expect("zeros");
+    assert_eq!(now(compositor::composite_for_export_u16(&mut engine)), none);
+    commands::develop::set_image_detail(&mut engine, &[0.0, 1.0, 0.0, 0.0, 30.0, 60.0, 1.0]).expect("colour");
+    assert_ne!(now(compositor::composite_for_export_u16(&mut engine)), none);
     assert_no_gpu_errors();
 }
 

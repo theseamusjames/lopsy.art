@@ -76,7 +76,11 @@ fn raf_through_the_interface_is_raf() {
         assert_eq!(prep.params_json, direct_json, "{name}: params differ from rafPrepare's");
         assert!(bits(prep.plane()) == bits(&direct.mosaic), "{name}: the mosaic differs");
         let d = &prep.description;
-        assert_eq!(d.develop_defaults, lopsy_core::raf::develop::develop_defaults(&direct.params), "{name}");
+        // The interface adds the noise measured from the plane
+        // (`noise_profile`), which `raf::develop` alone does not measure.
+        assert!(d.develop_defaults.noise.is_some(), "{name}: no noise profile");
+        let measured = lopsy_core::raf::develop::RawDevelopSettings { noise: d.develop_defaults.noise, ..lopsy_core::raf::develop::develop_defaults(&direct.params) };
+        assert_eq!(d.develop_defaults, measured, "{name}");
         assert_eq!(d.profiles, lopsy_core::raf::develop::develop_profiles(&direct.params), "{name}");
         assert_eq!((d.width, d.height), direct.params.oriented_size());
         // Every linear band, and one finished band, against the functions

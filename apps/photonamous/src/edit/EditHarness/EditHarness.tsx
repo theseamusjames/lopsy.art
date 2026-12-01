@@ -10,7 +10,7 @@ import type { FilmstripItem } from '../Filmstrip/Filmstrip';
 import { applyChanges } from '../edit-controls';
 import { PIPELINE_VERSION, pickGroups } from '@lopsy/photos-core/library/recipe';
 import { BUILT_IN_PRESETS } from '@lopsy/photos-core/library/presets';
-import { formatOf, harnessAsset, harnessVersion } from './harness-asset';
+import { formatOf, harnessAsset, harnessIsoFrom, harnessVersion } from './harness-asset';
 import { historySteps } from './recipe-history';
 import { EMPTY_HARNESS, currentPhoto, currentVersion, harnessReducer } from './harness-state';
 import styles from './EditHarness.module.css';
@@ -61,6 +61,9 @@ function previewRef(hash: string, blob: Blob): PreviewRef {
 }
 
 const OPENABLE = /\.(raf|dng|arw|cr2|nef|jpe?g|png|webp)$/i;
+
+/** `?iso=N` (development builds): the ISO every opened photo says it was taken at. Read once, at page load. */
+const HARNESS_ISO = harnessIsoFrom(typeof location === 'undefined' ? '' : location.search, import.meta.env.DEV);
 
 /**
  * A page for developing the Edit view on its own: pick or drop files and
@@ -155,7 +158,7 @@ export function EditHarness() {
       const format = formatOf(file.name, file.type);
       if (!format || format === 'lopsy') continue;
       counter.current += 1;
-      const asset = harnessAsset(`harness-${counter.current}`, file.name, file.size, format, file.type);
+      const asset = harnessAsset(`harness-${counter.current}`, file.name, file.size, format, file.type, HARNESS_ISO);
       assets.push(asset);
       byId.set(asset.id, file);
       if (format === 'jpeg' || format === 'png' || format === 'webp') thumbs.set(asset.id, URL.createObjectURL(file));

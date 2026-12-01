@@ -31,7 +31,23 @@ export function formatOf(fileName: string, mimeType: string): ImageFormat | null
   return BY_EXTENSION[ext] ?? BY_MIME[mimeType] ?? null;
 }
 
-export function harnessAsset(id: string, fileName: string, byteSize: number, format: ImageFormat, mimeType: string): Asset {
+/**
+ * `?iso=N` in the URL of a development build: every photo the harness opens
+ * says it was taken at ISO N (its asset's `exposure`), as an imported photo's
+ * EXIF would, so an e2e test reaches a RAW's sharpening and noise-reduction
+ * defaults for that ISO (photos-core `detail-defaults.ts`). Without it the
+ * harness's photos have no exposure, which a RAW takes as its lowest row.
+ * Null outside a development build, without the query, or for a value that
+ * is not a positive number.
+ */
+export function harnessIsoFrom(search: string, isDevelopment: boolean): number | null {
+  if (!isDevelopment) return null;
+  const value = Number(new URLSearchParams(search).get('iso') ?? '');
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** `iso` is the photo's ISO (`harnessIsoFrom`), or null when the file's is not known. */
+export function harnessAsset(id: string, fileName: string, byteSize: number, format: ImageFormat, mimeType: string, iso: number | null = null): Asset {
   return {
     id,
     kind: 'original',
@@ -49,7 +65,7 @@ export function harnessAsset(id: string, fileName: string, byteSize: number, for
     orientation: 1,
     camera: null,
     lens: null,
-    exposure: null,
+    exposure: iso === null ? null : { iso, shutter: null, aperture: null, focalLength: null },
     gps: null,
     pairedWith: null,
     source: null,

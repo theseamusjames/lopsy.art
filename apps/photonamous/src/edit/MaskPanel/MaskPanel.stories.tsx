@@ -113,8 +113,8 @@ function Controlled({ initial, isPicking: isPickingAtFirst = false }: { readonly
         onRename={(id, name) => change({ [`areas.${id}.name`]: name })}
         onInvert={(id, isInverted) => change({ [`areas.${id}.invert`]: isInverted })}
         onDelete={(id) => change(removeArea(id))}
-        onChange={(control, value) => change(sliderChanges(control.path, value))}
-        onCommit={(control, value) => change(sliderChanges(control.path, value))}
+        onChange={(control, value) => change(sliderChanges(control.path, value, null))}
+        onCommit={(control, value) => change(sliderChanges(control.path, value, null))}
         onDraftChanges={change}
         onCommitChanges={change}
         hiddenIds={hidden}

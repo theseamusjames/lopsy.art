@@ -8,7 +8,7 @@ import { HOLD_WORKING_IMAGE, previewCount, settledPreview, waitForPreview, waitF
 
 /**
  * RAW parity: what the Edit view renders for each real RAF, at its working
- * size, under three recipes, fingerprinted and compared with fingerprints
+ * size, under four recipes, fingerprinted and compared with fingerprints
  * recorded before the RAW develop path is made format-neutral, so that
  * moving RAF onto the neutral path is proved to change nothing.
  *
@@ -29,11 +29,23 @@ import { HOLD_WORKING_IMAGE, previewCount, settledPreview, waitForPreview, waitF
  *
  * Stored per sample in e2e/raw-parity/<name>.txt, keyed by browser,
  * renderer and way (`chromium-wgpu-linear`, `chromium-webgl-no-float`, ...).
- * The recipes are
- * cumulative, in one load: the defaults; then a white balance (typed in
- * Kelvin where the Temperature readout takes it, as relative units
- * elsewhere), a tint, an exposure and a profile other than the default;
- * then tone, colour, local contrast, sharpening and noise reduction on top.
+ * The recipes are cumulative, in one load:
+ *
+ * - `raw-defaults`: the photo exactly as it opens, nothing touched, with
+ *   the sharpening and noise reduction a RAW opens with
+ *   (photos-core `detail-defaults.ts`; the harness's photo has no ISO, so
+ *   its first row).
+ * - `defaults`: Sharpen, Edges only, Noise and Color noise each set to 0
+ *   through their value fields, nothing else: the camera's look with no
+ *   sharpening and no noise reduction, the render every RAW opened with
+ *   before RAW photos opened with their own. Its fingerprints are the ones
+ *   recorded before then, so they prove those defaults are the only change
+ *   at open.
+ * - `white-balance-exposure-profile`: a white balance (typed in Kelvin
+ *   where the Temperature readout takes it, as relative units elsewhere), a
+ *   tint, an exposure and a profile other than the default, on top.
+ * - `tone-colour-detail`: tone, colour, local contrast, Sharpen 60 and
+ *   Noise 20 on top (Edges only and Color noise stay at 0).
  *
  * DNG and Sony ARW samples are fingerprinted the same way, on the linear
  * and no-float ways (the second opens them with the baked decode): the
@@ -63,7 +75,9 @@ import { HOLD_WORKING_IMAGE, previewCount, settledPreview, waitForPreview, waitF
  * back, before the next recipe. A RAF's lens-off records are the lines
  * stored under `<key> <recipe>` before lens corrections came to RAFs,
  * moved to the new key unchanged, so they prove that the switch turned off
- * gives the old render. Another sample is fingerprinted with the switch off
+ * gives the old render (but for `raw-defaults` and the linear way's
+ * `tone-colour-detail`, recorded when noise reduction changed and equal to
+ * that change's own records from before lens corrections). Another sample is fingerprinted with the switch off
  * only where a lens-off record is stored for it (none is: the Leica Q2,
  * whose switch is offered, had its fingerprints re-recorded with its lens
  * data in use when a DNG's lens corrections came, so none from before is
@@ -281,7 +295,19 @@ async function setLensSwitch(page: Page, isOn: boolean): Promise<void> {
 }
 
 const RECIPES: readonly { readonly name: string; readonly apply: (page: Page, storedProfile: string | null) => Promise<string> }[] = [
-  { name: 'defaults', apply: async () => 'standard' },
+  { name: 'raw-defaults', apply: async () => '' },
+  {
+    name: 'defaults',
+    apply: async (page) => {
+      await edit(page, async () => {
+        await setValue(page, 'Sharpen', '0');
+        await setValue(page, 'Edges only', '0');
+        await setValue(page, 'Noise', '0');
+        await setValue(page, 'Color noise', '0');
+      });
+      return 'standard';
+    },
+  },
   {
     name: 'white-balance-exposure-profile',
     apply: async (page, storedProfile) => {

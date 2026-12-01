@@ -7,6 +7,7 @@
 
 import { colorSpacesFor, exportSettingsProblem, isAlwaysFullSize, isHdrFormat, type ExportRenderer, type ExportSettings } from '@lopsy/photos-core/export/types';
 import type { Asset, ImageFormat, Version } from '@lopsy/photos-core/library/types';
+import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import type { DevelopEngine } from './develop-engine';
 import { buildExportExif } from '@lopsy/photos-core/export/exif-writer';
 import { frameLayout, isFramed, scaleFrameLayout, type FrameLayout } from '@lopsy/photos-core/export/frame';
@@ -216,7 +217,8 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
       const source = developSource(asset);
       const original = await options.loadOriginal(source, signal);
       checkSignal(signal);
-      await e.load(original, source.format, undefined, { resolution });
+      // The facts are the asset's own (a document's are not RAW), so every renderer and the Edit view agree.
+      await e.load(original, source.format, photoFacts(asset), undefined, { resolution });
       loadedAssetId = asset.id;
       checkSignal(signal);
     } else if (resolution === 'full' && !e.isFullResolution()) {

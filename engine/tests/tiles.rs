@@ -90,8 +90,10 @@ fn textures_in_use(engine: &EngineInner) -> usize {
     engine.texture_pool.live_entry_count() - engine.texture_pool.free_entry_count()
 }
 
-/// A RAW photo's settings: an X-Trans-like matrix and a film curve.
+/// A RAW photo's settings: an X-Trans-like matrix, a film curve and a
+/// noise profile (what the working space's noise reduction scales by).
 fn develop_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
+    use lopsy_core::noise_profile::{NoiseProfile, NoiseSource};
     use lopsy_core::raf::{base_curves, develop};
     develop::RawDevelopSettings {
         wb_ratio: [1.1, 1.0, 0.9],
@@ -102,6 +104,7 @@ fn develop_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
         base_curve: Some(base_curves::curve_lut(base_curves::curve_for_film_mode(None)).to_vec()),
         look: None,
         clip_levels: None,
+        noise: Some(NoiseProfile { a: [3.0e-4, 1.6e-4, 2.9e-4], b: [6.0e-6, 3.0e-6, 5.5e-6], source: NoiseSource::XTrans }),
     }
 }
 
@@ -288,7 +291,7 @@ const LARGE: (u32, u32) = (1600, 1100);
 fn grid(size: (u32, u32)) -> ([u32; 4], [u32; 4]) {
     match size {
         SMALL => ([0, 240, 480, 720], [0, 212, 428, 640]),
-        LARGE => ([0, 480, 1120, 1600], [0, 480, 620, 1100]),
+        LARGE => ([0, 520, 1080, 1600], [0, 520, 580, 1100]),
         _ => unreachable!(),
     }
 }
@@ -424,9 +427,20 @@ fn areas_finish_and_the_dither_tile_exactly_at_their_place_in_the_whole() {
 
 #[test]
 fn noise_reduction_alone_tiles_exactly() {
-    // The colour blur (σ 6) goes through the box downscale.
+    // With the working space the à-trous filter (`lopsy_core::denoise`):
+    // the guide's 1 and two taps of each of steps 1, 2, 4, 8 and 16. Without
+    // it the old stage, whose colour blur (σ 6) goes through the box
+    // downscale.
     let settings = Settings { name: "noise reduction", set: |e| commands::develop::set_image_detail(e, &[0.0, 1.0, 0.0, 60.0, 80.0, 30.0, 1.0]).unwrap() };
-    assert_tiles_match(SMALL, &settings, (26, 26));
+    assert_tiles_match(SMALL, &settings, (63, 26));
+}
+
+#[test]
+fn noise_reduction_alone_at_half_size_tiles_exactly() {
+    // At half size the filter keeps steps 1, 2, 4 and 8; the old stage's
+    // colour blur is σ 3, a plain Gaussian of 9 taps.
+    let settings = Settings { name: "noise reduction, half size", set: |e| commands::develop::set_image_detail(e, &[0.0, 1.0, 0.0, 60.0, 80.0, 30.0, 0.5]).unwrap() };
+    assert_tiles_match(SMALL, &settings, (31, 9));
 }
 
 #[test]
@@ -453,18 +467,20 @@ fn haze_alone_tiles_exactly() {
 #[test]
 fn every_stage_at_once_tiles_exactly() {
     let settings = Settings { name: "everything", set: |e| everything(e, LARGE.0 as f32, LARGE.1 as f32, 1.0, false) };
-    // On: noise reduction 26, haze 202, details 202, the area layer's noise
-    // reduction 26 and sharpening 4 (σ 1), sharpening 6 (σ 1.5). Off: haze
-    // is in the details' pass.
-    assert_tiles_match(LARGE, &settings, (466, 264));
+    // On: noise reduction 63 (the à-trous filter), haze 202, details 202,
+    // the area layer's noise reduction 26 (the old stage) and sharpening 4
+    // (σ 1), sharpening 6 (σ 1.5). Off: noise reduction 26, and haze is in
+    // the details' pass.
+    assert_tiles_match(LARGE, &settings, (503, 264));
 }
 
 #[test]
 fn every_stage_with_the_area_layers_own_haze_and_details_tiles_exactly() {
     let settings = Settings { name: "everything, half scale", set: |e| everything(e, LARGE.0 as f32, LARGE.1 as f32, 0.5, true) };
-    // At half scale: noise reduction 9, haze 106, details 106, the area
-    // layer's 9 + 106 + 106 and sharpening 3 (σ 0.5), sharpening 4 (σ 0.75).
-    assert_tiles_match(LARGE, &settings, (449, 237));
+    // At half scale: noise reduction 31 with the working space (9 without),
+    // haze 106, details 106, the area layer's 9 + 106 + 106 and sharpening 3
+    // (σ 0.5), sharpening 4 (σ 0.75).
+    assert_tiles_match(LARGE, &settings, (471, 237));
 }
 
 /// The export's output sharpening and a watermark (`develop::export_photo`),

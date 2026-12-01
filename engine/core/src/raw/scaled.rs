@@ -159,6 +159,9 @@ pub(super) mod tests {
         fn render_binned_linear(_: &[f32], _: &TestPlane, _: u32) -> Result<(u32, u32, Vec<f32>), String> {
             Err("not used".into())
         }
+        fn sample_layout(p: &TestPlane) -> crate::noise_profile::SampleLayout {
+            crate::noise_profile::SampleLayout::from_plane(&p.layout())
+        }
         fn white_for_recipe(_: &TestPlane, temperature: f32, tint: f32) -> Result<RawWhite, String> {
             Ok(crate::raw::white_balance::fixed_white(temperature, tint))
         }

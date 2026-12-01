@@ -39,6 +39,7 @@ export function TabbedControls({ title, tabs, sharedControls = [], recipe, isDis
     setTabId,
   );
 
+  // Colour controls only: none has a default of the photo's own, so no photo facts are needed.
   const slider = (control: ControlDef) => {
     const range = rangeOf(control.path);
     // The field sets these two to a tenth: their boxes show and take it.
@@ -47,11 +48,11 @@ export function TabbedControls({ title, tabs, sharedControls = [], recipe, isDis
       <EditSlider
         key={control.path}
         label={control.label}
-        value={numberAt(recipe, control.path)}
+        value={numberAt(recipe, control.path, null)}
         min={range.min}
         max={range.max}
         step={range.step}
-        defaultValue={defaultAt(control.path)}
+        defaultValue={defaultAt(control.path, null)}
         disabled={isDisabled}
         onChange={(v) => onChange(control, v)}
         onCommit={(v) => onCommit(control, v)}
@@ -74,8 +75,8 @@ export function TabbedControls({ title, tabs, sharedControls = [], recipe, isDis
         {field && onFieldChange && onFieldCommit && (
           <ColorField
             label={field.label}
-            hue={numberAt(recipe, field.huePath)}
-            saturation={numberAt(recipe, field.saturationPath)}
+            hue={numberAt(recipe, field.huePath, null)}
+            saturation={numberAt(recipe, field.saturationPath, null)}
             isDisabled={isDisabled}
             onChange={(hue, saturation) => onFieldChange({ [field.huePath]: hue, [field.saturationPath]: saturation })}
             onCommit={(hue, saturation) => onFieldCommit({ [field.huePath]: hue, [field.saturationPath]: saturation }, field.historyLabel ?? field.label)}

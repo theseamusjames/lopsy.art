@@ -165,6 +165,7 @@ import { clearExportPhoto, drawMarkOn, hasExportPhoto, markAfterResize, setExpor
 import { cropPan, type DrawView, type PhotoRect } from './export-crop';
 import type { PlacedWatermark } from './watermark-canvas';
 import { DEFAULT_RECIPE, liveAreas, type Area, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { detailOf, type PhotoFacts, type ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
 import type { KelvinReadout, WhiteBalancePresetValues } from './white-balance';
 import {
   framedSize,
@@ -435,8 +436,12 @@ export interface DevelopEngine {
   sampleAt(x: number, y: number): Promise<readonly [number, number, number] | null>;
   /** Auto tone for `recipe`: renders it, reads its histogram and returns the tone values the engine suggests. */
   autoTone(recipe: Recipe): Promise<ToneValues>;
-  /** Decodes `source` into the engine, replacing any image already loaded. Resolves with its oriented size. */
-  load(source: Blob, format: ImageFormat, onProgress?: (progress: LoadProgress) => void, options?: LoadOptions): Promise<Size>;
+  /**
+   * Decodes `source` into the engine, replacing any image already loaded. Resolves with its oriented size.
+   * `facts` are the photo's, from its asset record (photos-core `photoFacts`): what an unset sharpening or
+   * noise-reduction leaf of the recipe takes, from this call on.
+   */
+  load(source: Blob, format: ImageFormat, facts: PhotoFacts, onProgress?: (progress: LoadProgress) => void, options?: LoadOptions): Promise<Size>;
   /** The working image's width over the full image's: 1 at full resolution. */
   workingScale(): number;
   /**
@@ -1130,6 +1135,8 @@ class PhotoEngine implements DevelopEngine {
   private framing: Framing = { rotate: 0, flipH: false };
   /** The recipe applied to the engine now: the screen's, or an export's or preview's while it renders. */
   private recipe: Recipe = DEFAULT_RECIPE;
+  /** The loaded photo's facts, for its sharpening and noise-reduction defaults (`resolvedDetail`). */
+  private facts: PhotoFacts | null = null;
   /** The screen's recipe, as `setRecipe` last gave it: what an export or preview puts back. */
   private screenRecipe: Recipe = DEFAULT_RECIPE;
   private applied: EngineAdjustments | null = null;
@@ -1280,8 +1287,9 @@ class PhotoEngine implements DevelopEngine {
 
   // ---- loading -------------------------------------------------------
 
-  async load(source: Blob, format: ImageFormat, onProgress?: (progress: LoadProgress) => void, options: LoadOptions = {}): Promise<Size> {
+  async load(source: Blob, format: ImageFormat, facts: PhotoFacts, onProgress?: (progress: LoadProgress) => void, options: LoadOptions = {}): Promise<Size> {
     this.loadAbort?.abort();
+    this.facts = facts;
     // Another photo: no detail of this one, and its source closed.
     this.dropDetail();
     this.closeDetailSource();
@@ -2458,14 +2466,24 @@ class PhotoEngine implements DevelopEngine {
     if (!isActive) this.scheduleDetail();
   }
 
+  /**
+   * The recipe's sharpening and noise reduction for the loaded photo: an
+   * unset leaf is this photo's default. The one place the engine resolves
+   * them; an area's layer resolves its own with no photo (areas.ts).
+   */
+  private resolvedDetail(): ResolvedDetail {
+    return detailOf(this.recipe, this.facts);
+  }
+
   private applyDetail(): void {
     // An area's sharpening, noise reduction and local contrast wait out a drag too.
     this.applyAreas();
     const scale = this.sizedScale();
-    const key = this.isInteractive ? 'interactive' : detailKey(this.recipe, scale);
+    const resolved = this.resolvedDetail();
+    const key = this.isInteractive ? 'interactive' : detailKey(resolved, this.recipe.localContrast, scale);
     if (key === this.detailKeyApplied) return;
     this.detailKeyApplied = key;
-    const detail = this.isInteractive ? null : detailValues(this.recipe, scale);
+    const detail = this.isInteractive ? null : detailValues(resolved, scale);
     if (detail) setImageDetail(this.engine, detail);
     else clearImageDetail(this.engine);
     const local = this.isInteractive ? null : localContrastValues(this.recipe, scale);
@@ -3357,7 +3375,7 @@ class PhotoEngine implements DevelopEngine {
    */
   private sendOwnSizeSettings(geometry: OwnGeometry): void {
     this.forgetSizedState();
-    const detail = detailValues(this.recipe, 1);
+    const detail = detailValues(this.resolvedDetail(), 1);
     if (detail) setImageDetail(this.engine, detail);
     else clearImageDetail(this.engine);
     const local = localContrastValues(this.recipe, 1);

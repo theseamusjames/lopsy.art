@@ -18,6 +18,7 @@
  * through them.
  */
 
+import { detailOf } from '@lopsy/photos-core/library/detail-defaults';
 import {
   STROKE_UNIT,
   isSimpleArea,
@@ -415,7 +416,8 @@ function legacyLayerValues(area: Area, options: AreaLayerOptions): AreaLayerValu
     curves: curvesLut(fx),
     mixer: colorMixerValues(fx),
     grade: colorGradeValues(fx),
-    detail: options.isInteractive ? null : detailValues(fx, options.pixelScale),
+    // An area has no photo default of its own: an unset sharpening or noise leaf is none.
+    detail: options.isInteractive ? null : detailValues(detailOf(fx, null), options.pixelScale),
     localContrast: options.isInteractive ? null : localContrastValues(fx, options.pixelScale),
     finish: finishValues(fx.finish, options.grainSeed, options.grainScale),
   };
@@ -461,7 +463,8 @@ function linearLayerValues(area: Area, options: AreaLayerOptions): LinearAreaLay
     look: developAreaLookValues(fx),
     curvesKey: hasCurves ? curvesKey(fx) : '',
     curves: () => (hasCurves ? developCurvesValues(fx) : null),
-    detail: options.isInteractive ? null : detailValues(fx, options.pixelScale),
+    // An area has no photo default of its own: an unset sharpening or noise leaf is none.
+    detail: options.isInteractive ? null : detailValues(detailOf(fx, null), options.pixelScale),
     localContrast: options.isInteractive ? null : localContrastValues(fx, options.pixelScale),
     finish: finishValues(fx.finish, options.grainSeed, options.grainScale),
   };

@@ -135,6 +135,10 @@ impl RawFormat for Dng {
         linear::render_binned_linear_for(plane, p, min_long_edge)
     }
 
+    fn sample_layout(p: &DngRenderParams) -> crate::noise_profile::SampleLayout {
+        crate::noise_profile::SampleLayout::from_plane(&p.layout())
+    }
+
     fn white_for_recipe(p: &DngRenderParams, temperature: f32, tint: f32) -> Result<RawWhite, String> {
         measured_white(&p.calibration, p.as_shot_gain, temperature, tint)
     }
@@ -158,6 +162,7 @@ mod tests {
             base_curve: Some(vec![0.0, 0.5, 1.0]),
             look: None,
             clip_levels: None,
+            noise: None,
         }
     }
 

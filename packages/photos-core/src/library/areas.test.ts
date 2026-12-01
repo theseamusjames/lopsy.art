@@ -26,6 +26,7 @@ import {
   MAX_COMPONENTS,
   MAX_STROKE_POINTS,
   MAX_STROKES,
+  PHOTO_DEFAULT_PATHS,
   pickGroups,
   rangeForPath,
   recipeFromPaths,
@@ -180,6 +181,30 @@ describe('areas in the recipe', () => {
     const copy = duplicateArea(edited, id, newId(2000))!;
     expect(copy.values[areaEffectPath(copy.id, 'colorGrading.shadows.hue')]).toBe(216.7);
     expect(copy.values[areaEffectPath(copy.id, 'tone.whites')]).toBe(30);
+  });
+
+  it("writes an area's unset sharpening and noise leaves as 0 and reads a 0 there back as unset", () => {
+    const { recipe, id } = withArea(DEFAULT_RECIPE, 'radial', 1000);
+    const fx = (path: string) => areaEffectPath(id, path);
+    const sharpened = recipeFromPaths({ ...recipeToPaths(recipe), [fx('sharpness.amount')]: 30 });
+    const paths = recipeToPaths(sharpened);
+    expect([...PHOTO_DEFAULT_PATHS].map((path) => paths[fx(path)])).toEqual([30, 0, 0, 0]);
+    const effects = liveAreas(sharpened)[0]!.effects;
+    expect(effects.sharpness).toEqual({ amount: 30, radius: 1, edges: null });
+    expect(effects.noise).toEqual({ luminance: null, color: null, detail: 50 });
+    // Recipe, paths, recipe: the same recipe and the same hash.
+    const again = recipeFromPaths(paths);
+    expect(again).toEqual(sharpened);
+    expect(recipeHash(again)).toBe(recipeHash(sharpened));
+    // Back to 0 is the area that never had it, in memory and in its hash; so is a single leaf sanitized.
+    const back = recipeFromPaths({ ...paths, [fx('sharpness.amount')]: 0 });
+    expect(liveAreas(back)[0]!.effects).toBe(liveAreas(recipe)[0]!.effects);
+    expect(recipeHash(back)).toBe(recipeHash(recipe));
+    expect(sanitizeRecipeValues({ [fx('sharpness.amount')]: null, [fx('noise.color')]: 'x', [fx('noise.luminance')]: 12 })).toEqual({
+      [fx('sharpness.amount')]: 0,
+      [fx('noise.color')]: 0,
+      [fx('noise.luminance')]: 12,
+    });
   });
 
   it('duplicates an area under a new ID: the same shape and adjustments, its name marked as a copy', () => {

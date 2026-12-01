@@ -15,8 +15,8 @@
 
 import { readFilmLook, type RawDevelopSettings } from './raw-develop';
 
-/** A profile's develop settings: everything but the white balance, with the baseline exposure. */
-export type ProfileSettings = Partial<Omit<RawDevelopSettings, 'wbRatio'>>;
+/** A profile's develop settings: everything but the white balance and the photo's noise profile, with the baseline exposure. */
+export type ProfileSettings = Partial<Omit<RawDevelopSettings, 'wbRatio' | 'noise'>>;
 
 /** What an engine profile is: the camera's own look, one of the format's looks, flat, or without colour. */
 export type ProfileRole = 'camera' | 'look' | 'neutral' | 'monochrome';
