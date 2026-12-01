@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, HUE_BANDS, isDefaultRecipe, RECIPE_RANGES, rangeForPath, recipeFromPaths, recipeHash, recipeToPaths, sanitizeRecipeValues } from './recipe';
+import { DEFAULT_RECIPE, groupOfPath, HUE_BANDS, isDefaultRecipe, pickGroups, RECIPE_RANGES, rangeForPath, recipeFromPaths, recipeHash, recipeToPaths, sanitizeRecipeValues } from './recipe';
 
 describe('recipeFromPaths', () => {
   it('gives the default recipe for no paths', () => {
@@ -225,5 +225,27 @@ describe('curves, colour by hue and colour grading', () => {
     expect(recipeHash(recipeFromPaths({ 'colorGrading.balance': 1 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
     expect(recipeHash(recipeFromPaths({ 'colorByHue.red.hue': 1 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
     expect(isDefaultRecipe(recipeFromPaths({ 'curves.blue': [{ x: 0, y: 0 }, { x: 1, y: 1 }] }))).toBe(true);
+  });
+});
+
+describe('black and white mix', () => {
+  it('is eight bands at 0 by default, clamped to ±100, and in the Color group', () => {
+    expect(HUE_BANDS.map((b) => DEFAULT_RECIPE.bwMix[b])).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    const r = recipeFromPaths({ 'bwMix.red': 250, 'bwMix.blue': -40, 'bwMix.aqua': 'x' });
+    expect(r.bwMix.red).toBe(100);
+    expect(r.bwMix.blue).toBe(-40);
+    expect(r.bwMix.aqua).toBe(0);
+    expect(rangeForPath('bwMix.magenta')).toEqual({ min: -100, max: 100, step: 1 });
+    expect(recipeToPaths(r)['bwMix.blue']).toBe(-40);
+    expect(groupOfPath('bwMix.green')).toBe('color');
+    expect(pickGroups(r, ['color'])['bwMix.red']).toBe(100);
+    expect(sanitizeRecipeValues({ 'bwMix.yellow': -300 })).toEqual({ 'bwMix.yellow': -100 });
+  });
+
+  it('keeps older recipes’ hashes and changes the hash once a band is set', () => {
+    expect(recipeHash(recipeFromPaths({ 'bwMix.red': 0 }))).toBe(recipeHash(DEFAULT_RECIPE));
+    expect(recipeHash(recipeFromPaths({ 'profile.id': 'monochrome', 'bwMix.red': 0 }))).toBe(recipeHash(recipeFromPaths({ 'profile.id': 'monochrome' })));
+    expect(recipeHash(recipeFromPaths({ 'bwMix.red': 1 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
+    expect(isDefaultRecipe(recipeFromPaths({ 'bwMix.purple': 0 }))).toBe(true);
   });
 });
