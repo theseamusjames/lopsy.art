@@ -6,6 +6,7 @@ import {
   areaEffectPath,
   areaEffectPaths,
   BASE_COMPONENT,
+  COLOR_CURVES,
   COMPONENT_KINDS,
   componentPath,
   DEFAULT_RECIPE,
@@ -91,6 +92,16 @@ function anyCurve(next: Random): unknown {
   return null;
 }
 
+/** A colour curve: neutral, a bump that a hue curve wraps, a line saturation by lightness takes, or junk. */
+function anyColorCurve(next: Random): unknown {
+  const r = next();
+  if (r < 0.25) return [];
+  if (r < 0.55) return [{ x: 0.1, y: 0.5 }, { x: 0.3, y: Math.round(next() * 100) / 100 }, { x: 0.95, y: 0.5 }];
+  if (r < 0.8) return [{ x: 0, y: Math.round(next() * 100) / 100 }, { x: 1, y: 0.5 }];
+  if (r < 0.9) return [{ x: 0.5, y: 0.5 }];
+  return 'junk';
+}
+
 function anyGeometry(next: Random): unknown {
   const r = next();
   if (r < 0.4) return { x0: next(), y0: next(), x1: next() * 3 - 1, y1: next() * 3 - 1 };
@@ -145,11 +156,13 @@ function randomEdit(next: Random, recipe: Recipe): Record<string, unknown> {
   }
   const id = area.id;
   if (r < 0.2) return { [pick(next, TOP_PATHS)]: anyValue(next) };
-  if (r < 0.25) return { [`curves.${pick(next, ['luminance', 'red', 'green', 'blue'])}`]: anyCurve(next) };
+  if (r < 0.23) return { [`curves.${pick(next, ['luminance', 'red', 'green', 'blue'])}`]: anyCurve(next) };
+  if (r < 0.25) return { [`colorCurves.${pick(next, COLOR_CURVES)}`]: anyColorCurve(next) };
   if (r < 0.33) return { [`areas.${id}.${pick(next, AREA_FIELDS)}`]: anyValue(next) };
   if (r < 0.43) {
     const effect = pick(next, areaEffectPaths());
-    return { [areaEffectPath(id, effect)]: effect.startsWith('curves.') ? anyCurve(next) : anyValue(next) };
+    const value = effect.startsWith('curves.') ? anyCurve(next) : effect.startsWith('colorCurves.') ? anyColorCurve(next) : anyValue(next);
+    return { [areaEffectPath(id, effect)]: value };
   }
   const component = pick(next, componentIds(recipe, id, {}));
   const prefix = componentPath(id, component);
@@ -243,6 +256,10 @@ describe("an area's own effects", () => {
       ['curves.red', [{ x: 0.5, y: 0.5 }], true],
       ['curves.red', 'junk', true],
       ['curves.red', [{ x: 0, y: 0.1 }, { x: 1, y: 1 }], false],
+      ['colorCurves.hueByHue', [], true],
+      ['colorCurves.hueByHue', [{ x: 0.2, y: 0.5 }], true],
+      ['colorCurves.hueByHue', [{ x: 0.2, y: 0.7 }], false],
+      ['colorCurves.saturationByLightness', [{ x: 0.2, y: 0.7 }], true],
     ];
     for (const [effect, value, isShared] of cases) {
       const area = liveAreas(plain(DEFAULT_RECIPE, { ...made.values, [areaEffectPath(id, effect)]: value }))[0];

@@ -130,7 +130,8 @@ library (`lock.ts`) allows one writer per device.
   has not arrived yet. Internal writes (previews, repair marks) drop
   no-ops instead (`emit`'s `internal` flag).
 - **Recipe leaves and hashing** (`recipe.ts`, [spec 7](../../docs/photonamous-spec.md#7-data-model)).
-  - Each control is one leaf. A curve, a crop, a mask component's
+  - Each control is one leaf. A curve (a point curve, or a colour curve
+    keyed on hue or lightness), a crop, a mask component's
     geometry or range, and a brush stroke are each one object leaf.
   - An area's mask is a list of components (linear, radial, brush,
     brightness, colour) combined in order by `add`, `subtract` or
