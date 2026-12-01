@@ -2,6 +2,8 @@ use std::cell::Cell;
 
 use lopsy_core::half::f32_to_f16;
 
+use crate::gpu::pool_policy::{self, FreeTexture};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextureHandle(pub usize);
 
@@ -9,10 +11,6 @@ pub struct TextureHandle(pub usize);
 /// rendered to, blended and filtered.
 pub(in crate::gpu) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const BYTES_PER_TEXEL: u32 = 8;
-
-/// How many free textures of one size the pool keeps; the same policy as
-/// the WebGL pool, so the two reuse textures in the same order.
-const MAX_FREE_PER_SIZE: usize = 2;
 
 /// Values converted per `write_texture` call when an upload is not already
 /// half floats (32 MB of them).
@@ -32,6 +30,8 @@ struct TextureEntry {
     width: u32,
     height: u32,
     in_use: bool,
+    /// The pool's release count when it was last released (`pool_policy`).
+    released: u64,
     sampling: Cell<Sampling>,
 }
 
@@ -39,6 +39,8 @@ pub struct TexturePool {
     /// `None` slots are tombstones for deleted textures. Handles index into
     /// this vector, so entries are replaced in place and never shifted.
     entries: Vec<Option<TextureEntry>>,
+    /// Releases so far: each release stamps its entry with the next value.
+    release_count: u64,
     max_size: u32,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -69,6 +71,7 @@ impl TexturePool {
         let sampler = |is_nearest, is_repeat| make_sampler(device, Sampling { is_nearest, is_repeat });
         Self {
             entries: Vec::new(),
+            release_count: 0,
             max_size,
             device: device.clone(),
             queue: queue.clone(),
@@ -137,7 +140,7 @@ impl TexturePool {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let entry = Some(TextureEntry { texture, view, width, height, in_use: true, sampling: Cell::default() });
+        let entry = Some(TextureEntry { texture, view, width, height, in_use: true, released: 0, sampling: Cell::default() });
         let index = match self.entries.iter().position(Option::is_none) {
             Some(index) => {
                 self.entries[index] = entry;
@@ -152,18 +155,22 @@ impl TexturePool {
     }
 
     /// Return a texture to the pool. Excess free entries are destroyed at
-    /// the start of the next `acquire`.
+    /// the start of the next `acquire` (`pool_policy`).
     pub fn release(&mut self, handle: TextureHandle) {
         if let Some(entry) = self.entries.get_mut(handle.0).and_then(|e| e.as_mut()) {
             if !entry.in_use {
                 report_misuse("released twice", handle);
             }
             entry.in_use = false;
+            self.release_count += 1;
+            entry.released = self.release_count;
         }
     }
 
     /// Destroy an in-use texture outright instead of returning it to the
-    /// pool, for one-off sizes that will never be acquired again.
+    /// pool, for one-off sizes that will never be acquired again: frees it
+    /// now, where `release` would keep it until the pool's bound on free
+    /// texels reached it.
     pub fn delete(&mut self, handle: TextureHandle) {
         let Some(entry) = self.entries.get_mut(handle.0).and_then(Option::take) else { return };
         if !entry.in_use {
@@ -172,20 +179,24 @@ impl TexturePool {
         entry.texture.destroy();
     }
 
+    /// Destroy the free entries `pool_policy` says to: above two of a size,
+    /// and the least recently released while free texels exceed
+    /// `max(FREE_FLOOR_TEXELS, texels in use)`. Free memory is therefore
+    /// bounded by what is in use, however many sizes have been seen.
     fn evict_excess_free_entries(&mut self) {
-        let mut counts: std::collections::HashMap<(u32, u32), usize> = std::collections::HashMap::new();
-        for slot in self.entries.iter_mut() {
-            let Some(entry) = slot.take() else { continue };
+        let mut in_use_texels = 0;
+        let mut free = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            let Some(entry) = entry else { continue };
             if entry.in_use {
-                *slot = Some(entry);
-                continue;
-            }
-            let count = counts.entry((entry.width, entry.height)).or_insert(0);
-            if *count >= MAX_FREE_PER_SIZE {
-                entry.texture.destroy();
+                in_use_texels += pool_policy::texels(entry.width, entry.height);
             } else {
-                *count += 1;
-                *slot = Some(entry);
+                free.push(FreeTexture { index, width: entry.width, height: entry.height, released: entry.released });
+            }
+        }
+        for index in pool_policy::free_textures_to_destroy(&free, in_use_texels) {
+            if let Some(entry) = self.entries[index].take() {
+                entry.texture.destroy();
             }
         }
     }

@@ -1,0 +1,105 @@
+//! The texture pool's bound on free textures, on a real GPU with no
+//! browser: `cargo test -p lopsy-engine --features native --test texture_pool`.
+//!
+//! A document whose size changes at every step (Straighten, Perspective)
+//! releases textures of sizes never asked for again; the pool must not keep
+//! them all, and must still reuse the sizes in rotation without creating
+//! textures (`gpu::pool_policy`). A machine with no GPU adapter skips them.
+
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
+
+use lopsy_engine::engine::EngineInner;
+use lopsy_engine::gpu::context::GpuContext;
+use lopsy_engine::gpu::shader::ShaderPrograms;
+use lopsy_engine::host;
+
+fn block_on<F: Future>(future: F) -> F::Output {
+    let mut future = std::pin::pin!(future);
+    let mut cx = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
+            return value;
+        }
+        std::thread::yield_now();
+    }
+}
+
+fn engine(width: u32, height: u32) -> Option<EngineInner> {
+    host::install(host::Host { log: |_, _| {}, now_ms: || 0.0, gpu_lost: |_, _, _| {} });
+    let ctx = match block_on(GpuContext::headless()) {
+        Ok(ctx) => ctx,
+        Err(reason) => {
+            eprintln!("skipped: no GPU for a texture pool test ({reason})");
+            return None;
+        }
+    };
+    let shaders = ShaderPrograms::compile_all(&ctx).expect("shaders compile");
+    let mut engine = EngineInner::new(ctx, shaders).expect("engine starts");
+    engine.set_document_size(width, height).expect("document size");
+    Some(engine)
+}
+
+#[test]
+fn a_stream_of_distinct_sizes_is_not_kept() {
+    let Some(mut engine) = engine(64, 64) else { return };
+    let pool = &mut engine.texture_pool;
+    let held = [pool.acquire(2048, 1300).expect("acquire"), pool.acquire(1024, 1024).expect("acquire")];
+    let start = pool.live_entry_count();
+    let free_at_start = pool.free_entry_count();
+    let mut most = start;
+    for i in 0..60 {
+        let handle = pool.acquire(2048, 1300 + i).expect("acquire");
+        most = most.max(pool.live_entry_count());
+        pool.release(handle);
+    }
+    // Each is about 2.7 million texels, so the floor of about 8.4 million
+    // keeps three of them free; with what is held in use (3.7 million) under
+    // the floor, the floor is the bound. Without it, all 60 stayed.
+    assert!(most <= start + 4, "{most} textures at most, from {start}");
+    let probe = pool.acquire(16, 16).expect("acquire");
+    let free = pool.free_entry_count();
+    assert!(free <= free_at_start + 3, "{free} free after the stream, {free_at_start} before it");
+    pool.release(probe);
+    for handle in held {
+        pool.release(handle);
+    }
+}
+
+#[test]
+fn the_sizes_in_rotation_are_reused_with_stale_sizes_present() {
+    // Six million texels a document texture: the composite and two scratch
+    // textures in use (18 million) are what bound the free ones here, above
+    // the floor, as in a large photo.
+    let (w, h) = (3000, 2000);
+    let Some(mut engine) = engine(w, h) else { return };
+    let pool = &mut engine.texture_pool;
+    // Sizes the document has left behind, two of each.
+    for i in 0..20 {
+        let a = pool.acquire(w, 1900 + i).expect("acquire");
+        let b = pool.acquire(w, 1900 + i).expect("acquire");
+        pool.release(a);
+        pool.release(b);
+    }
+    // A frame's temporaries: two at the document's size and one at half,
+    // 13.5 million texels free between frames.
+    let mut previous = None;
+    let mut counts = Vec::new();
+    for round in 0..8 {
+        let handles = [
+            pool.acquire(w, h).expect("acquire"),
+            pool.acquire(w, h).expect("acquire"),
+            pool.acquire(w / 2, h / 2).expect("acquire"),
+        ];
+        let textures: Vec<_> = handles.iter().map(|&handle| pool.get(handle).cloned().expect("texture")).collect();
+        for handle in handles {
+            pool.release(handle);
+        }
+        counts.push(pool.live_entry_count());
+        if round > 0 {
+            assert_eq!(previous.as_ref(), Some(&textures), "round {round} created a texture the last round had");
+        }
+        previous = Some(textures);
+    }
+    assert!(counts.windows(2).skip(1).all(|pair| pair[0] == pair[1]), "live textures by round: {counts:?}");
+}

@@ -63,6 +63,11 @@ required-features = ["native"]
 name = "lens"
 required-features = ["native"]
 
+# The texture pool's bound on free textures on a real GPU; see the file's header.
+[[test]]
+name = "texture_pool"
+required-features = ["native"]
+
 # A review harness for noise reduction on real RAW files, on a real GPU; see the file's header.
 [[test]]
 name = "noise_review"

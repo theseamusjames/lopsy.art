@@ -1,5 +1,7 @@
 use web_sys::{WebGl2RenderingContext, WebGlTexture};
 
+use crate::gpu::pool_policy::{self, FreeTexture};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextureHandle(pub usize);
 
@@ -8,24 +10,23 @@ struct TextureEntry {
     width: u32,
     height: u32,
     in_use: bool,
+    /// The pool's release count when it was last released (`pool_policy`).
+    released: u64,
 }
-
-/// How many free textures of the same (width, height) the pool keeps
-/// before evicting the next one on `release`. Two keeps a warm texture
-/// for resize ping-pong without retaining N×layer-count zombies.
-const MAX_FREE_PER_SIZE: usize = 2;
 
 /// Floats converted per `tex_sub_image_2d` call when uploading u8 data to a
 /// float texture (16 MB of f32).
 const UPLOAD_BAND_FLOATS: usize = 4 * 1024 * 1024;
 
 pub struct TexturePool {
-    /// `None` slots are tombstones for textures that were evicted (deleted
-    /// in `release` because the free pool for their size was already
-    /// saturated). New `acquire` calls reuse tombstones before pushing.
+    /// `None` slots are tombstones for textures that were deleted (evicted
+    /// by `pool_policy` at the start of an `acquire`, or by `delete`). New
+    /// `acquire` calls reuse tombstones before pushing.
     /// Handles index into this vector and must remain stable, so we never
     /// shift entries — only replace slots in place.
     entries: Vec<Option<TextureEntry>>,
+    /// Releases so far: each release stamps its entry with the next value.
+    release_count: u64,
     use_float: bool,
     /// The GPU's `MAX_TEXTURE_SIZE`. Oversized `tex_image_2d` calls don't
     /// throw — they raise a GL error and leave a 0x0 texture that later
@@ -37,7 +38,7 @@ pub struct TexturePool {
 
 impl TexturePool {
     pub(in crate::gpu) fn new(gl: &WebGl2RenderingContext, use_float: bool, max_size: u32) -> Self {
-        Self { entries: Vec::new(), use_float, max_size, gl: gl.clone() }
+        Self { entries: Vec::new(), release_count: 0, use_float, max_size, gl: gl.clone() }
     }
 
     pub fn max_size(&self) -> u32 {
@@ -130,12 +131,12 @@ impl TexturePool {
         width: u32,
         height: u32,
     ) -> Result<TextureHandle, String> {
-        // Evict any free entries that exceed the per-size budget. This runs
-        // on every acquire instead of on every release because `release` is
-        // called from 100+ sites that don't have a gl context handy. Some
-        // delay between "no longer needed" and "actually deleted" is fine —
-        // what matters is that the pool can't grow unbounded across resize
-        // / crop cycles. See MAX_FREE_PER_SIZE above.
+        // Evict the free entries `pool_policy` says to. This runs on every
+        // acquire instead of on every release because `release` is called
+        // from 100+ sites that don't have a gl context handy. Some delay
+        // between "no longer needed" and "actually deleted" is fine — what
+        // matters is that the pool can't grow unbounded across resize /
+        // crop cycles.
         if width > self.max_size || height > self.max_size {
             return Err(format!(
                 "texture {width}x{height} exceeds the GPU limit of {}",
@@ -212,6 +213,7 @@ impl TexturePool {
             width,
             height,
             in_use: true,
+            released: 0,
         };
 
         // Prefer reusing a tombstone slot so handle indices grow only when
@@ -237,14 +239,16 @@ impl TexturePool {
                 report_misuse("released twice", handle);
             }
             entry.in_use = false;
+            self.release_count += 1;
+            entry.released = self.release_count;
         }
     }
 
     /// Delete an in-use texture outright instead of returning it to the
     /// pool. For one-off sizes that will never be acquired again — the
-    /// textures a float growth replaces (#1019). `release` would keep them:
-    /// eviction only trims free entries above `MAX_FREE_PER_SIZE` of the
-    /// same size, so a stream of distinct sizes is never reclaimed.
+    /// textures a float growth replaces (#1019). `release` would keep them
+    /// until the pool's bound on free texels (`pool_policy`) reached them,
+    /// which while much is in use can be a while; this frees them now.
     pub fn delete(&mut self, handle: TextureHandle) {
         let gl = &self.gl;
         let Some(slot) = self.entries.get_mut(handle.0) else { return };
@@ -255,35 +259,28 @@ impl TexturePool {
         gl.delete_texture(Some(&entry.texture));
     }
 
-    /// Walk the entries and delete any free entries above the per-size cap.
-    /// Called from `acquire` so the gl context is always available. The
-    /// pool's worst-case free-entry count is therefore
-    /// (distinct sizes ever seen) × MAX_FREE_PER_SIZE between acquires —
-    /// well bounded even on documents that crop and resize repeatedly.
+    /// Delete the free entries `pool_policy` says to: above two of a size,
+    /// and the least recently released while free texels exceed
+    /// `max(FREE_FLOOR_TEXELS, texels in use)`. Called from `acquire` so
+    /// the gl context is always available. Free memory is therefore bounded
+    /// by what is in use between acquires, however many sizes a document
+    /// that crops and resizes repeatedly has been through.
     fn evict_excess_free_entries(&mut self) {
-        let gl = &self.gl;
-        let mut counts: std::collections::HashMap<(u32, u32), usize> =
-            std::collections::HashMap::new();
-        for slot in self.entries.iter_mut() {
-            // Use take() so the post-condition is "all evictable entries
-            // are None" — we restore the survivors below.
-            let entry = match slot.take() {
-                Some(e) => e,
-                None => continue,
-            };
+        let mut in_use_texels = 0;
+        let mut free = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            let Some(entry) = entry else { continue };
             if entry.in_use {
-                *slot = Some(entry);
-                continue;
-            }
-            let key = (entry.width, entry.height);
-            let count = counts.entry(key).or_insert(0);
-            if *count >= MAX_FREE_PER_SIZE {
-                gl.delete_texture(Some(&entry.texture));
-                // Leave the slot as `None` (tombstone) so next acquire
-                // reuses the index rather than growing the vec.
+                in_use_texels += pool_policy::texels(entry.width, entry.height);
             } else {
-                *count += 1;
-                *slot = Some(entry);
+                free.push(FreeTexture { index, width: entry.width, height: entry.height, released: entry.released });
+            }
+        }
+        for index in pool_policy::free_textures_to_destroy(&free, in_use_texels) {
+            // The slot is left `None` (a tombstone) so the next acquire
+            // reuses the index rather than growing the vec.
+            if let Some(entry) = self.entries[index].take() {
+                self.gl.delete_texture(Some(&entry.texture));
             }
         }
     }
