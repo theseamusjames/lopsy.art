@@ -289,7 +289,9 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   format, on a DNG always and on anything else only with "no
   restrictions", and the host asks it before offering or applying one.
   Tests write their own profiles (`dcp::test_writer`); `tests/render.rs`
-  compares the pass with `dcp::table_reference` and `tone_reference`.
+  compares the pass with `dcp::table_reference` and `tone_reference`,
+  and `core/tests/dcp_real.rs` reads a folder of real profiles
+  (`LOPSY_DCP_SAMPLES`).
 - Develop shaders compile lazily through `ShaderPrograms::<name>()`, never
   in `compile_all`.
 - **Tiles.** A document can be one rectangle of a larger picture
