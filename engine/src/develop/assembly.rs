@@ -19,7 +19,8 @@ use crate::task::Cx;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AssemblyKind {
     /// The 16-bit export (`exportPng16`'s and `exportTiff16`'s read), in a
-    /// file's colour space: its code, 0 sRGB, 1 Display P3, 2 Rec. 2020.
+    /// file's colour space: its code, 0 sRGB, 1 Display P3, 2 Rec. 2020,
+    /// 3 Adobe RGB (1998) compatible, 4 ROMM RGB (`OutputTarget::from_code`).
     Sixteen(u8),
     /// The HDR picture (`readHdrOutputF32`'s), linear Rec. 2020 up to a peak.
     Hdr(f32),
@@ -32,7 +33,9 @@ impl AssemblyKind {
     /// code), 1 HDR (`value` the peak), 2 eight-bit sRGB.
     pub fn from_code(kind: u8, value: f32) -> Result<Self, String> {
         match kind {
-            0 if (0.0..=2.0).contains(&value) && value.fract() == 0.0 => Ok(AssemblyKind::Sixteen(value as u8)),
+            0 if (0.0..=255.0).contains(&value) && value.fract() == 0.0 && OutputTarget::from_code(value as u8).is_ok() => {
+                Ok(AssemblyKind::Sixteen(value as u8))
+            }
             1 if value.is_finite() && value > 0.0 => Ok(AssemblyKind::Hdr(value)),
             2 => Ok(AssemblyKind::Eight),
             _ => Err(format!("{kind} is not a kind of picture to assemble")),
@@ -194,4 +197,19 @@ pub fn gain_map(
     let hdr = hdr.into_pixels()?;
     let sdr = sdr.into_pixels()?;
     lopsy_core::gain_map::compute_gain_map(&hdr, &sdr, w, h, sdr_space, scale)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sixteen_bit_picture_is_in_any_file_space_an_export_takes() {
+        for code in 0..=4u8 {
+            assert_eq!(AssemblyKind::from_code(0, f32::from(code)), Ok(AssemblyKind::Sixteen(code)));
+        }
+        for value in [5.0, 1.5, -1.0, 300.0, f32::NAN] {
+            assert!(AssemblyKind::from_code(0, value).is_err(), "{value}");
+        }
+    }
 }
