@@ -26,6 +26,7 @@ pub mod measure;
 pub mod reference;
 pub mod report;
 pub mod sample;
+pub mod snap;
 
 use crate::colorimetry::Mat3;
 use fit::{FitPatch, ForwardFit, Metric};

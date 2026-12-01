@@ -16,6 +16,7 @@ use lopsy_core::chart_calibration::measure::{measure_raw, SampleOptions};
 use lopsy_core::chart_calibration::reference::{chart_by_id, ChartReference, COLORCHECKER_2014, GREY_ROW, NEUTRAL_PATCHES, PATCH_NAMES};
 use lopsy_core::chart_calibration::report::{json_report, text_report, ReportContext};
 use lopsy_core::chart_calibration::sample::ChartGeometry;
+use lopsy_core::chart_calibration::snap::{snap, Picture};
 use lopsy_core::chart_calibration::{calibrate, light_position, CalibrationInput, Illuminant};
 use lopsy_core::raw::{self, MatrixModel, PreparedRaw, RawFormatId};
 
@@ -36,6 +37,10 @@ THE CHART
                                white (bottom left).
   --corners-frac \"…\"           The same as fractions of the picture's width and
                                height (0..1), so they can be read off any preview.
+  --snap                       Move the corners, when they are within about a quarter
+                               of a pitch, to where the patches' squares are largest
+                               and still even: the centres, to a few hundredths of a
+                               pitch. The report says how far they moved.
   --chart classic-2014|classic-2005
                                The chart's edition (default classic-2014: made after
                                November 2014).
@@ -79,6 +84,7 @@ struct Args {
     model: Option<String>,
     preview: Option<PathBuf>,
     zoom: Option<[f64; 4]>,
+    snap: bool,
     json: Option<PathBuf>,
 }
 
@@ -112,6 +118,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Args>, String>
         model: None,
         preview: None,
         zoom: None,
+        snap: false,
         json: None,
     };
     let mut file = None;
@@ -147,6 +154,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Args>, String>
             }
             "--model" => a.model = Some(value("--model")?),
             "--even-light" => a.fit_light = false,
+            "--snap" => a.snap = true,
             "--preview" => a.preview = Some(PathBuf::from(value("--preview")?)),
             "--zoom" => {
                 let text = value("--zoom")?;
@@ -277,6 +285,32 @@ fn write_preview(path: &Path, prepared: &PreparedRaw, view: &View, squares: &[([
     Ok(())
 }
 
+/// The corners snapped to the patches (`chart_calibration::snap`), on the
+/// chart's part of the frame rendered at full size and reduced to about 40
+/// pixels a pitch.
+fn snap_corners(prepared: &PreparedRaw, rough: &ChartGeometry, corners: [[f64; 2]; 4]) -> Result<lopsy_core::chart_calibration::snap::Snapped, String> {
+    let d = &prepared.description;
+    let window = rough.sampling_bounds(0.8, d.width, d.height).ok_or("the chart lies outside the frame")?;
+    let view = render_view(prepared, Some(window))?;
+    let factor = ((rough.pitch() / 40.0).floor() as usize).max(1);
+    let (w, h) = (view.width as usize / factor, view.height as usize / factor);
+    let mut small = vec![0f32; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            for j in 0..factor {
+                for i in 0..factor {
+                    let s = ((y * factor + j) * view.width as usize + x * factor + i) * 4;
+                    for c in 0..4 {
+                        small[(y * w + x) * 4 + c] += view.rgba[s + c] / (factor * factor) as f32;
+                    }
+                }
+            }
+        }
+    }
+    let picture = Picture { rgba: &small, width: w as u32, height: h as u32, origin: view.origin, scale: 1.0 / factor as f64 };
+    snap(corners, &picture)
+}
+
 /// The window `--zoom` names (fractions of the frame), in frame pixels.
 fn zoom_window(zoom: [f64; 4], width: u32, height: u32) -> Result<(u32, u32, u32, u32), String> {
     let [x0, y0, x1, y1] = zoom;
@@ -313,11 +347,22 @@ fn run(a: Args) -> Result<(), String> {
             c[1] *= f64::from(d.height);
         }
     }
+    let mut notes = Vec::new();
+    if a.snap {
+        let rough = ChartGeometry::from_corner_centres(corners)?;
+        let snapped = snap_corners(&prepared, &rough, corners)?;
+        let text = snapped.corners.iter().map(|p| format!("{:.0},{:.0}", p[0], p[1])).collect::<Vec<_>>().join(" ");
+        eprintln!("Snapped the corners to \"{text}\" (moved up to {:.2} of a pitch)", snapped.moved);
+        notes.push(format!("corners snapped to \"{text}\", moved up to {:.2} of a pitch; squares of {:.0}% of a pitch fit the patches", snapped.moved, snapped.half * 200.0));
+        if snapped.moved > 0.2 {
+            notes.push("WARNING: the snap moved a corner more than a fifth of a pitch: check the preview, and give closer corners".into());
+        }
+        corners = snapped.corners;
+    }
     let geometry = ChartGeometry::from_corner_centres(corners)?;
     let options = SampleOptions { half: a.sample / 2.0, trim: a.trim };
     let measurement = measure_raw(&prepared, &geometry, options)?;
 
-    let mut notes = Vec::new();
     notes.push(format!("patches {:.0} pixels apart; each sampled over a square {:.0}% of that across", geometry.pitch(), a.sample * 100.0));
     if !measurement.clip_levels_known {
         notes.push("the file gives no clip levels, so the camera RGB is as balanced as shot: the ColorMatrix is not the camera's own".into());

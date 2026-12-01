@@ -334,36 +334,39 @@ fn a_chart_in_a_raf_gives_back_the_camera() {
 }
 
 /// The command-line tool on that RAF: its `camera_colour` line is the
-/// camera's matrix.
+/// camera's matrix, from exact corners and from rough ones snapped.
 #[test]
 fn the_command_line_tool_writes_the_cameras_matrix() {
     let dir = std::env::temp_dir().join(format!("lopsy-calibrate-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("chart.RAF");
     std::fs::write(&file, chart_raf(REALISTIC)).unwrap();
-    let c = corners(600.0, 420.0);
-    let corner_text = c.iter().map(|p| format!("{},{}", p[0], p[1])).collect::<Vec<_>>().join(" ");
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_lopsy-calibrate"))
-        .arg(&file)
-        .args(["--corners", &corner_text, "--json"])
-        .arg(dir.join("chart.json"))
-        .args(["--preview"])
-        .arg(dir.join("chart.png"))
-        .output()
-        .unwrap();
-    let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{}\n{}", text, String::from_utf8_lossy(&out.stderr));
-    println!("{text}");
-    let line = text.lines().find(|l| l.trim_start().starts_with("(\"X-T5\", [")).expect("a camera_colour line");
-    let numbers: Vec<f64> = line.split('[').nth(1).unwrap().trim_end_matches("]),").split(", ").map(|v| v.parse().unwrap()).collect();
-    let t = true_cam_to_srgb();
-    for i in 0..9 {
-        assert!((numbers[i] - t[i]).abs() < 0.015, "{line}");
+    let exact = corners(600.0, 420.0);
+    let pitch = ChartGeometry::from_corner_centres(exact).unwrap().pitch();
+    let offsets = [[-0.15, 0.1], [0.12, 0.15], [-0.1, -0.15], [0.15, -0.08]];
+    let rough: [[f64; 2]; 4] = std::array::from_fn(|k| [exact[k][0] + offsets[k][0] * pitch, exact[k][1] + offsets[k][1] * pitch]);
+    for (c, snap) in [(exact, false), (rough, true)] {
+        let corner_text = c.iter().map(|p| format!("{:.1},{:.1}", p[0], p[1])).collect::<Vec<_>>().join(" ");
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_lopsy-calibrate"));
+        command.arg(&file).args(["--corners", &corner_text, "--json"]).arg(dir.join("chart.json")).arg("--preview").arg(dir.join("chart.png"));
+        if snap {
+            command.arg("--snap");
+        }
+        let out = command.output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{}\n{}", text, String::from_utf8_lossy(&out.stderr));
+        println!("{text}");
+        let line = text.lines().find(|l| l.trim_start().starts_with("(\"X-T5\", [")).expect("a camera_colour line");
+        let numbers: Vec<f64> = line.split('[').nth(1).unwrap().trim_end_matches("]),").split(", ").map(|v| v.parse().unwrap()).collect();
+        let t = true_cam_to_srgb();
+        for i in 0..9 {
+            assert!((numbers[i] - t[i]).abs() < 0.015, "snap {snap}: {line}");
+        }
+        let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("chart.json")).unwrap()).unwrap();
+        assert_eq!(json["patches"].as_array().unwrap().len(), 24);
+        assert!(json["notes"].as_array().unwrap().iter().all(|n| !n.as_str().unwrap().starts_with("WARNING")), "{}", json["notes"]);
+        assert!(dir.join("chart.png").exists());
     }
-    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("chart.json")).unwrap()).unwrap();
-    assert_eq!(json["patches"].as_array().unwrap().len(), 24);
-    assert!(json["notes"].as_array().unwrap().iter().all(|n| !n.as_str().unwrap().starts_with("WARNING")), "{}", json["notes"]);
-    assert!(dir.join("chart.png").exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -382,4 +385,28 @@ fn a_chart_read_the_wrong_way_round_is_flagged() {
     let warnings = cal.warnings(&GREY_ROW);
     println!("{warnings:#?}");
     assert!(warnings.iter().any(|w| w.contains("grey")), "{warnings:?}");
+}
+
+/// Corners read roughly (each up to a fifth of a pitch out) snap back to
+/// the patches.
+#[test]
+fn rough_corners_snap_to_the_patches() {
+    use lopsy_core::chart_calibration::snap::{snap, Picture};
+    let (w, h) = (900, 600);
+    let truth = corners(900.0, 600.0);
+    let geometry = ChartGeometry::from_corner_centres(truth).unwrap();
+    let pitch = geometry.pitch();
+    let gain = [2.05, 1.0, 1.52];
+    let rgba = picture(w, h, &geometry, &patch_raw(0.7), REALISTIC, gain);
+    let picture = Picture { rgba: &rgba, width: w, height: h, origin: [0.0; 2], scale: 1.0 };
+    let offsets = [[0.2, -0.1], [-0.15, 0.2], [0.1, 0.18], [-0.2, -0.15]];
+    let rough: [[f64; 2]; 4] = std::array::from_fn(|k| [truth[k][0] + offsets[k][0] * pitch, truth[k][1] + offsets[k][1] * pitch]);
+    let snapped = snap(rough, &picture).unwrap();
+    let off = (0..4).map(|k| (snapped.corners[k][0] - truth[k][0]).hypot(snapped.corners[k][1] - truth[k][1])).fold(0.0, f64::max) / pitch;
+    println!("snapped: squares of half {:.2} pitch, spread {:.4} → {:.4}, moved up to {:.2} pitch, now {:.3} pitch from the truth", snapped.half, snapped.before, snapped.after, snapped.moved, off);
+    assert!(off < 0.03, "{off}");
+    assert!(snapped.after < snapped.before);
+    // And exact corners stay where they are.
+    let still = snap(truth, &picture).unwrap();
+    assert!(still.moved < 0.03, "{}", still.moved);
 }
