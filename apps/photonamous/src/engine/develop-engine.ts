@@ -147,6 +147,7 @@ import {
   readRenderedF32,
   readSceneNeutral,
   readSceneStatistics,
+  detectPerspectiveLines,
   rendererName,
   sampleColor,
   sampleMaskReference,
@@ -184,6 +185,7 @@ import {
 import { cropPixels, inverseRotation, isFullCrop, rotatedBounds, toFramed, type Rect } from './crop';
 import { framingTilt } from './framing-geometry';
 import { geometryCrop, geometryCropSize, type Tilt } from './perspective';
+import { DETECTION_LEN, layerToFramed, readDetection, type Detection } from './perspective-auto';
 import { detailKey, detailValues, localContrastValues } from './detail-controls';
 import { finishKey, finishValues, grainScale } from './finish-controls';
 import { renderCounts, type RenderKind } from './render-counts';
@@ -595,6 +597,13 @@ export interface DevelopEngine {
    * COLOR_CHROMA_SCALE); null before a load.
    */
   sampleMaskReference(x: number, y: number, radius: number): Promise<{ l: number; a: number; b: number } | null>;
+  /**
+   * Perspective Auto's lines: the straight lines of the photo as the layer
+   * holds it now, sorted into the upright and level families, each family's
+   * vanishing point on the framed photo before perspective
+   * (perspective-auto.ts); null before a load.
+   */
+  detectPerspective(): Promise<Detection | null>;
   /** Which build draws: 'wgpu' (WebGPU) or 'webgl'. */
   rendererName(): Renderer;
   /**
@@ -2652,6 +2661,26 @@ class PhotoEngine implements DevelopEngine {
     if (l === undefined || a === undefined || b === undefined || ![l, a, b].every(Number.isFinite)) return null;
     return { l, a, b };
   }
+  /**
+   * Perspective Auto's lines (perspective-auto.ts): the photo's layer as it
+   * is now (turned and corrected, or the framed image), read small by the
+   * engine and its lines found, their vanishing points taken back to the
+   * framed photo before perspective with the geometry the layer was made
+   * with. Null when there is no photo or the engine's answer is not one.
+   */
+  async detectPerspective(): Promise<Detection | null> {
+    if (!this.sourceSize || this.isDisposed) return null;
+    return this.withHeldDocument(async () => {
+      if (!this.sourceSize || this.isDisposed) return null;
+      const framed = framedSize(this.sourceSize.width, this.sourceSize.height, this.framing.rotate);
+      const placement = this.turnedRect ?? { x: 0, y: 0, width: framed.width, height: framed.height };
+      const toFramed = layerToFramed(this.appliedTilt, this.appliedAngle, framed);
+      const out: unknown = await detectPerspectiveLines(this.engine, this.layerId, this.raw !== null);
+      if (!(out instanceof Float32Array) || out.length !== DETECTION_LEN) return null;
+      return readDetection(out, placement, toFramed, framed);
+    });
+  }
+
   async readHdrHistogram(): Promise<Uint32Array | null> {
     if (!this.sourceSize || this.isDisposed || !this.isWorkingSpace) return null;
     return this.withHeldDocument(() => this.withStatisticsViewsOff(async () => {
