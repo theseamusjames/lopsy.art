@@ -459,14 +459,17 @@ presses edit the old path.
   `window.__gpuSnapshotCount()` with the distinct handles referenced by both
   stacks (`apps/lopsy-web/e2e/undo-snapshot-release-1005.spec.ts`).
 
-## The texture pool never reclaims one-off sizes — delete them
+## The texture pool reclaims one-off sizes late — delete them
 
-`TexturePool::release` keeps a free texture for reuse and eviction only trims
-free entries above `MAX_FREE_PER_SIZE` (2) *of the same size*. Any code that
-releases a stream of distinct sizes (a float growing on every pointer-move
-did, #1019) leaks VRAM permanently. Delete textures whose size won't recur
-with `TexturePool::delete(gl, handle)`, and make per-move growth geometric
-(`lopsy_core::float_growth`). To assert on VRAM in e2e, hook
+`TexturePool::release` keeps a free texture for reuse. Eviction
+(`engine/src/gpu/pool_policy.rs`, both backends) keeps at most 2 free of a
+size, and free texels at most `max(8 Mi texels, texels in use)`, least
+recently released destroyed first. So a stream of distinct sizes (a float
+growing on every pointer-move, #1019; a document resized at every step of a
+Straighten drag) is bounded, but can still hold as much free as is in use.
+Delete textures whose size won't recur with `TexturePool::delete(handle)`,
+and make per-move growth geometric (`lopsy_core::float_growth`). To assert
+on VRAM in e2e, hook
 `WebGL2RenderingContext.prototype` createTexture / deleteTexture /
 texImage2D / texStorage2D (tracking the bound texture per unit) — see
 `apps/lopsy-web/e2e/transform-float-growth-vram-1019.spec.ts`.

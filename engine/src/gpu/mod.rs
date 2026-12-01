@@ -5,6 +5,8 @@
 pub mod loss;
 pub mod params;
 pub mod pass;
+/// Which free textures the pools keep, shared by both backends.
+mod pool_policy;
 pub mod read;
 pub mod shader;
 pub mod uniforms;

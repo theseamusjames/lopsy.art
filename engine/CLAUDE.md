@@ -115,6 +115,7 @@ engine/
       shader.rs       # The typed shader list and the compiled programs
       uniforms.rs     # Typed uniform structs (`uniforms!`) and their checks
       params/         # One uniform struct per shader, grouped like shaders/
+      pool_policy.rs  # Which free textures both texture pools keep, and the bound on them
       shaders/        # WGSL source files (see below)
       webgl/          # The WebGL2 backend: the only code that names WebGL
         context.rs      # WebGL2 context wrapper, extension detection
