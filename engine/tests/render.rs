@@ -1999,6 +1999,7 @@ fn the_look_pass_matches_its_cpu_reference() {
         let inputs = lopsy_core::look::LookInputs {
             settings: engine.develop_look.unwrap_or_default(),
             curves: &tables,
+            color_curves: &[None, None, None, None],
             areas: &areas,
             area_vibrance: &[80.0],
         };
@@ -2035,10 +2036,12 @@ fn black_and_white_mix_matches_the_reference() {
         let gpu = gpu_look(&mut engine, &rendered);
         let tables = lopsy_core::look::parse_curves(&as_halves(&curves)).unwrap();
         let tables = [0, 1, 2, 3].map(|k| if k == 0 { tables[k].clone() } else { None });
+        let no_colour: [Option<Vec<f32>>; 4] = Default::default();
         let areas = lopsy_core::areas::parse_areas(engine.areas.as_deref().unwrap()).unwrap().0;
         let inputs = lopsy_core::look::LookInputs {
             settings: lopsy_engine::develop::look::document_run(&engine).settings,
             curves: &tables,
+            color_curves: &no_colour,
             areas: &areas,
             area_vibrance: &[],
         };
@@ -2050,6 +2053,74 @@ fn black_and_white_mix_matches_the_reference() {
     }
     commands::develop::clear_develop_monochrome(&mut engine);
     assert!(lopsy_engine::develop::look::document_run(&engine).settings.mono.is_none());
+}
+
+/// A colour curve's table: `f(x)` at entry `i`, x = i / 4096 for a hue
+/// curve (periodic) and i / 4095 for saturation by lightness.
+fn color_table(periodic: bool, f: impl Fn(f32) -> f32) -> Vec<f32> {
+    let n = lopsy_core::look::CURVE_ENTRIES;
+    let d = if periodic { n } else { n - 1 } as f32;
+    (0..n).map(|i| f(i as f32 / d)).collect()
+}
+
+/// The colour curves (hue by hue, saturation by hue, lightness by hue,
+/// saturation by lightness) on the GPU against `color_curves_pixel`, each
+/// alone and all four together, after point curves and with the look's
+/// colour step, through the half-float tables.
+#[test]
+fn the_colour_curves_match_their_cpu_reference() {
+    use lopsy_core::look::{parse_all_curves, CURVE_ENTRIES};
+    let Some(mut engine) = engine(16, 3) else { return };
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    let rendered = working_space_picture();
+    let identity = curve_table(0.0, 0.5, 1.0);
+    let neutral = vec![0.5f32; CURVE_ENTRIES];
+    // Smooth bumps that wrap the seam, as the app's tables do.
+    let wave = |phase: f32, amp: f32| color_table(true, move |x| 0.5 + amp * (std::f32::consts::TAU * (x + phase)).sin());
+    let colour = [wave(0.1, 0.4), wave(0.6, 0.45), wave(0.3, 0.3), color_table(false, |x| 0.25 + 0.6 * x)];
+    let mut cases: Vec<(Vec<f32>, Vec<f32>)> = (0..4)
+        .map(|k| {
+            let mut v = identity.repeat(4);
+            for (j, t) in colour.iter().enumerate() {
+                v.extend(if j == k { t } else { &neutral });
+            }
+            (vec![0.0; 44], v)
+        })
+        .collect();
+    let mut all = curve_table(0.05, 0.55, 0.95);
+    all.extend(identity.repeat(3));
+    colour.iter().for_each(|t| all.extend(t));
+    let mut look = vec![20.0f32, 10.0];
+    look.extend((0..24).map(|k| if k % 3 == 0 { 30.0 } else { 0.0 }));
+    look.extend_from_slice(&[0.0; 16]);
+    look.extend_from_slice(&[1.0, 0.2]);
+    cases.push((look, all));
+    for (n, (look, curves)) in cases.into_iter().enumerate() {
+        commands::develop::set_develop_look(&mut engine, &look).expect("look");
+        commands::develop::set_develop_curves(&mut engine, &curves).expect("curves");
+        let gpu = gpu_look(&mut engine, &rendered);
+        let (point, color) = parse_all_curves(&as_halves(&curves)).unwrap();
+        let inputs = lopsy_core::look::LookInputs {
+            settings: engine.develop_look.unwrap_or_default(),
+            curves: &point,
+            color_curves: &color,
+            areas: &[],
+            area_vibrance: &[],
+        };
+        let expected = lopsy_core::look::look_reference(&as_halves(&rendered), 16, 3, &inputs);
+        // Two trips through OkLab, the hue's atan2 and the tables'
+        // interpolation: a few f32 units apart, under a few half-float ones.
+        assert_within_halves(&format!("colour curves, case {n}"), &gpu, &as_halves(&expected), 6.0);
+    }
+    // The short layout still sets the point curves alone, colour curves off.
+    commands::develop::set_develop_curves(&mut engine, &curve_table(0.05, 0.55, 0.95).repeat(4)).expect("curves");
+    assert_eq!(engine.develop_curves.expect("on").on, [true, true, true, true, false, false, false, false]);
+    // Neutral everywhere is nothing to draw.
+    let mut none = identity.repeat(4);
+    none.extend(neutral.repeat(4));
+    commands::develop::set_develop_look(&mut engine, &[0.0; 44]).expect("look");
+    commands::develop::set_develop_curves(&mut engine, &none).expect("curves");
+    assert!(engine.develop_curves.is_none() && !compositor::look_draws(&engine));
     assert_no_gpu_errors();
 }
 

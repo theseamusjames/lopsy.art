@@ -1,6 +1,8 @@
 //! The look pass on the GPU (`gpu/shaders/develop/look.wgsl`): Saturation,
 //! Vibrance, Color by hue, colour grading and curves on rendered linear
-//! Rec. 2020, with the working space only. `lopsy_core::look` is the maths
+//! Rec. 2020, then the colour curves (hue by hue, saturation by hue,
+//! lightness by hue, saturation by lightness) in OkLCh, with the working
+//! space only. `lopsy_core::look` is the maths
 //! and its CPU reference. The document's look also blends each area's
 //! Saturation and its layer's Vibrance through the area's mask; an area's
 //! layer runs the pass again with its own Color by hue, grade and curves
@@ -11,7 +13,10 @@
 use lopsy_core::areas::{MAX_AREAS, STRIDE};
 use lopsy_core::bw_mix::{FULL_CHROMA as MONO_FULL_CHROMA, MAX_STOPS as MONO_MAX_STOPS};
 use lopsy_core::color_mixer::{BAND_HUES, HUE_SHIFT_MAX_DEG, LUM_FULL_CHROMA, LUM_SHIFT_MAX};
-use lopsy_core::look::{oklab_matrices, LookSettings, CURVE_ENTRIES, VIBRANCE_CHROMA, VIBRANCE_STRENGTH};
+use lopsy_core::look::{
+    oklab_matrices, LookSettings, COLOR_CURVE_FULL_CHROMA, COLOR_CURVE_GREY_CHROMA, CURVE_ENTRIES, HUE_CURVE_SHIFT_DEG, HUE_CURVE_STOPS,
+    VIBRANCE_CHROMA, VIBRANCE_STRENGTH,
+};
 use lopsy_core::scene_tone::AreaTone;
 use lopsy_core::working_space::{luma, Gamut};
 
@@ -24,14 +29,16 @@ use crate::gpu::shader::ShaderProgram;
 use crate::gpu::texture_pool::TextureHandle;
 use crate::gpu::uniforms::Vec4Array;
 
-/// A set of curves on the GPU: the four tables in the R, G, B and A
+/// A set of curves on the GPU: the four point curves in the R, G, B and A
 /// channels of one texture (master, red, green, blue), entry `i` at texel
-/// `(i % CURVE_WIDTH, i / CURVE_WIDTH)`, and which of them are not the
-/// identity.
+/// `(i % CURVE_WIDTH, i / CURVE_WIDTH)`, the four colour curves (hue by
+/// hue, saturation by hue, lightness by hue, saturation by lightness) in
+/// the rows below them, entry `i` at texel `(i % CURVE_WIDTH, CURVE_ROWS +
+/// i / CURVE_WIDTH)`, and which of the eight change anything.
 #[derive(Clone, Copy, Debug)]
 pub struct CurvesState {
     pub texture: TextureHandle,
-    pub on: [bool; 4],
+    pub on: [bool; 8],
 }
 
 /// What an area's layer adds to the develop chain with the working space
@@ -52,19 +59,25 @@ impl AreaLook {
     }
 }
 
-/// The four tables as the texture's RGBA f32 texels: 256 × 16.
+/// The tables (`setDevelopCurves`' four or eight) as the texture's RGBA
+/// f32 texels: 256 × 32, the colour curves neutral when only four are given.
 pub fn curve_texels(tables: &[f32]) -> Vec<f32> {
-    let mut texels = Vec::with_capacity(CURVE_ENTRIES * 4);
-    for i in 0..CURVE_ENTRIES {
-        for k in 0..4 {
-            texels.push(tables[k * CURVE_ENTRIES + i]);
+    let mut texels = Vec::with_capacity(CURVE_ENTRIES * 8);
+    for set in 0..2 {
+        for i in 0..CURVE_ENTRIES {
+            for k in 0..4 {
+                let at = (set * 4 + k) * CURVE_ENTRIES + i;
+                texels.push(tables.get(at).copied().unwrap_or(lopsy_core::look::COLOR_CURVE_NEUTRAL));
+            }
         }
     }
     texels
 }
 
-/// The texture's height.
+/// The rows of one set of four tables.
 pub const CURVE_ROWS: u32 = (CURVE_ENTRIES as u32) / CURVE_WIDTH;
+/// The texture's height: the point curves, then the colour curves.
+pub const CURVE_TEXTURE_ROWS: u32 = 2 * CURVE_ROWS;
 
 /// Each area's layer's Vibrance, by the area's index.
 fn area_vibrance(engine: &EngineInner) -> [f32; MAX_AREAS] {
@@ -118,7 +131,8 @@ pub fn area_run(look: Option<AreaLook>, curves: Option<CurvesState>) -> LookRun<
 pub fn params(run: &LookRun) -> LookParams {
     let m = oklab_matrices();
     let s = &run.settings;
-    let curves_on = run.curves.map_or([false; 4], |c| c.on);
+    let curves_on = run.curves.map_or([false; 8], |c| c.on);
+    let on = |k: usize| if curves_on[k] { 1.0 } else { 0.0 };
     LookParams {
         lms_from_rgb: mat3(m.lms_from_rgb),
         rgb_from_lms: mat3(m.rgb_from_lms),
@@ -135,9 +149,11 @@ pub fn params(run: &LookRun) -> LookParams {
         mixer_consts: [HUE_SHIFT_MAX_DEG, LUM_SHIFT_MAX, LUM_FULL_CHROMA, 0.0],
         grade_on: i32::from(s.grading.is_some()),
         grade: Vec4Array::from_floats(&s.grading.unwrap_or([0.0; 18])),
-        curve_on: curves_on.map(|o| if o { 1.0 } else { 0.0 }),
+        curve_on: [on(0), on(1), on(2), on(3)],
         curve_width: CURVE_WIDTH as i32,
         curve_size: CURVE_ENTRIES as i32,
+        color_curve_on: [on(4), on(5), on(6), on(7)],
+        color_curve_consts: [HUE_CURVE_SHIFT_DEG, HUE_CURVE_STOPS, COLOR_CURVE_GREY_CHROMA, COLOR_CURVE_FULL_CHROMA],
         areas: Vec4Array::from_floats(run.areas),
         area_count: (run.areas.len() / STRIDE) as i32,
         area_vibrance: Vec4Array::from_floats(&run.area_vibrance),
@@ -163,6 +179,7 @@ pub fn pass<'a>(
     let mut uniforms = LookParams { region: engine.region_uniform(), ..params(run) };
     if lut.is_none() {
         uniforms.curve_on = [0.0; 4];
+        uniforms.color_curve_on = [0.0; 4];
     }
     let pass = engine.pass(program, uniforms).texture("u_tex", source);
     let (pass, units) = match lut {

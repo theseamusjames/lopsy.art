@@ -274,6 +274,7 @@ mod tests {
         let look_inputs = look::LookInputs {
             settings: look::LookSettings { saturation: 20.0, vibrance: -10.0, ..Default::default() },
             curves: &[None, None, None, None],
+            color_curves: &[None, None, None, None],
             areas: &area_list,
             area_vibrance: &[15.0, -5.0],
         };
