@@ -63,6 +63,8 @@ engine/
       tile.rs         # A document as one rectangle of a larger picture: regions, the whole's blur grid
       lens.rs         # The lens pass's model and reference: warp, fall-off, gain map, radial curves, manual sliders,
                       # tile windows; perspective and straighten come in its homography (toSource)
+      perspective_lines.rs # Automatic perspective: straight edges (LSD-style), their upright and level
+                      # families, each family's vanishing point and how precisely it is known
       output.rs       # The develop output step: roll-off, gamut mapping, transfer, dither
       frame.rs        # The export frame: a photo on a canvas with a background, a border and a film edge
       output_sharpen.rs # Output sharpening of an export's photo at its exported size (unsharp mask on encoded luma)

@@ -355,6 +355,16 @@
 //!   height)`: `Uint32Array` `[width, height]`, the largest source window
 //!   any rectangle of that size in the frame needs, for planning tiles.
 //!
+//! Automatic perspective (`develop.rs`; `lopsy_core::perspective_lines`):
+//! - `detectPerspectiveLines(engine, layerId, linear)` (readback): layer
+//!   `layerId` as it is now, box-downscaled to 1024 on its long edge (as
+//!   floats where the pool has them), its straight edges found and each
+//!   family's vanishing point fitted on the CPU: 31 floats, the number of
+//!   segments, then the upright and level families (point, agreement,
+//!   spread, the lean at either edge and its precision, distinct lines),
+//!   in the layer's centred, normalized coordinates. Not a stage: it draws
+//!   no frame and changes nothing.
+//!
 //! White balance and statistics:
 //! - `rafAutoWhiteBalance(linearRgba)`: near-neutral-pixel white balance, as `wbRatio`.
 //! - `rafAutoWhiteBalanceClipped(linearRgba, clipLevels)`: the same, leaving out clipped and reconstructed pixels; `rawAutoWhiteBalance` is the same call for any format.
