@@ -1111,7 +1111,11 @@ synthetic patterns, mosaicked in all four Bayer phases; it reports CPSNR,
 ΔE, false colour and Lu and Tan's zipper measure. Such truth favours
 colour-difference methods (the reduced Markesteijn output is smooth and
 its channels correlate strongly), so keep the synthetic saturated colour
-edges in the table: they are where those methods lose to bilinear. A stage
+edges in the table: they are where those methods lose to bilinear (thin
+lines turn into black and white beads; the cure was to interpolate green
+alone where the colour difference is rougher than green, not to limit the
+Laplacian term). Look at the PNGs it writes (`LOPSY_DEMOSAIC_PNG`), not
+just the numbers. A stage
 that reads neighbours stays band-exact only if every sum is taken in the
 same order at every position (no running sums down columns) and its
 `REACH` is proved by a test that moves one sample and finds how far the
@@ -1122,4 +1126,4 @@ that depends on `lopsy-core` by path and exports plain `extern "C"`
 functions, built with `cargo build --release --target
 wasm32-unknown-unknown` (the target is installed), instantiated in Node
 with no imports and timed with `performance.now()`. On this machine the
-Bayer demosaic ran at 157 ns a pixel there and Markesteijn at 325.
+Bayer demosaic ran at 211 ns a pixel there and Markesteijn at 315.

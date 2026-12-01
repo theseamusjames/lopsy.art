@@ -26,7 +26,9 @@
 //! The quick test runs the synthetic patterns and checks the demosaic beats
 //! bilinear on every measure; `print_demosaic_quality` (ignored, run with
 //! `--release -- --ignored --nocapture`) prints the table, with the real
-//! photographs when `LOPSY_RAF_SAMPLES` is set.
+//! photographs when `LOPSY_RAF_SAMPLES` is set, and with
+//! `LOPSY_DEMOSAIC_PNG=<folder>` writes each image's truth, bilinear and
+//! demosaic side by side there.
 
 use lopsy_core::dng::demosaic::{bilinear, demosaic};
 
@@ -291,28 +293,82 @@ fn photographs(side: usize) -> Vec<Image> {
 
 // ── Tests ───────────────────────────────────────────────────────────
 
-/// On neutral detail (the zone plate, the fine lines) the demosaic beats
-/// bilinear on every measure. On saturated colour edges whose channels go
-/// opposite ways it does not: every colour-difference method spreads the
-/// jump in the colour difference, which there is larger than any channel's
-/// own (module notes of `dng::demosaic`); the MLRI red and blue keep that
-/// loss small, and this pins it.
+/// The demosaic beats bilinear on every measure on the zone plate, the
+/// fine lines and the anti-aliased colour edges. On the aliased colour
+/// edges (hard one-pixel steps between saturated colours whose channels go
+/// opposite ways) it beats it on CPSNR and ΔE and comes within a little of
+/// it on false colour and zipper: without step 3 of `dng::demosaic` it was
+/// 2 dB worse there, beading thin lines black and white.
 #[test]
 fn the_demosaic_beats_bilinear_on_the_stress_patterns() {
     for img in synthetic() {
         let old = score_all(&img, &bilinear);
         let new = score_all(&img, &demosaic);
         eprintln!("{}: bilinear {old:.3?}\n    demosaic {new:.3?}", img.name);
-        if img.name.starts_with("colour edges") {
-            assert!(new.cpsnr > old.cpsnr - 3.0, "{}: CPSNR {:.2} against bilinear's {:.2}", img.name, new.cpsnr, old.cpsnr);
-            assert!(new.de < old.de * 1.45, "{}: ΔE {:.2} against bilinear's {:.2}", img.name, new.de, old.de);
+        assert!(new.cpsnr > old.cpsnr, "{}: CPSNR {:.2} against bilinear's {:.2}", img.name, new.cpsnr, old.cpsnr);
+        assert!(new.de < old.de, "{}: ΔE {:.2} against bilinear's {:.2}", img.name, new.de, old.de);
+        if img.name == "colour edges" {
+            assert!(new.false_colour < old.false_colour * 1.15, "{}: false colour", img.name);
+            assert!(new.zipper < old.zipper * 1.1, "{}: zipper", img.name);
             continue;
         }
-        assert!(new.cpsnr > old.cpsnr + 3.0, "{}: CPSNR {:.2} against bilinear's {:.2}", img.name, new.cpsnr, old.cpsnr);
-        assert!(new.de < old.de * 0.5, "{}: ΔE", img.name);
         assert!(new.false_colour < old.false_colour, "{}: false colour", img.name);
-        assert!(new.zipper < old.zipper * 0.6, "{}: zipper", img.name);
+        assert!(new.zipper < old.zipper, "{}: zipper", img.name);
+        if !img.name.starts_with("colour edges") {
+            assert!(new.cpsnr > old.cpsnr + 3.0, "{}: CPSNR {:.2} against bilinear's {:.2}", img.name, new.cpsnr, old.cpsnr);
+            assert!(new.de < old.de * 0.5, "{}: ΔE", img.name);
+            assert!(new.zipper < old.zipper * 0.6, "{}: zipper", img.name);
+        }
     }
+}
+
+/// The true image, bilinear's and the demosaic's (RGGB), side by side and
+/// enlarged 3× without smoothing, of a 160-pixel square: the photograph's
+/// busiest one (most gradient), a pattern's centre.
+fn write_comparison(dir: &std::path::Path, img: &Image) {
+    const SIDE: usize = 160;
+    const ZOOM: usize = 3;
+    let (w, h) = (img.w, img.h);
+    let p = [0u8, 1, 1, 2];
+    let m = mosaic(img, p);
+    let views = [img.rgb.clone(), bilinear(&m, w as u32, h as u32, &p), demosaic(&m, w as u32, h as u32, &p)];
+    let luma = |i: usize| img.rgb[i * 3] + img.rgb[i * 3 + 1] + img.rgb[i * 3 + 2];
+    let (mut best, mut at) = (-1.0f32, ((w - SIDE) / 2, (h - SIDE) / 2));
+    if img.name.ends_with(".RAF") {
+        for y0 in (BORDER..h - SIDE - BORDER).step_by(16) {
+            for x0 in (BORDER..w - SIDE - BORDER).step_by(16) {
+                let mut g = 0.0;
+                for y in (y0..y0 + SIDE).step_by(2) {
+                    for x in (x0..x0 + SIDE).step_by(2) {
+                        g += (luma(y * w + x + 1) - luma(y * w + x)).abs() + (luma((y + 1) * w + x) - luma(y * w + x)).abs();
+                    }
+                }
+                if g > best {
+                    best = g;
+                    at = (x0, y0);
+                }
+            }
+        }
+    }
+    let (ow, oh) = (3 * SIDE * ZOOM + 2 * 8, SIDE * ZOOM);
+    let mut out = vec![255u8; ow * oh * 3];
+    for (v, view) in views.iter().enumerate() {
+        for y in 0..oh {
+            for x in 0..SIDE * ZOOM {
+                let i = (at.1 + y / ZOOM) * w + at.0 + x / ZOOM;
+                let o = (y * ow + v * (SIDE * ZOOM + 8) + x) * 3;
+                for c in 0..3 {
+                    out[o + c] = (encode(view[i * 3 + c]) * 255.0).round() as u8;
+                }
+            }
+        }
+    }
+    let name = img.name.replace([' ', '(', ')'], "_");
+    let file = std::fs::File::create(dir.join(format!("{name}.png"))).unwrap();
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), ow as u32, oh as u32);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().unwrap().write_image_data(&out).unwrap();
 }
 
 #[test]
@@ -345,6 +401,11 @@ fn print_demosaic_quality() {
         for ((name, _), (s, n)) in methods.iter().zip(&totals) {
             let n = *n as f64;
             println!("  {:<40} {:>8.2} {:>7.3} {:>9.2} {:>8.2}", name, s.cpsnr / n, s.de / n, s.false_colour / n, s.zipper / n);
+        }
+    }
+    if let Some(dir) = std::env::var_os("LOPSY_DEMOSAIC_PNG") {
+        for img in &images {
+            write_comparison(std::path::Path::new(&dir), img);
         }
     }
     // Speed, on a 4000 × 3000 mosaic of one photograph or the zone plate.
