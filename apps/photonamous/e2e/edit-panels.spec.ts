@@ -15,7 +15,7 @@ test('the Edit panel’s sections start folded, open one at a time, mark the one
   await waitForReady(page);
   const edits = page.getByRole('complementary', { name: 'Edits' });
 
-  const titles = ['Straighten', 'Perspective', 'White balance', 'Tone', 'Curves', 'Color', 'Color by hue', 'Color Grading', 'Local contrast', 'Sharpness & noise', 'Lens', 'Finish'];
+  const titles = ['Straighten', 'Perspective', 'White balance', 'Tone', 'Curves', 'Color curves', 'Color', 'Color by hue', 'Color Grading', 'Local contrast', 'Sharpness & noise', 'Lens', 'Finish'];
   for (const title of titles) await expect(edits.getByRole('button', { name: title, exact: true })).toHaveAttribute('aria-expanded', 'false');
   await expect(edits.getByRole('slider')).toHaveCount(0);
 
@@ -85,7 +85,7 @@ test('a section’s eye shows the photo without that section, and the edit keeps
   const badge = page.getByTestId('hidden-badge');
 
   // Every section that changes how the photo looks has an eye; Straighten and Perspective are framing and have none.
-  for (const title of ['White balance', 'Tone', 'Curves', 'Color', 'Color by hue', 'Color Grading', 'Local contrast', 'Sharpness & noise', 'Lens', 'Finish']) {
+  for (const title of ['White balance', 'Tone', 'Curves', 'Color curves', 'Color', 'Color by hue', 'Color Grading', 'Local contrast', 'Sharpness & noise', 'Lens', 'Finish']) {
     await expect(edits.getByRole('button', { name: `Hide ${title}`, exact: true })).toHaveAttribute('aria-pressed', 'false');
   }
   await expect(edits.getByRole('button', { name: 'Hide Straighten' })).toHaveCount(0);
@@ -142,21 +142,24 @@ test('the toolbar opens the Edit and Mask panels one at a time, closes the open 
   const toolbar = page.getByRole('toolbar', { name: 'Tools' });
   const edit = toolbar.getByRole('button', { name: 'Edit', exact: true });
   const mask = toolbar.getByRole('button', { name: 'Mask', exact: true });
+  const spots = toolbar.getByRole('button', { name: 'Spot fixes', exact: true });
   const panel = page.getByRole('complementary', { name: 'Edits' });
 
   // The toolbar is the last thing at the right edge, its buttons one above the other.
-  const [bar, editBox, maskBox, lopsyBox] = await Promise.all([
+  const [bar, editBox, maskBox, spotsBox, lopsyBox] = await Promise.all([
     toolbar.boundingBox(),
     edit.boundingBox(),
     mask.boundingBox(),
+    spots.boundingBox(),
     toolbar.getByRole('button', { name: 'Edit in Lopsy' }).boundingBox(),
   ]);
   const width = page.viewportSize()?.width ?? 0;
   expect(Math.round((bar?.x ?? 0) + (bar?.width ?? 0))).toBe(width);
   expect(maskBox?.y ?? 0).toBeGreaterThan(editBox?.y ?? 0);
+  expect(spotsBox?.y ?? 0).toBeGreaterThan(maskBox?.y ?? 0);
   // Edit in Lopsy is the next button down, with the others at the top.
-  expect((lopsyBox?.y ?? 0) - (maskBox?.y ?? 0)).toBeGreaterThan(0);
-  expect((lopsyBox?.y ?? 0) - (maskBox?.y ?? 0)).toBeLessThan(40);
+  expect((lopsyBox?.y ?? 0) - (spotsBox?.y ?? 0)).toBeGreaterThan(0);
+  expect((lopsyBox?.y ?? 0) - (spotsBox?.y ?? 0)).toBeLessThan(40);
   expect((lopsyBox?.y ?? 0) - (bar?.y ?? 0)).toBeLessThan(120);
 
   // Edit is open at first.
@@ -188,4 +191,13 @@ test('the toolbar opens the Edit and Mask panels one at a time, closes the open 
   await page.keyboard.press('m');
   await expect(mask).toHaveAttribute('aria-pressed', 'true');
   await expect(panel.getByRole('button', { name: 'Mask 1', exact: true })).toHaveAttribute('aria-expanded', 'true');
+
+  // H opens Spot fixes in its place, and H again closes it.
+  await page.getByRole('group', { name: 'Photo' }).focus();
+  await page.keyboard.press('h');
+  await expect(spots).toHaveAttribute('aria-pressed', 'true');
+  await expect(mask).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('spot-panel')).toBeVisible();
+  await page.keyboard.press('h');
+  await expect(page.getByTestId('edit-panel')).toHaveCount(0);
 });

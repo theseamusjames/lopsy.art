@@ -53,9 +53,11 @@ engine/
                       # luminance, mixed, then colour by hue in OkLab (raf/film_looks.rs: Fujifilm's)
       monochrome.rs   # A file shot in a camera's monochrome mode, said the same way for every format
       scene_tone.rs   # Tone on scene data: the tone sliders and masks, a monotone map in stops
-      look.rs         # Colour in OkLab, colour grading and curves on rendered linear data
+      scene_white.rs  # Auto white balance of a photo that is not RAW: its neutral, measured before edits
+      look.rs         # Colour in OkLab, colour grading, curves and colour curves (hue, lightness) on rendered linear data
       mask/           # Composed masks: components combined in order, brightness and colour ranges
-                      # on the photo before any edit; strokes.rs: brush coverage, of use to any tool
+                      # on the photo before any edit, smoothed on request; strokes.rs: brush coverage,
+                      # of use to any tool, and strokes that follow edges
       detail.rs       # Noise reduction, sharpening, and local contrast and haze on encoded values
       denoise.rs      # The working space's noise reduction: an edge-avoiding à-trous filter on luminance
                       # and chroma, scaled by the photo's noise (noise_profile) through its camera matrix
@@ -63,8 +65,11 @@ engine/
                       # colour, into the develop defaults' `noise`), and how each demosaic spreads it
       linear_detail.rs # Large and small details on log luminance, haze on scene data
       tile.rs         # A document as one rectangle of a larger picture: regions, the whole's blur grid
+      spots.rs        # Spot fixes: clone and heal, their reach for tiles, and the automatic source
       lens.rs         # The lens pass's model and reference: warp, fall-off, gain map, radial curves, manual sliders,
                       # tile windows; perspective and straighten come in its homography (toSource)
+      perspective_lines.rs # Automatic perspective: straight edges (LSD-style), their upright and level
+                      # families, each family's vanishing point and how precisely it is known
       output.rs       # The develop output step: roll-off, gamut mapping, transfer, dither
       frame.rs        # The export frame: a photo on a canvas with a background, a border and a film edge
       output_sharpen.rs # Output sharpening of an export's photo at its exported size (unsharp mask on encoded luma)
@@ -157,7 +162,7 @@ gpu/shaders/
     working_space.wgsl    # Input step, and into and out of the display encoding
     tone.wgsl             # Tone pass: scene → rendered, linear Rec. 2020 (tone sliders, masks, profile;
                           # a profile's film look through include/film_look.wgsl, as raw_develop.wgsl)
-    look.wgsl             # Look pass: OkLab colour, colour grading, curves on rendered linear data
+    look.wgsl             # Look pass: OkLab colour, colour grading, curves, colour curves on rendered linear data
     output.wgsl           # Output step: rendered → the screen's or a file's space
     frame.wgsl            # The export frame, over the canvas or round an export's read (not a stage)
     export_photo.wgsl     # An export's photo: output sharpening, then a watermark, before the frame (not a stage)
@@ -174,7 +179,11 @@ gpu/shaders/
     gamut_warning.wgsl    # Screen only, before the output step: grey where a proof space cannot hold the colour
     area_mask_build.wgsl  # A composed area's mask: its components combined into its channel of a mask texture
     stroke_segments.wgsl  # Brush strokes as exact coverage, up to 16 segments a draw (develop/strokes.rs)
+    stroke_edges.wgsl     # The same for a stroke that follows edges: coverage kept to what is like the brush's centre
+    mask_guide.wgsl       # A composed mask's guide: OkLab of the reference, 3 × 3 texels a pixel
+    mask_refine.wgsl      # A smoothed range's first pass, across the row (the build pass takes the second)
     solid.wgsl            # One value, for a blended or write-masked fill (the stroke raster's fold and clear)
+    spot.wgsl             # One spot fix (clone, or heal through a membrane on a ring round it), laid over the composite
 ```
 
 ### The Photonamous develop chain
@@ -210,7 +219,7 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   (histogram, pixel readout) read the output rendered for sRGB, never the
   screen's space.
 - Every stage has a CPU reference in `lopsy-core` (`raf::develop`,
-  `detail`, `denoise`, `linear_detail`, `color_mixer`, `areas`, `mask`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
+  `detail`, `denoise`, `linear_detail`, `color_mixer`, `areas`, `mask`, `spots`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
   `output`). Change a shader and its
   reference together; the tests compare them.
 - **Camera colour.** The RAW step takes a white-balance gain (`wbRatio`)

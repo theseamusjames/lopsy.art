@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, IDENTITY_CURVE, recipeFromPaths, recipeToPaths } from '../library/recipe';
+import { DEFAULT_RECIPE, IDENTITY_CURVE, recipeFromPaths, recipeToPaths, type Recipe } from '../library/recipe';
 import type { Asset, Version } from '../library/types';
 import { curveFromCrs, kelvinForTemperature, temperatureForKelvin, type KelvinScale } from './crs-mapping';
 import { readXmp, recipeFromXmp } from './read';
@@ -269,5 +269,33 @@ describe('crs: edit mapping', () => {
     const r = recipeFromXmp(readXmp(doc)!, 1);
     expect(r?.sharpness).toEqual({ amount: null, radius: 1, edges: null });
     expect(r?.noise).toEqual({ luminance: null, color: null, detail: 50 });
+  });
+
+  it('reads and writes the gray mixer only for black and white', () => {
+    const doc = (attrs: string) =>
+      `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" ${attrs}/></rdf:RDF></x:xmpmeta>`;
+    const mixer = 'crs:GrayMixerRed="+30" crs:GrayMixerOrange="-8" crs:GrayMixerBlue="-45" crs:GrayMixerMagenta="+120"';
+    const grey = recipeFromXmp(readXmp(doc(`crs:ConvertToGrayscale="True" ${mixer}`))!, 1)!;
+    expect(grey.profile.id).toBe('monochrome');
+    expect(grey.bwMix).toEqual({ red: 30, orange: -8, yellow: 0, green: 0, aqua: 0, blue: -45, purple: 0, magenta: 100 });
+    // A colour photo's sidecar carries a mixer of its editor's own: not read.
+    const colour = recipeFromXmp(readXmp(doc(`crs:Exposure2012="+1" crs:ConvertToGrayscale="False" ${mixer}`))!, 1)!;
+    expect(colour.profile.id).toBe('standard');
+    expect(colour.bwMix).toEqual(DEFAULT_RECIPE.bwMix);
+
+    const asset = { id: 'a', format: 'jpeg', rating: 0, setAside: false, label: null, keywords: [], title: null, caption: null } as unknown as Asset;
+    const write = (recipe: Recipe) => writeXmp(asset, { id: 'v', assetId: 'a', name: 'Original', recipe } as unknown as Version);
+    const text = write(grey);
+    expect(text).toContain('crs:ConvertToGrayscale="True"');
+    // All eight, zeros included: another editor's black and white starts from a mix of its own.
+    expect(text).toContain('crs:GrayMixerRed="+30"');
+    expect(text).toContain('crs:GrayMixerYellow="0"');
+    expect(text).toContain('crs:GrayMixerMagenta="+100"');
+    const back = recipeFromXmp(readXmp(text.replace(/\s+lpp:[^=\s]+="[^"]*"/g, ''))!, 1)!;
+    expect(back.bwMix).toEqual(grey.bwMix);
+    expect(back.profile.id).toBe('monochrome');
+    const plain = write(recipeFromPaths({ 'bwMix.red': 40 }));
+    expect(plain).not.toContain('GrayMixer');
+    expect(plain).not.toContain('ConvertToGrayscale');
   });
 });

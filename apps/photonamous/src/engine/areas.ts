@@ -33,8 +33,7 @@ import {
   type Recipe,
 } from '@lopsy/photos-core/library/recipe';
 import { colorGradeValues, colorMixerValues, curvesLut } from './color-controls';
-import { isIdentityCurves } from './curves';
-import { curvesKey, developAreaLookValues, developCurvesValues } from './develop-stages';
+import { curvesKey, developAreaLookValues, developCurvesValues, hasDevelopCurves } from './develop-stages';
 import { detailValues, localContrastValues } from './detail-controls';
 import { finishValues } from './finish-controls';
 import { limitForLegacy, type Framing } from './recipe-to-adjustments';
@@ -204,6 +203,63 @@ function areaFloats(area: Area, frame: AreaFrame): number[] {
 export const COLOR_CHROMA_SCALE = 0.6;
 export const COLOR_RANGE_SCALE = 0.1;
 
+/**
+ * A range's Smoothness in the engine (`lopsy_core::mask`, "Smoothing", in
+ * floats 8 and 9 of its component): σ, in document pixels, is `smooth /
+ * 100 × SMOOTH_SIGMA_SCALE` of the source's long edge, so a mask looks the
+ * same on the working image, at full size and in an export's tiles; ρ, how
+ * unlike (OkLab) a neighbour may be and still be averaged in, grows from
+ * SMOOTH_RANGE_MIN to SMOOTH_RANGE_MAX, so more Smoothness also evens out
+ * larger differences, while an edge (most differ by 0.2 and more) stays.
+ */
+export const SMOOTH_SIGMA_SCALE = 0.003;
+export const SMOOTH_RANGE_MIN = 0.02;
+export const SMOOTH_RANGE_MAX = 0.1;
+
+/** The engine's σ and ρ for a Smoothness (0..100) in `frame`; null for none. */
+export function smoothingFloats(smooth: number | undefined, frame: AreaFrame): [number, number] | null {
+  const t = Math.min(1, Math.max(0, (smooth ?? 0) / 100));
+  if (t === 0) return null;
+  return [t * SMOOTH_SIGMA_SCALE * Math.max(frame.sourceWidth, frame.sourceHeight), SMOOTH_RANGE_MIN + t * (SMOOTH_RANGE_MAX - SMOOTH_RANGE_MIN)];
+}
+
+/** The engine's widest smoothing, σ in pixels (`lopsy_core::mask::MAX_SMOOTH_SIGMA`), and its most taps a side. */
+const MAX_SMOOTH_SIGMA = 32;
+const MAX_SMOOTH_TAPS = 64;
+
+/**
+ * How far round a pixel the recipe's composed masks read the photo in
+ * `frame`'s document pixels: the engine's `Mask::reach`, which
+ * `developApron` counts for the masks it holds (a smoothed range's taps and
+ * its guide's pixel; a stroke that follows edges, its widest radius and two
+ * pixels). 0 when none reads round a pixel. Worked out from the recipe, so
+ * the apron at another size is known without sending the masks for it.
+ */
+export function areaMasksReach(recipe: Recipe, frame: AreaFrame): number {
+  const longEdge = Math.max(frame.sourceWidth, frame.sourceHeight);
+  let reach = 0;
+  for (const area of liveAreas(recipe)) {
+    if (isSimpleArea(area)) continue;
+    for (const c of area.components) {
+      if (c.kind === 'brightness' || c.kind === 'color') {
+        const sigma = Math.min(MAX_SMOOTH_SIGMA, Math.fround(smoothingFloats(c.range.smooth, frame)?.[0] ?? 0));
+        if (sigma > 0) reach = Math.max(reach, Math.min(MAX_SMOOTH_TAPS, Math.max(1, Math.ceil(Math.fround(2 * sigma)))) + 1);
+      } else if (c.kind === 'brush') {
+        for (const stroke of c.strokes) {
+          if (!stroke.g) continue;
+          const most = stroke.r ? Math.max(...stroke.r) / 100 : 1;
+          reach = Math.max(reach, Math.ceil(Math.max(0.5, Math.fround(stroke.s * longEdge * most))) + 2);
+        }
+      }
+    }
+  }
+  return reach;
+}
+
+/** A stroke's flags in `setImageAreaMask` (its header's fourth float): 1 erases, 2 follows edges. */
+export const STROKE_ERASES = 1;
+export const STROKE_FOLLOWS_EDGES = 2;
+
 /** Floats per component in `setImageAreaMask`. */
 export const COMPONENT_FLOATS = 12;
 
@@ -214,7 +270,7 @@ const OP_CODES: Readonly<Record<MaskOp, number>> = { add: 0, subtract: 1, inters
 export interface AreaMaskValues {
   /** COMPONENT_FLOATS a component, in the mask's order. */
   readonly components: Float32Array;
-  /** Every brush's strokes, one run: `[n, feather, flow, erase]` then n × `[x, y, radius]` in document pixels. */
+  /** Every brush's strokes, one run: `[n, feather, flow, flags]` then n × `[x, y, radius]` in document pixels. */
   readonly strokes: Float32Array;
   readonly key: string;
 }
@@ -229,7 +285,7 @@ const strokeBlocks = new WeakMap<BrushStroke, { readonly frame: string; readonly
 
 /**
  * One stroke as the engine takes it: its point count, feather, flow and
- * erase, then each point in document pixels with its radius (the stroke's
+ * flags (erase, follow edges), then each point in document pixels with its radius (the stroke's
  * `s` of the source's long edge, scaled by the point's pressure). Worked
  * out once per stroke and frame: the same stroke object gives back the
  * same block.
@@ -243,7 +299,7 @@ export function strokeBlock(stroke: BrushStroke, frame: AreaFrame): Float32Array
   block[0] = n;
   block[1] = stroke.f / 100;
   block[2] = stroke.w / 100;
-  block[3] = stroke.e ? 1 : 0;
+  block[3] = (stroke.e ? STROKE_ERASES : 0) + (stroke.g ? STROKE_FOLLOWS_EDGES : 0);
   const radius = stroke.s * Math.max(frame.sourceWidth, frame.sourceHeight);
   for (let i = 0; i < n; i++) {
     const doc = sourceToDoc({ x: (stroke.p[2 * i] ?? 0) / STROKE_UNIT, y: (stroke.p[2 * i + 1] ?? 0) / STROKE_UNIT }, frame);
@@ -260,7 +316,7 @@ export function strokeBlock(stroke: BrushStroke, frame: AreaFrame): Float32Array
 function strokeKey(stroke: BrushStroke): string {
   const p = stroke.p;
   const n = p.length;
-  return `${stroke.id}:${n}:${stroke.s},${stroke.f},${stroke.w},${stroke.e ? 1 : 0}:${p[0]},${p[1]},${p[n - 2]},${p[n - 1]}:${stroke.r?.length ?? 0}`;
+  return `${stroke.id}:${n}:${stroke.s},${stroke.f},${stroke.w},${stroke.e ? 1 : 0}${stroke.g ? 'g' : ''}:${p[0]},${p[1]},${p[n - 2]},${p[n - 1]}:${stroke.r?.length ?? 0}`;
 }
 
 /** Each area's mask key, kept by the area for the frame it was worked out in. */
@@ -333,13 +389,25 @@ function componentFloats(c: MaskComponent, frame: AreaFrame, firstStroke: number
     case 'brush':
       return [firstStroke, c.strokes.length];
     case 'brightness':
-      return [c.range.lo / 100, c.range.hi / 100, c.range.soft / 100];
+      return withSmoothing([c.range.lo / 100, c.range.hi / 100, c.range.soft / 100], c.range.smooth, frame);
     case 'color': {
       const chroma = (c.range.chroma / 100) * COLOR_CHROMA_SCALE;
       const hue = (c.range.hue * Math.PI) / 180;
-      return [chroma * Math.cos(hue), chroma * Math.sin(hue), (c.range.range / 100) * COLOR_RANGE_SCALE, (c.range.soft / 100) * COLOR_RANGE_SCALE];
+      const values = [chroma * Math.cos(hue), chroma * Math.sin(hue), (c.range.range / 100) * COLOR_RANGE_SCALE, (c.range.soft / 100) * COLOR_RANGE_SCALE];
+      return withSmoothing(values, c.range.smooth, frame);
     }
   }
+}
+
+/** A range's floats after its op, with its smoothing at floats 8 and 9 when it has any (`values` start at float 2). */
+function withSmoothing(values: number[], smooth: number | undefined, frame: AreaFrame): number[] {
+  const smoothing = smoothingFloats(smooth, frame);
+  if (!smoothing) return values;
+  const out = new Array<number>(8).fill(0);
+  values.forEach((v, i) => (out[i] = v));
+  out[6] = smoothing[0];
+  out[7] = smoothing[1];
+  return out;
 }
 
 /**
@@ -481,8 +549,7 @@ export function linearAreaLayerKey(values: LinearAreaLayerValues | null): string
 }
 
 function developCurvesNeeded(fx: Recipe): boolean {
-  const c = fx.curves;
-  return !isIdentityCurves({ rgb: c.luminance, r: c.red, g: c.green, b: c.blue });
+  return hasDevelopCurves(fx);
 }
 
 /**

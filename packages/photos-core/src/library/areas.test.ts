@@ -673,6 +673,75 @@ describe('masks made of components', () => {
     expect(rangeForPath(`${p}parts.${newId(2)}.geometry.feather`)).toEqual({ min: 0, max: 100, step: 1 });
   });
 
+  it('keeps the hash a mask of strokes and ranges had before Smoothness and Follow edges', () => {
+    // Pinned with the recipe code from before either existed: this hash must never change.
+    const a = addArea(DEFAULT_RECIPE, 'brush', '01890000-0000-7000-8000-000000000001');
+    if (!a) throw new Error('no area');
+    let recipe = apply(DEFAULT_RECIPE, {
+      ...a.values,
+      'tone.exposure': 0.3,
+      ...strokeValues(a.id, BASE_COMPONENT, 'AAAAAAAAAAAA', { p: [1000, 2000, 5000, 6000], s: 0.02, f: 40, w: 90, e: false, r: [100, 60] }),
+      ...strokeValues(a.id, BASE_COMPONENT, 'AAAAAAAAAAAB', { p: [8000, 8000], s: 0.05, f: 0, w: 100, e: true }),
+    });
+    const part = addComponent(recipe, a.id, 'brightness', 'BBBBBBBBBBBB', 'intersect');
+    const colour = addComponent(recipe, a.id, 'color', 'CCCCCCCCCCCC', 'subtract');
+    if (!part || !colour) throw new Error('no component');
+    recipe = apply(recipe, {
+      ...part.values,
+      ...colour.values,
+      [`areas.${a.id}.parts.BBBBBBBBBBBB.range`]: { lo: 30, hi: 80, soft: 12 },
+      [`areas.${a.id}.parts.CCCCCCCCCCCC.range`]: { hue: 200, chroma: 40, range: 25, soft: 15 },
+    });
+    expect(recipeHash(recipe)).toBe('be70690759ce6a37');
+    // Read back from its paths, and with Smoothness 0 and Follow edges off written out, still the same.
+    expect(recipeHash(recipeFromPaths(recipeToPaths(recipe)))).toBe('be70690759ce6a37');
+    const zeroed = apply(recipe, {
+      [`areas.${a.id}.parts.BBBBBBBBBBBB.range`]: { lo: 30, hi: 80, soft: 12, smooth: 0 },
+      ...strokeValues(a.id, BASE_COMPONENT, 'AAAAAAAAAAAB', { p: [8000, 8000], s: 0.05, f: 0, w: 100, e: true }),
+    });
+    expect(recipeHash(zeroed)).toBe('be70690759ce6a37');
+  });
+
+  it("keeps a range's Smoothness and a stroke's Follow edges only when on, so masks made before keep their leaves and hash", () => {
+    const { recipe, id } = withArea(DEFAULT_RECIPE, 'brightness', 1000);
+    const p = `areas.${id}.`;
+    const before = recipeHash(recipe);
+    const rangeOf = (r: Recipe) => {
+      const c = r.areas[id]?.components[0];
+      return c && (c.kind === 'brightness' || c.kind === 'color') ? c.range : null;
+    };
+    // Absent, 0, broken: no Smoothness, the leaf as it was.
+    for (const smooth of [undefined, 0, -4, 'lots', Number.NaN]) {
+      const r = apply(recipe, { [`${p}range`]: { ...DEFAULT_BRIGHTNESS_RANGE, smooth } });
+      expect(rangeOf(r), String(smooth)).toEqual(DEFAULT_BRIGHTNESS_RANGE);
+      expect(recipeToPaths(r)[`${p}range`]).toEqual(DEFAULT_BRIGHTNESS_RANGE);
+      expect(recipeHash(r)).toBe(before);
+    }
+    const smoothed = apply(recipe, { [`${p}range`]: { ...DEFAULT_BRIGHTNESS_RANGE, smooth: 40 } });
+    expect(rangeOf(smoothed)).toEqual({ ...DEFAULT_BRIGHTNESS_RANGE, smooth: 40 });
+    expect(recipeHash(smoothed)).not.toBe(before);
+    expect(rangeOf(apply(recipe, { [`${p}range`]: { ...DEFAULT_BRIGHTNESS_RANGE, smooth: 400 } }))?.smooth).toBe(100);
+    expect(rangeOf(apply(recipe, { [`${p}kind`]: 'color', [`${p}range`]: { ...DEFAULT_COLOR_RANGE, smooth: 25 } }))).toEqual({ ...DEFAULT_COLOR_RANGE, smooth: 25 });
+    expect(rangeForPath(`${p}range.smooth`)).toEqual({ min: 0, max: 100, step: 1 });
+    expect(rangeForPath(`${p}parts.${newId(2)}.range.smooth`)).toEqual({ min: 0, max: 100, step: 1 });
+    expect(sanitizeRecipeValues({ [`${p}range`]: { ...DEFAULT_COLOR_RANGE, smooth: 0 } })).toEqual({ [`${p}range`]: DEFAULT_COLOR_RANGE });
+    expect(sanitizeRecipeValues({ [`${p}range`]: { ...DEFAULT_COLOR_RANGE, smooth: 12 } })).toEqual({ [`${p}range`]: { ...DEFAULT_COLOR_RANGE, smooth: 12 } });
+    // A stroke follows edges only with `g`: written as 1, read as true.
+    const brush = withArea(DEFAULT_RECIPE, 'brush', 1100);
+    const sid = newShortId(2000);
+    const path = `areas.${brush.id}.strokes.${sid}`;
+    expect(strokeValues(brush.id, BASE_COMPONENT, sid, DOT)[path]).not.toHaveProperty('g');
+    const values = strokeValues(brush.id, BASE_COMPONENT, sid, { ...DOT, g: true });
+    expect(values[path]).toEqual({ p: pts([10000, 10000]), s: 0.02, f: 50, w: 100, g: 1 });
+    const painted = apply(brush.recipe, values);
+    const c = painted.areas[brush.id]!.components[0]!;
+    const stroke = c.kind === 'brush' ? c.strokes[0] : undefined;
+    expect(stroke).toEqual({ id: sid, ...DOT, g: true });
+    expect(recipeToPaths(painted)[path]).toBe(values[path]);
+    expect(sanitizeRecipeValues({ [path]: { p: pts([1, 2]), s: 0.01, f: 10, w: 50, g: true } })).toEqual({ [path]: { p: pts([1, 2]), s: 0.01, f: 10, w: 50, g: 1 } });
+    expect(sanitizeRecipeValues({ [path]: { p: pts([1, 2]), s: 0.01, f: 10, w: 50, g: 0 } })).toEqual({ [path]: { p: pts([1, 2]), s: 0.01, f: 10, w: 50 } });
+  });
+
   it('writes a stroke as its leaf, and keeps the leaf and the stroke from one read to the next', () => {
     const { recipe, id } = withArea(DEFAULT_RECIPE, 'brush', 1000);
     const sid = newShortId(2000);

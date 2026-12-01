@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, RECIPE_RANGES, addArea, addComponent, areaEffectPath, liveAreas, recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { PhotoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import {
+  BW_MIX_GROUP,
   GROUPS,
   applyChanges,
+  bwMixChanges,
   beforeRecipe,
   changeLabel,
   changedValues,
@@ -21,6 +23,9 @@ import {
   COLOR_GRADING_TABS,
   changedGroups,
   curvesResetChanges,
+  areaExtras,
+  colorCurvesResetChanges,
+  COLOR_CURVE_DEFS,
   resetChangesFor,
   SECTIONS,
   areaEffectResetChanges,
@@ -181,7 +186,7 @@ describe('hidden sections', () => {
   });
 
   it('lists the panel’s sections in its order, Straighten left out', () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'color', 'colorByHue', 'colorGrading', 'localContrast', 'detail', 'lens', 'finish']);
+    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'colorCurves', 'color', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'detail', 'lens', 'finish']);
   });
 
   it('shows the recipe itself while nothing is hidden, or what is hidden is at its defaults', () => {
@@ -345,5 +350,69 @@ describe("Sharpness & noise at the photo's defaults", () => {
     const b = beforeRecipe(applyChanges(DEFAULT_RECIPE, { 'sharpness.amount': 90 }));
     expect(b.sharpness.amount).toBeNull();
     expect(numberAt(b, 'sharpness.amount', RAW_3200)).toBe(35);
+  });
+});
+
+describe('black & white mix', () => {
+  const mixed = applyChanges(DEFAULT_RECIPE, { 'profile.id': 'monochrome', 'bwMix.red': 30, 'bwMix.blue': -55 });
+
+  it('is a slider per band, each a readable history step', () => {
+    expect(BW_MIX_GROUP.controls.map((c) => c.path)).toEqual(['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'].map((b) => `bwMix.${b}`));
+    const blue = BW_MIX_GROUP.controls[5]!;
+    expect(changeLabel(blue.historyLabel ?? blue.label, blue.path, -55)).toBe('Black & white blue −55');
+    expect(RECIPE_RANGES['bwMix.blue']).toEqual({ min: -100, max: 100, step: 1 });
+  });
+
+  it('resets to zeros and its eye shows the profile’s own grey, the profile kept', () => {
+    expect(groupResetChanges(mixed, BW_MIX_GROUP, null)).toEqual({ 'bwMix.red': 0, 'bwMix.blue': 0 });
+    expect(isGroupDefault(mixed, BW_MIX_GROUP, null)).toBe(false);
+    const shown = withoutSections(mixed, new Set(['bwMix']), null);
+    expect(shown.bwMix).toEqual(DEFAULT_RECIPE.bwMix);
+    expect(shown.profile.id).toBe('monochrome');
+  });
+
+  it('Auto changes only the bands that differ', () => {
+    const mix = { red: 30, orange: 12, yellow: 0, green: 0, aqua: -20, blue: -55, purple: 0, magenta: 0 };
+    expect(bwMixChanges(mixed, mix)).toEqual({ 'bwMix.orange': 12, 'bwMix.aqua': -20 });
+    expect(bwMixChanges(mixed, mixed.bwMix)).toEqual({});
+  });
+
+  it('is copied with the Color group', () => {
+    expect(changedGroups(mixed)).toContain('color');
+  });
+});
+
+describe('colour curves', () => {
+  const bump = [
+    { x: 0.3, y: 0.5 },
+    { x: 0.39, y: 0.8 },
+    { x: 0.5, y: 0.5 },
+  ];
+  const bent = applyChanges(DEFAULT_RECIPE, { 'colorCurves.saturationByHue': bump, 'curves.red': [{ x: 0, y: 0.1 }, { x: 1, y: 1 }] });
+
+  it('are named plainly, in the recipe’s order', () => {
+    expect(COLOR_CURVE_DEFS.map((d) => d.label)).toEqual(['Hue by hue', 'Saturation by hue', 'Lightness by hue', 'Saturation by lightness']);
+  });
+
+  it('reset to flat, apart from Curves, and hide with their own eye', () => {
+    expect(colorCurvesResetChanges(DEFAULT_RECIPE)).toEqual({});
+    expect(colorCurvesResetChanges(bent)).toEqual({ 'colorCurves.saturationByHue': [] });
+    expect(Object.keys(curvesResetChanges(bent))).toEqual(['curves.red']);
+    const shown = withoutSections(bent, new Set(['colorCurves']), null);
+    expect(shown.colorCurves.saturationByHue).toEqual([]);
+    expect(shown.curves.red).toEqual(bent.curves.red);
+  });
+
+  it('are a further adjustment a mask can have, after Curves', () => {
+    const keys = areaExtras('a1', 'Sky').map((e) => e.key);
+    expect(keys.indexOf('colorCurves')).toBe(keys.indexOf('curves') + 1);
+    const extra = areaExtras('a1', 'Sky').find((e) => e.key === 'colorCurves');
+    expect(extra?.kind).toBe('colorCurves');
+    expect(extra?.paths).toEqual([
+      'areas.a1.fx.colorCurves.hueByHue',
+      'areas.a1.fx.colorCurves.saturationByHue',
+      'areas.a1.fx.colorCurves.lightnessByHue',
+      'areas.a1.fx.colorCurves.saturationByLightness',
+    ]);
   });
 });

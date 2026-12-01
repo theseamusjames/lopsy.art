@@ -183,6 +183,10 @@ pub const LENS_FRAG: &str = translated!("develop/lens");
 pub const SOLID_FRAG: &str = translated!("develop/solid");
 pub const STROKE_SEGMENTS_FRAG: &str = translated!("develop/stroke_segments");
 pub const AREA_MASK_BUILD_FRAG: &str = translated!("develop/area_mask_build");
+pub const MASK_GUIDE_FRAG: &str = translated!("develop/mask_guide");
+pub const MASK_REFINE_FRAG: &str = translated!("develop/mask_refine");
+pub const STROKE_EDGES_FRAG: &str = translated!("develop/stroke_edges");
+pub const SPOT_FRAG: &str = translated!("develop/spot");
 
 /// Declares the typed shaders: each source tagged with the uniform struct
 /// its passes are created with. A test checks every struct against its
@@ -297,6 +301,10 @@ typed_shaders! {
     SOLID: params::develop::SolidParams = SOLID_FRAG;
     STROKE_SEGMENTS: params::develop::StrokeSegmentsParams = STROKE_SEGMENTS_FRAG;
     AREA_MASK_BUILD: params::develop::AreaMaskBuildParams = AREA_MASK_BUILD_FRAG;
+    MASK_GUIDE: params::develop::MaskGuideParams = MASK_GUIDE_FRAG;
+    MASK_REFINE: params::develop::MaskRefineParams = MASK_REFINE_FRAG;
+    STROKE_EDGES: params::develop::StrokeEdgesParams = STROKE_EDGES_FRAG;
+    SPOT: params::develop::SpotParams = SPOT_FRAG;
     GRADIENT_LINEAR: params::gradient::GradientLinearParams = GRADIENT_LINEAR_FRAG;
     GRADIENT_RADIAL: params::gradient::GradientRadialParams = GRADIENT_RADIAL_FRAG;
     SHAPE_FILL: params::shape::ShapeFillParams = SHAPE_FILL_FRAG;
@@ -507,6 +515,10 @@ pub struct ShaderPrograms {
     solid: RefCell<Option<Rc<ShaderProgram<params::develop::SolidParams>>>>,
     stroke_segments: RefCell<Option<Rc<ShaderProgram<params::develop::StrokeSegmentsParams>>>>,
     area_mask_build: RefCell<Option<Rc<ShaderProgram<params::develop::AreaMaskBuildParams>>>>,
+    mask_guide: RefCell<Option<Rc<ShaderProgram<params::develop::MaskGuideParams>>>>,
+    mask_refine: RefCell<Option<Rc<ShaderProgram<params::develop::MaskRefineParams>>>>,
+    stroke_edges: RefCell<Option<Rc<ShaderProgram<params::develop::StrokeEdgesParams>>>>,
+    spot: RefCell<Option<Rc<ShaderProgram<params::develop::SpotParams>>>>,
     pub mask_luminance: ShaderProgram<()>,
     pub liquify_dab: ShaderProgram<params::filters::LiquifyDabParams>,
     // Text
@@ -678,6 +690,26 @@ impl ShaderPrograms {
         lazily(&self.area_mask_build, || compile(&self.linker, &AREA_MASK_BUILD))
     }
 
+    /// `develop/mask_guide.wgsl`, compiled the first time it is asked for.
+    pub fn mask_guide(&self) -> Result<Rc<ShaderProgram<params::develop::MaskGuideParams>>, String> {
+        lazily(&self.mask_guide, || compile(&self.linker, &MASK_GUIDE))
+    }
+
+    /// `develop/mask_refine.wgsl`, compiled the first time it is asked for.
+    pub fn mask_refine(&self) -> Result<Rc<ShaderProgram<params::develop::MaskRefineParams>>, String> {
+        lazily(&self.mask_refine, || compile(&self.linker, &MASK_REFINE))
+    }
+
+    /// `develop/stroke_edges.wgsl`, compiled the first time it is asked for.
+    pub fn stroke_edges(&self) -> Result<Rc<ShaderProgram<params::develop::StrokeEdgesParams>>, String> {
+        lazily(&self.stroke_edges, || compile(&self.linker, &STROKE_EDGES))
+    }
+
+    /// `develop/spot.wgsl`, compiled the first time it is asked for.
+    pub fn spot(&self) -> Result<Rc<ShaderProgram<params::develop::SpotParams>>, String> {
+        lazily(&self.spot, || compile(&self.linker, &SPOT))
+    }
+
     pub fn compile_all(ctx: &crate::gpu::context::GpuContext) -> Result<Self, String> {
         let linker = &ctx.linker();
 
@@ -811,6 +843,10 @@ impl ShaderPrograms {
             solid: RefCell::new(None),
             stroke_segments: RefCell::new(None),
             area_mask_build: RefCell::new(None),
+            mask_guide: RefCell::new(None),
+            mask_refine: RefCell::new(None),
+            stroke_edges: RefCell::new(None),
+            spot: RefCell::new(None),
             mask_luminance: compile(linker, &MASK_LUMINANCE)?,
             liquify_dab: compile(linker, &LIQUIFY_DAB)?,
             // Text

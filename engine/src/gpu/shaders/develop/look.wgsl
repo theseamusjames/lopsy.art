@@ -1,8 +1,10 @@
 // The develop chain's look pass on rendered linear Rec. 2020
 // (engine/src/develop/look.rs): colour in OkLab (Saturation and Vibrance,
 // blended per pixel with the areas' through their masks, then Color by
-// hue), colour grading and curves through the sRGB curve on Rec. 2020
-// primaries. The maths is lopsy_core::look, the CPU reference; change the
+// hue; or, for black and white with a mix, the grey of lopsy_core::bw_mix),
+// colour grading, curves through the sRGB curve on Rec. 2020 primaries,
+// then the colour curves in OkLCh. The maths is lopsy_core::look, the CPU
+// reference; change the
 // two together. Straight alpha, untouched; nothing clamped.
 struct Params {
     // OkLab from and to linear Rec. 2020 (lopsy_core::look::oklab_matrices).
@@ -35,12 +37,26 @@ struct Params {
     u_curveOn: vec4<f32>,
     u_curveWidth: i32,
     u_curveSize: i32,
+    // 1 where a colour curve (hue by hue, saturation by hue, lightness by
+    // hue, saturation by lightness) is not neutral; its tables follow the
+    // point curves' in the curves texture. Then the hue shift at the
+    // curve's top (degrees), the lightness gain at its top (stops), and the
+    // chroma where hue curves start and where they act fully.
+    u_colorCurveOn: vec4<f32>,
+    u_colorCurveConsts: vec4<f32>,
     // The areas' 16 floats each and how many; each area's layer Vibrance.
     u_areas: array<vec4<f32>, 32>,
     u_areaCount: i32,
     u_areaVibrance: array<vec4<f32>, 2>,
     // Where the document lies in a larger picture (include/region.wgsl).
     u_region: vec4<f32>,
+    // 1 = black and white with a mix in place of the colour step
+    // (lopsy_core::bw_mix); its base (0 OkLab lightness, 1 Rec. 2020
+    // luminance), its MAX_STOPS and FULL_CHROMA, and the eight band values.
+    u_monoOn: i32,
+    u_monoBase: i32,
+    u_monoConsts: vec2<f32>,
+    u_monoMix: array<vec4<f32>, 2>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
@@ -66,6 +82,63 @@ fn toLab(c: vec3<f32>) -> vec3<f32> {
 fn fromLab(lab: vec3<f32>) -> vec3<f32> {
     let l = params.u_lmsFromLab * lab;
     return params.u_rgbFromLms * (l * l * l);
+}
+
+// lopsy_core::color_mixer::band_weights at hue `hue` (degrees): the band
+// below the hue, and the smoothstep of the way to the next one, which is
+// band (i0 + 1) % 8's weight.
+struct BandWeights {
+    i0: i32,
+    i1: i32,
+    w1: f32,
+}
+
+fn bandWeights(hue: f32) -> BandWeights {
+    var bh = params.u_bandHues;
+    var hues = array<f32, 8>(bh[0].x, bh[0].y, bh[0].z, bh[0].w, bh[1].x, bh[1].y, bh[1].z, bh[1].w);
+    let hw = hue - 360.0 * floor(hue / 360.0);
+    var i0 = 0;
+    var w1 = 0.0;
+    for (var i = 0; i < 8; i++) {
+        let lo = hues[i];
+        var hi = hues[0] + 360.0;
+        if (i < 7) {
+            hi = hues[i + 1];
+        }
+        var hh = hw;
+        if (i == 7 && hw < hues[0]) {
+            hh = hw + 360.0;
+        }
+        if (hh >= lo && hh < hi) {
+            let t = (hh - lo) / (hi - lo);
+            i0 = i;
+            w1 = t * t * (3.0 - 2.0 * t);
+            break;
+        }
+    }
+    var i1 = i0 + 1;
+    if (i1 == 8) {
+        i1 = 0;
+    }
+    return BandWeights(i0, i1, w1);
+}
+
+// lopsy_core::bw_mix::mono_pixel: the pixel's grey, its base scaled by the
+// mix at its hue, more for a vivid colour, not at all for a grey.
+fn monoStep(c: vec3<f32>) -> vec3<f32> {
+    let lab = toLab(c);
+    let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
+    let bw = bandWeights(degrees(atan2(lab.z, lab.y)));
+    var mm = params.u_monoMix;
+    var mix = array<f32, 8>(mm[0].x, mm[0].y, mm[0].z, mm[0].w, mm[1].x, mm[1].y, mm[1].z, mm[1].w);
+    let m = (1.0 - bw.w1) * mix[bw.i0] + bw.w1 * mix[bw.i1];
+    let k = params.u_monoConsts;
+    let stops = m / 100.0 * k.x * smoothstep1(0.0, k.y, chroma);
+    var base = lab.x * lab.x * lab.x;
+    if (params.u_monoBase == 1) {
+        base = dot(c, params.u_luma);
+    }
+    return vec3<f32>(base * exp2(stops));
 }
 
 fn colorStep(c: vec3<f32>, sat: f32, vib: f32) -> vec3<f32> {
@@ -212,13 +285,77 @@ fn curvesStep(c: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(srgbDecodeExt(r), srgbDecodeExt(g), srgbDecodeExt(b));
 }
 
+// Colour table `ch` (0 hue by hue … 3 saturation by lightness), entry i.
+fn colorCurveEntry(i: i32, ch: i32) -> f32 {
+    var t = curveTexel(params.u_curveSize + i);
+    return t[ch];
+}
+
+// A hue table at hue h (degrees): lopsy_core::look::hue_curve_at.
+fn hueCurveAt(h: f32, ch: i32) -> f32 {
+    let n = params.u_curveSize;
+    let x = h / 360.0;
+    let idx = (x - floor(x)) * f32(n);
+    let lo = min(i32(floor(idx)), n - 1);
+    let frac = idx - f32(lo);
+    var hi = lo + 1;
+    if (hi == n) {
+        hi = 0;
+    }
+    return colorCurveEntry(lo, ch) * (1.0 - frac) + colorCurveEntry(hi, ch) * frac;
+}
+
+// Saturation by lightness at L, its ends held: lopsy_core::look::held_curve_at.
+fn heldCurveAt(v: f32) -> f32 {
+    let n = params.u_curveSize - 1;
+    let maxIdx = f32(n);
+    let idx = clamp(v, 0.0, 1.0) * maxIdx;
+    let lo = min(i32(floor(idx)), n - 1);
+    let frac = idx - f32(lo);
+    return colorCurveEntry(lo, 3) * (1.0 - frac) + colorCurveEntry(lo + 1, 3) * frac;
+}
+
+// lopsy_core::look::color_curves_pixel.
+fn colorCurvesStep(c: vec3<f32>) -> vec3<f32> {
+    let on = params.u_colorCurveOn;
+    let k4 = params.u_colorCurveConsts;
+    let lab = toLab(c);
+    let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
+    let hue = degrees(atan2(lab.z, lab.y));
+    let w = smoothstep1(k4.z, k4.w, chroma);
+    var dh = 0.0;
+    var k = 1.0;
+    var stops = 0.0;
+    if (on.x > 0.5) {
+        dh = w * 2.0 * (hueCurveAt(hue, 0) - 0.5) * k4.x;
+    }
+    if (on.y > 0.5) {
+        k = 1.0 + w * 2.0 * (hueCurveAt(hue, 1) - 0.5);
+    }
+    if (on.z > 0.5) {
+        stops = w * 2.0 * (hueCurveAt(hue, 2) - 0.5) * k4.y;
+    }
+    if (on.w > 0.5) {
+        k = k * 2.0 * heldCurveAt(lab.x);
+    }
+    let newC = chroma * max(k, 0.0);
+    if (dh == 0.0 && stops == 0.0 && newC == chroma) {
+        return c;
+    }
+    let g = exp2(stops / 3.0);
+    let h = radians(hue + dh);
+    return fromLab(vec3<f32>(lab.x * g, newC * g * cos(h), newC * g * sin(h)));
+}
+
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let texel = vec2<i32>(position.xy);
     let src = textureLoad(u_tex, texel, 0);
     var rgb = src.rgb;
 
-    if (params.u_colorOn == 1) {
+    if (params.u_monoOn == 1) {
+        rgb = monoStep(rgb);
+    } else if (params.u_colorOn == 1) {
         var sat = params.u_saturation;
         var vib = params.u_vibrance;
         var areas = params.u_areas;
@@ -242,6 +379,9 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     }
     if (any(params.u_curveOn > vec4<f32>(0.5))) {
         rgb = curvesStep(rgb);
+    }
+    if (any(params.u_colorCurveOn > vec4<f32>(0.5))) {
+        rgb = colorCurvesStep(rgb);
     }
     return vec4<f32>(rgb, src.a);
 }

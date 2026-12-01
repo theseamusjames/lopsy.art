@@ -40,6 +40,21 @@ export interface DevelopProfile {
 
 const ROLES: ReadonlySet<string> = new Set<ProfileRole>(['camera', 'look', 'neutral', 'monochrome']);
 
+/** The recipe's id of the profile without colour, on every photo. */
+export const MONOCHROME_PROFILE_ID = 'monochrome';
+
+/**
+ * Whether profile `id` gives a photo no colour: Monochrome, an engine
+ * entry in its role, or one that takes the colour away (the camera entry
+ * of a file shot in monochrome). Then the Edit view offers the black and
+ * white mix in place of Color by hue.
+ */
+export function isMonochromeProfile(id: string, profiles: readonly DevelopProfile[]): boolean {
+  if (id === MONOCHROME_PROFILE_ID) return true;
+  const profile = profiles.find((p) => p.id === id);
+  return profile?.role === 'monochrome' || profile?.settings?.saturation === 0;
+}
+
 const CAMERA_LOOK: DevelopProfile = { id: 'standard', name: 'Camera look' };
 /** The engine's id for the camera's own look. */
 const ENGINE_CAMERA_ID = 'camera';

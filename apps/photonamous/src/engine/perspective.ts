@@ -499,6 +499,8 @@ export interface GuideInput {
   readonly framed: Size;
   /** The perspective in use now, as seen on the framed picture: one pair of lines keeps what it does not determine. */
   readonly current: Perspective;
+  /** With both pairs, solve the focal length from them (the default); false keeps the current one (Auto, perspective-auto.ts). */
+  readonly solveFocal?: boolean;
 }
 
 type Vec3 = readonly [number, number, number];
@@ -617,7 +619,7 @@ function round(v: number, scale: number): number {
  * length was solved).
  */
 export function solveGuides(input: GuideInput): GuideSolution | null {
-  const { verticals, horizontals, framed, current } = input;
+  const { verticals, horizontals, framed, current, solveFocal = true } = input;
   const isPairOrNone = (lines: readonly GuideLine[]) => lines.length === 0 || lines.length === 2;
   if (!isPairOrNone(verticals) || !isPairOrNone(horizontals)) return null;
   if (verticals.length === 0 && horizontals.length === 0) return null;
@@ -635,7 +637,7 @@ export function solveGuides(input: GuideInput): GuideSolution | null {
     const n = Math.hypot(...l);
     if (!(n > 1e-9) || !(Math.abs(l[2]) > 1e-12 * n)) return null;
     g = [l[0] / l[2], l[1] / l[2]];
-    const solved = solvedFocal(vv, vh);
+    const solved = solveFocal ? solvedFocal(vv, vh) : null;
     const mm = solved === null ? null : Math.round(solved);
     if (mm !== null && mm >= FOCAL_MIN && mm <= FOCAL_MAX) focal = mm;
   } else if (vv) {

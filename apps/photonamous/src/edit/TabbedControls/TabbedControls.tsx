@@ -22,6 +22,9 @@ export interface TabbedControlsProps {
   readonly onFieldChange?: ((changes: Record<string, Json>) => void) | undefined;
   /** And once it is let go, as one step. */
   readonly onFieldCommit?: ((changes: Record<string, Json>, label: string) => void) | undefined;
+  /** The tab shown, when the owner keeps it (Color by hue's on-photo tool follows it); otherwise kept here. */
+  readonly tabId?: string | undefined;
+  readonly onTabChange?: ((id: string) => void) | undefined;
 }
 
 /**
@@ -29,8 +32,13 @@ export interface TabbedControlsProps {
  * body of Color by hue and Color Grading in the Edit panel, and of a mask's
  * own colour grading. A tab with a colour field shows it above its sliders.
  */
-export function TabbedControls({ title, tabs, sharedControls = [], recipe, isDisabled, onChange, onCommit, onFieldChange, onFieldCommit }: TabbedControlsProps) {
-  const [tabId, setTabId] = useState(tabs[0]?.id ?? '');
+export function TabbedControls({ title, tabs, sharedControls = [], recipe, isDisabled, onChange, onCommit, onFieldChange, onFieldCommit, tabId: shownTab, onTabChange }: TabbedControlsProps) {
+  const [ownTab, setOwnTab] = useState(tabs[0]?.id ?? '');
+  const tabId = shownTab ?? ownTab;
+  const setTabId = (id: string) => {
+    setOwnTab(id);
+    onTabChange?.(id);
+  };
   const tab = tabs.find((t) => t.id === tabId) ?? tabs[0];
   const field = tab?.field;
   const { tabProps, panelProps } = useTabs(

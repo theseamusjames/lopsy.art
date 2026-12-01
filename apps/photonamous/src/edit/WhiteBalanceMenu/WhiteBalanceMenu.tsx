@@ -7,7 +7,7 @@ import styles from './WhiteBalanceMenu.module.css';
 
 export interface WhiteBalanceMenuProps {
   readonly recipe: Recipe;
-  /** Auto's values, when the photo has them (RAW files). */
+  /** Auto's values, when the photo has them: a RAW file's from its decode, another photo's once the engine has measured it. */
   readonly auto: WhiteBalanceValues | null;
   /** The camera's presets, when the engine gives them. */
   readonly presets: readonly WhiteBalancePreset[];

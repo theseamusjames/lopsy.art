@@ -65,7 +65,7 @@ const OWN_CONFIG_SPECS = [/site\.spec\.ts$/, /roundtrip\.spec\.ts$/, /offline\.s
  * test of one slider need not unfold its section first; the tests of the
  * folding itself start from empty storage.
  */
-export const EDIT_SECTIONS = ['framing', 'whiteBalance', 'tone', 'curves', 'color', 'colorByHue', 'colorGrading', 'localContrast', 'detail', 'finish'];
+export const EDIT_SECTIONS = ['framing', 'whiteBalance', 'tone', 'curves', 'color', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'detail', 'finish'];
 export function withEditSectionsOpen(...origins: string[]) {
   return {
     cookies: [],

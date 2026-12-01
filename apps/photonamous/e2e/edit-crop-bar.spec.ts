@@ -7,7 +7,9 @@ import { openGeneratedImage, openHarness, waitForReady } from './harness';
  * edge: a11y-edit.spec.ts). Dragging the grip puts it anywhere on the
  * photo, kept 8 px inside the stage; a click, Enter or Space sends it to
  * the other end (WCAG 2.5.7); the arrow keys move it (2.1.1); and the
- * next crop on this device opens with it where it was put.
+ * next crop on this device opens with it where it was put. Its Aspect
+ * menu has the fixed ratios and Custom, a ratio typed as a width and a
+ * height, remembered on this device as the bar's place is.
  */
 
 /** BAR_MARGIN in src/edit/crop-bar.ts, and the --space-3 the bar keeps from the stage in its own place. */
@@ -213,4 +215,123 @@ test('the options stay where they were put: after Done, in the next crop, in a s
   const third = await openCrop(page);
   await expectEdge(third.bar, 'right', third.stage.right - MARGIN);
   await expectEdge(third.bar, 'bottom', third.stage.bottom - MARGIN);
+});
+
+test.describe('Aspect', () => {
+  /** The crop's size as its Width and Height fields give it, in the photo's pixels (640 × 480 here). */
+  async function expectCropSize(bar: Locator, width: number, height: number): Promise<void> {
+    await expect(bar.getByLabel('Width', { exact: true })).toHaveValue(String(width));
+    await expect(bar.getByLabel('Height', { exact: true })).toHaveValue(String(height));
+  }
+
+  test('the print and panorama ratios crop to their shape, either way up, and a crop reopens on its own', async ({ page }) => {
+    await openPhoto(page);
+    const { bar } = await openCrop(page);
+    const aspect = bar.getByRole('combobox', { name: 'Aspect' });
+    await expect(aspect.locator('option')).toHaveText([
+      'Free',
+      'Original',
+      '1 : 1',
+      '4 : 5',
+      '8.5 : 11 (letter)',
+      '4 : 3',
+      '5 : 7',
+      '3 : 2',
+      '16 : 9',
+      '65 : 24 (panorama)',
+      'Custom',
+    ]);
+
+    await aspect.selectOption('65:24');
+    // 640 across, 640 × 24 / 65 down.
+    await expectCropSize(bar, 640, 236);
+    await aspect.selectOption('5:7');
+    await bar.getByRole('button', { name: 'Make portrait' }).click();
+    // Upright, the whole height: 480 × 5 / 7 across, centred (148.6 to 491.4, so 149 to 491).
+    await expectCropSize(bar, 342, 480);
+    await bar.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByTestId('crop-tool')).toHaveCount(0);
+    expect(await steps(page)).toEqual(['Crop']);
+
+    const again = await openCrop(page);
+    await expect(again.bar.getByRole('combobox', { name: 'Aspect' })).toHaveValue('5:7');
+    await expect(again.bar.getByRole('button', { name: 'Make landscape' })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('crop-tool')).toHaveCount(0);
+  });
+
+  test('Custom takes a typed ratio, says why it refuses one, turns, and is remembered on this device', async ({ page }) => {
+    await openPhoto(page);
+    const { bar } = await openCrop(page);
+    const aspect = bar.getByRole('combobox', { name: 'Aspect' });
+    await expect(bar.getByRole('group', { name: 'Custom ratio' })).toHaveCount(0);
+    await aspect.selectOption('custom');
+    const width = bar.getByRole('textbox', { name: 'Ratio width' });
+    const height = bar.getByRole('textbox', { name: 'Ratio height' });
+    // Nothing typed on this device yet: Custom starts from the crop's own shape, the whole 4 : 3 photo.
+    await expect(width).toHaveValue('4');
+    await expect(height).toHaveValue('3');
+    await expectCropSize(bar, 640, 480);
+    // From the menu, Tab goes on to the ratio's width.
+    await aspect.focus();
+    await page.keyboard.press(tabKey);
+    await expect(width).toBeFocused();
+
+    await width.fill('7');
+    await expectCropSize(bar, 640, 274);
+
+    // A side of 0 is refused, said under the options and on the box, and the crop stays as it was.
+    await height.fill('0');
+    const needsNumber = 'Each side of the ratio needs a number above 0.';
+    await expect(bar.getByText(needsNumber)).toBeVisible();
+    await expect(height).toHaveAttribute('aria-invalid', 'true');
+    await expect(height).toHaveAccessibleDescription(needsNumber);
+    await expect(width).not.toHaveAttribute('aria-invalid', 'true');
+    await expectCropSize(bar, 640, 274);
+    await height.fill('0.5');
+    await expect(bar.getByText('The long side can be at most 10 times the short one.')).toBeVisible();
+    await expect(width).toHaveAttribute('aria-invalid', 'true');
+    await height.fill('3');
+    await expect(bar.getByText(needsNumber)).toHaveCount(0);
+    await expect(height).not.toHaveAttribute('aria-invalid', 'true');
+
+    // A whole ratio in one box fills both; each is fitted to the crop as it was when the typing began.
+    await width.fill('16:9');
+    await expect(width).toHaveValue('16');
+    await expect(height).toHaveValue('9');
+    await expectCropSize(bar, 640, 360);
+    await width.fill('7 x 3');
+    await expectCropSize(bar, 640, 274);
+
+    // Turning swaps the sides.
+    await bar.getByRole('button', { name: 'Make portrait' }).click();
+    await expect(width).toHaveValue('3');
+    await expect(height).toHaveValue('7');
+    await expectCropSize(bar, 206, 480);
+    await bar.getByRole('button', { name: 'Make landscape' }).click();
+    await expect(width).toHaveValue('7');
+    await expectCropSize(bar, 640, 274);
+
+    await bar.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByTestId('crop-tool')).toHaveCount(0);
+    expect(await steps(page)).toEqual(['Crop']);
+
+    // A crop at a ratio typed here reopens on Custom with that ratio, not on Free.
+    const again = await openCrop(page);
+    await expect(again.bar.getByRole('combobox', { name: 'Aspect' })).toHaveValue('custom');
+    await expect(again.bar.getByRole('textbox', { name: 'Ratio width' })).toHaveValue('7');
+    await expect(again.bar.getByRole('textbox', { name: 'Ratio height' })).toHaveValue('3');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('crop-tool')).toHaveCount(0);
+
+    // After a reload, on a photo never cropped, Custom starts from the ratio typed last.
+    await openPhoto(page);
+    const fresh = await openCrop(page);
+    const freshAspect = fresh.bar.getByRole('combobox', { name: 'Aspect' });
+    await expect(freshAspect).toHaveValue('original');
+    await freshAspect.selectOption('custom');
+    await expect(fresh.bar.getByRole('textbox', { name: 'Ratio width' })).toHaveValue('7');
+    await expect(fresh.bar.getByRole('textbox', { name: 'Ratio height' })).toHaveValue('3');
+    await expectCropSize(fresh.bar, 640, 274);
+  });
 });

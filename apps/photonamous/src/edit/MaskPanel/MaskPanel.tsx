@@ -39,6 +39,7 @@ import {
 import { formatShape, isShapeComponent, parseShape, shapeControls, shapeValue, withShapeValue, type AreaShapeControl, type DocSize, type ShapeComponent, type ShapeUnit } from '../area-shape';
 import { areaEffectResetChanges, areaExtras, defaultAt, numberAt, rangeOf, type AreaExtraDef, type ControlDef } from '../edit-controls';
 import { CurvesControls } from '../CurvesControls/CurvesControls';
+import { ColorCurvesControls } from '../ColorCurvesControls/ColorCurvesControls';
 import { EditSection } from '../EditSection/EditSection';
 import { EditSlider, type SliderReadout } from '../EditSlider/EditSlider';
 import { TabbedControls } from '../TabbedControls/TabbedControls';
@@ -50,6 +51,7 @@ import {
   brightnessStepLabel,
   colorDefault,
   colorStepLabel,
+  rangeValue,
   swatchCss,
   withBrightnessValue,
   withColorValue,
@@ -90,7 +92,7 @@ export interface MaskPanelProps {
   readonly onShapeCommit?: (areaId: string, componentId: string, geometry: LinearGeometry | RadialGeometry, label: string) => void;
   /** The open mask's component whose tool is on the photo; null (or one it no longer has) is its last. */
   readonly selectedComponentId?: string | null;
-  /** The brush's Size, Feather, Flow and Erase: the tool's, not the edit's. */
+  /** The brush's Size, Feather, Flow, Erase and Follow edges: the tool's, not the edit's (each stroke keeps what it was painted with). */
   readonly brushSettings?: StrokeSettings;
   /** A brush setting changed; `isSliding` while Size or Feather is dragged. */
   readonly onBrushSettingsChange?: (settings: StrokeSettings, isSliding: boolean) => void;
@@ -278,8 +280,8 @@ function MenuButton({ label, ariaLabel, title, className, isDisabled, choices, b
  * Remove) and Add to mask; then the selected component's controls: for a
  * gradient or an ellipse the shape sliders under a closed Position (the
  * keyboard's way to do what dragging the handles does: WCAG 2.1.1, 2.5.7);
- * for a brush its tool (Size, Feather and Flow, kept on the device, not in
- * the edit), Erase and Clear strokes, since painting is for the pointer and
+ * for a brush its tool (Size, Feather, Flow, Erase and Follow edges, kept on
+ * the device, not in the edit; each stroke carries them) and Clear strokes, since painting is for the pointer and
  * the keyboard takes strokes away with Undo, Clear strokes or Remove; for a
  * brightness or colour range, Pick from photo (a click on the photo sets the
  * range) and the range's sliders, the keyboard's way to the same. Then
@@ -450,6 +452,16 @@ export function MaskPanel({
             onCommit={onCommitChanges}
           />
         )}
+        {extra.kind === 'colorCurves' && (
+          <ColorCurvesControls
+            curves={area.effects.colorCurves}
+            pathOf={(curve) => extra.paths.find((path) => path.endsWith(`.colorCurves.${curve}`)) ?? ''}
+            historyLabel={(curve) => `${label} color curves: ${curve}`}
+            isDisabled={isOff}
+            onDraft={onDraftChanges}
+            onCommit={onCommitChanges}
+          />
+        )}
       </div>
     );
   };
@@ -489,7 +501,7 @@ export function MaskPanel({
     />
   );
 
-  /** A brush's controls: the tool's Size, Feather, Flow and Erase, and Clear strokes, which takes its strokes away as one step. */
+  /** A brush's controls: the tool's Size, Feather, Flow, Erase and Follow edges, and Clear strokes, which takes its strokes away as one step. */
   const brushControls = (area: Area, label: string, component: Extract<MaskComponent, { readonly kind: 'brush' }>, isOff: boolean) => {
     const set = (change: Partial<StrokeSettings>, isSliding: boolean) => onBrushSettingsChange?.({ ...brushSettings, ...change }, isSliding);
     const brushSlider = (key: 'size' | 'feather' | 'flow', name: string, range: StrokeRange, readout: SliderReadout, isShownOnPhoto: boolean) => (
@@ -521,6 +533,16 @@ export function MaskPanel({
             onClick={() => set({ erase: !brushSettings.erase }, false)}
           >
             Erase
+          </button>
+          <button
+            type="button"
+            className={styles.button}
+            aria-pressed={brushSettings.edges}
+            title="Keep each stroke to what looks like the photo under the brush's centre"
+            disabled={isOff}
+            onClick={() => set({ edges: !brushSettings.edges }, false)}
+          >
+            Follow edges
           </button>
           <button
             type="button"
@@ -577,10 +599,10 @@ export function MaskPanel({
         </div>
         {component.kind === 'brightness'
           ? BRIGHTNESS_CONTROLS.map((c) =>
-              rangeSlider(c.key, c.label, component.range[c.key], brightnessDefault(c.key), (v) => withBrightnessValue(component.range, c.key, v), (v) => brightnessStepLabel(label, c.key, v)),
+              rangeSlider(c.key, c.label, rangeValue(component.range, c.key), brightnessDefault(c.key), (v) => withBrightnessValue(component.range, c.key, v), (v) => brightnessStepLabel(label, c.key, v)),
             )
           : COLOR_CONTROLS.map((c) =>
-              rangeSlider(c.key, c.label, component.range[c.key], colorDefault(c.key), (v) => withColorValue(component.range, c.key, v), (v) => colorStepLabel(label, c.key, v)),
+              rangeSlider(c.key, c.label, rangeValue(component.range, c.key), colorDefault(c.key), (v) => withColorValue(component.range, c.key, v), (v) => colorStepLabel(label, c.key, v)),
             )}
       </div>
     );
