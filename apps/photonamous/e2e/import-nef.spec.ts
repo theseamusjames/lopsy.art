@@ -143,7 +143,7 @@ test.describe('Nikon NEF', () => {
     test.skip(nrw === null, `needs ${NRW} in LOPSY_NEF_SAMPLES`);
     await emptyLibrary(page);
     await choose(page, nrw ?? '');
-    await expect(page.getByText('None of these files are photos this app can read (RAF, DNG, ARW, CR2, NEF, JPEG, PNG or WebP).')).toBeVisible();
+    await expect(page.getByText('None of these files are photos this app can read (RAF, DNG, ARW, CR2, NEF, JPEG, PNG, WebP, AVIF, HEIC/HEIF or JPEG XL).')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Import 0 photos' })).toBeDisabled();
   });
 
