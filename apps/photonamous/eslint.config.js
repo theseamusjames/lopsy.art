@@ -23,6 +23,7 @@ const TWO_TYPED = [
   'readRenderedF32',
   'readSceneNeutral',
   'readSceneStatistics',
+  'readAutoMonochromeMix',
   'rendererName',
   'resumeTask',
   'sampleColor',

@@ -30,6 +30,7 @@ import { ControlGroup } from '../ControlGroup/ControlGroup';
 import { CurvesGroup } from '../CurvesGroup/CurvesGroup';
 import { TabbedGroup } from '../TabbedGroup/TabbedGroup';
 import {
+  BW_MIX_GROUP,
   COLOR_BY_HUE_TABS,
   COLOR_GRADING_SHARED,
   COLOR_GRADING_TABS,
@@ -37,6 +38,7 @@ import {
   GROUPS,
   applyChanges,
   beforeRecipe,
+  bwMixChanges,
   changeLabel,
   changedValues,
   flipRecipe,
@@ -54,7 +56,7 @@ import {
 import { EDIT_SHORTCUTS, isFieldKey, isToolShortcut, neighbourId, shortcutFor, splitSidesText, stageKeyAction, type ToolShortcut } from '../edit-keys';
 import { Modal } from '../../components/Modal/Modal';
 import type { PhotoInfo } from '../../engine/develop-engine';
-import type { DevelopProfile } from '../../engine/profiles';
+import { isMonochromeProfile, type DevelopProfile } from '../../engine/profiles';
 import { Histogram } from '../Histogram/Histogram';
 import { currentStatus, onStatusChange, showsHdr } from '../../engine/engine-status';
 import { ClippingButtons } from '../ClippingButtons/ClippingButtons';
@@ -523,6 +525,32 @@ export function EditView({
     } catch (err) {
       console.error('Photonamous: Auto tone failed', err);
       reportProblem('Auto could not set the tone.');
+    } finally {
+      engine.setRecipe(engineRecipe);
+    }
+  }, [engine, savedRecipe, engineRecipe, commit, reportProblem]);
+
+  // A photo without colour has the black & white mix where Color by hue would be.
+  const isMonochrome = isMonochromeProfile(shownRecipe.profile.id, photoInfo?.profiles ?? []);
+  // The section that goes away takes its eye with it, so nothing is hidden that has no eye on screen.
+  useEffect(() => {
+    const gone = isMonochrome ? 'colorByHue' : BW_MIX_GROUP.id;
+    setHidden((prev) => {
+      if (!prev.has(gone)) return prev;
+      const next = new Set(prev);
+      next.delete(gone);
+      return next;
+    });
+  }, [isMonochrome]);
+  const handleAutoMonochromeMix = useCallback(async () => {
+    if (!engine) return;
+    try {
+      const mix = await engine.autoMonochromeMix(savedRecipe);
+      if (mix) commit(bwMixChanges(savedRecipe, mix), 'Auto black & white mix');
+      else reportProblem('Auto needs a GPU that renders in floating point; set the mix with the sliders.');
+    } catch (err) {
+      console.error('Photonamous: Auto black & white mix failed', err);
+      reportProblem('Auto could not set the black & white mix.');
     } finally {
       engine.setRecipe(engineRecipe);
     }
@@ -1571,21 +1599,37 @@ export function EditView({
         )}
         {group.id === 'color' && (
           <>
-            <TabbedGroup
-              title="Color by hue"
-              isOpen={sections.isOpen('colorByHue')}
-              onToggle={() => sections.toggle('colorByHue')}
-              hide={hideOf('colorByHue')}
-              tabs={COLOR_BY_HUE_TABS}
-              recipe={shownRecipe}
-              isDisabled={!canEdit || isBefore || hidden.has('colorByHue')}
-              onChange={handleSliderChange}
-              onCommit={handleSliderCommit}
-              onReset={commit}
-              tool={targetedButton('colorByHue', 'Color by hue')}
-              tabId={hueField}
-              onTabChange={(id) => setHueField(id as HueField)}
-            />
+            {isMonochrome ? (
+              <ControlGroup
+                group={BW_MIX_GROUP}
+                isOpen={sections.isOpen(BW_MIX_GROUP.id)}
+                onToggle={() => sections.toggle(BW_MIX_GROUP.id)}
+                hide={hideOf(BW_MIX_GROUP.id)}
+                recipe={shownRecipe}
+                isDisabled={!canEdit || isBefore || hidden.has(BW_MIX_GROUP.id)}
+                onChange={handleSliderChange}
+                onCommit={handleSliderCommit}
+                onReset={handleGroupReset}
+                onAuto={() => void handleAutoMonochromeMix()}
+                autoTitle={canEdit ? 'Set the mix from the photo’s colours' : 'Auto is ready once the photo has loaded'}
+              />
+            ) : (
+              <TabbedGroup
+                title="Color by hue"
+                isOpen={sections.isOpen('colorByHue')}
+                onToggle={() => sections.toggle('colorByHue')}
+                hide={hideOf('colorByHue')}
+                tabs={COLOR_BY_HUE_TABS}
+                recipe={shownRecipe}
+                isDisabled={!canEdit || isBefore || hidden.has('colorByHue')}
+                onChange={handleSliderChange}
+                onCommit={handleSliderCommit}
+                onReset={commit}
+                tool={targetedButton('colorByHue', 'Color by hue')}
+                tabId={hueField}
+                onTabChange={(id) => setHueField(id as HueField)}
+              />
+            )}
             <TabbedGroup
               title="Color Grading"
               isOpen={sections.isOpen('colorGrading')}
