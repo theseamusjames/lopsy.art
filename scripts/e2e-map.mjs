@@ -1,0 +1,383 @@
+/**
+ * Which Playwright specs a change can affect: the map `scripts/e2e-select.mjs`
+ * reads for the PR job "E2E (targeted)" (.github/workflows/pr.yml).
+ *
+ * Paths are from the repository root. Spec patterns are relative to the
+ * app's `e2e/` folder. In both:
+ *
+ * - `*` is any run of characters but `/`, `**` any run including `/`,
+ *   `{a,b}` either one;
+ * - `:name` in a path captures one folder or file name, and the same
+ *   `:name` in a spec pattern is replaced by it in kebab case
+ *   (`src/components/:c/**` with ExportDialog gives `export-dialog`);
+ * - `@smoke` and `@rendering` stand for the app's sets below.
+ *
+ * A path goes through `ignore`, then every rule that matches it (all of
+ * them add specs). A path that `docs` matches runs nothing, unless a rule
+ * with `docsToo` matches it. A rule's `fallback` is used when its specs
+ * match none. A rule with `whenUnmatched` applies only to a path no other
+ * rule placed. A path nothing places runs both apps' smoke sets.
+ * Changed specs, and specs that import a changed e2e helper, are found
+ * without the map. A spec in `expensive` is chosen only by its own name.
+ *
+ * To extend it: add a rule near the ones for the same folder. The unit test
+ * (`scripts/e2e-select.test.mjs`) fails when a spec named here without a
+ * wildcard does not exist.
+ */
+
+/** At most this many specs per app; the selector says which it left out. */
+export const caps = { lopsy: 30, photonamous: 30 };
+
+export const apps = {
+  lopsy: {
+    dir: 'apps/lopsy-web',
+    // Run under configs of their own (playwright.config.ts names them).
+    ownConfig: ['build-preview.spec.ts', 'photos-handoff.spec.ts', 'photos-grade.spec.ts'],
+    sets: {
+      smoke: [
+        'canvas-visible.spec.ts',
+        'tools.spec.ts',
+        'layer-panel.spec.ts',
+        'history.spec.ts',
+        'export-formats.spec.ts',
+        'rendering.spec.ts',
+      ],
+      rendering: [
+        'rendering.spec.ts',
+        'canvas-visible.spec.ts',
+        'composition-shapes.spec.ts',
+        'composition-koi-fish.spec.ts',
+        'brush-system.spec.ts',
+        'pass-through-blend.spec.ts',
+        'effect-cache-invalidation.spec.ts',
+        'export-formats.spec.ts',
+        'export-color-profile.spec.ts',
+        'undo-redo-bit-exact-1741.spec.ts',
+        'viewport-present-only.spec.ts',
+        'text-tool.spec.ts',
+        'bloom-filter.spec.ts',
+        'curves.spec.ts',
+      ],
+    },
+  },
+  photonamous: {
+    dir: 'apps/photonamous',
+    // site and offline: playwright.site.config.ts; roundtrip: e2e/roundtrip.config.ts.
+    ownConfig: ['site.spec.ts', 'offline.spec.ts', 'roundtrip.spec.ts'],
+    sets: {
+      smoke: [
+        'renderer.spec.ts',
+        'library-browser.spec.ts',
+        'import-sheet.spec.ts',
+        'edit-view.spec.ts',
+        'export-output.spec.ts',
+      ],
+      rendering: [
+        'renderer.spec.ts',
+        'edit-view.spec.ts',
+        'linear-tone.spec.ts',
+        'edit-color-curves.spec.ts',
+        'edit-detail.spec.ts',
+        'edit-finish.spec.ts',
+        'edit-bw-mix.spec.ts',
+        'white-balance.spec.ts',
+        'edit-perspective.spec.ts',
+        'edit-lens.spec.ts',
+        'edit-full-size.spec.ts',
+        'export-output.spec.ts',
+        'export-color.spec.ts',
+        'display-p3.spec.ts',
+        'grade-alpha.spec.ts',
+      ],
+    },
+  },
+};
+
+/**
+ * Specs too slow to pick up through a wildcard, a set or a shared helper:
+ * they run only when they change or a rule names them. raw-parity renders
+ * every sample RAW three ways (about 40 minutes on WebGL with the samples;
+ * it skips itself without them, as in CI).
+ */
+export const expensive = { photonamous: ['raw-parity.spec.ts'] };
+
+/** Paths that cannot change what an e2e spec sees. */
+export const ignore = [
+  '**/*.test.{ts,tsx,mjs}',
+  '**/*.stories.tsx',
+  '**/.storybook/**',
+  '**/vitest.config.ts',
+  '**/eslint.config.js',
+  '**/test-setup.ts',
+  '.githooks/**',
+  '.github/workflows/deploy.yml',
+  'engine/tests/**',
+  'engine/hosts/cli/**',
+  'engine/test-output/**',
+  'apps/lopsy-web/compositions/**',
+  'apps/lopsy-web/scripts/check-*.mjs',
+  'apps/lopsy-web/scripts/*.py',
+  'apps/lopsy-web/scripts/{parity-compare,measure-load-time}.mjs',
+  'apps/photonamous/e2e/*.{record,config}.ts',
+  'apps/photonamous/e2e/demo-reel*',
+];
+
+/** Documentation: runs nothing, unless a rule above placed the path. */
+export const docs = ['**/*.md', 'docs/**', 'LICENSE*', '.github/ISSUE_TEMPLATE/**'];
+
+export const rules = [
+  // ---- The engine: Rust and shaders, both apps' rendering ----
+  {
+    name: 'Photonamous develop chain',
+    paths: ['engine/src/develop/**', 'engine/src/commands/{develop,spots}.rs'],
+    photonamous: ['@rendering'],
+  },
+  {
+    name: 'RAW decode and develop stages',
+    paths: [
+      'engine/core/src/{raw,raf,arw,cr2,cr3,dng,nef}/**',
+      'engine/hosts/wasm/src/api/{raw,raf,arw,dng,develop}.rs',
+      'engine/src/develop/**',
+      'engine/src/commands/develop.rs',
+      'apps/photonamous/src/engine/raw/**',
+      'apps/photonamous/src/engine/{raw-develop,develop-stages}.ts',
+    ],
+    photonamous: ['raw-parity.spec.ts', 'edit-raw-defaults.spec.ts'],
+  },
+  {
+    name: 'engine',
+    paths: ['engine/**'],
+    exclude: ['engine/src/develop/**', 'engine/src/commands/{develop,spots}.rs'],
+    lopsy: ['@rendering'],
+    photonamous: ['@rendering'],
+  },
+  {
+    name: 'engine filter commands',
+    paths: ['engine/src/commands/filter/**'],
+    lopsy: ['*-filter.spec.ts', 'filter-*.spec.ts'],
+  },
+  {
+    name: 'renderer selection (shared by both apps)',
+    paths: ['apps/lopsy-web/scripts/vite-plugin-renderer.ts', 'apps/lopsy-web/src/engine-wasm/{renderer-*,readback-order}.ts'],
+    lopsy: ['renderer-choice.spec.ts', '@smoke'],
+    photonamous: ['renderer.spec.ts', '@smoke'],
+  },
+
+  // ---- Shared packages ----
+  {
+    name: '@lopsy/ui',
+    paths: ['packages/ui/**'],
+    lopsy: ['@smoke', 'grid-slider.spec.ts', 'dock-panels.spec.ts', 'surface-menu-file.spec.ts'],
+    photonamous: ['@smoke', 'accessibility.spec.ts', 'a11y-shared.spec.ts', 'sliders-150.spec.ts'],
+  },
+  {
+    name: '@lopsy/handoff',
+    paths: ['packages/handoff/**', 'apps/lopsy-web/src/io/photos-handoff/**', 'apps/lopsy-web/src/components/PhotosHandoffBar/**'],
+    lopsy: ['photos-handoff-disabled.spec.ts'],
+    photonamous: ['grade-alpha.spec.ts', 'lopsy-oversize.spec.ts', 'edit-in-app.spec.ts'],
+  },
+  {
+    name: '@lopsy/tracking',
+    paths: ['packages/tracking/**'],
+    lopsy: ['file-error-tracking.spec.ts'],
+    photonamous: ['file-error-tracking.spec.ts'],
+  },
+  {
+    name: 'photos-core storage',
+    paths: ['packages/photos-core/src/{storage,auth}/**'],
+    photonamous: ['library-browser.spec.ts', 'library-sync.drive.spec.ts', 'add-from-drive.drive.spec.ts', 'token-renewal.drive.spec.ts', 'library-lock.spec.ts'],
+  },
+  {
+    name: 'photos-core library',
+    paths: ['packages/photos-core/src/library/**', 'packages/photos-core/src/*.ts'],
+    photonamous: ['library-*.spec.ts', 'edit-library.spec.ts', 'delete-undo.spec.ts', 'set-aside-undo.spec.ts'],
+  },
+  {
+    name: 'photos-core import',
+    paths: ['packages/photos-core/src/import/**'],
+    photonamous: ['import-*.spec.ts', 'raw-jpeg-pair.spec.ts'],
+  },
+  {
+    name: 'photos-core export',
+    paths: ['packages/photos-core/src/export/**'],
+    photonamous: ['export-*.spec.ts'],
+  },
+  {
+    name: 'photos-core caches, search and XMP',
+    paths: ['packages/photos-core/src/{cache,search,xmp}/**'],
+    photonamous: ['library-previews.spec.ts', 'library-finding.spec.ts', 'library-sync.drive.spec.ts', 'filmstrip-lazy.drive.spec.ts'],
+  },
+  {
+    name: 'photos-core (anything else)',
+    paths: ['packages/photos-core/**'],
+    whenUnmatched: true,
+    photonamous: ['@smoke'],
+  },
+
+  // ---- Lopsy ----
+  {
+    name: 'Lopsy tool',
+    paths: ['apps/lopsy-web/src/tools/:tool/**'],
+    lopsy: ['*:tool*.spec.ts'],
+    fallback: { lopsy: ['tools.spec.ts'] },
+  },
+  { name: 'Lopsy magic wand', paths: ['apps/lopsy-web/src/tools/wand/**'], lopsy: ['magic-wand-*.spec.ts'] },
+  { name: 'Lopsy quick select', paths: ['apps/lopsy-web/src/tools/quick-select/**'], lopsy: ['quick-selection.spec.ts'] },
+  { name: 'Lopsy smooth line', paths: ['apps/lopsy-web/src/tools/smooth-line/**'], lopsy: ['hold-smooth-*.spec.ts'] },
+  { name: 'Lopsy pen', paths: ['apps/lopsy-web/src/tools/path/**'], lopsy: ['pen-*.spec.ts'] },
+  {
+    name: 'Lopsy tool registry',
+    paths: ['apps/lopsy-web/src/tools/*.ts', 'apps/lopsy-web/src/toolbox/**'],
+    lopsy: ['tools.spec.ts', 'toolbox-shortcut-labels.spec.ts', 'toolbar-button-focus.spec.ts', 'surface-keys-tools.spec.ts'],
+  },
+  {
+    name: 'Lopsy filter',
+    paths: ['apps/lopsy-web/src/filters/:filter.ts'],
+    lopsy: ['*:filter*.spec.ts'],
+    fallback: { lopsy: ['filter-selection.spec.ts', 'surface-menu-filter.spec.ts'] },
+  },
+  {
+    name: 'Lopsy panel',
+    paths: ['apps/lopsy-web/src/panels/:panel/**'],
+    lopsy: ['*:panel*.spec.ts'],
+    fallback: { lopsy: ['@smoke'] },
+  },
+  { name: 'Lopsy layers panel', paths: ['apps/lopsy-web/src/panels/LayerPanel/**'], lopsy: ['surface-panel-layers.spec.ts', 'layer-dnd-*.spec.ts', 'multi-select-layers.spec.ts'] },
+  { name: 'Lopsy effects panel', paths: ['apps/lopsy-web/src/panels/LayerEffectsPanel/**'], lopsy: ['effects-*.spec.ts', 'stroke-effect-*.spec.ts'] },
+  { name: 'Lopsy adjustments panel', paths: ['apps/lopsy-web/src/panels/AdjustmentsPanel/**'], lopsy: ['dynamic-adjustments.spec.ts', 'group-adj*.spec.ts'] },
+  {
+    name: 'Lopsy component',
+    paths: ['apps/lopsy-web/src/components/:component/**'],
+    lopsy: ['*:component*.spec.ts'],
+    fallback: { lopsy: ['@smoke'] },
+  },
+  {
+    name: 'Lopsy command API',
+    paths: ['apps/lopsy-web/src/commands/**'],
+    lopsy: ['skill-recipes.spec.ts', 'lopsy-api-editor.spec.ts'],
+  },
+  {
+    name: 'Lopsy command',
+    paths: ['apps/lopsy-web/src/commands/:command/**'],
+    lopsy: ['api/:command*.spec.ts'],
+  },
+  { name: 'Lopsy menus', paths: ['apps/lopsy-web/src/app/MenuBar/**'], lopsy: ['surface-menu-*.spec.ts'] },
+  {
+    name: 'Lopsy keys',
+    paths: ['apps/lopsy-web/src/app/shortcuts/**', 'apps/lopsy-web/src/app/useKeyboardShortcuts.ts', 'apps/lopsy-web/src/app/delete-key.ts'],
+    lopsy: ['surface-keys-*.spec.ts', 'shortcut-customization.spec.ts', 'held-key-repeat-1823.spec.ts'],
+  },
+  {
+    name: 'Lopsy store',
+    paths: ['apps/lopsy-web/src/app/store/**', 'apps/lopsy-web/src/history/**'],
+    lopsy: ['@smoke', 'undo-*.spec.ts', 'history-panel-fill.spec.ts', 'duplicate-layer.spec.ts', 'merge-down.spec.ts', 'layer-groups.spec.ts'],
+  },
+  {
+    name: 'Lopsy canvas interaction',
+    paths: ['apps/lopsy-web/src/app/interactions/**', 'apps/lopsy-web/src/app/useCanvas*.ts', 'apps/lopsy-web/src/app/CanvasRenderer.tsx'],
+    lopsy: ['@smoke', 'move-layer.spec.ts', 'transform.spec.ts', 'zoom-scroll.spec.ts', 'brush-system.spec.ts'],
+  },
+  {
+    name: 'Lopsy engine bridge',
+    paths: ['apps/lopsy-web/src/engine-wasm/**', 'apps/lopsy-web/src/engine/**', 'apps/lopsy-web/src/app/rendering/**'],
+    lopsy: ['@rendering'],
+  },
+  { name: 'Lopsy layers', paths: ['apps/lopsy-web/src/layers/:file.ts'], lopsy: ['*:file*.spec.ts'], fallback: { lopsy: ['layer-panel.spec.ts', 'layer-groups.spec.ts'] } },
+  { name: 'Lopsy selection', paths: ['apps/lopsy-web/src/selection/**', 'apps/lopsy-web/src/app/selection-actions.ts'], lopsy: ['selection-*.spec.ts', 'select-*.spec.ts'] },
+  { name: 'Lopsy files', paths: ['apps/lopsy-web/src/io/:file.ts'], lopsy: ['*:file*.spec.ts'], fallback: { lopsy: ['project-save-load.spec.ts', 'export-formats.spec.ts'] } },
+  { name: 'Lopsy RAW import', paths: ['apps/lopsy-web/src/io/{raf,dng}*.ts'], lopsy: ['raf-*.spec.ts', 'dng-import.spec.ts'] },
+  { name: 'Lopsy projects', paths: ['apps/lopsy-web/src/io/project-*.ts'], lopsy: ['project-*.spec.ts'] },
+  { name: 'Lopsy PSD', paths: ['apps/lopsy-web/src/io/psd.ts'], lopsy: ['psd-*.spec.ts'] },
+  { name: 'Lopsy export', paths: ['apps/lopsy-web/src/io/export-image.ts', 'apps/lopsy-web/src/components/ExportDialog/**'], lopsy: ['export-*.spec.ts'] },
+  {
+    name: 'Lopsy blog',
+    docsToo: true,
+    paths: ['apps/lopsy-web/blog/**', 'apps/lopsy-web/src/site/blog/**'],
+    lopsy: ['blog.spec.ts'],
+  },
+  {
+    name: 'Lopsy tutorials',
+    docsToo: true,
+    paths: ['apps/lopsy-web/tutorials/**', 'apps/lopsy-web/src/site/tutorials/**', 'apps/lopsy-web/scripts/tutorial-projects.ts'],
+    lopsy: ['tutorial*.spec.ts'],
+  },
+  {
+    name: 'Lopsy site pages',
+    paths: ['apps/lopsy-web/src/site/*.ts', 'apps/lopsy-web/scripts/vite-plugin-site.ts'],
+    lopsy: ['blog.spec.ts', 'tutorial*.spec.ts', 'site-dev-reload-1619.spec.ts'],
+  },
+  {
+    name: 'Lopsy agent docs',
+    docsToo: true,
+    paths: ['apps/lopsy-web/SKILL.md', 'apps/lopsy-web/public/llms.txt', 'apps/lopsy-web/scripts/vite-plugin-agent-docs.ts'],
+    lopsy: ['skill-recipes.spec.ts', 'agent-docs.spec.ts'],
+  },
+  {
+    name: 'Lopsy fonts',
+    paths: ['apps/lopsy-web/public/fonts/**', 'apps/lopsy-web/src/app/{load-document-fonts,local-fonts-store}.ts', 'apps/lopsy-web/scripts/generate-font-*.ts'],
+    lopsy: ['woff2-font-rendering.spec.ts', 'web-font-engine-loading.spec.ts', 'text-google-font.spec.ts', 'project-open-loads-fonts.spec.ts'],
+  },
+  {
+    name: 'Lopsy (anything else)',
+    paths: ['apps/lopsy-web/**'],
+    whenUnmatched: true,
+    lopsy: ['@smoke'],
+  },
+
+  // ---- Photonamous ----
+  {
+    name: 'Photonamous Edit view',
+    paths: ['apps/photonamous/src/edit/**', 'apps/photonamous/edit-harness.html'],
+    photonamous: ['edit-view.spec.ts', 'edit-panels.spec.ts'],
+  },
+  { name: 'Photonamous edit file', paths: ['apps/photonamous/src/edit/:file.ts'], photonamous: ['*:file*.spec.ts'] },
+  { name: 'Photonamous edit component', paths: ['apps/photonamous/src/edit/:component/**'], photonamous: ['*:component*.spec.ts'] },
+  { name: 'Photonamous crop', paths: ['apps/photonamous/src/edit/{Crop*,crop-*,LevelTool,StraightenGrid,straighten-grid*}{,/**}'], photonamous: ['edit-crop-*.spec.ts', 'edit-framing.spec.ts'] },
+  {
+    name: 'Photonamous masks',
+    paths: ['apps/photonamous/src/edit/{MaskPanel,RangePicker,AreaHandles,strokes}/**', 'apps/photonamous/src/edit/{mask-overlay,range-edit,area-*}.ts', 'apps/photonamous/src/engine/areas.ts'],
+    photonamous: ['edit-*mask*.spec.ts', 'edit-areas.spec.ts'],
+  },
+  { name: 'Photonamous white balance', paths: ['apps/photonamous/src/edit/WhiteBalance*/**', 'apps/photonamous/src/engine/{scene-,}white-balance.ts'], photonamous: ['white-balance*.spec.ts'] },
+  { name: 'Photonamous spots', paths: ['apps/photonamous/src/edit/Spot*/**', 'apps/photonamous/src/edit/spot-edit.ts'], photonamous: ['edit-spots.spec.ts'] },
+  { name: 'Photonamous history', paths: ['apps/photonamous/src/edit/{HistoryPanel/**,history-nav.ts}'], photonamous: ['edit-history-branch.spec.ts', 'set-aside-undo.spec.ts'] },
+  { name: 'Photonamous filmstrip', paths: ['apps/photonamous/src/edit/Filmstrip/**', 'apps/photonamous/src/library/filmstrip.ts'], photonamous: ['edit-switch-photo.spec.ts', 'filmstrip-lazy.drive.spec.ts'] },
+  {
+    name: 'Photonamous engine glue',
+    paths: ['apps/photonamous/src/engine/**'],
+    photonamous: ['@rendering'],
+  },
+  { name: 'Photonamous engine file', paths: ['apps/photonamous/src/engine/:file.ts'], photonamous: ['*:file*.spec.ts'] },
+  { name: 'Photonamous export engine', paths: ['apps/photonamous/src/engine/{export-*,encode/**,watermark-canvas.ts,tile-plan.ts}'], photonamous: ['export-*.spec.ts'] },
+  { name: 'Photonamous RAW', paths: ['apps/photonamous/src/engine/raw/**', 'apps/photonamous/src/engine/raw-develop.ts'], photonamous: ['import-*.spec.ts', 'edit-raw-defaults.spec.ts', 'edit-dng.spec.ts', 'raw-jpeg-pair.spec.ts'] },
+  { name: 'Photonamous slow pictures', paths: ['apps/photonamous/src/engine/{gpu-work,full-size,upgrade-slot}.ts'], photonamous: ['edit-slow-picture.spec.ts', 'edit-render-budget.spec.ts', 'edit-full-size.spec.ts', 'edit-full-resolution.spec.ts'] },
+  {
+    name: 'Photonamous library',
+    paths: ['apps/photonamous/src/library/**'],
+    photonamous: ['library-browser.spec.ts'],
+  },
+  { name: 'Photonamous library file', paths: ['apps/photonamous/src/library/:file.ts'], photonamous: ['*:file*.spec.ts'] },
+  { name: 'Photonamous export form', paths: ['apps/photonamous/src/library/export-*.ts', 'apps/photonamous/src/components/Export*/**'], photonamous: ['export-*.spec.ts'] },
+  {
+    name: 'Photonamous component',
+    paths: ['apps/photonamous/src/components/:component/**'],
+    photonamous: ['*:component*.spec.ts'],
+    fallback: { photonamous: ['@smoke'] },
+  },
+  { name: 'Photonamous status bar', paths: ['apps/photonamous/src/components/AppStatusBar/**'], photonamous: ['status-bar.spec.ts'] },
+  { name: 'Photonamous grid', paths: ['apps/photonamous/src/components/{PhotoGrid,PhotoTile,GridToolbar,GridEdits}/**'], photonamous: ['library-browser.spec.ts', 'library-previews.spec.ts'] },
+  { name: 'Photonamous start screen', paths: ['apps/photonamous/src/components/{StartScreen,GetStarted,DemoReel,Wordmark}/**'], photonamous: ['start-screen-phone.spec.ts', 'renderer.spec.ts', 'accessibility.spec.ts'] },
+  { name: 'Photonamous settings', paths: ['apps/photonamous/src/components/{SettingsDialog,GeneralSettings,DataSettings,CharacterKeysToggle}/**', 'apps/photonamous/src/shortcuts/**'], photonamous: ['character-keys.spec.ts', 'accessibility.spec.ts'] },
+  { name: 'Photonamous import', paths: ['apps/photonamous/src/import/**', 'apps/photonamous/src/components/{Import*,DropZone,InterruptedImport}/**'], photonamous: ['import-*.spec.ts', 'add-from-drive.drive.spec.ts'] },
+  { name: 'Photonamous handoff', paths: ['apps/photonamous/src/handoff/**', 'apps/photonamous/src/app/lopsy-handoff.ts'], photonamous: ['grade-alpha.spec.ts', 'lopsy-oversize.spec.ts', 'edit-in-app.spec.ts'] },
+  { name: 'Photonamous Google Drive', paths: ['apps/photonamous/src/app/{real,fake}/**', 'apps/photonamous/src/app/{reconnect,guard-session}.ts'], photonamous: ['*.drive.spec.ts'] },
+  { name: 'Photonamous file errors', paths: ['apps/photonamous/src/app/{file-error-events,track}.ts'], photonamous: ['file-error-tracking.spec.ts'] },
+  { name: 'Photonamous mobile', paths: ['apps/photonamous/src/app/mobile.ts', 'apps/photonamous/src/edit/EditMobileMenu/**'], photonamous: ['mobile-layout.spec.ts', 'start-screen-phone.spec.ts', 'zoom-gestures.spec.ts'] },
+  { name: 'Photonamous styles', paths: ['apps/photonamous/src/styles/**', 'apps/photonamous/src/App.module.css'], photonamous: ['@smoke', 'accessibility.spec.ts'] },
+  {
+    name: 'Photonamous (anything else)',
+    paths: ['apps/photonamous/**'],
+    whenUnmatched: true,
+    photonamous: ['@smoke'],
+  },
+];

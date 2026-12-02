@@ -31,6 +31,7 @@
     "test:ui": "npm run test -w @lopsy/ui",
     "test:tracking": "npm run test -w @lopsy/tracking",
     "test:photos": "npm run test:ui && npm run test -w @lopsy/photos-core && npm run test -w photonamous",
+    "test:scripts": "vitest run --root scripts",
     "test:watch": "npm run test:watch -w lopsy-web --",
     "test:e2e": "npm run test:e2e -w lopsy-web --",
     "test:e2e:photos": "npm run test:e2e -w photonamous --",
