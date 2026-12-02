@@ -603,6 +603,45 @@ with the file's lens data on 18 and 11, with the page at 104 to 110
 animation frames a second throughout. An Exposure drag makes no texture
 at all, with or without a perspective set.
 
+### A phone-sized window in WebKit
+
+A phone's browser ends a page that uses too much memory, and no desktop
+browser does, so what a phone can take is measured here as memory: the
+`footprint` of the browser's processes (macOS, `footprint -p <pid>`)
+while Playwright's WebKit (`PHOTONAMOUS_BROWSER=webkit`, the WebGL build)
+edits a real 40 MP camera file in a 390 × 844 window at three device
+pixels a point. One Mac, a few runs of each:
+
+- The working image is 2576 × 1717, and the engine holds seven textures
+  of that size at rest (236 MB of RGBA16F). The full size is twenty
+  textures, 2.5 GB, which is why a phone-sized window never loads it by
+  itself.
+- Opening the file takes the page's process to about 1.07 GB for a
+  moment (each decode worker holds its own copy of the file), and it
+  settles at 0.25 to 0.55 GB.
+- The previews made 1.2 s after an edit rests loaded the full size
+  whenever Straighten or Perspective had left less than 2048 px of the
+  working image: Straighten let go, and the GPU process went from 0.6 GB
+  to 2.9 GB, and to 4.8 GB in the next drag. A phone-sized window now
+  makes its previews from the image held (`use-previews.ts`), and the
+  same let-go leaves 305 MB of textures and 0.6 GB.
+- The WebGL texture pool allocated with `texImage2D(..., null)`; with
+  `texStorage2D` the GPU process is 0.76 GB rather than 1.02 GB once the
+  photo is ready, and 1.1 GB rather than 1.3 GB during a Vertical drag.
+- A Vertical drag still makes about four new document-sized textures a
+  picture and destroys as many (the document's size changes with every
+  step); nine to twelve are alive at any moment, about 300 MB.
+- The page's own process grows during any slider drag by what React
+  allocates re-rendering the Edit view at every pointer move (Chromium's
+  sampling heap profiler, development build: 680 MB over 120 moves of
+  Vertical, 381 MB of Exposure, no single large source). WebKit on a Mac
+  collects it late: the page ends a four-second drag anywhere between
+  0.7 and 1.9 GB.
+
+Not measured: WebKit's WebGPU. Neither Playwright's WebKit nor the iOS
+simulator hands out an adapter on macOS 15, so a phone that runs the
+WebGPU build is running what could not be run here.
+
 A test cannot set how long a GPU takes, so the development build's
 handle holds it: `window.__photonamousScreenEngine.holdPictures(true)`
 makes every picture slow and never finished until it is let go, and

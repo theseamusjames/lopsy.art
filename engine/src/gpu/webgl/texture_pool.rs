@@ -28,10 +28,10 @@ pub struct TexturePool {
     /// Releases so far: each release stamps its entry with the next value.
     release_count: u64,
     use_float: bool,
-    /// The GPU's `MAX_TEXTURE_SIZE`. Oversized `tex_image_2d` calls don't
-    /// throw — they raise a GL error and leave a 0x0 texture that later
-    /// uploads/readbacks trip over — so `acquire` rejects them up front
-    /// (#934).
+    /// The GPU's `MAX_TEXTURE_SIZE`. An oversized `tex_storage_2d` call
+    /// doesn't throw — it raises a GL error and leaves a texture with no
+    /// storage that later uploads/readbacks trip over — so `acquire`
+    /// rejects it up front (#934).
     max_size: u32,
     gl: WebGl2RenderingContext,
 }
@@ -47,21 +47,14 @@ impl TexturePool {
 
     /// Verify RGBA16F is actually renderable on this GPU.
     /// Some browsers report the extension but the FBO is incomplete.
+    /// The probe texture is allocated as `acquire` allocates the pool's.
     pub(in crate::gpu) fn verify_float_renderable(gl: &WebGl2RenderingContext) -> bool {
         let tex = match gl.create_texture() {
             Some(t) => t,
             None => return false,
         };
         gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(&tex));
-        let _ = gl.tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_u8_array(
-            WebGl2RenderingContext::TEXTURE_2D,
-            0,
-            WebGl2RenderingContext::RGBA16F as i32,
-            4, 4, 0,
-            WebGl2RenderingContext::RGBA,
-            WebGl2RenderingContext::FLOAT,
-            None,
-        );
+        gl.tex_storage_2d(WebGl2RenderingContext::TEXTURE_2D, 1, WebGl2RenderingContext::RGBA16F, 4, 4);
         let fbo = match gl.create_framebuffer() {
             Some(f) => f,
             None => { gl.delete_texture(Some(&tex)); return false; }
@@ -85,19 +78,12 @@ impl TexturePool {
         self.use_float
     }
 
-    fn internal_format(&self) -> i32 {
+    /// The sized format of the pool's textures, as `tex_storage_2d` takes it.
+    fn storage_format(&self) -> u32 {
         if self.use_float {
-            WebGl2RenderingContext::RGBA16F as i32
+            WebGl2RenderingContext::RGBA16F
         } else {
-            WebGl2RenderingContext::RGBA as i32
-        }
-    }
-
-    fn pixel_type(&self) -> u32 {
-        if self.use_float {
-            WebGl2RenderingContext::FLOAT
-        } else {
-            WebGl2RenderingContext::UNSIGNED_BYTE
+            WebGl2RenderingContext::RGBA8
         }
     }
 
@@ -172,20 +158,25 @@ impl TexturePool {
             }
         }
 
-        // Allocate new texture
+        // Allocate new texture. Its storage is immutable (`tex_storage_2d`)
+        // rather than specified with `tex_image_2d(..., null)`: a texture
+        // that can be specified again costs a browser more to keep than
+        // one that cannot (WebKit's GPU process held a quarter more for a
+        // photo's textures made that way). The texture is therefore never
+        // specified again: uploads go through `tex_sub_image_2d`. A zero-sized texture gets no storage, which
+        // `tex_storage_2d` refuses; with no level 0 it is incomplete, as a
+        // 0x0 level would be.
         let texture = gl.create_texture().ok_or("Failed to create texture")?;
         gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(&texture));
-        gl.tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_u8_array(
-            WebGl2RenderingContext::TEXTURE_2D,
-            0,
-            self.internal_format(),
-            width as i32,
-            height as i32,
-            0,
-            WebGl2RenderingContext::RGBA,
-            self.pixel_type(),
-            None,
-        ).map_err(|e| format!("tex_image_2d failed: {:?}", e))?;
+        if width > 0 && height > 0 {
+            gl.tex_storage_2d(
+                WebGl2RenderingContext::TEXTURE_2D,
+                1,
+                self.storage_format(),
+                width as i32,
+                height as i32,
+            );
+        }
 
         gl.tex_parameteri(
             WebGl2RenderingContext::TEXTURE_2D,
@@ -447,7 +438,9 @@ impl TexturePool {
     }
 
     /// Upload pixels directly from an HtmlCanvasElement, avoiding the
-    /// getImageData unpremultiply round-trip.
+    /// getImageData unpremultiply round-trip. The texture, the canvas and
+    /// `w` × `h` must all be one size: the pool's textures have immutable
+    /// storage, so the canvas fills the texture and cannot resize it.
     pub fn upload_canvas(
         &self,
         handle: TextureHandle,
@@ -457,6 +450,17 @@ impl TexturePool {
     ) -> Result<(), String> {
         let gl = &self.gl;
         let texture = self.get(handle).ok_or("Texture not found")?;
+        let (tw, th) = self.get_size(handle).ok_or("Texture not found")?;
+        if (tw, th) != (w, h) || (canvas.width(), canvas.height()) != (w, h) {
+            return Err(format!(
+                "A {}x{} canvas uploaded as {w}x{h} cannot fill a {tw}x{th} texture: all three must be one size",
+                canvas.width(),
+                canvas.height()
+            ));
+        }
+        if w == 0 || h == 0 {
+            return Ok(());
+        }
         gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(texture));
 
         // UNPACK_PREMULTIPLY_ALPHA_WEBGL = false (default) so the browser
@@ -464,23 +468,14 @@ impl TexturePool {
         gl.pixel_storei(WebGl2RenderingContext::UNPACK_FLIP_Y_WEBGL, 0);
 
         if self.use_float {
-            // For float textures: upload via texImage2D which converts u8→f16
-            gl.tex_image_2d_with_u32_and_u32_and_html_canvas_element(
+            // The browser converts the canvas's 8-bit values to floats.
+            gl.tex_sub_image_2d_with_u32_and_u32_and_html_canvas_element(
                 WebGl2RenderingContext::TEXTURE_2D,
-                0,
-                WebGl2RenderingContext::RGBA16F as i32,
+                0, 0, 0,
                 WebGl2RenderingContext::RGBA,
                 WebGl2RenderingContext::FLOAT,
                 canvas,
-            ).map_err(|e| format!("tex_image_2d canvas float failed: {:?}", e))?;
-
-            // Resize entry if needed
-            if let Some(entry) = self.entries.get(handle.0).and_then(|e| e.as_ref()) {
-                if entry.width != w || entry.height != h {
-                    // entry is immutable here; sizes are already correct
-                    // from the acquire/resize step in the caller
-                }
-            }
+            ).map_err(|e| format!("tex_sub_image_2d canvas float failed: {:?}", e))?;
         } else {
             gl.tex_sub_image_2d_with_u32_and_u32_and_html_canvas_element(
                 WebGl2RenderingContext::TEXTURE_2D,

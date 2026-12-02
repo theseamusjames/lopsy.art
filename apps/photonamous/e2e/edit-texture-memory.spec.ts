@@ -1,6 +1,7 @@
 import { expect, test, type Page } from './test';
 import { openGeneratedImage, openHarness, waitForReady } from './harness';
-import { countGpuTextures, liveGpuTextures } from './gpu-textures';
+import { countEmptyTextureImages, countGpuTextures, emptyTextureImages, liveGpuTextures } from './gpu-textures';
+import { suiteRenderer } from './gpu-args';
 import { isScreenCurrent } from './screen-pictures';
 
 /**
@@ -11,6 +12,11 @@ import { isScreenCurrent } from './screen-pictures';
  * phone's browser ended the page a few seconds in. The pool now bounds
  * what it keeps free (engine `gpu/pool_policy.rs`); this holds it to that
  * from the page, on both renderers, by counting the textures alive.
+ *
+ * On WebGL the pool allocates every texture with `texStorage2D`: WebKit's
+ * GPU process holds about 250 MB more for a 40 MP photo in a phone-sized
+ * window when they are allocated with `texImage2D` and no pixels. The
+ * last test holds the engine to never making such a call.
  */
 
 const STEPS = 30;
@@ -51,3 +57,16 @@ for (const [label, valueAt] of [
     expect(end).toBeLessThanOrEqual(warm + 4);
   });
 }
+
+test('on WebGL, no texture is allocated by texImage2D without pixels', async ({ page }) => {
+  test.skip(suiteRenderer !== 'webgl', 'texImage2D is a WebGL call: the WebGPU build never makes one');
+  await countEmptyTextureImages(page);
+  await openHarness(page, { fullSize: 'held' });
+  await openGeneratedImage(page, 3000, 2000);
+  await waitForReady(page);
+  // Each Angle makes new document-sized textures.
+  for (let i = 0; i < 5; i += 1) await setValue(page, 'Angle', (1 + i * 0.3).toFixed(1));
+  expect(await emptyTextureImages(page)).toBe(0);
+  // The engine made textures through the wrapped context, so the hook saw its calls.
+  expect(await liveGpuTextures(page)).toBeGreaterThan(0);
+});

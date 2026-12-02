@@ -20,7 +20,8 @@ export const FULL_SIZE_DELAY_MS = 400;
  * first view, and a moment later the full size replaces it, with no zoom
  * (`openFullResolution`: only a photo the GPU holds at its own size). Not
  * on a phone-sized window, which keeps the working image until it is
- * zoomed into, as every photo did before.
+ * zoomed into, as every photo did before; the previews saved there are
+ * made from the image held too (`usePreviews`), so they never load it.
  *
  * Leaving the photo (`photo` changes, or the view goes) ends its full-size
  * load, waiting or under way and whoever asked for it, before the next

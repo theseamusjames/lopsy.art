@@ -427,6 +427,13 @@ export type ToneValues = Recipe['tone'];
 /** The spaces a file can be in. The engine renders each straight from the working space and tags the file. */
 export type ExportColorSpace = 'srgb' | 'display-p3' | 'rec2020';
 
+/**
+ * What previews are made from (`renderPreviews`): 'load' loads the full
+ * size first when the image held is smaller than the largest preview;
+ * 'held' uses the image held now, whatever its size, and starts no load.
+ */
+export type PreviewSource = 'load' | 'held';
+
 /** What a canvas can hold. */
 type CanvasSpace = 'srgb' | 'display-p3';
 
@@ -573,8 +580,17 @@ export interface DevelopEngine {
   panBy(dx: number, dy: number): void;
   /** A JPEG of the current edit, long edge at most `maxSize`. */
   renderPreview(maxSize: number, quality?: number, recipe?: Recipe): Promise<Blob>;
-  /** JPEGs at each long edge in `maxSizes`, drawn in one go (one render each, one to put the view back). */
-  renderPreviews(maxSizes: readonly number[], quality?: number, recipe?: Recipe): Promise<Blob[]>;
+  /**
+   * JPEGs at each long edge in `maxSizes`, drawn in one go (one render
+   * each, one to put the view back), never larger than the image they are
+   * made from. With `source` 'load' (the default) the full size is loaded
+   * first when the image held is smaller than the largest preview; with
+   * 'held' they are made from the image held now, and no full-size load is
+   * started (one already under way, from a zoom, is neither waited for nor
+   * ended): what a phone-sized window asks, which could not hold the full
+   * size of a large photo.
+   */
+  renderPreviews(maxSizes: readonly number[], quality?: number, recipe?: Recipe, source?: PreviewSource): Promise<Blob[]>;
   exportImage(options: ExportOptions): Promise<Blob>;
   /**
    * The document's size at the photo's own size when this engine exports
@@ -3071,10 +3087,10 @@ class PhotoEngine implements DevelopEngine {
     return this.withHeldDocument(() => this.withScreenViewsOff(() => this.exportClean(options)));
   }
 
-  async renderPreviews(maxSizes: readonly number[], quality = 0.85, recipe?: Recipe): Promise<Blob[]> {
+  async renderPreviews(maxSizes: readonly number[], quality = 0.85, recipe?: Recipe, source: PreviewSource = 'load'): Promise<Blob[]> {
     renderCounts.previewEncodes += maxSizes.length;
     return this.withHeldDocument(() => this.withScreenViewsOff(() =>
-      this.atSizeWith(Math.max(...maxSizes), recipe, () => {
+      this.atSizeWith(Math.max(...maxSizes), recipe, source === 'load', () => {
         const image = this.imageSize();
         if (!image || this.isDisposed) throw new Error('No photo is loaded');
         const outs = maxSizes.map((max) => limitSize(image, max));
@@ -3088,7 +3104,7 @@ class PhotoEngine implements DevelopEngine {
   }
 
   private exportClean(options: ExportOptions): Promise<Blob> {
-    return this.atSizeWith(options.maxSize, options.recipe, () => this.encodeTiledOrNot(options));
+    return this.atSizeWith(options.maxSize, options.recipe, true, () => this.encodeTiledOrNot(options));
   }
 
   /**
@@ -3856,14 +3872,17 @@ class PhotoEngine implements DevelopEngine {
 
   /**
    * Runs `work` with the full size loaded when an output of long edge
-   * `maxSize` (full size when undefined) needs it, and with `recipe`
-   * applied, putting the screen's edit back afterwards: the screen's, not
-   * whatever was applied when it began, which may be another export's
-   * recipe (a preview and the split view's before rendering at once).
+   * `maxSize` (full size when undefined) needs it and `mayLoadFullSize`
+   * allows it, and with `recipe` applied, putting the screen's edit back
+   * afterwards: the screen's, not whatever was applied when it began,
+   * which may be another export's recipe (a preview and the split view's
+   * before rendering at once). Without `mayLoadFullSize`, `work` runs on
+   * the image held now and a full-size load that something else started is
+   * neither waited for nor ended.
    */
-  private async atSizeWith<T>(maxSize: number | undefined, recipe: Recipe | undefined, work: () => Promise<T>): Promise<T> {
+  private async atSizeWith<T>(maxSize: number | undefined, recipe: Recipe | undefined, mayLoadFullSize: boolean, work: () => Promise<T>): Promise<T> {
     const working = this.imageSize();
-    if (working && !this.isFullResolution() && (!maxSize || maxSize > Math.max(working.width, working.height))) {
+    if (mayLoadFullSize && working && !this.isFullResolution() && (!maxSize || maxSize > Math.max(working.width, working.height))) {
       await this.ensureFullResolution();
     }
     if (!recipe) return work();
