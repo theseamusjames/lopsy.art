@@ -321,7 +321,14 @@ fn colorCurvesStep(c: vec3<f32>) -> vec3<f32> {
     let k4 = params.u_colorCurveConsts;
     let lab = toLab(c);
     let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
-    let hue = degrees(atan2(lab.z, lab.y));
+    // atan2(0, 0) is whatever the GPU makes of it (NaN on Metal), and a hue
+    // curve read at NaN turns the pixel NaN even where its weight is 0. A
+    // pixel with no chroma at all (black) has hue 0, as the reference's
+    // atan2 gives.
+    var hue = 0.0;
+    if (lab.y != 0.0 || lab.z != 0.0) {
+        hue = degrees(atan2(lab.z, lab.y));
+    }
     let w = smoothstep1(k4.z, k4.w, chroma);
     var dh = 0.0;
     var k = 1.0;
