@@ -189,86 +189,135 @@ fn toneCurve(l: f32, size: i32, width: i32) -> f32 {
     return curveLookup(l, size, width);
 }
 
+// The six knots' outputs: knots 0..3 and 4, 5.
+struct Knots {
+    lo: vec4<f32>,
+    hi: vec2<f32>,
+}
+
+// `y` moved by slider row `r` (highlights, shadows, whites, blacks) at value
+// `v`: its six floats at −100 for a negative value, those at +100 otherwise,
+// times |v| / 100. u_rows packs a row's twelve floats in three vectors.
+fn addRow(y: Knots, r: i32, v: f32) -> Knots {
+    let r0 = params.u_rows[r * 3];
+    let r1 = params.u_rows[r * 3 + 1];
+    let r2 = params.u_rows[r * 3 + 2];
+    var lo = vec4<f32>(r1.z, r1.w, r2.x, r2.y);
+    var hi = r2.zw;
+    var k = v / 100.0;
+    if (v < 0.0) {
+        lo = r0;
+        hi = r1.xy;
+        k = -v / 100.0;
+    }
+    return Knots(y.lo + k * lo, y.hi + k * hi);
+}
+
+// Two neighbouring tangents kept inside the circle of radius 3 that makes
+// the segment between them monotone (slope `d`).
+fn limitTangents(mi: f32, mj: f32, d: f32) -> vec2<f32> {
+    let a = mi / d;
+    let bb = mj / d;
+    let sq = a * a + bb * bb;
+    if (sq > 9.0) {
+        let t = 3.0 / sqrt(sq);
+        return vec2<f32>(t * a * d, t * bb * d);
+    }
+    return vec2<f32>(mi, mj);
+}
+
 // The factor luminance l is scaled by, for the tone sliders s (contrast,
 // highlights, shadows, whites) and b (blacks): lopsy_core::scene_tone::
-// knot_outputs, tangents, eval and gain_at.
+// knot_outputs, tangents, eval and gain_at. Every knot is a scalar or a
+// vector component here, never an element of a local array: a fragment
+// shader that fills and indexes local arrays per pixel runs several times
+// slower on some GPUs, and this is the same arithmetic in the same order.
 fn toneGain(l: f32, s: vec4<f32>, b: f32) -> f32 {
-    var kn = params.u_knots;
-    var rows = params.u_rows;
-    var flat: array<f32, 48>;
-    for (var q = 0; q < 12; q++) {
-        flat[q * 4] = rows[q].x;
-        flat[q * 4 + 1] = rows[q].y;
-        flat[q * 4 + 2] = rows[q].z;
-        flat[q * 4 + 3] = rows[q].w;
-    }
-    var x = array<f32, 6>(kn[0].x, kn[0].y, kn[0].z, kn[0].w, kn[1].x, kn[1].y);
+    let xlo = params.u_knots[0];
+    let xhi = params.u_knots[1].xy;
     let gain = exp2(params.u_toneConsts.x * s.x / 100.0);
-    var y: array<f32, 6>;
-    for (var i = 0; i < 6; i++) {
-        y[i] = gain * x[i];
-    }
-    var sliders = array<f32, 4>(s.y, s.z, s.w, b);
-    for (var r = 0; r < 4; r++) {
-        let v = sliders[r];
-        var base = r * 12 + 6;
-        var k = v / 100.0;
-        if (v < 0.0) {
-            base = r * 12;
-            k = -v / 100.0;
-        }
-        for (var i = 0; i < 6; i++) {
-            y[i] = y[i] + k * flat[base + i];
-        }
-    }
+    var yk = Knots(gain * xlo, gain * xhi);
+    yk = addRow(yk, 0, s.y);
+    yk = addRow(yk, 1, s.z);
+    yk = addRow(yk, 2, s.w);
+    yk = addRow(yk, 3, b);
+    let x0 = xlo.x;
+    let x1 = xlo.y;
+    let x2 = xlo.z;
+    let x3 = xlo.w;
+    let x4 = xhi.x;
+    let x5 = xhi.y;
+    var y0 = yk.lo.x;
+    var y1 = yk.lo.y;
+    let y2 = yk.lo.z;
+    var y3 = yk.lo.w;
+    var y4 = yk.hi.x;
+    var y5 = yk.hi.y;
     let minSlope = params.u_toneConsts.y;
-    for (var i = 3; i < 6; i++) {
-        y[i] = max(y[i], y[i - 1] + minSlope * (x[i] - x[i - 1]));
-    }
-    for (var j = 0; j < 2; j++) {
-        let i = 1 - j;
-        y[i] = min(y[i], y[i + 1] - minSlope * (x[i + 1] - x[i]));
-    }
-    var d: array<f32, 5>;
-    for (var i = 0; i < 5; i++) {
-        d[i] = (y[i + 1] - y[i]) / (x[i + 1] - x[i]);
-    }
-    var m: array<f32, 6>;
-    m[0] = d[0];
-    m[5] = d[4];
-    for (var i = 1; i < 5; i++) {
-        m[i] = 0.5 * (d[i - 1] + d[i]);
-    }
-    for (var i = 0; i < 5; i++) {
-        let a = m[i] / d[i];
-        let bb = m[i + 1] / d[i];
-        let sq = a * a + bb * bb;
-        if (sq > 9.0) {
-            let t = 3.0 / sqrt(sq);
-            m[i] = t * a * d[i];
-            m[i + 1] = t * bb * d[i];
-        }
-    }
+    y3 = max(y3, y2 + minSlope * (x3 - x2));
+    y4 = max(y4, y3 + minSlope * (x4 - x3));
+    y5 = max(y5, y4 + minSlope * (x5 - x4));
+    y1 = min(y1, y2 - minSlope * (x2 - x1));
+    y0 = min(y0, y1 - minSlope * (x1 - x0));
+    let d0 = (y1 - y0) / (x1 - x0);
+    let d1 = (y2 - y1) / (x2 - x1);
+    let d2 = (y3 - y2) / (x3 - x2);
+    let d3 = (y4 - y3) / (x4 - x3);
+    let d4 = (y5 - y4) / (x5 - x4);
+    var m0 = d0;
+    var m1 = 0.5 * (d0 + d1);
+    var m2 = 0.5 * (d1 + d2);
+    var m3 = 0.5 * (d2 + d3);
+    var m4 = 0.5 * (d3 + d4);
+    var m5 = d4;
+    var pair = limitTangents(m0, m1, d0);
+    m0 = pair.x;
+    m1 = pair.y;
+    pair = limitTangents(m1, m2, d1);
+    m1 = pair.x;
+    m2 = pair.y;
+    pair = limitTangents(m2, m3, d2);
+    m2 = pair.x;
+    m3 = pair.y;
+    pair = limitTangents(m3, m4, d3);
+    m3 = pair.x;
+    m4 = pair.y;
+    pair = limitTangents(m4, m5, d4);
+    m4 = pair.x;
+    m5 = pair.y;
 
     let xs = log2(max(l, params.u_toneConsts.z) / params.u_toneConsts.w);
     var ys = 0.0;
-    if (xs <= x[0]) {
-        ys = y[0] + m[0] * (xs - x[0]);
-    } else if (xs >= x[5]) {
-        ys = y[5] + m[5] * (xs - x[5]);
+    if (xs <= x0) {
+        ys = y0 + m0 * (xs - x0);
+    } else if (xs >= x5) {
+        ys = y5 + m5 * (xs - x5);
     } else {
-        var i = 0;
-        for (var k = 0; k < 4; k++) {
-            if (xs > x[k + 1]) {
-                i = k + 1;
-            }
+        // The segment xs is in: (x, y, tangent) at its two ends.
+        var a = vec3<f32>(x0, y0, m0);
+        var c = vec3<f32>(x1, y1, m1);
+        if (xs > x1) {
+            a = c;
+            c = vec3<f32>(x2, y2, m2);
         }
-        let h = x[i + 1] - x[i];
-        let t = (xs - x[i]) / h;
+        if (xs > x2) {
+            a = c;
+            c = vec3<f32>(x3, y3, m3);
+        }
+        if (xs > x3) {
+            a = c;
+            c = vec3<f32>(x4, y4, m4);
+        }
+        if (xs > x4) {
+            a = c;
+            c = vec3<f32>(x5, y5, m5);
+        }
+        let h = c.x - a.x;
+        let t = (xs - a.x) / h;
         let t2 = t * t;
         let t3 = t2 * t;
-        ys = (2.0 * t3 - 3.0 * t2 + 1.0) * y[i] + (t3 - 2.0 * t2 + t) * h * m[i]
-            + (-2.0 * t3 + 3.0 * t2) * y[i + 1] + (t3 - t2) * h * m[i + 1];
+        ys = (2.0 * t3 - 3.0 * t2 + 1.0) * a.y + (t3 - 2.0 * t2 + t) * h * a.z
+            + (-2.0 * t3 + 3.0 * t2) * c.y + (t3 - t2) * h * c.z;
     }
     return exp2(ys - xs);
 }
