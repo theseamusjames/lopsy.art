@@ -11,6 +11,8 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "wasm:build": "npm run wasm:build -w lopsy-web --",
     "wasm:build:wgpu": "npm run wasm:build:wgpu -w lopsy-web --",
+    "wasm:build:e2e": "npm run wasm:build:e2e -w lopsy-web --",
+    "wasm:build:wgpu:e2e": "npm run wasm:build:wgpu:e2e -w lopsy-web --",
     "wasm:build:dev": "npm run wasm:build:dev -w lopsy-web --",
     "wasm:build:noopt": "npm run wasm:build:noopt -w lopsy-web --",
     "wasm:test": "npm run wasm:test -w lopsy-web --",
