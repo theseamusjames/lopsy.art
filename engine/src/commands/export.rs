@@ -103,6 +103,31 @@ pub fn encode_png_16(pixels: &[u16], width: u32, height: u32, color_space: u8) -
     lopsy_core::export::encode_png_16(pixels, width, height, export_file_space(color_space))
 }
 
+// `export_png_16_to` and `export_tiff_16_to` in the same two halves, for an
+// engine without the working space: `read_export_u16` (whose pixels are
+// then the composite's, whatever code it is given), and these, which
+// convert as well as encode. With the working space on the read is already
+// in the file's space: `encode_tiff_16` and `encode_png_16` are its
+// encoders, and these would convert a second time.
+
+fn encode_16_to(mut pixels: Vec<u16>, width: u32, height: u32, pixels_in: u8, file_in: u8, encode: Encode16) -> Result<Vec<u8>, String> {
+    let (from, to) = (color_space_from_code(pixels_in)?, color_space_from_code(file_in)?);
+    lopsy_core::space_convert::convert_rgba16(&mut pixels, from, to);
+    encode(&pixels, width, height, to)
+}
+
+/// [`read_export_u16`]'s pixels of an engine without the working space,
+/// their numbers taken to be in `pixels_in`, as [`export_tiff_16_to`]'s
+/// file: converted to `file_in` and encoded with its ICC profile.
+pub fn encode_tiff_16_to(pixels: Vec<u16>, width: u32, height: u32, pixels_in: u8, file_in: u8) -> Result<Vec<u8>, String> {
+    encode_16_to(pixels, width, height, pixels_in, file_in, lopsy_core::tiff::encode_tiff_16)
+}
+
+/// As [`encode_tiff_16_to`], as [`export_png_16_to`]'s file.
+pub fn encode_png_16_to(pixels: Vec<u16>, width: u32, height: u32, pixels_in: u8, file_in: u8) -> Result<Vec<u8>, String> {
+    encode_16_to(pixels, width, height, pixels_in, file_in, lopsy_core::export::encode_png_16)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,5 +159,27 @@ mod tests {
             assert_eq!(encode_png_16(&pixels, 3, 2, code), lopsy_core::export::encode_png_16(&pixels, 3, 2, space), "PNG, code {code}");
         }
         assert!(encode_tiff_16(&pixels[..7], 3, 2, 0).is_err(), "too few pixels for the size");
+    }
+
+    #[test]
+    fn the_converting_encoders_convert_then_encode_in_the_file_s_space() {
+        let pixels: Vec<u16> = (0..3 * 2 * 4).map(|i| (i * 2719) as u16).collect();
+        for (from, to) in [(0u8, 1u8), (0, 2), (1, 0), (2, 1)] {
+            let (from_space, to_space) = (color_space_from_code(from).unwrap(), color_space_from_code(to).unwrap());
+            let mut converted = pixels.clone();
+            lopsy_core::space_convert::convert_rgba16(&mut converted, from_space, to_space);
+            assert_ne!(converted, pixels, "{from} to {to} moves the numbers");
+            assert_eq!(encode_tiff_16_to(pixels.clone(), 3, 2, from, to), lopsy_core::tiff::encode_tiff_16(&converted, 3, 2, to_space), "TIFF, {from} to {to}");
+            assert_eq!(encode_png_16_to(pixels.clone(), 3, 2, from, to), lopsy_core::export::encode_png_16(&converted, 3, 2, to_space), "PNG, {from} to {to}");
+        }
+        // The same space both ways is the plain encoder's file.
+        for code in [0, 1, 2] {
+            assert_eq!(encode_tiff_16_to(pixels.clone(), 3, 2, code, code), encode_tiff_16(&pixels, 3, 2, code), "TIFF, code {code}");
+            assert_eq!(encode_png_16_to(pixels.clone(), 3, 2, code, code), encode_png_16(&pixels, 3, 2, code), "PNG, code {code}");
+        }
+        // An unknown code is refused, as the joined converting exports refuse it.
+        assert!(encode_tiff_16_to(pixels.clone(), 3, 2, 0, 3).is_err_and(|e| e.contains("unknown colour space 3")));
+        assert!(encode_png_16_to(pixels.clone(), 3, 2, 9, 1).is_err_and(|e| e.contains("unknown colour space 9")));
+        assert!(encode_png_16_to(pixels[..7].to_vec(), 3, 2, 0, 1).is_err(), "too few pixels for the size");
     }
 }

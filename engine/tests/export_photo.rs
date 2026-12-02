@@ -542,3 +542,46 @@ fn the_read_and_the_encode_apart_give_the_joined_export_s_files() {
         assert_no_gpu_errors();
     }
 }
+
+/// The converting exports in the same two halves
+/// (`commands::export::encode_tiff_16_to`, `encode_png_16_to`), as
+/// Photonamous encodes a Display P3 or Rec. 2020 file in a worker on an
+/// engine without the working space: the read, then the convert and encode,
+/// against `export_tiff_16_to` and `export_png_16_to`'s files, with the
+/// frame, sharpening and a mark set and without.
+#[test]
+fn without_the_working_space_the_read_and_the_converting_encode_give_the_converting_export_s_files() {
+    let (w, h) = (48u32, 32u32);
+    let Some(mut engine) = engine_with_picture(w, h, false) else { return };
+    let bytes = mark_bytes(20, 12);
+    for dressed in [false, true] {
+        if dressed {
+            commands::develop::set_export_frame(&mut engine, &frame_values(w, h)).expect("frame");
+            set_sharpen(&mut engine);
+            commands::develop::set_export_watermark_pixels(&mut engine, &bytes, 20, 12, 4, 3, 0.8).expect("mark");
+        }
+        let (sw, sh) = commands::export::export_u16_size(&engine);
+        // The picture's numbers are sRGB; the read is the composite's whatever code it is given.
+        let pixels = now(commands::export::read_export_u16(&mut engine, 0));
+        for code in [1u8, 2] {
+            assert!(pixels == now(commands::export::read_export_u16(&mut engine, code)), "framed and marked {dressed}: the read does not depend on code {code}");
+        }
+        for file in [0u8, 1, 2] {
+            let what = format!("framed and marked {dressed}, sRGB to code {file}");
+            let tiff = commands::export::encode_tiff_16_to(pixels.clone(), sw, sh, 0, file).expect("TIFF");
+            let png = commands::export::encode_png_16_to(pixels.clone(), sw, sh, 0, file).expect("PNG");
+            assert!(tiff == now(commands::export::export_tiff_16_to(&mut engine, 0, file)), "{what}: the TIFF");
+            assert!(png == now(commands::export::export_png_16_to(&mut engine, 0, file)), "{what}: the PNG");
+            // Converted, the file is not the unconverted export's under the same tag.
+            if file != 0 {
+                assert!(png != now(compositor::export_png_16(&mut engine, file)), "{what}: the PNG is converted");
+            }
+        }
+        if dressed {
+            commands::develop::clear_export_frame(&mut engine);
+            commands::develop::clear_export_sharpen(&mut engine);
+            commands::develop::clear_export_watermark(&mut engine);
+        }
+    }
+    assert_no_gpu_errors();
+}
