@@ -1,6 +1,18 @@
 import { expect, test, type Page } from './test';
-import { fullSizeLoads, HOLD_WORKING_IMAGE, isAtFullSize, openGeneratedImage, openHarness, waitForFullSize, waitForReady } from './harness';
+import {
+  fullSizeLoads,
+  HOLD_WORKING_IMAGE,
+  imageStats,
+  isAtFullSize,
+  openGeneratedImage,
+  openHarness,
+  previewCount,
+  waitForFullSize,
+  waitForPreview,
+  waitForReady,
+} from './harness';
 import { generatedJpeg, importFiles, tiles } from './library';
+import { isScreenCurrent } from './screen-pictures';
 
 /**
  * The Edit view shows a photo at its full size without being asked: the
@@ -8,7 +20,8 @@ import { generatedJpeg, importFiles, tiles } from './library';
  * (src/edit/EditView/use-full-size.ts) the full size replaces it, with no
  * zoom and the picture where it was. A photo that is left before then asks
  * for nothing, leaving a photo ends a load under way, and a phone-sized
- * window keeps the working image until it is zoomed into.
+ * window keeps the working image until it is zoomed into, its previews
+ * included (src/edit/EditView/use-previews.ts).
  *
  * The photos are JPEGs larger than a working image (2048 px on the long
  * edge in these windows). A development build's `?full-size-delay=N`
@@ -32,6 +45,32 @@ async function viewState(page: Page): Promise<ViewState> {
     if (!engine) throw new Error('no screen engine (a development build is needed)');
     return { ...engine.view(), image: engine.imageSize(), document: engine.documentSize() };
   });
+}
+
+/**
+ * Straighten's angle that keeps less than 2048 px of a 4000 × 3000 photo's
+ * 2048 px working image (about 1917 px on the long edge), and more than
+ * 2048 px of its full size (about 3744 px).
+ */
+const SMALL_STRAIGHTEN = '3';
+
+/** The Edit panel with Straighten's section open, as a person who has opened it. */
+async function showStraighten(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    localStorage.setItem('photonamous.edit-sections', JSON.stringify(['framing']));
+  });
+}
+
+/** Types Straighten's angle, and answers the index of the preview recorded for that edit once it is. */
+async function straighten(page: Page, angle: string, timeout?: number): Promise<number> {
+  const count = await previewCount(page);
+  const box = page.getByLabel('Angle value', { exact: true });
+  await box.scrollIntoViewIfNeeded();
+  await box.fill(angle);
+  await box.press('Enter');
+  await waitForPreview(page, count, timeout);
+  await expect.poll(() => isScreenCurrent(page)).toBe(true);
+  return count;
 }
 
 test('a photo opened in the Edit view reaches its full size without zooming, fitted as it was', async ({ page }) => {
@@ -174,6 +213,26 @@ test('leaving a photo ends its full-size load, before the next photo’s origina
   expect((await viewState(page)).image?.width ?? 0).toBeLessThan(2800);
 });
 
+test('the previews of a photo straightened smaller than a working image load its full size', async ({ page }) => {
+  test.setTimeout(180_000);
+  await showStraighten(page);
+  // Held on the working image, so only the previews ask for the full size.
+  await openHarness(page, { fullSize: 'held' });
+  await openGeneratedImage(page, 4000, 3000);
+  await waitForReady(page);
+  await waitForPreview(page, 0);
+  expect(await fullSizeLoads(page)).toEqual({ started: 0, loaded: 0 });
+
+  const index = await straighten(page, SMALL_STRAIGHTEN, 120_000);
+  expect(await fullSizeLoads(page)).toEqual({ started: 1, loaded: 1 });
+  expect(await isAtFullSize(page)).toBe(true);
+  // The straightened photo at its full size: more than a preview's 2048 px.
+  const state = await viewState(page);
+  expect(Math.max(state.image?.width ?? 0, state.image?.height ?? 0)).toBeGreaterThan(2048);
+  const preview = await imageStats(page, { kind: 'preview', index, which: 'screen' });
+  expect(Math.max(preview.width, preview.height)).toBe(2048);
+});
+
 test.describe('in a phone-sized window', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -193,5 +252,29 @@ test.describe('in a phone-sized window', () => {
     await waitForFullSize(page, 60_000);
     expect((await viewState(page)).image).toEqual({ width: 4000, height: 3000 });
     expect(await fullSizeLoads(page)).toEqual({ started: 1, loaded: 1 });
+  });
+
+  test('the previews of a photo straightened smaller than its working image are made from that image', async ({ page }) => {
+    await showStraighten(page);
+    await openHarness(page);
+    await openGeneratedImage(page, 4000, 3000);
+    await waitForReady(page);
+    await waitForPreview(page, 0);
+    const edit = page.getByTestId('edit-view');
+    await edit.getByRole('group', { name: 'Panels' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(edit.locator('[data-drawer]')).toHaveAttribute('aria-label', 'Edit');
+
+    // A desktop window's preview would load the full size here: the document is under 2048 px on its long edge.
+    const index = await straighten(page, SMALL_STRAIGHTEN);
+    expect(await fullSizeLoads(page)).toEqual({ started: 0, loaded: 0 });
+    expect(await isAtFullSize(page)).toBe(false);
+    const state = await viewState(page);
+    expect(state.image?.width ?? 0).toBeLessThan(4000);
+    expect(Math.max(state.document.width, state.document.height)).toBeLessThan(2048);
+    // At most the document's size: a preview is never enlarged.
+    const preview = await imageStats(page, { kind: 'preview', index, which: 'screen' });
+    expect(preview.width).toBeLessThanOrEqual(state.document.width);
+    expect(preview.height).toBeLessThanOrEqual(state.document.height);
+    expect(Math.max(preview.width, preview.height)).toBeLessThan(2048);
   });
 });

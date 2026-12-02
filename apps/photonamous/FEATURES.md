@@ -496,8 +496,13 @@ the newer version made.
   a load under way. The working image stays, until the photo is zoomed
   to 50 % or closer or a crop that will be shown so is drawn, in a
   phone-sized window and for a photo larger than the GPU's textures
-  (below). Edit in Lopsy and Done always render from the full
-  resolution. While a photo's original loads, the version's stored preview shows
+  (below). In a phone-sized window the version's previews are made from
+  the image held (the working image, unless a zoom or a crop has loaded
+  the full size), never loading the full resolution for them: a photo
+  whose Straighten or Perspective leaves less than 2048 px of the working
+  image saves a screen preview of that smaller size. Edit in Lopsy and
+  Done always render from the full resolution. While a photo's original
+  loads, the version's stored preview shows
   with "Loading…", and nothing of the photo shown before it: not its
   picture, nor its histogram, pixel readout, before side, zoom or tools
   (an open Crop is closed unapplied, as are Level, Guides and the
