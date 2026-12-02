@@ -2860,11 +2860,16 @@ fn defringe_runs_before_tone_and_only_with_the_working_space() {
     // The layer is read as sRGB: the sky's edge is then stronger still, and
     // the purples stay purple.
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
-    let without = now(commands::develop::read_scene_statistics(&mut engine));
+    // Defringe moves a fringe's colour at its own lightness, so the scene
+    // statistics (luminance percentiles) need not see it: at this size none
+    // of their seven ranks falls on one of the 1146 pixels it changes, and
+    // they read the same with it. Auto's black and white mix reads the same
+    // scene capture by its colours, which it does change.
+    let without = now(commands::develop::read_auto_monochrome_mix(&mut engine));
     let none = now(compositor::composite_for_export_u16(&mut engine));
     commands::develop::set_develop_defringe(&mut engine, &values).expect("defringe");
     assert_ne!(now(compositor::composite_for_export_u16(&mut engine)), none, "it draws");
-    assert_ne!(now(commands::develop::read_scene_statistics(&mut engine)), without, "the scene statistics are taken after it");
+    assert_ne!(now(commands::develop::read_auto_monochrome_mix(&mut engine)), without, "the scene capture is taken after it");
     // Both amounts at 0: nothing runs, byte for byte.
     commands::develop::set_develop_defringe(&mut engine, &[0.0, 310.0, 60.0, 0.0, 150.0, 50.0, 1.0]).expect("zeros");
     assert!(engine.defringe.is_none());
