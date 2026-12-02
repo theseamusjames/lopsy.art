@@ -249,3 +249,93 @@ jobs:
           name: wasm-pkg
           path: apps/lopsy-web/src/engine-wasm/pkg
       - run: npm run test
+      # The e2e selector's own tests (scripts/e2e-select.mjs).
+      - run: npm run test:scripts
+
+  # The Playwright specs this PR's changes can affect, chosen by
+  # scripts/e2e-select.mjs from scripts/e2e-map.mjs; its log says why each
+  # one runs. Every PR, stacked ones too: the files are the PR's own diff
+  # against its base branch, whichever branch that is. Not on plain pushes,
+  # which have no base to diff against.
+  e2e-select:
+    name: E2E (choose specs)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      any: ${{ steps.select.outputs.any }}
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # From GitHub's API: the checkout is shallow, so git cannot diff it
+      # against the base. A renamed file counts under both names.
+      - name: List the PR's changed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files"
+          --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed.txt"
+      # Plain Node, no install.
+      - id: select
+        run: node scripts/e2e-select.mjs --files-from "$RUNNER_TEMP/changed.txt" --github-output
+
+  # One Playwright run per app, on headless Chromium's WebGL (SwiftShader).
+  # No WebGPU and no real GPU here: those stay local checks.
+  e2e:
+    name: E2E targeted (${{ matrix.app }})
+    needs: [wasm-build, e2e-select]
+    if: needs.e2e-select.outputs.any == 'true'
+    # Not `ubuntu-latest`: see wgsl-check.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.e2e-select.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Download WASM pkg artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: wasm-pkg
+          path: apps/lopsy-web/src/engine-wasm/pkg
+      # Photonamous imports the wgpu build's glue too, though it runs WebGL here.
+      - name: Download WASM pkg-wgpu artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: wasm-pkg-wgpu
+          path: apps/lopsy-web/src/engine-wasm/pkg-wgpu
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      # Two workers on the runner's four cores: SwiftShader uses several
+      # threads a page. Lopsy's mobile-chrome project matches only its
+      # mobile-*.spec.ts; Firefox is left out.
+      - name: Run the chosen specs
+        working-directory: ${{ matrix.dir }}
+        env:
+          PHOTONAMOUS_RENDERER: webgl
+          PLAYWRIGHT_HTML_OPEN: never
+          SPECS: ${{ matrix.specs }}
+          PROJECTS: ${{ matrix.app == 'lopsy' && '--project=chromium --project=mobile-chrome' || '' }}
+        run: |
+          # shellcheck disable=SC2086
+          npx playwright test $SPECS $PROJECTS --workers=2 --pass-with-no-tests --reporter=list,html
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.app }}
+          path: |
+            ${{ matrix.dir }}/playwright-report
+            ${{ matrix.dir }}/test-results
+          retention-days: 7
