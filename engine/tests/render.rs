@@ -2304,7 +2304,16 @@ fn the_colour_curves_match_their_cpu_reference() {
         commands::develop::set_develop_look(&mut engine, &look).expect("look");
         commands::develop::set_develop_curves(&mut engine, &curves).expect("curves");
         let gpu = gpu_look(&mut engine, &rendered);
-        let (point, color) = parse_all_curves(&as_halves(&curves)).unwrap();
+        // Which tables are on is decided on the values as set, as the
+        // engine decides it; the entries are what the texture holds. An
+        // identity table stored as half floats is no longer one entry for
+        // entry, and the reference must not apply it where the shader does
+        // not.
+        let (point_on, color_on) = parse_all_curves(&curves).unwrap();
+        let stored = as_halves(&curves);
+        let table = |k: usize, on: bool| on.then(|| stored[k * CURVE_ENTRIES..(k + 1) * CURVE_ENTRIES].to_vec());
+        let point: [Option<Vec<f32>>; 4] = std::array::from_fn(|k| table(k, point_on[k].is_some()));
+        let color: [Option<Vec<f32>>; 4] = std::array::from_fn(|k| table(4 + k, color_on[k].is_some()));
         let inputs = lopsy_core::look::LookInputs {
             settings: engine.develop_look.unwrap_or_default(),
             curves: &point,
