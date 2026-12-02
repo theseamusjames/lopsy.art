@@ -23,17 +23,16 @@ struct Params {
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let p = wholePoint(position.xy, params.u_region);
-    var points = params.u_points;
     let n = params.u_count;
     var most = 0.0;
     if (n <= 1) {
-        most = segmentCoverage(points[0], points[0], params.u_feather, p);
+        most = segmentCoverage(params.u_points[0], params.u_points[0], params.u_feather, p);
     } else {
         for (var i = 0; i < 16; i++) {
             if (i + 1 >= n) {
                 break;
             }
-            most = max(most, segmentCoverage(points[i], points[i + 1], params.u_feather, p));
+            most = max(most, segmentCoverage(params.u_points[i], params.u_points[i + 1], params.u_feather, p));
         }
     }
     return vec4<f32>(0.0, 0.0, 0.0, params.u_flow * most);

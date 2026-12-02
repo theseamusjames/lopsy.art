@@ -329,21 +329,20 @@ fn sceneTone(rgb_in: vec3<f32>, p: vec2<f32>, texel: vec2<i32>) -> vec3<f32> {
     var tint = params.u_tint;
     var s = params.u_tone;
     var b = params.u_blacks;
-    var areas = params.u_areas;
-    var areaTone = params.u_areaTone;
     for (var i = 0; i < 8; i++) {
         if (i >= params.u_areaCount) {
             break;
         }
-        let a2 = areas[i * 4 + 2];
-        let a3 = areas[i * 4 + 3];
-        let mk = areaMaskAt(i, areas[i * 4], areas[i * 4 + 1], a2, p, texel);
+        let a2 = params.u_areas[i * 4 + 2];
+        let a3 = params.u_areas[i * 4 + 3];
+        let mk = areaMaskAt(i, params.u_areas[i * 4], params.u_areas[i * 4 + 1], a2, p, texel);
         if (mk > 0.0) {
+            let layer = params.u_areaTone[i];
             ev = ev + mk * a2.y;
             t = t + mk * a3.y;
             tint = tint + mk * a3.z;
-            s = s + mk * vec4<f32>(a2.z, a2.w, a3.x, areaTone[i].x);
-            b = b + mk * areaTone[i].y;
+            s = s + mk * vec4<f32>(a2.z, a2.w, a3.x, layer.x);
+            b = b + mk * layer.y;
         }
     }
     if (ev != 0.0 || t != 0.0 || tint != 0.0) {

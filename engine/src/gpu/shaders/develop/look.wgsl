@@ -93,20 +93,37 @@ struct BandWeights {
     w1: f32,
 }
 
+// Float `i` of floats packed four to a vector, read where the uniform is:
+// a copy of the array in a local, filled for every pixel, is slower.
+fn bandHue(i: i32) -> f32 {
+    return params.u_bandHues[i / 4][i % 4];
+}
+
+fn mixerValue(i: i32) -> f32 {
+    return params.u_mixer[i / 4][i % 4];
+}
+
+fn monoMixValue(i: i32) -> f32 {
+    return params.u_monoMix[i / 4][i % 4];
+}
+
+fn areaVibrance(i: i32) -> f32 {
+    return params.u_areaVibrance[i / 4][i % 4];
+}
+
 fn bandWeights(hue: f32) -> BandWeights {
-    var bh = params.u_bandHues;
-    var hues = array<f32, 8>(bh[0].x, bh[0].y, bh[0].z, bh[0].w, bh[1].x, bh[1].y, bh[1].z, bh[1].w);
+    let first = bandHue(0);
     let hw = hue - 360.0 * floor(hue / 360.0);
     var i0 = 0;
     var w1 = 0.0;
     for (var i = 0; i < 8; i++) {
-        let lo = hues[i];
-        var hi = hues[0] + 360.0;
+        let lo = bandHue(i);
+        var hi = first + 360.0;
         if (i < 7) {
-            hi = hues[i + 1];
+            hi = bandHue(i + 1);
         }
         var hh = hw;
-        if (i == 7 && hw < hues[0]) {
+        if (i == 7 && hw < first) {
             hh = hw + 360.0;
         }
         if (hh >= lo && hh < hi) {
@@ -129,9 +146,7 @@ fn monoStep(c: vec3<f32>) -> vec3<f32> {
     let lab = toLab(c);
     let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
     let bw = bandWeights(degrees(atan2(lab.z, lab.y)));
-    var mm = params.u_monoMix;
-    var mix = array<f32, 8>(mm[0].x, mm[0].y, mm[0].z, mm[0].w, mm[1].x, mm[1].y, mm[1].z, mm[1].w);
-    let m = (1.0 - bw.w1) * mix[bw.i0] + bw.w1 * mix[bw.i1];
+    let m = (1.0 - bw.w1) * monoMixValue(bw.i0) + bw.w1 * monoMixValue(bw.i1);
     let k = params.u_monoConsts;
     let stops = m / 100.0 * k.x * smoothstep1(0.0, k.y, chroma);
     var base = lab.x * lab.x * lab.x;
@@ -149,46 +164,12 @@ fn colorStep(c: vec3<f32>, sat: f32, vib: f32) -> vec3<f32> {
     var ds = 0.0;
     var dl = 0.0;
     if (params.u_mixerOn == 1) {
-        var bh = params.u_bandHues;
-        var hues = array<f32, 8>(bh[0].x, bh[0].y, bh[0].z, bh[0].w, bh[1].x, bh[1].y, bh[1].z, bh[1].w);
-        var mixer = params.u_mixer;
-        var flat: array<f32, 24>;
-        for (var q = 0; q < 6; q++) {
-            flat[q * 4] = mixer[q].x;
-            flat[q * 4 + 1] = mixer[q].y;
-            flat[q * 4 + 2] = mixer[q].z;
-            flat[q * 4 + 3] = mixer[q].w;
-        }
-        // lopsy_core::color_mixer::band_weights: the band below the hue and
-        // the smoothstep of the way to the next one.
-        let hw = hue - 360.0 * floor(hue / 360.0);
-        var i0 = 0;
-        var w1 = 0.0;
-        for (var i = 0; i < 8; i++) {
-            let lo = hues[i];
-            var hi = hues[0] + 360.0;
-            if (i < 7) {
-                hi = hues[i + 1];
-            }
-            var hh = hw;
-            if (i == 7 && hw < hues[0]) {
-                hh = hw + 360.0;
-            }
-            if (hh >= lo && hh < hi) {
-                let t = (hh - lo) / (hi - lo);
-                i0 = i;
-                w1 = t * t * (3.0 - 2.0 * t);
-                break;
-            }
-        }
-        var i1 = i0 + 1;
-        if (i1 == 8) {
-            i1 = 0;
-        }
-        let w0 = 1.0 - w1;
-        dh = w0 * flat[i0 * 3] + w1 * flat[i1 * 3];
-        ds = w0 * flat[i0 * 3 + 1] + w1 * flat[i1 * 3 + 1];
-        dl = w0 * flat[i0 * 3 + 2] + w1 * flat[i1 * 3 + 2];
+        // The band below the hue and the smoothstep of the way to the next.
+        let bw = bandWeights(hue);
+        let w0 = 1.0 - bw.w1;
+        dh = w0 * mixerValue(bw.i0 * 3) + bw.w1 * mixerValue(bw.i1 * 3);
+        ds = w0 * mixerValue(bw.i0 * 3 + 1) + bw.w1 * mixerValue(bw.i1 * 3 + 1);
+        dl = w0 * mixerValue(bw.i0 * 3 + 2) + bw.w1 * mixerValue(bw.i1 * 3 + 2);
     }
     if (sat == 0.0 && vib == 0.0 && dh == 0.0 && ds == 0.0 && dl == 0.0) {
         return c;
@@ -208,14 +189,13 @@ fn colorStep(c: vec3<f32>, sat: f32, vib: f32) -> vec3<f32> {
 }
 
 fn gradeStep(c: vec3<f32>) -> vec3<f32> {
-    var g = params.u_grade;
     let l = dot(c, params.u_luma);
-    let tone = pow(clamp(srgbEncodeExt(l), 0.0, 1.0), g[4].x);
-    let width = g[4].y;
+    let tone = pow(clamp(srgbEncodeExt(l), 0.0, 1.0), params.u_grade[4].x);
+    let width = params.u_grade[4].y;
     let sw = 1.0 - smoothstep1(1.0 / 3.0 - width, 1.0 / 3.0 + width, tone);
     let hw = smoothstep1(2.0 / 3.0 - width, 2.0 / 3.0 + width, tone);
     let mw = 1.0 - sw - hw;
-    let grade = g[3] + g[0] * sw + g[1] * mw + g[2] * hw;
+    let grade = params.u_grade[3] + params.u_grade[0] * sw + params.u_grade[1] * mw + params.u_grade[2] * hw;
     let o = grade.rgb + vec3<f32>(grade.a);
     if (all(o == vec3<f32>(0.0))) {
         return c;
@@ -365,18 +345,15 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     } else if (params.u_colorOn == 1) {
         var sat = params.u_saturation;
         var vib = params.u_vibrance;
-        var areas = params.u_areas;
-        var av = params.u_areaVibrance;
-        var vibs = array<f32, 8>(av[0].x, av[0].y, av[0].z, av[0].w, av[1].x, av[1].y, av[1].z, av[1].w);
         let p = wholePoint(position.xy, params.u_region);
         for (var i = 0; i < 8; i++) {
             if (i >= params.u_areaCount) {
                 break;
             }
-            let mk = areaMaskAt(i, areas[i * 4], areas[i * 4 + 1], areas[i * 4 + 2], p, texel);
+            let mk = areaMaskAt(i, params.u_areas[i * 4], params.u_areas[i * 4 + 1], params.u_areas[i * 4 + 2], p, texel);
             if (mk > 0.0) {
-                sat = sat + mk * areas[i * 4 + 3].w;
-                vib = vib + mk * vibs[i];
+                sat = sat + mk * params.u_areas[i * 4 + 3].w;
+                vib = vib + mk * areaVibrance(i);
             }
         }
         rgb = colorStep(rgb, sat, vib);

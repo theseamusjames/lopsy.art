@@ -76,15 +76,14 @@ fn pairAt(v: vec4<f32>, i: i32) -> vec2<f32> {
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let p = wholePoint(position.xy, params.u_region);
-    var points = params.u_points;
     let n = params.u_count;
-    let first = pairAt(points[0], 0);
+    let first = pairAt(params.u_points[0], 0);
     var d = segmentDistance(first, first, p);
     for (var i = 0; i < 63; i++) {
         if (i + 1 >= n) {
             break;
         }
-        d = min(d, segmentDistance(pairAt(points[i / 2], i), pairAt(points[(i + 1) / 2], i + 1), p));
+        d = min(d, segmentDistance(pairAt(params.u_points[i / 2], i), pairAt(params.u_points[(i + 1) / 2], i + 1), p));
     }
     let alpha = params.u_opacity * (1.0 - smoothstepEdge(params.u_inner, params.u_radius, d));
     if (alpha <= 0.0) {
@@ -93,14 +92,13 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let o = params.u_offset;
     var value = readAt(p + o).rgb;
     if (params.u_heal == 1) {
-        var samples = params.u_samples;
         var num = vec3<f32>(0.0);
         var den = 0.0;
         for (var k = 0; k < 128; k++) {
             if (k >= params.u_sampleCount) {
                 break;
             }
-            let b = pairAt(samples[k / 2], k);
+            let b = pairAt(params.u_samples[k / 2], k);
             let dx = p.x - b.x;
             let dy = p.y - b.y;
             let d2 = dx * dx + dy * dy;

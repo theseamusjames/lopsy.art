@@ -95,7 +95,6 @@ fn radialValue(c0: vec4<f32>, c1: vec4<f32>, p: vec2<f32>) -> f32 {
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let texel = vec2<i32>(position.xy);
     let p = wholePoint(position.xy, params.u_region);
-    var comps = params.u_components;
     var hasRef = false;
     var lab = vec3<f32>(0.0);
     var m = 0.0;
@@ -103,9 +102,9 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         if (i >= params.u_count) {
             break;
         }
-        let c0 = comps[i * 3];
-        let c1 = comps[i * 3 + 1];
-        let c2 = comps[i * 3 + 2];
+        let c0 = params.u_components[i * 3];
+        let c1 = params.u_components[i * 3 + 1];
+        let c2 = params.u_components[i * 3 + 2];
         let kind = c0.x;
         var v = 0.0;
         if (kind == 0.0) {

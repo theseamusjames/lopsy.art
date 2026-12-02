@@ -53,19 +53,18 @@ fn likeness(p: vec3<f32>, c: vec3<f32>) -> f32 {
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let p = wholePoint(position.xy, params.u_region);
-    var points = params.u_points;
     let n = params.u_count;
     let here = guideAtWhole(p);
     var most = 0.0;
     for (var i = 0; i < 16; i++) {
-        var a = points[0];
-        var b = points[0];
+        var a = params.u_points[0];
+        var b = params.u_points[0];
         if (n > 1) {
             if (i + 1 >= n) {
                 break;
             }
-            a = points[i];
-            b = points[i + 1];
+            a = params.u_points[i];
+            b = params.u_points[i + 1];
         } else if (i > 0) {
             break;
         }

@@ -25,7 +25,6 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let texel = vec2<i32>(position.xy);
     let src = textureLoad(u_tex, texel, 0);
     let adjusted = textureLoad(u_adjusted, texel, 0);
-    var area = params.u_area;
-    let m = areaMaskAt(params.u_index, area[0], area[1], area[2], wholePoint(position.xy, params.u_region), texel);
+    let m = areaMaskAt(params.u_index, params.u_area[0], params.u_area[1], params.u_area[2], wholePoint(position.xy, params.u_region), texel);
     return vec4<f32>(src.rgb + m * (adjusted.rgb - src.rgb), src.a);
 }

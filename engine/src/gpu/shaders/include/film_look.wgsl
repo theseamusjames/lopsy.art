@@ -36,26 +36,28 @@ fn lookCbrt(v: f32) -> f32 {
 
 // The hue table at hue h (degrees): periodic Catmull-Rom over 12 nodes.
 fn lookTableAt(h: f32) -> vec3<f32> {
-    var tbl = params.u_lookTable;
     let t = (h - 360.0 * floor(h / 360.0)) / 30.0;
     let ft = floor(t);
     let i = i32(ft) % 12;
     let f = t - ft;
-    var out: array<f32, 3>;
-    for (var c = 0; c < 3; c++) {
-        var p: array<f32, 4>;
-        for (var k = 0; k < 4; k++) {
-            let n = (i + k + 11) % 12;
-            let idx = c * 12 + n;
-            p[k] = tbl[idx / 4][idx % 4];
-        }
-        let a = p[0];
-        let b = p[1];
-        let cc = p[2];
-        let d = p[3];
-        out[c] = 0.5 * ((2.0 * b) + (-a + cc) * f + (2.0 * a - 5.0 * b + 4.0 * cc - d) * f * f + (-a + 3.0 * b - 3.0 * cc + d) * f * f * f);
-    }
-    return vec3<f32>(out[0], out[1], out[2]);
+    return vec3<f32>(lookColumnAt(0, i, f), lookColumnAt(1, i, f), lookColumnAt(2, i, f));
+}
+
+// Node `n` (any whole number from 0 up) of column `c` (0 the gains, 1 the
+// hue shifts, 2 the lightness shifts), read where the uniform is.
+fn lookNode(c: i32, n: i32) -> f32 {
+    let idx = c * 12 + n % 12;
+    return params.u_lookTable[idx / 4][idx % 4];
+}
+
+// Column `c` between nodes i and i + 1, `f` of the way: Catmull-Rom through
+// nodes i − 1 to i + 2.
+fn lookColumnAt(c: i32, i: i32, f: f32) -> f32 {
+    let a = lookNode(c, i + 11);
+    let b = lookNode(c, i + 12);
+    let cc = lookNode(c, i + 13);
+    let d = lookNode(c, i + 14);
+    return 0.5 * ((2.0 * b) + (-a + cc) * f + (2.0 * a - 5.0 * b + 4.0 * cc - d) * f * f + (-a + 3.0 * b - 3.0 * cc + d) * f * f * f);
 }
 
 fn lookAdjustLab(lab: vec3<f32>) -> vec3<f32> {
