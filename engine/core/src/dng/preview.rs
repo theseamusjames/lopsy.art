@@ -131,13 +131,13 @@ pub fn matched_exposure(
     plane: &[f32],
     settings: &crate::raf::develop::RawDevelopSettings,
     (below, above): (f32, f32),
-) -> Option<f32> {
-    use crate::arw::exposure::{match_rendered_median, preview_sized_view};
+) -> Option<crate::arw::exposure::PreviewMatch> {
+    use crate::arw::exposure::{match_preview, preview_sized_view};
     let (ow, oh) = params.oriented_size();
     let preview = camera_preview_for_exposure(data, ow, oh)?;
     let (sw, sh, rgba) = preview_sized_view(plane, params, &preview)?;
     let base = params.calibration.baseline_exposure as f32;
-    Some(match_rendered_median(&rgba, sw, sh, settings, preview.median, (base - below, base + above)))
+    Some(match_preview(&rgba, sw, sh, settings, &preview, (base - below, base + above)))
 }
 
 #[cfg(test)]

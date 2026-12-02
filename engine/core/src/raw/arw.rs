@@ -23,11 +23,14 @@ impl RawFormat for Arw {
         // The develop chain opens as bright as the camera's own preview,
         // through the curve it opens with.
         let settings = linear::develop_defaults_with(&prep.params, look);
-        if let Some(ev) = crate::arw::exposure::match_develop_exposure_with(data, &prep.params, &prep.plane, &settings) {
+        let mut matched_median = None;
+        if let Some(m) = crate::arw::exposure::match_develop_exposure_with(data, &prep.params, &prep.plane, &settings) {
+            let ev = m.ev;
             prep.params.default_exposure_ev = ev;
+            matched_median = Some(m.median);
             prep.debug_log.push(format!("[ARW] develop exposure {ev:+.3} EV, matched to the camera's preview"));
         }
-        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log, lens: prep.lens })
+        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log, lens: prep.lens, matched_median })
     }
 
     fn describe(_data: &[u8], prep: &RawPlane<ArwRenderParams>, look: &OpeningLook) -> Result<RawDescription, String> {
@@ -49,6 +52,7 @@ impl RawFormat for Arw {
         Ok(RawDescription {
             format: RawFormatId::Arw,
             as_shot_gain: Some(p.as_shot_gain),
+            matched_median: prep.matched_median,
             width,
             height,
             plane_width: p.width,

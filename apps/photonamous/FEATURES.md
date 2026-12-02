@@ -814,9 +814,15 @@ the newer version made.
   for its two illuminants, interpolated for the white balance's colour
   temperature, follow Temperature and Tint as a DNG's do; its
   hue/saturation map corrects colour before the tone sliders, its look
-  table and tone curve are its look (under Amount), and its baseline
-  exposure offset adds to the camera's. Without a tone curve it keeps the
-  camera's. A photo whose file does not record its white balance, the
+  table and tone curve are its look (under Amount). The photo stays as
+  bright as it opened: where a photo opens as bright as the camera's own
+  preview (a Sony, Nikon or Canon RAW, a DNG with a gain map), the
+  profile's tone curve is given the exposure at which the middle of the
+  picture lands where it did, so a curve that lifts the midtones more
+  than the camera's look does not brighten the photo a second time;
+  on any other photo its baseline exposure offset adds to the camera's
+  exposure. Without a tone curve it keeps the camera's curve and
+  exposure. A photo whose file does not record its white balance, the
   8-bit fallback, and a photo whose recipe names a profile that is gone,
   for another camera or not allowed on its file develop with the
   camera's own look. XMP sidecars

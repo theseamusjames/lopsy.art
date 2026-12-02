@@ -118,6 +118,10 @@ pub struct RawPlane<P> {
     /// The lens corrections the file offers (`crate::lens`); `None` for a
     /// format that carries none this engine reads.
     pub lens: Option<crate::lens::LensDescription>,
+    /// The camera preview's median the opening exposure was matched to
+    /// through the opening curve (`arw::exposure`); `None` when the
+    /// exposure is not such a match.
+    pub matched_median: Option<f32>,
 }
 
 /// How the matrix of the RAW step relates to the white balance.
@@ -210,6 +214,14 @@ pub struct RawDescription {
     /// (`crate::dcp`) needs to find the camera neutral of any white.
     /// `null` when the file does not record its white balance.
     pub as_shot_gain: Option<[f32; 3]>,
+    /// When the defaults' exposure was matched to the camera's preview
+    /// through their base curve: the preview's median, as encoded
+    /// luminance (`arw::exposure`). Another base curve then takes the
+    /// exposure that renders the same median
+    /// ([`look::exposure_for_curve`]), as a camera profile the user adds
+    /// does. `null` when the exposure is not such a match (a RAF, a DNG
+    /// at its BaselineExposure, a file without a usable preview).
+    pub matched_median: Option<f32>,
 }
 
 /// The RAW step's white balance for recipe values (see `white_balance`).

@@ -58,6 +58,14 @@ describe('parseRawDescription', () => {
     expect(d.whiteBalance.presets.map((p) => p.id)).toEqual(['daylight', 'shade']);
   });
 
+  it('reads the median an opening exposure was matched to, and nothing for a value that is not one', () => {
+    expect(parseRawDescription(described()).matchedMedian).toBeNull();
+    expect(parseRawDescription(described({ matchedMedian: 0.566 })).matchedMedian).toBe(0.566);
+    for (const value of [null, 0, 1, -0.2, 1.4, '0.5', Number.NaN]) {
+      expect(parseRawDescription(described({ matchedMedian: value })).matchedMedian).toBeNull();
+    }
+  });
+
   it('reads a measured Kelvin, no Kelvin, three samples a pixel and a colour note', () => {
     const d = parseRawDescription(
       described({

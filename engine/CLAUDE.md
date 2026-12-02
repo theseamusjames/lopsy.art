@@ -283,7 +283,13 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   description); their hue/saturation map and look table run in the tone
   pass from one float texture (`setDevelopCameraProfile`,
   `develop::camera_profile`), the map first on scene data, the look
-  table inside the Amount; their tone curve is the base curve. A
+  table inside the Amount; their tone curve is the base curve. On a
+  photo whose opening exposure was matched to the camera's preview (the
+  description's `matchedMedian`), that curve takes the exposure at
+  which it renders the same median (`raw::look::exposure_for_curve`,
+  `rawExposureForCurve`), not the opening exposure, which belongs to the
+  opening curve; elsewhere the profile's offset adds to the file's
+  baseline exposure. A
   profile's embed policy is honoured: `dcp::policy_allows`
   (`cameraProfileUsableOn`) says whether it may be used on a photo of a
   format, on a DNG always and on anything else only with "no
@@ -291,7 +297,8 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   Tests write their own profiles (`dcp::test_writer`); `tests/render.rs`
   compares the pass with `dcp::table_reference` and `tone_reference`,
   and `core/tests/dcp_real.rs` reads a folder of real profiles
-  (`LOPSY_DCP_SAMPLES`).
+  (`LOPSY_DCP_SAMPLES`) and checks each one's exposure on the real
+  photos of its camera.
 - Develop shaders compile lazily through `ShaderPrograms::<name>()`, never
   in `compile_all`.
 - **Tiles.** A document can be one rectangle of a larger picture

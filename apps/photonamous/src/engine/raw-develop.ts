@@ -80,6 +80,37 @@ export interface AddedProfileLook {
   readonly baseCurve: readonly number[] | null;
   /** EV added to the camera's baseline exposure. */
   readonly baselineExposureOffset: number;
+  /**
+   * On a photo whose opening exposure was matched to the camera's
+   * preview: the exposure at which this profile's curve renders the same
+   * median (`matchedExposureFor`). It stands in for the camera's exposure
+   * and the offset both: the offset corrects a baseline exposure the
+   * photo is not rendered at. Absent on any other photo.
+   */
+  readonly matchedExposureEv?: number;
+}
+
+/** The engine's `rawExposureForCurve`. */
+export type ExposureForCurve = (openingCurve: Float32Array, openingEv: number, matchedMedian: number, curve: Float32Array) => number;
+
+/**
+ * The exposure an added profile takes on a photo whose opening exposure
+ * was matched to the camera's preview, median `matchedMedian`, through
+ * the camera's standard look: with a curve of its own, the exposure at
+ * which that curve renders the same median, so its lift of the midtones
+ * is not counted on top of the lift the match already made for; without
+ * one, the standard look's exposure.
+ */
+export function matchedExposureFor(
+  defaults: RawDevelopSettings,
+  profiles: readonly DevelopProfile[],
+  added: AddedProfileLook,
+  matchedMedian: number,
+  exposureForCurve: ExposureForCurve,
+): number {
+  const standard = { ...defaults, ...profileLook(defaults, 'standard', profiles) };
+  if (!added.baseCurve || !standard.baseCurve) return standard.exposureEv;
+  return exposureForCurve(Float32Array.from(standard.baseCurve), standard.exposureEv, matchedMedian, Float32Array.from(added.baseCurve));
 }
 
 /** The engine's noise profile of a RAW photo: `a` and `b` for each of its three channels, and the data it was measured on. */
@@ -223,14 +254,15 @@ export function rawSettingsFor(
 
 /**
  * A camera profile the user added: the camera's standard look's exposure
- * plus the profile's offset, its tone curve (or the camera's), no added
+ * plus the profile's offset (or the exposure matched for its curve,
+ * `matchedExposureEv`), its tone curve (or the camera's), no added
  * saturation and no film look; its matrix comes with each white
  * (`whiteBalance`), its tables in the engine.
  */
 function addedLook(defaults: RawDevelopSettings, profiles: readonly DevelopProfile[], added: AddedProfileLook): ProfileSettings {
   const standard = { ...defaults, ...profileLook(defaults, 'standard', profiles) };
   return {
-    exposureEv: standard.exposureEv + added.baselineExposureOffset,
+    exposureEv: added.matchedExposureEv ?? standard.exposureEv + added.baselineExposureOffset,
     saturation: 1,
     baseCurve: added.baseCurve ?? standard.baseCurve,
     look: null,

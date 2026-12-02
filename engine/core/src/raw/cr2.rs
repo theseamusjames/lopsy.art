@@ -22,11 +22,14 @@ impl RawFormat for Cr2 {
         // The develop chain opens as bright as the camera's own preview,
         // through the curve it opens with.
         let settings = linear::develop_defaults_with(&prep.params, look);
-        if let Some(ev) = linear::match_develop_exposure(data, &prep.params, &prep.plane, &settings) {
+        let mut matched_median = None;
+        if let Some(m) = linear::match_develop_exposure(data, &prep.params, &prep.plane, &settings) {
+            let ev = m.ev;
             prep.params.default_exposure_ev = ev;
+            matched_median = Some(m.median);
             prep.debug_log.push(format!("[CR2] develop exposure {ev:+.3} EV, matched to the camera's preview"));
         }
-        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log, lens: None })
+        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log, lens: None, matched_median })
     }
 
     fn describe(_data: &[u8], prep: &RawPlane<Cr2RenderParams>, look: &OpeningLook) -> Result<RawDescription, String> {
@@ -36,6 +39,7 @@ impl RawFormat for Cr2 {
         Ok(RawDescription {
             format: RawFormatId::Cr2,
             as_shot_gain: Some(p.as_shot_gain),
+            matched_median: prep.matched_median,
             width,
             height,
             plane_width: p.width,

@@ -85,6 +85,7 @@ import initWasm, {
   rawWhiteBalance,
   cameraProfileMatches,
   cameraProfileUsableOn,
+  rawExposureForCurve,
   cameraProfileWhite,
   cameraProfileDescribe,
   cameraProfileTemperatureForKelvin,
@@ -230,7 +231,7 @@ import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
 import { addedProfileWhite, cameraProfileById, loadedCameraProfiles, subscribeCameraProfiles, type LoadedCameraProfile } from './camera-profiles';
 import { exportEncoder } from './encode/export-encoder';
-import { rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, type RawDevelopSettings } from './raw-develop';
+import { matchedExposureFor, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, type AddedProfileLook, type RawDevelopSettings } from './raw-develop';
 import { MONOCHROME_PROFILE_ID, profilesFor, type DevelopProfile } from './profiles';
 
 export { DecodeAbortedError };
@@ -1259,6 +1260,8 @@ class PhotoEngine implements DevelopEngine {
   private appliedCameraProfile: string | null = null;
   /** Each added profile's white balance for this photo, by profile id (the photo's own gain). */
   private addedWhites = new Map<string, ReturnType<typeof addedProfileWhite>>();
+  /** Each added profile's exposure on this photo, where the opening exposure is a match (`addedLook`). */
+  private addedExposures = new Map<string, number>();
   private readonly stopCameraProfiles: () => void;
   private colorNote: string | null = null;
   /** Oriented size, before framing. */
@@ -2158,6 +2161,7 @@ class PhotoEngine implements DevelopEngine {
     this.rawDefaults = defaults;
     this.appliedRawJson = null;
     this.addedWhites.clear();
+    this.addedExposures.clear();
     if (!defaults) {
       this.autoWb = null;
       this.engineProfiles = [];
@@ -2209,6 +2213,24 @@ class PhotoEngine implements DevelopEngine {
     }
   }
 
+  /**
+   * What `rawSettingsFor` takes of an added profile on this photo: its
+   * curve and offset, and where the photo's opening exposure was matched
+   * to the camera's preview, the exposure its curve takes there.
+   */
+  private addedLook(defaults: RawDevelopSettings, added: LoadedCameraProfile): AddedProfileLook {
+    const { baseCurve, baselineExposureOffset } = added.description;
+    const look = { baseCurve, baselineExposureOffset };
+    const median = this.raw?.description.matchedMedian ?? null;
+    if (median === null) return look;
+    let matchedExposureEv = this.addedExposures.get(added.id);
+    if (matchedExposureEv === undefined) {
+      matchedExposureEv = matchedExposureFor(defaults, this.engineProfiles, look, median, rawExposureForCurve);
+      this.addedExposures.set(added.id, matchedExposureEv);
+    }
+    return { ...look, matchedExposureEv };
+  }
+
   /** `rawSettingsFor` for the recipe, through a camera profile the user added when the photo can use it. */
   private rawSettings(defaults: RawDevelopSettings, white: RawWhiteBalance | undefined, isMixedMonochrome: boolean): RawDevelopSettings {
     const added = this.usableCameraProfile();
@@ -2220,7 +2242,7 @@ class PhotoEngine implements DevelopEngine {
           addedWhite = addedProfileWhite(added.description, gain, cameraProfileWhite);
           this.addedWhites.set(added.id, addedWhite);
         }
-        return rawSettingsFor(defaults, this.recipe, this.engineProfiles, addedWhite, isMixedMonochrome, added.description);
+        return rawSettingsFor(defaults, this.recipe, this.engineProfiles, addedWhite, isMixedMonochrome, this.addedLook(defaults, added));
       } catch (error) {
         console.warn('Photonamous: the camera profile gave no white balance; the camera look is used', error);
       }

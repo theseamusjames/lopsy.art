@@ -32,6 +32,21 @@
 //! curve is chosen (`arw::exposure::match_develop_exposure_with`), so a
 //! curve that lifts the midtones opens at a lower exposure rather than
 //! counting the lift twice.
+//!
+//! **Another curve on a matched exposure.** A curve that arrives after the
+//! file is prepared (a camera profile the user adds, `crate::dcp`) cannot
+//! run that match: the plane is gone. It does not need to. Every step
+//! between the exposure and the output keeps a pixel's luminance or maps
+//! it by a rising function (the curve scales the three channels together,
+//! so the rendered luminance is the curve of the scene's), and a median
+//! goes through a rising function unchanged, so the rendered median is
+//! the curve at the scene median. The description carries the median the
+//! match reached (`matched_median`), and [`exposure_for_curve`] gives the
+//! exposure at which the other curve reaches it too: the same answer as
+//! the match through that curve, within a hundredth of a stop on the
+//! samples. Without this the lift of a brighter curve is counted twice:
+//! a profile whose curve puts grey 0.8 stops above Standard's opened a
+//! Sony file that much brighter than the camera's own picture.
 
 use crate::raf::base_curves;
 use crate::raf::standard_curve::{StandardCurve, CANDIDATES, STANDARD};
@@ -113,9 +128,110 @@ impl OpeningLook {
     }
 }
 
+/// The most stops [`exposure_for_curve`] moves the exposure either way: a
+/// curve that is nearly flat at the median asks for more, and gets this.
+pub const MAX_CURVE_SHIFT_EV: f32 = 3.0;
+/// The scene luminance the search for a curve's median stops at.
+const SCENE_SEARCH_MAX: f32 = 64.0;
+
+/// The scene luminance `curve` renders to `target` (linear), by bisection
+/// on the tone step's own lookup (`tone::curve_at`, shoulder included);
+/// `None` when the curve does not pass through it.
+fn scene_at(curve: &[f32], target: f32) -> Option<f32> {
+    use crate::tone::curve_at;
+    if curve.len() < 2 || curve.iter().any(|v| !v.is_finite()) || curve_at(curve, 0.0) >= target || curve_at(curve, SCENE_SEARCH_MAX) <= target {
+        return None;
+    }
+    let (mut lo, mut hi) = (0.0f32, SCENE_SEARCH_MAX);
+    for _ in 0..40 {
+        let mid = (lo + hi) / 2.0;
+        if curve_at(curve, mid) < target {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    Some((lo + hi) / 2.0)
+}
+
+/// The exposure, in stops, at which `curve` renders a photo's median
+/// where the opening look does (the module notes say why that is a
+/// calculation on the two curves alone): `opening_ev` is the exposure
+/// matched through `opening_curve` to a camera preview whose median is
+/// `matched_median` (encoded luminance). Never more than
+/// [`MAX_CURVE_SHIFT_EV`] from `opening_ev`, and `opening_ev` itself when
+/// either curve does not pass through the median.
+pub fn exposure_for_curve(opening_curve: &[f32], opening_ev: f32, matched_median: f32, curve: &[f32]) -> f32 {
+    if !opening_ev.is_finite() || !matched_median.is_finite() || matched_median <= 0.0 || matched_median >= 1.0 {
+        return opening_ev;
+    }
+    let target = crate::working_space::srgb_decode(matched_median);
+    match (scene_at(opening_curve, target), scene_at(curve, target)) {
+        (Some(opening), Some(other)) if opening > 0.0 && other > 0.0 => opening_ev + (other / opening).log2().clamp(-MAX_CURVE_SHIFT_EV, MAX_CURVE_SHIFT_EV),
+        _ => opening_ev,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_curve_takes_the_exposure_its_own_match_would_give() {
+        use crate::arw::exposure::match_rendered_median;
+        use crate::raf::develop::RawDevelopSettings;
+        // A picture with a spread of greys and colours, in linear camera RGB.
+        let (w, h) = (48usize, 32usize);
+        let rgba: Vec<f32> = (0..w * h)
+            .flat_map(|i| {
+                let t = ((i * 37) % (w * h)) as f32 / (w * h) as f32;
+                let l = 0.004 + 0.5 * t * t;
+                [l * (0.8 + 0.4 * ((i % 7) as f32 / 6.0)), l, l * (1.2 - 0.4 * ((i % 5) as f32 / 4.0)), 1.0]
+            })
+            .collect();
+        let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let with = |curve: Vec<f32>| RawDevelopSettings {
+            wb_ratio: [1.0; 3],
+            cam_to_rgb: identity,
+            exposure_ev: 0.0,
+            saturation: STANDARD_SATURATION,
+            highlight_desaturation: true,
+            base_curve: Some(curve),
+            look: None,
+            clip_levels: None,
+            noise: None,
+        };
+        let standard = OpeningCurve::default().lut();
+        // A curve that lifts the midtones far more, one that is a straight line, and the near-linear one.
+        let lifted: Vec<f32> = (0..4096).map(|i| (i as f32 / 4095.0).powf(0.55)).collect();
+        let line = vec![0.0, 1.0];
+        let neutral = OpeningCurve::Neutral.lut();
+        for target in [0.3f32, 0.5, 0.7] {
+            let opening_ev = match_rendered_median(&rgba, w, h, &with(standard.clone()), target, (-4.0, 6.0));
+            for (name, curve) in [("lifted", &lifted), ("line", &line), ("neutral", &neutral)] {
+                let matched = match_rendered_median(&rgba, w, h, &with(curve.clone()), target, (-4.0, 6.0));
+                let computed = exposure_for_curve(&standard, opening_ev, target, curve);
+                assert!((computed - matched).abs() < 0.01, "{name} at {target}: computed {computed}, matched {matched}");
+            }
+            // The brighter curve opens lower, and the same curve where it was.
+            assert!(exposure_for_curve(&standard, opening_ev, target, &lifted) < opening_ev - 0.3);
+            assert!((exposure_for_curve(&standard, opening_ev, target, &standard) - opening_ev).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn a_curve_that_cannot_reach_the_median_keeps_the_opening_exposure() {
+        let standard = OpeningCurve::default().lut();
+        // Flat, not a curve, not finite, and a median that says nothing.
+        assert_eq!(exposure_for_curve(&standard, 0.7, 0.5, &[0.1, 0.1, 0.1]), 0.7);
+        assert_eq!(exposure_for_curve(&standard, 0.7, 0.5, &[0.5]), 0.7);
+        assert_eq!(exposure_for_curve(&standard, 0.7, 0.5, &[0.0, f32::NAN, 1.0]), 0.7);
+        assert_eq!(exposure_for_curve(&standard, 0.7, 0.0, &[0.0, 1.0]), 0.7);
+        assert_eq!(exposure_for_curve(&standard, 0.7, f32::NAN, &[0.0, 1.0]), 0.7);
+        // A curve that only reaches a dark median far up moves the exposure no further than the bound.
+        let late: Vec<f32> = (0..4096).map(|i| (i as f32 / 4095.0).powi(12)).collect();
+        assert_eq!(exposure_for_curve(&standard, 0.7, 0.1, &late), 0.7 + MAX_CURVE_SHIFT_EV);
+    }
 
     #[test]
     fn the_default_is_the_standard_look_with_the_preview_match() {

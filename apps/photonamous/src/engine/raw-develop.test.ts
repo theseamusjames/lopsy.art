@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
-import { WB_LUMA_WEIGHTS, parseRawDevelopSettings, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, wbRatioFor, type FilmLook } from './raw-develop';
+import { WB_LUMA_WEIGHTS, matchedExposureFor, parseRawDevelopSettings, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, wbRatioFor, type FilmLook } from './raw-develop';
 
 const DEFAULTS_JSON = JSON.stringify({
   wbRatio: [1, 1, 1],
@@ -200,6 +200,46 @@ describe('a camera profile the user added', () => {
     const s = rawSettingsFor(defaults, recipe({}), [], white, false, { baseCurve: null, baselineExposureOffset: 0 });
     expect(s.baseCurve).toEqual(defaults.baseCurve);
     expect(rawSettingsFor(defaults, recipe({}), [], white).profileWeight).toBeUndefined();
+  });
+
+  it('takes the exposure matched for its curve in place of the camera’s exposure and its offset', () => {
+    const s = rawSettingsFor(defaults, recipe({ exposure: 0.5 }), [], white, false, { baseCurve: [0, 0.5, 1], baselineExposureOffset: -0.3, matchedExposureEv: -0.4 });
+    expect(s.exposureEv).toBeCloseTo(-0.4 + 0.5, 10);
+    expect(s.baseCurve).toEqual([0, 0.5, 1]);
+  });
+});
+
+describe('matchedExposureFor', () => {
+  const defaults = parseRawDevelopSettings(DEFAULTS_JSON);
+  const calls: { opening: number[]; ev: number; median: number; curve: number[] }[] = [];
+  const engine = (opening: Float32Array, ev: number, median: number, curve: Float32Array): number => {
+    calls.push({ opening: Array.from(opening), ev, median, curve: Array.from(curve) });
+    return ev - 0.75;
+  };
+
+  it('asks the engine with the camera look’s curve and exposure, the median and the profile’s curve', () => {
+    calls.length = 0;
+    const ev = matchedExposureFor(defaults, [], { baseCurve: [0, 0.5, 1], baselineExposureOffset: -0.3 }, 0.5, engine);
+    expect(ev).toBeCloseTo(defaults.exposureEv - 0.75, 10);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.ev).toBe(defaults.exposureEv);
+    expect(calls[0]?.median).toBe(0.5);
+    expect(calls[0]?.curve).toEqual([0, 0.5, 1]);
+    expect(calls[0]?.opening).toHaveLength(defaults.baseCurve?.length ?? -1);
+  });
+
+  it('is the camera look’s exposure of the profile list, not the defaults’, when the list has one', () => {
+    calls.length = 0;
+    const profiles = [{ id: 'standard', name: 'Standard', settings: { saturation: 1.1, baseCurve: [0, 1], exposureEv: 0.9 } }];
+    matchedExposureFor(defaults, profiles, { baseCurve: [0, 0.5, 1], baselineExposureOffset: 0 }, 0.4, engine);
+    expect(calls[0]?.ev).toBe(0.9);
+    expect(calls[0]?.opening).toEqual([0, 1]);
+  });
+
+  it('keeps the camera look’s exposure for a profile without a curve, and does not ask', () => {
+    calls.length = 0;
+    expect(matchedExposureFor(defaults, [], { baseCurve: null, baselineExposureOffset: -0.3 }, 0.5, engine)).toBe(defaults.exposureEv);
+    expect(calls).toHaveLength(0);
   });
 });
 

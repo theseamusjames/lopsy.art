@@ -14,8 +14,15 @@
 //! policy (which decides the photos it may be used on,
 //! `CameraProfile::allows_format`) and what it carries.
 //!
-//! The files are not in the repository; without the variable the test
-//! notes that and passes.
+//! A second test pairs each profile with the photos of its camera in
+//! `LOPSY_ARW_SAMPLES`, `LOPSY_NEF_SAMPLES` and `LOPSY_CR2_SAMPLES`: where
+//! the photo's opening exposure was matched to the camera's preview, the
+//! exposure the profile's curve takes (`raw::look::exposure_for_curve`, a
+//! calculation on the two curves) is the one the match itself finds
+//! through that curve, within [`EXPOSURE_SLACK`] stops.
+//!
+//! The files are not in the repository; without the variables the tests
+//! note that and pass.
 //!
 //! ```bash
 //! cd engine
@@ -24,6 +31,9 @@
 
 use lopsy_core::dcp::{apply_table, describe_json, prophoto_matrices, table_texels, tone_curve_lut, white_json, CameraProfile, HsvTable, TONE_LUT_SIZE};
 
+/// How far the calculated exposure of a profile's curve may be from the
+/// one matched through it, in stops.
+const EXPOSURE_SLACK: f32 = 0.03;
 /// How far the white found again may read from D65's 6504 K.
 const KELVIN_SLACK: f64 = 150.0;
 /// CIE XYZ of D65, Y = 1.
@@ -170,5 +180,68 @@ fn every_real_profile_parses_or_says_why_and_holds_together() {
     if !files.is_empty() {
         println!("\nLOPSY_DCP_SAMPLES: {} files, {parsed} parsed, {refused} refused; embed policy 0: {}, 1: {}, 2: {}, 3: {}", files.len(), policies[0], policies[1], policies[2], policies[3]);
     }
+    assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+}
+
+/// The exposure matched to the camera's preview through `settings`, by
+/// the format's own match; `None` for a format without one here, or a
+/// file without a usable preview.
+fn matched_through(data: &[u8], prepared: &lopsy_core::raw::Prepared, settings: &lopsy_core::raf::develop::RawDevelopSettings) -> Option<f32> {
+    use lopsy_core::raw::Prepared;
+    match prepared {
+        Prepared::Arw(p) => lopsy_core::arw::exposure::match_develop_exposure_with(data, &p.params, &p.plane, settings),
+        Prepared::Nef(p) => lopsy_core::nef::exposure::match_develop_exposure_with(data, &p.params, &p.plane, settings),
+        Prepared::Cr2(p) => lopsy_core::cr2::linear::match_develop_exposure(data, &p.params, &p.plane, settings),
+        _ => None,
+    }
+    .map(|m| m.ev)
+}
+
+#[test]
+fn a_profiles_curve_takes_the_exposure_its_own_match_finds_on_real_photos() {
+    use lopsy_core::arw::exposure::{MAX_EV, MIN_EV};
+    use lopsy_core::raf::develop::RawDevelopSettings;
+    use lopsy_core::raw::look::exposure_for_curve;
+
+    let profiles: Vec<CameraProfile> = samples().iter().filter_map(|f| std::fs::read(f).ok().and_then(|b| CameraProfile::parse(&b).ok())).filter(|p| p.tone_curve.is_some()).collect();
+    let mut photos: Vec<std::path::PathBuf> = ["LOPSY_ARW_SAMPLES", "LOPSY_NEF_SAMPLES", "LOPSY_CR2_SAMPLES"]
+        .iter()
+        .filter_map(|v| std::env::var_os(v))
+        .flat_map(|dir| std::fs::read_dir(dir).map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect::<Vec<_>>()).unwrap_or_default())
+        .filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| ["arw", "nef", "cr2"].contains(&x.to_ascii_lowercase().as_str())))
+        .collect();
+    photos.sort();
+    if profiles.is_empty() || photos.is_empty() {
+        eprintln!("no profiles with a curve, or no photos (LOPSY_ARW_SAMPLES, LOPSY_NEF_SAMPLES, LOPSY_CR2_SAMPLES): skipping");
+        return;
+    }
+    let inside = |ev: f32| ev > MIN_EV + 0.01 && ev < MAX_EV - 0.01;
+    let mut problems = Vec::new();
+    let mut compared = 0;
+    for photo in &photos {
+        let name = photo.file_name().unwrap().to_string_lossy().into_owned();
+        let data = std::fs::read(photo).unwrap();
+        // A file the interface refuses (an sRAW, a High Efficiency NEF) has nothing to compare.
+        let Ok(prepared) = lopsy_core::raw::prepare(&data) else { continue };
+        let description = &prepared.description;
+        let defaults = &description.develop_defaults;
+        let (Some(median), Some(opening_curve)) = (description.matched_median, defaults.base_curve.as_deref()) else { continue };
+        for profile in profiles.iter().filter(|p| p.matches_camera(&description.camera_model)) {
+            let curve = tone_curve_lut(profile.tone_curve.as_deref().unwrap(), TONE_LUT_SIZE);
+            let computed = exposure_for_curve(opening_curve, defaults.exposure_ev, median, &curve);
+            let settings = RawDevelopSettings { base_curve: Some(curve), saturation: 1.0, ..defaults.clone() };
+            let Some(matched) = matched_through(&data, &prepared.prepared, &settings) else { continue };
+            println!("EXPOSURE | {name} | \"{}\" | opens {:+.3} | its curve: calculated {computed:+.3}, matched {matched:+.3} | median {median:.3}", profile.name, defaults.exposure_ev);
+            // A match at a bound says only that the answer is beyond it.
+            if !inside(defaults.exposure_ev) || !inside(matched) {
+                continue;
+            }
+            compared += 1;
+            if (computed - matched).abs() > EXPOSURE_SLACK {
+                problems.push(format!("{name} with \"{}\": calculated {computed:+.3}, matched {matched:+.3}", profile.name));
+            }
+        }
+    }
+    println!("\n{compared} photo and profile pairs compared");
     assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
 }

@@ -135,12 +135,12 @@ pub fn preview_aspects(ow: u32, oh: u32) -> [f64; 2] {
 /// prepared CR2 with `settings` has the median brightness of the camera's
 /// embedded preview, or `None` without a usable preview: an ARW's method
 /// (`arw::exposure::match_develop_exposure_with`) on the CR2's previews.
-pub fn match_develop_exposure(data: &[u8], params: &Cr2RenderParams, plane: &[f32], settings: &RawDevelopSettings) -> Option<f32> {
+pub fn match_develop_exposure(data: &[u8], params: &Cr2RenderParams, plane: &[f32], settings: &RawDevelopSettings) -> Option<crate::arw::exposure::PreviewMatch> {
     use crate::arw::exposure;
     let (ow, oh) = params.oriented_size();
     let preview = exposure::preview_of(data, &preview_ranges(data), &preview_aspects(ow, oh), ow.max(oh))?;
     let (sw, sh, rgba) = exposure::preview_sized_view(plane, params, &preview)?;
-    Some(exposure::match_rendered_median(&rgba, sw, sh, settings, preview.median, (exposure::MIN_EV, exposure::MAX_EV)))
+    Some(exposure::match_preview(&rgba, sw, sh, settings, &preview, (exposure::MIN_EV, exposure::MAX_EV)))
 }
 
 /// The develop settings a CR2 opens with: the as-shot white balance

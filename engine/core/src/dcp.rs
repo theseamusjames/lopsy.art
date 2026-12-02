@@ -61,6 +61,15 @@
 //! - The tone curve, a monotone cubic through its points, becomes the
 //!   profile's base curve (`tone_curve_lut`), on luminance, as the camera's
 //!   own curves are. A profile without one keeps the camera's curve.
+//! - The exposure. `BaselineExposureOffset` adds to a baseline exposure,
+//!   which only a DNG states. A photo whose opening exposure was instead
+//!   matched to the camera's preview through the opening curve
+//!   (`RawDescription::matched_median`) takes, with a profile's curve,
+//!   the exposure at which that curve renders the same median
+//!   (`raw::look::exposure_for_curve`), and no offset: the opening
+//!   exposure already holds the opening curve's lift of the midtones, and
+//!   a profile's curve, which lifts them by its own amount, would
+//!   otherwise count both. The host does this (`rawExposureForCurve`).
 
 use serde::Serialize;
 

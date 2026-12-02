@@ -246,9 +246,10 @@ test.describe('Real camera profiles', () => {
     await expect(menu.locator('optgroup[label="Added profiles"] option')).toHaveText(['SONY ILCE-7M3']);
     const added = await imageStats(page, { kind: 'preview', index: await settledPreview(page, count), which: 'screen' });
     console.log(`SONY ILCE-7M3.dcp on its ARW: camera's look ${JSON.stringify(base)}, the profile ${JSON.stringify(added)}`);
-    // Another rendering of the same photo: changed, still a picture with colour, and near the camera's look in brightness.
+    // Another rendering of the same photo: changed, still a picture with colour, and as bright as the camera's look:
+    // the profile's curve lifts grey most of a stop above the camera look's, and takes the exposure that allows for it.
     expect(apart(added, base), 'the profile changed the render').toBeGreaterThan(1);
-    expect(Math.abs(added.mean - base.mean), 'the profile’s brightness is the photo’s').toBeLessThan(40);
+    expect(Math.abs(added.mean - base.mean), 'the profile’s brightness is the photo’s').toBeLessThan(10);
     expect(added.spread, 'the profile’s render has contrast').toBeGreaterThan(base.spread / 3);
     expect(Math.abs(added.red - added.blue) + Math.abs(added.green - added.red), 'the profile’s render has colour').toBeGreaterThan(1);
 
@@ -294,7 +295,10 @@ test.describe('Real camera profiles', () => {
     await expect(menu.locator('optgroup[label="Added profiles"]')).toHaveCount(0);
 
     // The DNG: added and chosen, and another rendering than the file's own look.
+    // Its own first preview is waited for, so the preview counted after it is the profile's.
+    const shown = await previewCount(page);
     await show('5D3-adobe-lossless.dng');
+    await settledPreview(page, shown);
     let count = await previewCount(page);
     await input.setInputFiles(dcp ?? '');
     await expect.poll(() => harnessSteps(page), { timeout: 60_000 }).toEqual(['Profile: Canon EOS 5D Mark III']);

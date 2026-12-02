@@ -363,6 +363,17 @@ pub fn camera_profile_usable_on(embed_policy: u32, format: &str) -> bool {
     lopsy_core::dcp::policy_allows(embed_policy, format)
 }
 
+/// The exposure, in stops, at which the base curve `curve` renders a
+/// photo's median where its opening look does: `opening_ev` and
+/// `opening_curve` are the camera entry's, and `matched_median` the
+/// description's `matchedMedian` (`lopsy_core::raw::look::
+/// exposure_for_curve`). For a curve that comes after the file is
+/// prepared, a camera profile's.
+#[wasm_bindgen(js_name = "rawExposureForCurve")]
+pub fn raw_exposure_for_curve(opening_curve: &[f32], opening_ev: f32, matched_median: f32, curve: &[f32]) -> f32 {
+    lopsy_core::raw::look::exposure_for_curve(opening_curve, opening_ev, matched_median, curve)
+}
+
 /// The RAW step's white balance through a camera profile's colour (its
 /// description's `calibration`, as JSON) for a photo whose decode applied
 /// `as_shot_gain`: JSON `{ wbRatio, camToRgb, kelvin, tint, weight }`.

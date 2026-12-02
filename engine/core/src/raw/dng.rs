@@ -13,7 +13,7 @@ pub struct Dng;
 /// The exposure at which `look`'s curve and saturation match the camera's
 /// preview (`dng::preview`), or `None` when the file does not qualify or
 /// has no usable preview.
-fn preview_exposure(data: &[u8], params: &DngRenderParams, plane: &[f32], look: &OpeningLook) -> Option<f32> {
+fn preview_exposure(data: &[u8], params: &DngRenderParams, plane: &[f32], look: &OpeningLook) -> Option<crate::arw::exposure::PreviewMatch> {
     use crate::dng::preview::{matched_exposure, MAX_ABOVE_BASELINE, MIN_BELOW_BASELINE};
     let defaults = linear::develop_defaults_with(params, look).ok()?;
     let settings = RawDevelopSettings { base_curve: Some(look.curve.lut()), saturation: look.saturation, ..defaults };
@@ -71,18 +71,22 @@ impl RawFormat for Dng {
         // map was applied and the file has its own curve: that pair opens
         // at the BaselineExposure, and the match is kept for the Standard
         // entry of its profile list.
+        // The defaults' exposure is a match only in the second case.
+        let mut matched_median = None;
         if look.dng_preview_exposure {
-            if let Some(ev) = preview_exposure(data, &prep.params, &prep.plane, look) {
+            if let Some(m) = preview_exposure(data, &prep.params, &prep.plane, look) {
+                let ev = m.ev;
                 if prep.params.camera_curve.is_some() {
                     prep.params.standard_exposure_ev = Some(ev);
                     prep.debug_log.push(format!("[DNG] develop exposure: the BaselineExposure {:+.3} with the file's own curve; Standard {ev:+.3} EV, matched to the camera's preview", prep.params.calibration.baseline_exposure));
                 } else {
                     prep.params.default_exposure_ev = Some(ev);
+                    matched_median = Some(m.median);
                     prep.debug_log.push(format!("[DNG] develop exposure {ev:+.3} EV, matched to the camera's preview (baseline {:+.3})", prep.params.calibration.baseline_exposure));
                 }
             }
         }
-        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log, lens: prep.lens })
+        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log, lens: prep.lens, matched_median })
     }
 
     fn describe(_data: &[u8], prep: &RawPlane<DngRenderParams>, look: &OpeningLook) -> Result<RawDescription, String> {
@@ -93,6 +97,7 @@ impl RawFormat for Dng {
         Ok(RawDescription {
             format: RawFormatId::Dng,
             as_shot_gain: Some(p.as_shot_gain),
+            matched_median: prep.matched_median,
             width,
             height,
             plane_width: p.width,
