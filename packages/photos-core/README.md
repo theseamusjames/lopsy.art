@@ -326,11 +326,11 @@ written is validated before use.
 ## Testing
 
 ```bash
-npm run test -w @lopsy/photos-core       # Vitest in Node
-npm run typecheck -w @lopsy/photos-core
-npm run lint -w @lopsy/photos-core
-npm run test:e2e -w @lopsy/photos-core   # Playwright: the browser-only parts
-npm run test:photos                      # this package, then the app
+pnpm --filter @lopsy/photos-core run test       # Vitest in Node
+pnpm --filter @lopsy/photos-core run typecheck
+pnpm --filter @lopsy/photos-core run lint
+pnpm --filter @lopsy/photos-core run test:e2e   # Playwright: the browser-only parts
+pnpm run test:photos                      # this package, then the app
 ```
 
 - **Adapters.**

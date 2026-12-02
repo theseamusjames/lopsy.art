@@ -9,7 +9,7 @@ repository's map and the rules that apply everywhere are in the root
 
 Feature code must not add raw GL calls outside `engine/src/gpu/webgl/`,
 the WebGL backend: `apps/lopsy-web/scripts/check-gl-debt.mjs` (part of
-`npm run lint`) fails on any GL type or call named anywhere else, and the
+`pnpm run lint`) fails on any GL type or call named anywhere else, and the
 context is private to `gpu/`.
 
 ## Layout
@@ -464,7 +464,7 @@ the translator checks:
   `//#if NAME == n` branch, built once per value listed in `VARIANT_SETS`
   in `lopsy-shaderc`. `blend.wgsl` is built once per blend mode this way.
 
-`npm run wgsl:check` compiles every shader's WGSL with headless Chromium's
+`pnpm run wgsl:check` compiles every shader's WGSL with headless Chromium's
 WebGPU, which is stricter than naga; CI runs it. Run it when you add or
 change a `.wgsl` file.
 
@@ -494,12 +494,12 @@ Effect images (glows, shadow, stroke) are cached per layer in the live composito
 ### Commands
 
 ```bash
-# From the repository root. ALWAYS use npm run for the wasm builds, never wasm-pack directly
-npm run wasm:build
-npm run wasm:build:wgpu   # the wgpu backend, into apps/lopsy-web/src/engine-wasm/pkg-wgpu
-npm run wasm:test         # cargo test: every default member, on the WebGL configuration
-npm run wasm:test:wgpu    # the wgpu backend's Rust tests and the command-line host's, on this machine's GPU
-npm run wgsl:check        # every shader's WGSL through headless Chromium's WebGPU
+# From the repository root. ALWAYS use pnpm run for the wasm builds, never wasm-pack directly
+pnpm run wasm:build
+pnpm run wasm:build:wgpu   # the wgpu backend, into apps/lopsy-web/src/engine-wasm/pkg-wgpu
+pnpm run wasm:test         # cargo test: every default member, on the WebGL configuration
+pnpm run wasm:test:wgpu    # the wgpu backend's Rust tests and the command-line host's, on this machine's GPU
+pnpm run wgsl:check        # every shader's WGSL through headless Chromium's WebGPU
 
 # The command-line host: each PNG through the engine on the native GPU, results in out/
 cd engine && cargo run -p lopsy-cli -- --op blur=8 --op invert --out out photo.png

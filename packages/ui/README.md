@@ -57,7 +57,7 @@ slider's look is otherwise the same everywhere.
 From the repository root:
 
 ```bash
-npm run test:ui        # Vitest
-npm run typecheck:ui   # tsc --noEmit
-npm run lint:ui        # ESLint
+pnpm run test:ui        # Vitest
+pnpm run typecheck:ui   # tsc --noEmit
+pnpm run lint:ui        # ESLint
 ```

@@ -1,7 +1,7 @@
 # E2E Test Writing Guide
 
 > Paths and commands in this guide are relative to `apps/lopsy-web/`. Run
-> `npx playwright test ...` from that directory; `npm run test:e2e` works
+> `pnpm exec playwright test ...` from that directory; `pnpm run test:e2e` works
 > from there or from the repository root.
 
 This guide captures hard-won knowledge about writing meaningful e2e tests for Lopsy. If you're fixing a failing test or adding a new one, read this first — most of the pitfalls below were learned the painful way.
@@ -180,7 +180,7 @@ store or the commands. Specs under `e2e/api/` test the command API
   each key in it needs a comment saying why.
 
 API specs run on the `chromium` project only. The production build is
-checked by `npm run test:e2e:preview` (`e2e/build-preview.spec.ts`).
+checked by `pnpm run test:e2e:preview` (`e2e/build-preview.spec.ts`).
 
 A spec outside `e2e/api/` may call the public `window.lopsy` when what it
 tests is that API on a page (`skill-recipes.spec.ts`,
@@ -620,8 +620,8 @@ class of bug where the entire texture fills with garbage.
 ## Running on the WebGPU engine
 
 The suite runs against either build of the engine. WebGL is the default;
-`LOPSY_RENDERER=wgpu npx playwright test ...` runs the wgpu build (build it
-first with `npm run wasm:build:wgpu`). A spec should pass on both without
+`LOPSY_RENDERER=wgpu pnpm exec playwright test ...` runs the wgpu build (build it
+first with `pnpm run wasm:build:wgpu`). A spec should pass on both without
 knowing which it has. What differs, and what the harness already does
 about it:
 
@@ -697,7 +697,7 @@ reviewer can follow them without seeing the image.
 ## Workflow for fixing a failing test
 
 1. **Run the single failing test** to get the real error message, not a
-   summary count. `npx playwright test --project=chromium e2e/<file> -g "<name>"`.
+   summary count. `pnpm exec playwright test --project=chromium e2e/<file> -g "<name>"`.
 2. **Open the screenshot the run just produced** in `e2e/screenshots/`
    (or Playwright's failure screenshot in `test-results/` if the test
    died before saving one). That's the source of truth — you're
@@ -734,22 +734,22 @@ reviewer can follow them without seeing the image.
 # Warm the dev server (playwright's webServer config reuses it).
 # Pin the port explicitly and pass the same value to playwright, so the
 # two agree:
-VITE_PORT=5174 npx vite --port 5174
-VITE_PORT=5174 npx playwright test
+VITE_PORT=5174 pnpm exec vite --port 5174
+VITE_PORT=5174 pnpm exec playwright test
 
 # Run one test file in chromium only
-npx playwright test --project=chromium e2e/<file>.spec.ts
+pnpm exec playwright test --project=chromium e2e/<file>.spec.ts
 
 # Run one test by name pattern
-npx playwright test --project=chromium e2e/<file>.spec.ts -g "<test name>"
+pnpm exec playwright test --project=chromium e2e/<file>.spec.ts -g "<test name>"
 
 # Rebuild WASM when engine sources change: the e2e build, a third of the
 # release build's time, the same pixels (no LTO, no wasm-opt)
-npm run wasm:build:e2e
+pnpm run wasm:build:e2e
 
 # Was it failing before your change? Run it against lopsy.art, if it can
 # run there (../../scripts/e2e-prod.mjs lists the specs that can)
-npm run test:e2e:prod -- <file>.spec.ts
+pnpm run test:e2e:prod <file>.spec.ts
 ```
 
 The WASM build **must** be present in `src/engine-wasm/pkg/` or the app

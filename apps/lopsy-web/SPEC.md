@@ -594,7 +594,7 @@ Lopsy is a fully static, client-side application. No backend, no server-side ren
 
 - **Primary host**: Cloudflare Pages. Free tier covers the needs (unlimited bandwidth, 500 builds/month).
 - Deploy from GitHub: push to `main` triggers a production build. Push to any other branch creates a preview deploy with a unique URL.
-- Build command: `npm run build` (Vite produces a `dist/` folder).
+- Build command: `pnpm run build` (Vite produces a `dist/` folder).
 - Output directory: `dist`.
 
 ### Domain & DNS
