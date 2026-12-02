@@ -42,7 +42,9 @@ for (const [label, valueAt] of [
   ['Vertical', (i: number) => (5 + i * 1.3).toFixed(1)],
 ] as const) {
   test(`${label} changed ${STEPS} times leaves no more GPU textures than it did after ${WARM}`, async ({ page }) => {
-    test.setTimeout(180_000);
+    // A Vertical step re-renders the warped 3000 x 2000 photo: about 6.5 s on
+    // software WebGL, so 30 steps alone take over three minutes.
+    test.setTimeout(420_000);
     await openHarness(page, { fullSize: 'held' });
     await openGeneratedImage(page, 3000, 2000);
     await waitForReady(page);

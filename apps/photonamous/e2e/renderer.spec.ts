@@ -32,6 +32,9 @@ async function readoutAtCentre(page: Page): Promise<number[]> {
 }
 
 test('the page runs the renderer the suite was started for, and fetches only its wasm', async ({ page }) => {
+  // The dev server serves each module as its own request: the default 250 resource
+  // entries fill before the engine fetches its wasm, which would then go unlisted.
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(5000));
   await openFlat(page, '#808080');
   expect(await runningRenderer(page)).toBe(suiteRenderer);
   const wasm = await page.evaluate(() =>
