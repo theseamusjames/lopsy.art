@@ -5,6 +5,10 @@
 //! nor the GPU and so run in any instance of the module, a worker's
 //! included. The read then the encode with the same `color_space` give the
 //! joined export's file byte for byte (`commands::export`).
+//!
+//! The converting exports (`exportTiff16To`, `exportPng16To`) have the same
+//! halves for an engine without the working space: the same read, and the
+//! encoders that convert as well (`encodeTiff16To`, `encodePng16To`).
 
 use wasm_bindgen::prelude::*;
 
@@ -45,4 +49,22 @@ pub fn encode_tiff_16(pixels: &[u16], width: u32, height: u32, color_space: u8) 
 #[wasm_bindgen(js_name = "encodePng16")]
 pub fn encode_png_16(pixels: &[u16], width: u32, height: u32, color_space: u8) -> Result<Vec<u8>, JsError> {
     lopsy_engine::commands::export::encode_png_16(pixels, width, height, color_space).map_err(|e| JsError::new(&e))
+}
+
+/// `readExportU16`'s pixels of an engine without the working space (a
+/// `Uint16Array` of `width × height × 4`, their numbers in `pixel_space`)
+/// as `exportTiff16To(pixel_space, file_space)`'s file: converted to
+/// `file_space` on the CPU and encoded with its ICC profile. 0 is sRGB, 1
+/// Display P3, 2 Rec. 2020; another code is refused. With the working space
+/// on the read is already in the file's space: `encodeTiff16` encodes it.
+#[wasm_bindgen(js_name = "encodeTiff16To")]
+pub fn encode_tiff_16_to(pixels: Vec<u16>, width: u32, height: u32, pixel_space: u8, file_space: u8) -> Result<Vec<u8>, JsError> {
+    lopsy_engine::commands::export::encode_tiff_16_to(pixels, width, height, pixel_space, file_space).map_err(|e| JsError::new(&e))
+}
+
+/// As `encodeTiff16To`, as `exportPng16To(pixel_space, file_space)`'s
+/// file: a 16-bit PNG tagged as `file_space`.
+#[wasm_bindgen(js_name = "encodePng16To")]
+pub fn encode_png_16_to(pixels: Vec<u16>, width: u32, height: u32, pixel_space: u8, file_space: u8) -> Result<Vec<u8>, JsError> {
+    lopsy_engine::commands::export::encode_png_16_to(pixels, width, height, pixel_space, file_space).map_err(|e| JsError::new(&e))
 }

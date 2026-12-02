@@ -108,8 +108,9 @@ export function effectiveFullSizeDelay(delayMs: number, override: FullSizeDelayO
  * encoders never start their worker (encode/export-encoder.ts), so every
  * file is encoded on the page as a browser that cannot start the worker
  * encodes it: the 16-bit TIFF and PNG by the engine's joined exports
- * (`exportTiff16`, `exportPng16`). `e2e/export-tiff.spec.ts` compares the
- * two. False in a production build, where the query is not read.
+ * (`exportTiff16`, `exportPng16`, or without the working space their
+ * converting forms). `e2e/export-tiff.spec.ts` and
+ * `e2e/export-color-fallback.spec.ts` compare the two. False in a production build, where the query is not read.
  */
 export function encodeWorkerOffFrom(search: string, isDevelopment: boolean): boolean {
   return isDevelopment && new URLSearchParams(search).get('encode-worker') === 'off';

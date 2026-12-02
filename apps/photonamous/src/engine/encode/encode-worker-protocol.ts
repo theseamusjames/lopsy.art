@@ -19,10 +19,14 @@ export interface Picture16 {
 
 /** One file to encode, as the engine's encoder of the same name takes it. */
 export type EncodeJob =
-  /** `encodeTiff16`. `pixels` is transferred. */
-  | { kind: 'tiff16'; pixels: Uint16Array; width: number; height: number; colorSpace: number }
-  /** `encodePng16`. `pixels` is transferred. */
-  | { kind: 'png16'; pixels: Uint16Array; width: number; height: number; colorSpace: number }
+  /**
+   * `encodeTiff16`, or with `pixelSpace` (the space the pixels' numbers
+   * are in, where it is not the file's) `encodeTiff16To`, which converts
+   * them to `colorSpace` first. `pixels` is transferred.
+   */
+  | { kind: 'tiff16'; pixels: Uint16Array; width: number; height: number; colorSpace: number; pixelSpace?: number }
+  /** `encodePng16`, or with `pixelSpace` `encodePng16To`, as `tiff16`. `pixels` is transferred. */
+  | { kind: 'png16'; pixels: Uint16Array; width: number; height: number; colorSpace: number; pixelSpace?: number }
   /** `encodePqPng`. `hdr` (linear Rec. 2020 RGBA f32) is transferred. */
   | { kind: 'pq-png'; hdr: Float32Array; width: number; height: number; sdrWhiteNits: number }
   /** `computeGainMap`. `hdr` and `sdr` (RGBA8 in `sdrSpace`) are both transferred. */

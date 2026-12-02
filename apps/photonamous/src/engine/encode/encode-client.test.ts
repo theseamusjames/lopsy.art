@@ -113,6 +113,38 @@ afterEach(() => {
 });
 
 describe('createEncodeClient', () => {
+  it('sends a 16-bit job the space its pixels are in only where that is not the file’s, and the abort signal still ends it', async () => {
+    const { encoder, workers } = client();
+    // sRGB pixels for a Display P3 file (an engine without the working space): the encoder converts.
+    const tiff = encoder.encodeTiff16(picture(), 1, undefined, 0);
+    await tick();
+    const [worker] = workers;
+    expect(lastJob(worker)).toMatchObject({ kind: 'tiff16', colorSpace: 1, pixelSpace: 0 });
+    worker?.reply({ kind: 'file', id: lastJob(worker).id, bytes: Uint8Array.of(1) });
+    await tiff;
+    const png = encoder.encodePng16(picture(), 2, undefined, 0);
+    await tick();
+    expect(lastJob(worker)).toMatchObject({ kind: 'png16', colorSpace: 2, pixelSpace: 0 });
+    worker?.reply({ kind: 'file', id: lastJob(worker).id, bytes: Uint8Array.of(2) });
+    await png;
+    // In the file's own space, or with none given, the job is what it always was.
+    for (const pixelSpace of [1, undefined]) {
+      const same = encoder.encodeTiff16(picture(), 1, undefined, pixelSpace);
+      await tick();
+      expect('pixelSpace' in lastJob(worker)).toBe(false);
+      worker?.reply({ kind: 'file', id: lastJob(worker).id, bytes: Uint8Array.of(3) });
+      await same;
+    }
+    // A converting job is aborted as any other: the worker is ended and the job rejects.
+    const abort = new AbortController();
+    const aborted = encoder.encodePng16(picture(), 1, abort.signal, 0);
+    await tick();
+    expect(lastJob(worker)).toMatchObject({ kind: 'png16', pixelSpace: 0 });
+    abort.abort();
+    await expect(aborted).rejects.toBeInstanceOf(TestAbortError);
+    expect(worker?.isTerminated).toBe(true);
+  });
+
   it('runs jobs one at a time, in the order they were asked for', async () => {
     const { encoder, workers, encoded } = client();
     const tiff = encoder.encodeTiff16(picture(), 1);
