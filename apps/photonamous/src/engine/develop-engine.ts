@@ -1558,7 +1558,7 @@ class PhotoEngine implements DevelopEngine {
     if (format === 'lopsy') throw new Error('Lopsy documents open in Lopsy, not in the Edit view');
     report('decoding', null);
     const colour = await decodeColourOf(source, format);
-    this.decodeSettings = decodeCanvasSettings(colour);
+    this.decodeSettings = await decodeCanvasSettings(colour);
     this.colorNote = hdrDecodeNote(colour);
     // The full size is the largest the GPU can edit: the photo's own when it fits.
     const decoded = await decodeToCanvas(source, mode === 'working' ? this.workingLongEdge() : this.fullLoads.limit, format, this.decodeSettings);

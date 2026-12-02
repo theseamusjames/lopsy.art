@@ -142,7 +142,9 @@ draws a picture with more than 8 bits or a gamut wider than sRGB on an
 sRGB half-float canvas, which holds extended sRGB and which the engine's
 float upload keeps (the working space decodes it; an 8-bit sRGB picture
 keeps the plain canvas; a canvas clips to its own gamut, so not a Display
-P3 one, which is only the fallback without half floats), and turns a decode that fails for
+P3 one, which is only the fallback: in half floats where the browser's
+half-float sRGB canvas clips a drawn picture to sRGB, as Chromium 145
+does, and of 8 bits without half floats), and turns a decode that fails for
 AVIF, HEIC or JPEG XL into photos-core's `BrowserCannotDecodeError`,
 whose sentence says why and where the photo opens. A format that failed
 is not downloaded to be tried again in that page load (`isKnownUndecodable`:

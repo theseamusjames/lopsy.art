@@ -159,8 +159,27 @@ async function retaggedAvif(primaries: number): Promise<Buffer> {
   return bytes;
 }
 
+/**
+ * Whether the browser's half-float sRGB canvas keeps a decoded picture's
+ * colours outside sRGB: Display P3's red, drawn on it as a bitmap, reads
+ * back above 1 (browser-decode.ts `wideCanvasSettings`, which decides the
+ * same way). Chromium 145 clips it to sRGB: the photo is then decoded on a
+ * Display P3 canvas, which keeps P3's colours but not BT.2020's beyond them.
+ */
+async function halfFloatCanvasKeepsWideColours(page: Page): Promise<boolean> {
+  return page.evaluate(async () => {
+    const ctx = document.createElement('canvas').getContext('2d', { colorSpace: 'srgb', colorType: 'float16' } as CanvasRenderingContext2DSettings);
+    if ((ctx?.getContextAttributes() as { colorType?: string } | undefined)?.colorType !== 'float16') return false;
+    const red = await createImageBitmap(new ImageData(new Uint8ClampedArray([255, 0, 0, 255]), 1, 1, { colorSpace: 'display-p3' }));
+    ctx?.drawImage(red, 0, 0);
+    const data = ctx?.getImageData(0, 0, 1, 1, { pixelFormat: 'rgba-float16' } as ImageDataSettings).data as unknown as ArrayLike<number>;
+    return (data[0] ?? 0) > 1.01;
+  });
+}
+
 test('a BT.2020 AVIF keeps its colours outside Display P3 too', async ({ page }) => {
   test.skip(!isChromium, WIDE_CANVAS_SKIP);
+  test.skip(!(await halfFloatCanvasKeepsWideColours(page)), "this browser's half-float sRGB canvas clips a decoded picture to sRGB, so the decode keeps Display P3 only");
   test.setTimeout(180_000);
   await openInHarness(page, { name: 'bt2020.avif', mimeType: 'image/avif', buffer: await retaggedAvif(9) });
   const png = decodePng(await harnessExport(page, { format: 'png', pngDepth: 16, colorSpace: 'rec2020', metadata: 'none' }));

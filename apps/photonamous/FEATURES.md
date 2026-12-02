@@ -503,7 +503,8 @@ the newer version made.
   *Import*): a picture with more than 8 bits (a 10- or 12-bit AVIF) or a
   gamut wider than sRGB (an AVIF tagged Display P3 or BT.2020, a HEIC, a
   JPEG XL) is drawn on a canvas of half floats where the browser has one
-  (else a Display P3 canvas), so its precision and its colours outside
+  that keeps such colours (else a Display P3 canvas, which keeps P3's
+  colours but not BT.2020's beyond them), so its precision and its colours outside
   sRGB reach the editor's working space (Display P3 red stays P3 red in a
   Display P3 export, BT.2020 red stays BT.2020 red in a Rec. 2020 one);
   an 8-bit sRGB AVIF takes the ordinary canvas. An

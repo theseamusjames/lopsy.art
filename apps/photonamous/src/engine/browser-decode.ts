@@ -13,7 +13,11 @@
  * arrives as 1.093, -0.227, -0.149 and BT.2020 red as 1.248, -0.388,
  * -0.142. A canvas clips to its own gamut, half floats or not, so a
  * Display P3 canvas would clip BT.2020's red to P3's: it is only the
- * fallback where there are no half floats (it keeps Display P3 at least).
+ * fallback (it keeps Display P3 at least). It is in half floats where the
+ * half-float sRGB canvas clips a decoded picture to sRGB, as Chromium 145
+ * does (there WebGL's upload also clamps an 8-bit Display P3 canvas to
+ * sRGB, but not a half-float one), and of 8 bits where there are no half
+ * floats.
  * An HDR picture (PQ or HLG) is tone-mapped to SDR by the browser's 2D
  * canvas: that is what is edited, and the Profile's note says so.
  */
@@ -48,20 +52,48 @@ export async function decodeColourOf(source: Blob, format: ImageFormat): Promise
   return { wide: heifNeedsWideDecode(heif), hdr: heifHdrTransfer(heif) };
 }
 
-let wideSettings: CanvasRenderingContext2DSettings | null = null;
+const HALF_FLOAT_SRGB = { colorSpace: 'srgb', colorType: 'float16' } as CanvasRenderingContext2DSettings;
+const HALF_FLOAT_P3 = { colorSpace: 'display-p3', colorType: 'float16' } as CanvasRenderingContext2DSettings;
+const DISPLAY_P3: CanvasRenderingContext2DSettings = { colorSpace: 'display-p3' };
 
-/** The 2D canvas settings for `colour`: the plain canvas, or extended sRGB in half floats where the browser has them, else Display P3. */
-export function decodeCanvasSettings(colour: DecodeColour): CanvasRenderingContext2DSettings | undefined {
-  if (!colour.wide) return undefined;
-  if (wideSettings) return wideSettings;
+let wideSettings: Promise<CanvasRenderingContext2DSettings> | null = null;
+
+/** The 2D canvas settings for `colour`: the plain canvas, or extended sRGB in half floats where the browser keeps a wide picture on it, else Display P3 (`wideCanvasSettings`). */
+export function decodeCanvasSettings(colour: DecodeColour): Promise<CanvasRenderingContext2DSettings | undefined> {
+  if (!colour.wide) return Promise.resolve(undefined);
+  wideSettings ??= wideCanvasSettings();
+  return wideSettings;
+}
+
+/**
+ * The half-float sRGB canvas where it holds a decoded picture's colours
+ * outside sRGB: Display P3's red, drawn on it as an `ImageBitmap` (as
+ * `decodeToCanvas` draws a photo), reads back with red above 1. Chromium
+ * 145 makes the canvas (`colorType` says float16) but clips a bitmap drawn
+ * on it to sRGB, though not a fill; Chromium 158 keeps it. Where it clips,
+ * a Display P3 canvas in half floats; where there are no half floats, one
+ * of 8 bits. A browser that cannot read the canvas back in floats is taken
+ * at its word.
+ */
+async function wideCanvasSettings(): Promise<CanvasRenderingContext2DSettings> {
   const probe = document.createElement('canvas');
   probe.width = 1;
   probe.height = 1;
   // `colorType` is newer than TypeScript's DOM types; a browser without it ignores the member.
-  const asked = { colorSpace: 'srgb', colorType: 'float16' } as CanvasRenderingContext2DSettings;
-  const got = probe.getContext('2d', asked)?.getContextAttributes() as (CanvasRenderingContext2DSettings & { colorType?: string }) | undefined;
-  wideSettings = got?.colorType === 'float16' ? asked : { colorSpace: 'display-p3' };
-  return wideSettings;
+  const ctx = probe.getContext('2d', HALF_FLOAT_SRGB);
+  const got = ctx?.getContextAttributes() as (CanvasRenderingContext2DSettings & { colorType?: string }) | undefined;
+  if (!ctx || got?.colorType !== 'float16') return DISPLAY_P3;
+  try {
+    const red = await createImageBitmap(new ImageData(new Uint8ClampedArray([255, 0, 0, 255]), 1, 1, { colorSpace: 'display-p3' }));
+    ctx.drawImage(red, 0, 0);
+    red.close();
+    // `pixelFormat` is newer than TypeScript's DOM types too: without it the read is 8-bit and says nothing.
+    const data = ctx.getImageData(0, 0, 1, 1, { pixelFormat: 'rgba-float16' } as ImageDataSettings).data as unknown as ArrayLike<number>;
+    if (data instanceof Uint8ClampedArray) return HALF_FLOAT_SRGB;
+    return (data[0] ?? 0) > 1.01 ? HALF_FLOAT_SRGB : HALF_FLOAT_P3;
+  } catch {
+    return HALF_FLOAT_SRGB;
+  }
 }
 
 /** The colour note of an HDR file edited through the browser's SDR rendering. */

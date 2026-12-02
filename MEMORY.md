@@ -1123,6 +1123,14 @@ picture.
 
 ## What the browser hands the engine from a wide-gamut or HDR picture (Chromium, measured)
 
+Measured in Chrome for Testing 158, below. Playwright 1.58's Chromium (145,
+what CI installs) differs: an `ImageBitmap` drawn on the sRGB float16
+canvas is clipped to sRGB (an `<img>`, a fill and `putImageData` are not),
+and WebGL's float upload of an 8-bit Display P3 canvas clamps to sRGB (a
+float16 Display P3 canvas, and the bitmap itself, arrive unclamped). So
+`browser-decode.ts` asks the canvas, by drawing a bitmap of P3's red, not
+its `colorType`, and falls back to a float16 Display P3 canvas there.
+
 A canvas uploaded to a WebGL **float** texture (`texImage2D(RGBA16F, FLOAT,
 canvas)`, what `uploadLayerPixelsFromCanvas` does on a float pool) arrives
 converted to sRGB but **unclamped**: a Display P3 canvas (8-bit or
