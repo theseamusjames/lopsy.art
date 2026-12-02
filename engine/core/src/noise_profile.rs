@@ -91,14 +91,26 @@
 //!   1.9 : 1 : 1.8 as on the real files), each channel's variance came out,
 //!   for X-Trans, about 1.35 times the table's sum at the pixel, the guide
 //!   and level 1, 1.15 at level 2 and near 1 at levels 3 and 4, and for
-//!   Bayer 1.24 at the pixel, 0.93 to 0.96 at the guide and levels 1 and 2
-//!   and near 1 beyond, whatever the noise's size (the Bayer demosaic takes
-//!   green from its own samples alone where the colour difference is the
-//!   rougher, which noise in one colour alone makes it, so its table holds
-//!   no red or blue noise in green and the factors carry what all three
-//!   colours together put there). [`NoiseSpread::together`] holds those
-//!   ratios (averaged over the three channels; 1 for three samples a
-//!   pixel), and a variance from the table is multiplied by it. Every
+//!   Bayer, by channel: green 1.33 at the pixel, 1.15 at the guide, 1.10
+//!   at level 1 and near 1 beyond; red and blue 1.2 at the pixel, 0.85 at
+//!   the guide and level 1, 0.93 at level 2 and near 1 beyond, whatever the
+//!   noise's size (the Bayer demosaic takes green from its own samples
+//!   alone where the colour difference is the rougher, which noise in one
+//!   colour alone makes it, so its table holds no red or blue noise in
+//!   green and green's factors carry what all three colours together put
+//!   there). [`NoiseSpread::together`] holds those ratios per channel
+//!   (X-Trans's as their mean over the three channels, in each; 1 for
+//!   three samples a pixel), and [`NoiseSpread::together_weights`] applies
+//!   them to a variance from the table: each channel's noise scaled by the
+//!   root of its own factor. On real high-ISO Bayer files the per-channel
+//!   factors keep red, green and blue predicted alike at the guide, where
+//!   one factor for the three left green about 10 % low in σ. What they
+//!   cannot carry is the correlation between channels that noise in every
+//!   colour at once gives the Bayer demosaic (at the guide, about 0.35
+//!   between green and red or blue and 0.2 between red and blue, in the
+//!   simulation and on the files alike): the table holds none, so a
+//!   direction that adds channels (luminance) is predicted low and one that
+//!   subtracts them (colour) high. Every
 //!   DNG-plane format (DNG, ARW, CR2, NEF) takes the `Bayer` table; a Bayer
 //!   RAF takes it too, although RAF's linear render runs its chroma median
 //!   after that demosaic as well, which leaves red and blue about 0.42 to
@@ -475,13 +487,13 @@ pub fn white_noise_factor(stage: usize) -> f64 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NoiseSpread {
     pub stages: [[[f32; 6]; 3]; STAGES],
-    /// Per stage, how much more noise each channel has when every colour's
-    /// samples are noisy at once than the sum of `stages` over the colours
-    /// gives: 1 for three samples a pixel; measured for the mosaics, whose
-    /// demosaics are adaptive (and X-Trans's chroma median is not linear).
-    /// Multiply a variance from
-    /// [`NoiseSpread::variance`] by it.
-    pub together: [f32; STAGES],
+    /// Per stage and per output channel (R, G, B), how much more noise that
+    /// channel has when every colour's samples are noisy at once than the
+    /// sum of `stages` over the colours gives: 1 for three samples a pixel;
+    /// measured for the mosaics, whose demosaics are adaptive (and X-Trans's
+    /// chroma median is not linear). [`NoiseSpread::together_weights`] turns
+    /// them into what a variance from [`NoiseSpread::variance`] takes.
+    pub together: [[f32; 3]; STAGES],
 }
 
 impl NoiseSpread {
@@ -496,6 +508,20 @@ impl NoiseSpread {
                 sample_variance[c] * quad
             })
             .sum()
+    }
+
+    /// What makes [`NoiseSpread::variance`] the variance with every colour
+    /// noisy at once: weights for a direction's R, G and B, and a factor.
+    /// `variance(stage, weighted direction, ..) × factor` is the variance
+    /// with each channel's noise scaled by the square root of its `together`
+    /// factor (a covariance between two channels by the root of their
+    /// product). The weights are relative to green's factor, which is the
+    /// factor returned, so where a stage's three factors are equal the
+    /// weights are exactly 1 and the variance is the table's times that
+    /// factor, bit for bit.
+    pub fn together_weights(&self, stage: usize) -> ([f32; 3], f32) {
+        let t = self.together[stage];
+        (t.map(|c| (c / t[1]).sqrt()), t[1])
     }
 }
 
@@ -520,7 +546,7 @@ fn linear_spread() -> NoiseSpread {
             k[c] = f;
         }
     }
-    NoiseSpread { stages, together: [1.0; STAGES] }
+    NoiseSpread { stages, together: [[1.0; 3]; STAGES] }
 }
 
 /// The Bayer demosaic's spread (`dng::demosaic::demosaic`), measured by
@@ -565,8 +591,16 @@ static BAYER_SPREAD: NoiseSpread = NoiseSpread {
         ],
     ],
     // All three colours noisy at once (R : G : B sample variances 1.9 : 1 :
-    // 1.8), over the sum of each alone: pixel, guide, levels 1 to 4.
-    together: [1.243, 0.953, 0.929, 0.961, 0.995, 1.006],
+    // 1.8), over the sum of each alone, per channel R, G, B: pixel, guide,
+    // levels 1 to 4.
+    together: [
+        [1.189, 1.328, 1.214],
+        [0.850, 1.153, 0.857],
+        [0.841, 1.099, 0.848],
+        [0.921, 1.029, 0.933],
+        [0.983, 1.010, 0.992],
+        [1.015, 1.011, 0.993],
+    ],
 };
 
 /// The X-Trans linear render's spread (Markesteijn, then the chroma median),
@@ -612,7 +646,8 @@ static XTRANS_SPREAD: NoiseSpread = NoiseSpread {
     ],
     // All three colours noisy at once (R : G : B sample variances 1.9 : 1 :
     // 1.8), over the sum of each alone: pixel, guide, levels 1 to 4.
-    together: [1.346, 1.380, 1.324, 1.147, 1.057, 1.024],
+    // The same factor in every channel: the mean over them.
+    together: [[1.346; 3], [1.380; 3], [1.324; 3], [1.147; 3], [1.057; 3], [1.024; 3]],
 };
 
 #[cfg(test)]
@@ -974,13 +1009,12 @@ mod tests {
         spread(source).stages.map(|entry| entry.map(|k| k.map(f64::from)))
     }
 
-    /// Each stage's `together` factor of `path` against `table`: a flat
+    /// Each stage's `together` factors of `path` against `table`: a flat
     /// field of 0.2 with Gaussian noise in every colour's samples at once,
     /// green's σ 0.004 and the others' variances in `TOGETHER_RATIO`; per
     /// channel, the measured variance over the sum of `table`'s entries for
-    /// that channel weighted by each colour's sample variance; the mean of
-    /// that over the three channels.
-    fn measure_together(path: Path, table: &[[[f64; 6]; 3]; STAGES], size: u32, seed: u64) -> [f64; STAGES] {
+    /// that channel weighted by each colour's sample variance.
+    fn measure_together(path: Path, table: &[[[f64; 6]; 3]; STAGES], size: u32, seed: u64) -> [[f64; 3]; STAGES] {
         const SIGMA: f64 = 0.004;
         let sv = TOGETHER_RATIO.map(|r| r * SIGMA * SIGMA);
         let layout = path_layout(path, size);
@@ -992,9 +1026,12 @@ mod tests {
             })
             .collect();
         let covs = stage_covariances(&render(path, &plane, size), size as usize, 1.0);
-        std::array::from_fn(|stage| {
-            (0..3).map(|ch| covs[stage][ch] / (0..3).map(|c| sv[c] * table[stage][c][ch]).sum::<f64>()).sum::<f64>() / 3.0
-        })
+        std::array::from_fn(|stage| std::array::from_fn(|ch| covs[stage][ch] / (0..3).map(|c| sv[c] * table[stage][c][ch]).sum::<f64>()))
+    }
+
+    /// The mean of a stage's three factors (X-Trans stores that).
+    fn channel_mean(t: [f64; 3]) -> f64 {
+        t.iter().sum::<f64>() / 3.0
     }
 
     /// Seven significant digits, written without trailing zeros.
@@ -1036,11 +1073,12 @@ mod tests {
         println!("{}", literal("BAYER_SPREAD", "The Bayer demosaic's spread (`dng::demosaic::demosaic`), measured by\n/// `print_measured_spread_tables`.", &bayer));
         println!("{}", literal("XTRANS_SPREAD", "The X-Trans linear render's spread (Markesteijn, then the chroma median),\n/// measured by `print_measured_spread_tables`.", &xtrans));
         let together = measure_together(Path::RafXTrans, &xtrans, SIZE, 400);
-        let values: Vec<String> = together.iter().map(|v| format!("{v:.3}")).collect();
-        println!("XTRANS_SPREAD's together: [{}]", values.join(", "));
+        let values: Vec<String> = together.iter().map(|t| format!("{:.3}", channel_mean(*t))).collect();
+        let per_channel: Vec<String> = together.iter().map(|t| format!("[{:.3}, {:.3}, {:.3}]", t[0], t[1], t[2])).collect();
+        println!("XTRANS_SPREAD's together, the mean of R, G and B: [{}] (per channel {})", values.join(", "), per_channel.join(", "));
         let bayer_together = measure_together(Path::DngBayer, &bayer, SIZE, 500);
-        let values: Vec<String> = bayer_together.iter().map(|v| format!("{v:.3}")).collect();
-        println!("BAYER_SPREAD's together: [{}]", values.join(", "));
+        let values: Vec<String> = bayer_together.iter().map(|t| format!("[{:.3}, {:.3}, {:.3}]", t[0], t[1], t[2])).collect();
+        println!("BAYER_SPREAD's together, R, G and B: [{}]", values.join(", "));
         let raf_bayer = measure_spread(Path::RafBayer, SIZE, 300);
         for stage in 0..STAGES {
             let ratio: Vec<String> = (0..3).map(|c| format!("{:.3}", raf_bayer[stage][c][c] / bayer[stage][c][c])).collect();
@@ -1072,17 +1110,55 @@ mod tests {
         }
     }
 
-    /// Re-measures the `together` factors at 768 × 768: X-Trans's and
-    /// Bayer's (both demosaics are adaptive) within 8 % of the stored ones.
+    /// Re-measures the `together` factors at 768 × 768 within 8 % of the
+    /// stored ones (both demosaics are adaptive): Bayer's per channel from
+    /// the pixel to level 2, where the channels differ; X-Trans's, and
+    /// Bayer's at levels 3 and 4 (within 2 % of 1 in every channel, where
+    /// one channel alone has too few independent samples at this size to
+    /// be measured within 8 %), as the mean of the three.
     #[test]
     fn the_stored_together_factors_match_a_fresh_measurement() {
         for (path, source) in [(Path::RafXTrans, NoiseSource::XTrans), (Path::DngBayer, NoiseSource::Bayer)] {
             let fresh = measure_together(path, &stored_table(source), 768, 11);
-            for (stage, (&kept, measured)) in spread(source).together.iter().zip(fresh).enumerate() {
-                assert!((f64::from(kept) - measured).abs() <= 0.08 * f64::from(kept), "{source:?} stage {stage}: stored {kept}, measured {measured}");
+            for (stage, (kept, measured)) in spread(source).together.iter().zip(fresh).enumerate() {
+                let per_channel = source == NoiseSource::Bayer && stage <= STAGE_LEVEL_2;
+                let (kept, measured) = if per_channel { (*kept, measured) } else { ([channel_mean(kept.map(f64::from)) as f32; 3], [channel_mean(measured); 3]) };
+                for ch in 0..3 {
+                    let k = f64::from(kept[ch]);
+                    assert!((k - measured[ch]).abs() <= 0.08 * k, "{source:?} stage {stage} channel {ch}: stored {k}, measured {}", measured[ch]);
+                }
             }
         }
-        assert_eq!(spread(NoiseSource::Linear).together, [1.0; STAGES]);
+        let xtrans = spread(NoiseSource::XTrans).together;
+        assert!(xtrans.iter().all(|t| t[0] == t[1] && t[1] == t[2]), "{xtrans:?}");
+        assert_eq!(spread(NoiseSource::Linear).together, [[1.0; 3]; STAGES]);
+    }
+
+    /// The weights are exactly 1 where a stage's factors are equal, so a
+    /// variance is the table's times the factor, bit for bit (X-Trans and
+    /// three samples a pixel); where they differ, each channel's noise is
+    /// scaled by the root of its own factor.
+    #[test]
+    fn together_weights_scale_each_channels_noise_by_its_own_factor() {
+        for source in [NoiseSource::XTrans, NoiseSource::Linear] {
+            let s = spread(source);
+            for stage in 0..STAGES {
+                let (w, k) = s.together_weights(stage);
+                assert_eq!((w, k), ([1.0; 3], s.together[stage][1]), "{source:?} {stage}");
+            }
+        }
+        let bayer = spread(NoiseSource::Bayer);
+        let sv = [1.9, 1.0, 1.8];
+        for stage in 0..STAGES {
+            let (w, k) = bayer.together_weights(stage);
+            for ch in 0..3 {
+                let unit: [f32; 3] = std::array::from_fn(|i| if i == ch { 1.0 } else { 0.0 });
+                let weighted = std::array::from_fn(|i| unit[i] * w[i]);
+                let want = bayer.variance(stage, unit, sv) * bayer.together[stage][ch];
+                let got = bayer.variance(stage, weighted, sv) * k;
+                assert!((got - want).abs() <= 1e-5 * want, "stage {stage} channel {ch}: {got} against {want}");
+            }
+        }
     }
 
     #[test]
