@@ -206,7 +206,7 @@ function difference(a: Decoded, b: Decoded, plan: TilePlan | null): Difference {
  */
 const SIXTEEN = { max: 2048, mean: 0.1, seam: 32 };
 /** The mean difference a RAW photo's lens resample is held to (`isRawLens`, below). */
-const RAW_LENS_MEAN = 0.5;
+const RAW_LENS_MEAN = 0.75;
 
 /**
  * `isRawLens`: a lens resample of a RAW photo's linear data, at its own
@@ -224,8 +224,19 @@ const RAW_LENS_MEAN = 0.5;
  * it opens: 0.163 on average, measured 2026-11-30; an A7 III ARW's with
  * its lens on, in tiles of 1024: 0.347, at 1.1 % of the values along the
  * tiles' edges and 1.0 % elsewhere, measured 2026-12-01, and the same
- * bytes as the whole on the machine's GPU on both renderers), so its mean
- * is held to 0.5; the machine's GPU's bytes still are held.
+ * bytes as the whole on the machine's GPU on both renderers). The Bayer
+ * demosaic (GBTF and MLRI) raised that ARW's to 0.525, the same on WebGPU
+ * and WebGL (measured 2026-12-02): a sharper picture gives the resample
+ * more fine detail to round differently. Its bands are still the whole
+ * frame's bit for bit (core `arw_decode.rs`), and with the lens off the
+ * tiles are within 0.001 of the whole, as before. With it on, 1.7 % of
+ * the values along the tiles' edges and 1.5 % elsewhere differ (against
+ * 1.1 % and 1.0 %), nearly all by 17 to 64 of 65535 (a half float's step
+ * or two; at most 224, as before): spread over the frame, not gathered at
+ * the edges (a mean of 0.61 within 2 pixels of one, 0.48 elsewhere), and
+ * larger where the picture's gradient is (1.08 in the steepest third
+ * against 0.02 on flat ground). So its mean is held to 0.75; the
+ * machine's GPU's bytes still are held.
  */
 export function expectNearlyWhole(name: string, whole: Buffer, tiled: Buffer, plan: TilePlan | null, isRawLens = false): void {
   if (whole.equals(tiled)) {
