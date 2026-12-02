@@ -474,6 +474,24 @@ on VRAM in e2e, hook
 texImage2D / texStorage2D (tracking the bound texture per unit) — see
 `apps/lopsy-web/e2e/transform-float-growth-vram-1019.spec.ts`.
 
+## WebGL pool textures are immutable (`texStorage2D`), uploads are `texSubImage2D`
+
+WebKit's GPU process holds more for a texture specified with
+`texImage2D(..., null)` than for one made with `texStorage2D`: with a
+40 MP photo's working image in a phone-sized WebKit window, 1.02 GB
+against 0.76 GB once the photo is ready, and 1.3 GB against 1.1 GB during
+a Perspective drag (`footprint -p <pid>`, several runs each). So the WebGL
+`TexturePool` allocates with `texStorage2D` (RGBA16F or RGBA8), and
+nothing may specify a pool texture again: no `texImage2D`,
+`copyTexImage2D` or mipmaps on one. `upload_canvas` needs the canvas,
+`w` × `h` and the texture at one size and fails otherwise.
+
+Measuring a page's own process there is harder: WebKit on a Mac collects
+JavaScript garbage late and not the same way twice, so the same drag ends
+anywhere between 0.7 and 1.9 GB. Two runs each way are not enough to tell
+a cause from that; compare the GPU process, or profile allocations in
+Chromium (`HeapProfiler.startSampling` with the collected objects kept).
+
 ## Vertical text glyph forms live in the renderer, not the shaper
 
 cosmic-text 0.12 shapes horizontally and has no feature switches, so the
