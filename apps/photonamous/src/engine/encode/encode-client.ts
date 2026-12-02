@@ -58,14 +58,25 @@ export interface EncodeClient {
    * start (or with `pageOnly`), for the rest of the page load.
    */
   usable(): Promise<boolean>;
-  /** `readExportU16`'s picture as `exportTiff16(colorSpace)`'s file. `picture.pixels` is transferred. */
-  encodeTiff16(picture: Picture16, colorSpace: number, signal?: AbortSignal): Promise<Uint8Array>;
-  /** `readExportU16`'s picture as `exportPng16(colorSpace)`'s file. `picture.pixels` is transferred. */
-  encodePng16(picture: Picture16, colorSpace: number, signal?: AbortSignal): Promise<Uint8Array>;
+  /**
+   * `readExportU16`'s picture as `exportTiff16(colorSpace)`'s file. With
+   * `pixelSpace`, the space the picture's numbers are in where it is not
+   * the file's (an engine without the working space, whose picture is
+   * sRGB), as `exportTiff16To(pixelSpace, colorSpace)`'s: converted, then
+   * encoded. `picture.pixels` is transferred.
+   */
+  encodeTiff16(picture: Picture16, colorSpace: number, signal?: AbortSignal, pixelSpace?: number): Promise<Uint8Array>;
+  /** `readExportU16`'s picture as `exportPng16(colorSpace)`'s file, or with `pixelSpace` `exportPng16To`'s, as `encodeTiff16`. `picture.pixels` is transferred. */
+  encodePng16(picture: Picture16, colorSpace: number, signal?: AbortSignal, pixelSpace?: number): Promise<Uint8Array>;
   /** The engine's `encodePqPng`. `hdr` is transferred. */
   encodePqPng(hdr: Float32Array, width: number, height: number, sdrWhiteNits: number, signal?: AbortSignal): Promise<Uint8Array>;
   /** The engine's `computeGainMap`, with its PNG, metadata and size taken. `hdr` and `sdr` are transferred. */
   computeGainMap(hdr: Float32Array, sdr: Uint8Array, width: number, height: number, sdrSpace: number, scale: number, signal?: AbortSignal): Promise<EncodedGainMap>;
+}
+
+/** A 16-bit job's `pixelSpace`, only where the pixels are in another space than the file's: a job without one is what it always was. */
+function converting(pixelSpace: number | undefined, colorSpace: number): { pixelSpace?: number } {
+  return pixelSpace === undefined || pixelSpace === colorSpace ? {} : { pixelSpace };
 }
 
 /** Long enough for the next photo of a batch export to load and render, short enough not to hold the memory for long. */
@@ -240,8 +251,8 @@ export function createEncodeClient(options: EncodeClientOptions): EncodeClient {
       scheduleIdle();
       return transport !== null;
     },
-    encodeTiff16: (picture, colorSpace, signal) => file({ kind: 'tiff16', pixels: picture.pixels, width: picture.width, height: picture.height, colorSpace }, signal),
-    encodePng16: (picture, colorSpace, signal) => file({ kind: 'png16', pixels: picture.pixels, width: picture.width, height: picture.height, colorSpace }, signal),
+    encodeTiff16: (picture, colorSpace, signal, pixelSpace) => file({ kind: 'tiff16', pixels: picture.pixels, width: picture.width, height: picture.height, colorSpace, ...converting(pixelSpace, colorSpace) }, signal),
+    encodePng16: (picture, colorSpace, signal, pixelSpace) => file({ kind: 'png16', pixels: picture.pixels, width: picture.width, height: picture.height, colorSpace, ...converting(pixelSpace, colorSpace) }, signal),
     encodePqPng: (hdr, width, height, sdrWhiteNits, signal) => file({ kind: 'pq-png', hdr, width, height, sdrWhiteNits }, signal),
     async computeGainMap(hdr, sdr, width, height, sdrSpace, scale, signal) {
       const result = await run({ kind: 'gain-map', hdr, sdr, width, height, sdrSpace, scale }, signal);

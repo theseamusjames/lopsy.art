@@ -318,10 +318,14 @@ encode in the engine, on the main thread (`encodeExportAssembly`).
 export's, byte for byte. Without the working space (the 8-bit fallback)
 no output step renders a file's space and the picture holds sRGB
 numbers, which `readExportU16` would write under the other space's tag:
-a 16-bit Display P3 or Rec. 2020 file, and the P3 PNG an 8-bit P3 file
-is drawn from, is made on the page by `exportTiff16To` or
-`exportPng16To`, which convert from sRGB on the CPU (`encodeFallback16`).
-`e2e/export-color-fallback.spec.ts` checks each file's numbers there.
+for a 16-bit Display P3 or Rec. 2020 file, and the P3 PNG an 8-bit P3
+file is drawn from, the picture is read as sRGB and the job says so
+(`pixelSpaceOf`, the job's `pixelSpace`), and the encoder converts on
+the CPU as it encodes: `encodeTiff16To` or `encodePng16To` in the
+worker, where an abort ends it as any other job, or without a worker
+the engine's joined `exportTiff16To` or `exportPng16To` on the page.
+`e2e/export-color-fallback.spec.ts` checks each file's numbers there,
+and that the worker's files are the page's, byte for byte.
 
 The UI this app shares with Lopsy is `packages/ui` (`@lopsy/ui`, see its
 `README.md`): the design tokens, reset and fonts (`src/styles/index.css`

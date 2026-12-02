@@ -3946,7 +3946,7 @@ class PhotoEngine implements DevelopEngine {
     }
     // Without a frame and at another size than the document's, the browser resizes the engine's PNG.
     const mark = !drawn && !framed && !isFullSize ? await this.markAfterResize(options, out) : null;
-    const blob = drawn ? await drawn.convertToBlob({ type: mime, quality: options.quality }) : await this.encodeFromPng16(framed ?? out, mime, options.quality, space, mark);
+    const blob = drawn ? await drawn.convertToBlob({ type: mime, quality: options.quality }) : await this.encodeFromPng16(framed ?? out, mime, options.quality, space, mark, options.signal);
     return tagColor(encodedAs(blob, mime), space);
   }
 
@@ -4038,35 +4038,29 @@ class PhotoEngine implements DevelopEngine {
   }
 
   private async encodeTiff16(space: number, signal?: AbortSignal): Promise<Blob> {
-    if (this.convertsOnFallback(space)) return this.encodeFallback16('tiff', space);
+    const pixelSpace = this.pixelSpaceOf(space);
     const inWorker = await exportEncoder.usable();
     if (this.isDisposed) throw new Error('No photo is loaded');
     this.renderFor('readback');
-    const bytes = inWorker ? await exportEncoder.encodeTiff16(await readExportU16(this.engine, space), space, signal) : await exportTiff16(this.engine, space);
+    let bytes: Uint8Array;
+    if (inWorker) bytes = await exportEncoder.encodeTiff16(await readExportU16(this.engine, pixelSpace), space, signal, pixelSpace);
+    else bytes = pixelSpace === space ? await exportTiff16(this.engine, space) : await exportTiff16To(this.engine, pixelSpace, space);
     return new Blob([bytes as BlobPart], { type: TIFF_MIME });
   }
 
   /**
-   * Whether a 16-bit file in `space` needs the fallback's conversion:
-   * without the working space no output step renders the file's space,
-   * and the engine's picture holds sRGB numbers, which `readExportU16`
-   * and `exportTiff16` would write as they are under the other space's tag.
+   * The space the numbers of the engine's 16-bit picture are in for a file
+   * in `space`. With the working space the output step renders the file's
+   * space, so it is `space`. Without it (the 8-bit fallback) no output
+   * step runs and the picture is sRGB whatever is asked for: a Display P3
+   * or Rec. 2020 file is then converted on the CPU as it is encoded, in the
+   * encoder's worker (`encodeTiff16To`, `encodePng16To`) or, without one,
+   * by the engine on the page (`exportTiff16To`, `exportPng16To`).
+   * Written as it is under the other space's tag, the file would show too
+   * saturated everywhere else.
    */
-  private convertsOnFallback(space: number): boolean {
-    return !this.isWorkingSpace && space !== SRGB;
-  }
-
-  /**
-   * The legacy path's 16-bit TIFF or PNG in Display P3 or Rec. 2020: the
-   * sRGB picture converted by the engine on the CPU to the file's space as
-   * it is encoded (`exportTiff16To`, `exportPng16To`). It is made on the
-   * page, not in the encoder's worker, which has no conversion.
-   */
-  private async encodeFallback16(format: 'tiff' | 'png', space: number): Promise<Blob> {
-    if (this.isDisposed) throw new Error('No photo is loaded');
-    this.renderFor('readback');
-    const bytes = format === 'tiff' ? await exportTiff16To(this.engine, SRGB, space) : await exportPng16To(this.engine, SRGB, space);
-    return new Blob([bytes as BlobPart], { type: format === 'tiff' ? TIFF_MIME : PNG_MIME });
+  private pixelSpaceOf(space: number): number {
+    return this.isWorkingSpace ? space : SRGB;
   }
 
   /**
@@ -4175,17 +4169,19 @@ class PhotoEngine implements DevelopEngine {
   }
 
   private async encodePng16(space = SRGB, signal?: AbortSignal): Promise<Blob> {
-    if (this.convertsOnFallback(space)) return this.encodeFallback16('png', space);
+    const pixelSpace = this.pixelSpaceOf(space);
     const inWorker = await exportEncoder.usable();
     if (this.isDisposed) throw new Error('No photo is loaded');
     this.renderFor('readback');
-    const bytes = inWorker ? await exportEncoder.encodePng16(await readExportU16(this.engine, space), space, signal) : await exportPng16(this.engine, space);
+    let bytes: Uint8Array;
+    if (inWorker) bytes = await exportEncoder.encodePng16(await readExportU16(this.engine, pixelSpace), space, signal, pixelSpace);
+    else bytes = pixelSpace === space ? await exportPng16(this.engine, space) : await exportPng16To(this.engine, pixelSpace, space);
     return new Blob([bytes as BlobPart], { type: PNG_MIME });
   }
 
-  /** For outputs larger than a drawing buffer: the engine's PNG, resized and re-encoded by the browser. */
-  private async encodeFromPng16(size: Size, mime: string, quality: number | undefined, space = SRGB, mark: PlacedWatermark | null = null): Promise<Blob> {
-    const png = await this.encodePng16(space);
+  /** For outputs larger than a drawing buffer: the engine's PNG, resized and re-encoded by the browser. An abort ends the PNG's encode (`signal`). */
+  private async encodeFromPng16(size: Size, mime: string, quality: number | undefined, space = SRGB, mark: PlacedWatermark | null = null, signal?: AbortSignal): Promise<Blob> {
+    const png = await this.encodePng16(space, signal);
     const bitmap = await createImageBitmap(png, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' });
     try {
       const out = new OffscreenCanvas(size.width, size.height);

@@ -6,7 +6,7 @@
  * an aborted export throws everywhere else (`DecodeAbortedError`).
  */
 
-import { computeGainMap, encodePng16, encodePqPng, encodeTiff16 } from '@lopsy/engine-pkg/lopsy_wasm';
+import { computeGainMap, encodePng16, encodePng16To, encodePqPng, encodeTiff16, encodeTiff16To } from '@lopsy/engine-pkg/lopsy_wasm';
 import { encodeWorkerOff } from '../develop-override';
 import { compileWasmModule, DecodeAbortedError } from '../raw/raw-decode';
 import { createEncodeClient, type EncodeTransport } from './encode-client';
@@ -55,7 +55,7 @@ const counts: EncodeCounts | null = import.meta.env.DEV && typeof window !== 'un
 
 export const exportEncoder = createEncodeClient({
   spawn: spawnEncodeWorker,
-  page: (job) => runEncodeJob({ computeGainMap, encodePng16, encodePqPng, encodeTiff16 }, job),
+  page: (job) => runEncodeJob({ computeGainMap, encodePng16, encodePng16To, encodePqPng, encodeTiff16, encodeTiff16To }, job),
   abortError: () => new DecodeAbortedError(),
   pageOnly: encodeWorkerOff,
   onEncoded: (where) => {

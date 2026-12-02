@@ -1404,8 +1404,7 @@ the newer version made.
   for a wide-gamut PNG a `cICP` chunk), or the `sRGB` chunk for an sRGB
   PNG. On a GPU without float targets, where the picture is sRGB, a
   Display P3 or Rec. 2020 file holds the same sRGB colours converted to
-  its space (on the page, not in the background encoder), so it looks
-  the same as the sRGB file in other software.
+  its space, so it looks the same as the sRGB file in other software.
 - **WebP**: an 8-bit file encoded by the browser, in sRGB or Display P3,
   tagged with the ICC profile of its space (sRGB included) and carrying
   EXIF as the other formats do. A WebP is at most 16,383 pixels on each

@@ -14,9 +14,27 @@ import { writesWebp } from './webp';
  * space's tag. Each file's colour is checked against the sRGB file's,
  * converted here with the spaces' published primaries and curves. The
  * Edit view's own colour on the fallback is not this spec's business.
+ *
+ * The conversion is the encoder's: in its worker (`encodeTiff16To`,
+ * `encodePng16To`), and on a page that cannot start one by the engine's
+ * joined converting exports. The last test holds the two to the same
+ * bytes.
  */
 
 const FALLBACK = '/?develop=no-float';
+/** The status bar on the fallback, on either build of the engine. */
+const FALLBACK_STATUS = /Web(GL|GPU) 8-bit/;
+
+declare global {
+  interface Window {
+    __photonamousEncodes?: { worker: number; page: number };
+  }
+}
+
+/** The development build's count of files each way the export encoders made them (src/engine/encode/export-encoder.ts). */
+async function encodes(page: Page): Promise<{ worker: number; page: number }> {
+  return page.evaluate(() => ({ worker: window.__photonamousEncodes?.worker ?? -1, page: window.__photonamousEncodes?.page ?? -1 }));
+}
 
 type Rgb = readonly [number, number, number];
 
@@ -189,20 +207,27 @@ async function exportAs(page: Page, format: RegExp, space: string, pngDepth?: '8
   return bytes;
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.goto(FALLBACK);
-  await page.getByRole('button', { name: /This browser/ }).click();
-  await expect(page.getByText('Your library is empty')).toBeVisible();
-  await importFiles(page, [{ name: 'red.jpg', buffer: await flatJpeg(page, '#ff0000') }]);
+/** Opens the library on `url` with the red photo selected. The first time, the library is made in this browser and the photo imported; after that the page opens on it. */
+async function openWithRed(page: Page, url: string, isImported = false): Promise<void> {
+  await page.goto(url);
+  if (!isImported) {
+    await page.getByRole('button', { name: /This browser/ }).click();
+    await expect(page.getByText('Your library is empty')).toBeVisible();
+    await importFiles(page, [{ name: 'red.jpg', buffer: await flatJpeg(page, '#ff0000') }]);
+  }
   await page.getByRole('button', { name: /^All photos/ }).click();
   await page.locator('[role="gridcell"][title="red.jpg"]').click();
+}
+
+test.beforeEach(async ({ page }) => {
+  await openWithRed(page, FALLBACK);
 });
 
 test('on the 8-bit fallback, a 16-bit Display P3 or Rec. 2020 file holds its own space’s numbers', async ({ page }) => {
   test.setTimeout(300_000);
   const srgb = png16FirstPixel(await exportAs(page, /^PNG/, 'srgb', '16-bit'));
   // The fallback is what made these: its status says so.
-  await expect(page.getByText('WebGL 8-bit')).toBeVisible();
+  await expect(page.getByText(FALLBACK_STATUS)).toBeVisible();
   // Red, and a red that sits outside neither wider space.
   expect(srgb[0]).toBeGreaterThan(60000);
   expect(srgb[1]).toBeLessThan(3000);
@@ -226,7 +251,7 @@ test('on the 8-bit fallback, a Display P3 JPEG, 8-bit PNG and WebP hold Display 
   test.setTimeout(300_000);
   const canWebp = await writesWebp(page);
   const srgb = await centreNumbers(page, await exportAs(page, /^JPEG/, 'srgb'), 'image/jpeg');
-  await expect(page.getByText('WebGL 8-bit')).toBeVisible();
+  await expect(page.getByText(FALLBACK_STATUS)).toBeVisible();
   expect(srgb[0]).toBeGreaterThan(240);
   const expected = fromSrgb(srgb, 'display-p3', 255);
 
@@ -244,4 +269,36 @@ test('on the 8-bit fallback, a Display P3 JPEG, 8-bit PNG and WebP hold Display 
     const webp = await exportAs(page, /^WebP/, 'display-p3');
     expectNear(await centreNumbers(page, webp, 'image/webp'), expected, 8);
   }
+});
+
+test('on the 8-bit fallback, the wide-gamut 16-bit files are converted in the encoder’s worker, the same files as on a page without one', async ({ page }) => {
+  test.setTimeout(300_000);
+  const formats = [
+    { format: /^PNG/, depth: '16-bit' as const },
+    { format: /^TIFF, 16-bit/, depth: undefined },
+  ];
+  const spaces = ['display-p3', 'rec2020'] as const;
+  const inWorker: Buffer[] = [];
+  let made = 0;
+  for (const space of spaces) {
+    for (const { format, depth } of formats) {
+      inWorker.push(await exportAs(page, format, space, depth));
+      made += 1;
+      expect(await encodes(page), `${space} ${format}`).toEqual({ worker: made, page: 0 });
+    }
+  }
+  await expect(page.getByText(FALLBACK_STATUS)).toBeVisible();
+
+  // A page that never starts the worker: the engine's joined converting exports (`exportPng16To`, `exportTiff16To`).
+  await openWithRed(page, `${FALLBACK}&encode-worker=off`, true);
+  let at = 0;
+  for (const space of spaces) {
+    for (const { format, depth } of formats) {
+      const onPage = await exportAs(page, format, space, depth);
+      expect(onPage.equals(inWorker[at] ?? Buffer.alloc(0)), `${space} ${format}: the worker’s file is the page’s, byte for byte`).toBe(true);
+      at += 1;
+    }
+  }
+  await expect(page.getByText(FALLBACK_STATUS)).toBeVisible();
+  expect((await encodes(page)).worker).toBe(0);
 });
