@@ -1176,7 +1176,13 @@ render 2.3 pixels from the camera's JPEG at the median, against 0.5.
 Measure a convention on many lenses of both kinds before fixing it: point
 `LOPSY_ARW_SAMPLES` at every ARW at hand, not the pinned few.
 
-An ARW opens with its distortion and fringe tables in use. Its
+An ARW opens with the corrections its camera had on: each of its
+distortion and fringe tables is in use unless the file's switch for it
+says the camera's correction was off (`LensDescription::opening`; of 42
+real files with tables, 30 open with both, 10 with fringes alone and 2
+with neither). The app's one switch shows such a photo mixed, and a
+press turns all of the data on. The file is the source of truth, so the
+photo does not change shape against the camera's own picture. Its
 vignetting table is read but not offered (`SonyModel::applies_vignetting`,
 off in `SONY`): the unit is a guess, and the camera's JPEG cannot measure
 it, since where the switch says off the JPEG keeps the fall-off too. A

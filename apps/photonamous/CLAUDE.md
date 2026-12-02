@@ -196,10 +196,13 @@ plane, a radial fall-off, a gain map, or radial curves where the file
 gives tables of radius knots: a RAF's, `raf::lens`, and a Sony ARW's,
 `arw::lens`), and the recipe's `lens` group
 adds the switch for it and three manual sliders. The switch,
-`lens.profile`, is null until set: then the description's `opensInUse`
-decides (`usesLensData`, the one place that resolves it; the engine says
-true for every format today, and would say false for one whose lens
-model is still to be checked on more cameras). `lensSettings` in that
+`lens.profile`, is null until set: then the photo has what it opens
+with, which is all of the file's corrections unless the description's
+`opening` says less (`lensDataInUse`, the one place that resolves it; a
+Sony ARW says which corrections its camera had on, and opens with those
+alone, by curves of their own; `lensDataState` is how the switch reads,
+mixed when that is part of the data). True is all of the file's
+corrections, false none. `lensSettings` in that
 file is the one builder of what the engine's lens pass takes
 (`engine/src/develop/mod.rs`, "Lens"); it returns nothing when no
 correction and no perspective is in use, and then every call is the one

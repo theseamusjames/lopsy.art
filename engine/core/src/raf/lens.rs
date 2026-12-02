@@ -283,7 +283,7 @@ pub fn describe(tables: &LensTables, width: u32, height: u32, orientation: u16, 
         gain_map: None,
         curves: Some(curves),
         corrects,
-        opens_in_use: true,
+        opening: None,
     })
 }
 

@@ -401,10 +401,11 @@ export interface Recipe {
   /**
    * Lens corrections. `profile` uses the corrections the file itself carries
    * (a DNG's opcode lists, a RAF's or an ARW's tables) when it has them;
-   * null until set, which is the file's own default (whether its lens data
-   * opens in use: `LensDescription.opensInUse` in the app). Distortion,
-   * Vignetting and Color fringes are manual, −100..100, and work on any
-   * photo.
+   * null until set, which is how the photo opens: all of them, or, where
+   * the file says which its camera had on (a Sony ARW), those alone
+   * (`LensDescription.opening` in the app). True is all of them, false
+   * none. Distortion, Vignetting and Color fringes are manual, −100..100,
+   * and work on any photo.
    */
   readonly lens: { readonly profile: boolean | null; readonly distortion: number; readonly vignetting: number; readonly fringes: number };
   /** One curve per channel; the identity is [{0,0},{1,1}]. */
@@ -702,7 +703,7 @@ export const DEFAULT_RECIPE: Recipe = {
   // Null is the photo's own default (`detail-defaults.ts`): some sharpening and noise reduction for a RAW, none otherwise.
   sharpness: { amount: null, radius: 1, edges: null },
   noise: { luminance: null, color: null, detail: 50 },
-  // Null is the file's own default: its corrections are used when it carries them and they open in use.
+  // Null is as the photo opens: the file's corrections where it carries them, or the ones its camera had on where the file says.
   lens: { profile: null, distortion: 0, vignetting: 0, fringes: 0 },
   curves: { luminance: IDENTITY_CURVE, red: IDENTITY_CURVE, green: IDENTITY_CURVE, blue: IDENTITY_CURVE },
   colorCurves: {

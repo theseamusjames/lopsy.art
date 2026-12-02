@@ -97,9 +97,10 @@ describe('parseRawDescription', () => {
       corrects: { distortion: true, fringes: false, falloff: false },
     };
     // A description without a gain map reads as one that says it has none.
-    expect(parseRawDescription(described({ format: 'dng', lens })).lens).toEqual({ ...lens, gainMap: null, curves: null, opensInUse: true });
-    // The engine says whether the corrections open in use (an ARW's do not yet).
-    expect(parseRawDescription(described({ format: 'arw', lens: { ...lens, opensInUse: false } })).lens?.opensInUse).toBe(false);
+    expect(parseRawDescription(described({ format: 'dng', lens })).lens).toEqual({ ...lens, gainMap: null, curves: null, opening: null });
+    // The engine says what the photo opens with where that is not all of it (an ARW whose camera had a correction off).
+    const nothing = { distortion: false, fringes: false, falloff: false };
+    expect(parseRawDescription(described({ format: 'arw', lens: { ...lens, opening: { corrects: nothing } } })).lens?.opening).toEqual({ corrects: nothing, curves: null });
     expect(parseRawDescription(described()).lens).toBeNull();
     expect(parseRawDescription(described({ lens: null })).lens).toBeNull();
     // A malformed lens is none: the photo still opens.

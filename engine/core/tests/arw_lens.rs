@@ -22,6 +22,11 @@
 //! render. The files the other tests pin (an RX100 III, an A6000, an
 //! A7 III and three A7 IV) all pass.
 //!
+//! The switches also decide what a photo opens with (`arw::lens`, "What
+//! the photo opens with"): the second test reads every file's and checks
+//! the description's `opening` against them, and that the curves of the
+//! tables the camera had on are ones the lens pass takes.
+//!
 //! For every ARW in `LOPSY_ARW_SAMPLES`; without it the test notes that and
 //! passes. `LOPSY_ARW_LENS_MODEL`, four numbers separated by commas (the
 //! distortion, fringe and vignetting units and the last knot's radius, as
@@ -96,6 +101,62 @@ fn an_arws_lens_tables_agree_with_its_own_jpeg() {
         for o in &outside {
             println!("OUTSIDE | {o}");
         }
+    }
+    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// The corrections named, for a line of the report.
+fn named(c: lopsy_core::lens::LensCorrects) -> String {
+    let parts: Vec<&str> = [(c.distortion, "distortion"), (c.fringes, "fringes"), (c.falloff, "vignetting")].iter().filter(|(on, _)| *on).map(|(_, n)| *n).collect();
+    if parts.is_empty() { "nothing".into() } else { parts.join(" + ") }
+}
+
+#[test]
+fn an_arw_opens_with_the_corrections_its_camera_had_on() {
+    use lopsy_core::lens::{check_curves, LensCorrects};
+    let Some(paths) = files("LOPSY_ARW_SAMPLES", "arw") else { return };
+    let mut tally: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut failures = Vec::new();
+    for (i, path) in paths.iter().enumerate() {
+        let data = std::fs::read(path).unwrap();
+        let Ok(info) = arw::read_info(&data) else { continue };
+        let t = &info.lens_tables;
+        let mut log = Vec::new();
+        let Some(d) = arw::lens::describe(t, info.crop.width, info.crop.height, info.orientation, &mut log) else {
+            *tally.entry("no lens data".into()).or_default() += 1;
+            continue;
+        };
+        // Off only where the camera's switch says off; the vignetting
+        // table, were it offered, is one the camera had off.
+        let expected = LensCorrects { distortion: d.corrects.distortion && t.distortion_switch != Some(0), fringes: d.corrects.fringes && t.fringe_switch != Some(0), falloff: false };
+        let opens = d.opening.as_ref().map_or(d.corrects, |o| o.corrects);
+        println!("OPENS | #{} {} | switches fringe {:?} distortion {:?} | offers {} | opens with {}", i + 1, info.camera_model, t.fringe_switch, t.distortion_switch, named(d.corrects), named(opens));
+        *tally.entry(format!("offers {}, opens with {}", named(d.corrects), named(opens))).or_default() += 1;
+        if opens != expected {
+            failures.push(format!("#{}: opens with {}, the switches say {}", i + 1, named(opens), named(expected)));
+        }
+        match &d.opening {
+            None => {}
+            Some(o) if o.corrects == d.corrects => failures.push(format!("#{}: an opening that is all the file offers", i + 1)),
+            Some(o) => match &o.curves {
+                None if o.corrects == LensCorrects::default() => {}
+                None => failures.push(format!("#{}: opens with {} and no curves for them", i + 1, named(o.corrects))),
+                Some(c) => {
+                    if let Err(why) = check_curves(c) {
+                        failures.push(format!("#{}: the opening's curves are refused: {why}", i + 1));
+                    }
+                    if LensCorrects::of_curves(c) != o.corrects {
+                        failures.push(format!("#{}: the opening's curves correct {}, not {}", i + 1, named(LensCorrects::of_curves(c)), named(o.corrects)));
+                    }
+                }
+            },
+        }
+        if let Some(l) = log.iter().find(|l| l.contains("opens with nothing in use: the tables")) {
+            failures.push(format!("#{}: {l}", i + 1));
+        }
+    }
+    for (what, n) in &tally {
+        println!("OPENS TALLY | {n:2} | {what}");
     }
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
 }

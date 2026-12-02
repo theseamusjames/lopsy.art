@@ -86,6 +86,18 @@ import { HOLD_WORKING_IMAGE, previewCount, settledPreview, waitForPreview, waitF
  * been measured on enough bodies, and the records from then, moved to the
  * lens-off key unchanged, hold the switch turned off to that render.
  *
+ * Lens-on records. An ARW opens with the corrections its camera had on,
+ * which may be part of its lens data (the A7 III sample: fringes, not
+ * distortion; the switch mixed) or none (the A6000 sample; the switch
+ * off). Such a sample is fingerprinted three times: as it opens, under
+ * `<key> <recipe>`; with the switch pressed on, which is all of its data,
+ * under `<key> <recipe>:lens-on`; and with it pressed off, under the
+ * lens-off key. Reset Lens then puts the switch back as the photo opened,
+ * which must give the first render back, and a photo that opened with
+ * nothing in use must render as its lens-off record. The two samples'
+ * lens-on records are their `<key> <recipe>` records from when every ARW
+ * opened with all of its lens data in use, moved to the new key unchanged.
+ *
  * Needs LOPSY_RAF_SAMPLES (and the others for their files); each set is
  * skipped without its variable. LOPSY_RAW_PARITY_UPDATE=1 records the
  * current renders for the key the run is on (other keys are kept): run it
@@ -128,6 +140,8 @@ const isUpdate = process.env.LOPSY_RAW_PARITY_UPDATE === '1';
 const isUpdateLensOff = process.env.LOPSY_RAW_PARITY_UPDATE_LENS_OFF === '1';
 /** The suffix of a lens-off record's recipe: `<key> <recipe>:lens-off`. */
 const LENS_OFF = ':lens-off';
+/** The suffix of the record with all of the lens data on, of a sample that opens with less: `<key> <recipe>:lens-on`. */
+const LENS_ON = ':lens-on';
 const STORE = join(dirname(fileURLToPath(import.meta.url)), 'raw-parity');
 const GRID_COLUMNS = 12;
 const GRID_ROWS = 8;
@@ -289,6 +303,16 @@ async function offersLens(page: Page): Promise<boolean> {
   return (await toggle.getAttribute('aria-disabled')) !== 'true';
 }
 
+/** How the Lens switch reads: all of the photo's lens data in use, part of it (mixed) or none. */
+async function lensSwitchState(page: Page): Promise<'on' | 'part' | 'off'> {
+  return lensSwitch(page).evaluate((box: HTMLInputElement) => (box.indeterminate ? 'part' : box.checked ? 'on' : 'off'));
+}
+
+/** Presses Reset Lens, which puts the switch back as the photo opened, and waits for the render. */
+async function resetLens(page: Page): Promise<void> {
+  await edit(page, () => page.getByRole('complementary', { name: 'Edits' }).getByRole('button', { name: 'Reset Lens' }).click());
+}
+
 /** Turns the Lens switch to `isOn` and waits for the render, as a recipe's edit does. */
 async function setLensSwitch(page: Page, isOn: boolean): Promise<void> {
   const toggle = lensSwitch(page);
@@ -379,6 +403,9 @@ function writeStore(name: string, stored: Map<string, string[]>): void {
     ...([...stored.keys()].some((id) => id.endsWith(LENS_OFF))
       ? [`# A recipe ending ${LENS_OFF} is the render with the Lens switch off, as it was before lens corrections: rewritten only with LOPSY_RAW_PARITY_UPDATE_LENS_OFF=1.`]
       : []),
+    ...([...stored.keys()].some((id) => id.endsWith(LENS_ON))
+      ? [`# A recipe ending ${LENS_ON} is the render with the Lens switch pressed on (all of the file's lens data), of a photo that opens with less.`]
+      : []),
   ];
   const body = [...stored.keys()].sort().flatMap((id) => stored.get(id) ?? []);
   writeFileSync(storePath(name), [...header, ...body, ''].join('\n'));
@@ -436,12 +463,30 @@ async function checkSample(page: Page, name: string, path: string, queries: read
     const isLensOffStored = [...stored.keys()].some((id) => id.startsWith(`${key} `) && id.endsWith(LENS_OFF));
     if (isLensOffStored && !hasLens) problems.push(`${key}: lens-off records are stored, but the page does not offer the Lens switch`);
     const checksLensOff = hasLens && (isLensOffStored || requiresLensOff || isUpdateLensOff);
-    console.log(`${name} ${key}: the Lens switch is ${hasLens ? 'offered' : 'unavailable'}${checksLensOff ? '; lens-off fingerprints too' : ''}`);
+    // What the photo opens with: all of its lens data, or what its camera had on (part of it, or none).
+    const opens = hasLens ? await lensSwitchState(page) : 'on';
+    console.log(`${name} ${key}: the Lens switch is ${hasLens ? `offered, ${opens} as the photo opens` : 'unavailable'}${checksLensOff ? '; lens-off fingerprints too' : ''}`);
     for (const recipe of RECIPES) {
       const profile = await recipe.apply(page, storedProfile);
       const print = await settledFingerprint(page);
       check(recipe.name, print, profile, isUpdate);
       if (!checksLensOff) continue;
+      if (opens !== 'on') {
+        // Mixed or off, a press turns all of the data on; the next turns it off.
+        await edit(page, () => lensSwitch(page).click());
+        expect(await lensSwitchState(page)).toBe('on');
+        check(`${recipe.name}${LENS_ON}`, await settledFingerprint(page), profile, isUpdate);
+        await setLensSwitch(page, false);
+        const off = await settledFingerprint(page);
+        check(`${recipe.name}${LENS_OFF}`, off, profile, isUpdateLensOff);
+        if (opens === 'off' && off.hash !== print.hash) problems.push(`${print.key} ${recipe.name}: the photo opens with no lens data in use, but renders ${print.hash}, not the ${off.hash} of the switch off`);
+        // As it opened again, for the next (cumulative) recipe.
+        await resetLens(page);
+        expect(await lensSwitchState(page)).toBe(opens);
+        const again = await settledFingerprint(page);
+        if (again.hash !== print.hash) problems.push(`${print.key} ${recipe.name}: with the switch as the photo opened again the render is ${again.hash}, not ${print.hash}`);
+        continue;
+      }
       // The same recipe with the switch off, then on again for the next (cumulative) recipe.
       await setLensSwitch(page, false);
       check(`${recipe.name}${LENS_OFF}`, await settledFingerprint(page), profile, isUpdateLensOff);

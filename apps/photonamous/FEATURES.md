@@ -488,11 +488,14 @@ the newer version made.
   the frame stays filled and keeps its size. A Sony ARW whose camera
   recorded its lens's tables (newer bodies do; the older NEX and A-mount
   files seen do not) offers its distortion and colour fringe corrections the
-  same way, scaled as the camera's own picture is, but opens with them
-  off: turn on *Use the photo's lens data* to apply them. Its light
-  fall-off is already corrected in the sensor data when the camera's own
-  vignetting correction was on; when it was off, the switch corrects that
-  too. Canon CR2 opens full size, 12- and 14-bit (a dual-pixel
+  same way, scaled as the camera's own picture is, and opens with the
+  ones the camera itself had on: the file records whether the camera's
+  distortion correction and its fringe correction were on, and each is
+  in use when the photo opens only if it was, so the photo keeps the
+  shape of the camera's own picture. *Use the photo's lens data* turns
+  all of them on, or all off. Its light fall-off is already corrected in
+  the sensor data when the camera's own vignetting correction was on;
+  when it was off, it is not corrected. Canon CR2 opens full size, 12- and 14-bit (a dual-pixel
   RAW from its first frame); Nikon NEF opens 12- and 14-bit,
   uncompressed and compressed (lossless and lossy). Neither applies the lens corrections or picture styles the
   camera records. A file the
@@ -1063,9 +1066,17 @@ the newer version made.
     line under the switch says which: distortion, colour fringes, light
     fall-off. Turning it off shows the photo as the sensor recorded it.
     A Sony ARW's are distortion and colour fringes only: its light
-    fall-off table is not applied. Reset puts the switch back on. A
-    photo whose file carries none has the switch off and unavailable,
-    with "This photo carries no lens data."
+    fall-off table is not applied. Reset puts the switch back as the
+    photo opened. A photo whose file carries none has the switch off and
+    unavailable, with "This photo carries no lens data."
+  - A Sony ARW opens with the corrections its camera had on. With all
+    of them on it is as above. With only some (the camera's distortion
+    correction off and its fringe correction on is common) the switch
+    is mixed, and the line says so: "Corrects distortion and colour
+    fringes. Only colour fringes are in use, as the camera had it." A
+    press then turns all of the data on, and the next turns it off.
+    With none on in the camera, the switch is off when the photo opens
+    and the line ends "Not in use, as the camera had it."
   - The three sliders (−100..100) work on any photo, RAW or not, on top
     of the file's corrections when those are on. Distortion straightens
     lines that bow outwards (positive) or inwards (negative), and keeps

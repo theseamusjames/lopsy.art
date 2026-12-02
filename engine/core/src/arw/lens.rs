@@ -22,7 +22,8 @@
 //! `n` = 11 (an APS-C body of 2014) and 16. The distortion and fringe
 //! switches record what the camera did to its own JPEG; their tables
 //! describe the lens either way and are read whatever the switch says,
-//! except where it says there is no table. Vignetting is different: with
+//! except where it says there is no table. The switch decides what the
+//! photo opens with (below). Vignetting is different: with
 //! the camera's vignetting correction on, the raw data already has it (on
 //! every file measured, the uncorrected render's fall-off is the camera
 //! JPEG's within 0.08 EV, and the table would add 0.6 to 1 EV more at
@@ -66,8 +67,19 @@
 //!   off the JPEG keeps the lens's fall-off as the raw data does. So the
 //!   table is read and checked but not offered
 //!   ([`SonyModel::applies_vignetting`], off in [`SONY`]) until a flat
-//!   field has measured its unit: an ARW opens with its corrections in
-//!   use, and one of unknown strength is not put on a photo by default.
+//!   field has measured its unit.
+//!
+//! **What the photo opens with.** The file says what the camera did, and
+//! the photo opens the same way, so it does not change shape against the
+//! camera's own picture: a distortion or fringe table whose switch says the
+//! camera's correction was off (0) is offered but not in use until the
+//! photographer turns the photo's lens data on
+//! (`LensDescription::opening` holds what is in use, with the curves of
+//! those tables alone). Any other switch value, and a table with no switch
+//! beside it, opens in use. The vignetting table, were it offered, would
+//! open not in use: it applies only where the camera had the correction
+//! off. On the 47 files measured, 30 open with distortion and fringes in
+//! use, 10 with fringes alone and 2 with nothing.
 //!
 //! Anything else (a missing or damaged table, a count out of range, a
 //! value past the limits below, curves the lens pass refuses) offers no
@@ -75,7 +87,7 @@
 //! the file opens either way.
 
 use crate::dng::tiff::IfdEntry;
-use crate::lens::{check_curves, fill_scale, LensCorrects, LensCurves, LensDescription, CURVE_SAMPLES};
+use crate::lens::{check_curves, fill_scale, LensCorrects, LensCurves, LensDescription, LensOpening, CURVE_SAMPLES};
 
 /// The vignetting switch and table, in the raw IFD.
 pub const VIGNETTING_SWITCH_TAG: u16 = 0x7031;
@@ -94,6 +106,10 @@ const NO_TABLE: i32 = 255;
 /// in the raw data: the only one under which the vignetting table is
 /// applied.
 const VIGNETTING_OFF: i16 = 256;
+/// The distortion and fringe switches' value that says the camera's own
+/// correction was off: the photo then opens with that table not in use.
+const DISTORTION_OFF: i16 = 0;
+const FRINGE_OFF: i16 = 0;
 
 /// The fewest and most knots a table may have.
 pub const MIN_KNOTS: usize = 2;
@@ -300,6 +316,64 @@ pub(crate) fn table_reach(distortion: &Table, width: f64, height: f64) -> f64 {
     k
 }
 
+/// The radial curves of the tables given (each as read, or left out) on a
+/// frame of `w × h`, with the fill scale and the multiple of the radius at
+/// which the distortion table is read (both 1 without one).
+fn curves_of(distortion: Option<&Table>, fringes: Option<&[Table; 2]>, vignetting: Option<&Table>, w: f64, h: f64) -> (LensCurves, f64, f64) {
+    let k = distortion.map_or(1.0, |t| table_reach(t, w, h));
+    let scale_g = |u: f64| distortion.map_or(1.0, |t| 1.0 + t.at(k * u));
+    let c = if distortion.is_some() { fill_scale(scale_g, w, h) } else { 1.0 };
+    let radius = |i: usize| i as f64 * CURVE_STEP;
+    let warp = (distortion.is_some() || fringes.is_some()).then(|| {
+        let mut planes = [Vec::with_capacity(CURVE_SAMPLES), Vec::with_capacity(CURVE_SAMPLES), Vec::with_capacity(CURVE_SAMPLES)];
+        for i in 0..CURVE_SAMPLES {
+            let u = radius(i);
+            let green = c * scale_g(u);
+            let rho = u * green;
+            let (r, b) = fringes.map_or((0.0, 0.0), |[r, b]| (r.at(rho), b.at(rho)));
+            planes[0].push(green * (1.0 + r));
+            planes[1].push(green);
+            planes[2].push(green * (1.0 + b));
+        }
+        planes
+    });
+    let gain = vignetting.map(|t| (0..CURVE_SAMPLES).map(|i| t.at(radius(i)).exp2()).collect());
+    (LensCurves { step: CURVE_STEP, warp, gain }, c, k)
+}
+
+/// What is in use when the photo opens, where the camera's switches say it
+/// had on less than `corrects` offers (the module docs): each correction
+/// offered and not switched off, with the curves of those alone. `None`
+/// when that is all of them.
+fn opening_of(tables: &LensTables, corrects: LensCorrects, distortion: Option<&Table>, fringes: Option<&[Table; 2]>, w: f64, h: f64, log: &mut Vec<String>) -> Option<LensOpening> {
+    let camera = LensCorrects {
+        distortion: corrects.distortion && tables.distortion_switch != Some(DISTORTION_OFF),
+        fringes: corrects.fringes && tables.fringe_switch != Some(FRINGE_OFF),
+        // Offered only where the camera's own correction was off.
+        falloff: false,
+    };
+    if camera == corrects {
+        return None;
+    }
+    let names = |c: LensCorrects| {
+        let parts: Vec<&str> = [(c.distortion, "distortion"), (c.fringes, "fringes"), (c.falloff, "vignetting")].iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect();
+        if parts.is_empty() { "nothing".to_string() } else { parts.join(" and ") }
+    };
+    let off = LensCorrects { distortion: corrects.distortion && !camera.distortion, fringes: corrects.fringes && !camera.fringes, falloff: corrects.falloff };
+    let nothing = LensOpening { corrects: LensCorrects::default(), curves: None };
+    if camera == LensCorrects::default() {
+        log.push(format!("[ARW lens] opens with nothing in use: the camera had {} off", names(off)));
+        return Some(nothing);
+    }
+    let (curves, _, _) = curves_of(distortion.filter(|_| camera.distortion), fringes.filter(|_| camera.fringes), None, w, h);
+    if let Err(why) = check_curves(&curves) {
+        log.push(format!("[ARW lens] opens with nothing in use: the tables the camera had on give curves the lens pass refuses ({why})"));
+        return Some(nothing);
+    }
+    log.push(format!("[ARW lens] opens with {} in use: the camera had {} off", names(camera), names(off)));
+    Some(LensOpening { corrects: camera, curves: Some(curves) })
+}
+
 /// [`describe`] by `model`'s conventions.
 pub fn describe_with(tables: &LensTables, model: &SonyModel, width: u32, height: u32, orientation: u16, log: &mut Vec<String>) -> Option<LensDescription> {
     if !tables.any() {
@@ -323,25 +397,7 @@ pub fn describe_with(tables: &LensTables, model: &SonyModel, width: u32, height:
         return None;
     }
     let (w, h) = (f64::from(width), f64::from(height));
-    let k = distortion.as_ref().map_or(1.0, |t| table_reach(t, w, h));
-    let scale_g = |u: f64| distortion.as_ref().map_or(1.0, |t| 1.0 + t.at(k * u));
-    let c = if distortion.is_some() { fill_scale(scale_g, w, h) } else { 1.0 };
-    let radius = |i: usize| i as f64 * CURVE_STEP;
-    let warp = (corrects.distortion || corrects.fringes).then(|| {
-        let mut planes = [Vec::with_capacity(CURVE_SAMPLES), Vec::with_capacity(CURVE_SAMPLES), Vec::with_capacity(CURVE_SAMPLES)];
-        for i in 0..CURVE_SAMPLES {
-            let u = radius(i);
-            let green = c * scale_g(u);
-            let rho = u * green;
-            let (r, b) = fringes.as_ref().map_or((0.0, 0.0), |[r, b]| (r.at(rho), b.at(rho)));
-            planes[0].push(green * (1.0 + r));
-            planes[1].push(green);
-            planes[2].push(green * (1.0 + b));
-        }
-        planes
-    });
-    let gain = vignetting.as_ref().map(|t| (0..CURVE_SAMPLES).map(|i| t.at(radius(i)).exp2()).collect());
-    let curves = LensCurves { step: CURVE_STEP, warp, gain };
+    let (curves, c, k) = curves_of(distortion.as_ref(), fringes.as_ref(), vignetting.as_ref(), w, h);
     if let Err(why) = check_curves(&curves) {
         log.push(format!("[ARW lens] no lens corrections: the tables give curves the lens pass refuses ({why})"));
         return None;
@@ -360,6 +416,7 @@ pub fn describe_with(tables: &LensTables, model: &SonyModel, width: u32, height:
         v.0,
         v.1
     ));
+    let opening = opening_of(tables, corrects, distortion.as_ref(), fringes.as_ref(), w, h, log);
     let (ow, oh) = if (5..=8).contains(&orientation) { (h, w) } else { (w, h) };
     Some(LensDescription {
         centre: [ow / 2.0, oh / 2.0],
@@ -370,7 +427,7 @@ pub fn describe_with(tables: &LensTables, model: &SonyModel, width: u32, height:
         gain_map: None,
         curves: Some(curves),
         corrects,
-        opens_in_use: true,
+        opening,
     })
 }
 
@@ -497,7 +554,7 @@ mod tests {
         let d = describe(&tables_of(&entries(16, 257, barrel(16))), 6000, 4000, 1, &mut log).unwrap();
         // The camera's vignetting correction was on: the raw data has it.
         assert_eq!(d.corrects, LensCorrects { distortion: true, fringes: true, falloff: false });
-        assert!(d.opens_in_use, "an ARW's corrections open in use");
+        assert_eq!(d.opening, None, "both switches on: the photo opens with all of it in use");
         assert!(log.iter().any(|l| l.contains("no vignetting correction") && l.contains("switch 257")), "{log:?}");
         assert!(log.last().unwrap().starts_with("[ARW lens] distortion -6.104..0.000 %"), "{log:?}");
         assert_eq!((d.centre, d.radius, d.axes), ([3000.0, 2000.0], 3000.0f64.hypot(2000.0), [1.0, 0.0, 0.0, 1.0]));
@@ -529,6 +586,79 @@ mod tests {
         // Orientation turns the frame, not the radial model.
         let turned = describe(&tables_of(&entries(16, 257, barrel(16))), 6000, 4000, 8, &mut Vec::new()).unwrap();
         assert_eq!((turned.centre, turned.curves), ([2000.0, 3000.0], d.curves.clone()));
+    }
+
+    /// [`entries`] with the fringe and distortion switches as given, each
+    /// left out of the file when `None`.
+    fn switched(fringe: Option<i16>, distortion: Option<i16>) -> LensTables {
+        let mut e = entries(16, 257, barrel(16));
+        e[2].2 = vec![fringe.unwrap_or(0)];
+        e[4].2 = vec![distortion.unwrap_or(0)];
+        e.retain(|(tag, _, _)| !(*tag == FRINGE_SWITCH_TAG && fringe.is_none() || *tag == DISTORTION_SWITCH_TAG && distortion.is_none()));
+        tables_of(&e)
+    }
+
+    #[test]
+    fn a_photo_opens_with_what_the_cameras_switches_had_on() {
+        let both = LensCorrects { distortion: true, fringes: true, falloff: false };
+        let described = |fringe, distortion, log: &mut Vec<String>| describe(&switched(fringe, distortion), 6000, 4000, 1, log).unwrap();
+        let full = described(Some(1), Some(1), &mut Vec::new());
+        let full_warp = full.curves.as_ref().unwrap().warp.as_ref().unwrap();
+
+        // Distortion off in the camera: offered, and the photo opens with
+        // the fringes alone, on a frame that is not moved.
+        let mut log = Vec::new();
+        let d = described(Some(1), Some(0), &mut log);
+        assert_eq!((d.corrects, &d.curves), (both, &full.curves), "what the file offers does not depend on the switches");
+        let o = d.opening.as_ref().unwrap();
+        assert_eq!(o.corrects, LensCorrects { distortion: false, fringes: true, falloff: false });
+        let c = o.curves.as_ref().unwrap();
+        assert_eq!(LensCorrects::of_curves(c), o.corrects);
+        assert!(c.gain.is_none() && check_curves(c).is_ok());
+        let w = c.warp.as_ref().unwrap();
+        for i in [0, 12, 30, 45, 57, 63] {
+            let u = i as f64 * CURVE_STEP;
+            assert_eq!(w[1][i], 1.0, "sample {i}: green moves without the distortion table");
+            let red = 1.0 + at(u, &|x| 400.0 * x) / 2_097_152.0;
+            let blue = 1.0 + at(u, &|x| -300.0 * x) / 2_097_152.0;
+            assert!((w[0][i] - red).abs() < 1e-12 && (w[2][i] - blue).abs() < 1e-12, "sample {i}");
+        }
+        assert_eq!(log.last().unwrap(), "[ARW lens] opens with fringes in use: the camera had distortion off");
+
+        // Fringes off in the camera: the distortion alone, every plane the
+        // full curves' green.
+        let mut log = Vec::new();
+        let o = described(Some(0), Some(17), &mut log).opening.unwrap();
+        assert_eq!(o.corrects, LensCorrects { distortion: true, fringes: false, falloff: false });
+        let w = o.curves.as_ref().unwrap().warp.as_ref().unwrap();
+        assert!(w.iter().all(|plane| plane == &full_warp[1]));
+        assert_eq!(log.last().unwrap(), "[ARW lens] opens with distortion in use: the camera had fringes off");
+
+        // Both off: nothing in use, everything still offered.
+        let mut log = Vec::new();
+        let d = described(Some(0), Some(0), &mut log);
+        assert_eq!((d.corrects, d.opening), (both, Some(LensOpening { corrects: LensCorrects::default(), curves: None })));
+        assert_eq!(log.last().unwrap(), "[ARW lens] opens with nothing in use: the camera had distortion and fringes off");
+
+        // Any other value, and no switch at all: in use.
+        for (fringe, distortion) in [(Some(1), Some(17)), (None, None), (Some(1), None), (Some(3), Some(2))] {
+            assert_eq!(described(fringe, distortion, &mut Vec::new()).opening, None, "{fringe:?} {distortion:?}");
+        }
+
+        // A table the file does not offer is not counted as switched off.
+        let mut e = entries(16, 257, barrel(16));
+        e[4].2 = vec![0];
+        e[5].2 = table(&[40; 16], 17);
+        let d = describe(&tables_of(&e), 6000, 4000, 1, &mut Vec::new()).unwrap();
+        assert_eq!((d.corrects, d.opening), (LensCorrects { distortion: false, fringes: true, falloff: false }, None));
+
+        // The vignetting table, offered, opens not in use: it applies only
+        // where the camera had the correction off.
+        let lit = describe_with(&tables_of(&entries(16, 256, barrel(16))), &WITH_VIGNETTING, 6000, 4000, 1, &mut Vec::new()).unwrap();
+        assert!(lit.corrects.falloff);
+        let o = lit.opening.unwrap();
+        assert_eq!(o.corrects, both);
+        assert_eq!(o.curves, Some(LensCurves { gain: None, ..lit.curves.unwrap() }));
     }
 
     #[test]
