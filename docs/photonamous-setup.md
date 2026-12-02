@@ -381,6 +381,18 @@ cd apps/lopsy-web && npx playwright test e2e/photos-handoff.spec.ts --project=ch
 ```
 
 No test talks to Google: the Drive tests use photos-core's fake Drive.
+
+**Against production.** To tell whether a failing spec was failing
+before a change, run it against photonamous.com instead of building the
+base branch: `npm run test:e2e:prod:photos -- site.spec.ts`
+(`apps/photonamous/playwright.prod.config.ts`; Lopsy's is
+`npm run test:e2e:prod -- <spec>`, against lopsy.art). Few specs can run
+there. Production offers no library on this computer, no Edit harness
+and no fake Drive, so only `site.spec.ts` and `offline.spec.ts` run, and
+their tests that open "This browser" are left out (the script says
+which). Any other spec is refused before anything starts, with the
+reason; `scripts/e2e-prod.mjs` holds the list. Production runs main: for
+a PR stacked on an unmerged branch it is not the baseline.
 A spec that needs a large library does not import it through the page:
 `apps/photonamous/e2e/seeded-drive.ts` writes one into the fake Drive with
 photos-core's own library session, a thousand photos in about two

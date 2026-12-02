@@ -499,7 +499,7 @@ there is a document, a drag or an import.
 ## Commands
 
 ```bash
-npm run wasm:build:dev     # the engine, once (or after engine changes)
+npm run wasm:build:e2e     # the engine for e2e runs, once (or after engine changes); wasm:build:wgpu:e2e for WebGPU
 npm run dev:photonamous    # http://localhost:5174; npm run dev starts Lopsy with it
 npm run test:photos        # Vitest: packages/ui, photos-core, then the app
 npm run typecheck:photos
@@ -509,6 +509,7 @@ npm run build-storybook:photos  # static build (storybook-static/; delete it aft
 npm run test:e2e:photos    # Playwright, on WebGPU (the app's default)
 PHOTONAMOUS_RENDERER=webgl npm run test:e2e:photos   # Playwright on WebGL
 PHOTONAMOUS_BROWSER=firefox npm run test:e2e:photos  # in Playwright's Firefox (or webkit); both run WebGL
+npm run test:e2e:prod:photos -- site.spec.ts   # against photonamous.com: was it failing already? (docs/photonamous-setup.md, section 5)
 
 # The production build, as photonamous.com serves it (spec 6.3)
 npm run build:photos       # apps/photonamous/dist; the engine must be built first
