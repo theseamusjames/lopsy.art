@@ -114,14 +114,14 @@ async function chroma(page: Page, keep: boolean): Promise<Chroma> {
   );
 }
 
-test.describe('Edge fringes', () => {
+test.describe('Edge Fringing', () => {
   test('takes purple and green rims out at a bright edge and leaves a purple object, as steps; its eye shows the photo without it', async ({ page }) => {
     await openFringes(page);
     const before = await chroma(page, true);
     expect(before.purple).toBeGreaterThan(0.08);
     expect(before.green).toBeGreaterThan(0.04);
 
-    await openSection(page, 'Edge fringes');
+    await openSection(page, 'Edge Fringing');
     await setValue(page, 'Purple fringes', '100');
     await expect.poll(async () => (await chroma(page, false)).purple, { timeout: 20_000 }).toBeLessThan(before.purple * 0.4);
     const purpleOnly = await chroma(page, false);
@@ -148,16 +148,16 @@ test.describe('Edge fringes', () => {
     await setValue(page, 'Purple hue', '300');
     await setValue(page, 'Purple width', '60');
     await expect.poll(async () => (await chroma(page, false)).purple, { timeout: 20_000 }).toBeLessThan(before.purple * 0.4);
-    const region = edits(page).getByRole('region', { name: 'Edge fringes', exact: true });
+    const region = edits(page).getByRole('region', { name: 'Edge Fringing', exact: true });
     await expect(region).toHaveAttribute('data-in-use', 'true');
-    await region.getByRole('button', { name: 'Hide Edge fringes', exact: true }).click();
+    await region.getByRole('button', { name: 'Hide Edge Fringing', exact: true }).click();
     await expect.poll(async () => (await chroma(page, false)).purple, { timeout: 20_000 }).toBeGreaterThan(before.purple * 0.95);
   });
 
   test('the picker sets the hue from a clicked fringe, and a grey spot sets nothing', async ({ page }) => {
     await openFringes(page);
     const box = await photoBox(page);
-    await openSection(page, 'Edge fringes');
+    await openSection(page, 'Edge Fringing');
     const pick = edits(page).getByRole('button', { name: 'Pick a fringe', exact: true });
     await expect(pick).toHaveAttribute('aria-pressed', 'false');
     // The white sky has no hue: the picker ends and nothing is set (the

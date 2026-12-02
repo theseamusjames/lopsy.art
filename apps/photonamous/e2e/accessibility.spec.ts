@@ -283,9 +283,9 @@ test('every view, as a user reaches it', async ({ page }) => {
   await edit.getByRole('button', { name: 'Hide Tone', exact: true }).click();
 
   // Defringe's picker: its bar over the photo, the button pressed.
-  const defringe = edit.getByRole('button', { name: 'Edge fringes', exact: true });
+  const defringe = edit.getByRole('button', { name: 'Edge Fringing', exact: true });
   if ((await defringe.getAttribute('aria-expanded')) !== 'true') await defringe.click();
-  await step(page, 'edit view, Edge fringes picking a fringe', async () => {
+  await step(page, 'edit view, Edge Fringing picking a fringe', async () => {
     await edit.getByRole('button', { name: 'Pick a fringe', exact: true }).click();
     await expect(page.getByTestId('range-picker-hint')).toHaveText('Click a coloured fringe · Esc to cancel');
   });
