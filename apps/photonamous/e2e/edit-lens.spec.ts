@@ -708,6 +708,11 @@ test.describe('lens corrections from a gain map', () => {
     test.skip(!lensSamples, LENS_SAMPLES_SKIP);
     const file = await openFalloffFile(page, lensSamples ?? '');
     test.skip(file === null, `no DNG in LOPSY_DNG_LENS_SAMPLES corrects ${FALLOFF}`);
+    // The Edit view's 2048 px preview, made once the photo rests, loads the
+    // full size where the working image is smaller (on WebGL a 4000 px
+    // frame's is 2000 px): the render would change size between two of the
+    // reads below. The preview is drawn once that load has ended.
+    await waitForPreview(page, 0, 5 * 60_000);
     const toggle = lensSwitch(page);
     await expect(toggle).toBeChecked();
     await expect(toggle).toBeEnabled();
