@@ -1615,11 +1615,13 @@ fn the_gamut_warning_marks_the_live_frame_for_its_proof_and_never_an_export() {
         assert_eq!(frame(&mut engine), shown, "P3 screen {p3_screen}: nothing outside Display P3");
         commands::develop::set_gamut_warning(&mut engine, commands::develop::gamut_warning_proof(2));
         assert_eq!(engine.gamut_warning, None, "Rec. 2020 is off");
+        commands::develop::set_gamut_warning(&mut engine, commands::develop::gamut_warning_proof(4));
+        assert_eq!(engine.gamut_warning, None, "ROMM RGB holds Rec. 2020: off");
         commands::develop::set_gamut_warning(&mut engine, Some(OutputTarget::Srgb));
         assert_eq!(exports(&mut engine), before, "P3 screen {p3_screen}: exports never show it");
         assert_eq!(now(commands::develop::read_develop_histogram(&mut engine)), histogram, "nor do the statistics");
     }
-    for (code, proof) in [(-1, None), (0, Some(OutputTarget::Srgb)), (1, Some(OutputTarget::DisplayP3)), (3, None), (256, None)] {
+    for (code, proof) in [(-1, None), (0, Some(OutputTarget::Srgb)), (1, Some(OutputTarget::DisplayP3)), (3, Some(OutputTarget::AdobeRgb)), (4, Some(OutputTarget::Romm)), (5, None), (256, None)] {
         assert_eq!(commands::develop::gamut_warning_proof(code), proof, "code {code}");
     }
     // Without the working space it does nothing.
