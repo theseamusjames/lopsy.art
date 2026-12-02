@@ -11,7 +11,7 @@ import { gpuArgs as photonamousGpuArgs, rendererEnv } from './gpu-args';
  * point at. Each server is also told the other's URL (VITE_PHOTONAMOUS_URL,
  * VITE_LOPSY_URL), so other ports work too. Run from apps/photonamous:
  *
- *   npx playwright test -c e2e/roundtrip.config.ts
+ *   pnpm exec playwright test -c e2e/roundtrip.config.ts
  *
  * Both servers are always started here and never adopted, so a server left
  * running from another worktree is never tested in this one's place.
@@ -72,7 +72,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `npx vite --port ${lopsyPort} --strictPort`,
+      command: `pnpm exec vite --port ${lopsyPort} --strictPort`,
       cwd: join(here, '../../lopsy-web'),
       port: lopsyPort,
       env: { VITE_PHOTONAMOUS_URL: photosUrl },
@@ -80,7 +80,7 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: `npx vite --port ${photosPort} --strictPort`,
+      command: `pnpm exec vite --port ${photosPort} --strictPort`,
       cwd: join(here, '..'),
       port: photosPort,
       env: { ...rendererEnv, VITE_LOPSY_URL: lopsyUrl },

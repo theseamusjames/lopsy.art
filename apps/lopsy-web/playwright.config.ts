@@ -19,7 +19,7 @@ const portOffset = createHash('sha256').update(checkoutRoot).digest().readUInt16
 const port = Number(process.env.VITE_PORT ?? 41000 + portOffset);
 
 /**
- * LOPSY_PREVIEW=1 (npm run test:e2e:preview, which builds first) also serves
+ * LOPSY_PREVIEW=1 (pnpm run test:e2e:preview, which builds first) also serves
  * the production build with `vite preview` and adds the `preview` project,
  * which runs e2e/build-preview.spec.ts against it: the production build's
  * window.lopsy, without the dev hooks, exists for real only there. Without
@@ -29,7 +29,7 @@ const isPreview = process.env.LOPSY_PREVIEW === '1';
 const previewPort = port + 1000;
 
 const devServer = {
-  command: `npx vite --port ${port}`,
+  command: `pnpm exec vite --port ${port}`,
   port,
   // Never adopt a server we did not start: if something else holds the port,
   // it is not this checkout's build, and reusing it would test the wrong
@@ -99,6 +99,6 @@ export default defineConfig({
       : []),
   ],
   webServer: isPreview
-    ? [devServer, { command: `npx vite preview --port ${previewPort} --strictPort`, port: previewPort, reuseExistingServer: false }]
+    ? [devServer, { command: `pnpm exec vite preview --port ${previewPort} --strictPort`, port: previewPort, reuseExistingServer: false }]
     : devServer,
 });

@@ -8,7 +8,7 @@
  * measured (times, sizes, memory) to EXPORT_OUT/batch-report.md with
  * pictures of the dialog. Meant for the machine's own GPU:
  *
- *   EXPORT_BATCH_PHOTOS=<folder> PHOTONAMOUS_GPU=hardware VITE_PORT=5306 npx playwright test -c e2e/export-samples.config.ts export-batch
+ *   EXPORT_BATCH_PHOTOS=<folder> PHOTONAMOUS_GPU=hardware VITE_PORT=5306 pnpm exec playwright test -c e2e/export-samples.config.ts export-batch
  */
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';

@@ -11,22 +11,22 @@ cd "$(git rev-parse --show-toplevel)"
 
 if [ ! -d apps/lopsy-web/src/engine-wasm/pkg ]; then
   echo "pre-push: apps/lopsy-web/src/engine-wasm/pkg missing — running wasm build first"
-  npm run wasm:build
+  pnpm run wasm:build
 fi
 
 echo "pre-push: running tsc --noEmit"
-npm run typecheck
+pnpm run typecheck
 
 if [ "${FAST_PUSH:-0}" = "1" ] || [ "${SKIP_LINT:-0}" = "1" ]; then
   echo "pre-push: skipping lint (SKIP_LINT or FAST_PUSH set)"
 else
   echo "pre-push: running lint (eslint + pixel-debt + gl-debt)"
-  npm run lint
+  pnpm run lint
 fi
 
 if [ "${FAST_PUSH:-0}" = "1" ] || [ "${SKIP_TEST:-0}" = "1" ]; then
   echo "pre-push: skipping unit tests (SKIP_TEST or FAST_PUSH set)"
 else
   echo "pre-push: running unit tests (vitest)"
-  npm run test
+  pnpm run test
 fi

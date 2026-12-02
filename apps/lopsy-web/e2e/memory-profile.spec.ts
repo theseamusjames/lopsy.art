@@ -4,7 +4,7 @@ import type { ReadLayerInDocument } from './fixtures';
 /**
  * Memory profiling test — run headed to include GPU memory.
  *
- *   npx playwright test e2e/memory-profile.spec.ts --headed
+ *   pnpm exec playwright test e2e/memory-profile.spec.ts --headed
  *
  * Uses Chrome DevTools Protocol to measure JS heap, plus
  * performance.measureUserAgentSpecificMemory for total breakdown.

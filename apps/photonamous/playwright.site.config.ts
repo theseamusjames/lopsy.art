@@ -6,7 +6,7 @@ import { gpuArgs } from './e2e/gpu-args';
  * Photonamous' production build at `/` on its own origin, as on
  * photonamous.com, served from apps/photonamous/dist by
  * scripts/serve-site.mjs the way Cloudflare Pages serves it (`_headers`,
- * `_redirects`): site.spec.ts and offline.spec.ts. `npm run test:e2e:site`
+ * `_redirects`): site.spec.ts and offline.spec.ts. `pnpm run test:e2e:site`
  * builds, runs and cleans up. The build's default renderer is
  * PHOTONAMOUS_RENDERER's when it was built (WebGPU without it); the browser
  * is launched with the flags for the same one (e2e/gpu-args.ts).

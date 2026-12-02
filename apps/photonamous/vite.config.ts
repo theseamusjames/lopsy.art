@@ -42,7 +42,7 @@ const DOCUMENT_PAGES = ['privacy', 'terms'];
  * Photonamous, served at `/` on its own origin (photonamous.com in
  * production, docs/photonamous-spec.md 6.3).
  *
- * The engine is the wasm package `npm run wasm:build` writes into
+ * The engine is the wasm package `pnpm run wasm:build` writes into
  * lopsy-web (`@lopsy/engine-pkg`). Moving it to packages/engine-web is
  * Phase 0 work in docs/photonamous-spec.md; until then this app reads it
  * from there.

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * `npm run dev`: every app's dev server at once, set up to hand off to each
+ * `pnpm run dev`: every app's dev server at once, set up to hand off to each
  * other (docs/photonamous-setup.md, section 2): Lopsy on
  * http://localhost:5173/ and Photonamous on http://localhost:5174/. Each runs
- * its own `dev` script; `npm run dev:lopsy` or `npm run dev:photonamous`
- * starts one alone. Arguments go to both: `npm run dev -- --host`.
+ * its own `dev` script; `pnpm run dev:lopsy` or `pnpm run dev:photonamous`
+ * starts one alone. Arguments go to both: `pnpm run dev --host`.
  *
  * Each app trusts only the other's origin, so the ports are fixed: if one is
  * taken, both stop instead of moving. Ctrl+C stops both, and so does either
@@ -44,7 +44,6 @@ const apps = [
 ];
 
 const windows = process.platform === 'win32';
-const npm = process.env.npm_execpath; // npm's own script, when npm runs this one
 const color = process.stdout.isTTY && !('NO_COLOR' in process.env) ? { FORCE_COLOR: '1' } : {};
 const width = Math.max(...apps.map((app) => app.name.length));
 const open = new Set();
@@ -52,8 +51,9 @@ let stopping = false;
 
 /**
  * Stops every app still running. On POSIX each app is its own process group,
- * and the whole group is signalled: npm's `sh -c` does not hand over to Vite,
- * so killing npm alone would leave Vite running (MEMORY.md).
+ * and the whole group is signalled: the `sh -c` pnpm runs a script in does
+ * not hand over to Vite, so killing pnpm alone would leave Vite running
+ * (MEMORY.md).
  */
 function stop(signal) {
   stopping = true;
@@ -71,7 +71,7 @@ function stop(signal) {
 
 console.log(`Lopsy on ${url(LOPSY)} and Photonamous on ${url(PHOTONAMOUS)}. Ctrl+C stops both.`);
 for (const app of apps) {
-  const args = ['run', 'dev', '-w', app.workspace, '--', '--port', String(app.port), '--strictPort'];
+  const args = ['--filter', app.workspace, 'run', 'dev', '--port', String(app.port), '--strictPort'];
   const options = {
     cwd: root,
     env: { ...process.env, ...app.env, ...color },
@@ -80,9 +80,7 @@ for (const app of apps) {
     detached: !windows,
   };
   const extra = process.argv.slice(2);
-  const child = npm
-    ? spawn(process.execPath, [npm, ...args, ...extra], options)
-    : spawn('npm', [...args, ...extra], { ...options, shell: windows });
+  const child = spawn('pnpm', [...args, ...extra], { ...options, shell: windows });
   const prefix = `${app.name.padEnd(width)} |`;
   for (const [from, to] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
     createInterface({ input: from }).on('line', (line) => to.write(`${prefix} ${line}\n`));

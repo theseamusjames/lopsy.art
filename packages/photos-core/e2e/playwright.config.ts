@@ -26,7 +26,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `npx vite --config e2e/harness/vite.config.ts --port ${PORT} --strictPort`,
+    command: `pnpm exec vite --config e2e/harness/vite.config.ts --port ${PORT} --strictPort`,
     cwd: '..',
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,

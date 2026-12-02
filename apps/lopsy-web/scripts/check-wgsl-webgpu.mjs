@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Compiles every engine shader's WGSL with a browser's WebGPU compiler.
 //
-//   npm run wgsl:check            headless Chromium on SwiftShader
-//   WGSL_ANGLE=metal npm run wgsl:check    on the real GPU instead
+//   pnpm run wgsl:check            headless Chromium on SwiftShader
+//   WGSL_ANGLE=metal pnpm run wgsl:check    on the real GPU instead
 //
 // The engine's shaders are written in WGSL and translated to GLSL at build
 // time by naga (engine/shaderc). naga accepting a file does

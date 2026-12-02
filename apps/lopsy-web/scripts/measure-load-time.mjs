@@ -2,7 +2,7 @@
 // Measures initial load time of the production build, per
 // docs/engine-migration-plan.md ("Budgets").
 //
-//   npm run build && node scripts/measure-load-time.mjs [--runs N] [--headed] [--software] [--renderer wgpu]
+//   pnpm run build && node scripts/measure-load-time.mjs [--runs N] [--headed] [--software] [--renderer wgpu]
 //
 // Serves dist/ with `vite preview`, then does N cold loads, each in a
 // freshly launched browser so nothing is cached. Per load it reports:
@@ -46,7 +46,7 @@ const renderer = rendererFlag === -1 ? null : args[rendererFlag + 1];
 const pageUrl = renderer ? `${URL_BASE}?renderer=${renderer}` : URL_BASE;
 
 if (!existsSync(join(ROOT, 'dist', 'index.html'))) {
-  console.error('No production build in dist/. Run: npm run build');
+  console.error('No production build in dist/. Run: pnpm run build');
   process.exit(2);
 }
 
@@ -58,7 +58,7 @@ function median(values) {
 
 function startPreview() {
   return new Promise((resolve, reject) => {
-    const child = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], {
+    const child = spawn('pnpm', ['exec', 'vite', 'preview', '--port', String(PORT), '--strictPort'], {
       cwd: ROOT,
       stdio: ['ignore', 'pipe', 'pipe'],
     });

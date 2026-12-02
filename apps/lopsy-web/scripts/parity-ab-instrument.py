@@ -1,6 +1,6 @@
 """Temporarily instrument e2e specs for an engine A/B comparison.
 
-The parity compositions (npm run parity:check) do not reach every tool.
+The parity compositions (pnpm run parity:check) do not reach every tool.
 When a PR changes how a group of tools renders, this script instruments
 the specs that exercise them so the old and new engine can be compared
 checkpoint by checkpoint. See docs/engine-migration-plan.md, "A/B on a

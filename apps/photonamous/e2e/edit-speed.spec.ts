@@ -49,7 +49,7 @@ import { newId, newShortId } from '../../../packages/photos-core/src/library/ids
  * Runs only with PHOTONAMOUS_GPU=hardware and LOPSY_RAF_SAMPLES, one
  * renderer per run (docs/photonamous-setup.md, "Measuring on the real GPU"):
  *
- *   PHOTONAMOUS_GPU=hardware LOPSY_RAF_SAMPLES=<dir> VITE_PORT=5184 npx playwright test e2e/edit-speed.spec.ts
+ *   PHOTONAMOUS_GPU=hardware LOPSY_RAF_SAMPLES=<dir> VITE_PORT=5184 pnpm exec playwright test e2e/edit-speed.spec.ts
  *
  * SPEED_OUT=<file> appends every series as a line of JSON. SPEED_CHAINS
  * (linear,legacy), SPEED_PARTS (load,auto,flip,frames,zoom,drag,export), SPEED_RECIPES

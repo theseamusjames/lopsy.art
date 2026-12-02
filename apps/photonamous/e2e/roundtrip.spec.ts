@@ -2,7 +2,7 @@
  * The Photonamous ⇄ Lopsy round trip with both apps running (spec 5.6,
  * 6.12). Run it with its own config, which starts both dev servers:
  *
- *   npx playwright test -c e2e/roundtrip.config.ts
+ *   pnpm exec playwright test -c e2e/roundtrip.config.ts
  *
  * Photonamous keeps its library in this browser. A generated JPEG is imported,
  * sent to Lopsy with "Edit in Lopsy", inverted there through Lopsy's
@@ -12,7 +12,7 @@
  */
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 
-test.skip(!process.env.LOPSY_ROUNDTRIP, 'needs both apps running: npx playwright test -c e2e/roundtrip.config.ts');
+test.skip(!process.env.LOPSY_ROUNDTRIP, 'needs both apps running: pnpm exec playwright test -c e2e/roundtrip.config.ts');
 
 const PHOTO_NAME = 'roundtrip';
 
