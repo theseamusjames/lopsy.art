@@ -86,6 +86,7 @@ import type { SectionHide } from '../EditSection/EditSection';
 import { CardDots } from '../CardDots/CardDots';
 import { EditMobileMenu, type EditMobileMenuItem } from '../EditMobileMenu/EditMobileMenu';
 import { Drawer } from '@lopsy/ui/Drawer';
+import { ProgressBar } from '@lopsy/ui/ProgressBar';
 import { isMobileNow, useIsMobile, useIsMobileLandscape } from '../../app/mobile';
 import { span } from '../../components/Preview/preview-zoom';
 import { AreaHandles } from '../AreaHandles/AreaHandles';
@@ -1607,6 +1608,8 @@ export function EditView({
   const isLoadingFull = engine?.isLoadingFullResolution() ?? false;
   // The part on screen of a photo larger than the GPU, at its own size, once zoomed in: the same badge.
   const isLoadingDetail = engine?.isLoadingDetail() ?? false;
+  // How far that load's bands have got; null while the file is prepared.
+  const loadingProgress = engine?.loadingProgress() ?? null;
   // Shown below its own size for this device's sake (its GPU's largest texture, or a full-size load that failed).
   const fullSizeNote = canEdit ? engine?.fullSizeNote() ?? null : null;
   const sizeNoteText = fullSizeNote ? fullSizeNoteText(fullSizeNote) : null;
@@ -2173,9 +2176,12 @@ export function EditView({
               <img key={storedPreviewUrl} className={styles.storedPreview} src={storedPreviewUrl} alt="" data-testid="stored-preview" draggable={false} />
             )}
             {(isLoadingFull || isLoadingDetail || (storedPreviewUrl && !canEdit && status.kind !== 'error')) && (
-              <span className={styles.loadingBadge} data-testid="loading-badge">
+              <div className={styles.loadingBadge} data-testid="loading-badge">
                 {isLoadingFull || isLoadingDetail ? 'Loading full resolution…' : 'Loading…'}
-              </span>
+                {(isLoadingFull || isLoadingDetail) && (
+                  <ProgressBar className={styles.loadingBar} fraction={loadingProgress} label="Loading full resolution" data-testid="loading-progress" />
+                )}
+              </div>
             )}
             {isPickingFringe && fringePickBox && fringeDocSize && (
               <RangePicker

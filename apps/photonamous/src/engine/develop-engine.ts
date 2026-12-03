@@ -571,6 +571,12 @@ export interface DevelopEngine {
    * magnifies the held image (detail-view.ts).
    */
   isLoadingDetail(): boolean;
+  /**
+   * How far the full-size image or the detail that is loading has got, 0
+   * to 1, as its bands are rendered; null while the file is prepared, for a
+   * photo that is not RAW, and when neither is loading.
+   */
+  loadingProgress(): number | null;
   /** A pointer is down on the view (a pan): no detail loads until it is up. */
   setViewGesture(isActive: boolean): void;
   /** Renders `recipe` from the next frame on. Cheap when nothing changed. */
@@ -1117,7 +1123,8 @@ interface OwnGeometry {
 
 /** Where a tile's pixels come from: `fill` puts a window of the oriented frame in a layer whose texture is that window. */
 interface TileSource {
-  fill(layer: string, window: PixelRect, isVisible: boolean): Promise<void>;
+  /** `onProgress` hears how far the window's bands have got, 0 to 1, when the source renders it in bands. */
+  fill(layer: string, window: PixelRect, isVisible: boolean, onProgress?: (fraction: number) => void): Promise<void>;
   close(): void;
 }
 
@@ -1329,6 +1336,8 @@ class PhotoEngine implements DevelopEngine {
   private pixelRatio = 1;
   private loadAbort: AbortController | null = null;
   private readonly upgrade = new UpgradeSlot();
+  /** How far the full-size load (`upgrade`) and the detail's load have got, 0 to 1; null when not known (`loadingProgress`). */
+  private readonly loadFractions: { upgrade: number | null; detail: number | null } = { upgrade: null, detail: null };
   /** Full-size loads started and finished over the engine's life, for the e2e suite (`fullSizeLoads`). */
   private readonly upgradeCounts = { started: 0, loaded: 0 };
   /** The GPU's largest texture side (`maxTextureSize`): every texture the photo needs is at most this on a side. */
@@ -1578,6 +1587,8 @@ class PhotoEngine implements DevelopEngine {
     const attempts = shown ? this.fullLoads.attempts(Math.max(shown.width, shown.height)) : [];
     for (const size of attempts) {
       try {
+        // Each attempt prepares the file again: not known until its first band.
+        this.noteLoadFraction('upgrade', null);
         await this.loadFullAt(source, format, size, signal);
         this.fullLoads.noteLoaded(size);
         this.upgradeCounts.loaded += 1;
@@ -1599,7 +1610,10 @@ class PhotoEngine implements DevelopEngine {
   /** One full-size load at `size`, the photo's own or smaller, into a layer that replaces the working one. */
   private async loadFullAt(source: Blob, format: ImageFormat, size: Size, signal: AbortSignal): Promise<void> {
     if (this.raw) {
-      await this.decodeRaw(source, signal, () => undefined, 'upgrade', size);
+      const report = (_: LoadProgress['stage'], fraction: number | null) => {
+        if (!signal.aborted) this.noteLoadFraction('upgrade', fraction);
+      };
+      await this.decodeRaw(source, signal, report, 'upgrade', size);
       return;
     }
     const own = this.fullSize;
@@ -1650,6 +1664,20 @@ class PhotoEngine implements DevelopEngine {
 
   isLoadingDetail(): boolean {
     return this.detailLoad !== null;
+  }
+
+  loadingProgress(): number | null {
+    if (this.isLoadingFullResolution()) return this.loadFractions.upgrade;
+    if (this.isLoadingDetail()) return this.loadFractions.detail;
+    return null;
+  }
+
+  /** A full-size or detail load's fraction, told to the view's listeners when its whole percent changes. */
+  private noteLoadFraction(load: 'upgrade' | 'detail', fraction: number | null): void {
+    const percent = (f: number | null) => (f === null ? null : Math.round(f * 100));
+    if (percent(this.loadFractions[load]) === percent(fraction)) return;
+    this.loadFractions[load] = fraction;
+    this.notifyView();
   }
 
   private async decode(
@@ -1802,7 +1830,8 @@ class PhotoEngine implements DevelopEngine {
             if (!isWorkingOnly) report('refining', 0);
           },
           onProgress: (p) => {
-            const fraction = p.bandCount > 0 ? p.bandsDone / p.bandCount : 0;
+            // While the file is prepared how far is not known: the bar slides instead of sitting at 0 for seconds.
+            const fraction = p.stage === 'preparing' || p.bandCount <= 0 ? null : p.bandsDone / p.bandCount;
             report(quick ? 'refining' : 'decoding', fraction);
           },
         },
@@ -3576,6 +3605,7 @@ class PhotoEngine implements DevelopEngine {
     this.detailLoad?.abort();
     const abort = new AbortController();
     this.detailLoad = abort;
+    this.loadFractions.detail = null;
     this.notifyView();
     const started = performance.now();
     try {
@@ -3584,7 +3614,9 @@ class PhotoEngine implements DevelopEngine {
       // The layer is filled anew: what was set aside in it is gone.
       this.parkedDetail = null;
       const layer = (this.detailLayer ??= this.addHiddenLayer(1, 1));
-      const layerRect = await this.fillTileLayer(layer, plan.tile, plan.geometry, source, false);
+      const layerRect = await this.fillTileLayer(layer, plan.tile, plan.geometry, source, false, (fraction) => {
+        if (this.detailLoad === abort) this.noteLoadFraction('detail', fraction);
+      });
       this.touchDetailSource();
       if (abort.signal.aborted || this.isDisposed) return;
       const state: DetailState = { ...plan, layerRect };
@@ -3600,6 +3632,7 @@ class PhotoEngine implements DevelopEngine {
     } finally {
       if (this.detailLoad === abort) {
         this.detailLoad = null;
+        this.loadFractions.detail = null;
         this.notifyView();
       }
     }
@@ -3873,7 +3906,7 @@ class PhotoEngine implements DevelopEngine {
         throw new Error('The RAW file’s frame is not the size it was opened at');
       }
       return {
-        fill: async (layer, window, isVisible) => {
+        fill: async (layer, window, isVisible, onProgress) => {
           updateLayer(this.engine, layerDesc(layer, window.width, window.height, isVisible));
           await frame.renderWindow(
             window,
@@ -3885,6 +3918,7 @@ class PhotoEngine implements DevelopEngine {
               );
             },
             signal,
+            onProgress && ((done, count) => onProgress(count > 0 ? done / count : 1)),
           );
         },
         close: () => frame.close(),
@@ -3930,7 +3964,14 @@ class PhotoEngine implements DevelopEngine {
    * source's: every position is the whole picture's, so the tile is the
    * whole's there.
    */
-  private async fillTileLayer(layer: string, tile: Tile, geometry: OwnGeometry, source: TileSource, isVisible = true): Promise<PixelRect> {
+  private async fillTileLayer(
+    layer: string,
+    tile: Tile,
+    geometry: OwnGeometry,
+    source: TileSource,
+    isVisible = true,
+    onProgress?: (fraction: number) => void,
+  ): Promise<PixelRect> {
     const { crop, framing, framed, angle, oriented } = geometry;
     const target: PixelRect = { x: tile.rect.x + crop.x, y: tile.rect.y + crop.y, width: tile.rect.width, height: tile.rect.height };
     const lens = geometry.lens;
@@ -3938,7 +3979,7 @@ class PhotoEngine implements DevelopEngine {
     const window = lensJson
       ? clipWindow(lensSourceWindow(lensJson, target.x, target.y, target.width, target.height), framed)
       : turnedWindow(target, angle, framed);
-    await source.fill(layer, unframeRect(window, framing, oriented), isVisible);
+    await source.fill(layer, unframeRect(window, framing, oriented), isVisible, onProgress);
     for (const op of framingOps({ rotate: 0, flipH: false }, framing)) {
       if (op.kind === 'flipH') flipLayer(this.engine, layer, true);
       else rotateLayer90(this.engine, layer, op.clockwise);

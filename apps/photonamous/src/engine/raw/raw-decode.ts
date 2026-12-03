@@ -319,8 +319,14 @@ export interface RawFrame {
    * each to `onBand` as it is ready, oriented and placed in the frame:
    * whole rows, or whole columns for a frame turned a quarter, of which
    * only the part inside `window` belongs to it. Linear camera RGB.
+   * `onProgress` hears the bands delivered so far, of how many, after each.
    */
-  renderWindow(window: FrameWindow, onBand: (band: RawBandPixels) => void, signal?: AbortSignal): Promise<void>;
+  renderWindow(
+    window: FrameWindow,
+    onBand: (band: RawBandPixels) => void,
+    signal?: AbortSignal,
+    onProgress?: (bandsDone: number, bandCount: number) => void,
+  ): Promise<void>;
   /** Ends the workers and lets go of the plane. */
   close(): void;
 }
@@ -348,11 +354,12 @@ export async function openRawFrame(data: Uint8Array, signal?: AbortSignal): Prom
     const description = parseRawDescription(prepared.describeJson);
     const { format, paramsJson, plane } = prepared;
     const rowLength = description.planeWidth * description.samplesPerPixel;
-    const renderWindow = async (window: FrameWindow, onBand: (band: RawBandPixels) => void, windowSignal?: AbortSignal): Promise<void> => {
+    const renderWindow: RawFrame['renderWindow'] = async (window, onBand, windowSignal, onProgress) => {
       if (workers.length === 0) throw new Error('The RAW frame was closed');
       const plan = rawPlanWindowBands(format, paramsJson, window.x, window.y, window.width, window.height, workers.length * RAW_BANDS_PER_WORKER);
       const bandCount = plan.length / 4;
       let next = 0;
+      let done = 0;
       const drain = async (worker: Worker): Promise<void> => {
         while (next < bandCount) {
           const index = next++;
@@ -361,6 +368,8 @@ export async function openRawFrame(data: Uint8Array, signal?: AbortSignal): Prom
           const res = await call(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear: true, scaled: null }, [src.buffer], windowSignal);
           if (res.kind !== 'band') throw new Error(`RAW worker sent ${res.kind} for band ${index}`);
           onBand(res);
+          done += 1;
+          onProgress?.(done, bandCount);
         }
       };
       await Promise.all(workers.map(drain));

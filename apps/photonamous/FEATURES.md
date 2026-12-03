@@ -545,8 +545,9 @@ the newer version made.
   a RAW file binned by a whole factor, so one less than twice that size
   opens at full size), so a large photo is on screen and editable
   quickly. Four tenths of a second after it is ready its full resolution
-  loads by itself ("Loading full resolution…", in the badge and aloud)
-  and replaces the working image, with the photo where it was: fitted,
+  loads by itself ("Loading full resolution…", in the badge and aloud;
+  under it a bar that slides while a RAW file is prepared and then fills
+  as its bands arrive) and replaces the working image, with the photo where it was: fitted,
   or at the zoom and place chosen meanwhile. From then on it is shown
   and edited at its full size. A large photo at full size takes the GPU
   longer than a frame of the display to draw: while a slider is dragged
