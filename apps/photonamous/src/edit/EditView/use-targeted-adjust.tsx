@@ -5,6 +5,7 @@ import type { DevelopEngine } from '../../engine/develop-engine';
 import type { Point } from '../../engine/areas';
 import { TargetedAdjust } from '../TargetedAdjust/TargetedAdjust';
 import type { DocumentSize, StageBox } from '../stage-point';
+import { usePhotoTask, type StillCurrent } from '../use-photo-task';
 import {
   COLOR_UNITS_PER_PX,
   CURVE_PER_PX,
@@ -55,6 +56,8 @@ interface Drag {
   readonly field: HueField;
   /** The recipe as the press found it: the drag changes it from there. */
   readonly start: Recipe;
+  /** Whether the photo pressed is still on show: a drag outlives it in nothing. */
+  readonly isCurrent: StillCurrent;
   target: ColorTarget | CurveTarget | null;
   dyUp: number;
   isFine: boolean;
@@ -63,6 +66,8 @@ interface Drag {
 
 export interface TargetedAdjustOptions {
   readonly engine: Pick<DevelopEngine, 'sampleAt'> | null;
+  /** Names the photo on show: a press's read or drag that outlives its photo is dropped. */
+  readonly photoKey: string;
   /** The section whose tool is on, or null. */
   readonly section: TargetedSection | null;
   /** Whether the photo can be pressed now (it is shown, nothing else is over it). */
@@ -76,7 +81,7 @@ export interface TargetedAdjustOptions {
   readonly saved: Recipe;
   /** What the screen is drawn with (the edit less hidden sections): what a press reads was drawn with it. */
   readonly shown: Recipe;
-  /** The change a drag makes, live, or null to put the photo back. */
+  /** The change a drag makes, live (`{}` while it changes nothing yet), or null to put the photo back once it is over. */
   readonly onDraft: (changes: Record<string, Json> | null) => void;
   /** Let go: one history step. */
   readonly onCommit: (changes: Record<string, Json>, label: string) => void;
@@ -95,9 +100,10 @@ export interface TargetedAdjustOptions {
  * release made meanwhile commits then.
  */
 export function useTargetedAdjust(options: TargetedAdjustOptions): ReactNode {
-  const { engine, section, isAvailable, box, docSize, field, onFieldChange, announce } = options;
+  const { engine, photoKey, section, isAvailable, box, docSize, field, onFieldChange, announce } = options;
   const latest = useRef(options);
   latest.current = options;
+  const beginTask = usePhotoTask(photoKey);
   const drag = useRef<Drag | null>(null);
   const seq = useRef(0);
   const [readout, setReadout] = useState<string | null>(null);
@@ -137,13 +143,14 @@ export function useTargetedAdjust(options: TargetedAdjustOptions): ReactNode {
 
   const show = (d: Drag) => {
     const out = changesOf(d);
+    // Mid-drag the draft stays a draft, empty or not, so the engine stays in its interactive mode until the release.
     if (!out) {
       setReadout(FULL_CURVE_TEXT);
-      latest.current.onDraft(null);
+      latest.current.onDraft({});
       return;
     }
     setReadout(out.label);
-    latest.current.onDraft(Object.keys(out.changes).length > 0 ? out.changes : null);
+    latest.current.onDraft(out.changes);
   };
 
   const finish = (d: Drag) => {
@@ -167,13 +174,17 @@ export function useTargetedAdjust(options: TargetedAdjustOptions): ReactNode {
     if (!section) return;
     const id = ++seq.current;
     const now = latest.current;
-    const d: Drag = { id, section, field: now.field, start: now.saved, target: null, dyUp: 0, isFine: false, isReleased: false };
+    const d: Drag = { id, section, field: now.field, start: now.saved, isCurrent: beginTask(), target: null, dyUp: 0, isFine: false, isReleased: false };
     drag.current = d;
     const shown = now.shown;
     setReadout(null);
     const read = engine ? engine.sampleAt(point.x, point.y, SAMPLE_SIZE).catch(() => null) : Promise.resolve(null);
     void read.then((rgb) => {
       if (drag.current?.id !== id) return;
+      if (!d.isCurrent()) {
+        drag.current = null;
+        return;
+      }
       const refuse = (text: string) => {
         drag.current = null;
         setReadout(text);
@@ -194,8 +205,15 @@ export function useTargetedAdjust(options: TargetedAdjustOptions): ReactNode {
     });
   };
 
-  const handleDrag = (dyUp: number, isFine: boolean) => {
+  /** The drag under way, if its photo is still on show; one that outlived it is dropped (the new photo has no draft of it). */
+  const currentDrag = (): Drag | null => {
     const d = drag.current;
+    if (d && !d.isCurrent()) drag.current = null;
+    return drag.current;
+  };
+
+  const handleDrag = (dyUp: number, isFine: boolean) => {
+    const d = currentDrag();
     if (!d) return;
     d.dyUp = dyUp;
     d.isFine = isFine;
@@ -203,7 +221,7 @@ export function useTargetedAdjust(options: TargetedAdjustOptions): ReactNode {
   };
 
   const handleRelease = () => {
-    const d = drag.current;
+    const d = currentDrag();
     if (!d) return;
     d.isReleased = true;
     // Still waiting for the read: it commits when it answers.

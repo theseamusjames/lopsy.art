@@ -1,4 +1,6 @@
-import { useId, useRef, type CSSProperties, type PointerEvent } from 'react';
+import { useId, type CSSProperties, type PointerEvent } from 'react';
+import type { StageBox } from '../stage-point';
+import { usePointerDrag } from '../use-pointer-drag';
 import { SPLIT_SWAP_KEY, splitAfterKey, splitSidesText, splitValueText } from '../edit-keys';
 import styles from './SplitView.module.css';
 
@@ -13,7 +15,7 @@ const SWAP_HINT = `Double-click or press ${SPLIT_SWAP_KEY} to swap`;
 
 export interface SplitViewProps {
   /** Where the image is on the stage, in CSS pixels. */
-  readonly imageBox: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
+  readonly imageBox: StageBox;
   /** The photo without its develop settings, rendered at the image box's size; null while it renders. */
   readonly beforeSrc: string | null;
   /** Where the divider is across the image, 0..1 from the left. */
@@ -31,35 +33,31 @@ export interface SplitViewProps {
  * the arrow keys. Double-clicking the divider, or Enter, swaps the sides.
  */
 export function SplitView({ imageBox, beforeSrc, at, onChange, isSwapped, onSwap }: SplitViewProps) {
-  const press = useRef<{ readonly id: number; readonly x: number; isDragging: boolean } | null>(null);
   const descriptionId = useId();
 
-  const moveTo = (clientX: number, target: HTMLElement) => {
-    const stage = target.parentElement?.getBoundingClientRect();
-    if (!stage || imageBox.width <= 0) return;
-    onChange(Math.min(1, Math.max(0, (clientX - stage.left - imageBox.left) / imageBox.width)));
-  };
+  // A press on the divider, a drag once it has moved past the slop; the stage's place is read at the press.
+  const press = usePointerDrag<{ readonly x: number; readonly stageLeft: number; isDragging: boolean }>({
+    onMove: (p, at) => {
+      if (!p.isDragging) {
+        if (Math.abs(at.clientX - p.x) <= SPLIT_DRAG_SLOP) return;
+        p.isDragging = true;
+      }
+      if (imageBox.width <= 0) return;
+      onChange(Math.min(1, Math.max(0, (at.clientX - p.stageLeft - imageBox.left) / imageBox.width)));
+    },
+    onEnd: () => {},
+    onCancel: () => {},
+    // The divider's place is the Edit view's state: once a frame, not once a pointer event.
+    coalesce: true,
+  });
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    const stage = e.currentTarget.parentElement?.getBoundingClientRect();
+    if (!stage) return;
     e.preventDefault();
     e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    press.current = { id: e.pointerId, x: e.clientX, isDragging: false };
-  };
-
-  const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    const p = press.current;
-    if (!p || p.id !== e.pointerId) return;
-    if (!p.isDragging) {
-      if (Math.abs(e.clientX - p.x) <= SPLIT_DRAG_SLOP) return;
-      p.isDragging = true;
-    }
-    moveTo(e.clientX, e.currentTarget);
-  };
-
-  const handlePointerUp = (e: PointerEvent<HTMLDivElement>) => {
-    if (press.current?.id === e.pointerId) press.current = null;
+    press.start(e, { x: e.clientX, stageLeft: stage.left, isDragging: false });
   };
 
   const vars = {
@@ -101,9 +99,7 @@ export function SplitView({ imageBox, beforeSrc, at, onChange, isSwapped, onSwap
         data-testid="split-divider"
         data-before-side={beforeSide}
         onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        {...press.handlers}
         onDoubleClick={() => onSwap()}
         onKeyDown={(e) => {
           if (e.key === SPLIT_SWAP_KEY && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {

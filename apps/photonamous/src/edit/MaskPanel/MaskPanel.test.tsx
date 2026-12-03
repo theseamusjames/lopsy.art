@@ -7,7 +7,7 @@ import type { Json } from '@lopsy/photos-core/library/types';
 import type { AreaFrame } from '../../engine/areas';
 import { applyChanges } from '../edit-controls';
 import { DEFAULT_STROKE_SETTINGS } from '../strokes/stroke-capture';
-import { MaskPanel, type MaskPanelProps } from './MaskPanel';
+import { MaskPanel, type BrushEditing, type ComponentEditing, type MaskActions, type MaskEdits, type MaskPanelProps, type RangeEditing, type ShapeEditing } from './MaskPanel';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -28,29 +28,50 @@ function twoMasks(): Recipe {
 
 let root: Root | null = null;
 
+const none = () => undefined;
+
+/** What a test may set: the panel's own props and any one of its grouped callbacks, by name. */
+type PanelOverrides = Partial<Pick<MaskPanelProps, 'recipe' | 'hiddenIds'>> &
+  Partial<Omit<MaskActions, 'onSelect'>> &
+  Partial<MaskEdits> & {
+    readonly shapeFrame?: ShapeEditing['place'];
+    readonly onShapeCommit?: ShapeEditing['onCommit'];
+    readonly selectedComponentId?: string | null;
+    readonly onSelectComponent?: ComponentEditing['onSelect'];
+    readonly onAddComponent?: ComponentEditing['onAdd'];
+    readonly onComponentsChange?: ComponentEditing['onChange'];
+    readonly brushSettings?: BrushEditing['settings'];
+    readonly onBrushSettingsChange?: BrushEditing['onChange'];
+    readonly isPickingRange?: boolean;
+    readonly onPickRange?: RangeEditing['onPick'];
+    readonly onRangeChange?: RangeEditing['onChange'];
+    readonly onRangeCommit?: RangeEditing['onCommit'];
+  };
+
 /** The panel with one radial mask open, keeping the open mask in its own state. */
-function Panel({ recipe = radialRecipe(), ...props }: Partial<MaskPanelProps>) {
+function Panel({ recipe = radialRecipe(), hiddenIds = new Set(), ...o }: PanelOverrides) {
   const [selectedId, setSelectedId] = useState<string | null>('r1');
   return (
     <MaskPanel
       recipe={recipe}
       selectedId={selectedId}
       isDisabled={false}
-      onAdd={() => undefined}
-      onDuplicate={() => undefined}
-      onSelect={setSelectedId}
-      onRename={() => undefined}
-      onInvert={() => undefined}
-      onDelete={() => undefined}
-      onChange={() => undefined}
-      onCommit={() => undefined}
-      onDraftChanges={() => undefined}
-      onCommitChanges={() => undefined}
-      hiddenIds={new Set()}
-      onToggleHidden={() => undefined}
+      hiddenIds={hiddenIds}
       isHideDisabled={false}
-      shapeFrame={{ frame: FRAME, doc: { width: 600, height: 400 } }}
-      {...props}
+      masks={{
+        onAdd: o.onAdd ?? none,
+        onDuplicate: o.onDuplicate ?? none,
+        onSelect: setSelectedId,
+        onRename: o.onRename ?? none,
+        onInvert: o.onInvert ?? none,
+        onDelete: o.onDelete ?? none,
+        onToggleHidden: o.onToggleHidden ?? none,
+      }}
+      edits={{ onChange: o.onChange ?? none, onCommit: o.onCommit ?? none, onDraftChanges: o.onDraftChanges ?? none, onCommitChanges: o.onCommitChanges ?? none }}
+      components={{ selectedId: o.selectedComponentId ?? null, onSelect: o.onSelectComponent ?? none, onAdd: o.onAddComponent ?? none, onChange: o.onComponentsChange ?? none }}
+      shape={{ place: o.shapeFrame === undefined ? { frame: FRAME, doc: { width: 600, height: 400 } } : o.shapeFrame, onChange: none, onCommit: o.onShapeCommit ?? none }}
+      brush={{ settings: o.brushSettings ?? DEFAULT_STROKE_SETTINGS, onChange: o.onBrushSettingsChange ?? none }}
+      range={{ isPicking: o.isPickingRange ?? false, onPick: o.onPickRange ?? none, onChange: o.onRangeChange ?? none, onCommit: o.onRangeCommit ?? none }}
     />
   );
 }

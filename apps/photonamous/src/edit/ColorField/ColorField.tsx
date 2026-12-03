@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 import { Maximize2 } from 'lucide-react';
 import { HANDLES_ARROW_KEYS_ATTR } from '@lopsy/ui/a11y/arrow-keys';
 import { FINE_STEP, colorToPoint, expandedBox, fieldCss, fieldNumber, pointToColor, stepColor, type FieldBox, type FieldColor } from './color-field';
+import { usePointerDrag } from '../use-pointer-drag';
 import styles from './ColorField.module.css';
 
 const KEY_STEP = 1;
@@ -39,7 +40,6 @@ export function ColorField({ label, hue, saturation, isDisabled = false, onChang
   const fieldRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<(FieldBox & { readonly from: number }) | null>(null);
   const isExpanded = box !== null;
-  const isDragging = useRef(false);
   /** The last change not yet committed. */
   const pending = useRef<FieldColor | null>(null);
   /** The colour under a mouse or pen over the field, which the pointer shows; null while it is elsewhere. */
@@ -85,30 +85,33 @@ export function ColorField({ label, hue, saturation, isDisabled = false, onChang
     fieldRef.current?.focus();
   };
 
-  const colorAt = (e: PointerEvent<HTMLDivElement>): FieldColor => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return pointToColor(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
-  };
-  const apply = (e: PointerEvent<HTMLDivElement>) => change(colorAt(e));
+  const colorIn = (rect: DOMRect, clientX: number, clientY: number): FieldColor => pointToColor(clientX - rect.left, clientY - rect.top, rect.width, rect.height);
+  const colorAt = (e: PointerEvent<HTMLDivElement>): FieldColor => colorIn(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
+
+  // A press and its drag set the colour under the pointer, in the field as it was at the press.
+  // Let go, it commits and puts an enlarged field back; taken away (to scroll, a second finger,
+  // focus elsewhere, the field gone), it commits the colour on show, as the Slider does, so no
+  // change is left drafted and unsaved.
+  const drag = usePointerDrag<{ readonly rect: DOMRect }>({
+    onMove: (d, at) => change(colorIn(d.rect, at.clientX, at.clientY)),
+    onEnd: () => {
+      commitPending();
+      // Any click puts the enlarged field back, the one that picked the colour included.
+      collapse();
+    },
+    onCancel: () => commitPending(),
+  });
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (isDisabled || e.button !== 0) return;
-    isDragging.current = true;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    apply(e);
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (drag.start(e, { rect })) change(colorIn(rect, e.clientX, e.clientY));
   };
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (isDisabled) return;
     // A finger has no pointer to show; it covers the spot anyway.
     if (e.pointerType !== 'touch') setHover(colorAt(e));
-    if (isDragging.current) apply(e);
-  };
-  const endDrag = (isClick: boolean) => {
-    if (!isDragging.current) return;
-    isDragging.current = false;
-    commitPending();
-    // Any click puts the enlarged field back, the one that picked the colour included.
-    if (isClick) collapse();
+    drag.handlers.onPointerMove(e);
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -152,12 +155,14 @@ export function ColorField({ label, hue, saturation, isDisabled = false, onChang
         data-testid="color-field"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={() => endDrag(true)}
-        onPointerCancel={() => endDrag(false)}
+        onPointerUp={drag.handlers.onPointerUp}
+        onPointerCancel={drag.handlers.onPointerCancel}
+        onLostPointerCapture={drag.handlers.onLostPointerCapture}
         onPointerLeave={() => setHover(null)}
         onKeyDown={handleKeyDown}
         onKeyUp={commitPending}
         onBlur={() => {
+          drag.cancel();
           commitPending();
           collapse();
         }}

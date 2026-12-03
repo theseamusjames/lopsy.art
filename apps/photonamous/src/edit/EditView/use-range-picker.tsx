@@ -6,6 +6,7 @@ import type { Point } from '../../engine/areas';
 import { RangePicker } from '../RangePicker/RangePicker';
 import { pickStepLabel, pickedRange, type RangeComponent } from '../range-edit';
 import type { DocumentSize, StageBox } from '../stage-point';
+import { usePhotoTask } from '../use-photo-task';
 
 /** Document pixels round the click that a pick reads: a small patch, so one stray pixel does not decide it. */
 const PICK_RADIUS = 3;
@@ -20,6 +21,8 @@ export interface RangeTarget {
 
 export interface RangePickerOptions {
   readonly engine: Pick<DevelopEngine, 'sampleMaskReference'> | null;
+  /** Names the photo on show: a sample that answers after another photo is shown is dropped. */
+  readonly photoKey: string;
   /** Null while no range is selected in the open Mask panel; the picker ends when this changes. */
   readonly target: RangeTarget | null;
   /** Whether the photo can be clicked now (it is shown, nothing else is over it, the mask is not hidden). */
@@ -49,11 +52,12 @@ const keyOf = (areaId: string, componentId: string) => `${areaId}\u0000${compone
  * (another mask, another component, the panel closed). A click reads the
  * photo before any edit there and sets the range from it, as one step.
  */
-export function useRangePicker({ engine, target, isAvailable, box, docSize, onCommit, announce }: RangePickerOptions): RangePickerState {
+export function useRangePicker({ engine, photoKey, target, isAvailable, box, docSize, onCommit, announce }: RangePickerOptions): RangePickerState {
   const [picking, setPickingKey] = useState<string | null>(null);
   // The sample answers later: what it commits through is the Edit view's as it is then, so a step made meanwhile is kept.
   const latest = useRef({ onCommit, announce });
   latest.current = { onCommit, announce };
+  const beginTask = usePhotoTask(photoKey);
   const targetKey = target ? keyOf(target.areaId, target.component.id) : null;
   const isPicking = picking !== null && picking === targetKey;
 
@@ -70,8 +74,9 @@ export function useRangePicker({ engine, target, isAvailable, box, docSize, onCo
     if (!target) return;
     const { areaId, component, label } = target;
     setPickingKey(null);
+    const isCurrent = beginTask();
     const sample = await engine?.sampleMaskReference(point.x, point.y, PICK_RADIUS);
-    if (!sample) return;
+    if (!sample || !isCurrent()) return;
     latest.current.onCommit({ [`${componentPath(areaId, component.id)}range`]: { ...pickedRange(component, sample) } }, pickStepLabel(label, component.kind));
     latest.current.announce(`${label} set from the picked spot.`);
   };

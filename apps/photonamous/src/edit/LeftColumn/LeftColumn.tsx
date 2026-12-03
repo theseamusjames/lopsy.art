@@ -93,8 +93,9 @@ export function LeftColumn({ sections, isOpen, onOpen }: LeftColumnProps) {
                   <span>{section.title}</span>
                 </button>
               </h2>
+              {/* A folded section's body is not rendered: History's list, say, is not rebuilt for every edit while nobody sees it. */}
               <div id={bodyId} className={styles.sectionBody} hidden={!isSectionOpen}>
-                {section.content}
+                {isSectionOpen && section.content}
               </div>
             </section>
           );

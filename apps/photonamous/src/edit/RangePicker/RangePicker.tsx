@@ -44,7 +44,7 @@ export function RangePicker({ imageBox, documentSize, onPick, onCancel, hint = '
         if (e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
-        const point = clientToDoc(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect(), imageBox, documentSize);
+        const point = clientToDoc(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect(), { box: imageBox, doc: documentSize });
         if (isOnDocument(point, documentSize)) onPick(point);
       }}
     >

@@ -103,7 +103,9 @@ test('the filmstrip reads only the thumbnails in and near its view, those in vie
   const { grid, library, watch } = await openSeededLibrary(page, COUNT);
   await expect(grid.locator('img').first()).toBeVisible({ timeout: 30_000 });
   const { strip, before } = await openEditInTheMiddle(page, grid, watch);
-  await expect(strip.getByRole('button')).toHaveCount(COUNT);
+  // The strip holds every photo, but only the ones near its view are in the page (Filmstrip's window).
+  await expect(strip.locator('li[aria-setsize]').first()).toHaveAttribute('aria-setsize', String(COUNT));
+  expect(await strip.getByRole('button').count()).toBeLessThan(COUNT);
 
   // Opening: the tiles in view show their pictures, and nothing was read beyond the strip's margin (the grid's reads included).
   const opened = await stripComplete(strip, library);
@@ -113,9 +115,11 @@ test('the filmstrip reads only the thumbnails in and near its view, those in vie
   expect(middle).toBeGreaterThan(300);
   const opening = watch.reads.slice(before).map((r) => r.index);
   for (const index of opening) expect(between(index, opened.near), `photo ${index} is near the view`).toBe(true);
-  // A tile with no picture yet keeps its name and its box.
-  const far = strip.getByRole('button', { name: library.names[COUNT - 1], exact: true });
-  await expect(far).toContainText(library.names[COUNT - 1] ?? '');
+  // A tile with no picture yet keeps its name and its box: the last one in the page, well past the read margin.
+  const far = strip.getByRole('button').last();
+  const farName = (await far.getAttribute('title')) ?? '';
+  expect(library.names.indexOf(farName)).toBeGreaterThan(opened.near.last + 1);
+  await expect(far).toContainText(farName);
   await expect(far.locator('img')).toHaveCount(0);
 
   // Drive holds its answers while the strip moves on: the reads it starts are the tiles now in view, not the margin's,

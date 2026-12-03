@@ -16,6 +16,7 @@ import { BAR_CLEARANCE, BAR_EDGE_GAP, CROP_EDGES, cropAfterEdgeKey, cropWithFiel
 import { barOffset, isBarDrag, isBarHigh, loadBarPlace, otherEnd, placeAfterKey, placeAt, saveBarPlace, type BarPlace, type Size } from '../crop-bar';
 import { loadCustomRatios, nearestRatio, rememberCustomRatio } from '../crop-ratio';
 import { CropAspect } from '../CropAspect/CropAspect';
+import { usePointerDrag } from '../use-pointer-drag';
 import styles from './CropTool.module.css';
 
 export interface CropToolProps {
@@ -44,7 +45,6 @@ const FIELDS: readonly { readonly id: CropField; readonly label: string }[] = [
 ];
 
 interface Drag {
-  readonly pointerId: number;
   readonly handle: CropHandle;
   readonly startX: number;
   readonly startY: number;
@@ -112,7 +112,6 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
   // A crop that opens with the bar in its own place keeps room for it under the photo until it closes, moved or not,
   // so the photo neither sits under the bar nor jumps when the grip moves it.
   const [isKeepingRoom] = useState(() => barPlace === null);
-  const drag = useRef<Drag | null>(null);
   const gripDrag = useRef<GripDrag | null>(null);
   const isAfterGripDrag = useRef(false);
   const firstEdge = useRef<HTMLDivElement>(null);
@@ -212,29 +211,36 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
     if (r !== null) onChange(fitAspect(customBase.current ?? rect, r, imageAspect));
   };
 
+  // A drag of the crop or one of its handles: moves at most once a frame. Taken away before it is
+  // let go (to scroll, a pinch), the crop goes back to where the drag found it.
+  const drag = usePointerDrag<Drag>({
+    onMove: (d, at) => {
+      if (imageBox.width <= 0 || imageBox.height <= 0) return;
+      const dx = (at.clientX - d.startX) / imageBox.width;
+      const dy = (at.clientY - d.startY) / imageBox.height;
+      onChange(dragCrop(d.start, d.handle, dx, dy, ratio, imageAspect));
+    },
+    onEnd: () => {
+      // A drag while a Custom box keeps focus: the next ratio typed fits into the crop as it now is.
+      if (customBase.current) customBase.current = rectNow.current;
+      setActiveHandle(null);
+    },
+    onCancel: (d, why) => {
+      // Whatever closed the crop (Done, Cancel, another photo) has settled it.
+      if (why === 'gone') return;
+      onChange(d.start);
+      setActiveHandle(null);
+    },
+    coalesce: true,
+  });
+  const rectNow = useRef(rect);
+  rectNow.current = rect;
+
   const handlePointerDown = (handle: CropHandle) => (e: PointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { pointerId: e.pointerId, handle, startX: e.clientX, startY: e.clientY, start: rect };
-    setActiveHandle(handle);
-  };
-
-  const handlePointerMove = (e: PointerEvent<HTMLElement>) => {
-    const d = drag.current;
-    if (!d || d.pointerId !== e.pointerId || imageBox.width <= 0 || imageBox.height <= 0) return;
-    const dx = (e.clientX - d.startX) / imageBox.width;
-    const dy = (e.clientY - d.startY) / imageBox.height;
-    onChange(dragCrop(d.start, d.handle, dx, dy, ratio, imageAspect));
-  };
-
-  const handlePointerUp = (e: PointerEvent<HTMLElement>) => {
-    if (drag.current?.pointerId !== e.pointerId) return;
-    drag.current = null;
-    // A drag while a Custom box keeps focus: the next ratio typed fits into the crop as it now is.
-    if (customBase.current) customBase.current = rect;
-    setActiveHandle(null);
+    if (drag.start(e, { handle, startX: e.clientX, startY: e.clientY, start: rect })) setActiveHandle(handle);
   };
 
   const handleEdgeKey = (edge: CropEdge) => (e: KeyboardEvent<HTMLDivElement>) => {
@@ -318,12 +324,6 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
     '--crop-height': `${rect.height * imageBox.height}px`,
   } as CSSProperties;
 
-  const pointerHandlers = {
-    onPointerMove: handlePointerMove,
-    onPointerUp: handlePointerUp,
-    onPointerCancel: handlePointerUp,
-  };
-
   const pixels = cropPixels(rect, imageSize.width, imageSize.height);
   const isBottomInUse = focusedEdge === 's' || activeHandle === 's' || activeHandle === 'se' || activeHandle === 'sw';
   const isBarAtTop =
@@ -343,7 +343,7 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
 
   return (
     <div ref={rootRef} className={styles.cropTool} role="group" aria-label="Crop" data-testid="crop-tool">
-      <div className={styles.rect} style={box} onPointerDown={handlePointerDown('move')} {...pointerHandlers} data-testid="crop-rect">
+      <div className={styles.rect} style={box} onPointerDown={handlePointerDown('move')} {...drag.handlers} data-testid="crop-rect">
         <div className={styles.thirds} />
         {CORNERS.map((h) => (
           <span
@@ -353,7 +353,6 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
             data-active={activeHandle === h || undefined}
             aria-hidden="true"
             onPointerDown={handlePointerDown(h)}
-            {...pointerHandlers}
           />
         ))}
         {CROP_EDGES.map((edge) => (
@@ -376,7 +375,6 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
             onKeyDown={handleEdgeKey(edge)}
             onFocus={() => setFocusedEdge(edge)}
             onBlur={() => setFocusedEdge(null)}
-            {...pointerHandlers}
           />
         ))}
       </div>

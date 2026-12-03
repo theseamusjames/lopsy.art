@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useSelectOnFocus } from '../a11y/use-select-on-focus';
 import styles from './Slider.module.css';
 
@@ -164,6 +164,20 @@ export function Slider({
     onCommit?.(committed);
   }, [value, onCommit]);
 
+  // A drag on the range ends once, however it ends: let go, or taken away
+  // (the browser cancels it to scroll a phone's card row, focus moves, the
+  // slider goes). Each commits the value the drag left on show, so the
+  // caller is never left mid-change with a value it has not saved.
+  const isDragging = useRef(false);
+  const endDrag = useCallback(() => {
+    if (!isDragging.current) return;
+    isDragging.current = false;
+    commit();
+  }, [commit]);
+  const endOnUnmount = useRef(endDrag);
+  endOnUnmount.current = endDrag;
+  useEffect(() => () => endOnUnmount.current(), []);
+
   // The value box, its arrow keys, and double-click-reset each apply a
   // single discrete change rather than a continuous drag, but callers that
   // rely on onDragStart/onCommit to bracket a change with history (e.g. text
@@ -213,7 +227,7 @@ export function Slider({
         }
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        const raw = scale === 'log' ? nextValueLog(value, step, min, max) : value - step;
+        const raw = scale === 'log' ? nextValueLog(value, -step, min, max) : value - step;
         const next = clamp(raw, min, max);
         if (next !== value) {
           onDragStart?.();
@@ -249,12 +263,16 @@ export function Slider({
         }}
         onPointerDown={() => {
           if (disabled) return;
+          // A press while one is under way (a second finger) is the same drag.
+          if (isDragging.current) return;
+          isDragging.current = true;
           changedTo.current = null;
           onDragStart?.();
         }}
-        onPointerUp={() => {
-          if (!disabled) commit();
-        }}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
+        onBlur={endDrag}
         onKeyDown={() => {
           changedTo.current = null;
         }}

@@ -63,10 +63,10 @@ export function useMaskBrush({ stageRef, canvasRef, target, box, docSize, frame,
   const stroke = useRef<{ readonly id: string; readonly target: BrushTarget } | null>(null);
 
   const painting = useStrokePainting({
-    locate: (clientX, clientY) => {
-      const stage = stageRef.current;
-      if (!stage || !box || !docSize || !frame) return null;
-      const doc = clientToDoc(clientX, clientY, stage.getBoundingClientRect(), box, docSize);
+    stageOrigin: () => stageRef.current?.getBoundingClientRect() ?? null,
+    locate: (clientX, clientY, stage) => {
+      if (!box || !docSize || !frame) return null;
+      const doc = clientToDoc(clientX, clientY, stage, { box, doc: docSize });
       return { source: docToSource(doc, frame), isOnPhoto: isOnDocument(doc, docSize) };
     },
     sourceSize: () => (frame ? { width: frame.sourceWidth, height: frame.sourceHeight } : null),
@@ -107,7 +107,7 @@ export function useMaskBrush({ stageRef, canvasRef, target, box, docSize, frame,
   };
 
   const isActive = target !== null && box !== null && docSize !== null && frame !== null;
-  const radius = isActive ? strokeRadius(settings.size) * Math.max(frame.sourceWidth, frame.sourceHeight) * docScale(box, docSize) : 0;
+  const radius = isActive ? strokeRadius(settings.size) * Math.max(frame.sourceWidth, frame.sourceHeight) * docScale({ box, doc: docSize }) : 0;
   const cursor = isActive ? (
     <BrushCursor
       areaRef={stageRef}

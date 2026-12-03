@@ -820,7 +820,9 @@ beside the label, an icon, a check, a fill, or a word. Examples in the
 code: Photonamous' History, Versions and Masks lists mark the current or
 selected row with a 6 px accent dot (every row keeps the dot's slot, so
 labels line up); Lopsy's toasts show their kind with a dot in its colour;
-tutorial notes are a tinted box.
+tutorial notes are a tinted box; the Edit view's filmstrip marks the open
+photo with its accent border alone (it had a 4 px bar along the bottom
+edge as well, removed in December 2026).
 
 
 ## Stopping a dev server that pnpm started: kill its process group

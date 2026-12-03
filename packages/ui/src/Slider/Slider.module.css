@@ -30,6 +30,8 @@
   outline: none;
   min-width: 60px;
   cursor: ew-resize;
+  /* A finger moving up or down scrolls the page (a phone's column of controls); only a sideways move drags the thumb. */
+  touch-action: pan-y;
 }
 
 .slider::-webkit-slider-thumb {

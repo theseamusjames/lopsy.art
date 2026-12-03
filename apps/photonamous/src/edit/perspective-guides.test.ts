@@ -5,7 +5,8 @@ import { applyHomography, geometryFromSource, geometryToSource, guideKind, store
 import { effectiveFraming } from '../engine/recipe-to-adjustments';
 import { applyChanges } from './edit-controls';
 import { FOCAL_PATH, HORIZONTAL_PATH, VERTICAL_PATH } from './perspective-controls';
-import { docToStage, framedSizeOf, isFrameOf, solveDrawnGuides, stageToDoc, type DrawnGuide, type StageBox } from './perspective-guides';
+import { framedSizeOf, isFrameOf, solveDrawnGuides, type DrawnGuide } from './perspective-guides';
+import { docToStage, stageToDoc, type StageBox } from './stage-point';
 
 function map(m: Parameters<typeof applyHomography>[0], p: Point): Point {
   const q = applyHomography(m, p.x, p.y);
@@ -46,7 +47,7 @@ function drawnOnStage(now: Geometry, target: { seen: { vertical: number; horizon
   const h = framed.height;
   const toStage = (x: number, y: number) => {
     const t = map(fromF, map(toF, { x, y }));
-    return docToStage({ x: t.x - now.crop.x, y: t.y - now.crop.y }, box, doc);
+    return docToStage({ x: t.x - now.crop.x, y: t.y - now.crop.y }, { box, doc });
   };
   const line = (ax: number, ay: number, bx: number, by: number) => ({ a: toStage(ax, ay), b: toStage(bx, by) });
   return {
@@ -57,8 +58,8 @@ function drawnOnStage(now: Geometry, target: { seen: { vertical: number; horizon
 
 /** The guides tool's own steps for a stage line: into document pixels, classed by how it lies. */
 function guide(line: { a: Point; b: Point }, box: StageBox, doc: { width: number; height: number }): DrawnGuide {
-  const a = stageToDoc(line.a, box, doc);
-  const b = stageToDoc(line.b, box, doc);
+  const a = stageToDoc(line.a, { box, doc });
+  const b = stageToDoc(line.b, { box, doc });
   return { a, b, kind: guideKind(a, b) };
 }
 
@@ -77,10 +78,10 @@ const TARGET = { seen: { vertical: 12.3, horizontal: -7.5 }, focal: 35, angle: 3
 describe('stage and document', () => {
   it('maps a stage point into document pixels and back', () => {
     const p = { x: 123.5, y: 77.25 };
-    const back = docToStage(stageToDoc(p, BOX, DOC), BOX, DOC);
+    const back = docToStage(stageToDoc(p, { box: BOX, doc: DOC }), { box: BOX, doc: DOC });
     expect(back.x).toBeCloseTo(p.x, 9);
     expect(back.y).toBeCloseTo(p.y, 9);
-    expect(stageToDoc({ x: BOX.left, y: BOX.top }, BOX, DOC)).toEqual({ x: 0, y: 0 });
+    expect(stageToDoc({ x: BOX.left, y: BOX.top }, { box: BOX, doc: DOC })).toEqual({ x: 0, y: 0 });
   });
 
   it('swaps the framed size for a quarter turn', () => {

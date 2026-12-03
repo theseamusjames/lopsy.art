@@ -38,14 +38,6 @@ export interface DrawnGuide {
   readonly kind: GuideKind;
 }
 
-/** A rectangle on the stage, CSS pixels from its top-left. */
-export interface StageBox {
-  readonly left: number;
-  readonly top: number;
-  readonly width: number;
-  readonly height: number;
-}
-
 export interface Size {
   readonly width: number;
   readonly height: number;
@@ -53,16 +45,6 @@ export interface Size {
 
 /** The history step Apply makes. */
 export const GUIDES_LABEL = 'Perspective guides';
-
-/** A stage point in document pixels, the document shown in `box`. */
-export function stageToDoc(p: Point, box: StageBox, doc: Size): Point {
-  return { x: ((p.x - box.left) / box.width) * doc.width, y: ((p.y - box.top) / box.height) * doc.height };
-}
-
-/** A document pixel on the stage: the inverse of `stageToDoc`. */
-export function docToStage(p: Point, box: StageBox, doc: Size): Point {
-  return { x: box.left + (p.x / doc.width) * box.width, y: box.top + (p.y / doc.height) * box.height };
-}
 
 /** The framed photo's size: the oriented source turned by Rotate. */
 export function framedSizeOf(frame: AreaFrame): Size {

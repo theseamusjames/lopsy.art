@@ -770,7 +770,12 @@ the newer version made.
   right, two icon buttons: **Before** (or
   hold `\`) and **Split** (before and after side by side, with a divider
   to drag; before on the left, labelled under the divider), each blue
-  while it is on, as Crop is in the top bar. Double-clicking the divider
+  while it is on, as Crop is in the top bar. The tools drawn over the
+  photo (Crop, Level, Guides, the white balance and fringe pickers, and
+  Color by hue's and Curves' on-photo tools) are on one at a time: one
+  that opens closes the one that was on. Before, opening Masks or Spot
+  fixes, and perspective Auto close every one of them but Crop, which
+  has its own Done and Cancel. Double-clicking the divider
   (or Enter on it) swaps the sides, before on the right, and again swaps
   them back; the divider stays where it is, and a double-click never
   moves it (the pointer must move more than 4 px sideways before a
@@ -784,7 +789,9 @@ the newer version made.
   edit never shows through it.
 - **Pixel readout**: the rendered colour under the pointer (R G B,
   0–255): the photo's, never the clipping warning's or a mask's red
-  painted over it.
+  painted over it. It reads while the pointer hovers on the photo with no
+  button down, and goes during a drag, a stroke, or over a tool or
+  handle laid on the photo.
 - **Histogram** of the rendered edit, updated as it changes. Its shadow
   and highlight markers light when the photo clips, and clicking them
   shows clipped pixels on the photo (blue at black, red at white; never

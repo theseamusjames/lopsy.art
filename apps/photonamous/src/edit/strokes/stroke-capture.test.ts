@@ -92,6 +92,22 @@ describe('stroke capture', () => {
     expect((finishStroke(stroke)?.p.length ?? 0) / 2).toBeLessThanOrEqual(MAX_STROKE_POINTS);
   });
 
+  it('holds a very long stroke to a bounded number of samples, ends and pen pressure kept', () => {
+    const stroke = beginStroke({ ...DEFAULT_STROKE_SETTINGS, size: 0.5 }, { width: 8000, height: 8000 }, 'pen');
+    const n = 50_000;
+    let most = 0;
+    for (let i = 0; i < n; i++) {
+      addSample(stroke, { x: 0.5 + 0.4 * Math.sin(i / 50), y: i / n }, 0.2 + 0.8 * ((i % 1000) / 1000));
+      most = Math.max(most, stroke.xs.length);
+    }
+    expect(most).toBeLessThanOrEqual(4 * MAX_STROKE_POINTS);
+    expect(stroke.xs.length).toBe(stroke.pressures.length);
+    expect(stroke.ys[stroke.ys.length - 1]).toBeCloseTo((n - 1) / n, 4);
+    const done = finishStroke(stroke);
+    expect((done?.p.length ?? 0) / 2).toBeLessThanOrEqual(MAX_STROKE_POINTS);
+    expect(done?.r).toBeDefined();
+  });
+
   it("keeps a pen's pressure only where it varies, and no other pointer's", () => {
     const pen = beginStroke(DEFAULT_STROKE_SETTINGS, SOURCE, 'pen');
     [0.05, 0.5, 1].forEach((pressure, i) => addSample(pen, { x: 0.1 + i * 0.2, y: 0.3 + (i % 2) * 0.2 }, pressure));

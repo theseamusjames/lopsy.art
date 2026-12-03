@@ -62,6 +62,26 @@ export function canGoTo(history: readonly HistoryStep[], targetId: string): bool
   return target.active || redosTo(history, index) > 0;
 }
 
+/**
+ * Every step `canGoTo` says yes to, the original among them, found in one
+ * pass over the history rather than one per step (the History list asks
+ * for all of them on every render).
+ */
+export function reachableSteps(history: readonly HistoryStep[]): ReadonlySet<string> {
+  const isLibraryRedo = history.some((s) => s.nextRedo !== undefined);
+  let lastActive = -1;
+  history.forEach((step, i) => {
+    if (step.active) lastActive = i;
+  });
+  const reachable = new Set<string>([ORIGINAL_STEP_ID]);
+  history.forEach((step, i) => {
+    // An undone step of this device's own: the library says how many redos reach it, or in a plain line every one after the newest active step is reached.
+    const isRedoable = isOwn(step) && (isLibraryRedo ? (step.redoSteps ?? 0) > 0 : i > lastActive);
+    if (step.active || isRedoable) reachable.add(step.id);
+  });
+  return reachable;
+}
+
 /** The step the edit stands at: the newest active one, or ORIGINAL_STEP_ID. */
 export function currentStepId(history: readonly HistoryStep[]): string {
   for (let i = history.length - 1; i >= 0; i--) {

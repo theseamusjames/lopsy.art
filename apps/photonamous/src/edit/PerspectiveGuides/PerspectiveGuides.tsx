@@ -1,7 +1,9 @@
-import { useEffect, useId, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { Check, Eraser, X } from 'lucide-react';
 import { guideKind, type GuideKind, type Point } from '../../engine/perspective';
-import { docToStage, stageToDoc, type DrawnGuide, type Size, type StageBox } from '../perspective-guides';
+import type { DrawnGuide, Size } from '../perspective-guides';
+import { clientToStage, docToStage, stageToDoc, type ClientOrigin, type StageBox } from '../stage-point';
+import { usePointerDrag } from '../use-pointer-drag';
 import { isTypingTarget } from '../edit-keys';
 import { addGuide, canApply, guidesSentence, isLongEnough, removeLast } from './guide-list';
 import styles from './PerspectiveGuides.module.css';
@@ -30,7 +32,6 @@ export interface PerspectiveGuidesProps {
 
 /** A line being drawn: where it began in document pixels (the view may move under it), and the pointer now on the stage. */
 interface Drawing {
-  readonly pointerId: number;
   readonly a: Point;
   readonly b: Point;
 }
@@ -212,28 +213,30 @@ export function PerspectiveGuides({ box, docSize, geometryKey, onApply, onCancel
     return () => window.removeEventListener('keydown', handleKey);
   }, []);
 
-  const at = (e: PointerEvent<SVGSVGElement>): Point => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
-  };
-
-  const finish = (end: Point) => {
-    if (!drawing) return;
-    setDrawing(null);
-    if (!isLongEnough(docToStage(drawing.a, box, docSize), end)) {
-      setProblem(TOO_SHORT);
-      return;
-    }
-    change(addGuide(guides, drawing.a, stageToDoc(end, box, docSize)));
-  };
+  const geometry = { box, doc: docSize };
+  // A line being drawn: where the surface is in the window, read once at the press.
+  const line = usePointerDrag<{ readonly origin: ClientOrigin; readonly a: Point }>({
+    onMove: (d, at) => setDrawing({ a: d.a, b: clientToStage(at.clientX, at.clientY, d.origin) }),
+    onEnd: (d, at) => {
+      setDrawing(null);
+      const end = clientToStage(at.clientX, at.clientY, d.origin);
+      if (!isLongEnough(docToStage(d.a, geometry), end)) {
+        setProblem(TOO_SHORT);
+        return;
+      }
+      change(addGuide(guidesNow.current, d.a, stageToDoc(end, geometry)));
+    },
+    onCancel: () => setDrawing(null),
+    coalesce: true,
+  });
 
   const sentence = problem ?? guidesSentence(guides);
-  const drawingStart = drawing ? docToStage(drawing.a, box, docSize) : null;
+  const drawingStart = drawing ? docToStage(drawing.a, geometry) : null;
   // The lines on the stage, and the one being drawn once it is long enough to keep.
   const marks: (MarkProps & { readonly key: string })[] = guides.map((g, i) => ({
     key: `${i}:${g.a.x},${g.a.y}`,
-    a: docToStage(g.a, box, docSize),
-    b: docToStage(g.b, box, docSize),
+    a: docToStage(g.a, geometry),
+    b: docToStage(g.b, geometry),
     kind: g.kind,
   }));
   if (drawingStart && drawing && isLongEnough(drawingStart, drawing.b)) {
@@ -249,19 +252,12 @@ export function PerspectiveGuides({ box, docSize, geometryKey, onApply, onCancel
           if (e.button !== 0 || isBusy) return;
           e.preventDefault();
           e.stopPropagation();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          const p = at(e);
-          setDrawing({ pointerId: e.pointerId, a: stageToDoc(p, box, docSize), b: p });
+          const origin = e.currentTarget.getBoundingClientRect();
+          const p = clientToStage(e.clientX, e.clientY, origin);
+          const a = stageToDoc(p, geometry);
+          if (line.start(e, { origin, a })) setDrawing({ a, b: p });
         }}
-        onPointerMove={(e) => {
-          if (!drawing || drawing.pointerId !== e.pointerId) return;
-          setDrawing({ ...drawing, b: at(e) });
-        }}
-        onPointerUp={(e) => {
-          if (!drawing || drawing.pointerId !== e.pointerId) return;
-          finish(at(e));
-        }}
-        onPointerCancel={() => setDrawing(null)}
+        {...line.handlers}
       >
         {marks.map(({ key, ...m }) => (
           <GuideMark key={key} {...m} />

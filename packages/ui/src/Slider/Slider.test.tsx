@@ -231,6 +231,34 @@ describe('Slider', () => {
     expect(onCommit).toHaveBeenLastCalledWith(10);
   });
 
+  it('commits once when the browser cancels a drag, or focus leaves, or the slider goes', () => {
+    const onCommit = vi.fn();
+    const onDragStart = vi.fn();
+    const host = render(<Slider value={10} min={0} max={100} label="Size" onChange={() => undefined} onCommit={onCommit} onDragStart={onDragStart} />);
+    const range = rangeOf(host);
+    fire(range, 'pointerdown');
+    act(() => setValue(range, '30'));
+    fire(range, 'pointercancel');
+    fire(range, 'lostpointercapture');
+    fire(range, 'pointerup');
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenLastCalledWith(30);
+
+    fire(range, 'pointerdown');
+    act(() => setValue(range, '40'));
+    act(() => range.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    expect(onCommit).toHaveBeenCalledTimes(2);
+    expect(onCommit).toHaveBeenLastCalledWith(40);
+
+    fire(range, 'pointerdown');
+    act(() => setValue(range, '50'));
+    act(() => root?.unmount());
+    root = null;
+    expect(onCommit).toHaveBeenCalledTimes(3);
+    expect(onCommit).toHaveBeenLastCalledWith(50);
+    expect(onDragStart).toHaveBeenCalledTimes(3);
+  });
+
   it('commits a step from the value box and a double-click reset with their values', () => {
     const onCommit = vi.fn();
     const host = render(<Stateful initial={10} min={0} max={100} step={5} defaultValue={50} label="Size" onCommit={onCommit} />);
@@ -242,6 +270,17 @@ describe('Slider', () => {
     fire(host.firstElementChild as Element, 'dblclick');
     expect(onCommit).toHaveBeenLastCalledWith(50);
     expect(onCommit).toHaveBeenCalledTimes(2);
+  });
+
+  it('steps a logarithmic value down with ArrowDown and up with ArrowUp', () => {
+    const onCommit = vi.fn();
+    const host = render(<Stateful initial={100} min={1} max={10000} step={0.25} scale="log" label="Size" onCommit={onCommit} />);
+    const box = valueBoxOf(host);
+    act(() => box.focus());
+    fire(box, 'keydown', { key: 'ArrowDown' });
+    expect(onCommit).toHaveBeenLastCalledWith(expect.closeTo(10, 6));
+    fire(box, 'keydown', { key: 'ArrowUp' });
+    expect(onCommit).toHaveBeenLastCalledWith(expect.closeTo(100, 6));
   });
 
   it('disables the range and the value box, and ignores a double-click', () => {
