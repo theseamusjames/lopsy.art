@@ -35,7 +35,7 @@ fn blend_with_selection_mask(
         .map_or((0.0, 0.0), |l| (l.x as f32, l.y as f32));
     let (doc_w, doc_h) = (engine.doc_width as f32, engine.doc_height as f32);
 
-    engine.pass(&engine.shaders.selection_mask_blend, SelectionMaskBlendParams {
+    let _ = engine.pass(&engine.shaders.selection_mask_blend, SelectionMaskBlendParams {
         doc_size: [doc_w, doc_h],
         layer_offset: [layer_x, layer_y],
         layer_size: [w as f32, h as f32],
@@ -58,7 +58,7 @@ fn copy_layer_to_scratch(engine: &mut EngineInner, layer_id: &str, scratch_fbo: 
         return;
     }
 
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", tex_handle)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(scratch_fbo));
@@ -66,7 +66,7 @@ fn copy_layer_to_scratch(engine: &mut EngineInner, layer_id: &str, scratch_fbo: 
 
 /// Blit scratch texture `scratch` over the `w`×`h` texture `dst`.
 fn blit_scratch_to(engine: &EngineInner, scratch: TextureHandle, dst: TextureHandle, w: u32, h: u32) {
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", scratch)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Texture(dst));
@@ -269,7 +269,7 @@ fn apply_filter_inner<P>(
     }
 
     // Render the filter into scratch A
-    start_pass(engine.imaging(), tex_handle)
+    let _ = start_pass(engine.imaging(), tex_handle)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
 

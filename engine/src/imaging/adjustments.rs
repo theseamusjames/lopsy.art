@@ -211,9 +211,8 @@ pub fn params(adj: &ImageAdjustmentState, brightness: f32, doc_color_mode: u32, 
 
 /// The pass that applies `adj` to `source`, with the Curves, Levels and
 /// Gradient Map LUTs it enables. `brightness` is added on top, for the
-/// Brightness / Contrast filter. A LUT sampler that is not in use points at
-/// unit 0, the source, so it cannot alias the render target. Returns the
-/// pass and how many texture units it bound.
+/// Brightness / Contrast filter. A LUT sampler that is not in use is left
+/// unbound: the shader does not read it.
 pub fn pass<'a>(
     im: Imaging<'a>,
     source: TextureHandle,
@@ -221,27 +220,21 @@ pub fn pass<'a>(
     brightness: f32,
     color_mode: u32,
     over_white: OverWhite,
-) -> (Pass<'a, AdjustmentsParams>, u32) {
+) -> Pass<'a, AdjustmentsParams> {
     let mut pass = im.gpu
         .pass(&im.shaders.adjustments, params(adj, brightness, color_mode, over_white))
         .texture("u_tex", source);
-    let mut units = 1;
     let luts = [
         ("u_levelsLut", has_lut(adj.has_levels, adj.levels_texture), adj.levels_texture),
         ("u_curveLut", has_lut(adj.has_curves, adj.curves_texture), adj.curves_texture),
         ("u_gradientLut", has_lut(adj.has_gradient_map, adj.gradient_map_texture), adj.gradient_map_texture),
     ];
     for (name, is_enabled, texture) in luts {
-        let live = texture.filter(|&h| is_enabled && im.gpu.has_texture(h));
-        pass = match live {
-            Some(lut) => {
-                units += 1;
-                pass.texture(name, lut)
-            }
-            None => pass.sampler_unit(name, 0),
-        };
+        if let Some(lut) = texture.filter(|&h| is_enabled && im.gpu.has_texture(h)) {
+            pass = pass.texture(name, lut);
+        }
     }
-    (pass, units)
+    pass
 }
 
 /// The pass that applies only a brightness offset and a contrast to
@@ -255,7 +248,7 @@ pub fn brightness_contrast<'a>(
     color_mode: u32,
 ) -> Pass<'a, AdjustmentsParams> {
     let adj = ImageAdjustmentState { contrast, ..Default::default() };
-    pass(im, source, &adj, brightness, color_mode, OverWhite::Clipped).0
+    pass(im, source, &adj, brightness, color_mode, OverWhite::Clipped)
 }
 
 /// The pass that applies a vignette of `amount` to `source`.

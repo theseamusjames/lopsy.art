@@ -601,7 +601,6 @@ fn guide(engine: &mut EngineInner, used: &mut Used) -> Result<TextureHandle, Str
         .blend(Blend::Off)
         .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
         .draw(Target::Texture(guide));
-    engine.gpu().unbind_textures(1);
     if !is_drawn {
         return Err("the mask's guide or the composite is gone".to_string());
     }
@@ -632,7 +631,6 @@ fn refine_ranges(engine: &mut EngineInner, components: &[f32], guide: TextureHan
             .write_mask(ColorMask::channel(slot % AREAS_PER_TEXTURE))
             .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
             .draw(Target::Texture(target));
-        engine.gpu().unbind_textures(2);
         if !is_drawn {
             return Err("a smoothed range's texture or the composite is gone".to_string());
         }
@@ -681,27 +679,20 @@ fn build_area(engine: &mut EngineInner, mask: &Mask, texture: TextureHandle, cha
         .write_mask(ColorMask::channel(channel))
         .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
         .draw(Target::Texture(texture));
-    engine.gpu().unbind_textures(5);
     if is_drawn { Ok(()) } else { Err("the mask texture or the composite is gone".to_string()) }
 }
 
 /// `pass` with the built mask textures bound as `u_maskA` and `u_maskB`
-/// (`include/area_mask.wgsl`), each pointed at unit 0 when it is not
-/// built, as a sampler the pass does not read. Returns the pass and how
-/// many texture units this bound.
-pub fn bind<'a, P>(engine: &'a EngineInner, pass: Pass<'a, P>) -> (Pass<'a, P>, u32) {
-    let mut units = 0;
+/// (`include/area_mask.wgsl`); one not built is left unbound, as a
+/// sampler the pass does not read.
+pub fn bind<'a, P>(engine: &'a EngineInner, pass: Pass<'a, P>) -> Pass<'a, P> {
     let mut pass = pass;
     for (group, name) in ["u_maskA", "u_maskB"].into_iter().enumerate() {
-        pass = match engine.masks.textures[group].filter(|&t| engine.gpu().has_texture(t)) {
-            Some(texture) => {
-                units += 1;
-                pass.texture(name, texture)
-            }
-            None => pass.sampler_unit(name, 0),
-        };
+        if let Some(texture) = engine.masks.textures[group].filter(|&t| engine.gpu().has_texture(t)) {
+            pass = pass.texture(name, texture);
+        }
     }
-    (pass, units)
+    pass
 }
 
 #[cfg(test)]

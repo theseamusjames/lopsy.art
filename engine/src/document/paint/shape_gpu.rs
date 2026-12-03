@@ -110,7 +110,7 @@ pub fn render_shape(
         }
     };
 
-    engine.pass(&engine.shaders.shape_fill, ShapeFillParams {
+    let _ = engine.pass(&engine.shaders.shape_fill, ShapeFillParams {
         shape_type: shape_type as i32,
         center: [(cx as f32) - (layer_x as f32), (cy as f32) - (layer_y as f32)],
         size: [width as f32, height as f32],
@@ -126,7 +126,6 @@ pub fn render_shape(
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Texture(tex_handle));
     // The copy may be released below; don't leave it bound to a sampler.
-    engine.gpu().unbind_textures(1);
 
     if let Some(handle) = temp_handle {
         engine.texture_pool.release(handle);
@@ -135,7 +134,7 @@ pub fn render_shape(
 }
 
 fn copy_texture(engine: &EngineInner, src: TextureHandle, dst: TextureHandle, w: u32, h: u32) {
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", src)
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)

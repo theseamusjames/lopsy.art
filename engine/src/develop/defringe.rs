@@ -103,7 +103,6 @@ fn passes(engine: &EngineInner, s: &DefringeSettings, a: TextureHandle, b: Textu
         .blend(Blend::Off)
         .viewport(0, 0, w, h)
         .draw(Target::Texture(a));
-    engine.gpu().unbind_textures(1);
     drawn(is_drawn, "the guide")?;
 
     let window = engine.shaders.defringe_window()?;
@@ -115,7 +114,6 @@ fn passes(engine: &EngineInner, s: &DefringeSettings, a: TextureHandle, b: Textu
             .blend(Blend::Off)
             .viewport(0, 0, w, h)
             .draw(Target::Texture(dst));
-        engine.gpu().unbind_textures(1);
         drawn(is_drawn, "a window")?;
     }
 
@@ -140,7 +138,6 @@ fn passes(engine: &EngineInner, s: &DefringeSettings, a: TextureHandle, b: Textu
         .blend(Blend::Off)
         .viewport(0, 0, w, h)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(2);
     drawn(is_drawn, "the correction")?;
     scratch_to_composite(engine);
     Ok(())

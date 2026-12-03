@@ -72,10 +72,6 @@ impl<'a> GpuRef<'a> {
         self.textures.get(texture).is_some()
     }
 
-    /// A WebGPU pass binds its textures for that pass only, so there is
-    /// nothing left bound to undo.
-    pub fn unbind_textures(self, _count: u32) {}
-
     fn resolve(self, target: Target) -> Option<Resolved> {
         match target {
             Target::Texture(handle) => {

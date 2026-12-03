@@ -240,7 +240,7 @@ pub fn begin_layer_transform(engine: &mut EngineInner, layer_id: &str, local: Re
     let source = engine.texture_pool.acquire(source_rect.width, source_rect.height)?;
     engine.texture_pool.get(source).ok_or("Source texture not found")?;
     let (off_x, off_y) = (layer.x - source_rect.x, layer.y - source_rect.y);
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", layer_handle)
         .blend(Blend::Off)
         .clear([0.0, 0.0, 0.0, 0.0])

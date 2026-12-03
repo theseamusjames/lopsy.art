@@ -116,7 +116,7 @@ pub fn bloom(
     let kernel = lopsy_core::filters::blur::gaussian_kernel(radius);
 
     // The bright pixels into scratch B.
-    im.gpu.pass(&im.shaders.bloom_threshold, BloomThresholdParams { threshold, soft_knee })
+    let _ = im.gpu.pass(&im.shaders.bloom_threshold, BloomThresholdParams { threshold, soft_knee })
         .texture("u_tex", src)
         .viewport(0, 0, w as i32, h as i32)
         .draw(scratch.b.target());
@@ -129,11 +129,11 @@ pub fn bloom(
             .texture("u_tex", from)
             .viewport(0, 0, w as i32, h as i32)
     };
-    blur_pass(scratch.b.texture, [1.0, 0.0]).draw(scratch.a.target());
-    blur_pass(scratch.a.texture, [0.0, 1.0]).draw(scratch.b.target());
+    let _ = blur_pass(scratch.b.texture, [1.0, 0.0]).draw(scratch.a.target());
+    let _ = blur_pass(scratch.a.texture, [0.0, 1.0]).draw(scratch.b.target());
 
     // The source plus the blurred bright pixels (scratch B) into scratch A.
-    im.gpu.pass(&im.shaders.bloom_combine, BloomCombineParams { intensity })
+    let _ = im.gpu.pass(&im.shaders.bloom_combine, BloomCombineParams { intensity })
         .texture("u_tex", src)
         .texture("u_bloomTex", scratch.b.texture)
         .viewport(0, 0, w as i32, h as i32)
@@ -150,12 +150,12 @@ pub fn pixelate(im: Imaging<'_>, src: TextureHandle, (w, h): (u32, u32), scratch
     let blocks_w = w.div_ceil(block_size);
     let blocks_h = h.div_ceil(block_size);
 
-    im.gpu.pass(&im.shaders.pixelate_blocks, PixelateBlocksParams { block_size: block_size as i32 })
+    let _ = im.gpu.pass(&im.shaders.pixelate_blocks, PixelateBlocksParams { block_size: block_size as i32 })
         .texture("u_tex", src)
         .viewport(0, 0, blocks_w as i32, blocks_h as i32)
         .draw(scratch.a.target());
 
-    im.gpu.pass(&im.shaders.pixelate, PixelateParams { block_size: block_size as i32 })
+    let _ = im.gpu.pass(&im.shaders.pixelate, PixelateParams { block_size: block_size as i32 })
         .texture("u_tex", src)
         .texture("u_blocks", scratch.a.texture)
         .viewport(0, 0, w as i32, h as i32)

@@ -935,11 +935,10 @@ pub fn read_hdr_histogram(engine: &mut EngineInner, peak: f32) -> Read<Vec<u32>>
         Err(e) => return Read::failed(e),
     };
     let params = crate::gpu::params::core::ThumbnailBoxParams { dst_size: [tw as f32, th as f32], channel: thumbnail_gpu::COLOUR, region: lopsy_core::tile::NO_REGION };
-    engine
+    let _ = engine
         .pass(&engine.shaders.thumbnail_box, params)
         .texture("u_tex", image)
         .draw(crate::gpu::pass::Target::Texture(thumb));
-    engine.gpu().unbind_textures(1);
     let read = engine.gpu().read_rgba_f32(thumb, 0, 0, tw, th).map(move |pixels| lopsy_core::output::hdr_histogram(&pixels, peak));
     engine.texture_pool.release(thumb);
     read
@@ -1305,7 +1304,6 @@ pub fn detect_perspective_lines(engine: &mut EngineInner, layer_id: &str, linear
         .pass(&engine.shaders.thumbnail_box, params)
         .texture("u_tex", source)
         .draw(Target::Texture(texture));
-    engine.gpu().unbind_textures(1);
     if !is_drawn {
         engine.texture_pool.release(texture);
         return Read::failed("The layer could not be read");

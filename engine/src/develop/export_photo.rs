@@ -119,7 +119,6 @@ pub fn render(engine: &mut EngineInner, source: TextureHandle, size: (u32, u32),
         .texture("u_tex", source)
         .texture("u_markTex", photo.mark.map_or(source, |m| m.texture))
         .draw(Target::Texture(target));
-    engine.gpu().unbind_textures(2);
     if is_drawn {
         Ok(Some(target))
     } else {
@@ -205,7 +204,6 @@ pub fn present(
             .texture("u_tex", drawn)
             .texture("u_markTex", photo.mark.map_or(drawn, |m| m.texture))
             .draw(Target::Screen);
-    engine.gpu().unbind_textures(2);
     engine.texture_pool.release(drawn);
     if is_drawn {
         Ok(())

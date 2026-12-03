@@ -250,11 +250,10 @@ pub(crate) fn render_preview(
     engine.texture_pool.get(preview_handle)?;
 
     if let Some(rect) = rect {
-        apply_pass(engine, tool, mode, layer_handle, coverage_handle)
+        let _ = apply_pass(engine, tool, mode, layer_handle, coverage_handle)
             .blend(Blend::Off)
             .scissor(Scissor::Rect(rect))
             .draw(Target::Texture(preview_handle));
-        engine.gpu().unbind_textures(2);
     }
 
     Some(preview_handle)
@@ -321,14 +320,13 @@ fn bake(
         return;
     }
 
-    apply_pass(engine, tool, mode, layer_tex_handle, coverage_handle)
+    let _ = apply_pass(engine, tool, mode, layer_tex_handle, coverage_handle)
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .scissor(Scissor::Rect(rect))
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
     // Unbind the layer texture before blitting back onto it, otherwise
     // some drivers sample the FBO's own attachment.
-    engine.gpu().unbind_textures(2);
     copy_scratch_a_to(engine, layer_tex_handle, w, h, rect);
 }
 

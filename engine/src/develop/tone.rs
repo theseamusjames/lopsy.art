@@ -149,37 +149,33 @@ fn active_tables<'a>(engine: &'a EngineInner, raw: Option<&RawDevelopState>) -> 
 }
 
 /// The tone pass over `source` for a RAW document with `state`, with
-/// `program` from `engine.shaders.tone()`. Returns the pass and how many
-/// texture units it bound.
+/// `program` from `engine.shaders.tone()`.
 pub fn pass<'a>(
     engine: &'a EngineInner,
     program: &'a ShaderProgram<ToneParams>,
     source: TextureHandle,
     state: &RawDevelopState,
-) -> (Pass<'a, ToneParams>, u32) {
+) -> Pass<'a, ToneParams> {
     pass_for(engine, program, source, Some(state))
 }
 
 /// The tone pass over `source`, the profile's part from `raw` (`None` for
 /// a photo that is not RAW), with composed areas' built masks
-/// (`develop::masks::bind`). Without a curve, the LUT sampler points at
-/// unit 0, the source, so it cannot alias the render target.
+/// (`develop::masks::bind`). Without a curve or the camera profile's
+/// tables, those samplers are left unbound: the shader does not read them.
 pub fn pass_for<'a>(
     engine: &'a EngineInner,
     program: &'a ShaderProgram<ToneParams>,
     source: TextureHandle,
     raw: Option<&RawDevelopState>,
-) -> (Pass<'a, ToneParams>, u32) {
-    let pass = engine.pass(program, params(engine, raw)).texture("u_tex", source);
-    let (pass, units) = match raw.and_then(|s| s.curve_texture).filter(|&h| engine.gpu().has_texture(h)) {
-        Some(lut) => (pass.texture("u_curveLut", lut), 2),
-        None => (pass.sampler_unit("u_curveLut", 0), 1),
-    };
-    let (pass, mask_units) = crate::develop::masks::bind(engine, pass);
-    // The camera profile's tables; without them the sampler points at unit 0, the source.
-    let (pass, table_units) = match active_tables(engine, raw).and_then(|p| p.texture) {
-        Some(t) => (pass.texture("u_profileTables", t), 1),
-        None => (pass.sampler_unit("u_profileTables", 0), 0),
-    };
-    (pass, units + mask_units + table_units)
+) -> Pass<'a, ToneParams> {
+    let mut pass = engine.pass(program, params(engine, raw)).texture("u_tex", source);
+    if let Some(lut) = raw.and_then(|s| s.curve_texture).filter(|&h| engine.gpu().has_texture(h)) {
+        pass = pass.texture("u_curveLut", lut);
+    }
+    let pass = crate::develop::masks::bind(engine, pass);
+    match active_tables(engine, raw).and_then(|p| p.texture) {
+        Some(t) => pass.texture("u_profileTables", t),
+        None => pass,
+    }
 }

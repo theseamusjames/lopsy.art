@@ -20,7 +20,7 @@ pub(crate) fn scratch_dab_pass<P>(
     rect: Rect,
     dab: Pass<'_, P>,
 ) {
-    dab.viewport(0, 0, w as i32, h as i32)
+    let _ = dab.viewport(0, 0, w as i32, h as i32)
         .scissor(Scissor::Rect(rect))
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
     copy_scratch_a_to(engine, layer, w, h, rect);
@@ -28,7 +28,7 @@ pub(crate) fn scratch_dab_pass<P>(
 
 /// Blit scratch A over `dst` at `w`×`h`, limited to `rect`.
 pub(crate) fn copy_scratch_a_to(engine: &EngineInner, dst: TextureHandle, w: u32, h: u32, rect: Rect) {
-    engine
+    let _ = engine
         .pass(&engine.shaders.blit, ())
         .texture("u_tex", engine.scratch_texture_a)
         .viewport(0, 0, w as i32, h as i32)

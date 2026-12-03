@@ -104,7 +104,7 @@ fn draw_reduce_step(
     is_alpha_test: bool,
 ) {
     let (ax, ay) = match axis { Axis::X => (1, 0), Axis::Y => (0, 1) };
-    engine
+    let _ = engine
         .pass(&engine.shaders.content_bounds_reduce, ContentBoundsReduceParams {
             axis: [ax, ay],
             span: SPAN as i32,

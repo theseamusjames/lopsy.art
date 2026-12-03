@@ -94,7 +94,6 @@ pub fn apply(engine: &EngineInner) {
         .viewport(0, 0, w as i32, h as i32)
         .texture("u_tex", engine.composite_texture)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(1);
     if !is_copied {
         return;
     }
@@ -107,7 +106,6 @@ pub fn apply(engine: &EngineInner) {
         .blend(Blend::OverKeepAlpha)
         .begin(Target::Texture(engine.composite_texture))
     else {
-        engine.gpu().unbind_textures(1);
         return;
     };
     for spot in &engine.spots {
@@ -116,5 +114,4 @@ pub fn apply(engine: &EngineInner) {
         active.draw_in(rect);
     }
     active.end();
-    engine.gpu().unbind_textures(1);
 }

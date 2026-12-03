@@ -739,19 +739,18 @@ pub fn params(state: &RawDevelopState, scene: bool) -> RawDevelopParams {
 
 /// The develop pass over `source`, with `program` from
 /// `engine.shaders.raw_develop()`: to scene data when the document has the
-/// working space, to sRGB otherwise. Without a curve, the LUT sampler
-/// points at unit 0, the source, so it cannot alias the render target.
-/// Returns the pass and how many texture units it bound.
+/// working space, to sRGB otherwise. Without a curve, the LUT sampler is
+/// left unbound: the shader does not read it.
 pub fn pass<'a>(
     engine: &'a EngineInner,
     program: &'a ShaderProgram<RawDevelopParams>,
     source: TextureHandle,
     state: &RawDevelopState,
-) -> (Pass<'a, RawDevelopParams>, u32) {
+) -> Pass<'a, RawDevelopParams> {
     let pass = engine.pass(program, params(state, engine.working_space.is_some())).texture("u_tex", source);
     match state.curve_texture.filter(|&h| engine.gpu().has_texture(h)) {
-        Some(lut) => (pass.texture("u_curveLut", lut), 2),
-        None => (pass.sampler_unit("u_curveLut", 0), 1),
+        Some(lut) => pass.texture("u_curveLut", lut),
+        None => pass,
     }
 }
 

@@ -200,7 +200,7 @@ fn a_scene_ramp_through_tone_and_each_hdr_output_matches_sdr_below_white_and_ris
     let src = float_texture(&mut engine, &scene);
     let toned = engine.texture_pool.acquire(16, (scene.len() / 64) as u32).expect("texture");
     let state = engine.raw_develop.as_ref().expect("state");
-    let (pass, _) = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
+    let pass = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
     assert!(pass.draw(Target::Texture(toned)));
     let rendered = floats(&engine, toned);
     let w2020 = luma(Gamut::Rec2020);

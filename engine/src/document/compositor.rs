@@ -667,7 +667,7 @@ pub fn present(engine: &mut EngineInner) -> Result<(), String> {
             }
         };
     if !is_photo_drawn {
-        engine
+        let _ = engine
             .pass(&engine.shaders.final_blit, blit(engine, dither))
             .blend(Blend::Off)
             .viewport(0, 0, screen_w, screen_h)
@@ -702,7 +702,7 @@ fn doc_pass<'a, P: Uniforms>(engine: &'a EngineInner, program: &'a ShaderProgram
 
 /// Copy the document-sized texture `src` over the framebuffer `dst`.
 fn copy_doc(engine: &EngineInner, src: TextureHandle, dst: FramebufferHandle, scissor: Scissor) {
-    doc_pass(engine, &engine.shaders.blit, ())
+    let _ = doc_pass(engine, &engine.shaders.blit, ())
         .scissor(scissor)
         .texture("u_tex", src)
         .draw(Target::Framebuffer(dst));
@@ -814,33 +814,18 @@ pub(crate) fn blend_through_scratch(
         .scissor(scissor)
         .texture("u_srcTex", source.texture)
         .texture("u_dstTex", target.tex);
-    // A sampler the draw does not read must still not point at a unit that
-    // holds the render target, so the unused ones share the source's unit.
-    let mut units = 2;
-    pass = match source.mask {
-        Some(mask) => {
-            units += 1;
-            pass.texture("u_maskTex", mask.texture)
-        }
-        None => pass.sampler_unit("u_maskTex", 0),
-    };
-    pass = match source.backdrop {
-        Some(backdrop) => {
-            units += 1;
-            pass.texture("u_backdropTex", backdrop)
-        }
-        None => pass.sampler_unit("u_backdropTex", 0),
-    };
+    // A sampler the draw does not read is left unbound: every pass unbinds
+    // what it bound when it ends, so no unit outlives its pass holding a
+    // texture a later draw could render into (#1414).
+    if let Some(mask) = source.mask {
+        pass = pass.texture("u_maskTex", mask.texture);
+    }
+    if let Some(backdrop) = source.backdrop {
+        pass = pass.texture("u_backdropTex", backdrop);
+    }
     if !pass.draw(Target::Framebuffer(scratch_fbo)) {
         return false;
     }
-
-    // The target must leave its sampler unit before it is drawn into. The
-    // mask and backdrop go too: a texture left on a unit outlives its layer,
-    // and once the pool hands it to a new owner a later draw into it by any
-    // blend program still pointing at that unit is a feedback loop that
-    // WebGL drops without writing anything (#1414).
-    engine.gpu().unbind_textures(units);
     copy_doc(engine, scratch_tex, target.fbo, scissor);
     true
 }
@@ -957,7 +942,7 @@ fn refresh_pre_adj_cache(engine: &mut EngineInner, group_id: &str, src_tex: Text
     let Ok(cache_tex) = get_or_create_pre_adj_cache(engine, group_id) else {
         return;
     };
-    engine
+    let _ = engine
         .pass(&engine.shaders.blit, ())
         .blend(Blend::Off)
         .texture("u_tex", src_tex)
@@ -1061,7 +1046,6 @@ fn render_layer_plus_stroke(
         .texture("u_srcTex", stroke_handle)
         .texture("u_dstTex", layer_handle)
         .draw(Target::Texture(merged));
-    engine.gpu().unbind_textures(2);
     if !is_drawn {
         engine.texture_pool.release(merged);
         return None;
@@ -1096,7 +1080,6 @@ fn render_layer_masked_for_effects(
         .texture("u_srcTex", src_handle)
         .texture("u_maskTex", mask.texture)
         .draw(Target::Texture(masked));
-    engine.gpu().unbind_textures(2);
     if !is_drawn {
         engine.texture_pool.release(masked);
         return None;
@@ -1169,9 +1152,7 @@ fn render_stroke_silhouette(engine: &mut EngineInner, src: EffectSource, stroke:
     let frame = SilhouetteFrame { src: src.handle, src_w: src.width, src_h: src.height, pad_x: src.x - rect.x, pad_y: src.y - rect.y, w: rect.width, h: rect.height };
 
     // Units 0 and 1 may hold a texture the pool just handed back as `out`.
-    engine.gpu().unbind_textures(2);
     let result = silhouette_by_band(engine, &frame, stroke, reach, out);
-    engine.gpu().unbind_textures(2);
 
     match result {
         Some(handle) => Some(EffectSource { handle, x: rect.x, y: rect.y, width: rect.width, height: rect.height }),
@@ -1222,16 +1203,16 @@ fn silhouette_by_band(
     let (fw, fh) = (frame.w as f32, frame.h as f32);
 
     // Layer alpha placed in the padded region → out.
-    alpha_extract_pass(engine, frame.src, (frame.pad_x, frame.pad_y), (frame.src_w as f32, frame.src_h as f32), (fw, fh), false)
+    let _ = alpha_extract_pass(engine, frame.src, (frame.pad_x, frame.pad_y), (frame.src_w as f32, frame.src_h as f32), (fw, fh), false)
         .draw(Target::Texture(out));
 
     // Euclidean band: out → tmp (rows) → out (columns).
     for (read, write, pass) in [(out, tmp, StrokeBandPass::Rows), (tmp, out, StrokeBandPass::Columns)] {
-        stroke_band_pass(engine, read, pass, reach, false).draw(Target::Texture(write));
+        let _ = stroke_band_pass(engine, read, pass, reach, false).draw(Target::Texture(write));
     }
 
     // Band (out) + layer → silhouette (tmp).
-    engine
+    let _ = engine
         .pass(&engine.shaders.stroke_apply, StrokeApplyParams {
             stroke_color: [stroke.color[0], stroke.color[1], stroke.color[2], stroke.color[3]],
             opacity: stroke.opacity,
@@ -1301,7 +1282,7 @@ fn blur_scratch_b(engine: &EngineInner, blur_radius: u32) {
     ];
     for (read, write, direction) in steps {
         let params = GaussianBlurParams { direction, weights: Vec4Array::from_floats(&weights), radius: r as i32 };
-        doc_pass(engine, &engine.shaders.gaussian_blur, params)
+        let _ = doc_pass(engine, &engine.shaders.gaussian_blur, params)
             .texture("u_tex", read)
             .draw(Target::Framebuffer(write));
     }
@@ -1339,14 +1320,14 @@ fn render_glow(engine: &mut EngineInner, tex_handle: TextureHandle, tw: u32, th:
 
     if blur_radius < 2 {
         // Small size: single pass, no separable blur needed
-        doc_pass(engine, &engine.shaders.glow, direct)
+        let _ = doc_pass(engine, &engine.shaders.glow, direct)
             .texture("u_srcTex", tex_handle)
             .sampler_unit("u_origTex", 0)
             .clear(TRANSPARENT)
             .draw(scratch_a);
     } else {
         // Phase 1: extract raw alpha (outer) or inverted alpha (inner) → scratch_b
-        doc_pass(engine, &engine.shaders.glow, GlowParams { raw_alpha: 1, ..direct })
+        let _ = doc_pass(engine, &engine.shaders.glow, GlowParams { raw_alpha: 1, ..direct })
             .texture("u_srcTex", tex_handle)
             .sampler_unit("u_origTex", 0)
             .clear(TRANSPARENT)
@@ -1366,12 +1347,11 @@ fn render_glow(engine: &mut EngineInner, tex_handle: TextureHandle, tw: u32, th:
             src_size: [engine.doc_width as f32, engine.doc_height as f32],
             ..direct
         };
-        doc_pass(engine, &engine.shaders.glow, masked)
+        let _ = doc_pass(engine, &engine.shaders.glow, masked)
             .texture("u_srcTex", engine.scratch_texture_b)
             .texture("u_origTex", tex_handle)
             .clear(TRANSPARENT)
             .draw(scratch_a);
-        engine.gpu().unbind_textures(2);
     }
 
     let src_rect = Rect::new(layer_x as i32, layer_y as i32, tw, th);
@@ -1403,13 +1383,13 @@ fn render_shadow(engine: &mut EngineInner, tex_handle: TextureHandle, tw: u32, t
 
     if blur_radius == 0 {
         // No blur: single pass with spread + knockout + color → scratch_a
-        doc_pass(engine, &engine.shaders.shadow, ShadowParams { knockout: 1, ..direct })
+        let _ = doc_pass(engine, &engine.shaders.shadow, ShadowParams { knockout: 1, ..direct })
             .texture("u_srcTex", tex_handle)
             .clear(TRANSPARENT)
             .draw(scratch_a);
     } else {
         // Phase 1: extract raw alpha silhouette → scratch_b
-        doc_pass(engine, &engine.shaders.shadow, ShadowParams { raw_alpha: 1, ..direct })
+        let _ = doc_pass(engine, &engine.shaders.shadow, ShadowParams { raw_alpha: 1, ..direct })
             .texture("u_srcTex", tex_handle)
             .clear(TRANSPARENT)
             .draw(scratch_b);
@@ -1426,7 +1406,7 @@ fn render_shadow(engine: &mut EngineInner, tex_handle: TextureHandle, tw: u32, t
             offset: [0.0, 0.0],
             ..direct
         };
-        doc_pass(engine, &engine.shaders.shadow, blurred)
+        let _ = doc_pass(engine, &engine.shaders.shadow, blurred)
             .texture("u_srcTex", engine.scratch_texture_b)
             .clear(TRANSPARENT)
             .draw(scratch_a);
@@ -1504,7 +1484,7 @@ struct StrokeLayer {
 /// scratch_b.
 fn render_stroke_extract_alpha(engine: &EngineInner, layer: &StrokeLayer, invert: bool) {
     let doc = (engine.doc_width as f32, engine.doc_height as f32);
-    alpha_extract_pass(engine, layer.texture, (layer.x, layer.y), (layer.width as f32, layer.height as f32), doc, invert)
+    let _ = alpha_extract_pass(engine, layer.texture, (layer.x, layer.y), (layer.width as f32, layer.height as f32), doc, invert)
         .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
         .clear(TRANSPARENT)
         .draw(Target::Framebuffer(engine.scratch_fbo_b));
@@ -1538,7 +1518,7 @@ fn render_stroke_band(engine: &EngineInner, reach: f32, is_oob_seed: bool) {
         (engine.scratch_texture_a, engine.scratch_fbo_b, StrokeBandPass::Columns),
     ];
     for (read, write, pass) in passes {
-        stroke_band_pass(engine, read, pass, reach, is_oob_seed)
+        let _ = stroke_band_pass(engine, read, pass, reach, is_oob_seed)
             .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
             .draw(Target::Framebuffer(write));
     }
@@ -1546,7 +1526,7 @@ fn render_stroke_band(engine: &EngineInner, reach: f32, is_oob_seed: bool) {
 
 /// Band (scratch_b) + the original layer → the coloured stroke in scratch_a.
 fn render_stroke_apply(engine: &EngineInner, layer: &StrokeLayer, stroke: &StrokeDesc, apply_position: i32, knockout: bool) {
-    doc_pass(engine, &engine.shaders.stroke_apply, StrokeApplyParams {
+    let _ = doc_pass(engine, &engine.shaders.stroke_apply, StrokeApplyParams {
         stroke_color: [stroke.color[0], stroke.color[1], stroke.color[2], stroke.color[3]],
         opacity: stroke.opacity,
         position: apply_position,
@@ -1561,7 +1541,6 @@ fn render_stroke_apply(engine: &EngineInner, layer: &StrokeLayer, stroke: &Strok
         .texture("u_origTex", layer.texture)
         .clear(TRANSPARENT)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(2);
 }
 
 /// Composite every visible layer (with effects and group adjustments) into
@@ -2138,7 +2117,6 @@ fn reduce_composite_into_scratch_a(engine: &mut EngineInner, size: (u32, u32)) -
             Some(texture) => pass.draw(Target::Texture(texture)),
             None => pass.draw(Target::Framebuffer(engine.scratch_fbo_a)),
         };
-        engine.gpu().unbind_textures(1);
         // The previous step's image has been read by this pass.
         if let Some(old) = held.take() {
             engine.texture_pool.release(old);
@@ -2190,7 +2168,6 @@ fn render_export_sized(engine: &mut EngineInner, output: ExportOutput, size: (u3
         .blend(Blend::Off)
         .viewport(0, 0, size.0 as i32, size.1 as i32)
         .draw(Target::Framebuffer(engine.composite_fbo));
-    engine.gpu().unbind_textures(1);
     if is_drawn {
         Ok(engine.composite_texture)
     } else {
@@ -2330,16 +2307,14 @@ fn over_document<'a, P>(engine: &EngineInner, pass: Pass<'a, P>) -> Pass<'a, P> 
     pass.blend(Blend::Off).viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
 }
 
-/// The adjustments in `adj` applied to `source`, over the document. Returns
-/// the pass and how many texture units it bound.
+/// The adjustments in `adj` applied to `source`, over the document.
 fn adjustments_pass<'a>(
     engine: &'a EngineInner,
     source: TextureHandle,
     adj: &ImageAdjustmentState,
     over_white: OverWhite,
-) -> (Pass<'a, AdjustmentsParams>, u32) {
-    let (pass, units) = adjustments::pass(engine.imaging(), source, adj, 0.0, engine.doc_color_mode, over_white);
-    (over_document(engine, pass), units)
+) -> Pass<'a, AdjustmentsParams> {
+    over_document(engine, adjustments::pass(engine.imaging(), source, adj, 0.0, engine.doc_color_mode, over_white))
 }
 
 /// The vignette applied to `source`, over the document.
@@ -2387,13 +2362,12 @@ fn apply_raw_develop(engine: &EngineInner) {
             return;
         }
     };
-    let (pass, units) = crate::develop::pass(engine, &program, engine.composite_texture, state);
+    let pass = crate::develop::pass(engine, &program, engine.composite_texture, state);
     let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(units);
     if !is_drawn {
         return;
     }
-    doc_pass(engine, &engine.shaders.copy_exact, ())
+    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_a)
         .draw(Target::Framebuffer(engine.composite_fbo));
 }
@@ -2639,17 +2613,15 @@ fn run_live_develop_chain(engine: &mut EngineInner) {
     enter_develop_chain(engine);
     let (before, after) = MIDDLE_STAGES.split_at(SHARPENING_STAGE);
     let space = run_middle_stages(engine, ChainRun::Live, before, StageSpace::Rendered);
-    doc_pass(engine, &engine.shaders.copy_exact, ())
+    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.composite_texture)
         .draw(Target::Framebuffer(engine.scratch_fbo_b));
-    engine.gpu().unbind_textures(1);
     let photo = run_middle_stages(engine, ChainRun::LivePhoto, after, space);
     back_to_rendered(engine, photo);
     log_kept(keep_rendered(engine));
-    doc_pass(engine, &engine.shaders.copy_exact, ())
+    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_b)
         .draw(Target::Framebuffer(engine.composite_fbo));
-    engine.gpu().unbind_textures(1);
     let screen = run_middle_stages(engine, ChainRun::Live, after, space);
     back_to_rendered(engine, screen);
 }
@@ -2713,23 +2685,20 @@ fn capture_into(engine: &EngineInner, target: Option<TextureHandle>) {
     let Some(target) = target else { return };
     let Some((tw, th)) = engine.texture_pool.get_size(target) else { return };
     let params = crate::gpu::params::core::ThumbnailBoxParams { dst_size: [tw as f32, th as f32], channel: -1, region: lopsy_core::tile::NO_REGION };
-    engine
+    let _ = engine
         .pass(&engine.shaders.thumbnail_box, params)
         .texture("u_tex", engine.composite_texture)
         .draw(Target::Texture(target));
-    engine.gpu().unbind_textures(1);
 }
 
 /// `pass`, which reads the composite, drawn into scratch A over the
-/// document and copied back over the composite texel for texel. `units` is
-/// how many texture units the pass bound.
-fn through_scratch_a<P>(engine: &EngineInner, pass: Pass<'_, P>, units: u32) {
+/// document and copied back over the composite texel for texel.
+fn through_scratch_a<P>(engine: &EngineInner, pass: Pass<'_, P>) {
     let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(units);
     if !is_drawn {
         return;
     }
-    doc_pass(engine, &engine.shaders.copy_exact, ())
+    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_a)
         .draw(Target::Framebuffer(engine.composite_fbo));
 }
@@ -2743,7 +2712,7 @@ fn convert_composite(engine: &EngineInner, conversion: crate::develop::working_s
         }
     };
     let pass = crate::develop::working_space::pass(engine, &program, engine.composite_texture, conversion);
-    through_scratch_a(engine, pass, 1);
+    through_scratch_a(engine, pass);
 }
 
 fn apply_tone(engine: &EngineInner, raw: Option<&crate::develop::RawDevelopState>) {
@@ -2754,8 +2723,8 @@ fn apply_tone(engine: &EngineInner, raw: Option<&crate::develop::RawDevelopState
             return;
         }
     };
-    let (pass, units) = crate::develop::tone::pass_for(engine, &program, engine.composite_texture, raw);
-    through_scratch_a(engine, pass, units);
+    let pass = crate::develop::tone::pass_for(engine, &program, engine.composite_texture, raw);
+    through_scratch_a(engine, pass);
 }
 
 /// The look pass over the composite in place, with `run`'s settings.
@@ -2767,8 +2736,8 @@ fn apply_look(engine: &EngineInner, run: &crate::develop::look::LookRun) {
             return;
         }
     };
-    let (pass, units) = crate::develop::look::pass(engine, &program, engine.composite_texture, run);
-    through_scratch_a(engine, pass, units);
+    let pass = crate::develop::look::pass(engine, &program, engine.composite_texture, run);
+    through_scratch_a(engine, pass);
 }
 
 /// The output step over the composite in place: rendered linear Rec. 2020
@@ -2782,7 +2751,7 @@ fn apply_output(engine: &EngineInner, settings: &lopsy_core::output::OutputSetti
         }
     };
     let pass = crate::develop::output::pass(engine, &program, engine.composite_texture, settings);
-    through_scratch_a(engine, pass, 1);
+    through_scratch_a(engine, pass);
 }
 
 /// Keep the live frame's rendered image (the composite now, before the
@@ -2804,10 +2773,9 @@ fn keep_rendered(engine: &mut EngineInner) -> Result<(), String> {
             texture
         }
     };
-    doc_pass(engine, &engine.shaders.copy_exact, ())
+    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.composite_texture)
         .draw(Target::Texture(texture));
-    engine.gpu().unbind_textures(1);
     Ok(())
 }
 
@@ -2858,7 +2826,6 @@ fn rendered_through(engine: &EngineInner, rect: Option<Rect>, settings: &lopsy_c
     let pass = crate::develop::output::pass(engine, &program, rendered, settings);
     let scissor = rect.map_or(Scissor::Off, Scissor::Rect);
     let is_drawn = over_document(engine, pass).scissor(scissor).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(1);
     is_drawn.then_some(engine.scratch_texture_a)
 }
 
@@ -2884,11 +2851,10 @@ fn apply_finish(engine: &EngineInner) {
     };
     let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
     let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(1);
     if !is_drawn {
         return;
     }
-    doc_pass(engine, &engine.shaders.copy_exact, ())
+    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_a)
         .draw(Target::Framebuffer(engine.composite_fbo));
 }
@@ -2923,11 +2889,10 @@ fn apply_clipping_warning(engine: &EngineInner) {
     let params = crate::gpu::params::develop::ClipWarningParams { shadows: i32::from(shadows), highlights: i32::from(highlights), margin, white };
     let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
     let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(1);
     if !is_drawn {
         return;
     }
-    doc_pass(engine, &engine.shaders.copy_exact, ())
+    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_a)
         .draw(Target::Framebuffer(engine.composite_fbo));
 }
@@ -2949,7 +2914,7 @@ fn apply_gamut_warning(engine: &EngineInner) {
     };
     let params = crate::develop::output::gamut_warning_params(proof.gamut());
     let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
-    through_scratch_a(engine, pass, 1);
+    through_scratch_a(engine, pass);
 }
 
 /// The print preview over the live composite (never in exports), on its
@@ -2972,7 +2937,7 @@ fn apply_print_preview(engine: &EngineInner) {
     };
     let params = crate::develop::print_preview::params(preview.size, preview.warns);
     let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture).texture("u_table", preview.texture);
-    through_scratch_a(engine, pass, 2);
+    through_scratch_a(engine, pass);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -3007,13 +2972,12 @@ fn apply_areas(engine: &EngineInner, mode: AreasMode) {
         region: engine.region_uniform(),
     };
     let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
-    let (pass, mask_units) = crate::develop::masks::bind(engine, pass);
+    let pass = crate::develop::masks::bind(engine, pass);
     let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(1 + mask_units);
     if !is_drawn {
         return;
     }
-    doc_pass(engine, &engine.shaders.copy_exact, ())
+    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_a)
         .draw(Target::Framebuffer(engine.composite_fbo));
 }
@@ -3142,7 +3106,6 @@ fn area_layer(engine: &mut EngineInner, index: usize, area: &[f32], layer: crate
     let is_kept = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.composite_texture)
         .draw(Target::Texture(original));
-    engine.gpu().unbind_textures(1);
     if !is_kept {
         engine.texture_pool.release(original);
         return Err("the composite could not be kept".to_string());
@@ -3160,12 +3123,11 @@ fn area_layer(engine: &mut EngineInner, index: usize, area: &[f32], layer: crate
         index: index as i32,
     };
     let pass = engine.pass(&program, params).texture("u_tex", original).texture("u_adjusted", engine.composite_texture);
-    let (pass, mask_units) = crate::develop::masks::bind(engine, pass);
+    let pass = crate::develop::masks::bind(engine, pass);
     let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(2 + mask_units);
     engine.texture_pool.release(original);
     if is_drawn {
-        doc_pass(engine, &engine.shaders.copy_exact, ())
+        let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
             .texture("u_tex", engine.scratch_texture_a)
             .draw(Target::Framebuffer(engine.composite_fbo));
     }
@@ -3191,11 +3153,10 @@ fn apply_color_mixer(engine: &EngineInner) {
     };
     let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
     let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(1);
     if !is_drawn {
         return;
     }
-    doc_pass(engine, &engine.shaders.copy_exact, ())
+    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_a)
         .draw(Target::Framebuffer(engine.composite_fbo));
 }
@@ -3209,11 +3170,10 @@ fn apply_image_adjustments(engine: &EngineInner) {
     let scratch_a = Target::Framebuffer(engine.scratch_fbo_a);
 
     if has_adjustments {
-        let (pass, units) = adjustments_pass(engine, engine.composite_texture, &engine.adjustments, OverWhite::Clipped);
+        let pass = adjustments_pass(engine, engine.composite_texture, &engine.adjustments, OverWhite::Clipped);
         if !pass.draw(scratch_a) {
             return;
         }
-        engine.gpu().unbind_textures(units);
         copy_doc(engine, engine.scratch_texture_a, engine.composite_fbo, Scissor::Off);
     }
 
@@ -3230,14 +3190,13 @@ fn apply_image_adjustments(engine: &EngineInner) {
 /// one), then copied back. Used for per-group adjustments, where the source
 /// is the group scratch (transparent background) rather than the composite.
 fn apply_adjustments_to_texture(engine: &EngineInner, target: DocTarget, adj: &ImageAdjustmentState, over_white: OverWhite) {
-    let (pass, units) = adjustments_pass(engine, target.tex, adj, over_white);
+    let pass = adjustments_pass(engine, target.tex, adj, over_white);
     if !pass.draw(Target::Framebuffer(engine.scratch_fbo_a)) {
         return;
     }
-    engine.gpu().unbind_textures(units);
 
     let result = if adj.vignette.abs() > 1e-6 {
-        vignette_pass(engine, engine.scratch_texture_a, adj.vignette).draw(Target::Framebuffer(engine.scratch_fbo_b));
+        let _ = vignette_pass(engine, engine.scratch_texture_a, adj.vignette).draw(Target::Framebuffer(engine.scratch_fbo_b));
         engine.scratch_texture_b
     } else {
         engine.scratch_texture_a

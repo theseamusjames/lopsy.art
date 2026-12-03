@@ -127,7 +127,6 @@ pub(crate) fn draw_pencil_blocks_gpu(
     // WebGL feedback loop: the draw is dropped. A drag got away with it
     // because each later segment followed a pencil pass, but a click or a
     // Shift+click line is the first draw after a frame (#1660).
-    engine.gpu().unbind_textures(4);
 
     let half = (size / 2.0).floor() as i32;
     let block = size.ceil() as i32;

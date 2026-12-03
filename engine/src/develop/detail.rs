@@ -42,7 +42,6 @@ fn blur_pass(engine: &EngineInner, src: TextureHandle, dst: TextureHandle, rect:
         .blend(Blend::Off)
         .viewport(rect.x, rect.y, rect.width as i32, rect.height as i32)
         .draw(Target::Texture(dst));
-    engine.gpu().unbind_textures(1);
     if drawn { Ok(()) } else { Err("blur pass did not draw".to_string()) }
 }
 
@@ -123,7 +122,6 @@ fn blur(engine: &mut EngineInner, src: TextureHandle, w: u32, h: u32, sigma: f32
         .blend(Blend::Off)
         .viewport(rect.x, rect.y, rect.width as i32, rect.height as i32)
         .draw(Target::Texture(a));
-    engine.gpu().unbind_textures(1);
     let low_sigma = sigma / factor as f32;
     let result = if drawn { Ok(()) } else { Err("downscale did not draw".to_string()) }
         .and_then(|_| blur_pass(engine, a, b, rect, true, low_sigma))
@@ -140,13 +138,12 @@ fn blur(engine: &mut EngineInner, src: TextureHandle, w: u32, h: u32, sigma: f32
 
 /// Copy scratch A over the composite, texel for texel.
 pub(crate) fn scratch_to_composite(engine: &EngineInner) {
-    engine
+    let _ = engine
         .pass(&engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_a)
         .blend(Blend::Off)
         .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
         .draw(Target::Framebuffer(engine.composite_fbo));
-    engine.gpu().unbind_textures(1);
 }
 
 /// Noise reduction on the composite, when the detail settings reduce
@@ -180,7 +177,6 @@ fn noise_reduction(engine: &mut EngineInner, s: &DetailSettings, run: NoiseRun) 
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(2);
     engine.texture_pool.release(chroma.texture);
     if drawn {
         scratch_to_composite(engine);
@@ -225,7 +221,6 @@ fn sharpening(engine: &mut EngineInner, s: &DetailSettings, mask_view: bool) -> 
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(2);
     engine.texture_pool.release(blurred.texture);
     if drawn {
         scratch_to_composite(engine);
@@ -269,7 +264,6 @@ fn local_contrast(engine: &mut EngineInner, s: &LocalContrastSettings) -> Result
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(3);
     engine.texture_pool.release(small.texture);
     engine.texture_pool.release(large.texture);
     if drawn {
@@ -296,7 +290,6 @@ fn statistics(engine: &mut EngineInner, what: Statistic) -> Result<TextureHandle
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Texture(target));
-    engine.gpu().unbind_textures(1);
     if drawn {
         Ok(target)
     } else {
@@ -349,7 +342,6 @@ fn local_contrast_linear(engine: &mut EngineInner, s: &LocalContrastSettings) ->
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(3);
     engine.texture_pool.release(small.texture);
     engine.texture_pool.release(large.texture);
     if drawn {
@@ -388,7 +380,6 @@ fn haze(engine: &mut EngineInner, s: &LocalContrastSettings) -> Result<(), Strin
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(2);
     engine.texture_pool.release(veil.texture);
     if drawn {
         scratch_to_composite(engine);

@@ -83,7 +83,6 @@ fn passes(engine: &EngineInner, s: &DetailSettings, model: &DenoiseModel, a: Tex
         .blend(Blend::Off)
         .viewport(0, 0, w, h)
         .draw(Target::Texture(a));
-    engine.gpu().unbind_textures(1);
     drawn(is_drawn, "the guide")?;
 
     let level_params = |level: &Level| level_params(level, model, &st, camera, weights);
@@ -95,7 +94,6 @@ fn passes(engine: &EngineInner, s: &DetailSettings, model: &DenoiseModel, a: Tex
         .blend(Blend::Off)
         .viewport(0, 0, w, h)
         .draw(Target::Texture(b));
-    engine.gpu().unbind_textures(2);
     drawn(is_drawn, "the first level")?;
 
     let (mut last, mut next) = (b, a);
@@ -108,7 +106,6 @@ fn passes(engine: &EngineInner, s: &DetailSettings, model: &DenoiseModel, a: Tex
                 .blend(Blend::Off)
                 .viewport(0, 0, w, h)
                 .draw(Target::Texture(next));
-            engine.gpu().unbind_textures(1);
             drawn(is_drawn, "a level")?;
             (last, next) = (next, last);
         }
@@ -132,7 +129,6 @@ fn passes(engine: &EngineInner, s: &DetailSettings, model: &DenoiseModel, a: Tex
         .blend(Blend::Off)
         .viewport(0, 0, w, h)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(2);
     drawn(is_drawn, "the finish")?;
     scratch_to_composite(engine);
     Ok(())

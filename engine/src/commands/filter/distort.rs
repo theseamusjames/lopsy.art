@@ -106,7 +106,7 @@ pub fn liquify_render(engine: &mut EngineInner, layer_id: &str, max_disp: f32) {
     let texel_h = 1.0 / h as f32;
 
     let inner = &*engine;
-    inner.pass(&inner.shaders.liquify_warp, LiquifyWarpParams { max_disp, texel_size: [texel_w, texel_h] })
+    let _ = inner.pass(&inner.shaders.liquify_warp, LiquifyWarpParams { max_disp, texel_size: [texel_w, texel_h] })
         .texture("u_tex", preview_handle)
         .texture("u_disp", disp_handle)
         .blend(Blend::Off)
@@ -156,7 +156,7 @@ pub fn liquify_apply_dab_gpu(
     // Read the displacement field, write the dabbed field into a fresh
     // texture, and make that the new field.
     let inner = &*engine;
-    inner.pass(&inner.shaders.liquify_dab, LiquifyDabParams {
+    let _ = inner.pass(&inner.shaders.liquify_dab, LiquifyDabParams {
         center: [cx, cy],
         radius,
         pressure,

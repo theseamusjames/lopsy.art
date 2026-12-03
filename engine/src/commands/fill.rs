@@ -111,7 +111,7 @@ pub fn bucket_fill_by_color_gpu(
         Some(sel) => pass.texture("u_selMaskTex", sel),
         None => pass.sampler_unit("u_selMaskTex", 1),
     };
-    pass
+    let _ = pass
         .draw(Target::Texture(out_tex_h));
 
     if let Some(old) = engine.layer_textures.insert(layer_id.to_string(), out_tex_h) {
@@ -204,7 +204,7 @@ fn apply_fill_impl(
     } else {
         pass.sampler_unit("u_maskTex", 1)
     };
-    pass
+    let _ = pass
         .draw(Target::Texture(out_tex_h));
 
     if let Some(old) = engine.layer_textures.insert(layer_id.to_string(), out_tex_h) {

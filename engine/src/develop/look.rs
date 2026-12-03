@@ -166,26 +166,23 @@ pub fn params(run: &LookRun) -> LookParams {
 }
 
 /// The look pass over `source`, with `program` from `engine.shaders.look()`,
-/// and composed areas' built masks (`develop::masks::bind`). Without curves the curves sampler points at unit 0, the source, so it
-/// cannot alias the render target. Returns the pass and how many texture
-/// units it bound.
+/// and composed areas' built masks (`develop::masks::bind`). Without
+/// curves the curves sampler is left unbound: the shader does not read it.
 pub fn pass<'a>(
     engine: &'a EngineInner,
     program: &'a ShaderProgram<LookParams>,
     source: TextureHandle,
     run: &LookRun,
-) -> (Pass<'a, LookParams>, u32) {
+) -> Pass<'a, LookParams> {
     let lut = run.curves.map(|c| c.texture).filter(|&h| engine.gpu().has_texture(h));
     let mut uniforms = LookParams { region: engine.region_uniform(), ..params(run) };
     if lut.is_none() {
         uniforms.curve_on = [0.0; 4];
         uniforms.color_curve_on = [0.0; 4];
     }
-    let pass = engine.pass(program, uniforms).texture("u_tex", source);
-    let (pass, units) = match lut {
-        Some(lut) => (pass.texture("u_curves", lut), 2),
-        None => (pass.sampler_unit("u_curves", 0), 1),
-    };
-    let (pass, mask_units) = crate::develop::masks::bind(engine, pass);
-    (pass, units + mask_units)
+    let mut pass = engine.pass(program, uniforms).texture("u_tex", source);
+    if let Some(lut) = lut {
+        pass = pass.texture("u_curves", lut);
+    }
+    crate::develop::masks::bind(engine, pass)
 }
