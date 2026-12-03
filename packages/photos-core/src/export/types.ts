@@ -15,7 +15,8 @@ import type { Problem } from '../problem';
  * 'webp' is 8-bit, encoded by the browser as JPEG is, at most
  * `WEBP_MAX_SIDE` on a side.
  */
-export type ExportFormat = 'jpeg' | 'png' | 'webp' | 'tiff' | 'hdr-png' | 'hdr-jpeg';
+export const EXPORT_FORMATS = ['jpeg', 'png', 'webp', 'tiff', 'hdr-png', 'hdr-jpeg'] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 /**
  * The colour space of an exported file. 'adobe-rgb' is a space with Adobe
@@ -234,8 +235,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function exportSettingsFromJson(value: unknown): ExportSettings {
   const v = isRecord(value) ? value : {};
   const d = DEFAULT_EXPORT_SETTINGS;
-  const format: ExportFormat =
-    v.format === 'png' || v.format === 'webp' || v.format === 'tiff' || v.format === 'hdr-png' || v.format === 'hdr-jpeg' ? v.format : 'jpeg';
+  const format: ExportFormat = EXPORT_FORMATS.find((f) => f === v.format) ?? d.format;
   const space = EXPORT_COLOR_SPACES.find((s) => s === v.colorSpace) ?? 'srgb';
   const offered = colorSpacesFor(format, v.pngDepth === 8 ? 8 : 16);
   const quality = typeof v.quality === 'number' && v.quality >= 0 && v.quality <= 1 ? v.quality : d.quality;
