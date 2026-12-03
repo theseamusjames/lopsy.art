@@ -1737,59 +1737,63 @@ export function EditView({
           recipe={shownRecipe}
           selectedId={selectedAreaId}
           isDisabled={!canEdit || isBefore || isCropping}
-          onAdd={handleAddArea}
-          onDuplicate={handleDuplicateArea}
-          onSelect={setSelectedAreaId}
-          onRename={(id, name) => commit({ [`areas.${id}.name`]: name }, 'Rename mask')}
-          onInvert={(id, isInverted) => {
-            commit({ [`areas.${id}.invert`]: isInverted }, `${labelOfArea(id)} ${isInverted ? 'inverted' : 'not inverted'}`);
-            // Inverting changes what the mask covers: the selected one shows for a moment, as after a change of shape.
-            if (id === selectedArea?.id) flashMask();
-          }}
-          onDelete={(id) => {
-            commit(removeArea(id), `Delete ${labelOfArea(id)}`);
-            if (selectedAreaId === id) setSelectedAreaId(null);
-          }}
-          onChange={(control, value) => {
-            endMaskFlash();
-            handleSliderChange(control, value);
-          }}
-          onCommit={handleSliderCommit}
-          onDraftChanges={(changes) => {
-            endMaskFlash();
-            setDraft(changes);
-          }}
-          onCommitChanges={commit}
           hiddenIds={hiddenMasks}
-          onToggleHidden={(id) =>
-            setHiddenMasks((prev) => {
-              const next = new Set(prev);
-              if (!next.delete(id)) next.add(id);
-              return next;
-            })
-          }
           isHideDisabled={!isReady || isBefore}
-          shapeFrame={areaFrame && docSize ? { frame: areaFrame, doc: docSize } : null}
-          onShapeChange={draftShape}
-          onShapeCommit={commitShape}
-          selectedComponentId={selectedComponentId}
-          brushSettings={maskBrush.settings}
-          onBrushSettingsChange={maskBrush.onSettingsChange}
-          isPickingRange={rangePicker.isPicking}
-          onPickRange={rangePicker.setPicking}
-          onRangeChange={(id, componentId, range) => {
-            setDraft({ [`${componentPath(id, componentId)}range`]: { ...range } });
-            flashMask();
+          masks={{
+            onAdd: handleAddArea,
+            onDuplicate: handleDuplicateArea,
+            onSelect: setSelectedAreaId,
+            onRename: (id, name) => commit({ [`areas.${id}.name`]: name }, 'Rename mask'),
+            onInvert: (id, isInverted) => {
+              commit({ [`areas.${id}.invert`]: isInverted }, `${labelOfArea(id)} ${isInverted ? 'inverted' : 'not inverted'}`);
+              // Inverting changes what the mask covers: the selected one shows for a moment, as after a change of shape.
+              if (id === selectedArea?.id) flashMask();
+            },
+            onDelete: (id) => {
+              commit(removeArea(id), `Delete ${labelOfArea(id)}`);
+              if (selectedAreaId === id) setSelectedAreaId(null);
+            },
+            onToggleHidden: (id) =>
+              setHiddenMasks((prev) => {
+                const next = new Set(prev);
+                if (!next.delete(id)) next.add(id);
+                return next;
+              }),
           }}
-          onRangeCommit={(id, componentId, range, label) => {
-            commit({ [`${componentPath(id, componentId)}range`]: { ...range } }, label);
-            flashMask();
+          edits={{
+            onChange: (control, value) => {
+              endMaskFlash();
+              handleSliderChange(control, value);
+            },
+            onCommit: handleSliderCommit,
+            onDraftChanges: (changes) => {
+              endMaskFlash();
+              setDraft(changes);
+            },
+            onCommitChanges: commit,
           }}
-          onSelectComponent={(areaId, componentId) => setChosenComponent({ areaId, componentId })}
-          onAddComponent={handleAddComponent}
-          onComponentsChange={(changes, label) => {
-            commit(changes, label);
-            flashMask();
+          components={{
+            selectedId: selectedComponentId,
+            onSelect: (areaId, componentId) => setChosenComponent({ areaId, componentId }),
+            onAdd: handleAddComponent,
+            onChange: (changes, label) => {
+              commit(changes, label);
+              flashMask();
+            },
+          }}
+          shape={{ place: areaFrame && docSize ? { frame: areaFrame, doc: docSize } : null, onChange: draftShape, onCommit: commitShape }}
+          brush={{ settings: maskBrush.settings, onChange: maskBrush.onSettingsChange }}
+          range={{
+            isPicking: rangePicker.isPicking,
+            onPick: rangePicker.setPicking,
+            onChange: (id, componentId, range) => {
+              setDraft({ [`${componentPath(id, componentId)}range`]: { ...range } });
+              flashMask();
+            },
+            onCommit: (id, componentId, range, label) => {
+              commit({ [`${componentPath(id, componentId)}range`]: { ...range } }, label);
+              flashMask();
+            },
           }}
         />
       )}

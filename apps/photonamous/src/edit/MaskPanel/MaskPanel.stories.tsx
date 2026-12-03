@@ -107,49 +107,56 @@ function Controlled({
         recipe={recipe}
         selectedId={selectedId}
         isDisabled={false}
-        onAdd={(kind) => {
-          const id = nextId();
-          change(addArea(recipe, kind, id)?.values ?? {});
-          setSelectedId(id);
-        }}
-        onDuplicate={(sourceId) => {
-          const id = nextId();
-          change(duplicateArea(recipe, sourceId, id)?.values ?? {});
-          setSelectedId(id);
-        }}
-        onSelect={setSelectedId}
-        onRename={(id, name) => change({ [`areas.${id}.name`]: name })}
-        onInvert={(id, isInverted) => change({ [`areas.${id}.invert`]: isInverted })}
-        onDelete={(id) => change(removeArea(id))}
-        onChange={(control, value) => change(sliderChanges(control.path, value, null))}
-        onCommit={(control, value) => change(sliderChanges(control.path, value, null))}
-        onDraftChanges={change}
-        onCommitChanges={change}
         hiddenIds={hidden}
-        onToggleHidden={(id) =>
-          setHidden((prev) => {
-            const next = new Set(prev);
-            if (!next.delete(id)) next.add(id);
-            return next;
-          })
-        }
         isHideDisabled={false}
-        brushSettings={brush}
-        onBrushSettingsChange={setBrush}
-        isPickingRange={isPicking}
-        onPickRange={setIsPicking}
-        onRangeChange={(id, componentId, range) => change({ [`${componentPath(id, componentId)}range`]: { ...range } })}
-        onRangeCommit={(id, componentId, range) => change({ [`${componentPath(id, componentId)}range`]: { ...range } })}
-        selectedComponentId={chosen}
-        onSelectComponent={(_, componentId) => setChosen(componentId)}
-        onAddComponent={(id, kind) => {
-          const part = addComponent(recipe, id, kind, `p${partCount}`, 'add');
-          setPartCount((n) => n + 1);
-          if (!part) return;
-          change(part.values);
-          setChosen(part.id);
+        masks={{
+          onAdd: (kind) => {
+            const id = nextId();
+            change(addArea(recipe, kind, id)?.values ?? {});
+            setSelectedId(id);
+          },
+          onDuplicate: (sourceId) => {
+            const id = nextId();
+            change(duplicateArea(recipe, sourceId, id)?.values ?? {});
+            setSelectedId(id);
+          },
+          onSelect: setSelectedId,
+          onRename: (id, name) => change({ [`areas.${id}.name`]: name }),
+          onInvert: (id, isInverted) => change({ [`areas.${id}.invert`]: isInverted }),
+          onDelete: (id) => change(removeArea(id)),
+          onToggleHidden: (id) =>
+            setHidden((prev) => {
+              const next = new Set(prev);
+              if (!next.delete(id)) next.add(id);
+              return next;
+            }),
         }}
-        onComponentsChange={change}
+        edits={{
+          onChange: (control, value) => change(sliderChanges(control.path, value, null)),
+          onCommit: (control, value) => change(sliderChanges(control.path, value, null)),
+          onDraftChanges: change,
+          onCommitChanges: change,
+        }}
+        components={{
+          selectedId: chosen,
+          onSelect: (_, componentId) => setChosen(componentId),
+          onAdd: (id, kind) => {
+            const part = addComponent(recipe, id, kind, `p${partCount}`, 'add');
+            setPartCount((n) => n + 1);
+            if (!part) return;
+            change(part.values);
+            setChosen(part.id);
+          },
+          onChange: change,
+        }}
+        shape={{ place: null, onChange: () => undefined, onCommit: () => undefined }}
+        brush={{ settings: brush, onChange: setBrush }}
+        range={{
+          isPicking,
+          onPick: setIsPicking,
+          onChange: (id, componentId, range) => change({ [`${componentPath(id, componentId)}range`]: { ...range } }),
+          onCommit: (id, componentId, range) => change({ [`${componentPath(id, componentId)}range`]: { ...range } }),
+        }}
       />
     </div>
   );
