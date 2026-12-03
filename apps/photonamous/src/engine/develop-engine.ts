@@ -180,6 +180,7 @@ import { finishValues, grainScale } from './finish-controls';
 import { renderCounts } from './render-counts';
 import { FrameScheduler } from './frame-scheduler';
 import { ScreenView, observeCanvasSize } from './screen-view';
+import { DETAIL_SOURCE_IDLE_MS, IdleKept, KEPT_RAW_AFTER_OPEN_MS, KeptRaw } from './kept-sources';
 import {
   detailPointOf,
   geometryKey,
@@ -440,19 +441,6 @@ interface DetailState {
 
 /** How long the view stays still before a detail loads. */
 const DETAIL_STILL_MS = 200;
-/** How long a tile source (a prepared RAW frame, a decode) is kept unused before it is closed. */
-const DETAIL_SOURCE_IDLE_MS = 60_000;
-/**
- * How long a RAW file a load prepared is kept for its full size or detail
- * before either asks (review 6.5): the Edit view asks for the full size
- * 0.4 s after the photo is ready (use-full-size.ts); a phone-sized window
- * never does, and lets go of the plane this soon after.
- */
-const KEPT_RAW_AFTER_OPEN_MS = 5_000;
-/** How long a kept RAW file's plane stays after its last render (the detail's, a tile's, the full size's). */
-const KEPT_RAW_IDLE_MS = DETAIL_SOURCE_IDLE_MS;
-/** How long its band workers stay after its last render: the plane alone is kept beyond (review 6.10). */
-const KEPT_RAW_WORKERS_IDLE_MS = 3_000;
 
 /** No gain map: what the photo module is given beside settings without one. */
 const NO_GAINS = Float32Array.of();
@@ -596,14 +584,9 @@ class PhotoEngine implements DevelopEngine {
    * and tiles (`rawFor`, review 6.5), with the timers that end its workers
    * and drop it; dropped with the photo.
    */
-  private keptRaw: {
-    readonly source: Blob;
-    readonly raw: Promise<PreparedRaw>;
-    plane: ReturnType<typeof setTimeout> | null;
-    workers: ReturnType<typeof setTimeout> | null;
-  } | null = null;
+  private readonly keptRaw: KeptRaw<PreparedRaw>;
   /** The tile source kept between detail loads, and its idle timer. */
-  private detailSource: { readonly source: Promise<TileSource>; idle: ReturnType<typeof setTimeout> | null } | null = null;
+  private readonly detailSource = new IdleKept<TileSource>(DETAIL_SOURCE_IDLE_MS);
   /** The size-scaled settings are the photo's own size's for this geometry (a detail shown, or the apron measured); null: the held image's. */
   private sizedFor: OwnGeometry | null = null;
   /** Reads of the held document under way (`withHeldDocument`). */
@@ -679,6 +662,7 @@ class PhotoEngine implements DevelopEngine {
   ) {
     this.engine = engine;
     this.tiledExports = tiledExports;
+    this.keptRaw = new KeptRaw((source) => source.arrayBuffer().then(async (bytes) => (await prepareRaw(new Uint8Array(bytes), { halves: hasFloat })).raw), () => new DecodeAbortedError());
     this.textureLimit = textureLimit;
     this.fullLoads = new FullSizeLoads(textureLimit);
     this.id = engineId(engine);
@@ -781,8 +765,8 @@ class PhotoEngine implements DevelopEngine {
     this.facts = facts;
     // Another photo: no detail of this one, and its source and kept RAW file closed.
     this.dropDetail();
-    this.closeDetailSource();
-    this.dropKeptRaw();
+    this.detailSource.close();
+    this.keptRaw.drop();
     // The old photo's full-size load ends here: a full-size request for the new photo starts its own.
     this.upgrade.cancel();
     const abort = new AbortController();
@@ -1109,7 +1093,7 @@ class PhotoEngine implements DevelopEngine {
         const prepared = await prepareRaw(data, { signal, binnedLongEdge, halves: this.hasFloat });
         raw = prepared.raw;
         // Kept for the full size and the detail, which render from it rather than prepare the file again (review 6.5).
-        this.keepRaw(source, Promise.resolve(raw), KEPT_RAW_AFTER_OPEN_MS);
+        this.keptRaw.keep(source, Promise.resolve(raw), KEPT_RAW_AFTER_OPEN_MS);
         this.checkLive(signal);
         if (isLinear) {
           const { description: prepDescription } = raw;
@@ -1148,7 +1132,7 @@ class PhotoEngine implements DevelopEngine {
           signal,
           (done, count) => report(quick ? 'refining' : 'decoding', count > 0 ? done / count : null),
         );
-        this.touchKeptRaw(source, KEPT_RAW_IDLE_MS);
+        this.keptRaw.touch(source);
       }
       this.checkLive(signal);
       if (isWorkingOnly) {
@@ -2786,7 +2770,8 @@ class PhotoEngine implements DevelopEngine {
     this.notifyView();
     const started = performance.now();
     try {
-      const source = await this.detailTileSource();
+      // Opened once and kept while used, not tied to this load's abort: a RAW file's prepare takes seconds, and a pan during it keeps it for the next tile.
+      const source = await this.detailSource.get(() => this.openTileSource(undefined));
       if (abort.signal.aborted || this.isDisposed) return;
       // The layer is filled anew: what was set aside in it is gone.
       this.parkedDetail = null;
@@ -2802,7 +2787,7 @@ class PhotoEngine implements DevelopEngine {
         },
         abort.signal,
       );
-      this.touchDetailSource();
+      this.detailSource.touch();
       if (abort.signal.aborted || this.isDisposed || this.hasLostGpu) return;
       const state: DetailState = { ...plan, layerRect };
       const record = this.detailRecord();
@@ -3030,101 +3015,11 @@ class PhotoEngine implements DevelopEngine {
 
   /**
    * The RAW file `source` prepared: the one this photo's load kept, or a
-   * new prepare, kept in turn (review 6.5). The prepare is shared and not
-   * tied to one caller's `signal`: an abort ends that caller's wait only.
+   * new prepare, kept in turn (review 6.5, kept-sources.ts).
    */
   private rawFor(source: Blob, signal?: AbortSignal): Promise<PreparedRaw> {
     if (this.isDisposed) return Promise.reject(new DecodeAbortedError());
-    let kept = this.keptRaw;
-    if (!kept || kept.source !== source) {
-      const raw = source.arrayBuffer().then(async (bytes) => (await prepareRaw(new Uint8Array(bytes), { halves: this.hasFloat })).raw);
-      this.keepRaw(source, raw, KEPT_RAW_IDLE_MS);
-      kept = this.keptRaw;
-    } else {
-      this.touchKeptRaw(source, KEPT_RAW_IDLE_MS);
-    }
-    const raw = kept?.raw ?? Promise.reject(new DecodeAbortedError());
-    if (!signal) return raw;
-    if (signal.aborted) return Promise.reject(new DecodeAbortedError());
-    return new Promise<PreparedRaw>((resolve, reject) => {
-      const onAbort = () => reject(new DecodeAbortedError());
-      signal.addEventListener('abort', onAbort, { once: true });
-      raw.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
-    });
-  }
-
-  /** Keeps `raw`, the prepare of `source`, in place of any other, for `ms` unless used. */
-  private keepRaw(source: Blob, raw: Promise<PreparedRaw>, ms: number): void {
-    this.dropKeptRaw();
-    this.keptRaw = { source, raw, plane: null, workers: null };
-    // A prepare that failed is not kept: the next asks again.
-    raw.catch(() => {
-      if (this.keptRaw?.raw === raw) this.dropKeptRaw();
-    });
-    this.touchKeptRaw(source, ms);
-  }
-
-  /** The kept file was used: its plane stays `ms` more, its workers `KEPT_RAW_WORKERS_IDLE_MS`. */
-  private touchKeptRaw(source: Blob, ms: number): void {
-    const kept = this.keptRaw;
-    if (!kept || kept.source !== source) return;
-    if (kept.plane !== null) clearTimeout(kept.plane);
-    if (kept.workers !== null) clearTimeout(kept.workers);
-    // Never under a render that is still using it (a full size on a slow GPU, a tiled export): asked again after.
-    kept.plane = setTimeout(() => {
-      kept.plane = null;
-      kept.raw.then(
-        (raw) => {
-          if (this.keptRaw !== kept) return;
-          if (raw.isBusy) this.touchKeptRaw(source, ms);
-          else this.dropKeptRaw();
-        },
-        () => undefined,
-      );
-    }, ms);
-    kept.workers = setTimeout(() => {
-      kept.workers = null;
-      kept.raw.then((raw) => raw.idle(), () => undefined);
-    }, KEPT_RAW_WORKERS_IDLE_MS);
-  }
-
-  /** Lets go of the kept RAW file: its workers ended and its plane dropped. */
-  private dropKeptRaw(): void {
-    const kept = this.keptRaw;
-    if (!kept) return;
-    this.keptRaw = null;
-    if (kept.plane !== null) clearTimeout(kept.plane);
-    if (kept.workers !== null) clearTimeout(kept.workers);
-    kept.raw.then((raw) => raw.close(), () => undefined);
-  }
-
-  /** The tile source for detail loads, opened once and kept while it is used (`DETAIL_SOURCE_IDLE_MS`). */
-  private detailTileSource(): Promise<TileSource> {
-    if (!this.detailSource) {
-      // Not tied to one load's abort: a RAW file's prepare takes seconds, and a pan during it keeps it for the next tile.
-      const source = this.openTileSource(undefined);
-      this.detailSource = { source, idle: null };
-      source.catch(() => {
-        if (this.detailSource?.source === source) this.detailSource = null;
-      });
-    }
-    this.touchDetailSource();
-    return this.detailSource.source;
-  }
-
-  private touchDetailSource(): void {
-    const kept = this.detailSource;
-    if (!kept) return;
-    if (kept.idle !== null) clearTimeout(kept.idle);
-    kept.idle = setTimeout(() => this.closeDetailSource(), DETAIL_SOURCE_IDLE_MS);
-  }
-
-  private closeDetailSource(): void {
-    const kept = this.detailSource;
-    if (!kept) return;
-    this.detailSource = null;
-    if (kept.idle !== null) clearTimeout(kept.idle);
-    kept.source.then((source) => source.close()).catch(() => undefined);
+    return this.keptRaw.rawFor(source, signal);
   }
 
   /** The frame no longer shows the engine's state (frame-scheduler.ts). */
@@ -3225,7 +3120,7 @@ class PhotoEngine implements DevelopEngine {
             onProgress && ((done, count) => onProgress(count > 0 ? done / count : 1)),
           );
           // Kept while windows are asked for; its workers end soon after the last (review 6.10).
-          this.touchKeptRaw(source, KEPT_RAW_IDLE_MS);
+          this.keptRaw.touch(source);
         },
         // The kept file is the engine's (`keptRaw`), not this source's: it goes when idle or with the photo.
         close: () => undefined,
@@ -3665,8 +3560,8 @@ class PhotoEngine implements DevelopEngine {
     this.upgrade.cancel();
     this.detailLoad?.abort();
     if (this.detailTimer !== null) clearTimeout(this.detailTimer);
-    this.closeDetailSource();
-    this.dropKeptRaw();
+    this.detailSource.close();
+    this.keptRaw.drop();
     this.stopObserving();
     this.frames.cancel();
     this.gpuWork.dispose();
