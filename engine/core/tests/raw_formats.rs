@@ -121,7 +121,7 @@ fn dng_and_arw_through_the_interface() {
         let data = std::fs::read(&path).unwrap();
         assert_eq!(raw::sniff(&data), Some(format), "{name}");
         // Canon's reduced-size raws are refused (`tests/cr2_decode.rs`).
-        if format == RawFormatId::Cr2 && raw::prepare(&data).err().as_deref() == Some(lopsy_core::cr2::SRAW_REFUSAL) {
+        if format == RawFormatId::Cr2 && raw::prepare(&data).err().map(|e| e.to_string()).as_deref() == Some(lopsy_core::cr2::SRAW_REFUSAL) {
             continue;
         }
         let t0 = std::time::Instant::now();
@@ -156,7 +156,7 @@ fn dng_and_arw_through_the_interface() {
 #[test]
 fn not_a_raw_is_named_as_such() {
     assert_eq!(raw::sniff(b"not a raw at all"), None);
-    assert!(raw::prepare(b"not a raw at all").is_err());
+    assert_eq!(raw::prepare(b"not a raw at all").err().map(|e| e.code()), Some("not-raw"));
     assert!(raw::plan_bands(RawFormatId::Raf, "{}", 4).is_err());
     assert_eq!(RawFormatId::parse("dng"), Ok(RawFormatId::Dng));
     assert!(RawFormatId::parse("cr3").is_err());

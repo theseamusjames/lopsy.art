@@ -855,7 +855,7 @@ mod tests {
     fn neutral_glyphs_a_few_pixels_across_stay_neutral() {
         let (w, h) = (132, 132);
         let scene = rings(w, h);
-        let rgb = demosaic(&scene, w, h, &Layout::new(&PATTERN).unwrap());
+        let rgb = demosaic(&scene, w, h, &Layout::new(&PATTERN).unwrap()).unwrap();
         let error: f32 = rgb
             .chunks_exact(3)
             .zip(&scene)
@@ -910,7 +910,7 @@ mod tests {
     fn measured_samples_pass_through_untouched() {
         let (w, h) = (60, 48);
         let raw = noise(w, h, 0x1234_5678);
-        let rgb = demosaic(&raw, w, h, &Layout::new(&PATTERN).unwrap());
+        let rgb = demosaic(&raw, w, h, &Layout::new(&PATTERN).unwrap()).unwrap();
         for row in 0..h {
             for col in 0..w {
                 let channel = PATTERN[(row % 6) * 6 + col % 6] as usize;
@@ -924,10 +924,10 @@ mod tests {
         let (w, h) = (300, 276);
         let raw = noise(w, h, 0x9e37_79b9);
         let layout = Layout::new(&PATTERN).unwrap();
-        let whole = demosaic(&raw, w, h, &layout);
+        let whole = demosaic(&raw, w, h, &layout).unwrap();
         let (top, left, ch, cw) = (30usize, 54usize, 120usize, 150usize);
         let crop: Vec<f32> = (0..ch).flat_map(|r| raw[(top + r) * w + left..][..cw].iter().copied()).collect();
-        let part = demosaic(&crop, cw, ch, &layout);
+        let part = demosaic(&crop, cw, ch, &layout).unwrap();
         for row in REACH..ch - REACH {
             for col in REACH..cw - REACH {
                 let a = &whole[((top + row) * w + left + col) * 3..][..3];

@@ -139,16 +139,28 @@ impl RawPrepared {
     }
 }
 
+/// A refusal as a JS `Error` whose message is the sentence a person reads
+/// and whose `code` says the kind (`RawError::code`: `"not-raw"`,
+/// `"unsupported"`, `"use-baked"`, `"damaged"`, `"too-large"`,
+/// `"out-of-memory"`).
+fn raw_error(e: raw::RawError) -> JsValue {
+    let error = js_sys::Error::new(&e.to_string());
+    // Setting a property on a fresh Error cannot fail.
+    let _ = js_sys::Reflect::set(&error, &"code".into(), &e.code().into());
+    error.into()
+}
+
 /// Prepare a RAW file of any format. An error is a sentence a person can
-/// read; a DNG's starts "DNG cannot open as RAW:", after which a host uses
-/// the baked decode.
+/// read, with a `code` naming the kind of refusal; on `"use-baked"` (a
+/// DNG, whose sentence starts "DNG cannot open as RAW:") a host uses the
+/// baked decode.
 #[wasm_bindgen(js_name = "rawPrepare")]
-pub fn raw_prepare(data: &[u8]) -> Result<RawPrepared, JsError> {
-    let inner = raw::prepare(data).map_err(err)?;
+pub fn raw_prepare(data: &[u8]) -> Result<RawPrepared, JsValue> {
+    let inner = raw::prepare(data).map_err(raw_error)?;
     for line in inner.debug_log() {
         web_sys::console::log_1(&line.into());
     }
-    let describe_json = serde_json::to_string(&inner.description).map_err(|e| JsError::new(&format!("JSON serialize: {e}")))?;
+    let describe_json = serde_json::to_string(&inner.description).map_err(|e| JsValue::from(JsError::new(&format!("JSON serialize: {e}"))))?;
     Ok(RawPrepared { inner, describe_json })
 }
 

@@ -445,28 +445,106 @@ fn finish<F: RawFormat>(data: &[u8], look: &OpeningLook, wrap: fn(RawPlane<F::Pa
     Ok(PreparedRaw { format: F::ID, description, params_json, prepared: wrap(prep) })
 }
 
-/// Prepare a file of any format the interface knows. An error is a
-/// sentence; a DNG's starts "DNG cannot open as RAW:" (the host then uses
-/// the baked decode).
-pub fn prepare(data: &[u8]) -> Result<PreparedRaw, String> {
+/// Why [`prepare`] did not open a file, so a host can act on the kind and
+/// not on the words. Each carries the sentence a person reads, which
+/// `Display` gives as it always has. Only this boundary is typed: the
+/// decoders below it still return sentences, sorted here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RawError {
+    /// Not a RAW format this engine reads.
+    NotRaw(String),
+    /// A RAW this engine knows and refuses (a codec or variant it does not
+    /// decode). Nothing else here will open it either.
+    Unsupported(String),
+    /// A DNG the RAW path refuses that the baked decode may still open.
+    /// Displayed with the "DNG cannot open as RAW:" prefix hosts know.
+    UseBaked(String),
+    /// The file is cut short or its structure is wrong.
+    Damaged(String),
+    /// The picture is larger than the decoder takes.
+    TooLarge(String),
+    /// A buffer could not be allocated.
+    OutOfMemory(String),
+}
+
+impl RawError {
+    /// A short stable name for the kind, for a host's code (the `code` on
+    /// the error the wasm host throws).
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NotRaw(_) => "not-raw",
+            Self::Unsupported(_) => "unsupported",
+            Self::UseBaked(_) => "use-baked",
+            Self::Damaged(_) => "damaged",
+            Self::TooLarge(_) => "too-large",
+            Self::OutOfMemory(_) => "out-of-memory",
+        }
+    }
+
+    /// A decoder's sentence, sorted by what it says: the decoders write
+    /// "not enough memory", "not supported" (or "isn't supported") and a
+    /// size limit's "exceeds" (`decode::check_image_size`) or "larger
+    /// than" consistently; anything else is damage.
+    /// `use_baked` sorts the rest as [`RawError::UseBaked`] (a DNG).
+    fn from_sentence(sentence: String, use_baked: bool) -> Self {
+        let lower = sentence.to_ascii_lowercase();
+        if lower.contains("not enough memory") {
+            Self::OutOfMemory(sentence)
+        } else if use_baked {
+            Self::UseBaked(sentence)
+        } else if lower.contains("not supported") || lower.contains("isn't supported") {
+            Self::Unsupported(sentence)
+        } else if [" exceeds ", ", more than ", "too large", "larger than"].iter().any(|w| lower.contains(w)) {
+            Self::TooLarge(sentence)
+        } else {
+            Self::Damaged(sentence)
+        }
+    }
+}
+
+impl std::fmt::Display for RawError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UseBaked(s) => write!(f, "DNG cannot open as RAW: {s}"),
+            Self::NotRaw(s) | Self::Unsupported(s) | Self::Damaged(s) | Self::TooLarge(s) | Self::OutOfMemory(s) => f.write_str(s),
+        }
+    }
+}
+
+impl std::error::Error for RawError {}
+
+impl From<RawError> for String {
+    fn from(e: RawError) -> String {
+        e.to_string()
+    }
+}
+
+/// Prepare a file of any format the interface knows. An error says what
+/// kind of refusal it is ([`RawError`]); for [`RawError::UseBaked`] (a
+/// DNG) the host uses the baked decode.
+pub fn prepare(data: &[u8]) -> Result<PreparedRaw, RawError> {
     prepare_with(data, &OpeningLook::default())
 }
 
 /// [`prepare`] with an opening look other than today's (`look`), for
 /// comparing the Standard candidates.
-pub fn prepare_with(data: &[u8], look: &OpeningLook) -> Result<PreparedRaw, String> {
+pub fn prepare_with(data: &[u8], look: &OpeningLook) -> Result<PreparedRaw, RawError> {
     // A Canon CR3's container is read, but not its codec: refused with
     // why (`cr3`).
     if crate::cr3::is_canon_cr3(data) {
-        return Err(crate::cr3::refusal(data));
+        let why = crate::cr3::refusal(data);
+        let codec = why == crate::cr3::RAW_REFUSAL || why == crate::cr3::CRAW_REFUSAL;
+        return Err(if codec { RawError::Unsupported(why) } else { RawError::from_sentence(why, false) });
     }
-    match sniff(data).ok_or("This file is not a RAW format this app reads")? {
+    let format = sniff(data).ok_or_else(|| RawError::NotRaw("This file is not a RAW format this app reads".into()))?;
+    let prepared = match format {
         RawFormatId::Raf => finish::<raf::Raf>(data, look, Prepared::Raf),
         RawFormatId::Dng => finish::<dng::Dng>(data, look, Prepared::Dng),
         RawFormatId::Arw => finish::<arw::Arw>(data, look, Prepared::Arw),
         RawFormatId::Cr2 => finish::<cr2::Cr2>(data, look, Prepared::Cr2),
         RawFormatId::Nef => finish::<nef::Nef>(data, look, Prepared::Nef),
-    }
+    };
+    prepared.map_err(|e| RawError::from_sentence(e, format == RawFormatId::Dng))
 }
 
 /// Bands for the plane of a prepared file.
@@ -547,5 +625,28 @@ pub(crate) fn assert_profile_ids_are_safe(list: &[crate::raf::develop::DevelopPr
     for p in list {
         assert_ne!(p.id, "standard", "{ids:?}");
         assert_eq!(p.id == "camera", p.role == ProfileRole::Camera, "{}: {:?}", p.id, p.role);
+    }
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::*;
+
+    /// Each kind is told from the decoders' own sentences, and a DNG's
+    /// refusal keeps the prefix hosts know.
+    #[test]
+    fn refusals_are_sorted_by_kind_and_keep_their_sentences() {
+        let sort = |s: &str, dng| RawError::from_sentence(s.into(), dng).code();
+        assert_eq!(sort("not enough memory for the RAF's pixels", false), "out-of-memory");
+        assert_eq!(sort("not enough memory for the DNG's data", true), "out-of-memory");
+        assert_eq!(sort("This Canon RAW is a reduced-size sRAW or mRAW, which is not supported", false), "unsupported");
+        assert_eq!(sort("This camera's compressed RAW format isn't supported yet (x)", false), "unsupported");
+        assert_eq!(sort("40000x40000 exceeds the 32768px limit", false), "too-large");
+        assert_eq!(sort("This Sony RAW is cut short", false), "damaged");
+        assert_eq!(sort("the file has no ColorMatrix1", true), "use-baked");
+        let baked = RawError::from_sentence("the file has no ColorMatrix1".into(), true);
+        assert_eq!(baked.to_string(), "DNG cannot open as RAW: the file has no ColorMatrix1");
+        let refused = prepare(b"not a raw at all").err().unwrap();
+        assert_eq!((refused.code(), refused.to_string().as_str()), ("not-raw", "This file is not a RAW format this app reads"));
     }
 }

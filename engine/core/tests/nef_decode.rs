@@ -120,7 +120,8 @@ fn real_nefs_decode_and_match_the_cameras_rendering() {
             Err(e) => {
                 assert!(REFUSALS.iter().any(|r| e.starts_with(r)), "{name}: refused with {e:?}");
                 let via = raw::prepare(&data).err().expect("refused through the interface too");
-                assert_eq!(via, e, "{name}");
+                assert_eq!(via.to_string(), e, "{name}");
+                assert_eq!(via.code(), "unsupported", "{name}: {e}");
                 assert!(nef::read_nef(&data).is_err());
                 println!("{name}: refused: {e}");
                 continue;
