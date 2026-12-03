@@ -86,6 +86,7 @@ use crate::engine::EngineInner;
 use crate::gpu::params::develop::{AreaMaskBuildParams, MaskGuideParams, MaskRefineParams};
 use crate::gpu::pass::{Blend, ColorMask, Pass, Target};
 use crate::gpu::texture_pool::{TextureHandle, TexturePool};
+use crate::gpu::{Channels, OwnedTexture};
 use crate::gpu::uniforms::{Mat3, Vec4Array};
 
 /// Areas one mask texture holds.
@@ -322,17 +323,17 @@ pub(crate) fn stage_one_key(engine: &EngineInner) -> Option<StageOneKey> {
 pub struct MaskState {
     sets: [Option<AreaMaskSet>; MAX_AREAS],
     /// `mask_a` (areas 0..3) and `mask_b` (4..7).
-    textures: [Option<TextureHandle>; 2],
+    textures: [Option<OwnedTexture>; 2],
     /// The brushes' atlas, while the last run of the chain rastered one.
-    atlas: Option<TextureHandle>,
+    atlas: Option<OwnedTexture>,
     /// What the atlas holds, for the next build of the same area to raster
     /// only what was appended ([`raster_brushes`]).
     atlas_holds: Option<AtlasHolds>,
     /// The guide, while the last run of the chain drew one.
-    guide: Option<TextureHandle>,
+    guide: Option<OwnedTexture>,
     /// The smoothed ranges' first passes (slots 0..3, 4..7), while the
     /// last run of the chain drew one.
-    ranges: [Option<TextureHandle>; 2],
+    ranges: [Option<OwnedTexture>; 2],
     built: [Option<BuiltKey>; MAX_AREAS],
     next_generation: u64,
 }
@@ -360,7 +361,7 @@ impl MaskState {
 
     /// The texture holding areas `4 · group .. 4 · group + 3`, if built.
     pub fn texture(&self, group: usize) -> Option<TextureHandle> {
-        self.textures[group]
+        self.textures[group].as_ref().map(OwnedTexture::handle)
     }
 
     /// Every texture back to the pool, for reuse at their size; the masks
@@ -371,7 +372,7 @@ impl MaskState {
         }
         self.atlas_holds = None;
         for texture in [self.atlas.take(), self.guide.take(), self.ranges[0].take(), self.ranges[1].take()].into_iter().flatten() {
-            pool.release(texture);
+            texture.release(pool);
         }
     }
 
@@ -389,25 +390,25 @@ impl MaskState {
     fn delete_atlas(&mut self, pool: &mut TexturePool) {
         self.atlas_holds = None;
         if let Some(atlas) = self.atlas.take() {
-            pool.delete(atlas);
+            atlas.delete(pool);
         }
     }
 
     fn delete_guide(&mut self, pool: &mut TexturePool) {
         if let Some(guide) = self.guide.take() {
-            pool.delete(guide);
+            guide.delete(pool);
         }
     }
 
     /// The ranges' textures from `from` on, freed.
     fn delete_ranges(&mut self, pool: &mut TexturePool, from: usize) {
         for texture in self.ranges[from..].iter_mut().filter_map(Option::take) {
-            pool.delete(texture);
+            texture.delete(pool);
         }
     }
 
     /// The scratch texture `which` names.
-    fn scratch(&mut self, which: Scratch) -> &mut Option<TextureHandle> {
+    fn scratch(&mut self, which: Scratch) -> &mut Option<OwnedTexture> {
         match which {
             Scratch::Atlas => &mut self.atlas,
             Scratch::Guide => &mut self.guide,
@@ -420,8 +421,8 @@ impl MaskState {
     fn drop_group(&mut self, group: usize, pool: &mut TexturePool, how: Disposal) {
         if let Some(texture) = self.textures[group].take() {
             match how {
-                Disposal::Release => pool.release(texture),
-                Disposal::Delete => pool.delete(texture),
+                Disposal::Release => texture.release(pool),
+                Disposal::Delete => texture.delete(pool),
             }
         }
         for key in &mut self.built[group * AREAS_PER_TEXTURE..(group + 1) * AREAS_PER_TEXTURE] {
@@ -588,7 +589,7 @@ pub fn build(engine: &mut EngineInner) -> Result<(), String> {
     let size = (engine.doc_width, engine.doc_height);
     for group in 0..2 {
         let in_group = &composed[group * AREAS_PER_TEXTURE..(group + 1) * AREAS_PER_TEXTURE];
-        let held = engine.develop.masks.textures[group];
+        let held = engine.develop.masks.texture(group);
         let fits = held.is_some_and(|t| engine.texture_pool.get_size(t) == Some(size));
         if !in_group.iter().any(|&c| c) {
             engine.develop.masks.drop_group(group, &mut engine.texture_pool, Disposal::Delete);
@@ -596,9 +597,9 @@ pub fn build(engine: &mut EngineInner) -> Result<(), String> {
             engine.develop.masks.drop_group(group, &mut engine.texture_pool, Disposal::Release);
         }
         if in_group.iter().any(|&c| c) && engine.develop.masks.textures[group].is_none() {
-            match engine.texture_pool.acquire(size.0, size.1) {
+            match OwnedTexture::acquire(&mut engine.texture_pool, size.0, size.1, Channels::Rgba) {
                 Ok(texture) => {
-                    engine.texture_pool.set_nearest_filter(texture);
+                    engine.texture_pool.set_nearest_filter(texture.handle());
                     engine.develop.masks.textures[group] = Some(texture);
                 }
                 Err(e) => {
@@ -614,7 +615,7 @@ pub fn build(engine: &mut EngineInner) -> Result<(), String> {
     let mut used = Used::default();
     for index in (0..MAX_AREAS).filter(|&i| composed[i]) {
         // A group without its texture failed above.
-        let Some(texture) = engine.develop.masks.textures[index / AREAS_PER_TEXTURE] else { continue };
+        let Some(texture) = engine.develop.masks.texture(index / AREAS_PER_TEXTURE) else { continue };
         let has_range = ranged(engine, index);
         // A range is kept only with a stage-1 key to keep it by.
         let is_kept = !has_range || stage_one.is_some();
@@ -662,16 +663,17 @@ struct Used {
 /// the last build, or a new one.
 fn scratch(engine: &mut EngineInner, which: Scratch) -> Result<TextureHandle, String> {
     let size = (engine.doc_width, engine.doc_height);
-    let kept = *engine.develop.masks.scratch(which);
+    let kept = engine.develop.masks.scratch(which).as_ref().map(OwnedTexture::handle);
     if let Some(texture) = kept.filter(|&t| engine.texture_pool.get_size(t) == Some(size)) {
         return Ok(texture);
     }
     if let Some(stale) = engine.develop.masks.scratch(which).take() {
-        engine.texture_pool.delete(stale);
+        stale.delete(&mut engine.texture_pool);
     }
-    let texture = engine.texture_pool.acquire(size.0, size.1)?;
+    let texture = OwnedTexture::acquire(&mut engine.texture_pool, size.0, size.1, Channels::Rgba)?;
+    let handle = texture.handle();
     *engine.develop.masks.scratch(which) = Some(texture);
-    Ok(texture)
+    Ok(handle)
 }
 
 /// Area `area`'s brushes in the atlas, one a channel, and the brush whose
@@ -841,7 +843,7 @@ fn build_area(
         refine_ranges(engine, &components[..mask.parts.len() * COMPONENT_STRIDE], guide, used)?;
     }
     let params = build_params(engine, mask, pending);
-    let ranges = if guide.is_some() { engine.develop.masks.ranges } else { [None; 2] };
+    let ranges = if guide.is_some() { engine.develop.masks.ranges.each_ref().map(|r| r.as_ref().map(OwnedTexture::handle)) } else { [None; 2] };
     let mut pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
     for (name, texture) in [("u_atlas", atlas), ("u_guide", guide), ("u_rangesA", ranges[0]), ("u_rangesB", ranges[1])] {
         pass = match texture {
@@ -863,7 +865,7 @@ fn build_area(
 pub fn bind<'a, P>(engine: &'a EngineInner, pass: Pass<'a, P>) -> Pass<'a, P> {
     let mut pass = pass;
     for (group, name) in ["u_maskA", "u_maskB"].into_iter().enumerate() {
-        if let Some(texture) = engine.develop.masks.textures[group].filter(|&t| engine.gpu().has_texture(t)) {
+        if let Some(texture) = engine.develop.masks.texture(group).filter(|&t| engine.gpu().has_texture(t)) {
             pass = pass.texture(name, texture);
         }
     }

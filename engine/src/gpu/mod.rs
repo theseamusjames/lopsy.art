@@ -65,6 +65,36 @@ impl TextureHandle {
     }
 }
 
+/// A pooled texture that state keeps from one call to the next (a mask, an
+/// atlas, a cache): not `Copy`, so it goes back to the pool once, by
+/// [`OwnedTexture::release`] or [`OwnedTexture::delete`], which take it.
+/// Passes take its [`OwnedTexture::handle`], a copy that is stale once the
+/// texture is given back.
+#[derive(Debug, PartialEq, Eq)]
+#[must_use = "a kept texture goes back to the pool by `release` or `delete`"]
+pub struct OwnedTexture(TextureHandle);
+
+impl OwnedTexture {
+    /// A texture of `width` × `height` and `channels`, from `pool`.
+    pub fn acquire(pool: &mut texture_pool::TexturePool, width: u32, height: u32, channels: Channels) -> Result<Self, String> {
+        pool.acquire_channels(width, height, channels).map(OwnedTexture)
+    }
+
+    pub fn handle(&self) -> TextureHandle {
+        self.0
+    }
+
+    /// Back to the pool, for reuse at its size.
+    pub fn release(self, pool: &mut texture_pool::TexturePool) {
+        pool.release(self.0);
+    }
+
+    /// Freed now, for a size nothing will ask for again.
+    pub fn delete(self, pool: &mut texture_pool::TexturePool) {
+        pool.delete(self.0);
+    }
+}
+
 /// `f` run with `N` pooled textures of `sizes` (width, height, channels),
 /// each released when `f` returns, whatever it returns: the scratch
 /// textures of a stage without an unwind of its own on every path. When an
