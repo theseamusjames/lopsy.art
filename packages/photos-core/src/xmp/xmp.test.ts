@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, recipeWithChanges } from '../library/recipe';
+import { DEFAULT_RECIPE, recipeFromPaths, recipeWithChanges } from '../library/recipe';
 import type { Recipe } from '../library/recipe';
 import { asset } from '../search/test-support/fixtures';
 import type { Version } from '../library/types';
 import { exportSidecars } from './export';
 import { MAX_XMP_BYTES, readXmp, readXmpText, recipeFromXmp } from './read';
 import { matchSidecars } from './sidecars';
-import { OTHER_EDITOR_XMP, REJECTED_CROPPED_XMP } from './test-support/samples';
+import { NESTED_DESCRIPTION_XMP, OTHER_EDITOR_XMP, REJECTED_CROPPED_XMP } from './test-support/samples';
 import { escapeXml, writeXmp } from './write';
 import { parseXml } from './xml';
 import { MemoryAdapter } from '../storage/memory-adapter';
@@ -139,6 +139,12 @@ describe('readXmp', () => {
     expect(x ? recipeFromXmp(x, 6) : 'x').toBeNull();
   });
 
+  it("reads only the photo's own description, keeps keyword case and title spaces", () => {
+    const x = readXmp(NESTED_DESCRIPTION_XMP);
+    expect(x).toMatchObject({ rating: 2, label: 'blue', keywords: ['Paris', 'paris'], title: '  Two spaces each side  ' });
+    expect(x?.edits['tone.exposure']).toBeCloseTo(0.3);
+  });
+
   it('returns null for what is not XML and nothing for an empty packet', () => {
     expect(readXmp('not xml')).toBeNull();
     const empty = readXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/"/>');
@@ -200,6 +206,30 @@ describe('writeXmp', () => {
     expect(x?.crop).toEqual({ x: 0.125, y: 0.25, width: 0.5, height: 0.5 });
   });
 
+  it('writes masks in our namespace, and they read back exactly', () => {
+    const masked = recipeFromPaths({
+      'tone.exposure': 0.5,
+      'areas.a1.kind': 'radial',
+      'areas.a1.geometry': { cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.3, angle: 0, feather: 50 },
+      'areas.a1.adjustments.exposure': 0.5,
+    });
+    const x = readXmp(writeXmp(a, { ...version, recipe: masked }));
+    expect(x?.recipe).toEqual(masked);
+    expect(Object.keys(x?.recipe?.areas ?? {})).toEqual(['a1']);
+  });
+
+  it('writes a crs: crop only for a file stored upright, as it reads one back', () => {
+    expect(readXmp(writeXmp({ ...a, orientation: 6 }, version))?.crop).toBeNull();
+    expect(readXmp(writeXmp(a, version))?.crop).toEqual({ x: 0.125, y: 0.25, width: 0.5, height: 0.5 });
+  });
+
+  it('writes a RAW custom white balance in Kelvin only with the photo\'s scale', () => {
+    const scale = { asShotKelvin: 5000, miredAtZero: 200, miredPerUnit: 1 };
+    const raw = { ...a, format: 'raf' as const };
+    expect(writeXmp(raw, version)).not.toContain('crs:Temperature');
+    expect(writeXmp(raw, version, { kelvinScale: scale })).toContain('crs:Temperature');
+  });
+
   it('leaves the crop out of crs: under a perspective correction, and keeps both in our own namespace', () => {
     const squared = recipeWithChanges(recipe, { 'framing.perspective.vertical': 20, 'framing.perspective.horizontal': 0, 'framing.perspective.focal': 35 });
     const x = readXmp(writeXmp(a, { ...version, recipe: squared }));
@@ -207,9 +237,12 @@ describe('writeXmp', () => {
     expect(x?.recipe).toEqual(squared);
   });
 
-  it('writes set-aside as a rejection and escapes everything', () => {
-    const x = readXmp(writeXmp(asset({ setAside: true, rating: 4 }), null));
-    expect(x).toMatchObject({ setAside: true, rating: 0, recipe: null });
+  it('writes set-aside as a rejection, keeps its stars for us, and escapes everything', () => {
+    const text = writeXmp(asset({ setAside: true, rating: 4 }), null);
+    expect(text).toContain('xmp:Rating="-1"');
+    expect(readXmp(text)).toMatchObject({ setAside: true, rating: 4, recipe: null });
+    // Another editor's reject has no stars.
+    expect(readXmp(text.replace(/lpm:[A-Za-z]+="[^"]*"/g, ''))).toMatchObject({ setAside: true, rating: 0 });
     expect(escapeXml('a<b>&"c"\u0001\n')).toBe('a&lt;b&gt;&amp;&quot;c&quot;&#10;');
   });
 });

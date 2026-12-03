@@ -30,6 +30,8 @@ export const NS = {
   tiff: 'http://ns.adobe.com/tiff/1.0/',
   /** Ours: the recipe, one attribute per dotted path, values as JSON. */
   lopsy: 'https://lopsy.art/ns/photos/1.0/',
+  /** Ours: the marks xmp: cannot hold together, a set-aside photo's stars (`SetAside`, `Rating`). */
+  marks: 'https://lopsy.art/ns/photos/marks/1.0/',
 } as const;
 
 /** Sidecars bigger than this are not read. */
@@ -80,11 +82,24 @@ export interface XmpData {
 
 type Value = string | readonly string[];
 
-/** Every property in every rdf:Description, by `uri|local`, as text or a list. */
+/**
+ * The photo's own descriptions: those directly under rdf:RDF. A
+ * Description nested in a property (another editor's look, history or
+ * preset) describes that, not the photo, and is never read as the photo's.
+ */
+function photoDescriptions(root: XmlElement): XmlElement[] {
+  const out: XmlElement[] = [];
+  for (const el of walk(root)) {
+    if (el.name.uri !== NS.rdf || el.name.local !== 'RDF') continue;
+    for (const child of el.children) if (child.name.uri === NS.rdf && child.name.local === 'Description') out.push(child);
+  }
+  return out;
+}
+
+/** Every property of the photo's descriptions, by `uri|local`, as text or a list. A language alternative keeps its text as written. */
 function collectProperties(root: XmlElement): Map<string, Value> {
   const props = new Map<string, Value>();
-  for (const el of walk(root)) {
-    if (el.name.uri !== NS.rdf || el.name.local !== 'Description') continue;
+  for (const el of photoDescriptions(root)) {
     for (const a of el.attributes) {
       if (a.uri === NS.rdf || a.uri === '' || a.uri === XML_NAMESPACE || a.uri === 'http://www.w3.org/2000/xmlns/') continue;
       props.set(`${a.uri}|${a.local}`, a.value);
@@ -96,7 +111,7 @@ function collectProperties(root: XmlElement): Map<string, Value> {
         const items = list.children.filter((c) => c.name.uri === NS.rdf && c.name.local === 'li');
         if (list.name.local === 'Alt') {
           const preferred = items.find((li) => attribute(li, XML_NAMESPACE, 'lang') === 'x-default') ?? items[0];
-          if (preferred) props.set(key, preferred.text.trim());
+          if (preferred) props.set(key, preferred.text);
         } else {
           props.set(key, items.map((li) => li.text.trim()));
         }
@@ -128,7 +143,7 @@ function list(props: Map<string, Value>, uri: string, local: string): readonly s
 }
 
 function limited(value: string | null): string | null {
-  return value === null || value === '' ? null : value.slice(0, MAX_TEXT);
+  return value === null || value.trim() === '' ? null : value.slice(0, MAX_TEXT);
 }
 
 function readOurRecipe(props: Map<string, Value>): Recipe | null {
@@ -188,15 +203,22 @@ export function readXmp(
       setAside = false;
     }
   }
+  // Ours: a set-aside photo keeps its stars (xmp:Rating says -1 for other editors' reject).
+  if (text(props, NS.marks, 'SetAside')?.trim().toLowerCase() === 'true') {
+    setAside = true;
+    const stars = number(props, NS.marks, 'Rating');
+    rating = stars === null ? (rating ?? 0) : Math.max(0, Math.min(5, Math.round(stars)));
+  }
   const labelText = text(props, NS.xmp, 'Label');
   const label = labelText ? (LABELS.get(labelText.trim().toLowerCase()) ?? null) : null;
 
   const keywords: string[] = [];
   const seen = new Set<string>();
+  // As the library keeps them: trimmed, and two that differ only in case are two keywords.
   const add = (k: string) => {
     const t = k.trim().slice(0, 200);
-    if (t === '' || seen.has(t.toLowerCase()) || keywords.length >= MAX_KEYWORDS) return;
-    seen.add(t.toLowerCase());
+    if (t === '' || seen.has(t) || keywords.length >= MAX_KEYWORDS) return;
+    seen.add(t);
     keywords.push(t);
   };
   list(props, NS.dc, 'subject').forEach(add);

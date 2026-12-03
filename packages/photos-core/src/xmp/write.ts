@@ -1,8 +1,10 @@
 /**
  * Writes an XMP sidecar for an asset: rating, label, keywords, title and
- * caption in the standard namespaces; the basic edits as crs: develop
+ * caption in the standard namespaces (a set-aside photo is a reject,
+ * rating -1, with its stars kept in ours); the basic edits as crs: develop
  * settings (crs-mapping.ts, the same approximate mapping read.ts uses); and
- * the full recipe in our namespace, which reads back exactly.
+ * the full recipe in our namespace, masks included, which reads back
+ * exactly. What other editors do not get is `SIDECAR_LEAVES_OUT`.
  */
 
 import { isCameraProfileId } from '../library/camera-profiles';
@@ -57,9 +59,14 @@ export function escapeXml(value: string): string {
   return out;
 }
 
+/** What a sidecar does not give other editors, for the place that offers sidecars to say. */
+export const SIDECAR_LEAVES_OUT =
+  'Other editors read the stars, label, keywords, title, caption and the basic edits, approximately. Masks, and the edits they have no setting for, come back only in Photonamous.';
+
 function crsSettings(
   recipe: Recipe,
   facts: PhotoFacts,
+  fileOrientation: number,
   kelvinScale: KelvinScale | null | undefined,
   cameraProfileName: string | null | undefined,
 ): { attributes: string[]; elements: string[] } {
@@ -69,7 +76,9 @@ function crsSettings(
   const crop = recipe.framing.crop;
   // Our crop is of the squared-up picture under a perspective correction, which is not written: a plain crop would cut another part.
   const isSquared = recipe.framing.perspective.vertical !== 0 || recipe.framing.perspective.horizontal !== 0;
-  if (crop && recipe.framing.rotate === 0 && !recipe.framing.flipH && !recipe.framing.flipV && recipe.framing.angle === 0 && !isSquared) {
+  // crs: crops are of the file as stored, ours of the photo upright: they agree only for a file stored upright, which is what read.ts takes back.
+  const plain = recipe.framing.rotate === 0 && !recipe.framing.flipH && !recipe.framing.flipV && recipe.framing.angle === 0 && !isSquared;
+  if (crop && plain && fileOrientation === 1) {
     out.push(
       `crs:HasCrop="True"`,
       `crs:CropLeft="${crop.x}"`,
@@ -107,18 +116,17 @@ export function writeXmp(
   const attributes: string[] = ['rdf:about=""'];
   const children: string[] = [];
   attributes.push(`xmp:Rating="${asset.setAside ? -1 : asset.rating}"`);
+  // A reject in xmp: has no stars: ours keeps them, so setting it aside and back loses nothing.
+  if (asset.setAside) attributes.push('lpm:SetAside="True"', `lpm:Rating="${asset.rating}"`);
   if (asset.label) attributes.push(`xmp:Label="${LABEL_NAMES[asset.label]}"`);
   if (version) {
     // Sharpening and noise reduction as this photo has them; the lpp: leaves below keep an unset one unset.
-    const crs = crsSettings(version.recipe, photoFacts(asset), options.kelvinScale, options.cameraProfileName);
+    const crs = crsSettings(version.recipe, photoFacts(asset), asset.orientation, options.kelvinScale, options.cameraProfileName);
     attributes.push(...crs.attributes);
     children.push(...crs.elements);
     const paths = recipeToPaths(version.recipe);
-    // Areas stay in the library: their geometry has no faithful XMP form here.
-    for (const key of Object.keys(paths).sort()) {
-      if (key.startsWith('areas.')) continue;
-      attributes.push(`lpp:${key}="${escapeXml(JSON.stringify(paths[key]))}"`);
-    }
+    // Every leaf, masks included: ours reads back exactly (other editors have no form for our masks).
+    for (const key of Object.keys(paths).sort()) attributes.push(`lpp:${key}="${escapeXml(JSON.stringify(paths[key]))}"`);
   }
   if (asset.keywords.length > 0) {
     children.push(
@@ -134,6 +142,7 @@ export function writeXmp(
     `xmlns:dc="${NS.dc}"`,
     `xmlns:crs="${NS.crs}"`,
     `xmlns:lpp="${NS.lopsy}"`,
+    `xmlns:lpm="${NS.marks}"`,
   ];
   return [
     '<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>',
