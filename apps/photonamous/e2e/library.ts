@@ -46,7 +46,8 @@ export async function importFiles(page: Page, files: { name: string; buffer: Buf
   await page.getByRole('menuitem', { name: /Choose photos/ }).click();
   await (await chooser).setFiles(files.map((f) => ({ name: f.name, mimeType: 'image/jpeg', buffer: f.buffer })));
   await page.getByRole('button', { name: new RegExp(`^Import ${files.length} photo`) }).click();
-  await expect(importStrip(page)).toHaveCount(0, { timeout: 60_000 });
+  // A second a photo, and never under a minute: CI's runners import 120 photos in 45 to 65 seconds.
+  await expect(importStrip(page)).toHaveCount(0, { timeout: Math.max(60_000, files.length * 1000) });
   await expect(toast(page, new RegExp(`^Imported ${files.length} photo`))).toBeVisible();
 }
 
