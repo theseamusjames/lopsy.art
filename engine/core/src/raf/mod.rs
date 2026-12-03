@@ -176,8 +176,11 @@ pub struct RafMosaic {
 }
 
 /// How far (in rows) any `render_rgb` output pixel reaches into the mosaic:
-/// the demosaic, the separable chroma median 1 and the unsharp mask 1.
+/// the demosaic (Markesteijn's for X-Trans, the Bayer one's is shorter), the
+/// separable chroma median 1 and the unsharp mask 1.
 pub const RENDER_REACH_ROWS: u32 = markesteijn::REACH as u32 + 1 + 1;
+
+const _: () = assert!(demosaic::REACH <= markesteijn::REACH as u32);
 
 /// Rows of mosaic context rendered above and below each band and then
 /// discarded. At least `RENDER_REACH_ROWS`, so a band's output matches the
@@ -629,7 +632,7 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
         wb[0], wb[1], wb[2], if params.highlight_chroma.is_some() { "on" } else { "nothing clipped" });
 
     raf_log!("[RAF] demosaic: {}", match (is_xtrans, opts.demosaic) {
-        (false, _) => "Bayer bilinear",
+        (false, _) => "Bayer (GBTF green, MLRI red and blue)",
         (true, DemosaicMode::Markesteijn) => "X-Trans Markesteijn",
         (true, DemosaicMode::Nearest) => "X-Trans nearest-neighbour (diagnostic)",
     });
@@ -684,7 +687,7 @@ fn demosaic_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) ->
             DemosaicMode::Nearest => xtrans::demosaic_nearest(mosaic, w as u32, h as u32, &cfa),
         }
     } else {
-        demosaic::bilinear(mosaic, w as u32, h as u32, &cfa[..4])
+        demosaic::demosaic(mosaic, w as u32, h as u32, &cfa[..4])
     }
 }
 

@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { ProgressBar } from '@lopsy/ui/ProgressBar';
 import type { LoadProgress } from '../../engine/develop-engine';
 import type { EngineStatus } from '../EditView/use-photo-engine';
 import styles from './LoadStatus.module.css';
@@ -31,22 +31,10 @@ export function LoadStatus({ status, onClose, closeLabel = 'Back' }: LoadStatusP
     );
   }
   const progress = status.kind === 'loading' ? status.progress : null;
-  const fraction = progress?.fraction ?? null;
   return (
     <div className={styles.overlay} role="status" aria-live="polite">
       <p className={styles.title}>{status.kind === 'starting' ? 'Starting the editor' : progressText(progress)}</p>
-      <div
-        className={styles.progress}
-        role="progressbar"
-        aria-label="Loading"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
-        data-indeterminate={fraction === null || undefined}
-        style={{ '--progress': `${Math.round((fraction ?? 0) * 100)}%` } as CSSProperties}
-      >
-        <div className={styles.fill} />
-      </div>
+      <ProgressBar className={styles.progress} fraction={progress?.fraction ?? null} label="Loading" />
     </div>
   );
 }

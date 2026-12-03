@@ -75,7 +75,7 @@ export function App({ hasWebGL2 }: AppProps) {
   const createDocument = useEditorStore((s) => s.createDocument);
   const showEffectsDrawer = useUIStore((s) => s.showEffectsDrawer);
   const showReferenceModal = useUIStore((s) => s.showReferenceModal);
-  const loadingMessage = useUIStore((s) => s.modal?.kind === 'loading' ? s.modal.message : null);
+  const loading = useUIStore((s) => (s.modal?.kind === 'loading' ? s.modal : null));
   const isLiquifyOpen = useUIStore((s) => s.liquify !== null);
 
   useEffect(() => {
@@ -237,7 +237,7 @@ export function App({ hasWebGL2 }: AppProps) {
           onPasteClipboard={handlePreDocPasteClipboard}
         />
         <CanvasMessage placement="window" />
-        {loadingMessage && <LoadingOverlay message={loadingMessage} />}
+        {loading && <LoadingOverlay message={loading.message} detail={loading.detail} progress={loading.progress} />}
         <Toasts />
       </div>
     );

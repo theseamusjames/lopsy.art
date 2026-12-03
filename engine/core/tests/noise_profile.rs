@@ -16,9 +16,10 @@
 //! `the_model_predicts_the_demosaiced_noise` checks the profile and the
 //! spread table together against the linear render of the first Bayer and
 //! the first X-Trans file in `LOPSY_NOISE_SAMPLES`: in the smoothest 64 × 64
-//! blocks of the whole frame, the green channel's variance about a plane
-//! fitted to the block, at the pixel, the guide and level 1, over what the
-//! table predicts from the profile at the block's level.
+//! blocks of the whole frame, each channel's variance about a plane fitted
+//! to the block, at the pixel, the guide and level 1, over what the table
+//! predicts from the profile at the block's level, its `together` factors
+//! included.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -186,7 +187,7 @@ fn plane_fit_variance(values: &[f64], n: usize) -> f64 {
 const BLOCK: usize = 64;
 const CELL: usize = 8;
 
-/// Each stage's measured over predicted variance of green, in the
+/// Each stage's measured over predicted variance of each channel, in the
 /// smoothest 5 % of the 64 × 64 blocks of the whole linear render (the
 /// ones whose 8 × 8 cell means vary least about a plane, relative to the
 /// noise the profile predicts there: a coarse-scale test, so the pick
@@ -200,13 +201,19 @@ fn validate(index: usize, prep: &PreparedRaw) {
     let (w, h) = (px.width as usize, px.height as usize);
     let rgb: Vec<Vec<f32>> = (0..3).map(|c| channel(&px.pixels, c)).collect();
     let green = &rgb[1];
-    let guide = blur(green, w, h, &BINOMIAL_3, 1);
-    let level1 = blur(green, w, h, &B3, 1);
-    let stages = [(STAGE_PIXEL, green), (STAGE_GUIDE, &guide), (STAGE_LEVEL_1, &level1)];
+    // Per channel, the pixel, the guide and level 1.
+    let images: Vec<[Vec<f32>; 3]> = rgb.iter().map(|ch| [ch.clone(), blur(ch, w, h, &BINOMIAL_3, 1), blur(ch, w, h, &B3, 1)]).collect();
+    let stages = [STAGE_PIXEL, STAGE_GUIDE, STAGE_LEVEL_1];
+    // A channel's variance at a stage, every colour noisy at once.
+    let predicted = |stage: usize, ch: usize, sample_variance: [f32; 3]| {
+        let (weights, factor) = spread.together_weights(stage);
+        let direction: [f32; 3] = std::array::from_fn(|i| if i == ch { weights[i] } else { 0.0 });
+        f64::from(spread.variance(stage, direction, sample_variance) * factor)
+    };
     let clip = d.clip_levels.unwrap_or([f32::INFINITY; 3]);
     struct Block {
         score: f64,
-        ratios: [f64; 3],
+        ratios: [[f64; 3]; 3],
     }
     let mut blocks = Vec::new();
     // A block's edge from the frame's: past the blurs' reach.
@@ -220,7 +227,7 @@ fn validate(index: usize, prep: &PreparedRaw) {
             }
             let mean: [f32; 3] = std::array::from_fn(|c| ((0..BLOCK * BLOCK).map(|i| f64::from(rgb[c][at(i)])).sum::<f64>() / (BLOCK * BLOCK) as f64) as f32);
             let sample_variance = profile.sample_variance(mean);
-            let predicted_pixel = f64::from(spread.variance(STAGE_PIXEL, [0.0, 1.0, 0.0], sample_variance));
+            let predicted_pixel = predicted(STAGE_PIXEL, 1, sample_variance);
             if predicted_pixel <= 0.0 {
                 continue;
             }
@@ -232,9 +239,11 @@ fn validate(index: usize, prep: &PreparedRaw) {
                 })
                 .collect();
             let score = plane_fit_variance(&cells, cells_per_side) / predicted_pixel;
-            let ratios = stages.map(|(stage, img)| {
-                let values: Vec<f64> = (0..BLOCK * BLOCK).map(|i| f64::from(img[at(i)])).collect();
-                plane_fit_variance(&values, BLOCK) / f64::from(spread.variance(stage, [0.0, 1.0, 0.0], sample_variance))
+            let ratios: [[f64; 3]; 3] = std::array::from_fn(|s| {
+                std::array::from_fn(|ch| {
+                    let values: Vec<f64> = (0..BLOCK * BLOCK).map(|i| f64::from(images[ch][s][at(i)])).collect();
+                    plane_fit_variance(&values, BLOCK) / predicted(stages[s], ch, sample_variance)
+                })
             });
             blocks.push(Block { score, ratios });
         }
@@ -246,13 +255,17 @@ fn validate(index: usize, prep: &PreparedRaw) {
         .iter()
         .enumerate()
         .map(|(s, name)| {
-            let mut r: Vec<f64> = picked.iter().map(|b| b.ratios[s]).collect();
-            r.sort_by(f64::total_cmp);
-            let mean = r.iter().sum::<f64>() / r.len() as f64;
-            format!("{name}: median {:.3}, mean {mean:.3}", r[r.len() / 2])
+            let medians: Vec<String> = (0..3)
+                .map(|ch| {
+                    let mut r: Vec<f64> = picked.iter().map(|b| b.ratios[s][ch]).collect();
+                    r.sort_by(f64::total_cmp);
+                    format!("{:.3}", r[r.len() / 2])
+                })
+                .collect();
+            format!("{name}: median R {}, G {}, B {}", medians[0], medians[1], medians[2])
         })
         .collect();
-    println!("file {index} ({} {}x{}, {:?}): {} of {} blocks; measured / predicted variance of green: {}", d.format.as_str(), d.plane_width, d.plane_height, profile.source, take, blocks.len(), summary.join("; "));
+    println!("file {index} ({} {}x{}, {:?}): {} of {} blocks; measured / predicted variance: {}", d.format.as_str(), d.plane_width, d.plane_height, profile.source, take, blocks.len(), summary.join("; "));
 }
 
 #[test]

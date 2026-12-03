@@ -308,7 +308,11 @@ pub fn model(profile: &NoiseProfile, camera: [f32; 9], pixel_scale: f32) -> Deno
         .enumerate()
         .map(|(k, (step, index))| {
             let stage = STAGE_GUIDE + k;
-            let together = table.together[stage];
+            // Every colour noisy at once: each direction's channels weighted,
+            // then one factor (`NoiseSpread::together_weights`).
+            let (weights, together) = table.together_weights(stage);
+            let weighted = |d: [f32; 3]| std::array::from_fn::<f32, 3, _>(|i| d[i] * weights[i]);
+            let (v, u1, u2) = (weighted(v), weighted(u1), weighted(u2));
             let unit = |c: usize| std::array::from_fn(|i| if i == c { 1.0 } else { 0.0 });
             Level {
                 step,
@@ -817,8 +821,35 @@ mod tests {
         assert_eq!((full.a, full.b), (x.a, x.b));
         let t = spread(NoiseSource::XTrans);
         let v = luma(Gamut::Rec2020);
-        let want = t.variance(STAGE_GUIDE, v, [1.0, 0.0, 0.0]) * t.together[STAGE_GUIDE];
+        let want = t.variance(STAGE_GUIDE, v, [1.0, 0.0, 0.0]) * t.together[STAGE_GUIDE][1];
         assert!((full.levels[0].luma[0] - want).abs() <= 1e-6 * want);
+        // X-Trans's factor is the same in every channel, so its levels are
+        // the table's variance times that factor, as before the factors
+        // were per channel: bit for bit, through a real matrix.
+        let camera = [1.71, -0.62, -0.09, -0.21, 1.48, -0.27, 0.04, -0.47, 1.43];
+        let m = model(&x, camera, 1.0);
+        let yv: [f32; 3] = std::array::from_fn(|k| (0..3).map(|r| f64::from(v[r]) * f64::from(camera[r * 3 + k])).sum::<f64>() as f32);
+        let u1: [f32; 3] = std::array::from_fn(|k| camera[k] - yv[k]);
+        let u2: [f32; 3] = std::array::from_fn(|k| camera[6 + k] - yv[k]);
+        for (k, level) in m.levels.iter().enumerate() {
+            let stage = STAGE_GUIDE + k;
+            let factor = t.together[stage][0];
+            for c in 0..3 {
+                let unit: [f32; 3] = std::array::from_fn(|i| if i == c { 1.0 } else { 0.0 });
+                assert_eq!(level.luma[c], t.variance(stage, yv, unit) * factor, "level {k} colour {c}");
+                assert_eq!(level.chroma[c], 0.5 * (t.variance(stage, u1, unit) + t.variance(stage, u2, unit)) * factor, "level {k} colour {c}");
+            }
+        }
+        // Bayer's factors differ by channel: green's, the larger at the
+        // guide and level 1, weighs on luminance, which is mostly green.
+        let bayer = spread(NoiseSource::Bayer);
+        let b = model(&NoiseProfile { source: NoiseSource::Bayer, ..PROFILE }, camera, 1.0);
+        for (k, level) in b.levels.iter().take(2).enumerate() {
+            let stage = STAGE_GUIDE + k;
+            let mean = bayer.together[stage].iter().sum::<f32>() / 3.0;
+            let luma_with_mean: f32 = (0..3).map(|c| bayer.variance(stage, yv, std::array::from_fn(|i| if i == c { 1.0 } else { 0.0 })) * mean).sum();
+            assert!(level.luma.iter().sum::<f32>() > luma_with_mean, "level {k}");
+        }
         let half = model(&x, IDENTITY, 0.5);
         assert!((half.a[0] - x.a[0] * 0.25 / (2.0 / 9.0)).abs() <= 1e-6 * half.a[0]);
         let white = crate::noise_profile::white_noise_factor(STAGE_GUIDE) as f32;

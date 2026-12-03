@@ -69,6 +69,10 @@ fn linear_hash(data: &[u8], apply_gain_table_map: bool) -> u64 {
 /// when its parameters began to carry the file's own tone curve (the camera
 /// look, `camera_curve`) and ProfileToneCurve left the not-applied list:
 /// the plane itself did not change then.
+///
+/// Neither file moved when the Bayer demosaic came to be
+/// `dng::demosaic::demosaic` (GBTF green, MLRI red and blue): both are
+/// LinearRaw, which is not demosaiced.
 const EXPECTED: [(&str, u64, u64, u64); 2] = [
     ("sample_dng_00.dng", 0x3e370f9742a8521a, 0x362fbac48dda4a8f, 0xcc34e68de4ff5fcc),
     ("sample_dng_01.dng", 0x9bc594c8f822e0b5, 0xf8319c3b76fb6480, 0x925740f22a2e626b),

@@ -143,6 +143,32 @@ test.describe('DNG on the RAW path', () => {
     });
   }
 
+  test('5D3 mosaic: while the full size loads, its badge shows how far the bands have got', async ({ page }) => {
+    const [mosaic] = DNGS;
+    test.skip(!mosaic?.path, 'Set LOPSY_DNG_ADOBE_SAMPLES to the DNG samples to run this test');
+    // Every state the badge's bar takes, as it changes: a band arrives quicker than a poll would look.
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      (window as unknown as { __loadingProgress: string[] }).__loadingProgress = seen;
+      new MutationObserver(() => {
+        const bar = document.querySelector('[data-testid="loading-progress"]');
+        if (!bar) return;
+        const state = bar.hasAttribute('data-indeterminate') ? 'unknown' : (bar.getAttribute('aria-valuenow') ?? '');
+        if (seen[seen.length - 1] !== state) seen.push(state);
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-valuenow', 'data-indeterminate'] });
+    });
+    await open(page, mosaic?.path ?? '');
+    await waitForReady(page, 150_000);
+    await waitForFullSize(page);
+    const seen = await page.evaluate(() => (window as unknown as { __loadingProgress: string[] }).__loadingProgress);
+    // Sliding while the file is prepared again, then a fraction that only grows as the bands arrive.
+    expect(seen[0]).toBe('unknown');
+    const values = seen.filter((s) => s !== 'unknown').map(Number);
+    expect(values.length, `the bar's states: ${seen.join(', ')}`).toBeGreaterThanOrEqual(2);
+    expect(values[0]).toBeGreaterThan(0);
+    expect(values).toEqual([...values].sort((a, b) => a - b));
+  });
+
   test('without float targets a DNG opens with the baked decode and is edited as an ordinary photo, at the same size', async ({ page }) => {
     const [mosaic, , prorawFile] = DNGS;
     test.skip(!mosaic?.path || !prorawFile?.path, 'Set LOPSY_DNG_ADOBE_SAMPLES and LOPSY_DNG_SAMPLES to the DNG samples to run this test');

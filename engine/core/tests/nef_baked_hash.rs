@@ -65,22 +65,27 @@ fn linear_hash(data: &[u8]) -> u64 {
 /// a file without one came to be placed where the camera's JPEG is (the
 /// two D3 files moved by one column) and compressed files came to open;
 /// both D850 files' with the matrix of the engine's own the D850 takes.
+///
+/// The baked column was recorded again when the baked decode came to take
+/// `dng::demosaic::demosaic` (GBTF green, MLRI red and blue) in place of
+/// the bilinear demosaic, which changed every baked pixel. The linear
+/// column hashes the plane before the demosaic and did not move.
 const EXPECTED: [(&str, u64, u64); 15] = [
-    ("NIKON D200 Packed { bits: 12, row_bytes: 5856, msb_first: true } 12-bit", 0xbcd76d0162bdde60, 0x3716b1fd36e83ca5),
-    ("NIKON D3 Compressed { lossless: true } 12-bit", 0xe0859daa1241bb05, 0x229c5b78e3f35a4d),
-    ("NIKON D3 Packed { bits: 12, row_bytes: 6432, msb_first: true } 12-bit", 0x3d49a6f1c9b3f3b5, 0xc20bb4251b41788f),
-    ("NIKON D3 Compressed { lossless: false } 14-bit", 0x473483a27af8bf20, 0xf697ab8934228d23),
-    ("NIKON D3 Words { big_endian: true } 14-bit", 0x9e75e060360302ac, 0x666dd55136ee7075),
-    ("NIKON D500 Packed { bits: 12, row_bytes: 8400, msb_first: false } 12-bit", 0xaf3bd89792db43af, 0xd0de66b78dcce734),
-    ("NIKON D6 Packed { bits: 14, row_bytes: 9776, msb_first: false } 14-bit", 0xf62d749b25818c3b, 0xae3b47b3864481e7),
-    ("NIKON D7000 Compressed { lossless: false } 12-bit", 0x5f77affd51727592, 0x4de893c298d03bf3),
-    ("NIKON D850 Compressed { lossless: false } 12-bit", 0xb3112090f5d19bbf, 0x5fd6bca77919099c),
-    ("NIKON D850 Words { big_endian: false } 14-bit", 0x158a96d94be0c820, 0x9b06fe73b0531b1d),
-    ("NIKON Z 30 Compressed { lossless: true } 14-bit", 0x8d11179c665099cf, 0x96371b0f856baa38),
-    ("NIKON Z 6 Packed { bits: 12, row_bytes: 9104, msb_first: false } 12-bit", 0xfe0ef3c1a3ff6a85, 0xda7fdb18c758e65f),
-    ("NIKON Z 6 Compressed { lossless: true } 14-bit", 0xb0737fc0d2b42850, 0x151d6cee1cbde762),
-    ("NIKON Z 6 Packed { bits: 14, row_bytes: 10624, msb_first: false } 14-bit", 0x6b07c70c369f8417, 0x1fa2b6a9882016e8),
-    ("NIKON Z 7_2 Compressed { lossless: false } 12-bit", 0x40aa95bb128c9826, 0xaeea3391abad1f66),
+    ("NIKON D200 Packed { bits: 12, row_bytes: 5856, msb_first: true } 12-bit", 0x97c5b90b45112fea, 0x3716b1fd36e83ca5),
+    ("NIKON D3 Compressed { lossless: true } 12-bit", 0x5e68903f39dc23c6, 0x229c5b78e3f35a4d),
+    ("NIKON D3 Packed { bits: 12, row_bytes: 6432, msb_first: true } 12-bit", 0xff6905fd2bca923c, 0xc20bb4251b41788f),
+    ("NIKON D3 Compressed { lossless: false } 14-bit", 0x7120f8223ebc3881, 0xf697ab8934228d23),
+    ("NIKON D3 Words { big_endian: true } 14-bit", 0xeef79d54ac1de347, 0x666dd55136ee7075),
+    ("NIKON D500 Packed { bits: 12, row_bytes: 8400, msb_first: false } 12-bit", 0x7df6f7673b9224f2, 0xd0de66b78dcce734),
+    ("NIKON D6 Packed { bits: 14, row_bytes: 9776, msb_first: false } 14-bit", 0x81f9809ab7a25cfc, 0xae3b47b3864481e7),
+    ("NIKON D7000 Compressed { lossless: false } 12-bit", 0xd576f1b6096cadf1, 0x4de893c298d03bf3),
+    ("NIKON D850 Compressed { lossless: false } 12-bit", 0x4b7335a9dc2be972, 0x5fd6bca77919099c),
+    ("NIKON D850 Words { big_endian: false } 14-bit", 0x430cd1d95eb5912f, 0x9b06fe73b0531b1d),
+    ("NIKON Z 30 Compressed { lossless: true } 14-bit", 0x032cb176783b38fb, 0x96371b0f856baa38),
+    ("NIKON Z 6 Packed { bits: 12, row_bytes: 9104, msb_first: false } 12-bit", 0x47fb159dbe43d3cd, 0xda7fdb18c758e65f),
+    ("NIKON Z 6 Compressed { lossless: true } 14-bit", 0x6f2f2323aa5b1360, 0x151d6cee1cbde762),
+    ("NIKON Z 6 Packed { bits: 14, row_bytes: 10624, msb_first: false } 14-bit", 0xaea8db7f8138341e, 0x1fa2b6a9882016e8),
+    ("NIKON Z 7_2 Compressed { lossless: false } 12-bit", 0x7f514630c8d07478, 0xaeea3391abad1f66),
 ];
 
 #[test]

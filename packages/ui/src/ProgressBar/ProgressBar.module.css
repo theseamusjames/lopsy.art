@@ -1,0 +1,53 @@
+/* No width of its own: the app's class gives it one (a block is as wide as its container). */
+.track {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  background: var(--color-bg-tertiary);
+  border-radius: var(--radius-round);
+}
+
+/* Transform and opacity only: the compositor moves them while the main thread is blocked. */
+.fill {
+  position: absolute;
+  inset: 0;
+  background: var(--color-accent);
+  border-radius: var(--radius-round);
+  transform: scaleX(var(--progress-scale, 0));
+  transform-origin: left center;
+  transition: transform var(--transition-normal);
+}
+
+.track[data-indeterminate] .fill {
+  right: auto;
+  width: 30%;
+  transform: translateX(-100%);
+  transition: none;
+  animation: slide 1.2s ease-in-out infinite;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track[data-indeterminate] .fill {
+    width: 100%;
+    transform: none;
+    animation: pulse 1.6s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes pulse {
+  from {
+    opacity: 0.3;
+  }
+  to {
+    opacity: 1;
+  }
+}
