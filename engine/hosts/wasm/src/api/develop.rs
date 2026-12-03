@@ -2,8 +2,8 @@
 //! setters, reads and views. `setRawDevelop`'s JSON is
 //! `commands::develop::RawDevelopJson`, read once and refusing a field it
 //! does not name: the settings, in the shape of a RAW description's
-//! `developDefaults` (`rawPrepare`, `lopsy_core::raf::develop::RawDevelopSettings`),
-//! with beside them the range masks' reference (`referenceCamToRgb`,
+//! `developDefaults` (`rawPrepare`, `lopsy_core::raf::develop::RawDevelopSettings`)
+//! less its `baseCurve`, which is passed as floats, with beside them the range masks' reference (`referenceCamToRgb`,
 //! `referenceExposureEv`: absent, `camToRgb` and 0 EV) and the profile's
 //! controls (`profileAmount`, `calibration`, `profileWeight`). The float
 //! layouts the other setters take are listed by `developLayouts`
@@ -15,9 +15,13 @@ use web_sys::HtmlCanvasElement;
 use crate::readback::{read, readback_export, task};
 use crate::Engine;
 
+/// The RAW develop stage: `json` as above without `baseCurve`, which goes
+/// beside it as floats (`baseCurve`, absent for none): a tick of exposure
+/// or white balance sends no curve as text, and the engine uploads it only
+/// when it differs from the one it holds.
 #[wasm_bindgen(js_name = "setRawDevelop")]
-pub fn set_raw_develop(engine: &mut Engine, json: &str) -> Result<(), JsError> {
-    lopsy_engine::commands::develop::set_raw_develop_json(&mut engine.inner, json).map_err(|e| JsError::new(&e))
+pub fn set_raw_develop(engine: &mut Engine, json: &str, base_curve: Option<Vec<f32>>) -> Result<(), JsError> {
+    lopsy_engine::commands::develop::set_raw_develop_json(&mut engine.inner, json, base_curve).map_err(|e| JsError::new(&e))
 }
 
 /// Develop with a camera profile the user added: its `.dcp` bytes;

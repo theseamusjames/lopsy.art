@@ -474,7 +474,7 @@ fn develop_on_the_gpu_vs_reference(settings: &lopsy_core::raf::develop::RawDevel
     let linear = linear_camera_rgb(size);
     commands::layer::upload_layer_pixels_f32_rect(&mut engine, "raw", size, size, 0, 0, size, size, &linear)
         .expect("pixels");
-    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(settings).unwrap()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(settings).unwrap()).expect("develop");
     let gpu = now(compositor::composite_for_export_u16(&mut engine));
     let expected = lopsy_core::raf::develop::develop_reference(&as_halves(&linear), settings);
     let worst = gpu
@@ -562,7 +562,7 @@ fn without_a_raw_develop_stage_the_composite_is_unchanged() {
     commands::layer::add_layer(&mut engine, &layer_json("ink", 1, 2, 3, 1, 0.5)).expect("layer");
     commands::layer::upload_layer_pixels(&mut engine, "ink", &[BLUE; 3].concat(), 3, 1, 0, 0).expect("pixels");
     let before = now(compositor::composite_for_export(&mut engine));
-    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&develop_settings()).unwrap())
+    commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&develop_settings()).unwrap())
         .expect("develop");
     assert!(engine.needs_recomposite);
     let developed = now(compositor::composite_for_export(&mut engine));
@@ -1333,7 +1333,7 @@ fn the_tone_step_matches_its_cpu_reference() {
     settings.extend(look_settings().into_iter().map(|(_, s)| s));
     settings.push(lopsy_core::raf::develop::RawDevelopSettings { base_curve: None, ..look_settings()[2].1.clone() });
     for (n, s) in settings.iter().enumerate() {
-        commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(s).unwrap()).expect("develop");
+        commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(s).unwrap()).expect("develop");
         let scene = working_space_picture();
         let src = float_texture(&mut engine, 16, &scene);
         let dst = engine.texture_pool.acquire(16, 3).expect("texture");
@@ -1354,7 +1354,7 @@ fn the_profile_amount_in_the_tone_step_matches_its_cpu_reference() {
     for (s, amount) in [develop_settings(), look_settings()[0].1.clone()].into_iter().flat_map(|s| [0.0f32, 0.5, 1.5, 2.0].map(|a| (s.clone(), a))) {
         let mut json: serde_json::Value = serde_json::to_value(&s).unwrap();
         json["profileAmount"] = serde_json::json!(amount);
-        commands::develop::set_raw_develop_json(&mut engine, &json.to_string()).expect("develop");
+        commands::develop::set_raw_develop_json_whole(&mut engine, &json.to_string()).expect("develop");
         let scene = working_space_picture();
         let src = float_texture(&mut engine, 16, &scene);
         let dst = engine.texture_pool.acquire(16, 3).expect("texture");
@@ -1375,7 +1375,7 @@ fn a_camera_profiles_tables_in_the_tone_pass_match_their_cpu_reference() {
     let Some(mut engine) = engine(16, 3) else { return };
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
     let s = develop_settings();
-    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
     // A map that halves saturation by hue and a look table that turns hue by value.
     let map: Vec<f32> = (0..12 * 3).flat_map(|i| [0.0, if i % 12 < 6 { 0.5 } else { 1.2 }, 1.0]).collect();
     let look: Vec<f32> = (0..6 * 2 * 4).flat_map(|i| [(i / 12) as f32 * 10.0, 1.0, 0.9]).collect();
@@ -1410,7 +1410,7 @@ fn a_hue_saturation_map_with_value_divisions_is_read_before_the_exposure() {
     use lopsy_core::dcp::test_writer::{Value, Writer};
     let Some(mut engine) = engine(16, 3) else { return };
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
-    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
     // Saturation halved in the darker value division, raised in the
     // brighter (scales a half float holds exactly).
     let map: Vec<f32> = (0..6 * 2 * 2).flat_map(|i| [0.0, if i < 12 { 0.5 } else { 1.25 }, 1.0]).collect();
@@ -1425,7 +1425,7 @@ fn a_hue_saturation_map_with_value_divisions_is_read_before_the_exposure() {
     let scene = working_space_picture();
     for ev in [0.0f32, 1.5] {
         let s = lopsy_core::raf::develop::RawDevelopSettings { exposure_ev: ev, ..develop_settings() };
-        commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
+        commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
         let got = gpu_tone(&mut engine, &scene, true);
         let map = engine.develop.camera_profile.as_ref().expect("profile").tables.hue_sat.clone().expect("map");
         let tone = lopsy_core::raf::develop::tone_settings(&s);
@@ -1823,7 +1823,7 @@ fn an_srgb_photo_shows_no_gamut_warning_under_an_srgb_proof() {
 #[test]
 fn scene_luminance_through_tone_and_output_is_monotonic_with_no_step_at_white() {
     let Some(mut engine) = engine(4, 4) else { return };
-    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
     // Scene luminance 0..16, densest around the old clamp at 1, in grey and
     // in a warm colour.
     let n = 256;
@@ -1885,7 +1885,7 @@ fn the_scene_raw_step_matches_its_cpu_reference() {
         highlight_desaturation: false,
         ..develop_settings()
     };
-    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
     let got = now(commands::develop::read_rendered_f32(&mut engine));
     let expected = lopsy_core::raf::develop::scene_reference(&as_halves(&linear), &s);
@@ -1908,7 +1908,7 @@ fn the_scene_raw_step_with_a_calibration_matches_its_cpu_reference() {
     .unwrap();
     let mut json = serde_json::to_value(&s).unwrap();
     json["calibration"] = serde_json::to_value(controls.calibration).unwrap();
-    commands::develop::set_raw_develop_json(&mut engine, &json.to_string()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &json.to_string()).expect("develop");
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
     let got = now(commands::develop::read_rendered_f32(&mut engine));
     let expected = lopsy_core::raf::develop::scene_reference_with(&as_halves(&linear), &s, &controls);
@@ -1926,7 +1926,7 @@ fn the_tone_pass_with_the_raw_step_folded_in_matches_the_two_passes() {
     // A curve, saturation and a calibration whose shadows tint is on.
     let mut json = serde_json::to_value(develop_settings()).unwrap();
     json["calibration"] = serde_json::json!({ "redHue": 60, "blueSaturation": 30, "shadowTint": -50 });
-    commands::develop::set_raw_develop_json(&mut engine, &json.to_string()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &json.to_string()).expect("develop");
     let linear = linear_camera_rgb(size);
     let src = float_texture(&mut engine, size, &linear);
     let scene = engine.texture_pool.acquire(size, size).expect("texture");
@@ -2082,7 +2082,7 @@ fn the_tone_pass_on_scene_data_matches_its_cpu_reference() {
     let Some(mut engine) = engine(16, 3) else { return };
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
     let s = develop_settings();
-    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
     let mut areas = radial_area(8.0, 1.5, 5.0, 2.0, [0.7, 40.0, -60.0, 30.0, 50.0, -20.0, 0.0]);
     areas.extend(radial_area(3.0, 0.5, 3.0, 3.0, [-0.5, -30.0, 80.0, -40.0, -30.0, 40.0, 0.0]));
     // A mask at the sliders' new ends, which adds ±150 to the photo's ±150.
@@ -2125,7 +2125,7 @@ fn zero_on_every_tone_slider_and_an_area_of_zeros_change_nothing() {
     let Some(mut engine) = engine(16, 3) else { return };
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
     let s = develop_settings();
-    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
     let scene = working_space_picture();
     let before = gpu_tone(&mut engine, &scene, true);
     commands::develop::set_develop_tone(&mut engine, &[0.0; 8]).expect("tone");
@@ -2140,7 +2140,7 @@ fn zero_on_every_tone_slider_and_an_area_of_zeros_change_nothing() {
 fn a_grey_ramp_stays_grey_through_tone_at_any_slider_values() {
     let Some(mut engine) = engine(16, 4) else { return };
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
-    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
     let ramp: Vec<f32> = (0..64).flat_map(|i| {
         let v = 8.0 * (i as f32 / 63.0).powi(3);
         [v, v, v, 1.0]
@@ -2161,7 +2161,7 @@ fn a_grey_ramp_stays_grey_through_tone_at_any_slider_values() {
 fn highlights_down_recovers_three_stops_above_white_through_the_raw_curve() {
     let Some(mut engine) = engine(16, 4) else { return };
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
-    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
     // Scene luminance 0 to 8, three stops above white, grey.
     let ramp: Vec<f32> = (0..64).flat_map(|i| {
         let v = 8.0 * i as f32 / 63.0;
@@ -3170,6 +3170,13 @@ fn develop_params_are_set_whole_compared_with_what_is_held_and_render_as_the_set
     // Without the working space the linear stages are refused, and nothing is set.
     assert!(commands::develop::set_develop_params(&mut engine, params.clone()).is_err());
     assert!(engine.develop.detail.is_none());
+    // The stages both chains run are taken without it (the 8-bit fallback).
+    let plain = DevelopParams::parse(r#"{"detail":[40,1,25,0,0,0,1],"finish":[-35,50,20,50,30,40,50,7,1]}"#).expect("plain");
+    assert!(commands::develop::set_develop_params(&mut engine, plain.clone()).expect("without the working space"));
+    assert!(engine.develop.detail.is_some() && engine.develop.finish.is_some());
+    assert!(!commands::develop::set_develop_params(&mut engine, plain).expect("again"));
+    assert!(commands::develop::set_develop_params(&mut engine, DevelopParams::default()).expect("off"));
+    assert!(engine.develop.detail.is_none() && engine.develop.finish.is_none());
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
     assert!(commands::develop::set_develop_params(&mut engine, params.clone()).expect("set"));
     let texture = engine.develop.curves().expect("curves").texture;
@@ -3429,7 +3436,7 @@ fn mask_engine(w: u32, h: u32) -> Option<EngineInner> {
     let mut json: serde_json::Value = serde_json::to_value(develop_settings()).unwrap();
     json["referenceCamToRgb"] = serde_json::json!([1.6, -0.5, -0.1, -0.2, 1.4, -0.2, 0.0, -0.4, 1.4]);
     json["referenceExposureEv"] = serde_json::json!(0.6);
-    commands::develop::set_raw_develop_json(&mut engine, &json.to_string()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &json.to_string()).expect("develop");
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
     Some(engine)
 }
@@ -3876,7 +3883,7 @@ fn scaled_picture(w: u32, h: u32, k: f32) -> Vec<f32> {
 fn set_raw(engine: &mut EngineInner, edit: impl FnOnce(&mut serde_json::Value)) {
     let mut json = serde_json::to_value(develop_settings()).unwrap();
     edit(&mut json);
-    commands::develop::set_raw_develop_json(engine, &json.to_string()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(engine, &json.to_string()).expect("develop");
 }
 
 /// A layer "over" at (10, 6), 30 × 20, of half-transparent colours.

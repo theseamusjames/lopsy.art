@@ -9,7 +9,7 @@
  */
 
 /** The contract this TypeScript speaks: bumped with `ENGINE_ABI` in the engine. */
-export const ENGINE_ABI = 1;
+export const ENGINE_ABI = 2;
 
 /** Throws when the loaded engine package speaks another contract than this TypeScript. */
 export function checkEngineAbi(engine: { engineAbi(): number }): void {

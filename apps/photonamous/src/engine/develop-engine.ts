@@ -2443,7 +2443,7 @@ class PhotoEngine implements DevelopEngine {
       );
       if (send) {
         // What the engine holds is recorded only once it took it (review 1.6).
-        this.appliedRaw = this.send('RAW settings', () => setRawDevelop(this.engine, send.json)) ? send : null;
+        this.appliedRaw = this.send('RAW settings', () => setRawDevelop(this.engine, send.json, send.curve)) ? send : null;
         this.invalidate();
       }
     }

@@ -44,7 +44,7 @@ fn console_log(level: host::LogLevel, message: &str) {
 /// `apps/photonamous/src/engine/engine-abi.ts` with it: a page or worker
 /// that loads a package built from other sources then refuses to start,
 /// rather than rendering a reordered layout wrongly.
-pub const ENGINE_ABI: u32 = 1;
+pub const ENGINE_ABI: u32 = 2;
 
 /// [`ENGINE_ABI`]: what the TypeScript checks before it uses this package.
 #[wasm_bindgen(js_name = "engineAbi")]

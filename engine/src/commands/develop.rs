@@ -993,11 +993,27 @@ pub fn read_hdr_histogram(engine: &mut EngineInner, peak: f32) -> Read<Vec<u32>>
     read
 }
 
-/// `set_raw_develop` with the settings as the JSON `setRawDevelop` takes.
-pub fn set_raw_develop_json(engine: &mut EngineInner, json: &str) -> Result<(), String> {
+/// `set_raw_develop` with the settings as the JSON `setRawDevelop` takes,
+/// and the base curve beside it as floats rather than in the JSON: a tick
+/// of exposure or white balance then neither writes nor reads thousands of
+/// numbers as text, and the engine compares the curve with the one it holds
+/// before it builds or uploads anything (review 4.7).
+pub fn set_raw_develop_json(engine: &mut EngineInner, json: &str, base_curve: Option<Vec<f32>>) -> Result<(), String> {
     let wire: RawDevelopJson = serde_json::from_str(json).map_err(|e| format!("Raw develop settings: {e}"))?;
-    let (settings, reference, controls) = wire.into_parts();
+    let (settings, reference, controls) = wire.into_parts(base_curve);
     set_raw_develop_with_controls(engine, settings, reference, controls)
+}
+
+/// `set_raw_develop_json` with the base curve in the JSON (`baseCurve`, as
+/// a RAW description's `developDefaults` carries it): for the tests and
+/// the command line, which set the stage once, not on every tick.
+pub fn set_raw_develop_json_whole(engine: &mut EngineInner, json: &str) -> Result<(), String> {
+    let mut value: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("Raw develop settings: {e}"))?;
+    let curve = match value.as_object_mut().and_then(|o| o.remove("baseCurve")) {
+        Some(c) => serde_json::from_value::<Option<Vec<f32>>>(c).map_err(|e| format!("Raw develop base curve: {e}"))?,
+        None => None,
+    };
+    set_raw_develop_json(engine, &value.to_string(), curve)
 }
 
 /// `setRawDevelop`'s JSON, read once: the settings
@@ -1017,8 +1033,6 @@ struct RawDevelopJson {
     saturation: f32,
     highlight_desaturation: bool,
     #[serde(default)]
-    base_curve: Option<Vec<f32>>,
-    #[serde(default)]
     look: Option<lopsy_core::film_look::FilmLook>,
     #[serde(default)]
     clip_levels: Option<[f32; 3]>,
@@ -1037,14 +1051,14 @@ struct RawDevelopJson {
 }
 
 impl RawDevelopJson {
-    fn into_parts(self) -> (RawDevelopSettings, lopsy_core::mask::ReferenceSettings, lopsy_core::camera_calibration::ProfileControls) {
+    fn into_parts(self, base_curve: Option<Vec<f32>>) -> (RawDevelopSettings, lopsy_core::mask::ReferenceSettings, lopsy_core::camera_calibration::ProfileControls) {
         let settings = RawDevelopSettings {
             wb_ratio: self.wb_ratio,
             cam_to_rgb: self.cam_to_rgb,
             exposure_ev: self.exposure_ev,
             saturation: self.saturation,
             highlight_desaturation: self.highlight_desaturation,
-            base_curve: self.base_curve,
+            base_curve,
             look: self.look,
             clip_levels: self.clip_levels,
             noise: self.noise,
@@ -1520,11 +1534,13 @@ mod tests {
             noise: Some(lopsy_core::noise_profile::NoiseProfile { a: [1e-4; 3], b: [1e-6; 3], source: lopsy_core::noise_profile::NoiseSource::Bayer }),
         };
         let mut json = serde_json::to_value(&settings).unwrap();
+        // The base curve goes beside the JSON, as floats.
+        let curve: Option<Vec<f32>> = serde_json::from_value(json.as_object_mut().unwrap().remove("baseCurve").unwrap()).unwrap();
         json["referenceExposureEv"] = serde_json::json!(0.25);
         json["profileAmount"] = serde_json::json!(0.5);
         json["profileWeight"] = serde_json::json!(0.3);
         let wire: RawDevelopJson = serde_json::from_value(json.clone()).unwrap();
-        let (back, reference, controls) = wire.into_parts();
+        let (back, reference, controls) = wire.into_parts(curve);
         assert_eq!(back, settings);
         assert_eq!((reference.reference_cam_to_rgb, reference.reference_exposure_ev), (None, Some(0.25)));
         assert_eq!((controls.profile_amount, controls.calibration, controls.profile_weight), (0.5, None, Some(0.3)));
@@ -1534,7 +1550,9 @@ mod tests {
         assert!(serde_json::from_value::<RawDevelopJson>(json).is_err());
         // Absent controls are the stage as it was.
         let bare: RawDevelopJson = serde_json::from_str(r#"{"wbRatio":[1,1,1],"camToRgb":[1,0,0,0,1,0,0,0,1],"exposureEv":0,"saturation":1,"highlightDesaturation":false}"#).unwrap();
-        let (_, _, controls) = bare.into_parts();
+        let (_, _, controls) = bare.into_parts(None);
+        // A curve in the JSON is refused: it goes beside it.
+        assert!(serde_json::from_str::<RawDevelopJson>(r#"{"wbRatio":[1,1,1],"camToRgb":[1,0,0,0,1,0,0,0,1],"exposureEv":0,"saturation":1,"highlightDesaturation":false,"baseCurve":[0,1]}"#).is_err());
         assert_eq!(controls, lopsy_core::camera_calibration::ProfileControls::default());
     }
 }

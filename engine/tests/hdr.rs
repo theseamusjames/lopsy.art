@@ -190,7 +190,7 @@ fn the_hdr_output_matches_its_cpu_reference_for_every_target() {
 #[test]
 fn a_scene_ramp_through_tone_and_each_hdr_output_matches_sdr_below_white_and_rises_to_the_peak() {
     let Some(mut engine) = engine(4, 4) else { return };
-    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
     // Scene luminance 0..16, densest at the bottom, grey then warm.
     let n = 256;
     let lum: Vec<f32> = (0..n).map(|i| { let t = i as f32 / (n - 1) as f32; 16.0 * t * t * t }).collect();
@@ -289,7 +289,7 @@ fn hdr_document_of(w: u32, h: u32, pixel: impl Fn(f32, f32) -> [f32; 4]) -> Opti
         .flat_map(|i| pixel((i % w) as f32 / (w - 1) as f32, (i / w) as f32 / (h - 1) as f32))
         .collect();
     commands::layer::upload_layer_pixels_f32_rect(&mut engine, "raw", w, h, 0, 0, w, h, &linear).expect("pixels");
-    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
     Some(engine)
 }

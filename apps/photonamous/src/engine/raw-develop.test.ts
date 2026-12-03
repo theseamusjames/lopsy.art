@@ -96,6 +96,11 @@ describe('rawDevelopToSend', () => {
     // An equal curve in another array is sent again: compared by identity.
     const copied = { ...defaults, baseCurve: defaults.baseCurve ? [...defaults.baseCurve] : [0, 1] };
     expect(rawDevelopToSend(first, rawSettingsFor(copied, recipe({})))).not.toBeNull();
+    // The curve is never in the JSON: it goes beside it as floats, built once per array.
+    expect('baseCurve' in (JSON.parse(brighter?.json ?? '{}') as object)).toBe(false);
+    const curved = rawDevelopToSend(null, rawSettingsFor(copied, recipe({})));
+    expect(Array.from(curved?.curve ?? [])).toEqual(copied.baseCurve.map((v) => Math.fround(v)));
+    expect(rawDevelopToSend(null, rawSettingsFor(copied, recipe({ exposure: 1 })))?.curve).toBe(curved?.curve);
   });
 });
 
@@ -140,10 +145,10 @@ describe('rawSettingsFor', () => {
     expect(s.camToRgb).toEqual(defaults.camToRgb);
   });
 
-  it('builds the JSON setRawDevelop takes', () => {
+  it('builds the JSON setRawDevelop takes, the base curve beside it', () => {
     const json = JSON.parse(rawSettingsJson(rawSettingsFor(defaults, recipe({})))) as Record<string, unknown>;
     expect(Object.keys(json).sort()).toEqual(
-      ['baseCurve', 'camToRgb', 'exposureEv', 'highlightDesaturation', 'look', 'saturation', 'wbRatio'].sort(),
+      ['camToRgb', 'exposureEv', 'highlightDesaturation', 'look', 'saturation', 'wbRatio'].sort(),
     );
     expect(json.wbRatio).toEqual([1, 1, 1]);
     expect(json.exposureEv).toBe(0.38);

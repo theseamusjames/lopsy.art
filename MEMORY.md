@@ -1423,3 +1423,11 @@ InlineNameField, useTabs and SegmentedTabs, and usePointerDrag from
 `@lopsy/ui` (`packages/ui/README.md`). Text only a screen reader reads
 takes the global `className="sr-only"` from `reset.css`: no CSS Module
 defines its own visually-hidden rule.
+
+  enforces. Its `baseCurve` goes beside the JSON as floats, never in it.
+- The photo's own stages (tone, look, mix, curves as points, detail, local
+  contrast, Edge Fringing, finish) go whole in one `setDevelopParams`
+  (`lopsy_core::develop_params`): the engine compares each stage with what
+  it holds, so the app keeps no "applied" key for them. A stage only the
+  working space runs is refused without it, and lives in `WorkingSpace`
+  (`engine.develop`, `develop::state`).

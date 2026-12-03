@@ -343,29 +343,43 @@ export function rawReferenceFor(
   return { referenceCamToRgb: asShot ?? standard.camToRgb, referenceExposureEv: standard.exposureEv };
 }
 
+/** `setRawDevelop`'s JSON: the settings and the reference, without the base curve, which goes beside it as floats. */
 export function rawSettingsJson(settings: RawDevelopSettings, reference?: RawReference): string {
-  return JSON.stringify(reference ? { ...settings, ...reference } : settings);
+  const { baseCurve: _curve, ...others } = reference ? { ...settings, ...reference } : settings;
+  return JSON.stringify(others);
 }
 
-/** What was last sent to `setRawDevelop`: its JSON, and the parts `rawDevelopToSend` compares. */
+/** What was last sent to `setRawDevelop`: its JSON, and its base curve as given and as floats. */
 export interface SentRawDevelop {
+  /** Everything but the base curve. */
   readonly json: string;
-  /** Everything but the base curve, as JSON. */
-  readonly rest: string;
   readonly baseCurve: readonly number[] | null;
+  readonly curve: Float32Array | undefined;
+}
+
+/** Each base curve's floats, by its array: the defaults and a profile keep theirs. */
+const curveFloats = new WeakMap<readonly number[], Float32Array>();
+
+function floatsOf(curve: readonly number[]): Float32Array {
+  let floats = curveFloats.get(curve);
+  if (!floats) {
+    floats = Float32Array.from(curve);
+    curveFloats.set(curve, floats);
+  }
+  return floats;
 }
 
 /**
  * What to send `setRawDevelop` for `settings` and `reference`, or null when
  * it is what `last` sent. The base curve (thousands of floats, from the
- * defaults or a profile, which keep their arrays) is compared by identity
- * and the rest by value, so a recipe tick that leaves the RAW step alone
- * stringifies no curve. A curve equal but not the same array is sent
- * again, which the engine takes without uploading it again.
+ * defaults or a profile, which keep their arrays) is never written as text:
+ * it is compared by identity and sent as floats beside the JSON (review
+ * 4.7). A curve equal but not the same array is sent again, which the
+ * engine takes without uploading it again.
  */
 export function rawDevelopToSend(last: SentRawDevelop | null, settings: RawDevelopSettings, reference?: RawReference): SentRawDevelop | null {
-  const { baseCurve, ...others } = reference ? { ...settings, ...reference } : settings;
-  const rest = JSON.stringify(others);
-  if (last && last.baseCurve === baseCurve && last.rest === rest) return null;
-  return { json: rawSettingsJson(settings, reference), rest, baseCurve };
+  const json = rawSettingsJson(settings, reference);
+  const { baseCurve } = settings;
+  if (last && last.baseCurve === baseCurve && last.json === json) return null;
+  return { json, baseCurve, curve: baseCurve ? floatsOf(baseCurve) : undefined };
 }
