@@ -15,6 +15,8 @@ const base = { total: 1200, done: 300, failed: 0, downloadedBytes: 0 };
 describe('describeDownload', () => {
   it('says where the All download is', () => {
     expect(describeDownload({ ...base, state: 'running' })).toBe('Downloading originals: 300 of 1,200');
+    expect(describeDownload({ ...base, state: 'running', waitingFor: 'sign-in' })).toBe('Waiting for sign-in: 300 of 1,200 originals on this device');
+    expect(describeDownload({ ...base, state: 'running', waitingFor: 'connection' })).toBe('Waiting for a connection: 300 of 1,200 originals on this device');
     expect(describeDownload({ ...base, state: 'paused' })).toBe('Paused: 300 of 1,200 originals on this device');
     expect(describeDownload({ ...base, state: 'full' })).toBe('Stopped: this device is nearly full. 300 of 1,200 originals on this device.');
     expect(describeDownload({ ...base, done: 1200, state: 'done' })).toBe('All 1,200 originals are on this device.');

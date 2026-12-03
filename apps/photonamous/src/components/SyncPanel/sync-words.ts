@@ -51,6 +51,8 @@ export function describeDownload(progress: DownloadProgress): string {
   const failed = progress.failed > 0 ? ` ${progress.failed.toLocaleString('en-US')} could not be downloaded.` : '';
   switch (progress.state) {
     case 'running':
+      if (progress.waitingFor === 'sign-in') return `Waiting for sign-in: ${count} originals on this device`;
+      if (progress.waitingFor === 'connection') return `Waiting for a connection: ${count} originals on this device`;
       return `Downloading originals: ${count}`;
     case 'paused':
       return `Paused: ${count} originals on this device`;
@@ -82,6 +84,8 @@ export function syncAnnouncement(status: SyncStatus): string | null {
 
 /** What to announce about Keep originals: All. Only its state, not every original as it arrives. */
 export function downloadAnnouncement(progress: DownloadProgress): string {
+  if (progress.state === 'running' && progress.waitingFor === 'sign-in') return 'Originals wait for sign-in';
+  if (progress.state === 'running' && progress.waitingFor === 'connection') return 'Originals wait for a connection';
   return progress.state === 'running' ? 'Downloading originals…' : describeDownload(progress);
 }
 
