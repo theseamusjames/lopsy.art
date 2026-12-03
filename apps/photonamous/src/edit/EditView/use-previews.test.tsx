@@ -130,4 +130,28 @@ describe('usePreviews', () => {
     await refreshNow(edited(3));
     expect(calls.map((call) => call.source)).toEqual(['load', 'held', 'load']);
   });
+
+  it('renders once for a refresh asked while the same edit is being rendered (the settle timer, then a leave)', async () => {
+    let finish: () => void = () => undefined;
+    const calls: Recipe[] = [];
+    const engine = {
+      renderPreviews: (maxSizes: readonly number[], _quality?: number, recipe?: Recipe) => {
+        calls.push(recipe ?? DEFAULT_RECIPE);
+        return new Promise<Blob[]>((resolve) => {
+          finish = () => resolve(maxSizes.map((size) => new Blob([String(size)])));
+        });
+      },
+    } as unknown as DevelopEngine;
+    render({ engine, savedRecipe: edited(1), isSettled: true });
+    await settle();
+    expect(calls).toHaveLength(1);
+    // Leaving asks again before the first render is back: it waits for that one and renders nothing more.
+    const leave = refresh?.(edited(1));
+    await act(async () => {
+      finish();
+      await leave;
+    });
+    expect(calls).toEqual([edited(1)]);
+    expect(rendered).toHaveLength(1);
+  });
 });
