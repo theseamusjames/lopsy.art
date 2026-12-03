@@ -12,7 +12,7 @@
  */
 
 import type { ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
-import type { Recipe, RecipeFields } from '@lopsy/photos-core/library/recipe';
+import type { RecipeFields } from '@lopsy/photos-core/library/recipe';
 
 /** `[amount, radius, edges, nrLuminance, nrColor, nrDetail, pixelScale]`. */
 export function detailValues(detail: ResolvedDetail, pixelScale: number): Float32Array | null {
