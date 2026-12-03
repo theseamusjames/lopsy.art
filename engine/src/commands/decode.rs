@@ -97,7 +97,7 @@ pub fn decode_raw_baked(data: &[u8], max: u32, halves: bool) -> Result<(BakedMet
             let meta = BakedMeta {
                 camera_model: Some(arw.camera_model.clone()),
                 color_approximate: arw.colour.is_approximate(),
-                color_note: arw.colour.note().map(str::to_string),
+                color_note: arw.colour_note().map(str::to_string),
                 not_applied: arw.not_applied.clone(),
                 preview_exposure_ev: arw.exposure_ev,
                 ..BakedMeta::of_image(id, &arw.image)
@@ -108,8 +108,8 @@ pub fn decode_raw_baked(data: &[u8], max: u32, halves: bool) -> Result<(BakedMet
             let cr2 = lopsy_core::cr2::read_cr2(data)?;
             let meta = BakedMeta {
                 camera_model: Some(cr2.camera_model.clone()),
-                color_approximate: cr2.colour.note().is_some(),
-                color_note: cr2.colour.note().map(str::to_string),
+                color_approximate: cr2.colour_note().is_some(),
+                color_note: cr2.colour_note().map(str::to_string),
                 not_applied: cr2.not_applied.clone(),
                 preview_exposure_ev: cr2.exposure_ev,
                 ..BakedMeta::of_image(id, &cr2.image)
@@ -120,8 +120,8 @@ pub fn decode_raw_baked(data: &[u8], max: u32, halves: bool) -> Result<(BakedMet
             let nef = lopsy_core::nef::read_nef(data)?;
             let meta = BakedMeta {
                 camera_model: Some(nef.camera_model.clone()),
-                color_approximate: nef.colour.note().is_some(),
-                color_note: nef.colour.note().map(str::to_string),
+                color_approximate: nef.colour_note().is_some(),
+                color_note: nef.colour_note().map(str::to_string),
                 preview_exposure_ev: nef.exposure_ev,
                 ..BakedMeta::of_image(id, &nef.image)
             };
