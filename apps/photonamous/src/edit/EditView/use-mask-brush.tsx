@@ -35,6 +35,33 @@ export interface MaskBrushOptions {
   readonly onDraft: (changes: RecipeValues) => void;
   readonly onCommit: (changes: RecipeValues, label: string) => void;
   readonly onCancel: () => void;
+  /** The tool's settings, held by the Edit view for the Mask panel (`useMaskBrushSettings`). */
+  readonly brush: MaskBrushSettings;
+}
+
+export interface MaskBrushSettings {
+  readonly settings: StrokeSettings;
+  /** While Size or Feather is dragged, the brush shows at the photo's middle. */
+  readonly isSliding: boolean;
+  /** From the panel's controls; `isSliding` while Size or Feather is dragged. */
+  readonly onSettingsChange: (settings: StrokeSettings, isSliding: boolean) => void;
+  /** [ and ]: one size smaller or larger. */
+  readonly stepSize: (direction: -1 | 1) => void;
+}
+
+/** The mask brush's Size, Feather, Flow and Erase, kept on the device: the panel sets them, the brush on the photo paints with them. */
+export function useMaskBrushSettings(): MaskBrushSettings {
+  const [settings, setSettings] = useStoredStrokeSettings(SETTINGS_KEY);
+  const [isSliding, setIsSliding] = useState(false);
+  return {
+    settings,
+    isSliding,
+    onSettingsChange: (next, sliding) => {
+      setSettings(next);
+      setIsSliding(sliding);
+    },
+    stepSize: (direction) => setSettings({ ...settings, size: steppedSize(settings.size, direction) }),
+  };
 }
 
 export interface MaskBrush {
@@ -42,23 +69,17 @@ export interface MaskBrush {
   readonly painting: StrokePainting;
   /** Whether the photo is painted on now (the stage hides the system cursor). */
   readonly isActive: boolean;
-  readonly settings: StrokeSettings;
-  /** From the panel's controls; `isSliding` while Size or Feather is dragged, which shows the brush at the photo's middle. */
-  readonly onSettingsChange: (settings: StrokeSettings, isSliding: boolean) => void;
-  /** [ and ]: one size smaller or larger; false when no brush is being painted with. */
-  readonly stepSize: (direction: -1 | 1) => boolean;
   /** The brush's ring over the photo; null when not painting. */
   readonly cursor: ReactNode;
 }
 
 /**
- * Painting a mask's brush on the photo: the tool's settings (kept on the
- * device), the strokes (each drafted while drawn and committed as one
- * step), the cap on strokes, and the ring that shows the brush.
+ * Painting a mask's brush on the photo: the strokes (each drafted while
+ * drawn and committed as one step), the cap on strokes, and the ring that
+ * shows the brush.
  */
-export function useMaskBrush({ stageRef, canvasRef, target, box, docSize, frame, onDraft, onCommit, onCancel }: MaskBrushOptions): MaskBrush {
-  const [settings, setSettings] = useStoredStrokeSettings(SETTINGS_KEY);
-  const [isSliding, setIsSliding] = useState(false);
+export function useMaskBrush({ stageRef, canvasRef, target, box, docSize, frame, onDraft, onCommit, onCancel, brush }: MaskBrushOptions): MaskBrush {
+  const { settings, isSliding } = brush;
   // The stroke under way: its ID and the brush it goes in, fixed when it starts.
   const stroke = useRef<{ readonly id: string; readonly target: BrushTarget } | null>(null);
 
@@ -95,17 +116,6 @@ export function useMaskBrush({ stageRef, canvasRef, target, box, docSize, frame,
     },
   });
 
-  const onSettingsChange = (next: StrokeSettings, sliding: boolean) => {
-    setSettings(next);
-    setIsSliding(sliding);
-  };
-
-  const stepSize = (direction: -1 | 1) => {
-    if (!target) return false;
-    setSettings({ ...settings, size: steppedSize(settings.size, direction) });
-    return true;
-  };
-
   const isActive = target !== null && box !== null && docSize !== null && frame !== null;
   const radius = isActive ? strokeRadius(settings.size) * Math.max(frame.sourceWidth, frame.sourceHeight) * docScale({ box, doc: docSize }) : 0;
   const cursor = isActive ? (
@@ -118,5 +128,5 @@ export function useMaskBrush({ stageRef, canvasRef, target, box, docSize, frame,
     />
   ) : null;
 
-  return { painting, isActive, settings, onSettingsChange, stepSize, cursor };
+  return { painting, isActive, cursor };
 }

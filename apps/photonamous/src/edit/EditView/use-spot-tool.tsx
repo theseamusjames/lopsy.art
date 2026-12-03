@@ -49,15 +49,40 @@ export interface SpotToolOptions {
   /** A spot was placed: it is the selected one. */
   readonly onPlaced: (id: string) => void;
   readonly announce: (text: string) => void;
+  /** The tool's settings, held by the Edit view for the Spot fixes panel (`useSpotSettings`). */
+  readonly tool: SpotSettings;
+}
+
+export interface SpotSettings {
+  readonly settings: SpotToolSettings;
+  /** While Size or Feather is dragged, the brush shows at the photo's middle. */
+  readonly isSliding: boolean;
+  readonly onSettingsChange: (settings: SpotToolSettings, isSliding: boolean) => void;
+  /** [ and ]: one size smaller or larger. */
+  readonly stepSize: (direction: -1 | 1) => void;
+}
+
+/** The spot tool's settings, kept on the device once they settle: the panel sets them, the tool on the photo places with them. */
+export function useSpotSettings(): SpotSettings {
+  const [settings, setSettingsState] = useState(loadSettings);
+  const [isSliding, setIsSliding] = useState(false);
+  const setSettings = useCallback((next: SpotToolSettings) => setSettingsState(cleanSpotSettings(next)), []);
+  // Written to the device once they settle, not once a slider's move.
+  useSaveLater(settings, saveSettings);
+  return {
+    settings,
+    isSliding,
+    onSettingsChange: (next, sliding) => {
+      setSettings(next);
+      setIsSliding(sliding);
+    },
+    stepSize: (direction) => setSettings({ ...settings, size: steppedSpotSize(settings.size, direction) }),
+  };
 }
 
 export interface SpotTool {
   readonly painting: StrokePainting;
   readonly isActive: boolean;
-  readonly settings: SpotToolSettings;
-  readonly onSettingsChange: (settings: SpotToolSettings, isSliding: boolean) => void;
-  /** [ and ]: one size smaller or larger; false when the tool is not in use. */
-  readonly stepSize: (direction: -1 | 1) => boolean;
   /** The stroke being painted, normalized to the source, to show on the photo; null when none is. */
   readonly painted: BrushStrokeShape | null;
   /** Whether a spot is being placed (its source looked for). */
@@ -71,18 +96,13 @@ export interface SpotTool {
  * source whose surroundings best match (`findSpotSource`), and the spot is
  * added as one step with that source.
  */
-export function useSpotTool({ stageRef, canvasRef, engine, photoKey, isActive, recipe, box, docSize, frame, onCommit, onPlaced, announce }: SpotToolOptions): SpotTool {
-  const [settings, setSettingsState] = useState(loadSettings);
-  const [isSliding, setIsSliding] = useState(false);
+export function useSpotTool({ stageRef, canvasRef, engine, photoKey, isActive, recipe, box, docSize, frame, onCommit, onPlaced, announce, tool }: SpotToolOptions): SpotTool {
+  const { settings, isSliding } = tool;
   const [painted, setPainted] = useState<BrushStrokeShape | null>(null);
   const [isPlacing, setIsPlacing] = useState(false);
   const latest = useRef({ recipe, frame, docSize, engine, settings, onCommit, onPlaced, announce });
   latest.current = { recipe, frame, docSize, engine, settings, onCommit, onPlaced, announce };
   const beginTask = usePhotoTask(photoKey);
-
-  const setSettings = useCallback((next: SpotToolSettings) => setSettingsState(cleanSpotSettings(next)), []);
-  // Written to the device once they settle, not once a slider's move.
-  useSaveLater(settings, saveSettings);
 
   const place = async (stroke: BrushStrokeShape) => {
     const { frame: f, docSize: doc, engine: e, settings: s } = latest.current;
@@ -144,17 +164,6 @@ export function useSpotTool({ stageRef, canvasRef, engine, photoKey, isActive, r
     onCancel: () => setPainted(null),
   });
 
-  const onSettingsChange = (next: SpotToolSettings, sliding: boolean) => {
-    setSettings(next);
-    setIsSliding(sliding);
-  };
-
-  const stepSize = (direction: -1 | 1) => {
-    if (!isActive) return false;
-    setSettings({ ...settings, size: steppedSpotSize(settings.size, direction) });
-    return true;
-  };
-
   const isShown = isActive && box !== null && docSize !== null && frame !== null;
   const radius = isShown ? sizeToRadius(settings.size) * Math.max(frame.sourceWidth, frame.sourceHeight) * docScale({ box, doc: docSize }) : 0;
   const cursor = isShown ? (
@@ -167,5 +176,5 @@ export function useSpotTool({ stageRef, canvasRef, engine, photoKey, isActive, r
     />
   ) : null;
 
-  return { painting, isActive: isShown, settings, onSettingsChange, stepSize, painted, isPlacing, cursor };
+  return { painting, isActive: isShown, painted, isPlacing, cursor };
 }

@@ -1,254 +1,96 @@
-import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
-import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { ArrowLeft, Bandage, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2 } from 'lucide-react';
-import { DEFAULT_RECIPE, recipeHash, type CurveChannel, type Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Asset, HistoryStep, Json, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
-import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { Bandage, Copy, History, Images, Menu as MenuIcon, Paintbrush, SlidersHorizontal, Spline, Wand2 } from 'lucide-react';
 import {
   BASE_COMPONENT,
   DEFAULT_COPY_GROUPS,
+  DEFAULT_RECIPE,
   RECIPE_GROUPS,
   addArea,
   addComponent,
   componentPath,
   duplicateArea,
   liveAreas,
-  pickGroups,
-  removeArea,
   liveSpots,
+  pickGroups,
+  recipeHash,
   removeSpot,
-  spotValues,
   type AreaKind,
+  type CurveChannel,
   type LinearGeometry,
   type RadialGeometry,
-  type RecipeGroupId,
+  type RecipeValues,
 } from '@lopsy/photos-core/library/recipe';
-import type { CopiedEdits } from '../../library/recipe-copy';
+import type { Json, Preset } from '@lopsy/photos-core/library/types';
+import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { messageOf as errorText } from '@lopsy/photos-core/message-of';
 import { CopyEditsDialog } from '../../components/CopyEditsDialog/CopyEditsDialog';
+import { ShortcutHelp } from '../../components/ShortcutHelp/ShortcutHelp';
+import { Modal } from '../../components/Modal/Modal';
+import { useShortcuts } from '../../shortcuts/dispatcher';
 import { PresetsPanel } from '../PresetsPanel/PresetsPanel';
 import { LeftColumn, type LeftColumnSection } from '../LeftColumn/LeftColumn';
 import { HistoryPanel } from '../HistoryPanel/HistoryPanel';
 import { VersionsPanel } from '../VersionsPanel/VersionsPanel';
-import { historyMoveText, movesTo, ORIGINAL_STEP_ID, stepToRedo, stepToUndo } from '../history-nav';
-import { Filmstrip, type FilmstripItem, type FilmstripThumbnails } from '../Filmstrip/Filmstrip';
-import { ControlGroup } from '../ControlGroup/ControlGroup';
-import { CurvesGroup } from '../CurvesGroup/CurvesGroup';
-import { ColorCurvesGroup } from '../ColorCurvesGroup/ColorCurvesGroup';
-import { TabbedGroup } from '../TabbedGroup/TabbedGroup';
-import {
-  PANEL_SECTIONS,
-  PROFILE_AMOUNT_CONTROL,
-  applyChanges,
-  isSectionShown,
-  beforeRecipe,
-  bwMixChanges,
-  changeLabel,
-  changedValues,
-  flipRecipe,
-  rotateRecipe,
-  groupResetChanges,
-  lensProfileChanges,
-  withoutAreas,
-  withoutSpots,
-  withoutSections,
-  SECTIONS,
-  sliderChanges,
-  toneChanges,
-  type ControlDef,
-  type GroupDef,
-  type PanelSection,
-} from '../edit-controls';
-import { isToolShortcut, neighbourId, splitSidesText, stageKeyAction, type ToolShortcut } from '../edit-keys';
-import { useShortcuts } from '../../shortcuts/dispatcher';
-import { ShortcutHelp } from '../../components/ShortcutHelp/ShortcutHelp';
-import { Modal } from '../../components/Modal/Modal';
-import type { PhotoInfo } from '../../engine/develop-engine';
-import { isMonochromeProfile, type DevelopProfile } from '../../engine/profiles';
-import { lensDataState } from '../../engine/lens';
-import { Histogram } from '../Histogram/Histogram';
-import { currentStatus, onStatusChange, showsHdr } from '../../engine/engine-status';
-import { ClippingButtons } from '../ClippingButtons/ClippingButtons';
-import { ZoomField } from '../ZoomField/ZoomField';
-import { CropTool } from '../CropTool/CropTool';
-import { WhiteBalanceMenu } from '../WhiteBalanceMenu/WhiteBalanceMenu';
-import type { WhiteBalanceValues } from '../WhiteBalanceMenu/white-balance-mode';
-import { LensProfileSwitch } from '../LensProfileSwitch/LensProfileSwitch';
-import { FringePickButton } from '../FringePickButton/FringePickButton';
-import { RangePicker } from '../RangePicker/RangePicker';
-import { fringePick } from '../defringe-pick';
-import { showToast } from '../../app/toasts';
-import { WhiteBalancePicker } from '../WhiteBalancePicker/WhiteBalancePicker';
-import { isWhiteBalanceWaiting, kelvinDisplay } from '../../engine/white-balance';
-import { MaskPanel } from '../MaskPanel/MaskPanel';
+import { Filmstrip } from '../Filmstrip/Filmstrip';
 import { EditToolbar, type EditTool, type EditToolbarAction } from '../EditToolbar/EditToolbar';
-import { useOpenSections } from '../open-sections';
-import type { SectionHide } from '../EditSection/EditSection';
-import { CardDots } from '../CardDots/CardDots';
-import { EditMobileMenu, type EditMobileMenuItem } from '../EditMobileMenu/EditMobileMenu';
-import { Drawer } from '@lopsy/ui/Drawer';
-import { ProgressBar } from '@lopsy/ui/ProgressBar';
-import { isMobileNow, useIsMobile, useIsMobileLandscape } from '../../app/mobile';
-import { span } from '../../components/Preview/preview-zoom';
-import { AreaHandles } from '../AreaHandles/AreaHandles';
-import { SpotHandles } from '../SpotHandles/SpotHandles';
-import { SpotPanel } from '../SpotPanel/SpotPanel';
-import { addComponentLabel, addMaskLabel, areaLabel, selectedComponentOf } from '../area-edit';
-import { isShapeComponent } from '../area-shape';
-import { newId, newShortId } from '@lopsy/photos-core/library/ids';
-import { LevelTool } from '../LevelTool/LevelTool';
-import { PerspectiveGuides } from '../PerspectiveGuides/PerspectiveGuides';
-import { PERSPECTIVE_DISPLAYS, PERSPECTIVE_GROUP, perspectiveChangeLabel, perspectiveNotes, perspectiveSliderChanges, perspectiveValues } from '../perspective-controls';
-import { GUIDES_LABEL, isFrameOf, solveDrawnGuides, type DrawnGuide } from '../perspective-guides';
-import { AUTO_LABEL, solveAutoPerspective } from '../perspective-auto';
-import { PerspectiveAutoMenu } from '../PerspectiveAutoMenu/PerspectiveAutoMenu';
-import type { AutoMode } from '../../engine/perspective-auto';
-import type { AreaFrame } from '../../engine/areas';
-import type { DevelopEngine } from '../../engine/develop-engine';
-import { SplitView } from '../SplitView/SplitView';
-import { StraightenGrid } from '../StraightenGrid/StraightenGrid';
-import { isGridPath } from '../straighten-grid';
-import { FULL_RECT, levelAngle, recipeCrop, toFramed, type Rect } from '../../engine/crop';
-import { effectiveFraming, framingAngle, framingFlipV } from '../../engine/recipe-to-adjustments';
-import { ProfileMenu } from '../ProfileMenu/ProfileMenu';
-import { importCameraProfile, removeCameraProfile, type CameraProfileStore } from '../camera-profile-import';
+import type { EditMobileMenuItem } from '../EditMobileMenu/EditMobileMenu';
 import { RemoveProfileDialog } from '../RemoveProfileDialog/RemoveProfileDialog';
-import { loadLibraryCameraProfiles, loadedCameraProfiles, subscribeCameraProfiles } from '../../engine/camera-profiles';
-import { LoadStatus } from '../LoadStatus/LoadStatus';
-import { useEditRenderer, usePhotoEngine } from './use-photo-engine';
-import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
-import { usePreviews } from './use-previews';
-import { useSplitBefore } from './use-split-before';
-import { useMaskOverlay } from './use-mask-overlay';
-import { useMaskBrush } from './use-mask-brush';
-import { useSpotTool } from './use-spot-tool';
-import { useRangePicker } from './use-range-picker';
-import { targetedButtonHint, useTargetedAdjust, type TargetedSection } from './use-targeted-adjust';
-import { TargetedAdjustButton } from '../TargetedAdjustButton/TargetedAdjustButton';
-import type { HueField } from '../targeted-adjust';
-import { useStraightenGrid } from './use-straighten-grid';
-import { isRangeComponent } from '../range-edit';
-import { usePixelReadout } from './use-pixel-readout';
-import { PixelReadout } from './PixelReadout';
-import { usePhotoTask } from '../use-photo-task';
-import { useStable } from '../use-stable';
-import { useElementSize } from '../use-element-size';
-import { usePhotoState } from '../use-photo-state';
-import { useEngineSnapshot } from './use-engine-snapshot';
-import { EditNews, EditProblem, useAnnouncer, useLoadNews, useToolPrompt } from './announce';
-import { useEditDraft } from './use-edit-draft';
+import type { SectionHide } from '../EditSection/EditSection';
+import { historyMoveText, movesTo, ORIGINAL_STEP_ID, stepToRedo, stepToUndo } from '../history-nav';
+import { PANEL_SECTIONS, SECTIONS, beforeRecipe, isSectionShown, withoutAreas, withoutSections, withoutSpots, applyChanges } from '../edit-controls';
+import { isToolShortcut, neighbourId, type ToolShortcut } from '../edit-keys';
+import { useOpenSections } from '../open-sections';
+import { addComponentLabel, addMaskLabel, areaLabel, selectedComponentOf } from '../area-edit';
 import { NO_TOOL, cropOf, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool, type PhotoToolEvent } from '../photo-tool';
 import { useClippingWarning, useClippingWarningOnEngine } from '../clipping-warning';
-import { usePrintPreviewOnEngine, type PrintProfileShelf } from '../print-preview';
-import { PrintPreview } from '../PrintPreview/PrintPreview';
-import { describePrintProfileBytes } from '../../engine/print-profile';
+import { usePrintPreviewOnEngine } from '../print-preview';
 import { useGrainSeed } from '../grain-seed';
 import { useAltDragViews } from '../alt-drag-views';
 import { editPageTitle, useDocumentTitle, useFocusKept, useFocusOnOpen, useFocusReturn } from '../edit-page';
-import { useEditSizes } from './use-edit-sizes';
-import { useFullSize } from './use-full-size';
-import { CoalescedReads } from './coalesced-reads';
-import styles from './EditView.module.css';
-import { NO_INSETS } from '../../engine/viewport';
-import { fullSizeNoteText } from '../../engine/full-size';
+import { usePhotoTask } from '../use-photo-task';
+import { usePhotoState } from '../use-photo-state';
+import { removeCameraProfile } from '../camera-profile-import';
+import type { HueField } from '../targeted-adjust';
+import type { WhiteBalanceValues } from '../WhiteBalanceMenu/white-balance-mode';
+import { useIsMobile, useIsMobileLandscape } from '../../app/mobile';
 import { fullSizeFileError } from '../../app/file-error-events';
 import { track } from '../../app/track';
 import { developSource } from '../../library/develop-source';
-import { messageOf as errorText } from '@lopsy/photos-core/message-of';
+import type { PhotoInfo } from '../../engine/develop-engine';
+import { isMonochromeProfile, type DevelopProfile } from '../../engine/profiles';
+import { currentStatus, onStatusChange, showsHdr } from '../../engine/engine-status';
+import { isWhiteBalanceWaiting, kelvinDisplay } from '../../engine/white-balance';
+import { loadLibraryCameraProfiles, loadedCameraProfiles, subscribeCameraProfiles } from '../../engine/camera-profiles';
+import { FULL_RECT, recipeCrop, toFramed, type Rect } from '../../engine/crop';
+import { effectiveFraming } from '../../engine/recipe-to-adjustments';
+import { NO_INSETS } from '../../engine/viewport';
+import { fullSizeNoteText } from '../../engine/full-size';
+import { EditNews, useAnnouncer, useLoadNews, useToolPrompt } from './announce';
+import { EditBar } from './EditBar';
+import { EditPanel } from './EditPanel';
+import { EditStage } from './EditStage';
+import { MobileDrawers } from './MobileDrawers';
+import { StageBar } from './StageBar';
+import { EditSessionProvider, type EditPanelId, type EditSession, type MobileDrawerId } from './edit-context';
+import { withDefaults, type EditViewProps } from './edit-view-props';
+import { CoalescedReads } from './coalesced-reads';
+import { useEditDraft } from './use-edit-draft';
+import { useEngineSnapshot } from './use-engine-snapshot';
+import { useFullSize } from './use-full-size';
+import { useMaskBrushSettings } from './use-mask-brush';
+import { useMaskOverlay } from './use-mask-overlay';
+import { useEditRenderer, usePhotoEngine } from './use-photo-engine';
+import { usePreviews } from './use-previews';
+import { useRangePicker } from './use-range-picker';
+import { useSpotSettings } from './use-spot-tool';
+import { useStraightenGrid } from './use-straighten-grid';
+import type { TargetedSection } from './use-targeted-adjust';
+import { isRangeComponent } from '../range-edit';
+import { newId, newShortId } from '@lopsy/photos-core/library/ids';
+import styles from './EditView.module.css';
 
-/** The panel open beside the toolbar (a drawer on a phone). */
-type EditPanelId = 'edit' | 'mask' | 'spot';
-
-export interface EditViewProps {
-  readonly asset: Asset;
-  readonly version: Version;
-  readonly loadOriginal: (asset: Asset) => Promise<Blob>;
-  /** One history step: recipe values by dotted path ('tone.exposure'). */
-  readonly onEdit: (changes: RecipeValues, label: string) => void;
-  readonly onSetRecipe: (recipe: Recipe, label: string) => void;
-  readonly onUndo: () => void;
-  readonly onRedo: () => void;
-  /** The History panel's click: undoes or redoes to the step (null: the original) in one move. Without it, one undo or redo at a time. */
-  readonly onGoTo?: (stepId: string | null) => void;
-  /**
-   * Why edits cannot be saved now (another tab has the library, or a newer
-   * app made it); null while they can. Every control that changes the edit
-   * is disabled and the sentence shows over the photo.
-   */
-  readonly writeRefusal?: string | null;
-  readonly onClose: () => void;
-  /** 512 px and 2048 px JPEGs of the edit, after edits settle and on leaving. */
-  readonly onPreviewRendered?: (previews: { thumb: Blob; screen: Blob; recipeHash: string }) => void;
-  /** An Export button that renders a full-size JPEG. For the Edit harness: in the app, exporting is the header's Export. */
-  readonly onExport?: (blob: Blob, fileName: string) => void;
-  /**
-   * Edit in Lopsy. Called inside the button's click, so the app can open
-   * Lopsy's window there; `renderPng16` renders the current edit full-size
-   * as a 16-bit PNG. The button is hidden without it.
-   */
-  readonly onEditInLopsy?: (renderPng16: () => Promise<ArrayBuffer>) => void;
-  /** Why Edit in Lopsy cannot take this photo (the app's `lopsyRefusal`): the button is then shown as unavailable, with this as its tooltip. */
-  readonly editInLopsyUnavailable?: string | null;
-  /** A press of Edit in Lopsy while it is unavailable: the app reports the refusal. */
-  readonly onEditInLopsyRefused?: () => void;
-  /** The version's history, oldest first (`LibrarySession.history`). Shows the History list. */
-  readonly history?: readonly HistoryStep[];
-  /** The photo's versions. Shows the Versions list. */
-  readonly versions?: readonly Version[];
-  readonly onSelectVersion?: (versionId: VersionId) => void;
-  /** A new version holding the current edit (`createVersion(assetId, name, recipe)`); the app then shows it. */
-  readonly onCreateVersion?: (name: string, recipe: Recipe) => void;
-  readonly onRenameVersion?: (versionId: VersionId, name: string) => void;
-  readonly onDeleteVersion?: (versionId: VersionId) => void;
-  /** Built-in and the user's edit presets (deleted ones left out). Shows the Presets list. */
-  readonly presets?: readonly Preset[];
-  /** The printer profiles kept in the library, for Preview a print (print-preview.ts); without them the control is not shown. */
-  readonly printProfiles?: PrintProfileShelf;
-  /** Save preset…: the current edit's chosen groups (`LibrarySession.savePreset`). */
-  readonly onSavePreset?: (name: string, recipe: Recipe, groups: readonly RecipeGroupId[]) => void;
-  /** Where camera profiles the user adds are kept (the library's); absent, Add profile… is not offered. */
-  readonly cameraProfileStore?: CameraProfileStore;
-  /**
-   * What Add profile… and Remove profile… show while they wait for the
-   * library's storage: on Drive with sign-in needed, the Reconnect prompt.
-   */
-  readonly profileSignIn?: ReactNode;
-  readonly onDeletePreset?: (presetId: PresetId) => void;
-  /**
-   * Copy edits (⌘⇧C): the Edit view asks which groups (CopyEditsDialog)
-   * and hands over what to keep, as the library's `CopiedEdits`.
-   */
-  readonly onCopyEdits?: (copied: CopiedEdits) => void;
-  /** Paste edits (⌘⇧V) onto this version; the app applies them as one step. Disabled when `canPasteEdits` is false. */
-  readonly onPasteEdits?: () => void;
-  readonly canPasteEdits?: boolean;
-  /** The version's stored screen preview, shown at once while the engine loads the photo. */
-  readonly storedPreviewUrl?: string | null;
-  /** The current view's photos along the bottom; ← and → move along it. `onOpen` gets the item's id. */
-  readonly filmstrip?:
-    | {
-        readonly items: readonly FilmstripItem[];
-        readonly currentId: string;
-        readonly onOpen: (id: string) => void;
-        readonly thumbnails?: FilmstripThumbnails | undefined;
-      }
-    | undefined;
-  /**
-   * Layer mode (Grade in Photonamous): a Done button that hands over the
-   * saved recipe and a renderer of the full-size 16-bit PNG. Export and
-   * Edit in Lopsy are not offered then.
-   */
-  readonly onDone?: (renderPng16: () => Promise<ArrayBuffer>, recipe: Recipe) => void;
-  /** The leave button's words; 'Back' by default. */
-  readonly closeLabel?: string;
-  /**
-   * The app's own header is on screen above this view (the library's Edit
-   * view). This view's bar of tools is then a named region of the page,
-   * not a second banner beside the app's.
-   */
-  readonly isUnderAppHeader?: boolean;
-  /** The page's title while the view is open; "<file name> – Edit – Photonamous" by default. */
-  readonly documentTitle?: string;
-}
+export type { EditViewProps } from './edit-view-props';
 
 /** Recipe paths of the controls whose engine passes are costly. */
 const DETAIL_PREFIXES = ['sharpness.', 'noise.', 'localContrast.', 'defringe.'];
@@ -256,80 +98,41 @@ const DETAIL_PREFIXES = ['sharpness.', 'noise.', 'localContrast.', 'defringe.'];
 /** How long the edit must rest before the histogram is read again. */
 const HISTOGRAM_DELAY_MS = 200;
 const NO_SECTIONS: ReadonlySet<string> = new Set();
-const WHEEL_ZOOM_SPEED = 0.0015;
 
 function baseName(fileName: string): string {
   const dot = fileName.lastIndexOf('.');
   return dot > 0 ? fileName.slice(0, dot) : fileName;
 }
 
-/** How many frames Apply waits for the picture to catch up with the recipe before it says so. */
-const SETTLE_FRAMES = 30;
-
 /**
- * The engine's frame once it is the recipe's (perspective-guides.ts
- * `isFrameOf`): a resample of the layer waits for the next render, so
- * straight after a change the frame may be the last one's for a frame or
- * two. Null when it has not caught up after SETTLE_FRAMES.
+ * The Edit view: one photo's version, its engine and its edit. It holds
+ * the session (the engine, the saved edit and the change under way, the
+ * tool over the photo, what is hidden, the panels' state) and hands it to
+ * its parts through a per-mount context (edit-context.ts): EditBar along
+ * the top, EditStage (the photo and what is drawn over it), StageBar,
+ * EditPanel (beside the toolbar, or MobileDrawers on a phone).
  */
-async function settledFrame(engine: DevelopEngine, recipe: Recipe): Promise<AreaFrame | null> {
-  for (let i = 0; i <= SETTLE_FRAMES; i++) {
-    const frame = engine.areaFrame();
-    if (frame && engine.isLayerCurrent() && isFrameOf(frame, recipe)) return frame;
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  }
-  return null;
-}
+export function EditView(viewProps: EditViewProps) {
+  const props = withDefaults(viewProps);
+  const { asset, version, loadOriginal, onEdit, onUndo, onRedo, onGoTo, writeRefusal, onClose, onPreviewRendered, onExport, onEditInLopsy, editInLopsyUnavailable } = props;
+  const { onEditInLopsyRefused, history, versions, onSelectVersion, onCreateVersion, onRenameVersion, onDeleteVersion, filmstrip, onCopyEdits, onPasteEdits } = props;
+  const { presets, printProfiles, onSavePreset, onDeletePreset, cameraProfileStore, profileSignIn, onDone, documentTitle } = props;
 
-
-export function EditView({
-  asset,
-  version,
-  loadOriginal,
-  onEdit,
-  onSetRecipe,
-  onUndo,
-  onRedo,
-  onGoTo,
-  writeRefusal = null,
-  onClose,
-  onPreviewRendered,
-  onExport,
-  onEditInLopsy,
-  editInLopsyUnavailable = null,
-  onEditInLopsyRefused,
-  history,
-  versions,
-  onSelectVersion,
-  onCreateVersion,
-  onRenameVersion,
-  onDeleteVersion,
-  filmstrip,
-  storedPreviewUrl = null,
-  onCopyEdits,
-  onPasteEdits,
-  canPasteEdits = true,
-  presets,
-  printProfiles,
-  onSavePreset,
-  onDeletePreset,
-  cameraProfileStore,
-  profileSignIn = null,
-  onDone,
-  closeLabel = 'Back',
-  isUnderAppHeader = false,
-  documentTitle,
-}: EditViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const guidesButtonRef = useRef<HTMLButtonElement>(null);
+  const cropButtonRef = useRef<HTMLButtonElement>(null);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const sectionCardsRef = useRef<HTMLDivElement>(null);
   useDocumentTitle(documentTitle ?? editPageTitle(asset.fileName));
   useFocusOnOpen(headingRef);
   const stageHintId = useId();
   // What the view says (announce.tsx): polite news for screen readers, and problems, which also show.
   const announcer = useAnnouncer(asset.id);
   const { announce, reportProblem } = announcer;
-  const { engine, status, view, canvasKey } = usePhotoEngine(canvasRef, asset, loadOriginal);
+  const { engine, status, canvasKey } = usePhotoEngine(canvasRef, asset, loadOriginal);
   // Previews, exports and the split view's before are rendered here, never on the screen's engine (D2).
   const renderer = useEditRenderer(loadOriginal);
   // A part of the edit the engine would not take is said on screen, not only in the console (review 1.6).
@@ -348,45 +151,46 @@ export function EditView({
   useClippingWarningOnEngine(engine);
   usePrintPreviewOnEngine(engine, printProfiles);
   useGrainSeed(engine, asset.id);
-  useEditSizes(engine, view, status.kind === 'ready');
   useFullSize(engine, status.kind === 'ready', photoKey);
   // The edit as saved, and the change under way over it (use-edit-draft.ts): an edit the library refused never shows as made.
-  const savedRecipe = version.recipe;
-  const edit = useEditDraft(savedRecipe, onEdit);
-  const { draft, setDraft, cancel: cancelDraft, shown: shownRecipe } = edit;
+  const saved = version.recipe;
+  const edit = useEditDraft(saved, onEdit);
+  const { draft, setDraft, shown } = edit;
   const [isBeforeToggled, setIsBeforeToggled] = useState(false);
   const [isBeforeHeld, setIsBeforeHeld] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [isCopyDialogOpen, setIsCopyDialogOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const isMobile = useIsMobile();
+  // A phone on its side has the drawer beside the photo, not under it (EditView.module.css).
+  const isMobileLandscape = useIsMobileLandscape();
+
+  // ---- the tool over the photo ---------------------------------------------
+
   // The tool drawn over the photo, one at a time (photo-tool.ts): Crop, Level, the perspective guides, the white
   // balance and fringe pickers, or Color by hue's or Curves' on-photo tool (use-targeted-adjust.tsx).
   const [photoTool, dispatchTool] = useReducer(photoToolAfter, NO_TOOL);
+  const toggleTool = useCallback((tool: Extract<PhotoToolEvent, { type: 'toggle' }>['tool']) => dispatchTool({ type: 'toggle', tool }), []);
+  const closeTool = useCallback((kind: PhotoTool['kind']) => dispatchTool({ type: 'close', kind }), []);
   const isLevelling = photoTool.kind === 'level';
   const isGuiding = photoTool.kind === 'guides';
-  const isPickingWb = photoTool.kind === 'pickWhiteBalance';
-  const isPickingFringe = photoTool.kind === 'pickFringe';
   const targeted = targetedOf(photoTool);
   const cropDraft = cropOf(photoTool);
+  const isCropping = cropDraft !== null;
   // Color by hue's open tab, which its on-photo tool follows; and Curves' channel, which shows Luminance while its tool is on.
   const [hueField, setHueField] = useState<HueField>('hue');
   const [curveChannel, setCurveChannel] = useState<CurveChannel>('luminance');
-  // Guides' button in the Perspective heading: the tool gives focus back to it when it closes itself.
-  const guidesButtonRef = useRef<HTMLButtonElement>(null);
   // Perspective's Auto: looking for lines, and what it last said, shown in the section while the photo's framing is what Auto left.
   const [isFindingLines, setIsFindingLines] = useState(false);
   const [autoNote, setAutoNote] = usePhotoState<{ readonly framing: string; readonly text: string } | null>(photoKey, null);
-  const isCropping = cropDraft !== null;
-  // While Crop is open, a fitted photo leaves room under it for Crop's options.
+  // While Crop is open, a fitted photo leaves room under it for Crop's options; while Guides is, over it for theirs.
   const [cropRoom, setCropRoom] = useState(0);
-  // While Guides is open, a fitted photo leaves room over it for the guides' bar.
   const [guidesRoom, setGuidesRoom] = useState(0);
   useEffect(() => {
     if (isCropping && cropRoom > 0) engine?.setFitInsets({ ...NO_INSETS, bottom: cropRoom });
     else if (isGuiding && guidesRoom > 0) engine?.setFitInsets({ ...NO_INSETS, top: guidesRoom });
     else engine?.setFitInsets(NO_INSETS);
   }, [engine, isCropping, cropRoom, isGuiding, guidesRoom]);
-  const cropButtonRef = useRef<HTMLButtonElement>(null);
   useFocusReturn(isCropping, cropButtonRef);
   const isReady = status.kind === 'ready';
   // What changes the edit waits for the photo and for a library that takes changes (canEdit); what only shows or reads it (the canvas, zoom, Before, the readout, Copy edits) waits for the photo alone (isReady).
@@ -395,6 +199,16 @@ export function EditView({
   useFocusKept(isBefore);
   // The grid over the photo while Straighten's angle or Perspective changes by a slider (straighten-grid.ts); Level and Guides keep their own lines.
   const { isShown: isGridShown, linger: lingerGrid, end: endGrid } = useStraightenGrid(draft, canEdit && !isCropping && !isLevelling && !isGuiding && !isBefore, photoKey);
+  // The tools drawn over the photo are this photo's: another photo (or a new engine) closes them, the crop unapplied.
+  useEffect(() => {
+    engine?.setCropEditing(false);
+    dispatchTool({ type: 'photo' });
+  }, [engine, photoKey]);
+  // Before shows the photo without its edits: nothing that edits it stays drawn over it.
+  const showBefore = () => dispatchTool({ type: 'yield' });
+
+  // ---- what the eyes hide ---------------------------------------------------
+
   // The sections whose eye is off: the photo is shown without them, and the
   // edit keeps them. For this photo and version only: another one starts with every eye on, from its first render.
   const versionKey = `${photoKey}|${version.id}`;
@@ -403,13 +217,6 @@ export function EditView({
   const [hiddenMasks, setHiddenMasks] = usePhotoState<ReadonlySet<string>>(versionKey, NO_SECTIONS);
   // Spot fixes' eye: the photo shown without its spot fixes.
   const [isSpotsHidden, setIsSpotsHidden] = usePhotoState(versionKey, false);
-  // The tools drawn over the photo are this photo's: another photo (or a new engine) closes them, the crop unapplied.
-  useEffect(() => {
-    engine?.setCropEditing(false);
-    dispatchTool({ type: 'photo' });
-  }, [engine, photoKey]);
-  // Before shows the photo without its edits: nothing that edits it stays drawn over it.
-  const showBefore = () => dispatchTool({ type: 'yield' });
   const hideOf = (id: string): SectionHide => ({
     isHidden: hidden.has(id),
     isDisabled: !isReady || isBefore,
@@ -424,17 +231,14 @@ export function EditView({
     },
   });
   // A hidden mask that is gone (deleted, or its adding undone) hides nothing.
-  const hiddenMaskTitles = liveAreas(savedRecipe).flatMap((area, i) => (hiddenMasks.has(area.id) ? [areaLabel(area, i)] : []));
+  const hiddenMaskTitles = liveAreas(saved).flatMap((area, i) => (hiddenMasks.has(area.id) ? [areaLabel(area, i)] : []));
   const hiddenSectionTitles = SECTIONS.filter((section) => hidden.has(section.id)).map((section) => section.title);
-  const hiddenTitles = [...hiddenSectionTitles, ...hiddenMaskTitles, ...(isSpotsHidden && liveSpots(savedRecipe).length > 0 ? ['Spot fixes'] : [])];
+  const hiddenTitles = [...hiddenSectionTitles, ...hiddenMaskTitles, ...(isSpotsHidden && liveSpots(saved).length > 0 ? ['Spot fixes'] : [])];
   const hiddenNoun = hiddenMaskTitles.length === 0 ? 'sections' : hiddenSectionTitles.length === 0 ? 'masks' : 'edits';
   const withoutLabel = hiddenTitles.length > 2 ? `Without ${hiddenTitles.length} ${hiddenNoun}` : `Without ${hiddenTitles.join(' and ')}`;
   const isAnythingHidden = hiddenTitles.length > 0;
-  const [hoverPreset, setHoverPreset] = useState<Preset | null>(null);
-  const displayedRecipe = useMemo(
-    () => (hoverPreset ? applyChanges(shownRecipe, hoverPreset.values) : shownRecipe),
-    [shownRecipe, hoverPreset],
-  );
+  const [hoverPreset, setHoverPreset] = useState<{ readonly values: RecipeValues } | null>(null);
+  const displayedRecipe = useMemo(() => (hoverPreset ? applyChanges(shown, hoverPreset.values) : shown), [shown, hoverPreset]);
 
   // Dragging a slider outside Local contrast, Sharpness & noise and
   // Defringe leaves sharpening, noise reduction and Edge Fringing out
@@ -446,42 +250,39 @@ export function EditView({
   }, [engine, isDraggingCheapControl]);
 
   /** What the canvas shows: the edit (with a hovered preset) less the sections and masks hidden by their eyes, or Before. */
-  const engineRecipe = useMemo(
-    () => {
-      if (isBefore) return beforeRecipe(displayedRecipe);
-      const shown = withoutAreas(withoutSections(displayedRecipe, hidden, facts), hiddenMasks);
-      return isSpotsHidden ? withoutSpots(shown) : shown;
-    },
-    [isBefore, displayedRecipe, hidden, hiddenMasks, isSpotsHidden, facts],
-  );
+  const engineRecipe = useMemo(() => {
+    if (isBefore) return beforeRecipe(displayedRecipe);
+    const visible = withoutAreas(withoutSections(displayedRecipe, hidden, facts), hiddenMasks);
+    return isSpotsHidden ? withoutSpots(visible) : visible;
+  }, [isBefore, displayedRecipe, hidden, hiddenMasks, isSpotsHidden, facts]);
   useEffect(() => {
     engine?.setRecipe(engineRecipe);
   }, [engine, engineRecipe]);
 
-  // ---- previews ------------------------------------------------------
+  // ---- previews, leaving and the filmstrip ------------------------------------
 
-  const { refreshPreviews } = usePreviews(engine ? renderer : null, asset, version, savedRecipe, isReady && !draft && !isBefore && !isAnythingHidden, onPreviewRendered);
+  const { refreshPreviews } = usePreviews(engine ? renderer : null, asset, version, saved, isReady && !draft && !isBefore && !isAnythingHidden, onPreviewRendered);
 
   const handleClose = useCallback(async () => {
     if (isBusy) return;
     setIsBusy(true);
     try {
-      if (isReady) await refreshPreviews(savedRecipe);
+      if (isReady) await refreshPreviews(saved);
     } finally {
       setIsBusy(false);
       onClose();
     }
-  }, [isBusy, isReady, refreshPreviews, savedRecipe, onClose]);
+  }, [isBusy, isReady, refreshPreviews, saved, onClose]);
 
   /** Another photo from the filmstrip, once this one's previews show its edit. */
   const openFromStrip = useCallback(
     (id: string) => {
       if (!filmstrip) return;
       const open = () => filmstrip.onOpen(id);
-      if (isReady) void refreshPreviews(savedRecipe).finally(open);
+      if (isReady) void refreshPreviews(saved).finally(open);
       else open();
     },
-    [filmstrip, isReady, refreshPreviews, savedRecipe],
+    [filmstrip, isReady, refreshPreviews, saved],
   );
 
   // ---- editing -------------------------------------------------------
@@ -496,28 +297,7 @@ export function EditView({
     [draftCommit, endGrid],
   );
 
-  const handleSliderChange = useCallback(
-    (control: ControlDef, value: number) => {
-      setDraft(sliderChanges(control.path, value, facts));
-    },
-    [setDraft, facts],
-  );
-
-  // The history names the value the slider shows (the photo's default resolved), even when it is written unset.
-  const handleSliderCommit = useCallback(
-    (control: ControlDef, value: number) => {
-      commit(sliderChanges(control.path, value, facts), changeLabel(control.historyLabel ?? control.label, control.path, value));
-      if (isGridPath(control.path)) lingerGrid();
-    },
-    [commit, facts, lingerGrid],
-  );
-
-  const handleGroupReset = useCallback(
-    (group: GroupDef) => commit(groupResetChanges(savedRecipe, group, facts), `Reset ${group.title}`),
-    [commit, savedRecipe, facts],
-  );
-
-  // ---- photo info, histogram, Auto and Profile -----------------------
+  // ---- photo info, histogram and profiles -----------------------------------
 
   // Read once this photo is ready, and forgotten while another loads, so a
   // RAW's Kelvin scale is never stood in for by the last photo's answer.
@@ -525,7 +305,7 @@ export function EditView({
   // Camera profiles the user added, as this page has read them: the menu lists the photo's camera's.
   const addedProfiles = useSyncExternalStore(subscribeCameraProfiles, loadedCameraProfiles);
   // A profile the user added reads Temperature in its own Kelvin: the profile chosen is read again.
-  const chosenProfile = savedRecipe.profile.id;
+  const chosenProfile = saved.profile.id;
   useEffect(() => {
     setPhotoInfoFor(engine && isReady ? { assetId: asset.id, info: engine.photoInfo(chosenProfile) } : null);
   }, [engine, isReady, status.kind, asset.id, addedProfiles, chosenProfile]);
@@ -536,7 +316,6 @@ export function EditView({
       (error: unknown) => console.warn('Photonamous: the camera profiles could not be listed', error),
     );
   }, [engine, cameraProfileStore]);
-  const [isAddingProfile, setIsAddingProfile] = useState(false);
   // Remove profile…'s confirmation, for this profile.
   const [removingProfile, setRemovingProfile] = useState<DevelopProfile | null>(null);
   const photoInfo = photoInfoFor?.assetId === asset.id ? photoInfoFor.info : null;
@@ -587,22 +366,10 @@ export function EditView({
       isCancelled = true;
       clearTimeout(timer);
     };
-  }, [engine, isReady, status.kind, shownRecipe, isBefore, hidden, hiddenMasks, draft, isHdrHistogram, photoKey, setHistogram]);
-
-  const handleAutoTone = useCallback(async () => {
-    if (!engine) return;
-    const isCurrent = beginTask();
-    try {
-      const tone = await engine.autoTone(savedRecipe);
-      if (isCurrent()) commit(toneChanges(savedRecipe, tone), 'Auto tone');
-    } catch (err) {
-      console.error('Photonamous: Auto tone failed', err);
-      if (isCurrent()) reportProblem('Auto could not set the tone.');
-    }
-  }, [engine, savedRecipe, beginTask, commit, reportProblem]);
+  }, [engine, isReady, status.kind, shown, isBefore, hidden, hiddenMasks, draft, isHdrHistogram, photoKey, setHistogram]);
 
   // A photo without colour has the black & white mix where Color by hue would be.
-  const isMonochrome = isMonochromeProfile(shownRecipe.profile.id, photoInfo?.profiles ?? []);
+  const isMonochrome = isMonochromeProfile(shown.profile.id, photoInfo?.profiles ?? []);
   // The section that goes away takes its eye with it, so nothing is hidden that has no eye on screen.
   useEffect(() => {
     const gone = PANEL_SECTIONS.filter((section) => !isSectionShown(section, { isRaw: true, isMonochrome })).map((section) => section.id);
@@ -615,132 +382,24 @@ export function EditView({
       return next;
     });
   }, [isMonochrome, setHidden]);
-  const handleAutoMonochromeMix = useCallback(async () => {
-    if (!engine) return;
-    const isCurrent = beginTask();
-    try {
-      const mix = await engine.autoMonochromeMix(savedRecipe);
-      if (!isCurrent()) return;
-      if (mix) commit(bwMixChanges(savedRecipe, mix), 'Auto black & white mix');
-      else reportProblem('Auto needs a GPU that renders in floating point; set the mix with the sliders.');
-    } catch (err) {
-      console.error('Photonamous: Auto black & white mix failed', err);
-      if (isCurrent()) reportProblem('Auto could not set the black & white mix.');
-    }
-  }, [engine, savedRecipe, beginTask, commit, reportProblem]);
 
-  const autoWhiteBalance =
-    photoInfo?.autoWhiteBalance ?? (isSceneAutoWb && sceneAutoWbFor?.assetId === asset.id ? sceneAutoWbFor.values : null);
+  const autoWhiteBalance = photoInfo?.autoWhiteBalance ?? (isSceneAutoWb && sceneAutoWbFor?.assetId === asset.id ? sceneAutoWbFor.values : null);
   const whiteBalancePresets = useMemo(() => photoInfo?.whiteBalancePresets ?? [], [photoInfo]);
   const kelvinReadout = photoInfo?.kelvin ?? null;
   // Kelvin may depend on Tint too (measured Kelvin): the readout is the shown recipe's.
-  const shownTint = shownRecipe.whiteBalance.tint;
+  const shownTint = shown.whiteBalance.tint;
   const temperatureDisplay = useMemo(() => (kelvinReadout ? kelvinDisplay(kelvinReadout, shownTint) : null), [kelvinReadout, shownTint]);
-  const temperatureDisplays = useMemo(
-    () => (temperatureDisplay ? { 'whiteBalance.temperature': temperatureDisplay } : null),
-    [temperatureDisplay],
-  );
-  const isWhiteBalancePending = isWhiteBalanceWaiting(asset.format, photoInfo !== null);
-  // On RAW, Temperature's history step reads in Kelvin, as its readout does.
-  const handleWhiteBalanceCommit = useCallback(
-    (control: ControlDef, value: number) => {
-      if (control.path === 'whiteBalance.temperature' && temperatureDisplay) {
-        commit(sliderChanges(control.path, value, facts), `Temperature ${temperatureDisplay.format(value)}`);
-      } else {
-        handleSliderCommit(control, value);
-      }
-    },
-    [commit, handleSliderCommit, temperatureDisplay, facts],
-  );
-  const handleWhiteBalancePick = useCallback(
-    async (x: number, y: number) => {
-      dispatchTool({ type: 'close', kind: 'pickWhiteBalance' });
-      const isCurrent = beginTask();
-      const picked = await engine?.sampleWhiteBalance(x, y, 8);
-      if (!picked || !isCurrent()) return;
-      commit(
-        {
-          'whiteBalance.mode': 'custom',
-          'whiteBalance.temperature': Math.round(picked.temperature),
-          'whiteBalance.tint': Math.round(picked.tint),
-        },
-        'White balance: picked',
-      );
-      announce('White balance set from the picked spot.');
-    },
-    [engine, beginTask, commit, announce],
-  );
-
-  const handleFringePick = useCallback(
-    async (x: number, y: number) => {
-      dispatchTool({ type: 'close', kind: 'pickFringe' });
-      const isCurrent = beginTask();
-      // A fringe is a few pixels wide: read a small patch, so the colour beside it weighs little.
-      const sample = await engine?.sampleMaskReference(x, y, 1);
-      if (!sample || !isCurrent()) return;
-      const pick = fringePick(savedRecipe, sample);
-      if (pick.kind === 'refused') {
-        showToast(pick.message);
-        return;
-      }
-      commit(pick.changes, pick.label);
-      announce(pick.message);
-    },
-    [engine, beginTask, savedRecipe, commit, announce],
-  );
-
-  const handleProfile = useCallback(
-    (profile: DevelopProfile) => {
-      if (profile.id !== savedRecipe.profile.id) commit({ 'profile.id': profile.id }, `Profile: ${profile.name}`);
-    },
-    [commit, savedRecipe.profile.id],
-  );
-
-  // Add profile…: the engine reads the file, it must be for this photo's camera and allowed on its file, the library keeps it, and it is chosen.
-  const handleAddProfile = useCallback(
-    async (file: File) => {
-      const cameraModel = photoInfo?.cameraModel;
-      if (!engine || !cameraProfileStore || !cameraModel) return;
-      setIsAddingProfile(true);
-      const isCurrent = beginTask();
-      try {
-        const result = await importCameraProfile(
-          file,
-          {
-            cameraModel,
-            describe: (bytes) => engine.describeCameraProfile(bytes),
-            fits: (a, b) => engine.cameraProfileFits(a, b),
-            allowed: (embedPolicy) => engine.cameraProfileAllowed(embedPolicy),
-          },
-          cameraProfileStore,
-        );
-        if (!result.ok) {
-          reportProblem(result.message);
-          return;
-        }
-        // The library keeps it either way; it is chosen only for the photo it was added from.
-        if (!isCurrent()) return;
-        commit({ 'profile.id': result.profile.id }, `Profile: ${result.profile.description.name}`);
-        announce(`Added the profile ${result.profile.description.name}`);
-      } finally {
-        setIsAddingProfile(false);
-      }
-    },
-    [engine, cameraProfileStore, photoInfo?.cameraModel, beginTask, commit, reportProblem, announce],
-  );
+  const temperatureDisplays = useMemo(() => (temperatureDisplay ? { 'whiteBalance.temperature': temperatureDisplay } : null), [temperatureDisplay]);
 
   // Remove profile…: out of the library (and this page); this version goes back to the camera's own look.
-  const handleRemoveProfile = useCallback(
-    async (profile: DevelopProfile) => {
-      if (!cameraProfileStore) return;
-      const isCurrent = beginTask();
-      await removeCameraProfile(profile.id, cameraProfileStore);
-      if (!isCurrent()) return;
-      if (savedRecipe.profile.id === profile.id) commit({ 'profile.id': DEFAULT_RECIPE.profile.id }, `Profile: ${photoInfo?.profiles[0]?.name ?? 'Standard'}`);
-      announce(`Removed the profile ${profile.name}`);
-    },
-    [cameraProfileStore, beginTask, savedRecipe.profile.id, commit, photoInfo, announce],
-  );
+  const handleRemoveProfile = async (profile: DevelopProfile) => {
+    if (!cameraProfileStore) return;
+    const isCurrent = beginTask();
+    await removeCameraProfile(profile.id, cameraProfileStore);
+    if (!isCurrent()) return;
+    if (saved.profile.id === profile.id) commit({ 'profile.id': DEFAULT_RECIPE.profile.id }, `Profile: ${photoInfo?.profiles[0]?.name ?? 'Standard'}`);
+    announce(`Removed the profile ${profile.name}`);
+  };
 
   // ---- undo and redo -------------------------------------------------
 
@@ -759,114 +418,13 @@ export function EditView({
     if (history) announce(historyMoveText('redo', step?.label ?? null));
   };
 
-  // ---- keyboard ------------------------------------------------------
-
-  const handleCopyPaste = (which: 'copyEdits' | 'pasteEdits') => {
-    if (!canEdit || isCropping) return;
-    if (which === 'copyEdits') {
-      if (onCopyEdits) setIsCopyDialogOpen(true);
-    } else onPasteEdits?.();
-  };
-  // Set once the tools below are defined; the key handler reads it.
-  const toolShortcuts = useRef<(shortcut: ToolShortcut) => void>(() => undefined);
-  const deleteSelectedSpot = useRef<(e: KeyboardEvent) => boolean>(() => false);
-
-  // The Edit view's shortcuts: the registry's `edit` context, through the one dispatcher. Returning false leaves the key.
-  useShortcuts('edit', (command, e) => {
-    if (command === 'move-left' || command === 'move-right') {
-      if (!filmstrip || isCropping) return false;
-      const next = neighbourId(filmstrip.items.map((i) => i.id), filmstrip.currentId, command === 'move-right' ? 1 : -1);
-      if (!next) return false;
-      openFromStrip(next);
-      return true;
-    }
-    if (isToolShortcut(command)) {
-      toolShortcuts.current(command);
-      return true;
-    }
-    switch (command) {
-      case 'back':
-        // Only an Escape that no tool, drawer or dialog over the view took (they are layers).
-        void handleClose();
-        return true;
-      case 'help':
-        // A phone has no shortcut list.
-        if (isMobileNow()) return false;
-        setIsHelpOpen(true);
-        return true;
-      case 'copy-edits':
-      case 'paste-edits':
-        handleCopyPaste(command === 'copy-edits' ? 'copyEdits' : 'pasteEdits');
-        return true;
-      case 'undo':
-        handleUndo();
-        return true;
-      case 'redo':
-        handleRedo();
-        return true;
-      case 'fit':
-        engine?.fit();
-        return true;
-      case 'actual-size':
-        engine?.setZoom(1 / (engine.workingScale() || 1));
-        return true;
-      case 'clipping':
-        useClippingWarning.getState().toggleBoth();
-        return true;
-      case 'before':
-        setIsBeforeHeld(true);
-        dispatchTool({ type: 'yield' });
-        return true;
-      case 'delete-spot':
-        return deleteSelectedSpot.current(e);
-      default:
-        return false;
-    }
-  });
-
-  useEffect(() => {
-    const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.key === '\\') setIsBeforeHeld(false);
-    };
-    const handleBlur = () => setIsBeforeHeld(false);
-    window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleBlur);
-    return () => {
-      window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', handleBlur);
-    };
-  }, []);
-
-  // ---- zoom and pan --------------------------------------------------
-
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage || !engine) return;
-    const handleWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const rect = stage.getBoundingClientRect();
-      const anchor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-      if (e.ctrlKey || e.metaKey || !e.shiftKey) {
-        engine.setZoom(engine.getView().zoom * Math.exp(-e.deltaY * WHEEL_ZOOM_SPEED * (e.ctrlKey ? 8 : 1)), anchor);
-      } else {
-        engine.panBy(-e.deltaX, -e.deltaY);
-      }
-    };
-    stage.addEventListener('wheel', handleWheel, { passive: false });
-    return () => stage.removeEventListener('wheel', handleWheel);
-  }, [engine]);
-
   // ---- crop ----------------------------------------------------------
-
-  /** A tool button: its tool opens, closing whichever was open, or closes if it was the one open. */
-  const toggleTool = (tool: Extract<PhotoToolEvent, { type: 'toggle' }>['tool']) => dispatchTool({ type: 'toggle', tool });
-  const closeTool = (kind: PhotoTool['kind']) => dispatchTool({ type: 'close', kind });
 
   const startCrop = () => {
     if (!engine) return;
     engine.setCropEditing(true);
-    const crop = savedRecipe.framing.crop;
-    dispatchTool({ type: 'open', tool: { kind: 'crop', rect: crop ? toFramed(crop, effectiveFraming(savedRecipe.framing)) : FULL_RECT } });
+    const crop = saved.framing.crop;
+    dispatchTool({ type: 'open', tool: { kind: 'crop', rect: crop ? toFramed(crop, effectiveFraming(saved.framing)) : FULL_RECT } });
   };
 
   const finishCrop = (isCommit: boolean) => {
@@ -877,8 +435,8 @@ export function EditView({
       announce('Crop cancelled');
       return;
     }
-    const next = recipeCrop(draftRect, effectiveFraming(savedRecipe.framing));
-    if (JSON.stringify(next) === JSON.stringify(savedRecipe.framing.crop)) {
+    const next = recipeCrop(draftRect, effectiveFraming(saved.framing));
+    if (JSON.stringify(next) === JSON.stringify(saved.framing.crop)) {
       announce('Crop unchanged');
       return;
     }
@@ -886,162 +444,31 @@ export function EditView({
     announce('Cropped');
   };
 
-  // Where the framed image is on the stage comes from the image loaded; the crop's pixels are the photo's own,
-  // so they stay the same when the full size replaces the working image while Crop is open.
-  const fullSize = isCropping ? snap.fullImageSize : null;
-  const ownSize = isCropping ? snap.ownFramedSize : null;
-  const stageSize = useElementSize(stageRef);
-  const boxOf = (size: { width: number; height: number } | null) =>
-    size && stageSize && view
-      ? {
-          left: stageSize.width / 2 + view.panX - (size.width * view.zoom) / 2,
-          top: stageSize.height / 2 + view.panY - (size.height * view.zoom) / 2,
-          width: size.width * view.zoom,
-          height: size.height * view.zoom,
-        }
-      : null;
-  const cropImageBox = boxOf(fullSize);
-  const cropBox = ownSize && cropImageBox ? { size: ownSize, box: cropImageBox } : null;
   /** A change to the crop being drawn: a small one starts the full size loading, before it is applied (prepareCrop). */
   const changeCrop = (rect: Rect) => {
     dispatchTool({ type: 'cropMove', rect });
     engine?.prepareCrop(rect);
   };
 
-  // ---- straighten -----------------------------------------------------
-
-  const hasFlipV = 'flipV' in DEFAULT_RECIPE.framing;
-  const handleLevelLine = (a: { x: number; y: number }, b: { x: number; y: number }) => {
-    closeTool('level');
-    const delta = levelAngle(a, b);
-    if (delta === 0) return;
-    const angle = Math.round(Math.max(-45, Math.min(45, framingAngle(savedRecipe.framing) + delta)) * 100) / 100;
-    const label = changeLabel('Straighten', 'framing.angle', angle);
-    commit({ 'framing.angle': angle }, label);
-    announce(label);
-  };
-
-  // ---- perspective ----------------------------------------------------
-
-  /** A Perspective slider moved: its seen value written to the one stored path it is (perspective-controls.ts). */
-  const handlePerspectiveChange = (control: ControlDef, value: number) => {
-    setDraft(perspectiveSliderChanges(effectiveFraming(savedRecipe.framing), control.path, value));
-  };
-
-  const handlePerspectiveCommit = (control: ControlDef, value: number) => {
-    const changes = perspectiveSliderChanges(effectiveFraming(savedRecipe.framing), control.path, value);
-    commit(changes, perspectiveChangeLabel(control, value));
-    if (Object.keys(changes).some(isGridPath)) lingerGrid();
-  };
-
-  const toggleGuides = () => {
-    endGrid();
-    toggleTool({ kind: 'guides' });
-  };
-
-  /** Apply in the guides tool: why nothing was applied, or null once it was (and the tool has closed). */
-  const handleGuidesApply = async (guides: readonly DrawnGuide[]): Promise<string | null> => {
-    if (!engine) return 'The photo is not ready.';
-    const recipe = savedRecipe;
-    const isCurrent = beginTask();
-    const frame = await settledFrame(engine, recipe);
-    // Another photo is on show (which closed the guides): the lines were drawn on the last one.
-    if (!isCurrent()) return null;
-    if (!frame) {
-      const text = 'The picture is still catching up with the last change: try Apply again in a moment.';
-      announce(text);
-      return text;
-    }
-    const outcome = solveDrawnGuides(guides, frame, recipe);
-    if (outcome.kind === 'refused') {
-      announce(outcome.message);
-      return outcome.message;
-    }
-    closeTool('guides');
-    if (Object.keys(outcome.changes).length === 0) {
-      announce('The lines are already upright and level as the picture is: nothing changed.');
-      return null;
-    }
-    commit(outcome.changes, GUIDES_LABEL);
-    announce(outcome.message);
-    return null;
-  };
-
-  /**
-   * Auto in the Perspective heading: the photo's lines found by the engine
-   * on the picture as it is, and the correction for `mode` set on the
-   * sliders as one step (perspective-auto.ts), or why nothing changed.
-   * Said in the section and to screen readers.
-   */
-  const handlePerspectiveAuto = async (mode: AutoMode) => {
-    if (!engine || isFindingLines) return;
-    endGrid();
-    dispatchTool({ type: 'yield' });
-    setIsFindingLines(true);
-    const recipe = savedRecipe;
-    const isCurrent = beginTask();
-    const say = (text: string, after: Recipe = recipe) => {
-      if (!isCurrent()) return;
-      setAutoNote({ framing: JSON.stringify(after.framing), text });
-      announce(text);
-    };
-    try {
-      const frame = await settledFrame(engine, recipe);
-      if (!isCurrent()) return;
-      if (!frame) {
-        say('The picture is still catching up with the last change: try Auto again in a moment.');
-        return;
-      }
-      const detection = await engine.detectPerspective();
-      if (!isCurrent()) return;
-      if (!detection) {
-        say('Auto could not read the photo’s lines.');
-        return;
-      }
-      const outcome = solveAutoPerspective(detection, frame, recipe, mode);
-      if (outcome.kind === 'solved') {
-        commit(outcome.changes, AUTO_LABEL);
-        if (Object.keys(outcome.changes).some(isGridPath)) lingerGrid();
-        say(outcome.message, applyChanges(recipe, outcome.changes));
-      } else {
-        say(outcome.message);
-      }
-    } catch (err) {
-      console.error('Photonamous: perspective Auto failed', err);
-      say('Auto could not read the photo’s lines.');
-    } finally {
-      setIsFindingLines(false);
-    }
-  };
-
-  // ---- masks (areas in the recipe) -------------------------------------
+  // ---- the panels ------------------------------------------------------------
 
   /** The panel open beside the toolbar: the edit controls, the masks, or none (the photo has the room). */
-  // On a phone the panels are drawers under the photo, and none is open until one is asked for.
-  const [openPanel, setOpenPanelState] = useState<EditPanelId | null>(() => (isMobileNow() ? null : 'edit'));
+  // On a phone the panels are drawers under the photo, and none is open until one is asked for; the window
+  // crossing the breakpoint (a resize, a phone turned) starts them as that layout starts them.
+  const [openPanel, setOpenPanelState] = useState<EditPanelId | null>(isMobile ? null : 'edit');
+  const [panelsLaidOutFor, setPanelsLaidOutFor] = useState(isMobile);
+  if (panelsLaidOutFor !== isMobile) {
+    setPanelsLaidOutFor(isMobile);
+    setOpenPanelState(isMobile ? null : 'edit');
+  }
   const isAreasOpen = openPanel === 'mask';
+  const isSpotsOpen = openPanel === 'spot';
   // A mask's handles and a spot's circles are dragged on the photo: a tool over it gives it up to them (its button was in the Edit panel).
   const setOpenPanel = (next: EditPanelId | null | ((open: EditPanelId | null) => EditPanelId | null)) => {
     const panel = typeof next === 'function' ? next(openPanel) : next;
     if (panel === 'mask' || panel === 'spot') dispatchTool({ type: 'yield' });
     setOpenPanelState(panel);
   };
-  /**
-   * On a phone (app/mobile.ts) the left column, the panels and the
-   * filmstrip are drawers opened from a menu along the bottom, one at a
-   * time. Edit and Mask are the panels above (`openPanel`); the other two
-   * are kept in `mobileExtra`, and a panel that opens takes their place.
-   */
-  const isMobile = useIsMobile();
-  // The window crossing the breakpoint (a resize, a phone turned) starts the panels as that layout starts them:
-  // drawers closed on a phone, the Edit panel open beside the photo on a wider window.
-  const [panelsLaidOutFor, setPanelsLaidOutFor] = useState(isMobile);
-  if (panelsLaidOutFor !== isMobile) {
-    setPanelsLaidOutFor(isMobile);
-    setOpenPanelState(isMobile ? null : 'edit');
-  }
-  // A phone on its side has the drawer beside the photo, not under it (EditView.module.css).
-  const isMobileLandscape = useIsMobileLandscape();
   // Which sections are open: on a wide window one at a time, kept on the device. On a phone they are cards side by side,
   // so each starts open and folds by itself, for this visit only.
   const storedSections = useOpenSections();
@@ -1057,21 +484,21 @@ export function EditView({
           }),
       }
     : storedSections;
+
+  // ---- masks (areas in the recipe) -------------------------------------
+
   const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
   // Focus for the Mask panel once it has rendered: a new mask's heading, or (null) its first way to add one.
   const [areaFocus, setAreaFocus] = useState<{ readonly id: string | null } | null>(null);
   useEffect(() => {
     if (!areaFocus) return;
     const panel = panelRef.current;
     const target =
-      areaFocus.id === null
-        ? panel?.querySelector<HTMLElement>('[data-area-add]')
-        : panel?.querySelector<HTMLElement>(`[data-area-id="${CSS.escape(areaFocus.id)}"]`);
+      areaFocus.id === null ? panel?.querySelector<HTMLElement>('[data-area-add]') : panel?.querySelector<HTMLElement>(`[data-area-id="${CSS.escape(areaFocus.id)}"]`);
     target?.focus();
     setAreaFocus(null);
   }, [areaFocus]);
-  const shownAreas = liveAreas(shownRecipe);
+  const shownAreas = liveAreas(shown);
   const selectedArea = isAreasOpen ? shownAreas.find((a) => a.id === selectedAreaId) ?? null : null;
   // The open mask's component whose tool is on the photo, chosen per mask; none chosen is its last.
   const [chosenComponent, setChosenComponent] = useState<{ readonly areaId: string; readonly componentId: string } | null>(null);
@@ -1101,9 +528,31 @@ export function EditView({
     flashMask();
   };
 
+  // The mask brush's and the spot tool's settings: set in their panels, painted with on the photo.
+  const brushSettings = useMaskBrushSettings();
+  const spotSettings = useSpotSettings();
+
+  const areaFrame = selectedArea && canEdit && !isCropping ? snap.areaFrame : null;
+  const areaDoc = areaFrame ? snap.imageSize : null;
+  // A brush is painted on the photo, and a range picked from it, while nothing else is drawn over it and its mask is shown.
+  const isPhotoFree = selectedArea !== null && canEdit && !isBefore && isPhotoFreeOf(photoTool) && !hiddenMasks.has(selectedArea.id);
+  const canPaint = isPhotoFree && selectedComponent?.kind === 'brush';
+  const rangePicker = useRangePicker({
+    engine,
+    photoKey,
+    target: selectedArea && selectedComponent && isRangeComponent(selectedComponent) ? { areaId: selectedArea.id, component: selectedComponent, label: labelOfArea(selectedArea.id) } : null,
+    isAvailable: isPhotoFree,
+    docSize: areaDoc,
+    onCommit: (changes, label) => {
+      commit(changes, label);
+      flashMask();
+    },
+    announce,
+  });
+
   const handleAddArea = (kind: AreaKind) => {
     const id = newId();
-    const added = addArea(savedRecipe, kind, id);
+    const added = addArea(saved, kind, id);
     if (!added) return;
     commit(added.values, addMaskLabel(kind));
     setSelectedAreaId(id);
@@ -1114,7 +563,7 @@ export function EditView({
 
   // A new component of the open mask is selected, and a range's picker turned on.
   const handleAddComponent = (areaId: string, kind: AreaKind) => {
-    const added = addComponent(savedRecipe, areaId, kind, newShortId(), 'add');
+    const added = addComponent(saved, areaId, kind, newShortId(), 'add');
     if (!added) return;
     commit(added.values, addComponentLabel(labelOfArea(areaId), kind));
     setChosenComponent({ areaId, componentId: added.id });
@@ -1124,7 +573,7 @@ export function EditView({
 
   const handleDuplicateArea = (sourceId: string) => {
     const id = newId();
-    const copied = duplicateArea(savedRecipe, sourceId, id);
+    const copied = duplicateArea(saved, sourceId, id);
     if (!copied) return;
     commit(copied.values, `Duplicate ${labelOfArea(sourceId)}`);
     setSelectedAreaId(id);
@@ -1140,6 +589,37 @@ export function EditView({
     if (first) setSelectedAreaId(first.id);
     setAreaFocus({ id: first ? first.id : null });
   };
+
+  // ---- spot fixes -----------------------------------------------------
+
+  const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  const toggleSpots = () => {
+    if (!canEdit || isBefore || isCropping) return;
+    setOpenPanel((open) => (open === 'spot' ? null : 'spot'));
+  };
+  const shownSpots = liveSpots(shown);
+  const spotFrame = isSpotsOpen && canEdit && !isCropping ? snap.areaFrame : null;
+  const spotDoc = spotFrame ? snap.imageSize : null;
+  // New spots go on the photo while nothing else is drawn over it and the spot fixes are shown.
+  const canPlaceSpots = isSpotsOpen && canEdit && !isBefore && isPhotoFreeOf(photoTool) && !isSpotsHidden;
+  const spotLabelOf = (id: string) => {
+    const index = liveSpots(saved).findIndex((spot) => spot.id === id);
+    return index >= 0 ? `Spot ${index + 1}` : 'Spot';
+  };
+  const deleteSpot = (id: string) => {
+    const label = spotLabelOf(id);
+    commit(removeSpot(id), 'Spot fix: delete');
+    if (selectedSpotId === id) setSelectedSpotId(null);
+    announce(`${label} deleted`);
+  };
+  const deleteAllSpots = () => {
+    const spots = liveSpots(saved);
+    if (spots.length === 0) return;
+    commit(Object.assign({}, ...spots.map((spot) => removeSpot(spot.id))) as RecipeValues, 'Spot fixes: delete all');
+    setSelectedSpotId(null);
+    announce('Every spot fix deleted');
+  };
+
   /** A toolbar button: its panel opens in place of the one that was open, or closes if it was the open one. */
   const selectTool = (id: string) => {
     if (id === 'mask') toggleAreas();
@@ -1147,27 +627,62 @@ export function EditView({
     else setOpenPanel((open) => (open === 'edit' ? null : 'edit'));
   };
 
-  // ---- a phone's drawers --------------------------------------------
+  // ---- adjusting on the photo ------------------------------------------
 
-  const [mobileExtra, setMobileExtra] = useState<'sections' | 'filmstrip' | null>(null);
-  const mobileDrawer = isMobile ? openPanel ?? mobileExtra : null;
-  const mobileMenuRef = useRef<HTMLDivElement>(null);
-  const sectionCardsRef = useRef<HTMLDivElement>(null);
-  const closeMobileDrawer = () => {
-    setOpenPanel(null);
-    setMobileExtra(null);
+  /** A section heading's on-photo tool pressed: on (the others off, its section open), or off again. */
+  const toggleTargeted = (section: TargetedSection) => {
+    toggleTool({ kind: 'targeted', section });
+    if (targeted === section) return;
+    endGrid();
+    if (!sections.isOpen(section)) sections.toggle(section);
+    if (section === 'curves') setCurveChannel('luminance');
   };
-  const selectMobileItem = (id: string) => {
-    if (id === 'edit' || id === 'mask' || id === 'spot') {
-      setMobileExtra(null);
-      selectTool(id);
-    } else if (id === 'sections' || id === 'filmstrip') {
-      setOpenPanel(null);
-      setMobileExtra((open) => (open === id && openPanel === null ? null : id));
+
+  // ---- split, export, Done -----------------------------------------------
+
+  const [isSplit, setIsSplit] = useState(false);
+
+  const handleExport = async () => {
+    if (!engine || !onExport || isBusy) return;
+    const fileName = `${baseName(asset.fileName)}.jpg`;
+    setIsBusy(true);
+    announce(`Exporting ${fileName}…`);
+    try {
+      const blob = await renderer.render(asset, { ...version, recipe: saved }, { ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg', quality: 0.92 }, new AbortController().signal);
+      onExport(blob, fileName);
+      announce(`Exported ${fileName}`);
+    } catch (err) {
+      console.error('Photonamous: export failed', err);
+      reportProblem(`${fileName} could not be exported: ${errorText(err)}`);
+    } finally {
+      setIsBusy(false);
     }
   };
 
-  toolShortcuts.current = (shortcut) => {
+  /** A renderer of the saved edit as a full-size 16-bit PNG, for Edit in Lopsy and Done. */
+  const fullPng16 = () => async (): Promise<ArrayBuffer> => {
+    const png = await renderer.render(asset, { ...version, recipe: saved }, { ...DEFAULT_EXPORT_SETTINGS, format: 'png', pngDepth: 16 }, new AbortController().signal);
+    return png.arrayBuffer();
+  };
+
+  const handleEditInLopsy = () => {
+    if (engine && onEditInLopsy && !isBusy && !editInLopsyUnavailable) onEditInLopsy(fullPng16());
+  };
+
+  const handleDone = () => {
+    if (engine && onDone && !isBusy) onDone(fullPng16(), saved);
+  };
+
+  // ---- keyboard ------------------------------------------------------
+
+  const handleCopyPaste = (which: 'copyEdits' | 'pasteEdits') => {
+    if (!canEdit || isCropping) return;
+    if (which === 'copyEdits') {
+      if (onCopyEdits) setIsCopyDialogOpen(true);
+    } else onPasteEdits?.();
+  };
+
+  const handleToolShortcut = (shortcut: ToolShortcut) => {
     if (!canEdit || isBefore) return;
     if (shortcut === 'crop') {
       if (isCropping) finishCrop(true);
@@ -1180,7 +695,10 @@ export function EditView({
       return;
     }
     if (shortcut === 'brush-smaller' || shortcut === 'brush-larger') {
-      if (!spotTool.stepSize(shortcut === 'brush-larger' ? 1 : -1)) maskBrush.stepSize(shortcut === 'brush-larger' ? 1 : -1);
+      // [ and ] size the tool in use: the spot tool's, else the mask brush's.
+      const direction = shortcut === 'brush-larger' ? 1 : -1;
+      if (canPlaceSpots) spotSettings.stepSize(direction);
+      else if (canPaint) brushSettings.stepSize(direction);
       return;
     }
     if (shortcut === 'spot-fixes') {
@@ -1191,308 +709,79 @@ export function EditView({
     handleAddArea(shortcut === 'linear-mask' ? 'linear' : shortcut === 'radial-mask' ? 'radial' : 'brush');
   };
 
-  // boxOf answers with a new object each call: kept while it says the same, so the handles are not redrawn for nothing.
-  const areaFrame = selectedArea && canEdit && !isCropping ? snap.areaFrame : null;
-  const docSize = areaFrame ? snap.imageSize : null;
-  const areaBox = useStable(boxOf(docSize));
-  const selectedShape = selectedComponent && isShapeComponent(selectedComponent) ? selectedComponent : undefined;
-  const areaHandles =
-    selectedArea && selectedShape && areaFrame && docSize && areaBox ? (
-      <AreaHandles
-        key={`${selectedArea.id}:${selectedShape.id}`}
-        component={selectedShape}
-        frame={areaFrame}
-        geometry={{ box: areaBox, doc: docSize }}
-        onDraft={(geometry) => draftShape(selectedArea.id, selectedShape.id, geometry)}
-        onCommit={(geometry, label) => commitShape(selectedArea.id, selectedShape.id, geometry, label)}
-        onCancel={cancelDraft}
-      />
-    ) : null;
-  // A brush is painted on the photo, and a range picked from it, while nothing else is drawn over it and its mask is shown.
-  const isPhotoFree = selectedArea && canEdit && !isBefore && isPhotoFreeOf(photoTool) && !hiddenMasks.has(selectedArea.id);
-  const canPaint = isPhotoFree && selectedComponent?.kind === 'brush';
-  const maskBrush = useMaskBrush({
-    stageRef,
-    canvasRef,
-    target: canPaint ? { areaId: selectedArea.id, component: selectedComponent, label: labelOfArea(selectedArea.id) } : null,
-    box: areaBox,
-    docSize,
-    frame: areaFrame,
-    onDraft: setDraft,
-    onCommit: (changes, label) => {
-      commit(changes, label);
-      flashMask();
-    },
-    onCancel: cancelDraft,
-  });
-  const rangePicker = useRangePicker({
-    engine,
-    photoKey,
-    target: selectedArea && selectedComponent && isRangeComponent(selectedComponent) ? { areaId: selectedArea.id, component: selectedComponent, label: labelOfArea(selectedArea.id) } : null,
-    isAvailable: Boolean(isPhotoFree),
-    box: areaBox,
-    docSize,
-    onCommit: (changes, label) => {
-      commit(changes, label);
-      flashMask();
-    },
-    announce,
-  });
-
-  // ---- adjusting on the photo ------------------------------------------
-
-  /** A section heading's on-photo tool pressed: on (the others off, its section open), or off again. */
-  const toggleTargeted = (section: TargetedSection) => {
-    toggleTool({ kind: 'targeted', section });
-    if (targeted === section) return;
-    endGrid();
-    if (!sections.isOpen(section)) sections.toggle(section);
-    if (section === 'curves') setCurveChannel('luminance');
-  };
-  const targetedDoc = targeted && canEdit ? snap.imageSize : null;
-  const targetedOverlay = useTargetedAdjust({
-    engine,
-    photoKey,
-    section: targeted,
-    isAvailable: canEdit && !isBefore && !isCropping && targeted !== null && !hidden.has(targeted),
-    box: boxOf(targetedDoc),
-    docSize: targetedDoc,
-    field: hueField,
-    onFieldChange: setHueField,
-    saved: savedRecipe,
-    shown: engineRecipe,
-    onDraft: (changes) => (changes ? setDraft(changes) : cancelDraft()),
-    onCommit: commit,
-    onClose: () => closeTool('targeted'),
-    announce,
-  });
-  const targetedButton = (section: TargetedSection, title: string) => (
-    <TargetedAdjustButton
-      section={title}
-      hint={targetedButtonHint(section)}
-      isOn={targeted === section}
-      isDisabled={!canEdit || isBefore || isCropping || hidden.has(section)}
-      onToggle={() => toggleTargeted(section)}
-    />
-  );
-
-  // ---- spot fixes -----------------------------------------------------
-
-  const isSpotsOpen = openPanel === 'spot';
-  const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
-  const toggleSpots = () => {
-    if (!canEdit || isBefore || isCropping) return;
-    setOpenPanel((open) => (open === 'spot' ? null : 'spot'));
-  };
-  const shownSpots = liveSpots(shownRecipe);
-  const spotFrame = isSpotsOpen && canEdit && !isCropping ? snap.areaFrame : null;
-  const spotDoc = spotFrame ? snap.imageSize : null;
-  const spotBox = useStable(boxOf(spotDoc));
-  const spotGeometry = useMemo(() => (spotBox && spotDoc ? { box: spotBox, doc: spotDoc } : null), [spotBox, spotDoc]);
-  // New spots go on the photo while nothing else is drawn over it and the spot fixes are shown.
-  const canPlaceSpots = isSpotsOpen && canEdit && !isBefore && isPhotoFreeOf(photoTool) && !isSpotsHidden;
-  const spotLabelOf = (id: string) => {
-    const index = liveSpots(savedRecipe).findIndex((spot) => spot.id === id);
-    return index >= 0 ? `Spot ${index + 1}` : 'Spot';
-  };
-  const deleteSpot = (id: string) => {
-    const label = spotLabelOf(id);
-    commit(removeSpot(id), 'Spot fix: delete');
-    if (selectedSpotId === id) setSelectedSpotId(null);
-    announce(`${label} deleted`);
-  };
-  const deleteAllSpots = () => {
-    const spots = liveSpots(savedRecipe);
-    if (spots.length === 0) return;
-    commit(Object.assign({}, ...spots.map((spot) => removeSpot(spot.id))) as RecipeValues, 'Spot fixes: delete all');
-    setSelectedSpotId(null);
-    announce('Every spot fix deleted');
-  };
-  const spotTool = useSpotTool({
-    stageRef,
-    canvasRef,
-    engine,
-    photoKey,
-    isActive: canPlaceSpots,
-    recipe: savedRecipe,
-    box: spotBox,
-    docSize: spotDoc,
-    frame: spotFrame,
-    onCommit: commit,
-    onPlaced: setSelectedSpotId,
-    announce,
-  });
   // Delete takes the selected spot away while Spot fixes is open, unless a button or a field has the key.
-  deleteSelectedSpot.current = (e) => {
+  const deleteSelectedSpot = (e: KeyboardEvent) => {
     if (!isSpotsOpen || e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) return false;
     if (canPlaceSpots && selectedSpotId && shownSpots.some((spot) => spot.id === selectedSpotId)) deleteSpot(selectedSpotId);
     return true;
   };
-  const spotHandles =
-    isSpotsOpen && canEdit && !isBefore && !isSpotsHidden && spotFrame && spotGeometry ? (
-      <SpotHandles
-        spots={shownSpots}
-        selectedId={selectedSpotId}
-        frame={spotFrame}
-        geometry={spotGeometry}
-        painted={spotTool.painted}
-        onSelect={setSelectedSpotId}
-        onDraft={(id, spot) => setDraft(spotValues(id, spot))}
-        onCommit={(id, spot, label) => commit(spotValues(id, spot), label)}
-        onCancel={cancelDraft}
-      />
-    ) : null;
 
-  // ---- split before and after ---------------------------------------
-
-  const [isSplit, setIsSplit] = useState(false);
-  const [splitAt, setSplitAt] = useState(0.5);
-  // Before right of the divider: view state, as splitAt is, never part of the edit.
-  const [isSplitSwapped, setIsSplitSwapped] = useState(false);
-  const handleSplitSwap = () => {
-    const next = !isSplitSwapped;
-    setIsSplitSwapped(next);
-    announce(splitSidesText(next));
-  };
-  const isSplitShown = isSplit && isReady && !isCropping;
-  const wbDocSize = isPickingWb && canEdit ? snap.imageSize : null;
-  const wbPickBox = boxOf(wbDocSize);
-  const fringeDocSize = isPickingFringe && canEdit ? snap.imageSize : null;
-  const fringePickBox = boxOf(fringeDocSize);
-  const splitBox = isSplitShown ? boxOf(snap.imageSize) : null;
-  // The document's rectangle on the stage, as the split and the picker have it: it changes with the view, which a
-  // straighten that resizes the crop changes too (a fit), never with a pointer move alone.
-  const gridBox = isGridShown ? boxOf(snap.imageSize) : null;
-  // The guides are kept in document pixels and drawn where the document is now, so they stay on the photo through a zoom or a pan.
-  const guidesDoc = isGuiding && canEdit ? snap.imageSize : null;
-  const guidesBox = boxOf(guidesDoc);
-  const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
-  const beforeSrc = useSplitBefore(
-    engine ? renderer : null,
-    asset,
-    version,
-    savedRecipe,
-    splitBox ? Math.max(splitBox.width, splitBox.height) * pixelRatio : 0,
-    `${photoKey}:${status.kind}`,
-  );
-
-  const panPointer = useRef<{ id: number; x: number; y: number } | null>(null);
-
-  // Fingers on the photo: one drags it, as a mouse does; two pinch it, closer or further about the place between them.
-  const stageFingers = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ readonly distance: number; readonly middle: { readonly x: number; readonly y: number } } | null>(null);
-  const fingerSpan = () => {
-    const [first, second] = [...stageFingers.current.values()];
-    return first && second ? span(first, second) : null;
-  };
-
-  const handleStagePointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || !engine || e.target !== canvasRef.current) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    stageFingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const between = fingerSpan();
-    if (between) {
-      // A second finger: the drag becomes a pinch, and a stroke under way is dropped.
-      maskBrush.painting.cancel();
-      spotTool.painting.cancel();
-      pinch.current = { distance: Math.max(1, between.distance), middle: between.middle };
-      panPointer.current = null;
-    } else if (maskBrush.painting.begin(e) || spotTool.painting.begin(e)) {
-      return;
-    } else {
-      panPointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  // The Edit view's shortcuts: the registry's `edit` context, through the one dispatcher. Returning false leaves the key.
+  useShortcuts('edit', (command, e) => {
+    if (command === 'move-left' || command === 'move-right') {
+      if (!filmstrip || isCropping) return false;
+      const next = neighbourId(filmstrip.items.map((i) => i.id), filmstrip.currentId, command === 'move-right' ? 1 : -1);
+      if (!next) return false;
+      openFromStrip(next);
+      return true;
     }
-    engine.setViewGesture(true);
-  };
-
-  const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (stageFingers.current.has(e.pointerId)) stageFingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    // The readout reads the photo under a pointer that hovers on it; a gesture (a pan, a stroke, a handle's
-    // drag, a crop) or a tool laid over the photo pauses it, so it never reads the engine mid-gesture.
-    if (e.buttons === 0 && e.target === canvasRef.current) pixel.onPointerMove(e.clientX, e.clientY);
-    else pixel.onPointerLeave();
-    if (maskBrush.painting.move(e) || spotTool.painting.move(e)) return;
-    const was = pinch.current;
-    const between = was ? fingerSpan() : null;
-    if (was && between && engine) {
-      // The place between the fingers moves with them, and the photo grows or shrinks about it.
-      const rect = e.currentTarget.getBoundingClientRect();
-      engine.panBy(between.middle.x - was.middle.x, between.middle.y - was.middle.y);
-      engine.setZoom((engine.getView().zoom * between.distance) / was.distance, { x: between.middle.x - rect.left, y: between.middle.y - rect.top });
-      pinch.current = { distance: Math.max(1, between.distance), middle: between.middle };
-      return;
+    if (isToolShortcut(command)) {
+      handleToolShortcut(command);
+      return true;
     }
-    const p = panPointer.current;
-    if (!p || p.id !== e.pointerId || !engine) return;
-    engine.panBy(e.clientX - p.x, e.clientY - p.y);
-    panPointer.current = { id: p.id, x: e.clientX, y: e.clientY };
-  };
-
-  const handleStageKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget || !engine || !isReady) return;
-    const action = stageKeyAction(e);
-    if (!action) return;
-    e.preventDefault();
-    if (action.kind === 'pan') engine.panBy(action.dx, action.dy);
-    else engine.setZoom(engine.getView().zoom * action.factor);
-  };
-
-  // ---- pixel readout ---------------------------------------------------
-
-  const pixel = usePixelReadout((clientX, clientY) => {
-    const stage = stageRef.current;
-    const size = engine?.imageSize() ?? null;
-    const box = boxOf(size);
-    if (!stage || !engine || !size || !box || !isReady) return Promise.resolve(null);
-    const rect = stage.getBoundingClientRect();
-    const scale = box.width / size.width;
-    return engine.sampleAt((clientX - rect.left - box.left) / scale, (clientY - rect.top - box.top) / scale);
-  }, photoKey);
-
-  const handleStagePointerUp = (e: PointerEvent<HTMLDivElement>) => {
-    const wasDown = stageFingers.current.delete(e.pointerId);
-    if (maskBrush.painting.end(e) || spotTool.painting.end(e)) return;
-    if (pinch.current && wasDown) {
-      // One finger of a pinch lifts: the other carries on as a drag from where it is.
-      pinch.current = null;
-      const [rest] = [...stageFingers.current.entries()];
-      panPointer.current = rest ? { id: rest[0], x: rest[1].x, y: rest[1].y } : null;
-      if (!rest) engine?.setViewGesture(false);
-      return;
+    switch (command) {
+      case 'back':
+        // Only an Escape that no tool, drawer or dialog over the view took (they are layers).
+        void handleClose();
+        return true;
+      case 'help':
+        // A phone has no shortcut list.
+        if (isMobile) return false;
+        setIsHelpOpen(true);
+        return true;
+      case 'copy-edits':
+      case 'paste-edits':
+        handleCopyPaste(command === 'copy-edits' ? 'copyEdits' : 'pasteEdits');
+        return true;
+      case 'undo':
+        handleUndo();
+        return true;
+      case 'redo':
+        handleRedo();
+        return true;
+      case 'fit':
+        engine?.fit();
+        return true;
+      case 'actual-size':
+        engine?.setZoom(1 / (engine.workingScale() || 1));
+        return true;
+      case 'clipping':
+        useClippingWarning.getState().toggleBoth();
+        return true;
+      case 'before':
+        setIsBeforeHeld(true);
+        dispatchTool({ type: 'yield' });
+        return true;
+      case 'delete-spot':
+        return deleteSelectedSpot(e);
+      default:
+        return false;
     }
-    if (panPointer.current?.id !== e.pointerId) return;
-    panPointer.current = null;
-    engine?.setViewGesture(false);
-  };
+  });
 
-  // ---- export --------------------------------------------------------
-
-  const handleExport = async () => {
-    if (!engine || !onExport || isBusy) return;
-    const fileName = `${baseName(asset.fileName)}.jpg`;
-    setIsBusy(true);
-    announce(`Exporting ${fileName}…`);
-    try {
-      const blob = await renderer.render(asset, { ...version, recipe: savedRecipe }, { ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg', quality: 0.92 }, new AbortController().signal);
-      onExport(blob, fileName);
-      announce(`Exported ${fileName}`);
-    } catch (err) {
-      console.error('Photonamous: export failed', err);
-      reportProblem(`${fileName} could not be exported: ${errorText(err)}`);
-    } finally {
-      setIsBusy(false);
-    }
-  };
-
-  /** A renderer of `recipe` as a full-size 16-bit PNG, for Edit in Lopsy and Done. */
-  const fullPng16 = (recipe: Recipe) => async (): Promise<ArrayBuffer> => {
-    const png = await renderer.render(asset, { ...version, recipe }, { ...DEFAULT_EXPORT_SETTINGS, format: 'png', pngDepth: 16 }, new AbortController().signal);
-    return png.arrayBuffer();
-  };
-
-  const handleEditInLopsy = () => {
-    if (engine && onEditInLopsy && !isBusy && !editInLopsyUnavailable) onEditInLopsy(fullPng16(savedRecipe));
-  };
+  // Before is held while \ is: its release (or the window losing focus) lets it go.
+  useEffect(() => {
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.key === '\\') setIsBeforeHeld(false);
+    };
+    const handleBlur = () => setIsBeforeHeld(false);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, []);
 
   // ---- left column ---------------------------------------------------
 
@@ -1524,7 +813,7 @@ export function EditView({
           currentId={version.id}
           isDisabled={isBusy || isCropping}
           onSelect={onSelectVersion}
-          {...(onCreateVersion ? { onCreate: (name: string) => onCreateVersion(name, savedRecipe) } : {})}
+          {...(onCreateVersion ? { onCreate: (name: string) => onCreateVersion(name, saved) } : {})}
           {...(onRenameVersion ? { onRename: onRenameVersion } : {})}
           {...(onDeleteVersion ? { onDelete: onDeleteVersion } : {})}
         />
@@ -1539,11 +828,11 @@ export function EditView({
       content: (
         <PresetsPanel
           presets={presets}
-          recipe={savedRecipe}
+          recipe={saved}
           isDisabled={!canEdit || isCropping || isBefore}
           onApply={(preset) => commit(preset.values, `Preset: ${preset.name}`)}
-          onPreview={setHoverPreset}
-          {...(onSavePreset ? { onSave: (name: string, groups: readonly RecipeGroupId[]) => onSavePreset(name, savedRecipe, groups) } : {})}
+          onPreview={(preset: Preset | null) => setHoverPreset(preset)}
+          {...(onSavePreset ? { onSave: (name: string, groups: Parameters<typeof onSavePreset>[2]) => onSavePreset(name, saved, groups) } : {})}
           {...(onDeletePreset ? { onDelete: onDeletePreset } : {})}
         />
       ),
@@ -1558,26 +847,10 @@ export function EditView({
     });
   }
 
-  const handleDone = () => {
-    if (engine && onDone && !isBusy) onDone(fullPng16(savedRecipe), savedRecipe);
-  };
-
   const tools: EditTool[] = [
     { id: 'edit', label: 'Edit', title: 'Edit: light, colour, detail and finish', icon: <SlidersHorizontal size={16} aria-hidden /> },
-    {
-      id: 'mask',
-      label: 'Mask',
-      title: 'Mask: adjust part of the photo (M linear, ⇧M radial)',
-      icon: <Spline size={16} aria-hidden />,
-      isDisabled: !canEdit || isBefore || isCropping,
-    },
-    {
-      id: 'spot',
-      label: 'Spot fixes',
-      title: 'Spot fixes: heal or clone away dust and blemishes (H)',
-      icon: <Bandage size={16} aria-hidden />,
-      isDisabled: !canEdit || isBefore || isCropping,
-    },
+    { id: 'mask', label: 'Mask', title: 'Mask: adjust part of the photo (M linear, ⇧M radial)', icon: <Spline size={16} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
+    { id: 'spot', label: 'Spot fixes', title: 'Spot fixes: heal or clone away dust and blemishes (H)', icon: <Bandage size={16} aria-hidden />, isDisabled: !canEdit || isBefore || isCropping },
   ];
   const toolbarActions: EditToolbarAction[] = onEditInLopsy
     ? [
@@ -1595,7 +868,25 @@ export function EditView({
       ]
     : [];
 
-  // A phone's menu along the bottom: the left column's sections, the two panels, and the filmstrip. Edit in Lopsy is not there: Lopsy is not made for a phone.
+  // ---- a phone's drawers --------------------------------------------
+
+  // Edit, Mask and Spot fixes are the panels above (`openPanel`); the other two are kept in `mobileExtra`, and a panel that opens takes their place.
+  const [mobileExtra, setMobileExtra] = useState<'sections' | 'filmstrip' | null>(null);
+  const mobileDrawer: MobileDrawerId | null = isMobile ? openPanel ?? mobileExtra : null;
+  const closeMobileDrawer = () => {
+    setOpenPanel(null);
+    setMobileExtra(null);
+  };
+  const selectMobileItem = (id: string) => {
+    if (id === 'edit' || id === 'mask' || id === 'spot') {
+      setMobileExtra(null);
+      selectTool(id);
+    } else if (id === 'sections' || id === 'filmstrip') {
+      setOpenPanel(null);
+      setMobileExtra((open) => (open === id && openPanel === null ? null : id));
+    }
+  };
+  // A phone's menu along the bottom: the left column's sections, the panels, and the filmstrip. Edit in Lopsy is not there: Lopsy is not made for a phone.
   const sectionTitles = leftSections.map((section) => section.title);
   const sectionsLabel = sectionTitles.length > 1 ? `${sectionTitles.slice(0, -1).join(', ')} and ${sectionTitles[sectionTitles.length - 1]}` : sectionTitles[0] ?? '';
   const mobileItems: EditMobileMenuItem[] = [
@@ -1606,18 +897,16 @@ export function EditView({
     ...(filmstrip ? [{ id: 'filmstrip', label: 'Filmstrip', icon: <Images size={20} aria-hidden /> }] : []),
   ];
 
-  const isAllDefault = useMemo(() => recipeHash(beforeRecipe(savedRecipe)) === recipeHash(savedRecipe), [savedRecipe]);
-  // The zoom against the full image, whatever size the working image is.
-  const workingScale = engine?.workingScale() ?? 1;
-  const zoomPercent = view ? Math.round(view.zoom * workingScale * 100) : 100;
+  // ---- loading and what is said about it ------------------------------------
+
+  const isAllDefault = useMemo(() => recipeHash(beforeRecipe(saved)) === recipeHash(saved), [saved]);
   const isLoadingFull = snap.isLoadingFull;
   // The part on screen of a photo larger than the GPU, at its own size, once zoomed in: the same badge.
   const isLoadingDetail = snap.isLoadingDetail;
-  // How far that load's bands have got; null while the file is prepared.
-  const loadingProgress = snap.loadingProgress;
   // Shown below its own size for this device's sake (its GPU's largest texture, or a full-size load that failed).
   const fullSizeNote = isReady ? snap.fullSizeNote : null;
   const sizeNoteText = fullSizeNote ? fullSizeNoteText(fullSizeNote) : null;
+  const isSplitShown = isSplit && isReady && !isCropping;
   const photoLabel =
     status.kind === 'error'
       ? `${asset.fileName}, could not be opened`
@@ -1629,9 +918,9 @@ export function EditView({
             ? `${asset.fileName}, before and after side by side`
             : hiddenTitles.length > 0
               ? `${asset.fileName}, shown ${withoutLabel.toLowerCase()}`
-            : isAllDefault
-              ? asset.fileName
-              : `${asset.fileName}, edited`;
+              : isAllDefault
+                ? asset.fileName
+                : `${asset.fileName}, edited`;
 
   // What changes by itself is said once (WCAG 4.1.3); slider drags say nothing here.
   useLoadNews({ fileName: asset.fileName, assetId: asset.id, isReady, isLoadingFull, isLoadingDetail, sizeNote: sizeNoteText }, announce);
@@ -1650,696 +939,190 @@ export function EditView({
     track.error(fullSizeFileError(sizeNoteKind, sizeNoteLimit, developFormat));
   }, [sizeNoteKind, sizeNoteLimit, asset.id, asset.sha256, developFormat]);
 
-  // Alone on the page its bar of tools is the page's header; under the app's header it is a named section, so there is one banner.
-  const Bar = isUnderAppHeader ? 'section' : 'header';
+  // ---- the session its parts read ------------------------------------------------
 
-  /** What a section's heading or body holds beyond its sliders: Auto, a picker, a switch, an on-photo tool. */
-  const sectionExtras = (id: PanelSection['id']): Partial<ComponentProps<typeof ControlGroup>> => {
-    switch (id) {
-      case 'tone':
-        return { onAuto: () => void handleAutoTone(), autoTitle: canEdit ? 'Set the tone controls from the histogram' : 'Auto is ready once the photo has loaded' };
-      case 'bwMix':
-        return { onAuto: () => void handleAutoMonochromeMix(), autoTitle: canEdit ? 'Set the mix from the photo’s colours' : 'Auto is ready once the photo has loaded' };
-      case 'whiteBalance':
-        return {
-          ...(canEdit && isWhiteBalancePending ? { note: 'Reading the camera’s white balance…' } : {}),
-          ...(temperatureDisplays ? { displays: temperatureDisplays } : {}),
-          onCommit: handleWhiteBalanceCommit,
-          children: (
-            <WhiteBalanceMenu
-              recipe={shownRecipe}
-              auto={autoWhiteBalance}
-              presets={whiteBalancePresets}
-              isDisabled={!canEdit || isBefore || isWhiteBalancePending || hidden.has('whiteBalance')}
-              onCommit={commit}
-              isPicking={isPickingWb}
-              onTogglePicker={() => toggleTool({ kind: 'pickWhiteBalance' })}
-            />
-          ),
-        };
-      case 'defringe':
-        return {
-          children: <FringePickButton isPicking={isPickingFringe} isDisabled={!canEdit || isBefore || hidden.has('defringe')} onToggle={() => toggleTool({ kind: 'pickFringe' })} />,
-        };
-      case 'lens':
-        return {
-          children: (
-            <LensProfileSwitch
-              state={lensDataState(shownRecipe.lens.profile, photoInfo?.lens, photoInfo?.lensOpens)}
-              corrects={photoInfo ? photoInfo.lens : undefined}
-              cameraHad={shownRecipe.lens.profile === null ? photoInfo?.lensOpens : null}
-              isDisabled={!canEdit || isBefore || hidden.has('lens')}
-              onChange={(isOn) => {
-                const { changes, label } = lensProfileChanges(isOn);
-                commit(changes, label);
-              }}
-            />
-          ),
-        };
-      default:
-        return {};
-    }
+  const session: EditSession = {
+    props,
+    engine,
+    renderer,
+    status,
+    canvasKey,
+    refs: {
+      canvas: canvasRef,
+      stage: stageRef,
+      heading: headingRef,
+      panel: panelRef,
+      guidesButton: guidesButtonRef,
+      cropButton: cropButtonRef,
+      mobileMenu: mobileMenuRef,
+      sectionCards: sectionCardsRef,
+    },
+    stageHintId,
+    photoKey,
+    facts,
+    snap,
+    beginTask,
+    isReady,
+    canEdit,
+    isBefore,
+    isBusy,
+    isMobile,
+    isMobileLandscape,
+    saved,
+    shown,
+    engineRecipe,
+    draft: edit,
+    commit,
+    announcer,
+    tool: { current: photoTool, dispatch: dispatchTool, toggle: toggleTool, close: closeTool },
+    grid: { isShown: isGridShown, linger: lingerGrid, end: endGrid },
+    hidden: {
+      sections: hidden,
+      masks: hiddenMasks,
+      setMasks: setHiddenMasks,
+      isSpotsHidden,
+      setSpotsHidden: setIsSpotsHidden,
+      hideOf,
+      titles: hiddenTitles,
+      withoutLabel,
+    },
+    sections,
+    photoInfo,
+    histogram,
+    isMonochrome,
+    isAllDefault,
+    whiteBalance: {
+      auto: autoWhiteBalance,
+      presets: whiteBalancePresets,
+      temperatureDisplay,
+      displays: temperatureDisplays,
+      isPending: isWhiteBalanceWaiting(asset.format, photoInfo !== null),
+    },
+    profiles: { setRemoving: setRemovingProfile },
+    perspective: { isFindingLines, setIsFindingLines, autoNote, setAutoNote },
+    targeted: { section: targeted, toggle: toggleTargeted, hueField, setHueField, curveChannel, setCurveChannel },
+    crop: { rect: cropDraft, start: startCrop, finish: finishCrop, change: changeCrop, setRoom: setCropRoom },
+    setGuidesRoom,
+    isSplit,
+    panel: { open: openPanel, select: selectTool },
+    masks: {
+      isOpen: isAreasOpen,
+      selectedId: selectedAreaId,
+      select: setSelectedAreaId,
+      selected: selectedArea,
+      selectedComponentId,
+      chooseComponent: (areaId, componentId) => setChosenComponent({ areaId, componentId }),
+      selectedComponent,
+      labelOf: labelOfArea,
+      add: handleAddArea,
+      addComponent: handleAddComponent,
+      duplicate: handleDuplicateArea,
+      flash: flashMask,
+      endFlash: endMaskFlash,
+      draftShape,
+      commitShape,
+      frame: areaFrame,
+      docSize: areaDoc,
+      isPhotoFree,
+      brush: brushSettings,
+      rangePicker,
+    },
+    spots: {
+      isOpen: isSpotsOpen,
+      selectedId: selectedSpotId,
+      select: setSelectedSpotId,
+      shown: shownSpots,
+      frame: spotFrame,
+      docSize: spotDoc,
+      canPlace: canPlaceSpots,
+      tool: spotSettings,
+      remove: deleteSpot,
+      removeAll: deleteAllSpots,
+    },
+    close: handleClose,
+    openFromStrip,
+    undo: handleUndo,
+    redo: handleRedo,
+    copyPaste: handleCopyPaste,
+    exportJpeg: handleExport,
+    done: handleDone,
+    left: { sections: leftSections, label: sectionsLabel, isOpen: isLeftOpen, setIsOpen: setIsLeftOpen },
+    mobile: { drawer: mobileDrawer, close: closeMobileDrawer, select: selectMobileItem, items: mobileItems },
+    load: { isLoadingFull, isLoadingDetail, progress: snap.loadingProgress, sizeNote: sizeNoteText, photoLabel },
   };
-
-  /** One section of the Edit panel (`PANEL_SECTIONS`). */
-  const renderSection = (section: PanelSection) => {
-    const open = { isOpen: sections.isOpen(section.id), onToggle: () => sections.toggle(section.id) };
-    switch (section.kind) {
-      case 'straighten':
-        return (
-          <ControlGroup
-            key={section.id}
-            group={section.group}
-            {...open}
-            recipe={shownRecipe}
-            facts={facts}
-            isDisabled={!canEdit || isBefore || isCropping}
-            onChange={handleSliderChange}
-            onCommit={handleSliderCommit}
-            onReset={handleGroupReset}
-            onAuto={() => {
-              endGrid();
-              toggleTool({ kind: 'level' });
-            }}
-            autoLabel={isLevelling ? 'Cancel' : 'Level'}
-            autoTitle="Draw along something in the photo that should be level; the Angle slider straightens by keyboard"
-          />
-        );
-      case 'perspective':
-        return (
-          <ControlGroup
-            key={section.id}
-            group={PERSPECTIVE_GROUP}
-            {...open}
-            recipe={shownRecipe}
-            facts={facts}
-            values={perspectiveValues(shownRecipe)}
-            controlNotes={perspectiveNotes(shownRecipe)}
-            displays={PERSPECTIVE_DISPLAYS}
-            isDisabled={!canEdit || isBefore || isCropping}
-            onChange={handlePerspectiveChange}
-            onCommit={handlePerspectiveCommit}
-            onReset={handleGroupReset}
-            onAuto={toggleGuides}
-            headingActions={
-              <PerspectiveAutoMenu isDisabled={!canEdit || isBefore || isCropping} isBusy={isFindingLines} onChoose={(mode) => void handlePerspectiveAuto(mode)} />
-            }
-            autoRef={guidesButtonRef}
-            autoLabel={isGuiding ? 'Cancel' : 'Guides'}
-            autoTitle="Draw lines along things in the photo that should be upright or level, and Apply; the Vertical, Horizontal and Angle sliders do the same by keyboard"
-          >
-            {autoNote && autoNote.framing === JSON.stringify(savedRecipe.framing) && (
-              <p className={styles.sectionNote} data-testid="perspective-auto-note">
-                {autoNote.text}
-              </p>
-            )}
-          </ControlGroup>
-        );
-      case 'sliders':
-        return (
-          <ControlGroup
-            key={section.id}
-            group={section.group}
-            {...open}
-            hide={hideOf(section.id)}
-            recipe={shownRecipe}
-            facts={facts}
-            isDisabled={!canEdit || isBefore || hidden.has(section.id) || (section.id === 'whiteBalance' && isWhiteBalancePending)}
-            onChange={handleSliderChange}
-            onCommit={handleSliderCommit}
-            onReset={handleGroupReset}
-            {...sectionExtras(section.id)}
-          />
-        );
-      case 'curves':
-        return (
-          <CurvesGroup
-            key={section.id}
-            {...open}
-            hide={hideOf(section.id)}
-            recipe={shownRecipe}
-            isDisabled={!canEdit || isBefore || hidden.has(section.id)}
-            onDraft={setDraft}
-            onCommit={commit}
-            onCancel={cancelDraft}
-            tool={targetedButton('curves', section.title)}
-            channel={curveChannel}
-            onChannelChange={setCurveChannel}
-          />
-        );
-      case 'colorCurves':
-        return (
-          <ColorCurvesGroup
-            key={section.id}
-            {...open}
-            hide={hideOf(section.id)}
-            recipe={shownRecipe}
-            isDisabled={!canEdit || isBefore || hidden.has(section.id)}
-            onDraft={setDraft}
-            onCommit={commit}
-            onCancel={cancelDraft}
-          />
-        );
-      case 'tabs':
-        return (
-          <TabbedGroup
-            key={section.id}
-            title={section.title}
-            {...open}
-            hide={hideOf(section.id)}
-            tabs={section.tabs}
-            {...(section.shared.length > 0 ? { sharedControls: section.shared } : {})}
-            recipe={shownRecipe}
-            isDisabled={!canEdit || isBefore || hidden.has(section.id)}
-            onChange={handleSliderChange}
-            onCommit={handleSliderCommit}
-            onReset={commit}
-            {...(section.id === 'colorByHue'
-              ? { tool: targetedButton('colorByHue', section.title), tabId: hueField, onTabChange: (id: string) => setHueField(id as HueField) }
-              : { onFieldChange: setDraft, onFieldCommit: commit })}
-          />
-        );
-      default: {
-        const never: never = section;
-        return never;
-      }
-    }
-  };
-
-  // The panel that is open: beside the toolbar on a wide window, in a drawer on a phone.
-  const editPanel =openPanel !== null && (
-    <div ref={panelRef} className={styles.panel} data-testid="edit-panel" data-panel={openPanel}>
-      {/* The histogram and the profile: one card of a phone's drawer; on a wider window, the first two things in the column. */}
-      <div className={styles.lead} data-card-name={openPanel === 'edit' && photoInfo ? 'Histogram and profile' : 'Histogram'}>
-        <Histogram bins={histogram?.bins ?? null} hdrWhiteBin={histogram?.hdrWhiteBin ?? null} />
-        {openPanel === 'edit' && photoInfo && (
-          <ProfileMenu
-            profiles={photoInfo.profiles}
-            profileId={shownRecipe.profile.id}
-            isDisabled={!canEdit || isBefore}
-            onSelect={handleProfile}
-            note={photoInfo.colorNote}
-            amount={
-              photoInfo.isRaw
-                ? {
-                    value: shownRecipe.profile.amount,
-                    onChange: (value) => handleSliderChange(PROFILE_AMOUNT_CONTROL, value),
-                    onCommit: (value) => handleSliderCommit(PROFILE_AMOUNT_CONTROL, value),
-                  }
-                : null
-            }
-            added={photoInfo.addedProfiles}
-            onAddProfile={photoInfo.takesAddedProfiles && cameraProfileStore ? (file) => void handleAddProfile(file) : null}
-            isAdding={isAddingProfile}
-            waiting={profileSignIn}
-            onRemoveProfile={cameraProfileStore ? setRemovingProfile : null}
-          />
-        )}
-      </div>
-      {isAreasOpen && (
-        <MaskPanel
-          recipe={shownRecipe}
-          selectedId={selectedAreaId}
-          isDisabled={!canEdit || isBefore || isCropping}
-          hiddenIds={hiddenMasks}
-          isHideDisabled={!isReady || isBefore}
-          masks={{
-            onAdd: handleAddArea,
-            onDuplicate: handleDuplicateArea,
-            onSelect: setSelectedAreaId,
-            onRename: (id, name) => commit({ [`areas.${id}.name`]: name }, 'Rename mask'),
-            onInvert: (id, isInverted) => {
-              commit({ [`areas.${id}.invert`]: isInverted }, `${labelOfArea(id)} ${isInverted ? 'inverted' : 'not inverted'}`);
-              // Inverting changes what the mask covers: the selected one shows for a moment, as after a change of shape.
-              if (id === selectedArea?.id) flashMask();
-            },
-            onDelete: (id) => {
-              commit(removeArea(id), `Delete ${labelOfArea(id)}`);
-              if (selectedAreaId === id) setSelectedAreaId(null);
-            },
-            onToggleHidden: (id) =>
-              setHiddenMasks((prev) => {
-                const next = new Set(prev);
-                if (!next.delete(id)) next.add(id);
-                return next;
-              }),
-          }}
-          edits={{
-            onChange: (control, value) => {
-              endMaskFlash();
-              handleSliderChange(control, value);
-            },
-            onCommit: handleSliderCommit,
-            onDraftChanges: (changes) => {
-              endMaskFlash();
-              setDraft(changes);
-            },
-            onCancelDraft: cancelDraft,
-            onCommitChanges: commit,
-          }}
-          components={{
-            selectedId: selectedComponentId,
-            onSelect: (areaId, componentId) => setChosenComponent({ areaId, componentId }),
-            onAdd: handleAddComponent,
-            onChange: (changes, label) => {
-              commit(changes, label);
-              flashMask();
-            },
-          }}
-          shape={{ place: areaFrame && docSize ? { frame: areaFrame, doc: docSize } : null, onChange: draftShape, onCommit: commitShape }}
-          brush={{ settings: maskBrush.settings, onChange: maskBrush.onSettingsChange }}
-          range={{
-            isPicking: rangePicker.isPicking,
-            onPick: rangePicker.setPicking,
-            onChange: (id, componentId, range) => {
-              setDraft({ [`${componentPath(id, componentId)}range`]: { ...range } });
-              flashMask();
-            },
-            onCommit: (id, componentId, range, label) => {
-              commit({ [`${componentPath(id, componentId)}range`]: { ...range } }, label);
-              flashMask();
-            },
-          }}
-        />
-      )}
-      {isSpotsOpen && (
-        <SpotPanel
-          recipe={shownRecipe}
-          selectedId={selectedSpotId}
-          isDisabled={!canEdit || isBefore || isCropping}
-          placeFrame={spotFrame && spotDoc ? { frame: spotFrame, doc: spotDoc } : null}
-          settings={spotTool.settings}
-          onSettingsChange={spotTool.onSettingsChange}
-          hide={{ isHidden: isSpotsHidden, isDisabled: !isReady || isBefore, onToggle: () => setIsSpotsHidden((was) => !was) }}
-          isTouch={isMobile}
-          onSelect={setSelectedSpotId}
-          onDraft={(id, spot) => setDraft(spotValues(id, spot))}
-          onCommit={(id, spot, label) => commit(spotValues(id, spot), label)}
-          onDelete={deleteSpot}
-          onDeleteAll={deleteAllSpots}
-        />
-      )}
-      {openPanel === 'edit' && (
-      <>
-      {PANEL_SECTIONS.filter((section) => isSectionShown(section, { isRaw: photoInfo?.isRaw === true, isMonochrome })).map(renderSection)}
-      <div className={styles.panelFooter} data-card-name="Reset all">
-        <button
-          type="button"
-          className={styles.toolButton}
-          disabled={!canEdit || isBefore || isAllDefault}
-          onClick={() => onSetRecipe(beforeRecipe(savedRecipe), 'Reset all edits')}
-        >
-          Reset all
-        </button>
-      </div>
-      </>
-      )}
-    </div>
-    );
 
   return (
-    <div className={styles.editView} data-testid="edit-view" data-status={status.kind}>
-      <Bar className={styles.toolbar} aria-label={isUnderAppHeader ? 'Photo and tools' : undefined}>
-        <button type="button" className={styles.toolButton} onClick={() => void handleClose()} aria-disabled={isBusy || undefined}>
-          <ArrowLeft size={16} aria-hidden />
-          <span>{closeLabel}</span>
-        </button>
-        {leftSections.length > 0 && !isMobile && (
-          <button
-            type="button"
-            className={styles.iconButton}
-            aria-label={isLeftOpen ? 'Hide the left column' : 'Show the left column'}
-            title={isLeftOpen ? 'Hide presets, versions and history' : 'Show presets, versions and history'}
-            onClick={() => setIsLeftOpen((v) => !v)}
-          >
-            {isLeftOpen ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
-          </button>
+    <EditSessionProvider value={session}>
+      <div className={styles.editView} data-testid="edit-view" data-status={status.kind}>
+        <EditBar />
+        <div className={styles.body}>
+          {!isMobile && <LeftColumn sections={leftSections} isOpen={isLeftOpen} onOpen={() => setIsLeftOpen(true)} />}
+          <main className={styles.main}>
+            <EditStage />
+            <StageBar
+              isBeforeToggled={isBeforeToggled}
+              onToggleBefore={() => {
+                if (!isBeforeToggled) showBefore();
+                setIsBeforeToggled(!isBeforeToggled);
+              }}
+              onToggleSplit={() => setIsSplit((v) => !v)}
+            />
+            {sizeNoteText && (
+              <p className={styles.sizeNote} data-testid="size-note">
+                {sizeNoteText}
+              </p>
+            )}
+            {writeRefusal !== null && (
+              <p className={styles.sizeNote} role="status" data-testid="write-refusal">
+                {writeRefusal}
+              </p>
+            )}
+            <p id={stageHintId} className="sr-only">
+              Arrow keys move a zoomed photo, Shift by more; plus and minus zoom in and out.
+            </p>
+            <EditNews news={announcer.news} />
+          </main>
+          {/* One landmark for the toolbar and the panel it opens. */}
+          <aside className={styles.side} aria-label="Edits">
+            {isMobile ? (
+              <MobileDrawers />
+            ) : (
+              <>
+                <EditPanel />
+                <EditToolbar tools={tools} activeId={openPanel} onSelect={selectTool} actions={toolbarActions} />
+              </>
+            )}
+          </aside>
+        </div>
+        {isHelpOpen && (
+          <Modal title="Edit shortcuts" width="lg" onClose={() => setIsHelpOpen(false)}>
+            <ShortcutHelp contexts={['edit']} />
+          </Modal>
         )}
-        <h1 ref={headingRef} className={styles.fileName} title={asset.fileName} tabIndex={-1}>
-          {asset.fileName}
-        </h1>
-        {/* The tools, in groups with a line between them: clipping warnings, framing, undo and redo, then copy and paste edits. */}
-        <ClippingButtons bins={histogram?.bins ?? null} isDisabled={!isReady} isHdr={(histogram?.hdrWhiteBin ?? null) !== null} />
-        {printProfiles && (
-          <PrintPreview
-            shelf={printProfiles}
-            describe={describePrintProfileBytes}
-            isDisabled={!isReady}
-            // The 8-bit fallback has no working space for the preview to run in.
-            {...(canEdit && engine && !engine.canExportHdr() ? { unavailable: 'Preview a print needs graphics that draw in floating point, which this browser does not offer.' } : {})}
+        {removingProfile && cameraProfileStore && (
+          <RemoveProfileDialog
+            name={removingProfile.name}
+            where={cameraProfileStore.trashName}
+            onRemove={() => handleRemoveProfile(removingProfile)}
+            onClose={() => setRemovingProfile(null)}
+            waiting={profileSignIn}
           />
         )}
-        <span className={styles.toolDivider} aria-hidden data-testid="tool-divider" />
-        <div className={styles.toolGroup}>
-          <button
-            type="button"
-            className={styles.iconButton}
-            aria-label="Rotate left"
-            title="Rotate left"
-            disabled={!canEdit || isBefore || isCropping}
-            onClick={() => commit(changedValues(savedRecipe, rotateRecipe(savedRecipe, false)), 'Rotate left')}
-          >
-            <RotateCcwSquare size={16} aria-hidden />
-          </button>
-          <button
-            type="button"
-            className={styles.iconButton}
-            aria-label="Rotate right"
-            title="Rotate right"
-            disabled={!canEdit || isBefore || isCropping}
-            onClick={() => commit(changedValues(savedRecipe, rotateRecipe(savedRecipe, true)), 'Rotate right')}
-          >
-            <RotateCwSquare size={16} aria-hidden />
-          </button>
-          <button
-            type="button"
-            className={styles.iconButton}
-            aria-label="Flip"
-            title="Flip left to right"
-            disabled={!canEdit || isBefore || isCropping}
-            onClick={() => commit(changedValues(savedRecipe, flipRecipe(savedRecipe)), 'Flip')}
-          >
-            <FlipHorizontal2 size={16} aria-hidden />
-          </button>
-          {hasFlipV && (
-            <button
-              type="button"
-              className={styles.iconButton}
-              aria-label="Flip vertical"
-              title="Flip top to bottom"
-              disabled={!canEdit || isBefore || isCropping}
-              onClick={() => commit({ 'framing.flipV': !framingFlipV(savedRecipe.framing) }, 'Flip vertical')}
-            >
-              <FlipVertical2 size={16} aria-hidden />
-            </button>
-          )}
-          <button
-            ref={cropButtonRef}
-            type="button"
-            className={styles.iconButton}
-            aria-label="Crop"
-            title="Crop (R)"
-            aria-pressed={isCropping}
-            disabled={!canEdit || isBefore}
-            onClick={() => (isCropping ? finishCrop(true) : startCrop())}
-          >
-            <Crop size={16} aria-hidden />
-          </button>
-        </div>
-        <span className={styles.toolDivider} aria-hidden data-testid="tool-divider" />
-        <div className={styles.toolGroup}>
-          <button type="button" className={styles.iconButton} aria-label="Undo" title="Undo (⌘Z)" aria-keyshortcuts="Meta+Z Control+Z" onClick={handleUndo}>
-            <Undo2 size={16} aria-hidden />
-          </button>
-          <button type="button" className={styles.iconButton} aria-label="Redo" title="Redo (⇧⌘Z)" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z" onClick={handleRedo}>
-            <Redo2 size={16} aria-hidden />
-          </button>
-        </div>
-        {(onCopyEdits || onPasteEdits) && (
-          <>
-            <span className={styles.toolDivider} aria-hidden data-testid="tool-divider" />
-            <div className={styles.toolGroup}>
-              {onCopyEdits && (
-                <button type="button" className={styles.iconButton} aria-label="Copy edits" title="Copy edits (⇧⌘C)" disabled={!isReady || isCropping} onClick={() => handleCopyPaste('copyEdits')}>
-                  <ClipboardCopy size={16} aria-hidden />
-                </button>
-              )}
-              {onPasteEdits && (
-                <button
-                  type="button"
-                  className={styles.iconButton}
-                  aria-label="Paste edits"
-                  title="Paste edits (⇧⌘V)"
-                  disabled={!canEdit || isCropping || !canPasteEdits}
-                  onClick={() => handleCopyPaste('pasteEdits')}
-                >
-                  <ClipboardPaste size={16} aria-hidden />
-                </button>
-              )}
-            </div>
-          </>
+        {isCopyDialogOpen && onCopyEdits && (
+          <CopyEditsDialog
+            sourceName={asset.fileName}
+            groups={RECIPE_GROUPS.map((g) => ({ id: g.id, label: g.label }))}
+            initial={DEFAULT_COPY_GROUPS}
+            onCopy={(ids) => {
+              setIsCopyDialogOpen(false);
+              const groupIds = RECIPE_GROUPS.map((g) => g.id).filter((id) => ids.includes(id));
+              onCopyEdits({ values: pickGroups(saved, groupIds), groupIds, sourceName: asset.fileName });
+            }}
+            onClose={() => setIsCopyDialogOpen(false)}
+          />
         )}
-        {onDone && (
-          <button type="button" className={styles.primaryButton} onClick={handleDone} disabled={!isReady} aria-disabled={isBusy || undefined}>
-            <Check size={16} aria-hidden />
-            <span>Done</span>
-          </button>
-        )}
-        {onExport && (
-          <button type="button" className={styles.primaryButton} onClick={() => void handleExport()} disabled={!isReady} aria-disabled={isBusy || undefined}>
-            <Download size={16} aria-hidden />
-            <span>Export</span>
-          </button>
-        )}
-      </Bar>
-      <div className={styles.body}>
-        {!isMobile && <LeftColumn sections={leftSections} isOpen={isLeftOpen} onOpen={() => setIsLeftOpen(true)} />}
-        <main className={styles.main}>
-          <div
-            ref={stageRef}
-            className={styles.stage}
-            tabIndex={0}
-            role="group"
-            aria-label="Photo"
-            aria-describedby={stageHintId}
-            onKeyDown={handleStageKeyDown}
-            onPointerDown={handleStagePointerDown}
-            onPointerMove={handleStagePointerMove}
-            onPointerUp={handleStagePointerUp}
-            onPointerCancel={handleStagePointerUp}
-            onPointerLeave={pixel.onPointerLeave}
-            data-brush={maskBrush.isActive || spotTool.isActive || undefined}
-          >
-            {/* Until this photo is ready the canvas may hold the last one's picture: it is not shown, nor anything over it but this photo's. */}
-            <canvas
-              key={canvasKey}
-              ref={canvasRef}
-              className={`${styles.canvas} ${isReady ? '' : styles.canvasWaiting}`}
-              role="img"
-              aria-label={photoLabel}
-              data-testid="edit-canvas"
-              data-shown={isReady}
-            />
-            {storedPreviewUrl && !isReady && status.kind !== 'error' && (
-              // A new element for each photo's preview: one whose src changes goes on showing the last picture until the next has loaded.
-              <img key={storedPreviewUrl} className={styles.storedPreview} src={storedPreviewUrl} alt="" data-testid="stored-preview" draggable={false} />
-            )}
-            {(isLoadingFull || isLoadingDetail || (storedPreviewUrl && !isReady && status.kind !== 'error')) && (
-              <div className={styles.loadingBadge} data-testid="loading-badge">
-                {isLoadingFull || isLoadingDetail ? 'Loading full resolution…' : 'Loading…'}
-                {(isLoadingFull || isLoadingDetail) && (
-                  <ProgressBar className={styles.loadingBar} fraction={loadingProgress} label="Loading full resolution" data-testid="loading-progress" />
-                )}
-              </div>
-            )}
-            {isPickingFringe && fringePickBox && fringeDocSize && (
-              <RangePicker
-                imageBox={fringePickBox}
-                documentSize={fringeDocSize}
-                hint="Click a coloured fringe · Esc to cancel"
-                onPick={(p) => void handleFringePick(p.x, p.y)}
-                onCancel={() => closeTool('pickFringe')}
-              />
-            )}
-            {isPickingWb && wbPickBox && wbDocSize && (
-              <WhiteBalancePicker
-                imageBox={wbPickBox}
-                documentSize={wbDocSize}
-                onPick={(x, y) => void handleWhiteBalancePick(x, y)}
-                onCancel={() => closeTool('pickWhiteBalance')}
-              />
-            )}
-            {gridBox && <StraightenGrid left={gridBox.left} top={gridBox.top} width={gridBox.width} height={gridBox.height} />}
-            {isLevelling && canEdit && <LevelTool onLine={handleLevelLine} onCancel={() => closeTool('level')} />}
-            {guidesBox && guidesDoc && (
-              <PerspectiveGuides
-                box={guidesBox}
-                docSize={guidesDoc}
-                geometryKey={JSON.stringify(savedRecipe.framing)}
-                onApply={handleGuidesApply}
-                onCancel={() => closeTool('guides')}
-                returnFocusTo={guidesButtonRef}
-                onBarRoom={setGuidesRoom}
-              />
-            )}
-            {areaHandles}
-            {spotHandles}
-            {maskBrush.cursor}
-            {spotTool.cursor}
-            {rangePicker.overlay}
-            {targetedOverlay}
-            {isReady && <PixelReadout store={pixel.store} photoKey={photoKey} />}
-            {splitBox && (
-              <SplitView imageBox={splitBox} beforeSrc={beforeSrc} at={splitAt} onChange={setSplitAt} isSwapped={isSplitSwapped} onSwap={handleSplitSwap} />
-            )}
-            {cropDraft && cropBox && (
-              <CropTool
-                imageBox={cropBox.box}
-                imageSize={cropBox.size}
-                rect={cropDraft}
-                onChange={changeCrop}
-                onDone={() => finishCrop(true)}
-                onCancel={() => finishCrop(false)}
-                onBarRoom={setCropRoom}
-              />
-            )}
-            {isBefore && isReady && <span className={styles.beforeBadge}>Before</span>}
-            {!isBefore && isReady && hiddenTitles.length > 0 && (
-              <span className={styles.beforeBadge} data-testid="hidden-badge">
-                {withoutLabel}
-              </span>
-            )}
-            {!(storedPreviewUrl && status.kind !== 'error' && !isReady) && <LoadStatus status={status} onClose={onClose} closeLabel={closeLabel} />}
-            <EditProblem problem={announcer.problem} onDismiss={announcer.dismissProblem} />
-          </div>
-          <div className={styles.stageBar} role="group" aria-label="View">
-            <div className={styles.toolGroup}>
-              <ZoomField
-                zoom={view && isReady ? view.zoom * workingScale : 1}
-                onZoom={(next) => engine?.setZoom(next / workingScale)}
-                isDisabled={!isReady}
-                hint={!isReady || view?.isFit ? 'Zoom: the whole photo fits. Type a level from 10 to 400% and press Enter' : "Zoom, of the photo's full size. Type a level from 10 to 400% and press Enter"}
-                data-testid="zoom-readout"
-              />
-              <button
-                type="button"
-                className={styles.toolButton}
-                aria-pressed={isReady ? view?.isFit ?? true : true}
-                title="Fit the whole photo in the window"
-                onClick={() => engine?.fit()}
-                disabled={!isReady}
-              >
-                Fit
-              </button>
-              <button
-                type="button"
-                className={styles.toolButton}
-                aria-pressed={isReady && !view?.isFit && zoomPercent === 100}
-                title="Full size: one pixel of the photo to one pixel of the screen (100%)"
-                onClick={() => engine?.setZoom(1 / workingScale)}
-                disabled={!isReady}
-              >
-                Full
-              </button>
-            </div>
-            <div className={styles.toolGroup}>
-              <button
-                type="button"
-                className={styles.iconButton}
-                aria-label="Before"
-                aria-pressed={isBeforeToggled}
-                title="Before and after (hold \)"
-                onClick={() => {
-                  if (!isBeforeToggled) showBefore();
-                  setIsBeforeToggled(!isBeforeToggled);
-                }}
-                disabled={!isReady}
-              >
-                <Eye size={16} aria-hidden />
-              </button>
-              <button
-                type="button"
-                className={styles.iconButton}
-                aria-label="Split"
-                aria-pressed={isSplit}
-                title="Before and after side by side"
-                onClick={() => setIsSplit((v) => !v)}
-                disabled={!isReady || isCropping}
-              >
-                <SplitSquareHorizontal size={16} aria-hidden />
-              </button>
-            </div>
-          </div>
-          {sizeNoteText && (
-            <p className={styles.sizeNote} data-testid="size-note">
-              {sizeNoteText}
-            </p>
-          )}
-          {writeRefusal !== null && (
-            <p className={styles.sizeNote} role="status" data-testid="write-refusal">
-              {writeRefusal}
-            </p>
-          )}
-          <p id={stageHintId} className="sr-only">
-            Arrow keys move a zoomed photo, Shift by more; plus and minus zoom in and out.
-          </p>
-          <EditNews news={announcer.news} />
-        </main>
-        {/* One landmark for the toolbar and the panel it opens. */}
-        <aside className={styles.side} aria-label="Edits">
-          {isMobile ? (
-            <>
-              {mobileDrawer !== null && (
-                <Drawer
-                  key={mobileDrawer}
-                  label={mobileDrawer === 'sections' ? sectionsLabel : mobileDrawer === 'filmstrip' ? 'Filmstrip' : mobileDrawer === 'mask' ? 'Mask' : mobileDrawer === 'spot' ? 'Spot fixes' : 'Edit'}
-                  side={isMobileLandscape ? 'right' : 'bottom'}
-                  isModal={false}
-                  className={mobileDrawer === 'filmstrip' ? `${styles.drawer} ${styles.stripDrawer}` : styles.drawer}
-                  // Edit and Mask stay open through a press on the photo: a mask is dragged there, and Level and the white-balance picker are used there.
-                  closesOnOutsidePress={mobileDrawer === 'sections' || mobileDrawer === 'filmstrip'}
-                  anchor={mobileMenuRef}
-                  onClose={closeMobileDrawer}
-                >
-                  {mobileDrawer === 'sections' && (
-                    <div ref={sectionCardsRef} className={styles.cards}>
-                      {leftSections.map((section) => (
-                        <section key={section.id} className={styles.card} aria-label={section.title}>
-                          <h2 className={styles.cardTitle}>{section.title}</h2>
-                          <div className={styles.cardBody}>{section.content}</div>
-                        </section>
-                      ))}
-                    </div>
-                  )}
-                  {mobileDrawer === 'filmstrip' && filmstrip && <Filmstrip items={filmstrip.items} currentId={filmstrip.currentId} onOpen={openFromStrip} thumbnails={filmstrip.thumbnails} />}
-                  {(mobileDrawer === 'edit' || mobileDrawer === 'mask' || mobileDrawer === 'spot') && editPanel}
-                  {/* Under a row of cards: how many there are, and which is in view. A phone on its side has them in one column. */}
-                  {!isMobileLandscape && mobileDrawer !== 'filmstrip' && mobileDrawer !== 'spot' && (
-                    <CardDots
-                      scroller={mobileDrawer === 'sections' ? sectionCardsRef : panelRef}
-                      label={mobileDrawer === 'sections' ? 'Presets, versions and history' : mobileDrawer === 'mask' ? 'Mask cards' : 'Edit sections'}
-                    />
-                  )}
-                </Drawer>
-              )}
-              <EditMobileMenu ref={mobileMenuRef} items={mobileItems} openId={mobileDrawer} onSelect={selectMobileItem} />
-            </>
-          ) : (
-            <>
-              {editPanel}
-              <EditToolbar tools={tools} activeId={openPanel} onSelect={selectTool} actions={toolbarActions} />
-            </>
-          )}
-        </aside>
+        {filmstrip && !isMobile && <Filmstrip items={filmstrip.items} currentId={filmstrip.currentId} onOpen={openFromStrip} thumbnails={filmstrip.thumbnails} />}
       </div>
-      {isHelpOpen && (
-        <Modal title="Edit shortcuts" width="lg" onClose={() => setIsHelpOpen(false)}>
-          <ShortcutHelp contexts={['edit']} />
-        </Modal>
-      )}
-      {removingProfile && cameraProfileStore && (
-        <RemoveProfileDialog
-          name={removingProfile.name}
-          where={cameraProfileStore.trashName}
-          onRemove={() => handleRemoveProfile(removingProfile)}
-          onClose={() => setRemovingProfile(null)}
-          waiting={profileSignIn}
-        />
-      )}
-      {isCopyDialogOpen && onCopyEdits && (
-        <CopyEditsDialog
-          sourceName={asset.fileName}
-          groups={RECIPE_GROUPS.map((g) => ({ id: g.id, label: g.label }))}
-          initial={DEFAULT_COPY_GROUPS}
-          onCopy={(ids) => {
-            setIsCopyDialogOpen(false);
-            const groupIds = RECIPE_GROUPS.map((g) => g.id).filter((id) => ids.includes(id));
-            onCopyEdits({ values: pickGroups(savedRecipe, groupIds), groupIds, sourceName: asset.fileName });
-          }}
-          onClose={() => setIsCopyDialogOpen(false)}
-        />
-      )}
-      {filmstrip && !isMobile && <Filmstrip items={filmstrip.items} currentId={filmstrip.currentId} onOpen={openFromStrip} thumbnails={filmstrip.thumbnails} />}
-    </div>
+    </EditSessionProvider>
   );
 }
