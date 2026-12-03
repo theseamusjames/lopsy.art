@@ -3490,7 +3490,10 @@ class PhotoEngine implements DevelopEngine {
 
   private setView(view: View): void {
     this.view = view;
-    if (!this.isFullResolution() && view.zoom * this.pixelScale >= FULL_RESOLUTION_ZOOM && this.loaded) {
+    // Only the screen's engine follows its zoom to the full size. A hidden engine (exports, previews) has a 1 × 1
+    // canvas, whose fitted zoom is past the threshold: it would load the full size with every photo. It loads it
+    // only when an output asks (`atSize`, the export renderer's 'full').
+    if (this.isScreen && !this.isFullResolution() && view.zoom * this.pixelScale >= FULL_RESOLUTION_ZOOM && this.loaded) {
       this.ensureFullResolution().catch((err: unknown) => {
         if (!(err instanceof DecodeAbortedError)) console.warn('Photonamous: the full-size image could not be loaded', err);
       });
