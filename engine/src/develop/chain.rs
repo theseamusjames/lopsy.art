@@ -165,7 +165,7 @@ pub const LEGACY_STAGES: [Stage; 8] = [
 
 /// The stages with the working space, in order, after the tone pass. Noise
 /// reduction, defringe and haze have run on scene data by then
-/// ([`scene_stages`]); the image adjustments, the old colour by hue and the
+/// ([`enter_working_space`]); the image adjustments, the old colour by hue and the
 /// old areas pass do not run at all (the tone pass and the look pass do
 /// their jobs). Sharpening and finish still assume sRGB-encoded values, so
 /// consecutive ones that draw run inside one conversion there and one back.
@@ -253,53 +253,67 @@ pub fn run(engine: &mut EngineInner, run: ChainRun) -> Result<(), String> {
 fn enter(engine: &mut EngineInner, run: ChainRun) -> Result<(), String> {
     expect_space(engine, CompositeSpace::Layers, "The chain");
     run.settle("Area masks", super::masks::build(engine))?;
-    let has_raw = engine.raw_develop.is_some();
-    run.settle("RAW develop", compositor::apply_raw_develop(engine))?;
     if engine.working_space.is_some() {
-        if has_raw {
-            engine.composite_space = CompositeSpace::Scene;
-        }
         return enter_working_space(engine, run);
     }
+    super::scene_cache::forget(engine);
+    run.settle("RAW develop", compositor::apply_raw_develop(engine))?;
     engine.composite_space = CompositeSpace::Display;
     run.settle("Spot fixes", super::spots::apply(engine))
 }
 
-/// Into the working space after the RAW step: the tone step for a RAW
-/// photo (the RAW step left scene data), the input step for any other;
-/// then the stages on scene data ([`scene_stages`]). The tone pass also
-/// holds tone on scene data; a photo that is not RAW runs it only when that
-/// has something to do.
+/// Into the working space: the RAW step (which leaves scene data) for a
+/// RAW photo, the input step for any other; then the stages on scene data
+/// (noise reduction, defringe, haze) and the tone pass. The tone pass also holds tone on
+/// scene data; a photo that is not RAW runs it only when that has something
+/// to do. A live frame takes the scene image from `develop::scene_cache`
+/// when nothing it is made of changed since a frame kept it.
 fn enter_working_space(engine: &mut EngineInner, run: ChainRun) -> Result<(), String> {
     let Some(ws) = engine.working_space else { return Ok(()) };
     let is_raw = engine.raw_develop.is_some();
-    if !is_raw {
-        run.settle("Input step", compositor::convert_composite(engine, super::working_space::Conversion::Input(ws.source)))?;
-        compositor::capture_into(engine, engine.neutral_capture);
+    let key = matches!(run, ChainRun::Live | ChainRun::LivePhoto).then(|| super::scene_cache::key(engine)).flatten();
+    let is_restored = key.as_ref().is_some_and(|key| super::scene_cache::restore(engine, key));
+    if !is_restored {
+        // Whether every step drew: only then is the result worth keeping.
+        let mut is_whole = true;
+        let mut step = |what: &str, result: Result<(), String>| {
+            is_whole &= result.is_ok();
+            run.settle(what, result)
+        };
+        if is_raw {
+            step("RAW develop", compositor::apply_raw_develop(engine))?;
+        } else {
+            step("Input step", compositor::convert_composite(engine, super::working_space::Conversion::Input(ws.source)))?;
+            compositor::capture_into(engine, engine.neutral_capture);
+        }
+        // A live frame whose RAW or input step failed goes on from the layers,
+        // and its stages assume scene data: it is wrong, but it is shown.
+        engine.composite_space = CompositeSpace::Scene;
+        // The stages on scene data, before the tone pass (and before the
+        // scene statistics are read, so they describe what the tone pass
+        // sees): noise reduction on the linear data as it is
+        // (`lopsy_core::denoise`), then defringe (`lopsy_core::defringe`),
+        // then haze (`lopsy_core::linear_detail`). Each is skipped when it
+        // has nothing to do.
+        step("Spot fixes", super::spots::apply(engine))?;
+        step("Noise reduction", super::denoise::apply(engine))?;
+        step("Defringe", super::defringe::apply(engine))?;
+        step("Haze", super::detail::apply_haze(engine))?;
+        let is_live = matches!(run, ChainRun::Live | ChainRun::LivePhoto);
+        match key {
+            Some(key) if is_whole => super::scene_cache::offer(engine, key),
+            // An export leaves the live frames' image as it is.
+            _ if is_live => super::scene_cache::forget(engine),
+            _ => {}
+        }
     }
-    // A live frame whose RAW or input step failed goes on from the layers,
-    // and its stages assume scene data: it is wrong, but it is shown.
     engine.composite_space = CompositeSpace::Scene;
-    run.settle("Spot fixes", super::spots::apply(engine))?;
-    scene_stages(engine, run)?;
     compositor::capture_into(engine, engine.scene_capture);
     if is_raw || super::tone::scene_is_active(engine) {
         run.settle("Tone", compositor::apply_tone(engine))?;
     }
     engine.composite_space = CompositeSpace::Rendered;
     Ok(())
-}
-
-/// The stages on scene data, before the tone pass (and before the scene
-/// statistics are read, so they describe what the tone pass sees): noise
-/// reduction on the linear data as it is (`lopsy_core::denoise`), then
-/// defringe (`lopsy_core::defringe`), then haze
-/// (`lopsy_core::linear_detail`). Each is skipped when it has nothing to do.
-fn scene_stages(engine: &mut EngineInner, run: ChainRun) -> Result<(), String> {
-    expect_space(engine, CompositeSpace::Scene, "The scene stages");
-    run.settle("Noise reduction", super::denoise::apply(engine))?;
-    run.settle("Defringe", super::defringe::apply(engine))?;
-    run.settle("Haze", super::detail::apply_haze(engine))
 }
 
 /// `stages` over the composite; with the working space each stage that

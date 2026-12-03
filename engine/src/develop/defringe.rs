@@ -1,7 +1,7 @@
 //! Defringe (stage 2f): the GPU side of `lopsy_core::defringe`, whose
 //! module notes give the method. It runs on the scene linear composite
 //! after noise reduction and before haze and the tone pass
-//! (`chain::scene_stages`), with the working space only.
+//! (`chain::enter_working_space`), with the working space only.
 //!
 //! The passes: the guide (`defringe_guide.wgsl`: log luminance and each
 //! band's fringe weight) into one pooled texture; the window across

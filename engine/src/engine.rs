@@ -262,6 +262,9 @@ pub struct EngineInner {
     /// The heal spots' boundary samples, kept until the spots or the whole
     /// picture's size change (`develop::spots::SampleCache`).
     pub spot_samples: crate::develop::spots::SampleCache,
+    /// The live frame's image after the scene stages, while nothing it is
+    /// made of changes (`develop::scene_cache`).
+    pub scene_cache: crate::develop::scene_cache::SceneCache,
     pub bg_color: [f32; 4],
     /// Document color mode: 0 = RGB (also grayscale/indexed, which are
     /// RGBA-constrained), 1 = Lab, 2 = CMYK. Drives the display-decode branch
@@ -497,6 +500,7 @@ impl EngineInner {
             is_picture_waiting: false,
             composite_space: crate::develop::chain::CompositeSpace::Layers,
             spot_samples: Default::default(),
+            scene_cache: Default::default(),
             bg_color: [1.0, 1.0, 1.0, 1.0],
             doc_color_mode: 0,
             needs_recomposite: true,

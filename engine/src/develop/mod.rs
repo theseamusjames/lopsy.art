@@ -647,6 +647,7 @@ pub mod look;
 pub mod masks;
 pub mod output;
 pub mod print_preview;
+pub mod scene_cache;
 pub mod spots;
 pub mod strokes;
 pub mod tile;

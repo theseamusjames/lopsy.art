@@ -1,7 +1,7 @@
 //! The document's noise reduction with the working space (stage 2n): the
 //! GPU side of `lopsy_core::denoise`, whose module notes give the method,
 //! the noise model and what each slider does. It runs on the scene linear
-//! composite before haze and the tone pass (`chain::scene_stages`),
+//! composite before haze and the tone pass (`chain::enter_working_space`),
 //! with no display encoding round it. Without the working space, and for an
 //! area's layer, noise reduction is [`super::detail::apply_noise_reduction`].
 //!

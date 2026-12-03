@@ -2450,6 +2450,18 @@ fn swaps_with_composite(engine: &EngineInner, scratch: TextureHandle) -> bool {
     pool.get(scratch).is_some() && pool.get(engine.composite_texture).is_some() && pool.get_size(scratch) == size && pool.get_size(engine.composite_texture) == size
 }
 
+/// The composite copied, texel for texel, into the document-sized `texture`.
+pub(crate) fn copy_composite_into(engine: &mut EngineInner, texture: TextureHandle) -> Result<(), String> {
+    let is_copied = doc_pass(engine, &engine.shaders.copy_exact, ()).texture("u_tex", engine.composite_texture).draw(Target::Texture(texture));
+    if is_copied { Ok(()) } else { Err("the composite could not be copied".to_string()) }
+}
+
+/// The document-sized `texture` copied, texel for texel, over the composite.
+pub(crate) fn copy_into_composite(engine: &mut EngineInner, texture: TextureHandle) -> Result<(), String> {
+    let is_copied = doc_pass(engine, &engine.shaders.copy_exact, ()).texture("u_tex", texture).draw(Target::Framebuffer(engine.composite_fbo));
+    if is_copied { Ok(()) } else { Err("the kept image could not be copied".to_string()) }
+}
+
 /// The composite copied into scratch B, to come back with
 /// [`take_scratch_b`] (the live frame's split at sharpening).
 pub(crate) fn set_aside_in_scratch_b(engine: &mut EngineInner) -> Result<(), String> {

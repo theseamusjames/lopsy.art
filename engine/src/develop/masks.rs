@@ -234,7 +234,7 @@ pub(crate) fn stage_one_is_described(engine: &EngineInner) -> bool {
 
 /// The stage-1 key of the engine as it is, or `None` while stage 1 holds
 /// something no key describes ([`stage_one_is_described`]).
-fn stage_one_key(engine: &EngineInner) -> Option<StageOneKey> {
+pub(crate) fn stage_one_key(engine: &EngineInner) -> Option<StageOneKey> {
     if !stage_one_is_described(engine) {
         return None;
     }

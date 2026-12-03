@@ -469,6 +469,16 @@ fn a_failed_frame_is_an_error_from_the_scene_statistics() {
     assert!(read.is_err(), "statistics of a frame that failed: {read:?}");
 }
 
+/// Two live frames of the same document: the second keeps its scene image
+/// (`develop::scene_cache`), so the textures in use after it are those
+/// every later frame holds.
+fn settled(engine: &mut EngineInner) {
+    for _ in 0..2 {
+        engine.needs_recomposite = true;
+        compositor::render(engine);
+    }
+}
+
 /// Textures the pool has lent out and not had back.
 fn textures_in_use(engine: &EngineInner) -> usize {
     engine.texture_pool.live_entry_count() - engine.texture_pool.free_entry_count()
@@ -484,7 +494,7 @@ fn textures_in_use(engine: &EngineInner) -> usize {
 fn only_an_engine_that_reads_statistics_keeps_the_rendered_image() {
     let (w, h) = (32u32, 8u32);
     let Some(mut export) = hdr_document(w, h) else { return };
-    compositor::render(&mut export);
+    settled(&mut export);
     let before_export = textures_in_use(&export);
     let _ = now(compositor::composite_for_export(&mut export));
     let _ = now(commands::develop::read_hdr_output_f32(&mut export, 4.0));
@@ -497,7 +507,7 @@ fn only_an_engine_that_reads_statistics_keeps_the_rendered_image() {
     let expected = now(commands::develop::read_develop_histogram(&mut from_the_start));
 
     let Some(mut engine) = hdr_document(w, h) else { return };
-    compositor::render(&mut engine);
+    settled(&mut engine);
     let in_use = textures_in_use(&engine);
     let first = now(commands::develop::read_develop_histogram(&mut engine));
     assert_eq!(first, expected, "the first read draws the frame again and counts it");
@@ -700,7 +710,7 @@ fn a_sized_read_that_would_enlarge_or_is_empty_is_an_error_and_every_path_gives_
 
     let (w, h) = (32u32, 8u32);
     let Some(mut engine) = hdr_document(w, h) else { return };
-    compositor::render(&mut engine);
+    settled(&mut engine);
     let baseline = textures_in_use(&engine);
     for (sw, sh) in [(w + 1, h), (w, h + 1), (2 * w, 2 * h), (0, 4), (4, 0)] {
         let hdr = block_on(commands::develop::read_hdr_output_f32_sized(&mut engine, 4.0, sw, sh));
@@ -830,7 +840,7 @@ fn the_mask_view_split_holds_no_texture_after_the_frame() {
     let (w, h) = (32u32, 8u32);
     let Some(mut engine) = sharpened_document(w, h) else { return };
     let _ = now(commands::develop::read_develop_histogram(&mut engine));
-    compositor::render(&mut engine);
+    settled(&mut engine);
     let in_use = textures_in_use(&engine);
     commands::develop::set_image_detail_mask_view(&mut engine, true);
     compositor::render(&mut engine);

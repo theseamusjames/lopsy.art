@@ -223,7 +223,9 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   do not run at all then. Noise reduction (`lopsy_core::denoise`, on the
   linear data as it is, scaled by the photo's own noise), defringe
   (`lopsy_core::defringe`, `setDevelopDefringe`) and haze run on
-  scene data before the tone pass (`develop::chain::scene_stages`), and large
+  scene data before the tone pass (`develop::chain::enter_working_space`;
+  a live frame keeps their result while nothing it is made of changes,
+  `develop::scene_cache`), and large
   and small details on rendered data after it (`lopsy_core::linear_detail`;
   `setImageDetail` and `setImageLocalContrast` drive them). The stages that
   still assume sRGB-encoded values (sharpening, finish) run inside a
