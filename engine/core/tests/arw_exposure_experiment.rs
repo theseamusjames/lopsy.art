@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 
 use lopsy_core::arw::{self, linear as arw_linear};
-use lopsy_core::dng::linear::render_binned_linear_for;
+use lopsy_core::raw::plane::render_binned_linear_for;
 use lopsy_core::container::tiff::TiffReader;
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raw::stage::{scene_reference, tone_settings};

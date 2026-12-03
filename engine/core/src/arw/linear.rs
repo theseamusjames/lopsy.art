@@ -3,8 +3,8 @@
 //! renders. [`prepare_arw`] makes the prepared plane with the DNG decode's
 //! own `fill_plane` (the stored values through the file's linearization,
 //! minus Sony's black level, over its white level, cropped, times the
-//! as-shot gains); [`ArwRenderParams`] is a `dng::linear::PlaneParams`, so
-//! `dng::linear::render_linear_band` and `render_binned_linear_for` render
+//! as-shot gains); [`ArwRenderParams`] is a `raw::plane::PlaneParams`, so
+//! `raw::plane::render_linear_band` and `render_binned_linear_for` render
 //! it, with the same units and the same band contract as a Bayer DNG's.
 //!
 //! The develop settings follow a RAF's model, not a DNG's: one fixed
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{read_info, read_mosaic, ArwColour};
 use crate::black_level::BlackLevels;
-use crate::dng::linear::{fill_plane, plane_scales, DngKind, PlaneLayout, PlaneMapping, PlaneParams, StoredPlane};
+use crate::raw::plane::{fill_plane, plane_scales, PlaneKind, PlaneLayout, PlaneMapping, PlaneParams, StoredPlane};
 use crate::dng::camera_color::{DngCalibration, DngWhiteBalance};
 use crate::raw::settings::RawDevelopSettings;
 
@@ -52,12 +52,12 @@ pub struct ArwRenderParams {
     pub camera_model: String,
     /// The exposure the develop chain opens with, in stops: matched to the
     /// camera's embedded preview by the RAW interface's prepare
-    /// (`exposure::match_develop_exposure`), 0 otherwise. Carried here so
+    /// (`match_develop_exposure`), 0 otherwise. Carried here so
     /// every worker and mode gets the same; the baked decode never reads it.
     #[serde(default)]
     pub default_exposure_ev: f32,
     /// What the renders need to reconstruct clipped channels, measured by
-    /// the RAW interface's prepare (`dng::linear::measure_highlight_chroma`);
+    /// the RAW interface's prepare (`raw::plane::measure_highlight_chroma`);
     /// `None` (and not written) otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub highlight_chroma: Option<crate::raw::highlights::ChromaGrid>,
@@ -72,7 +72,7 @@ impl ArwRenderParams {
 
 impl PlaneParams for ArwRenderParams {
     fn layout(&self) -> PlaneLayout {
-        PlaneLayout { width: self.width, height: self.height, kind: DngKind::Bayer, samples_per_pixel: 1, cfa: self.cfa, orientation: self.orientation }
+        PlaneLayout { width: self.width, height: self.height, kind: PlaneKind::Bayer, samples_per_pixel: 1, cfa: self.cfa, orientation: self.orientation }
     }
 
     fn highlight_chroma(&self) -> Option<&crate::raw::highlights::ChromaGrid> {
@@ -109,7 +109,7 @@ pub fn prepare_arw(data: &[u8]) -> Result<ArwPrepared, String> {
     let (scales, _) = plane_scales(&black, &[], &[], &[stored.white], w, h, 1)?;
     let source = StoredPlane { values: &mosaic.values, width: stored.width as usize, samples: 1, top, left, width_out: w, height_out: h };
     let table = mosaic.table.as_deref();
-    let mapping = PlaneMapping { kind: DngKind::Bayer, cfa, table, black: &black, black_origin: (0, 0), scales: &scales, gain: stored.as_shot_gain, maps: None };
+    let mapping = PlaneMapping { kind: PlaneKind::Bayer, cfa, table, black: &black, black_origin: (0, 0), scales: &scales, gain: stored.as_shot_gain, maps: None };
     let plane = fill_plane(&source, |v| v, &mapping)?;
     let params = ArwRenderParams {
         width: c.width,
@@ -137,7 +137,7 @@ pub fn prepare_arw(data: &[u8]) -> Result<ArwPrepared, String> {
 /// The develop settings an ARW opens with: the as-shot white balance
 /// (`wbRatio` 1), the file's matrix, `default_exposure_ev` (an ARW records
 /// no baseline exposure: the RAW interface matches it to the camera's
-/// preview, `exposure::match_develop_exposure`; 0 from `prepare_arw` alone),
+/// preview, `match_develop_exposure`; 0 from `prepare_arw` alone),
 /// and the Standard look's base curve and saturation
 /// (`raw::OpeningLook::default`).
 pub fn develop_defaults(params: &ArwRenderParams) -> RawDevelopSettings {
@@ -181,3 +181,33 @@ pub fn white_balance_for_temperature(params: &ArwRenderParams, kelvin: f32, tint
 }
 
 const NO_CALIBRATION: &str = "This camera has no measured colour data, so its white balance has no colour temperature";
+
+/// The exposure (stops) at which the develop chain's default rendering of a
+/// prepared ARW has the median brightness of the camera's embedded preview,
+/// or `None` without a usable preview: [`match_develop_exposure_with`] and
+/// [`develop_defaults`].
+pub fn match_develop_exposure(data: &[u8], params: &ArwRenderParams, plane: &[f32]) -> Option<f32> {
+    match_develop_exposure_with(data, params, plane, &develop_defaults(params)).map(|m| m.ev)
+}
+
+/// The exposure (stops) at which the develop chain's rendering of a
+/// prepared ARW with `settings` (its exposure replaced) has the median
+/// brightness of the camera's embedded preview, or `None` without a usable
+/// preview. The rendering is the chain's CPU references at that exposure:
+/// `scene_reference` (white balance, matrix, exposure into linear Rec.
+/// 2020), the scene tone step with every slider at 0, the tone step (the
+/// settings' base curve and its shoulder) and the SDR output step for sRGB,
+/// so the median is matched after the curve, whatever the curve. It is
+/// rendered on the binned view of the plane at the preview's long edge,
+/// reduced to the preview's pixel count (a quarter of it moved the median
+/// by 0.011), and bisected over [`MIN_EV`](crate::raw::preview::MIN_EV)..[`MAX_EV`](crate::raw::preview::MAX_EV) to 1/256 stop on
+/// every 8th pixel of it ([`match_rendered_median`](crate::raw::preview::match_rendered_median)); the median is the one
+/// [`whole_picture_preview`](crate::raw::preview::whole_picture_preview) takes (encoded Rec. 709 luminance of linear
+/// sRGB). The match comes with that median.
+pub fn match_develop_exposure_with(data: &[u8], params: &ArwRenderParams, plane: &[f32], settings: &crate::raw::settings::RawDevelopSettings) -> Option<crate::raw::preview::PreviewMatch> {
+    let (ow, oh) = params.oriented_size();
+    use crate::raw::preview::{match_preview, preview_sized_view, whole_picture_preview, MAX_EV, MIN_EV};
+    let preview = whole_picture_preview(data, ow, oh)?;
+    let (sw, sh, rgba) = preview_sized_view(plane, params, &preview)?;
+    Some(match_preview(&rgba, sw, sh, settings, &preview, (MIN_EV, MAX_EV)))
+}

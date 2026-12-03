@@ -29,7 +29,7 @@
 //!
 //! [`prepare_with`](super::prepare_with) takes one; [`prepare`](super::prepare)
 //! uses the default. The ARW exposure match always runs through whichever
-//! curve is chosen (`arw::exposure::match_develop_exposure_with`), so a
+//! curve is chosen (`arw::linear::match_develop_exposure_with`), so a
 //! curve that lifts the midtones opens at a lower exposure rather than
 //! counting the lift twice.
 //!
@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn another_curve_takes_the_exposure_its_own_match_would_give() {
-        use crate::arw::exposure::match_rendered_median;
+        use crate::raw::preview::match_rendered_median;
         use crate::raw::settings::RawDevelopSettings;
         // A picture with a spread of greys and colours, in linear camera RGB.
         let (w, h) = (48usize, 32usize);

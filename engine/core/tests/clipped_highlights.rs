@@ -20,7 +20,7 @@
 //! most 3 % do now, at the as-shot white. A white balance a quarter cooler
 //! or warmer is measured and printed, not checked: the clipped pixel is a
 //! neutral at the highest clip level, and a moved white balance tints it
-//! as it tints any neutral (`dng::linear::neutral_clipped`).
+//! as it tints any neutral (`raw::plane::neutral_clipped`).
 //!
 //! With `LOPSY_HIGHLIGHTS_DIR` set, a crop of the 5D3 tap (the glints at
 //! the right edge) is written there for each file, as

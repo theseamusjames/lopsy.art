@@ -95,13 +95,13 @@
 //! own steps, not a copy of them:
 //!
 //! - [`linear::prepare_arw`] makes the prepared plane with
-//!   `dng::linear::fill_plane` (the `SonyCurve` table as the linearization
+//!   `raw::plane::fill_plane` (the `SonyCurve` table as the linearization
 //!   table, Sony's black and white levels, the crop as the active area, the
 //!   as-shot gains), and renders it with the DNG renders (`ArwRenderParams`
-//!   is a `dng::linear::PlaneParams`). Its develop settings are a RAF's
+//!   is a `raw::plane::PlaneParams`). Its develop settings are a RAF's
 //!   model: a fixed matrix and channel-gain white balance.
 //! - [`read_arw`], the baked decode, takes that plane, demosaics it with
-//!   `dng::demosaic::demosaic` and finishes it with the DNG baked decode's
+//!   `raw::demosaic::demosaic` and finishes it with the DNG baked decode's
 //!   `bake_colour` (the matrix) and `bake_finish` (the engine's neutral
 //!   base curve where a DNG's profile tone curve goes, as the RAW develop
 //!   defaults use it; sRGB, auto-levels, orientation), to the same sRGB f32
@@ -127,7 +127,6 @@
 
 pub mod colour;
 pub mod colour_table;
-pub mod exposure;
 pub mod lens;
 pub mod linear;
 pub mod lossless;
@@ -613,7 +612,7 @@ pub struct ArwImage {
 pub fn read_arw(data: &[u8]) -> Result<ArwImage, String> {
     let prep = linear::prepare_arw(data)?;
     let (ow, oh) = prep.params.oriented_size();
-    match exposure::whole_picture_preview(data, ow, oh) {
+    match crate::raw::preview::whole_picture_preview(data, ow, oh) {
         Some(preview) => bake_matched(prep, &preview),
         None => bake_prepared(prep, 0.0),
     }
@@ -624,12 +623,12 @@ pub fn read_arw(data: &[u8]) -> Result<ArwImage, String> {
 /// camera matrix, the exposure found on a small copy, the output step's
 /// highlight roll-off, the neutral base curve and the sRGB transfer, with
 /// no auto-levels.
-pub fn bake_matched(prep: linear::ArwPrepared, preview: &exposure::Preview) -> Result<ArwImage, String> {
+pub fn bake_matched(prep: linear::ArwPrepared, preview: &crate::raw::preview::Preview) -> Result<ArwImage, String> {
     let linear::ArwPrepared { params, mut plane, unhandled, mut debug_log, .. } = prep;
     for v in plane.iter_mut() {
         *v = v.max(0.0);
     }
-    let mut rgb = crate::dng::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Sony RAW's pixels")?;
+    let mut rgb = crate::raw::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Sony RAW's pixels")?;
     drop(plane);
     // A clipped channel carries its white-balance gain; clipped at the
     // lowest clip level, a clipped highlight is white before the matrix.
@@ -640,13 +639,13 @@ pub fn bake_matched(prep: linear::ArwPrepared, preview: &exposure::Preview) -> R
     let ci = crate::dng::centre_index(params.width, params.height);
     crate::dng::bake_colour(&mut rgb, None, Some(&params.cam_to_rgb), None, &mut debug_log, ci);
     let curve = crate::raf::base_curves::curve_lut(&crate::raf::base_curves::NEUTRAL);
-    let (sw, sh, small) = exposure::downscale(&rgb, params.width as usize, params.height as usize, (preview.width * preview.height) as usize);
-    let ev = exposure::match_exposure(&small, preview.median, &curve);
+    let (sw, sh, small) = crate::raw::preview::downscale(&rgb, params.width as usize, params.height as usize, (preview.width * preview.height) as usize);
+    let ev = crate::raw::preview::match_exposure(&small, preview.median, &curve);
     let gain = ev.exp2();
-    let roll = exposure::rolloff_for(gain, exposure::median_luminance(&small));
+    let roll = crate::raw::preview::rolloff_for(gain, crate::raw::preview::median_luminance(&small));
     drop(small);
     for px in rgb.chunks_exact_mut(3) {
-        let c = exposure::render_pixel([px[0], px[1], px[2]], gain, roll);
+        let c = crate::raw::preview::render_pixel([px[0], px[1], px[2]], gain, roll);
         px.copy_from_slice(&c);
     }
     debug_log.push(format!(
@@ -683,7 +682,7 @@ pub fn bake_prepared(prep: linear::ArwPrepared, exposure_ev: f32) -> Result<ArwI
             *v *= gain;
         }
     }
-    let mut rgb = crate::dng::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Sony RAW's pixels")?;
+    let mut rgb = crate::raw::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Sony RAW's pixels")?;
     // A clipped channel carries its white-balance gain (R and B clip at
     // their gains, above green's 1), which a calibrated matrix turns into
     // magenta highlights. With measured colour or the engine's table,

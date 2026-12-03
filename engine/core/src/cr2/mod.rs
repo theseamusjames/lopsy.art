@@ -54,10 +54,10 @@
 //! ## The two decodes, on the DNG pipeline
 //!
 //! As a Sony ARW: [`linear::prepare_cr2`] makes the prepared plane with
-//! `dng::linear::fill_plane` and renders it with the DNG renders, and
+//! `raw::plane::fill_plane` and renders it with the DNG renders, and
 //! [`read_cr2`], the baked decode, demosaics that plane bilinearly and
 //! finishes it with the DNG baked decode's steps, its exposure matched to
-//! the camera's preview (`arw::exposure`) when the file has a usable one.
+//! the camera's preview (`raw::preview`) when the file has a usable one.
 //!
 //! Written from the published descriptions of TIFF, Exif and lossless JPEG
 //! and from what the real files show; no code of another raw decoder was
@@ -396,7 +396,7 @@ pub fn preview_ranges(data: &[u8]) -> Vec<(usize, usize)> {
 
 /// The camera's preview of the crop, decoded at about 800 pixels on its
 /// long edge, unturned: the largest embedded JPEG with the crop's aspect
-/// whose header fits the picture (`arw::exposure::preview_header_fits`).
+/// whose header fits the picture (`raw::preview::preview_header_fits`).
 pub fn preview_rgb(data: &[u8], crop: Crop) -> Option<levels::PreviewRgb> {
     let aspect = f64::from(crop.width) / f64::from(crop.height);
     let long = crop.width.max(crop.height);
@@ -408,7 +408,7 @@ pub fn preview_rgb(data: &[u8], crop: Crop) -> Option<levels::PreviewRgb> {
         }
         let Some(info) = dec.info() else { continue };
         let progressive = info.coding_process == jpeg_decoder::CodingProcess::DctProgressive;
-        if info.pixel_format != jpeg_decoder::PixelFormat::RGB24 || !crate::arw::exposure::preview_header_fits(info.width, info.height, 3, progressive, long) {
+        if info.pixel_format != jpeg_decoder::PixelFormat::RGB24 || !crate::raw::preview::preview_header_fits(info.width, info.height, 3, progressive, long) {
             continue;
         }
         let (w, h) = (u32::from(info.width), u32::from(info.height));
@@ -422,7 +422,7 @@ pub fn preview_rgb(data: &[u8], crop: Crop) -> Option<levels::PreviewRgb> {
     let (o, n, w) = best?;
     let mut dec = jpeg_decoder::Decoder::new(&data[o..o + n]);
     dec.set_max_decoding_buffer_size(64 << 20);
-    // By the long side, as `arw::exposure::preview_of` scales: a crop
+    // By the long side, as `raw::preview::preview_of` scales: a crop
     // taller than wide scaled by its width asks for a far larger decode.
     let h = (f64::from(w) / aspect).round();
     let scale = 800.0 / f64::from(w).max(h);
@@ -452,12 +452,12 @@ pub struct Cr2Image {
 pub fn read_cr2(data: &[u8]) -> Result<Cr2Image, String> {
     let prep = linear::prepare_cr2(data)?;
     let (ow, oh) = prep.params.oriented_size();
-    let preview = crate::arw::exposure::preview_of(data, &preview_ranges(data), &linear::preview_aspects(ow, oh), ow.max(oh));
+    let preview = crate::raw::preview::preview_of(data, &preview_ranges(data), &linear::preview_aspects(ow, oh), ow.max(oh));
     let linear::Cr2Prepared { params, mut plane, unhandled, mut debug_log } = prep;
     for v in plane.iter_mut() {
         *v = v.max(0.0);
     }
-    let mut rgb = crate::dng::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Canon RAW's pixels")?;
+    let mut rgb = crate::raw::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Canon RAW's pixels")?;
     drop(plane);
     // A clipped channel carries its white-balance gain: clipped at the
     // lowest clip level, a clipped highlight is white before the matrix.
@@ -474,14 +474,14 @@ pub fn read_cr2(data: &[u8]) -> Result<Cr2Image, String> {
     let tone_curve: Vec<(f64, f64)> = curve.iter().enumerate().map(|(i, &y)| (i as f64 / last, f64::from(y))).collect();
     let mut ev = 0.0;
     if let Some(preview) = &preview {
-        use crate::arw::exposure;
-        let (sw, sh, small) = exposure::downscale(&rgb, params.width as usize, params.height as usize, (preview.width * preview.height) as usize);
-        ev = exposure::match_exposure(&small, preview.median, &curve);
+        use crate::raw::preview;
+        let (sw, sh, small) = preview::downscale(&rgb, params.width as usize, params.height as usize, (preview.width * preview.height) as usize);
+        ev = preview::match_exposure(&small, preview.median, &curve);
         let gain = ev.exp2();
-        let roll = exposure::rolloff_for(gain, exposure::median_luminance(&small));
+        let roll = preview::rolloff_for(gain, preview::median_luminance(&small));
         drop(small);
         for px in rgb.chunks_exact_mut(3) {
-            let c = exposure::render_pixel([px[0], px[1], px[2]], gain, roll);
+            let c = preview::render_pixel([px[0], px[1], px[2]], gain, roll);
             px.copy_from_slice(&c);
         }
         debug_log.push(format!("[CR2] exposure {ev:+.3} EV to the camera's {}×{} preview (median {:.3}, matched on {sw}×{sh}), roll-off {roll:?}", preview.width, preview.height, preview.median));

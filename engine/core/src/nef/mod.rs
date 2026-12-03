@@ -85,9 +85,9 @@
 //! ## The two decodes
 //!
 //! As for an ARW (`arw`), on the DNG decode's own steps: [`linear`] makes
-//! the prepared plane with `dng::linear::fill_plane` and renders it with
+//! the prepared plane with `raw::plane::fill_plane` and renders it with
 //! the DNG renders; [`read_nef`], the baked decode, demosaics that plane
-//! (`dng::demosaic`) and finishes it with the DNG baked decode's steps, its
+//! (`raw::demosaic`) and finishes it with the DNG baked decode's steps, its
 //! exposure matched to the camera's preview ([`exposure`]) when the file
 //! has one.
 //!
@@ -541,7 +541,7 @@ pub fn read_nef(data: &[u8]) -> Result<NefImage, String> {
     for v in plane.iter_mut() {
         *v = v.max(0.0);
     }
-    let mut rgb = crate::dng::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Nikon RAW's pixels")?;
+    let mut rgb = crate::raw::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Nikon RAW's pixels")?;
     drop(plane);
     // A clipped channel carries its white-balance gain; with a calibrated
     // matrix (or with the preview's roll-off) every channel is clipped at
@@ -557,7 +557,7 @@ pub fn read_nef(data: &[u8]) -> Result<NefImage, String> {
     let curve = crate::raf::base_curves::curve_lut(&crate::raf::base_curves::NEUTRAL);
     let mut ev = 0.0;
     if let Some(preview) = &preview {
-        use crate::arw::exposure as ax;
+        use crate::raw::preview as ax;
         let (sw, sh, small) = ax::downscale(&rgb, params.width as usize, params.height as usize, (preview.width * preview.height) as usize);
         ev = ax::match_exposure(&small, preview.median, &curve);
         let gain = ev.exp2();

@@ -4,7 +4,8 @@
 
 use super::white_balance::{illuminant_presets, measured_white, temperature_for_kelvin};
 use super::{standard_profiles, KelvinModel, MatrixModel, OpeningLook, PresetSource, RawDescription, RawFormat, RawFormatId, RawPlane, RawWhite, WhiteBalanceModel};
-use crate::dng::linear::{self, DngRenderParams, PlaneParams};
+use crate::dng::linear::{self, DngRenderParams};
+use crate::raw::plane::PlaneParams;
 use crate::raw::settings::{DevelopProfile, ProfileRole, ProfileSettings, RawDevelopSettings};
 use crate::raw::band::{Band, BandPixels};
 
@@ -13,7 +14,7 @@ pub struct Dng;
 /// The exposure at which `look`'s curve and saturation match the camera's
 /// preview (`dng::preview`), or `None` when the file does not qualify or
 /// has no usable preview.
-fn preview_exposure(data: &[u8], params: &DngRenderParams, plane: &[f32], look: &OpeningLook) -> Option<crate::arw::exposure::PreviewMatch> {
+fn preview_exposure(data: &[u8], params: &DngRenderParams, plane: &[f32], look: &OpeningLook) -> Option<crate::raw::preview::PreviewMatch> {
     use crate::dng::preview::{matched_exposure, MAX_ABOVE_BASELINE, MIN_BELOW_BASELINE};
     let defaults = linear::develop_defaults_with(params, look).ok()?;
     let settings = RawDevelopSettings { base_curve: Some(look.curve.lut()), saturation: look.saturation, ..defaults };
@@ -67,7 +68,7 @@ impl RawFormat for Dng {
         // which adds the "DNG cannot open as RAW:" prefix).
         let mut prep = linear::prepare_dng(data)?;
         // Clipped channels of a Bayer plane are reconstructed, as a RAF's.
-        prep.params.highlight_chroma = linear::measure_highlight_chroma(&prep.plane, &prep.params.layout(), prep.params.clip_levels);
+        prep.params.highlight_chroma = crate::raw::plane::measure_highlight_chroma(&prep.plane, &prep.params.layout(), prep.params.clip_levels);
         // A file with a gain map opens as bright as the camera's preview
         // through the Standard curve (`dng::preview` says why), unless the
         // map was applied and the file has its own curve: that pair opens
@@ -136,11 +137,11 @@ impl RawFormat for Dng {
     }
 
     fn render_linear_band(src: &[f32], p: &DngRenderParams, band: Band) -> Result<BandPixels, String> {
-        linear::render_linear_band(src, p, band)
+        crate::raw::plane::render_linear_band(src, p, band)
     }
 
     fn render_binned_linear(plane: &[f32], p: &DngRenderParams, min_long_edge: u32) -> Result<(u32, u32, Vec<f32>), String> {
-        linear::render_binned_linear_for(plane, p, min_long_edge)
+        crate::raw::plane::render_binned_linear_for(plane, p, min_long_edge)
     }
 
     fn sample_layout(p: &DngRenderParams) -> crate::noise_profile::SampleLayout {

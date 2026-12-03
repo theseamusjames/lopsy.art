@@ -12,7 +12,8 @@
 
 use std::path::{Path, PathBuf};
 
-use lopsy_core::dng::linear::{develop_defaults, prepare_dng, prepare_dng_with, render_linear_band, white_balance_for_ratio, DngKind, PrepareOptions};
+use lopsy_core::dng::linear::{develop_defaults, prepare_dng, prepare_dng_with, white_balance_for_ratio, PrepareOptions};
+use lopsy_core::raw::plane::{render_linear_band, PlaneKind};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::band::{plan_bands, Band};
@@ -234,7 +235,7 @@ fn real_dngs_take_the_linear_path() {
             assert!(spread(c) < 1.06, "{name}: the white petal is not near neutral: {c:?}");
         }
 
-        if p.kind == DngKind::Bayer {
+        if p.kind == PlaneKind::Bayer {
             println!("  (a mosaic DNG: demosaiced with the bilinear Bayer interpolation)");
         }
     }

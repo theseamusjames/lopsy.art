@@ -125,7 +125,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NoiseSource {
-    /// One sample a pixel behind a 2 × 2 Bayer filter (`dng::demosaic`).
+    /// One sample a pixel behind a 2 × 2 Bayer filter (`raw::demosaic`).
     Bayer,
     /// One sample a pixel behind a 6 × 6 X-Trans filter (Markesteijn).
     XTrans,
@@ -208,10 +208,10 @@ impl SampleLayout {
     /// The layout of a plane the DNG decode's renders draw (DNG, ARW, CR2,
     /// NEF): a Bayer mosaic with its pattern from the plane's top-left, or
     /// three samples a pixel.
-    pub fn from_plane(layout: &crate::dng::linear::PlaneLayout) -> Self {
+    pub fn from_plane(layout: &crate::raw::plane::PlaneLayout) -> Self {
         match layout.kind {
-            crate::dng::linear::DngKind::Bayer => Self::bayer(layout.width, layout.height, layout.cfa),
-            crate::dng::linear::DngKind::Linear => Self::three_per_pixel(layout.width, layout.height),
+            crate::raw::plane::PlaneKind::Bayer => Self::bayer(layout.width, layout.height, layout.cfa),
+            crate::raw::plane::PlaneKind::Linear => Self::three_per_pixel(layout.width, layout.height),
         }
     }
 
@@ -549,7 +549,7 @@ fn linear_spread() -> NoiseSpread {
     NoiseSpread { stages, together: [[1.0; 3]; STAGES] }
 }
 
-/// The Bayer demosaic's spread (`dng::demosaic::demosaic`), measured by
+/// The Bayer demosaic's spread (`raw::demosaic::demosaic`), measured by
 /// `print_measured_spread_tables`.
 static BAYER_SPREAD: NoiseSpread = NoiseSpread {
     stages: [
@@ -826,7 +826,7 @@ mod tests {
     /// and NEF answer; Bayer and three samples a pixel).
     #[test]
     fn each_formats_layout_attributes_each_noise_level_to_its_colour() {
-        use crate::dng::linear::{DngKind, PlaneLayout};
+        use crate::raw::plane::{PlaneKind, PlaneLayout};
         use crate::raw::RawFormat;
         let sigmas = [0.002f64, 0.004, 0.008];
         let check = |l: SampleLayout, what: &str| {
@@ -852,10 +852,10 @@ mod tests {
         assert_eq!((bayer.period, bayer.source, bayer.colours[0][..2].to_vec(), bayer.colours[1][..2].to_vec()), (2, NoiseSource::Bayer, vec![2, 1], vec![1, 0]));
         check(bayer, "RAF Bayer");
         let plane = |kind, spp| PlaneLayout { width: 768, height: 768, kind, samples_per_pixel: spp, cfa: [1, 2, 0, 1], orientation: 6 };
-        let dng = SampleLayout::from_plane(&plane(DngKind::Bayer, 1));
+        let dng = SampleLayout::from_plane(&plane(PlaneKind::Bayer, 1));
         assert_eq!((dng.colours[0][..2].to_vec(), dng.colours[1][..2].to_vec()), (vec![1, 2], vec![0, 1]));
         check(dng, "DNG-plane Bayer");
-        let linear = SampleLayout::from_plane(&plane(DngKind::Linear, 3));
+        let linear = SampleLayout::from_plane(&plane(PlaneKind::Linear, 3));
         assert_eq!((linear.samples_per_pixel, linear.source), (3, NoiseSource::Linear));
         check(linear, "DNG-plane LinearRaw");
     }
@@ -905,8 +905,8 @@ mod tests {
         let band = crate::raw::band::Band { y0: 0, y1: size, src_y0: 0, src_y1: size };
         let px = match path {
             Path::DngBayer => {
-                let layout = crate::dng::linear::PlaneLayout { width: size, height: size, kind: crate::dng::linear::DngKind::Bayer, samples_per_pixel: 1, cfa: [0, 1, 1, 2], orientation: 1 };
-                crate::dng::linear::render_linear_band(plane, &layout, band).unwrap()
+                let layout = crate::raw::plane::PlaneLayout { width: size, height: size, kind: crate::raw::plane::PlaneKind::Bayer, samples_per_pixel: 1, cfa: [0, 1, 1, 2], orientation: 1 };
+                crate::raw::plane::render_linear_band(plane, &layout, band).unwrap()
             }
             Path::RafXTrans => crate::raf::develop::render_linear_band(plane, &raf_params(size, true), band).unwrap(),
             Path::RafBayer => crate::raf::develop::render_linear_band(plane, &raf_params(size, false), band).unwrap(),
@@ -1070,7 +1070,7 @@ mod tests {
         const SIZE: u32 = 2304;
         let bayer = measure_spread(Path::DngBayer, SIZE, 100);
         let xtrans = measure_spread(Path::RafXTrans, SIZE, 200);
-        println!("{}", literal("BAYER_SPREAD", "The Bayer demosaic's spread (`dng::demosaic::demosaic`), measured by\n/// `print_measured_spread_tables`.", &bayer));
+        println!("{}", literal("BAYER_SPREAD", "The Bayer demosaic's spread (`raw::demosaic::demosaic`), measured by\n/// `print_measured_spread_tables`.", &bayer));
         println!("{}", literal("XTRANS_SPREAD", "The X-Trans linear render's spread (Markesteijn, then the chroma median),\n/// measured by `print_measured_spread_tables`.", &xtrans));
         let together = measure_together(Path::RafXTrans, &xtrans, SIZE, 400);
         let values: Vec<String> = together.iter().map(|t| format!("{:.3}", channel_mean(*t))).collect();

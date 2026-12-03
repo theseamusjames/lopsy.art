@@ -1,15 +1,15 @@
 //! The opening exposure of a NEF, matched to the camera's own rendering of
-//! the frame by `arw::exposure`'s method (the median luminance of the
+//! the frame by `raw::preview`'s method (the median luminance of the
 //! preview, matched after the opening curve). Only where the previews are
 //! differs: a NEF keeps its full-size JPEG and a 1620 × 1080 one in
 //! IFD0's SubIFDs (`JPEGInterchangeFormat` in each), and IFD0 holds an
 //! uncompressed thumbnail or, on the newest bodies, a 160 × 120 JPEG.
 
 use super::linear::{develop_defaults, NefRenderParams};
-use crate::arw::exposure::{match_preview, preview_of, preview_sized_view, Preview, PreviewMatch, MAX_EV, MIN_EV};
+use crate::raw::preview::{match_preview, preview_of, preview_sized_view, Preview, PreviewMatch, MAX_EV, MIN_EV};
 use crate::container::tiff::TiffReader;
 
-/// The largest JPEG read, in bytes (`arw::exposure` reads up to the same).
+/// The largest JPEG read, in bytes (`raw::preview` reads up to the same).
 const MAX_PREVIEW_BYTES: usize = 32 << 20;
 /// The most IFDs of IFD0's chain looked at.
 const MAX_CHAIN: usize = 8;
@@ -45,7 +45,7 @@ pub fn jpeg_ranges(data: &[u8]) -> Vec<(usize, usize)> {
 }
 
 /// The camera's preview of the whole picture (`width` × `height` after
-/// orientation) and its median, as `arw::exposure::whole_picture_preview`
+/// orientation) and its median, as `raw::preview::whole_picture_preview`
 /// chooses and measures it, or `None`. Nikon stores its previews unturned
 /// (a portrait frame's is landscape, with the orientation tag), so either
 /// aspect is the picture's; the median does not depend on which.
@@ -57,7 +57,7 @@ pub fn whole_picture_preview(data: &[u8], width: u32, height: u32) -> Option<Pre
 /// The exposure (stops) at which the develop chain's rendering of a
 /// prepared NEF with `settings` has the median brightness of the camera's
 /// preview, or `None` without a usable preview: the method of
-/// `arw::exposure::match_develop_exposure_with`.
+/// `arw::linear::match_develop_exposure_with`.
 pub fn match_develop_exposure_with(data: &[u8], params: &NefRenderParams, plane: &[f32], settings: &crate::raw::settings::RawDevelopSettings) -> Option<PreviewMatch> {
     let (ow, oh) = params.oriented_size();
     let preview = whole_picture_preview(data, ow, oh)?;

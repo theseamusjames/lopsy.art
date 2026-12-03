@@ -48,7 +48,7 @@ pub fn plan<F: RawFormat>(p: &F::Params, window: (u32, u32, u32, u32), max_bands
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dng::linear::PlaneParams;
+    use crate::raw::plane::PlaneParams;
     use crate::raw::scaled::tests::{plane, Plane, TestPlane};
     use crate::raw::RawBand;
 

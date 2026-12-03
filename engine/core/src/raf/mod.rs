@@ -38,7 +38,7 @@ use crate::black_level::BlackLevels;
 use crate::monochrome::Monochrome;
 use crate::dng::color;
 use crate::container::tiff::TiffReader;
-use crate::dng::demosaic;
+use crate::raw::demosaic;
 use crate::raw::band::{Band, BandPixels};
 use crate::raw::stage::{apply_base_curve_or_look, apply_saturation, desaturate_highlights};
 

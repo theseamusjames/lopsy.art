@@ -28,7 +28,8 @@ mod samples;
 
 use std::path::PathBuf;
 
-use lopsy_core::dng::linear::{develop_defaults, prepare_dng, render_binned_linear_for, render_linear_band, DngKind};
+use lopsy_core::dng::linear::{develop_defaults, prepare_dng};
+use lopsy_core::raw::plane::{render_binned_linear_for, render_linear_band, PlaneKind};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::band::{plan_bands, Band};
@@ -169,7 +170,7 @@ fn adobe_dngs_load_and_match_their_references() {
                 s.crop(x0, y0, cw, ch).write_png(&dir.join(format!("{stem}-sips-100pct.png")));
             }
         }
-        baked_by_layout.push((name, p.kind == DngKind::Bayer, hash(&img.pixels), ours, preview));
+        baked_by_layout.push((name, p.kind == PlaneKind::Bayer, hash(&img.pixels), ours, preview));
     }
 
     // One frame, several encodings.

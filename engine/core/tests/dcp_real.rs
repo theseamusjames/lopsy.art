@@ -192,7 +192,7 @@ fn every_real_profile_parses_or_says_why_and_holds_together() {
 fn matched_through(data: &[u8], prepared: &lopsy_core::raw::Prepared, settings: &lopsy_core::raw::settings::RawDevelopSettings) -> Option<f32> {
     use lopsy_core::raw::Prepared;
     match prepared {
-        Prepared::Arw(p) => lopsy_core::arw::exposure::match_develop_exposure_with(data, &p.params, &p.plane, settings),
+        Prepared::Arw(p) => lopsy_core::arw::linear::match_develop_exposure_with(data, &p.params, &p.plane, settings),
         Prepared::Nef(p) => lopsy_core::nef::exposure::match_develop_exposure_with(data, &p.params, &p.plane, settings),
         Prepared::Cr2(p) => lopsy_core::cr2::linear::match_develop_exposure(data, &p.params, &p.plane, settings),
         _ => None,
@@ -202,7 +202,7 @@ fn matched_through(data: &[u8], prepared: &lopsy_core::raw::Prepared, settings: 
 
 #[test]
 fn a_profiles_curve_takes_the_exposure_its_own_match_finds_on_real_photos() {
-    use lopsy_core::arw::exposure::{MAX_EV, MIN_EV};
+    use lopsy_core::raw::preview::{MAX_EV, MIN_EV};
     use lopsy_core::raw::settings::RawDevelopSettings;
     use lopsy_core::raw::look::exposure_for_curve;
 

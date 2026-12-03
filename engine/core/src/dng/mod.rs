@@ -86,7 +86,6 @@
 //! - Support additional compression formats (JPEG XL).
 //! - Test with DNGs from other converters and cameras.
 
-pub mod demosaic;
 pub mod color;
 pub mod camera_color;
 pub mod linear;
@@ -95,6 +94,7 @@ pub mod opcodes;
 pub mod preview;
 
 use crate::container::ljpeg;
+use crate::raw::demosaic;
 use crate::container::tiff::{TiffReader, IfdEntry, TagId};
 use crate::black_level::BlackLevels;
 

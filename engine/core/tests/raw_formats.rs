@@ -172,8 +172,8 @@ enum Bayer {
     Cr2(lopsy_core::cr2::linear::Cr2RenderParams),
 }
 
-impl lopsy_core::dng::linear::PlaneParams for Bayer {
-    fn layout(&self) -> lopsy_core::dng::linear::PlaneLayout {
+impl lopsy_core::raw::plane::PlaneParams for Bayer {
+    fn layout(&self) -> lopsy_core::raw::plane::PlaneLayout {
         match self {
             Bayer::Dng(p) => p.layout(),
             Bayer::Arw(p) => p.layout(),
@@ -196,7 +196,7 @@ impl lopsy_core::dng::linear::PlaneParams for Bayer {
 /// bit-identical to the whole frame: `dng_and_arw_through_the_interface`.)
 #[test]
 fn reconstruction_holds_highlight_hue() {
-    use lopsy_core::dng::linear::{render_binned_linear, PlaneParams};
+    use lopsy_core::raw::plane::{render_binned_linear, PlaneParams};
     let mut all: Vec<PathBuf> = files("LOPSY_DNG_ADOBE_SAMPLES", "dng");
     all.extend(files("LOPSY_ARW_SAMPLES", "arw"));
     all.extend(files("LOPSY_CR2_SAMPLES", "cr2"));

@@ -109,7 +109,7 @@ pub fn render<F: RawFormat>(src: &[f32], p: &F::Params, scaled: ScaledBand, dst_
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::dng::linear::{DngKind, PlaneLayout, PlaneParams};
+    use crate::raw::plane::{PlaneKind, PlaneLayout, PlaneParams};
     use crate::raw::band::BandPixels;
     use crate::raw::{OpeningLook, RawDescription, RawFormatId, RawPlane, RawWhite};
     use serde::{Deserialize, Serialize};
@@ -125,7 +125,7 @@ pub(super) mod tests {
 
     impl PlaneParams for TestPlane {
         fn layout(&self) -> PlaneLayout {
-            let (kind, samples_per_pixel) = if self.is_bayer { (DngKind::Bayer, 1) } else { (DngKind::Linear, 3) };
+            let (kind, samples_per_pixel) = if self.is_bayer { (PlaneKind::Bayer, 1) } else { (PlaneKind::Linear, 3) };
             PlaneLayout { width: self.width, height: self.height, kind, samples_per_pixel, cfa: [0, 1, 1, 2], orientation: self.orientation }
         }
     }
@@ -154,7 +154,7 @@ pub(super) mod tests {
             p.layout().oriented_size()
         }
         fn render_linear_band(src: &[f32], p: &TestPlane, band: RawBand) -> Result<BandPixels, String> {
-            crate::dng::linear::render_linear_band(src, p, band)
+            crate::raw::plane::render_linear_band(src, p, band)
         }
         fn render_binned_linear(_: &[f32], _: &TestPlane, _: u32) -> Result<(u32, u32, Vec<f32>), String> {
             Err("not used".into())
@@ -193,7 +193,7 @@ pub(super) mod tests {
 
     /// The whole frame rendered at its own size, then reduced whole.
     fn whole(plane: &[f32], p: &TestPlane, dst: (u32, u32)) -> Vec<f32> {
-        let all = crate::dng::linear::render_linear_band(plane, p, RawBand { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height }).unwrap();
+        let all = crate::raw::plane::render_linear_band(plane, p, RawBand { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height }).unwrap();
         let scale = AreaScale::new(all.width, all.height, dst.0, dst.1).unwrap();
         scale.reduce(&all.pixels, PixelRect::new(0, 0, all.width, all.height), PixelRect::new(0, 0, dst.0, dst.1)).unwrap()
     }

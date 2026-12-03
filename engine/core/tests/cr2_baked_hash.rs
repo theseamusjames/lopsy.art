@@ -61,7 +61,7 @@ fn linear_hash(data: &[u8]) -> u64 {
 /// bodies took a matrix of the engine's own.
 ///
 /// The baked column was recorded again when the baked decode came to take
-/// `dng::demosaic::demosaic` (GBTF green, MLRI red and blue) in place of
+/// `raw::demosaic::demosaic` (GBTF green, MLRI red and blue) in place of
 /// the bilinear demosaic, which changed every baked pixel. The linear
 /// column hashes the plane before the demosaic and did not move.
 const EXPECTED: [(&str, u64, u64); 7] = [

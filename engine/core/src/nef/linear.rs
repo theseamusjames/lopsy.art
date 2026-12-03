@@ -3,7 +3,7 @@
 //! the same DNG renders. [`prepare_nef`] makes the prepared plane with the
 //! DNG decode's own `fill_plane` (the stored values minus Nikon's black
 //! level, over the white level, cropped, times the as-shot gains);
-//! [`NefRenderParams`] is a `dng::linear::PlaneParams`.
+//! [`NefRenderParams`] is a `raw::plane::PlaneParams`.
 //!
 //! The develop settings follow a RAF's model: one fixed matrix and white
 //! balance as channel gains (`wbRatio`); a NEF carries no calibration.
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{read_info, read_mosaic, NefColour};
 use crate::black_level::BlackLevels;
-use crate::dng::linear::{fill_plane, plane_scales, DngKind, PlaneLayout, PlaneMapping, PlaneParams, StoredPlane};
+use crate::raw::plane::{fill_plane, plane_scales, PlaneKind, PlaneLayout, PlaneMapping, PlaneParams, StoredPlane};
 use crate::raw::settings::RawDevelopSettings;
 
 /// Every per-image decision the renders need, settled by [`prepare_nef`].
@@ -58,7 +58,7 @@ impl NefRenderParams {
 
 impl PlaneParams for NefRenderParams {
     fn layout(&self) -> PlaneLayout {
-        PlaneLayout { width: self.width, height: self.height, kind: DngKind::Bayer, samples_per_pixel: 1, cfa: self.cfa, orientation: self.orientation }
+        PlaneLayout { width: self.width, height: self.height, kind: PlaneKind::Bayer, samples_per_pixel: 1, cfa: self.cfa, orientation: self.orientation }
     }
 
     fn highlight_chroma(&self) -> Option<&crate::raw::highlights::ChromaGrid> {
@@ -89,7 +89,7 @@ pub fn prepare_nef(data: &[u8]) -> Result<NefPrepared, String> {
     let black = BlackLevels::tile(2, 2, 1, black_tile).ok_or("This Nikon RAW's black level is damaged")?;
     let (scales, _) = plane_scales(&black, &[], &[], &[stored.white], w, h, 1)?;
     let source = StoredPlane { values: &mosaic, width: stored.width as usize, samples: 1, top, left, width_out: w, height_out: h };
-    let mapping = PlaneMapping { kind: DngKind::Bayer, cfa, table: None, black: &black, black_origin: (0, 0), scales: &scales, gain: stored.as_shot_gain, maps: None };
+    let mapping = PlaneMapping { kind: PlaneKind::Bayer, cfa, table: None, black: &black, black_origin: (0, 0), scales: &scales, gain: stored.as_shot_gain, maps: None };
     let plane = fill_plane(&source, |v| v, &mapping)?;
     let params = NefRenderParams {
         width: c.width,

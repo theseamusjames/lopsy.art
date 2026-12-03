@@ -34,7 +34,7 @@ use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::band::Band;
-use lopsy_core::raw::{self, OpeningLook, Prepared, PreparedRaw};
+use lopsy_core::raw::{self, plane, OpeningLook, Prepared, PreparedRaw};
 use lopsy_core::working_space::{srgb_encode, Gamut};
 
 #[path = "support/raw_compare.rs"]
@@ -131,10 +131,10 @@ fn the_map_is_the_same_under_bands_binning_and_orientation() {
         let p = &prep.params;
         let row = p.width as usize * 3;
         let h = p.height;
-        let whole = linear::render_linear_band(&prep.plane, p, Band { y0: 0, y1: h, src_y0: 0, src_y1: h }).unwrap();
+        let whole = plane::render_linear_band(&prep.plane, p, Band { y0: 0, y1: h, src_y0: 0, src_y1: h }).unwrap();
         for band in lopsy_core::raw::band::plan_bands(h, 7) {
             let src = &prep.plane[band.src_y0 as usize * row..band.src_y1 as usize * row];
-            let px = linear::render_linear_band(src, p, band).unwrap();
+            let px = plane::render_linear_band(src, p, band).unwrap();
             for y in 0..px.height {
                 let dst = (((px.y + y) * whole.width + px.x) * 4) as usize;
                 let s = (y * px.width * 4) as usize;
@@ -145,7 +145,7 @@ fn the_map_is_the_same_under_bands_binning_and_orientation() {
         // The binned view at factor 4 against 4 × 4 means of the full,
         // oriented render.
         let f = 4u32;
-        let (bw, bh, binned) = linear::render_binned_linear(&prep.plane, p, f).unwrap();
+        let (bw, bh, binned) = plane::render_binned_linear(&prep.plane, p, f).unwrap();
         assert_eq!((bw, bh), (whole.width / f, whole.height / f));
         let mut worst = 0f32;
         for by in 0..bh {
@@ -212,7 +212,7 @@ struct Panel {
 }
 
 fn render_panel(label: &str, plane: &[f32], params: &linear::DngRenderParams, settings: &RawDevelopSettings) -> Panel {
-    let (w, h, binned) = linear::render_binned_linear_for(plane, params, LONG_EDGE).unwrap();
+    let (w, h, binned) = plane::render_binned_linear_for(plane, params, LONG_EDGE).unwrap();
     let pic = develop_rgba(&binned, w, h, settings);
     let lab = previews::oklab_grid(&pic, Gamut::Srgb);
     let own = Picture { w: pic.w, h: pic.h, rgb: pic.rgb.clone() };

@@ -3,8 +3,8 @@
 //! DNG renders. [`prepare_cr2`] makes the prepared plane with the DNG
 //! decode's own `fill_plane` (each sample minus its position's black level,
 //! over the white level, cropped, times the as-shot gains);
-//! [`Cr2RenderParams`] is a `dng::linear::PlaneParams`, so
-//! `dng::linear::render_linear_band` and `render_binned_linear_for` render
+//! [`Cr2RenderParams`] is a `raw::plane::PlaneParams`, so
+//! `raw::plane::render_linear_band` and `render_binned_linear_for` render
 //! it, with the same units and the same band contract as a Bayer DNG's.
 //!
 //! The develop settings follow a RAF's model: one fixed matrix and white
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{levels, preview_ranges, preview_rgb, read_info, read_mosaic, Cr2Colour};
 use crate::black_level::BlackLevels;
-use crate::dng::linear::{fill_plane, plane_scales, DngKind, PlaneLayout, PlaneMapping, PlaneParams, StoredPlane};
+use crate::raw::plane::{fill_plane, plane_scales, PlaneKind, PlaneLayout, PlaneMapping, PlaneParams, StoredPlane};
 use crate::raw::settings::RawDevelopSettings;
 
 /// Every per-image decision the renders need, settled by [`prepare_cr2`].
@@ -64,7 +64,7 @@ impl Cr2RenderParams {
 
 impl PlaneParams for Cr2RenderParams {
     fn layout(&self) -> PlaneLayout {
-        PlaneLayout { width: self.width, height: self.height, kind: DngKind::Bayer, samples_per_pixel: 1, cfa: self.cfa, orientation: self.orientation }
+        PlaneLayout { width: self.width, height: self.height, kind: PlaneKind::Bayer, samples_per_pixel: 1, cfa: self.cfa, orientation: self.orientation }
     }
 
     fn highlight_chroma(&self) -> Option<&crate::raw::highlights::ChromaGrid> {
@@ -98,7 +98,7 @@ pub fn prepare_cr2(data: &[u8]) -> Result<Cr2Prepared, String> {
     let black = BlackLevels::tile(2, 2, 1, black_tile).ok_or("This Canon RAW's black level is damaged")?;
     let (scales, _) = plane_scales(&black, &[], &[], &[measured.white], w, h, 1)?;
     let source = StoredPlane { values: &mosaic, width: info.width as usize, samples: 1, top, left, width_out: w, height_out: h };
-    let mapping = PlaneMapping { kind: DngKind::Bayer, cfa, table: None, black: &black, black_origin: (0, 0), scales: &scales, gain: info.as_shot_gain, maps: None };
+    let mapping = PlaneMapping { kind: PlaneKind::Bayer, cfa, table: None, black: &black, black_origin: (0, 0), scales: &scales, gain: info.as_shot_gain, maps: None };
     let plane = fill_plane(&source, |v| v, &mapping)?;
     drop(mosaic);
     let mut debug_log = info.debug_log;
@@ -134,13 +134,13 @@ pub fn preview_aspects(ow: u32, oh: u32) -> [f64; 2] {
 /// The exposure (stops) at which the develop chain's rendering of a
 /// prepared CR2 with `settings` has the median brightness of the camera's
 /// embedded preview, or `None` without a usable preview: an ARW's method
-/// (`arw::exposure::match_develop_exposure_with`) on the CR2's previews.
-pub fn match_develop_exposure(data: &[u8], params: &Cr2RenderParams, plane: &[f32], settings: &RawDevelopSettings) -> Option<crate::arw::exposure::PreviewMatch> {
-    use crate::arw::exposure;
+/// (`arw::linear::match_develop_exposure_with`) on the CR2's previews.
+pub fn match_develop_exposure(data: &[u8], params: &Cr2RenderParams, plane: &[f32], settings: &RawDevelopSettings) -> Option<crate::raw::preview::PreviewMatch> {
+    use crate::raw::preview;
     let (ow, oh) = params.oriented_size();
-    let preview = exposure::preview_of(data, &preview_ranges(data), &preview_aspects(ow, oh), ow.max(oh))?;
-    let (sw, sh, rgba) = exposure::preview_sized_view(plane, params, &preview)?;
-    Some(exposure::match_preview(&rgba, sw, sh, settings, &preview, (exposure::MIN_EV, exposure::MAX_EV)))
+    let preview = preview::preview_of(data, &preview_ranges(data), &preview_aspects(ow, oh), ow.max(oh))?;
+    let (sw, sh, rgba) = preview::preview_sized_view(plane, params, &preview)?;
+    Some(preview::match_preview(&rgba, sw, sh, settings, &preview, (preview::MIN_EV, preview::MAX_EV)))
 }
 
 /// The develop settings a CR2 opens with: the as-shot white balance

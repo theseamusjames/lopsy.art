@@ -1,5 +1,5 @@
 //! The baked ARW decode's exposure matched to the camera's preview
-//! (`arw::exposure`), on every `.ARW` in `LOPSY_ARW_SAMPLES`: the median
+//! (`raw::preview`), on every `.ARW` in `LOPSY_ARW_SAMPLES`: the median
 //! brightness lands on the preview's, no more of the picture is white than
 //! a little above the camera's own share, the exposure each sample gets is
 //! pinned loosely, and a damaged or cut preview never fails the decode.
@@ -178,7 +178,7 @@ fn develop_defaults_match_the_cameras_preview() {
         let ms = t0.elapsed().as_millis();
         let d = &prep.description;
         let ev = d.develop_defaults.exposure_ev;
-        assert!((lopsy_core::arw::exposure::MIN_EV..=lopsy_core::arw::exposure::MAX_EV).contains(&ev), "{name}: {ev}");
+        assert!((lopsy_core::raw::preview::MIN_EV..=lopsy_core::raw::preview::MAX_EV).contains(&ev), "{name}: {ev}");
         assert!(d.profiles.iter().all(|p| p.settings.exposure_ev == ev), "{name}: every profile opens at the matched exposure");
         let (_, _, jpeg) = preview(&data, f64::from(d.width) / f64::from(d.height));
         let (bw, bh, binned) = prep.binned_linear(jpeg.w.max(jpeg.h) as u32).unwrap();

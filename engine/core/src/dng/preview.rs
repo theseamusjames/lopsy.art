@@ -1,5 +1,5 @@
 //! The opening exposure of a DNG that carries a gain map, matched to the
-//! camera's own preview the way an ARW's is (`arw::exposure`). On by
+//! camera's own preview the way an ARW's is (`raw::preview`). On by
 //! default (`raw::OpeningLook::dng_preview_exposure`); otherwise a DNG
 //! opens at its BaselineExposure.
 //!
@@ -36,20 +36,20 @@
 //!   `NewSubFileType` 1 (a reduced-resolution image), JPEG-compressed in
 //!   one strip, or IFD0's `JPEGInterchangeFormat`; its aspect within 1 %
 //!   of the picture's either way round (a DNG's previews follow the raw's
-//!   orientation), chosen and decoded as `arw::exposure::preview_of` does.
+//!   orientation), chosen and decoded as `raw::preview::preview_of` does.
 //!   Its colour space is taken as sRGB (an iPhone's may be Display P3: the
 //!   median luminance differs little).
 //!
 //! **The exposure** is the one at which the develop chain's rendering, with
 //! the opening look's curve, has the preview's median
-//! (`arw::exposure::match_rendered_median`), bounded to
+//! (`raw::preview::match_rendered_median`), bounded to
 //! [`MIN_BELOW_BASELINE`] below and [`MAX_ABOVE_BASELINE`] above the
 //! BaselineExposure (ARW's widest bound, +3, both ways). A preview whose
-//! median is nearly black or white is not used (`arw::exposure`), so a
+//! median is nearly black or white is not used (`raw::preview`), so a
 //! blank preview cannot push a file to either end.
 
 use crate::container::tiff::{IfdEntry, TagId, TiffReader};
-use crate::arw::exposure::{preview_of, Preview};
+use crate::raw::preview::{preview_of, Preview};
 
 /// The matched exposure lies within `baseline − 3` and `baseline + 3`.
 pub const MIN_BELOW_BASELINE: f32 = 3.0;
@@ -111,7 +111,7 @@ fn preview_ranges(data: &[u8]) -> Vec<(usize, usize)> {
 /// to it, or `None` (see the module notes). `width` × `height` is the
 /// picture's size after orientation; a preview of either orientation is
 /// taken, and none larger than the picture
-/// (`arw::exposure::preview_header_fits`).
+/// (`raw::preview::preview_header_fits`).
 pub fn camera_preview_for_exposure(data: &[u8], width: u32, height: u32) -> Option<Preview> {
     if !has_gain_map(data) || written_by_a_converter(data) {
         return None;
@@ -131,8 +131,8 @@ pub fn matched_exposure(
     plane: &[f32],
     settings: &crate::raw::settings::RawDevelopSettings,
     (below, above): (f32, f32),
-) -> Option<crate::arw::exposure::PreviewMatch> {
-    use crate::arw::exposure::{match_preview, preview_sized_view};
+) -> Option<crate::raw::preview::PreviewMatch> {
+    use crate::raw::preview::{match_preview, preview_sized_view};
     let (ow, oh) = params.oriented_size();
     let preview = camera_preview_for_exposure(data, ow, oh)?;
     let (sw, sh, rgba) = preview_sized_view(plane, params, &preview)?;

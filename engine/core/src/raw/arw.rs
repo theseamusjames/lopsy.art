@@ -7,7 +7,7 @@
 use super::white_balance::{fixed_white, illuminant_presets, measured_white, temperature_for_kelvin};
 use super::{standard_profiles, KelvinModel, MatrixModel, OpeningLook, PresetSource, RawDescription, RawFormat, RawFormatId, RawPlane, RawWhite, WhiteBalanceModel};
 use crate::arw::linear::{self, ArwRenderParams};
-use crate::dng::linear::{render_binned_linear_for, render_linear_band, PlaneParams};
+use crate::raw::plane::{render_binned_linear_for, render_linear_band, PlaneParams};
 use crate::raw::band::{Band, BandPixels};
 
 pub struct Arw;
@@ -19,12 +19,12 @@ impl RawFormat for Arw {
     fn prepare(data: &[u8], look: &OpeningLook) -> Result<RawPlane<ArwRenderParams>, String> {
         let mut prep = linear::prepare_arw(data)?;
         // Clipped channels are reconstructed, as a RAF's.
-        prep.params.highlight_chroma = crate::dng::linear::measure_highlight_chroma(&prep.plane, &prep.params.layout(), prep.params.clip_levels);
+        prep.params.highlight_chroma = crate::raw::plane::measure_highlight_chroma(&prep.plane, &prep.params.layout(), prep.params.clip_levels);
         // The develop chain opens as bright as the camera's own preview,
         // through the curve it opens with.
         let settings = linear::develop_defaults_with(&prep.params, look);
         let mut matched_median = None;
-        if let Some(m) = crate::arw::exposure::match_develop_exposure_with(data, &prep.params, &prep.plane, &settings) {
+        if let Some(m) = crate::arw::linear::match_develop_exposure_with(data, &prep.params, &prep.plane, &settings) {
             let ev = m.ev;
             prep.params.default_exposure_ev = ev;
             matched_median = Some(m.median);

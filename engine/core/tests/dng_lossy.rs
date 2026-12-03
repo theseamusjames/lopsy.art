@@ -193,10 +193,10 @@ fn a_lossy_dng_is_a_linear_dng_like_any_other() {
         assert!(lopsy_core::dng::linear::white_balance_for_temperature(&p.params, 5000.0, 0.0).is_ok());
         let row = p.params.width as usize * 3;
         let h = p.params.height;
-        let whole = lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, lopsy_core::raw::band::Band { y0: 0, y1: h, src_y0: 0, src_y1: h }).unwrap();
+        let whole = lopsy_core::raw::plane::render_linear_band(&p.plane, &p.params, lopsy_core::raw::band::Band { y0: 0, y1: h, src_y0: 0, src_y1: h }).unwrap();
         for band in lopsy_core::raw::band::plan_bands(h, 5) {
             let src = &p.plane[band.src_y0 as usize * row..band.src_y1 as usize * row];
-            let px = lopsy_core::dng::linear::render_linear_band(src, &p.params, band).unwrap();
+            let px = lopsy_core::raw::plane::render_linear_band(src, &p.params, band).unwrap();
             for y in 0..px.height {
                 let dst = (((px.y + y) * whole.width + px.x) * 4) as usize;
                 let s = (y * px.width * 4) as usize;
@@ -206,7 +206,7 @@ fn a_lossy_dng_is_a_linear_dng_like_any_other() {
         }
         // Linear reference values: 0..1 times the as-shot gain, except a
         // clipped pixel moved toward a neutral at the highest clip level
-        // (`dng::linear::neutral_clipped`), which stays within 0 and that.
+        // (`raw::plane::neutral_clipped`), which stays within 0 and that.
         let gain = p.params.as_shot_gain;
         let top = gain.iter().copied().fold(0.0f32, f32::max);
         let within = |c: &[f32]| (0..3).all(|k| c[k] >= 0.0 && c[k] <= gain[k] * 1.000_001);

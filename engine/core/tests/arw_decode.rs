@@ -34,7 +34,7 @@ mod samples;
 use std::path::PathBuf;
 
 use lopsy_core::arw::{self, linear as arw_linear};
-use lopsy_core::dng::linear::{render_binned_linear_for, render_linear_band};
+use lopsy_core::raw::plane::{render_binned_linear_for, render_linear_band};
 use lopsy_core::container::tiff::TiffReader;
 
 #[path = "support/raw_compare.rs"]

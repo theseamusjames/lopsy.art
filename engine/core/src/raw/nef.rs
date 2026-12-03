@@ -3,7 +3,7 @@
 
 use super::white_balance::fixed_white;
 use super::{standard_profiles, KelvinModel, MatrixModel, OpeningLook, PresetSource, RawDescription, RawFormat, RawFormatId, RawPlane, RawWhite, WhiteBalanceModel};
-use crate::dng::linear::{render_binned_linear_for, render_linear_band, PlaneParams};
+use crate::raw::plane::{render_binned_linear_for, render_linear_band, PlaneParams};
 use crate::nef::linear::{self, NefRenderParams};
 use crate::raw::band::{Band, BandPixels};
 
@@ -16,7 +16,7 @@ impl RawFormat for Nef {
     fn prepare(data: &[u8], look: &OpeningLook) -> Result<RawPlane<NefRenderParams>, String> {
         let mut prep = linear::prepare_nef(data)?;
         // Clipped channels are reconstructed, as a RAF's.
-        prep.params.highlight_chroma = crate::dng::linear::measure_highlight_chroma(&prep.plane, &prep.params.layout(), prep.params.clip_levels);
+        prep.params.highlight_chroma = crate::raw::plane::measure_highlight_chroma(&prep.plane, &prep.params.layout(), prep.params.clip_levels);
         // The develop chain opens as bright as the camera's own preview,
         // through the curve it opens with.
         let settings = linear::develop_defaults_with(&prep.params, look);

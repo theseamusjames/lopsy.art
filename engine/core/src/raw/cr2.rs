@@ -6,7 +6,7 @@
 use super::white_balance::fixed_white;
 use super::{standard_profiles, KelvinModel, MatrixModel, OpeningLook, PresetSource, RawDescription, RawFormat, RawFormatId, RawPlane, RawWhite, WhiteBalanceModel};
 use crate::cr2::linear::{self, Cr2RenderParams};
-use crate::dng::linear::{render_binned_linear_for, render_linear_band, PlaneParams};
+use crate::raw::plane::{render_binned_linear_for, render_linear_band, PlaneParams};
 use crate::raw::band::{Band, BandPixels};
 
 pub struct Cr2;
@@ -18,7 +18,7 @@ impl RawFormat for Cr2 {
     fn prepare(data: &[u8], look: &OpeningLook) -> Result<RawPlane<Cr2RenderParams>, String> {
         let mut prep = linear::prepare_cr2(data)?;
         // Clipped channels are reconstructed, as an ARW's.
-        prep.params.highlight_chroma = crate::dng::linear::measure_highlight_chroma(&prep.plane, &prep.params.layout(), prep.params.clip_levels);
+        prep.params.highlight_chroma = crate::raw::plane::measure_highlight_chroma(&prep.plane, &prep.params.layout(), prep.params.clip_levels);
         // The develop chain opens as bright as the camera's own preview,
         // through the curve it opens with.
         let settings = linear::develop_defaults_with(&prep.params, look);

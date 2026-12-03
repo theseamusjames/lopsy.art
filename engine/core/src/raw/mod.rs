@@ -26,10 +26,13 @@
 pub mod arw;
 pub mod band;
 pub mod cr2;
+pub mod demosaic;
 pub mod dng;
 pub mod highlights;
 pub mod look;
 pub mod nef;
+pub mod plane;
+pub mod preview;
 pub mod raf;
 pub mod scaled;
 pub mod settings;
@@ -124,7 +127,7 @@ pub struct RawPlane<P> {
     /// format that carries none this engine reads.
     pub lens: Option<crate::lens::LensDescription>,
     /// The camera preview's median the opening exposure was matched to
-    /// through the opening curve (`arw::exposure`); `None` when the
+    /// through the opening curve (`raw::preview`); `None` when the
     /// exposure is not such a match.
     pub matched_median: Option<f32>,
 }
@@ -220,7 +223,7 @@ pub struct RawDescription {
     pub as_shot_gain: Option<[f32; 3]>,
     /// When the defaults' exposure was matched to the camera's preview
     /// through their base curve: the preview's median, as encoded
-    /// luminance (`arw::exposure`). Another base curve then takes the
+    /// luminance (`raw::preview`). Another base curve then takes the
     /// exposure that renders the same median
     /// ([`look::exposure_for_curve`]), as a camera profile the user adds
     /// does. `null` when the exposure is not such a match (a RAF, a DNG

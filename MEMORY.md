@@ -1279,7 +1279,7 @@ just the numbers. A stage
 that reads neighbours stays band-exact only if every sum is taken in the
 same order at every position (no running sums down columns) and its
 `REACH` is proved by a test that moves one sample and finds how far the
-change goes (`dng::demosaic::tests::reach_is_the_reach`).
+change goes (`raw::demosaic::tests::reach_is_the_reach`).
 
 To time engine code in wasm without a browser: a scratch `cdylib` crate
 that depends on `lopsy-core` by path and exports plain `extern "C"`
