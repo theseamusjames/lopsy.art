@@ -1146,6 +1146,13 @@ interface TileSource {
   close(): void;
 }
 
+/** The areas' own layers as `sendAreaLayers` sends them: the linear path's or the 8-bit fallback's, and each place's key. */
+interface AreaLayersToSend {
+  readonly linear: readonly (ReturnType<typeof linearAreaLayerValues>)[];
+  readonly legacy: readonly (ReturnType<typeof areaLayerValues>)[];
+  readonly keys: readonly string[];
+}
+
 /** A detail tile on the screen engine (detail-view.ts), loaded into its layer. */
 interface DetailState {
   readonly geometry: OwnGeometry;
@@ -2497,14 +2504,10 @@ class PhotoEngine implements DevelopEngine {
     const out = areaValues(this.recipe, frame);
     // A read under way keeps the overlay off; the last one to end shows what was asked for meanwhile.
     const overlay = this.views.isHeld() ? null : this.overlayAreaId;
-    // Each area's own layer (its further effects), by its place among the areas.
-    const layerOptions = { pixelScale, grainScale: this.grainScaleAt(pixelScale), grainSeed: this.grainSeedValue, isInteractive: this.isInteractive };
     const areas = out ? liveAreas(this.recipe) : [];
-    const linearLayers = this.path === 'linear' ? areas.map((area) => linearAreaLayerValues(area, layerOptions)) : [];
-    const legacyLayers = this.path === 'legacy' ? areas.map((area) => areaLayerValues(area, layerOptions)) : [];
-    const layerKeys = this.path === 'linear' ? linearLayers.map(linearAreaLayerKey) : legacyLayers.map(areaLayerKey);
+    const layers = this.areaLayersAt(areas, pixelScale);
     const maskKeys = areas.map((area) => areaMaskKey(area, frame));
-    const key = out ? `${Array.from(out.values).join(',')}|${overlay ?? ''}|${layerKeys.join(';')}|${maskKeys.join(';')}` : 'none';
+    const key = out ? `${Array.from(out.values).join(',')}|${overlay ?? ''}|${layers.keys.join(';')}|${maskKeys.join(';')}` : 'none';
     if (key === this.areasKey) return;
     // Each key is kept only once its call returned; a refused one is sent again by the next change (`send`).
     this.areasKey = null;
@@ -2520,9 +2523,43 @@ class PhotoEngine implements DevelopEngine {
       return;
     }
     const isMasksSent = this.sendAreaMasks(areas, maskKeys, frame, out !== null);
-    // The engine keeps a layer by its area's place. Only a place whose layer changed is sent again: a place
-    // that lost its area, or whose area is another one now, is cleared first.
-    const sent = out ? this.areaLayerKeys : [];
+    const isLayersSent = this.sendAreaLayers(layers, out !== null);
+    const index = out && overlay ? out.ids.indexOf(overlay) : -1;
+    const isOverlaySent = this.send('mask overlay', () => setImageAreaOverlay(this.engine, index));
+    if (isMasksSent && isLayersSent && isOverlaySent) this.areasKey = key;
+  }
+
+  /** Each area's own layer (its further effects) at `pixelScale`, by its place among the areas, and their keys. */
+  private areaLayersAt(areas: readonly Area[], pixelScale: number): AreaLayersToSend {
+    const layerOptions = { pixelScale, grainScale: this.grainScaleAt(pixelScale), grainSeed: this.grainSeedValue, isInteractive: this.isInteractive };
+    const linear = this.path === 'linear' ? areas.map((area) => linearAreaLayerValues(area, layerOptions)) : [];
+    const legacy = this.path === 'legacy' ? areas.map((area) => areaLayerValues(area, layerOptions)) : [];
+    const keys = this.path === 'linear' ? linear.map(linearAreaLayerKey) : legacy.map(areaLayerKey);
+    return { linear, legacy, keys };
+  }
+
+  /**
+   * The areas' layers alone, at `pixelScale`, where they changed: not
+   * their places or masks, which stay as sent. For the apron at the
+   * photo's own size (`ownApron`), whose masks' reach is worked out from
+   * the recipe instead.
+   */
+  private sendAreaLayersAlone(pixelScale: number): void {
+    const frame = this.areaFrame();
+    const areas = frame && areaValues(this.recipe, frame) ? liveAreas(this.recipe) : [];
+    // A layer refused: the next applyAreas sends the areas again.
+    if (!this.sendAreaLayers(this.areaLayersAt(areas, pixelScale), true)) this.areasKey = null;
+  }
+
+  /**
+   * The engine keeps a layer by its area's place. Only a place whose layer
+   * changed is sent again: a place that lost its area, or whose area is
+   * another one now, is cleared first. `isKept` is false after
+   * `clearImageAreas`, which cleared them all.
+   */
+  private sendAreaLayers(layers: AreaLayersToSend, isKept: boolean): boolean {
+    const { linear: linearLayers, legacy: legacyLayers, keys: layerKeys } = layers;
+    const sent = isKept ? this.areaLayerKeys : [];
     const kept = [...layerKeys];
     let isLayersSent = true;
     for (let index = 0; index < Math.max(sent.length, layerKeys.length); index++) {
@@ -2557,9 +2594,7 @@ class PhotoEngine implements DevelopEngine {
       }
     }
     this.areaLayerKeys = kept;
-    const index = out && overlay ? out.ids.indexOf(overlay) : -1;
-    const isOverlaySent = this.send('mask overlay', () => setImageAreaOverlay(this.engine, index));
-    if (isMasksSent && isLayersSent && isOverlaySent) this.areasKey = key;
+    return isLayersSent;
   }
 
   /**
@@ -2894,6 +2929,11 @@ class PhotoEngine implements DevelopEngine {
   private applyFinish(): void {
     // An area's grain shares the seed.
     this.applyAreas();
+    this.sendFinish();
+  }
+
+  /** The photo's own vignette and grain, at the size-scaled settings' scale (`sizedScale`). */
+  private sendFinish(): void {
     const scale = this.grainScaleAt(this.sizedScale());
     const key = finishKey(this.recipe.finish, this.grainSeedValue, scale);
     if (key === this.finishKeyApplied) return;
@@ -2936,6 +2976,11 @@ class PhotoEngine implements DevelopEngine {
   private applyDetail(): void {
     // An area's sharpening, noise reduction and local contrast wait out a drag too.
     this.applyAreas();
+    this.sendDetail();
+  }
+
+  /** The photo's own sharpening, noise reduction, local contrast and Edge Fringing, at `sizedScale`. */
+  private sendDetail(): void {
     const scale = this.sizedScale();
     const resolved = this.resolvedDetail();
     // A drag leaves out sharpening, noise reduction and Edge Fringing; haze and the large and small details stay (D1).
@@ -3676,25 +3721,31 @@ class PhotoEngine implements DevelopEngine {
   /**
    * The apron the edit needs at the photo's own size: the size-scaled
    * settings sent for it for a moment, the apron read, the held image's put
-   * back, in one task (no frame in between). In detail, the one sent. The
-   * masks are not sent (that would build them again twice): their reach at
-   * the held size is taken out and theirs at the photo's own put in
-   * (`areaMasksReach`).
+   * back, in one task (no frame in between). In detail, the one sent. Only
+   * what scales and is cheap to send goes (review 4.6): the photo's detail
+   * and finish, the spot fixes, and each area's own layer. The areas'
+   * places and composed masks stay as sent (sending them would build every
+   * mask twice): the masks' reach at the held size is taken out and theirs
+   * at the photo's own put in (`areaMasksReach`).
    */
   private ownApron(geometry: OwnGeometry): number {
     if (this.detail) return developApron(this.engine);
+    const held = this.areaFrame();
     this.sizedFor = geometry;
-    this.forgetScaledSettings();
-    this.applyDetail();
-    this.applyFinish();
+    this.sendSizedAlone(ownAreaFrame(geometry), 1);
     const apron = developApron(this.engine);
     this.sizedFor = null;
-    this.forgetScaledSettings();
-    this.applyDetail();
-    this.applyFinish();
-    const held = this.areaFrame();
+    if (held) this.sendSizedAlone(held, this.pixelScale);
     const masks = areaMasksReach(this.recipe, ownAreaFrame(geometry)) - (held ? areaMasksReach(this.recipe, held) : 0);
     return apron + Math.max(0, masks);
+  }
+
+  /** `ownApron`'s sends: the photo's detail and finish, the spot fixes in `frame`, and the areas' layers at `pixelScale`. */
+  private sendSizedAlone(frame: AreaFrame, pixelScale: number): void {
+    this.sendDetail();
+    this.sendFinish();
+    this.sendSpots(frame);
+    this.sendAreaLayersAlone(pixelScale);
   }
 
   /** Forgets what was sent of the settings that scale with the size, so they are sent again. */
