@@ -198,8 +198,10 @@ covers the load that starts by itself.
 **One picture at a time.** The screen's renders go through `invalidate`
 and `drawFrame` in `src/engine/develop-engine.ts`, never out of a pointer
 handler: a control's value and the engine's state change at once, and the
-picture follows when the GPU is free. `src/engine/gpu-work.ts` says
-whether the GPU is still drawing the last render (`isPending`: a frame
+picture follows when the GPU is free. `src/engine/gpu-work.ts` says,
+from the engine's own marks (`markGpuWork`, `isGpuWorkDone`: the page
+never touches the canvas's graphics context), whether the GPU is still
+drawing the last render (`isPending`: a frame
 then renders nothing and asks again on the next) and whether a picture is
 slow (`isSlow`: it is composited apart from the screen with the engine's
 `renderPicture`, and a later frame shows it with `showPicture`). Without
