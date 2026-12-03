@@ -18,6 +18,8 @@ export interface CurvesGroupProps {
   /** Live, while a point moves. */
   readonly onDraft: (changes: Record<string, Json>) => void;
   readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  /** A cancelled drag: the live draft goes. */
+  readonly onCancel: () => void;
   /** An on-photo tool's button, in the heading before Reset. */
   readonly tool?: ReactNode;
   /** The channel shown, when the owner keeps it (CurvesControls). */
@@ -26,7 +28,7 @@ export interface CurvesGroupProps {
 }
 
 /** The Curves section of the Edit panel: its heading, Reset and eye, over `CurvesControls`. */
-export function CurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraft, onCommit, tool, channel, onChannelChange }: CurvesGroupProps) {
+export function CurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraft, onCommit, onCancel, tool, channel, onChannelChange }: CurvesGroupProps) {
   const resetChanges = curvesResetChanges(recipe);
   const isDefault = Object.keys(resetChanges).length === 0;
   return (
@@ -59,6 +61,7 @@ export function CurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraf
         isDisabled={isDisabled}
         onDraft={onDraft}
         onCommit={onCommit}
+        onCancel={onCancel}
         channel={channel}
         onChannelChange={onChannelChange}
       />

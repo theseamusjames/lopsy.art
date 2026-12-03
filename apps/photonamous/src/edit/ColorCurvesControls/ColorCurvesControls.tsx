@@ -18,6 +18,8 @@ export interface ColorCurvesControlsProps {
   /** Live, while a point moves. */
   readonly onDraft: (changes: Record<string, Json>) => void;
   readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  /** A drag the browser took away (a cancelled pointer): the live draft goes, nothing is committed. */
+  readonly onCancel: () => void;
 }
 
 /** A curve's points as the recipe stores them: rounded, and none when it is flat. */
@@ -31,7 +33,7 @@ export function colorCurveJson(points: readonly CurvePoint[]): Json {
  * Color curves in the Edit panel, and of a mask's own. A tab whose curve
  * is bent carries a dot.
  */
-export function ColorCurvesControls({ curves, pathOf, historyLabel, isDisabled, onDraft, onCommit }: ColorCurvesControlsProps) {
+export function ColorCurvesControls({ curves, pathOf, historyLabel, isDisabled, onDraft, onCommit, onCancel }: ColorCurvesControlsProps) {
   const [selected, setSelected] = useState<ColorCurve>('hueByHue');
   const def = COLOR_CURVE_DEFS.find((c) => c.id === selected) ?? COLOR_CURVE_DEFS[0];
   const { tabProps, panelProps } = useTabs(
@@ -69,6 +71,7 @@ export function ColorCurvesControls({ curves, pathOf, historyLabel, isDisabled, 
           isDisabled={isDisabled}
           onChange={(points) => onDraft({ [path]: colorCurveJson(points) })}
           onCommit={(points) => onCommit({ [path]: colorCurveJson(points) }, historyLabel(def.label))}
+          onCancel={onCancel}
         />
       </div>
     </>

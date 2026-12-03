@@ -17,6 +17,8 @@ export interface CurvesControlsProps {
   /** Live, while a point moves. */
   readonly onDraft: (changes: Record<string, Json>) => void;
   readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  /** A drag the browser took away (a cancelled pointer): the live draft goes, nothing is committed. */
+  readonly onCancel: () => void;
   /** The channel shown, when the owner keeps it (Curves' on-photo tool shows Luminance); otherwise kept here. */
   readonly channel?: CurveChannel | undefined;
   readonly onChannelChange?: ((channel: CurveChannel) => void) | undefined;
@@ -27,7 +29,7 @@ function asJson(points: readonly CurvePoint[]): Json {
 }
 
 /** A point curve per channel under tabs, one history step per release: the body of Curves in the Edit panel, and of a mask's own curves. */
-export function CurvesControls({ curves, pathOf, historyLabel, isDisabled, onDraft, onCommit, channel: shownChannel, onChannelChange }: CurvesControlsProps) {
+export function CurvesControls({ curves, pathOf, historyLabel, isDisabled, onDraft, onCommit, onCancel, channel: shownChannel, onChannelChange }: CurvesControlsProps) {
   const [ownChannel, setOwnChannel] = useState<CurveChannel>('luminance');
   const channel = shownChannel ?? ownChannel;
   const setChannel = (next: CurveChannel) => {
@@ -60,6 +62,7 @@ export function CurvesControls({ curves, pathOf, historyLabel, isDisabled, onDra
           isDisabled={isDisabled}
           onChange={(points) => onDraft({ [path]: asJson(points) })}
           onCommit={(points) => onCommit({ [path]: asJson(points) }, historyLabel(def.label))}
+          onCancel={onCancel}
         />
       </div>
     </>

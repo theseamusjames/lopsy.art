@@ -1502,16 +1502,20 @@ export function EditView({
 
   // ---- left column ---------------------------------------------------
 
-  const handleGoTo = (stepId: string) => {
-    if (!history) return;
-    if (onGoTo) onGoTo(stepId === ORIGINAL_STEP_ID ? null : stepId);
-    else {
-      const moves = movesTo(history, stepId);
-      for (let i = 0; i < moves.undo; i++) onUndo();
-      for (let i = 0; i < moves.redo; i++) onRedo();
-    }
-    announce(`Went to ${history.find((s) => s.id === stepId)?.label ?? 'Original'}`);
-  };
+  // A stable callback while the history is unchanged, so the memoised HistoryPanel is not re-rendered by every render here.
+  const handleGoTo = useCallback(
+    (stepId: string) => {
+      if (!history) return;
+      if (onGoTo) onGoTo(stepId === ORIGINAL_STEP_ID ? null : stepId);
+      else {
+        const moves = movesTo(history, stepId);
+        for (let i = 0; i < moves.undo; i++) onUndo();
+        for (let i = 0; i < moves.redo; i++) onRedo();
+      }
+      announce(`Went to ${history.find((s) => s.id === stepId)?.label ?? 'Original'}`);
+    },
+    [history, onGoTo, onUndo, onRedo, announce],
+  );
 
   const [isLeftOpen, setIsLeftOpen] = useState(true);
   const leftSections: LeftColumnSection[] = [];
@@ -1774,6 +1778,7 @@ export function EditView({
               endMaskFlash();
               setDraft(changes);
             },
+            onCancelDraft: () => setDraft(null),
             onCommitChanges: commit,
           }}
           components={{
@@ -1928,6 +1933,7 @@ export function EditView({
             isDisabled={!canEdit || isBefore || hidden.has('curves')}
             onDraft={setDraft}
             onCommit={commit}
+            onCancel={() => setDraft(null)}
             tool={targetedButton('curves', 'Curves')}
             channel={curveChannel}
             onChannelChange={setCurveChannel}
@@ -1942,6 +1948,7 @@ export function EditView({
             isDisabled={!canEdit || isBefore || hidden.has('colorCurves')}
             onDraft={setDraft}
             onCommit={commit}
+            onCancel={() => setDraft(null)}
           />
         )}
         {group.id === 'color' && (

@@ -135,6 +135,7 @@ function Controlled({
           onChange: (control, value) => change(sliderChanges(control.path, value, null)),
           onCommit: (control, value) => change(sliderChanges(control.path, value, null)),
           onDraftChanges: change,
+          onCancelDraft: () => {},
           onCommitChanges: change,
         }}
         components={{
