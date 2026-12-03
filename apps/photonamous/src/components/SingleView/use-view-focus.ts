@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { useHasOpenModal } from '@lopsy/ui/a11y/use-layer';
 import { useUi } from '../../app/store';
 
 /**
@@ -10,7 +11,8 @@ import { useUi } from '../../app/store';
  */
 export function useViewFocus(view: RefObject<HTMLElement | null>): void {
   const within = useRef(false);
-  const layer = useUi((s) => `${s.dialog !== null}:${s.editing !== null}`);
+  const hasModal = useHasOpenModal();
+  const layer = useUi((s) => `${hasModal}:${s.editing !== null}`);
 
   useEffect(() => {
     const onFocusIn = (e: FocusEvent) => {

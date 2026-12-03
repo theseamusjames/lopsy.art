@@ -7,6 +7,7 @@ import { gridKeyAction, rowsPerPage } from '../../library/grid-keys';
 import { focusAt, positionOf, selectOne, selectRange, toggleOne } from '../../library/selection';
 import { PhotoTile } from '../PhotoTile/PhotoTile';
 import { TileMenu } from '../TileMenu/TileMenu';
+import { useHasOpenModal } from '@lopsy/ui/a11y/use-layer';
 import styles from './PhotoGrid.module.css';
 
 const GAP = 6;
@@ -51,8 +52,9 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
   const setSelection = useUi((s) => s.setSelection);
   const setGridColumns = useUi((s) => s.setGridColumns);
   const setMode = useUi((s) => s.setMode);
-  // The layers that take focus from the grid while they are open: a viewer, a dialog, the Edit view.
-  const layer = useUi((s) => `${s.mode}:${s.dialog !== null}:${s.editing !== null}`);
+  // The layers that take focus from the grid while they are open: a viewer, a modal dialog or drawer, the Edit view.
+  const hasModal = useHasOpenModal();
+  const layer = useUi((s) => `${s.mode}:${hasModal}:${s.editing !== null}`);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
