@@ -148,9 +148,9 @@ describe('an import a reload interrupted', () => {
       keywords: null,
       albumId: null,
       items: [
-        { index: 0, fileName: 'gone.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a0', sha256: 'f'.repeat(64), state: 'staged', assetId: null, error: null, staged: true, pairedWith: null, folderSegments: null, destinationName: null },
-        { index: 1, fileName: 'early.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a1', sha256: null, state: 'reading', assetId: null, error: null, staged: false, pairedWith: null, folderSegments: null, destinationName: null },
-        { index: 2, fileName: 'fine.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a2', sha256: null, state: 'done', assetId: 'a2', error: null, staged: false, pairedWith: null, folderSegments: null, destinationName: null },
+        { index: 0, fileName: 'gone.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a0', sha256: 'f'.repeat(64), state: 'staged', assetId: null, error: null, stagingKey: 'old.0', pairedWith: null, folderSegments: null, destinationName: null },
+        { index: 1, fileName: 'early.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a1', sha256: null, state: 'reading', assetId: null, error: null, stagingKey: null, pairedWith: null, folderSegments: null, destinationName: null },
+        { index: 2, fileName: 'fine.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a2', sha256: null, state: 'done', assetId: 'a2', error: null, stagingKey: null, pairedWith: null, folderSegments: null, destinationName: null },
       ],
     });
     // Its staged copy is gone, the other never got there: neither is failed, both are missing.

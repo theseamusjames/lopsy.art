@@ -273,7 +273,8 @@ function jobRecord(setup: Omit<JobSetup, 'saved' | 'claim' | 'interrupted'>, ite
 
 function newItemRecord(spec: WorkSpec, index: number): ImportItemRecord {
   return {
-    ...(spec.settled ? { stagingKey: spec.settled.stagingKey, sidecarStaged: spec.sidecar !== null } : {}),
+    ...(spec.settled ? { sidecarStaged: spec.sidecar !== null } : {}),
+    stagingKey: spec.settled?.stagingKey ?? null,
     index,
     fileName: spec.fileName,
     byteSize: spec.byteSize,
@@ -283,7 +284,6 @@ function newItemRecord(spec: WorkSpec, index: number): ImportItemRecord {
     state: spec.skipReason === null ? 'queued' : 'skipped',
     assetId: null,
     error: spec.skipReason,
-    staged: spec.settled !== null,
     pairedWith: spec.settled?.pairedWith ?? null,
     folderSegments: spec.settled?.folderSegments ?? null,
     destinationName: spec.settled?.destinationName ?? null,
@@ -419,8 +419,8 @@ async function clearStoppedRecord(ctx: ResumeContext, locks: ImportLocks, record
     let clean = true;
     for (const item of record.items) {
       if (TERMINAL.has(item.state) && item.state !== 'stopped') continue;
-      const key = item.stagingKey ?? item.sha256;
-      if (key && ctx.staging) {
+      const key = item.stagingKey;
+      if (key !== null && ctx.staging) {
         await ctx.staging.delete(key).catch(warn('deleting a staged copy'));
         await ctx.staging.delete(sidecarStagingKey(key)).catch(warn('deleting a staged copy'));
       }
@@ -460,8 +460,8 @@ async function claimRecords(
       albumId ??= record.albumId;
       let content: Blob | null = null;
       let sidecar: Blob | null = null;
-      const stagingKey = item.stagingKey ?? item.sha256;
-      if (item.sha256 !== null && stagingKey !== null && item.staged) {
+      const stagingKey = item.stagingKey;
+      if (item.sha256 !== null && stagingKey !== null) {
         content = ctx.staging ? await ctx.staging.get(stagingKey).catch(() => null) : null;
         if (content && item.sidecarStaged && ctx.staging) {
           sidecar = await ctx.staging.get(sidecarStagingKey(stagingKey)).catch(() => null);
@@ -943,8 +943,7 @@ function runJob(setup: JobSetup): ImportJob {
       if (work.stagedKey === null) unstagedNote = 'Not staged on this device: closing the tab stops this upload';
     }
     persist(index, {
-      ...(work.stagedKey !== null ? { stagingKey: work.stagedKey } : {}),
-      staged: work.stagedKey !== null,
+      stagingKey: work.stagedKey,
       sidecarStaged: work.sidecarKey !== null,
       pairedWith: pairCandidate,
       folderSegments: segments,
