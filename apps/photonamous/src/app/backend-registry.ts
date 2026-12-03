@@ -1,11 +1,12 @@
 /**
  * Picks the PhotosBackend for this page load: the real one on photos-core
- * by default, the in-memory fake with `?backend=fake` (`&seed=N` sets how
- * many photos it starts with).
+ * by default; in a development build, the in-memory fake with
+ * `?backend=fake` (`&seed=N` sets how many photos it starts with). The fake
+ * is a development double (review 10.14): it is loaded only when a
+ * development page asks for it, so a production build holds none of it.
  */
 
 import type { PhotosBackend } from './backend';
-import { FakeBackend } from './fake/fake-backend';
 import { RealBackend } from './real/real-backend';
 
 export type BackendName = 'real' | 'fake';
@@ -20,13 +21,16 @@ export function seedCount(search: string): number {
   return Number.isFinite(n) && n >= 0 ? Math.min(200_000, Math.floor(n)) : 240;
 }
 
-let backend: PhotosBackend | null = null;
+const search = typeof location === 'undefined' ? '' : location.search;
+
+// `import.meta.env.DEV` is false in a production build, so the bundler drops this import and the fake with it.
+const fake: PhotosBackend | null =
+  import.meta.env.DEV && chooseBackendName(search) === 'fake' ? new (await import('./fake/fake-backend')).FakeBackend(seedCount(search)) : null;
+
+let backend: PhotosBackend | null = fake;
 
 export function getBackend(): PhotosBackend {
-  if (backend === null) {
-    const search = typeof location === 'undefined' ? '' : location.search;
-    backend = chooseBackendName(search) === 'fake' ? new FakeBackend(seedCount(search)) : new RealBackend();
-  }
+  backend ??= new RealBackend();
   return backend;
 }
 

@@ -29,6 +29,7 @@ import type {
   Version,
   VersionId,
 } from '@lopsy/photos-core/library/types';
+import type { DocumentFacts } from '@lopsy/photos-core/library/session';
 import {
   DEFAULT_RECIPE,
   isRecipeGroupId,
@@ -308,6 +309,12 @@ export class FakeSession implements LibrarySession {
     this.track('Edit info', () => {
       this.patchAssets(assetIds, (a) => ({ ...a, ...marks }));
     });
+  }
+
+  /** As photos-core's session: the facts of a Lopsy document saved again in place. */
+  setAssetFacts(assetId: AssetId, facts: DocumentFacts): void {
+    const changes = Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined));
+    this.patchAssets([assetId], (a) => (a.kind === 'document' ? { ...a, ...changes } : a));
   }
 
   /** Fake-only: what a repair would record. */
