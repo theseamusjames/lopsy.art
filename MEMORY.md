@@ -725,6 +725,13 @@ after a frame into one of them (a pencil click on a layer mask, #1660)
 vanished while drags worked, because each later segment followed a pass
 that rebound the units. Writers that render straight into a layer or mask
 texture call `engine.gpu().unbind_textures(n)` first (a no-op on wgpu).
+Today the pass layer unbinds every unit it bound when a pass ends, and the
+WebGL texture pool unbinds after its own binds (allocate, upload, set a
+parameter) through `BoundTexture`. A newly allocated texture left on unit 0
+was read by any unbound sampler (a circle brush's `u_selectionMask` with no
+selection), so the first dabs into a fresh stroke texture vanished until a
+frame rebound the units: a Shift+click line painted nothing (#1921). A test
+for this class collects the console's "Feedback loop formed" warnings.
 
 ## A 1:1 copy through the `blit` shader is not exact on a large texture
 `blit.wgsl` samples the pool's linear-filtered textures at the interpolated

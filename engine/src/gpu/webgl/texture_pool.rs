@@ -28,6 +28,25 @@ fn rgba_count(w: u32, h: u32) -> Result<usize, String> {
         .ok_or_else(|| format!("a {w}x{h} read is too large"))
 }
 
+/// A texture bound to the active unit for the pool's own calls (allocate,
+/// upload, set a parameter), unbound when it drops. A pass that renders
+/// into a texture left bound here, with a program whose unbound sampler
+/// reads that unit, is a feedback loop the driver drops the draw for: a
+/// newly allocated stroke texture, still on unit 0, swallowed the first
+/// dabs of a stroke that drew before any frame rebound the units (#1921).
+struct BoundTexture<'a>(&'a WebGl2RenderingContext);
+impl<'a> BoundTexture<'a> {
+    fn bind(gl: &'a WebGl2RenderingContext, texture: &WebGlTexture) -> Self {
+        gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(texture));
+        Self(gl)
+    }
+}
+impl Drop for BoundTexture<'_> {
+    fn drop(&mut self) {
+        self.0.bind_texture(WebGl2RenderingContext::TEXTURE_2D, None);
+    }
+}
+
 pub struct TexturePool {
     /// `None` slots are tombstones for textures that were deleted (evicted
     /// by `pool_policy` at the start of an `acquire`, or by `delete`). New
@@ -177,7 +196,7 @@ impl TexturePool {
         // `tex_storage_2d` refuses; with no level 0 it is incomplete, as a
         // 0x0 level would be.
         let texture = gl.create_texture().ok_or("Failed to create texture")?;
-        gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(&texture));
+        let _bound = BoundTexture::bind(gl, &texture);
         if width > 0 && height > 0 {
             gl.tex_storage_2d(
                 WebGl2RenderingContext::TEXTURE_2D,
@@ -303,7 +322,7 @@ impl TexturePool {
     pub fn set_nearest_filter(&self, handle: TextureHandle) {
         let gl = &self.gl;
         if let Some(entry) = self.entries.get(handle.0).and_then(|e| e.as_ref()) {
-            gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(&entry.texture));
+            let _bound = BoundTexture::bind(gl, &entry.texture);
             gl.tex_parameteri(
                 WebGl2RenderingContext::TEXTURE_2D,
                 WebGl2RenderingContext::TEXTURE_MIN_FILTER,
@@ -321,7 +340,7 @@ impl TexturePool {
     pub fn set_repeat_wrap(&self, handle: TextureHandle) {
         let gl = &self.gl;
         if let Some(entry) = self.entries.get(handle.0).and_then(|e| e.as_ref()) {
-            gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(&entry.texture));
+            let _bound = BoundTexture::bind(gl, &entry.texture);
             gl.tex_parameteri(
                 WebGl2RenderingContext::TEXTURE_2D,
                 WebGl2RenderingContext::TEXTURE_WRAP_S,
@@ -332,7 +351,6 @@ impl TexturePool {
                 WebGl2RenderingContext::TEXTURE_WRAP_T,
                 WebGl2RenderingContext::REPEAT as i32,
             );
-            gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, None);
         }
     }
 
@@ -342,7 +360,7 @@ impl TexturePool {
     pub fn set_clamp_wrap(&self, handle: TextureHandle) {
         let gl = &self.gl;
         if let Some(entry) = self.entries.get(handle.0).and_then(|e| e.as_ref()) {
-            gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(&entry.texture));
+            let _bound = BoundTexture::bind(gl, &entry.texture);
             gl.tex_parameteri(
                 WebGl2RenderingContext::TEXTURE_2D,
                 WebGl2RenderingContext::TEXTURE_WRAP_S,
@@ -353,14 +371,13 @@ impl TexturePool {
                 WebGl2RenderingContext::TEXTURE_WRAP_T,
                 WebGl2RenderingContext::CLAMP_TO_EDGE as i32,
             );
-            gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, None);
         }
     }
 
     pub fn set_linear_filter(&self, handle: TextureHandle) {
         let gl = &self.gl;
         if let Some(entry) = self.entries.get(handle.0).and_then(|e| e.as_ref()) {
-            gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(&entry.texture));
+            let _bound = BoundTexture::bind(gl, &entry.texture);
             gl.tex_parameteri(
                 WebGl2RenderingContext::TEXTURE_2D,
                 WebGl2RenderingContext::TEXTURE_MIN_FILTER,
@@ -386,7 +403,7 @@ impl TexturePool {
     ) -> Result<(), String> {
         let gl = &self.gl;
         let texture = self.get(handle).ok_or("Texture not found")?;
-        gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(texture));
+        let _bound = BoundTexture::bind(gl, texture);
 
         if self.use_float {
             // Convert a band of rows at a time: the f32 copy is 4x the u8
@@ -427,7 +444,7 @@ impl TexturePool {
     ) -> Result<(), String> {
         let gl = &self.gl;
         let texture = self.get(handle).ok_or("Texture not found")?;
-        gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(texture));
+        let _bound = BoundTexture::bind(gl, texture);
 
         if self.use_float {
             tex_sub_image_2d_f32(gl, x, y, w, h, data)?;
@@ -471,7 +488,7 @@ impl TexturePool {
         if w == 0 || h == 0 {
             return Ok(());
         }
-        gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(texture));
+        let _bound = BoundTexture::bind(gl, texture);
 
         // UNPACK_PREMULTIPLY_ALPHA_WEBGL = false (default) so the browser
         // hands us straight-alpha data matching what upload_rgba provides.
@@ -598,7 +615,7 @@ impl TexturePool {
     ) -> Result<(), String> {
         let gl = &self.gl;
         let texture = self.get(handle).ok_or("Texture not found")?;
-        gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(texture));
+        let _bound = BoundTexture::bind(gl, texture);
 
         if self.use_float {
             let f32_data: Vec<f32> = data.iter().map(|&v| v as f32 / 65535.0).collect();

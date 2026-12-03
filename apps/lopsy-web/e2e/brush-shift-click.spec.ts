@@ -115,5 +115,8 @@ test('shift-click line has uniform opacity — no darker circle at start', async
   // The start point compounds the initial click dab with the shift-click
   // line start — it's expected to be darker than mid/end.
   const tolerance = 15;
+  // Both samples must show the line: two unpainted whites are trivially equal.
+  expect(Math.abs(pxMid.g - 179)).toBeLessThan(tolerance);
+  expect(Math.abs(pxEnd.g - 179)).toBeLessThan(tolerance);
   expect(Math.abs(pxEnd.g - pxMid.g)).toBeLessThan(tolerance);
 });
