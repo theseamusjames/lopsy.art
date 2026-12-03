@@ -16,7 +16,8 @@
 import { rawPlanBands, rawPlanScaledBands, rawPlanWindowBands } from '@lopsy/engine-pkg/lopsy_wasm';
 import { wasmUrlFor } from '../engine-files';
 import { rendererName } from '../wasm';
-import { RAW_BANDS_PER_WORKER, rawWorkerCount } from './raw-decode-plan';
+import { isMobileNow } from '../../app/mobile';
+import { rawBandCount, rawWorkerCount, type RawPoolDevice } from './raw-decode-plan';
 import { parseRawDescription, type RawDescription } from './raw-format';
 import type { RawBandPixels, RawWorkerRequest, RawWorkerResponse } from './raw-worker-protocol';
 
@@ -231,6 +232,12 @@ class RawEngineError extends Error {
   }
 }
 
+/** What the pool is sized by besides the cores (review 6.10): the device's memory, where the browser says, and a phone-sized window. */
+function poolDevice(): RawPoolDevice {
+  const memory = (navigator as Navigator & { readonly deviceMemory?: number }).deviceMemory;
+  return { deviceMemory: memory, isSmallWindow: isMobileNow() };
+}
+
 function spawnWorkers(compiled: CompiledEngine, count: number): RawWorker[] {
   return Array.from({ length: Math.max(0, count) }, () => new RawWorker(compiled));
 }
@@ -277,7 +284,7 @@ async function renderScaledBands(
   signal: AbortSignal | undefined,
 ): Promise<void> {
   const { format, description, paramsJson, plane } = prepared;
-  const plan = rawPlanScaledBands(format, paramsJson, frame.width, frame.height, workers.length * RAW_BANDS_PER_WORKER);
+  const plan = rawPlanScaledBands(format, paramsJson, frame.width, frame.height, rawBandCount(workers.length, poolDevice()));
   const bandCount = plan.length / 6;
   const rowLength = description.planeWidth * description.samplesPerPixel;
   let next = 0;
@@ -306,7 +313,7 @@ async function renderBands(
   signal: AbortSignal | undefined,
 ): Promise<void> {
   const { format, description, paramsJson, plane } = prepared;
-  const plan = rawPlanBands(format, paramsJson, workers.length * RAW_BANDS_PER_WORKER);
+  const plan = rawPlanBands(format, paramsJson, rawBandCount(workers.length, poolDevice()));
   const bandCount = plan.length / 4;
   // A plane row holds every sample of each pixel: one for a mosaic, three for linear RGB.
   const rowLength = description.planeWidth * description.samplesPerPixel;
@@ -431,7 +438,7 @@ export async function prepareRaw(data: Uint8Array, options: PrepareRawOptions = 
   const pool = (): RawWorker[] => {
     if (isClosed) throw new Error('The RAW frame was closed');
     workers = workers.filter((worker) => !worker.isFailed);
-    const missing = rawWorkerCount(navigator.hardwareConcurrency) - workers.length;
+    const missing = rawWorkerCount(navigator.hardwareConcurrency, poolDevice()) - workers.length;
     if (missing > 0) workers.push(...spawnWorkers(compiled, missing));
     return workers;
   };
@@ -468,7 +475,7 @@ export async function prepareRaw(data: Uint8Array, options: PrepareRawOptions = 
         if (windowSignal?.aborted) throw new DecodeAbortedError();
         const { plane: frame } = planeOf();
         const running = pool();
-        const plan = rawPlanWindowBands(format, paramsJson, window.x, window.y, window.width, window.height, running.length * RAW_BANDS_PER_WORKER);
+        const plan = rawPlanWindowBands(format, paramsJson, window.x, window.y, window.width, window.height, rawBandCount(running.length, poolDevice()));
         const bandCount = plan.length / 4;
         let next = 0;
         let done = 0;

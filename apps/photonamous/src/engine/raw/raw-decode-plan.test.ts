@@ -1,5 +1,26 @@
 import { describe, it, expect } from 'vitest';
-import { MAX_RAW_WORKERS, rawWorkerCount } from './raw-decode-plan';
+import { MAX_RAW_WORKERS, MIN_RAW_BANDS, rawBandCount, rawWorkerCount, SMALL_DEVICE_WORKERS } from './raw-decode-plan';
+
+describe('rawWorkerCount by memory', () => {
+  it('keeps a small pool where the device has little memory or the window is phone-sized', () => {
+    expect(rawWorkerCount(8, { deviceMemory: 4 })).toBe(SMALL_DEVICE_WORKERS);
+    expect(rawWorkerCount(8, { deviceMemory: 2 })).toBe(SMALL_DEVICE_WORKERS);
+    expect(rawWorkerCount(8, { isSmallWindow: true })).toBe(SMALL_DEVICE_WORKERS);
+    expect(rawWorkerCount(1, { isSmallWindow: true })).toBe(1);
+  });
+
+  it('keeps the full pool where memory is plenty or unknown', () => {
+    expect(rawWorkerCount(8, { deviceMemory: 8 })).toBe(8);
+    expect(rawWorkerCount(8, { deviceMemory: undefined })).toBe(8);
+    expect(rawWorkerCount(8, { deviceMemory: Number.NaN })).toBe(8);
+  });
+
+  it('cuts a frame into as many bands as eight workers would on a small device, two a worker elsewhere', () => {
+    expect(rawBandCount(2, { isSmallWindow: true })).toBe(MIN_RAW_BANDS);
+    expect(rawBandCount(4)).toBe(8);
+    expect(rawBandCount(8)).toBe(16);
+  });
+});
 
 describe('rawWorkerCount', () => {
   it('uses one worker per core', () => {
