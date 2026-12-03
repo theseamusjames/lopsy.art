@@ -31,9 +31,9 @@
 //! whose `OpcodeList2` makes them linear (`opcodes`), and for this baked
 //! decode, which applies the same polynomials after normalizing.
 //!
-//! (This baked decode leaves the gain map off by default — see the
-//! ProfileGainTableMap note below. The linear path, `linear::prepare_dng`,
-//! applies it by the specification: `gain_map`.)
+//! (This baked decode does not apply a ProfileGainTableMap. The linear
+//! path, `linear::prepare_dng`, applies it by the specification:
+//! `gain_map`.)
 //!
 //! The TIFF Orientation tag (0x0112) is applied last so portrait shots
 //! (orientation 6/8) load upright; see `crate::orientation`.
@@ -65,14 +65,10 @@
 //!   normalization. The measured-max heuristic (for detecting Apple's wrong
 //!   WhiteLevel on un-linearized data) is skipped when a table is present.
 //!
-//! - ProfileGainTableMap (tag 52525, DNG 1.6) is Apple's proprietary
-//!   local-tone map. Correct application requires an underdocumented
-//!   overrange/diffuse-white normalization; without it the image washes out.
-//!   Disabled by default (set `DNG_ENABLE_GAINMAP=1` to opt in). The parse and
-//!   apply code is kept intact so it can be enabled for experimentation.
-//!
-//! - ProfileGainTableMap data is stored in big-endian byte order regardless of
-//!   the TIFF file's byte order (DNG SDK stream serialization always uses BE).
+//! - ProfileGainTableMap (tag 52525, DNG 1.6), ProRAW's local tone map, is
+//!   left to the linear path (`gain_map`, which reads it by the
+//!   specification). An experimental copy here, behind an environment
+//!   variable no browser sets, washed the picture out and was deleted.
 //!
 //! - The ProfileToneCurve in Apple ProRAW is intentionally near-linear (barely
 //!   an S-curve). Apple wants maximum editing latitude. The "look" that camera
@@ -633,101 +629,13 @@ pub fn read_dng(data: &[u8]) -> Result<DngImage, String> {
         None
     };
 
-    // ProfileGainTableMap — DNG 1.6 per-pixel local tone mapping.
-    //
-    // Disabled by default. Apple's gain map is proprietary local-tone mapping
-    // that requires an underdocumented overrange/diffuse-white normalization;
-    // without it the image washes out. Set DNG_ENABLE_GAINMAP=1 to opt in.
-    // BaselineExposure always runs unconditionally, whether or not the gain
-    // map is active, so that the downstream tone curve sees correctly-exposed
-    // linear values in both cases.
-    //
-    // When the gain map IS enabled, pipeline order is:
-    //   1. BaselineExposure (lifts exposure into linear space)
-    //   2. Optional DNG_GAINMAP_SCALE multiplier (tunable overrange lift for highlight crush)
-    //   3. Gain map LUT (maps weight → gain scalar)
-    //   4. ProfileToneCurve → sRGB gamma (downstream, unchanged)
-    //
-    // BaselineExposure is NOT used in the gain-map weight formula (DNG spec).
-
-    // White balance, the matrix, then BaselineExposure, unconditionally so
-    // it runs exactly once regardless of whether the gain map is active.
+    // White balance, the matrix, then BaselineExposure.
     bake_colour(&mut rgb_f32, wb, matrix.as_ref(), baseline_exposure, &mut debug_log, ci);
 
-    let gain_map_entry = main_ifd.iter().find(|e| e.tag == TagId::ProfileGainTableMap as u16);
-    let has_gain_map = gain_map_entry.is_some()
-        || ifd0.iter().any(|e| e.tag == TagId::ProfileGainTableMap as u16);
-
-    // Gain map is opt-in: only apply when DNG_ENABLE_GAINMAP is set.
-    let gainmap_enabled = std::env::var("DNG_ENABLE_GAINMAP").is_ok();
-
-    if has_gain_map {
-        if !gainmap_enabled {
-            dng_log!("[DNG step] ProfileGainTableMap found but SKIPPED by default — set DNG_ENABLE_GAINMAP=1 to enable");
-        } else {
-            // Tunable diffuse-white input scale: multiply pixels before the gain map
-            // so bright regions exceed 1.0 and reach the highlight-crush region of the LUT.
-            let gainmap_scale: f32 = std::env::var("DNG_GAINMAP_SCALE")
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(1.0);
-            if gainmap_scale != 1.0 {
-                dng_log!("[DNG step] DNG_GAINMAP_SCALE={:.3} — scaling pixels before gain map", gainmap_scale);
-                for v in &mut rgb_f32 {
-                    *v *= gainmap_scale;
-                }
-            }
-            dbg_center!("after gainmap-scale", rgb_f32);
-
-            let apply_gtm = |rgb: &mut Vec<f32>, gtm: &GainTableMap, label: &str, debug_log: &mut Vec<String>| {
-                debug_log.push(format!("[DNG step] ProfileGainTableMap ({}): {}x{} grid, {} table pts, weights=[{:.2},{:.2},{:.2},{:.2},{:.2}]",
-                    label, gtm.points_v, gtm.points_h, gtm.num_table_points,
-                    gtm.weights[0], gtm.weights[1], gtm.weights[2], gtm.weights[3], gtm.weights[4]));
-                // Log LUT at center grid point to see contrast range
-                let center_row = gtm.points_v as usize / 2;
-                let center_col = gtm.points_h as usize / 2;
-                let tp = gtm.num_table_points as usize;
-                let rs = gtm.points_h as usize * tp;
-                let base = center_row * rs + center_col * tp;
-                if base + tp <= gtm.data.len() {
-                    let g0 = gtm.data[base];
-                    let g64 = gtm.data[base + tp / 4];
-                    let g128 = gtm.data[base + tp / 2];
-                    let g192 = gtm.data[base + 3 * tp / 4];
-                    let g256 = gtm.data[base + tp - 1];
-                    debug_log.push(format!("[DNG step] center grid LUT: [0]={:.3} [1/4]={:.3} [1/2]={:.3} [3/4]={:.3} [end]={:.3}",
-                        g0, g64, g128, g192, g256));
-                }
-                apply_gain_table_map(rgb, width, height, gtm);
-            };
-
-            if let Some(entry) = gain_map_entry {
-                dng_log!("[DNG step] found ProfileGainTableMap tag: {} raw bytes", entry.raw_bytes.len());
-                match parse_gain_table_map(&entry.raw_bytes) {
-                    Ok(gtm) => {
-                        apply_gtm(&mut rgb_f32, &gtm, "SubIFD", &mut debug_log);
-                        dbg_center!("after gainmap", rgb_f32);
-                    }
-                    Err(e) => {
-                        dng_log!("[DNG step] ProfileGainTableMap parse FAILED: {}", e);
-                    }
-                }
-            } else {
-                // Fall back: check IFD0
-                let gain_map_entry_ifd0 = ifd0.iter().find(|e| e.tag == TagId::ProfileGainTableMap as u16);
-                if let Some(entry) = gain_map_entry_ifd0 {
-                    match parse_gain_table_map(&entry.raw_bytes) {
-                        Ok(gtm) => {
-                            apply_gtm(&mut rgb_f32, &gtm, "IFD0", &mut debug_log);
-                            dbg_center!("after gainmap", rgb_f32);
-                        }
-                        Err(e) => {
-                            dng_log!("[DNG step] ProfileGainTableMap (IFD0) parse FAILED: {}", e);
-                        }
-                    }
-                }
-            }
-        }
+    // A ProfileGainTableMap (DNG 1.6 local tone map) is not applied here:
+    // the linear path applies it by the specification (`gain_map`).
+    if main_ifd.iter().chain(ifd0.iter()).any(|e| e.tag == TagId::ProfileGainTableMap as u16) {
+        dng_log!("[DNG step] ProfileGainTableMap present: not applied by the baked decode");
     }
 
     // ProfileToneCurve
@@ -953,147 +861,6 @@ fn auto_levels_points(rgb: &[f32], black_clip: f64, white_clip: f64) -> (f64, f6
     }
 
     (black, white)
-}
-
-struct GainTableMap {
-    points_v: u32,
-    points_h: u32,
-    spacing_v: f64,
-    spacing_h: f64,
-    origin_v: f64,
-    origin_h: f64,
-    num_table_points: u32,
-    weights: [f32; 5],
-    data: Vec<f32>,
-}
-
-fn parse_gain_table_map(raw: &[u8]) -> Result<GainTableMap, String> {
-    // Header: 4+4+8+8+8+8+4+20 = 64 bytes
-    if raw.len() < 64 { return Err(format!("header too short: {} bytes", raw.len())); }
-
-    // ProfileGainTableMap data uses big-endian byte order (DNG SDK stream format)
-    // regardless of the TIFF file's byte order.
-    let u32_at = |off: usize| u32::from_be_bytes([raw[off], raw[off+1], raw[off+2], raw[off+3]]);
-    let f64_at = |off: usize| f64::from_be_bytes([
-        raw[off], raw[off+1], raw[off+2], raw[off+3],
-        raw[off+4], raw[off+5], raw[off+6], raw[off+7],
-    ]);
-    let f32_at = |off: usize| f32::from_be_bytes([raw[off], raw[off+1], raw[off+2], raw[off+3]]);
-
-    let points_v = u32_at(0);
-    let points_h = u32_at(4);
-    let spacing_v = f64_at(8);
-    let spacing_h = f64_at(16);
-    let origin_v = f64_at(24);
-    let origin_h = f64_at(32);
-    let num_table_points = u32_at(40);
-
-    if points_v == 0 || points_h == 0 || num_table_points == 0 {
-        return Err(format!("zero dimension: {}x{}x{}", points_v, points_h, num_table_points));
-    }
-    if points_v > 10000 || points_h > 10000 || num_table_points > 10000 {
-        return Err(format!("dimension too large: {}x{}x{}", points_v, points_h, num_table_points));
-    }
-
-    let weights = [
-        f32_at(44), f32_at(48), f32_at(52), f32_at(56), f32_at(60),
-    ];
-
-    let total = (points_v as u64 * points_h as u64 * num_table_points as u64) as usize;
-    let data_start = 64;
-    let data_end = data_start + total * 4;
-
-    if raw.len() < data_end {
-        return Err(format!(
-            "data too short: need {} bytes ({}x{}x{}x4 + 64), have {} bytes",
-            data_end, points_v, points_h, num_table_points, raw.len()
-        ));
-    }
-
-    let data: Vec<f32> = raw[data_start..data_end]
-        .chunks_exact(4)
-        .map(|c| f32::from_be_bytes([c[0], c[1], c[2], c[3]]))
-        .collect();
-
-    Ok(GainTableMap { points_v, points_h, spacing_v, spacing_h, origin_v, origin_h, num_table_points, weights, data })
-}
-
-fn apply_gain_table_map(rgb: &mut [f32], width: u32, height: u32, gtm: &GainTableMap) {
-    let w = width as usize;
-    let h = height as usize;
-    let points_h = gtm.points_h as usize;
-    let points_v = gtm.points_v as usize;
-    let origin_v = gtm.origin_v as f32;
-    let origin_h = gtm.origin_h as f32;
-    let spacing_v = (gtm.spacing_v as f32).max(1e-10);
-    let spacing_h = (gtm.spacing_h as f32).max(1e-10);
-    let table_pts = gtm.num_table_points as usize;
-    let col_step = table_pts;
-    let row_step = points_h * table_pts;
-
-    let [miw0, miw1, miw2, miw3, miw4] = gtm.weights;
-
-    for row in 0..h {
-        // Spatial grid coord: half-pixel image coordinate normalised to [0,1],
-        // then mapped into grid space using raw spacing (not spacing*(points-1)).
-        let v_image = (row as f32 + 0.5) / h as f32;
-        let gv = ((v_image - origin_v) / spacing_v).clamp(0.0, (points_v - 1) as f32);
-        let y0 = (gv.floor() as usize).min(points_v - 1);
-        let y1 = (y0 + 1).min(points_v - 1);
-        let yf = gv - y0 as f32;
-
-        for col in 0..w {
-            let idx = (row * w + col) * 3;
-            let r = rgb[idx];
-            let g = rgb[idx + 1];
-            let b = rgb[idx + 2];
-
-            let min_v = r.min(g.min(b));
-            let max_v = r.max(g.max(b));
-            // DNG spec: weight = clamp(R*w0 + G*w1 + B*w2 + min*w3 + max*w4, 0, 1)
-            // No BaselineExposure factor in the weight computation.
-            let weight = (miw0 * r + miw1 * g + miw2 * b + miw3 * min_v + miw4 * max_v).clamp(0.0, 1.0);
-
-            let u_image = (col as f32 + 0.5) / w as f32;
-            let gx = ((u_image - origin_h) / spacing_h).clamp(0.0, (points_h - 1) as f32);
-            let x0 = (gx.floor() as usize).min(points_h - 1);
-            let x1 = (x0 + 1).min(points_h - 1);
-            let xf = gx - x0 as f32;
-
-            // Index into LUT: weight * num_table_points (×257 for a 257-entry table),
-            // clamped to [0, table_pts-1] for safe interpolation.
-            let fi = weight * (table_pts as f32);
-            let w0 = (fi.floor() as usize).min(table_pts - 1);
-            let w1 = (w0 + 1).min(table_pts - 1);
-            let wf = (fi - w0 as f32).clamp(0.0, 1.0);
-
-            let entry = |rv: usize, c: usize, t: usize| -> f32 {
-                let idx = rv * row_step + c * col_step + t;
-                if idx < gtm.data.len() { gtm.data[idx] } else { 1.0 }
-            };
-
-            let g000 = entry(y0, x0, w0); let g001 = entry(y0, x0, w1);
-            let g010 = entry(y0, x1, w0); let g011 = entry(y0, x1, w1);
-            let g100 = entry(y1, x0, w0); let g101 = entry(y1, x0, w1);
-            let g110 = entry(y1, x1, w0); let g111 = entry(y1, x1, w1);
-
-            let g00 = g000 + (g001 - g000) * wf;
-            let g01 = g010 + (g011 - g010) * wf;
-            let g10 = g100 + (g101 - g100) * wf;
-            let g11 = g110 + (g111 - g110) * wf;
-
-            let g0 = g00 + (g01 - g00) * xf;
-            let g1 = g10 + (g11 - g10) * xf;
-
-            let gain = g0 + (g1 - g0) * yf;
-
-            // Do NOT clamp here — preserve overrange so the downstream tone curve
-            // can crush highlights. The final RGBA conversion clamps to [0,1].
-            rgb[idx]     = r * gain;
-            rgb[idx + 1] = g * gain;
-            rgb[idx + 2] = b * gain;
-        }
-    }
 }
 
 /// Build a 4096-entry LUT from ProfileToneCurve control points via linear interpolation.
