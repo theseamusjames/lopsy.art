@@ -3,6 +3,7 @@ import type { ExportSettings } from '@lopsy/photos-core/export/types';
 import { CANVAS_SHAPES, DEFAULT_CANVAS, DEFAULT_FRAME, MIN_CANVAS_SIDE, type ExportFrame } from '@lopsy/photos-core/export/frame';
 import { MAX_EXPORT_PIXELS, MAX_EXPORT_SIDE } from '@lopsy/photos-core/export/size';
 import { sizeChoicesFor, sizeModeOf, type SizeMode } from '../../library/export-form';
+import { optionValue } from '../../library/option-value';
 import type { ExportExtras, SizeSpec } from '../../library/export-size';
 import { HexColorField } from '../HexColorField/HexColorField';
 import { NumberField } from '../NumberField/NumberField';
@@ -27,6 +28,7 @@ const SIZE_MODES: readonly { readonly value: SizeMode; readonly label: string }[
   { value: 'megapixels', label: 'Megapixels' },
   { value: 'fixed', label: 'Fixed size, photo fitted inside' },
 ];
+const SIZE_MODE_VALUES = SIZE_MODES.map((m) => m.value);
 
 const CUSTOM_SHAPE = 'custom';
 
@@ -79,7 +81,10 @@ export function ExportSizeOptions({ settings, extras, headingId, disabled, devic
         aria-describedby={[choices.note !== null ? `${id}-note` : '', deviceNote !== null ? `${id}-device` : ''].filter(Boolean).join(' ') || undefined}
         disabled={disabled || !choices.canChoose}
         value={mode}
-        onChange={(e) => pickMode(e.target.value as SizeMode)}
+        onChange={(e) => {
+          const next = optionValue(e.target.value, SIZE_MODE_VALUES);
+          if (next !== null) pickMode(next);
+        }}
       >
         {SIZE_MODES.map((m) => (
           <option key={m.value} value={m.value}>

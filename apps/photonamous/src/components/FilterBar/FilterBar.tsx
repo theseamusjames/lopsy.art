@@ -7,6 +7,9 @@ import { useUi } from '../../app/store';
 import { useIsMobile } from '../../app/mobile';
 import { hasFacets, NO_FACETS, newSavedSearchId, ruleForSaving, toggleValue, type FacetFilter } from '../../library/finding';
 import { SORT_DESCENDING, SORT_LABELS, sortDirectionLabel, type SortKey } from '../../library/asset-query';
+import { optionValue } from '../../library/option-value';
+
+const SORT_KEYS = Object.keys(SORT_LABELS) as SortKey[];
 import { Button } from '../Button/Button';
 import { IconButton } from '../IconButton/IconButton';
 import { Popover } from '../Popover/Popover';
@@ -393,11 +396,11 @@ export function FilterBar() {
             value={sort.key}
             aria-label="Order by"
             onChange={(e) => {
-              const key = e.target.value as SortKey;
-              setSort({ key, descending: SORT_DESCENDING[key] });
+              const key = optionValue(e.target.value, SORT_KEYS);
+              if (key !== null) setSort({ key, descending: SORT_DESCENDING[key] });
             }}
           >
-            {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
+            {SORT_KEYS.map((k) => (
               <option key={k} value={k}>
                 {SORT_LABELS[k]}
               </option>
