@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
 import type { LibrarySession } from '@lopsy/photos-core/library/types';
-import { albumHasItem, itemAssets, itemVersionId, nextVersionName, parseItem, setAlbumItem, versionItemId, versionsByAsset } from './items';
+import { albumItemIds, itemAssets, itemVersionId, nextVersionName, parseItem, setAlbumItem, versionItemId, versionsByAsset } from './items';
 import { albumItemCount } from './asset-query';
 import { albumItems, openVersions } from './finding';
 import { makeAsset, makeView } from './test-fixtures';
@@ -57,9 +57,10 @@ describe('albums of photos and versions', () => {
   });
 
   it('knows which tiles it holds and adds them the right way', () => {
-    expect(albumHasItem(album, 'b')).toBe(true);
-    expect(albumHasItem(album, 'a')).toBe(false);
-    expect(albumHasItem(album, versionItemId('a', 'v2'))).toBe(true);
+    const held = albumItemIds(album);
+    expect(held.has('b')).toBe(true);
+    expect(held.has('a')).toBe(false);
+    expect(held.has(versionItemId('a', 'v2'))).toBe(true);
     const calls: unknown[][] = [];
     const session = { setAlbumMember: (...args: unknown[]) => calls.push(args) } as unknown as LibrarySession;
     setAlbumItem(session, 'al', 'b', true);

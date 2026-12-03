@@ -395,14 +395,13 @@ export function exportFileSizes(photos: readonly (PixelSize | null)[], settings:
  * more there are. Empty when no size is known.
  */
 export function sizesLine(sizes: readonly (PixelSize | null)[], most = 3): string {
-  const seen: string[] = [];
+  const seen = new Set<string>();
   for (const size of sizes) {
     if (size === null) continue;
-    const words = `${size.width} × ${size.height}`;
-    if (!seen.includes(words)) seen.push(words);
+    seen.add(`${size.width} × ${size.height}`);
   }
-  const shown = seen.slice(0, most).join(' | ');
-  return seen.length > most ? `${shown} | ${seen.length - most} more` : shown;
+  const shown = [...seen].slice(0, most).join(' | ');
+  return seen.size > most ? `${shown} | ${seen.size - most} more` : shown;
 }
 
 /** Bytes a pixel of each format's file takes, roughly: enough to tell a small download from a large one. */

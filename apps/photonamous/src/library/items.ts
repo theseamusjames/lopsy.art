@@ -74,11 +74,13 @@ export function nextVersionName(existing: readonly string[]): string {
   }
 }
 
-/** Whether the album holds the tile: a photo tile as a whole member, a version tile as that version. */
-export function albumHasItem(album: Album, id: ItemId): boolean {
-  const { assetId, versionId } = parseItem(id);
-  return album.members.some((m) => m.assetId === assetId && m.versionId === versionId);
+/** The tiles an album holds as members: a whole photo as its photo tile, a version as that version's tile. */
+export function albumItemIds(album: Album): Set<ItemId> {
+  const out = new Set<ItemId>();
+  for (const m of album.members) out.add(m.versionId === null ? m.assetId : versionItemId(m.assetId, m.versionId));
+  return out;
 }
+
 
 /** Adds or removes the tile: a photo tile is the whole photo, a version tile only that version. */
 export function setAlbumItem(session: LibrarySession, albumId: AlbumId, id: ItemId, present: boolean): void {

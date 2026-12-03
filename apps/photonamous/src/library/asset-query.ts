@@ -104,18 +104,36 @@ export function latestImportId(assets: Iterable<Asset>): string | null {
   return best?.importId ?? null;
 }
 
-function inCollection(asset: Asset, collection: Collection, view: LibraryView, recentImport: string | null): boolean {
+/**
+ * What a collection test needs worked out once per query rather than per
+ * photo: the latest import, and an album's members as a set.
+ */
+interface CollectionContext {
+  readonly recentImport: string | null;
+  readonly albumAssets: ReadonlySet<AssetId> | null;
+}
+
+function collectionContext(collection: Collection, view: LibraryView): CollectionContext {
+  const recentImport = collection.kind === 'recent' ? latestImportId(view.assets.values()) : null;
+  let albumAssets: Set<AssetId> | null = null;
+  if (collection.kind === 'album') {
+    albumAssets = new Set();
+    const album = view.albums.get(collection.albumId);
+    if (album !== undefined && !album.deleted) for (const m of album.members) albumAssets.add(m.assetId);
+  }
+  return { recentImport, albumAssets };
+}
+
+function inCollection(asset: Asset, collection: Collection, context: CollectionContext): boolean {
   switch (collection.kind) {
     case 'all':
       return !asset.setAside;
     case 'recent':
-      return asset.importId === recentImport;
+      return asset.importId === context.recentImport;
     case 'set-aside':
       return asset.setAside;
-    case 'album': {
-      const album = view.albums.get(collection.albumId);
-      return album !== undefined && !album.deleted && album.members.some((m) => m.assetId === asset.id);
-    }
+    case 'album':
+      return context.albumAssets?.has(asset.id) ?? false;
     case 'keyword':
       return asset.keywords.includes(collection.keyword);
     case 'date':
@@ -191,13 +209,13 @@ export function baseAssets(
   textMatch: ((asset: Asset) => boolean) | null = null,
   extra: ((asset: Asset) => boolean) | null = null,
 ): Asset[] {
-  const recent = query.collection.kind === 'recent' ? latestImportId(view.assets.values()) : null;
+  const context = collectionContext(query.collection, view);
   const text = query.text.trim();
   const out: Asset[] = [];
   for (const asset of view.assets.values()) {
     if (asset.deleted) continue;
     if (isHiddenPairHalf(asset, view.assets)) continue;
-    if (!inCollection(asset, query.collection, view, recent)) continue;
+    if (!inCollection(asset, query.collection, context)) continue;
     if (text !== '' && !(textMatch ? textMatch(asset) : matchesText(asset, text))) continue;
     if (extra && !extra(asset)) continue;
     out.push(asset);

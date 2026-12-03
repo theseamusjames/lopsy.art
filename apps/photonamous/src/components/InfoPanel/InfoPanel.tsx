@@ -9,7 +9,7 @@ import { useWriteRefusal } from '../../app/use-write-refusal';
 import { LIMITS } from '@lopsy/photos-core/library/validate';
 import { formatBytes } from '../../import/import-summary';
 import { formatCamera, formatCaptureTime, formatDimensions, formatExposure, formatName } from '../../library/format';
-import { albumHasItem, parseItem } from '../../library/items';
+import { albumItemIds, parseItem } from '../../library/items';
 import { Button } from '../Button/Button';
 import { LabelPicker } from '../LabelPicker/LabelPicker';
 import { Stars } from '../Stars/Stars';
@@ -41,6 +41,18 @@ export function InfoPanel() {
     [ids, view],
   );
   const albums = useMemo(() => [...view.albums.values()].filter((a) => !a.deleted).sort((a, b) => a.name.localeCompare(b.name)), [view]);
+  /** How many of the selected tiles each album holds, by album id: one set per album, not a scan per tile. */
+  const albumCounts = useMemo(() => {
+    const out = new Map<string, number>();
+    for (const album of albums) {
+      const members = albumItemIds(album);
+      let n = 0;
+      for (const id of items) if (members.has(id)) n++;
+      out.set(album.id, n);
+    }
+    return out;
+  }, [albums, items]);
+  const allVersionTiles = useMemo(() => items.length > 0 && items.every((id) => parseItem(id).versionId !== null), [items]);
 
   if (assets.length === 0) {
     return (
@@ -179,14 +191,14 @@ export function InfoPanel() {
       {albums.length > 0 && (
         <section className={styles.section}>
           <span className={styles.fieldLabel}>
-            {items.length > 0 && items.every((id) => parseItem(id).versionId !== null)
+            {allVersionTiles
               ? items.length === 1
                 ? 'This version in albums'
                 : 'These versions in albums'
               : 'In albums'}
           </span>
           {albums.map((album) => {
-            const inCount = items.filter((id) => albumHasItem(album, id)).length;
+            const inCount = albumCounts.get(album.id) ?? 0;
             return (
               <label key={album.id} className={styles.check}>
                 <input
