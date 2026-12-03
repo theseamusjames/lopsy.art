@@ -21,6 +21,7 @@ import type { ChangedEntity, MergeStore, SerializedStore } from './merge-store';
 import { rollUpSegments } from './rollup';
 import { snapshotName, SnapshotTooLargeError, writeSnapshot } from './snapshot';
 import type { Json, LibraryLayout, OpEnvelope, SyncStatus } from './types';
+import { messageOf } from '../message-of';
 
 export interface SyncTimers {
   setTimeout(callback: () => void, ms: number): unknown;
@@ -231,7 +232,7 @@ export function isStorageFull(error: unknown): boolean {
 
 /** auth: needs the user; network and rate limits: offline, retried; full: stopped; anything else: an error. */
 export function classify(error: unknown): { state: 'paused' | 'offline' | 'error'; error: string } {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = messageOf(error);
   if (isStorageFull(error)) return { state: 'error', error: STORAGE_FULL_MESSAGE };
   if (isStorageError(error) && error.code === 'auth') return { state: 'paused', error: message };
   if (isStorageError(error) && (error.code === 'network' || error.code === 'rate-limited')) {
@@ -893,7 +894,7 @@ export class SyncEngine {
       this.segmentsSinceRollUp = 0;
     } catch (error) {
       // Housekeeping only: the journal is complete without it, so it waits for the next sync.
-      this.report(`Roll-up failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.report(`Roll-up failed: ${messageOf(error)}`);
     }
   }
 

@@ -393,7 +393,7 @@ describe('in-place updates that the session does not take', () => {
     const oldThumb = version.thumb!.fileId;
     const oldScreen = version.screen!.fileId;
     // The recipe moved on while the previews rendered, so the session keeps the old ones.
-    vi.spyOn(session, 'setPreview').mockImplementation(() => {});
+    vi.spyOn(session, 'setPreviews').mockImplementation(() => {});
     await resave(doc.id, first.revision);
     const after = session.getView().versions.get(doc.primaryVersionId)!;
     expect(after.thumb!.fileId).toBe(oldThumb);

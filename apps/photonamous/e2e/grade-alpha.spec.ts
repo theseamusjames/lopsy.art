@@ -88,7 +88,7 @@ async function gradeInPage(page: Page, changes: Record<string, unknown>): Promis
     async ({ blob, changes }) => {
       const engineModule = await import('/src/engine/develop-engine.ts');
       const controls = await import('/src/edit/edit-controls.ts');
-      const harness = await import('/src/edit/EditHarness/harness-asset.ts');
+      const harness = await import('/src/edit/standalone-asset.ts');
       const canvas = document.createElement('canvas');
       canvas.width = 64;
       canvas.height = 32;

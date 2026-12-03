@@ -67,7 +67,7 @@ function Panel({ recipe = radialRecipe(), hiddenIds = new Set(), ...o }: PanelOv
         onDelete: o.onDelete ?? none,
         onToggleHidden: o.onToggleHidden ?? none,
       }}
-      edits={{ onChange: o.onChange ?? none, onCommit: o.onCommit ?? none, onDraftChanges: o.onDraftChanges ?? none, onCommitChanges: o.onCommitChanges ?? none }}
+      edits={{ onChange: o.onChange ?? none, onCommit: o.onCommit ?? none, onDraftChanges: o.onDraftChanges ?? none, onCancelDraft: none, onCommitChanges: o.onCommitChanges ?? none }}
       components={{ selectedId: o.selectedComponentId ?? null, onSelect: o.onSelectComponent ?? none, onAdd: o.onAddComponent ?? none, onChange: o.onComponentsChange ?? none }}
       shape={{ place: o.shapeFrame === undefined ? { frame: FRAME, doc: { width: 600, height: 400 } } : o.shapeFrame, onChange: none, onCommit: o.onShapeCommit ?? none }}
       brush={{ settings: o.brushSettings ?? DEFAULT_STROKE_SETTINGS, onChange: o.onBrushSettingsChange ?? none }}

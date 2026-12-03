@@ -48,8 +48,8 @@ import type {
   AlbumMember,
   AssetId,
   BatchOptions,
-  AssetFacts,
   AssetMarks,
+  DocumentFacts,
   HistoryStep,
   Json,
   LibraryLayout,
@@ -64,7 +64,7 @@ import type {
   OriginalStatus,
   PresetId,
   ExportPresetId,
-  PreviewRef,
+  PreviewRefs,
   SyncStatus,
   VersionId,
 } from './types';
@@ -300,16 +300,9 @@ function analyseHistory(writes: readonly RecipeWrite[]): StepInfo[] {
 export interface PhotosLibrarySession extends LibrarySession {
   /** Records what a repair found for the assets' originals (shown as a badge). */
   setOriginalStatus(assetIds: readonly AssetId[], status: OriginalStatus): void;
-  /**
-   * Updates a document's file facts after it was saved again in place
-   * (spec 6.12). Documents only: an original's facts never change, and the
-   * originals cache keys on its sha256. Throws for anything else.
-   */
-  setAssetFacts(assetId: AssetId, facts: DocumentFacts): void;
 }
 
-/** The file facts a re-saved document can change. */
-export type DocumentFacts = Partial<Pick<AssetFacts, 'sha256' | 'byteSize' | 'width' | 'height' | 'renderFileId'>>;
+export type { DocumentFacts };
 
 export class NotADocumentError extends Error {
   constructor(assetId: AssetId) {
@@ -470,9 +463,14 @@ class Session implements PhotosLibrarySession {
     return this.readonlyFlag;
   }
 
-  /** True once another tab took the library over; commands then throw. */
+  /**
+   * True once another tab took the library over; commands then throw. The
+   * lock's notice says so, or a device write the owner marker refused
+   * (the other tab claimed it before the notice reached this one), after
+   * which the sync engine has stopped.
+   */
   get lostToAnotherTab(): boolean {
-    return this.lockLost;
+    return this.lockLost || this.engine.isLost;
   }
 
   updateLayout(layout: LibraryLayout): void {
@@ -826,21 +824,28 @@ class Session implements PhotosLibrarySession {
     this.emit([{ t: 'set', kind: 'version', id: versionId, fields }], this.newStep(label));
   }
 
-  setPreview(versionId: VersionId, size: 'thumb' | 'screen', preview: PreviewRef): void {
-    const value: Json = {
-      fileId: preview.fileId,
-      recipeHash: preview.recipeHash,
-      // In the reference, so every device knows which pipeline rendered the shared file.
-      pipeline: preview.pipeline,
-      width: preview.width,
-      height: preview.height,
-    };
-    // A render of an older edit, finishing after a newer one (here or on another device), is not kept.
+  setPreviews(versionId: VersionId, previews: PreviewRefs): void {
     const version = this.getView().versions.get(versionId);
-    if (version && recipeHash(version.recipe) !== preview.recipeHash) return;
-    // Nor is this build's render of a version from a newer pipeline: the newer build's preview stays.
+    // Not this build's render of a version from a newer pipeline: the newer build's preview stays.
     if (version && isNewerPipeline(version.recipe)) return;
-    this.emit([{ t: 'set', kind: 'version', id: versionId, fields: { [size]: value } }], undefined, true);
+    const current = version ? recipeHash(version.recipe) : null;
+    const fields: Record<string, Json> = {};
+    for (const size of ['thumb', 'screen'] as const) {
+      const preview = previews[size];
+      if (!preview) continue;
+      // A render of an older edit, finishing after a newer one (here or on another device), is not kept.
+      if (current !== null && current !== preview.recipeHash) continue;
+      fields[size] = {
+        fileId: preview.fileId,
+        recipeHash: preview.recipeHash,
+        // In the reference, so every device knows which pipeline rendered the shared file.
+        pipeline: preview.pipeline,
+        width: preview.width,
+        height: preview.height,
+      };
+    }
+    // Both sizes in one op: one change for every view of the library, not two.
+    if (Object.keys(fields).length > 0) this.emit([{ t: 'set', kind: 'version', id: versionId, fields }], undefined, true);
   }
 
   /**
@@ -1230,7 +1235,7 @@ class Session implements PhotosLibrarySession {
    * writes, so it undoes and redoes as one.
    */
   private emit(given: readonly Op[], step?: OpStep, internal = false): readonly OpEnvelope[] {
-    if (this.lockLost) throw new LibraryLockLostError();
+    if (this.lostToAnotherTab) throw new LibraryLockLostError();
     if (this.readonlyFlag) throw new LibraryReadOnlyError();
     // An undo or redo is always recorded, even when it changes nothing, so the history moves on.
     const undoRedo = step !== undefined && (step.undoes !== undefined || step.redoes !== undefined);

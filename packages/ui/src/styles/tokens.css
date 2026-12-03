@@ -57,6 +57,7 @@
   --color-slider-fill: var(--color-primary-bg);
 
   /* Radii */
+  --radius-xs: 2px;
   --radius-sm: 3px;
   --radius-md: 6px;
   --radius-lg: 8px;

@@ -371,6 +371,11 @@ export const rules = [
   { name: 'Photonamous import', paths: ['apps/photonamous/src/import/**', 'apps/photonamous/src/components/{Import*,DropZone,InterruptedImport}/**'], photonamous: ['import-*.spec.ts', 'add-from-drive.drive.spec.ts'] },
   { name: 'Photonamous handoff', paths: ['apps/photonamous/src/handoff/**', 'apps/photonamous/src/app/lopsy-handoff.ts'], photonamous: ['grade-alpha.spec.ts', 'lopsy-oversize.spec.ts', 'edit-in-app.spec.ts'] },
   { name: 'Photonamous Google Drive', paths: ['apps/photonamous/src/app/{real,fake}/**', 'apps/photonamous/src/app/{reconnect,guard-session}.ts'], photonamous: ['*.drive.spec.ts'] },
+  {
+    name: 'Photonamous previews',
+    paths: ['apps/photonamous/src/app/{preview-refresh,preview-cache}.ts', 'apps/photonamous/src/app/real/{edit-previews,preview-source}.ts', 'apps/photonamous/src/components/SyncPanel/**'],
+    photonamous: ['library-previews.spec.ts'],
+  },
   { name: 'Photonamous file errors', paths: ['apps/photonamous/src/app/{file-error-events,track}.ts'], photonamous: ['file-error-tracking.spec.ts'] },
   { name: 'Photonamous mobile', paths: ['apps/photonamous/src/app/mobile.ts', 'apps/photonamous/src/edit/EditMobileMenu/**'], photonamous: ['mobile-layout.spec.ts', 'start-screen-phone.spec.ts', 'zoom-gestures.spec.ts'] },
   { name: 'Photonamous styles', paths: ['apps/photonamous/src/styles/**', 'apps/photonamous/src/App.module.css'], photonamous: ['@smoke', 'accessibility.spec.ts'] },

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_RECIPE, recipeHash } from '../library/recipe';
-import { StorageError } from '../storage/errors';
+import { DRIVE_FULL_MESSAGE, StorageError } from '../storage/errors';
 import { sha256Hex } from './hash';
 import { MAX_STAGED_AHEAD, startImport } from './importer';
 import type { ImportContext } from './importer';
@@ -304,6 +304,13 @@ describe('startImport', () => {
     // Kept to be resumed: the job's record and every staged copy.
     expect(queueStore.jobs.size).toBe(1);
     expect((await staging.list()).length).toBeGreaterThan(0);
+  });
+
+  it('pauses on a full Drive in the words the Drive adapter uses', async () => {
+    const { adapter, ctx } = await setup();
+    adapter.hooks.failCreate = (file) => (file.properties?.['lp.role'] === 'original' ? new StorageError('quota-exceeded', DRIVE_FULL_MESSAGE) : null);
+    const result = await startImport([jpegFile('A.JPG')], ctx({ queueStore: new MemoryImportQueueStore(), staging: new MemoryStagingStore() })).finished;
+    expect(result.items[0]?.error).toBe(`Paused. ${DRIVE_FULL_MESSAGE}`);
   });
 
   it('trashes an upload whose checksum does not match, retries, then waits', async () => {

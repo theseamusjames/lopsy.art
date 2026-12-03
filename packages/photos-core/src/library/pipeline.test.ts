@@ -160,10 +160,16 @@ describe('the pipeline a preview was rendered by', () => {
     const a = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: false, snapshotEvery: 1 });
     const { versionId } = a.addAsset(photo(1));
     const hash = recipeHash(DEFAULT_RECIPE);
-    a.setPreview(versionId, 'thumb', { fileId: 'thumb-1', recipeHash: hash, pipeline: PIPELINE_VERSION, width: 512, height: 341 });
-    a.setPreview(versionId, 'screen', { fileId: 'screen-1', recipeHash: hash, pipeline: PIPELINE_VERSION, width: 2048, height: 1365 });
+    a.setPreviews(versionId, {
+      thumb: { fileId: 'thumb-1', recipeHash: hash, pipeline: PIPELINE_VERSION, width: 512, height: 341 },
+      screen: { fileId: 'screen-1', recipeHash: hash, pipeline: PIPELINE_VERSION, width: 2048, height: 1365 },
+    });
     await a.syncNow();
-    const [, , stored] = versionWrites(await storedOps(adapter, a), versionId);
+    // Both sizes in one op.
+    const writes = versionWrites(await storedOps(adapter, a), versionId);
+    expect(writes).toHaveLength(2);
+    const stored = writes[1];
+    expect(stored?.['thumb']).toEqual({ fileId: 'thumb-1', recipeHash: hash, pipeline: PIPELINE_VERSION, width: 512, height: 341 });
     expect(stored?.['screen']).toEqual({ fileId: 'screen-1', recipeHash: hash, pipeline: PIPELINE_VERSION, width: 2048, height: 1365 });
     // A new device starts from the snapshot the first one wrote.
     const b = await open(adapter);
@@ -290,7 +296,7 @@ describe('a version from a newer pipeline', () => {
     reader.applyRecipeValues(['version-new', own], { 'tone.contrast': 10 }, 'Paste edits');
     expect(reader.undo('version-new')).toBe(false);
     expect(reader.redo('version-new')).toBe(false);
-    reader.setPreview('version-new', 'thumb', { fileId: 'old-build', recipeHash: recipeHash(recipe), pipeline: PIPELINE_VERSION, width: 1, height: 1 });
+    reader.setPreviews('version-new', { thumb: { fileId: 'old-build', recipeHash: recipeHash(recipe), pipeline: PIPELINE_VERSION, width: 1, height: 1 } });
     expect(reader.getView().versions.get(own)?.recipe.tone.contrast).toBe(10);
     expect(reader.getView().versions.get('version-new')?.thumb?.fileId).toBe('new-thumb');
     await reader.syncNow();

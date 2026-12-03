@@ -3,7 +3,7 @@ import { Check, Eraser, X } from 'lucide-react';
 import { guideKind, type GuideKind, type Point } from '../../engine/perspective';
 import type { DrawnGuide, Size } from '../perspective-guides';
 import { clientToStage, docToStage, stageToDoc, type ClientOrigin, type StageBox } from '../stage-point';
-import { usePointerDrag } from '../use-pointer-drag';
+import { usePointerDrag } from '../../components/use-pointer-drag';
 import { isTypingTarget } from '../edit-keys';
 import { addGuide, canApply, guidesSentence, isLongEnough, removeLast } from './guide-list';
 import styles from './PerspectiveGuides.module.css';

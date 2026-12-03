@@ -44,8 +44,7 @@ async function libraryWithPhoto() {
     renderFileId: null,
   });
   const ref: PreviewRef = { fileId: preview.id, recipeHash: recipeHash(DEFAULT_RECIPE), pipeline: 1, width: 3, height: 2 };
-  session.setPreview(versionId, 'thumb', ref);
-  session.setPreview(versionId, 'screen', ref);
+  session.setPreviews(versionId, { thumb: ref, screen: ref });
   return { adapter, session, assetId, versionId, originalId: original.id, previewId: preview.id };
 }
 
@@ -249,7 +248,7 @@ describe('storeEditPreviews', () => {
     const { session, versionId, previewId } = await libraryWithPhoto();
     const hash = recipeHash(DEFAULT_RECIPE);
     for (const size of ['thumb', 'screen'] as const) {
-      session.setPreview(versionId, size, { fileId: previewId, recipeHash: hash, pipeline: PIPELINE_VERSION + 1, width: 3, height: 2 });
+      session.setPreviews(versionId, { [size]: { fileId: previewId, recipeHash: hash, pipeline: PIPELINE_VERSION + 1, width: 3, height: 2 } });
     }
     await storeEditPreviews(session, versionId, { ...previews, recipeHash: hash }, null, measure);
     const version = session.getView().versions.get(versionId);
@@ -269,7 +268,7 @@ describe('storeEditPreviews', () => {
     // A session that refuses the record (as a guarded, read-only one does).
     const refusing = new Proxy(session, {
       get(target, property) {
-        if (property === 'setPreview') return () => undefined;
+        if (property === 'setPreviews') return () => undefined;
         const value: unknown = Reflect.get(target, property, target);
         return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
       },

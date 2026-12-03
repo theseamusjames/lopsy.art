@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ImportItem, ImportJob, ImportProgress } from '@lopsy/photos-core/import/types';
 import { FakeSession } from '../../app/fake/fake-session';
 import { useUi } from '../../app/store';
+import { connectionFor } from '../../app/backend-registry';
 import { useToasts } from '../../app/toasts';
 import { ImportStrip } from './ImportStrip';
 
@@ -70,7 +71,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   session = new FakeSession('memory', 'Test');
   act(() => {
-    useUi.getState().setConnection({ session, accountLabel: 'Test' });
+    useUi.getState().setConnection(connectionFor(session, 'Test'));
     useToasts.setState({ toasts: [] });
   });
   host = document.createElement('div');

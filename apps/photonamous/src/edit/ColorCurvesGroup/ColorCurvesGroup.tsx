@@ -17,6 +17,8 @@ export interface ColorCurvesGroupProps {
   /** Live, while a point moves. */
   readonly onDraft: (changes: Record<string, Json>) => void;
   readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  /** A cancelled drag: the live draft goes. */
+  readonly onCancel: () => void;
 }
 
 /**
@@ -24,7 +26,7 @@ export interface ColorCurvesGroupProps {
  * saturation by hue, lightness by hue and saturation by lightness, with
  * its heading, Reset and eye, over `ColorCurvesControls`.
  */
-export function ColorCurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraft, onCommit }: ColorCurvesGroupProps) {
+export function ColorCurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraft, onCommit, onCancel }: ColorCurvesGroupProps) {
   const resetChanges = colorCurvesResetChanges(recipe);
   const isDefault = Object.keys(resetChanges).length === 0;
   return (
@@ -54,6 +56,7 @@ export function ColorCurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, o
         isDisabled={isDisabled}
         onDraft={onDraft}
         onCommit={onCommit}
+        onCancel={onCancel}
       />
     </EditSection>
   );

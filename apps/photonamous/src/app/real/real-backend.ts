@@ -21,7 +21,12 @@ import { resumeImports, startImport } from '@lopsy/photos-core/import/importer';
 import { OpfsStagingStore, type StagingStore } from '@lopsy/photos-core/import/staging';
 import { IndexedDbImportQueueStore } from '@lopsy/photos-core/import/queue-store';
 import { dismissInterruptedImports, readInterruptedImports, type InterruptedImport } from '@lopsy/photos-core/import/interrupted';
-import { openAccountCaches, type AccountCaches } from '@lopsy/photos-core/cache/account-caches';
+import {
+  CacheUnavailableError,
+  DEVICE_CACHE_UNAVAILABLE_MESSAGE,
+  openAccountCaches,
+  type AccountCaches,
+} from '@lopsy/photos-core/cache/account-caches';
 import { LibraryBusyError } from '@lopsy/photos-core/library/lock';
 import type { PhotosLibrarySession } from '@lopsy/photos-core/library/session';
 import { repairLibrary, type RepairReport } from '@lopsy/photos-core/library/repair';
@@ -35,7 +40,7 @@ import { budgetFor, OriginalsDownload, type KeepOriginals } from '@lopsy/photos-
 import { PREVIEWS_DEFAULT_BUDGET } from '@lopsy/photos-core/cache/preview-cache';
 import { IMPORTABLE_MIME_TYPES } from '@lopsy/photos-core/import/detect-format';
 import { createBrowserPreviewRenderer } from '@lopsy/photos-core/import/browser-preview-renderer';
-import { startExport } from '@lopsy/photos-core/export/exporter';
+import { PHONE_DOWNLOAD_LIMIT, startExport } from '@lopsy/photos-core/export/exporter';
 import {
   browserStorageChoices,
   libraryLabel,
@@ -53,6 +58,7 @@ import {
   type PhotosBackend,
   type ReconnectOffer,
   type StorageChoice,
+  libraryOf,
 } from '../backend';
 import { setExportRendererFactory } from '../export-renderer-registry';
 import { createEngineExportRenderer, type EngineRenderer, type ExportPreview, type ExportPreviewOptions } from '../../engine/export-renderer';
@@ -68,7 +74,7 @@ import {
   uploadSessionStoreName,
 } from './connection-memory';
 import { ensureReadWrite, loadFolderHandle, pickFolder, saveFolderHandle } from './folder-handle-store';
-import { CANCELLED, filesToDownload, fromCoreProgress, toExportDestination, toExportSelection, toExportSettings } from './export-mapping';
+import { CANCELLED, filesToDownload, fromCoreProgress, toExportDestination, toExportSelection } from './export-mapping';
 import { getPreviewSource, setPreviewSource } from './preview-source';
 import { storeEditPreviews } from './edit-previews';
 import { addPrintProfile, readPrintProfile, removePrintProfile, type NewPrintProfile, type PrintProfile } from '@lopsy/photos-core/library/print-profiles';
@@ -190,11 +196,6 @@ async function downloadResult(result: ExportResult, zip: boolean, download: Back
   }
 }
 
-/** The gate a job waits on for sign-in, where the storage has one. */
-function signInOf(tokenSource: GoogleTokenSource | null | undefined): { signIn?: GoogleTokenSource } {
-  return tokenSource ? { signIn: tokenSource } : {};
-}
-
 /** The trash job's moves are saved in IndexedDB; in memory where it cannot be opened (the moves then stop with the tab). */
 let moveStore: FileMoveStore | null = null;
 function fileMoveStore(): FileMoveStore {
@@ -267,6 +268,24 @@ export class RealBackend implements PhotosBackend {
     else resource.close();
   }
 
+  /** Whether this page has said that the browser cannot keep the device caches: once is enough. */
+  private cacheUnavailableSaid = false;
+
+  /** The account's device caches, or null without them: a browser that cannot keep files (a private window) is told so once. */
+  private async openCaches(accountId: string): Promise<AccountCaches | null> {
+    try {
+      return await openAccountCaches(accountId);
+    } catch (error) {
+      if (error instanceof CacheUnavailableError) {
+        if (!this.cacheUnavailableSaid) this.host.notify({ message: DEVICE_CACHE_UNAVAILABLE_MESSAGE, ms: 12_000 });
+        this.cacheUnavailableSaid = true;
+      } else {
+        console.warn('The device caches could not be opened; carrying on without them', error);
+      }
+      return null;
+    }
+  }
+
   /** Background previews for edits made outside the Edit view, per open library. */
   private readonly refreshers = new Map<LibrarySession, { refresher: PreviewRefresher; stop: () => void }>();
 
@@ -285,10 +304,7 @@ export class RealBackend implements PhotosBackend {
       isWaiting: (versionId, hash) => this.extras.get(session)?.uploads.isWaiting(versionId, hash) === true,
       // An original that could not be read for now (offline, a busy storage) is tried again later.
       isTransient: isTransientStorageError,
-      reuse: (versionId, thumb, screen) => {
-        session.setPreview(versionId, 'thumb', thumb);
-        session.setPreview(versionId, 'screen', screen);
-      },
+      reuse: (versionId, thumb, screen) => session.setPreviews(versionId, { thumb, screen }),
       // The Edit view owns the GPU while it is open.
       isPaused: () => this.host.isEditing(),
       editedHere: (versionId) => this.extras.get(session)?.editedHere.has(versionId) === true,
@@ -343,7 +359,7 @@ export class RealBackend implements PhotosBackend {
     const rootId = kind === 'local-folder' ? await opened.adapter.getRoot().then((r) => r.id, () => null) : null;
     const accountId = cacheAccountId(kind, opened.owner, rootId);
     const [caches, staging, queue] = await Promise.all([
-      accountId === null ? null : optional(() => openAccountCaches(accountId)),
+      accountId === null ? null : this.openCaches(accountId),
       optional(() => OpfsStagingStore.open(session.libraryId)),
       optional(() => IndexedDbImportQueueStore.open()),
     ]);
@@ -394,7 +410,7 @@ export class RealBackend implements PhotosBackend {
         },
       );
     }
-    return { session, accountLabel: libraryLabel(kind, opened.label) };
+    return { session, accountLabel: libraryLabel(kind, opened.label), library: libraryOf(this, session) };
   }
 
   /** The trash job for a library: carries on with what a closed tab left, guards leaving the page, and says what failed. */
@@ -542,8 +558,14 @@ export class RealBackend implements PhotosBackend {
       ...(extras?.staging ? { staging: extras.staging } : {}),
       // A photo just stored is on the device already: a preset at import renders it without downloading it back.
       ...(extras?.caches ? { originalsCache: extras.caches.originals } : {}),
+      ...this.phoneImport(),
     });
     return this.track(session, flagSignInWait(job, extras?.tokenSource ?? null), (j) => j.pause());
+  }
+
+  /** On a phone an import reads one whole file at a time: its memory is the limit, not the speed. */
+  private phoneImport(): { readBytes?: number } {
+    return this.host.isPhone() ? { readBytes: 0 } : {};
   }
 
   async resumeImports(session: LibrarySession): Promise<ImportJob | null> {
@@ -555,6 +577,7 @@ export class RealBackend implements PhotosBackend {
       queueStore: extras.queue,
       ...(extras.staging ? { staging: extras.staging } : {}),
       ...(extras.caches ? { originalsCache: extras.caches.originals } : {}),
+      ...this.phoneImport(),
     });
     return this.track(session, job ? flagSignInWait(job, extras.tokenSource) : null, (j) => j.pause());
   }
@@ -706,6 +729,9 @@ export class RealBackend implements PhotosBackend {
               [...session.getView().assets.values()]
                 .filter((asset) => !asset.deleted && asset.kind === 'original' && asset.originalStatus !== 'missing')
                 .map((asset) => ({ fileId: asset.fileId, sha256: asset.sha256, byteSize: asset.byteSize })),
+            // Refused for sign-in, the round waits for Reconnect; stopped by the connection, it goes on when sync does.
+            gate: this.extras.get(session)?.tokenSource ?? null,
+            sync: session,
           })
         : null;
     this.keepState.set(session, { mode, download });
@@ -847,10 +873,11 @@ export class RealBackend implements PhotosBackend {
         const job = startExport(selection, {
           session: unguarded(session),
           renderer,
-          settings: toExportSettings(request),
+          settings: request.settings,
           destination: toExportDestination(request, today()),
-          ...signInOf(this.extras.get(session)?.tokenSource),
+          // Storage calls wait for sign-in in the session's adapter (sign-in-adapter.ts), so the job needs no gate of its own.
           ...(request.zipTarget ? { zipSink: request.zipTarget.sink } : {}),
+          ...(this.host.isPhone() ? { downloadLimit: PHONE_DOWNLOAD_LIMIT } : {}),
         });
         core = job;
         const unsubscribe = job.subscribe(refresh);
@@ -858,8 +885,10 @@ export class RealBackend implements PhotosBackend {
         const result = await job.finished;
         unsubscribe();
         // An HDR file of a large photo can run out of memory; say so where it is seen, not only in the dialog.
-        const hdrFailure = isHdrFormat(request.format) ? result.items.find((item) => item.state === 'failed' && item.error !== CANCELLED) : undefined;
+        const hdrFailure = isHdrFormat(request.settings.format) ? result.items.find((item) => item.state === 'failed' && item.error !== CANCELLED) : undefined;
         if (hdrFailure?.error) this.host.notify({ message: hdrFailure.error, tone: 'error' });
+        // The files were made, but the zip around them was not: say so, or the export looks complete.
+        if (result.zipError !== null) this.host.notify({ message: result.zipError, tone: 'error' });
         lastCore = null;
         core = { getProgress: () => result, cancel: () => {} };
         refresh();
@@ -871,7 +900,7 @@ export class RealBackend implements PhotosBackend {
           });
         }
         // The files, or the zip built here; nothing when the zip went to a chosen file, and nothing of a stopped export.
-        if (request.destination !== 'library' && !cancelled) await downloadResult(result, request.extras?.zip ?? true, this.host.download);
+        if (request.destination !== 'library' && !cancelled) await downloadResult(result, request.settings.zip !== false, this.host.download);
         if (request.destination !== 'download' && result.folderId !== null) {
           const folderId = result.folderId;
           const webLink = session.adapter.webLink ? await session.adapter.webLink(folderId).catch(() => null) : null;
@@ -953,6 +982,8 @@ export class RealBackend implements PhotosBackend {
       extras.stopOnline();
       extras.renderer.dispose();
       extras.queue?.close();
+      // Their indexes are written now, not on the next page hide, and their listeners go with the library.
+      await extras.caches?.close().catch((error: unknown) => console.warn('The device caches did not close', error));
       this.extras.delete(session);
     }
     setPreviewSource(null);

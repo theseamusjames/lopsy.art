@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { LibrarySession, VersionId } from '@lopsy/photos-core/library/types';
+import type { VersionId } from '@lopsy/photos-core/library/types';
 import type { ExportSettings } from '@lopsy/photos-core/export/types';
-import { getBackend } from '../../app/backend-registry';
+import type { Library } from '../../app/backend';
 import type { ExportPreview } from '../../engine/export-renderer';
 import { previewLongEdge } from '../../library/export-form';
 
@@ -44,7 +44,7 @@ const NOTHING: ExportPreviewState = { url: null, drawn: null, isDrawing: false, 
  * the crop fills it.
  */
 export function useExportPreview(
-  session: LibrarySession,
+  library: Library,
   versionId: VersionId | undefined,
   settings: ExportSettings,
   key: string,
@@ -74,8 +74,8 @@ export function useExportPreview(
     const abort = new AbortController();
     const timer = setTimeout(() => {
       const { view, gamutWarning } = optionsRef.current;
-      getBackend()
-        .renderExportPreview(session, versionId, settingsRef.current, longEdge, abort.signal, { view, gamutWarning })
+      library.exports
+        .preview(versionId, settingsRef.current, longEdge, abort.signal, { view, gamutWarning })
         .then(({ blob, ...drawn }) => {
           if (abort.signal.aborted) return;
           const url = URL.createObjectURL(blob);
@@ -94,7 +94,7 @@ export function useExportPreview(
       clearTimeout(timer);
       abort.abort();
     };
-  }, [session, versionId, key, isPaused, longEdge]);
+  }, [library, versionId, key, isPaused, longEdge]);
 
   useEffect(
     () => () => {

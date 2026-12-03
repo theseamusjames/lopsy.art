@@ -1,7 +1,7 @@
 /**
  * A minimal LibrarySession for import tests: it keeps assets and versions
  * in memory and implements what the importer uses (getView, addAsset,
- * setPreview, setKeyword, setAlbumMember, listCameraProfiles). Camera
+ * setPreviews, setKeyword, setAlbumMember, listCameraProfiles). Camera
  * profiles are the library's own code on the adapter; adding one needs
  * a `dataId`. Everything else throws.
  */
@@ -17,7 +17,7 @@ import type {
   LibrarySession,
   LibraryView,
   NewAsset,
-  PreviewRef,
+  PreviewRefs,
   SyncStatus,
   LibraryHistory,
   Preset,
@@ -124,10 +124,10 @@ export class FakeLibrarySession implements LibrarySession {
     return assetId;
   }
 
-  setPreview(versionId: VersionId, size: 'thumb' | 'screen', preview: PreviewRef): void {
+  setPreviews(versionId: VersionId, previews: PreviewRefs): void {
     const v = this.view.versions.get(versionId);
     if (!v) throw new Error(`No version ${versionId}`);
-    this.update(this.view.assets, new Map(this.view.versions).set(versionId, { ...v, [size]: preview }));
+    this.update(this.view.assets, new Map(this.view.versions).set(versionId, { ...v, ...previews }));
   }
 
   setKeyword(assetIds: readonly AssetId[], keyword: string, present: boolean): void {
@@ -202,6 +202,9 @@ export class FakeLibrarySession implements LibrarySession {
   }
   setSetting(): void {
     unused('setSetting');
+  }
+  setAssetFacts(): void {
+    unused('setAssetFacts');
   }
   undoLibrary(): string | null {
     return null;

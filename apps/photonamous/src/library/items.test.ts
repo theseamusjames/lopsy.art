@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
-import type { LibrarySession } from '@lopsy/photos-core/library/types';
-import { albumItemIds, itemAssets, itemVersionId, nextVersionName, parseItem, setAlbumItem, versionItemId, versionsByAsset } from './items';
+import { albumItemIds, itemAssets, itemVersionId, nextVersionName, parseItem, versionItemId, versionsByAsset } from './items';
 import { albumItemCount } from './asset-query';
 import { albumItems, openVersions } from './finding';
 import { makeAsset, makeView } from './test-fixtures';
@@ -69,13 +68,8 @@ describe('albums of photos and versions', () => {
     expect(held.has('b')).toBe(true);
     expect(held.has('a')).toBe(false);
     expect(held.has(versionItemId('a', 'v2'))).toBe(true);
-    const calls: unknown[][] = [];
-    const session = { setAlbumMember: (...args: unknown[]) => calls.push(args) } as unknown as LibrarySession;
-    setAlbumItem(session, 'al', 'b', true);
-    setAlbumItem(session, 'al', versionItemId('a', 'v2'), false);
-    expect(calls).toEqual([
-      ['al', 'b', true, null],
-      ['al', 'a', false, 'v2'],
-    ]);
+    // The member each tile adds (commands.ts setAlbumItems): a photo tile the whole photo, a version tile that version.
+    expect(parseItem('b')).toEqual({ assetId: 'b', versionId: null });
+    expect(parseItem(versionItemId('a', 'v2'))).toEqual({ assetId: 'a', versionId: 'v2' });
   });
 });

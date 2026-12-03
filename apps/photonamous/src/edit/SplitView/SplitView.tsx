@@ -1,6 +1,6 @@
 import { useId, type CSSProperties, type PointerEvent } from 'react';
 import type { StageBox } from '../stage-point';
-import { usePointerDrag } from '../use-pointer-drag';
+import { usePointerDrag } from '../../components/use-pointer-drag';
 import { SPLIT_SWAP_KEY, splitAfterKey, splitSidesText, splitValueText } from '../edit-keys';
 import styles from './SplitView.module.css';
 

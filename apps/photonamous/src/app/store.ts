@@ -141,6 +141,10 @@ export const useUi = create<UiState>()((set) => ({
   copiedEdits: null,
 
   setConnecting: (kind, error = null) => set({ connecting: kind, connectError: error }),
+  // A new library starts clean: what was found, sorted, opened, copied or
+  // marked for deletion belongs to the library it was done in. What stays is
+  // how this device likes to look at photos: tile size, burst grouping, the
+  // details column and the side-by-side size.
   setConnection: (connection) =>
     set({
       connection,
@@ -148,6 +152,12 @@ export const useUi = create<UiState>()((set) => ({
       connectError: null,
       selection: EMPTY_SELECTION,
       collection: { kind: 'all' },
+      sort: { key: 'captured', descending: true },
+      text: '',
+      facets: NO_FACETS,
+      expandedBursts: new Set<AssetId>(),
+      copiedEdits: null,
+      mobilePanel: null,
       mode: 'grid',
       dialog: null,
       popover: null,

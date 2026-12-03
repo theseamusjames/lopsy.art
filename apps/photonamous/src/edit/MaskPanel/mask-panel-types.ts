@@ -28,6 +28,8 @@ export interface MaskEdits {
   readonly onCommit: (control: ControlDef, value: number) => void;
   /** Values by path while something is dragged that is not one slider: a colour field, a curve's point. */
   readonly onDraftChanges: (changes: Record<string, Json>) => void;
+  /** A drag the browser took away (a cancelled pointer): the live draft goes, nothing is committed. */
+  readonly onCancelDraft: () => void;
   /** Values by path as one step: those let go, or a further adjustment taken off the mask. */
   readonly onCommitChanges: (changes: Record<string, Json>, label: string) => void;
 }

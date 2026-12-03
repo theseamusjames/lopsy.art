@@ -14,7 +14,8 @@ import { startHandoffReceiver, type HandoffReceiver, type ReceiverState } from '
 import { confirmAddToLibrary } from '../handoff/confirm-add';
 import type { StoredLopsySave } from '../handoff/store-lopsy-save';
 import { getExportRenderer } from './export-renderer-registry';
-import { getBackend } from './backend-registry';
+import type { Library } from './backend';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { unguarded } from './guard-session';
 import { dismissToast, showErrorToast, showToast } from './toasts';
 import { editableLimit } from '../engine/full-size';
@@ -43,7 +44,7 @@ export function handoffFailureMessage(error: unknown): string {
         return `Lopsy could not open the photo: ${error.message}`;
     }
   }
-  return `Lopsy could not open the photo: ${error instanceof Error ? error.message : String(error)}`;
+  return `Lopsy could not open the photo: ${messageOf(error)}`;
 }
 
 /** The words for the receiver's state, or null when there is nothing to say. */
@@ -134,7 +135,8 @@ async function renderPng16(session: LibrarySession, assetId: AssetId, versionId:
  * before this returns. A photo Lopsy cannot open on this device
  * (`lopsyRefusal`) is not handed over; the reason is shown instead.
  */
-export function openInLopsy(session: LibrarySession, assetId: AssetId, chosenVersion: string | null = null): void {
+export function openInLopsy(library: Library, assetId: AssetId, chosenVersion: string | null = null): void {
+  const { session } = library;
   const asset = session.getView().assets.get(assetId);
   if (!asset) return;
   const refusal = lopsyRefusalHere(asset);
@@ -161,19 +163,18 @@ export function openInLopsy(session: LibrarySession, assetId: AssetId, chosenVer
     return;
   }
   // Saves keep arriving through it while the library is open; closing the library closes it, so a Lopsy tab cannot write through a closed session.
-  getBackend().closeWith(session, handoff);
+  library.closeWith(handoff);
   let opening = showToast('Opening Lopsy…', null);
   // The photo is read from Drive on the way: while that waits for sign-in, the message says so, with Reconnect.
-  const backend = getBackend();
   const onSignIn = () => {
-    if (backend.signInState(session) !== 'needed') return;
+    if (library.signIn.state() !== 'needed') return;
     dismissToast(opening);
     opening = showToast('Reconnect Google Drive to send this photo to Lopsy.', null, {
       label: 'Reconnect Google Drive',
-      run: () => void backend.reauthorize(session).catch((error: unknown) => console.warn('Google Drive was not reconnected', error)),
+      run: () => void library.signIn.reauthorize().catch((error: unknown) => console.warn('Google Drive was not reconnected', error)),
     });
   };
-  const stopWatching = backend.subscribeSignIn(session, onSignIn);
+  const stopWatching = library.signIn.subscribe(onSignIn);
   onSignIn();
   handoff.delivered.then(
     () => {
@@ -192,13 +193,13 @@ let receiver: HandoffReceiver | null = null;
 
 /**
  * Starts receiving when this page was opened by Lopsy with `?receive=`
- * (once per page), into `session`; shows its state as a toast that stays
+ * (once per page), into `library`; shows its state as a toast that stays
  * until it is done. It stops when that library closes.
  */
-export function startReceiving(session: LibrarySession): void {
+export function startReceiving(library: Library): void {
   if (receiver !== null) return;
   receiver = startHandoffReceiver({
-    session: unguarded(session),
+    session: unguarded(library.session),
     lopsyUrl: lopsyUrl(),
     previewRenderer,
     confirmAdd: (save) => confirmAddToLibrary(save.name),
@@ -218,7 +219,7 @@ export function startReceiving(session: LibrarySession): void {
   };
   const unsubscribe = r.subscribe(update);
   update();
-  getBackend().closeWith(session, {
+  library.closeWith({
     close: () => {
       unsubscribe();
       r.close();

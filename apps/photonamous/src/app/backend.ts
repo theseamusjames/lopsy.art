@@ -1,9 +1,11 @@
 /**
  * The one seam between the UI and everything behind it (storage, the
- * library database, import, export). The UI starts through this
- * interface and then talks to the `LibrarySession` it returns. The real
- * implementation wraps photos-core; `fake-backend.ts` is a development
- * double. `backend-registry.ts` picks one.
+ * library database, import, export). The start screen (App.tsx) is the
+ * only caller of the backend itself: `connect` returns a `Connection`,
+ * whose `Library` is what the UI then uses for that library (its session,
+ * imports, exports, previews, originals, device). The real implementation
+ * wraps photos-core; `fake-backend.ts` is a development double.
+ * `backend-registry.ts` picks one.
  */
 
 import type { DrivePicker } from '../import/drive-picker';
@@ -20,8 +22,7 @@ import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profile
 import type { ExportPreview, ExportPreviewOptions } from '../engine/export-renderer';
 import type { ZipTarget } from './save-file';
 import type { FileError } from '@lopsy/tracking/file-error';
-import type { ExportExtras } from '../library/export-size';
-import type { ExportColorSpace, ExportFormat as CoreExportFormat, ExportSettings } from '@lopsy/photos-core/export/types';
+import type { ExportFormat as CoreExportFormat, ExportSettings } from '@lopsy/photos-core/export/types';
 
 /** Where a library can live, as offered on the start screen. */
 export type StorageChoice = 'google-drive' | 'browser' | 'local-folder';
@@ -30,6 +31,134 @@ export interface Connection {
   readonly session: LibrarySession;
   /** "Google Drive", or for a test library "This browser" or the folder's name and that it is a test library (`libraryLabel`). The header shows it. */
   readonly accountLabel: string;
+  /** Everything the backend does for this library, bound to it (review 10.9): the one door the UI uses. */
+  readonly library: Library;
+}
+
+/**
+ * One open library as the UI uses it: its session, and what the backend
+ * does for it, grouped by concern and bound to it, so no call names the
+ * session again and nothing reaches past it to the backend.
+ */
+export interface Library {
+  readonly session: LibrarySession;
+  readonly signIn: {
+    state(): SignInState;
+    subscribe(listener: () => void): () => void;
+    reauthorize(): Promise<void>;
+  };
+  readonly imports: {
+    start(files: readonly File[], options?: Partial<ImportOptions>): ImportJob;
+    resume(): Promise<ImportJob | null>;
+    interrupted(): Promise<InterruptedImport | null>;
+    dismissInterrupted(): Promise<void>;
+    canAddFromDrive(): boolean;
+    canPickDriveInPage(): boolean;
+    addFromDrive(options: { readonly move: boolean; readonly picker: DrivePicker; readonly signal?: AbortSignal }): Promise<ImportJob | null>;
+    addOrphans(fileIds: readonly FileId[]): ImportJob;
+  };
+  readonly exports: {
+    start(request: ExportRequest): ExportJob;
+    preview(versionId: VersionId, settings: ExportSettings, maxLongEdge: number, signal: AbortSignal, options?: ExportPreviewOptions): Promise<ExportPreview>;
+  };
+  readonly previews: {
+    read(ref: PreviewRef): Promise<Blob>;
+    refresher(): PreviewRefresher | null;
+    storeEdit(versionId: VersionId, previews: EditPreviews): Promise<void>;
+  };
+  readonly originals: {
+    load(asset: Asset, options?: LoadOriginalOptions): Promise<Blob>;
+    pin(asset: Asset): () => void;
+    keep(): KeepOriginals | null;
+    setKeep(mode: KeepOriginals): Promise<void>;
+    download(): OriginalsDownload | null;
+    restore(assetIds: readonly AssetId[]): Promise<void>;
+  };
+  readonly files: {
+    trash(assetIds: readonly AssetId[]): Promise<void>;
+    untrash(assetIds: readonly AssetId[]): Promise<void>;
+    check(): Promise<RepairReport>;
+    trashLeftovers(fileIds: readonly FileId[]): Promise<number>;
+  };
+  readonly profiles: {
+    addPrint(profile: NewPrintProfile): Promise<PrintProfile>;
+    readPrint(profile: PrintProfile): Promise<Blob>;
+    removePrint(profile: PrintProfile): Promise<void>;
+    listCamera(): Promise<readonly CameraProfileRef[]>;
+    readCamera(ref: CameraProfileRef): Promise<Uint8Array>;
+    addCamera(bytes: Uint8Array, info: { readonly name: string; readonly cameraModel: string }): Promise<CameraProfileRef>;
+    removeCamera(ref: CameraProfileRef): Promise<void>;
+  };
+  readonly device: {
+    info(): Promise<DeviceInfo>;
+    clearCache(): Promise<void>;
+    quota(): Promise<StorageQuota>;
+  };
+  /** Closes `resource` when the library closes (at once if it is closed already). */
+  closeWith(resource: { close(): void }): void;
+  /** Closes the library: its jobs stop, its stores close, a Drive account signs out. */
+  close(): Promise<void>;
+}
+
+/** The library `backend` opened as `session`, bound to it. Each backend's `connect` returns one. */
+export function libraryOf(backend: PhotosBackend, session: LibrarySession): Library {
+  return {
+    session,
+    signIn: {
+      state: () => backend.signInState(session),
+      subscribe: (listener) => backend.subscribeSignIn(session, listener),
+      reauthorize: () => backend.reauthorize(session),
+    },
+    imports: {
+      start: (files, options) => backend.startImport(files, session, options),
+      resume: () => backend.resumeImports(session),
+      interrupted: () => backend.getInterruptedImport(session),
+      dismissInterrupted: () => backend.dismissInterruptedImport(session),
+      canAddFromDrive: () => backend.canAddFromDrive(session),
+      canPickDriveInPage: () => backend.canPickDriveInPage(session),
+      addFromDrive: (options) => backend.addFromDrive(session, options),
+      addOrphans: (fileIds) => backend.addOrphans(session, fileIds),
+    },
+    exports: {
+      start: (request) => backend.exportVersions(session, request),
+      preview: (versionId, settings, maxLongEdge, signal, options) => backend.renderExportPreview(session, versionId, settings, maxLongEdge, signal, options),
+    },
+    previews: {
+      read: (ref) => backend.readPreview(session, ref),
+      refresher: () => backend.getPreviewRefresh(session),
+      storeEdit: (versionId, previews) => backend.storeEditPreviews(session, versionId, previews),
+    },
+    originals: {
+      load: (asset, options) => backend.loadOriginal(session, asset, options),
+      pin: (asset) => backend.pinOriginal(session, asset),
+      keep: () => backend.getKeepOriginals(session),
+      setKeep: (mode) => backend.setKeepOriginals(session, mode),
+      download: () => backend.getOriginalsDownload(session),
+      restore: (assetIds) => backend.restoreOriginals(session, assetIds),
+    },
+    files: {
+      trash: (assetIds) => backend.trashAssets(session, assetIds),
+      untrash: (assetIds) => backend.untrashAssets(session, assetIds),
+      check: () => backend.checkLibrary(session),
+      trashLeftovers: (fileIds) => backend.trashLeftovers(session, fileIds),
+    },
+    profiles: {
+      addPrint: (profile) => backend.addPrintProfile(session, profile),
+      readPrint: (profile) => backend.readPrintProfile(session, profile),
+      removePrint: (profile) => backend.removePrintProfile(session, profile),
+      listCamera: () => backend.listCameraProfiles(session),
+      readCamera: (ref) => backend.readCameraProfile(session, ref),
+      addCamera: (bytes, info) => backend.addCameraProfile(session, bytes, info),
+      removeCamera: (ref) => backend.removeCameraProfile(session, ref),
+    },
+    device: {
+      info: () => backend.getDeviceInfo(session),
+      clearCache: () => backend.clearDeviceCache(session),
+      quota: () => backend.getQuota(session),
+    },
+    closeWith: (resource) => backend.closeWith(session, resource),
+    close: () => backend.disconnect(session),
+  };
 }
 
 /**
@@ -70,15 +199,11 @@ export type ExportFormat = CoreExportFormat;
 /** Where an export goes: the library's Exports folder, this computer's downloads, or both. */
 export type ExportDestinationChoice = 'library' | 'download' | 'both';
 
+/** An export as the dialog asks for it: what, with which settings, where, under what name. */
 export interface ExportRequest {
   readonly versionIds: readonly VersionId[];
-  readonly format: ExportFormat;
-  /** Absent means sRGB. */
-  readonly colorSpace?: ExportColorSpace;
-  /** The preset the dialog started from: its metadata and naming choices carry over. */
-  readonly base?: ExportSettings;
-  /** 1 to 100; JPEG only. */
-  readonly quality: number;
+  /** Every choice of the file: format, colour, quality, size, packing, sharpening, frame, watermark, metadata, names. */
+  readonly settings: ExportSettings;
   /** 'library': the library's Exports folder; 'download': the browser's downloads; 'both': each file to both. */
   readonly destination: ExportDestinationChoice;
   /**
@@ -87,8 +212,6 @@ export interface ExportRequest {
    * download of several photos as one zip.
    */
   readonly zipTarget?: ZipTarget;
-  /** Size by short edge or megapixels, enlarging, PNG depth, zip or not (library/export-size.ts). */
-  readonly extras?: ExportExtras;
   /** The export's name: its folder under Exports, and its zip. */
   readonly name: string;
 }
@@ -171,6 +294,8 @@ export interface BackendHost {
   download(blob: Blob, name: string): void;
   /** Opens a page of the storage (a folder in Drive) in a new tab. */
   openLink(url: string): void;
+  /** Whether this is a phone (the mobile layout): imports read one file at a time and downloads hold less. */
+  isPhone(): boolean;
 }
 
 export interface PhotosBackend {

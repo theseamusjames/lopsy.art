@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { StorageQuota } from '@lopsy/photos-core/storage/types';
 import { messageOf } from '@lopsy/photos-core/message-of';
-import { getBackend } from '../../app/backend-registry';
-import { isSettled, useExportProgress, useImportProgress, useOriginalsDownload, usePreviewRefresh, useSession, useSyncStatus } from '../../app/hooks';
+import { isSettled, useExportProgress, useImportProgress, useLibrary, useOriginalsDownload, usePreviewRefresh, useSyncStatus } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { formatBytes, plural } from '../../import/import-summary';
 import {
@@ -28,13 +27,14 @@ import styles from './SyncPanel.module.css';
  * once each has settled.
  */
 export function SyncPanel() {
-  const session = useSession();
+  const library = useLibrary();
+  const { session } = library;
   const status = useSyncStatus();
   const importProgress = useImportProgress(useUi((s) => s.importJob));
   const exportProgress = useExportProgress(useUi((s) => s.exportJob));
-  const download = getBackend().getOriginalsDownload(session);
+  const download = library.originals.download();
   const downloadProgress = useOriginalsDownload(download);
-  const previews = usePreviewRefresh(getBackend().getPreviewRefresh(session));
+  const previews = usePreviewRefresh(library.previews.refresher());
   const previewsLine = previews ? describePreviewRefresh(previews) : null;
   const deviceSave = describeDeviceSave(status);
   const problems = listProblems(status.problems);
@@ -54,8 +54,8 @@ export function SyncPanel() {
 
   useEffect(() => {
     let live = true;
-    getBackend()
-      .getQuota(session)
+    library.device
+      .quota()
       .then((q) => {
         if (live) setQuota(q);
       })
@@ -65,7 +65,7 @@ export function SyncPanel() {
     return () => {
       live = false;
     };
-  }, [session]);
+  }, [library]);
 
   const share = quota && quota.limitBytes ? quota.usedBytes / quota.limitBytes : null;
 

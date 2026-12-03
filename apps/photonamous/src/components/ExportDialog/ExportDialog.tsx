@@ -3,9 +3,8 @@ import type { ExportPreset, VersionId } from '@lopsy/photos-core/library/types';
 import { exportSettingsProblem, isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
 import { isFramed } from '@lopsy/photos-core/export/frame';
 import { expandTemplate, extensionFor, sanitizeFileName } from '@lopsy/photos-core/export/file-names';
-import { getBackend } from '../../app/backend-registry';
 import type { ExportDestinationChoice } from '../../app/backend';
-import { useExportPresets, useExportProgress, useLibrarySelector, useSession } from '../../app/hooks';
+import { useExportPresets, useExportProgress, useLibrary, useLibrarySelector } from '../../app/hooks';
 import { tiffExportAvailable } from '../../app/export-capabilities';
 import {
   destinationWords,
@@ -55,7 +54,7 @@ import { SettingsSection } from '../SettingsSection/SettingsSection';
 import form from '../SettingsSection/settings-form.module.css';
 import { SplitButton, type SplitButtonOption } from '../SplitButton/SplitButton';
 import { useUi } from '../../app/store';
-import { useTabs } from '../../edit/tabs';
+import { useTabs } from '../tabs';
 import { exportVersions } from '../../app/commands';
 import { plural } from '../../import/import-summary';
 import { Button } from '../Button/Button';
@@ -102,7 +101,8 @@ function defaultName(): string {
  * failures as an alert.
  */
 export function ExportDialog() {
-  const session = useSession();
+  const library = useLibrary();
+  const { session } = library;
   // The photos and versions alone: a setting or an album changing elsewhere does not redo the sizes of every photo.
   const assets = useLibrarySelector((v) => v.assets);
   const versions = useLibrarySelector((v) => v.versions);
@@ -213,7 +213,7 @@ export function ExportDialog() {
   // What a preview shows of the settings, and the view and gamut warning chosen under it (export-form's
   // exportPreviewKey). The watermark's text, as typed, draws once it has stood a moment.
   const previewKey = exportPreviewKey(full, previewView, showsGamut ? gamutTarget : null);
-  const preview = useExportPreview(session, problem === null ? shown?.versionId : undefined, full, previewKey, running, {
+  const preview = useExportPreview(library, problem === null ? shown?.versionId : undefined, full, previewKey, running, {
     view: previewView,
     gamutWarning: showsGamut,
     stageLongEdge,
@@ -319,13 +319,9 @@ export function ExportDialog() {
     rememberSettings(full);
     setStarted({ destination, name: cleanName, zipName: zips ? (zipTarget?.name ?? `${cleanName}.zip`) : null });
     setExportJob(
-      getBackend().exportVersions(session, {
+      library.exports.start({
         versionIds,
-        format,
-        colorSpace: settings.colorSpace ?? 'srgb',
-        base: { ...settings, fileNameTemplate: settings.fileNameTemplate.trim() || '{name}' },
-        quality: Math.round(settings.quality * 100),
-        extras,
+        settings: { ...full, fileNameTemplate: full.fileNameTemplate.trim() || '{name}' },
         destination,
         name: name.trim() || defaultName(),
         ...(zipTarget ? { zipTarget } : {}),

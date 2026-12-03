@@ -6,13 +6,15 @@
  * development page asks for it, so a production build holds none of it.
  */
 
-import type { BackendHost, PhotosBackend } from './backend';
+import type { LibrarySession } from '@lopsy/photos-core/library/types';
+import { libraryOf, type BackendHost, type Connection, type PhotosBackend } from './backend';
 import { RealBackend } from './real/real-backend';
 import { useUi } from './store';
 import { afterDialog } from './after-dialog';
 import { dismissToast, showErrorToast, showToast } from './toasts';
 import { track } from './track';
 import { downloadBlob } from './download';
+import { isMobileNow } from './mobile';
 
 export type BackendName = 'real' | 'fake';
 
@@ -64,12 +66,28 @@ export function pageHost(): BackendHost {
     fileError: (error) => track.error(error),
     download: downloadBlob,
     openLink: (url) => void window.open(url, '_blank', 'noopener'),
+    isPhone: isMobileNow,
   };
 }
 
 export function getBackend(): PhotosBackend {
   backend ??= new RealBackend(pageHost());
   return backend;
+}
+
+/**
+ * Tests and stories: a connection to a session made by hand, on whichever
+ * backend is in use when each call is made (none is made until then).
+ */
+export function connectionFor(session: LibrarySession, accountLabel: string): Connection {
+  const current = new Proxy({} as PhotosBackend, {
+    get: (_, key) => {
+      const b = getBackend();
+      const value: unknown = Reflect.get(b, key);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(b) : value;
+    },
+  });
+  return { session, accountLabel, library: libraryOf(current, session) };
 }
 
 /** Storybook: stories use the fake backend whatever the page's URL says. */

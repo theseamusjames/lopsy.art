@@ -5,13 +5,14 @@ import type { GradeSession } from '@lopsy/handoff/grade';
 import type { GradeLayer } from '@lopsy/handoff/messages';
 import { EditView } from '../../edit/EditView/EditView';
 import { applyChanges } from '../../edit/edit-controls';
-import { harnessAsset, harnessVersion } from '../../edit/EditHarness/harness-asset';
-import { pushStep, redoStep, startHistory, undoStep, type RecipeHistory } from '../../edit/EditHarness/recipe-history';
+import { harnessAsset, harnessVersion } from '../../edit/standalone-asset';
+import { pushStep, redoStep, startHistory, undoStep, type RecipeHistory } from '../../edit/recipe-history';
 import { useDocumentTitle } from '../../edit/edit-page';
 import { LOPSY_LAYER_MIME } from '../../engine/lopsy-layer';
 import { showErrorToast } from '../../app/toasts';
 import { gradeRecipe } from '../grade-recipe';
 import { Toasts } from '../../components/Toasts/Toasts';
+import { messageOf as describe } from '@lopsy/photos-core/message-of';
 import styles from './GradeScreen.module.css';
 
 interface GradeScreenProps {
@@ -27,9 +28,6 @@ type Phase =
   | { readonly kind: 'finished'; readonly message: string }
   | { readonly kind: 'failed'; readonly message: string };
 
-function describe(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 /**
  * Grade in Photonamous (spec 6.12): the Edit view on one layer Lopsy sent,

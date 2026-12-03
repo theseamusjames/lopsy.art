@@ -36,8 +36,7 @@ async function library(): Promise<{ session: LibrarySession; assetId: string; ve
     renderFileId: null,
   });
   const ref = (size: string): PreviewRef => ({ fileId: `${versionId}-${size}`, recipeHash: recipeHash(DEFAULT_RECIPE), pipeline: PIPELINE_VERSION, width: 3, height: 2 });
-  session.setPreview(versionId, 'thumb', ref('thumb'));
-  session.setPreview(versionId, 'screen', ref('screen'));
+  session.setPreviews(versionId, { thumb: ref('thumb'), screen: ref('screen') });
   return { session, assetId, versionId };
 }
 
@@ -82,13 +81,11 @@ function harness(session: LibrarySession, render?: PreviewRefresherOptions['rend
     store: async (versionId, previews) => {
       h.stored.push({ versionId, hash: previews.recipeHash });
       const ref = (size: string): PreviewRef => ({ fileId: `${versionId}-${size}-${previews.recipeHash}`, recipeHash: previews.recipeHash, pipeline: PIPELINE_VERSION, width: 3, height: 2 });
-      session.setPreview(versionId, 'thumb', ref('thumb'));
-      session.setPreview(versionId, 'screen', ref('screen'));
+      session.setPreviews(versionId, { thumb: ref('thumb'), screen: ref('screen') });
     },
     reuse: (versionId, thumb, screen) => {
       h.reused.push(versionId);
-      session.setPreview(versionId, 'thumb', thumb);
-      session.setPreview(versionId, 'screen', screen);
+      session.setPreviews(versionId, { thumb, screen });
     },
     ...extra,
   });
@@ -134,7 +131,7 @@ describe('background previews', () => {
     const bare = lopsyDocument('old.lopsy', null);
     for (const versionId of [rendered, bare]) {
       for (const size of ['thumb', 'screen'] as const) {
-        session.setPreview(versionId, size, { fileId: `${versionId}-${size}`, recipeHash: recipeHash(DEFAULT_RECIPE), pipeline: PIPELINE_VERSION, width: 3, height: 2 });
+        session.setPreviews(versionId, { [size]: { fileId: `${versionId}-${size}`, recipeHash: recipeHash(DEFAULT_RECIPE), pipeline: PIPELINE_VERSION, width: 3, height: 2 } });
       }
       session.editRecipe(versionId, { 'tone.exposure': 0.5 }, 'Exposure');
     }
@@ -202,7 +199,7 @@ describe('background previews', () => {
     const { session, versionId } = await library();
     const hash = recipeHash(DEFAULT_RECIPE);
     for (const size of ['thumb', 'screen'] as const) {
-      session.setPreview(versionId, size, { fileId: `other-${size}`, recipeHash: hash, pipeline: PIPELINE_VERSION + 1, width: 3, height: 2 });
+      session.setPreviews(versionId, { [size]: { fileId: `other-${size}`, recipeHash: hash, pipeline: PIPELINE_VERSION + 1, width: 3, height: 2 } });
     }
     expect(staleVersions(session.getView()).map((t) => t.versionId)).toEqual([versionId]);
     const h = harness(session);
@@ -217,7 +214,7 @@ describe('background previews', () => {
     const { session, assetId, versionId } = await library();
     const hash = recipeHash(DEFAULT_RECIPE);
     for (const size of ['thumb', 'screen'] as const) {
-      session.setPreview(versionId, size, { fileId: `other-${size}`, recipeHash: hash, pipeline: PIPELINE_VERSION + 1, width: 3, height: 2 });
+      session.setPreviews(versionId, { [size]: { fileId: `other-${size}`, recipeHash: hash, pipeline: PIPELINE_VERSION + 1, width: 3, height: 2 } });
     }
     const h = harness(session);
     const second = session.createVersion(assetId, 'Version 2');

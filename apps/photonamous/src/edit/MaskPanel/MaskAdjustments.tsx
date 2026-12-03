@@ -97,6 +97,7 @@ function ExtraControls({ area, label, extra, recipe, isOff, edits }: Omit<MaskEx
           isDisabled={isOff}
           onDraft={edits.onDraftChanges}
           onCommit={edits.onCommitChanges}
+          onCancel={edits.onCancelDraft}
         />
       );
     case 'colorCurves':
@@ -108,6 +109,7 @@ function ExtraControls({ area, label, extra, recipe, isOff, edits }: Omit<MaskEx
           isDisabled={isOff}
           onDraft={edits.onDraftChanges}
           onCommit={edits.onCommitChanges}
+          onCancel={edits.onCancelDraft}
         />
       );
     default: {

@@ -11,7 +11,7 @@
  */
 
 import { sha256Hex } from '../content-hash';
-import { isStorageError, StorageError, type StorageErrorCode } from '../errors';
+import { DRIVE_FULL_MESSAGE, isStorageError, StorageError, type StorageErrorCode } from '../errors';
 import {
   HttpStorageError,
   HttpTransport,
@@ -55,8 +55,8 @@ const FULL_REASONS = new Set([
   'numChildrenInNonRootLimitExceeded',
   'teamDriveFileLimitExceeded',
 ]);
-/** Said for every 'quota-exceeded', whatever Drive's own words: the layers above show it as it is. */
-export const DRIVE_FULL_MESSAGE = 'Your Google Drive is full. Free some space in Drive, then try again.';
+/** Said for every 'quota-exceeded', whatever Drive's own words: the layers above show it as it is (storage/errors.ts). */
+export { DRIVE_FULL_MESSAGE };
 /** Upload sessions older than this are dropped: Drive keeps a session for a week. */
 const UPLOAD_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /** File IDs whose mimeType and parents are remembered, newest kept. */

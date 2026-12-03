@@ -5,7 +5,7 @@
  * these item ids; commands turn them back into assets or versions. Pure.
  */
 
-import type { Album, AlbumId, AssetId, LibrarySession, LibraryView, Version, VersionId } from '@lopsy/photos-core/library/types';
+import type { Album, AssetId, LibraryView, Version, VersionId } from '@lopsy/photos-core/library/types';
 
 export type ItemId = string;
 
@@ -88,11 +88,4 @@ export function albumItemIds(album: Album): Set<ItemId> {
   const out = new Set<ItemId>();
   for (const m of album.members) out.add(m.versionId === null ? m.assetId : versionItemId(m.assetId, m.versionId));
   return out;
-}
-
-
-/** Adds or removes the tile: a photo tile is the whole photo, a version tile only that version. */
-export function setAlbumItem(session: LibrarySession, albumId: AlbumId, id: ItemId, present: boolean): void {
-  const { assetId, versionId } = parseItem(id);
-  session.setAlbumMember(albumId, assetId, present, versionId);
 }

@@ -5,7 +5,8 @@
 
 import type { AlbumId, AlbumMember, AssetId, ColorLabel, Json, LibraryHistory, LibrarySession, Rating, VersionId } from '@lopsy/photos-core/library/types';
 import { OPS_PER_WRITE, recipeFields } from '@lopsy/photos-core/library/session';
-import { getBackend } from './backend-registry';
+import type { Library } from './backend';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { openInLopsy, reportLopsyRefusal } from './lopsy-handoff';
 import { isDevelopable } from '../library/develop-source';
 import { itemAssets, itemForVersion, itemVersionId, nextVersionName, parseItem, versionsByAsset, type ItemId } from '../library/items';
@@ -26,6 +27,12 @@ function session(): LibrarySession {
   const connection = useUi.getState().connection;
   if (!connection) throw new Error('No library is open');
   return connection.session;
+}
+
+function library(): Library {
+  const connection = useUi.getState().connection;
+  if (!connection) throw new Error('No library is open');
+  return connection.library;
 }
 
 /**
@@ -179,15 +186,15 @@ export function rememberDelete(assetIds: readonly AssetId[]): void {
 
 /** Brings deleted photos back with their files (the delete's Undo). */
 export async function undoDelete(assetIds: readonly AssetId[]): Promise<void> {
-  const s = session();
+  const files = library().files;
   if (lastDelete && lastDelete.assetIds === assetIds) lastDelete = null;
   try {
-    await getBackend().untrashAssets(s, assetIds);
+    await files.untrash(assetIds);
     const first = assetIds[0];
     if (first !== undefined) useUi.getState().setSelection(selectOne(first));
     showToast(`Brought back ${assetIds.length === 1 ? 'the photo' : plural(assetIds.length, 'photo')} from the trash.`, 3000);
   } catch (e) {
-    showErrorToast(e instanceof Error ? e.message : String(e));
+    showErrorToast(messageOf(e));
   }
 }
 
@@ -306,7 +313,7 @@ export function pasteEdits(): void {
 /** Edit in Lopsy for the focused tile's version (from the click, so the browser lets the tab open). */
 export function openFocusedInLopsy(): void {
   const target = primaryVersion();
-  if (target !== null) openInLopsy(session(), target.assetId, target.versionId);
+  if (target !== null) openInLopsy(library(), target.assetId, target.versionId);
 }
 
 /** A press of Edit in Lopsy while it is unavailable for the photo the one-photo commands act on: reports the refusal. */
@@ -511,7 +518,7 @@ export function openEdit(): void {
   const versionId = itemVersionId(id, view);
   if (!asset || versionId === null) return;
   // A Lopsy document is edited on its flattened render; one saved without a render can only open in Lopsy.
-  if (!isDevelopable(asset)) return openInLopsy(s, assetId);
+  if (!isDevelopable(asset)) return openInLopsy(library(), assetId);
   useUi.getState().setEditing({ assetId, versionId });
 }
 
@@ -590,8 +597,8 @@ export function askDeleteTargets(): void {
   useUi.getState().askDelete(currentTargets());
 }
 
-const RATINGS: Partial<Record<CommandId, Rating>> = { 'rate-0': 0, 'rate-1': 1, 'rate-2': 2, 'rate-3': 3, 'rate-4': 4, 'rate-5': 5 };
-const LABELS: Partial<Record<CommandId, ColorLabel>> = {
+const RATINGS: Readonly<Record<Extract<CommandId, `rate-${string}`>, Rating>> = { 'rate-0': 0, 'rate-1': 1, 'rate-2': 2, 'rate-3': 3, 'rate-4': 4, 'rate-5': 5 };
+const LABELS: Readonly<Record<Extract<CommandId, `label-${string}`>, ColorLabel>> = {
   'label-red': 'red',
   'label-yellow': 'yellow',
   'label-green': 'green',
@@ -601,11 +608,20 @@ const LABELS: Partial<Record<CommandId, ColorLabel>> = {
 
 export function runCommand(id: CommandId, orderedIds: readonly AssetId[]): void {
   const ui = useUi.getState();
-  const rating = RATINGS[id];
-  if (rating !== undefined) return setRating(rating, orderedIds);
-  const label = LABELS[id];
-  if (label !== undefined) return toggleLabel(label, orderedIds);
   switch (id) {
+    case 'rate-0':
+    case 'rate-1':
+    case 'rate-2':
+    case 'rate-3':
+    case 'rate-4':
+    case 'rate-5':
+      return setRating(RATINGS[id], orderedIds);
+    case 'label-red':
+    case 'label-yellow':
+    case 'label-green':
+    case 'label-blue':
+    case 'label-purple':
+      return toggleLabel(LABELS[id], orderedIds);
     case 'set-aside':
       return toggleSetAside(orderedIds);
     case 'move-left':
@@ -650,7 +666,10 @@ export function runCommand(id: CommandId, orderedIds: readonly AssetId[]): void 
       // A phone has no shortcut list (its header has no button for one).
       if (isMobileNow()) return;
       return ui.setPopover(ui.popover === 'help' ? null : 'help');
-    default:
-      return;
+    default: {
+      // A new command that is not handled here fails to compile.
+      const unhandled: never = id;
+      return unhandled;
+    }
   }
 }

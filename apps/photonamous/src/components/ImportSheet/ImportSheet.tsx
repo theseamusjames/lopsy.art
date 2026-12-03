@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StorageQuota } from '@lopsy/photos-core/storage/types';
-import { getBackend } from '../../app/backend-registry';
-import { useImportProgress, useLibraryView, usePresets, useSession } from '../../app/hooks';
+import { useImportProgress, useLibrary, useLibraryView, usePresets, useSession } from '../../app/hooks';
 import { startImportJob } from '../../app/import-job';
 import { likelyDuplicates, parseKeywords } from '../../import/import-extras';
 import { useUi } from '../../app/store';
@@ -15,6 +14,7 @@ import styles from './ImportSheet.module.css';
 /** Before an import starts: what is about to come in, and the RAW+JPEG choice. */
 export function ImportSheet({ files }: { readonly files: readonly File[] }) {
   const session = useSession();
+  const library = useLibrary();
   const close = useUi((s) => s.closeDialog);
   // The job's own progress, subscribed to: the store does not change when a job finishes.
   const running = useImportProgress(useUi((s) => s.importJob));
@@ -45,8 +45,8 @@ export function ImportSheet({ files }: { readonly files: readonly File[] }) {
 
   useEffect(() => {
     let live = true;
-    getBackend()
-      .getQuota(session)
+    library.device
+      .quota()
       .then((q) => {
         if (live) setQuota(q);
       })
@@ -54,7 +54,7 @@ export function ImportSheet({ files }: { readonly files: readonly File[] }) {
     return () => {
       live = false;
     };
-  }, [session]);
+  }, [library]);
 
   // The files left out as not photos are reported once for each pick, when the sheet says so.
   const reportedPick = useRef<readonly File[] | null>(null);
@@ -74,7 +74,7 @@ export function ImportSheet({ files }: { readonly files: readonly File[] }) {
     const photos = files.filter((f) => isPhotoFile(f.name));
     let albumId: string | null = album === '' || album === 'new' ? null : album;
     if (album === 'new' && newAlbum.trim() !== '') albumId = session.createAlbum(newAlbum.trim());
-    const job = getBackend().startImport(photos, session, {
+    const job = library.imports.start(photos, {
       rawPlusJpeg: pairs,
       skipDuplicates: true,
       ...(presetId !== '' ? { presetId } : {}),

@@ -18,7 +18,7 @@ function Demo({ start, isOpen: openAtFirst }: { start: Recipe; isOpen: boolean }
   const apply = (changes: Record<string, Json>) => setRecipe((r) => applyChanges(r, changes));
   return (
     <div style={{ width: 300 }}>
-      <ColorCurvesGroup recipe={recipe} isDisabled={false} isOpen={isOpen} onToggle={() => setIsOpen(!isOpen)} onDraft={apply} onCommit={apply} />
+      <ColorCurvesGroup recipe={recipe} isDisabled={false} isOpen={isOpen} onToggle={() => setIsOpen(!isOpen)} onDraft={apply} onCommit={apply} onCancel={() => {}} />
     </div>
   );
 }

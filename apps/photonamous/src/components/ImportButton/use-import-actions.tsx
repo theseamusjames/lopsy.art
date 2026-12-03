@@ -1,6 +1,5 @@
 import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { getBackend } from '../../app/backend-registry';
 import { loadDriveAddMode, loadDrivePicker, saveDrivePicker } from '../../app/device-settings';
 import { showErrorToast } from '../../app/toasts';
 import { startImportJob } from '../../app/import-job';
@@ -30,19 +29,19 @@ export function useImportActions(): ImportActions {
   const filesRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
   const askImport = useUi((s) => s.askImport);
-  const session = useUi((s) => s.connection?.session ?? null);
+  const library = useUi((s) => s.connection?.library ?? null);
 
   /** Google's Picker, while it is open in the page: aborting closes it. */
   const [pagePicker, setPagePicker] = useState<AbortController | null>(null);
 
   const addFromDrive = (picker: DrivePicker) => {
-    if (!session) return;
+    if (!library) return;
     const inPage = picker === 'page' ? new AbortController() : null;
     setPagePicker(inPage);
-    getBackend()
-      .addFromDrive(session, { move: loadDriveAddMode() === 'move', picker, ...(inPage ? { signal: inPage.signal } : {}) })
+    library.imports
+      .addFromDrive({ move: loadDriveAddMode() === 'move', picker, ...(inPage ? { signal: inPage.signal } : {}) })
       .then((job) => {
-        if (job) startImportJob(session, job);
+        if (job) startImportJob(library.session, job);
       })
       .catch((error: unknown) => showErrorToast(`Adding from Google Drive failed: ${messageOf(error)}`))
       .finally(() => setPagePicker((open) => (open === inPage ? null : open)));
@@ -58,11 +57,11 @@ export function useImportActions(): ImportActions {
     choosePhotos: () => filesRef.current?.click(),
     chooseFolder: canPickFolder() ? () => folderRef.current?.click() : null,
     addFromDrive:
-      session && getBackend().canAddFromDrive(session)
+      library && library.imports.canAddFromDrive()
         ? () =>
             addFromDrive(
               chooseDrivePicker({
-                pageAvailable: getBackend().canPickDriveInPage(session),
+                pageAvailable: library.imports.canPickDriveInPage(),
                 remembered: loadDrivePicker(),
                 blocksCrossSiteCookies: blocksCrossSiteCookies(),
               }),

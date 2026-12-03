@@ -51,6 +51,8 @@ export function describeDownload(progress: DownloadProgress): string {
   const failed = progress.failed > 0 ? ` ${progress.failed.toLocaleString('en-US')} could not be downloaded.` : '';
   switch (progress.state) {
     case 'running':
+      if (progress.waitingFor === 'sign-in') return `Waiting for sign-in: ${count} originals on this device`;
+      if (progress.waitingFor === 'connection') return `Waiting for a connection: ${count} originals on this device`;
       return `Downloading originals: ${count}`;
     case 'paused':
       return `Paused: ${count} originals on this device`;
@@ -70,7 +72,8 @@ export function describePreviewRefresh(progress: PreviewRefreshProgress): string
   const failed = progress.failed > 0 ? ` ${progress.failed.toLocaleString('en-US')} could not be updated.` : '';
   if (progress.pending === 0) return failed === '' ? null : failed.trim();
   const count = `${progress.pending.toLocaleString('en-US')} ${progress.pending === 1 ? 'preview' : 'previews'}`;
-  return progress.paused ? `${count} to update after editing.${failed}` : `Updating ${count}.${failed}`;
+  // `pending` counts those rendering now and those waiting their turn or left to another device, so not "Updating".
+  return progress.paused ? `${count} to update after editing.${failed}` : `${count} to update.${failed}`;
 }
 
 /** What to announce when saving changes state; null while changes merely wait, which they do after every edit. */
@@ -81,6 +84,8 @@ export function syncAnnouncement(status: SyncStatus): string | null {
 
 /** What to announce about Keep originals: All. Only its state, not every original as it arrives. */
 export function downloadAnnouncement(progress: DownloadProgress): string {
+  if (progress.state === 'running' && progress.waitingFor === 'sign-in') return 'Originals wait for sign-in';
+  if (progress.state === 'running' && progress.waitingFor === 'connection') return 'Originals wait for a connection';
   return progress.state === 'running' ? 'Downloading originals…' : describeDownload(progress);
 }
 

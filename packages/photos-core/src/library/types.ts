@@ -133,6 +133,9 @@ export interface PreviewRef {
   readonly height: number;
 }
 
+/** A version's two preview sizes, as `setPreviews` takes them: either or both. */
+export type PreviewRefs = Partial<Readonly<Record<'thumb' | 'screen', PreviewRef>>>;
+
 /** Facts about the file, fixed at import. */
 export interface AssetFacts {
   readonly kind: 'original' | 'document';
@@ -335,6 +338,9 @@ export interface BatchOptions {
   readonly onProgress?: (done: number, total: number) => void;
 }
 
+/** The file facts a re-saved document can change. */
+export type DocumentFacts = Partial<Pick<AssetFacts, 'sha256' | 'byteSize' | 'width' | 'height' | 'renderFileId'>>;
+
 export interface LibrarySession {
   readonly libraryId: string;
   readonly deviceId: string;
@@ -366,7 +372,12 @@ export interface LibrarySession {
   editRecipe(versionId: VersionId, changes: Readonly<Record<string, Json>>, label: string): void;
   /** Replaces the whole recipe (paste, reset, preset) as one history step. */
   setRecipe(versionId: VersionId, recipe: Recipe, label: string): void;
-  setPreview(versionId: VersionId, size: 'thumb' | 'screen', preview: PreviewRef): void;
+  /**
+   * Records a version's rendered previews, either size or both, as one op.
+   * A render of an older edit than the version's, or by an older pipeline
+   * than its recipe's, is not kept.
+   */
+  setPreviews(versionId: VersionId, previews: PreviewRefs): void;
 
   /** Undo or redo the version's latest recipe step. False when there is none. */
   undo(versionId: VersionId): boolean;
@@ -392,6 +403,13 @@ export interface LibrarySession {
   setAlbumMembers(albumId: AlbumId, members: readonly AlbumMember[], present: boolean): void;
 
   setSetting(key: string, value: Json): void;
+
+  /**
+   * Updates a document's file facts after it was saved again in place
+   * (spec 6.12). Documents only: an original's facts never change, and the
+   * originals cache keys on its sha256. Throws for anything else.
+   */
+  setAssetFacts(assetId: AssetId, facts: DocumentFacts): void;
 
   /**
    * Sets recipe values on each version as its own history step labelled

@@ -5,6 +5,7 @@ import { EMPTY_SELECTION, selectOne } from '../library/selection';
 import { LibraryReadOnlyError } from '@lopsy/photos-core/library/session';
 import { editCapProblem, MAX_EDIT_PHOTOS, openEdit, openFocusedInLopsy, pasteEdits, primaryItem, runCommand, undoLibrary } from './commands';
 import { FakeSession } from './fake/fake-session';
+import { connectionFor } from './backend-registry';
 import { guardSession, READ_ONLY_MESSAGE } from './guard-session';
 import { openInLopsy } from './lopsy-handoff';
 import { useUi } from './store';
@@ -38,7 +39,7 @@ let session: FakeSession;
 
 beforeEach(() => {
   session = new FakeSession('memory', 'Test');
-  useUi.getState().setConnection({ session, accountLabel: 'Test' });
+  useUi.getState().setConnection(connectionFor(session, 'Test'));
 });
 
 afterEach(async () => {
@@ -77,7 +78,7 @@ describe('Edit (Enter, and Edit in the tile menu and Single view)', () => {
     useUi.getState().setSelection(selectOne(assetId));
     runCommand('open-edit', [assetId]);
     expect(openInLopsy).toHaveBeenCalledTimes(1);
-    expect(openInLopsy).toHaveBeenCalledWith(session, assetId);
+    expect(openInLopsy).toHaveBeenCalledWith(expect.objectContaining({ session }), assetId);
     expect(useUi.getState().editing).toBeNull();
   });
 
@@ -101,7 +102,7 @@ describe('the one photo a one-photo command acts on', () => {
     const b = session.addAsset(photo('b.jpg'));
     useUi.getState().setSelection({ ids: new Set([a.assetId, b.assetId]), anchor: a.assetId, focus: b.assetId });
     openFocusedInLopsy();
-    expect(openInLopsy).toHaveBeenCalledWith(session, b.assetId, b.versionId);
+    expect(openInLopsy).toHaveBeenCalledWith(expect.objectContaining({ session }), b.assetId, b.versionId);
     openEdit();
     expect(useUi.getState().editing).toEqual(b);
   });
@@ -137,7 +138,7 @@ describe('a command the library refuses', () => {
     session.undoLibrary = () => {
       throw new LibraryReadOnlyError();
     };
-    useUi.getState().setConnection({ session: guarded, accountLabel: 'Test' });
+    useUi.getState().setConnection(connectionFor(guarded, 'Test'));
     const before = useToasts.getState().toasts.length;
     undoLibrary(false);
     expect(messages).toEqual([READ_ONLY_MESSAGE]);

@@ -5,7 +5,7 @@ import { ColorField } from '../ColorField/ColorField';
 import { EditSlider } from '../EditSlider/EditSlider';
 import { fineReadout } from '../EditSlider/readout';
 import { defaultAt, numberAt, rangeOf, type ControlDef, type TabDef } from '../edit-controls';
-import { useTabs } from '../tabs';
+import { useTabs } from '../../components/tabs';
 import styles from './TabbedControls.module.css';
 
 export interface TabbedControlsProps {

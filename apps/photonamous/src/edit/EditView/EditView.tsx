@@ -151,6 +151,7 @@ import { fullSizeNoteText } from '../../engine/full-size';
 import { fullSizeFileError } from '../../app/file-error-events';
 import { track } from '../../app/track';
 import { developSource } from '../../library/develop-source';
+import { messageOf as errorText } from '@lopsy/photos-core/message-of';
 
 /** The panel open beside the toolbar (a drawer on a phone). */
 type EditPanelId = 'edit' | 'mask' | 'spot';
@@ -278,9 +279,6 @@ async function settledFrame(engine: DevelopEngine, recipe: Recipe): Promise<Area
   return null;
 }
 
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 export function EditView({
   asset,
@@ -1036,6 +1034,13 @@ export function EditView({
    * are kept in `mobileExtra`, and a panel that opens takes their place.
    */
   const isMobile = useIsMobile();
+  // The window crossing the breakpoint (a resize, a phone turned) starts the panels as that layout starts them:
+  // drawers closed on a phone, the Edit panel open beside the photo on a wider window.
+  const [panelsLaidOutFor, setPanelsLaidOutFor] = useState(isMobile);
+  if (panelsLaidOutFor !== isMobile) {
+    setPanelsLaidOutFor(isMobile);
+    setOpenPanelState(isMobile ? null : 'edit');
+  }
   // A phone on its side has the drawer beside the photo, not under it (EditView.module.css).
   const isMobileLandscape = useIsMobileLandscape();
   // Which sections are open: on a wide window one at a time, kept on the device. On a phone they are cards side by side,
@@ -1502,16 +1507,20 @@ export function EditView({
 
   // ---- left column ---------------------------------------------------
 
-  const handleGoTo = (stepId: string) => {
-    if (!history) return;
-    if (onGoTo) onGoTo(stepId === ORIGINAL_STEP_ID ? null : stepId);
-    else {
-      const moves = movesTo(history, stepId);
-      for (let i = 0; i < moves.undo; i++) onUndo();
-      for (let i = 0; i < moves.redo; i++) onRedo();
-    }
-    announce(`Went to ${history.find((s) => s.id === stepId)?.label ?? 'Original'}`);
-  };
+  // A stable callback while the history is unchanged, so the memoised HistoryPanel is not re-rendered by every render here.
+  const handleGoTo = useCallback(
+    (stepId: string) => {
+      if (!history) return;
+      if (onGoTo) onGoTo(stepId === ORIGINAL_STEP_ID ? null : stepId);
+      else {
+        const moves = movesTo(history, stepId);
+        for (let i = 0; i < moves.undo; i++) onUndo();
+        for (let i = 0; i < moves.redo; i++) onRedo();
+      }
+      announce(`Went to ${history.find((s) => s.id === stepId)?.label ?? 'Original'}`);
+    },
+    [history, onGoTo, onUndo, onRedo, announce],
+  );
 
   const [isLeftOpen, setIsLeftOpen] = useState(true);
   const leftSections: LeftColumnSection[] = [];
@@ -1774,6 +1783,7 @@ export function EditView({
               endMaskFlash();
               setDraft(changes);
             },
+            onCancelDraft: () => setDraft(null),
             onCommitChanges: commit,
           }}
           components={{
@@ -1928,6 +1938,7 @@ export function EditView({
             isDisabled={!canEdit || isBefore || hidden.has('curves')}
             onDraft={setDraft}
             onCommit={commit}
+            onCancel={() => setDraft(null)}
             tool={targetedButton('curves', 'Curves')}
             channel={curveChannel}
             onChannelChange={setCurveChannel}
@@ -1942,6 +1953,7 @@ export function EditView({
             isDisabled={!canEdit || isBefore || hidden.has('colorCurves')}
             onDraft={setDraft}
             onCommit={commit}
+            onCancel={() => setDraft(null)}
           />
         )}
         {group.id === 'color' && (

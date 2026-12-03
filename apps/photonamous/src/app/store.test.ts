@@ -28,3 +28,29 @@ describe('the dialog slot', () => {
     expect(useUi.getState().popover).toBe('sync');
   });
 });
+
+describe('a new connection', () => {
+  it("drops the last library's search and copies, and keeps the device's view preferences", () => {
+    const ui = useUi.getState();
+    ui.setText('beach');
+    ui.setSort({ key: 'rating', descending: false });
+    ui.toggleBurst('a1');
+    ui.setMobilePanel('details');
+    ui.setThumbSize(240);
+    ui.setGroupBursts(true);
+    ui.toggleInfo();
+    ui.setCompareSize(4);
+    const infoOpen = useUi.getState().infoOpen;
+    ui.setConnection(null);
+    const after = useUi.getState();
+    expect(after.text).toBe('');
+    expect(after.sort).toEqual({ key: 'captured', descending: true });
+    expect(after.expandedBursts.size).toBe(0);
+    expect(after.mobilePanel).toBeNull();
+    expect(after.copiedEdits).toBeNull();
+    expect(after.thumbSize).toBe(240);
+    expect(after.groupBursts).toBe(true);
+    expect(after.infoOpen).toBe(infoOpen);
+    expect(after.compareSize).toBe(4);
+  });
+});

@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InterruptedImport as Summary } from '@lopsy/photos-core/import/interrupted';
-import { getBackend } from '../../app/backend-registry';
+import { connectionFor, getBackend } from '../../app/backend-registry';
 import { FakeSession } from '../../app/fake/fake-session';
 import { useUi } from '../../app/store';
 import { InterruptedImport } from './InterruptedImport';
@@ -24,7 +24,7 @@ const button = (name: string) => [...host.querySelectorAll('button')].find((b) =
 
 beforeEach(() => {
   session = new FakeSession('memory', 'Test');
-  act(() => useUi.getState().setConnection({ session, accountLabel: 'Test' }));
+  act(() => useUi.getState().setConnection(connectionFor(session, 'Test')));
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);

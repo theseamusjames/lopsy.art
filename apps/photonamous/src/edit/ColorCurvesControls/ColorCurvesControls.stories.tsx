@@ -24,6 +24,7 @@ function Demo({ start }: { start: Recipe }) {
         isDisabled={false}
         onDraft={apply}
         onCommit={apply}
+        onCancel={() => {}}
       />
     </div>
   );

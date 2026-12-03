@@ -1,10 +1,9 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { Cloud, Database, SlidersHorizontal, type LucideProps } from 'lucide-react';
-import { getBackend } from '../../app/backend-registry';
 import type { DeviceInfo } from '../../app/backend';
-import { useSession } from '../../app/hooks';
+import { useLibrary } from '../../app/hooks';
 import { useUi } from '../../app/store';
-import { useTabs } from '../../edit/tabs';
+import { useTabs } from '../tabs';
 import { CloudProviderSettings } from '../CloudProviderSettings/CloudProviderSettings';
 import { DataSettings } from '../DataSettings/DataSettings';
 import { GeneralSettings } from '../GeneralSettings/GeneralSettings';
@@ -33,19 +32,19 @@ interface SettingsDialogProps {
  * way, or its report, is still there after a look at another section.
  */
 export function SettingsDialog({ initialSection = 'general' }: SettingsDialogProps) {
-  const session = useSession();
+  const library = useLibrary();
   const closeDialog = useUi((s) => s.closeDialog);
   const [section, setSection] = useState<SettingsSectionId>(initialSection);
   const { tabProps, panelProps } = useTabs(SECTION_IDS, section, setSection, 'vertical');
   const [device, setDevice] = useState<DeviceInfo | null>(null);
 
   const refreshDevice = () => {
-    getBackend()
-      .getDeviceInfo(session)
+    library.device
+      .info()
       .then(setDevice)
       .catch(() => setDevice(null));
   };
-  useEffect(refreshDevice, [session]);
+  useEffect(refreshDevice, [library]);
 
   const panels: Record<SettingsSectionId, ReactNode> = {
     general: <GeneralSettings deviceName={device?.deviceName ?? null} />,

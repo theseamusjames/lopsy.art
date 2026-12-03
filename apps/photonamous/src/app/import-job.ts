@@ -7,13 +7,17 @@
 
 import type { ImportJob, ImportProgress } from '@lopsy/photos-core/import/types';
 import type { LibrarySession } from '@lopsy/photos-core/library/types';
+import { requestPersistentStorage } from '@lopsy/photos-core/cache/persistent-storage';
 import { applyImportExtras, type ImportExtras } from '../import/import-extras';
 import { cleanEndToast } from '../import/import-progress';
-import { refreshInterruptedImport } from '../import/interrupted-refresh';
+import { refreshInterruptedImport } from './interrupted-refresh';
 import { importFileErrors } from './file-error-events';
 import { useUi } from './store';
 import { showToast } from './toasts';
 import { track } from './track';
+
+/** Whether this page has asked for persistent storage yet. */
+let persistenceAsked = false;
 
 export interface ImportJobOptions {
   /** An album and keywords for what the import brings in, applied when it ends. */
@@ -32,6 +36,12 @@ export function finishImportJob(session: LibrarySession, job: ImportJob, progres
   const { extras } = options;
   if (extras && (extras.albumId !== null || extras.keywords.length > 0)) applyImportExtras(session, progress, extras);
   for (const error of importFileErrors(progress.items)) track.error(error);
+  // The first import that brings photos in asks the browser to keep this origin's storage (spec 6.7): the
+  // outbox, staging and caches are otherwise best effort. Once per page; Settings shows the answer.
+  if (!persistenceAsked && progress.items.some((item) => item.state === 'done')) {
+    persistenceAsked = true;
+    void requestPersistentStorage().catch(() => undefined);
+  }
   if (useUi.getState().connection?.session !== session) return;
   // An import that ends may finish an interrupted one (the same files chosen again).
   refreshInterruptedImport(session);

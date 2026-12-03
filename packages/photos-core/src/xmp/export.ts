@@ -10,6 +10,7 @@ import type { AssetId, LibrarySession } from '../library/types';
 import type { FileId } from '../storage/types';
 import { writeXmp } from './write';
 import { ROLES, storageTags } from '../library/layout';
+import { messageOf } from '../message-of';
 
 export type SidecarDestination =
   | { readonly kind: 'folder'; readonly folderId: FileId }
@@ -72,7 +73,7 @@ export async function exportSidecars(
       );
       files.push({ assetId: id, name, blob, fileId: stored.id });
     } catch (error) {
-      errors.push({ assetId: id, error: error instanceof Error ? error.message : String(error) });
+      errors.push({ assetId: id, error: messageOf(error) });
     }
   }
   return { files, errors };

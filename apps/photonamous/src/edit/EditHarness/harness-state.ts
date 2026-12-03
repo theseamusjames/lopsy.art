@@ -6,7 +6,7 @@
 
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
-import { pushStep, redoStep, startHistory, undoStep, type RecipeHistory } from './recipe-history';
+import { pushStep, redoStep, startHistory, undoStep, type RecipeHistory } from '../recipe-history';
 
 export interface HarnessVersion {
   readonly id: VersionId;

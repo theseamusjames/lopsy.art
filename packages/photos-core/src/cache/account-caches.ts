@@ -14,6 +14,8 @@ import { PREVIEWS_DEFAULT_BUDGET, PreviewCache } from './preview-cache';
 export interface AccountCaches {
   readonly originals: OriginalsCache;
   readonly previews: PreviewCache;
+  /** Writes both caches' indexes and stops their page-hide listeners; for when the library closes. */
+  close(): Promise<void>;
 }
 
 export interface AccountCacheOptions {
@@ -43,7 +45,13 @@ export async function openAccountCaches(accountId: string, options: AccountCache
     OpfsBlobCache.open(originalsDir, { budget: options.originalsBudget ?? (await defaultOriginalsBudget()) }),
     OpfsBlobCache.open(previewsDir, { budget: options.previewsBudget ?? PREVIEWS_DEFAULT_BUDGET }),
   ]);
-  return { originals: new OriginalsCache(originals), previews: new PreviewCache(previews) };
+  return {
+    originals: new OriginalsCache(originals),
+    previews: new PreviewCache(previews),
+    close: async () => {
+      await Promise.all([originals.close(), previews.close()]);
+    },
+  };
 }
 
 async function opfsRoot(): Promise<DirectoryHandle> {

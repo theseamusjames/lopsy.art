@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import type { AssetId } from '@lopsy/photos-core/library/types';
 import { messageOf } from '@lopsy/photos-core/message-of';
-import { getBackend } from '../../app/backend-registry';
-import { isMac, useLibraryView, useOrderedIds, usePairPartners, useSession } from '../../app/hooks';
+import { isMac, useLibrary, useLibraryView, useOrderedIds, usePairPartners } from '../../app/hooks';
 import { rememberDelete, selectAfterRemoval, undoDelete } from '../../app/commands';
 import { showToast } from '../../app/toasts';
 import { useUi } from '../../app/store';
@@ -13,7 +12,8 @@ import styles from './DeleteDialog.module.css';
 
 /** Confirms moving photos to the trash, naming how many and how much space. It opens on Keep, not on the button that deletes. */
 export function DeleteDialog({ ids }: { readonly ids: readonly AssetId[] }) {
-  const session = useSession();
+  const library = useLibrary();
+  const { session } = library;
   const view = useLibraryView();
   const orderedIds = useOrderedIds();
   const partners = usePairPartners();
@@ -45,7 +45,7 @@ export function DeleteDialog({ ids }: { readonly ids: readonly AssetId[] }) {
     const removed = [...withPairs];
     const ordered = orderedIds;
     try {
-      await getBackend().trashAssets(session, removed);
+      await library.files.trash(removed);
       close();
       selectAfterRemoval(ordered, removed);
       rememberDelete(removed);

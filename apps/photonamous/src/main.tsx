@@ -5,6 +5,8 @@ import { App } from './App';
 import { finishDrivePick, isDrivePickReturn } from './app/real/drive-pick-return';
 import { ErrorBoundary } from './components/ErrorBoundary/ErrorBoundary';
 import { lazyNamed, whenIdle } from './app/lazy';
+import { useUi } from './app/store';
+import { showToast } from './app/toasts';
 import { lopsyUrl } from './handoff/send-to-lopsy';
 import { installCharacterKeyGuard } from './shortcuts/character-keys';
 import { registerServiceWorker } from './sw/register';
@@ -38,12 +40,21 @@ function start(): void {
     </StrictMode>,
   );
 
-  registerServiceWorker();
+  registerServiceWorker({
+    runningJobs: () => {
+      const { importJob, exportJob } = useUi.getState();
+      return {
+        importing: importJob !== null && !importJob.getProgress().finished,
+        exporting: exportJob !== null && !exportJob.getProgress().finished,
+      };
+    },
+    notify: (message, ms, action) => void showToast(message, ms, action),
+  });
   // The build this page runs is chosen at start-up, so the worker keeps its wasm even if no photo is opened before going
   // offline: once the page is idle, after the start screen has painted and its film has started.
   if (import.meta.env.PROD) {
     whenIdle(() => {
-      import('./engine/develop-engine')
+      import('./engine/offline-engine')
         .then((engine) => engine.prepareEngineForOffline())
         .catch((err: unknown) => console.warn('Photonamous: the engine could not be prepared for offline use', err));
     });

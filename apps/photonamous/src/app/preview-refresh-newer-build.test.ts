@@ -39,13 +39,13 @@ describe('background previews on a build with a newer pipeline', () => {
     });
     const hash = recipeHash(DEFAULT_RECIPE);
     for (const size of ['thumb', 'screen'] as const) {
-      session.setPreview(versionId, size, { fileId: `old-${size}`, recipeHash: hash, pipeline: 1, width: 3, height: 2 });
+      session.setPreviews(versionId, { [size]: { fileId: `old-${size}`, recipeHash: hash, pipeline: 1, width: 3, height: 2 } });
     }
     expect(session.getView().versions.get(versionId)?.recipe.pipeline).toBe(1);
     expect(staleVersions(session.getView()).map((t) => t.versionId)).toEqual([versionId]);
     // Rendered again here: the version keeps its own pipeline, and the previews are current.
     for (const size of ['thumb', 'screen'] as const) {
-      session.setPreview(versionId, size, { fileId: `new-${size}`, recipeHash: hash, pipeline: 2, width: 3, height: 2 });
+      session.setPreviews(versionId, { [size]: { fileId: `new-${size}`, recipeHash: hash, pipeline: 2, width: 3, height: 2 } });
     }
     expect(staleVersions(session.getView())).toEqual([]);
   });

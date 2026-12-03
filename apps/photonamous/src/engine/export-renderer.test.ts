@@ -4,7 +4,7 @@ import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { PhotoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
 import { DEFAULT_WATERMARK } from '@lopsy/photos-core/export/watermark';
-import { harnessAsset, harnessVersion } from '../edit/EditHarness/harness-asset';
+import { harnessAsset, harnessVersion } from '../edit/standalone-asset';
 import type { DevelopEngine, ExportOptions } from './develop-engine';
 import { createEngineExportRenderer, type ReducedExport } from './export-renderer';
 import { DEFAULT_EXTRAS, withExtras } from '../library/export-size';
