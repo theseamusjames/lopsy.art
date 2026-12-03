@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { StaticTokenSource } from '../../auth/static-token-source';
-import { runAdapterContract } from '../adapter-contract';
+import { StaticTokenSource } from '../../../test-support/static-token-source';
+import { runAdapterContract } from '../../../test-support/adapter-contract';
 import { sha256Hex } from '../content-hash';
 import type { NewFile, StorageAdapter } from '../types';
-import { escapeQueryString, GoogleDriveAdapter, MY_DRIVE, type GoogleDriveAdapterOptions } from './drive-adapter';
-import { createFakeDrive, type FakeDrive, type FakeDriveOptions } from './fake-drive';
+import { DRIVE_FULL_MESSAGE, escapeQueryString, GoogleDriveAdapter, MY_DRIVE, type GoogleDriveAdapterOptions } from './drive-adapter';
+import { createFakeDrive, type FakeDrive, type FakeDriveOptions } from '../../../test-support/fake-drive';
 import { MemoryUploadSessionStore } from './upload-sessions';
 
 const KIB = 1024;
@@ -16,12 +16,16 @@ function setup(
   const drive = createFakeDrive(driveOptions);
   const sleeps: number[] = [];
   const tokens = adapterOptions.tokenSource instanceof StaticTokenSource ? adapterOptions.tokenSource : new StaticTokenSource();
+  // A clock that sleeping moves on, as a real one does.
+  let clock = 1_000_000;
   const adapter = new GoogleDriveAdapter({
     tokenSource: tokens,
     label: 'test@example.com',
     fetch: drive.fetch,
+    now: () => clock,
     sleep: async (ms) => {
       sleeps.push(ms);
+      clock += ms;
     },
     random: () => 0.5,
     ...adapterOptions,
@@ -171,12 +175,13 @@ describe('GoogleDriveAdapter', () => {
     expect(tokens.invalidations).toBe(2);
   });
 
+  // A rate limit holds the bucket, then the bucket starts empty: one request per 100 ms, no burst.
   it('backs off on 429, honouring Retry-After', async () => {
     const { adapter, drive, sleeps } = setup();
     drive.failNext({ type: 'status', status: 429, retryAfterSeconds: 7 });
     drive.failNext({ type: 'status', status: 429 });
     await adapter.getChangeCursor();
-    expect(sleeps).toEqual([7000, 2500]);
+    expect(sleeps).toEqual([7000, 100, 2500, 100]);
   });
 
   it('retries 403 rate limits, 500s and dropped connections', async () => {
@@ -186,7 +191,7 @@ describe('GoogleDriveAdapter', () => {
     drive.failNext({ type: 'status', status: 500 });
     drive.failNext({ type: 'network' });
     expect(await adapter.getChangeCursor()).not.toBe('');
-    expect(sleeps).toEqual([1500, 2500, 4500, 8500]);
+    expect(sleeps).toEqual([1500, 100, 2500, 100, 4500, 8500]);
   });
 
   it('gives up after five attempts', async () => {
@@ -542,6 +547,69 @@ describe('GoogleDriveAdapter', () => {
     const file = await adapter.createFile({ parentId: root.id, name: 'a', mimeType: 'image/jpeg' }, new Blob([bytes.slice()]), { resumeKey: 'k' });
     expect(sameBytes(drive.contentOf(file.id), bytes)).toBe(true);
     expect(store.size).toBe(0);
+  }, 20_000);
+
+  it('gives a resumable chunk five tries, each failure counted once', async () => {
+    const { adapter, drive } = setup({}, { resumableThreshold: 256 * KIB, chunkSize: 256 * KIB });
+    const root = await adapter.getRoot();
+    const bytes = randomBytes(300 * KIB);
+    for (let i = 0; i < 4; i++) drive.failNext({ type: 'network', match: isChunkPut });
+    const file = await adapter.createFile({ parentId: root.id, name: 'a.raf', mimeType: 'image/x-fuji-raf' }, new Blob([bytes.slice()]));
+    expect(sameBytes(drive.contentOf(file.id), bytes)).toBe(true);
+
+    for (let i = 0; i < 5; i++) drive.failNext({ type: 'network', match: isChunkPut });
+    await expect(
+      adapter.createFile({ parentId: root.id, name: 'b.raf', mimeType: 'image/x-fuji-raf' }, new Blob([bytes.slice()])),
+    ).rejects.toMatchObject({ code: 'network' });
+  }, 20_000);
+
+  it('takes a delete whose reply was lost as done when the retry finds the file gone', async () => {
+    const { adapter, drive } = setup();
+    const root = await adapter.getRoot();
+    const file = await adapter.createFile({ parentId: root.id, name: 'a', mimeType: 'text/plain' }, new Blob(['a']));
+    drive.failNext({ type: 'drop-response', match: (request) => request.method === 'DELETE' });
+    await adapter.deletePermanently(file.id);
+    expect(await adapter.getFile(file.id)).toBeNull();
+  });
+
+  it('retries the daily and sharing rate limits, and says a full Drive is full', async () => {
+    const { adapter, drive } = setup({ storageLimit: 10 });
+    drive.failNext({ type: 'status', status: 403, reason: 'dailyLimitExceeded' });
+    drive.failNext({ type: 'status', status: 403, reason: 'sharingRateLimitExceeded' });
+    expect(await adapter.getChangeCursor()).not.toBe('');
+    const root = await adapter.getRoot();
+    await expect(
+      adapter.createFile({ parentId: root.id, name: 'big', mimeType: 'text/plain' }, new Blob(['01234567890123456789'])),
+    ).rejects.toMatchObject({ code: 'quota-exceeded', message: DRIVE_FULL_MESSAGE });
+    drive.failNext({ type: 'status', status: 403, reason: 'activeItemCreationLimitExceeded' });
+    await expect(adapter.createFolder(root.id, 'f')).rejects.toMatchObject({ code: 'quota-exceeded' });
+  });
+
+  it('remembers a file type and parents instead of asking before an update or a move', async () => {
+    const { adapter, drive } = setup();
+    const root = await adapter.getRoot();
+    const folder = await adapter.createFolder(root.id, 'f');
+    const file = await adapter.createFile({ parentId: root.id, name: 'a.json', mimeType: 'application/json' }, new Blob(['{}']));
+    const before = drive.requests.length;
+    const updated = await adapter.updateContent(file.id, new Blob(['{"a":1}']));
+    expect(updated.mimeType).toBe('application/json');
+    const moved = await adapter.move(file.id, folder.id);
+    expect(moved.parentId).toBe(folder.id);
+    expect(drive.requests.slice(before).map((request) => request.method)).toEqual(['PATCH', 'PATCH']);
+    expect(await adapter.listChildren(root.id)).toHaveLength(1);
+  });
+
+  it('drops upload sessions older than a week', async () => {
+    let clock = Date.UTC(2026, 11, 2);
+    const store = new MemoryUploadSessionStore();
+    await store.set('old', { sessionUri: 'https://www.googleapis.com/upload/drive/v3/files?upload_id=1', totalBytes: 1, offset: 0, target: 'create', updatedAt: clock - 8 * 86_400_000 });
+    await store.set('recent', { sessionUri: 'https://www.googleapis.com/upload/drive/v3/files?upload_id=2', totalBytes: 1, offset: 0, target: 'create', updatedAt: clock - 86_400_000 });
+    const { adapter } = setup({}, { uploadSessions: store, resumableThreshold: 256 * KIB, chunkSize: 256 * KIB, now: () => clock });
+    const root = await adapter.getRoot();
+    await adapter.createFile({ parentId: root.id, name: 'a', mimeType: 'image/x-fuji-raf' }, new Blob([randomBytes(300 * KIB).slice()]), { resumeKey: 'new' });
+    clock += 1;
+    expect(await store.get('old')).toBeNull();
+    expect(await store.get('recent')).not.toBeNull();
   }, 20_000);
 
   it('rejects a chunk size that is not a multiple of 256 KiB', () => {

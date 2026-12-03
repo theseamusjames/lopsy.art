@@ -20,6 +20,36 @@ export interface BlobCache {
   /** Keeps the key from eviction until as many unpin calls. A key need not exist yet. */
   pin(key: string): void;
   unpin(key: string): void;
+  /**
+   * The download of `key` in progress, held in parts outside the cache's
+   * books: what earlier tries kept (also from an earlier visit, on disk),
+   * so a new try continues from there.
+   */
+  partial(key: string): Promise<PartialWrite>;
+}
+
+/** A download into the cache, written in parts so that a later try continues where this one stopped. */
+export interface PartialWrite {
+  /** The parts held so far, in order. */
+  parts(): Promise<Blob[]>;
+  append(chunk: Blob): Promise<void>;
+  /** Joins the parts into the cached entry for the key and returns it; the parts are gone after. */
+  commit(): Promise<Blob>;
+  /** Drops the parts. */
+  discard(): Promise<void>;
+}
+
+/**
+ * Runs a device-cache step whose failure must not fail a read: the bytes
+ * can always come from storage. Logs and returns `fallback`.
+ */
+export async function bestEffort<T>(what: string, step: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await step();
+  } catch (error) {
+    console.warn(`Could not ${what}:`, error);
+    return fallback;
+  }
 }
 
 export interface CacheEntry {
@@ -110,6 +140,7 @@ export interface BlobCacheOptions {
 
 export class MemoryBlobCache implements BlobCache {
   private readonly blobs = new Map<string, Blob>();
+  private readonly partials = new Map<string, Blob[]>();
   private readonly book: LruBook;
 
   constructor(options: BlobCacheOptions = {}) {
@@ -155,6 +186,26 @@ export class MemoryBlobCache implements BlobCache {
   unpin(key: string): void {
     this.book.unpin(key);
     this.evict();
+  }
+
+  async partial(key: string): Promise<PartialWrite> {
+    const parts = this.partials.get(key) ?? [];
+    this.partials.set(key, parts);
+    return {
+      parts: async () => [...parts],
+      append: async (chunk) => {
+        parts.push(chunk);
+      },
+      commit: async () => {
+        const blob = new Blob(parts);
+        this.partials.delete(key);
+        await this.put(key, blob);
+        return blob;
+      },
+      discard: async () => {
+        this.partials.delete(key);
+      },
+    };
   }
 
   private evict(keep?: string): void {

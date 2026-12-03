@@ -4,7 +4,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { gisStubInitScript, routeFakeDrive } from '../src/storage/google-drive/playwright-fake-drive';
+import { gisStubInitScript, routeFakeDrive } from '../test-support/playwright-fake-drive';
 import type { Harness } from './harness/main';
 
 async function open(page: Page): Promise<void> {

@@ -5,7 +5,9 @@
  */
 
 import type { DirectoryHandle } from '../storage/local-folder-adapter';
-import { OpfsBlobCache } from './opfs-blob-cache';
+import { CacheUnavailableError, OpfsBlobCache } from './opfs-blob-cache';
+
+export { CacheUnavailableError, DEVICE_CACHE_UNAVAILABLE_MESSAGE } from './opfs-blob-cache';
 import { defaultOriginalsBudget, OriginalsCache } from './originals-cache';
 import { PREVIEWS_DEFAULT_BUDGET, PreviewCache } from './preview-cache';
 
@@ -23,10 +25,15 @@ export interface AccountCacheOptions {
   readonly root?: DirectoryHandle;
 }
 
-/** `accountId` is the Google `sub` (or a fixed name such as 'local' for the local adapters). */
+/**
+ * `accountId` is the Google `sub` (or a fixed name such as 'local' for the
+ * local adapters). Throws CacheUnavailableError when this browser cannot
+ * keep files on the device (no OPFS, or no writable files in it): the app
+ * then runs without the caches and says so with its message.
+ */
 export async function openAccountCaches(accountId: string, options: AccountCacheOptions = {}): Promise<AccountCaches> {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(accountId)) throw new RangeError(`Not a usable account ID: ${accountId}`);
-  const root = options.root ?? (await navigator.storage.getDirectory());
+  const root = options.root ?? (await opfsRoot());
   const account = await root.getDirectoryHandle(accountId, { create: true });
   const [originalsDir, previewsDir] = await Promise.all([
     account.getDirectoryHandle('originals', { create: true }),
@@ -37,4 +44,14 @@ export async function openAccountCaches(accountId: string, options: AccountCache
     OpfsBlobCache.open(previewsDir, { budget: options.previewsBudget ?? PREVIEWS_DEFAULT_BUDGET }),
   ]);
   return { originals: new OriginalsCache(originals), previews: new PreviewCache(previews) };
+}
+
+async function opfsRoot(): Promise<DirectoryHandle> {
+  if (typeof navigator === 'undefined' || typeof navigator.storage?.getDirectory !== 'function') throw new CacheUnavailableError();
+  try {
+    return await navigator.storage.getDirectory();
+  } catch (error) {
+    // Some private windows refuse OPFS.
+    throw new CacheUnavailableError(error);
+  }
 }

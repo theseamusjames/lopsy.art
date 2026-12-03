@@ -967,8 +967,9 @@ target (the newest route runs first) and end it with `route.fallback()`:
 `watchThumbnailReads` there records each thumbnail's `alt=media` GET and
 can delay or hold it. Two facts that shape any such count: the Drive
 adapter paces itself to ten requests a second in first-come order
-(`TokenBucket` in `drive-adapter.ts`), so a request handed to it cannot be
-overtaken or usefully cancelled; and a fresh Playwright context has an
+(`TokenBucket` in `storage/http-transport.ts`), so a request handed to it
+cannot be overtaken (one cancelled while queued gives its turn back, and a
+rate limit holds the whole bucket); and a fresh Playwright context has an
 empty device cache, so every preview is a network read, while a reload in
 the same context reads none.
 

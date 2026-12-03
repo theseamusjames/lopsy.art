@@ -5,7 +5,7 @@
  */
 
 import { fetchDriveAccountId, GoogleTokenSource } from '../../src/auth/google-token-source';
-import { StaticTokenSource } from '../../src/auth/static-token-source';
+import { StaticTokenSource } from '../../test-support/static-token-source';
 import { OpfsBlobCache } from '../../src/cache/opfs-blob-cache';
 import { IndexedDbLocalStore } from '../../src/library/local-store';
 import { NoopLibraryLock, WebLocksLibraryLock, type LibraryLockHandle } from '../../src/library/lock';
@@ -144,7 +144,9 @@ export const harness = {
     for (const key of ['a', 'b', 'c']) await cache.put(key, new Blob([new Uint8Array(10)]));
     await cache.get('a');
     await cache.put('d', new Blob([new Uint8Array(10)]));
-    return { usage: await cache.usage(), b: (await cache.get('b')) !== null };
+    const result = { usage: await cache.usage(), b: (await cache.get('b')) !== null };
+    await cache.flush();
+    return result;
   },
 
   async blobCacheReopen(): Promise<{ usage: number; present: string[] }> {

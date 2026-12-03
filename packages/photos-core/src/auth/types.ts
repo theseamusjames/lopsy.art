@@ -17,8 +17,13 @@ export interface TokenSource {
    */
   requestInteractive(): Promise<string>;
 
-  /** Forget the current token, e.g. after a 401, so the next getToken refreshes. */
-  invalidate(): void;
+  /**
+   * Forget the current token, e.g. after a 401, so the next getToken
+   * refreshes. Given the token that was refused, only that one: a newer
+   * token taken while the refused request was out (a click's renewal) is
+   * kept, and the request is tried again with it.
+   */
+  invalidate(refused?: string): void;
 }
 
 /**

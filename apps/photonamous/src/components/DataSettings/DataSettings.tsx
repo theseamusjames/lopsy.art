@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RepairReport } from '@lopsy/photos-core/library/repair';
 import type { KeepOriginals } from '@lopsy/photos-core/cache/keep-originals';
+import { requestPersistentStorage, storagePersistence, type StoragePersistence } from '@lopsy/photos-core/cache/persistent-storage';
 import { getBackend } from '../../app/backend-registry';
 import type { DeviceInfo } from '../../app/backend';
 import { useSession } from '../../app/hooks';
@@ -20,6 +21,46 @@ const KEEP_CHOICES: readonly { readonly mode: KeepOriginals; readonly label: str
   { mode: 'all', label: 'All', hint: 'Downloads every original, for working without a connection. Shown in the sync panel.' },
   { mode: 'none', label: 'None', hint: 'Only the photo you are editing.' },
 ];
+
+const PERSISTENCE_WORDS: Readonly<Record<StoragePersistence, string>> = {
+  persisted: 'This browser keeps what is on this device until you clear it.',
+  'best-effort':
+    'This browser may clear what is on this device when space runs low (Safari after seven days without a visit), changes not yet saved included.',
+  unsupported: 'This browser does not say whether it keeps what is on this device.',
+};
+
+/** Whether the browser keeps this site's storage for good, and a way to ask when it does not. */
+function PersistenceFacts() {
+  const [state, setState] = useState<StoragePersistence | null>(null);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void storagePersistence().then((value) => {
+      if (live) setState(value);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (state === null) return null;
+  const ask = async () => {
+    setAsking(true);
+    setState(await requestPersistentStorage());
+    setAsking(false);
+  };
+  return (
+    <>
+      <p className={form.muted} role="status">
+        {PERSISTENCE_WORDS[state]}
+      </p>
+      {state === 'best-effort' && (
+        <Button size="sm" aria-disabled={asking || undefined} onClick={() => void ask()}>
+          Ask the browser to keep it
+        </Button>
+      )}
+    </>
+  );
+}
 
 interface DataSettingsProps {
   /** What this device keeps; null while it is read, or when it could not be. */
@@ -135,6 +176,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
         <p className={form.srOnly} role="status">
           {cleared}
         </p>
+        <PersistenceFacts />
       </SettingsSection>
 
       <SettingsSection title="Library health">

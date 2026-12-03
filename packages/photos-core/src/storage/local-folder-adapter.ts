@@ -10,6 +10,13 @@
  * One instance owns the folder: every operation runs under one mutex, so
  * concurrent calls from this tab cannot corrupt the index. Two tabs (or
  * two instances) on one folder are not coordinated.
+ *
+ * A TEST BACKEND (decision D9): production offers Google Drive only, and
+ * local-folder and This-browser libraries will not ship. The e2e suites
+ * run on it. It does not scale (every change rewrites the whole index,
+ * tombstones are never pruned, reads wait on the one mutex) and a second
+ * tab's take-over can write a stale index; none of that will be fixed
+ * unless these libraries are to ship.
  */
 
 import { sha256Hex } from './content-hash';
@@ -19,6 +26,7 @@ import { Mutex } from './mutex';
 import { applyPropertyPatch, validateProperties } from './properties';
 import { throwIfAborted } from './signals';
 import type {
+  CallOptions,
   ChangePage,
   FileId,
   NewFile,
@@ -104,11 +112,17 @@ export class LocalFolderAdapter implements StorageAdapter {
     });
   }
 
-  getRoot(): Promise<StoredFile> {
-    return this.locked(async () => this.index.toStored(this.index.require(this.index.rootId)));
+  getRoot(options: CallOptions = {}): Promise<StoredFile> {
+    return this.locked(async () => this.index.toStored(this.index.require(this.index.rootId)), options.signal);
   }
 
-  createFolder(parentId: FileId, name: string, properties: Readonly<Record<string, string>> = {}): Promise<StoredFile> {
+  async createFolder(
+    parentId: FileId,
+    name: string,
+    properties: Readonly<Record<string, string>> = {},
+    options: CallOptions = {},
+  ): Promise<StoredFile> {
+    throwIfAborted(options.signal);
     return this.locked(async () => {
       validateProperties(properties);
       const parent = this.index.requireFolder(parentId);
@@ -191,7 +205,8 @@ export class LocalFolderAdapter implements StorageAdapter {
     });
   }
 
-  updateProperties(id: FileId, properties: Readonly<Record<string, string | null>>): Promise<StoredFile> {
+  async updateProperties(id: FileId, properties: Readonly<Record<string, string | null>>, options: CallOptions = {}): Promise<StoredFile> {
+    throwIfAborted(options.signal);
     return this.locked(async () => {
       const entry = this.index.require(id);
       entry.properties = applyPropertyPatch(entry.properties, properties);
@@ -201,7 +216,8 @@ export class LocalFolderAdapter implements StorageAdapter {
     });
   }
 
-  move(id: FileId, newParentId: FileId): Promise<StoredFile> {
+  async move(id: FileId, newParentId: FileId, options: CallOptions = {}): Promise<StoredFile> {
+    throwIfAborted(options.signal);
     return this.locked(async () => {
       const entry = this.index.require(id);
       const parent = this.index.requireFolder(newParentId);
@@ -224,7 +240,8 @@ export class LocalFolderAdapter implements StorageAdapter {
     });
   }
 
-  getFile(id: FileId): Promise<StoredFile | null> {
+  async getFile(id: FileId, options: CallOptions = {}): Promise<StoredFile | null> {
+    throwIfAborted(options.signal);
     return this.locked(async () => {
       const entry = this.index.get(id);
       return entry ? this.index.toStored(entry) : null;
@@ -247,7 +264,8 @@ export class LocalFolderAdapter implements StorageAdapter {
     });
   }
 
-  listChildren(parentId: FileId): Promise<StoredFile[]> {
+  async listChildren(parentId: FileId, options: CallOptions = {}): Promise<StoredFile[]> {
+    throwIfAborted(options.signal);
     return this.locked(async () => {
       this.index.requireFolder(parentId);
       return this.index
@@ -257,21 +275,24 @@ export class LocalFolderAdapter implements StorageAdapter {
     });
   }
 
-  findByProperty(key: string, value: string): Promise<StoredFile[]> {
-    return this.locked(async () => this.index.findByProperty(key, value).map((entry) => this.index.toStored(entry)));
+  findByProperty(key: string, value: string, options: CallOptions = {}): Promise<StoredFile[]> {
+    return this.locked(async () => this.index.findByProperty(key, value).map((entry) => this.index.toStored(entry)), options.signal);
   }
 
-  trash(id: FileId): Promise<void> {
-    return this.locked(() => this.setTrashed(id, true));
+  trash(id: FileId, options: CallOptions = {}): Promise<void> {
+    return this.locked(() => this.setTrashed(id, true), options.signal);
   }
 
-  untrash(id: FileId): Promise<void> {
-    return this.locked(() => this.setTrashed(id, false));
+  untrash(id: FileId, options: CallOptions = {}): Promise<void> {
+    return this.locked(() => this.setTrashed(id, false), options.signal);
   }
 
-  deletePermanently(id: FileId): Promise<void> {
+  async deletePermanently(id: FileId, options: CallOptions = {}): Promise<void> {
+    throwIfAborted(options.signal);
     return this.locked(async () => {
-      const entry = this.index.require(id);
+      // Already gone is the outcome asked for.
+      const entry = this.index.get(id);
+      if (!entry) return;
       if (entry.id === this.index.rootId) throw new StorageError('invalid', 'The root cannot be deleted');
       // Where its bytes are, read before the index forgets the subtree.
       const files = this.index.subtree(id).filter((item) => !item.isFolder).map((item) => this.pathOf(item));
@@ -294,15 +315,16 @@ export class LocalFolderAdapter implements StorageAdapter {
     });
   }
 
-  getChangeCursor(): Promise<string> {
-    return this.locked(async () => String(this.index.cursor));
+  getChangeCursor(options: CallOptions = {}): Promise<string> {
+    return this.locked(async () => String(this.index.cursor), options.signal);
   }
 
-  listChanges(cursor: string): Promise<ChangePage> {
-    return this.locked(async () => this.index.changesSince(cursor, this.changePageSize));
+  listChanges(cursor: string, options: CallOptions = {}): Promise<ChangePage> {
+    return this.locked(async () => this.index.changesSince(cursor, this.changePageSize), options.signal);
   }
 
-  getQuota(): Promise<StorageQuota> {
+  async getQuota(options: CallOptions = {}): Promise<StorageQuota> {
+    throwIfAborted(options.signal);
     return this.locked(async () => {
       const usedBytes = this.index.usedBytes();
       if (!this.estimate) return { usedBytes, limitBytes: null };
@@ -311,8 +333,9 @@ export class LocalFolderAdapter implements StorageAdapter {
     });
   }
 
-  private locked<T>(task: () => Promise<T>): Promise<T> {
-    return this.mutex.run(() => withFsErrors(task));
+  /** Runs `task` alone; a call whose signal fires while it waits its turn stops waiting and does not start. */
+  private locked<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    return this.mutex.run(() => withFsErrors(task), { signal });
   }
 
   private async saveIndex(): Promise<void> {

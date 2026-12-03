@@ -1,4 +1,4 @@
-import type { TokenSource } from './types';
+import type { TokenSource } from '../src/auth/types';
 
 /**
  * A TokenSource for tests: hands out fixed tokens in order. `invalidate`
@@ -27,8 +27,10 @@ export class StaticTokenSource implements TokenSource {
     return this.current();
   }
 
-  invalidate(): void {
+  invalidate(refused?: string): void {
     this.invalidations += 1;
+    // A token already moved past (refused on a request sent before the last refresh) moves nothing.
+    if (refused !== undefined && refused !== this.current()) return;
     this.index = Math.min(this.index + 1, this.tokens.length - 1);
   }
 

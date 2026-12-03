@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import type { BrowserContext, Locator, Page, Route } from '@playwright/test';
 import { expect } from './test';
-import { gisStubInitScript, routeFakeDrive } from '../../../packages/photos-core/src/storage/google-drive/playwright-fake-drive';
-import { StaticTokenSource } from '../../../packages/photos-core/src/auth/static-token-source';
+import { gisStubInitScript, routeFakeDrive } from '../../../packages/photos-core/test-support/playwright-fake-drive';
+import { StaticTokenSource } from '../../../packages/photos-core/test-support/static-token-source';
 import { MemoryLocalStore } from '../../../packages/photos-core/src/library/local-store';
 import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeHash } from '../../../packages/photos-core/src/library/recipe';
 import { openLibrary } from '../../../packages/photos-core/src/library/session';
 import { GoogleDriveAdapter } from '../../../packages/photos-core/src/storage/google-drive/drive-adapter';
-import type { FakeDrive } from '../../../packages/photos-core/src/storage/google-drive/fake-drive';
+import type { FakeDrive } from '../../../packages/photos-core/test-support/fake-drive';
 
 /**
  * A large library in the fake Drive, written as another device would have

@@ -2,6 +2,8 @@
  * The metadata model shared by the memory and local-folder adapters: IDs,
  * the folder tree, properties, revisions, trashed state and the change
  * feed. Plain data, so the local-folder adapter can persist it as JSON.
+ * Both adapters are test backends (decision D9), so this is sized for
+ * tests, not for a large library.
  *
  * The change feed stores no log: every entry and tombstone carries the
  * sequence number of its last change, and a cursor is a sequence number.
@@ -151,7 +153,10 @@ export class FileIndex {
         repairs.push(`dropped ${entry.id} ("${entry.name}"): not inside the root folder`);
       }
     }
-    const seq = Math.max(data.seq, ...kept.map((entry) => entry.seq), ...data.tombstones.map((tombstone) => tombstone.seq));
+    // A loop, not a spread into Math.max, which runs out of stack past about 100,000 arguments.
+    let seq = data.seq;
+    for (const entry of kept) if (entry.seq > seq) seq = entry.seq;
+    for (const tombstone of data.tombstones) if (tombstone.seq > seq) seq = tombstone.seq;
     const index = new FileIndex({ ...data, seq, entries: kept }, options.now ?? (() => new Date()));
     index.repairs = repairs;
     return index;

@@ -4,8 +4,8 @@ import {
   pickerStubInitScript,
   routeDrivePicker,
   routeFakeDrive,
-} from '../../../packages/photos-core/src/storage/google-drive/playwright-fake-drive';
-import type { FakeDrive } from '../../../packages/photos-core/src/storage/google-drive/fake-drive';
+} from '../../../packages/photos-core/test-support/playwright-fake-drive';
+import type { FakeDrive } from '../../../packages/photos-core/test-support/fake-drive';
 import { axeViolations } from './axe';
 import { generatedJpeg, importStrip, tiles, toast } from './library';
 

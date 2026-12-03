@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { runAdapterContract } from './adapter-contract';
+import { runAdapterContract } from '../../test-support/adapter-contract';
 import { INDEX_FILE_NAME, LocalFolderAdapter, TRASH_FOLDER_NAME } from './local-folder-adapter';
-import { FakeDirectoryHandle, failNextWrites, listPaths, readPath } from './test-support/fake-fs-handle';
+import { FakeDirectoryHandle, failNextWrites, listPaths, readPath } from '../../test-support/fake-fs-handle';
 
 function open(handle: FakeDirectoryHandle, changePageSize?: number): Promise<LocalFolderAdapter> {
   return LocalFolderAdapter.open(handle, {

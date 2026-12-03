@@ -3,6 +3,7 @@
  * the app with nothing to sign in to. It follows Drive's semantics where
  * they matter to callers: opaque IDs, duplicate names allowed, trashed
  * files hidden from listings but still readable, a cursor-based change feed.
+ * A test backend (decision D9): it never holds a real library.
  */
 
 import { sha256Hex } from './content-hash';
@@ -11,6 +12,7 @@ import { FileIndex, FOLDER_MIME_TYPE, type IndexEntry } from './file-index';
 import { applyPropertyPatch, validateProperties } from './properties';
 import { realSleep, throwIfAborted } from './signals';
 import type {
+  CallOptions,
   ChangePage,
   FileId,
   NewFile,
@@ -70,8 +72,8 @@ export class MemoryAdapter implements StorageAdapter {
     return this.calls.get(method) ?? 0;
   }
 
-  async getRoot(): Promise<StoredFile> {
-    await this.enter('getRoot');
+  async getRoot(options: CallOptions = {}): Promise<StoredFile> {
+    await this.enter('getRoot', options.signal);
     return this.index.toStored(this.index.require(this.index.rootId));
   }
 
@@ -79,8 +81,9 @@ export class MemoryAdapter implements StorageAdapter {
     parentId: FileId,
     name: string,
     properties: Readonly<Record<string, string>> = {},
+    options: CallOptions = {},
   ): Promise<StoredFile> {
-    await this.enter('createFolder');
+    await this.enter('createFolder', options.signal);
     validateProperties(properties);
     const entry = this.index.add({
       name,
@@ -132,16 +135,16 @@ export class MemoryAdapter implements StorageAdapter {
     return this.index.toStored(entry);
   }
 
-  async updateProperties(id: FileId, properties: Readonly<Record<string, string | null>>): Promise<StoredFile> {
-    await this.enter('updateProperties');
+  async updateProperties(id: FileId, properties: Readonly<Record<string, string | null>>, options: CallOptions = {}): Promise<StoredFile> {
+    await this.enter('updateProperties', options.signal);
     const entry = this.index.require(id);
     entry.properties = applyPropertyPatch(entry.properties, properties);
     this.index.touch(entry, false);
     return this.index.toStored(entry);
   }
 
-  async move(id: FileId, newParentId: FileId): Promise<StoredFile> {
-    await this.enter('move');
+  async move(id: FileId, newParentId: FileId, options: CallOptions = {}): Promise<StoredFile> {
+    await this.enter('move', options.signal);
     const entry = this.index.require(id);
     this.index.requireFolder(newParentId);
     if (this.index.subtree(id).some((item) => item.id === newParentId)) {
@@ -152,8 +155,8 @@ export class MemoryAdapter implements StorageAdapter {
     return this.index.toStored(entry);
   }
 
-  async getFile(id: FileId): Promise<StoredFile | null> {
-    await this.enter('getFile');
+  async getFile(id: FileId, options: CallOptions = {}): Promise<StoredFile | null> {
+    await this.enter('getFile', options.signal);
     const entry = this.index.get(id);
     return entry ? this.index.toStored(entry) : null;
   }
@@ -169,8 +172,8 @@ export class MemoryAdapter implements StorageAdapter {
     return result;
   }
 
-  async listChildren(parentId: FileId): Promise<StoredFile[]> {
-    await this.enter('listChildren');
+  async listChildren(parentId: FileId, options: CallOptions = {}): Promise<StoredFile[]> {
+    await this.enter('listChildren', options.signal);
     this.index.requireFolder(parentId);
     return this.index
       .children(parentId)
@@ -178,39 +181,41 @@ export class MemoryAdapter implements StorageAdapter {
       .map((entry) => this.index.toStored(entry));
   }
 
-  async findByProperty(key: string, value: string): Promise<StoredFile[]> {
-    await this.enter('findByProperty');
+  async findByProperty(key: string, value: string, options: CallOptions = {}): Promise<StoredFile[]> {
+    await this.enter('findByProperty', options.signal);
     return this.index.findByProperty(key, value).map((entry) => this.index.toStored(entry));
   }
 
-  async trash(id: FileId): Promise<void> {
-    await this.enter('trash');
+  async trash(id: FileId, options: CallOptions = {}): Promise<void> {
+    await this.enter('trash', options.signal);
     this.setTrashed(this.index.require(id), true);
   }
 
-  async untrash(id: FileId): Promise<void> {
-    await this.enter('untrash');
+  async untrash(id: FileId, options: CallOptions = {}): Promise<void> {
+    await this.enter('untrash', options.signal);
     this.setTrashed(this.index.require(id), false);
   }
 
-  async deletePermanently(id: FileId): Promise<void> {
-    await this.enter('deletePermanently');
+  async deletePermanently(id: FileId, options: CallOptions = {}): Promise<void> {
+    await this.enter('deletePermanently', options.signal);
     if (id === this.index.rootId) throw new StorageError('invalid', 'The root cannot be deleted');
+    // Already gone is the outcome asked for.
+    if (!this.index.get(id)) return;
     for (const entry of this.index.remove(id)) this.contents.delete(entry.id);
   }
 
-  async getChangeCursor(): Promise<string> {
-    await this.enter('getChangeCursor');
+  async getChangeCursor(options: CallOptions = {}): Promise<string> {
+    await this.enter('getChangeCursor', options.signal);
     return String(this.index.cursor);
   }
 
-  async listChanges(cursor: string): Promise<ChangePage> {
-    await this.enter('listChanges');
+  async listChanges(cursor: string, options: CallOptions = {}): Promise<ChangePage> {
+    await this.enter('listChanges', options.signal);
     return this.index.changesSince(cursor, this.changePageSize);
   }
 
-  async getQuota(): Promise<StorageQuota> {
-    await this.enter('getQuota');
+  async getQuota(options: CallOptions = {}): Promise<StorageQuota> {
+    await this.enter('getQuota', options.signal);
     return { usedBytes: this.index.usedBytes(), limitBytes: this.quotaBytes };
   }
 

@@ -5,9 +5,9 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { sha256Hex } from './content-hash';
-import { isStorageError } from './errors';
-import type { FileId, StorageAdapter, StorageChange, StoredFile } from './types';
+import { sha256Hex } from '../src/storage/content-hash';
+import { isStorageError } from '../src/storage/errors';
+import type { FileId, StorageAdapter, StorageChange, StoredFile } from '../src/storage/types';
 
 function text(value: string, type = 'text/plain'): Blob {
   return new Blob([value], { type });
@@ -244,6 +244,27 @@ export function runAdapterContract(name: string, makeAdapter: () => Promise<Stor
       expect(await adapter.getFile(file.id)).toBeNull();
       await expectStorageError(adapter.readContent(file.id), 'not-found');
       expect(ids(await adapter.listChildren(root.id))).not.toContain(file.id);
+    });
+
+    it('takes a file that is already gone as deleted', async () => {
+      const file = await adapter.createFile({ parentId: root.id, name: 'gone.txt', mimeType: 'text/plain' }, text('bye'));
+      await adapter.deletePermanently(file.id);
+      await adapter.deletePermanently(file.id);
+      expect(await adapter.getFile(file.id)).toBeNull();
+    });
+
+    it('ends any call whose signal has fired with aborted', async () => {
+      const file = await adapter.createFile({ parentId: root.id, name: 'kept.txt', mimeType: 'text/plain' }, text('k'));
+      const controller = new AbortController();
+      controller.abort();
+      const signal = controller.signal;
+      await expectStorageError(adapter.getFile(file.id, { signal }), 'aborted');
+      await expectStorageError(adapter.listChildren(root.id, { signal }), 'aborted');
+      await expectStorageError(adapter.createFolder(root.id, 'f', {}, { signal }), 'aborted');
+      await expectStorageError(adapter.trash(file.id, { signal }), 'aborted');
+      await expectStorageError(adapter.deletePermanently(file.id, { signal }), 'aborted');
+      await expectStorageError(adapter.getChangeCursor({ signal }), 'aborted');
+      expect((await adapter.getFile(file.id))?.trashed).toBe(false);
     });
 
     it('deletes a trashed file permanently', async () => {
