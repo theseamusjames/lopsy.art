@@ -491,26 +491,63 @@ function forgetLegacyLoginHint(): void {
  * about its owner. Only that field is asked for, so the name, email
  * address and photo Drive could also return never reach the app. The
  * `drive.file` scope is enough for it.
+ *
+ * Each try has `timeoutMs` (default 15 s) to answer; a dropped connection,
+ * a timeout, a 429 or a 5xx is tried again, three tries in all, so one
+ * hiccup right after a grant does not fail the sign-in.
  */
 export async function fetchDriveAccountId(
   token: string,
   fetchFn: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> = (input, init) => globalThis.fetch(input, init),
+  options: { readonly timeoutMs?: number; readonly attempts?: number; readonly sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<string> {
-  let response: Response;
-  try {
-    response = await fetchFn('https://www.googleapis.com/drive/v3/about?fields=user(permissionId)', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  } catch (error) {
-    throw new StorageError('network', 'Could not reach Google', { cause: error });
+  const attempts = options.attempts ?? 3;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await accountIdOnce(token, fetchFn, options.timeoutMs ?? 15_000);
+    } catch (error) {
+      if (!(error instanceof StorageError) || !error.retryable || attempt >= attempts) throw error;
+      await sleep(1000 * 2 ** (attempt - 1));
+    }
   }
-  if (response.status === 401 || response.status === 403) throw new StorageError('auth', 'Google refused the token', { status: response.status });
-  if (!response.ok) throw new StorageError('unknown', `Google Drive returned ${response.status}`, { status: response.status });
-  const body: unknown = await response.json();
-  const user: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'user') : null;
-  const id: unknown = typeof user === 'object' && user !== null ? Reflect.get(user, 'permissionId') : null;
-  if (typeof id !== 'string' || id === '') throw new StorageError('unknown', 'Google Drive did not say which account this is');
-  return id;
+}
+
+async function accountIdOnce(
+  token: string,
+  fetchFn: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+  timeoutMs: number,
+): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let response: Response;
+    try {
+      response = await fetchFn('https://www.googleapis.com/drive/v3/about?fields=user(permissionId)', {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      });
+    } catch (error) {
+      const message = controller.signal.aborted ? 'Google did not answer in time' : 'Could not reach Google';
+      throw new StorageError('network', message, { cause: error });
+    }
+    if (response.status === 401 || response.status === 403) throw new StorageError('auth', 'Google refused the token', { status: response.status });
+    if (response.status === 429) throw new StorageError('rate-limited', 'Google asked to slow down', { status: response.status });
+    if (response.status >= 500) throw new StorageError('network', `Google Drive returned ${response.status}`, { status: response.status });
+    if (!response.ok) throw new StorageError('unknown', `Google Drive returned ${response.status}`, { status: response.status });
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch (error) {
+      throw new StorageError('network', 'The answer from Google was cut off', { cause: error });
+    }
+    const user: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'user') : null;
+    const id: unknown = typeof user === 'object' && user !== null ? Reflect.get(user, 'permissionId') : null;
+    if (typeof id !== 'string' || id === '') throw new StorageError('unknown', 'Google Drive did not say which account this is');
+    return id;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Revokes an access token at Google. Failures are ignored: the token expires within the hour anyway. */

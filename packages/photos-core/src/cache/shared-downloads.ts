@@ -32,7 +32,8 @@ export class SharedDownloads {
   run(key: string, download: (signal: AbortSignal, onProgress: ReadProgress) => Promise<Blob>, options: SharedReadOptions = {}): Promise<Blob> {
     if (options.signal?.aborted) return Promise.reject(abortedError());
     let flight = this.flights.get(key);
-    if (!flight) {
+    // A flight whose every caller gave up is ending with 'aborted'; a new caller starts afresh instead of joining it.
+    if (!flight || flight.controller.signal.aborted) {
       const controller = new AbortController();
       const listeners = new Set<ReadProgress>();
       const created: Flight = {

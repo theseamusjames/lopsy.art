@@ -46,6 +46,29 @@ describe('fetchDriveAccountId', () => {
   it('refuses an answer without an ID', async () => {
     await expect(fetchDriveAccountId('t', async () => new Response('{"user":{}}', { status: 200 }))).rejects.toMatchObject({ code: 'unknown' });
   });
+
+  it('tries again after a dropped connection, a 503 or no answer in time, three tries in all', async () => {
+    const answers: (() => Promise<Response>)[] = [
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+      async () => new Response('', { status: 503 }),
+    ];
+    const sleeps: number[] = [];
+    const sleep = async (ms: number): Promise<void> => {
+      sleeps.push(ms);
+    };
+    const ok = async (): Promise<Response> => new Response('{"user":{"permissionId":"42"}}', { status: 200 });
+    expect(await fetchDriveAccountId('t', () => (answers.shift() ?? ok)(), { sleep })).toBe('42');
+    expect(sleeps).toEqual([1000, 2000]);
+
+    const silent = (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+      new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    await expect(fetchDriveAccountId('t', silent, { sleep, timeoutMs: 5 })).rejects.toMatchObject({
+      code: 'network',
+      message: 'Google did not answer in time',
+    });
+  });
 });
 
 describe('the sign-in', () => {
