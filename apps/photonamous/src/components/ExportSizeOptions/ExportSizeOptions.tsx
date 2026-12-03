@@ -4,7 +4,7 @@ import { CANVAS_SHAPES, DEFAULT_CANVAS, DEFAULT_FRAME, MIN_CANVAS_SIDE, type Exp
 import { MAX_EXPORT_PIXELS, MAX_EXPORT_SIDE } from '@lopsy/photos-core/export/size';
 import { sizeChoicesFor, sizeModeOf, type SizeMode } from '../../library/export-form';
 import type { ExportExtras, SizeSpec } from '../../library/export-size';
-import { ColorField } from '../ColorField/ColorField';
+import { HexColorField } from '../HexColorField/HexColorField';
 import { NumberField } from '../NumberField/NumberField';
 import form from '../SettingsSection/settings-form.module.css';
 import styles from './ExportSizeOptions.module.css';
@@ -122,7 +122,7 @@ export function ExportSizeOptions({ settings, extras, headingId, disabled, devic
             <NumberField label="Width" unit="px" min={MIN_CANVAS_SIDE} max={MAX_EXPORT_SIDE} disabled={disabled} value={canvas.width} onChange={(width) => setFrame({ canvas: { ...canvas, width } })} />
             <NumberField label="Height" unit="px" min={MIN_CANVAS_SIDE} max={MAX_EXPORT_SIDE} disabled={disabled} value={canvas.height} onChange={(height) => setFrame({ canvas: { ...canvas, height } })} />
           </div>
-          <ColorField label="Background" value={frame?.background ?? DEFAULT_FRAME.background} disabled={disabled} onChange={(background) => setFrame({ background })} />
+          <HexColorField label="Background" value={frame?.background ?? DEFAULT_FRAME.background} disabled={disabled} onChange={(background) => setFrame({ background })} />
           {choices.offersEnlarge && dontEnlarge('A photo smaller than this keeps its size, with more background round it')}
           <p className={form.muted}>The whole photo is shown, never cropped, in the middle of the background.</p>
         </>
