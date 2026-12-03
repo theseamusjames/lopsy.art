@@ -1,7 +1,7 @@
 //! Defringe (stage 2f): the GPU side of `lopsy_core::defringe`, whose
 //! module notes give the method. It runs on the scene linear composite
 //! after noise reduction and before haze and the tone pass
-//! (`compositor::scene_stages`), with the working space only.
+//! (`chain::scene_stages`), with the working space only.
 //!
 //! The passes: the guide (`defringe_guide.wgsl`: log luminance and each
 //! band's fringe weight) into one pooled texture; the window across
@@ -18,8 +18,8 @@ use lopsy_core::defringe::{self, DefringeSettings};
 use lopsy_core::look::oklab_matrices;
 use lopsy_core::working_space::{luma, Gamut};
 
-use super::detail::{log_error, scratch_to_composite};
 use super::tone::mat3;
+use crate::document::compositor::commit_scratch_a;
 use crate::engine::EngineInner;
 use crate::gpu::params::develop::{DefringeApplyParams, DefringeGuideParams, DefringeWindowParams};
 use crate::gpu::pass::{Blend, Target};
@@ -31,14 +31,12 @@ pub fn draws(engine: &EngineInner) -> bool {
 }
 
 /// Defringe over the composite, when it draws.
-pub fn apply(engine: &mut EngineInner) {
+pub fn apply(engine: &mut EngineInner) -> Result<(), String> {
     if !draws(engine) {
-        return;
+        return Ok(());
     }
-    let Some(s) = engine.defringe else { return };
-    if let Err(e) = run(engine, &s) {
-        log_error("Defringe", &e);
-    }
+    let Some(s) = engine.defringe else { return Ok(()) };
+    run(engine, &s)
 }
 
 fn run(engine: &mut EngineInner, s: &DefringeSettings) -> Result<(), String> {
@@ -54,7 +52,8 @@ fn run(engine: &mut EngineInner, s: &DefringeSettings) -> Result<(), String> {
     let result = passes(engine, s, first, second);
     engine.texture_pool.release(first);
     engine.texture_pool.release(second);
-    result
+    result?;
+    commit_scratch_a(engine, true)
 }
 
 fn drawn(is_drawn: bool, what: &str) -> Result<(), String> {
@@ -138,7 +137,5 @@ fn passes(engine: &EngineInner, s: &DefringeSettings, a: TextureHandle, b: Textu
         .blend(Blend::Off)
         .viewport(0, 0, w, h)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    drawn(is_drawn, "the correction")?;
-    scratch_to_composite(engine);
-    Ok(())
+    drawn(is_drawn, "the correction")
 }

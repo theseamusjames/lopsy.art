@@ -8,7 +8,7 @@
 //! reference `lopsy_core::working_space`) are the input step and the two
 //! ends of the display-encoded block: the stages that still assume
 //! sRGB-encoded values in sRGB primaries run between a `ToDisplay` and a
-//! `FromDisplay` (`compositor`, `MIDDLE_STAGES`).
+//! `FromDisplay` (`develop::chain`, `LINEAR_STAGES`).
 
 use lopsy_core::working_space::{conversion, Gamut, SourceEncoding};
 

@@ -9,7 +9,7 @@
 //! neighbourhood stages that run, in order, since each widens what the next
 //! reads. The per-stage reaches are `lopsy_core::detail`'s,
 //! `linear_detail`'s and, for the document's noise reduction with the
-//! working space, `denoise`'s and `defringe`'s; this walks the chain (`compositor::MIDDLE_STAGES` and
+//! working space, `denoise`'s and `defringe`'s; this walks the chain (`chain::LEGACY_STAGES` or `LINEAR_STAGES` and
 //! the working space's scene stages) to add up the ones that draw, and adds
 //! the export's output sharpening (`lopsy_core::output_sharpen::REACH`),
 //! with the spot fixes' reach (`lopsy_core::spots::reach`) first.

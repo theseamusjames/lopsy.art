@@ -2496,7 +2496,7 @@ fn linear_test_picture(w: u32, h: u32) -> Vec<f32> {
 fn run_on_composite(
     picture: &[f32],
     set: &dyn Fn(&mut EngineInner),
-    apply: fn(&mut EngineInner),
+    apply: fn(&mut EngineInner) -> Result<(), String>,
 ) -> Option<(Vec<f32>, Vec<f32>)> {
     let (w, h) = (STAGE_W, STAGE_H);
     let mut engine = engine(w, h)?;
@@ -2504,7 +2504,7 @@ fn run_on_composite(
     set(&mut engine);
     engine.texture_pool.upload_rgba_f32(engine.composite_texture, 0, 0, w, h, picture).expect("upload");
     let input = floats(&engine, engine.composite_texture);
-    apply(&mut engine);
+    apply(&mut engine).expect("the stage");
     let output = floats(&engine, engine.composite_texture);
     assert_no_gpu_errors();
     Some((input, output))

@@ -223,13 +223,21 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   do not run at all then. Noise reduction (`lopsy_core::denoise`, on the
   linear data as it is, scaled by the photo's own noise), defringe
   (`lopsy_core::defringe`, `setDevelopDefringe`) and haze run on
-  scene data before the tone pass (`compositor::scene_stages`), and large
+  scene data before the tone pass (`develop::chain::scene_stages`), and large
   and small details on rendered data after it (`lopsy_core::linear_detail`;
   `setImageDetail` and `setImageLocalContrast` drive them). The stages that
   still assume sRGB-encoded values (sharpening, finish) run inside a
-  display encoding (`compositor::MIDDLE_STAGES`; move a stage out by
-  changing its `space`). Without it nothing changes: the render tests that
-  predate it hold that. Readbacks that are statistics
+  display encoding (`develop::chain::LINEAR_STAGES`; move a stage out by
+  changing its `space`). Without it nothing changes: the document runs
+  `LEGACY_STAGES`, and the render tests that predate the working space
+  hold that.
+- **Failures.** Every step of the chain returns a `Result`
+  (`develop::chain`): the live frame logs a failure and goes on, so the
+  screen still shows a picture; an export fails at the first, so no file
+  is written without a stage it asked for. What the composite holds
+  (layers, scene, rendered, display, output) is kept in
+  `EngineInner::composite_space` and checked in debug builds where each
+  step begins. Readbacks that are statistics
   (histogram, pixel readout) read the output rendered for sRGB, never the
   screen's space.
 - Every stage has a CPU reference in `lopsy-core` (`raf::develop`,

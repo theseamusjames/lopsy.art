@@ -21,7 +21,7 @@
 //! again, and once none does, it is freed.
 //!
 //! **When.** [`build`] runs at the start of the develop chain
-//! (`compositor::enter_develop_chain`), before the RAW step, when the
+//! (`chain::enter`), before the RAW step, when the
 //! composite is stage 1, the layers composited: the reference the ranges are
 //! measured on (`lopsy_core::mask`, "Components"). It runs for the live
 //! frame and every export alike, and does nothing while no area is composed
@@ -480,13 +480,15 @@ fn build_params(engine: &EngineInner, mask: &Mask) -> AreaMaskBuildParams {
 
 /// Build every composed area's mask whose key no longer holds (and every
 /// one with a range while there is no stage-1 key), and give back a
-/// group's texture once no area in it is composed. Failures are logged;
-/// the chain goes on.
-pub fn build(engine: &mut EngineInner) {
+/// group's texture once no area in it is composed. Every mask is tried; the
+/// first failure is returned (the live frame logs it and goes on, an
+/// export fails).
+pub fn build(engine: &mut EngineInner) -> Result<(), String> {
     let composed = composed(engine);
     if !composed.iter().any(|&c| c) && engine.masks.textures.iter().all(Option::is_none) && engine.masks.atlas.is_none() {
-        return;
+        return Ok(());
     }
+    let mut first_error: Option<String> = None;
     let size = (engine.doc_width, engine.doc_height);
     for group in 0..2 {
         let in_group = &composed[group * AREAS_PER_TEXTURE..(group + 1) * AREAS_PER_TEXTURE];
@@ -503,7 +505,9 @@ pub fn build(engine: &mut EngineInner) {
                     engine.texture_pool.set_nearest_filter(texture);
                     engine.masks.textures[group] = Some(texture);
                 }
-                Err(e) => crate::host::log(crate::host::LogLevel::Error, &format!("Area mask texture: {e}")),
+                Err(e) => {
+                    first_error.get_or_insert(format!("the mask texture: {e}"));
+                }
             }
         }
     }
@@ -513,6 +517,7 @@ pub fn build(engine: &mut EngineInner) {
     let mut is_rastered = false;
     let mut used = Used::default();
     for index in (0..MAX_AREAS).filter(|&i| composed[i]) {
+        // A group without its texture failed above.
         let Some(texture) = engine.masks.textures[index / AREAS_PER_TEXTURE] else { continue };
         let has_range = ranged(engine, index);
         // A range is kept only with a stage-1 key to keep it by.
@@ -533,7 +538,9 @@ pub fn build(engine: &mut EngineInner) {
         match build_area(engine, &mask, texture, index % AREAS_PER_TEXTURE, &mut used) {
             Ok(()) if is_kept => engine.masks.built[index] = Some(key),
             Ok(()) => {}
-            Err(e) => crate::host::log(crate::host::LogLevel::Error, &format!("Area mask {index}: {e}")),
+            Err(e) => {
+                first_error.get_or_insert(format!("area {index}: {e}"));
+            }
         }
     }
     if !is_rastered {
@@ -544,6 +551,7 @@ pub fn build(engine: &mut EngineInner) {
     }
     let first_unused = if used.ranges[1] { 2 } else if used.ranges[0] { 1 } else { 0 };
     engine.masks.delete_ranges(&mut engine.texture_pool, first_unused);
+    first_error.map_or(Ok(()), Err)
 }
 
 /// What one run of the chain drew of the scratch textures: the guide is

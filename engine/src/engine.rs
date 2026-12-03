@@ -253,6 +253,10 @@ pub struct EngineInner {
     /// drew for `show_picture` and nothing has replaced since: a new
     /// composite, a draw on the screen and a resized document all end it.
     pub is_picture_waiting: bool,
+    /// What the composite holds as the develop chain goes
+    /// (`develop::chain`): set by each step that changes it, and checked
+    /// where each step begins in debug builds.
+    pub composite_space: crate::develop::chain::CompositeSpace,
     pub bg_color: [f32; 4],
     /// Document color mode: 0 = RGB (also grayscale/indexed, which are
     /// RGBA-constrained), 1 = Lab, 2 = CMYK. Drives the display-decode branch
@@ -486,6 +490,7 @@ impl EngineInner {
             screen_region: false,
             is_screen_held: false,
             is_picture_waiting: false,
+            composite_space: crate::develop::chain::CompositeSpace::Layers,
             bg_color: [1.0, 1.0, 1.0, 1.0],
             doc_color_mode: 0,
             needs_recomposite: true,

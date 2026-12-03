@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use crate::document::paint::coverage_stroke_gpu::{self, CoverageTool};
+use crate::develop::chain::{expect_space, ChainRun, CompositeSpace};
 use crate::engine::{EngineInner, ImageAdjustmentState};
 use crate::imaging::adjustments::{self, OverWhite};
 use crate::gpu::pass::{Blend, Pass, Scissor, Target};
@@ -73,6 +74,7 @@ pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
 
     // 1. Clear the composite with the background color
     engine.gpu().clear(engine.composite_texture, bg);
+    engine.composite_space = CompositeSpace::Layers;
 
     // 2. Iterate layers by index so we can take fresh borrows of engine
     //    inside the loop without holding a long-lived borrow of layer_stack.
@@ -481,19 +483,21 @@ pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
     // 4. The develop chain: a RAW composite developed, then the image
     // adjustments (exposure, contrast, etc.) and the develop stages that
     // are active; with the working space, the output step for the screen.
-    run_live_develop_chain(engine);
+    // A failure is logged and the frame goes on (`ChainRun::settle`).
+    let live = ChainRun::Live;
+    crate::develop::chain::run_live(engine);
     if engine.working_space.is_some() {
         // For the HDR canvas when the screen is HDR and the HDR view is on,
         // otherwise for the screen's SDR space. No dither here: the final
         // blit dithers an 8-bit screen.
         let screen = crate::develop::output::live_settings(engine);
-        apply_print_preview(engine);
-        apply_gamut_warning(engine);
-        apply_output(engine, &screen);
+        let _ = live.settle("Print preview", apply_print_preview(engine));
+        let _ = live.settle("Gamut warning", apply_gamut_warning(engine));
+        let _ = live.settle("Output step", apply_output(engine, &screen));
     }
     // The selected area's mask, on screen only: exports composite again.
-    apply_areas(engine, AreasMode::Overlay);
-    apply_clipping_warning(engine);
+    let _ = live.settle("Area overlay", apply_areas(engine, AreasMode::Overlay));
+    let _ = live.settle("Clipping warning", apply_clipping_warning(engine));
 
     // 4b. Quick mask overlay: translucent blue tint over unselected areas
     if engine.quick_mask_texture.is_some() {
@@ -1608,6 +1612,7 @@ fn composite_layers_for_export_with(engine: &mut EngineInner, finish: ExportFini
     engine.ensure_scratch_size(doc_w, doc_h)?;
 
     engine.gpu().clear(engine.composite_texture, bg);
+    engine.composite_space = CompositeSpace::Layers;
 
     let child_to_group: HashMap<String, String> = engine.groups.adjustments.iter()
         .flat_map(|(gid, ga)| ga.child_ids.iter().map(move |cid| (cid.clone(), gid.clone())))
@@ -1727,11 +1732,13 @@ fn composite_layers_for_export_with(engine: &mut EngineInner, finish: ExportFini
         ExportFinish::Full { with_adjustments, output } => (with_adjustments, Some(output)),
         ExportFinish::Rendered { with_adjustments } => (with_adjustments, None),
     };
-    // Exports develop a RAW composite as the live frame does.
-    run_develop_chain(engine, ChainRun::Export { with_adjustments });
+    // Exports develop a RAW composite as the live frame does, and fail at
+    // the first step that does not draw.
+    let run = ChainRun::Export { with_adjustments };
+    crate::develop::chain::run(engine, run)?;
     if let Some(output) = output.filter(|_| engine.working_space.is_some()) {
         let settings = export_output_settings(engine, output, with_adjustments);
-        apply_output(engine, &settings);
+        run.settle("Output step", apply_output(engine, &settings))?;
     }
     Ok(())
 }
@@ -2349,339 +2356,34 @@ pub(crate) fn has_any_adjustment(adj: &crate::engine::ImageAdjustmentState) -> b
 }
 
 /// Develop the composite in place when a RAW develop stage is set: composite
-/// -> scratch A through `raw_develop.wgsl`, then copied back texel for texel.
-/// A no-op when `engine.raw_develop` is `None`.
-fn apply_raw_develop(engine: &EngineInner) {
-    let Some(state) = engine.raw_develop.as_ref() else {
-        return;
-    };
-    let program = match engine.shaders.raw_develop() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("RAW develop shader: {e}"));
-            return;
-        }
-    };
-    let pass = crate::develop::pass(engine, &program, engine.composite_texture, state);
-    let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    if !is_drawn {
-        return;
+/// -> scratch A through `raw_develop.wgsl`, the result the composite. A
+/// no-op when `engine.raw_develop` is `None`.
+pub(crate) fn apply_raw_develop(engine: &mut EngineInner) -> Result<(), String> {
+    if engine.raw_develop.is_none() {
+        return Ok(());
     }
-    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
-        .texture("u_tex", engine.scratch_texture_a)
-        .draw(Target::Framebuffer(engine.composite_fbo));
+    expect_space(engine, CompositeSpace::Layers, "The RAW step");
+    through_scratch_a(engine, |e| {
+        let program = e.shaders.raw_develop()?;
+        let state = e.raw_develop.as_ref().ok_or("no RAW develop settings")?;
+        Ok(draw_scratch_a(e, crate::develop::pass(e, &program, e.composite_texture, state)))
+    })
 }
 
 // ---------------------------------------------------------------------------
-// The develop chain (`develop/mod.rs` has the stage table)
+// The develop chain's steps (`develop/chain.rs` runs them; `develop/mod.rs`
+// has the stage table)
 // ---------------------------------------------------------------------------
-
-/// Which run of the develop chain.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ChainRun {
-    /// The live frame: sharpening may show its mask instead.
-    Live,
-    /// The live frame's photo while the sharpening mask view is on: as
-    /// `Live`, with real sharpening in place of the mask. What the
-    /// statistics keep (`run_live_develop_chain`).
-    LivePhoto,
-    /// An export. The 16-bit exports apply the image adjustments; the 8-bit
-    /// export and Flatten never have in Lopsy, and still do not.
-    Export { with_adjustments: bool },
-}
-
-impl ChainRun {
-    fn applies_adjustments(self) -> bool {
-        !matches!(self, ChainRun::Export { with_adjustments: false })
-    }
-}
-
-/// What the image is in between the working space's entry and its output
-/// step, for the stages there.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum StageSpace {
-    /// Rendered linear Rec. 2020.
-    Rendered,
-    /// sRGB-encoded values in sRGB primaries, extended past 0..1
-    /// (`develop::working_space::Conversion::ToDisplay`).
-    Display,
-}
-
-/// A stage between the RAW (or input) step and the output step.
-struct MiddleStage {
-    /// What it works on with the working space. Without one, everything is
-    /// display-encoded and no stage is wrapped.
-    space: StageSpace,
-    /// Whether it changes the image in this run: the chain converts only
-    /// for a stage that does, so with none of them on it never leaves the
-    /// working space.
-    draws: fn(&EngineInner, ChainRun) -> bool,
-    apply: fn(&mut EngineInner, ChainRun),
-}
-
-/// The stages in order. Without the working space every stage is drawn as
-/// it always was and none is wrapped. With it, a `Display` stage still
-/// assumes sRGB-encoded values, and the chain runs consecutive ones inside
-/// one conversion there and one back; a `Rendered` stage works on rendered
-/// linear Rec. 2020. Noise reduction and haze have run on scene data by
-/// then (`scene_stages`), so their entries here draw only without it. The image adjustments (Lopsy's), the old colour by hue
-/// and the old areas pass do not run at all with the working space: the
-/// tone pass (`enter_working_space`) and the look pass do their jobs.
-/// Each `apply` checks what its `draws` checks, since the chain calls
-/// `apply` whatever `draws` says.
-const MIDDLE_STAGES: [MiddleStage; 9] = [
-    MiddleStage {
-        // With the working space, noise reduction runs on scene data before
-        // the tone pass (`scene_stages`).
-        space: StageSpace::Display,
-        draws: |e, _| e.working_space.is_none() && e.detail.is_some_and(|d| d.reduces_noise()),
-        apply: |e, _| {
-            if e.working_space.is_none() {
-                crate::develop::detail::apply_noise_reduction(e);
-            }
-        },
-    },
-    MiddleStage {
-        // With the working space, large and small details on rendered
-        // linear data (haze ran on scene data before the tone pass);
-        // without it, the old stage on encoded values with haze.
-        space: StageSpace::Rendered,
-        draws: |e, _| match e.working_space {
-            Some(_) => e.local_contrast.is_some_and(|l| lopsy_core::linear_detail::local_contrast_draws(&l)),
-            None => e.local_contrast.is_some_and(|l| l.is_active()),
-        },
-        apply: |e, _| match e.working_space {
-            Some(_) => crate::develop::detail::apply_local_contrast_linear(e),
-            None => crate::develop::detail::apply_local_contrast(e),
-        },
-    },
-    MiddleStage {
-        space: StageSpace::Display,
-        draws: image_adjustments_draw,
-        apply: |e, run| {
-            if image_adjustments_draw(e, run) {
-                apply_image_adjustments(e);
-            }
-        },
-    },
-    MiddleStage {
-        space: StageSpace::Display,
-        draws: |e, _| e.working_space.is_none() && e.color_mixer.is_some(),
-        apply: |e, _| {
-            if e.working_space.is_none() {
-                apply_color_mixer(e);
-            }
-        },
-    },
-    MiddleStage {
-        space: StageSpace::Rendered,
-        draws: |e, _| look_draws(e),
-        apply: |e, _| {
-            if look_draws(e) {
-                apply_look(e, &crate::develop::look::document_run(e));
-            }
-        },
-    },
-    MiddleStage {
-        space: StageSpace::Display,
-        draws: |e, _| e.working_space.is_none() && e.areas.as_ref().is_some_and(|v| v.len() >= lopsy_core::areas::STRIDE),
-        apply: |e, _| {
-            if e.working_space.is_none() {
-                apply_areas(e, AreasMode::Apply);
-            }
-        },
-    },
-    MiddleStage {
-        // With the working space each layer converts for its display-encoded
-        // stages itself; without it nothing is converted.
-        space: StageSpace::Rendered,
-        draws: |e, _| {
-            let count = e.areas.as_ref().map_or(0, |v| v.len() / lopsy_core::areas::STRIDE);
-            let ws = e.working_space.is_some();
-            e.area_layers.iter().take(count).any(|l| l.as_ref().is_some_and(|l| area_layer_draws(l, ws)))
-        },
-        apply: |e, _| apply_area_layers(e),
-    },
-    MiddleStage {
-        space: StageSpace::Display,
-        draws: sharpening_draws,
-        apply: |e, run| match run {
-            ChainRun::Live => crate::develop::detail::apply_sharpening_live(e),
-            ChainRun::LivePhoto | ChainRun::Export { .. } => crate::develop::detail::apply_sharpening(e),
-        },
-    },
-    MiddleStage {
-        space: StageSpace::Display,
-        draws: |e, _| e.finish.is_some_and(|f| f.is_active()),
-        apply: |e, _| apply_finish(e),
-    },
-];
-
-/// Whether Lopsy's image adjustments (stage 5) run: never with the working
-/// space.
-fn image_adjustments_draw(e: &EngineInner, run: ChainRun) -> bool {
-    e.working_space.is_none()
-        && run.applies_adjustments()
-        && (has_any_adjustment(&e.adjustments) || e.adjustments.vignette.abs() > 1e-6)
-}
 
 /// Whether the document's look pass runs: only with the working space.
 pub fn look_draws(e: &EngineInner) -> bool {
     e.working_space.is_some() && crate::develop::look::document_run(e).draws()
 }
 
-/// The develop chain over the composite, from the RAW step to the last
-/// stage before the output step. With the working space the composite is
-/// rendered linear Rec. 2020 afterwards; without it, everything is as it
-/// always was.
-fn run_develop_chain(engine: &mut EngineInner, run: ChainRun) {
-    enter_develop_chain(engine);
-    let space = run_middle_stages(engine, run, &MIDDLE_STAGES, StageSpace::Rendered);
-    back_to_rendered(engine, space);
-}
-
-/// The chain's start: composed areas' masks built from the composite at
-/// stage 1 (`develop::masks`, nothing without one), the RAW step, and with
-/// the working space its entry (`enter_working_space`), after which the
-/// composite is rendered data. The spot fixes (`develop::spots`) follow
-/// the RAW step at once without the working space, and the input step
-/// inside its entry with it.
-fn enter_develop_chain(engine: &mut EngineInner) {
-    crate::develop::masks::build(engine);
-    apply_raw_develop(engine);
-    if engine.working_space.is_some() {
-        enter_working_space(engine);
-    } else {
-        crate::develop::spots::apply(engine);
-    }
-}
-
-/// `stages` over the composite, which is in `space` when they start; with
-/// the working space each stage that draws is converted into its own space
-/// first. Returns the space the composite is left in.
-fn run_middle_stages(engine: &mut EngineInner, run: ChainRun, stages: &[MiddleStage], mut space: StageSpace) -> StageSpace {
-    let has_working_space = engine.working_space.is_some();
-    for stage in stages {
-        if has_working_space && stage.space != space && (stage.draws)(engine, run) {
-            convert_composite(engine, conversion_between(space, stage.space));
-            space = stage.space;
-        }
-        (stage.apply)(engine, run);
-    }
-    space
-}
-
-/// The composite, in `space` after the middle stages, back to rendered data.
-fn back_to_rendered(engine: &EngineInner, space: StageSpace) {
-    if space != StageSpace::Rendered {
-        convert_composite(engine, conversion_between(space, StageSpace::Rendered));
-    }
-}
-
-/// Where sharpening (stage 8) is in `MIDDLE_STAGES`.
-const SHARPENING_STAGE: usize = 7;
-
-/// Whether sharpening draws in `run`: in the live frame its mask draws in
-/// its place while the mask view is on, whether or not it sharpens.
-fn sharpening_draws(e: &EngineInner, run: ChainRun) -> bool {
-    match run {
-        ChainRun::Live => e.detail.is_some_and(|d| d.sharpens() || e.detail_mask_view),
-        ChainRun::LivePhoto | ChainRun::Export { .. } => e.detail.is_some_and(|d| d.sharpens()),
-    }
-}
-
-/// The live frame's develop chain, and with the working space its rendered
-/// image kept for the statistics (`keep_rendered`). The kept image is the
-/// photo, never a screen-only view. While the sharpening mask view draws
-/// and the image is kept, the chain splits at sharpening: the composite
-/// there is set aside in scratch B (which nothing else holds across these
-/// stages), sharpening and the stages after it run for real and that result
-/// is kept, then the set-aside composite comes back and the same stages run
-/// with the mask for the screen. Sharpening and finish run twice then, and
-/// only then: with the view off, or with nothing asking for the kept image,
-/// the frame is the chain once, as it always was.
-fn run_live_develop_chain(engine: &mut EngineInner) {
-    let keeps = engine.working_space.is_some_and(|ws| ws.keep_rendered);
-    let splits = keeps && engine.detail_mask_view && sharpening_draws(engine, ChainRun::Live);
-    if !splits {
-        run_develop_chain(engine, ChainRun::Live);
-        if engine.working_space.is_some() {
-            log_kept(keep_rendered(engine));
-        }
-        return;
-    }
-    enter_develop_chain(engine);
-    let (before, after) = MIDDLE_STAGES.split_at(SHARPENING_STAGE);
-    let space = run_middle_stages(engine, ChainRun::Live, before, StageSpace::Rendered);
-    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
-        .texture("u_tex", engine.composite_texture)
-        .draw(Target::Framebuffer(engine.scratch_fbo_b));
-    let photo = run_middle_stages(engine, ChainRun::LivePhoto, after, space);
-    back_to_rendered(engine, photo);
-    log_kept(keep_rendered(engine));
-    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
-        .texture("u_tex", engine.scratch_texture_b)
-        .draw(Target::Framebuffer(engine.composite_fbo));
-    let screen = run_middle_stages(engine, ChainRun::Live, after, space);
-    back_to_rendered(engine, screen);
-}
-
-fn log_kept(result: Result<(), String>) {
-    if let Err(e) = result {
-        crate::host::log(crate::host::LogLevel::Error, &format!("Rendered image: {e}"));
-    }
-}
-
-fn conversion_between(from: StageSpace, to: StageSpace) -> crate::develop::working_space::Conversion {
-    use crate::develop::working_space::Conversion;
-    match (from, to) {
-        (StageSpace::Rendered, StageSpace::Display) => Conversion::ToDisplay,
-        _ => Conversion::FromDisplay,
-    }
-}
-
-/// Into the working space after the RAW step: the tone step for a RAW
-/// photo (the RAW step left scene data), the input step for any other;
-/// then the stages on scene data (`scene_stages`). The tone pass also holds
-/// tone on scene data; a photo that is not RAW runs it only when that has
-/// something to do.
-fn enter_working_space(engine: &mut EngineInner) {
-    let Some(ws) = engine.working_space else { return };
-    if engine.raw_develop.is_none() {
-        convert_composite(engine, crate::develop::working_space::Conversion::Input(ws.source));
-        capture_into(engine, engine.neutral_capture);
-    }
-    crate::develop::spots::apply(engine);
-    scene_stages(engine);
-    capture_scene(engine);
-    match &engine.raw_develop {
-        Some(state) => apply_tone(engine, Some(state)),
-        None if crate::develop::tone::scene_is_active(engine) => apply_tone(engine, None),
-        None => {}
-    }
-}
-
-/// The stages on scene data, before the tone pass (and before the scene
-/// statistics are read, so they describe what the tone pass sees): noise
-/// reduction on the linear data as it is (`lopsy_core::denoise`), then
-/// defringe (`lopsy_core::defringe`), then haze
-/// (`lopsy_core::linear_detail`). Each is skipped when it has nothing to do.
-fn scene_stages(engine: &mut EngineInner) {
-    crate::develop::denoise::apply(engine);
-    crate::develop::defringe::apply(engine);
-    crate::develop::detail::apply_haze(engine);
-}
-
-/// The scene image, before the tone pass, box-downscaled into
-/// `engine.scene_capture` when a statistics read asked for it.
-fn capture_scene(engine: &EngineInner) {
-    capture_into(engine, engine.scene_capture);
-}
-
 /// The composite box-downscaled into `target`, when a statistics read set
 /// one: `engine.neutral_capture` straight after the input step (Auto white
 /// balance), `engine.scene_capture` before the tone pass (Auto tone).
-fn capture_into(engine: &EngineInner, target: Option<TextureHandle>) {
+pub(crate) fn capture_into(engine: &EngineInner, target: Option<TextureHandle>) {
     let Some(target) = target else { return };
     let Some((tw, th)) = engine.texture_pool.get_size(target) else { return };
     let params = crate::gpu::params::core::ThumbnailBoxParams { dst_size: [tw as f32, th as f32], channel: -1, region: lopsy_core::tile::NO_REGION };
@@ -2692,73 +2394,113 @@ fn capture_into(engine: &EngineInner, target: Option<TextureHandle>) {
 }
 
 /// `pass`, which reads the composite, drawn into scratch A over the
-/// document and copied back over the composite texel for texel.
-fn through_scratch_a<P>(engine: &EngineInner, pass: Pass<'_, P>) {
-    let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
+/// document. Whether it drew.
+fn draw_scratch_a<P>(engine: &EngineInner, pass: Pass<'_, P>) -> bool {
+    over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a))
+}
+
+/// A step that draws into scratch A over the whole document (`draw`, which
+/// says whether it drew), whose result then becomes the composite
+/// ([`commit_scratch_a`]).
+fn through_scratch_a(engine: &mut EngineInner, draw: impl FnOnce(&EngineInner) -> Result<bool, String>) -> Result<(), String> {
+    let is_drawn = draw(engine)?;
+    commit_scratch_a(engine, is_drawn)
+}
+
+/// Scratch A, which a step has just drawn over the whole document when
+/// `is_drawn`, becomes the composite. An error, the composite as it was,
+/// when the step did not draw. Every develop step that replaces the
+/// composite ends here.
+pub(crate) fn commit_scratch_a(engine: &mut EngineInner, is_drawn: bool) -> Result<(), String> {
     if !is_drawn {
-        return;
+        return Err("its pass did not draw (a texture is gone)".to_string());
     }
-    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
+    let is_copied = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_a)
         .draw(Target::Framebuffer(engine.composite_fbo));
+    if is_copied { Ok(()) } else { Err("its result could not be copied to the composite".to_string()) }
 }
 
-fn convert_composite(engine: &EngineInner, conversion: crate::develop::working_space::Conversion) {
-    let program = match engine.shaders.working_space() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Working space shader: {e}"));
-            return;
-        }
-    };
-    let pass = crate::develop::working_space::pass(engine, &program, engine.composite_texture, conversion);
-    through_scratch_a(engine, pass);
+/// The composite copied into scratch B, to come back with
+/// [`take_scratch_b`] (the live frame's split at sharpening).
+pub(crate) fn set_aside_in_scratch_b(engine: &mut EngineInner) -> Result<(), String> {
+    let is_copied = doc_pass(engine, &engine.shaders.copy_exact, ())
+        .texture("u_tex", engine.composite_texture)
+        .draw(Target::Framebuffer(engine.scratch_fbo_b));
+    if is_copied { Ok(()) } else { Err("the composite could not be copied".to_string()) }
 }
 
-fn apply_tone(engine: &EngineInner, raw: Option<&crate::develop::RawDevelopState>) {
-    let program = match engine.shaders.tone() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Tone shader: {e}"));
-            return;
-        }
-    };
-    let pass = crate::develop::tone::pass_for(engine, &program, engine.composite_texture, raw);
-    through_scratch_a(engine, pass);
+/// What [`set_aside_in_scratch_b`] kept, the composite again.
+pub(crate) fn take_scratch_b(engine: &mut EngineInner) -> Result<(), String> {
+    let is_copied = doc_pass(engine, &engine.shaders.copy_exact, ())
+        .texture("u_tex", engine.scratch_texture_b)
+        .draw(Target::Framebuffer(engine.composite_fbo));
+    if is_copied { Ok(()) } else { Err("the kept composite could not be copied back".to_string()) }
 }
 
-/// The look pass over the composite in place, with `run`'s settings.
-fn apply_look(engine: &EngineInner, run: &crate::develop::look::LookRun) {
-    let program = match engine.shaders.look() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Look shader: {e}"));
-            return;
-        }
+/// The whole composite through a working-space conversion; the composite's
+/// space follows it.
+pub(crate) fn convert_composite(engine: &mut EngineInner, conversion: crate::develop::working_space::Conversion) -> Result<(), String> {
+    use crate::develop::working_space::Conversion;
+    let (from, to) = match conversion {
+        Conversion::Input(_) => (CompositeSpace::Layers, CompositeSpace::Scene),
+        Conversion::ToDisplay => (CompositeSpace::Rendered, CompositeSpace::Display),
+        Conversion::FromDisplay => (CompositeSpace::Display, CompositeSpace::Rendered),
     };
-    let pass = crate::develop::look::pass(engine, &program, engine.composite_texture, run);
-    through_scratch_a(engine, pass);
+    expect_space(engine, from, "A conversion");
+    through_scratch_a(engine, |e| {
+        let program = e.shaders.working_space()?;
+        Ok(draw_scratch_a(e, crate::develop::working_space::pass(e, &program, e.composite_texture, conversion)))
+    })?;
+    engine.composite_space = to;
+    Ok(())
+}
+
+/// The tone pass over the composite in place, with the RAW photo's profile
+/// when it is one.
+pub(crate) fn apply_tone(engine: &mut EngineInner) -> Result<(), String> {
+    expect_space(engine, CompositeSpace::Scene, "The tone pass");
+    through_scratch_a(engine, |e| {
+        let program = e.shaders.tone()?;
+        Ok(draw_scratch_a(e, crate::develop::tone::pass_for(e, &program, e.composite_texture, e.raw_develop.as_ref())))
+    })?;
+    engine.composite_space = CompositeSpace::Rendered;
+    Ok(())
+}
+
+/// The look pass over the composite in place, with the document's settings.
+pub(crate) fn apply_document_look(engine: &mut EngineInner) -> Result<(), String> {
+    through_scratch_a(engine, |e| draw_look(e, &crate::develop::look::document_run(e)))
+}
+
+/// The look pass over the composite in place, with an area layer's `run`.
+fn apply_area_look(engine: &mut EngineInner, run: &crate::develop::look::LookRun<'static>) -> Result<(), String> {
+    through_scratch_a(engine, |e| draw_look(e, run))
+}
+
+fn draw_look(engine: &EngineInner, run: &crate::develop::look::LookRun) -> Result<bool, String> {
+    let program = engine.shaders.look()?;
+    Ok(draw_scratch_a(engine, crate::develop::look::pass(engine, &program, engine.composite_texture, run)))
 }
 
 /// The output step over the composite in place: rendered linear Rec. 2020
 /// to `settings`' target.
-fn apply_output(engine: &EngineInner, settings: &lopsy_core::output::OutputSettings) {
-    let program = match engine.shaders.output() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Output shader: {e}"));
-            return;
-        }
-    };
-    let pass = crate::develop::output::pass(engine, &program, engine.composite_texture, settings);
-    through_scratch_a(engine, pass);
+fn apply_output(engine: &mut EngineInner, settings: &lopsy_core::output::OutputSettings) -> Result<(), String> {
+    expect_space(engine, CompositeSpace::Rendered, "The output step");
+    through_scratch_a(engine, |e| {
+        let program = e.shaders.output()?;
+        Ok(draw_scratch_a(e, crate::develop::output::pass(e, &program, e.composite_texture, settings)))
+    })?;
+    engine.composite_space = CompositeSpace::Output;
+    Ok(())
 }
 
 /// Keep the live frame's rendered image (the composite now, before the
 /// output step) in the working space's own texture, for the statistics and
 /// the float read, once one of them has asked (`want_rendered`).
-fn keep_rendered(engine: &mut EngineInner) -> Result<(), String> {
+pub(crate) fn keep_rendered(engine: &mut EngineInner) -> Result<(), String> {
     let Some(mut ws) = engine.working_space.filter(|ws| ws.keep_rendered) else { return Ok(()) };
+    expect_space(engine, CompositeSpace::Rendered, "The kept rendered image");
     let size = (engine.doc_width, engine.doc_height);
     let texture = match ws.rendered.filter(|&t| engine.texture_pool.get_size(t) == Some(size)) {
         Some(texture) => texture,
@@ -2831,49 +2573,32 @@ fn rendered_through(engine: &EngineInner, rect: Option<Rect>, settings: &lopsy_c
 
 /// The shaped vignette and grain over the composite, last in the develop
 /// chain, when set and active.
-fn apply_finish(engine: &EngineInner) {
+pub(crate) fn apply_finish(engine: &mut EngineInner) -> Result<(), String> {
     let Some(s) = engine.finish.filter(lopsy_core::finish::FinishSettings::is_active) else {
-        return;
+        return Ok(());
     };
-    let program = match engine.shaders.finish() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Finish shader: {e}"));
-            return;
-        }
-    };
-    let params = crate::gpu::params::develop::FinishParams {
-        vignette: [s.vignette, s.size, s.roundness, s.feather],
-        grain: [s.grain, s.grain_size, s.roughness, s.grain_scale],
-        doc_size: [engine.doc_width as f32, engine.doc_height as f32],
-        seed: s.seed,
-        region: engine.region_uniform(),
-    };
-    let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
-    let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    if !is_drawn {
-        return;
-    }
-    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
-        .texture("u_tex", engine.scratch_texture_a)
-        .draw(Target::Framebuffer(engine.composite_fbo));
+    through_scratch_a(engine, |e| {
+        let program = e.shaders.finish()?;
+        let params = crate::gpu::params::develop::FinishParams {
+            vignette: [s.vignette, s.size, s.roundness, s.feather],
+            grain: [s.grain, s.grain_size, s.roughness, s.grain_scale],
+            doc_size: [e.doc_width as f32, e.doc_height as f32],
+            seed: s.seed,
+            region: e.region_uniform(),
+        };
+        Ok(draw_scratch_a(e, e.pass(&program, params).texture("u_tex", e.composite_texture)))
+    })
 }
 
 /// The clipping warning over the live composite (never in exports): blue
 /// where any channel is at or below 0, red where any is at or above 1, or
 /// at the peak in the HDR view.
-fn apply_clipping_warning(engine: &EngineInner) {
+fn apply_clipping_warning(engine: &mut EngineInner) -> Result<(), String> {
     let (shadows, highlights) = engine.clipping_warning;
     if !shadows && !highlights {
-        return;
+        return Ok(());
     }
-    let program = match engine.shaders.clip_warning() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Clipping warning shader: {e}"));
-            return;
-        }
-    };
+    let program = engine.shaders.clip_warning()?;
     // With the working space the frame has been through the output step,
     // which brings every channel inside 0..1 (SDR) or 0..the peak (the HDR
     // view): what clips on screen is what shows as 0 or as the top, within
@@ -2887,14 +2612,7 @@ fn apply_clipping_warning(engine: &EngineInner) {
         1.0
     };
     let params = crate::gpu::params::develop::ClipWarningParams { shadows: i32::from(shadows), highlights: i32::from(highlights), margin, white };
-    let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
-    let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    if !is_drawn {
-        return;
-    }
-    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
-        .texture("u_tex", engine.scratch_texture_a)
-        .draw(Target::Framebuffer(engine.composite_fbo));
+    through_scratch_a(engine, |e| Ok(draw_scratch_a(e, e.pass(&program, params).texture("u_tex", e.composite_texture))))
 }
 
 /// The gamut warning over the live composite (never in exports), on its
@@ -2903,18 +2621,14 @@ fn apply_clipping_warning(engine: &EngineInner) {
 /// output step then renders as that grey for the screen. Called only with
 /// the working space, and after the rendered image is kept, so the
 /// statistics never see it.
-fn apply_gamut_warning(engine: &EngineInner) {
-    let Some(proof) = engine.gamut_warning else { return };
-    let program = match engine.shaders.gamut_warning() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Gamut warning shader: {e}"));
-            return;
-        }
-    };
-    let params = crate::develop::output::gamut_warning_params(proof.gamut());
-    let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
-    through_scratch_a(engine, pass);
+fn apply_gamut_warning(engine: &mut EngineInner) -> Result<(), String> {
+    let Some(proof) = engine.gamut_warning else { return Ok(()) };
+    expect_space(engine, CompositeSpace::Rendered, "The gamut warning");
+    through_scratch_a(engine, |e| {
+        let program = e.shaders.gamut_warning()?;
+        let params = crate::develop::output::gamut_warning_params(proof.gamut());
+        Ok(draw_scratch_a(e, e.pass(&program, params).texture("u_tex", e.composite_texture)))
+    })
 }
 
 /// The print preview over the live composite (never in exports), on its
@@ -2923,25 +2637,21 @@ fn apply_gamut_warning(engine: &EngineInner) {
 /// it, and with its warning a flat middle grey where it cannot
 /// (`develop::print_preview`). Called only with the working space, and
 /// after the rendered image is kept, so the statistics never see it.
-fn apply_print_preview(engine: &EngineInner) {
-    let Some(preview) = engine.print_preview.filter(|p| p.is_shown) else { return };
+fn apply_print_preview(engine: &mut EngineInner) -> Result<(), String> {
+    let Some(preview) = engine.print_preview.filter(|p| p.is_shown) else { return Ok(()) };
     if engine.texture_pool.get(preview.texture).is_none() {
-        return;
+        return Ok(());
     }
-    let program = match engine.shaders.print_preview() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Print preview shader: {e}"));
-            return;
-        }
-    };
-    let params = crate::develop::print_preview::params(preview.size, preview.warns);
-    let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture).texture("u_table", preview.texture);
-    through_scratch_a(engine, pass);
+    expect_space(engine, CompositeSpace::Rendered, "The print preview");
+    through_scratch_a(engine, |e| {
+        let program = e.shaders.print_preview()?;
+        let params = crate::develop::print_preview::params(preview.size, preview.warns);
+        Ok(draw_scratch_a(e, e.pass(&program, params).texture("u_tex", e.composite_texture).texture("u_table", preview.texture)))
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum AreasMode {
+pub(crate) enum AreasMode {
     Apply,
     Overlay,
 }
@@ -2949,37 +2659,26 @@ enum AreasMode {
 /// The document's areas over the composite in place (`Apply`), or the red
 /// mask overlay of `engine.area_overlay` (`Overlay`, live frame only). A
 /// no-op without areas, or for `Overlay` without a valid index.
-fn apply_areas(engine: &EngineInner, mode: AreasMode) {
+pub(crate) fn apply_areas(engine: &mut EngineInner, mode: AreasMode) -> Result<(), String> {
     let Some(values) = engine.areas.as_ref() else {
-        return;
+        return Ok(());
     };
     let count = (values.len() / lopsy_core::areas::STRIDE) as i32;
     if count == 0 || (mode == AreasMode::Overlay && !(0..count).contains(&engine.area_overlay)) {
-        return;
+        return Ok(());
     }
-    let program = match engine.shaders.areas() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Areas shader: {e}"));
-            return;
-        }
-    };
-    let params = crate::gpu::params::develop::AreasParams {
-        areas: crate::gpu::uniforms::Vec4Array::from_floats(values),
-        count,
-        mode: if mode == AreasMode::Overlay { 1 } else { 0 },
-        overlay: engine.area_overlay.max(0),
-        region: engine.region_uniform(),
-    };
-    let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
-    let pass = crate::develop::masks::bind(engine, pass);
-    let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    if !is_drawn {
-        return;
-    }
-    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
-        .texture("u_tex", engine.scratch_texture_a)
-        .draw(Target::Framebuffer(engine.composite_fbo));
+    through_scratch_a(engine, |e| {
+        let program = e.shaders.areas()?;
+        let params = crate::gpu::params::develop::AreasParams {
+            areas: crate::gpu::uniforms::Vec4Array::from_floats(e.areas.as_deref().unwrap_or(&[])),
+            count,
+            mode: if mode == AreasMode::Overlay { 1 } else { 0 },
+            overlay: e.area_overlay.max(0),
+            region: e.region_uniform(),
+        };
+        let pass = e.pass(&program, params).texture("u_tex", e.composite_texture);
+        Ok(draw_scratch_a(e, crate::develop::masks::bind(e, pass)))
+    })
 }
 
 /// Each area's layer, in the areas' order, after the areas pass
@@ -2989,9 +2688,9 @@ fn apply_areas(engine: &EngineInner, mode: AreasMode) {
 /// in place of the document's, and laid back over what was kept with the
 /// area's mask as its opacity (`area_layer.wgsl`). An area without any draws
 /// nothing.
-fn apply_area_layers(engine: &mut EngineInner) {
+pub(crate) fn apply_area_layers(engine: &mut EngineInner) -> Result<(), String> {
     let Some(values) = engine.areas.clone() else {
-        return;
+        return Ok(());
     };
     let stride = lopsy_core::areas::STRIDE;
     let count = (values.len() / stride).min(engine.area_layers.len());
@@ -3000,11 +2699,9 @@ fn apply_area_layers(engine: &mut EngineInner) {
         let Some(layer) = engine.area_layers[index].clone().filter(|l| area_layer_draws(l, ws)) else {
             continue;
         };
-        if let Err(e) = area_layer(engine, index, &values[index * stride..(index + 1) * stride], layer) {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Area layer: {e}"));
-            return;
-        }
+        area_layer(engine, index, &values[index * stride..(index + 1) * stride], layer).map_err(|e| format!("area {index}: {e}"))?;
     }
+    Ok(())
 }
 
 /// Whether a layer would change the image: a stage of it is set and on.
@@ -3035,53 +2732,62 @@ fn area_look_run(layer: &crate::engine::AreaLayer) -> crate::develop::look::Look
 /// its haze acts on rendered data); then its sharpening and finish inside
 /// the display encoding. With no local contrast or haze, noise reduction,
 /// sharpening and finish share one trip into the encoding and back.
-fn area_layer_working_space(engine: &mut EngineInner, layer: &crate::engine::AreaLayer) {
-    use crate::develop::working_space::Conversion;
+fn area_layer_working_space(engine: &mut EngineInner, layer: &crate::engine::AreaLayer) -> Result<(), String> {
     let run = area_look_run(layer);
     if run.draws() {
-        apply_look(engine, &run);
+        apply_area_look(engine, &run)?;
     }
-    // The document's settings step aside for the area's, and each stage
-    // logs its own failure, so nothing here returns before they are back.
+    // The document's settings step aside for the area's, and are back
+    // before anything is returned.
     let document = (
         std::mem::replace(&mut engine.detail, layer.detail),
         std::mem::replace(&mut engine.local_contrast, layer.local_contrast),
         std::mem::replace(&mut engine.finish, layer.finish),
     );
+    let result = area_layer_working_space_stages(engine, layer);
+    (engine.detail, engine.local_contrast, engine.finish) = document;
+    result
+}
+
+/// [`area_layer_working_space`]'s stages after the look, with the area's
+/// settings in the document's place.
+fn area_layer_working_space_stages(engine: &mut EngineInner, layer: &crate::engine::AreaLayer) -> Result<(), String> {
+    use crate::develop::working_space::Conversion;
+    type Step = fn(&mut EngineInner) -> Result<(), String>;
     let noise = layer.detail.is_some_and(|d| d.reduces_noise());
     let late = layer.detail.is_some_and(|d| d.sharpens()) || layer.finish.is_some_and(|f| f.is_active());
-    let wrapped = |engine: &mut EngineInner, stages: &[fn(&mut EngineInner)]| {
-        convert_composite(engine, Conversion::ToDisplay);
-        for stage in stages {
-            stage(engine);
-        }
-        convert_composite(engine, Conversion::FromDisplay);
+    let wrapped = |engine: &mut EngineInner, stages: &[Step]| -> Result<(), String> {
+        convert_composite(engine, Conversion::ToDisplay)?;
+        let result = stages.iter().try_for_each(|stage| stage(engine));
+        // Back to rendered data whatever happened, so the space is right.
+        let back = convert_composite(engine, Conversion::FromDisplay);
+        result.and(back)
     };
-    let sharpen: fn(&mut EngineInner) = crate::develop::detail::apply_sharpening;
-    let reduce_noise: fn(&mut EngineInner) = crate::develop::detail::apply_noise_reduction;
-    let finish: fn(&mut EngineInner) = |e| apply_finish(e);
+    let sharpen: Step = crate::develop::detail::apply_sharpening;
+    let reduce_noise: Step = crate::develop::detail::apply_noise_reduction;
+    let finish: Step = apply_finish;
     if layer.local_contrast.is_some_and(|l| l.is_active()) {
         if noise {
-            wrapped(engine, &[reduce_noise]);
+            wrapped(engine, &[reduce_noise])?;
         }
         // Haze and the two details on the rendered image: the document's
         // linear stages, through the area's mask.
-        crate::develop::detail::apply_haze(engine);
-        crate::develop::detail::apply_local_contrast_linear(engine);
+        crate::develop::detail::apply_haze(engine)?;
+        crate::develop::detail::apply_local_contrast_linear(engine)?;
         if late {
-            wrapped(engine, &[sharpen, finish]);
+            wrapped(engine, &[sharpen, finish])?;
         }
     } else if noise || late {
-        wrapped(engine, &[reduce_noise, sharpen, finish]);
+        wrapped(engine, &[reduce_noise, sharpen, finish])?;
     }
-    (engine.detail, engine.local_contrast, engine.finish) = document;
+    Ok(())
 }
 
 /// An area layer's stages without the working space, as they always ran.
-fn area_layer_display(engine: &mut EngineInner, layer: crate::engine::AreaLayer) {
-    // The document's settings step aside for the area's, and the stages run as
-    // they do for the document. Each logs its own failure, so nothing here
-    // returns before the document's settings are back.
+fn area_layer_display(engine: &mut EngineInner, layer: crate::engine::AreaLayer) -> Result<(), String> {
+    // The document's settings step aside for the area's, and the stages run
+    // as they do for the document. They are back before anything is
+    // returned.
     let document = (
         std::mem::replace(&mut engine.adjustments, layer.adjustments),
         std::mem::replace(&mut engine.color_mixer, layer.color_mixer),
@@ -3089,13 +2795,17 @@ fn area_layer_display(engine: &mut EngineInner, layer: crate::engine::AreaLayer)
         std::mem::replace(&mut engine.local_contrast, layer.local_contrast),
         std::mem::replace(&mut engine.finish, layer.finish),
     );
-    crate::develop::detail::apply_noise_reduction(engine);
-    crate::develop::detail::apply_local_contrast(engine);
-    apply_image_adjustments(engine);
-    apply_color_mixer(engine);
-    crate::develop::detail::apply_sharpening(engine);
-    apply_finish(engine);
+    let steps: [fn(&mut EngineInner) -> Result<(), String>; 6] = [
+        crate::develop::detail::apply_noise_reduction,
+        crate::develop::detail::apply_local_contrast,
+        apply_image_adjustments,
+        apply_color_mixer,
+        crate::develop::detail::apply_sharpening,
+        apply_finish,
+    ];
+    let result = steps.iter().try_for_each(|step| step(engine));
     (engine.adjustments, engine.color_mixer, engine.detail, engine.local_contrast, engine.finish) = document;
+    result
 }
 
 fn area_layer(engine: &mut EngineInner, index: usize, area: &[f32], layer: crate::engine::AreaLayer) -> Result<(), String> {
@@ -3111,10 +2821,16 @@ fn area_layer(engine: &mut EngineInner, index: usize, area: &[f32], layer: crate
         return Err("the composite could not be kept".to_string());
     }
 
-    if engine.working_space.is_some() {
-        area_layer_working_space(engine, &layer);
+    let stages = if engine.working_space.is_some() {
+        area_layer_working_space(engine, &layer)
     } else {
-        area_layer_display(engine, layer);
+        area_layer_display(engine, layer)
+    };
+    if let Err(e) = stages {
+        // The composite as it was before the area's stages, not half of them.
+        let _ = doc_pass(engine, &engine.shaders.copy_exact, ()).texture("u_tex", original).draw(Target::Framebuffer(engine.composite_fbo));
+        engine.texture_pool.release(original);
+        return Err(e);
     }
 
     let params = crate::gpu::params::develop::AreaLayerParams {
@@ -3122,67 +2838,46 @@ fn area_layer(engine: &mut EngineInner, index: usize, area: &[f32], layer: crate
         region: engine.region_uniform(),
         index: index as i32,
     };
-    let pass = engine.pass(&program, params).texture("u_tex", original).texture("u_adjusted", engine.composite_texture);
-    let pass = crate::develop::masks::bind(engine, pass);
-    let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.texture_pool.release(original);
-    if is_drawn {
-        let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
-            .texture("u_tex", engine.scratch_texture_a)
-            .draw(Target::Framebuffer(engine.composite_fbo));
+    let is_drawn = {
+        let pass = engine.pass(&program, params).texture("u_tex", original).texture("u_adjusted", engine.composite_texture);
+        draw_scratch_a(engine, crate::develop::masks::bind(engine, pass))
+    };
+    if !is_drawn {
+        let _ = doc_pass(engine, &engine.shaders.copy_exact, ()).texture("u_tex", original).draw(Target::Framebuffer(engine.composite_fbo));
     }
-    Ok(())
+    engine.texture_pool.release(original);
+    commit_scratch_a(engine, is_drawn)
 }
 
 /// Color by hue over the composite in place when it is set: composite ->
-/// scratch A through `color_mixer.wgsl`, then copied back texel for texel.
-/// A no-op when `engine.color_mixer` is `None`.
-fn apply_color_mixer(engine: &EngineInner) {
-    let Some(values) = engine.color_mixer.as_ref() else {
-        return;
+/// scratch A through `color_mixer.wgsl`, the result the composite. A no-op
+/// when `engine.color_mixer` is `None`.
+pub(crate) fn apply_color_mixer(engine: &mut EngineInner) -> Result<(), String> {
+    let Some(values) = engine.color_mixer else {
+        return Ok(());
     };
-    let params = crate::gpu::params::develop::ColorMixerParams {
-        values: crate::gpu::uniforms::Vec4Array::from_floats(values),
-    };
-    let program = match engine.shaders.color_mixer() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Color mixer shader: {e}"));
-            return;
-        }
-    };
-    let pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
-    let is_drawn = over_document(engine, pass).draw(Target::Framebuffer(engine.scratch_fbo_a));
-    if !is_drawn {
-        return;
-    }
-    let _ = doc_pass(engine, &engine.shaders.copy_exact, ())
-        .texture("u_tex", engine.scratch_texture_a)
-        .draw(Target::Framebuffer(engine.composite_fbo));
+    through_scratch_a(engine, |e| {
+        let program = e.shaders.color_mixer()?;
+        let params = crate::gpu::params::develop::ColorMixerParams { values: crate::gpu::uniforms::Vec4Array::from_floats(&values) };
+        Ok(draw_scratch_a(e, e.pass(&program, params).texture("u_tex", e.composite_texture)))
+    })
 }
 
-/// Apply image adjustments (exposure, contrast, highlights, shadows, whites, blacks)
-/// to the composite texture. Renders composite → scratch_a via adjustments shader,
-/// then copies scratch_a → composite.
-fn apply_image_adjustments(engine: &EngineInner) {
-    let has_adjustments = has_any_adjustment(&engine.adjustments);
-    let has_vignette = engine.adjustments.vignette.abs() > 1e-6;
-    let scratch_a = Target::Framebuffer(engine.scratch_fbo_a);
-
-    if has_adjustments {
-        let pass = adjustments_pass(engine, engine.composite_texture, &engine.adjustments, OverWhite::Clipped);
-        if !pass.draw(scratch_a) {
-            return;
-        }
-        copy_doc(engine, engine.scratch_texture_a, engine.composite_fbo, Scissor::Off);
+/// Apply image adjustments (exposure, contrast, highlights, shadows, whites,
+/// blacks), then the vignette, to the composite: each composite → scratch A,
+/// the result the composite.
+pub(crate) fn apply_image_adjustments(engine: &mut EngineInner) -> Result<(), String> {
+    if has_any_adjustment(&engine.adjustments) {
+        through_scratch_a(engine, |e| {
+            Ok(adjustments_pass(e, e.composite_texture, &e.adjustments, OverWhite::Clipped).draw(Target::Framebuffer(e.scratch_fbo_a)))
+        })?;
     }
-
-    if has_vignette {
-        if !vignette_pass(engine, engine.composite_texture, engine.adjustments.vignette).draw(scratch_a) {
-            return;
-        }
-        copy_doc(engine, engine.scratch_texture_a, engine.composite_fbo, Scissor::Off);
+    if engine.adjustments.vignette.abs() > 1e-6 {
+        through_scratch_a(engine, |e| {
+            Ok(vignette_pass(e, e.composite_texture, e.adjustments.vignette).draw(Target::Framebuffer(e.scratch_fbo_a)))
+        })?;
     }
+    Ok(())
 }
 
 /// Apply `adj` to a document-sized target in place: its texture → scratch_a
@@ -3206,13 +2901,7 @@ fn apply_adjustments_to_texture(engine: &EngineInner, target: DocTarget, adj: &I
 
 #[cfg(test)]
 mod tests {
-    use super::{reduction_steps, sharpening_draws, ChainRun, EngineInner, MIDDLE_STAGES, SHARPENING_STAGE};
-
-    #[test]
-    fn the_sharpening_stage_index_names_sharpening() {
-        let at_index: fn(&EngineInner, ChainRun) -> bool = MIDDLE_STAGES[SHARPENING_STAGE].draws;
-        assert!(std::ptr::fn_addr_eq(at_index, sharpening_draws as fn(&EngineInner, ChainRun) -> bool));
-    }
+    use super::reduction_steps;
 
     #[test]
     fn a_reduction_within_one_box_footprint_is_one_step() {

@@ -75,17 +75,11 @@ pub fn params(spot: &Spot, whole: (u32, u32), region: [f32; 4], doc: (u32, u32))
 }
 
 /// The stage over the composite in place; nothing without a spot.
-pub fn apply(engine: &EngineInner) {
+pub fn apply(engine: &EngineInner) -> Result<(), String> {
     if !draws(engine) {
-        return;
+        return Ok(());
     }
-    let program = match engine.shaders.spot() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Spot shader: {e}"));
-            return;
-        }
-    };
+    let program = engine.shaders.spot()?;
     let (w, h) = (engine.doc_width, engine.doc_height);
     // The image before any spot, which every spot reads.
     let is_copied = engine
@@ -95,7 +89,7 @@ pub fn apply(engine: &EngineInner) {
         .texture("u_tex", engine.composite_texture)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
     if !is_copied {
-        return;
+        return Err("the image before the spots could not be copied".to_string());
     }
     let whole = whole_size(engine);
     let region = engine.region_uniform();
@@ -106,7 +100,7 @@ pub fn apply(engine: &EngineInner) {
         .blend(Blend::OverKeepAlpha)
         .begin(Target::Texture(engine.composite_texture))
     else {
-        return;
+        return Err("the spots' pass could not begin (a texture is gone)".to_string());
     };
     for spot in &engine.spots {
         let Some(rect) = in_document(engine, spot.bounds()) else { continue };
@@ -114,4 +108,5 @@ pub fn apply(engine: &EngineInner) {
         active.draw_in(rect);
     }
     active.end();
+    Ok(())
 }
