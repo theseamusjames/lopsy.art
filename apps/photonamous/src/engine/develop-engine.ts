@@ -68,7 +68,6 @@ import {
   setDocumentRegion,
   clearDocumentRegion,
   developApron,
-  setScreenRegion,
   holdScreen,
   renderPicture,
   showPicture,
@@ -134,17 +133,15 @@ import { renderCounts } from './render-counts';
 import { FrameScheduler } from './frame-scheduler';
 import { ScreenView, observeCanvasSize } from './screen-view';
 import { CanvasSpaces } from './canvas-spaces';
+import { DetailController, sameWholePercent } from './detail-controller';
 import { RawPhoto } from './raw-photo';
 import { NO_GAINS, layerDesc } from './photo-layer';
 import { fillTileLayer, openImageTileSource, openRawTileSource, type TileSource } from './tile-source';
 import { AreaSync, EngineRefusals, LegacyStageSync, type RecipeSyncHost } from './recipe-sync';
-import { DETAIL_SOURCE_IDLE_MS, IdleKept, KEPT_RAW_AFTER_OPEN_MS, KeptRaw } from './kept-sources';
+import { KEPT_RAW_AFTER_OPEN_MS, KeptRaw } from './kept-sources';
 import {
-  detailPointOf,
-  geometryKey,
   layerLayout,
   ownAreaFrame,
-  ownDocumentSize,
   ownDocumentSizeOf,
   ownGeometryOf,
   windowSizeOf,
@@ -173,15 +170,14 @@ import { UpgradeSlot } from './upgrade-slot';
 import { GpuWork, workSignalFor } from './gpu-work';
 import { FullSizeLoads, type FullSizeNote } from './full-size';
 import { decodeBitmap, decodeCanvasSettings, decodeColourOf, hdrDecodeNote } from './browser-decode';
-import { planTiles, tileFits, type PixelRect, type TilePlan } from './tile-plan';
+import { planTiles, type PixelRect, type TilePlan } from './tile-plan';
 import { lensKey, lensSettings, type LensCall } from './lens';
 import { layerStep } from './layer-step';
-import { contains, detailTile, magnifiesHeld, ownViewport, visibleRect, type DetailTile, type OwnViewport } from './detail-view';
 import { noteTextureLimit } from './texture-limit';
 import { LOPSY_LAYER_MIME } from './lopsy-layer';
 
 export { LOPSY_LAYER_MIME };
-import { areaMasksReach, type AreaFrame } from './areas';
+import type { AreaFrame } from './areas';
 import { spotFloats, type DocSpot } from './spots';
 import { developMonochromeValues, developPathFor, developStages, type DevelopParams, type DevelopPath } from './develop-stages';
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
@@ -284,8 +280,6 @@ export function pngHeaderSize(data: Uint8Array): Size | null {
   return { width: view.getUint32(16), height: view.getUint32(20) };
 }
 
-
-
 /**
  * A develop engine on `canvas`. Rejects with `RendererChangedError` when
  * WebGPU failed and the page changed to WebGL: the caller starts again on
@@ -318,23 +312,6 @@ export async function createDevelopEngine(canvas: HTMLCanvasElement, options: De
     throw err;
   }
 }
-
-
-/** A detail tile on the screen engine (detail-view.ts), loaded into its layer. */
-interface DetailState {
-  readonly geometry: OwnGeometry;
-  /** `geometryKeyOf` when it was loaded: the tile's pixels hold while it is the same. */
-  readonly geometryKey: string;
-  readonly tile: DetailTile;
-  /** The apron it was rendered with. */
-  readonly apron: number;
-  /** Its layer's place and size in the document's (the whole crop's) pixels. */
-  readonly layerRect: PixelRect;
-}
-
-/** How long the view stays still before a detail loads. */
-const DETAIL_STILL_MS = 200;
-
 
 /** The apron the export's settings need leaves no tile within the limits (tile-plan.ts `planTiles`). */
 class NoWorkableTileError extends Error {
@@ -418,8 +395,8 @@ class PhotoEngine implements DevelopEngine {
   private facts: PhotoFacts | null = null;
   private loadAbort: AbortController | null = null;
   private readonly upgrade = new UpgradeSlot();
-  /** How far the full-size load (`upgrade`) and the detail's load have got, 0 to 1; null when not known (`loadingProgress`). */
-  private readonly loadFractions: { upgrade: number | null; detail: number | null } = { upgrade: null, detail: null };
+  /** How far the full-size load (`upgrade`) has got, 0 to 1; null when not known (`loadingProgress`). */
+  private upgradeFraction: number | null = null;
   /** Full-size loads started and finished over the engine's life, for the e2e suite (`fullSizeLoads`). */
   private readonly upgradeCounts = { started: 0, loaded: 0 };
   /** The GPU's largest texture side (`maxTextureSize`): every texture the photo needs is at most this on a side. */
@@ -436,31 +413,14 @@ class PhotoEngine implements DevelopEngine {
   private readonly tiledExports: boolean;
   /** While a tile run holds the document, no frame of the screen is drawn: it would show a tile. */
   private isTiling = false;
-  /**
-   * The detail at 100 % (detail-view.ts), on the Edit view's engine only:
-   * the tile shown now, and one loaded but not shown (a read of the held
-   * document is out, or the view moved), which comes back while it still
-   * holds what the view shows. Both null for a photo that fits.
-   */
-  private detail: DetailState | null = null;
-  private parkedDetail: DetailState | null = null;
-  /** The layer detail tiles load into, hidden while not shown. */
-  private detailLayer: string | null = null;
-  /** The detail load under way. */
-  private detailLoad: AbortController | null = null;
-  private detailTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The detail at 100 % (detail-controller.ts), on the Edit view's engine only. */
+  private readonly detailView: DetailController;
   /**
    * The RAW file the photo's load prepared, kept for its full size, detail
    * and tiles (`rawFor`, review 6.5), with the timers that end its workers
    * and drop it; dropped with the photo.
    */
   private readonly keptRaw: KeptRaw<PreparedRaw>;
-  /** The tile source kept between detail loads, and its idle timer. */
-  private readonly detailSource = new IdleKept<TileSource>(DETAIL_SOURCE_IDLE_MS);
-  /** The size-scaled settings are the photo's own size's for this geometry (a detail shown, or the apron measured); null: the held image's. */
-  private sizedFor: OwnGeometry | null = null;
-  /** Reads of the held document under way (`withHeldDocument`). */
-  private heldReads = 0;
   /** The leases (`lease`) run one at a time: this settles when the last one queued has. */
   private leaseQueue: Promise<unknown> = Promise.resolve();
   /**
@@ -469,9 +429,6 @@ class PhotoEngine implements DevelopEngine {
    * meanwhile, and a `setRecipe` waits here for the lease's end.
    */
   private lentFrom: Recipe | null = null;
-  /** Whether the screen keeps its frame (`holdScreen`) while they run: a detail was shown when they started. */
-  private isScreenHeld = false;
-  private isViewGesture = false;
 
   /** Whether the engine renders to float targets, which the RAW decode's linear camera RGB needs. */
   private readonly hasFloat: boolean;
@@ -546,6 +503,38 @@ class PhotoEngine implements DevelopEngine {
     });
     this.hasFloat = hasFloat;
     this.isWorkingSpace = isWorkingSpace;
+    this.detailView = new DetailController({
+      engine,
+      mayShow: isScreen && !tiledExports,
+      fullLoads: this.fullLoads,
+      isDisposed: () => this.isDisposed,
+      hasLostGpu: () => this.hasLostGpu,
+      isCropEditing: () => this.isCropEditing,
+      isLayerBehind: () => this.isLayerBehind,
+      hasTileSource: () => this.tileSourceKind() !== null,
+      openTileSource: () => this.openTileSource(undefined),
+      ownGeometry: () => this.ownGeometry(),
+      recipe: () => this.recipe,
+      view: () => this.screen.current(),
+      pixelRatio: () => this.screen.ratio(),
+      pixelScale: () => this.pixelScale,
+      canvasSize: () => ({ width: canvas.width, height: canvas.height }),
+      isInteractive: () => this.isInteractive,
+      heldLayer: () => ({ id: this.layerId, rect: this.layoutLayer }),
+      addHiddenLayer: (width, height) => this.addHiddenLayer(width, height),
+      relayout: () => {
+        this.layoutKey = null;
+        this.layout();
+      },
+      applySettings: () => this.applySettings(),
+      forgetScaledSettings: () => this.areaSync.forget(),
+      areaFrame: () => this.areaFrame(),
+      sendSizedAlone: (frame, pixelScale) => this.sendSizedAlone(frame, pixelScale),
+      pushViewport: () => this.pushViewport(),
+      invalidate: () => this.invalidate(),
+      notifyView: () => this.notifyView(),
+      catchUpLayer: () => this.catchUpLayer(),
+    });
     this.isScreen = isScreen;
     const work = { mark: () => markGpuWork(engine), isDone: (id: number) => isGpuWorkDone(engine, id), release: (id: number) => releaseGpuWork(engine, id) };
     this.gpuWork = new GpuWork(isScreen ? workSignalFor(work, rendererName()) : null);
@@ -560,9 +549,7 @@ class PhotoEngine implements DevelopEngine {
         mayAsk: () => this.isScreen && !this.isDisposed && !this.isTiling && this.lentFrom === null,
         mayDraw: () => !this.isDisposed && this.lentFrom === null,
         // A detail set aside for a read of the held document comes back before the screen is drawn.
-        beforeScreenFrame: () => {
-          if (this.parkedDetail && this.heldReads === 0) this.resumeDetail();
-        },
+        beforeScreenFrame: () => this.detailView.resumeIfParked(),
       },
       this.gpuWork,
     );
@@ -650,8 +637,8 @@ class PhotoEngine implements DevelopEngine {
     this.loadAbort?.abort();
     this.facts = facts;
     // Another photo: no detail of this one, and its source and kept RAW file closed.
-    this.dropDetail();
-    this.detailSource.close();
+    this.detailView.drop();
+    this.detailView.closeSource();
     this.keptRaw.drop();
     // The old photo's full-size load ends here: a full-size request for the new photo starts its own.
     this.upgrade.cancel();
@@ -748,12 +735,12 @@ class PhotoEngine implements DevelopEngine {
     for (const size of attempts) {
       try {
         // How far is not known until the first band (a RAW file the load kept is not prepared again: `rawFor`).
-        this.noteLoadFraction('upgrade', null);
+        this.noteUpgradeFraction(null);
         await this.loadFullAt(source, format, size, signal);
         this.fullLoads.noteLoaded(size);
         this.upgradeCounts.loaded += 1;
         // A photo larger than the GPU, its held image loaded: the view may now show the detail.
-        this.scheduleDetail();
+        this.detailView.schedule();
         return;
       } catch (err) {
         if (err instanceof DecodeAbortedError || signal.aborted || this.isDisposed) throw err;
@@ -771,7 +758,7 @@ class PhotoEngine implements DevelopEngine {
   private async loadFullAt(source: Blob, format: ImageFormat, size: Size, signal: AbortSignal): Promise<void> {
     if (this.rawPhoto.description()) {
       const report = (_: LoadProgress['stage'], fraction: number | null) => {
-        if (!signal.aborted) this.noteLoadFraction('upgrade', fraction);
+        if (!signal.aborted) this.noteUpgradeFraction(fraction);
       };
       await this.decodeRaw(source, signal, report, 'upgrade', size);
       return;
@@ -823,20 +810,19 @@ class PhotoEngine implements DevelopEngine {
   }
 
   isLoadingDetail(): boolean {
-    return this.detailLoad !== null;
+    return this.detailView.isLoading();
   }
 
   loadingProgress(): number | null {
-    if (this.isLoadingFullResolution()) return this.loadFractions.upgrade;
-    if (this.isLoadingDetail()) return this.loadFractions.detail;
+    if (this.isLoadingFullResolution()) return this.upgradeFraction;
+    if (this.isLoadingDetail()) return this.detailView.progress();
     return null;
   }
 
-  /** A full-size or detail load's fraction, told to the view's listeners when its whole percent changes. */
-  private noteLoadFraction(load: 'upgrade' | 'detail', fraction: number | null): void {
-    const percent = (f: number | null) => (f === null ? null : Math.round(f * 100));
-    if (percent(this.loadFractions[load]) === percent(fraction)) return;
-    this.loadFractions[load] = fraction;
+  /** The full-size load's fraction, told to the view's listeners when its whole percent changes. */
+  private noteUpgradeFraction(fraction: number | null): void {
+    if (sameWholePercent(this.upgradeFraction, fraction)) return;
+    this.upgradeFraction = fraction;
     this.notifyView();
   }
 
@@ -1196,7 +1182,7 @@ class PhotoEngine implements DevelopEngine {
    * (and the mask overlay), detail, local contrast and Finish.
    */
   private swapInLayer(layer: string, size: Size, previous: Size): void {
-    this.dropDetail();
+    this.detailView.drop();
     this.unturn();
     // First: a document the GPU cannot make fails here, and the engine keeps the working image and its size.
     setDocumentSize(this.engine, size.width, size.height);
@@ -1233,7 +1219,7 @@ class PhotoEngine implements DevelopEngine {
 
   /** Replaces the document with one visible layer of this size; returns its id. */
   private resetLayer(width: number, height: number): string {
-    this.dropDetail();
+    this.detailView.drop();
     this.unturn();
     if (this.hasLayer) removeLayer(this.engine, this.layerId);
     this.layerId = this.nextLayerId();
@@ -1307,11 +1293,11 @@ class PhotoEngine implements DevelopEngine {
   setCropEditing(isEditing: boolean): void {
     if (this.isCropEditing === isEditing) return;
     // The crop is edited on the held image, framed whole.
-    if (isEditing) this.dropDetail();
+    if (isEditing) this.detailView.drop();
     this.isCropEditing = isEditing;
     this.layout();
     this.fit();
-    if (!isEditing) this.scheduleDetail();
+    if (!isEditing) this.detailView.schedule();
   }
 
   // ---- the recipe ----------------------------------------------------
@@ -1335,10 +1321,7 @@ class PhotoEngine implements DevelopEngine {
   private applyRecipe(): void {
     // A new framing, straighten or crop moves every pixel of a detail tile: the held image, at once.
     // Not for a recipe lent to a read: the detail is set aside meanwhile, and the screen's geometry comes back.
-    if (this.lentFrom === null && (this.detail || this.parkedDetail) &&this.geometryKeyOf() !== (this.detail ?? this.parkedDetail)?.geometryKey) {
-      this.dropDetail();
-      this.scheduleDetail();
-    }
+    this.detailView.followGeometry(this.lentFrom !== null);
     if (this.path === 'legacy') {
       const stages = developStages(this.recipe, { isRaw: this.rawPhoto.isRaw(), path: 'legacy' });
       if (stages.path === 'legacy') this.legacySync.apply(stages);
@@ -1355,10 +1338,7 @@ class PhotoEngine implements DevelopEngine {
       this.applyAreas();
     }
     // Settings that reach further than the tile's apron: the held image until a wider tile loads.
-    if (this.detail && !this.isInteractive && developApron(this.engine) > this.detail.apron) {
-      this.hideDetail(false);
-      this.scheduleDetail();
-    }
+    this.detailView.followApron();
   }
 
   isLayerCurrent(): boolean {
@@ -1385,7 +1365,8 @@ class PhotoEngine implements DevelopEngine {
 
   /** The recipe's areas in document pixels: re-sent whenever they, the framing or the overlay shown change. */
   private applyAreas(): void {
-    const frame = this.sizedFor ? ownAreaFrame(this.sizedFor) : this.areaFrame();
+    const sized = this.detailView.sizedFor();
+    const frame = sized ? ownAreaFrame(sized) : this.areaFrame();
     if (!frame) return;
     this.areaSync.sendAreas(frame, this.sizedScale());
     this.areaSync.sendSpots(frame);
@@ -1393,7 +1374,7 @@ class PhotoEngine implements DevelopEngine {
 
   /** The pixel scale the size-scaled settings are sent at: the held image's, or 1 for the photo's own size. */
   private sizedScale(): number {
-    return this.sizedFor ? 1 : this.pixelScale;
+    return this.detailView.sizedFor() ? 1 : this.pixelScale;
   }
 
   /** The scale grain is drawn at in a document at `pixelScale` of the photo: its size is measured on a reference frame. */
@@ -1557,7 +1538,7 @@ class PhotoEngine implements DevelopEngine {
     this.applyAngle(framingAngle(this.recipe.framing));
     this.layout();
     this.applyAreas();
-    this.scheduleDetail();
+    this.detailView.schedule();
     // A layout that kept the view (no fit: the size is the same and the view is zoomed) still moved the frame.
     if (this.screen.current() === view && this.frameKey() !== frame) this.notifyView();
   }
@@ -1637,13 +1618,11 @@ class PhotoEngine implements DevelopEngine {
     // An area's sharpening, noise reduction and local contrast wait out a drag too.
     this.applySettings();
     // A drag's end: a detail its stages now reach past is reloaded, and one waiting for it loads.
-    if (!isInteractive) this.followDetail();
+    if (!isInteractive) this.detailView.follow();
   }
 
   setViewGesture(isActive: boolean): void {
-    if (this.isViewGesture === isActive) return;
-    this.isViewGesture = isActive;
-    if (!isActive) this.scheduleDetail();
+    this.detailView.setViewGesture(isActive);
   }
 
   /**
@@ -1754,10 +1733,11 @@ class PhotoEngine implements DevelopEngine {
     // In detail, the pixel of the photo at its own size under the same point, read from the tile.
     // Not on the held document: what the screen shows is read, the detail tile included.
     return this.lease({ held: false }, async () => {
-      const inTile = this.detail ? this.detailPoint(x, y, size) : null;
+      const isDetail = this.detailView.shown() !== null;
+      const inTile = isDetail ? this.detailView.pointAt(x, y, size) : null;
       // In detail, the pixel of the tile; else one of the developed, adjusted
       // image: the photo, not the clipping colours, the sharpening mask or a mask's red.
-      const at = this.detail ? inTile : { x: Math.floor(x), y: Math.floor(y) };
+      const at = isDetail ? inTile : { x: Math.floor(x), y: Math.floor(y) };
       if (!at) return null;
       return this.withStatisticsViewsOff(async () => {
         this.frames.renderFrameNow();
@@ -2001,7 +1981,7 @@ class PhotoEngine implements DevelopEngine {
         if (!(err instanceof DecodeAbortedError)) console.warn('Photonamous: the full-size image could not be loaded', err);
       });
     }
-    this.followDetail();
+    this.detailView.follow();
     this.pushViewport();
   }
 
@@ -2009,9 +1989,9 @@ class PhotoEngine implements DevelopEngine {
     if (this.isDisposed) return;
     const r = this.screen.ratio();
     const view = this.screen.current();
-    if (this.detail) {
+    if (this.detailView.shown()) {
       // The whole crop's viewport at the photo's own size: the engine shows the tile where it falls (setScreenRegion).
-      const own = this.ownView();
+      const own = this.detailView.ownView();
       setViewport(this.engine, own.zoom, own.panX, own.panY, this.canvas.width, this.canvas.height);
       this.invalidate();
       return;
@@ -2092,292 +2072,11 @@ class PhotoEngine implements DevelopEngine {
 
   // ---- the detail at 100 % ------------------------------------------------
 
-  /**
-   * Whether this engine may show a detail tile of its photo (detail-view.ts):
-   * the Edit view's engine, a photo larger than the GPU can edit with a full
-   * size loaded, a source tiles can read, the crop not being edited. False
-   * at once for a photo that fits: nothing of the detail runs for it.
-   */
-  private canShowDetail(): boolean {
-    return (
-      this.isScreen &&
-      !this.tiledExports &&
-      !this.isDisposed &&
-      this.fullLoads.isTooLarge() &&
-      this.fullLoads.tileBudget() !== null &&
-      !this.isCropEditing &&
-      !this.isLayerBehind &&
-      this.tileSourceKind() !== null
-    );
-  }
-
-  /**
-   * The framing, straighten, perspective, crop and lens settings as one key:
-   * a detail tile's pixels hold while it is the same. (The lens settings'
-   * `toSource` carries the perspective too.)
-   */
-  private geometryKeyOf(): string {
-    return geometryKey(this.ownGeometry());
-  }
-
-  /** The view at the photo's own size (detail-view.ts `ownViewport`). */
-  private ownView(): OwnViewport {
-    return ownViewport(this.screen.current(), this.screen.ratio(), this.pixelScale);
-  }
-
-  /** What the view shows of the photo at its own size; null when it does not magnify the held image or shows nothing. */
-  private visibleOwn(geometry: OwnGeometry): PixelRect | null {
-    if (!magnifiesHeld(this.screen.current(), this.screen.ratio())) return null;
-    return visibleRect(this.ownView(), { width: this.canvas.width, height: this.canvas.height }, { width: geometry.crop.width, height: geometry.crop.height });
-  }
-
-  /**
-   * The apron the edit needs at the photo's own size: the size-scaled
-   * settings sent for it for a moment, the apron read, the held image's put
-   * back, in one task (no frame in between). In detail, the one sent. Only
-   * what scales and is cheap to send goes (review 4.6): the photo's detail
-   * and finish, the spot fixes, and each area's own layer. The areas'
-   * places and composed masks stay as sent (sending them would build every
-   * mask twice): the masks' reach at the held size is taken out and theirs
-   * at the photo's own put in (`areaMasksReach`).
-   */
-  private ownApron(geometry: OwnGeometry): number {
-    if (this.detail) return developApron(this.engine);
-    const held = this.areaFrame();
-    this.sizedFor = geometry;
-    this.sendSizedAlone(ownAreaFrame(geometry), 1);
-    const apron = developApron(this.engine);
-    this.sizedFor = null;
-    if (held) this.sendSizedAlone(held, this.pixelScale);
-    const masks = areaMasksReach(this.recipe, ownAreaFrame(geometry)) - (held ? areaMasksReach(this.recipe, held) : 0);
-    return apron + Math.max(0, masks);
-  }
-
   /** `ownApron`'s sends: the photo's detail and finish, the spot fixes in `frame`, and the areas' layers at `pixelScale`. */
   private sendSizedAlone(frame: AreaFrame, pixelScale: number): void {
     this.sendDevelopParams();
     this.areaSync.sendSpots(frame);
     this.areaSync.sendLayersAlone(this.areaFrame(), pixelScale);
-  }
-
-  /** Forgets what was sent of the settings that scale with the size, so they are sent again. */
-  private forgetScaledSettings(): void {
-    this.areaSync.forget();
-  }
-
-  /** Whether `state` still holds what the view shows, at the edit's apron. */
-  private isDetailValid(state: DetailState): boolean {
-    if (!this.canShowDetail() || state.geometryKey !== this.geometryKeyOf()) return false;
-    const visible = this.visibleOwn(state.geometry);
-    if (!visible || !contains(state.tile.kept, visible)) return false;
-    return this.ownApron(state.geometry) <= state.apron;
-  }
-
-  /** Follows a change of the view or of the edit: the tile shown when it still holds the view, else the held image and a load when still. */
-  private followDetail(): void {
-    if (!this.detail && !this.parkedDetail && !this.canShowDetail()) return;
-    if (this.detail && !this.isDetailValid(this.detail)) this.hideDetail(false);
-    if (!this.detail) this.scheduleDetail();
-  }
-
-  /** A detail load once the view has been still for `DETAIL_STILL_MS`, and no drag or pointer is under way. */
-  private scheduleDetail(): void {
-    if (this.detailTimer !== null) clearTimeout(this.detailTimer);
-    this.detailTimer = null;
-    if (!this.canShowDetail()) return;
-    this.detailTimer = setTimeout(() => {
-      this.detailTimer = null;
-      if (this.isInteractive || this.isViewGesture) return;
-      this.whenStill();
-    }, DETAIL_STILL_MS);
-  }
-
-  private whenStill(): void {
-    if (this.isDisposed || this.detail || this.heldReads > 0 || !this.canShowDetail()) return;
-    const geometry = this.ownGeometry();
-    const visible = geometry ? this.visibleOwn(geometry) : null;
-    if (!geometry || !visible) return;
-    if (this.parkedDetail && this.isDetailValid(this.parkedDetail)) {
-      this.resumeDetail();
-      return;
-    }
-    const record = this.detailRecord();
-    if (record) record.requests += 1;
-    const budget = this.fullLoads.tileBudget() ?? 0;
-    const apron = Math.ceil(this.ownApron(geometry) / 2) * 2;
-    const tile = detailTile(visible, { width: geometry.crop.width, height: geometry.crop.height }, apron, (w, h) =>
-      tileFits(w, h, this.fullLoads.limit, budget, geometry.angle, windowSizeOf(geometry)),
-    );
-    // No workable tile: the held image stays.
-    if (!tile) return;
-    void this.loadDetail({ geometry, geometryKey: this.geometryKeyOf(), tile, apron });
-  }
-
-  /** Loads `plan`'s tile into the detail layer, hidden, and shows it if the view still wants it. */
-  private async loadDetail(plan: Omit<DetailState, 'layerRect'>): Promise<void> {
-    if (this.hasLostGpu) return;
-    this.detailLoad?.abort();
-    const abort = new AbortController();
-    this.detailLoad = abort;
-    this.loadFractions.detail = null;
-    this.notifyView();
-    const started = performance.now();
-    try {
-      // Opened once and kept while used, not tied to this load's abort: a RAW file's prepare takes seconds, and a pan during it keeps it for the next tile.
-      const source = await this.detailSource.get(() => this.openTileSource(undefined));
-      if (abort.signal.aborted || this.isDisposed) return;
-      // The layer is filled anew: what was set aside in it is gone.
-      this.parkedDetail = null;
-      const layer = (this.detailLayer ??= this.addHiddenLayer(1, 1));
-      const layerRect = await fillTileLayer(this.engine, 
-        layer,
-        plan.tile,
-        plan.geometry,
-        source,
-        false,
-        (fraction) => {
-          if (this.detailLoad === abort) this.noteLoadFraction('detail', fraction);
-        },
-        abort.signal,
-      );
-      this.detailSource.touch();
-      if (abort.signal.aborted || this.isDisposed || this.hasLostGpu) return;
-      const state: DetailState = { ...plan, layerRect };
-      const record = this.detailRecord();
-      if (record) {
-        record.loads += 1;
-        record.loadMs = performance.now() - started;
-      }
-      this.parkedDetail = state;
-      if (this.heldReads === 0 && this.isDetailValid(state)) this.resumeDetail();
-    } catch (err) {
-      if (!(err instanceof DecodeAbortedError) && !abort.signal.aborted) console.warn('Photonamous: the detail could not be loaded', err);
-    } finally {
-      if (this.detailLoad === abort) {
-        this.detailLoad = null;
-        this.loadFractions.detail = null;
-        this.notifyView();
-      }
-    }
-  }
-
-  /** Shows the detail set aside, when it still holds the view; else drops it and loads when still. */
-  private resumeDetail(): void {
-    const parked = this.parkedDetail;
-    if (!parked) return;
-    if (this.isDetailValid(parked)) {
-      this.showDetail(parked);
-      return;
-    }
-    // Once: a tile that no longer holds the view is not tried on every frame.
-    this.parkedDetail = null;
-    this.scheduleDetail();
-  }
-
-  /**
-   * The detail document on screen, in one task: the held layer hidden, the
-   * document the tile's rectangle as a region of the whole crop
-   * (setDocumentRegion) shown within it (setScreenRegion), the tile's layer
-   * shown, the size-scaled settings for the photo's own size, and the
-   * whole crop's viewport.
-   */
-  private showDetail(state: DetailState): void {
-    const layer = this.detailLayer;
-    if (!layer || this.isDisposed) return;
-    const started = performance.now();
-    const held = this.layoutLayer;
-    if (held) updateLayer(this.engine, layerDesc(this.layerId, held.width, held.height, false, held.x, held.y));
-    const { rect } = state.tile;
-    setDocumentSize(this.engine, rect.width, rect.height);
-    setDocumentRegion(this.engine, rect.x, rect.y, state.geometry.crop.width, state.geometry.crop.height);
-    setScreenRegion(this.engine, true);
-    const r = state.layerRect;
-    updateLayer(this.engine, layerDesc(layer, r.width, r.height, true, r.x, r.y));
-    this.sizedFor = state.geometry;
-    this.forgetScaledSettings();
-    this.applySettings();
-    this.detail = state;
-    this.parkedDetail = null;
-    this.pushViewport();
-    const record = this.detailRecord();
-    if (record) {
-      record.shown = { kept: state.tile.kept, rect: state.tile.rect };
-      record.switchInMs = performance.now() - started;
-    }
-  }
-
-  /**
-   * The held document on screen again, in one task: the region gone, the
-   * layout and the size-scaled settings for the held image sent again. With
-   * `park`, the tile stays in its layer to come back (`resumeDetail`).
-   */
-  private hideDetail(park: boolean): void {
-    const state = this.detail;
-    if (!state || this.isDisposed) return;
-    const started = performance.now();
-    this.detail = null;
-    setScreenRegion(this.engine, false);
-    clearDocumentRegion(this.engine);
-    const r = state.layerRect;
-    if (this.detailLayer) updateLayer(this.engine, layerDesc(this.detailLayer, r.width, r.height, false, r.x, r.y));
-    this.sizedFor = null;
-    this.forgetScaledSettings();
-    this.layoutKey = null;
-    this.layout();
-    this.applySettings();
-    this.parkedDetail = park ? state : null;
-    this.pushViewport();
-    const record = this.detailRecord();
-    if (record) {
-      record.shown = null;
-      record.switchOutMs = performance.now() - started;
-    }
-  }
-
-  /** No detail: the held image shown, the tile's layer freed, any load stopped. */
-  private dropDetail(): void {
-    if (this.detailTimer !== null) clearTimeout(this.detailTimer);
-    this.detailTimer = null;
-    this.detailLoad?.abort();
-    if (!this.detail && !this.parkedDetail && !this.detailLayer) return;
-    this.hideDetail(false);
-    this.parkedDetail = null;
-    if (this.detailLayer && !this.isDisposed) removeLayer(this.engine, this.detailLayer);
-    this.detailLayer = null;
-  }
-
-  /**
-   * Runs `work` on the held document: the detail set aside first, the
-   * screen held meanwhile so no frame of the held image shows
-   * (`holdScreen`), and the detail back on the next frame after the last
-   * such read, unless another starts first. For a photo that fits, `work`
-   * alone.
-   */
-  private async withHeldDocument<T>(work: () => Promise<T>): Promise<T> {
-    // A layer a screen change left behind is brought up to date first: some reads composite in the engine without a render here.
-    this.catchUpLayer();
-    // Counted for a photo that fits too: a detail load that ends meanwhile waits for the read (`loadDetail`).
-    this.heldReads += 1;
-    if (this.detail) {
-      if (!this.isScreenHeld) {
-        holdScreen(this.engine, true);
-        this.isScreenHeld = true;
-      }
-      this.hideDetail(true);
-    }
-    try {
-      return await work();
-    } finally {
-      this.heldReads -= 1;
-      if (this.heldReads === 0 && !this.isDisposed) {
-        const wasHeld = this.isScreenHeld;
-        if (wasHeld) holdScreen(this.engine, false);
-        this.isScreenHeld = false;
-        // The detail set aside comes back on the next frame; one that was waiting for the reads is asked for again.
-        if (wasHeld || this.parkedDetail) this.invalidate();
-        else if (!this.detail && !this.detailLoad && this.canShowDetail()) this.scheduleDetail();
-      }
-    }
   }
 
   /**
@@ -2412,7 +2111,7 @@ class PhotoEngine implements DevelopEngine {
           if (lends) this.unlend();
         }
       };
-      return options.held === false ? lent() : this.withHeldDocument(lent);
+      return options.held === false ? lent() : this.detailView.withHeldDocument(lent);
     };
     const out = this.leaseQueue.then(run, run);
     this.leaseQueue = out.catch(() => undefined);
@@ -2452,18 +2151,10 @@ class PhotoEngine implements DevelopEngine {
       this.lentFrom = null;
     }
     if (this.isDisposed || this.hasLostGpu) return;
-    if (!this.isScreenHeld) holdScreen(this.engine, false);
+    if (!this.detailView.holdsScreen()) holdScreen(this.engine, false);
     // A fit view is the screen's document's again.
     if (this.screen.current().isFit) this.fit();
     this.invalidate();
-  }
-
-  /** The point of the detail tile under the held document's point (x, y); null outside it. */
-  private detailPoint(x: number, y: number, held: Size): { x: number; y: number } | null {
-    const state = this.detail;
-    if (!state) return null;
-    // As the view maps the two: the same centre, own pixels a pixelScale apart.
-    return detailPointOf(x, y, held, ownDocumentSize(state.geometry), state.tile.rect, this.pixelScale);
   }
 
   /**
@@ -2483,11 +2174,6 @@ class PhotoEngine implements DevelopEngine {
   /** Tells the view's listeners (the Edit view's loading badge, the area handles after `catchUpLayer`) with a new view object. */
   private notifyView(): void {
     this.screen.notify();
-  }
-
-  private detailRecord(): Window['__photonamousDetail'] | null {
-    if (!import.meta.env.DEV || !this.isScreen) return null;
-    return (window.__photonamousDetail ??= { requests: 0, loads: 0, shown: null, loadMs: null, switchInMs: null, switchOutMs: null });
   }
 
   // ---- tiles -------------------------------------------------------------
@@ -2798,18 +2484,18 @@ class PhotoEngine implements DevelopEngine {
   private restoreScreen(): void {
     // A hidden engine's canvas is never seen: nothing to draw again.
     if (!this.isScreen) return;
-    if (!this.isScreenHeld) {
+    if (!this.detailView.holdsScreen()) {
       this.pushViewport();
       this.frames.renderFor('restore');
       return;
     }
-    const parked = this.parkedDetail && this.isDetailValid(this.parkedDetail) ? this.parkedDetail : null;
-    if (parked) this.showDetail(parked);
-    holdScreen(this.engine, false);
-    this.pushViewport();
-    this.frames.renderFor('restore');
-    holdScreen(this.engine, true);
-    if (parked) this.hideDetail(true);
+    // A read of the held document holds the screen: what it showed is drawn, the hold let go for this frame only.
+    this.detailView.drawAsShown(() => {
+      holdScreen(this.engine, false);
+      this.pushViewport();
+      this.frames.renderFor('restore');
+      holdScreen(this.engine, true);
+    });
   }
 
   /**
@@ -2826,11 +2512,11 @@ class PhotoEngine implements DevelopEngine {
     const pan = view?.crop ? cropPan(size, view.crop) : { x: 0, y: 0 };
     setViewport(this.engine, size.width / image.width, pan.x, pan.y, canvas.width, canvas.height);
     // A draw that is copied out of the canvas draws through a held screen, which is held again whatever the render does.
-    if (this.isScreenHeld) holdScreen(this.engine, false);
+    if (this.detailView.holdsScreen()) holdScreen(this.engine, false);
     try {
       this.renderWithGamutWarning(view?.gamutWarning ?? null);
     } finally {
-      if (this.isScreenHeld) holdScreen(this.engine, true);
+      if (this.detailView.holdsScreen()) holdScreen(this.engine, true);
     }
     const out = new OffscreenCanvas(canvas.width, canvas.height);
     // The same space as the canvas, so drawImage copies the numbers and converts nothing.
@@ -2906,9 +2592,7 @@ class PhotoEngine implements DevelopEngine {
     this.refusals.dispose();
     this.loadAbort?.abort();
     this.upgrade.cancel();
-    this.detailLoad?.abort();
-    if (this.detailTimer !== null) clearTimeout(this.detailTimer);
-    this.detailSource.close();
+    this.detailView.dispose();
     this.keptRaw.drop();
     this.stopObserving();
     this.frames.cancel();
