@@ -1444,3 +1444,23 @@ defines its own visually-hidden rule.
   it holds, so the app keeps no "applied" key for them. A stage only the
   working space runs is refused without it, and lives in `WorkingSpace`
   (`engine.develop`, `develop::state`).
+
+## A pure-power curve shows half-float rounding near black
+
+Adobe RGB (1998)'s transfer is a pure 563/256 power with no linear toe, so
+light the working space's half floats leave just above 0 (about 5e-5,
+within one half-float step of 1.0, 2^-11) encodes to 0.011, about three
+8-bit levels, where sRGB's toe keeps it under one. A channel that is 0 in
+exact arithmetic (sRGB's red is Adobe RGB's red, so its green and blue
+there) lands at or below 0 on SwiftShader, which clips, and just above on
+a real GPU: compare such channels in linear light
+(`e2e/export-print-spaces.spec.ts`, `HALF_STEP`), not encoded.
+
+## Photonamous' 16-bit and HDR exports are read in strips
+
+The engine renders an export's pictures once and holds them on the GPU
+(`holdExport`; a gain-map JPEG's HDR and 8-bit pictures from one render),
+the page reads them about 32 MB at a time (`readHeldExport…`) and the
+encode worker assembles and encodes the file (`ExportPicture`): the
+page's WASM memory, which never shrinks, holds one strip, never the
+picture. A tiled export reads each tile's kept part the same way.
