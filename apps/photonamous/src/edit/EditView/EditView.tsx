@@ -1007,7 +1007,7 @@ export function EditView(viewProps: EditViewProps) {
     crop: { rect: cropDraft, start: startCrop, finish: finishCrop, change: changeCrop, setRoom: setCropRoom },
     setGuidesRoom,
     isSplit,
-    panel: { open: openPanel, select: selectTool },
+    panel: { open: openPanel },
     masks: {
       isOpen: isAreasOpen,
       selectedId: selectedAreaId,
@@ -1051,7 +1051,7 @@ export function EditView(viewProps: EditViewProps) {
     done: handleDone,
     left: { sections: leftSections, label: sectionsLabel, isOpen: isLeftOpen, setIsOpen: setIsLeftOpen },
     mobile: { drawer: mobileDrawer, close: closeMobileDrawer, select: selectMobileItem, items: mobileItems },
-    load: { isLoadingFull, isLoadingDetail, progress: snap.loadingProgress, sizeNote: sizeNoteText, photoLabel },
+    load: { isLoadingFull, isLoadingDetail, progress: snap.loadingProgress, photoLabel },
   };
 
   return (

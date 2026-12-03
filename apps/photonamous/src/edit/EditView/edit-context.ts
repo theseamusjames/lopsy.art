@@ -151,7 +151,6 @@ export interface EditSession {
 
   readonly panel: {
     readonly open: EditPanelId | null;
-    readonly select: (id: string) => void;
   };
   readonly masks: {
     readonly isOpen: boolean;
@@ -217,7 +216,6 @@ export interface EditSession {
     readonly isLoadingFull: boolean;
     readonly isLoadingDetail: boolean;
     readonly progress: number | null;
-    readonly sizeNote: string | null;
     /** The canvas's accessible name: the photo, and how it is shown. */
     readonly photoLabel: string;
   };
