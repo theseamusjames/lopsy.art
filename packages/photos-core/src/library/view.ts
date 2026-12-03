@@ -102,9 +102,11 @@ function rating(value: Json | undefined): Rating {
 
 /**
  * The asset, or null when it is not one this build can honestly show: no
- * file, no primary version, or a kind or format it does not know (written
- * by a newer app; guessing would decode a newer format as a JPEG). Such a
- * record stays in the store, untouched, and shows once the app is updated.
+ * file, no checksum (the originals cache and repair key on it), no primary
+ * version, or a kind or format it does not know (written by a newer app;
+ * guessing would decode a newer format as a JPEG). Such a record stays in
+ * the store, untouched, and shows once the app is updated or the rest of
+ * it arrives. Only a document has a source and a render.
  */
 export function assetFromRecord(id: string, record: EntityRecord): Asset | null {
   const fileId = field(record, 'fileId');
@@ -115,13 +117,14 @@ export function assetFromRecord(id: string, record: EntityRecord): Asset | null 
   if (!isImageFormat(format)) return null;
   const primaryVersionId = field(record, 'primaryVersionId');
   if (typeof primaryVersionId !== 'string' || primaryVersionId === '') return null;
+  const sha256 = field(record, 'sha256');
+  if (typeof sha256 !== 'string' || sha256 === '') return null;
   const label = field(record, 'label');
   const orientation = field(record, 'orientation');
-  return {
+  const rest = {
     id,
-    kind,
     fileId,
-    sha256: str(field(record, 'sha256'), ''),
+    sha256,
     fileName: str(field(record, 'fileName'), ''),
     byteSize: numOrNull(field(record, 'byteSize')) ?? 0,
     format,
@@ -140,8 +143,6 @@ export function assetFromRecord(id: string, record: EntityRecord): Asset | null 
     exposure: exposure(field(record, 'exposure')),
     gps: gps(field(record, 'gps')),
     pairedWith: strOrNull(field(record, 'pairedWith')),
-    source: source(field(record, 'source')),
-    renderFileId: strOrNull(field(record, 'renderFileId')),
     rating: rating(field(record, 'rating')),
     label: typeof label === 'string' && LABELS.has(label) ? (label as ColorLabel) : null,
     setAside: field(record, 'setAside') === true,
@@ -152,6 +153,9 @@ export function assetFromRecord(id: string, record: EntityRecord): Asset | null 
     deleted: field(record, 'deleted') === true,
     originalStatus: originalStatus(field(record, 'originalStatus')),
   };
+  return kind === 'original'
+    ? { ...rest, kind, source: null, renderFileId: null }
+    : { ...rest, kind, source: source(field(record, 'source')), renderFileId: strOrNull(field(record, 'renderFileId')) };
 }
 
 function originalStatus(value: Json | undefined): OriginalStatus {

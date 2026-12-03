@@ -33,7 +33,7 @@ export function testAsset(overrides: Partial<Asset> = {}): Asset {
     primaryVersionId: 'v1',
     deleted: false,
     ...overrides,
-  };
+  } as Asset;
 }
 
 export function testVersion(overrides: Partial<Version> = {}): Version {

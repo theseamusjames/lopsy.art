@@ -6,8 +6,8 @@ import { pickOne, seededRandom, shuffled } from './test-support/random';
 import type { Json, Op, OpEnvelope } from './types';
 import { ViewCache } from './view';
 
-/** The fields that make an asset record one the view shows, besides its file. */
-const CREATING = { kind: 'original', format: 'jpeg', primaryVersionId: 'v' } as const;
+/** The fields that make an asset record one the view shows, besides its file (its checksum too). */
+const CREATING = { kind: 'original', format: 'jpeg', primaryVersionId: 'v', sha256: 'h' } as const;
 
 class Device {
   readonly store = new MergeStore();
@@ -334,6 +334,30 @@ describe('ViewCache', () => {
     d.make({ t: 'set', kind: 'asset', id: 'x', fields: { ...CREATING, fileId: 'f', format: 'jpeg-2030' } });
     d.make({ t: 'set', kind: 'asset', id: 'y', fields: { ...CREATING, fileId: 'g', kind: 'hologram' } });
     expect(d.cache.view.assets.size).toBe(0);
+  });
+
+  it('leaves out an asset with no checksum, and gives only a document a source and a render', () => {
+    const d = new Device('dev', () => 10);
+    const { sha256: _none, ...noChecksum } = CREATING;
+    d.make({ t: 'set', kind: 'asset', id: 'x', fields: { ...noChecksum, fileId: 'f' } });
+    d.make({ t: 'set', kind: 'asset', id: 'y', fields: { ...CREATING, fileId: 'g', sha256: '' } });
+    expect(d.cache.view.assets.size).toBe(0);
+    const source = { assetId: 'x', versionId: 'v', recipeHash: 'r' };
+    d.make({ t: 'set', kind: 'asset', id: 'o', fields: { ...CREATING, fileId: 'h', source, renderFileId: 'render' } });
+    d.make({ t: 'set', kind: 'asset', id: 'd', fields: { ...CREATING, kind: 'document', fileId: 'i', source, renderFileId: 'render' } });
+    expect(d.cache.view.assets.get('o')).toMatchObject({ kind: 'original', source: null, renderFileId: null });
+    expect(d.cache.view.assets.get('d')).toMatchObject({ kind: 'document', source, renderFileId: 'render' });
+  });
+
+  it('shares one recipe among versions with the same few leaves', () => {
+    const d = new Device('dev', () => 10);
+    d.make({ t: 'set', kind: 'version', id: 'v1', fields: { assetId: 'x', 'recipe.pipeline': 1 } });
+    d.make({ t: 'set', kind: 'version', id: 'v2', fields: { assetId: 'y', 'recipe.pipeline': 1 } });
+    d.make({ t: 'set', kind: 'version', id: 'v3', fields: { assetId: 'z', 'recipe.pipeline': 1, 'recipe.tone.exposure': 1 } });
+    const { versions } = d.cache.view;
+    expect(versions.get('v1')!.recipe).toBe(versions.get('v2')!.recipe);
+    expect(versions.get('v3')!.recipe).not.toBe(versions.get('v1')!.recipe);
+    expect(versions.get('v3')!.recipe.tone.exposure).toBe(1);
   });
 
   it('builds the recipe from recipe fields with clamping', () => {

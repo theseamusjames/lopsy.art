@@ -85,7 +85,7 @@ function assetOp(assetId: string, versionId: string): Op {
     t: 'set',
     kind: 'asset',
     id: assetId,
-    fields: { kind: 'original', fileId: 'file-old', fileName: 'OLD.RAF', format: 'raf', primaryVersionId: versionId, deleted: false },
+    fields: { kind: 'original', fileId: 'file-old', sha256: 'old', fileName: 'OLD.RAF', format: 'raf', primaryVersionId: versionId, deleted: false },
   };
 }
 

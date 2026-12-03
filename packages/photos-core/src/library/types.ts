@@ -136,9 +136,8 @@ export interface PreviewRef {
 /** A version's two preview sizes, as `setPreviews` takes them: either or both. */
 export type PreviewRefs = Partial<Readonly<Record<'thumb' | 'screen', PreviewRef>>>;
 
-/** Facts about the file, fixed at import. */
-export interface AssetFacts {
-  readonly kind: 'original' | 'document';
+/** Facts about the file, fixed at import, that every kind of asset has. */
+interface FileFacts {
   /** The original's file in storage. */
   readonly fileId: FileId;
   readonly sha256: string;
@@ -162,11 +161,26 @@ export interface AssetFacts {
   readonly gps: GpsInfo | null;
   /** The other half of a RAW+JPEG pair. */
   readonly pairedWith: AssetId | null;
-  /** Documents only: the photo and edit it was made from. */
+}
+
+/** A photo as imported: it has no source and no render. */
+export interface OriginalFacts extends FileFacts {
+  readonly kind: 'original';
+  readonly source: null;
+  readonly renderFileId: null;
+}
+
+/** A Lopsy document saved into the library. */
+export interface DocumentAssetFacts extends FileFacts {
+  readonly kind: 'document';
+  /** The photo and edit it was made from; null for a save that came with none. */
   readonly source: { readonly assetId: AssetId; readonly versionId: VersionId; readonly recipeHash: string } | null;
-  /** Documents only: the flattened render of the `.lopsy`. */
+  /** The flattened render of the `.lopsy`, once there is one. */
   readonly renderFileId: FileId | null;
 }
+
+/** Facts about the file, fixed at import; what an asset can hold depends on its kind. */
+export type AssetFacts = OriginalFacts | DocumentAssetFacts;
 
 /** What the user sets on a photo. */
 export interface AssetMarks {
@@ -177,7 +191,10 @@ export interface AssetMarks {
   readonly caption: string;
 }
 
-export interface Asset extends AssetFacts, AssetMarks {
+export type Asset = AssetFacts & AssetMarks & AssetState;
+
+/** What the library keeps about an asset besides its facts and marks. */
+export interface AssetState {
   readonly id: AssetId;
   readonly keywords: readonly string[];
   /** The version the grid shows. Created with the asset. */
@@ -320,7 +337,9 @@ export interface HistoryStep {
 }
 
 /** A new asset: its facts plus optional starting marks. */
-export interface NewAsset extends AssetFacts {
+export type NewAsset = AssetFacts & NewAssetExtras;
+
+export interface NewAssetExtras {
   readonly id?: AssetId;
   readonly marks?: Partial<AssetMarks>;
   readonly keywords?: readonly string[];
@@ -339,7 +358,7 @@ export interface BatchOptions {
 }
 
 /** The file facts a re-saved document can change. */
-export type DocumentFacts = Partial<Pick<AssetFacts, 'sha256' | 'byteSize' | 'width' | 'height' | 'renderFileId'>>;
+export type DocumentFacts = Partial<Pick<DocumentAssetFacts, 'sha256' | 'byteSize' | 'width' | 'height' | 'renderFileId'>>;
 
 export interface LibrarySession {
   readonly libraryId: string;
