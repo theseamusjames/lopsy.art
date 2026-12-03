@@ -58,7 +58,6 @@ import {
   removeLayer,
   resamplePhoto,
   restorePhoto,
-  turnPhotoWindow,
   render,
   rotateLayer90,
   setBackgroundColor,
@@ -146,6 +145,8 @@ import { finishValues, grainScale } from './finish-controls';
 import { renderCounts } from './render-counts';
 import { FrameScheduler } from './frame-scheduler';
 import { ScreenView, observeCanvasSize } from './screen-view';
+import { NO_GAINS, layerDesc } from './photo-layer';
+import { fillTileLayer, openImageTileSource, openRawTileSource, type TileSource } from './tile-source';
 import { AreaSync, EngineRefusals, LegacyStageSync, quietly, type RecipeSyncHost } from './recipe-sync';
 import { DETAIL_SOURCE_IDLE_MS, IdleKept, KEPT_RAW_AFTER_OPEN_MS, KeptRaw } from './kept-sources';
 import {
@@ -156,7 +157,6 @@ import {
   ownDocumentSize,
   ownDocumentSizeOf,
   ownGeometryOf,
-  tileWindows,
   windowSizeOf,
   type OwnGeometry,
 } from './own-geometry';
@@ -183,7 +183,7 @@ import { UpgradeSlot } from './upgrade-slot';
 import { GpuWork, workSignalFor } from './gpu-work';
 import { FullSizeLoads, type FullSizeNote } from './full-size';
 import { decodeBitmap, decodeCanvasSettings, decodeColourOf, hdrDecodeNote } from './browser-decode';
-import { planTiles, tileFits, type PixelRect, type Tile, type TilePlan } from './tile-plan';
+import { planTiles, tileFits, type PixelRect, type TilePlan } from './tile-plan';
 import { lensKey, lensSettings, type LensCall } from './lens';
 import { layerStep } from './layer-step';
 import { contains, detailTile, magnifiesHeld, ownViewport, visibleRect, type DetailTile, type OwnViewport } from './detail-view';
@@ -241,25 +241,6 @@ export { HDR_PEAK };
  * `./offline-engine`, which does not load the engine's code.
  */
 export { prepareEngineForOffline } from './offline-engine';
-
-function layerDesc(id: string, width: number, height: number, isVisible: boolean, x = 0, y = 0): string {
-  return JSON.stringify({
-    id,
-    name: 'Photo',
-    layer_type: 'Raster',
-    visible: isVisible,
-    locked: false,
-    opacity: 1,
-    blend_mode: 'Normal',
-    x,
-    y,
-    width,
-    height,
-    clip_to_below: false,
-    effects: {},
-    mask: null,
-  });
-}
 
 /** The next task of the page's event loop, after the events waiting for it. */
 function nextTask(): Promise<void> {
@@ -354,17 +335,6 @@ export async function createDevelopEngine(canvas: HTMLCanvasElement, options: De
 }
 
 
-/** Where a tile's pixels come from: `fill` puts a window of the oriented frame in a layer whose texture is that window. */
-interface TileSource {
-  /**
-   * `onProgress` hears how far the window's bands have got, 0 to 1, when
-   * the source renders it in bands; `signal` ends this window's render
-   * (the load's: a detail tile the view no longer wants, an export).
-   */
-  fill(layer: string, window: PixelRect, isVisible: boolean, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<void>;
-  close(): void;
-}
-
 /** A detail tile on the screen engine (detail-view.ts), loaded into its layer. */
 interface DetailState {
   readonly geometry: OwnGeometry;
@@ -380,8 +350,6 @@ interface DetailState {
 /** How long the view stays still before a detail loads. */
 const DETAIL_STILL_MS = 200;
 
-/** No gain map: what the photo module is given beside settings without one. */
-const NO_GAINS = Float32Array.of();
 
 /** The apron the export's settings need leaves no tile within the limits (tile-plan.ts `planTiles`). */
 class NoWorkableTileError extends Error {
@@ -2526,7 +2494,7 @@ class PhotoEngine implements DevelopEngine {
       // The layer is filled anew: what was set aside in it is gone.
       this.parkedDetail = null;
       const layer = (this.detailLayer ??= this.addHiddenLayer(1, 1));
-      const layerRect = await this.fillTileLayer(
+      const layerRect = await fillTileLayer(this.engine, 
         layer,
         plan.tile,
         plan.geometry,
@@ -2807,6 +2775,22 @@ class PhotoEngine implements DevelopEngine {
     return path === 'image' ? 'image' : null;
   }
 
+  /** The tile source for the loaded photo: its RAW frame, prepared once, or the browser's decode of it (tile-source.ts). */
+  private openTileSource(signal: AbortSignal | undefined): Promise<TileSource> {
+    const kind = this.tileSourceKind();
+    const loaded = this.loaded;
+    const own = this.fullSize;
+    if (!kind || !loaded || !own) return Promise.reject(new Error('This photo cannot be exported in tiles'));
+    if (kind === 'image') return openImageTileSource(this.engine, loaded.source, loaded.format, own, this.decodeSettings);
+    const { source } = loaded;
+    return openRawTileSource(
+      this.engine,
+      own,
+      { rawFor: (rawSignal) => this.rawFor(source, rawSignal), rendered: () => this.keptRaw.touch(source), isDisposed: () => this.isDisposed },
+      signal,
+    );
+  }
+
   /** The photo at its own size as the recipe frames it: oriented, framed, squared, turned and cropped. Null before its size is known. */
   private ownGeometry(): OwnGeometry | null {
     if (!this.fullSize) return null;
@@ -2839,119 +2823,6 @@ class PhotoEngine implements DevelopEngine {
     this.areaSync.sendAreas(ownAreaFrame(geometry), 1);
     this.areaSync.sendSpots(ownAreaFrame(geometry));
     this.forgetSizedState();
-  }
-
-  /** The tile source for the loaded photo: its RAW frame, prepared once, or the browser's decode of it, kept. */
-  private async openTileSource(signal: AbortSignal | undefined): Promise<TileSource> {
-    const kind = this.tileSourceKind();
-    const loaded = this.loaded;
-    const own = this.fullSize;
-    if (!kind || !loaded || !own) throw new Error('This photo cannot be exported in tiles');
-    if (kind === 'raw') {
-      // The file as the load prepared it, kept (review 6.5), or prepared again and kept for the next.
-      const source = loaded.source;
-      const prepared = await this.rawFor(source, signal);
-      if (prepared.description.width !== own.width || prepared.description.height !== own.height) {
-        throw new Error('The RAW file’s frame is not the size it was opened at');
-      }
-      return {
-        fill: async (layer, window, isVisible, onProgress, fillSignal) => {
-          updateLayer(this.engine, layerDesc(layer, window.width, window.height, isVisible));
-          const windowSignal = fillSignal ?? signal;
-          const frame = await this.rawFor(source, windowSignal);
-          await frame.renderWindow(
-            window,
-            (band) => {
-              if (this.isDisposed || windowSignal?.aborted) return;
-              // The band's part inside the window (cut in the worker, review 6.10), at its place in the window's texture.
-              uploadRect(this.engine, layer, window.width, window.height, band.x - window.x, band.y - window.y, band.width, band.height, band.pixels);
-            },
-            windowSignal,
-            onProgress && ((done, count) => onProgress(count > 0 ? done / count : 1)),
-          );
-          // Kept while windows are asked for; its workers end soon after the last (review 6.10).
-          this.keptRaw.touch(source);
-        },
-        // The kept file is the engine's (`keptRaw`), not this source's: it goes when idle or with the photo.
-        close: () => undefined,
-      };
-    }
-    // The decode the held image was made from (decodeToCanvas), at its own size: each window is drawn from it at 1:1.
-    const bitmap = await decodeBitmap(loaded.source, loaded.format);
-    const settings = this.decodeSettings;
-    if (bitmap.width !== own.width || bitmap.height !== own.height) {
-      bitmap.close();
-      throw new Error('The browser decoded the photo at another size');
-    }
-    const canvas = document.createElement('canvas');
-    return {
-      fill: (layer, window, isVisible) => {
-        canvas.width = window.width;
-        canvas.height = window.height;
-        const ctx = canvas.getContext('2d', settings);
-        if (!ctx) throw new Error('The browser could not make a canvas for a part of the photo');
-        ctx.drawImage(bitmap, window.x, window.y, window.width, window.height, 0, 0, window.width, window.height);
-        updateLayer(this.engine, layerDesc(layer, window.width, window.height, isVisible));
-        uploadLayerPixelsFromCanvas(this.engine, layer, canvas, window.width, window.height);
-        return Promise.resolve();
-      },
-      close: () => {
-        bitmap.close();
-        canvas.width = 1;
-        canvas.height = 1;
-      },
-    };
-  }
-
-  /**
-   * Fills `layer` with what `tile` shows, placed at its rectangle in the
-   * document's (the whole crop's) pixels: the window of the oriented frame
-   * it comes from, framed with the recipe's Rotate and Flip as the whole
-   * image is (the same texture operations, on the window), and turned by
-   * straighten as `applyAngle` turns the whole, about the framed image's
-   * centre, from the window it is turned from. With a lens correction or a
-   * perspective the window is the one the lens pass reads
-   * (`lensSourceWindow`, clipped to the framed image), and the layer is made
-   * through the lens pass, at 0° too, with the window's corner as the
-   * source's: every position is the whole picture's, so the tile is the
-   * whole's there.
-   */
-  private async fillTileLayer(
-    layer: string,
-    tile: Tile,
-    geometry: OwnGeometry,
-    source: TileSource,
-    isVisible = true,
-    onProgress?: (fraction: number) => void,
-    signal?: AbortSignal,
-  ): Promise<PixelRect> {
-    const { crop, framing, framed, angle } = geometry;
-    const lens = geometry.lens;
-    const { target, window, oriented, lensJson } = tileWindows(tile, geometry);
-    await source.fill(layer, oriented, isVisible, onProgress, signal);
-    for (const op of framingOps({ rotate: 0, flipH: false }, framing)) {
-      if (op.kind === 'flipH') flipLayer(this.engine, layer, true);
-      else rotateLayer90(this.engine, layer, op.clockwise);
-    }
-    if (angle === 0 && lensJson === null) {
-      updateLayer(this.engine, layerDesc(layer, target.width, target.height, isVisible, tile.rect.x, tile.rect.y));
-      return { x: tile.rect.x, y: tile.rect.y, width: target.width, height: target.height };
-    }
-    // The engine's photo module places the window over the tile and turns it into the tile, or takes it
-    // through the lens pass, which it tells where the window is in the framed image (engine/src/photo).
-    const [x = 0, y = 0, w = target.width, h = target.height] = turnPhotoWindow(
-      this.engine,
-      layer,
-      Int32Array.of(window.x, window.y, window.width, window.height),
-      Int32Array.of(target.x, target.y, target.width, target.height),
-      framed.width,
-      framed.height,
-      angle,
-      lensJson ?? '',
-      lens?.gains ?? NO_GAINS,
-    );
-    updateLayer(this.engine, layerDesc(layer, w, h, isVisible, x - crop.x, y - crop.y));
-    return { x: x - crop.x, y: y - crop.y, width: w, height: h };
   }
 
   /**
@@ -3016,7 +2887,7 @@ class PhotoEngine implements DevelopEngine {
         if (record?.failAt === index) throw new Error(`tile ${index} failed (a development build's failAt)`);
         setDocumentSize(this.engine, tile.rect.width, tile.rect.height);
         setDocumentRegion(this.engine, tile.rect.x, tile.rect.y, whole.width, whole.height);
-        await this.fillTileLayer(layer, tile, geometry, source, true, undefined, signal);
+        await fillTileLayer(this.engine, layer, tile, geometry, source, true, undefined, signal);
         checkAbort();
         const { kept } = tile;
         if (assembly && pictures.length > 0) {
