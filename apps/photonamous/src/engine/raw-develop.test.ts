@@ -77,6 +77,12 @@ describe('parseRawDevelopSettings', () => {
     const without = JSON.parse(rawSettingsJson(rawSettingsFor(parseRawDevelopSettings(DEFAULTS_JSON), recipe({})))) as Record<string, unknown>;
     expect('clipLevels' in without).toBe(false);
   });
+
+  it('carries a field it does not read back to setRawDevelop as the engine gave it', () => {
+    const withNew = { ...(JSON.parse(DEFAULTS_JSON) as Record<string, unknown>), someNewField: { a: [1, 2] } };
+    const sent = JSON.parse(rawSettingsJson(rawSettingsFor(parseRawDevelopSettings(JSON.stringify(withNew)), recipe({})))) as Record<string, unknown>;
+    expect(sent.someNewField).toEqual({ a: [1, 2] });
+  });
 });
 
 describe('the noise profile', () => {

@@ -194,7 +194,13 @@ export function parseRawDevelopSettings(json: string): RawDevelopSettings {
   return readRawDevelopSettings(JSON.parse(json));
 }
 
-/** `parseRawDevelopSettings` of a value already parsed (a RAW description's `developDefaults`). */
+/**
+ * `parseRawDevelopSettings` of a value already parsed (a RAW description's
+ * `developDefaults`). The engine's object is kept whole: the fields read
+ * here are checked and the rest go back to `setRawDevelop` as the engine
+ * gave them, so a field the engine adds is carried rather than dropped
+ * (the engine refuses one it does not know).
+ */
 export function readRawDevelopSettings(raw: unknown): RawDevelopSettings {
   if (typeof raw !== 'object' || raw === null) throw new Error('RAW develop settings are not an object');
   const v = raw as Record<string, unknown>;
@@ -206,7 +212,12 @@ export function readRawDevelopSettings(raw: unknown): RawDevelopSettings {
   const curve = v.baseCurve;
   const clip = v.clipLevels;
   const noise = readNoiseProfile(v.noise);
+  // The two optional fields go back only when they read as what they are.
+  const carried: Record<string, unknown> = { ...v };
+  delete carried.clipLevels;
+  delete carried.noise;
   return {
+    ...carried,
     wbRatio: [v.wbRatio[0] ?? 1, v.wbRatio[1] ?? 1, v.wbRatio[2] ?? 1],
     camToRgb: v.camToRgb,
     exposureEv: v.exposureEv,
