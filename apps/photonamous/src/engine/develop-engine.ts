@@ -228,6 +228,7 @@ import { spotFloats, spotsKey, spotsValues, type DocSpot } from './spots';
 import { developMonochromeValues, developPathFor, developStages, type DevelopPath, type LegacyStages, type LinearStages } from './develop-stages';
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
 import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
+import { parseBakedMeta } from './raw/baked-meta';
 import { decodeRawInWorkers, DecodeAbortedError, openRawFrame, RawPrepareError, RawRefusedError, type FrameSize } from './raw/raw-decode';
 import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
@@ -931,17 +932,6 @@ function pushAdjustments(engine: Engine, adj: EngineAdjustments): void {
 
 /** The engine's white-balance calls for a RAW file, on this thread (each is a small solve). */
 const RAW_WHITE_ENGINE: RawWhiteEngine = { whiteBalance: rawWhiteBalance, temperatureForKelvin: rawTemperatureForKelvin };
-
-/** The parts of `decodeAndUploadRawBaked`'s JSON the app reads. */
-interface BakedRawMeta {
-  readonly width: number;
-  readonly height: number;
-  /** The picture's own size, when it was reduced to fit the GPU's textures (then `width` and `height` are the layer's). */
-  readonly fullWidth?: number;
-  readonly fullHeight?: number;
-  readonly colorApproximate?: boolean;
-  readonly colorNote?: string;
-}
 
 /**
  * The browser's decode, drawn at most `maxLongEdge` on its long edge (the
@@ -1904,12 +1894,11 @@ class PhotoEngine implements DevelopEngine {
       // The engine's sentence, shown as it is; typed so the Edit view can report it without its other errors' words.
       throw new RawRefusedError(err instanceof Error ? err.message : String(err));
     }
-    const meta = JSON.parse(metaJson) as BakedRawMeta;
-    if (!meta.width || !meta.height) throw new Error('The RAW file decoded to an empty image');
-    this.colorNote = meta.colorApproximate === true && typeof meta.colorNote === 'string' && meta.colorNote !== '' ? meta.colorNote : null;
+    const meta = parseBakedMeta(metaJson);
+    this.colorNote = meta.colorNote;
     // The whole picture is decoded at once: what the layer holds is its full size here, reduced when the GPU could not hold it.
     const layer = { width: meta.width, height: meta.height };
-    this.fullSize = meta.fullWidth && meta.fullHeight ? { width: meta.fullWidth, height: meta.fullHeight } : layer;
+    this.fullSize = { width: meta.fullWidth, height: meta.fullHeight };
     this.fullLoads.setOwn(this.fullSize);
     this.fullLoads.noteLoaded(layer);
     this.pixelScale = layer.width / this.fullSize.width;
