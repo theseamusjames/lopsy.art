@@ -74,10 +74,20 @@ function countStats(progress: ImportProgress): ImportStats {
       case 'verifying':
         sentBytes += item.byteSize;
         break;
-      default:
+      case 'queued':
+      case 'reading':
+      case 'staged':
+      case 'uploading':
         if (progress.finished && item.error === 'Paused') paused++;
         if (isWaitingToRetry(item)) waiting.push(item);
         sentBytes += Math.min(item.byteSize, item.sentBytes);
+        break;
+      default: {
+        // A new state must say how it counts; one read from storage that this build does not know counts as in flight.
+        const unknown: never = item.state;
+        void unknown;
+        sentBytes += Math.min(item.byteSize, item.sentBytes);
+      }
     }
   }
   const total = progress.items.length;
