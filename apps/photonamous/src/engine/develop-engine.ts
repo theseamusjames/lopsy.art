@@ -2898,14 +2898,15 @@ class PhotoEngine implements DevelopEngine {
     this.applyAreas();
     const scale = this.sizedScale();
     const resolved = this.resolvedDetail();
-    const key = this.isInteractive ? 'interactive' : detailKey(resolved, this.recipe, scale);
+    // A drag leaves out sharpening, noise reduction and Edge Fringing; haze and the large and small details stay (D1).
+    const local = localContrastValues(this.recipe, scale);
+    const key = this.isInteractive ? `interactive|${local ? local.join(',') : ''}` : detailKey(resolved, this.recipe, scale);
     if (key === this.detailKeyApplied) return;
     const detail = this.isInteractive ? null : detailValues(resolved, scale);
     const isDetailSent = this.send('sharpening and noise reduction', () => {
       if (detail) setImageDetail(this.engine, detail);
       else clearImageDetail(this.engine);
     });
-    const local = this.isInteractive ? null : localContrastValues(this.recipe, scale);
     const isLocalSent = this.send('local contrast', () => {
       if (local) setImageLocalContrast(this.engine, local);
       else clearImageLocalContrast(this.engine);

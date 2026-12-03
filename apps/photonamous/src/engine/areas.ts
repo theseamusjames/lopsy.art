@@ -438,7 +438,7 @@ export interface AreaLayerOptions {
   readonly grainScale: number;
   /** The photo's grain seed. */
   readonly grainSeed: number;
-  /** While a slider is dragged the blurred passes are left out, as the photo's own are. */
+  /** While a slider is dragged sharpening and noise reduction are left out, as the photo's own are (D1). */
   readonly isInteractive: boolean;
 }
 
@@ -492,7 +492,8 @@ function legacyLayerValues(area: Area, options: AreaLayerOptions): AreaLayerValu
     grade: colorGradeValues(fx),
     // An area has no photo default of its own: an unset sharpening or noise leaf is none.
     detail: options.isInteractive ? null : detailValues(detailOf(fx, null), options.pixelScale),
-    localContrast: options.isInteractive ? null : localContrastValues(fx, options.pixelScale),
+    // Kept through a drag (D1): only sharpening and noise reduction wait for the release.
+    localContrast: localContrastValues(fx, options.pixelScale),
     finish: finishValues(fx.finish, options.grainSeed, options.grainScale),
   };
   return Object.values(values).every((v) => v === null) ? null : values;
@@ -539,7 +540,8 @@ function linearLayerValues(area: Area, options: AreaLayerOptions): LinearAreaLay
     curves: () => (hasCurves ? developCurvesValues(fx) : null),
     // An area has no photo default of its own: an unset sharpening or noise leaf is none.
     detail: options.isInteractive ? null : detailValues(detailOf(fx, null), options.pixelScale),
-    localContrast: options.isInteractive ? null : localContrastValues(fx, options.pixelScale),
+    // Kept through a drag (D1): only sharpening and noise reduction wait for the release.
+    localContrast: localContrastValues(fx, options.pixelScale),
     finish: finishValues(fx.finish, options.grainSeed, options.grainScale),
   };
   const isEmpty = !values.look && !hasCurves && !values.detail && !values.localContrast && !values.finish;

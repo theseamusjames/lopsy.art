@@ -440,7 +440,8 @@ export function EditView({
   );
 
   // Dragging a slider outside Local contrast, Sharpness & noise and
-  // Defringe leaves their costly passes out until it is let go.
+  // Defringe leaves sharpening, noise reduction and Edge Fringing out
+  // until it is let go; local contrast stays on (D1).
   const isDraggingCheapControl = draft !== null && !Object.keys(draft).some((path) => DETAIL_PREFIXES.some((p) => path.startsWith(p)));
   useAltDragViews(engine, draft);
   useEffect(() => {
