@@ -9,6 +9,8 @@ import {
   parsePhotosDocument,
   parsePhotosSaved,
   parseSource,
+  saveTooLargeError,
+  MAX_SAVE_FILE_BYTES,
 } from './messages.ts';
 import { LOPSY_BYTES, PNG_BYTES, bytes } from './fake-window.test-helper.ts';
 
@@ -86,6 +88,17 @@ describe('message validators', () => {
     expect(parseLopsySave({ ...save, lopsy: bytes(PNG_BYTES) })).toBeNull();
     expect(parseLopsySave({ ...save, render: bytes(LOPSY_BYTES) })).toBeNull();
     expect(parseLopsySave({ ...save, saveId: undefined })).toBeNull();
+    // Over the save cap (allocated lazily: only the magic bytes are written).
+    const huge = new ArrayBuffer(MAX_SAVE_FILE_BYTES + 1);
+    new Uint8Array(huge).set(new Uint8Array(bytes(PNG_BYTES)));
+    expect(parseLopsySave({ ...save, render: huge })).toBeNull();
+  });
+
+  it('say why a save is too large for Photonamous', () => {
+    const sized = (byteLength: number) => ({ byteLength }) as ArrayBuffer;
+    expect(saveTooLargeError(sized(10), sized(MAX_SAVE_FILE_BYTES))).toBeNull();
+    expect(saveTooLargeError(sized(MAX_SAVE_FILE_BYTES + 1), sized(10))).toMatch(/too large for Photonamous \(512 MB; 512 MB at most\)/);
+    expect(saveTooLargeError(sized(10), sized(700 * 1024 * 1024))).toMatch(/700 MB/);
   });
 
   it('read a saved answer as ok or an error', () => {

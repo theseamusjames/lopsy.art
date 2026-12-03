@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptHandoff, focusPhotos, readHandoffId, saveToPhotos, searchWithoutHandoffParam } from './lopsy.ts';
 import { readReceiveId, receiveFromLopsy, sendToLopsy, type ReceivedSave } from './photos.ts';
 import { HandoffError } from './channel.ts';
-import { PING_TIMEOUT_MS } from './messages.ts';
+import { MAX_SAVE_FILE_BYTES, PING_TIMEOUT_MS } from './messages.ts';
 import { FakeWindow, LOPSY_BYTES, PNG_BYTES, bytes } from './fake-window.test-helper.ts';
 
 const PHOTOS = 'https://photos.example/';
@@ -385,6 +385,21 @@ describe('reopen flow', () => {
     expect(saves).toHaveLength(1);
     expect(saves[0]!.source).toBeUndefined();
     expect(saves[0]!.baseRevision).toBeUndefined();
+  });
+
+  it('answers a save over the size cap at once and sends nothing', async () => {
+    const lopsy = new FakeWindow(LOPSY);
+    const outcome = saveToPhotos({
+      photosUrl: PHOTOS,
+      connection: null,
+      payload: { name: 'Huge', lopsy: { byteLength: MAX_SAVE_FILE_BYTES + 1 } as ArrayBuffer, render: bytes(PNG_BYTES) },
+      window: lopsy,
+    });
+    const reopened = lopsy.opened[0]!;
+    const arrived = vi.spyOn(reopened.window, 'dispatch');
+    await flush();
+    await expect(outcome).resolves.toEqual({ ok: false, error: expect.stringMatching(/too large for Photonamous/) });
+    expect(arrived).not.toHaveBeenCalled();
   });
 
   it('rejects when the reopened Photonamous never says ready', async () => {

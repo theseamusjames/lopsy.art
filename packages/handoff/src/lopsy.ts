@@ -25,6 +25,7 @@ import {
   parsePhotosPong,
   parsePhotosReady,
   parsePhotosSaved,
+  saveTooLargeError,
   type HandoffDocument,
   type HandoffSource,
   type LopsyPingMessage,
@@ -210,6 +211,9 @@ export async function saveToPhotos(options: SaveToPhotosOptions): Promise<SaveOu
   }
 
   const payload = await payloadPromise;
+  // Photonamous would drop a save over its cap unanswered: say so now rather than wait for the timeout.
+  const tooLarge = saveTooLargeError(payload.lopsy, payload.render);
+  if (tooLarge !== null) return { ok: false, error: tooLarge };
   if (ready) await ready;
 
   const saveId = createHandoffId();

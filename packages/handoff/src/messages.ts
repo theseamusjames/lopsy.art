@@ -64,6 +64,13 @@ export const PING_TIMEOUT_MS = 1500;
 
 /** Largest file either side accepts in one message (1 GiB). */
 export const MAX_FILE_BYTES = 1024 * 1024 * 1024;
+/**
+ * Largest `.lopsy` or render a save from Lopsy may carry (512 MiB each):
+ * Photonamous writes each into the user's Drive, so it takes less than a
+ * photo going the other way. A 100 MP 16-bit render compresses to well
+ * under it. Lopsy checks it before sending (`saveTooLargeError`).
+ */
+export const MAX_SAVE_FILE_BYTES = 512 * 1024 * 1024;
 const MAX_ID_LENGTH = 128;
 const MAX_NAME_LENGTH = 255;
 const MAX_FIELD_LENGTH = 512;
@@ -312,8 +319,15 @@ export function isLopsyBytes(bytes: ArrayBuffer): boolean {
   return startsWith(bytes, LOPSY_MAGIC);
 }
 
-function isFile(value: unknown, check: (b: ArrayBuffer) => boolean): value is ArrayBuffer {
-  return isArrayBuffer(value) && value.byteLength > 0 && value.byteLength <= MAX_FILE_BYTES && check(value);
+function isFile(value: unknown, check: (b: ArrayBuffer) => boolean, maxBytes = MAX_FILE_BYTES): value is ArrayBuffer {
+  return isArrayBuffer(value) && value.byteLength > 0 && value.byteLength <= maxBytes && check(value);
+}
+
+/** Why a save's files are too large for Photonamous to take (`MAX_SAVE_FILE_BYTES`), or null when they fit. */
+export function saveTooLargeError(lopsy: ArrayBuffer, render: ArrayBuffer): string | null {
+  if (lopsy.byteLength <= MAX_SAVE_FILE_BYTES && render.byteLength <= MAX_SAVE_FILE_BYTES) return null;
+  const mb = Math.round(Math.max(lopsy.byteLength, render.byteLength) / (1024 * 1024));
+  return `The document is too large for Photonamous (${mb} MB; ${MAX_SAVE_FILE_BYTES / (1024 * 1024)} MB at most). Save it as a project file instead.`;
 }
 
 function envelope(value: unknown, type: HandoffMessage['type']): value is Fields & { id: string } {
@@ -447,7 +461,7 @@ export function parseLopsySave(value: unknown): LopsySaveMessage | null {
   if (!envelope(value, 'lopsy:save')) return null;
   const { saveId, name, lopsy, render } = value;
   if (!isHandoffId(saveId) || !isName(name)) return null;
-  if (!isFile(lopsy, isLopsyBytes) || !isFile(render, isPngBytes)) return null;
+  if (!isFile(lopsy, isLopsyBytes, MAX_SAVE_FILE_BYTES) || !isFile(render, isPngBytes, MAX_SAVE_FILE_BYTES)) return null;
   const optionals = parseOptionals(value);
   if (!optionals) return null;
   return { protocol: 1, type: 'lopsy:save', id: value.id, saveId, name, lopsy, render, ...optionals };
