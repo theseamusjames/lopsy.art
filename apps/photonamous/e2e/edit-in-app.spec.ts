@@ -140,7 +140,7 @@ test('opening a photo shows its stored preview with "Loading…" before the engi
   await tiles(page).first().click();
   await page.keyboard.press('Enter');
   const edit = page.getByTestId('edit-view');
-  await expect(edit.getByTestId('stored-preview')).toBeVisible({ timeout: 10_000 });
+  // Not a visibility check: the preview may already have left by then. The record says it was shown, and with what.
   await waitForReady(page, 120_000);
   const badges = await page.evaluate(() => (window as unknown as { __badgesWithPreview: string[] }).__badgesWithPreview);
   expect(badges.length).toBeGreaterThan(0);
