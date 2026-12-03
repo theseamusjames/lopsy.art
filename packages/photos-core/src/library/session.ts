@@ -669,10 +669,10 @@ class Session implements PhotosLibrarySession {
     const record = this.merge.get(entry.kind, entry.id);
     if (entry.t === 'member') {
       const reg = record?.sets.get(entry.set)?.get(entry.member);
-      return reg ? { value: reg.present, ours: this.libOps.has(reg.opId) } : { value: false, ours: true };
+      return reg ? { value: reg.present, ours: this.libOps.has(reg.stamp.opId) } : { value: false, ours: true };
     }
     const reg = record?.fields.get(entry.path);
-    return reg ? { value: reg.value, ours: this.libOps.has(reg.opId) } : { value: null, ours: true };
+    return reg ? { value: reg.value, ours: this.libOps.has(reg.stamp.opId) } : { value: null, ours: true };
   }
 
   /**

@@ -198,6 +198,41 @@ describe('MergeStore', () => {
     expect(copy.maxHlc).toBe(d.store.maxHlc);
   });
 
+  it('keeps the creating write whole and later writes beside it, in any order', () => {
+    const env = (seq: number, hlc: string, fields: Record<string, Json>): OpEnvelope => ({
+      id: `dev:${seq}`,
+      device: 'dev',
+      seq,
+      hlc: `00000000000000${hlc}-00000-dev`,
+      v: 1,
+      op: { t: 'set', kind: 'asset', id: 'x', fields },
+    });
+    const create = env(1, '1', { fileId: 'f', rating: 0, title: '' });
+    const rate = env(2, '3', { rating: 4 });
+    const stale = env(3, '2', { rating: 1, title: 'Old' });
+    for (const order of [
+      [create, rate, stale],
+      [stale, rate, create],
+      [rate, create, stale],
+    ]) {
+      const s = new MergeStore();
+      s.applyOps(order);
+      const r = s.get('asset', 'x')!;
+      expect(r.fields.value('rating')).toBe(4);
+      expect(r.fields.value('title')).toBe('Old');
+      expect(r.fields.get('fileId')?.stamp.opId).toBe('dev:1');
+      expect(Object.fromEntries([...r.fields].map(([p, reg]) => [p, reg.value]))).toEqual({ fileId: 'f', rating: 4, title: 'Old' });
+      const values: Record<string, Json> = {};
+      r.fields.forEachValue((v, p) => (values[p] = v));
+      expect(values).toEqual({ fileId: 'f', rating: 4, title: 'Old' });
+      // The serialized form holds each path once, with the write that set it.
+      const copy = MergeStore.deserialize(JSON.parse(JSON.stringify(s.serialize())));
+      expect([...copy.get('asset', 'x')!.fields].sort()).toEqual([...r.fields].sort());
+    }
+    // The op's own fields object is never changed.
+    expect(create.op).toEqual({ t: 'set', kind: 'asset', id: 'x', fields: { fileId: 'f', rating: 0, title: '' } });
+  });
+
   it('rejects malformed serialized data', () => {
     expect(() => MergeStore.deserialize(null)).toThrow();
     expect(() => MergeStore.deserialize({ format: 3 })).toThrow();

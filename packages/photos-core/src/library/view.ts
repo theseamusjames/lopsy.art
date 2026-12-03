@@ -9,7 +9,7 @@ import { RECIPE_PREFIX, type EntityRecord, type MergeStore, type ChangedEntity }
 import { OverlayMap } from './overlay-map';
 import { exportSettingsFromJson } from '../export/types';
 import { BUILT_IN_EXPORT_PRESETS, BUILT_IN_PREFIX, BUILT_IN_PRESETS } from './presets';
-import { isRecipeGroupId, pipelineFrom, recipeFromPaths, sanitizeRecipeValues } from './recipe';
+import { isRecipeGroupId, pipelineFrom, recipeFromPaths, sanitizeRecipeValues, type Recipe } from './recipe';
 import type {
   Album,
   AlbumMember,
@@ -34,7 +34,7 @@ import { isRecord } from './validate';
 const LABELS: ReadonlySet<string> = new Set<ColorLabel>(COLOR_LABELS);
 
 function field(record: EntityRecord, path: string): Json | undefined {
-  return record.fields.get(path)?.value;
+  return record.fields.value(path);
 }
 
 function str(value: Json | undefined, fallback: string): string {
@@ -160,10 +160,35 @@ function originalStatus(value: Json | undefined): OriginalStatus {
 
 export function recipePathsOf(record: EntityRecord): Record<string, Json> {
   const paths: Record<string, Json> = {};
-  for (const [path, r] of record.fields) {
-    if (path.startsWith(RECIPE_PREFIX)) paths[path.slice(RECIPE_PREFIX.length)] = r.value;
-  }
+  record.fields.forEachValue((value, path) => {
+    if (path.startsWith(RECIPE_PREFIX)) paths[path.slice(RECIPE_PREFIX.length)] = value;
+  });
   return paths;
+}
+
+/** Recipes of a few leaves (a new version: its pipeline alone), shared by every version that has the same ones. */
+const sharedRecipes = new Map<string, Recipe>();
+const SHARED_RECIPE_LEAVES = 4;
+const SHARED_RECIPES_MAX = 256;
+
+/**
+ * The version's recipe. A full recipe is some 2 KB of objects, and most
+ * versions of a large library are unedited, so those with the same few
+ * leaves share one object (recipes are never changed in place).
+ */
+function recipeOf(record: EntityRecord): Recipe {
+  const paths = recipePathsOf(record);
+  const keys = Object.keys(paths);
+  if (keys.length > SHARED_RECIPE_LEAVES) return recipeFromPaths(paths);
+  keys.sort();
+  const key = JSON.stringify(keys.map((k) => [k, paths[k]]));
+  let recipe = sharedRecipes.get(key);
+  if (!recipe) {
+    if (sharedRecipes.size >= SHARED_RECIPES_MAX) sharedRecipes.clear();
+    recipe = recipeFromPaths(paths);
+    sharedRecipes.set(key, recipe);
+  }
+  return recipe;
 }
 
 export function versionFromRecord(id: string, record: EntityRecord): Version | null {
@@ -173,7 +198,7 @@ export function versionFromRecord(id: string, record: EntityRecord): Version | n
     id,
     assetId,
     name: str(field(record, 'name'), ''),
-    recipe: recipeFromPaths(recipePathsOf(record)),
+    recipe: recipeOf(record),
     createdAt: str(field(record, 'createdAt'), ''),
     ...(typeof field(record, 'editedAt') === 'string' ? { editedAt: field(record, 'editedAt') as string } : {}),
     thumb: preview(field(record, 'thumb')),

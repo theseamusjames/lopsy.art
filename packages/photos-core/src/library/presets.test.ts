@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_EXPORT_SETTINGS, exportKeepsLocation, exportSettingsFromJson } from '../export/types';
-import type { EntityRecord } from './merge-store';
+import { MergeStore, type EntityRecord } from './merge-store';
 import { MemoryLocalStore } from './local-store';
 import { allExportPresets, allPresets, BUILT_IN_EXPORT_PRESETS, BUILT_IN_PRESETS, findPreset } from './presets';
 import { DEFAULT_RECIPE, recipeFromPaths, recipeHash } from './recipe';
@@ -182,8 +182,12 @@ describe('applyRecipeValues', () => {
 });
 
 describe('stored records claiming a built-in ID', () => {
-  const record = (fields: Record<string, Json>) =>
-    ({ fields: new Map(Object.entries(fields).map(([k, value]) => [k, { value }])), sets: new Map() }) as unknown as EntityRecord;
+  const record = (fields: Record<string, Json>): EntityRecord => {
+    const store = new MergeStore();
+    const hlc = '000000000000001-00000-dev';
+    store.applyOps([{ id: 'dev:1', device: 'dev', seq: 1, hlc, v: 1, op: { t: 'set', kind: 'preset', id: 'p', fields } }]);
+    return store.get('preset', 'p')!;
+  };
 
   it('can rename or delete the starter, and nothing else: what it does cannot be replaced', () => {
     const punchy = BUILT_IN_PRESETS.find((p) => p.id === 'builtin:punchy')!;

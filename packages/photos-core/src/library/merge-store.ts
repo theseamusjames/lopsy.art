@@ -13,26 +13,40 @@ import { DEFAULT_RECIPE, recipeToPaths } from './recipe';
 import type { EntityKind, Json, OpEnvelope, OpStep } from './types';
 import { isBoundedJson, isEntityKind, isRecord, isSafePath, LIMITS } from './validate';
 
-export interface Register {
-  readonly value: Json;
+/**
+ * The write that set a value: one object per op, shared by every field and
+ * member that op wrote, so a register holds one reference for it.
+ */
+export interface Stamp {
   readonly hlc: string;
   readonly opId: string;
+}
+
+export interface Register {
+  readonly value: Json;
+  readonly stamp: Stamp;
 }
 
 export interface MemberRegister {
   readonly present: boolean;
-  readonly hlc: string;
-  readonly opId: string;
+  readonly stamp: Stamp;
+}
+
+/** An entity's fields: the value each path holds and the write that set it. */
+export interface FieldReader {
+  /** The register (made on the call for a field of the creating write). */
+  get(path: string): Register | undefined;
+  /** The value alone, with nothing made. */
+  value(path: string): Json | undefined;
+  has(path: string): boolean;
+  /** Every field's value, with nothing made per field. */
+  forEachValue(callback: (value: Json, path: string) => void): void;
+  [Symbol.iterator](): IterableIterator<[string, Register]>;
 }
 
 export interface EntityRecord {
-  readonly fields: ReadonlyMap<string, Register>;
+  readonly fields: FieldReader;
   readonly sets: ReadonlyMap<string, ReadonlyMap<string, MemberRegister>>;
-}
-
-interface MutableRecord {
-  readonly fields: Map<string, Register>;
-  readonly sets: Map<string, Map<string, MemberRegister>>;
 }
 
 /** One write to a version's recipe, as history sees it. */
@@ -74,10 +88,16 @@ export function wins(aHlc: string, aOp: string, bHlc: string, bOp: string): bool
   return aOp > bOp;
 }
 
+function beats(a: Stamp, b: Stamp): boolean {
+  return wins(a.hlc, a.opId, b.hlc, b.opId);
+}
+
 function writeOrder(a: RecipeWrite, b: RecipeWrite): number {
   if (a.hlc !== b.hlc) return a.hlc < b.hlc ? -1 : 1;
   return a.opId < b.opId ? -1 : a.opId > b.opId ? 1 : 0;
 }
+
+const hasOwn = (o: object, key: string): boolean => Object.prototype.hasOwnProperty.call(o, key);
 
 /** Index into `SerializedStore.stamps`. */
 export type StampRef = number;
@@ -115,12 +135,12 @@ export interface SerializedStore {
 class StampTable {
   readonly stamps: string[] = [];
   private readonly index = new Map<string, number>();
-  ref(hlc: string, opId: string): StampRef {
-    let i = this.index.get(opId);
+  ref(stamp: Stamp): StampRef {
+    let i = this.index.get(stamp.opId);
     if (i === undefined) {
       i = this.stamps.length;
-      this.stamps.push(`${hlc} ${opId}`);
-      this.index.set(opId, i);
+      this.stamps.push(`${stamp.hlc} ${stamp.opId}`);
+      this.index.set(stamp.opId, i);
     }
     return i;
   }
@@ -129,7 +149,7 @@ class StampTable {
 function groupByStamp(table: StampTable, registers: Iterable<[string, Register]>): SerializedWrite[] {
   const groups = new Map<StampRef, Record<string, Json>>();
   for (const [path, r] of registers) {
-    const ref = table.ref(r.hlc, r.opId);
+    const ref = table.ref(r.stamp);
     let fields = groups.get(ref);
     if (!fields) {
       fields = {};
@@ -140,8 +160,132 @@ function groupByStamp(table: StampTable, registers: Iterable<[string, Register]>
   return [...groups];
 }
 
+const NO_SETS: ReadonlyMap<string, ReadonlyMap<string, MemberRegister>> = new Map();
+
+/**
+ * One entity, held compactly (2.12: a map of `{value, hlc, opId}` objects
+ * cost about 4 KB a photo). Most entities are written whole by the op that
+ * creates them (an imported photo, a new version) and touched little after,
+ * so that op's fields object is kept as it is, never changed: objects with
+ * the same keys share one layout, so it costs about a pointer a field.
+ * Later writes that win go in a map beside it, made when there is one.
+ */
+class Entity implements EntityRecord, FieldReader {
+  /** The fields of the first write applied, and its stamp. Never mutated (it may be the op's own object). */
+  private base: Readonly<Record<string, Json>> | null = null;
+  private baseStamp: Stamp | null = null;
+  /** Writes since that beat the base, by path. */
+  private over: Map<string, Register> | null = null;
+  private setMap: Map<string, Map<string, MemberRegister>> | null = null;
+
+  get fields(): FieldReader {
+    return this;
+  }
+
+  get sets(): ReadonlyMap<string, ReadonlyMap<string, MemberRegister>> {
+    return this.setMap ?? NO_SETS;
+  }
+
+  get(path: string): Register | undefined {
+    const over = this.over?.get(path);
+    if (over) return over;
+    const base = this.base;
+    return base !== null && hasOwn(base, path) ? { value: base[path] as Json, stamp: this.baseStamp as Stamp } : undefined;
+  }
+
+  value(path: string): Json | undefined {
+    const over = this.over?.get(path);
+    if (over) return over.value;
+    const base = this.base;
+    return base !== null && hasOwn(base, path) ? base[path] : undefined;
+  }
+
+  has(path: string): boolean {
+    return (this.over?.has(path) ?? false) || (this.base !== null && hasOwn(this.base, path));
+  }
+
+  forEachValue(callback: (value: Json, path: string) => void): void {
+    const { base, over } = this;
+    if (base !== null) {
+      for (const path in base) if (hasOwn(base, path) && !over?.has(path)) callback(base[path] as Json, path);
+    }
+    if (over) for (const [path, r] of over) callback(r.value, path);
+  }
+
+  *[Symbol.iterator](): IterableIterator<[string, Register]> {
+    const { base, over } = this;
+    if (base !== null) {
+      const stamp = this.baseStamp as Stamp;
+      for (const path in base) if (hasOwn(base, path) && !over?.has(path)) yield [path, { value: base[path] as Json, stamp }];
+    }
+    if (over) yield* over;
+  }
+
+  /** Writes each field `stamp` wins; returns whether any changed. `fields` is kept, so it must never change. */
+  setFields(stamp: Stamp, fields: Readonly<Record<string, Json>>): boolean {
+    if (this.base === null && this.over === null) {
+      for (const path in fields) {
+        if (!hasOwn(fields, path)) continue;
+        this.base = fields;
+        this.baseStamp = stamp;
+        return true;
+      }
+      return false;
+    }
+    let changed = false;
+    for (const path in fields) {
+      if (!hasOwn(fields, path)) continue;
+      const current = this.stampOf(path);
+      if (!current || beats(stamp, current)) {
+        (this.over ??= new Map()).set(path, { value: fields[path] as Json, stamp });
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /** Writes a member if `stamp` wins; returns whether it changed. */
+  setMember(set: string, member: string, present: boolean, stamp: Stamp): boolean {
+    const sets = (this.setMap ??= new Map());
+    let members = sets.get(set);
+    if (!members) {
+      members = new Map();
+      sets.set(set, members);
+    }
+    const current = members.get(member);
+    if (current && !beats(stamp, current.stamp)) return false;
+    members.set(member, { present, stamp });
+    return true;
+  }
+
+  /** The fields grouped by the write that set them: the creating write's own object when nothing beat any of it. */
+  writes(table: StampTable): SerializedWrite[] {
+    const out: SerializedWrite[] = [];
+    const { base, over } = this;
+    if (base !== null) {
+      let fields: Readonly<Record<string, Json>> = base;
+      let shadowed = false;
+      if (over) for (const path of over.keys()) if (hasOwn(base, path)) shadowed = true;
+      if (shadowed) {
+        const left: Record<string, Json> = {};
+        for (const path in base) if (hasOwn(base, path) && !over?.has(path)) left[path] = base[path] as Json;
+        fields = left;
+      }
+      if (Object.keys(fields).length > 0) out.push([table.ref(this.baseStamp as Stamp), fields]);
+    }
+    if (over) for (const w of groupByStamp(table, over)) out.push(w);
+    return out;
+  }
+
+  private stampOf(path: string): Stamp | undefined {
+    const over = this.over?.get(path);
+    if (over) return over.stamp;
+    return this.base !== null && hasOwn(this.base, path) ? (this.baseStamp as Stamp) : undefined;
+  }
+}
+
 export class MergeStore {
-  private readonly records = new Map<EntityKind, Map<string, MutableRecord>>();
+  private readonly records = new Map<EntityKind, Map<string, Entity>>();
   private readonly histories = new Map<string, VersionHistory>();
   private latest: string | null = null;
 
@@ -156,28 +300,14 @@ export class MergeStore {
     for (const env of envelopes) {
       if (this.latest === null || env.hlc > this.latest) this.latest = env.hlc;
       const { op } = env;
+      const stamp: Stamp = { hlc: env.hlc, opId: env.id };
       const record = this.record(op.kind, op.id);
-      let didChange = false;
+      let didChange: boolean;
       if (op.t === 'set') {
-        for (const [path, value] of Object.entries(op.fields)) {
-          const current = record.fields.get(path);
-          if (!current || wins(env.hlc, env.id, current.hlc, current.opId)) {
-            record.fields.set(path, { value, hlc: env.hlc, opId: env.id });
-            didChange = true;
-          }
-        }
+        didChange = record.setFields(stamp, op.fields);
         if (op.kind === 'version') this.recordHistory(op.id, env, op.fields);
       } else {
-        let members = record.sets.get(op.set);
-        if (!members) {
-          members = new Map();
-          record.sets.set(op.set, members);
-        }
-        const current = members.get(op.member);
-        if (!current || wins(env.hlc, env.id, current.hlc, current.opId)) {
-          members.set(op.member, { present: op.present, hlc: env.hlc, opId: env.id });
-          didChange = true;
-        }
+        didChange = record.setMember(op.set, op.member, op.present, stamp);
       }
       if (didChange) changed.set(`${op.kind}/${op.id}`, { kind: op.kind, id: op.id });
     }
@@ -189,7 +319,7 @@ export class MergeStore {
   }
 
   ids(kind: EntityKind): IterableIterator<string> {
-    return (this.records.get(kind) ?? new Map<string, MutableRecord>()).keys();
+    return (this.records.get(kind) ?? new Map<string, Entity>()).keys();
   }
 
   /** The version's recipe writes still in the log, oldest first. */
@@ -210,10 +340,10 @@ export class MergeStore {
         entities.push({
           kind,
           id,
-          writes: groupByStamp(table, record.fields),
+          writes: record.writes(table),
           sets: [...record.sets].map(([set, members]) => [
             set,
-            [...members].map(([member, r]): SerializedMember => [member, r.present, table.ref(r.hlc, r.opId)]),
+            [...members].map(([member, r]): SerializedMember => [member, r.present, table.ref(r.stamp)]),
           ]),
         });
       }
@@ -223,13 +353,17 @@ export class MergeStore {
       history.push({
         versionId,
         base: groupByStamp(table, h.base),
-        entries: h.entries.map((w) => [table.ref(w.hlc, w.opId), w.step, w.fields]),
+        entries: h.entries.map((w) => [table.ref(w), w.step, w.fields]),
       });
     }
     return { format: 2, maxHlc: this.latest, stamps: table.stamps, entities, history };
   }
 
-  /** Rebuilds a store from `serialize()` output; throws on anything malformed. */
+  /**
+   * Rebuilds a store from `serialize()` output; throws on anything
+   * malformed. The fields objects in `data` are kept, not copied: the
+   * caller must not change them after.
+   */
   static deserialize(data: unknown): MergeStore {
     if (!isRecord(data) || data.format !== 2) throw new Error('Store data has an unknown format');
     const store = new MergeStore();
@@ -238,7 +372,7 @@ export class MergeStore {
     if (!Array.isArray(data.stamps) || !Array.isArray(data.entities) || !Array.isArray(data.history)) {
       throw new Error('Store data is incomplete');
     }
-    const stamps: { hlc: string; opId: string }[] = [];
+    const stamps: Stamp[] = [];
     for (const text of data.stamps as unknown[]) {
       const space = typeof text === 'string' ? text.indexOf(' ') : -1;
       const hlc = space > 0 ? (text as string).slice(0, space) : '';
@@ -246,20 +380,21 @@ export class MergeStore {
       if (!isHlc(hlc) || !isId(opId)) throw new Error('Store data has an invalid stamp');
       stamps.push({ hlc, opId });
     }
-    const stamp = (ref: unknown) => {
+    const stamp = (ref: unknown): Stamp => {
       const s = typeof ref === 'number' ? stamps[ref] : undefined;
       if (!s) throw new Error('Store data has an invalid stamp reference');
       return s;
     };
-    const writes = (raw: unknown, into: Map<string, Register>) => {
+    const writes = (raw: unknown, apply: (stamp: Stamp, fields: Readonly<Record<string, Json>>) => void) => {
       if (!Array.isArray(raw)) throw new Error('Store data has invalid fields');
       for (const w of raw as unknown[]) {
         if (!Array.isArray(w) || w.length !== 2 || !isRecord(w[1])) throw new Error('Store data has invalid fields');
-        const { hlc, opId } = stamp(w[0]);
-        for (const [path, value] of Object.entries(w[1])) {
-          if (!isFieldPath(path) || !isBoundedJson(value)) throw new Error('Store data has an invalid field');
-          into.set(path, { value, hlc, opId });
+        const fields = w[1];
+        for (const path in fields) {
+          if (!hasOwn(fields, path)) continue;
+          if (!isFieldPath(path) || !isBoundedJson(fields[path])) throw new Error('Store data has an invalid field');
         }
+        apply(stamp(w[0]), fields as Readonly<Record<string, Json>>);
       }
     };
     for (const raw of data.entities as unknown[]) {
@@ -267,22 +402,19 @@ export class MergeStore {
         throw new Error('Store data has an invalid entity');
       }
       const record = store.record(raw.kind, raw.id);
-      writes(raw.writes, record.fields);
+      writes(raw.writes, (s, fields) => record.setFields(s, fields));
       for (const s of raw.sets as unknown[]) {
         if (!Array.isArray(s) || s.length !== 2 || !isId(s[0], LIMITS.setNameLength) || !Array.isArray(s[1])) {
           throw new Error('Store data has an invalid set');
         }
-        const members = new Map<string, MemberRegister>();
         for (const m of s[1] as unknown[]) {
           if (!Array.isArray(m) || m.length !== 3) throw new Error('Store data has an invalid member');
           const [member, present, ref] = m as unknown[];
           if (!isId(member, LIMITS.memberLength) || typeof present !== 'boolean') {
             throw new Error('Store data has an invalid member');
           }
-          const { hlc, opId } = stamp(ref);
-          members.set(member, { present, hlc, opId });
+          record.setMember(s[0], member, present, stamp(ref));
         }
-        record.sets.set(s[0], members);
       }
     }
     for (const raw of data.history as unknown[]) {
@@ -290,7 +422,9 @@ export class MergeStore {
         throw new Error('Store data has an invalid history');
       }
       const h = store.history(raw.versionId);
-      writes(raw.base, h.base);
+      writes(raw.base, (s, fields) => {
+        for (const path in fields) if (hasOwn(fields, path)) h.base.set(path, { value: fields[path] as Json, stamp: s });
+      });
       for (const e of raw.entries as unknown[]) {
         if (!Array.isArray(e) || e.length !== 3) throw new Error('Store data has an invalid history entry');
         const { hlc, opId } = stamp(e[0]);
@@ -303,7 +437,7 @@ export class MergeStore {
     return store;
   }
 
-  private record(kind: EntityKind, id: string): MutableRecord {
+  private record(kind: EntityKind, id: string): Entity {
     let byId = this.records.get(kind);
     if (!byId) {
       byId = new Map();
@@ -311,7 +445,7 @@ export class MergeStore {
     }
     let record = byId.get(id);
     if (!record) {
-      record = { fields: new Map(), sets: new Map() };
+      record = new Entity();
       byId.set(id, record);
     }
     return record;
@@ -358,13 +492,15 @@ export class MergeStore {
     const drop = h.entries.splice(0, cut);
     for (const write of drop) {
       h.opIds.delete(write.opId);
-      for (const [path, value] of Object.entries(write.fields)) {
-        const current = h.base.get(path);
-        if (!current || wins(write.hlc, write.opId, current.hlc, current.opId)) {
-          h.base.set(path, { value, hlc: write.hlc, opId: write.opId });
-        }
-      }
+      foldInto(h.base, { hlc: write.hlc, opId: write.opId }, write.fields);
     }
+  }
+}
+
+function foldInto(base: Map<string, Register>, stamp: Stamp, fields: Readonly<Record<string, Json>>): void {
+  for (const [path, value] of Object.entries(fields)) {
+    const current = base.get(path);
+    if (!current || beats(stamp, current.stamp)) base.set(path, { value, stamp });
   }
 }
 
