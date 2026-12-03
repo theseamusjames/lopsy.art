@@ -85,6 +85,9 @@ pub const MAX_DCP_BYTES: usize = 16 << 20;
 /// The most cells one table may have: 2^18 (a 90 × 30 × 32 map is 86,400;
 /// an 8 MB table is far beyond any real one).
 pub const MAX_TABLE_CELLS: usize = 1 << 18;
+/// The largest saturation or value scale a table cell keeps (real ones are
+/// near 1); larger ones are read as this.
+pub const MAX_TABLE_SCALE: f32 = 16.0;
 /// The most points a tone curve may have.
 pub const MAX_CURVE_POINTS: usize = 8192;
 /// The longest name or camera model kept, in characters.
@@ -251,8 +254,11 @@ fn table(entries: &[IfdEntry], tag: u16, dims: (u32, u32, u32), srgb_value: bool
         if !(hue.is_finite() && sat.is_finite() && val.is_finite()) {
             return Err(format!("{what} has a value that is not a number"));
         }
-        // A negative scale means nothing; it is read as none.
-        cells.push([hue, sat.max(0.0), val.max(0.0)]);
+        // A negative scale means nothing; it is read as none. The GPU holds
+        // the cells as half floats, where anything past 65,504 is infinite
+        // and gives NaN pixels: the shift is wrapped into ±180 degrees (the
+        // same turn) and the scales kept to 0..MAX_TABLE_SCALE.
+        cells.push([hue - 360.0 * (hue / 360.0).round(), sat.clamp(0.0, MAX_TABLE_SCALE), val.clamp(0.0, MAX_TABLE_SCALE)]);
     }
     Ok(Some(HsvTable { hue_divisions: dims.0, saturation_divisions: dims.1, value_divisions: dims.2, srgb_value, cells }))
 }
@@ -833,6 +839,23 @@ mod tests {
             assert_eq!(d.base_curve.as_ref().map(Vec::len), Some(TONE_LUT_SIZE));
             assert_eq!(d.illuminants, vec![17, 21]);
         }
+    }
+
+    #[test]
+    fn cells_past_what_a_half_float_holds_are_brought_in() {
+        let mut cells = identity_table(6, 2, 1);
+        cells[0] = 1.0e9;
+        cells[1] = 1.0e9;
+        cells[5] = 70_000.0;
+        cells[6] = -190.0;
+        cells[9] = 540.0;
+        let w = base().tag(50937, Value::Long(vec![6, 2, 1])).tag(50938, Value::Float(cells));
+        let p = CameraProfile::parse(&w.bytes()).expect("parses");
+        let (map, _) = p.hue_sat_map.expect("map");
+        let c = &map.cells;
+        // Every cell fits a half float; the shifts are the same turns.
+        assert!(c.iter().flatten().all(|v| v.abs() <= 180.0), "{c:?}");
+        assert_eq!((c[0][1], c[1][2], c[2][0], c[3][0].abs()), (MAX_TABLE_SCALE, MAX_TABLE_SCALE, 170.0, 180.0));
     }
 
     #[test]
