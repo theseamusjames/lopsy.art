@@ -43,8 +43,24 @@ export function compareHlc(a: string, b: string): number {
 }
 
 /**
+ * A stamp from elsewhere more than this ahead of the device clock comes
+ * from a device whose clock is wrong: it is merged as written (every
+ * device must merge alike), but no clock moves to it, or one wrong clock
+ * would drag every device's into its future, and a stamp at the maximum
+ * would stop clocks advancing.
+ */
+export const MAX_CLOCK_AHEAD_MS = 24 * 60 * 60 * 1000;
+
+/** Whether `stamp` is more than `MAX_CLOCK_AHEAD_MS` ahead of `nowMs`. */
+export function isTooFarAhead(stamp: string, nowMs: number): boolean {
+  const s = parseHlc(stamp);
+  return s !== null && s.wall > nowMs + MAX_CLOCK_AHEAD_MS;
+}
+
+/**
  * One device's clock. `now()` is strictly greater than every stamp it has
- * issued or received, even when the wall clock stalls or moves backwards.
+ * issued or received, even when the wall clock stalls or moves backwards,
+ * except received stamps too far ahead (`MAX_CLOCK_AHEAD_MS`).
  */
 export class HybridClock {
   readonly device: string;
@@ -69,10 +85,13 @@ export class HybridClock {
     return encodeHlc({ wall: this.wall, counter: this.counter, device: this.device });
   }
 
-  /** Moves past a stamp seen from elsewhere; invalid stamps are ignored. */
+  /**
+   * Moves past a stamp seen from elsewhere; invalid stamps, and stamps more
+   * than `MAX_CLOCK_AHEAD_MS` ahead of the wall clock, are ignored.
+   */
   receive(remote: string): void {
     const r = parseHlc(remote);
-    if (!r) return;
+    if (!r || isTooFarAhead(remote, this.physical())) return;
     if (r.wall > this.wall || (r.wall === this.wall && r.counter > this.counter)) {
       this.wall = r.wall;
       this.counter = r.counter;

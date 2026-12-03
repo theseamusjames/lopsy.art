@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareHlc, encodeHlc, HybridClock, parseHlc } from './hlc';
+import { compareHlc, encodeHlc, HybridClock, isTooFarAhead, MAX_CLOCK_AHEAD_MS, parseHlc } from './hlc';
 
 describe('hlc encoding', () => {
   it('round trips and sorts as plain strings', () => {
@@ -51,6 +51,17 @@ describe('HybridClock', () => {
     b.receive(fromA);
     const fromB = b.now();
     expect(compareHlc(fromB, fromA)).toBe(1);
+  });
+
+  it('does not follow a clock more than a day ahead, even to the maximum', () => {
+    const day = MAX_CLOCK_AHEAD_MS;
+    const clock = new HybridClock('dev', () => 10 * day);
+    clock.receive(encodeHlc({ wall: 11 * day - 1, counter: 3, device: 'near' }));
+    expect(parseHlc(clock.now())).toEqual({ wall: 11 * day - 1, counter: 4, device: 'dev' });
+    const wrong = encodeHlc({ wall: 999_999_999_999_999, counter: 99_999, device: 'wrong' });
+    expect(isTooFarAhead(wrong, 10 * day)).toBe(true);
+    clock.receive(wrong);
+    expect(parseHlc(clock.now())?.wall).toBe(11 * day - 1);
   });
 
   it('ignores garbage stamps', () => {

@@ -11,6 +11,7 @@ import { notifyAll } from '../listeners';
 import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
 import { withSignal } from '../storage/with-signal';
 import { DecodeError } from './gzip';
+import { isTooFarAhead } from './hlc';
 import { isDeviceId } from './ids';
 import { decodeSegment, encodeSegmentLines, nextSegmentLines, parseSegmentName, SEGMENT_MIME_TYPE, segmentName } from './journal';
 import { ROLES } from './layout';
@@ -784,6 +785,7 @@ export class SyncEngine {
         applied = true;
         continue;
       }
+      this.checkClock(device, ops);
       const changed = this.o.store.applyOps(ops);
       if (changed.some((c) => c.kind === 'setting')) this.settingsDirty = true;
       this.bk.opsSinceSnapshot += ops.length;
@@ -897,6 +899,19 @@ export class SyncEngine {
     this.problems.push(problem);
     if (this.problems.length > MAX_PROBLEMS) this.problems.splice(0, this.problems.length - MAX_PROBLEMS);
     this.setStatus({ problems: [...this.problems] });
+  }
+
+  /**
+   * Reports a device whose changes are stamped more than a day ahead of
+   * this clock. They merge as written (every device must merge alike), so
+   * a change made here to the same field loses to them until that date.
+   */
+  private checkClock(device: string, ops: readonly OpEnvelope[]): void {
+    const now = this.o.now();
+    if (!ops.some((op) => isTooFarAhead(op.hlc, now))) return;
+    this.report(
+      `A device's clock is wrong (${device}): its changes are dated more than a day ahead, and changes made here to the same photos may not take effect until then.`,
+    );
   }
 
   private recordUnreadable(entry: string): void {

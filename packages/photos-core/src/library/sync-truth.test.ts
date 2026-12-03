@@ -91,6 +91,26 @@ describe('sync tells the truth', () => {
     expect(timers.pending.size).toBeGreaterThan(0);
   });
 
+  it("reports a device whose clock is days ahead, and keeps this device's clock", async () => {
+    const adapter = new TestAdapter();
+    const realNow = Date.now();
+    const ahead = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: false, now: () => realNow + 3 * 86_400_000 });
+    ahead.setSetting('from-the-future', 1);
+    await ahead.syncNow();
+    const here = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: false, now: () => realNow });
+    await here.syncNow();
+    expect(here.getView().settings.get('from-the-future')).toBe(1);
+    expect(here.getSyncStatus().problems?.some((p) => p.includes("A device's clock is wrong"))).toBe(true);
+    // Its own stamps stay on its own clock: a later change elsewhere is not outranked by days.
+    here.setSetting('mine', 2);
+    await here.syncNow();
+    const third = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: false, now: () => realNow + 60_000 });
+    third.setSetting('mine', 3);
+    await third.syncNow();
+    await here.syncNow();
+    expect(here.getView().settings.get('mine')).toBe(3);
+  });
+
   it('fails a device write that never settles', async () => {
     const adapter = new TestAdapter();
     const store = new FlakyStore();
