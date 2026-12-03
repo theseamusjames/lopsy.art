@@ -1,5 +1,5 @@
 import { useLibraryPrintShelf } from '../../edit/print-preview';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CameraProfileStore } from '../../edit/camera-profile-import';
 import { Paintbrush, RotateCw } from 'lucide-react';
 import type { Asset, AssetId, Json, PresetId, PreviewRef, Version, VersionId } from '@lopsy/photos-core/library/types';
@@ -12,7 +12,7 @@ import { versionsByAsset, type ItemId } from '../../library/items';
 import { currentStripId, editTargetOf, filmstripEntries, type PhotoVersion } from '../../library/filmstrip';
 import { setThumbnailView } from '../preview-cache';
 import { useUi } from '../store';
-import { useOrderedIds, usePresets, usePreviewUrl, type PreviewUrlOptions } from '../hooks';
+import { useOrderedIds, usePresets, usePreviewUrl } from '../hooks';
 import { EditView } from '../../edit/EditView/EditView';
 import { EditNotice } from '../../edit/EditNotice/EditNotice';
 import { getBackend } from '../backend-registry';
@@ -297,36 +297,71 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
 interface LibraryStripPictureProps {
   readonly thumb: PreviewRef | null;
   readonly label: string;
-  readonly read: PreviewUrlOptions;
+  /** `PreviewUrlOptions`, as primitives so the picture renders again only when one changes. */
+  readonly position: number | undefined;
+  readonly load: boolean | undefined;
+  readonly list: string | undefined;
 }
 
 /** A filmstrip tile's thumbnail, read through the thumbnail queue once the tile is near the strip's view. */
-function LibraryStripPicture({ thumb, label, read }: LibraryStripPictureProps) {
-  return <FilmstripPicture url={usePreviewUrl(thumb, 'thumb', read)} label={label} />;
+const LibraryStripPicture = memo(function LibraryStripPicture({ thumb, label, position, load, list }: LibraryStripPictureProps) {
+  return <FilmstripPicture url={usePreviewUrl(thumb, 'thumb', { position, load, list })} label={label} />;
+});
+
+/** `next`, or `previous` when they hold the same values in the same order: what a memoised strip keeps. */
+function sameOr<T>(previous: readonly T[] | null, next: readonly T[], same: (a: T, b: T) => boolean): readonly T[] {
+  if (!previous || previous.length !== next.length) return next;
+  for (let i = 0; i < next.length; i += 1) if (!same(previous[i] as T, next[i] as T)) return next;
+  return previous;
 }
+
+const sameItem = (a: FilmstripItem, b: FilmstripItem) => a.id === b.id && a.label === b.label;
+const sameThumb = (a: PreviewRef | null, b: PreviewRef | null) => a === b || (a !== null && b !== null && a.fileId === b.fileId && a.recipeHash === b.recipeHash);
 
 /**
  * The grid's tiles for the filmstrip: its photos and their versions' own
  * tiles, without Lopsy documents (library/filmstrip.ts), and the open one.
  * Each tile reads its thumbnail once it is in or near the strip's view.
+ * The items and the thumbnails stay the same objects while the library
+ * changes under them without changing them (a rating, an edit elsewhere),
+ * so the memoised strip does not render again.
  */
 function useFilmstrip(
   orderedIds: readonly ItemId[],
   open: PhotoVersion,
-): { items: FilmstripItem[]; currentId: ItemId; thumbnails: FilmstripThumbnails } {
+): { items: readonly FilmstripItem[]; currentId: ItemId; thumbnails: FilmstripThumbnails } {
   // The strip reads the photos and their versions' thumbnails, not the albums or settings.
   const assets = useLibrarySelector((v) => v.assets);
   const versions = useLibrarySelector((v) => v.versions);
   const entries = useMemo(() => filmstripEntries(orderedIds, { assets, versions }), [orderedIds, assets, versions]);
   const currentId = currentStripId(entries, { assets }, open);
-  const thumbs = useMemo(() => new Map(entries.map((e) => [e.id, e.thumb])), [entries]);
-  const items = useMemo(() => entries.map((e) => ({ id: e.id, label: e.label, thumbnail: null })), [entries]);
-  const thumbnails = useMemo<FilmstripThumbnails>(
-    () => ({
-      render: (item, read) => <LibraryStripPicture thumb={thumbs.get(item.id) ?? null} label={item.label} read={read} />,
+  const kept = useRef<{ items: readonly FilmstripItem[]; thumbs: readonly (PreviewRef | null)[] } | null>(null);
+  const { items, thumbList } = useMemo(() => {
+    const was = kept.current;
+    return {
+      items: sameOr(
+        was?.items ?? null,
+        entries.map((e): FilmstripItem => ({ id: e.id, label: e.label, thumbnail: null })),
+        sameItem,
+      ),
+      thumbList: sameOr(
+        was?.thumbs ?? null,
+        entries.map((e) => e.thumb),
+        sameThumb,
+      ),
+    };
+  }, [entries]);
+  useEffect(() => {
+    kept.current = { items, thumbs: thumbList };
+  }, [items, thumbList]);
+  const thumbnails = useMemo<FilmstripThumbnails>(() => {
+    const thumbs = new Map(items.map((item, i) => [item.id, thumbList[i] ?? null]));
+    return {
+      render: (item, read) => (
+        <LibraryStripPicture thumb={thumbs.get(item.id) ?? null} label={item.label} position={read.position} load={read.load} list={read.list} />
+      ),
       onView: setThumbnailView,
-    }),
-    [thumbs],
-  );
+    };
+  }, [items, thumbList]);
   return { items, currentId, thumbnails };
 }

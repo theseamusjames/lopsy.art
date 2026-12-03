@@ -16,6 +16,10 @@
   list-style: none;
 }
 
+.spacer {
+  flex-shrink: 0;
+}
+
 .item {
   display: flex;
   align-items: center;
