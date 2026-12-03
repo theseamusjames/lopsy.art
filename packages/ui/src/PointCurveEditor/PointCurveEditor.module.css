@@ -4,10 +4,10 @@
   gap: var(--space-2);
 }
 
-.curveEditor {
+/* Its proportions come from the box (an inline aspect-ratio), so a point stays round. */
+.editor {
   display: block;
   width: 100%;
-  aspect-ratio: 1;
   overflow: visible;
   background: var(--color-bg-primary);
   border: 1px solid var(--color-border-subtle);
@@ -17,20 +17,24 @@
   user-select: none;
 }
 
-.curveEditor[data-disabled] {
+.editor[data-disabled] {
   opacity: 0.5;
   cursor: default;
 }
 
 .grid line,
-.diagonal {
+.reference {
   stroke: var(--color-border-subtle);
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }
 
-.diagonal {
+.reference {
   stroke-dasharray: 3 3;
+}
+
+.middle {
+  stroke: var(--color-text-secondary);
 }
 
 .curve {
@@ -47,6 +51,10 @@
   vector-effect: non-scaling-stroke;
 }
 
+.point[data-active] {
+  fill: var(--curve-color);
+}
+
 .target {
   fill: transparent;
   stroke: none;
@@ -54,15 +62,22 @@
 }
 
 .target:focus-visible {
-  stroke: var(--ph-focus-ring);
+  stroke: var(--color-focus-ring);
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
 }
 
+.footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+}
+
 .add {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  align-self: flex-start;
   gap: var(--space-1);
   height: 24px;
   padding: 0 var(--space-2);
@@ -86,8 +101,18 @@
 }
 
 .add:focus-visible {
-  outline: 2px solid var(--ph-focus-ring);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
+}
+
+.readout {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .srOnly {

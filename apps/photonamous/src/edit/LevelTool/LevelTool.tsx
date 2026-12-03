@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useLayer } from '@lopsy/ui/a11y/use-layer';
 import { clientToStage, type ClientOrigin } from '../stage-point';
-import { usePointerDrag } from '../../components/use-pointer-drag';
+import { usePointerDrag } from '@lopsy/ui/hooks/use-pointer-drag';
 import styles from './LevelTool.module.css';
 
 export interface LevelToolProps {

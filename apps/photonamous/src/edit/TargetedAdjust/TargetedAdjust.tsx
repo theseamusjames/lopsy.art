@@ -1,6 +1,6 @@
 import { type PointerEvent } from 'react';
 import { useLayer } from '@lopsy/ui/a11y/use-layer';
-import { usePointerDrag } from '../../components/use-pointer-drag';
+import { usePointerDrag } from '@lopsy/ui/hooks/use-pointer-drag';
 import { handleRadioKeys, radioTabIndex } from '@lopsy/ui/a11y/radio-keys';
 import type { Point } from '../../engine/areas';
 import { clientToDoc, isOnDocument, type DocumentSize, type StageBox } from '../stage-point';

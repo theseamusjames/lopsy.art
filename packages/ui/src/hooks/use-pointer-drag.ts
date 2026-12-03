@@ -64,11 +64,10 @@ function sampleOf(e: { clientX: number; clientY: number; shiftKey: boolean; altK
 }
 
 /**
- * One pointer drag on an on-photo overlay (area and spot handles, Level,
- * the targeted adjust, the colour field, guides): a press starts it, moves
- * follow it, and it ends exactly once, let go (`onEnd`) or taken away
- * (`onCancel`) however that happens. The pattern of `use-stroke-painting`,
- * for drags that are not strokes.
+ * One pointer drag (a curve's point; in Photonamous the on-photo
+ * overlays: area and spot handles, Level, the targeted adjust, the colour
+ * field, guides): a press starts it, moves follow it, and it ends exactly
+ * once, let go (`onEnd`) or taken away (`onCancel`) however that happens.
  */
 export function usePointerDrag<T>(options: PointerDragOptions<T>): PointerDrag<T> {
   const latest = useRef(options);
