@@ -1576,6 +1576,120 @@ fn the_gamut_warning_marks_the_live_frame_for_its_proof_and_never_an_export() {
     assert_no_gpu_errors();
 }
 
+/// SYNTHETIC ICC profiles the tests write themselves (an invented printer
+/// of a known gamut): `engine/core/tests/support/synthetic_icc.rs`.
+#[path = "../core/tests/support/synthetic_icc.rs"]
+mod synthetic_icc;
+
+#[test]
+fn the_print_preview_matches_its_cpu_reference() {
+    use lopsy_core::icc::{Intent, Profile};
+    use lopsy_core::print_preview::{bake, print_preview_reference, PreviewOptions};
+    let Some(mut engine) = engine(4, 4) else { return };
+    let program = engine.shaders.print_preview().expect("compiles");
+    let profile = Profile::parse(&synthetic_icc::lut_profile(synthetic_icc::Tables::V4, synthetic_icc::Device::Rgb, false)).expect("profile");
+    let options = PreviewOptions { intent: Intent::Perceptual, paper_white: true, ink_black: true };
+    let table = bake(&profile, &options).expect("bakes");
+    let texture = lopsy_engine::develop::print_preview::upload(&mut engine, None, &table).expect("uploads");
+    // Ramps from grey to saturated colours, above white and below black, and the working-space test picture.
+    let mut rendered = Vec::new();
+    for end in [[0.9f32, 0.05, 0.02], [0.0, 0.6, 0.1], [0.05, 0.1, 0.9], [3.0, 2.5, 2.0], [-0.05, 0.02, 0.0]] {
+        for i in 0..32 {
+            let t = i as f32 / 31.0;
+            let c = end.map(|e| 0.2 + t * (e - 0.2));
+            rendered.extend_from_slice(&[c[0], c[1], c[2], if i % 5 == 0 { 0.5 } else { 1.0 }]);
+        }
+    }
+    rendered.extend(working_space_picture());
+    let rows = (rendered.len() / 64) as u32;
+    let input = as_halves(&rendered);
+    let src = float_texture(&mut engine, 16, &rendered);
+    for warn in [false, true] {
+        let dst = engine.texture_pool.acquire(16, rows).expect("texture");
+        let params = lopsy_engine::develop::print_preview::params(table.size as i32, warn);
+        assert!(engine.pass(&program, params).texture("u_tex", src).texture("u_table", texture).draw(Target::Texture(dst)));
+        let got = floats(&engine, dst);
+        engine.texture_pool.release(dst);
+        let expected = print_preview_reference(&input, &table, warn);
+        let (mut worst, mut marked, mut edges) = (0f32, 0, 0);
+        for (i, (g, (e, px))) in got.chunks(4).zip(expected.chunks(4).zip(input.chunks(4))).enumerate() {
+            assert_eq!(g[3], px[3], "pixel {i} keeps its alpha");
+            if warn {
+                // The measure near the threshold may fall either side by a rounding.
+                let grey = lopsy_core::output::GAMUT_WARNING_GREY;
+                let cpu_marks = e[..3] == [grey; 3];
+                let gpu_marks = g[..3].iter().all(|&v| (v - grey).abs() <= grey / 1024.0);
+                if cpu_marks != gpu_marks {
+                    edges += 1;
+                    continue;
+                }
+                marked += usize::from(cpu_marks);
+            }
+            for k in 0..3 {
+                worst = worst.max((g[k] - e[k]).abs() / e[k].abs().max(0.05));
+            }
+        }
+        let n = got.len() / 4;
+        eprintln!("print preview, warn {warn}: worst relative difference {worst}, {marked} of {n} marked, {edges} on an edge");
+        // Half-float texels and output, trilinear weights in f32 on both sides.
+        assert!(worst < 4e-3, "warn {warn}: worst {worst}");
+        assert!(edges <= 2, "warn {warn}: {edges} pixels disagree on the gamut");
+        if warn {
+            assert!(marked > 20 && marked < n - 20, "the picture crosses the printer's gamut ({marked} of {n})");
+        }
+    }
+    assert_no_gpu_errors();
+}
+
+#[test]
+fn the_print_preview_shows_on_the_live_frame_and_never_in_an_export() {
+    let Some(mut engine) = engine(8, 4) else { return };
+    commands::layer::add_layer(&mut engine, &layer_json("art", 0, 0, 8, 4, 1.0)).expect("layer");
+    // Saturated red on the left, far outside the invented printer's gamut; a grey on the right, inside.
+    let texels: Vec<[u8; 4]> = (0..32).map(|i| if i % 8 < 4 { [255, 0, 0, 255] } else { [128, 128, 128, 255] }).collect();
+    commands::layer::upload_layer_pixels(&mut engine, "art", texels.as_flattened(), 8, 4, 0, 0).expect("pixels");
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    let exports = |engine: &mut EngineInner| {
+        (
+            now(compositor::composite_for_export(engine)),
+            now(compositor::composite_for_export_u16_to(engine, OutputTarget::Srgb)),
+            now(compositor::export_png_16(engine, 0)),
+        )
+    };
+    let frame = |engine: &mut EngineInner| {
+        engine.needs_recomposite = true;
+        compositor::render(engine);
+        now(engine.gpu().read_rgba(engine.composite_texture, 0, 0, 8, 4))
+    };
+    let before = exports(&mut engine);
+    let histogram = now(commands::develop::read_develop_histogram(&mut engine));
+    let shown = frame(&mut engine);
+    let profile = synthetic_icc::lut_profile(synthetic_icc::Tables::Lut16, synthetic_icc::Device::Rgb, false);
+    let summary = commands::develop::set_print_preview(&mut engine, &profile, 1, false, false).expect("profile");
+    assert!(summary.contains("Synthetic small-gamut printer"), "{summary}");
+    assert_eq!(frame(&mut engine), shown, "set but not shown");
+    commands::develop::show_print_preview(&mut engine, true, false);
+    let previewed = frame(&mut engine);
+    assert_ne!(previewed[..4], shown[..4], "the red is printed duller");
+    commands::develop::show_print_preview(&mut engine, true, true);
+    let warned = frame(&mut engine);
+    for (i, (w, p)) in warned.chunks(4).zip(previewed.chunks(4)).enumerate() {
+        if i % 8 < 4 {
+            assert!(w[0] == w[1] && w[1] == w[2] && (127..=128).contains(&w[0]), "pixel {i} is {w:?}");
+        } else {
+            assert_eq!(w, p, "pixel {i} is inside the printer's gamut");
+        }
+    }
+    assert_eq!(exports(&mut engine), before, "exports never show it");
+    assert_eq!(now(commands::develop::read_develop_histogram(&mut engine)), histogram, "nor do the statistics");
+    // A profile that cannot be read leaves the preview as it was.
+    assert!(commands::develop::set_print_preview(&mut engine, &profile[..200], 1, false, false).is_err());
+    assert_eq!(frame(&mut engine), warned);
+    commands::develop::clear_print_preview(&mut engine);
+    assert_eq!(frame(&mut engine), shown, "cleared");
+    assert_no_gpu_errors();
+}
+
 #[test]
 fn an_srgb_photo_shows_no_gamut_warning_under_an_srgb_proof() {
     // Every combination of the ends and a few values near them and in the

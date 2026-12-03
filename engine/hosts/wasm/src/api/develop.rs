@@ -535,6 +535,38 @@ pub fn set_gamut_warning(engine: &mut Engine, color_space: i32) {
     lopsy_engine::commands::develop::set_gamut_warning(&mut engine.inner, lopsy_engine::commands::develop::gamut_warning_proof(color_space))
 }
 
+/// What an ICC profile is, as JSON (`description`, `device` "rgb" or
+/// "cmyk", `class`, `version`, `hasPerceptual`, `hasGamutTag`,
+/// `isMatrix`), or the sentence that says why it cannot preview a print.
+/// No engine needed.
+#[wasm_bindgen(js_name = "describePrintProfile")]
+pub fn describe_print_profile(profile: &[u8]) -> Result<String, JsError> {
+    lopsy_engine::commands::develop::describe_print_profile(profile).map_err(|e| JsError::new(&e))
+}
+
+/// Bakes the print preview of an ICC profile: `intent` 0 perceptual, 1
+/// relative colorimetric; the paper's white and the ink's black shown or
+/// not. Kept until cleared; shown with `showPrintPreview`. A profile that
+/// cannot be read leaves the preview as it was and throws the sentence.
+/// Returns the profile's description as `describePrintProfile` does.
+#[wasm_bindgen(js_name = "setPrintPreview")]
+pub fn set_print_preview(engine: &mut Engine, profile: &[u8], intent: u32, paper_white: bool, ink_black: bool) -> Result<String, JsError> {
+    lopsy_engine::commands::develop::set_print_preview(&mut engine.inner, profile, intent, paper_white, ink_black).map_err(|e| JsError::new(&e))
+}
+
+/// Shows the print preview on screen only (never in exports), with its
+/// gamut warning when `warn`. Needs the working space and a profile.
+#[wasm_bindgen(js_name = "showPrintPreview")]
+pub fn show_print_preview(engine: &mut Engine, show: bool, warn: bool) {
+    lopsy_engine::commands::develop::show_print_preview(&mut engine.inner, show, warn)
+}
+
+/// Forgets the print preview's profile.
+#[wasm_bindgen(js_name = "clearPrintPreview")]
+pub fn clear_print_preview(engine: &mut Engine) {
+    lopsy_engine::commands::develop::clear_print_preview(&mut engine.inner)
+}
+
 readback_export! {
     /// `[temperature, tint]` (recipe units) that make the patch of
     /// `radius` document pixels around (x, y) neutral. Read before the RAW

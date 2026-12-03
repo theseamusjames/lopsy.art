@@ -72,6 +72,9 @@ engine/
       perspective_lines.rs # Automatic perspective: straight edges (LSD-style), their upright and level
                       # families, each family's vanishing point and how precisely it is known
       output.rs       # The develop output step: roll-off, gamut mapping, transfer, dither
+      icc/            # ICC profiles (versions 2 and 4) of RGB and CMYK printers, from the specification: matrix/TRC,
+                      # mft1, mft2, mAB and mBA tables, wtpt, desc, gamt; hardened like the decoders
+      print_preview.rs # A print preview: a profile's round trip baked into a 3D table, its gamut measure, its CPU reference
       frame.rs        # The export frame: a photo on a canvas with a background, a border and a film edge
       output_sharpen.rs # Output sharpening of an export's photo at its exported size (unsharp mask on encoded luma)
       watermark.rs    # A watermark over an export's photo, and the export photo pass's whole CPU reference
@@ -179,6 +182,7 @@ gpu/shaders/
     haze.wgsl             # Haze on scene data, before the tone pass (working space on)
     color_mixer.wgsl, areas.wgsl, area_layer.wgsl, finish.wgsl, clip_warning.wgsl
     gamut_warning.wgsl    # Screen only, before the output step: grey where a proof space cannot hold the colour
+    print_preview.wgsl    # Screen only, before the gamut warning: the photo through a printer's ICC profile (a baked 3D table)
     area_mask_build.wgsl  # A composed area's mask: its components combined into its channel of a mask texture
     stroke_segments.wgsl  # Brush strokes as exact coverage, up to 16 segments a draw (develop/strokes.rs)
     stroke_edges.wgsl     # The same for a stroke that follows edges: coverage kept to what is like the brush's centre
@@ -222,7 +226,7 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   screen's space.
 - Every stage has a CPU reference in `lopsy-core` (`raf::develop`,
   `detail`, `denoise`, `linear_detail`, `color_mixer`, `areas`, `mask`, `spots`, `finish`, `working_space`, `tone`, `film_look`, `scene_tone`, `look`,
-  `output`). Change a shader and its
+  `output`, `print_preview`). Change a shader and its
   reference together; the tests compare them.
 - **Camera colour.** The RAW step takes a white-balance gain (`wbRatio`)
   and a camera matrix (`camToRgb`, to linear sRGB, carried on to Rec.
@@ -294,7 +298,7 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   adds to a tile's apron. The HDR read is encoded for the arithmetic and
   decoded after. Unset, every path is byte-identical to one without it.
   `tests/export_photo.rs` compares the shader with the reference.
-- Screen-only views (overlays, clipping warning, mask view) run only in the
+- Screen-only views (overlays, clipping and gamut warnings, the print preview, mask view) run only in the
   live `compositor::composite`, never on an export path, and a test checks
   that exports are byte-identical with them on.
 - `tests/render.rs` compares every stage's shader with its reference on

@@ -4,6 +4,7 @@ import { axeViolations } from './axe';
 import { generatedJpeg, importStrip, tiles, toast } from './library';
 import { newMask } from './masks';
 import { exportTab } from './export-dialog';
+import { SYNTHETIC_PRINT_PROFILE } from './print-profiles';
 
 /**
  * Accessibility (WCAG 2.2 AA): axe-core's rules run on every view of the
@@ -473,6 +474,22 @@ test('every view, as a user reaches it', async ({ page }) => {
     await expect(edit.getByTestId('hidden-badge')).toHaveText('Without Spot fixes');
   });
   await edit.getByRole('button', { name: 'Hide Spot fixes', exact: true }).click();
+
+  await step(page, 'edit view, preview a print, options open with no profile', async () => {
+    await edit.getByTestId('print-preview-options').click();
+    await expect(edit.getByTestId('print-preview-panel')).toContainText('No printer profiles yet');
+  });
+  await step(page, 'edit view, preview a print, a SYNTHETIC profile added and the warning on', async () => {
+    await edit.getByTestId('print-profile-input').setInputFiles(SYNTHETIC_PRINT_PROFILE);
+    await expect(edit.getByTestId('tool-print-preview')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+    await edit.getByTestId('print-preview-warn').check();
+  });
+  await page.keyboard.press('Escape');
+  await step(page, 'edit view, preview a print on, options closed', async () => {
+    await expect(edit.getByTestId('print-preview-panel')).toBeHidden();
+  });
+  await edit.getByTestId('tool-print-preview').click();
+  await expect(edit.getByTestId('tool-print-preview')).toHaveAttribute('aria-pressed', 'false');
 
   await step(page, 'edit view, split before and after', async () => {
     await edit.getByRole('button', { name: 'Split' }).click();

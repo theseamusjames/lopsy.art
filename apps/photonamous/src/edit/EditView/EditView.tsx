@@ -118,6 +118,9 @@ import { useStraightenGrid } from './use-straighten-grid';
 import { isRangeComponent } from '../range-edit';
 import { usePixelReadout } from './use-pixel-readout';
 import { useClippingWarningOnEngine } from '../clipping-warning';
+import { usePrintPreviewOnEngine, type PrintProfileShelf } from '../print-preview';
+import { PrintPreview } from '../PrintPreview/PrintPreview';
+import { describePrintProfileBytes } from '../../engine/print-profile';
 import { useGrainSeed } from '../grain-seed';
 import { useAltDragViews } from '../alt-drag-views';
 import { editPageTitle, useDocumentTitle, useFocusKept, useFocusOnOpen, useFocusReturn } from '../edit-page';
@@ -166,6 +169,8 @@ export interface EditViewProps {
   readonly onDeleteVersion?: (versionId: VersionId) => void;
   /** Built-in and the user's edit presets (deleted ones left out). Shows the Presets list. */
   readonly presets?: readonly Preset[];
+  /** The printer profiles kept in the library, for Preview a print (print-preview.ts); without them the control is not shown. */
+  readonly printProfiles?: PrintProfileShelf;
   /** Save preset…: the current edit's chosen groups (`LibrarySession.savePreset`). */
   readonly onSavePreset?: (name: string, recipe: Recipe, groups: readonly RecipeGroupId[]) => void;
   readonly onDeletePreset?: (presetId: PresetId) => void;
@@ -273,6 +278,7 @@ export function EditView({
   onPasteEdits,
   canPasteEdits = true,
   presets,
+  printProfiles,
   onSavePreset,
   onDeletePreset,
   onDone,
@@ -298,6 +304,7 @@ export function EditView({
   // What this photo's sharpening and noise-reduction defaults depend on, from its record, as every renderer takes them.
   const facts = useMemo(() => photoFacts(asset), [asset]);
   useClippingWarningOnEngine(engine);
+  usePrintPreviewOnEngine(engine, printProfiles);
   useGrainSeed(engine, asset.id);
   useEditSizes(engine, view, status.kind === 'ready');
   useFullSize(engine, status.kind === 'ready', photoKey);
@@ -1898,6 +1905,15 @@ export function EditView({
         </h1>
         {/* The tools, in groups with a line between them: clipping warnings, framing, undo and redo, then copy and paste edits. */}
         <ClippingButtons bins={histogram?.bins ?? null} isDisabled={!canEdit} isHdr={(histogram?.hdrWhiteBin ?? null) !== null} />
+        {printProfiles && (
+          <PrintPreview
+            shelf={printProfiles}
+            describe={describePrintProfileBytes}
+            isDisabled={!canEdit}
+            // The 8-bit fallback has no working space for the preview to run in.
+            {...(canEdit && engine && !engine.canExportHdr() ? { unavailable: 'Preview a print needs graphics that draw in floating point, which this browser does not offer.' } : {})}
+          />
+        )}
         <span className={styles.toolDivider} aria-hidden data-testid="tool-divider" />
         <div className={styles.toolGroup}>
           <button

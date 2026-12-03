@@ -15,6 +15,7 @@ import type { InterruptedImport } from '@lopsy/photos-core/import/interrupted';
 import type { SignInState } from '@lopsy/photos-core/auth/types';
 import type { FileId, StorageQuota } from '@lopsy/photos-core/storage/types';
 import type { RepairReport } from '@lopsy/photos-core/library/repair';
+import type { NewPrintProfile, PrintProfile } from '@lopsy/photos-core/library/print-profiles';
 import type { ExportPreview, ExportPreviewOptions } from '../engine/export-renderer';
 import type { ZipTarget } from './save-file';
 import type { ExportExtras } from '../library/export-size';
@@ -235,6 +236,15 @@ export interface PhotosBackend {
 
   /** Stores the Edit view's rendered previews as the version's thumb and screen, replacing the old ones. */
   storeEditPreviews(session: LibrarySession, versionId: VersionId, previews: EditPreviews): Promise<void>;
+
+  /** Keeps a printer profile in the library (`Library data/print profiles/`), for the print preview. */
+  addPrintProfile(session: LibrarySession, profile: NewPrintProfile): Promise<PrintProfile>;
+
+  /** A kept printer profile's file. */
+  readPrintProfile(session: LibrarySession, profile: PrintProfile): Promise<Blob>;
+
+  /** Forgets a printer profile and moves its file to the storage's trash. */
+  removePrintProfile(session: LibrarySession, profile: PrintProfile): Promise<void>;
 
   /** Tombstones the assets and moves their original files to the storage's trash. */
   trashAssets(session: LibrarySession, assetIds: readonly AssetId[]): Promise<void>;
