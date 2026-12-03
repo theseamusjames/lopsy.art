@@ -1,4 +1,6 @@
 import { useRef, type PointerEvent } from 'react';
+import { clientToDoc, docScale, docToStage, type ClientOrigin, type StageGeometry } from '../stage-point';
+import { usePointerDrag } from '../use-pointer-drag';
 import type { LinearGeometry, RadialGeometry } from '@lopsy/photos-core/library/recipe';
 import { linearFromDoc, linearToDoc, radialFromDoc, radialToDoc, type AreaFrame, type Point } from '../../engine/areas';
 import { dragLinear, dragRadial, ellipseAxes, type LinearHandle, type RadialHandle } from '../area-edit';
@@ -9,19 +11,21 @@ export interface AreaHandlesProps {
   /** The mask component the handles move (its `id` names it in the recipe). */
   readonly component: ShapeComponent;
   readonly frame: AreaFrame;
-  /** Where the document is on the stage, in CSS pixels, and its size in document pixels. */
-  readonly box: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
-  readonly docWidth: number;
-  /** While dragging. */
+  /** Where the document is on the stage, and its size in document pixels. */
+  readonly geometry: StageGeometry;
+  /** While dragging, at most once a frame. */
   readonly onDraft: (geometry: LinearGeometry | RadialGeometry) => void;
   /** Once, on release. */
   readonly onCommit: (geometry: LinearGeometry | RadialGeometry, label: string) => void;
+  /** A drag that drafted something was taken away before its release: put the drafted shape back. */
+  readonly onCancel: () => void;
 }
 
 type Handle = LinearHandle | RadialHandle;
 
 interface Drag {
-  readonly pointerId: number;
+  /** Where the handles' surface is in the window, read once at the press. */
+  readonly origin: ClientOrigin;
   readonly handle: Handle;
   readonly from: Point;
   readonly component: ShapeComponent;
@@ -39,18 +43,10 @@ const ROTATE_OFFSET = 28;
  * shape sliders do the same by keyboard, so they stay out of the
  * accessibility tree.
  */
-export function AreaHandles({ component, frame, box, docWidth, onDraft, onCommit }: AreaHandlesProps) {
+export function AreaHandles({ component, frame, geometry: stage, onDraft, onCommit, onCancel }: AreaHandlesProps) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const drag = useRef<Drag | null>(null);
-  const k = docWidth > 0 ? box.width / docWidth : 1;
-  const toScreen = (p: Point): Point => ({ x: box.left + p.x * k, y: box.top + p.y * k });
-
-  const toDoc = (clientX: number, clientY: number): Point => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    const x = clientX - (rect?.left ?? 0);
-    const y = clientY - (rect?.top ?? 0);
-    return { x: (x - box.left) / k, y: (y - box.top) / k };
-  };
+  const k = docScale(stage);
+  const toScreen = (p: Point): Point => docToStage(p, stage);
 
   const geometryFor = (start: ShapeComponent, handle: Handle, from: Point, to: Point): LinearGeometry | RadialGeometry => {
     if (start.kind === 'linear') {
@@ -61,26 +57,26 @@ export function AreaHandles({ component, frame, box, docWidth, onDraft, onCommit
     return radialFromDoc(r.ellipse, r.feather, frame);
   };
 
+  const drag = usePointerDrag<Drag>({
+    onMove: (d, at) => {
+      d.geometry = geometryFor(d.component, d.handle, d.from, clientToDoc(at.clientX, at.clientY, d.origin, stage));
+      onDraft(d.geometry);
+    },
+    onEnd: (d) => {
+      if (d.geometry) onCommit(d.geometry, d.handle === 'move' ? 'Mask: move' : d.handle === 'rotate' ? 'Mask: turn' : d.handle === 'feather' ? 'Mask: feather' : 'Mask: resize');
+    },
+    onCancel: (d) => {
+      if (d.geometry) onCancel();
+    },
+    coalesce: true,
+  });
+
   const begin = (handle: Handle) => (e: PointerEvent<SVGElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { pointerId: e.pointerId, handle, from: toDoc(e.clientX, e.clientY), component, geometry: null };
-  };
-
-  const handleMove = (e: PointerEvent<SVGSVGElement>) => {
-    const d = drag.current;
-    if (!d || d.pointerId !== e.pointerId) return;
-    d.geometry = geometryFor(d.component, d.handle, d.from, toDoc(e.clientX, e.clientY));
-    onDraft(d.geometry);
-  };
-
-  const handleUp = (e: PointerEvent<SVGSVGElement>) => {
-    const d = drag.current;
-    if (!d || d.pointerId !== e.pointerId) return;
-    drag.current = null;
-    if (d.geometry) onCommit(d.geometry, d.handle === 'move' ? 'Mask: move' : d.handle === 'rotate' ? 'Mask: turn' : d.handle === 'feather' ? 'Mask: feather' : 'Mask: resize');
+    const origin = svgRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    drag.start(e, { origin, handle, from: clientToDoc(e.clientX, e.clientY, origin, stage), component, geometry: null });
   };
 
   return (
@@ -89,9 +85,7 @@ export function AreaHandles({ component, frame, box, docWidth, onDraft, onCommit
       className={styles.handles}
       aria-hidden="true"
       data-testid="area-handles"
-      onPointerMove={handleMove}
-      onPointerUp={handleUp}
-      onPointerCancel={handleUp}
+      {...drag.handlers}
     >
       {component.kind === 'linear' ? linearShape(component, frame, toScreen, begin) : radialShape(component, frame, k, toScreen, begin)}
     </svg>

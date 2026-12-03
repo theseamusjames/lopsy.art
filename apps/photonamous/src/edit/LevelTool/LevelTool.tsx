@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { clientToStage, type ClientOrigin } from '../stage-point';
+import { usePointerDrag } from '../use-pointer-drag';
 import styles from './LevelTool.module.css';
 
 export interface LevelToolProps {
@@ -8,15 +10,16 @@ export interface LevelToolProps {
 }
 
 interface Line {
-  readonly pointerId: number;
   readonly a: { x: number; y: number };
-  b: { x: number; y: number };
+  readonly b: { x: number; y: number };
 }
 
 /**
  * Straighten by drawing along something that should be level (or
- * upright). Esc cancels. It is for the pointer; the Edit view says how to
- * use it, and the Angle slider straightens by keyboard.
+ * upright). Esc cancels. A line the browser takes away before it is let
+ * go (to scroll, a second finger) is dropped. It is for the pointer; the
+ * Edit view says how to use it, and the Angle slider straightens by
+ * keyboard.
  */
 export function LevelTool({ onLine, onCancel }: LevelToolProps) {
   const [line, setLine] = useState<Line | null>(null);
@@ -31,10 +34,15 @@ export function LevelTool({ onLine, onCancel }: LevelToolProps) {
     return () => window.removeEventListener('keydown', handleKey);
   }, []);
 
-  const at = (e: PointerEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
-  };
+  const drag = usePointerDrag<{ readonly origin: ClientOrigin; readonly a: Line['a'] }>({
+    onMove: (d, at) => setLine({ a: d.a, b: clientToStage(at.clientX, at.clientY, d.origin) }),
+    onEnd: (d, at) => {
+      setLine(null);
+      onLine(d.a, clientToStage(at.clientX, at.clientY, d.origin));
+    },
+    onCancel: () => setLine(null),
+    coalesce: true,
+  });
 
   return (
     <>
@@ -46,19 +54,11 @@ export function LevelTool({ onLine, onCancel }: LevelToolProps) {
           if (e.button !== 0) return;
           e.preventDefault();
           e.stopPropagation();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          const p = at(e);
-          setLine({ pointerId: e.pointerId, a: p, b: p });
+          const origin = e.currentTarget.getBoundingClientRect();
+          const p = clientToStage(e.clientX, e.clientY, origin);
+          if (drag.start(e, { origin, a: p })) setLine({ a: p, b: p });
         }}
-        onPointerMove={(e) => {
-          if (!line || line.pointerId !== e.pointerId) return;
-          setLine({ ...line, b: at(e) });
-        }}
-        onPointerUp={(e) => {
-          if (!line || line.pointerId !== e.pointerId) return;
-          setLine(null);
-          onLine(line.a, at(e));
-        }}
+        {...drag.handlers}
       >
         {line && <line className={styles.line} x1={line.a.x} y1={line.a.y} x2={line.b.x} y2={line.b.y} />}
       </svg>

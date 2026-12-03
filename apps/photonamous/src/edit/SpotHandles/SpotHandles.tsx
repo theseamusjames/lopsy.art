@@ -1,4 +1,6 @@
 import { useRef, type PointerEvent, type ReactNode } from 'react';
+import { clientToDoc, docScale, docToStage, type ClientOrigin, type StageGeometry } from '../stage-point';
+import { usePointerDrag } from '../use-pointer-drag';
 import type { BrushStrokeShape, Spot, SpotFields } from '@lopsy/photos-core/library/recipe';
 import { sourceToDoc, type AreaFrame, type Point } from '../../engine/areas';
 import { longEdge, shapePoints, spotToDoc } from '../../engine/spots';
@@ -10,20 +12,22 @@ export interface SpotHandlesProps {
   readonly spots: readonly Spot[];
   readonly selectedId: string | null;
   readonly frame: AreaFrame;
-  /** Where the document is on the stage, in CSS pixels, and its width in document pixels. */
-  readonly box: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
-  readonly docWidth: number;
+  /** Where the document is on the stage, and its size in document pixels. */
+  readonly geometry: StageGeometry;
   /** The stroke being painted for a new spot, if any. */
   readonly painted: BrushStrokeShape | null;
   readonly onSelect: (id: string) => void;
-  /** While dragging. */
+  /** While dragging, at most once a frame. */
   readonly onDraft: (id: string, spot: SpotFields) => void;
   /** Once, on release, when the drag moved something. */
   readonly onCommit: (id: string, spot: SpotFields, label: string) => void;
+  /** A drag that moved something was taken away before its release: put the spot back. */
+  readonly onCancel: () => void;
 }
 
 interface Drag {
-  readonly pointerId: number;
+  /** Where the outlines' surface is in the window, read once at the press. */
+  readonly origin: ClientOrigin;
   readonly id: string;
   readonly which: 'target' | 'source';
   readonly from: Point;
@@ -41,39 +45,33 @@ interface Drag {
  * panel's fields do the same by keyboard, so they stay out of the
  * accessibility tree.
  */
-export function SpotHandles({ spots, selectedId, frame, box, docWidth, painted, onSelect, onDraft, onCommit }: SpotHandlesProps) {
+export function SpotHandles({ spots, selectedId, frame, geometry: stage, painted, onSelect, onDraft, onCommit, onCancel }: SpotHandlesProps) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const drag = useRef<Drag | null>(null);
-  const k = docWidth > 0 ? box.width / docWidth : 1;
-  const toScreen = (p: Point): Point => ({ x: box.left + p.x * k, y: box.top + p.y * k });
+  const k = docScale(stage);
+  const toScreen = (p: Point): Point => docToStage(p, stage);
 
-  const toDoc = (clientX: number, clientY: number): Point => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    return { x: (clientX - (rect?.left ?? 0) - box.left) / k, y: (clientY - (rect?.top ?? 0) - box.top) / k };
-  };
+  const drag = usePointerDrag<Drag>({
+    onMove: (d, at) => {
+      const to = clientToDoc(at.clientX, at.clientY, d.origin, stage);
+      d.moved = movedSpot(d.start, frame, d.which, { x: to.x - d.from.x, y: to.y - d.from.y });
+      onDraft(d.id, d.moved);
+    },
+    onEnd: (d) => {
+      if (d.moved) onCommit(d.id, d.moved, d.which === 'source' ? 'Spot fix: move source' : 'Spot fix: move');
+    },
+    onCancel: (d) => {
+      if (d.moved) onCancel();
+    },
+    coalesce: true,
+  });
 
   const begin = (spot: Spot, which: 'target' | 'source') => (e: PointerEvent<SVGElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    const origin = svgRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    if (!drag.start(e, { origin, id: spot.id, which, from: clientToDoc(e.clientX, e.clientY, origin, stage), start: spotFields(spot), moved: null })) return;
     if (spot.id !== selectedId) onSelect(spot.id);
-    drag.current = { pointerId: e.pointerId, id: spot.id, which, from: toDoc(e.clientX, e.clientY), start: spotFields(spot), moved: null };
-  };
-
-  const handleMove = (e: PointerEvent<SVGSVGElement>) => {
-    const d = drag.current;
-    if (!d || d.pointerId !== e.pointerId) return;
-    const at = toDoc(e.clientX, e.clientY);
-    d.moved = movedSpot(d.start, frame, d.which, { x: at.x - d.from.x, y: at.y - d.from.y });
-    onDraft(d.id, d.moved);
-  };
-
-  const handleUp = (e: PointerEvent<SVGSVGElement>) => {
-    const d = drag.current;
-    if (!d || d.pointerId !== e.pointerId) return;
-    drag.current = null;
-    if (d.moved && e.type !== 'pointercancel') onCommit(d.id, d.moved, d.which === 'source' ? 'Spot fix: move source' : 'Spot fix: move');
   };
 
   const outline = (points: readonly Point[], radius: number, className: string | undefined, onDown?: (e: PointerEvent<SVGElement>) => void): ReactNode => {
@@ -98,9 +96,7 @@ export function SpotHandles({ spots, selectedId, frame, box, docWidth, painted, 
       className={styles.handles}
       aria-hidden="true"
       data-testid="spot-handles"
-      onPointerMove={handleMove}
-      onPointerUp={handleUp}
-      onPointerCancel={handleUp}
+      {...drag.handlers}
     >
       {spots.map((spot) => {
         const doc = spotToDoc(spot, frame);

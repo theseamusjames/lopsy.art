@@ -1186,10 +1186,10 @@ export function EditView({
         key={`${selectedArea.id}:${selectedShape.id}`}
         component={selectedShape}
         frame={areaFrame}
-        box={areaBox}
-        docWidth={docSize.width}
+        geometry={{ box: areaBox, doc: docSize }}
         onDraft={(geometry) => draftShape(selectedArea.id, selectedShape.id, geometry)}
         onCommit={(geometry, label) => commitShape(selectedArea.id, selectedShape.id, geometry, label)}
+        onCancel={() => setDraft(null)}
       />
     ) : null;
   // A brush is painted on the photo, and a range picked from it, while nothing else is drawn over it and its mask is shown.
@@ -1335,12 +1335,12 @@ export function EditView({
         spots={shownSpots}
         selectedId={selectedSpotId}
         frame={spotFrame}
-        box={spotBox}
-        docWidth={spotDoc.width}
+        geometry={{ box: spotBox, doc: spotDoc }}
         painted={spotTool.painted}
         onSelect={setSelectedSpotId}
         onDraft={(id, spot) => setDraft(spotValues(id, spot))}
         onCommit={(id, spot, label) => commit(spotValues(id, spot), label)}
+        onCancel={() => setDraft(null)}
       />
     ) : null;
 

@@ -32,12 +32,12 @@ function Stage() {
         spots={liveSpots(recipe)}
         selectedId={selectedId}
         frame={FRAME}
-        box={BOX}
-        docWidth={1200}
+        geometry={{ box: BOX, doc: { width: 1200, height: (1200 * BOX.height) / BOX.width } }}
         painted={null}
         onSelect={setSelectedId}
         onDraft={(id, spot) => setRecipe((r) => applyChanges(r, spotValues(id, spot)))}
         onCommit={(id, spot) => setRecipe((r) => applyChanges(r, spotValues(id, spot)))}
+        onCancel={() => setRecipe(start)}
       />
     </div>
   );

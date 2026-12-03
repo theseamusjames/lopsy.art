@@ -1,4 +1,5 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
+import { usePointerDrag } from '../use-pointer-drag';
 import { handleRadioKeys, radioTabIndex } from '@lopsy/ui/a11y/radio-keys';
 import type { Point } from '../../engine/areas';
 import { clientToDoc, isOnDocument, type DocumentSize, type StageBox } from '../stage-point';
@@ -39,14 +40,21 @@ export interface TargetedAdjustProps<T extends string> {
  * An on-photo adjustment: press on a part of the photo and drag up or
  * down to change what is there (a colour, a tone). It covers the stage
  * while it is on, so a press neither drags nor paints the photo. Escape
- * puts back a drag under way, or else ends the tool. It is for the
+ * puts back a drag under way, as does a drag the browser takes away (to
+ * scroll, a second finger); otherwise Escape ends the tool. It is for the
  * pointer; the section's own sliders and fields do the same by keyboard,
  * which the hint says.
  */
 export function TargetedAdjust<T extends string>({ imageBox, documentSize, hint, readout = null, choice, onPress, onDrag, onRelease, onCancelDrag, onClose }: TargetedAdjustProps<T>) {
-  const drag = useRef<{ readonly pointerId: number; readonly startY: number } | null>(null);
-  const latest = useRef({ onCancelDrag, onClose });
-  latest.current = { onCancelDrag, onClose };
+  // A drag on the photo: where it was pressed, up the screen. Its moves come at most once a frame.
+  const drag = usePointerDrag<{ readonly startY: number }>({
+    onMove: (d, at) => onDrag(d.startY - at.clientY, at.shiftKey),
+    onEnd: () => onRelease(),
+    onCancel: () => onCancelDrag(),
+    coalesce: true,
+  });
+  const latest = useRef({ drag, onClose });
+  latest.current = { drag, onClose };
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -54,40 +62,20 @@ export function TargetedAdjust<T extends string>({ imageBox, documentSize, hint,
       // Ahead of the Edit view's own Escape (leaving) and the drawer's (closing): this one only ends the drag or the tool.
       e.preventDefault();
       e.stopPropagation();
-      if (drag.current) {
-        drag.current = null;
-        latest.current.onCancelDrag();
-      } else {
-        latest.current.onClose();
-      }
+      if (latest.current.drag.current()) latest.current.drag.cancel();
+      else latest.current.onClose();
     };
     window.addEventListener('keydown', handleKey, true);
     return () => window.removeEventListener('keydown', handleKey, true);
   }, []);
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || drag.current) return;
+    if (e.button !== 0 || drag.current()) return;
     e.preventDefault();
     e.stopPropagation();
-    const point = clientToDoc(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect(), imageBox, documentSize);
+    const point = clientToDoc(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect(), { box: imageBox, doc: documentSize });
     if (!isOnDocument(point, documentSize)) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { pointerId: e.pointerId, startY: e.clientY };
-    onPress(point);
-  };
-
-  const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    if (!d || d.pointerId !== e.pointerId) return;
-    onDrag(d.startY - e.clientY, e.shiftKey);
-  };
-
-  const handlePointerUp = (e: PointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    if (!d || d.pointerId !== e.pointerId) return;
-    drag.current = null;
-    if (e.type === 'pointercancel') onCancelDrag();
-    else onRelease();
+    if (drag.start(e, { startY: e.clientY })) onPress(point);
   };
 
   const checked = choice ? choice.options.findIndex((o) => o.id === choice.value) : -1;
@@ -97,9 +85,7 @@ export function TargetedAdjust<T extends string>({ imageBox, documentSize, hint,
       className={styles.tool}
       data-testid="targeted-adjust"
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
+      {...drag.handlers}
     >
       {/* The bar is not the photo: a press on it is the bar's. */}
       <div className={styles.bar} onPointerDown={(e) => e.stopPropagation()}>
