@@ -205,6 +205,11 @@ function readLocations(b: Uint8Array, iloc: Box): Map<number, ItemLocation> {
     p += baseSize;
     const extentCount = u16(b, p);
     p += 2;
+    // Every extent takes bytes of the box: one that takes none (all three
+    // sizes 0) would let six bytes name 65,535 extents, and a count the box
+    // cannot hold is a broken box. Either ends the reading here.
+    const extentBytes = indexSize + offsetSize + lengthSize;
+    if (extentCount > 0 && (extentBytes === 0 || p + extentCount * extentBytes > iloc.end)) break;
     const extents: { offset: number; length: number }[] = [];
     for (let e = 0; e < extentCount; e++) {
       p += indexSize;
@@ -218,6 +223,19 @@ function readLocations(b: Uint8Array, iloc: Box): Map<number, ItemLocation> {
     out.set(id, { method, extents });
   }
   return out;
+}
+
+/**
+ * Adds `values` to `key`'s list in place: a file may repeat an item's
+ * entries many times, and copying the list at each would be quadratic.
+ */
+function appendTo(map: Map<number, number[]>, key: number, values: readonly number[]): void {
+  const list = map.get(key);
+  if (!list) {
+    map.set(key, [...values]);
+    return;
+  }
+  for (const value of values) list.push(value);
 }
 
 function readRefs(b: Uint8Array, iref: Box): Map<string, Map<number, number[]>> {
@@ -234,9 +252,9 @@ function readRefs(b: Uint8Array, iref: Box): Map<string, Map<number, number[]>> 
       if (at + idSize > ref.end) break;
       to.push(id(at));
     }
-    const byType = out.get(ref.type) ?? new Map<number, number[]>();
-    byType.set(from, [...(byType.get(from) ?? []), ...to]);
-    out.set(ref.type, byType);
+    let byType = out.get(ref.type);
+    if (!byType) out.set(ref.type, (byType = new Map<number, number[]>()));
+    appendTo(byType, from, to);
   }
   return out;
 }
@@ -261,7 +279,7 @@ function readAssociations(b: Uint8Array, ipma: Box): Map<number, number[]> {
       if (index > 0) indexes.push(index - 1);
     }
     if (p > ipma.end) break;
-    out.set(id, [...(out.get(id) ?? []), ...indexes]);
+    appendTo(out, id, indexes);
   }
   return out;
 }
@@ -280,7 +298,7 @@ function readMeta(b: Uint8Array): Meta | null {
   const ipmas = iprp ? boxes(b, iprp.start, iprp.end).filter((box) => box.type === 'ipma') : [];
   const associations = new Map<number, number[]>();
   for (const ipma of ipmas) {
-    for (const [id, list] of readAssociations(b, ipma)) associations.set(id, [...(associations.get(id) ?? []), ...list]);
+    for (const [id, list] of readAssociations(b, ipma)) appendTo(associations, id, list);
   }
   return {
     primary: pitm ? (u8(b, pitm.start) === 0 ? u16(b, pitm.start + 4) : u32(b, pitm.start + 4)) : null,
