@@ -11,6 +11,7 @@
     "./Drawer": "./src/Drawer/Drawer.tsx",
     "./ZoomReadout": "./src/ZoomReadout/ZoomReadout.tsx",
     "./StatusBar": "./src/StatusBar/StatusBar.tsx",
+    "./ProgressBar": "./src/ProgressBar/ProgressBar.tsx",
     "./a11y/*": "./src/a11y/*.ts",
     "./hooks/*": "./src/hooks/*.ts"
   },
