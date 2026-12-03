@@ -259,6 +259,9 @@ pub struct EngineInner {
     /// (`develop::chain`): set by each step that changes it, and checked
     /// where each step begins in debug builds.
     pub composite_space: crate::develop::chain::CompositeSpace,
+    /// The heal spots' boundary samples, kept until the spots or the whole
+    /// picture's size change (`develop::spots::SampleCache`).
+    pub spot_samples: crate::develop::spots::SampleCache,
     pub bg_color: [f32; 4],
     /// Document color mode: 0 = RGB (also grayscale/indexed, which are
     /// RGBA-constrained), 1 = Lab, 2 = CMYK. Drives the display-decode branch
@@ -493,6 +496,7 @@ impl EngineInner {
             is_screen_held: false,
             is_picture_waiting: false,
             composite_space: crate::develop::chain::CompositeSpace::Layers,
+            spot_samples: Default::default(),
             bg_color: [1.0, 1.0, 1.0, 1.0],
             doc_color_mode: 0,
             needs_recomposite: true,
