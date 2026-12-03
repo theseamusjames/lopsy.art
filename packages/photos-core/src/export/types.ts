@@ -340,8 +340,14 @@ export interface ExportResult extends ExportProgress {
   readonly files: readonly ExportedFile[];
   /** Download exports of more than one file, zipped and kept: all of them in one stored zip. Null when the zip was written to a sink. */
   readonly zip: ExportedFile | null;
-  /** How many files went into a zip written to the sink the export was given; 0 without one. */
+  /** How many files went into a zip written to the sink the export was given; 0 without one, and 0 when that zip broke (discard it). */
   readonly zipEntries: number;
+  /**
+   * Why the zip could not be written or finished, or null. The files saved
+   * to the library are still exported; a kept zip's files are still in
+   * `files`, to hand over one by one.
+   */
+  readonly zipError: string | null;
   /** Library exports: the `Exports/<folderName>/` folder, once created. */
   readonly folderId: FileId | null;
 }
@@ -351,6 +357,6 @@ export interface ExportJob {
   getProgress(): ExportProgress;
   subscribe(listener: () => void): () => void;
   cancel(): void;
-  /** Resolves when every item has finished or failed. */
+  /** Resolves when every item has finished or failed; never rejects. */
   readonly finished: Promise<ExportResult>;
 }

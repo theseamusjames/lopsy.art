@@ -5,7 +5,7 @@ import { FakeLibrarySession } from '../import/test-support/fake-session';
 import { TestMemoryAdapter } from '../import/test-support/memory-adapter';
 import type { NewAsset } from '../library/types';
 import { StorageError } from '../storage/errors';
-import { startExport } from './exporter';
+import { downloadLimitMessage, PHONE_DOWNLOAD_LIMIT, startExport } from './exporter';
 import type { ExportContext, ExportSelection } from './exporter';
 import { browserJpeg } from './test-support/fixtures';
 import { DEFAULT_EXPORT_SETTINGS, type ExportRenderer, type ExportSettings } from './types';
@@ -232,7 +232,11 @@ describe('startExport', () => {
     const r = renderer();
     const stopping: ExportRenderer = {
       async render(asset, version, settings, signal) {
-        if (rendered++ === 1) job.cancel();
+        // The second photo renders while the first is zipped: the cancel lands once the first is in.
+        if (rendered++ === 1) {
+          await vi.waitFor(() => expect(job.getProgress().items[0]?.state).toBe('done'));
+          job.cancel();
+        }
         return r.render(asset, version, settings, signal);
       },
     };
@@ -277,6 +281,94 @@ describe('startExport', () => {
     };
     await startExport(selection, ctx({ renderer: slow })).finished;
     expect(max).toBe(1);
+  });
+
+  it('renders the next photo while the last is uploaded, with at most two files undelivered', async () => {
+    const { adapter, selection, ctx } = await setup(['A.RAF', 'B.RAF', 'C.RAF', 'D.RAF']);
+    const events: string[] = [];
+    const uploads: (() => void)[] = [];
+    const create = adapter.createFile.bind(adapter);
+    adapter.createFile = async (...args: Parameters<typeof create>) => {
+      events.push(`upload ${args[0].name}`);
+      await new Promise<void>((resolve) => uploads.push(resolve));
+      return create(...args);
+    };
+    const r = renderer();
+    const watched: ExportRenderer = {
+      render(asset, version, settings, signal) {
+        events.push(`render ${asset.fileName}`);
+        return r.render(asset, version, settings, signal);
+      },
+    };
+    const job = startExport(selection, ctx({ renderer: watched, destination: { kind: 'library', folderName: 'Out' } }));
+    // A uploads, B renders beside it and waits; C does not start until A is delivered.
+    await vi.waitFor(() => expect(events).toHaveLength(3));
+    expect([...events].sort()).toEqual(['render A.RAF', 'render B.RAF', 'upload A.jpg']);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(events).toHaveLength(3);
+    for (let i = 0; i < 4; i++) {
+      await vi.waitFor(() => expect(uploads.length).toBeGreaterThan(0));
+      uploads.shift()?.();
+    }
+    const result = await job.finished;
+    expect(result.items.map((i) => i.state)).toEqual(['done', 'done', 'done', 'done']);
+    expect(events.filter((e) => e.startsWith('upload'))).toEqual(['upload A.jpg', 'upload B.jpg', 'upload C.jpg', 'upload D.jpg']);
+  });
+
+  it('a zip that breaks fails no saved photo, stops a download-only job, and still finishes', async () => {
+    const broken: ExportContext['zipSink'] = {
+      write: async () => Promise.reject(new Error('The disk is full')),
+    };
+    // Both: every photo is saved to the library; the zip is reported, not the photos.
+    const both = await setup();
+    const saved = await startExport(both.selection, both.ctx({ zipSink: broken, destination: { kind: 'both', folderName: 'Out', zipName: 'x.zip' } })).finished;
+    expect(saved.items.map((i) => i.state)).toEqual(['done', 'done', 'done']);
+    expect(saved.zipError).toMatch(/The zip could not be written: .*disk is full/);
+    expect(saved.zipEntries).toBe(0);
+    expect(saved.finished).toBe(true);
+
+    // Download only: the photo that met the broken zip and the rest are not exported, and no more are rendered.
+    const only = await setup();
+    const r = renderer();
+    const result = await startExport(only.selection, only.ctx({ zipSink: broken, renderer: r })).finished;
+    expect(result.items.map((i) => i.state)).toEqual(['failed', 'failed', 'failed']);
+    expect(result.zipError).toMatch(/disk is full/);
+    expect(r.calls.length).toBeLessThanOrEqual(2);
+  });
+
+  it('a zip that cannot be finished is reported and the job still resolves', async () => {
+    const { selection, ctx } = await setup(['A.RAF', 'B.RAF']);
+    const { sink } = blobPartsSink();
+    let writes = 0;
+    // Two photos are a header and a file each; the directory is the fifth write.
+    const failsLast: ExportContext['zipSink'] = {
+      write: (part) => (++writes === 5 ? Promise.reject(new Error('Gone')) : sink.write(part)),
+    };
+    const result = await startExport(selection, ctx({ zipSink: failsLast })).finished;
+    expect(result.items.map((i) => i.state)).toEqual(['done', 'done']);
+    expect(result.zipError).toMatch(/The zip could not be finished/);
+    expect(result.zipEntries).toBe(0);
+  });
+
+  it('caps a download held in memory by files and by bytes, with the message', async () => {
+    const message = 'This browser can download up to about 1 GB at once. Choose fewer photos, or save to the library.';
+    const many = await setup(['A.RAF', 'B.RAF', 'C.RAF']);
+    const r = renderer();
+    const counted = await startExport(many.selection, many.ctx({ renderer: r, downloadLimit: { bytes: 1024 ** 3, files: 2 } })).finished;
+    expect(counted.items.map((i) => [i.state, i.error])).toEqual(Array.from({ length: 3 }, () => ['failed', message]));
+    expect(r.calls).toEqual([]);
+
+    // The first file is always held; the one that would pass the bytes stops the rest.
+    const sized = await setup(['A.RAF', 'B.RAF', 'C.RAF']);
+    const first = await startExport(sized.selection, sized.ctx({ downloadLimit: { bytes: 1, files: 200 } })).finished;
+    expect(first.items.map((i) => i.state)).toEqual(['done', 'failed', 'failed']);
+    expect(first.items[1]?.error).toMatch(/^This browser can download up to about .* at once\. Choose fewer photos, or save to the library\.$/);
+    expect(downloadLimitMessage(PHONE_DOWNLOAD_LIMIT)).toMatch(/about 300 MB/);
+
+    // A zip written to a chosen file holds nothing, so it has no cap.
+    const free = await setup(['A.RAF', 'B.RAF', 'C.RAF']);
+    const written = await startExport(free.selection, free.ctx({ zipSink: blobPartsSink().sink, downloadLimit: { bytes: 1, files: 1 } })).finished;
+    expect(written.items.map((i) => i.state)).toEqual(['done', 'done', 'done']);
   });
 
   it('a photo whose file was saved as the export was cancelled is exported: the count matches the folder', async () => {

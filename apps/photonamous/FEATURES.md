@@ -1810,9 +1810,16 @@ the newer version made.
   in browsers that offer it: Chrome and Edge), photo by photo, so it is
   never held in memory; the dialog says so beforehand, and closing the
   browser's dialog starts nothing. Elsewhere, and below that size, the
-  zip is handed to the browser's downloads when it is whole. Archives
-  past 4 GB or 65,535 files are written as ZIP64. A stopped export
-  leaves no zip and downloads nothing.
+  zip is handed to the browser's downloads when it is whole. A download
+  held in memory that way is capped at about 1 GB or 200 files: the
+  photo that would pass the cap and the rest are not made, and say
+  "This browser can download up to about 1 GB at once. Choose fewer
+  photos, or save to the library." Archives past 4 GB or 65,535 files
+  are written as ZIP64. A zip that cannot be written (a full disk, say)
+  fails none of the photos already saved to the library; a download-only
+  export stops there. A stopped export leaves no zip and downloads
+  nothing. The next photo renders while the last is uploaded and
+  zipped, and a large file's zip checksum is worked out off the page.
 - **Export presets**: the three a library starts with and the user's
   own in one list, saved, renamed and deleted from the dialog; a saved
   preset keeps every choice above, fixed size, border, sharpening and

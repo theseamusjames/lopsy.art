@@ -3,10 +3,20 @@
  * the injected renderer, given the metadata the settings ask for, then
  * written to `Exports/<folderName>/`, handed back for download, or both.
  * Several downloads are zipped (stored, not compressed) as they are made:
- * each file goes into the zip when it is rendered, to the sink the export
+ * each file goes into the zip when it is delivered, to the sink the export
  * was given (a file on disk, so nothing is held), or else into a Blob
- * handed back at the end. One item at a time: the GPU is the bottleneck.
- * Failures are per item and never stop the job.
+ * handed back at the end.
+ *
+ * One render at a time (the GPU is the bottleneck), and the next photo
+ * renders while the last one is uploaded and zipped: at most
+ * `MAX_UNDELIVERED` finished files wait for delivery, which runs in
+ * selection order. Failures are per item and never stop the job; a file
+ * saved to the library is never marked failed. A zip that breaks is a
+ * job-level `zipError`, and `finished` always resolves.
+ *
+ * A download with no file to write into holds every file until the end, so
+ * it is capped (`DownloadLimit`): past the cap the photo and the rest fail
+ * with a message saying so.
  *
  * POC scope: the queue is not persisted in IndexedDB (spec 6.11), so a
  * reload loses the job.
@@ -14,7 +24,7 @@
 
 import { ensureFolderPath } from '../import/folders';
 import type { FolderCache } from '../import/folders';
-import type { AssetId, LibrarySession, VersionId } from '../library/types';
+import type { Asset, AssetId, LibrarySession, Version, VersionId } from '../library/types';
 import { isStorageError } from '../storage/errors';
 import { notifyAll } from '../listeners';
 import { withSignIn } from '../auth/sign-in-wait';
@@ -38,6 +48,27 @@ import type {
 import { blobPartsSink, createZipWriter, type ZipSink } from './zip';
 import { ROLES, storageTags } from '../library/layout';
 
+/** What a download with no file to write into may hold: the files' bytes and their count. */
+export interface DownloadLimit {
+  readonly bytes: number;
+  readonly files: number;
+}
+
+/** A download held in memory (no chosen file, as in Firefox and Safari): about 1 GB or 200 files. */
+export const DOWNLOAD_LIMIT: DownloadLimit = { bytes: 1024 ** 3, files: 200 };
+
+/** The same on a phone, whose page is ended sooner for memory. */
+export const PHONE_DOWNLOAD_LIMIT: DownloadLimit = { bytes: 300 * 1024 ** 2, files: 200 };
+
+/** What a person is told when a download passes its limit. */
+export function downloadLimitMessage(limit: DownloadLimit): string {
+  const size = limit.bytes >= 1024 ** 3 ? `${Math.round(limit.bytes / 1024 ** 3)} GB` : `${Math.round(limit.bytes / 1024 ** 2)} MB`;
+  return `This browser can download up to about ${size} at once. Choose fewer photos, or save to the library.`;
+}
+
+/** Finished files waiting for, or in, their upload while the next photo renders. */
+const MAX_UNDELIVERED = 2;
+
 export interface ExportContext {
   readonly session: LibrarySession;
   readonly renderer: ExportRenderer;
@@ -55,6 +86,8 @@ export interface ExportContext {
    * Without one the zip is kept and handed back (`ExportResult.zip`).
    */
   readonly zipSink?: ZipSink;
+  /** What a download without a `zipSink` may hold; `DOWNLOAD_LIMIT` when absent (a phone passes `PHONE_DOWNLOAD_LIMIT`). */
+  readonly downloadLimit?: DownloadLimit;
 }
 
 export interface ExportSelection {
@@ -76,6 +109,14 @@ function errorMessage(error: unknown): string {
 function localDay(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** A rendered file with its metadata, waiting to be delivered. */
+interface Made {
+  readonly asset: Asset;
+  readonly version: Version;
+  readonly index: number;
+  readonly blob: Blob;
 }
 
 export function startExport(selection: readonly ExportSelection[], ctx: ExportContext): ExportJob {
@@ -116,6 +157,10 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
   const checkCancelled = () => {
     if (cancelled) throw new Cancelled();
   };
+  const fail = (index: number, error: unknown) => {
+    const wasCancelled = cancelled || error instanceof Cancelled || (isStorageError(error) && error.code === 'aborted');
+    patch(index, { state: 'failed', error: wasCancelled ? 'Cancelled' : errorMessage(error) });
+  };
 
   const files: ExportedFile[] = [];
   const savesToLibrary = destination.kind !== 'download';
@@ -125,6 +170,16 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
   const kept = zips && !ctx.zipSink ? blobPartsSink() : null;
   const zipWriter = zips ? createZipWriter(ctx.zipSink ?? kept?.sink ?? blobPartsSink().sink) : null;
   let zipEntries = 0;
+  /** A zip written to a sink is the download's only copy of each file; a kept one's files are also in `files`. */
+  const zipIsOnlyDownload = ctx.zipSink !== undefined;
+  /** Set once the zip could not be written: nothing more goes into it, and it is never finished. */
+  let zipError: string | null = null;
+  // A download with nowhere to write holds every file until the end.
+  const limit = downloads && !ctx.zipSink ? (ctx.downloadLimit ?? DOWNLOAD_LIMIT) : null;
+  const limitMessage = limit ? downloadLimitMessage(limit) : null;
+  let heldBytes = 0;
+  /** Set once a file would pass the limit: the rest are not made. */
+  let overLimit = limit !== null && selection.length > limit.files;
   const taken = new Set<string>();
   const folderCache: FolderCache = new Map();
   let folderId: FileId | null = null;
@@ -147,12 +202,16 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
     return id;
   };
 
-  const run = async (index: number) => {
+  /** Renders one photo with its metadata; null when it failed (and is marked so). */
+  const make = async (index: number): Promise<Made | null> => {
     const chosen = selection[index];
-    if (!chosen || stateOf(index) !== 'queued') return;
+    if (!chosen || stateOf(index) !== 'queued') return null;
     try {
       checkCancelled();
       if (settingsProblem !== null) throw new Error(settingsProblem);
+      if (overLimit && limitMessage) throw new Error(limitMessage);
+      // A photo that would go only into a zip that broke is not made.
+      if (zipError !== null && zipIsOnlyDownload && !savesToLibrary) throw new Error(zipError);
       const view = session.getView();
       const asset = view.assets.get(chosen.assetId);
       const version = view.versions.get(chosen.versionId);
@@ -164,12 +223,30 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
       checkCancelled();
       const blob = await applyExportMetadata(rendered, asset, settings);
       checkCancelled();
+      // The first file is always held; one that would take the download past its limit is not made, nor are the rest.
+      if (limit && limitMessage) {
+        if (heldBytes > 0 && heldBytes + blob.size > limit.bytes) {
+          overLimit = true;
+          throw new Error(limitMessage);
+        }
+        heldBytes += blob.size;
+      }
+      return { asset, version, index, blob };
+    } catch (error) {
+      fail(index, error);
+      return null;
+    }
+  };
 
+  /** Saves a made file to the library and adds it to the download; never rejects. */
+  const deliver = async ({ asset, version, index, blob }: Made): Promise<void> => {
+    let fileId: FileId | null = null;
+    try {
+      checkCancelled();
       patch(index, { state: 'writing' });
       const parentId = savesToLibrary ? await withSignIn(signIn, libraryFolder, { signal: abort.signal }) : null;
       checkCancelled();
       const name = exportFileName(settings.fileNameTemplate, { asset, version, seq: index + 1 }, settings.format, taken);
-      let fileId: FileId | null = null;
       if (parentId !== null) {
         const newFile = {
           parentId,
@@ -178,19 +255,25 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
           properties: storageTags(session.libraryId, ROLES.export, { 'lp.asset': asset.id }),
         };
         fileId = (await withSignIn(signIn, () => session.adapter.createFile(newFile, blob, { signal: abort.signal }), { signal: abort.signal })).id;
-        // No check for a cancel here: the file is saved, so the photo is exported, and the count must match the folder.
+        // No check for a cancel from here on: the file is saved, so the photo is exported, and the count must match the folder.
       }
       if (zipWriter) {
-        await zipWriter.add({ name, blob, modified: now() });
-        zipEntries++;
+        if (zipError === null) {
+          try {
+            await zipWriter.add({ name, blob, modified: now() });
+            zipEntries++;
+          } catch (error) {
+            zipError = `The zip could not be written: ${errorMessage(error)}`;
+          }
+        }
+        // A photo saved to the library, or handed back as a file, is still exported; one only for a broken zip is not.
+        if (zipError !== null && zipIsOnlyDownload && fileId === null) throw new Error(zipError);
       }
       // A zip written to a sink has the file now, and nothing keeps it; a kept zip holds the same Blob.
       if (downloads && !ctx.zipSink) files.push({ name, blob });
       patch(index, { state: 'done', fileName: name, byteSize: blob.size, fileId });
     } catch (error) {
-      const wasCancelled =
-        cancelled || error instanceof Cancelled || (isStorageError(error) && error.code === 'aborted');
-      patch(index, { state: 'failed', error: wasCancelled ? 'Cancelled' : errorMessage(error) });
+      fail(index, error);
     }
   };
 
@@ -199,21 +282,59 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
     return snapshot;
   };
 
-  const done = (async (): Promise<ExportResult> => {
-    for (let index = 0; index < selection.length; index++) await run(index);
-    let zip: ExportedFile | null = null;
-    // A cancelled zip, or one nothing went into, is never finished: there is no archive to hand over.
-    if (zipWriter && zipEntries > 0 && !cancelled) {
-      await zipWriter.finish();
-      if (kept && destination.kind !== 'library') {
-        const base = sanitizeFileName(destination.zipName ?? `Lopsy export ${localDay(now())}`).replace(/\.zip$/i, '');
-        zip = { name: `${base}.zip`, blob: kept.toBlob() };
-      }
+  /** Delivers in selection order, one at a time, beside the renders. */
+  let delivering: Promise<void> = Promise.resolve();
+  let undelivered = 0;
+  let slotFreed: (() => void) | null = null;
+
+  const run = async (): Promise<void> => {
+    for (let index = 0; index < selection.length; index++) {
+      while (undelivered >= MAX_UNDELIVERED) await new Promise<void>((resolve) => (slotFreed = resolve));
+      const made = await make(index);
+      if (!made) continue;
+      undelivered++;
+      delivering = delivering
+        .then(() => deliver(made))
+        .finally(() => {
+          undelivered--;
+          const freed = slotFreed;
+          slotFreed = null;
+          freed?.();
+        });
     }
+    await delivering;
+  };
+
+  const finishZip = async (): Promise<ExportedFile | null> => {
+    // A cancelled zip, a broken one, or one nothing went into, is never finished: there is no archive to hand over.
+    if (!zipWriter || zipEntries === 0 || cancelled || zipError !== null) return null;
+    try {
+      await zipWriter.finish();
+    } catch (error) {
+      zipError = `The zip could not be finished: ${errorMessage(error)}`;
+      return null;
+    }
+    if (!kept || destination.kind === 'library') return null;
+    const base = sanitizeFileName(destination.zipName ?? `Lopsy export ${localDay(now())}`).replace(/\.zip$/i, '');
+    return { name: `${base}.zip`, blob: kept.toBlob() };
+  };
+
+  const done = (async (): Promise<ExportResult> => {
+    try {
+      await run();
+    } catch (error) {
+      // Nothing in `run` should throw (each item catches its own); if it does, the items not finished say why.
+      items.forEach((item, index) => {
+        if (item.state !== 'done' && item.state !== 'failed') fail(index, error);
+      });
+    }
+    const zip = await finishZip();
     finished = true;
     snapshot = null;
     notify();
-    return { ...getProgress(), files: files.slice(), zip, zipEntries: ctx.zipSink && !cancelled ? zipEntries : 0, folderId };
+    // A sink's zip that broke holds no usable archive: 0 entries tells the caller to discard it.
+    const sinkEntries = ctx.zipSink && !cancelled && zipError === null ? zipEntries : 0;
+    return { ...getProgress(), files: files.slice(), zip, zipEntries: sinkEntries, zipError, folderId };
   })();
 
   return {
