@@ -1145,8 +1145,12 @@ interface OwnGeometry {
 
 /** Where a tile's pixels come from: `fill` puts a window of the oriented frame in a layer whose texture is that window. */
 interface TileSource {
-  /** `onProgress` hears how far the window's bands have got, 0 to 1, when the source renders it in bands. */
-  fill(layer: string, window: PixelRect, isVisible: boolean, onProgress?: (fraction: number) => void): Promise<void>;
+  /**
+   * `onProgress` hears how far the window's bands have got, 0 to 1, when
+   * the source renders it in bands; `signal` ends this window's render
+   * (the load's: a detail tile the view no longer wants, an export).
+   */
+  fill(layer: string, window: PixelRect, isVisible: boolean, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<void>;
   close(): void;
 }
 
@@ -1440,10 +1444,16 @@ class PhotoEngine implements DevelopEngine {
     // Another engine's device: the export and preview engines have their own.
     const lost = lostEngineId(event);
     if (lost !== null && lost !== this.id) return;
+    this.markLost();
+  };
+
+  /** The engine cannot be used again (its GPU was lost, or its module trapped): refused from now on, and the listeners told. */
+  private markLost(): void {
+    if (this.hasLostGpu || this.isDisposed) return;
     this.hasLostGpu = true;
     for (const listener of [...this.lostListeners]) listener();
     this.lostListeners.clear();
-  };
+  }
 
   constructor(
     engine: Engine,
@@ -1908,9 +1918,11 @@ class PhotoEngine implements DevelopEngine {
       // A full-size layer filled beside the working image and never swapped in.
       const hidden: string | null = fullLayer;
       if (hidden !== null) this.removeHiddenLayer(hidden);
-      // A file the RAW interface cannot prepare (a DNG it does not develop, a damaged file) opens as the
-      // baked decode's finished picture; if that refuses it too, its own sentence is what the person reads.
-      if (err instanceof RawPrepareError && !isUpgrade) return this.decodeBaked(data, signal, report);
+      // A file the engine says opens through the baked decode (a DNG the RAW interface does not develop)
+      // does; if that refuses it too, its own sentence is what the person reads. Any other refusal, and a
+      // worker that failed or trapped, fails the load: the file is never run again in the page's engine,
+      // where a trap would end the session (review 3.3).
+      if (err instanceof RawPrepareError && err.isUseBaked && !isUpgrade) return this.decodeBaked(data, signal, report);
       const isAbort = err instanceof DecodeAbortedError || signal.aborted || this.isDisposed;
       // An export's full size that did not load: the first view stays, and a smaller size is tried when asked for.
       if (mode === 'full' && quick && !isAbort) {
@@ -1948,6 +1960,11 @@ class PhotoEngine implements DevelopEngine {
     try {
       metaJson = decodeAndUploadRawBaked(this.engine, this.layerId, data);
     } catch (err) {
+      // A trap in the page's own module: the engine is lost, and the Edit view makes a new one (review 3.3).
+      if (err instanceof WebAssembly.RuntimeError) {
+        this.markLost();
+        throw new EngineLostError();
+      }
       // The engine's sentence, shown as it is; typed so the Edit view can report it without its other errors' words.
       throw new RawRefusedError(err instanceof Error ? err.message : String(err));
     }
@@ -2988,6 +3005,12 @@ class PhotoEngine implements DevelopEngine {
       this.refused.delete(what);
       return true;
     } catch (err) {
+      // A trap is not a refusal: the module's state is unknown, and the engine is lost (review 3.3).
+      if (err instanceof WebAssembly.RuntimeError) {
+        console.error(`Photonamous: the engine failed while it took the ${what}`, err);
+        this.markLost();
+        return false;
+      }
       console.warn(`Photonamous: the engine refused the ${what}`, err);
       if (!this.refused.has(what)) {
         this.refused.add(what);
@@ -3755,9 +3778,17 @@ class PhotoEngine implements DevelopEngine {
       // The layer is filled anew: what was set aside in it is gone.
       this.parkedDetail = null;
       const layer = (this.detailLayer ??= this.addHiddenLayer(1, 1));
-      const layerRect = await this.fillTileLayer(layer, plan.tile, plan.geometry, source, false, (fraction) => {
-        if (this.detailLoad === abort) this.noteLoadFraction('detail', fraction);
-      });
+      const layerRect = await this.fillTileLayer(
+        layer,
+        plan.tile,
+        plan.geometry,
+        source,
+        false,
+        (fraction) => {
+          if (this.detailLoad === abort) this.noteLoadFraction('detail', fraction);
+        },
+        abort.signal,
+      );
       this.touchDetailSource();
       if (abort.signal.aborted || this.isDisposed || this.hasLostGpu) return;
       const state: DetailState = { ...plan, layerRect };
@@ -3921,6 +3952,13 @@ class PhotoEngine implements DevelopEngine {
           const out = await work();
           this.refuseLost();
           return out;
+        } catch (err) {
+          // A trap in the page's module: the engine is lost (review 3.3).
+          if (err instanceof WebAssembly.RuntimeError) {
+            this.markLost();
+            throw new EngineLostError();
+          }
+          throw err;
         } finally {
           if (lends) this.unlend();
         }
@@ -4121,18 +4159,19 @@ class PhotoEngine implements DevelopEngine {
         throw new Error('The RAW file’s frame is not the size it was opened at');
       }
       return {
-        fill: async (layer, window, isVisible, onProgress) => {
+        fill: async (layer, window, isVisible, onProgress, fillSignal) => {
           updateLayer(this.engine, layerDesc(layer, window.width, window.height, isVisible));
+          const windowSignal = fillSignal ?? signal;
           await frame.renderWindow(
             window,
             (band) => {
-              if (this.isDisposed) return;
+              if (this.isDisposed || windowSignal?.aborted) return;
               uploadLayerPixelsF32Window(
                 this.engine, layer, window.x, window.y, window.width, window.height,
                 band.x, band.y, band.width, band.height, band.pixels,
               );
             },
-            signal,
+            windowSignal,
             onProgress && ((done, count) => onProgress(count > 0 ? done / count : 1)),
           );
         },
@@ -4186,6 +4225,7 @@ class PhotoEngine implements DevelopEngine {
     source: TileSource,
     isVisible = true,
     onProgress?: (fraction: number) => void,
+    signal?: AbortSignal,
   ): Promise<PixelRect> {
     const { crop, framing, framed, angle, oriented } = geometry;
     const target: PixelRect = { x: tile.rect.x + crop.x, y: tile.rect.y + crop.y, width: tile.rect.width, height: tile.rect.height };
@@ -4194,7 +4234,7 @@ class PhotoEngine implements DevelopEngine {
     const window = lensJson
       ? clipWindow(lensSourceWindow(lensJson, target.x, target.y, target.width, target.height), framed)
       : turnedWindow(target, angle, framed);
-    await source.fill(layer, unframeRect(window, framing, oriented), isVisible, onProgress);
+    await source.fill(layer, unframeRect(window, framing, oriented), isVisible, onProgress, signal);
     for (const op of framingOps({ rotate: 0, flipH: false }, framing)) {
       if (op.kind === 'flipH') flipLayer(this.engine, layer, true);
       else rotateLayer90(this.engine, layer, op.clockwise);
@@ -4288,7 +4328,7 @@ class PhotoEngine implements DevelopEngine {
         if (record?.failAt === index) throw new Error(`tile ${index} failed (a development build's failAt)`);
         setDocumentSize(this.engine, tile.rect.width, tile.rect.height);
         setDocumentRegion(this.engine, tile.rect.x, tile.rect.y, whole.width, whole.height);
-        await this.fillTileLayer(layer, tile, geometry, source);
+        await this.fillTileLayer(layer, tile, geometry, source, true, undefined, signal);
         checkAbort();
         const { kept } = tile;
         for (const read of reads) {
