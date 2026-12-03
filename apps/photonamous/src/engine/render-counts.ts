@@ -13,7 +13,7 @@ export interface RenderCounts {
   offscreen: number;
   /** Renders of the live view straight after an offscreen one. */
   restore: number;
-  /** Renders before a 16-bit readback (PNG, TIFF). */
+  /** Renders before a 16-bit readback (PNG, TIFF): none since the engine composites those reads for itself (review 6.3). */
   readback: number;
   histogramReads: number;
   previewEncodes: number;

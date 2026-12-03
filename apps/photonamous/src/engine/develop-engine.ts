@@ -4369,7 +4369,8 @@ class PhotoEngine implements DevelopEngine {
     const pixelSpace = this.pixelSpaceOf(space);
     const inWorker = await exportEncoder.usable();
     if (this.isDisposed) throw new Error('No photo is loaded');
-    this.renderFor('readback');
+    // The engine composites the 16-bit picture for itself: no live frame first, only a layer a render would have caught up.
+    this.catchUpLayer();
     let bytes: Uint8Array;
     if (inWorker) bytes = await exportEncoder.encodeTiff16(await readExportU16(this.engine, pixelSpace), space, signal, pixelSpace);
     else bytes = pixelSpace === space ? await exportTiff16(this.engine, space) : await exportTiff16To(this.engine, pixelSpace, space);
@@ -4509,7 +4510,8 @@ class PhotoEngine implements DevelopEngine {
     const pixelSpace = this.pixelSpaceOf(space);
     const inWorker = await exportEncoder.usable();
     if (this.isDisposed) throw new Error('No photo is loaded');
-    this.renderFor('readback');
+    // The engine composites the 16-bit picture for itself: no live frame first, only a layer a render would have caught up.
+    this.catchUpLayer();
     let bytes: Uint8Array;
     if (inWorker) bytes = await exportEncoder.encodePng16(await readExportU16(this.engine, pixelSpace), space, signal, pixelSpace);
     else bytes = pixelSpace === space ? await exportPng16(this.engine, space) : await exportPng16To(this.engine, pixelSpace, space);
