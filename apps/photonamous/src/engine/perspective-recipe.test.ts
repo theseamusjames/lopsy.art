@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, RECIPE_RANGES } from '@lopsy/photos-core/library/recipe';
 import { DEFAULT_FOCAL, FOCAL_MAX, FOCAL_MIN, G_MAX, PERSPECTIVE_NONE, tiltOf } from './perspective';
+import { loadEngineForTests } from './engine-for-tests';
+
+// The frame geometry is the engine's (lopsy_core::frame_geometry): its module, loaded before the cases are built.
+await loadEngineForTests();
 
 // perspective.ts keeps its own copy of the recipe's numbers (photos-core cannot import the app): they must agree.
 describe('perspective and the recipe', () => {

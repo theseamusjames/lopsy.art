@@ -4,8 +4,11 @@
  * survives a later rotation. The Edit view and the engine work in the
  * framed image (rotated clockwise, then mirrored); these functions move a
  * rectangle between the two and keep it inside the image and to an aspect.
+ * `cropPixels` is the engine's (it needs the engine's module loaded, as
+ * the Edit view has it); the rest is here.
  */
 
+import { photoRectPixels } from '@lopsy/engine-pkg/lopsy_wasm';
 import type { CropRect, QuarterTurns } from '@lopsy/photos-core/library/recipe';
 
 export interface Rect {
@@ -81,13 +84,14 @@ export function clampRect(rect: Rect): Rect {
   };
 }
 
-/** Whole pixels of a framed-space crop on a `width`×`height` image. */
+/**
+ * Whole pixels of a framed-space crop on a `width`×`height` image: at
+ * least one, inside the image (the engine's `frame_geometry::crop_pixels`,
+ * which the document is cut by).
+ */
 export function cropPixels(rect: Rect, width: number, height: number): Rect {
-  const x = Math.min(width - 1, Math.max(0, Math.round(rect.x * width)));
-  const y = Math.min(height - 1, Math.max(0, Math.round(rect.y * height)));
-  const right = Math.min(width, Math.max(x + 1, Math.round((rect.x + rect.width) * width)));
-  const bottom = Math.min(height, Math.max(y + 1, Math.round((rect.y + rect.height) * height)));
-  return { x, y, width: right - x, height: bottom - y };
+  const [x = 0, y = 0, w = 1, h = 1] = photoRectPixels(rect.x, rect.y, rect.width, rect.height, width, height);
+  return { x, y, width: w, height: h };
 }
 
 /** The recipe value for a framed-space crop: null when it keeps the whole image. */
@@ -284,70 +288,9 @@ function constrainDrag(
 
 // ---- straighten ------------------------------------------------------
 
-/**
- * The largest rectangle of the frame's own aspect, centred, that fits
- * inside a `width`×`height` image turned by `angleDeg` about its centre:
- * the share of each side it keeps (1 at 0°).
- */
-export function inscribedScale(width: number, height: number, angleDeg: number): number {
-  const t = (Math.abs(angleDeg) * Math.PI) / 180;
-  if (t === 0 || width <= 0 || height <= 0) return 1;
-  const c = Math.cos(t);
-  const s = Math.sin(t);
-  return Math.min(width / (width * c + height * s), height / (width * s + height * c));
-}
-
-/**
- * The crop shown for a straightened photo, framed-normalized: the user's
- * crop (or the whole frame) kept inside the largest upright rectangle the
- * turned image fills, as straighten tools in RAW developers do.
- */
-export function straightenedCrop(rect: Rect | null, angleDeg: number, width: number, height: number): Rect | null {
-  const k = inscribedScale(width, height, angleDeg);
-  if (k >= 1) return rect;
-  const inner: Rect = { x: (1 - k) / 2, y: (1 - k) / 2, width: k, height: k };
-  const base = rect ?? FULL_RECT;
-  const x0 = Math.max(base.x, inner.x);
-  const y0 = Math.max(base.y, inner.y);
-  const x1 = Math.min(base.x + base.width, inner.x + inner.width);
-  const y1 = Math.min(base.y + base.height, inner.y + inner.height);
-  if (x1 - x0 < MIN_CROP || y1 - y0 < MIN_CROP) return inner;
-  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-}
-
-/**
- * The size in pixels of a framed `width`×`height` image that `rect` (null:
- * the whole) keeps once applied, the straighten's inscribed crop taken in
- * as the engine's layout takes it.
- */
-export function appliedCropSize(rect: Rect | null, angleDeg: number, width: number, height: number): { width: number; height: number } {
-  const applied = straightenedCrop(rect, angleDeg, width, height) ?? FULL_RECT;
-  const px = cropPixels(applied, width, height);
-  return { width: px.width, height: px.height };
-}
-
-/**
- * The inverse of a turn by `angleDeg` (clockwise on screen, y down), as the
- * column-major 3×3 `compositeLayerTransformAffine` takes.
- */
-export function inverseRotation(angleDeg: number): Float32Array {
-  const t = (angleDeg * Math.PI) / 180;
-  const c = Math.cos(t);
-  const s = Math.sin(t);
-  return Float32Array.from([c, -s, 0, s, c, 0, 0, 0, 1]);
-}
-
-/** The pixel rect a `width`×`height` image covers once turned by `angleDeg` about its centre. */
-export function rotatedBounds(width: number, height: number, angleDeg: number): Rect {
-  const t = (Math.abs(angleDeg) * Math.PI) / 180;
-  // Rounded first, so cos(90°) is 0 and not 6e-17.
-  const tidy = (v: number) => Math.round(v * 1e6) / 1e6;
-  const w = tidy(width * Math.cos(t) + height * Math.sin(t));
-  const h = tidy(width * Math.sin(t) + height * Math.cos(t));
-  const x = Math.floor(width / 2 - w / 2);
-  const y = Math.floor(height / 2 - h / 2);
-  return { x, y, width: Math.ceil(width / 2 + w / 2) - x, height: Math.ceil(height / 2 + h / 2) - y };
-}
+// The straightened frame's maths (the turned bounds, the inscribed
+// rectangle, the crop kept inside it) is the engine's:
+// `lopsy_core::frame_geometry`, which perspective.ts `geometryCrop` calls.
 
 /**
  * The angle that makes the line from `a` to `b` (y down) level, or upright

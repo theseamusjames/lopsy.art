@@ -9,6 +9,11 @@ import { framedSizeOf, isFrameOf, solveDrawnGuides, type DrawnGuide } from './pe
 import { docToStage, stageToDoc, type StageBox } from './stage-point';
 import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
+import { loadEngineForTests } from '../engine/engine-for-tests';
+
+// The frame geometry is the engine's (lopsy_core::frame_geometry): its module, loaded before the cases are built.
+await loadEngineForTests();
+
 function map(m: Parameters<typeof applyHomography>[0], p: Point): Point {
   const q = applyHomography(m, p.x, p.y);
   if (!q) throw new Error('behind the horizon');

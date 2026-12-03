@@ -1,10 +1,13 @@
 /**
- * A recipe's framing as numbers, without an engine: the perspective it asks
- * for in the framed image (`framingTilt`), and the size of the document the
- * engine makes from it at the photo's own size (`editedSize`). Apart from
- * crop.ts because perspective.ts builds on crop.ts, and the size needs both.
+ * A recipe's framing as numbers, without a GPU: the perspective it asks for
+ * in the framed image (`framingTilt`), and the size of the document the
+ * engine makes from it at the photo's own size (`editedSize`). The maths is
+ * the engine's (`lopsy_core::frame_geometry`, through perspective.ts), so
+ * its module must be loaded first: `whenFrameGeometryReady`, for a view
+ * that may not have started an engine (the Export dialog in the library).
  */
 
+import initEngineModule from '@lopsy/engine-pkg/lopsy_wasm';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import { toFramed } from './crop';
 import { geometryCropSize, tiltOf, type Tilt } from './perspective';
@@ -32,4 +35,23 @@ export function editedSize(width: number, height: number, recipeFraming: Recipe[
   const framed = framedSize(width, height, framing.rotate);
   const rect = recipeFraming.crop ? toFramed(recipeFraming.crop, framing) : null;
   return geometryCropSize(rect, framingTilt(recipeFraming, framing), framingAngle(recipeFraming), framed.width, framed.height);
+}
+
+let ready: Promise<void> | null = null;
+
+/**
+ * Resolves once the engine's module is loaded, so `editedSize` and
+ * perspective.ts's frame geometry can be called: at once where an engine
+ * has started (the module is loaded once a page), and otherwise after the
+ * module's download, which an export or its preview needs anyway.
+ */
+export function whenFrameGeometryReady(): Promise<void> {
+  ready ??= initEngineModule().then(
+    () => undefined,
+    (err: unknown) => {
+      ready = null;
+      throw err;
+    },
+  );
+  return ready;
 }

@@ -2,7 +2,15 @@
  * Perspective correction (keystone): the homography the lens pass resamples
  * the photo's layer with (`LensSettings.toSource`), the rectangle of the
  * frame that stays filled afterwards, and the values that make lines a
- * person draws upright or level. Numbers only: no pixels, no engine.
+ * person draws upright or level. Numbers only: no pixels.
+ *
+ * The frame geometry (the tilt, the homographies, the picture's outline,
+ * the inner rectangle and the crop) is the engine's,
+ * `lopsy_core::frame_geometry`, which the engine's photo module makes the
+ * layer with: these functions call it (`photo…` exports), so the engine's
+ * module must be loaded (the Edit view has it; the Export dialog waits for
+ * it, framing-geometry.ts `whenFrameGeometryReady`). What is here alone is
+ * the values as the framed picture shows them and the guides' solver.
  *
  * The spaces, as in lens.ts: S, the oriented photo, where the recipe stores
  * the values (as it stores the crop), so a later Rotate or Flip turns the
@@ -36,7 +44,17 @@
  * right.
  */
 
-import { FULL_RECT, MIN_CROP, appliedCropSize, cropPixels, straightenedCrop, type Rect } from './crop';
+import {
+  photoCrop,
+  photoCropPixels,
+  photoHomography,
+  photoInnerRect,
+  photoLargestRectIn,
+  photoOutline,
+  photoPerspective,
+  photoTilt,
+} from '@lopsy/engine-pkg/lopsy_wasm';
+import type { Rect } from './crop';
 import type { Framing } from './recipe-to-adjustments';
 import type { Size } from './viewport';
 
@@ -81,7 +99,6 @@ export interface Point {
   readonly y: number;
 }
 
-const IDENTITY: Homography = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 const NO_FRAMING: Framing = { rotate: 0, flipH: false };
 
 function slider(v: number): number {
@@ -138,36 +155,27 @@ export function storedPerspective(seen: PerspectivePair, framing: Framing): Pers
  * the perspective is the identity.
  */
 export function tiltOf(p: Perspective, framing: Framing): Tilt | null {
-  const vertical = slider(p.vertical);
-  const horizontal = slider(p.horizontal);
-  if (vertical === 0 && horizontal === 0) return null;
-  const [x, y] = frameVector(framing, neg(horizontal), vertical);
-  const gx = (G_MAX / 100) * x;
-  const gy = (G_MAX / 100) * y;
-  const f = focalOf(p.focal) / FOCAL_UNIT;
-  return { gx, gy, s: Math.sqrt(1 + f * f * (gx * gx + gy * gy)) };
+  const [gx, gy, s] = photoTilt(p.vertical, p.horizontal, p.focal, framing.rotate, framing.flipH);
+  return gx === undefined || gy === undefined || s === undefined ? null : { gx, gy, s };
 }
 
-/** `a` after `b`. */
-function multiply(a: Homography, b: Homography): Homography {
-  const [a0, a1, a2, a3, a4, a5, a6, a7, a8] = a;
-  const [b0, b1, b2, b3, b4, b5, b6, b7, b8] = b;
-  return [
-    a0 * b0 + a1 * b3 + a2 * b6,
-    a0 * b1 + a1 * b4 + a2 * b7,
-    a0 * b2 + a1 * b5 + a2 * b8,
-    a3 * b0 + a4 * b3 + a5 * b6,
-    a3 * b1 + a4 * b4 + a5 * b7,
-    a3 * b2 + a4 * b5 + a5 * b8,
-    a6 * b0 + a7 * b3 + a8 * b6,
-    a6 * b1 + a7 * b4 + a8 * b7,
-    a6 * b2 + a7 * b5 + a8 * b8,
-  ];
+/** A tilt as the engine takes it: `[gx, gy, s]`, or empty for none. */
+function tiltValues(tilt: Tilt | null): Float64Array {
+  return tilt ? Float64Array.of(tilt.gx, tilt.gy, tilt.s) : new Float64Array(0);
 }
 
-/** Scaled so the last entry is 1: w is then 1 at the destination's origin. */
-function normalized(m: Homography): Homography {
-  return m.map((v) => v / m[8]) as unknown as Homography;
+function homography(values: ArrayLike<number>): Homography {
+  return Array.from(values) as unknown as Homography;
+}
+
+/** A crop as the engine takes it: `[x, y, width, height]`, or empty for none. */
+function cropValues(rect: Rect | null): Float64Array {
+  return rect ? Float64Array.of(rect.x, rect.y, rect.width, rect.height) : new Float64Array(0);
+}
+
+function rectOf(values: ArrayLike<number>): Rect | null {
+  if (values.length !== 4) return null;
+  return { x: values[0] ?? 0, y: values[1] ?? 0, width: values[2] ?? 0, height: values[3] ?? 0 };
 }
 
 /** A homography applied to a point; null where w ≤ 0, a point that is behind the horizon. */
@@ -177,122 +185,31 @@ export function applyHomography(m: Homography, x: number, y: number): readonly [
   return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w];
 }
 
-/** The centred, normalized model taken to pixels: N⁻¹ · m · N, N the pixel → u map. */
-function inPixels(m: Homography, framed: Size): Homography {
-  const r = Math.hypot(framed.width, framed.height) / 2;
-  const cx = framed.width / 2;
-  const cy = framed.height / 2;
-  const toUnit: Homography = [1 / r, 0, -cx / r, 0, 1 / r, -cy / r, 0, 0, 1];
-  const fromUnit: Homography = [r, 0, cx, 0, r, cy, 0, 0, 1];
-  return multiply(fromUnit, multiply(m, toUnit));
-}
-
-/** I + (k − 1) ĝ ĝᵀ as [m00, m01, m11] (it is symmetric). */
-function stretch(tilt: Tilt, k: number): readonly [number, number, number] {
-  const len = Math.hypot(tilt.gx, tilt.gy);
-  const x = tilt.gx / len;
-  const y = tilt.gy / len;
-  return [1 + (k - 1) * x * x, (k - 1) * x * y, 1 + (k - 1) * y * y];
-}
-
 /** F pixels to Q pixels: the correction as it moves the picture. */
 export function perspectiveForward(tilt: Tilt | null, framed: Size): Homography {
-  if (!tilt) return IDENTITY;
-  const [a, b, d] = stretch(tilt, tilt.s);
-  return inPixels([a, b, 0, b, d, 0, tilt.gx, tilt.gy, 1], framed);
+  return homography(photoPerspective(tiltValues(tilt), true, framed.width, framed.height));
 }
 
 /** Q pixels to F pixels: where a corrected pixel comes from. */
 export function perspectiveInverse(tilt: Tilt | null, framed: Size): Homography {
-  if (!tilt) return IDENTITY;
-  const [a, b, d] = stretch(tilt, 1 / tilt.s);
-  // −gᵀ M⁻¹ is −gᵀ / s, since g is M's own direction.
-  return inPixels([a, b, 0, b, d, 0, -tilt.gx / tilt.s, -tilt.gy / tilt.s, 1], framed);
-}
-
-/**
- * Straighten as the affine layer transform turns the layer
- * (develop-engine.ts `turnLayer`: `inverseRotation(angle)` about the framed
- * image's centre, source = centre + M · (destination − centre)), as a
- * row-major homography: T pixels to Q pixels, the identity at 0°. The one
- * copy: lens.ts takes it through `geometryToSource`, so a photo without
- * perspective gets exactly these numbers.
- */
-export function straightenToSource(angle: number, framed: Size): Homography {
-  if (angle === 0) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
-  const t = (angle * Math.PI) / 180;
-  const c = Math.cos(t);
-  const s = Math.sin(t);
-  const cx = framed.width / 2;
-  const cy = framed.height / 2;
-  return [c, s, cx - c * cx - s * cy, -s, c, cy + s * cx - c * cy, 0, 0, 1];
-}
-
-/** Its inverse: Q pixels to T pixels, the turn by `angle` clockwise about the centre. */
-function straightenFromSource(angle: number, framed: Size): Homography {
-  if (angle === 0) return IDENTITY;
-  const t = (angle * Math.PI) / 180;
-  const c = Math.cos(t);
-  const s = Math.sin(t);
-  const cx = framed.width / 2;
-  const cy = framed.height / 2;
-  return [c, -s, cx - c * cx + s * cy, s, c, cy - s * cx - c * cy, 0, 0, 1];
+  return homography(photoPerspective(tiltValues(tilt), false, framed.width, framed.height));
 }
 
 /**
  * T pixels to F pixels, the lens pass's `toSource`: the turn undone, then
- * the perspective. With no tilt it is exactly what lens.ts gives for
- * Straighten alone. With one it is scaled so the last entry is 1; w is
- * positive over the whole box (see the header), so that scale never flips
- * a sign, and the engine's w > 0 at the origin holds.
+ * the perspective; Straighten's turn alone with no tilt (the turn the
+ * engine's photo module makes the layer with).
  */
 export function geometryToSource(tilt: Tilt | null, angle: number, framed: Size): Homography {
-  if (!tilt) return straightenToSource(angle, framed);
-  return normalized(multiply(perspectiveInverse(tilt, framed), straightenToSource(angle, framed)));
+  return homography(photoHomography(tiltValues(tilt), angle, framed.width, framed.height, true));
 }
 
 /** F pixels to T pixels, the inverse of `geometryToSource`: for drawing what follows the picture. */
 export function geometryFromSource(tilt: Tilt | null, angle: number, framed: Size): Homography {
-  if (!tilt) return straightenFromSource(angle, framed);
-  return normalized(multiply(straightenFromSource(angle, framed), perspectiveForward(tilt, framed)));
+  return homography(photoHomography(tiltValues(tilt), angle, framed.width, framed.height, false));
 }
 
 // ---- the frame afterwards ----------------------------------------------------
-
-/** A clip plane of the box: the points whose `axis` coordinate is on `side` of `at`. */
-interface BoxSide {
-  readonly axis: 'x' | 'y';
-  readonly at: number;
-  readonly side: 1 | -1;
-}
-
-/** Sutherland–Hodgman against the box [0, width] × [0, height]; a crossing lands exactly on the box's edge. */
-function clipToBox(polygon: readonly Point[], width: number, height: number): Point[] {
-  const sides: BoxSide[] = [
-    { axis: 'x', at: 0, side: 1 },
-    { axis: 'x', at: width, side: -1 },
-    { axis: 'y', at: 0, side: 1 },
-    { axis: 'y', at: height, side: -1 },
-  ];
-  let out: Point[] = [...polygon];
-  for (const { axis, at, side } of sides) {
-    const input = out;
-    out = [];
-    input.forEach((p, i) => {
-      const q = input[(i + 1) % input.length] ?? p;
-      const dp = side * (p[axis] - at);
-      const dq = side * (q[axis] - at);
-      if (dp >= 0) out.push(p);
-      if (dp >= 0 !== dq >= 0) {
-        const t = dp / (dp - dq);
-        const cross = { x: p.x + t * (q.x - p.x), y: p.y + t * (q.y - p.y) };
-        out.push({ ...cross, [axis]: at });
-      }
-    });
-    if (out.length === 0) break;
-  }
-  return out;
-}
 
 /**
  * The part of the frame the corrected picture covers, in pixels of a
@@ -300,143 +217,29 @@ function clipToBox(polygon: readonly Point[], width: number, height: number): Po
  * quadrilateral, clipped to the box. Empty when nothing is left.
  */
 export function pictureOutline(tilt: Tilt | null, angleDeg: number, width: number, height: number): readonly Point[] {
-  if (!(width > 0 && height > 0)) return [];
-  const m = geometryFromSource(tilt, angleDeg, { width, height });
-  const corners: Point[] = [];
-  for (const [x, y] of [[0, 0], [width, 0], [width, height], [0, height]] as const) {
-    const p = applyHomography(m, x, y);
-    if (!p) return [];
-    corners.push({ x: p[0], y: p[1] });
-  }
-  return clipToBox(corners, width, height);
-}
-
-/** One constraint of the rectangle's linear program: a · (centre x, centre y, k) ≥ d. */
-interface Constraint {
-  readonly a: readonly [number, number, number];
-  readonly d: number;
-}
-
-/**
- * The constraints that keep a rectangle centred at (x, y) with sides
- * (k·width, k·height) inside a convex polygon: for each edge, with n its
- * unit inward normal, the corner deepest against it, n·centre −
- * k (|nx| width + |ny| height) / 2, stays on the inner side. The box's own
- * sides are added so the program is bounded whatever the polygon.
- */
-function rectConstraints(polygon: readonly Point[], width: number, height: number): Constraint[] {
-  const half = (nx: number, ny: number) => -(Math.abs(nx) * width + Math.abs(ny) * height) / 2;
-  const out: Constraint[] = [
-    { a: [1, 0, half(1, 0)], d: 0 },
-    { a: [-1, 0, half(1, 0)], d: -width },
-    { a: [0, 1, half(0, 1)], d: 0 },
-    { a: [0, -1, half(0, 1)], d: -height },
-  ];
-  let area = 0;
-  polygon.forEach((p, i) => {
-    const q = polygon[(i + 1) % polygon.length] ?? p;
-    area += p.x * q.y - q.x * p.y;
-  });
-  const orient = Math.sign(area);
-  polygon.forEach((p, i) => {
-    const q = polygon[(i + 1) % polygon.length] ?? p;
-    const len = Math.hypot(q.x - p.x, q.y - p.y);
-    if (len < 1e-9 * Math.max(width, height)) return;
-    const nx = (orient * -(q.y - p.y)) / len;
-    const ny = (orient * (q.x - p.x)) / len;
-    out.push({ a: [nx, ny, half(nx, ny)], d: nx * p.x + ny * p.y });
-  });
+  const flat = photoOutline(tiltValues(tilt), angleDeg, width, height);
+  const out: Point[] = [];
+  for (let i = 0; i + 1 < flat.length; i += 2) out.push({ x: flat[i] ?? 0, y: flat[i + 1] ?? 0 });
   return out;
-}
-
-function det3(r0: readonly number[], r1: readonly number[], r2: readonly number[]): number {
-  const [a = 0, b = 0, c = 0] = r0;
-  const [d = 0, e = 0, f = 0] = r1;
-  const [g = 0, h = 0, i = 0] = r2;
-  return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-}
-
-/** Where three constraints meet, by Cramer's rule; null when they do not meet in one point. */
-function meet(p: Constraint, q: Constraint, r: Constraint): readonly [number, number, number] | null {
-  const det = det3(p.a, q.a, r.a);
-  const scale = Math.hypot(...p.a) * Math.hypot(...q.a) * Math.hypot(...r.a);
-  if (!(Math.abs(det) > 1e-12 * scale)) return null;
-  const col = (k: number) => [p, q, r].map((c) => c.a.map((v, j) => (j === k ? c.d : v)));
-  const solve = (k: number) => {
-    const [r0 = [], r1 = [], r2 = []] = col(k);
-    return det3(r0, r1, r2) / det;
-  };
-  return [solve(0), solve(1), solve(2)];
 }
 
 /**
  * The largest rectangle of the frame's own pixel aspect inside a convex
  * polygon (pixels of a `width`×`height` frame), framed-normalized, or null
- * when the polygon holds none. It is a linear program in (centre x, centre
- * y, k) of a dozen constraints at most, solved exactly by trying where
- * every three of them meet and keeping the largest k that breaks none.
- * When the best is not one point (the rectangle could slide), the mean of
- * the best corners is taken: inside by convexity, and the same answer
- * mirrored for a mirrored polygon.
+ * when the polygon holds none (the engine's small linear program).
  */
 export function largestRectIn(polygon: readonly Point[], width: number, height: number): Rect | null {
-  if (polygon.length < 3 || !(width > 0 && height > 0)) return null;
-  const constraints = rectConstraints(polygon, width, height);
-  const scale = Math.max(width, height);
-  const vertices: (readonly [number, number, number])[] = [];
-  for (let i = 0; i < constraints.length; i++) {
-    for (let j = i + 1; j < constraints.length; j++) {
-      for (let l = j + 1; l < constraints.length; l++) {
-        const [p, q, r] = [constraints[i], constraints[j], constraints[l]];
-        if (!p || !q || !r) continue;
-        const v = meet(p, q, r);
-        if (!v) continue;
-        const isFeasible = constraints.every((c) => c.a[0] * v[0] + c.a[1] * v[1] + c.a[2] * v[2] >= c.d - 1e-9 * scale);
-        if (isFeasible) vertices.push(v);
-      }
-    }
-  }
-  const best = Math.max(...vertices.map((v) => v[2]));
-  if (!(best > 0)) return null;
-  const ties: (readonly [number, number, number])[] = [];
-  for (const v of vertices) {
-    if (v[2] < best - 1e-9) continue;
-    // The same corner is found by every three of the constraints through it: count it once.
-    const isSeen = ties.some((t) => Math.abs(t[0] - v[0]) < 1e-6 * scale && Math.abs(t[1] - v[1]) < 1e-6 * scale);
-    if (!isSeen) ties.push(v);
-  }
-  const mean = (k: 0 | 1 | 2) => ties.reduce((sum, v) => sum + v[k], 0) / ties.length;
-  const k = mean(2);
-  return { x: mean(0) / width - k / 2, y: mean(1) / height - k / 2, width: k, height: k };
+  return rectOf(photoLargestRectIn(Float64Array.from(polygon.flatMap((p) => [p.x, p.y])), width, height));
 }
-
-/** Pixels each end of the kept rectangle's shorter side gives up inside the corrected picture (`innerRect`). */
-export const INNER_INSET = 2;
-
-/** A centred rectangle of MIN_CROP a side: what is kept when the geometry leaves nothing usable. */
-const DEGENERATE: Rect = { x: (1 - MIN_CROP) / 2, y: (1 - MIN_CROP) / 2, width: MIN_CROP, height: MIN_CROP };
 
 /**
  * The largest rectangle of the frame's aspect that the corrected picture
- * fills, framed-normalized, made smaller so that each side gives up at
- * least `INNER_INSET` pixels of a `width`×`height` frame: after
- * `cropPixels` rounds its edges (half a pixel either way), every kept
- * pixel still maps inside the source over its whole square, not only at
- * its centre. The engine's pass reads a reduced pixel at several places
- * within its square and leaves it partly transparent when one of them
- * maps outside, and against a slanted edge of the picture one pixel's
- * inset would not cover both. The shorter side gives up exactly that many
- * pixels at each end and the longer the same share, so the aspect stays
- * the frame's.
+ * fills, framed-normalized, less a margin each side so that every pixel
+ * `cropPixels` keeps maps inside the source over its whole square; a small
+ * centred rectangle when the frame holds nothing usable.
  */
 export function innerRect(tilt: Tilt, angleDeg: number, width: number, height: number): Rect {
-  const largest = largestRectIn(pictureOutline(tilt, angleDeg, width, height), width, height);
-  if (!largest) return DEGENERATE;
-  const k = largest.width - (2 * INNER_INSET) / Math.min(width, height);
-  if (!(k >= MIN_CROP)) return DEGENERATE;
-  const cx = largest.x + largest.width / 2;
-  const cy = largest.y + largest.height / 2;
-  return { x: cx - k / 2, y: cy - k / 2, width: k, height: k };
+  return rectOf(photoInnerRect(tiltValues(tilt), angleDeg, width, height)) ?? { x: 0, y: 0, width: 1, height: 1 };
 }
 
 /**
@@ -446,21 +249,17 @@ export function innerRect(tilt: Tilt, angleDeg: number, width: number, height: n
  * `innerRect` itself when what is left is under MIN_CROP on a side.
  */
 export function geometryCrop(rect: Rect | null, tilt: Tilt | null, angleDeg: number, width: number, height: number): Rect | null {
-  if (!tilt) return straightenedCrop(rect, angleDeg, width, height);
-  const inner = innerRect(tilt, angleDeg, width, height);
-  const base = rect ?? FULL_RECT;
-  const x0 = Math.max(base.x, inner.x);
-  const y0 = Math.max(base.y, inner.y);
-  const x1 = Math.min(base.x + base.width, inner.x + inner.width);
-  const y1 = Math.min(base.y + base.height, inner.y + inner.height);
-  if (x1 - x0 < MIN_CROP || y1 - y0 < MIN_CROP) return inner;
-  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  return rectOf(photoCrop(cropValues(rect), tiltValues(tilt), angleDeg, width, height));
+}
+
+/** The document a framed `width`×`height` image makes with this geometry, in its pixels: the crop in whole pixels, or the whole frame. */
+export function geometryCropPixels(rect: Rect | null, tilt: Tilt | null, angleDeg: number, width: number, height: number): Rect {
+  return rectOf(photoCropPixels(cropValues(rect), tiltValues(tilt), angleDeg, width, height)) ?? { x: 0, y: 0, width, height };
 }
 
 /** The size in pixels the crop keeps once applied, as crop.ts `appliedCropSize` (exactly it with no tilt). */
 export function geometryCropSize(rect: Rect | null, tilt: Tilt | null, angleDeg: number, width: number, height: number): { width: number; height: number } {
-  if (!tilt) return appliedCropSize(rect, angleDeg, width, height);
-  const px = cropPixels(geometryCrop(rect, tilt, angleDeg, width, height) ?? FULL_RECT, width, height);
+  const px = geometryCropPixels(rect, tilt, angleDeg, width, height);
   return { width: px.width, height: px.height };
 }
 

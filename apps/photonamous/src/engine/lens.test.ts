@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
 import { docToSource } from './areas';
-import { inverseRotation } from './crop';
+import { photoInverseRotation } from '@lopsy/engine-pkg/lopsy_wasm';
 import { applyAffine, invertAffine, lensKey, lensSettings, lensDataInUse, lensDataState, readLensDescription, unframeAffine, type LensCall, type LensDescription, type LensSettings, type LensSettingsInput } from './lens';
 import { applyHomography, geometryFromSource, geometryToSource, tiltOf } from './perspective';
 import type { Framing } from './recipe-to-adjustments';
+import { loadEngineForTests } from './engine-for-tests';
+
+// The frame geometry is the engine's (lopsy_core::frame_geometry): its module, loaded before the cases are built.
+await loadEngineForTests();
+
 
 const PLANE = { radial: [1, -0.02, 0.004, 0], tangential: [0, 0] };
 
@@ -449,9 +454,9 @@ describe('lensSettings', () => {
     for (const framing of [FRAMINGS[0]!, FRAMINGS[3]!]) {
       const s = settings({ framing, angle: -8.5 });
       const [w, h] = s.sourceSize;
-      // compositeLayerTransformAffine(inverseRotation(angle), w/2, h/2, w/2, h/2): input = centre + M · (output − centre),
+      // The photo module's affine turn (frame_geometry::inverse_rotation(angle) about w/2, h/2): input = centre + M · (output − centre),
       // M column-major and in f32, as the engine is given it.
-      const m = inverseRotation(-8.5);
+      const m = photoInverseRotation(-8.5);
       for (const [x, y] of POINTS) {
         const dx = x - w / 2;
         const dy = y - h / 2;

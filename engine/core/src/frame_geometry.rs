@@ -746,4 +746,42 @@ mod tests {
         let px = geometry_crop_pixels(Some(user), Some(t), 0.0, W, H);
         assert_eq!(px, crop_pixels(kept, W, H));
     }
+
+    // Ported from Photonamous' crop.test.ts when the maths moved here.
+
+    #[test]
+    fn the_inscribed_rectangle_fits_inside_the_turned_image() {
+        let (w, h) = (640.0, 480.0);
+        assert!(inscribed_scale(w, h, -10.0) < inscribed_scale(w, h, 5.0));
+        for deg in [3.0f64, 12.0, 30.0, -20.0] {
+            let k = inscribed_scale(w, h, deg);
+            let t = deg.to_radians();
+            for (sx, sy) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                let (x, y) = (sx * k * w / 2.0, sy * k * h / 2.0);
+                let xr = x * t.cos() + y * t.sin();
+                let yr = -x * t.sin() + y * t.cos();
+                assert!(xr.abs() <= w / 2.0 + 1e-6 && yr.abs() <= h / 2.0 + 1e-6, "{deg}°");
+            }
+        }
+        // A user crop inside the inscribed frame keeps what it can.
+        let k = inscribed_scale(w, h, 10.0);
+        let user = straightened_crop(Some(NormRect { x: 0.0, y: 0.4, width: 0.5, height: 0.2 }), 10.0, w, h).unwrap();
+        assert!(close(user.x, (1.0 - k) / 2.0, 1e-12) && close(user.y, 0.4, 1e-12));
+        assert_eq!(inverse_rotation(0.0).map(|v| v + 0.0), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn the_applied_crop_in_pixels() {
+        let size = |r: Option<NormRect>, angle: f64, w: f64, h: f64| {
+            let px = geometry_crop_pixels(r, None, angle, w, h);
+            (px.width, px.height)
+        };
+        assert_eq!(size(Some(NormRect { x: 0.25, y: 0.25, width: 0.25, height: 0.25 }), 0.0, 7728.0, 5152.0), (1932, 1288));
+        assert_eq!(size(None, 0.0, 7728.0, 5152.0), (7728, 5152));
+        let k = inscribed_scale(6000.0, 4000.0, 10.0);
+        let (whole, _) = size(None, 10.0, 6000.0, 4000.0);
+        assert_eq!(whole, (js_round((1.0 + k) / 2.0 * 6000.0) - js_round((1.0 - k) / 2.0 * 6000.0)) as i64);
+        // A small crop in the middle is inside the inscribed frame: kept as it is.
+        assert_eq!(size(Some(NormRect { x: 0.4, y: 0.4, width: 0.2, height: 0.2 }), 10.0, 6000.0, 4000.0), (1200, 800));
+    }
 }
