@@ -254,7 +254,10 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
           mimeType: mimeTypeFor(settings.format),
           properties: storageTags(session.libraryId, ROLES.export, { 'lp.asset': asset.id }),
         };
-        fileId = (await withSignIn(signIn, () => session.adapter.createFile(newFile, blob, { signal: abort.signal }), { signal: abort.signal })).id;
+        // A write once started is finished, not aborted: a stop that lands during it would otherwise
+        // leave an empty or partial file the count does not include (the browser's folder made the
+        // file before writing it). A stop still ends a wait for sign-in, and keeps the next photo from starting.
+        fileId = (await withSignIn(signIn, () => session.adapter.createFile(newFile, blob), { signal: abort.signal })).id;
         // No check for a cancel from here on: the file is saved, so the photo is exported, and the count must match the folder.
       }
       if (zipWriter) {

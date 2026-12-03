@@ -392,6 +392,33 @@ describe('startExport', () => {
     expect(saved.map((f) => f.name)).toEqual([result.items[0]?.fileName]);
   });
 
+  it('a stop during an upload lets that write finish and counts the photo: no empty file is left', async () => {
+    const { adapter, selection, ctx } = await setup();
+    const create = adapter.createFile.bind(adapter);
+    let release: (() => void) | null = null;
+    let started = 0;
+    // An upload that is still under way when the stop lands, and would give up if its signal fired.
+    adapter.createFile = async (file, content, options) => {
+      started++;
+      await new Promise<void>((resolve) => (release = resolve));
+      if (options?.signal?.aborted) throw new StorageError('aborted', 'The request was cancelled');
+      return create(file, content, options);
+    };
+    const job = startExport(selection, ctx({ destination: { kind: 'library', folderName: 'Out' } }));
+    await vi.waitFor(() => expect(release).not.toBeNull());
+    job.cancel();
+    (release as (() => void) | null)?.();
+    const result = await job.finished;
+    expect(started).toBe(1);
+    expect(result.items.map((i) => [i.state, i.error])).toEqual([
+      ['done', null],
+      ['failed', 'Cancelled'],
+      ['failed', 'Cancelled'],
+    ]);
+    const saved = await adapter.listChildren(result.folderId ?? '');
+    expect(saved.map((f) => [f.name, f.size])).toEqual([[result.items[0]?.fileName, result.items[0]?.byteSize]]);
+  });
+
   it('cancels: the render in flight aborts and queued items stop', async () => {
     const { selection, ctx } = await setup();
     const r = renderer({ hang: true });
