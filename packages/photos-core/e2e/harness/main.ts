@@ -7,6 +7,7 @@
 import { fetchDriveAccountId, GoogleTokenSource } from '../../src/auth/google-token-source';
 import { StaticTokenSource } from '../../test-support/static-token-source';
 import { OpfsBlobCache } from '../../src/cache/opfs-blob-cache';
+import { encodeHlc } from '../../src/library/hlc';
 import { IndexedDbLocalStore } from '../../src/library/local-store';
 import { NoopLibraryLock, WebLocksLibraryLock, type LibraryLockHandle } from '../../src/library/lock';
 import type { StateRow } from '../../src/library/merge-store';
@@ -29,7 +30,7 @@ function op(seq: number, extra: Record<string, unknown> = {}): OpEnvelope {
     id: `dev1:${seq}`,
     device: 'dev1',
     seq,
-    hlc: `0000000000${seq}-0000-dev1`,
+    hlc: encodeHlc({ wall: seq, counter: 0, device: 'dev1' }),
     v: 1,
     op: { t: 'set', kind: 'setting', id: 'theme', fields: { value: `v${seq}` } },
     ...extra,
