@@ -281,7 +281,6 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
         storageTags(session.libraryId, ROLES.original, { 'lp.asset': work.assetId, 'lp.sha': sha }),
       );
 
-
       const { assetId, versionId } = addOriginal(session, {
         assetId: work.assetId,
         fileId: placed.id,
