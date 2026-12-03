@@ -370,49 +370,6 @@ pub fn clear_image_color_mixer(engine: &mut Engine) {
     lopsy_engine::commands::develop::clear_image_color_mixer(&mut engine.inner)
 }
 
-/// Sharpening and noise reduction: 7 floats `[amount 0..150, radius
-/// 0.5..3 (full-resolution px), edges 0..150, nrLuminance 0..150,
-/// nrColor 0..100, nrDetail 0..100, pixelScale]`, each clamped to its
-/// range. Past 100 nrLuminance widens the filter's range; its mix stays whole.
-#[wasm_bindgen(js_name = "setImageDetail")]
-pub fn set_image_detail(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
-    lopsy_engine::commands::develop::set_image_detail(&mut engine.inner, values).map_err(|e| JsError::new(&e))
-}
-
-#[wasm_bindgen(js_name = "clearImageDetail")]
-pub fn clear_image_detail(engine: &mut Engine) {
-    lopsy_engine::commands::develop::clear_image_detail(&mut engine.inner)
-}
-
-/// Local contrast and haze: 4 floats `[large −100..150, small −100..150,
-/// haze −150..100, pixelScale]`, clamped. With the working space they act in linear light (haze
-/// before tone, the details after it); the layout is the same.
-#[wasm_bindgen(js_name = "setImageLocalContrast")]
-pub fn set_image_local_contrast(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
-    lopsy_engine::commands::develop::set_image_local_contrast(&mut engine.inner, values).map_err(|e| JsError::new(&e))
-}
-
-#[wasm_bindgen(js_name = "clearImageLocalContrast")]
-pub fn clear_image_local_contrast(engine: &mut Engine) {
-    lopsy_engine::commands::develop::clear_image_local_contrast(&mut engine.inner)
-}
-
-/// Defringe, with the working space only: 7 floats `[purple amount 0..100,
-/// purple hue, purple width, green amount 0..100, green hue, green width,
-/// pixelScale]`, hues and widths in OkLCh degrees (purple's hue 240..360,
-/// green's 90..210, widths 10..120), held to those. Throws on another
-/// length or a value that is not finite.
-#[wasm_bindgen(js_name = "setDevelopDefringe")]
-pub fn set_develop_defringe(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
-    lopsy_engine::commands::develop::set_develop_defringe(&mut engine.inner, values).map_err(|e| JsError::new(&e))
-}
-
-/// No defringe.
-#[wasm_bindgen(js_name = "clearDevelopDefringe")]
-pub fn clear_develop_defringe(engine: &mut Engine) {
-    lopsy_engine::commands::develop::clear_develop_defringe(&mut engine.inner)
-}
-
 /// Areas: 16 floats per area, at most 8 (throws otherwise, or on a kind
 /// other than 0/1/2 or a non-finite value). Per area:
 /// `[kind (0 linear, 1 radial, 2 composed), invert (0/1), amount 0..1,
@@ -604,88 +561,40 @@ readback_export! {
 }
 
 /// Show the sharpening edge mask as grey on screen while `on` (needs
-/// `setImageDetail`); never in exports.
+/// `setDevelopParams`' `detail`); never in exports.
 #[wasm_bindgen(js_name = "setImageDetailMaskView")]
 pub fn set_image_detail_mask_view(engine: &mut Engine, on: bool) {
     lopsy_engine::commands::develop::set_image_detail_mask_view(&mut engine.inner, on)
 }
 
-/// Shaped vignette and grain, last in the develop chain: 9 floats
-/// `[vignetteAmount −100..100, size 0..100, roundness −100..100,
-///   feather 0..100, grainAmount 0..150, grainSize 0..150,
-///   grainRoughness 0..100, seed (an integer per photo), pixelScale]`,
-///   clamped.
-/// Replaces the adjustments' vignette: set that one to 0 when using this.
-#[wasm_bindgen(js_name = "setImageFinish")]
-pub fn set_image_finish(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
-    lopsy_engine::commands::develop::set_image_finish(&mut engine.inner, values).map_err(|e| JsError::new(&e))
+/// The photo's develop settings, whole, as JSON (`lopsy_core::develop_params`,
+/// which names every field and its layout): tone, look, black and white mix
+/// and curves (as points; these four and Edge Fringing with the working
+/// space only), sharpening and noise reduction, local contrast and haze,
+/// Edge Fringing and the finish. A stage left out is off. Throws, changing
+/// nothing, on settings it refuses; a failed curves upload throws with the
+/// curves off. Returns whether anything changed: the engine compares each
+/// stage with what it holds, so send the whole of it on every change.
+///
+/// With the working space, Lopsy's image adjustments (`setImageExposure` …
+/// `setImageVibrance`, `setImagePhotoFilter`, `setImageCurvesLut`,
+/// `setImageColorGrading`), `setImageColorMixer` and the area layers'
+/// `setImageAreaTone`, `setImageAreaCurvesLut`, `setImageAreaColorGrading`
+/// and `setImageAreaColorMixer` change nothing.
+#[wasm_bindgen(js_name = "setDevelopParams")]
+pub fn set_develop_params(engine: &mut Engine, json: &str) -> Result<bool, JsError> {
+    let params = lopsy_core::develop_params::DevelopParams::parse(json).map_err(|e| JsError::new(&e))?;
+    lopsy_engine::commands::develop::set_develop_params(&mut engine.inner, params).map_err(|e| JsError::new(&e))
 }
 
-#[wasm_bindgen(js_name = "clearImageFinish")]
-pub fn clear_image_finish(engine: &mut Engine) {
-    lopsy_engine::commands::develop::clear_image_finish(&mut engine.inner)
-}
-
-// Tone, colour and curves on linear data. These act only with the working
-// space (`setDevelopWorkingSpace`); with it, Lopsy's image adjustments
-// (`setImageExposure` … `setImageVibrance`, `setImagePhotoFilter`,
-// `setImageCurvesLut`, `setImageColorGrading`), `setImageColorMixer` and
-// the area layers' `setImageAreaTone`, `setImageAreaCurvesLut`,
-// `setImageAreaColorGrading` and `setImageAreaColorMixer` change nothing.
-// All zeros is the identity.
-
-/// Tone on scene data, before the profile's base curve: 8 floats
-/// `[exposure EV −5..5, temperature, tint (each −200..200),
-///   contrast, highlights, shadows, whites, blacks (each −150..150)]`, the
-/// recipe's units, clamped (exposure to ±10 EV). Exposure, Temperature and
-/// Tint are for a photo that is not RAW; for a RAW photo send them as 0
-/// (the RAW step applies the photo's own). Temperature ±100 is a red and
-/// blue gain of 2^(±0.6) and 2^(∓0.6), Tint ±100 a green gain of 2^(∓0.4),
-/// luminance kept; ±200 is 2^(±1.2) and 2^(∓0.8).
-#[wasm_bindgen(js_name = "setDevelopTone")]
-pub fn set_develop_tone(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
-    lopsy_engine::commands::develop::set_develop_tone(&mut engine.inner, values).map_err(|e| JsError::new(&e))
-}
-
-/// Colour on rendered linear data, in OkLab: 44 floats `[vibrance,
-/// saturation (−100..150), Color by hue's 24 (setImageColorMixer's layout;
-/// hue and luminance −150..150, saturation −100..150), a colour grade's 18
-/// (as setImageColorGrading)]`, clamped.
-#[wasm_bindgen(js_name = "setDevelopLook")]
-pub fn set_develop_look(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
-    lopsy_engine::commands::develop::set_develop_look(&mut engine.inner, values).map_err(|e| JsError::new(&e))
-}
-
-/// Black and white with a mix, in place of `setDevelopLook`'s colour step
-/// (Saturation, Vibrance, Color by hue): 9 floats `[base (0 the grey of
-/// OkLab lightness, as Saturation −100; 1 Rec. 2020 luminance, as a RAW
-/// profile's saturation of 0), red, orange, yellow, green, aqua, blue,
-/// purple, magenta (−100..100)]`. The grade and curves still follow.
-#[wasm_bindgen(js_name = "setDevelopMonochrome")]
-pub fn set_develop_monochrome(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
-    lopsy_engine::commands::develop::set_develop_monochrome(&mut engine.inner, values).map_err(|e| JsError::new(&e))
-}
-
-#[wasm_bindgen(js_name = "clearDevelopMonochrome")]
-pub fn clear_develop_monochrome(engine: &mut Engine) {
-    lopsy_engine::commands::develop::clear_develop_monochrome(&mut engine.inner)
-}
-
-/// Curves: 16384 floats, four tables of 4096 (master, red, green, blue),
-/// entry `i` the curve's output at input `i / 4095`, both on the sRGB
-/// curve's encoding (as Lopsy's 256-entry LUT, over 0..1). A table equal
-/// to the identity is skipped. Or 32768: those, then the four colour
-/// curves in OkLCh, 0.5 where they change nothing: hue by hue, saturation
-/// by hue and lightness by hue (entry `i` at hue `360 · i / 4096`,
-/// periodic), and saturation by lightness (entry `i` at OkLab L `i / 4095`).
-#[wasm_bindgen(js_name = "setDevelopCurves")]
-pub fn set_develop_curves(engine: &mut Engine, values: &[f32]) -> Result<(), JsError> {
-    lopsy_engine::commands::develop::set_develop_curves(&mut engine.inner, values).map_err(|e| JsError::new(&e))
-}
-
-#[wasm_bindgen(js_name = "clearDevelopCurves")]
-pub fn clear_develop_curves(engine: &mut Engine) {
-    lopsy_engine::commands::develop::clear_develop_curves(&mut engine.inner)
+/// The tables `setDevelopParams` samples from a recipe's curves
+/// (`lopsy_core::curve::Curves` as JSON): 4 × 4096 floats, the point curves
+/// at i / 4095, then the colour curves' 4 × 4096 when one is bent. For the
+/// editors that draw what renders, and the tests that check they agree.
+#[wasm_bindgen(js_name = "curveTables")]
+pub fn curve_tables(json: &str) -> Result<Vec<f32>, JsError> {
+    let curves: lopsy_core::curve::Curves = serde_json::from_str(json).map_err(|e| JsError::new(&format!("Curves: {e}")))?;
+    curves.tables().map_err(|e| JsError::new(&e))
 }
 
 /// Area `index`'s layer: 45 floats `[whites, blacks (−150..150), vibrance (−100..150),
@@ -698,8 +607,10 @@ pub fn set_develop_area_look(engine: &mut Engine, index: u32, values: &[f32]) ->
     lopsy_engine::commands::develop::set_develop_area_look(&mut engine.inner, index, values).map_err(|e| JsError::new(&e))
 }
 
-/// Area `index`'s curves, in `setDevelopCurves`' layout (either length).
+/// Area `index`'s curves, as `setDevelopParams`' `curves` (points, JSON),
+/// sampled in the engine; the same points again change nothing.
 #[wasm_bindgen(js_name = "setDevelopAreaCurves")]
-pub fn set_develop_area_curves(engine: &mut Engine, index: u32, values: &[f32]) -> Result<(), JsError> {
-    lopsy_engine::commands::develop::set_develop_area_curves(&mut engine.inner, index, values).map_err(|e| JsError::new(&e))
+pub fn set_develop_area_curves(engine: &mut Engine, index: u32, json: &str) -> Result<(), JsError> {
+    let curves: lopsy_core::curve::Curves = serde_json::from_str(json).map_err(|e| JsError::new(&format!("Curves: {e}")))?;
+    lopsy_engine::commands::develop::set_develop_area_curve_points(&mut engine.inner, index, &curves).map_err(|e| JsError::new(&e))
 }

@@ -3157,6 +3157,43 @@ fn the_linear_stages_go_with_the_working_space_and_a_clear_resets_the_develop_st
 }
 
 #[test]
+fn develop_params_are_set_whole_compared_with_what_is_held_and_render_as_the_setters_did() {
+    use lopsy_core::develop_params::DevelopParams;
+    let (w, h) = (STAGE_W, STAGE_H);
+    let Some(mut engine) = engine(w, h) else { return };
+    commands::layer::add_layer(&mut engine, &layer_json("art", 0, 0, w, h, 1.0)).expect("layer");
+    commands::layer::upload_layer_pixels_f32_rect(&mut engine, "art", w, h, 0, 0, w, h, &fringe_picture(w, h)).expect("pixels");
+    let json = r#"{"tone":[0.5,10,0,20,0,0,0,0],"detail":[40,1,25,0,0,0,1],
+        "curves":{"luminance":[{"x":0,"y":0},{"x":0.4,"y":0.55},{"x":1,"y":1}],"red":[{"x":0,"y":0},{"x":1,"y":1}],
+        "green":[{"x":0,"y":0},{"x":1,"y":1}],"blue":[{"x":0,"y":0},{"x":1,"y":1}],"hueByHue":[{"x":0.2,"y":0.6},{"x":0.7,"y":0.45}]}}"#;
+    let params = DevelopParams::parse(json).expect("params");
+    // Without the working space the linear stages are refused, and nothing is set.
+    assert!(commands::develop::set_develop_params(&mut engine, params.clone()).is_err());
+    assert!(engine.develop.detail.is_none());
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    assert!(commands::develop::set_develop_params(&mut engine, params.clone()).expect("set"));
+    let texture = engine.develop.curves().expect("curves").texture;
+    let whole = now(compositor::composite_for_export_u16(&mut engine));
+    // The same again changes nothing: no curves sampled or uploaded.
+    assert!(!commands::develop::set_develop_params(&mut engine, params.clone()).expect("again"));
+    assert_eq!(engine.develop.curves().map(|c| c.texture), Some(texture));
+    // A refused stage leaves every stage as it was.
+    assert!(DevelopParams::parse(r#"{"tone":[1,0,0,0,0,0,0,0],"detail":[1]}"#).is_err());
+    // The setters' way, with the tables the engine sampled: the same picture.
+    let tables = params.curves.as_ref().unwrap().tables().unwrap();
+    commands::develop::set_develop_params(&mut engine, DevelopParams::default()).expect("off");
+    assert!(engine.develop.tone().is_none() && engine.develop.curves().is_none() && engine.develop.detail.is_none());
+    commands::develop::set_develop_tone(&mut engine, &[0.5, 10.0, 0.0, 20.0, 0.0, 0.0, 0.0, 0.0]).expect("tone");
+    commands::develop::set_image_detail(&mut engine, &[40.0, 1.0, 25.0, 0.0, 0.0, 0.0, 1.0]).expect("detail");
+    commands::develop::set_develop_curves(&mut engine, &tables).expect("curves");
+    assert_eq!(now(compositor::composite_for_export_u16(&mut engine)), whole);
+    // Curves set by tables are not taken for the same points: set whole again, they are sampled anew.
+    assert!(commands::develop::set_develop_params(&mut engine, params).expect("whole"));
+    assert_eq!(now(compositor::composite_for_export_u16(&mut engine)), whole);
+    assert_no_gpu_errors();
+}
+
+#[test]
 fn defringe_runs_before_tone_and_only_with_the_working_space() {
     let (w, h) = (STAGE_W, STAGE_H);
     let Some(mut engine) = engine(w, h) else { return };

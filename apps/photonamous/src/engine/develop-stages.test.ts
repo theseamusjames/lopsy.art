@@ -3,12 +3,11 @@ import { DEFAULT_RECIPE, recipeFromPaths, type RecipeFields } from '@lopsy/photo
 import { limitForLegacy, whiteBalanceFilter } from './recipe-to-adjustments';
 import {
   AREA_LOOK_LEN,
-  CURVES_LEN,
   LOOK_LEN,
   TONE_LEN,
   curvesKey,
   developAreaLookValues,
-  developCurvesValues,
+  developCurves,
   developLookValues,
   developMonochromeValues,
   developPathFor,
@@ -87,28 +86,21 @@ describe('developLookValues', () => {
   });
 });
 
-describe('developCurvesValues', () => {
+describe('developCurves', () => {
   it('is null when every curve is the identity', () => {
-    expect(developCurvesValues(DEFAULT_RECIPE)).toBeNull();
+    expect(developCurves(DEFAULT_RECIPE)).toBeNull();
   });
 
-  it('is four 4096-entry tables, master first, identities exact', () => {
-    const recipe: RecipeFields = {
-      ...DEFAULT_RECIPE,
-      curves: { ...DEFAULT_RECIPE.curves, red: [{ x: 0, y: 0 }, { x: 0.5, y: 0.7 }, { x: 1, y: 1 }] },
-    };
-    const v = developCurvesValues(recipe);
-    expect(v?.length).toBe(CURVES_LEN);
-    if (!v) return;
-    // Master (0..4095) is the identity, entry i exactly i / 4095 as a float.
-    for (const i of [0, 1, 2047, 4095]) expect(v[i]).toBe(Math.fround(i / 4095));
-    // Red (4096..8191) lifts its midpoint.
-    expect(v[4096 + 2048]).toBeCloseTo(0.7, 2);
-    expect(v[4096]).toBe(0);
-    expect(v[8191]).toBe(1);
-    // Green and blue are the identity.
-    expect(v[8192 + 1000]).toBe(Math.fround(1000 / 4095));
-    expect(v[12288 + 4095]).toBe(1);
+  it('is the recipe’s points, every curve, for the engine to sample (develop-layouts.test.ts checks its tables)', () => {
+    const red = [{ x: 0, y: 0 }, { x: 0.5, y: 0.7 }, { x: 1, y: 1 }];
+    const recipe: RecipeFields = { ...DEFAULT_RECIPE, curves: { ...DEFAULT_RECIPE.curves, red } };
+    const curves = developCurves(recipe);
+    expect(curves?.red).toBe(red);
+    expect(curves?.luminance).toBe(DEFAULT_RECIPE.curves.luminance);
+    expect(curves?.hueByHue).toBe(DEFAULT_RECIPE.colorCurves.hueByHue);
+    expect(Object.keys(curves ?? {}).sort()).toEqual(
+      ['blue', 'green', 'hueByHue', 'lightnessByHue', 'luminance', 'red', 'saturationByHue', 'saturationByLightness'],
+    );
   });
 
   it('keys by the points, changing when a point moves', () => {
@@ -145,7 +137,7 @@ describe('developStages', () => {
     expect(stages.path).toBe('linear');
     if (stages.path !== 'linear') return;
     expect(Array.from(stages.tone)).toEqual(Array.from(developToneValues(EDITED, false)));
-    expect(stages.curves()).toBeNull();
+    expect(stages.curves).toBeNull();
   });
 
   it('still sends Lopsy’s image adjustments and colour passes without it', () => {

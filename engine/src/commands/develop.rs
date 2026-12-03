@@ -1202,6 +1202,7 @@ fn upload_curves(
     existing: Option<crate::develop::look::CurvesState>,
     values: &[f32],
     on: [bool; 8],
+    key: Option<u64>,
 ) -> Result<Option<crate::develop::look::CurvesState>, String> {
     use crate::develop::look::{curve_ends, curve_texels, CurvesState, CURVE_TEXTURE_ROWS};
     let reusable = existing.map(|c| c.texture).filter(|&t| engine.texture_pool.get(t).is_some());
@@ -1219,7 +1220,7 @@ fn upload_curves(
         engine.texture_pool.release(texture);
         return Err(e);
     }
-    Ok(Some(CurvesState { texture, on, ends: curve_ends(values) }))
+    Ok(Some(CurvesState { texture, on, ends: curve_ends(values), key }))
 }
 
 /// Curves on rendered linear data: 4 × 4096 floats, master, red, green,
@@ -1232,7 +1233,7 @@ pub fn set_develop_curves(engine: &mut EngineInner, values: &[f32]) -> Result<()
     let on = curves_on(values)?;
     let existing = engine.develop.linear_mut("Curves")?.curves.take();
     engine.needs_recomposite = true;
-    let curves = upload_curves(engine, existing, values, on)?;
+    let curves = upload_curves(engine, existing, values, on, None)?;
     engine.develop.linear_mut("Curves")?.curves = curves;
     Ok(())
 }
@@ -1421,9 +1422,80 @@ pub fn detect_perspective_lines(engine: &mut EngineInner, layer_id: &str, linear
 pub fn set_develop_area_curves(engine: &mut EngineInner, index: u32, values: &[f32]) -> Result<(), String> {
     let on = curves_on(values)?;
     let existing = area_layer(engine, index)?.look_curves.take();
-    let curves = upload_curves(engine, existing, values, on)?;
+    let curves = upload_curves(engine, existing, values, on, None)?;
     area_layer(engine, index)?.look_curves = curves;
     Ok(())
+}
+
+/// Area `index`'s curves as points (`lopsy_core::curve::Curves`), sampled
+/// here into `set_develop_area_curves`' tables. The same points as the
+/// area holds change nothing; curves that change nothing turn them off.
+pub fn set_develop_area_curve_points(engine: &mut EngineInner, index: u32, curves: &lopsy_core::curve::Curves) -> Result<(), String> {
+    let tables = curves.tables()?;
+    let key = curves.key();
+    if area_layer(engine, index)?.look_curves.is_some_and(|c| c.key == Some(key)) {
+        return Ok(());
+    }
+    let on = curves_on(&tables)?;
+    let existing = area_layer(engine, index)?.look_curves.take();
+    let uploaded = upload_curves(engine, existing, &tables, on, Some(key))?;
+    area_layer(engine, index)?.look_curves = uploaded;
+    Ok(())
+}
+
+/// A photo's develop settings set whole (`lopsy_core::develop_params`):
+/// tone, look, the black and white mix, curves (as points, sampled here),
+/// sharpening and noise reduction, local contrast and haze, Edge Fringing
+/// and the finish. Each stage the params leave out is turned off. All of it
+/// is checked first: settings that are refused change nothing, and so are
+/// stages only the working space runs without it. Each stage is compared
+/// with what the engine holds, and only one that differs is set, so the
+/// curves are sampled and uploaded only when their points change. Returns
+/// whether anything changed. A failed curves upload turns the curves off
+/// and is the error, the other stages kept as they were.
+pub fn set_develop_params(engine: &mut EngineInner, params: lopsy_core::develop_params::DevelopParams) -> Result<bool, String> {
+    if params.needs_working_space() && engine.develop.working_space.is_none() {
+        return Err("Tone, colour, curves and Edge Fringing need the develop working space".to_string());
+    }
+    let mut changed = false;
+    // The curves first: the one step that can still fail (a texture).
+    let key = params.curves.as_ref().map(lopsy_core::curve::Curves::key);
+    let held = engine.develop.curves().map(|c| c.key);
+    let same_curves = match (key, held) {
+        (None, None) => true,
+        (Some(k), Some(h)) => h == Some(k),
+        _ => false,
+    };
+    if !same_curves {
+        changed = true;
+        engine.needs_recomposite = true;
+        match &params.curves {
+            Some(curves) => {
+                let tables = curves.tables()?;
+                let on = curves_on(&tables)?;
+                let existing = engine.develop.linear_mut("Curves")?.curves.take();
+                let uploaded = upload_curves(engine, existing, &tables, on, key)?;
+                engine.develop.linear_mut("Curves")?.curves = uploaded;
+            }
+            None => clear_develop_curves(engine),
+        }
+    }
+    let d = &mut engine.develop;
+    if let Some(ws) = d.working_space.as_mut() {
+        changed |= ws.tone != params.tone || ws.look != params.look || ws.mono != params.mono || ws.defringe != params.defringe;
+        ws.tone = params.tone;
+        ws.look = params.look;
+        ws.mono = params.mono;
+        ws.defringe = params.defringe;
+    }
+    changed |= d.detail != params.detail || d.local_contrast != params.local_contrast || d.finish != params.finish;
+    d.detail = params.detail;
+    d.local_contrast = params.local_contrast;
+    d.finish = params.finish;
+    if changed {
+        engine.needs_recomposite = true;
+    }
+    Ok(changed)
 }
 
 #[cfg(test)]

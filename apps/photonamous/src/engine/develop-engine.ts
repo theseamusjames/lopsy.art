@@ -31,18 +31,11 @@ import initWasm, {
   addLayer,
   setClippingWarning as engineSetClippingWarning,
   setImageDetailMaskView,
-  setImageFinish,
-  clearImageFinish,
   autoTone as engineAutoTone,
   autoToneScene,
-  clearDevelopCurves,
-  clearDevelopMonochrome,
-  setDevelopMonochrome,
   setDevelopAreaCurves,
+  setDevelopParams,
   setDevelopAreaLook,
-  setDevelopCurves,
-  setDevelopLook,
-  setDevelopTone,
   clearImageAreaLayer,
   clearImageAreaMask,
   clearImageAreas,
@@ -58,12 +51,6 @@ import initWasm, {
   setImageAreas,
   setDevelopSpots,
   clearDevelopSpots,
-  setDevelopDefringe,
-  clearDevelopDefringe,
-  clearImageDetail,
-  clearImageLocalContrast,
-  setImageDetail,
-  setImageLocalContrast,
   beginLayerTransform,
   compositeLayerTransformAffine,
   compositeLayerTransformLens,
@@ -209,8 +196,8 @@ import { cropPixels, inverseRotation, isFullCrop, rotatedBounds, toFramed, type 
 import { framingTilt } from './framing-geometry';
 import { geometryCrop, geometryCropSize, type Tilt } from './perspective';
 import { DETECTION_LEN, layerToFramed, readDetection, type Detection } from './perspective-auto';
-import { defringeValues, detailKey, detailValues, localContrastValues } from './detail-controls';
-import { finishKey, finishValues, grainScale } from './finish-controls';
+import { defringeValues, detailValues, localContrastValues } from './detail-controls';
+import { finishValues, grainScale } from './finish-controls';
 import { renderCounts, type RenderKind } from './render-counts';
 import { ScreenViews, type PrintView } from './screen-views';
 import { PRINT_INTENT_CODES, type PrintIntent } from './print-intent';
@@ -228,7 +215,7 @@ import { LOPSY_LAYER_MIME } from './lopsy-layer';
 export { LOPSY_LAYER_MIME };
 import { areaLayerKey, areaLayerValues, areaMaskKey, areaMasksReach, areaMaskValues, areaValues, linearAreaLayerKey, linearAreaLayerValues, type AreaFrame } from './areas';
 import { spotFloats, spotsKey, spotsValues, type DocSpot } from './spots';
-import { developMonochromeValues, developPathFor, developStages, type DevelopPath, type LegacyStages, type LinearStages } from './develop-stages';
+import { developMonochromeValues, developPathFor, developStages, type DevelopParams, type DevelopPath, type LegacyStages } from './develop-stages';
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
 import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
 import { parseBakedMeta } from './raw/baked-meta';
@@ -1311,13 +1298,6 @@ class PhotoEngine implements DevelopEngine {
   private turnedRect: { x: number; y: number; width: number; height: number } | null = null;
   /** Legacy path: what Curves, Color by hue and Color Grading last sent. */
   private colorKey: string | null = null;
-  /** Linear path: what `setDevelopTone`, `setDevelopLook` and `setDevelopCurves` last sent. */
-  private toneKey: string | null = null;
-  private lookKey: string | null = null;
-  /** Linear path: what `setDevelopMonochrome` last sent ('' for cleared). */
-  private monoKey: string | null = null;
-  private curvesKeyApplied: string | null = null;
-  private detailKeyApplied: string | null = null;
   private isInteractive = false;
   /** The crop's corner in framed pixels: where the document starts. */
   private cropOrigin = { x: 0, y: 0 };
@@ -2196,9 +2176,6 @@ class PhotoEngine implements DevelopEngine {
     this.displaySize = null;
     this.framing = { rotate: 0, flipH: false };
     this.applied = null;
-    this.toneKey = null;
-    this.lookKey = null;
-    this.monoKey = null;
     this.appliedRaw = null;
     this.applyRecipe();
     this.fit();
@@ -2245,8 +2222,6 @@ class PhotoEngine implements DevelopEngine {
     // No key an area's layer or mask can have: each place is cleared and sent again.
     this.areaLayerKeys = this.areaLayerKeys.map(() => 'resend');
     this.areaMaskKeys = this.areaMaskKeys.map(() => 'resend');
-    this.detailKeyApplied = null;
-    this.finishKeyApplied = null;
   }
 
   private nextLayerId(): string {
@@ -2453,12 +2428,12 @@ class PhotoEngine implements DevelopEngine {
       this.dropDetail();
       this.scheduleDetail();
     }
-    const stages = developStages(this.recipe, { isRaw: this.rawDefaults !== null, path: this.path });
-    if (stages.path === 'linear') this.applyLinearStages(stages);
-    else this.applyLegacyStages(stages);
-    const isMixedMonochrome = this.applyMonochrome();
-    this.applyDetail();
-    this.applyFinish();
+    if (this.path === 'legacy') {
+      const stages = developStages(this.recipe, { isRaw: this.rawDefaults !== null, path: 'legacy' });
+      if (stages.path === 'legacy') this.applyLegacyStages(stages);
+    }
+    const isMixedMonochrome = this.monochromeValues() !== null;
+    this.applySettings();
     if (this.rawDefaults) {
       const white = this.raw?.whiteBalance;
       const send = rawDevelopToSend(
@@ -2613,8 +2588,7 @@ class PhotoEngine implements DevelopEngine {
         const linear = linearLayers[index];
         if (linear) {
           if (linear.look) setDevelopAreaLook(this.engine, index, linear.look);
-          const tables = linear.curves();
-          if (tables) setDevelopAreaCurves(this.engine, index, tables);
+          if (linear.curves) setDevelopAreaCurves(this.engine, index, JSON.stringify(linear.curves));
           if (linear.detail) setImageAreaDetail(this.engine, index, linear.detail);
           if (linear.localContrast) setImageAreaLocalContrast(this.engine, index, linear.localContrast);
           if (linear.finish) setImageAreaFinish(this.engine, index, linear.finish);
@@ -2914,7 +2888,6 @@ class PhotoEngine implements DevelopEngine {
   }
 
   private grainSeedValue = 0;
-  private finishKeyApplied: string | null = null;
 
   setDetailMaskView(on: boolean): void {
     this.views.set({ detailMask: on });
@@ -2965,28 +2938,8 @@ class PhotoEngine implements DevelopEngine {
   setGrainSeed(seed: number): void {
     if (seed === this.grainSeedValue) return;
     this.grainSeedValue = seed;
-    this.applyFinish();
-  }
-
-  /** Vignette shape and grain in one engine pass (it replaces setImageVignette); grain scales with the working size and the photo's. */
-  private applyFinish(): void {
     // An area's grain shares the seed.
-    this.applyAreas();
-    this.sendFinish();
-  }
-
-  /** The photo's own vignette and grain, at the size-scaled settings' scale (`sizedScale`). */
-  private sendFinish(): void {
-    const scale = this.grainScaleAt(this.sizedScale());
-    const key = finishKey(this.recipe.finish, this.grainSeedValue, scale);
-    if (key === this.finishKeyApplied) return;
-    const values = finishValues(this.recipe.finish, this.grainSeedValue, scale);
-    const isSent = this.send('vignette and grain', () => {
-      if (values) setImageFinish(this.engine, values);
-      else clearImageFinish(this.engine);
-    });
-    this.finishKeyApplied = isSent ? key : null;
-    this.invalidate();
+    this.applySettings();
   }
 
   setClippingWarning(shadows: boolean, highlights: boolean): void {
@@ -2996,7 +2949,8 @@ class PhotoEngine implements DevelopEngine {
   setInteractive(isInteractive: boolean): void {
     if (this.isInteractive === isInteractive) return;
     this.isInteractive = isInteractive;
-    this.applyDetail();
+    // An area's sharpening, noise reduction and local contrast wait out a drag too.
+    this.applySettings();
     // A drag's end: a detail its stages now reach past is reloaded, and one waiting for it loads.
     if (!isInteractive) this.followDetail();
   }
@@ -3016,60 +2970,47 @@ class PhotoEngine implements DevelopEngine {
     return detailOf(this.recipe, this.facts);
   }
 
-  private applyDetail(): void {
-    // An area's sharpening, noise reduction and local contrast wait out a drag too.
+  /** The areas (their layers' detail and grain follow the drag and the seed) and the photo's own stages. */
+  private applySettings(): void {
     this.applyAreas();
-    this.sendDetail();
+    this.sendDevelopParams();
   }
 
-  /** The photo's own sharpening, noise reduction, local contrast and Edge Fringing, at `sizedScale`. */
-  private sendDetail(): void {
-    const scale = this.sizedScale();
-    const resolved = this.resolvedDetail();
+  /**
+   * The photo's own stages, whole, in one `setDevelopParams` (review 9.17):
+   * on the linear path its tone, look, black and white mix and curves; on
+   * both its sharpening and noise reduction, local contrast and haze, Edge
+   * Fringing (linear only) and finish, at `scale` (`sizedScale`, or 1 for
+   * the photo's own size). The engine compares each stage with what it
+   * holds, so nothing here records what was sent: a refused set is sent
+   * whole again by the next change.
+   */
+  private sendDevelopParams(): void {
+    const params = this.developParams(this.sizedScale(), this.isInteractive);
+    let isChanged = false;
+    const isSent = this.send('develop settings', () => {
+      isChanged = setDevelopParams(this.engine, JSON.stringify(params));
+    });
+    if (isChanged || !isSent) this.invalidate();
+  }
+
+  /** `DevelopParams` for the recipe at `scale`; `isInteractive` leaves out what a drag does. */
+  private developParams(scale: number, isInteractive: boolean): DevelopParams {
+    const isLinear = this.path === 'linear';
+    const stages = isLinear ? developStages(this.recipe, { isRaw: this.rawDefaults !== null, path: 'linear' }) : null;
+    const list = (values: ArrayLike<number> | null | undefined) => (values ? Array.from(values) : undefined);
     // A drag leaves out sharpening, noise reduction and Edge Fringing; haze and the large and small details stay (D1).
-    const local = localContrastValues(this.recipe, scale);
-    const key = this.isInteractive ? `interactive|${local ? local.join(',') : ''}` : detailKey(resolved, this.recipe, scale);
-    if (key === this.detailKeyApplied) return;
-    const detail = this.isInteractive ? null : detailValues(resolved, scale);
-    const isDetailSent = this.send('sharpening and noise reduction', () => {
-      if (detail) setImageDetail(this.engine, detail);
-      else clearImageDetail(this.engine);
-    });
-    const isLocalSent = this.send('local contrast', () => {
-      if (local) setImageLocalContrast(this.engine, local);
-      else clearImageLocalContrast(this.engine);
-    });
-    // Edge Fringing runs with the working space only (the engine refuses it without).
-    const defringe = this.isInteractive || this.path !== 'linear' ? null : defringeValues(this.recipe, scale);
-    const isDefringeSent = this.send('Edge Fringing', () => {
-      if (defringe) setDevelopDefringe(this.engine, defringe);
-      else clearDevelopDefringe(this.engine);
-    });
-    this.detailKeyApplied = isDetailSent && isLocalSent && isDefringeSent ? key : null;
-    this.invalidate();
-  }
-
-  /** The working space's tone, look and curves, each sent only when it changed. */
-  private applyLinearStages(stages: LinearStages): void {
-    const toneKey = stages.tone.join(',');
-    if (toneKey !== this.toneKey) {
-      this.toneKey = this.send('tone', () => setDevelopTone(this.engine, stages.tone)) ? toneKey : null;
-      this.invalidate();
-    }
-    const lookKey = stages.look.join(',');
-    if (lookKey !== this.lookKey) {
-      this.lookKey = this.send('look', () => setDevelopLook(this.engine, stages.look)) ? lookKey : null;
-      this.invalidate();
-    }
-    if (stages.curvesKey !== this.curvesKeyApplied) {
-      const isSent = this.send('curves', () => {
-        const tables = stages.curves();
-        if (tables) setDevelopCurves(this.engine, tables);
-        else clearDevelopCurves(this.engine);
-      });
-      this.curvesKeyApplied = isSent ? stages.curvesKey : null;
-      this.invalidate();
-    }
+    return {
+      tone: stages?.path === 'linear' ? list(stages.tone) : undefined,
+      look: stages?.path === 'linear' ? list(stages.look) : undefined,
+      mono: list(this.monochromeValues()),
+      curves: stages?.path === 'linear' ? (stages.curves ?? undefined) : undefined,
+      detail: isInteractive ? undefined : list(detailValues(this.resolvedDetail(), scale)),
+      localContrast: list(localContrastValues(this.recipe, scale)),
+      // Edge Fringing runs with the working space only (the engine refuses it without).
+      defringe: isInteractive || !isLinear ? undefined : list(defringeValues(this.recipe, scale)),
+      finish: list(finishValues(this.recipe.finish, this.grainSeedValue, this.grainScaleAt(scale))),
+    };
   }
 
   /**
@@ -3107,25 +3048,15 @@ class PhotoEngine implements DevelopEngine {
   }
 
   /**
-   * Black and white with a mix, on the linear path only (the 8-bit
-   * fallback renders the profile's grey). Sent only when it changed;
-   * true while a mix is set, when a RAW photo's RAW step keeps its colour.
+   * Black and white with a mix (`DevelopParams.mono`), on the linear path
+   * only (the 8-bit fallback renders the profile's grey); null without one.
+   * While a mix is set, a RAW photo's RAW step keeps its colour.
    */
-  private applyMonochrome(): boolean {
-    if (this.path !== 'linear') return false;
+  private monochromeValues(): Float32Array | null {
+    if (this.path !== 'linear') return null;
     const isRaw = this.rawDefaults !== null;
     const isGrey = this.rawDefaults ? rawProfileIsGrey(this.rawDefaults, this.recipe, this.engineProfiles) : this.recipe.profile.id === MONOCHROME_PROFILE_ID;
-    const values = developMonochromeValues(this.recipe, { isRaw, isGrey });
-    const key = values ? values.join(',') : '';
-    if (key !== this.monoKey) {
-      const isSent = this.send('black & white mix', () => {
-        if (values) setDevelopMonochrome(this.engine, values);
-        else clearDevelopMonochrome(this.engine);
-      });
-      this.monoKey = isSent ? key : null;
-      this.invalidate();
-    }
-    return values !== null;
+    return developMonochromeValues(this.recipe, { isRaw, isGrey });
   }
 
   /** The 8-bit fallback's image adjustments, curves LUT, Color by hue and grade. */
@@ -3789,8 +3720,7 @@ class PhotoEngine implements DevelopEngine {
 
   /** `ownApron`'s sends: the photo's detail and finish, the spot fixes in `frame`, and the areas' layers at `pixelScale`. */
   private sendSizedAlone(frame: AreaFrame, pixelScale: number): void {
-    this.sendDetail();
-    this.sendFinish();
+    this.sendDevelopParams();
     this.sendSpots(frame);
     this.sendAreaLayersAlone(pixelScale);
   }
@@ -3801,8 +3731,6 @@ class PhotoEngine implements DevelopEngine {
     this.spotsKeyApplied = null;
     this.areaLayerKeys = this.areaLayerKeys.map(() => 'resend');
     this.areaMaskKeys = this.areaMaskKeys.map(() => 'resend');
-    this.detailKeyApplied = null;
-    this.finishKeyApplied = null;
   }
 
   /** Whether `state` still holds what the view shows, at the edit's apron. */
@@ -3934,8 +3862,7 @@ class PhotoEngine implements DevelopEngine {
     updateLayer(this.engine, layerDesc(layer, r.width, r.height, true, r.x, r.y));
     this.sizedFor = state.geometry;
     this.forgetScaledSettings();
-    this.applyDetail();
-    this.applyFinish();
+    this.applySettings();
     this.detail = state;
     this.parkedDetail = null;
     this.pushViewport();
@@ -3964,8 +3891,7 @@ class PhotoEngine implements DevelopEngine {
     this.forgetScaledSettings();
     this.layoutKey = null;
     this.layout();
-    this.applyDetail();
-    this.applyFinish();
+    this.applySettings();
     this.parkedDetail = park ? state : null;
     this.pushViewport();
     const record = this.detailRecord();
@@ -4289,18 +4215,8 @@ class PhotoEngine implements DevelopEngine {
    */
   private sendOwnSizeSettings(geometry: OwnGeometry): void {
     this.forgetSizedState();
-    const detail = detailValues(this.resolvedDetail(), 1);
-    if (detail) setImageDetail(this.engine, detail);
-    else clearImageDetail(this.engine);
-    const local = localContrastValues(this.recipe, 1);
-    if (local) setImageLocalContrast(this.engine, local);
-    else clearImageLocalContrast(this.engine);
-    const defringe = defringeValues(this.recipe, 1);
-    if (defringe) setDevelopDefringe(this.engine, defringe);
-    else clearDevelopDefringe(this.engine);
-    const finish = finishValues(this.recipe.finish, this.grainSeedValue, this.grainScaleAt(1));
-    if (finish) setImageFinish(this.engine, finish);
-    else clearImageFinish(this.engine);
+    // Not through `send`: a refusal throws, as the export this serves would be wrong without them.
+    setDevelopParams(this.engine, JSON.stringify(this.developParams(1, false)));
     this.sendAreas(ownAreaFrame(geometry), 1);
     this.sendSpots(ownAreaFrame(geometry));
     this.forgetSizedState();

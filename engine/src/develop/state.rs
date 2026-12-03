@@ -119,28 +119,28 @@ impl DevelopState {
         self.area_layers.clear();
     }
 
-    /// The working space's tone on scene data (`setDevelopTone`); `None`
+    /// The working space's tone on scene data (`setDevelopParams`' `tone`); `None`
     /// without the working space or at the identity.
     pub fn tone(&self) -> Option<lopsy_core::scene_tone::ToneSliders> {
         self.working_space.as_ref().and_then(|ws| ws.tone)
     }
 
-    /// The working space's colour and grading (`setDevelopLook`).
+    /// The working space's colour and grading (`setDevelopParams`' `look`).
     pub fn look(&self) -> Option<lopsy_core::look::LookSettings> {
         self.working_space.as_ref().and_then(|ws| ws.look)
     }
 
-    /// The working space's black and white mix (`setDevelopMonochrome`).
+    /// The working space's black and white mix (`setDevelopParams`' `mono`).
     pub fn mono(&self) -> Option<lopsy_core::bw_mix::MonoMix> {
         self.working_space.as_ref().and_then(|ws| ws.mono)
     }
 
-    /// The working space's curves (`setDevelopCurves`).
+    /// The working space's curves (`setDevelopParams`' `curves`).
     pub fn curves(&self) -> Option<CurvesState> {
         self.working_space.as_ref().and_then(|ws| ws.curves)
     }
 
-    /// The working space's Edge Fringing (`setDevelopDefringe`).
+    /// The working space's Edge Fringing (`setDevelopParams`' `defringe`).
     pub fn defringe(&self) -> Option<lopsy_core::defringe::DefringeSettings> {
         self.working_space.as_ref().and_then(|ws| ws.defringe)
     }

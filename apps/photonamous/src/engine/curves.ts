@@ -1,7 +1,9 @@
 /**
- * Tone-curve evaluation and LUT generation for the Curves group, ported
- * from lopsy-web's filters/curves.ts so both apps draw the same curve
- * (only the LUT builders; the CPU apply has no place here).
+ * Tone-curve evaluation for the Curves group's editor and the 8-bit
+ * fallback's 256-entry LUT, ported from lopsy-web's filters/curves.ts so
+ * both apps draw the same curve. The linear path's tables are sampled by
+ * the engine (`lopsy_core::curve`) from the recipe's points, the same way;
+ * `develop-layouts.test.ts` checks the two agree.
  *
  * A curve is a list of control points sorted by `x` (input intensity) with
  * `y` outputs in the unit interval. Endpoints at x=0 and x=1 are required.
@@ -181,44 +183,8 @@ export function buildCurveLUT(points: readonly CurvePoint[]): Uint8Array {
   return lut;
 }
 
-/** Entries in each of `setDevelopCurves`' tables. */
+/** Entries in each of the engine's curve tables (`lopsy_core::curve`, which samples the recipe's curves as `prepareCurve` does). */
 export const CURVE_TABLE_ENTRIES = 4096;
-
-/** Each points array's table: a recipe's arrays are never changed, and a moved point makes a new one for that curve alone. */
-const curveTables = new WeakMap<readonly CurvePoint[], Float32Array>();
-
-/**
- * The curve sampled at i / 4095 for i in 0..4095, as floats: one of
- * `setDevelopCurves`' tables. The identity is exactly i / 4095, which the
- * engine recognises and skips. Built once per points array and shared:
- * callers copy it, never change it.
- */
-export function buildCurveTable(points: readonly CurvePoint[]): Float32Array {
-  let table = curveTables.get(points);
-  if (!table) {
-    table = sampleCurveTable(points);
-    curveTables.set(points, table);
-  }
-  return table;
-}
-
-function sampleCurveTable(points: readonly CurvePoint[]): Float32Array {
-  const table = new Float32Array(CURVE_TABLE_ENTRIES);
-  const last = CURVE_TABLE_ENTRIES - 1;
-  const pts = normalizePoints(points);
-  if (isIdentityCurve(pts)) {
-    for (let i = 0; i <= last; i++) table[i] = i / last;
-    return table;
-  }
-  const t = computeTangents(pts);
-  let seg = 0;
-  for (let i = 0; i <= last; i++) {
-    const x = i / last;
-    while (seg < pts.length - 2 && at(pts, seg + 1).x < x) seg++;
-    table[i] = clamp01(hermite(at(pts, seg), at(pts, seg + 1), at(t, seg), at(t, seg + 1), x));
-  }
-  return table;
-}
 
 /**
  * Pack the four per-channel LUTs into the 256×1 RGBA texture the GPU

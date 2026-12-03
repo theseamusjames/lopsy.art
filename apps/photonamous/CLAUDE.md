@@ -106,10 +106,16 @@ turn (`wasm.ts`).
 **Recipe to engine.** `src/engine/develop-stages.ts` is the one place
 that maps the recipe's tone, colour and curves onto the engine, and it
 has two paths, chosen once per engine with the working space
-(`developPathFor`). With it ('linear'): `setDevelopTone`,
-`setDevelopLook` and `setDevelopCurves` (4096-entry float tables sampled
-from the app's curve splines, `buildCurveTable`), per mask
-`setDevelopAreaLook` and `setDevelopAreaCurves`, Auto tone from
+(`developPathFor`). The photo's own stages go to the engine whole, in one
+`setDevelopParams` (`DevelopParams`, `sendDevelopParams` in
+`develop-engine.ts`): the engine checks all of it before it changes
+anything and compares each stage with what it holds, so the app sends the
+whole of it on every change and keeps no key of what it sent. With the
+working space ('linear') it carries the tone, the look, the black and
+white mix and the curves (the recipe's points: the engine samples them,
+`lopsy_core::curve`, as the editors draw them, `develop-layouts.test.ts`);
+per mask `setDevelopAreaLook` and `setDevelopAreaCurves` (points too),
+Auto tone from
 `readSceneStatistics` + `autoToneScene`, and a photo that is not RAW's
 Auto white balance from `readSceneNeutral` (the photo before edits) +
 `scene-white-balance.ts`; the fallback has no Auto white balance for
@@ -118,11 +124,12 @@ fallback): Lopsy's image adjustments (`recipe-to-adjustments.ts`), the
 256-entry curves LUT, `setImageColorMixer`, `setImageColorGrading`, the
 `setImageArea…` look setters and the histogram's `autoTone`; with the
 working space on these change nothing. Keep the two apart
-(`applyLinearStages` and `applyLegacyStages` in `develop-engine.ts`) so
+(`developParams` and `applyLegacyStages` in `develop-engine.ts`) so
 the fallback can be deleted in one cut. Detail, local contrast, haze, the
-finish, the masks' built-in sliders and the RAW develop stage take the
-same calls on both. A RAW photo's exposure and white balance stay in
-`setRawDevelop`; `setDevelopTone` carries them only for other photos.
+finish (`setDevelopParams` on both), the masks' built-in sliders and the
+RAW develop stage take the same calls on both; Edge Fringing is the
+working space's only. A RAW photo's exposure and white balance stay in
+`setRawDevelop`; the params' `tone` carries them only for other photos.
 
 **The RAW path.** RAF, DNG, Sony ARW, Canon CR2 and Nikon NEF open
 through the engine's format-neutral RAW interface (`raw…` exports), and

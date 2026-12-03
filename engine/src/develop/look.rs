@@ -41,6 +41,9 @@ pub struct CurvesState {
     pub texture: TextureHandle,
     pub on: [bool; 8],
     pub ends: [f32; 16],
+    /// The points the tables were sampled from (`lopsy_core::curve::Curves::key`),
+    /// when they were given as points: the same points again change nothing.
+    pub key: Option<u64>,
 }
 
 /// The four point curves' ends from their f32 tables (the first

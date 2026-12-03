@@ -58,6 +58,8 @@ engine/
       scene_tone.rs   # Tone on scene data: the tone sliders and masks, a monotone map in stops
       scene_white.rs  # Auto white balance of a photo that is not RAW: its neutral, measured before edits
       look.rs         # Colour in OkLab, colour grading, curves and colour curves (hue, lightness) on rendered linear data
+      curve.rs        # Curves through the recipe's points sampled into the look pass's tables (point and colour curves)
+      develop_params.rs # A photo's develop settings as one value, set whole (`setDevelopParams`)
       mask/           # Composed masks: components combined in order, brightness and colour ranges
                       # on the photo before any edit, smoothed on request; strokes.rs: brush coverage,
                       # of use to any tool, and strokes that follow edges
@@ -229,12 +231,12 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   Lopsy's image adjustments, the old colour by hue and the old areas pass
   do not run at all then. Noise reduction (`lopsy_core::denoise`, on the
   linear data as it is, scaled by the photo's own noise), defringe
-  (`lopsy_core::defringe`, `setDevelopDefringe`) and haze run on
+  (`lopsy_core::defringe`) and haze run on
   scene data before the tone pass (`develop::chain::enter_working_space`;
   a live frame keeps their result while nothing it is made of changes,
   `develop::scene_cache`), and large
   and small details on rendered data after it (`lopsy_core::linear_detail`;
-  `setImageDetail` and `setImageLocalContrast` drive them). Sharpening and
+  `setDevelopParams`' `detail` and `localContrast` drive them). Sharpening and
   finish, whose arithmetic assumes sRGB-encoded values, take the rendered
   composite and carry it into that encoding and back inside their own
   passes, negatives kept (`u_space`); only an area layer's noise reduction

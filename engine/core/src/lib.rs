@@ -66,6 +66,8 @@ pub mod scene_tone;
 pub mod scene_stats;
 pub mod scene_white;
 pub mod look;
+pub mod curve;
+pub mod develop_params;
 pub mod bw_mix;
 pub mod output;
 pub mod icc;

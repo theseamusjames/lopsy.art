@@ -39,18 +39,18 @@ pub struct WorkingSpace {
     /// copy is 8 bytes a pixel, about 320 MB for 40 megapixels, which an
     /// engine that only exports never needs.
     pub keep_rendered: bool,
-    /// Tone on scene data (`setDevelopTone`), in the tone pass. `None` is
+    /// Tone on scene data (`setDevelopParams`' `tone`), in the tone pass. `None` is
     /// the identity.
     pub tone: Option<lopsy_core::scene_tone::ToneSliders>,
-    /// Colour and grading on rendered linear data (`setDevelopLook`), in
+    /// Colour and grading on rendered linear data (`setDevelopParams`' `look`), in
     /// the look pass. `None` is the identity.
     pub look: Option<lopsy_core::look::LookSettings>,
-    /// Black and white with a mix (`setDevelopMonochrome`), in place of the
+    /// Black and white with a mix (`setDevelopParams`' `mono`), in place of the
     /// look pass's colour step. `None` for none.
     pub mono: Option<lopsy_core::bw_mix::MonoMix>,
-    /// The curves (`setDevelopCurves`), in the look pass. `None` for none.
+    /// The curves (`setDevelopParams`' `curves`), in the look pass. `None` for none.
     pub curves: Option<crate::develop::look::CurvesState>,
-    /// Edge Fringing (`setDevelopDefringe`, `develop::defringe`): purple
+    /// Edge Fringing (`setDevelopParams`' `defringe`, `develop::defringe`): purple
     /// and green fringes taken out near strong edges on scene data. `None`
     /// runs nothing.
     pub defringe: Option<lopsy_core::defringe::DefringeSettings>,

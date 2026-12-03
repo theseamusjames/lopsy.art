@@ -13,8 +13,8 @@ import {
   tableAt,
   tableX,
 } from './color-curves';
-import { buildCurveTable, CURVE_TABLE_ENTRIES, evaluateCurve } from './curves';
-import { ALL_CURVES_LEN, CURVES_LEN, curvesKey, developCurvesValues } from './develop-stages';
+import { CURVE_TABLE_ENTRIES, evaluateCurve } from './curves';
+import { curvesKey, developCurves } from './develop-stages';
 
 const bump = [
   { x: 0.1, y: 0.5 },
@@ -127,15 +127,12 @@ describe('the tables', () => {
 
 describe('what the engine is sent', () => {
   it('stays the point curves alone until a colour curve is bent', () => {
-    expect(developCurvesValues(DEFAULT_RECIPE)).toBeNull();
+    expect(developCurves(DEFAULT_RECIPE)).toBeNull();
     const point = recipeFromPaths({ 'curves.red': [{ x: 0, y: 0.1 }, { x: 1, y: 1 }] });
-    expect(developCurvesValues(point)?.length).toBe(CURVES_LEN);
+    expect(developCurves(point)?.red).toEqual([{ x: 0, y: 0.1 }, { x: 1, y: 1 }]);
     const colour = recipeFromPaths({ 'colorCurves.hueByHue': bump });
-    const values = developCurvesValues(colour);
-    expect(values?.length).toBe(ALL_CURVES_LEN);
-    // The point curves are the identity, i / 4095.
-    expect(values?.[CURVE_TABLE_ENTRIES - 1]).toBe(1);
-    expect(values?.[CURVES_LEN + Math.round(0.39 * CURVE_TABLE_ENTRIES)]).toBeCloseTo(0.8, 2);
+    // A bent colour curve alone is sent; the engine samples it (develop-layouts.test.ts).
+    expect(developCurves(colour)?.hueByHue).toEqual(bump);
     expect(curvesKey(colour)).not.toBe(curvesKey(DEFAULT_RECIPE));
     expect(curvesKey(recipeFromPaths({ 'colorCurves.saturationByHue': bump }))).not.toBe(curvesKey(colour));
     expect(curvesKey(DEFAULT_RECIPE)).toBe(curvesKey(recipeFromPaths({ 'colorCurves.hueByHue': [] })));
@@ -173,6 +170,5 @@ describe('building a table once', () => {
     const a = buildColorCurveTable('saturationByLightness', points);
     expect(buildColorCurveTable('saturationByLightness', points)).toBe(a);
     expect(buildColorCurveTable('hueByHue', points)).not.toBe(a);
-    expect(buildCurveTable(points)).toBe(buildCurveTable(points));
   });
 });

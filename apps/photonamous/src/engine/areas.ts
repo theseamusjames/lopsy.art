@@ -34,7 +34,7 @@ import {
   type Recipe,
 } from '@lopsy/photos-core/library/recipe';
 import { colorGradeValues, colorMixerValues, curvesLut } from './color-controls';
-import { curvesKey, developAreaLookValues, developCurvesValues, hasDevelopCurves } from './develop-stages';
+import { curvesKey, developAreaLookValues, developCurves, type DevelopCurves } from './develop-stages';
 import { detailValues, localContrastValues } from './detail-controls';
 import { finishValues } from './finish-controls';
 import { limitEffectsForLegacy, type Framing } from './recipe-to-adjustments';
@@ -510,15 +510,15 @@ export function areaLayerKey(values: AreaLayerValues | null): string {
 
 /**
  * An area's layer on the linear path (develop-stages.ts): its look and
- * curves for `setDevelopAreaLook` and `setDevelopAreaCurves`, and the same
- * detail, local contrast and finish as the legacy path. The curves are keyed
- * by their points and built only when the layer is sent.
+ * curves for `setDevelopAreaLook` and `setDevelopAreaCurves` (the points,
+ * which the engine samples), and the same detail, local contrast and
+ * finish as the legacy path. The curves are keyed by their points.
  */
 export interface LinearAreaLayerValues {
   readonly look: Float32Array | null;
   /** '' when every curve is the identity. */
   readonly curvesKey: string;
-  readonly curves: () => Float32Array | null;
+  readonly curves: DevelopCurves | null;
   readonly detail: Float32Array | null;
   readonly localContrast: Float32Array | null;
   readonly finish: Float32Array | null;
@@ -533,18 +533,18 @@ export function linearAreaLayerValues(area: Area, options: AreaLayerOptions): Li
 
 function linearLayerValues(area: Area, options: AreaLayerOptions): LinearAreaLayerValues | null {
   const fx = area.effects;
-  const hasCurves = developCurvesNeeded(fx);
+  const curves = developCurves(fx);
   const values: LinearAreaLayerValues = {
     look: developAreaLookValues(fx),
-    curvesKey: hasCurves ? curvesKey(fx) : '',
-    curves: () => (hasCurves ? developCurvesValues(fx) : null),
+    curvesKey: curves ? curvesKey(fx) : '',
+    curves,
     // An area has no photo default of its own: an unset sharpening or noise leaf is none.
     detail: options.isInteractive ? null : detailValues(detailOf(fx, null), options.pixelScale),
     // Kept through a drag (D1): only sharpening and noise reduction wait for the release.
     localContrast: localContrastValues(fx, options.pixelScale),
     finish: finishValues(fx.finish, options.grainSeed, options.grainScale),
   };
-  const isEmpty = !values.look && !hasCurves && !values.detail && !values.localContrast && !values.finish;
+  const isEmpty = !values.look && !curves && !values.detail && !values.localContrast && !values.finish;
   return isEmpty ? null : values;
 }
 
@@ -554,10 +554,6 @@ export function linearAreaLayerKey(values: LinearAreaLayerValues | null): string
     const list = (part: Float32Array | null) => (part ? Array.from(part).join(',') : '');
     return [list(v.look), v.curvesKey, list(v.detail), list(v.localContrast), list(v.finish)].join('|');
   });
-}
-
-function developCurvesNeeded(fx: AreaEffects): boolean {
-  return hasDevelopCurves(fx);
 }
 
 /**
