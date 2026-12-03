@@ -91,7 +91,10 @@ pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams
         }
         None => (1.0, false, None, 0),
     };
-    let (top, slope) = curve.map_or((1.0, 0.0), curve_top);
+    // The shoulder of the curve at the Amount, which the pass reads (the
+    // LUT's green channel, `develop::curve_texels`).
+    let amount = raw.map_or(1.0, |s| s.controls.profile_amount);
+    let (top, slope) = curve.map_or((1.0, 0.0), |c| curve_top(&lopsy_core::tone::curve_at_amount(c, amount)));
     let tables = active_tables(engine, raw);
     let prophoto = lopsy_core::dcp::prophoto_matrices();
     let sliders = engine.develop_tone.unwrap_or_default();
@@ -132,7 +135,7 @@ pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams
         look_shape: look.shape,
         look_consts: look.consts,
         look_table: look.table,
-        profile_amount: raw.map_or(1.0, |s| s.controls.profile_amount),
+        profile_amount: amount,
         to_prophoto: mat3(prophoto.0),
         from_prophoto: mat3(prophoto.1),
         hue_sat_dims: camera_profile::dims(tables.and_then(|p| p.tables.hue_sat.as_ref())),

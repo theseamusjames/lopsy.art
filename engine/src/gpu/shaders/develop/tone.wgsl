@@ -64,8 +64,9 @@ struct Params {
     u_lookConsts: vec4<f32>,
     u_lookTable: array<vec4<f32>, 9>,
     // How strongly the profile's part applies, 0..2 (lopsy_core::
-    // camera_calibration, "Amount"): the colour before it plus this times
-    // what it changes. 1 skips the blend.
+    // camera_calibration, "Amount"; lopsy_core::tone::ToneSettings::amount):
+    // the colour parts blended by it, the curve the one at it (green), a
+    // film look's colour by hue scaled. 1 changes nothing.
     u_profileAmount: f32,
     // A camera profile's tables (lopsy_core::dcp, engine develop/
     // camera_profile.rs): linear Rec. 2020 to linear ProPhoto RGB and back;
@@ -417,9 +418,18 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         }
     }
 
+    // The Amount: the colour parts above blended from the colour before
+    // them; the curve is the one at the Amount (the lookups read the LUT's
+    // green channel, curve_texels), and the film look's colour scaled.
+    let amount = params.u_profileAmount;
+    if (abs(amount - 1.0) >= 1e-6) {
+        rgb = neutral + amount * (rgb - neutral);
+    }
+    curveChannel = 1;
+
     let size = params.u_curveSize;
     if (params.u_lookOn == 1) {
-        rgb = filmLook(rgb, size, params.u_curveWidth);
+        rgb = filmLook(rgb, size, params.u_curveWidth, amount);
     } else if (size >= 2) {
         let width = params.u_curveWidth;
         let lum = dot(rgb, params.u_luma);
@@ -428,11 +438,6 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         } else {
             rgb = rgb * (toneCurve(lum, size, width) / lum);
         }
-    }
-
-    let amount = params.u_profileAmount;
-    if (abs(amount - 1.0) >= 1e-6) {
-        rgb = neutral + amount * (rgb - neutral);
     }
 
     return vec4<f32>(rgb, c.a);

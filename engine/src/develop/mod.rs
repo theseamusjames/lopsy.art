@@ -36,7 +36,7 @@
 //! | 2n | Noise reduction on scene data. **Working space on only**: an edge-avoiding à-trous wavelet filter on luminance and two chroma differences, five B3-spline levels (steps 1 to 16; fewer at a reduced size), each tap's weight set by its difference in standard deviations of the photo's own noise there (the RAW file's measured profile through the camera matrix and the demosaic's spread, or a nominal one for a photo that is not RAW); luminance detail taken per level, chroma from the last level scaled to follow each pixel's luminance (so grain keeps the surface's colour) and mixed in; nothing clamped | scene | [`denoise::apply`] | `develop/denoise_guide.wgsl`, `develop/denoise_first_level.wgsl`, `develop/denoise_level.wgsl` (both `include/denoise_level.wgsl`), `develop/denoise_finish.wgsl` | `denoise::denoise_reference` |
 //! | 2f | Defringe on scene data. **Working space on only**: purple and green fringes (axial chromatic aberration, which the lens pass's plane scaling cannot move) taken out near strong edges. A guide of log luminance and each band's fringe weight (OkLCh hue within the band's range, by the cosine to its centre, times a gate on relative chroma); windows across and down: the contrast in stops within the edge reach (5 full-resolution pixels times the pixel scale) and each band's mean weight within three reaches (its share); then each pixel whose strength (edge test × amount × weight × protection by share, an object of that hue filling the box being no fringe) is above 0 has its OkLab a, b moved toward its non-fringe neighbourhood's colour at its own lightness (16 taps at one and two reaches), never gaining chroma; every other pixel comes back bit for bit | scene | [`defringe`] | `develop/defringe_guide.wgsl`, `develop/defringe_window.wgsl` (twice), `develop/defringe_apply.wgsl` (`include/defringe.wgsl`) | `defringe::defringe_reference` |
 //! | 2h | Haze on scene data. **Working space on only**: the blurred darkest channel is the veil, taken away softly with exposure compensation (or a veil of the neighbourhood's light added) | scene | [`detail::apply_haze`] | `develop/luminance_stats.wgsl`, then `develop/haze.wgsl` | `linear_detail::statistics`, `linear_detail::haze_reference` |
-//! | 2t | Tone pass (the scene statistics are read just before it, after 2n and 2h). First tone on scene data: the photo's Exposure, Temperature and Tint (not RAW: the RAW step has a RAW photo's), Contrast, Highlights, Shadows, Whites and Blacks, with each area's Exposure, Temperature, Tint, Contrast, Highlights, Shadows and its layer's Whites and Blacks blended in through its mask; a gain, then the tone map on luminance in stops. Before all of it, a camera profile the user added runs its hue/saturation map on the scene data (`develop::camera_profile`, `lopsy_core::dcp`). Then a RAW photo's profile: an added profile's look table, saturation and the base curve with its shoulder above 1 (no highlight desaturation: the decode reconstructs clipped channels), blended with the colour before it by the profile's Amount (`lopsy_core::camera_calibration`; at 1 not blended). A photo that is not RAW runs it only when tone on scene data has something to do | scene → rendered | [`tone`] | `develop/tone.wgsl` | `dcp::table_reference` (the map), `scene_tone::scene_tone_reference`, then `tone::tone_reference` |
+//! | 2t | Tone pass (the scene statistics are read just before it, after 2n and 2h). First tone on scene data: the photo's Exposure, Temperature and Tint (not RAW: the RAW step has a RAW photo's), Contrast, Highlights, Shadows, Whites and Blacks, with each area's Exposure, Temperature, Tint, Contrast, Highlights, Shadows and its layer's Whites and Blacks blended in through its mask; a gain, then the tone map on luminance in stops. Before all of it, a camera profile the user added runs its hue/saturation map on the scene data (`develop::camera_profile`, `lopsy_core::dcp`). Then a RAW photo's profile: an added profile's look table, saturation and the base curve with its shoulder above 1 (no highlight desaturation: the decode reconstructs clipped channels), at the profile's Amount (`lopsy_core::camera_calibration`): the colour changes blended from the colour before them, the curve blended from the identity and held non-decreasing (`tone::curve_at_amount`, the curve LUT's green channel), a film look's colour by hue scaled; at 1 none of this. A photo that is not RAW runs it only when tone on scene data has something to do | scene → rendered | [`tone`] | `develop/tone.wgsl` | `dcp::table_reference` (the map), `scene_tone::scene_tone_reference`, then `tone::tone_reference` |
 //! | D | Into the display encoding: sRGB primaries, sRGB curve extended past 0..1. Only round an area layer's 3 (7b) as a pass over the composite; sharpening's (8) copy for its blur is the same pass into a texture of its own (`working_space::display_copy`), and 8 and 9 otherwise convert inside their own passes | rendered → display | `compositor::convert_composite` (from `compositor::area_layer_working_space`) | `develop/working_space.wgsl` | `working_space::to_display_reference` |
 //! | 3 | Noise reduction. **Working space off only** (on: 2n) | display | [`detail::apply_noise_reduction`] | `develop/noise_reduce.wgsl` | `detail::noise_reduce_reference` |
 //! | 4 | Working space off: haze, large and small details on encoded values. On: large and small details only (haze is 2h), on log luminance in stops, each radius's detail shrunk by its neighbourhood's variance, one gain on all three channels | display (off); rendered (on) | [`detail::apply_local_contrast`] (off), [`detail::apply_local_contrast_linear`] (on) | `develop/local_contrast.wgsl` (off); `develop/luminance_stats.wgsl`, then `develop/local_contrast_log.wgsl` (on) | `detail::local_contrast_reference` (off); `linear_detail::statistics`, `linear_detail::local_contrast_log_reference` (on) |
@@ -676,16 +676,18 @@ pub struct RawDevelopState {
     pub controls: lopsy_core::camera_calibration::ProfileControls,
 }
 
-/// The curve as RGBA f32 texels: each entry in R, G and B, alpha 1, padded
-/// with the last entry to whole rows of `CURVE_WIDTH`. Returns the texels
-/// and the texture's height.
-pub fn curve_texels(curve: &[f32]) -> (Vec<f32>, u32) {
+/// The curve as RGBA f32 texels: each entry in R and B, the curve at the
+/// profile's Amount `amount` (`lopsy_core::tone::curve_at_amount`, what
+/// the tone pass reads) in G, alpha 1, padded with the last entry to whole
+/// rows of `CURVE_WIDTH`. Returns the texels and the texture's height.
+pub fn curve_texels(curve: &[f32], amount: f32) -> (Vec<f32>, u32) {
     let rows = (curve.len() as u32).div_ceil(CURVE_WIDTH).max(1);
-    let last = curve.last().copied().unwrap_or(0.0);
+    let at_amount = lopsy_core::tone::curve_at_amount(curve, amount);
+    let entry = |c: &[f32], i: usize| c.get(i).or(c.last()).copied().unwrap_or(0.0);
     let mut texels = Vec::with_capacity((rows * CURVE_WIDTH * 4) as usize);
     for i in 0..(rows * CURVE_WIDTH) as usize {
-        let v = curve.get(i).copied().unwrap_or(last);
-        texels.extend_from_slice(&[v, v, v, 1.0]);
+        let v = entry(curve, i);
+        texels.extend_from_slice(&[v, entry(&at_amount, i), v, 1.0]);
     }
     (texels, rows)
 }
@@ -758,12 +760,16 @@ mod tests {
     #[test]
     fn curve_texels_pad_whole_rows() {
         let curve: Vec<f32> = (0..300).map(|i| i as f32 / 299.0).collect();
-        let (texels, rows) = curve_texels(&curve);
+        let (texels, rows) = curve_texels(&curve, 1.0);
         assert_eq!(rows, 2);
         assert_eq!(texels.len(), (2 * CURVE_WIDTH * 4) as usize);
         assert_eq!(texels[299 * 4], 1.0);
         assert_eq!(texels[511 * 4], 1.0);
         assert_eq!(texels[3], 1.0);
+        assert_eq!(texels[100 * 4 + 1], texels[100 * 4]);
+        // Green holds the curve at the Amount, padded the same way.
+        let (texels, _) = curve_texels(&[0.0, 0.5, 0.6], 2.0);
+        assert_eq!([texels[1], texels[5], texels[9], texels[13]], [0.0, 0.5, 0.5, 0.5]);
     }
 
     #[test]

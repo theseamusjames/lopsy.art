@@ -1344,8 +1344,8 @@ fn the_tone_step_matches_its_cpu_reference() {
 fn the_profile_amount_in_the_tone_step_matches_its_cpu_reference() {
     let Some(mut engine) = engine(4, 4) else { return };
     let program = engine.shaders.tone().expect("compiles");
-    let s = develop_settings();
-    for amount in [0.0f32, 0.5, 2.0] {
+    // A curve alone, then a film look with its curve.
+    for (s, amount) in [develop_settings(), look_settings()[0].1.clone()].into_iter().flat_map(|s| [0.0f32, 0.5, 1.5, 2.0].map(|a| (s.clone(), a))) {
         let mut json: serde_json::Value = serde_json::to_value(&s).unwrap();
         json["profileAmount"] = serde_json::json!(amount);
         commands::develop::set_raw_develop_json(&mut engine, &json.to_string()).expect("develop");
@@ -1357,7 +1357,8 @@ fn the_profile_amount_in_the_tone_step_matches_its_cpu_reference() {
         assert!(pass.draw(Target::Texture(dst)));
         let tone = lopsy_core::tone::ToneSettings { amount, ..lopsy_core::raf::develop::tone_settings(&s) };
         let expected = lopsy_core::tone::tone_reference(&as_halves(&scene), &tone);
-        assert_within_halves(&format!("tone at amount {amount}"), &floats(&engine, dst), &as_halves(&expected), 4.0);
+        let what = format!("tone at amount {amount}, film look {}", s.look.is_some());
+        assert_within_halves(&what, &floats(&engine, dst), &as_halves(&expected), 4.0);
     }
     assert_no_gpu_errors();
 }

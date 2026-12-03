@@ -70,17 +70,22 @@ pub fn set_raw_develop_with_controls(
 
     let mut curve_texture = None;
     let mut curve_size = 0;
-    // The same curve as the stage holds (an exposure or white-balance tick):
-    // its texture is kept as it is, with no texels rebuilt and nothing uploaded.
+    // The same curve at the same Amount as the stage holds (an exposure or
+    // white-balance tick): its texture is kept as it is, with no texels
+    // rebuilt and nothing uploaded. The Amount is in the texels (green).
     let same_curve = previous
         .as_ref()
         .filter(|p| p.curve_texture.is_some_and(|t| engine.texture_pool.get(t).is_some()))
-        .is_some_and(|p| curve.is_some() && p.settings.base_curve.as_deref().filter(|c| !c.is_empty()) == curve);
+        .is_some_and(|p| {
+            curve.is_some()
+                && p.settings.base_curve.as_deref().filter(|c| !c.is_empty()) == curve
+                && p.controls.profile_amount == controls.profile_amount
+        });
     if same_curve {
         curve_texture = old_texture.take();
         curve_size = previous.as_ref().map_or(0, |p| p.curve_size);
     } else if let Some(c) = curve {
-        let (texels, rows) = curve_texels(c);
+        let (texels, rows) = curve_texels(c, controls.profile_amount);
         let reusable = old_texture.filter(|&t| old_rows == Some(rows) && engine.texture_pool.get(t).is_some());
         let texture = match reusable {
             Some(t) => {

@@ -60,15 +60,18 @@ fn lookColumnAt(c: i32, i: i32, f: f32) -> f32 {
     return 0.5 * ((2.0 * b) + (-a + cc) * f + (2.0 * a - 5.0 * b + 4.0 * cc - d) * f * f + (-a + 3.0 * b - 3.0 * cc + d) * f * f * f);
 }
 
-fn lookAdjustLab(lab: vec3<f32>) -> vec3<f32> {
+// Colour by hue at the profile's Amount `amount` (1 = the look as it is):
+// the gain's exponent and the shifts scaled by it (lopsy_core::film_look::
+// FilmLook::adjust_lab_at).
+fn lookAdjustLab(lab: vec3<f32>, amount: f32) -> vec3<f32> {
     let consts = params.u_lookConsts;
-    let shape = params.u_lookShape;
+    let shape = params.u_lookShape * amount;
     let c = sqrt(lab.y * lab.y + lab.z * lab.z);
     if (c <= consts.z) {
         return lab;
     }
     let h = degrees(atan2(lab.z, lab.y));
-    let t = lookTableAt(h);
+    let t = lookTableAt(h) * amount;
     let dl = clamp(lab.x, 0.0, 1.0) - consts.y;
     let gain = exp(t.x + shape.x * dl + shape.y * dl * dl);
     let w = min(c / consts.x, 1.0);
@@ -77,9 +80,10 @@ fn lookAdjustLab(lab: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(lab.x + t.z * w, c2 * cos(h2), c2 * sin(h2));
 }
 
-// The look on rgb (linear Rec. 2020, after saturation); size < 2 for no
-// curve.
-fn filmLook(rgb: vec3<f32>, size: i32, width: i32) -> vec3<f32> {
+// The look on rgb (linear Rec. 2020, after saturation) at the profile's
+// Amount (1 = as it is; the including shader points the curve lookups at
+// the curve for that Amount); size < 2 for no curve.
+fn filmLook(rgb: vec3<f32>, size: i32, width: i32, amount: f32) -> vec3<f32> {
     var toned = rgb;
     if (size >= 2) {
         let l = dot(rgb, params.u_luma);
@@ -98,6 +102,6 @@ fn filmLook(rgb: vec3<f32>, size: i32, width: i32) -> vec3<f32> {
     }
     let lms = params.u_lmsFromRgb * toned;
     let lab = params.u_labFromLms * vec3<f32>(lookCbrt(lms.x), lookCbrt(lms.y), lookCbrt(lms.z));
-    let adjusted = params.u_lmsFromLab * lookAdjustLab(lab);
+    let adjusted = params.u_lmsFromLab * lookAdjustLab(lab, amount);
     return params.u_rgbFromLms * (adjusted * adjusted * adjusted);
 }
