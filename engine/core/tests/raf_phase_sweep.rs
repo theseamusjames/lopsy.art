@@ -40,14 +40,25 @@ fn sweep_one(samples: &PathBuf, name: &str) {
 
     let data = std::fs::read(&raf_path).expect("read raf");
 
-    let (mosaic, mosaic_w, mosaic_h, base_pat, crop_top, crop_left) =
-        match lopsy_core::raf::debug_raw_mosaic(&data) {
-            Ok(v) => v,
-            Err(e) => {
-                println!("{name}: debug_raw_mosaic error: {e}");
-                return;
-            }
-        };
+    // The prepared mosaic with its white balance taken back out, clamped
+    // to 0..1: the raw mosaic the sweep scores.
+    let (prep, (base_pat, crop_top, crop_left)) = match (
+        lopsy_core::raf::prepare_raf(&data, lopsy_core::raf::RafDecodeOpts::default()),
+        lopsy_core::raf::file_cfa_pattern(&data),
+    ) {
+        (Ok(p), Ok(c)) => (p, c),
+        (Err(e), _) | (_, Err(e)) => {
+            println!("{name}: prepare error: {e}");
+            return;
+        }
+    };
+    let (mosaic_w, mosaic_h) = (prep.params.width as usize, prep.params.height as usize);
+    let wb = prep.params.clip_levels.unwrap_or([1.0; 3]);
+    let period = if prep.params.is_xtrans { 6 } else { 2 };
+    let mosaic: Vec<f32> = prep.mosaic.iter().enumerate().map(|(i, &v)| {
+        let (row, col) = (i / mosaic_w, i % mosaic_w);
+        (v / wb[prep.params.cfa[(row % period) * period + col % period] as usize]).clamp(0.0, 1.0)
+    }).collect();
 
     println!("\n=== CFA phase alignment sweep: {name} ===");
     println!("  mosaic: {mosaic_w}×{mosaic_h}");
