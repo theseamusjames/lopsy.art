@@ -188,8 +188,8 @@ Lopsy's helpers beside it (`renderer-choice.ts`, `engine-status.ts`,
 | Recipe setters: `setRawDevelop`, `setDevelopTone/Look/Curves`, `setImage…` (about 40), the areas' setters | no | per pointer move in a drag or a stroke | 4096-entry curve tables, stroke arrays |
 | Screen: `setViewport`, `setScreenOutput`, `screenIsHdr`, `setDevelopHdr`, `holdScreen`, `setScreenRegion`, `developApron` … | yes (`developApron`, 5 sites; `screenIsHdr`) | per pan or zoom event | none |
 | Rendering: `render`, `renderPicture`, `showPicture` | yes (bool) | per animation frame | none |
-| Readbacks (already Promises, ordered in `wasm.ts`): `sampleColor`, the histograms, `sampleNeutralWhiteBalance`, `sampleMaskReference`, `readSceneStatistics`, `exportPng16`, `exportTiff16`, `compositeForExport(Sized)`, `readHdrOutputF32(Sized)`, `assembleExportTile` | later | `sampleColor` per pointer move; the rest per settle or per export | whole pictures as `Uint8Array` and `Float32Array`, files |
-| Export encoders: `encodePqPng`, `computeGainMap`, `assembleGainMapJpeg`, `encodeExportAssembly`, `buildIccProfile`, `setExportFrame/Sharpen/Watermark` | yes: long synchronous calls | per export | the HDR picture, files, the watermark's canvas |
+| Readbacks (already Promises, ordered in `wasm.ts`): `sampleColor`, the histograms, `sampleNeutralWhiteBalance`, `sampleMaskReference`, `readSceneStatistics`, `readHeldExportU16`, `readHeldExportF32`, `readHeldExportU8` (an export's held pictures, a strip or tile part at a time; review 6.9) | later | `sampleColor` per pointer move; the rest per settle or per export | parts of pictures as `Uint16Array`, `Float32Array` and `Uint8Array` |
+| Export: `holdExport` (one render of the export's pictures, held on the GPU), `assembleGainMapJpeg`, `buildIccProfile`, `setExportFrame/Sharpen/Watermark`; the encoders (`ExportPicture`) run in the encode worker | yes: long synchronous calls | per export | files, the watermark's canvas |
 | RAW: `rawPlan…Bands`, `rawWhiteBalance`, `rawTemperatureForKelvin`; in the decode workers `rawPrepare`, `rawRender…Band` | yes | per file, per band | the plane and bands, transferred |
 
 `PhotoEngine` uses the result of a synchronous wasm call at once in 33
@@ -924,8 +924,8 @@ during one export, before and after:
   0.5 to 1.8 s left above), and opening a photo on WebGL still costs the
   page a third to half a second. A worker engine is what would remove
   those.
-- Tiled exports encode from the picture the engine assembles in its own
-  memory (`encodeExportAssembly`), on the main thread as before.
+- Tiled exports encode in the encode worker since review 6.8: each tile's
+  kept part is read from the engine and assembled there.
 - Cancelling an ordinary export still waits for its file: the encoders
   take a signal and end their worker on it, but `export-renderer.ts`
   passes one only to tiled exports.
