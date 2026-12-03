@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readId } from '@lopsy/photos-core/core/id';
-import type { AssetId, NewAsset } from '@lopsy/photos-core/library/types';
+import type { AssetId, NewAsset, VersionId } from '@lopsy/photos-core/library/types';
 import type { FileId } from '@lopsy/photos-core/storage/types';
 import { SIDECAR_LEAVES_OUT } from '@lopsy/photos-core/xmp/write';
 import { FakeSession } from './fake/fake-session';
@@ -63,7 +63,7 @@ describe('saving XMP sidecars', () => {
   it('passes the photo’s Kelvin scale, so a RAW writes its white balance in Kelvin', async () => {
     const { session, ids } = library(1);
     const id = ids[0] ?? readId<AssetId>('');
-    const versionId = session.getView().assets.get(id)?.primaryVersionId ?? readId('');
+    const versionId = session.getView().assets.get(id)?.primaryVersionId ?? readId<VersionId>('');
     session.editRecipe(versionId, { 'whiteBalance.mode': 'custom', 'whiteBalance.temperature': 20 }, 'Temperature');
     const download = vi.fn();
     const kelvinScaleFor = vi.fn(() => ({ asShotKelvin: 5000, miredAtZero: 200, miredPerUnit: 1 }));

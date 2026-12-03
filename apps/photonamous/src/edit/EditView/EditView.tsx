@@ -23,7 +23,7 @@ import {
 import type { Json, Preset } from '@lopsy/photos-core/library/types';
 import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
 import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
-import { messageOf as errorText } from '@lopsy/photos-core/message-of';
+import { messageOf as errorText } from '@lopsy/photos-core/core/message-of';
 import { CopyEditsDialog } from '../../components/CopyEditsDialog/CopyEditsDialog';
 import { ShortcutHelp } from '../../components/ShortcutHelp/ShortcutHelp';
 import { Modal } from '../../components/Modal/Modal';
