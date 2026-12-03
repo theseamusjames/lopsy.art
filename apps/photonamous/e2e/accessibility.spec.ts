@@ -77,8 +77,9 @@ test('every view, as a user reaches it', async ({ page }) => {
     await page.getByRole('button', { name: /^All photos/ }).click();
     await expect(tiles(page)).toHaveCount(3);
     await expect(tiles(page).first().locator('img')).toBeVisible({ timeout: 30_000 });
-    // The status bar is scanned with the view it sits under: the count, the renderer and the display.
-    await expect(page.getByTestId('status-renderer')).toBeVisible({ timeout: 30_000 });
+    // The status bar is scanned with the view it sits under: the count and the display. The renderer is
+    // named once an engine has started, which an import of photos with their previews need not do.
+    await expect(page.getByTestId('status-display')).toBeVisible({ timeout: 30_000 });
   });
 
   await step(page, 'photo selected', async () => {
@@ -232,6 +233,8 @@ test('every view, as a user reaches it', async ({ page }) => {
   await page.keyboard.press('Escape');
 
   await step(page, 'new version dialog', async () => {
+    // The Export dialog's preview started an engine: from here the library's status bar names the renderer too.
+    await expect(page.getByTestId('status-renderer')).toBeVisible({ timeout: 30_000 });
     await tiles(page).first().click({ button: 'right' });
     await page.getByRole('menu', { name: 'Photo actions' }).getByRole('menuitem', { name: 'New version' }).click();
     await expect(page.getByRole('dialog', { name: 'New version' })).toBeVisible({ timeout: 15_000 });
