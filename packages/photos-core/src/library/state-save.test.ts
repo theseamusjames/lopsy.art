@@ -36,10 +36,8 @@ describe('saving the merged state on the device', () => {
     // The change is safe meanwhile: it is in the saved outbox.
     expect((await store.load(s.libraryId))?.outbox.length).toBe(1);
 
-    s.setMarks(
-      Array.from({ length: STATE_SAVE_OPS }, (_, i) => `asset-${i}`),
-      { rating: 2 },
-    );
+    // Settings, because commands on photos write nothing for ids the library lacks.
+    for (let i = 0; i < STATE_SAVE_OPS; i += 1) s.setSetting(`many-${i}`, 2);
     await new Promise((r) => setTimeout(r, 2));
     await pull();
     expect(store.stateWrites).toBe(atOpen + 1);

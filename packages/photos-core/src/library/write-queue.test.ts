@@ -27,9 +27,9 @@ describe('the device-write queue', () => {
       const adapter = new TestAdapter();
       const store = new CountingStore();
       const s = await openLibrary({ adapter, store, autoSync: false });
-      const ids = Array.from({ length: BURST }, (_, i) => `asset-${i}`);
-      // Past every engine's argument-spread limit (Node 109,619; Chromium 123,637).
-      s.setMarks(ids, { rating: 3 });
+      // Past every engine's argument-spread limit (Node 109,619; Chromium 123,637), all queued in
+      // one task. Settings, because commands on photos write nothing for ids the library lacks.
+      for (let i = 0; i < BURST; i += 1) s.setSetting(`burst-${i}`, 3);
       s.setSetting('after', 'burst');
       await s.whenDurable();
       for (const n of store.appends) expect(n).toBeLessThanOrEqual(MAX_OPS_PER_DEVICE_WRITE);
