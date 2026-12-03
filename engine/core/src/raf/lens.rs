@@ -59,8 +59,6 @@ pub const RADIUS_UNIT: f64 = 0.98;
 pub const KNOT_TOLERANCE: f64 = 2e-3;
 /// The radius between the curves' samples: 64 samples reach r = 1.05.
 pub const CURVE_STEP: f64 = 1.0 / 60.0;
-/// Points sampled along each edge of the frame for the fill scale.
-const EDGE_POINTS: u32 = 256;
 
 /// The largest distortion a table may hold, percent either way.
 const MAX_DISTORTION: f64 = 30.0;
@@ -226,21 +224,9 @@ pub(crate) fn parse(tables: &LensTables) -> Result<Parsed, String> {
 /// The scale `c` that keeps a `width × height` frame filled under the
 /// distortion table, as the camera's own picture is:
 /// `1 / max(1 + D(RADIUS_UNIT·|p|)/100)` over points `p` along the frame's
-/// four edges (`EDGE_POINTS` a side, corners and middles included), `|p|`
-/// in half-diagonals.
+/// four edges (`crate::lens::fill_scale`), `|p|` in half-diagonals.
 pub(crate) fn fill_scale(distortion: &Table, width: f64, height: f64) -> f64 {
-    let (hw, hh) = (width / 2.0, height / 2.0);
-    let half_diagonal = hw.hypot(hh);
-    let mut most = f64::NEG_INFINITY;
-    for i in 0..=EDGE_POINTS {
-        let t = f64::from(i) / f64::from(EDGE_POINTS);
-        let (x, y) = (-hw + width * t, -hh + height * t);
-        for p in [[x, -hh], [x, hh], [-hw, y], [hw, y]] {
-            let u = p[0].hypot(p[1]) / half_diagonal;
-            most = most.max(1.0 + distortion.at(RADIUS_UNIT * u) / 100.0);
-        }
-    }
-    1.0 / most
+    crate::lens::fill_scale(|u| 1.0 + distortion.at(RADIUS_UNIT * u) / 100.0, width, height)
 }
 
 /// The lens model of a decoded frame of `width × height` (before
@@ -297,6 +283,7 @@ pub fn describe(tables: &LensTables, width: u32, height: u32, orientation: u16, 
         gain_map: None,
         curves: Some(curves),
         corrects,
+        opening: None,
     })
 }
 

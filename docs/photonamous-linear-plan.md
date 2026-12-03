@@ -1323,8 +1323,9 @@ On the final tree (86ca279f4) and the engine built from it:
   exposure. With the matrices of decision 73 the film looks sit at
   0.87 to 1.23 of the camera JPEG's chroma over the eight samples, 1.02
   on average.
-- **Sony**: lens corrections are not applied, and bodies without
-  measured data use Sony's partial matrix.
+- **Sony**: a lens's light fall-off is not corrected (its table's unit
+  is not measured), and bodies without measured data use Sony's partial
+  matrix.
 - **DNG**: JPEG XL tiles; a 48-megapixel ProRAW (untested);
   `ProfileGainTableMap` in the baked decode.
 - **Lens corrections a DNG carries** are applied since the lens stage

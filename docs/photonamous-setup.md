@@ -782,7 +782,11 @@ no-float way, whose baked decode has no lens data) each RAF recipe is
 also fingerprinted with the switch turned off, under
 `<key> <recipe>:lens-off`. Those records are the fingerprints stored
 before RAFs had lens corrections, moved to the new key unchanged: they
-prove the switch off renders exactly as before. (Two were recorded later,
+prove the switch off renders exactly as before. A Sony ARW opens with
+the corrections its camera had on, which may be part of its lens data
+or none: such a sample is also fingerprinted with the switch pressed
+on (all of its data), under `<key> <recipe>:lens-on`, and Reset Lens
+must then give the render it opened with back. (Two were recorded later,
 when noise reduction changed: `raw-defaults` and the linear way's
 `tone-colour-detail`, each equal to that change's own record from before
 lens corrections.) Update mode compares

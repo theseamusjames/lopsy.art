@@ -1149,3 +1149,41 @@ display, and `rec2100-*` are not `PredefinedColorSpace` values. An
 PQ white reads 5.23 (extended sRGB, about 48× SDR white). The wgpu
 upload (`copy_external_image_to_texture`) was not measured. The headless
 shell (Chrome for Testing 158) also decodes JPEG XL.
+
+## A Sony ARW's vignetting is already in its sensor data when the camera corrected it
+
+An ARW's raw IFD carries the lens's distortion, colour fringe and
+vignetting tables (0x7037, 0x7035, 0x7032) and a switch for each (0x7036,
+0x7034, 0x7031). The sensor data keeps the lens's distortion and fringes
+whatever their switch says, but not its vignetting: with the camera's
+vignetting correction on (switch 257, or 272), the uncorrected render's
+fall-off matched the camera's JPEG within 0.08 EV on three bodies, and
+applying the table again overcorrected by 0.6 to 0.9 EV at radius 0.85.
+So `arw::lens` applies the vignetting table only where the switch says
+off (256). Measure such a convention with `engine/core/tests/arw_lens.rs`
+(the RAF lens check, shared in `tests/support/lens_check.rs`);
+`LOPSY_ARW_LENS_MODEL` tries other units and knot radii without a code
+change. The conventions were measured locally on sample ARWs with
+these tables (an A5000, an A7 III, an A7 IV).
+
+The distortion table's knots reach the frame's corner (radius 1), and
+where the table is read depends on the lens: a barrel table that is 0 at
+the centre is read at the fill scale's multiple of the radius
+(`arw::lens::table_reach`), a pincushion table and one that carries its
+own scale at the centre at the radius itself. Two bodies had suggested
+the radius itself over knots to 0.95; on 29 files that left the corrected
+render 2.3 pixels from the camera's JPEG at the median, against 0.5.
+Measure a convention on many lenses of both kinds before fixing it: point
+`LOPSY_ARW_SAMPLES` at every ARW at hand, not the pinned few.
+
+An ARW opens with the corrections its camera had on: each of its
+distortion and fringe tables is in use unless the file's switch for it
+says the camera's correction was off (`LensDescription::opening`; of 42
+real files with tables, 30 open with both, 10 with fringes alone and 2
+with neither). The app's one switch shows such a photo mixed, and a
+press turns all of the data on. The file is the source of truth, so the
+photo does not change shape against the camera's own picture. Its
+vignetting table is read but not offered (`SonyModel::applies_vignetting`,
+off in `SONY`): the unit is a guess, and the camera's JPEG cannot measure
+it, since where the switch says off the JPEG keeps the fall-off too. A
+flat field shot with the correction off would settle it.

@@ -738,7 +738,7 @@ pub fn read_lens_opcodes(list2: Option<&[u8]>, list3: Option<&[u8]>, image: &Len
         }),
     ));
     let corrects = LensCorrects::of(planes.as_ref(), falloff.as_ref(), gain_map.as_ref());
-    out.lens = Some(LensDescription { centre, radius, axes, corrects, warp: planes, falloff, gain_map, curves: None });
+    out.lens = Some(LensDescription { centre, radius, axes, corrects, warp: planes, falloff, gain_map, curves: None, opening: None });
     out
 }
 

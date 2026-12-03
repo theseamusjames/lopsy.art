@@ -91,6 +91,51 @@ export interface LensDescription {
   /** Radial curves; null when the file has none. */
   readonly curves: LensCurves | null;
   readonly corrects: LensCorrects;
+  /**
+   * What is in use when the photo opens (while the recipe's `lens.profile`
+   * is null: `lensDataInUse`), where the file says its camera had only
+   * part of the corrections on, or none (a Sony ARW's switches); null when
+   * the photo opens with all of them. The engine says, per file.
+   */
+  readonly opening: LensOpening | null;
+}
+
+/** Some of a file's corrections, with the curves of those alone (null when there are none to use). */
+export interface LensOpening {
+  readonly corrects: LensCorrects;
+  readonly curves: LensCurves | null;
+}
+
+const NO_CORRECTIONS: LensCorrects = { distortion: false, fringes: false, falloff: false };
+
+/**
+ * Which of the file's own corrections are in use, and the curves for them:
+ * all of them with the recipe's `lens.profile` on, none with it off, and
+ * while it is unset what the photo opens with (`LensDescription.opening`:
+ * the corrections the camera itself had on, where the file says).
+ */
+export function lensDataInUse(profile: boolean | null, description: LensDescription | null): LensOpening {
+  if (description === null || profile === false) return { corrects: NO_CORRECTIONS, curves: null };
+  if (profile === null && description.opening) return description.opening;
+  return { corrects: description.corrects, curves: description.curves };
+}
+
+/** How the switch "Use the photo’s lens data" reads: all of the data in use, part of it, or none. */
+export type LensDataState = 'on' | 'part' | 'off';
+
+/**
+ * The switch's state: the recipe's `lens.profile` when set; unset, what the
+ * photo opens with (`opens`, of what its data `corrects`): on when that is
+ * all of it, or when the photo is not read yet or carries none.
+ */
+export function lensDataState(profile: boolean | null, corrects: LensCorrects | null | undefined, opens: LensCorrects | null | undefined): LensDataState {
+  if (profile !== null) return profile ? 'on' : 'off';
+  if (!corrects || !opens) return 'on';
+  const kinds = ['distortion', 'fringes', 'falloff'] as const;
+  const offered = kinds.filter((k) => corrects[k]);
+  const used = offered.filter((k) => opens[k]);
+  if (used.length === offered.length) return 'on';
+  return used.length === 0 ? 'off' : 'part';
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -234,7 +279,31 @@ export function readLensDescription(raw: unknown): LensDescription | null {
     corrects = { ...corrects, falloff: false };
   }
   if (!corrects.distortion && !corrects.fringes && !corrects.falloff) return null;
-  return { centre, radius, axes, warp, falloff, gainMap, curves, corrects };
+  const opening = readOpening(raw.opening, corrects, warp !== null || falloff !== null || gainMap !== null);
+  if (opening === undefined) return null;
+  return { centre, radius, axes, warp, falloff, gainMap, curves, corrects, opening };
+}
+
+/**
+ * The description's `opening`: null when absent or when it is all the file
+ * `corrects`, undefined when malformed. It never names a correction the
+ * file does not offer, and part of a file's corrections comes with curves
+ * of its own for them: a warp, fall-off or gain map that is not a curve
+ * (`hasOtherData`) cannot be taken apart, so a file with one may open with
+ * all of its data or none.
+ */
+function readOpening(v: unknown, corrects: LensCorrects, hasOtherData: boolean): LensOpening | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!isRecord(v)) return undefined;
+  const opens = readCorrects(v.corrects);
+  const curves = readCurves(v.curves);
+  if (!opens || curves === undefined) return undefined;
+  if ((opens.distortion && !corrects.distortion) || (opens.fringes && !corrects.fringes) || (opens.falloff && !corrects.falloff)) return undefined;
+  if (opens.distortion === corrects.distortion && opens.fringes === corrects.fringes && opens.falloff === corrects.falloff) return null;
+  const usesWarp = opens.distortion || opens.fringes;
+  if (!usesWarp && !opens.falloff) return { corrects: opens, curves: null };
+  if (hasOtherData || (usesWarp && !curves?.warp) || (opens.falloff && !curves?.gain)) return undefined;
+  return { corrects: opens, curves };
 }
 
 // ---- the lens pass's settings -------------------------------------------------
@@ -381,17 +450,20 @@ export function unframeAffine(framing: Framing, source: Size): Affine {
  * lens, whether or not its corrections are used, so a manual slider means
  * the same either way; without one it is the oriented frame's centre and
  * half-diagonal. The file's warp, fall-off, gain map and curves are used
- * only with `profile` on, each when the file says it corrects with it.
+ * for the corrections in use (`lensDataInUse`: all the file offers with
+ * `profile` on, and unset the ones the photo opens with), each when the
+ * file says it corrects with it.
  */
 export function lensSettings(input: LensSettingsInput): LensCall | null {
   const { lens, description, framing, angle, tilt, source, full } = input;
-  const useFile = lens.profile && description !== null;
-  const usesWarp = useFile && (description.corrects.distortion || description.corrects.fringes);
-  const usesFalloff = useFile && description.corrects.falloff;
-  const warp = usesWarp ? description.warp : null;
-  const falloff = usesFalloff ? description.falloff : null;
-  const map = usesFalloff ? description.gainMap : null;
-  const fileCurves = useFile ? description.curves : null;
+  const use = lensDataInUse(lens.profile, description);
+  const usesWarp = use.corrects.distortion || use.corrects.fringes;
+  const usesFalloff = use.corrects.falloff;
+  // A warp, fall-off or gain map that is not a curve is used whole: part of a file's data is always curves (`readLensDescription`).
+  const warp = usesWarp && description ? description.warp : null;
+  const falloff = usesFalloff && description ? description.falloff : null;
+  const map = usesFalloff && description ? description.gainMap : null;
+  const fileCurves = use.curves;
   const curveWarp = usesWarp && fileCurves ? fileCurves.warp : null;
   const curveGain = usesFalloff && fileCurves ? fileCurves.gain : null;
   const curves: LensCurves | null = fileCurves && (curveWarp || curveGain) ? { step: fileCurves.step, warp: curveWarp, gain: curveGain } : null;

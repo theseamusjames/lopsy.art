@@ -62,6 +62,7 @@ import { EDIT_SHORTCUTS, isFieldKey, isToolShortcut, neighbourId, shortcutFor, s
 import { Modal } from '../../components/Modal/Modal';
 import type { PhotoInfo } from '../../engine/develop-engine';
 import { isMonochromeProfile, type DevelopProfile } from '../../engine/profiles';
+import { lensDataState } from '../../engine/lens';
 import { Histogram } from '../Histogram/Histogram';
 import { currentStatus, onStatusChange, showsHdr } from '../../engine/engine-status';
 import { ClippingButtons } from '../ClippingButtons/ClippingButtons';
@@ -1770,8 +1771,9 @@ export function EditView({
           )}
           {group.id === 'lens' && (
             <LensProfileSwitch
-              isOn={shownRecipe.lens.profile}
+              state={lensDataState(shownRecipe.lens.profile, photoInfo?.lens, photoInfo?.lensOpens)}
               corrects={photoInfo ? photoInfo.lens : undefined}
+              cameraHad={shownRecipe.lens.profile === null ? photoInfo?.lensOpens : null}
               isDisabled={!canEdit || isBefore || hidden.has('lens')}
               onChange={(isOn) => {
                 const { changes, label } = lensProfileChanges(isOn);

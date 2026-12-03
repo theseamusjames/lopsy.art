@@ -400,10 +400,14 @@ export interface Recipe {
   readonly noise: { readonly luminance: number | null; readonly color: number | null; readonly detail: number };
   /**
    * Lens corrections. `profile` uses the corrections the file itself carries
-   * (a DNG's opcode lists) when it has them; Distortion, Vignetting and Color
-   * fringes are manual, −100..100, and work on any photo.
+   * (a DNG's opcode lists, a RAF's or an ARW's tables) when it has them;
+   * null until set, which is how the photo opens: all of them, or, where
+   * the file says which its camera had on (a Sony ARW), those alone
+   * (`LensDescription.opening` in the app). True is all of them, false
+   * none. Distortion, Vignetting and Color fringes are manual, −100..100,
+   * and work on any photo.
    */
-  readonly lens: { readonly profile: boolean; readonly distortion: number; readonly vignetting: number; readonly fringes: number };
+  readonly lens: { readonly profile: boolean | null; readonly distortion: number; readonly vignetting: number; readonly fringes: number };
   /** One curve per channel; the identity is [{0,0},{1,1}]. */
   readonly curves: Readonly<Record<CurveChannel, readonly CurvePoint[]>>;
   /**
@@ -699,8 +703,8 @@ export const DEFAULT_RECIPE: Recipe = {
   // Null is the photo's own default (`detail-defaults.ts`): some sharpening and noise reduction for a RAW, none otherwise.
   sharpness: { amount: null, radius: 1, edges: null },
   noise: { luminance: null, color: null, detail: 50 },
-  // The file's own corrections are used when it carries them.
-  lens: { profile: true, distortion: 0, vignetting: 0, fringes: 0 },
+  // Null is as the photo opens: the file's corrections where it carries them, or the ones its camera had on where the file says.
+  lens: { profile: null, distortion: 0, vignetting: 0, fringes: 0 },
   curves: { luminance: IDENTITY_CURVE, red: IDENTITY_CURVE, green: IDENTITY_CURVE, blue: IDENTITY_CURVE },
   colorCurves: {
     hueByHue: NEUTRAL_COLOR_CURVE,
@@ -2098,7 +2102,7 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
       detail: num('noise.detail', d.noise.detail),
     },
     lens: {
-      profile: typeof paths['lens.profile'] === 'boolean' ? paths['lens.profile'] : d.lens.profile,
+      profile: typeof paths['lens.profile'] === 'boolean' ? paths['lens.profile'] : null,
       distortion: num('lens.distortion', d.lens.distortion),
       vignetting: num('lens.vignetting', d.lens.vignetting),
       fringes: num('lens.fringes', d.lens.fringes),

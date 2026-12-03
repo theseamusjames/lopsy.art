@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
 import { docToSource } from './areas';
 import { inverseRotation } from './crop';
-import { applyAffine, invertAffine, lensKey, lensSettings, readLensDescription, unframeAffine, type LensCall, type LensDescription, type LensSettings, type LensSettingsInput } from './lens';
+import { applyAffine, invertAffine, lensKey, lensSettings, lensDataInUse, lensDataState, readLensDescription, unframeAffine, type LensCall, type LensDescription, type LensSettings, type LensSettingsInput } from './lens';
 import { applyHomography, geometryFromSource, geometryToSource, tiltOf } from './perspective';
 import type { Framing } from './recipe-to-adjustments';
 
@@ -24,7 +24,7 @@ function lens(patch: Record<string, unknown> = {}): unknown {
 
 describe('readLensDescription', () => {
   it('reads every field', () => {
-    expect(readLensDescription(lens())).toEqual({ ...LENS, gainMap: null, curves: null });
+    expect(readLensDescription(lens())).toEqual({ ...LENS, gainMap: null, curves: null, opening: null });
   });
 
   it('reads a lens with only a warp, or only a fall-off', () => {
@@ -276,6 +276,7 @@ const FULL = { width: 6000, height: 4000 };
 const WORKING = { width: 1503, height: 1000 };
 const DESCRIPTION = readLensDescription(lens()) as LensDescription;
 const OFF = { profile: false, distortion: 0, vignetting: 0, fringes: 0 };
+const NOTHING = { distortion: false, fringes: false, falloff: false };
 
 function input(patch: Partial<LensSettingsInput> = {}): LensSettingsInput {
   return {
@@ -344,6 +345,70 @@ describe('lensSettings', () => {
       expect(lensSettings(input({ lens: { ...OFF, [slider]: -1 } }))?.settings[slider], slider).toBe(-1);
     }
     expect(lensSettings(input({ lens: { ...OFF, profile: true }, description: DESCRIPTION }))).not.toBeNull();
+  });
+
+  it('uses all of the file’s corrections while the switch is unset, unless the file says what it opens with', () => {
+    const unset = { ...OFF, profile: null };
+    const on = { ...OFF, profile: true };
+    const opensOff: LensDescription = { ...DESCRIPTION, opening: { corrects: NOTHING, curves: null } };
+    expect(lensSettings(input({ lens: unset, description: DESCRIPTION }))).toEqual(lensSettings(input({ lens: on, description: DESCRIPTION })));
+    expect(lensSettings(input({ lens: unset, description: opensOff }))).toBeNull();
+    expect(lensSettings(input({ lens: on, description: opensOff }))).toEqual(lensSettings(input({ lens: on, description: DESCRIPTION })));
+    expect(lensSettings(input({ lens: OFF, description: DESCRIPTION }))).toBeNull();
+  });
+
+  it('opens a photo with the corrections its camera had on, by their own curves', () => {
+    const unset = { ...OFF, profile: null };
+    const both = { distortion: true, fringes: true, falloff: false };
+    const fringes = { distortion: false, fringes: true, falloff: false };
+    const whole = { step: 0.025, warp: CURVES.warp, gain: null };
+    const part = { step: 0.025, warp: [CURVE.map(() => 1.0005), CURVE.map(() => 1), CURVE.map(() => 0.9995)], gain: null };
+    const read = readLensDescription(lens({ warp: null, falloff: null, curves: whole, corrects: both, opening: { corrects: fringes, curves: part } }));
+    expect(read?.opening).toEqual({ corrects: fringes, curves: part });
+    if (!read) throw new Error('not read');
+    // Unset: the camera's fringes alone. On: all of it. Off: none.
+    expect(settings({ lens: unset, description: read }).curves).toEqual(part);
+    expect(settings({ lens: { ...OFF, profile: true }, description: read }).curves).toEqual(whole);
+    expect(lensSettings(input({ lens: OFF, description: read }))).toBeNull();
+    expect(lensDataInUse(null, read)).toEqual({ corrects: fringes, curves: part });
+    expect(lensDataInUse(true, read)).toEqual({ corrects: both, curves: whole });
+    expect(lensDataInUse(false, read)).toEqual({ corrects: NOTHING, curves: null });
+    expect(lensDataInUse(null, null)).toEqual({ corrects: NOTHING, curves: null });
+    // The picture's key follows what is in use.
+    expect(lensKey(lensSettings(input({ lens: unset, description: read })))).not.toBe(lensKey(lensSettings(input({ lens: { ...OFF, profile: true }, description: read }))));
+  });
+
+  it('reads what a photo opens with defensively', () => {
+    const both = { distortion: true, fringes: true, falloff: false };
+    const fringes = { distortion: false, fringes: true, falloff: false };
+    const whole = { step: 0.025, warp: CURVES.warp, gain: null };
+    const curved = (opening: unknown) => readLensDescription(lens({ warp: null, falloff: null, curves: whole, corrects: both, opening }));
+    // Absent, null, or all the file offers: the photo opens with all of it.
+    for (const opening of [undefined, null, { corrects: both, curves: whole }]) expect(curved(opening)?.opening, JSON.stringify(opening)).toBeNull();
+    // Nothing in use needs no curves, and keeps none.
+    expect(curved({ corrects: NOTHING })?.opening).toEqual({ corrects: NOTHING, curves: null });
+    expect(curved({ corrects: NOTHING, curves: whole })?.opening).toEqual({ corrects: NOTHING, curves: null });
+    // Malformed, a correction the file does not offer, or part of the data without curves for it: no lens at all.
+    for (const opening of [3, 'fringes', [], { corrects: 'fringes' }, { corrects: fringes }, { corrects: fringes, curves: { ...whole, warp: null } }, { corrects: fringes, curves: { ...whole, step: 0 } }, { corrects: { ...fringes, falloff: true }, curves: whole }]) {
+      expect(curved(opening), JSON.stringify(opening)).toBeNull();
+    }
+    // A warp that is not a curve cannot be taken apart: such a file opens with all of it or none.
+    expect(readLensDescription(lens({ opening: { corrects: { distortion: true, fringes: false, falloff: false }, curves: whole } }))).toBeNull();
+    expect(readLensDescription(lens({ opening: { corrects: NOTHING } }))?.opening).toEqual({ corrects: NOTHING, curves: null });
+  });
+
+  it('says how the switch reads', () => {
+    const both = { distortion: true, fringes: true, falloff: false };
+    const fringes = { distortion: false, fringes: true, falloff: false };
+    // Set, the recipe's value whatever the photo.
+    expect([lensDataState(true, both, NOTHING), lensDataState(false, both, both), lensDataState(true, null, null), lensDataState(false, undefined, undefined)]).toEqual(['on', 'off', 'on', 'off']);
+    // Unset, what the photo opens with.
+    expect([lensDataState(null, both, both), lensDataState(null, both, fringes), lensDataState(null, both, NOTHING)]).toEqual(['on', 'part', 'off']);
+    // A correction the file does not offer does not count.
+    expect(lensDataState(null, fringes, fringes)).toBe('on');
+    expect(lensDataState(null, fringes, { distortion: true, fringes: false, falloff: false })).toBe('off');
+    // Not read yet, or no lens data: on, as the recipe's default reads.
+    expect([lensDataState(null, undefined, undefined), lensDataState(null, null, null)]).toEqual(['on', 'on']);
   });
 
   it('uses the file’s warp and fall-off only with the switch on, each where the file corrects with it', () => {

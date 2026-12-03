@@ -1739,12 +1739,13 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
 
 ### Not built
 
-- Lens corrections from the data in Sony ARW, Canon CR2 and Nikon NEF
-  files (a DNG's and a Fujifilm RAF's are applied, and the manual sliders
-  work on every photo). No maker publishes the layout. Sony's distortion
-  and fringe arrays are partly established (derived internally from
-  publicly available sources) and not yet to the standard a correction
-  needs; Canon's and Nikon's are not. A DNG's `WarpFisheye` and
+- Lens corrections from the data in Canon CR2 and Nikon NEF files, and a
+  Sony ARW's light fall-off (a DNG's and a Fujifilm RAF's corrections and
+  a Sony ARW's distortion and colour fringes are applied, and the manual
+  sliders work on every photo). No maker publishes the layout. Sony's
+  distortion and fringe arrays are established (derived internally from
+  publicly available sources); the unit of its fall-off array is not
+  measured, and Canon's and Nikon's are not known. A DNG's `WarpFisheye` and
   `WarpRectilinear2` opcodes are not applied (no sample carries them).
 - Proxies, "Open with Photonamous" from Drive's UI, the sign-in helper, a
   watermark on export, keyword paths (Phase 5).

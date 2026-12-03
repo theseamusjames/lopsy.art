@@ -46,6 +46,12 @@ import { framesPass, holdPictures, isScreenCurrent, renderCount, screenRenders, 
  * any GPU. That the switch turned off renders a RAF exactly as before RAFs
  * had lens corrections is raw-parity.spec.ts's (its lens-off records).
  *
+ * The ARW tests open the A7 III sample from LOPSY_ARW_SAMPLES (or the file
+ * LOPSY_ARW_LENS_SAMPLE names) and skip without it: its lens tables correct
+ * distortion and colour fringes, and its camera had the distortion
+ * correction off, so it opens with the fringes alone in use and the switch
+ * mixed.
+ *
  * The gain-map test opens a DNG whose lens data includes a gain map (lens
  * shading, as phones and drones write it) from LOPSY_DNG_LENS_SAMPLES and
  * skips without it: it reads the folder for DNG files and takes the first
@@ -567,6 +573,63 @@ test.describe('lens corrections from a RAF’s own tables', () => {
   test('the detail at 100 % is the whole render', async ({ page }) => {
     test.skip(!RAF_PRIME, RAF_SKIP);
     await expectDetailIsWhole(page, RAF_PRIME ?? '', RAF_PRIME_OWN.width);
+  });
+});
+
+// ---- a Sony ARW's own lens tables ----------------------------------------------------
+
+const arwDir = process.env.LOPSY_ARW_SAMPLES;
+/** The A7 III sample raw-parity.spec.ts pins, or the ARW LOPSY_ARW_LENS_SAMPLE names: one whose file corrects distortion and colour fringes. */
+const ARW =
+  process.env.LOPSY_ARW_LENS_SAMPLE ?? (arwDir && existsSync(join(arwDir, 'ILCE-7M3_DSC0009.ARW')) ? join(arwDir, 'ILCE-7M3_DSC0009.ARW') : null);
+const ARW_SKIP = 'Set LOPSY_ARW_SAMPLES to the folder with ILCE-7M3_DSC0009.ARW (or LOPSY_ARW_LENS_SAMPLE to an ARW with lens tables) to run this test';
+
+test.describe('lens corrections from an ARW’s own tables', () => {
+  test.setTimeout(12 * 60_000);
+
+  test('the photo opens with what its camera had on, the switch mixed; a press turns all of it on, another none, and Reset puts it back as it opened', async ({ page }) => {
+    test.skip(!ARW, ARW_SKIP);
+    await openFile(page, ARW ?? '', HELD);
+    await openSection(page, 'Lens');
+    const toggle = lensSwitch(page);
+    // The A7 III sample's camera had its distortion correction off and its fringe correction on.
+    const both = 'Corrects distortion and colour fringes.';
+    const asOpened = `${both} Only colour fringes are in use, as the camera had it.`;
+    await expect(toggle).toBeChecked({ indeterminate: true });
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).toHaveAccessibleDescription(asOpened);
+    const opened = await settledHash(page);
+    // Mixed, a press turns all of the data on.
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(toggle).toHaveAccessibleDescription(both);
+    const on = await changedHash(page, opened);
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toHaveAccessibleDescription(both);
+    const off = await changedHash(page, on);
+    expect(off, 'with nothing in use the render is not the one the photo opened with (its fringes corrected)').not.toBe(opened);
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expectHash(page, on);
+    await edits(page).getByRole('button', { name: 'Reset Lens' }).click();
+    await expect(toggle).toBeChecked({ indeterminate: true });
+    await expect(toggle).toHaveAccessibleDescription(asOpened);
+    await expectHash(page, opened);
+    expect(await harnessSteps(page)).toEqual(['Lens data on', 'Lens data off', 'Lens data on', 'Reset Lens']);
+  });
+
+  test('tiled exports with all of the lens data on are the whole photo’s; the export as the photo opens is neither that nor the one with the lens off', async ({ page }) => {
+    test.skip(!ARW, ARW_SKIP);
+    // A 24 MP frame's corner fits one tile at 2048: in tiles at 1024.
+    const corrected = await exportWholeAndTiled(page, ARW ?? '', 1024, { framing: { crop: CORNER }, lens: { profile: true } });
+    expectNearlyWhole('the ARW’s lens, 16-bit PNG', corrected.whole, corrected.tiled, corrected.plan, true);
+    const uncorrected = await exportBytes(page, PNG16, { framing: { crop: CORNER }, lens: { profile: false } });
+    expect(uncorrected.equals(corrected.tiled), 'the export with the lens off differs').toBe(false);
+    // As it opens (the switch unset): the camera's fringe correction alone.
+    const opened = await exportBytes(page, PNG16, { framing: { crop: CORNER } });
+    expect(opened.equals(corrected.tiled), 'the export as the photo opens is not the one with all of the data on').toBe(false);
+    expect(opened.equals(uncorrected), 'the export as the photo opens is not the one with the lens off').toBe(false);
   });
 });
 

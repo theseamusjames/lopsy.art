@@ -1,7 +1,8 @@
 //! Sony ARW on the RAW interface: delegation to `arw::linear`. A body with
 //! measured colour takes the DNG colour method (matrix per white, measured
 //! Kelvin, CIE illuminant presets); any other has a fixed matrix, no Kelvin
-//! and no presets.
+//! and no presets. The lens tables (`arw::lens`) are the description's
+//! `lens`.
 
 use super::white_balance::{fixed_white, illuminant_presets, measured_white, temperature_for_kelvin};
 use super::{standard_profiles, KelvinModel, MatrixModel, OpeningLook, PresetSource, RawDescription, RawFormat, RawFormatId, RawPlane, RawWhite, WhiteBalanceModel};
@@ -26,7 +27,7 @@ impl RawFormat for Arw {
             prep.params.default_exposure_ev = ev;
             prep.debug_log.push(format!("[ARW] develop exposure {ev:+.3} EV, matched to the camera's preview"));
         }
-        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log, lens: None })
+        Ok(RawPlane { params: prep.params, plane: prep.plane, not_applied: prep.unhandled, debug_log: prep.debug_log, lens: prep.lens })
     }
 
     fn describe(_data: &[u8], prep: &RawPlane<ArwRenderParams>, look: &OpeningLook) -> Result<RawDescription, String> {
@@ -61,7 +62,7 @@ impl RawFormat for Arw {
             white_balance,
             finished_bands: Self::FINISHED_BANDS,
             monochrome: None,
-            lens: None,
+            lens: prep.lens.clone(),
         })
     }
 

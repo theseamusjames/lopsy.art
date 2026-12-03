@@ -293,7 +293,52 @@ pub struct LensDescription {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curves: Option<LensCurves>,
     pub corrects: LensCorrects,
+    /// What is in use when the photo opens (while the app's switch is
+    /// unset), where that is not all of it: a file whose camera says which
+    /// of the corrections it had on (a Sony ARW's switches) opens as the
+    /// camera had them. `None`, and left out of the JSON, when the photo
+    /// opens with everything `corrects` says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening: Option<LensOpening>,
 }
+
+/// The part of a file's lens data in use when the photo opens
+/// ([`LensDescription::opening`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LensOpening {
+    /// Which of the description's corrections are in use: never one the
+    /// description does not offer, and not all of them.
+    pub corrects: LensCorrects,
+    /// The radial curves of those corrections alone, where the
+    /// description's data is curves; `None` when nothing is in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curves: Option<LensCurves>,
+}
+
+/// The scale `c` that keeps a `width × height` frame filled under a radial
+/// distortion whose green plane reads the sensor at `scale(u)` times the
+/// destination radius `u` (frame half-diagonals, about the frame's centre),
+/// as a camera's own picture is: `1 / max(scale(|p|))` over points `p`
+/// along the frame's four edges (`FILL_EDGE_POINTS` a side, corners and
+/// middles included).
+pub fn fill_scale(scale: impl Fn(f64) -> f64, width: f64, height: f64) -> f64 {
+    let (hw, hh) = (width / 2.0, height / 2.0);
+    let half_diagonal = hw.hypot(hh);
+    let mut most = f64::NEG_INFINITY;
+    for i in 0..=FILL_EDGE_POINTS {
+        let t = f64::from(i) / f64::from(FILL_EDGE_POINTS);
+        let (x, y) = (-hw + width * t, -hh + height * t);
+        for p in [[x, -hh], [x, hh], [-hw, y], [hw, y]] {
+            let u = p[0].hypot(p[1]) / half_diagonal;
+            most = most.max(scale(u));
+        }
+    }
+    1.0 / most
+}
+
+/// Points sampled along each edge of the frame for [`fill_scale`].
+const FILL_EDGE_POINTS: u32 = 256;
 
 impl LensCorrects {
     /// What a warp, a fall-off and a gain map correct.
@@ -1625,7 +1670,7 @@ mod tests {
         assert!(!is_identity(&with));
         assert!(!is_identity(&with_curves(&s, test_curves(false, false, true))));
         // A description without curves writes none and reads back.
-        let d = LensDescription { centre: [20.0, 15.0], radius: 25.0, axes: [1.0, 0.0, 0.0, 1.0], warp: None, falloff: None, gain_map: None, curves: None, corrects: LensCorrects::default() };
+        let d = LensDescription { centre: [20.0, 15.0], radius: 25.0, axes: [1.0, 0.0, 0.0, 1.0], warp: None, falloff: None, gain_map: None, curves: None, corrects: LensCorrects::default(), opening: None };
         let json = serde_json::to_string(&d).unwrap();
         assert!(!json.contains("curves"), "{json}");
         assert_eq!(serde_json::from_str::<LensDescription>(&json).unwrap(), d);
