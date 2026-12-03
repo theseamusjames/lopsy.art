@@ -2702,6 +2702,11 @@ class PhotoEngine implements DevelopEngine {
       this.appliedAngle = 0;
       this.turnedRect = null;
       updateLayer(this.engine, layerDesc(this.layerId, width, height, true));
+      // The layer is the framed image again: the kept copy (the photo's size again) goes until a turn or lens pass needs one (review 4.13).
+      if (this.pristineId) {
+        removeLayer(this.engine, this.pristineId);
+        this.pristineId = null;
+      }
       this.invalidate();
       return;
     }
