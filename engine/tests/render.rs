@@ -3578,6 +3578,48 @@ fn built_range_masks_match_their_cpu_reference_alone_and_combined() {
     assert_no_gpu_errors();
 }
 
+/// A brush painted a stroke at a time, as a pointer drag sends it (the last
+/// stroke growing, then a new one), rasters only what each step appended
+/// (`develop::masks`, `raster_brushes`) and builds what the same strokes
+/// built at once do.
+#[test]
+fn a_brush_painted_stroke_by_stroke_matches_its_cpu_reference_at_every_step() {
+    let (w, h) = (64u32, 48u32);
+    let Some(mut engine) = mask_engine(w, h) else { return };
+    let mut areas = Vec::new();
+    for i in 0..6 {
+        areas.extend(if i == 5 { composed_area(0.5) } else { radial_area(10.0, 10.0, 5.0, 5.0, [0.0; 7]) });
+    }
+    commands::develop::set_image_areas(&mut engine, &areas).expect("areas");
+    let wave: Vec<[f32; 3]> = (0..40).map(|i| [2.0 + i as f32 * 1.5, 20.0 + 8.0 * (i as f32 * 0.3).sin(), 5.0]).collect();
+    let line = wire_stroke(&[[10.0, 4.0, 9.0], [40.0, 40.0, 1.0]], 0.0, 1.0, false);
+    let dot = wire_stroke(&[[50.0, 10.0, 6.0]], 0.3, 0.6, false);
+    let erase_start = wire_stroke(&[[0.0, 22.0, 3.0]], 0.5, 0.9, true);
+    let erase = wire_stroke(&[[0.0, 22.0, 3.0], [64.0, 26.0, 3.0]], 0.5, 0.9, true);
+    let light = wire_stroke(&[[30.0, 30.0, 7.0], [45.0, 22.0, 7.0]], 0.8, 0.35, false);
+    let (wave_start, wave) = (wire_stroke(&wave[..10], 0.6, 0.8, false), wire_stroke(&wave, 0.6, 0.8, false));
+    let steps: [Vec<&[f32]>; 6] = [
+        vec![&wave_start],
+        vec![&wave, &line],
+        vec![&wave, &line, &dot],
+        vec![&wave, &line, &dot, &erase_start],
+        vec![&wave, &line, &dot, &erase],
+        vec![&wave, &line, &dot, &erase, &light],
+    ];
+    for (step, wires) in steps.iter().enumerate() {
+        let run = wires.concat();
+        let strokes = cmask::strokes::parse(&run).unwrap();
+        commands::develop::set_image_area_mask(&mut engine, 5, &component(2.0, 0.0, &[0.0, strokes.len() as f32]), &run).expect("mask");
+        let gpu = built_mask(&mut engine, 5);
+        let expected = rounded_as_gpu(&gpu, |r| {
+            (0..w * h).map(|i| brush_as_stored(&strokes, (i % w) as f32 + 0.5, (i / w) as f32 + 0.5, r)).collect()
+        });
+        assert_mask_matches(&format!("brush, step {step}"), &gpu, &expected, w as usize, 2.0, 0.0);
+    }
+    assert_eq!(engine.texture_pool.misuse_count(), 0);
+    assert_no_gpu_errors();
+}
+
 #[test]
 fn smoothed_ranges_and_strokes_that_follow_edges_match_their_cpu_reference() {
     let (w, h) = (64u32, 48u32);

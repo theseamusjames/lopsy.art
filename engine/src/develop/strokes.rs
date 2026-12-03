@@ -29,6 +29,7 @@
 //! radius and two pixels (`strokes::edge_reach`), which a tile's apron
 //! holds. Without a guide it draws as one that does not follow edges.
 
+use lopsy_core::geometry::Rect;
 use lopsy_core::mask::strokes::{bounds, Stroke};
 
 use crate::engine::EngineInner;
@@ -95,44 +96,9 @@ pub fn rasterize(engine: &EngineInner, target: TextureHandle, channel: usize, st
 /// [`rasterize`], with the strokes that follow edges measured on `guide`
 /// (a texture of the document's size, `develop/mask_guide.wgsl`).
 pub fn rasterize_following(engine: &EngineInner, target: TextureHandle, channel: usize, strokes: &[Stroke], guide: Option<TextureHandle>) -> Result<(), String> {
-    let segments = engine.shaders.stroke_segments()?;
-    let edges = if guide.is_some() && strokes.iter().any(|s| s.edges) { Some(engine.shaders.stroke_edges()?) } else { None };
     let solid = engine.shaders.solid()?;
-    let region = engine.region_uniform();
     for stroke in strokes {
-        let Some(whole) = engine.in_document(bounds(&stroke.points)) else { continue };
-        let chunks = draws(&stroke.points);
-        match (&edges, guide) {
-            (Some(edges), Some(guide)) if stroke.edges => {
-                let mut active = engine
-                    .pass(edges, edge_params(chunks[0], stroke, region))
-                    .texture("u_guide", guide)
-                    .blend(Blend::Max)
-                    .write_mask(ColorMask::ALPHA)
-                    .begin(Target::Texture(target))
-                    .ok_or("The brush raster's target is gone")?;
-                for chunk in chunks {
-                    let Some(rect) = engine.in_document(bounds(chunk)) else { continue };
-                    active.set(&edge_params(chunk, stroke, region));
-                    active.draw_in(rect);
-                }
-                active.end();
-            }
-            _ => {
-                let mut active = engine
-                    .pass(&segments, segment_params(chunks[0], stroke, region))
-                    .blend(Blend::Max)
-                    .write_mask(ColorMask::ALPHA)
-                    .begin(Target::Texture(target))
-                    .ok_or("The brush raster's target is gone")?;
-                for chunk in chunks {
-                    let Some(rect) = engine.in_document(bounds(chunk)) else { continue };
-                    active.set(&segment_params(chunk, stroke, region));
-                    active.draw_in(rect);
-                }
-                active.end();
-            }
-        }
+        let Some(whole) = cover(engine, target, stroke, guide)? else { continue };
         let value = if stroke.erase { 0.0 } else { 1.0 };
         let _ = engine
             .pass(&solid, SolidParams { value: [value; 4] })
@@ -140,12 +106,64 @@ pub fn rasterize_following(engine: &EngineInner, target: TextureHandle, channel:
             .write_mask(ColorMask::channel(channel))
             .scissor(Scissor::Rect(whole))
             .draw(Target::Texture(target));
-        let _ = engine
-            .pass(&solid, SolidParams { value: [0.0; 4] })
-            .write_mask(ColorMask::ALPHA)
-            .scissor(Scissor::Rect(whole))
-            .draw(Target::Texture(target));
+        uncover(engine, target, whole)?;
     }
+    Ok(())
+}
+
+/// Step 1 alone: `stroke`'s coverage drawn into the alpha of `target`, whose
+/// alpha is 0 there, and not folded. The bounds it may have drawn in, or
+/// `None` when they miss the document. A mask's brush leaves its last stroke
+/// so while it is painted, for the build pass to fold (`develop::masks`);
+/// [`uncover`] those bounds before folding another stroke.
+pub fn cover(engine: &EngineInner, target: TextureHandle, stroke: &Stroke, guide: Option<TextureHandle>) -> Result<Option<Rect>, String> {
+    let Some(whole) = engine.in_document(bounds(&stroke.points)) else { return Ok(None) };
+    let region = engine.region_uniform();
+    let chunks = draws(&stroke.points);
+    match guide {
+        Some(guide) if stroke.edges => {
+            let edges = engine.shaders.stroke_edges()?;
+            let mut active = engine
+                .pass(&edges, edge_params(chunks[0], stroke, region))
+                .texture("u_guide", guide)
+                .blend(Blend::Max)
+                .write_mask(ColorMask::ALPHA)
+                .begin(Target::Texture(target))
+                .ok_or("The brush raster's target is gone")?;
+            for chunk in chunks {
+                let Some(rect) = engine.in_document(bounds(chunk)) else { continue };
+                active.set(&edge_params(chunk, stroke, region));
+                active.draw_in(rect);
+            }
+            active.end();
+        }
+        _ => {
+            let segments = engine.shaders.stroke_segments()?;
+            let mut active = engine
+                .pass(&segments, segment_params(chunks[0], stroke, region))
+                .blend(Blend::Max)
+                .write_mask(ColorMask::ALPHA)
+                .begin(Target::Texture(target))
+                .ok_or("The brush raster's target is gone")?;
+            for chunk in chunks {
+                let Some(rect) = engine.in_document(bounds(chunk)) else { continue };
+                active.set(&segment_params(chunk, stroke, region));
+                active.draw_in(rect);
+            }
+            active.end();
+        }
+    }
+    Ok(Some(whole))
+}
+
+/// Step 3: the alpha of `target` back to 0 over `rect`.
+pub fn uncover(engine: &EngineInner, target: TextureHandle, rect: Rect) -> Result<(), String> {
+    let solid = engine.shaders.solid()?;
+    let _ = engine
+        .pass(&solid, SolidParams { value: [0.0; 4] })
+        .write_mask(ColorMask::ALPHA)
+        .scissor(Scissor::Rect(rect))
+        .draw(Target::Texture(target));
     Ok(())
 }
 

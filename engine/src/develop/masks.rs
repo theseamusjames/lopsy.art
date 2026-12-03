@@ -33,7 +33,11 @@
 //! reference, 3 × 3 texels a pixel (`develop/mask_guide.wgsl`), drawn once
 //! a run of the chain for every area that needs it. Its brushes, each into
 //! its own channel (R, G, B) of a texture of the document's size, the atlas
-//! (`develop::strokes`; a stroke that follows edges reads the guide). Each
+//! (`develop::strokes`; a stroke that follows edges reads the guide). The
+//! atlas remembers whose strokes it folded ([`AtlasHolds`]): a build of the
+//! same area whose brushes only grew at the end rasters what was appended,
+//! and a brush's growing last stroke is left as coverage in alpha for the
+//! build pass to fold, so a pointer move rasters that stroke alone. Each
 //! smoothed range's first pass, across the row (`develop/mask_refine.wgsl`),
 //! into its slot, a channel of the ranges' textures (`ranges[0]` for slots
 //! 0..3, `ranges[1]` for 4..7, each made only when a slot in it is used).
@@ -71,10 +75,12 @@
 use lopsy_core::areas::MAX_AREAS;
 use lopsy_core::layer::LayerDesc;
 use lopsy_core::look::oklab_matrices;
+use lopsy_core::mask::strokes::Stroke;
 use lopsy_core::mask::{Component, Mask, Op, ReferenceDecode, COMPONENT_STRIDE, MAX_COMPONENTS};
 use lopsy_core::tile::Region;
 use lopsy_core::working_space::SourceEncoding;
 
+use crate::develop::strokes;
 use crate::develop::tone::mat3;
 use crate::engine::EngineInner;
 use crate::gpu::params::develop::{AreaMaskBuildParams, MaskGuideParams, MaskRefineParams};
@@ -319,6 +325,9 @@ pub struct MaskState {
     textures: [Option<TextureHandle>; 2],
     /// The brushes' atlas, while the last run of the chain rastered one.
     atlas: Option<TextureHandle>,
+    /// What the atlas holds, for the next build of the same area to raster
+    /// only what was appended ([`raster_brushes`]).
+    atlas_holds: Option<AtlasHolds>,
     /// The guide, while the last run of the chain drew one.
     guide: Option<TextureHandle>,
     /// The smoothed ranges' first passes (slots 0..3, 4..7), while the
@@ -360,6 +369,7 @@ impl MaskState {
         for group in 0..2 {
             self.drop_group(group, pool, Disposal::Release);
         }
+        self.atlas_holds = None;
         for texture in [self.atlas.take(), self.guide.take(), self.ranges[0].take(), self.ranges[1].take()].into_iter().flatten() {
             pool.release(texture);
         }
@@ -377,6 +387,7 @@ impl MaskState {
     }
 
     fn delete_atlas(&mut self, pool: &mut TexturePool) {
+        self.atlas_holds = None;
         if let Some(atlas) = self.atlas.take() {
             pool.delete(atlas);
         }
@@ -419,6 +430,36 @@ impl MaskState {
     }
 }
 
+/// The strokes the atlas holds, folded, for one area: a build of the same
+/// area whose brushes only grew at the end rasters what was appended and
+/// nothing before it (review 4.11: a pointer move on a 300-stroke mask
+/// drew about 8,000 times).
+#[derive(Debug)]
+struct AtlasHolds {
+    texture: TextureHandle,
+    area: usize,
+    size: (u32, u32),
+    region: Option<Region>,
+    /// For brushes with a stroke that follows edges, the stage-1 key the
+    /// guide it was measured on was drawn from; a build without one, or
+    /// with another, rasters everything.
+    stage_one: Option<StageOneKey>,
+    /// Each brush's strokes folded into its channel, in order.
+    committed: Vec<Vec<Stroke>>,
+    /// The bounds of the stroke whose coverage is in alpha, not folded
+    /// (the build pass folds it): a brush's last stroke while it grows.
+    pending: Option<lopsy_core::geometry::Rect>,
+}
+
+/// A brush whose last stroke the build pass folds itself, from the
+/// atlas's alpha: its index among the mask's brushes and whether the stroke
+/// erases.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pending {
+    brush: usize,
+    erase: bool,
+}
+
 /// A texture of the document's size the builds draw into and read back.
 #[derive(Clone, Copy)]
 enum Scratch {
@@ -455,10 +496,11 @@ pub fn reference_decode(engine: &EngineInner) -> ReferenceDecode {
 }
 
 /// The build shader's components: each part's clamped floats in the wire
-/// layout, a brush's first float after its op being its atlas channel, and
-/// a smoothed range's floats 8..11 its smoothing (σ, ρ, its slot, taps), the
-/// slots in order from 0.
-fn shader_components(mask: &Mask) -> [f32; MAX_COMPONENTS * COMPONENT_STRIDE] {
+/// layout, a brush's first float after its op being its atlas channel and
+/// the next one its last stroke left for the pass to fold ([`Pending`]: 1
+/// adds, 2 erases, 0 none), and a smoothed range's floats 8..11 its
+/// smoothing (σ, ρ, its slot, taps), the slots in order from 0.
+fn shader_components(mask: &Mask, pending: Option<Pending>) -> [f32; MAX_COMPONENTS * COMPONENT_STRIDE] {
     let mut out = [0.0f32; MAX_COMPONENTS * COMPONENT_STRIDE];
     let mut brush = 0.0;
     let mut slot = 0.0;
@@ -473,7 +515,17 @@ fn shader_components(mask: &Mask) -> [f32; MAX_COMPONENTS * COMPONENT_STRIDE] {
             Component::Radial { centre, radii, rotation, feather } => (1.0, vec![centre[0], centre[1], radii[0], radii[1], *rotation, *feather]),
             Component::Brush { .. } => {
                 brush += 1.0;
-                (2.0, vec![brush - 1.0])
+                let folds = match pending {
+                    Some(p) if p.brush as f32 == brush - 1.0 => {
+                        if p.erase {
+                            2.0
+                        } else {
+                            1.0
+                        }
+                    }
+                    _ => 0.0,
+                };
+                (2.0, vec![brush - 1.0, folds])
             }
             Component::Brightness { lo, hi, soft } => (3.0, vec![*lo, *hi, *soft]),
             Component::Color { a0, b0, radius, soft } => (4.0, vec![*a0, *b0, *radius, *soft]),
@@ -506,12 +558,12 @@ pub fn reach(engine: &EngineInner) -> u32 {
 }
 
 /// The build pass's uniforms for `mask`.
-fn build_params(engine: &EngineInner, mask: &Mask) -> AreaMaskBuildParams {
+fn build_params(engine: &EngineInner, mask: &Mask, pending: Option<Pending>) -> AreaMaskBuildParams {
     let decode = reference_decode(engine);
     let m = oklab_matrices();
     // The shader packs three vectors a component: the 12 floats as they are.
     AreaMaskBuildParams {
-        components: Vec4Array::from_floats(&shader_components(mask)),
+        components: Vec4Array::from_floats(&shader_components(mask, pending)),
         count: mask.parts.len() as i32,
         ref_curve: i32::from(decode.srgb_curve),
         ref_gain: decode.gain,
@@ -579,7 +631,7 @@ pub fn build(engine: &mut EngineInner) -> Result<(), String> {
         let mask = engine.develop.masks.sets[index].as_ref().map(|s| s.mask.clone()).unwrap_or_default();
         is_rastered |= mask.parts.iter().any(|p| matches!(p.component, Component::Brush { .. }));
         engine.develop.masks.built[index] = None;
-        match build_area(engine, &mask, texture, index % AREAS_PER_TEXTURE, &mut used) {
+        match build_area(engine, &mask, index, texture, stage_one.as_ref(), &mut used) {
             Ok(()) if is_kept => engine.develop.masks.built[index] = Some(key),
             Ok(()) => {}
             Err(e) => {
@@ -622,12 +674,77 @@ fn scratch(engine: &mut EngineInner, which: Scratch) -> Result<TextureHandle, St
     Ok(texture)
 }
 
-/// The atlas at the document's size, cleared: the one kept from the last
-/// build, or a new one.
-fn atlas(engine: &mut EngineInner) -> Result<TextureHandle, String> {
+/// Area `area`'s brushes in the atlas, one a channel, and the brush whose
+/// last stroke the build pass folds, if one does. When the atlas holds this
+/// area's brushes at this size and region (and, for a stroke that follows
+/// edges, from this stage 1) and each brush's strokes only grew at the end,
+/// only the appended strokes are rastered: when one brush grew, its last
+/// stroke is left as coverage in alpha ([`strokes::cover`]) for the build
+/// pass to fold, so while it is painted each pointer move rasters that
+/// stroke alone. Otherwise the atlas is cleared and every stroke folded.
+fn raster_brushes(
+    engine: &mut EngineInner,
+    area: usize,
+    brushes: &[&Vec<Stroke>],
+    guide: Option<TextureHandle>,
+    stage_one: Option<&StageOneKey>,
+) -> Result<(TextureHandle, Option<Pending>), String> {
     let atlas = scratch(engine, Scratch::Atlas)?;
-    engine.gpu().clear(atlas, [0.0; 4]);
-    Ok(atlas)
+    let size = (engine.doc_width, engine.doc_height);
+    let region = engine.document_region;
+    let follows_edges = brushes.iter().any(|b| b.iter().any(|s| s.edges));
+    let edges_key = if follows_edges { stage_one.cloned() } else { None };
+    // Taken: a failure below leaves nothing held, and the next build rasters everything.
+    let held = engine.develop.masks.atlas_holds.take();
+    let appended_from: Option<Vec<usize>> = held
+        .as_ref()
+        .filter(|h| {
+            (h.texture, h.area, h.size, h.region) == (atlas, area, size, region)
+                && h.committed.len() == brushes.len()
+                && (!follows_edges || (edges_key.is_some() && h.stage_one == edges_key))
+        })
+        .and_then(|h| brushes.iter().zip(&h.committed).map(|(strokes, done)| strokes.starts_with(done).then_some(done.len())).collect());
+    let mut pending = None;
+    let mut committed = Vec::with_capacity(brushes.len());
+    match appended_from {
+        Some(from) => {
+            if let Some(rect) = held.and_then(|h| h.pending) {
+                strokes::uncover(engine, atlas, rect)?;
+            }
+            let mut growing = (0..brushes.len()).filter(|&k| from[k] < brushes[k].len());
+            let grows_one = match (growing.next(), growing.next()) {
+                (Some(k), None) => Some(k),
+                _ => None,
+            };
+            for (k, strokes) in brushes.iter().enumerate() {
+                let end = if grows_one == Some(k) { strokes.len() - 1 } else { strokes.len() };
+                strokes::rasterize_following(engine, atlas, k, &strokes[from[k]..end], guide)?;
+                committed.push(strokes[..end].to_vec());
+            }
+            if let Some(k) = grows_one {
+                let last = brushes[k].last().expect("a growing brush has a stroke");
+                let rect = strokes::cover(engine, atlas, last, guide)?;
+                pending = Some((Pending { brush: k, erase: last.erase }, rect));
+            }
+        }
+        None => {
+            engine.gpu().clear(atlas, [0.0; 4]);
+            for (k, strokes) in brushes.iter().enumerate() {
+                strokes::rasterize_following(engine, atlas, k, strokes, guide)?;
+                committed.push(strokes.to_vec());
+            }
+        }
+    }
+    engine.develop.masks.atlas_holds = Some(AtlasHolds {
+        texture: atlas,
+        area,
+        size,
+        region,
+        stage_one: edges_key,
+        committed,
+        pending: pending.and_then(|(_, rect)| rect),
+    });
+    Ok((atlas, pending.map(|(p, _)| p)))
 }
 
 /// The reference decode and the OkLab matrices as the mask shaders take
@@ -690,10 +807,19 @@ fn refine_ranges(engine: &mut EngineInner, components: &[f32], guide: TextureHan
     Ok(())
 }
 
-/// `mask` drawn into `channel` of `texture`: the guide when it reads the
-/// reference's neighbourhood, its brushes into an atlas, its smoothed
-/// ranges' first passes, then the build pass.
-fn build_area(engine: &mut EngineInner, mask: &Mask, texture: TextureHandle, channel: usize, used: &mut Used) -> Result<(), String> {
+/// Area `area`'s `mask` drawn into its channel of `texture`: the guide when
+/// it reads the reference's neighbourhood, its brushes into the atlas
+/// ([`raster_brushes`]), its smoothed ranges' first passes, then the build
+/// pass.
+fn build_area(
+    engine: &mut EngineInner,
+    mask: &Mask,
+    area: usize,
+    texture: TextureHandle,
+    stage_one: Option<&StageOneKey>,
+    used: &mut Used,
+) -> Result<(), String> {
+    let channel = area % AREAS_PER_TEXTURE;
     let program = engine.shaders.area_mask_build()?;
     let guide = if needs_guide(mask) { Some(guide(engine, used)?) } else { None };
     let brushes: Vec<_> = mask
@@ -704,20 +830,17 @@ fn build_area(engine: &mut EngineInner, mask: &Mask, texture: TextureHandle, cha
             _ => None,
         })
         .collect();
-    let atlas = if brushes.is_empty() {
-        None
+    let (atlas, pending) = if brushes.is_empty() {
+        (None, None)
     } else {
-        let atlas = atlas(engine)?;
-        for (k, strokes) in brushes.iter().enumerate() {
-            crate::develop::strokes::rasterize_following(engine, atlas, k, strokes, guide)?;
-        }
-        Some(atlas)
+        let (atlas, pending) = raster_brushes(engine, area, &brushes, guide, stage_one)?;
+        (Some(atlas), pending)
     };
-    let components = shader_components(mask);
+    let components = shader_components(mask, pending);
     if let Some(guide) = guide {
         refine_ranges(engine, &components[..mask.parts.len() * COMPONENT_STRIDE], guide, used)?;
     }
-    let params = build_params(engine, mask);
+    let params = build_params(engine, mask, pending);
     let ranges = if guide.is_some() { engine.develop.masks.ranges } else { [None; 2] };
     let mut pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
     for (name, texture) in [("u_atlas", atlas), ("u_guide", guide), ("u_rangesA", ranges[0]), ("u_rangesB", ranges[1])] {
@@ -767,12 +890,17 @@ mod tests {
         c[38..44].copy_from_slice(&[5.0, 6.0, 7.0, 8.0, 0.5, 0.25]);
         let strokes = [1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 2.0, 1.0, 0.0, 1.0, 0.0, 3.0, 3.0, 2.0];
         let mask = lopsy_core::mask::parse(&c, &strokes).unwrap();
-        let s = shader_components(&mask);
-        assert_eq!(s[0..3], [2.0, 0.0, 0.0], "the first brush is channel 0");
+        let s = shader_components(&mask, None);
+        assert_eq!(s[0..4], [2.0, 0.0, 0.0, 0.0], "the first brush is channel 0, all folded");
         assert_eq!(s[12..17], [3.0, 2.0, 0.2, 0.6, 0.1]);
         assert_eq!(s[24..27], [2.0, 1.0, 1.0], "the second brush is channel 1");
         assert_eq!(s[36..44], [1.0, 0.0, 5.0, 6.0, 7.0, 8.0, 0.5, 0.25]);
         assert!(s[48..].iter().all(|&v| v == 0.0));
+        let s = shader_components(&mask, Some(Pending { brush: 1, erase: true }));
+        assert_eq!(s[0..4], [2.0, 0.0, 0.0, 0.0], "the first brush folds all its strokes");
+        assert_eq!(s[24..28], [2.0, 1.0, 1.0, 2.0], "the second leaves its last, erasing, to the pass");
+        let s = shader_components(&mask, Some(Pending { brush: 0, erase: false }));
+        assert_eq!(s[0..4], [2.0, 0.0, 0.0, 1.0], "an adding last stroke");
     }
 
     #[test]
@@ -789,7 +917,7 @@ mod tests {
         c[37] = 0.0;
         c[44..46].copy_from_slice(&[0.4, 0.2]);
         let mask = lopsy_core::mask::parse(&c, &[]).unwrap();
-        let s = shader_components(&mask);
+        let s = shader_components(&mask, None);
         assert_eq!(s[8..12], [2.5, 0.08, 0.0, 5.0], "slot 0, ceil(2 × 2.5) taps");
         assert_eq!(s[20..24], [0.0; 4], "an unsmoothed range has no slot");
         assert_eq!(s[32..36], [0.0; 4]);
