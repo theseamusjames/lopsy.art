@@ -1386,3 +1386,15 @@ that only reads a recipe takes `RecipeFields` or a `Pick` of it. A new
 control is one line in `RecipeFields` and one in `SCHEMA` (kind, range,
 default; `areaToo` if a mask can have its own; `added` keeps old hashes);
 paths, ranges, defaults, the parser, groups and sanitizing follow.
+
+## Photonamous outcomes are codes; their sentences are only for reading
+
+Import items (photos-core `ImportItem`, a union on `state` moved only by
+`import/item.ts`'s reducer), export items (`ExportItem`: 'cancelled' is
+its own state), library errors (`LibraryError.code`, the named classes
+extend it) and the sync status (`SyncStatus.error` and `problems`) carry
+`{ code, message }`. Code that decides something (counts, `file_error`
+events, the header's lost-lock state) matches the code; the message is
+what a person reads and may be reworded freely. A new outcome gets a new
+code, never a new sentence to compare. `shownMessage` decides by class:
+a TypeError and its kin, or a non-Error, shows the plain sentence.
