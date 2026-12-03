@@ -154,6 +154,7 @@ import {
   compositeForExport,
   compositeForExportSized,
   createEngine,
+  freeEngine,
   exportPng16,
   exportPng16To,
   exportTiff16,
@@ -1091,7 +1092,7 @@ export async function createDevelopEngine(canvas: HTMLCanvasElement, options: De
 /** Frees an engine whose start failed; a second failure while freeing it must not hide the first. */
 function freeQuietly(engine: Engine): void {
   try {
-    engine.free();
+    freeEngine(engine);
   } catch (err) {
     console.warn('Photonamous: an engine that failed to start could not be freed', err);
   }
@@ -4643,6 +4644,6 @@ class PhotoEngine implements DevelopEngine {
     if (this.frameRequest !== null) cancelAnimationFrame(this.frameRequest);
     this.gpuWork.dispose();
     this.viewListeners.clear();
-    this.engine.free();
+    freeEngine(this.engine);
   }
 }

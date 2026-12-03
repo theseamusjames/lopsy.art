@@ -312,7 +312,13 @@ export function strokeBlock(stroke: BrushStroke, frame: AreaFrame): Float32Array
   return block;
 }
 
-/** What tells one stroke from another of the same ID: its settings, its point count and its ends. */
+/**
+ * What tells one stroke from another of the same ID: its settings, its
+ * point count and its ends. It relies on strokes being immutable once
+ * drawn: a stroke is replaced, never edited in place, so two strokes with
+ * the same ID, ends and count are the same stroke. A change that moved
+ * only an inner point of a stroke would not change this key.
+ */
 function strokeKey(stroke: BrushStroke): string {
   const p = stroke.p;
   const n = p.length;
