@@ -219,7 +219,8 @@ pub fn compute_gain_map(
     let d = scale.divisor();
     let (mw, mh) = (w.div_ceil(d), h.div_ceil(d));
     // Log2 gains, summed per map pixel, then divided by the pixels summed.
-    let mut gains = vec![0f32; mw * mh];
+    let no_memory = || "not enough memory for the gain map".to_string();
+    let mut gains = crate::decode::try_filled(mw * mh, 0f32).ok_or_else(no_memory)?;
     for y in 0..h {
         let row = (y / d) * mw;
         for x in 0..w {
@@ -267,7 +268,7 @@ pub fn compute_gain_map(
     };
 
     let (minf, span) = (min as f32, (max - min) as f32);
-    let mut rgba = vec![255u8; mw * mh * 4];
+    let mut rgba = crate::decode::try_filled(mw * mh * 4, 255u8).ok_or_else(no_memory)?;
     for (px, &g) in rgba.chunks_exact_mut(4).zip(&gains) {
         // Gamma is 1.0, so the normalised gain is stored as it is.
         let v = ((g - minf) / span).clamp(0.0, 1.0);

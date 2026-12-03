@@ -28,6 +28,9 @@
 //! `now`); when a `<stem>-tap-before.png` is there too, a sheet
 //! `<stem>-tap.jpg` of the two side by side.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 use lopsy_core::look::{oklab_matrices, to_oklab};
@@ -47,7 +50,7 @@ const LONG_EDGE: u32 = 2000;
 fn files() -> Vec<PathBuf> {
     let mut v = Vec::new();
     for (var, ext) in [("LOPSY_DNG_ADOBE_SAMPLES", "dng"), ("LOPSY_ARW_SAMPLES", "arw"), ("LOPSY_RAF_SAMPLES", "raf")] {
-        let Some(dir) = std::env::var_os(var) else { continue };
+        let Some(dir) = samples::var_os(var) else { continue };
         let mut f: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
         f.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)));
         f.sort();

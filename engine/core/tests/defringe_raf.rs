@@ -14,6 +14,9 @@
 //! edge reach)`), summed over the photo; after is the same of the
 //! corrected pixel, with the edge test of the photo before.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -35,7 +38,7 @@ const CROP: usize = 96;
 const ZOOM: usize = 3;
 
 fn files() -> Vec<PathBuf> {
-    let Some(dir) = std::env::var_os("LOPSY_RAF_SAMPLES") else { return Vec::new() };
+    let Some(dir) = samples::var_os("LOPSY_RAF_SAMPLES") else { return Vec::new() };
     let mut f: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     f.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("raf")));
     f.sort();

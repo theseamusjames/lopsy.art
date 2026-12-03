@@ -375,8 +375,8 @@ pub fn match_develop_exposure(data: &[u8], params: &super::linear::ArwRenderPara
 /// so the median is matched after the curve, whatever the curve. It is
 /// rendered on the binned view of the plane at the preview's long edge,
 /// reduced to the preview's pixel count (a quarter of it moved the median
-/// by 0.011), and bisected over [`MIN_EV`]..[`MAX_EV`] in 16 steps
-/// ([`match_rendered_median`]); the median is the one
+/// by 0.011), and bisected over [`MIN_EV`]..[`MAX_EV`] to 1/256 stop on
+/// every 8th pixel of it ([`match_rendered_median`]); the median is the one
 /// [`whole_picture_preview`] takes (encoded Rec. 709 luminance of linear
 /// sRGB). The match comes with that median.
 pub fn match_develop_exposure_with(data: &[u8], params: &super::linear::ArwRenderParams, plane: &[f32], settings: &crate::raf::develop::RawDevelopSettings) -> Option<PreviewMatch> {
@@ -402,24 +402,42 @@ pub fn preview_sized_view<P: crate::dng::linear::PlaneParams + ?Sized>(plane: &[
     Some((sw, sh, rgba))
 }
 
+/// The pixels the develop match renders: every `MATCH_STRIDE`th, when
+/// that leaves at least `MATCH_MIN_SAMPLES`; else every one.
+const MATCH_STRIDE: usize = 8;
+const MATCH_MIN_SAMPLES: usize = 16_384;
+/// The develop match's bisection ends when its interval is at most this
+/// (stops): under a visible difference. 10 steps over [`MIN_EV`]..[`MAX_EV`].
+const MATCH_RESOLUTION: f32 = 1.0 / 256.0;
+
 /// The exposure in `bounds` (stops) at which the develop chain renders
 /// `rgba` (linear camera RGB, `sw` × `sh`) with `settings` to an encoded
 /// median luminance of `target`: the CPU references as
-/// [`match_develop_exposure_with`] describes, bisected in 16 steps (the
-/// median rises with the exposure). A bound when the target is outside.
+/// [`match_develop_exposure_with`] describes, on every 8th pixel of a
+/// large view, bisected to 1/256 stop (the median rises with the
+/// exposure). A bound when the target is outside.
 pub fn match_rendered_median(rgba: &[f32], sw: usize, sh: usize, settings: &crate::raf::develop::RawDevelopSettings, target: f32, bounds: (f32, f32)) -> f32 {
     use crate::output::{output_reference, OutputSettings, OutputTarget};
     use crate::raf::develop::{scene_reference, tone_settings};
+    debug_assert_eq!(rgba.len(), sw * sh * 4);
     let mut settings = settings.clone();
-    let sliders = crate::scene_tone::ToneSliders::default();
     let output = OutputSettings::sdr(OutputTarget::Srgb, Gamut::Rec2020, false);
-    let median_at = |ev: f32, settings: &mut crate::raf::develop::RawDevelopSettings| -> f32 {
+    // Every 8th pixel: a median of a fifth of a million samples moves by
+    // far less than the bisection's last step, and each step renders an
+    // eighth of the pixels. Every stage here is per pixel, so the samples
+    // need not stay a picture. The scene tone step (sliders at 0, no
+    // areas) is the identity and is left out; the luminance weights and
+    // matrices are built once (`working_space::conversion`).
+    let stride = if sw * sh >= MATCH_STRIDE * MATCH_MIN_SAMPLES { MATCH_STRIDE } else { 1 };
+    let sampled: Vec<f32> = rgba.chunks_exact(4).step_by(stride).flatten().copied().collect();
+    let mut lum: Vec<f32> = Vec::with_capacity(sampled.len() / 4);
+    let mut median_at = |ev: f32, settings: &mut crate::raf::develop::RawDevelopSettings| -> f32 {
         settings.exposure_ev = ev;
-        let scene = scene_reference(&rgba, settings);
-        let toned = crate::scene_tone::scene_tone_reference(&scene, sw, sh, &sliders, &[], &[]);
-        let rendered = crate::tone::tone_reference(&toned, &tone_settings(settings));
-        let out = output_reference(&rendered, sw as u32, &output);
-        let mut lum: Vec<f32> = out.chunks_exact(4).map(|c| encoded_luma([srgb_decode(c[0]), srgb_decode(c[1]), srgb_decode(c[2])])).collect();
+        let scene = scene_reference(&sampled, settings);
+        let rendered = crate::tone::tone_reference(&scene, &tone_settings(settings));
+        let out = output_reference(&rendered, (sampled.len() / 4) as u32, &output);
+        lum.clear();
+        lum.extend(out.chunks_exact(4).map(|c| encoded_luma([srgb_decode(c[0]), srgb_decode(c[1]), srgb_decode(c[2])])));
         median(&mut lum).unwrap_or(0.0)
     };
     let (mut lo, mut hi) = bounds;
@@ -429,7 +447,7 @@ pub fn match_rendered_median(rgba: &[f32], sw: usize, sh: usize, settings: &crat
     if median_at(hi, &mut settings) <= target {
         return hi;
     }
-    for _ in 0..16 {
+    while hi - lo > MATCH_RESOLUTION {
         let mid = (lo + hi) / 2.0;
         if median_at(mid, &mut settings) < target {
             lo = mid;

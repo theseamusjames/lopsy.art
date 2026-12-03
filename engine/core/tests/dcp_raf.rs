@@ -8,11 +8,14 @@
 //! `theseamusjames/sample-raf-images`; without it the test notes that and
 //! passes. Run with `--release`.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use lopsy_core::dcp::test_writer::{Value, Writer};
 use lopsy_core::dcp::{camera_matches, describe_json, white_json};
 
 fn samples() -> Vec<std::path::PathBuf> {
-    let Ok(dir) = std::env::var("LOPSY_RAF_SAMPLES") else {
+    let Ok(dir) = samples::var("LOPSY_RAF_SAMPLES") else {
         eprintln!("LOPSY_RAF_SAMPLES is not set: skipping");
         return Vec::new();
     };

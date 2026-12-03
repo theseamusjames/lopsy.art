@@ -100,7 +100,7 @@ fn rotate_rgb8(src: &[u8], w: usize, h: usize, orientation: u16) -> (usize, usiz
 fn raf_demosaic_experiment() {
     use lopsy_core::raf::{
         DemosaicMode, RafDecodeOpts,
-        debug_wb_mosaic, extract_jpeg_preview, read_raf_opts,
+        prepare_raf, extract_jpeg_preview, read_raf_opts,
     };
 
     let samples = samples_dir();
@@ -192,9 +192,12 @@ fn raf_demosaic_experiment() {
     };
 
     // WB'd mosaic in stored orientation (w×h before EXIF rotation).
-    let (mosaic, mosaic_w, mosaic_h, cfa) = match debug_wb_mosaic(&data) {
-        Ok(r) => r,
-        Err(e) => { println!("  debug_wb_mosaic: {e}"); return; }
+    let (mosaic, mosaic_w, mosaic_h, cfa) = match prepare_raf(&data, RafDecodeOpts::default()) {
+        Ok(p) => {
+            let cfa: [u8; 36] = p.params.cfa.as_slice().try_into().expect("36 entries");
+            (p.mosaic, p.params.width as usize, p.params.height as usize, cfa)
+        }
+        Err(e) => { println!("  prepare_raf: {e}"); return; }
     };
     println!("  mosaic: {}×{}", mosaic_w, mosaic_h);
 

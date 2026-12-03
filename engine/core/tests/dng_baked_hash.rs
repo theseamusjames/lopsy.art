@@ -9,6 +9,9 @@
 //! a debug build: run with `--release`. `LOPSY_DNG_HASH_PRINT=1` prints the
 //! hashes of every `.dng` in the folder.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 /// FNV-1a 64 over the bytes given.
@@ -80,7 +83,7 @@ const EXPECTED: [(&str, u64, u64, u64); 2] = [
 
 #[test]
 fn dng_decodes_are_unchanged_on_every_sample() {
-    let Some(dir) = std::env::var_os("LOPSY_DNG_SAMPLES").map(PathBuf::from) else {
+    let Some(dir) = samples::var_os("LOPSY_DNG_SAMPLES").map(PathBuf::from) else {
         eprintln!("LOPSY_DNG_SAMPLES is not set: skipping the DNG decode hashes");
         return;
     };

@@ -323,9 +323,10 @@ fn shifted(index: usize, by: isize) -> usize {
     (index as isize + by) as usize
 }
 
-/// Demosaics a white-balanced X-Trans mosaic to interleaved RGB.
-pub(super) fn demosaic(raw: &[f32], w: usize, h: usize, layout: &Layout) -> Vec<f32> {
-    let mut out = vec![0.0f32; w * h * 3];
+/// Demosaics a white-balanced X-Trans mosaic to interleaved RGB; `None`
+/// when the output cannot be allocated.
+pub(super) fn demosaic(raw: &[f32], w: usize, h: usize, layout: &Layout) -> Option<Vec<f32>> {
+    let mut out = crate::decode::try_filled(w.checked_mul(h)?.checked_mul(3)?, 0.0f32)?;
     let mut scratch = Scratch::new();
     for top in (0..h).step_by(TILE) {
         let rows = TILE.min(h - top);
@@ -348,7 +349,7 @@ pub(super) fn demosaic(raw: &[f32], w: usize, h: usize, layout: &Layout) -> Vec<
             }
         }
     }
-    out
+    Some(out)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -854,7 +855,7 @@ mod tests {
     fn neutral_glyphs_a_few_pixels_across_stay_neutral() {
         let (w, h) = (132, 132);
         let scene = rings(w, h);
-        let rgb = demosaic(&scene, w, h, &Layout::new(&PATTERN).unwrap());
+        let rgb = demosaic(&scene, w, h, &Layout::new(&PATTERN).unwrap()).unwrap();
         let error: f32 = rgb
             .chunks_exact(3)
             .zip(&scene)
@@ -909,7 +910,7 @@ mod tests {
     fn measured_samples_pass_through_untouched() {
         let (w, h) = (60, 48);
         let raw = noise(w, h, 0x1234_5678);
-        let rgb = demosaic(&raw, w, h, &Layout::new(&PATTERN).unwrap());
+        let rgb = demosaic(&raw, w, h, &Layout::new(&PATTERN).unwrap()).unwrap();
         for row in 0..h {
             for col in 0..w {
                 let channel = PATTERN[(row % 6) * 6 + col % 6] as usize;
@@ -923,10 +924,10 @@ mod tests {
         let (w, h) = (300, 276);
         let raw = noise(w, h, 0x9e37_79b9);
         let layout = Layout::new(&PATTERN).unwrap();
-        let whole = demosaic(&raw, w, h, &layout);
+        let whole = demosaic(&raw, w, h, &layout).unwrap();
         let (top, left, ch, cw) = (30usize, 54usize, 120usize, 150usize);
         let crop: Vec<f32> = (0..ch).flat_map(|r| raw[(top + r) * w + left..][..cw].iter().copied()).collect();
-        let part = demosaic(&crop, cw, ch, &layout);
+        let part = demosaic(&crop, cw, ch, &layout).unwrap();
         for row in REACH..ch - REACH {
             for col in REACH..cw - REACH {
                 let a = &whole[((top + row) * w + left + col) * 3..][..3];

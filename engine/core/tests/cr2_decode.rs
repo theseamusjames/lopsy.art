@@ -254,7 +254,9 @@ fn reduced_size_raws_are_refused() {
         }
         let data = std::fs::read(&path).unwrap();
         assert_eq!(cr2::read_cr2(&data).err().as_deref(), Some(cr2::SRAW_REFUSAL), "{name}");
-        assert_eq!(lopsy_core::raw::prepare(&data).err().as_deref(), Some(cr2::SRAW_REFUSAL), "{name}");
+        let refused = lopsy_core::raw::prepare(&data).err();
+        assert_eq!(refused.as_ref().map(|e| e.to_string()).as_deref(), Some(cr2::SRAW_REFUSAL), "{name}");
+        assert_eq!(refused.map(|e| e.code()), Some("unsupported"), "{name}");
         println!("{name}: refused");
     }
 }

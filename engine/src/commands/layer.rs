@@ -1009,15 +1009,18 @@ fn parse_blob_rect(compressed: &[u8], max_side: u32) -> Result<BlobRect, String>
 }
 
 /// Paste `cropped` (`rect.w`×`rect.h` pixels of `T` × 4 channels) into a
-/// zeroed full-size buffer.
-fn place_crop<T: Copy + Default>(rect: BlobRect, cropped: &[T]) -> Vec<T> {
-    let mut full = vec![T::default(); rect.full_w * rect.full_h * 4];
+/// zeroed full-size buffer. A sentence when it cannot be allocated.
+fn place_crop<T: Copy + Default>(rect: BlobRect, cropped: &[T]) -> Result<Vec<T>, String> {
+    let n = rect.full_w * rect.full_h * 4;
+    let mut full: Vec<T> = Vec::new();
+    full.try_reserve_exact(n).map_err(|_| "not enough memory for the layer's pixels".to_string())?;
+    full.resize(n, T::default());
     let len = rect.w * 4;
     for row in 0..rect.h {
         let dst = ((rect.y + row) * rect.full_w + rect.x) * 4;
         full[dst..dst + len].copy_from_slice(&cropped[row * len..row * len + len]);
     }
-    full
+    Ok(full)
 }
 
 /// An 8-bit blob (24-byte header, then RGBA8 crop) as (width, height,
@@ -1028,7 +1031,7 @@ fn decode_blob_u8(compressed: &[u8], max_side: u32) -> Result<(u32, u32, Vec<u8>
     if pixel_data.len() < rect.w * rect.h * 4 {
         return Err("Snapshot pixel data shorter than header dimensions".to_string());
     }
-    Ok((rect.full_w as u32, rect.full_h as u32, place_crop(rect, pixel_data)))
+    Ok((rect.full_w as u32, rect.full_h as u32, place_crop(rect, pixel_data)?))
 }
 
 /// A layer's content-cropped pixels as a 16-bit blob, LZ4-compressed
@@ -1121,7 +1124,7 @@ fn decode_blob_u16(compressed: &[u8], max_side: u32) -> Result<(u32, u32, Vec<u1
 
     let cropped: Vec<u16> = cropped_bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     drop(cropped_bytes);
-    Ok((rect.full_w as u32, rect.full_h as u32, place_crop(rect, &cropped)))
+    Ok((rect.full_w as u32, rect.full_h as u32, place_crop(rect, &cropped)?))
 }
 
 pub fn read_layer_thumbnail(engine: &EngineInner, layer_id: &str, max_size: u32) -> Read<Vec<u8>> {

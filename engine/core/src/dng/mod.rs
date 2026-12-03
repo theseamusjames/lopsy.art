@@ -31,9 +31,9 @@
 //! whose `OpcodeList2` makes them linear (`opcodes`), and for this baked
 //! decode, which applies the same polynomials after normalizing.
 //!
-//! (This baked decode leaves the gain map off by default — see the
-//! ProfileGainTableMap note below. The linear path, `linear::prepare_dng`,
-//! applies it by the specification: `gain_map`.)
+//! (This baked decode does not apply a ProfileGainTableMap. The linear
+//! path, `linear::prepare_dng`, applies it by the specification:
+//! `gain_map`.)
 //!
 //! The TIFF Orientation tag (0x0112) is applied last so portrait shots
 //! (orientation 6/8) load upright; see `crate::orientation`.
@@ -65,14 +65,10 @@
 //!   normalization. The measured-max heuristic (for detecting Apple's wrong
 //!   WhiteLevel on un-linearized data) is skipped when a table is present.
 //!
-//! - ProfileGainTableMap (tag 52525, DNG 1.6) is Apple's proprietary
-//!   local-tone map. Correct application requires an underdocumented
-//!   overrange/diffuse-white normalization; without it the image washes out.
-//!   Disabled by default (set `DNG_ENABLE_GAINMAP=1` to opt in). The parse and
-//!   apply code is kept intact so it can be enabled for experimentation.
-//!
-//! - ProfileGainTableMap data is stored in big-endian byte order regardless of
-//!   the TIFF file's byte order (DNG SDK stream serialization always uses BE).
+//! - ProfileGainTableMap (tag 52525, DNG 1.6), ProRAW's local tone map, is
+//!   left to the linear path (`gain_map`, which reads it by the
+//!   specification). An experimental copy here, behind an environment
+//!   variable no browser sets, washed the picture out and was deleted.
 //!
 //! - The ProfileToneCurve in Apple ProRAW is intentionally near-linear (barely
 //!   an S-curve). Apple wants maximum editing latitude. The "look" that camera
@@ -217,27 +213,24 @@ pub(crate) fn read_stored_image(data: &[u8], debug_log: &mut Vec<String>) -> Res
     let tile_width = get_tag_u32(&main_ifd, TagId::TileWidth).ok();
     let tile_height = get_tag_u32(&main_ifd, TagId::TileLength).ok();
 
-    let mut raw_bytes = Vec::new();
-    for (off, count) in strip_offsets.iter().zip(strip_counts.iter()) {
-        let start = *off as usize;
-        let end = start.checked_add(*count as usize).filter(|&e| e <= data.len());
-        let Some(end) = end else {
-            return Err("Strip/tile data out of bounds".into());
-        };
-        raw_bytes.extend_from_slice(&data[start..end]);
-    }
-
     let row_samples = width as usize * if is_linear { samples as usize } else { 1 };
+    // Strips (not tiles, which are decoded one by one from the file) are
+    // joined into one stream. Each must lie in the file and none may
+    // overlap another, so the stream is never longer than the file: a
+    // file naming its bytes many times over cannot make it any longer.
+    let tiled = tile_width.is_some() && tile_height.is_some();
+    let joined_strips = || -> Result<Vec<u8>, String> { joined_ranges(data, &strip_offsets, &strip_counts) };
     let pixel_data: Vec<u16> = match compression {
-        1 => decode_uncompressed(&raw_bytes, bits, row_samples)?,
+        1 => decode_uncompressed(&joined_strips()?, bits, row_samples)?,
         7 => {
             if let (Some(tw), Some(th)) = (tile_width, tile_height) {
                 decode_ljpeg_tiled(data, &strip_offsets, &strip_counts, width, height, tw, th, samples)?
             } else {
-                ljpeg::decode_lossless_jpeg(&raw_bytes)?
+                ljpeg::decode_lossless_jpeg(&joined_strips()?)?
             }
         }
-        8 | 32946 => decode_deflate(&raw_bytes, bits, row_samples)?,
+        8 | 32946 if !tiled => decode_deflate(&joined_strips()?, bits, row_samples, height as usize)?,
+        8 | 32946 => return Err("Tiled deflate DNG data is not supported".into()),
         // Baseline (lossy) JPEG tiles of LinearRaw data.
         34892 => {
             let lossy = |why: String| format!("{LOSSY_REFUSAL}: {why}");
@@ -405,7 +398,8 @@ pub(crate) fn image_area(ifd0: &[IfdEntry], main: &[IfdEntry], width: u32, heigh
     }
     // Origin and size are horizontal, then vertical.
     let (cx, cy, cw, ch) = (origin[0] as usize, origin[1] as usize, size[0] as usize, size[1] as usize);
-    if cw == 0 || ch == 0 || cx + cw > aw || cy + ch > ah {
+    // Checked: on a 32-bit target a wrapped sum would pass the bound.
+    if cw == 0 || ch == 0 || cx.checked_add(cw).is_none_or(|e| e > aw) || cy.checked_add(ch).is_none_or(|e| e > ah) {
         return Ok(whole);
     }
     Ok(ImageArea { top: top + cy, left: left + cx, width: cw, height: ch, from_active: (cy, cx), default_crop_applied: true, active_width: aw, active_height: ah })
@@ -574,7 +568,7 @@ pub fn read_dng(data: &[u8]) -> Result<DngImage, String> {
             })
             .collect();
 
-        rgb_f32 = demosaic_balanced(normalized, width, height, &cfa_pattern, &as_shot_neutral);
+        rgb_f32 = demosaic_balanced(normalized, width, height, &cfa_pattern, &as_shot_neutral)?;
     } else {
         return Err(format!("Unsupported PhotometricInterpretation: {photo_interp}"));
     }
@@ -635,101 +629,13 @@ pub fn read_dng(data: &[u8]) -> Result<DngImage, String> {
         None
     };
 
-    // ProfileGainTableMap — DNG 1.6 per-pixel local tone mapping.
-    //
-    // Disabled by default. Apple's gain map is proprietary local-tone mapping
-    // that requires an underdocumented overrange/diffuse-white normalization;
-    // without it the image washes out. Set DNG_ENABLE_GAINMAP=1 to opt in.
-    // BaselineExposure always runs unconditionally, whether or not the gain
-    // map is active, so that the downstream tone curve sees correctly-exposed
-    // linear values in both cases.
-    //
-    // When the gain map IS enabled, pipeline order is:
-    //   1. BaselineExposure (lifts exposure into linear space)
-    //   2. Optional DNG_GAINMAP_SCALE multiplier (tunable overrange lift for highlight crush)
-    //   3. Gain map LUT (maps weight → gain scalar)
-    //   4. ProfileToneCurve → sRGB gamma (downstream, unchanged)
-    //
-    // BaselineExposure is NOT used in the gain-map weight formula (DNG spec).
-
-    // White balance, the matrix, then BaselineExposure, unconditionally so
-    // it runs exactly once regardless of whether the gain map is active.
+    // White balance, the matrix, then BaselineExposure.
     bake_colour(&mut rgb_f32, wb, matrix.as_ref(), baseline_exposure, &mut debug_log, ci);
 
-    let gain_map_entry = main_ifd.iter().find(|e| e.tag == TagId::ProfileGainTableMap as u16);
-    let has_gain_map = gain_map_entry.is_some()
-        || ifd0.iter().any(|e| e.tag == TagId::ProfileGainTableMap as u16);
-
-    // Gain map is opt-in: only apply when DNG_ENABLE_GAINMAP is set.
-    let gainmap_enabled = std::env::var("DNG_ENABLE_GAINMAP").is_ok();
-
-    if has_gain_map {
-        if !gainmap_enabled {
-            dng_log!("[DNG step] ProfileGainTableMap found but SKIPPED by default — set DNG_ENABLE_GAINMAP=1 to enable");
-        } else {
-            // Tunable diffuse-white input scale: multiply pixels before the gain map
-            // so bright regions exceed 1.0 and reach the highlight-crush region of the LUT.
-            let gainmap_scale: f32 = std::env::var("DNG_GAINMAP_SCALE")
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(1.0);
-            if gainmap_scale != 1.0 {
-                dng_log!("[DNG step] DNG_GAINMAP_SCALE={:.3} — scaling pixels before gain map", gainmap_scale);
-                for v in &mut rgb_f32 {
-                    *v *= gainmap_scale;
-                }
-            }
-            dbg_center!("after gainmap-scale", rgb_f32);
-
-            let apply_gtm = |rgb: &mut Vec<f32>, gtm: &GainTableMap, label: &str, debug_log: &mut Vec<String>| {
-                debug_log.push(format!("[DNG step] ProfileGainTableMap ({}): {}x{} grid, {} table pts, weights=[{:.2},{:.2},{:.2},{:.2},{:.2}]",
-                    label, gtm.points_v, gtm.points_h, gtm.num_table_points,
-                    gtm.weights[0], gtm.weights[1], gtm.weights[2], gtm.weights[3], gtm.weights[4]));
-                // Log LUT at center grid point to see contrast range
-                let center_row = gtm.points_v as usize / 2;
-                let center_col = gtm.points_h as usize / 2;
-                let tp = gtm.num_table_points as usize;
-                let rs = gtm.points_h as usize * tp;
-                let base = center_row * rs + center_col * tp;
-                if base + tp <= gtm.data.len() {
-                    let g0 = gtm.data[base];
-                    let g64 = gtm.data[base + tp / 4];
-                    let g128 = gtm.data[base + tp / 2];
-                    let g192 = gtm.data[base + 3 * tp / 4];
-                    let g256 = gtm.data[base + tp - 1];
-                    debug_log.push(format!("[DNG step] center grid LUT: [0]={:.3} [1/4]={:.3} [1/2]={:.3} [3/4]={:.3} [end]={:.3}",
-                        g0, g64, g128, g192, g256));
-                }
-                apply_gain_table_map(rgb, width, height, gtm);
-            };
-
-            if let Some(entry) = gain_map_entry {
-                dng_log!("[DNG step] found ProfileGainTableMap tag: {} raw bytes", entry.raw_bytes.len());
-                match parse_gain_table_map(&entry.raw_bytes) {
-                    Ok(gtm) => {
-                        apply_gtm(&mut rgb_f32, &gtm, "SubIFD", &mut debug_log);
-                        dbg_center!("after gainmap", rgb_f32);
-                    }
-                    Err(e) => {
-                        dng_log!("[DNG step] ProfileGainTableMap parse FAILED: {}", e);
-                    }
-                }
-            } else {
-                // Fall back: check IFD0
-                let gain_map_entry_ifd0 = ifd0.iter().find(|e| e.tag == TagId::ProfileGainTableMap as u16);
-                if let Some(entry) = gain_map_entry_ifd0 {
-                    match parse_gain_table_map(&entry.raw_bytes) {
-                        Ok(gtm) => {
-                            apply_gtm(&mut rgb_f32, &gtm, "IFD0", &mut debug_log);
-                            dbg_center!("after gainmap", rgb_f32);
-                        }
-                        Err(e) => {
-                            dng_log!("[DNG step] ProfileGainTableMap (IFD0) parse FAILED: {}", e);
-                        }
-                    }
-                }
-            }
-        }
+    // A ProfileGainTableMap (DNG 1.6 local tone map) is not applied here:
+    // the linear path applies it by the specification (`gain_map`).
+    if main_ifd.iter().chain(ifd0.iter()).any(|e| e.tag == TagId::ProfileGainTableMap as u16) {
+        dng_log!("[DNG step] ProfileGainTableMap present: not applied by the baked decode");
     }
 
     // ProfileToneCurve
@@ -777,23 +683,24 @@ pub(crate) fn log_centre(debug_log: &mut Vec<String>, ci: usize, label: &str, rg
 /// plate and 1.2 dB on photographs (`tests/bayer_demosaic.rs`'s images, at
 /// gains of 0.48, 1 and 0.62). Without `AsShotNeutral` the values go in as
 /// they are.
-fn demosaic_balanced(mut mosaic: Vec<f32>, width: u32, height: u32, cfa: &[u8], as_shot_neutral: &[f64]) -> Vec<f32> {
+fn demosaic_balanced(mut mosaic: Vec<f32>, width: u32, height: u32, cfa: &[u8], as_shot_neutral: &[f64]) -> Result<Vec<f32>, String> {
+    let demosaic = |m: &[f32]| demosaic::try_demosaic(m, width, height, cfa).ok_or_else(|| "not enough memory for the decoded image".to_string());
     if as_shot_neutral.len() < 3 || cfa.len() < 4 {
-        return demosaic::demosaic(&mosaic, width, height, cfa);
+        return demosaic(&mosaic);
     }
     let wb = color::white_balance_multipliers(as_shot_neutral);
     let w = width as usize;
     for (i, v) in mosaic.iter_mut().enumerate() {
         *v *= wb[usize::from(cfa[(i / w & 1) * 2 + (i % w & 1)]).min(2)];
     }
-    let mut rgb = demosaic::demosaic(&mosaic, width, height, cfa);
+    let mut rgb = demosaic(&mosaic)?;
     drop(mosaic);
     for px in rgb.chunks_exact_mut(3) {
         for (v, g) in px.iter_mut().zip(wb) {
             *v /= g;
         }
     }
-    rgb
+    Ok(rgb)
 }
 
 /// The baked decode's colour steps on demosaiced camera RGB (interleaved,
@@ -897,7 +804,8 @@ pub(crate) fn bake_finish(
     }
     drop(rgb_f32);
 
-    let (out_w, out_h, rgba) = crate::orientation::apply_exif_orientation_owned(width, height, rgba, orientation);
+    let (out_w, out_h, rgba) = crate::orientation::try_apply_exif_orientation_owned(width, height, rgba, orientation)
+        .ok_or("not enough memory for the decoded image")?;
     debug_log.push(format!("[DNG step] EXIF orientation: {} → output {}x{}", orientation, out_w, out_h));
     Ok((out_w, out_h, rgba))
 }
@@ -955,147 +863,6 @@ fn auto_levels_points(rgb: &[f32], black_clip: f64, white_clip: f64) -> (f64, f6
     (black, white)
 }
 
-struct GainTableMap {
-    points_v: u32,
-    points_h: u32,
-    spacing_v: f64,
-    spacing_h: f64,
-    origin_v: f64,
-    origin_h: f64,
-    num_table_points: u32,
-    weights: [f32; 5],
-    data: Vec<f32>,
-}
-
-fn parse_gain_table_map(raw: &[u8]) -> Result<GainTableMap, String> {
-    // Header: 4+4+8+8+8+8+4+20 = 64 bytes
-    if raw.len() < 64 { return Err(format!("header too short: {} bytes", raw.len())); }
-
-    // ProfileGainTableMap data uses big-endian byte order (DNG SDK stream format)
-    // regardless of the TIFF file's byte order.
-    let u32_at = |off: usize| u32::from_be_bytes([raw[off], raw[off+1], raw[off+2], raw[off+3]]);
-    let f64_at = |off: usize| f64::from_be_bytes([
-        raw[off], raw[off+1], raw[off+2], raw[off+3],
-        raw[off+4], raw[off+5], raw[off+6], raw[off+7],
-    ]);
-    let f32_at = |off: usize| f32::from_be_bytes([raw[off], raw[off+1], raw[off+2], raw[off+3]]);
-
-    let points_v = u32_at(0);
-    let points_h = u32_at(4);
-    let spacing_v = f64_at(8);
-    let spacing_h = f64_at(16);
-    let origin_v = f64_at(24);
-    let origin_h = f64_at(32);
-    let num_table_points = u32_at(40);
-
-    if points_v == 0 || points_h == 0 || num_table_points == 0 {
-        return Err(format!("zero dimension: {}x{}x{}", points_v, points_h, num_table_points));
-    }
-    if points_v > 10000 || points_h > 10000 || num_table_points > 10000 {
-        return Err(format!("dimension too large: {}x{}x{}", points_v, points_h, num_table_points));
-    }
-
-    let weights = [
-        f32_at(44), f32_at(48), f32_at(52), f32_at(56), f32_at(60),
-    ];
-
-    let total = (points_v as u64 * points_h as u64 * num_table_points as u64) as usize;
-    let data_start = 64;
-    let data_end = data_start + total * 4;
-
-    if raw.len() < data_end {
-        return Err(format!(
-            "data too short: need {} bytes ({}x{}x{}x4 + 64), have {} bytes",
-            data_end, points_v, points_h, num_table_points, raw.len()
-        ));
-    }
-
-    let data: Vec<f32> = raw[data_start..data_end]
-        .chunks_exact(4)
-        .map(|c| f32::from_be_bytes([c[0], c[1], c[2], c[3]]))
-        .collect();
-
-    Ok(GainTableMap { points_v, points_h, spacing_v, spacing_h, origin_v, origin_h, num_table_points, weights, data })
-}
-
-fn apply_gain_table_map(rgb: &mut [f32], width: u32, height: u32, gtm: &GainTableMap) {
-    let w = width as usize;
-    let h = height as usize;
-    let points_h = gtm.points_h as usize;
-    let points_v = gtm.points_v as usize;
-    let origin_v = gtm.origin_v as f32;
-    let origin_h = gtm.origin_h as f32;
-    let spacing_v = (gtm.spacing_v as f32).max(1e-10);
-    let spacing_h = (gtm.spacing_h as f32).max(1e-10);
-    let table_pts = gtm.num_table_points as usize;
-    let col_step = table_pts;
-    let row_step = points_h * table_pts;
-
-    let [miw0, miw1, miw2, miw3, miw4] = gtm.weights;
-
-    for row in 0..h {
-        // Spatial grid coord: half-pixel image coordinate normalised to [0,1],
-        // then mapped into grid space using raw spacing (not spacing*(points-1)).
-        let v_image = (row as f32 + 0.5) / h as f32;
-        let gv = ((v_image - origin_v) / spacing_v).clamp(0.0, (points_v - 1) as f32);
-        let y0 = (gv.floor() as usize).min(points_v - 1);
-        let y1 = (y0 + 1).min(points_v - 1);
-        let yf = gv - y0 as f32;
-
-        for col in 0..w {
-            let idx = (row * w + col) * 3;
-            let r = rgb[idx];
-            let g = rgb[idx + 1];
-            let b = rgb[idx + 2];
-
-            let min_v = r.min(g.min(b));
-            let max_v = r.max(g.max(b));
-            // DNG spec: weight = clamp(R*w0 + G*w1 + B*w2 + min*w3 + max*w4, 0, 1)
-            // No BaselineExposure factor in the weight computation.
-            let weight = (miw0 * r + miw1 * g + miw2 * b + miw3 * min_v + miw4 * max_v).clamp(0.0, 1.0);
-
-            let u_image = (col as f32 + 0.5) / w as f32;
-            let gx = ((u_image - origin_h) / spacing_h).clamp(0.0, (points_h - 1) as f32);
-            let x0 = (gx.floor() as usize).min(points_h - 1);
-            let x1 = (x0 + 1).min(points_h - 1);
-            let xf = gx - x0 as f32;
-
-            // Index into LUT: weight * num_table_points (×257 for a 257-entry table),
-            // clamped to [0, table_pts-1] for safe interpolation.
-            let fi = weight * (table_pts as f32);
-            let w0 = (fi.floor() as usize).min(table_pts - 1);
-            let w1 = (w0 + 1).min(table_pts - 1);
-            let wf = (fi - w0 as f32).clamp(0.0, 1.0);
-
-            let entry = |rv: usize, c: usize, t: usize| -> f32 {
-                let idx = rv * row_step + c * col_step + t;
-                if idx < gtm.data.len() { gtm.data[idx] } else { 1.0 }
-            };
-
-            let g000 = entry(y0, x0, w0); let g001 = entry(y0, x0, w1);
-            let g010 = entry(y0, x1, w0); let g011 = entry(y0, x1, w1);
-            let g100 = entry(y1, x0, w0); let g101 = entry(y1, x0, w1);
-            let g110 = entry(y1, x1, w0); let g111 = entry(y1, x1, w1);
-
-            let g00 = g000 + (g001 - g000) * wf;
-            let g01 = g010 + (g011 - g010) * wf;
-            let g10 = g100 + (g101 - g100) * wf;
-            let g11 = g110 + (g111 - g110) * wf;
-
-            let g0 = g00 + (g01 - g00) * xf;
-            let g1 = g10 + (g11 - g10) * xf;
-
-            let gain = g0 + (g1 - g0) * yf;
-
-            // Do NOT clamp here — preserve overrange so the downstream tone curve
-            // can crush highlights. The final RGBA conversion clamps to [0,1].
-            rgb[idx]     = r * gain;
-            rgb[idx + 1] = g * gain;
-            rgb[idx + 2] = b * gain;
-        }
-    }
-}
-
 /// Build a 4096-entry LUT from ProfileToneCurve control points via linear interpolation.
 fn build_tone_lut(curve: &[(f64, f64)]) -> Vec<f32> {
     let size = 4096usize;
@@ -1118,6 +885,10 @@ fn build_tone_lut(curve: &[(f64, f64)]) -> Vec<f32> {
     lut
 }
 
+/// The most SubIFDs read, as NEF's decode: a camera writes a handful, and
+/// each one costs a parse.
+pub(crate) const MAX_SUB_IFDS: usize = 16;
+
 /// The main image: the largest IFD, IFD0 or a SubIFD, that holds raw data
 /// (CFA or LinearRaw) and is not marked as a preview or other secondary
 /// image (`NewSubFileType` 0, which is also what an IFD without the tag
@@ -1127,7 +898,7 @@ fn build_tone_lut(curve: &[(f64, f64)]) -> Vec<f32> {
 /// older rule: its largest SubIFD, or IFD0.
 fn find_main_image_ifd(reader: &TiffReader) -> Result<Vec<IfdEntry>, String> {
     let ifd0 = reader.read_ifd(0)?;
-    let subs: Vec<Vec<IfdEntry>> = get_tag_u32_vec(&ifd0, TagId::SubIFDs).unwrap_or_default().iter().filter_map(|&offset| reader.read_ifd_at(offset).ok()).collect();
+    let subs: Vec<Vec<IfdEntry>> = get_tag_u32_vec(&ifd0, TagId::SubIFDs).unwrap_or_default().iter().take(MAX_SUB_IFDS).filter_map(|&offset| reader.read_ifd_at(offset).ok()).collect();
     let pixels = |ifd: &[IfdEntry]| u64::from(get_tag_u32(ifd, TagId::ImageWidth).unwrap_or(0)) * u64::from(get_tag_u32(ifd, TagId::ImageLength).unwrap_or(0));
     let is_main_raw = |ifd: &[IfdEntry]| {
         get_tag_u32(ifd, TagId::NewSubFileType).unwrap_or(0) == 0 && matches!(get_tag_u16(ifd, TagId::PhotometricInterpretation), Ok(32803 | 34892))
@@ -1194,13 +965,41 @@ fn unpack_bits(data: &[u8], bits: u32, row_samples: usize) -> Result<Vec<u16>, S
     Ok(out)
 }
 
-fn decode_deflate(data: &[u8], bits: u32, row_samples: usize) -> Result<Vec<u16>, String> {
+/// The byte ranges `offsets[i]..offsets[i] + counts[i]` of `data`, joined.
+/// A range outside the file, or one that overlaps another, is refused.
+fn joined_ranges(data: &[u8], offsets: &[u32], counts: &[u32]) -> Result<Vec<u8>, String> {
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    for (&off, &count) in offsets.iter().zip(counts) {
+        let start = off as usize;
+        let end = start.checked_add(count as usize).filter(|&e| e <= data.len()).ok_or("Strip/tile data out of bounds")?;
+        ranges.push((start, end));
+    }
+    let mut sorted = ranges.clone();
+    sorted.sort_unstable();
+    if sorted.windows(2).any(|p| p[1].0 < p[0].1) {
+        return Err("The DNG's strips overlap".into());
+    }
+    let total: usize = ranges.iter().map(|(s, e)| e - s).sum();
+    let mut joined: Vec<u8> = Vec::new();
+    joined.try_reserve_exact(total).map_err(|_| "not enough memory for the DNG's data".to_string())?;
+    for (start, end) in ranges {
+        joined.extend_from_slice(&data[start..end]);
+    }
+    Ok(joined)
+}
+
+/// Deflate data of `rows` rows of `row_samples` samples. The stream is
+/// read up to what those rows hold and no further, so a small stream
+/// that inflates without end cannot fill memory.
+fn decode_deflate(data: &[u8], bits: u32, row_samples: usize, rows: usize) -> Result<Vec<u16>, String> {
     use flate2::read::ZlibDecoder;
     use std::io::Read;
 
-    let mut decoder = ZlibDecoder::new(data);
+    let row_bytes = (row_samples * bits.max(1) as usize).div_ceil(8);
+    let expected = row_bytes.checked_mul(rows).ok_or("The DNG's deflate data is too large")?;
     let mut decompressed = Vec::new();
-    decoder.read_to_end(&mut decompressed)
+    decompressed.try_reserve_exact(expected).map_err(|_| "not enough memory for the DNG's data".to_string())?;
+    ZlibDecoder::new(data).take(expected as u64).read_to_end(&mut decompressed)
         .map_err(|e| format!("Deflate decompression failed: {e}"))?;
 
     decode_uncompressed(&decompressed, bits, row_samples)
@@ -1229,7 +1028,10 @@ fn decode_ljpeg_tiled(
         return Err(format!("Not enough tile offsets: {} < {}", offsets.len(), total_tiles));
     }
 
-    let mut image = vec![0u16; image_w as usize * image_h as usize * samples as usize];
+    let n = image_w as usize * image_h as usize * samples as usize;
+    let mut image: Vec<u16> = Vec::new();
+    image.try_reserve_exact(n).map_err(|_| "not enough memory for the DNG's pixels".to_string())?;
+    image.resize(n, 0);
 
     for tile_idx in 0..total_tiles {
         let tx = (tile_idx as u32) % tiles_across;
@@ -1331,6 +1133,46 @@ pub(crate) fn get_rational(entries: &[IfdEntry], tag: TagId) -> Option<f64> {
 mod tests {
     use super::*;
 
+    fn longs(tag: TagId, values: &[u32]) -> IfdEntry {
+        IfdEntry { tag: tag as u16, typ: 4, count: values.len() as u32, raw_bytes: values.iter().flat_map(|v| v.to_le_bytes()).collect() }
+    }
+
+    /// Strips that overlap, or lie past the file, are refused: joined they
+    /// could make a stream many times the file's size.
+    #[test]
+    fn strips_that_overlap_or_leave_the_file_are_refused() {
+        let data = vec![7u8; 100];
+        assert_eq!(joined_ranges(&data, &[0, 50], &[50, 50]).unwrap().len(), 100);
+        assert!(joined_ranges(&data, &[0, 0], &[50, 50]).is_err(), "the same bytes twice");
+        assert!(joined_ranges(&data, &[0, 40], &[50, 50]).is_err(), "overlapping");
+        assert!(joined_ranges(&data, &[60], &[50]).is_err(), "past the end");
+        assert!(joined_ranges(&data, &[u32::MAX], &[u32::MAX]).is_err(), "a sum that wraps");
+    }
+
+    /// A small stream that inflates without end is read only as far as the
+    /// rows it should hold.
+    #[test]
+    fn deflate_is_read_only_as_far_as_the_frame() {
+        use std::io::Write;
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+        z.write_all(&vec![0u8; 8 << 20]).unwrap();
+        let bomb = z.finish().unwrap();
+        assert!(bomb.len() < 64 << 10);
+        // Two rows of four 16-bit samples: 16 bytes, not 8 MB.
+        assert_eq!(decode_deflate(&bomb, 16, 4, 2).unwrap().len(), 8);
+    }
+
+    /// A default crop whose origin and size wrap is no crop, not a trap.
+    #[test]
+    fn a_default_crop_that_wraps_is_ignored() {
+        let main = vec![longs(TagId::DefaultCropOrigin, &[u32::MAX, 0]), longs(TagId::DefaultCropSize, &[u32::MAX, 10])];
+        let area = image_area(&[], &main, 100, 80).unwrap();
+        assert_eq!((area.width, area.height, area.default_crop_applied), (100, 80, false));
+        let main = vec![longs(TagId::DefaultCropOrigin, &[10, 8]), longs(TagId::DefaultCropSize, &[80, 64])];
+        let area = image_area(&[], &main, 100, 80).unwrap();
+        assert_eq!((area.left, area.top, area.width, area.height), (10, 8, 80, 64));
+    }
+
     /// A neutral scene seen through unbalanced channels demosaics, once the
     /// white balance is divided out, as the balanced scene does: the
     /// mosaic is balanced before the demosaic, not after.
@@ -1342,7 +1184,7 @@ mod tests {
         // A neutral pattern with detail near the sampling limit.
         let grey: Vec<f32> = (0..w * h).map(|i| 0.4 + 0.3 * (((i % w) as f32) * 1.9).sin() * (((i / w) as f32) * 0.7).cos()).collect();
         let camera: Vec<f32> = grey.iter().enumerate().map(|(i, v)| v * neutral[cfa[(i / w & 1) * 2 + (i % w & 1)] as usize] as f32).collect();
-        let out = demosaic_balanced(camera.clone(), w as u32, h as u32, &cfa, &neutral);
+        let out = demosaic_balanced(camera.clone(), w as u32, h as u32, &cfa, &neutral).unwrap();
         let want = demosaic::demosaic(&grey, w as u32, h as u32, &cfa);
         for (px, q) in out.chunks_exact(3).zip(want.chunks_exact(3)) {
             for c in 0..3 {
@@ -1350,7 +1192,7 @@ mod tests {
             }
         }
         // Without a neutral, the camera values go in as they are.
-        assert_eq!(demosaic_balanced(camera.clone(), w as u32, h as u32, &cfa, &[]), demosaic::demosaic(&camera, w as u32, h as u32, &cfa));
+        assert_eq!(demosaic_balanced(camera.clone(), w as u32, h as u32, &cfa, &[]).unwrap(), demosaic::demosaic(&camera, w as u32, h as u32, &cfa));
     }
 
     #[test]

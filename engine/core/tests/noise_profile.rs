@@ -21,6 +21,9 @@
 //! predicts from the profile at the block's level, its `together` factors
 //! included.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -46,7 +49,7 @@ const SKIPPED_EXTENSIONS: [&str; 9] = ["jpg", "jpeg", "png", "txt", "md", "xmp",
 fn sample_files() -> Vec<(&'static str, PathBuf)> {
     let mut out: Vec<(&str, PathBuf)> = Vec::new();
     for var in FOLDERS {
-        let Some(dir) = std::env::var_os(var) else { continue };
+        let Some(dir) = samples::var_os(var) else { continue };
         let mut files: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
         files.retain(|p| {
             let hidden = p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
@@ -270,7 +273,7 @@ fn validate(index: usize, prep: &PreparedRaw) {
 
 #[test]
 fn the_model_predicts_the_demosaiced_noise() {
-    if std::env::var_os("LOPSY_NOISE_SAMPLES").is_none() {
+    if samples::var_os("LOPSY_NOISE_SAMPLES").is_none() {
         println!("LOPSY_NOISE_SAMPLES is not set: skipped");
         return;
     }

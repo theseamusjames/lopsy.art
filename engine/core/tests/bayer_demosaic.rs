@@ -30,6 +30,9 @@
 //! `LOPSY_DEMOSAIC_PNG=<folder>` writes each image's truth, bilinear and
 //! demosaic side by side there.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use lopsy_core::dng::demosaic::{bilinear, demosaic};
 
 /// An X-Trans pattern, for the speed comparison.
@@ -242,7 +245,7 @@ fn synthetic() -> Vec<Image> {
 /// reduced 2× by area, its centre `side`² cropped and scaled so its
 /// 99.5th percentile is 0.9.
 fn photographs(side: usize) -> Vec<Image> {
-    let Some(dir) = std::env::var_os("LOPSY_RAF_SAMPLES").map(std::path::PathBuf::from) else {
+    let Some(dir) = samples::var_os("LOPSY_RAF_SAMPLES").map(std::path::PathBuf::from) else {
         return Vec::new();
     };
     let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("raf"))).collect();
@@ -422,7 +425,7 @@ fn print_demosaic_quality() {
     }
     let xt: Vec<f32> = plane.clone();
     let t = std::time::Instant::now();
-    let out = lopsy_core::raf::xtrans::demosaic_xtrans(&xt, w as u32, h as u32, &XTRANS);
+    let out = lopsy_core::raf::xtrans::demosaic_xtrans(&xt, w as u32, h as u32, &XTRANS).unwrap();
     let ms = t.elapsed().as_secs_f64() * 1e3;
     println!("  {:<40} {:>8.0} ms  {:>6.1} ns/pixel", "X-Trans Markesteijn (for scale)", ms, ms * 1e6 / (w * h) as f64);
     assert_eq!(out.len(), w * h * 3);

@@ -10,13 +10,16 @@
 //! and skipped. Without `LOPSY_RAF_SAMPLES` the test notes
 //! that and passes. Full-size files: `--release`.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 const COLUMNS: usize = 64;
 const ROWS: usize = 42;
 
 fn files() -> Vec<PathBuf> {
-    let Some(dir) = std::env::var_os("LOPSY_RAF_SAMPLES") else {
+    let Some(dir) = samples::var_os("LOPSY_RAF_SAMPLES") else {
         eprintln!("LOPSY_RAF_SAMPLES is not set: skipped");
         return Vec::new();
     };

@@ -54,7 +54,9 @@ fn real_cr3s_are_read_and_refused_with_their_kind() {
         // Not asserted: the M50's maker note (CMT3) has no colour data at
         // all; a decoder will have to find its white balance elsewhere.
         let expected = if lossy { cr3::CRAW_REFUSAL } else { cr3::RAW_REFUSAL };
-        assert_eq!(lopsy_core::raw::prepare(&data).err().as_deref(), Some(expected), "{name}");
+        let refused = lopsy_core::raw::prepare(&data).err();
+        assert_eq!(refused.as_ref().map(|e| e.to_string()).as_deref(), Some(expected), "{name}");
+        assert_eq!(refused.map(|e| e.code()), Some("unsupported"), "{name}");
         println!(
             "{name}: {} {}, orientation {}; sensor {}×{} in {}×{} tiles, {}-bit, {} planes, {} wavelet levels ({:?}), {} bytes at {}; crop {crop:?}; JPEG {}×{}; colour data {} numbers (first {}), as shot {:?} (searched: {}), gain {:?}",
             info.camera_model, info.compressor, info.orientation, sensor.width, sensor.height, sensor.tile_width, sensor.tile_height, sensor.bits, sensor.planes, sensor.levels, sensor.encoding,

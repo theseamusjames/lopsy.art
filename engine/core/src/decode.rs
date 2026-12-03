@@ -64,7 +64,7 @@ pub fn check_image_size_with(width: u32, height: u32, bytes_per_pixel: u64, limi
 
 /// A vector of `len` copies of `value`, or `None` when it cannot be
 /// allocated (including a length past what the address space holds).
-fn try_filled<T: Clone>(len: usize, value: T) -> Option<Vec<T>> {
+pub(crate) fn try_filled<T: Clone>(len: usize, value: T) -> Option<Vec<T>> {
     let mut v = Vec::new();
     v.try_reserve_exact(len).ok()?;
     v.resize(len, value);
@@ -72,7 +72,7 @@ fn try_filled<T: Clone>(len: usize, value: T) -> Option<Vec<T>> {
 }
 
 /// An empty vector with room for `len`, or `None` when it cannot be allocated.
-fn try_with_capacity<T>(len: usize) -> Option<Vec<T>> {
+pub(crate) fn try_with_capacity<T>(len: usize) -> Option<Vec<T>> {
     let mut v = Vec::new();
     v.try_reserve_exact(len).ok()?;
     Some(v)

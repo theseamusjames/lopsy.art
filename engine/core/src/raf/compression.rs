@@ -37,38 +37,15 @@
 //!
 //! The header parser, bit stream, Golomb-Rice decoder, MED predictor,
 //! and adaptive-k selection are exercised by unit tests with synthetic
-//! input. End-to-end validation against a real compressed RAF requires
-//! a sample file — the uncompressed sample used by `e2e/raf-import.spec.ts`
-//! does not exercise this path. If `decompress_fuji_strip` produces
-//! garbage on a real compressed RAF, the caller in `mod.rs` runs a
+//! input. It opens none of the thirty compressed sample files tried, from
+//! every compressed body; a real decoder is still to come. If `decompress_fuji_strip`
+//! produces garbage on a real compressed RAF, the caller in `mod.rs` runs a
 //! sample-based sanity check on the decoded plane and surfaces a clear
 //! error rather than rendering a corrupt image.
 
 const NUM_HORIZ_BLOCKS_DEFAULT: usize = 6;
 const LINES_PER_GROUP: usize = 6;
 const BLOCK_PIXELS_WIDE: usize = 768;
-
-/// Detect whether the strip bytes look like compressed RAF data.
-///
-/// Uncompressed strips begin with raw little-endian u16 pixel values
-/// from the sensor's overscan region — these are very close to the
-/// black level (~1024 for 14-bit), so the first few hundred bytes are
-/// dominated by small values, with many zero high bytes.
-///
-/// Compressed strips begin with a structured header / size table whose
-/// bytes are not concentrated near zero. We use the fraction of zero
-/// bytes in the first 256-byte window as the signal: uncompressed
-/// overscan data has 50-90% zero bytes there, while compressed headers
-/// have far fewer.
-pub fn is_compressed_strip(strip: &[u8], _width: u32, _height: u32) -> bool {
-    let window_len = strip.len().min(256);
-    if window_len < 32 {
-        return false;
-    }
-    let zero_bytes = strip[..window_len].iter().filter(|&&b| b == 0).count();
-    let zero_ratio = zero_bytes as f64 / window_len as f64;
-    zero_ratio < 0.30
-}
 
 /// Decompress a Fujifilm compressed strip into raw u16 pixel values in
 /// row-major order. `width` and `height` are the raw sensor dimensions
@@ -133,24 +110,23 @@ pub fn decompress_fuji_strip(
     // First block starts at the next 16-byte boundary after the table.
     let first_block_offset = align_up(table_offset + table_bytes, 16);
 
+    // Sizes come from the file: every sum is checked, so a size that
+    // wraps on a 32-bit target is refused rather than passing the bound.
+    let past_end = || "Compressed RAF blocks extend past strip end".to_string();
     let mut block_offsets = Vec::with_capacity(num_blocks);
     let mut cursor = first_block_offset;
     for &sz in &block_sizes {
         block_offsets.push(cursor);
-        cursor = align_up(cursor + sz, 16);
-    }
-    if cursor > compressed.len() {
-        // Some files don't pad the very last block. Permit final block to
-        // run to end of buffer.
-        let last_idx = num_blocks - 1;
-        if block_offsets[last_idx] + block_sizes[last_idx] > compressed.len() {
-            return Err("Compressed RAF blocks extend past strip end".into());
-        }
+        let end = cursor.checked_add(sz).filter(|&e| e <= compressed.len()).ok_or_else(past_end)?;
+        // Some files don't pad the very last block.
+        cursor = align_up(end, 16).min(compressed.len());
     }
 
     let w = width as usize;
     let h = height as usize;
-    let mut out = vec![0u16; w * h];
+    let mut out: Vec<u16> = Vec::new();
+    out.try_reserve_exact(w * h).map_err(|_| "not enough memory for the RAF's pixels".to_string())?;
+    out.resize(w * h, 0);
 
     for block_idx in 0..num_blocks {
         let block_x = block_idx * block_width;
@@ -620,29 +596,6 @@ mod tests {
         assert_eq!(predict(10, 20, 0), 20);
         // top_left between → planar predictor
         assert_eq!(predict(10, 20, 15), 10 + 20 - 15);
-    }
-
-    #[test]
-    fn detects_uncompressed_strip_as_uncompressed() {
-        // Uncompressed strip: starts with many zero high-bytes (small
-        // u16 values from sensor overscan).
-        let mut data = vec![0u8; 512];
-        for i in (0..512).step_by(2) {
-            // Low byte = small random-ish value, high byte = 0.
-            data[i] = (i as u8) & 0x07;
-            data[i + 1] = 0;
-        }
-        assert!(!is_compressed_strip(&data, 6000, 4000));
-    }
-
-    #[test]
-    fn detects_compressed_strip_as_compressed() {
-        // Compressed strip header: mostly non-zero bytes.
-        let mut data = vec![0u8; 512];
-        for (i, byte) in data.iter_mut().enumerate() {
-            *byte = ((i * 37 + 17) & 0xFF) as u8;
-        }
-        assert!(is_compressed_strip(&data, 6000, 4000));
     }
 
     #[test]

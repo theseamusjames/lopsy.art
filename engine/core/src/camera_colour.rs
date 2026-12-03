@@ -60,35 +60,34 @@ pub fn nikon(model: &str) -> Option<CamToSrgb> {
     NIKON.iter().find(|(m, _)| *m == model).map(|(_, matrix)| *matrix)
 }
 
-/// The matrix of a Fujifilm body, by its sensor: the bodies that share a
-/// sensor share its colour filters. `None` for a sensor with none here
-/// (the X-H2S's stacked sensor, X-Trans 3 and earlier, and the X-A and
-/// other Bayer X bodies).
+/// Fujifilm bodies, by the exact model a RAF's header names, compared
+/// without case or spaces (`fujifilm_model_is`): the bodies that share a
+/// sensor share its colour filters. Bodies not here (the X-H2S's stacked
+/// sensor, X-Trans 3 and earlier, the X-A and other Bayer X bodies) have
+/// none.
+const FUJIFILM: &[(&[&str], CamToSrgb)] = &[
+    (&["X100VI", "X-T5", "X-T50", "X-H2", "X-E5"], FUJIFILM_X_TRANS_5_HR),
+    (&["X-T3", "X-T4", "X-Pro3", "X100V", "X-S10", "X-S20", "X-E4", "X-M5", "X-T30", "X-T30 II", "X-T30 III"], FUJIFILM_X_TRANS_4),
+    (&["GFX 100", "GFX100S"], FUJIFILM_GFX_102),
+    (&["GFX100 II", "GFX100S II", "GFX100RF"], FUJIFILM_GFX_102_II),
+    (&["GFX 50S", "GFX 50R", "GFX50S II"], FUJIFILM_GFX_51),
+];
+
+/// Whether a RAF's `model` is `name`. Fujifilm writes some names with and
+/// without a space ("GFX 100", "GFX100RF"), and in either case, so the
+/// two are compared without either; otherwise exactly, so no name is
+/// taken for another it starts (X-T5 and X-T50, X-H2 and X-H2S).
+pub fn fujifilm_model_is(model: &str, name: &str) -> bool {
+    let squash = |s: &str| s.chars().filter(|c| !c.is_whitespace()).map(|c| c.to_ascii_uppercase()).collect::<String>();
+    squash(model) == squash(name)
+}
+
+/// The matrix of a Fujifilm body, or `None` for one with none here.
 pub fn fujifilm(model: &str) -> Option<CamToSrgb> {
-    let m = model.to_uppercase();
-    let has = |names: &[&str]| names.iter().any(|n| m.contains(n));
-    // GFX names are written with and without a space ("GFX 100",
-    // "GFX100RF"), and one is the start of another: matched whole, spaces out.
-    let gfx: String = m.chars().filter(|c| !c.is_whitespace()).collect();
-    if let Some(matrix) = match gfx.as_str() {
-        "GFX100" | "GFX100S" => Some(FUJIFILM_GFX_102),
-        "GFX100II" | "GFX100SII" | "GFX100RF" => Some(FUJIFILM_GFX_102_II),
-        "GFX50S" | "GFX50R" | "GFX50SII" => Some(FUJIFILM_GFX_51),
-        _ => None,
-    } {
-        return Some(matrix);
-    }
-    if m.contains("X-H2S") {
-        None
-    } else if has(&["X100VI", "X-T5", "X-H2", "X-E5"]) {
-        // "X-T5" is also the start of X-T50.
-        Some(FUJIFILM_X_TRANS_5_HR)
-    } else if has(&["X-T3", "X-T4", "X-PRO3", "X100V", "X-S10", "X-S20", "X-E4", "X-M5"]) {
-        // "X-T3" is also the start of X-T30, X-T30 II and X-T30 III.
-        Some(FUJIFILM_X_TRANS_4)
-    } else {
-        None
-    }
+    FUJIFILM
+        .iter()
+        .find(|(names, _)| names.iter().any(|n| fujifilm_model_is(model, n)))
+        .map(|(_, matrix)| *matrix)
 }
 
 #[cfg(test)]
@@ -120,7 +119,9 @@ mod tests {
         assert_eq!(fujifilm("GFX100S II"), Some(FUJIFILM_GFX_102_II));
         assert_eq!(fujifilm("GFX50S II"), Some(FUJIFILM_GFX_51));
         assert_eq!(fujifilm("GFX 50R"), Some(FUJIFILM_GFX_51));
-        for other in ["X-H2S", "X-T2", "X-T20", "X100F", "X-PRO2", "GFX 80", "X-A5", "unknown"] {
+        assert_eq!(fujifilm("X-Pro3"), Some(FUJIFILM_X_TRANS_4));
+        assert_eq!(fujifilm("X-T30 III"), Some(FUJIFILM_X_TRANS_4));
+        for other in ["X-H2S", "X-T2", "X-T20", "X100F", "X-PRO2", "GFX 80", "X-A5", "X-T500", "X-T3S", "unknown"] {
             assert_eq!(fujifilm(other), None, "{other}");
         }
         assert!(sony("ILCE-6000").is_some());

@@ -89,6 +89,34 @@ impl BlackLevels {
         self.values[i] + self.delta_h.get(col).copied().unwrap_or(0.0) + self.delta_v.get(row).copied().unwrap_or(0.0)
     }
 
+    /// The tile's height: `at` repeats down the image with this period,
+    /// apart from the row deltas.
+    pub fn tile_rows(&self) -> usize {
+        self.rows
+    }
+
+    /// The levels of a row (any row at tile phase `row % tile_rows()`) for
+    /// `w` columns from `col0`, `spp` samples each, without the row's own
+    /// delta: `at(row, col0 + c, s)` is `template[c * spp + s] +
+    /// row_delta(row)`, bit for bit (the same sums in the same order),
+    /// for a loop that would otherwise take three remainders a sample.
+    pub fn row_template(&self, row: usize, col0: usize, w: usize, spp: usize) -> Vec<f64> {
+        let mut out = Vec::with_capacity(w * spp);
+        for col in col0..col0 + w {
+            let base = ((row % self.rows) * self.cols + col % self.cols) * self.samples;
+            let dh = self.delta_h.get(col).copied().unwrap_or(0.0);
+            for s in 0..spp {
+                out.push(self.values[base + s % self.samples] + dh);
+            }
+        }
+        out
+    }
+
+    /// The `BlackLevelDeltaV` of `row`, 0 without one.
+    pub fn row_delta(&self, row: usize) -> f64 {
+        self.delta_v.get(row).copied().unwrap_or(0.0)
+    }
+
     /// The tile's mean level, without the deltas.
     pub fn mean(&self) -> f64 {
         self.values.iter().sum::<f64>() / self.values.len() as f64
@@ -111,6 +139,23 @@ impl BlackLevels {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A row's template plus its delta is `at`, bit for bit.
+    #[test]
+    fn a_row_template_is_at_bit_for_bit() {
+        let values: Vec<f64> = (0..2 * 3 * 2).map(|i| 100.3 + 0.7 * i as f64).collect();
+        let b = BlackLevels::tile(2, 3, 2, values).unwrap().with_deltas(vec![0.1, -0.2, 0.33, 0.0, 1e-9], vec![0.25, -0.5, 0.0]);
+        for row in 0..5 {
+            for (col0, w, spp) in [(0, 5, 1), (1, 4, 3), (2, 7, 2)] {
+                let t = b.row_template(row, col0, w, spp);
+                for c in 0..w {
+                    for s in 0..spp {
+                        assert_eq!((t[c * spp + s] + b.row_delta(row)).to_bits(), b.at(row, col0 + c, s).to_bits(), "{row} {col0} {c} {s}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn raf_counts_map_to_tiles() {

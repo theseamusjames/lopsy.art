@@ -8,6 +8,9 @@
 //! with the camera defaults, encoded to 8 bits, binned into the histogram
 //! the engine reads back.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use lopsy_core::develop_stats::{auto_tone, auto_white_balance, histogram_from_rgba8, ToneSettings, RAW_TEMPERATURE_STOPS, RAW_TINT_STOPS};
 use lopsy_core::raf::develop::{binned_factor_for, develop_defaults, develop_reference, render_binned_linear};
 use lopsy_core::raf::{prepare_raf, RafDecodeOpts};
@@ -48,7 +51,7 @@ fn answer(path: &std::path::Path) -> Option<Answer> {
 }
 
 fn samples() -> Option<Vec<std::path::PathBuf>> {
-    let dir = std::env::var("LOPSY_RAF_SAMPLES").ok()?;
+    let dir = samples::var("LOPSY_RAF_SAMPLES").ok()?;
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok().map(|e| e.path()))

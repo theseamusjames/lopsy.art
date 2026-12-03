@@ -9,6 +9,9 @@
 //! without it the test notes that and passes. Slow in a debug build: run
 //! with `--release`.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 /// FNV-1a 64 over the bit patterns of the decoded floats, with the size.
@@ -47,7 +50,7 @@ const EXPECTED: [(&str, u64); 8] = [
 
 #[test]
 fn baked_decode_is_unchanged_on_every_sample() {
-    let Some(dir) = std::env::var_os("LOPSY_RAF_SAMPLES").map(PathBuf::from) else {
+    let Some(dir) = samples::var_os("LOPSY_RAF_SAMPLES").map(PathBuf::from) else {
         eprintln!("LOPSY_RAF_SAMPLES is not set: skipping the baked-decode hashes");
         return;
     };

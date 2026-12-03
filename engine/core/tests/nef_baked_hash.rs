@@ -9,6 +9,9 @@
 //! `--release`. `LOPSY_NEF_HASH_PRINT=1` prints the hashes of every file
 //! in the folder that decodes.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 use lopsy_core::nef;
@@ -90,7 +93,7 @@ const EXPECTED: [(&str, u64, u64); 15] = [
 
 #[test]
 fn nefs_decode_as_recorded() {
-    let Some(dir) = std::env::var_os("LOPSY_NEF_SAMPLES").map(PathBuf::from) else {
+    let Some(dir) = samples::var_os("LOPSY_NEF_SAMPLES").map(PathBuf::from) else {
         eprintln!("LOPSY_NEF_SAMPLES is not set: skipping the NEF decode hashes");
         return;
     };

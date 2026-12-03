@@ -63,7 +63,9 @@ impl RawFormat for Dng {
     type Params = DngRenderParams;
 
     fn prepare(data: &[u8], look: &OpeningLook) -> Result<RawPlane<DngRenderParams>, String> {
-        let mut prep = linear::prepare_dng(data).map_err(|e| format!("DNG cannot open as RAW: {e}"))?;
+        // An error here is the baked decode's cue (`RawError::UseBaked`,
+        // which adds the "DNG cannot open as RAW:" prefix).
+        let mut prep = linear::prepare_dng(data)?;
         // Clipped channels of a Bayer plane are reconstructed, as a RAF's.
         prep.params.highlight_chroma = linear::measure_highlight_chroma(&prep.plane, &prep.params.layout(), prep.params.clip_levels);
         // A file with a gain map opens as bright as the camera's preview
@@ -91,8 +93,8 @@ impl RawFormat for Dng {
 
     fn describe(_data: &[u8], prep: &RawPlane<DngRenderParams>, look: &OpeningLook) -> Result<RawDescription, String> {
         let p = &prep.params;
-        let defaults = linear::develop_defaults_with(p, look).map_err(|e| format!("DNG cannot open as RAW: {e}"))?;
-        let as_shot = measured_white(&p.calibration, p.as_shot_gain, 0.0, 0.0).map_err(|e| format!("DNG cannot open as RAW: {e}"))?;
+        let defaults = linear::develop_defaults_with(p, look)?;
+        let as_shot = measured_white(&p.calibration, p.as_shot_gain, 0.0, 0.0)?;
         let (width, height) = p.oriented_size();
         Ok(RawDescription {
             format: RawFormatId::Dng,

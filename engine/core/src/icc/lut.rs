@@ -13,6 +13,10 @@ pub const MAX_CHANNELS: usize = 4;
 pub const MAX_GRID_POINTS: usize = 255;
 /// The most values one colour table may hold (4 Mi: 33⁴ × 3 is 3.6 Mi).
 pub const MAX_CLUT_VALUES: usize = 1 << 22;
+/// The most values all of a profile's colour tables may hold together
+/// (8 Mi, 32 MiB as `f32`): a real printer profile's six tables and gamut
+/// tag hold well under 1 Mi, and tags that share their bytes are read once.
+pub const MAX_PROFILE_CLUT_VALUES: usize = 1 << 23;
 /// The most entries of an `mft2` input or output table (the specification's limit).
 pub const MAX_LUT16_ENTRIES: usize = 4096;
 
@@ -117,14 +121,17 @@ impl Lut {
 
     /// Reads a table tag at `at` of `size` bytes, which must take `inputs`
     /// values and give `outputs`. `name` names the tag in a sentence.
-    pub(crate) fn parse(bytes: &Bytes, at: usize, size: usize, inputs: usize, outputs: usize, is_pcs_input: bool, name: &str) -> Result<Lut, String> {
+    /// `budget` is what is left of the profile's [`MAX_PROFILE_CLUT_VALUES`];
+    /// this table's colour values are taken from it before they are read.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn parse(bytes: &Bytes, at: usize, size: usize, inputs: usize, outputs: usize, is_pcs_input: bool, name: &str, budget: &mut usize) -> Result<Lut, String> {
         let end = at.checked_add(size).filter(|&e| e <= bytes.len()).ok_or_else(|| format!("The profile's {name} runs past its end."))?;
         let sig = bytes.sig_at(at)?;
         let lut = match &sig {
-            b"mft1" => parse_lut8_16(bytes, at, end, false, is_pcs_input, name)?,
-            b"mft2" => parse_lut8_16(bytes, at, end, true, is_pcs_input, name)?,
-            b"mAB " if !is_pcs_input => parse_v4(bytes, at, end, true, name)?,
-            b"mBA " if is_pcs_input => parse_v4(bytes, at, end, false, name)?,
+            b"mft1" => parse_lut8_16(bytes, at, end, false, is_pcs_input, name, budget)?,
+            b"mft2" => parse_lut8_16(bytes, at, end, true, is_pcs_input, name, budget)?,
+            b"mAB " if !is_pcs_input => parse_v4(bytes, at, end, true, name, budget)?,
+            b"mBA " if is_pcs_input => parse_v4(bytes, at, end, false, name, budget)?,
             _ => return Err(format!("The profile's {name} is of type '{}', which does not belong there.", sig_text(sig))),
         };
         if lut.inputs != inputs || lut.outputs != outputs {
@@ -145,8 +152,9 @@ fn channels(n: u8, name: &str) -> Result<usize, String> {
     Ok(n)
 }
 
-/// A colour table's size checked before anything is allocated from it.
-fn clut_len(grid: &[usize], outputs: usize, name: &str) -> Result<usize, String> {
+/// A colour table's size checked before anything is allocated from it,
+/// and taken from the profile's `budget`.
+fn clut_len(grid: &[usize], outputs: usize, name: &str, budget: &mut usize) -> Result<usize, String> {
     let mut count = outputs;
     for &g in grid {
         if !(2..=MAX_GRID_POINTS).contains(&g) {
@@ -156,6 +164,9 @@ fn clut_len(grid: &[usize], outputs: usize, name: &str) -> Result<usize, String>
             format!("The profile's {name} has a colour table larger than the {MAX_CLUT_VALUES} values this reads.")
         })?;
     }
+    *budget = budget.checked_sub(count).ok_or_else(|| {
+        format!("The profile's colour tables, with its {name}, hold more than the {MAX_PROFILE_CLUT_VALUES} values this reads in all.")
+    })?;
     Ok(count)
 }
 
@@ -175,7 +186,7 @@ fn read_values(bytes: &Bytes, at: usize, count: usize, wide: bool, end: usize, n
     Ok(out)
 }
 
-fn parse_lut8_16(bytes: &Bytes, at: usize, end: usize, wide: bool, is_pcs_input: bool, name: &str) -> Result<Lut, String> {
+fn parse_lut8_16(bytes: &Bytes, at: usize, end: usize, wide: bool, is_pcs_input: bool, name: &str, budget: &mut usize) -> Result<Lut, String> {
     let inputs = channels(bytes.u8_at(at + 8)?, name)?;
     let outputs = channels(bytes.u8_at(at + 9)?, name)?;
     let points = bytes.u8_at(at + 10)? as usize;
@@ -208,7 +219,7 @@ fn parse_lut8_16(bytes: &Bytes, at: usize, end: usize, wide: bool, is_pcs_input:
     }
     stages.push(Stage::Curves(curves));
     let grid = vec![points; inputs];
-    let count = clut_len(&grid, outputs, name)?;
+    let count = clut_len(&grid, outputs, name, budget)?;
     let values = read_values(bytes, pos, count, wide, end, name)?;
     pos += count * if wide { 2 } else { 1 };
     stages.push(Stage::Clut(Clut { grid, outputs, values }));
@@ -238,7 +249,7 @@ fn read_curves(bytes: &Bytes, tag: usize, offset: usize, n: usize, end: usize, n
 
 /// `mAB ` (`a_to_b`) or `mBA `. The order is A, CLUT, M, matrix, B for the
 /// first and B, matrix, M, CLUT, A for the second (ICC.1:2010 10.12, 10.13).
-fn parse_v4(bytes: &Bytes, at: usize, end: usize, a_to_b: bool, name: &str) -> Result<Lut, String> {
+fn parse_v4(bytes: &Bytes, at: usize, end: usize, a_to_b: bool, name: &str, budget: &mut usize) -> Result<Lut, String> {
     let inputs = channels(bytes.u8_at(at + 8)?, name)?;
     let outputs = channels(bytes.u8_at(at + 9)?, name)?;
     let off = |i: usize| -> Result<usize, String> { Ok(bytes.u32_at(at + 12 + 4 * i)? as usize) };
@@ -287,7 +298,7 @@ fn parse_v4(bytes: &Bytes, at: usize, end: usize, a_to_b: bool, name: &str) -> R
             2 => true,
             _ => return Err(format!("The profile's {name} has a colour table of precision {precision}; it must be 1 or 2 bytes.")),
         };
-        let count = clut_len(&grid, clut_out, name)?;
+        let count = clut_len(&grid, clut_out, name, budget)?;
         let values = read_values(bytes, p + 20, count, wide, end, name)?;
         Some(Clut { grid, outputs: clut_out, values })
     } else {

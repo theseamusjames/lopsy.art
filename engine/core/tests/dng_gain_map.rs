@@ -24,6 +24,9 @@
 //! where the preview's C ≥ 0.03, overall and by the preview's lightness
 //! (L < 0.45, 0.45–0.70, ≥ 0.70).
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::{Path, PathBuf};
 
 use lopsy_core::dng::linear::{self, DngPrepared, PrepareOptions};
@@ -47,7 +50,7 @@ const ROSE: &str = "sample_dng_00.dng";
 const CONCERT: &str = "sample_dng_01.dng";
 
 fn sample(name: &str) -> Option<(PathBuf, Vec<u8>)> {
-    let dir = std::env::var_os("LOPSY_DNG_SAMPLES").map(PathBuf::from)?;
+    let dir = samples::var_os("LOPSY_DNG_SAMPLES").map(PathBuf::from)?;
     let path = dir.join(name);
     let data = std::fs::read(&path).ok()?;
     Some((path, data))

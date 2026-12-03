@@ -1,5 +1,5 @@
-//! The proof-of-concept RAW develop split: decode RAF to linear camera RGB
-//! on the CPU, and leave the look to a GPU develop stage.
+//! The RAF develop split: decode RAF to linear camera RGB on the CPU, and
+//! leave the look to the GPU develop chain.
 //!
 //! `render_rgb` bakes everything into the decode: demosaic → camera matrix
 //! → chroma denoise → film-sim saturation → 1.3× exposure → highlight
@@ -40,15 +40,14 @@
 //! Capture sharpening is not reproduced; the Photonamous pipeline will add it as
 //! its default sharpening.
 //!
-//! **What the full pipeline (spec 6.10) changes.** This is stages 2–4 and 8–9
-//! squeezed into one pass in display-referred sRGB primaries. The real
-//! pipeline works in linear Rec. 2020 with no clamp until the output
-//! transform, derives the camera→working matrix from the white balance by
-//! interpolating two calibration illuminants (DNG method, temperature and
-//! tint in kelvin), turns the base curve and saturation into profiles,
-//! moves the denoise to its own stage and caches stage outputs. Clipped
-//! channels are already reconstructed here, before the profile, and each
-//! channel's clip level is recorded (`RafRenderParams::clip_levels`).
+//! **Two chains.** [`develop_reference`] (and `raw_develop.wgsl`) squeeze
+//! the look into one pass in display-referred sRGB primaries: the 8-bit
+//! chain, kept for GPUs without float targets. With the working space on,
+//! the chain stays in linear Rec. 2020 with no clamp until the output step:
+//! [`scene_reference`], then the tone step ([`tone_settings`],
+//! `crate::tone`) and `crate::output`. Clipped channels are reconstructed
+//! here, before either, and each channel's clip level is recorded
+//! (`RafRenderParams::clip_levels`).
 
 use serde::{Deserialize, Serialize};
 
@@ -327,21 +326,24 @@ pub fn develop_profiles(params: &RafRenderParams) -> Vec<DevelopProfile> {
 /// to interleaved linear camera RGB, chroma-denoised (see the module notes)
 /// and unclamped. Each output pixel depends only on mosaic pixels within
 /// `LINEAR_REACH_ROWS`.
-pub fn render_linear_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Vec<f32> {
+pub fn render_linear_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Result<Vec<f32>, String> {
     render_linear_rgb_at(mosaic, w, h, 0, params)
 }
 
 /// [`render_linear_rgb`] of `h` mosaic rows that start at frame row
 /// `y_offset` (a multiple of the CFA period): clipped channels are
 /// reconstructed first (`super::highlights`), with the chroma at the rows'
-/// place in the frame.
-fn render_linear_rgb_at(mosaic: &[f32], w: usize, h: usize, y_offset: usize, params: &RafRenderParams) -> Vec<f32> {
-    let reconstructed = params.highlight_chroma.as_ref().and_then(|grid| {
-        let (p, cfa) = cfa_period_and_pattern(params);
-        grid.reconstruct(mosaic, w, h, y_offset, &cfa, p)
-    });
+/// place in the frame. A sentence when a buffer cannot be allocated.
+fn render_linear_rgb_at(mosaic: &[f32], w: usize, h: usize, y_offset: usize, params: &RafRenderParams) -> Result<Vec<f32>, String> {
+    let reconstructed = match params.highlight_chroma.as_ref() {
+        Some(grid) => {
+            let (p, cfa) = cfa_period_and_pattern(params);
+            grid.try_reconstruct(mosaic, w, h, y_offset, &cfa, p)?
+        }
+        None => None,
+    };
     let mosaic = reconstructed.as_deref().unwrap_or(mosaic);
-    let mut rgb = demosaic_rgb(mosaic, w, h, params);
+    let mut rgb = demosaic_rgb(mosaic, w, h, params)?;
     if params.denoise {
         if let Some(inverse) = invert_3x3(&params.cam_to_srgb) {
             color::apply_matrix(&mut rgb, &params.cam_to_srgb);
@@ -351,7 +353,7 @@ fn render_linear_rgb_at(mosaic: &[f32], w: usize, h: usize, y_offset: usize, par
             denoise_chroma(&mut rgb, w, h);
         }
     }
-    rgb
+    Ok(rgb)
 }
 
 /// Render one band to linear camera RGB. `src` holds mosaic rows
@@ -360,8 +362,8 @@ fn render_linear_rgb_at(mosaic: &[f32], w: usize, h: usize, y_offset: usize, par
 /// rows of a whole-frame [`render_linear_rgb`].
 pub fn render_linear_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<RafBandPixels, String> {
     let src_h = check_band(src, params, band)?;
-    let rgb = render_linear_rgb_at(src, params.width as usize, src_h, band.src_y0 as usize, params);
-    Ok(orient_band(rgb, params, band, false))
+    let rgb = render_linear_rgb_at(src, params.width as usize, src_h, band.src_y0 as usize, params)?;
+    orient_band(rgb, params, band, false)
 }
 
 /// The GPU develop stage on the CPU: straight-alpha RGBA in linear camera
@@ -589,7 +591,8 @@ pub fn render_binned_linear(mosaic: &[f32], params: &RafRenderParams, factor: u3
     // render reconstructs it before demosaicing, so the two agree.
     let grid = params.highlight_chroma.as_ref();
     let thresholds = grid.map_or([f32::INFINITY; 3], |g| g.thresholds());
-    let mut rgba = vec![0.0f32; bw * bh * 4];
+    let no_memory = || "not enough memory for the RAF's preview".to_string();
+    let mut rgba = crate::decode::try_filled(bw * bh * 4, 0.0f32).ok_or_else(no_memory)?;
     let mut sums = vec![[0.0f32; 3]; bw];
     for by in 0..bh {
         sums.iter_mut().for_each(|s| *s = [0.0; 3]);
@@ -617,7 +620,7 @@ pub fn render_binned_linear(mosaic: &[f32], params: &RafRenderParams, factor: u3
             rgba[o + 3] = 1.0;
         }
     }
-    Ok(crate::orientation::apply_exif_orientation_owned(bw as u32, bh as u32, rgba, params.orientation))
+    crate::orientation::try_apply_exif_orientation_owned(bw as u32, bh as u32, rgba, params.orientation).ok_or_else(no_memory)
 }
 
 /// The binned preview of the whole frame with the factor

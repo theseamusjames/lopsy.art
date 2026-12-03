@@ -213,7 +213,7 @@ pub fn encode_pq_png(pixels: &[f32], width: u32, height: u32, sdr_white_nits: f3
     let level = light_level(pixels, sdr_white_nits);
     let opaque = pixels.chunks_exact(4).all(|p| p[3] >= 1.0);
     let channels = if opaque { 3 } else { 4 };
-    let samples = encode_pq_samples(pixels, sdr_white_nits, opaque);
+    let samples = encode_pq_samples(pixels, sdr_white_nits, opaque)?;
 
     let mut buf = Vec::new();
     {
@@ -232,12 +232,14 @@ pub fn encode_pq_png(pixels: &[f32], width: u32, height: u32, sdr_white_nits: f3
 }
 
 /// The image's samples as big-endian 16-bit PNG bytes: RGB in PQ, and
-/// alpha (unless `opaque`) scaled linearly to 0..65535.
-fn encode_pq_samples(pixels: &[f32], sdr_white_nits: f32, opaque: bool) -> Vec<u8> {
+/// alpha (unless `opaque`) scaled linearly to 0..65535. A sentence when
+/// the bytes cannot be allocated.
+fn encode_pq_samples(pixels: &[f32], sdr_white_nits: f32, opaque: bool) -> Result<Vec<u8>, String> {
     let table = PqTable::new();
     let scale = (sdr_white_nits as f64 / PQ_PEAK_NITS) as f32;
     let channels = if opaque { 3 } else { 4 };
-    let mut out = vec![0u8; pixels.len() / 4 * channels * 2];
+    let mut out = crate::decode::try_filled(pixels.len() / 4 * channels * 2, 0u8)
+        .ok_or("not enough memory to encode the HDR PNG")?;
     for (px, dst) in pixels.chunks_exact(4).zip(out.chunks_exact_mut(channels * 2)) {
         for c in 0..3 {
             dst[c * 2..c * 2 + 2].copy_from_slice(&table.code(px[c] * scale).to_be_bytes());
@@ -247,7 +249,7 @@ fn encode_pq_samples(pixels: &[f32], sdr_white_nits: f32, opaque: bool) -> Vec<u
             dst[6..8].copy_from_slice(&((a * 65535.0 + 0.5) as u16).to_be_bytes());
         }
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]

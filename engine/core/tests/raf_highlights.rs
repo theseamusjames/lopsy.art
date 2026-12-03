@@ -7,6 +7,9 @@
 //! `LOPSY_HIGHLIGHT_CROPS` set to a directory, the last test also writes
 //! before/after crops of the most clipped highlight there as PNG files.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 use lopsy_core::raf::develop::{binned_factor_for, render_binned_linear, render_linear_band, scene_reference, tone_settings};
@@ -14,7 +17,7 @@ use lopsy_core::raf::highlights::{RAMP_END, RAMP_START};
 use lopsy_core::raf::{plan_bands, prepare_raf, RafBand, RafDecodeOpts, RafMosaic, RafRenderParams};
 
 fn sample_files() -> Option<Vec<PathBuf>> {
-    let Some(dir) = std::env::var_os("LOPSY_RAF_SAMPLES").map(PathBuf::from) else {
+    let Some(dir) = samples::var_os("LOPSY_RAF_SAMPLES").map(PathBuf::from) else {
         eprintln!("LOPSY_RAF_SAMPLES is not set: skipping the highlight tests on real files");
         return None;
     };

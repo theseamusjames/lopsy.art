@@ -26,6 +26,10 @@ pub enum Gamut {
 }
 
 impl Gamut {
+    /// Every gamut, in declaration order (`as usize` indexes it).
+    const ALL: [Gamut; 5] = [Gamut::Srgb, Gamut::DisplayP3, Gamut::Rec2020, Gamut::AdobeRgb, Gamut::Romm];
+    const COUNT: usize = Self::ALL.len();
+
     /// The CIE xy chromaticities of red, green and blue
     /// (`crate::colorimetry`'s, which the export profiles are built from).
     const fn primaries(self) -> [[f64; 2]; 3] {
@@ -120,6 +124,13 @@ fn rgb_to_xyz(gamut: Gamut) -> M3 {
 /// between spaces that share one nothing is added, so their matrices are
 /// the ones they have always been.
 pub fn conversion(from: Gamut, to: Gamut) -> [f32; 9] {
+    // Built once per pair: the per-pixel references (the output step, the
+    // exposure match's 18 renders) ask for it at every pixel.
+    static TABLE: std::sync::OnceLock<[[[f32; 9]; Gamut::COUNT]; Gamut::COUNT]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| Gamut::ALL.map(|f| Gamut::ALL.map(|t| build_conversion(f, t))))[from as usize][to as usize]
+}
+
+fn build_conversion(from: Gamut, to: Gamut) -> [f32; 9] {
     let to_xyz = if from.white() == to.white() {
         rgb_to_xyz(from)
     } else {
@@ -133,7 +144,8 @@ pub fn conversion(from: Gamut, to: Gamut) -> [f32; 9] {
 /// The weights that give luminance (CIE Y) from linear RGB in `gamut`.
 /// Rec. 2020's are about (0.2627, 0.6780, 0.0593); sRGB's are Rec. 709's.
 pub fn luma(gamut: Gamut) -> [f32; 3] {
-    rgb_to_xyz(gamut)[1].map(|v| v as f32)
+    static TABLE: std::sync::OnceLock<[[f32; 3]; Gamut::COUNT]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| Gamut::ALL.map(|g| rgb_to_xyz(g)[1].map(|v| v as f32)))[gamut as usize]
 }
 
 /// `m` (row-major) times `rgb`.
@@ -224,6 +236,19 @@ pub(crate) fn map_rgb(rgba: &[f32], mut f: impl FnMut([f32; 3]) -> [f32; 3]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The cached tables are indexed by `as usize`: `ALL` must be in
+    /// declaration order, and each entry what building it gives.
+    #[test]
+    fn the_cached_matrices_are_the_built_ones() {
+        for (i, &g) in Gamut::ALL.iter().enumerate() {
+            assert_eq!(g as usize, i);
+            assert_eq!(luma(g), rgb_to_xyz(g)[1].map(|v| v as f32));
+            for &t in &Gamut::ALL {
+                assert_eq!(conversion(g, t), build_conversion(g, t), "{g:?} → {t:?}");
+            }
+        }
+    }
 
     fn close(a: f32, b: f32, tol: f32) -> bool {
         (a - b).abs() <= tol

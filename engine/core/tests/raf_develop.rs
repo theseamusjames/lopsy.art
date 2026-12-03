@@ -5,6 +5,9 @@
 //! the equivalence check on a crop of the first one (slow in a debug build:
 //! run with `--release`).
 
+#[path = "support/samples.rs"]
+mod samples;
+
 mod support;
 
 use lopsy_core::raf::develop::{
@@ -115,8 +118,8 @@ struct Diff {
 /// capture sharpening, both clamped to 0..1 as the import clamps them.
 fn compare_with_today(mosaic: &[f32], params: &RafRenderParams) -> Diff {
     let (w, h) = (params.width as usize, params.height as usize);
-    let today = render_rgb_unsharpened(mosaic, w, h, params);
-    let linear = render_linear_rgb(mosaic, w, h, params);
+    let today = render_rgb_unsharpened(mosaic, w, h, params).unwrap();
+    let linear = render_linear_rgb(mosaic, w, h, params).unwrap();
     let rgba: Vec<f32> = linear.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 1.0]).collect();
     let developed = develop_reference(&rgba, &develop_defaults(params));
     let mut d = Diff { max: 0.0, mean: 0.0, over_half_step: 0, count: 0 };
@@ -155,7 +158,7 @@ fn default_develop_reproduces_todays_decode() {
 
 #[test]
 fn default_develop_reproduces_todays_decode_on_a_real_sample() {
-    let Ok(dir) = std::env::var("LOPSY_RAF_SAMPLES") else {
+    let Ok(dir) = samples::var("LOPSY_RAF_SAMPLES") else {
         eprintln!("LOPSY_RAF_SAMPLES not set; skipping");
         return;
     };
@@ -202,7 +205,7 @@ fn default_develop_reproduces_todays_decode_on_a_real_sample() {
 fn bayer_from_xtrans(w: u16, h: u16) -> (Vec<f32>, RafRenderParams) {
     let prep = prepare_raf(&SyntheticRaf::small(w, h).build(), RafDecodeOpts::default()).unwrap();
     let (w, h) = (w as usize, h as usize);
-    let rgb = render_linear_rgb(&prep.mosaic, w, h, &prep.params);
+    let rgb = render_linear_rgb(&prep.mosaic, w, h, &prep.params).unwrap();
     let rggb = [0u8, 1, 1, 2];
     let mosaic = (0..w * h).map(|i| rgb[i * 3 + rggb[(i / w % 2) * 2 + i % w % 2] as usize]).collect();
     let mut params = prep.params.clone();
@@ -223,7 +226,7 @@ fn binned_vs_box(mosaic: &[f32], params: &RafRenderParams, factor: u32) -> (f32,
     let (w, h, f) = (p.width as usize, p.height as usize, factor as usize);
     let (bw, bh, binned) = render_binned_linear(mosaic, &p, factor).unwrap();
     assert_eq!((bw as usize, bh as usize), (w / f, h / f));
-    let full = render_linear_rgb(mosaic, w, h, &p);
+    let full = render_linear_rgb(mosaic, w, h, &p).unwrap();
     let mut boxed = vec![0.0f32; binned.len()];
     for by in 0..h / f {
         for bx in 0..w / f {
@@ -311,7 +314,7 @@ fn binned_preview_orients_like_the_bands() {
 
 #[test]
 fn binned_preview_on_a_real_sample() {
-    let Ok(dir) = std::env::var("LOPSY_RAF_SAMPLES") else {
+    let Ok(dir) = samples::var("LOPSY_RAF_SAMPLES") else {
         eprintln!("LOPSY_RAF_SAMPLES not set; skipping");
         return;
     };

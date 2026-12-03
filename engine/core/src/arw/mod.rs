@@ -334,6 +334,7 @@ pub fn read_info(data: &[u8]) -> Result<ArwInfo, String> {
     let subs: Vec<Vec<IfdEntry>> = get_tag_u32_vec(&ifd0, TagId::SubIFDs)
         .unwrap_or_default()
         .iter()
+        .take(crate::dng::MAX_SUB_IFDS)
         .filter_map(|&o| reader.read_ifd_at(o).ok())
         .collect();
     let photometric = |ifd: &[IfdEntry]| get_tag_u16(ifd, TagId::PhotometricInterpretation).ok();
@@ -526,7 +527,17 @@ fn strips<'a>(data: &'a [u8], info: &ArwInfo) -> Result<Vec<&'a [u8]>, String> {
                 .map(|end| &data[o as usize..end])
                 .ok_or_else(|| "This Sony RAW is cut short: its sensor data runs past the end of the file".to_string())
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()
+        // Strips that name the same bytes over and over could add up to
+        // more than the file (and wrap the sum): their data cannot be more
+        // than the file holds.
+        .and_then(|parts| {
+            let total = parts.iter().try_fold(0usize, |sum, p| sum.checked_add(p.len()));
+            if total.is_none_or(|t| t > data.len()) {
+                return Err("This Sony RAW's strip table is damaged".to_string());
+            }
+            Ok(parts)
+        })
 }
 
 /// The strips as one slice, joined only when there is more than one.

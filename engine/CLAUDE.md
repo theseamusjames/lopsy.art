@@ -351,6 +351,17 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
 - A decoder checks header sizes before allocating from them
   (`lopsy_core::decode::DecodeLimits`: `PNG_LIMITS`, `RAW_LIMITS`), and
   allocates large buffers with `try_reserve`.
+- `raw::prepare` refuses with a `RawError` (a kind and today's sentence);
+  `rawPrepare` throws it with a `code`. The decoders below it return
+  sentences, sorted by the phrases they use ("not enough memory", "not
+  supported", "exceeds"): keep using them.
+- The `core/tests` that decode real files find their folders through
+  `tests/support/samples.rs`: unset, a test notes it and passes;
+  with `LOPSY_REQUIRE_SAMPLES=1` a missing folder fails it, for a local
+  gate that means to decode real files.
+- `core/tests/fuzz_parsers.rs` (ignored) mutates sample files through
+  the RAW, DCP and ICC parsers; run it after changing a parser (its
+  header says how).
 
 ### Golden renders
 

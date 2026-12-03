@@ -21,14 +21,15 @@ const B: u8 = 2;
 /// reconstruct exactly at every crop offset (see
 /// `flat_gray_has_no_grid_at_any_crop_offset`). A pattern without the
 /// X-Trans structure, or a frame too small to mirror at its edges, gets a
-/// plain same-colour average instead.
-pub fn demosaic_xtrans(raw: &[f32], width: u32, height: u32, pattern: &[u8; 36]) -> Vec<f32> {
+/// plain same-colour average instead. `None` when the output cannot be
+/// allocated.
+pub fn demosaic_xtrans(raw: &[f32], width: u32, height: u32, pattern: &[u8; 36]) -> Option<Vec<f32>> {
     let (w, h) = (width as usize, height as usize);
     match markesteijn::Layout::new(pattern) {
         Some(layout) if w >= markesteijn::MIN_SIDE && h >= markesteijn::MIN_SIDE => {
             markesteijn::demosaic(raw, w, h, &layout)
         }
-        _ => simple_demosaic(raw, w, h, pattern),
+        _ => Some(simple_demosaic(raw, w, h, pattern)),
     }
 }
 
@@ -164,7 +165,7 @@ mod tests {
         let w = 32;
         let h = 32;
         let raw = vec![0.5f32; w * h];
-        let rgb = demosaic_xtrans(&raw, w as u32, h as u32, &TEST_PATTERN);
+        let rgb = demosaic_xtrans(&raw, w as u32, h as u32, &TEST_PATTERN).unwrap();
         // Allow a tiny epsilon for floating-point sum-then-divide.
         for row in 6..h - 6 {
             for col in 6..w - 6 {
@@ -189,7 +190,7 @@ mod tests {
                 raw[row * w + col] = (0.5 + t).clamp(0.02, 0.98);
             }
         }
-        let rgb = demosaic_xtrans(&raw, w as u32, h as u32, &TEST_PATTERN);
+        let rgb = demosaic_xtrans(&raw, w as u32, h as u32, &TEST_PATTERN).unwrap();
         let mut mean = 0.0f64;
         let mut max = 0.0f32;
         let mut n = 0u64;
@@ -216,7 +217,7 @@ mod tests {
         // is all border and still goes through Markesteijn.
         for side in [4usize, 8, 13] {
             let raw = vec![0.3f32; side * side];
-            let rgb = demosaic_xtrans(&raw, side as u32, side as u32, &TEST_PATTERN);
+            let rgb = demosaic_xtrans(&raw, side as u32, side as u32, &TEST_PATTERN).unwrap();
             assert_eq!(rgb.len(), side * side * 3);
             for v in &rgb {
                 assert!((*v - 0.3).abs() < 1e-3, "{side}: {v}");
@@ -251,7 +252,7 @@ mod tests {
         for ro in 0..6 {
             for co in 0..6 {
                 let pat = shifted_pattern(&TEST_PATTERN, ro, co);
-                let rgb = demosaic_xtrans(&raw, w as u32, h as u32, &pat);
+                let rgb = demosaic_xtrans(&raw, w as u32, h as u32, &pat).unwrap();
 
                 // (a) every interior pixel reconstructs to the input gray.
                 let mut max_dev = 0.0f32;
@@ -306,7 +307,7 @@ mod tests {
         for ro in 0..6 {
             for co in 0..6 {
                 let pat = shifted_pattern(&TEST_PATTERN, ro, co);
-                let rgb = demosaic_xtrans(&raw, w as u32, h as u32, &pat);
+                let rgb = demosaic_xtrans(&raw, w as u32, h as u32, &pat).unwrap();
                 for row in 4..h - 4 {
                     for col in 4..w - 4 {
                         let o = (row * w + col) * 3;

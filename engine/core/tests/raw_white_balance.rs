@@ -16,6 +16,9 @@
 //!
 //! Full-size files: `--release`.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 use lopsy_core::raw::{self, KelvinModel, MatrixModel, RawFormatId};
@@ -23,7 +26,7 @@ use lopsy_core::raw::{self, KelvinModel, MatrixModel, RawFormatId};
 fn files() -> Vec<PathBuf> {
     let mut out = Vec::new();
     for (var, ext) in [("LOPSY_DNG_SAMPLES", "dng"), ("LOPSY_DNG_ADOBE_SAMPLES", "dng"), ("LOPSY_DNG_CAMERA_SAMPLES", "dng"), ("LOPSY_ARW_SAMPLES", "arw")] {
-        let Some(dir) = std::env::var_os(var) else { continue };
+        let Some(dir) = samples::var_os(var) else { continue };
         let mut v: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
         v.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) && !p.to_string_lossy().contains("lossy"));
         v.sort();

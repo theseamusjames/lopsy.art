@@ -13,10 +13,14 @@
 //!
 //! ## Processing pipeline
 //!
-//! 1. Parse RAF container → offsets to sections
-//! 2. Parse CFA header (TLV) → 6×6 CFA pattern, crop offsets
-//! 3. Parse CFA data TIFF → raw dims, strip offset/length
-//! 4. Read pixel data (big-endian u16), crop to output area
+//! 1. Parse RAF container → offsets to sections, each checked to lie in
+//!    the file (`read_container`; every reader goes through it)
+//! 2. Parse CFA header (TLV) → 6×6 CFA pattern (present for X-Trans,
+//!    absent for Bayer: the sensor is read from the file), crop offsets
+//! 3. Parse CFA data TIFF → raw dims, strip offset/length, and the strip's
+//!    layout (two-byte samples, 12- or 14-bit samples packed in 32-bit
+//!    words, or compressed: `strip_layout`)
+//! 4. Read pixel data, crop to output area
 //! 5. Normalize, demosaic (X-Trans or Bayer), auto WB, gamma
 
 pub mod base_curves;
@@ -250,10 +254,12 @@ pub struct RafBandPixels {
 pub fn render_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<RafBandPixels, String> {
     let w = params.width as usize;
     let src_h = check_band(src, params, band)?;
-    let clamped = baked_mosaic(src.to_vec());
-    let rgb = render_rgb(&clamped, w, src_h, params);
+    let mut clamped = crate::decode::try_with_capacity(src.len()).ok_or(NO_MEMORY)?;
+    clamped.extend_from_slice(src);
+    let clamped = baked_mosaic(clamped);
+    let rgb = render_rgb(&clamped, w, src_h, params)?;
     drop(clamped);
-    Ok(orient_band(rgb, params, band, true))
+    orient_band(rgb, params, band, true)
 }
 
 /// The mosaic as the baked decode has always seen it: below black clamped
@@ -292,24 +298,24 @@ fn check_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<us
 /// rows), convert to RGBA (clamped to 0..1 when `clamp`) and apply the EXIF
 /// orientation, placing the result in the oriented image. Takes `rgb` by
 /// value and frees it before orienting, to keep peak memory at one band.
-fn orient_band(rgb: Vec<f32>, params: &RafRenderParams, band: RafBand, clamp: bool) -> RafBandPixels {
+fn orient_band(rgb: Vec<f32>, params: &RafRenderParams, band: RafBand, clamp: bool) -> Result<RafBandPixels, String> {
     let w = params.width as usize;
     let skip = (band.y0 - band.src_y0) as usize * w * 3;
     let take = (band.y1 - band.y0) as usize * w * 3;
     let rows = &rgb[skip..skip + take];
-    let rgba = if clamp { rgb_to_rgba(rows) } else { rgb_to_rgba_unclamped(rows) };
+    let rgba = if clamp { rgb_to_rgba(rows) } else { rgb_to_rgba_unclamped(rows) }?;
     drop(rgb);
 
     let band_h = band.y1 - band.y0;
-    let (ow, oh, pixels) =
-        crate::orientation::apply_exif_orientation_owned(params.width, band_h, rgba, params.orientation);
+    let (ow, oh, pixels) = crate::orientation::try_apply_exif_orientation_owned(params.width, band_h, rgba, params.orientation)
+        .ok_or(NO_MEMORY)?;
     let (x, y) = match params.orientation {
         3 | 4 => (0, params.height - band.y1),
         5 | 8 => (band.y0, 0),
         6 | 7 => (params.height - band.y1, 0),
         _ => (0, band.y0),
     };
-    RafBandPixels { x, y, width: ow, height: oh, pixels }
+    Ok(RafBandPixels { x, y, width: ow, height: oh, pixels })
 }
 
 /// The camera model and the as-shot white balance multipliers (`[R, 1, B]`,
@@ -317,15 +323,49 @@ fn orient_band(rgb: Vec<f32>, params: &RafRenderParams, band: RafBand, clamp: bo
 /// `None` for the multipliers when the file has no as-shot tag (the decode
 /// then uses grey world).
 pub fn read_wb_info(data: &[u8]) -> Result<(String, Option<[f32; 3]>), String> {
-    if data.len() < 120 || &data[0..16] != b"FUJIFILMCCD-RAW " {
-        return Err("Not a Fujifilm RAF file".to_string());
+    let container = read_container(data)?;
+    let meta = parse_cfa_tiff(container.cfa_section)?;
+    Ok((container.model, meta.as_shot_wb))
+}
+
+/// `len` bytes of `data` from `offset`, or `None` when they are not all
+/// in it. The sum is checked: on a 32-bit target a wrapped sum would
+/// otherwise pass the bound and the slice would trap.
+fn slice(data: &[u8], offset: usize, len: usize) -> Option<&[u8]> {
+    data.get(offset..offset.checked_add(len)?)
+}
+
+/// A RAF's container, read once: the camera model and the header's three
+/// sections, each checked to lie inside the file.
+struct RafContainer<'a> {
+    model: String,
+    /// The embedded JPEG preview, when the header points at one inside the file.
+    jpeg: Option<&'a [u8]>,
+    /// The CFA header's records (`present` false when the file has none).
+    header: CfaHeaderInfo,
+    /// The CFA section: a TIFF whose 0xF000 sub-IFD describes the strip.
+    cfa_section: &'a [u8],
+}
+
+fn read_container(data: &[u8]) -> Result<RafContainer<'_>, String> {
+    if data.len() < 120 {
+        return Err("File too small for RAF header".into());
+    }
+    if &data[0..16] != b"FUJIFILMCCD-RAW " {
+        return Err("Not a Fujifilm RAF file (bad magic)".into());
     }
     let model = parse_camera_model(&data[28..60]);
-    let offset = read_be_u32(data, 100) as usize;
-    let length = read_be_u32(data, 104) as usize;
-    let end = offset.checked_add(length).filter(|&e| e <= data.len()).ok_or("CFA data extends past end of file")?;
-    let meta = parse_cfa_tiff(&data[offset..end])?;
-    Ok((model, meta.as_shot_wb))
+    let section = |at: usize| (read_be_u32(data, at) as usize, read_be_u32(data, at + 4) as usize);
+    let (jpeg_offset, jpeg_length) = section(84);
+    let jpeg = if jpeg_offset > 0 && jpeg_length > 0 { slice(data, jpeg_offset, jpeg_length) } else { None };
+    let (header_offset, header_length) = section(92);
+    let header = match slice(data, header_offset, header_length).filter(|h| header_offset > 0 && h.len() >= 4) {
+        Some(bytes) => parse_cfa_header(bytes)?,
+        None => CfaHeaderInfo::default(),
+    };
+    let (cfa_offset, cfa_length) = section(100);
+    let cfa_section = slice(data, cfa_offset, cfa_length).ok_or("CFA data extends past end of file")?;
+    Ok(RafContainer { model, jpeg, header, cfa_section })
 }
 
 /// Decode a Fujifilm RAF file with production defaults (Markesteijn demosaic,
@@ -344,9 +384,9 @@ pub fn read_raf_opts(data: &[u8], opts: RafDecodeOpts) -> Result<RafImage, Strin
     // The baked decode applies no lens correction, as DNG's does not.
     let RafMosaic { params, mosaic, exif_info, debug_log, .. } = prepare_raf(data, opts)?;
     let mosaic = baked_mosaic(mosaic);
-    let rgb = render_rgb(&mosaic, params.width as usize, params.height as usize, &params);
+    let rgb = render_rgb(&mosaic, params.width as usize, params.height as usize, &params)?;
     drop(mosaic);
-    let rgba = rgb_to_rgba(&rgb);
+    let rgba = rgb_to_rgba(&rgb)?;
     drop(rgb);
 
     // ── Apply EXIF orientation ─────────────────────────────────
@@ -354,7 +394,8 @@ pub fn read_raf_opts(data: &[u8], opts: RafDecodeOpts) -> Result<RafImage, Strin
     // 90° CCW), 3 (rotate 180°). For 5/6/7/8 the output dimensions
     // are swapped.
     let (final_w, final_h, final_pixels) =
-        crate::orientation::apply_exif_orientation_owned(params.width, params.height, rgba, params.orientation);
+        crate::orientation::try_apply_exif_orientation_owned(params.width, params.height, rgba, params.orientation)
+            .ok_or(NO_MEMORY)?;
 
     Ok(RafImage { width: final_w, height: final_h, pixels: final_pixels, exif_info, debug_log })
 }
@@ -372,55 +413,22 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
         ($($arg:tt)*) => { debug_log.push(format!($($arg)*)); };
     }
 
-    if data.len() < 120 {
-        return Err("File too small for RAF header".into());
-    }
-    if &data[0..16] != b"FUJIFILMCCD-RAW " {
-        return Err("Not a Fujifilm RAF file (bad magic)".into());
-    }
-
-    let camera_model = parse_camera_model(&data[28..60]);
+    let RafContainer { model: camera_model, jpeg, header: cfa_header_info, cfa_section } = read_container(data)?;
     raf_log!("[RAF] camera model: {}", camera_model);
 
     // EXIF orientation and Fujifilm makernote tags live in the JPEG preview
     // block. Parse them together so we avoid walking the APP1 structure twice.
-    let jpeg_offset = read_be_u32(data, 84) as usize;
-    let jpeg_length = read_be_u32(data, 88) as usize;
-    let exif_info = if jpeg_offset > 0 && jpeg_offset + jpeg_length <= data.len() {
-        parse_raf_exif(&data[jpeg_offset..jpeg_offset + jpeg_length])
-    } else {
-        RafExifInfo { orientation: 1, ..Default::default() }
-    };
+    let exif_info = jpeg.map(parse_raf_exif).unwrap_or(RafExifInfo { orientation: 1, ..Default::default() });
     let exif_orientation = if exif_info.orientation == 0 { 1 } else { exif_info.orientation };
     raf_log!("[RAF] EXIF orientation: {}", exif_orientation);
     raf_log!("[RAF] film_mode: {:?}, white_balance: {:?}, dynamic_range: {:?}",
         exif_info.film_mode, exif_info.white_balance, exif_info.dynamic_range);
 
-    let cfa_header_offset = read_be_u32(data, 92) as usize;
-    let cfa_header_length = read_be_u32(data, 96) as usize;
-    let cfa_data_offset = read_be_u32(data, 100) as usize;
-    let cfa_data_length = read_be_u32(data, 104) as usize;
-
-    if cfa_data_offset + cfa_data_length > data.len() {
-        return Err("CFA data extends past end of file".into());
-    }
-
-    // ── Parse CFA header (TLV) ──────────────────────────────────
-
-    let cfa_header_info = if cfa_header_offset > 0
-        && cfa_header_offset + cfa_header_length <= data.len()
-        && cfa_header_length >= 4
-    {
-        parse_cfa_header(&data[cfa_header_offset..cfa_header_offset + cfa_header_length])
-    } else {
-        None
-    };
-
-    let cfa_pattern = cfa_header_info.as_ref().and_then(|h| h.cfa_pattern);
-    let crop_top = cfa_header_info.as_ref().map(|h| h.crop_top).unwrap_or(0);
-    let crop_left = cfa_header_info.as_ref().map(|h| h.crop_left).unwrap_or(0);
-    let out_w = cfa_header_info.as_ref().and_then(|h| h.output_width);
-    let out_h = cfa_header_info.as_ref().and_then(|h| h.output_height);
+    let cfa_pattern = cfa_header_info.cfa_pattern;
+    let crop_top = cfa_header_info.crop_top;
+    let crop_left = cfa_header_info.crop_left;
+    let out_w = cfa_header_info.output_width;
+    let out_h = cfa_header_info.output_height;
 
     if let Some(ref pat) = cfa_pattern {
         raf_log!("[RAF] CFA pattern from file: [{},{},{},{},{},{}; {},{},{},{},{},{}; ...]",
@@ -432,7 +440,6 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
 
     // ── Parse CFA data TIFF ─────────────────────────────────────
 
-    let cfa_section = &data[cfa_data_offset..cfa_data_offset + cfa_data_length];
     let cfa_meta = parse_cfa_tiff(cfa_section)?;
     // The CFA dimensions are untrusted: check them before planes are
     // allocated from them (u16 raw plane plus f32 mosaic).
@@ -446,16 +453,11 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
 
     raf_log!("[RAF] raw {}x{}, {}bit, strip @{} len={}", raw_w, raw_h, bits, pixel_offset, pixel_bytes);
 
-    if pixel_offset + pixel_bytes > cfa_section.len() {
-        return Err("Pixel data extends past CFA section".into());
-    }
-
-    let pixel_data = &cfa_section[pixel_offset..pixel_offset + pixel_bytes];
+    let pixel_data = slice(cfa_section, pixel_offset, pixel_bytes).ok_or("Pixel data extends past CFA section")?;
 
     // ── Determine output dimensions and crop ────────────────────
 
-    let width = out_w.unwrap_or(raw_w as u32).min(raw_w as u32 - crop_left as u32);
-    let height = out_h.unwrap_or(raw_h as u32).min(raw_h as u32 - crop_top as u32);
+    let (width, height) = output_size(&cfa_header_info, cfa_meta.width, cfa_meta.height)?;
     let w = width as usize;
     let h = height as usize;
 
@@ -467,31 +469,28 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
         u16::MAX
     };
 
-    // ── Compression detection ───────────────────────────────────
-    let structured_compressed = compression::is_compressed_strip(pixel_data, raw_w as u32, raw_h as u32);
-    let is_compressed = strip_is_compressed(&cfa_meta, pixel_data, raw_w, raw_h);
+    // ── Strip layout, from the file ─────────────────────────────
+    let layout = strip_layout(&cfa_meta, pixel_bytes)?;
+    raf_log!("[RAF] strip layout: {:?}", layout);
 
-    raf_log!("[RAF] compression: tiff_says={}, header_says={}, deciding={}",
-        cfa_meta.is_compressed, structured_compressed, is_compressed);
-
-    // ── Read full-frame raw u16 plane (compressed or uncompressed) ──
+    // ── Read full-frame raw u16 plane (compressed, packed or plain) ──
 
     let base_pat_for_decompress = cfa_pattern.as_ref().copied().unwrap_or(DEFAULT_XTRANS_CFA);
 
-    // An uncompressed strip is read in place (little-endian u16 samples),
-    // never copied into a full-frame plane first: that copy and the crop
-    // copy after it were 160 MB of the first view on a 40 MP frame.
-    let decompressed: Option<Vec<u16>> = if is_compressed {
-        raf_log!("[RAF] decompressing Fujifilm compressed strip");
-        Some(compression::decompress_fuji_strip(pixel_data, raw_w as u32, raw_h as u32, &base_pat_for_decompress)
-            .map_err(|e| format!("This camera's compressed RAW format isn't supported yet ({e}). \
-                Set the camera to \"Uncompressed\" RAW, or convert it to DNG."))?)
-    } else {
-        let expected_bytes = raw_w * raw_h * 2;
-        if pixel_bytes < expected_bytes {
-            return Err(format!("Pixel data too small: expected {expected_bytes}, got {pixel_bytes}"));
+    // A plain strip is read in place (little-endian u16 samples), never
+    // copied into a full-frame plane first: that copy and the crop copy
+    // after it were 160 MB of the first view on a 40 MP frame.
+    let decompressed: Option<Vec<u16>> = match layout {
+        StripLayout::Plain => None,
+        StripLayout::Packed { row_bytes, msb_first } => {
+            Some(unpack_rows(pixel_data, raw_w, raw_h, bits, row_bytes, msb_first)?)
         }
-        None
+        StripLayout::Compressed => {
+            raf_log!("[RAF] decompressing Fujifilm compressed strip");
+            Some(compression::decompress_fuji_strip(pixel_data, raw_w as u32, raw_h as u32, &base_pat_for_decompress)
+                .map_err(|e| format!("This camera's compressed RAW format isn't supported yet ({e}). \
+                    Set the camera to \"Uncompressed\" RAW, or convert it to DNG."))?)
+        }
     };
     let plane_len = decompressed.as_ref().map_or(raw_w * raw_h, Vec::len);
     let raw_at = |i: usize| -> u16 {
@@ -504,31 +503,25 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
         }
     };
 
-    // Sample-based sanity check: if the decoded plane still looks like
-    // garbage (median near black), bail with a clear error. This catches
-    // both undetected compressed variants and decompression failures
-    // that produced bogus output. An uncompressed strip of exactly
-    // width × height × 2 bytes is read as it is: a night shot's median can
-    // sit at black (DSCF8169, an X-E5 frame under tungsten, has its median
-    // 0.1 % above black), and that is a real picture, not a failed decode.
-    let sample_stride = (raw_w * raw_h).max(1) / 1000;
-    let mut sample_vals: Vec<u16> = Vec::with_capacity(1000);
-    for i in (raw_w * 100..raw_w * raw_h).step_by(sample_stride.max(1)) {
-        if i < plane_len {
-            sample_vals.push(raw_at(i));
+    // The compressed decoder has not been validated on a real file: if
+    // its plane looks like garbage (median near black), bail with a clear
+    // error rather than render it. A plain or packed strip is read as it
+    // is: a night shot's median can sit at black (DSCF8169, an X-E5 frame
+    // under tungsten, has its median 0.1 % above black), and that is a
+    // real picture, not a failed decode.
+    if layout == StripLayout::Compressed {
+        let sample_stride = ((raw_w * raw_h) / 1000).max(1);
+        let mut sample_vals: Vec<u16> = (raw_w * 100..plane_len).step_by(sample_stride).map(raw_at).collect();
+        sample_vals.sort_unstable();
+        let sample_median = sample_vals.get(sample_vals.len() / 2).copied().unwrap_or(0);
+        let black_u16 = cfa_meta.black_level.as_ref().map_or(1024.0, BlackLevels::mean) as u16;
+        if !sample_vals.is_empty() && sample_median < black_u16.saturating_add(50) {
+            return Err(
+                "This camera's compressed RAW format isn't supported yet (the decoded \
+                 data has no signal). Set the camera to \"Uncompressed\" RAW, or convert \
+                 it to DNG.".into()
+            );
         }
-    }
-    sample_vals.sort();
-    let sample_median = sample_vals.get(sample_vals.len() / 2).copied().unwrap_or(0);
-    let black_u16 = cfa_meta.black_level.as_ref().map_or(1024.0, BlackLevels::mean) as u16;
-
-    let is_plain_strip = !is_compressed && pixel_bytes == raw_w * raw_h * 2;
-    if !is_plain_strip && !sample_vals.is_empty() && sample_median < black_u16 + 50 {
-        return Err(
-            "This camera's compressed RAW format isn't supported yet (the decoded \
-             data has no signal). Set the camera to \"Uncompressed\" RAW, or convert \
-             it to DNG.".into()
-        );
     }
 
     // ── Crop to output area ─────────────────────────────────────
@@ -544,7 +537,8 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
     // shadows averages to black instead of being rectified above it.
     let unit = UnitTables::new(cfa_meta.black_level.as_ref(), white_level, f64::NEG_INFINITY, false);
     let pixel_count = w * h;
-    let mut normalized: Vec<f32> = Vec::with_capacity(pixel_count);
+    let mut normalized: Vec<f32> = Vec::new();
+    normalized.try_reserve_exact(pixel_count).map_err(|_| NO_MEMORY.to_string())?;
     for row in 0..h {
         let src_row = row + crop_top as usize;
         for col in 0..w {
@@ -565,7 +559,19 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
     //
     // The as-shot value is preserved in CfaMeta.as_shot_wb for reference.
 
-    let is_xtrans = camera_model_is_xtrans(&camera_model);
+    // The sensor's layout is the file's: an X-Trans RAF's CFA header has
+    // its 6 × 6 pattern (tag 0x0131), a Bayer RAF's has none (so on all 43
+    // bodies of the sample set). Only a file with no CFA header at all
+    // falls back to the camera's name, and says so.
+    let is_xtrans = match (cfa_pattern, cfa_header_info.present) {
+        (Some(_), _) => true,
+        (None, true) => false,
+        (None, false) => {
+            let by_name = camera_model_is_xtrans(&camera_model);
+            raf_log!("[RAF] no CFA header: sensor taken from the camera's name ({})", if by_name { "X-Trans" } else { "Bayer" });
+            by_name
+        }
+    };
     let base_pat = cfa_pattern.as_ref().copied().unwrap_or(DEFAULT_XTRANS_CFA);
     let cfa = if is_xtrans {
         let (rs, cs) = detect_cfa_shift(&normalized, w, h, &base_pat, crop_top as usize, crop_left as usize);
@@ -664,8 +670,8 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
 ///
 /// Each output pixel depends only on mosaic pixels within
 /// `RENDER_REACH_ROWS` of it, which is what makes banded rendering exact.
-pub fn render_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Vec<f32> {
-    let mut rgb_f32 = render_rgb_unsharpened(mosaic, w, h, params);
+pub fn render_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Result<Vec<f32>, String> {
+    let mut rgb_f32 = render_rgb_unsharpened(mosaic, w, h, params)?;
 
     // ── Capture sharpening ──────────────────────────────────────
     // A mild luma unsharp mask in display (gamma-encoded) space, to match
@@ -674,29 +680,31 @@ pub fn render_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) 
     // and is off the demosaic critical path.
     unsharp_mask_luma(&mut rgb_f32, w, h, CAPTURE_SHARPEN_AMOUNT);
 
-    rgb_f32
+    Ok(rgb_f32)
 }
 
 /// Demosaic a white-balanced mosaic (first row at CFA phase 0) to
-/// interleaved camera RGB, unclamped.
-fn demosaic_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Vec<f32> {
+/// interleaved camera RGB, unclamped. A sentence when the output cannot
+/// be allocated.
+fn demosaic_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Result<Vec<f32>, String> {
     let cfa: [u8; 36] = params.cfa.as_slice().try_into().unwrap_or(DEFAULT_XTRANS_CFA);
-    if params.is_xtrans {
+    let rgb = if params.is_xtrans {
         match params.demosaic {
             DemosaicMode::Markesteijn => xtrans::demosaic_xtrans(mosaic, w as u32, h as u32, &cfa),
-            DemosaicMode::Nearest => xtrans::demosaic_nearest(mosaic, w as u32, h as u32, &cfa),
+            DemosaicMode::Nearest => Some(xtrans::demosaic_nearest(mosaic, w as u32, h as u32, &cfa)),
         }
     } else {
-        demosaic::demosaic(mosaic, w as u32, h as u32, &cfa[..4])
-    }
+        demosaic::try_demosaic(mosaic, w as u32, h as u32, &cfa[..4])
+    };
+    rgb.ok_or_else(|| NO_MEMORY.to_string())
 }
 
 /// `render_rgb` without its last step, capture sharpening: gamma-encoded
 /// sRGB, not yet clamped. Public so the develop tests can compare the GPU
 /// develop maths against today's look; not part of the import path.
 #[doc(hidden)]
-pub fn render_rgb_unsharpened(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Vec<f32> {
-    let mut rgb_f32 = demosaic_rgb(mosaic, w, h, params);
+pub fn render_rgb_unsharpened(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Result<Vec<f32>, String> {
+    let mut rgb_f32 = demosaic_rgb(mosaic, w, h, params)?;
 
     color::apply_matrix(&mut rgb_f32, &params.cam_to_srgb);
 
@@ -755,252 +763,35 @@ pub fn render_rgb_unsharpened(mosaic: &[f32], w: usize, h: usize, params: &RafRe
 
     color::apply_srgb_gamma(&mut rgb_f32);
 
-    rgb_f32
+    Ok(rgb_f32)
 }
 
-fn rgb_to_rgba_unclamped(rgb: &[f32]) -> Vec<f32> {
-    let mut rgba = Vec::with_capacity(rgb.len() / 3 * 4);
+fn rgb_to_rgba_unclamped(rgb: &[f32]) -> Result<Vec<f32>, String> {
+    let mut rgba = crate::decode::try_with_capacity(rgb.len() / 3 * 4).ok_or(NO_MEMORY)?;
     for px in rgb.chunks_exact(3) {
         rgba.extend_from_slice(&[px[0], px[1], px[2], 1.0]);
     }
-    rgba
+    Ok(rgba)
 }
 
-fn rgb_to_rgba(rgb: &[f32]) -> Vec<f32> {
-    let mut rgba = Vec::with_capacity(rgb.len() / 3 * 4);
+fn rgb_to_rgba(rgb: &[f32]) -> Result<Vec<f32>, String> {
+    let mut rgba = crate::decode::try_with_capacity(rgb.len() / 3 * 4).ok_or(NO_MEMORY)?;
     for px in rgb.chunks_exact(3) {
         rgba.push(px[0].clamp(0.0, 1.0));
         rgba.push(px[1].clamp(0.0, 1.0));
         rgba.push(px[2].clamp(0.0, 1.0));
         rgba.push(1.0);
     }
-    rgba
+    Ok(rgba)
 }
 
-/// Diagnostic accessor: run the decode up to and including per-CFA-channel
-/// white balance, returning the cropped WB-applied mosaic plane plus dims and
-/// the shifted CFA pattern. Used only by the demosaic-localisation experiment.
-pub fn debug_wb_mosaic(data: &[u8]) -> Result<(Vec<f32>, usize, usize, [u8; 36]), String> {
-    if data.len() < 120 {
-        return Err("File too small for RAF header".into());
-    }
-    if &data[0..16] != b"FUJIFILMCCD-RAW " {
-        return Err("Not a Fujifilm RAF file (bad magic)".into());
-    }
-
-    let camera_model = parse_camera_model(&data[28..60]);
-
-    let cfa_header_offset = read_be_u32(data, 92) as usize;
-    let cfa_header_length = read_be_u32(data, 96) as usize;
-    let cfa_data_offset   = read_be_u32(data, 100) as usize;
-    let cfa_data_length   = read_be_u32(data, 104) as usize;
-
-    if cfa_data_offset + cfa_data_length > data.len() {
-        return Err("CFA data extends past end of file".into());
-    }
-
-    let cfa_header_info = if cfa_header_offset > 0
-        && cfa_header_offset + cfa_header_length <= data.len()
-        && cfa_header_length >= 4
-    {
-        parse_cfa_header(&data[cfa_header_offset..cfa_header_offset + cfa_header_length])
-    } else {
-        None
-    };
-
-    let cfa_pattern  = cfa_header_info.as_ref().and_then(|h| h.cfa_pattern);
-    let crop_top     = cfa_header_info.as_ref().map(|h| h.crop_top).unwrap_or(0);
-    let crop_left    = cfa_header_info.as_ref().map(|h| h.crop_left).unwrap_or(0);
-    let out_w        = cfa_header_info.as_ref().and_then(|h| h.output_width);
-    let out_h        = cfa_header_info.as_ref().and_then(|h| h.output_height);
-
-    let cfa_section = &data[cfa_data_offset..cfa_data_offset + cfa_data_length];
-    let cfa_meta    = parse_cfa_tiff(cfa_section)?;
-
-    let raw_w  = cfa_meta.width as usize;
-    let raw_h  = cfa_meta.height as usize;
-    let bits   = cfa_meta.bits_per_sample;
-    let pixel_offset = cfa_meta.strip_offset as usize;
-    let pixel_bytes  = cfa_meta.strip_byte_count as usize;
-
-    if pixel_offset + pixel_bytes > cfa_section.len() {
-        return Err("Pixel data extends past CFA section".into());
-    }
-    let pixel_data = &cfa_section[pixel_offset..pixel_offset + pixel_bytes];
-
-    let white_level: u16 = if bits > 0 && bits <= 16 {
-        ((1u32 << bits) - 1) as u16
-    } else {
-        u16::MAX
-    };
-
-    let base_pat_for_decompress = cfa_pattern.as_ref().copied().unwrap_or(DEFAULT_XTRANS_CFA);
-    let is_compressed = strip_is_compressed(&cfa_meta, pixel_data, raw_w, raw_h);
-
-    let raw_plane: Vec<u16> = if is_compressed {
-        compression::decompress_fuji_strip(pixel_data, raw_w as u32, raw_h as u32, &base_pat_for_decompress)
-            .map_err(|e| format!("Compressed RAF decode failed: {e}"))?
-    } else {
-        let expected_bytes = raw_w * raw_h * 2;
-        if pixel_bytes < expected_bytes {
-            return Err(format!("Pixel data too small: expected {expected_bytes}, got {pixel_bytes}"));
-        }
-        let mut buf = Vec::with_capacity(raw_w * raw_h);
-        for i in 0..(raw_w * raw_h) {
-            let off = i * 2;
-            if off + 1 < pixel_data.len() {
-                buf.push(u16::from_le_bytes([pixel_data[off], pixel_data[off + 1]]));
-            } else {
-                buf.push(0);
-            }
-        }
-        buf
-    };
-
-    let width  = out_w.unwrap_or(raw_w as u32).min(raw_w as u32 - crop_left as u32);
-    let height = out_h.unwrap_or(raw_h as u32).min(raw_h as u32 - crop_top as u32);
-    let w = width as usize;
-    let h = height as usize;
-
-    let unit = UnitTables::new(cfa_meta.black_level.as_ref(), white_level, f64::NEG_INFINITY, true);
-    let mut normalized: Vec<f32> = Vec::with_capacity(w * h);
-    for row in 0..h {
-        let src_row = row + crop_top as usize;
-        for col in 0..w {
-            let src_col = col + crop_left as usize;
-            let idx = src_row * raw_w + src_col;
-            let v = raw_plane.get(idx).copied().unwrap_or(0).min(white_level);
-            normalized.push(unit.at(src_row, src_col)[v as usize]);
-        }
-    }
-
-    let is_xtrans = camera_model_is_xtrans(&camera_model);
-    let base_pat = cfa_pattern.as_ref().copied().unwrap_or(DEFAULT_XTRANS_CFA);
-    let cfa = if is_xtrans {
-        let (rs, cs) = detect_cfa_shift(&normalized, w, h, &base_pat, crop_top as usize, crop_left as usize);
-        shift_cfa(&base_pat, rs, cs)
-    } else {
-        bayer_cfa(crop_top, crop_left)
-    };
-    let cfa_period = if is_xtrans { 6 } else { 2 };
-
-    let wb = if let Some(as_shot) = cfa_meta.as_shot_wb {
-        as_shot
-    } else {
-        auto_wb_gray_world(&normalized, w, h, &cfa, cfa_period)
-    };
-    for row in 0..h {
-        for col in 0..w {
-            let cfa_idx = (row % cfa_period) * cfa_period + (col % cfa_period);
-            let color = cfa[cfa_idx] as usize;
-            normalized[row * w + col] *= wb[color];
-        }
-    }
-
-    Ok((normalized, w, h, cfa))
-}
-
-/// Diagnostic accessor: decode up to the cropped, normalised raw mosaic
-/// (black-subtracted, [0,1]) BEFORE white balance, returning it with dims, the
-/// raw 6×6 CFA pattern as read from the file (tag 0x0131, Fuji indices, NOT
-/// shifted/remapped), and the crop offsets. Used by the CFA phase-alignment sweep.
-///
-/// Returns `(normalized, w, h, base_pattern_from_file, crop_top, crop_left)`.
-/// For compressed RAF files this returns an error — convert to uncompressed first.
-pub fn debug_raw_mosaic(data: &[u8]) -> Result<(Vec<f32>, usize, usize, [u8; 36], u32, u32), String> {
-    if data.len() < 120 {
-        return Err("File too small for RAF header".into());
-    }
-    if &data[0..16] != b"FUJIFILMCCD-RAW " {
-        return Err("Not a Fujifilm RAF file (bad magic)".into());
-    }
-
-    let cfa_header_offset = read_be_u32(data, 92) as usize;
-    let cfa_header_length = read_be_u32(data, 96) as usize;
-    let cfa_data_offset   = read_be_u32(data, 100) as usize;
-    let cfa_data_length   = read_be_u32(data, 104) as usize;
-
-    if cfa_data_offset + cfa_data_length > data.len() {
-        return Err("CFA data extends past end of file".into());
-    }
-
-    let cfa_header_info = if cfa_header_offset > 0
-        && cfa_header_offset + cfa_header_length <= data.len()
-        && cfa_header_length >= 4
-    {
-        parse_cfa_header(&data[cfa_header_offset..cfa_header_offset + cfa_header_length])
-    } else {
-        None
-    };
-
-    let cfa_pattern  = cfa_header_info.as_ref().and_then(|h| h.cfa_pattern);
-    let crop_top     = cfa_header_info.as_ref().map(|h| h.crop_top).unwrap_or(0);
-    let crop_left    = cfa_header_info.as_ref().map(|h| h.crop_left).unwrap_or(0);
-    let out_w        = cfa_header_info.as_ref().and_then(|h| h.output_width);
-    let out_h        = cfa_header_info.as_ref().and_then(|h| h.output_height);
-
-    // The base pattern from file (Fuji indices: 0=B, 1=G, 2=R) — NOT shifted/remapped.
-    let base_pat = cfa_pattern.unwrap_or(DEFAULT_XTRANS_CFA);
-
-    let cfa_section = &data[cfa_data_offset..cfa_data_offset + cfa_data_length];
-    let cfa_meta    = parse_cfa_tiff(cfa_section)?;
-
-    let raw_w  = cfa_meta.width as usize;
-    let raw_h  = cfa_meta.height as usize;
-    let bits   = cfa_meta.bits_per_sample;
-    let pixel_offset = cfa_meta.strip_offset as usize;
-    let pixel_bytes  = cfa_meta.strip_byte_count as usize;
-
-    if pixel_offset + pixel_bytes > cfa_section.len() {
-        return Err("Pixel data extends past CFA section".into());
-    }
-    let pixel_data = &cfa_section[pixel_offset..pixel_offset + pixel_bytes];
-
-    let white_level: u16 = if bits > 0 && bits <= 16 {
-        ((1u32 << bits) - 1) as u16
-    } else {
-        u16::MAX
-    };
-
-    let is_compressed = strip_is_compressed(&cfa_meta, pixel_data, raw_w, raw_h);
-
-    if is_compressed {
-        return Err("debug_raw_mosaic: compressed RAF not supported — convert to uncompressed first".into());
-    }
-
-    let expected_bytes = raw_w * raw_h * 2;
-    if pixel_bytes < expected_bytes {
-        return Err(format!("Pixel data too small: expected {expected_bytes}, got {pixel_bytes}"));
-    }
-    let mut raw_plane = Vec::with_capacity(raw_w * raw_h);
-    for i in 0..(raw_w * raw_h) {
-        let off = i * 2;
-        if off + 1 < pixel_data.len() {
-            raw_plane.push(u16::from_le_bytes([pixel_data[off], pixel_data[off + 1]]));
-        } else {
-            raw_plane.push(0);
-        }
-    }
-
-    let width  = out_w.unwrap_or(raw_w as u32).min(raw_w as u32 - crop_left as u32);
-    let height = out_h.unwrap_or(raw_h as u32).min(raw_h as u32 - crop_top as u32);
-    let w = width as usize;
-    let h = height as usize;
-
-    let unit = UnitTables::new(cfa_meta.black_level.as_ref(), white_level, 1.0, true);
-    let mut normalized = Vec::with_capacity(w * h);
-    for row in 0..h {
-        let src_row = row + crop_top as usize;
-        for col in 0..w {
-            let src_col = col + crop_left as usize;
-            let idx = src_row * raw_w + src_col;
-            let v = raw_plane.get(idx).copied().unwrap_or(0).min(white_level);
-            normalized.push(unit.at(src_row, src_col)[v as usize]);
-        }
-    }
-
-    // Return the base pattern as read from file (Fuji indices, NOT shifted/remapped).
-    Ok((normalized, w, h, base_pat, crop_top, crop_left))
+/// The file's 6 × 6 pattern as tag 0x0131 holds it (Fujifilm indices,
+/// 0 blue, 1 green, 2 red, uncropped and unshifted; the default X-Trans
+/// pattern when the file has none) and the crop's top and left. For
+/// diagnostics that study the CFA phase (`tests/raf_phase_sweep.rs`).
+pub fn file_cfa_pattern(data: &[u8]) -> Result<([u8; 36], u32, u32), String> {
+    let header = read_container(data)?.header;
+    Ok((header.cfa_pattern.unwrap_or(DEFAULT_XTRANS_CFA), header.crop_top, header.crop_left))
 }
 
 /// Extract the embedded JPEG preview from a RAF file.
@@ -1008,24 +799,8 @@ pub fn debug_raw_mosaic(data: &[u8]) -> Result<(Vec<f32>, usize, usize, [u8; 36]
 /// The preview offset (big-endian u32 at byte 84) and length (byte 88) are
 /// the same fields used by `read_raf` when parsing EXIF orientation.
 pub fn extract_jpeg_preview(data: &[u8]) -> Result<Vec<u8>, String> {
-    if data.len() < 92 {
-        return Err("File too small for RAF header".into());
-    }
-    if &data[0..16] != b"FUJIFILMCCD-RAW " {
-        return Err("Not a Fujifilm RAF file (bad magic)".into());
-    }
-    let offset = read_be_u32(data, 84) as usize;
-    let length = read_be_u32(data, 88) as usize;
-    if offset == 0 || length == 0 {
-        return Err("RAF has no JPEG preview (offset/length are zero)".into());
-    }
-    if offset + length > data.len() {
-        return Err(format!(
-            "JPEG preview extends past end of file (offset={offset}, length={length}, file_len={})",
-            data.len()
-        ));
-    }
-    Ok(data[offset..offset + length].to_vec())
+    let jpeg = read_container(data)?.jpeg.ok_or("RAF has no JPEG preview inside the file")?;
+    Ok(jpeg.to_vec())
 }
 
 /// Parse orientation and Fujifilm makernote tags from the JPEG preview bytes.
@@ -1160,10 +935,6 @@ fn find_exif_tiff(jpeg: &[u8]) -> Option<&[u8]> {
 
 fn read_be_u32(data: &[u8], offset: usize) -> u32 {
     u32::from_be_bytes([data[offset], data[offset + 1], data[offset + 2], data[offset + 3]])
-}
-
-fn read_be_u16(data: &[u8], offset: usize) -> u16 {
-    u16::from_be_bytes([data[offset], data[offset + 1]])
 }
 
 fn parse_camera_model(bytes: &[u8]) -> String {
@@ -1669,7 +1440,11 @@ pub(crate) const DEFAULT_XTRANS_CFA: [u8; 36] = [
 
 // ── CFA header parser (TLV) ────────────────────────────────────
 
+#[derive(Default)]
 struct CfaHeaderInfo {
+    /// Whether the file has a CFA header at all.
+    present: bool,
+    /// Tag 0x0131: the 6 × 6 pattern of an X-Trans sensor (a Bayer RAF has none).
     cfa_pattern: Option<[u8; 36]>,
     crop_top: u32,
     crop_left: u32,
@@ -1677,51 +1452,135 @@ struct CfaHeaderInfo {
     output_height: Option<u32>,
 }
 
-fn parse_cfa_header(header: &[u8]) -> Option<CfaHeaderInfo> {
-    if header.len() < 4 { return None; }
-
-    let entry_count = read_be_u32(header, 0) as usize;
-    let mut pos = 4;
-
-    let mut cfa_pattern: Option<[u8; 36]> = None;
-    let mut crop_top: u32 = 0;
-    let mut crop_left: u32 = 0;
-    let mut output_width: Option<u32> = None;
-    let mut output_height: Option<u32> = None;
-
+/// The CFA header's records: a big-endian count, then tag, length and
+/// value. A pattern entry other than 0, 1 or 2 is refused (it would index
+/// a three-colour table).
+fn parse_cfa_header(header: &[u8]) -> Result<CfaHeaderInfo, String> {
+    let mut info = CfaHeaderInfo { present: true, ..Default::default() };
+    let Some(count) = slice(header, 0, 4) else { return Ok(info) };
+    let entry_count = u32::from_be_bytes(count.try_into().unwrap_or_default());
+    let mut pos = 4usize;
     for _ in 0..entry_count {
-        if pos + 4 > header.len() { break; }
-        let tag = read_be_u16(header, pos);
-        let val_len = read_be_u16(header, pos + 2) as usize;
+        let Some(record) = slice(header, pos, 4) else { break };
+        let tag = u16::from_be_bytes([record[0], record[1]]);
+        let val_len = u16::from_be_bytes([record[2], record[3]]) as usize;
         pos += 4;
-        if pos + val_len > header.len() { break; }
-
+        let Some(value) = slice(header, pos, val_len) else { break };
+        let be16 = |o: usize| u16::from_be_bytes([value[o], value[o + 1]]) as u32;
         match tag {
-            0x0110 if val_len == 4 => {
-                // Crop offsets: top (u16 BE), left (u16 BE)
-                crop_top = read_be_u16(header, pos) as u32;
-                crop_left = read_be_u16(header, pos + 2) as u32;
-            }
-            0x0111 if val_len == 4 => {
-                // Output dimensions: height (u16 BE), width (u16 BE)
-                let h = read_be_u16(header, pos) as u32;
-                let w = read_be_u16(header, pos + 2) as u32;
-                output_height = Some(h);
-                output_width = Some(w);
-            }
+            // Crop offsets: top, left.
+            0x0110 if val_len == 4 => (info.crop_top, info.crop_left) = (be16(0), be16(2)),
+            // Output dimensions: height, width.
+            0x0111 if val_len == 4 => (info.output_height, info.output_width) = (Some(be16(0)), Some(be16(2))),
             0x0131 if val_len == 36 => {
+                if value.iter().any(|&c| c > 2) {
+                    return Err("The RAF's colour filter pattern has a colour other than red, green or blue".into());
+                }
                 let mut pat = [0u8; 36];
-                pat.copy_from_slice(&header[pos..pos + 36]);
-                cfa_pattern = Some(pat);
+                pat.copy_from_slice(value);
+                info.cfa_pattern = Some(pat);
             }
             _ => {}
         }
-
         pos += val_len;
     }
-
-    Some(CfaHeaderInfo { cfa_pattern, crop_top, crop_left, output_width, output_height })
+    Ok(info)
 }
+
+/// The picture's size: the CFA header's output size within the frame
+/// left by its crop. A crop that starts past the frame, or leaves no
+/// pixels, is refused.
+fn output_size(header: &CfaHeaderInfo, raw_w: u32, raw_h: u32) -> Result<(u32, u32), String> {
+    let room_w = raw_w.checked_sub(header.crop_left);
+    let room_h = raw_h.checked_sub(header.crop_top);
+    let (Some(room_w), Some(room_h)) = (room_w, room_h) else {
+        return Err(format!("The RAF's crop ({}, {}) starts outside its {raw_w}x{raw_h} frame", header.crop_left, header.crop_top));
+    };
+    let width = header.output_width.unwrap_or(room_w).min(room_w);
+    let height = header.output_height.unwrap_or(room_h).min(room_h);
+    // Below one 6 × 6 tile there is nothing the demosaics can place.
+    if width < 6 || height < 6 {
+        return Err(format!("The RAF's picture ({width}x{height}) is too small to develop"));
+    }
+    Ok((width, height))
+}
+
+/// How the strip holds its samples, from the CFA section's own tags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StripLayout {
+    /// Two bytes a sample, little-endian.
+    Plain,
+    /// `bits` a sample packed into little-endian 32-bit words, each row
+    /// `row_bytes` long, the first sample in a word's high bits
+    /// (`msb_first`) or its low bits.
+    Packed { row_bytes: usize, msb_first: bool },
+    /// Fujifilm's compressed strip (`compression`).
+    Compressed,
+}
+
+/// The layout tags 0xF004 (bytes a word, 0 for two-byte samples), 0xF005
+/// (words a row) and 0xF006 (1 when a word's first sample is in its high
+/// bits) say how the strip is stored; a strip of two-byte samples shorter
+/// than the frame is compressed. Measured on the sample set: the X-A5,
+/// X-A7, X-T100, X-T200 and XF10 pack 14 bits high bits first, the X-E1,
+/// X-Pro1 and FinePix X100 12 bits low bits first, and every other
+/// uncompressed body writes two bytes a sample.
+fn strip_layout(meta: &CfaMeta, strip_len: usize) -> Result<StripLayout, String> {
+    let (w, h) = (meta.width as usize, meta.height as usize);
+    match meta.word_bytes {
+        0 if strip_len >= w * h * 2 => Ok(StripLayout::Plain),
+        0 => Ok(StripLayout::Compressed),
+        4 => {
+            let bits = meta.bits_per_sample as usize;
+            if !(8..=16).contains(&bits) {
+                return Err(format!("This RAF's packed layout of {bits}-bit samples isn't supported"));
+            }
+            let row_bytes = (meta.words_per_row as usize).checked_mul(4).ok_or("The RAF's packed rows are too long")?;
+            if row_bytes.saturating_mul(8) < w * bits {
+                return Err("The RAF's packed rows are shorter than its frame".into());
+            }
+            if row_bytes.checked_mul(h).is_none_or(|need| need > strip_len) {
+                return Err(format!("Pixel data too small: expected {} rows of {row_bytes} bytes, got {strip_len} bytes", h));
+            }
+            Ok(StripLayout::Packed { row_bytes, msb_first: meta.msb_first })
+        }
+        n => Err(format!("This RAF stores its samples in {n}-byte words, a layout this app doesn't read yet")),
+    }
+}
+
+/// A packed strip's samples, `w` × `h` of `bits` each, row by row
+/// (`StripLayout::Packed`).
+fn unpack_rows(strip: &[u8], w: usize, h: usize, bits: u32, row_bytes: usize, msb_first: bool) -> Result<Vec<u16>, String> {
+    let mut out: Vec<u16> = Vec::new();
+    out.try_reserve_exact(w * h).map_err(|_| NO_MEMORY.to_string())?;
+    let mask = (1u64 << bits) - 1;
+    for row in strip.chunks_exact(row_bytes).take(h) {
+        let mut words = row.chunks_exact(4).map(|b| u64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+        let (mut acc, mut held) = (0u64, 0u32);
+        for _ in 0..w {
+            if held < bits {
+                // `strip_layout` checked that a row's words hold `w` samples.
+                let word = words.next().unwrap_or(0);
+                acc = if msb_first { (acc << 32) | word } else { acc | (word << held) };
+                held += 32;
+            }
+            held -= bits;
+            let v = if msb_first {
+                let v = acc >> held;
+                acc &= (1u64 << held) - 1;
+                v
+            } else {
+                let v = acc & mask;
+                acc >>= bits;
+                v
+            };
+            out.push(v as u16);
+        }
+    }
+    Ok(out)
+}
+
+const NO_MEMORY: &str = "not enough memory for the RAF's pixels";
 
 // ── CFA data TIFF parser ────────────────────────────────────────
 
@@ -1731,7 +1590,12 @@ struct CfaMeta {
     bits_per_sample: u32,
     strip_offset: u32,
     strip_byte_count: u32,
-    is_compressed: bool,
+    /// Tags 0xF004–0xF006: bytes a word of a packed strip (0 for none),
+    /// words a row, and whether a word's first sample is in its high bits
+    /// (`strip_layout`).
+    word_bytes: u32,
+    words_per_row: u32,
+    msb_first: bool,
     black_level: Option<BlackLevels>,
     as_shot_wb: Option<[f32; 3]>,
     /// The lens tables of the 0xF000 sub-IFD (`lens`).
@@ -1810,19 +1674,6 @@ fn bayer_cfa(crop_top: u32, crop_left: u32) -> [u8; 36] {
     std::array::from_fn(|i| cell[i % 4])
 }
 
-/// Whether the strip holds Fujifilm-compressed data. A strip of exactly
-/// two bytes a sample is plain 16-bit data whatever it begins with: the
-/// guess from its first bytes (`compression::is_compressed_strip`, which
-/// expects an uncompressed strip to open on zeroes) took a GFX 50S II's
-/// and a GFX100RF's plain strips, which open on picture data, for
-/// compressed ones. The guess is kept for a strip of any other size.
-fn strip_is_compressed(cfa_meta: &CfaMeta, pixel_data: &[u8], raw_w: usize, raw_h: usize) -> bool {
-    if pixel_data.len() == raw_w * raw_h * 2 {
-        return false;
-    }
-    cfa_meta.is_compressed || compression::is_compressed_strip(pixel_data, raw_w as u32, raw_h as u32)
-}
-
 fn parse_cfa_tiff(cfa_section: &[u8]) -> Result<CfaMeta, String> {
     let reader = TiffReader::new(cfa_section)
         .map_err(|e| format!("CFA data is not a valid TIFF: {e}"))?;
@@ -1848,7 +1699,9 @@ fn parse_cfa_tiff(cfa_section: &[u8]) -> Result<CfaMeta, String> {
     let strip_offset = get_u32(0xF007).ok_or("Missing 0xF007 (strip offset)")?;
     let strip_byte_count = get_u32(0xF008).ok_or("Missing 0xF008 (strip byte count)")?;
 
-    let is_compressed = (strip_byte_count as u64) < (width as u64 * height as u64 * 2);
+    let word_bytes = get_u32(0xF004).unwrap_or(0);
+    let words_per_row = get_u32(0xF005).unwrap_or(0);
+    let msb_first = get_u32(0xF006) == Some(1);
 
     // Tag 0xF00A: one black level per CFA site (36 for X-Trans).
     let black_level = sub_ifd.iter()
@@ -1876,11 +1729,13 @@ fn parse_cfa_tiff(cfa_section: &[u8]) -> Result<CfaMeta, String> {
 
     let lens_tables = lens::LensTables::from_ifd(&sub_ifd);
 
-    Ok(CfaMeta { width, height, bits_per_sample: bits, strip_offset, strip_byte_count, is_compressed, black_level, as_shot_wb, lens_tables })
+    Ok(CfaMeta { width, height, bits_per_sample: bits, strip_offset, strip_byte_count, word_bytes, words_per_row, msb_first, black_level, as_shot_wb, lens_tables })
 }
 
 // ── X-Trans detection ───────────────────────────────────────────
 
+/// The sensor by the camera's name, for a RAF with no CFA header only:
+/// the header's pattern record decides for every other (`prepare_raf`).
 fn camera_model_is_xtrans(model: &str) -> bool {
     let m = model.to_uppercase();
     if m.contains("X-A") || m.contains("GFX") || m.contains("XF") {
@@ -1893,36 +1748,37 @@ fn camera_model_is_xtrans(model: &str) -> bool {
 
 // ── Color matrices ──────────────────────────────────────────────
 
+/// XYZ → camera matrices (× 10000) of the bodies `camera_colour` has no
+/// matrix for, by exact model (`fujifilm_model_is`).
+const XYZ_TO_CAMERA: &[(&[&str], [f64; 9])] = &[
+    (&["X-H2S"], [12662.0, -5961.0, -1025.0, -4129.0, 12025.0, 2399.0, -752.0, 1455.0, 6531.0]),
+    (
+        &["X-T2", "X-T1", "X-T10", "X-E2", "X-Pro1", "X100S", "X100T"],
+        [10413.0, -3996.0, -993.0, -3721.0, 11640.0, 2361.0, -733.0, 1540.0, 6011.0],
+    ),
+];
+
+/// A GFX body with no matrix of its own.
+const XYZ_TO_CAMERA_GFX: [f64; 9] = [11771.0, -4689.0, -1322.0, -3625.0, 11999.0, 1830.0, -612.0, 1412.0, 6466.0];
+
+/// X-Trans 3 (X-T20, X-E3, X-H1, X-Pro2, X100F) and any other body.
+const XYZ_TO_CAMERA_DEFAULT: [f64; 9] = [11434.0, -4948.0, -1210.0, -3746.0, 12042.0, 1903.0, -666.0, 1479.0, 6365.0];
+
+/// The camera → sRGB matrix of a RAF's body, by its exact model.
 fn color_matrix_for_model(model: &str) -> [f32; 9] {
     // A sensor with a matrix in `camera_colour` takes it. Its rows sum to
     // 1, so the neutralizing and row-normalizing callers leave it as it is.
     if let Some(matrix) = crate::camera_colour::fujifilm(model) {
         return matrix;
     }
-    // The other bodies: an XYZ → camera matrix each, inverted below.
-    let m = model.to_uppercase();
-
-    let cm: [f64; 9] = if m.contains("X-H2S") {
-        [12662.0, -5961.0, -1025.0, -4129.0, 12025.0, 2399.0, -752.0, 1455.0, 6531.0]
-    } else if m.contains("X-T2") || m.contains("X-T1") || m.contains("X-T10")
-        || m.contains("X-E2") || m.contains("X-PRO1") || m.contains("X100S")
-        || m.contains("X100T")
-    {
-        [10413.0, -3996.0, -993.0, -3721.0, 11640.0, 2361.0, -733.0, 1540.0, 6011.0]
-    } else if m.contains("GFX") {
-        [11771.0, -4689.0, -1322.0, -3625.0, 11999.0, 1830.0, -612.0, 1412.0, 6466.0]
-    } else {
-        // X-Trans 3 (X-T20, X-E3, X-H1, X-Pro2, X100F) and anything unknown.
-        [11434.0, -4948.0, -1210.0, -3746.0, 12042.0, 1903.0, -666.0, 1479.0, 6365.0]
-    };
-
-    let cm_normalized: [f64; 9] = [
-        cm[0] / 10000.0, cm[1] / 10000.0, cm[2] / 10000.0,
-        cm[3] / 10000.0, cm[4] / 10000.0, cm[5] / 10000.0,
-        cm[6] / 10000.0, cm[7] / 10000.0, cm[8] / 10000.0,
-    ];
-
-    color::color_matrix_to_srgb(&cm_normalized)
+    let is = |name: &&str| crate::camera_colour::fujifilm_model_is(model, name);
+    let cm = XYZ_TO_CAMERA
+        .iter()
+        .find(|(names, _)| names.iter().any(is))
+        .map(|(_, cm)| *cm)
+        // A medium-format body this table does not know yet: the family's.
+        .unwrap_or(if model.trim_start().to_ascii_uppercase().starts_with("GFX") { XYZ_TO_CAMERA_GFX } else { XYZ_TO_CAMERA_DEFAULT });
+    color::color_matrix_to_srgb(&cm.map(|v| v / 10000.0))
 }
 
 #[cfg(test)]
@@ -1969,15 +1825,194 @@ mod tests {
         assert!((0..36).all(|i| whole[i] == whole[i % 4]));
     }
 
-    /// A strip of exactly two bytes a sample is plain, whatever it opens
-    /// with; the guess from the first bytes is for other sizes.
+    fn meta(word_bytes: u32, words_per_row: u32, msb_first: bool, bits: u32) -> CfaMeta {
+        CfaMeta { width: 16, height: 8, bits_per_sample: bits, strip_offset: 0, strip_byte_count: 0, word_bytes, words_per_row, msb_first, black_level: None, as_shot_wb: None, lens_tables: Default::default() }
+    }
+
+    /// The layout is the file's tags': two-byte samples fill the frame,
+    /// fewer bytes are compressed, packed words give their rows.
     #[test]
-    fn a_strip_of_two_bytes_a_sample_is_not_compressed() {
-        let meta = |count: u32| CfaMeta { width: 16, height: 8, bits_per_sample: 14, strip_offset: 0, strip_byte_count: count, is_compressed: count < 16 * 8 * 2, black_level: None, as_shot_wb: None, lens_tables: Default::default() };
-        let busy = vec![0x7eu8; 16 * 8 * 2];
-        assert!(compression::is_compressed_strip(&busy, 16, 8), "the guess alone calls it compressed");
-        assert!(!strip_is_compressed(&meta(256), &busy, 16, 8));
-        assert!(strip_is_compressed(&meta(100), &busy[..100], 16, 8));
+    fn the_strip_layout_comes_from_the_files_tags() {
+        assert_eq!(strip_layout(&meta(0, 0, false, 14), 256), Ok(StripLayout::Plain));
+        assert_eq!(strip_layout(&meta(0, 0, false, 14), 100), Ok(StripLayout::Compressed));
+        // 16 samples of 14 bits are 7 words.
+        assert_eq!(strip_layout(&meta(4, 7, true, 14), 7 * 4 * 8), Ok(StripLayout::Packed { row_bytes: 28, msb_first: true }));
+        assert!(strip_layout(&meta(4, 7, true, 14), 7 * 4 * 8 - 1).is_err(), "rows past the strip");
+        assert!(strip_layout(&meta(4, 6, true, 14), 6 * 4 * 8).is_err(), "rows too short for the width");
+        assert!(strip_layout(&meta(4, u32::MAX, true, 14), 1000).is_err(), "rows that wrap");
+        assert!(strip_layout(&meta(4, 7, true, 20), 7 * 4 * 8).is_err(), "samples wider than 16 bits");
+        assert!(strip_layout(&meta(2, 7, true, 14), 1000).is_err(), "an unknown word size");
+    }
+
+    /// Both packings, against samples packed here by hand.
+    #[test]
+    fn packed_rows_unpack_in_both_bit_orders() {
+        let values: Vec<u16> = (0..16).map(|i| (i * 1021 + 7) as u16 & 0x3fff).collect();
+        // High bits first: the samples as one big-endian bit string, cut
+        // into 32-bit words stored little-endian.
+        let mut bits_msb: Vec<bool> = values.iter().flat_map(|&v| (0..14).rev().map(move |b| v >> b & 1 == 1)).collect();
+        bits_msb.resize(7 * 32, false);
+        let msb: Vec<u8> = bits_msb.chunks(32).flat_map(|w| w.iter().fold(0u32, |a, &b| a << 1 | b as u32).to_le_bytes()).collect();
+        assert_eq!(unpack_rows(&msb, 16, 1, 14, 28, true).unwrap(), values);
+        // Low bits first: the samples as one little-endian bit string.
+        let twelve: Vec<u16> = values.iter().map(|v| v & 0xfff).collect();
+        let mut acc = 0u128;
+        for (i, &v) in twelve.iter().enumerate().take(10) {
+            acc |= (v as u128) << (12 * i);
+        }
+        let mut lsb = acc.to_le_bytes()[..15].to_vec();
+        lsb.resize(16, 0);
+        assert_eq!(unpack_rows(&lsb, 10, 1, 12, 16, false).unwrap(), twelve[..10]);
+    }
+
+    /// A RAF container around a CFA header and a CFA section, with each
+    /// header field overridable: the traps below are what a damaged or
+    /// crafted file can put there.
+    struct Crafted {
+        header: Vec<u8>,
+        sub_ifd: Vec<(u16, u32)>,
+        strip: Vec<u8>,
+        cfa_offset_override: Option<(u32, u32)>,
+    }
+
+    impl Crafted {
+        fn new() -> Self {
+            // A 12 × 12 plain frame, cropped by (0, 0) to 12 × 12.
+            let mut header = Vec::new();
+            header.extend_from_slice(&2u32.to_be_bytes());
+            header.extend_from_slice(&[0x01, 0x10, 0, 4, 0, 0, 0, 0]);
+            header.extend_from_slice(&[0x01, 0x11, 0, 4, 0, 12, 0, 12]);
+            Self {
+                header,
+                sub_ifd: vec![(0xF001, 12), (0xF002, 12), (0xF003, 14)],
+                strip: (0..12 * 12).flat_map(|i: u32| ((1024 + i * 37) as u16).to_le_bytes()).collect(),
+                cfa_offset_override: None,
+            }
+        }
+
+        fn bytes(&self) -> Vec<u8> {
+            // CFA section: a little-endian TIFF, IFD0 with 0xF000 → sub-IFD.
+            let mut tiff = b"II*\0".to_vec();
+            tiff.extend_from_slice(&8u32.to_le_bytes());
+            let sub_at = 8 + 2 + 12 + 4;
+            tiff.extend_from_slice(&1u16.to_le_bytes());
+            tiff.extend_from_slice(&0xF000u16.to_le_bytes());
+            tiff.extend_from_slice(&4u16.to_le_bytes());
+            tiff.extend_from_slice(&1u32.to_le_bytes());
+            tiff.extend_from_slice(&(sub_at as u32).to_le_bytes());
+            tiff.extend_from_slice(&0u32.to_le_bytes());
+            let mut entries = self.sub_ifd.clone();
+            let strip_at = sub_at + 2 + 12 * (entries.len() + 2) + 4;
+            if !entries.iter().any(|e| e.0 == 0xF007) {
+                entries.push((0xF007, strip_at as u32));
+            }
+            if !entries.iter().any(|e| e.0 == 0xF008) {
+                entries.push((0xF008, self.strip.len() as u32));
+            }
+            entries.sort();
+            tiff.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+            for (tag, value) in &entries {
+                tiff.extend_from_slice(&tag.to_le_bytes());
+                tiff.extend_from_slice(&4u16.to_le_bytes());
+                tiff.extend_from_slice(&1u32.to_le_bytes());
+                tiff.extend_from_slice(&value.to_le_bytes());
+            }
+            tiff.extend_from_slice(&0u32.to_le_bytes());
+            tiff.resize(strip_at.max(tiff.len()), 0);
+            tiff.extend_from_slice(&self.strip);
+
+            let mut file = vec![0u8; 120];
+            file[..16].copy_from_slice(b"FUJIFILMCCD-RAW ");
+            file[28..34].copy_from_slice(b"X-TEST");
+            let header_at = file.len() as u32;
+            file[92..96].copy_from_slice(&header_at.to_be_bytes());
+            file[96..100].copy_from_slice(&(self.header.len() as u32).to_be_bytes());
+            file.extend_from_slice(&self.header);
+            let (cfa_at, cfa_len) = self.cfa_offset_override.unwrap_or((file.len() as u32, tiff.len() as u32));
+            file[100..104].copy_from_slice(&cfa_at.to_be_bytes());
+            file[104..108].copy_from_slice(&cfa_len.to_be_bytes());
+            file.extend_from_slice(&tiff);
+            file
+        }
+
+        fn prepare(&self) -> Result<RafMosaic, String> {
+            prepare_raf(&self.bytes(), RafDecodeOpts::default())
+        }
+    }
+
+    #[test]
+    fn a_well_formed_crafted_container_prepares() {
+        let prep = Crafted::new().prepare().expect("the crafted file prepares");
+        assert_eq!((prep.params.width, prep.params.height), (12, 12));
+        assert!(!prep.params.is_xtrans, "no pattern record: Bayer");
+    }
+
+    #[test]
+    fn offsets_that_wrap_or_run_past_the_file_are_refused() {
+        let mut c = Crafted::new();
+        c.cfa_offset_override = Some((u32::MAX - 3, 16));
+        assert!(c.prepare().is_err());
+        c.cfa_offset_override = Some((200, u32::MAX));
+        assert!(c.prepare().is_err());
+        assert!(read_wb_info(&c.bytes()).is_err());
+        // A strip whose offset and length wrap.
+        let mut c = Crafted::new();
+        c.sub_ifd.extend([(0xF007, u32::MAX - 1), (0xF008, 8)]);
+        assert!(c.prepare().is_err());
+        // A preview pointer past the end is no preview, not a trap.
+        let mut bytes = Crafted::new().bytes();
+        bytes[84..88].copy_from_slice(&(u32::MAX - 2).to_be_bytes());
+        bytes[88..92].copy_from_slice(&16u32.to_be_bytes());
+        assert!(extract_jpeg_preview(&bytes).is_err());
+        assert!(prepare_raf(&bytes, RafDecodeOpts::default()).is_ok());
+    }
+
+    #[test]
+    fn a_crop_outside_the_frame_or_an_empty_picture_is_refused() {
+        for (top, left) in [(0u16, 13u16), (13, 0), (12, 12)] {
+            let mut c = Crafted::new();
+            c.header[8..12].copy_from_slice(&[(top >> 8) as u8, top as u8, (left >> 8) as u8, left as u8]);
+            assert!(c.prepare().is_err(), "crop {top}, {left}");
+        }
+        let mut c = Crafted::new();
+        c.header[16..20].copy_from_slice(&[0, 0, 0, 12]);
+        assert!(c.prepare().is_err(), "an output height of 0");
+    }
+
+    #[test]
+    fn a_pattern_with_a_fourth_colour_is_refused() {
+        let mut c = Crafted::new();
+        c.header[3] = 3;
+        c.header.extend_from_slice(&[0x01, 0x31, 0, 36]);
+        c.header.extend_from_slice(&DEFAULT_XTRANS_CFA);
+        assert!(c.prepare().unwrap().params.is_xtrans, "a pattern record: X-Trans");
+        let at = c.header.len() - 36;
+        c.header[at + 5] = 3;
+        assert!(c.prepare().is_err());
+    }
+
+    #[test]
+    fn a_header_count_past_its_records_stops_at_the_end() {
+        let mut c = Crafted::new();
+        c.header[..4].copy_from_slice(&u32::MAX.to_be_bytes());
+        // A record whose length runs past the header.
+        c.header.extend_from_slice(&[0x01, 0x31, 0xff, 0xff]);
+        assert!(c.prepare().is_ok());
+    }
+
+    #[test]
+    fn packed_strips_too_short_for_their_rows_are_refused() {
+        let mut c = Crafted::new();
+        // 12 samples of 14 bits need 6 words a row; give 5.
+        c.sub_ifd.extend([(0xF004, 4), (0xF005, 5), (0xF006, 1)]);
+        c.strip.truncate(5 * 4 * 12);
+        assert!(c.prepare().is_err());
+        let mut c = Crafted::new();
+        c.sub_ifd.extend([(0xF004, 4), (0xF005, 6), (0xF006, 1)]);
+        c.strip.truncate(6 * 4 * 12);
+        assert!(c.prepare().is_ok());
+        c.strip.truncate(6 * 4 * 11);
+        assert!(c.prepare().is_err());
     }
 
     #[test]
