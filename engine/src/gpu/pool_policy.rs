@@ -21,8 +21,6 @@
 //! freely. Counting texels rather than bytes makes both backends (always
 //! `rgba16float` on wgpu, float or 8-bit on WebGL) decide the same way.
 
-use std::collections::HashMap;
-
 /// How many free textures of one (width, height) the pool keeps. Two keeps
 /// a warm texture for ping-pong passes without keeping one per layer.
 pub(in crate::gpu) const MAX_FREE_PER_SIZE: usize = 2;
@@ -51,14 +49,17 @@ pub(in crate::gpu) fn texels(width: u32, height: u32) -> u64 {
 /// use.
 pub(in crate::gpu) fn free_textures_to_destroy(free: &[FreeTexture], in_use_texels: u64) -> Vec<usize> {
     let mut destroy = Vec::new();
-    let mut kept = Vec::with_capacity(free.len());
-    let mut per_size: HashMap<(u32, u32), usize> = HashMap::new();
+    if free.is_empty() {
+        return destroy;
+    }
+    // Free textures are few (a handful of sizes, two each), so counting by
+    // a scan of those kept is cheaper than a hash map on every acquire.
+    let mut kept: Vec<FreeTexture> = Vec::with_capacity(free.len());
     for texture in free {
-        let count = per_size.entry((texture.width, texture.height)).or_insert(0);
-        if *count >= MAX_FREE_PER_SIZE {
+        let same_size = kept.iter().filter(|k| (k.width, k.height) == (texture.width, texture.height)).count();
+        if same_size >= MAX_FREE_PER_SIZE {
             destroy.push(texture.index);
         } else {
-            *count += 1;
             kept.push(*texture);
         }
     }

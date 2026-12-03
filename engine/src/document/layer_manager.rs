@@ -166,13 +166,16 @@ pub fn upload_pixels_f32_rect(
     height: u32,
     data: &[f32],
 ) -> Result<(), String> {
-    if x + width > texture_width || y + height > texture_height {
+    // Checked: a host's numbers must not wrap past the texture's edge.
+    let fits = |at: u32, size: u32, whole: u32| at.checked_add(size).is_some_and(|end| end <= whole);
+    if !fits(x, width, texture_width) || !fits(y, height, texture_height) {
         return Err(format!(
             "Rect {width}x{height}+{x}+{y} exceeds the {texture_width}x{texture_height} texture"
         ));
     }
-    if data.len() != width as usize * height as usize * 4 {
-        return Err(format!("Expected {} floats for a {width}x{height} rect, got {}", width as usize * height as usize * 4, data.len()));
+    let expected = (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(4));
+    if expected != Some(data.len()) {
+        return Err(format!("Expected 4 floats a pixel for a {width}x{height} rect, got {}", data.len()));
     }
     with_layer_texture(engine, layer_id, texture_width, texture_height, |eng, tex| {
         eng.texture_pool.upload_rgba_f32(tex, x as i32, y as i32, width, height, data)
@@ -339,7 +342,7 @@ pub fn merge_layers(
         doc_size,
         engine.doc_color_mode,
     );
-    engine.pass(&engine.shaders.blend_normal, bottom_params)
+    let _ = engine.pass(&engine.shaders.blend_normal, bottom_params)
         .texture("u_srcTex", bottom_handle)
         .texture("u_dstTex", engine.scratch_texture_b)
         .viewport(0, 0, doc_w as i32, doc_h as i32)
@@ -348,7 +351,6 @@ pub fn merge_layers(
     // Step 2: blend top onto scratch_a → scratch_b. Scratch B is the
     // target now, so it must not stay bound as step 1's destination input.
     engine.texture_pool.get(engine.scratch_texture_a).ok_or("scratch_a not found")?;
-    engine.gpu().unbind_textures(2);
     {
         let shader = engine.shaders.blend_for_mode(top_desc.blend_mode as i32)?;
         let plain = BlendParams::plain(
@@ -378,16 +380,15 @@ pub fn merge_layers(
             Some((mask, _, _)) => pass.texture("u_maskTex", mask),
             None => pass,
         };
-        pass.viewport(0, 0, doc_w as i32, doc_h as i32)
+        let _ = pass.viewport(0, 0, doc_w as i32, doc_h as i32)
             .draw(Target::Framebuffer(engine.scratch_fbo_b));
     }
-    engine.gpu().unbind_textures(3);
 
     // Step 3: replace bottom texture with doc-sized result from scratch_b
     let new_tex = engine.texture_pool.acquire(doc_w, doc_h)?;
     engine.texture_pool.get(new_tex).ok_or("new texture not found")?;
     engine.texture_pool.get(engine.scratch_texture_b).ok_or("scratch_b not found")?;
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", engine.scratch_texture_b)
         .draw(Target::Texture(new_tex));
 
@@ -447,7 +448,7 @@ pub fn rotate_texture_90(
     engine.texture_pool.get(new_tex).ok_or("New texture not found")?;
 
     // Render rotated into new texture
-    engine.pass(&engine.shaders.rotate90, Rotate90Params { clockwise: i32::from(clockwise) })
+    let _ = engine.pass(&engine.shaders.rotate90, Rotate90Params { clockwise: i32::from(clockwise) })
         .texture("u_tex", tex_handle)
         .blend(Blend::Off)
         .draw(Target::Texture(new_tex));
@@ -476,7 +477,7 @@ pub fn scale_texture(
     engine.texture_pool.get(new_tex).ok_or("New texture not found")?;
 
     // Bilinear resample in premultiplied space (see include/premul_sample.wgsl).
-    engine.pass(&engine.shaders.blit_resample, ())
+    let _ = engine.pass(&engine.shaders.blit_resample, ())
         .texture("u_tex", tex_handle)
         .blend(Blend::Off)
         .draw(Target::Texture(new_tex));
@@ -509,7 +510,7 @@ pub fn resample_texture_region(
     let new_tex = engine.texture_pool.acquire(new_w, new_h)?;
     engine.texture_pool.get(new_tex).ok_or("New texture not found")?;
 
-    engine.pass(&engine.shaders.blit_resample_region, BlitRegionParams { scale, offset })
+    let _ = engine.pass(&engine.shaders.blit_resample_region, BlitRegionParams { scale, offset })
         .texture("u_tex", tex_handle)
         .blend(Blend::Off)
         .draw(Target::Texture(new_tex));
@@ -551,7 +552,7 @@ pub fn resize_canvas_texture(
     let off_x = -(old_layer_x as f32 + offset_x as f32) / old_w as f32;
     let off_y = -(old_layer_y as f32 + offset_y as f32) / old_h as f32;
 
-    engine.pass(&engine.shaders.blit_region, BlitRegionParams { scale: [scale_x, scale_y], offset: [off_x, off_y] })
+    let _ = engine.pass(&engine.shaders.blit_region, BlitRegionParams { scale: [scale_x, scale_y], offset: [off_x, off_y] })
         .texture("u_tex", tex_handle)
         .blend(Blend::Off)
         .clear([0.0, 0.0, 0.0, 0.0])
@@ -592,7 +593,7 @@ pub fn crop_texture(
     let off_x = (crop_x - layer_x) as f32 / old_w as f32;
     let off_y = (crop_y - layer_y) as f32 / old_h as f32;
 
-    engine.pass(&engine.shaders.blit_region, BlitRegionParams { scale: [scale_x, scale_y], offset: [off_x, off_y] })
+    let _ = engine.pass(&engine.shaders.blit_region, BlitRegionParams { scale: [scale_x, scale_y], offset: [off_x, off_y] })
         .texture("u_tex", tex_handle)
         .blend(Blend::Off)
         .clear([0.0, 0.0, 0.0, 0.0])
@@ -621,14 +622,14 @@ pub fn flip_texture(
     engine.ensure_scratch_size(w, h)?;
 
     // Render flipped into scratch_a using the flip shader
-    engine.pass(&engine.shaders.flip, FlipParams { flip_h: i32::from(horizontal), flip_v: i32::from(!horizontal) })
+    let _ = engine.pass(&engine.shaders.flip, FlipParams { flip_h: i32::from(horizontal), flip_v: i32::from(!horizontal) })
         .texture("u_tex", tex_handle)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
 
     // Copy scratch_a → layer texture
     engine.texture_pool.get(engine.scratch_texture_a).ok_or("scratch_a not found")?;
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", engine.scratch_texture_a)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Texture(tex_handle));
@@ -657,7 +658,7 @@ pub fn remap_layer_mask(
     engine.texture_pool.get(new_mask).ok_or("New mask texture not found")?;
 
     let [a, b, c, d, e, f] = inverse;
-    engine.pass(&engine.shaders.mask_remap, MaskRemapParams {
+    let _ = engine.pass(&engine.shaders.mask_remap, MaskRemapParams {
         dst_size: [dst_w as f32, dst_h as f32],
         src_size: [src_w as f32, src_h as f32],
         linear: Mat2([a, b, c, d]),
@@ -753,7 +754,7 @@ pub(crate) fn copy_texture_to_clipboard(
         Some(m) => pass.texture("u_maskTex", m),
         None => pass.sampler_unit("u_maskTex", mask_sampler_unit(false)),
     };
-    pass
+    let _ = pass
         .blend(Blend::Off)
         .clear([0.0, 0.0, 0.0, 0.0])
         .draw(Target::Texture(clip_tex));
@@ -804,11 +805,11 @@ pub fn clipboard_clear_selected(
         Some(m) => pass.texture("u_maskTex", m),
         None => pass.sampler_unit("u_maskTex", mask_sampler_unit(has_mask)),
     };
-    pass
+    let _ = pass
         .blend(Blend::Off)
         .draw(Target::Texture(tmp_tex_h));
 
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", tmp_tex_h)
         .viewport(0, 0, lw as i32, lh as i32)
         .draw(Target::Texture(layer_tex_handle));
@@ -836,7 +837,7 @@ pub fn clipboard_paste(
     let result = sized_layer_texture(engine, dst_layer_id, clip_w, clip_h).and_then(|dst_handle| {
         engine.texture_pool.get(dst_handle).ok_or("Dst texture not found")?;
         // Blit clipboard → dst
-        engine.pass(&engine.shaders.blit, ())
+        let _ = engine.pass(&engine.shaders.blit, ())
             .texture("u_tex", clip_tex_handle)
             .viewport(0, 0, clip_w as i32, clip_h as i32)
             .draw(Target::Texture(dst_handle));
@@ -882,7 +883,7 @@ pub fn expand_layer_to_doc_size(
     let new_tex = engine.texture_pool.acquire(new_w, new_h)?;
     engine.texture_pool.get(new_tex).ok_or("New texture not found")?;
 
-    engine.pass(&engine.shaders.clipboard_copy, ClipboardCopyParams {
+    let _ = engine.pass(&engine.shaders.clipboard_copy, ClipboardCopyParams {
         has_mask: 0,
         extend_past_canvas: 0,
         layer_offset: [layer_x as f32, layer_y as f32],
@@ -1084,7 +1085,7 @@ pub fn float_selection(
             Some(m) => pass.texture("u_maskTex", m),
             None => pass.sampler_unit("u_maskTex", mask_sampler_unit(has_mask)),
         };
-        pass
+        let _ = pass
             .blend(Blend::Off)
             .clear([0.0, 0.0, 0.0, 0.0])
             .draw(Target::Texture(float_tex));
@@ -1108,7 +1109,7 @@ pub fn float_selection(
             Some(m) => pass.texture("u_maskTex", m),
             None => pass.sampler_unit("u_maskTex", mask_sampler_unit(has_mask)),
         };
-        pass
+        let _ = pass
             .blend(Blend::Off)
             // Clear the full fw×fh to transparent, then draw into the
             // center lw×lh sub-region so that clipboard_clear's v_uv [0,1]
@@ -1167,7 +1168,7 @@ pub fn restore_float_base(
     engine.texture_pool.get(base_handle).ok_or("Base texture not found")?;
     let (bw, bh) = engine.texture_pool.get_size(base_handle).unwrap_or((1, 1));
 
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", src_handle)
         .viewport(0, 0, bw as i32, bh as i32)
         .draw(Target::Texture(base_handle));
@@ -1202,14 +1203,13 @@ pub fn composite_float(
     // texture in one pass. base_tex and float_tex are both fw×fh, so v_uv maps
     // correctly without the UV-scale mismatch that doc-sized scratch textures cause.
     let size = [fw as f32, fh as f32];
-    engine.pass(&engine.shaders.blend_normal, BlendParams::plain(1.0, [dx as f32, dy as f32], size, size, engine.doc_color_mode))
+    let _ = engine.pass(&engine.shaders.blend_normal, BlendParams::plain(1.0, [dx as f32, dy as f32], size, size, engine.doc_color_mode))
         .texture("u_srcTex", float_handle)
         .texture("u_dstTex", base_handle)
         .sampler_unit("u_maskTex", mask_sampler_unit(false))
         .blend(Blend::Off)
         .viewport(0, 0, fw as i32, fh as i32)
         .draw(Target::Texture(layer_tex_handle));
-    engine.gpu().unbind_textures(2);
 
     engine.mark_layer_dirty(&layer_id);
     Ok(())
@@ -1247,7 +1247,7 @@ pub(crate) fn copy_into_larger_texture(
     engine.texture_pool.get(src_handle).ok_or("Source texture not found")?;
     let dst_handle = engine.texture_pool.acquire(dst_w, dst_h)?;
     engine.texture_pool.get(dst_handle).ok_or("Destination texture not found")?;
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", src_handle)
         .blend(Blend::Off)
         .clear([0.0, 0.0, 0.0, 0.0])
@@ -1334,7 +1334,7 @@ pub fn flip_float(
     // Render into scratch_a
     // Full-quad blit back below: scratch must match the float exactly.
     engine.ensure_scratch_size(fw, fh)?;
-    engine.pass(&engine.shaders.flip, FlipParams { flip_h: i32::from(horizontal), flip_v: i32::from(!horizontal) })
+    let _ = engine.pass(&engine.shaders.flip, FlipParams { flip_h: i32::from(horizontal), flip_v: i32::from(!horizontal) })
         .texture("u_tex", float_handle)
         .blend(Blend::Off)
         .viewport(0, 0, fw as i32, fh as i32)
@@ -1342,7 +1342,7 @@ pub fn flip_float(
 
     // Copy scratch_a back to float texture
     engine.texture_pool.get(engine.scratch_texture_a).ok_or("scratch_a not found")?;
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", engine.scratch_texture_a)
         .viewport(0, 0, fw as i32, fh as i32)
         .draw(Target::Texture(float_handle));
@@ -1366,7 +1366,7 @@ pub fn rotate_float_90(
     // Render into scratch_a
     // Full-quad blit back below: scratch must match the float exactly.
     engine.ensure_scratch_size(fw, fh)?;
-    engine.pass(&engine.shaders.rotate90, Rotate90Params { clockwise: i32::from(clockwise) })
+    let _ = engine.pass(&engine.shaders.rotate90, Rotate90Params { clockwise: i32::from(clockwise) })
         .texture("u_tex", float_handle)
         .blend(Blend::Off)
         .viewport(0, 0, fw as i32, fh as i32)
@@ -1374,7 +1374,7 @@ pub fn rotate_float_90(
 
     // Copy scratch_a back to float texture
     engine.texture_pool.get(engine.scratch_texture_a).ok_or("scratch_a not found")?;
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", engine.scratch_texture_a)
         .viewport(0, 0, fw as i32, fh as i32)
         .draw(Target::Texture(float_handle));
@@ -1494,13 +1494,12 @@ fn composite_float_transformed(
     // Step 2: Blend tmp (transformed float, fw×fh) onto base → layer texture.
     // Both tmp and base_tex are fw×fh, so v_uv correctly addresses them.
     let size = [fw as f32, fh as f32];
-    engine.pass(&engine.shaders.blend_normal, BlendParams::plain(1.0, [0.0, 0.0], size, size, engine.doc_color_mode))
+    let _ = engine.pass(&engine.shaders.blend_normal, BlendParams::plain(1.0, [0.0, 0.0], size, size, engine.doc_color_mode))
         .texture("u_srcTex", tmp)
         .texture("u_dstTex", base_handle)
         .sampler_unit("u_maskTex", mask_sampler_unit(false))
         .viewport(0, 0, fw as i32, fh as i32)
         .draw(Target::Texture(layer_tex_handle));
-    engine.gpu().unbind_textures(2);
 
     engine.texture_pool.release(tmp);
 
@@ -1570,7 +1569,7 @@ pub fn fill_layer_frame(
             [(x - origin_x) as f32, (y - origin_y) as f32, w as f32, h as f32]
         };
         let hole_rect = hole.map_or([0.0; 4], |r| to_texture(r.x, r.y, r.width, r.height));
-        engine.pass(&engine.shaders.frame_fill, FrameFillParams {
+        let _ = engine.pass(&engine.shaders.frame_fill, FrameFillParams {
             color,
             outer_rect: to_texture(0, 0, engine.doc_width, engine.doc_height),
             hole_rect,
@@ -1654,14 +1653,14 @@ fn fill_texture_in_selection(
         Some(m) => pass.texture("u_maskTex", m),
         None => pass.sampler_unit("u_maskTex", mask_sampler_unit(has_mask)),
     };
-    pass
+    let _ = pass
         .blend(Blend::Off)
         .viewport(0, 0, tw as i32, th as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
 
     // Copy scratch_a → target texture
     engine.texture_pool.get(engine.scratch_texture_a).ok_or("scratch_a not found")?;
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", engine.scratch_texture_a)
         .viewport(0, 0, tw as i32, th as i32)
         .draw(Target::Texture(target_handle));
@@ -1754,7 +1753,7 @@ pub const EMPTY_SNAPSHOT: u32 = u32::MAX;
 /// must come back bit-exact, which a filtered blit does not guarantee on a
 /// large texture (#1741).
 fn copy_texture_exact(engine: &EngineInner, src: TextureHandle, dst: TextureHandle, w: u32, h: u32) {
-    engine.pass(&engine.shaders.copy_exact, ())
+    let _ = engine.pass(&engine.shaders.copy_exact, ())
         .texture("u_tex", src)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Texture(dst));

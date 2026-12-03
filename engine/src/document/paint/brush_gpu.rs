@@ -134,7 +134,6 @@ pub fn apply_dab_batch(
     // bound to a texture unit from acquire() or attach_texture(). If it's
     // simultaneously attached as the FBO color target AND bound to a
     // sampler unit, the WebGL implementation can silently discard the draw.
-    engine.gpu().unbind_textures(3);
 
     // Dab accumulation blending.
     // Alpha/circle brushes: MAX blending — each pixel takes the highest
@@ -275,7 +274,6 @@ pub fn draw_pencil_line(
     if points.len() < 2 { return; }
 
     // Break any accidental feedback loop (see apply_dab_batch).
-    engine.gpu().unbind_textures(1);
 
     let has_selection = engine.selection_mask_texture.is_some();
     let (layer_ox, layer_oy) = layer_offset(engine, layer_id);
@@ -393,11 +391,11 @@ pub fn apply_eraser_dab_batch(
         if let Some(mask) = live_texture(engine, engine.selection_mask_texture) {
             pass = pass.texture("u_selectionMask", mask);
         }
-        pass.viewport(0, 0, w as i32, h as i32)
+        let _ = pass.viewport(0, 0, w as i32, h as i32)
             .draw(Target::Framebuffer(engine.scratch_fbo_a));
 
         // Copy scratch A -> layer
-        engine.pass(&engine.shaders.blit, ())
+        let _ = engine.pass(&engine.shaders.blit, ())
             .texture("u_tex", engine.scratch_texture_a)
             .viewport(0, 0, w as i32, h as i32)
             .draw(Target::Texture(tex_handle));
@@ -452,7 +450,7 @@ fn merge_stroke_texture(engine: &mut EngineInner, layer_id: &str, stroke_tex: Te
 
             if engine.texture_pool.get(intermediate_tex).is_some() {
                 // Composite: stroke OVER layer → intermediate
-                engine.pass(&engine.shaders.composite, CompositeParams { opacity: 1.0 })
+                let _ = engine.pass(&engine.shaders.composite, CompositeParams { opacity: 1.0 })
                     .texture("u_srcTex", stroke_tex)
                     .texture("u_dstTex", layer_tex_handle)
                     .blend(Blend::Off)
@@ -460,7 +458,7 @@ fn merge_stroke_texture(engine: &mut EngineInner, layer_id: &str, stroke_tex: Te
                     .draw(Target::Texture(intermediate_tex));
 
                 // Blit intermediate → layer
-                engine.pass(&engine.shaders.blit, ())
+                let _ = engine.pass(&engine.shaders.blit, ())
                     .texture("u_tex", intermediate_tex)
                     .viewport(0, 0, w as i32, h as i32)
                     .draw(Target::Texture(layer_tex_handle));

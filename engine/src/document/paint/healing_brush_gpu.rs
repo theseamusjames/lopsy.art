@@ -106,7 +106,6 @@ pub fn apply_healing_dab_batch(
 
     // The mean target must not stay bound to a sampler unit: the next dab
     // batch renders into it.
-    engine.gpu().unbind_textures(2);
 
     engine.mark_layer_dirty(layer_id);
 }
@@ -148,7 +147,7 @@ fn render_region_means(
     dst_center: (f32, f32),
     radius: f32,
 ) {
-    engine
+    let _ = engine
         .pass(&engine.shaders.healing_mean, HealingMeanParams {
             src_center: [src_center.0, src_center.1],
             dst_center: [dst_center.0, dst_center.1],

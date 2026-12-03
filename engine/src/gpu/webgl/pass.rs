@@ -58,9 +58,10 @@ impl<'a> GpuRef<'a> {
 
     /// Unbind the textures on units `0..count`, leaving unit 0 active. A
     /// texture left bound to a sampler unit while it is also a render target
-    /// is a feedback loop, and some drivers then discard the draw. Call this
-    /// before rendering into a texture an earlier pass sampled.
-    pub fn unbind_textures(self, count: u32) {
+    /// is a feedback loop, and some drivers then discard the draw, so every
+    /// pass unbinds what it bound when it ends (`RawPass` and
+    /// `RawActivePass` call this on drop).
+    fn unbind_units(self, count: u32) {
         for unit in (0..count).rev() {
             self.gl.active_texture(GL::TEXTURE0 + unit);
             self.gl.bind_texture(GL::TEXTURE_2D, None);
@@ -379,7 +380,10 @@ impl<'a> RawPass<'a> {
         }
     }
 
-    pub(in crate::gpu) fn begin(self, target: Target) -> Option<RawActivePass<'a>> {
+    /// Set the pass up on `target`. On `None` the textures the pass bound
+    /// are unbound as it drops; on success the active pass takes them over
+    /// and unbinds them when it ends.
+    pub(in crate::gpu) fn begin(mut self, target: Target) -> Option<RawActivePass<'a>> {
         if self.has_missing_texture {
             return None;
         }
@@ -456,7 +460,16 @@ impl<'a> RawPass<'a> {
             blend: self.blend,
             write_mask: self.write_mask,
             is_scissor_enabled,
+            units: std::mem::take(&mut self.next_unit),
         })
+    }
+}
+
+impl Drop for RawPass<'_> {
+    /// A pass that never began (a missing texture or target, or a read
+    /// back) unbinds the textures it bound.
+    fn drop(&mut self) {
+        self.gpu.unbind_units(self.next_unit);
     }
 }
 /// A pass that has been set up and can draw repeatedly.
@@ -467,6 +480,8 @@ pub(in crate::gpu) struct RawActivePass<'a> {
     blend: Blend,
     write_mask: ColorMask,
     is_scissor_enabled: bool,
+    /// Texture units `0..units` hold the pass's textures.
+    units: u32,
 }
 impl RawActivePass<'_> {
     /// Change the pass's uniforms for its next draws.
@@ -508,6 +523,7 @@ impl Drop for RawActivePass<'_> {
         if matches!(self.target, Target::Texture(_)) {
             self.gpu.fbos.unbind();
         }
+        self.gpu.unbind_units(self.units);
     }
 }
 

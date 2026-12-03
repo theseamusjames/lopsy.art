@@ -59,12 +59,12 @@ pub fn feather_selection_mask(engine: &mut EngineInner, radius: u32) {
     };
 
     // Pass 1: horizontal — mask → scratch A
-    blur_pass(mask_handle, (1.0, 0.0)).draw(Target::Framebuffer(engine.scratch_fbo_a));
+    let _ = blur_pass(mask_handle, (1.0, 0.0)).draw(Target::Framebuffer(engine.scratch_fbo_a));
     // Pass 2: vertical — scratch A → scratch B
-    blur_pass(engine.scratch_texture_a, (0.0, 1.0)).draw(Target::Framebuffer(engine.scratch_fbo_b));
+    let _ = blur_pass(engine.scratch_texture_a, (0.0, 1.0)).draw(Target::Framebuffer(engine.scratch_fbo_b));
 
     // Copy scratch B → mask texture
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", engine.scratch_texture_b)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Texture(mask_handle));

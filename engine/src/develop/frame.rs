@@ -82,13 +82,12 @@ pub fn draw_over_screen(engine: &EngineInner, screen_w: i32, screen_h: i32) {
     };
     let colours = colours_for(engine, frame, crate::develop::output::screen_target(engine));
     // Over the canvas the shader reads nothing of the picture; the composite is bound because the shader names a texture.
-    engine
+    let _ = engine
         .pass(&program, params(frame, &colours, OVER_SCREEN))
         .blend(Blend::PremulOver)
         .viewport(0, 0, screen_w, screen_h)
         .texture("u_tex", engine.composite_texture)
         .draw(Target::Screen);
-    engine.gpu().unbind_textures(1);
 }
 
 /// The framed picture of the export picture held in `source`'s texels
@@ -109,7 +108,6 @@ pub fn render(engine: &mut EngineInner, source: TextureHandle, size: (u32, u32),
         .viewport(0, 0, width as i32, height as i32)
         .texture("u_tex", source)
         .draw(Target::Texture(target));
-    engine.gpu().unbind_textures(1);
     if is_drawn {
         Ok(target)
     } else {

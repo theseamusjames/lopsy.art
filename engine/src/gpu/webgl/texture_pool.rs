@@ -18,6 +18,16 @@ struct TextureEntry {
 /// float texture (16 MB of f32).
 const UPLOAD_BAND_FLOATS: usize = 4 * 1024 * 1024;
 
+/// The values in an RGBA read of `w`×`h`, counted so they fit a JavaScript
+/// typed array's 32-bit length: an error, not a wrapped count (a
+/// 32,768-square read wrapped to 0 in 32 bits).
+fn rgba_count(w: u32, h: u32) -> Result<usize, String> {
+    w.checked_mul(h)
+        .and_then(|n| n.checked_mul(4))
+        .map(|n| n as usize)
+        .ok_or_else(|| format!("a {w}x{h} read is too large"))
+}
+
 pub struct TexturePool {
     /// `None` slots are tombstones for textures that were deleted (evicted
     /// by `pool_policy` at the start of an `acquire`, or by `delete`). New
@@ -500,7 +510,7 @@ impl TexturePool {
         h: u32,
     ) -> Result<Vec<u16>, String> {
         let gl = &self.gl;
-        let count = (w * h * 4) as usize;
+        let count = rgba_count(w, h)?;
 
         if self.use_float {
             // Read GPU → JS Float32Array (lives on the JS heap, not WASM).
@@ -618,7 +628,7 @@ impl TexturePool {
         h: u32,
     ) -> Result<Vec<u8>, String> {
         let gl = &self.gl;
-        let count = (w * h * 4) as usize;
+        let count = rgba_count(w, h)?;
 
         if self.use_float {
             let f32_buf = js_sys::Float32Array::new_with_length(count as u32);

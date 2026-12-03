@@ -131,7 +131,6 @@ pub fn rasterize_following(engine: &EngineInner, target: TextureHandle, channel:
                     active.draw_in(rect);
                 }
                 active.end();
-                engine.gpu().unbind_textures(1);
             }
             _ => {
                 let mut active = engine
@@ -149,13 +148,13 @@ pub fn rasterize_following(engine: &EngineInner, target: TextureHandle, channel:
             }
         }
         let value = if stroke.erase { 0.0 } else { 1.0 };
-        engine
+        let _ = engine
             .pass(&solid, SolidParams { value: [value; 4] })
             .blend(Blend::DstAlphaOver)
             .write_mask(ColorMask::channel(channel))
             .scissor(Scissor::Rect(whole))
             .draw(Target::Texture(target));
-        engine
+        let _ = engine
             .pass(&solid, SolidParams { value: [0.0; 4] })
             .write_mask(ColorMask::ALPHA)
             .scissor(Scissor::Rect(whole))

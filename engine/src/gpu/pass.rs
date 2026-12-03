@@ -195,7 +195,10 @@ impl<'a, P> Pass<'a, P> {
     }
 
     /// Run the pass. Returns `false`, having drawn nothing, if the target
-    /// or one of the input textures no longer exists.
+    /// or one of the input textures no longer exists. The textures the
+    /// pass bound are unbound when it ends, drawn or not, so feature code
+    /// never unbinds texture units itself.
+    #[must_use = "a pass that did not draw left its target as it was: handle it, or `let _ =` where that is meant"]
     pub fn draw(self, target: Target) -> bool {
         self.raw.draw(target)
     }

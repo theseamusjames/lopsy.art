@@ -171,7 +171,7 @@ fn a_viewport_inside_the_target_leaves_the_rest_alone() {
     let Some(mut engine) = engine(4, 4) else { return };
     let source = solid(&mut engine, 2, 2, GREEN);
     let target = solid(&mut engine, 4, 4, BLUE);
-    engine.pass(&engine.shaders.blit, ()).texture("u_tex", source).viewport(1, 2, 2, 2).draw(Target::Texture(target));
+    assert!(engine.pass(&engine.shaders.blit, ()).texture("u_tex", source).viewport(1, 2, 2, 2).draw(Target::Texture(target)));
     let read = texels(&engine, target);
     assert_eq!(read[0], [BLUE; 4]);
     assert_eq!(read[1], [BLUE; 4]);
@@ -187,7 +187,7 @@ fn a_viewport_that_leaves_the_target_is_clipped_not_rejected() {
     let target = solid(&mut engine, 4, 4, BLUE);
     // The source placed two texels left and one down: WebGL clips the
     // viewport to the target, WebGPU would refuse it.
-    engine.pass(&engine.shaders.blit, ()).texture("u_tex", source).viewport(-2, 1, 4, 4).draw(Target::Texture(target));
+    assert!(engine.pass(&engine.shaders.blit, ()).texture("u_tex", source).viewport(-2, 1, 4, 4).draw(Target::Texture(target)));
     let read = texels(&engine, target);
     assert_eq!(read[0], [BLUE; 4], "row 0 is above the viewport");
     for y in 1..4usize {
@@ -206,7 +206,7 @@ fn a_clear_under_a_scissor_clears_only_the_scissor() {
     let target = solid(&mut engine, 4, 4, BLUE);
     // Clear to red and draw green, both limited to the 2x1 rect: nothing
     // red survives the draw and nothing outside the rect is touched.
-    engine
+    let _ = engine
         .pass(&engine.shaders.blit, ())
         .texture("u_tex", source)
         .scissor(Scissor::Rect(Rect::new(1, 2, 2, 1)))
@@ -219,7 +219,7 @@ fn a_clear_under_a_scissor_clears_only_the_scissor() {
 
     // With the viewport elsewhere the draw misses the scissor and the
     // clear, which a viewport does not limit, is what shows.
-    engine
+    let _ = engine
         .pass(&engine.shaders.blit, ())
         .texture("u_tex", source)
         .viewport(0, 0, 1, 1)
@@ -266,18 +266,18 @@ fn the_blend_modes_use_the_webgl_equations() {
     let source = solid(&mut engine, 2, 2, [128, 0, 0, 128]);
 
     let over = solid(&mut engine, 2, 2, BLUE);
-    engine.pass(&engine.shaders.blit, ()).texture("u_tex", source).blend(Blend::PremulOver).draw(Target::Texture(over));
+    assert!(engine.pass(&engine.shaders.blit, ()).texture("u_tex", source).blend(Blend::PremulOver).draw(Target::Texture(over)));
     let [r, g, b, a] = texels(&engine, over)[0][0];
     assert!((r as i32 - 128).abs() <= 1 && g == 0 && (b as i32 - 127).abs() <= 1 && a == 255, "over: {:?}", [r, g, b, a]);
 
     let max = solid(&mut engine, 2, 2, [64, 200, 0, 64]);
-    engine.pass(&engine.shaders.blit, ()).texture("u_tex", source).blend(Blend::Max).draw(Target::Texture(max));
+    assert!(engine.pass(&engine.shaders.blit, ()).texture("u_tex", source).blend(Blend::Max).draw(Target::Texture(max)));
     assert_eq!(texels(&engine, max)[0][0], [128, 200, 0, 128]);
 
     // Straight colour laid over by its alpha, the target's alpha kept.
     let keep = solid(&mut engine, 2, 2, [0, 0, 255, 200]);
     let straight = solid(&mut engine, 2, 2, [255, 0, 0, 128]);
-    engine.pass(&engine.shaders.blit, ()).texture("u_tex", straight).blend(Blend::OverKeepAlpha).draw(Target::Texture(keep));
+    assert!(engine.pass(&engine.shaders.blit, ()).texture("u_tex", straight).blend(Blend::OverKeepAlpha).draw(Target::Texture(keep)));
     let [r, _, b, a] = texels(&engine, keep)[0][0];
     assert!((r as i32 - 128).abs() <= 1 && (b as i32 - 127).abs() <= 1 && a == 200, "keep alpha: {:?}", [r, b, a]);
     assert_no_gpu_errors();
@@ -403,8 +403,8 @@ fn exposed_then_unexposed(engine: &mut EngineInner, over_white: OverWhite, adj: 
     let back = engine.texture_pool.acquire(2, 2).unwrap();
     let up = ImageAdjustmentState { exposure: 1.0, ..adj };
     let down = ImageAdjustmentState { exposure: -1.0, ..Default::default() };
-    assert!(adjustments::pass(engine.imaging(), grey, &up, 0.0, 0, over_white).0.draw(Target::Texture(bright)));
-    assert!(adjustments::pass(engine.imaging(), bright, &down, 0.0, 0, OverWhite::Clipped).0.draw(Target::Texture(back)));
+    assert!(adjustments::pass(engine.imaging(), grey, &up, 0.0, 0, over_white).draw(Target::Texture(bright)));
+    assert!(adjustments::pass(engine.imaging(), bright, &down, 0.0, 0, OverWhite::Clipped).draw(Target::Texture(back)));
     texels(engine, back)[0][0]
 }
 
@@ -1331,7 +1331,7 @@ fn the_tone_step_matches_its_cpu_reference() {
         let src = float_texture(&mut engine, 16, &scene);
         let dst = engine.texture_pool.acquire(16, 3).expect("texture");
         let state = engine.raw_develop.as_ref().expect("state");
-        let (pass, _) = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
+        let pass = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
         assert!(pass.draw(Target::Texture(dst)));
         let expected = lopsy_core::tone::tone_reference(&as_halves(&scene), &lopsy_core::raf::develop::tone_settings(s));
         assert_within_halves(&format!("tone, settings {n}"), &floats(&engine, dst), &as_halves(&expected), 4.0);
@@ -1352,7 +1352,7 @@ fn the_profile_amount_in_the_tone_step_matches_its_cpu_reference() {
         let src = float_texture(&mut engine, 16, &scene);
         let dst = engine.texture_pool.acquire(16, 3).expect("texture");
         let state = engine.raw_develop.as_ref().expect("state");
-        let (pass, _) = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
+        let pass = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
         assert!(pass.draw(Target::Texture(dst)));
         let tone = lopsy_core::tone::ToneSettings { amount, ..lopsy_core::raf::develop::tone_settings(&s) };
         let expected = lopsy_core::tone::tone_reference(&as_halves(&scene), &tone);
@@ -1792,7 +1792,7 @@ fn scene_luminance_through_tone_and_output_is_monotonic_with_no_step_at_white() 
     let src = float_texture(&mut engine, 16, &scene);
     let toned = engine.texture_pool.acquire(16, (scene.len() / 64) as u32).expect("texture");
     let state = engine.raw_develop.as_ref().expect("state");
-    let (pass, _) = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
+    let pass = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
     assert!(pass.draw(Target::Texture(toned)));
     let rendered = floats(&engine, toned);
     let shown = gpu_output(&mut engine, &rendered, &OutputSettings::sdr(OutputTarget::Srgb, Gamut::Rec2020, false));
@@ -1983,7 +1983,7 @@ fn gpu_tone(engine: &mut EngineInner, scene: &[f32], raw: bool) -> Vec<f32> {
     let src = float_texture(engine, 16, scene);
     let dst = engine.texture_pool.acquire(16, (scene.len() / 64) as u32).expect("texture");
     let state = if raw { engine.raw_develop.as_ref() } else { None };
-    let (pass, _) = lopsy_engine::develop::tone::pass_for(engine, &program, src, state);
+    let pass = lopsy_engine::develop::tone::pass_for(engine, &program, src, state);
     assert!(pass.draw(Target::Texture(dst)));
     floats(engine, dst)
 }
@@ -2138,7 +2138,7 @@ fn gpu_look(engine: &mut EngineInner, rendered: &[f32]) -> Vec<f32> {
     let src = float_texture(engine, 16, rendered);
     let dst = engine.texture_pool.acquire(16, (rendered.len() / 64) as u32).expect("texture");
     let run = lopsy_engine::develop::look::document_run(engine);
-    let (pass, _) = lopsy_engine::develop::look::pass(engine, &program, src, &run);
+    let pass = lopsy_engine::develop::look::pass(engine, &program, src, &run);
     assert!(pass.draw(Target::Texture(dst)));
     floats(engine, dst)
 }
@@ -2496,7 +2496,7 @@ fn linear_test_picture(w: u32, h: u32) -> Vec<f32> {
 fn run_on_composite(
     picture: &[f32],
     set: &dyn Fn(&mut EngineInner),
-    apply: fn(&mut EngineInner),
+    apply: fn(&mut EngineInner) -> Result<(), String>,
 ) -> Option<(Vec<f32>, Vec<f32>)> {
     let (w, h) = (STAGE_W, STAGE_H);
     let mut engine = engine(w, h)?;
@@ -2504,7 +2504,7 @@ fn run_on_composite(
     set(&mut engine);
     engine.texture_pool.upload_rgba_f32(engine.composite_texture, 0, 0, w, h, picture).expect("upload");
     let input = floats(&engine, engine.composite_texture);
-    apply(&mut engine);
+    apply(&mut engine).expect("the stage");
     let output = floats(&engine, engine.composite_texture);
     assert_no_gpu_errors();
     Some((input, output))

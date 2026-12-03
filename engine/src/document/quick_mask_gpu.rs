@@ -131,7 +131,7 @@ pub fn enter_quick_mask_mode(engine: &mut EngineInner) {
         return;
     }
 
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", sel_handle)
         .draw(Target::Texture(tex));
 
@@ -213,7 +213,7 @@ fn copy_texture(engine: &mut EngineInner, src: TextureHandle) -> Option<TextureH
         engine.texture_pool.release(dst);
         return None;
     }
-    engine.pass(&engine.shaders.blit, ())
+    let _ = engine.pass(&engine.shaders.blit, ())
         .texture("u_tex", src)
         .blend(Blend::Off)
         .draw(Target::Texture(dst));
@@ -259,13 +259,12 @@ pub fn translate_quick_mask(engine: &mut EngineInner, dx: i32, dy: i32) {
     {
         return;
     }
-    engine.pass(&engine.shaders.quick_mask_translate, QuickMaskTranslateParams { offset: [dx, dy] })
+    let _ = engine.pass(&engine.shaders.quick_mask_translate, QuickMaskTranslateParams { offset: [dx, dy] })
         .texture("u_base", base)
         .texture("u_marquee", marquee)
         .blend(Blend::Off)
         .draw(Target::Texture(quick));
     // Leave unit 0 active, with neither move copy still bound to a sampler.
-    engine.gpu().unbind_textures(2);
     engine.needs_recomposite = true;
 }
 

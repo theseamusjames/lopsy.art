@@ -55,12 +55,44 @@ fn pairs<const N: usize>(points: &[[f32; 2]]) -> Vec4Array<N> {
     Vec4Array::from_floats(&packed)
 }
 
+/// Each heal spot's boundary samples (`Spot::samples`), kept from the
+/// frame that worked them out until the spots or the whole picture's size
+/// change. A brushed heal's are its points' rings checked against every
+/// point, too much to work out again for every spot on every frame.
+#[derive(Debug, Default)]
+pub struct SampleCache {
+    spots: Vec<Spot>,
+    whole: (u32, u32),
+    samples: Vec<Vec<[f32; 2]>>,
+}
+
+impl SampleCache {
+    /// The samples for `spots` in a picture of `whole` pixels, worked out
+    /// again only when either differs from the last call's.
+    fn refresh(&mut self, spots: &[Spot], whole: (u32, u32)) {
+        if self.whole == whole && self.spots == spots {
+            return;
+        }
+        self.samples = spots.iter().map(|s| heal_samples(s, whole)).collect();
+        self.spots = spots.to_vec();
+        self.whole = whole;
+    }
+}
+
+fn heal_samples(spot: &Spot, whole: (u32, u32)) -> Vec<[f32; 2]> {
+    if spot.mode == SpotMode::Heal { spot.samples(whole) } else { Vec::new() }
+}
+
 /// The uniforms that draw `spot` in a picture of `whole` pixels.
 pub fn params(spot: &Spot, whole: (u32, u32), region: [f32; 4], doc: (u32, u32)) -> SpotParams {
-    let samples = if spot.mode == SpotMode::Heal { spot.samples(whole) } else { Vec::new() };
+    params_with(spot, &heal_samples(spot, whole), whole, region, doc)
+}
+
+/// [`params`] with the spot's samples already worked out.
+fn params_with(spot: &Spot, samples: &[[f32; 2]], whole: (u32, u32), region: [f32; 4], doc: (u32, u32)) -> SpotParams {
     SpotParams {
         points: pairs::<{ GPU_POINTS / 2 }>(&spot.points),
-        samples: pairs::<{ SAMPLES / 2 }>(&samples),
+        samples: pairs::<{ SAMPLES / 2 }>(samples),
         count: spot.points.len().min(GPU_POINTS) as i32,
         sample_count: samples.len().min(SAMPLES) as i32,
         heal: i32::from(spot.mode == SpotMode::Heal),
@@ -75,17 +107,16 @@ pub fn params(spot: &Spot, whole: (u32, u32), region: [f32; 4], doc: (u32, u32))
 }
 
 /// The stage over the composite in place; nothing without a spot.
-pub fn apply(engine: &EngineInner) {
+pub fn apply(engine: &mut EngineInner) -> Result<(), String> {
     if !draws(engine) {
-        return;
+        return Ok(());
     }
-    let program = match engine.shaders.spot() {
-        Ok(program) => program,
-        Err(e) => {
-            crate::host::log(crate::host::LogLevel::Error, &format!("Spot shader: {e}"));
-            return;
-        }
-    };
+    let whole = whole_size(engine);
+    let mut cache = std::mem::take(&mut engine.spot_samples);
+    cache.refresh(&engine.spots, whole);
+    engine.spot_samples = cache;
+    let engine: &EngineInner = engine;
+    let program = engine.shaders.spot()?;
     let (w, h) = (engine.doc_width, engine.doc_height);
     // The image before any spot, which every spot reads.
     let is_copied = engine
@@ -94,27 +125,24 @@ pub fn apply(engine: &EngineInner) {
         .viewport(0, 0, w as i32, h as i32)
         .texture("u_tex", engine.composite_texture)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(1);
     if !is_copied {
-        return;
+        return Err("the image before the spots could not be copied".to_string());
     }
-    let whole = whole_size(engine);
     let region = engine.region_uniform();
-    let first = &engine.spots[0];
+    let samples = &engine.spot_samples.samples;
     let Some(mut active) = engine
-        .pass(&program, params(first, whole, region, (w, h)))
+        .pass(&program, params_with(&engine.spots[0], &samples[0], whole, region, (w, h)))
         .texture("u_tex", engine.scratch_texture_a)
         .blend(Blend::OverKeepAlpha)
         .begin(Target::Texture(engine.composite_texture))
     else {
-        engine.gpu().unbind_textures(1);
-        return;
+        return Err("the spots' pass could not begin (a texture is gone)".to_string());
     };
-    for spot in &engine.spots {
+    for (spot, samples) in engine.spots.iter().zip(samples) {
         let Some(rect) = in_document(engine, spot.bounds()) else { continue };
-        active.set(&params(spot, whole, region, (w, h)));
+        active.set(&params_with(spot, samples, whole, region, (w, h)));
         active.draw_in(rect);
     }
     active.end();
-    engine.gpu().unbind_textures(1);
+    Ok(())
 }

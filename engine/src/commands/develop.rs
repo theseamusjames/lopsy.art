@@ -7,6 +7,7 @@ use lopsy_core::raf::develop::RawDevelopSettings;
 
 use crate::document::{compositor, thumbnail_gpu};
 use crate::gpu::read::Read;
+use crate::gpu::texture_pool::TextureHandle;
 
 use crate::develop::working_space::WorkingSpace;
 use crate::develop::{curve_texels, RawDevelopState, CURVE_WIDTH};
@@ -576,15 +577,31 @@ pub fn sample_mask_reference(engine: &mut EngineInner, x: f32, y: f32, radius: f
     let (cx, cy) = ((x.floor() as i32).clamp(0, w - 1), (y.floor() as i32).clamp(0, h - 1));
     let (x0, y0) = ((cx - r).max(0), (cy - r).max(0));
     let (x1, y1) = ((cx + r).min(w - 1), (cy + r).min(h - 1));
-    if let Err(e) = compositor::composite_layers_only(engine) {
-        return Read::failed(e);
-    }
+    let (source, background) = match stage_one_source(engine) {
+        Ok(source) => source,
+        Err(e) => return Read::failed(e),
+    };
     let decode = crate::develop::masks::reference_decode(engine);
     let (pw, ph) = ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
-    engine
-        .gpu()
-        .read_rgba_f32(engine.composite_texture, x0, y0, pw, ph)
-        .map(move |px| lopsy_core::mask::mean_reference(&px, pw as usize, (x0, y0), (cx, cy), r, &decode).to_vec())
+    engine.gpu().read_rgba_f32(source, x0, y0, pw, ph).map(move |mut px| {
+        if let Some(background) = background {
+            crate::develop::masks::over_background(&mut px, background);
+        }
+        lopsy_core::mask::mean_reference(&px, pw as usize, (x0, y0), (cx, cy), r, &decode).to_vec()
+    })
+}
+
+/// What a picker reads stage 1 from: for the usual one-photo document its
+/// layer's texture, to be laid over the background colour returned with it
+/// (`masks::stage_one_layer`), so the composite and the frame are left as
+/// they are (review 4.9); otherwise the composite, after compositing the
+/// layers into it, which the next frame then replaces.
+fn stage_one_source(engine: &mut EngineInner) -> Result<(TextureHandle, Option<[f32; 4]>), String> {
+    if let Some((texture, background)) = crate::develop::masks::stage_one_layer(engine) {
+        return Ok((texture, Some(background)));
+    }
+    compositor::composite_layers_only(engine)?;
+    Ok((engine.composite_texture, None))
 }
 
 // An area's layer (`lopsy_core::areas`, "An area's layer"): after the areas
@@ -862,17 +879,26 @@ pub fn sample_neutral_white_balance(engine: &mut EngineInner, x: f32, y: f32, ra
     let (cx, cy) = (x.floor() as i32, y.floor() as i32);
     let (x0, y0) = ((cx - r).clamp(0, w - 1), (cy - r).clamp(0, h - 1));
     let (x1, y1) = ((cx + r).clamp(0, w - 1), (cy + r).clamp(0, h - 1));
-    if let Err(e) = compositor::composite_layers_only(engine) {
-        return Read::failed(e);
-    }
+    let (source, background) = match stage_one_source(engine) {
+        Ok(source) => source,
+        Err(e) => return Read::failed(e),
+    };
     let is_raw = engine.raw_develop.is_some();
     // A RAW photo's clipped and reconstructed pixels are not measurements.
     let clip = engine.raw_develop.as_ref().and_then(|state| state.settings.clip_levels);
     let (pw, ph) = ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
-    engine
-        .gpu()
-        .read_rgba_u16(engine.composite_texture, x0, y0, pw, ph)
-        .map(move |px| develop_stats::neutral_temperature_tint_clipped(&px, is_raw, clip).to_vec())
+    let Some(background) = background else {
+        return engine
+            .gpu()
+            .read_rgba_u16(source, x0, y0, pw, ph)
+            .map(move |px| develop_stats::neutral_temperature_tint_clipped(&px, is_raw, clip).to_vec());
+    };
+    engine.gpu().read_rgba_f32(source, x0, y0, pw, ph).map(move |mut px| {
+        crate::develop::masks::over_background(&mut px, background);
+        // As the 16-bit read of the composite would give them.
+        let px: Vec<u16> = px.iter().map(|&v| (v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16).collect();
+        develop_stats::neutral_temperature_tint_clipped(&px, is_raw, clip).to_vec()
+    })
 }
 
 /// Long edge of the downscaled copy the histogram is counted from.
@@ -935,11 +961,10 @@ pub fn read_hdr_histogram(engine: &mut EngineInner, peak: f32) -> Read<Vec<u32>>
         Err(e) => return Read::failed(e),
     };
     let params = crate::gpu::params::core::ThumbnailBoxParams { dst_size: [tw as f32, th as f32], channel: thumbnail_gpu::COLOUR, region: lopsy_core::tile::NO_REGION };
-    engine
+    let _ = engine
         .pass(&engine.shaders.thumbnail_box, params)
         .texture("u_tex", image)
         .draw(crate::gpu::pass::Target::Texture(thumb));
-    engine.gpu().unbind_textures(1);
     let read = engine.gpu().read_rgba_f32(thumb, 0, 0, tw, th).map(move |pixels| lopsy_core::output::hdr_histogram(&pixels, peak));
     engine.texture_pool.release(thumb);
     read
@@ -1305,7 +1330,6 @@ pub fn detect_perspective_lines(engine: &mut EngineInner, layer_id: &str, linear
         .pass(&engine.shaders.thumbnail_box, params)
         .texture("u_tex", source)
         .draw(Target::Texture(texture));
-    engine.gpu().unbind_textures(1);
     if !is_drawn {
         engine.texture_pool.release(texture);
         return Read::failed("The layer could not be read");

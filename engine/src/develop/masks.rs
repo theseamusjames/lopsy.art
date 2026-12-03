@@ -21,7 +21,7 @@
 //! again, and once none does, it is freed.
 //!
 //! **When.** [`build`] runs at the start of the develop chain
-//! (`compositor::enter_develop_chain`), before the RAW step, when the
+//! (`chain::enter`), before the RAW step, when the
 //! composite is stage 1, the layers composited: the reference the ranges are
 //! measured on (`lopsy_core::mask`, "Components"). It runs for the live
 //! frame and every export alike, and does nothing while no area is composed
@@ -232,9 +232,54 @@ pub(crate) fn stage_one_is_described(engine: &EngineInner) -> bool {
         && engine.previews.shape_layer_id.is_none()
 }
 
+/// The texture that, laid over the background, is stage 1, for the usual
+/// document of one photo: one visible raster layer at the origin, exactly
+/// the document's size, at full opacity, blended normally, with no mask
+/// and nothing [`stage_one_is_described`] rules out, over an opaque
+/// background in an RGB document that is the whole picture. Stage 1 is
+/// then each of its texels over the background (the texel itself where it
+/// is opaque, which a photo is), so a picker can read a patch of it
+/// ([`over_background`]) instead of compositing the document. `None`
+/// otherwise. With the background colour.
+pub(crate) fn stage_one_layer(engine: &EngineInner) -> Option<(TextureHandle, [f32; 4])> {
+    let [layer] = engine.layer_stack.as_slice() else { return None };
+    let is_plain = layer.visible
+        && layer.layer_type == lopsy_core::layer::LayerType::Raster
+        && layer.opacity >= 1.0
+        && layer.blend_mode == lopsy_core::color::BlendMode::Normal
+        && !layer.clip_to_below
+        && layer.mask.as_ref().is_none_or(|m| !m.enabled)
+        && (layer.x, layer.y) == (0, 0)
+        && (layer.width, layer.height) == (engine.doc_width, engine.doc_height);
+    let is_plain_document = engine.document_region.is_none()
+        && engine.doc_color_mode == 0
+        && engine.bg_color[3] >= 1.0
+        && !(engine.overlays.seamless_pattern && engine.overlays.seamless_wrap);
+    if !is_plain || !is_plain_document || !stage_one_is_described(engine) {
+        return None;
+    }
+    let texture = *engine.layer_textures.get(&layer.id)?;
+    (engine.texture_pool.get_size(texture) == Some((engine.doc_width, engine.doc_height))).then_some((texture, engine.bg_color))
+}
+
+/// RGBA `pixels` read from [`stage_one_layer`]'s texture, laid over the
+/// opaque `background` as the normal blend lays them: unchanged where
+/// opaque.
+pub(crate) fn over_background(pixels: &mut [f32], background: [f32; 4]) {
+    for px in pixels.chunks_exact_mut(4) {
+        let a = px[3].clamp(0.0, 1.0);
+        if a < 1.0 {
+            for c in 0..3 {
+                px[c] = px[c] * a + background[c] * (1.0 - a);
+            }
+            px[3] = 1.0;
+        }
+    }
+}
+
 /// The stage-1 key of the engine as it is, or `None` while stage 1 holds
 /// something no key describes ([`stage_one_is_described`]).
-fn stage_one_key(engine: &EngineInner) -> Option<StageOneKey> {
+pub(crate) fn stage_one_key(engine: &EngineInner) -> Option<StageOneKey> {
     if !stage_one_is_described(engine) {
         return None;
     }
@@ -480,13 +525,15 @@ fn build_params(engine: &EngineInner, mask: &Mask) -> AreaMaskBuildParams {
 
 /// Build every composed area's mask whose key no longer holds (and every
 /// one with a range while there is no stage-1 key), and give back a
-/// group's texture once no area in it is composed. Failures are logged;
-/// the chain goes on.
-pub fn build(engine: &mut EngineInner) {
+/// group's texture once no area in it is composed. Every mask is tried; the
+/// first failure is returned (the live frame logs it and goes on, an
+/// export fails).
+pub fn build(engine: &mut EngineInner) -> Result<(), String> {
     let composed = composed(engine);
     if !composed.iter().any(|&c| c) && engine.masks.textures.iter().all(Option::is_none) && engine.masks.atlas.is_none() {
-        return;
+        return Ok(());
     }
+    let mut first_error: Option<String> = None;
     let size = (engine.doc_width, engine.doc_height);
     for group in 0..2 {
         let in_group = &composed[group * AREAS_PER_TEXTURE..(group + 1) * AREAS_PER_TEXTURE];
@@ -503,7 +550,9 @@ pub fn build(engine: &mut EngineInner) {
                     engine.texture_pool.set_nearest_filter(texture);
                     engine.masks.textures[group] = Some(texture);
                 }
-                Err(e) => crate::host::log(crate::host::LogLevel::Error, &format!("Area mask texture: {e}")),
+                Err(e) => {
+                    first_error.get_or_insert(format!("the mask texture: {e}"));
+                }
             }
         }
     }
@@ -513,6 +562,7 @@ pub fn build(engine: &mut EngineInner) {
     let mut is_rastered = false;
     let mut used = Used::default();
     for index in (0..MAX_AREAS).filter(|&i| composed[i]) {
+        // A group without its texture failed above.
         let Some(texture) = engine.masks.textures[index / AREAS_PER_TEXTURE] else { continue };
         let has_range = ranged(engine, index);
         // A range is kept only with a stage-1 key to keep it by.
@@ -533,7 +583,9 @@ pub fn build(engine: &mut EngineInner) {
         match build_area(engine, &mask, texture, index % AREAS_PER_TEXTURE, &mut used) {
             Ok(()) if is_kept => engine.masks.built[index] = Some(key),
             Ok(()) => {}
-            Err(e) => crate::host::log(crate::host::LogLevel::Error, &format!("Area mask {index}: {e}")),
+            Err(e) => {
+                first_error.get_or_insert(format!("area {index}: {e}"));
+            }
         }
     }
     if !is_rastered {
@@ -544,6 +596,7 @@ pub fn build(engine: &mut EngineInner) {
     }
     let first_unused = if used.ranges[1] { 2 } else if used.ranges[0] { 1 } else { 0 };
     engine.masks.delete_ranges(&mut engine.texture_pool, first_unused);
+    first_error.map_or(Ok(()), Err)
 }
 
 /// What one run of the chain drew of the scratch textures: the guide is
@@ -601,7 +654,6 @@ fn guide(engine: &mut EngineInner, used: &mut Used) -> Result<TextureHandle, Str
         .blend(Blend::Off)
         .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
         .draw(Target::Texture(guide));
-    engine.gpu().unbind_textures(1);
     if !is_drawn {
         return Err("the mask's guide or the composite is gone".to_string());
     }
@@ -632,7 +684,6 @@ fn refine_ranges(engine: &mut EngineInner, components: &[f32], guide: TextureHan
             .write_mask(ColorMask::channel(slot % AREAS_PER_TEXTURE))
             .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
             .draw(Target::Texture(target));
-        engine.gpu().unbind_textures(2);
         if !is_drawn {
             return Err("a smoothed range's texture or the composite is gone".to_string());
         }
@@ -681,27 +732,20 @@ fn build_area(engine: &mut EngineInner, mask: &Mask, texture: TextureHandle, cha
         .write_mask(ColorMask::channel(channel))
         .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
         .draw(Target::Texture(texture));
-    engine.gpu().unbind_textures(5);
     if is_drawn { Ok(()) } else { Err("the mask texture or the composite is gone".to_string()) }
 }
 
 /// `pass` with the built mask textures bound as `u_maskA` and `u_maskB`
-/// (`include/area_mask.wgsl`), each pointed at unit 0 when it is not
-/// built, as a sampler the pass does not read. Returns the pass and how
-/// many texture units this bound.
-pub fn bind<'a, P>(engine: &'a EngineInner, pass: Pass<'a, P>) -> (Pass<'a, P>, u32) {
-    let mut units = 0;
+/// (`include/area_mask.wgsl`); one not built is left unbound, as a
+/// sampler the pass does not read.
+pub fn bind<'a, P>(engine: &'a EngineInner, pass: Pass<'a, P>) -> Pass<'a, P> {
     let mut pass = pass;
     for (group, name) in ["u_maskA", "u_maskB"].into_iter().enumerate() {
-        pass = match engine.masks.textures[group].filter(|&t| engine.gpu().has_texture(t)) {
-            Some(texture) => {
-                units += 1;
-                pass.texture(name, texture)
-            }
-            None => pass.sampler_unit(name, 0),
-        };
+        if let Some(texture) = engine.masks.textures[group].filter(|&t| engine.gpu().has_texture(t)) {
+            pass = pass.texture(name, texture);
+        }
     }
-    (pass, units)
+    pass
 }
 
 #[cfg(test)]

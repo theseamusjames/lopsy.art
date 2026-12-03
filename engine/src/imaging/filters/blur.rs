@@ -50,11 +50,11 @@ fn separable<P: Uniforms>(
     shader: &ShaderProgram<P>,
     params: impl Fn([f32; 2]) -> P,
 ) -> Staged {
-    im.gpu.pass(shader, params([1.0, 0.0]))
+    let _ = im.gpu.pass(shader, params([1.0, 0.0]))
         .texture("u_tex", src)
         .viewport(0, 0, w as i32, h as i32)
         .draw(scratch.a.target());
-    im.gpu.pass(shader, params([0.0, 1.0]))
+    let _ = im.gpu.pass(shader, params([0.0, 1.0]))
         .texture("u_tex", scratch.a.texture)
         .viewport(0, 0, w as i32, h as i32)
         .draw(scratch.b.target());
@@ -116,11 +116,11 @@ pub fn unsharp_mask(
             .texture("u_tex", from)
             .viewport(0, 0, w as i32, h as i32)
     };
-    blur_pass(src, [1.0, 0.0]).draw(scratch.a.target());
-    blur_pass(scratch.a.texture, [0.0, 1.0]).draw(scratch.b.target());
+    let _ = blur_pass(src, [1.0, 0.0]).draw(scratch.a.target());
+    let _ = blur_pass(scratch.a.texture, [0.0, 1.0]).draw(scratch.b.target());
 
     // The source and its blur (scratch B) into scratch A.
-    im.gpu.pass(&im.shaders.sharpen, SharpenParams { amount, threshold: threshold as f32 })
+    let _ = im.gpu.pass(&im.shaders.sharpen, SharpenParams { amount, threshold: threshold as f32 })
         .texture("u_tex", src)
         .texture("u_blurredTex", scratch.b.texture)
         .viewport(0, 0, w as i32, h as i32)

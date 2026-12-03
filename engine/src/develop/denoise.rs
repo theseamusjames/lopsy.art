@@ -1,7 +1,7 @@
 //! The document's noise reduction with the working space (stage 2n): the
 //! GPU side of `lopsy_core::denoise`, whose module notes give the method,
 //! the noise model and what each slider does. It runs on the scene linear
-//! composite before haze and the tone pass (`compositor::scene_stages`),
+//! composite before haze and the tone pass (`chain::enter_working_space`),
 //! with no display encoding round it. Without the working space, and for an
 //! area's layer, noise reduction is [`super::detail::apply_noise_reduction`].
 //!
@@ -10,7 +10,7 @@
 //! guide into a second; then each later level (`denoise_level.wgsl`)
 //! ping-pongs between the two, the guide's texture being free after the
 //! first; then the finish (`denoise_finish.wgsl`) from the composite and
-//! the last level into scratch A, copied back over the composite, the
+//! the last level into scratch A, which becomes the composite, the
 //! smoothed chroma scaled to follow each pixel's luminance. At most
 //! two document-size pooled textures are held at once, and both go back to
 //! the pool on every path. Every read is `textureLoad` at an integer texel,
@@ -21,8 +21,8 @@ use lopsy_core::denoise::{self, DenoiseModel, Level, Strengths};
 use lopsy_core::detail::DetailSettings;
 use lopsy_core::working_space::{luma, Gamut};
 
-use super::detail::{log_error, scratch_to_composite};
 use super::tone::mat3;
+use crate::document::compositor::commit_scratch_a;
 use crate::engine::EngineInner;
 use crate::gpu::params::develop::{DenoiseFinishParams, DenoiseGuideParams, DenoiseLevelParams};
 use crate::gpu::pass::{Blend, Target};
@@ -38,11 +38,9 @@ pub fn document_model(engine: &EngineInner, s: &DetailSettings) -> DenoiseModel 
 
 /// Noise reduction over the composite, when the document's detail settings
 /// reduce noise and the model keeps a level. With the working space only.
-pub fn apply(engine: &mut EngineInner) {
-    let Some(s) = engine.detail.filter(DetailSettings::reduces_noise) else { return };
-    if let Err(e) = run(engine, &s) {
-        log_error("Noise reduction", &e);
-    }
+pub fn apply(engine: &mut EngineInner) -> Result<(), String> {
+    let Some(s) = engine.detail.filter(DetailSettings::reduces_noise) else { return Ok(()) };
+    run(engine, &s)
 }
 
 fn run(engine: &mut EngineInner, s: &DetailSettings) -> Result<(), String> {
@@ -62,7 +60,8 @@ fn run(engine: &mut EngineInner, s: &DetailSettings) -> Result<(), String> {
     let result = passes(engine, s, &model, first, second);
     engine.texture_pool.release(first);
     engine.texture_pool.release(second);
-    result
+    result?;
+    commit_scratch_a(engine, true)
 }
 
 fn drawn(is_drawn: bool, what: &str) -> Result<(), String> {
@@ -83,7 +82,6 @@ fn passes(engine: &EngineInner, s: &DetailSettings, model: &DenoiseModel, a: Tex
         .blend(Blend::Off)
         .viewport(0, 0, w, h)
         .draw(Target::Texture(a));
-    engine.gpu().unbind_textures(1);
     drawn(is_drawn, "the guide")?;
 
     let level_params = |level: &Level| level_params(level, model, &st, camera, weights);
@@ -95,7 +93,6 @@ fn passes(engine: &EngineInner, s: &DetailSettings, model: &DenoiseModel, a: Tex
         .blend(Blend::Off)
         .viewport(0, 0, w, h)
         .draw(Target::Texture(b));
-    engine.gpu().unbind_textures(2);
     drawn(is_drawn, "the first level")?;
 
     let (mut last, mut next) = (b, a);
@@ -108,7 +105,6 @@ fn passes(engine: &EngineInner, s: &DetailSettings, model: &DenoiseModel, a: Tex
                 .blend(Blend::Off)
                 .viewport(0, 0, w, h)
                 .draw(Target::Texture(next));
-            engine.gpu().unbind_textures(1);
             drawn(is_drawn, "a level")?;
             (last, next) = (next, last);
         }
@@ -132,10 +128,7 @@ fn passes(engine: &EngineInner, s: &DetailSettings, model: &DenoiseModel, a: Tex
         .blend(Blend::Off)
         .viewport(0, 0, w, h)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(2);
-    drawn(is_drawn, "the finish")?;
-    scratch_to_composite(engine);
-    Ok(())
+    drawn(is_drawn, "the finish")
 }
 
 /// A level's uniforms (`include/denoise_level.wgsl`).

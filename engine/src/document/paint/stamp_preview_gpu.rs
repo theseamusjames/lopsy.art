@@ -67,7 +67,7 @@ pub(crate) fn draw(engine: &mut EngineInner, fb_w: i32, fb_h: i32) {
         return;
     };
 
-    engine
+    let _ = engine
         .pass(&engine.shaders.stamp_preview, StampPreviewParams {
             resolution: [fb_w as f32, fb_h as f32],
             zoom: engine.viewport.zoom as f32,

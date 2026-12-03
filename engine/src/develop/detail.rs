@@ -6,8 +6,8 @@
 //! reduction with the working space is [`super::denoise`]'s.
 //!
 //! Each stage reads the composite, makes the blurred copies it needs in
-//! pooled textures, combines them into scratch A and copies that back
-//! texel for texel. Large blurs (σ above `PYRAMID_SIGMA` working pixels)
+//! pooled textures, and combines them into scratch A, which then becomes
+//! the composite (`compositor::commit_scratch_a`). Large blurs (σ above `PYRAMID_SIGMA` working pixels)
 //! box-downscale by `ceil(σ / 2)` with `thumbnail_box.wgsl`, blur the small
 //! image by the remaining σ and are read back bilinearly, so their cost
 //! does not grow with the radius. Every stage is `None` by default; then
@@ -19,6 +19,7 @@ use lopsy_core::tile;
 use lopsy_core::linear_detail::{self, Statistic};
 use lopsy_core::working_space::{luma, Gamut};
 
+use crate::document::compositor::commit_scratch_a;
 use crate::engine::EngineInner;
 use crate::gpu::params::core::ThumbnailBoxParams;
 use crate::gpu::params::develop::{
@@ -27,10 +28,6 @@ use crate::gpu::params::develop::{
 };
 use crate::gpu::pass::{Blend, Target};
 use crate::gpu::texture_pool::TextureHandle;
-
-pub(crate) fn log_error(what: &str, e: &str) {
-    crate::host::log(crate::host::LogLevel::Error, &format!("{what}: {e}"));
-}
 
 /// One separable blur pass of `src` into `dst`, drawing `rect` of it.
 fn blur_pass(engine: &EngineInner, src: TextureHandle, dst: TextureHandle, rect: Rect, horizontal: bool, sigma: f32) -> Result<(), String> {
@@ -42,7 +39,6 @@ fn blur_pass(engine: &EngineInner, src: TextureHandle, dst: TextureHandle, rect:
         .blend(Blend::Off)
         .viewport(rect.x, rect.y, rect.width as i32, rect.height as i32)
         .draw(Target::Texture(dst));
-    engine.gpu().unbind_textures(1);
     if drawn { Ok(()) } else { Err("blur pass did not draw".to_string()) }
 }
 
@@ -123,7 +119,6 @@ fn blur(engine: &mut EngineInner, src: TextureHandle, w: u32, h: u32, sigma: f32
         .blend(Blend::Off)
         .viewport(rect.x, rect.y, rect.width as i32, rect.height as i32)
         .draw(Target::Texture(a));
-    engine.gpu().unbind_textures(1);
     let low_sigma = sigma / factor as f32;
     let result = if drawn { Ok(()) } else { Err("downscale did not draw".to_string()) }
         .and_then(|_| blur_pass(engine, a, b, rect, true, low_sigma))
@@ -138,28 +133,15 @@ fn blur(engine: &mut EngineInner, src: TextureHandle, w: u32, h: u32, sigma: f32
     }
 }
 
-/// Copy scratch A over the composite, texel for texel.
-pub(crate) fn scratch_to_composite(engine: &EngineInner) {
-    engine
-        .pass(&engine.shaders.copy_exact, ())
-        .texture("u_tex", engine.scratch_texture_a)
-        .blend(Blend::Off)
-        .viewport(0, 0, engine.doc_width as i32, engine.doc_height as i32)
-        .draw(Target::Framebuffer(engine.composite_fbo));
-    engine.gpu().unbind_textures(1);
-}
-
 /// Noise reduction on the composite, when the detail settings reduce
 /// noise: on display-encoded values after the tone pass (without the
 /// working space, and an area layer's with it), never clamped with the
 /// working space. The document's own with the working space is
 /// [`super::denoise::apply`].
-pub fn apply_noise_reduction(engine: &mut EngineInner) {
+pub fn apply_noise_reduction(engine: &mut EngineInner) -> Result<(), String> {
     let run = NoiseRun { keep_negative: engine.working_space.is_some() };
-    let Some(s) = engine.detail.filter(DetailSettings::reduces_noise) else { return };
-    if let Err(e) = noise_reduction(engine, &s, run) {
-        log_error("Noise reduction", &e);
-    }
+    let Some(s) = engine.detail.filter(DetailSettings::reduces_noise) else { return Ok(()) };
+    noise_reduction(engine, &s, run)
 }
 
 fn noise_reduction(engine: &mut EngineInner, s: &DetailSettings, run: NoiseRun) -> Result<(), String> {
@@ -180,37 +162,28 @@ fn noise_reduction(engine: &mut EngineInner, s: &DetailSettings, run: NoiseRun) 
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(2);
     engine.texture_pool.release(chroma.texture);
-    if drawn {
-        scratch_to_composite(engine);
-    }
-    Ok(())
+    commit_scratch_a(engine, drawn)
 }
 
 /// Sharpening on the composite, when the document's detail settings sharpen.
-pub fn apply_sharpening(engine: &mut EngineInner) {
-    let Some(s) = engine.detail.filter(DetailSettings::sharpens) else { return };
-    if let Err(e) = sharpening(engine, &s, false) {
-        log_error("Sharpening", &e);
-    }
+pub fn apply_sharpening(engine: &mut EngineInner) -> Result<(), String> {
+    let Some(s) = engine.detail.filter(DetailSettings::sharpens) else { return Ok(()) };
+    sharpening(engine, &s, false)
 }
 
 /// The live frame's sharpening: as `apply_sharpening`, or, while
 /// `engine.detail_mask_view` is on and detail settings are set, the
 /// sharpening edge mask as grey (white where it sharpens fully) in place of
 /// the image. Exports, and the live frame's photo that the statistics keep
-/// while the view is on (`compositor::run_live_develop_chain`), call
+/// while the view is on (`develop::chain::run_live`), call
 /// `apply_sharpening` and never show the mask.
-pub fn apply_sharpening_live(engine: &mut EngineInner) {
+pub fn apply_sharpening_live(engine: &mut EngineInner) -> Result<(), String> {
     if !engine.detail_mask_view {
-        apply_sharpening(engine);
-        return;
+        return apply_sharpening(engine);
     }
-    let Some(s) = engine.detail else { return };
-    if let Err(e) = sharpening(engine, &s, true) {
-        log_error("Sharpening mask", &e);
-    }
+    let Some(s) = engine.detail else { return Ok(()) };
+    sharpening(engine, &s, true)
 }
 
 fn sharpening(engine: &mut EngineInner, s: &DetailSettings, mask_view: bool) -> Result<(), String> {
@@ -225,20 +198,14 @@ fn sharpening(engine: &mut EngineInner, s: &DetailSettings, mask_view: bool) -> 
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(2);
     engine.texture_pool.release(blurred.texture);
-    if drawn {
-        scratch_to_composite(engine);
-    }
-    Ok(())
+    commit_scratch_a(engine, drawn)
 }
 
 /// Haze and local contrast on the composite, when set and not all zero.
-pub fn apply_local_contrast(engine: &mut EngineInner) {
-    let Some(s) = engine.local_contrast.filter(LocalContrastSettings::is_active) else { return };
-    if let Err(e) = local_contrast(engine, &s) {
-        log_error("Local contrast", &e);
-    }
+pub fn apply_local_contrast(engine: &mut EngineInner) -> Result<(), String> {
+    let Some(s) = engine.local_contrast.filter(LocalContrastSettings::is_active) else { return Ok(()) };
+    local_contrast(engine, &s)
 }
 
 fn local_contrast(engine: &mut EngineInner, s: &LocalContrastSettings) -> Result<(), String> {
@@ -269,13 +236,9 @@ fn local_contrast(engine: &mut EngineInner, s: &LocalContrastSettings) -> Result
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(3);
     engine.texture_pool.release(small.texture);
     engine.texture_pool.release(large.texture);
-    if drawn {
-        scratch_to_composite(engine);
-    }
-    Ok(())
+    commit_scratch_a(engine, drawn)
 }
 
 /// The statistics image of the composite (`luminance_stats.wgsl`), in a
@@ -296,7 +259,6 @@ fn statistics(engine: &mut EngineInner, what: Statistic) -> Result<TextureHandle
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Texture(target));
-    engine.gpu().unbind_textures(1);
     if drawn {
         Ok(target)
     } else {
@@ -308,11 +270,9 @@ fn statistics(engine: &mut EngineInner, what: Statistic) -> Result<TextureHandle
 /// Large and small details on the rendered linear composite, with the
 /// working space, when either is set and not zero
 /// (`lopsy_core::linear_detail`). Haze is not part of it.
-pub fn apply_local_contrast_linear(engine: &mut EngineInner) {
-    let Some(s) = engine.local_contrast.filter(linear_detail::local_contrast_draws) else { return };
-    if let Err(e) = local_contrast_linear(engine, &s) {
-        log_error("Local contrast", &e);
-    }
+pub fn apply_local_contrast_linear(engine: &mut EngineInner) -> Result<(), String> {
+    let Some(s) = engine.local_contrast.filter(linear_detail::local_contrast_draws) else { return Ok(()) };
+    local_contrast_linear(engine, &s)
 }
 
 fn local_contrast_linear(engine: &mut EngineInner, s: &LocalContrastSettings) -> Result<(), String> {
@@ -349,22 +309,16 @@ fn local_contrast_linear(engine: &mut EngineInner, s: &LocalContrastSettings) ->
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(3);
     engine.texture_pool.release(small.texture);
     engine.texture_pool.release(large.texture);
-    if drawn {
-        scratch_to_composite(engine);
-    }
-    Ok(())
+    commit_scratch_a(engine, drawn)
 }
 
 /// Haze on the scene linear composite, with the working space, when set and
 /// not zero (`lopsy_core::linear_detail`).
-pub fn apply_haze(engine: &mut EngineInner) {
-    let Some(s) = engine.local_contrast.filter(linear_detail::haze_draws) else { return };
-    if let Err(e) = haze(engine, &s) {
-        log_error("Haze", &e);
-    }
+pub fn apply_haze(engine: &mut EngineInner) -> Result<(), String> {
+    let Some(s) = engine.local_contrast.filter(linear_detail::haze_draws) else { return Ok(()) };
+    haze(engine, &s)
 }
 
 fn haze(engine: &mut EngineInner, s: &LocalContrastSettings) -> Result<(), String> {
@@ -388,10 +342,6 @@ fn haze(engine: &mut EngineInner, s: &LocalContrastSettings) -> Result<(), Strin
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
-    engine.gpu().unbind_textures(2);
     engine.texture_pool.release(veil.texture);
-    if drawn {
-        scratch_to_composite(engine);
-    }
-    Ok(())
+    commit_scratch_a(engine, drawn)
 }

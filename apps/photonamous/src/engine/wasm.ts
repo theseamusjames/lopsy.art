@@ -70,19 +70,22 @@ export const sampleColor = readbacks.asyncReadback(rawSampleColor, 'any-time');
  * engine's doc comment says to wrap it with 'any-time').
  */
 export const readDevelopHistogram = readbacks.asyncReadback(rawReadDevelopHistogram, 'any-time');
-/** The white balance picker's answer. It reads the source and changes nothing, so it need not wait its turn. */
-export const sampleNeutralWhiteBalance = readbacks.asyncReadback(rawSampleNeutralWhiteBalance, 'any-time');
+/**
+ * The white balance picker's answer. It composites the layers again to read
+ * them, which replaces the frame in the composite, so it waits its turn.
+ */
+export const sampleNeutralWhiteBalance = readbacks.asyncReadback(rawSampleNeutralWhiteBalance);
 /**
  * The range pickers' answer, `[L, a, b]` of the photo before any edit around
- * a point. It reads the source and changes nothing, so it need not wait its turn.
+ * a point. It composites the layers again to read them, so it waits its turn.
  */
-export const sampleMaskReference = readbacks.asyncReadback(rawSampleMaskReference, 'any-time');
+export const sampleMaskReference = readbacks.asyncReadback(rawSampleMaskReference);
 /**
  * A spot fix's automatic source, `[dx, dy]` in document pixels or empty, chosen
- * on the photo before any edit. It reads the source and changes nothing, so it
- * need not wait its turn.
+ * on the photo before any edit. It composites the layers again to read them,
+ * so it waits its turn.
  */
-export const findSpotSource = readbacks.asyncReadback(rawFindSpotSource, 'any-time');
+export const findSpotSource = readbacks.asyncReadback(rawFindSpotSource);
 /**
  * Auto tone's scene statistics (8 floats). It renders a live frame of the
  * engine's current state and changes nothing in the document, so it need

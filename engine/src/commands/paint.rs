@@ -13,6 +13,32 @@ use crate::gpu::texture_pool::TextureHandle;
 use crate::task::Cx;
 use crate::{document::paint::brush_gpu, document::paint::clone_stamp_gpu, document::paint::dodge_burn_gpu, document::paint::healing_brush_gpu, document::mask_paint_gpu, document::paint::smudge_gpu, document::paint::sponge_gpu};
 
+/// The most sub-brush tips (symmetry copies) the cache holds.
+pub const MAX_SUB_BRUSH_TIPS: u32 = 256;
+
+/// The texels of a `width`×`height` brush image a host sent, checked: at
+/// most the GPU's texture size a side, so the count (and the buffers made
+/// from it, four bytes a texel at most) cannot wrap.
+fn tip_texels(engine: &EngineInner, width: u32, height: u32) -> Result<usize, String> {
+    let max = engine.texture_pool.max_size();
+    if width > max || height > max {
+        return Err(format!("A {width}x{height} brush image is larger than the GPU's textures"));
+    }
+    (width as usize)
+        .checked_mul(height as usize)
+        .filter(|n| n.checked_mul(4).is_some())
+        .ok_or_else(|| format!("A {width}x{height} brush image is too large"))
+}
+
+/// A sub-brush tip's slot, checked against [`MAX_SUB_BRUSH_TIPS`] so a host's
+/// index cannot grow the cache without bound.
+fn sub_tip_slot(index: u32) -> Result<usize, String> {
+    if index >= MAX_SUB_BRUSH_TIPS {
+        return Err(format!("Sub-brush tip {index} is past the last ({})", MAX_SUB_BRUSH_TIPS - 1));
+    }
+    Ok(index as usize)
+}
+
 // ============================================================
 // Brush / Paint Operations
 // ============================================================
@@ -84,7 +110,7 @@ pub fn end_stroke(engine: &mut EngineInner, layer_id: &str) {
 }
 
 pub fn upload_brush_tip(engine: &mut EngineInner, data: &[u8], width: u32, height: u32) -> Result<(), String> {
-    let pixel_count = (width * height) as usize;
+    let pixel_count = tip_texels(engine, width, height)?;
     let mut sharp = vec![0u8; pixel_count];
     for i in 0..pixel_count {
         sharp[i] = if i < data.len() { data[i] } else { 0 };
@@ -137,7 +163,7 @@ pub fn upload_brush_tip(engine: &mut EngineInner, data: &[u8], width: u32, heigh
 }
 
 pub fn upload_brush_tip_rgba(engine: &mut EngineInner, data: &[u8], width: u32, height: u32) -> Result<(), String> {
-    let pixel_count = (width * height) as usize;
+    let pixel_count = tip_texels(engine, width, height)?;
     let expected_len = pixel_count * 4;
     if data.len() < expected_len {
         return Err("RGBA brush tip data too short".to_string());
@@ -191,14 +217,14 @@ pub fn set_brush_dab_transform(engine: &mut EngineInner, m00: f32, m01: f32, m10
 }
 
 pub fn cache_sub_brush_tip(engine: &mut EngineInner, index: u32, data: &[u8], width: u32, height: u32) -> Result<(), String> {
-    let idx = index as usize;
+    let idx = sub_tip_slot(index)?;
     while engine.brush.sub_brush_tips.len() <= idx {
         engine.brush.sub_brush_tips.push(None);
     }
     if let Some((old_handle, _, _, _)) = engine.brush.sub_brush_tips[idx].take() {
         engine.texture_pool.release(old_handle);
     }
-    let pixel_count = (width * height) as usize;
+    let pixel_count = tip_texels(engine, width, height)?;
     let mut sharp = vec![0u8; pixel_count];
     for i in 0..pixel_count {
         sharp[i] = if i < data.len() { data[i] } else { 0 };
@@ -243,14 +269,14 @@ pub fn cache_sub_brush_tip(engine: &mut EngineInner, index: u32, data: &[u8], wi
 }
 
 pub fn cache_sub_brush_tip_rgba(engine: &mut EngineInner, index: u32, data: &[u8], width: u32, height: u32) -> Result<(), String> {
-    let idx = index as usize;
+    let idx = sub_tip_slot(index)?;
     while engine.brush.sub_brush_tips.len() <= idx {
         engine.brush.sub_brush_tips.push(None);
     }
     if let Some((old_handle, _, _, _)) = engine.brush.sub_brush_tips[idx].take() {
         engine.texture_pool.release(old_handle);
     }
-    let pixel_count = (width * height) as usize;
+    let pixel_count = tip_texels(engine, width, height)?;
     let expected_len = pixel_count * 4;
     if data.len() < expected_len {
         return Err("RGBA sub-brush tip data too short".to_string());
@@ -319,8 +345,9 @@ pub fn clear_sub_brush_tip_cache(engine: &mut EngineInner) {
 }
 
 pub fn upload_brush_texture(engine: &mut EngineInner, data: &[u8], width: u32, height: u32) -> Result<(), String> {
-    let mut rgba = vec![0u8; (width * height * 4) as usize];
-    for i in 0..(width * height) as usize {
+    let pixel_count = tip_texels(engine, width, height)?;
+    let mut rgba = vec![0u8; pixel_count * 4];
+    for i in 0..pixel_count {
         let v = if i < data.len() { data[i] } else { 0 };
         rgba[i * 4] = v;
         rgba[i * 4 + 1] = v;
