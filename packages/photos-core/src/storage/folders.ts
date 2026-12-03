@@ -17,7 +17,7 @@ export async function ensureFolderPath(
   properties?: Readonly<Record<string, string>>,
 ): Promise<FileId> {
   let parentId = rootId;
-  let key = rootId;
+  let key: string = rootId;
   for (const segment of segments) {
     key = `${key}/${segment}`;
     let pending = cache.get(key);

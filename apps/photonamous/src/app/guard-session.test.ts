@@ -5,6 +5,7 @@ import { LibraryReadOnlyError } from '@lopsy/photos-core/library/session';
 import { NEWER_PIPELINE_MESSAGE, NewerPipelineError } from '@lopsy/photos-core/library/pipeline';
 import { FakeSession } from './fake/fake-session';
 import { attempt, attemptAsync, guardSession, READ_ONLY_MESSAGE, WriteRefused } from './guard-session';
+import { readId } from '@lopsy/photos-core/core/id';
 
 function throwing(error: Error): LibrarySession {
   const session = new FakeSession('memory', 'Test');
@@ -19,7 +20,7 @@ describe('guardSession', () => {
   it('turns a lost lock into a message', () => {
     const messages: string[] = [];
     const guarded = guardSession(throwing(new LibraryLockLostError()), (m) => messages.push(m));
-    expect(() => guarded.setMarks(['a'], { rating: 1 })).toThrow(WriteRefused);
+    expect(() => guarded.setMarks([readId('a')], { rating: 1 })).toThrow(WriteRefused);
     expect(messages).toEqual([LOCK_LOST_MESSAGE]);
   });
 
@@ -27,14 +28,14 @@ describe('guardSession', () => {
     const messages: string[] = [];
     const guarded = guardSession(throwing(new LibraryReadOnlyError()), (m) => messages.push(m));
     // A command that says what it did catches the refusal once and says nothing more.
-    expect(attempt(() => guarded.setMarks(['a'], { rating: 1 }))).toBe(false);
+    expect(attempt(() => guarded.setMarks([readId('a')], { rating: 1 }))).toBe(false);
     expect(messages).toEqual([READ_ONLY_MESSAGE]);
   });
 
   it('turns a version from a newer pipeline into a message', () => {
     const messages: string[] = [];
     const guarded = guardSession(throwing(new NewerPipelineError()), (m) => messages.push(m));
-    expect(() => guarded.setMarks(['a'], { rating: 1 })).toThrow(NEWER_PIPELINE_MESSAGE);
+    expect(() => guarded.setMarks([readId('a')], { rating: 1 })).toThrow(NEWER_PIPELINE_MESSAGE);
     expect(messages).toEqual([NEWER_PIPELINE_MESSAGE]);
   });
 
@@ -50,8 +51,8 @@ describe('guardSession', () => {
 
   it('lets other errors through and leaves reads alone', () => {
     const guarded = guardSession(throwing(new Error('boom')), () => {});
-    expect(() => guarded.setMarks(['a'], { rating: 1 })).toThrow('boom');
-    expect(() => attempt(() => guarded.setMarks(['a'], { rating: 1 }))).toThrow('boom');
+    expect(() => guarded.setMarks([readId('a')], { rating: 1 })).toThrow('boom');
+    expect(() => attempt(() => guarded.setMarks([readId('a')], { rating: 1 }))).toThrow('boom');
     expect(guarded.getView().assets.size).toBe(0);
     expect(guarded.libraryId).toMatch(/^library-/);
   });

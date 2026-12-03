@@ -10,13 +10,16 @@ import { PreviewRefresher, staleVersions, type PreviewRefresherOptions } from '.
 import { FakeSession } from './fake/fake-session';
 import { StorageError } from '@lopsy/photos-core/core/errors';
 import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { AssetId } from '@lopsy/photos-core/library/types';
+import type { FileId } from '@lopsy/photos-core/storage/types';
 
 async function library(): Promise<{ session: LibrarySession; assetId: string; versionId: VersionId }> {
   const adapter = new MemoryAdapter();
   const session = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: false, lock: new NoopLibraryLock() });
   const { assetId, versionId } = session.addAsset({
     kind: 'original',
-    fileId: 'original',
+    fileId: readId('original'),
     sha256: 'x',
     fileName: 'a.jpg',
     byteSize: 3,
@@ -36,7 +39,7 @@ async function library(): Promise<{ session: LibrarySession; assetId: string; ve
     source: null,
     renderFileId: null,
   });
-  const ref = (size: string): PreviewRef => ({ fileId: `${versionId}-${size}`, recipeHash: recipeHash(DEFAULT_RECIPE), pipeline: PIPELINE_VERSION, width: 3, height: 2 });
+  const ref = (size: string): PreviewRef => ({ fileId: readId(`${versionId}-${size}`), recipeHash: recipeHash(DEFAULT_RECIPE), pipeline: PIPELINE_VERSION, width: 3, height: 2 });
   session.setPreviews(versionId, { thumb: ref('thumb'), screen: ref('screen') });
   return { session, assetId, versionId };
 }
@@ -81,7 +84,7 @@ function harness(session: LibrarySession, render?: PreviewRefresherOptions['rend
       }),
     store: async (versionId, previews) => {
       h.stored.push({ versionId, hash: previews.recipeHash });
-      const ref = (size: string): PreviewRef => ({ fileId: `${versionId}-${size}-${previews.recipeHash}`, recipeHash: previews.recipeHash, pipeline: PIPELINE_VERSION, width: 3, height: 2 });
+      const ref = (size: string): PreviewRef => ({ fileId: readId(`${versionId}-${size}-${previews.recipeHash}`), recipeHash: previews.recipeHash, pipeline: PIPELINE_VERSION, width: 3, height: 2 });
       session.setPreviews(versionId, { thumb: ref('thumb'), screen: ref('screen') });
     },
     reuse: (versionId, thumb, screen) => {
@@ -105,10 +108,10 @@ describe('background previews', () => {
 
   it('finds a Lopsy document edited on its flattened render, but not one saved without a render', async () => {
     const { session } = await library();
-    const lopsyDocument = (fileName: string, renderFileId: string | null) =>
+    const lopsyDocument = (fileName: string, renderFileId: FileId | null) =>
       session.addAsset({
         kind: 'document',
-        fileId: `${fileName}-file`,
+        fileId: readId(`${fileName}-file`),
         sha256: fileName,
         fileName,
         byteSize: 3,
@@ -128,7 +131,7 @@ describe('background previews', () => {
         source: null,
         renderFileId,
       }).versionId;
-    const rendered = lopsyDocument('poster.lopsy', 'poster-render');
+    const rendered = lopsyDocument('poster.lopsy', readId<FileId>('poster-render'));
     const bare = lopsyDocument('old.lopsy', null);
     for (const versionId of [rendered, bare]) {
       for (const size of ['thumb', 'screen'] as const) {
@@ -189,7 +192,7 @@ describe('background previews', () => {
   it('reuses previews of a version of the same photo with the same recipe', async () => {
     const { session, assetId, versionId } = await library();
     const h = harness(session);
-    const second = session.createVersion(assetId, 'Version 2');
+    const second = session.createVersion(readId(assetId), 'Version 2');
     await h.settle();
     expect(h.reused).toEqual([second]);
     expect(h.renders).toEqual([]);
@@ -218,7 +221,7 @@ describe('background previews', () => {
       session.setPreviews(versionId, { [size]: { fileId: `other-${size}`, recipeHash: hash, pipeline: PIPELINE_VERSION + 1, width: 3, height: 2 } });
     }
     const h = harness(session);
-    const second = session.createVersion(assetId, 'Version 2');
+    const second = session.createVersion(readId(assetId), 'Version 2');
     await h.settle();
     // It may reuse the first version's new render, never the files the other pipeline made.
     expect(session.getView().versions.get(second)?.thumb).toMatchObject({ pipeline: PIPELINE_VERSION });
@@ -229,7 +232,7 @@ describe('background previews', () => {
     const fake = new FakeSession('memory', 'Test');
     const { assetId } = fake.addAsset({
       kind: 'original',
-      fileId: 'original',
+      fileId: readId('original'),
       sha256: 'x',
       fileName: 'a.jpg',
       byteSize: 3,
@@ -280,7 +283,7 @@ describe('background previews', () => {
     });
     session.editRecipe(versionId, { 'tone.exposure': 0.5 }, 'Preset');
     await h.settle();
-    session.setMarks([session.getView().versions.get(versionId)?.assetId ?? ''], { rating: 3 });
+    session.setMarks([session.getView().versions.get(versionId)?.assetId ?? readId<AssetId>('')], { rating: 3 });
     await h.settle();
     expect(calls).toBe(1);
     expect(h.refresher.getProgress().failed).toBe(1);
@@ -315,7 +318,7 @@ describe('background previews', () => {
     expect(calls).toBe(1);
     expect(h.refresher.getProgress().failed).toBe(0);
     // Another library change does not try it again before its time.
-    session.setMarks([session.getView().versions.get(versionId)?.assetId ?? ''], { rating: 3 });
+    session.setMarks([session.getView().versions.get(versionId)?.assetId ?? readId<AssetId>('')], { rating: 3 });
     await h.settle();
     expect(calls).toBe(1);
     expect(timers.map((t) => t.ms)).toEqual([10]);
@@ -345,7 +348,7 @@ describe('background previews on demand (review 2.6)', () => {
   async function versions(count: number): Promise<{ session: LibrarySession; ids: VersionId[] }> {
     const { session, assetId } = await library();
     const ids: VersionId[] = [];
-    for (let i = 0; i < count; i++) ids.push(session.createVersion(assetId, `V${i}`, recipeOf({ tone: { exposure: (i + 1) / 10 } })));
+    for (let i = 0; i < count; i++) ids.push(session.createVersion(readId(assetId), `V${i}`, recipeOf({ tone: { exposure: (i + 1) / 10 } })));
     return { session, ids };
   }
 

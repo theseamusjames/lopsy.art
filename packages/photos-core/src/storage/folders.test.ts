@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ensureFolderPath, TakenNames } from './folders';
 import type { FolderCache } from './folders';
 import { TestMemoryAdapter } from '../import/test-support/memory-adapter';
+import { readId } from '../core/id';
 
 describe('TakenNames', () => {
   it('adds (2), (3) before the extension', () => {
@@ -38,7 +39,7 @@ describe('ensureFolderPath', () => {
     const adapter = new TestMemoryAdapter();
     const root = await adapter.getRoot();
     const cache: FolderCache = new Map();
-    await expect(ensureFolderPath(adapter, 'missing', ['2026'], cache)).rejects.toThrow();
+    await expect(ensureFolderPath(adapter, readId('missing'), ['2026'], cache)).rejects.toThrow();
     expect(cache.size).toBe(0);
     expect(await ensureFolderPath(adapter, root.id, ['2026'], cache)).toBeTruthy();
   });

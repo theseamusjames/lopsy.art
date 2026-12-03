@@ -8,6 +8,7 @@
 import { StorageError } from '../../core/errors';
 import type { ChangePage, FileId, NewFile, StorageAdapter, StorageQuota, StoredFile, WriteOptions } from '../../storage/types';
 import { sha256Hex } from '../../storage/content-hash';
+import { readId } from '../../core/id';
 
 interface Entry {
   file: StoredFile;
@@ -43,7 +44,7 @@ export class TestMemoryAdapter implements StorageAdapter {
     content: Blob,
     sha256: string | null,
   ): FileId {
-    const id = `f${this.nextId++}`;
+    const id = readId<FileId>(`f${this.nextId++}`);
     this.files.set(id, {
       content,
       file: {

@@ -13,6 +13,7 @@ import type { FileId, StorageAdapter } from '../storage/types';
 import { newId } from './ids';
 import { ROLES } from './layout';
 import type { Json, LibrarySession, LibraryView } from './types';
+import { readId } from '../core/id';
 
 export const PRINT_PROFILE_PREFIX = 'printProfile.';
 export const PRINT_PROFILES_FOLDER = 'print profiles';
@@ -45,7 +46,7 @@ export function parsePrintProfile(id: string, value: Json | undefined): PrintPro
   if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0 || bytes > MAX_PRINT_PROFILE_BYTES) return null;
   if (typeof addedAt !== 'string' || addedAt.length > 40) return null;
   if (id.length === 0 || id.length > 100) return null;
-  return { id, name, fileId, device, bytes, addedAt };
+  return { id, name, fileId: readId<FileId>(fileId), device, bytes, addedAt };
 }
 
 /** The library's profiles, by name. */

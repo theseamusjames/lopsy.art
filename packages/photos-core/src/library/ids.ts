@@ -1,4 +1,7 @@
 /** UUIDv7 (spec 7): time-ordered, so IDs made on one device sort by creation. */
+
+import { readId, type Id } from '../core/id';
+
 const POOL_IDS = 256;
 let pool = new Uint8Array(0);
 let poolOffset = 0;
@@ -15,7 +18,11 @@ function randomBytes16(): Uint8Array {
   return bytes;
 }
 
-export function newId(now: number = Date.now()): string {
+/**
+ * A new id: a UUIDv7, so ids made on one device sort by creation. Its kind
+ * is the one asked for (`newId<AssetId>()`) or taken from where it goes.
+ */
+export function newId<I extends Id<string>>(now: number = Date.now()): I {
   const bytes = randomBytes16();
   let ms = Math.max(0, Math.floor(now));
   for (let i = 5; i >= 0; i--) {
@@ -25,7 +32,7 @@ export function newId(now: number = Date.now()): string {
   bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x70;
   bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return readId<I>(`${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`);
 }
 
 /** The digits of a short ID's time: base 36 holds 36^9 ms (over 3,000 years) in nine. */

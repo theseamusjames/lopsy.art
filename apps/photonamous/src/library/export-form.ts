@@ -18,6 +18,7 @@ import { DEFAULT_WATERMARK, hasWatermark, watermarkProblem, type ExportWatermark
 import { WEBP_MAX_SIDE } from '@lopsy/photos-core/export/webp';
 import { allowsEnlarge, outputSize, pngDepthOf, sizingOf, zipsDownload, type PixelSize, type SizeSpec } from './export-size';
 import { editableLimit, heldSize } from '../engine/full-size';
+import type { VersionId } from '@lopsy/photos-core/library/types';
 
 /**
  * The colour spaces the dialog offers for a format: sRGB and Display P3
@@ -570,7 +571,7 @@ const LISTED_FAILURES = 3;
  * photos it stopped: "a.jpg, b.jpg and 4 more: the reason". In a large
  * export "2 failed" alone does not say which two to look at.
  */
-export function failureLines(failures: readonly { readonly versionId: string; readonly error: string }[], nameOf: (versionId: string) => string | null): string[] {
+export function failureLines(failures: readonly { readonly versionId: VersionId; readonly error: string }[], nameOf: (versionId: VersionId) => string | null): string[] {
   const byReason = new Map<string, string[]>();
   for (const failure of failures) {
     const names = byReason.get(failure.error) ?? [];

@@ -14,6 +14,8 @@
 
 import { loadScript, readGlobal } from '../../core/load-script';
 import { StorageError } from '../../core/errors';
+import { readId } from '../../core/id';
+import type { FileId } from '../types';
 
 const GAPI_SCRIPT_URL = 'https://apis.google.com/js/api.js';
 /** google.picker.Action.ERROR ("error"), compared by value: older loaders may not define it on the enum. */
@@ -93,7 +95,7 @@ async function loadPicker(): Promise<PickerNamespace> {
   return picker;
 }
 
-export async function pickDriveFiles(options: PickDriveFilesOptions): Promise<string[]> {
+export async function pickDriveFiles(options: PickDriveFilesOptions): Promise<FileId[]> {
   let api: PickerNamespace;
   try {
     api = await loadPicker();
@@ -102,7 +104,7 @@ export async function pickDriveFiles(options: PickDriveFilesOptions): Promise<st
   }
   const view = new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false);
   if (options.mimeTypes && options.mimeTypes.length > 0) view.setMimeTypes(options.mimeTypes.join(','));
-  return new Promise<string[]>((resolve, reject) => {
+  return new Promise<FileId[]>((resolve, reject) => {
     let builder = new api.PickerBuilder()
       .addView(view)
       .setAppId(options.appId)
@@ -114,7 +116,7 @@ export async function pickDriveFiles(options: PickDriveFilesOptions): Promise<st
       .setCallback((result) => {
         if (result.action === api.Action.PICKED) {
           picker.dispose();
-          resolve((result.docs ?? []).map((doc) => doc.id).filter((id): id is string => typeof id === 'string'));
+          resolve((result.docs ?? []).map((doc) => doc.id).filter((id): id is string => typeof id === 'string').map((id) => readId<FileId>(id)));
         } else if (result.action === api.Action.CANCEL) {
           picker.dispose();
           resolve([]);

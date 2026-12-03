@@ -15,6 +15,7 @@ import type {
   StorageQuota,
   StoredFile,
 } from '../../storage/types';
+import { readId } from '../../core/id';
 
 interface Entry {
   file: StoredFile;
@@ -195,7 +196,7 @@ export class TestAdapter implements StorageAdapter {
   private nextId(): FileId {
     this.counter += 1;
     // Opaque on purpose: nothing about a file can be read from its ID.
-    return `f${(this.counter * 2654435761 >>> 0).toString(36)}${this.counter.toString(36)}`;
+    return readId(`f${(this.counter * 2654435761 >>> 0).toString(36)}${this.counter.toString(36)}`);
   }
 
   private must(id: FileId): Entry {

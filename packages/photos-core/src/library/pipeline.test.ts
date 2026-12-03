@@ -9,11 +9,12 @@ import { loadNewestSnapshot } from './snapshot';
 import { TestAdapter } from './test-support/test-adapter';
 import type { Json, LibrarySession, NewAsset, Op, OpEnvelope, PreviewRef, Version } from './types';
 import { OP_SCHEMA_VERSION } from './validate';
+import { readId } from '../core/id';
 
 function photo(n: number): NewAsset {
   return {
     kind: 'original',
-    fileId: `file-${n}`,
+    fileId: readId(`file-${n}`),
     sha256: `sha-${n}`,
     fileName: `DSCF${1000 + n}.RAF`,
     byteSize: 30_000_000,
@@ -138,12 +139,12 @@ describe('the pipeline a version was edited with', () => {
     ]);
     const reader = await open(adapter);
     await reader.syncNow();
-    const version = reader.getView().versions.get('version-old');
+    const version = reader.getView().versions.get(readId('version-old'));
     expect(version?.recipe.pipeline).toBe(1);
     expect(version?.recipe.tone.exposure).toBe(0.7);
     // An edit made now leaves it unrecorded, so it keeps reading as 1.
-    reader.editRecipe('version-old', { 'tone.contrast': 10 }, 'Contrast');
-    expect(reader.getView().versions.get('version-old')?.recipe).toMatchObject({ pipeline: 1, tone: { exposure: 0.7, contrast: 10 } });
+    reader.editRecipe(readId('version-old'), { 'tone.contrast': 10 }, 'Contrast');
+    expect(reader.getView().versions.get(readId('version-old'))?.recipe).toMatchObject({ pipeline: 1, tone: { exposure: 0.7, contrast: 10 } });
   });
 
   it('reads as pipeline 1 when the leaf is missing or broken', () => {
@@ -161,8 +162,8 @@ describe('the pipeline a preview was rendered by', () => {
     const { versionId } = a.addAsset(photo(1));
     const hash = recipeHash(DEFAULT_RECIPE);
     a.setPreviews(versionId, {
-      thumb: { fileId: 'thumb-1', recipeHash: hash, pipeline: PIPELINE_VERSION, width: 512, height: 341 },
-      screen: { fileId: 'screen-1', recipeHash: hash, pipeline: PIPELINE_VERSION, width: 2048, height: 1365 },
+      thumb: { fileId: readId('thumb-1'), recipeHash: hash, pipeline: PIPELINE_VERSION, width: 512, height: 341 },
+      screen: { fileId: readId('screen-1'), recipeHash: hash, pipeline: PIPELINE_VERSION, width: 2048, height: 1365 },
     });
     await a.syncNow();
     // Both sizes in one op.
@@ -200,7 +201,7 @@ describe('the pipeline a preview was rendered by', () => {
     ]);
     const reader = await open(adapter);
     await reader.syncNow();
-    const version = reader.getView().versions.get('version-old');
+    const version = reader.getView().versions.get(readId('version-old'));
     expect(version?.thumb).toEqual({ fileId: 'old-thumb', recipeHash: hash, pipeline: 1, width: 512, height: 341 });
     expect(version?.screen?.pipeline).toBe(1);
     // Everything was pipeline 1, so what was current stays current.
@@ -212,8 +213,8 @@ describe('isPreviewCurrent', () => {
   const recipe = recipeWithChanges(DEFAULT_RECIPE, { 'tone.exposure': 1 });
   const hash = recipeHash(recipe);
   const version = (pipeline: number): Version => ({
-    id: 'v',
-    assetId: 'a',
+    id: readId('v'),
+    assetId: readId('a'),
     name: 'Original',
     recipe: recipeWithChanges(recipe, { pipeline }),
     createdAt: '',
@@ -222,7 +223,7 @@ describe('isPreviewCurrent', () => {
     deleted: false,
   });
   const preview = (over: Partial<PreviewRef> = {}): PreviewRef => ({
-    fileId: 'f',
+    fileId: readId('f'),
     recipeHash: recipeHash(recipeWithChanges(recipe, { pipeline: over.pipeline ?? PIPELINE_VERSION })),
     pipeline: PIPELINE_VERSION,
     width: 512,
@@ -277,7 +278,7 @@ describe('a version from a newer pipeline', () => {
 
   it('opens, reads its pipeline as written, and its previews as not current', async () => {
     const { reader } = await libraryWithNewerVersion();
-    const version = reader.getView().versions.get('version-new');
+    const version = reader.getView().versions.get(readId('version-new'));
     expect(version?.recipe.pipeline).toBe(NEWER);
     expect(version && isNewerPipeline(version.recipe)).toBe(true);
     expect(version && isPreviewCurrent(version.thumb, version)).toBe(false);
@@ -287,18 +288,18 @@ describe('a version from a newer pipeline', () => {
     const { adapter, reader } = await libraryWithNewerVersion();
     const { versionId: own } = reader.addAsset(photo(1));
     const view = reader.getView();
-    const recipe = view.versions.get('version-new')?.recipe ?? DEFAULT_RECIPE;
-    expect(() => reader.editRecipe('version-new', { 'tone.contrast': 10 }, 'Contrast')).toThrow(NewerPipelineError);
-    expect(() => reader.setRecipe('version-new', DEFAULT_RECIPE, 'Reset to original')).toThrow(NewerPipelineError);
+    const recipe = view.versions.get(readId('version-new'))?.recipe ?? DEFAULT_RECIPE;
+    expect(() => reader.editRecipe(readId('version-new'), { 'tone.contrast': 10 }, 'Contrast')).toThrow(NewerPipelineError);
+    expect(() => reader.setRecipe(readId('version-new'), DEFAULT_RECIPE, 'Reset to original')).toThrow(NewerPipelineError);
     // A copy of what this build read of it would be labelled newer without all its settings.
-    expect(() => reader.createVersion('asset-new', 'Copy', recipe)).toThrow(NewerPipelineError);
+    expect(() => reader.createVersion(readId('asset-new'), 'Copy', recipe)).toThrow(NewerPipelineError);
     expect(() => reader.setRecipe(own, recipe, 'Paste')).toThrow(NewerPipelineError);
-    reader.applyRecipeValues(['version-new', own], { 'tone.contrast': 10 }, 'Paste edits');
-    expect(reader.undo('version-new')).toBe(false);
-    expect(reader.redo('version-new')).toBe(false);
-    reader.setPreviews('version-new', { thumb: { fileId: 'old-build', recipeHash: recipeHash(recipe), pipeline: PIPELINE_VERSION, width: 1, height: 1 } });
+    reader.applyRecipeValues([readId('version-new'), own], { 'tone.contrast': 10 }, 'Paste edits');
+    expect(reader.undo(readId('version-new'))).toBe(false);
+    expect(reader.redo(readId('version-new'))).toBe(false);
+    reader.setPreviews(readId('version-new'), { thumb: { fileId: readId('old-build'), recipeHash: recipeHash(recipe), pipeline: PIPELINE_VERSION, width: 1, height: 1 } });
     expect(reader.getView().versions.get(own)?.recipe.tone.contrast).toBe(10);
-    expect(reader.getView().versions.get('version-new')?.thumb?.fileId).toBe('new-thumb');
+    expect(reader.getView().versions.get(readId('version-new'))?.thumb?.fileId).toBe('new-thumb');
     await reader.syncNow();
     expect(versionWrites(await storedOps(adapter, reader), 'version-new')).toEqual([]);
   });
@@ -307,12 +308,12 @@ describe('a version from a newer pipeline', () => {
     const { adapter, reader } = await libraryWithNewerVersion({ snapshotEvery: 1 });
     // Other work on the library, which writes the state and a snapshot.
     reader.addAsset(photo(2));
-    reader.setMarks(['asset-new'], { rating: 4 });
+    reader.setMarks([readId('asset-new')], { rating: 4 });
     await reader.syncNow();
     await reader.close();
     const reopened = await open(adapter);
     await reopened.syncNow();
-    expect(reopened.getView().assets.get('asset-new')?.rating).toBe(4);
+    expect(reopened.getView().assets.get(readId('asset-new'))?.rating).toBe(4);
     const newest = await loadNewestSnapshot(adapter, reopened.layout.snapshotsId, reopened.libraryId);
     const fields = newest.snapshot?.store.get('version', 'version-new')?.fields;
     expect(fields && Object.fromEntries([...fields].map(([path, r]) => [path, r.value]))).toEqual(newerFields);

@@ -1,5 +1,6 @@
 import { DEFAULT_RECIPE, recipeWithChanges } from '../../library/recipe';
 import type { Album, Asset, Json, LibraryView, Version } from '../../library/types';
+import type { VersionId } from '../../library/types';
 
 let next = 0;
 
@@ -44,7 +45,7 @@ export function view(
   assets: readonly (Asset & { edited?: boolean })[],
   extra: { albums?: Album[]; settings?: [string, Json][] } = {},
 ): LibraryView {
-  const versions = new Map<string, Version>();
+  const versions = new Map<VersionId, Version>();
   for (const a of assets) {
     versions.set(a.primaryVersionId, {
       id: a.primaryVersionId,

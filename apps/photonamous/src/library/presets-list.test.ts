@@ -1,18 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { ExportPreset, Preset } from '@lopsy/photos-core/library/types';
+import type { ExportPreset, ExportPresetId, Preset, PresetId } from '@lopsy/photos-core/library/types';
 import { BUILT_IN_EXPORT_PRESETS, BUILT_IN_PRESETS } from '@lopsy/photos-core/library/presets';
 import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
 import { listExportPresets, listPresets } from './presets-list';
+import { readId } from '@lopsy/photos-core/core/id';
 
-const mine = (id: string, name: string, deleted = false): Preset => ({ id, name, groups: ['tone'], values: {}, createdAt: '', deleted });
-const mineExport = (id: string, name: string, deleted = false): ExportPreset => ({ id, name, settings: DEFAULT_EXPORT_SETTINGS, createdAt: '', deleted });
+const mine = (id: string, name: string, deleted = false): Preset => ({ id: readId(id), name, groups: ['tone'], values: {}, createdAt: '', deleted });
+const mineExport = (id: string, name: string, deleted = false): ExportPreset => ({ id: readId(id), name, settings: DEFAULT_EXPORT_SETTINGS, createdAt: '', deleted });
 
 describe('preset lists', () => {
   it("is one list by name: the starters and the user's own together, without deleted ones", () => {
-    const presets = new Map([
-      ['b', mine('b', 'Portra')],
-      ['a', mine('a', 'Dusk')],
-      ['x', mine('x', 'Gone', true)],
+    const presets = new Map<PresetId, Preset>([
+      [readId('b'), mine('b', 'Portra')],
+      [readId('a'), mine('a', 'Dusk')],
+      [readId('x'), mine('x', 'Gone', true)],
     ]);
     expect(listPresets({ presets }).map((p) => p.name)).toEqual(['Cool', 'Dusk', 'Monochrome', 'Portra', 'Punchy', 'Soft matte', 'Warm']);
   });
@@ -28,7 +29,7 @@ describe('preset lists', () => {
   });
 
   it('does the same for export presets', () => {
-    const list = listExportPresets({ exportPresets: new Map([['e', mineExport('e', 'Print')]]) });
+    const list = listExportPresets({ exportPresets: new Map([[readId<ExportPresetId>('e'), mineExport('e', 'Print')]]) });
     expect(list.length).toBe(BUILT_IN_EXPORT_PRESETS.length + 1);
     expect(list.map((p) => p.name)).toEqual([...list.map((p) => p.name)].sort((a, b) => a.localeCompare(b)));
     expect(list.map((p) => p.name)).toContain('Print');

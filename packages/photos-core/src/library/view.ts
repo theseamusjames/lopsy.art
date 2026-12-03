@@ -12,24 +12,31 @@ import { BUILT_IN_EXPORT_PRESETS, BUILT_IN_PREFIX, BUILT_IN_PRESETS } from './pr
 import { isRecipeGroupId, pipelineFrom, recipeFromPaths, sanitizeRecipeValues, type Recipe } from './recipe';
 import type {
   Album,
+  AlbumId,
   AlbumMember,
   Asset,
+  AssetId,
   CameraInfo,
   ColorLabel,
   ExportPreset,
+  ExportPresetId,
   ExposureInfo,
   GpsInfo,
   Json,
   LibraryView,
   OriginalStatus,
   Preset,
+  PresetId,
   PreviewRef,
   Rating,
   Version,
+  VersionId,
 } from './types';
 import { COLOR_LABELS } from './types';
 import { isImageFormat } from './formats';
 import { isRecord } from '../core/json';
+import { readId, type Id } from '../core/id';
+import type { FileId } from '../storage/types';
 
 const LABELS: ReadonlySet<string> = new Set<ColorLabel>(COLOR_LABELS);
 
@@ -43,6 +50,11 @@ function str(value: Json | undefined, fallback: string): string {
 
 function strOrNull(value: Json | undefined): string | null {
   return typeof value === 'string' ? value : null;
+}
+
+/** An id kept in a field, as it was written; null when the field holds none. */
+function idOrNull<I extends Id<string>>(value: Json | undefined): I | null {
+  return typeof value === 'string' ? readId<I>(value) : null;
 }
 
 function numOrNull(value: Json | undefined): number | null {
@@ -93,7 +105,7 @@ function source(value: Json | undefined): Asset['source'] {
   if (!isRecord(value)) return null;
   const { assetId, versionId, recipeHash } = value;
   if (typeof assetId !== 'string' || typeof versionId !== 'string' || typeof recipeHash !== 'string') return null;
-  return { assetId, versionId, recipeHash };
+  return { assetId: readId<AssetId>(assetId), versionId: readId<VersionId>(versionId), recipeHash };
 }
 
 function preview(value: Json | undefined): PreviewRef | null {
@@ -102,7 +114,7 @@ function preview(value: Json | undefined): PreviewRef | null {
   if (typeof fileId !== 'string' || typeof recipeHash !== 'string') return null;
   if (typeof width !== 'number' || typeof height !== 'number') return null;
   // A reference stored before previews recorded their pipeline was rendered by the first one.
-  return { fileId, recipeHash, pipeline: pipelineFrom(pipeline), width, height };
+  return { fileId: readId<FileId>(fileId), recipeHash, pipeline: pipelineFrom(pipeline), width, height };
 }
 
 function rating(value: Json | undefined): Rating {
@@ -117,7 +129,7 @@ function rating(value: Json | undefined): Rating {
  * the store, untouched, and shows once the app is updated or the rest of
  * it arrives. Only a document has a source and a render.
  */
-export function assetFromRecord(id: string, record: EntityRecord): Asset | null {
+export function assetFromRecord(id: AssetId, record: EntityRecord): Asset | null {
   const fileId = field(record, 'fileId');
   if (typeof fileId !== 'string') return null;
   const kind = field(record, 'kind');
@@ -132,7 +144,7 @@ export function assetFromRecord(id: string, record: EntityRecord): Asset | null 
   const orientation = field(record, 'orientation');
   const rest = {
     id,
-    fileId,
+    fileId: readId<FileId>(fileId),
     sha256,
     fileName: str(field(record, 'fileName'), ''),
     byteSize: numOrNull(field(record, 'byteSize')) ?? 0,
@@ -151,20 +163,20 @@ export function assetFromRecord(id: string, record: EntityRecord): Asset | null 
     lens: strOrNull(field(record, 'lens')),
     exposure: exposure(field(record, 'exposure')),
     gps: gps(field(record, 'gps')),
-    pairedWith: strOrNull(field(record, 'pairedWith')),
+    pairedWith: idOrNull<AssetId>(field(record, 'pairedWith')),
     rating: rating(field(record, 'rating')),
     label: typeof label === 'string' && LABELS.has(label) ? (label as ColorLabel) : null,
     setAside: field(record, 'setAside') === true,
     title: str(field(record, 'title'), ''),
     caption: str(field(record, 'caption'), ''),
     keywords: members(record, 'keywords'),
-    primaryVersionId,
+    primaryVersionId: readId<VersionId>(primaryVersionId),
     deleted: field(record, 'deleted') === true,
     originalStatus: originalStatus(field(record, 'originalStatus')),
   };
   return kind === 'original'
     ? { ...rest, kind, source: null, renderFileId: null }
-    : { ...rest, kind, source: source(field(record, 'source')), renderFileId: strOrNull(field(record, 'renderFileId')) };
+    : { ...rest, kind, source: source(field(record, 'source')), renderFileId: idOrNull<FileId>(field(record, 'renderFileId')) };
 }
 
 function originalStatus(value: Json | undefined): OriginalStatus {
@@ -204,12 +216,12 @@ function recipeOf(record: EntityRecord): Recipe {
   return recipe;
 }
 
-export function versionFromRecord(id: string, record: EntityRecord): Version | null {
+export function versionFromRecord(id: VersionId, record: EntityRecord): Version | null {
   const assetId = field(record, 'assetId');
   if (typeof assetId !== 'string') return null;
   return {
     id,
-    assetId,
+    assetId: readId<AssetId>(assetId),
     name: str(field(record, 'name'), ''),
     recipe: recipeOf(record),
     createdAt: str(field(record, 'createdAt'), ''),
@@ -220,14 +232,14 @@ export function versionFromRecord(id: string, record: EntityRecord): Version | n
   };
 }
 
-export function albumFromRecord(id: string, record: EntityRecord): Album | null {
+export function albumFromRecord(id: AlbumId, record: EntityRecord): Album | null {
   const name = field(record, 'name');
   if (typeof name !== 'string') return null;
-  const assetIds = members(record, 'assets');
+  const assetIds = members(record, 'assets').map((member) => readId<AssetId>(member));
   const versionMembers: AlbumMember[] = [];
   for (const member of members(record, 'versions')) {
     const [assetId, versionId, extra] = member.split('/');
-    if (assetId && versionId && extra === undefined) versionMembers.push({ assetId, versionId });
+    if (assetId && versionId && extra === undefined) versionMembers.push({ assetId: readId<AssetId>(assetId), versionId: readId<VersionId>(versionId) });
   }
   return {
     id,
@@ -244,12 +256,12 @@ export function settingFromRecord(record: EntityRecord): Json | undefined {
 }
 
 interface MapsView {
-  readonly assets: OverlayMap<string, Asset>;
-  readonly versions: OverlayMap<string, Version>;
-  readonly albums: OverlayMap<string, Album>;
+  readonly assets: OverlayMap<AssetId, Asset>;
+  readonly versions: OverlayMap<VersionId, Version>;
+  readonly albums: OverlayMap<AlbumId, Album>;
   readonly settings: OverlayMap<string, Json>;
-  readonly presets: OverlayMap<string, Preset>;
-  readonly exportPresets: OverlayMap<string, ExportPreset>;
+  readonly presets: OverlayMap<PresetId, Preset>;
+  readonly exportPresets: OverlayMap<ExportPresetId, ExportPreset>;
 }
 
 function emptyView(): MapsView {
@@ -280,7 +292,7 @@ function starterFromRecord<T extends { readonly id: string; readonly name: strin
   return { ...starter, name: typeof name === 'string' && name.trim() !== '' ? name : starter.name, deleted: field(record, 'deleted') === true };
 }
 
-export function presetFromRecord(id: string, record: EntityRecord): Preset | null {
+export function presetFromRecord(id: PresetId, record: EntityRecord): Preset | null {
   if (id.startsWith(BUILT_IN_PREFIX)) return starterFromRecord(BUILT_IN_PRESETS, id, record);
   const name = field(record, 'name');
   if (typeof name !== 'string') return null;
@@ -297,7 +309,7 @@ export function presetFromRecord(id: string, record: EntityRecord): Preset | nul
   };
 }
 
-export function exportPresetFromRecord(id: string, record: EntityRecord): ExportPreset | null {
+export function exportPresetFromRecord(id: ExportPresetId, record: EntityRecord): ExportPreset | null {
   if (id.startsWith(BUILT_IN_PREFIX)) return starterFromRecord(BUILT_IN_EXPORT_PRESETS, id, record);
   const name = field(record, 'name');
   if (typeof name !== 'string') return null;
@@ -310,10 +322,10 @@ export function exportPresetFromRecord(id: string, record: EntityRecord): Export
   };
 }
 
-class Changes<V> {
-  readonly set = new Map<string, V>();
-  readonly remove: string[] = [];
-  put(id: string, value: V | null): void {
+class Changes<K extends string, V> {
+  readonly set = new Map<K, V>();
+  readonly remove: K[] = [];
+  put(id: K, value: V | null): void {
     if (value === null) this.remove.push(id);
     else this.set.set(id, value);
   }
@@ -365,21 +377,22 @@ export class ViewCache {
   /** Returns whether the view changed. */
   update(changed: readonly ChangedEntity[]): boolean {
     if (changed.length === 0) return false;
-    const assets = new Changes<Asset>();
-    const versions = new Changes<Version>();
-    const albums = new Changes<Album>();
-    const presets = new Changes<Preset>();
-    const exportPresets = new Changes<ExportPreset>();
+    const assets = new Changes<AssetId, Asset>();
+    const versions = new Changes<VersionId, Version>();
+    const albums = new Changes<AlbumId, Album>();
+    const presets = new Changes<PresetId, Preset>();
+    const exportPresets = new Changes<ExportPresetId, ExportPreset>();
     const settings = new Map<string, Json>();
     const removedSettings: string[] = [];
     for (const { kind, id } of changed) {
       const record = this.store.get(kind, id);
       if (!record) continue;
-      if (kind === 'asset') assets.put(id, assetFromRecord(id, record));
-      else if (kind === 'version') versions.put(id, versionFromRecord(id, record));
-      else if (kind === 'album') albums.put(id, albumFromRecord(id, record));
-      else if (kind === 'preset') presets.put(id, presetFromRecord(id, record));
-      else if (kind === 'exportPreset') exportPresets.put(id, exportPresetFromRecord(id, record));
+      // The journal's entity ids, read back as the kind their record says.
+      if (kind === 'asset') assets.put(readId(id), assetFromRecord(readId(id), record));
+      else if (kind === 'version') versions.put(readId(id), versionFromRecord(readId(id), record));
+      else if (kind === 'album') albums.put(readId(id), albumFromRecord(readId(id), record));
+      else if (kind === 'preset') presets.put(readId(id), presetFromRecord(readId(id), record));
+      else if (kind === 'exportPreset') exportPresets.put(readId(id), exportPresetFromRecord(readId(id), record));
       else {
         const value = settingFromRecord(record);
         if (value === undefined) removedSettings.push(id);

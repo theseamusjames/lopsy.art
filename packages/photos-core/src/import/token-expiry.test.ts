@@ -17,6 +17,7 @@ import { MemoryStagingStore } from './staging';
 import { buildJpeg, buildTiff } from './test-support/builders';
 import { driveImportHarness, removeGis, type DriveImportHarness } from './test-support/drive-import';
 import type { ImportJob, PreviewRenderer } from './types';
+import { readId } from '../core/id';
 
 const MINUTE = 60_000;
 
@@ -221,7 +222,7 @@ describe('a sidecar that names a camera profile, on Drive', () => {
       ['done', null],
       ['skipped', null],
     ]);
-    const asset = h.session.getView().assets.get(result.items[0]?.assetId ?? '');
+    const asset = h.session.getView().assets.get(result.items[0]?.assetId ?? readId(''));
     expect(recipes.get(asset?.primaryVersionId ?? '')?.profile.id).toBe(studio.id);
   });
 });

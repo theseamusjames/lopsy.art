@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { useUi } from './store';
+import { readId } from '@lopsy/photos-core/core/id';
 
 afterEach(() => {
   useUi.getState().closeDialog();
@@ -15,7 +16,7 @@ describe('the dialog slot', () => {
     expect(useUi.getState().dialog).toEqual({ kind: 'import', files });
     useUi.getState().askDelete([]);
     expect(useUi.getState().dialog?.kind).toBe('import');
-    useUi.getState().askDelete(['a1']);
+    useUi.getState().askDelete([readId('a1')]);
     expect(useUi.getState().dialog).toEqual({ kind: 'delete', ids: ['a1'] });
   });
 
@@ -34,7 +35,7 @@ describe('a new connection', () => {
     const ui = useUi.getState();
     ui.setText('beach');
     ui.setSort({ key: 'rating', descending: false });
-    ui.toggleBurst('a1');
+    ui.toggleBurst(readId('a1'));
     ui.setMobilePanel('details');
     ui.setThumbSize(240);
     ui.setGroupBursts(true);

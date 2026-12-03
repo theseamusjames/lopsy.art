@@ -16,6 +16,8 @@ import { READ_ONLY_MESSAGE } from '../guard-session';
 import { applyChanges } from '../../edit/edit-controls';
 import { EditSlot } from './EditSlot';
 import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { FileId } from '@lopsy/photos-core/storage/types';
 
 // The Edit view needs the engine; here it only records what EditSlot hands it.
 const rendered = vi.hoisted(() => ({ props: null as EditViewProps | null }));
@@ -36,7 +38,7 @@ vi.mock('../preview-cache', () => ({
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const FACTS = {
-  fileId: 'file',
+  fileId: readId<FileId>('file'),
   sha256: 'sha',
   byteSize: 1000,
   capturedAt: null,
@@ -157,7 +159,7 @@ describe('the Edit view’s filmstrip', () => {
 
 describe('a Lopsy document with its flattened render', () => {
   it('opens in the Edit view like a photo', () => {
-    const poster = session.addAsset({ ...lopsyDocument('poster.lopsy', 2), renderFileId: 'render-poster' });
+    const poster = session.addAsset({ ...lopsyDocument('poster.lopsy', 2), renderFileId: readId<FileId>('render-poster') });
     show(poster.assetId, poster.versionId);
     expect(rendered.props?.asset.id).toBe(poster.assetId);
     expect(rendered.props?.version.id).toBe(poster.versionId);

@@ -10,6 +10,7 @@ import { useUi } from '../../app/store';
 import { ASSET_DRAG_TYPE, readDraggedIds } from '../../app/drag';
 import { setAlbumItems } from '../../app/commands';
 import { LIMITS } from '@lopsy/photos-core/library/validate';
+import type { AlbumId } from '@lopsy/photos-core/library/types';
 import { albumCounts, isHiddenPairHalf, sameCollection, sidebarCounts, type Collection } from '../../library/asset-query';
 import { isLongList, shortList } from '../../library/short-list';
 import { InlineNameField } from '@lopsy/ui/InlineNameField';
@@ -73,7 +74,7 @@ export function Sidebar() {
     () => [...view.albums.values()].filter((a) => !a.deleted).sort((a, b) => a.name.localeCompare(b.name)),
     [view.albums],
   );
-  const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const [editing, setEditing] = useState<AlbumId | 'new' | null>(null);
   const [draft, setDraft] = useState('');
   const [dropTarget, setDropTarget] = useState<string | null>(null);
 

@@ -9,6 +9,7 @@ import { PresetTooLargeError } from '@lopsy/photos-core/library/presets';
 import { FilmstripPicture, type FilmstripItem, type FilmstripThumbnails } from '../../edit/Filmstrip/Filmstrip';
 import { pasteRecipeValues, type CopiedEdits } from '../../library/recipe-copy';
 import { versionsByAsset, type ItemId } from '../../library/items';
+import { readId } from '@lopsy/photos-core/core/id';
 import { currentStripId, editTargetOf, filmstripEntries, type PhotoVersion } from '../../library/filmstrip';
 import { setThumbnailView } from '../preview-cache';
 import { useUi } from '../store';
@@ -256,9 +257,9 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
                 items: filmstrip.items,
                 currentId: filmstrip.currentId,
                 thumbnails: filmstrip.thumbnails,
-                onOpen: (id: ItemId) => {
+                onOpen: (id: string) => {
                   // The Edit view calls this once this photo's previews are saved: read the tile from the library as it is then.
-                  const next = editTargetOf(session.getView(), id);
+                  const next = editTargetOf(session.getView(), readId<ItemId>(id));
                   if (next) setEditing(next);
                 },
               }

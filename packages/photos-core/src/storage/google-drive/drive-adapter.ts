@@ -37,6 +37,7 @@ import type {
 import type { TokenSource } from '../../auth/types';
 import type { UploadSessionRecord, UploadSessionStore } from './upload-sessions';
 import { isRecord } from '../../core/json';
+import { readId } from '../../core/id';
 
 export const DRIVE_FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 const FILE_FIELDS = 'id,name,parents,mimeType,size,modifiedTime,sha256Checksum,headRevisionId,version,appProperties,trashed';
@@ -63,7 +64,7 @@ const UPLOAD_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /** File IDs whose mimeType and parents are remembered, newest kept. */
 const META_CACHE_SIZE = 10_000;
 /** Drive's alias for the user's My Drive folder, accepted wherever a file ID is. */
-export const MY_DRIVE = 'root';
+export const MY_DRIVE = readId<FileId>('root');
 const MY_DRIVE_FOLDER: StoredFile = {
   id: MY_DRIVE,
   name: 'My Drive',
@@ -112,7 +113,7 @@ export interface GoogleDriveAdapterOptions {
 /** What the adapter remembers of a file to spare a GET: its type (for uploads) and Drive's parents (for moves). */
 interface FileMeta {
   readonly mimeType: string;
-  readonly parents: readonly string[];
+  readonly parents: readonly FileId[];
 }
 
 export class GoogleDriveAdapter implements StorageAdapter {
@@ -132,7 +133,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
   private readonly meta = new Map<FileId, FileMeta>();
   /** My Drive's real ID, once a create there has shown it; files there name it as their parent. */
   private myDriveId: string | null = null;
-  private readonly idPool: string[] = [];
+  private readonly idPool: FileId[] = [];
   private idRefill: Promise<void> | null = null;
 
   constructor(options: GoogleDriveAdapterOptions) {
@@ -386,10 +387,11 @@ export class GoogleDriveAdapter implements StorageAdapter {
     for (const raw of body.changes) {
       if (!isRecord(raw) || !isString(raw.fileId)) continue;
       if (raw.removed === true || !isRecord(raw.file)) {
-        this.meta.delete(raw.fileId);
-        changes.push({ fileId: raw.fileId, file: null });
+        const fileId = readId<FileId>(raw.fileId);
+        this.meta.delete(fileId);
+        changes.push({ fileId, file: null });
       } else {
-        changes.push({ fileId: raw.fileId, file: this.stored(raw.file) });
+        changes.push({ fileId: readId<FileId>(raw.fileId), file: this.stored(raw.file) });
       }
     }
     const next = isString(body.nextPageToken) ? body.nextPageToken : null;
@@ -473,7 +475,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
    */
   private stored(raw: unknown): StoredFile {
     const file = toStoredFile(raw);
-    this.remember(file.id, { mimeType: file.mimeType, parents: isRecord(raw) && Array.isArray(raw.parents) ? raw.parents.filter(isString) : [] });
+    this.remember(file.id, { mimeType: file.mimeType, parents: isRecord(raw) ? parentsIn(raw.parents) : [] });
     return file.parentId === null ? file : { ...file, parentId: this.parentIdOf(file.parentId) };
   }
 
@@ -497,13 +499,13 @@ export class GoogleDriveAdapter implements StorageAdapter {
     const body = await this.json({ method: 'GET', url: this.url(`/files/${encodeURIComponent(id)}`, { fields: 'mimeType,parents' }), signal });
     const meta: FileMeta = {
       mimeType: isRecord(body) && isString(body.mimeType) ? body.mimeType : 'application/octet-stream',
-      parents: isRecord(body) && Array.isArray(body.parents) ? body.parents.filter(isString) : [],
+      parents: isRecord(body) ? parentsIn(body.parents) : [],
     };
     this.remember(id, meta);
     return meta;
   }
 
-  private parentIdOf(driveId: string): FileId {
+  private parentIdOf(driveId: FileId): FileId {
     return driveId === this.myDriveId ? MY_DRIVE : driveId;
   }
 
@@ -734,7 +736,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
   }
 
   /** The next pre-generated file ID; Drive hands them out in batches. */
-  private async takeId(signal: AbortSignal | undefined): Promise<string> {
+  private async takeId(signal: AbortSignal | undefined): Promise<FileId> {
     for (;;) {
       const id = this.idPool.pop();
       if (id !== undefined) return id;
@@ -746,7 +748,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
         })
           .then((body) => {
             if (!isRecord(body) || !Array.isArray(body.ids)) throw unexpected('files.generateIds');
-            this.idPool.push(...body.ids.filter(isString));
+            this.idPool.push(...body.ids.filter(isString).map((id) => readId<FileId>(id)));
           })
           .finally(() => {
             this.idRefill = null;
@@ -763,7 +765,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
    * Runs a create that carries a pre-generated ID. If a retry is told the ID
    * exists (409), the earlier attempt landed after all: return that file.
    */
-  private async idempotentCreate(id: string, signal: AbortSignal | undefined, create: () => Promise<StoredFile>): Promise<StoredFile> {
+  private async idempotentCreate(id: FileId, signal: AbortSignal | undefined, create: () => Promise<StoredFile>): Promise<StoredFile> {
     try {
       return await create();
     } catch (error) {
@@ -836,6 +838,11 @@ function parentsOf(parentId: FileId): { parents?: string[] } {
   return parentId === MY_DRIVE ? {} : { parents: [parentId] };
 }
 
+/** A file resource's `parents`, as file ids. */
+function parentsIn(value: unknown): FileId[] {
+  return Array.isArray(value) ? value.filter(isString).map((id) => readId<FileId>(id)) : [];
+}
+
 function toStoredFile(raw: unknown): StoredFile {
   if (!isRecord(raw) || !isString(raw.id) || !isString(raw.mimeType)) throw unexpected('file resource');
   const isFolder = raw.mimeType === DRIVE_FOLDER_MIME_TYPE;
@@ -845,9 +852,9 @@ function toStoredFile(raw: unknown): StoredFile {
     for (const [key, value] of Object.entries(raw.appProperties)) if (isString(value)) properties[key] = value;
   }
   return {
-    id: raw.id,
+    id: readId<FileId>(raw.id),
     name: isString(raw.name) ? raw.name : '',
-    parentId: parents[0] ?? null,
+    parentId: parents[0] === undefined ? null : readId<FileId>(parents[0]),
     isFolder,
     size: isFolder ? 0 : Number(raw.size ?? 0),
     mimeType: raw.mimeType,

@@ -3,8 +3,9 @@ import type { PrintProfile } from '@lopsy/photos-core/library/print-profiles';
 import { chosenProfile, usePrintPreview } from './print-preview';
 import { parsePrintProfileSummary } from '../engine/print-profile-summary';
 import { printProfileFileError } from '../app/file-error-events';
+import { readId } from '@lopsy/photos-core/core/id';
 
-const profile = (id: string): PrintProfile => ({ id, name: id, fileId: `f-${id}`, device: 'rgb', bytes: 10, addedAt: '2026-12-01T00:00:00.000Z' });
+const profile = (id: string): PrintProfile => ({ id, name: id, fileId: readId(`f-${id}`), device: 'rgb', bytes: 10, addedAt: '2026-12-01T00:00:00.000Z' });
 
 describe('print preview', () => {
   it('chooses the named profile, or the only one', () => {

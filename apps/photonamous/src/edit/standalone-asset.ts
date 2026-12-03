@@ -5,8 +5,10 @@
  */
 
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Asset, ImageFormat, PreviewRef, Version } from '@lopsy/photos-core/library/types';
+import type { Asset, AssetId, ImageFormat, PreviewRef, Version, VersionId } from '@lopsy/photos-core/library/types';
+import type { FileId } from '@lopsy/photos-core/storage/types';
 import { formatFromFileName, formatFromMimeType } from '@lopsy/photos-core/library/formats';
+import { readId } from '@lopsy/photos-core/core/id';
 
 export function formatOf(fileName: string, mimeType: string): ImageFormat | null {
   const format = formatFromFileName(fileName) ?? formatFromMimeType(mimeType);
@@ -29,11 +31,11 @@ export function harnessIsoFrom(search: string, isDevelopment: boolean): number |
 }
 
 /** `iso` is the photo's ISO (`harnessIsoFrom`), or null when the file's is not known. */
-export function harnessAsset(id: string, fileName: string, byteSize: number, format: ImageFormat, mimeType: string, iso: number | null = null): Asset {
+export function harnessAsset(id: AssetId, fileName: string, byteSize: number, format: ImageFormat, mimeType: string, iso: number | null = null): Asset {
   return {
     id,
     kind: 'original',
-    fileId: id,
+    fileId: readId<FileId>(id),
     sha256: '',
     fileName,
     byteSize,
@@ -58,7 +60,7 @@ export function harnessAsset(id: string, fileName: string, byteSize: number, for
     title: '',
     caption: '',
     keywords: [],
-    primaryVersionId: `${id}-v1`,
+    primaryVersionId: readId<VersionId>(`${id}-v1`),
     deleted: false,
   };
 }

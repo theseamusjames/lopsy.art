@@ -26,6 +26,7 @@ import type { HandoffSource } from '@lopsy/handoff/messages';
 import type { PreviewRenderer } from '@lopsy/photos-core/import/types';
 import type { Asset, AssetId, LibrarySession, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { FileId, StoredFile } from '@lopsy/photos-core/storage/types';
+import { readId } from '@lopsy/photos-core/core/id';
 import { sha256Hex } from '@lopsy/photos-core/storage/content-hash';
 import { newId } from '@lopsy/photos-core/library/ids';
 import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeHash } from '@lopsy/photos-core/library/recipe';
@@ -95,16 +96,17 @@ function tags(session: LibrarySession, role: 'document' | 'render', assetId: Ass
 /** The library document the save names, when it is one of this library's live documents. */
 function targetDocument(session: LibrarySession, source: HandoffSource | undefined): Asset | null {
   if (!source?.documentId || source.libraryId !== session.libraryId) return null;
-  const asset = session.getView().assets.get(source.documentId);
+  // The ids in a save are the ones this app gave Lopsy with the photo (packages/handoff), read back.
+  const asset = session.getView().assets.get(readId<AssetId>(source.documentId));
   if (!asset || asset.deleted || asset.kind !== 'document') return null;
   return asset;
 }
 
 /** The source photo and the version and recipe hash the document was made from, when the save came from a photo in this library. */
-function sourcePhoto(session: LibrarySession, source: HandoffSource | undefined): { asset: Asset; versionId: string; recipeHash: string } | null {
+function sourcePhoto(session: LibrarySession, source: HandoffSource | undefined): { asset: Asset; versionId: VersionId; recipeHash: string } | null {
   if (!source || source.libraryId !== session.libraryId || source.assetId === undefined) return null;
-  const asset = session.getView().assets.get(source.assetId);
-  return asset && !asset.deleted ? { asset, versionId: source.versionId, recipeHash: source.recipeHash } : null;
+  const asset = session.getView().assets.get(readId<AssetId>(source.assetId));
+  return asset && !asset.deleted ? { asset, versionId: readId<VersionId>(source.versionId), recipeHash: source.recipeHash } : null;
 }
 
 async function renderPreviews(
@@ -173,7 +175,7 @@ async function createDocument(
   source: HandoffSource | undefined,
 ): Promise<{ assetId: AssetId; lopsyFile: StoredFile }> {
   const now = options.now ?? (() => new Date());
-  const assetId = newId(now().getTime());
+  const assetId = newId<AssetId>(now().getTime());
   const lopsyBlob = new Blob([save.lopsy], { type: LOPSY_MIME_TYPE });
   const renderBlob = new Blob([save.render], { type: 'image/png' });
   const sha256 = await sha256Hex(save.lopsy);

@@ -8,6 +8,9 @@ import { buildJpeg, buildTiff } from './test-support/builders';
 import { FakeLibrarySession } from './test-support/fake-session';
 import { TestMemoryAdapter } from './test-support/memory-adapter';
 import type { ImportJob, PreviewRenderer } from './types';
+import { readId } from '../core/id';
+import type { AssetId } from '../library/types';
+import type { FileId } from '../storage/types';
 
 const DAY = new Date(2026, 10, 18, 12);
 const later = () => new Date(DAY.getTime() + DEFAULT_LEASE_MS + 1_000);
@@ -109,7 +112,7 @@ describe('an import a reload interrupted', () => {
     const landed = record?.items.find((i) => i.needsFile && i.sha256 !== null);
     const landedFile = files.find((f) => f.name === landed?.fileName);
     if (!landed?.sha256 || !landedFile) throw new Error('no missing item with a checksum');
-    const folderId = originalsOf()[0]?.parentId ?? '';
+    const folderId = originalsOf()[0]?.parentId ?? readId<FileId>('');
     await adapter.createFile(
       {
         parentId: folderId,
@@ -149,9 +152,9 @@ describe('an import a reload interrupted', () => {
       keywords: null,
       albumId: null,
       items: [
-        { index: 0, fileName: 'gone.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a0', sha256: 'f'.repeat(64), state: 'staged', assetId: null, stagingKey: 'old.0', pairedWith: null, folderSegments: null, destinationName: null },
-        { index: 1, fileName: 'early.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a1', sha256: null, state: 'reading', assetId: null, stagingKey: null, pairedWith: null, folderSegments: null, destinationName: null },
-        { index: 2, fileName: 'fine.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a2', sha256: null, state: 'done', assetId: 'a2', stagingKey: null, pairedWith: null, folderSegments: null, destinationName: null },
+        { index: 0, fileName: 'gone.jpg', byteSize: 10, lastModified: 0, plannedAssetId: readId('a0'), sha256: 'f'.repeat(64), state: 'staged', assetId: null, stagingKey: 'old.0', pairedWith: null, folderSegments: null, destinationName: null },
+        { index: 1, fileName: 'early.jpg', byteSize: 10, lastModified: 0, plannedAssetId: readId('a1'), sha256: null, state: 'reading', assetId: null, stagingKey: null, pairedWith: null, folderSegments: null, destinationName: null },
+        { index: 2, fileName: 'fine.jpg', byteSize: 10, lastModified: 0, plannedAssetId: readId('a2'), sha256: null, state: 'done', assetId: readId<AssetId>('a2'), stagingKey: null, pairedWith: null, folderSegments: null, destinationName: null },
       ],
     });
     // Its staged copy is gone, the other never got there: neither is failed, both are missing.

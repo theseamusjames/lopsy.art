@@ -4,6 +4,7 @@
  */
 
 import type { ImportFailureCode, ImportItem, ImportItemState, ImportNote, ImportRefusalCode, ImportSkipCode } from '@lopsy/photos-core/import/types';
+import { readId } from '@lopsy/photos-core/core/id';
 
 export interface TestItemFields {
   readonly id?: string;
@@ -32,7 +33,7 @@ export function testItem(state: ImportItemState, fields: TestItemFields = {}): I
       return { ...facts, state, assetId: null, note: fields.note ?? null };
     case 'done':
     case 'duplicate':
-      return { ...facts, state, assetId: fields.assetId ?? id, note: fields.note ?? null };
+      return { ...facts, state, assetId: readId(fields.assetId ?? id), note: fields.note ?? null };
     case 'unsupported':
       return { ...facts, state, assetId: null, reason: { code: (fields.code as ImportRefusalCode | undefined) ?? 'not-a-photo', message } };
     case 'failed':

@@ -8,6 +8,7 @@ import { harnessAsset, harnessVersion } from '../edit/standalone-asset';
 import type { DevelopEngine, ExportOptions } from './develop-engine';
 import { createEngineExportRenderer, type ReducedExport } from './export-renderer';
 import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
+import { readId } from '@lopsy/photos-core/core/id';
 
 interface FakeEngine {
   readonly engine: DevelopEngine;
@@ -83,8 +84,8 @@ function fakeEngine(): FakeEngine {
   return Object.assign(fake, { engine: engine as DevelopEngine });
 }
 
-const assetA = harnessAsset('a', 'a.jpg', 1, 'jpeg', 'image/jpeg');
-const assetB = harnessAsset('b', 'b.jpg', 1, 'jpeg', 'image/jpeg');
+const assetA = harnessAsset(readId('a'), 'a.jpg', 1, 'jpeg', 'image/jpeg');
+const assetB = harnessAsset(readId('b'), 'b.jpg', 1, 'jpeg', 'image/jpeg');
 const warm: Recipe = recipeOf({ tone: { exposure: 1 } });
 
 describe('createEngineExportRenderer', () => {

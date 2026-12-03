@@ -1,5 +1,4 @@
 import { ClipboardCopy, ClipboardPaste, RotateCcw } from 'lucide-react';
-import type { AssetId } from '@lopsy/photos-core/library/types';
 import { useUi } from '../../app/store';
 import { resetEdits, runCommand } from '../../app/commands';
 import { isMac } from '../../app/hooks';
@@ -7,9 +6,10 @@ import { formatChord, SHORTCUTS, type CommandId } from '../../shortcuts/registry
 import { Button } from '@lopsy/ui/Button';
 import { PresetMenu } from '../PresetMenu/PresetMenu';
 import styles from './GridEdits.module.css';
+import { type ItemId } from '../../library/items';
 
 interface GridEditsProps {
-  orderedIds: readonly AssetId[];
+  orderedIds: readonly ItemId[];
   /**
    * Where the group sits. In the gallery's toolbar (the default) it is a
    * row of small buttons. On a phone it is a bar of its own over the foot

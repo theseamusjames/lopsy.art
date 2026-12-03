@@ -5,6 +5,7 @@ import { canonicalView } from './test-support/canonical';
 import { pickOne, seededRandom, shuffled } from './test-support/random';
 import type { Json, Op, OpEnvelope } from './types';
 import { ViewCache } from './view';
+import { readId } from '../core/id';
 
 /** The fields that make an asset record one the view shows, besides its file (its checksum too). */
 const CREATING = { kind: 'original', format: 'jpeg', primaryVersionId: 'v', sha256: 'h' } as const;
@@ -295,9 +296,9 @@ describe('MergeStore', () => {
     expect(x.value('camera')).toBe(y.value('camera'));
     expect(x.value('exposure')).toBe(y.value('exposure'));
     const view = new ViewCache(copy).view;
-    expect(view.assets.get('x')!.camera).toBe(view.assets.get('y')!.camera);
-    expect(view.assets.get('x')!.camera).toEqual(camera);
-    expect(view.assets.get('x')!.exposure).toEqual(exposure);
+    expect(view.assets.get(readId('x'))!.camera).toBe(view.assets.get(readId('y'))!.camera);
+    expect(view.assets.get(readId('x'))!.camera).toEqual(camera);
+    expect(view.assets.get(readId('x'))!.exposure).toEqual(exposure);
   });
 
   it('rejects malformed serialized data', () => {
@@ -324,12 +325,12 @@ describe('ViewCache', () => {
     d.make({ t: 'set', kind: 'asset', id: 'x', fields: { ...CREATING, fileId: 'f1', primaryVersionId: 'vx' } });
     d.make({ t: 'set', kind: 'asset', id: 'y', fields: { ...CREATING, fileId: 'f2', primaryVersionId: 'vy' } });
     const before = d.cache.view;
-    const y = before.assets.get('y');
+    const y = before.assets.get(readId('y'));
     d.make({ t: 'set', kind: 'asset', id: 'x', fields: { rating: 4 } });
     const after = d.cache.view;
     expect(after).not.toBe(before);
-    expect(after.assets.get('y')).toBe(y);
-    expect(after.assets.get('x')?.rating).toBe(4);
+    expect(after.assets.get(readId('y'))).toBe(y);
+    expect(after.assets.get(readId('x'))?.rating).toBe(4);
     expect(after.versions).toBe(before.versions);
     const env = d.made[d.made.length - 1]!;
     d.receive([env]);
@@ -344,7 +345,7 @@ describe('ViewCache', () => {
     // Without its kind, format and primary version it is not one to show yet.
     expect(d.cache.view.assets.size).toBe(0);
     d.make({ t: 'set', kind: 'asset', id: 'x', fields: { ...CREATING } });
-    expect(d.cache.view.assets.get('x')?.rating).toBe(5);
+    expect(d.cache.view.assets.get(readId('x'))?.rating).toBe(5);
   });
 
   it('leaves out an asset of a kind or format this build does not know, until it is updated', () => {
@@ -363,8 +364,8 @@ describe('ViewCache', () => {
     const source = { assetId: 'x', versionId: 'v', recipeHash: 'r' };
     d.make({ t: 'set', kind: 'asset', id: 'o', fields: { ...CREATING, fileId: 'h', source, renderFileId: 'render' } });
     d.make({ t: 'set', kind: 'asset', id: 'd', fields: { ...CREATING, kind: 'document', fileId: 'i', source, renderFileId: 'render' } });
-    expect(d.cache.view.assets.get('o')).toMatchObject({ kind: 'original', source: null, renderFileId: null });
-    expect(d.cache.view.assets.get('d')).toMatchObject({ kind: 'document', source, renderFileId: 'render' });
+    expect(d.cache.view.assets.get(readId('o'))).toMatchObject({ kind: 'original', source: null, renderFileId: null });
+    expect(d.cache.view.assets.get(readId('d'))).toMatchObject({ kind: 'document', source, renderFileId: 'render' });
   });
 
   it('shares one recipe among versions with the same few leaves', () => {
@@ -373,15 +374,15 @@ describe('ViewCache', () => {
     d.make({ t: 'set', kind: 'version', id: 'v2', fields: { assetId: 'y', 'recipe.pipeline': 1 } });
     d.make({ t: 'set', kind: 'version', id: 'v3', fields: { assetId: 'z', 'recipe.pipeline': 1, 'recipe.tone.exposure': 1 } });
     const { versions } = d.cache.view;
-    expect(versions.get('v1')!.recipe).toBe(versions.get('v2')!.recipe);
-    expect(versions.get('v3')!.recipe).not.toBe(versions.get('v1')!.recipe);
-    expect(versions.get('v3')!.recipe.tone.exposure).toBe(1);
+    expect(versions.get(readId('v1'))!.recipe).toBe(versions.get(readId('v2'))!.recipe);
+    expect(versions.get(readId('v3'))!.recipe).not.toBe(versions.get(readId('v1'))!.recipe);
+    expect(versions.get(readId('v3'))!.recipe.tone.exposure).toBe(1);
   });
 
   it('builds the recipe from recipe fields with clamping', () => {
     const d = new Device('dev', () => 10);
     d.make({ t: 'set', kind: 'version', id: 'v', fields: { assetId: 'x', 'recipe.tone.exposure': 99, 'recipe.color.vibrance': 20 } });
-    const v = d.cache.view.versions.get('v');
+    const v = d.cache.view.versions.get(readId('v'));
     expect(v?.recipe.tone.exposure).toBe(5);
     expect(v?.recipe.color.vibrance).toBe(20);
   });

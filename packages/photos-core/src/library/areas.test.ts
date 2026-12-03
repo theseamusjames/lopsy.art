@@ -51,10 +51,11 @@ import { openLibrary, type PhotosLibrarySession } from './session';
 import { TestAdapter } from './test-support/test-adapter';
 import { isBoundedJson, LIMITS } from './validate';
 import type { Json, NewAsset } from './types';
+import { readId } from '../core/id';
 
 const PHOTO: NewAsset = {
   kind: 'original',
-  fileId: 'f',
+  fileId: readId('f'),
   sha256: 'a'.repeat(64),
   fileName: 'A.JPG',
   byteSize: 1,
@@ -277,14 +278,14 @@ describe('areas across devices', () => {
   it('merge a move on one device with an exposure change on another', async () => {
     const { a, b, versionId } = await twoDevices();
     const made = addArea(DEFAULT_RECIPE, 'radial', newId(2_000_000))!;
-    a.editRecipe(versionId, made.values, 'Add area');
+    a.editRecipe(readId(versionId), made.values, 'Add area');
     await exchange(a, b);
     const p = `areas.${made.id}.`;
-    a.editRecipe(versionId, { [`${p}geometry`]: { cx: 0.2, cy: 0.3, rx: 0.1, ry: 0.2, angle: 15, feather: 30 } }, 'Move area');
-    b.editRecipe(versionId, { [`${p}adjustments.exposure`]: 1.5 }, 'Area exposure');
+    a.editRecipe(readId(versionId), { [`${p}geometry`]: { cx: 0.2, cy: 0.3, rx: 0.1, ry: 0.2, angle: 15, feather: 30 } }, 'Move area');
+    b.editRecipe(readId(versionId), { [`${p}adjustments.exposure`]: 1.5 }, 'Area exposure');
     await exchange(a, b);
     for (const s of [a, b]) {
-      const area = s.getView().versions.get(versionId)!.recipe.areas[made.id];
+      const area = s.getView().versions.get(readId(versionId))!.recipe.areas[made.id];
       expect(area?.components).toEqual([
         { id: BASE_COMPONENT, op: 'add', kind: 'radial', geometry: { cx: 0.2, cy: 0.3, rx: 0.1, ry: 0.2, angle: 15, feather: 30 } },
       ]);
@@ -295,25 +296,25 @@ describe('areas across devices', () => {
   it('keep an area deleted while another device edits it', async () => {
     const { a, b, versionId } = await twoDevices();
     const made = addArea(DEFAULT_RECIPE, 'linear', newId(2_000_000))!;
-    a.editRecipe(versionId, made.values, 'Add area');
+    a.editRecipe(readId(versionId), made.values, 'Add area');
     await exchange(a, b);
-    a.editRecipe(versionId, removeArea(made.id), 'Delete area');
-    b.editRecipe(versionId, { [`areas.${made.id}.adjustments.contrast`]: 40 }, 'Area contrast');
+    a.editRecipe(readId(versionId), removeArea(made.id), 'Delete area');
+    b.editRecipe(readId(versionId), { [`areas.${made.id}.adjustments.contrast`]: 40 }, 'Area contrast');
     await exchange(a, b);
-    for (const s of [a, b]) expect(s.getView().versions.get(versionId)!.recipe.areas).toEqual({});
-    expect(recipeHash(a.getView().versions.get(versionId)!.recipe)).toBe(recipeHash(b.getView().versions.get(versionId)!.recipe));
+    for (const s of [a, b]) expect(s.getView().versions.get(readId(versionId))!.recipe.areas).toEqual({});
+    expect(recipeHash(a.getView().versions.get(readId(versionId))!.recipe)).toBe(recipeHash(b.getView().versions.get(readId(versionId))!.recipe));
   });
 
   it('undo removes an added area; setRecipe without an area deletes it', async () => {
     const { a, versionId } = await twoDevices();
     const made = addArea(DEFAULT_RECIPE, 'radial', newId(2_000_000))!;
-    a.editRecipe(versionId, made.values, 'Add area');
-    expect(liveAreas(a.getView().versions.get(versionId)!.recipe)).toHaveLength(1);
-    expect(a.undo(versionId)).toBe(true);
-    expect(a.getView().versions.get(versionId)!.recipe.areas).toEqual({});
-    expect(a.redo(versionId)).toBe(true);
-    a.setRecipe(versionId, recipeWithChanges(a.getView().versions.get(versionId)!.recipe, removeArea(made.id)), 'Reset areas');
-    expect(a.getView().versions.get(versionId)!.recipe.areas).toEqual({});
+    a.editRecipe(readId(versionId), made.values, 'Add area');
+    expect(liveAreas(a.getView().versions.get(readId(versionId))!.recipe)).toHaveLength(1);
+    expect(a.undo(readId(versionId))).toBe(true);
+    expect(a.getView().versions.get(readId(versionId))!.recipe.areas).toEqual({});
+    expect(a.redo(readId(versionId))).toBe(true);
+    a.setRecipe(readId(versionId), recipeWithChanges(a.getView().versions.get(readId(versionId))!.recipe, removeArea(made.id)), 'Reset areas');
+    expect(a.getView().versions.get(readId(versionId))!.recipe.areas).toEqual({});
   });
 });
 
@@ -322,22 +323,22 @@ describe('areas in whole-recipe writes', () => {
     const { a, b, versionId } = await twoDevices();
     const linear = addArea(DEFAULT_RECIPE, 'linear', newId(2_000_000))!;
     const radial = addArea(DEFAULT_RECIPE, 'radial', newId(2_000_010))!;
-    a.editRecipe(versionId, { ...linear.values, ...radial.values }, 'Add areas');
-    const recipe = a.getView().versions.get(versionId)!.recipe;
+    a.editRecipe(readId(versionId), { ...linear.values, ...radial.values }, 'Add areas');
+    const recipe = a.getView().versions.get(readId(versionId))!.recipe;
     expect(liveAreas(recipe)).toHaveLength(2);
-    const second = a.createVersion(a.getView().versions.get(versionId)!.assetId, 'Copy', recipe);
+    const second = a.createVersion(a.getView().versions.get(readId(versionId))!.assetId, 'Copy', recipe);
     await exchange(a, b);
     for (const s of [a, b]) expect(s.getView().versions.get(second)!.recipe.areas).toEqual(recipe.areas);
   });
 
   it('Rotate, Flip and Reset write the whole recipe, areas and all', async () => {
     const { a, b, versionId } = await twoDevices();
-    a.editRecipe(versionId, addArea(DEFAULT_RECIPE, 'radial', newId(2_000_000))!.values, 'Add area');
-    const recipe = a.getView().versions.get(versionId)!.recipe;
-    a.setRecipe(versionId, recipeWithChanges(recipe, { 'framing.flipH': !recipe.framing.flipH }), 'Flip');
+    a.editRecipe(readId(versionId), addArea(DEFAULT_RECIPE, 'radial', newId(2_000_000))!.values, 'Add area');
+    const recipe = a.getView().versions.get(readId(versionId))!.recipe;
+    a.setRecipe(readId(versionId), recipeWithChanges(recipe, { 'framing.flipH': !recipe.framing.flipH }), 'Flip');
     await exchange(a, b);
     for (const s of [a, b]) {
-      const flipped = s.getView().versions.get(versionId)!.recipe;
+      const flipped = s.getView().versions.get(readId(versionId))!.recipe;
       expect(flipped.framing.flipH).toBe(!recipe.framing.flipH);
       expect(flipped.areas).toEqual(recipe.areas);
     }
@@ -348,34 +349,34 @@ describe('masks across devices and in whole-recipe writes', () => {
   it('merge strokes painted on two devices, and setRecipe removes the parts and strokes it leaves out', async () => {
     const { a, b, versionId } = await twoDevices();
     const made = addArea(DEFAULT_RECIPE, 'brush', newId(2_000_000))!;
-    a.editRecipe(versionId, made.values, 'Add mask');
+    a.editRecipe(readId(versionId), made.values, 'Add mask');
     await exchange(a, b);
     const [s1, s2] = [newShortId(2_000_100), newShortId(2_000_200)];
-    a.editRecipe(versionId, strokeValues(made.id, BASE_COMPONENT, s1, DOT), 'Paint');
-    b.editRecipe(versionId, strokeValues(made.id, BASE_COMPONENT, s2, LINE), 'Paint');
-    const part = addComponent(b.getView().versions.get(versionId)!.recipe, made.id, 'brightness', newShortId(2_000_300), 'intersect')!;
-    b.editRecipe(versionId, part.values, 'Add to mask');
+    a.editRecipe(readId(versionId), strokeValues(made.id, BASE_COMPONENT, s1, DOT), 'Paint');
+    b.editRecipe(readId(versionId), strokeValues(made.id, BASE_COMPONENT, s2, LINE), 'Paint');
+    const part = addComponent(b.getView().versions.get(readId(versionId))!.recipe, made.id, 'brightness', newShortId(2_000_300), 'intersect')!;
+    b.editRecipe(readId(versionId), part.values, 'Add to mask');
     await exchange(a, b);
-    const recipe = a.getView().versions.get(versionId)!.recipe;
+    const recipe = a.getView().versions.get(readId(versionId))!.recipe;
     const area = recipe.areas[made.id]!;
     expect(area.components.map((c) => c.kind)).toEqual(['brush', 'brightness']);
     const brush = area.components[0]!;
     if (brush.kind !== 'brush') throw new Error('not a brush');
     expect(brush.strokes.map((s) => s.id)).toEqual([s1, s2]);
-    expect(b.getView().versions.get(versionId)!.recipe.areas).toEqual(recipe.areas);
+    expect(b.getView().versions.get(readId(versionId))!.recipe.areas).toEqual(recipe.areas);
 
     // The first stroke and the part gone.
     const fewer = recipeWithChanges(recipe, { [`areas.${made.id}.strokes.${s1}`]: null, [`areas.${made.id}.parts.${part.id}.deleted`]: true });
-    a.setRecipe(versionId, fewer, 'Flip');
+    a.setRecipe(readId(versionId), fewer, 'Flip');
     await exchange(a, b);
-    for (const s of [a, b]) expect(s.getView().versions.get(versionId)!.recipe.areas).toEqual(fewer.areas);
+    for (const s of [a, b]) expect(s.getView().versions.get(readId(versionId))!.recipe.areas).toEqual(fewer.areas);
   });
 });
 
 describe('versions in albums and the primary version', () => {
   it('holds one version or the whole photo, as separate memberships', async () => {
     const { a, b, versionId } = await twoDevices();
-    const assetId = a.getView().versions.get(versionId)!.assetId;
+    const assetId = a.getView().versions.get(readId(versionId))!.assetId;
     const second = a.createVersion(assetId, 'Black and white');
     const album = a.createAlbum('Best');
     a.setAlbumMember(album, assetId, true, second);
@@ -395,15 +396,15 @@ describe('versions in albums and the primary version', () => {
 
   it('setPrimaryVersion changes the shown version and refuses a version of another photo', async () => {
     const { a, b, versionId } = await twoDevices();
-    const assetId = a.getView().versions.get(versionId)!.assetId;
+    const assetId = a.getView().versions.get(readId(versionId))!.assetId;
     const second = a.createVersion(assetId, 'Crop');
     a.setPrimaryVersion(assetId, second);
     await exchange(a, b);
     expect(b.getView().assets.get(assetId)?.primaryVersionId).toBe(second);
-    const other = a.addAsset({ ...PHOTO, fileId: 'g', sha256: 'b'.repeat(64) });
+    const other = a.addAsset({ ...PHOTO, fileId: readId('g'), sha256: 'b'.repeat(64) });
     expect(() => a.setPrimaryVersion(assetId, other.versionId)).toThrow();
-    a.deleteVersion(versionId);
-    expect(() => a.setPrimaryVersion(assetId, versionId)).toThrow();
+    a.deleteVersion(readId(versionId));
+    expect(() => a.setPrimaryVersion(assetId, readId(versionId))).toThrow();
   });
 });
 

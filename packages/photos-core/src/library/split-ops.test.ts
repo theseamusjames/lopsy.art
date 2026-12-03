@@ -26,10 +26,11 @@ import { openLibrary, type PhotosLibrarySession } from './session';
 import { TestAdapter } from './test-support/test-adapter';
 import type { Json, NewAsset, OpEnvelope } from './types';
 import { LIMITS } from './validate';
+import { readId } from '../core/id';
 
 const PHOTO: NewAsset = {
   kind: 'original',
-  fileId: 'f',
+  fileId: readId('f'),
   sha256: 'a'.repeat(64),
   fileName: 'A.JPG',
   byteSize: 1,
@@ -86,7 +87,7 @@ async function exchange(a: PhotosLibrarySession, b: PhotosLibrarySession): Promi
   }
 }
 
-const recipeOf = (s: PhotosLibrarySession, versionId: string): Recipe => s.getView().versions.get(versionId)!.recipe;
+const recipeOf = (s: PhotosLibrarySession, versionId: string): Recipe => s.getView().versions.get(readId(versionId))!.recipe;
 
 /** A 400-point stroke, a few kilobytes as a leaf, different for each `seed`. */
 function longStroke(seed: number): BrushStrokeShape {
@@ -122,23 +123,23 @@ describe('large changes are written as several ops', () => {
   it('setRecipe on a version with eight masks: Flip writes them all, in pieces of one step', async () => {
     const d = await twoDevices();
     const { a, b, versionId } = d;
-    for (let i = 0; i < 8; i++) a.editRecipe(versionId, addArea(recipeOf(a, versionId), i % 2 ? 'radial' : 'linear', newId(2_000_000 + i))!.values, 'Add mask');
+    for (let i = 0; i < 8; i++) a.editRecipe(readId(versionId), addArea(recipeOf(a, versionId), i % 2 ? 'radial' : 'linear', newId(2_000_000 + i))!.values, 'Add mask');
     const recipe = recipeOf(a, versionId);
     expect(liveAreas(recipe)).toHaveLength(8);
-    a.setRecipe(versionId, recipeWithChanges(recipe, { 'framing.flipH': true }), 'Flip');
+    a.setRecipe(readId(versionId), recipeWithChanges(recipe, { 'framing.flipH': true }), 'Flip');
     const ops = await opsOf(d, 'Flip');
     expect(ops.length).toBeGreaterThan(1);
     expectWritable(ops);
     // Every piece carries the same "last edited" stamp.
     const stamps = new Set(ops.map((e) => (e.op.t === 'set' ? e.op.fields['editedAt'] : undefined)));
     expect(stamps.size).toBe(1);
-    expect([...stamps][0]).toBe(a.getView().versions.get(versionId)!.editedAt);
+    expect([...stamps][0]).toBe(a.getView().versions.get(readId(versionId))!.editedAt);
     await exchange(a, b);
     for (const s of [a, b]) {
       expect(recipeOf(s, versionId).framing.flipH).toBe(true);
       expect(recipeOf(s, versionId).areas).toEqual(recipe.areas);
     }
-    expect(a.undo(versionId)).toBe(true);
+    expect(a.undo(readId(versionId))).toBe(true);
     expect(recipeOf(a, versionId).framing.flipH).toBe(false);
   });
 
@@ -146,14 +147,14 @@ describe('large changes are written as several ops', () => {
     const d = await twoDevices();
     const { a, b, versionId } = d;
     const made = addArea(DEFAULT_RECIPE, 'brush', newId(2_000_000))!;
-    a.editRecipe(versionId, made.values, 'Add mask');
+    a.editRecipe(readId(versionId), made.values, 'Add mask');
     const part = addComponent(recipeOf(a, versionId), made.id, 'brush', newShortId(2_000_001), 'add')!;
-    a.editRecipe(versionId, part.values, 'Add to mask');
+    a.editRecipe(readId(versionId), part.values, 'Add to mask');
     // A first big step: 220 strokes on the base.
     const baseIds = Array.from({ length: 220 }, (_, i) => newShortId(2_000_100 + i));
     const first: Record<string, Json> = {};
     baseIds.forEach((sid, i) => Object.assign(first, strokeValues(made.id, BASE_COMPONENT, sid, DOT(i))));
-    a.editRecipe(versionId, first, 'Paint');
+    a.editRecipe(readId(versionId), first, 'Paint');
     const afterFirst = recipeOf(a, versionId);
     // The step to undo: every base stroke changed, and 230 new on the part.
     const partIds = Array.from({ length: 230 }, (_, i) => newShortId(2_001_000 + i));
@@ -161,23 +162,23 @@ describe('large changes are written as several ops', () => {
     baseIds.forEach((sid, i) => Object.assign(second, strokeValues(made.id, BASE_COMPONENT, sid, DOT(i + 1000))));
     partIds.forEach((sid, i) => Object.assign(second, strokeValues(made.id, part.id, sid, DOT(i))));
     expect(Object.keys(second)).toHaveLength(450);
-    const stepsBefore = a.history(versionId).length;
-    a.editRecipe(versionId, second, 'Paint more');
+    const stepsBefore = a.history(readId(versionId)).length;
+    a.editRecipe(readId(versionId), second, 'Paint more');
     const ops = await opsOf(d, 'Paint more');
     expect(ops.length).toBe(3);
     expectWritable(ops);
-    expect(a.history(versionId)).toHaveLength(stepsBefore + 1);
+    expect(a.history(readId(versionId))).toHaveLength(stepsBefore + 1);
     const afterSecond = recipeOf(a, versionId);
     expect(strokesOf(afterSecond, made.id, part.id)).toHaveLength(230);
 
     await exchange(a, b);
     expect(recipeOf(b, versionId).areas).toEqual(afterSecond.areas);
-    expect(b.history(versionId).map((s) => s.label)).toEqual(a.history(versionId).map((s) => s.label));
+    expect(b.history(readId(versionId)).map((s) => s.label)).toEqual(a.history(readId(versionId)).map((s) => s.label));
 
     // One undo restores every field, whichever piece wrote it: the base strokes to the first step's.
-    expect(a.undo(versionId)).toBe(true);
+    expect(a.undo(readId(versionId))).toBe(true);
     expect(recipeOf(a, versionId).areas).toEqual(afterFirst.areas);
-    expect(a.redo(versionId)).toBe(true);
+    expect(a.redo(readId(versionId))).toBe(true);
     expect(recipeOf(a, versionId).areas).toEqual(afterSecond.areas);
     expectWritable(await opsOf(d, 'Undo Paint more'));
     expectWritable(await opsOf(d, 'Redo Paint more'));
@@ -189,26 +190,26 @@ describe('large changes are written as several ops', () => {
     const d = await twoDevices();
     const { a, b, versionId } = d;
     const made = addArea(DEFAULT_RECIPE, 'brush', newId(2_000_000))!;
-    a.editRecipe(versionId, made.values, 'Add mask');
+    a.editRecipe(readId(versionId), made.values, 'Add mask');
     const paint: Record<string, Json> = {};
     for (let i = 0; i < 300; i++) Object.assign(paint, strokeValues(made.id, BASE_COMPONENT, newShortId(2_000_100 + i), longStroke(i)));
-    a.editRecipe(versionId, paint, 'Paint');
+    a.editRecipe(readId(versionId), paint, 'Paint');
     expectWritable(await opsOf(d, 'Paint'));
     const painted = recipeOf(a, versionId);
     expect(strokesOf(painted, made.id, BASE_COMPONENT)).toHaveLength(300);
 
     const copy = duplicateArea(painted, made.id, newId(3_000_000))!;
-    a.editRecipe(versionId, copy.values, 'Duplicate mask');
+    a.editRecipe(readId(versionId), copy.values, 'Duplicate mask');
     const dupOps = await opsOf(d, 'Duplicate mask');
     expect(dupOps.length).toBeGreaterThan(1);
     expectWritable(dupOps);
     const duplicated = recipeOf(a, versionId);
     expect(strokesOf(duplicated, copy.id, BASE_COMPONENT)).toEqual(strokesOf(painted, made.id, BASE_COMPONENT));
 
-    a.editRecipe(versionId, clearStrokesValues(duplicated, made.id, BASE_COMPONENT), 'Clear');
+    a.editRecipe(readId(versionId), clearStrokesValues(duplicated, made.id, BASE_COMPONENT), 'Clear');
     expectWritable(await opsOf(d, 'Clear'));
     expect(strokesOf(recipeOf(a, versionId), made.id, BASE_COMPONENT)).toEqual([]);
-    expect(a.undo(versionId)).toBe(true);
+    expect(a.undo(readId(versionId))).toBe(true);
     expect(recipeOf(a, versionId).areas).toEqual(duplicated.areas);
     await exchange(a, b);
     expect(recipeOf(b, versionId).areas).toEqual(duplicated.areas);

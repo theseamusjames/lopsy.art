@@ -10,6 +10,7 @@ import { buildJpeg, buildTiff } from './test-support/builders';
 import { FakeLibrarySession } from './test-support/fake-session';
 import { TestMemoryAdapter } from './test-support/memory-adapter';
 import type { PreviewRenderer } from './types';
+import { readId } from '../core/id';
 
 const DAY = new Date(2026, 10, 18, 12);
 const LATER = () => new Date(DAY.getTime() + DEFAULT_LEASE_MS + 1_000);
@@ -252,9 +253,9 @@ describe('import integrity', () => {
     adapter.hooks.resumedFile = () => staleFile;
     const result = await startImport([jpegFile('F.JPG', 6)], ctx({ queueStore: undefined, staging: undefined })).finished;
     expect(result.items[0]?.state).toBe('done');
-    const asset = session.getView().assets.get(result.items[0]?.assetId ?? '');
+    const asset = session.getView().assets.get(result.items[0]?.assetId ?? readId(''));
     expect(asset?.fileId).not.toBe(stale.id);
-    expect((await adapter.getFile(asset?.fileId ?? ''))?.properties['lp.asset']).toBe(asset?.id);
+    expect((await adapter.getFile(asset?.fileId ?? readId('')))?.properties['lp.asset']).toBe(asset?.id);
     expect(originals()).toHaveLength(1);
   });
 });

@@ -10,6 +10,8 @@ import { Modal } from '../Modal/Modal';
 import { skippedFileErrors } from '../../app/file-error-events';
 import { track } from '../../app/track';
 import styles from './ImportSheet.module.css';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { AlbumId, PresetId } from '@lopsy/photos-core/library/types';
 
 /** Before an import starts: what is about to come in, and the RAW+JPEG choice. */
 export function ImportSheet({ files }: { readonly files: readonly File[] }) {
@@ -72,12 +74,12 @@ export function ImportSheet({ files }: { readonly files: readonly File[] }) {
 
   const start = () => {
     const photos = files.filter((f) => isPhotoFile(f.name));
-    let albumId: string | null = album === '' || album === 'new' ? null : album;
+    let albumId: AlbumId | null = album === '' || album === 'new' ? null : readId<AlbumId>(album);
     if (album === 'new' && newAlbum.trim() !== '') albumId = session.createAlbum(newAlbum.trim());
     const job = library.imports.start(photos, {
       rawPlusJpeg: pairs,
       skipDuplicates: true,
-      ...(presetId !== '' ? { presetId } : {}),
+      ...(presetId !== '' ? { presetId: readId<PresetId>(presetId) } : {}),
     });
     startImportJob(session, job, { extras: { albumId, keywords: parseKeywords(keywords) } });
     const ui = useUi.getState();

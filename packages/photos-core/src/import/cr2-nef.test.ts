@@ -5,6 +5,7 @@ import { startImport } from './importer';
 import { inspectImage } from './inspect';
 import { FakeLibrarySession } from './test-support/fake-session';
 import { TestMemoryAdapter } from './test-support/memory-adapter';
+import { readId } from '../core/id';
 
 // photos-core has no Node type definitions (its code targets the browser), so the few fs calls are typed here.
 interface NodeFs {
@@ -146,5 +147,5 @@ async function importOne(bytes: Uint8Array, name: string) {
     },
   }).finished;
   expect(result.items[0]?.state).toBe('done');
-  return session.getView().assets.get(result.items[0]?.assetId ?? '');
+  return session.getView().assets.get(result.items[0]?.assetId ?? readId(''));
 }

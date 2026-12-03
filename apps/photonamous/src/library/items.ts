@@ -5,14 +5,21 @@
  * these item ids; commands turn them back into assets or versions. Pure.
  */
 
+import { readId, type Id } from '@lopsy/photos-core/core/id';
 import type { Album, AssetId, LibraryView, Version, VersionId } from '@lopsy/photos-core/library/types';
 
-export type ItemId = string;
+/** A grid tile's id: made only here, from the photo or version it shows. */
+export type ItemId = Id<'item'>;
 
 const SEP = '#';
 
+/** The tile of a photo, shown with its primary version. */
+export function assetItemId(assetId: AssetId): ItemId {
+  return readId<ItemId>(assetId);
+}
+
 export function versionItemId(assetId: AssetId, versionId: VersionId): ItemId {
-  return `${assetId}${SEP}${versionId}`;
+  return readId<ItemId>(`${assetId}${SEP}${versionId}`);
 }
 
 export interface ParsedItem {
@@ -23,12 +30,14 @@ export interface ParsedItem {
 
 export function parseItem(id: ItemId): ParsedItem {
   const at = id.indexOf(SEP);
-  return at < 0 ? { assetId: id, versionId: null } : { assetId: id.slice(0, at), versionId: id.slice(at + 1) };
+  return at < 0
+    ? { assetId: readId<AssetId>(id), versionId: null }
+    : { assetId: readId<AssetId>(id.slice(0, at)), versionId: readId<VersionId>(id.slice(at + 1)) };
 }
 
 /** The tile for a version: the photo's own tile for the version it shows, else the version's. */
 export function itemForVersion(view: Pick<LibraryView, 'assets'>, assetId: AssetId, versionId: VersionId): ItemId {
-  return view.assets.get(assetId)?.primaryVersionId === versionId ? assetId : versionItemId(assetId, versionId);
+  return view.assets.get(assetId)?.primaryVersionId === versionId ? assetItemId(assetId) : versionItemId(assetId, versionId);
 }
 
 /** The version a tile shows: its own, else the asset's primary one. */
@@ -86,6 +95,6 @@ export function nextVersionName(existing: readonly string[]): string {
 /** The tiles an album holds as members: a whole photo as its photo tile, a version as that version's tile. */
 export function albumItemIds(album: Album): Set<ItemId> {
   const out = new Set<ItemId>();
-  for (const m of album.members) out.add(m.versionId === null ? m.assetId : versionItemId(m.assetId, m.versionId));
+  for (const m of album.members) out.add(m.versionId === null ? assetItemId(m.assetId) : versionItemId(m.assetId, m.versionId));
   return out;
 }

@@ -6,6 +6,8 @@ import { computeFacets } from './facets';
 import { compileSearch } from './rules';
 import { TextIndex } from './text';
 import { asset, view } from './test-support/fixtures';
+import { readId } from '../core/id';
+import type { AssetId } from '../library/types';
 
 const env = (globalThis as unknown as { process?: { env: Record<string, string | undefined> } }).process?.env;
 const COUNT = 50_000;
@@ -25,7 +27,7 @@ describe.skipIf(env?.['LOPSY_BENCH'] !== '1')('search at 50,000 assets (LOPSY_BE
     const day = 1 + (i % 28);
     const second = i % 60;
     return asset({
-      id: `bench${i}`,
+      id: readId<AssetId>(`bench${i}`),
       title: i % 7 === 0 ? `Harbour ${i}` : `Street ${i}`,
       keywords: i % 3 === 0 ? ['travel', 'été'] : [],
       rating: (i % 6) as Asset['rating'],

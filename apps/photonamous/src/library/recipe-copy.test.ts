@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 import type { Json, LibrarySession } from '@lopsy/photos-core/library/types';
 import { asGroupIds, COPY_GROUPS, DEFAULT_COPY_GROUP_IDS, pasteLabel, pasteRecipeValues, pickRecipeValues } from './recipe-copy';
+import { readId } from '@lopsy/photos-core/core/id';
 
 const recipe = recipeOf({
   tone: { exposure: 0.7 },
@@ -57,7 +58,7 @@ describe('copying edits', () => {
     const session = {
       applyRecipeValues: (ids: string[], _v: unknown, label: string) => calls.push(`${ids.join(',')} ${label}`),
     } as unknown as LibrarySession;
-    pasteRecipeValues(session, ['v1', 'v2'], { values, groupIds: ['tone'], sourceName: 'a' });
+    pasteRecipeValues(session, [readId('v1'), readId('v2')], { values, groupIds: ['tone'], sourceName: 'a' });
     pasteRecipeValues(session, [], { values, groupIds: ['tone'], sourceName: 'a' });
     expect(calls).toEqual(['v1,v2 Paste tone']);
   });

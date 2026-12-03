@@ -4,7 +4,7 @@
  * Rendering thumbnails needs the browser, so it is injected.
  */
 
-import type { AssetId, CameraInfo, ExposureInfo, GpsInfo, ImageFormat } from '../library/types';
+import type { AssetId, CameraInfo, ExposureInfo, GpsInfo, ImageFormat, PresetId } from '../library/types';
 import type { BrowserDecodedFormat } from '../library/formats';
 import type { Problem } from '../core/problem';
 import type { LocalDateTime } from './capture-time';
@@ -230,7 +230,7 @@ export interface ImportOptions {
    * start from. Ignored when the import is given a `recipe` directly, or
    * when no such preset exists.
    */
-  readonly presetId?: string;
+  readonly presetId?: PresetId;
 }
 
 export interface ImportJob {

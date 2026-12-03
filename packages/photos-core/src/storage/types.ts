@@ -14,8 +14,11 @@
  * conditional write, and changes are read from a cursor-based feed.
  */
 
+import type { Id } from '../core/id';
+
 /** Opaque, stable for the life of the file. Never derived from a name. */
-export type FileId = string;
+/** A file's or folder's id, as its backend gave it (core/id.ts `readId`). */
+export type FileId = Id<'file'>;
 
 /**
  * App-private properties on a file (Drive `appProperties`). At most 30 per

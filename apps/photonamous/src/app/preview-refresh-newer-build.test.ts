@@ -5,6 +5,7 @@ import { NoopLibraryLock } from '@lopsy/photos-core/library/lock';
 import { openLibrary } from '@lopsy/photos-core/library/session';
 import { DEFAULT_RECIPE, recipeHash } from '@lopsy/photos-core/library/recipe';
 import { staleVersions } from './preview-refresh';
+import { readId } from '@lopsy/photos-core/core/id';
 
 // This build plays one with the next pipeline: the library's versions and previews stay pipeline 1.
 vi.mock('@lopsy/photos-core/library/recipe', async (original) => ({
@@ -17,7 +18,7 @@ describe('background previews on a build with a newer pipeline', () => {
     const session = await openLibrary({ adapter: new MemoryAdapter(), store: new MemoryLocalStore(), autoSync: false, lock: new NoopLibraryLock() });
     const { versionId } = session.addAsset({
       kind: 'original',
-      fileId: 'original',
+      fileId: readId('original'),
       sha256: 'x',
       fileName: 'a.jpg',
       byteSize: 3,

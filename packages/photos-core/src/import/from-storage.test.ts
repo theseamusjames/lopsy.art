@@ -11,6 +11,7 @@ import { sha256Hex } from '../storage/content-hash';
 import { buildJpeg, buildTiff } from './test-support/builders';
 import { FakeLibrarySession } from './test-support/fake-session';
 import type { PreviewRenderer } from './types';
+import { readId } from '../core/id';
 
 const DAY = new Date(2026, 10, 18, 12);
 
@@ -89,7 +90,7 @@ describe('startImportFromStorage', () => {
     ]);
     expect(await pathOf(a)).toBe('Photonamous/Originals/2026/2026-11-14/A.JPG');
     expect(await pathOf(b)).toBe('Photonamous/Originals/2025/2025-01-02/B.JPG');
-    const asset = session.getView().assets.get(result.items[0]?.assetId ?? '');
+    const asset = session.getView().assets.get(result.items[0]?.assetId ?? readId(''));
     expect(asset).toMatchObject({ fileId: a, fileName: 'A.JPG', format: 'jpeg', capturedAt: '2026-11-14T16:02:11' });
     expect((await adapter.getFile(a))?.properties).toEqual({
       'lp.lib': 'lib-test',
@@ -97,7 +98,7 @@ describe('startImportFromStorage', () => {
       'lp.asset': asset?.id,
       'lp.sha': asset?.sha256,
     });
-    expect(session.getView().versions.get(asset?.primaryVersionId ?? '')?.thumb).not.toBeNull();
+    expect(session.getView().versions.get(asset?.primaryVersionId ?? readId(''))?.thumb).not.toBeNull();
     expect(adapter.callCount('createFile')).toBe(2 + 4);
   });
 
@@ -108,7 +109,7 @@ describe('startImportFromStorage', () => {
     expect(result.items[0]?.state).toBe('done');
     expect(await pathOf(a)).toBe('Camera uploads/Trip/A.JPG');
     expect((await adapter.getFile(a))?.properties['lp.role']).toBe('original');
-    expect(session.getView().assets.get(result.items[0]?.assetId ?? '')?.fileId).toBe(a);
+    expect(session.getView().assets.get(result.items[0]?.assetId ?? readId(''))?.fileId).toBe(a);
   });
 
   it('skips duplicates by Drive checksum before downloading, and the same file picked twice', async () => {
@@ -152,7 +153,7 @@ describe('startImportFromStorage', () => {
     const fake = await put(elsewhere.id, 'fake.jpg', new TextEncoder().encode('not really'));
     const trashed = await put(elsewhere.id, 'T.JPG', jpeg(5));
     await adapter.trash(trashed);
-    const result = await startImportFromStorage([deeper.id, doc, fake, trashed, 'missing-id'], ctx()).finished;
+    const result = await startImportFromStorage([deeper.id, doc, fake, trashed, readId('missing-id')], ctx()).finished;
     expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual([
       ['unsupported', 'A folder: pick the photos in it'],
       ['unsupported', 'Not a supported photo format'],
@@ -182,7 +183,7 @@ describe('startImportFromStorage', () => {
     const r = await put(elsewhere.id, 'DSCF9.DNG', dng('2026:11:14 16:02:11'), 'image/x-adobe-dng');
     const both = await startImportFromStorage([j, r], ctx()).finished;
     const view = session.getView();
-    expect(view.assets.get(both.items[0]?.assetId ?? '')?.pairedWith).toBe(both.items[1]?.assetId);
+    expect(view.assets.get(both.items[0]?.assetId ?? readId(''))?.pairedWith).toBe(both.items[1]?.assetId);
 
     const { elsewhere: e2, put: put2, ctx: ctx2, session: s2 } = await setup();
     const j2 = await put2(e2.id, 'DSCF9.JPG', jpeg(1, '2026:11:14 16:02:12'));

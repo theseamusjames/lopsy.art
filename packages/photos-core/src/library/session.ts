@@ -7,6 +7,7 @@
 import type { FileId, StorageAdapter } from '../storage/types';
 import { HybridClock } from './hlc';
 import { newId } from './ids';
+import { readId } from '../core/id';
 import { ensureLibrary, LIBRARY_SCHEMA_VERSION } from './layout';
 import {
   LibraryBusyError,
@@ -497,12 +498,12 @@ class Session implements PhotosLibrarySession {
   }
 
   addAsset(asset: NewAsset): { readonly assetId: AssetId; readonly versionId: VersionId } {
-    const assetId = asset.id ?? newId(this.now());
+    const assetId = asset.id ?? newId<AssetId>(this.now());
     // Read from the store, not the view, so an import does not rebuild the view after every photo.
     const existing = asset.id === undefined ? undefined : this.merge.get('asset', assetId);
     const primary = existing?.fields.get('primaryVersionId')?.value;
-    if (existing?.fields.has('fileId') && typeof primary === 'string') return { assetId, versionId: primary };
-    const versionId = newId(this.now());
+    if (existing?.fields.has('fileId') && typeof primary === 'string') return { assetId, versionId: readId<VersionId>(primary) };
+    const versionId = newId<VersionId>(this.now());
     const ops: Op[] = [
       { t: 'set', kind: 'asset', id: assetId, fields: assetFields(asset, versionId) },
       ...normalizedKeywords(asset.keywords ?? []).map(
@@ -548,7 +549,7 @@ class Session implements PhotosLibrarySession {
 
   createVersion(assetId: AssetId, versionName: string, recipe?: Recipe): VersionId {
     if (!this.exists('asset', assetId)) throw new LibraryError('not-found', `${assetId} is not a photo in this library`);
-    const versionId = newId(this.now());
+    const versionId = newId<VersionId>(this.now());
     // Undo of a new version deletes it; redo brings it back.
     this.recordLibrary(
       'New version',
@@ -767,7 +768,7 @@ class Session implements PhotosLibrarySession {
       const shown = held.filter(isShownVersionEntry);
       const rest = held.filter((e) => !isShownVersionEntry(e));
       this.emitLibraryOps(libraryOps(rest, write));
-      const live = shown.filter((e) => this.isLiveVersionOf(e.id, e[write]));
+      const live = shown.filter((e) => this.isLiveVersionOf(readId<AssetId>(e.id), e[write]));
       this.emitLibraryOps(libraryOps(live, write));
       const done = [...rest, ...live];
       // Everything in it was changed since: dropped, and the step before is tried.
@@ -972,7 +973,7 @@ class Session implements PhotosLibrarySession {
   }
 
   createAlbum(albumName: string): AlbumId {
-    const albumId = newId(this.now());
+    const albumId = newId<AlbumId>(this.now());
     this.emit([{ t: 'set', kind: 'album', id: albumId, fields: { name: name(albumName), deleted: false } }]);
     return albumId;
   }
@@ -1055,7 +1056,7 @@ class Session implements PhotosLibrarySession {
   }
 
   savePreset(presetName: string, recipe: Recipe, groups: readonly RecipeGroupId[]): PresetId {
-    const id = newId(this.now());
+    const id = newId<PresetId>(this.now());
     const kept = [...new Set(groups)].filter(isRecipeGroupId);
     const values = pickGroups(recipe, kept);
     if (!presetFits(values)) throw new PresetTooLargeError();
@@ -1091,7 +1092,7 @@ class Session implements PhotosLibrarySession {
   saveExportPreset(presetName: string, settings: ExportSettings): ExportPresetId {
     const problem = exportSettingsProblem(settings);
     if (problem !== null) throw new LibraryError('invalid', problem);
-    const id = newId(this.now());
+    const id = newId<ExportPresetId>(this.now());
     const stored = JSON.parse(JSON.stringify(exportSettingsFromJson(settings))) as Json;
     this.emit([
       {

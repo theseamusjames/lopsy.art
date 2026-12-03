@@ -8,6 +8,7 @@ import { COLOR_LABELS } from '../library/types';
 import { isImageFormat } from '../library/formats';
 import { assetDay, cameraName, isEdited } from './asset-fields';
 import { isRecord } from '../core/json';
+import { readId } from '../core/id';
 
 export type LabelChoice = ColorLabel | 'none';
 
@@ -198,7 +199,7 @@ export function parseSearchRule(value: unknown): SearchRule | null {
       }
       case 'inAlbum': {
         const albumId = v['albumId'];
-        return typeof albumId === 'string' && albumId !== '' && albumId.length <= MAX_TEXT ? { kind: 'inAlbum', albumId } : null;
+        return typeof albumId === 'string' && albumId !== '' && albumId.length <= MAX_TEXT ? { kind: 'inAlbum', albumId: readId<AlbumId>(albumId) } : null;
       }
       case 'group': {
         const match = v['match'];

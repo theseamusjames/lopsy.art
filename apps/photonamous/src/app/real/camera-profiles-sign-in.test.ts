@@ -16,6 +16,7 @@ import { RealBackend } from './real-backend';
 import { signInAdapter, withStorage } from './sign-in-adapter';
 import { FakeBackend } from '../fake/fake-backend';
 import type { BackendHost } from '../backend';
+import { readId } from '@lopsy/photos-core/core/id';
 
 const MINUTE = 60_000;
 const PROFILE = { name: 'Studio Look', cameraModel: 'Fujifilm X-T3' };
@@ -121,7 +122,7 @@ describe('camera profiles wait for sign-in on Drive', () => {
     const { h, session } = await driveLibrary();
     const backend = backendFor(session, h.tokens);
     const ref = await backend.addCameraProfile(session, profileBytes(4), PROFILE);
-    await expect(backend.readCameraProfile(session, { ...ref, fileId: 'no-such-file' })).rejects.toMatchObject({ code: 'not-found' });
+    await expect(backend.readCameraProfile(session, { ...ref, fileId: readId('no-such-file') })).rejects.toMatchObject({ code: 'not-found' });
   });
 });
 

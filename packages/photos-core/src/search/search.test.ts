@@ -6,6 +6,9 @@ import { buildDateTree } from './dates';
 import { computeFacets } from './facets';
 import { TextIndex, normalizeText, parseTextQuery, tokenize } from './text';
 import { asset, view } from './test-support/fixtures';
+import { readId } from '../core/id';
+import type { AssetId } from '../library/types';
+import type { VersionId } from '../library/types';
 
 describe('free-text search', () => {
   it('normalizes case and accents and splits words', () => {
@@ -14,9 +17,9 @@ describe('free-text search', () => {
   });
 
   it('matches every query word as a word prefix across the fields', () => {
-    const a = asset({ id: 't1', title: 'Harbour at dusk', keywords: ['Boulogne'], fileName: 'DSCF0001.RAF' });
-    const b = asset({ id: 't2', caption: 'Café crème', camera: { make: 'Leica', model: 'Q3' }, lens: null });
-    const c = asset({ id: 't3', lens: 'Summilux 28' });
+    const a = asset({ id: readId<AssetId>('t1'), title: 'Harbour at dusk', keywords: ['Boulogne'], fileName: 'DSCF0001.RAF' });
+    const b = asset({ id: readId<AssetId>('t2'), caption: 'Café crème', camera: { make: 'Leica', model: 'Q3' }, lens: null });
+    const c = asset({ id: readId<AssetId>('t3'), lens: 'Summilux 28' });
     const index = new TextIndex();
     index.update(view([a, b, c]));
     expect(index.search('har bou')).toEqual(['t1']);
@@ -26,11 +29,11 @@ describe('free-text search', () => {
     expect(index.search('dscf0001')).toEqual(['t1']);
     expect(index.search('arbour')).toEqual([]);
     expect(index.search('')).toEqual(['t1', 't2', 't3']);
-    expect(index.matches('t1', parseTextQuery('dusk'))).toBe(true);
+    expect(index.matches(readId('t1'), parseTextQuery('dusk'))).toBe(true);
   });
 
   it('re-indexes only the assets whose object changed, and drops removed ones', () => {
-    const assets = Array.from({ length: 10 }, (_, i) => asset({ id: `u${i}`, title: `photo ${i}` }));
+    const assets = Array.from({ length: 10 }, (_, i) => asset({ id: readId<AssetId>(`u${i}`), title: `photo ${i}` }));
     const index = new TextIndex();
     const v1 = view(assets);
     index.update(v1);
@@ -73,16 +76,16 @@ describe('facets', () => {
 
 describe('edited', () => {
   it('treats a copy of the default recipe as unedited and a crop as edited', () => {
-    const plain = asset({ id: 'e1' });
-    const cropped = asset({ id: 'e2' });
+    const plain = asset({ id: readId<AssetId>('e1') });
+    const cropped = asset({ id: readId<AssetId>('e2') });
     const v = view([plain, cropped]);
     const versions = new Map(v.versions);
-    const base = versions.get('v-e1');
+    const base = versions.get(readId('v-e1'));
     if (!base) throw new Error('no version');
-    versions.set('v-e1', { ...base, recipe: structuredClone(DEFAULT_RECIPE) });
-    versions.set('v-e2', {
+    versions.set(readId('v-e1'), { ...base, recipe: structuredClone(DEFAULT_RECIPE) });
+    versions.set(readId('v-e2'), {
       ...base,
-      id: 'v-e2',
+      id: readId<VersionId>('v-e2'),
       recipe: recipeWithChanges(DEFAULT_RECIPE, { 'framing.crop': { x: 0, y: 0, width: 0.5, height: 0.5 } }),
     });
     expect(computeFacets([plain, cropped], { ...v, versions }).edited).toEqual({ edited: 1, unedited: 1 });
@@ -98,13 +101,13 @@ describe('edited', () => {
       DEFAULT_RECIPE,
       addSpot(DEFAULT_RECIPE, 's1', { mode: 'heal', shape: { kind: 'circle', cx: 0.4, cy: 0.6, r: 0.02 }, dx: 0.05, dy: -0.01, feather: 40, opacity: 100 }),
     );
-    const photos = [asset({ id: 'm1' }), asset({ id: 'm2' }), asset({ id: 'm3' })];
+    const photos = [asset({ id: readId<AssetId>('m1') }), asset({ id: readId<AssetId>('m2') }), asset({ id: readId<AssetId>('m3') })];
     const v = view(photos);
     const versions = new Map(v.versions);
     for (const [id, recipe] of [['v-m1', masked], ['v-m2', spotted], ['v-m3', DEFAULT_RECIPE]] as const) {
-      const base = versions.get(id);
+      const base = versions.get(readId(id));
       if (!base) throw new Error('no version');
-      versions.set(id, { ...base, recipe });
+      versions.set(readId(id), { ...base, recipe });
     }
     const lib = { ...v, versions };
     expect(computeFacets(photos, lib).edited).toEqual({ edited: 2, unedited: 1 });
@@ -140,9 +143,9 @@ describe('bursts', () => {
     asset({ capturedAt: `2026-11-14T16:02:${String(s).padStart(2, '0')}`, ...extra });
 
   it('groups shots from one camera within the window, chained, with the best rated as cover', () => {
-    const shots = [at(0, { id: 'b0' }), at(1, { id: 'b1', rating: 3 }), at(3, { id: 'b2', rating: 3 }), at(10, { id: 'b3' })];
-    const other = at(2, { id: 'o', camera: { make: 'Canon', model: 'R5' } });
-    const undated = asset({ id: 'n', capturedAt: null });
+    const shots = [at(0, { id: readId<AssetId>('b0') }), at(1, { id: readId<AssetId>('b1'), rating: 3 }), at(3, { id: readId<AssetId>('b2'), rating: 3 }), at(10, { id: readId<AssetId>('b3') })];
+    const other = at(2, { id: readId<AssetId>('o'), camera: { make: 'Canon', model: 'R5' } });
+    const undated = asset({ id: readId<AssetId>('n'), capturedAt: null });
     const bursts = groupBursts([...shots, other, undated]);
     expect(bursts).toEqual([
       { coverId: 'b1', assetIds: ['b0', 'b1', 'b2'] },
@@ -153,7 +156,7 @@ describe('bursts', () => {
   });
 
   it('keeps the input order and honours the window option', () => {
-    const shots = [at(9, { id: 'c2' }), at(0, { id: 'c0' }), at(4, { id: 'c1' })];
+    const shots = [at(9, { id: readId<AssetId>('c2') }), at(0, { id: readId<AssetId>('c0') }), at(4, { id: readId<AssetId>('c1') })];
     expect(groupBursts(shots).map((b) => b.assetIds)).toEqual([['c2'], ['c0'], ['c1']]);
     expect(groupBursts(shots, { windowSeconds: 5 })).toEqual([{ coverId: 'c0', assetIds: ['c0', 'c1', 'c2'] }]);
   });

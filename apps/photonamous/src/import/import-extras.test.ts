@@ -3,6 +3,8 @@ import type { ImportProgress } from '@lopsy/photos-core/import/types';
 import type { LibrarySession } from '@lopsy/photos-core/library/types';
 import { makeAsset } from '../library/test-fixtures';
 import { applyImportExtras, importedAssetIds, likelyDuplicates, parseKeywords } from './import-extras';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { AlbumId } from '@lopsy/photos-core/library/types';
 
 const item = (id: string, state: ImportProgress['items'][number]['state'], assetId: string | null) => ({
   id,
@@ -43,7 +45,7 @@ describe('import extras', () => {
       setKeyword: (ids: string[], k: string) => calls.push(`keyword ${k} ${ids.join(',')}`),
     } as unknown as LibrarySession;
     const progress = { items: [item('1', 'done', 'a')] } as unknown as ImportProgress;
-    expect(applyImportExtras(session, progress, { albumId: 'al', keywords: ['trip'] })).toBe(1);
+    expect(applyImportExtras(session, progress, { albumId: readId<AlbumId>('al'), keywords: ['trip'] })).toBe(1);
     expect(calls).toEqual(['step Album and keywords for the import', 'album al a', 'keyword trip a']);
   });
 });

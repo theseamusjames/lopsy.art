@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
 import { formatOf, harnessAsset, harnessIsoFrom, harnessVersion } from './standalone-asset';
+import { readId } from '@lopsy/photos-core/core/id';
 
 describe('formatOf', () => {
   it('reads the extension first, then the type', () => {
@@ -30,7 +31,7 @@ describe('formatOf', () => {
 
 describe('harness records', () => {
   it('links the version to the asset', () => {
-    const asset = harnessAsset('a1', 'x.png', 10, 'png', 'image/png');
+    const asset = harnessAsset(readId('a1'), 'x.png', 10, 'png', 'image/png');
     const version = harnessVersion(asset);
     expect(version.id).toBe(asset.primaryVersionId);
     expect(version.assetId).toBe('a1');
@@ -49,7 +50,7 @@ describe('harnessIsoFrom', () => {
   });
 
   it("gives the photo that ISO as its exposure", () => {
-    expect(harnessAsset('a', 'x.dng', 1, 'dng', '', 6400).exposure?.iso).toBe(6400);
-    expect(harnessAsset('a', 'x.dng', 1, 'dng', '').exposure).toBeNull();
+    expect(harnessAsset(readId('a'), 'x.dng', 1, 'dng', '', 6400).exposure?.iso).toBe(6400);
+    expect(harnessAsset(readId('a'), 'x.dng', 1, 'dng', '').exposure).toBeNull();
   });
 });

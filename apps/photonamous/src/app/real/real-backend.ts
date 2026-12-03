@@ -610,7 +610,7 @@ export class RealBackend implements PhotosBackend {
     const developerKey = import.meta.env.VITE_GOOGLE_API_KEY;
     const appId = import.meta.env.VITE_GOOGLE_APP_ID;
     if (!tokenSource || !clientId) throw new Error('Adding from Google Drive is not available here.');
-    let picking: Promise<string[]>;
+    let picking: Promise<FileId[]>;
     if (options.picker === 'window' || !developerKey || !appId) {
       // Before anything is awaited: Google's window is a pop-up, which a browser allows only straight from the click.
       picking = pickDriveFilesInWindow({ clientId, redirectUri: drivePickRedirectUri(), mimeTypes: IMPORTABLE_MIME_TYPES });

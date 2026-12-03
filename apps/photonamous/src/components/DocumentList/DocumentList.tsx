@@ -7,6 +7,7 @@ import { openInLopsy } from '../../app/lopsy-handoff';
 import { selectOne } from '../../library/selection';
 import { Button } from '@lopsy/ui/Button';
 import styles from './DocumentList.module.css';
+import { assetItemId } from '../../library/items';
 
 interface DocumentListProps {
   assetId: AssetId;
@@ -26,7 +27,7 @@ export function DocumentList({ assetId }: DocumentListProps) {
       <span className={styles.title}>Made in Lopsy</span>
       {documents.map((doc) => (
         <span key={doc.id} className={styles.doc}>
-          <button type="button" className={styles.name} onClick={() => useUi.getState().setSelection(selectOne(doc.id))}>
+          <button type="button" className={styles.name} onClick={() => useUi.getState().setSelection(selectOne(assetItemId(doc.id)))}>
             {doc.title || doc.fileName}
           </button>
           <Button size="sm" variant="ghost" onClick={() => openInLopsy(library, doc.id)}>

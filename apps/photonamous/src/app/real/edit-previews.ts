@@ -5,6 +5,7 @@
  */
 
 import type { LibrarySession, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
+import type { FileId } from '@lopsy/photos-core/storage/types';
 import type { PreviewCache } from '@lopsy/photos-core/cache/preview-cache';
 import { PREVIEW_SIZES, storePreviewFile } from '@lopsy/photos-core/import/pipeline';
 import { isPreviewCurrent } from '@lopsy/photos-core/library/pipeline';
@@ -58,7 +59,7 @@ export async function storeEditPreviews(
   // the version now shows the new one; else the new file (the session kept
   // the old preview, e.g. for an edit that moved on meanwhile).
   const after = session.getView().versions.get(versionId);
-  const unused: string[] = [];
+  const unused: FileId[] = [];
   for (const size of ['thumb', 'screen'] as const) {
     const ref = refs[size];
     if (!ref) continue;
@@ -70,7 +71,7 @@ export async function storeEditPreviews(
     }
   }
   // A preview file can be shared: versions with the same recipe reuse one render (preview-refresh.ts).
-  const stillShown = new Set<string>();
+  const stillShown = new Set<FileId>();
   for (const other of session.getView().versions.values()) {
     if (other.thumb) stillShown.add(other.thumb.fileId);
     if (other.screen) stillShown.add(other.screen.fileId);

@@ -1,5 +1,6 @@
 import type { Asset, Version } from '../../library/types';
 import { DEFAULT_RECIPE } from '../../library/recipe';
+import { readId } from '../../core/id';
 
 export function testAsset(overrides: Partial<Asset> = {}): Asset {
   return {
@@ -38,8 +39,8 @@ export function testAsset(overrides: Partial<Asset> = {}): Asset {
 
 export function testVersion(overrides: Partial<Version> = {}): Version {
   return {
-    id: 'v1',
-    assetId: 'asset-1',
+    id: readId('v1'),
+    assetId: readId('asset-1'),
     name: 'Original',
     recipe: DEFAULT_RECIPE,
     createdAt: '2026-11-18T10:00:00.000Z',

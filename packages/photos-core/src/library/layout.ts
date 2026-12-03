@@ -109,7 +109,7 @@ export interface EnsureLibraryOptions {
    * search misses it (Drive's search index can lag), so a device does not
    * switch roots and strand what it has not uploaded yet.
    */
-  readonly preferRootId?: string;
+  readonly preferRootId?: FileId;
 }
 
 export interface EnsuredLibrary {

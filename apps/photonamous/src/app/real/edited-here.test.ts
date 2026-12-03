@@ -4,6 +4,7 @@ import { MemoryLocalStore } from '@lopsy/photos-core/library/local-store';
 import { openLibrary } from '@lopsy/photos-core/library/session';
 import { NoopLibraryLock } from '@lopsy/photos-core/library/lock';
 import { EditedHere, recordEdits } from './edited-here';
+import { readId } from '@lopsy/photos-core/core/id';
 
 describe('versions edited here', () => {
   it('notes the versions recipe commands change, and only those', async () => {
@@ -12,7 +13,7 @@ describe('versions edited here', () => {
     const session = recordEdits(raw, edited);
     const { assetId, versionId } = raw.addAsset({
       kind: 'original',
-      fileId: 'f',
+      fileId: readId('f'),
       sha256: 'x',
       fileName: 'a.jpg',
       byteSize: 3,
@@ -44,11 +45,11 @@ describe('versions edited here', () => {
   it('forgets an edit once its claim has passed', () => {
     let now = 0;
     const edited = new EditedHere(() => now, 1000);
-    edited.note(['a', 'b']);
+    edited.note([readId('a'), readId('b')]);
     now = 500;
-    edited.note(['b']);
+    edited.note([readId('b')]);
     now = 1200;
-    expect(edited.has('a')).toBe(false);
-    expect(edited.has('b')).toBe(true);
+    expect(edited.has(readId('a'))).toBe(false);
+    expect(edited.has(readId('b'))).toBe(true);
   });
 });

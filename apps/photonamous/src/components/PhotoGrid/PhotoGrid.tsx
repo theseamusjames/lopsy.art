@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import type { AssetId } from '@lopsy/photos-core/library/types';
 import { setThumbnailView } from '../../app/preview-cache';
 import { useUi } from '../../app/store';
 import { anchorScroll, GRID_GAP, gridGeometry, renderedRows, scrollToReveal, visibleRange, type GridGeometry } from '../../library/grid-window';
@@ -9,11 +8,13 @@ import { PhotoTile } from '../PhotoTile/PhotoTile';
 import { TileMenu } from '../TileMenu/TileMenu';
 import { useHasOpenModal } from '@lopsy/ui/a11y/use-layer';
 import styles from './PhotoGrid.module.css';
+import { type ItemId } from '../../library/items';
+import { readId } from '@lopsy/photos-core/core/id';
 
 const PADDING = 12;
 
 interface PhotoGridProps {
-  orderedIds: readonly AssetId[];
+  orderedIds: readonly ItemId[];
 }
 
 function tileFor(root: HTMLElement | null, id: string | null): HTMLElement | null {
@@ -110,7 +111,7 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   const onPick = useCallback(
-    (id: AssetId, e: MouseEvent) => {
+    (id: ItemId, e: MouseEvent) => {
       const current = useUi.getState().selection;
       if (e.shiftKey) setSelection(selectRange(current, orderedIds, id, e.metaKey || e.ctrlKey));
       else if (e.metaKey || e.ctrlKey) setSelection(toggleOne(current, id));
@@ -131,8 +132,9 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
   /** Opens the photo actions on a tile; a photo outside the selection is acted on alone, as with a right-click. */
   const openMenu = useCallback(
     (tile: HTMLElement, at: { x: number; y: number } | null) => {
-      const id = tile.dataset.itemId;
-      if (!id) return;
+      const tileId = tile.dataset.itemId;
+      if (!tileId) return;
+      const id = readId<ItemId>(tileId);
       const current = useUi.getState().selection;
       if (!current.ids.has(id)) setSelection(selectOne(id));
       else setSelection({ ...current, focus: id });
@@ -150,7 +152,7 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
   }, [menu]);
 
   const onOpen = useCallback(
-    (id: AssetId) => {
+    (id: ItemId) => {
       setSelection(selectOne(id));
       setMode('single');
     },
@@ -163,7 +165,7 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
   const rows = renderedRows(geometry, range, focusIndex).map((row) => ({
     row,
     inMargin: row >= range.firstRow && row <= range.lastRow,
-    ids: orderedIds.slice(row * geometry.columns, (row + 1) * geometry.columns) as AssetId[],
+    ids: orderedIds.slice(row * geometry.columns, (row + 1) * geometry.columns) as ItemId[],
   }));
 
   // Thumbnails are read nearest the view first: say where the view is, before the tiles drawn for it ask.
@@ -212,7 +214,7 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
     // Escape clears the selection, not the place in the grid: the tile with focus stays the focused photo.
     const kept = onTile && selection.focus === null ? active.dataset.itemId : undefined;
     if (kept) {
-      setSelection({ ...selection, focus: kept });
+      setSelection({ ...selection, focus: readId<ItemId>(kept) });
       return;
     }
     if (onTile || (isLost(active) && (focusWithin.current || (moved && selection.focus !== null)))) focusHome();
@@ -232,7 +234,7 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
     if (!isTile(e.target)) return;
     const id = e.target.dataset.itemId;
     const current = useUi.getState().selection;
-    if (id && (current.focus === null || positionOf(orderedIds, current.focus) < 0)) setSelection({ ...current, focus: id });
+    if (id && (current.focus === null || positionOf(orderedIds, current.focus) < 0)) setSelection({ ...current, focus: readId<ItemId>(id) });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -301,7 +303,7 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
               {ids.map((id, column) => (
                 <PhotoTile
                   key={id}
-                  assetId={id}
+                  itemId={id}
                   column={column + 1}
                   index={row * geometry.columns + column}
                   loads={inMargin}

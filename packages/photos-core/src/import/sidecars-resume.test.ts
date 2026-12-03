@@ -9,6 +9,8 @@ import { buildJpeg, buildTiff } from './test-support/builders';
 import { FakeLibrarySession } from './test-support/fake-session';
 import { TestMemoryAdapter } from './test-support/memory-adapter';
 import type { PreviewRenderer } from './types';
+import { readId } from '../core/id';
+import type { AssetId } from '../library/types';
 
 function jpegFile(name: string, seed: number): File {
   const exif = buildTiff({
@@ -56,7 +58,7 @@ describe('sidecars across a reload and for duplicates', () => {
     const resumed = await resumeImports({ session, previewRenderer: renderer, queueStore, staging });
     const result = await resumed?.finished;
     expect(result?.items.map((i) => i.state)).toEqual(['done']);
-    const asset = session.getView().assets.get(result?.items[0]?.assetId ?? '');
+    const asset = session.getView().assets.get(result?.items[0]?.assetId ?? readId(''));
     expect(asset?.keywords).toEqual(['harbour', 'France', 'Boats']);
     expect(marks[0]?.m).toMatchObject({ rating: 4, label: 'green' });
     expect(await staging.list()).toEqual([]);
@@ -75,7 +77,7 @@ describe('sidecars across a reload and for duplicates', () => {
       ['duplicate', existing, SIDECAR_APPLIED_DUPLICATE.message],
       ['skipped', null, 'XMP sidecar, applied to B copy.JPG'],
     ]);
-    expect(session.getView().assets.get(existing ?? '')?.keywords).toContain('Boats');
+    expect(session.getView().assets.get(existing ?? readId(''))?.keywords).toContain('Boats');
     expect(marks).toHaveLength(1);
   });
 
@@ -83,7 +85,7 @@ describe('sidecars across a reload and for duplicates', () => {
     const { session, marks } = await setup();
     const photo = jpegFile('C.JPG', 3);
     const first = await startImport([photo], { session, previewRenderer: renderer }).finished;
-    const existing = first.items[0]?.assetId ?? '';
+    const existing = first.items[0]?.assetId ?? readId<AssetId>('');
     session.setKeyword([existing], 'mine', true);
     const again = await startImport([new File([photo], 'C.JPG'), new File([OTHER_EDITOR_XMP], 'C.xmp')], {
       session,

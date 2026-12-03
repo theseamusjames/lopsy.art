@@ -11,6 +11,7 @@ import { Button } from '@lopsy/ui/Button';
 import { InlineNameField } from '@lopsy/ui/InlineNameField';
 import { IconButton } from '@lopsy/ui/IconButton';
 import styles from './VersionStrip.module.css';
+import { readId } from '@lopsy/photos-core/core/id';
 
 /** Up to this many versions, the ones not selected are chips beside the box; more are chosen from a dropdown. */
 const NO_VERSIONS: readonly Version[] = [];
@@ -145,7 +146,7 @@ export function VersionStrip({ itemId, className }: VersionStripProps) {
         className={styles.select}
         data-on-screen={onScreen !== null}
         value={onScreen?.id ?? ''}
-        onChange={(e) => e.target.value && show(e.target.value)}
+        onChange={(e) => e.target.value && show(readId<VersionId>(e.target.value))}
       >
         {!onScreen && <option value="">{plural(others.length, 'other version')}</option>}
         {others.map((v) => (

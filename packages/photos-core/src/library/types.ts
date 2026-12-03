@@ -11,6 +11,7 @@
  */
 
 import type { FileId, StorageAdapter } from '../storage/types';
+import type { Id } from '../core/id';
 import type { Problem } from '../core/problem';
 import type { ExportSettings } from '../export/settings';
 import type { Recipe, RecipeGroupId, RecipeValues } from './recipe';
@@ -19,14 +20,15 @@ import type { ImageFormat } from './formats';
 
 export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 
-export type AssetId = string;
-export type VersionId = string;
-export type AlbumId = string;
+/** Ids (core/id.ts): made only by `newId` and `readId`. */
+export type AssetId = Id<'asset'>;
+export type VersionId = Id<'version'>;
+export type AlbumId = Id<'album'>;
 
 export type EntityKind = 'asset' | 'version' | 'album' | 'setting' | 'preset' | 'exportPreset';
 
-export type PresetId = string;
-export type ExportPresetId = string;
+export type PresetId = Id<'preset'>;
+export type ExportPresetId = Id<'export-preset'>;
 
 /** An edit preset (spec 5.4): the values of some recipe groups, applied with `applyRecipeValues`. */
 export interface Preset {

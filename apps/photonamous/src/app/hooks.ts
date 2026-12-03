@@ -19,7 +19,7 @@ import { useStripWindow, type StripWindow } from './use-strip-window';
 import { isReadDropped } from '../library/read-queue';
 import { memoOne } from '../library/memo-one';
 import { lopsyRefusalHere } from './lopsy-handoff';
-import { parseItem, versionsByAsset } from '../library/items';
+import { parseItem, versionsByAsset, type ItemId } from '../library/items';
 import { primaryItem } from './commands';
 
 /** The library last open, kept for a component that renders once more while the library closes. */
@@ -201,8 +201,8 @@ export function useFacets(): Facets {
   return useLibrarySelector((view) => facetsOf({ base, view }));
 }
 
-/** The ids the grid shows, in order. */
-export function useOrderedIds(): readonly AssetId[] {
+/** The tiles the grid shows, in order. */
+export function useOrderedIds(): readonly ItemId[] {
   return useFindResult().ids;
 }
 

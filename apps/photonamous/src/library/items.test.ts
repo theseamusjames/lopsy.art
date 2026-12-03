@@ -4,23 +4,25 @@ import { albumItemIds, itemAssets, itemVersionId, nextVersionName, parseItem, ve
 import { albumItemCount } from './asset-query';
 import { albumItems, openVersions } from './finding';
 import { makeAsset, makeView } from './test-fixtures';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { Album, AssetId, VersionId } from '@lopsy/photos-core/library/types';
 
-const second = { id: 'v2', assetId: 'a', name: 'Version 2', recipe: DEFAULT_RECIPE, createdAt: '2026-03-01T00:00:00Z', thumb: null, screen: null, deleted: false };
-const gone = { ...second, id: 'v3', name: 'Version 3', deleted: true };
+const second = { id: readId<VersionId>('v2'), assetId: readId<AssetId>('a'), name: 'Version 2', recipe: DEFAULT_RECIPE, createdAt: '2026-03-01T00:00:00Z', thumb: null, screen: null, deleted: false };
+const gone = { ...second, id: readId<VersionId>('v3'), name: 'Version 3', deleted: true };
 const view = makeView([makeAsset('a'), makeAsset('b')], [], [second, gone]);
 
 describe('grid items', () => {
   it('round-trips version items and finds their version', () => {
-    const id = versionItemId('a', 'v2');
+    const id = versionItemId(readId('a'), readId('v2'));
     expect(parseItem(id)).toEqual({ assetId: 'a', versionId: 'v2' });
-    expect(parseItem('a')).toEqual({ assetId: 'a', versionId: null });
+    expect(parseItem(readId('a'))).toEqual({ assetId: 'a', versionId: null });
     expect(itemVersionId(id, view)).toBe('v2');
-    expect(itemVersionId('a', view)).toBe('v-a');
-    expect(itemAssets(['a', id, 'b'])).toEqual(['a', 'b']);
+    expect(itemVersionId(readId('a'), view)).toBe('v-a');
+    expect(itemAssets([readId('a'), id, readId('b')])).toEqual(['a', 'b']);
   });
 
   it('lists live versions oldest first and names the next one', () => {
-    expect(versionsByAsset(view).get('a')?.map((v) => v.id)).toEqual(['v-a', 'v2']);
+    expect(versionsByAsset(view).get(readId('a'))?.map((v) => v.id)).toEqual(['v-a', 'v2']);
     expect(nextVersionName(['Original'])).toBe('Version 2');
     expect(nextVersionName(['Original', 'Version 2', 'version 3'])).toBe('Version 4');
   });
@@ -34,42 +36,42 @@ describe('grid items', () => {
   });
 
   it('opens a photo’s other versions after it', () => {
-    expect(openVersions(['a', 'b'], view, new Set())).toEqual(['a', 'b']);
-    expect(openVersions(['a', 'b'], view, new Set(['a']))).toEqual(['a', versionItemId('a', 'v2'), 'b']);
+    expect(openVersions([readId('a'), readId('b')], view, new Set())).toEqual(['a', 'b']);
+    expect(openVersions([readId('a'), readId('b')], view, new Set([readId<AssetId>('a')]))).toEqual(['a', versionItemId(readId('a'), readId('v2')), 'b']);
   });
 });
 
 describe('albums of photos and versions', () => {
-  const album = {
-    id: 'al',
+  const album: Album = {
+    id: readId('al'),
     name: 'Picks',
-    assetIds: ['b'],
+    assetIds: [readId('b')],
     members: [
-      { assetId: 'b', versionId: null },
-      { assetId: 'a', versionId: 'v2' },
-      { assetId: 'a', versionId: 'v3' }, // deleted: not shown
+      { assetId: readId('b'), versionId: null },
+      { assetId: readId('a'), versionId: readId<VersionId>('v2') },
+      { assetId: readId('a'), versionId: readId<VersionId>('v3') }, // deleted: not shown
     ],
     deleted: false,
   };
   const albumView = makeView([makeAsset('a'), makeAsset('b')], [album], [second, gone]);
 
   it('shows whole photos and single versions as their own tiles', () => {
-    expect(albumItems(['a', 'b'], album, albumView)).toEqual([versionItemId('a', 'v2'), 'b']);
+    expect(albumItems([readId('a'), readId('b')], album, albumView)).toEqual([versionItemId(readId('a'), readId('v2')), 'b']);
     expect(albumItemCount(album, albumView)).toBe(2);
   });
 
   it('shows a member version that is the shown one as the photo', () => {
-    const shown = { ...album, members: [{ assetId: 'a', versionId: 'v-a' }] };
-    expect(albumItems(['a', 'b'], shown, albumView)).toEqual(['a']);
+    const shown: Album = { ...album, members: [{ assetId: readId('a'), versionId: readId<VersionId>('v-a') }] };
+    expect(albumItems([readId('a'), readId('b')], shown, albumView)).toEqual(['a']);
   });
 
   it('knows which tiles it holds and adds them the right way', () => {
     const held = albumItemIds(album);
-    expect(held.has('b')).toBe(true);
-    expect(held.has('a')).toBe(false);
-    expect(held.has(versionItemId('a', 'v2'))).toBe(true);
+    expect(held.has(readId('b'))).toBe(true);
+    expect(held.has(readId('a'))).toBe(false);
+    expect(held.has(versionItemId(readId('a'), readId('v2')))).toBe(true);
     // The member each tile adds (commands.ts setAlbumItems): a photo tile the whole photo, a version tile that version.
-    expect(parseItem('b')).toEqual({ assetId: 'b', versionId: null });
-    expect(parseItem(versionItemId('a', 'v2'))).toEqual({ assetId: 'a', versionId: 'v2' });
+    expect(parseItem(readId('b'))).toEqual({ assetId: 'b', versionId: null });
+    expect(parseItem(versionItemId(readId('a'), readId('v2')))).toEqual({ assetId: 'a', versionId: 'v2' });
   });
 });

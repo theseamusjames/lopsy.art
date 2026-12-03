@@ -6,6 +6,8 @@
 import type { ColorLabel, Rating } from '@lopsy/photos-core/library/types';
 import { DEFAULT_RECIPE, recipeWithChanges } from '@lopsy/photos-core/library/recipe';
 import type { FakeSession } from './fake-session';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { FileId } from '@lopsy/photos-core/storage/types';
 
 const CAMERAS = [
   { make: 'FUJIFILM', model: 'X-T5', lens: 'XF16-55mmF2.8 R LM WR' },
@@ -50,7 +52,7 @@ export function seedLibrary(session: FakeSession, count: number): void {
     const importedAt = new Date(Date.UTC(2026, 9, 1 + importIndex * 10, 12, 0, 0) + i).toISOString();
     const base = {
       kind: 'original' as const,
-      fileId: `fake-file:${i}`,
+      fileId: readId<FileId>(`fake-file:${i}`),
       sha256: `fake-sha:${i}`,
       byteSize: isRaw ? 48_000_000 + Math.floor(rand() * 9_000_000) : 6_000_000 + Math.floor(rand() * 4_000_000),
       capturedAt,
@@ -89,7 +91,7 @@ export function seedLibrary(session: FakeSession, count: number): void {
     if (isRaw && rand() < 0.4) {
       const jpeg = session.addAsset({
         ...base,
-        fileId: `fake-file:${i}j`,
+        fileId: readId(`fake-file:${i}j`),
         sha256: `fake-sha:${i}j`,
         byteSize: 9_000_000,
         fileName: `${stem}.JPG`,

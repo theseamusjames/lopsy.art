@@ -1,20 +1,20 @@
 import { Columns2, Grid2x2, Grid3x3, Maximize, Square } from 'lucide-react';
-import type { AssetId } from '@lopsy/photos-core/library/types';
 import { backOut, compareTwo, openCompare, openCull, openSingle } from '../../app/commands';
 import { THUMB_SIZE, useUi } from '../../app/store';
 import { isMac } from '../../app/hooks';
 import { formatChord, SHORTCUTS, type CommandId } from '../../shortcuts/registry';
 import { IconButton } from '@lopsy/ui/IconButton';
 import styles from './ViewBar.module.css';
+import { type ItemId } from '../../library/items';
 
 interface ViewBarProps {
-  orderedIds: readonly AssetId[];
+  orderedIds: readonly ItemId[];
   /**
    * In the four-up view: the photos ticked there. With two or more
    * ticked, Two up shows the first two of them; without, the first two on
    * show.
    */
-  picked?: readonly string[];
+  picked?: readonly ItemId[];
 }
 
 /**

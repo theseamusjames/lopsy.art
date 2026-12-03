@@ -14,6 +14,7 @@ import { gradeRecipe } from '../grade-recipe';
 import { Toasts } from '../../components/Toasts/Toasts';
 import { messageOf as describe } from '@lopsy/photos-core/core/message-of';
 import styles from './GradeScreen.module.css';
+import { readId } from '@lopsy/photos-core/core/id';
 
 interface GradeScreenProps {
   /** From `receiveGrade`: the layer Lopsy sends, and the way to answer. */
@@ -46,7 +47,7 @@ export function GradeScreen({ session, onFinished }: GradeScreenProps) {
     session.layer.then(
       (layer) => {
         if (!isLive) return;
-        const asset = harnessAsset(`grade-${session.id}`, `${layer.name}.png`, layer.pixels.byteLength, 'png', 'image/png');
+        const asset = harnessAsset(readId(`grade-${session.id}`), `${layer.name}.png`, layer.pixels.byteLength, 'png', 'image/png');
         setHistory(startHistory(harnessVersion(asset).recipe));
         setPhase({ kind: 'grading', layer, asset });
       },

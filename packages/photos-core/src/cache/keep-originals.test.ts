@@ -5,6 +5,8 @@ import { MemoryBlobCache } from './blob-cache';
 import { StorageError } from '../core/errors';
 import { budgetFor, MAX_TRIES, OriginalsDownload, parseKeepOriginals } from './keep-originals';
 import { OriginalsCache, type OriginalRef } from './originals-cache';
+import { readId } from '../core/id';
+import type { FileId } from '../storage/types';
 
 async function waitFor(condition: () => boolean): Promise<void> {
   for (let i = 0; i < 500 && !condition(); i++) await new Promise((resolve) => setTimeout(resolve, 2));
@@ -179,7 +181,7 @@ describe('Keep originals', () => {
   it('counts failures and carries on', async () => {
     const { adapter, refs } = await library(3);
     const originals = new OriginalsCache(new MemoryBlobCache());
-    const broken = [...refs, { fileId: 'gone', sha256: 'ab'.repeat(32), byteSize: 1 }];
+    const broken = [...refs, { fileId: readId<FileId>('gone'), sha256: 'ab'.repeat(32), byteSize: 1 }];
     const download = new OriginalsDownload({ originals, adapter, list: () => broken, estimate: null });
     await download.resume();
     expect(download.getProgress()).toMatchObject({ state: 'done', total: 4, done: 3, failed: 1 });

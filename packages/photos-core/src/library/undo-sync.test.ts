@@ -4,10 +4,12 @@ import { DEFAULT_RECIPE, recipeHash } from './recipe';
 import { NotADocumentError, openLibrary } from './session';
 import { TestAdapter } from './test-support/test-adapter';
 import type { LibrarySession, NewAsset } from './types';
+import { readId } from '../core/id';
+import type { FileId } from '../storage/types';
 
 const PHOTO: NewAsset = {
   kind: 'original',
-  fileId: 'file-1',
+  fileId: readId('file-1'),
   sha256: 'a'.repeat(64),
   fileName: 'IMG_1.JPG',
   byteSize: 1,
@@ -48,7 +50,7 @@ async function sync(...sessions: LibrarySession[]) {
   for (const s of sessions) await s.syncNow();
 }
 
-const tone = (s: LibrarySession, versionId: string) => s.getView().versions.get(versionId)!.recipe.tone;
+const tone = (s: LibrarySession, versionId: string) => s.getView().versions.get(readId(versionId))!.recipe.tone;
 
 describe('undo across devices', () => {
   it('keeps a newer change from another device when undoing', async () => {
@@ -160,10 +162,10 @@ describe('stale local writes', () => {
     const { a, versionId } = await twoDevices();
     const oldHash = recipeHash(a.getView().versions.get(versionId)!.recipe);
     a.editRecipe(versionId, { 'tone.exposure': 1 }, 'Exposure');
-    a.setPreviews(versionId, { thumb: { fileId: 'old', recipeHash: oldHash, pipeline: 1, width: 512, height: 512 } });
+    a.setPreviews(versionId, { thumb: { fileId: readId('old'), recipeHash: oldHash, pipeline: 1, width: 512, height: 512 } });
     expect(a.getView().versions.get(versionId)?.thumb).toBeNull();
     const hash = recipeHash(a.getView().versions.get(versionId)!.recipe);
-    a.setPreviews(versionId, { thumb: { fileId: 'new', recipeHash: hash, pipeline: 1, width: 512, height: 512 } });
+    a.setPreviews(versionId, { thumb: { fileId: readId('new'), recipeHash: hash, pipeline: 1, width: 512, height: 512 } });
     expect(a.getView().versions.get(versionId)?.thumb?.fileId).toBe('new');
   });
 });
@@ -172,8 +174,8 @@ describe('setAssetFacts', () => {
   it('updates a document after an in-place re-save, and refuses originals', async () => {
     const { a, b } = await twoDevices();
     const original = [...a.getView().assets.keys()][0]!;
-    const { assetId } = a.addAsset({ ...PHOTO, kind: 'document', format: 'lopsy', fileId: 'doc-1', renderFileId: 'r-1' });
-    a.setAssetFacts(assetId, { sha256: 'b'.repeat(64), byteSize: 99, width: 640, height: 480, renderFileId: 'r-2' });
+    const { assetId } = a.addAsset({ ...PHOTO, kind: 'document', format: 'lopsy', fileId: readId('doc-1'), renderFileId: readId<FileId>('r-1') });
+    a.setAssetFacts(assetId, { sha256: 'b'.repeat(64), byteSize: 99, width: 640, height: 480, renderFileId: readId<FileId>('r-2') });
     await sync(a, b);
     expect(b.getView().assets.get(assetId)).toMatchObject({
       sha256: 'b'.repeat(64),

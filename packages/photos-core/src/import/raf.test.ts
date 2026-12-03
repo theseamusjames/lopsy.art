@@ -5,6 +5,7 @@ import { startImport } from './importer';
 import { inspectImage } from './inspect';
 import { FakeLibrarySession } from './test-support/fake-session';
 import { TestMemoryAdapter } from './test-support/memory-adapter';
+import { readId } from '../core/id';
 
 // photos-core has no Node type definitions (its code targets the browser), so the few fs calls are typed here.
 interface NodeFs {
@@ -59,13 +60,13 @@ describe.skipIf(!dir)('real RAF samples (LOPSY_RAF_SAMPLES)', () => {
       },
     }).finished;
     expect(result.items[0]?.state).toBe('done');
-    const asset = session.getView().assets.get(result.items[0]?.assetId ?? '');
+    const asset = session.getView().assets.get(result.items[0]?.assetId ?? readId(''));
     expect(asset?.format).toBe('raf');
     expect(asset?.mimeType).toBe('image/x-fuji-raf');
     expect(calls.map((c) => c.type)).toEqual(['image/jpeg', 'image/jpeg']);
     expect(calls.every((c) => c.orientation === 1)).toBe(true);
     const day = asset?.capturedAt?.slice(0, 10) ?? '';
-    const folder = await adapter.getFile((await adapter.getFile(asset?.fileId ?? ''))?.parentId ?? '');
+    const folder = await adapter.getFile((await adapter.getFile(asset?.fileId ?? readId('')))?.parentId ?? readId(''));
     expect(folder?.name).toBe(day);
   });
 

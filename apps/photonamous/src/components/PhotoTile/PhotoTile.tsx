@@ -5,7 +5,7 @@ import { useAwaitsPreviews, useFindResult, useLibrarySelector, usePreviewUrl, us
 import { useUi } from '../../app/store';
 import { editItem } from '../../app/commands';
 import { writeDraggedIds } from '../../app/drag';
-import { parseItem, versionsByAsset } from '../../library/items';
+import { type ItemId, parseItem, versionsByAsset } from '../../library/items';
 import { isDefaultRecipe } from '@lopsy/photos-core/library/recipe';
 import { LABEL_NAMES } from '../LabelPicker/LabelPicker';
 import { Stars } from '../Stars/Stars';
@@ -19,7 +19,7 @@ const ORIGINAL_STATUS_WORDS = {
 } as const;
 
 interface PhotoTileProps {
-  assetId: AssetId;
+  itemId: ItemId;
   /** The tile's column in its row, from 1. */
   column: number;
   /** The tile's place among the grid's items, from 0: its thumbnail's turn goes by how near that is to the view. */
@@ -30,8 +30,8 @@ interface PhotoTileProps {
   focused: boolean;
   /** The grid's one tab stop: the focused photo, else the first in view. Its badges are reachable with Tab too. */
   tabbable: boolean;
-  onPick: (id: AssetId, e: MouseEvent) => void;
-  onOpen: (id: AssetId) => void;
+  onPick: (id: ItemId, e: MouseEvent) => void;
+  onOpen: (id: ItemId) => void;
 }
 
 /**
@@ -49,7 +49,7 @@ function stars(n: number): string {
   return `${n} star${n === 1 ? '' : 's'}`;
 }
 
-export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, index, loads, selected, focused, tabbable, onPick, onOpen }: PhotoTileProps) {
+export const PhotoTile = memo(function PhotoTile({ itemId, column, index, loads, selected, focused, tabbable, onPick, onOpen }: PhotoTileProps) {
   const { assetId, versionId: ownVersionId } = parseItem(itemId);
   // Each read is of this tile's own data, so a change elsewhere in the library (another photo's rating, an edit, a
   // preview) leaves the tile alone: only what it shows re-renders it.
@@ -231,7 +231,7 @@ export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, inde
 });
 
 /** A stack badge's handlers: it opens and folds its stack. */
-function stackToggle(assetId: string) {
+function stackToggle(assetId: AssetId) {
   return press(() => useUi.getState().toggleBurst(assetId));
 }
 

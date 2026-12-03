@@ -2,6 +2,7 @@
 
 import type { Album, Asset, LibraryView, Version } from '@lopsy/photos-core/library/types';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
+import type { VersionId } from '@lopsy/photos-core/library/types';
 
 export function makeAsset(id: string, overrides: Partial<Asset> = {}): Asset {
   return {
@@ -39,7 +40,7 @@ export function makeAsset(id: string, overrides: Partial<Asset> = {}): Asset {
 }
 
 export function makeView(assets: Asset[], albums: Album[] = [], versions: Version[] = []): LibraryView {
-  const versionMap = new Map<string, Version>();
+  const versionMap = new Map<VersionId, Version>();
   for (const a of assets) {
     versionMap.set(a.primaryVersionId, {
       id: a.primaryVersionId,

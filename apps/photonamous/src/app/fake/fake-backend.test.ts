@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
 import { FakeBackend } from './fake-backend';
 import { FakeSession } from './fake-session';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { VersionId } from '@lopsy/photos-core/library/types';
 
 const sessions: FakeSession[] = [];
 afterEach(async () => {
@@ -21,7 +23,7 @@ describe('FakeSession', () => {
     expect(s.getView()).toBe(before);
     const { assetId } = s.addAsset({
       kind: 'original',
-      fileId: 'f',
+      fileId: readId('f'),
       sha256: 'x',
       fileName: 'a.jpg',
       byteSize: 1,
@@ -53,11 +55,11 @@ describe('FakeSession', () => {
   it('undoes and redoes recipe steps', () => {
     const s = session();
     const { assetId } = s.addAsset({
-      kind: 'original', fileId: 'f', sha256: 'x', fileName: 'a.jpg', byteSize: 1, format: 'jpeg', mimeType: 'image/jpeg',
+      kind: 'original', fileId: readId('f'), sha256: 'x', fileName: 'a.jpg', byteSize: 1, format: 'jpeg', mimeType: 'image/jpeg',
       capturedAt: null, importedAt: '2026-01-01T00:00:00Z', importId: 'i', width: null, height: null, orientation: 1,
       camera: null, lens: null, exposure: null, gps: null, pairedWith: null, source: null, renderFileId: null,
     });
-    const versionId = s.getView().assets.get(assetId)?.primaryVersionId ?? '';
+    const versionId = s.getView().assets.get(assetId)?.primaryVersionId ?? readId<VersionId>('');
     s.editRecipe(versionId, { 'tone.exposure': 1 }, 'Exposure');
     expect(s.getView().versions.get(versionId)?.recipe.tone.exposure).toBe(1);
     expect(s.undo(versionId)).toBe(true);

@@ -11,6 +11,8 @@ import { FakeWindow } from '@lopsy/handoff/fake-window.test-helper';
 import { STABLE_READ_ATTEMPTS, editInLopsy, lopsyUrlFor, readStableDocument } from './send-to-lopsy';
 import { documentStem, freeStem, pngSize, storeLopsySave } from './store-lopsy-save';
 import { DECLINED_ERROR, hrefWithoutReceive, startHandoffReceiver } from './receiver';
+import { readId } from '@lopsy/photos-core/core/id';
+import type { AssetId } from '@lopsy/photos-core/library/types';
 
 const PHOTOS = 'https://photos.example/';
 const LOPSY = 'https://lopsy.example/';
@@ -82,7 +84,7 @@ async function openInLopsy(assetId: string, onSaved?: (save: ReceivedSave) => vo
   const renderPng16 = vi.fn(async () => png16(6240, 4160));
   const handoff = editInLopsy({
     session,
-    assetId,
+    assetId: readId(assetId),
     renderPng16,
     lopsyUrl: LOPSY,
     previewRenderer,
@@ -106,7 +108,7 @@ function save(lopsy: FakeWindow, accepted: AcceptedHandoff, marker: number) {
 }
 
 async function readBytes(fileId: string): Promise<number[]> {
-  return Array.from(new Uint8Array(await (await adapter.readContent(fileId)).arrayBuffer()));
+  return Array.from(new Uint8Array(await (await adapter.readContent(readId(fileId))).arrayBuffer()));
 }
 
 beforeEach(async () => {
@@ -128,7 +130,7 @@ describe('Edit in Lopsy, an original', () => {
     expect(accepted.document.kind).toBe('png16');
     expect(accepted.document.name).toBe('DSCF1234');
     expect(pngSize(accepted.document.bytes)).toEqual({ width: 6240, height: 4160 });
-    const version = session.getView().versions.get(versionId)!;
+    const version = session.getView().versions.get(readId(versionId))!;
     expect(accepted.document.camera).toEqual({
       make: 'FUJIFILM',
       model: 'X-T5',
@@ -168,7 +170,7 @@ describe('Edit in Lopsy, an original', () => {
       capturedAt: '2026-11-14T16:02:11',
       camera: { make: 'FUJIFILM', model: 'X-T5' },
       lens: 'XF23mm',
-      source: { assetId, versionId, recipeHash: recipeHash(session.getView().versions.get(versionId)!.recipe) },
+      source: { assetId, versionId, recipeHash: recipeHash(session.getView().versions.get(readId(versionId))!.recipe) },
       title: 'DSCF1234',
     });
     const lopsyStored = await adapter.getFile(doc.fileId);
@@ -217,7 +219,7 @@ describe('Edit in Lopsy, an original', () => {
     const r1 = await first;
     if (!r1.ok) throw new Error('first save failed');
     // Another device saved the document meanwhile.
-    const doc = session.getView().assets.get(r1.documentId!)!;
+    const doc = session.getView().assets.get(readId<AssetId>(r1.documentId ?? ''))!;
     await adapter.updateContent(doc.fileId, new Blob([lopsyFile(9)]));
 
     const second = save(lopsy, accepted, 2);
@@ -225,7 +227,7 @@ describe('Edit in Lopsy, an original', () => {
     const r2 = await second;
     if (!r2.ok) throw new Error('second save failed');
     expect(r2.documentId).not.toBe(r1.documentId);
-    const copy = session.getView().assets.get(r2.documentId!)!;
+    const copy = session.getView().assets.get(readId<AssetId>(r2.documentId ?? ''))!;
     expect(copy.fileName).toBe('DSCF1234 2.lopsy');
     // The other device's edit is untouched.
     expect((await readBytes(doc.fileId))[8]).toBe(9);
@@ -258,7 +260,7 @@ describe('Edit in Lopsy, a document', () => {
   it('refuses an unknown asset before opening Lopsy', () => {
     const photos = new FakeWindow(PHOTOS);
     expect(() =>
-      editInLopsy({ session, assetId: 'nope', renderPng16: async () => png16(1, 1), lopsyUrl: LOPSY, previewRenderer, window: photos }),
+      editInLopsy({ session, assetId: readId('nope'), renderPng16: async () => png16(1, 1), lopsyUrl: LOPSY, previewRenderer, window: photos }),
     ).toThrow();
     expect(photos.opened).toHaveLength(0);
   });

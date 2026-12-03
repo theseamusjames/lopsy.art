@@ -48,6 +48,7 @@ import { applySidecarFile, sidecarCameraProfiles } from '../xmp/sidecars';
 import { applySidecarToExisting, SIDECAR_UNREADABLE_DUPLICATE } from './duplicate-sidecar';
 import { ROLES, storageTags } from '../library/layout';
 import type { EmbeddedPreview, ImportJob, ImportNote, ImportOptions, ImportSkip, PreviewRenderer } from './types';
+import { newId } from '../library/ids';
 
 export interface StorageImportOptions extends ImportOptions {
   /** Move picked files into `Originals/` (default), or leave them where they are and only tag them. */
@@ -115,7 +116,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
   const works: Work[] = fileIds.map((fileId, index) => ({
     index,
     fileId,
-    assetId: crypto.randomUUID(),
+    assetId: newId<AssetId>(),
     file: null,
     sidecar: null,
     skipReason: null,

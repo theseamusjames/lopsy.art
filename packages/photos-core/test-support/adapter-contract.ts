@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { sha256Hex } from '../src/storage/content-hash';
 import { isStorageError } from '../src/core/errors';
 import type { FileId, StorageAdapter, StorageChange, StoredFile } from '../src/storage/types';
+import { readId } from '../src/core/id';
 
 function text(value: string, type = 'text/plain'): Blob {
   return new Blob([value], { type });
@@ -187,8 +188,8 @@ export function runAdapterContract(name: string, makeAdapter: () => Promise<Stor
     });
 
     it('returns null for an unknown file and not-found for its content', async () => {
-      expect(await adapter.getFile('no-such-file')).toBeNull();
-      await expectStorageError(adapter.readContent('no-such-file'), 'not-found');
+      expect(await adapter.getFile(readId('no-such-file'))).toBeNull();
+      await expectStorageError(adapter.readContent(readId('no-such-file')), 'not-found');
     });
 
     it('finds files by property anywhere, excluding trashed ones', async () => {
@@ -319,7 +320,7 @@ export function runAdapterContract(name: string, makeAdapter: () => Promise<Stor
     });
 
     it('rejects writes into a missing folder', async () => {
-      await expectStorageError(adapter.createFile({ parentId: 'missing', name: 'a', mimeType: 'text/plain' }, text('a')), 'not-found');
+      await expectStorageError(adapter.createFile({ parentId: readId('missing'), name: 'a', mimeType: 'text/plain' }, text('a')), 'not-found');
     });
   });
 }

@@ -19,6 +19,7 @@ import { driveImportHarness, removeGis, type DriveImportHarness } from '../impor
 import type { PreviewRenderer } from '../import/types';
 import { withSignIn } from './sign-in-wait';
 import { StorageError } from '../core/errors';
+import { readId } from '../core/id';
 
 const MINUTE = 60_000;
 
@@ -61,10 +62,10 @@ describe('his sequence', () => {
     expect(await h.tokens.refreshOnGesture()).toBe(false);
     // Back in the token's last minutes, where main's own silent try joined that window and every read waited for good.
     h.advance(10 * MINUTE);
-    const screen = await new PreviewCache(new MemoryBlobCache()).readPreview(h.adapter, screenId);
+    const screen = await new PreviewCache(new MemoryBlobCache()).readPreview(h.adapter, readId(screenId));
     expect(screen.size).toBeGreaterThan(0);
     const progress: number[] = [];
-    const original = await new OriginalsCache(new MemoryBlobCache()).readOriginal(h.adapter, { fileId, sha256, byteSize }, { onProgress: (b) => progress.push(b) });
+    const original = await new OriginalsCache(new MemoryBlobCache()).readOriginal(h.adapter, { fileId: readId(fileId), sha256, byteSize }, { onProgress: (b) => progress.push(b) });
     expect(original.size).toBe(byteSize);
     expect(progress.at(-1)).toBe(byteSize);
     // No window of its own, and Reconnect is offered: clicks will not renew here.
@@ -77,10 +78,10 @@ describe('his sequence', () => {
     h.advance(61 * MINUTE);
     const states: string[] = [];
     h.tokens.subscribeSignIn(() => states.push(h.tokens.signInState()));
-    const picture = withSignIn(h.tokens, () => new PreviewCache(new MemoryBlobCache()).readPreview(h.adapter, screenId));
+    const picture = withSignIn(h.tokens, () => new PreviewCache(new MemoryBlobCache()).readPreview(h.adapter, readId(screenId)));
     let bytes = 0;
     const original = withSignIn(h.tokens, () =>
-      new OriginalsCache(new MemoryBlobCache()).readOriginal(h.adapter, { fileId, sha256, byteSize }, { onProgress: (b) => (bytes = b) }),
+      new OriginalsCache(new MemoryBlobCache()).readOriginal(h.adapter, { fileId: readId(fileId), sha256, byteSize }, { onProgress: (b) => (bytes = b) }),
     );
     // Waiting, not failed, and the sign-in says it needs the person.
     expect(await settledSoon(picture)).toBe(false);
@@ -104,7 +105,7 @@ describe('every read waits for sign-in the same way', () => {
   it('a 401 before the hour is up: the read waits for a token, then goes on', async () => {
     const { h, fileId } = await libraryWithAPhoto();
     h.expireAll();
-    const read = withSignIn(h.tokens, () => h.adapter.readContent(fileId));
+    const read = withSignIn(h.tokens, () => h.adapter.readContent(readId(fileId)));
     expect(await settledSoon(read)).toBe(false);
     expect(h.tokens.signInState()).toBe('needed');
     await h.tokens.requestInteractive();
@@ -115,7 +116,7 @@ describe('every read waits for sign-in the same way', () => {
     const { h, fileId } = await libraryWithAPhoto();
     h.advance(61 * MINUTE);
     const closed = new AbortController();
-    const read = withSignIn(h.tokens, () => h.adapter.readContent(fileId, { signal: closed.signal }), { signal: closed.signal });
+    const read = withSignIn(h.tokens, () => h.adapter.readContent(readId(fileId), { signal: closed.signal }), { signal: closed.signal });
     expect(await settledSoon(read)).toBe(false);
     closed.abort();
     await expect(read).rejects.toMatchObject({ code: 'aborted' });
@@ -132,7 +133,7 @@ describe('every read waits for sign-in the same way', () => {
         await h.tokens.requestInteractive();
         throw new StorageError('auth', 'Google Drive needs reconnecting');
       }
-      return h.adapter.readContent(fileId);
+      return h.adapter.readContent(readId(fileId));
     });
     expect((await read).size).toBeGreaterThan(0);
     expect(runs).toBe(2);
@@ -141,14 +142,14 @@ describe('every read waits for sign-in the same way', () => {
 
   it('an error that is not about sign-in is the work’s own', async () => {
     const { h } = await libraryWithAPhoto();
-    await expect(withSignIn(h.tokens, () => h.adapter.readContent('no-such-file'))).rejects.toMatchObject({ code: 'not-found' });
+    await expect(withSignIn(h.tokens, () => h.adapter.readContent(readId('no-such-file')))).rejects.toMatchObject({ code: 'not-found' });
   });
 
   it('Add from Google Drive, on an adapter that waits for sign-in, waits instead of failing the file, then adds it', async () => {
     const h = await driveImportHarness();
     const id = h.drive.seedFile({ name: 'picked.jpg', mimeType: 'image/jpeg', content: buildJpeg({ width: 500, height: 300 }) });
     h.advance(61 * MINUTE);
-    const job = startImportFromStorage([id], { session: h.session, previewRenderer: renderer, now: () => new Date(h.now()) });
+    const job = startImportFromStorage([readId(id)], { session: h.session, previewRenderer: renderer, now: () => new Date(h.now()) });
     await vi.waitFor(() => expect(h.tokens.signInState()).toBe('needed'));
     expect(job.getProgress().items.some((i) => i.state === 'failed')).toBe(false);
     await h.tokens.requestInteractive();

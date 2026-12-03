@@ -12,6 +12,7 @@ import { startImport } from './importer';
 import { buildJpeg, buildTiff } from './test-support/builders';
 import { FakeLibrarySession } from './test-support/fake-session';
 import type { PreviewRenderer } from './types';
+import { readId } from '../core/id';
 
 function jpegBytes(seed: number, orientation = 1): Uint8Array<ArrayBuffer> {
   const exif = buildTiff({
@@ -71,8 +72,8 @@ describe('XMP sidecars at import', () => {
       ['skipped', 'XMP sidecar with no matching photo'],
     ]);
     const view = session.getView();
-    const first = view.assets.get(result.items[0]?.assetId ?? '');
-    const second = view.assets.get(result.items[2]?.assetId ?? '');
+    const first = view.assets.get(result.items[0]?.assetId ?? readId(''));
+    const second = view.assets.get(result.items[2]?.assetId ?? readId(''));
     expect(first?.keywords).toEqual(['harbour', 'France', 'Boats']);
     // The two photos import concurrently, so their marks can arrive in either order.
     expect(marks).toHaveLength(2);
@@ -105,7 +106,7 @@ describe('XMP sidecars at import', () => {
     const xmp = await adapter.createFile({ parentId: root.id, name: 'B.xmp', mimeType: 'application/rdf+xml' }, new Blob([OTHER_EDITOR_XMP]));
     const result = await startImportFromStorage([photo.id, xmp.id], { session, previewRenderer: renderer }).finished;
     expect(result.items.map((i) => i.state)).toEqual(['done', 'skipped']);
-    expect(session.getView().assets.get(result.items[0]?.assetId ?? '')?.keywords).toContain('Boats');
+    expect(session.getView().assets.get(result.items[0]?.assetId ?? readId(''))?.keywords).toContain('Boats');
     expect(marks).toHaveLength(1);
   });
 });
@@ -144,8 +145,8 @@ describe('crs:CameraProfile at import', () => {
     const result = await startImport(files, { session, previewRenderer: renderer }).finished;
     expect(result.items.map((i) => i.state)).toEqual(['done', 'skipped', 'done', 'skipped']);
     const view = session.getView();
-    const a = recipeOf(recipes, view.assets.get(result.items[0]?.assetId ?? '')?.primaryVersionId);
-    const b = recipeOf(recipes, view.assets.get(result.items[2]?.assetId ?? '')?.primaryVersionId);
+    const a = recipeOf(recipes, view.assets.get(result.items[0]?.assetId ?? readId(''))?.primaryVersionId);
+    const b = recipeOf(recipes, view.assets.get(result.items[2]?.assetId ?? readId(''))?.primaryVersionId);
     expect(a.profile.id).toBe(studio.id);
     expect(a.tone.exposure).toBe(0.5);
     expect(b.profile.id).toBe(studio.id);
@@ -162,7 +163,7 @@ describe('crs:CameraProfile at import', () => {
     );
     const result = await startImportFromStorage([photo.id, xmp.id], { session, previewRenderer: renderer }).finished;
     expect(result.items.map((i) => i.state)).toEqual(['done', 'skipped']);
-    const versionId = session.getView().assets.get(result.items[0]?.assetId ?? '')?.primaryVersionId;
+    const versionId = session.getView().assets.get(result.items[0]?.assetId ?? readId(''))?.primaryVersionId;
     expect(recipeOf(recipes, versionId).profile.id).toBe(studio.id);
   });
 
@@ -184,8 +185,8 @@ describe('crs:CameraProfile at import', () => {
       ['skipped', null],
     ]);
     const view = session.getView();
-    const d = recipeOf(recipes, view.assets.get(result.items[0]?.assetId ?? '')?.primaryVersionId);
-    const e = recipeOf(recipes, view.assets.get(result.items[2]?.assetId ?? '')?.primaryVersionId);
+    const d = recipeOf(recipes, view.assets.get(result.items[0]?.assetId ?? readId(''))?.primaryVersionId);
+    const e = recipeOf(recipes, view.assets.get(result.items[2]?.assetId ?? readId(''))?.primaryVersionId);
     expect(d.profile.id).toBe(DEFAULT_RECIPE.profile.id);
     expect(d.tone.exposure).toBe(0.75);
     expect(e.profile.id).toBe(DEFAULT_RECIPE.profile.id);
@@ -210,7 +211,7 @@ describe('crs:CameraProfile at import', () => {
       ['done', null],
       ['skipped', null],
     ]);
-    const recipe = recipeOf(recipes, session.getView().assets.get(result.items[0]?.assetId ?? '')?.primaryVersionId);
+    const recipe = recipeOf(recipes, session.getView().assets.get(result.items[0]?.assetId ?? readId(''))?.primaryVersionId);
     expect(recipe.profile.id).toBe(DEFAULT_RECIPE.profile.id);
     expect(recipe.tone.exposure).toBe(0.5);
   });
@@ -226,7 +227,7 @@ describe('a camera profile out to a sidecar and back in', () => {
     await keepProfile(session, profileName);
     const result = await startImport([new File([jpegBytes(1)], 'H.JPG')], { session, previewRenderer: renderer }).finished;
     const view = session.getView();
-    const asset = view.assets.get(result.items[0]?.assetId ?? '');
+    const asset = view.assets.get(result.items[0]?.assetId ?? readId(''));
     const version = asset ? view.versions.get(asset.primaryVersionId) : undefined;
     if (!asset || !version) throw new Error('no photo');
     const edited: LibraryView = { ...view, versions: new Map([[version.id, { ...version, recipe } as Version]]) };
@@ -247,7 +248,7 @@ describe('a camera profile out to a sidecar and back in', () => {
     const files = [new File([jpegBytes(1)], 'H.JPG'), new File([sidecar], 'H.xmp')];
     const result = await startImport(files, { session: again.session, previewRenderer: renderer }).finished;
     expect(result.items.map((i) => i.state)).toEqual(['done', 'skipped']);
-    return recipeOf(again.recipes, again.session.getView().assets.get(result.items[0]?.assetId ?? '')?.primaryVersionId);
+    return recipeOf(again.recipes, again.session.getView().assets.get(result.items[0]?.assetId ?? readId(''))?.primaryVersionId);
   }
 
   /** What another editor keeps: the crs: settings, without our namespace's. */

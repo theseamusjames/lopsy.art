@@ -37,6 +37,7 @@ import { MIME_TYPES, formatFromExtension } from '@lopsy/photos-core/library/form
 import { FakeSession, fakeId } from './fake-session';
 import { importedFileOf, readFakePreview, rememberImportedFile, rememberPreview } from './fake-previews';
 import { seedLibrary } from './fake-seed';
+import { readId } from '@lopsy/photos-core/core/id';
 
 const LABELS: Record<StorageChoice, string> = {
   'google-drive': 'Google Drive',
@@ -258,7 +259,7 @@ export class FakeBackend implements PhotosBackend {
 
   readPreview(session: LibrarySession, ref: PreviewRef): Promise<Blob> {
     const assetId = ref.fileId.split(':')[1] ?? '';
-    const name = session.getView().assets.get(assetId)?.fileName ?? '';
+    const name = session.getView().assets.get(readId(assetId))?.fileName ?? '';
     return readFakePreview(ref, name);
   }
 
@@ -341,7 +342,7 @@ export class FakeBackend implements PhotosBackend {
     if (file) return file;
     const screen = session.getView().versions.get(asset.primaryVersionId)?.screen;
     if (!screen) throw new Error('This photo has no picture in the development backend.');
-    return readFakePreview({ ...screen, fileId: `fake-preview:${asset.id}:screen` }, asset.fileName);
+    return readFakePreview({ ...screen, fileId: readId(`fake-preview:${asset.id}:screen`) }, asset.fileName);
   }
 
   pinOriginal(): () => void {
@@ -355,7 +356,7 @@ export class FakeBackend implements PhotosBackend {
       rememberPreview(fileId, previews[size]);
       const old = session.getView().versions.get(versionId)?.[size];
       refs[size] = {
-        fileId,
+        fileId: readId(fileId),
         recipeHash: previews.recipeHash,
         pipeline: PIPELINE_VERSION,
         width: old?.width ?? (size === 'thumb' ? 512 : 2048),
