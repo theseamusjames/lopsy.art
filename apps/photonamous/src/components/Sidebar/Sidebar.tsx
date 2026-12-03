@@ -10,7 +10,7 @@ import { useUi } from '../../app/store';
 import { ASSET_DRAG_TYPE, readDraggedIds } from '../../app/drag';
 import { setAlbumItems } from '../../app/commands';
 import { LIMITS } from '@lopsy/photos-core/library/validate';
-import { isHiddenPairHalf, sameCollection, sidebarCounts, type Collection } from '../../library/asset-query';
+import { albumCounts, isHiddenPairHalf, sameCollection, sidebarCounts, type Collection } from '../../library/asset-query';
 import { isLongList, shortList } from '../../library/short-list';
 import { IconButton } from '../IconButton/IconButton';
 import styles from './Sidebar.module.css';
@@ -23,14 +23,16 @@ export function Sidebar() {
   const session = useSession();
   const collection = useUi((s) => s.collection);
   const setCollection = useUi((s) => s.setCollection);
-  const counts = useMemo(() => sidebarCounts(view), [view]);
+  // Each count is keyed on what it reads, so an edit or a preview write (a version change) counts nothing again.
+  const counts = useMemo(() => sidebarCounts(view.assets), [view.assets]);
+  const albumTiles = useMemo(() => albumCounts(view), [view.albums, view.assets, view.versions]); // eslint-disable-line react-hooks/exhaustive-deps
   const saved = useSavedSearches();
   // The hidden JPEG of a RAW+JPEG pair is not counted, as in All photos.
   const dates = useMemo(
     () => buildDateTree([...view.assets.values()].filter((a) => !a.deleted && !a.setAside && !isHiddenPairHalf(a, view.assets))),
     [view.assets],
   );
-  const imports = useMemo(() => importBatches(view), [view]);
+  const imports = useMemo(() => importBatches(view), [view.assets]); // eslint-disable-line react-hooks/exhaustive-deps
   const importNames = useMemo(() => importLabels(imports), [imports]);
   const [openDates, setOpenDates] = useState<ReadonlySet<string>>(new Set());
   const [renamingSearch, setRenamingSearch] = useState<string | null>(null);
@@ -69,7 +71,7 @@ export function Sidebar() {
   };
   const albums = useMemo(
     () => [...view.albums.values()].filter((a) => !a.deleted).sort((a, b) => a.name.localeCompare(b.name)),
-    [view],
+    [view.albums],
   );
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [draft, setDraft] = useState('');
@@ -193,7 +195,7 @@ export function Sidebar() {
                 { kind: 'album', albumId: album.id },
                 <AlbumIcon size={16} />,
                 album.name,
-                counts.albums.get(album.id),
+                albumTiles.get(album.id),
               )}
               <span className={styles.rowActions}>
                 <IconButton

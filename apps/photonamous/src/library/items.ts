@@ -27,7 +27,7 @@ export function parseItem(id: ItemId): ParsedItem {
 }
 
 /** The tile for a version: the photo's own tile for the version it shows, else the version's. */
-export function itemForVersion(view: LibraryView, assetId: AssetId, versionId: VersionId): ItemId {
+export function itemForVersion(view: Pick<LibraryView, 'assets'>, assetId: AssetId, versionId: VersionId): ItemId {
   return view.assets.get(assetId)?.primaryVersionId === versionId ? assetId : versionItemId(assetId, versionId);
 }
 
@@ -50,8 +50,16 @@ export function itemAssets(ids: Iterable<ItemId>): AssetId[] {
   return out;
 }
 
-/** Live versions by asset, oldest first. */
-export function versionsByAsset(view: LibraryView): Map<AssetId, Version[]> {
+const versionIndexes = new WeakMap<LibraryView['versions'], ReadonlyMap<AssetId, readonly Version[]>>();
+
+/**
+ * Live versions by asset, oldest first: one index per versions map, shared
+ * by every caller. The view keeps the map's object while no version
+ * changes (a rating, an album, a setting), so those changes reuse it.
+ */
+export function versionsByAsset(view: Pick<LibraryView, 'versions'>): ReadonlyMap<AssetId, readonly Version[]> {
+  const cached = versionIndexes.get(view.versions);
+  if (cached) return cached;
   const out = new Map<AssetId, Version[]>();
   for (const v of view.versions.values()) {
     if (v.deleted) continue;
@@ -62,6 +70,7 @@ export function versionsByAsset(view: LibraryView): Map<AssetId, Version[]> {
   for (const list of out.values()) {
     list.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
   }
+  versionIndexes.set(view.versions, out);
   return out;
 }
 

@@ -1,7 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { BadgeCheck, CopyPlus, Pencil, Trash2 } from 'lucide-react';
 import type { Version, VersionId } from '@lopsy/photos-core/library/types';
-import { useLibraryView, useSession } from '../../app/hooks';
+import { useLibrarySelector, useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { deleteVersionOf, newVersion, selectVersion } from '../../app/commands';
 import { plural } from '../../import/import-summary';
@@ -12,6 +12,8 @@ import { IconButton } from '../IconButton/IconButton';
 import styles from './VersionStrip.module.css';
 
 /** Up to this many versions, the ones not selected are chips beside the box; more are chosen from a dropdown. */
+const NO_VERSIONS: readonly Version[] = [];
+
 const MAX_VERSION_CHIPS = 4;
 
 /** How far past a chip's edge the chips scroll to bring it into sight, so its focus ring shows too. */
@@ -37,10 +39,10 @@ interface VersionStripProps {
  */
 export function VersionStrip({ itemId, className }: VersionStripProps) {
   const session = useSession();
-  const view = useLibraryView();
+  const assets = useLibrarySelector((v) => v.assets);
   const { assetId, versionId } = parseItem(itemId);
-  const asset = view.assets.get(assetId);
-  const versions = useMemo(() => versionsByAsset(view).get(assetId) ?? [], [view, assetId]);
+  const asset = assets.get(assetId);
+  const versions = useLibrarySelector((v) => versionsByAsset(v).get(assetId)) ?? NO_VERSIONS;
   const [renaming, setRenaming] = useState<VersionId | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const chips = useRef<HTMLUListElement>(null);
@@ -76,7 +78,7 @@ export function VersionStrip({ itemId, className }: VersionStripProps) {
   const others = versions.filter((v) => v.id !== selected.id);
   const onScreen = others.find((v) => v.id === shownId) ?? null;
   // Shows the version, without selecting it: the Single view's photo, and what Edit opens.
-  const show = (id: VersionId) => useUi.getState().setSelection(selectOne(itemForVersion(view, asset.id, id)));
+  const show = (id: VersionId) => useUi.getState().setSelection(selectOne(itemForVersion({ assets }, asset.id, id)));
 
   const renameField = (v: Version) => (
     <input

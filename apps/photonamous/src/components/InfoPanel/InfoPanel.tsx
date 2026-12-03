@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { ImageX } from '../../icons/ImageX';
 import type { Asset, Rating } from '@lopsy/photos-core/library/types';
-import { useLibraryView, useOrderedIds, useSession } from '../../app/hooks';
+import { useLibrarySelector, useOrderedIds, useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { currentItems, currentTargets, setAlbumItems, setKeyword as setKeywordOn, setLabel, setRating, toggleSetAside } from '../../app/commands';
 import { useWriteRefusal } from '../../app/use-write-refusal';
@@ -25,7 +25,8 @@ function common<T>(assets: readonly Asset[], pick: (a: Asset) => T): T | undefin
 
 /** Details of the selected photo(s): facts from the file, and the marks and words the user adds. */
 export function InfoPanel() {
-  const view = useLibraryView();
+  const assetMap = useLibrarySelector((v) => v.assets);
+  const albumMap = useLibrarySelector((v) => v.albums);
   const session = useSession();
   // The words and albums cannot be changed while the library takes no changes.
   const isLocked = useWriteRefusal(session) !== null;
@@ -37,10 +38,10 @@ export function InfoPanel() {
   const ids = useMemo(() => currentTargets(), [selection, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const items = useMemo(() => currentItems(), [selection, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const assets = useMemo(
-    () => ids.map((id) => view.assets.get(id)).filter((a): a is Asset => a !== undefined && !a.deleted),
-    [ids, view],
+    () => ids.map((id) => assetMap.get(id)).filter((a): a is Asset => a !== undefined && !a.deleted),
+    [ids, assetMap],
   );
-  const albums = useMemo(() => [...view.albums.values()].filter((a) => !a.deleted).sort((a, b) => a.name.localeCompare(b.name)), [view]);
+  const albums = useMemo(() => [...albumMap.values()].filter((a) => !a.deleted).sort((a, b) => a.name.localeCompare(b.name)), [albumMap]);
   /** How many of the selected tiles each album holds, by album id: one set per album, not a scan per tile. */
   const albumCounts = useMemo(() => {
     const out = new Map<string, number>();

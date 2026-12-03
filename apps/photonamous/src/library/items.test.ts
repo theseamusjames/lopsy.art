@@ -26,6 +26,14 @@ describe('grid items', () => {
     expect(nextVersionName(['Original', 'Version 2', 'version 3'])).toBe('Version 4');
   });
 
+  it('builds one versions index per versions map, shared by every caller', () => {
+    const index = versionsByAsset(view);
+    expect(versionsByAsset({ versions: view.versions })).toBe(index);
+    // A change to the photos alone keeps the versions map, and so the index.
+    expect(versionsByAsset({ ...view, assets: new Map(view.assets) })).toBe(index);
+    expect(versionsByAsset({ versions: new Map(view.versions) })).not.toBe(index);
+  });
+
   it('opens a photo’s other versions after it', () => {
     expect(openVersions(['a', 'b'], view, new Set())).toEqual(['a', 'b']);
     expect(openVersions(['a', 'b'], view, new Set(['a']))).toEqual(['a', versionItemId('a', 'v2'), 'b']);

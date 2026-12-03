@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, BookmarkPlus, ChevronDown, ListFilter, Menu, Search, X } from 'lucide-react';
 import type { LabelChoice, SearchRule } from '@lopsy/photos-core/search/rules';
 import { writeSavedSearches } from '@lopsy/photos-core/search/rules';
-import { useFindResult, useSavedSearches, useSession } from '../../app/hooks';
+import { useFacets, useSavedSearches, useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { useIsMobile } from '../../app/mobile';
 import { hasFacets, NO_FACETS, newSavedSearchId, ruleForSaving, toggleValue, type FacetFilter } from '../../library/finding';
@@ -75,7 +75,7 @@ const FACETS = Object.keys(TITLES) as FacetName[];
  */
 export function FilterBar() {
   const session = useSession();
-  const result = useFindResult();
+  const counts = useFacets();
   const saved = useSavedSearches();
   const facets = useUi((s) => s.facets);
   const setFacets = useUi((s) => s.setFacets);
@@ -157,7 +157,6 @@ export function FilterBar() {
     const active = document.activeElement;
     if (target && (active === null || active === document.body)) target.focus();
   }, [open, naming]);
-  const counts = result.facets;
 
   const savedRule: SearchRule | null =
     collection.kind === 'saved' ? (saved.find((s) => s.id === collection.searchId)?.rule ?? null) : null;

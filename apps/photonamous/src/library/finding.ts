@@ -100,8 +100,10 @@ export interface FindQuery extends AssetQuery {
 export interface FindResult {
   /** What the grid shows, in order. */
   readonly ids: readonly AssetId[];
-  /** Counts over what the collection and text leave, before the facets narrow it. */
-  readonly facets: Facets;
+  /** What the collection and text leave, before the facets narrow it: what the facets count (`facetCounts`). */
+  readonly base: readonly Asset[];
+  /** Each item's place in `ids`. */
+  readonly index: ReadonlyMap<AssetId, number>;
   /** Burst covers to the size of their burst (bursts of two or more). */
   readonly bursts: ReadonlyMap<AssetId, number>;
   /** Photos to how many Lopsy documents made from them are stacked behind them. */
@@ -152,7 +154,6 @@ export function findAssets(view: LibraryView, query: FindQuery, textMatch: ((ass
     savedPredicate = compiled ? (a) => compiled(a, view) : () => false;
   }
   const base = baseAssets(view, query, textMatch, savedPredicate);
-  const facets = computeFacets(base, view);
   const rule = facetRule(query.facets);
   const predicate = rule ? compileSearch(rule) : null;
   const shown = predicate ? base.filter((a) => predicate(a, view)) : base;
@@ -169,13 +170,14 @@ export function findAssets(view: LibraryView, query: FindQuery, textMatch: ((ass
 
   const bursts = new Map<AssetId, number>();
   const album = query.collection.kind === 'album' ? view.albums.get(query.collection.albumId) : undefined;
-  const finish = (ids: readonly AssetId[]): ItemId[] => {
+  const finish = (ids: readonly AssetId[]): { ids: ItemId[]; index: Map<ItemId, number> } => {
     const opened = openVersions(ids, view, query.expanded);
-    return album ? albumItems(opened, album, view) : opened;
+    const items = album ? albumItems(opened, album, view) : opened;
+    return { ids: items, index: new Map(items.map((id, i) => [id, i])) };
   };
   if (!query.groupBursts) {
     const stacked = stackDocuments(shown.map((a) => a.id), view, query.expanded);
-    return { ids: finish(stacked.ids), facets, bursts, documents: stacked.documents };
+    return { ...finish(stacked.ids), base, bursts, documents: stacked.documents };
   }
   const ids: AssetId[] = [];
   for (const burst of groupBursts(shown)) {
@@ -187,7 +189,29 @@ export function findAssets(view: LibraryView, query: FindQuery, textMatch: ((ass
     }
   }
   const stacked = stackDocuments(ids, view, query.expanded);
-  return { ids: finish(stacked.ids), facets, bursts, documents: stacked.documents };
+  return { ...finish(stacked.ids), base, bursts, documents: stacked.documents };
+}
+
+/** The filter bar's counts over a result's `base`. Apart from `findAssets` because its Edited count reads the versions, which most queries do not. */
+export function facetCounts(base: readonly Asset[], view: LibraryView): Facets {
+  return computeFacets(base, view);
+}
+
+/**
+ * Whether the query's result depends on the versions (and must be found
+ * again when a version changes: an edit, a preview), not on the photos,
+ * albums and settings alone: the Last edited order, the Edited facet, an
+ * open stack's version tiles, an album's version members, a saved search's
+ * rule (it may test Edited).
+ */
+export function readsVersions(query: Pick<FindQuery, 'sort' | 'facets' | 'expanded' | 'collection'>): boolean {
+  return (
+    query.sort.key === 'edited' ||
+    query.facets.edited !== null ||
+    query.expanded.size > 0 ||
+    query.collection.kind === 'album' ||
+    query.collection.kind === 'saved'
+  );
 }
 
 /** "March 2026", "14 March 2026", "2026". */

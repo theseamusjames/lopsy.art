@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
-import { compareAssets, isEdited, isHiddenPairHalf, isRaw, lastEditedIn, pairPartners, SORT_DESCENDING, sortDirectionLabel, queryAssets, sidebarCounts, type AssetQuery } from './asset-query';
+import { albumCounts, compareAssets, isEdited, isHiddenPairHalf, isRaw, lastEditedIn, pairPartners, SORT_DESCENDING, sortDirectionLabel, queryAssets, sidebarCounts, type AssetQuery } from './asset-query';
 import { importBatches } from './finding';
 import { makeAsset, makeView } from './test-fixtures';
 
@@ -78,11 +78,11 @@ describe('sidebarCounts and badges', () => {
       [makeAsset('a', { keywords: ['x', 'y'] }), makeAsset('b', { setAside: true, keywords: ['x'] })],
       [{ id: 'al', name: 'A', assetIds: ['a'], members: [{ assetId: 'a', versionId: null }], deleted: false }],
     );
-    const counts = sidebarCounts(view);
+    const counts = sidebarCounts(view.assets);
     expect(counts.all).toBe(1);
     expect(counts.setAside).toBe(1);
     expect(counts.recent).toBe(2);
-    expect(counts.albums.get('al')).toBe(1);
+    expect(albumCounts(view).get('al')).toBe(1);
     expect(counts.keywords).toEqual([
       ['x', 2],
       ['y', 1],
@@ -118,7 +118,7 @@ describe('RAW+JPEG pairs', () => {
     expect(partners.get('r')).toBe('j');
     expect(partners.get('j')).toBe('r');
     expect(partners.has('x')).toBe(false);
-    expect(sidebarCounts(view).all).toBe(2);
+    expect(sidebarCounts(view.assets).all).toBe(2);
     expect(importBatches(view).reduce((n, b) => n + b.count, 0)).toBe(2);
     expect(pairPartners(makeView([raw, { ...jpeg, deleted: true }]).assets).size).toBe(0);
   });

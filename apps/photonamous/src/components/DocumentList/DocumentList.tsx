@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Paintbrush } from 'lucide-react';
 import type { AssetId } from '@lopsy/photos-core/library/types';
-import { useLibraryView, useSession } from '../../app/hooks';
+import { useLibrarySelector, useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { openInLopsy } from '../../app/lopsy-handoff';
 import { selectOne } from '../../library/selection';
@@ -14,11 +14,11 @@ interface DocumentListProps {
 
 /** The Lopsy documents made from a photo (its stack), each one to look at or to open in Lopsy again. */
 export function DocumentList({ assetId }: DocumentListProps) {
-  const view = useLibraryView();
+  const assets = useLibrarySelector((v) => v.assets);
   const session = useSession();
   const documents = useMemo(
-    () => [...view.assets.values()].filter((a) => !a.deleted && a.kind === 'document' && a.source?.assetId === assetId),
-    [view.assets, assetId],
+    () => [...assets.values()].filter((a) => !a.deleted && a.kind === 'document' && a.source?.assetId === assetId),
+    [assets, assetId],
   );
   if (documents.length === 0) return null;
   return (

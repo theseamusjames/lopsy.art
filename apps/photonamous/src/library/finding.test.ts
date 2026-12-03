@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { importLabel, importLabels, datePrefixLabel, facetRule, findAssets, hasFacets, importBatches, NO_FACETS, ruleForSaving, toggleValue, type FindQuery } from './finding';
+import { importLabel, importLabels, datePrefixLabel, facetCounts, facetRule, findAssets, readsVersions, hasFacets, importBatches, NO_FACETS, ruleForSaving, toggleValue, type FindQuery } from './finding';
 import { makeAsset, makeView } from './test-fixtures';
 
 const x100 = { make: 'FUJIFILM', model: 'X100VI' };
@@ -21,12 +21,30 @@ const query: FindQuery = {
   savedSearches: [],
 };
 
+describe('readsVersions', () => {
+  it('is true only for a query whose result an edit or a preview can change', () => {
+    expect(readsVersions(query)).toBe(false);
+    expect(readsVersions({ ...query, sort: { key: 'rating', descending: true } })).toBe(false);
+    expect(readsVersions({ ...query, sort: { key: 'edited', descending: true } })).toBe(true);
+    expect(readsVersions({ ...query, facets: { ...NO_FACETS, edited: false } })).toBe(true);
+    expect(readsVersions({ ...query, expanded: new Set(['a']) })).toBe(true);
+    expect(readsVersions({ ...query, collection: { kind: 'album', albumId: 'al' } })).toBe(true);
+    expect(readsVersions({ ...query, collection: { kind: 'saved', searchId: 's' } })).toBe(true);
+  });
+});
+
 describe('findAssets', () => {
+  it('gives each item its place', () => {
+    const r = findAssets(view, query, null);
+    expect([...r.index]).toEqual(r.ids.map((id, i) => [id, i]));
+  });
+
+
   it('narrows by facets and counts over the set before them', () => {
     const r = findAssets(view, { ...query, facets: { ...NO_FACETS, cameras: ['X100VI'], minRating: 3 } }, null);
     expect(r.ids).toEqual(['a']);
-    expect(r.facets.total).toBe(3);
-    expect(r.facets.camera).toEqual([
+    expect(facetCounts(r.base, view).total).toBe(3);
+    expect(facetCounts(r.base, view).camera).toEqual([
       { value: 'X100VI', count: 2 },
       { value: 'X-T5', count: 1 },
     ]);

@@ -27,7 +27,7 @@ export interface StripEntry extends PhotoVersion {
 }
 
 /** The photo and version a tile opens in the Edit view; null for a document without a render, or a tile whose photo or version is gone. */
-export function editTargetOf(view: LibraryView, id: ItemId): PhotoVersion | null {
+export function editTargetOf(view: Pick<LibraryView, 'assets' | 'versions'>, id: ItemId): PhotoVersion | null {
   const { assetId, versionId } = parseItem(id);
   const asset = view.assets.get(assetId);
   if (!asset || asset.deleted || !isDevelopable(asset)) return null;
@@ -38,7 +38,7 @@ export function editTargetOf(view: LibraryView, id: ItemId): PhotoVersion | null
 }
 
 /** The filmstrip's tiles: the grid's, in order, without what the Edit view cannot open. */
-export function filmstripEntries(orderedIds: readonly ItemId[], view: LibraryView): StripEntry[] {
+export function filmstripEntries(orderedIds: readonly ItemId[], view: Pick<LibraryView, 'assets' | 'versions'>): StripEntry[] {
   const out: StripEntry[] = [];
   for (const id of orderedIds) {
     const target = editTargetOf(view, id);
@@ -57,7 +57,7 @@ export function filmstripEntries(orderedIds: readonly ItemId[], view: LibraryVie
  * before its versions'). When the photo is not in the grid at all, an id
  * no tile has, so none is marked and ← → have nowhere to go.
  */
-export function currentStripId(entries: readonly StripEntry[], view: LibraryView, open: PhotoVersion): ItemId {
+export function currentStripId(entries: readonly StripEntry[], view: Pick<LibraryView, 'assets'>, open: PhotoVersion): ItemId {
   const own = itemForVersion(view, open.assetId, open.versionId);
   const entry = entries.find((e) => e.id === own) ?? entries.find((e) => e.assetId === open.assetId);
   return entry?.id ?? own;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, LogIn, TriangleAlert, X } from 'lucide-react';
-import { useImportProgress, useLibraryView } from '../../app/hooks';
+import { useImportProgress, useLibrarySelector } from '../../app/hooks';
 import { isHiddenPairHalf } from '../../library/asset-query';
 import { useUi } from '../../app/store';
 import { getBackend } from '../../app/backend-registry';
@@ -78,17 +78,17 @@ export function ImportStrip() {
     reportedJobs.add(job);
     for (const error of importFileErrors(progress.items)) track.error(error);
   }, [job, progress]);
-  const view = useLibraryView();
+  const assets = useLibrarySelector((v) => v.assets);
   // The JPEG half of a RAW+JPEG pair is a file but not a photo of its own: count photos as the grid does.
   const pairHalves = useMemo(
     () =>
       progress?.finished
         ? progress.items.filter((item) => {
-            const asset = item.state === 'done' && item.assetId !== null ? view.assets.get(item.assetId) : undefined;
-            return asset !== undefined && isHiddenPairHalf(asset, view.assets);
+            const asset = item.state === 'done' && item.assetId !== null ? assets.get(item.assetId) : undefined;
+            return asset !== undefined && isHiddenPairHalf(asset, assets);
           }).length
         : 0,
-    [progress, view.assets],
+    [progress, assets],
   );
   const facts = useMemo<ImportFacts | null>(
     () =>
