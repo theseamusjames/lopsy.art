@@ -39,7 +39,7 @@ export function FilmstripPicture({ url, label }: FilmstripPictureProps) {
 
 /**
  * The photos of the current view along the bottom of the Edit view (spec
- * 5.4); the open one is marked by a bar as well as its colour. With
+ * 5.4); the open one is marked by its accent border. With
  * `thumbnails`, only the items in view and near it read theirs
  * (`useStripWindow`).
  */
