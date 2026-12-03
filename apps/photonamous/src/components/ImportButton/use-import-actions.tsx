@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { getBackend } from '../../app/backend-registry';
 import { loadDriveAddMode, loadDrivePicker, saveDrivePicker } from '../../app/device-settings';
 import { showErrorToast } from '../../app/toasts';
+import { startImportJob } from '../../app/import-job';
 import { useUi } from '../../app/store';
 import { canPickFolder } from '../../import/collect-files';
 import { blocksCrossSiteCookies, chooseDrivePicker, type DrivePicker } from '../../import/drive-picker';
@@ -40,7 +41,7 @@ export function useImportActions(): ImportActions {
     getBackend()
       .addFromDrive(session, { move: loadDriveAddMode() === 'move', picker, ...(inPage ? { signal: inPage.signal } : {}) })
       .then((job) => {
-        if (job) useUi.getState().setImportJob(job);
+        if (job) startImportJob(session, job);
       })
       .catch((error: unknown) => showErrorToast(`Adding from Google Drive failed: ${error instanceof Error ? error.message : String(error)}`))
       .finally(() => setPagePicker((open) => (open === inPage ? null : open)));

@@ -6,6 +6,7 @@ import { getBackend } from '../../app/backend-registry';
 import type { DeviceInfo } from '../../app/backend';
 import { useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
+import { startImportJob } from '../../app/import-job';
 import { clearPreviewCache } from '../../app/preview-cache';
 import { describeHealth } from '../../app/device-settings';
 import { formatBytes, plural } from '../../import/import-summary';
@@ -138,7 +139,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
 
   const addOrphans = () => {
     if (!report) return;
-    useUi.getState().setImportJob(getBackend().addOrphans(session, report.orphans));
+    startImportJob(session, getBackend().addOrphans(session, report.orphans));
     openDialog(null);
   };
 

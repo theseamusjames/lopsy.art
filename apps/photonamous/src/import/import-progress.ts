@@ -4,8 +4,10 @@
  */
 
 import type { ImportItem, ImportProgress } from '@lopsy/photos-core/import/types';
+import type { Asset, AssetId } from '@lopsy/photos-core/library/types';
 import { noPreviewNote } from '@lopsy/photos-core/import/browser-decode';
 import { BROWSER_DECODED_FORMATS, formatLabel } from '@lopsy/photos-core/library/formats';
+import { isHiddenPairHalf } from '../library/asset-query';
 import { formatBytes, plural } from './import-summary';
 
 export interface ImportStats {
@@ -113,6 +115,27 @@ export interface ImportEnd {
  */
 export function endedCleanly(end: ImportEnd): boolean {
   return end.finished && end.failed === 0 && end.waiting === 0 && end.paused === 0 && end.stopped === 0;
+}
+
+/**
+ * The files a finished import added that are the JPEG (or HEIF) half of a
+ * RAW pair: files, not photos the grid shows. 0 while it runs.
+ */
+export function importedPairHalves(progress: ImportProgress, assets: ReadonlyMap<AssetId, Asset>): number {
+  if (!progress.finished) return 0;
+  let halves = 0;
+  for (const item of progress.items) {
+    const asset = item.state === 'done' && item.assetId !== null ? assets.get(item.assetId) : undefined;
+    if (asset !== undefined && isHiddenPairHalf(asset, assets)) halves++;
+  }
+  return halves;
+}
+
+/** A finished import's toast when it ended cleanly (the strip then goes), else null. */
+export function cleanEndToast(progress: ImportProgress, assets: ReadonlyMap<AssetId, Asset>): string | null {
+  const stats = importStats(progress);
+  const end = { finished: progress.finished, failed: stats.failed.length, waiting: stats.waiting.length, paused: stats.paused, stopped: stats.stopped };
+  return endedCleanly(end) ? importHeadline(progress, stats, importedPairHalves(progress, assets)) : null;
 }
 
 /**

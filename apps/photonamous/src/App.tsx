@@ -12,6 +12,7 @@ import { LibraryScreen } from './components/LibraryScreen/LibraryScreen';
 import { lazyNamed, loadEditSlot, whenIdle } from './app/lazy';
 import { AppStatusBar } from './components/AppStatusBar/AppStatusBar';
 import { refreshInterruptedImport } from './import/interrupted-refresh';
+import { startImportJob } from './app/import-job';
 import styles from './App.module.css';
 
 const EditSlot = lazyNamed(loadEditSlot);
@@ -52,7 +53,7 @@ export function App() {
         getBackend()
           .resumeImports(c.session)
           .then((job) => {
-            if (job) useUi.getState().setImportJob(job);
+            if (job) startImportJob(c.session, job);
             // And what could not carry on: one summary, for choosing those files again.
             refreshInterruptedImport(c.session);
           })

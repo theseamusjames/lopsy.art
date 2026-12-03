@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StorageQuota } from '@lopsy/photos-core/storage/types';
 import { getBackend } from '../../app/backend-registry';
-import { useLibraryView, usePresets, useSession } from '../../app/hooks';
-import { applyImportExtras, likelyDuplicates, parseKeywords } from '../../import/import-extras';
+import { useImportProgress, useLibraryView, usePresets, useSession } from '../../app/hooks';
+import { startImportJob } from '../../app/import-job';
+import { likelyDuplicates, parseKeywords } from '../../import/import-extras';
 import { useUi } from '../../app/store';
 import { formatBytes, isPhotoFile, plural, summarizeImport } from '../../import/import-summary';
 import { Button } from '../Button/Button';
@@ -11,15 +12,14 @@ import { skippedFileErrors } from '../../app/file-error-events';
 import { track } from '../../app/track';
 import styles from './ImportSheet.module.css';
 
-/** The picks whose left-out files have been reported: a sheet that renders again is the same refusal. */
-const reportedPicks = new WeakSet<readonly File[]>();
-
 /** Before an import starts: what is about to come in, and the RAW+JPEG choice. */
 export function ImportSheet() {
   const session = useSession();
   const files = useUi((s) => s.pendingImport);
   const setPendingImport = useUi((s) => s.setPendingImport);
-  const busy = useUi((s) => s.importJob !== null && !s.importJob.getProgress().finished);
+  // The job's own progress, subscribed to: the store does not change when a job finishes.
+  const running = useImportProgress(useUi((s) => s.importJob));
+  const busy = running !== null && !running.finished;
   const [pairs, setPairs] = useState<'both' | 'raw-only'>('both');
   const [presetId, setPresetId] = useState('');
   const presets = usePresets();
@@ -58,9 +58,10 @@ export function ImportSheet() {
   }, [session]);
 
   // The files left out as not photos are reported once for each pick, when the sheet says so.
+  const reportedPick = useRef<readonly File[] | null>(null);
   useEffect(() => {
-    if (!files || reportedPicks.has(files)) return;
-    reportedPicks.add(files);
+    if (!files || reportedPick.current === files) return;
+    reportedPick.current = files;
     for (const error of skippedFileErrors(summary.skippedNames)) track.error(error);
   }, [files, summary.skippedNames]);
 
@@ -76,17 +77,13 @@ export function ImportSheet() {
     const photos = files.filter((f) => isPhotoFile(f.name));
     let albumId: string | null = album === '' || album === 'new' ? null : album;
     if (album === 'new' && newAlbum.trim() !== '') albumId = session.createAlbum(newAlbum.trim());
-    const extras = { albumId, keywords: parseKeywords(keywords) };
     const job = getBackend().startImport(photos, session, {
       rawPlusJpeg: pairs,
       skipDuplicates: true,
       ...(presetId !== '' ? { presetId } : {}),
     });
-    if (extras.albumId !== null || extras.keywords.length > 0) {
-      void job.finished.then((progress) => applyImportExtras(session, progress, extras)).catch(() => {});
-    }
+    startImportJob(session, job, { extras: { albumId, keywords: parseKeywords(keywords) } });
     const ui = useUi.getState();
-    ui.setImportJob(job);
     ui.setPendingImport(null);
     ui.setCollection({ kind: 'recent' });
   };
