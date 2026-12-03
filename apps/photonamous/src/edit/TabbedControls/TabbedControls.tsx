@@ -5,7 +5,8 @@ import { ColorField } from '../ColorField/ColorField';
 import { ControlSlider } from '../ControlSlider/ControlSlider';
 import { fineReadout } from '../EditSlider/readout';
 import { numberAt, rangeOf, type ControlDef, type TabDef } from '../edit-controls';
-import { useTabs } from '../../components/tabs';
+import { useTabs } from '@lopsy/ui/use-tabs';
+import { SegmentedTabs } from '@lopsy/ui/SegmentedTabs';
 import styles from './TabbedControls.module.css';
 
 export interface TabbedControlsProps {
@@ -67,13 +68,7 @@ export function TabbedControls({ title, tabs, sharedControls = [], recipe, isDis
 
   return (
     <>
-      <div className={styles.tabs} role="tablist" aria-label={`${title} tabs`}>
-        {tabs.map((t) => (
-          <button key={t.id} type="button" className={styles.tab} {...tabProps(t.id)}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs label={`${title} tabs`} tabs={tabs} tabProps={tabProps} />
       <div className={styles.controls} {...panelProps}>
         {field && onFieldChange && onFieldCommit && (
           <ColorField

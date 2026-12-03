@@ -4,6 +4,7 @@ import { type Levels, type LevelsChannel, isIdentityChannel } from '../../filter
 import { clamp } from '../../utils/math';
 import { histogramPercentile, type Histogram } from './histogram-compute';
 import { useGroupHistogram } from './useGroupHistogram';
+import { useTabs } from '@lopsy/ui/use-tabs';
 import styles from './LevelsEditor.module.css';
 
 const CHANNEL_ORDER = ['rgb', 'r', 'g', 'b'] as const;
@@ -42,6 +43,7 @@ export function LevelsEditor({ levels, onChange, onReset, histogram: histOverrid
   const [channel, setChannel] = useState<ChannelKey>('rgb');
   const liveHistogram = useGroupHistogram(histOverride !== undefined);
   const histogram = histOverride ?? liveHistogram;
+  const { tabProps, panelProps } = useTabs(CHANNEL_ORDER, channel, setChannel);
   const ch = levels[channel];
 
   const updateChannel = useCallback((next: LevelsChannel) => {
@@ -59,11 +61,9 @@ export function LevelsEditor({ levels, onChange, onReset, histogram: histOverrid
             <button
               key={c}
               type="button"
-              role="tab"
-              aria-selected={channel === c}
+              {...tabProps(c)}
               className={`${styles.channelTab} ${channel === c ? styles.channelTabActive : ''}`}
               style={{ '--channel-color': CHANNEL_TAB_COLORS[c] } as React.CSSProperties}
-              onClick={() => setChannel(c)}
               data-testid={`levels-channel-tab-${c}`}
             >
               {CHANNEL_LABELS[c]}
@@ -81,10 +81,12 @@ export function LevelsEditor({ levels, onChange, onReset, histogram: histOverrid
         </button>
       </div>
 
-      <HistogramView histogram={histogram} channel={channel} />
-      <InputAxis channel={ch} onChange={updateChannel} />
-      <GradientBar />
-      <OutputAxis channel={ch} onChange={updateChannel} />
+      <div className={styles.tabPanel} {...panelProps}>
+        <HistogramView histogram={histogram} channel={channel} />
+        <InputAxis channel={ch} onChange={updateChannel} />
+        <GradientBar />
+        <OutputAxis channel={ch} onChange={updateChannel} />
+      </div>
     </div>
   );
 }

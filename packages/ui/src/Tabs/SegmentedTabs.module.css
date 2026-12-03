@@ -6,8 +6,17 @@
   border-radius: var(--radius-sm);
 }
 
+.tabs[data-grid] {
+  display: grid;
+}
+
 .tab {
+  display: inline-flex;
   flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 0;
   height: 24px;
   padding: 0 var(--space-1);
   background: transparent;
@@ -16,6 +25,7 @@
   color: var(--color-text-secondary);
   font-family: var(--font-ui);
   font-size: var(--font-size-xs);
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -29,6 +39,6 @@
 }
 
 .tab:focus-visible {
-  outline: 2px solid var(--ph-focus-ring);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }

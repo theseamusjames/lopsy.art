@@ -3,7 +3,7 @@ import { Cloud, Database, SlidersHorizontal, type LucideProps } from 'lucide-rea
 import type { DeviceInfo } from '../../app/backend';
 import { useLibrary } from '../../app/hooks';
 import { useUi } from '../../app/store';
-import { useTabs } from '../tabs';
+import { useTabs } from '@lopsy/ui/use-tabs';
 import { CloudProviderSettings } from '../CloudProviderSettings/CloudProviderSettings';
 import { DataSettings } from '../DataSettings/DataSettings';
 import { GeneralSettings } from '../GeneralSettings/GeneralSettings';

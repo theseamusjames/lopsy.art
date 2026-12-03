@@ -54,7 +54,7 @@ import { SettingsSection } from '../SettingsSection/SettingsSection';
 import form from '../SettingsSection/settings-form.module.css';
 import { SplitButton, type SplitButtonOption } from '../SplitButton/SplitButton';
 import { useUi } from '../../app/store';
-import { useTabs } from '../tabs';
+import { useTabs } from '@lopsy/ui/use-tabs';
 import { exportVersions } from '../../app/commands';
 import { plural } from '../../import/import-summary';
 import { Button } from '@lopsy/ui/Button';
@@ -412,11 +412,11 @@ export function ExportDialog() {
       }
     >
       <div className={styles.form}>
-        <p className={styles.srOnly} role="status">
+        <p className="sr-only" role="status">
           {spoken}
         </p>
         {/* Whichever tab is open: a choice made in one can stop the export for a reason said in another. */}
-        <p className={styles.srOnly} role="status">
+        <p className="sr-only" role="status">
           {attention !== null && !running && progress === null ? `${attention.words}.` : ''}
         </p>
         <div className={styles.layout}>
@@ -485,7 +485,7 @@ export function ExportDialog() {
                   {attention?.tab === tabId && (
                     <>
                       <span className={styles.dot} aria-hidden />
-                      <span className={styles.srOnly}>, {attention.mark}</span>
+                      <span className="sr-only">, {attention.mark}</span>
                     </>
                   )}
                 </button>

@@ -10,6 +10,8 @@
     "./Button": "./src/Button/Button.tsx",
     "./IconButton": "./src/IconButton/IconButton.tsx",
     "./Menu": "./src/Menu/Menu.tsx",
+    "./SegmentedTabs": "./src/Tabs/SegmentedTabs.tsx",
+    "./use-tabs": "./src/Tabs/use-tabs.ts",
     "./menu-side": "./src/Menu/menu-side.ts",
     "./Drawer": "./src/Drawer/Drawer.tsx",
     "./InlineNameField": "./src/InlineNameField/InlineNameField.tsx",

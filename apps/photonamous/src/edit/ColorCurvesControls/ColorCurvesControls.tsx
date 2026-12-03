@@ -4,7 +4,8 @@ import type { Json } from '@lopsy/photos-core/library/types';
 import { ColorCurveEditor } from '../../components/ColorCurveEditor/ColorCurveEditor';
 import { isNeutral } from '../../engine/color-curves';
 import { COLOR_CURVE_DEFS } from '../edit-controls';
-import { useTabs } from '../../components/tabs';
+import { useTabs } from '@lopsy/ui/use-tabs';
+import { SegmentedTabs } from '@lopsy/ui/SegmentedTabs';
 import styles from './ColorCurvesControls.module.css';
 
 export interface ColorCurvesControlsProps {
@@ -46,23 +47,25 @@ export function ColorCurvesControls({ curves, pathOf, historyLabel, isDisabled, 
 
   return (
     <>
-      <div className={styles.tabs} role="tablist" aria-label="Color curve">
-        {COLOR_CURVE_DEFS.map((c) => {
-          const isBent = curves[c.id].length > 0;
-          return (
-            <button key={c.id} type="button" className={styles.tab} {...tabProps(c.id)}>
-              {c.label}
-              {isBent && (
-                <>
-                  <span className={styles.dot} aria-hidden="true" />
-                  <span className={styles.srOnly}> (changed)</span>
-                </>
-              )}
-            </button>
-          );
-        })}
-      </div>
-      <div {...panelProps}>
+      <SegmentedTabs
+        label="Color curve"
+        columns={2}
+        tabs={COLOR_CURVE_DEFS.map((c) => ({
+          id: c.id,
+          label:
+            curves[c.id].length > 0 ? (
+              <>
+                {c.label}
+                <span className={styles.dot} aria-hidden="true" />
+                <span className="sr-only"> (changed)</span>
+              </>
+            ) : (
+              c.label
+            ),
+        }))}
+        tabProps={tabProps}
+      />
+      <div className={styles.panel} {...panelProps}>
         <ColorCurveEditor
           key={def.id}
           curve={def.id}

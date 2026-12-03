@@ -141,3 +141,8 @@
 .channelTab {
   color: var(--channel-color);
 }
+
+/* A tab list's panel: laid out as if its children were the section's own. */
+.tabPanel {
+  display: contents;
+}

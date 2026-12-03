@@ -3,8 +3,8 @@ import type { CurveChannel, CurvePoint } from '@lopsy/photos-core/library/recipe
 import type { Json } from '@lopsy/photos-core/library/types';
 import { CurveEditor } from '../../components/CurveEditor/CurveEditor';
 import { CURVE_CHANNEL_DEFS } from '../edit-controls';
-import { useTabs } from '../../components/tabs';
-import styles from './CurvesControls.module.css';
+import { useTabs } from '@lopsy/ui/use-tabs';
+import { SegmentedTabs } from '@lopsy/ui/SegmentedTabs';
 
 export interface CurvesControlsProps {
   /** The curves shown: the photo's, or a mask's own. */
@@ -47,13 +47,7 @@ export function CurvesControls({ curves, pathOf, historyLabel, isDisabled, onDra
 
   return (
     <>
-      <div className={styles.tabs} role="tablist" aria-label="Curve channel">
-        {CURVE_CHANNEL_DEFS.map((c) => (
-          <button key={c.id} type="button" className={styles.tab} {...tabProps(c.id)}>
-            {c.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs label="Curve channel" tabs={CURVE_CHANNEL_DEFS} tabProps={tabProps} />
       <div {...panelProps}>
         <CurveEditor
           label={`${def.label} curve`}
