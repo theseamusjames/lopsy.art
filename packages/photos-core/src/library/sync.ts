@@ -15,7 +15,8 @@ import { isTooFarAhead } from './hlc';
 import { isDeviceId } from './ids';
 import { decodeSegment, encodeSegmentLines, nextSegmentLines, parseSegmentName, SEGMENT_MIME_TYPE, segmentName } from './journal';
 import { ROLES } from './layout';
-import type { LocalStore, LocalStorePatch, SyncBookkeeping } from './local-store';
+import { LibraryTakenOverError, type LocalStore, type LocalStorePatch, type SyncBookkeeping } from './local-store';
+import { LOCK_LOST_MESSAGE } from './lock';
 import type { ChangedEntity, MergeStore, SerializedStore } from './merge-store';
 import { rollUpSegments } from './rollup';
 import { snapshotName, SnapshotTooLargeError, writeSnapshot } from './snapshot';
@@ -110,6 +111,8 @@ export interface SyncEngineOptions {
   readonly appVersion: string;
   readonly store: MergeStore;
   readonly local: LocalStore;
+  /** This session's claim on the library (`ownerMarker`); device writes are refused once another tab claims it. */
+  readonly owner?: string;
   readonly bookkeeping: SyncBookkeeping;
   /** The saved outbox. Ops at or below `bookkeeping.flushedSeq` are in storage already. */
   readonly outbox: readonly OpEnvelope[];
@@ -1010,7 +1013,8 @@ export class SyncEngine {
         () => reject(new Error('Saving on this device took too long')),
         SYNC_INTERVALS.deviceWriteTimeoutMs,
       );
-      this.o.local.write(this.layout.libraryId, patch).then(
+      const owned = this.o.owner === undefined ? patch : { ...patch, owner: this.o.owner };
+      this.o.local.write(this.layout.libraryId, owned).then(
         () => {
           this.timers.clearTimeout(timer);
           resolve();
@@ -1024,6 +1028,11 @@ export class SyncEngine {
   }
 
   private deviceWriteFailed(error: unknown): void {
+    if (error instanceof LibraryTakenOverError) {
+      // Another tab claimed the library before its lock-loss notice reached this one.
+      this.lose(LOCK_LOST_MESSAGE);
+      return;
+    }
     console.error('Could not save library state on this device', error);
     const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
     this.deviceError = `${DEVICE_WRITE_FAILED_MESSAGE}${detail}`;
@@ -1052,6 +1061,7 @@ export class SyncEngine {
    * stored state lacks.
    */
   private async salvage(next: PendingPatch, merged: LocalStorePatch): Promise<void> {
+    if (this.lost) return;
     if (next.state === undefined) {
       this.requeue(merged);
       return;

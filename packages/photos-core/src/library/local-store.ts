@@ -55,6 +55,25 @@ export interface LocalStorePatch {
   readonly sync?: SyncBookkeeping;
   /** Also makes this the library `lastLayout()` returns. */
   readonly layout?: LibraryLayout;
+  /**
+   * The session writing. When set, the write is refused (`LibraryTakenOverError`)
+   * unless this session's claim is still the library's owner marker
+   * (`ownerMarker`): a tab that took the library over has claimed it since.
+   */
+  readonly owner?: string;
+}
+
+/** The marker naming the session that owns a library on this device (set with `setMarker` at open). */
+export function ownerMarker(libraryId: string): string {
+  return `owner:${libraryId}`;
+}
+
+/** A write by a session whose library another tab has since claimed. */
+export class LibraryTakenOverError extends Error {
+  constructor() {
+    super('The library was opened in another tab');
+    this.name = 'LibraryTakenOverError';
+  }
 }
 
 export interface LocalStore {
@@ -120,6 +139,9 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async write(libraryId: string, patch: LocalStorePatch): Promise<void> {
+    if (patch.owner !== undefined && this.markers.get(ownerMarker(libraryId)) !== patch.owner) {
+      throw new LibraryTakenOverError();
+    }
     const next = applyPatch(this.libraries.get(libraryId) ?? null, structuredClone(patch));
     this.libraries.set(libraryId, next);
     if (patch.layout) this.last = libraryId;
@@ -356,7 +378,15 @@ export class IndexedDbLocalStore implements LocalStore {
     const done = completed(tx);
     try {
       const metaStore = tx.objectStore(META);
-      const current = (await promised(metaStore.get(libraryId))) as MetaRecord | undefined;
+      const [currentResult, ownerResult] = await Promise.all([
+        promised(metaStore.get(libraryId)),
+        patch.owner === undefined ? undefined : promised(metaStore.get(`${MARKER_PREFIX}${ownerMarker(libraryId)}`)),
+      ]);
+      // Checked inside the transaction: a claim made after it was created waits for it, and one made before is seen.
+      if (patch.owner !== undefined && (ownerResult as MarkerRecord | undefined)?.marker !== patch.owner) {
+        throw new LibraryTakenOverError();
+      }
+      const current = currentResult as MetaRecord | undefined;
       const deviceId = patch.deviceId ?? current?.deviceId;
       if (deviceId === undefined) throw new Error('The first write for a library must set its device ID');
       const meta: MetaRecord = {

@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryLocalStore } from './local-store';
+import { NoopLibraryLock } from './lock';
 import { openLibrary } from './session';
 import { SYNC_INTERVALS } from './sync';
 import { ManualTimers } from './test-support/manual-timers';
 import { TestAdapter } from './test-support/test-adapter';
+
+/** This page has a document but no Web Locks, which openLibrary refuses unless given a lock. */
+const lock = new NoopLibraryLock();
 
 /** A page for the engine's default environment: a window that goes online, a document that hides. */
 let page: { window: EventTarget; document: EventTarget & { visibilityState: 'visible' | 'hidden' } };
@@ -22,7 +26,7 @@ describe('sync and the page', () => {
   it('tries again as soon as the network comes back', async () => {
     const adapter = new TestAdapter();
     const timers = new ManualTimers();
-    const s = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: true, timers });
+    const s = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: true, timers, lock });
     adapter.failNext('network', { method: 'createFile' });
     s.setSetting('a', 1);
     await s.syncNow();
@@ -39,7 +43,7 @@ describe('sync and the page', () => {
     const adapter = new TestAdapter();
     const timers = new ManualTimers();
     let now = 1_000_000;
-    const s = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: true, timers, now: () => now });
+    const s = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: true, timers, now: () => now, lock });
     page.document.visibilityState = 'hidden';
     // The first pull, scheduled at open; it sets the next one.
     timers.fire(0);

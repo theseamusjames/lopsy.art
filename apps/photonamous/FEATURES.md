@@ -1928,7 +1928,10 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   changes still arrive), bad lines, a refused change feed, failed
   roll-ups.
 - **One tab per library.** A second tab that opens the same library takes
-  it over, and the first says so and stops writing.
+  it over, and the first says so and stops writing: a change the first
+  tab saves on the device after the second has claimed the library is
+  refused, so it never overwrites the second tab's. A browser without
+  Web Locks cannot open a library.
 - **Offline.** In production builds a service worker keeps the app
   shell, so the app starts without a connection; of the editor's two
   engine builds (WebGPU and WebGL) it keeps the one the browser uses,
