@@ -56,7 +56,9 @@
 //!   D50 by Bradford and back). Each cell holds a hue shift in degrees and
 //!   saturation and value scales; they are read trilinearly, hue wrapping
 //!   round ([`apply_table`]). The map runs at the start of the tone pass,
-//!   on scene data; the look table in the profile's part of it, before its
+//!   on scene data, its cells read at the value before the RAW step's
+//!   exposure, where the specification places it ([`apply_table_at`]);
+//!   the look table in the profile's part of it, before its
 //!   tone curve, inside the profile's Amount.
 //! - The tone curve, a monotone cubic through its points, becomes the
 //!   profile's base curve (`tone_curve_lut`), on luminance, as the camera's
@@ -569,13 +571,23 @@ pub fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
 /// cell's shift and scales (saturation kept at most 1 for a colour inside
 /// the space, never pushed further out for one outside it), back.
 pub fn apply_table(c: [f32; 3], table: &HsvTable, to_prophoto: &[f32; 9], from_prophoto: &[f32; 9]) -> [f32; 3] {
+    apply_table_at(c, table, to_prophoto, from_prophoto, 1.0)
+}
+
+/// [`apply_table`] with the cell read at the value times `value_scale`;
+/// the scales still apply to the value itself. The hue/saturation map
+/// runs before the exposure in the specification's order (map, exposure,
+/// look table, tone curve), but here after the RAW step has applied it:
+/// it is read at `1 / gain` (the tone pass's `u_rawStep.y`), so a map
+/// with more than one value division sees the value it was made for.
+pub fn apply_table_at(c: [f32; 3], table: &HsvTable, to_prophoto: &[f32; 9], from_prophoto: &[f32; 9], value_scale: f32) -> [f32; 3] {
     use crate::working_space::apply;
     let p = apply(to_prophoto, c);
     let (h, s, v) = rgb_to_hsv(p);
     if v <= 0.0 {
         return c;
     }
-    let [shift, sat_scale, val_scale] = table.lookup(h, s, v);
+    let [shift, sat_scale, val_scale] = table.lookup(h, s, v * value_scale);
     let s2 = (s * sat_scale).min(s.max(1.0));
     apply(from_prophoto, hsv_to_rgb(h + shift / 60.0, s2, v * val_scale))
 }
@@ -583,8 +595,15 @@ pub fn apply_table(c: [f32; 3], table: &HsvTable, to_prophoto: &[f32; 9], from_p
 /// A table over straight-alpha RGBA of linear Rec. 2020, alpha untouched:
 /// the CPU reference of the tone pass's table steps.
 pub fn table_reference(rgba: &[f32], table: &HsvTable) -> Vec<f32> {
+    table_reference_at(rgba, table, 1.0)
+}
+
+/// [`table_reference`] read at the value times `value_scale`
+/// ([`apply_table_at`]): the hue/saturation map's reference after a RAW
+/// step with exposure gain `1 / value_scale`.
+pub fn table_reference_at(rgba: &[f32], table: &HsvTable, value_scale: f32) -> Vec<f32> {
     let (to, from) = prophoto_matrices();
-    crate::working_space::map_rgb(rgba, |c| apply_table(c, table, &to, &from))
+    crate::working_space::map_rgb(rgba, |c| apply_table_at(c, table, &to, &from, value_scale))
 }
 
 /// The tone curve as `size` evenly spaced samples over 0..1: a monotone

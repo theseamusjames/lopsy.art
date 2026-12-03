@@ -79,7 +79,8 @@ struct Params {
     u_tableInfo: vec4<f32>,
     // The RAW step run here instead of in its own pass (engine develop/
     // tone.rs, pass_with_raw_step): (1 = the source is linear camera RGB,
-    // 0, 0, 0); white balance, the camera matrix and the exposure gain as
+    // 1 / the RAW step's exposure gain, which the hue/saturation map's
+    // value is read at, 0, 0); white balance, the camera matrix and the exposure gain as
     // one matrix to scene linear Rec. 2020; the calibration's shadows
     // tint and its constants, as raw_develop.wgsl has them.
     u_rawStep: vec4<f32>,
@@ -181,14 +182,15 @@ fn tableAt(dims: vec4<f32>, offset: i32, hsv: vec3<f32>) -> vec3<f32> {
     return out;
 }
 
-// One table on linear Rec. 2020: lopsy_core::dcp::apply_table.
-fn applyTable(c: vec3<f32>, dims: vec4<f32>, offset: i32) -> vec3<f32> {
+// One table on linear Rec. 2020, its cell read at value times `valueScale`:
+// lopsy_core::dcp::apply_table_at.
+fn applyTable(c: vec3<f32>, dims: vec4<f32>, offset: i32, valueScale: f32) -> vec3<f32> {
     let p = params.u_toProphoto * c;
     let hsv = hsvOf(p);
     if (hsv.z <= 0.0) {
         return c;
     }
-    let cell = tableAt(dims, offset, hsv);
+    let cell = tableAt(dims, offset, vec3<f32>(hsv.xy, hsv.z * valueScale));
     let s = min(hsv.y * cell.y, max(hsv.y, 1.0));
     return params.u_fromProphoto * rgbOfHsv(hsv.x + cell.x / 60.0, s, hsv.z * cell.z);
 }
@@ -389,9 +391,11 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         }
     }
 
-    // The camera profile's hue/saturation map, on scene data before every tone edit.
+    // The camera profile's hue/saturation map, on scene data before every
+    // tone edit, read where the colour was before the RAW step's exposure
+    // (the DNG order: the map, then exposure, then the look table).
     if (params.u_hueSatDims.x > 0.0) {
-        rgb = applyTable(rgb, params.u_hueSatDims, 0);
+        rgb = applyTable(rgb, params.u_hueSatDims, 0, params.u_rawStep.y);
     }
 
     if (params.u_sceneOn == 1) {
@@ -400,7 +404,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
     let neutral = rgb;
     if (params.u_lookDims.x > 0.0) {
-        rgb = applyTable(rgb, params.u_lookDims, i32(params.u_tableInfo.x));
+        rgb = applyTable(rgb, params.u_lookDims, i32(params.u_tableInfo.x), 1.0);
     }
     let sat = params.u_saturation;
     if (abs(sat - 1.0) >= 1e-4) {

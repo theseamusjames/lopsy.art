@@ -141,7 +141,8 @@ pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams
         hue_sat_dims: camera_profile::dims(tables.and_then(|p| p.tables.hue_sat.as_ref())),
         look_dims: camera_profile::dims(tables.and_then(|p| p.tables.look.as_ref())),
         table_info: [tables.map_or(0.0, |p| p.look_offset as f32), camera_profile::WIDTH as f32, 0.0, 0.0],
-        raw_step: [0.0; 4],
+        // The hue/saturation map is read before the RAW step's exposure.
+        raw_step: [0.0, raw.map_or(1.0, |s| s.settings.exposure_ev.exp2().recip()), 0.0, 0.0],
         raw_matrix: mat3([0.0; 9]),
         shadow_tint: [1.0, 1.0, 1.0, 0.0],
         shadow_consts: [0.0; 4],
@@ -160,7 +161,7 @@ fn fold_raw_step(mut p: ToneParams, state: &RawDevelopState) -> ToneParams {
             *v *= wb * raw.exposure_gain;
         }
     }
-    p.raw_step = [1.0, 0.0, 0.0, 0.0];
+    p.raw_step[0] = 1.0;
     p.raw_matrix = Mat3(m);
     p.shadow_tint = raw.shadow_tint;
     p.shadow_consts = raw.shadow_consts;

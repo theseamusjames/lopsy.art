@@ -1399,6 +1399,40 @@ fn a_camera_profiles_tables_in_the_tone_pass_match_their_cpu_reference() {
     assert_no_gpu_errors();
 }
 
+#[test]
+fn a_hue_saturation_map_with_value_divisions_is_read_before_the_exposure() {
+    use lopsy_core::dcp::test_writer::{Value, Writer};
+    let Some(mut engine) = engine(16, 3) else { return };
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
+    // Saturation halved in the darker value division, raised in the
+    // brighter (scales a half float holds exactly).
+    let map: Vec<f32> = (0..6 * 2 * 2).flat_map(|i| [0.0, if i < 12 { 0.5 } else { 1.25 }, 1.0]).collect();
+    let bytes = Writer::new()
+        .tag(50708, Value::Ascii("Test Camera".into()))
+        .tag(50721, Value::SRational(vec![0.8, -0.2, -0.05, -0.4, 1.2, 0.15, -0.05, 0.15, 0.6]))
+        .tag(50778, Value::Short(21))
+        .tag(50937, Value::Long(vec![6, 2, 2]))
+        .tag(50938, Value::Float(map))
+        .bytes();
+    commands::develop::set_develop_camera_profile(&mut engine, &bytes).expect("profile");
+    let scene = working_space_picture();
+    for ev in [0.0f32, 1.5] {
+        let s = lopsy_core::raf::develop::RawDevelopSettings { exposure_ev: ev, ..develop_settings() };
+        commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
+        let got = gpu_tone(&mut engine, &scene, true);
+        let map = engine.camera_profile.as_ref().expect("profile").tables.hue_sat.clone().expect("map");
+        let tone = lopsy_core::raf::develop::tone_settings(&s);
+        let expected = lopsy_core::tone::tone_reference(&lopsy_core::dcp::table_reference_at(&as_halves(&scene), &map, (-ev).exp2()), &tone);
+        assert_within_halves(&format!("map at {ev} EV"), &got, &as_halves(&expected), 6.0);
+        if ev != 0.0 {
+            let after = lopsy_core::tone::tone_reference(&lopsy_core::dcp::table_reference(&as_halves(&scene), &map), &tone);
+            assert!(expected.iter().zip(&after).any(|(a, b)| (a - b).abs() > 0.01), "reading after the exposure would differ");
+        }
+    }
+    assert_no_gpu_errors();
+}
+
 /// The output step drawn on the GPU over `rendered` (16 wide).
 fn gpu_output(engine: &mut EngineInner, rendered: &[f32], settings: &OutputSettings) -> Vec<f32> {
     let program = engine.shaders.output().expect("compiles");
