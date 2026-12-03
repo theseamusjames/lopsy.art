@@ -224,8 +224,8 @@ export function smoothingFloats(smooth: number | undefined, frame: AreaFrame): [
 }
 
 /** The engine's widest smoothing, σ in pixels (`lopsy_core::mask::MAX_SMOOTH_SIGMA`), and its most taps a side. */
-const MAX_SMOOTH_SIGMA = 32;
-const MAX_SMOOTH_TAPS = 64;
+export const MAX_SMOOTH_SIGMA = 32;
+export const MAX_SMOOTH_TAPS = 64;
 
 /**
  * How far round a pixel the recipe's composed masks read the photo in

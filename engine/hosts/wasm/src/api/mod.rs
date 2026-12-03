@@ -13,6 +13,7 @@ pub mod fill;
 pub mod filter;
 pub mod hdr_export;
 pub mod layer;
+pub mod layouts;
 pub mod magnetic_lasso;
 pub mod overlay;
 pub mod paint;
