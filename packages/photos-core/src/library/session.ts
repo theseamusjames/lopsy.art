@@ -21,7 +21,7 @@ import {
 import { isStorageError } from '../storage/errors';
 import { notifyAll } from '../listeners';
 import { EMPTY_BOOKKEEPING, ownerMarker, type LocalStore, type SyncBookkeeping } from './local-store';
-import { MergeStore, type RecipeWrite } from './merge-store';
+import { MergeStore, stampOpId, type RecipeWrite } from './merge-store';
 import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '../export/types';
 import { BUILT_IN_PREFIX, isStarterExportPreset, isStarterPreset, PresetTooLargeError, presetFits } from './presets';
 import { isNewerPipeline, NewerPipelineError } from './pipeline';
@@ -669,10 +669,10 @@ class Session implements PhotosLibrarySession {
     const record = this.merge.get(entry.kind, entry.id);
     if (entry.t === 'member') {
       const reg = record?.sets.get(entry.set)?.get(entry.member);
-      return reg ? { value: reg.present, ours: this.libOps.has(reg.stamp.opId) } : { value: false, ours: true };
+      return reg ? { value: reg.present, ours: this.libOps.has(stampOpId(reg.stamp)) } : { value: false, ours: true };
     }
     const reg = record?.fields.get(entry.path);
-    return reg ? { value: reg.value, ours: this.libOps.has(reg.stamp.opId) } : { value: null, ours: true };
+    return reg ? { value: reg.value, ours: this.libOps.has(stampOpId(reg.stamp)) } : { value: null, ours: true };
   }
 
   /**

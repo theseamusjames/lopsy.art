@@ -14,12 +14,24 @@ import type { EntityKind, Json, OpEnvelope, OpStep } from './types';
 import { isBoundedJson, isEntityKind, isRecord, isSafePath, LIMITS } from './validate';
 
 /**
- * The write that set a value: one object per op, shared by every field and
- * member that op wrote, so a register holds one reference for it.
+ * The write that set a value, as `<hlc> <opId>`: one string per op, shared
+ * by every field and member that op wrote, and kept as the saved data has
+ * it (no pair of slices per op). Stamps compare as their (hlc, opId) pairs
+ * do, since every character of an HLC sorts after the space.
  */
-export interface Stamp {
-  readonly hlc: string;
-  readonly opId: string;
+export type Stamp = string;
+
+export function stampOf(hlc: string, opId: string): Stamp {
+  return `${hlc} ${opId}`;
+}
+
+/** The ID of the op that wrote the stamp. */
+export function stampOpId(stamp: Stamp): string {
+  return stamp.slice(stamp.indexOf(' ') + 1);
+}
+
+function stampHlc(stamp: Stamp): string {
+  return stamp.slice(0, stamp.indexOf(' '));
 }
 
 export interface Register {
@@ -96,7 +108,7 @@ export function wins(aHlc: string, aOp: string, bHlc: string, bOp: string): bool
 }
 
 function beats(a: Stamp, b: Stamp): boolean {
-  return wins(a.hlc, a.opId, b.hlc, b.opId);
+  return a > b;
 }
 
 function writeOrder(a: RecipeWrite, b: RecipeWrite): number {
@@ -180,7 +192,7 @@ function serializeHistory(versionId: string, h: VersionHistory, table: StampTabl
     versionId,
     base: groupByStamp(table, h.base),
     folded: h.folded ? table.ref(h.folded) : null,
-    entries: h.entries.map((w) => [table.ref(w), w.step, w.fields]),
+    entries: h.entries.map((w) => [table.ref(stampOf(w.hlc, w.opId)), w.step, w.fields]),
   };
 }
 
@@ -192,7 +204,7 @@ function stampReader(raw: readonly unknown[]): (ref: unknown) => Stamp {
     const hlc = space > 0 ? (text as string).slice(0, space) : '';
     const opId = space > 0 ? (text as string).slice(space + 1) : '';
     if (!isHlc(hlc) || !isId(opId)) throw new Error('Store data has an invalid stamp');
-    stamps.push({ hlc, opId });
+    stamps.push(text as string);
   }
   return (ref) => {
     const s = typeof ref === 'number' ? stamps[ref] : undefined;
@@ -220,20 +232,16 @@ function readWrites(
 }
 
 class StampTable {
-  readonly stamps: string[] = [];
-  /** Op IDs in table order, searched while few (a row holds a handful); a map past that. */
-  private readonly opIds: string[] = [];
-  private index: Map<string, number> | null = null;
+  readonly stamps: Stamp[] = [];
+  /** Searched while the table is small (a row holds a handful); a map past that. */
+  private index: Map<Stamp, number> | null = null;
   ref(stamp: Stamp): StampRef {
-    let i = this.index ? this.index.get(stamp.opId) : this.opIds.indexOf(stamp.opId);
+    let i = this.index ? this.index.get(stamp) : this.stamps.indexOf(stamp);
     if (i === undefined || i < 0) {
       i = this.stamps.length;
-      this.stamps.push(`${stamp.hlc} ${stamp.opId}`);
-      if (this.index) this.index.set(stamp.opId, i);
-      else {
-        this.opIds.push(stamp.opId);
-        if (this.opIds.length > 16) this.index = new Map(this.opIds.map((id, n) => [id, n]));
-      }
+      this.stamps.push(stamp);
+      if (this.index) this.index.set(stamp, i);
+      else if (this.stamps.length > 16) this.index = new Map(this.stamps.map((t, n) => [t, n]));
     }
     return i;
   }
@@ -328,7 +336,7 @@ class Entity implements EntityRecord, FieldReader {
     let changed = false;
     for (const path in fields) {
       if (!hasOwn(fields, path)) continue;
-      const current = this.stampOf(path);
+      const current = this.stampAt(path);
       if (!current || beats(stamp, current)) {
         (this.over ??= new Map()).set(path, { value: fields[path] as Json, stamp });
         changed = true;
@@ -370,7 +378,7 @@ class Entity implements EntityRecord, FieldReader {
     return out;
   }
 
-  private stampOf(path: string): Stamp | undefined {
+  private stampAt(path: string): Stamp | undefined {
     const over = this.over?.get(path);
     if (over) return over.stamp;
     return this.base !== null && hasOwn(this.base, path) ? (this.baseStamp as Stamp) : undefined;
@@ -396,7 +404,7 @@ export class MergeStore {
     for (const env of envelopes) {
       if (this.latest === null || env.hlc > this.latest) this.latest = env.hlc;
       const { op } = env;
-      const stamp: Stamp = { hlc: env.hlc, opId: env.id };
+      const stamp = stampOf(env.hlc, env.id);
       const record = this.record(op.kind, op.id);
       let didChange: boolean;
       if (op.t === 'set') {
@@ -576,8 +584,8 @@ export class MergeStore {
     h.folded = raw.folded === null || raw.folded === undefined ? null : stamp(raw.folded);
     for (const e of raw.entries as unknown[]) {
       if (!Array.isArray(e) || e.length !== 3) throw new Error('Store data has an invalid history entry');
-      const { hlc, opId } = stamp(e[0]);
-      const write = parseWrite(hlc, opId, e[1], e[2]);
+      const s = stamp(e[0]);
+      const write = parseWrite(stampHlc(s), stampOpId(s), e[1], e[2]);
       h.entries.push(write);
       h.opIds.add(write.opId);
     }
@@ -646,7 +654,7 @@ export class MergeStore {
     const drop = h.entries.splice(0, cut);
     for (const write of drop) {
       h.opIds.delete(write.opId);
-      const stamp: Stamp = { hlc: write.hlc, opId: write.opId };
+      const stamp = stampOf(write.hlc, write.opId);
       foldInto(h.base, stamp, write.fields);
       h.folded = stamp;
     }

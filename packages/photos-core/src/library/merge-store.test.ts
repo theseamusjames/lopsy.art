@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HybridClock } from './hlc';
-import { MergeStore } from './merge-store';
+import { MergeStore, stampOpId } from './merge-store';
 import { canonicalView } from './test-support/canonical';
 import { pickOne, seededRandom, shuffled } from './test-support/random';
 import type { Json, Op, OpEnvelope } from './types';
@@ -220,7 +220,7 @@ describe('MergeStore', () => {
       const r = s.get('asset', 'x')!;
       expect(r.fields.value('rating')).toBe(4);
       expect(r.fields.value('title')).toBe('Old');
-      expect(r.fields.get('fileId')?.stamp.opId).toBe('dev:1');
+      expect(stampOpId(r.fields.get('fileId')!.stamp)).toBe('dev:1');
       expect(Object.fromEntries([...r.fields].map(([p, reg]) => [p, reg.value]))).toEqual({ fileId: 'f', rating: 4, title: 'Old' });
       const values: Record<string, Json> = {};
       r.fields.forEachValue((v, p) => (values[p] = v));
