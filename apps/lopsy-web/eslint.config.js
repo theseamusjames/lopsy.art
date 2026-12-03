@@ -9,8 +9,6 @@ export default tseslint.config(
       'dist/**',
       'storybook-static/**',
       'node_modules/**',
-      'src/engine-wasm/pkg/**',
-      'src/engine-wasm/pkg-wgpu/**',
       'e2e/**',
       'scripts/**',
       '.storybook/**',

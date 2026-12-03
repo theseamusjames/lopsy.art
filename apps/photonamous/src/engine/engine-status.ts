@@ -3,11 +3,11 @@
  * React so the engine code can set it: the build this page runs (set by
  * the generated selector when the wasm starts, renderer-choice.ts), whether
  * the engines run on the 8-bit fallback of a GPU with no float render
- * targets, and the display the window is on (`@lopsy/engine-wasm/display`,
+ * targets, and the display the window is on (`@lopsy/engine-web/display`,
  * watched for changes).
  */
 
-import { readDisplay, watchDisplay, type DisplayInfo } from '@lopsy/engine-wasm/display';
+import { readDisplay, watchDisplay, type DisplayInfo } from '@lopsy/engine-web/display';
 import { onRunningRendererChange, runningRenderer, type Renderer } from './renderer-choice';
 
 export interface EngineStatus {

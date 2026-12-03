@@ -158,7 +158,7 @@ export const rules = [
   },
   {
     name: 'renderer selection (shared by both apps)',
-    paths: ['apps/lopsy-web/scripts/vite-plugin-renderer.ts', 'apps/lopsy-web/src/engine-wasm/{renderer-*,readback-order}.ts'],
+    paths: ['packages/engine-web/vite/**', 'packages/engine-web/src/{renderer-*,readback-order}.ts'],
     lopsy: ['renderer-choice.spec.ts', '@smoke'],
     photonamous: ['renderer.spec.ts', '@smoke'],
   },

@@ -7,7 +7,7 @@
  * that may not have started an engine (the Export dialog in the library).
  */
 
-import initEngineModule from '@lopsy/engine-pkg/lopsy_wasm';
+import initEngineModule from '@lopsy/engine-web/pkg/lopsy_wasm';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import { toFramed } from './crop';
 import { geometryCropSize, tiltOf, type Tilt } from './perspective';

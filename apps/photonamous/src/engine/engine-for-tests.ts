@@ -4,7 +4,8 @@
  * tests have the package (`.github/workflows/pr.yml`).
  */
 
-import * as glue from '../../../lopsy-web/src/engine-wasm/pkg/lopsy_wasm.js';
+// eslint-disable-next-line no-restricted-imports -- tests call only pure exports, which both builds type the same
+import * as glue from '@lopsy/engine-web/pkg/lopsy_wasm.js';
 
 let ready = false;
 
@@ -14,7 +15,7 @@ const NODE_FS = 'node:fs';
 export async function loadEngineForTests(): Promise<typeof glue> {
   if (!ready) {
     const fs = (await import(/* @vite-ignore */ NODE_FS)) as { readFileSync(path: URL): Uint8Array };
-    const wasm = fs.readFileSync(new URL('../../../lopsy-web/src/engine-wasm/pkg/lopsy_wasm_bg.wasm', import.meta.url));
+    const wasm = fs.readFileSync(new URL('../../../../packages/engine-web/pkg/lopsy_wasm_bg.wasm', import.meta.url));
     glue.initSync({ module: wasm });
     ready = true;
   }

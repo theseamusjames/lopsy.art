@@ -14,7 +14,7 @@
  * output sharpening is left out and said so (`UNSHARPENED_NOTE`).
  */
 
-import { clearExportSharpen, clearExportWatermark, setExportSharpen, setExportWatermark, type Engine } from '@lopsy/engine-pkg/lopsy_wasm';
+import { clearExportSharpen, clearExportWatermark, setExportSharpen, setExportWatermark, type Engine } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import type { ExportWatermark } from '@lopsy/photos-core/export/watermark';
 import { drawWatermark, type PlacedWatermark } from './watermark-canvas';
 import type { Size } from './viewport';

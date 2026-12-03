@@ -17,6 +17,7 @@
     "build-storybook": "storybook build"
   },
   "dependencies": {
+    "@lopsy/engine-web": "workspace:*",
     "@lopsy/handoff": "workspace:*",
     "@lopsy/tracking": "workspace:*",
     "@lopsy/photos-core": "workspace:*",

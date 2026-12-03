@@ -7,7 +7,9 @@ import { statSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { sitePlugin } from './scripts/vite-plugin-site';
 import { agentDocsPlugin } from './scripts/vite-plugin-agent-docs';
-import { rendererPlugin } from './scripts/vite-plugin-renderer';
+// By path, not by name: Vite's config loader leaves a package's import to
+// Node, which cannot load its TypeScript, and bundles only relative ones.
+import { ENGINE_WEB_ROOT, parseRenderer, rendererPlugin } from '../../packages/engine-web/vite/vite-plugin-renderer';
 
 /**
  * Vite plugin that checks whether the WASM build output is older than any
@@ -18,9 +20,9 @@ function wasmFreshnessCheck(): Plugin {
   return {
     name: 'wasm-freshness-check',
     buildStart() {
-      const root = resolve(__dirname);
-      const wasmFile = join(root, 'src/engine-wasm/pkg/lopsy_wasm_bg.wasm');
-      const srcDir = join(root, '../../engine');
+      const root = resolve(__dirname, '../..');
+      const wasmFile = join(ENGINE_WEB_ROOT, 'pkg/lopsy_wasm_bg.wasm');
+      const srcDir = join(root, 'engine');
 
       let wasmMtime: number;
       try {
@@ -76,7 +78,7 @@ export default defineConfig({
     wasm(),
     topLevelAwait(),
     wasmFreshnessCheck(),
-    rendererPlugin({ root: resolve(__dirname) }),
+    rendererPlugin({ defaultRenderer: parseRenderer(process.env.LOPSY_RENDERER) ?? 'webgl' }),
     sitePlugin({
       tutorialsDir: resolve(__dirname, 'tutorials'),
       blogDir: resolve(__dirname, 'blog'),
@@ -90,6 +92,8 @@ export default defineConfig({
       allow: [
         resolve(__dirname),
         resolve(__dirname, '../agent-aa7b0be4'),
+        // The engine's two builds (@lopsy/engine-web), which the glue fetches by URL.
+        ENGINE_WEB_ROOT,
       ],
     },
   },

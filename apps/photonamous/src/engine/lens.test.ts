@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
 import { docToSource } from './areas';
-import { photoInverseRotation } from '@lopsy/engine-pkg/lopsy_wasm';
+import { photoInverseRotation } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import { applyAffine, invertAffine, lensKey, lensSettings, lensDataInUse, lensDataState, readLensDescription, unframeAffine, type LensCall, type LensDescription, type LensSettings, type LensSettingsInput } from './lens';
 import { applyHomography, geometryFromSource, geometryToSource, tiltOf } from './perspective';
 import type { Framing } from './recipe-to-adjustments';

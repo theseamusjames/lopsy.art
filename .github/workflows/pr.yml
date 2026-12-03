@@ -43,8 +43,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            apps/lopsy-web/src/engine-wasm/pkg
-            apps/lopsy-web/src/engine-wasm/pkg-wgpu
+            packages/engine-web/pkg
+            packages/engine-web/pkg-wgpu
           key: wasm-pkgs-${{ hashFiles('engine/**/*.rs', 'engine/**/Cargo.toml', 'engine/**/Cargo.lock', 'engine/**/*.wgsl') }}
 
       - name: Cache cargo registry, git, and target
@@ -81,20 +81,20 @@ jobs:
         run: pnpm run wasm:build:wgpu
 
       - name: Show wgpu bundle size
-        run: wc -c apps/lopsy-web/src/engine-wasm/pkg-wgpu/lopsy_wasm_bg.wasm apps/lopsy-web/src/engine-wasm/pkg-wgpu/lopsy_wasm.js
+        run: wc -c packages/engine-web/pkg-wgpu/lopsy_wasm_bg.wasm packages/engine-web/pkg-wgpu/lopsy_wasm.js
 
       - name: Upload WASM pkg artifact
         uses: actions/upload-artifact@v4
         with:
           name: wasm-pkg
-          path: apps/lopsy-web/src/engine-wasm/pkg
+          path: packages/engine-web/pkg
           retention-days: 1
 
       - name: Upload WASM pkg-wgpu artifact
         uses: actions/upload-artifact@v4
         with:
           name: wasm-pkg-wgpu
-          path: apps/lopsy-web/src/engine-wasm/pkg-wgpu
+          path: packages/engine-web/pkg-wgpu
           retention-days: 1
 
   rust-test:
@@ -189,7 +189,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: wasm-pkg
-          path: apps/lopsy-web/src/engine-wasm/pkg
+          path: packages/engine-web/pkg
       - run: pnpm run lint
 
   typecheck:
@@ -209,7 +209,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: wasm-pkg
-          path: apps/lopsy-web/src/engine-wasm/pkg
+          path: packages/engine-web/pkg
       - run: pnpm run typecheck
 
   photos:
@@ -229,13 +229,13 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: wasm-pkg
-          path: apps/lopsy-web/src/engine-wasm/pkg
-      # The app imports the wgpu build's glue too (@lopsy/engine-pkg-wgpu, the RAF workers).
+          path: packages/engine-web/pkg
+      # The app imports the wgpu build's glue too (@lopsy/engine-web/pkg-wgpu, the RAW workers).
       - name: Download WASM pkg-wgpu artifact
         uses: actions/download-artifact@v4
         with:
           name: wasm-pkg-wgpu
-          path: apps/lopsy-web/src/engine-wasm/pkg-wgpu
+          path: packages/engine-web/pkg-wgpu
       # Each of these checks packages/ui (@lopsy/ui, which Lopsy uses too) first.
       - run: pnpm run typecheck:photos
       - run: pnpm run lint:photos
@@ -246,6 +246,10 @@ jobs:
       - run: pnpm --filter @lopsy/tracking run typecheck
       - run: pnpm --filter @lopsy/tracking run lint
       - run: pnpm --filter @lopsy/tracking run test
+      # The engine's shared TypeScript (renderer choice, readbacks, display), which Lopsy uses too.
+      - run: pnpm run typecheck:engine
+      - run: pnpm run lint:engine
+      - run: pnpm run test:engine
 
   test:
     name: Unit tests (Vitest)
@@ -264,7 +268,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: wasm-pkg
-          path: apps/lopsy-web/src/engine-wasm/pkg
+          path: packages/engine-web/pkg
       - run: pnpm run test
       # The e2e selector's own tests (scripts/e2e-select.mjs).
       - run: pnpm run test:scripts
@@ -326,13 +330,13 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: wasm-pkg
-          path: apps/lopsy-web/src/engine-wasm/pkg
+          path: packages/engine-web/pkg
       # Photonamous imports the wgpu build's glue too, though it runs WebGL here.
       - name: Download WASM pkg-wgpu artifact
         uses: actions/download-artifact@v4
         with:
           name: wasm-pkg-wgpu
-          path: apps/lopsy-web/src/engine-wasm/pkg-wgpu
+          path: packages/engine-web/pkg-wgpu
       - name: Install Chromium
         run: pnpm --filter lopsy-web exec playwright install --with-deps chromium
       # Two workers on the runner's four cores: SwiftShader uses several

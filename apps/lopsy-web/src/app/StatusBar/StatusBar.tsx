@@ -5,7 +5,7 @@ import { useUIStore } from '../ui-store';
 import { useEditorStore } from '../editor-store';
 import { canvasColorSpace } from '../../engine/color-space';
 import { getWasmMemoryBytes } from '../../engine-wasm/wasm-bridge';
-import { runningRenderer, type Renderer } from '../../engine-wasm/renderer-choice';
+import { runningRenderer, type Renderer } from '@lopsy/engine-web/renderer-choice';
 import { isScreenHdr, onScreenHdrChange } from '../../engine-wasm/screen-output';
 import { colorModeLabel } from '../../utils/color-mode';
 

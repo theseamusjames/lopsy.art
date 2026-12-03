@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock('../editor-store', () => ({ useEditorStore: { getState: () => mocks.editor } }));
-vi.mock('../../engine-wasm/renderer-choice', () => ({
+vi.mock('@lopsy/engine-web/renderer-choice', () => ({
   storeRenderer: mocks.storeRenderer,
   runningRenderer: mocks.runningRenderer,
 }));

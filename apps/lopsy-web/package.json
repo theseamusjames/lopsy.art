@@ -5,19 +5,12 @@
   "type": "module",
   "description": "A browser-based image editor",
   "scripts": {
-    "wasm:build": "rm -rf src/engine-wasm/pkg && cd ../../engine && RUSTFLAGS='-C target-feature=+simd128' wasm-pack build hosts/wasm --target web --out-dir ../../../apps/lopsy-web/src/engine-wasm/pkg",
-    "wasm:build:wgpu": "rm -rf src/engine-wasm/pkg-wgpu && cd ../../engine && RUSTFLAGS='-C target-feature=+simd128' wasm-pack build hosts/wasm --target web --out-dir ../../../apps/lopsy-web/src/engine-wasm/pkg-wgpu -- --features wgpu",
-    "wasm:build:e2e": "rm -rf src/engine-wasm/pkg && cd ../../engine && RUSTFLAGS='-C target-feature=+simd128' wasm-pack build hosts/wasm --profile e2e --no-opt --target web --out-dir ../../../apps/lopsy-web/src/engine-wasm/pkg",
-    "wasm:build:wgpu:e2e": "rm -rf src/engine-wasm/pkg-wgpu && cd ../../engine && RUSTFLAGS='-C target-feature=+simd128' wasm-pack build hosts/wasm --profile e2e --no-opt --target web --out-dir ../../../apps/lopsy-web/src/engine-wasm/pkg-wgpu -- --features wgpu",
-    "wasm:build:dev": "rm -rf src/engine-wasm/pkg && cd ../../engine && RUSTFLAGS='-C target-feature=+simd128' wasm-pack build hosts/wasm --target web --dev --out-dir ../../../apps/lopsy-web/src/engine-wasm/pkg",
-    "wasm:build:noopt": "rm -rf src/engine-wasm/pkg && cd ../../engine && RUSTFLAGS='-C target-feature=+simd128' wasm-pack build hosts/wasm --release --no-opt --target web --out-dir ../../../apps/lopsy-web/src/engine-wasm/pkg",
     "wasm:test": "cd ../../engine && cargo test",
     "wasm:test:wgpu": "cd ../../engine && cargo test -p lopsy-engine --features native && cargo test -p lopsy-cli",
-    "wasm:size": "node scripts/check-bundle-size.mjs",
     "wgsl:check": "node scripts/check-wgsl-webgpu.mjs",
     "perf:load": "node scripts/measure-load-time.mjs",
     "dev": "vite",
-    "build": "pnpm run wasm:build && pnpm run wasm:build:wgpu && tsc --noEmit && vite build",
+    "build": "pnpm --filter @lopsy/engine-web run wasm:build && pnpm --filter @lopsy/engine-web run wasm:build:wgpu && tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -34,6 +27,7 @@
     "build-storybook": "storybook build"
   },
   "dependencies": {
+    "@lopsy/engine-web": "workspace:*",
     "@lopsy/handoff": "workspace:*",
     "@lopsy/tracking": "workspace:*",
     "@lopsy/ui": "workspace:*",

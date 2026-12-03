@@ -7,7 +7,7 @@
  * whole picture goes up a band of rows at a time (review 6.12).
  */
 
-import { uploadLayerPixelsF16Rect, uploadLayerPixelsF32Rect, type Engine } from '@lopsy/engine-pkg/lopsy_wasm';
+import { uploadLayerPixelsF16Rect, uploadLayerPixelsF32Rect, type Engine } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import type { RawPixels } from './raw-worker-protocol';
 
 /** Values per upload call when a whole picture goes up: 4 MP of RGBA, 8 MB of half floats. */

@@ -6,7 +6,7 @@
  * the lost-device event).
  */
 
-import initWasm, { engineAbi, type Engine } from '@lopsy/engine-pkg/lopsy_wasm';
+import initWasm, { engineAbi, type Engine } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import { checkEngineAbi } from './engine-abi';
 import { createEngine, freeEngine, rendererName } from './wasm';
 import { fallBackToWebgl, markWgpuFailed } from './renderer-choice';

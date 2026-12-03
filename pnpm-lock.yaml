@@ -194,6 +194,9 @@ importers:
 
   apps/lopsy-web:
     dependencies:
+      '@lopsy/engine-web':
+        specifier: workspace:*
+        version: link:../../packages/engine-web
       '@lopsy/handoff':
         specifier: workspace:*
         version: link:../../packages/handoff
@@ -270,6 +273,9 @@ importers:
 
   apps/photonamous:
     dependencies:
+      '@lopsy/engine-web':
+        specifier: workspace:*
+        version: link:../../packages/engine-web
       '@lopsy/handoff':
         specifier: workspace:*
         version: link:../../packages/handoff
@@ -331,6 +337,30 @@ importers:
       playwright:
         specifier: 1.58.2
         version: 1.58.2
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      typescript-eslint:
+        specifier: 8.46.0
+        version: 8.46.0(eslint@9.37.0(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
+      vite:
+        specifier: 7.3.1
+        version: 7.3.1
+      vitest:
+        specifier: 4.0.18
+        version: 4.0.18(jsdom@28.1.0(supports-color@7.2.0))
+
+  packages/engine-web:
+    devDependencies:
+      '@eslint/js':
+        specifier: 9.37.0
+        version: 9.37.0
+      eslint:
+        specifier: 9.37.0
+        version: 9.37.0(supports-color@7.2.0)
+      globals:
+        specifier: 15.15.0
+        version: 15.15.0
       typescript:
         specifier: 5.9.3
         version: 5.9.3

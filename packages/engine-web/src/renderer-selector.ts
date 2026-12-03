@@ -1,7 +1,7 @@
 /**
  * Source of the module that stands between `wasm-bridge.ts` and the engine
  * package, so one page load can run either build of the engine. Pure: the
- * Vite plugin (scripts/vite-plugin-renderer.ts) does the file reading.
+ * Vite plugin (vite/vite-plugin-renderer.ts) does the file reading.
  *
  * The bridge imports the package's functions by name, and an import cannot
  * be chosen at run time. So the generated module imports the WebGL package

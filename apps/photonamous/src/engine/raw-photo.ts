@@ -22,7 +22,7 @@ import {
   setDevelopCameraProfile,
   setRawDevelop,
   type Engine,
-} from '@lopsy/engine-pkg/lopsy_wasm';
+} from '@lopsy/engine-web/pkg/lopsy_wasm';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import { addedProfileWhite, cameraProfileById, loadedCameraProfiles, type LoadedCameraProfile } from './camera-profiles';
 import type { PhotoInfo } from './develop-engine-api';

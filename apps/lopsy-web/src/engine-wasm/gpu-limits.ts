@@ -1,5 +1,5 @@
 import { documentSizeLimit, maxDocumentSide, type DocumentSizeLimit } from '../utils/document-size';
-import { runningRenderer, webGpuTextureLimit } from './renderer-choice';
+import { runningRenderer, webGpuTextureLimit } from '@lopsy/engine-web/renderer-choice';
 
 let cachedMaxTextureSize: number | null | undefined;
 

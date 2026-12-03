@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DisplayInfo } from '@lopsy/engine-wasm/display';
+import type { DisplayInfo } from '@lopsy/engine-web/display';
 import { CanvasSpaces, type CanvasOutput, type CanvasSpacesOptions, type ScreenStatus } from './canvas-spaces';
 
 interface Fake {

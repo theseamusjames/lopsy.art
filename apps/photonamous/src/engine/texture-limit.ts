@@ -8,7 +8,7 @@
  * `?texture-limit=` lowers each.
  */
 
-import { webGpuTextureLimit } from '@lopsy/engine-wasm/renderer-choice';
+import { webGpuTextureLimit } from '@lopsy/engine-web/renderer-choice';
 import { runningRenderer } from './renderer-choice';
 import { effectiveTextureLimit } from './develop-override';
 

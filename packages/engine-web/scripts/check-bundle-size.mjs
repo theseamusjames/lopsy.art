@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
-const PKG = join(ROOT, 'src', 'engine-wasm', 'pkg');
+const PKG = join(ROOT, 'pkg');
 
 const MARGIN = 0.03;
 

@@ -23,7 +23,7 @@ import {
   noteRunningRenderer as noteRunning,
   runningRenderer as running,
   type Renderer,
-} from '@lopsy/engine-wasm/renderer-choice';
+} from '@lopsy/engine-web/renderer-choice';
 
 export type { Renderer };
 

@@ -16,7 +16,7 @@ import {
   releaseHeldExport,
   setExportFrame,
   type Engine,
-} from '@lopsy/engine-pkg/lopsy_wasm';
+} from '@lopsy/engine-web/pkg/lopsy_wasm';
 import { insertJpegExif } from '@lopsy/photos-core/export/exif-writer';
 import type { FrameLayout } from '@lopsy/photos-core/export/frame';
 import type { ExportOptions } from './develop-engine-api';

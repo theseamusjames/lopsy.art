@@ -35,7 +35,7 @@ async function engineWhiteBalance(page: Page, path: string): Promise<{
   });
   await page.setInputFiles('#wb-probe', path);
   return page.evaluate(async () => {
-    const wasm = (await import('/@id/@lopsy/engine-pkg/lopsy_wasm.js')) as {
+    const wasm = (await import('/@id/@lopsy/engine-web/pkg/lopsy_wasm.js')) as {
       default: () => Promise<unknown>;
       rawPrepare: (data: Uint8Array) => { describeJson: string; free(): void };
     };

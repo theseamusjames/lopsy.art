@@ -11,7 +11,7 @@ import { stopWatchingScreenOutput, watchScreenOutput } from './screen-output';
 import { resetTrackedState, cacheSubBrushTips } from './engine-sync';
 import { setEngine as setGpuPixelEngine } from './gpu-pixel-access';
 import { canvasColorSpace } from '../engine/color-space';
-import { markRendererFailed } from './renderer-choice';
+import { markRendererFailed } from '@lopsy/engine-web/renderer-choice';
 import { ENGINE_CREATE_TIMING, recordStartupTiming } from './startup-timing';
 import { useToolSettingsStore } from '../app/tool-settings-store';
 

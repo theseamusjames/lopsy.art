@@ -1,6 +1,6 @@
 /**
  * The engine's exports whose type differs between its two builds, typed
- * for both. The app imports the glue as `@lopsy/engine-pkg/lopsy_wasm`,
+ * for both. The app imports the glue as `@lopsy/engine-web/pkg/lopsy_wasm`,
  * whose declarations are the WebGL build's: there `createEngine` returns an
  * engine and every readback its value. On the wgpu build `createEngine`
  * returns a Promise and a readback may answer with a parked command
@@ -28,8 +28,8 @@ import {
   findSpotSource as rawFindSpotSource,
   sampleNeutralWhiteBalance as rawSampleNeutralWhiteBalance,
   type Engine,
-} from '@lopsy/engine-pkg/lopsy_wasm';
-import { createReadbackQueue } from '@lopsy/engine-wasm/readback-order';
+} from '@lopsy/engine-web/pkg/lopsy_wasm';
+import { createReadbackQueue } from '@lopsy/engine-web/readback-order';
 import type { Renderer } from './renderer-choice';
 
 /** A new engine drawing into `canvas`. Await it: on WebGPU the device comes through a Promise. */

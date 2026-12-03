@@ -11,7 +11,7 @@
  * Nothing of it runs for a photo that fits (`canShow`).
  */
 
-import { clearDocumentRegion, developApron, holdScreen, removeLayer, setDocumentRegion, setDocumentSize, setScreenRegion, updateLayer, type Engine } from '@lopsy/engine-pkg/lopsy_wasm';
+import { clearDocumentRegion, developApron, holdScreen, removeLayer, setDocumentRegion, setDocumentSize, setScreenRegion, updateLayer, type Engine } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import { areaMasksReach, type AreaFrame } from './areas';
 import { contains, detailTile, magnifiesHeld, ownViewport, visibleRect, type DetailTile, type OwnViewport } from './detail-view';

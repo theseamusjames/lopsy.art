@@ -9,7 +9,7 @@
  * the engine's photo module.
  */
 
-import { flipLayer, rotateLayer90, turnPhotoWindow, updateLayer, uploadLayerPixelsFromCanvas, type Engine } from '@lopsy/engine-pkg/lopsy_wasm';
+import { flipLayer, rotateLayer90, turnPhotoWindow, updateLayer, uploadLayerPixelsFromCanvas, type Engine } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import type { ImageFormat } from '@lopsy/photos-core/library/types';
 import { decodeBitmap } from './browser-decode';
 import { tileWindows, type OwnGeometry } from './own-geometry';

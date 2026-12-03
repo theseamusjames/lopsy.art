@@ -9,7 +9,7 @@
  * (`own-geometry.test.ts`, with `engine-for-tests.ts`).
  */
 
-import { lensSourceWindow, lensWindowBound } from '@lopsy/engine-pkg/lopsy_wasm';
+import { lensSourceWindow, lensWindowBound } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { AreaFrame } from './areas';
 import { toFramed } from './crop';

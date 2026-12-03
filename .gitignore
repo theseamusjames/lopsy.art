@@ -16,8 +16,8 @@ storybook-static
 
 # Rust build artifacts
 engine/target/
-apps/lopsy-web/src/engine-wasm/pkg/
-apps/lopsy-web/src/engine-wasm/pkg-wgpu/
+packages/engine-web/pkg/
+packages/engine-web/pkg-wgpu/
 
 # Playwright test artifacts
 test-results/

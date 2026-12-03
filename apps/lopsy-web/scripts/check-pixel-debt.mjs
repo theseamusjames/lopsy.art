@@ -6,7 +6,9 @@
 // if an allowlisted file exceeds its recorded baseline count.
 //
 // Lopsy's src/ by default; `--app photonamous` checks apps/photonamous/src
-// against its own allowlist (PHOTONAMOUS_ALLOWLIST, below).
+// against its own allowlist (PHOTONAMOUS_ALLOWLIST, below), and
+// `--package <name>` the src/ of a shared package, packages/<name>, which
+// has no allowlist: the TypeScript both apps share allocates no pixels.
 //
 // When you legitimately need to add a new entry, update this allowlist
 // AND update docs/pixel-data-debt.md in the same PR.
@@ -17,12 +19,16 @@ import { fileURLToPath } from 'node:url';
 
 const LOPSY_ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const appArg = process.argv.indexOf('--app');
-const APP = appArg >= 0 ? process.argv[appArg + 1] : 'lopsy-web';
-if (APP !== 'lopsy-web' && APP !== 'photonamous') {
+const packageArg = process.argv.indexOf('--package');
+const PACKAGE = packageArg >= 0 ? process.argv[packageArg + 1] : null;
+const APP = PACKAGE ? `packages/${PACKAGE}` : appArg >= 0 ? process.argv[appArg + 1] : 'lopsy-web';
+if (!PACKAGE && APP !== 'lopsy-web' && APP !== 'photonamous') {
   console.error(`Pixel-debt check: unknown app ${APP} (lopsy-web or photonamous)`);
   process.exit(2);
 }
-const ROOT = APP === 'photonamous' ? join(LOPSY_ROOT, '..', 'photonamous') : LOPSY_ROOT;
+const ROOT = PACKAGE
+  ? join(LOPSY_ROOT, '..', '..', 'packages', PACKAGE)
+  : APP === 'photonamous' ? join(LOPSY_ROOT, '..', 'photonamous') : LOPSY_ROOT;
 const SRC = join(ROOT, 'src');
 
 const PATTERN = /\bnew\s+(ImageData|Uint8ClampedArray|Float32Array)\b/g;
@@ -241,7 +247,7 @@ const PHOTONAMOUS_ALLOWLIST = {
   'src/engine/browser-decode.ts': 2,
 };
 
-const ALLOWLIST = APP === 'photonamous' ? PHOTONAMOUS_ALLOWLIST : LOPSY_ALLOWLIST;
+const ALLOWLIST = PACKAGE ? {} : APP === 'photonamous' ? PHOTONAMOUS_ALLOWLIST : LOPSY_ALLOWLIST;
 
 function walk(dir) {
   const results = [];

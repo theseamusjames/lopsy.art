@@ -18,7 +18,7 @@ describe('getGpuMaxTextureSize', () => {
 
   it('is the WebGPU adapter\'s limit on a page that runs the wgpu engine', async () => {
     stubAdapter(8192);
-    const choice = await import('./renderer-choice');
+    const choice = await import('@lopsy/engine-web/renderer-choice');
     const { getGpuMaxTextureSize } = await import('./gpu-limits');
     expect(await choice.canUseWebGpu()).toBe(true);
     choice.noteRunningRenderer('wgpu');
@@ -27,7 +27,7 @@ describe('getGpuMaxTextureSize', () => {
 
   it('does not use the adapter\'s limit on a page that runs WebGL', async () => {
     stubAdapter(8192);
-    const choice = await import('./renderer-choice');
+    const choice = await import('@lopsy/engine-web/renderer-choice');
     const { getGpuMaxTextureSize } = await import('./gpu-limits');
     await choice.canUseWebGpu();
     choice.noteRunningRenderer('webgl');
@@ -37,7 +37,7 @@ describe('getGpuMaxTextureSize', () => {
 
   it('falls back to the WebGL probe when the adapter reports no limit', async () => {
     stubAdapter(undefined);
-    const choice = await import('./renderer-choice');
+    const choice = await import('@lopsy/engine-web/renderer-choice');
     const { getGpuMaxTextureSize } = await import('./gpu-limits');
     await choice.canUseWebGpu();
     choice.noteRunningRenderer('wgpu');
