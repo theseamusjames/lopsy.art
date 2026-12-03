@@ -1,3 +1,5 @@
+import type { Json } from '@lopsy/photos-core/library/types';
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 /**
  * Defringe's picker: a click on a fringe in the photo sets the hue range
  * of the band its colour belongs to. The engine reads the spot as the
@@ -7,7 +9,6 @@
  */
 
 import { RECIPE_RANGES, type Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 
 /** What the picker reads at a spot: L 0..1 and the chromaticity (a, b). */
 export interface FringeSample {
@@ -26,7 +27,7 @@ export const PICKED_AMOUNT = 60;
 type Band = 'purple' | 'green';
 
 export type FringePick =
-  | { readonly kind: 'set'; readonly band: Band; readonly hue: number; readonly changes: Record<string, Json>; readonly label: string; readonly message: string }
+  | { readonly kind: 'set'; readonly band: Band; readonly hue: number; readonly changes: RecipeValues; readonly label: string; readonly message: string }
   | { readonly kind: 'refused'; readonly message: string };
 
 function hueRange(band: Band): { readonly min: number; readonly max: number } {

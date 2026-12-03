@@ -1,6 +1,6 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import type { ReactNode } from 'react';
 import type { CurveChannel, Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 import { CurvesControls } from '../CurvesControls/CurvesControls';
 import { curvesResetChanges } from '../edit-controls';
 import { EditSection, type SectionHide } from '../EditSection/EditSection';
@@ -15,8 +15,8 @@ export interface CurvesGroupProps {
   /** The section's eye (EditSection). The Edit view disables the controls while it is hidden. */
   readonly hide?: SectionHide | undefined;
   /** Live, while a point moves. */
-  readonly onDraft: (changes: Record<string, Json>) => void;
-  readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  readonly onDraft: (changes: RecipeValues) => void;
+  readonly onCommit: (changes: RecipeValues, label: string) => void;
   /** A cancelled drag: the live draft goes. */
   readonly onCancel: () => void;
   /** An on-photo tool's button, in the heading before Reset. */

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { applyChanges } from '../edit-controls';
 import { ColorCurvesGroup } from './ColorCurvesGroup';
 
@@ -15,7 +15,7 @@ type Story = StoryObj<typeof ColorCurvesGroup>;
 function Demo({ start, isOpen: openAtFirst }: { start: Recipe; isOpen: boolean }) {
   const [recipe, setRecipe] = useState(start);
   const [isOpen, setIsOpen] = useState(openAtFirst);
-  const apply = (changes: Record<string, Json>) => setRecipe((r) => applyChanges(r, changes));
+  const apply = (changes: RecipeValues) => setRecipe((r) => applyChanges(r, changes));
   return (
     <div style={{ width: 300 }}>
       <ColorCurvesGroup recipe={recipe} isDisabled={false} isOpen={isOpen} onToggle={() => setIsOpen(!isOpen)} onDraft={apply} onCommit={apply} onCancel={() => {}} />

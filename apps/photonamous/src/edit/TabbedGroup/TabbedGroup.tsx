@@ -1,7 +1,7 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import type { ReactNode } from 'react';
 import { SectionReset } from '../SectionReset/SectionReset';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 import { resetChangesFor, type ControlDef, type TabDef } from '../edit-controls';
 import { EditSection, type SectionHide } from '../EditSection/EditSection';
 import { TabbedControls } from '../TabbedControls/TabbedControls';
@@ -20,11 +20,11 @@ export interface TabbedGroupProps {
   readonly hide?: SectionHide | undefined;
   readonly onChange: (control: ControlDef, value: number) => void;
   readonly onCommit: (control: ControlDef, value: number) => void;
-  readonly onReset: (changes: Record<string, Json>, label: string) => void;
+  readonly onReset: (changes: RecipeValues, label: string) => void;
   /** A tab's colour field moves: its hue and saturation together, while it is dragged. */
-  readonly onFieldChange?: (changes: Record<string, Json>) => void;
+  readonly onFieldChange?: (changes: RecipeValues) => void;
   /** And once it is let go, as one step. */
-  readonly onFieldCommit?: (changes: Record<string, Json>, label: string) => void;
+  readonly onFieldCommit?: (changes: RecipeValues, label: string) => void;
   /** An on-photo tool's button, in the heading before Reset. */
   readonly tool?: ReactNode;
   /** The tab shown, when the owner keeps it (TabbedControls). */

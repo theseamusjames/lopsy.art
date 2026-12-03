@@ -1,3 +1,4 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 /**
  * Perspective's Auto between the engine's detection and the recipe (pure):
  * the three choices of its menu, the correction for one (engine/
@@ -7,7 +8,6 @@
  */
 
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 import type { AreaFrame } from '../engine/areas';
 import { solveAuto, type AutoFamily, type AutoMode, type AutoResult, type Detection } from '../engine/perspective-auto';
 import { framingAngle } from '../engine/recipe-to-adjustments';
@@ -32,7 +32,7 @@ export const AUTO_CHOICES: readonly AutoChoice[] = [
 ];
 
 export type AutoOutcome =
-  | { readonly kind: 'solved'; readonly changes: Record<string, Json>; readonly message: string }
+  | { readonly kind: 'solved'; readonly changes: RecipeValues; readonly message: string }
   | { readonly kind: 'unchanged'; readonly message: string }
   | { readonly kind: 'refused'; readonly message: string };
 

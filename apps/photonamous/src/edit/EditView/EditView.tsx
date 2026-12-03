@@ -1,3 +1,4 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { ArrowLeft, Bandage, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2, X } from 'lucide-react';
 import { DEFAULT_RECIPE, recipeHash, type CurveChannel, type Recipe } from '@lopsy/photos-core/library/recipe';
@@ -160,7 +161,7 @@ export interface EditViewProps {
   readonly version: Version;
   readonly loadOriginal: (asset: Asset) => Promise<Blob>;
   /** One history step: recipe values by dotted path ('tone.exposure'). */
-  readonly onEdit: (changes: Readonly<Record<string, Json>>, label: string) => void;
+  readonly onEdit: (changes: RecipeValues, label: string) => void;
   readonly onSetRecipe: (recipe: Recipe, label: string) => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
@@ -350,7 +351,7 @@ export function EditView({
   useGrainSeed(engine, asset.id);
   useEditSizes(engine, view, status.kind === 'ready');
   useFullSize(engine, status.kind === 'ready', photoKey);
-  const [draft, setDraft] = useState<Readonly<Record<string, Json>> | null>(null);
+  const [draft, setDraft] = useState<RecipeValues | null>(null);
   const [isBeforeToggled, setIsBeforeToggled] = useState(false);
   const [isBeforeHeld, setIsBeforeHeld] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
@@ -487,7 +488,7 @@ export function EditView({
   // ---- editing -------------------------------------------------------
 
   const commit = useCallback(
-    (changes: Readonly<Record<string, Json>>, label: string) => {
+    (changes: RecipeValues, label: string) => {
       setDraft(null);
       // A change made any other way than a grid slider (Level, Reset, a preset, another control) ends the grid's moment.
       endGrid();
@@ -1305,7 +1306,7 @@ export function EditView({
   const deleteAllSpots = () => {
     const spots = liveSpots(savedRecipe);
     if (spots.length === 0) return;
-    commit(Object.assign({}, ...spots.map((spot) => removeSpot(spot.id))) as Record<string, Json>, 'Spot fixes: delete all');
+    commit(Object.assign({}, ...spots.map((spot) => removeSpot(spot.id))) as RecipeValues, 'Spot fixes: delete all');
     setSelectedSpotId(null);
     announce('Every spot fix deleted');
   };

@@ -243,7 +243,7 @@ export function applyChanges(recipe: Recipe, changes: RecipeValues): Recipe {
  * (`removedAreaValues`). Nothing for equal recipes. What a whole-recipe
  * change commits, so it writes only what it changed.
  */
-export function changedValues(current: Recipe, next: Recipe): Record<string, Json> {
+export function changedValues(current: Recipe, next: Recipe): RecipeValues {
   const before = recipeToPaths(current);
   const out: Record<string, Json> = removedAreaValues(current, next);
   for (const [path, value] of Object.entries(recipeToPaths(next))) {
@@ -275,7 +275,7 @@ export function changeLabel(label: string, path: string, value: number): string 
  * balance custom. Sharpen, Edges only, Noise and Color noise at the photo's
  * default (`facts`) are written unset; a mask's are written as numbers.
  */
-export function sliderChanges(path: RecipeValuePath, value: number, facts: PhotoFacts | null): Record<string, Json> {
+export function sliderChanges(path: RecipeValuePath, value: number, facts: PhotoFacts | null): RecipeValues {
   const changes: Record<string, Json> = { [path]: sliderValue(path, value, facts) };
   if (path.startsWith('whiteBalance.')) changes['whiteBalance.mode'] = 'custom';
   return changes;
@@ -286,8 +286,13 @@ export function sliderChanges(path: RecipeValuePath, value: number, facts: Photo
  * is. Its sliders are compared as they show, with the photo's defaults
  * (`facts`), and one whose default is the photo's own is put back unset.
  */
-export function groupResetChanges(recipe: Recipe, group: GroupDef, facts: PhotoFacts | null): Record<string, Json> {
-  const changes = resetChangesFor(recipe, group.controls, facts);
+export function groupResetChanges(recipe: Recipe, group: GroupDef, facts: PhotoFacts | null): RecipeValues {
+  return groupResetRecord(recipe, group, facts);
+}
+
+/** `groupResetChanges`, as a record still being written to (the eyes add to it). */
+function groupResetRecord(recipe: Recipe, group: GroupDef, facts: PhotoFacts | null): Record<string, Json> {
+  const changes = resetRecord(recipe, group.controls, facts);
   if (group.id === 'whiteBalance' && recipe.whiteBalance.mode !== DEFAULT_RECIPE.whiteBalance.mode) {
     changes['whiteBalance.mode'] = DEFAULT_RECIPE.whiteBalance.mode;
   }
@@ -315,7 +320,7 @@ export function beforeRecipe(recipe: Recipe): Recipe {
 }
 
 /** The tone changes that take `recipe` to `tone`, only for values that differ. */
-export function toneChanges(recipe: Recipe, tone: Recipe['tone']): Record<string, Json> {
+export function toneChanges(recipe: Recipe, tone: Recipe['tone']): RecipeValues {
   const changes: Record<string, Json> = {};
   for (const key of Object.keys(recipe.tone) as (keyof Recipe['tone'])[]) {
     const value = tone[key];
@@ -340,7 +345,7 @@ export const CURVE_CHANNEL_DEFS: readonly CurveChannelDef[] = CURVE_CHANNELS.map
 }));
 
 /** The changes that straighten every bent curve; empty when all are straight. */
-export function curvesResetChanges(recipe: Recipe): Record<string, Json> {
+export function curvesResetChanges(recipe: Recipe): RecipeValues {
   const changes: Record<string, Json> = {};
   for (const ch of CURVE_CHANNELS) {
     const points = recipe.curves[ch];
@@ -364,7 +369,7 @@ export const COLOR_CURVE_DEFS: readonly ColorCurveDef[] = COLOR_CURVES.map((id) 
 }));
 
 /** The changes that flatten every bent colour curve; empty when all are flat. */
-export function colorCurvesResetChanges(recipe: Recipe): Record<string, Json> {
+export function colorCurvesResetChanges(recipe: Recipe): RecipeValues {
   const changes: Record<string, Json> = {};
   for (const curve of COLOR_CURVES) if (recipe.colorCurves[curve].length > 0) changes[`colorCurves.${curve}`] = [];
   return changes;
@@ -433,7 +438,7 @@ export const BW_MIX_GROUP: GroupDef = {
 };
 
 /** The changes that set the black & white mix to `mix` (Auto), only for the bands that differ. */
-export function bwMixChanges(recipe: Recipe, mix: Readonly<Record<HueBand, number>>): Record<string, Json> {
+export function bwMixChanges(recipe: Recipe, mix: Readonly<Record<HueBand, number>>): RecipeValues {
   const changes: Record<string, Json> = {};
   for (const band of HUE_BANDS) {
     const value = mix[band];
@@ -471,7 +476,12 @@ export const COLOR_GRADING_SHARED: readonly ControlDef<RecipePath>[] = [
 ];
 
 /** The changes that put numeric controls back to their defaults (the photo's, `facts`); empty when they are. */
-export function resetChangesFor(recipe: Recipe, controls: readonly ControlDef[], facts: PhotoFacts | null): Record<string, Json> {
+export function resetChangesFor(recipe: Recipe, controls: readonly ControlDef[], facts: PhotoFacts | null): RecipeValues {
+  return resetRecord(recipe, controls, facts);
+}
+
+/** `resetChangesFor`, as a record still being written to. */
+function resetRecord(recipe: Recipe, controls: readonly ControlDef[], facts: PhotoFacts | null): Record<string, Json> {
   const changes: Record<string, Json> = {};
   for (const control of controls) {
     const def = defaultAt(control.path, facts);
@@ -549,7 +559,7 @@ export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[
 }
 
 /** The changes that put the given leaves of an area's own effects back to their defaults; empty when they all are. */
-export function areaEffectResetChanges(recipe: Recipe, paths: readonly string[]): Record<string, Json> {
+export function areaEffectResetChanges(recipe: Recipe, paths: readonly string[]): RecipeValues {
   const now = recipeToPaths(recipe);
   const defaults = recipeToPaths(DEFAULT_RECIPE);
   const changes: Record<string, Json> = {};
@@ -576,9 +586,9 @@ export const FRAMING_GROUP: GroupDef | null =
 export interface SectionDef {
   readonly id: string;
   readonly title: string;
-  readonly resetChanges: (recipe: Recipe, facts: PhotoFacts | null) => Record<string, Json>;
+  readonly resetChanges: (recipe: Recipe, facts: PhotoFacts | null) => RecipeValues;
   /** What its eye takes away, where that is more than Reset does; Reset's changes otherwise. */
-  readonly hideChanges?: (recipe: Recipe, facts: PhotoFacts | null) => Record<string, Json>;
+  readonly hideChanges?: (recipe: Recipe, facts: PhotoFacts | null) => RecipeValues;
 }
 
 /** What a section's eye does: `SectionDef` less its name. */
@@ -641,7 +651,7 @@ function slidersSection(
 }
 
 /** Defringe without its effect, for its eye: both amounts at 0, the hue ranges kept (they do nothing then). */
-function defringeHideChanges(recipe: Recipe): Record<string, Json> {
+function defringeHideChanges(recipe: Recipe): RecipeValues {
   const changes: Record<string, Json> = {};
   if (recipe.defringe.purple !== 0) changes['defringe.purple'] = 0;
   if (recipe.defringe.green !== 0) changes['defringe.green'] = 0;
@@ -654,8 +664,8 @@ function defringeHideChanges(recipe: Recipe): Record<string, Json> {
  * defaults back, which on a RAW are some of both; the eye shows the photo
  * without any.
  */
-function detailHideChanges(recipe: Recipe, group: GroupDef, facts: PhotoFacts | null): Record<string, Json> {
-  const changes = groupResetChanges(recipe, group, facts);
+function detailHideChanges(recipe: Recipe, group: GroupDef, facts: PhotoFacts | null): RecipeValues {
+  const changes = groupResetRecord(recipe, group, facts);
   for (const path of Object.keys(PHOTO_DEFAULT_LEAVES)) {
     if (numberAt(recipe, path, facts) !== 0) changes[path] = 0;
     else delete changes[path];
@@ -666,7 +676,7 @@ function detailHideChanges(recipe: Recipe, group: GroupDef, facts: PhotoFacts | 
 // ---- Lens ------------------------------------------------------------
 
 /** The change the switch "Use the photo's lens data" makes, and its history step. */
-export function lensProfileChanges(isOn: boolean): { readonly changes: Record<string, Json>; readonly label: string } {
+export function lensProfileChanges(isOn: boolean): { readonly changes: RecipeValues; readonly label: string } {
   return { changes: { 'lens.profile': isOn }, label: isOn ? 'Lens data on' : 'Lens data off' };
 }
 
@@ -675,8 +685,8 @@ export function lensProfileChanges(isOn: boolean): { readonly changes: Record<st
  * the file's own corrections off. Reset puts the switch back to the
  * file's own default; the eye shows the photo as the lens drew it.
  */
-function lensHideChanges(recipe: Recipe, facts: PhotoFacts | null): Record<string, Json> {
-  const changes = resetChangesFor(recipe, GROUPS.find((g) => g.id === 'lens')?.controls ?? [], facts);
+function lensHideChanges(recipe: Recipe, facts: PhotoFacts | null): RecipeValues {
+  const changes = resetRecord(recipe, GROUPS.find((g) => g.id === 'lens')?.controls ?? [], facts);
   // Unset may be on (the file's default): the eye turns it off either way.
   if (recipe.lens.profile !== false) changes['lens.profile'] = false;
   return changes;

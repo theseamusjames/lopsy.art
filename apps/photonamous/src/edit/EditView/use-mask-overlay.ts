@@ -1,5 +1,5 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Json } from '@lopsy/photos-core/library/types';
 import type { DevelopEngine } from '../../engine/develop-engine';
 import { MASK_FLASH_MS, maskOverlayId } from '../mask-overlay';
 
@@ -21,7 +21,7 @@ export function useMaskOverlay(
   engine: DevelopEngine | null,
   selectedId: string | null,
   isShown: boolean,
-  draft: Readonly<Record<string, Json>> | null,
+  draft: RecipeValues | null,
 ): MaskFlash {
   const [isFlashing, setIsFlashing] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);

@@ -1,3 +1,4 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 /**
  * The Edit panel's Perspective section, between the recipe and its
  * sliders (pure). The recipe stores Vertical and Horizontal on the
@@ -15,7 +16,6 @@
  */
 
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 import { isPerspectiveIdentity, seenPerspective, storedPerspective, type PerspectivePair } from '../engine/perspective';
 import { effectiveFraming, type Framing } from '../engine/recipe-to-adjustments';
 import { changeLabel, rangeOf, type ControlDef, type GroupDef } from './edit-controls';
@@ -64,7 +64,7 @@ export function storedAxis(axis: Axis, framing: Framing): { readonly path: strin
 }
 
 /** The recipe change a slider of the section makes: one stored path, the seen value turned back by the framing. */
-export function perspectiveSliderChanges(framing: Framing, path: string, value: number): Record<string, Json> {
+export function perspectiveSliderChanges(framing: Framing, path: string, value: number): RecipeValues {
   const axis = axisOf(path);
   if (!axis) return { [path]: value };
   const { path: stored, sign } = storedAxis(axis, framing);

@@ -1,3 +1,4 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useState } from 'react';
 import type { ColorCurve, CurvePoint } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
@@ -17,8 +18,8 @@ export interface ColorCurvesControlsProps {
   readonly historyLabel: (curve: string) => string;
   readonly isDisabled: boolean;
   /** Live, while a point moves. */
-  readonly onDraft: (changes: Record<string, Json>) => void;
-  readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  readonly onDraft: (changes: RecipeValues) => void;
+  readonly onCommit: (changes: RecipeValues, label: string) => void;
   /** A drag the browser took away (a cancelled pointer): the live draft goes, nothing is committed. */
   readonly onCancel: () => void;
 }

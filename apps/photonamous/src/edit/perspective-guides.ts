@@ -1,3 +1,5 @@
+import type { Json } from '@lopsy/photos-core/library/types';
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 /**
  * Perspective guides between the stage and the maths (pure): lines drawn
  * over the photo, kept in document pixels, taken to the framed photo
@@ -12,7 +14,6 @@
  */
 
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 import type { AreaFrame } from '../engine/areas';
 import {
   applyHomography,
@@ -93,7 +94,7 @@ export type GuidesOutcome =
       readonly kind: 'solved';
       readonly solution: GuideSolution;
       /** The recipe values that change: the stored Vertical and Horizontal, the focal length and the angle. */
-      readonly changes: Record<string, Json>;
+      readonly changes: RecipeValues;
       /** What Apply says. */
       readonly message: string;
     }
@@ -153,7 +154,7 @@ export function solutionText(solution: GuideSolution): string {
  * focal length and the angle, each only where it differs from now. Guides'
  * Apply and Auto (perspective-auto.ts) both make their step with it.
  */
-export function solutionChanges(solution: GuideSolution, recipe: Recipe): Record<string, Json> {
+export function solutionChanges(solution: GuideSolution, recipe: Recipe): RecipeValues {
   const stored = recipe.framing.perspective;
   const next = storedPerspective({ vertical: solution.vertical, horizontal: solution.horizontal }, effectiveFraming(recipe.framing));
   const wanted: Record<string, number> = {

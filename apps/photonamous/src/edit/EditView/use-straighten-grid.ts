@@ -1,5 +1,5 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Json } from '@lopsy/photos-core/library/types';
 import { GRID_LINGER_MS, isStraightenGridShown } from '../straighten-grid';
 
 export interface StraightenGrid {
@@ -18,7 +18,7 @@ export interface StraightenGrid {
  * a drag's moves change `draft`, which the Edit view renders anyway. The
  * moment ends with another photo, and its timer when the Edit view closes.
  */
-export function useStraightenGrid(draft: Readonly<Record<string, Json>> | null, isAllowed: boolean, photoKey: string): StraightenGrid {
+export function useStraightenGrid(draft: RecipeValues | null, isAllowed: boolean, photoKey: string): StraightenGrid {
   const [isLingering, setIsLingering] = useState(false);
   // The timer runs exactly while the moment lasts: a step within it restarts the timer and leaves the state alone.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);

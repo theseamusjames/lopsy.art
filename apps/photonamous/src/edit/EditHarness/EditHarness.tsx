@@ -1,8 +1,9 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import type { CameraProfileStore } from '../camera-profile-import';
 import { cameraProfileId, type CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Asset, Json, Preset, PreviewRef, Version } from '@lopsy/photos-core/library/types';
+import type { Asset, Preset, PreviewRef, Version } from '@lopsy/photos-core/library/types';
 import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '@lopsy/photos-core/export/types';
 import { createEngineExportRenderer, type EngineRenderer, type ExportPreview, type ExportPreviewOptions } from '../../engine/export-renderer';
 import { drawWatermark, type PlacedWatermark } from '../../engine/watermark-canvas';
@@ -27,7 +28,7 @@ export interface HarnessRecord {
   readonly exports: { readonly blob: Blob; readonly fileName: string }[];
   readonly steps: string[];
   /** Each edit's recipe values as the Edit view hands them over (what a session writes), with its step's label. */
-  readonly edits: { readonly label: string; readonly changes: Readonly<Record<string, Json>> }[];
+  readonly edits: { readonly label: string; readonly changes: RecipeValues }[];
   /** What Edit in Lopsy would hand over: the 16-bit PNGs, in order. */
   readonly lopsyPngs: ArrayBuffer[];
   recipe: Recipe | null;
@@ -84,7 +85,7 @@ export function EditHarness() {
   const [thumbnails, setThumbnails] = useState<ReadonlyMap<string, string>>(new Map());
   const [message, setMessage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
-  const [copied, setCopied] = useState<Readonly<Record<string, Json>> | null>(null);
+  const [copied, setCopied] = useState<RecipeValues | null>(null);
   const [userPresets, setUserPresets] = useState<readonly Preset[]>([]);
   const presets = useMemo(() => [...BUILT_IN_PRESETS, ...userPresets], [userPresets]);
   const printShelf = useHarnessPrintShelf();
@@ -228,7 +229,7 @@ export function EditHarness() {
 
   const presentRecipe = current?.history.present ?? null;
   const handleEdit = useCallback(
-    (changes: Readonly<Record<string, Json>>, label: string) => {
+    (changes: RecipeValues, label: string) => {
       if (!presentRecipe) return;
       record.edits.push({ label, changes });
       step(applyChanges(presentRecipe, changes), label);

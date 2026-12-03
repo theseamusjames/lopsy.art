@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { applyChanges } from '../edit-controls';
 import { ColorCurvesControls } from './ColorCurvesControls';
 
@@ -14,7 +14,7 @@ type Story = StoryObj<typeof ColorCurvesControls>;
 
 function Demo({ start }: { start: Recipe }) {
   const [recipe, setRecipe] = useState(start);
-  const apply = (changes: Record<string, Json>) => setRecipe((r) => applyChanges(r, changes));
+  const apply = (changes: RecipeValues) => setRecipe((r) => applyChanges(r, changes));
   return (
     <div style={{ width: 280 }}>
       <ColorCurvesControls

@@ -1,6 +1,6 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MAX_CURVE_POINTS, type Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 import type { DevelopEngine } from '../../engine/develop-engine';
 import type { Point } from '../../engine/areas';
 import { TargetedAdjust } from '../TargetedAdjust/TargetedAdjust';
@@ -82,9 +82,9 @@ export interface TargetedAdjustOptions {
   /** What the screen is drawn with (the edit less hidden sections): what a press reads was drawn with it. */
   readonly shown: Recipe;
   /** The change a drag makes, live (`{}` while it changes nothing yet), or null to put the photo back once it is over. */
-  readonly onDraft: (changes: Record<string, Json> | null) => void;
+  readonly onDraft: (changes: RecipeValues | null) => void;
   /** Let go: one history step. */
-  readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  readonly onCommit: (changes: RecipeValues, label: string) => void;
   /** Escape with no drag under way. */
   readonly onClose: () => void;
   readonly announce: (text: string) => void;

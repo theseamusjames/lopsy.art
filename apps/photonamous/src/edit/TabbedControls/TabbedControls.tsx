@@ -1,6 +1,6 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useState } from 'react';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 import { ColorField } from '../ColorField/ColorField';
 import { ControlSlider } from '../ControlSlider/ControlSlider';
 import { fineReadout } from '../EditSlider/readout';
@@ -20,9 +20,9 @@ export interface TabbedControlsProps {
   readonly onChange: (control: ControlDef, value: number) => void;
   readonly onCommit: (control: ControlDef, value: number) => void;
   /** A tab's colour field moves: its hue and saturation together, while it is dragged. */
-  readonly onFieldChange?: ((changes: Record<string, Json>) => void) | undefined;
+  readonly onFieldChange?: ((changes: RecipeValues) => void) | undefined;
   /** And once it is let go, as one step. */
-  readonly onFieldCommit?: ((changes: Record<string, Json>, label: string) => void) | undefined;
+  readonly onFieldCommit?: ((changes: RecipeValues, label: string) => void) | undefined;
   /** The tab shown, when the owner keeps it (Color by hue's on-photo tool follows it); otherwise kept here. */
   readonly tabId?: string | undefined;
   readonly onTabChange?: ((id: string) => void) | undefined;

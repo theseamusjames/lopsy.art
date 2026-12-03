@@ -1,10 +1,10 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 /**
  * What the Mask panel is told and calls, grouped by what it is for. Every
  * callback is required: a panel that can do something always says so.
  */
 
 import type { AreaKind, BrightnessRange, ColorRange, ComponentKind, LinearGeometry, RadialGeometry } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 import type { AreaFrame } from '../../engine/areas';
 import type { DocSize } from '../area-shape';
 import type { ControlDef } from '../edit-controls';
@@ -27,11 +27,11 @@ export interface MaskEdits {
   readonly onChange: (control: ControlDef, value: number) => void;
   readonly onCommit: (control: ControlDef, value: number) => void;
   /** Values by path while something is dragged that is not one slider: a colour field, a curve's point. */
-  readonly onDraftChanges: (changes: Record<string, Json>) => void;
+  readonly onDraftChanges: (changes: RecipeValues) => void;
   /** A drag the browser took away (a cancelled pointer): the live draft goes, nothing is committed. */
   readonly onCancelDraft: () => void;
   /** Values by path as one step: those let go, or a further adjustment taken off the mask. */
-  readonly onCommitChanges: (changes: Record<string, Json>, label: string) => void;
+  readonly onCommitChanges: (changes: RecipeValues, label: string) => void;
 }
 
 /** What the open mask is made of. */
@@ -43,7 +43,7 @@ export interface ComponentEditing {
   /** Add to mask: a new component of the kind, combined by Add, as one step. */
   readonly onAdd: (areaId: string, kind: ComponentKind) => void;
   /** Values that change what the mask is made of (how a component combines, a component removed), as one step. */
-  readonly onChange: (changes: Record<string, Json>, label: string) => void;
+  readonly onChange: (changes: RecipeValues, label: string) => void;
 }
 
 /** A gradient's or an ellipse's Position sliders. */

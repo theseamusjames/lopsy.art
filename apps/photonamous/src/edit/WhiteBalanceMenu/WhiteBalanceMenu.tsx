@@ -1,7 +1,7 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useId } from 'react';
 import { Pipette } from 'lucide-react';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 import { choiceChanges, currentChoice, type WhiteBalanceChoice, type WhiteBalancePreset, type WhiteBalanceValues } from './white-balance-mode';
 import styles from './WhiteBalanceMenu.module.css';
 
@@ -12,7 +12,7 @@ export interface WhiteBalanceMenuProps {
   /** The camera's presets, when the engine gives them. */
   readonly presets: readonly WhiteBalancePreset[];
   readonly isDisabled: boolean;
-  readonly onCommit: (changes: Readonly<Record<string, Json>>, label: string) => void;
+  readonly onCommit: (changes: RecipeValues, label: string) => void;
   /** Whether the picker is waiting for a click on the photo. */
   readonly isPicking: boolean;
   readonly onTogglePicker: () => void;

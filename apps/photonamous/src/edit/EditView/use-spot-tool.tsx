@@ -1,7 +1,7 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { MAX_SPOTS, addSpot, liveSpots, type BrushStrokeShape, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { newShortId } from '@lopsy/photos-core/library/ids';
-import type { Json } from '@lopsy/photos-core/library/types';
 import { docToSource, type AreaFrame } from '../../engine/areas';
 import { offsetFromDoc, spotToDoc } from '../../engine/spots';
 import type { DevelopEngine } from '../../engine/develop-engine';
@@ -45,7 +45,7 @@ export interface SpotToolOptions {
   readonly box: StageBox | null;
   readonly docSize: DocumentSize | null;
   readonly frame: AreaFrame | null;
-  readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  readonly onCommit: (changes: RecipeValues, label: string) => void;
   /** A spot was placed: it is the selected one. */
   readonly onPlaced: (id: string) => void;
   readonly announce: (text: string) => void;

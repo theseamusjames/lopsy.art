@@ -1,7 +1,7 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { MAX_STROKES, strokeValues, type MaskComponent } from '@lopsy/photos-core/library/recipe';
 import { newShortId } from '@lopsy/photos-core/library/ids';
-import type { Json } from '@lopsy/photos-core/library/types';
 import { docToSource, type AreaFrame } from '../../engine/areas';
 import { showToast } from '../../app/toasts';
 import { clientToDoc, docScale, isOnDocument, type DocumentSize, type StageBox } from '../stage-point';
@@ -32,8 +32,8 @@ export interface MaskBrushOptions {
   readonly box: StageBox | null;
   readonly docSize: DocumentSize | null;
   readonly frame: AreaFrame | null;
-  readonly onDraft: (changes: Record<string, Json>) => void;
-  readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  readonly onDraft: (changes: RecipeValues) => void;
+  readonly onCommit: (changes: RecipeValues, label: string) => void;
   readonly onCancel: () => void;
 }
 

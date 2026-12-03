@@ -1,6 +1,6 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { componentPath } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 import type { DevelopEngine } from '../../engine/develop-engine';
 import type { Point } from '../../engine/areas';
 import { RangePicker } from '../RangePicker/RangePicker';
@@ -30,7 +30,7 @@ export interface RangePickerOptions {
   /** Where the document is on the stage, and its size: the handles' own. */
   readonly box: StageBox | null;
   readonly docSize: DocumentSize | null;
-  readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  readonly onCommit: (changes: RecipeValues, label: string) => void;
   readonly announce: (text: string) => void;
 }
 

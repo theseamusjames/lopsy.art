@@ -14,7 +14,7 @@ import {
   type MaskOp,
   type Recipe,
 } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { applyChanges, sliderChanges } from '../edit-controls';
 import { DEFAULT_STROKE_SETTINGS, type StrokeSettings } from '../strokes/stroke-capture';
 import { MaskPanel } from './MaskPanel';
@@ -96,7 +96,7 @@ function Controlled({
   const [isPicking, setIsPicking] = useState(isPickingAtFirst);
   const [chosen, setChosen] = useState<string | null>(null);
   const [partCount, setPartCount] = useState(20);
-  const change = (changes: Readonly<Record<string, Json>>) => setRecipe((r) => applyChanges(r, changes));
+  const change = (changes: RecipeValues) => setRecipe((r) => applyChanges(r, changes));
   const nextId = () => {
     setCount((n) => n + 1);
     return `m${count}`;

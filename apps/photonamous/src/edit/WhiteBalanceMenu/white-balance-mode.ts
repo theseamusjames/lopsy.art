@@ -1,3 +1,4 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 /**
  * The white balance mode menu (spec 5.4): As shot, Auto, the camera's
  * presets when the engine gives them, and Custom for anything else. The
@@ -6,7 +7,6 @@
  */
 
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 
 export interface WhiteBalanceValues {
   readonly temperature: number;
@@ -39,7 +39,7 @@ export function choiceChanges(
   choice: WhiteBalanceChoice,
   auto: WhiteBalanceValues | null,
   presets: readonly WhiteBalancePreset[],
-): { changes: Record<string, Json>; label: string } | null {
+): { changes: RecipeValues; label: string } | null {
   if (choice === 'asShot') {
     return { changes: { 'whiteBalance.mode': 'asShot', 'whiteBalance.temperature': 0, 'whiteBalance.tint': 0 }, label: 'White balance: As shot' };
   }
