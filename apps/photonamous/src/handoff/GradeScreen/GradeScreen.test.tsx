@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
-import type { GradeSession } from '@lopsy/handoff/grade';
+import type { GradeSendOutcome, GradeSession } from '@lopsy/handoff/grade';
 import type { GradeLayer } from '@lopsy/handoff/messages';
 import { useToasts } from '../../app/toasts';
 import { GradeScreen } from './GradeScreen';
@@ -87,7 +87,7 @@ describe('GradeScreen', () => {
       new Promise<ArrayBuffer>((resolve) => {
         answer = resolve;
       });
-    const done = vi.fn(() => true);
+    const done = vi.fn((): GradeSendOutcome => ({ ok: true }));
     const session = fakeSession(done);
     const onFinished = vi.fn();
     await mount(session, onFinished);
@@ -106,9 +106,27 @@ describe('GradeScreen', () => {
     expect(host.textContent).toContain('Cancelled');
   });
 
+  it('a grade Lopsy would refuse, with nothing sent, keeps the Edit view and says why; Done sends the recipe by path', async () => {
+    render = () => Promise.resolve(new ArrayBuffer(8));
+    const done = vi.fn((): GradeSendOutcome => ({ ok: false, error: 'too large', isFinal: false }));
+    const session = fakeSession(done);
+    const onFinished = vi.fn();
+    await mount(session, onFinished);
+    await act(async () => {
+      button('Done').click();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(done).toHaveBeenCalledTimes(1);
+    const sent = done.mock.calls[0] as unknown as [ArrayBuffer, Record<string, unknown>];
+    expect(sent[1]['tone.exposure']).toBe(0);
+    expect(host.querySelector('[data-testid="edit-view"]')).not.toBeNull();
+    expect(useToasts.getState().toasts.map((t) => t.message).join(' ')).toContain('too large');
+    expect(onFinished).not.toHaveBeenCalled();
+  });
+
   it('a throw while sending clears the busy state and shows the error toast', async () => {
     render = () => Promise.resolve(new ArrayBuffer(8));
-    const done = vi.fn((): boolean => {
+    const done = vi.fn((): GradeSendOutcome => {
       throw new Error('the port is closed');
     });
     const session = fakeSession(done);

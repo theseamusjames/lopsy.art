@@ -10,6 +10,7 @@ import {
   createHandoffId,
   HandoffError,
   listen,
+  protocolMismatch,
   resolveAppUrl,
   waitForMessage,
   withParam,
@@ -20,9 +21,11 @@ import {
   GRADE_PARAM,
   GRADE_WINDOW_NAME,
   MAX_FILE_BYTES,
+  MAX_RECIPE_JSON,
   PROTOCOL_VERSION,
   pngDimensions,
   isHandoffId,
+  parseGradeRecipe,
   parseLopsyGrade,
   parsePhotosGraded,
   parsePhotosReady,
@@ -76,6 +79,7 @@ export async function gradeInPhotos(options: GradeInPhotosOptions): Promise<Grad
 
   const ready = waitForMessage(win, {
     origin,
+    id,
     source: () => peer,
     parse: (data) => {
       const m = parsePhotosReady(data);
@@ -94,6 +98,7 @@ export async function gradeInPhotos(options: GradeInPhotosOptions): Promise<Grad
   let isRejected = false;
   const graded = waitForMessage(win, {
     origin,
+    id,
     source: () => peer,
     parse: (data) => {
       const m = parsePhotosGraded(data);
@@ -142,15 +147,22 @@ export interface GradeSession {
   readonly layer: Promise<GradeLayer>;
   /**
    * Done: sends the graded 16-bit PNG and the recipe (the PNG is
-   * transferred). A PNG Lopsy would refuse (not the layer's size, too large)
-   * is reported with `fail` instead, and `done` returns false.
+   * transferred). The message is first read with Lopsy's own parser
+   * (`parsePhotosGraded`), so what is sent is what Lopsy accepts. A PNG
+   * Lopsy would refuse (not the layer's size, too large) is reported to
+   * Lopsy as a failure (`isFinal`). Anything else Lopsy would refuse (a
+   * recipe over `MAX_RECIPE_JSON`) sends nothing and keeps the PNG, so the
+   * grade can be changed and Done pressed again.
    */
-  done(png: ArrayBuffer, recipe: GradeRecipe): boolean;
+  done(png: ArrayBuffer, recipe: GradeRecipe): GradeSendOutcome;
   /** Cancel: tells Lopsy to keep the layer as it was. */
   cancel(): void;
   /** Reports a failure (for example a render that failed) instead of a result. */
   fail(error: string): void;
 }
+
+/** What `done` did: sent the grade, or why not, and whether Lopsy has been told (the grade is over). */
+export type GradeSendOutcome = { readonly ok: true } | { readonly ok: false; readonly error: string; readonly isFinal: boolean };
 
 export interface ReceiveGradeOptions {
   /** Lopsy's URL (`VITE_LOPSY_URL`). */
@@ -170,10 +182,12 @@ export function receiveGrade(options: ReceiveGradeOptions): GradeSession {
   const opener: HandoffPeer | null = win.opener;
 
   let isAnswered = false;
-  const answer = (message: PhotosGradedMessage, transfer: Transferable[] = []): void => {
-    if (isAnswered || !opener || opener.closed) return;
+  /** Sends the one answer; false when one was sent already or Lopsy's tab is gone. */
+  const answer = (message: PhotosGradedMessage, transfer: Transferable[] = []): boolean => {
+    if (isAnswered || !opener || opener.closed) return false;
     isAnswered = true;
     opener.postMessage(message, origin, transfer);
+    return true;
   };
 
   let received: GradeLayer | null = null;
@@ -186,7 +200,14 @@ export function receiveGrade(options: ReceiveGradeOptions): GradeSession {
       stop();
       reject(new HandoffError('timeout', 'Lopsy did not send the layer in time.'));
     }, options.timeoutMs ?? 60_000);
-    const stop = listen(win, origin, () => opener, (data) => {
+    const stop = listen(win, origin, () => opener, (data, event) => {
+      const mismatch = protocolMismatch(data, event, origin, id);
+      if (mismatch) {
+        stop();
+        win.clearTimeout(timer);
+        reject(mismatch);
+        return;
+      }
       const m = parseLopsyGrade(data);
       if (!m || m.id !== id) return;
       stop();
@@ -206,13 +227,28 @@ export function receiveGrade(options: ReceiveGradeOptions): GradeSession {
       const problem = gradedPngProblem(png, received);
       if (problem) {
         answer({ protocol: PROTOCOL_VERSION, type: 'photos:graded', id, ok: false, cancelled: false, error: problem });
-        return false;
+        return { ok: false, error: problem, isFinal: true };
       }
-      answer({ protocol: PROTOCOL_VERSION, type: 'photos:graded', id, ok: true, png, recipe }, [png]);
-      return true;
+      if (parseGradeRecipe(recipe) === null) {
+        const kib = Math.round(MAX_RECIPE_JSON / 1024);
+        return { ok: false, error: `The grade's settings are too large to send back to Lopsy (over ${kib} KB). Paint fewer mask strokes and press Done again.`, isFinal: false };
+      }
+      const message: PhotosGradedMessage = { protocol: PROTOCOL_VERSION, type: 'photos:graded', id, ok: true, png, recipe };
+      // The receiver's own parser, run before the PNG is transferred: a message it would drop is never sent.
+      if (parsePhotosGraded(message) === null) {
+        return { ok: false, error: 'The graded layer is not one Lopsy would accept.', isFinal: false };
+      }
+      if (!answer(message, [png])) {
+        return { ok: false, error: isAnswered ? 'This grade has already been answered.' : 'Lopsy is no longer open.', isFinal: true };
+      }
+      return { ok: true };
     },
-    cancel: () => answer({ protocol: PROTOCOL_VERSION, type: 'photos:graded', id, ok: false, cancelled: true }),
-    fail: (error) => answer({ protocol: PROTOCOL_VERSION, type: 'photos:graded', id, ok: false, cancelled: false, error }),
+    cancel: () => {
+      answer({ protocol: PROTOCOL_VERSION, type: 'photos:graded', id, ok: false, cancelled: true });
+    },
+    fail: (error) => {
+      answer({ protocol: PROTOCOL_VERSION, type: 'photos:graded', id, ok: false, cancelled: false, error });
+    },
   };
 }
 

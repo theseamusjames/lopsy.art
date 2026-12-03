@@ -12,6 +12,7 @@
 import { PIXEL_FORMAT_RGBA16_LZ4, isRgba16Layer, type LopsyManifest, type SerializedLayer } from './project-save';
 import type { LayerPixelFormat } from './layer-pixel-format';
 import { ImageTooLargeError } from './image-too-large';
+import { MAX_RECIPE_JSON } from '@lopsy/handoff/messages';
 
 const LAYER_PIXEL_FORMATS: readonly LayerPixelFormat[] = ['rgba8-gzip', 'rgba16-lz4'];
 
@@ -28,7 +29,8 @@ const MAX_TEXT_LENGTH = 1_000_000;
 /** Layer positions may sit off the canvas, but not absurdly far. */
 const MAX_OFFSET = 1_000_000;
 const MAX_LIST_LENGTH = 100_000;
-const MAX_GRADE_RECIPE_JSON = 64 * 1024;
+/** A layer's grade recipe: the cap the handoff applies when it arrives, so every recipe a grade brings back saves and opens. */
+const MAX_GRADE_RECIPE_JSON = MAX_RECIPE_JSON;
 
 export class ProjectFormatError extends Error {
   constructor(message: string) {

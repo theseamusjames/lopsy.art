@@ -17,6 +17,9 @@ describe('Lopsy handoff words', () => {
   it('says how a save was stored', () => {
     expect(savedMessage('Poster', stored('created'))).toBe('Saved from Lopsy: Poster');
     expect(savedMessage('Poster', stored('copied'))).toBe('Saved from Lopsy as a copy: Poster');
+    expect(savedMessage('Poster', { ...stored('updated'), isRenderStale: true })).toBe(
+      'Saved from Lopsy: Poster. Its picture could not be updated, so editing and exports here show the save before until you save again.',
+    );
   });
 
   it('explains a failed handoff', () => {
@@ -27,6 +30,8 @@ describe('Lopsy handoff words', () => {
 
   it('follows the receiver', () => {
     expect(receiverMessage({ kind: 'waiting' })).toBe('Receiving from Lopsy…');
+    expect(receiverMessage({ kind: 'confirming', name: 'Poster' })).toBeNull();
+    expect(receiverMessage({ kind: 'declined', name: 'Poster' })).toBe('Not added to the library: Poster');
     expect(receiverMessage({ kind: 'saved', name: 'Poster', stored: stored('updated') })).toBe('Saved from Lopsy: Poster');
     expect(receiverMessage({ kind: 'failed', error: 'no room' })).toBe('Saving from Lopsy failed: no room');
   });

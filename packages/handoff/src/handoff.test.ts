@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptHandoff, focusPhotos, readHandoffId, saveToPhotos, searchWithoutHandoffParam } from './lopsy.ts';
 import { readReceiveId, receiveFromLopsy, sendToLopsy, type ReceivedSave } from './photos.ts';
 import { HandoffError } from './channel.ts';
-import { PING_TIMEOUT_MS } from './messages.ts';
+import { MAX_SAVE_FILE_BYTES, PING_TIMEOUT_MS } from './messages.ts';
 import { FakeWindow, LOPSY_BYTES, PNG_BYTES, bytes } from './fake-window.test-helper.ts';
 
 const PHOTOS = 'https://photos.example/';
@@ -188,7 +188,6 @@ describe('untrusted messages', () => {
     const fromPhotos = lopsy.peerFor(photos);
     const good = { protocol: 1, type: 'photos:document', id: 'abc', document: { name: 'p', kind: 'png16', bytes: bytes(PNG_BYTES) } };
     fromPhotos.postMessage('hello', lopsy.origin);
-    fromPhotos.postMessage({ ...good, protocol: 2 }, lopsy.origin);
     fromPhotos.postMessage({ ...good, id: 'other' }, lopsy.origin);
     fromPhotos.postMessage({ ...good, document: { ...good.document, bytes: bytes(LOPSY_BYTES) } }, lopsy.origin);
     await flush();
@@ -388,6 +387,21 @@ describe('reopen flow', () => {
     expect(saves[0]!.baseRevision).toBeUndefined();
   });
 
+  it('answers a save over the size cap at once and sends nothing', async () => {
+    const lopsy = new FakeWindow(LOPSY);
+    const outcome = saveToPhotos({
+      photosUrl: PHOTOS,
+      connection: null,
+      payload: { name: 'Huge', lopsy: { byteLength: MAX_SAVE_FILE_BYTES + 1 } as ArrayBuffer, render: bytes(PNG_BYTES) },
+      window: lopsy,
+    });
+    const reopened = lopsy.opened[0]!;
+    const arrived = vi.spyOn(reopened.window, 'dispatch');
+    await flush();
+    await expect(outcome).resolves.toEqual({ ok: false, error: expect.stringMatching(/too large for Photonamous/) });
+    expect(arrived).not.toHaveBeenCalled();
+  });
+
   it('rejects when the reopened Photonamous never says ready', async () => {
     const lopsy = new FakeWindow(LOPSY);
     const outcome = saveToPhotos({ photosUrl: PHOTOS, connection: null, payload: savePayload(), window: lopsy, timeouts: { readyMs: 4000 } });
@@ -447,5 +461,174 @@ describe('Back to Photonamous and URL helpers', () => {
     expect(readHandoffId('')).toBeNull();
     expect(searchWithoutHandoffParam('?photos-handoff=abc&renderer=webgl')).toBe('?renderer=webgl');
     expect(searchWithoutHandoffParam('?photos-handoff=abc')).toBe('');
+  });
+});
+
+describe('another protocol version', () => {
+  const isUnsupported = (data: unknown, id: string) =>
+    (data as { type?: string }).type === 'handoff:unsupported-protocol' && (data as { id?: string }).id === id;
+
+  it('Lopsy answers a document on another protocol and stops waiting with a version error', async () => {
+    const photos = new FakeWindow(PHOTOS);
+    const lopsy = new FakeWindow(`${LOPSY}?photos-handoff=abc`);
+    lopsy.opener = photos.peerFor(lopsy);
+    const accepted = acceptHandoff({ photosUrl: PHOTOS, id: 'abc', window: lopsy });
+    const outcome = expect(accepted).rejects.toMatchObject({ code: 'version' });
+    const fromPhotos = lopsy.peerFor(photos);
+    // Another handoff's message on another protocol is not this one's business.
+    fromPhotos.postMessage({ protocol: 2, type: 'photos:document', id: 'other' }, lopsy.origin);
+    await flush();
+    expect(photos.posts.some((p) => isUnsupported(p.data, 'other'))).toBe(false);
+    fromPhotos.postMessage({ protocol: 2, type: 'photos:document', id: 'abc', document: {} }, lopsy.origin);
+    await flush();
+    await outcome;
+    const answer = photos.posts.find((p) => p.to === photos && isUnsupported(p.data, 'abc'));
+    expect(answer?.data).toEqual({ protocol: 1, type: 'handoff:unsupported-protocol', id: 'abc', supported: [1] });
+    expect(answer?.targetOrigin).toBe('https://photos.example');
+  });
+
+  it('Photonamous stops at once when Lopsy says it speaks another protocol, rather than timing out', async () => {
+    const photos = new FakeWindow(`${PHOTOS}library`);
+    const handoff = sendToLopsy({ lopsyUrl: LOPSY, document: { name: 'p', kind: 'png16', bytes: bytes(PNG_BYTES) }, onSave: async () => {}, window: photos });
+    const outcome = expect(handoff.delivered).rejects.toMatchObject({ code: 'version' });
+    const lopsy = photos.opened[0]!.window;
+    // A newer Lopsy reads Photonamous' first message and answers it.
+    photos.peerFor(lopsy).postMessage({ protocol: 2, type: 'handoff:unsupported-protocol', id: handoff.id, supported: [2] }, photos.origin);
+    await flush(1);
+    await outcome;
+  });
+
+  it('a save on another protocol is answered, not stored, and Lopsy is told', async () => {
+    const onSave = vi.fn(async () => {});
+    const { photos, lopsy, handoff } = await startHandoff(onSave);
+    lopsy.opener!.postMessage({ protocol: 2, type: 'lopsy:save', id: handoff.id, saveId: 's' }, photos.origin);
+    await flush();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(photos.posts.filter((p) => p.to === lopsy && isUnsupported(p.data, handoff.id))).toHaveLength(1);
+  });
+
+  it('Lopsy stops a save when Photonamous answers that it speaks another protocol', async () => {
+    const { accepted, lopsy, photos, handoff } = await startHandoff();
+    // Photonamous, reloaded to a newer release, answers every message for the handoff so.
+    handoff.close();
+    photos.addEventListener('message', (event) => {
+      const data = event.data as { type?: string };
+      if (data.type === 'lopsy:ping' || data.type === 'lopsy:save') {
+        lopsy.peerFor(photos).postMessage({ protocol: 2, type: 'handoff:unsupported-protocol', id: handoff.id, supported: [2] }, lopsy.origin);
+      }
+    });
+    const outcome = saveToPhotos({ photosUrl: PHOTOS, connection: accepted.connection, payload: savePayload(), window: lopsy });
+    const result = expect(outcome).rejects.toMatchObject({ code: 'version' });
+    await flush(PING_TIMEOUT_MS);
+    await result;
+    // Not reopened: another tab of the same Photonamous would not help.
+    expect(lopsy.opened).toHaveLength(0);
+  });
+});
+
+describe('saves in order, once each', () => {
+  function postSave(lopsy: FakeWindow, photos: FakeWindow, id: string, saveId: string, name = 'Edited') {
+    lopsy.opener!.postMessage(
+      { protocol: 1, type: 'lopsy:save', id, saveId, name, lopsy: bytes(LOPSY_BYTES), render: bytes(PNG_BYTES) },
+      photos.origin,
+    );
+  }
+  const answersTo = (photos: FakeWindow, lopsy: FakeWindow) =>
+    photos.posts.filter((p) => p.to === lopsy && (p.data as { type?: string }).type === 'photos:saved').map((p) => p.data as { saveId: string; ok: boolean });
+
+  it('starts a save only once the one before it has settled', async () => {
+    const started: string[] = [];
+    const finish: (() => void)[] = [];
+    const { photos, lopsy, handoff } = await startHandoff((save) => {
+      started.push(save.name);
+      return new Promise<void>((resolve) => finish.push(resolve));
+    });
+    postSave(lopsy, photos, handoff.id, 's1', 'first');
+    postSave(lopsy, photos, handoff.id, 's2', 'second');
+    await flush();
+    expect(started).toEqual(['first']);
+    finish[0]!();
+    await flush();
+    expect(started).toEqual(['first', 'second']);
+    finish[1]!();
+    await flush();
+    expect(answersTo(photos, lopsy).map((a) => a.saveId)).toEqual(['s1', 's2']);
+  });
+
+  it('a failed save does not stop the next one', async () => {
+    let calls = 0;
+    const { photos, lopsy, handoff } = await startHandoff(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('Drive is full');
+    });
+    postSave(lopsy, photos, handoff.id, 's1');
+    postSave(lopsy, photos, handoff.id, 's2');
+    await flush();
+    expect(answersTo(photos, lopsy)).toMatchObject([
+      { saveId: 's1', ok: false },
+      { saveId: 's2', ok: true },
+    ]);
+  });
+
+  it('a save sent again with the same saveId is answered again, not stored twice', async () => {
+    const onSave = vi.fn(async () => ({ revision: 'r2', documentId: 'doc-1' }));
+    const { photos, lopsy, handoff } = await startHandoff(onSave);
+    postSave(lopsy, photos, handoff.id, 's1');
+    await flush();
+    postSave(lopsy, photos, handoff.id, 's1');
+    await flush();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(answersTo(photos, lopsy)).toMatchObject([
+      { saveId: 's1', ok: true, revision: 'r2', documentId: 'doc-1' },
+      { saveId: 's1', ok: true, revision: 'r2', documentId: 'doc-1' },
+    ]);
+  });
+});
+
+describe('a save that outlives the wait', () => {
+  it('a late answer still gives the connection its document id and revision, and is reported', async () => {
+    let finish: (r: { revision: string; documentId: string }) => void = () => {};
+    const { accepted, lopsy } = await startHandoff(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const late = vi.fn();
+    const outcome = saveToPhotos({
+      photosUrl: PHOTOS,
+      connection: accepted.connection,
+      payload: savePayload(),
+      window: lopsy,
+      timeouts: { savedMs: 1000 },
+      onLateOutcome: late,
+    });
+    const timedOut = expect(outcome).rejects.toMatchObject({ code: 'timeout' });
+    await flush(1001);
+    await timedOut;
+    expect(accepted.connection.source?.documentId).toBeUndefined();
+    finish({ revision: 'r9', documentId: 'doc-9' });
+    await flush();
+    expect(late).toHaveBeenCalledWith({ ok: true, revision: 'r9', documentId: 'doc-9' });
+    expect(accepted.connection.baseRevision).toBe('r9');
+    expect(accepted.connection.source?.documentId).toBe('doc-9');
+  });
+
+  it('stops listening for a late answer after lateMs', async () => {
+    const { accepted, lopsy } = await startHandoff(() => new Promise(() => {}));
+    const before = lopsy.listenerCount;
+    const outcome = saveToPhotos({
+      photosUrl: PHOTOS,
+      connection: accepted.connection,
+      payload: savePayload(),
+      window: lopsy,
+      timeouts: { savedMs: 1000, lateMs: 5000 },
+    });
+    const timedOut = expect(outcome).rejects.toMatchObject({ code: 'timeout' });
+    await flush(1001);
+    await timedOut;
+    expect(lopsy.listenerCount).toBe(before + 1);
+    await flush(5000);
+    expect(lopsy.listenerCount).toBe(before);
   });
 });

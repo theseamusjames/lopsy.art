@@ -2,7 +2,8 @@
  * A Photonamous page Lopsy opened with `?receive=<id>` (spec 6.12): Lopsy had no
  * Photonamous tab to save to (it was closed or reloaded, or the user chose Add
  * to Photonamous). Says ready to Lopsy, stores each save it sends, and
- * reports progress for the app to show.
+ * reports progress for the app to show. A save that names nothing in this
+ * library is stored only once the user agrees (`confirmAdd`).
  */
 
 import { readReceiveId, receiveFromLopsy, type ReceivedSave } from '@lopsy/handoff/photos';
@@ -14,9 +15,15 @@ import { storeLopsySave, type StoredLopsySave } from './store-lopsy-save';
 
 export type ReceiverState =
   | { readonly kind: 'waiting' }
+  /** A save that names nothing in this library waits for `confirmAdd`. */
+  | { readonly kind: 'confirming'; readonly name: string }
+  | { readonly kind: 'declined'; readonly name: string }
   | { readonly kind: 'saving'; readonly name: string }
   | { readonly kind: 'saved'; readonly name: string; readonly stored: StoredLopsySave }
   | { readonly kind: 'failed'; readonly error: string };
+
+/** What Lopsy is told when the user declines a save; Lopsy shows it after "Couldn't add to Photonamous:". */
+export const DECLINED_ERROR = 'it was declined in Photonamous.';
 
 export interface HandoffReceiver {
   readonly id: string;
@@ -30,6 +37,13 @@ export interface StartHandoffReceiverOptions {
   readonly session: LibrarySession;
   readonly lopsyUrl: string;
   readonly previewRenderer: PreviewRenderer;
+  /**
+   * Asks the user whether to add a save whose source names no photo or
+   * document of this library (Add to Photonamous, or a source from another
+   * library): any page on Lopsy's origin can open a receive page. False
+   * declines it, and Lopsy is told.
+   */
+  readonly confirmAdd: (save: ReceivedSave) => Promise<boolean>;
   /** The page's location; its `?receive=` parameter is read, then stripped. */
   readonly location: { readonly href: string };
   readonly history?: { replaceState(data: unknown, unused: string, url?: string | URL | null): void };
@@ -70,6 +84,13 @@ export function startHandoffReceiver(options: StartHandoffReceiverOptions): Hand
     lopsyUrl: options.lopsyUrl,
     id,
     onSave: async (save: ReceivedSave) => {
+      if (save.source?.libraryId !== options.session.libraryId) {
+        setState({ kind: 'confirming', name: save.name });
+        if (!(await options.confirmAdd(save))) {
+          setState({ kind: 'declined', name: save.name });
+          throw new Error(DECLINED_ERROR);
+        }
+      }
       setState({ kind: 'saving', name: save.name });
       try {
         const stored = await storeLopsySave(options.session, save, { previewRenderer: options.previewRenderer });

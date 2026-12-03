@@ -3,6 +3,8 @@
  * browser `Window` satisfies it.
  */
 
+import { PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL, otherProtocolId, parseUnsupportedProtocol, type UnsupportedProtocolMessage } from './messages.ts';
+
 export interface HandoffPeer {
   postMessage(message: unknown, targetOrigin: string, transfer?: Transferable[]): void;
   readonly closed: boolean;
@@ -28,7 +30,8 @@ export interface HandoffWindow {
 }
 
 export class HandoffError extends Error {
-  readonly code: 'popup-blocked' | 'timeout' | 'closed' | 'no-opener' | 'refused';
+  /** `version`: the other tab speaks another protocol (one of them is from an older release). */
+  readonly code: 'popup-blocked' | 'timeout' | 'closed' | 'no-opener' | 'version';
   constructor(code: HandoffError['code'], message: string) {
     super(message);
     this.name = 'HandoffError';
@@ -61,6 +64,25 @@ export function createHandoffId(): string {
   return crypto.randomUUID();
 }
 
+function versionError(): HandoffError {
+  return new HandoffError('version', 'Lopsy and Photonamous are different versions. Reload both tabs and try again.');
+}
+
+/**
+ * For a message from a trusted peer: when it is a handoff message for `id`
+ * on another protocol, answers it with `handoff:unsupported-protocol` and
+ * returns the error to stop with; when it is that answer for `id`, returns
+ * the error too. Null for every other message.
+ */
+export function protocolMismatch(data: unknown, event: HandoffMessageEvent, origin: string, id: string): HandoffError | null {
+  const unsupported = parseUnsupportedProtocol(data);
+  if (unsupported) return unsupported.id === id ? versionError() : null;
+  if (otherProtocolId(data) !== id) return null;
+  const answer: UnsupportedProtocolMessage = { protocol: PROTOCOL_VERSION, type: UNSUPPORTED_PROTOCOL, id, supported: [PROTOCOL_VERSION] };
+  (event.source as HandoffPeer | null)?.postMessage(answer, origin);
+  return versionError();
+}
+
 /**
  * Listens for messages from `origin` (and, when given, from `source`)
  * until `stop` is called. Everything else is ignored.
@@ -83,8 +105,9 @@ export function listen(
 
 /**
  * Waits for the first message that `parse` accepts. Rejects with a
- * `timeout` HandoffError after `timeoutMs`, or with `closed` when `isClosed`
- * turns true (checked once a second).
+ * `timeout` HandoffError after `timeoutMs`, with `closed` when `isClosed`
+ * turns true (checked once a second), and, given the handoff's `id`, with
+ * `version` when the peer speaks another protocol (`protocolMismatch`).
  */
 export function waitForMessage<T>(
   win: HandoffWindow,
@@ -92,6 +115,8 @@ export function waitForMessage<T>(
     readonly origin: string;
     readonly source: () => unknown;
     readonly parse: (data: unknown) => T | null;
+    /** The handoff's id: a message for it on another protocol ends the wait (`protocolMismatch`). */
+    readonly id?: string;
     readonly timeoutMs: number;
     readonly timeoutMessage: string;
     readonly isClosed?: () => boolean;
@@ -110,6 +135,12 @@ export function waitForMessage<T>(
       win.clearTimeout(pollTimer);
     };
     const stop = listen(win, options.origin, options.source, (data, event) => {
+      const mismatch = options.id === undefined ? null : protocolMismatch(data, event, options.origin, options.id);
+      if (mismatch) {
+        finish();
+        reject(mismatch);
+        return;
+      }
       const message = options.parse(data);
       if (message === null) return;
       finish();

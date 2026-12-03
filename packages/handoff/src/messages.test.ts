@@ -9,6 +9,8 @@ import {
   parsePhotosDocument,
   parsePhotosSaved,
   parseSource,
+  saveTooLargeError,
+  MAX_SAVE_FILE_BYTES,
 } from './messages.ts';
 import { LOPSY_BYTES, PNG_BYTES, bytes } from './fake-window.test-helper.ts';
 
@@ -41,7 +43,7 @@ describe('message validators', () => {
     expect(parseHandoffDocument({ ...png, bytes: new ArrayBuffer(0) })).toBeNull();
     expect(parseHandoffDocument({ ...png, name: '' })).toBeNull();
     expect(parseHandoffDocument({ ...png, name: 'n'.repeat(256) })).toBeNull();
-    expect(parseHandoffDocument({ ...png, source: { libraryId: 'lib' } })).toBeNull();
+    expect(parseHandoffDocument({ ...png, source: { libraryId: 'lib', assetId: 'a1' } })).toBeNull();
     expect(parseHandoffDocument({ ...png, baseRevision: 7 })).toBeNull();
     expect(parseHandoffDocument({ name: 'p', kind: 'lopsy', bytes: bytes(LOPSY_BYTES), baseRevision: 'r1' })).toEqual({
       name: 'p',
@@ -53,6 +55,17 @@ describe('message validators', () => {
 
   it('drop unknown fields from a source block', () => {
     expect(parseSource({ ...source, extra: '<script>' })).toEqual(source);
+  });
+
+  it('take only ids in a source block, with the photo whole or absent', () => {
+    expect(parseSource({ libraryId: 'lib', documentId: 'doc-1' })).toEqual({ libraryId: 'lib', documentId: 'doc-1' });
+    expect(parseSource({ libraryId: 'lib' })).toEqual({ libraryId: 'lib' });
+    for (const key of ['libraryId', 'assetId', 'versionId', 'recipeHash'] as const) {
+      expect(parseSource({ ...source, [key]: '' }), key).toBeNull();
+      expect(parseSource({ ...source, [key]: 'a/b' }), key).toBeNull();
+      expect(parseSource({ ...source, [key]: 'x'.repeat(129) }), key).toBeNull();
+      expect(parseSource({ ...source, [key]: undefined }), key).toBeNull();
+    }
   });
 
   it('check the envelope and payload of a photos:document', () => {
@@ -75,6 +88,17 @@ describe('message validators', () => {
     expect(parseLopsySave({ ...save, lopsy: bytes(PNG_BYTES) })).toBeNull();
     expect(parseLopsySave({ ...save, render: bytes(LOPSY_BYTES) })).toBeNull();
     expect(parseLopsySave({ ...save, saveId: undefined })).toBeNull();
+    // Over the save cap (allocated lazily: only the magic bytes are written).
+    const huge = new ArrayBuffer(MAX_SAVE_FILE_BYTES + 1);
+    new Uint8Array(huge).set(new Uint8Array(bytes(PNG_BYTES)));
+    expect(parseLopsySave({ ...save, render: huge })).toBeNull();
+  });
+
+  it('say why a save is too large for Photonamous', () => {
+    const sized = (byteLength: number) => ({ byteLength }) as ArrayBuffer;
+    expect(saveTooLargeError(sized(10), sized(MAX_SAVE_FILE_BYTES))).toBeNull();
+    expect(saveTooLargeError(sized(MAX_SAVE_FILE_BYTES + 1), sized(10))).toMatch(/too large for Photonamous \(512 MB; 512 MB at most\)/);
+    expect(saveTooLargeError(sized(10), sized(700 * 1024 * 1024))).toMatch(/700 MB/);
   });
 
   it('read a saved answer as ok or an error', () => {

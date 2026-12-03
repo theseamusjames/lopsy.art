@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gradeInPhotos, readGradeId, receiveGrade, type GradeResult } from './grade.ts';
-import { parseLopsyGrade, parsePhotosGraded } from './messages.ts';
+import { MAX_RECIPE_JSON, parseLopsyGrade, parsePhotosGraded } from './messages.ts';
 import { FakeWindow } from './fake-window.test-helper.ts';
 
 const PHOTOS = 'https://photos.example/';
@@ -74,7 +74,7 @@ describe('grade a layer', () => {
 
   it('Done returns the graded PNG and recipe', async () => {
     const { session, pending } = await startGrade();
-    expect(session.done(png(), { tone: { exposure: 0.5 } })).toBe(true);
+    expect(session.done(png(), { tone: { exposure: 0.5 } })).toEqual({ ok: true });
     await flush();
     const result = await pending;
     expect(result.kind).toBe('graded');
@@ -129,6 +129,19 @@ describe('grade a layer', () => {
     await outcome;
   });
 
+  it('Photonamous answers a layer on another protocol and stops with a version error', async () => {
+    const lopsy = new FakeWindow(LOPSY);
+    const page = new FakeWindow(`${PHOTOS}?grade=g1`);
+    page.opener = lopsy.peerFor(page);
+    const session = receiveGrade({ lopsyUrl: LOPSY, id: 'g1', window: page, timeoutMs: 60_000 });
+    const outcome = expect(session.layer).rejects.toMatchObject({ code: 'version' });
+    page.peerFor(lopsy).postMessage({ protocol: 2, type: 'lopsy:grade', id: 'g1', layer: {} }, page.origin);
+    await flush();
+    await outcome;
+    const answer = lopsy.posts.find((p) => p.to === lopsy && (p.data as { type?: string }).type === 'handoff:unsupported-protocol');
+    expect(answer?.data).toMatchObject({ id: 'g1', supported: [1] });
+  });
+
   it('rejects when the popup is blocked', async () => {
     const lopsy = new FakeWindow(LOPSY);
     lopsy.canOpen = false;
@@ -150,11 +163,37 @@ describe('grade safety', () => {
 
   it('Photonamous reports a PNG of the wrong size as a failure instead of sending it', async () => {
     const { session, pending, lopsy } = await startGrade();
-    expect(session.done(png(5000, 5000), {})).toBe(false);
+    expect(session.done(png(5000, 5000), {})).toMatchObject({ ok: false, isFinal: true });
     const result = expect(pending).rejects.toThrow(/5000 \u00d7 5000, not 4 \u00d7 2/);
     await flush();
     await result;
     expect(lopsy.posts.some((p) => (p.data as { ok?: boolean }).ok === true)).toBe(false);
+  });
+
+  it('a recipe Lopsy would refuse is not sent: the PNG stays, and Done works again with a smaller one', async () => {
+    const { session, pending, lopsy, result } = await startGrade();
+    const graded = png();
+    const big = { 'areas.a.strokes.s': 'x'.repeat(MAX_RECIPE_JSON) };
+    const refused = session.done(graded, big);
+    expect(refused).toMatchObject({ ok: false, isFinal: false });
+    if (!refused.ok) expect(refused.error).toMatch(/too large/);
+    await flush();
+    // Nothing went to Lopsy, and the PNG was not transferred.
+    expect(lopsy.posts.some((p) => (p.data as { type?: string }).type === 'photos:graded')).toBe(false);
+    expect(graded.byteLength).toBeGreaterThan(0);
+    expect(result()).toBeNull();
+    expect(session.done(graded, { 'tone.exposure': 0.5 })).toEqual({ ok: true });
+    await flush();
+    await expect(pending).resolves.toMatchObject({ kind: 'graded', recipe: { 'tone.exposure': 0.5 } });
+  });
+
+  it('Done after the grade was answered, or once Lopsy has gone, says so', async () => {
+    const first = await startGrade();
+    first.session.cancel();
+    expect(first.session.done(png(), {})).toMatchObject({ ok: false, isFinal: true });
+    const second = await startGrade();
+    second.lopsy.closed = true;
+    expect(second.session.done(png(), {})).toMatchObject({ ok: false, isFinal: true, error: 'Lopsy is no longer open.' });
   });
 
   it('an answer Lopsy refuses, then a closed tab, is a failure, not a cancel', async () => {
@@ -188,7 +227,8 @@ describe('grade validators', () => {
       parseLopsyGrade({ protocol: 1, type: 'lopsy:grade', id: 'g', layer: { name: 'big', width: 16384, height: 16384, pixels: blob16(16384, 16384) } }),
     ).toBeNull();
     expect(parsePhotosGraded({ ...ok, recipe: 'x' })).toBeNull();
-    expect(parsePhotosGraded({ ...ok, recipe: { big: 'x'.repeat(70_000) } })).toBeNull();
+    expect(parsePhotosGraded({ ...ok, recipe: { big: 'x'.repeat(100_000) } })).not.toBeNull();
+    expect(parsePhotosGraded({ ...ok, recipe: { big: 'x'.repeat(MAX_RECIPE_JSON) } })).toBeNull();
     expect(parsePhotosGraded({ protocol: 1, type: 'photos:graded', id: 'g', ok: false, cancelled: true })).not.toBeNull();
     expect(parsePhotosGraded({ protocol: 1, type: 'photos:graded', id: 'g', ok: false })).toBeNull();
   });

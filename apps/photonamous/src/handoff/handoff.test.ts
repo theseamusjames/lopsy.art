@@ -10,7 +10,7 @@ import type { ReceivedSave } from '@lopsy/handoff/photos';
 import { FakeWindow } from '@lopsy/handoff/fake-window.test-helper';
 import { STABLE_READ_ATTEMPTS, editInLopsy, lopsyUrlFor, readStableDocument } from './send-to-lopsy';
 import { documentStem, freeStem, pngSize, storeLopsySave } from './store-lopsy-save';
-import { hrefWithoutReceive, startHandoffReceiver } from './receiver';
+import { DECLINED_ERROR, hrefWithoutReceive, startHandoffReceiver } from './receiver';
 
 const PHOTOS = 'https://photos.example/';
 const LOPSY = 'https://lopsy.example/';
@@ -275,7 +275,7 @@ describe('storeLopsySave for a named document', () => {
         name: 'Poster',
         lopsy: lopsyFile(2),
         render: png16(80, 60),
-        source: { libraryId: session.libraryId, assetId: '', versionId: '', recipeHash: '', documentId: doc.id },
+        source: { libraryId: session.libraryId, documentId: doc.id },
       },
       { previewRenderer },
     );
@@ -295,7 +295,7 @@ describe('storeLopsySave for a named document', () => {
         name: 'Poster',
         lopsy: lopsyFile(2),
         render: png16(80, 60),
-        source: { libraryId: session.libraryId, assetId: '', versionId: '', recipeHash: '', documentId: doc.id },
+        source: { libraryId: session.libraryId, documentId: doc.id },
         baseRevision: first.revision,
       },
       { previewRenderer },
@@ -351,7 +351,7 @@ describe('data integrity', () => {
         name: 'Poster',
         lopsy,
         render: png16(16, 12),
-        source: { libraryId: session.libraryId, assetId: '', versionId: '', recipeHash: '', documentId: first.documentId },
+        source: { libraryId: session.libraryId, documentId: first.documentId },
         baseRevision: first.revision,
       },
       { previewRenderer },
@@ -380,7 +380,7 @@ describe('in-place updates that the session does not take', () => {
         name: 'Poster',
         lopsy: lopsyFile(2),
         render: png16(8, 6),
-        source: { libraryId: session.libraryId, assetId: '', versionId: '', recipeHash: '', documentId },
+        source: { libraryId: session.libraryId, documentId },
         baseRevision,
       },
       { previewRenderer },
@@ -427,6 +427,105 @@ describe('in-place updates that the session does not take', () => {
   });
 });
 
+describe('a save lands whole', () => {
+  /** Lets the next call of `method` through, then makes the `failures` calls after it fail. */
+  function failAfterOne(method: 'createFile' | 'updateContent', failures: number): void {
+    const original = adapter[method].bind(adapter) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(adapter, method).mockImplementationOnce((async (...args: unknown[]) => {
+      const result = await original(...args);
+      for (let i = 0; i < failures; i++) adapter.failNext(method);
+      return result;
+    }) as never);
+  }
+
+  /** Runs the fake clock until `promise` settles, letting real async work (the sha256) run between steps. */
+  async function settle<T>(promise: Promise<T>): Promise<T> {
+    let isDone = false;
+    promise.then(
+      () => (isDone = true),
+      () => (isDone = true),
+    );
+    while (!isDone) {
+      // A message-channel turn: a real macrotask, which the fake clock leaves alone.
+      await new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => {
+          channel.port1.close();
+          resolve();
+        };
+        channel.port2.postMessage(null);
+      });
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    return promise;
+  }
+
+  async function liveDocumentFiles(): Promise<string[]> {
+    return (await adapter.listChildren(session.layout.documentsId)).filter((f) => !f.trashed).map((f) => f.name);
+  }
+
+  function resave(documentId: string, baseRevision: string) {
+    return storeLopsySave(
+      session,
+      { id: 'h1', name: 'Poster', lopsy: lopsyFile(2), render: png16(8, 6, 2), source: { libraryId: session.libraryId, documentId }, baseRevision },
+      { previewRenderer, renderRetryDelaysMs: [1000, 3000] },
+    );
+  }
+
+  it('trashes the .lopsy when the render of a new document cannot be made', async () => {
+    failAfterOne('createFile', 1);
+    await expect(storeLopsySave(session, { id: 'h1', name: 'Poster', lopsy: lopsyFile(1), render: png16(8, 6) }, { previewRenderer })).rejects.toThrow(
+      'Injected failure',
+    );
+    expect(await liveDocumentFiles()).toEqual([]);
+    expect([...session.getView().assets.values()].filter((a) => a.kind === 'document')).toEqual([]);
+  });
+
+  it('trashes both files when the library refuses the entry', async () => {
+    vi.spyOn(session, 'addAsset').mockImplementationOnce(() => {
+      throw new Error('The library lock was lost');
+    });
+    await expect(storeLopsySave(session, { id: 'h1', name: 'Poster', lopsy: lopsyFile(1), render: png16(8, 6) }, { previewRenderer })).rejects.toThrow(
+      'lock was lost',
+    );
+    expect(await liveDocumentFiles()).toEqual([]);
+  });
+
+  it('stores the document when its previews cannot be made', async () => {
+    const failing: PreviewRenderer = { render: async () => Promise.reject(new Error('no GPU')) };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const stored = await storeLopsySave(session, { id: 'h1', name: 'Poster', lopsy: lopsyFile(1), render: png16(8, 6) }, { previewRenderer: failing });
+    expect(stored.outcome).toBe('created');
+    expect((await liveDocumentFiles()).sort()).toEqual(['Poster.lopsy', 'Poster.png']);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('retries an update’s render alone, and the save is whole when a retry lands', async () => {
+    const first = await storeLopsySave(session, { id: 'h1', name: 'Poster', lopsy: lopsyFile(1), render: png16(8, 6) }, { previewRenderer });
+    const doc = session.getView().assets.get(first.documentId)!;
+    failAfterOne('updateContent', 1);
+    const stored = await settle(resave(doc.id, first.revision));
+    expect(stored).toMatchObject({ outcome: 'updated', documentId: doc.id });
+    expect(stored.isRenderStale).toBeUndefined();
+    expect((await readBytes(doc.renderFileId!))[33]).toBe(2);
+    // The .lopsy was written once, the render twice.
+    expect(adapter.callCount('updateContent')).toBe(3);
+  });
+
+  it('reports a saved document with a stale render when every render retry fails', async () => {
+    const first = await storeLopsySave(session, { id: 'h1', name: 'Poster', lopsy: lopsyFile(1), render: png16(8, 6) }, { previewRenderer });
+    const doc = session.getView().assets.get(first.documentId)!;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    failAfterOne('updateContent', 3);
+    const stored = await settle(resave(doc.id, first.revision));
+    expect(stored).toMatchObject({ outcome: 'updated', documentId: doc.id, isRenderStale: true });
+    expect((await readBytes(doc.fileId))[8]).toBe(2);
+    expect((await readBytes(doc.renderFileId!))[33]).toBe(0);
+    expect(stored.revision).toBe((await adapter.getFile(doc.fileId))!.revision);
+    expect(warn).toHaveBeenCalled();
+  });
+});
+
 describe('storeLopsySave without a source', () => {
   it('files Add to Photonamous as a new document with no source, next to existing names', async () => {
     await adapter.createFile({ parentId: session.layout.documentsId, name: 'Poster.lopsy', mimeType: 'application/x-lopsy' }, new Blob(['x']));
@@ -459,7 +558,8 @@ describe('storeLopsySave without a source', () => {
 });
 
 describe('the ?receive= page', () => {
-  it('strips the parameter, says ready to Lopsy and stores its save', async () => {
+  /** A receive page Lopsy opened; `send` posts one save from Lopsy and waits for the page to settle. */
+  function receivePage(confirmAdd: (save: ReceivedSave) => Promise<boolean>) {
     const lopsy = new FakeWindow(LOPSY);
     const page = new FakeWindow(`${PHOTOS}?receive=h-123&view=grid#top`);
     page.opener = lopsy.peerFor(page);
@@ -468,50 +568,79 @@ describe('the ?receive= page', () => {
       session,
       lopsyUrl: LOPSY,
       previewRenderer,
+      confirmAdd,
       location: page.location,
       history: { replaceState },
       window: page,
     })!;
-    expect(receiver).not.toBeNull();
-    expect(replaceState).toHaveBeenCalledWith(null, '', '/?view=grid#top');
-    expect(receiver.getState()).toEqual({ kind: 'waiting' });
     const states: string[] = [];
     const settled = new Promise<void>((resolve) => {
       receiver.subscribe(() => {
-        states.push(receiver.getState().kind);
-        if (receiver.getState().kind !== 'saving') resolve();
+        const { kind } = receiver.getState();
+        states.push(kind);
+        if (kind !== 'saving' && kind !== 'confirming') resolve();
       });
     });
-
-    // Lopsy's side: it opened this page and sends once it says ready.
-    const message = {
-      protocol: 1,
-      type: 'lopsy:save',
-      id: 'h-123',
-      saveId: 's-1',
-      name: 'Collage',
-      lopsy: lopsyFile(4),
-      render: png16(300, 200),
+    const send = async (fields: Record<string, unknown> = {}) => {
+      // Lopsy's side: it opened this page and sends once it says ready.
+      const message = { protocol: 1, type: 'lopsy:save', id: 'h-123', saveId: 's-1', name: 'Collage', lopsy: lopsyFile(4), render: png16(300, 200), ...fields };
+      await flush();
+      page.peerFor(lopsy).postMessage(message, page.origin);
+      await flush(10);
+      await settled;
+      await flush();
+      return lopsy.posts.find((p) => (p.data as { type: string }).type === 'photos:saved')?.data;
     };
+    return { lopsy, receiver, replaceState, states, send };
+  }
+
+  it('strips the parameter, says ready to Lopsy, and stores a save with no source once the user agrees', async () => {
+    const confirmAdd = vi.fn(async () => true);
+    const { lopsy, receiver, replaceState, states, send } = receivePage(confirmAdd);
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/?view=grid#top');
+    expect(receiver.getState()).toEqual({ kind: 'waiting' });
     await flush();
     const ready = lopsy.posts.find((p) => (p.data as { type: string }).type === 'photos:ready');
     expect(ready?.targetOrigin).toBe('https://lopsy.example');
-    page.peerFor(lopsy).postMessage(message, page.origin);
-    await flush(10);
-    await settled;
-    await flush();
-    expect(states).toEqual(['saving', 'saved']);
+    const answer = await send();
+    expect(confirmAdd).toHaveBeenCalledWith(expect.objectContaining({ name: 'Collage' }));
+    expect(states).toEqual(['confirming', 'saving', 'saved']);
     const state = receiver.getState();
     expect(state.kind).toBe('saved');
     if (state.kind !== 'saved') return;
     expect(session.getView().assets.get(state.stored.documentId)).toMatchObject({ kind: 'document', width: 300, height: 200 });
-    const answer = lopsy.posts.find((p) => (p.data as { type: string }).type === 'photos:saved');
-    expect(answer?.data).toMatchObject({ ok: true, documentId: state.stored.documentId });
+    expect(answer).toMatchObject({ ok: true, documentId: state.stored.documentId });
+  });
+
+  it('stores nothing when the user declines, and tells Lopsy', async () => {
+    const { states, send } = receivePage(async () => false);
+    const answer = await send();
+    expect(states).toEqual(['confirming', 'declined']);
+    expect(answer).toMatchObject({ ok: false, error: DECLINED_ERROR });
+    expect([...session.getView().assets.values()].filter((a) => a.kind === 'document')).toEqual([]);
+    expect((await adapter.listChildren(session.layout.documentsId)).filter((f) => !f.trashed)).toEqual([]);
+  });
+
+  it('asks about a save whose source is another library’s', async () => {
+    const confirmAdd = vi.fn(async () => false);
+    const { send } = receivePage(confirmAdd);
+    await send({ source: { libraryId: 'other', assetId: 'a', versionId: 'v', recipeHash: 'h' } });
+    expect(confirmAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores a save from a photo of this library without asking', async () => {
+    const { assetId, versionId } = await addOriginal();
+    const confirmAdd = vi.fn(async () => false);
+    const { states, send } = receivePage(confirmAdd);
+    const answer = await send({ source: { libraryId: session.libraryId, assetId, versionId, recipeHash: 'h' } });
+    expect(confirmAdd).not.toHaveBeenCalled();
+    expect(states).toEqual(['saving', 'saved']);
+    expect(answer).toMatchObject({ ok: true });
   });
 
   it('does nothing on a page without the parameter', () => {
     expect(
-      startHandoffReceiver({ session, lopsyUrl: LOPSY, previewRenderer, location: { href: `${PHOTOS}?view=grid` } }),
+      startHandoffReceiver({ session, lopsyUrl: LOPSY, previewRenderer, confirmAdd: async () => true, location: { href: `${PHOTOS}?view=grid` } }),
     ).toBeNull();
   });
 
@@ -519,7 +648,15 @@ describe('the ?receive= page', () => {
     const lopsy = new FakeWindow(LOPSY);
     const page = new FakeWindow(`${PHOTOS}?receive=h-9`);
     page.opener = lopsy.peerFor(page);
-    const receiver = startHandoffReceiver({ session, lopsyUrl: LOPSY, previewRenderer, location: page.location, timeoutMs: 1000, window: page })!;
+    const receiver = startHandoffReceiver({
+      session,
+      lopsyUrl: LOPSY,
+      previewRenderer,
+      confirmAdd: async () => true,
+      location: page.location,
+      timeoutMs: 1000,
+      window: page,
+    })!;
     await flush(1001);
     expect(receiver.getState()).toMatchObject({ kind: 'failed' });
   });

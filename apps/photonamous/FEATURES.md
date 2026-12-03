@@ -1918,18 +1918,33 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   asset, stacked behind the photo it was made from, with previews. Saving
   again updates the same document in place; if it changed elsewhere since
   Lopsy opened it, the save becomes a copy ("<name> 2"). A toast reports
-  each save.
+  each save. A save lands whole or not at all: a new document whose
+  render or library entry cannot be stored has its files trashed again
+  and Lopsy is told the save failed. On an update the `.lopsy` is written
+  first; a render that still cannot be written after two retries leaves
+  the document saved, and the toast adds that its picture could not be
+  updated, so editing and exports here show the save before until the
+  next save.
 - **Add to Photonamous** (Lopsy's File menu) and saves from a Lopsy tab
   whose Photonamous tab is gone open Photonamous at `?receive=<id>`, which stores
-  the save and says so in a toast.
+  the save and says so in a toast. A save that names no photo or document
+  of this library (Add to Photonamous, or one from another library) is
+  stored only when the user agrees: a toast that stays asks "Lopsy sent
+  “<name>”. Add it to the library?" with **Add to library**; dismissing it
+  declines, the toast says "Not added to the library: <name>" and Lopsy is
+  told. A save's `.lopsy` and render may be at most 512 MB each.
 - **Grade in Photonamous** (Lopsy's Layer menu and layer right-click
   menu): opens Photonamous at `?grade=<id>`, straight into the Edit view on
   that layer with no library or start screen. The layer arrives at
   16 bits with its transparency, and is edited with the non-RAW pipeline.
   Each grade has a tab of its own. **Done** sends the full-size 16-bit PNG
-  and the recipe back, and the tab closes; **Cancel** sends nothing. A
-  render Lopsy would refuse (the wrong size, over 1 GB) is reported to
-  Lopsy as a failure and the tab stays open to say so.
+  and the recipe (its values by path, brush strokes encoded, as the library
+  stores them) back, and the tab closes; **Cancel** sends nothing. The
+  answer is checked with Lopsy's own parser before it is sent. A render
+  Lopsy would refuse (the wrong size, over 1 GB) is reported to Lopsy as a
+  failure and the tab stays open to say so; a recipe over 128 KB (a great
+  many painted strokes) sends nothing and says so, and the Edit view stays
+  for fewer strokes and Done again.
 
 ## Privacy Policy and Terms
 

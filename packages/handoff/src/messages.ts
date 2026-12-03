@@ -21,6 +21,12 @@
  *   Photonamous → Lopsy        photos:pong      { id }
  * No pong within `PING_TIMEOUT_MS` and Lopsy reopens Photonamous to receive.
  *
+ * A side that gets a message for its handoff on another `protocol` (a tab
+ * cached from an older release beside a newer one) answers it, and stops
+ * waiting with a `version` HandoffError, rather than leaving the other side
+ * to time out:
+ *   either      → the other  handoff:unsupported-protocol { id, supported }
+ *
  * Grade a layer (Lopsy opens Photonamous with `?grade=<id>`):
  *   Photonamous → Lopsy        photos:ready     { id }
  *   Lopsy       → Photonamous  lopsy:grade      { id, layer }
@@ -40,8 +46,13 @@ export const GRADE_PARAM = 'grade';
 export const GRADE_WINDOW_NAME = 'photonamous-grade';
 /** Largest side of a layer sent to be graded. */
 export const MAX_GRADE_SIDE = 65536;
-/** Largest recipe, as JSON, a graded layer may carry. */
-export const MAX_RECIPE_JSON = 64 * 1024;
+/**
+ * Largest recipe, as JSON, a graded layer may carry: 128 KiB, what one
+ * library op's fields may take (photos-core's `OP_SIZE_BUDGET`; a test in
+ * Photonamous keeps the two equal). Lopsy keeps the recipe in its `.lopsy`
+ * under the same cap.
+ */
+export const MAX_RECIPE_JSON = 128 * 1024;
 
 /** Window name Photonamous opens Lopsy under, so an open Lopsy tab is reused. */
 export const LOPSY_WINDOW_NAME = 'lopsy-editor';
@@ -53,6 +64,13 @@ export const PING_TIMEOUT_MS = 1500;
 
 /** Largest file either side accepts in one message (1 GiB). */
 export const MAX_FILE_BYTES = 1024 * 1024 * 1024;
+/**
+ * Largest `.lopsy` or render a save from Lopsy may carry (512 MiB each):
+ * Photonamous writes each into the user's Drive, so it takes less than a
+ * photo going the other way. A 100 MP 16-bit render compresses to well
+ * under it. Lopsy checks it before sending (`saveTooLargeError`).
+ */
+export const MAX_SAVE_FILE_BYTES = 512 * 1024 * 1024;
 const MAX_ID_LENGTH = 128;
 const MAX_NAME_LENGTH = 255;
 const MAX_FIELD_LENGTH = 512;
@@ -64,19 +82,28 @@ const LOPSY_MAGIC = [0x4c, 0x4f, 0x50, 0x53, 0x59, 0x00];
 
 export type HandoffDocumentKind = 'png16' | 'lopsy';
 
-/** Where a document belongs in the Photonamous library. */
-export interface HandoffSource {
+/**
+ * Where a document belongs in the Photonamous library. Every value is an id
+ * (`isHandoffId`); the photo's three are all present (a document made from
+ * a photo) or all absent (a document with no photo behind it).
+ */
+export type HandoffSource = {
   readonly libraryId: string;
-  readonly assetId: string;
-  readonly versionId: string;
-  readonly recipeHash: string;
   /**
    * The library's document asset this file is, once there is one. Photonamous
    * sends it with a document it reopens and returns it with the first save
    * of a new document, so later saves update that document in place.
    */
   readonly documentId?: string;
-}
+} & (
+  | {
+      /** The photo the document was made from, its version, and the hash of that version's recipe then. */
+      readonly assetId: string;
+      readonly versionId: string;
+      readonly recipeHash: string;
+    }
+  | { readonly assetId?: undefined; readonly versionId?: undefined; readonly recipeHash?: undefined }
+);
 
 /**
  * A summary of the photo's camera metadata (spec 6.12), for Lopsy to keep
@@ -200,7 +227,11 @@ export interface LopsyGradeMessage {
   readonly layer: GradeLayer;
 }
 
-/** The develop recipe a grade used, as plain JSON (photos-core `Recipe`). */
+/**
+ * The develop recipe a grade used, as plain JSON: its values by path, as
+ * photos-core's `recipeToPaths` writes them (a brush stroke is one encoded
+ * string, not arrays of numbers), read back with `recipeFromPaths`.
+ */
 export type GradeRecipe = Readonly<Record<string, unknown>>;
 
 export type PhotosGradedMessage =
@@ -222,6 +253,22 @@ export type PhotosGradedMessage =
       readonly cancelled: boolean;
       readonly error?: string;
     };
+
+export const UNSUPPORTED_PROTOCOL = 'handoff:unsupported-protocol';
+const MAX_SUPPORTED_VERSIONS = 16;
+
+/**
+ * The answer to a handoff message on a protocol this side does not speak.
+ * Its shape is fixed for every version, so any version can read it: it is
+ * read without checking `protocol`.
+ */
+export interface UnsupportedProtocolMessage {
+  readonly protocol: number;
+  readonly type: typeof UNSUPPORTED_PROTOCOL;
+  readonly id: string;
+  /** The protocol versions the sender speaks. */
+  readonly supported: readonly number[];
+}
 
 export type HandoffMessage =
   | LopsyReadyMessage
@@ -272,29 +319,54 @@ export function isLopsyBytes(bytes: ArrayBuffer): boolean {
   return startsWith(bytes, LOPSY_MAGIC);
 }
 
-function isFile(value: unknown, check: (b: ArrayBuffer) => boolean): value is ArrayBuffer {
-  return isArrayBuffer(value) && value.byteLength > 0 && value.byteLength <= MAX_FILE_BYTES && check(value);
+function isFile(value: unknown, check: (b: ArrayBuffer) => boolean, maxBytes = MAX_FILE_BYTES): value is ArrayBuffer {
+  return isArrayBuffer(value) && value.byteLength > 0 && value.byteLength <= maxBytes && check(value);
+}
+
+/** Why a save's files are too large for Photonamous to take (`MAX_SAVE_FILE_BYTES`), or null when they fit. */
+export function saveTooLargeError(lopsy: ArrayBuffer, render: ArrayBuffer): string | null {
+  if (lopsy.byteLength <= MAX_SAVE_FILE_BYTES && render.byteLength <= MAX_SAVE_FILE_BYTES) return null;
+  const mb = Math.round(Math.max(lopsy.byteLength, render.byteLength) / (1024 * 1024));
+  return `The document is too large for Photonamous (${mb} MB; ${MAX_SAVE_FILE_BYTES / (1024 * 1024)} MB at most). Save it as a project file instead.`;
 }
 
 function envelope(value: unknown, type: HandoffMessage['type']): value is Fields & { id: string } {
   return isRecord(value) && value.protocol === PROTOCOL_VERSION && value.type === type && isHandoffId(value.id);
 }
 
-/** A well-formed source block, or null. Extra fields are dropped. */
+/** An unsupported-protocol answer, whatever protocol it says it is on, or null. */
+export function parseUnsupportedProtocol(value: unknown): UnsupportedProtocolMessage | null {
+  if (!isRecord(value) || value.type !== UNSUPPORTED_PROTOCOL || !isHandoffId(value.id)) return null;
+  const { supported } = value;
+  if (!Array.isArray(supported) || supported.length > MAX_SUPPORTED_VERSIONS) return null;
+  if (!supported.every((v) => typeof v === 'number' && Number.isInteger(v) && v >= 1)) return null;
+  const protocol = typeof value.protocol === 'number' ? value.protocol : 0;
+  return { protocol, type: UNSUPPORTED_PROTOCOL, id: value.id, supported: [...(supported as number[])] };
+}
+
+/**
+ * The handoff id of a message that is a handoff message (its type starts
+ * `lopsy:` or `photos:`) on a protocol other than this one, or null.
+ */
+export function otherProtocolId(value: unknown): string | null {
+  if (!isRecord(value) || value.protocol === PROTOCOL_VERSION) return null;
+  if (typeof value.type !== 'string' || !/^(lopsy|photos):/.test(value.type)) return null;
+  return isHandoffId(value.id) ? value.id : null;
+}
+
+/**
+ * A well-formed source block, or null. Extra fields are dropped. Every
+ * value must be an id: they are written into the library and synced.
+ */
 export function parseSource(value: unknown): HandoffSource | null {
   if (!isRecord(value)) return null;
-  const { libraryId, assetId, versionId, recipeHash } = value;
-  if (
-    !isBoundedString(libraryId, MAX_FIELD_LENGTH) ||
-    !isBoundedString(assetId, MAX_FIELD_LENGTH) ||
-    !isBoundedString(versionId, MAX_FIELD_LENGTH) ||
-    !isBoundedString(recipeHash, MAX_FIELD_LENGTH)
-  ) {
-    return null;
-  }
-  const { documentId } = value;
+  const { libraryId, assetId, versionId, recipeHash, documentId } = value;
+  if (!isHandoffId(libraryId)) return null;
   if (documentId !== undefined && !isHandoffId(documentId)) return null;
-  return { libraryId, assetId, versionId, recipeHash, ...(documentId !== undefined ? { documentId } : {}) };
+  const withDocument = documentId !== undefined ? { documentId } : {};
+  if (assetId === undefined && versionId === undefined && recipeHash === undefined) return { libraryId, ...withDocument };
+  if (!isHandoffId(assetId) || !isHandoffId(versionId) || !isHandoffId(recipeHash)) return null;
+  return { libraryId, assetId, versionId, recipeHash, ...withDocument };
 }
 
 /**
@@ -389,7 +461,7 @@ export function parseLopsySave(value: unknown): LopsySaveMessage | null {
   if (!envelope(value, 'lopsy:save')) return null;
   const { saveId, name, lopsy, render } = value;
   if (!isHandoffId(saveId) || !isName(name)) return null;
-  if (!isFile(lopsy, isLopsyBytes) || !isFile(render, isPngBytes)) return null;
+  if (!isFile(lopsy, isLopsyBytes, MAX_SAVE_FILE_BYTES) || !isFile(render, isPngBytes, MAX_SAVE_FILE_BYTES)) return null;
   const optionals = parseOptionals(value);
   if (!optionals) return null;
   return { protocol: 1, type: 'lopsy:save', id: value.id, saveId, name, lopsy, render, ...optionals };
