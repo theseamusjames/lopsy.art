@@ -875,20 +875,12 @@ function ensureWasm(): Promise<unknown> {
 }
 
 /**
- * Chooses the build this page load runs and initializes it, ahead of any
- * engine, so the service worker is asked at start-up to keep that build's
- * wasm. The install leaves both builds out (scripts/vite-plugin-service-worker.ts),
- * so without this a new version activated while the user stays on the
- * library has no engine to start the Edit view with once offline.
- * Production builds only, where the worker exists.
+ * Names the build this page load runs to the service worker when idle,
+ * without starting the engine (offline-engine.ts, review 5.11). Kept here
+ * for start-up code that imports it from this module; new code imports
+ * `./offline-engine`, which does not load the engine's code.
  */
-export function prepareEngineForOffline(): Promise<void> {
-  if (!import.meta.env.PROD) return Promise.resolve();
-  return ensureWasm().then(
-    () => undefined,
-    (err: unknown) => console.warn('Photonamous: the engine could not be prepared for offline use', err),
-  );
-}
+export { prepareEngineForOffline } from './offline-engine';
 
 function layerDesc(id: string, width: number, height: number, isVisible: boolean, x = 0, y = 0): string {
   return JSON.stringify({
