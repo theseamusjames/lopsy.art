@@ -130,6 +130,8 @@ import { usePixelReadout } from './use-pixel-readout';
 import { PixelReadout } from './PixelReadout';
 import { usePhotoTask } from '../use-photo-task';
 import { useStable } from '../use-stable';
+import { usePhotoState } from '../use-photo-state';
+import { useEngineSnapshot } from './use-engine-snapshot';
 import { NO_TOOL, cropOf, isAnyToolOpen, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool, type PhotoToolEvent } from '../photo-tool';
 import { useClippingWarningOnEngine } from '../clipping-warning';
 import { usePrintPreviewOnEngine, type PrintProfileShelf } from '../print-preview';
@@ -333,6 +335,8 @@ export function EditView({
   const photoKey = `${asset.id}|${asset.sha256}`;
   // Work that answers later (Auto, a picked sample, Apply) commits only while its photo is on show.
   const beginTask = usePhotoTask(photoKey);
+  // What is drawn from the engine's state (sizes, the area frame, loading): one snapshot, not getters called while rendering.
+  const snap = useEngineSnapshot(engine);
   // What this photo's sharpening and noise-reduction defaults depend on, from its record, as every renderer takes them.
   const facts = useMemo(() => photoFacts(asset), [asset]);
   useClippingWarningOnEngine(engine);
@@ -362,7 +366,7 @@ export function EditView({
   const guidesButtonRef = useRef<HTMLButtonElement>(null);
   // Perspective's Auto: looking for lines, and what it last said, shown in the section while the photo's framing is what Auto left.
   const [isFindingLines, setIsFindingLines] = useState(false);
-  const [autoNote, setAutoNote] = useState<{ readonly photo: string; readonly framing: string; readonly text: string } | null>(null);
+  const [autoNote, setAutoNote] = usePhotoState<{ readonly framing: string; readonly text: string } | null>(photoKey, null);
   const isCropping = cropDraft !== null;
   // While Crop is open, a fitted photo leaves room under it for Crop's options.
   const [cropRoom, setCropRoom] = useState(0);
@@ -383,17 +387,13 @@ export function EditView({
   // The grid over the photo while Straighten's angle or Perspective changes by a slider (straighten-grid.ts); Level and Guides keep their own lines.
   const { isShown: isGridShown, linger: lingerGrid, end: endGrid } = useStraightenGrid(draft, canEdit && !isCropping && !isLevelling && !isGuiding && !isBefore, photoKey);
   // The sections whose eye is off: the photo is shown without them, and the
-  // edit keeps them. For this photo and version only.
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(NO_SECTIONS);
+  // edit keeps them. For this photo and version only: another one starts with every eye on, from its first render.
+  const versionKey = `${photoKey}|${version.id}`;
+  const [hidden, setHidden] = usePhotoState<ReadonlySet<string>>(versionKey, NO_SECTIONS);
   // The masks whose eye is off, by area ID: the same, for masks.
-  const [hiddenMasks, setHiddenMasks] = useState<ReadonlySet<string>>(NO_SECTIONS);
+  const [hiddenMasks, setHiddenMasks] = usePhotoState<ReadonlySet<string>>(versionKey, NO_SECTIONS);
   // Spot fixes' eye: the photo shown without its spot fixes.
-  const [isSpotsHidden, setIsSpotsHidden] = useState(false);
-  useEffect(() => {
-    setHidden(NO_SECTIONS);
-    setHiddenMasks(NO_SECTIONS);
-    setIsSpotsHidden(false);
-  }, [asset.id, version.id]);
+  const [isSpotsHidden, setIsSpotsHidden] = usePhotoState(versionKey, false);
   // The tools drawn over the photo are this photo's: another photo (or a new engine) closes them, the crop unapplied.
   useEffect(() => {
     engine?.setCropEditing(false);
@@ -557,8 +557,7 @@ export function EditView({
   }, [engine, isSceneAutoWb, asset.id]);
 
   // Kept with the photo it was read from: another photo shows none until its own is read.
-  const [histogramFor, setHistogramFor] = useState<{ readonly key: string; readonly bins: Uint32Array; readonly hdrWhiteBin: number | null } | null>(null);
-  const histogram = histogramFor?.key === photoKey ? histogramFor : null;
+  const [histogram, setHistogram] = usePhotoState<{ readonly bins: Uint32Array; readonly hdrWhiteBin: number | null } | null>(photoKey, null);
   // With the HDR view on an HDR canvas the histogram draws the HDR rendering, white marked; otherwise the ordinary one.
   const engineStatus = useSyncExternalStore(onStatusChange, currentStatus);
   const isHdrHistogram = showsHdr(engineStatus);
@@ -574,7 +573,8 @@ export function EditView({
         if (isCancelled) return;
         try {
           const bins = await (isHdrHistogram ? engine.readHdrHistogram() : engine.readHistogram());
-          if (!isCancelled && bins) setHistogramFor({ key: photoKey, bins, hdrWhiteBin: isHdrHistogram ? engine.hdrWhiteBin() : null });
+          // A read for another photo is cancelled (the effect ran again for the new one), so this is the photo on show's.
+          if (!isCancelled && bins) setHistogram({ bins, hdrWhiteBin: isHdrHistogram ? engine.hdrWhiteBin() : null });
         } catch (err) {
           console.warn('Photonamous: the histogram could not be read', err);
         }
@@ -584,7 +584,7 @@ export function EditView({
       isCancelled = true;
       clearTimeout(timer);
     };
-  }, [engine, isReady, status.kind, shownRecipe, isBefore, hidden, hiddenMasks, draft, isHdrHistogram, photoKey]);
+  }, [engine, isReady, status.kind, shownRecipe, isBefore, hidden, hiddenMasks, draft, isHdrHistogram, photoKey, setHistogram]);
 
   const handleAutoTone = useCallback(async () => {
     if (!engine) return;
@@ -614,7 +614,7 @@ export function EditView({
       next.delete(gone);
       return next;
     });
-  }, [isMonochrome]);
+  }, [isMonochrome, setHidden]);
   const handleAutoMonochromeMix = useCallback(async () => {
     if (!engine) return;
     const isCurrent = beginTask();
@@ -889,8 +889,8 @@ export function EditView({
 
   // Where the framed image is on the stage comes from the image loaded; the crop's pixels are the photo's own,
   // so they stay the same when the full size replaces the working image while Crop is open.
-  const fullSize = isCropping ? engine?.fullImageSize() ?? null : null;
-  const ownSize = isCropping ? engine?.ownFramedSize() ?? null : null;
+  const fullSize = isCropping ? snap.fullImageSize : null;
+  const ownSize = isCropping ? snap.ownFramedSize : null;
   const stageSize = stageRef.current ? { width: stageRef.current.clientWidth, height: stageRef.current.clientHeight } : null;
   const boxOf = (size: { width: number; height: number } | null) =>
     size && stageSize && view
@@ -982,7 +982,8 @@ export function EditView({
     const recipe = savedRecipe;
     const isCurrent = beginTask();
     const say = (text: string, after: Recipe = recipe) => {
-      setAutoNote({ photo: photoKey, framing: JSON.stringify(after.framing), text });
+      if (!isCurrent()) return;
+      setAutoNote({ framing: JSON.stringify(after.framing), text });
       announce(text);
     };
     try {
@@ -1184,9 +1185,9 @@ export function EditView({
     handleAddArea(shortcut === 'linearArea' ? 'linear' : shortcut === 'radialArea' ? 'radial' : 'brush');
   };
 
-  // The engine and boxOf answer with new objects each call: kept while they say the same, so the handles are not redrawn for nothing.
-  const areaFrame = useStable(selectedArea && canEdit && !isCropping ? engine?.areaFrame() ?? null : null);
-  const docSize = useStable(areaFrame ? engine?.imageSize() ?? null : null);
+  // boxOf answers with a new object each call: kept while it says the same, so the handles are not redrawn for nothing.
+  const areaFrame = selectedArea && canEdit && !isCropping ? snap.areaFrame : null;
+  const docSize = areaFrame ? snap.imageSize : null;
   const areaBox = useStable(boxOf(docSize));
   const selectedShape = selectedComponent && isShapeComponent(selectedComponent) ? selectedComponent : undefined;
   const areaHandles =
@@ -1242,7 +1243,7 @@ export function EditView({
     if (!sections.isOpen(section)) sections.toggle(section);
     if (section === 'curves') setCurveChannel('luminance');
   };
-  const targetedDoc = targeted && canEdit ? engine?.imageSize() ?? null : null;
+  const targetedDoc = targeted && canEdit ? snap.imageSize : null;
   const targetedOverlay = useTargetedAdjust({
     engine,
     photoKey,
@@ -1278,8 +1279,8 @@ export function EditView({
     setOpenPanel((open) => (open === 'spot' ? null : 'spot'));
   };
   const shownSpots = liveSpots(shownRecipe);
-  const spotFrame = useStable(isSpotsOpen && canEdit && !isCropping ? engine?.areaFrame() ?? null : null);
-  const spotDoc = useStable(spotFrame ? engine?.imageSize() ?? null : null);
+  const spotFrame = isSpotsOpen && canEdit && !isCropping ? snap.areaFrame : null;
+  const spotDoc = spotFrame ? snap.imageSize : null;
   const spotBox = useStable(boxOf(spotDoc));
   const spotGeometry = useMemo(() => (spotBox && spotDoc ? { box: spotBox, doc: spotDoc } : null), [spotBox, spotDoc]);
   // New spots go on the photo while nothing else is drawn over it and the spot fixes are shown.
@@ -1358,16 +1359,16 @@ export function EditView({
     announce(splitSidesText(next));
   };
   const isSplitShown = isSplit && isReady && !isCropping;
-  const wbDocSize = isPickingWb && canEdit ? engine?.imageSize() ?? null : null;
+  const wbDocSize = isPickingWb && canEdit ? snap.imageSize : null;
   const wbPickBox = boxOf(wbDocSize);
-  const fringeDocSize = isPickingFringe && canEdit ? engine?.imageSize() ?? null : null;
+  const fringeDocSize = isPickingFringe && canEdit ? snap.imageSize : null;
   const fringePickBox = boxOf(fringeDocSize);
-  const splitBox = isSplitShown ? boxOf(engine?.imageSize() ?? null) : null;
+  const splitBox = isSplitShown ? boxOf(snap.imageSize) : null;
   // The document's rectangle on the stage, as the split and the picker have it: it changes with the view, which a
   // straighten that resizes the crop changes too (a fit), never with a pointer move alone.
-  const gridBox = isGridShown ? boxOf(engine?.imageSize() ?? null) : null;
+  const gridBox = isGridShown ? boxOf(snap.imageSize) : null;
   // The guides are kept in document pixels and drawn where the document is now, so they stay on the photo through a zoom or a pan.
-  const guidesDoc = isGuiding && canEdit ? engine?.imageSize() ?? null : null;
+  const guidesDoc = isGuiding && canEdit ? snap.imageSize : null;
   const guidesBox = boxOf(guidesDoc);
   const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const beforeSrc = useSplitBefore(
@@ -1608,13 +1609,13 @@ export function EditView({
   // The zoom against the full image, whatever size the working image is.
   const workingScale = engine?.workingScale() ?? 1;
   const zoomPercent = view ? Math.round(view.zoom * workingScale * 100) : 100;
-  const isLoadingFull = engine?.isLoadingFullResolution() ?? false;
+  const isLoadingFull = snap.isLoadingFull;
   // The part on screen of a photo larger than the GPU, at its own size, once zoomed in: the same badge.
-  const isLoadingDetail = engine?.isLoadingDetail() ?? false;
+  const isLoadingDetail = snap.isLoadingDetail;
   // How far that load's bands have got; null while the file is prepared.
-  const loadingProgress = engine?.loadingProgress() ?? null;
+  const loadingProgress = snap.loadingProgress;
   // Shown below its own size for this device's sake (its GPU's largest texture, or a full-size load that failed).
-  const fullSizeNote = isReady ? engine?.fullSizeNote() ?? null : null;
+  const fullSizeNote = isReady ? snap.fullSizeNote : null;
   const sizeNoteText = fullSizeNote ? fullSizeNoteText(fullSizeNote) : null;
   const photoLabel =
     status.kind === 'error'
@@ -1856,7 +1857,7 @@ export function EditView({
         autoLabel={isGuiding ? 'Cancel' : 'Guides'}
         autoTitle="Draw lines along things in the photo that should be upright or level, and Apply; the Vertical, Horizontal and Angle sliders do the same by keyboard"
       >
-        {autoNote && autoNote.photo === photoKey && autoNote.framing === JSON.stringify(savedRecipe.framing) && (
+        {autoNote && autoNote.framing === JSON.stringify(savedRecipe.framing) && (
           <p className={styles.sectionNote} data-testid="perspective-auto-note">
             {autoNote.text}
           </p>
