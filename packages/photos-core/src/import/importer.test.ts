@@ -4,6 +4,8 @@ import { StorageError } from '../storage/errors';
 import { sha256Hex } from './hash';
 import { startImport } from './importer';
 import type { ImportContext } from './importer';
+import { MemoryImportQueueStore } from './queue-store';
+import { MemoryStagingStore } from './staging';
 import { buildHeif, buildJpeg, buildTiff, heifExifItem, heifProperty } from './test-support/builders';
 import { FakeLibrarySession } from './test-support/fake-session';
 import { TestMemoryAdapter } from './test-support/memory-adapter';
@@ -214,6 +216,21 @@ describe('startImport', () => {
     expect([...session.getView().assets.values()].map((a) => a.fileName)).toEqual(['GOOD.JPG']);
   });
 
+  it('pauses a queued job when the storage is full, saying so, with nothing failed', async () => {
+    const { adapter, session, ctx } = await setup();
+    adapter.hooks.failCreate = (file) => (file.properties?.['lp.role'] === 'original' ? new StorageError('quota-exceeded', 'The storage is full') : null);
+    const queueStore = new MemoryImportQueueStore();
+    const staging = new MemoryStagingStore();
+    const batch = [jpegFile('A.JPG'), jpegFile('B.JPG', undefined, 1), jpegFile('C.JPG', undefined, 2)];
+    const result = await startImport(batch, ctx({ queueStore, staging, options: { concurrency: 1 } })).finished;
+    const full = `Paused: ${adapter.label} is full. Free some space, then resume the import.`;
+    expect(result.items.map((i) => [i.state, i.error])).toEqual(batch.map(() => ['queued', full]));
+    expect(session.getView().assets.size).toBe(0);
+    // Kept to be resumed: the job's record and every staged copy.
+    expect(queueStore.jobs.size).toBe(1);
+    expect((await staging.list()).length).toBeGreaterThan(0);
+  });
+
   it('trashes an upload whose checksum does not match, retries, then waits', async () => {
     const { adapter, session, ctx } = await setup();
     adapter.hooks.reportSha = (file) => (file.properties?.['lp.role'] === 'original' ? 'deadbeef' : null);
@@ -360,6 +377,6 @@ describe('startImport', () => {
   it('finishes at once with no files', async () => {
     const { ctx } = await setup();
     const result = await startImport([], ctx()).finished;
-    expect(result).toEqual({ items: [], finished: true, needsSignIn: false });
+    expect(result).toEqual({ items: [], finished: true });
   });
 });

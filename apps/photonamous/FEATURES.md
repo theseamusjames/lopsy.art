@@ -420,7 +420,10 @@ is `docs/photonamous-spec.md`; running and setup are in
   after a reload too), and its copy on this device is deleted. Photos
   already imported stay, with their previews. A stopped import is never
   resumed and never shown as interrupted, nothing in it counts as failed,
-  and a paused import can be stopped too.
+  and a paused import can be stopped too. When Drive is full the import
+  pauses itself, each photo not yet imported saying "Paused: Google Drive
+  is full. Free some space, then resume the import.", instead of trying
+  each file in turn.
 - **A long import outlives Google's token.** An ordinary click renews it
   as everywhere else (Sign-in, above), and the uploads carry on with the
   new one. When the token has run out and a new one needs the person (no

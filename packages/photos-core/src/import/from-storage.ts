@@ -14,8 +14,6 @@ import type { AlbumId, AssetId, ImageFormat, LibrarySession, LibraryView, NewAss
 import { isStorageError } from '../storage/errors';
 import { notifyAll } from '../listeners';
 import { shownMessage } from '../shown-message';
-import { withSignIn } from '../auth/sign-in-wait';
-import type { SignInGate } from '../auth/types';
 import type { FileId, StoredFile } from '../storage/types';
 import { ensureFolderPath, originalsFolderSegments } from './folders';
 import type { FolderCache } from './folders';
@@ -44,8 +42,6 @@ export interface StorageImportContext {
   readonly recipe?: Recipe;
   readonly keywords?: readonly string[];
   readonly albumId?: AlbumId;
-  /** The storage's sign-in: work refused for sign-in waits for its next token instead of failing (auth/sign-in-wait.ts). */
-  readonly signIn?: SignInGate;
 }
 
 const PROGRESS_INTERVAL_MS = 100;
@@ -147,16 +143,9 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
     if (stopped) throw new Stopped();
   };
 
-  // Sign-in: a refusal waits for the next token (the job says so: needsSignIn), then the same call runs again.
-  let waitingForSignIn = 0;
-  const onWait = (waiting: boolean) => {
-    waitingForSignIn += waiting ? 1 : -1;
-    snapshot = null;
-    notify();
-  };
-  const storage = <T>(call: () => Promise<T>): Promise<T> => withSignIn(ctx.signIn ?? null, call, { signal: abort.signal, onWait });
+  // Every storage call waits for sign-in in the session's adapter (the app's sign-in adapter), as the import job's do.
   // The library's camera profiles, for a sidecar that names one (crs:CameraProfile).
-  const cameraProfiles = sidecarCameraProfiles(() => storage(() => session.listCameraProfiles()));
+  const cameraProfiles = sidecarCameraProfiles(() => session.listCameraProfiles());
 
   let indexedView: LibraryView | null = null;
   let libraryBySha = new Map<string, AssetId>();
@@ -196,7 +185,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
   const duplicateNote = async (work: Work, assetId: AssetId, sha: string): Promise<{ error?: string }> => {
     if (!work.sidecar || existingAsset(sha) !== assetId) return {};
     const sidecarId = work.sidecar.id;
-    const blob = await storage(() => session.adapter.readContent(sidecarId, { signal: abort.signal })).catch(() => null);
+    const blob = await session.adapter.readContent(sidecarId, { signal: abort.signal }).catch(() => null);
     if (!blob) return { error: 'Photo already in the library; its XMP sidecar could not be read' };
     return { error: await applySidecarToExisting(session, assetId, blob, cameraProfiles) };
   };
@@ -211,9 +200,9 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
     const onProgress = (received: number) => patch(work.index, { sentBytes: received }, false);
     if (originalsCache && file.sha256) {
       const ref = { fileId: file.id, sha256: file.sha256, byteSize: file.size };
-      return storage(() => originalsCache.readOriginal(session.adapter, ref, { signal: abort.signal, onProgress }));
+      return originalsCache.readOriginal(session.adapter, ref, { signal: abort.signal, onProgress });
     }
-    return storage(() => session.adapter.readContent(file.id, { signal: abort.signal, onProgress }));
+    return session.adapter.readContent(file.id, { signal: abort.signal, onProgress });
   };
 
   const finish = (work: Work, state: ImportItemState, change: Partial<ImportItem> = {}, outcome: AssetId | null = null) => {
@@ -314,14 +303,13 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
       if (options.move) {
         const modified = Date.parse(file.modifiedTime);
         const segments = originalsFolderSegments(metadata.capturedAt, Number.isNaN(modified) ? now() : new Date(modified));
-        const folderId = await storage(() =>
-          ensureFolderPath(session.adapter, session.layout.originalsId, segments, folderCache, { 'lp.lib': session.libraryId }),
-        );
+        const folderId = await ensureFolderPath(session.adapter, session.layout.originalsId, segments, folderCache, { 'lp.lib': session.libraryId });
         checkStopped();
-        if (file.parentId !== folderId) placed = await storage(() => session.adapter.move(file.id, folderId));
+        if (file.parentId !== folderId) placed = await session.adapter.move(file.id, folderId);
       }
-      placed = await storage(() =>
-        session.adapter.updateProperties(file.id, storageTags(session.libraryId, ROLES.original, { 'lp.asset': work.assetId, 'lp.sha': sha })),
+      placed = await session.adapter.updateProperties(
+        file.id,
+        storageTags(session.libraryId, ROLES.original, { 'lp.asset': work.assetId, 'lp.sha': sha }),
       );
 
       const asset: NewAsset = {
@@ -358,7 +346,8 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
       let note = previews.error;
       if (work.sidecar) {
         const sidecar = work.sidecar;
-        const applied = await storage(() => session.adapter.readContent(sidecar.id, { signal: abort.signal }))
+        const applied = await session.adapter
+          .readContent(sidecar.id, { signal: abort.signal })
           .then((blob) => applySidecarFile(session, assetId, versionId, blob, metadata.orientation, cameraProfiles))
           .catch(() => null);
         if (!applied) note = 'Its XMP sidecar could not be read';
@@ -368,7 +357,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
           const preview = previews[size];
           if (!preview) continue;
           try {
-            await storage(() => uploadPreview(assetId, versionId, size, preview));
+            await uploadPreview(assetId, versionId, size, preview);
           } catch (error) {
             note = `Preview not uploaded: ${errorMessage(error)}`;
           }
@@ -415,7 +404,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
   let pairOf = new Map<string, string>();
 
   const getProgress = (): ImportProgress => {
-    snapshot ??= { items: items.slice(), finished, needsSignIn: waitingForSignIn > 0 && !finished && !stopped, ...(stopped ? { stopped: true } : {}) };
+    snapshot ??= { items: items.slice(), finished, ...(stopped ? { stopped: true } : {}) };
     return snapshot;
   };
 
@@ -424,7 +413,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
     await Promise.all(
       works.map(async (work) => {
         try {
-          work.file = await storage(() => session.adapter.getFile(work.fileId));
+          work.file = await session.adapter.getFile(work.fileId);
         } catch {
           work.file = null;
         }

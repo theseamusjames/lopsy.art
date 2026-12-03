@@ -408,8 +408,6 @@ export class RealBackend implements PhotosBackend {
       options,
       ...(extras?.queue ? { queueStore: extras.queue } : {}),
       ...(extras?.staging ? { staging: extras.staging } : {}),
-      // A job refused for sign-in waits, and carries on when the token source has a new token (Reconnect).
-      ...(extras?.tokenSource ? { authorization: extras.tokenSource } : {}),
     });
   }
 
@@ -421,7 +419,6 @@ export class RealBackend implements PhotosBackend {
       previewRenderer: this.previewRenderer,
       queueStore: extras.queue,
       ...(extras.staging ? { staging: extras.staging } : {}),
-      ...(extras.tokenSource ? { authorization: extras.tokenSource } : {}),
     });
   }
 
@@ -499,7 +496,6 @@ export class RealBackend implements PhotosBackend {
       session: unguarded(session),
       previewRenderer: this.previewRenderer,
       ...(caches ? { originalsCache: caches.originals } : {}),
-      ...signInOf(this.extras.get(session)?.tokenSource),
       // They are already in Originals/.
       options: { move: false },
     });

@@ -46,7 +46,6 @@ function context(h: DriveImportHarness, extra: Partial<ImportContext> = {}): Imp
     queueStore: new MemoryImportQueueStore(),
     staging: new MemoryStagingStore(),
     retryDelaysMs: [1, 1, 1, 1, 1],
-    authorization: h.tokens,
     ...extra,
   };
 }
@@ -72,8 +71,9 @@ async function expectEachOnce(h: DriveImportHarness, imported: readonly File[]):
   expect(assets.map((a) => a.sha256).sort()).toEqual([...shas].sort());
 }
 
-async function waitForSignInNeeded(job: ImportJob): Promise<void> {
-  await vi.waitFor(() => expect(job.getProgress().needsSignIn).toBe(true), { timeout: 5000 });
+/** The session's adapter waits for Reconnect: the token source says so (the app's import strip reads it there). */
+async function waitForSignInNeeded(h: DriveImportHarness): Promise<void> {
+  await vi.waitFor(() => expect(h.tokens.signInState()).toBe('needed'), { timeout: 5000 });
 }
 
 afterEach(removeGis);
@@ -98,7 +98,7 @@ describe('an import that outlives the Google token', () => {
     const batch = files(80);
     const job = startImport(batch, context(h));
     everyPhoto(job, h, 1, true);
-    await waitForSignInNeeded(job);
+    await waitForSignInNeeded(h);
     expect(h.prompts.slice(1)).toContain('none');
     const waiting = job.getProgress();
     expect(waiting.finished).toBe(false);
@@ -108,7 +108,7 @@ describe('an import that outlives the Google token', () => {
     await h.tokens.requestInteractive();
     const result = await job.finished;
     expect(result.items.map((i) => [i.state, i.error])).toEqual(batch.map(() => ['done', null]));
-    expect(result.needsSignIn).toBe(false);
+    expect(h.tokens.signInState()).toBe('ok');
     await expectEachOnce(h, batch);
   });
 
@@ -117,13 +117,13 @@ describe('an import that outlives the Google token', () => {
     const batch = files(20);
     const job = startImport(batch, context(h));
     everyPhoto(job, h, 6, false);
-    await waitForSignInNeeded(job);
+    await waitForSignInNeeded(h);
     // Hours later, nothing has failed and the job still waits.
     h.advance(5 * 60 * MINUTE);
     await new Promise((resolve) => setTimeout(resolve, 50));
     const waiting = job.getProgress();
     expect(waiting.finished).toBe(false);
-    expect(waiting.needsSignIn).toBe(true);
+    expect(h.tokens.signInState()).toBe('needed');
     expect(waiting.items.some((i) => i.state === 'failed' || i.state === 'queued' && i.error !== null)).toBe(false);
     const done = waiting.items.filter((i) => i.state === 'done').length;
     expect(done).toBeGreaterThan(0);
@@ -146,7 +146,7 @@ describe('an import that outlives the Google token', () => {
         h.expireAll();
       }
     });
-    await waitForSignInNeeded(job);
+    await waitForSignInNeeded(h);
     expect(job.getProgress().items.some((i) => i.state === 'failed')).toBe(false);
     await h.tokens.requestInteractive();
     const result = await job.finished;
@@ -167,7 +167,7 @@ describe('an import that outlives the Google token', () => {
       if (++chunks === 3) h.expireAll();
     };
     const job = startImport(batch, context(h, { options: { concurrency: 1 } }));
-    await waitForSignInNeeded(job);
+    await waitForSignInNeeded(h);
     const sent = ranges.length;
     await h.tokens.requestInteractive();
     const result = await job.finished;
@@ -184,11 +184,10 @@ describe('an import that outlives the Google token', () => {
     const batch = files(6);
     const job = startImport(batch, context(h));
     h.expireAll();
-    await waitForSignInNeeded(job);
+    await waitForSignInNeeded(h);
     job.pause();
     const result = await job.finished;
     expect(result.items.every((i) => i.state === 'queued' && i.error === 'Paused')).toBe(true);
-    expect(result.needsSignIn).toBe(false);
   });
 });
 
@@ -212,7 +211,7 @@ describe('a sidecar that names a camera profile, on Drive', () => {
     };
     const sidecar = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:HasSettings="True" crs:CameraProfile="Studio Look"/></rdf:RDF></x:xmpmeta>`;
     const job = startImport([jpegFile('IMG_0001.JPG', 1), new File([sidecar], 'IMG_0001.xmp')], context(h));
-    await waitForSignInNeeded(job);
+    await waitForSignInNeeded(h);
     expect(refused).toBe(true);
     expect(job.getProgress().items.some((i) => i.state === 'failed')).toBe(false);
     await h.tokens.requestInteractive();
