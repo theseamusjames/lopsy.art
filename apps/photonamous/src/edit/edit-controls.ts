@@ -9,13 +9,15 @@ import {
   RECIPE_RANGES,
   areaEffectPath,
   isAreaEffectPath,
+  pickGroups,
   rangeForPath,
   recipeLeafJson,
   recipeToPaths,
   recipeWithChanges,
+  removeArea,
+  removeSpot,
   removedAreaValues,
   type AreaPath,
-  type QuarterTurns,
   type Recipe,
   type RecipePath,
   type RecipeRange,
@@ -302,16 +304,16 @@ export function isGroupDefault(recipe: Recipe, group: GroupDef, facts: PhotoFact
 /** The recipe turned a quarter turn. The crop is stored on the unrotated image, so it turns with it. */
 export function rotateRecipe(recipe: Recipe, isClockwise: boolean): Recipe {
   const turns = (recipe.framing.rotate / 90 + (isClockwise ? 1 : 3)) % 4;
-  return { ...recipe, framing: { ...recipe.framing, rotate: (turns * 90) as QuarterTurns } };
+  return applyChanges(recipe, { 'framing.rotate': turns * 90 });
 }
 
 export function flipRecipe(recipe: Recipe): Recipe {
-  return { ...recipe, framing: { ...recipe.framing, flipH: !recipe.framing.flipH } };
+  return applyChanges(recipe, { 'framing.flipH': !recipe.framing.flipH });
 }
 
 /** What the "before" view shows: the default edit, in the photo's current framing. */
 export function beforeRecipe(recipe: Recipe): Recipe {
-  return { ...DEFAULT_RECIPE, framing: recipe.framing };
+  return applyChanges(DEFAULT_RECIPE, pickGroups(recipe, ['framing']));
 }
 
 /** The tone changes that take `recipe` to `tone`, only for values that differ. */
@@ -691,9 +693,16 @@ export function withoutSections(recipe: Recipe, hidden: ReadonlySet<string>, fac
  * every mask.
  */
 export function withoutAreas(recipe: Recipe, hidden: ReadonlySet<string>): Recipe {
-  const areas = recipe.areas ?? {};
-  if (hidden.size === 0 || !Object.keys(areas).some((id) => hidden.has(id))) return recipe;
-  return { ...recipe, areas: Object.fromEntries(Object.entries(areas).filter(([id]) => !hidden.has(id))) };
+  const ids = Object.keys(recipe.areas).filter((id) => hidden.has(id));
+  if (ids.length === 0) return recipe;
+  return applyChanges(recipe, Object.assign({}, ...ids.map(removeArea)) as Record<string, Json>);
+}
+
+/** The recipe the photo is shown with while spot fixes are hidden: the recipe without them. Only what is shown. */
+export function withoutSpots(recipe: Recipe): Recipe {
+  const ids = Object.keys(recipe.spots);
+  if (ids.length === 0) return recipe;
+  return applyChanges(recipe, Object.assign({}, ...ids.map(removeSpot)) as Record<string, Json>);
 }
 
 /** The groups a new preset starts with: the ones this edit changed, framing and spot fixes (this photo's own) left out (spec 5.4). */

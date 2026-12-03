@@ -9,6 +9,7 @@ import { isPreviewCurrent } from '@lopsy/photos-core/library/pipeline';
 import { PreviewRefresher, staleVersions, type PreviewRefresherOptions } from './preview-refresh';
 import { FakeSession } from './fake/fake-session';
 import { StorageError } from '@lopsy/photos-core/storage/errors';
+import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
 async function library(): Promise<{ session: LibrarySession; assetId: string; versionId: VersionId }> {
   const adapter = new MemoryAdapter();
@@ -248,7 +249,7 @@ describe('background previews', () => {
       source: null,
       renderFileId: null,
     });
-    const newer = fake.createVersion(assetId, 'Newer', { ...DEFAULT_RECIPE, pipeline: PIPELINE_VERSION + 1 });
+    const newer = fake.createVersion(assetId, 'Newer', recipeOf({ pipeline: PIPELINE_VERSION + 1 }));
     const view = fake.getView();
     const version = view.versions.get(newer);
     expect(version && isPreviewCurrent(version.thumb, version)).toBe(false);
@@ -344,7 +345,7 @@ describe('background previews on demand (review 2.6)', () => {
   async function versions(count: number): Promise<{ session: LibrarySession; ids: VersionId[] }> {
     const { session, assetId } = await library();
     const ids: VersionId[] = [];
-    for (let i = 0; i < count; i++) ids.push(session.createVersion(assetId, `V${i}`, { ...DEFAULT_RECIPE, tone: { ...DEFAULT_RECIPE.tone, exposure: (i + 1) / 10 } }));
+    for (let i = 0; i < count; i++) ids.push(session.createVersion(assetId, `V${i}`, recipeOf({ tone: { exposure: (i + 1) / 10 } })));
     return { session, ids };
   }
 

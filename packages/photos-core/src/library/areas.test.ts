@@ -45,6 +45,7 @@ import {
   type Recipe,
   type RecipePath,
   DEFAULT_EFFECTS,
+  recipeWithChanges,
 } from './recipe';
 import { openLibrary, type PhotosLibrarySession } from './session';
 import { TestAdapter } from './test-support/test-adapter';
@@ -311,7 +312,7 @@ describe('areas across devices', () => {
     expect(a.undo(versionId)).toBe(true);
     expect(a.getView().versions.get(versionId)!.recipe.areas).toEqual({});
     expect(a.redo(versionId)).toBe(true);
-    a.setRecipe(versionId, { ...a.getView().versions.get(versionId)!.recipe, areas: {} }, 'Reset areas');
+    a.setRecipe(versionId, recipeWithChanges(a.getView().versions.get(versionId)!.recipe, removeArea(made.id)), 'Reset areas');
     expect(a.getView().versions.get(versionId)!.recipe.areas).toEqual({});
   });
 });
@@ -333,7 +334,7 @@ describe('areas in whole-recipe writes', () => {
     const { a, b, versionId } = await twoDevices();
     a.editRecipe(versionId, addArea(DEFAULT_RECIPE, 'radial', newId(2_000_000))!.values, 'Add area');
     const recipe = a.getView().versions.get(versionId)!.recipe;
-    a.setRecipe(versionId, { ...recipe, framing: { ...recipe.framing, flipH: !recipe.framing.flipH } }, 'Flip');
+    a.setRecipe(versionId, recipeWithChanges(recipe, { 'framing.flipH': !recipe.framing.flipH }), 'Flip');
     await exchange(a, b);
     for (const s of [a, b]) {
       const flipped = s.getView().versions.get(versionId)!.recipe;
@@ -363,7 +364,8 @@ describe('masks across devices and in whole-recipe writes', () => {
     expect(brush.strokes.map((s) => s.id)).toEqual([s1, s2]);
     expect(b.getView().versions.get(versionId)!.recipe.areas).toEqual(recipe.areas);
 
-    const fewer: Recipe = { ...recipe, areas: { [made.id]: { ...area, components: [{ ...brush, strokes: brush.strokes.slice(1) }] } } };
+    // The first stroke and the part gone.
+    const fewer = recipeWithChanges(recipe, { [`areas.${made.id}.strokes.${s1}`]: null, [`areas.${made.id}.parts.${part.id}.deleted`]: true });
     a.setRecipe(versionId, fewer, 'Flip');
     await exchange(a, b);
     for (const s of [a, b]) expect(s.getView().versions.get(versionId)!.recipe.areas).toEqual(fewer.areas);
@@ -826,7 +828,8 @@ describe('masks made of components', () => {
     const [base, , color] = area.components;
     if (base?.kind !== 'brush' || !color) throw new Error('unexpected mask');
     const p = `areas.${id}.`;
-    const with_ = (components: typeof area.components): Recipe => ({ ...current, areas: { [id]: { ...area, components } } });
+    // Made by hand: the next recipe of a whole-recipe write.
+    const with_ = (components: typeof area.components): Recipe => ({ ...current, areas: { [id]: { ...area, components } } }) as Recipe;
 
     // A stroke and a part left out.
     const fewer = with_([{ ...base, strokes: base.strokes.slice(0, 1) }, color]);
@@ -849,7 +852,7 @@ describe('masks made of components', () => {
     expect(removedAreaValues(gradient, emptied)).toEqual({ [`${p}geometry`]: null });
     expect(apply(gradient, { ...recipeToPaths(emptied), ...removedAreaValues(gradient, emptied) })).toEqual(emptied);
     // A whole area left out: its tombstone.
-    expect(removedAreaValues(current, { ...current, areas: {} })).toEqual({ [`${p}deleted`]: true });
+    expect(removedAreaValues(current, recipeWithChanges(current, removeArea(id)))).toEqual({ [`${p}deleted`]: true });
     expect(removedAreaValues(current, current)).toEqual({});
   });
 

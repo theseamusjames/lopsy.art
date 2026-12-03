@@ -15,6 +15,7 @@ import { useToasts } from '../toasts';
 import { READ_ONLY_MESSAGE } from '../guard-session';
 import { applyChanges } from '../../edit/edit-controls';
 import { EditSlot } from './EditSlot';
+import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
 // The Edit view needs the engine; here it only records what EditSlot hands it.
 const rendered = vi.hoisted(() => ({ props: null as EditViewProps | null }));
@@ -204,7 +205,7 @@ describe('a Lopsy document saved without a render, asked for in the Edit view', 
 describe('a version edited with a newer pipeline than this build’s', () => {
   function showNewer(): void {
     const { assetId } = session.addAsset(photo('DSCF0001.RAF', 1));
-    const versionId = session.createVersion(assetId, 'Newer', { ...DEFAULT_RECIPE, pipeline: PIPELINE_VERSION + 1 });
+    const versionId = session.createVersion(assetId, 'Newer', recipeOf({ pipeline: PIPELINE_VERSION + 1 }));
     show(assetId, versionId);
   }
 

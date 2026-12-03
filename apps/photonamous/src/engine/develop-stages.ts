@@ -20,7 +20,7 @@
  * take the same calls on both paths.
  */
 
-import { HUE_BANDS, type AreaEffects, type Recipe, type RecipeFields } from '@lopsy/photos-core/library/recipe';
+import { HUE_BANDS, type AreaEffects, type RecipeFields } from '@lopsy/photos-core/library/recipe';
 import { colorControlsKey, colorGradeValues, colorMixerValues, curvesLut } from './color-controls';
 import { buildCurveTable, CURVE_TABLE_ENTRIES, isIdentityCurves, type Curves } from './curves';
 import { areColorCurvesNeutral, buildColorCurveTables } from './color-curves';
@@ -59,7 +59,7 @@ export const ALL_CURVES_LEN = 8 * CURVE_TABLE_ENTRIES;
  * exposure and white balance are the RAW step's (`raw-develop.ts`), so they
  * are 0 here rather than applied twice.
  */
-export function developToneValues(recipe: Recipe, isRaw: boolean): Float32Array {
+export function developToneValues(recipe: RecipeFields, isRaw: boolean): Float32Array {
   const { tone, whiteBalance } = recipe;
   return Float32Array.from([
     isRaw ? 0 : tone.exposure,
@@ -79,7 +79,7 @@ export function developToneValues(recipe: Recipe, isRaw: boolean): Float32Array 
  * step. Color by hue and the grade are zeros where they are neutral, which
  * the engine reads as off.
  */
-export function developLookValues(recipe: Recipe, isRaw: boolean): Float32Array {
+export function developLookValues(recipe: RecipeFields, isRaw: boolean): Float32Array {
   const saturation = !isRaw && recipe.profile.id === 'monochrome' ? -100 : recipe.color.saturation;
   const out = new Float32Array(LOOK_LEN);
   out[0] = recipe.color.vibrance;
@@ -98,7 +98,7 @@ export function developLookValues(recipe: Recipe, isRaw: boolean): Float32Array 
  * the same; a RAW photo's RAW step keeps the colour while it is set
  * (`rawSettingsFor`'s `keepsColour`).
  */
-export function developMonochromeValues(recipe: Recipe, options: { readonly isRaw: boolean; readonly isGrey: boolean }): Float32Array | null {
+export function developMonochromeValues(recipe: RecipeFields, options: { readonly isRaw: boolean; readonly isGrey: boolean }): Float32Array | null {
   if (!options.isGrey) return null;
   const mix = HUE_BANDS.map((band) => recipe.bwMix[band]);
   if (mix.every((v) => v === 0)) return null;
@@ -187,7 +187,7 @@ export interface LegacyStages {
 export type DevelopStages = LinearStages | LegacyStages;
 
 /** The photo's own tone, colour and curves for `path`. */
-export function developStages(recipe: Recipe, options: { readonly isRaw: boolean; readonly path: DevelopPath }): DevelopStages {
+export function developStages(recipe: RecipeFields, options: { readonly isRaw: boolean; readonly path: DevelopPath }): DevelopStages {
   const { isRaw, path } = options;
   if (path === 'linear') {
     return {

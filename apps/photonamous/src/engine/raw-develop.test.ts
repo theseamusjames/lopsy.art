@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { WB_LUMA_WEIGHTS, matchedExposureFor, parseRawDevelopSettings, rawDevelopToSend, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, wbRatioFor, type FilmLook } from './raw-develop';
+import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
 const DEFAULTS_JSON = JSON.stringify({
   wbRatio: [1, 1, 1],
@@ -17,12 +18,11 @@ function luma(r: readonly number[]): number {
 }
 
 function recipe(patch: { temperature?: number; tint?: number; exposure?: number; profile?: string }): Recipe {
-  return {
-    ...DEFAULT_RECIPE,
+  return recipeOf({
     profile: { id: patch.profile ?? 'standard', amount: 100 },
     whiteBalance: { mode: 'custom', temperature: patch.temperature ?? 0, tint: patch.tint ?? 0 },
-    tone: { ...DEFAULT_RECIPE.tone, exposure: patch.exposure ?? 0 },
-  };
+    tone: { exposure: patch.exposure ?? 0 },
+  });
 }
 
 describe('wbRatioFor', () => {
@@ -189,7 +189,7 @@ describe('the profile amount and the camera calibration', () => {
   });
 
   it('reach setRawDevelop beside the settings once set', () => {
-    const edited: Recipe = { ...recipe({}), profile: { id: 'standard', amount: 40 }, calibration: { ...DEFAULT_RECIPE.calibration, redHue: 30, shadowTint: -10 } };
+    const edited = recipeOf({ profile: { id: 'standard', amount: 40 }, calibration: { redHue: 30, shadowTint: -10 } }, recipe({}));
     const settings = rawSettingsFor(defaults, edited);
     expect(settings.profileAmount).toBeCloseTo(0.4, 10);
     expect(settings.calibration).toEqual({ ...DEFAULT_RECIPE.calibration, redHue: 30, shadowTint: -10 });

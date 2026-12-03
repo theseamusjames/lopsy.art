@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE } from '../library/recipe';
+import { DEFAULT_RECIPE, recipeWithChanges } from '../library/recipe';
 import type { Recipe } from '../library/recipe';
 import { asset } from '../search/test-support/fixtures';
 import type { Version } from '../library/types';
@@ -148,16 +148,20 @@ describe('readXmp', () => {
 });
 
 describe('writeXmp', () => {
-  const recipe: Recipe = {
-    ...DEFAULT_RECIPE,
-    profile: { id: 'vivid "quoted" <&>', amount: 100 },
-    whiteBalance: { mode: 'custom', temperature: 12, tint: -3 },
-    tone: { ...DEFAULT_RECIPE.tone, exposure: -1.25, shadows: 40 },
-    color: { vibrance: 10, saturation: 0 },
-    framing: { ...DEFAULT_RECIPE.framing, crop: { x: 0.125, y: 0.25, width: 0.5, height: 0.5 } },
-    sharpness: { amount: 40, radius: 1.2, edges: 10 },
-    noise: { ...DEFAULT_RECIPE.noise, luminance: 20 },
-  };
+  const recipe: Recipe = recipeWithChanges(DEFAULT_RECIPE, {
+    'profile.id': 'vivid "quoted" <&>',
+    'whiteBalance.mode': 'custom',
+    'whiteBalance.temperature': 12,
+    'whiteBalance.tint': -3,
+    'tone.exposure': -1.25,
+    'tone.shadows': 40,
+    'color.vibrance': 10,
+    'framing.crop': { x: 0.125, y: 0.25, width: 0.5, height: 0.5 },
+    'sharpness.amount': 40,
+    'sharpness.radius': 1.2,
+    'sharpness.edges': 10,
+    'noise.luminance': 20,
+  });
   const version: Version = {
     id: 'v1',
     assetId: 'w1',
@@ -197,7 +201,7 @@ describe('writeXmp', () => {
   });
 
   it('leaves the crop out of crs: under a perspective correction, and keeps both in our own namespace', () => {
-    const squared: Recipe = { ...recipe, framing: { ...recipe.framing, perspective: { vertical: 20, horizontal: 0, focal: 35 } } };
+    const squared = recipeWithChanges(recipe, { 'framing.perspective.vertical': 20, 'framing.perspective.horizontal': 0, 'framing.perspective.focal': 35 });
     const x = readXmp(writeXmp(a, { ...version, recipe: squared }));
     expect(x?.crop).toBeNull();
     expect(x?.recipe).toEqual(squared);

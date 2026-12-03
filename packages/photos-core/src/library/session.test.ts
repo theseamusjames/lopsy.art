@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { listSnapshots } from './snapshot';
 import { MemoryLocalStore } from './local-store';
 import { gzipText } from './gzip';
-import { DEFAULT_RECIPE, recipeHash } from './recipe';
+import { DEFAULT_RECIPE, recipeHash, recipeWithChanges } from './recipe';
 import { LibraryReadOnlyError, openLibrary, TEXT_LIMITS, type OpenLibraryOptions } from './session';
 import { NEWER_APP_MESSAGE, type SyncTimers } from './sync';
 import { canonicalView } from './test-support/canonical';
@@ -543,7 +543,7 @@ describe('undo and redo', () => {
     const { versionId } = a.addAsset(photo(1));
     a.editRecipe(versionId, { 'tone.exposure': 1.5 }, 'Exposure');
     const recipe = a.getView().versions.get(versionId)!.recipe;
-    a.setRecipe(versionId, { ...recipe, tone: { ...recipe.tone, exposure: -2, shadows: 30 }, framing: { ...recipe.framing, crop: { x: 0, y: 0, width: 0.5, height: 0.5 } } }, 'Paste');
+    a.setRecipe(versionId, recipeWithChanges(recipe, { 'tone.exposure': -2, 'tone.shadows': 30, 'framing.crop': { x: 0, y: 0, width: 0.5, height: 0.5 } }), 'Paste');
     expect(a.getView().versions.get(versionId)?.recipe.framing.crop).toEqual({ x: 0, y: 0, width: 0.5, height: 0.5 });
     await syncAll(a, b);
     // Undo acts on this device's own steps only.

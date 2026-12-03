@@ -264,12 +264,20 @@ export interface RecipeFields {
   readonly spots: Readonly<Record<string, Spot>>;
 }
 
+/** Only the parser makes one: a type-level mark that a spread or an object literal does not carry. */
+declare class ParsedRecipe {
+  // Type-level only: a private name is the one member a spread does not copy.
+  // eslint-disable-next-line no-unused-private-class-members
+  #parsed: true;
+}
+
 /**
  * A recipe: the parameters of one non-destructive edit, as the parser read
- * them (every leaf in its range, every curve valid). Made by
- * `recipeFromPaths` and `recipeWithChanges`, and never changed once made.
+ * them (every leaf in its range, every curve valid). Made only by
+ * `recipeFromPaths` and `recipeWithChanges`, and never changed once made;
+ * `{ ...recipe, … }` is a `RecipeFields`, not a `Recipe`.
  */
-export type Recipe = RecipeFields;
+export type Recipe = RecipeFields & ParsedRecipe;
 
 /**
  * What an area can have of its own besides its built-in adjustments: the

@@ -29,6 +29,7 @@ import {
   type AreaEffects,
   type AreaPath,
   type Recipe,
+  type RecipeFields,
   type RecipePath,
   type RecipeLeaf,
 } from './recipe-schema';
@@ -740,7 +741,7 @@ export function removeArea(id: string): Record<string, Json> {
  * whose kind changed (or a base now empty) a null for the shape leaf it no
  * longer uses. A spot fix not in `next` gets its tombstone too.
  */
-export function removedAreaValues(current: Recipe, next: Recipe): Record<string, Json> {
+export function removedAreaValues(current: Pick<RecipeFields, 'areas' | 'spots'>, next: Pick<RecipeFields, 'areas' | 'spots'>): Record<string, Json> {
   // Spot fixes the same way: a spot `next` no longer has gets its tombstone.
   const out: Record<string, Json> = removedSpotValues(current, next);
   for (const [id, area] of Object.entries(current.areas)) {

@@ -330,7 +330,7 @@ describe('recipeWithChanges', () => {
     const recipe = plain(DEFAULT_RECIPE, made?.values ?? {});
     const area = recipe.areas[areaId(30)] as Area;
     // Made by hand, out of its ranges: not something a read made, so it is read from its leaves.
-    const byHand: Recipe = { ...recipe, areas: { [area.id]: { ...area, amount: 150, name: 'n'.repeat(150) } } };
+    const byHand = { ...recipe, areas: { [area.id]: { ...area, amount: 150, name: 'n'.repeat(150) } } } as Recipe;
     const read = recipeWithChanges(byHand, { 'tone.contrast': 10 });
     expect(read).toEqual(plain(byHand, { 'tone.contrast': 10 }));
     expect(read.areas[area.id]?.amount).toBe(100);

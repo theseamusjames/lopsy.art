@@ -34,7 +34,7 @@ export function localContrastValues(recipe: Pick<RecipeFields, 'localContrast'>,
  * pixelScale]`, or null with both amounts at 0. Its reach is in
  * full-resolution pixels, scaled as the other detail stages' are.
  */
-export function defringeValues(recipe: Recipe, pixelScale: number): Float32Array | null {
+export function defringeValues(recipe: RecipeFields, pixelScale: number): Float32Array | null {
   const d = recipe.defringe;
   if (d.purple === 0 && d.green === 0) return null;
   return Float32Array.from([d.purple, d.purpleHue, d.purpleWidth, d.green, d.greenHue, d.greenWidth, pixelScale]);

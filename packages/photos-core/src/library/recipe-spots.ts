@@ -5,7 +5,7 @@
  */
 
 import type { Json } from './types';
-import { SPOT_PATH, clamp, isComponentId, recipeLeafJson, type Recipe, type RecipeLeaf } from './recipe-schema';
+import { SPOT_PATH, clamp, isComponentId, recipeLeafJson, type Recipe, type RecipeFields, type RecipeLeaf } from './recipe-schema';
 import { MAX_STROKE_POINTS, STROKE_UNIT, decodeStrokeInts, encodeStrokeInts } from './recipe-strokes';
 
 /** Heal blends the copied patch into its surroundings; clone copies it as it is. */
@@ -245,7 +245,7 @@ export function removeSpot(id: string): Record<string, Json> {
 }
 
 /** The tombstones of every spot `current` has and `next` leaves out. */
-export function removedSpotValues(current: Recipe, next: Recipe): Record<string, Json> {
+export function removedSpotValues(current: Pick<RecipeFields, 'spots'>, next: Pick<RecipeFields, 'spots'>): Record<string, Json> {
   const out: Record<string, Json> = {};
   for (const id of Object.keys(current.spots)) if (!next.spots[id]) Object.assign(out, removeSpot(id));
   return out;

@@ -15,9 +15,10 @@ import {
   perspectiveValues,
   seenPair,
 } from './perspective-controls';
+import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
 function withFraming(rotate: QuarterTurns, flipH: boolean, perspective = { vertical: 12, horizontal: -3.5, focal: 35 }, flipV = false): Recipe {
-  return { ...DEFAULT_RECIPE, framing: { ...DEFAULT_RECIPE.framing, rotate, flipH, flipV, perspective } };
+  return recipeOf({ framing: { rotate, flipH, flipV, perspective } });
 }
 
 const FRAMINGS: { rotate: QuarterTurns; flipH: boolean }[] = ([0, 90, 180, 270] as QuarterTurns[]).flatMap((rotate) => [
@@ -138,10 +139,9 @@ describe('the focal length', () => {
 
 describe('Reset Perspective', () => {
   it('puts the three values back and nothing else', () => {
-    const r: Recipe = {
-      ...DEFAULT_RECIPE,
-      framing: { ...DEFAULT_RECIPE.framing, rotate: 90, flipH: true, angle: 4, crop: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 }, perspective: { vertical: 12, horizontal: -3.5, focal: 35 } },
-    };
+    const r = recipeOf({
+      framing: { rotate: 90, flipH: true, angle: 4, crop: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 }, perspective: { vertical: 12, horizontal: -3.5, focal: 35 } },
+    });
     expect(groupResetChanges(r, PERSPECTIVE_GROUP, null)).toEqual({ [VERTICAL_PATH]: 0, [HORIZONTAL_PATH]: 0, [FOCAL_PATH]: 28 });
     expect(groupResetChanges(DEFAULT_RECIPE, PERSPECTIVE_GROUP, null)).toEqual({});
   });

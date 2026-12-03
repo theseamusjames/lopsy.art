@@ -1,4 +1,4 @@
-import { DEFAULT_RECIPE } from '../../library/recipe';
+import { DEFAULT_RECIPE, recipeWithChanges } from '../../library/recipe';
 import type { Album, Asset, Json, LibraryView, Version } from '../../library/types';
 
 let next = 0;
@@ -50,7 +50,7 @@ export function view(
       id: a.primaryVersionId,
       assetId: a.id,
       name: 'Original',
-      recipe: a.edited ? { ...DEFAULT_RECIPE, tone: { ...DEFAULT_RECIPE.tone, exposure: 0.5 } } : DEFAULT_RECIPE,
+      recipe: a.edited ? recipeWithChanges(DEFAULT_RECIPE, { 'tone.exposure': 0.5 }) : DEFAULT_RECIPE,
       createdAt: a.importedAt,
       thumb: null,
       screen: null,

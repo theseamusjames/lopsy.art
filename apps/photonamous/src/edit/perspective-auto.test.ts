@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
+import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { AreaFrame } from '../engine/areas';
 import { geometryToSource, storedPerspective, tiltOf, type Homography } from '../engine/perspective';
 import type { DetectedFamily, Detection } from '../engine/perspective-auto';
 import { HORIZONTAL_PATH, VERTICAL_PATH } from './perspective-controls';
 import { AUTO_CHOICES, AUTO_LABEL, solveAutoPerspective } from './perspective-auto';
+import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
 type Vec3 = readonly [number, number, number];
 
 // A portrait original turned a quarter: the framed photo is 1200 × 800.
 const FRAME: AreaFrame = { framing: { rotate: 90, flipH: false }, angle: 0, sourceWidth: 800, sourceHeight: 1200, cropX: 0, cropY: 0 };
 const FRAMED = { width: 1200, height: 800 };
-const RECIPE: Recipe = { ...DEFAULT_RECIPE, framing: { ...DEFAULT_RECIPE.framing, rotate: 90 } };
+const RECIPE: Recipe = recipeOf({ framing: { rotate: 90 } });
 
 function times(m: Homography, v: Vec3): Vec3 {
   return [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];

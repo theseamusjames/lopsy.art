@@ -3,6 +3,7 @@ import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
 import { albumCounts, compareAssets, isEdited, isHiddenPairHalf, isRaw, lastEditedIn, pairPartners, SORT_DESCENDING, sortDirectionLabel, queryAssets, sidebarCounts, type AssetQuery } from './asset-query';
 import { importBatches } from './finding';
 import { makeAsset, makeView } from './test-fixtures';
+import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
 const byCapture: AssetQuery = { collection: { kind: 'all' }, sort: { key: 'captured', descending: false }, text: '' };
 
@@ -98,7 +99,7 @@ describe('sidebarCounts and badges', () => {
         id: a.primaryVersionId,
         assetId: 'a',
         name: 'Original',
-        recipe: { ...DEFAULT_RECIPE, tone: { ...DEFAULT_RECIPE.tone, exposure: 0.5 } },
+        recipe: recipeOf({ tone: { exposure: 0.5 } }),
         createdAt: a.importedAt,
         thumb: null,
         screen: null,

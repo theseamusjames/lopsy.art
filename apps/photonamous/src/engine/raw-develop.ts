@@ -14,7 +14,7 @@
  * only its colour moves.
  */
 
-import { CALIBRATION_KEYS, WB_SLIDER_END, type CalibrationKey, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { CALIBRATION_KEYS, WB_SLIDER_END, type CalibrationKey, type Recipe, type RecipeFields } from '@lopsy/photos-core/library/recipe';
 import type { DevelopProfile, ProfileSettings } from './profiles';
 import type { RawWhiteBalance } from './raw/raw-white-balance';
 
@@ -285,7 +285,7 @@ function addedLook(defaults: RawDevelopSettings, profiles: readonly DevelopProfi
  * takes them beside the settings: each only when it changes something,
  * so a recipe without them sends what it always sent.
  */
-export function profileControlsFor(recipe: Recipe): Pick<RawDevelopSettings, 'profileAmount' | 'calibration'> {
+export function profileControlsFor(recipe: RecipeFields): Pick<RawDevelopSettings, 'profileAmount' | 'calibration'> {
   const amount = recipe.profile.amount;
   const calibration = recipe.calibration;
   const calibrated = CALIBRATION_KEYS.some((key) => calibration[key] !== 0);

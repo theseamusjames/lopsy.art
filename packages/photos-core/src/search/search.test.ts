@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addArea, addSpot, DEFAULT_RECIPE, recipeFromPaths, recipeToPaths, type Recipe } from '../library/recipe';
+import { addArea, addSpot, DEFAULT_RECIPE, recipeFromPaths, recipeToPaths, type Recipe, recipeWithChanges } from '../library/recipe';
 import { compileSearch, filterAssets } from './rules';
 import { groupBursts } from './bursts';
 import { buildDateTree } from './dates';
@@ -83,7 +83,7 @@ describe('edited', () => {
     versions.set('v-e2', {
       ...base,
       id: 'v-e2',
-      recipe: { ...DEFAULT_RECIPE, framing: { ...DEFAULT_RECIPE.framing, crop: { x: 0, y: 0, width: 0.5, height: 0.5 } } },
+      recipe: recipeWithChanges(DEFAULT_RECIPE, { 'framing.crop': { x: 0, y: 0, width: 0.5, height: 0.5 } }),
     });
     expect(computeFacets([plain, cropped], { ...v, versions }).edited).toEqual({ edited: 1, unedited: 1 });
   });

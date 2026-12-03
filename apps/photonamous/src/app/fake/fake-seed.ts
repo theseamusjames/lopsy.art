@@ -4,7 +4,7 @@
  */
 
 import type { ColorLabel, Rating } from '@lopsy/photos-core/library/types';
-import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, recipeWithChanges } from '@lopsy/photos-core/library/recipe';
 import type { FakeSession } from './fake-session';
 
 const CAMERAS = [
@@ -76,7 +76,7 @@ export function seedLibrary(session: FakeSession, count: number): void {
     };
     const keywords = rand() < 0.4 ? [pick(KEYWORDS)] : [];
     const edited = rand() < 0.2;
-    const recipe = edited ? { ...DEFAULT_RECIPE, tone: { ...DEFAULT_RECIPE.tone, exposure: 0.3 } } : undefined;
+    const recipe = edited ? recipeWithChanges(DEFAULT_RECIPE, { 'tone.exposure': 0.3 }) : undefined;
     const { assetId } = session.addAsset({
       ...base,
       fileName,

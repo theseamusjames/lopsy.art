@@ -9,7 +9,7 @@
  * applies to every channel first, as Lopsy's Curves does.
  */
 
-import { CURVE_CHANNELS, GRADE_RANGES, HUE_BANDS, type Recipe, type RecipeFields } from '@lopsy/photos-core/library/recipe';
+import { CURVE_CHANNELS, GRADE_RANGES, HUE_BANDS, type RecipeFields } from '@lopsy/photos-core/library/recipe';
 import { buildCurvesLutRgba, isIdentityCurves } from './curves';
 import { compileColorGrade, isIdentityColorGrade } from './color-grading';
 
@@ -35,7 +35,7 @@ export function colorGradeValues(recipe: Pick<RecipeFields, 'colorGrading'>): Fl
 }
 
 /** A cheap key of what the three controls send, to skip unchanged updates. */
-export function colorControlsKey(recipe: Recipe): string {
+export function colorControlsKey(recipe: RecipeFields): string {
   const curves = CURVE_CHANNELS.map((ch) => recipe.curves[ch].map((p) => `${p.x},${p.y}`).join(';')).join('|');
   const hue = HUE_BANDS.map((b) => {
     const h = recipe.colorByHue[b];

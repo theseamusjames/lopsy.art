@@ -169,6 +169,10 @@ library (`lock.ts`) allows one writer per device.
     `RECIPE_RANGES`, the default recipe, the parser, the flattening, the
     groups, an area's own effects (the leaves marked `fx`) and
     `sanitizeRecipeValues` are derived from them.
+  - A `Recipe` is branded: only the parser makes one (`recipeFromPaths`,
+    `recipeWithChanges`), so a spread or a literal does not compile as
+    one. Code that only reads a recipe takes `RecipeFields` (or the part it
+    reads); tests make recipes with `recipeOf` (`test-support/recipe.ts`).
   - Each control is one leaf. A curve (a point curve, or a colour curve
     keyed on hue or lightness), a crop, a mask component's
     geometry or range, and a brush stroke are each one object leaf.

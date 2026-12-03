@@ -38,7 +38,7 @@ const limit = (v: number) => Math.min(LEGACY_LIMIT, Math.max(-LEGACY_LIMIT, v));
  * haze, the finish) goes to the develop passes, which take the recipe's
  * whole range on both paths, and is left as it is.
  */
-export function limitForLegacy(recipe: Recipe): Recipe {
+export function limitForLegacy(recipe: RecipeFields): RecipeFields {
   const { tone, color, whiteBalance, colorByHue, colorGrading } = recipe;
   return {
     ...recipe,
@@ -130,7 +130,7 @@ export function whiteBalanceFilter(temperature: number, tint: number): PhotoFilt
  * (raw-develop.ts), which applies exposure and white balance in linear
  * light, so they are left out here rather than applied twice.
  */
-export function recipeToAdjustments(recipe: Recipe, options: { readonly isRaw?: boolean } = {}): EngineAdjustments {
+export function recipeToAdjustments(recipe: RecipeFields, options: { readonly isRaw?: boolean } = {}): EngineAdjustments {
   const { tone, color, finish, whiteBalance } = recipe;
   const isRaw = options.isRaw === true;
   return {

@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
+import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import { choiceChanges, currentChoice } from './white-balance-mode';
+import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
-const wb = (mode: 'asShot' | 'custom', temperature: number, tint: number): Recipe => ({
-  ...DEFAULT_RECIPE,
-  whiteBalance: { mode, temperature, tint },
-});
+const wb = (mode: 'asShot' | 'custom', temperature: number, tint: number): Recipe => recipeOf({ whiteBalance: { mode, temperature, tint } });
 const auto = { temperature: 12, tint: -3 };
 const presets = [{ id: 'daylight', name: 'Daylight', temperature: 5, tint: 0 }];
 
