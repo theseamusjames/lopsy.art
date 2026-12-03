@@ -283,7 +283,9 @@ export class LocalFolderAdapter implements StorageAdapter {
   async deletePermanently(id: FileId, options: CallOptions = {}): Promise<void> {
     throwIfAborted(options.signal);
     return this.locked(async () => {
-      const entry = this.index.require(id);
+      // Already gone is the outcome asked for.
+      const entry = this.index.get(id);
+      if (!entry) return;
       if (entry.id === this.index.rootId) throw new StorageError('invalid', 'The root cannot be deleted');
       // Where its bytes are, read before the index forgets the subtree.
       const files = this.index.subtree(id).filter((item) => !item.isFolder).map((item) => this.pathOf(item));

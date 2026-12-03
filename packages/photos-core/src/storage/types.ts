@@ -166,6 +166,7 @@ export interface StorageAdapter {
   /**
    * Deletes for good. Only for files the app owns and replaces (journal
    * roll-ups, old snapshots, stale previews). Never called on originals.
+   * A file that is already gone is not an error: that is the outcome asked for.
    */
   deletePermanently(id: FileId, options?: CallOptions): Promise<void>;
 

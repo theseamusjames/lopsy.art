@@ -246,6 +246,13 @@ export function runAdapterContract(name: string, makeAdapter: () => Promise<Stor
       expect(ids(await adapter.listChildren(root.id))).not.toContain(file.id);
     });
 
+    it('takes a file that is already gone as deleted', async () => {
+      const file = await adapter.createFile({ parentId: root.id, name: 'gone.txt', mimeType: 'text/plain' }, text('bye'));
+      await adapter.deletePermanently(file.id);
+      await adapter.deletePermanently(file.id);
+      expect(await adapter.getFile(file.id)).toBeNull();
+    });
+
     it('ends any call whose signal has fired with aborted', async () => {
       const file = await adapter.createFile({ parentId: root.id, name: 'kept.txt', mimeType: 'text/plain' }, text('k'));
       const controller = new AbortController();

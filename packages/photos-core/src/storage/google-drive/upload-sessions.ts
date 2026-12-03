@@ -21,6 +21,8 @@ export interface UploadSessionStore {
   get(key: string): Promise<UploadSessionRecord | null>;
   set(key: string, record: UploadSessionRecord): Promise<void>;
   delete(key: string): Promise<void>;
+  /** Drops every record last updated before `updatedBefore` (milliseconds since the epoch). */
+  prune(updatedBefore: number): Promise<void>;
 }
 
 export class MemoryUploadSessionStore implements UploadSessionStore {
@@ -36,6 +38,10 @@ export class MemoryUploadSessionStore implements UploadSessionStore {
 
   async delete(key: string): Promise<void> {
     this.records.delete(key);
+  }
+
+  async prune(updatedBefore: number): Promise<void> {
+    for (const [key, record] of this.records) if (record.updatedAt < updatedBefore) this.records.delete(key);
   }
 
   get size(): number {
@@ -72,6 +78,25 @@ export class IndexedDbUploadSessionStore implements UploadSessionStore {
 
   async delete(key: string): Promise<void> {
     await this.run('readwrite', (store) => store.delete(key));
+  }
+
+  async prune(updatedBefore: number): Promise<void> {
+    const db = await this.open();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(IndexedDbUploadSessionStore.STORE, 'readwrite');
+      const request = transaction.objectStore(IndexedDbUploadSessionStore.STORE).openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        // A record that is not one (anything on this origin can write here) goes too.
+        const value: unknown = cursor.value;
+        if (!isRecord(value) || value.updatedAt < updatedBefore) cursor.delete();
+        cursor.continue();
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB transaction failed'));
+      transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
+    });
   }
 
   private open(): Promise<IDBDatabase> {

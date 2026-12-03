@@ -45,7 +45,22 @@ const MIB = 1024 * KIB;
 const CHUNK_GRANULARITY = 256 * KIB;
 /** IDs fetched per files.generateIds call. */
 const ID_BATCH = 100;
-const RATE_LIMIT_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded']);
+/** 403 reasons that mean "slow down": retried after a backoff. */
+const RATE_LIMIT_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'dailyLimitExceeded', 'sharingRateLimitExceeded']);
+/** 403 reasons that mean the Drive (or a folder in it) can take no more. */
+const FULL_REASONS = new Set([
+  'storageQuotaExceeded',
+  'quotaExceeded',
+  'activeItemCreationLimitExceeded',
+  'numChildrenInNonRootLimitExceeded',
+  'teamDriveFileLimitExceeded',
+]);
+/** Said for every 'quota-exceeded', whatever Drive's own words: the layers above show it as it is. */
+export const DRIVE_FULL_MESSAGE = 'Your Google Drive is full. Free some space in Drive, then try again.';
+/** Upload sessions older than this are dropped: Drive keeps a session for a week. */
+const UPLOAD_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+/** File IDs whose mimeType and parents are remembered, newest kept. */
+const META_CACHE_SIZE = 10_000;
 /** Drive's alias for the user's My Drive folder, accepted wherever a file ID is. */
 export const MY_DRIVE = 'root';
 const MY_DRIVE_FOLDER: StoredFile = {
@@ -93,6 +108,12 @@ export interface GoogleDriveAdapterOptions {
   readonly timers?: Timers;
 }
 
+/** What the adapter remembers of a file to spare a GET: its type (for uploads) and Drive's parents (for moves). */
+interface FileMeta {
+  readonly mimeType: string;
+  readonly parents: readonly string[];
+}
+
 export class GoogleDriveAdapter implements StorageAdapter {
   readonly kind = 'google-drive' as const;
   readonly label: string;
@@ -106,6 +127,8 @@ export class GoogleDriveAdapter implements StorageAdapter {
   private readonly api: string;
   private readonly upload: string;
   private readonly sessions: UploadSessionStore | null;
+  private sessionsPruned = false;
+  private readonly meta = new Map<FileId, FileMeta>();
   /** My Drive's real ID, once a create there has shown it; files there name it as their parent. */
   private myDriveId: string | null = null;
   private readonly idPool: string[] = [];
@@ -221,12 +244,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
     const resumed = await this.resumeSaved(id, content, options, (stored) => stored.id === id);
     if (resumed) return resumed;
     // Drive takes an upload's Content-Type as the file's new mimeType, so send the current one.
-    const current = await this.json({
-      method: 'GET',
-      url: this.url(`/files/${encodeURIComponent(id)}`, { fields: 'mimeType' }),
-      signal: options.signal,
-    });
-    const mimeType = isRecord(current) && isString(current.mimeType) ? current.mimeType : 'application/octet-stream';
+    const mimeType = (await this.metaOf(id, options.signal)).mimeType;
     const path = `${this.upload}/files/${encodeURIComponent(id)}`;
     if (content.size >= this.resumableThreshold) {
       return this.resumable('PATCH', path, id, {}, mimeType, content, options);
@@ -250,12 +268,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
   }
 
   async move(id: FileId, newParentId: FileId, options: CallOptions = {}): Promise<StoredFile> {
-    const current = await this.json({
-      method: 'GET',
-      url: this.url(`/files/${encodeURIComponent(id)}`, { fields: 'parents' }),
-      signal: options.signal,
-    });
-    const parents = isRecord(current) && Array.isArray(current.parents) ? current.parents.filter(isString) : [];
+    const parents = (await this.metaOf(id, options.signal)).parents;
     return this.stored(
       await this.json({
         method: 'PATCH',
@@ -332,15 +345,21 @@ export class GoogleDriveAdapter implements StorageAdapter {
     await this.patchMetadata(id, { trashed: false }, options.signal);
   }
 
+  /** A file already gone is success: a retry after a lost reply finds its own delete done. */
   async deletePermanently(id: FileId, options: CallOptions = {}): Promise<void> {
-    await this.http.withRetry(options.signal, async () => {
-      const response = await this.http.attempt({
-        method: 'DELETE',
-        url: this.url(`/files/${encodeURIComponent(id)}`, { fields: 'id' }),
-        signal: options.signal,
+    try {
+      await this.http.withRetry(options.signal, async () => {
+        const response = await this.http.attempt({
+          method: 'DELETE',
+          url: this.url(`/files/${encodeURIComponent(id)}`, { fields: 'id' }),
+          signal: options.signal,
+        });
+        await response.body?.cancel().catch(() => undefined);
       });
-      await response.body?.cancel().catch(() => undefined);
-    });
+    } catch (error) {
+      if (!isStorageError(error) || error.code !== 'not-found') throw error;
+    }
+    this.meta.delete(id);
   }
 
   async getChangeCursor(options: CallOptions = {}): Promise<string> {
@@ -365,8 +384,12 @@ export class GoogleDriveAdapter implements StorageAdapter {
     const changes: StorageChange[] = [];
     for (const raw of body.changes) {
       if (!isRecord(raw) || !isString(raw.fileId)) continue;
-      if (raw.removed === true || !isRecord(raw.file)) changes.push({ fileId: raw.fileId, file: null });
-      else changes.push({ fileId: raw.fileId, file: this.stored(raw.file) });
+      if (raw.removed === true || !isRecord(raw.file)) {
+        this.meta.delete(raw.fileId);
+        changes.push({ fileId: raw.fileId, file: null });
+      } else {
+        changes.push({ fileId: raw.fileId, file: this.stored(raw.file) });
+      }
     }
     const next = isString(body.nextPageToken) ? body.nextPageToken : null;
     const fresh = isString(body.newStartPageToken) ? body.newStartPageToken : null;
@@ -443,10 +466,40 @@ export class GoogleDriveAdapter implements StorageAdapter {
     return `${this.api}${path}?${query(params)}`;
   }
 
-  /** A file resource as a StoredFile, with My Drive as a parent named the way `getRoot` names it. */
+  /**
+   * A file resource as a StoredFile, with My Drive as a parent named the
+   * way `getRoot` names it. Remembers the file's type and Drive's parents.
+   */
   private stored(raw: unknown): StoredFile {
     const file = toStoredFile(raw);
+    this.remember(file.id, { mimeType: file.mimeType, parents: isRecord(raw) && Array.isArray(raw.parents) ? raw.parents.filter(isString) : [] });
     return file.parentId === null ? file : { ...file, parentId: this.parentIdOf(file.parentId) };
+  }
+
+  private remember(id: FileId, meta: FileMeta): void {
+    this.meta.delete(id);
+    this.meta.set(id, meta);
+    if (this.meta.size > META_CACHE_SIZE) {
+      const oldest = this.meta.keys().next().value;
+      if (oldest !== undefined) this.meta.delete(oldest);
+    }
+  }
+
+  /**
+   * A file's type and parents: remembered from the last answer about it,
+   * else asked for. Only this adapter changes them (Photonamous creates
+   * and moves its own files), and the change feed refreshes them.
+   */
+  private async metaOf(id: FileId, signal: AbortSignal | undefined): Promise<FileMeta> {
+    const known = this.meta.get(id);
+    if (known) return known;
+    const body = await this.json({ method: 'GET', url: this.url(`/files/${encodeURIComponent(id)}`, { fields: 'mimeType,parents' }), signal });
+    const meta: FileMeta = {
+      mimeType: isRecord(body) && isString(body.mimeType) ? body.mimeType : 'application/octet-stream',
+      parents: isRecord(body) && Array.isArray(body.parents) ? body.parents.filter(isString) : [],
+    };
+    this.remember(id, meta);
+    return meta;
   }
 
   private parentIdOf(driveId: string): FileId {
@@ -545,6 +598,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
   ): Promise<StoredFile | null> {
     const key = options.resumeKey;
     if (!this.sessions || key === undefined || content.size < this.resumableThreshold) return null;
+    await this.pruneSessions();
     const saved = await this.sessions.get(key);
     if (!saved) return null;
     if (saved.target !== target || saved.totalBytes !== content.size || !this.isUploadSession(saved.sessionUri)) {
@@ -579,6 +633,15 @@ export class GoogleDriveAdapter implements StorageAdapter {
     return null;
   }
 
+  /** Once per adapter: forgets upload sessions Drive has expired by now. A failure only leaves them for next time. */
+  private async pruneSessions(): Promise<void> {
+    if (!this.sessions || this.sessionsPruned) return;
+    this.sessionsPruned = true;
+    await this.sessions.prune(this.now() - UPLOAD_SESSION_MAX_AGE_MS).catch((error: unknown) => {
+      console.warn('Could not prune old upload sessions:', error);
+    });
+  }
+
   /** Whether a session URI is on Drive's upload endpoint; a session elsewhere would receive the token and the bytes. */
   private isUploadSession(uri: string): boolean {
     let url: URL;
@@ -605,6 +668,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
 
   private async saveSession(key: string | undefined, record: Omit<UploadSessionRecord, 'updatedAt'>): Promise<void> {
     if (!this.sessions || key === undefined) return;
+    await this.pruneSessions();
     await this.sessions.set(key, { ...record, updatedAt: this.now() });
   }
 
@@ -618,12 +682,14 @@ export class GoogleDriveAdapter implements StorageAdapter {
     const total = content.size;
     const signal = options.signal;
     let offset = startOffset;
+    // Failed tries of the chunk at `offset`; each failure counts once, so a chunk gets `maxAttempts` tries.
     let failures = 0;
     options.onProgress?.(offset, total);
     for (;;) {
       throwIfAborted(signal);
       const end = Math.min(offset + this.chunkSize, total);
       let response: Response;
+      let failed = false;
       try {
         response = await this.http.attempt({
           method: 'PUT',
@@ -637,6 +703,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
         if (!isStorageError(error) || !error.retryable) throw error;
         failures += 1;
         if (failures >= this.maxAttempts) throw error;
+        failed = true;
         await this.http.waitToRetry(failures - 1, error, signal);
         response = await this.querySession(session, total, signal);
       }
@@ -646,7 +713,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
         if (received > offset) {
           failures = 0;
           await this.saveSession(options.resumeKey, { sessionUri: session, totalBytes: total, offset: received, target });
-        } else {
+        } else if (!failed) {
           // No progress (or a Range header the browser may not read): never resend the same chunk for ever.
           failures += 1;
           if (failures >= this.maxAttempts) {
@@ -742,7 +809,8 @@ async function toStorageError(response: Response, now: number): Promise<HttpStor
     // Not every error has a JSON body (proxies, dropped bodies); the status alone decides then.
   }
   const retryAfter = parseRetryAfter(response.headers.get('Retry-After'), now);
-  return new HttpStorageError(errorCode(status, reason), message, retryAfter, { status });
+  const code = errorCode(status, reason);
+  return new HttpStorageError(code, code === 'quota-exceeded' ? DRIVE_FULL_MESSAGE : message, retryAfter, { status });
 }
 
 function errorCode(status: number, reason: string): StorageErrorCode {
@@ -750,7 +818,7 @@ function errorCode(status: number, reason: string): StorageErrorCode {
   if (status === 429) return 'rate-limited';
   if (status === 403) {
     if (RATE_LIMIT_REASONS.has(reason)) return 'rate-limited';
-    if (reason === 'storageQuotaExceeded') return 'quota-exceeded';
+    if (FULL_REASONS.has(reason)) return 'quota-exceeded';
     if (reason === 'appNotAuthorizedToFile') return 'not-found';
     if (reason === 'insufficientPermissions' || reason === 'authError') return 'auth';
     return 'invalid';

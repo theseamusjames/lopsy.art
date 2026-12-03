@@ -198,6 +198,8 @@ export class MemoryAdapter implements StorageAdapter {
   async deletePermanently(id: FileId, options: CallOptions = {}): Promise<void> {
     await this.enter('deletePermanently', options.signal);
     if (id === this.index.rootId) throw new StorageError('invalid', 'The root cannot be deleted');
+    // Already gone is the outcome asked for.
+    if (!this.index.get(id)) return;
     for (const entry of this.index.remove(id)) this.contents.delete(entry.id);
   }
 
