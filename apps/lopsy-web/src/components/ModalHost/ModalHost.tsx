@@ -18,6 +18,7 @@ import { BrushModal } from '../BrushModal/BrushModal';
 import { StrokePathModal } from '../StrokePathModal/StrokePathModal';
 import { Button } from '../Button/Button';
 import styles from './ModalHost.module.css';
+import { ProgressBar } from '@lopsy/ui/ProgressBar';
 
 /**
  * Renders whichever modal is currently open in the ui-store slot. Also
@@ -159,7 +160,7 @@ export function ModalHost() {
     case 'adjustmentLayerInfo':
       return <AdjustmentLayerInfoModal onClose={closeModal} />;
     case 'loading':
-      return <LoadingOverlay message={modal.message} />;
+      return <LoadingOverlay message={modal.message} detail={modal.detail} progress={modal.progress} />;
   }
 }
 
@@ -194,11 +195,25 @@ function AdjustmentLayerInfoModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function LoadingOverlay({ message }: { message: string }) {
+export interface LoadingOverlayProps {
+  readonly message: string;
+  /** A line under the message: what to expect. */
+  readonly detail?: string;
+  /**
+   * A bar under the message: how far, 0 to 1, or null for one that keeps
+   * sliding (it moves on the compositor, so also while a decode blocks the
+   * page). Absent: no bar.
+   */
+  readonly progress?: number | null;
+}
+
+export function LoadingOverlay({ message, detail, progress }: LoadingOverlayProps) {
   return (
     <div className={styles.overlay} role="dialog" aria-modal="true" aria-label={message}>
       <div className={styles.loadingContent}>
         {message}
+        {progress !== undefined && <ProgressBar className={styles.loadingBar} fraction={progress} label={message} />}
+        {detail && <p className={styles.loadingDetail}>{detail}</p>}
       </div>
     </div>
   );

@@ -48,9 +48,23 @@
 }
 
 .loadingContent {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   background: var(--color-bg-secondary, #1e1e1e);
   border-radius: var(--radius-lg, 8px);
   padding: 24px 32px;
   color: var(--color-text-primary, #e0e0e0);
   font-size: var(--font-size-sm, 13px);
+}
+
+.loadingBar {
+  width: 240px;
+}
+
+.loadingDetail {
+  margin: 0;
+  max-width: 240px;
+  color: var(--color-text-secondary, #a0a0a0);
+  font-size: var(--font-size-xs, 11px);
 }

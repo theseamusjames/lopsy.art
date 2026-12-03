@@ -52,9 +52,14 @@ interface DngMeta {
   toneCurve: [number, number][];
 }
 
+/** Said under a RAW import's bar: a large file takes seconds, more on a slower computer. */
+export const RAW_OPEN_DETAIL = 'Large RAW files take a few seconds.';
+
 export async function importDngFile(data: Uint8Array, name: string): Promise<void> {
   const ui = useUIStore.getState();
-  ui.openModal({ kind: 'loading', message: 'Opening DNG…' });
+  // The decode is one call on this thread, which cannot say how far it has got: a bar that slides, which the
+  // compositor keeps moving while the decode blocks the page.
+  ui.openModal({ kind: 'loading', message: 'Opening DNG…', detail: RAW_OPEN_DETAIL, progress: null });
 
   try {
     await importDngFileInner(data, name);
@@ -86,9 +91,10 @@ async function importDngFileInner(data: Uint8Array, name: string): Promise<void>
 
   // Yield two frames: the first lets the render loop sync the initial
   // document size (avoiding a recursive borrow in wasm_bindgen's RefCell),
-  // the second ensures the browser actually paints the loading modal before
-  // we block the main thread with the WASM decode. rAF callbacks run before
-  // paint, so a single yield would commit the DOM but never paint it.
+  // the second ensures the browser actually paints the loading modal, and
+  // hands its bar's animation to the compositor, before we block the main
+  // thread with the WASM decode. rAF callbacks run before paint, so a
+  // single yield would commit the DOM but never paint it.
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 

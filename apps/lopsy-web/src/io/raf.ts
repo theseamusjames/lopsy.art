@@ -18,10 +18,12 @@ import { track } from '../app/track';
 import { decodeRafInWorkers } from './raf-decode';
 import { getDocumentSizeLimit } from '../engine-wasm/gpu-limits';
 import { assertFitsDocument } from './image-too-large';
+import { RAW_OPEN_DETAIL } from './dng';
 
 export async function importRafFile(data: Uint8Array, name: string): Promise<void> {
   const ui = useUIStore.getState();
-  ui.openModal({ kind: 'loading', message: 'Opening RAF…' });
+  // Not known while the file is prepared; then each band of the workers' decode fills the bar.
+  ui.openModal({ kind: 'loading', message: 'Opening RAF…', detail: RAW_OPEN_DETAIL, progress: null });
 
   try {
     await importRafFileInner(data, name);
@@ -51,6 +53,7 @@ async function importRafFileInner(data: Uint8Array, name: string): Promise<void>
       assertFitsDocument(prepared.width, prepared.height, getDocumentSizeLimit());
       into.target = await startDocument();
     },
+    (bandsDone, bandCount) => useUIStore.getState().setLoadingProgress(bandCount > 0 ? bandsDone / bandCount : null),
   );
   const { target } = into;
   if (!target) return;

@@ -64,11 +64,13 @@ async function renderBands(
   meta: RafPrepareMeta,
   paramsJson: string,
   onBand: (band: RafBandPixels) => void,
+  onProgress: (bandsDone: number, bandCount: number) => void,
 ): Promise<void> {
   const plan = rafPlanBands(meta.mosaicHeight, workers.length * RAF_BANDS_PER_WORKER);
   const bandCount = plan.length / 4;
   const w = meta.mosaicWidth;
   let next = 0;
+  let done = 0;
 
   const drain = async (worker: Worker): Promise<void> => {
     while (next < bandCount) {
@@ -82,6 +84,8 @@ async function renderBands(
       );
       if (res.kind !== 'band') throw new Error(`RAF worker sent ${res.kind} for band ${index}`);
       onBand(res);
+      done += 1;
+      onProgress(done, bandCount);
     }
   };
 
@@ -93,13 +97,15 @@ async function renderBands(
  * image's metadata once the frame is prepared, before any band renders; if
  * it rejects, the decode stops there. `onBand` then receives each finished
  * band (already oriented, positioned in the final image) as soon as it is
- * ready, in no particular order. Resolves with the image metadata once
- * every band has been delivered.
+ * ready, in no particular order, and `onProgress` the bands delivered so
+ * far, of how many. Resolves with the image metadata once every band has
+ * been delivered.
  */
 export async function decodeRafInWorkers(
   data: Uint8Array,
   onBand: (meta: RafPrepareMeta, band: RafBandPixels) => void,
   onPrepared: (meta: RafPrepareMeta) => Promise<void> | void = () => undefined,
+  onProgress: (bandsDone: number, bandCount: number) => void = () => undefined,
 ): Promise<RafPrepareMeta> {
   const module = await compileWasmModule();
   const workers = Array.from({ length: rafWorkerCount(navigator.hardwareConcurrency) }, () => spawnWorker(module));
@@ -112,7 +118,7 @@ export async function decodeRafInWorkers(
     const meta = JSON.parse(prepared.metaJson) as RafPrepareMeta;
     await onPrepared(meta);
 
-    await renderBands(workers, prepared.mosaic, meta, prepared.paramsJson, (band) => onBand(meta, band));
+    await renderBands(workers, prepared.mosaic, meta, prepared.paramsJson, (band) => onBand(meta, band), onProgress);
     return meta;
   } finally {
     for (const worker of workers) worker.terminate();

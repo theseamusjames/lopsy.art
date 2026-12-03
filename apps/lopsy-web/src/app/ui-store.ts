@@ -149,7 +149,14 @@ export type ModalState =
   | { kind: 'strokePath'; pathId: string }
   | { kind: 'guideColor' }
   | { kind: 'brush' }
-  | { kind: 'loading'; message: string }
+  | {
+      kind: 'loading';
+      message: string;
+      /** A line under the message: what to expect. */
+      detail?: string;
+      /** A bar: how far, 0 to 1, or null while that is not known. Absent: no bar. */
+      progress?: number | null;
+    }
   | { kind: 'adjustmentLayerInfo' };
 
 export interface SnapLine {
@@ -264,6 +271,8 @@ interface UIState {
   closeModal: () => void;
   /** Close only if the currently-open modal matches this kind (no-op otherwise). */
   closeModalOfKind: (kind: ModalState['kind']) => void;
+  /** The open loading modal's bar (no-op when no loading modal is open). */
+  setLoadingProgress: (progress: number | null) => void;
   /** Backward-compat setter — use openModal/closeModalOfKind for new code. */
   setShowNewDocumentModal: (show: boolean) => void;
   /** Backward-compat setter — use openModal/closeModalOfKind for new code. */
@@ -435,6 +444,11 @@ export const useUIStore = create<UIState>((set, get) => ({
   closeModal: () => set({ modal: null }),
   closeModalOfKind: (kind) => {
     if (get().modal?.kind === kind) set({ modal: null });
+  },
+  setLoadingProgress: (progress) => {
+    const modal = get().modal;
+    if (modal?.kind !== 'loading' || modal.progress === progress) return;
+    set({ modal: { ...modal, progress } });
   },
   setShowNewDocumentModal: (show) => {
     if (show) get().openModal({ kind: 'newDocument' });
