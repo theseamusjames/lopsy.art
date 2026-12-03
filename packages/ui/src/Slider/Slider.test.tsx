@@ -244,6 +244,17 @@ describe('Slider', () => {
     expect(onCommit).toHaveBeenCalledTimes(2);
   });
 
+  it('steps a logarithmic value down with ArrowDown and up with ArrowUp', () => {
+    const onCommit = vi.fn();
+    const host = render(<Stateful initial={100} min={1} max={10000} step={0.25} scale="log" label="Size" onCommit={onCommit} />);
+    const box = valueBoxOf(host);
+    act(() => box.focus());
+    fire(box, 'keydown', { key: 'ArrowDown' });
+    expect(onCommit).toHaveBeenLastCalledWith(expect.closeTo(10, 6));
+    fire(box, 'keydown', { key: 'ArrowUp' });
+    expect(onCommit).toHaveBeenLastCalledWith(expect.closeTo(100, 6));
+  });
+
   it('disables the range and the value box, and ignores a double-click', () => {
     const onChange = vi.fn();
     const onCommit = vi.fn();

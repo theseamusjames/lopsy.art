@@ -213,7 +213,7 @@ export function Slider({
         }
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        const raw = scale === 'log' ? nextValueLog(value, step, min, max) : value - step;
+        const raw = scale === 'log' ? nextValueLog(value, -step, min, max) : value - step;
         const next = clamp(raw, min, max);
         if (next !== value) {
           onDragStart?.();
