@@ -419,16 +419,17 @@ impl TexturePool {
     }
 
     /// `entry`'s pending clear, made now through a framebuffer of the
-    /// pool's own. Whatever framebuffer, viewport, scissor test and write
-    /// mask were set are set again afterwards, so a clear made in the
-    /// middle of other work changes nothing else.
+    /// pool's own. Whatever draw and read framebuffers, viewport, scissor
+    /// test, write mask and clear colour were set are set again afterwards,
+    /// so a clear made in the middle of other work changes nothing else.
     fn flush(&self, entry: &TextureEntry) {
         if !entry.clear_pending.replace(false) {
             return;
         }
         let gl = &self.gl;
         let Some(fbo) = self.clear_fbo.get_or_init(|| gl.create_framebuffer()).as_ref() else { return };
-        let bound = gl.get_parameter(WebGl2RenderingContext::FRAMEBUFFER_BINDING).ok().and_then(|v| v.dyn_into::<web_sys::WebGlFramebuffer>().ok());
+        let bound = |which| gl.get_parameter(which).ok().and_then(|v| v.dyn_into::<web_sys::WebGlFramebuffer>().ok());
+        let (draw, read) = (bound(WebGl2RenderingContext::DRAW_FRAMEBUFFER_BINDING), bound(WebGl2RenderingContext::READ_FRAMEBUFFER_BINDING));
         let viewport = gl.get_parameter(WebGl2RenderingContext::VIEWPORT).ok().and_then(|v| v.dyn_into::<js_sys::Int32Array>().ok());
         let is_scissored = gl.is_enabled(WebGl2RenderingContext::SCISSOR_TEST);
         let mask = gl.get_parameter(WebGl2RenderingContext::COLOR_WRITEMASK).ok().map(|v| js_sys::Array::from(&v));
@@ -451,7 +452,8 @@ impl TexturePool {
         // Detached, so the pool's framebuffer never keeps a texture alive.
         gl.framebuffer_texture_2d(WebGl2RenderingContext::FRAMEBUFFER, WebGl2RenderingContext::COLOR_ATTACHMENT0, WebGl2RenderingContext::TEXTURE_2D, None, 0);
 
-        gl.bind_framebuffer(WebGl2RenderingContext::FRAMEBUFFER, bound.as_ref());
+        gl.bind_framebuffer(WebGl2RenderingContext::DRAW_FRAMEBUFFER, draw.as_ref());
+        gl.bind_framebuffer(WebGl2RenderingContext::READ_FRAMEBUFFER, read.as_ref());
         if let Some(v) = viewport.filter(|v| v.length() == 4) {
             gl.viewport(v.get_index(0), v.get_index(1), v.get_index(2), v.get_index(3));
         }
