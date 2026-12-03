@@ -25,7 +25,6 @@ import type { ReceivedSave } from '@lopsy/handoff/photos';
 import type { HandoffSource } from '@lopsy/handoff/messages';
 import type { PreviewRenderer } from '@lopsy/photos-core/import/types';
 import type { Asset, AssetId, LibrarySession, VersionId } from '@lopsy/photos-core/library/types';
-import type { PhotosLibrarySession } from '@lopsy/photos-core/library/session';
 import type { FileId, StoredFile } from '@lopsy/photos-core/storage/types';
 import { sha256Hex } from '@lopsy/photos-core/import/hash';
 import { newId } from '@lopsy/photos-core/library/ids';
@@ -246,15 +245,9 @@ export interface DocumentFacts {
   readonly height: number | null;
 }
 
-/**
- * photos-core's session has `setAssetFacts`; the development backend's
- * session does not, and there the document keeps its first facts.
- */
-type SessionWithFacts = LibrarySession & Partial<Pick<PhotosLibrarySession, 'setAssetFacts'>>;
-
 function recordFacts(session: LibrarySession, assetId: AssetId, facts: DocumentFacts): void {
   // The originals cache keys on sha256, so a document updated in place must record its new hash.
-  (session as SessionWithFacts).setAssetFacts?.(assetId, facts);
+  session.setAssetFacts(assetId, facts);
 }
 
 /**

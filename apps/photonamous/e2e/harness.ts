@@ -41,7 +41,7 @@ export const HOLD_WORKING_IMAGE = 'full-size-delay=never';
 
 /**
  * The Edit harness. `fullSize: 'held'` keeps a photo on its working image until the full size is asked for
- * (`HOLD_WORKING_IMAGE`). `iso` makes every photo opened say it was taken at that ISO (`?iso=`, harness-asset.ts
+ * (`HOLD_WORKING_IMAGE`). `iso` makes every photo opened say it was taken at that ISO (`?iso=`, edit/standalone-asset.ts
  * `harnessIsoFrom`), for a RAW's sharpening and noise-reduction defaults; without it a photo's ISO is unknown.
  */
 export async function openHarness(page: Page, options: { readonly fullSize?: 'auto' | 'held'; readonly iso?: number } = {}): Promise<void> {

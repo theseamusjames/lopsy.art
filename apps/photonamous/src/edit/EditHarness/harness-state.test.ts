@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
 import { applyChanges } from '../edit-controls';
-import { harnessAsset } from './harness-asset';
+import { harnessAsset } from '../standalone-asset';
 import { EMPTY_HARNESS, currentPhoto, currentVersion, harnessReducer, type HarnessState } from './harness-state';
 
 const a = harnessAsset('a', 'a.jpg', 1, 'jpeg', 'image/jpeg');

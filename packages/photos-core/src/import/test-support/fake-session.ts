@@ -203,6 +203,9 @@ export class FakeLibrarySession implements LibrarySession {
   setSetting(): void {
     unused('setSetting');
   }
+  setAssetFacts(): void {
+    unused('setAssetFacts');
+  }
   undoLibrary(): string | null {
     return null;
   }

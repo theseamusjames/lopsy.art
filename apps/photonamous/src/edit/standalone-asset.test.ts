@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
-import { formatOf, harnessAsset, harnessIsoFrom, harnessVersion } from './harness-asset';
+import { formatOf, harnessAsset, harnessIsoFrom, harnessVersion } from './standalone-asset';
 
 describe('formatOf', () => {
   it('reads the extension first, then the type', () => {

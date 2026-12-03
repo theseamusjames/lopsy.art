@@ -335,6 +335,9 @@ export interface BatchOptions {
   readonly onProgress?: (done: number, total: number) => void;
 }
 
+/** The file facts a re-saved document can change. */
+export type DocumentFacts = Partial<Pick<AssetFacts, 'sha256' | 'byteSize' | 'width' | 'height' | 'renderFileId'>>;
+
 export interface LibrarySession {
   readonly libraryId: string;
   readonly deviceId: string;
@@ -392,6 +395,13 @@ export interface LibrarySession {
   setAlbumMembers(albumId: AlbumId, members: readonly AlbumMember[], present: boolean): void;
 
   setSetting(key: string, value: Json): void;
+
+  /**
+   * Updates a document's file facts after it was saved again in place
+   * (spec 6.12). Documents only: an original's facts never change, and the
+   * originals cache keys on its sha256. Throws for anything else.
+   */
+  setAssetFacts(assetId: AssetId, facts: DocumentFacts): void;
 
   /**
    * Sets recipe values on each version as its own history step labelled

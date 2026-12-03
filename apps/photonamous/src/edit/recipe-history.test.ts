@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
-import { applyChanges } from '../edit-controls';
+import { applyChanges } from './edit-controls';
 import { historySteps, pushStep, redoStep, startHistory, undoStep } from './recipe-history';
 
 describe('recipe history', () => {

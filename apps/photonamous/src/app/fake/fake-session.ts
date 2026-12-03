@@ -29,7 +29,7 @@ import type {
   Version,
   VersionId,
 } from '@lopsy/photos-core/library/types';
-import type { DocumentFacts } from '@lopsy/photos-core/library/session';
+import type { DocumentFacts } from '@lopsy/photos-core/library/types';
 import {
   DEFAULT_RECIPE,
   isRecipeGroupId,

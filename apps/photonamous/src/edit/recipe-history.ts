@@ -1,4 +1,4 @@
-/** The edit harness's in-memory history: a recipe with undo and redo. */
+/** An in-memory history for an Edit view with no library (the harness, a grade from Lopsy): a recipe with undo and redo. */
 
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { HistoryStep } from '@lopsy/photos-core/library/types';

@@ -48,8 +48,8 @@ import type {
   AlbumMember,
   AssetId,
   BatchOptions,
-  AssetFacts,
   AssetMarks,
+  DocumentFacts,
   HistoryStep,
   Json,
   LibraryLayout,
@@ -300,16 +300,9 @@ function analyseHistory(writes: readonly RecipeWrite[]): StepInfo[] {
 export interface PhotosLibrarySession extends LibrarySession {
   /** Records what a repair found for the assets' originals (shown as a badge). */
   setOriginalStatus(assetIds: readonly AssetId[], status: OriginalStatus): void;
-  /**
-   * Updates a document's file facts after it was saved again in place
-   * (spec 6.12). Documents only: an original's facts never change, and the
-   * originals cache keys on its sha256. Throws for anything else.
-   */
-  setAssetFacts(assetId: AssetId, facts: DocumentFacts): void;
 }
 
-/** The file facts a re-saved document can change. */
-export type DocumentFacts = Partial<Pick<AssetFacts, 'sha256' | 'byteSize' | 'width' | 'height' | 'renderFileId'>>;
+export type { DocumentFacts };
 
 export class NotADocumentError extends Error {
   constructor(assetId: AssetId) {

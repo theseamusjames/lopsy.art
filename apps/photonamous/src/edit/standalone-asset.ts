@@ -1,4 +1,8 @@
-/** Builds the library records the Edit view needs for a file opened in the harness. */
+/**
+ * Builds the library records the Edit view needs for a photo that has no
+ * library: a file opened in the development harness, or a layer Lopsy sent
+ * to grade (GradeScreen).
+ */
 
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, ImageFormat, PreviewRef, Version } from '@lopsy/photos-core/library/types';
