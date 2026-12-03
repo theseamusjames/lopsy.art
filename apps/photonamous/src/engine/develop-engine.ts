@@ -705,6 +705,13 @@ export interface DevelopEngine {
   isLost(): boolean;
   /** Called once, when the GPU objects are lost. */
   onLost(listener: () => void): () => void;
+  /**
+   * Called with what the engine refused to take of the recipe (a setter
+   * that threw: a value it will not hold, a texture it could not get),
+   * once until it takes it again. The picture is then without that part
+   * of the edit; the next change sends it again.
+   */
+  onRefused(listener: (what: string) => void): () => void;
   dispose(): void;
 }
 
@@ -1092,6 +1099,15 @@ export async function createDevelopEngine(canvas: HTMLCanvasElement, options: De
 }
 
 /** Frees an engine whose start failed; a second failure while freeing it must not hide the first. */
+/** A clear after a refused setter (`send`): what it can do, and nothing said if it cannot. */
+function quietly(call: () => void): void {
+  try {
+    call();
+  } catch {
+    // The refusal before it was told.
+  }
+}
+
 function freeQuietly(engine: Engine): void {
   try {
     freeEngine(engine);
@@ -1404,6 +1420,9 @@ class PhotoEngine implements DevelopEngine {
   /** The engine's id in the page, which a lost-device event names (`lostEngineId`). */
   private readonly id: number;
   private readonly lostListeners = new Set<() => void>();
+  /** What the engine refused and has not taken since (`send`): each is told once. */
+  private readonly refused = new Set<string>();
+  private readonly refusalListeners = new Set<(what: string) => void>();
   private readonly handleGpuLost = (event: Event) => {
     // Lets the browser restore the WebGL context, which the Edit view waits for.
     if (event.type === 'webglcontextlost') event.preventDefault();
@@ -2291,17 +2310,17 @@ class PhotoEngine implements DevelopEngine {
   private holdCameraProfile(profile: LoadedCameraProfile | null): boolean {
     const id = profile?.id ?? null;
     if (id === this.appliedCameraProfile) return true;
-    try {
+    const isSent = this.send('camera profile', () => {
       if (profile) setDevelopCameraProfile(this.engine, profile.bytes);
       else clearDevelopCameraProfile(this.engine);
+    });
+    if (isSent) {
       this.appliedCameraProfile = id;
       return true;
-    } catch (error) {
-      console.warn('Photonamous: the camera profile could not be used', error);
-      clearDevelopCameraProfile(this.engine);
-      this.appliedCameraProfile = null;
-      return false;
     }
+    quietly(() => clearDevelopCameraProfile(this.engine));
+    this.appliedCameraProfile = null;
+    return false;
   }
 
   /**
@@ -2363,8 +2382,8 @@ class PhotoEngine implements DevelopEngine {
         rawReferenceFor(this.rawDefaults, this.engineProfiles, white),
       );
       if (send) {
-        setRawDevelop(this.engine, send.json);
-        this.appliedRaw = send;
+        // What the engine holds is recorded only once it took it (review 1.6).
+        this.appliedRaw = this.send('RAW settings', () => setRawDevelop(this.engine, send.json)) ? send : null;
         this.invalidate();
       }
     }
@@ -2417,15 +2436,14 @@ class PhotoEngine implements DevelopEngine {
   private sendSpots(frame: AreaFrame): void {
     const key = spotsKey(this.recipe, frame);
     if (key === this.spotsKeyApplied) return;
-    this.spotsKeyApplied = key;
     const values = spotsValues(this.recipe, frame);
-    try {
+    const isSent = this.send('spot fixes', () => {
       if (values) setDevelopSpots(this.engine, values);
       else clearDevelopSpots(this.engine);
-    } catch (err) {
-      console.warn('Photonamous: the spot fixes could not be sent', err);
-      clearDevelopSpots(this.engine);
-    }
+    });
+    // Refused: none rather than the last ones, and sent again by the next change.
+    if (!isSent) quietly(() => clearDevelopSpots(this.engine));
+    this.spotsKeyApplied = isSent ? key : null;
     this.invalidate();
   }
 
@@ -2453,63 +2471,88 @@ class PhotoEngine implements DevelopEngine {
     const maskKeys = areas.map((area) => areaMaskKey(area, frame));
     const key = out ? `${Array.from(out.values).join(',')}|${overlay ?? ''}|${layerKeys.join(';')}|${maskKeys.join(';')}` : 'none';
     if (key === this.areasKey) return;
-    this.areasKey = key;
-    if (out) setImageAreas(this.engine, out.values);
-    else clearImageAreas(this.engine);
-    this.sendAreaMasks(areas, maskKeys, frame, out !== null);
+    // Each key is kept only once its call returned; a refused one is sent again by the next change (`send`).
+    this.areasKey = null;
+    this.invalidate();
+    const isAreasSent = this.send('masks', () => {
+      if (out) setImageAreas(this.engine, out.values);
+      else clearImageAreas(this.engine);
+    });
+    if (!isAreasSent) {
+      // What the engine holds of the areas is not known: all of it is sent again.
+      this.areaMaskKeys = [];
+      this.areaLayerKeys = [];
+      return;
+    }
+    const isMasksSent = this.sendAreaMasks(areas, maskKeys, frame, out !== null);
     // The engine keeps a layer by its area's place. Only a place whose layer changed is sent again: a place
     // that lost its area, or whose area is another one now, is cleared first.
     const sent = out ? this.areaLayerKeys : [];
+    const kept = [...layerKeys];
+    let isLayersSent = true;
     for (let index = 0; index < Math.max(sent.length, layerKeys.length); index++) {
       const layerKey = layerKeys[index] ?? '';
       if (layerKey === (sent[index] ?? '')) continue;
-      clearImageAreaLayer(this.engine, index);
-      const linear = linearLayers[index];
-      if (linear) {
-        if (linear.look) setDevelopAreaLook(this.engine, index, linear.look);
-        const tables = linear.curves();
-        if (tables) setDevelopAreaCurves(this.engine, index, tables);
-        if (linear.detail) setImageAreaDetail(this.engine, index, linear.detail);
-        if (linear.localContrast) setImageAreaLocalContrast(this.engine, index, linear.localContrast);
-        if (linear.finish) setImageAreaFinish(this.engine, index, linear.finish);
-      }
-      const layer = legacyLayers[index];
-      if (layer) {
-        if (layer.tone) setImageAreaTone(this.engine, index, ...layer.tone);
-        if (layer.curves) setImageAreaCurvesLut(this.engine, index, layer.curves);
-        if (layer.mixer) setImageAreaColorMixer(this.engine, index, layer.mixer);
-        if (layer.grade) setImageAreaColorGrading(this.engine, index, layer.grade);
-        if (layer.detail) setImageAreaDetail(this.engine, index, layer.detail);
-        if (layer.localContrast) setImageAreaLocalContrast(this.engine, index, layer.localContrast);
-        if (layer.finish) setImageAreaFinish(this.engine, index, layer.finish);
+      const isSent = this.send('mask’s adjustments', () => {
+        clearImageAreaLayer(this.engine, index);
+        const linear = linearLayers[index];
+        if (linear) {
+          if (linear.look) setDevelopAreaLook(this.engine, index, linear.look);
+          const tables = linear.curves();
+          if (tables) setDevelopAreaCurves(this.engine, index, tables);
+          if (linear.detail) setImageAreaDetail(this.engine, index, linear.detail);
+          if (linear.localContrast) setImageAreaLocalContrast(this.engine, index, linear.localContrast);
+          if (linear.finish) setImageAreaFinish(this.engine, index, linear.finish);
+        }
+        const layer = legacyLayers[index];
+        if (layer) {
+          if (layer.tone) setImageAreaTone(this.engine, index, ...layer.tone);
+          if (layer.curves) setImageAreaCurvesLut(this.engine, index, layer.curves);
+          if (layer.mixer) setImageAreaColorMixer(this.engine, index, layer.mixer);
+          if (layer.grade) setImageAreaColorGrading(this.engine, index, layer.grade);
+          if (layer.detail) setImageAreaDetail(this.engine, index, layer.detail);
+          if (layer.localContrast) setImageAreaLocalContrast(this.engine, index, layer.localContrast);
+          if (layer.finish) setImageAreaFinish(this.engine, index, layer.finish);
+        }
+      });
+      if (!isSent) {
+        // A key no layer has: this place is cleared and sent again next time.
+        kept[index] = '\u0000refused';
+        isLayersSent = false;
       }
     }
-    this.areaLayerKeys = layerKeys;
+    this.areaLayerKeys = kept;
     const index = out && overlay ? out.ids.indexOf(overlay) : -1;
-    setImageAreaOverlay(this.engine, index);
-    this.invalidate();
+    const isOverlaySent = this.send('mask overlay', () => setImageAreaOverlay(this.engine, index));
+    if (isMasksSent && isLayersSent && isOverlaySent) this.areasKey = key;
   }
 
   /**
    * Each composed area's mask, by its place, sent again only where its key
    * changed; `isKept` is false after `clearImageAreas`, which cleared them all.
    */
-  private sendAreaMasks(areas: readonly Area[], keys: readonly (string | null)[], frame: AreaFrame, isKept: boolean): void {
+  private sendAreaMasks(areas: readonly Area[], keys: readonly (string | null)[], frame: AreaFrame, isKept: boolean): boolean {
     const sent = isKept ? this.areaMaskKeys : [];
+    const kept = [...keys];
+    let isAllSent = true;
     for (let index = 0; index < Math.max(sent.length, keys.length); index++) {
       const key = keys[index] ?? null;
       if (key === (sent[index] ?? null)) continue;
       const area = areas[index];
-      const mask = key !== null && area ? areaMaskValues(area, frame) : null;
-      try {
+      const isSent = this.send('mask', () => {
+        const mask = key !== null && area ? areaMaskValues(area, frame) : null;
         if (mask) setImageAreaMask(this.engine, index, mask.components, mask.strokes);
         else clearImageAreaMask(this.engine, index);
-      } catch (err) {
-        console.warn('Photonamous: a mask could not be sent', err);
-        clearImageAreaMask(this.engine, index);
+      });
+      if (!isSent) {
+        // Refused: no mask at this place (never the last one), sent again by the next change.
+        quietly(() => clearImageAreaMask(this.engine, index));
+        kept[index] = '\u0000refused';
+        isAllSent = false;
       }
     }
-    this.areaMaskKeys = keys;
+    this.areaMaskKeys = kept;
+    return isAllSent;
   }
 
   /** Puts the framed image back in the layer, unturned and uncorrected, and forgets the copy kept for resampling it. */
@@ -2596,7 +2639,11 @@ class PhotoEngine implements DevelopEngine {
         this.restoreFramed();
       }
     }
-    this.turnLayer(angle);
+    // A turn the engine refuses: the framed image, unturned, and the Edit view told (`send`).
+    if (!this.send('straighten', () => this.turnLayer(angle))) {
+      this.restoreFramed();
+      this.invalidate();
+    }
   }
 
   /** The framed image back in the layer from the kept copy, nothing resampled (a lens pass that failed part-way). */
@@ -2637,6 +2684,9 @@ class PhotoEngine implements DevelopEngine {
       addLayer(this.engine, layerDesc(this.pristineId, width, height, false));
       duplicateLayerTexture(this.engine, this.layerId, this.pristineId);
     }
+    // Restored, the layer is the framed image: what is known of it is that, should the turn below throw.
+    this.appliedAngle = 0;
+    this.turnedRect = null;
     updateLayer(this.engine, layerDesc(this.layerId, width, height, true));
     beginLayerTransform(this.engine, this.layerId, 0, 0, width, height);
     const bounds = rotatedBounds(width, height, angle);
@@ -2644,9 +2694,13 @@ class PhotoEngine implements DevelopEngine {
     // and while the crop is edited the framed image, so nothing outside it is ever shown.
     const fits = bounds.width <= this.textureLimit && bounds.height <= this.textureLimit;
     const target = fits ? bounds : { x: 0, y: 0, width, height };
-    prepareLayerTransformTarget(this.engine, this.layerId, target.x, target.y, target.width, target.height);
-    compositeLayerTransformAffine(this.engine, inverseRotation(angle), width / 2, height / 2, width / 2, height / 2);
-    dropFloat(this.engine);
+    try {
+      prepareLayerTransformTarget(this.engine, this.layerId, target.x, target.y, target.width, target.height);
+      compositeLayerTransformAffine(this.engine, inverseRotation(angle), width / 2, height / 2, width / 2, height / 2);
+    } finally {
+      // The transform session ends whatever happened: one left open would swallow every later placement.
+      dropFloat(this.engine);
+    }
     renderCounts.turns += 1;
     const [x = 0, y = 0, w = width, h = height] = getLayerEngineBounds(this.engine, this.layerId);
     this.turnedRect = { x, y, width: w, height: h };
@@ -2803,10 +2857,12 @@ class PhotoEngine implements DevelopEngine {
     const scale = this.grainScaleAt(this.sizedScale());
     const key = finishKey(this.recipe.finish, this.grainSeedValue, scale);
     if (key === this.finishKeyApplied) return;
-    this.finishKeyApplied = key;
     const values = finishValues(this.recipe.finish, this.grainSeedValue, scale);
-    if (values) setImageFinish(this.engine, values);
-    else clearImageFinish(this.engine);
+    const isSent = this.send('vignette and grain', () => {
+      if (values) setImageFinish(this.engine, values);
+      else clearImageFinish(this.engine);
+    });
+    this.finishKeyApplied = isSent ? key : null;
     this.invalidate();
   }
 
@@ -2844,16 +2900,22 @@ class PhotoEngine implements DevelopEngine {
     const resolved = this.resolvedDetail();
     const key = this.isInteractive ? 'interactive' : detailKey(resolved, this.recipe, scale);
     if (key === this.detailKeyApplied) return;
-    this.detailKeyApplied = key;
     const detail = this.isInteractive ? null : detailValues(resolved, scale);
-    if (detail) setImageDetail(this.engine, detail);
-    else clearImageDetail(this.engine);
+    const isDetailSent = this.send('sharpening and noise reduction', () => {
+      if (detail) setImageDetail(this.engine, detail);
+      else clearImageDetail(this.engine);
+    });
     const local = this.isInteractive ? null : localContrastValues(this.recipe, scale);
-    if (local) setImageLocalContrast(this.engine, local);
-    else clearImageLocalContrast(this.engine);
+    const isLocalSent = this.send('local contrast', () => {
+      if (local) setImageLocalContrast(this.engine, local);
+      else clearImageLocalContrast(this.engine);
+    });
     const defringe = this.isInteractive ? null : defringeValues(this.recipe, scale);
-    if (defringe) setDevelopDefringe(this.engine, defringe);
-    else clearDevelopDefringe(this.engine);
+    const isDefringeSent = this.send('Edge Fringing', () => {
+      if (defringe) setDevelopDefringe(this.engine, defringe);
+      else clearDevelopDefringe(this.engine);
+    });
+    this.detailKeyApplied = isDetailSent && isLocalSent && isDefringeSent ? key : null;
     this.invalidate();
   }
 
@@ -2861,23 +2923,51 @@ class PhotoEngine implements DevelopEngine {
   private applyLinearStages(stages: LinearStages): void {
     const toneKey = stages.tone.join(',');
     if (toneKey !== this.toneKey) {
-      this.toneKey = toneKey;
-      setDevelopTone(this.engine, stages.tone);
+      this.toneKey = this.send('tone', () => setDevelopTone(this.engine, stages.tone)) ? toneKey : null;
       this.invalidate();
     }
     const lookKey = stages.look.join(',');
     if (lookKey !== this.lookKey) {
-      this.lookKey = lookKey;
-      setDevelopLook(this.engine, stages.look);
+      this.lookKey = this.send('look', () => setDevelopLook(this.engine, stages.look)) ? lookKey : null;
       this.invalidate();
     }
     if (stages.curvesKey !== this.curvesKeyApplied) {
-      this.curvesKeyApplied = stages.curvesKey;
-      const tables = stages.curves();
-      if (tables) setDevelopCurves(this.engine, tables);
-      else clearDevelopCurves(this.engine);
+      const isSent = this.send('curves', () => {
+        const tables = stages.curves();
+        if (tables) setDevelopCurves(this.engine, tables);
+        else clearDevelopCurves(this.engine);
+      });
+      this.curvesKeyApplied = isSent ? stages.curvesKey : null;
       this.invalidate();
     }
+  }
+
+  /**
+   * One setter call (review 1.6): true once it returns, and then the
+   * caller records what the engine holds. A refusal (a value the engine
+   * will not take, a texture it could not get) is told once to `onRefused`
+   * (the Edit view's notice) and the console, and returns false: the
+   * caller forgets its key, so the same settings are sent again by the
+   * next change rather than skipped.
+   */
+  private send(what: string, call: () => void): boolean {
+    try {
+      call();
+      this.refused.delete(what);
+      return true;
+    } catch (err) {
+      console.warn(`Photonamous: the engine refused the ${what}`, err);
+      if (!this.refused.has(what)) {
+        this.refused.add(what);
+        for (const listener of [...this.refusalListeners]) listener(what);
+      }
+      return false;
+    }
+  }
+
+  onRefused(listener: (what: string) => void): () => void {
+    this.refusalListeners.add(listener);
+    return () => this.refusalListeners.delete(listener);
   }
 
   /**
@@ -2892,9 +2982,11 @@ class PhotoEngine implements DevelopEngine {
     const values = developMonochromeValues(this.recipe, { isRaw, isGrey });
     const key = values ? values.join(',') : '';
     if (key !== this.monoKey) {
-      this.monoKey = key;
-      if (values) setDevelopMonochrome(this.engine, values);
-      else clearDevelopMonochrome(this.engine);
+      const isSent = this.send('black & white mix', () => {
+        if (values) setDevelopMonochrome(this.engine, values);
+        else clearDevelopMonochrome(this.engine);
+      });
+      this.monoKey = isSent ? key : null;
       this.invalidate();
     }
     return values !== null;
@@ -2904,21 +2996,22 @@ class PhotoEngine implements DevelopEngine {
   private applyLegacyStages(stages: LegacyStages): void {
     const adj = stages.adjustments;
     if (!this.applied || !sameAdjustments(adj, this.applied)) {
-      pushAdjustments(this.engine, adj);
-      this.applied = adj;
+      this.applied = this.send('adjustments', () => pushAdjustments(this.engine, adj)) ? adj : null;
       this.invalidate();
     }
     if (stages.colorKey === this.colorKey) return;
-    this.colorKey = stages.colorKey;
-    const lut = stages.curvesLut();
-    if (lut) setImageCurvesLut(this.engine, lut);
-    else clearImageCurves(this.engine);
-    const mixer = stages.mixer();
-    if (mixer) setImageColorMixer(this.engine, mixer);
-    else clearImageColorMixer(this.engine);
-    const grade = stages.grade();
-    if (grade) setImageColorGrading(this.engine, grade);
-    else clearImageColorGrading(this.engine);
+    const isSent = this.send('colour settings', () => {
+      const lut = stages.curvesLut();
+      if (lut) setImageCurvesLut(this.engine, lut);
+      else clearImageCurves(this.engine);
+      const mixer = stages.mixer();
+      if (mixer) setImageColorMixer(this.engine, mixer);
+      else clearImageColorMixer(this.engine);
+      const grade = stages.grade();
+      if (grade) setImageColorGrading(this.engine, grade);
+      else clearImageColorGrading(this.engine);
+    });
+    this.colorKey = isSent ? stages.colorKey : null;
     this.invalidate();
   }
 
@@ -4680,6 +4773,7 @@ class PhotoEngine implements DevelopEngine {
     window.removeEventListener(GPU_LOST_EVENT, this.handleGpuLost);
     this.canvas.removeEventListener('webglcontextlost', this.handleGpuLost);
     this.lostListeners.clear();
+    this.refusalListeners.clear();
     this.loadAbort?.abort();
     this.upgrade.cancel();
     this.detailLoad?.abort();

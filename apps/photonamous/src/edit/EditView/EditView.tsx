@@ -335,6 +335,11 @@ export function EditView({
   const { engine, status, view, canvasKey } = usePhotoEngine(canvasRef, asset, loadOriginal);
   // Previews, exports and the split view's before are rendered here, never on the screen's engine (D2).
   const renderer = useEditRenderer(loadOriginal);
+  // A part of the edit the engine would not take is said on screen, not only in the console (review 1.6).
+  useEffect(
+    () => engine?.onRefused((what) => reportProblem(`The ${what} could not be shown with these settings; change them to try again.`)),
+    [engine, reportProblem],
+  );
   // The photo on show: what is read from the engine (histogram, pixel readout, before side) is kept with it.
   const photoKey = `${asset.id}|${asset.sha256}`;
   // Work that answers later (Auto, a picked sample, Apply) commits only while its photo is on show.
