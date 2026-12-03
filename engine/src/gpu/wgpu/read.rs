@@ -23,6 +23,14 @@ const ROW_ALIGNMENT: u32 = 256;
 /// `max_buffer_size` (256 MiB unless more is asked for, less than a 40
 /// megapixel layer at 8 bytes a texel), and in the browser a mapped buffer
 /// is copied into the wasm memory whole before it can be read.
+///
+/// Every band's buffer is made, and its copy submitted, when the read
+/// starts, and they all exist until each has been mapped and converted in
+/// turn: the GPU holds the whole read at once (8 bytes a texel), on
+/// purpose. The copy is taken now, so what the texture holds afterwards
+/// (the next frame's render) cannot reach it, and the read does not have
+/// to hold the texture. A caller that wants less at once reads less: the
+/// exports read in strips (`develop::assembly`).
 const BAND_BYTES: u64 = 64 << 20;
 
 /// Set by the map callback: whether the buffer mapped.
@@ -160,6 +168,35 @@ pub(in crate::gpu) fn read_texels(
     read_texels_in_bands(ctx, texture, x, y, w, h, bytes_per_texel, band_bytes)
 }
 
+/// The `w` by `h` half-float RGBA texels of `texture` at `(x, y)` as 8-bit
+/// values, clamped to 0..1 and rounded as the WebGL backend converts the
+/// floats it reads, laid out as [`read_texels`] lays them out. Each band is
+/// converted as it is mapped, as [`read_halves_as_f32`] does.
+pub(in crate::gpu) fn read_halves_as_u8(
+    ctx: &GpuContext,
+    texture: &wgpu::Texture,
+    x: i32,
+    y: i32,
+    w: u32,
+    h: u32,
+) -> impl Future<Output = Result<Vec<u8>, String>> + 'static {
+    let band_bytes = BAND_BYTES.min(ctx.device.limits().max_buffer_size);
+    read_converted_in_bands(ctx, texture, x, y, w, h, 8, 4, band_bytes, halves_into_u8)
+}
+
+/// As [`read_halves_as_u8`], as 16-bit values, clamped and rounded likewise.
+pub(in crate::gpu) fn read_halves_as_u16(
+    ctx: &GpuContext,
+    texture: &wgpu::Texture,
+    x: i32,
+    y: i32,
+    w: u32,
+    h: u32,
+) -> impl Future<Output = Result<Vec<u16>, String>> + 'static {
+    let band_bytes = BAND_BYTES.min(ctx.device.limits().max_buffer_size);
+    read_converted_in_bands(ctx, texture, x, y, w, h, 8, 4, band_bytes, halves_into_u16)
+}
+
 /// The `w` by `h` half-float RGBA texels of `texture` at `(x, y)` as 32-bit
 /// floats, unclamped, as [`read_texels`] lays them out. Each band is
 /// converted as it is mapped, so the result is the only full-size buffer
@@ -280,21 +317,25 @@ fn read_converted_in_bands<T: Copy + Default + 'static>(
 
 /// Half-float texel bytes as 8-bit values: clamped to 0..1 and rounded, as
 /// the WebGL backend converts the floats it reads.
-pub(in crate::gpu) fn halves_to_u8(bytes: &[u8]) -> Vec<u8> {
+fn halves_into_u8(bytes: &[u8], values: &mut [u8]) {
     static TABLE: OnceLock<Box<[u8]>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
         (0..=u16::MAX).map(|half| (f16_to_f32(half).clamp(0.0, 1.0) * 255.0 + 0.5) as u8).collect()
     });
-    bytes.chunks_exact(2).map(|b| table[usize::from(u16::from_le_bytes([b[0], b[1]]))]).collect()
+    for (v, b) in values.iter_mut().zip(bytes.chunks_exact(2)) {
+        *v = table[usize::from(u16::from_le_bytes([b[0], b[1]]))];
+    }
 }
 
 /// Half-float texel bytes as 16-bit values, clamped and rounded likewise.
-pub(in crate::gpu) fn halves_to_u16(bytes: &[u8]) -> Vec<u16> {
+fn halves_into_u16(bytes: &[u8], values: &mut [u16]) {
     static TABLE: OnceLock<Box<[u16]>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
         (0..=u16::MAX).map(|half| (f16_to_f32(half).clamp(0.0, 1.0) * 65535.0 + 0.5) as u16).collect()
     });
-    bytes.chunks_exact(2).map(|b| table[usize::from(u16::from_le_bytes([b[0], b[1]]))]).collect()
+    for (v, b) in values.iter_mut().zip(bytes.chunks_exact(2)) {
+        *v = table[usize::from(u16::from_le_bytes([b[0], b[1]]))];
+    }
 }
 
 /// Half-float texel bytes as 32-bit floats, unclamped.
@@ -423,6 +464,15 @@ mod tests {
         let banded = block_on(read_converted_in_bands(&ctx, &halves, -1, 2, 4, 6, 8, 4, 1, halves_into_f32)).expect("readback");
         assert_eq!(banded, expected);
         assert_eq!(block_on(read_halves_as_f32(&ctx, &halves, -1, 2, 4, 6)).expect("readback"), expected);
+        // The 8- and 16-bit reads convert a band at a time too, as the whole bytes would convert.
+        let mut eight = vec![0u8; whole.len() / 2];
+        halves_into_u8(&whole, &mut eight);
+        let banded = block_on(read_converted_in_bands(&ctx, &halves, -1, 2, 4, 6, 8, 4, 1, halves_into_u8)).expect("readback");
+        assert_eq!(banded, eight);
+        assert_eq!(block_on(read_halves_as_u8(&ctx, &halves, -1, 2, 4, 6)).expect("readback"), eight);
+        let mut sixteen = vec![0u16; whole.len() / 2];
+        halves_into_u16(&whole, &mut sixteen);
+        assert_eq!(block_on(read_halves_as_u16(&ctx, &halves, -1, 2, 4, 6)).expect("readback"), sixteen);
         assert!(expected[4..8].iter().zip(&values[2 * 20..2 * 20 + 4]).all(|(a, b)| (a - b).abs() <= b.abs() / 1024.0 + 1e-3));
     }
 
@@ -432,7 +482,11 @@ mod tests {
             .iter()
             .flat_map(|&v| f32_to_f16(v).to_le_bytes())
             .collect();
-        assert_eq!(halves_to_u8(&halves), [0, 255, 128, 255, 0, 128]);
-        assert_eq!(halves_to_u16(&halves)[..5], [0, 65535, 32768, 65535, 0]);
+        let mut eight = [0u8; 6];
+        halves_into_u8(&halves, &mut eight);
+        assert_eq!(eight, [0, 255, 128, 255, 0, 128]);
+        let mut sixteen = [0u16; 6];
+        halves_into_u16(&halves, &mut sixteen);
+        assert_eq!(sixteen[..5], [0, 65535, 32768, 65535, 0]);
     }
 }
