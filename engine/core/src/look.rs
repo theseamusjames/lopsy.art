@@ -307,6 +307,16 @@ pub fn held_curve_at(t: &[f32], v: f32) -> f32 {
     curve_at(t, v.clamp(0.0, 1.0))
 }
 
+/// A table's ends as `curve_at` extends them past 0..1: the value at 0, the
+/// slope below 0, the value at 1 and the slope above 1. The GPU takes these
+/// from the f32 table as uniforms, since its texture holds the entries as
+/// half floats and two half-float neighbours give the end slope far off.
+pub fn curve_ends(t: &[f32]) -> [f32; 4] {
+    let n = t.len() - 1;
+    let max = n as f32;
+    [t[0], (t[1] - t[0]) * max, t[n], (t[n] - t[n - 1]) * max]
+}
+
 /// A table at `v`: linear between entries over 0..1, the end segments'
 /// slopes outside.
 pub fn curve_at(t: &[f32], v: f32) -> f32 {

@@ -1196,7 +1196,7 @@ fn upload_curves(
     values: &[f32],
     on: [bool; 8],
 ) -> Result<Option<crate::develop::look::CurvesState>, String> {
-    use crate::develop::look::{curve_texels, CurvesState, CURVE_TEXTURE_ROWS};
+    use crate::develop::look::{curve_ends, curve_texels, CurvesState, CURVE_TEXTURE_ROWS};
     let reusable = existing.map(|c| c.texture).filter(|&t| engine.texture_pool.get(t).is_some());
     if !on.iter().any(|&o| o) {
         if let Some(old) = reusable {
@@ -1212,7 +1212,7 @@ fn upload_curves(
         engine.texture_pool.release(texture);
         return Err(e);
     }
-    Ok(Some(CurvesState { texture, on }))
+    Ok(Some(CurvesState { texture, on, ends: curve_ends(values) }))
 }
 
 /// Curves on rendered linear data: 4 × 4096 floats, master, red, green,

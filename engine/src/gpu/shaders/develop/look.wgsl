@@ -37,6 +37,11 @@ struct Params {
     u_curveOn: vec4<f32>,
     u_curveWidth: i32,
     u_curveSize: i32,
+    // The point curves' ends from their f32 tables, one curve to a
+    // component: the values at 0, the slopes below 0, the values at 1 and
+    // the slopes above 1 (develop::look::curve_ends). The texture's half
+    // floats would give the slope above white far off.
+    u_curveEnds: array<vec4<f32>, 4>,
     // 1 where a colour curve (hue by hue, saturation by hue, lightness by
     // hue, saturation by lightness) is not neutral; its tables follow the
     // point curves' in the curves texture. Then the hue shift at the
@@ -226,32 +231,18 @@ fn curveTexel(i: i32) -> vec4<f32> {
 
 // Table `ch` (0 master, 1 red, 2 green, 3 blue) at v: lopsy_core::look::curve_at.
 fn curveAt(v: f32, ch: i32) -> f32 {
-    let n = params.u_curveSize - 1;
-    let maxIdx = f32(n);
-    var lo = 0;
-    var frac = 0.0;
-    var below = false;
-    var above = false;
     if (v <= 0.0) {
-        below = true;
-    } else if (v >= 1.0) {
-        above = true;
-        lo = n - 1;
-    } else {
-        let idx = v * maxIdx;
-        lo = min(i32(floor(idx)), n - 1);
-        frac = idx - f32(lo);
+        return params.u_curveEnds[0][ch] + params.u_curveEnds[1][ch] * v;
     }
-    var ta = curveTexel(lo);
-    var tb = curveTexel(lo + 1);
-    let a = ta[ch];
-    let b = tb[ch];
-    if (below) {
-        return a + (b - a) * maxIdx * v;
+    if (v >= 1.0) {
+        return params.u_curveEnds[2][ch] + params.u_curveEnds[3][ch] * (v - 1.0);
     }
-    if (above) {
-        return b + (b - a) * maxIdx * (v - 1.0);
-    }
+    let n = params.u_curveSize - 1;
+    let idx = v * f32(n);
+    let lo = min(i32(floor(idx)), n - 1);
+    let frac = idx - f32(lo);
+    let a = curveTexel(lo)[ch];
+    let b = curveTexel(lo + 1)[ch];
     return a * (1.0 - frac) + b * frac;
 }
 

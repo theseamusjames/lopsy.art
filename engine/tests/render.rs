@@ -2196,9 +2196,11 @@ fn the_look_pass_matches_its_cpu_reference() {
             None => commands::develop::clear_develop_curves(&mut engine),
         }
         let gpu = gpu_look(&mut engine, &rendered);
-        // The CPU reads the tables as the half-float texture holds them.
+        // The CPU reads the f32 tables: the shader takes the ends from them
+        // (point_curves_keep_their_slope_above_white), and inside 0..1 the
+        // texture's half floats are under a half-float unit from them.
         let all_identity = identity.repeat(4);
-        let tables = lopsy_core::look::parse_curves(&as_halves(curves.map_or(&all_identity[..], |c| &c[..]))).unwrap();
+        let tables = lopsy_core::look::parse_curves(curves.map_or(&all_identity[..], |c| &c[..])).unwrap();
         let tables = [0, 1, 2, 3].map(|k| if curves.is_some() && k != 2 { tables[k].clone() } else { None });
         let areas = lopsy_core::areas::parse_areas(engine.areas.as_deref().unwrap()).unwrap().0;
         let inputs = lopsy_core::look::LookInputs {
@@ -2214,6 +2216,38 @@ fn the_look_pass_matches_its_cpu_reference() {
         // that stays under a half-float unit, so 4 of them.
         assert_within_halves(&format!("look pass, case {n}"), &gpu, &as_halves(&expected), 4.0);
     }
+    assert_no_gpu_errors();
+}
+
+/// Values above white (and below black) follow each point curve's end
+/// slope as the f32 table gives it, not as two half-float neighbours in the
+/// texture give it: the ramp runs to 4.0 linear, about 1.7 encoded, where a
+/// slope off by a half-float step of the last entries moved the result by
+/// a tenth (1.8 in the 2 December review).
+#[test]
+fn point_curves_keep_their_slope_above_white() {
+    let Some(mut engine) = engine(16, 3) else { return };
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    commands::develop::set_develop_look(&mut engine, &[0.0; 44]).expect("look");
+    let rendered = working_space_picture();
+    let mut curves = curve_table(0.05, 0.55, 0.95);
+    curves.extend(curve_table(0.0, 0.6, 1.0));
+    curves.extend(curve_table(0.02, 0.45, 0.97));
+    curves.extend(curve_table(0.1, 0.4, 1.0));
+    commands::develop::set_develop_curves(&mut engine, &curves).expect("curves");
+    let gpu = gpu_look(&mut engine, &rendered);
+    // The reference reads the f32 tables: inside 0..1 the texture's half
+    // floats are under a half-float unit from them.
+    let tables = lopsy_core::look::parse_curves(&curves).unwrap();
+    let inputs = lopsy_core::look::LookInputs {
+        settings: engine.develop_look.unwrap_or_default(),
+        curves: &tables,
+        color_curves: &[None, None, None, None],
+        areas: &[],
+        area_vibrance: &[],
+    };
+    let expected = lopsy_core::look::look_reference(&as_halves(&rendered), 16, 3, &inputs);
+    assert_within_halves("point curves past the ends", &gpu, &as_halves(&expected), 4.0);
     assert_no_gpu_errors();
 }
 
@@ -2239,7 +2273,7 @@ fn black_and_white_mix_matches_the_reference() {
         values.extend_from_slice(&mix);
         commands::develop::set_develop_monochrome(&mut engine, &values).expect("monochrome");
         let gpu = gpu_look(&mut engine, &rendered);
-        let tables = lopsy_core::look::parse_curves(&as_halves(&curves)).unwrap();
+        let tables = lopsy_core::look::parse_curves(&curves).unwrap();
         let tables = [0, 1, 2, 3].map(|k| if k == 0 { tables[k].clone() } else { None });
         let no_colour: [Option<Vec<f32>>; 4] = Default::default();
         let areas = lopsy_core::areas::parse_areas(engine.areas.as_deref().unwrap()).unwrap().0;
@@ -2308,12 +2342,13 @@ fn the_colour_curves_match_their_cpu_reference() {
         // engine decides it; the entries are what the texture holds. An
         // identity table stored as half floats is no longer one entry for
         // entry, and the reference must not apply it where the shader does
-        // not.
+        // not. The point curves are the f32 tables, whose ends the shader
+        // takes as uniforms.
         let (point_on, color_on) = parse_all_curves(&curves).unwrap();
         let stored = as_halves(&curves);
-        let table = |k: usize, on: bool| on.then(|| stored[k * CURVE_ENTRIES..(k + 1) * CURVE_ENTRIES].to_vec());
-        let point: [Option<Vec<f32>>; 4] = std::array::from_fn(|k| table(k, point_on[k].is_some()));
-        let color: [Option<Vec<f32>>; 4] = std::array::from_fn(|k| table(4 + k, color_on[k].is_some()));
+        let table = |from: &[f32], k: usize, on: bool| on.then(|| from[k * CURVE_ENTRIES..(k + 1) * CURVE_ENTRIES].to_vec());
+        let point: [Option<Vec<f32>>; 4] = std::array::from_fn(|k| table(&curves, k, point_on[k].is_some()));
+        let color: [Option<Vec<f32>>; 4] = std::array::from_fn(|k| table(&stored, 4 + k, color_on[k].is_some()));
         let inputs = lopsy_core::look::LookInputs {
             settings: engine.develop_look.unwrap_or_default(),
             curves: &point,
