@@ -18,6 +18,7 @@ import { pairPartners, type Collection, type SortOrder } from '../library/asset-
 import { peekPreviewUrl, requestPreviewUrl, setThumbnailView } from './preview-cache';
 import { useStripWindow, type StripWindow } from './use-strip-window';
 import { isReadDropped } from '../library/read-queue';
+import { memoOne } from '../library/memo-one';
 import { lopsyRefusalHere } from './lopsy-handoff';
 import { parseItem, versionsByAsset } from '../library/items';
 import { primaryItem } from './commands';
@@ -111,13 +112,7 @@ let findMemo: FindMemo | null = null;
 /** One text index per session, updated (incrementally) when the view changes. */
 const textIndexes = new WeakMap<LibrarySession, TextIndex>();
 
-let savedMemo: { settings: LibraryView['settings']; list: readonly SavedSearch[] } | null = null;
-
-function savedSearchesOf(view: LibraryView): readonly SavedSearch[] {
-  if (savedMemo && savedMemo.settings === view.settings) return savedMemo.list;
-  savedMemo = { settings: view.settings, list: readSavedSearches(view) };
-  return savedMemo.list;
-}
+const savedSearchesOf = memoOne((view: LibraryView) => [view.settings], readSavedSearches);
 
 /** The library's saved searches, read once per settings change. */
 export function useSavedSearches(): readonly SavedSearch[] {
@@ -182,16 +177,15 @@ export function useFindResult(): FindResult {
   return useLibrarySelector((view) => findFor(session, view, { collection, sort, text, facets, groupBursts, expanded }));
 }
 
-let facetMemo: { base: readonly Asset[]; versions: LibraryView['versions']; facets: Facets } | null = null;
+const facetsOf = memoOne(
+  ({ base, view }: { base: readonly Asset[]; view: LibraryView }) => [base, view.versions],
+  ({ base, view }) => facetCounts(base, view),
+);
 
 /** The filter bar's counts over what the collection and text leave, before the facets narrow it. */
 export function useFacets(): Facets {
   const { base } = useFindResult();
-  return useLibrarySelector((view) => {
-    if (facetMemo && facetMemo.base === base && facetMemo.versions === view.versions) return facetMemo.facets;
-    facetMemo = { base, versions: view.versions, facets: facetCounts(base, view) };
-    return facetMemo.facets;
-  });
+  return useLibrarySelector((view) => facetsOf({ base, view }));
 }
 
 /** The ids the grid shows, in order. */
@@ -204,13 +198,10 @@ export function useVersionsByAsset(): ReadonlyMap<AssetId, readonly Version[]> {
   return useLibrarySelector(versionsByAsset);
 }
 
-let pairMemo: { assets: LibraryView['assets']; partners: ReadonlyMap<AssetId, AssetId> } | null = null;
-
-function partnersOf(view: LibraryView): ReadonlyMap<AssetId, AssetId> {
-  if (pairMemo && pairMemo.assets === view.assets) return pairMemo.partners;
-  pairMemo = { assets: view.assets, partners: pairPartners(view.assets) };
-  return pairMemo.partners;
-}
+const partnersOf = memoOne(
+  (view: LibraryView) => [view.assets],
+  (view) => pairPartners(view.assets),
+);
 
 /** RAW+JPEG partners both ways, once per change of the assets. */
 export function usePairPartners(): ReadonlyMap<AssetId, AssetId> {
@@ -330,26 +321,18 @@ export function useExportProgress(job: ExportJob | null): ExportProgress | null 
   );
 }
 
-let presetMemo: { presets: LibraryView['presets']; list: readonly Preset[] } | null = null;
+const presetsOf = memoOne((view: LibraryView) => [view.presets], listPresets);
 
 /** Lopsy's edit presets and the user's own. */
 export function usePresets(): readonly Preset[] {
-  return useLibrarySelector((view) => {
-    if (presetMemo && presetMemo.presets === view.presets) return presetMemo.list;
-    presetMemo = { presets: view.presets, list: listPresets(view) };
-    return presetMemo.list;
-  });
+  return useLibrarySelector(presetsOf);
 }
 
-let exportPresetMemo: { presets: LibraryView['exportPresets']; list: readonly ExportPreset[] } | null = null;
+const exportPresetsOf = memoOne((view: LibraryView) => [view.exportPresets], listExportPresets);
 
 /** Lopsy's export presets and the user's own. */
 export function useExportPresets(): readonly ExportPreset[] {
-  return useLibrarySelector((view) => {
-    if (exportPresetMemo && exportPresetMemo.presets === view.exportPresets) return exportPresetMemo.list;
-    exportPresetMemo = { presets: view.exportPresets, list: listExportPresets(view) };
-    return exportPresetMemo.list;
-  });
+  return useLibrarySelector(exportPresetsOf);
 }
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
