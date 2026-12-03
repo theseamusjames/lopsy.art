@@ -22,6 +22,7 @@ import {
   type RecipePath,
   type RecipeRange,
   type RecipeValuePath,
+  type RecipeValues,
 } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import { detailOf, type PhotoFacts, type ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
@@ -235,7 +236,7 @@ function sliderValue(path: string, value: number, facts: PhotoFacts | null): Jso
 }
 
 /** Recipe with dotted-path changes applied, clamped to their ranges; the masks no change names are kept as they are (`recipeWithChanges`). */
-export function applyChanges(recipe: Recipe, changes: Readonly<Record<string, Json>>): Recipe {
+export function applyChanges(recipe: Recipe, changes: RecipeValues): Recipe {
   return recipeWithChanges(recipe, changes);
 }
 
@@ -277,7 +278,7 @@ export function changeLabel(label: string, path: string, value: number): string 
  * balance custom. Sharpen, Edges only, Noise and Color noise at the photo's
  * default (`facts`) are written unset; a mask's are written as numbers.
  */
-export function sliderChanges(path: string, value: number, facts: PhotoFacts | null): Record<string, Json> {
+export function sliderChanges(path: RecipeValuePath, value: number, facts: PhotoFacts | null): Record<string, Json> {
   const changes: Record<string, Json> = { [path]: sliderValue(path, value, facts) };
   if (path.startsWith('whiteBalance.')) changes['whiteBalance.mode'] = 'custom';
   return changes;
@@ -695,14 +696,14 @@ export function withoutSections(recipe: Recipe, hidden: ReadonlySet<string>, fac
 export function withoutAreas(recipe: Recipe, hidden: ReadonlySet<string>): Recipe {
   const ids = Object.keys(recipe.areas).filter((id) => hidden.has(id));
   if (ids.length === 0) return recipe;
-  return applyChanges(recipe, Object.assign({}, ...ids.map(removeArea)) as Record<string, Json>);
+  return applyChanges(recipe, Object.assign({}, ...ids.map(removeArea)) as RecipeValues);
 }
 
 /** The recipe the photo is shown with while spot fixes are hidden: the recipe without them. Only what is shown. */
 export function withoutSpots(recipe: Recipe): Recipe {
   const ids = Object.keys(recipe.spots);
   if (ids.length === 0) return recipe;
-  return applyChanges(recipe, Object.assign({}, ...ids.map(removeSpot)) as Record<string, Json>);
+  return applyChanges(recipe, Object.assign({}, ...ids.map(removeSpot)) as RecipeValues);
 }
 
 /** The groups a new preset starts with: the ones this edit changed, framing and spot fixes (this photo's own) left out (spec 5.4). */
