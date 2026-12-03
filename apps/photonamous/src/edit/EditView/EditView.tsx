@@ -22,7 +22,7 @@ import {
 } from '@lopsy/photos-core/library/recipe';
 import type { Json, Preset } from '@lopsy/photos-core/library/types';
 import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
-import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
 import { messageOf as errorText } from '@lopsy/photos-core/message-of';
 import { CopyEditsDialog } from '../../components/CopyEditsDialog/CopyEditsDialog';
 import { ShortcutHelp } from '../../components/ShortcutHelp/ShortcutHelp';
@@ -90,6 +90,8 @@ import type { TargetedSection } from './use-targeted-adjust';
 import { isRangeComponent } from '../range-edit';
 import { newId, newShortId } from '@lopsy/photos-core/library/ids';
 import styles from './EditView.module.css';
+import { isCameraProfileId } from '@lopsy/photos-core/library/camera-profiles';
+import { rememberKelvinScale } from '../../library/kelvin-scales';
 
 export type { EditViewProps } from './edit-view-props';
 
@@ -308,7 +310,10 @@ export function EditView(viewProps: EditViewProps) {
   // A profile the user added reads Temperature in its own Kelvin: the profile chosen is read again.
   const chosenProfile = saved.profile.id;
   useEffect(() => {
-    setPhotoInfoFor(engine && isReady ? { assetId: asset.id, info: engine.photoInfo(chosenProfile) } : null);
+    const info = engine && isReady ? engine.photoInfo(chosenProfile) : null;
+    setPhotoInfoFor(info ? { assetId: asset.id, info } : null);
+    // The camera's own Kelvin scale, for this photo's XMP sidecar (library/kelvin-scales.ts): not a profile the user added.
+    if (info && !isCameraProfileId(chosenProfile)) rememberKelvinScale(asset.id, info.kelvin);
   }, [engine, isReady, status.kind, asset.id, addedProfiles, chosenProfile]);
   // The library's profiles are read once an engine can read them (each kept for the page).
   useEffect(() => {

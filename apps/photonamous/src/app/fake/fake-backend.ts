@@ -29,6 +29,7 @@ import {
   type ExportRequest,
   type PhotosBackend,
   type ReconnectOffer,
+  type SidecarOptions,
   type StorageChoice,
   libraryOf,
 } from '../backend';
@@ -38,6 +39,8 @@ import { FakeSession, fakeId } from './fake-session';
 import { importedFileOf, readFakePreview, rememberImportedFile, rememberPreview } from './fake-previews';
 import { seedLibrary } from './fake-seed';
 import { readId } from '@lopsy/photos-core/core/id';
+import { downloadSidecars, type SidecarDownload } from '../sidecar-download';
+import { downloadBlob } from '../download';
 
 const LABELS: Record<StorageChoice, string> = {
   'google-drive': 'Google Drive',
@@ -413,6 +416,11 @@ export class FakeBackend implements PhotosBackend {
       const asset = view.assets.get(id);
       if (asset) await session.adapter.untrash(asset.fileId).catch(() => undefined);
     }
+  }
+
+  exportSidecars(session: LibrarySession, assetIds: readonly AssetId[], options?: SidecarOptions): Promise<SidecarDownload> {
+    // No host here: the browser's download, as the page's host does it.
+    return downloadSidecars(session, assetIds, downloadBlob, options);
   }
 
   exportVersions(_session: LibrarySession, request: ExportRequest): ExportJob {

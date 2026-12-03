@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
-import { CopyPlus, Info, Layers, Paintbrush, Trash2 } from 'lucide-react';
+import { CopyPlus, FileCode2, Info, Layers, Paintbrush, Trash2 } from 'lucide-react';
 import { useUi } from '../../app/store';
-import { newVersion, openFocusedInLopsy, reportFocusedLopsyRefusal } from '../../app/commands';
+import { newVersion, openFocusedInLopsy, reportFocusedLopsyRefusal, saveSidecars } from '../../app/commands';
 import { useLopsyRefusal } from '../../app/hooks';
 import { GridEdits } from '../GridEdits/GridEdits';
 import { itemAssets, type ItemId } from '../../library/items';
@@ -98,6 +98,13 @@ export function GridToolbar({ orderedIds }: GridToolbarProps) {
                 disabled: !single || lopsyRefusal !== null,
                 ...(single && lopsyRefusal !== null ? { onDisabledPress: reportFocusedLopsyRefusal } : {}),
                 run: openFocusedInLopsy,
+              },
+              {
+                label: 'Save XMP sidecars',
+                hint: selected > 0 || focus !== null ? 'Ratings, labels, keywords and basic edits, for other editors' : 'Select photos first',
+                icon: <FileCode2 size={14} />,
+                disabled: selected === 0 && focus === null,
+                run: () => void saveSidecars(),
               },
               {
                 label: 'Group bursts',

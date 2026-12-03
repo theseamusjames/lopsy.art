@@ -21,6 +21,9 @@ import { DEFAULT_RECIPE, isDefaultRecipe } from '@lopsy/photos-core/library/reci
 import { isNewerPipeline } from '@lopsy/photos-core/library/pipeline';
 import { asGroupIds, pasteRecipeValues, pickRecipeValues } from '../library/recipe-copy';
 import { isMobileNow } from './mobile';
+import { SIDECAR_LEAVES_OUT } from '@lopsy/photos-core/xmp/write';
+import { SIDECAR_ZIP_ABOVE } from '@lopsy/photos-core/xmp/export';
+import { kelvinScaleFor } from '../library/kelvin-scales';
 import { EMPTY_SELECTION, moveFocus, nextAfterRemoval, orderedSelection, selectAll, selectOne, targetIds, type Selection } from '../library/selection';
 
 function session(): LibrarySession {
@@ -597,6 +600,30 @@ export function askDeleteTargets(): void {
   useUi.getState().askDelete(currentTargets());
 }
 
+/** What a sidecar download says when it is done: how many, and what other editors do not get. */
+export function sidecarsMessage(saved: number, failed: number): string {
+  const what = saved === 1 ? 'Saved the XMP sidecar' : `Saved ${count(saved)} XMP sidecars${saved > SIDECAR_ZIP_ABOVE ? ' in one zip' : ''}`;
+  const missed = failed > 0 ? ` ${plural(failed, 'photo')} could not be written.` : '';
+  return `${what}.${missed} ${SIDECAR_LEAVES_OUT}`;
+}
+
+/**
+ * Saves the photos' XMP sidecars as downloads, for other software (each
+ * photo's shown version, its marks and keywords), then says what other
+ * editors leave out. A RAW photo opened on this page writes its white
+ * balance in Kelvin (library/kelvin-scales.ts); another, As Shot.
+ */
+export async function saveSidecars(ids: readonly AssetId[] = currentTargets()): Promise<void> {
+  if (ids.length === 0) return;
+  try {
+    const { saved, failed } = await library().exports.sidecars(ids, { kelvinScaleFor });
+    if (saved === 0) showErrorToast(`The XMP sidecars could not be written. ${failed > 0 ? `${plural(failed, 'photo')} failed.` : ''}`.trim());
+    else showToast(sidecarsMessage(saved, failed), 12_000);
+  } catch (e) {
+    showErrorToast(`The XMP sidecars could not be written: ${messageOf(e)}`);
+  }
+}
+
 const RATINGS: Readonly<Record<Extract<LibraryCommandId, `rate-${string}`>, Rating>> = { 'rate-0': 0, 'rate-1': 1, 'rate-2': 2, 'rate-3': 3, 'rate-4': 4, 'rate-5': 5 };
 const LABELS: Readonly<Record<Extract<LibraryCommandId, `label-${string}`>, ColorLabel>> = {
   'label-red': 'red',
@@ -662,6 +689,8 @@ export function runCommand(id: LibraryCommandId, orderedIds: readonly ItemId[]):
       return askCopyEdits();
     case 'paste-edits':
       return pasteEdits();
+    case 'save-sidecars':
+      return void saveSidecars();
     case 'help':
       // A phone has no shortcut list (its header has no button for one).
       if (isMobileNow()) return;

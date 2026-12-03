@@ -44,6 +44,7 @@ export type LibraryCommandId =
   | 'redo-library'
   | 'copy-edits'
   | 'paste-edits'
+  | 'save-sidecars'
   | 'help';
 
 /** The Edit view's own commands; it also answers some of the library's (`EDIT` in their contexts). */
@@ -168,6 +169,13 @@ export const SHORTCUTS: readonly Shortcut[] = [
     description: 'Paste the copied edits',
     group: 'Edits',
     contexts: ['grid', 'single', 'compare', 'edit'],
+  },
+  {
+    id: 'save-sidecars',
+    chords: [{ key: 'x', mod: true, shift: true }],
+    description: 'Save XMP sidecars, for other editors',
+    group: 'Edits',
+    contexts: ['grid', 'single'],
   },
   { id: 'help', chords: [{ key: '?' }], description: 'Show these shortcuts', group: 'Views', contexts: [...ALL, 'edit'] },
 

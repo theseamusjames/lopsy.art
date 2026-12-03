@@ -58,6 +58,7 @@ import {
   type BackendHost,
   type PhotosBackend,
   type ReconnectOffer,
+  type SidecarOptions,
   type StorageChoice,
   libraryOf,
 } from '../backend';
@@ -88,6 +89,7 @@ import { FileMoves, IndexedDbFileMoveStore, MemoryFileMoveStore, type FileMoveSt
 import { loadKeepOriginals, saveKeepOriginals } from '../device-settings';
 import { developSource } from '../../library/develop-source';
 import { reducedExportFileError } from '../file-error-events';
+import { downloadSidecars, type SidecarDownload } from '../sidecar-download';
 
 /** What a session needs beyond the LibrarySession itself. */
 interface SessionExtras {
@@ -828,6 +830,10 @@ export class RealBackend implements PhotosBackend {
     const asset = version ? view.assets.get(version.assetId) : undefined;
     if (!version || !asset) throw new Error('Photo not in the library');
     return this.rendererOf(session).renderExportPreview(asset, version, settings, maxLongEdge, signal, options);
+  }
+
+  exportSidecars(session: LibrarySession, assetIds: readonly AssetId[], options?: SidecarOptions): Promise<SidecarDownload> {
+    return downloadSidecars(session, assetIds, this.host.download, options);
   }
 
   exportVersions(session: LibrarySession, request: ExportRequest): ExportJob {
