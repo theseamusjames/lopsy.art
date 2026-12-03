@@ -18,6 +18,19 @@ export function describeSync(status: SyncStatus): string {
   }
 }
 
+/** Whether every change is kept on this device, or null where nothing is kept on the device. */
+export function describeDeviceSave(status: SyncStatus): string | null {
+  if (status.savedOnDevice === undefined) return null;
+  return status.savedOnDevice ? 'Saved' : 'Not saved yet';
+}
+
+/** Problems shown in the panel: the newest first, at most `max`, and how many more there are. */
+export function listProblems(problems: readonly string[] | undefined, max = 5): { shown: string[]; more: number } {
+  const all = problems ?? [];
+  const shown = all.slice(-max).reverse();
+  return { shown, more: all.length - shown.length };
+}
+
 /** "just now", "5 minutes ago", or a date. */
 export function formatWhen(iso: string | null, now = Date.now()): string {
   if (iso === null) return 'Not yet';

@@ -1915,8 +1915,16 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   storage; other devices' changes are merged in, in any order, with the
   same result. The header shows the state (saved, changes waiting,
   offline, needs attention); the **Saving and storage** panel shows
-  changes waiting, when it last saved, where the library is stored and
-  how much space it uses, with **Save now** and **Try again**.
+  changes waiting, whether every change is saved on this device, when it
+  last saved, where the library is stored and how much space it uses,
+  with **Save now** and **Try again**. A change that cannot be saved on
+  the device (a write failing, or hanging for a minute) keeps the state
+  at "Saving stopped" until one succeeds. Under "Could not sync
+  everything" the panel lists what sync could not read or do: another
+  device's journal file that cannot be read (its changes are missing
+  here; it is recorded once, kept on the device and moved past, so later
+  changes still arrive), bad lines, a refused change feed, failed
+  roll-ups.
 - **One tab per library.** A second tab that opens the same library takes
   it over, and the first says so and stops writing.
 - **Offline.** In production builds a service worker keeps the app

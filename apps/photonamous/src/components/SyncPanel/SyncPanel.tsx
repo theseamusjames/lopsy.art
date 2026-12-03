@@ -4,7 +4,17 @@ import { getBackend } from '../../app/backend-registry';
 import { isSettled, useExportProgress, useImportProgress, useOriginalsDownload, usePreviewRefresh, useSession, useSyncStatus } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { formatBytes, plural } from '../../import/import-summary';
-import { describeDownload, describePreviewRefresh, describeSync, downloadAnnouncement, formatWhen, previewAnnouncement, syncAnnouncement } from './sync-words';
+import {
+  describeDeviceSave,
+  describeDownload,
+  describePreviewRefresh,
+  describeSync,
+  downloadAnnouncement,
+  formatWhen,
+  listProblems,
+  previewAnnouncement,
+  syncAnnouncement,
+} from './sync-words';
 import { useAnnouncement } from '@lopsy/ui/a11y/use-announcement';
 import { Button } from '../Button/Button';
 import { ExportShare } from '../ExportShare/ExportShare';
@@ -25,6 +35,8 @@ export function SyncPanel() {
   const downloadProgress = useOriginalsDownload(download);
   const previews = usePreviewRefresh(getBackend().getPreviewRefresh(session));
   const previewsLine = previews ? describePreviewRefresh(previews) : null;
+  const deviceSave = describeDeviceSave(status);
+  const problems = listProblems(status.problems);
   const [quota, setQuota] = useState<StorageQuota | null>(null);
   const [quotaError, setQuotaError] = useState<string | null>(null);
   const spokenSync = useAnnouncement(syncAnnouncement(status), 1500);
@@ -72,6 +84,12 @@ export function SyncPanel() {
         <dl className={styles.facts}>
           <dt>Changes waiting</dt>
           <dd>{status.pendingOps === 0 ? 'None' : plural(status.pendingOps, 'change')}</dd>
+          {deviceSave !== null && (
+            <>
+              <dt>On this device</dt>
+              <dd>{deviceSave}</dd>
+            </>
+          )}
           <dt>Last saved</dt>
           <dd>{formatWhen(status.lastSyncedAt)}</dd>
           <dt>Stored in</dt>
@@ -86,6 +104,18 @@ export function SyncPanel() {
           {status.state === 'error' || status.state === 'offline' ? 'Try again' : 'Save now'}
         </Button>
       </section>
+
+      {problems.shown.length > 0 && (
+        <section className={styles.section}>
+          <h3 className={styles.heading}>Could not sync everything</h3>
+          <ul className={styles.problems}>
+            {problems.shown.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+          {problems.more > 0 && <p className={styles.muted}>And {plural(problems.more, 'earlier problem')}.</p>}
+        </section>
+      )}
 
       {previewsLine && (
         <section className={styles.section}>
