@@ -10,7 +10,7 @@ import { GoogleDriveAdapter } from '../../storage/google-drive/drive-adapter';
 import { createFakeDrive, type FakeDrive } from '../../../test-support/fake-drive';
 import { MemoryUploadSessionStore } from '../../storage/google-drive/upload-sessions';
 import { FakeLibrarySession } from './fake-session';
-import { waitingForSignIn } from './sign-in-adapter';
+import { waitingForSignIn } from '../../../test-support/sign-in-adapter';
 
 /** What the stub's sign-in does with a request, by its prompt ('none' is the silent one). */
 export type GisAnswer = 'grant' | 'never' | 'blocked' | 'closed';

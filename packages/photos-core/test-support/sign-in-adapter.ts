@@ -6,8 +6,8 @@
  * import jobs leave sign-in to the adapter; their tests run them on this.
  */
 
-import { withSignIn } from '../../auth/sign-in-wait';
-import type { SignInGate } from '../../auth/types';
+import { withSignIn } from '../src/auth/sign-in-wait';
+import type { SignInGate } from '../src/auth/types';
 
 function signalOf(args: readonly unknown[]): AbortSignal | undefined {
   for (const arg of args) {
