@@ -770,7 +770,12 @@ the newer version made.
   right, two icon buttons: **Before** (or
   hold `\`) and **Split** (before and after side by side, with a divider
   to drag; before on the left, labelled under the divider), each blue
-  while it is on, as Crop is in the top bar. Double-clicking the divider
+  while it is on, as Crop is in the top bar. The tools drawn over the
+  photo (Crop, Level, Guides, the white balance and fringe pickers, and
+  Color by hue's and Curves' on-photo tools) are on one at a time: one
+  that opens closes the one that was on. Before, opening Masks or Spot
+  fixes, and perspective Auto close every one of them but Crop, which
+  has its own Done and Cancel. Double-clicking the divider
   (or Enter on it) swaps the sides, before on the right, and again swaps
   them back; the divider stays where it is, and a double-click never
   moves it (the pointer must move more than 4 px sideways before a

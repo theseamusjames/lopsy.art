@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { ArrowLeft, Bandage, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2, X } from 'lucide-react';
 import { DEFAULT_RECIPE, recipeHash, type CurveChannel, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, HistoryStep, Json, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
@@ -128,6 +128,7 @@ import { useStraightenGrid } from './use-straighten-grid';
 import { isRangeComponent } from '../range-edit';
 import { usePixelReadout } from './use-pixel-readout';
 import { usePhotoTask } from '../use-photo-task';
+import { NO_TOOL, cropOf, isAnyToolOpen, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool, type PhotoToolEvent } from '../photo-tool';
 import { useClippingWarningOnEngine } from '../clipping-warning';
 import { usePrintPreviewOnEngine, type PrintProfileShelf } from '../print-preview';
 import { PrintPreview } from '../PrintPreview/PrintPreview';
@@ -144,6 +145,9 @@ import { fullSizeNoteText } from '../../engine/full-size';
 import { fullSizeFileError } from '../../app/file-error-events';
 import { track } from '../../app/track';
 import { developSource } from '../../library/develop-source';
+
+/** The panel open beside the toolbar (a drawer on a phone). */
+type EditPanelId = 'edit' | 'mask' | 'spot';
 
 export interface EditViewProps {
   readonly asset: Asset;
@@ -340,11 +344,15 @@ export function EditView({
   const [isBusy, setIsBusy] = useState(false);
   const [isCopyDialogOpen, setIsCopyDialogOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
-  const [isLevelling, setIsLevelling] = useState(false);
-  // The perspective guides tool (PerspectiveGuides): lines drawn over the photo, applied as Perspective and Straighten.
-  const [isGuiding, setIsGuiding] = useState(false);
-  // The on-photo tool of Color by hue or Curves (use-targeted-adjust.tsx): a drag on the photo adjusts that section.
-  const [targeted, setTargeted] = useState<TargetedSection | null>(null);
+  // The tool drawn over the photo, one at a time (photo-tool.ts): Crop, Level, the perspective guides, the white
+  // balance and fringe pickers, or Color by hue's or Curves' on-photo tool (use-targeted-adjust.tsx).
+  const [photoTool, dispatchTool] = useReducer(photoToolAfter, NO_TOOL);
+  const isLevelling = photoTool.kind === 'level';
+  const isGuiding = photoTool.kind === 'guides';
+  const isPickingWb = photoTool.kind === 'pickWhiteBalance';
+  const isPickingFringe = photoTool.kind === 'pickFringe';
+  const targeted = targetedOf(photoTool);
+  const cropDraft = cropOf(photoTool);
   // Color by hue's open tab, which its on-photo tool follows; and Curves' channel, which shows Luminance while its tool is on.
   const [hueField, setHueField] = useState<HueField>('hue');
   const [curveChannel, setCurveChannel] = useState<CurveChannel>('luminance');
@@ -353,7 +361,6 @@ export function EditView({
   // Perspective's Auto: looking for lines, and what it last said, shown in the section while the photo's framing is what Auto left.
   const [isFindingLines, setIsFindingLines] = useState(false);
   const [autoNote, setAutoNote] = useState<{ readonly photo: string; readonly framing: string; readonly text: string } | null>(null);
-  const [cropDraft, setCropDraft] = useState<Rect | null>(null);
   const isCropping = cropDraft !== null;
   // While Crop is open, a fitted photo leaves room under it for Crop's options.
   const [cropRoom, setCropRoom] = useState(0);
@@ -388,29 +395,16 @@ export function EditView({
   // The tools drawn over the photo are this photo's: another photo (or a new engine) closes them, the crop unapplied.
   useEffect(() => {
     engine?.setCropEditing(false);
-    setCropDraft(null);
-    setIsLevelling(false);
-    setIsPickingWb(false);
-    setIsPickingFringe(false);
-    setIsGuiding(false);
-    setTargeted(null);
+    dispatchTool({ type: 'photo' });
   }, [engine, photoKey]);
-  // Before shows the photo without its edits: nothing is drawn over it.
-  useEffect(() => {
-    if (isBefore) {
-      setIsGuiding(false);
-      setTargeted(null);
-    }
-  }, [isBefore]);
+  // Before shows the photo without its edits: nothing that edits it stays drawn over it.
+  const showBefore = () => dispatchTool({ type: 'yield' });
   const hideOf = (id: string): SectionHide => ({
     isHidden: hidden.has(id),
     isDisabled: !isReady || isBefore,
     onToggle: () => {
-      // The picker sets what is about to be hidden.
-      if (id === 'whiteBalance') setIsPickingWb(false);
-      if (id === 'defringe') setIsPickingFringe(false);
-      // So does an on-photo tool.
-      if (id === targeted) setTargeted(null);
+      // A picker or on-photo tool sets what is about to be hidden: it goes with it.
+      dispatchTool({ type: 'sectionOff', section: id });
       setHidden((prev) => {
         const next = new Set(prev);
         if (!next.delete(id)) next.add(id);
@@ -611,7 +605,7 @@ export function EditView({
   useEffect(() => {
     const gone = isMonochrome ? 'colorByHue' : BW_MIX_GROUP.id;
     // Color by hue's on-photo tool goes with its section.
-    if (isMonochrome) setTargeted((on) => (on === 'colorByHue' ? null : on));
+    if (isMonochrome) dispatchTool({ type: 'sectionOff', section: 'colorByHue' });
     setHidden((prev) => {
       if (!prev.has(gone)) return prev;
       const next = new Set(prev);
@@ -658,11 +652,9 @@ export function EditView({
     },
     [commit, handleSliderCommit, temperatureDisplay, facts],
   );
-  const [isPickingWb, setIsPickingWb] = useState(false);
-  const [isPickingFringe, setIsPickingFringe] = useState(false);
   const handleWhiteBalancePick = useCallback(
     async (x: number, y: number) => {
-      setIsPickingWb(false);
+      dispatchTool({ type: 'close', kind: 'pickWhiteBalance' });
       const isCurrent = beginTask();
       const picked = await engine?.sampleWhiteBalance(x, y, 8);
       if (!picked || !isCurrent()) return;
@@ -681,7 +673,7 @@ export function EditView({
 
   const handleFringePick = useCallback(
     async (x: number, y: number) => {
-      setIsPickingFringe(false);
+      dispatchTool({ type: 'close', kind: 'pickFringe' });
       const isCurrent = beginTask();
       // A fringe is a few pixels wide: read a small patch, so the colour beside it weighs little.
       const sample = await engine?.sampleMaskReference(x, y, 1);
@@ -777,7 +769,7 @@ export function EditView({
   };
   // Set once the tools below are defined; the key handler reads it.
   const toolShortcuts = useRef<(shortcut: ToolShortcut) => void>(() => undefined);
-  const isToolOpen = isCropping || isLevelling || isPickingWb || isPickingFringe || isGuiding || targeted !== null || isCopyDialogOpen || isHelpOpen;
+  const isToolOpen = isAnyToolOpen(photoTool) || isCopyDialogOpen || isHelpOpen;
   const handlers = useRef({ onUndo: handleUndo, onRedo: handleRedo, engine, filmstrip, isCropping: false, onCopyPaste: handleCopyPaste, isToolOpen, leave: () => {}, openFromStrip });
   handlers.current = { onUndo: handleUndo, onRedo: handleRedo, engine, filmstrip, isCropping, onCopyPaste: handleCopyPaste, isToolOpen, leave: () => void handleClose(), openFromStrip };
 
@@ -825,7 +817,10 @@ export function EditView({
       else if (shortcut === 'redo') h.onRedo();
       else if (shortcut === 'fit') h.engine?.fit();
       else if (shortcut === 'actualSize') h.engine?.setZoom(1 / (h.engine.workingScale() || 1));
-      else setIsBeforeHeld(true);
+      else {
+        setIsBeforeHeld(true);
+        dispatchTool({ type: 'yield' });
+      }
     };
     const handleKeyUp = (e: KeyboardEvent) => {
       if (e.key === '\\') setIsBeforeHeld(false);
@@ -862,27 +857,21 @@ export function EditView({
 
   // ---- crop ----------------------------------------------------------
 
-  /** The tools drawn over the photo take it one at a time: one that opens closes the others. */
-  const closePhotoTools = () => {
-    setIsLevelling(false);
-    setIsPickingWb(false);
-    setIsPickingFringe(false);
-    setIsGuiding(false);
-    setTargeted(null);
-  };
+  /** A tool button: its tool opens, closing whichever was open, or closes if it was the one open. */
+  const toggleTool = (tool: Extract<PhotoToolEvent, { type: 'toggle' }>['tool']) => dispatchTool({ type: 'toggle', tool });
+  const closeTool = (kind: PhotoTool['kind']) => dispatchTool({ type: 'close', kind });
 
   const startCrop = () => {
     if (!engine) return;
-    closePhotoTools();
     engine.setCropEditing(true);
     const crop = savedRecipe.framing.crop;
-    setCropDraft(crop ? toFramed(crop, effectiveFraming(savedRecipe.framing)) : FULL_RECT);
+    dispatchTool({ type: 'open', tool: { kind: 'crop', rect: crop ? toFramed(crop, effectiveFraming(savedRecipe.framing)) : FULL_RECT } });
   };
 
   const finishCrop = (isCommit: boolean) => {
     engine?.setCropEditing(false);
     const draftRect = cropDraft;
-    setCropDraft(null);
+    closeTool('crop');
     if (!isCommit || !draftRect) {
       announce('Crop cancelled');
       return;
@@ -914,7 +903,7 @@ export function EditView({
   const cropBox = ownSize && cropImageBox ? { size: ownSize, box: cropImageBox } : null;
   /** A change to the crop being drawn: a small one starts the full size loading, before it is applied (prepareCrop). */
   const changeCrop = (rect: Rect) => {
-    setCropDraft(rect);
+    dispatchTool({ type: 'cropMove', rect });
     engine?.prepareCrop(rect);
   };
 
@@ -922,7 +911,7 @@ export function EditView({
 
   const hasFlipV = 'flipV' in DEFAULT_RECIPE.framing;
   const handleLevelLine = (a: { x: number; y: number }, b: { x: number; y: number }) => {
-    setIsLevelling(false);
+    closeTool('level');
     const delta = levelAngle(a, b);
     if (delta === 0) return;
     const angle = Math.round(Math.max(-45, Math.min(45, framingAngle(savedRecipe.framing) + delta)) * 100) / 100;
@@ -946,12 +935,7 @@ export function EditView({
 
   const toggleGuides = () => {
     endGrid();
-    if (isGuiding) {
-      setIsGuiding(false);
-      return;
-    }
-    closePhotoTools();
-    setIsGuiding(true);
+    toggleTool({ kind: 'guides' });
   };
 
   /** Apply in the guides tool: why nothing was applied, or null once it was (and the tool has closed). */
@@ -972,7 +956,7 @@ export function EditView({
       announce(outcome.message);
       return outcome.message;
     }
-    setIsGuiding(false);
+    closeTool('guides');
     if (Object.keys(outcome.changes).length === 0) {
       announce('The lines are already upright and level as the picture is: nothing changed.');
       return null;
@@ -991,7 +975,7 @@ export function EditView({
   const handlePerspectiveAuto = async (mode: AutoMode) => {
     if (!engine || isFindingLines) return;
     endGrid();
-    closePhotoTools();
+    dispatchTool({ type: 'yield' });
     setIsFindingLines(true);
     const recipe = savedRecipe;
     const isCurrent = beginTask();
@@ -1032,15 +1016,14 @@ export function EditView({
 
   /** The panel open beside the toolbar: the edit controls, the masks, or none (the photo has the room). */
   // On a phone the panels are drawers under the photo, and none is open until one is asked for.
-  const [openPanel, setOpenPanel] = useState<'edit' | 'mask' | 'spot' | null>(() => (isMobileNow() ? null : 'edit'));
+  const [openPanel, setOpenPanelState] = useState<EditPanelId | null>(() => (isMobileNow() ? null : 'edit'));
   const isAreasOpen = openPanel === 'mask';
-  // A mask's handles are dragged on the photo: the guides give it up to them, and their button is in the Edit panel.
-  useEffect(() => {
-    if (isAreasOpen) {
-      setIsGuiding(false);
-      setTargeted(null);
-    }
-  }, [isAreasOpen]);
+  // A mask's handles and a spot's circles are dragged on the photo: a tool over it gives it up to them (its button was in the Edit panel).
+  const setOpenPanel = (next: EditPanelId | null | ((open: EditPanelId | null) => EditPanelId | null)) => {
+    const panel = typeof next === 'function' ? next(openPanel) : next;
+    if (panel === 'mask' || panel === 'spot') dispatchTool({ type: 'yield' });
+    setOpenPanelState(panel);
+  };
   /**
    * On a phone (app/mobile.ts) the left column, the panels and the
    * filmstrip are drawers opened from a menu along the bottom, one at a
@@ -1216,7 +1199,7 @@ export function EditView({
       />
     ) : null;
   // A brush is painted on the photo, and a range picked from it, while nothing else is drawn over it and its mask is shown.
-  const isPhotoFree = selectedArea && canEdit && !isBefore && !isCropping && !isPickingWb && !isPickingFringe && !isLevelling && targeted === null && !hiddenMasks.has(selectedArea.id);
+  const isPhotoFree = selectedArea && canEdit && !isBefore && isPhotoFreeOf(photoTool) && !hiddenMasks.has(selectedArea.id);
   const canPaint = isPhotoFree && selectedComponent?.kind === 'brush';
   const maskBrush = useMaskBrush({
     stageRef,
@@ -1250,15 +1233,11 @@ export function EditView({
 
   /** A section heading's on-photo tool pressed: on (the others off, its section open), or off again. */
   const toggleTargeted = (section: TargetedSection) => {
-    if (targeted === section) {
-      setTargeted(null);
-      return;
-    }
-    closePhotoTools();
+    toggleTool({ kind: 'targeted', section });
+    if (targeted === section) return;
     endGrid();
     if (!sections.isOpen(section)) sections.toggle(section);
     if (section === 'curves') setCurveChannel('luminance');
-    setTargeted(section);
   };
   const targetedDoc = targeted && canEdit ? engine?.imageSize() ?? null : null;
   const targetedOverlay = useTargetedAdjust({
@@ -1274,7 +1253,7 @@ export function EditView({
     shown: engineRecipe,
     onDraft: setDraft,
     onCommit: commit,
-    onClose: () => setTargeted(null),
+    onClose: () => closeTool('targeted'),
     announce,
   });
   const targetedButton = (section: TargetedSection, title: string) => (
@@ -1291,13 +1270,6 @@ export function EditView({
 
   const isSpotsOpen = openPanel === 'spot';
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
-  // A spot's circles are dragged on the photo: the guides and an on-photo adjusting tool give it up to them, as they do to a mask's handles.
-  useEffect(() => {
-    if (isSpotsOpen) {
-      setIsGuiding(false);
-      setTargeted(null);
-    }
-  }, [isSpotsOpen]);
   const toggleSpots = () => {
     if (!canEdit || isBefore || isCropping) return;
     setOpenPanel((open) => (open === 'spot' ? null : 'spot'));
@@ -1307,7 +1279,7 @@ export function EditView({
   const spotDoc = spotFrame ? engine?.imageSize() ?? null : null;
   const spotBox = boxOf(spotDoc);
   // New spots go on the photo while nothing else is drawn over it and the spot fixes are shown.
-  const canPlaceSpots = isSpotsOpen && canEdit && !isBefore && !isCropping && !isPickingWb && !isPickingFringe && !isLevelling && !isGuiding && !isSpotsHidden;
+  const canPlaceSpots = isSpotsOpen && canEdit && !isBefore && isPhotoFreeOf(photoTool) && !isSpotsHidden;
   const spotLabelOf = (id: string) => {
     const index = liveSpots(savedRecipe).findIndex((spot) => spot.id === id);
     return index >= 0 ? `Spot ${index + 1}` : 'Spot';
@@ -1848,8 +1820,7 @@ export function EditView({
           onReset={handleGroupReset}
           onAuto={() => {
             endGrid();
-            if (!isLevelling) closePhotoTools();
-            setIsLevelling(!isLevelling);
+            toggleTool({ kind: 'level' });
           }}
           autoLabel={isLevelling ? 'Cancel' : 'Level'}
           autoTitle="Draw along something in the photo that should be level; the Angle slider straightens by keyboard"
@@ -1912,20 +1883,14 @@ export function EditView({
               isDisabled={!canEdit || isBefore || isWhiteBalancePending || hidden.has('whiteBalance')}
               onCommit={commit}
               isPicking={isPickingWb}
-              onTogglePicker={() => {
-                if (!isPickingWb) closePhotoTools();
-                setIsPickingWb(!isPickingWb);
-              }}
+              onTogglePicker={() => toggleTool({ kind: 'pickWhiteBalance' })}
             />
           )}
           {group.id === 'defringe' && (
             <FringePickButton
               isPicking={isPickingFringe}
               isDisabled={!canEdit || isBefore || hidden.has('defringe')}
-              onToggle={() => {
-                if (!isPickingFringe) closePhotoTools();
-                setIsPickingFringe(!isPickingFringe);
-              }}
+              onToggle={() => toggleTool({ kind: 'pickFringe' })}
             />
           )}
           {group.id === 'lens' && (
@@ -2215,7 +2180,7 @@ export function EditView({
                 documentSize={fringeDocSize}
                 hint="Click a coloured fringe · Esc to cancel"
                 onPick={(p) => void handleFringePick(p.x, p.y)}
-                onCancel={() => setIsPickingFringe(false)}
+                onCancel={() => closeTool('pickFringe')}
               />
             )}
             {isPickingWb && wbPickBox && wbDocSize && (
@@ -2223,18 +2188,18 @@ export function EditView({
                 imageBox={wbPickBox}
                 documentSize={wbDocSize}
                 onPick={(x, y) => void handleWhiteBalancePick(x, y)}
-                onCancel={() => setIsPickingWb(false)}
+                onCancel={() => closeTool('pickWhiteBalance')}
               />
             )}
             {gridBox && <StraightenGrid left={gridBox.left} top={gridBox.top} width={gridBox.width} height={gridBox.height} />}
-            {isLevelling && canEdit && <LevelTool onLine={handleLevelLine} onCancel={() => setIsLevelling(false)} />}
+            {isLevelling && canEdit && <LevelTool onLine={handleLevelLine} onCancel={() => closeTool('level')} />}
             {guidesBox && guidesDoc && (
               <PerspectiveGuides
                 box={guidesBox}
                 docSize={guidesDoc}
                 geometryKey={JSON.stringify(savedRecipe.framing)}
                 onApply={handleGuidesApply}
-                onCancel={() => setIsGuiding(false)}
+                onCancel={() => closeTool('guides')}
                 returnFocusTo={guidesButtonRef}
                 onBarRoom={setGuidesRoom}
               />
@@ -2317,7 +2282,10 @@ export function EditView({
                 aria-label="Before"
                 aria-pressed={isBeforeToggled}
                 title="Before and after (hold \)"
-                onClick={() => setIsBeforeToggled((v) => !v)}
+                onClick={() => {
+                  if (!isBeforeToggled) showBefore();
+                  setIsBeforeToggled(!isBeforeToggled);
+                }}
                 disabled={!isReady}
               >
                 <Eye size={16} aria-hidden />
