@@ -164,6 +164,12 @@ library (`lock.ts`) allows one writer per device.
     (`{ dx, dy }`, one object leaf), `feather`, `opacity` and `deleted`.
     At most `MAX_SPOTS` (200) live ones are read, the oldest. Their own
     Copy edits group, Spot fixes, is not copied by default.
+  - Defringe is `defringe.…`: each colour's amount (`purple`, `green`,
+    0..100, 0 off) and its hue range's centre and width in OkLCh degrees
+    (`purpleHue`, `purpleWidth`, `greenHue`, `greenWidth`). A centre and a
+    width, not two ends, so leaves merged from two devices always make a
+    range. It is part of the Lens group (copied, pasted and saved in
+    presets with it), and a later group (`LATER_GROUPS`).
   - `recipeFromPaths` validates and clamps every leaf, using `RECIPE_RANGES`
     and `rangeForPath`, and ignores unknown paths.
   - A recipe is a value: never changed once made. `recipeToPaths` and

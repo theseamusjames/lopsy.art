@@ -1,6 +1,7 @@
 /**
- * Sharpening, noise reduction, local contrast and haze mapped onto the
- * engine (`setImageDetail`, `setImageLocalContrast`). Radii are in
+ * Sharpening, noise reduction, local contrast, haze and defringe mapped
+ * onto the engine (`setImageDetail`, `setImageLocalContrast`,
+ * `setDevelopDefringe`). Radii are in
  * full-resolution pixels; `pixelScale` is the working image's width over
  * the full image's (below 1 for the first view of a RAW file), so a preview
  * looks like the export. Each answers null when the recipe leaves it off.
@@ -27,8 +28,26 @@ export function localContrastValues(recipe: Recipe, pixelScale: number): Float32
   return Float32Array.from([large, small, haze, pixelScale]);
 }
 
-/** Changes whenever the detail or local contrast sent to the engine would. */
-export function detailKey(detail: ResolvedDetail, localContrast: Recipe['localContrast'], pixelScale: number): string {
-  const l = localContrast;
-  return [detail.amount, detail.radius, detail.edges, detail.luminance, detail.color, detail.detail, l.large, l.small, l.haze, pixelScale].join(',');
+/**
+ * Defringe (`setDevelopDefringe`, the engine's stage 2f, working space
+ * only): `[purple, purpleHue, purpleWidth, green, greenHue, greenWidth,
+ * pixelScale]`, or null with both amounts at 0. Its reach is in
+ * full-resolution pixels, scaled as the other detail stages' are.
+ */
+export function defringeValues(recipe: Recipe, pixelScale: number): Float32Array | null {
+  const d = recipe.defringe;
+  if (d.purple === 0 && d.green === 0) return null;
+  return Float32Array.from([d.purple, d.purpleHue, d.purpleWidth, d.green, d.greenHue, d.greenWidth, pixelScale]);
+}
+
+/** Changes whenever the detail, local contrast or defringe sent to the engine would. */
+export function detailKey(detail: ResolvedDetail, recipe: Pick<Recipe, 'localContrast' | 'defringe'>, pixelScale: number): string {
+  const l = recipe.localContrast;
+  const d = recipe.defringe;
+  return [
+    detail.amount, detail.radius, detail.edges, detail.luminance, detail.color, detail.detail,
+    l.large, l.small, l.haze,
+    d.purple, d.purpleHue, d.purpleWidth, d.green, d.greenHue, d.greenWidth,
+    pixelScale,
+  ].join(',');
 }

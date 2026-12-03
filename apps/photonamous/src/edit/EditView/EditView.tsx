@@ -71,6 +71,10 @@ import { CropTool } from '../CropTool/CropTool';
 import { WhiteBalanceMenu } from '../WhiteBalanceMenu/WhiteBalanceMenu';
 import type { WhiteBalanceValues } from '../WhiteBalanceMenu/white-balance-mode';
 import { LensProfileSwitch } from '../LensProfileSwitch/LensProfileSwitch';
+import { FringePickButton } from '../FringePickButton/FringePickButton';
+import { RangePicker } from '../RangePicker/RangePicker';
+import { fringePick } from '../defringe-pick';
+import { showToast } from '../../app/toasts';
 import { WhiteBalancePicker } from '../WhiteBalancePicker/WhiteBalancePicker';
 import { isWhiteBalanceWaiting, kelvinDisplay } from '../../engine/white-balance';
 import { MaskPanel } from '../MaskPanel/MaskPanel';
@@ -212,7 +216,7 @@ export interface EditViewProps {
 }
 
 /** Recipe paths of the controls whose engine passes are costly. */
-const DETAIL_PREFIXES = ['sharpness.', 'noise.', 'localContrast.'];
+const DETAIL_PREFIXES = ['sharpness.', 'noise.', 'localContrast.', 'defringe.'];
 
 /** How long the edit must rest before the histogram is read again. */
 const HISTOGRAM_DELAY_MS = 200;
@@ -365,6 +369,7 @@ export function EditView({
     setCropDraft(null);
     setIsLevelling(false);
     setIsPickingWb(false);
+    setIsPickingFringe(false);
     setIsGuiding(false);
     setTargeted(null);
   }, [engine, photoKey]);
@@ -381,6 +386,7 @@ export function EditView({
     onToggle: () => {
       // The picker sets what is about to be hidden.
       if (id === 'whiteBalance') setIsPickingWb(false);
+      if (id === 'defringe') setIsPickingFringe(false);
       // So does an on-photo tool.
       if (id === targeted) setTargeted(null);
       setHidden((prev) => {
@@ -412,8 +418,8 @@ export function EditView({
     setCommitted(null);
   }, [version.recipe]);
 
-  // Dragging a slider outside Local contrast and Sharpness & noise leaves
-  // their costly passes out until it is let go.
+  // Dragging a slider outside Local contrast, Sharpness & noise and
+  // Defringe leaves their costly passes out until it is let go.
   const isDraggingCheapControl = draft !== null && !Object.keys(draft).some((path) => DETAIL_PREFIXES.some((p) => path.startsWith(p)));
   useAltDragViews(engine, draft);
   useEffect(() => {
@@ -617,6 +623,7 @@ export function EditView({
     [commit, handleSliderCommit, temperatureDisplay, facts],
   );
   const [isPickingWb, setIsPickingWb] = useState(false);
+  const [isPickingFringe, setIsPickingFringe] = useState(false);
   const handleWhiteBalancePick = useCallback(
     async (x: number, y: number) => {
       setIsPickingWb(false);
@@ -633,6 +640,23 @@ export function EditView({
       announce('White balance set from the picked spot.');
     },
     [engine, commit, announce],
+  );
+
+  const handleFringePick = useCallback(
+    async (x: number, y: number) => {
+      setIsPickingFringe(false);
+      // A fringe is a few pixels wide: read a small patch, so the colour beside it weighs little.
+      const sample = await engine?.sampleMaskReference(x, y, 1);
+      if (!sample) return;
+      const pick = fringePick(savedRecipe, sample);
+      if (pick.kind === 'refused') {
+        showToast(pick.message);
+        return;
+      }
+      commit(pick.changes, pick.label);
+      announce(pick.message);
+    },
+    [engine, savedRecipe, commit, announce],
   );
 
   const handleProfile = useCallback(
@@ -669,7 +693,7 @@ export function EditView({
   };
   // Set once the tools below are defined; the key handler reads it.
   const toolShortcuts = useRef<(shortcut: ToolShortcut) => void>(() => undefined);
-  const isToolOpen = isCropping || isLevelling || isPickingWb || isGuiding || targeted !== null || isCopyDialogOpen || isHelpOpen;
+  const isToolOpen = isCropping || isLevelling || isPickingWb || isPickingFringe || isGuiding || targeted !== null || isCopyDialogOpen || isHelpOpen;
   const handlers = useRef({ onUndo: handleUndo, onRedo: handleRedo, engine, filmstrip, isCropping: false, onCopyPaste: handleCopyPaste, isToolOpen, leave: () => {}, openFromStrip });
   handlers.current = { onUndo: handleUndo, onRedo: handleRedo, engine, filmstrip, isCropping, onCopyPaste: handleCopyPaste, isToolOpen, leave: () => void handleClose(), openFromStrip };
 
@@ -758,6 +782,7 @@ export function EditView({
   const closePhotoTools = () => {
     setIsLevelling(false);
     setIsPickingWb(false);
+    setIsPickingFringe(false);
     setIsGuiding(false);
     setTargeted(null);
   };
@@ -1101,7 +1126,7 @@ export function EditView({
       />
     ) : null;
   // A brush is painted on the photo, and a range picked from it, while nothing else is drawn over it and its mask is shown.
-  const isPhotoFree = selectedArea && canEdit && !isBefore && !isCropping && !isPickingWb && !isLevelling && targeted === null && !hiddenMasks.has(selectedArea.id);
+  const isPhotoFree = selectedArea && canEdit && !isBefore && !isCropping && !isPickingWb && !isPickingFringe && !isLevelling && targeted === null && !hiddenMasks.has(selectedArea.id);
   const canPaint = isPhotoFree && selectedComponent?.kind === 'brush';
   const maskBrush = useMaskBrush({
     stageRef,
@@ -1190,7 +1215,7 @@ export function EditView({
   const spotDoc = spotFrame ? engine?.imageSize() ?? null : null;
   const spotBox = boxOf(spotDoc);
   // New spots go on the photo while nothing else is drawn over it and the spot fixes are shown.
-  const canPlaceSpots = isSpotsOpen && canEdit && !isBefore && !isCropping && !isPickingWb && !isLevelling && !isGuiding && !isSpotsHidden;
+  const canPlaceSpots = isSpotsOpen && canEdit && !isBefore && !isCropping && !isPickingWb && !isPickingFringe && !isLevelling && !isGuiding && !isSpotsHidden;
   const spotLabelOf = (id: string) => {
     const index = liveSpots(savedRecipe).findIndex((spot) => spot.id === id);
     return index >= 0 ? `Spot ${index + 1}` : 'Spot';
@@ -1266,6 +1291,8 @@ export function EditView({
   const isSplitShown = isSplit && canEdit && !isCropping;
   const wbDocSize = isPickingWb && canEdit ? engine?.imageSize() ?? null : null;
   const wbPickBox = boxOf(wbDocSize);
+  const fringeDocSize = isPickingFringe && canEdit ? engine?.imageSize() ?? null : null;
+  const fringePickBox = boxOf(fringeDocSize);
   const splitBox = isSplitShown ? boxOf(engine?.imageSize() ?? null) : null;
   // The document's rectangle on the stage, as the split and the picker have it: it changes with the view, which a
   // straighten that resizes the crop changes too (a fit), never with a pointer move alone.
@@ -1577,6 +1604,9 @@ export function EditView({
   useEffect(() => {
     if (isPickingWb) announce('Click something in the photo that should be neutral grey, or press Escape. Temperature and Tint set the white balance by keyboard.');
   }, [isPickingWb, announce]);
+  useEffect(() => {
+    if (isPickingFringe) announce('Click a purple or green fringe in the photo, or press Escape. The hue sliders set it by keyboard.');
+  }, [isPickingFringe, announce]);
 
   useEffect(() => {
     if (isLevelling) announce('Draw along something in the photo that should be level, or press Escape. The Angle slider straightens by keyboard.');
@@ -1773,6 +1803,16 @@ export function EditView({
               onTogglePicker={() => {
                 if (!isPickingWb) closePhotoTools();
                 setIsPickingWb(!isPickingWb);
+              }}
+            />
+          )}
+          {group.id === 'defringe' && (
+            <FringePickButton
+              isPicking={isPickingFringe}
+              isDisabled={!canEdit || isBefore || hidden.has('defringe')}
+              onToggle={() => {
+                if (!isPickingFringe) closePhotoTools();
+                setIsPickingFringe(!isPickingFringe);
               }}
             />
           )}
@@ -2053,6 +2093,15 @@ export function EditView({
               <span className={styles.loadingBadge} data-testid="loading-badge">
                 {isLoadingFull || isLoadingDetail ? 'Loading full resolution…' : 'Loading…'}
               </span>
+            )}
+            {isPickingFringe && fringePickBox && fringeDocSize && (
+              <RangePicker
+                imageBox={fringePickBox}
+                documentSize={fringeDocSize}
+                hint="Click a coloured fringe · Esc to cancel"
+                onPick={(p) => void handleFringePick(p.x, p.y)}
+                onCancel={() => setIsPickingFringe(false)}
+              />
             )}
             {isPickingWb && wbPickBox && wbDocSize && (
               <WhiteBalancePicker

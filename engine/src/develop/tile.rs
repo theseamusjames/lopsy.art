@@ -9,7 +9,7 @@
 //! neighbourhood stages that run, in order, since each widens what the next
 //! reads. The per-stage reaches are `lopsy_core::detail`'s,
 //! `linear_detail`'s and, for the document's noise reduction with the
-//! working space, `denoise`'s; this walks the chain (`compositor::MIDDLE_STAGES` and
+//! working space, `denoise`'s and `defringe`'s; this walks the chain (`compositor::MIDDLE_STAGES` and
 //! the working space's scene stages) to add up the ones that draw, and adds
 //! the export's output sharpening (`lopsy_core::output_sharpen::REACH`),
 //! with the spot fixes' reach (`lopsy_core::spots::reach`) first.
@@ -44,6 +44,10 @@ pub fn apron(engine: &EngineInner) -> u32 {
         Some(d) => detail::noise_reduction_reach(&d),
         None => 0,
     };
+    // Defringe, on scene data after noise reduction (working space only).
+    if crate::develop::defringe::draws(engine) {
+        total += engine.defringe.map_or(0, |s| lopsy_core::defringe::reach(&s));
+    }
     total += local_contrast_apron(engine.local_contrast, ws);
     let count = engine.areas.as_ref().map_or(0, |v| v.len() / lopsy_core::areas::STRIDE).min(engine.area_layers.len());
     for layer in engine.area_layers[..count].iter().flatten() {

@@ -58,6 +58,8 @@ import initWasm, {
   setImageAreas,
   setDevelopSpots,
   clearDevelopSpots,
+  setDevelopDefringe,
+  clearDevelopDefringe,
   clearImageDetail,
   clearImageLocalContrast,
   setImageDetail,
@@ -194,7 +196,7 @@ import { cropPixels, inverseRotation, isFullCrop, rotatedBounds, toFramed, type 
 import { framingTilt } from './framing-geometry';
 import { geometryCrop, geometryCropSize, type Tilt } from './perspective';
 import { DETECTION_LEN, layerToFramed, readDetection, type Detection } from './perspective-auto';
-import { detailKey, detailValues, localContrastValues } from './detail-controls';
+import { defringeValues, detailKey, detailValues, localContrastValues } from './detail-controls';
 import { finishKey, finishValues, grainScale } from './finish-controls';
 import { renderCounts, type RenderKind } from './render-counts';
 import { ScreenViews, type PrintView } from './screen-views';
@@ -2620,7 +2622,7 @@ class PhotoEngine implements DevelopEngine {
     this.applyAreas();
     const scale = this.sizedScale();
     const resolved = this.resolvedDetail();
-    const key = this.isInteractive ? 'interactive' : detailKey(resolved, this.recipe.localContrast, scale);
+    const key = this.isInteractive ? 'interactive' : detailKey(resolved, this.recipe, scale);
     if (key === this.detailKeyApplied) return;
     this.detailKeyApplied = key;
     const detail = this.isInteractive ? null : detailValues(resolved, scale);
@@ -2629,6 +2631,9 @@ class PhotoEngine implements DevelopEngine {
     const local = this.isInteractive ? null : localContrastValues(this.recipe, scale);
     if (local) setImageLocalContrast(this.engine, local);
     else clearImageLocalContrast(this.engine);
+    const defringe = this.isInteractive ? null : defringeValues(this.recipe, scale);
+    if (defringe) setDevelopDefringe(this.engine, defringe);
+    else clearDevelopDefringe(this.engine);
     this.invalidate();
   }
 
@@ -3611,6 +3616,9 @@ class PhotoEngine implements DevelopEngine {
     const local = localContrastValues(this.recipe, 1);
     if (local) setImageLocalContrast(this.engine, local);
     else clearImageLocalContrast(this.engine);
+    const defringe = defringeValues(this.recipe, 1);
+    if (defringe) setDevelopDefringe(this.engine, defringe);
+    else clearDevelopDefringe(this.engine);
     const finish = finishValues(this.recipe.finish, this.grainSeedValue, this.grainScaleAt(1));
     if (finish) setImageFinish(this.engine, finish);
     else clearImageFinish(this.engine);

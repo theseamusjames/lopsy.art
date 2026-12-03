@@ -45,7 +45,7 @@ export interface ControlDef {
 }
 
 export interface GroupDef {
-  readonly id: 'whiteBalance' | 'tone' | 'color' | 'bwMix' | 'localContrast' | 'detail' | 'lens' | 'finish' | 'framing' | 'perspective';
+  readonly id: 'whiteBalance' | 'tone' | 'color' | 'bwMix' | 'localContrast' | 'detail' | 'lens' | 'defringe' | 'finish' | 'framing' | 'perspective';
   readonly title: string;
   readonly controls: readonly ControlDef[];
 }
@@ -108,6 +108,20 @@ export const GROUPS: readonly GroupDef[] = [
       { path: 'lens.distortion', label: 'Distortion' },
       { path: 'lens.vignetting', label: 'Vignetting', historyLabel: 'Lens vignetting' },
       { path: 'lens.fringes', label: 'Color fringes' },
+    ],
+  },
+  {
+    // Fringes the lens pass cannot move away (axial ones), taken out near
+    // strong edges by their hue; part of the recipe's Lens group.
+    id: 'defringe',
+    title: 'Edge Fringing',
+    controls: [
+      { path: 'defringe.purple', label: 'Purple fringes' },
+      { path: 'defringe.purpleHue', label: 'Purple hue', unit: 'degrees' },
+      { path: 'defringe.purpleWidth', label: 'Purple width', unit: 'degrees' },
+      { path: 'defringe.green', label: 'Green fringes' },
+      { path: 'defringe.greenHue', label: 'Green hue', unit: 'degrees' },
+      { path: 'defringe.greenWidth', label: 'Green width', unit: 'degrees' },
     ],
   },
   {
@@ -492,7 +506,8 @@ export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[
   const sliders = (group: GroupDef): AreaExtraDef | null => {
     const controls = group.controls.filter((control) => isAreaEffectPath(control.path)).map(own);
     // A mask has no lens of its own: the lens stage runs once, on the photo, before the masks.
-    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'perspective' || group.id === 'lens' || group.id === 'bwMix') return null;
+    // Nor defringe: it runs on the photo's scene data, before the masks' own effects.
+    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'perspective' || group.id === 'lens' || group.id === 'defringe' || group.id === 'bwMix') return null;
     return { key: group.id, label: AREA_EXTRA_LABELS[group.id] ?? group.title, kind: 'sliders', controls, tabs: [], shared: [], paths: controls.map((c) => c.path) };
   };
   const tabbed = (key: 'colorByHue' | 'colorGrading', label: string, tabs: readonly TabDef[], shared: readonly ControlDef[]): AreaExtraDef => {
@@ -560,7 +575,16 @@ function groupSection(group: GroupDef): SectionDef {
   const section: SectionDef = { id: group.id, title: group.title, resetChanges: (recipe, facts) => groupResetChanges(recipe, group, facts) };
   if (group.id === 'lens') return { ...section, hideChanges: lensHideChanges };
   if (group.id === 'detail') return { ...section, hideChanges: (recipe, facts) => detailHideChanges(recipe, group, facts) };
+  if (group.id === 'defringe') return { ...section, hideChanges: defringeHideChanges };
   return section;
+}
+
+/** Defringe without its effect, for its eye: both amounts at 0, the hue ranges kept (they do nothing then). */
+function defringeHideChanges(recipe: Recipe): Record<string, Json> {
+  const changes: Record<string, Json> = {};
+  if (recipe.defringe.purple !== 0) changes['defringe.purple'] = 0;
+  if (recipe.defringe.green !== 0) changes['defringe.green'] = 0;
+  return changes;
 }
 
 /**
