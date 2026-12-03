@@ -51,6 +51,12 @@ export const NEWER_APP_MESSAGE = 'Another device uses a newer version of Photona
 
 /** Segments hold at most this many ops, so one huge import does not make one huge file. */
 const MAX_OPS_PER_SEGMENT = 10_000;
+/**
+ * Device writes append at most this many outbox ops per transaction: an
+ * IndexedDB transaction's cost grows faster than its size (Chromium: 10,000
+ * puts commit in 0.2 s, 100,000 in 18 s).
+ */
+export const MAX_OPS_PER_DEVICE_WRITE = 10_000;
 const MAX_PROBLEMS = 100;
 const DEFAULT_ROLLUP_AT = 20;
 const DEFAULT_FULL_PULL_EVERY = 60;
@@ -111,6 +117,17 @@ interface VectorPair {
   readonly ahead: Readonly<Record<string, readonly string[]>>;
 }
 
+/**
+ * The highest seq in `ops`. A loop, never `Math.max(...ops)` or
+ * `push(...ops)`: an argument spread past the engine's limit (about
+ * 110,000 in Node, 124,000 in Chromium) throws.
+ */
+function maxSeq(ops: readonly OpEnvelope[], start: number): number {
+  let max = start;
+  for (const op of ops) if (op.seq > max) max = op.seq;
+  return max;
+}
+
 function copyAhead(ahead: Readonly<Record<string, readonly string[]>>): Record<string, string[]> {
   return Object.fromEntries(Object.entries(ahead).map(([d, names]) => [d, [...names]]));
 }
@@ -136,6 +153,14 @@ function addToPending(pending: PendingPatch, patch: LocalStorePatch, stateVector
   }
   if (patch.sync !== undefined) pending.sync = patch.sync;
   if (patch.layout !== undefined) pending.layout = patch.layout;
+}
+
+/** A pending write as one patch; the bookkeeping saved with it claims only `vector` (what the saved state holds). */
+function toPatch(p: PendingPatch, vector: VectorPair): LocalStorePatch {
+  const patch = pendingAsPatch(p);
+  return patch.sync === undefined
+    ? patch
+    : { ...patch, sync: { ...patch.sync, vector: { ...vector.vector }, appliedAhead: copyAhead(vector.ahead) } };
 }
 
 function pendingAsPatch(p: PendingPatch): LocalStorePatch {
@@ -276,8 +301,8 @@ export class SyncEngine {
   /** Queues ops made on this device. They are already applied to the store. */
   enqueue(ops: readonly OpEnvelope[], nextSeq: number): void {
     if (ops.length === 0) return;
-    this.lastEnqueuedSeq = Math.max(this.lastEnqueuedSeq, ...ops.map((op) => op.seq));
-    this.outbox.push(...ops);
+    this.lastEnqueuedSeq = maxSeq(ops, this.lastEnqueuedSeq);
+    for (const op of ops) this.outbox.push(op);
     this.bk.opsSinceSnapshot += ops.length;
     this.stateDirty = true;
     if (ops.some((e) => e.op.kind === 'setting')) this.settingsDirty = true;
@@ -777,34 +802,57 @@ export class SyncEngine {
   private drain(): void {
     if (this.pendingQueued) return;
     this.pendingQueued = true;
-    this.persistQueue = this.persistQueue.then(async () => {
-      const next = this.pending;
-      this.pending = null;
-      this.pendingQueued = false;
-      if (!next || this.lost) return;
-      const vector = next.stateVector ?? this.savedVector;
-      const merged: LocalStorePatch = {
-        ...(next.deviceId !== undefined ? { deviceId: next.deviceId } : {}),
-        ...(next.nextSeq !== undefined ? { nextSeq: next.nextSeq } : {}),
-        ...(next.append.length > 0 ? { appendOutbox: next.append } : {}),
-        ...(next.removeThrough !== undefined ? { removeOutboxThrough: next.removeThrough } : {}),
-        ...(next.state !== undefined ? { state: next.state } : {}),
-        ...(next.sync !== undefined
-          ? { sync: { ...next.sync, vector: { ...vector.vector }, appliedAhead: copyAhead(vector.ahead) } }
-          : {}),
-        ...(next.layout !== undefined ? { layout: next.layout } : {}),
-      };
-      try {
-        await this.o.local.write(this.layout.libraryId, merged);
-      } catch (error) {
+    // The chain never stays rejected: a write that throws is caught here, so the next one still runs.
+    this.persistQueue = this.persistQueue
+      .then(() => this.writePending())
+      .catch((error: unknown) => {
+        this.pendingQueued = false;
         console.error('Could not save library state on this device', error);
-        this.setStatus({ state: 'error', error: 'Could not save changes on this device' });
-        await this.salvage(next, merged);
+      });
+  }
+
+  private async writePending(): Promise<void> {
+    const next = this.pending;
+    this.pending = null;
+    this.pendingQueued = false;
+    if (!next || this.lost) return;
+    const vector = next.stateVector ?? this.savedVector;
+    let append = next.append;
+    // A large burst goes first in transactions of its own, each with the seq counter its ops need.
+    while (append.length > MAX_OPS_PER_DEVICE_WRITE) {
+      const chunk = append.slice(0, MAX_OPS_PER_DEVICE_WRITE);
+      const rest = append.slice(MAX_OPS_PER_DEVICE_WRITE);
+      try {
+        await this.o.local.write(this.layout.libraryId, {
+          appendOutbox: chunk,
+          nextSeq: maxSeq(chunk, 0) + 1,
+        });
+      } catch (error) {
+        this.deviceWriteFailed(error);
+        const left: PendingPatch = { ...next, append };
+        await this.salvage(left, toPatch(left, vector));
         return;
       }
-      this.markCommitted(next.append);
-      if (next.stateVector) this.savedVector = next.stateVector;
-    });
+      this.markCommitted(chunk);
+      append = rest;
+      if (this.lost) return;
+    }
+    const last: PendingPatch = { ...next, append };
+    const merged = toPatch(last, vector);
+    try {
+      await this.o.local.write(this.layout.libraryId, merged);
+    } catch (error) {
+      this.deviceWriteFailed(error);
+      await this.salvage(last, merged);
+      return;
+    }
+    this.markCommitted(append);
+    if (next.stateVector) this.savedVector = next.stateVector;
+  }
+
+  private deviceWriteFailed(error: unknown): void {
+    console.error('Could not save library state on this device', error);
+    this.setStatus({ state: 'error', error: 'Could not save changes on this device' });
   }
 
   /**
@@ -846,7 +894,7 @@ export class SyncEngine {
   }
 
   private markCommitted(appended: readonly OpEnvelope[]): void {
-    if (appended.length > 0) this.committedSeq = Math.max(this.committedSeq, ...appended.map((op) => op.seq));
+    this.committedSeq = maxSeq(appended, this.committedSeq);
   }
 
   /** Puts a failed write back, ahead of anything queued since, to go with the next one. */
