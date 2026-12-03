@@ -11,14 +11,13 @@ import {
   offeredColorSpaces,
   webpUnavailableReason,
 } from '../../library/export-form';
-import type { ExportExtras } from '../../library/export-size';
+import { pngDepthOf } from '../../library/export-size';
 import { optionValue } from '../../library/option-value';
 import form from '../SettingsSection/settings-form.module.css';
 import styles from './ExportFileOptions.module.css';
 
 interface ExportFileOptionsProps {
   readonly settings: ExportSettings;
-  readonly extras: ExportExtras;
   /** Names the radio group: the id of the heading above it. */
   readonly headingId: string;
   readonly disabled: boolean;
@@ -28,15 +27,15 @@ interface ExportFileOptionsProps {
   readonly canWebp: boolean | null;
   /** Why the HDR formats are not offered, or null when they are. */
   readonly hdrUnavailable: string | null;
-  readonly onChange: (patch: Partial<ExportSettings>, extras?: Partial<ExportExtras>) => void;
+  readonly onChange: (patch: Partial<ExportSettings>) => void;
 }
 
 /** The Export dialog's File group: the file type with what each is for, its quality or depth, and its colours. */
-export function ExportFileOptions({ settings, extras, headingId, disabled, canTiff, canWebp, hdrUnavailable, onChange }: ExportFileOptionsProps) {
+export function ExportFileOptions({ settings, headingId, disabled, canTiff, canWebp, hdrUnavailable, onChange }: ExportFileOptionsProps) {
   const id = useId();
   const format = settings.format;
   const fixedColors = fixedColorWords(format);
-  const spaces = offeredColorSpaces(format, extras.pngDepth, isOriginalSize(settings, extras));
+  const spaces = offeredColorSpaces(format, pngDepthOf(settings), isOriginalSize(settings));
   const spaceNote = colorSpaceNote(format, settings.colorSpace ?? 'srgb', spaces);
   const quality = Math.round(settings.quality * 100);
   const pick = (next: ExportFormat) => onChange({ format: next });
@@ -70,11 +69,11 @@ export function ExportFileOptions({ settings, extras, headingId, disabled, canTi
         {format === 'png' && (
           <div className={styles.depth} role="radiogroup" aria-label="PNG bit depth">
             <label className={form.option}>
-              <input type="radio" name={`${id}-depth`} checked={extras.pngDepth === 16} onChange={() => onChange({}, { pngDepth: 16 })} />
+              <input type="radio" name={`${id}-depth`} checked={pngDepthOf(settings) === 16} onChange={() => onChange({ pngDepth: 16 })} />
               16-bit
             </label>
             <label className={form.option}>
-              <input type="radio" name={`${id}-depth`} checked={extras.pngDepth === 8} onChange={() => onChange({}, { pngDepth: 8 })} />
+              <input type="radio" name={`${id}-depth`} checked={pngDepthOf(settings) === 8} onChange={() => onChange({ pngDepth: 8 })} />
               8-bit, smaller
             </label>
           </div>

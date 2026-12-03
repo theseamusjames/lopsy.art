@@ -4,7 +4,7 @@ import { CANVAS_SHAPES, DEFAULT_CANVAS, DEFAULT_FRAME, MIN_CANVAS_SIDE, type Exp
 import { MAX_EXPORT_PIXELS, MAX_EXPORT_SIDE } from '@lopsy/photos-core/export/size';
 import { sizeChoicesFor, sizeModeOf, type SizeMode } from '../../library/export-form';
 import { optionValue } from '../../library/option-value';
-import type { ExportExtras, SizeSpec } from '../../library/export-size';
+import { allowsEnlarge, pngDepthOf, type SizeSpec } from '../../library/export-size';
 import { HexColorField } from '../HexColorField/HexColorField';
 import { NumberField } from '../NumberField/NumberField';
 import form from '../SettingsSection/settings-form.module.css';
@@ -12,13 +12,12 @@ import styles from './ExportSizeOptions.module.css';
 
 interface ExportSizeOptionsProps {
   readonly settings: ExportSettings;
-  readonly extras: ExportExtras;
   /** Names the size's select: the id of the heading above it. */
   readonly headingId: string;
   readonly disabled: boolean;
   /** What this device does with a photo larger than its graphics can edit, when one is chosen (export-form.ts); null otherwise. */
   readonly deviceNote: string | null;
-  readonly onChange: (patch: Partial<ExportSettings>, extras?: Partial<ExportExtras>) => void;
+  readonly onChange: (patch: Partial<ExportSettings>) => void;
 }
 
 const SIZE_MODES: readonly { readonly value: SizeMode; readonly label: string }[] = [
@@ -43,28 +42,28 @@ function sizeFor(mode: SizeSpec['mode']): SizeSpec {
  * or megapixels), or a fixed size for the file with the photo fitted inside
  * it on a background, chosen from common shapes or typed.
  */
-export function ExportSizeOptions({ settings, extras, headingId, disabled, deviceNote, onChange }: ExportSizeOptionsProps) {
+export function ExportSizeOptions({ settings, headingId, disabled, deviceNote, onChange }: ExportSizeOptionsProps) {
   const id = useId();
   const frame = settings.frame;
-  const mode = sizeModeOf(settings, extras);
-  const choices = sizeChoicesFor(settings.format, mode, extras.pngDepth);
+  const mode = sizeModeOf(settings);
+  const choices = sizeChoicesFor(settings.format, mode, pngDepthOf(settings));
   const canvas = frame?.canvas ?? null;
-  const size = extras.size;
+  const size = settings.size;
   const setFrame = (patch: Partial<ExportFrame>) => onChange({ frame: { ...DEFAULT_FRAME, ...frame, ...patch } });
   const shape = canvas ? (CANVAS_SHAPES.find((s) => s.width === canvas.width && s.height === canvas.height)?.id ?? CUSTOM_SHAPE) : CUSTOM_SHAPE;
 
   const pickMode = (next: SizeMode) => {
     if (next === 'fixed') {
       // The size setting plays no part in a fixed size: back to the original, so a preset saved from here says one thing.
-      onChange({ frame: { ...DEFAULT_FRAME, ...frame, canvas: DEFAULT_CANVAS } }, { size: { mode: 'original' } });
+      onChange({ frame: { ...DEFAULT_FRAME, ...frame, canvas: DEFAULT_CANVAS }, size: { mode: 'original' } });
       return;
     }
-    onChange({ frame: { ...DEFAULT_FRAME, ...frame, canvas: null } }, { size: sizeFor(next) });
+    onChange({ frame: { ...DEFAULT_FRAME, ...frame, canvas: null }, size: sizeFor(next) });
   };
 
   const dontEnlarge = (words: string) => (
     <label className={form.option}>
-      <input type="checkbox" checked={!extras.allowEnlarge} disabled={disabled} onChange={(e) => onChange({}, { allowEnlarge: !e.target.checked })} />
+      <input type="checkbox" checked={!allowsEnlarge(settings)} disabled={disabled} onChange={(e) => onChange({ allowEnlarge: !e.target.checked })} />
       <span>
         Don’t enlarge <span className={form.hint}>{words}</span>
       </span>
@@ -93,10 +92,10 @@ export function ExportSizeOptions({ settings, extras, headingId, disabled, devic
         ))}
       </select>
       {mode !== 'fixed' && size.mode !== 'original' && size.mode !== 'megapixels' && (
-        <NumberField label="Pixels" unit="px" min={MIN_CANVAS_SIDE} max={MAX_EXPORT_SIDE} disabled={disabled} value={size.px} onChange={(px) => onChange({}, { size: { mode: size.mode, px } })} />
+        <NumberField label="Pixels" unit="px" min={MIN_CANVAS_SIDE} max={MAX_EXPORT_SIDE} disabled={disabled} value={size.px} onChange={(px) => onChange({ size: { mode: size.mode, px } })} />
       )}
       {mode !== 'fixed' && size.mode === 'megapixels' && (
-        <NumberField label="Megapixels" unit="MP" min={0.1} max={MAX_EXPORT_PIXELS / 1e6} step={0.1} disabled={disabled} value={size.mp} onChange={(mp) => onChange({}, { size: { mode: 'megapixels', mp } })} />
+        <NumberField label="Megapixels" unit="MP" min={0.1} max={MAX_EXPORT_PIXELS / 1e6} step={0.1} disabled={disabled} value={size.mp} onChange={(mp) => onChange({ size: { mode: 'megapixels', mp } })} />
       )}
       {mode !== 'fixed' && choices.offersEnlarge && dontEnlarge('Smaller photos stay as they are')}
       {canvas && (

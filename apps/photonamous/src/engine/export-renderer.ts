@@ -13,7 +13,7 @@ import { buildExportExif } from '@lopsy/photos-core/export/exif-writer';
 import { frameLayout, isFramed, scaleFrameLayout, type FrameLayout } from '@lopsy/photos-core/export/frame';
 import { WEBP_MAX_SIDE } from '@lopsy/photos-core/export/webp';
 import { maxLongEdgeFor } from '@lopsy/photos-core/export/size';
-import { extrasOf, outputSize } from '../library/export-size';
+import { allowsEnlarge, outputSize, pngDepthOf, sizingOf } from '../library/export-size';
 import { developSource } from '../library/develop-source';
 import { grainSeed } from './finish-controls';
 import { limitSize, type Size } from './viewport';
@@ -257,12 +257,12 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
    * An HDR file is never enlarged, and a TIFF is always the photo's size.
    */
   const layoutFor = (base: Size, settings: ExportSettings): FrameLayout => {
-    const extras = extrasOf(settings);
+    const sizing = sizingOf(settings);
     const fullSize = isAlwaysFullSize(settings.format);
     const layout = frameLayout(base, {
       frame: settings.frame,
-      size: fullSize ? { mode: 'original' } : extras.size,
-      allowEnlarge: extras.allowEnlarge && !isHdrFormat(settings.format) && !fullSize,
+      size: fullSize ? { mode: 'original' } : sizing.size,
+      allowEnlarge: allowsEnlarge(settings) && !isHdrFormat(settings.format) && !fullSize,
     });
     if (!layout) throw new ExportSettingsError(exportSettingsProblem(settings) ?? 'The border or fixed size cannot be made with these settings.');
     return layout;
@@ -298,13 +298,13 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     const isHdr = isHdrFormat(settings.format);
     if (isHdr && !e.canExportHdr()) throw new Error('HDR files need a GPU that renders in floating point, and this one does not. Choose JPEG or PNG.');
     const space = settings.colorSpace ?? 'srgb';
-    const extras = extrasOf(settings);
-    const spaceProblem = isHdr ? null : colorSpaceProblem(settings.format, space, extras.pngDepth);
+    const sizing = sizingOf(settings);
+    const spaceProblem = isHdr ? null : colorSpaceProblem(settings.format, space, pngDepthOf(settings));
     if (spaceProblem !== null) throw new Error(spaceProblem);
     // A photo larger than the GPU can edit is made from the held image: say so, as an export that falls back from tiles does.
     const own = e.tiledExportSize();
     if (own && (own.width > base.width || own.height > base.height)) {
-      const asked = isAlwaysFullSize(settings.format) ? own : settings.frame?.canvas ? null : outputSize(own, extras);
+      const asked = isAlwaysFullSize(settings.format) ? own : settings.frame?.canvas ? null : outputSize(own, sizing);
       if (asked && (asked.width > base.width || asked.height > base.height)) {
         options.onNote?.(
           `With a border, this photo was exported from the largest size this device’s graphics can edit, ${base.width} × ${base.height}, not a part at a time from its full ${own.width} × ${own.height}.`,
@@ -317,7 +317,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
       quality: settings.quality,
       ...(isHdr ? { exif: settings.format === 'hdr-jpeg' ? buildExportExif(asset, settings) : null } : { colorSpace: space }),
       size: { width: layout.photo.width, height: layout.photo.height },
-      ...(settings.format === 'png' ? { pngDepth: extras.pngDepth } : {}),
+      ...(settings.format === 'png' ? { pngDepth: pngDepthOf(settings) } : {}),
       frame: layout,
       frameSeed: grainSeed(asset.id),
       signal,
@@ -343,10 +343,10 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     const base = e.fullResolutionSize() ?? e.imageSize();
     if (!base) throw new Error('No photo is loaded');
     const own = e.tiledExportSize();
-    const extras = extrasOf(settings);
+    const sizing = sizingOf(settings);
     const layout = isFramedExport ? layoutFor(base, settings) : null;
     const from = own ?? base;
-    const out = isAlwaysFullSize(settings.format) ? from : outputSize(from, isHdrFormat(settings.format) ? { ...extras, allowEnlarge: false } : extras);
+    const out = isAlwaysFullSize(settings.format) ? from : outputSize(from, isHdrFormat(settings.format) ? { ...sizing, allowEnlarge: false } : sizing);
     refuseOversizeWebp(settings, layout ?? out);
     // A framed export is never made in tiles: it comes from the held image (`renderFramed`).
     const reducedFrom = layout && own && (own.width > base.width || own.height > base.height) ? { own, held: base } : null;
@@ -403,11 +403,11 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     if (isFramed(settings.frame)) return renderFramed(asset, version, settings, signal);
     // A small export can come from the working image; anything larger, and every TIFF, needs the full size.
     // Sizes by short edge or megapixels, and enlarging, are worked out from the full image.
-    const extras = extrasOf(settings);
-    const byLongEdge = (extras.size.mode === 'original' || extras.size.mode === 'long') && !extras.allowEnlarge;
+    const sizing = sizingOf(settings);
+    const byLongEdge = (sizing.size.mode === 'original' || sizing.size.mode === 'long') && !sizing.allowEnlarge;
     const fullSize = isAlwaysFullSize(settings.format);
     // The most the file can measure whatever the photo's size: only a long edge without enlarging gives one.
-    const maxLong = maxLongEdgeFor(extras.size, extras.allowEnlarge);
+    const maxLong = maxLongEdgeFor(sizing.size, sizing.allowEnlarge);
     const isSmall = byLongEdge && !fullSize && maxLong !== null && maxLong <= 2048;
     const e = await loaded(asset, signal, isSmall ? 'working' : 'full');
     e.setRecipe(version.recipe);
@@ -426,7 +426,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     if (isHdrFormat(settings.format)) {
       if (!e.canExportHdr()) throw new Error('HDR files need a GPU that renders in floating point, and this one does not. Choose JPEG or PNG.');
       // The engine reduces the HDR picture but cannot enlarge it, so an HDR file is never enlarged (photos-core exportSettingsProblem).
-      const hdrSized = (base: Size) => outputSize(base, { ...extras, allowEnlarge: false });
+      const hdrSized = (base: Size) => outputSize(base, { ...sizing, allowEnlarge: false });
       const base = own ?? image;
       const hdrSize = base ? hdrSized(base) : null;
       // The gain-map JPEG's EXIF goes into its base picture before assembly (photos-core metadataWrittenByRenderer).
@@ -445,10 +445,10 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     }
     const space = settings.colorSpace ?? 'srgb';
     const base = own ?? image;
-    const sized = (from: Size) => (fullSize ? null : outputSize(from, extras));
+    const sized = (from: Size) => (fullSize ? null : outputSize(from, sizing));
     const size = base ? sized(base) : null;
     // Before the engine draws: an 8-bit file in Rec. 2020 or ProPhoto bands (photos-core colorSpacesFor).
-    const spaceProblem = colorSpaceProblem(settings.format, space, extras.pngDepth);
+    const spaceProblem = colorSpaceProblem(settings.format, space, pngDepthOf(settings));
     if (spaceProblem !== null) throw new Error(spaceProblem);
     // The size the file is made at: in tiles the photo's own, else the held image's.
     refuseOversizeWebp(settings, size ?? base);
@@ -459,7 +459,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
       maxSize: settings.format === 'tiff' ? undefined : (maxLong ?? undefined),
       colorSpace: space,
       ...(size && base && (own || size.width !== base.width || size.height !== base.height) ? { size } : {}),
-      ...(settings.format === 'png' ? { pngDepth: extras.pngDepth } : {}),
+      ...(settings.format === 'png' ? { pngDepth: pngDepthOf(settings) } : {}),
       ...tiles(sized),
       ...exportPhotoFor(asset, settings),
     });

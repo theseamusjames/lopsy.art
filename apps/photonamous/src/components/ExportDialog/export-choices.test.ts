@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
 import { DEFAULT_SHARPEN } from '@lopsy/photos-core/export/sharpen';
-import { DEFAULT_EXTRAS } from '../../library/export-size';
 import { exportChoicesReducer, isAtDefaults, startingChoices } from './export-choices';
 
 const last = { ...DEFAULT_EXPORT_SETTINGS, format: 'png' as const, creator: 'Ada' };
@@ -18,7 +17,7 @@ describe('the Export dialog choices', () => {
   });
 
   it('follow a preset until a choice changes', () => {
-    const picked = exportChoicesReducer(startingChoices(null), { type: 'preset', id: 'p1', settings: last, extras: DEFAULT_EXTRAS });
+    const picked = exportChoicesReducer(startingChoices(null), { type: 'preset', id: 'p1', settings: last });
     expect(picked.presetId).toBe('p1');
     expect(exportChoicesReducer(picked, { type: 'sharpen', sharpen: DEFAULT_SHARPEN }).presetId).toBeNull();
     expect(exportChoicesReducer(picked, { type: 'preset-saved', id: null }).presetId).toBeNull();

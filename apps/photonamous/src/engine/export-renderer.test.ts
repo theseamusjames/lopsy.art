@@ -7,7 +7,6 @@ import { DEFAULT_WATERMARK } from '@lopsy/photos-core/export/watermark';
 import { harnessAsset, harnessVersion } from '../edit/standalone-asset';
 import type { DevelopEngine, ExportOptions } from './develop-engine';
 import { createEngineExportRenderer, type ReducedExport } from './export-renderer';
-import { DEFAULT_EXTRAS, withExtras } from '../library/export-size';
 import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
 interface FakeEngine {
@@ -127,11 +126,11 @@ describe('createEngineExportRenderer', () => {
     expect(original).toMatchObject({ format: 'jpeg', size: { width: 8000, height: 6000 }, reducedSize: null, signal });
     original?.onReduced?.('made smaller', 'failed');
     expect(notes).toEqual([['made smaller', { format: assetA.format, cause: 'failed' }]]);
-    const long = { ...DEFAULT_EXTRAS, size: { mode: 'long' as const, px: 5000 } };
-    await r.render(assetA, version, withExtras(DEFAULT_EXPORT_SETTINGS, long) as typeof DEFAULT_EXPORT_SETTINGS, signal);
+    const long = { size: { mode: 'long' as const, px: 5000 } };
+    await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, ...long }, signal);
     expect(fakes[0]?.exports.at(-1)).toMatchObject({ size: { width: 5000, height: 3750 }, reducedSize: null });
-    const short = { ...DEFAULT_EXTRAS, size: { mode: 'short' as const, px: 1500 } };
-    await r.render(assetA, version, withExtras(DEFAULT_EXPORT_SETTINGS, short) as typeof DEFAULT_EXPORT_SETTINGS, signal);
+    const short = { size: { mode: 'short' as const, px: 1500 } };
+    await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, ...short }, signal);
     expect(fakes[0]?.exports.at(-1)).toMatchObject({ size: { width: 2000, height: 1500 }, reducedSize: { width: 2000, height: 1500 } });
     await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-png' }, signal);
     expect(fakes[0]?.exports.at(-1)).toMatchObject({ format: 'hdr-png', size: { width: 8000, height: 6000 }, reducedSize: null });
@@ -242,14 +241,14 @@ describe('createEngineExportRenderer', () => {
     const r = renderer();
     const signal = new AbortController().signal;
     const version = harnessVersion(assetA, warm);
-    const extras = { ...DEFAULT_EXTRAS, size: { mode: 'short' as const, px: 1500 } };
-    await r.render(assetA, version, withExtras(DEFAULT_EXPORT_SETTINGS, extras) as typeof DEFAULT_EXPORT_SETTINGS, signal);
+    const extras = { size: { mode: 'short' as const, px: 1500 } };
+    await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, ...extras }, signal);
     expect(fakes[0]?.exports.at(-1)?.size).toEqual({ width: 2000, height: 1500 });
-    const big = { ...DEFAULT_EXTRAS, size: { mode: 'megapixels' as const, mp: 48 }, pngDepth: 8 as const };
-    await r.render(assetA, version, withExtras({ ...DEFAULT_EXPORT_SETTINGS, format: 'png' }, big) as typeof DEFAULT_EXPORT_SETTINGS, signal);
+    const big = { size: { mode: 'megapixels' as const, mp: 48 }, pngDepth: 8 as const };
+    await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, format: 'png', ...big }, signal);
     expect(fakes[0]?.exports.at(-1)).toMatchObject({ format: 'png', pngDepth: 8 });
     expect(fakes[0]?.exports.at(-1)?.size).toBeUndefined();
-    await r.render(assetA, version, withExtras(DEFAULT_EXPORT_SETTINGS, { ...big, allowEnlarge: true }) as typeof DEFAULT_EXPORT_SETTINGS, signal);
+    await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, ...big, allowEnlarge: true }, signal);
     expect(fakes[0]?.exports.at(-1)?.size).toEqual({ width: 8000, height: 6000 });
   });
 
@@ -284,7 +283,7 @@ describe('createEngineExportRenderer', () => {
     await expect(tiled.renderExportPreview(assetA, version, webp, 1200, signal)).rejects.toThrow(/18000 × 5000 WebP/);
     expect(fakes[0]?.exports).toEqual([]);
     // Smaller, it is made.
-    const smaller = withExtras(webp, { ...DEFAULT_EXTRAS, size: { mode: 'long', px: 16383 } }) as typeof DEFAULT_EXPORT_SETTINGS;
+    const smaller = { ...webp, size: { mode: 'long' as const, px: 16383 } };
     await tiled.render(assetA, version, smaller, signal);
     expect(fakes[0]?.exports.at(-1)).toMatchObject({ format: 'webp', size: { width: 16383, height: 4551 } });
 

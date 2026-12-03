@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_EXPORT_SETTINGS, exportSettingsFromJson } from '@lopsy/photos-core/export/types';
-import { DEFAULT_EXTRAS, extrasOf, outputSize, parseExtras, presetExtras, withExtras } from './export-size';
+import { allowsEnlarge, outputSize, pngDepthOf, sizingOf, zipsDownload } from './export-size';
 
 const image = { width: 6000, height: 4000 };
 
@@ -17,21 +17,18 @@ describe('export size', () => {
     expect(outputSize(image, { size: { mode: 'long', px: 12000 }, allowEnlarge: true })).toEqual({ width: 12000, height: 8000 });
   });
 
-  it('rides along with the settings and reads back safely', () => {
-    const extras = { ...DEFAULT_EXTRAS, size: { mode: 'short' as const, px: 1080 }, pngDepth: 8 as const, zip: false };
-    const settings = { ...DEFAULT_EXPORT_SETTINGS, ...withExtras(DEFAULT_EXPORT_SETTINGS, extras) };
-    expect(extrasOf(settings)).toEqual(extras);
-    expect(extrasOf(DEFAULT_EXPORT_SETTINGS)).toEqual(DEFAULT_EXTRAS);
-    expect(parseExtras({ size: { mode: 'long', px: -3 }, pngDepth: 12 })).toEqual(DEFAULT_EXTRAS);
-    expect(parseExtras(JSON.parse(JSON.stringify(extras)))).toEqual(extras);
+  it('reads the optional fields with their defaults', () => {
+    expect(allowsEnlarge(DEFAULT_EXPORT_SETTINGS)).toBe(false);
+    expect(pngDepthOf(DEFAULT_EXPORT_SETTINGS)).toBe(16);
+    expect(zipsDownload(DEFAULT_EXPORT_SETTINGS)).toBe(true);
+    const set = { ...DEFAULT_EXPORT_SETTINGS, size: { mode: 'short' as const, px: 1080 }, allowEnlarge: true, pngDepth: 8 as const, zip: false };
+    expect([allowsEnlarge(set), pngDepthOf(set), zipsDownload(set)]).toEqual([true, 8, false]);
+    expect(sizingOf(set)).toEqual({ size: { mode: 'short', px: 1080 }, allowEnlarge: true });
   });
 
-  it('are real settings fields that survive a saved preset, and read old presets from their setting', () => {
-    const extras = { ...DEFAULT_EXTRAS, size: { mode: 'megapixels' as const, mp: 12 }, allowEnlarge: true, pngDepth: 8 as const, zip: false };
-    const saved = exportSettingsFromJson(JSON.parse(JSON.stringify(withExtras({ ...DEFAULT_EXPORT_SETTINGS, format: 'png' as const }, extras))));
+  it('are real settings fields that survive a saved preset', () => {
+    const settings = { ...DEFAULT_EXPORT_SETTINGS, format: 'png' as const, size: { mode: 'megapixels' as const, mp: 12 }, allowEnlarge: true, pngDepth: 8 as const, zip: false };
+    const saved = exportSettingsFromJson(JSON.parse(JSON.stringify(settings)));
     expect(saved).toMatchObject({ size: { mode: 'megapixels', mp: 12 }, allowEnlarge: true, pngDepth: 8, zip: false });
-    expect(presetExtras(saved, undefined)).toEqual(extras);
-    const legacy = { size: { mode: 'short', px: 1080 }, allowEnlarge: false, pngDepth: 16, zip: true };
-    expect(presetExtras(exportSettingsFromJson({ format: 'jpeg' }), legacy).size).toEqual({ mode: 'short', px: 1080 });
   });
 });
