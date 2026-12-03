@@ -668,7 +668,7 @@ export const compositeForExport = asyncReadback(rawCompositeForExport);
 export const exportPng16 = asyncReadback(rawExportPng16);
 export const quantizeCompositeToPalette = asyncReadback(rawQuantizeCompositeToPalette);
 export const readLayerPixels = asyncReadback(rawReadLayerPixels);
-export const sampleColor = asyncReadback(answersLater<[Engine, number, number, number], Uint8Array>(rawSampleColor), 'any-time');
+export const sampleColor = asyncReadback(rawSampleColor, 'any-time');
 /** A layer's pixels in document space, as the wand, bucket fill and quick select read them. */
 export const readLayerPixelsForFill = asyncReadback(rawReadLayerPixelsForFill);
 /** The selection texture's coverage: `[width, height]` as u32 LE, then one byte per pixel. */

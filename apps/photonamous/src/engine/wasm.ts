@@ -23,7 +23,7 @@ import {
   readSceneStatistics as rawReadSceneStatistics,
   rendererName as rawRendererName,
   resumeTask,
-  sampleColor as rawSampleColor,
+  sampleColorLater as rawSampleColorLater,
   sampleMaskReference as rawSampleMaskReference,
   findSpotSource as rawFindSpotSource,
   sampleNeutralWhiteBalance as rawSampleNeutralWhiteBalance,
@@ -75,7 +75,7 @@ export function answersLater<Args extends [Engine, ...unknown[]], Result>(read: 
  * here, it answers later on both builds: on WebGL its read waits for a
  * fence instead of blocking on the GPU's backlog (#1897, #1898).
  */
-export const sampleColor = readbacks.asyncReadback(answersLater<[Engine, number, number, number], Uint8Array>(rawSampleColor), 'any-time');
+export const sampleColor = readbacks.asyncReadback(answersLater<[Engine, number, number, number], Uint8Array>(rawSampleColorLater), 'any-time');
 /**
  * The histogram (4 × 256 bins) of the composite as last rendered. It
  * changes nothing in the document, so it need not wait its turn (the

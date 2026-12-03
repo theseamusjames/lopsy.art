@@ -3,7 +3,7 @@
 
 use wasm_bindgen::prelude::*;
 
-use crate::readback::{deferred_readback_export, read};
+use crate::readback::{deferred_readback_export, read, readback_export};
 use crate::Engine;
 
 #[wasm_bindgen(js_name = "renderLinearGradient")]
@@ -56,7 +56,7 @@ pub fn compute_radial_gradient_t(px: f64, py: f64, cx: f64, cy: f64, radius: f64
     lopsy_engine::commands::drawing::compute_radial_gradient_t(px, py, cx, cy, radius)
 }
 
-deferred_readback_export! {
+readback_export! {
     /// The pixel readout: `[r, g, b, a]`, 8-bit sRGB, the average of the
     /// `sampleSize × sampleSize` square of document pixels centred on
     /// (`x`, `y`). With the develop working space, of the last live frame's
@@ -72,6 +72,16 @@ deferred_readback_export! {
     /// `'any-time'`.
     #[wasm_bindgen(js_name = "sampleColor")]
     pub fn sample_color(engine, x: f64, y: f64, sample_size: u32) -> Vec<u8> {
+        read(lopsy_engine::commands::drawing::sample_color(engine, x, y, sample_size))
+    }
+}
+
+deferred_readback_export! {
+    /// `sampleColor`, answered later on WebGL: the read waits for a fence
+    /// instead of blocking on the GPU (Photonamous' pixel readout). Lopsy's
+    /// eyedropper keeps `sampleColor`, which answers at once.
+    #[wasm_bindgen(js_name = "sampleColorLater")]
+    pub fn sample_color_later(engine, x: f64, y: f64, sample_size: u32) -> Vec<u8> {
         read(lopsy_engine::commands::drawing::sample_color(engine, x, y, sample_size))
     }
 }
