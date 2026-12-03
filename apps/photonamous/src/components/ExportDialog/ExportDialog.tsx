@@ -55,7 +55,7 @@ import { SettingsSection } from '../SettingsSection/SettingsSection';
 import form from '../SettingsSection/settings-form.module.css';
 import { SplitButton, type SplitButtonOption } from '../SplitButton/SplitButton';
 import { useUi } from '../../app/store';
-import { useTabs } from '../../edit/tabs';
+import { useTabs } from '../tabs';
 import { exportVersions } from '../../app/commands';
 import { plural } from '../../import/import-summary';
 import { Button } from '../Button/Button';

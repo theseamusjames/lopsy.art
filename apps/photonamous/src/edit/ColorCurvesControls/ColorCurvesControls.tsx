@@ -4,7 +4,7 @@ import type { Json } from '@lopsy/photos-core/library/types';
 import { ColorCurveEditor } from '../../components/ColorCurveEditor/ColorCurveEditor';
 import { isNeutral } from '../../engine/color-curves';
 import { COLOR_CURVE_DEFS } from '../edit-controls';
-import { useTabs } from '../tabs';
+import { useTabs } from '../../components/tabs';
 import styles from './ColorCurvesControls.module.css';
 
 export interface ColorCurvesControlsProps {

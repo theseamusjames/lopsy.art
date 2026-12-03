@@ -16,7 +16,7 @@ import { BAR_CLEARANCE, BAR_EDGE_GAP, CROP_EDGES, cropAfterEdgeKey, cropWithFiel
 import { barOffset, isBarDrag, isBarHigh, loadBarPlace, otherEnd, placeAfterKey, placeAt, saveBarPlace, type BarPlace, type Size } from '../crop-bar';
 import { loadCustomRatios, nearestRatio, rememberCustomRatio } from '../crop-ratio';
 import { CropAspect } from '../CropAspect/CropAspect';
-import { usePointerDrag } from '../use-pointer-drag';
+import { usePointerDrag } from '../../components/use-pointer-drag';
 import styles from './CropTool.module.css';
 
 export interface CropToolProps {

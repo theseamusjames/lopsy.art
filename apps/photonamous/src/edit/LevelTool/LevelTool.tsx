@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { clientToStage, type ClientOrigin } from '../stage-point';
-import { usePointerDrag } from '../use-pointer-drag';
+import { usePointerDrag } from '../../components/use-pointer-drag';
 import styles from './LevelTool.module.css';
 
 export interface LevelToolProps {

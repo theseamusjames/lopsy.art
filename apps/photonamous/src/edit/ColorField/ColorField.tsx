@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 import { Maximize2 } from 'lucide-react';
 import { HANDLES_ARROW_KEYS_ATTR } from '@lopsy/ui/a11y/arrow-keys';
 import { FINE_STEP, colorToPoint, expandedBox, fieldCss, fieldNumber, pointToColor, stepColor, type FieldBox, type FieldColor } from './color-field';
-import { usePointerDrag } from '../use-pointer-drag';
+import { usePointerDrag } from '../../components/use-pointer-drag';
 import styles from './ColorField.module.css';
 
 const KEY_STEP = 1;

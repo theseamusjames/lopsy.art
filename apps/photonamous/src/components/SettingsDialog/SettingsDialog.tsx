@@ -4,7 +4,7 @@ import { getBackend } from '../../app/backend-registry';
 import type { DeviceInfo } from '../../app/backend';
 import { useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
-import { useTabs } from '../../edit/tabs';
+import { useTabs } from '../tabs';
 import { CloudProviderSettings } from '../CloudProviderSettings/CloudProviderSettings';
 import { DataSettings } from '../DataSettings/DataSettings';
 import { GeneralSettings } from '../GeneralSettings/GeneralSettings';

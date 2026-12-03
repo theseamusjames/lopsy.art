@@ -3,7 +3,7 @@ import type { CurveChannel, CurvePoint } from '@lopsy/photos-core/library/recipe
 import type { Json } from '@lopsy/photos-core/library/types';
 import { CurveEditor } from '../../components/CurveEditor/CurveEditor';
 import { CURVE_CHANNEL_DEFS } from '../edit-controls';
-import { useTabs } from '../tabs';
+import { useTabs } from '../../components/tabs';
 import styles from './CurvesControls.module.css';
 
 export interface CurvesControlsProps {

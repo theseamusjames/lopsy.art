@@ -1,6 +1,6 @@
 import { memo, useCallback, useRef, type PointerEvent, type ReactNode } from 'react';
 import { clientToDoc, docScale, docToStage, type ClientOrigin, type StageGeometry } from '../stage-point';
-import { usePointerDrag } from '../use-pointer-drag';
+import { usePointerDrag } from '../../components/use-pointer-drag';
 import type { BrushStrokeShape, Spot, SpotFields } from '@lopsy/photos-core/library/recipe';
 import { sourceToDoc, type AreaFrame, type Point } from '../../engine/areas';
 import { longEdge, shapePoints, spotToDoc } from '../../engine/spots';
