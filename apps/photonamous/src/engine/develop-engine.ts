@@ -963,6 +963,16 @@ async function decodeToCanvas(
   }
 }
 
+/**
+ * Lets a canvas's pixels go now, not when the garbage collector comes:
+ * a decode is up to 160 MB at 40 MP, and Safari counts every canvas
+ * against one limit for the page (review 6.4).
+ */
+function releaseCanvas(canvas: HTMLCanvasElement): void {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /** A PNG's width and height from its IHDR chunk, which the format puts first; null when `data` does not start that way. */
@@ -1728,51 +1738,67 @@ class PhotoEngine implements DevelopEngine {
     this.colorNote = hdrDecodeNote(colour);
     // The full size is the largest the GPU can edit: the photo's own when it fits.
     const decoded = await decodeToCanvas(source, mode === 'working' ? this.workingLongEdge() : this.fullLoads.limit, format, this.decodeSettings);
-    this.checkLive(signal);
+    try {
+      this.checkLive(signal);
+    } catch (err) {
+      releaseCanvas(decoded.canvas);
+      throw err;
+    }
     report('uploading', null);
     const { canvas, fullWidth, fullHeight } = decoded;
     this.fullSize = { width: fullWidth, height: fullHeight };
     this.fullLoads.setOwn(this.fullSize);
     const shown = { width: canvas.width, height: canvas.height };
     try {
-      this.resetLayer(canvas.width, canvas.height);
-      uploadLayerPixelsFromCanvas(this.engine, this.layerId, canvas, canvas.width, canvas.height);
+      this.resetLayer(shown.width, shown.height);
+      uploadLayerPixelsFromCanvas(this.engine, this.layerId, canvas, shown.width, shown.height);
     } catch (err) {
       // A full size the GPU could not take: the working image, and a smaller full size when one is asked for.
       if (mode !== 'full') throw err;
-      console.warn(`Photonamous: the photo could not be loaded at ${canvas.width} × ${canvas.height}`, err);
+      console.warn(`Photonamous: the photo could not be loaded at ${shown.width} × ${shown.height}`, err);
       this.fullLoads.noteFailed(shown);
       return this.decodeImageAt(source, signal, this.workingLongEdge());
+    } finally {
+      releaseCanvas(canvas);
     }
     if (mode === 'full') this.fullLoads.noteLoaded(shown);
-    this.pixelScale = fullWidth > 0 ? canvas.width / fullWidth : 1;
+    this.pixelScale = fullWidth > 0 ? shown.width / fullWidth : 1;
     return this.showImage(shown);
   }
 
   /** The browser's decode at `longEdge` at most, as the photo's image. */
   private async decodeImageAt(source: Blob, signal: AbortSignal, longEdge: number): Promise<Size> {
     const { canvas, fullWidth } = await decodeToCanvas(source, longEdge, this.loaded?.format ?? null, this.decodeSettings);
-    this.checkLive(signal);
-    this.resetLayer(canvas.width, canvas.height);
-    uploadLayerPixelsFromCanvas(this.engine, this.layerId, canvas, canvas.width, canvas.height);
-    this.pixelScale = fullWidth > 0 ? canvas.width / fullWidth : 1;
-    return this.showImage({ width: canvas.width, height: canvas.height });
+    const shown = { width: canvas.width, height: canvas.height };
+    try {
+      this.checkLive(signal);
+      this.resetLayer(shown.width, shown.height);
+      uploadLayerPixelsFromCanvas(this.engine, this.layerId, canvas, shown.width, shown.height);
+    } finally {
+      releaseCanvas(canvas);
+    }
+    this.pixelScale = fullWidth > 0 ? shown.width / fullWidth : 1;
+    return this.showImage(shown);
   }
 
   /** The image at `size` (its own, or smaller) into a hidden layer that then replaces the working one. */
   private async upgradeImage(source: Blob, signal: AbortSignal, size: Size): Promise<void> {
-    const decoded = await decodeToCanvas(source, Math.max(size.width, size.height), this.loaded?.format ?? null, this.decodeSettings);
-    this.checkLive(signal);
-    const previous = this.sourceSize;
-    if (!previous) return;
-    const { canvas } = decoded;
-    const layer = this.addHiddenLayer(canvas.width, canvas.height);
+    const { canvas } = await decodeToCanvas(source, Math.max(size.width, size.height), this.loaded?.format ?? null, this.decodeSettings);
+    const decoded = { width: canvas.width, height: canvas.height };
     try {
-      uploadLayerPixelsFromCanvas(this.engine, layer, canvas, canvas.width, canvas.height);
-      this.swapInLayer(layer, { width: canvas.width, height: canvas.height }, previous);
-    } catch (err) {
-      this.removeHiddenLayer(layer);
-      throw err;
+      this.checkLive(signal);
+      const previous = this.sourceSize;
+      if (!previous) return;
+      const layer = this.addHiddenLayer(decoded.width, decoded.height);
+      try {
+        uploadLayerPixelsFromCanvas(this.engine, layer, canvas, decoded.width, decoded.height);
+        this.swapInLayer(layer, decoded, previous);
+      } catch (err) {
+        this.removeHiddenLayer(layer);
+        throw err;
+      }
+    } finally {
+      releaseCanvas(canvas);
     }
   }
 
