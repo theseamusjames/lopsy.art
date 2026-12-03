@@ -43,6 +43,11 @@ export type RawWorkerRequest =
        * null at the frame's own size.
        */
       scaled: RawScaledBand | null;
+      /**
+       * A tile's window of the frame: only the band's part inside it is sent
+       * (`cropTo`, review 6.10); null for the whole band.
+       */
+      window: RawWindow | null;
     };
 
 /** A band of the frame reduced for a GPU whose textures are smaller than it (`rawPlanScaledBands`). */
@@ -51,6 +56,14 @@ export interface RawScaledBand {
   readonly dstHeight: number;
   readonly d0: number;
   readonly d1: number;
+}
+
+/** A rectangle of the oriented frame, in its own pixels. */
+export interface RawWindow {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 export type RawWorkerResponse =
@@ -72,7 +85,7 @@ export type RawWorkerResponse =
       kind: 'band';
       id: number;
       index: number;
-      /** Where the band lands in the final (oriented) image. */
+      /** Where the band lands in the final (oriented) image; a band cropped to a window it misses is 0 × 0. */
       x: number;
       y: number;
       width: number;

@@ -73,6 +73,44 @@ impl RawRenderedBand {
     pub fn take_pixels(&mut self) -> Vec<f32> {
         std::mem::take(&mut self.pixels)
     }
+
+    /// Keeps only the part inside the window (`x`, `y`, `width` ×
+    /// `height`, in frame pixels), with `x` and `y` moved to it: a tile's
+    /// band is rendered whole rows (or columns) wide, and only the window's
+    /// part is sent (review 6.10). False, with nothing left, when the band
+    /// is outside the window.
+    #[wasm_bindgen(js_name = "cropTo")]
+    pub fn crop_to(&mut self, x: u32, y: u32, width: u32, height: u32) -> bool {
+        let span = |a: u32, a_len: u32, b: u32, b_len: u32| {
+            let start = u64::from(a).max(u64::from(b));
+            let end = (u64::from(a) + u64::from(a_len)).min(u64::from(b) + u64::from(b_len));
+            (start < end).then_some((start as u32, end as u32))
+        };
+        let (Some((x0, x1)), Some((y0, y1))) = (span(self.x, self.width, x, width), span(self.y, self.height, y, height)) else {
+            *self = RawRenderedBand { x, y, width: 0, height: 0, pixels: Vec::new() };
+            return false;
+        };
+        if (x0, y0, x1 - x0, y1 - y0) == (self.x, self.y, self.width, self.height) {
+            return true;
+        }
+        let row = self.width as usize * 4;
+        let (col, first) = ((x0 - self.x) as usize * 4, (y0 - self.y) as usize);
+        let kept = (x1 - x0) as usize * 4;
+        let rows = (y1 - y0) as usize;
+        if kept == row {
+            // Whole rows are one run: moved down in place.
+            self.pixels.drain(..first * row);
+            self.pixels.truncate(rows * row);
+        } else {
+            let mut part = Vec::with_capacity(kept * rows);
+            for r in first..first + rows {
+                part.extend_from_slice(&self.pixels[r * row + col..r * row + col + kept]);
+            }
+            self.pixels = part;
+        }
+        (self.x, self.y, self.width, self.height) = (x0, y0, x1 - x0, y1 - y0);
+        true
+    }
 }
 
 /// Result of `rawPrepare`.
@@ -340,6 +378,52 @@ mod tests {
         let mut band = RawRenderedBand::from(RawBandPixels { x: 3, y: 7, width: 2, height: 1, pixels: vec![0.5; 8] });
         assert_eq!((band.x(), band.y(), band.width(), band.height()), (3, 7, 2, 1));
         assert_eq!(band.take_pixels(), vec![0.5; 8]);
+        assert!(band.take_pixels().is_empty());
+    }
+
+    fn numbered(x: u32, y: u32, width: u32, height: u32) -> RawRenderedBand {
+        let pixels = (0..width * height * 4).map(|i| i as f32).collect();
+        RawRenderedBand::from(RawBandPixels { x, y, width, height, pixels })
+    }
+
+    /// The band's value at frame pixel (fx, fy), channel c.
+    fn at(band: &RawRenderedBand, fx: u32, fy: u32, c: u32) -> f32 {
+        band.pixels[(((fy - band.y) * band.width + (fx - band.x)) * 4 + c) as usize]
+    }
+
+    #[test]
+    fn a_band_cropped_to_a_window_keeps_the_window_part_at_its_place() {
+        let whole = numbered(0, 10, 12, 5);
+        let mut band = numbered(0, 10, 12, 5);
+        assert!(band.crop_to(3, 12, 4, 20));
+        assert_eq!((band.x(), band.y(), band.width(), band.height()), (3, 12, 4, 3));
+        assert_eq!(band.pixels.len(), 4 * 3 * 4);
+        for fy in 12..15 {
+            for fx in 3..7 {
+                for c in 0..4 {
+                    assert_eq!(at(&band, fx, fy, c), at(&whole, fx, fy, c), "({fx}, {fy}) {c}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_band_inside_its_window_or_cut_to_whole_rows_keeps_its_pixels() {
+        let whole = numbered(2, 0, 6, 8);
+        let mut inside = numbered(2, 0, 6, 8);
+        assert!(inside.crop_to(0, 0, 100, 100));
+        assert_eq!(inside.pixels, whole.pixels);
+        let mut rows = numbered(2, 0, 6, 8);
+        assert!(rows.crop_to(0, 3, 100, 2));
+        assert_eq!((rows.x(), rows.y(), rows.width(), rows.height()), (2, 3, 6, 2));
+        assert_eq!(rows.pixels, whole.pixels[3 * 6 * 4..5 * 6 * 4]);
+    }
+
+    #[test]
+    fn a_band_outside_its_window_keeps_nothing() {
+        let mut band = numbered(0, 0, 4, 4);
+        assert!(!band.crop_to(4, 0, 3, 3));
+        assert_eq!((band.width(), band.height()), (0, 0));
         assert!(band.take_pixels().is_empty());
     }
 }

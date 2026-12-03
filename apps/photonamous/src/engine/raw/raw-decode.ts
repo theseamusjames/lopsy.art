@@ -10,7 +10,8 @@
  * of it follow; its band workers start when bands are first asked for and
  * are ended when it goes idle, which hands their never-shrinking WASM
  * memory back to the browser. An abort stops a render's bands; a worker
- * that fails is ended and replaced (review 3.3).
+ * that fails is ended and replaced (review 3.3). A tile's bands come only
+ * as the part inside its window (review 6.10).
  */
 
 import { rawPlanBands, rawPlanScaledBands, rawPlanWindowBands } from '@lopsy/engine-pkg/lopsy_wasm';
@@ -19,7 +20,7 @@ import { rendererName } from '../wasm';
 import { isMobileNow } from '../../app/mobile';
 import { rawBandCount, rawWorkerCount, type RawPoolDevice } from './raw-decode-plan';
 import { parseRawDescription, type RawDescription } from './raw-format';
-import type { RawBandPixels, RawWorkerRequest, RawWorkerResponse } from './raw-worker-protocol';
+import type { RawBandPixels, RawWindow, RawWorkerRequest, RawWorkerResponse } from './raw-worker-protocol';
 
 /** A width and height in pixels. */
 export interface FrameSize {
@@ -296,7 +297,7 @@ async function renderScaledBands(
       const [y0 = 0, y1 = 0, srcY0 = 0, srcY1 = 0, d0 = 0, d1 = 0] = plan.subarray(index * 6, index * 6 + 6);
       const src = plane.slice(srcY0 * rowLength, srcY1 * rowLength);
       const scaled = { dstWidth: frame.width, dstHeight: frame.height, d0, d1 };
-      const res = await renderBand(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear, scaled }, signal);
+      const res = await renderBand(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear, scaled, window: null }, signal);
       done++;
       onBand(res, done, bandCount);
     }
@@ -325,7 +326,7 @@ async function renderBands(
       const index = next++;
       const [y0 = 0, y1 = 0, srcY0 = 0, srcY1 = 0] = plan.subarray(index * 4, index * 4 + 4);
       const src = plane.slice(srcY0 * rowLength, srcY1 * rowLength);
-      const res = await renderBand(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear, scaled: null }, signal);
+      const res = await renderBand(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear, scaled: null, window: null }, signal);
       done++;
       onBand(res, done, bandCount);
     }
@@ -342,12 +343,7 @@ export interface RawPrepared {
 }
 
 /** A rectangle of the oriented frame, in its own pixels. */
-export interface FrameWindow {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
+export type FrameWindow = RawWindow;
 
 /**
  * A RAW file prepared once (`prepareRaw`) and kept (review 6.5): its plane
@@ -379,10 +375,11 @@ export interface PreparedRaw {
   ): Promise<void>;
   /**
    * Renders the bands that cover `window` (`rawPlanWindowBands`) and hands
-   * each to `onBand` as it is ready, oriented and placed in the frame:
-   * whole rows, or whole columns for a frame turned a quarter, of which
-   * only the part inside `window` belongs to it. Linear camera RGB.
-   * `onProgress` hears the bands delivered so far, of how many, after each.
+   * each to `onBand` as it is ready: the part of the band inside `window`
+   * (the worker renders whole rows, or whole columns for a frame turned a
+   * quarter, and sends only that part, review 6.10), placed in the frame.
+   * A band with nothing inside `window` is not handed on. Linear camera
+   * RGB. `onProgress` hears the bands done so far, of how many, after each.
    */
   renderWindow(
     window: FrameWindow,
@@ -500,8 +497,12 @@ export async function prepareRaw(data: Uint8Array, options: PrepareRawOptions = 
             const index = next++;
             const [y0 = 0, y1 = 0, srcY0 = 0, srcY1 = 0] = plan.subarray(index * 4, index * 4 + 4);
             const src = frame.slice(srcY0 * rowLength, srcY1 * rowLength);
-            const res = await renderBand(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear: true, scaled: null }, windowSignal);
-            onBand(res);
+            const res = await renderBand(
+              worker,
+              { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear: true, scaled: null, window },
+              windowSignal,
+            );
+            if (res.width > 0 && res.height > 0) onBand(res);
             done += 1;
             onProgress?.(done, bandCount);
           }

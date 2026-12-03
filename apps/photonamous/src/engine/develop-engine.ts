@@ -115,7 +115,6 @@ import initWasm, {
   uploadLayerPixelsF32Rect,
   uploadLayerPixelsCompressedU16,
   uploadLayerPixelsFromCanvas,
-  uploadLayerPixelsF32Window,
   setDocumentRegion,
   clearDocumentRegion,
   developApron,
@@ -4141,10 +4140,8 @@ class PhotoEngine implements DevelopEngine {
             window,
             (band) => {
               if (this.isDisposed || windowSignal?.aborted) return;
-              uploadLayerPixelsF32Window(
-                this.engine, layer, window.x, window.y, window.width, window.height,
-                band.x, band.y, band.width, band.height, band.pixels,
-              );
+              // The band's part inside the window (cut in the worker, review 6.10), at its place in the window's texture.
+              uploadLayerPixelsF32Rect(this.engine, layer, window.width, window.height, band.x - window.x, band.y - window.y, band.width, band.height, band.pixels);
             },
             windowSignal,
             onProgress && ((done, count) => onProgress(count > 0 ? done / count : 1)),

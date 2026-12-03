@@ -334,6 +334,8 @@
 //!   pixels)`: the part of a band (frame pixels, RGBA f32 rows as
 //!   `uploadLayerPixelsF32Rect` takes) inside a window of the frame, into
 //!   a layer texture that is the window; a band outside it does nothing.
+//!   Photonamous crops its bands to the window in the worker instead
+//!   (`RawRenderedBand.cropTo`) and uploads the part with the rect upload.
 //! - `beginExportAssembly(engine, kind, value, width, height)`: a whole
 //!   picture to assemble (kind 0 the 16-bit export in colour space
 //!   `value`, 1 the HDR picture at peak `value`, 2 the 8-bit sRGB export);

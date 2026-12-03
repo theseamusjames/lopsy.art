@@ -81,16 +81,14 @@ function handle(wasm: Glue, req: Exclude<RawWorkerRequest, { kind: 'init' }>): v
     }
     return;
   }
-  const { scaled } = req;
-  if (scaled) {
-    const band = takeBand(
-      wasm.rawRenderScaledBand(req.format, req.src, req.paramsJson, req.y0, req.y1, req.srcY0, req.srcY1, scaled.dstWidth, scaled.dstHeight, scaled.d0, scaled.d1, req.linear),
-    );
-    reply({ kind: 'band', id: req.id, index: req.index, ...band }, [band.pixels.buffer]);
-    return;
-  }
+  const { scaled, window } = req;
   const render = req.linear ? wasm.rawRenderLinearBand : wasm.rawRenderFinishedBand;
-  const band = takeBand(render(req.format, req.src, req.paramsJson, req.y0, req.y1, req.srcY0, req.srcY1));
+  const rendered = scaled
+    ? wasm.rawRenderScaledBand(req.format, req.src, req.paramsJson, req.y0, req.y1, req.srcY0, req.srcY1, scaled.dstWidth, scaled.dstHeight, scaled.d0, scaled.d1, req.linear)
+    : render(req.format, req.src, req.paramsJson, req.y0, req.y1, req.srcY0, req.srcY1);
+  // Only a tile's window leaves the worker (review 6.10): the band is rendered whole rows wide.
+  if (window) rendered.cropTo(window.x, window.y, window.width, window.height);
+  const band = takeBand(rendered);
   reply({ kind: 'band', id: req.id, index: req.index, ...band }, [band.pixels.buffer]);
 }
 
