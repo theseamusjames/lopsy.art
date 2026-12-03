@@ -10,15 +10,13 @@
 //! `rawPrepare` takes the format id (`RawPrepared.format`) and that
 //! format's own params string. Rendered rows come back as a
 //! [`RawRenderedBand`], whose pixels go out as floats or, for a float
-//! texture, as half floats. None of these touch the GPU except
-//! `decodeAndUploadRawBaked`. Lopsy's RAF import keeps its own `raf…`
-//! exports (`api/raf.rs`).
+//! texture, as half floats. None of these touch the GPU; the baked decode
+//! is `decodeRawBaked` (`api/decode.rs`). Lopsy's RAF import keeps its own
+//! `raf…` exports (`api/raf.rs`).
 
 use wasm_bindgen::prelude::*;
 
 use lopsy_core::raw::{self, RawBand, RawBandPixels, RawFormatId};
-
-use crate::Engine;
 
 fn err(e: String) -> JsError {
     JsError::new(&e)
@@ -284,7 +282,7 @@ pub fn raw_renders_finished_bands(format: &str) -> Result<bool, JsError> {
 
 /// The finished look of a band, for a format whose description has
 /// `finishedBands` (RAF); an error for the others, which use
-/// `decodeAndUploadRawBaked`.
+/// `decodeRawBaked`.
 #[wasm_bindgen(js_name = "rawRenderFinishedBand")]
 pub fn raw_render_finished_band(format: &str, src: &[f32], params_json: &str, y0: u32, y1: u32, src_y0: u32, src_y1: u32) -> Result<RawRenderedBand, JsError> {
     let out = raw::render_finished_band(format_of(format)?, src, params_json, RawBand { y0, y1, src_y0, src_y1 }).map_err(err)?;
@@ -324,18 +322,6 @@ pub fn raw_white_balance(format: &str, params_json: &str, temperature: f32, tint
 #[wasm_bindgen(js_name = "rawTemperatureForKelvin")]
 pub fn raw_temperature_for_kelvin(format: &str, params_json: &str, kelvin: f32, tint: f32) -> Result<f32, JsError> {
     raw::temperature_for_kelvin(format_of(format)?, params_json, kelvin, tint).map_err(err)
-}
-
-/// Decode any RAW to its finished look, whole-frame, into a layer (the
-/// legacy path, and DNG versions edited before DNG took the RAW path).
-/// Returns that decode's JSON with `format` added. A picture wider or
-/// taller than an editable layer may be (the GPU's largest texture less
-/// two pixels, `commands::layer::TRANSFORM_BORDER`) is reduced to fit:
-/// `width` and `height` are then the layer's, and `fullWidth` and
-/// `fullHeight` the picture's own.
-#[wasm_bindgen(js_name = "decodeAndUploadRawBaked")]
-pub fn decode_and_upload_raw_baked(engine: &mut Engine, layer_id: &str, data: &[u8]) -> Result<String, JsError> {
-    lopsy_engine::commands::layer::decode_and_upload_raw_baked(&mut engine.inner, layer_id, data).map_err(|e| JsError::new(&e))
 }
 
 #[cfg(test)]

@@ -65,7 +65,6 @@ import initWasm, {
   clearImageColorMixer,
   clearImageCurves,
   clearRawDevelop,
-  decodeAndUploadRawBaked,
   rawRendersFinishedBands,
   rawTemperatureForKelvin,
   rawWhiteBalance,
@@ -77,7 +76,6 @@ import initWasm, {
   cameraProfileTemperatureForKelvin,
   setDevelopCameraProfile,
   clearDevelopCameraProfile,
-  decodeAndUploadImage,
   flipLayer,
   removeLayer,
   resamplePhoto,
@@ -219,8 +217,8 @@ import { developMonochromeValues, developPathFor, developStages, type DevelopPar
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
 import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
 import { parseBakedMeta } from './raw/baked-meta';
-import { DecodeAbortedError, prepareRaw, RawPrepareError, RawRefusedError, type FrameSize, type PreparedRaw } from './raw/raw-decode';
-import { uploadRect } from './raw/pixel-upload';
+import { decodeBakedOffPage, decodePngOffPage, DecodeAbortedError, prepareRaw, RawPrepareError, type FrameSize, type PreparedRaw } from './raw/raw-decode';
+import { uploadPicture, uploadRect } from './raw/pixel-upload';
 import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
 import { addedProfileWhite, cameraProfileById, loadedCameraProfiles, subscribeCameraProfiles, type LoadedCameraProfile } from './camera-profiles';
@@ -902,10 +900,6 @@ function layerDesc(id: string, width: number, height: number, isVisible: boolean
 /** The next task of the page's event loop, after the events waiting for it. */
 function nextTask(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-function nextFrame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
 function pushAdjustments(engine: Engine, adj: EngineAdjustments): void {
@@ -1939,11 +1933,14 @@ class PhotoEngine implements DevelopEngine {
 
   /**
    * A RAW file as the finished picture the engine's baked decode makes of
-   * it (`decodeAndUploadRawBaked`), at full size into the layer, upright and
+   * it (`decodeRawBaked`), at full size into the layer, upright and
    * cropped, edited as an ordinary photo: a version made before its format
    * took the RAW path, a GPU without float targets for a format with no
    * finished look in bands, and a file the RAW interface cannot prepare.
-   * The engine's errors are sentences meant to be shown as they are.
+   * The decode runs in a worker (review 6.12) and the page only uploads
+   * what it made; its refusals are `RawRefusedError`, the engine's
+   * sentences meant to be shown as they are, and a trap there fails the
+   * load without touching this engine. `data` is handed to the worker.
    */
   private async decodeBaked(
     data: Uint8Array,
@@ -1952,24 +1949,13 @@ class PhotoEngine implements DevelopEngine {
   ): Promise<Size> {
     this.checkLive(signal);
     report('decoding', null);
-    // The decode blocks this thread: let the progress paint first.
-    await nextFrame();
-    await nextFrame();
+    // Reduced, when larger, to what this page may edit (its `?texture-limit=` too).
+    const picture = await decodeBakedOffPage(data, this.fullLoads.limit, { halves: this.hasFloat, signal });
     this.checkLive(signal);
-    this.resetLayer(1, 1);
-    let metaJson: string;
-    try {
-      metaJson = decodeAndUploadRawBaked(this.engine, this.layerId, data);
-    } catch (err) {
-      // A trap in the page's own module: the engine is lost, and the Edit view makes a new one (review 3.3).
-      if (err instanceof WebAssembly.RuntimeError) {
-        this.markLost();
-        throw new EngineLostError();
-      }
-      // The engine's sentence, shown as it is; typed so the Edit view can report it without its other errors' words.
-      throw new RawRefusedError(err instanceof Error ? err.message : String(err));
-    }
-    const meta = parseBakedMeta(metaJson);
+    const meta = parseBakedMeta(picture.metaJson ?? '');
+    report('uploading', null);
+    this.resetLayer(picture.width, picture.height);
+    uploadPicture(this.engine, this.layerId, picture);
     this.colorNote = meta.colorNote;
     // The whole picture is decoded at once: what the layer holds is its full size here, reduced when the GPU could not hold it.
     const layer = { width: meta.width, height: meta.height };
@@ -2007,7 +1993,8 @@ class PhotoEngine implements DevelopEngine {
   /**
    * The engine's PNG decoder keeps 16-bit files at full depth; null when it
    * cannot read the file, or the PNG is wider or taller than the GPU can
-   * edit (then the browser's decode makes it smaller).
+   * edit (then the browser's decode makes it smaller). The decode runs in a
+   * worker (review 6.12); a picture it made that cannot be uploaded throws.
    */
   private async decodePng16(
     source: Blob,
@@ -2018,11 +2005,12 @@ class PhotoEngine implements DevelopEngine {
     this.checkLive(signal);
     if (!this.pngFits(data)) return null;
     report('decoding', null);
-    this.resetLayer(1, 1);
-    // Empty when the engine cannot decode the file; throws when it decoded and could not upload it.
-    const result = decodeAndUploadImage(this.engine, this.layerId, data);
-    const [width = 0, height = 0] = result;
-    if (result.length < 2 || !width || !height) return null;
+    const picture = await decodePngOffPage(data, { halves: this.hasFloat, signal });
+    this.checkLive(signal);
+    if (!picture) return null;
+    const { width, height } = picture;
+    this.resetLayer(width, height);
+    uploadPicture(this.engine, this.layerId, picture);
     this.sizeDocument(width, height);
     return { width, height };
   }
@@ -2031,23 +2019,17 @@ class PhotoEngine implements DevelopEngine {
   private async upgradePng16(source: Blob, signal: AbortSignal): Promise<boolean> {
     const data = new Uint8Array(await source.arrayBuffer());
     this.checkLive(signal);
+    if (!this.sourceSize) return true;
+    if (!this.pngFits(data)) return false;
+    const picture = await decodePngOffPage(data, { halves: this.hasFloat, signal });
+    this.checkLive(signal);
     const previous = this.sourceSize;
     if (!previous) return true;
-    if (!this.pngFits(data)) return false;
-    const layer = this.addHiddenLayer(1, 1);
-    let decoded: ArrayLike<number>;
+    if (!picture) return false;
+    const { width, height } = picture;
+    const layer = this.addHiddenLayer(width, height);
     try {
-      decoded = decodeAndUploadImage(this.engine, layer, data);
-    } catch (err) {
-      removeLayer(this.engine, layer);
-      throw err;
-    }
-    const [width = 0, height = 0] = Array.from(decoded);
-    if (!width || !height) {
-      removeLayer(this.engine, layer);
-      return false;
-    }
-    try {
+      uploadPicture(this.engine, layer, picture);
       this.swapInLayer(layer, { width, height }, previous);
     } catch (err) {
       this.removeHiddenLayer(layer);

@@ -122,75 +122,8 @@ pub fn decode_and_upload_image(
     result.map(|()| vec![decoded.width, decoded.height])
 }
 
-/// What the baked decode says about the picture it uploaded: one shape for
-/// every format, sent to the host as camelCase JSON.
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BakedMeta {
-    /// `"raf"`, `"dng"`, `"arw"`, `"cr2"` or `"nef"` (`RawFormatId`).
-    pub format: &'static str,
-    /// The layer's size: the picture's own, or reduced to fit the GPU's
-    /// textures (then `full_width` and `full_height` are the picture's).
-    pub width: u32,
-    pub height: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub full_width: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub full_height: Option<u32>,
-    /// A DNG's baseline exposure in stops; 0 for the other formats.
-    pub baseline_exposure: f64,
-    /// A DNG's tone curve as `[x, y]` points; empty for the other formats.
-    pub tone_curve: Vec<[f64; 2]>,
-    /// The camera's model, from the formats whose reader gives one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub camera_model: Option<String>,
-    /// Whether the colour is approximate (no measured colour for the body);
-    /// `color_note` is then the sentence to show, when there is one.
-    pub color_approximate: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub color_note: Option<String>,
-    /// Lens data the file records, which the decode does not apply.
-    pub not_applied: Vec<String>,
-    /// The exposure applied to match the camera's embedded preview, in
-    /// stops (0 without one).
-    pub preview_exposure_ev: f32,
-}
-
-impl BakedMeta {
-    /// A picture's meta with nothing but its format and size.
-    fn plain(format: &'static str, width: u32, height: u32) -> Self {
-        BakedMeta {
-            format,
-            width,
-            height,
-            full_width: None,
-            full_height: None,
-            baseline_exposure: 0.0,
-            tone_curve: Vec::new(),
-            camera_model: None,
-            color_approximate: false,
-            color_note: None,
-            not_applied: Vec::new(),
-            preview_exposure_ev: 0.0,
-        }
-    }
-
-    /// A DNG-shaped decode's size, baseline exposure and tone curve.
-    fn of_image(format: &'static str, img: &lopsy_core::dng::DngImage) -> Self {
-        BakedMeta {
-            baseline_exposure: img.baseline_exposure,
-            tone_curve: img.tone_curve.iter().map(|&(x, y)| [x, y]).collect(),
-            ..BakedMeta::plain(format, img.width, img.height)
-        }
-    }
-
-    fn to_json(&self) -> Result<String, String> {
-        serde_json::to_string(self).map_err(|e| format!("JSON serialize: {e}"))
-    }
-}
-
 /// Decode a DNG (raw) file and upload to a layer texture as f32 RGBA, for
-/// Lopsy's DNG import. Returns [`BakedMeta`] as JSON.
+/// Lopsy's DNG import. Returns [`super::decode::BakedMeta`] as JSON.
 pub fn decode_and_upload_dng(
     engine: &mut EngineInner,
     layer_id: &str,
@@ -211,108 +144,7 @@ pub fn decode_and_upload_dng(
         crate::host::log(crate::host::LogLevel::Info, line);
     }
 
-    BakedMeta::of_image("dng", &dng).to_json()
-}
-
-/// Uploads a baked decode's RGBA f32 `pixels` (`full` is their size) into
-/// the layer, reduced to fit `max` on a side when larger; the picture's own
-/// size when it was reduced.
-fn upload_baked(engine: &mut EngineInner, layer_id: &str, pixels: &[f32], full: (u32, u32), max: u32, debug_log: &[String]) -> Result<Option<(u32, u32)>, String> {
-    let reduced = full.0 > max || full.1 > max;
-    if reduced {
-        upload_reduced_f32(engine, layer_id, pixels, full, max)?;
-    } else {
-        layer_manager::upload_pixels_f32(&mut *engine, layer_id, pixels, full.0, full.1)?;
-    }
-    for line in debug_log {
-        crate::host::log(crate::host::LogLevel::Info, line);
-    }
-    Ok(reduced.then_some(full))
-}
-
-/// Decode any RAW the RAW interface knows (`lopsy_core::raw::sniff`) to its
-/// finished look, whole-frame, into a layer: a DNG with `dng::read_dng`, an
-/// ARW with `arw::read_arw`, a Canon CR2 with `cr2::read_cr2`, a Nikon NEF
-/// with `nef::read_nef`, a RAF with `raf::read_raf`. Returns [`BakedMeta`]
-/// as JSON. For the hosts' legacy path and for DNG versions edited before
-/// DNG took the RAW develop path.
-///
-/// A picture wider or taller than an editable layer may be (the GPU's
-/// largest texture, [`max_texture_size`], less [`TRANSFORM_BORDER`]) is
-/// reduced by area to the largest size that is, aspect kept
-/// (`lopsy_core::area_resample`), and uploaded band by band; `width` and
-/// `height` are then the layer's size, and `fullWidth` and `fullHeight`
-/// (only then present) the picture's own. A picture that fits is uploaded
-/// as it always was.
-pub fn decode_and_upload_raw_baked(engine: &mut EngineInner, layer_id: &str, data: &[u8]) -> Result<String, String> {
-    use lopsy_core::raw::RawFormatId;
-    if lopsy_core::cr3::is_canon_cr3(data) {
-        return Err(lopsy_core::cr3::refusal(data));
-    }
-    let format = lopsy_core::raw::sniff(data).ok_or("This file is not a RAW format this app reads")?;
-    let id = format.as_str();
-    let max = engine.texture_pool.max_size().saturating_sub(TRANSFORM_BORDER).max(1);
-    let (mut meta, full) = match format {
-        RawFormatId::Dng => {
-            let dng = lopsy_core::dng::read_dng(data).map_err(|e| format!("DNG decode failed: {e}"))?;
-            let full = upload_baked(engine, layer_id, &dng.pixels, (dng.width, dng.height), max, &dng.debug_log)?;
-            (BakedMeta::of_image(id, &dng), full)
-        }
-        RawFormatId::Arw => {
-            let arw = lopsy_core::arw::read_arw(data)?;
-            let img = &arw.image;
-            let full = upload_baked(engine, layer_id, &img.pixels, (img.width, img.height), max, &img.debug_log)?;
-            let meta = BakedMeta {
-                camera_model: Some(arw.camera_model.clone()),
-                color_approximate: arw.colour.is_approximate(),
-                color_note: arw.colour.note().map(str::to_string),
-                not_applied: arw.not_applied.clone(),
-                preview_exposure_ev: arw.exposure_ev,
-                ..BakedMeta::of_image(id, img)
-            };
-            (meta, full)
-        }
-        RawFormatId::Cr2 => {
-            let cr2 = lopsy_core::cr2::read_cr2(data)?;
-            let img = &cr2.image;
-            let full = upload_baked(engine, layer_id, &img.pixels, (img.width, img.height), max, &img.debug_log)?;
-            let meta = BakedMeta {
-                camera_model: Some(cr2.camera_model.clone()),
-                color_approximate: cr2.colour.note().is_some(),
-                color_note: cr2.colour.note().map(str::to_string),
-                not_applied: cr2.not_applied.clone(),
-                preview_exposure_ev: cr2.exposure_ev,
-                ..BakedMeta::of_image(id, img)
-            };
-            (meta, full)
-        }
-        RawFormatId::Nef => {
-            let nef = lopsy_core::nef::read_nef(data)?;
-            let img = &nef.image;
-            let full = upload_baked(engine, layer_id, &img.pixels, (img.width, img.height), max, &img.debug_log)?;
-            let meta = BakedMeta {
-                camera_model: Some(nef.camera_model.clone()),
-                color_approximate: nef.colour.note().is_some(),
-                color_note: nef.colour.note().map(str::to_string),
-                preview_exposure_ev: nef.exposure_ev,
-                ..BakedMeta::of_image(id, img)
-            };
-            (meta, full)
-        }
-        RawFormatId::Raf => {
-            let img = lopsy_core::raf::read_raf(data).map_err(|e| format!("RAF decode failed: {e}"))?;
-            let full = upload_baked(engine, layer_id, &img.pixels, (img.width, img.height), max, &img.debug_log)?;
-            (BakedMeta::plain(id, img.width, img.height), full)
-        }
-    };
-    if let Some((width, height)) = full {
-        let (w, h) = lopsy_core::area_resample::fit_within(width, height, max);
-        meta.width = w;
-        meta.height = h;
-        meta.full_width = Some(width);
-        meta.full_height = Some(height);
-    }
-    meta.to_json()
+    super::decode::BakedMeta::of_image("dng", &dng).to_json()
 }
 
 /// What a layer transform adds to each side of the layer it lifts: a
@@ -320,27 +152,6 @@ pub fn decode_and_upload_raw_baked(engine: &mut EngineInner, layer_id: &str, dat
 /// so a layer that may be turned (Photonamous' straighten) is at most the
 /// largest texture less this.
 pub const TRANSFORM_BORDER: u32 = 2;
-
-/// Destination rows reduced and uploaded at a time by `upload_reduced_f32`.
-const REDUCED_BAND_ROWS: u32 = 256;
-
-/// `pixels`, a `full` RGBA f32 picture larger than `max` on a side, reduced
-/// by area to the largest size within `max` and uploaded into the layer
-/// band by band, so the reduced picture is never held whole beside it.
-fn upload_reduced_f32(engine: &mut EngineInner, layer_id: &str, pixels: &[f32], full: (u32, u32), max: u32) -> Result<(), String> {
-    use lopsy_core::area_resample::{fit_within, AreaScale, PixelRect};
-    let (w, h) = fit_within(full.0, full.1, max);
-    let scale = AreaScale::new(full.0, full.1, w, h)?;
-    let whole = PixelRect::new(0, 0, full.0, full.1);
-    let mut y = 0;
-    while y < h {
-        let rows = REDUCED_BAND_ROWS.min(h - y);
-        let band = scale.reduce(pixels, whole, PixelRect::new(0, y, w, rows))?;
-        layer_manager::upload_pixels_f32_rect(&mut *engine, layer_id, w, h, 0, y, w, rows, &band)?;
-        y += rows;
-    }
-    Ok(())
-}
 
 /// Upload an RGBA f32 rectangle into a layer whose texture is (re)allocated
 /// at `texture_width`×`texture_height` if it isn't already that size. The

@@ -1,12 +1,14 @@
 /**
- * Messages between the RAW decode (main thread, `raw-decode.ts`) and its
- * workers (`raw-worker.ts`), for every format on the engine's RAW
- * interface (`rawPrepare` and the `raw…` band renders). Each worker runs
- * its own instance of the WASM module: one prepares the whole frame
- * (`prepare`), then every worker renders row bands of its plane (`band`).
- * Every request but `init` carries an `id` its reply repeats, and replies
- * are routed by it (review 1.15): a reply to a request its caller gave up
- * on is dropped, never taken as the next one's.
+ * Messages between the page (`raw-decode.ts`) and its decode workers
+ * (`raw-worker.ts`). For every format on the engine's RAW interface
+ * (`rawPrepare` and the `raw…` band renders) each worker runs its own
+ * instance of the WASM module: one prepares the whole frame (`prepare`),
+ * then every worker renders row bands of its plane (`band`). A worker also
+ * makes a whole picture the page would otherwise decode on its own thread
+ * (review 6.12): the baked decode of a RAW file (`baked`) and a PNG at its
+ * own depth (`png`). Every request but `init` carries an `id` its reply
+ * repeats, and replies are routed by it (review 1.15): a reply to a
+ * request its caller gave up on is dropped, never taken as the next one's.
  *
  * Pixels go to the page as half floats where its textures are float
  * (`halves`, review 6.11): what the texture stores, so the page copies them
@@ -57,7 +59,16 @@ export type RawWorkerRequest =
       window: RawWindow | null;
       /** The pixels as half floats rather than floats. */
       halves: boolean;
-    };
+    }
+  | {
+      kind: 'baked';
+      id: number;
+      data: Uint8Array;
+      /** The longest side the picture may have (an editable layer's limit): a larger one is reduced by area. */
+      maxSide: number;
+      halves: boolean;
+    }
+  | { kind: 'png'; id: number; data: Uint8Array; halves: boolean };
 
 /** A band of the frame reduced for a GPU whose textures are smaller than it (`rawPlanScaledBands`). */
 export interface RawScaledBand {
@@ -95,6 +106,12 @@ export type RawWorkerResponse =
     }
   | ({ kind: 'band'; id: number; index: number } & RawBandPixels)
   | {
+      kind: 'picture';
+      id: number;
+      /** Null when the file could not be read that way (a PNG the engine's decoder does not read). */
+      picture: DecodedPixels | null;
+    }
+  | {
       kind: 'error';
       /** The request's; null when the worker could not start (its glue did not load). */
       id: number | null;
@@ -115,6 +132,16 @@ export interface RawBandPixels {
   y: number;
   width: number;
   height: number;
+  /** RGBA, `width`×`height`. */
+  pixels: RawPixels;
+}
+
+/** A whole decoded picture (`decodeRawBaked`, `decodePngPicture`), at the size it goes to the GPU at. */
+export interface DecodedPixels {
+  width: number;
+  height: number;
+  /** The baked decode's meta (`parseBakedMeta`); null for a PNG. */
+  metaJson: string | null;
   /** RGBA, `width`×`height`. */
   pixels: RawPixels;
 }

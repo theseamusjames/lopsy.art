@@ -1,10 +1,11 @@
 /// <reference lib="webworker" />
 
 /**
- * RAW decode worker, for every format on the engine's RAW interface. Runs a
- * private instance of the engine's WASM module, instantiated from the
- * module the main thread compiled, and only calls its pure decode
- * functions: no engine, no GPU.
+ * Decode worker: the RAW interface for every format, and the whole-picture
+ * decodes the page would otherwise run on its own thread (the baked RAW
+ * decode, a PNG at its own depth; review 6.12). Runs a private instance of
+ * the engine's WASM module, instantiated from the module the main thread
+ * compiled, and only calls its pure decode functions: no engine, no GPU.
  *
  * The module is whichever build the page runs, and the JS glue must be that
  * build's: the init message says which, and only that glue is loaded. The
@@ -12,14 +13,14 @@
  * (vite.config.ts) does not stand in for it.
  */
 
-import type { RawRenderedBand } from '@lopsy/engine-pkg/lopsy_wasm.js';
-import type { RawBandPixels, RawWorkerRequest, RawWorkerResponse } from './raw-worker-protocol';
+import type { DecodedPicture, RawRenderedBand } from '@lopsy/engine-pkg/lopsy_wasm.js';
+import type { DecodedPixels, RawBandPixels, RawWorkerRequest, RawWorkerResponse } from './raw-worker-protocol';
 import { checkEngineAbi } from '../engine-abi';
 
 /** What this worker calls: the same on both builds, unlike the glue's engine exports. */
 type Glue = Pick<
   typeof import('@lopsy/engine-pkg/lopsy_wasm.js'),
-  'engineAbi' | 'rawPrepare' | 'rawRenderFinishedBand' | 'rawRenderLinearBand' | 'rawRenderScaledBand'
+  'engineAbi' | 'decodePngPicture' | 'decodeRawBaked' | 'rawPrepare' | 'rawRenderFinishedBand' | 'rawRenderLinearBand' | 'rawRenderScaledBand'
 > & { initSync(module: { module: WebAssembly.Module }): unknown };
 
 let glue: Promise<Glue> | null = null;
@@ -43,6 +44,15 @@ function takeBand(band: RawRenderedBand, halves: boolean): RawBandPixels {
     return { x: band.x, y: band.y, width: band.width, height: band.height, pixels: halves ? band.takeHalves() : band.takePixels() };
   } finally {
     band.free();
+  }
+}
+
+function takePicture(picture: DecodedPicture): DecodedPixels {
+  try {
+    const pixels = picture.isHalves ? picture.takeHalves() : picture.takePixels();
+    return { width: picture.width, height: picture.height, metaJson: picture.metaJson ?? null, pixels };
+  } finally {
+    picture.free();
   }
 }
 
@@ -88,6 +98,12 @@ function handle(wasm: Glue, req: Exclude<RawWorkerRequest, { kind: 'init' }>): v
     }
     return;
   }
+  if (req.kind === 'baked' || req.kind === 'png') {
+    const decoded = req.kind === 'baked' ? wasm.decodeRawBaked(req.data, req.maxSide, req.halves) : wasm.decodePngPicture(req.data, req.halves);
+    const picture = decoded ? takePicture(decoded) : null;
+    reply({ kind: 'picture', id: req.id, picture }, picture ? [picture.pixels.buffer] : []);
+    return;
+  }
   const { scaled, window } = req;
   const render = req.linear ? wasm.rawRenderLinearBand : wasm.rawRenderFinishedBand;
   const rendered = scaled
@@ -127,7 +143,7 @@ self.onmessage = (e: MessageEvent<RawWorkerRequest>) => {
     return;
   }
   if (!glue || isTrapped) {
-    replyError(req.id, new Error('The RAW worker was asked to decode before it was given the engine'));
+    replyError(req.id, new Error('The decode worker was asked to decode before it was given the engine'));
     return;
   }
   glue.then((wasm) => handle(wasm, req)).catch((err: unknown) => replyError(req.id, err));

@@ -13,6 +13,11 @@
  * that fails is ended and replaced (review 3.3). Bands come as half floats
  * where the page's textures are float (`halves`, review 6.11), and a
  * tile's bands only as the part inside its window (review 6.10).
+ *
+ * The whole-picture decodes the page would otherwise run on its own thread
+ * run in a worker of their own, ended once it has answered (review 6.12):
+ * the baked decode of a RAW file (`decodeBakedOffPage`) and a PNG at its
+ * own depth (`decodePngOffPage`).
  */
 
 import { rawPlanBands, rawPlanScaledBands, rawPlanWindowBands } from '@lopsy/engine-pkg/lopsy_wasm';
@@ -21,9 +26,9 @@ import { rendererName } from '../wasm';
 import { isMobileNow } from '../../app/mobile';
 import { rawBandCount, rawWorkerCount, type RawPoolDevice } from './raw-decode-plan';
 import { parseRawDescription, type RawDescription } from './raw-format';
-import type { RawBandPixels, RawWindow, RawWorkerRequest, RawWorkerResponse } from './raw-worker-protocol';
+import type { DecodedPixels, RawBandPixels, RawWindow, RawWorkerRequest, RawWorkerResponse } from './raw-worker-protocol';
 
-export type { RawBandPixels, RawPixels } from './raw-worker-protocol';
+export type { DecodedPixels, RawBandPixels, RawPixels } from './raw-worker-protocol';
 
 /** A width and height in pixels. */
 export interface FrameSize {
@@ -82,7 +87,7 @@ export class RawWorkerFailedError extends Error {
   }
 }
 
-/** The engine's baked decode (`decodeAndUploadRawBaked`) refused the file: its message is the engine's sentence. */
+/** The engine's baked decode (`decodeRawBaked`, run by `decodeBakedOffPage`) refused the file: its message is the engine's sentence. */
 export class RawRefusedError extends Error {
   constructor(message: string) {
     super(message);
@@ -545,3 +550,60 @@ export async function prepareRaw(data: Uint8Array, options: PrepareRawOptions = 
   return { raw, first: { paramsJson, binned: prepared.binned, autoWbRatio: prepared.autoWbRatio } };
 }
 
+/**
+ * `call` in a worker of its own, ended once it has answered: its WASM
+ * memory, which grows to the whole decoded picture and never shrinks,
+ * goes back to the browser with it. `data` is handed over, not copied.
+ */
+async function decodeInWorker(call: Extract<RawCall, { kind: 'baked' | 'png' }>, signal: AbortSignal | undefined): Promise<DecodedPixels | null> {
+  const compiled = await compileWasmModule();
+  if (signal?.aborted) throw new DecodeAbortedError();
+  const worker = new RawWorker(compiled);
+  try {
+    const res = await worker.request(call, [call.data.buffer], signal);
+    if (res.kind !== 'picture') throw new Error(`The decode worker sent ${res.kind} instead of the picture`);
+    return res.picture;
+  } finally {
+    worker.terminate();
+  }
+}
+
+export interface OffPageDecodeOptions {
+  /** As half floats, for a page whose textures are float (review 6.11); floats otherwise. */
+  readonly halves: boolean;
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * A RAW file as the finished picture the engine's baked decode makes of it
+ * (`decodeRawBaked`), in a worker (review 6.12), reduced to `maxSide` on a
+ * side when larger. Rejects with `RawRefusedError` (the engine's sentence)
+ * when the engine refuses it, `RawWorkerFailedError` when the worker fails
+ * or its module traps: the page's own engine is never at risk.
+ */
+export async function decodeBakedOffPage(data: Uint8Array, maxSide: number, options: OffPageDecodeOptions): Promise<DecodedPixels> {
+  let picture: DecodedPixels | null;
+  try {
+    picture = await decodeInWorker({ kind: 'baked', data, maxSide, halves: options.halves }, options.signal);
+  } catch (err) {
+    if (err instanceof RawEngineError) throw new RawRefusedError(err.message);
+    throw err;
+  }
+  if (!picture || !picture.metaJson) throw new Error('The decode worker sent no picture for the RAW file');
+  return picture;
+}
+
+/**
+ * A PNG at its own size and depth (16 bits stay 16 bits;
+ * `decodePngPicture`), in a worker (review 6.12); null when the engine's
+ * decoder cannot read it (the browser's decode then can).
+ */
+export async function decodePngOffPage(data: Uint8Array, options: OffPageDecodeOptions): Promise<DecodedPixels | null> {
+  try {
+    return await decodeInWorker({ kind: 'png', data, halves: options.halves }, options.signal);
+  } catch (err) {
+    // A PNG the decoder failed on rather than refused: the browser's decode reads it.
+    if (err instanceof RawEngineError) return null;
+    throw err;
+  }
+}
