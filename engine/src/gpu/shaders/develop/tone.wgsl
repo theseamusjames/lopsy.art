@@ -61,6 +61,19 @@ struct Params {
     u_lookShape: vec4<f32>,
     u_lookConsts: vec4<f32>,
     u_lookTable: array<vec4<f32>, 9>,
+    // How strongly the profile's part applies, 0..2 (lopsy_core::
+    // camera_calibration, "Amount"): the colour before it plus this times
+    // what it changes. 1 skips the blend.
+    u_profileAmount: f32,
+    // A camera profile's tables (lopsy_core::dcp, engine develop/
+    // camera_profile.rs): linear Rec. 2020 to linear ProPhoto RGB and back;
+    // each table's (hue, saturation, value divisions, 1 = sRGB value axis),
+    // hue 0 for none; (the look table's first texel, the texture's width).
+    u_toProphoto: mat3x3<f32>,
+    u_fromProphoto: mat3x3<f32>,
+    u_hueSatDims: vec4<f32>,
+    u_lookDims: vec4<f32>,
+    u_tableInfo: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
@@ -68,11 +81,105 @@ struct Params {
 // Composed areas' built masks (include/area_mask.wgsl, areaMaskAt).
 @group(0) @binding(3) var u_maskA: texture_2d<f32>;
 @group(0) @binding(4) var u_maskB: texture_2d<f32>;
+// The camera profile's hue/saturation map, then its look table: one cell a texel.
+@group(0) @binding(5) var u_profileTables: texture_2d<f32>;
 
 //#include base_curve
 //#include area_mask
 //#include region
 //#include film_look
+
+// Hue (0..6), saturation and value: lopsy_core::dcp::rgb_to_hsv.
+fn hsvOf(c: vec3<f32>) -> vec3<f32> {
+    let mx = max(max(c.r, c.g), c.b);
+    let mn = min(min(c.r, c.g), c.b);
+    let d = mx - mn;
+    if (mx <= 0.0 || d <= 0.0) {
+        return vec3<f32>(0.0, 0.0, mx);
+    }
+    var h = 0.0;
+    if (mx == c.r) {
+        h = (c.g - c.b) / d;
+    } else if (mx == c.g) {
+        h = 2.0 + (c.b - c.r) / d;
+    } else {
+        h = 4.0 + (c.r - c.g) / d;
+    }
+    h = h - 6.0 * floor(h / 6.0);
+    return vec3<f32>(h, d / mx, mx);
+}
+
+// lopsy_core::dcp::hsv_to_rgb.
+fn rgbOfHsv(hIn: f32, s: f32, v: f32) -> vec3<f32> {
+    let h = hIn - 6.0 * floor(hIn / 6.0);
+    let i = floor(h);
+    let f = h - i;
+    let p = v * (1.0 - s);
+    let q = v * (1.0 - s * f);
+    let t = v * (1.0 - s * (1.0 - f));
+    let k = i32(i);
+    if (k == 0) { return vec3<f32>(v, t, p); }
+    if (k == 1) { return vec3<f32>(q, v, p); }
+    if (k == 2) { return vec3<f32>(p, v, t); }
+    if (k == 3) { return vec3<f32>(p, q, v); }
+    if (k == 4) { return vec3<f32>(t, p, v); }
+    return vec3<f32>(v, p, q);
+}
+
+fn tableCell(dims: vec4<f32>, offset: i32, h: i32, s: i32, v: i32) -> vec3<f32> {
+    let hd = i32(dims.x);
+    let sd = i32(dims.y);
+    let vd = i32(dims.z);
+    let hh = ((h % hd) + hd) % hd;
+    let ss = clamp(s, 0, sd - 1);
+    let vv = clamp(v, 0, vd - 1);
+    let i = offset + (vv * hd + hh) * sd + ss;
+    let w = i32(params.u_tableInfo.y);
+    return textureLoad(u_profileTables, vec2<i32>(i % w, i / w), 0).rgb;
+}
+
+// The table's shift and scales, trilinear: lopsy_core::dcp::HsvTable::lookup.
+fn tableAt(dims: vec4<f32>, offset: i32, hsv: vec3<f32>) -> vec3<f32> {
+    let hf = hsv.x / 6.0 * dims.x;
+    let sf = clamp(hsv.y, 0.0, 1.0) * (dims.y - 1.0);
+    var v = clamp(hsv.z, 0.0, 1.0);
+    if (dims.w == 1.0) {
+        if (v <= 0.0031308) {
+            v = v * 12.92;
+        } else {
+            v = 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+        }
+    }
+    let vf = v * (max(dims.z, 1.0) - 1.0);
+    let h0 = floor(hf);
+    let s0 = floor(sf);
+    let v0 = floor(vf);
+    let t = vec3<f32>(hf - h0, sf - s0, vf - v0);
+    var out = vec3<f32>(0.0);
+    for (var dv = 0; dv < 2; dv++) {
+        for (var dh = 0; dh < 2; dh++) {
+            for (var ds = 0; ds < 2; ds++) {
+                let wv = select(1.0 - t.z, t.z, dv == 1);
+                let wh = select(1.0 - t.x, t.x, dh == 1);
+                let ws = select(1.0 - t.y, t.y, ds == 1);
+                out = out + wv * wh * ws * tableCell(dims, offset, i32(h0) + dh, i32(s0) + ds, i32(v0) + dv);
+            }
+        }
+    }
+    return out;
+}
+
+// One table on linear Rec. 2020: lopsy_core::dcp::apply_table.
+fn applyTable(c: vec3<f32>, dims: vec4<f32>, offset: i32) -> vec3<f32> {
+    let p = params.u_toProphoto * c;
+    let hsv = hsvOf(p);
+    if (hsv.z <= 0.0) {
+        return c;
+    }
+    let cell = tableAt(dims, offset, hsv);
+    let s = min(hsv.y * cell.y, max(hsv.y, 1.0));
+    return params.u_fromProphoto * rgbOfHsv(hsv.x + cell.x / 60.0, s, hsv.z * cell.z);
+}
 
 fn toneCurve(l: f32, size: i32, width: i32) -> f32 {
     if (l > 1.0) {
@@ -210,10 +317,19 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let c = textureLoad(u_tex, texel, 0);
     var rgb = c.rgb;
 
+    // The camera profile's hue/saturation map, on scene data before every tone edit.
+    if (params.u_hueSatDims.x > 0.0) {
+        rgb = applyTable(rgb, params.u_hueSatDims, 0);
+    }
+
     if (params.u_sceneOn == 1) {
         rgb = sceneTone(rgb, wholePoint(position.xy, params.u_region), texel);
     }
 
+    let neutral = rgb;
+    if (params.u_lookDims.x > 0.0) {
+        rgb = applyTable(rgb, params.u_lookDims, i32(params.u_tableInfo.x));
+    }
     let sat = params.u_saturation;
     if (abs(sat - 1.0) >= 1e-4) {
         let l = dot(rgb, params.u_luma);
@@ -241,6 +357,11 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         } else {
             rgb = rgb * (toneCurve(lum, size, width) / lum);
         }
+    }
+
+    let amount = params.u_profileAmount;
+    if (abs(amount - 1.0) >= 1e-6) {
+        rgb = neutral + amount * (rgb - neutral);
     }
 
     return vec4<f32>(rgb, c.a);

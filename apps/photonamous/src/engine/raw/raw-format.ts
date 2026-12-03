@@ -64,6 +64,19 @@ export interface RawDescription {
   readonly samplesPerPixel: number;
   readonly clipLevels: readonly [number, number, number] | null;
   readonly cameraModel: string;
+  /**
+   * The gain the decode applied (the as-shot white balance, green 1),
+   * which a camera profile the user added needs (`camera-profiles.ts`);
+   * null when the file does not record its white balance.
+   */
+  readonly asShotGain: readonly [number, number, number] | null;
+  /**
+   * When the defaults' exposure was matched to the camera's preview
+   * through their base curve: the preview's median, as encoded luminance.
+   * Another base curve then takes the exposure that renders the same
+   * median (`rawExposureForCurve`); null when the exposure is not a match.
+   */
+  readonly matchedMedian: number | null;
   /** A sentence for under the Profile control, when there is one. */
   readonly colorNote: string | null;
   readonly notApplied: readonly string[];
@@ -133,6 +146,8 @@ export function parseRawDescription(json: string): RawDescription {
     samplesPerPixel,
     clipLevels: readClipLevels(raw.clipLevels),
     cameraModel: typeof raw.cameraModel === 'string' ? raw.cameraModel : '',
+    asShotGain: gainOf(raw.asShotGain),
+    matchedMedian: typeof raw.matchedMedian === 'number' && raw.matchedMedian > 0 && raw.matchedMedian < 1 ? raw.matchedMedian : null,
     colorNote: typeof raw.colorNote === 'string' && raw.colorNote !== '' ? raw.colorNote : null,
     notApplied: Array.isArray(raw.notApplied) ? raw.notApplied.filter((n): n is string => typeof n === 'string') : [],
     developDefaults: readRawDevelopSettings(raw.developDefaults),
@@ -141,4 +156,12 @@ export function parseRawDescription(json: string): RawDescription {
     finishedBands: raw.finishedBands === true,
     lens: readLensDescription(raw.lens),
   };
+}
+
+/** Three positive finite numbers, or null. */
+function gainOf(value: unknown): readonly [number, number, number] | null {
+  if (!Array.isArray(value) || value.length !== 3) return null;
+  const [r, g, b] = value as unknown[];
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
+  return ok(r) && ok(g) && ok(b) ? [r, g, b] : null;
 }

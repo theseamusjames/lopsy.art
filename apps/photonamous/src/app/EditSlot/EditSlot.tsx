@@ -1,5 +1,6 @@
 import { useLibraryPrintShelf } from '../../edit/print-preview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CameraProfileStore } from '../../edit/camera-profile-import';
 import { Paintbrush, RotateCw } from 'lucide-react';
 import type { Asset, AssetId, Json, PresetId, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { Recipe, RecipeGroupId } from '@lopsy/photos-core/library/recipe';
@@ -149,6 +150,18 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
     [session],
   );
   const onDeletePreset = useCallback((id: PresetId) => session.deletePreset(id), [session]);
+  // Camera profiles the user adds are files in the library (photos-core `camera-profiles.ts`), read and written
+  // through the backend, so on Drive each waits for sign-in rather than failing (the Profile menu says so).
+  const cameraProfileStore = useMemo<CameraProfileStore>(
+    () => ({
+      list: () => getBackend().listCameraProfiles(session),
+      read: (ref) => getBackend().readCameraProfile(session, ref),
+      add: (bytes, info) => getBackend().addCameraProfile(session, bytes, info),
+      remove: (ref) => getBackend().removeCameraProfile(session, ref),
+      trashName: session.adapter.kind === 'google-drive' ? 'Google Drive’s trash' : 'the trash',
+    }),
+    [session],
+  );
   const onCopyEdits = useCallback(
     (copied: CopiedEdits) => {
       setCopiedEdits(copied);
@@ -227,6 +240,8 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
         printProfiles={printProfiles}
         onSavePreset={onSavePreset}
         onDeletePreset={onDeletePreset}
+        cameraProfileStore={cameraProfileStore}
+        profileSignIn={signIn === 'needed' ? <SignInPrompt sentence="Reconnect Google Drive to go on with the camera profile." /> : null}
         onCopyEdits={onCopyEdits}
         onPasteEdits={onPasteEdits}
         canPasteEdits={copiedEdits !== null}

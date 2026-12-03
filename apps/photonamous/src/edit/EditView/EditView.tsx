@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { ArrowLeft, Bandage, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2, X } from 'lucide-react';
 import { DEFAULT_RECIPE, recipeHash, type CurveChannel, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, HistoryStep, Json, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
@@ -41,6 +41,8 @@ import {
   COLOR_GRADING_TABS,
   FRAMING_GROUP,
   GROUPS,
+  PROFILE_AMOUNT_CONTROL,
+  RAW_ONLY_GROUPS,
   applyChanges,
   beforeRecipe,
   bwMixChanges,
@@ -107,6 +109,9 @@ import { isGridPath } from '../straighten-grid';
 import { FULL_RECT, levelAngle, recipeCrop, toFramed, type Rect } from '../../engine/crop';
 import { effectiveFraming, framingAngle, framingFlipV } from '../../engine/recipe-to-adjustments';
 import { ProfileMenu } from '../ProfileMenu/ProfileMenu';
+import { importCameraProfile, removeCameraProfile, type CameraProfileStore } from '../camera-profile-import';
+import { RemoveProfileDialog } from '../RemoveProfileDialog/RemoveProfileDialog';
+import { loadLibraryCameraProfiles, loadedCameraProfiles, subscribeCameraProfiles } from '../../engine/camera-profiles';
 import { LoadStatus } from '../LoadStatus/LoadStatus';
 import { usePhotoEngine } from './use-photo-engine';
 import { usePreviews } from './use-previews';
@@ -177,6 +182,13 @@ export interface EditViewProps {
   readonly printProfiles?: PrintProfileShelf;
   /** Save preset…: the current edit's chosen groups (`LibrarySession.savePreset`). */
   readonly onSavePreset?: (name: string, recipe: Recipe, groups: readonly RecipeGroupId[]) => void;
+  /** Where camera profiles the user adds are kept (the library's); absent, Add profile… is not offered. */
+  readonly cameraProfileStore?: CameraProfileStore;
+  /**
+   * What Add profile… and Remove profile… show while they wait for the
+   * library's storage: on Drive with sign-in needed, the Reconnect prompt.
+   */
+  readonly profileSignIn?: ReactNode;
   readonly onDeletePreset?: (presetId: PresetId) => void;
   /**
    * Copy edits (⌘⇧C): the Edit view asks which groups (CopyEditsDialog)
@@ -285,6 +297,8 @@ export function EditView({
   printProfiles,
   onSavePreset,
   onDeletePreset,
+  cameraProfileStore,
+  profileSignIn = null,
   onDone,
   closeLabel = 'Back',
   isUnderAppHeader = false,
@@ -505,9 +519,23 @@ export function EditView({
   // Read once this photo is ready, and forgotten while another loads, so a
   // RAW's Kelvin scale is never stood in for by the last photo's answer.
   const [photoInfoFor, setPhotoInfoFor] = useState<{ readonly assetId: string; readonly info: PhotoInfo } | null>(null);
+  // Camera profiles the user added, as this page has read them: the menu lists the photo's camera's.
+  const addedProfiles = useSyncExternalStore(subscribeCameraProfiles, loadedCameraProfiles);
+  // A profile the user added reads Temperature in its own Kelvin: the profile chosen is read again.
+  const chosenProfile = savedRecipe.profile.id;
   useEffect(() => {
-    setPhotoInfoFor(engine && canEdit ? { assetId: asset.id, info: engine.photoInfo() } : null);
-  }, [engine, canEdit, status.kind, asset.id]);
+    setPhotoInfoFor(engine && canEdit ? { assetId: asset.id, info: engine.photoInfo(chosenProfile) } : null);
+  }, [engine, canEdit, status.kind, asset.id, addedProfiles, chosenProfile]);
+  // The library's profiles are read once an engine can read them (each kept for the page).
+  useEffect(() => {
+    if (!engine || !cameraProfileStore) return;
+    loadLibraryCameraProfiles({ list: () => cameraProfileStore.list(), read: (ref) => cameraProfileStore.read(ref), describe: (bytes) => engine.describeCameraProfile(bytes) }).catch(
+      (error: unknown) => console.warn('Photonamous: the camera profiles could not be listed', error),
+    );
+  }, [engine, cameraProfileStore]);
+  const [isAddingProfile, setIsAddingProfile] = useState(false);
+  // Remove profile…'s confirmation, for this profile.
+  const [removingProfile, setRemovingProfile] = useState<DevelopProfile | null>(null);
   const photoInfo = photoInfoFor?.assetId === asset.id ? photoInfoFor.info : null;
 
   // Auto white balance for a photo that is not RAW: measured by the engine on the photo before edits, once it is ready.
@@ -664,6 +692,47 @@ export function EditView({
       if (profile.id !== savedRecipe.profile.id) commit({ 'profile.id': profile.id }, `Profile: ${profile.name}`);
     },
     [commit, savedRecipe.profile.id],
+  );
+
+  // Add profile…: the engine reads the file, it must be for this photo's camera and allowed on its file, the library keeps it, and it is chosen.
+  const handleAddProfile = useCallback(
+    async (file: File) => {
+      const cameraModel = photoInfo?.cameraModel;
+      if (!engine || !cameraProfileStore || !cameraModel) return;
+      setIsAddingProfile(true);
+      try {
+        const result = await importCameraProfile(
+          file,
+          {
+            cameraModel,
+            describe: (bytes) => engine.describeCameraProfile(bytes),
+            fits: (a, b) => engine.cameraProfileFits(a, b),
+            allowed: (embedPolicy) => engine.cameraProfileAllowed(embedPolicy),
+          },
+          cameraProfileStore,
+        );
+        if (!result.ok) {
+          reportProblem(result.message);
+          return;
+        }
+        commit({ 'profile.id': result.profile.id }, `Profile: ${result.profile.description.name}`);
+        announce(`Added the profile ${result.profile.description.name}`);
+      } finally {
+        setIsAddingProfile(false);
+      }
+    },
+    [engine, cameraProfileStore, photoInfo?.cameraModel, commit, reportProblem, announce],
+  );
+
+  // Remove profile…: out of the library (and this page); this version goes back to the camera's own look.
+  const handleRemoveProfile = useCallback(
+    async (profile: DevelopProfile) => {
+      if (!cameraProfileStore) return;
+      await removeCameraProfile(profile.id, cameraProfileStore);
+      if (savedRecipe.profile.id === profile.id) commit({ 'profile.id': DEFAULT_RECIPE.profile.id }, `Profile: ${photoInfo?.profiles[0]?.name ?? 'Standard'}`);
+      announce(`Removed the profile ${profile.name}`);
+    },
+    [cameraProfileStore, savedRecipe.profile.id, commit, photoInfo, announce],
   );
 
   // ---- undo and redo -------------------------------------------------
@@ -1640,6 +1709,20 @@ export function EditView({
             isDisabled={!canEdit || isBefore}
             onSelect={handleProfile}
             note={photoInfo.colorNote}
+            amount={
+              photoInfo.isRaw
+                ? {
+                    value: shownRecipe.profile.amount,
+                    onChange: (value) => handleSliderChange(PROFILE_AMOUNT_CONTROL, value),
+                    onCommit: (value) => handleSliderCommit(PROFILE_AMOUNT_CONTROL, value),
+                  }
+                : null
+            }
+            added={photoInfo.addedProfiles}
+            onAddProfile={photoInfo.takesAddedProfiles && cameraProfileStore ? (file) => void handleAddProfile(file) : null}
+            isAdding={isAddingProfile}
+            waiting={profileSignIn}
+            onRemoveProfile={cameraProfileStore ? setRemovingProfile : null}
           />
         )}
       </div>
@@ -1770,7 +1853,7 @@ export function EditView({
           </p>
         )}
       </ControlGroup>
-      {GROUPS.map((group) => (
+      {GROUPS.filter((group) => photoInfo?.isRaw === true || !RAW_ONLY_GROUPS.has(group.id)).map((group) => (
         <Fragment key={group.id}>
         <ControlGroup
           group={group}
@@ -2293,6 +2376,15 @@ export function EditView({
             ))}
           </dl>
         </Modal>
+      )}
+      {removingProfile && cameraProfileStore && (
+        <RemoveProfileDialog
+          name={removingProfile.name}
+          where={cameraProfileStore.trashName}
+          onRemove={() => handleRemoveProfile(removingProfile)}
+          onClose={() => setRemovingProfile(null)}
+          waiting={profileSignIn}
+        />
       )}
       {isCopyDialogOpen && onCopyEdits && (
         <CopyEditsDialog

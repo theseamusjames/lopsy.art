@@ -266,6 +266,39 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   decoded), a Canon sRAW or mRAW, a High Efficiency, Medium or Small NEF,
   a NEF whose white balance is not in the clear (the D70's) and a COOLPIX
   NRW.
+- **Camera calibration and the profile's Amount**
+  (`lopsy_core::camera_calibration`) come beside the RAW develop settings
+  in `setRawDevelop`'s JSON (`calibration`, `profileAmount`) and act on
+  the working space only: the calibration's matrix (the working space's
+  primaries moved in hue and saturation, white kept) follows `camToRgb`
+  in the RAW step, its shadows tint follows the exposure there, and the
+  Amount blends the tone step's profile part with the colour before it.
+  Absent or at their defaults, nothing is composed or blended.
+- **Camera profiles the user adds** (`lopsy_core::dcp`, from the DNG
+  specification only) are untrusted files: `CameraProfile::parse` caps
+  the size and every table, checks every count against the file and
+  every number for finiteness, and refuses with a sentence. Their
+  matrices give `camToRgb` per white through `dng::camera_color`
+  (`cameraProfileWhite`, with the photo's `asShotGain` from the RAW
+  description); their hue/saturation map and look table run in the tone
+  pass from one float texture (`setDevelopCameraProfile`,
+  `develop::camera_profile`), the map first on scene data, the look
+  table inside the Amount; their tone curve is the base curve. On a
+  photo whose opening exposure was matched to the camera's preview (the
+  description's `matchedMedian`), that curve takes the exposure at
+  which it renders the same median (`raw::look::exposure_for_curve`,
+  `rawExposureForCurve`), not the opening exposure, which belongs to the
+  opening curve; elsewhere the profile's offset adds to the file's
+  baseline exposure. A
+  profile's embed policy is honoured: `dcp::policy_allows`
+  (`cameraProfileUsableOn`) says whether it may be used on a photo of a
+  format, on a DNG always and on anything else only with "no
+  restrictions", and the host asks it before offering or applying one.
+  Tests write their own profiles (`dcp::test_writer`); `tests/render.rs`
+  compares the pass with `dcp::table_reference` and `tone_reference`,
+  and `core/tests/dcp_real.rs` reads a folder of real profiles
+  (`LOPSY_DCP_SAMPLES`) and checks each one's exposure on the real
+  photos of its camera.
 - Develop shaders compile lazily through `ShaderPrograms::<name>()`, never
   in `compile_all`.
 - **Tiles.** A document can be one rectangle of a larger picture

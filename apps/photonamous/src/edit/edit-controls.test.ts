@@ -186,7 +186,7 @@ describe('hidden sections', () => {
   });
 
   it('lists the panel’s sections in its order, Straighten left out', () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'colorCurves', 'color', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'detail', 'lens', 'defringe', 'finish']);
+    expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'colorCurves', 'color', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'detail', 'lens', 'defringe', 'finish', 'calibration']);
   });
 
   it('hides defringe by its amounts alone, and resets its hue ranges too', () => {
@@ -195,6 +195,13 @@ describe('hidden sections', () => {
     expect(shown.defringe).toEqual({ ...set.defringe, purple: 0, green: 0 });
     const reset = SECTIONS.find((s) => s.id === 'defringe')!.resetChanges(set, null);
     expect(reset).toEqual({ 'defringe.purple': 0, 'defringe.purpleHue': 300, 'defringe.green': 0 });
+  });
+
+  it('hides the camera calibration back to none', () => {
+    const calibrated = applyChanges(DEFAULT_RECIPE, { 'calibration.redHue': 40, 'calibration.shadowTint': -20, 'tone.exposure': 1 });
+    const shown = withoutSections(calibrated, new Set(['calibration']), null);
+    expect(shown.calibration).toEqual(DEFAULT_RECIPE.calibration);
+    expect(shown.tone.exposure).toBe(1);
   });
 
   it('shows the recipe itself while nothing is hidden, or what is hidden is at its defaults', () => {

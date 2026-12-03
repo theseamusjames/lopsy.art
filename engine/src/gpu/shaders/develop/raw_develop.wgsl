@@ -47,6 +47,11 @@ struct Params {
     u_lookShape: vec4<f32>,
     u_lookConsts: vec4<f32>,
     u_lookTable: array<vec4<f32>, 9>,
+    // The calibration's shadows tint (lopsy_core::camera_calibration): the
+    // gains at full weight and 1 = on; (full stops, none stops, middle
+    // grey, floor). Scene data only.
+    u_shadowTint: vec4<f32>,
+    u_shadowConsts: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
@@ -71,6 +76,13 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     var rgb = params.u_camToRgb * (c.rgb * params.u_wbRatio);
     rgb = rgb * params.u_exposureGain;
     if (params.u_sceneOnly == 1) {
+        if (params.u_shadowTint.w == 1.0) {
+            let k = params.u_shadowConsts;
+            let stops = log2(max(dot(rgb, params.u_luma), k.w) / k.z);
+            let t = clamp((stops - k.x) / (k.y - k.x), 0.0, 1.0);
+            let weight = 1.0 - t * t * (3.0 - 2.0 * t);
+            rgb = rgb * (vec3<f32>(1.0) + weight * (params.u_shadowTint.xyz - vec3<f32>(1.0)));
+        }
         return vec4<f32>(rgb, c.a);
     }
 

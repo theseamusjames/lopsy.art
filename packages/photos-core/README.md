@@ -48,7 +48,25 @@ Photonamous/                 role library
                               (made when the first is added; the records are synced settings `printProfile.<id>`,
                               `library/print-profiles.ts`)
     devices/<deviceId>.json   device: { deviceId, name, appVersion, lastSeenAt }
+    Camera profiles/          camera-profiles, made when the first is added
+      <name>.dcp              camera-profile: a DNG camera profile the user added, as given; lp.profile, lp.camera, lp.name
 ```
+
+- **Camera profiles** (`library/camera-profiles.ts`, through
+  `LibrarySession.listCameraProfiles`, `addCameraProfile`,
+  `readCameraProfile`, `removeCameraProfile`) are files only, never ops:
+  each is found by its role, carries `lp.profile` (the first 16 hex digits
+  of its SHA-256, so one file added on two devices is one profile, the
+  lowest file ID kept), `lp.camera` (the camera it is for) and `lp.name`,
+  each cut to Drive's 124 bytes. Removing one trashes its file. A recipe
+  names it as `profile.id` `dcp:<16 hex>`; a recipe whose profile is gone
+  renders with the camera's own look. The bytes are capped at 16 MB and
+  read only by the engine (`lopsy_core::dcp`), which checks them every
+  time it reads them. The app reaches them through its backend, which
+  waits for sign-in (`withSignIn`) as for every Drive read. An import
+  lists them once a job, at the first sidecar that names a profile
+  (`xmp/sidecars.ts` `sidecarCameraProfiles`), through its own sign-in
+  wait, so `readXmp` can map `crs:CameraProfile` to the profile's id.
 
 - **Op envelope** (`types.ts` `OpEnvelope`):
   `{ id: "<device>:<seq>", device, seq, hlc, v, step?, op }`.

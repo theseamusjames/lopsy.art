@@ -97,11 +97,11 @@ describe('recipe groups', () => {
     expect(groupOfPath('colorByHue.red.hue')).toBe('color');
     expect(groupOfPath('colorGrading.blending')).toBe('colorGrading');
     expect(groupOfPath('noise.color')).toBe('detail');
-    expect(RECIPE_GROUPS.map((g) => g.id)).toHaveLength(13);
+    expect(RECIPE_GROUPS.map((g) => g.id)).toHaveLength(14);
     expect(DEFAULT_COPY_GROUPS).not.toContain('framing');
     expect(DEFAULT_COPY_GROUPS).not.toContain('areas');
     expect(DEFAULT_COPY_GROUPS).not.toContain('spots');
-    expect(DEFAULT_COPY_GROUPS).toHaveLength(10);
+    expect(DEFAULT_COPY_GROUPS).toHaveLength(11);
   });
 
   it('pick values by group and tell defaults', () => {

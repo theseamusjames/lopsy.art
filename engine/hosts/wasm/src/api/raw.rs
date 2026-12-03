@@ -336,3 +336,57 @@ mod tests {
         assert!(band.take_pixels().is_empty());
     }
 }
+
+/// What a camera profile file (`.dcp`) is, as JSON (`lopsy_core::dcp::
+/// ProfileDescription`: `name`, `cameraModel`, `copyright`, `embedPolicy`,
+/// `illuminants`, `hasHueSatMap`, `hasLookTable`, `baseCurve`,
+/// `baselineExposureOffset`, `calibration`), or an error with a sentence
+/// saying why it is not one.
+#[wasm_bindgen(js_name = "cameraProfileDescribe")]
+pub fn camera_profile_describe(bytes: &[u8]) -> Result<String, JsError> {
+    lopsy_core::dcp::describe_json(bytes).map_err(err)
+}
+
+/// Whether a profile for the camera `profile_model` (its
+/// `cameraModel`) is for a photo whose camera is `photo_model`.
+#[wasm_bindgen(js_name = "cameraProfileMatches")]
+pub fn camera_profile_matches(profile_model: &str, photo_model: &str) -> bool {
+    lopsy_core::dcp::camera_matches(profile_model, photo_model)
+}
+
+/// Whether a profile whose description's `embedPolicy` is `embed_policy`
+/// may be used on a photo of the RAW format `format` (a description's
+/// `format`): on a DNG always, on another file only when the profile says
+/// "no restrictions" (`lopsy_core::dcp::policy_allows`).
+#[wasm_bindgen(js_name = "cameraProfileUsableOn")]
+pub fn camera_profile_usable_on(embed_policy: u32, format: &str) -> bool {
+    lopsy_core::dcp::policy_allows(embed_policy, format)
+}
+
+/// The exposure, in stops, at which the base curve `curve` renders a
+/// photo's median where its opening look does: `opening_ev` and
+/// `opening_curve` are the camera entry's, and `matched_median` the
+/// description's `matchedMedian` (`lopsy_core::raw::look::
+/// exposure_for_curve`). For a curve that comes after the file is
+/// prepared, a camera profile's.
+#[wasm_bindgen(js_name = "rawExposureForCurve")]
+pub fn raw_exposure_for_curve(opening_curve: &[f32], opening_ev: f32, matched_median: f32, curve: &[f32]) -> f32 {
+    lopsy_core::raw::look::exposure_for_curve(opening_curve, opening_ev, matched_median, curve)
+}
+
+/// The RAW step's white balance through a camera profile's colour (its
+/// description's `calibration`, as JSON) for a photo whose decode applied
+/// `as_shot_gain`: JSON `{ wbRatio, camToRgb, kelvin, tint, weight }`.
+#[wasm_bindgen(js_name = "cameraProfileWhite")]
+pub fn camera_profile_white(calibration_json: &str, as_shot_gain: &[f32], temperature: f32, tint: f32) -> Result<String, JsError> {
+    let gain: [f32; 3] = as_shot_gain.try_into().map_err(|_| JsError::new("asShotGain must have three values"))?;
+    lopsy_core::dcp::white_json(calibration_json, gain, temperature, tint).map_err(err)
+}
+
+/// The recipe Temperature whose white reads `kelvin` through a camera
+/// profile's colour.
+#[wasm_bindgen(js_name = "cameraProfileTemperatureForKelvin")]
+pub fn camera_profile_temperature_for_kelvin(calibration_json: &str, as_shot_gain: &[f32], kelvin: f32, tint: f32) -> Result<f32, JsError> {
+    let gain: [f32; 3] = as_shot_gain.try_into().map_err(|_| JsError::new("asShotGain must have three values"))?;
+    lopsy_core::dcp::temperature_for_kelvin(calibration_json, gain, kelvin, tint).map_err(err)
+}

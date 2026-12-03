@@ -431,7 +431,40 @@ pub fn tone_settings(settings: &RawDevelopSettings) -> crate::tone::ToneSettings
         highlight_desaturation: false,
         curve: settings.base_curve.as_deref().filter(|c| c.len() >= 2),
         look: settings.look.as_ref(),
+        amount: 1.0,
+        look_table: None,
     }
+}
+
+/// [`tone_settings`] with the profile's Amount from `controls`.
+pub fn tone_settings_with<'a>(settings: &'a RawDevelopSettings, controls: &crate::camera_calibration::ProfileControls) -> crate::tone::ToneSettings<'a> {
+    crate::tone::ToneSettings { amount: controls.profile_amount, ..tone_settings(settings) }
+}
+
+/// [`cam_to_working`] with the calibration's matrix after it, when it moves
+/// the primaries (`crate::camera_calibration`).
+pub fn cam_to_working_with(settings: &RawDevelopSettings, controls: &crate::camera_calibration::ProfileControls) -> [f32; 9] {
+    let m = cam_to_working(settings);
+    match controls.active_calibration().filter(|c| c.moves_primaries()) {
+        Some(c) => crate::camera_calibration::compose(&c.matrix(), &m),
+        None => m,
+    }
+}
+
+/// [`scene_reference`] with the calibration: its matrix after the camera
+/// matrix, and its shadows tint after the exposure.
+pub fn scene_reference_with(linear_rgba: &[f32], settings: &RawDevelopSettings, controls: &crate::camera_calibration::ProfileControls) -> Vec<f32> {
+    let m = cam_to_working_with(settings, controls);
+    let gain = settings.exposure_ev.exp2();
+    let tint = controls.active_calibration().filter(|c| c.shadow_tint != 0.0).map(|c| c.shadow_gains());
+    crate::working_space::map_rgb(linear_rgba, |c| {
+        let balanced = [c[0] * settings.wb_ratio[0], c[1] * settings.wb_ratio[1], c[2] * settings.wb_ratio[2]];
+        let scene = crate::working_space::apply(&m, balanced).map(|v| v * gain);
+        match tint {
+            Some(g) => crate::camera_calibration::tint_shadows(scene, g),
+            None => scene,
+        }
+    })
 }
 
 // ── Binned preview (spec E7) ─────────────────────────────────────────

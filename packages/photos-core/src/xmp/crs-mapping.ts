@@ -52,6 +52,11 @@
  * |   DefringeGreenAmount                |                 |                                |    |
  * | DefringePurpleHueLo, …HueHi          | 0..100 (30, 70) | defringe.purpleHue, .purpleWidth | approximate: their 0..100 taken as OkLCh 240..360°, Lo and Hi as our range's ends (centre and width); read and written only with an amount |
  * | DefringeGreenHueLo, …HueHi           | 0..100 (40, 60) | defringe.greenHue, .greenWidth | the same on OkLCh 90..210° |
+ * | RedHue, RedSaturation, GreenHue,     | -100..100       | calibration.redHue, …          | x1. Close: the same range, direction and what each moves (a primary of the camera's transform, before every other edit); the size of a shift at one value is ours (engine `camera_calibration`) |
+ * |   GreenSaturation, BlueHue,          |                 |                                |    |
+ * |   BlueSaturation                     |                 |                                |    |
+ * | ShadowTint                           | -100..100       | calibration.shadowTint         | x1, the same: negative green, positive magenta, in the shadows only |
+ * | CameraProfile                        | a profile's name| profile.id                     | written for a camera profile the user added (`dcp:…`), by its name; read back only by a name equal to one in the library's list (`readXmp`'s `cameraProfiles`); other editors' built-in names are not mapped |
  *
  * Defringe's amounts are linear in each other's; how each program finds a
  * fringe and what it does to one differ, so the same amount takes out a
@@ -67,9 +72,9 @@
  * them at the photo's default when read.
  *
  * Unmapped: PostCropVignetteStyle and PostCropVignetteHighlightContrast,
- * lens and transform corrections (defringe aside), calibration, the older split toning
+ * lens and transform corrections (defringe aside), the older split toning
  * and PV2010 controls, masks and local adjustments, spot removal, and
- * camera profiles (crs:CameraProfile, crs:Look) other than black and white.
+ * looks (crs:Look) and other editors' own camera profiles, other than black and white.
  */
 
 import { CURVE_CHANNELS, DEFAULT_RECIPE, GRADE_RANGES, HUE_BANDS, MAX_CURVE_POINTS, recipeToPaths, WB_SLIDER_END } from '../library/recipe';
@@ -151,6 +156,13 @@ export const CRS_SCALARS: readonly CrsScalar[] = [
   { crs: 'ColorGradeBalance', path: 'colorGrading.balance', theirs: SIGNED_100 },
   { crs: 'PostCropVignetteAmount', path: 'finish.vignette', scale: -1 },
   { crs: 'GrainAmount', path: 'finish.grain.amount', theirs: UP_TO_100 },
+  { crs: 'RedHue', path: 'calibration.redHue' },
+  { crs: 'RedSaturation', path: 'calibration.redSaturation' },
+  { crs: 'GreenHue', path: 'calibration.greenHue' },
+  { crs: 'GreenSaturation', path: 'calibration.greenSaturation' },
+  { crs: 'BlueHue', path: 'calibration.blueHue' },
+  { crs: 'BlueSaturation', path: 'calibration.blueSaturation' },
+  { crs: 'ShadowTint', path: 'calibration.shadowTint' },
 ];
 
 /**

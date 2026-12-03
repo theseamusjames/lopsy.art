@@ -45,7 +45,7 @@ export interface ControlDef {
 }
 
 export interface GroupDef {
-  readonly id: 'whiteBalance' | 'tone' | 'color' | 'bwMix' | 'localContrast' | 'detail' | 'lens' | 'defringe' | 'finish' | 'framing' | 'perspective';
+  readonly id: 'whiteBalance' | 'tone' | 'color' | 'bwMix' | 'localContrast' | 'detail' | 'lens' | 'defringe' | 'finish' | 'calibration' | 'framing' | 'perspective';
   readonly title: string;
   readonly controls: readonly ControlDef[];
 }
@@ -137,7 +137,27 @@ export const GROUPS: readonly GroupDef[] = [
       { path: 'finish.grain.roughness', label: 'Roughness', historyLabel: 'Grain roughness' },
     ],
   },
+  {
+    // RAW photos only: it corrects the camera's transform to the working space (engine `camera_calibration`).
+    id: 'calibration',
+    title: 'Camera calibration',
+    controls: [
+      { path: 'calibration.redHue', label: 'Red hue', historyLabel: 'Red primary hue' },
+      { path: 'calibration.redSaturation', label: 'Red saturation', historyLabel: 'Red primary saturation' },
+      { path: 'calibration.greenHue', label: 'Green hue', historyLabel: 'Green primary hue' },
+      { path: 'calibration.greenSaturation', label: 'Green saturation', historyLabel: 'Green primary saturation' },
+      { path: 'calibration.blueHue', label: 'Blue hue', historyLabel: 'Blue primary hue' },
+      { path: 'calibration.blueSaturation', label: 'Blue saturation', historyLabel: 'Blue primary saturation' },
+      { path: 'calibration.shadowTint', label: 'Shadows tint', historyLabel: 'Shadows tint' },
+    ],
+  },
 ];
+
+/** The groups only a RAW photo has: their settings act on the camera's own data. */
+export const RAW_ONLY_GROUPS: ReadonlySet<GroupDef['id']> = new Set(['calibration']);
+
+/** The profile's Amount, under the Profile menu of a RAW photo. */
+export const PROFILE_AMOUNT_CONTROL: ControlDef = { path: 'profile.amount', label: 'Amount', historyLabel: 'Profile amount' };
 
 const FALLBACK_RANGE: RecipeRange = { min: -100, max: 100, step: 1 };
 
@@ -507,7 +527,7 @@ export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[
     const controls = group.controls.filter((control) => isAreaEffectPath(control.path)).map(own);
     // A mask has no lens of its own: the lens stage runs once, on the photo, before the masks.
     // Nor defringe: it runs on the photo's scene data, before the masks' own effects.
-    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'perspective' || group.id === 'lens' || group.id === 'defringe' || group.id === 'bwMix') return null;
+    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'perspective' || group.id === 'lens' || group.id === 'defringe' || group.id === 'bwMix' || group.id === 'calibration') return null;
     return { key: group.id, label: AREA_EXTRA_LABELS[group.id] ?? group.title, kind: 'sliders', controls, tabs: [], shared: [], paths: controls.map((c) => c.path) };
   };
   const tabbed = (key: 'colorByHue' | 'colorGrading', label: string, tabs: readonly TabDef[], shared: readonly ControlDef[]): AreaExtraDef => {

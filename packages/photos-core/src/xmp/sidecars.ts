@@ -9,6 +9,37 @@ import type { Asset, AssetId, AssetMarks, LibrarySession, LibraryView, VersionId
 import { readXmp, recipeFromXmp } from './read';
 import type { XmpData } from './read';
 
+/**
+ * The library's camera profiles, for a sidecar whose `crs:CameraProfile`
+ * names one (`readXmp`'s `cameraProfiles`). An import lists them once, and
+ * only when a sidecar names a profile; a list that cannot be had is
+ * empty, and the sidecar applies without it.
+ */
+export type SidecarCameraProfiles = () => Promise<readonly { readonly id: string; readonly name: string }[]>;
+
+/** Whether the sidecar's text names a camera profile at all, so the library's need not be listed for it. */
+function namesCameraProfile(text: string): boolean {
+  return text.includes('CameraProfile');
+}
+
+/**
+ * The import's lister of the library's camera profiles: one list a job,
+ * asked for at the first sidecar that names a profile. `list` is the
+ * import's storage call (waiting for sign-in as its other reads do); a
+ * list that fails is empty for that sidecar and asked for again at the
+ * next.
+ */
+export function sidecarCameraProfiles(list: () => Promise<readonly { readonly id: string; readonly name: string }[]>): SidecarCameraProfiles {
+  let listed: Promise<readonly { readonly id: string; readonly name: string }[]> | null = null;
+  return () => {
+    listed ??= list().catch(() => {
+      listed = null;
+      return [];
+    });
+    return listed;
+  };
+}
+
 export function isSidecarName(name: string): boolean {
   return /\.xmp$/i.test(name);
 }
@@ -126,21 +157,29 @@ export async function applySidecarToExisting(
   session: Pick<LibrarySession, 'getView' | 'setMarks' | 'setKeyword' | 'setRecipe' | 'withoutLibraryHistory'>,
   assetId: AssetId,
   sidecar: Blob,
+  cameraProfiles?: SidecarCameraProfiles,
 ): Promise<string> {
   const asset = session.getView().assets.get(assetId);
   if (!asset || !isUntouched(asset, session.getView())) return SIDECAR_NOT_APPLIED_DUPLICATE;
-  const applied = await applySidecarFile(session, assetId, asset.primaryVersionId, sidecar, asset.orientation).catch(() => null);
+  const applied = await applySidecarFile(session, assetId, asset.primaryVersionId, sidecar, asset.orientation, cameraProfiles).catch(() => null);
   return applied ? SIDECAR_APPLIED_DUPLICATE : 'Photo already in the library; its XMP sidecar could not be read';
 }
 
-/** Reads and applies a sidecar file; null when it is not readable XMP. */
+/**
+ * Reads and applies a sidecar file; null when it is not readable XMP. A
+ * `crs:CameraProfile` that names one of `cameraProfiles` exactly chooses
+ * it; another name is left alone.
+ */
 export async function applySidecarFile(
   session: Pick<LibrarySession, 'setMarks' | 'setKeyword' | 'setRecipe' | 'withoutLibraryHistory'>,
   assetId: AssetId,
   versionId: VersionId,
   sidecar: Blob,
   fileOrientation: number,
+  cameraProfiles?: SidecarCameraProfiles,
 ): Promise<SidecarApplied | null> {
-  const data = readXmp(await sidecar.text());
+  const text = await sidecar.text();
+  const profiles = cameraProfiles && namesCameraProfile(text) ? await cameraProfiles().catch(() => []) : [];
+  const data = readXmp(text, { cameraProfiles: profiles });
   return data ? applyXmp(session, assetId, versionId, data, fileOrientation) : null;
 }

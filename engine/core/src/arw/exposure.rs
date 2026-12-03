@@ -69,6 +69,16 @@ const DECODE_LONG_EDGE: u16 = 800;
 const MAX_PREVIEW_BYTES: usize = 32 << 20;
 pub(crate) const MAX_DECODE_BYTES: usize = 64 << 20;
 
+/// An opening exposure matched to a camera's preview, and the preview's
+/// median it was matched to (encoded luminance): what another curve needs
+/// to take the exposure that renders the same median
+/// (`raw::look::exposure_for_curve`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PreviewMatch {
+    pub ev: f32,
+    pub median: f32,
+}
+
 /// The embedded preview's luminance: encoded Y of each pixel.
 pub struct Preview {
     pub width: u32,
@@ -352,7 +362,7 @@ mod tests {
 /// or `None` without a usable preview: [`match_develop_exposure_with`] and
 /// `develop_defaults`.
 pub fn match_develop_exposure(data: &[u8], params: &super::linear::ArwRenderParams, plane: &[f32]) -> Option<f32> {
-    match_develop_exposure_with(data, params, plane, &super::linear::develop_defaults(params))
+    match_develop_exposure_with(data, params, plane, &super::linear::develop_defaults(params)).map(|m| m.ev)
 }
 
 /// The exposure (stops) at which the develop chain's rendering of a
@@ -368,12 +378,17 @@ pub fn match_develop_exposure(data: &[u8], params: &super::linear::ArwRenderPara
 /// by 0.011), and bisected over [`MIN_EV`]..[`MAX_EV`] in 16 steps
 /// ([`match_rendered_median`]); the median is the one
 /// [`whole_picture_preview`] takes (encoded Rec. 709 luminance of linear
-/// sRGB).
-pub fn match_develop_exposure_with(data: &[u8], params: &super::linear::ArwRenderParams, plane: &[f32], settings: &crate::raf::develop::RawDevelopSettings) -> Option<f32> {
+/// sRGB). The match comes with that median.
+pub fn match_develop_exposure_with(data: &[u8], params: &super::linear::ArwRenderParams, plane: &[f32], settings: &crate::raf::develop::RawDevelopSettings) -> Option<PreviewMatch> {
     let (ow, oh) = params.oriented_size();
     let preview = whole_picture_preview(data, ow, oh)?;
     let (sw, sh, rgba) = preview_sized_view(plane, params, &preview)?;
-    Some(match_rendered_median(&rgba, sw, sh, settings, preview.median, (MIN_EV, MAX_EV)))
+    Some(match_preview(&rgba, sw, sh, settings, &preview, (MIN_EV, MAX_EV)))
+}
+
+/// [`match_rendered_median`] to `preview`'s median, with that median.
+pub fn match_preview(rgba: &[f32], sw: usize, sh: usize, settings: &crate::raf::develop::RawDevelopSettings, preview: &Preview, bounds: (f32, f32)) -> PreviewMatch {
+    PreviewMatch { ev: match_rendered_median(rgba, sw, sh, settings, preview.median, bounds), median: preview.median }
 }
 
 /// The binned view of `plane` at `preview`'s long edge, box-reduced in

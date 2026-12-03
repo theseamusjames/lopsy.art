@@ -4,6 +4,7 @@
  * `<file name>.xmp` when two photos share a base name (a RAW+JPEG pair).
  */
 
+import { listCameraProfiles } from '../library/camera-profiles';
 import { uniqueName } from '../import/folders';
 import type { AssetId, LibrarySession } from '../library/types';
 import type { FileId } from '../storage/types';
@@ -36,6 +37,8 @@ export async function exportSidecars(
   const baseCount = new Map<string, number>();
   for (const a of assets) if (a) baseCount.set(stem(a.fileName).toLowerCase(), (baseCount.get(stem(a.fileName).toLowerCase()) ?? 0) + 1);
 
+  // Camera profiles the user added go out by name (crs:CameraProfile).
+  const profileNames = new Map((await listCameraProfiles(session.adapter, session.libraryId).catch(() => [])).map((p) => [p.id, p.name] as const));
   const taken = new Set<string>();
   if (destination.kind === 'folder') {
     for (const child of await session.adapter.listChildren(destination.folderId)) taken.add(child.name);
@@ -49,7 +52,9 @@ export async function exportSidecars(
     const shared = (baseCount.get(stem(asset.fileName).toLowerCase()) ?? 0) > 1;
     const name = uniqueName(taken, `${shared ? asset.fileName : stem(asset.fileName)}.xmp`);
     taken.add(name);
-    const blob = new Blob([writeXmp(asset, view.versions.get(asset.primaryVersionId) ?? null)], { type: 'application/rdf+xml' });
+    const version = view.versions.get(asset.primaryVersionId) ?? null;
+    const cameraProfileName = version ? (profileNames.get(version.recipe.profile.id) ?? null) : null;
+    const blob = new Blob([writeXmp(asset, version, { cameraProfileName })], { type: 'application/rdf+xml' });
     if (destination.kind === 'download') {
       files.push({ assetId: id, name, blob, fileId: null });
       continue;

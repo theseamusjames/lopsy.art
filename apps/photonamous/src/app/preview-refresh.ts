@@ -13,6 +13,8 @@
  * Nothing runs while the Edit view is open (it owns the GPU).
  */
 
+import { isCameraProfileId } from '@lopsy/photos-core/library/camera-profiles';
+import { cameraProfileById } from '../engine/camera-profiles';
 import { isDevelopable } from '../library/develop-source';
 import { isKnownUndecodable } from '../engine/browser-decode';
 import { isNewerPipeline, isPreviewCurrent } from '@lopsy/photos-core/library/pipeline';
@@ -58,6 +60,8 @@ export function awaitsPreviews(view: LibraryView, version: Version, hashOf: (rec
   return (
     !version.deleted &&
     !isNewerPipeline(version.recipe) &&
+    // A profile the user added that this page has not read would render as the camera's look: left for the Edit view.
+    !(isCameraProfileId(version.recipe.profile.id) && !cameraProfileById(version.recipe.profile.id)) &&
     renderable(view.assets.get(version.assetId)) &&
     isStale(version, hashOf(version.recipe))
   );

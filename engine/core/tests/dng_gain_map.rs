@@ -282,7 +282,7 @@ fn before_panel(data: &[u8]) -> Panel {
     let mut prep = without_map(data);
     let look = OpeningLook::default();
     let settings = linear::develop_defaults_with(&prep.params, &look).unwrap();
-    let ev = lopsy_core::dng::preview::matched_exposure(data, &prep.params, &prep.plane, &settings, (3.0, 3.0)).expect("a camera preview");
+    let ev = lopsy_core::dng::preview::matched_exposure(data, &prep.params, &prep.plane, &settings, (3.0, 3.0)).expect("a camera preview").ev;
     prep.params.default_exposure_ev = Some(ev);
     let settings = linear::develop_defaults_with(&prep.params, &look).unwrap();
     render_panel("before: no map, preview match", &prep.plane, &prep.params, &settings)
@@ -446,7 +446,7 @@ fn exposure_candidates_with_the_map() {
         };
         at("map, baseline", base.exposure_ev);
         for bound in [3.0f32, 1.0, 0.5] {
-            let ev = lopsy_core::dng::preview::matched_exposure(&data, &prep.params, &prep.plane, &base, (bound, bound)).unwrap();
+            let ev = lopsy_core::dng::preview::matched_exposure(&data, &prep.params, &prep.plane, &base, (bound, bound)).unwrap().ev;
             at(&format!("map, match +-{bound}"), ev);
         }
         // Not the Standard look: the file's own ProfileToneCurve (the
@@ -458,7 +458,7 @@ fn exposure_candidates_with_the_map() {
             panels.push(render_panel(label, &prep.plane, &prep.params, &s));
         }
         let s = RawDevelopSettings { base_curve: Some(curve), saturation: look.saturation, ..base.clone() };
-        let ev = lopsy_core::dng::preview::matched_exposure(&data, &prep.params, &prep.plane, &s, (3.0, 3.0)).unwrap();
+        let ev = lopsy_core::dng::preview::matched_exposure(&data, &prep.params, &prep.plane, &s, (3.0, 3.0)).unwrap().ev;
         panels.push(render_panel("map, file curve, sat, match", &prep.plane, &prep.params, &RawDevelopSettings { exposure_ev: ev, ..s }));
         measure(&mut panels);
         for p in &panels {

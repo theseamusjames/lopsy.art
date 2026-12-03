@@ -30,6 +30,19 @@ pub fn set_raw_develop_with_reference(
     settings: RawDevelopSettings,
     reference: lopsy_core::mask::ReferenceSettings,
 ) -> Result<(), String> {
+    set_raw_develop_with_controls(engine, settings, reference, lopsy_core::camera_calibration::ProfileControls::default())
+}
+
+/// `set_raw_develop_with_reference`, with the profile's Amount and the
+/// camera calibration (`lopsy_core::camera_calibration`), which act with
+/// the working space only.
+pub fn set_raw_develop_with_controls(
+    engine: &mut EngineInner,
+    settings: RawDevelopSettings,
+    reference: lopsy_core::mask::ReferenceSettings,
+    controls: lopsy_core::camera_calibration::ProfileControls,
+) -> Result<(), String> {
+    controls.check()?;
     let finite = reference.reference_cam_to_rgb.iter().flatten().chain(&reference.reference_exposure_ev).all(|v| v.is_finite());
     if !finite {
         return Err("Raw develop reference settings must be finite numbers".to_string());
@@ -88,9 +101,48 @@ pub fn set_raw_develop_with_reference(
         engine.texture_pool.release(t);
     }
 
-    engine.raw_develop = Some(RawDevelopState { settings, curve_texture, curve_size, reference });
+    engine.raw_develop = Some(RawDevelopState { settings, curve_texture, curve_size, reference, controls });
     engine.needs_recomposite = true;
+    // A new white mixes a camera profile's two maps anew.
+    if let Some(weight) = controls.profile_weight {
+        let mixes = engine.camera_profile.as_ref().is_some_and(|p| {
+            (p.weight - weight).abs() > 1e-6 && p.profile.hue_sat_map.as_ref().is_some_and(|(_, second)| second.is_some())
+        });
+        if mixes {
+            if let Some(state) = engine.camera_profile.take() {
+                let profile = state.profile.clone();
+                engine.camera_profile = Some(state);
+                crate::develop::camera_profile::upload(engine, profile, weight)?;
+            }
+        }
+    }
     Ok(())
+}
+
+/// Develop the document with a camera profile the user added: `bytes` is
+/// its `.dcp` file (`lopsy_core::dcp`), read and checked again here. Its
+/// hue/saturation map and look table run in the tone pass of a RAW
+/// document from the next frame, mixed for the last `profileWeight`
+/// `setRawDevelop` was given (the first illuminant's until then). Fails,
+/// keeping no profile, for a file that is not one.
+pub fn set_develop_camera_profile(engine: &mut EngineInner, bytes: &[u8]) -> Result<(), String> {
+    let weight = engine.raw_develop.as_ref().and_then(|r| r.controls.profile_weight).unwrap_or(1.0);
+    let profile = match lopsy_core::dcp::CameraProfile::parse(bytes) {
+        Ok(p) => p,
+        Err(e) => {
+            clear_develop_camera_profile(engine);
+            return Err(e);
+        }
+    };
+    crate::develop::camera_profile::upload(engine, profile, weight)
+}
+
+/// No camera profile of the user's: the tone pass runs no table.
+pub fn clear_develop_camera_profile(engine: &mut EngineInner) {
+    if let Some(texture) = engine.camera_profile.take().and_then(|p| p.texture) {
+        engine.texture_pool.release(texture);
+    }
+    engine.needs_recomposite = true;
 }
 
 /// Stop developing: the composite is shown as its layers hold it.
@@ -887,7 +939,10 @@ pub fn set_raw_develop_json(engine: &mut EngineInner, json: &str) -> Result<(), 
     // `referenceCamToRgb` and `referenceExposureEv`, optional, beside the settings.
     let reference: lopsy_core::mask::ReferenceSettings =
         serde_json::from_str(json).map_err(|e| format!("Raw develop reference settings: {e}"))?;
-    set_raw_develop_with_reference(engine, settings, reference)
+    // `profileAmount` and `calibration`, optional, beside them too.
+    let controls: lopsy_core::camera_calibration::ProfileControls =
+        serde_json::from_str(json).map_err(|e| format!("Raw develop profile controls: {e}"))?;
+    set_raw_develop_with_controls(engine, settings, reference, controls)
 }
 
 /// The last live frame's rendered image, the working space's linear

@@ -1228,3 +1228,11 @@ Several agents started from one session may be given the same scratchpad
 path: a log written to a fixed name there can be another agent's. Write
 into a subdirectory named for the task.
 
+## An e2e run against the dev server reloads when a source file changes
+
+Playwright starts the Vite dev server for Photonamous, and Vite reloads the
+page when a file the page imports changes on disk. Editing `src/` while a
+spec runs resets the page under it (the harness's `previews` and `steps`
+start again from empty), and the test fails waiting on something that
+already happened. Edit tests, docs and Rust while a spec runs; leave the
+app's sources alone until it ends.
