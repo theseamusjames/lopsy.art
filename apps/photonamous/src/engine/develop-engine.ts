@@ -39,7 +39,6 @@ import {
   isGpuWorkDone,
   releaseGpuWork,
   hasFloatTargets,
-  drawingBufferSize,
   setDrawingBufferSpace,
   maxTextureSize,
   rawRendersFinishedBands,
@@ -72,17 +71,14 @@ import {
   renderPicture,
   showPicture,
   releaseHeldExport,
-  setGamutWarning,
   setPrintPreview as engineSetPrintPreview,
   showPrintPreview,
   clearPrintPreview,
-  setCanvasFileOutput,
   type Engine,
 } from '@lopsy/engine-pkg/lopsy_wasm';
 import type {
   DevelopEngine,
   DevelopEngineOptions,
-  ExportColorSpace,
   ExportOptions,
   LoadOptions,
   LoadProgress,
@@ -90,7 +86,6 @@ import type {
   PreviewSource,
   RenderedForTest,
   ToneValues,
-  CanvasSpace,
 } from './develop-engine-api';
 import { EngineLostError, GPU_LOST_EVENT, freeQuietly, lostEngineId, startEngine } from './engine-start';
 import {
@@ -112,8 +107,7 @@ import type { Renderer } from './renderer-choice';
 import { sceneAutoWhiteBalance } from './scene-white-balance';
 import { currentStatus, noteEngineStarted, noteScreenHdr, onStatusChange } from './engine-status';
 import type { ImageFormat } from '@lopsy/photos-core/library/types';
-import { clearExportPhoto, drawMarkOn, hasExportPhoto, setExportPhoto } from './export-photo';
-import { cropPan, type DrawView } from './export-crop';
+import { clearExportPhoto, hasExportPhoto, setExportPhoto } from './export-photo';
 import { DEFAULT_RECIPE, HUE_BANDS, type HueBand, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { detailOf, type PhotoFacts, type ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
 import {
@@ -133,6 +127,7 @@ import { renderCounts } from './render-counts';
 import { FrameScheduler } from './frame-scheduler';
 import { ScreenView, observeCanvasSize } from './screen-view';
 import { CanvasSpaces } from './canvas-spaces';
+import { CanvasDraws } from './canvas-draws';
 import { QUICK_VIEW_LONG_EDGE, decodeToCanvas, lopsyLayerSize, pngFits, pngHeaderSize, releaseCanvas, withinBinnedLimit, workingLongEdge } from './photo-decode';
 import { DetailController, sameWholePercent } from './detail-controller';
 import { RawPhoto } from './raw-photo';
@@ -150,15 +145,12 @@ import {
 } from './own-geometry';
 import { PhotoExports, holdPictures, type TileCanvas } from './photo-exports';
 import {
-  ADOBE_RGB,
   HDR_PEAK,
   JPEG_MIME,
   PNG_MIME,
   SRGB,
-  canvasSpaceFor,
   chooseTiledExport,
   cropRefusal,
-  gamutWarningCode,
   pixelSpaceOf,
   reducedNote,
   spaceCode,
@@ -392,6 +384,8 @@ class PhotoEngine implements DevelopEngine {
   private readonly frames: FrameScheduler;
   /** The files this engine makes (photo-exports.ts). */
   private readonly exports: PhotoExports;
+  /** The draws copied out of the canvas (canvas-draws.ts). */
+  private readonly draws: CanvasDraws;
 
   private hasLostGpu = false;
   /** The engine's id in the page, which a lost-device event names (`lostEngineId`). */
@@ -507,7 +501,7 @@ class PhotoEngine implements DevelopEngine {
       imageSize: () => this.imageSize(),
       catchUpLayer: () => this.catchUpLayer(),
       invalidate: () => this.invalidate(),
-      drawAtSizes: (sizes, fileSpace, framed, view) => this.drawAtSizes(sizes, fileSpace, framed, view),
+      drawAtSizes: (sizes, fileSpace, framed, view) => this.draws.drawAtSizes(sizes, fileSpace, framed, view),
     });
     this.path = developPathFor(isWorkingSpace);
     const syncHost: RecipeSyncHost = {
@@ -544,6 +538,20 @@ class PhotoEngine implements DevelopEngine {
       { isScreen, isWorkingSpace, isWgpu: rendererName() === 'wgpu', isDisposed: () => this.isDisposed, invalidate: () => this.invalidate() },
     );
     this.spaces.start();
+    this.draws = new CanvasDraws({
+      engine,
+      canvas,
+      spaces: this.spaces,
+      frames: this.frames,
+      isScreen,
+      isWorkingSpace,
+      textureLimit,
+      isWgpu: rendererName() === 'wgpu',
+      imageSize: () => this.imageSize(),
+      holdsScreen: () => this.detailView.holdsScreen(),
+      restoreScreen: () => this.restoreScreen(),
+      pushViewport: () => this.pushViewport(),
+    });
     if (rendererName() === 'wgpu') window.addEventListener(GPU_LOST_EVENT, this.handleGpuLost);
     else canvas.addEventListener('webglcontextlost', this.handleGpuLost);
     if (import.meta.env.DEV) window.__photonamousEngine = { rendererName, loseDevice: () => this.loseDevice(), isScreen, isWorkingSpace };
@@ -1761,7 +1769,7 @@ class PhotoEngine implements DevelopEngine {
       if (!image) return null;
       const scale = Math.min(1, QUICK_VIEW_LONG_EDGE / Math.max(image.width, image.height));
       const size = { width: Math.max(1, Math.round(image.width * scale)), height: Math.max(1, Math.round(image.height * scale)) };
-      const drawn = this.drawAtSizes([size], SRGB)[0];
+      const drawn = this.draws.drawAtSizes([size], SRGB)[0];
       if (!drawn) return null;
       return { path: this.path, kind: 'srgb8-png', ...size, png: await drawn.convertToBlob({ type: PNG_MIME }) };
     }));
@@ -1944,7 +1952,7 @@ class PhotoEngine implements DevelopEngine {
         const image = this.imageSize();
         if (!image || this.isDisposed) throw new Error('No photo is loaded');
         const outs = maxSizes.map((max) => limitSize(image, max));
-        const drawn = this.drawAtSizes(outs);
+        const drawn = this.draws.drawAtSizes(outs);
         return Promise.all(
           outs.map((out, i) => drawn[i]?.convertToBlob({ type: JPEG_MIME, quality }) ?? this.exports.encodeFromPng16(out, JPEG_MIME, quality)),
         );
@@ -2212,7 +2220,7 @@ class PhotoEngine implements DevelopEngine {
       const { pictures } = file;
       if (pictures.length > 0) assembly = await exportEncoder.assemble(pictures.map(({ kind }) => ({ kind, width: whole.width, height: whole.height })), signal);
       checkAbort();
-      if (file.usesCanvas) canvas = this.tileCanvas(whole, options.format === 'hdr-jpeg' ? SRGB : space);
+      if (file.usesCanvas) canvas = this.draws.tileCanvas(whole, options.format === 'hdr-jpeg' ? SRGB : space);
       // The held image's layer is hidden, not taken out of the order: the order is the engine's list of layers.
       // It is the framed image again for the run, its kept copy released (review 4.13): a straightened or
       // corrected photo holds a second photo-sized texture and a layer grown to the turned bounds, which
@@ -2267,72 +2275,6 @@ class PhotoEngine implements DevelopEngine {
   }
 
   /**
-   * A 2D canvas of the whole picture's size in `space`, into which each
-   * tile drawn on the engine's canvas (as `drawOne` draws an export, the
-   * canvas in the file's space, SDR, at the tile's own size) gives its kept
-   * part. A file in a space no canvas holds (Adobe RGB) is drawn on an
-   * sRGB canvas with the engine rendering for the file's space
-   * (`setCanvasFileOutput`) until the canvas is closed. Throws when the
-   * browser will not make a canvas that large.
-   */
-  private tileCanvas(whole: Size, fileSpace: number): TileCanvas {
-    const space = canvasSpaceFor(fileSpace);
-    const big = new OffscreenCanvas(whole.width, whole.height);
-    const ctx = big.getContext('2d', { colorSpace: space });
-    if (!ctx || big.width !== whole.width || big.height !== whole.height) {
-      throw new Error(`the browser could not make a ${whole.width} × ${whole.height} canvas`);
-    }
-    const { width: savedW, height: savedH } = this.canvas;
-    let isClosed = false;
-    const close = () => {
-      if (isClosed) return;
-      isClosed = true;
-      big.width = 1;
-      big.height = 1;
-      setCanvasFileOutput(this.engine, -1);
-      this.spaces.restoreScreen();
-      this.canvas.width = savedW;
-      this.canvas.height = savedH;
-      this.pushViewport();
-    };
-    // The canvas holds the file's space, in SDR, while tiles are drawn and copied, so each copy is exact.
-    if (!this.spaces.holdFileSpace(space)) {
-      close();
-      throw new Error(`the engine's canvas cannot be ${space}`);
-    }
-    setCanvasFileOutput(this.engine, fileSpace === ADOBE_RGB ? ADOBE_RGB : -1);
-    return {
-      width: whole.width,
-      height: whole.height,
-      draw: (tile) => {
-        const { rect, kept } = tile;
-        if (!this.canDrawAt(rect)) throw new Error(`the engine cannot draw ${rect.width} × ${rect.height}`);
-        this.canvas.width = rect.width;
-        this.canvas.height = rect.height;
-        if (!this.hasDrawingBuffer(rect)) {
-          throw new Error(`WebGL gave a smaller drawing buffer than ${rect.width} × ${rect.height}`);
-        }
-        setViewport(this.engine, 1, 0, 0, rect.width, rect.height);
-        this.frames.renderFor('offscreen');
-        // The same space as the canvas, so drawImage copies the numbers and converts nothing.
-        ctx.drawImage(this.canvas, kept.x - rect.x, kept.y - rect.y, kept.width, kept.height, kept.x, kept.y, kept.width, kept.height);
-      },
-      encode: async (out, mime, quality, mark) => {
-        if (out.width === whole.width && out.height === whole.height) return big.convertToBlob({ type: mime, quality });
-        // Another size: the whole picture resized once by the browser, in the same space.
-        const sized = new OffscreenCanvas(out.width, out.height);
-        const sizedCtx = sized.getContext('2d', { colorSpace: space });
-        if (!sizedCtx) throw new Error(`the browser could not make a ${out.width} × ${out.height} canvas`);
-        sizedCtx.imageSmoothingQuality = 'high';
-        sizedCtx.drawImage(big, 0, 0, out.width, out.height);
-        drawMarkOn(sizedCtx, mark);
-        return sized.convertToBlob({ type: mime, quality });
-      },
-      close,
-    };
-  }
-
-  /**
    * After a tile run: the held image's layer back as the document, and
    * everything sized for it sent again (the layout, detail, Finish, the
    * areas), so the engine is as it was before the run.
@@ -2366,39 +2308,6 @@ class PhotoEngine implements DevelopEngine {
   }
 
   /**
-   * Has the engine draw the edited image into its own canvas at exactly
-   * each of `sizes` and copies each into an OffscreenCanvas, all in one
-   * task, so the browser never shows the resized canvas, and the view is
-   * rendered back once at the end. Null for a size the GPU cannot make a
-   * drawing buffer that large for; throws for one the browser will not
-   * make a 2D canvas that large for. `fileSpace` is the file's colour space
-   * code: Adobe RGB, which no canvas holds, is drawn on an sRGB canvas
-   * with the engine rendering for it (`setCanvasFileOutput`), so the
-   * numbers copied out are the file's.
-   */
-  private drawAtSizes(sizes: readonly Size[], fileSpace = SRGB, framed: Size | null = null, view?: DrawView): (OffscreenCanvas | null)[] {
-    const image = this.imageSize();
-    if (!image) return sizes.map(() => null);
-    const space = canvasSpaceFor(fileSpace);
-    // Without the working space no output step renders for P3: the engine's P3 PNG, converted on the CPU, is drawn instead (encodeFromPng16).
-    if (fileSpace !== SRGB && !this.isWorkingSpace) return sizes.map(() => null);
-    const { width: savedW, height: savedH } = this.canvas;
-    try {
-      // The canvas holds the file's space, in SDR, while it is drawn and copied, so the copy is exact.
-      if (!this.spaces.holdFileSpace(space)) return sizes.map(() => null);
-      if (fileSpace === ADOBE_RGB) setCanvasFileOutput(this.engine, ADOBE_RGB);
-      return sizes.map((size) => this.drawOne(image, size, space, view?.crop ?? framed ?? size, view));
-    } finally {
-      if (fileSpace === ADOBE_RGB) setCanvasFileOutput(this.engine, -1);
-      // A hidden engine's canvas keeps the space of its last draw: the next draw sets its own, and nobody sees it between.
-      if (this.isScreen) this.spaces.restoreScreen();
-      this.canvas.width = savedW;
-      this.canvas.height = savedH;
-      this.restoreScreen();
-    }
-  }
-
-  /**
    * The screen drawn again after the canvas was resized for a draw, which
    * cleared it. While a read of the held document holds the screen, what
    * the screen showed is drawn (the detail set aside, when there is one),
@@ -2421,61 +2330,6 @@ class PhotoEngine implements DevelopEngine {
     });
   }
 
-  /**
-   * The photo drawn at `size` on a canvas of `canvas` pixels and copied
-   * out: the same size for a photo alone, the frame's for a photo in a
-   * frame, which the engine then places and draws round (`setExportFrame`),
-   * or a crop's, the view panned to it (`DrawView`).
-   */
-  private drawOne(image: Size, size: Size, space: CanvasSpace, canvas: Size, view?: DrawView): OffscreenCanvas | null {
-    if (!this.canDrawAt(canvas)) return null;
-    this.canvas.width = canvas.width;
-    this.canvas.height = canvas.height;
-    if (!this.hasDrawingBuffer(canvas)) return null;
-    const pan = view?.crop ? cropPan(size, view.crop) : { x: 0, y: 0 };
-    setViewport(this.engine, size.width / image.width, pan.x, pan.y, canvas.width, canvas.height);
-    // A draw that is copied out of the canvas draws through a held screen, which is held again whatever the render does.
-    if (this.detailView.holdsScreen()) holdScreen(this.engine, false);
-    try {
-      this.renderWithGamutWarning(view?.gamutWarning ?? null);
-    } finally {
-      if (this.detailView.holdsScreen()) holdScreen(this.engine, true);
-    }
-    const out = new OffscreenCanvas(canvas.width, canvas.height);
-    // The same space as the canvas, so drawImage copies the numbers and converts nothing.
-    const ctx = out.getContext('2d', { colorSpace: space });
-    // The browser caps a canvas's area: the other way to the file (the engine's PNG, drawn on a canvas of the same size) would fail the same way (review 6.16).
-    if (!ctx) throw new Error(`This browser cannot hold a ${canvas.width} × ${canvas.height} picture to encode: it limits how large a canvas may be. Choose a smaller size.`);
-    ctx.drawImage(this.canvas, 0, 0);
-    return out;
-  }
-
-  /** An offscreen render, with the engine's gamut warning for `space` on for it alone (export-crop.ts `DrawView`). */
-  private renderWithGamutWarning(space: ExportColorSpace | null): void {
-    const code = gamutWarningCode(space, this.isWorkingSpace);
-    if (code === -1) {
-      this.frames.renderFor('offscreen');
-      return;
-    }
-    setGamutWarning(this.engine, code);
-    try {
-      this.frames.renderFor('offscreen');
-    } finally {
-      setGamutWarning(this.engine, -1);
-    }
-  }
-
-  /**
-   * Whether the canvas can be drawn at `size`. A WebGPU canvas is as large
-   * as the device's largest texture (the adapter's, which the engine asks
-   * for), and the copy taken from it in `drawOne` is exact; the WebGL
-   * drawing buffer is checked after the resize instead.
-   */
-  private canDrawAt(size: Size): boolean {
-    if (rendererName() !== 'wgpu') return true;
-    return size.width <= this.textureLimit && size.height <= this.textureLimit;
-  }
-
   rendererName(): Renderer {
     return rendererName();
   }
@@ -2483,12 +2337,6 @@ class PhotoEngine implements DevelopEngine {
   /** Development builds: loses the GPU as a crash would, for e2e tests of the recovery. */
   private loseDevice(): boolean {
     return loseGpuDevice(this.engine);
-  }
-
-  /** Whether the canvas's drawing buffer is `size`: WebGL may give a smaller one than the canvas asks for. */
-  private hasDrawingBuffer(size: Size): boolean {
-    const [width, height] = drawingBufferSize(this.engine);
-    return width === size.width && height === size.height;
   }
 
   isLost(): boolean {
