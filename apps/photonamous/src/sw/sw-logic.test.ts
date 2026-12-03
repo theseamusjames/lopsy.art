@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { hasWaitingUpdate, KEEP_FOR_OFFLINE, SKIP_WAITING } from './register';
+import { hasWaitingUpdate, KEEP_FOR_OFFLINE, reloadBlocker, reloadStep, SKIP_WAITING } from './register';
 import {
+  bytesToCache,
+  previousCache,
   cacheName,
   CACHE_PREFIX,
   isDocumentPage,
@@ -41,7 +43,8 @@ describe('the service worker', async () => {
 
   it('serves precached files and passes everything else through', () => {
     expect(plan('https://photonamous.com/assets/index-1.js')).toEqual({ kind: 'precached', path: '/assets/index-1.js' });
-    expect(plan('https://photonamous.com/assets/other.js')).toEqual({ kind: 'pass' });
+    expect(plan('https://photonamous.com/assets/other.js')).toEqual({ kind: 'older-build', path: '/assets/other.js' });
+    expect(plan('https://photonamous.com/cdn-cgi/zaraz/s.js')).toEqual({ kind: 'pass' });
     expect(plan('https://photonamous.com/assets/index-1.js', 'cors', 'POST')).toEqual({ kind: 'pass' });
   });
 
@@ -89,9 +92,32 @@ describe('the service worker', async () => {
     expect(mayRequestUpdate(null, origin, manifest)).toBe(false);
   });
 
-  it('versions its cache by build and drops older ones only', () => {
+  it('versions its cache by build, keeps the build before for its open tabs and drops older ones', () => {
     expect(cacheName(manifest)).toBe(`${CACHE_PREFIX}abc`);
-    expect(staleCaches([`${CACHE_PREFIX}old`, `${CACHE_PREFIX}abc`, 'lopsy-other'], `${CACHE_PREFIX}abc`)).toEqual([`${CACHE_PREFIX}old`]);
+    const names = [`${CACHE_PREFIX}oldest`, 'lopsy-other', `${CACHE_PREFIX}before`, `${CACHE_PREFIX}abc`];
+    expect(staleCaches(names, `${CACHE_PREFIX}abc`)).toEqual([`${CACHE_PREFIX}oldest`]);
+    expect(previousCache(names, `${CACHE_PREFIX}abc`)).toBe(`${CACHE_PREFIX}before`);
+    expect(staleCaches([`${CACHE_PREFIX}abc`], `${CACHE_PREFIX}abc`)).toEqual([]);
+    expect(previousCache([`${CACHE_PREFIX}abc`], `${CACHE_PREFIX}abc`)).toBeNull();
+  });
+
+  it('caches the shell from the built page, whatever the network served', async () => {
+    const withShell: PrecacheManifest = { ...manifest, shell: '<html>' };
+    const served = bytes('<html><script src="/cdn-cgi/beacon.js"></script>');
+    const cached = bytesToCache(withShell, '/', served);
+    expect(await matchesBuild(withShell, '/', cached)).toBe(true);
+    expect(bytesToCache(withShell, '/assets/index-1.js', bytes('app'))).toEqual(bytes('app'));
+    expect(bytesToCache(manifest, '/', served)).toBe(served);
+  });
+
+  it('waits for a running job before Reload, and only reloads where another tab took the update', () => {
+    expect(reloadBlocker({ importing: false, exporting: false })).toBeNull();
+    expect(reloadBlocker({ importing: true, exporting: false })).toMatch(/import/);
+    expect(reloadBlocker({ importing: false, exporting: true })).toMatch(/export/);
+    expect(reloadStep('wait', 'installed')).toBe('blocked');
+    expect(reloadStep(null, 'installed')).toBe('take-over');
+    expect(reloadStep(null, 'activated')).toBe('reload');
+    expect(reloadStep(null, 'activating')).toBe('reload');
   });
 
   it('agrees with the page on the skip-waiting message', () => {

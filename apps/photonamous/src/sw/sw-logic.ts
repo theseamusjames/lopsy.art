@@ -30,15 +30,44 @@ export interface PrecacheManifest {
    * it is cached, it comes from the network like any other request.
    */
   readonly onDemand?: readonly string[];
+  /**
+   * The built `index.html`, as text: the shell is cached from these bytes,
+   * with the live page's headers (its CSP), so an edge that rewrites the
+   * HTML it serves cannot make the install fail its checksum.
+   */
+  readonly shell?: string;
 }
+
+/** How long a page load waits for the network before the cached shell answers it. */
+export const NAVIGATION_TIMEOUT_MS = 4000;
 
 export function cacheName(manifest: PrecacheManifest): string {
   return `${CACHE_PREFIX}${manifest.version}`;
 }
 
-/** Caches an older build left behind, to delete when this one activates. */
-export function staleCaches(names: readonly string[], current: string): string[] {
+/** This app's caches other than the current build's, oldest first (CacheStorage lists caches in the order they were made). */
+function olderCaches(names: readonly string[], current: string): string[] {
   return names.filter((name) => name.startsWith(CACHE_PREFIX) && name !== current);
+}
+
+/**
+ * Caches of older builds to delete when this one activates: all but the
+ * newest, the build before, which a tab still running it loads its lazy
+ * chunks from (a deploy takes the old files off the network).
+ */
+export function staleCaches(names: readonly string[], current: string): string[] {
+  return olderCaches(names, current).slice(0, -1);
+}
+
+/** The cache kept for the build before this one, if any. */
+export function previousCache(names: readonly string[], current: string): string | null {
+  return olderCaches(names, current).at(-1) ?? null;
+}
+
+/** The bytes to cache for a precached path: the built shell for the base URL (when the build gave it), else what was fetched. */
+export function bytesToCache(manifest: PrecacheManifest, path: string, fetched: ArrayBuffer): ArrayBuffer {
+  if (path !== manifest.base || manifest.shell === undefined) return fetched;
+  return new TextEncoder().encode(manifest.shell).buffer as ArrayBuffer;
 }
 
 /** Whether a path is one of the build's document pages, however Pages spells it (`/privacy`, `/privacy/`, `/privacy.html`). */
@@ -53,7 +82,13 @@ export type FetchPlan =
   /** A page load: the network first, the cached shell (the base URL) when offline. */
   | { readonly kind: 'navigate'; readonly fallback: string }
   /** A precached file: from the cache once its bytes check out, else the network. */
-  | { readonly kind: 'precached'; readonly path: string };
+  | { readonly kind: 'precached'; readonly path: string }
+  /**
+   * A built file this build does not have: a tab still on the build
+   * before loading one of its chunks. The network first, then the previous
+   * build's cache (only that tab's build ever asks for it).
+   */
+  | { readonly kind: 'older-build'; readonly path: string };
 
 export function planFetch(
   request: { readonly method: string; readonly url: string; readonly mode: string },
@@ -66,6 +101,7 @@ export function planFetch(
   if (isDocumentPage(url.pathname, manifest)) return { kind: 'pass' };
   if (request.mode === 'navigate') return { kind: 'navigate', fallback: manifest.base };
   if (manifest.files.includes(url.pathname)) return { kind: 'precached', path: url.pathname };
+  if (url.pathname.startsWith(`${manifest.base}assets/`)) return { kind: 'older-build', path: url.pathname };
   return { kind: 'pass' };
 }
 
