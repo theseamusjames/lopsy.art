@@ -7,6 +7,7 @@
 
 import { exportSettingsFromJson, type ExportSettings } from '@lopsy/photos-core/export/types';
 import type { ExportDestinationChoice } from './backend';
+import { storedJson, storedValue } from './stored-value';
 
 const KEY = 'photonamous.exportDestination';
 const SETTINGS_KEY = 'photonamous.exportSettings';
@@ -16,20 +17,15 @@ export function parseDestination(value: string | null): ExportDestinationChoice 
 }
 
 /** The destination chosen last here; the library's Exports folder when none was, or storage is unavailable. */
+const destination = storedValue<ExportDestinationChoice>(KEY, parseDestination, String);
+
+/** The destination chosen last here; the library's Exports folder when none was, or storage is unavailable. */
 export function rememberedDestination(): ExportDestinationChoice {
-  try {
-    return parseDestination(localStorage.getItem(KEY));
-  } catch {
-    return 'library';
-  }
+  return destination.read();
 }
 
-export function rememberDestination(destination: ExportDestinationChoice): void {
-  try {
-    localStorage.setItem(KEY, destination);
-  } catch {
-    // Private browsing, or storage turned off: the choice lasts as long as the dialog.
-  }
+export function rememberDestination(choice: ExportDestinationChoice): void {
+  destination.write(choice);
 }
 
 /**
@@ -39,23 +35,20 @@ export function rememberDestination(destination: ExportDestinationChoice): void 
  * Read back as an export preset is, so anything it cannot make sense of
  * falls back to a default. Null when nothing was exported here yet.
  */
+// Keeping where photos were taken is chosen each time, never found already chosen: the choice is out of sight
+// in its tab, and the photos of the next export are not the ones it was made for.
+const lastSettings = storedJson<ExportSettings | null>(
+  SETTINGS_KEY,
+  (value) => (value === undefined ? null : exportSettingsFromJson(value)),
+  (settings) => (settings === null ? null : { ...settings, removeLocation: true }),
+);
+
 export function rememberedSettings(): ExportSettings | null {
-  try {
-    const stored = localStorage.getItem(SETTINGS_KEY);
-    return stored === null ? null : exportSettingsFromJson(JSON.parse(stored) as unknown);
-  } catch {
-    return null;
-  }
+  return lastSettings.read();
 }
 
 export function rememberSettings(settings: ExportSettings): void {
-  try {
-    // Keeping where photos were taken is chosen each time, never found already chosen: the choice is out of sight
-    // in its tab, and the photos of the next export are not the ones it was made for.
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...settings, removeLocation: true }));
-  } catch {
-    // As rememberDestination: the choices last as long as the dialog.
-  }
+  lastSettings.write(settings);
 }
 
 export interface DestinationWords {

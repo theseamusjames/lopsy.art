@@ -2,25 +2,20 @@
 
 import { parseKeepOriginals, type KeepOriginals } from '@lopsy/photos-core/cache/keep-originals';
 import type { DrivePicker } from '../import/drive-picker';
+import { storedValue } from './stored-value';
 
 export type DriveAddMode = 'move' | 'leave';
 
 export const KEEP_ORIGINALS_KEY = 'photonamous.keep-originals';
 
+const keepOriginals = storedValue<KeepOriginals>(KEEP_ORIGINALS_KEY, parseKeepOriginals, String);
+
 export function loadKeepOriginals(): KeepOriginals {
-  try {
-    return parseKeepOriginals(localStorage.getItem(KEEP_ORIGINALS_KEY));
-  } catch {
-    return parseKeepOriginals(null);
-  }
+  return keepOriginals.read();
 }
 
 export function saveKeepOriginals(mode: KeepOriginals): void {
-  try {
-    localStorage.setItem(KEEP_ORIGINALS_KEY, mode);
-  } catch {
-    // Blocked storage: the choice lasts for this page only.
-  }
+  keepOriginals.write(mode);
 }
 
 export const DRIVE_ADD_KEY = 'photonamous.drive-add';
@@ -30,20 +25,14 @@ export function parseDriveAddMode(raw: string | null): DriveAddMode {
   return raw === 'leave' ? 'leave' : 'move';
 }
 
+const driveAddMode = storedValue<DriveAddMode>(DRIVE_ADD_KEY, parseDriveAddMode, String);
+
 export function loadDriveAddMode(): DriveAddMode {
-  try {
-    return parseDriveAddMode(localStorage.getItem(DRIVE_ADD_KEY));
-  } catch {
-    return 'move';
-  }
+  return driveAddMode.read();
 }
 
 export function saveDriveAddMode(mode: DriveAddMode): void {
-  try {
-    localStorage.setItem(DRIVE_ADD_KEY, mode);
-  } catch {
-    // Blocked storage: the choice lasts for this page only.
-  }
+  driveAddMode.write(mode);
 }
 
 export const DRIVE_PICKER_KEY = 'photonamous.drive-picker';
@@ -53,20 +42,14 @@ export function parseDrivePicker(raw: string | null): DrivePicker | null {
   return raw === 'page' || raw === 'window' ? raw : null;
 }
 
+const drivePicker = storedValue<DrivePicker | null>(DRIVE_PICKER_KEY, parseDrivePicker, String);
+
 export function loadDrivePicker(): DrivePicker | null {
-  try {
-    return parseDrivePicker(localStorage.getItem(DRIVE_PICKER_KEY));
-  } catch {
-    return null;
-  }
+  return drivePicker.read();
 }
 
 export function saveDrivePicker(picker: DrivePicker): void {
-  try {
-    localStorage.setItem(DRIVE_PICKER_KEY, picker);
-  } catch {
-    // Blocked storage: the choice lasts for this page only.
-  }
+  drivePicker.write(picker);
 }
 
 /** The words for a repair's findings. */
