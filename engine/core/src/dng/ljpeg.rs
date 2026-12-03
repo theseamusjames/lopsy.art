@@ -25,42 +25,36 @@ pub fn decode_lossless_jpeg_framed(data: &[u8]) -> Result<(Vec<u16>, LjpegFrame)
     Ok((samples, frame))
 }
 
+/// A Huffman table as a lookup on the next `max_len` bits (as Nikon's
+/// decoder, `nef::compressed`): each entry the length of the code those
+/// bits start with and its symbol, or length 0 where no code starts (an
+/// error). One lookup a sample instead of one loop step a bit.
 struct HuffTable {
-    /// min_code[i] = minimum Huffman code of length i+1
-    min_code: [i32; 17],
-    /// max_code[i] = maximum Huffman code of length i+1, or -1 if none
-    max_code: [i32; 17],
-    /// val_ptr[i] = index into values[] for codes of length i+1
-    val_ptr: [usize; 17],
-    values: Vec<u8>,
+    max_len: u32,
+    entries: Vec<(u8, u8)>,
 }
 
 impl HuffTable {
+    /// Canonical codes in order of length, then of symbol position. A code
+    /// past the table (an over-full count) or without a symbol is left out,
+    /// so the bits that start it are an error.
     fn from_lengths_and_values(bits: &[u8; 16], values: &[u8]) -> Self {
-        let mut min_code = [0i32; 17];
-        let mut max_code = [-1i32; 17];
-        let mut val_ptr = [0usize; 17];
-
-        let mut code = 0i32;
-        let mut val_idx = 0usize;
-
-        for i in 0..16 {
-            let count = bits[i] as usize;
-            if count > 0 {
-                val_ptr[i] = val_idx;
-                min_code[i] = code;
-                max_code[i] = code + count as i32 - 1;
-                val_idx += count;
+        let max_len = (1..=16u32).rev().find(|&l| bits[l as usize - 1] > 0).unwrap_or(1);
+        let mut entries = vec![(0u8, 0u8); 1 << max_len];
+        let (mut code, mut next) = (0usize, 0usize);
+        for len in 1..=max_len {
+            for _ in 0..bits[len as usize - 1] {
+                let span = 1usize << (max_len - len);
+                let first = code << (max_len - len);
+                if let (Some(slots), Some(&symbol)) = (entries.get_mut(first..first + span), values.get(next)) {
+                    slots.fill((len as u8, symbol));
+                }
+                code += 1;
+                next += 1;
             }
-            code = (code + count as i32) << 1;
+            code <<= 1;
         }
-
-        HuffTable {
-            min_code,
-            max_code,
-            val_ptr,
-            values: values.to_vec(),
-        }
+        HuffTable { max_len, entries }
     }
 }
 
@@ -121,24 +115,14 @@ impl<'a> BitReader<'a> {
         val
     }
 
+    #[inline]
     fn decode_huffman(&mut self, table: &HuffTable) -> Result<u8, String> {
-        self.fill();
-
-        // Standard JPEG Huffman decode
-        let mut code = 0i32;
-        for len in 0..16usize {
-            let bit = self.peek(1);
-            self.skip(1);
-            code = (code << 1) | bit as i32;
-
-            if table.max_code[len] >= 0 && code <= table.max_code[len] {
-                let idx = table.val_ptr[len] + (code - table.min_code[len]) as usize;
-                return table.values.get(idx).copied()
-                    .ok_or_else(|| "Huffman value index out of bounds".to_string());
-            }
+        let (len, symbol) = table.entries[self.peek(table.max_len) as usize];
+        if len == 0 {
+            return Err("Huffman decode failed: no matching code".into());
         }
-
-        Err("Huffman decode failed: no matching code".into())
+        self.skip(u32::from(len));
+        Ok(symbol)
     }
 
     fn read_signed(&mut self, category: u8) -> i32 {
@@ -151,6 +135,65 @@ impl<'a> BitReader<'a> {
             bits as i32
         }
     }
+}
+
+/// What the sample loop needs of the frame header.
+#[derive(Clone, Copy)]
+struct Frame {
+    w: usize,
+    h: usize,
+    nc: usize,
+    precision: u8,
+    pt: u8,
+}
+
+/// Every sample of the scan, with predictor `P` (ITU T.81 table H.1: 1
+/// left, 2 above, 3 above-left, 4 a + b − c, 5 a + (b − c)/2, 6
+/// b + (a − c)/2, 7 (a + b)/2). The first sample predicts half the range,
+/// the rest of the first row from the left and the first column from
+/// above. Predictions read the stored samples (shifted by the point
+/// transform), as this decoder always has.
+fn decode_rows<const P: u8>(reader: &mut BitReader, tables: &[&HuffTable], f: Frame, output: &mut [u16]) -> Result<(), String> {
+    let Frame { w, h, nc, precision, pt } = f;
+    let half = 1i32 << (precision - 1);
+    let mask = (1i32 << precision) - 1;
+    for row in 0..h {
+        if reader.overrun > MAX_OVERRUN {
+            return Err("Lossless JPEG data ends early".into());
+        }
+        for col in 0..w {
+            let at = (row * w + col) * nc;
+            for (c, table) in tables.iter().enumerate() {
+                let category = reader.decode_huffman(table)?;
+                let diff = match category {
+                    0..=15 => reader.read_signed(category),
+                    16 => 32768, // 16-bit lossless: no extra bits
+                    _ => return Err(format!("Lossless JPEG difference category {category} is out of range")),
+                };
+                let i = at + c;
+                let predicted = if row == 0 {
+                    if col == 0 { half } else { i32::from(output[i - nc]) }
+                } else if col == 0 {
+                    i32::from(output[i - w * nc])
+                } else {
+                    let a = i32::from(output[i - nc]);
+                    let b = i32::from(output[i - w * nc]);
+                    let cc = i32::from(output[i - w * nc - nc]);
+                    match P {
+                        2 => b,
+                        3 => cc,
+                        4 => a + b - cc,
+                        5 => a + ((b - cc) >> 1),
+                        6 => b + ((a - cc) >> 1),
+                        7 => (a + b) >> 1,
+                        _ => a,
+                    }
+                };
+                output[i] = (((predicted + diff) & mask) as u16) << pt;
+            }
+        }
+    }
+    Ok(())
 }
 
 struct LjpegDecoder<'a> {
@@ -206,72 +249,22 @@ impl<'a> LjpegDecoder<'a> {
         output.try_reserve_exact(w * h * nc).map_err(|_| "not enough memory for the lossless JPEG".to_string())?;
         output.resize(w * h * nc, 0);
         let mut reader = BitReader::new(self.data, self.pos);
-
-        let half = 1u32 << (self.precision - 1);
-
-        for row in 0..h {
-            if reader.overrun > MAX_OVERRUN {
-                return Err("Lossless JPEG data ends early".into());
-            }
-            for col in 0..w {
-                for c in 0..nc {
-                    let table_idx = self.comp_huff[c];
-                    let table = self.huff_tables[table_idx].as_ref()
-                        .ok_or_else(|| format!("Missing Huffman table {table_idx}"))?;
-
-                    let category = reader.decode_huffman(table)?;
-                    if category > 16 {
-                        return Err(format!("Lossless JPEG difference category {category} is out of range"));
-                    }
-                    let diff = if category == 16 {
-                        32768 // Special case for 16-bit lossless
-                    } else {
-                        reader.read_signed(category)
-                    };
-
-                    // Predictor
-                    let predicted = if row == 0 && col == 0 {
-                        half as i32
-                    } else if row == 0 {
-                        output[(col - 1) * nc + c] as i32
-                    } else if col == 0 {
-                        output[((row - 1) * w) * nc + c] as i32
-                    } else {
-                        match self.predictor {
-                            1 => output[(row * w + col - 1) * nc + c] as i32,
-                            2 => output[((row - 1) * w + col) * nc + c] as i32,
-                            3 => output[((row - 1) * w + col - 1) * nc + c] as i32,
-                            4 => {
-                                let a = output[(row * w + col - 1) * nc + c] as i32;
-                                let b = output[((row - 1) * w + col) * nc + c] as i32;
-                                let c_val = output[((row - 1) * w + col - 1) * nc + c] as i32;
-                                a + b - c_val
-                            }
-                            5 => {
-                                let a = output[(row * w + col - 1) * nc + c] as i32;
-                                let b = output[((row - 1) * w + col) * nc + c] as i32;
-                                let c_val = output[((row - 1) * w + col - 1) * nc + c] as i32;
-                                a + ((b - c_val) >> 1)
-                            }
-                            6 => {
-                                let a = output[(row * w + col - 1) * nc + c] as i32;
-                                let b = output[((row - 1) * w + col) * nc + c] as i32;
-                                let c_val = output[((row - 1) * w + col - 1) * nc + c] as i32;
-                                b + ((a - c_val) >> 1)
-                            }
-                            7 => {
-                                let a = output[(row * w + col - 1) * nc + c] as i32;
-                                let b = output[((row - 1) * w + col) * nc + c] as i32;
-                                (a + b) >> 1
-                            }
-                            _ => output[(row * w + col - 1) * nc + c] as i32,
-                        }
-                    };
-
-                    let value = ((predicted + diff) & ((1i32 << self.precision) - 1)) as u16;
-                    output[(row * w + col) * nc + c] = value << pt;
-                }
-            }
+        // Each component's table, found once.
+        let mut tables: Vec<&HuffTable> = Vec::with_capacity(nc);
+        for &t in &self.comp_huff[..nc] {
+            tables.push(self.huff_tables[t].as_ref().ok_or_else(|| format!("Missing Huffman table {t}"))?);
+        }
+        let frame = Frame { w, h, nc, precision: self.precision, pt };
+        // The predictor is chosen once, not per sample: each is its own
+        // monomorphised loop. Anything but 2–7 predicts from the left, as 1.
+        match self.predictor {
+            2 => decode_rows::<2>(&mut reader, &tables, frame, &mut output)?,
+            3 => decode_rows::<3>(&mut reader, &tables, frame, &mut output)?,
+            4 => decode_rows::<4>(&mut reader, &tables, frame, &mut output)?,
+            5 => decode_rows::<5>(&mut reader, &tables, frame, &mut output)?,
+            6 => decode_rows::<6>(&mut reader, &tables, frame, &mut output)?,
+            7 => decode_rows::<7>(&mut reader, &tables, frame, &mut output)?,
+            _ => decode_rows::<1>(&mut reader, &tables, frame, &mut output)?,
         }
         if reader.overrun > MAX_OVERRUN {
             return Err("Lossless JPEG data ends early".into());
