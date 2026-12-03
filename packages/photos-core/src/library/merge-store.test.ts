@@ -254,6 +254,34 @@ describe('MergeStore', () => {
     expect(copy.foldedRecipeValue('v', 'tone.exposure')).toBe(d.store.foldedRecipeValue('v', 'tone.exposure'));
   });
 
+  it('gives the rows of what changed, which rebuild the same store', () => {
+    const d = new Device('dev', () => 10);
+    d.make({ t: 'set', kind: 'asset', id: 'x', fields: { ...CREATING, fileId: 'f', primaryVersionId: 'v' } });
+    d.make({ t: 'set', kind: 'asset', id: 'y', fields: { ...CREATING, fileId: 'g', primaryVersionId: 'w' } });
+    d.make({ t: 'set', kind: 'version', id: 'v', fields: { assetId: 'x', 'recipe.tone.exposure': 1 } }, { id: 's', label: 'L' });
+    const all = d.store.takeRows();
+    expect(all.map((r) => r.key).sort()).toEqual(['asset/x', 'asset/y', 'history/v', 'version/v']);
+    expect(d.store.takeRows()).toEqual([]);
+
+    d.make({ t: 'member', kind: 'asset', id: 'y', set: 'keywords', member: 'k', present: true });
+    const changed = d.store.takeRows();
+    expect(changed.map((r) => r.key)).toEqual(['asset/y']);
+    // A failed save puts its rows back.
+    d.store.markDirty(['asset/y', 'history/v']);
+    expect(d.store.takeRows().map((r) => r.key).sort()).toEqual(['asset/y', 'history/v']);
+
+    const byKey = new Map([...all, ...changed].map((r) => [r.key, r]));
+    const copy = MergeStore.fromRows(JSON.parse(JSON.stringify([...byKey.values()])), null);
+    expect(canonicalView(new ViewCache(copy).view)).toEqual(canonicalView(d.cache.view));
+    expect(copy.recipeWrites('v')).toEqual(d.store.recipeWrites('v'));
+    // Rows can be saved ahead of the clock mark; the bound is the newest stamp in them.
+    expect(copy.maxHlc).toBe(d.store.maxHlc);
+
+    copy.markAllDirty();
+    expect(copy.takeRows().length).toBe(4);
+    expect(() => MergeStore.fromRows([{ key: 'asset/x', stamps: ['bad'] }], null)).toThrow();
+  });
+
   it('rejects malformed serialized data', () => {
     expect(() => MergeStore.deserialize(null)).toThrow();
     expect(() => MergeStore.deserialize({ format: 3 })).toThrow();

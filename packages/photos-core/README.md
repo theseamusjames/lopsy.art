@@ -110,7 +110,9 @@ Photonamous/                 role library
     journal past its vector.
 
 On the device, IndexedDB (`local-store.ts`) holds the device ID, `nextSeq`,
-the outbox, the merged state and the sync bookkeeping. One Web Lock per
+the outbox, the merged state and the sync bookkeeping. The merged state is
+one row per entity and per version history (`MergeStore.takeRows`): each
+sync saves the rows of what changed, not the whole store. One Web Lock per
 library (`lock.ts`) allows one writer per device.
 
 ## Invariants and what protects them
@@ -129,6 +131,12 @@ library (`lock.ts`) allows one writer per device.
 - **Vector and state.** The stored version vector and outbox trimming are
   saved together with the stored state, never ahead of it. Otherwise a
   reload would skip ops that the stored state lacks.
+  - Rows may be saved ahead of the vector (a large state goes in
+    transactions of 10,000 rows, the vector with the last): ops apply
+    again idempotently, and the clock bound is taken from the rows.
+  - A state rebuilt from storage clears the saved rows first and is not
+    marked whole (`stateComplete`) until its last row lands; until then a
+    reload builds it from storage again.
 - **Durable before destructive.** Await `whenDurable()` before anything
   that cannot be undone. It resolves once every command so far is saved on
   this device, and rejects if that save failed.

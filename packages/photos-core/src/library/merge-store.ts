@@ -141,15 +141,99 @@ export interface SerializedStore {
   readonly history: readonly SerializedHistory[];
 }
 
+/**
+ * One entity, or one version's history, as the device saves it (one
+ * IndexedDB row each): with its own stamps, so a row stands alone.
+ */
+export interface StateRow {
+  /** `<kind>/<id>` for an entity, `history/<versionId>` for a history (`entityKey`, `historyKey`). */
+  readonly key: string;
+  readonly stamps: readonly string[];
+  readonly entity?: SerializedEntity;
+  readonly history?: SerializedHistory;
+}
+
+const HISTORY_KEY = 'history';
+
+export function entityKey(kind: EntityKind, id: string): string {
+  return `${kind}/${id}`;
+}
+
+export function historyKey(versionId: string): string {
+  return `${HISTORY_KEY}/${versionId}`;
+}
+
+function serializeEntity(kind: EntityKind, id: string, record: Entity, table: StampTable): SerializedEntity {
+  return {
+    kind,
+    id,
+    writes: record.writes(table),
+    sets: [...record.sets].map(([set, members]) => [
+      set,
+      [...members].map(([member, r]): SerializedMember => [member, r.present, table.ref(r.stamp)]),
+    ]),
+  };
+}
+
+function serializeHistory(versionId: string, h: VersionHistory, table: StampTable): SerializedHistory {
+  return {
+    versionId,
+    base: groupByStamp(table, h.base),
+    folded: h.folded ? table.ref(h.folded) : null,
+    entries: h.entries.map((w) => [table.ref(w), w.step, w.fields]),
+  };
+}
+
+/** Parses a stamp table; the reader resolves a reference into it, throwing on a bad one. */
+function stampReader(raw: readonly unknown[]): (ref: unknown) => Stamp {
+  const stamps: Stamp[] = [];
+  for (const text of raw) {
+    const space = typeof text === 'string' ? text.indexOf(' ') : -1;
+    const hlc = space > 0 ? (text as string).slice(0, space) : '';
+    const opId = space > 0 ? (text as string).slice(space + 1) : '';
+    if (!isHlc(hlc) || !isId(opId)) throw new Error('Store data has an invalid stamp');
+    stamps.push({ hlc, opId });
+  }
+  return (ref) => {
+    const s = typeof ref === 'number' ? stamps[ref] : undefined;
+    if (!s) throw new Error('Store data has an invalid stamp reference');
+    return s;
+  };
+}
+
+/** Checks serialized writes and hands each one's stamp and fields object (kept, not copied) to `apply`. */
+function readWrites(
+  raw: unknown,
+  stamp: (ref: unknown) => Stamp,
+  apply: (stamp: Stamp, fields: Readonly<Record<string, Json>>) => void,
+): void {
+  if (!Array.isArray(raw)) throw new Error('Store data has invalid fields');
+  for (const w of raw as unknown[]) {
+    if (!Array.isArray(w) || w.length !== 2 || !isRecord(w[1])) throw new Error('Store data has invalid fields');
+    const fields = w[1];
+    for (const path in fields) {
+      if (!hasOwn(fields, path)) continue;
+      if (!isFieldPath(path) || !isBoundedJson(fields[path])) throw new Error('Store data has an invalid field');
+    }
+    apply(stamp(w[0]), fields as Readonly<Record<string, Json>>);
+  }
+}
+
 class StampTable {
   readonly stamps: string[] = [];
-  private readonly index = new Map<string, number>();
+  /** Op IDs in table order, searched while few (a row holds a handful); a map past that. */
+  private readonly opIds: string[] = [];
+  private index: Map<string, number> | null = null;
   ref(stamp: Stamp): StampRef {
-    let i = this.index.get(stamp.opId);
-    if (i === undefined) {
+    let i = this.index ? this.index.get(stamp.opId) : this.opIds.indexOf(stamp.opId);
+    if (i === undefined || i < 0) {
       i = this.stamps.length;
       this.stamps.push(`${stamp.hlc} ${stamp.opId}`);
-      this.index.set(stamp.opId, i);
+      if (this.index) this.index.set(stamp.opId, i);
+      else {
+        this.opIds.push(stamp.opId);
+        if (this.opIds.length > 16) this.index = new Map(this.opIds.map((id, n) => [id, n]));
+      }
     }
     return i;
   }
@@ -296,6 +380,9 @@ class Entity implements EntityRecord, FieldReader {
 export class MergeStore {
   private readonly records = new Map<EntityKind, Map<string, Entity>>();
   private readonly histories = new Map<string, VersionHistory>();
+  /** What changed since the last `takeRows`, by kind; and the versions whose history did. */
+  private readonly dirtyEntities = new Map<EntityKind, Set<string>>();
+  private readonly dirtyHistories = new Set<string>();
   private latest: string | null = null;
 
   /** The greatest HLC applied so far; the device clock moves past it. */
@@ -318,7 +405,10 @@ export class MergeStore {
       } else {
         didChange = record.setMember(op.set, op.member, op.present, stamp);
       }
-      if (didChange) changed.set(`${op.kind}/${op.id}`, { kind: op.kind, id: op.id });
+      if (didChange) {
+        changed.set(`${op.kind}/${op.id}`, { kind: op.kind, id: op.id });
+        this.dirtySet(op.kind).add(op.id);
+      }
     }
     return [...changed.values()];
   }
@@ -345,27 +435,10 @@ export class MergeStore {
     const table = new StampTable();
     const entities: SerializedEntity[] = [];
     for (const [kind, byId] of this.records) {
-      for (const [id, record] of byId) {
-        entities.push({
-          kind,
-          id,
-          writes: record.writes(table),
-          sets: [...record.sets].map(([set, members]) => [
-            set,
-            [...members].map(([member, r]): SerializedMember => [member, r.present, table.ref(r.stamp)]),
-          ]),
-        });
-      }
+      for (const [id, record] of byId) entities.push(serializeEntity(kind, id, record, table));
     }
     const history: SerializedHistory[] = [];
-    for (const [versionId, h] of this.histories) {
-      history.push({
-        versionId,
-        base: groupByStamp(table, h.base),
-        folded: h.folded ? table.ref(h.folded) : null,
-        entries: h.entries.map((w) => [table.ref(w), w.step, w.fields]),
-      });
-    }
+    for (const [versionId, h] of this.histories) history.push(serializeHistory(versionId, h, table));
     return { format: 2, maxHlc: this.latest, stamps: table.stamps, entities, history };
   }
 
@@ -382,70 +455,133 @@ export class MergeStore {
     if (!Array.isArray(data.stamps) || !Array.isArray(data.entities) || !Array.isArray(data.history)) {
       throw new Error('Store data is incomplete');
     }
-    const stamps: Stamp[] = [];
-    for (const text of data.stamps as unknown[]) {
-      const space = typeof text === 'string' ? text.indexOf(' ') : -1;
-      const hlc = space > 0 ? (text as string).slice(0, space) : '';
-      const opId = space > 0 ? (text as string).slice(space + 1) : '';
-      if (!isHlc(hlc) || !isId(opId)) throw new Error('Store data has an invalid stamp');
-      stamps.push({ hlc, opId });
-    }
-    const stamp = (ref: unknown): Stamp => {
-      const s = typeof ref === 'number' ? stamps[ref] : undefined;
-      if (!s) throw new Error('Store data has an invalid stamp reference');
-      return s;
-    };
-    const writes = (raw: unknown, apply: (stamp: Stamp, fields: Readonly<Record<string, Json>>) => void) => {
-      if (!Array.isArray(raw)) throw new Error('Store data has invalid fields');
-      for (const w of raw as unknown[]) {
-        if (!Array.isArray(w) || w.length !== 2 || !isRecord(w[1])) throw new Error('Store data has invalid fields');
-        const fields = w[1];
-        for (const path in fields) {
-          if (!hasOwn(fields, path)) continue;
-          if (!isFieldPath(path) || !isBoundedJson(fields[path])) throw new Error('Store data has an invalid field');
-        }
-        apply(stamp(w[0]), fields as Readonly<Record<string, Json>>);
+    const stamp = stampReader(data.stamps);
+    for (const raw of data.entities as unknown[]) store.loadEntity(raw, stamp);
+    for (const raw of data.history as unknown[]) store.loadHistory(raw, stamp);
+    return store;
+  }
+
+  /**
+   * Rebuilds a store from the rows the device saved (`takeRows`); throws
+   * on anything malformed. As with `deserialize`, the rows' fields objects
+   * are kept. The clock bound is the newest stamp in any row or `maxHlc`,
+   * whichever is later: rows can be saved ahead of the mark that says
+   * what they hold.
+   */
+  static fromRows(rows: readonly unknown[], maxHlc: string | null): MergeStore {
+    const store = new MergeStore();
+    if (maxHlc !== null && !isHlc(maxHlc)) throw new Error('Store data has an invalid maxHlc');
+    store.latest = maxHlc;
+    for (const row of rows) {
+      if (!isRecord(row) || !Array.isArray(row.stamps)) throw new Error('Store data has an invalid row');
+      const stamp = stampReader(row.stamps);
+      for (const s of row.stamps as string[]) {
+        const hlc = s.slice(0, s.indexOf(' '));
+        if (store.latest === null || hlc > store.latest) store.latest = hlc;
       }
-    };
-    for (const raw of data.entities as unknown[]) {
-      if (!isRecord(raw) || !isEntityKind(raw.kind) || !isId(raw.id) || !Array.isArray(raw.sets)) {
-        throw new Error('Store data has an invalid entity');
-      }
-      const record = store.record(raw.kind, raw.id);
-      writes(raw.writes, (s, fields) => record.setFields(s, fields));
-      for (const s of raw.sets as unknown[]) {
-        if (!Array.isArray(s) || s.length !== 2 || !isId(s[0], LIMITS.setNameLength) || !Array.isArray(s[1])) {
-          throw new Error('Store data has an invalid set');
-        }
-        for (const m of s[1] as unknown[]) {
-          if (!Array.isArray(m) || m.length !== 3) throw new Error('Store data has an invalid member');
-          const [member, present, ref] = m as unknown[];
-          if (!isId(member, LIMITS.memberLength) || typeof present !== 'boolean') {
-            throw new Error('Store data has an invalid member');
-          }
-          record.setMember(s[0], member, present, stamp(ref));
-        }
-      }
-    }
-    for (const raw of data.history as unknown[]) {
-      if (!isRecord(raw) || !isId(raw.versionId) || !Array.isArray(raw.entries)) {
-        throw new Error('Store data has an invalid history');
-      }
-      const h = store.history(raw.versionId);
-      writes(raw.base, (s, fields) => {
-        for (const path in fields) if (hasOwn(fields, path)) h.base.set(path, { value: fields[path] as Json, stamp: s });
-      });
-      h.folded = raw.folded === null || raw.folded === undefined ? null : stamp(raw.folded);
-      for (const e of raw.entries as unknown[]) {
-        if (!Array.isArray(e) || e.length !== 3) throw new Error('Store data has an invalid history entry');
-        const { hlc, opId } = stamp(e[0]);
-        const write = parseWrite(hlc, opId, e[1], e[2]);
-        h.entries.push(write);
-        h.opIds.add(write.opId);
-      }
-      h.entries.sort(writeOrder);
+      if (row.entity !== undefined) store.loadEntity(row.entity, stamp);
+      else if (row.history !== undefined) store.loadHistory(row.history, stamp);
+      else throw new Error('Store data has an empty row');
     }
     return store;
+  }
+
+  /**
+   * The rows of what changed since the last call (entities and version
+   * histories), each standing alone with its own stamps, for the device
+   * to save one row per entity rather than the whole store (2.4).
+   */
+  takeRows(): StateRow[] {
+    const rows: StateRow[] = [];
+    for (const [kind, ids] of this.dirtyEntities) {
+      const byId = this.records.get(kind);
+      for (const id of ids) {
+        const record = byId?.get(id);
+        if (!record) continue;
+        const table = new StampTable();
+        const entity = serializeEntity(kind, id, record, table);
+        rows.push({ key: entityKey(kind, id), stamps: table.stamps, entity });
+      }
+    }
+    for (const versionId of this.dirtyHistories) {
+      const h = this.histories.get(versionId);
+      if (!h) continue;
+      const table = new StampTable();
+      const history = serializeHistory(versionId, h, table);
+      rows.push({ key: historyKey(versionId), stamps: table.stamps, history });
+    }
+    this.dirtyEntities.clear();
+    this.dirtyHistories.clear();
+    return rows;
+  }
+
+  /** Marks every entity and history as changed: the next `takeRows` gives the whole store. */
+  markAllDirty(): void {
+    for (const [kind, byId] of this.records) {
+      const ids = this.dirtySet(kind);
+      for (const id of byId.keys()) ids.add(id);
+    }
+    for (const versionId of this.histories.keys()) this.dirtyHistories.add(versionId);
+  }
+
+  /** Marks the rows of these keys as changed again (their save failed). */
+  markDirty(keys: Iterable<string>): void {
+    for (const key of keys) {
+      const slash = key.indexOf('/');
+      const kind = key.slice(0, slash);
+      const id = key.slice(slash + 1);
+      if (kind === HISTORY_KEY) this.dirtyHistories.add(id);
+      else if (isEntityKind(kind)) this.dirtySet(kind).add(id);
+    }
+  }
+
+  private dirtySet(kind: EntityKind): Set<string> {
+    let ids = this.dirtyEntities.get(kind);
+    if (!ids) {
+      ids = new Set();
+      this.dirtyEntities.set(kind, ids);
+    }
+    return ids;
+  }
+
+  private loadEntity(raw: unknown, stamp: (ref: unknown) => Stamp): void {
+    if (!isRecord(raw) || !isEntityKind(raw.kind) || !isId(raw.id) || !Array.isArray(raw.sets)) {
+      throw new Error('Store data has an invalid entity');
+    }
+    const record = this.record(raw.kind, raw.id);
+    readWrites(raw.writes, stamp, (s, fields) => record.setFields(s, fields));
+    for (const s of raw.sets as unknown[]) {
+      if (!Array.isArray(s) || s.length !== 2 || !isId(s[0], LIMITS.setNameLength) || !Array.isArray(s[1])) {
+        throw new Error('Store data has an invalid set');
+      }
+      for (const m of s[1] as unknown[]) {
+        if (!Array.isArray(m) || m.length !== 3) throw new Error('Store data has an invalid member');
+        const [member, present, ref] = m as unknown[];
+        if (!isId(member, LIMITS.memberLength) || typeof present !== 'boolean') {
+          throw new Error('Store data has an invalid member');
+        }
+        record.setMember(s[0], member, present, stamp(ref));
+      }
+    }
+  }
+
+  private loadHistory(raw: unknown, stamp: (ref: unknown) => Stamp): void {
+    if (!isRecord(raw) || !isId(raw.versionId) || !Array.isArray(raw.entries)) {
+      throw new Error('Store data has an invalid history');
+    }
+    const h = this.history(raw.versionId);
+    readWrites(raw.base, stamp, (s, fields) => {
+      for (const path in fields) if (hasOwn(fields, path)) h.base.set(path, { value: fields[path] as Json, stamp: s });
+    });
+    h.folded = raw.folded === null || raw.folded === undefined ? null : stamp(raw.folded);
+    for (const e of raw.entries as unknown[]) {
+      if (!Array.isArray(e) || e.length !== 3) throw new Error('Store data has an invalid history entry');
+      const { hlc, opId } = stamp(e[0]);
+      const write = parseWrite(hlc, opId, e[1], e[2]);
+      h.entries.push(write);
+      h.opIds.add(write.opId);
+    }
+    h.entries.sort(writeOrder);
   }
 
   private record(kind: EntityKind, id: string): Entity {
@@ -489,6 +625,7 @@ export class MergeStore {
     // Older than what was folded (or folded already): merged into the base, as folding would.
     if (h.folded !== null && !beats(stamp, h.folded)) {
       foldInto(h.base, stamp, recipe);
+      this.dirtyHistories.add(versionId);
       return;
     }
     h.opIds.add(env.id);
@@ -496,6 +633,7 @@ export class MergeStore {
     let i = h.entries.length;
     while (i > 0 && writeOrder(h.entries[i - 1] as RecipeWrite, write) > 0) i -= 1;
     h.entries.splice(i, 0, write);
+    this.dirtyHistories.add(versionId);
     if (h.entries.length > HISTORY_FOLD_AT) this.fold(h);
   }
 

@@ -34,7 +34,13 @@ test('IndexedDbLocalStore applies patches atomically and keeps them across a rel
   await open(page);
   expect(await call(page, 'localStoreWrite', 'harness-store', 'lib-1')).toEqual({ failedPatch: 'DataCloneError' });
   await reload(page);
-  expect(await call(page, 'localStoreLoad', 'harness-store', 'lib-1')).toEqual({ deviceId: 'dev1', nextSeq: 4, outboxSeqs: [2, 3] });
+  expect(await call(page, 'localStoreLoad', 'harness-store', 'lib-1')).toEqual({
+    deviceId: 'dev1',
+    nextSeq: 4,
+    outboxSeqs: [2, 3],
+    stateRows: ['setting/c', 'setting/d'],
+  });
+  expect(await call(page, 'localStoreLoad', 'harness-store', 'other-lib')).toMatchObject({ stateRows: ['setting/x'] });
   expect(await call(page, 'localStoreLoad', 'harness-store', 'other')).toBeNull();
 });
 

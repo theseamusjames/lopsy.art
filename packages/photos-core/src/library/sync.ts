@@ -15,9 +15,9 @@ import { isTooFarAhead } from './hlc';
 import { isDeviceId } from './ids';
 import { decodeSegment, encodeSegmentLines, nextSegmentLines, parseSegmentName, SEGMENT_MIME_TYPE, segmentName } from './journal';
 import { ROLES } from './layout';
-import { LibraryTakenOverError, type LocalStore, type LocalStorePatch, type SyncBookkeeping } from './local-store';
+import { LibraryTakenOverError, type LocalStore, type LocalStorePatch, type StateMark, type SyncBookkeeping } from './local-store';
 import { LOCK_LOST_MESSAGE } from './lock';
-import type { ChangedEntity, MergeStore, SerializedStore } from './merge-store';
+import type { ChangedEntity, MergeStore, StateRow } from './merge-store';
 import { rollUpSegments } from './rollup';
 import { snapshotName, SnapshotTooLargeError, writeSnapshot } from './snapshot';
 import type { Json, LibraryLayout, OpEnvelope, SyncStatus } from './types';
@@ -86,8 +86,8 @@ export const NEWER_APP_MESSAGE = 'Another device uses a newer version of Photona
  * puts commit in 0.2 s, 100,000 in 18 s).
  */
 export const MAX_OPS_PER_DEVICE_WRITE = 10_000;
-/** Unasked, the merged state is saved on the device once this many ops are not in the saved one (see saveState). */
-export const STATE_SAVE_OPS = 5_000;
+/** State rows put per transaction, for the same reason (a state rebuilt from storage is one row per entity). */
+export const MAX_ROWS_PER_DEVICE_WRITE = 10_000;
 const MAX_PROBLEMS = 100;
 const MAX_UNREADABLE = 20;
 export const DEVICE_WRITE_FAILED_MESSAGE = 'Could not save changes on this device';
@@ -117,6 +117,12 @@ export interface SyncEngineOptions {
   readonly bookkeeping: SyncBookkeeping;
   /** The saved outbox. Ops at or below `bookkeeping.flushedSeq` are in storage already. */
   readonly outbox: readonly OpEnvelope[];
+  /**
+   * The store was built from storage, not from the device's saved rows:
+   * the first save clears the saved rows and writes every one (the caller
+   * marks the whole store changed).
+   */
+  readonly stateUnsaved?: boolean;
   readonly now: () => number;
   /** A fresh HLC stamp from the device clock (names snapshots). */
   readonly stamp: () => string;
@@ -142,11 +148,19 @@ interface PendingPatch {
   removeThrough?: number;
   deviceId?: string;
   nextSeq?: number;
-  state?: SerializedStore;
+  clearRows?: boolean;
+  /** By key: a later row of the same key replaces an earlier one. */
+  rows?: Map<string, StateRow>;
+  stateComplete?: StateMark;
   sync?: SyncBookkeeping;
   layout?: LibraryLayout;
   /** The vector the state in this patch holds. */
   stateVector?: VectorPair;
+}
+
+/** Whether the pending write saves state: rows, a clear or a completion mark. */
+function hasState(p: PendingPatch): boolean {
+  return p.rows !== undefined || p.clearRows === true || p.stateComplete !== undefined;
 }
 
 interface VectorPair {
@@ -184,8 +198,17 @@ function addToPending(pending: PendingPatch, patch: LocalStorePatch, stateVector
   if (patch.appendOutbox) for (const op of patch.appendOutbox) pending.append.push(op);
   if (patch.deviceId !== undefined) pending.deviceId = patch.deviceId;
   if (patch.nextSeq !== undefined) pending.nextSeq = patch.nextSeq;
-  if (patch.state !== undefined) {
-    pending.state = patch.state;
+  if (patch.clearRows) {
+    // Rows queued before the clear would be deleted by it: the clear comes with every row anyway.
+    pending.clearRows = true;
+    pending.rows = new Map();
+  }
+  if (patch.rows) {
+    const rows = (pending.rows ??= new Map());
+    for (const row of patch.rows) rows.set(row.key, row);
+  }
+  if (patch.stateComplete !== undefined) {
+    pending.stateComplete = patch.stateComplete;
     if (stateVector) pending.stateVector = stateVector;
   }
   if (patch.sync !== undefined) pending.sync = patch.sync;
@@ -206,7 +229,9 @@ function pendingAsPatch(p: PendingPatch): LocalStorePatch {
     ...(p.nextSeq !== undefined ? { nextSeq: p.nextSeq } : {}),
     ...(p.append.length > 0 ? { appendOutbox: p.append } : {}),
     ...(p.removeThrough !== undefined ? { removeOutboxThrough: p.removeThrough } : {}),
-    ...(p.state !== undefined ? { state: p.state } : {}),
+    ...(p.clearRows ? { clearRows: true } : {}),
+    ...(p.rows !== undefined && p.rows.size > 0 ? { rows: [...p.rows.values()] } : {}),
+    ...(p.stateComplete !== undefined ? { stateComplete: p.stateComplete } : {}),
     ...(p.sync !== undefined ? { sync: p.sync } : {}),
     ...(p.layout !== undefined ? { layout: p.layout } : {}),
   };
@@ -270,9 +295,10 @@ export class SyncEngine {
   private retryTimer: unknown = null;
   private retryDelay: number = SYNC_INTERVALS.retryMinMs;
   private closed = false;
+  /** The saved state or vector lags the store: rows changed, or ops were flushed or pulled. */
   private stateDirty = false;
-  /** Ops applied to the store (made here or pulled) since the state was last saved on the device. */
-  private opsSinceStateSave = 0;
+  /** The saved rows must be cleared and all written again (the store came from storage, or a rewrite failed). */
+  private rewriteState = false;
   private newerSeen = false;
   /** Starts high so a session's first pull lists every folder (and retries segments it skipped before). */
   private pullsSinceFull = Number.POSITIVE_INFINITY;
@@ -326,6 +352,10 @@ export class SyncEngine {
     };
     for (const u of this.bk.unreadable) this.problems.push(unreadableProblem(u));
     this.newerSeen = options.readOnly === true;
+    if (options.stateUnsaved) {
+      this.stateDirty = true;
+      this.rewriteState = true;
+    }
     this.status = {
       state: this.newerSeen ? 'error' : 'idle',
       pendingOps: this.outbox.length,
@@ -366,7 +396,7 @@ export class SyncEngine {
     if (this.retryTimer !== null) this.timers.clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.retryDelay = SYNC_INTERVALS.retryMinMs;
-    void this.runSync(false);
+    void this.runSync();
   }
 
   /** The page is shown again: pull on the visible interval, not the hidden one it was waiting on. */
@@ -396,7 +426,6 @@ export class SyncEngine {
     this.lastEnqueuedSeq = maxSeq(ops, this.lastEnqueuedSeq);
     for (const op of ops) this.outbox.push(op);
     this.bk.opsSinceSnapshot += ops.length;
-    this.opsSinceStateSave += ops.length;
     this.stateDirty = true;
     if (ops.some((e) => e.op.kind === 'setting')) this.settingsDirty = true;
     this.persist({ appendOutbox: ops, nextSeq });
@@ -412,17 +441,17 @@ export class SyncEngine {
    */
   async syncNow(): Promise<void> {
     this.storageFull = false;
-    await this.runSync(true);
+    await this.runSync();
   }
 
-  private async runSync(saveState: boolean): Promise<void> {
+  private async runSync(): Promise<void> {
     await this.exclusive(async () => {
       // Each step stops if another tab took the library over during the one before.
       for (const step of [this.flush, this.pull, this.maybeSnapshot, this.maybeRollUp, this.writeSettings]) {
         if (this.lost) return;
         await step.call(this);
       }
-    }, saveState);
+    });
   }
 
   /**
@@ -436,7 +465,7 @@ export class SyncEngine {
     this.stopWatching();
     const grace = this.timers.setTimeout(() => this.abort.abort(), CLOSE_GRACE_MS);
     try {
-      await this.exclusive(() => this.flush(), true);
+      await this.exclusive(() => this.flush());
     } finally {
       this.timers.clearTimeout(grace);
     }
@@ -465,7 +494,7 @@ export class SyncEngine {
     return this.lost;
   }
 
-  private async exclusive(work: () => Promise<void>, saveState: boolean): Promise<void> {
+  private async exclusive(work: () => Promise<void>): Promise<void> {
     while (this.running) await this.running;
     if (this.lost) return;
     const run = (async () => {
@@ -488,7 +517,7 @@ export class SyncEngine {
         if (this.lost) return;
         this.fail(error);
       }
-      this.saveState(saveState);
+      this.saveState();
     })();
     this.running = run;
     try {
@@ -723,26 +752,32 @@ export class SyncEngine {
   }
 
   /**
-   * Saves the merged state with the bookkeeping, and drops from the saved
-   * outbox the ops that are now both in storage and in the saved state.
+   * Saves what changed in the merged state with the bookkeeping, after
+   * every sync, and drops from the saved outbox the ops that are now both
+   * in storage and in the saved state.
    *
-   * The whole store is serialised and cloned into IndexedDB on the main
-   * thread (1.25 s at 100,000 photos in Chromium), so it is saved only when
-   * asked (`force`: syncNow, which the app calls when the tab is hidden and
-   * on Save now; close) or once `STATE_SAVE_OPS` ops have piled up, never
-   * on the pull timer alone. Nothing is lost meanwhile: the saved outbox
-   * keeps this device's ops, and the saved vector claims only what the
-   * saved state holds, so other devices' ops are read again after a crash.
+   * Only the rows of entities and histories that changed are written (2.4:
+   * saving the whole store took 1.25 s on the main thread at 100,000
+   * photos). The saved vector claims only what the saved rows hold, so
+   * other devices' ops are read again after a crash, and the saved outbox
+   * keeps this device's ops until then.
    */
-  private saveState(force: boolean): void {
-    if (!this.stateDirty || (!force && this.opsSinceStateSave < STATE_SAVE_OPS)) {
+  private saveState(): void {
+    if (!this.stateDirty) {
       this.persist({ sync: this.bookkeeping() });
       return;
     }
     this.stateDirty = false;
-    this.opsSinceStateSave = 0;
+    const clearRows = this.rewriteState;
+    this.rewriteState = false;
     this.persist(
-      { state: this.o.store.serialize(), removeOutboxThrough: this.bk.flushedSeq, sync: this.bookkeeping() },
+      {
+        ...(clearRows ? { clearRows: true } : {}),
+        rows: this.o.store.takeRows(),
+        stateComplete: { maxHlc: this.o.store.maxHlc },
+        removeOutboxThrough: this.bk.flushedSeq,
+        sync: this.bookkeeping(),
+      },
       copyVector({ vector: this.bk.vector, ahead: this.bk.appliedAhead }),
     );
   }
@@ -793,7 +828,6 @@ export class SyncEngine {
       const changed = this.o.store.applyOps(ops);
       if (changed.some((c) => c.kind === 'setting')) this.settingsDirty = true;
       this.bk.opsSinceSnapshot += ops.length;
-      this.opsSinceStateSave += ops.length;
       applied = true;
       if (changed.length > 0) this.o.onApplied(changed);
       this.markApplied(device, file.name, range);
@@ -993,7 +1027,26 @@ export class SyncEngine {
       append = rest;
       if (this.lost) return;
     }
-    const last: PendingPatch = { ...next, append };
+    // Then a large state (one rebuilt from storage) in transactions of rows alone, the clear in the
+    // first: rows ahead of the saved vector are safe (ops apply again idempotently), and the vector
+    // and the mark that the state is whole go with the last.
+    let rows = next.rows === undefined ? [] : [...next.rows.values()];
+    let clearRows = next.clearRows === true;
+    while (rows.length > MAX_ROWS_PER_DEVICE_WRITE) {
+      const chunk = rows.slice(0, MAX_ROWS_PER_DEVICE_WRITE);
+      try {
+        await this.writeDevice({ ...(clearRows ? { clearRows: true } : {}), rows: chunk });
+      } catch (error) {
+        this.deviceWriteFailed(error);
+        const left: PendingPatch = { ...next, append };
+        await this.salvage(left, toPatch(left, vector));
+        return;
+      }
+      rows = rows.slice(MAX_ROWS_PER_DEVICE_WRITE);
+      clearRows = false;
+      if (this.lost) return;
+    }
+    const last: PendingPatch = { ...next, append, rows: new Map(rows.map((r) => [r.key, r])), clearRows };
     const merged = toPatch(last, vector);
     try {
       await this.writeDevice(merged);
@@ -1054,7 +1107,8 @@ export class SyncEngine {
    * After a failed device write. Without state in it, the whole write is
    * retried with the next one. With state (the large part, the likeliest
    * to fail on a nearly full disk) the state is dropped and saved afresh
-   * later, and the small, vital part (new outbox ops, seq counter, layout)
+   * later (its rows are marked changed again in the store, so they are
+   * made anew from what the store holds then), and the small, vital part (new outbox ops, seq counter, layout)
    * is written at once on its own, so a state that keeps failing never
    * stops ops from committing. Bookkeeping (`sync`) and outbox trimming
    * are put back to go with the state: the stored vector must never get
@@ -1063,12 +1117,14 @@ export class SyncEngine {
    */
   private async salvage(next: PendingPatch, merged: LocalStorePatch): Promise<void> {
     if (this.lost) return;
-    if (next.state === undefined) {
+    if (!hasState(next)) {
       this.requeue(merged);
       return;
     }
     this.stateDirty = true;
-    const { state: _dropped, deviceId, nextSeq, appendOutbox, layout, ...rest } = merged;
+    if (next.rows) this.o.store.markDirty(next.rows.keys());
+    if (next.clearRows) this.rewriteState = true;
+    const { clearRows: _cleared, rows: _rows, stateComplete: _complete, deviceId, nextSeq, appendOutbox, layout, ...rest } = merged;
     const vital: LocalStorePatch = {
       ...(deviceId !== undefined ? { deviceId } : {}),
       ...(nextSeq !== undefined ? { nextSeq } : {}),
@@ -1143,7 +1199,7 @@ export class SyncEngine {
     this.flushTimer = this.timers.setTimeout(() => {
       this.flushTimer = null;
       if (this.halted || this.closed) return;
-      void this.exclusive(() => this.flush(), false);
+      void this.exclusive(() => this.flush());
     }, delay);
   }
 
@@ -1152,7 +1208,7 @@ export class SyncEngine {
     this.pullTimer = this.timers.setTimeout(() => {
       this.pullTimer = null;
       if (this.closed || this.storageFull) return;
-      if (!this.halted) void this.runSync(false);
+      if (!this.halted) void this.runSync();
       this.schedulePull(this.pullInterval());
     }, delay);
   }
@@ -1164,7 +1220,7 @@ export class SyncEngine {
     this.retryDelay = Math.min(SYNC_INTERVALS.retryMaxMs, this.retryDelay * 2);
     this.retryTimer = this.timers.setTimeout(() => {
       this.retryTimer = null;
-      if (!this.halted && !this.closed) void this.runSync(false);
+      if (!this.halted && !this.closed) void this.runSync();
     }, delay);
   }
 

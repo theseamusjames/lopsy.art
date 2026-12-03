@@ -1510,9 +1510,13 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
     let merge: MergeStore | null = null;
     let bookkeeping: SyncBookkeeping;
     let outbox: readonly OpEnvelope[] = [];
+    // Set when the store does not come from the device's saved rows: the first save writes it all.
+    let stateUnsaved = false;
     const fromStorage = async () => {
       const fresh = online ? await bootstrap(adapter, layout, store) : { merge: new MergeStore(), bookkeeping: EMPTY_BOOKKEEPING };
       snapshotLoaded = true;
+      stateUnsaved = true;
+      fresh.merge.markAllDirty();
       return fresh;
     };
     if (saved) {
@@ -1523,7 +1527,7 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
       nextSeq = Math.max(saved.nextSeq, maxOutbox + 1, bookkeeping.flushedSeq + 1);
       if (saved.state) {
         try {
-          merge = MergeStore.deserialize(saved.state);
+          merge = MergeStore.fromRows(saved.state.rows, saved.state.maxHlc);
         } catch (error) {
           console.warn('Saved library state is unreadable; reloading from storage', error);
         }
@@ -1541,7 +1545,9 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
       const fresh = await fromStorage();
       merge = fresh.merge;
       bookkeeping = fresh.bookkeeping;
-      await store.write(layout.libraryId, { deviceId, nextSeq, state: merge.serialize(), sync: bookkeeping, layout, owner });
+      // The state itself is saved by the first sync (in transactions of its own size); until then a
+      // reload builds it from storage again.
+      await store.write(layout.libraryId, { deviceId, nextSeq, sync: bookkeeping, layout, owner });
     }
 
     const clock = new HybridClock(deviceId, now);
@@ -1581,6 +1587,7 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
           owner,
           bookkeeping,
           outbox,
+          stateUnsaved,
           now,
           stamp: () => clock.now(),
           snapshotEvery: options.snapshotEvery ?? DEFAULT_SNAPSHOT_EVERY,

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { MemoryLocalStore, type LocalStore, type LocalStorePatch, type StoredLibrary } from './local-store';
+import type { StateRow } from './merge-store';
 import { openLibrary } from './session';
 import { LibraryLockLostError } from './lock';
 import { TestAdapter } from './test-support/test-adapter';
@@ -65,7 +66,7 @@ class SlowStore implements LocalStore {
 class FlakyStore extends MemoryLocalStore {
   failState = false;
   override async write(id: string, patch: LocalStorePatch): Promise<void> {
-    if (this.failState && patch.state) {
+    if (this.failState && patch.rows) {
       this.failState = false;
       throw new DOMException('full', 'QuotaExceededError');
     }
@@ -80,7 +81,7 @@ async function copyOf(store: LocalStore, libraryId: string): Promise<MemoryLocal
     deviceId: saved.deviceId,
     nextSeq: saved.nextSeq,
     appendOutbox: saved.outbox,
-    ...(saved.state ? { state: saved.state } : {}),
+    ...(saved.state ? { rows: saved.state.rows as StateRow[], stateComplete: { maxHlc: saved.state.maxHlc } } : {}),
     ...(saved.sync ? { sync: saved.sync } : {}),
     ...(saved.layout ? { layout: saved.layout } : {}),
   });
@@ -122,7 +123,7 @@ describe('data integrity', () => {
     a1.setMarks([x.assetId], { rating: 4 });
     await a1.syncNow();
     await a1.close();
-    await store.write(a1.libraryId, { state: { format: 99 } as never });
+    await store.write(a1.libraryId, { rows: [{ key: 'asset/x', stamps: ['bad'] }], stateComplete: { maxHlc: null } });
 
     const a2 = await openLibrary({ adapter, store, autoSync: false, snapshotEvery: 1 });
     a2.setSetting('k', 1);
