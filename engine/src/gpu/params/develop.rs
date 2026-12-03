@@ -81,6 +81,7 @@ uniforms! {
         pub removal: f32,
         pub floor: f32,
         pub luma: [f32; 3],
+        pub chroma_on: f32,
     }
 }
 
