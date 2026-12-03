@@ -127,6 +127,7 @@ import type { HueField } from '../targeted-adjust';
 import { useStraightenGrid } from './use-straighten-grid';
 import { isRangeComponent } from '../range-edit';
 import { usePixelReadout } from './use-pixel-readout';
+import { PixelReadout } from './PixelReadout';
 import { usePhotoTask } from '../use-photo-task';
 import { NO_TOOL, cropOf, isAnyToolOpen, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool, type PhotoToolEvent } from '../photo-tool';
 import { useClippingWarningOnEngine } from '../clipping-warning';
@@ -1404,6 +1405,10 @@ export function EditView({
 
   const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (stageFingers.current.has(e.pointerId)) stageFingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // The readout reads the photo under a pointer that hovers on it; a gesture (a pan, a stroke, a handle's
+    // drag, a crop) or a tool laid over the photo pauses it, so it never reads the engine mid-gesture.
+    if (e.buttons === 0 && e.target === canvasRef.current) pixel.onPointerMove(e.clientX, e.clientY);
+    else pixel.onPointerLeave();
     if (maskBrush.painting.move(e) || spotTool.painting.move(e)) return;
     const was = pinch.current;
     const between = was ? fingerSpan() : null;
@@ -1416,10 +1421,7 @@ export function EditView({
       return;
     }
     const p = panPointer.current;
-    if (!p || p.id !== e.pointerId || !engine) {
-      pixel.onPointerMove(e.clientX, e.clientY);
-      return;
-    }
+    if (!p || p.id !== e.pointerId || !engine) return;
     engine.panBy(e.clientX - p.x, e.clientY - p.y);
     panPointer.current = { id: p.id, x: e.clientX, y: e.clientY };
   };
@@ -2210,11 +2212,7 @@ export function EditView({
             {spotTool.cursor}
             {rangePicker.overlay}
             {targetedOverlay}
-            {pixel.readout && isReady && (
-              <span className={styles.pixelReadout} data-testid="pixel-readout">
-                R {pixel.readout[0]} G {pixel.readout[1]} B {pixel.readout[2]}
-              </span>
-            )}
+            {isReady && <PixelReadout store={pixel.store} photoKey={photoKey} />}
             {splitBox && (
               <SplitView imageBox={splitBox} beforeSrc={beforeSrc} at={splitAt} onChange={setSplitAt} isSwapped={isSplitSwapped} onSwap={handleSplitSwap} />
             )}
