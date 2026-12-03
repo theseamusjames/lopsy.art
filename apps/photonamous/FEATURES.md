@@ -1610,7 +1610,8 @@ the newer version made.
   photos their thumbnails lie along the foot of the preview's stage and
   choose the one shown (one Tab stop; the arrow keys move through it; a
   ring round the one shown, and no tick, since all are exported). Only
-  the thumbnails in or near the strip's view are read. A dark bar under
+  the thumbnails in or near the strip's view are read, and the strip
+  holds the first 200: past them it says "and 1,800 more". A dark bar under
   the stage says how many files the export makes ("3 exports") and, on
   its right, the sizes they will be in pixels, each different size once
   with a bar between ("1080 × 1350", or "6000 × 4000 | 4000 × 6000";
