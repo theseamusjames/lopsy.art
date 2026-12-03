@@ -13,6 +13,7 @@ import { isRecord } from './validate';
 
 export const LIBRARY_SCHEMA_VERSION = 1;
 
+/** Every `lp.role` a library's folders and files carry: the one list of them. */
 export const ROLES = {
   library: 'library',
   originals: 'originals',
@@ -30,7 +31,26 @@ export const ROLES = {
   segment: 'segment',
   snapshot: 'snapshot',
   device: 'device',
+  original: 'original',
+  preview: 'preview',
+  export: 'export',
+  sidecar: 'sidecar',
+  cameraProfiles: 'camera-profiles',
+  cameraProfile: 'camera-profile',
+  printProfiles: 'print-profiles',
+  printProfile: 'print-profile',
 } as const;
+
+export type StorageRole = (typeof ROLES)[keyof typeof ROLES];
+
+/** The properties a library's file or folder carries: its library, its role, and any of `lp.asset`, `lp.sha`, `lp.device`. */
+export function storageTags(
+  libraryId: string,
+  role: StorageRole,
+  extra: { readonly 'lp.asset'?: string; readonly 'lp.sha'?: string; readonly 'lp.device'?: string } = {},
+): Record<string, string> {
+  return { 'lp.lib': libraryId, 'lp.role': role, ...extra };
+}
 
 export const FOLDER_NAMES = {
   library: 'Photonamous',
@@ -128,10 +148,6 @@ async function otherJournalsOf(
   return out;
 }
 
-function tags(libraryId: string, role: string): Record<string, string> {
-  return { 'lp.lib': libraryId, 'lp.role': role };
-}
-
 /** When duplicates exist the lowest ID wins, so every device picks the same one. */
 function pick(candidates: readonly StoredFile[]): StoredFile | undefined {
   return [...candidates].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
@@ -148,18 +164,18 @@ async function ensureFolder(
   children: StoredFile[],
   name: string,
   libraryId: string,
-  role: string,
+  role: StorageRole,
 ): Promise<FileId> {
   const byRole = pick(children.filter((c) => c.isFolder && c.properties['lp.role'] === role));
   if (byRole) return byRole.id;
   // A folder of the right name the app made earlier but failed to tag is adopted, not duplicated.
   const byName = pick(children.filter((c) => c.isFolder && c.name === name && c.properties['lp.role'] === undefined));
   if (byName) {
-    const tagged = await adapter.updateProperties(byName.id, tags(libraryId, role));
+    const tagged = await adapter.updateProperties(byName.id, storageTags(libraryId, role));
     children[children.indexOf(byName)] = tagged;
     return byName.id;
   }
-  const made = await adapter.createFolder(parentId, name, tags(libraryId, role));
+  const made = await adapter.createFolder(parentId, name, storageTags(libraryId, role));
   children.push(made);
   return made.id;
 }
@@ -206,7 +222,7 @@ export async function ensureLibrary(adapter: StorageAdapter, options: EnsureLibr
   let root = roots.find((r) => options.preferLibraryId !== undefined && r.properties['lp.lib'] === options.preferLibraryId) ?? pick(roots);
   if (!root) {
     const top = await adapter.getRoot();
-    root = await adapter.createFolder(top.id, FOLDER_NAMES.library, tags(newId(now()), ROLES.library));
+    root = await adapter.createFolder(top.id, FOLDER_NAMES.library, storageTags(newId(now()), ROLES.library));
     created = true;
   }
   let libraryId = root.properties['lp.lib'];
@@ -229,7 +245,7 @@ export async function ensureLibrary(adapter: StorageAdapter, options: EnsureLibr
 
   if (!rootChildren.some((c) => !c.isFolder && c.properties['lp.role'] === ROLES.readme)) {
     await adapter.createFile(
-      { parentId: root.id, name: 'README.txt', mimeType: 'text/plain', properties: tags(libraryId, ROLES.readme) },
+      { parentId: root.id, name: 'README.txt', mimeType: 'text/plain', properties: storageTags(libraryId, ROLES.readme) },
       new Blob([README_TEXT], { type: 'text/plain' }),
     );
   }
@@ -258,7 +274,7 @@ export async function ensureLibrary(adapter: StorageAdapter, options: EnsureLibr
     Object.entries(folders).some(([k, id]) => existing.folders[k as keyof typeof folders] !== id);
   if (!manifestFile) {
     await adapter.createFile(
-      { parentId: dataId, name: 'library.json', mimeType: 'application/json', properties: tags(libraryId, ROLES.manifest) },
+      { parentId: dataId, name: 'library.json', mimeType: 'application/json', properties: storageTags(libraryId, ROLES.manifest) },
       jsonBlob(manifest),
     );
   } else if (stale) {

@@ -11,12 +11,13 @@
 
 import type { FileId, StorageAdapter } from '../storage/types';
 import { newId } from './ids';
+import { ROLES } from './layout';
 import type { Json, LibrarySession, LibraryView } from './types';
 
 export const PRINT_PROFILE_PREFIX = 'printProfile.';
 export const PRINT_PROFILES_FOLDER = 'print profiles';
-export const PRINT_PROFILES_ROLE = 'print-profiles';
-export const PRINT_PROFILE_ROLE = 'print-profile';
+export const PRINT_PROFILES_ROLE = ROLES.printProfiles;
+export const PRINT_PROFILE_ROLE = ROLES.printProfile;
 /** The largest profile kept: the engine reads up to 16 MiB. */
 export const MAX_PRINT_PROFILE_BYTES = 16 * 1024 * 1024;
 const MAX_NAME = 200;

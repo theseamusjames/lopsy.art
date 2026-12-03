@@ -290,5 +290,6 @@ export async function applyExportMetadata(blob: Blob, asset: Asset, settings: Ex
   const tiff = buildExportExif(asset, settings);
   const out = container === 'png' ? insertPngExif(bytes, tiff) : container === 'webp' ? insertWebpExif(bytes, tiff) : insertJpegExif(bytes, tiff);
   if (out === bytes) return blob;
-  return new Blob([out.slice()], { type: mimeTypeFor(settings.format) });
+  // Every other answer is a new array over its own ArrayBuffer (the inserts' concat), so the Blob takes it without another copy.
+  return new Blob([out as Uint8Array<ArrayBuffer>], { type: mimeTypeFor(settings.format) });
 }

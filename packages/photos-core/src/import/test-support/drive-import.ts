@@ -10,6 +10,7 @@ import { GoogleDriveAdapter } from '../../storage/google-drive/drive-adapter';
 import { createFakeDrive, type FakeDrive } from '../../../test-support/fake-drive';
 import { MemoryUploadSessionStore } from '../../storage/google-drive/upload-sessions';
 import { FakeLibrarySession } from './fake-session';
+import { waitingForSignIn } from './sign-in-adapter';
 
 /** What the stub's sign-in does with a request, by its prompt ('none' is the silent one). */
 export type GisAnswer = 'grant' | 'never' | 'blocked' | 'closed';
@@ -123,7 +124,8 @@ export async function driveImportHarness(options: { readonly chunkSize?: number;
   const root = await adapter.getRoot();
   const originals = await adapter.createFolder(root.id, 'Originals');
   const previews = await adapter.createFolder(root.id, 'previews');
-  const session = new FakeLibrarySession(adapter, { rootId: root.id, originalsId: originals.id, previewsId: previews.id });
+  // The session's adapter waits for sign-in, as the app's does (sign-in-adapter.ts); `adapter` is the plain one.
+  const session = new FakeLibrarySession(waitingForSignIn(adapter, tokens), { rootId: root.id, originalsId: originals.id, previewsId: previews.id });
   return {
     drive,
     adapter,

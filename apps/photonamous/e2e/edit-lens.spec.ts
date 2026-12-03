@@ -1021,7 +1021,7 @@ async function dragSeries(page: Page, section: string, name: string, isTraced = 
 /** A full-size JPEG through the export renderer with `patch`: how long it took, ms, and its size. */
 async function timedExport(page: Page, patch: RecipePatch): Promise<{ ms: number; size: string }> {
   const started = Date.now();
-  const bytes = await exportBytes(page, { format: 'jpeg', quality: 0.9, maxLongEdge: null, metadata: 'none' }, patch);
+  const bytes = await exportBytes(page, { format: 'jpeg', quality: 0.9, metadata: 'none' }, patch);
   const ms = Date.now() - started;
   const size = jpegSize(new Uint8Array(bytes));
   return { ms, size: size ? `${size.width}x${size.height}` : '?' };

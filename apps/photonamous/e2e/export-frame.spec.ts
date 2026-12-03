@@ -604,10 +604,11 @@ test('what stops an export, or needs a look, is said whichever tab is open; the 
   await expect(dialog.getByRole('button', { name: /^Can’t export yet/ })).toHaveCount(0);
   await previewAt(page, 1080, 1350);
 
-  // A colour space the file cannot hold at this size is not offered at all: a PNG at a fixed size is written in 8 bits.
+  // A colour space the file cannot hold at this size is not offered at all: a PNG at a fixed size is written in 8 bits,
+  // so Rec. 2020 and ProPhoto are not; Adobe RGB (1998) compatible is an 8-bit print space.
   await exportTab(page, 'File');
   await page.getByRole('radio', { name: /^PNG/ }).check();
-  await expect(page.getByRole('combobox', { name: 'Colours' }).locator('option')).toHaveText([/^sRGB/, /^Display P3/]);
+  await expect(page.getByRole('combobox', { name: 'Colours' }).locator('option')).toHaveText([/^sRGB/, /^Display P3/, /^Adobe RGB/]);
   await page.getByRole('radio', { name: /^JPEG/ }).check();
 
   // A location that will be kept is said the same way, without stopping anything.
@@ -993,7 +994,7 @@ test.describe('the export’s photo', () => {
 
     // A file small enough that the preview is at its size: sharpened, and the export itself.
     // At the preview's own JPEG quality, so the two are the same drawing compressed the same way.
-    const small = { ...settings, quality: 0.9, maxLongEdge: 400, size: { mode: 'long', px: 400 } };
+    const small = { ...settings, quality: 0.9, size: { mode: 'long', px: 400 } };
     const one = await harnessPreview(page, small, 1200);
     expect(one.meta).toMatchObject({ width: 400, height: 267, showsSharpening: true });
     const same = regionDifference(await decodeInPage(page, one.bytes), await decodeInPage(page, await harnessExport(page, small)), null);

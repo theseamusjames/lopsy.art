@@ -63,8 +63,6 @@ export const GESTURE_RETRY_MS = 15 * 1000;
  */
 export const SILENT_REQUEST_TIMEOUT_MS = 30 * 1000;
 export const INTERACTIVE_REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
-/** Where builds that asked for the email kept it as a login hint. Never written now; removed when found. */
-export const LEGACY_LOGIN_HINT_KEY = 'photonamous.google-email';
 
 interface TokenResponse {
   readonly access_token?: string;
@@ -203,7 +201,6 @@ export class GoogleTokenSource implements TokenSource, SignInGate {
   constructor(private readonly options: GoogleTokenSourceOptions) {
     this.now = options.now ?? Date.now;
     this.memory = options.memory ?? localMemory();
-    forgetLegacyLoginHint();
   }
 
   /**
@@ -474,15 +471,6 @@ export class GoogleTokenSource implements TokenSource, SignInGate {
         for (const w of waiters) w.reject(failure);
       },
     );
-  }
-}
-
-/** Removes the email an earlier build kept in localStorage. */
-function forgetLegacyLoginHint(): void {
-  try {
-    localStorage.removeItem(LEGACY_LOGIN_HINT_KEY);
-  } catch {
-    // No storage (blocked, or not a browser): nothing was kept.
   }
 }
 

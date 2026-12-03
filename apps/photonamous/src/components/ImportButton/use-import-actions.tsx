@@ -7,9 +7,10 @@ import { useUi } from '../../app/store';
 import { canPickFolder } from '../../import/collect-files';
 import { blocksCrossSiteCookies, chooseDrivePicker, type DrivePicker } from '../../import/drive-picker';
 import { DrivePickerHelp } from '../DrivePickerHelp/DrivePickerHelp';
+import { photoAccept } from '@lopsy/photos-core/library/formats';
 import styles from './ImportButton.module.css';
 
-const ACCEPT = '.raf,.dng,.arw,.cr2,.nef,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.hif,.jxl,image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/jxl';
+const ACCEPT = photoAccept();
 
 export interface ImportActions {
   /** Opens the browser's file dialog. Call straight from a click. */

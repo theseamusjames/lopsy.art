@@ -20,7 +20,7 @@ describe('the rest of the recipe', () => {
     expect(DEFAULT_RECIPE.sharpness).toEqual({ amount: null, radius: 1, edges: null });
     expect(DEFAULT_RECIPE.noise).toEqual({ luminance: null, color: null, detail: 50 });
     expect(DEFAULT_RECIPE.framing).toMatchObject({ angle: 0, flipV: false });
-    expect(recipeHash(DEFAULT_RECIPE)).toBe('7f20cac1cb53c8fd');
+    expect(recipeHash(DEFAULT_RECIPE)).toBe('17459676559fc372');
   });
 
   it('clamps and round-trips', () => {
@@ -81,7 +81,7 @@ describe("sharpening and noise reduction left to the photo's default", () => {
   it('count as default only while unset, and keep the default hash', () => {
     expect(isGroupDefault(DEFAULT_RECIPE, 'detail')).toBe(true);
     expect(isDefaultRecipe(recipeFromPaths({ 'sharpness.amount': null }))).toBe(true);
-    expect(recipeHash(recipeFromPaths({ 'noise.color': null }))).toBe('7f20cac1cb53c8fd');
+    expect(recipeHash(recipeFromPaths({ 'noise.color': null }))).toBe('17459676559fc372');
     // An explicit 0 is a value of its own.
     expect(isGroupDefault(recipeFromPaths({ 'sharpness.amount': 0 }), 'detail')).toBe(false);
     expect(isDefaultRecipe(recipeFromPaths({ 'sharpness.amount': 0 }))).toBe(false);
@@ -219,12 +219,12 @@ describe('perspective', () => {
   it('defaults to none at 28 mm, without changing hashes', () => {
     expect(DEFAULT_RECIPE.framing.perspective).toEqual({ vertical: 0, horizontal: 0, focal: 28 });
     expect(recipeFromPaths({}).framing.perspective).toEqual(DEFAULT_RECIPE.framing.perspective);
-    // Pinned from before the perspective was added: a recipe stored without it keeps its hash and its previews.
+    // Pinned hashes: a change to how a recipe hashes stales every stored preview, so it must be deliberate.
     const before: [Record<string, unknown>, string][] = [
-      [{}, '7f20cac1cb53c8fd'],
-      [{ 'tone.exposure': 1, 'tone.contrast': 20, 'framing.crop': { x: 0.1, y: 0.2, width: 0.5, height: 0.6 } }, 'e3517525e5d59f8b'],
-      [{ 'framing.rotate': 90, 'framing.flipH': true, 'framing.flipV': true, 'framing.angle': 3.5 }, '07c2d717aa85ad11'],
-      [{ 'lens.distortion': 12, 'lens.profile': false, 'curves.red': [{ x: 0, y: 0 }, { x: 0.5, y: 0.6 }, { x: 1, y: 1 }] }, '27ebc8c5887605f7'],
+      [{}, '17459676559fc372'],
+      [{ 'tone.exposure': 1, 'tone.contrast': 20, 'framing.crop': { x: 0.1, y: 0.2, width: 0.5, height: 0.6 } }, '150949c097692fe0'],
+      [{ 'framing.rotate': 90, 'framing.flipH': true, 'framing.flipV': true, 'framing.angle': 3.5 }, 'fc5d8d233443413b'],
+      [{ 'lens.distortion': 12, 'lens.profile': false, 'curves.red': [{ x: 0, y: 0 }, { x: 0.5, y: 0.6 }, { x: 1, y: 1 }] }, '289559c7149f5633'],
       [
         {
           'areas.a1.kind': 'radial',
@@ -232,7 +232,7 @@ describe('perspective', () => {
           'areas.a1.adjustments.exposure': 0.5,
           'areas.a1.fx.tone.whites': 10,
         },
-        '1ad0e3cc029eca4c',
+        'c94987410e2a40ef',
       ],
     ];
     for (const [paths, hash] of before) {

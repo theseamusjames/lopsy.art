@@ -36,7 +36,8 @@ export async function renderImportPreviews(
   for (let candidate: EmbeddedPreview | undefined = preview; candidate; candidate = candidate.fallback) {
     try {
       const screen = await renderer.render(candidate.blob, sizes.screen, candidate.orientation);
-      const thumb = await renderer.render(candidate.blob, sizes.thumb, candidate.orientation);
+      // The thumbnail from the screen preview, upright already: the camera's picture is decoded once, not twice.
+      const thumb = await renderer.render(screen.blob, sizes.thumb, 1);
       return { thumb, screen, error: null };
     } catch (error) {
       first ??= error;

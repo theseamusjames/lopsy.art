@@ -252,7 +252,7 @@ export function expectNearlyWhole(name: string, whole: Buffer, tiled: Buffer, pl
   if (!isRawLens) expect.soft(d.seamRate, `${name}: the share that differs along the tiles' edges`).toBeLessThanOrEqual(2 * d.elsewhereRate + 0.001);
 }
 
-export const PNG16 = { format: 'png', pngDepth: 16, maxLongEdge: null, metadata: 'none', quality: 1 };
+export const PNG16 = { format: 'png', pngDepth: 16, metadata: 'none', quality: 1 };
 
 /** The open file exported whole (no override) and in tiles (`?texture-limit=`), each format, the same edit. */
 export async function exportWholeAndTiled(

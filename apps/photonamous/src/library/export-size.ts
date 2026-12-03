@@ -8,7 +8,7 @@
  */
 
 import type { ExportSettings } from '@lopsy/photos-core/export/types';
-import { exportSizeFromJson, exportSizeOf, maxLongEdgeFor, type ExportSize } from '@lopsy/photos-core/export/size';
+import { exportSizeFromJson, type ExportSize } from '@lopsy/photos-core/export/size';
 
 export { outputSize, type PixelSize } from '@lopsy/photos-core/export/size';
 
@@ -26,7 +26,7 @@ export interface ExportExtras {
 
 export const DEFAULT_EXTRAS: ExportExtras = { size: { mode: 'original' }, allowEnlarge: false, pngDepth: 16, zip: true };
 
-/** The settings with the extras in their fields; `maxLongEdge` mirrors the size where it can. */
+/** The settings with the extras in their fields. */
 export function withExtras<S extends Partial<ExportSettings>>(settings: S, extras: ExportExtras): S {
   return {
     ...settings,
@@ -34,14 +34,13 @@ export function withExtras<S extends Partial<ExportSettings>>(settings: S, extra
     allowEnlarge: extras.allowEnlarge,
     pngDepth: extras.pngDepth,
     zip: extras.zip,
-    maxLongEdge: maxLongEdgeOf(extras),
   };
 }
 
-/** The extras the settings carry; settings saved before the fields existed give their long edge and the defaults. */
+/** The extras the settings carry. */
 export function extrasOf(settings: ExportSettings): ExportExtras {
   return {
-    size: exportSizeOf(settings),
+    size: settings.size,
     allowEnlarge: settings.allowEnlarge === true,
     pngDepth: settings.pngDepth === 8 ? 8 : 16,
     zip: settings.zip !== false,
@@ -71,11 +70,6 @@ export function parseExtras(value: unknown): ExportExtras {
  */
 export function extrasSettingKey(presetId: string): string {
   return `exportPresetExtras.${presetId}`;
-}
-
-/** The long edge photos-core's `maxLongEdge` can carry; null unless the size is by long edge without enlarging. */
-export function maxLongEdgeOf(extras: ExportExtras): number | null {
-  return maxLongEdgeFor(extras.size, extras.allowEnlarge);
 }
 
 /**

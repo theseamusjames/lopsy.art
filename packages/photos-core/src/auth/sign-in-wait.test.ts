@@ -143,18 +143,16 @@ describe('every read waits for sign-in the same way', () => {
     await expect(withSignIn(h.tokens, () => h.adapter.readContent('no-such-file'))).rejects.toMatchObject({ code: 'not-found' });
   });
 
-  it('Add from Google Drive waits for sign-in instead of failing the file, then adds it', async () => {
+  it('Add from Google Drive, on an adapter that waits for sign-in, waits instead of failing the file, then adds it', async () => {
     const h = await driveImportHarness();
     const id = h.drive.seedFile({ name: 'picked.jpg', mimeType: 'image/jpeg', content: buildJpeg({ width: 500, height: 300 }) });
     h.advance(61 * MINUTE);
-    const job = startImportFromStorage([id], { session: h.session, previewRenderer: renderer, now: () => new Date(h.now()), signIn: h.tokens });
-    await vi.waitFor(() => expect(job.getProgress().needsSignIn).toBe(true));
+    const job = startImportFromStorage([id], { session: h.session, previewRenderer: renderer, now: () => new Date(h.now()) });
+    await vi.waitFor(() => expect(h.tokens.signInState()).toBe('needed'));
     expect(job.getProgress().items.some((i) => i.state === 'failed')).toBe(false);
-    expect(h.tokens.signInState()).toBe('needed');
     await h.tokens.requestInteractive();
     const result = await job.finished;
     expect(result.items.map((i) => [i.state, i.error])).toEqual([['done', null]]);
-    expect(result.needsSignIn).toBe(false);
     expect(h.session.getView().assets.size).toBe(1);
   });
 });

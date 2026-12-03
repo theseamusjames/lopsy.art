@@ -368,7 +368,6 @@ export function ExportDialog() {
         colorSpace: settings.colorSpace ?? 'srgb',
         base: { ...settings, fileNameTemplate: settings.fileNameTemplate.trim() || '{name}' },
         quality: Math.round(settings.quality * 100),
-        longEdge: settings.maxLongEdge,
         extras,
         destination,
         name: name.trim() || defaultName(),

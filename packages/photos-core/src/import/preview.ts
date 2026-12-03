@@ -24,7 +24,9 @@ import { normalizeOrientation, remainingOrientation } from './orientation';
 import { findTiffPreview, jpegSliceIsDecodable, withinFile, type Slice } from './tiff-preview';
 import type { EmbeddedPreview } from './types';
 
-function sliceBlob(bytes: Uint8Array, slice: Slice, type: string): Blob {
+/** `bytes[slice]` as a Blob: a slice of `source` (the file `bytes` were read from) where there is one, so nothing is copied. */
+function sliceBlob(bytes: Uint8Array, slice: Slice, type: string, source?: Blob): Blob {
+  if (source && source.size === bytes.length) return source.slice(slice.start, slice.end, type);
   return new Blob([bytes.slice(slice.start, slice.end)], { type });
 }
 
@@ -63,7 +65,8 @@ function heifJpeg(jpeg: Uint8Array | null, exif: Uint8Array | null, wanted: numb
 /**
  * The preview for a file of `format`. `orientation` is the photo's
  * orientation (from `readMetadata`). `source` is the file itself, used
- * instead of copying `bytes` when the preview is the whole file.
+ * instead of copying `bytes` when the preview is the whole file, or a
+ * slice of it (`Blob.slice`, which copies nothing).
  */
 export function extractPreview(
   bytes: Uint8Array,
@@ -93,14 +96,14 @@ export function extractPreview(
       if (!header) return null;
       const slice = withinFile(bytes, header.jpegOffset, header.jpegLength);
       if (!slice || !jpegSliceIsDecodable(bytes, slice)) return null;
-      return jpegPreview(bytes, slice, wanted, sliceBlob(bytes, slice, 'image/jpeg'));
+      return jpegPreview(bytes, slice, wanted, sliceBlob(bytes, slice, 'image/jpeg', source));
     }
     case 'dng':
     case 'arw':
     case 'cr2':
     case 'nef': {
       const slice = findTiffPreview(bytes);
-      return slice ? jpegPreview(bytes, slice, wanted, sliceBlob(bytes, slice, 'image/jpeg')) : null;
+      return slice ? jpegPreview(bytes, slice, wanted, sliceBlob(bytes, slice, 'image/jpeg', source)) : null;
     }
     case 'avif':
     case 'heic': {

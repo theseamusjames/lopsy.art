@@ -15,7 +15,7 @@ instead of repeating it. The app's rules are in
 |---|---|
 | `storage/` | `StorageAdapter` (`types.ts`), the only door to files. Adapters: Google Drive (`google-drive/`), the only one that ships; a local folder (OPFS, "This browser", or a picked folder) and memory, which are test backends (decision D9: they run the e2e suites and do not scale). Every method takes a signal (`CallOptions`); `with-signal.ts` binds one signal to a whole adapter. `http-transport.ts` is the HTTP side a web-API adapter shares: pacing, the token, a time limit on every attempt, retries. Shared contract tests are in `test-support/adapter-contract.ts`. |
 | `auth/` | Where Drive gets its token: the Google Identity Services client, or a fixed token in tests. |
-| `library/` | The synced database ([spec 6.6](../../docs/photonamous-spec.md#66-the-library-database)). `session.ts` holds `openLibrary` and `LibrarySession`, which is the only way to change the library. `sync.ts` holds the sync engine. Data model: `types.ts`. Edit recipe: `recipe.ts`. |
+| `library/` | The synced database ([spec 6.6](../../docs/photonamous-spec.md#66-the-library-database)). `session.ts` holds `openLibrary` and `LibrarySession`, which is the only way to change the library. `sync.ts` holds the sync engine. Data model: `types.ts`. Edit recipe: `recipe.ts`. File formats: `formats.ts`, the one definition every format, extension, MIME type, file-picker filter and format name is derived from (a new format is one entry there). |
 | `import/` | The import job ([6.8](../../docs/photonamous-spec.md#68-import-and-upload)): hashing, EXIF/TIFF/RAF/HEIF/JPEG XL inspection, previews (with what is said when the browser cannot decode a format, `browser-decode.ts`), RAW+JPEG pairs, staging, resume, waiting for sign-in (`needsSignIn`), interrupted imports and re-picking them (`interrupted.ts`), and adding from storage. |
 | `export/` | The export job ([6.11](../../docs/photonamous-spec.md#611-export)): to the library's Exports folder, as a download, or both, with several downloads zipped as they are made (`zip.ts`, a streaming store-only writer with ZIP64). Export settings and presets, a frame's settings and its layout arithmetic (`frame.ts`: a fixed size, a border), output sharpening's table (`sharpen.ts`: the choices to the engine's numbers), a text watermark's settings and where it lies on the photo (`watermark.ts`, measuring passed in), the EXIF writer, the WebP container (`webp.ts`: the extended form, for an ICC profile and EXIF) and file names. Rendering is injected. |
 | `cache/` | Originals and previews on the device ([6.7](../../docs/photonamous-spec.md#67-storage-on-the-device)): OPFS blob caches, checked downloads, and Keep originals. |
@@ -29,7 +29,7 @@ the adapter. Every folder and file carries the `appProperties`
 `lp.lib` (the library ID) and `lp.role`. Some also carry `lp.device`
 (journal folders, segments, device files), `lp.asset` (exports) or
 `lp.sha` (originals). Files are found by role, never by name.
-`layout.ts` creates the layout and repairs a partly created one.
+`layout.ts` creates the layout and repairs a partly created one; its `ROLES` lists every `lp.role`, and `storageTags` builds a file's properties.
 
 ```
 Photonamous/                 role library
@@ -187,7 +187,7 @@ library (`lock.ts`) allows one writer per device.
     (`purpleHue`, `purpleWidth`, `greenHue`, `greenWidth`). A centre and a
     width, not two ends, so leaves merged from two devices always make a
     range. It is part of the Lens group (copied, pasted and saved in
-    presets with it), and a later group (`LATER_GROUPS`).
+    presets with it).
   - `recipeFromPaths` validates and clamps every leaf, using `RECIPE_RANGES`
     and `rangeForPath`, and ignores unknown paths.
   - A recipe is a value: never changed once made. `recipeToPaths` and
@@ -206,9 +206,11 @@ library (`lock.ts`) allows one writer per device.
     photo's own default, which `library/detail-defaults.ts` `detailOf`
     resolves from the photo's format and ISO. The recipe and its hash
     never hold the resolved number, so copies and presets carry "unset".
-  - Controls added after the first release (`LATER_PATHS`, `LATER_GROUPS`)
-    count in `recipeHash` only when they are set. New fields must keep
-    existing hashes, or every stored preview goes stale.
+  - A setting added from now on goes in `ADDED_SETTINGS` (recipe.ts): it
+    counts in `recipeHash` only when set, so existing hashes are kept;
+    otherwise every stored preview goes stale. The list was emptied
+    before launch (2 Dec 2026), when every setting then known began to
+    count always.
 - **Newer pipelines are never written** (`library/pipeline.ts`). A
   version whose `recipe.pipeline` is newer than this build's
   `PIPELINE_VERSION` was edited on a newer build; this build reads only

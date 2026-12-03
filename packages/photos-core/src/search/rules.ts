@@ -4,6 +4,8 @@
  */
 
 import type { AlbumId, Asset, ColorLabel, ImageFormat, Json, LibrarySession, LibraryView } from '../library/types';
+import { COLOR_LABELS } from '../library/types';
+import { isImageFormat } from '../library/formats';
 import { assetDay, cameraName, isEdited } from './asset-fields';
 
 export type LabelChoice = ColorLabel | 'none';
@@ -33,8 +35,8 @@ export type AssetPredicate = (asset: Asset, view: LibraryView) => boolean;
 
 export const SAVED_SEARCHES_KEY = 'savedSearches';
 
-const LABELS: readonly LabelChoice[] = ['red', 'yellow', 'green', 'blue', 'purple', 'none'];
-const FORMATS: readonly ImageFormat[] = ['raf', 'dng', 'arw', 'cr2', 'nef', 'jpeg', 'png', 'webp', 'avif', 'heic', 'jxl', 'lopsy'];
+/** The label choices a search offers, in the order lists show them. */
+export const LABEL_CHOICES: readonly LabelChoice[] = [...COLOR_LABELS, 'none'];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DEPTH = 8;
 const MAX_RULES = 200;
@@ -163,7 +165,7 @@ export function parseSearchRule(value: unknown): SearchRule | null {
       }
       case 'label': {
         const list = stringList(v['in']);
-        if (!list || !list.every((l) => (LABELS as readonly string[]).includes(l))) return null;
+        if (!list || !list.every((l) => (LABEL_CHOICES as readonly string[]).includes(l))) return null;
         return { kind: 'label', in: list as LabelChoice[] };
       }
       case 'setAside':
@@ -190,7 +192,7 @@ export function parseSearchRule(value: unknown): SearchRule | null {
       }
       case 'format': {
         const list = stringList(v['in']);
-        if (!list || !list.every((f) => (FORMATS as readonly string[]).includes(f))) return null;
+        if (!list || !list.every(isImageFormat)) return null;
         return { kind: 'format', in: list as ImageFormat[] };
       }
       case 'keyword': {

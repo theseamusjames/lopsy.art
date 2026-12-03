@@ -8,33 +8,26 @@ const request: ExportRequest = {
   versionIds: ['v-a', 'v-b', 'v-gone'],
   format: 'jpeg',
   quality: 85,
-  longEdge: 2048,
   destination: 'library',
   name: 'Trip: day 1 ',
 };
 
 describe('export mapping', () => {
   it('maps settings', () => {
-    const defaults = { allowEnlarge: false, pngDepth: 16, zip: true };
-    expect(toExportSettings(request)).toEqual({
-      format: 'jpeg',
-      colorSpace: 'srgb',
-      quality: 0.85,
-      maxLongEdge: 2048,
-      size: { mode: 'long', px: 2048 },
-      ...defaults,
-    });
-    expect(toExportSettings({ ...request, format: 'tiff', colorSpace: 'rec2020', longEdge: null, quality: 0 })).toEqual({
+    expect(toExportSettings(request)).toEqual({ ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg', colorSpace: 'srgb', quality: 0.85, zip: true });
+    expect(toExportSettings({ ...request, format: 'tiff', colorSpace: 'rec2020', quality: 0 })).toEqual({
+      ...DEFAULT_EXPORT_SETTINGS,
       format: 'tiff',
       colorSpace: 'rec2020',
       quality: 0.01,
-      maxLongEdge: null,
-      size: { mode: 'original' },
-      ...defaults,
+      zip: true,
     });
     // The dialog's size choices become the settings' own fields.
     const extras = { size: { mode: 'short' as const, px: 1080 }, allowEnlarge: true, pngDepth: 8 as const, zip: false };
-    expect(toExportSettings({ ...request, extras })).toMatchObject({ ...extras, maxLongEdge: null });
+    expect(toExportSettings({ ...request, extras })).toMatchObject(extras);
+    // Without the dialog's choices, the preset's size.
+    const sized = { ...DEFAULT_EXPORT_SETTINGS, size: { mode: 'long' as const, px: 2048 } };
+    expect(toExportSettings({ ...request, base: sized }).size).toEqual({ mode: 'long', px: 2048 });
     // A preset's other choices (metadata, names) carry over.
     expect(toExportSettings({ ...request, base: { ...DEFAULT_EXPORT_SETTINGS, metadata: 'none' } }).metadata).toBe('none');
   });

@@ -14,6 +14,7 @@ import type { FileId, StorageAdapter } from '../storage/types';
 import type { ExportSettings } from '../export/types';
 import type { Recipe, RecipeGroupId } from './recipe';
 import type { CameraProfileRef } from './camera-profiles';
+import type { ImageFormat } from './formats';
 
 export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 
@@ -93,8 +94,11 @@ export interface OpEnvelope {
 }
 
 export type Rating = 0 | 1 | 2 | 3 | 4 | 5;
-export type ColorLabel = 'red' | 'yellow' | 'green' | 'blue' | 'purple';
-export type ImageFormat = 'raf' | 'dng' | 'arw' | 'cr2' | 'nef' | 'jpeg' | 'png' | 'webp' | 'avif' | 'heic' | 'jxl' | 'lopsy';
+/** The colour labels, in the order lists show them: the one definition every label list derives from. */
+export const COLOR_LABELS = ['red', 'yellow', 'green', 'blue', 'purple'] as const;
+export type ColorLabel = (typeof COLOR_LABELS)[number];
+/** The formats are defined once, in formats.ts. */
+export type { ImageFormat };
 
 export interface CameraInfo {
   readonly make: string;

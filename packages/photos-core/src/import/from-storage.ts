@@ -14,8 +14,6 @@ import type { AlbumId, AssetId, ImageFormat, LibrarySession, LibraryView, NewAss
 import { isStorageError } from '../storage/errors';
 import { notifyAll } from '../listeners';
 import { shownMessage } from '../shown-message';
-import { withSignIn } from '../auth/sign-in-wait';
-import type { SignInGate } from '../auth/types';
 import type { FileId, StoredFile } from '../storage/types';
 import { ensureFolderPath, originalsFolderSegments } from './folders';
 import type { FolderCache } from './folders';
@@ -26,6 +24,7 @@ import { renderImportPreviews } from './render-previews';
 import { PAIRED_PICTURE_FORMATS, isRawJpegPair, pairCandidatesByName } from './pairs';
 import type { PairableFile } from './pairs';
 import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars, sidecarCameraProfiles } from '../xmp/sidecars';
+import { ROLES, storageTags } from '../library/layout';
 import type { EmbeddedPreview, ImportItem, ImportItemState, ImportJob, ImportOptions, ImportProgress, PreviewRenderer } from './types';
 
 export interface StorageImportOptions extends ImportOptions {
@@ -43,11 +42,11 @@ export interface StorageImportContext {
   readonly recipe?: Recipe;
   readonly keywords?: readonly string[];
   readonly albumId?: AlbumId;
-  /** The storage's sign-in: work refused for sign-in waits for its next token instead of failing (auth/sign-in-wait.ts). */
-  readonly signIn?: SignInGate;
 }
 
 const PROGRESS_INTERVAL_MS = 100;
+/** Picked files' facts looked up this many at a time. */
+const FACT_LOOKUPS_AT_ONCE = 8;
 const TERMINAL: ReadonlySet<ImportItemState> = new Set(['duplicate', 'unsupported', 'done', 'failed', 'skipped', 'stopped']);
 
 /** MIME types worth downloading to look at; the magic bytes decide after that. */
@@ -146,16 +145,9 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
     if (stopped) throw new Stopped();
   };
 
-  // Sign-in: a refusal waits for the next token (the job says so: needsSignIn), then the same call runs again.
-  let waitingForSignIn = 0;
-  const onWait = (waiting: boolean) => {
-    waitingForSignIn += waiting ? 1 : -1;
-    snapshot = null;
-    notify();
-  };
-  const storage = <T>(call: () => Promise<T>): Promise<T> => withSignIn(ctx.signIn ?? null, call, { signal: abort.signal, onWait });
+  // Every storage call waits for sign-in in the session's adapter (the app's sign-in adapter), as the import job's do.
   // The library's camera profiles, for a sidecar that names one (crs:CameraProfile).
-  const cameraProfiles = sidecarCameraProfiles(() => storage(() => session.listCameraProfiles()));
+  const cameraProfiles = sidecarCameraProfiles(() => session.listCameraProfiles());
 
   let indexedView: LibraryView | null = null;
   let libraryBySha = new Map<string, AssetId>();
@@ -195,7 +187,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
   const duplicateNote = async (work: Work, assetId: AssetId, sha: string): Promise<{ error?: string }> => {
     if (!work.sidecar || existingAsset(sha) !== assetId) return {};
     const sidecarId = work.sidecar.id;
-    const blob = await storage(() => session.adapter.readContent(sidecarId, { signal: abort.signal })).catch(() => null);
+    const blob = await session.adapter.readContent(sidecarId, { signal: abort.signal }).catch(() => null);
     if (!blob) return { error: 'Photo already in the library; its XMP sidecar could not be read' };
     return { error: await applySidecarToExisting(session, assetId, blob, cameraProfiles) };
   };
@@ -210,9 +202,9 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
     const onProgress = (received: number) => patch(work.index, { sentBytes: received }, false);
     if (originalsCache && file.sha256) {
       const ref = { fileId: file.id, sha256: file.sha256, byteSize: file.size };
-      return storage(() => originalsCache.readOriginal(session.adapter, ref, { signal: abort.signal, onProgress }));
+      return originalsCache.readOriginal(session.adapter, ref, { signal: abort.signal, onProgress });
     }
-    return storage(() => session.adapter.readContent(file.id, { signal: abort.signal, onProgress }));
+    return session.adapter.readContent(file.id, { signal: abort.signal, onProgress });
   };
 
   const finish = (work: Work, state: ImportItemState, change: Partial<ImportItem> = {}, outcome: AssetId | null = null) => {
@@ -313,14 +305,13 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
       if (options.move) {
         const modified = Date.parse(file.modifiedTime);
         const segments = originalsFolderSegments(metadata.capturedAt, Number.isNaN(modified) ? now() : new Date(modified));
-        const folderId = await storage(() =>
-          ensureFolderPath(session.adapter, session.layout.originalsId, segments, folderCache, { 'lp.lib': session.libraryId }),
-        );
+        const folderId = await ensureFolderPath(session.adapter, session.layout.originalsId, segments, folderCache, { 'lp.lib': session.libraryId });
         checkStopped();
-        if (file.parentId !== folderId) placed = await storage(() => session.adapter.move(file.id, folderId));
+        if (file.parentId !== folderId) placed = await session.adapter.move(file.id, folderId);
       }
-      placed = await storage(() =>
-        session.adapter.updateProperties(file.id, { 'lp.lib': session.libraryId, 'lp.role': 'original', 'lp.asset': work.assetId, 'lp.sha': sha }),
+      placed = await session.adapter.updateProperties(
+        file.id,
+        storageTags(session.libraryId, ROLES.original, { 'lp.asset': work.assetId, 'lp.sha': sha }),
       );
 
       const asset: NewAsset = {
@@ -357,7 +348,8 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
       let note = previews.error;
       if (work.sidecar) {
         const sidecar = work.sidecar;
-        const applied = await storage(() => session.adapter.readContent(sidecar.id, { signal: abort.signal }))
+        const applied = await session.adapter
+          .readContent(sidecar.id, { signal: abort.signal })
           .then((blob) => applySidecarFile(session, assetId, versionId, blob, metadata.orientation, cameraProfiles))
           .catch(() => null);
         if (!applied) note = 'Its XMP sidecar could not be read';
@@ -367,7 +359,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
           const preview = previews[size];
           if (!preview) continue;
           try {
-            await storage(() => uploadPreview(assetId, versionId, size, preview));
+            await uploadPreview(assetId, versionId, size, preview);
           } catch (error) {
             note = `Preview not uploaded: ${errorMessage(error)}`;
           }
@@ -396,7 +388,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
         parentId: session.layout.previewsId,
         name: `${assetId}.${versionId}.${PREVIEW_SIZES[size]}.jpg`,
         mimeType: 'image/jpeg',
-        properties: { 'lp.lib': session.libraryId, 'lp.role': 'preview', 'lp.asset': assetId },
+        properties: storageTags(session.libraryId, ROLES.preview, { 'lp.asset': assetId }),
       },
       preview.blob,
       { signal: abort.signal },
@@ -414,22 +406,27 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
   let pairOf = new Map<string, string>();
 
   const getProgress = (): ImportProgress => {
-    snapshot ??= { items: items.slice(), finished, needsSignIn: waitingForSignIn > 0 && !finished && !stopped, ...(stopped ? { stopped: true } : {}) };
+    snapshot ??= { items: items.slice(), finished, ...(stopped ? { stopped: true } : {}) };
     return snapshot;
   };
 
   const done = (async () => {
-    // File facts first (cheap), so names are known for pairing before any download.
-    await Promise.all(
-      works.map(async (work) => {
+    // File facts first (cheap), so names are known for pairing before any download: a few lookups at a time,
+    // not one request per picked file at once, and the names told with the byte progress, not one notice per answer.
+    let nextFact = 0;
+    const factFinder = async () => {
+      for (let i = nextFact++; i < works.length; i = nextFact++) {
+        const work = works[i];
+        if (!work) continue;
         try {
-          work.file = await storage(() => session.adapter.getFile(work.fileId));
+          work.file = await session.adapter.getFile(work.fileId);
         } catch {
           work.file = null;
         }
-        if (work.file) patch(work.index, { fileName: work.file.name, byteSize: work.file.size });
-      }),
-    );
+        if (work.file) patch(work.index, { fileName: work.file.name, byteSize: work.file.size }, false);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(FACT_LOOKUPS_AT_ONCE, works.length) }, factFinder));
     const applySidecars = options.applySidecars ?? true;
     const names = works.map((w) => w.file?.name ?? '');
     const match = matchSidecars(names);

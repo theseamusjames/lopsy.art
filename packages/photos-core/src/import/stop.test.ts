@@ -47,7 +47,6 @@ async function start(options: { padding?: number; harness?: { chunkSize?: number
     queueStore,
     staging,
     retryDelaysMs: options.retry ?? [1, 1, 1, 1, 1],
-    authorization: h.tokens,
     options: { concurrency: 3 },
   });
   return { h, job, queueStore, staging };
@@ -160,9 +159,8 @@ describe('Stop', () => {
 
   it('while waiting for sign-in: it ends at once, and what is left in Drive is cleared once there is a token', async () => {
     const run = await start({ before: (h) => h.advance(61 * MINUTE) });
-    await vi.waitFor(() => expect(run.job.getProgress().needsSignIn).toBe(true));
+    await vi.waitFor(() => expect(run.h.tokens.signInState()).toBe('needed'));
     await stop(run.job);
-    expect(run.job.getProgress().needsSignIn).toBe(false);
     // Drive cannot be reached without a token: the record stays, marked stopped, and a reload does not resume it.
     await vi.waitFor(async () => expect(await run.staging.list()).toEqual([]));
     const reloaded = await resumeImports({ session: run.h.session, previewRenderer: renderer, queueStore: run.queueStore, staging: run.staging, now: () => new Date(run.h.now()), locks: new InProcessImportLocks() });

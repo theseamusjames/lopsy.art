@@ -516,7 +516,7 @@ test.describe('perspective in what reads the document', () => {
     expect(jpegSize(new Uint8Array(own))).toEqual(expected);
 
     // The export renderer (the app's Export dialog) makes the same picture.
-    const rendered = await exportBytes(page, { format: 'jpeg', quality: 0.92, maxLongEdge: null, metadata: 'none' }, {});
+    const rendered = await exportBytes(page, { format: 'jpeg', quality: 0.92, metadata: 'none' }, {});
     expect(jpegSize(new Uint8Array(rendered))).toEqual(expected);
     const d = regionDifference(await decodeInPage(page, own), await decodeInPage(page, rendered), null).outside;
     console.log(`the Edit view's export against the export renderer's: ${JSON.stringify(d)}`);

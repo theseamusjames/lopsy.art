@@ -5,15 +5,9 @@
  * RAW+HEIF): it pairs the same way, and "JPEG" below means either.
  */
 
-import type { ImageFormat } from '../library/types';
+import { PAIRED_PICTURE_EXTENSIONS, PAIRED_PICTURE_FORMATS, RAW_EXTENSIONS, RAW_FORMATS, type ImageFormat } from '../library/formats';
 
-export const RAW_FORMATS: ReadonlySet<ImageFormat> = new Set(['raf', 'dng', 'arw', 'cr2', 'nef']);
-
-const RAW_EXTENSIONS = new Set(['raf', 'dng', 'arw', 'cr2', 'nef']);
-const JPEG_EXTENSIONS = new Set(['jpg', 'jpeg', 'heic', 'heif', 'hif']);
-
-/** The formats of the camera's own picture beside its RAW: JPEG, or HEIF (import's 'heic'). */
-export const PAIRED_PICTURE_FORMATS: ReadonlySet<ImageFormat> = new Set<ImageFormat>(['jpeg', 'heic']);
+export { PAIRED_PICTURE_FORMATS };
 const PAIR_WINDOW_MS = 2000;
 
 function splitName(name: string): { base: string; ext: string } {
@@ -71,7 +65,7 @@ export function pairCandidatesByName(files: readonly PairCandidate[]): Map<strin
   const out = new Map<string, string>();
   for (const f of files) {
     const { base, ext } = splitName(f.name);
-    if (!JPEG_EXTENSIONS.has(ext)) continue;
+    if (!PAIRED_PICTURE_EXTENSIONS.has(ext)) continue;
     const raw = raws.get(base)?.shift();
     if (raw !== undefined) out.set(f.id, raw);
   }

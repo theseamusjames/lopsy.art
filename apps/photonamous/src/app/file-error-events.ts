@@ -10,6 +10,7 @@ import { engineReason, formatFromName, type FileError, type FileFormat } from '@
 import type { ImportItem } from '@lopsy/photos-core/import/types';
 import { MAX_ORIGINAL_BYTES } from '@lopsy/photos-core/import/importer';
 import { cannotDecodeSentence, noPreviewNote, type BrowserDecodedFormat } from '@lopsy/photos-core/import/browser-decode';
+import { BROWSER_DECODED_FORMATS, PHOTO_FORMATS, RAW_FORMATS, type ImageFormat } from '@lopsy/photos-core/library/formats';
 import type { FullSizeOutcome } from '../engine/full-size';
 
 /** Files an import sheet leaves out because the app does not read their type: one event per format, with the count. */
@@ -22,15 +23,19 @@ export function skippedFileErrors(names: readonly string[]): FileError[] {
   return [...counts].map(([format, count]) => ({ kind: 'unsupported-type', reason: 'File type not supported', format, count }));
 }
 
-/** Formats the importer reads; a file of one of these it refuses was named as one and is not one. */
-const READABLE: ReadonlySet<FileFormat> = new Set(['raf', 'dng', 'arw', 'cr2', 'nef', 'jpeg', 'png', 'webp', 'avif', 'heic', 'jxl']);
+/**
+ * Every library format is one an event may name (a compile error here
+ * says a new format needs adding to tracking's `FILE_FORMATS`).
+ */
+const asFileFormats = (formats: Iterable<ImageFormat>): ReadonlySet<FileFormat> => new Set<FileFormat>(formats);
 
-const BROWSER_DECODED: readonly BrowserDecodedFormat[] = ['avif', 'heic', 'jxl'];
+/** Formats the importer reads; a file of one of these it refuses was named as one and is not one. */
+const READABLE = asFileFormats(PHOTO_FORMATS);
 
 /** An imported photo with no preview because this browser cannot decode its format (its import note says so). */
 function noPreviewError(item: ImportItem): Omit<FileError, 'count'> | null {
   if (item.state !== 'done' || item.error === null) return null;
-  const format = BROWSER_DECODED.find((f) => item.error === noPreviewNote(f));
+  const format = BROWSER_DECODED_FORMATS.find((f) => item.error === noPreviewNote(f));
   return format ? { kind: 'decode-failed', reason: noPreviewNote(format), format } : null;
 }
 
@@ -101,7 +106,7 @@ export function reducedExportFileError(cause: 'settings' | 'failed', format: Fil
   };
 }
 
-const RAW_FORMATS: ReadonlySet<FileFormat> = new Set(['raf', 'dng', 'arw']);
+const RAW_FILE_FORMATS = asFileFormats(RAW_FORMATS);
 
 /** The fixed sentences of a RAW decode that went wrong after the engine took the file. */
 const RAW_FIXED = new Set(['The RAW file decoded to an empty image']);
@@ -119,7 +124,7 @@ export function openFailureFileError(
   format: FileFormat,
   fileName: string | null,
 ): FileError {
-  if (RAW_FORMATS.has(format)) {
+  if (RAW_FILE_FORMATS.has(format)) {
     if (engineSentence !== null) {
       return { kind: 'raw-refused', reason: engineReason(engineSentence, 'RAW file could not be decoded', fileName), format };
     }

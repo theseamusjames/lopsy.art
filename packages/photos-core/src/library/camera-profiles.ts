@@ -23,9 +23,10 @@
 
 import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
 import type { LibraryLayout } from './types';
+import { ROLES } from './layout';
 
-export const CAMERA_PROFILE_ROLE = 'camera-profile';
-export const CAMERA_PROFILES_FOLDER_ROLE = 'camera-profiles';
+export const CAMERA_PROFILE_ROLE = ROLES.cameraProfile;
+export const CAMERA_PROFILES_FOLDER_ROLE = ROLES.cameraProfiles;
 export const CAMERA_PROFILES_FOLDER_NAME = 'Camera profiles';
 /** A recipe's `profile.id` for a profile the user added starts with this. */
 export const CAMERA_PROFILE_PREFIX = 'dcp:';

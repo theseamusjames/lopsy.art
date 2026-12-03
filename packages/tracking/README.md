@@ -54,9 +54,13 @@ as an event name. Neither call throws into its caller, and each answers
 whether the service took the event (false where the page has none: in
 development, in tests, behind a blocker).
 
-## What may never be sent
+## What `file_error` may never send
 
-Nothing that identifies the person or the file: no file name or path, no
+This rule is `error`'s, the `file_error` event's: the events `event`
+sends carry what their caller passes, and each says what it sends where
+it is sent (the guestbook sends what the person wrote for it, to be
+shown). A `file_error` carries nothing that identifies the person or the
+file: no file name or path, no
 title, no folder or album name, no storage or Drive id, no account id, no
 text from the file's metadata (camera serial, owner, lens serial, GPS), no
 text the person typed, and no message shown to the person that contains

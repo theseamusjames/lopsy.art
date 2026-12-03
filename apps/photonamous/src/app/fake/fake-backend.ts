@@ -30,6 +30,7 @@ import {
   type StorageChoice,
 } from '../backend';
 import { baseNameOf, extensionOf, isPhotoFile, isRawFile } from '../../import/import-summary';
+import { MIME_TYPES, formatFromExtension } from '@lopsy/photos-core/library/formats';
 import { FakeSession, fakeId } from './fake-session';
 import { importedFileOf, readFakePreview, rememberImportedFile, rememberPreview } from './fake-previews';
 import { seedLibrary } from './fake-seed';
@@ -38,23 +39,6 @@ const LABELS: Record<StorageChoice, string> = {
   'google-drive': 'Google Drive',
   browser: 'This browser',
   'local-folder': 'Pictures',
-};
-
-const MIME: Record<string, string> = {
-  raf: 'image/x-fuji-raf',
-  dng: 'image/x-adobe-dng',
-  arw: 'image/x-sony-arw',
-  cr2: 'image/x-canon-cr2',
-  nef: 'image/x-nikon-nef',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  png: 'image/png',
-  webp: 'image/webp',
-  avif: 'image/avif',
-  heic: 'image/heic',
-  heif: 'image/heif',
-  hif: 'image/heic',
-  jxl: 'image/jxl',
 };
 
 function asFake(session: LibrarySession): FakeSession {
@@ -118,14 +102,15 @@ function fakeImport(files: readonly File[], session: FakeSession, options: Parti
         if (options.skipDuplicates !== false && known.has(sha)) return update(i, { state: 'duplicate' }), null;
         known.add(sha);
         const stem = baseNameOf(file.webkitRelativePath || file.name);
+        const format = formatFromExtension(ext) ?? 'jpeg';
         const { assetId } = session.addAsset({
           kind: 'original',
           fileId: fakeId('file'),
           sha256: sha,
           fileName: file.name,
           byteSize: file.size,
-          format: ext === 'raf' ? 'raf' : ext === 'dng' ? 'dng' : ext === 'arw' ? 'arw' : ext === 'cr2' ? 'cr2' : ext === 'nef' ? 'nef' : ext === 'png' ? 'png' : ext === 'webp' ? 'webp' : ext === 'avif' ? 'avif' : ext === 'heic' || ext === 'heif' || ext === 'hif' ? 'heic' : ext === 'jxl' ? 'jxl' : 'jpeg',
-          mimeType: MIME[ext] ?? 'application/octet-stream',
+          format,
+          mimeType: MIME_TYPES[format],
           capturedAt: null,
           importedAt: new Date().toISOString(),
           importId,

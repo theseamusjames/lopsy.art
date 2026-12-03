@@ -90,10 +90,11 @@ export interface ImportProgress {
   readonly items: readonly ImportItem[];
   readonly finished: boolean;
   /**
-   * The storage refused the sign-in (an expired or refused token) and no
-   * new one can be had without the person: the job waits, nothing failed,
-   * and it carries on by itself once `ImportContext.authorization` says a
-   * new token was taken (the UI's Reconnect). Absent means false.
+   * The storage refused the sign-in and no new token can be had without
+   * the person: the job's storage calls wait in the session's adapter,
+   * nothing failed, and it carries on by itself after Reconnect. Never set
+   * by the jobs themselves: the app adds it from its token source's state
+   * (its `flagSignInWait`). Absent means false.
    */
   readonly needsSignIn?: boolean;
   /**
@@ -101,13 +102,6 @@ export interface ImportProgress {
    * imported are 'stopped'), and what it had half done is cleared away.
    */
   readonly stopped?: boolean;
-}
-
-/** Says when the storage's sign-in has a new token; a job waiting for sign-in then carries on. */
-export interface AuthorizationSignal {
-  subscribe(listener: () => void): () => void;
-  /** Told that work waits for Reconnect (the app's header says so); see SignInGate. */
-  markSignInNeeded?(): void;
 }
 
 export interface ImportOptions {

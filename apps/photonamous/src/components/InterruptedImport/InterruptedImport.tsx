@@ -10,9 +10,10 @@ import { plural } from '../../import/import-summary';
 import { INTERRUPTED_REMEDY, NOT_IMPORTED_FILE_NAME, interruptedAnnouncement, interruptedHeadline } from '../../import/interrupted-words';
 import { Button } from '../Button/Button';
 import { IconButton } from '../IconButton/IconButton';
+import { photoAccept } from '@lopsy/photos-core/library/formats';
 import styles from './InterruptedImport.module.css';
 
-const ACCEPT = '.raf,.dng,.arw,.cr2,.nef,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.hif,.jxl,.xmp,image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/jxl';
+const ACCEPT = photoAccept(['.xmp']);
 
 /**
  * What a reload left of an import whose files were never staged on this

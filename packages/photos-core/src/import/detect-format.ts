@@ -5,33 +5,8 @@ import { isJxl } from './jxl';
 import { TiffTag, findCfaImageIfd, getString, openTiff, readIfd } from './tiff';
 import type { TiffFile, TiffIfd } from './tiff';
 
-export const MIME_TYPES: Readonly<Record<ImageFormat, string>> = {
-  raf: 'image/x-fuji-raf',
-  dng: 'image/x-adobe-dng',
-  arw: 'image/x-sony-arw',
-  cr2: 'image/x-canon-cr2',
-  nef: 'image/x-nikon-nef',
-  jpeg: 'image/jpeg',
-  png: 'image/png',
-  webp: 'image/webp',
-  avif: 'image/avif',
-  heic: 'image/heic',
-  jxl: 'image/jxl',
-  lopsy: 'application/x-lopsy',
-};
-
-/**
- * The MIME types a file that import reads may carry in someone's storage:
- * each format's own, and `application/octet-stream`, which is what a file
- * has when whatever put it there did not know its type. A file picker is
- * filtered to these; the magic bytes still decide what a picked file is.
- */
-export const IMPORTABLE_MIME_TYPES: readonly string[] = [
-  ...new Set(Object.values(MIME_TYPES)),
-  // A HEIF that is not HEVC (or whose uploader called it so); import's 'heic' takes both.
-  'image/heif',
-  'application/octet-stream',
-];
+/** Defined once, with every format, in library/formats.ts; re-exported for import's readers. */
+export { IMPORTABLE_MIME_TYPES, MIME_TYPES } from '../library/formats';
 
 function startsWith(bytes: Uint8Array, text: string): boolean {
   if (bytes.length < text.length) return false;

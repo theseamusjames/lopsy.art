@@ -220,9 +220,9 @@ function means(image: Decoded, full: number): V3[] {
   return PATCHES.map((_, i) => regionStats(image, middle(i)).mean.map((v) => v / full) as V3);
 }
 
-const PNG16 = { format: 'png', pngDepth: 16, maxLongEdge: null, metadata: 'none', quality: 1 };
-const TIFF = { format: 'tiff', maxLongEdge: null, metadata: 'none' };
-const JPEG = { format: 'jpeg', maxLongEdge: null, metadata: 'none', quality: 0.95 };
+const PNG16 = { format: 'png', pngDepth: 16, metadata: 'none', quality: 1 };
+const TIFF = { format: 'tiff', metadata: 'none' };
+const JPEG = { format: 'jpeg', metadata: 'none', quality: 0.95 };
 
 /** Each patch of `file` against the sRGB file's taken into `space`, within `tolerance` (0..1) on every channel. */
 function expectInSpace(label: string, file: V3[], srgb: V3[], space: 'adobe-rgb' | 'prophoto', tolerance: number): void {
@@ -291,7 +291,7 @@ test.describe('the print spaces', () => {
     expectInSpace('Adobe RGB 8-bit PNG', means(decodePng(adobePng8), 255), srgb, 'adobe-rgb', 1.5 / 255);
 
     // At another size the browser resizes the engine's picture: still the file's numbers, still tagged.
-    const smaller = await harnessExport(page, { ...JPEG, colorSpace: 'adobe-rgb', size: { mode: 'long', px: 600 }, maxLongEdge: 600 });
+    const smaller = await harnessExport(page, { ...JPEG, colorSpace: 'adobe-rgb', size: { mode: 'long', px: 600 } });
     expect(iccDescription(jpegProfile(smaller) ?? Buffer.alloc(0))).toBe('Adobe RGB (1998) compatible');
     const half = await decodeInPage(page, smaller);
     expect([half.width, half.height]).toEqual([600, 400]);

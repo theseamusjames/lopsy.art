@@ -183,12 +183,12 @@ describe('areas in the recipe', () => {
     expect(copy.values[areaEffectPath(copy.id, 'tone.whites')]).toBe(30);
   });
 
-  it("writes an area's unset sharpening and noise leaves as 0 and reads a 0 there back as unset", () => {
+  it("writes an area's unset sharpening and noise leaves as null and reads a 0 there back as unset", () => {
     const { recipe, id } = withArea(DEFAULT_RECIPE, 'radial', 1000);
     const fx = (path: string) => areaEffectPath(id, path);
     const sharpened = recipeFromPaths({ ...recipeToPaths(recipe), [fx('sharpness.amount')]: 30 });
     const paths = recipeToPaths(sharpened);
-    expect([...PHOTO_DEFAULT_PATHS].map((path) => paths[fx(path)])).toEqual([30, 0, 0, 0]);
+    expect([...PHOTO_DEFAULT_PATHS].map((path) => paths[fx(path)])).toEqual([30, null, null, null]);
     const effects = liveAreas(sharpened)[0]!.effects;
     expect(effects.sharpness).toEqual({ amount: 30, radius: 1, edges: null });
     expect(effects.noise).toEqual({ luminance: null, color: null, detail: 50 });
@@ -201,8 +201,8 @@ describe('areas in the recipe', () => {
     expect(liveAreas(back)[0]!.effects).toBe(liveAreas(recipe)[0]!.effects);
     expect(recipeHash(back)).toBe(recipeHash(recipe));
     expect(sanitizeRecipeValues({ [fx('sharpness.amount')]: null, [fx('noise.color')]: 'x', [fx('noise.luminance')]: 12 })).toEqual({
-      [fx('sharpness.amount')]: 0,
-      [fx('noise.color')]: 0,
+      [fx('sharpness.amount')]: null,
+      [fx('noise.color')]: null,
       [fx('noise.luminance')]: 12,
     });
   });
@@ -437,10 +437,10 @@ describe('masks made of components', () => {
       'areas.0190a1b3-radial.adjustments.saturation': 25,
       'areas.0190a1b3-radial.fx.tone.whites': 20,
     });
-    expect(recipeHash(pinned)).toBe('4e8c0a724c0765c8');
+    expect(recipeHash(pinned)).toBe('51822455efdf371f');
     const linear = addArea(DEFAULT_RECIPE, 'linear', 'id-linear')!;
     const radial = addArea(DEFAULT_RECIPE, 'radial', 'id-radial')!;
-    expect(recipeHash(apply(DEFAULT_RECIPE, { ...linear.values, ...radial.values }))).toBe('a84c375541c909c7');
+    expect(recipeHash(apply(DEFAULT_RECIPE, { ...linear.values, ...radial.values }))).toBe('3ee45d8ac37ec970');
     const zero = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, temperature: 0, tint: 0, saturation: 0, localContrast: 0 };
     expect(linear.values).toEqual({
       'areas.id-linear.deleted': false,
@@ -692,14 +692,14 @@ describe('masks made of components', () => {
       [`areas.${a.id}.parts.BBBBBBBBBBBB.range`]: { lo: 30, hi: 80, soft: 12 },
       [`areas.${a.id}.parts.CCCCCCCCCCCC.range`]: { hue: 200, chroma: 40, range: 25, soft: 15 },
     });
-    expect(recipeHash(recipe)).toBe('be70690759ce6a37');
+    expect(recipeHash(recipe)).toBe('961a3f1eb20a12c4');
     // Read back from its paths, and with Smoothness 0 and Follow edges off written out, still the same.
-    expect(recipeHash(recipeFromPaths(recipeToPaths(recipe)))).toBe('be70690759ce6a37');
+    expect(recipeHash(recipeFromPaths(recipeToPaths(recipe)))).toBe('961a3f1eb20a12c4');
     const zeroed = apply(recipe, {
       [`areas.${a.id}.parts.BBBBBBBBBBBB.range`]: { lo: 30, hi: 80, soft: 12, smooth: 0 },
       ...strokeValues(a.id, BASE_COMPONENT, 'AAAAAAAAAAAB', { p: [8000, 8000], s: 0.05, f: 0, w: 100, e: true }),
     });
-    expect(recipeHash(zeroed)).toBe('be70690759ce6a37');
+    expect(recipeHash(zeroed)).toBe('961a3f1eb20a12c4');
   });
 
   it("keeps a range's Smoothness and a stroke's Follow edges only when on, so masks made before keep their leaves and hash", () => {

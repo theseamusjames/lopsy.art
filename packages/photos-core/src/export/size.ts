@@ -44,13 +44,11 @@ export function sizeProblem(size: unknown): string {
     : `The size must be a whole number of pixels, at most ${MAX_EXPORT_SIDE}.`;
 }
 
-/** The settings' size, with settings saved before `size` read from their long edge. */
-export function exportSizeOf(settings: { readonly size?: ExportSize; readonly maxLongEdge: number | null }): ExportSize {
-  if (settings.size) return settings.size;
-  return settings.maxLongEdge !== null ? { mode: 'long', px: settings.maxLongEdge } : { mode: 'original' };
-}
-
-/** The long edge that `maxLongEdge` can carry for a size: only a long edge, without enlarging. */
+/**
+ * The most a file of this size can measure on its long edge, whatever the
+ * photo's size: only a long edge without enlarging gives one; null for any
+ * other size (which depends on the photo's).
+ */
 export function maxLongEdgeFor(size: ExportSize, allowEnlarge: boolean): number | null {
   return size.mode === 'long' && !allowEnlarge ? size.px : null;
 }

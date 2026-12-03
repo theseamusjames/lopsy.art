@@ -17,7 +17,7 @@
 
 import { DEFAULT_RECIPE, recipeFromPaths, recipeToPaths } from '../library/recipe';
 import type { CropRect, Recipe, RecipeLeaf } from '../library/recipe';
-import type { ColorLabel } from '../library/types';
+import { COLOR_LABELS, type ColorLabel } from '../library/types';
 import { crsToRecipePaths, type KelvinScale } from './crs-mapping';
 import { XML_NAMESPACE, attribute, parseXml, walk } from './xml';
 import type { XmlElement } from './xml';
@@ -34,16 +34,30 @@ export const NS = {
 
 /** Sidecars bigger than this are not read. */
 export const MAX_XMP_CHARS = 2 * 1024 * 1024;
+/** A sidecar file larger than this is not read at all: twice the characters, for UTF-16. */
+export const MAX_XMP_BYTES = 2 * MAX_XMP_CHARS;
 const MAX_KEYWORDS = 1000;
 const MAX_TEXT = 10_000;
 
-const LABELS: Readonly<Record<string, ColorLabel>> = {
-  red: 'red',
-  yellow: 'yellow',
-  green: 'green',
-  blue: 'blue',
-  purple: 'purple',
-};
+/**
+ * A sidecar file's text, or null when it is too large to be a sidecar
+ * (checked before it is read). XMP may be UTF-8 or UTF-16 (XMP spec part
+ * 1, 7.1): a byte-order mark says which, and without one the first
+ * character, always `<`, does (XML 1.0 appendix F).
+ */
+export async function readXmpText(file: Blob): Promise<string | null> {
+  if (file.size > MAX_XMP_BYTES) return null;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const [a, b, c] = [bytes[0], bytes[1], bytes[2]];
+  if (a === 0xff && b === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  if (a === 0xfe && b === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+  if (a === 0x3c && b === 0x00) return new TextDecoder('utf-16le').decode(bytes);
+  if (a === 0x00 && b === 0x3c) return new TextDecoder('utf-16be').decode(bytes);
+  return new TextDecoder('utf-8').decode(a === 0xef && b === 0xbb && c === 0xbf ? bytes.subarray(3) : bytes);
+}
+
+/** xmp:Label text, lower case, to our label. A map, so a label such as `constructor` finds nothing. */
+const LABELS: ReadonlyMap<string, ColorLabel> = new Map(COLOR_LABELS.map((label) => [label, label]));
 
 export interface XmpData {
   /** 0 to 5; null when absent. */
@@ -175,7 +189,7 @@ export function readXmp(
     }
   }
   const labelText = text(props, NS.xmp, 'Label');
-  const label = labelText ? (LABELS[labelText.trim().toLowerCase()] ?? null) : null;
+  const label = labelText ? (LABELS.get(labelText.trim().toLowerCase()) ?? null) : null;
 
   const keywords: string[] = [];
   const seen = new Set<string>();

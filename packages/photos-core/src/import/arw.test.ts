@@ -176,8 +176,10 @@ describe.skipIf(!arwDir)('the real ARW sample (LOPSY_ARW_SAMPLES)', () => {
     const asset = session.getView().assets.get(result.items[0]?.assetId ?? '');
     expect(asset).toMatchObject({ format: 'arw', mimeType: 'image/x-sony-arw', width: 7008, height: 4672 });
     expect(asset?.camera).toEqual({ make: 'SONY', model: 'ILCE-7M4' });
-    expect(calls.length).toBeGreaterThan(0);
-    expect(calls.every((c) => c.type === 'image/jpeg' && c.bytes === SAMPLE_JPEGS.full.length && c.orientation === 1)).toBe(true);
+    // The screen preview from the camera's full JPEG; the thumbnail from that preview (render-previews.ts).
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({ type: 'image/jpeg', bytes: SAMPLE_JPEGS.full.length, orientation: 1 });
+    expect(calls[1]).toMatchObject({ type: 'image/jpeg', orientation: 1 });
     const folder = await adapter.getFile((await adapter.getFile(asset?.fileId ?? ''))?.parentId ?? '');
     expect(folder?.name).toBe('2023-10-19');
   });

@@ -4,9 +4,10 @@
  * into its date folder, verified against the adapter's checksum and only
  * then added to the library. Failures are per file and never stop the job.
  *
- * A refused or expired sign-in is not a failure: the upload stage waits
- * (`needsSignIn`) until `authorization` says a new token was taken, then
- * tries the same work again, a resumable upload from where Drive has it.
+ * A refused or expired sign-in is not a failure, and not this job's
+ * concern: the session's adapter makes every call wait for sign-in (the
+ * app's sign-in adapter), a resumable upload going on from where Drive has
+ * it. A full storage pauses the job, saying so, to be resumed.
  *
  * With a queue store and a staging store, a job survives a reload:
  * `resumeImports` rebuilds it from the queue and continues each unfinished
@@ -34,8 +35,8 @@ import type { ImportItemRecord, ImportJobRecord, ImportQueueStore } from './queu
 import { InterruptedIndex, type InterruptedMatch } from './interrupted';
 import type { StagingStore } from './staging';
 import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars, sidecarCameraProfiles } from '../xmp/sidecars';
+import { ROLES, storageTags } from '../library/layout';
 import type {
-  AuthorizationSignal,
   EmbeddedPreview,
   ImageMetadata,
   ImportItem,
@@ -52,6 +53,34 @@ export const DEFAULT_IMPORT_OPTIONS: ImportOptions = { skipDuplicates: true, raw
 export const MAX_ORIGINAL_BYTES = 1024 * 1024 * 1024;
 
 export const PREVIEW_SIZES = { thumb: 512, screen: 2048 } as const;
+
+/**
+ * How many bytes of whole files an import holds in memory at once to hash
+ * and inspect them; a file larger than this is read alone. A phone passes
+ * 0 (`ImportContext.readBytes`): one file at a time.
+ */
+export const MAX_READ_BYTES = 150 * 1024 * 1024;
+
+/** Work that holds `bytes` in memory, run while the held total stays within a limit (one piece always runs). */
+class ByteBudget {
+  private used = 0;
+  private readonly waiting: (() => void)[] = [];
+  constructor(private readonly limit: number) {}
+
+  async with<T>(bytes: number, run: () => Promise<T>): Promise<T> {
+    while (this.used > 0 && this.used + bytes > this.limit) await new Promise<void>((resolve) => this.waiting.push(resolve));
+    this.used += bytes;
+    try {
+      return await run();
+    } finally {
+      this.used -= bytes;
+      for (const wake of this.waiting.splice(0)) wake();
+    }
+  }
+}
+
+/** How far the preparers may stage ahead of the uploads: files waiting for upload, and their bytes (one file is always allowed). */
+export const MAX_STAGED_AHEAD = { files: 20, bytes: 2 * 1024 ** 3 } as const;
 
 /** Progress-only updates are batched to at most one notification per interval. */
 const PROGRESS_INTERVAL_MS = 100;
@@ -77,8 +106,8 @@ export interface ImportContext {
   readonly ownerId?: string;
   /** Who runs which job; this page's Web Locks (or in-process locks) by default. */
   readonly locks?: ImportLocks;
-  /** When the storage's sign-in has a new token: a job waiting for sign-in carries on. */
-  readonly authorization?: AuthorizationSignal;
+  /** Bytes of whole files read into memory at once; `MAX_READ_BYTES` by default, 0 for one file at a time (a phone). */
+  readonly readBytes?: number;
 }
 
 export interface ResumeContext {
@@ -93,8 +122,8 @@ export interface ResumeContext {
   readonly leaseMs?: number;
   /** Who runs which job; this page's Web Locks (or in-process locks) by default. */
   readonly locks?: ImportLocks;
-  /** When the storage's sign-in has a new token: a job waiting for sign-in carries on. */
-  readonly authorization?: AuthorizationSignal;
+  /** Bytes of whole files read into memory at once; `MAX_READ_BYTES` by default, 0 for one file at a time (a phone). */
+  readonly readBytes?: number;
 }
 
 export const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000, 15_000, 30_000, 60_000];
@@ -191,8 +220,6 @@ interface Work extends Omit<WorkSpec, 'assetId'> {
   destinationName: string | null;
   /** Upload attempts that failed and were retried. */
   attempts: number;
-  /** Upload attempts the storage refused for sign-in, retried once there was a new token. */
-  signInWaits: number;
   /** Its upload began (it may have left part of itself in storage). */
   uploadStarted: boolean;
   /** Added to the library: Stop leaves it imported. */
@@ -203,6 +230,8 @@ interface Work extends Omit<WorkSpec, 'assetId'> {
 interface Prepared {
   readonly sha: string;
   readonly metadata: ImageMetadata;
+  /** The file's preview: a slice of the file, read when the previews are made. */
+  readonly preview: EmbeddedPreview | null;
   readonly segments: readonly string[];
   /** The asset the JPEG half of a pair points at; confirmed at upload. */
   readonly pairCandidate: AssetId | null;
@@ -238,7 +267,7 @@ interface JobSetup {
   readonly staging: StagingStore | null;
   readonly retryDelaysMs: readonly number[];
   readonly ownerId: string;
-  readonly authorization: AuthorizationSignal | null;
+  readonly readBytes: number;
   readonly specs: readonly WorkSpec[];
   /** Persisting the job record; work waits for it. */
   readonly saved: Promise<void>;
@@ -276,7 +305,8 @@ function jobRecord(setup: Omit<JobSetup, 'saved' | 'claim' | 'interrupted'>, ite
 
 function newItemRecord(spec: WorkSpec, index: number): ImportItemRecord {
   return {
-    ...(spec.settled ? { stagingKey: spec.settled.stagingKey, sidecarStaged: spec.sidecar !== null } : {}),
+    ...(spec.settled ? { sidecarStaged: spec.sidecar !== null } : {}),
+    stagingKey: spec.settled?.stagingKey ?? null,
     index,
     fileName: spec.fileName,
     byteSize: spec.byteSize,
@@ -286,7 +316,6 @@ function newItemRecord(spec: WorkSpec, index: number): ImportItemRecord {
     state: spec.skipReason === null ? 'queued' : 'skipped',
     assetId: null,
     error: spec.skipReason,
-    staged: spec.settled !== null,
     pairedWith: spec.settled?.pairedWith ?? null,
     folderSegments: spec.settled?.folderSegments ?? null,
     destinationName: spec.settled?.destinationName ?? null,
@@ -334,7 +363,7 @@ export function startImport(files: readonly File[], ctx: ImportContext): ImportJ
     staging: ctx.staging ?? null,
     retryDelaysMs: ctx.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS,
     ownerId: ctx.ownerId ?? THIS_TAB,
-    authorization: ctx.authorization ?? null,
+    readBytes: ctx.readBytes ?? MAX_READ_BYTES,
     specs,
   };
   const store = base.queueStore && specs.length > 0 ? base.queueStore : null;
@@ -394,8 +423,9 @@ async function tryResume(ctx: ResumeContext, locks: ImportLocks): Promise<Import
     return Number.isFinite(age) && age < leaseMs;
   };
   const listed = await queueStore.listJobs(session.libraryId);
-  // A stopped job is never resumed: what it left is cleared up (it was not, before the reload), then it goes.
-  for (const record of listed) if (record.stopped === true) await clearStoppedRecord(ctx, locks, record);
+  // A stopped job is never resumed: what it left is cleared up (it was not, before the reload), then it goes. Not waited
+  // for: trashing what its uploads left waits in the adapter for sign-in, which must not hold up the jobs that can go on.
+  for (const record of listed) if (record.stopped === true) void clearStoppedRecord(ctx, locks, record).catch(warn('clearing a stopped import'));
   const candidates = listed
     .filter((record) => record.interrupted !== true && record.stopped !== true && !held(record))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -422,8 +452,8 @@ async function clearStoppedRecord(ctx: ResumeContext, locks: ImportLocks, record
     let clean = true;
     for (const item of record.items) {
       if (TERMINAL.has(item.state) && item.state !== 'stopped') continue;
-      const key = item.stagingKey ?? item.sha256;
-      if (key && ctx.staging) {
+      const key = item.stagingKey;
+      if (key !== null && ctx.staging) {
         await ctx.staging.delete(key).catch(warn('deleting a staged copy'));
         await ctx.staging.delete(sidecarStagingKey(key)).catch(warn('deleting a staged copy'));
       }
@@ -463,8 +493,8 @@ async function claimRecords(
       albumId ??= record.albumId;
       let content: Blob | null = null;
       let sidecar: Blob | null = null;
-      const stagingKey = item.stagingKey ?? item.sha256;
-      if (item.sha256 !== null && stagingKey !== null && item.staged) {
+      const stagingKey = item.stagingKey;
+      if (item.sha256 !== null && stagingKey !== null) {
         content = ctx.staging ? await ctx.staging.get(stagingKey).catch(() => null) : null;
         if (content && item.sidecarStaged && ctx.staging) {
           sidecar = await ctx.staging.get(sidecarStagingKey(stagingKey)).catch(() => null);
@@ -536,7 +566,7 @@ async function claimRecords(
     staging: ctx.staging ?? null,
     retryDelaysMs: ctx.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS,
     ownerId: ctx.ownerId ?? THIS_TAB,
-    authorization: ctx.authorization ?? null,
+    readBytes: ctx.readBytes ?? MAX_READ_BYTES,
     specs,
   };
   const release = await locks.tryAcquire(importLockName(base.jobId));
@@ -557,6 +587,7 @@ async function claimRecords(
 function runJob(setup: JobSetup): ImportJob {
   const { jobId, session, previewRenderer, options, now, queueStore, staging } = setup;
   const concurrency = Math.max(1, Math.floor(options.concurrency) || 1);
+  const readBudget = new ByteBudget(setup.readBytes);
   const abort = new AbortController();
   let stopping: 'cancel' | 'pause' | null = null;
   let pauseReason = 'Paused';
@@ -580,7 +611,6 @@ function runJob(setup: JobSetup): ImportJob {
     sidecarKey: spec.settled && spec.content && spec.sidecar ? sidecarStagingKey(spec.settled.stagingKey) : null,
     destinationName: spec.settled?.destinationName ?? null,
     attempts: 0,
-    signInWaits: 0,
     uploadStarted: spec.uploadStarted,
     inLibrary: false,
     interruptedMatch: null,
@@ -653,50 +683,32 @@ function runJob(setup: JobSetup): ImportJob {
   const stateOf = (index: number): ImportItemState => items[index]?.state ?? 'failed';
   const isTerminal = (index: number) => TERMINAL.has(stateOf(index));
 
-  // Sign-in. A refused or expired token never fails a file: the work waits
-  // until the storage's sign-in has a new token, and is then tried again.
-  let needsSignIn = false;
-  /** Counts the tokens taken since the job started, so work refused with an older one retries at once. */
-  let authEpoch = 0;
-  let signedIn = deferred<void>();
-  const jobStopped = new Promise<void>((resolve) => abort.signal.addEventListener('abort', () => resolve(), { once: true }));
-  const unsubscribeAuth =
-    setup.authorization?.subscribe(() => {
-      authEpoch++;
-      const waiting = signedIn;
-      signedIn = deferred<void>();
-      waiting.resolve();
-      if (needsSignIn) {
-        needsSignIn = false;
-        snapshot = null;
-        notify();
-      }
-    }) ?? null;
-  const isSignInRefused = (error: unknown) => isStorageError(error) && error.code === 'auth';
-  /** Waits for a token newer than `since` (at once when one came meanwhile), or for the job to stop. */
-  const waitForSignIn = async (since: number): Promise<void> => {
-    if (authEpoch !== since) return;
-    if (!needsSignIn) {
-      needsSignIn = true;
-      setup.authorization?.markSignInNeeded?.();
-      snapshot = null;
-      notify();
-    }
-    await Promise.race([signedIn.promise, jobStopped]);
+  /**
+   * A storage call that takes no abort signal, given up when the job stops
+   * or pauses: the session's adapter may be holding it until sign-in. The
+   * call itself goes on (a preview still lands); only the job stops waiting.
+   */
+  const orStopped = <T>(call: Promise<T>): Promise<T> => {
+    call.catch(() => undefined);
+    if (abort.signal.aborted) return Promise.reject(new Stopped());
+    return new Promise<T>((resolve, reject) => {
+      const onAbort = () => reject(new Stopped());
+      abort.signal.addEventListener('abort', onAbort, { once: true });
+      call.then(
+        (value) => {
+          abort.signal.removeEventListener('abort', onAbort);
+          resolve(value);
+        },
+        (error: unknown) => {
+          abort.signal.removeEventListener('abort', onAbort);
+          reject(error);
+        },
+      );
+    });
   };
 
-  // The library's camera profiles, for a sidecar that names one: refused for sign-in, the list waits like an upload.
-  const cameraProfiles = sidecarCameraProfiles(async () => {
-    for (;;) {
-      const epoch = authEpoch;
-      try {
-        return await session.listCameraProfiles();
-      } catch (error) {
-        if (!isSignInRefused(error) || stopping) throw error;
-        await waitForSignIn(epoch);
-      }
-    }
-  });
+  // The library's camera profiles, for a sidecar that names one.
+  const cameraProfiles = sidecarCameraProfiles(() => orStopped(session.listCameraProfiles()));
 
   const unstage = async (work: Work) => {
     if (!staging) return;
@@ -736,7 +748,7 @@ function runJob(setup: JobSetup): ImportJob {
       namesByFolder.set(folderId, names);
       names.catch(() => namesByFolder.delete(folderId));
     }
-    return names;
+    return orStopped(names);
   };
   const reserveName = async (folderId: FileId, name: string): Promise<string> => {
     const taken = await folderNames(folderId);
@@ -778,7 +790,7 @@ function runJob(setup: JobSetup): ImportJob {
         parentId: session.layout.previewsId,
         name: `${assetId}.${versionId}.${PREVIEW_SIZES[size]}.jpg`,
         mimeType: 'image/jpeg',
-        properties: { 'lp.lib': session.libraryId, 'lp.role': 'preview', 'lp.asset': assetId },
+        properties: storageTags(session.libraryId, ROLES.preview, { 'lp.asset': assetId }),
       },
       preview.blob,
       // Not aborted by Stop or Pause: the photo is in the library, and its previews are small.
@@ -828,7 +840,7 @@ function runJob(setup: JobSetup): ImportJob {
 
   /** A resumed item's original that reached storage before the reload. */
   const findStoredOriginal = async (work: Work, sha: string): Promise<StoredFile | null> => {
-    const found = await session.adapter.findByProperty('lp.asset', work.assetId);
+    const found = await orStopped(session.adapter.findByProperty('lp.asset', work.assetId));
     return found.find((f) => !f.isFolder && f.properties['lp.role'] === 'original' && f.properties['lp.sha'] === sha && f.sha256 === sha) ?? null;
   };
 
@@ -890,15 +902,20 @@ function runJob(setup: JobSetup): ImportJob {
       await endEarly(work, 'unsupported', { error: 'Larger than 1 GB' }, null);
       return null;
     }
-    const bytes = new Uint8Array(await work.content.arrayBuffer());
-    const sha = await sha256Hex(bytes);
+    // The one read of the whole file into memory: its hash, its facts and where its preview lies. Files held at once are
+    // bounded by bytes (readBudget), and the preview is a slice of the file itself, so nothing reads it again for it.
+    const content = work.content;
+    const { sha, inspected } = await readBudget.with(work.byteSize, async () => {
+      const bytes = new Uint8Array(await content.arrayBuffer());
+      return { sha: await sha256Hex(bytes), inspected: inspectImage(bytes, content) };
+    });
     checkCancelled();
     if (work.settled && work.settled.sha256 !== sha) {
       await endEarly(work, 'failed', { error: 'Its staged copy on this device is damaged; import the file again' }, null);
       return null;
     }
     persist(index, { sha256: sha });
-    const metadata = inspectImage(bytes)?.metadata ?? null;
+    const metadata = inspected?.metadata ?? null;
     if (!metadata) {
       await endEarly(work, 'unsupported', { error: 'Not a supported photo format' }, null);
       return null;
@@ -966,15 +983,14 @@ function runJob(setup: JobSetup): ImportJob {
       if (work.stagedKey === null) unstagedNote = 'Not staged on this device: closing the tab stops this upload';
     }
     persist(index, {
-      ...(work.stagedKey !== null ? { stagingKey: work.stagedKey } : {}),
-      staged: work.stagedKey !== null,
+      stagingKey: work.stagedKey,
       sidecarStaged: work.sidecarKey !== null,
       pairedWith: pairCandidate,
       folderSegments: segments,
     });
     if (work.stagedKey !== null) setState(work, 'staged', { error: null });
     checkStopped();
-    return { sha, metadata, segments, pairCandidate, earlierCopy, unstagedNote };
+    return { sha, metadata, preview: inspected?.preview ?? null, segments, pairCandidate, earlierCopy, unstagedNote };
   };
 
   /** Upload: previews, the original, verification, then the library entry. */
@@ -1003,18 +1019,17 @@ function runJob(setup: JobSetup): ImportJob {
       checkStopped();
     }
 
-    const inspected = inspectImage(new Uint8Array(await content.arrayBuffer()), content);
-    const previews = await renderPreviews(inspected?.preview ?? null, inspected?.metadata.format ?? null);
+    const previews = await renderPreviews(prep.preview, metadata.format);
     checkStopped();
 
     patch(index, { state: 'uploading', sentBytes: 0, error: prep.unstagedNote });
     work.uploadStarted = true;
     persist(index, { state: 'uploading', uploadStarted: true });
-    const folderId = await ensureFolderPath(session.adapter, session.layout.originalsId, prep.segments, folderCache, {
-      'lp.lib': session.libraryId,
-    });
+    const folderId = await orStopped(
+      ensureFolderPath(session.adapter, session.layout.originalsId, prep.segments, folderCache, { 'lp.lib': session.libraryId }),
+    );
     checkStopped();
-    let stored = work.settled || work.attempts > 0 || work.signInWaits > 0 || work.interruptedMatch !== null ? await findStoredOriginal(work, sha) : null;
+    let stored = work.settled || work.attempts > 0 || work.interruptedMatch !== null ? await findStoredOriginal(work, sha) : null;
     if (!stored) {
       let name = work.destinationName;
       if (name === null) name = await reserveName(folderId, work.fileName);
@@ -1026,7 +1041,7 @@ function runJob(setup: JobSetup): ImportJob {
         parentId: folderId,
         name,
         mimeType: metadata.mimeType,
-        properties: { 'lp.lib': session.libraryId, 'lp.role': 'original', 'lp.asset': work.assetId, 'lp.sha': sha },
+        properties: storageTags(session.libraryId, ROLES.original, { 'lp.asset': work.assetId, 'lp.sha': sha }),
       };
       const onProgress = (sentBytes: number) => patch(index, { sentBytes }, false);
       stored = await session.adapter.createFile(newFile, content, {
@@ -1071,21 +1086,12 @@ function runJob(setup: JobSetup): ImportJob {
     for (const size of ['thumb', 'screen'] as const) {
       const preview = previews[size];
       if (!preview) continue;
-      // A photo in the library gets its previews even when the job is stopped or paused meanwhile (they are small,
-      // and not aborted); one refused for sign-in waits for the new token like the original did, unless stopped.
-      for (;;) {
-        const epoch = authEpoch;
-        try {
-          await uploadPreview(assetId, versionId, size, preview);
-          break;
-        } catch (error) {
-          if (isSignInRefused(error) && !stopping) {
-            await waitForSignIn(epoch);
-            continue;
-          }
-          note = `Preview not uploaded: ${errorMessage(error)}`;
-          break;
-        }
+      // A photo in the library gets its previews even when the job is stopped or paused meanwhile (they are small, and
+      // not aborted): a stopped job only stops waiting for one (waiting for sign-in, say), which lands when it can.
+      try {
+        await orStopped(uploadPreview(assetId, versionId, size, preview));
+      } catch (error) {
+        if (!(error instanceof Stopped)) note = `Preview not uploaded: ${errorMessage(error)}`;
       }
     }
     await finish(work, 'done', { assetId, error: note });
@@ -1137,10 +1143,20 @@ function runJob(setup: JobSetup): ImportJob {
   const wake = () => {
     for (const w of wakers.splice(0)) w();
   };
+  // What waits for upload, staged: the preparers stay at most a bounded backlog ahead, so a large import
+  // does not fill the device's storage with copies while its uploads are slow (they wake as the uploads take work).
+  let readyBytes = 0;
+  const backlogWaiters: (() => void)[] = [];
+  const backlogFull = (bytes: number) =>
+    ready.length >= MAX_STAGED_AHEAD.files || (ready.length > 0 && readyBytes + bytes > MAX_STAGED_AHEAD.bytes);
   const nextReady = async (): Promise<{ work: Work; prep: Prepared } | null> => {
     for (;;) {
       const next = ready.shift();
-      if (next) return next;
+      if (next) {
+        readyBytes -= next.work.byteSize;
+        for (const w of backlogWaiters.splice(0)) w();
+        return next;
+      }
       if (!preparing) return null;
       await new Promise<void>((resolve) => wakers.push(resolve));
     }
@@ -1163,11 +1179,14 @@ function runJob(setup: JobSetup): ImportJob {
   };
   const preparer = async () => {
     for (let work = prepareQueue.shift(); work; work = prepareQueue.shift()) {
+      const size = work.byteSize;
+      while (backlogFull(size)) await new Promise<void>((resolve) => backlogWaiters.push(resolve));
       occupy(work);
       try {
         const prep = await prepare(work);
         if (prep) {
           ready.push({ work, prep });
+          readyBytes += work.byteSize;
           wake();
         } else {
           work.outcome.resolve(null);
@@ -1191,19 +1210,17 @@ function runJob(setup: JobSetup): ImportJob {
         if (isTerminal(work.index)) continue;
         for (;;) {
           if (stopping) throw new Stopped();
-          const epoch = authEpoch;
           try {
             outcome = await upload(work, prep);
             break;
           } catch (error) {
             if (isStopped(error)) throw error;
-            if (isSignInRefused(error)) {
-              // Not a failure and not an attempt: the item waits for a token, then goes on from where it
-              // stood (a resumable upload continues from Drive's offset; a finished one is found by its tags).
-              work.signInWaits++;
-              patch(work.index, { state: work.stagedKey !== null ? 'staged' : 'queued', sentBytes: 0, error: null });
-              await waitForSignIn(epoch);
-              continue;
+            if (isStorageError(error) && error.code === 'quota-exceeded' && queueStore) {
+              // A full storage fails every file after this one the same way: the job pauses, saying so, to be resumed.
+              // (Without a queue a job cannot be resumed: the file waits to retry, as for any other refusal.)
+              pauseReason = `Paused: ${session.adapter.label} is full. Free some space, then resume the import.`;
+              stop('pause');
+              throw new Stopped();
             }
             const delay = setup.retryDelaysMs[work.attempts];
             if (!retryable(error) || delay === undefined) {
@@ -1229,7 +1246,6 @@ function runJob(setup: JobSetup): ImportJob {
     snapshot ??= {
       items: items.slice(),
       finished,
-      needsSignIn: needsSignIn && !finished && !stopRequested,
       ...(stopRequested ? { stopped: true } : {}),
     };
     return snapshot;
@@ -1263,22 +1279,12 @@ function runJob(setup: JobSetup): ImportJob {
     // Each file once its own stage has let go: a photo still sending its previews holds up nothing.
     await Promise.all(stoppedWorks.map((work) => busy.get(work)?.promise));
     await persisted;
-    let left: Work[] = [];
+    // The device's copies first: they need no storage, which may be waiting for sign-in.
+    for (const work of stoppedWorks) await unstage(work);
+    const left: Work[] = [];
     for (const work of stoppedWorks) {
-      await unstage(work);
+      // Without a token the adapter waits for one; offline, the record stays and a reload finishes it.
       if (work.uploadStarted && !work.inLibrary && !(await trashStrayUpload(session, work.assetId))) left.push(work);
-    }
-    // Storage could not be reached (no token, offline): tried again when a token comes, else after a reload.
-    if (left.length > 0 && setup.authorization) {
-      await new Promise<void>((resolve) => {
-        const off = setup.authorization?.subscribe(() => {
-          off?.();
-          resolve();
-        });
-      });
-      const retry: Work[] = [];
-      for (const work of left) if (!(await trashStrayUpload(session, work.assetId))) retry.push(work);
-      left = retry;
     }
     if (queueStore && works.length > 0 && left.length === 0) await queueStore.deleteJob(jobId).catch(warn('clearing the stopped import'));
     await releaseClaim();
@@ -1288,7 +1294,6 @@ function runJob(setup: JobSetup): ImportJob {
   /** Stop ends the job at once: it does not wait for the work in flight, which is aborted and cleared up after. */
   const finishStopped = (): Promise<ImportProgress> =>
     (stopFinished ??= (async () => {
-      unsubscribeAuth?.();
       finished = true;
       snapshot = null;
       notify();
@@ -1301,7 +1306,6 @@ function runJob(setup: JobSetup): ImportJob {
     drained.then(async () => {
       if (stopRequested) return finishStopped();
       if (heartbeat !== null) clearInterval(heartbeat);
-      unsubscribeAuth?.();
       await persisted;
       if (queueStore && works.length > 0) {
         if (works.every((w) => isTerminal(w.index))) await queueStore.deleteJob(jobId).catch(warn('clearing the queue'));

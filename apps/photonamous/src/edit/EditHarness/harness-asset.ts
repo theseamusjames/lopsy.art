@@ -2,42 +2,11 @@
 
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, ImageFormat, PreviewRef, Version } from '@lopsy/photos-core/library/types';
-
-const BY_EXTENSION: Readonly<Record<string, ImageFormat>> = {
-  raf: 'raf',
-  dng: 'dng',
-  arw: 'arw',
-  cr2: 'cr2',
-  nef: 'nef',
-  jpg: 'jpeg',
-  jpeg: 'jpeg',
-  png: 'png',
-  webp: 'webp',
-  avif: 'avif',
-  heic: 'heic',
-  heif: 'heic',
-  hif: 'heic',
-  jxl: 'jxl',
-};
-
-const BY_MIME: Readonly<Record<string, ImageFormat>> = {
-  'image/jpeg': 'jpeg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-  'image/avif': 'avif',
-  'image/heic': 'heic',
-  'image/heif': 'heic',
-  'image/jxl': 'jxl',
-  'image/x-fuji-raf': 'raf',
-  'image/x-adobe-dng': 'dng',
-  'image/x-sony-arw': 'arw',
-  'image/x-canon-cr2': 'cr2',
-  'image/x-nikon-nef': 'nef',
-};
+import { formatFromFileName, formatFromMimeType } from '@lopsy/photos-core/library/formats';
 
 export function formatOf(fileName: string, mimeType: string): ImageFormat | null {
-  const ext = fileName.slice(fileName.lastIndexOf('.') + 1).toLowerCase();
-  return BY_EXTENSION[ext] ?? BY_MIME[mimeType] ?? null;
+  const format = formatFromFileName(fileName) ?? formatFromMimeType(mimeType);
+  return format === 'lopsy' ? null : format;
 }
 
 /**

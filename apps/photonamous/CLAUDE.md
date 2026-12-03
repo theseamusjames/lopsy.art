@@ -458,11 +458,14 @@ phone gets; `e2e/mobile-layout.spec.ts` walks it at three sizes.
 - **A click pays for one popup.** The Google token is renewed from the
   user's clicks (`src/app/real/gesture-refresh.ts`): once it is 45 minutes
   old, a click anywhere opens Google's window for a moment (unless that has
-  given no token in this browser: then the header offers Reconnect). Every
-  read from Drive goes through `withSignIn` (photos-core
-  `auth/sign-in-wait.ts`) in the backend, so with no usable token it waits
-  and the UI says so (`SignInPrompt`, `useSignInState`); a new read path
-  does the same. A control
+  given no token in this browser: then the header offers Reconnect). The
+  session's `adapter` is a proxy (`src/app/real/sign-in-adapter.ts`) that
+  runs every call through `withSignIn` (photos-core `auth/sign-in-wait.ts`),
+  so with no usable token any read or write waits and the UI says so
+  (`SignInPrompt`, `useSignInState`), and refuses a write at once while
+  the library may not change (`writeRefusal`). A new storage path goes
+  through `session.adapter` and needs nothing more; only the library's own
+  sync keeps the plain adapter (it pauses instead). A control
   that opens a popup, a file dialog or writes to the clipboard *after
   waiting for something* would lose its click to that, so it sits inside
   a menu or a dialog (both are left alone) or carries

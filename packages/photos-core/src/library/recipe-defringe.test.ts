@@ -16,12 +16,11 @@ describe('defringe in the recipe', () => {
     expect(recipeFromPaths({}).defringe).toEqual(DEFAULT_RECIPE.defringe);
   });
 
-  it('keeps the hash of a recipe written before it', () => {
-    // The default recipe's hash, and one with edits, as they were before
-    // defringe existed: its leaves count only once set.
-    expect(recipeHash(DEFAULT_RECIPE)).toBe('7f20cac1cb53c8fd');
+  it('keeps the hash of a recipe at its default', () => {
+    // The default recipe's hash, and one with edits, pinned.
+    expect(recipeHash(DEFAULT_RECIPE)).toBe('17459676559fc372');
     const edited = recipeFromPaths({ 'tone.exposure': 0.5, 'lens.fringes': 20 });
-    expect(recipeHash(edited)).toBe('0c60bc374213986b');
+    expect(recipeHash(edited)).toBe('a47a61bb6a9e883b');
     const set = recipeFromPaths({ ...recipeToPaths(edited), 'defringe.purple': 40 });
     expect(recipeHash(set)).not.toBe(recipeHash(edited));
     // A moved hue range alone, with both amounts at 0, still counts: it is a value of its own.

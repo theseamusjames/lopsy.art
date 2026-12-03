@@ -6,7 +6,7 @@
 import { isDefaultRecipe } from '../library/recipe';
 import { isNewerPipeline } from '../library/pipeline';
 import type { Asset, AssetId, AssetMarks, LibrarySession, LibraryView, VersionId } from '../library/types';
-import { readXmp, recipeFromXmp } from './read';
+import { readXmp, readXmpText, recipeFromXmp } from './read';
 import type { XmpData } from './read';
 
 /**
@@ -178,7 +178,8 @@ export async function applySidecarFile(
   fileOrientation: number,
   cameraProfiles?: SidecarCameraProfiles,
 ): Promise<SidecarApplied | null> {
-  const text = await sidecar.text();
+  const text = await readXmpText(sidecar);
+  if (text === null) return null;
   const profiles = cameraProfiles && namesCameraProfile(text) ? await cameraProfiles().catch(() => []) : [];
   const data = readXmp(text, { cameraProfiles: profiles });
   return data ? applyXmp(session, assetId, versionId, data, fileOrientation) : null;

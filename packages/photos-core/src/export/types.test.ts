@@ -37,7 +37,7 @@ describe('export colour spaces', () => {
       expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, ...settings, colorSpace: 'adobe-rgb' })).toBeNull();
     }
     // A resized 16-bit PNG is an 8-bit one, which Adobe RGB is fine in.
-    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'png', colorSpace: 'adobe-rgb', maxLongEdge: 2048, size: { mode: 'long', px: 2048 } })).toBeNull();
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'png', colorSpace: 'adobe-rgb', size: { mode: 'long', px: 2048 } })).toBeNull();
     expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'webp', colorSpace: 'adobe-rgb' })).toBe(
       'A WebP is for screens. For Adobe RGB (1998) compatible, choose JPEG, PNG or TIFF.',
     );
@@ -58,8 +58,8 @@ describe('export colour spaces', () => {
     expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'webp', colorSpace: 'prophoto' })).toMatch(/16-bit/);
     expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', colorSpace: 'prophoto' })).toBeNull();
     const png = { ...DEFAULT_EXPORT_SETTINGS, format: 'png' as const, pngDepth: 16 as const, colorSpace: 'prophoto' as const };
-    expect(exportSettingsProblem({ ...png, maxLongEdge: null, size: { mode: 'original' } })).toBeNull();
-    expect(exportSettingsProblem({ ...png, maxLongEdge: 2048, size: { mode: 'long', px: 2048 } })).toBe(
+    expect(exportSettingsProblem({ ...png, size: { mode: 'original' } })).toBeNull();
+    expect(exportSettingsProblem({ ...png, size: { mode: 'long', px: 2048 } })).toBe(
       'A ProPhoto (ROMM RGB) PNG is made at the original size. Choose Original size, or TIFF.',
     );
     const frame = { canvas: { width: 3000, height: 2000 }, background: '#ffffff', border: null };
@@ -81,13 +81,13 @@ describe('export colour spaces', () => {
     expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg', colorSpace: 'rec2020' })).toMatch(/16-bit/);
     expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'png', pngDepth: 8, colorSpace: 'rec2020' })).toMatch(/16-bit/);
     expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', colorSpace: 'rec2020' })).toBeNull();
-    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'png', pngDepth: 16, colorSpace: 'rec2020', maxLongEdge: null, size: { mode: 'original' } })).toBeNull();
+    expect(exportSettingsProblem({ ...DEFAULT_EXPORT_SETTINGS, format: 'png', pngDepth: 16, colorSpace: 'rec2020', size: { mode: 'original' } })).toBeNull();
   });
 
   it('makes a Rec. 2020 PNG at the original size only', () => {
     const png = { ...DEFAULT_EXPORT_SETTINGS, format: 'png' as const, pngDepth: 16 as const, colorSpace: 'rec2020' as const };
-    expect(exportSettingsProblem({ ...png, maxLongEdge: 2048, size: { mode: 'long', px: 2048 } })).toMatch(/original size/);
-    expect(exportSettingsProblem({ ...png, maxLongEdge: null, size: { mode: 'megapixels', mp: 12 } })).toMatch(/original size/);
+    expect(exportSettingsProblem({ ...png, size: { mode: 'long', px: 2048 } })).toMatch(/original size/);
+    expect(exportSettingsProblem({ ...png, size: { mode: 'megapixels', mp: 12 } })).toMatch(/original size/);
   });
 
   it('keeps a stored Rec. 2020 choice only where the file can carry it', () => {
@@ -157,7 +157,7 @@ describe('HDR export formats', () => {
   it('makes HDR files at a chosen size, never enlarged, in their own space', () => {
     const base = { ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-png' as const, colorSpace: 'rec2020' as const };
     expect(exportSettingsProblem(base)).toBeNull();
-    expect(exportSettingsProblem({ ...base, size: { mode: 'long', px: 2048 }, maxLongEdge: 2048 })).toBeNull();
+    expect(exportSettingsProblem({ ...base, size: { mode: 'long', px: 2048 } })).toBeNull();
     expect(exportSettingsProblem({ ...base, size: { mode: 'short', px: 1080 } })).toBeNull();
     expect(exportSettingsProblem({ ...base, format: 'hdr-jpeg', colorSpace: 'srgb', size: { mode: 'megapixels', mp: 12 } })).toBeNull();
     expect(exportSettingsProblem({ ...base, size: { mode: 'long', px: 2048 }, allowEnlarge: true })).toBe('HDR files are never made larger than the photo.');
@@ -166,10 +166,28 @@ describe('HDR export formats', () => {
   });
 
   it('reads a stored HDR preset back at its size, never enlarged, in its own space', () => {
-    const png = exportSettingsFromJson({ format: 'hdr-png', colorSpace: 'srgb', maxLongEdge: 2048, size: { mode: 'long', px: 2048 }, allowEnlarge: true });
-    expect(png).toMatchObject({ format: 'hdr-png', colorSpace: 'rec2020', maxLongEdge: 2048, size: { mode: 'long', px: 2048 }, allowEnlarge: false });
+    const png = exportSettingsFromJson({ format: 'hdr-png', colorSpace: 'srgb', size: { mode: 'long', px: 2048 }, allowEnlarge: true });
+    expect(png).toMatchObject({ format: 'hdr-png', colorSpace: 'rec2020', size: { mode: 'long', px: 2048 }, allowEnlarge: false });
     expect(exportSettingsProblem(png)).toBeNull();
     expect(exportSettingsFromJson({ format: 'hdr-jpeg' })).toMatchObject({ format: 'hdr-jpeg', colorSpace: 'srgb' });
+  });
+
+  it('reads back only settings it would export', () => {
+    // Each value reads well; together a ProPhoto PNG resized contradicts, so the size gives way.
+    const png = exportSettingsFromJson({ format: 'png', colorSpace: 'prophoto', size: { mode: 'long', px: 2048 } });
+    expect(png).toMatchObject({ format: 'png', colorSpace: 'prophoto', size: { mode: 'original' } });
+    // A size past the export limits is not a size: the default.
+    expect(exportSettingsFromJson({ format: 'jpeg', size: { mode: 'long', px: 100_000 } }).size).toEqual({ mode: 'original' });
+    // The field the size replaced means nothing now.
+    expect(exportSettingsFromJson({ format: 'jpeg', maxLongEdge: 2048 })).not.toHaveProperty('maxLongEdge');
+    for (const stored of [
+      { format: 'png', colorSpace: 'rec2020', pngDepth: 16, size: { mode: 'megapixels', mp: 12 }, allowEnlarge: true },
+      { format: 'png', colorSpace: 'prophoto', frame: { canvas: { width: 3000, height: 2000 }, background: '#ffffff', border: null } },
+      { format: 'hdr-png', colorSpace: 'srgb', allowEnlarge: true },
+      { format: 'nonsense', quality: 7, size: 'big' },
+    ]) {
+      expect(exportSettingsProblem(exportSettingsFromJson(stored)), JSON.stringify(stored)).toBeNull();
+    }
   });
 });
 

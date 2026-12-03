@@ -9,16 +9,15 @@ export interface FileLike {
   readonly size: number;
 }
 
-const PHOTO_EXTENSIONS = new Set(['raf', 'dng', 'arw', 'cr2', 'nef', 'jpg', 'jpeg', 'png', 'webp', 'avif', 'heic', 'heif', 'hif', 'jxl']);
-const RAW_EXTENSIONS = new Set(['raf', 'dng', 'arw', 'cr2', 'nef']);
-/** The camera's own picture beside a RAW: a JPEG, or a HEIF (Fujifilm's and Sony's RAW+HEIF). */
-const JPEG_EXTENSIONS = new Set(['jpg', 'jpeg']);
-const HEIF_EXTENSIONS = new Set(['heic', 'heif', 'hif']);
+import {
+  PAIRED_PICTURE_EXTENSIONS,
+  PHOTO_EXTENSIONS,
+  RAW_EXTENSIONS,
+  extensionOf,
+  formatFromExtension,
+} from '@lopsy/photos-core/library/formats';
 
-export function extensionOf(name: string): string {
-  const dot = name.lastIndexOf('.');
-  return dot < 0 ? '' : name.slice(dot + 1).toLowerCase();
-}
+export { extensionOf };
 
 export function baseNameOf(name: string): string {
   const slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
@@ -70,7 +69,8 @@ export function summarizeImport(
     const key = `${dir}|${baseNameOf(f.name)}`;
     const ext = extensionOf(f.name);
     if (RAW_EXTENSIONS.has(ext)) raws.add(key);
-    else if (JPEG_EXTENSIONS.has(ext) || HEIF_EXTENSIONS.has(ext)) jpegs.set(key, { size: f.size, heif: HEIF_EXTENSIONS.has(ext) });
+    // The camera's own picture beside a RAW: a JPEG, or a HEIF (Fujifilm's and Sony's RAW+HEIF).
+    else if (PAIRED_PICTURE_EXTENSIONS.has(ext)) jpegs.set(key, { size: f.size, heif: formatFromExtension(ext) === 'heic' });
   });
   let pairCount = 0;
   let pairJpegBytes = 0;

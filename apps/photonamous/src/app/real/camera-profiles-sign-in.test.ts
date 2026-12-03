@@ -11,7 +11,9 @@ import { driveImportHarness, removeGis, type DriveImportHarness } from '@lopsy/p
 import { FakeLibrarySession } from '@lopsy/photos-core/import/test-support/fake-session';
 import { MemoryAdapter } from '@lopsy/photos-core/storage/memory-adapter';
 import type { LibrarySession } from '@lopsy/photos-core/library/types';
+import type { PhotosLibrarySession } from '@lopsy/photos-core/library/session';
 import { RealBackend } from './real-backend';
+import { signInAdapter, withStorage } from './sign-in-adapter';
 import { FakeBackend } from '../fake/fake-backend';
 
 const MINUTE = 60_000;
@@ -26,14 +28,16 @@ async function driveLibrary(): Promise<{ h: DriveImportHarness; session: Library
   const h = await driveImportHarness();
   const root = await h.adapter.getRoot();
   const data = await h.adapter.createFolder(root.id, 'Library data');
-  const session = new FakeLibrarySession(h.adapter, { rootId: root.id, originalsId: root.id, previewsId: root.id, dataId: data.id });
+  const plain = new FakeLibrarySession(h.adapter, { rootId: root.id, originalsId: root.id, previewsId: root.id, dataId: data.id });
+  // As `connect` hands it out: its storage calls wait for sign-in (sign-in-adapter.ts).
+  const session = withStorage(plain as unknown as PhotosLibrarySession, signInAdapter(h.adapter, h.tokens, () => null), h.tokens);
   return { h, session };
 }
 
 /**
  * The real backend with `session` open on `tokenSource`. `connect` opens
  * Google, the library and the device's stores itself; here only the part
- * the sign-in wait reads is set, on the backend's own per-session record.
+ * the sign-in state reads is set, on the backend's own per-session record.
  */
 function backendFor(session: LibrarySession, tokenSource: DriveImportHarness['tokens'] | null): RealBackend {
   const backend = new RealBackend();

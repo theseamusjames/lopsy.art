@@ -118,7 +118,7 @@ async function renderPng16(session: LibrarySession, assetId: AssetId, versionId:
   const blob = await renderer.render(
     asset,
     version,
-    { ...DEFAULT_EXPORT_SETTINGS, format: 'png', quality: 1, maxLongEdge: null, metadata: 'none' },
+    { ...DEFAULT_EXPORT_SETTINGS, format: 'png', quality: 1, metadata: 'none' },
     new AbortController().signal,
   );
   return blob.arrayBuffer();
