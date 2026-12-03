@@ -263,7 +263,7 @@ fn photographs(side: usize) -> Vec<Image> {
             // Rows of the frame's centre, plus the render's halo.
             let rows = 2 * side;
             let y0 = ((h - rows) / 2) / 6 * 6;
-            let band = lopsy_core::raf::band_for_rows(h as u32, y0 as u32, (y0 + rows) as u32);
+            let band = lopsy_core::raw::band::band_for_rows(h as u32, y0 as u32, (y0 + rows) as u32);
             let src = &prep.mosaic[band.src_y0 as usize * w..band.src_y1 as usize * w];
             let px = lopsy_core::raf::develop::render_linear_band(src, &p, band).unwrap();
             let (bw, bh) = (px.width as usize, px.height as usize);

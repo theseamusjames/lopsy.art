@@ -32,6 +32,7 @@ pub mod quantize;
 pub mod lab;
 pub mod cmyk;
 pub mod decode;
+pub mod container;
 pub mod dng;
 pub mod arw;
 pub mod nef;

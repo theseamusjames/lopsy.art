@@ -107,7 +107,7 @@ pub mod linear;
 pub mod makernote;
 pub mod unpack;
 
-use crate::dng::tiff::{IfdEntry, TagId, TiffReader};
+use crate::container::tiff::{IfdEntry, TagId, TiffReader};
 use crate::dng::DngImage;
 use serde::{Deserialize, Serialize};
 

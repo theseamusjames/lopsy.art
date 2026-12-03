@@ -110,7 +110,7 @@ pub fn render<F: RawFormat>(src: &[f32], p: &F::Params, scaled: ScaledBand, dst_
 pub(super) mod tests {
     use super::*;
     use crate::dng::linear::{DngKind, PlaneLayout, PlaneParams};
-    use crate::raf::RafBandPixels;
+    use crate::raw::band::BandPixels;
     use crate::raw::{OpeningLook, RawDescription, RawFormatId, RawPlane, RawWhite};
     use serde::{Deserialize, Serialize};
 
@@ -153,7 +153,7 @@ pub(super) mod tests {
         fn oriented_size(p: &TestPlane) -> (u32, u32) {
             p.layout().oriented_size()
         }
-        fn render_linear_band(src: &[f32], p: &TestPlane, band: RawBand) -> Result<RafBandPixels, String> {
+        fn render_linear_band(src: &[f32], p: &TestPlane, band: RawBand) -> Result<BandPixels, String> {
             crate::dng::linear::render_linear_band(src, p, band)
         }
         fn render_binned_linear(_: &[f32], _: &TestPlane, _: u32) -> Result<(u32, u32, Vec<f32>), String> {

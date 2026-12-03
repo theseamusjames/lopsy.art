@@ -6,7 +6,7 @@ use super::white_balance::{illuminant_presets, measured_white, temperature_for_k
 use super::{standard_profiles, KelvinModel, MatrixModel, OpeningLook, PresetSource, RawDescription, RawFormat, RawFormatId, RawPlane, RawWhite, WhiteBalanceModel};
 use crate::dng::linear::{self, DngRenderParams, PlaneParams};
 use crate::raf::develop::{DevelopProfile, ProfileRole, ProfileSettings, RawDevelopSettings};
-use crate::raf::{RafBand, RafBandPixels};
+use crate::raw::band::{Band, BandPixels};
 
 pub struct Dng;
 
@@ -135,7 +135,7 @@ impl RawFormat for Dng {
         p.oriented_size()
     }
 
-    fn render_linear_band(src: &[f32], p: &DngRenderParams, band: RafBand) -> Result<RafBandPixels, String> {
+    fn render_linear_band(src: &[f32], p: &DngRenderParams, band: Band) -> Result<BandPixels, String> {
         linear::render_linear_band(src, p, band)
     }
 

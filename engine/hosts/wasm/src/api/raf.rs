@@ -9,7 +9,8 @@
 
 use wasm_bindgen::prelude::*;
 
-use lopsy_core::raf::{self, RafBand, RafRenderParams};
+use lopsy_core::raf::{self, RafRenderParams};
+use lopsy_core::raw::band::{self, Band};
 
 /// Result of `rafPrepare`: JSON metadata plus the white-balanced mosaic.
 #[wasm_bindgen]
@@ -78,7 +79,7 @@ pub fn raf_prepare(data: &[u8]) -> Result<RafPrepared, JsError> {
 /// `[y0, y1, srcY0, srcY1, y0, y1, …]`.
 #[wasm_bindgen(js_name = "rafPlanBands")]
 pub fn raf_plan_bands(height: u32, max_bands: u32) -> Vec<u32> {
-    raf::plan_bands(height, max_bands)
+    band::plan_bands(height, max_bands)
         .into_iter()
         .flat_map(|b| [b.y0, b.y1, b.src_y0, b.src_y1])
         .collect()
@@ -136,7 +137,7 @@ pub fn raf_render_band(
 ) -> Result<RafRenderedBand, JsError> {
     let params: RafRenderParams = serde_json::from_str(params_json)
         .map_err(|e| JsError::new(&format!("RAF params: {e}")))?;
-    let band = RafBand { y0, y1, src_y0, src_y1 };
+    let band = Band { y0, y1, src_y0, src_y1 };
     let out = raf::render_band(src, &params, band).map_err(|e| JsError::new(&e))?;
     Ok(RafRenderedBand { x: out.x, y: out.y, width: out.width, height: out.height, pixels: out.pixels })
 }

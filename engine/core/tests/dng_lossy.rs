@@ -192,8 +192,8 @@ fn a_lossy_dng_is_a_linear_dng_like_any_other() {
         assert!(lopsy_core::dng::linear::white_balance_for_temperature(&p.params, 5000.0, 0.0).is_ok());
         let row = p.params.width as usize * 3;
         let h = p.params.height;
-        let whole = lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, lopsy_core::raf::RafBand { y0: 0, y1: h, src_y0: 0, src_y1: h }).unwrap();
-        for band in lopsy_core::raf::plan_bands(h, 5) {
+        let whole = lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, lopsy_core::raw::band::Band { y0: 0, y1: h, src_y0: 0, src_y1: h }).unwrap();
+        for band in lopsy_core::raw::band::plan_bands(h, 5) {
             let src = &p.plane[band.src_y0 as usize * row..band.src_y1 as usize * row];
             let px = lopsy_core::dng::linear::render_linear_band(src, &p.params, band).unwrap();
             for y in 0..px.height {

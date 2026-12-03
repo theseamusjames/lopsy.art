@@ -2,11 +2,11 @@
 //!
 //! ## Architecture
 //!
-//! - `tiff.rs`    — TIFF IFD parser (both LE and BE), extracts all DNG-specific
-//!                  tags from IFD0 and SubIFDs.
-//! - `ljpeg.rs`   — Lossless JPEG decoder (SOF3, all 7 predictor modes). Apple
-//!                  ProRAW uses this for pixel data compression. Not the same as
-//!                  regular lossy JPEG.
+//! - `crate::container::tiff` — the TIFF IFD parser (both LE and BE) every
+//!                  format reads its tags with, from IFD0 and SubIFDs.
+//! - `crate::container::ljpeg` — the lossless JPEG decoder (SOF3, all 7
+//!                  predictor modes). Apple ProRAW uses this for pixel data
+//!                  compression. Not the same as regular lossy JPEG.
 //! - `demosaic.rs` — Bayer CFA demosaicing (GBTF green, MLRI red and blue) for every Bayer format.
 //!                  Not used for Linear DNG (Apple ProRAW) which is pre-demosaiced.
 //! - `color.rs`   — White balance, color matrix (camera RGB → XYZ → sRGB),
@@ -86,8 +86,6 @@
 //! - Support additional compression formats (JPEG XL).
 //! - Test with DNGs from other converters and cameras.
 
-pub mod tiff;
-pub(crate) mod ljpeg;
 pub mod demosaic;
 pub mod color;
 pub mod camera_color;
@@ -96,7 +94,8 @@ pub mod gain_map;
 pub mod opcodes;
 pub mod preview;
 
-use tiff::{TiffReader, IfdEntry, TagId};
+use crate::container::ljpeg;
+use crate::container::tiff::{TiffReader, IfdEntry, TagId};
 use crate::black_level::BlackLevels;
 
 /// Luminance-percentile clip fractions for the default ProRAW auto-levels

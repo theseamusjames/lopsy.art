@@ -47,7 +47,7 @@ fn bands_equal_whole(name: &str, prep: &raw::PreparedRaw) {
     let d = &prep.description;
     let row = (d.plane_width * d.samples_per_pixel) as usize;
     let plane = prep.plane();
-    let whole_band = lopsy_core::raf::RafBand { y0: 0, y1: d.plane_height, src_y0: 0, src_y1: d.plane_height };
+    let whole_band = lopsy_core::raw::band::Band { y0: 0, y1: d.plane_height, src_y0: 0, src_y1: d.plane_height };
     let whole = raw::render_linear_band(prep.format, plane, &prep.params_json, whole_band).unwrap();
     assert_eq!((whole.width, whole.height), (d.width, d.height), "{name}: the whole band is the described size");
     let mut out = vec![f32::NAN; whole.pixels.len()];
@@ -89,7 +89,7 @@ fn raf_through_the_interface_is_raf() {
         // Every linear band, and one finished band, against the functions
         // the raf… exports call.
         let w = direct.params.width as usize;
-        let bands = lopsy_core::raf::plan_bands(direct.params.height, 4);
+        let bands = lopsy_core::raw::band::plan_bands(direct.params.height, 4);
         assert_eq!(raw::plan_bands(RawFormatId::Raf, &prep.params_json, 4).unwrap(), bands, "{name}");
         for (i, &band) in bands.iter().enumerate() {
             let src = &direct.mosaic[band.src_y0 as usize * w..band.src_y1 as usize * w];

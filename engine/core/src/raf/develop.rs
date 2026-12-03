@@ -51,7 +51,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{check_band, demosaic_rgb, denoise_chroma, orient_band, RafBand, RafBandPixels, RafRenderParams};
+use super::{check_band, demosaic_rgb, denoise_chroma, orient_band, RafRenderParams};
+use crate::raw::band::{Band, BandPixels};
 use super::{base_curves, film_looks};
 use crate::dng::color;
 use crate::film_look::FilmLook;
@@ -63,7 +64,7 @@ use crate::film_look::FilmLook;
 pub const LINEAR_REACH_ROWS: u32 = super::highlights::REACH_ROWS + super::markesteijn::REACH as u32 + 1;
 
 // The linear render reuses `render_band`'s halo, so it must be enough.
-const _: () = assert!(LINEAR_REACH_ROWS <= super::BAND_HALO_ROWS);
+const _: () = assert!(LINEAR_REACH_ROWS <= crate::raw::band::BAND_HALO_ROWS);
 
 /// The 1.3× exposure boost `render_rgb` applies, as a baseline EV.
 pub fn baseline_exposure_ev() -> f32 {
@@ -360,7 +361,7 @@ fn render_linear_rgb_at(mosaic: &[f32], w: usize, h: usize, y_offset: usize, par
 /// `[band.src_y0, band.src_y1)`, exactly as for `render_band`. The result is
 /// oriented RGBA f32 (alpha 1), unclamped, and bit-identical to the same
 /// rows of a whole-frame [`render_linear_rgb`].
-pub fn render_linear_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<RafBandPixels, String> {
+pub fn render_linear_band(src: &[f32], params: &RafRenderParams, band: Band) -> Result<BandPixels, String> {
     let src_h = check_band(src, params, band)?;
     let rgb = render_linear_rgb_at(src, params.width as usize, src_h, band.src_y0 as usize, params)?;
     orient_band(rgb, params, band, false)

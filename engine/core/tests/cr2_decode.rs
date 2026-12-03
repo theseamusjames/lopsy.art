@@ -34,7 +34,7 @@ use lopsy_core::cr2::{self, linear as cr2_linear};
 use lopsy_core::dng::linear::{render_binned_linear_for, render_linear_band};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raf::develop::{scene_reference, tone_settings};
-use lopsy_core::raf::{plan_bands, RafBand};
+use lopsy_core::raw::band::{plan_bands, Band};
 use lopsy_core::working_space::Gamut;
 
 #[path = "support/raw_compare.rs"]
@@ -128,7 +128,7 @@ fn real_cr2s_decode_and_match_the_cameras_rendering() {
             println!("  {name}: {line}");
         }
         assert_eq!((p.width, p.height), (info.crop.width, info.crop.height));
-        let whole = render_linear_band(&prep.plane, p, RafBand { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height }).unwrap();
+        let whole = render_linear_band(&prep.plane, p, Band { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height }).unwrap();
         let row_len = p.width as usize;
         let mut banded = vec![f32::NAN; whole.pixels.len()];
         let (ow, _) = p.oriented_size();
@@ -266,7 +266,7 @@ fn reduced_size_raws_are_refused() {
 /// place on every sample.
 #[test]
 fn the_colour_data_search_agrees_with_the_known_layouts() {
-    use lopsy_core::dng::tiff::TiffReader;
+    use lopsy_core::container::tiff::TiffReader;
     for path in files() {
         let data = std::fs::read(&path).unwrap();
         let reader = TiffReader::new(&data).unwrap();

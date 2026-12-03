@@ -134,7 +134,7 @@ pub mod lossless;
 pub mod lossy;
 pub mod sr2;
 
-use crate::dng::tiff::{IfdEntry, TagId, TiffReader};
+use crate::container::tiff::{IfdEntry, TagId, TiffReader};
 use crate::dng::{get_tag_u16, get_tag_u32, get_tag_u32_vec, DngImage};
 use serde::{Deserialize, Serialize};
 

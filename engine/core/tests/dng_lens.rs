@@ -29,7 +29,7 @@ mod samples;
 
 use std::path::PathBuf;
 
-use lopsy_core::dng::tiff::TiffReader;
+use lopsy_core::container::tiff::TiffReader;
 use lopsy_core::lens::{self, LensDescription, LensSettings};
 use lopsy_core::raw;
 

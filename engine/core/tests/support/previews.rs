@@ -4,7 +4,7 @@
 //! ARW holds.
 #![allow(dead_code)]
 
-use lopsy_core::dng::tiff::TiffReader;
+use lopsy_core::container::tiff::TiffReader;
 use lopsy_core::raw::{Prepared, PreparedRaw, RawFormatId};
 
 use super::raw_compare::Picture;

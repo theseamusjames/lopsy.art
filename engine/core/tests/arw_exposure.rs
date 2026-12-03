@@ -14,7 +14,7 @@ mod samples;
 use std::path::PathBuf;
 
 use lopsy_core::arw::{self, linear as arw_linear};
-use lopsy_core::dng::tiff::TiffReader;
+use lopsy_core::container::tiff::TiffReader;
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;

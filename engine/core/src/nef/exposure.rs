@@ -7,7 +7,7 @@
 
 use super::linear::{develop_defaults, NefRenderParams};
 use crate::arw::exposure::{match_preview, preview_of, preview_sized_view, Preview, PreviewMatch, MAX_EV, MIN_EV};
-use crate::dng::tiff::TiffReader;
+use crate::container::tiff::TiffReader;
 
 /// The largest JPEG read, in bytes (`arw::exposure` reads up to the same).
 const MAX_PREVIEW_BYTES: usize = 32 << 20;
@@ -20,7 +20,7 @@ const MAX_CHAIN: usize = 8;
 pub fn jpeg_ranges(data: &[u8]) -> Vec<(usize, usize)> {
     let Ok(reader) = TiffReader::new(data) else { return Vec::new() };
     let mut out = Vec::new();
-    let mut take = |ifd: &[crate::dng::tiff::IfdEntry]| {
+    let mut take = |ifd: &[crate::container::tiff::IfdEntry]| {
         let get = |tag: u16| ifd.iter().find(|e| e.tag == tag).and_then(|e| e.as_u32());
         if let (Some(o), Some(n)) = (get(0x201), get(0x202)) {
             let (o, n) = (o as usize, n as usize);
@@ -32,7 +32,7 @@ pub fn jpeg_ranges(data: &[u8]) -> Vec<(usize, usize)> {
     for i in 0..MAX_CHAIN {
         let Ok(ifd) = reader.read_ifd(i) else { break };
         if i == 0 {
-            let subs = super::u32s(&ifd, crate::dng::tiff::TagId::SubIFDs as u16).unwrap_or_default();
+            let subs = super::u32s(&ifd, crate::container::tiff::TagId::SubIFDs as u16).unwrap_or_default();
             for &o in subs.iter().take(super::MAX_SUB_IFDS) {
                 if let Ok(sub) = reader.read_ifd_at(o) {
                     take(&sub);

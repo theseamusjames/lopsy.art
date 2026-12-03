@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use lopsy_core::dng::linear::{self, DngPrepared, PrepareOptions};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
-use lopsy_core::raf::RafBand;
+use lopsy_core::raw::band::Band;
 use lopsy_core::raw::{self, OpeningLook, Prepared, PreparedRaw};
 use lopsy_core::working_space::{srgb_encode, Gamut};
 
@@ -63,7 +63,7 @@ fn skip(what: &str) {
 /// The `ProfileGainTableMap` value of a file, from IFD0 or a SubIFD, and
 /// whether the file is big-endian.
 fn map_bytes(data: &[u8]) -> Option<(Vec<u8>, bool)> {
-    use lopsy_core::dng::tiff::TiffReader;
+    use lopsy_core::container::tiff::TiffReader;
     let reader = TiffReader::new(data).ok()?;
     let ifd0 = reader.read_ifd(0).ok()?;
     let subs: Vec<u32> = ifd0.iter().find(|e| e.tag == 0x14a).and_then(|e| e.as_u32_vec()).unwrap_or_default();
@@ -130,8 +130,8 @@ fn the_map_is_the_same_under_bands_binning_and_orientation() {
         let p = &prep.params;
         let row = p.width as usize * 3;
         let h = p.height;
-        let whole = linear::render_linear_band(&prep.plane, p, RafBand { y0: 0, y1: h, src_y0: 0, src_y1: h }).unwrap();
-        for band in lopsy_core::raf::plan_bands(h, 7) {
+        let whole = linear::render_linear_band(&prep.plane, p, Band { y0: 0, y1: h, src_y0: 0, src_y1: h }).unwrap();
+        for band in lopsy_core::raw::band::plan_bands(h, 7) {
             let src = &prep.plane[band.src_y0 as usize * row..band.src_y1 as usize * row];
             let px = linear::render_linear_band(src, p, band).unwrap();
             for y in 0..px.height {
@@ -409,7 +409,7 @@ fn the_map_and_the_files_curve_open_near_the_preview() {
 /// linearly interpolated between its points (the specification asks for a
 /// cubic spline; the points are dense enough for a measurement).
 fn profile_tone_curve(data: &[u8]) -> Vec<f32> {
-    use lopsy_core::dng::tiff::TiffReader;
+    use lopsy_core::container::tiff::TiffReader;
     let reader = TiffReader::new(data).unwrap();
     let ifd0 = reader.read_ifd(0).unwrap();
     let v = ifd0.iter().find(|e| e.tag == 50940).map(|e| e.as_rational_vec()).unwrap_or_default();

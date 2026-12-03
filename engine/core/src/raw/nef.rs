@@ -5,7 +5,7 @@ use super::white_balance::fixed_white;
 use super::{standard_profiles, KelvinModel, MatrixModel, OpeningLook, PresetSource, RawDescription, RawFormat, RawFormatId, RawPlane, RawWhite, WhiteBalanceModel};
 use crate::dng::linear::{render_binned_linear_for, render_linear_band, PlaneParams};
 use crate::nef::linear::{self, NefRenderParams};
-use crate::raf::{RafBand, RafBandPixels};
+use crate::raw::band::{Band, BandPixels};
 
 pub struct Nef;
 
@@ -68,7 +68,7 @@ impl RawFormat for Nef {
         p.oriented_size()
     }
 
-    fn render_linear_band(src: &[f32], p: &NefRenderParams, band: RafBand) -> Result<RafBandPixels, String> {
+    fn render_linear_band(src: &[f32], p: &NefRenderParams, band: Band) -> Result<BandPixels, String> {
         render_linear_band(src, p, band)
     }
 

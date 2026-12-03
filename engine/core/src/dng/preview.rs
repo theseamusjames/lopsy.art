@@ -48,7 +48,7 @@
 //! median is nearly black or white is not used (`arw::exposure`), so a
 //! blank preview cannot push a file to either end.
 
-use super::tiff::{IfdEntry, TagId, TiffReader};
+use crate::container::tiff::{IfdEntry, TagId, TiffReader};
 use crate::arw::exposure::{preview_of, Preview};
 
 /// The matched exposure lies within `baseline − 3` and `baseline + 3`.

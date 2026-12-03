@@ -93,12 +93,12 @@
 use serde::{Deserialize, Serialize};
 
 use super::camera_color::{Calibration, DngCalibration, DngWhiteBalance};
-use super::tiff::{IfdEntry, TagId};
+use crate::container::tiff::{IfdEntry, TagId};
 use super::{get_rational_array, get_rational_array_either, get_tag_u16, get_tag_u16_vec, get_tag_u32_vec, image_area, read_stored_image, shift_cfa};
 use crate::black_level::BlackLevels;
 use crate::raf::develop::RawDevelopSettings;
 use crate::raf::highlights::ChromaGrid;
-use crate::raf::{RafBand, RafBandPixels};
+use crate::raw::band::{Band, BandPixels};
 
 /// What a DNG's samples are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -823,11 +823,11 @@ pub fn reach_rows<P: PlaneParams + ?Sized>(params: &P) -> u32 {
     }
 }
 
-// Bands come from `raf::plan_bands`, whose halo must cover a Bayer plane's
+// Bands come from `raw::band::plan_bands`, whose halo must cover a Bayer plane's
 // reach.
-const _: () = assert!(super::demosaic::REACH + crate::raf::highlights::REACH_ROWS <= crate::raf::BAND_HALO_ROWS);
+const _: () = assert!(super::demosaic::REACH + crate::raf::highlights::REACH_ROWS <= crate::raw::band::BAND_HALO_ROWS);
 
-fn check_band(src: &[f32], params: &PlaneLayout, band: RafBand, reach: u32) -> Result<usize, String> {
+fn check_band(src: &[f32], params: &PlaneLayout, band: Band, reach: u32) -> Result<usize, String> {
     let phase_ok = params.kind == DngKind::Linear || band.src_y0 % 2 == 0;
     let valid = phase_ok && band.src_y0 <= band.y0 && band.y0 < band.y1 && band.y1 <= band.src_y1 && band.src_y1 <= params.height;
     if !valid {
@@ -858,24 +858,16 @@ fn try_capacity(n: usize) -> Result<Vec<f32>, String> {
 
 /// Orient a band's RGBA rows and place them in the oriented image, as the
 /// RAF renders do.
-fn orient_band(rgba: Vec<f32>, params: &PlaneLayout, band: RafBand) -> Result<RafBandPixels, String> {
-    let band_h = band.y1 - band.y0;
-    let (ow, oh, pixels) = crate::orientation::try_apply_exif_orientation_owned(params.width, band_h, rgba, params.orientation).ok_or(NO_MEMORY)?;
-    let (x, y) = match params.orientation {
-        3 | 4 => (0, params.height - band.y1),
-        5 | 8 => (band.y0, 0),
-        6 | 7 => (params.height - band.y1, 0),
-        _ => (0, band.y0),
-    };
-    Ok(RafBandPixels { x, y, width: ow, height: oh, pixels })
+fn orient_band(rgba: Vec<f32>, params: &PlaneLayout, band: Band) -> Result<BandPixels, String> {
+    band.place(rgba, params.width, params.height, params.orientation).ok_or_else(|| NO_MEMORY.to_string())
 }
 
 /// Render one band to linear camera RGB. `src` holds plane rows
 /// `[band.src_y0, band.src_y1)` (`width × samplesPerPixel` values a row).
 /// The result is oriented RGBA f32 (alpha 1), unclamped, and bit-identical
 /// to the same rows of a whole-frame render. Bands from
-/// `raf::plan_bands` have enough context for either kind.
-pub fn render_linear_band<P: PlaneParams + ?Sized>(src: &[f32], params: &P, band: RafBand) -> Result<RafBandPixels, String> {
+/// `raw::band::plan_bands` have enough context for either kind.
+pub fn render_linear_band<P: PlaneParams + ?Sized>(src: &[f32], params: &P, band: Band) -> Result<BandPixels, String> {
     let (grid, reach) = (params.highlight_chroma(), reach_rows(params));
     let params = &params.layout();
     let src_h = check_band(src, params, band, reach)?;
@@ -1172,7 +1164,7 @@ mod tests {
         (0..p.row_len() * p.height as usize).map(|i| ((i * 7919) % 1013) as f32 / 1013.0 - 0.01).collect()
     }
 
-    fn banded(p: &DngRenderParams, data: &[f32], bands: &[RafBand]) -> Vec<f32> {
+    fn banded(p: &DngRenderParams, data: &[f32], bands: &[Band]) -> Vec<f32> {
         let (ow, oh) = p.oriented_size();
         let mut out = vec![f32::NAN; (ow * oh * 4) as usize];
         for &band in bands {
@@ -1193,8 +1185,8 @@ mod tests {
             for orientation in 1..=8 {
                 let p = params(kind, 131, 250, orientation);
                 let data = plane(&p);
-                let whole = banded(&p, &data, &[RafBand { y0: 0, y1: 250, src_y0: 0, src_y1: 250 }]);
-                let parts = banded(&p, &data, &crate::raf::plan_bands(250, 3));
+                let whole = banded(&p, &data, &[Band { y0: 0, y1: 250, src_y0: 0, src_y1: 250 }]);
+                let parts = banded(&p, &data, &crate::raw::band::plan_bands(250, 3));
                 assert!(whole.iter().zip(&parts).all(|(a, b)| a.to_bits() == b.to_bits()), "{kind:?} {orientation}");
             }
         }
@@ -1203,7 +1195,7 @@ mod tests {
     #[test]
     fn linear_band_keeps_values_below_black_and_adds_alpha() {
         let p = params(DngKind::Linear, 2, 1, 1);
-        let px = render_linear_band(&[-0.01, 0.5, 1.2, 0.1, 0.2, 0.3], &p, RafBand { y0: 0, y1: 1, src_y0: 0, src_y1: 1 }).unwrap();
+        let px = render_linear_band(&[-0.01, 0.5, 1.2, 0.1, 0.2, 0.3], &p, Band { y0: 0, y1: 1, src_y0: 0, src_y1: 1 }).unwrap();
         assert_eq!(px.pixels, vec![-0.01, 0.5, 1.2, 1.0, 0.1, 0.2, 0.3, 1.0]);
     }
 
@@ -1211,9 +1203,9 @@ mod tests {
     fn a_bayer_band_needs_its_context_rows() {
         let p = params(DngKind::Bayer, 8, 12, 1);
         let data = plane(&p);
-        let band = RafBand { y0: 4, y1: 8, src_y0: 4, src_y1: 8 };
+        let band = Band { y0: 4, y1: 8, src_y0: 4, src_y1: 8 };
         assert!(render_linear_band(&data[4 * 8..8 * 8], &p, band).is_err());
-        let odd = RafBand { y0: 4, y1: 8, src_y0: 3, src_y1: 9 };
+        let odd = Band { y0: 4, y1: 8, src_y0: 3, src_y1: 9 };
         assert!(render_linear_band(&data[3 * 8..9 * 8], &p, odd).is_err(), "odd source start breaks the CFA phase");
     }
 
@@ -1378,7 +1370,7 @@ mod tests {
         assert!(far > 1.8, "near the bottom-right table, whose gain is 3.75: {far}");
         for orientation in 1..=8 {
             let p = params(DngKind::Linear, 8, 6, orientation);
-            let band = render_linear_band(&plane, &p, RafBand { y0: 0, y1: 6, src_y0: 0, src_y1: 6 }).unwrap();
+            let band = render_linear_band(&plane, &p, Band { y0: 0, y1: 6, src_y0: 0, src_y1: 6 }).unwrap();
             let (bw, _, binned) = render_binned_linear(&plane, &p, 1).unwrap();
             assert_eq!(band.pixels, binned, "{orientation}");
             // Where the stored top-left pixel lands.

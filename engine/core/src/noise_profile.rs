@@ -902,7 +902,7 @@ mod tests {
     /// The sample layout and the linear render, RGB a pixel, of a
     /// `size`-square plane through `path`.
     fn render(path: Path, plane: &[f32], size: u32) -> Vec<f32> {
-        let band = crate::raf::RafBand { y0: 0, y1: size, src_y0: 0, src_y1: size };
+        let band = crate::raw::band::Band { y0: 0, y1: size, src_y0: 0, src_y1: size };
         let px = match path {
             Path::DngBayer => {
                 let layout = crate::dng::linear::PlaneLayout { width: size, height: size, kind: crate::dng::linear::DngKind::Bayer, samples_per_pixel: 1, cfa: [0, 1, 1, 2], orientation: 1 };

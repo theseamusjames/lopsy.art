@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use lopsy_core::dng::linear::{develop_defaults, prepare_dng, prepare_dng_with, render_linear_band, white_balance_for_ratio, DngKind, PrepareOptions};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raf::develop::{scene_reference, tone_settings};
-use lopsy_core::raf::{plan_bands, RafBand};
+use lopsy_core::raw::band::{plan_bands, Band};
 use lopsy_core::working_space::Gamut;
 
 fn sample_files() -> Vec<PathBuf> {
@@ -145,7 +145,7 @@ fn real_dngs_take_the_linear_path() {
         assert!((1667.0..=25000.0).contains(&wb.kelvin));
 
         // Band-wise equals whole-frame.
-        let whole_band = RafBand { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height };
+        let whole_band = Band { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height };
         let whole = render_linear_band(&prep.plane, p, whole_band).unwrap();
         let (ow, oh) = p.oriented_size();
         assert_eq!((whole.width, whole.height), (ow, oh));

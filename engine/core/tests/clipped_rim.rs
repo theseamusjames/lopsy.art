@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
-use lopsy_core::raf::RafBand;
+use lopsy_core::raw::band::Band;
 use lopsy_core::raw::{self, Prepared, PreparedRaw};
 use lopsy_core::working_space::Gamut;
 
@@ -60,10 +60,10 @@ fn luma(p: &[f32]) -> f32 {
 /// The whole frame at full size, linear camera RGBA, oriented.
 fn full(prep: &PreparedRaw) -> Option<(u32, u32, Vec<f32>)> {
     let px = match &prep.prepared {
-        Prepared::Dng(p) => lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, RafBand { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
-        Prepared::Arw(p) => lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, RafBand { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
-        Prepared::Cr2(p) => lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, RafBand { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
-        Prepared::Nef(p) => lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, RafBand { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
+        Prepared::Dng(p) => lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, Band { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
+        Prepared::Arw(p) => lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, Band { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
+        Prepared::Cr2(p) => lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, Band { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
+        Prepared::Nef(p) => lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, Band { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
         Prepared::Raf(_) => return None,
     }
     .ok()?;

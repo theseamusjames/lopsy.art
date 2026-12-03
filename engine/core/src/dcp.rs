@@ -38,7 +38,7 @@
 //!
 //! **Untrusted input.** The file comes from the user and may be anything:
 //! the size is capped ([`MAX_DCP_BYTES`]), the IFD reader bounds every
-//! offset and count against the file (`dng::tiff`), each table's cells are
+//! offset and count against the file (`container::tiff`), each table's cells are
 //! capped ([`MAX_TABLE_CELLS`]) and must match its dimensions exactly,
 //! tables are allocated with `try_reserve`, and every number must be
 //! finite. A file that breaks any of this is refused with a sentence.
@@ -77,7 +77,7 @@ use serde::Serialize;
 
 use crate::colorimetry::{self, Mat3};
 use crate::dng::camera_color::{Calibration, DngCalibration};
-use crate::dng::tiff::{IfdEntry, TiffReader};
+use crate::container::tiff::{IfdEntry, TiffReader};
 
 /// The largest camera profile file read (real ones are a few hundred
 /// kilobytes; the largest tables allowed fit well inside).

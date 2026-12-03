@@ -1889,7 +1889,7 @@ decision 96).
 - **Canon CR2** (`engine/core/src/cr2/`): full-size RAW of Bayer bodies,
   12 and 14 bit, one slice or several, frames of two or four components
   (a frame row holding two sensor rows), and the first frame of a
-  dual-pixel file. The lossless JPEG is the DNG reader's (`dng::ljpeg`),
+  dual-pixel file. The lossless JPEG is the DNG reader's (`container::ljpeg`),
   its samples placed into Canon's vertical slices.
 - **Canon CR3** (`engine/core/src/cr3/`): the container is read (model,
   orientation, size, crop, RAW or C-RAW); the sensor data is not decoded

@@ -50,7 +50,7 @@
 //! brightness, and would move the median off the camera's. A file without
 //! a usable preview keeps it, as before.
 
-use crate::dng::tiff::TiffReader;
+use crate::container::tiff::TiffReader;
 use crate::output::{gamut_map, rolloff};
 use crate::working_space::{luma, srgb_decode, srgb_encode, Gamut};
 

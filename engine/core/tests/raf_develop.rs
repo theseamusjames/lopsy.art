@@ -14,10 +14,11 @@ use lopsy_core::raf::develop::{
     binned_factor_for, develop_defaults, develop_reference, is_valid_bin_factor, render_binned_linear, render_linear_band,
     render_linear_rgb,
 };
-use lopsy_core::raf::{plan_bands, prepare_raf, render_rgb_unsharpened, RafBand, RafDecodeOpts, RafRenderParams, BAND_HALO_ROWS};
+use lopsy_core::raf::{prepare_raf, render_rgb_unsharpened, RafDecodeOpts, RafRenderParams};
+use lopsy_core::raw::band::{plan_bands, Band, BAND_HALO_ROWS};
 use support::synthetic_raf::SyntheticRaf;
 
-fn render_linear_banded(data: &[u8], bands: &[RafBand]) -> (u32, u32, Vec<f32>) {
+fn render_linear_banded(data: &[u8], bands: &[Band]) -> (u32, u32, Vec<f32>) {
     let prep = prepare_raf(data, RafDecodeOpts::default()).unwrap();
     let json = serde_json::to_string(&prep.params).unwrap();
     let p: RafRenderParams = serde_json::from_str(&json).unwrap();
@@ -42,7 +43,7 @@ fn render_linear_banded(data: &[u8], bands: &[RafBand]) -> (u32, u32, Vec<f32>) 
 fn render_linear_whole(data: &[u8]) -> Vec<f32> {
     let prep = prepare_raf(data, RafDecodeOpts::default()).unwrap();
     let h = prep.params.height;
-    let band = RafBand { y0: 0, y1: h, src_y0: 0, src_y1: h };
+    let band = Band { y0: 0, y1: h, src_y0: 0, src_y1: h };
     render_linear_band(&prep.mosaic, &prep.params, band).unwrap().pixels
 }
 
@@ -72,11 +73,11 @@ fn thin_linear_bands_match_whole_frame() {
     let data = cfg.build();
     let whole = render_linear_whole(&data);
     let height = 160;
-    let bands: Vec<RafBand> = (0..height)
+    let bands: Vec<Band> = (0..height)
         .step_by(6)
         .map(|y0| {
             let y1 = (y0 + 6).min(height);
-            RafBand { y0, y1, src_y0: y0.saturating_sub(BAND_HALO_ROWS), src_y1: (y1 + BAND_HALO_ROWS).min(height) }
+            Band { y0, y1, src_y0: y0.saturating_sub(BAND_HALO_ROWS), src_y1: (y1 + BAND_HALO_ROWS).min(height) }
         })
         .collect();
     let (_, _, banded) = render_linear_banded(&data, &bands);
@@ -100,7 +101,7 @@ fn linear_render_is_not_clamped() {
     // Push the mosaic over white, as a strong as-shot white balance does to
     // red and blue highlights: the linear render must keep the excess.
     let hot: Vec<f32> = prep.mosaic.iter().map(|v| v * 4.0).collect();
-    let band = RafBand { y0: 0, y1: 96, src_y0: 0, src_y1: 96 };
+    let band = Band { y0: 0, y1: 96, src_y0: 0, src_y1: 96 };
     let px = render_linear_band(&hot, &prep.params, band).unwrap().pixels;
     assert!(px.iter().all(|v| v.is_finite()));
     assert!(px.iter().any(|&v| v > 1.0), "expected values above 1.0");

@@ -24,7 +24,8 @@ use lopsy_core::defringe::{self, DefringeSettings};
 use lopsy_core::look::{oklab_matrices, to_oklab};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raf::develop::{develop_defaults, render_linear_band, scene_reference, tone_settings, RawDevelopSettings};
-use lopsy_core::raf::{prepare_raf, RafBand, RafDecodeOpts};
+use lopsy_core::raf::{prepare_raf, RafDecodeOpts};
+use lopsy_core::raw::band::Band;
 use lopsy_core::working_space::Gamut;
 
 #[path = "support/raw_compare.rs"]
@@ -198,7 +199,7 @@ fn defringe_on_real_rafs() {
         let start = Instant::now();
         let prep = prepare_raf(&data, RafDecodeOpts::default()).unwrap();
         let ph = prep.params.height;
-        let linear = render_linear_band(&prep.mosaic, &prep.params, RafBand { y0: 0, y1: ph, src_y0: 0, src_y1: ph }).unwrap();
+        let linear = render_linear_band(&prep.mosaic, &prep.params, Band { y0: 0, y1: ph, src_y0: 0, src_y1: ph }).unwrap();
         let (w, h) = (linear.width as usize, linear.height as usize);
         let develop = develop_defaults(&prep.params);
         drop(prep);

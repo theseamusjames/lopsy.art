@@ -62,7 +62,7 @@
 //! Kelvin (`raw::KelvinModel::None`).
 
 use crate::dng::camera_color::{illuminant_kelvin, standard_illuminant_xy};
-use crate::dng::tiff::TiffReader;
+use crate::container::tiff::TiffReader;
 
 /// A white balance the camera recorded in the file.
 #[derive(Clone, Debug, PartialEq)]
@@ -144,7 +144,7 @@ fn multipliers(g: u32, r: u32, b: u32) -> Option<[f32; 3]> {
 }
 
 /// The Fujifilm sub-IFD (tag 0xF000) of the CFA data TIFF, as `raf::read_wb_info` finds it.
-fn cfa_sub_ifd(data: &[u8]) -> Option<Vec<crate::dng::tiff::IfdEntry>> {
+fn cfa_sub_ifd(data: &[u8]) -> Option<Vec<crate::container::tiff::IfdEntry>> {
     let (offset, length) = (be_u32(data, 100)? as usize, be_u32(data, 104)? as usize);
     let section = data.get(offset..offset.checked_add(length)?)?;
     let reader = TiffReader::new(section).ok()?;

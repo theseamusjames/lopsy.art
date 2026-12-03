@@ -39,8 +39,9 @@ use serde::{Deserialize, Serialize};
 use crate::black_level::BlackLevels;
 use crate::monochrome::Monochrome;
 use crate::dng::color;
-use crate::dng::tiff::TiffReader;
+use crate::container::tiff::TiffReader;
 use crate::dng::demosaic;
+use crate::raw::band::{Band, BandPixels};
 
 /// Which demosaic algorithm `read_raf_opts` uses for X-Trans sensors.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -186,72 +187,10 @@ pub const RENDER_REACH_ROWS: u32 = markesteijn::REACH as u32 + 1 + 1;
 
 const _: () = assert!(demosaic::REACH <= markesteijn::REACH as u32);
 
-/// Rows of mosaic context rendered above and below each band and then
-/// discarded. At least `RENDER_REACH_ROWS`, so a band's output matches the
-/// whole-frame render exactly, and a multiple of the 6-row CFA period, so
-/// every band's source starts at CFA phase 0.
-pub const BAND_HALO_ROWS: u32 = RENDER_REACH_ROWS.div_ceil(6) * 6;
-
-/// Bands never get shorter than this (except a frame shorter than it), so
-/// the halo stays a modest fraction of the rendered rows.
-const MIN_BAND_ROWS: u32 = 96;
-
-/// A horizontal slice `[y0, y1)` of the (unoriented) frame, rendered from
-/// mosaic rows `[src_y0, src_y1)`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RafBand {
-    pub y0: u32,
-    pub y1: u32,
-    pub src_y0: u32,
-    pub src_y1: u32,
-}
-
-/// Split a `height`-row frame into at most `max_bands` bands of near-equal
-/// height whose boundaries fall on the 6-row CFA period.
-pub fn plan_bands(height: u32, max_bands: u32) -> Vec<RafBand> {
-    let periods = height.div_ceil(6).max(1);
-    let max_by_size = (height / MIN_BAND_ROWS).max(1);
-    let count = max_bands.clamp(1, max_by_size).min(periods);
-    (0..count)
-        .map(|i| {
-            let y0 = (periods * i / count * 6).min(height);
-            let y1 = (periods * (i + 1) / count * 6).min(height);
-            RafBand {
-                y0,
-                y1,
-                src_y0: y0.saturating_sub(BAND_HALO_ROWS),
-                src_y1: (y1 + BAND_HALO_ROWS).min(height),
-            }
-        })
-        .collect()
-}
-
-/// A band for frame rows `[y0, y1)` or a few more: it starts on the 6-row
-/// CFA period (at 0 when it would start inside the first halo), so its
-/// source starts at CFA phase 0, and it carries `plan_bands`' halo. For
-/// renders that need particular rows (a reduced frame's bands, `raw::scaled`)
-/// rather than an even split of the frame.
-pub fn band_for_rows(height: u32, y0: u32, y1: u32) -> RafBand {
-    let y1 = y1.min(height);
-    let y0 = if y0 <= BAND_HALO_ROWS { 0 } else { y0 / 6 * 6 };
-    RafBand { y0, y1, src_y0: y0.saturating_sub(BAND_HALO_ROWS), src_y1: (y1 + BAND_HALO_ROWS).min(height) }
-}
-
-/// One rendered band, already EXIF-oriented, with its rectangle in the
-/// final (oriented) image.
-pub struct RafBandPixels {
-    pub x: u32,
-    pub y: u32,
-    pub width: u32,
-    pub height: u32,
-    /// RGBA f32, `width`×`height`.
-    pub pixels: Vec<f32>,
-}
-
 /// Render one band. `src` holds mosaic rows `[band.src_y0, band.src_y1)` of
 /// the frame `prepare_raf` produced. The result is bit-identical to the
 /// same rows of a whole-frame render.
-pub fn render_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<RafBandPixels, String> {
+pub fn render_band(src: &[f32], params: &RafRenderParams, band: Band) -> Result<BandPixels, String> {
     let w = params.width as usize;
     let src_h = check_band(src, params, band)?;
     let mut clamped = crate::decode::try_with_capacity(src.len()).ok_or(NO_MEMORY)?;
@@ -277,7 +216,7 @@ fn baked_mosaic(mut mosaic: Vec<f32>) -> Vec<f32> {
 /// Check that `src` holds exactly mosaic rows `[band.src_y0, band.src_y1)`
 /// of a frame described by `params`, with the band inside it at CFA phase 0.
 /// Returns the number of source rows.
-fn check_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<usize, String> {
+fn check_band(src: &[f32], params: &RafRenderParams, band: Band) -> Result<usize, String> {
     let w = params.width as usize;
     let valid = band.src_y0.is_multiple_of(6)
         && band.src_y0 <= band.y0
@@ -298,7 +237,7 @@ fn check_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<us
 /// rows), convert to RGBA (clamped to 0..1 when `clamp`) and apply the EXIF
 /// orientation, placing the result in the oriented image. Takes `rgb` by
 /// value and frees it before orienting, to keep peak memory at one band.
-fn orient_band(rgb: Vec<f32>, params: &RafRenderParams, band: RafBand, clamp: bool) -> Result<RafBandPixels, String> {
+fn orient_band(rgb: Vec<f32>, params: &RafRenderParams, band: Band, clamp: bool) -> Result<BandPixels, String> {
     let w = params.width as usize;
     let skip = (band.y0 - band.src_y0) as usize * w * 3;
     let take = (band.y1 - band.y0) as usize * w * 3;
@@ -306,16 +245,7 @@ fn orient_band(rgb: Vec<f32>, params: &RafRenderParams, band: RafBand, clamp: bo
     let rgba = if clamp { rgb_to_rgba(rows) } else { rgb_to_rgba_unclamped(rows) }?;
     drop(rgb);
 
-    let band_h = band.y1 - band.y0;
-    let (ow, oh, pixels) = crate::orientation::try_apply_exif_orientation_owned(params.width, band_h, rgba, params.orientation)
-        .ok_or(NO_MEMORY)?;
-    let (x, y) = match params.orientation {
-        3 | 4 => (0, params.height - band.y1),
-        5 | 8 => (band.y0, 0),
-        6 | 7 => (params.height - band.y1, 0),
-        _ => (0, band.y0),
-    };
-    Ok(RafBandPixels { x, y, width: ow, height: oh, pixels })
+    band.place(rgba, params.width, params.height, params.orientation).ok_or_else(|| NO_MEMORY.to_string())
 }
 
 /// The camera model and the as-shot white balance multipliers (`[R, 1, B]`,
@@ -406,7 +336,7 @@ pub fn read_raf_opts(data: &[u8], opts: RafDecodeOpts) -> Result<RafImage, Strin
 ///
 /// Everything after this (`render_rgb`) only looks at a bounded
 /// neighbourhood of each pixel, so it can run on row bands independently —
-/// see `plan_bands` / `render_band`.
+/// see `raw::band::plan_bands` / `render_band`.
 pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String> {
     let mut debug_log: Vec<String> = Vec::new();
     macro_rules! raf_log {

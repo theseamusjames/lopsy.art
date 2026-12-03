@@ -86,7 +86,7 @@
 //! lens data for that table and says why in one line of the decode's log;
 //! the file opens either way.
 
-use crate::dng::tiff::IfdEntry;
+use crate::container::tiff::IfdEntry;
 use crate::lens::{check_curves, fill_scale, LensCorrects, LensCurves, LensDescription, LensOpening, CURVE_SAMPLES};
 
 /// The vignetting switch and table, in the raw IFD.
@@ -434,7 +434,7 @@ pub fn describe_with(tables: &LensTables, model: &SonyModel, width: u32, height:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dng::tiff::TiffReader;
+    use crate::container::tiff::TiffReader;
     use crate::lens::{lens_reference, resolve, LensSettings};
 
     /// A little-endian TIFF whose IFD0 holds `entries` (tag, type, values

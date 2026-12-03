@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use lopsy_core::dng::tiff::TiffReader;
+use lopsy_core::container::tiff::TiffReader;
 
 pub fn srgb_decode(e: f32) -> f32 {
     lopsy_core::working_space::srgb_decode(e.clamp(0.0, 1.0))

@@ -31,7 +31,7 @@ use std::path::PathBuf;
 use lopsy_core::dng::linear::{develop_defaults, prepare_dng, render_binned_linear_for, render_linear_band, DngKind};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raf::develop::{scene_reference, tone_settings};
-use lopsy_core::raf::{plan_bands, RafBand};
+use lopsy_core::raw::band::{plan_bands, Band};
 use lopsy_core::working_space::Gamut;
 
 #[path = "support/raw_compare.rs"]
@@ -104,7 +104,7 @@ fn adobe_dngs_load_and_match_their_references() {
         let p = &prep.params;
         assert_eq!(p.oriented_size(), (img.width, img.height), "{name}: the two decodes keep the same area");
         // Bands are bit-identical to the whole frame.
-        let whole = render_linear_band(&prep.plane, p, RafBand { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height }).unwrap();
+        let whole = render_linear_band(&prep.plane, p, Band { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height }).unwrap();
         let row_len = (p.width * p.samples_per_pixel) as usize;
         let (ow, _) = p.oriented_size();
         let mut banded = vec![f32::NAN; whole.pixels.len()];

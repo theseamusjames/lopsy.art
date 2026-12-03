@@ -24,6 +24,7 @@
 //! the `dispatch!` matches below (the compiler lists every one).
 
 pub mod arw;
+pub mod band;
 pub mod cr2;
 pub mod dng;
 pub mod look;
@@ -40,17 +41,17 @@ use crate::noise_profile::SampleLayout;
 use crate::raf::develop::{DevelopProfile, ProfileRole, ProfileSettings, RawDevelopSettings};
 pub use look::{OpeningCurve, OpeningLook, STANDARD_SATURATION};
 use crate::raf::wb_presets::RecipeWbPreset;
-use crate::raf::{RafBand, RafBandPixels};
+use crate::raw::band::{Band, BandPixels};
 pub use scaled::ScaledBand;
 
 /// Rows of a plane to render: output rows `[y0, y1)` from plane rows
 /// `[src_y0, src_y1)` (the halo included). Every format's bands are this
 /// type, which RAF introduced.
-pub type RawBand = RafBand;
+pub type RawBand = Band;
 
 /// Rendered rows: where they go in the oriented frame, their size and RGBA
 /// f32 pixels. Every format's renders are this type, which RAF introduced.
-pub type RawBandPixels = RafBandPixels;
+pub type RawBandPixels = BandPixels;
 
 /// The formats the RAW interface knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,7 +98,7 @@ pub fn sniff(data: &[u8]) -> Option<RawFormatId> {
     if crate::cr2::is_canon_cr2(data) {
         return Some(RawFormatId::Cr2);
     }
-    let reader = crate::dng::tiff::TiffReader::new(data).ok()?;
+    let reader = crate::container::tiff::TiffReader::new(data).ok()?;
     let ifd0 = reader.read_ifd(0).ok()?;
     if ifd0.iter().any(|e| e.tag == 0xC612) {
         return Some(RawFormatId::Dng);
@@ -258,12 +259,12 @@ pub trait RawFormat {
     /// The final (oriented) size, the description's `width` and `height`.
     fn oriented_size(p: &Self::Params) -> (u32, u32);
     fn plan_bands(p: &Self::Params, max_bands: u32) -> Vec<RawBand> {
-        crate::raf::plan_bands(Self::plane_height(p), max_bands)
+        crate::raw::band::plan_bands(Self::plane_height(p), max_bands)
     }
     /// A band that renders plane rows `[y0, y1)` (and perhaps a few more),
     /// with the context the format's renders need.
     fn band_for_rows(p: &Self::Params, y0: u32, y1: u32) -> RawBand {
-        crate::raf::band_for_rows(Self::plane_height(p), y0, y1)
+        crate::raw::band::band_for_rows(Self::plane_height(p), y0, y1)
     }
     fn render_linear_band(src: &[f32], p: &Self::Params, band: RawBand) -> Result<RawBandPixels, String>;
     fn render_binned_linear(plane: &[f32], p: &Self::Params, min_long_edge: u32) -> Result<(u32, u32, Vec<f32>), String>;

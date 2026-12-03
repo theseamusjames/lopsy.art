@@ -35,7 +35,7 @@ use std::path::PathBuf;
 
 use lopsy_core::arw::{self, linear as arw_linear};
 use lopsy_core::dng::linear::{render_binned_linear_for, render_linear_band};
-use lopsy_core::dng::tiff::TiffReader;
+use lopsy_core::container::tiff::TiffReader;
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
@@ -43,7 +43,7 @@ use raw_compare::{best_shift, block_edges, brightness, compare, embedded_jpeg, P
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raf::develop::{scene_reference, tone_settings};
 use lopsy_core::working_space::Gamut;
-use lopsy_core::raf::{plan_bands, RafBand};
+use lopsy_core::raw::band::{plan_bands, Band};
 
 fn sample_dir() -> Option<PathBuf> {
     samples::var_os("LOPSY_ARW_SAMPLES").map(PathBuf::from)
@@ -87,7 +87,7 @@ fn real_arws_decode_and_match_the_cameras_rendering() {
         let prep = arw_linear::prepare_arw(&data).unwrap();
         let p = &prep.params;
         assert_eq!((p.width, p.height), (info.crop.width, info.crop.height));
-        let whole = render_linear_band(&prep.plane, p, RafBand { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height }).unwrap();
+        let whole = render_linear_band(&prep.plane, p, Band { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height }).unwrap();
         let row_len = p.width as usize;
         let mut banded = vec![f32::NAN; whole.pixels.len()];
         let (ow, _) = p.oriented_size();
