@@ -321,6 +321,16 @@ export interface NewAsset extends AssetFacts {
   readonly recipe?: Recipe;
 }
 
+/** How `LibrarySession.batch` runs. */
+export interface BatchOptions {
+  /** Items per part; one part runs per task (default `OPS_PER_WRITE`). */
+  readonly size?: number;
+  /** Every library command in the batch is one undo step with this label; without it, each command is its own. */
+  readonly label?: string;
+  /** Called after each part with how many items are done. */
+  readonly onProgress?: (done: number, total: number) => void;
+}
+
 export interface LibrarySession {
   readonly libraryId: string;
   readonly deviceId: string;
@@ -358,6 +368,12 @@ export interface LibrarySession {
   undo(versionId: VersionId): boolean;
   redo(versionId: VersionId): boolean;
   history(versionId: VersionId): readonly HistoryStep[];
+  /**
+   * Undoes or redoes the version's steps until it stands at `stepId` (null:
+   * the original), as the History panel's click does; listeners hear once.
+   * False when nothing moved.
+   */
+  goTo(versionId: VersionId, stepId: string | null): boolean;
 
   createAlbum(name: string): AlbumId;
   renameAlbum(albumId: AlbumId, name: string): void;
@@ -368,6 +384,8 @@ export interface LibrarySession {
    * are separate memberships: removing one leaves the other.
    */
   setAlbumMember(albumId: AlbumId, assetId: AssetId, present: boolean, versionId?: VersionId | null): void;
+  /** Adds or removes many members as one command and one undo step; members that do not exist are left out. */
+  setAlbumMembers(albumId: AlbumId, members: readonly AlbumMember[], present: boolean): void;
 
   setSetting(key: string, value: Json): void;
 
@@ -405,6 +423,13 @@ export interface LibrarySession {
   libraryStep<T>(label: string, fn: () => T): T;
   /** Runs `fn` without recording its library commands (an import applying sidecar marks). */
   withoutLibraryHistory<T>(fn: () => T): T;
+  /**
+   * Runs `run` over `items` in parts, one task each, so a command over
+   * thousands of photos keeps the page answering; listeners hear once, at
+   * the end. A refused part rejects, and the parts before it stay (as one
+   * undo step with `label`).
+   */
+  batch<T>(items: readonly T[], run: (part: readonly T[]) => void, options?: BatchOptions): Promise<void>;
 
   /**
    * Resolves once every command made so far is saved on this device, so it

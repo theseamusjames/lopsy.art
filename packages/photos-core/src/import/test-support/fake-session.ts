@@ -154,6 +154,10 @@ export class FakeLibrarySession implements LibrarySession {
     if (present) this.albumMembers.push({ albumId, assetId });
   }
 
+  setAlbumMembers(albumId: AlbumId, members: readonly { readonly assetId: AssetId }[], present: boolean): void {
+    for (const { assetId } of members) this.setAlbumMember(albumId, assetId, present);
+  }
+
   setMarks(): void {
     unused('setMarks');
   }
@@ -184,6 +188,9 @@ export class FakeLibrarySession implements LibrarySession {
   history(): never {
     return unused('history');
   }
+  goTo(): boolean {
+    return unused('goTo');
+  }
   createAlbum(): AlbumId {
     return unused('createAlbum');
   }
@@ -210,6 +217,10 @@ export class FakeLibrarySession implements LibrarySession {
   }
   withoutLibraryHistory<T>(fn: () => T): T {
     return fn();
+  }
+  batch<T>(items: readonly T[], run: (part: readonly T[]) => void): Promise<void> {
+    run(items);
+    return Promise.resolve();
   }
   setPrimaryVersion(): void {
     unused('setPrimaryVersion');

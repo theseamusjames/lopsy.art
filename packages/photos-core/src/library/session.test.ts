@@ -3,7 +3,7 @@ import { listSnapshots } from './snapshot';
 import { MemoryLocalStore } from './local-store';
 import { gzipText } from './gzip';
 import { DEFAULT_RECIPE, recipeHash } from './recipe';
-import { LibraryReadOnlyError, openLibrary, type OpenLibraryOptions } from './session';
+import { LibraryReadOnlyError, openLibrary, TEXT_LIMITS, type OpenLibraryOptions } from './session';
 import { NEWER_APP_MESSAGE, type SyncTimers } from './sync';
 import { canonicalView } from './test-support/canonical';
 import { TestAdapter } from './test-support/test-adapter';
@@ -115,9 +115,49 @@ describe('openLibrary', () => {
 
   it('refuses changes other devices would reject', async () => {
     const session = await open(new TestAdapter());
+    expect(() => session.setSetting('big', 'x'.repeat(20_000))).toThrow();
+    expect(session.getView().settings.has('big')).toBe(false);
+  });
+
+  it('cuts typed text to what other devices accept', async () => {
+    const session = await open(new TestAdapter());
     const { assetId } = session.addAsset(photo(1));
-    expect(() => session.setMarks([assetId], { caption: 'x'.repeat(20_000) })).toThrow();
-    expect(session.getView().assets.get(assetId)?.caption).toBe('');
+    session.setMarks([assetId], { caption: 'x'.repeat(20_000), title: `${'t'.repeat(9_999)}😀` });
+    session.setKeyword([assetId], ` ${'k'.repeat(300)} `, true);
+    const asset = session.getView().assets.get(assetId);
+    expect(asset?.caption.length).toBe(TEXT_LIMITS.text);
+    // Never inside a surrogate pair: the emoji that does not fit goes whole.
+    expect(asset?.title).toBe('t'.repeat(9_999));
+    expect(asset?.keywords).toEqual(['k'.repeat(TEXT_LIMITS.keyword)]);
+    const albumId = session.createAlbum('a'.repeat(20_000));
+    expect(session.getView().albums.get(albumId)?.name.length).toBe(TEXT_LIMITS.text);
+    const versionId = session.getView().assets.get(assetId)?.primaryVersionId ?? '';
+    session.editRecipe(versionId, { 'tone.exposure': 1 }, 'L'.repeat(500));
+    expect(session.history(versionId).at(-1)?.label.length).toBe(200);
+  });
+
+  it('writes nothing for photos, versions and albums that are not there', async () => {
+    const session = await open(new TestAdapter());
+    const { assetId, versionId } = session.addAsset(photo(1));
+    const albumId = session.createAlbum('Trip');
+    const before = session.getSyncStatus().pendingOps;
+    session.setMarks(['nope'], { rating: 3 });
+    session.setKeyword(['nope'], 'x', true);
+    session.deleteAssets(['nope']);
+    session.editRecipe('nope', { 'tone.exposure': 1 }, 'Exposure');
+    session.applyRecipeValues(['nope'], { 'tone.exposure': 1 }, 'Paste');
+    session.renameVersion('nope', 'x');
+    session.renameAlbum('nope', 'x');
+    session.setAlbumMember('nope', assetId, true);
+    session.setAlbumMember(albumId, 'nope', true);
+    session.setAlbumMembers(albumId, [{ assetId, versionId: 'nope' }], true);
+    expect(session.getSyncStatus().pendingOps).toBe(before);
+    expect(() => session.createVersion('nope', 'V2')).toThrow();
+    session.setAlbumMembers(albumId, [{ assetId, versionId }, { assetId, versionId: null }, { assetId, versionId: null }], true);
+    expect(session.getView().albums.get(albumId)?.members).toEqual([
+      { assetId, versionId: null },
+      { assetId, versionId },
+    ]);
   });
 });
 
