@@ -22,6 +22,19 @@ export interface BlobCache {
   unpin(key: string): void;
 }
 
+/**
+ * Runs a device-cache step whose failure must not fail a read: the bytes
+ * can always come from storage. Logs and returns `fallback`.
+ */
+export async function bestEffort<T>(what: string, step: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await step();
+  } catch (error) {
+    console.warn(`Could not ${what}:`, error);
+    return fallback;
+  }
+}
+
 export interface CacheEntry {
   readonly key: string;
   readonly size: number;

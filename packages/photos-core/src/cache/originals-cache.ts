@@ -2,13 +2,14 @@
  * Originals on this device (spec 6.7), keyed by SHA-256: read from the
  * cache, else downloaded from storage, verified against the checksum the
  * library recorded, and cached. Concurrent reads of one original share a
- * download.
+ * download. The cache is a convenience: when it fails (a full device, a
+ * browser without writable files) the read still returns the bytes.
  */
 
 import { sha256Hex } from '../storage/content-hash';
 import { StorageError } from '../storage/errors';
 import type { FileId, StorageAdapter } from '../storage/types';
-import type { BlobCache } from './blob-cache';
+import { bestEffort, type BlobCache } from './blob-cache';
 import { SharedDownloads, type SharedReadOptions } from './shared-downloads';
 
 const GB = 1_000_000_000;
@@ -44,7 +45,7 @@ export class OriginalsCache {
 
   async readOriginal(adapter: StorageAdapter, asset: OriginalRef, options: SharedReadOptions = {}): Promise<Blob> {
     const key = asset.sha256.toLowerCase();
-    const cached = await this.cache.get(key);
+    const cached = await bestEffort('read the device cache', () => this.cache.get(key), null);
     if (cached && cached.size === asset.byteSize) {
       options.onProgress?.(cached.size, cached.size);
       return cached;
@@ -80,7 +81,7 @@ export class OriginalsCache {
         if (actual !== key) {
           throw new StorageError('invalid', `The original ${asset.fileId} does not match its recorded checksum`);
         }
-        await this.cache.put(key, blob);
+        await bestEffort('keep an original on the device', () => this.cache.put(key, blob), undefined);
         return blob;
       },
       options,

@@ -4,9 +4,10 @@ import { sha256Hex } from '../storage/content-hash';
 import { createFakeDrive } from '../../test-support/fake-drive';
 import { GoogleDriveAdapter } from '../storage/google-drive/drive-adapter';
 import { MemoryAdapter } from '../storage/memory-adapter';
-import { FakeDirectoryHandle, listPaths } from '../../test-support/fake-fs-handle';
+import { failNextWrites, FakeDirectoryHandle, listPaths } from '../../test-support/fake-fs-handle';
 import { openAccountCaches } from './account-caches';
 import { MemoryBlobCache } from './blob-cache';
+import { OpfsBlobCache } from './opfs-blob-cache';
 import { defaultOriginalsBudget, ORIGINALS_MAX_BUDGET, OriginalsCache, type OriginalRef } from './originals-cache';
 import { PreviewCache } from './preview-cache';
 
@@ -99,6 +100,18 @@ describe('OriginalsCache', () => {
     );
     expect(blob.size).toBe(100_000);
     expect(progress[progress.length - 1]).toEqual([100_000, 100_000]);
+  });
+
+  it('still opens an original when the device is full', async () => {
+    const adapter = new MemoryAdapter();
+    const asset = await storeOriginal(adapter, new Blob(['0123456789abcdefghij']));
+    const originals = new OriginalsCache(await OpfsBlobCache.open(new FakeDirectoryHandle('originals')));
+    failNextWrites(1000);
+    try {
+      expect(await (await originals.readOriginal(adapter, asset)).text()).toBe('0123456789abcdefghij');
+    } finally {
+      failNextWrites(0);
+    }
   });
 
   it('defaults its budget to the smaller of 20 GB and 30 % of the quota', async () => {

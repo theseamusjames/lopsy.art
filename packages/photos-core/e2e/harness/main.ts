@@ -144,7 +144,9 @@ export const harness = {
     for (const key of ['a', 'b', 'c']) await cache.put(key, new Blob([new Uint8Array(10)]));
     await cache.get('a');
     await cache.put('d', new Blob([new Uint8Array(10)]));
-    return { usage: await cache.usage(), b: (await cache.get('b')) !== null };
+    const result = { usage: await cache.usage(), b: (await cache.get('b')) !== null };
+    await cache.flush();
+    return result;
   },
 
   async blobCacheReopen(): Promise<{ usage: number; present: string[] }> {

@@ -326,12 +326,9 @@ export class LocalFolderAdapter implements StorageAdapter {
     });
   }
 
-  /** Runs `task` alone; a call whose signal fired while it waited its turn does not start. */
+  /** Runs `task` alone; a call whose signal fires while it waits its turn stops waiting and does not start. */
   private locked<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-    return this.mutex.run(() => {
-      throwIfAborted(signal);
-      return withFsErrors(task);
-    });
+    return this.mutex.run(() => withFsErrors(task), { signal });
   }
 
   private async saveIndex(): Promise<void> {
