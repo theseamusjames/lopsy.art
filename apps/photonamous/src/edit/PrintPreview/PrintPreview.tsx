@@ -10,6 +10,7 @@ import { printProfileFileError } from '../../app/file-error-events';
 import type { PrintProfileSummary } from '../../engine/print-profile-summary';
 import type { PrintIntent } from '../../engine/print-intent';
 import { chosenProfile, rememberProfileBytes, usePrintPreview, type PrintProfileShelf } from '../print-preview';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import styles from './PrintPreview.module.css';
 
 export interface PrintPreviewProps {
@@ -71,7 +72,7 @@ export function PrintPreview({ shelf, isDisabled = false, unavailable, describe 
       try {
         summary = describe(bytes);
       } catch (err) {
-        say('error', `“${file.name}” cannot be used to preview a print. ${err instanceof Error ? err.message : String(err)}`);
+        say('error', `“${file.name}” cannot be used to preview a print. ${messageOf(err)}`);
         track.error(printProfileFileError('unreadable', MAX_PRINT_PROFILE_BYTES));
         return;
       }
@@ -80,7 +81,7 @@ export function PrintPreview({ shelf, isDisabled = false, unavailable, describe 
       choice.set({ profileId: added.id, isOn: true });
       say('done', `Added “${added.name}”. The print preview is on.`);
     } catch (err) {
-      say('error', `The profile could not be kept in the library. ${err instanceof Error ? err.message : String(err)}`);
+      say('error', `The profile could not be kept in the library. ${messageOf(err)}`);
     } finally {
       setIsWorking(false);
     }
@@ -101,7 +102,7 @@ export function PrintPreview({ shelf, isDisabled = false, unavailable, describe 
       choice.set({ profileId: null, isOn: false });
       say('done', `Removed “${profile.name}”.`);
     } catch (err) {
-      say('error', `The profile could not be removed. ${err instanceof Error ? err.message : String(err)}`);
+      say('error', `The profile could not be removed. ${messageOf(err)}`);
     } finally {
       setIsWorking(false);
     }

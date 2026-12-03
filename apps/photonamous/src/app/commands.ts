@@ -6,6 +6,7 @@
 import type { AlbumId, AlbumMember, AssetId, ColorLabel, Json, LibraryHistory, LibrarySession, Rating, VersionId } from '@lopsy/photos-core/library/types';
 import { OPS_PER_WRITE, recipeFields } from '@lopsy/photos-core/library/session';
 import type { Library } from './backend';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { openInLopsy, reportLopsyRefusal } from './lopsy-handoff';
 import { isDevelopable } from '../library/develop-source';
 import { itemAssets, itemForVersion, itemVersionId, nextVersionName, parseItem, versionsByAsset, type ItemId } from '../library/items';
@@ -193,7 +194,7 @@ export async function undoDelete(assetIds: readonly AssetId[]): Promise<void> {
     if (first !== undefined) useUi.getState().setSelection(selectOne(first));
     showToast(`Brought back ${assetIds.length === 1 ? 'the photo' : plural(assetIds.length, 'photo')} from the trash.`, 3000);
   } catch (e) {
-    showErrorToast(e instanceof Error ? e.message : String(e));
+    showErrorToast(messageOf(e));
   }
 }
 

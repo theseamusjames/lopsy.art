@@ -15,6 +15,7 @@ import { confirmAddToLibrary } from '../handoff/confirm-add';
 import type { StoredLopsySave } from '../handoff/store-lopsy-save';
 import { getExportRenderer } from './export-renderer-registry';
 import type { Library } from './backend';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { unguarded } from './guard-session';
 import { dismissToast, showErrorToast, showToast } from './toasts';
 import { editableLimit } from '../engine/full-size';
@@ -43,7 +44,7 @@ export function handoffFailureMessage(error: unknown): string {
         return `Lopsy could not open the photo: ${error.message}`;
     }
   }
-  return `Lopsy could not open the photo: ${error instanceof Error ? error.message : String(error)}`;
+  return `Lopsy could not open the photo: ${messageOf(error)}`;
 }
 
 /** The words for the receiver's state, or null when there is nothing to say. */

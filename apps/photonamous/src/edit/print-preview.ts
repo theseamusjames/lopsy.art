@@ -20,6 +20,7 @@ import type { DevelopEngine } from '../engine/develop-engine';
 import type { PrintIntent } from '../engine/print-intent';
 import { useLibrary, useLibraryView } from '../app/hooks';
 import { showErrorToast } from '../app/toasts';
+import { messageOf } from '@lopsy/photos-core/message-of';
 
 /** Where the Edit view's printer profiles are kept. */
 export interface PrintProfileShelf {
@@ -139,7 +140,7 @@ export function usePrintPreviewOnEngine(engine: DevelopEngine | null, shelf: Pri
       })
       .catch((err: unknown) => {
         if (isCancelled) return;
-        showErrorToast(`The print preview could not use “${profile.name}”. ${err instanceof Error ? err.message : String(err)}`);
+        showErrorToast(`The print preview could not use “${profile.name}”. ${messageOf(err)}`);
         usePrintPreview.getState().turnOff();
       });
     return () => {

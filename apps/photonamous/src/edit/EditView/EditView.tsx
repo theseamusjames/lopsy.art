@@ -151,6 +151,7 @@ import { fullSizeNoteText } from '../../engine/full-size';
 import { fullSizeFileError } from '../../app/file-error-events';
 import { track } from '../../app/track';
 import { developSource } from '../../library/develop-source';
+import { messageOf as errorText } from '@lopsy/photos-core/message-of';
 
 /** The panel open beside the toolbar (a drawer on a phone). */
 type EditPanelId = 'edit' | 'mask' | 'spot';
@@ -278,9 +279,6 @@ async function settledFrame(engine: DevelopEngine, recipe: Recipe): Promise<Area
   return null;
 }
 
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 export function EditView({
   asset,

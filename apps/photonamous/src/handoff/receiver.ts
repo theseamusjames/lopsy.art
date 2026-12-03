@@ -12,6 +12,7 @@ import type { HandoffWindow } from '@lopsy/handoff/channel';
 import type { PreviewRenderer } from '@lopsy/photos-core/import/types';
 import type { LibrarySession } from '@lopsy/photos-core/library/types';
 import { storeLopsySave, type StoredLopsySave } from './store-lopsy-save';
+import { messageOf as describe } from '@lopsy/photos-core/message-of';
 
 export type ReceiverState =
   | { readonly kind: 'waiting' }
@@ -59,9 +60,6 @@ export function hrefWithoutReceive(href: string): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-function describe(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 /**
  * Starts receiving when the page was opened with `?receive=<id>`; null

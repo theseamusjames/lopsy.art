@@ -7,6 +7,7 @@
 import type { ImageFormat } from '../library/types';
 import { BrowserCannotDecodeError, isBrowserDecoded, noPreviewNote } from './browser-decode';
 import type { EmbeddedPreview, PreviewRenderer } from './types';
+import { messageOf as errorMessage } from '../message-of';
 
 export interface RenderedPreview {
   readonly blob: Blob;
@@ -21,9 +22,6 @@ export interface RenderedPreviews {
   readonly error: string | null;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export async function renderImportPreviews(
   renderer: PreviewRenderer,

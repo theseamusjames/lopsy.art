@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Button } from '../../components/Button/Button';
 import { Modal } from '../../components/Modal/Modal';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import styles from './RemoveProfileDialog.module.css';
 
 export interface RemoveProfileDialogProps {
@@ -31,7 +32,7 @@ export function RemoveProfileDialog({ name, where, onRemove, onClose, waiting = 
       await onRemove();
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
       setIsBusy(false);
     }
   };

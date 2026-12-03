@@ -12,6 +12,7 @@ import { LOPSY_LAYER_MIME } from '../../engine/lopsy-layer';
 import { showErrorToast } from '../../app/toasts';
 import { gradeRecipe } from '../grade-recipe';
 import { Toasts } from '../../components/Toasts/Toasts';
+import { messageOf as describe } from '@lopsy/photos-core/message-of';
 import styles from './GradeScreen.module.css';
 
 interface GradeScreenProps {
@@ -27,9 +28,6 @@ type Phase =
   | { readonly kind: 'finished'; readonly message: string }
   | { readonly kind: 'failed'; readonly message: string };
 
-function describe(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 /**
  * Grade in Photonamous (spec 6.12): the Edit view on one layer Lopsy sent,

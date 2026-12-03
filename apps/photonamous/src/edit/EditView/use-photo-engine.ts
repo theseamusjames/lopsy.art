@@ -17,16 +17,13 @@ import { BrowserCannotDecodeError, isBrowserDecoded } from '@lopsy/photos-core/i
 import { isKnownUndecodable } from '../../engine/browser-decode';
 import { track } from '../../app/track';
 import { createEngineExportRenderer, type EditRenderer, type EngineRenderer } from '../../engine/export-renderer';
+import { messageOf as describe } from '@lopsy/photos-core/message-of';
 
 export type EngineStatus =
   | { readonly kind: 'starting' }
   | { readonly kind: 'loading'; readonly progress: LoadProgress | null }
   | { readonly kind: 'ready' }
   | { readonly kind: 'error'; readonly message: string };
-
-function describe(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 /** Reports a photo the engine could not open, as a `file_error` event: the engine's sentence only when it refused the file. */
 function reportOpenFailure(err: unknown, asset: Asset): void {

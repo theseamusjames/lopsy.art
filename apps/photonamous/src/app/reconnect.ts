@@ -7,6 +7,7 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import type { SignInState } from '@lopsy/photos-core/auth/types';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { useLibrary } from './hooks';
 import { useUi } from './store';
 import { showToast } from './toasts';
@@ -27,7 +28,7 @@ export function reconnect(): void {
     .reauthorize()
     .catch((error: unknown) => {
       console.warn('Google Drive was not reconnected', error);
-      showToast(`${error instanceof Error ? error.message : String(error)} What waits for it carries on once you reconnect.`, 12_000);
+      showToast(`${messageOf(error)} What waits for it carries on once you reconnect.`, 12_000);
     })
     .finally(() => setReconnecting(false));
 }
