@@ -15,6 +15,7 @@ import { VersionStrip } from '../VersionStrip/VersionStrip';
 import { DocumentList } from '../DocumentList/DocumentList';
 import { Preview, type ZoomPoint } from '../Preview/Preview';
 import { Stars } from '../Stars/Stars';
+import { positionOf } from '../../library/selection';
 import { useViewFocus } from './use-view-focus';
 import styles from './SingleView.module.css';
 
@@ -27,7 +28,7 @@ interface SingleViewProps {
 export function SingleView({ orderedIds, cull = false }: SingleViewProps) {
   const focus = useUi((s) => s.selection.focus);
   const asset = useAsset(focus === null ? null : parseItem(focus).assetId);
-  const index = focus === null ? -1 : orderedIds.indexOf(focus);
+  const index = focus === null ? -1 : positionOf(orderedIds, focus);
   // Zoom belongs to one photo; moving on fits the next one again.
   const [zoomed, setZoomed] = useState<{ id: AssetId; point: ZoomPoint } | null>(null);
   const zoom = zoomed !== null && zoomed.id === focus ? zoomed.point : null;

@@ -102,8 +102,6 @@ export interface FindResult {
   readonly ids: readonly AssetId[];
   /** What the collection and text leave, before the facets narrow it: what the facets count (`facetCounts`). */
   readonly base: readonly Asset[];
-  /** Each item's place in `ids`. */
-  readonly index: ReadonlyMap<AssetId, number>;
   /** Burst covers to the size of their burst (bursts of two or more). */
   readonly bursts: ReadonlyMap<AssetId, number>;
   /** Photos to how many Lopsy documents made from them are stacked behind them. */
@@ -170,10 +168,9 @@ export function findAssets(view: LibraryView, query: FindQuery, textMatch: ((ass
 
   const bursts = new Map<AssetId, number>();
   const album = query.collection.kind === 'album' ? view.albums.get(query.collection.albumId) : undefined;
-  const finish = (ids: readonly AssetId[]): { ids: ItemId[]; index: Map<ItemId, number> } => {
+  const finish = (ids: readonly AssetId[]): { ids: ItemId[] } => {
     const opened = openVersions(ids, view, query.expanded);
-    const items = album ? albumItems(opened, album, view) : opened;
-    return { ids: items, index: new Map(items.map((id, i) => [id, i])) };
+    return { ids: album ? albumItems(opened, album, view) : opened };
   };
   if (!query.groupBursts) {
     const stacked = stackDocuments(shown.map((a) => a.id), view, query.expanded);

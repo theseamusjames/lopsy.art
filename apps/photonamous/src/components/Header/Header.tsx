@@ -26,9 +26,9 @@ export function Header() {
   const connection = useUi((s) => s.connection);
   const dialog = useUi((s) => s.dialog);
   const openDialog = useUi((s) => s.openDialog);
-  const selectionSize = useUi((s) => s.selection.ids.size);
-  const focus = useUi((s) => s.selection.focus);
-  const isEditing = useUi((s) => s.editing !== null);
+  // In the Edit view Export takes the photo being edited, whatever is selected under it. A number, so the arrows that
+  // move the focus do not re-render the header.
+  const exportCount = useUi((s) => (s.editing !== null ? 1 : s.selection.ids.size > 0 ? s.selection.ids.size : s.selection.focus !== null ? 1 : 0));
   const status = useSyncStatus();
   const [leaving, setLeaving] = useState(false);
   const reconnecting = useReconnecting();
@@ -55,8 +55,6 @@ export function Header() {
   }, [dialog]);
 
   if (!connection) return null;
-  // In the Edit view Export takes the photo being edited, whatever is selected under it.
-  const exportCount = isEditing ? 1 : selectionSize > 0 ? selectionSize : focus !== null ? 1 : 0;
   const where = describeWhere(connection.session.adapter.kind, connection.accountLabel);
 
   const icon =

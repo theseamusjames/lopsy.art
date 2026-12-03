@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   EMPTY_SELECTION,
   focusAt,
+  positionOf,
   moveFocus,
   orderedSelection,
   pruneSelection,
@@ -98,5 +99,15 @@ describe('selection', () => {
   it('targets the focus when nothing is selected', () => {
     expect(targetIds({ ids: new Set(), anchor: null, focus: 'b' })).toEqual(['b']);
     expect(targetIds(EMPTY_SELECTION)).toEqual([]);
+  });
+});
+
+describe('positionOf', () => {
+  it('finds an item in a short list and a long one, and -1 for one not there', () => {
+    expect(positionOf(['a', 'b'], 'b')).toBe(1);
+    const long = Array.from({ length: 500 }, (_, i) => `id-${i}`);
+    expect(positionOf(long, 'id-0')).toBe(0);
+    expect(positionOf(long, 'id-499')).toBe(499);
+    expect(positionOf(long, 'nope')).toBe(-1);
   });
 });

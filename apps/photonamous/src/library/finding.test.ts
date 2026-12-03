@@ -34,11 +34,6 @@ describe('readsVersions', () => {
 });
 
 describe('findAssets', () => {
-  it('gives each item its place', () => {
-    const r = findAssets(view, query, null);
-    expect([...r.index]).toEqual(r.ids.map((id, i) => [id, i]));
-  });
-
 
   it('narrows by facets and counts over the set before them', () => {
     const r = findAssets(view, { ...query, facets: { ...NO_FACETS, cameras: ['X100VI'], minRating: 3 } }, null);

@@ -4,7 +4,7 @@ import { setThumbnailView } from '../../app/preview-cache';
 import { useUi } from '../../app/store';
 import { anchorScroll, gridGeometry, renderedRows, scrollToReveal, visibleRange, type GridGeometry } from '../../library/grid-window';
 import { gridKeyAction, rowsPerPage } from '../../library/grid-keys';
-import { focusAt, selectOne, selectRange, toggleOne } from '../../library/selection';
+import { focusAt, positionOf, selectOne, selectRange, toggleOne } from '../../library/selection';
 import { PhotoTile } from '../PhotoTile/PhotoTile';
 import { TileMenu } from '../TileMenu/TileMenu';
 import styles from './PhotoGrid.module.css';
@@ -82,7 +82,7 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
   }, [geometry]);
 
   const focusIndex = useMemo(
-    () => (selection.focus === null ? -1 : orderedIds.indexOf(selection.focus)),
+    () => (selection.focus === null ? -1 : positionOf(orderedIds, selection.focus)),
     [orderedIds, selection.focus],
   );
 
@@ -230,13 +230,13 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
     if (!isTile(e.target)) return;
     const id = e.target.dataset.itemId;
     const current = useUi.getState().selection;
-    if (id && (current.focus === null || !orderedIds.includes(current.focus))) setSelection({ ...current, focus: id });
+    if (id && (current.focus === null || positionOf(orderedIds, current.focus) < 0)) setSelection({ ...current, focus: id });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || !isTile(e.target)) return;
     const current = useUi.getState().selection;
-    const index = current.focus === null ? -1 : orderedIds.indexOf(current.focus);
+    const index = current.focus === null ? -1 : positionOf(orderedIds, current.focus);
     const pageRows = rowsPerPage(size.height - PADDING * 2, geometry.rowHeight);
     const action = gridKeyAction(e, { index, count: orderedIds.length, columns: geometry.columns, pageRows });
     if (action === null) return;

@@ -1,6 +1,6 @@
 /** React hooks onto the open library. */
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useDeferredValue, useEffect, useState, useSyncExternalStore } from 'react';
 import type { Asset, AssetId, LibrarySession, LibraryView, PreviewRef, SyncStatus, Version } from '@lopsy/photos-core/library/types';
 import type { ImportItemState, ImportJob, ImportProgress } from '@lopsy/photos-core/import/types';
 import type { ExportJob, ExportProgress } from './backend';
@@ -173,7 +173,9 @@ export function useFindResult(): FindResult {
   const session = useSession();
   const collection = useUi((s) => s.collection);
   const sort = useUi((s) => s.sort);
-  const text = useUi((s) => s.text);
+  // The search field's text, deferred: each key shows in the field at once, and the grid follows when React has the time,
+  // a query of tens of thousands of photos at a time rather than one per key.
+  const text = useDeferredValue(useUi((s) => s.text));
   const facets = useUi((s) => s.facets);
   const groupBursts = useUi((s) => s.groupBursts);
   const expanded = useUi((s) => s.expandedBursts);

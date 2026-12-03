@@ -14,6 +14,27 @@ export interface Selection {
 
 export const EMPTY_SELECTION: Selection = { ids: new Set(), anchor: null, focus: null };
 
+/** Below this many items a scan is as quick as a lookup and builds nothing. */
+const SCAN_LIMIT = 64;
+
+const positions = new WeakMap<readonly string[], ReadonlyMap<string, number>>();
+
+/**
+ * The item's place in the list, or -1: by one id-to-index map per list,
+ * built on first use, so the grid's arrows and shift-clicks do not scan
+ * tens of thousands of ids on each move. The list must not be changed
+ * after it is first asked (the grid's lists are new arrays per change).
+ */
+export function positionOf(list: readonly string[], id: string): number {
+  if (list.length < SCAN_LIMIT) return list.indexOf(id);
+  let index = positions.get(list);
+  if (!index) {
+    index = new Map(list.map((item, i) => [item, i]));
+    positions.set(list, index);
+  }
+  return index.get(id) ?? -1;
+}
+
 /** A plain click: only this photo. */
 export function selectOne(id: string): Selection {
   return { ids: new Set([id]), anchor: id, focus: id };
@@ -35,8 +56,8 @@ export function selectRange(
   additive = false,
 ): Selection {
   const anchor = selection.anchor ?? selection.focus;
-  const from = anchor === null ? -1 : orderedIds.indexOf(anchor);
-  const to = orderedIds.indexOf(id);
+  const from = anchor === null ? -1 : positionOf(orderedIds, anchor);
+  const to = positionOf(orderedIds, id);
   if (to < 0) return selection;
   if (from < 0 || anchor === null) return selectOne(id);
   const lo = Math.min(from, to);
@@ -62,7 +83,7 @@ export function moveFocus(
   extend = false,
 ): Selection {
   if (orderedIds.length === 0) return EMPTY_SELECTION;
-  const current = selection.focus === null ? -1 : orderedIds.indexOf(selection.focus);
+  const current = selection.focus === null ? -1 : positionOf(orderedIds, selection.focus);
   const start = current < 0 ? (delta > 0 ? -1 : orderedIds.length) : current;
   const next = Math.max(0, Math.min(orderedIds.length - 1, start + delta));
   const id = orderedIds[next];
