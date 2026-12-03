@@ -43,6 +43,7 @@ const quietHost: BackendHost = {
   fileError: () => {},
   download: () => {},
   openLink: () => {},
+  isPhone: () => false,
 };
 
 /**

@@ -13,6 +13,7 @@ import { afterDialog } from './after-dialog';
 import { dismissToast, showErrorToast, showToast } from './toasts';
 import { track } from './track';
 import { downloadBlob } from './download';
+import { isMobileNow } from './mobile';
 
 export type BackendName = 'real' | 'fake';
 
@@ -64,6 +65,7 @@ export function pageHost(): BackendHost {
     fileError: (error) => track.error(error),
     download: downloadBlob,
     openLink: (url) => void window.open(url, '_blank', 'noopener'),
+    isPhone: isMobileNow,
   };
 }
 

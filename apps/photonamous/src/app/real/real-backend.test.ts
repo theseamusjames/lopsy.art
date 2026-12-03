@@ -33,6 +33,7 @@ describe('closing a library (review 10.2)', () => {
     fileError: () => {},
     download: () => {},
     openLink: () => {},
+    isPhone: () => false,
   };
 
   it('stops its jobs, closes what it owns and its stores, and closes later handoffs at once', async () => {

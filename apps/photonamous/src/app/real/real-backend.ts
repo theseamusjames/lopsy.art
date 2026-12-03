@@ -40,7 +40,7 @@ import { budgetFor, OriginalsDownload, type KeepOriginals } from '@lopsy/photos-
 import { PREVIEWS_DEFAULT_BUDGET } from '@lopsy/photos-core/cache/preview-cache';
 import { IMPORTABLE_MIME_TYPES } from '@lopsy/photos-core/import/detect-format';
 import { createBrowserPreviewRenderer } from '@lopsy/photos-core/import/browser-preview-renderer';
-import { startExport } from '@lopsy/photos-core/export/exporter';
+import { PHONE_DOWNLOAD_LIMIT, startExport } from '@lopsy/photos-core/export/exporter';
 import {
   browserStorageChoices,
   libraryLabel,
@@ -193,11 +193,6 @@ async function downloadResult(result: ExportResult, zip: boolean, download: Back
     if (index > 0) await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP_MS));
     download(file.blob, file.name);
   }
-}
-
-/** The gate a job waits on for sign-in, where the storage has one. */
-function signInOf(tokenSource: GoogleTokenSource | null | undefined): { signIn?: GoogleTokenSource } {
-  return tokenSource ? { signIn: tokenSource } : {};
 }
 
 /** The trash job's moves are saved in IndexedDB; in memory where it cannot be opened (the moves then stop with the tab). */
@@ -562,8 +557,14 @@ export class RealBackend implements PhotosBackend {
       ...(extras?.staging ? { staging: extras.staging } : {}),
       // A photo just stored is on the device already: a preset at import renders it without downloading it back.
       ...(extras?.caches ? { originalsCache: extras.caches.originals } : {}),
+      ...this.phoneImport(),
     });
     return this.track(session, flagSignInWait(job, extras?.tokenSource ?? null), (j) => j.pause());
+  }
+
+  /** On a phone an import reads one whole file at a time: its memory is the limit, not the speed. */
+  private phoneImport(): { readBytes?: number } {
+    return this.host.isPhone() ? { readBytes: 0 } : {};
   }
 
   async resumeImports(session: LibrarySession): Promise<ImportJob | null> {
@@ -575,6 +576,7 @@ export class RealBackend implements PhotosBackend {
       queueStore: extras.queue,
       ...(extras.staging ? { staging: extras.staging } : {}),
       ...(extras.caches ? { originalsCache: extras.caches.originals } : {}),
+      ...this.phoneImport(),
     });
     return this.track(session, job ? flagSignInWait(job, extras.tokenSource) : null, (j) => j.pause());
   }
@@ -872,8 +874,9 @@ export class RealBackend implements PhotosBackend {
           renderer,
           settings: toExportSettings(request),
           destination: toExportDestination(request, today()),
-          ...signInOf(this.extras.get(session)?.tokenSource),
+          // Storage calls wait for sign-in in the session's adapter (sign-in-adapter.ts), so the job needs no gate of its own.
           ...(request.zipTarget ? { zipSink: request.zipTarget.sink } : {}),
+          ...(this.host.isPhone() ? { downloadLimit: PHONE_DOWNLOAD_LIMIT } : {}),
         });
         core = job;
         const unsubscribe = job.subscribe(refresh);
@@ -883,6 +886,8 @@ export class RealBackend implements PhotosBackend {
         // An HDR file of a large photo can run out of memory; say so where it is seen, not only in the dialog.
         const hdrFailure = isHdrFormat(request.format) ? result.items.find((item) => item.state === 'failed' && item.error !== CANCELLED) : undefined;
         if (hdrFailure?.error) this.host.notify({ message: hdrFailure.error, tone: 'error' });
+        // The files were made, but the zip around them was not: say so, or the export looks complete.
+        if (result.zipError !== null) this.host.notify({ message: result.zipError, tone: 'error' });
         lastCore = null;
         core = { getProgress: () => result, cancel: () => {} };
         refresh();

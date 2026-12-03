@@ -171,6 +171,8 @@ export interface BackendHost {
   download(blob: Blob, name: string): void;
   /** Opens a page of the storage (a folder in Drive) in a new tab. */
   openLink(url: string): void;
+  /** Whether this is a phone (the mobile layout): imports read one file at a time and downloads hold less. */
+  isPhone(): boolean;
 }
 
 export interface PhotosBackend {
