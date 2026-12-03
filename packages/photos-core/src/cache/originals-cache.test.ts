@@ -5,6 +5,7 @@ import { createFakeDrive } from '../../test-support/fake-drive';
 import { GoogleDriveAdapter } from '../storage/google-drive/drive-adapter';
 import { MemoryAdapter } from '../storage/memory-adapter';
 import { failNextWrites, FakeDirectoryHandle, listPaths } from '../../test-support/fake-fs-handle';
+import { StorageError } from '../storage/errors';
 import { openAccountCaches } from './account-caches';
 import { MemoryBlobCache } from './blob-cache';
 import { OpfsBlobCache } from './opfs-blob-cache';
@@ -102,16 +103,50 @@ describe('OriginalsCache', () => {
     expect(progress[progress.length - 1]).toEqual([100_000, 100_000]);
   });
 
+  it('downloads by ranges and continues a failed download where it stopped', async () => {
+    const adapter = new MemoryAdapter();
+    const content = new Blob(['0123456789abcdefghij']);
+    const asset = await storeOriginal(adapter, content);
+    const dir = new FakeDirectoryHandle('originals');
+    const originals = new OriginalsCache(await OpfsBlobCache.open(dir), 8);
+    const ranges: [number, number][] = [];
+    const read = adapter.readContent.bind(adapter);
+    let failAt: number | null = 8;
+    adapter.readContent = (id, options) => {
+      const range = options?.range;
+      if (range) ranges.push([range.start, range.end]);
+      if (range?.start === failAt) {
+        failAt = null;
+        return Promise.reject(new StorageError('network', 'dropped'));
+      }
+      return read(id, options);
+    };
+    await expect(originals.readOriginal(adapter, asset)).rejects.toMatchObject({ code: 'network' });
+    expect(ranges).toEqual([[0, 8], [8, 16]]);
+    ranges.length = 0;
+    // A new read keeps the first range and asks only for the rest.
+    expect(await (await originals.readOriginal(adapter, asset)).text()).toBe('0123456789abcdefghij');
+    expect(ranges).toEqual([[8, 16], [16, 20]]);
+    expect(await originals.cache.has(asset.sha256)).toBe(true);
+  });
+
   it('still opens an original when the device is full', async () => {
     const adapter = new MemoryAdapter();
     const asset = await storeOriginal(adapter, new Blob(['0123456789abcdefghij']));
-    const originals = new OriginalsCache(await OpfsBlobCache.open(new FakeDirectoryHandle('originals')));
+    const originals = new OriginalsCache(await OpfsBlobCache.open(new FakeDirectoryHandle('originals')), 8);
     failNextWrites(1000);
     try {
       expect(await (await originals.readOriginal(adapter, asset)).text()).toBe('0123456789abcdefghij');
     } finally {
       failNextWrites(0);
     }
+  });
+
+  it('refuses an original shorter than its recorded size', async () => {
+    const adapter = new MemoryAdapter();
+    const asset = await storeOriginal(adapter, new Blob(['short']));
+    const originals = new OriginalsCache(new MemoryBlobCache(), 4);
+    await expect(originals.readOriginal(adapter, { ...asset, byteSize: 9 })).rejects.toMatchObject({ code: 'invalid' });
   });
 
   it('defaults its budget to the smaller of 20 GB and 30 % of the quota', async () => {

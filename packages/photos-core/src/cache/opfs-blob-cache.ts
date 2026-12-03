@@ -10,17 +10,23 @@
  * seconds after a change, on `flush`, and when the page is hidden. A put
  * writes its file before it takes the lock, which it holds only to update
  * the books and evict. Waits for the lock are limited in time.
+ *
+ * A download in progress is kept in part files (`<name>.part<n>`), outside
+ * the books, so a later try continues from them; parts nobody resumed in a
+ * week are deleted at open.
  */
 
 import { sha256Hex } from '../storage/content-hash';
 import { Mutex } from '../storage/mutex';
 import type { DirectoryHandle, FileHandle } from '../storage/local-folder-adapter';
-import { LruBook, type BlobCache, type BlobCacheOptions } from './blob-cache';
+import { LruBook, type BlobCache, type BlobCacheOptions, type PartialWrite } from './blob-cache';
 
 export const CACHE_INDEX_FILE = '.cache-index.json';
 /** Keys that are already safe file names (sha256 hex, Drive IDs) are used as-is. */
 const SAFE_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/;
 const HASHED_PREFIX = 'h-';
+const PART_NAME = /\.part(\d+)$/;
+const PART_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Said when this browser cannot keep files on the device. */
 export const DEVICE_CACHE_UNAVAILABLE_MESSAGE =
@@ -88,7 +94,7 @@ export class OpfsBlobCache implements BlobCache {
         cache.files.set(record.key, record.file);
         cache.book.set({ key: record.key, size: record.size, lastUsed: record.lastUsed });
       }
-      await cache.reconcile();
+      await cache.reconcile(now());
       await cache.evictLocked();
     });
     await cache.writeIndex();
@@ -156,6 +162,41 @@ export class OpfsBlobCache implements BlobCache {
       await this.evictLocked();
       this.changed();
     }).catch(() => undefined);
+  }
+
+  async partial(key: string): Promise<PartialWrite> {
+    const name = await fileNameFor(key);
+    const dir = this.dir;
+    const held: File[] = [];
+    for (let n = 0; ; n++) {
+      const file = await readFile(dir, partName(name, n));
+      if (!file) break;
+      held.push(file);
+    }
+    const removeParts = async (): Promise<void> => {
+      for (let n = 0; n < held.length; n++) await dir.removeEntry(partName(name, n)).catch(() => undefined);
+      held.length = 0;
+    };
+    return {
+      parts: async () => [...held],
+      append: async (chunk) => {
+        const part = partName(name, held.length);
+        await writeFile(dir, part, chunk);
+        const file = await readFile(dir, part);
+        if (!file) throw new Error(`The part ${part} was not kept`);
+        held.push(file);
+      },
+      commit: async () => {
+        await writeFile(dir, name, new Blob(held));
+        const size = held.reduce((total, part) => total + part.size, 0);
+        await this.locked(async () => this.adopt(key, name, size));
+        const file = await readFile(dir, name);
+        await removeParts();
+        if (!file) throw new Error(`The cached file ${name} was not kept`);
+        return file;
+      },
+      discard: removeParts,
+    };
   }
 
   /** Writes the index now if anything changed since it was last written. */
@@ -236,8 +277,11 @@ export class OpfsBlobCache implements BlobCache {
     return this.indexWrites;
   }
 
-  /** Matches the index to the files present: drops entries without files, adopts or deletes stray files. */
-  private async reconcile(): Promise<void> {
+  /**
+   * Matches the index to the files present: drops entries without files,
+   * adopts or deletes stray files, and deletes part files older than a week.
+   */
+  private async reconcile(now: number): Promise<void> {
     const listing = await listFiles(this.dir);
     if (listing === null) return;
     const present = new Set(listing);
@@ -245,6 +289,11 @@ export class OpfsBlobCache implements BlobCache {
     const known = new Set(this.files.values());
     for (const name of listing) {
       if (name === CACHE_INDEX_FILE || known.has(name)) continue;
+      if (PART_NAME.test(name)) {
+        const file = await readFile(this.dir, name);
+        if (file && now - file.lastModified > PART_MAX_AGE_MS) await this.dir.removeEntry(name).catch(() => undefined);
+        continue;
+      }
       // A hashed name cannot be turned back into its key; the bytes can be fetched again.
       if (name.startsWith(HASHED_PREFIX) || !SAFE_NAME.test(name)) {
         await this.dir.removeEntry(name).catch(() => undefined);
@@ -257,8 +306,12 @@ export class OpfsBlobCache implements BlobCache {
   }
 }
 
+function partName(name: string, n: number): string {
+  return `${name}.part${n}`;
+}
+
 async function fileNameFor(key: string): Promise<string> {
-  if (SAFE_NAME.test(key) && !key.startsWith(HASHED_PREFIX) && key !== CACHE_INDEX_FILE) return key;
+  if (SAFE_NAME.test(key) && !key.startsWith(HASHED_PREFIX) && key !== CACHE_INDEX_FILE && !PART_NAME.test(key)) return key;
   return `${HASHED_PREFIX}${await sha256Hex(new Blob([key]))}`;
 }
 
@@ -272,6 +325,14 @@ async function writeFile(dir: DirectoryHandle, name: string, blob: Blob): Promis
     throw error;
   }
   await writable.close();
+}
+
+async function readFile(dir: DirectoryHandle, name: string): Promise<File | null> {
+  try {
+    return await (await dir.getFileHandle(name)).getFile();
+  } catch {
+    return null;
+  }
 }
 
 async function readIndex(dir: DirectoryHandle): Promise<IndexRecord[]> {

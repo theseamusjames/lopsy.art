@@ -186,6 +186,22 @@ describe('OpfsBlobCache', () => {
     await expect(OpfsBlobCache.open(dir)).rejects.toBeInstanceOf(CacheUnavailableError);
   });
 
+  it('keeps a download in parts across reopening, then joins them', async () => {
+    const dir = new FakeDirectoryHandle('originals');
+    const first = await OpfsBlobCache.open(dir);
+    const partial = await first.partial(sha);
+    await partial.append(new Blob(['ab']));
+    await partial.append(new Blob(['cd']));
+    expect(await first.has(sha)).toBe(false);
+
+    const second = await OpfsBlobCache.open(dir);
+    const resumed = await second.partial(sha);
+    expect(await Promise.all((await resumed.parts()).map((part) => part.text()))).toEqual(['ab', 'cd']);
+    await resumed.append(new Blob(['e']));
+    expect(await (await resumed.commit()).text()).toBe('abcde');
+    expect(await (await second.get(sha))?.text()).toBe('abcde');
+    expect((await listPaths(dir)).filter((path) => path.includes('.part'))).toEqual([]);
+  });
 });
 
 describe('Mutex', () => {
