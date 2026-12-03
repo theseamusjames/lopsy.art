@@ -189,8 +189,11 @@ pub fn upload_pixels_f32_rect(
 /// from the top) lies in the frame, and `window` where the texture does,
 /// both in frame pixels. Their intersection is written at its place in the
 /// texture; the rest of the texture is left as it is, so the window fills
-/// band by band. A band outside the window changes nothing, the texture
-/// included, and is not an error.
+/// band by band. A band outside the window is refused, the texture
+/// unchanged: the bands of a window are planned to cross it
+/// (`lopsy_core::raw::window::plan`), so one that misses it is a reply
+/// meant for another window or another frame (review 1.15), which would
+/// otherwise leave rows missing with no error.
 pub fn upload_pixels_f32_window(engine: &mut EngineInner, layer_id: &str, window: Rect, band: Rect, data: &[f32]) -> Result<(), String> {
     let expected = band.width as usize * band.height as usize * 4;
     if data.len() != expected {
@@ -207,7 +210,10 @@ pub fn upload_pixels_f32_window(engine: &mut EngineInner, layer_id: &str, window
     let (Some((x0, x1)), Some((y0, y1))) =
         (span(window.x, window.width, band.x, band.width), span(window.y, window.height, band.y, band.height))
     else {
-        return Ok(());
+        return Err(format!(
+            "The {}x{} band at ({}, {}) is outside the {}x{} window at ({}, {})",
+            band.width, band.height, band.x, band.y, window.width, window.height, window.x, window.y
+        ));
     };
     let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
     let (band_col, band_row) = ((x0 - i64::from(band.x)) as usize, (y0 - i64::from(band.y)) as usize);

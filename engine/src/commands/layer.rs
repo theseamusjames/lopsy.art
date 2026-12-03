@@ -371,7 +371,7 @@ pub fn upload_layer_pixels_f32_rect(
 /// inside a window of the frame (`window_x`, `window_y`, `window_width` ×
 /// `window_height`) into a layer whose texture is that window: the
 /// rectangle a tile of a picture larger than the GPU's textures reads. A
-/// band outside the window does nothing. See
+/// band outside the window is refused, changing nothing. See
 /// `layer_manager::upload_pixels_f32_window`.
 #[allow(clippy::too_many_arguments)]
 pub fn upload_layer_pixels_f32_window(

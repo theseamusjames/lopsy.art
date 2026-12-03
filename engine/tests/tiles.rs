@@ -330,12 +330,18 @@ fn tiles(size: (u32, u32), apron: u32) -> Vec<Tile> {
 const BAND_ROWS: u32 = 96;
 
 /// Fill layer `id` of a tile's engine with `doc`'s rectangle of the
-/// picture, band by band, as the app's decode delivers it.
+/// picture, band by band, as the app's decode delivers it: only the bands
+/// that cross the window, as `raw::window::plan` plans them (the upload
+/// refuses one that misses it).
 fn upload_window(engine: &mut EngineInner, id: &str, pixels: &[f32], size: (u32, u32), doc: Rect) {
     let (w, h) = size;
     let mut y = 0;
     while y < h {
         let rows = BAND_ROWS.min(h - y);
+        if Rect::new(0, y as i32, w, rows).intersect(&doc).is_none() {
+            y += rows;
+            continue;
+        }
         let band = &pixels[(y * w * 4) as usize..((y + rows) * w * 4) as usize];
         commands::layer::upload_layer_pixels_f32_window(engine, id, doc.x, doc.y, doc.width, doc.height, 0, y as i32, w, rows, band)
             .expect("window upload");
@@ -660,7 +666,8 @@ fn a_window_upload_is_the_crop_of_the_whole_upload() {
     commands::layer::add_layer(&mut engine, &layer_json("w", 0, 0, fw, fh)).expect("layer");
     for (kind, bands) in [("rows", &rows), ("columns", &columns)] {
         for &window in &windows {
-            for &band in bands.iter() {
+            // Only the bands that cross the window, as `raw::window::plan` plans them: one that misses it is refused (below).
+            for &band in bands.iter().filter(|band| band.intersect(&window).is_some()) {
                 let data = crop(&frame, fw, band);
                 commands::layer::upload_layer_pixels_f32_window(
                     &mut engine, "w", window.x, window.y, window.width, window.height, band.x, band.y, band.width, band.height, &data,
@@ -672,7 +679,7 @@ fn a_window_upload_is_the_crop_of_the_whole_upload() {
             assert_eq!(got, crop(&frame, fw, window), "{kind}, window {window:?}");
         }
     }
-    // A band that misses the window changes nothing and is no error.
+    // A band that misses the window is refused and changes nothing: a reply meant for another window (review 1.15).
     let window = Rect::new(3, 4, 20, 11);
     for band in [Rect::new(0, 15, fw, 6), Rect::new(23, 0, 5, fh), Rect::new(0, 0, fw, 4)] {
         let before = layer_floats(&engine, "w");
@@ -680,7 +687,7 @@ fn a_window_upload_is_the_crop_of_the_whole_upload() {
         commands::layer::upload_layer_pixels_f32_window(
             &mut engine, "w", window.x, window.y, window.width, window.height, band.x, band.y, band.width, band.height, &data,
         )
-        .expect("a band outside the window");
+        .expect_err("a band outside the window");
         assert_eq!(layer_floats(&engine, "w"), before, "band {band:?}");
     }
     // A band whose data is the wrong length is refused.
