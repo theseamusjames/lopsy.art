@@ -1,6 +1,6 @@
 /**
  * A browser-encoded file tagged with the colour space its pixels are in
- * (`develop-engine.ts` `tagColor` gives the profile). Only the file's
+ * (`photo-exports.ts` `tagColor` gives the profile). Only the file's
  * head is read and rewritten: a PNG's chunks before its image data, a
  * JPEG's segments before its scan. The rest stays the encoder's Blob,
  * sliced, so a large file is never copied into the page whole (review

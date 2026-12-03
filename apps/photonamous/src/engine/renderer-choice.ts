@@ -101,7 +101,7 @@ export function setWebglFallback(fallBack: () => Promise<void>): void {
  * changes this page load to the WebGL build. Resolves true once the page
  * runs WebGL (also for a second caller while the first is changing it),
  * false when it cannot change. Only safe while no wgpu engine exists: the
- * caller makes sure of that (develop-engine.ts).
+ * caller makes sure of that (engine-start.ts).
  */
 export function fallBackToWebgl(): Promise<boolean> {
   markWgpuFailed();

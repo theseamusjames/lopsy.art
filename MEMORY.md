@@ -1464,3 +1464,17 @@ the page reads them about 32 MB at a time (`readHeldExport…`) and the
 encode worker assembles and encodes the file (`ExportPicture`): the
 page's WASM memory, which never shrinks, holds one strip, never the
 picture. A tiled export reads each tile's kept part the same way.
+
+## Photonamous: PhotoEngine is split by host interfaces
+
+`develop-engine.ts` `PhotoEngine` holds the photo's layer, its sizes, the
+recipe applied and the tile run; the rest of its work is in modules that
+each take a narrow host interface of closures over the engine (`FrameHost`,
+`ViewHost`, `DetailHost`, `ExportHost`, ...), built in its constructor.
+The order of construction matters: a host field read at construction
+(`fullLoads`, `spaces`) must be assigned first; closures read lazily. To
+make a part Node-testable, give it the engine's calls as functions
+(`CanvasOutput`, `FrameScheduler`'s render calls) rather than importing the
+wasm glue, and keep `raw-decode.ts` out of its imports: that module does
+not load in Node (`engine-files.ts` imports `?url` wasm). The map is in
+`apps/photonamous/CLAUDE.md`, "The develop engine's parts".

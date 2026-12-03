@@ -4,7 +4,7 @@ import { gpuArgs, isChromium, suiteRenderer } from './gpu-args';
 import { axeViolations } from './axe';
 
 /**
- * The HDR canvas (src/engine/develop-engine.ts `setCanvasSpace`): on
+ * The HDR canvas (src/engine/canvas-spaces.ts `setCanvasSpace`): on
  * WebGPU, while the display reports high dynamic range, the Edit view asks
  * for an HDR canvas, the status bar says HDR, and its switch turns the HDR
  * view on and off. Chromium's --force-color-profile=hdr10 makes

@@ -16,7 +16,7 @@ import { canUseWebGpu, requestedRenderer, runningRenderer, type Renderer } from 
  * The build a page load runs when nothing else asks (vite.config.ts
  * `defaultRenderer` with PHOTONAMOUS_RENDERER unset, as production is
  * built). A build made with another default names this one until the
- * engine starts, which then names its own (`develop-engine.ts` `ensureWasm`).
+ * engine starts, which then names its own (`engine-start.ts` `ensureWasm`).
  */
 const DEFAULT_RENDERER: Renderer = 'wgpu';
 

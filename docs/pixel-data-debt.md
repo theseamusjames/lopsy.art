@@ -190,7 +190,7 @@ changed, in TypeScript):
 |---|---|---|
 | `src/engine/raw/raw-worker.ts`, `raw-worker-protocol.ts`, `raw-decode.ts` | A RAW's prepared plane, and each row band a worker renders | The RAW decode runs in workers, each with its own engine instance; the plane and bands are transferred between them and the page's engine, which uploads each band |
 | `src/engine/wasm.ts` (`readHeldExportU16`, `readHeldExportF32`, `readHeldExportU8`), `encode/` | A strip or tile part of a 16-bit, HDR or gain-map export's picture | Transferred to the encode worker, which assembles the whole and writes the file; never touched on the page |
-| `src/engine/develop-engine.ts` (`encodeHdr`) | The gain-map JPEG's SDR base | Handed to the encoder with the HDR read |
+| `src/engine/photo-exports.ts` (`encodeHdr`) | The gain-map JPEG's SDR base | Handed to the encoder with the HDR read |
 
 Retiring these needs the engine to share memory between instances (a
 worker writing into the page engine's texture), which the browser does

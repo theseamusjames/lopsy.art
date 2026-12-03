@@ -7,7 +7,7 @@ import { generatedJpeg, importFiles, toast } from './library';
 import { chooseExportDestination, exportTab, startExport } from './export-dialog';
 
 /**
- * The two HDR exports (src/engine/develop-engine.ts `encodeHdr`): a 16-bit
+ * The two HDR exports (src/engine/photo-exports.ts `encodeHdr`): a 16-bit
  * BT.2100 PQ PNG and a JPEG with a gain map. Whatever the display, on both
  * renderers. What a person sees on an HDR display cannot be checked here;
  * the files' structure and numbers can.
