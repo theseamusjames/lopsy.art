@@ -122,21 +122,31 @@ export function computeTangents(points: readonly CurvePoint[]): number[] {
   return tangents;
 }
 
-/** Evaluate the curve at input `x` ∈ [0,1], returning `y` ∈ [0,1]. */
-export function evaluateCurve(points: readonly CurvePoint[], x: number): number {
+/**
+ * The curve as a function of `x` ∈ [0,1], with its points normalised and
+ * its tangents taken once: what a caller evaluating one curve many times
+ * (a table) uses instead of `evaluateCurve`, with the same results.
+ */
+export function prepareCurve(points: readonly CurvePoint[]): (x: number) => number {
   const pts = normalizePoints(points);
   const t = computeTangents(pts);
-  const xi = clamp01(x);
+  return (x) => {
+    const xi = clamp01(x);
+    // Binary search for the segment.
+    let lo = 0;
+    let hi = pts.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (at(pts, mid).x <= xi) lo = mid;
+      else hi = mid;
+    }
+    return clamp01(hermite(at(pts, lo), at(pts, hi), at(t, lo), at(t, hi), xi));
+  };
+}
 
-  // Binary search for the segment.
-  let lo = 0;
-  let hi = pts.length - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (at(pts, mid).x <= xi) lo = mid;
-    else hi = mid;
-  }
-  return clamp01(hermite(at(pts, lo), at(pts, hi), at(t, lo), at(t, hi), xi));
+/** Evaluate the curve at input `x` ∈ [0,1], returning `y` ∈ [0,1]. */
+export function evaluateCurve(points: readonly CurvePoint[], x: number): number {
+  return prepareCurve(points)(x);
 }
 
 function hermite(p0: CurvePoint, p1: CurvePoint, m0: number, m1: number, x: number): number {
@@ -174,12 +184,25 @@ export function buildCurveLUT(points: readonly CurvePoint[]): Uint8Array {
 /** Entries in each of `setDevelopCurves`' tables. */
 export const CURVE_TABLE_ENTRIES = 4096;
 
+/** Each points array's table: a recipe's arrays are never changed, and a moved point makes a new one for that curve alone. */
+const curveTables = new WeakMap<readonly CurvePoint[], Float32Array>();
+
 /**
  * The curve sampled at i / 4095 for i in 0..4095, as floats: one of
  * `setDevelopCurves`' tables. The identity is exactly i / 4095, which the
- * engine recognises and skips.
+ * engine recognises and skips. Built once per points array and shared:
+ * callers copy it, never change it.
  */
 export function buildCurveTable(points: readonly CurvePoint[]): Float32Array {
+  let table = curveTables.get(points);
+  if (!table) {
+    table = sampleCurveTable(points);
+    curveTables.set(points, table);
+  }
+  return table;
+}
+
+function sampleCurveTable(points: readonly CurvePoint[]): Float32Array {
   const table = new Float32Array(CURVE_TABLE_ENTRIES);
   const last = CURVE_TABLE_ENTRIES - 1;
   const pts = normalizePoints(points);

@@ -17,7 +17,7 @@
  */
 
 import { COLOR_CURVES, isHueKeyed, type ColorCurve, type CurvePoint } from '@lopsy/photos-core/library/recipe';
-import { CURVE_TABLE_ENTRIES, computeTangents, evaluateCurve } from './curves';
+import { CURVE_TABLE_ENTRIES, computeTangents, evaluateCurve, prepareCurve } from './curves';
 
 /** Where a colour curve changes nothing. */
 export const NEUTRAL_Y = 0.5;
@@ -155,12 +155,30 @@ export function smoothTable(values: Float32Array, radius: number, periodic: bool
   }
 }
 
+/** Each points array's tables, by curve: a recipe's arrays are never changed, and a moved point makes a new one for that curve alone. */
+const colorCurveTables = new WeakMap<readonly CurvePoint[], Map<ColorCurve, Float32Array>>();
+
 /**
  * One colour curve's table for the engine: `CURVE_TABLE_ENTRIES` floats,
  * exactly 0.5 everywhere for a neutral curve (which the engine skips),
- * otherwise the curve sampled and smoothed.
+ * otherwise the curve sampled and smoothed. Built once per points array
+ * and shared: callers copy it, never change it.
  */
 export function buildColorCurveTable(curve: ColorCurve, points: readonly CurvePoint[]): Float32Array {
+  let byCurve = colorCurveTables.get(points);
+  if (!byCurve) {
+    byCurve = new Map();
+    colorCurveTables.set(points, byCurve);
+  }
+  let table = byCurve.get(curve);
+  if (!table) {
+    table = sampleColorCurveTable(curve, points);
+    byCurve.set(curve, table);
+  }
+  return table;
+}
+
+function sampleColorCurveTable(curve: ColorCurve, points: readonly CurvePoint[]): Float32Array {
   const table = new Float32Array(CURVE_TABLE_ENTRIES).fill(NEUTRAL_Y);
   if (points.length === 0 || isNeutral(points)) return table;
   if (isHueKeyed(curve)) {
@@ -177,7 +195,8 @@ export function buildColorCurveTable(curve: ColorCurve, points: readonly CurvePo
       table[i] = clamp01(hermite(ring, t, seg, x));
     }
   } else {
-    for (let i = 0; i < CURVE_TABLE_ENTRIES; i++) table[i] = evaluateCurve(points, tableX(curve, i));
+    const evaluate = prepareCurve(points);
+    for (let i = 0; i < CURVE_TABLE_ENTRIES; i++) table[i] = evaluate(tableX(curve, i));
   }
   smoothTable(table, SMOOTH_RADIUS, isHueKeyed(curve));
   for (let i = 0; i < table.length; i++) table[i] = clamp01(table[i] ?? NEUTRAL_Y);
