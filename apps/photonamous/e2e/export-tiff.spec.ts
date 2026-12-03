@@ -121,7 +121,7 @@ test('the TIFF and the HDR PNG are encoded in the worker, the same files as on t
   expect(await encodes(page)).toEqual({ worker: 2, page: 0 });
   expect(firstIfd(tiff).get(256)?.value).toBe(480);
 
-  // A page that never starts the worker: the TIFF from the engine's joined export (`exportTiff16`), the PQ PNG encoded on the page.
+  // A page that never starts the worker: the TIFF and the PQ PNG assembled and encoded on the page's instance of the module.
   await page.goto('/?encode-worker=off');
   await select();
   const joined = await download(page, /^TIFF, 16-bit/, 'display-p3');

@@ -219,7 +219,8 @@ const LOPSY_ALLOWLIST = {
 const PHOTONAMOUS_ALLOWLIST = {
   // Test fixtures.
   'src/engine/color-curves.test.ts': 4,
-  'src/engine/encode/encode-client.test.ts': 3,
+  'src/engine/encode/encode-client.test.ts': 1,
+  'src/engine/encode/encode-jobs.test.ts': 2,
   'src/engine/lens.test.ts': 1,
   'src/engine/perspective-auto.test.ts': 2,
   'src/engine/raw/decode-exports.test.ts': 1,

@@ -6,11 +6,11 @@
  * an aborted export throws everywhere else (`DecodeAbortedError`).
  */
 
-import { computeGainMap, encodePng16, encodePng16To, encodePqPng, encodeTiff16, encodeTiff16To } from '@lopsy/engine-pkg/lopsy_wasm';
+import { ExportPicture } from '@lopsy/engine-pkg/lopsy_wasm';
 import { encodeWorkerOff } from '../develop-override';
 import { compileWasmModule, DecodeAbortedError } from '../raw/raw-decode';
 import { createEncodeClient, type EncodeTransport } from './encode-client';
-import { runEncodeJob } from './encode-jobs';
+import { createPictures, pictureGlue } from './encode-jobs';
 import type { EncodeWorkerRequest, EncodeWorkerResponse } from './encode-worker-protocol';
 
 function workerTransport(worker: Worker): EncodeTransport {
@@ -38,7 +38,7 @@ async function spawnEncodeWorker(): Promise<EncodeTransport> {
   return transport;
 }
 
-/** Development builds: how many files each way has encoded, for e2e tests. */
+/** Development builds: how many files each way has encoded (each session's), for e2e tests. */
 export interface EncodeCounts {
   worker: number;
   page: number;
@@ -55,7 +55,7 @@ const counts: EncodeCounts | null = import.meta.env.DEV && typeof window !== 'un
 
 export const exportEncoder = createEncodeClient({
   spawn: spawnEncodeWorker,
-  page: (job) => runEncodeJob({ computeGainMap, encodePng16, encodePng16To, encodePqPng, encodeTiff16, encodeTiff16To }, job),
+  page: (pictures) => createPictures(pictureGlue({ ExportPicture }), pictures),
   abortError: () => new DecodeAbortedError(),
   pageOnly: encodeWorkerOff,
   onEncoded: (where) => {

@@ -289,7 +289,7 @@ test('on the 8-bit fallback, the wide-gamut 16-bit files are converted in the en
   }
   await expect(page.getByText(FALLBACK_STATUS)).toBeVisible();
 
-  // A page that never starts the worker: the engine's joined converting exports (`exportPng16To`, `exportTiff16To`).
+  // A page that never starts the worker: the same converting encoders on the page's instance of the module.
   await openWithRed(page, `${FALLBACK}&encode-worker=off`, true);
   let at = 0;
   for (const space of spaces) {

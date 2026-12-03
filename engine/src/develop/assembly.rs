@@ -1,26 +1,29 @@
-//! A whole picture assembled from tiles, for the encoders that take whole
-//! pictures (`lopsy_core::export::encode_png_16`, `lopsy_core::tiff`,
-//! `lopsy_core::hdr_png`, `lopsy_core::gain_map`). Each tile's export is
-//! read and its kept part written into the engine's assembly, so the pixels
-//! never leave the module between the read and the encoder, and the
-//! encoders run on the assembled picture unchanged. A gain map's minimum and
-//! maximum then come from the whole picture, as they do for a whole render.
+//! An export read in parts. The export's pictures are rendered once and
+//! held on the GPU (`hold`), then read a rectangle at a time (`read_u16`,
+//! `read_f32`, `read_u8`) and let go (`release`). The host hands each part
+//! to an encoder that assembles the whole picture away from the engine
+//! (Photonamous' encode worker, `ExportPicture` in the wasm host), so the
+//! engine's memory, which never shrinks in the browser, only ever holds one
+//! part: a strip of an export that fits the GPU, or a tile's kept part of
+//! one made in tiles (review 6.8, 6.9).
+//!
+//! An HDR gain-map file holds its two pictures (HDR and 8-bit sRGB) from
+//! one run of the chain: the output step is drawn twice from one rendered
+//! image (`compositor::hold_export_pictures`).
 
 use lopsy_core::geometry::Rect;
 use lopsy_core::output::OutputTarget;
-use lopsy_core::tile::Assembly;
 
-use crate::document::compositor;
+use crate::document::compositor::{self, ExportOutput, HeldPicture};
 use crate::engine::EngineInner;
 use crate::gpu::read::Read;
-use crate::task::Cx;
 
-/// What a picture is assembled from.
+/// What a picture is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AssemblyKind {
-    /// The 16-bit export (`exportPng16`'s and `exportTiff16`'s read), in a
-    /// file's colour space: its code, 0 sRGB, 1 Display P3, 2 Rec. 2020,
-    /// 3 Adobe RGB (1998) compatible, 4 ROMM RGB (`OutputTarget::from_code`).
+    /// The 16-bit export (`readExportU16`'s), in a file's colour space: its
+    /// code, 0 sRGB, 1 Display P3, 2 Rec. 2020, 3 Adobe RGB (1998)
+    /// compatible, 4 ROMM RGB (`OutputTarget::from_code`).
     Sixteen(u8),
     /// The HDR picture (`readHdrOutputF32`'s), linear Rec. 2020 up to a peak.
     Hdr(f32),
@@ -38,165 +41,105 @@ impl AssemblyKind {
             }
             1 if value.is_finite() && value > 0.0 => Ok(AssemblyKind::Hdr(value)),
             2 => Ok(AssemblyKind::Eight),
-            _ => Err(format!("{kind} is not a kind of picture to assemble")),
+            _ => Err(format!("{kind} is not a kind of export picture")),
         }
+    }
+
+    /// The output step the picture is rendered through.
+    fn output(self) -> Result<ExportOutput, String> {
+        Ok(match self {
+            AssemblyKind::Sixteen(space) => ExportOutput { target: OutputTarget::from_code(space)?, is_8bit: false, peak: 1.0 },
+            AssemblyKind::Hdr(peak) => ExportOutput { target: OutputTarget::LinearRec2020, is_8bit: false, peak },
+            AssemblyKind::Eight => ExportOutput { target: OutputTarget::Srgb, is_8bit: true, peak: 1.0 },
+        })
+    }
+
+    /// Whether the chain applies the image adjustments for it: the 16-bit
+    /// export does, as `composite_for_export_u16_to`; the others do not.
+    fn with_adjustments(self) -> bool {
+        matches!(self, AssemblyKind::Sixteen(_))
     }
 }
 
-/// The pictures being assembled, at most one of each element type.
+/// The pictures an export holds while it is read in parts, in the order
+/// `hold` was given their kinds.
 #[derive(Default)]
 pub struct ExportAssembly {
-    sixteen: Option<(u8, Assembly<u16>)>,
-    hdr: Option<(f32, Assembly<f32>)>,
-    eight: Option<Assembly<u8>>,
+    held: Vec<(AssemblyKind, HeldPicture)>,
 }
 
-impl ExportAssembly {
-    fn size_of(&self, kind: AssemblyKind) -> Option<(u32, u32)> {
-        match kind {
-            AssemblyKind::Sixteen(space) => self.sixteen.as_ref().filter(|(s, _)| *s == space).map(|(_, a)| (a.width, a.height)),
-            AssemblyKind::Hdr(peak) => self.hdr.as_ref().filter(|(p, _)| p.to_bits() == peak.to_bits()).map(|(_, a)| (a.width, a.height)),
-            AssemblyKind::Eight => self.eight.as_ref().map(|a| (a.width, a.height)),
-        }
+/// Renders the export's pictures of `kinds` at `width × height` (the
+/// document's size, or smaller: reduced as the sized reads reduce) from one
+/// run of the chain and holds them, in place of any held before. Returns
+/// the pictures' size: `width × height`, or with an export frame set the
+/// frame's canvas. A document that is a tile (`document_region`) holds the
+/// tile's pictures; its parts are read in the tile's own pixels. Kinds that
+/// differ in whether the chain applies the image adjustments (the 16-bit
+/// export with another) cannot share a run, and are refused.
+pub fn hold(engine: &mut EngineInner, kinds: &[AssemblyKind], width: u32, height: u32) -> Result<(u32, u32), String> {
+    release(engine);
+    let Some(first) = kinds.first() else {
+        return Err("An export holds at least one picture".to_string());
+    };
+    let with_adjustments = first.with_adjustments();
+    if kinds.iter().any(|k| k.with_adjustments() != with_adjustments) {
+        return Err("The 16-bit export is held on its own".to_string());
+    }
+    let outputs = kinds.iter().map(|k| k.output()).collect::<Result<Vec<_>, _>>()?;
+    let held = compositor::hold_export_pictures(engine, &outputs, with_adjustments, (width, height))?;
+    let size = held.first().map_or((width, height), |p| (p.width, p.height));
+    engine.export_assembly.held = kinds.iter().copied().zip(held).collect();
+    Ok(size)
+}
+
+/// Lets go of every held picture.
+pub fn release(engine: &mut EngineInner) {
+    for (_, picture) in std::mem::take(&mut engine.export_assembly.held) {
+        engine.texture_pool.release(picture.texture);
     }
 }
 
-/// Starts assembling a `width`×`height` picture of `kind`, replacing any
-/// picture of its element type. Fails, holding nothing of that type, when
-/// the memory cannot be had.
-pub fn begin(engine: &mut EngineInner, kind: AssemblyKind, width: u32, height: u32) -> Result<(), String> {
-    let assembly = &mut engine.export_assembly;
-    match kind {
-        AssemblyKind::Sixteen(space) => {
-            assembly.sixteen = None;
-            assembly.sixteen = Some((space, Assembly::new(width, height)?));
-        }
-        AssemblyKind::Hdr(peak) => {
-            assembly.hdr = None;
-            assembly.hdr = Some((peak, Assembly::new(width, height)?));
-        }
-        AssemblyKind::Eight => {
-            assembly.eight = None;
-            assembly.eight = Some(Assembly::new(width, height)?);
-        }
+/// The held picture `index`, checked to be of the kind a read takes and to
+/// contain `rect`.
+fn held(engine: &EngineInner, index: u32, rect: Rect, is_kind: fn(AssemblyKind) -> bool) -> Result<HeldPicture, String> {
+    let (kind, picture) = *engine.export_assembly.held.get(index as usize).ok_or("No such export picture is held")?;
+    if !is_kind(kind) {
+        return Err(format!("The held export picture {index} is not read that way"));
     }
-    Ok(())
-}
-
-/// Frees every picture being assembled.
-pub fn clear(engine: &mut EngineInner) {
-    engine.export_assembly = ExportAssembly::default();
-}
-
-/// The pixels a read of `kind` gives, as one type.
-enum Pixels {
-    Sixteen(Vec<u16>),
-    Hdr(Vec<f32>),
-    Eight(Vec<u8>),
-}
-
-/// Reads `kind`'s export of the document (a tile) at `kept`, in whole-picture
-/// pixels, and writes it into the assembly there. `kept` must lie in the
-/// document as its region places it and in the picture being assembled.
-pub async fn assemble_tile(cx: Cx, kind: AssemblyKind, kept: Rect) -> Result<(), String> {
-    let read = cx.with(|engine| start_read(engine, kind, kept))?;
-    let pixels = read.await?;
-    cx.with(|engine| {
-        let assembly = &mut engine.export_assembly;
-        match (kind, pixels) {
-            (AssemblyKind::Sixteen(_), Pixels::Sixteen(p)) => assembly.sixteen.as_mut().map(|(_, a)| a.write(kept, &p)),
-            (AssemblyKind::Hdr(_), Pixels::Hdr(p)) => assembly.hdr.as_mut().map(|(_, a)| a.write(kept, &p)),
-            (AssemblyKind::Eight, Pixels::Eight(p)) => assembly.eight.as_mut().map(|a| a.write(kept, &p)),
-            _ => None,
-        }
-        .unwrap_or_else(|| Err("The picture being assembled was cleared during the read".to_string()))
-    })
-}
-
-fn start_read(engine: &mut EngineInner, kind: AssemblyKind, kept: Rect) -> Result<Read<Pixels>, String> {
-    let (whole_width, whole_height) = engine.export_assembly.size_of(kind).ok_or("No picture of that kind is being assembled")?;
-    let (origin_x, origin_y, region_whole) = engine
-        .document_region
-        .map_or((0, 0, (engine.doc_width, engine.doc_height)), |r| (r.x, r.y, (r.whole_width, r.whole_height)));
-    if region_whole != (whole_width, whole_height) {
-        return Err(format!(
-            "The document is a part of a {}×{} picture, not of the {whole_width}×{whole_height} one being assembled",
-            region_whole.0, region_whole.1
-        ));
-    }
-    let local = Rect::new(kept.x - origin_x as i32, kept.y - origin_y as i32, kept.width, kept.height);
-    let inside = local.x >= 0
-        && local.y >= 0
-        && local.width > 0
-        && local.height > 0
-        && local.x as u64 + u64::from(local.width) <= u64::from(engine.doc_width)
-        && local.y as u64 + u64::from(local.height) <= u64::from(engine.doc_height);
+    let inside = rect.x >= 0
+        && rect.y >= 0
+        && rect.width > 0
+        && rect.height > 0
+        && rect.x as u64 + u64::from(rect.width) <= u64::from(picture.width)
+        && rect.y as u64 + u64::from(rect.height) <= u64::from(picture.height);
     if !inside {
-        return Err(format!("The kept part at ({}, {}) is not in the document", kept.x, kept.y));
+        return Err(format!("A part at ({}, {}), {}×{}, leaves the {}×{} picture", rect.x, rect.y, rect.width, rect.height, picture.width, picture.height));
     }
-    Ok(match kind {
-        AssemblyKind::Sixteen(space) => {
-            let target = OutputTarget::from_code(space)?;
-            compositor::composite_for_export_u16_rect(engine, target, local).map(Pixels::Sixteen)
-        }
-        AssemblyKind::Hdr(peak) => compositor::composite_for_export_hdr_f32_rect(engine, peak, local).map(Pixels::Hdr),
-        AssemblyKind::Eight => compositor::composite_for_export_rect(engine, local).map(Pixels::Eight),
-    })
+    Ok(picture)
 }
 
-/// What an assembled picture is encoded as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AssembledFile {
-    /// `exportPng16`'s file, from the 16-bit picture.
-    Png16,
-    /// `exportTiff16`'s file, from the 16-bit picture.
-    Tiff16,
-    /// `encodePqPng`'s file, from the HDR picture.
-    PqPng,
-}
-
-/// Encodes an assembled picture as `file`, freeing it. `sdr_white_nits` is
-/// the PQ PNG's (`encodePqPng`'s) and ignored otherwise. Fails when that
-/// picture is not being assembled or a part of it is missing.
-pub fn encode(engine: &mut EngineInner, file: AssembledFile, sdr_white_nits: f32) -> Result<Vec<u8>, String> {
-    match file {
-        AssembledFile::Png16 | AssembledFile::Tiff16 => {
-            let (code, assembly) = engine.export_assembly.sixteen.take().ok_or("No 16-bit picture is being assembled")?;
-            let (w, h) = (assembly.width, assembly.height);
-            let pixels = assembly.into_pixels()?;
-            // As `compositor::export_png_16` tags its file.
-            let space = crate::commands::export::color_space_from_code(code)?;
-            if file == AssembledFile::Png16 {
-                lopsy_core::export::encode_png_16(&pixels, w, h, space)
-            } else {
-                lopsy_core::tiff::encode_tiff_16(&pixels, w, h, space)
-            }
-        }
-        AssembledFile::PqPng => {
-            let (_, assembly) = engine.export_assembly.hdr.take().ok_or("No HDR picture is being assembled")?;
-            let (w, h) = (assembly.width, assembly.height);
-            let pixels = assembly.into_pixels()?;
-            lopsy_core::hdr_png::encode_pq_png(&pixels, w, h, sdr_white_nits)
-        }
+/// `rect` of the held 16-bit picture `index`: RGBA u16, rows from the top.
+pub fn read_u16(engine: &EngineInner, index: u32, rect: Rect) -> Read<Vec<u16>> {
+    match held(engine, index, rect, |k| matches!(k, AssemblyKind::Sixteen(_))) {
+        Ok(p) => engine.gpu().read_rgba_u16(p.texture, rect.x, rect.y, rect.width, rect.height),
+        Err(e) => Read::failed(e),
     }
 }
 
-/// The gain map of the assembled HDR picture over the assembled 8-bit one
-/// (`lopsy_core::gain_map::compute_gain_map`), freeing both.
-pub fn gain_map(
-    engine: &mut EngineInner,
-    sdr_space: lopsy_core::color::ColorSpace,
-    scale: lopsy_core::gain_map::GainMapScale,
-) -> Result<lopsy_core::gain_map::GainMap, String> {
-    let (_, hdr) = engine.export_assembly.hdr.take().ok_or("No HDR picture is being assembled")?;
-    let sdr = engine.export_assembly.eight.take().ok_or("No 8-bit picture is being assembled")?;
-    if (hdr.width, hdr.height) != (sdr.width, sdr.height) {
-        return Err("The HDR and 8-bit pictures are not the same size".to_string());
+/// `rect` of the held HDR picture `index`: RGBA f32, rows from the top.
+pub fn read_f32(engine: &EngineInner, index: u32, rect: Rect) -> Read<Vec<f32>> {
+    match held(engine, index, rect, |k| matches!(k, AssemblyKind::Hdr(_))) {
+        Ok(p) => engine.gpu().read_rgba_f32(p.texture, rect.x, rect.y, rect.width, rect.height),
+        Err(e) => Read::failed(e),
     }
-    let (w, h) = (hdr.width, hdr.height);
-    let hdr = hdr.into_pixels()?;
-    let sdr = sdr.into_pixels()?;
-    lopsy_core::gain_map::compute_gain_map(&hdr, &sdr, w, h, sdr_space, scale)
+}
+
+/// `rect` of the held 8-bit picture `index`: RGBA8 sRGB, rows from the top.
+pub fn read_u8(engine: &EngineInner, index: u32, rect: Rect) -> Read<Vec<u8>> {
+    match held(engine, index, rect, |k| matches!(k, AssemblyKind::Eight)) {
+        Ok(p) => engine.gpu().read_rgba(p.texture, rect.x, rect.y, rect.width, rect.height),
+        Err(e) => Read::failed(e),
+    }
 }
 
 #[cfg(test)]

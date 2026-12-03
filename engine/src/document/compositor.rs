@@ -2236,6 +2236,164 @@ pub fn composite_for_export_hdr_f32_sized(engine: &mut EngineInner, peak: f32, w
     }
 }
 
+/// A picture an export holds on the GPU while it is read in parts
+/// (`develop::assembly`): its texture, owned by the hold, and its size.
+#[derive(Clone, Copy, Debug)]
+pub struct HeldPicture {
+    pub texture: TextureHandle,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The export's pictures for each of `outputs` at `size`, from one run of
+/// the chain, each held in a pooled texture of its own: what the reads
+/// above give (`composite_for_export_u16_to`, `composite_for_export`,
+/// `composite_for_export_hdr_f32` and their `_sized` forms), with the
+/// export's photo and frame drawn as `read_in_frame` draws them, at the
+/// frame's canvas size when a frame is set. The chain runs once, to the
+/// rendered image (`ExportFinish::Rendered`; at another size than the
+/// document's, box-reduced as `render_export_sized` reduces it), and the
+/// output step for each picture is drawn from that: an HDR file's gain map
+/// gets both its pictures from one render. `with_adjustments` is the
+/// 16-bit export's (true) or the others' (false): one run has one.
+///
+/// Fails, holding nothing, for a Lab document (its export is decoded on the
+/// CPU: read it whole), for an HDR output without the working space, and
+/// when the GPU cannot hold the pictures. The next frame rebuilds the live
+/// composite.
+pub fn hold_export_pictures(
+    engine: &mut EngineInner,
+    outputs: &[ExportOutput],
+    with_adjustments: bool,
+    size: (u32, u32),
+) -> Result<Vec<HeldPicture>, String> {
+    if engine.doc_color_mode == 1 {
+        return Err("A Lab document's export is read whole".to_string());
+    }
+    if outputs.is_empty() {
+        return Err("An export holds at least one picture".to_string());
+    }
+    if outputs.iter().any(|o| o.target.is_hdr() || o.target == lopsy_core::output::OutputTarget::LinearRec2020) && engine.working_space.is_none() {
+        return Err("The document has no working space".to_string());
+    }
+    let is_whole = size == (engine.doc_width, engine.doc_height);
+    if !is_whole {
+        sized_export_size(engine, size.0, size.1)?;
+    }
+    // The export render replaces the live composite whatever happens next.
+    engine.needs_recomposite = true;
+    composite_layers_for_export_with(engine, ExportFinish::Rendered { with_adjustments })?;
+    // The rendered image at `size`: the composite, or reduced into scratch A.
+    let (rendered, rendered_fbo) = if is_whole {
+        (engine.composite_texture, engine.composite_fbo)
+    } else {
+        reduce_composite_into_scratch_a(engine, size)?;
+        (engine.scratch_texture_a, engine.scratch_fbo_a)
+    };
+    let mut held: Vec<HeldPicture> = Vec::with_capacity(outputs.len());
+    let result = hold_each(engine, outputs, with_adjustments, size, (rendered, rendered_fbo), &mut held);
+    if result.is_err() {
+        for picture in held.drain(..) {
+            engine.texture_pool.release(picture.texture);
+        }
+    }
+    result.map(|()| held)
+}
+
+/// [`hold_export_pictures`] after the chain: each output step drawn from
+/// `rendered` (texels 0 to `size`) into the composite and held. With more
+/// than one output the rendered image is copied first, so the steps and
+/// holds after the first cannot reach it.
+fn hold_each(
+    engine: &mut EngineInner,
+    outputs: &[ExportOutput],
+    with_adjustments: bool,
+    size: (u32, u32),
+    rendered: (TextureHandle, FramebufferHandle),
+    held: &mut Vec<HeldPicture>,
+) -> Result<(), String> {
+    let run = ChainRun::Export { with_adjustments };
+    if engine.working_space.is_none() {
+        // No output step: the chain's sRGB-encoded result is every picture.
+        for output in outputs {
+            held.push(hold_picture(engine, rendered, size, output.target)?);
+        }
+        return Ok(());
+    }
+    let is_whole = size == (engine.doc_width, engine.doc_height);
+    let kept = if outputs.len() > 1 {
+        let copy = engine.texture_pool.acquire(size.0, size.1)?;
+        if !engine.gpu().copy_region(rendered.1, Rect::new(0, 0, size.0, size.1), copy) {
+            engine.texture_pool.release(copy);
+            return Err("The rendered export could not be kept".to_string());
+        }
+        Some(copy)
+    } else {
+        None
+    };
+    let result = (|| {
+        for &output in outputs {
+            let settings = export_output_settings(engine, output, with_adjustments);
+            match kept {
+                // The proven step of a whole export, in place.
+                None if is_whole => run.settle("Output step", apply_output(engine, &settings))?,
+                _ => {
+                    let source = kept.unwrap_or(rendered.0);
+                    let program = engine.shaders.output()?;
+                    // The output step reads each texel at its own position and dithers by it, so
+                    // drawing `size`'s rectangle is the step over the whole at that size.
+                    let is_drawn = crate::develop::output::pass(engine, &program, source, &settings)
+                        .blend(Blend::Off)
+                        .viewport(0, 0, size.0 as i32, size.1 as i32)
+                        .draw(Target::Framebuffer(engine.composite_fbo));
+                    if !is_drawn {
+                        return Err("Output step: it did not draw".to_string());
+                    }
+                    engine.composite_space = CompositeSpace::Output;
+                }
+            }
+            held.push(hold_picture(engine, (engine.composite_texture, engine.composite_fbo), size, output.target)?);
+        }
+        Ok(())
+    })();
+    if let Some(copy) = kept {
+        engine.texture_pool.release(copy);
+    }
+    result
+}
+
+/// `source`'s texels (0, 0) to `size` as the export reads them for
+/// `target` (`read_in_frame`: the export's photo, then its frame), in a
+/// pooled texture of its own: the export photo's or the frame's when one
+/// was drawn, else a copy.
+fn hold_picture(
+    engine: &mut EngineInner,
+    source: (TextureHandle, FramebufferHandle),
+    size: (u32, u32),
+    target: lopsy_core::output::OutputTarget,
+) -> Result<HeldPicture, String> {
+    let encoding = crate::develop::export_photo::encoding_for(target);
+    let photo = crate::develop::export_photo::render(engine, source.0, size, encoding)?;
+    if let Some(frame) = engine.export_frame {
+        let colours = crate::develop::frame::colours_for(engine, &frame, target);
+        let framed = crate::develop::frame::render(engine, photo.unwrap_or(source.0), size, colours);
+        if let Some(texture) = photo {
+            engine.texture_pool.release(texture);
+        }
+        let (width, height) = frame.canvas_size();
+        return framed.map(|texture| HeldPicture { texture, width, height });
+    }
+    if let Some(texture) = photo {
+        return Ok(HeldPicture { texture, width: size.0, height: size.1 });
+    }
+    let texture = engine.texture_pool.acquire(size.0, size.1)?;
+    if !engine.gpu().copy_region(source.1, Rect::new(0, 0, size.0, size.1), texture) {
+        engine.texture_pool.release(texture);
+        return Err("The export picture could not be held".to_string());
+    }
+    Ok(HeldPicture { texture, width: size.0, height: size.1 })
+}
+
 /// Replace a layer's pixels with the layer and its effects, rendered onto a
 /// transparent document-sized target and copied on the GPU.
 ///

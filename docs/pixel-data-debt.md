@@ -178,7 +178,7 @@ No allowlisted file holds a picture:
 
 | What | Files | OK or debt? |
 |---|---|---|
-| Test fixtures | `color-curves.test.ts`, `encode/encode-client.test.ts`, `lens.test.ts`, `perspective-auto.test.ts`, `scene-white-balance.test.ts` | OK |
+| Test fixtures | `color-curves.test.ts`, `encode/encode-client.test.ts`, `encode/encode-jobs.test.ts`, `lens.test.ts`, `perspective-auto.test.ts`, `scene-white-balance.test.ts` | OK |
 | Settings in the engine's float layouts (curve tables, looks, mask strokes, spots, lens gains) | `areas.ts`, `color-curves.ts`, `curves.ts`, `develop-engine.ts`, `develop-stages.ts`, `lens.ts`, `spots.ts`, `raw/raw-worker.ts` | OK |
 | A 1 × 1 probe of the browser's Display P3 canvas | `browser-decode.ts` | OK |
 
@@ -189,7 +189,7 @@ changed, in TypeScript):
 | Where | What | Why it is there |
 |---|---|---|
 | `src/engine/raw/raw-worker.ts`, `raw-worker-protocol.ts`, `raw-decode.ts` | A RAW's prepared plane, and each row band a worker renders | The RAW decode runs in workers, each with its own engine instance; the plane and bands are transferred between them and the page's engine, which uploads each band |
-| `src/engine/wasm.ts` (`readExportU16`, `readHdrOutputF32`), `encode/` | A 16-bit or HDR export's picture | Transferred to the encode worker, which writes the file; never touched on the page |
+| `src/engine/wasm.ts` (`readHeldExportU16`, `readHeldExportF32`, `readHeldExportU8`), `encode/` | A strip or tile part of a 16-bit, HDR or gain-map export's picture | Transferred to the encode worker, which assembles the whole and writes the file; never touched on the page |
 | `src/engine/develop-engine.ts` (`encodeHdr`) | The gain-map JPEG's SDR base | Handed to the encoder with the HDR read |
 
 Retiring these needs the engine to share memory between instances (a

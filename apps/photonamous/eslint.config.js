@@ -11,7 +11,6 @@ import globals from 'globals';
  */
 const ENGINE_GLUE = ['@lopsy/engine-pkg/lopsy_wasm', '@lopsy/engine-pkg/lopsy_wasm.js'];
 const TWO_TYPED = [
-  'assembleExportTile',
   'createEngine',
   'detectPerspectiveLines',
   'exportPng16',
@@ -20,6 +19,9 @@ const TWO_TYPED = [
   'exportTiff16To',
   'readDevelopHistogram',
   'readExportU16',
+  'readHeldExportF32',
+  'readHeldExportU16',
+  'readHeldExportU8',
   'readHdrHistogram',
   'readHdrOutputF32',
   'readHdrOutputF32Sized',
