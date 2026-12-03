@@ -1,29 +1,16 @@
 import { X } from 'lucide-react';
 import type { Area, Recipe } from '@lopsy/photos-core/library/recipe';
-import { areaEffectResetChanges, defaultAt, numberAt, rangeOf, type AreaExtraDef, type ControlDef } from '../edit-controls';
+import { areaEffectResetChanges, type AreaExtraDef, type ControlDef } from '../edit-controls';
 import { CurvesControls } from '../CurvesControls/CurvesControls';
 import { ColorCurvesControls } from '../ColorCurvesControls/ColorCurvesControls';
-import { EditSlider } from '../EditSlider/EditSlider';
+import { ControlSlider } from '../ControlSlider/ControlSlider';
 import { TabbedControls } from '../TabbedControls/TabbedControls';
 import type { MaskEdits } from './mask-panel-types';
 import styles from './MaskPanel.module.css';
 
 /** One of a mask's sliders. A mask's own sliders have no photo default: its sharpening and noise reduction start at none. */
 export function MaskSlider({ control, recipe, isOff, edits }: { readonly control: ControlDef; readonly recipe: Recipe; readonly isOff: boolean; readonly edits: MaskEdits }) {
-  const range = rangeOf(control.path);
-  return (
-    <EditSlider
-      label={control.label}
-      value={numberAt(recipe, control.path, null)}
-      min={range.min}
-      max={range.max}
-      step={range.step}
-      defaultValue={defaultAt(control.path, null)}
-      disabled={isOff}
-      onChange={(v) => edits.onChange(control, v)}
-      onCommit={(v) => edits.onCommit(control, v)}
-    />
-  );
+  return <ControlSlider control={control} recipe={recipe} facts={null} disabled={isOff} onChange={edits.onChange} onCommit={edits.onCommit} />;
 }
 
 export interface MaskExtraProps {

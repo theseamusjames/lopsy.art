@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { SectionReset } from '../SectionReset/SectionReset';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import { resetChangesFor, type ControlDef, type TabDef } from '../edit-controls';
 import { EditSection, type SectionHide } from '../EditSection/EditSection';
 import { TabbedControls } from '../TabbedControls/TabbedControls';
-import styles from './TabbedGroup.module.css';
 
 export interface TabbedGroupProps {
   readonly title: string;
@@ -64,17 +63,8 @@ export function TabbedGroup({
       hide={hide}
       actions={
         <>
-        {tool}
-        <button
-          type="button"
-          className={styles.reset}
-          aria-label={`Reset ${title}`}
-          title={`Reset ${title}`}
-          disabled={isDisabled || isDefault}
-          onClick={() => onReset(resetChanges, `Reset ${title}`)}
-        >
-          <RotateCcw size={14} aria-hidden />
-        </button>
+          {tool}
+          <SectionReset title={title} isDisabled={isDisabled || isDefault} onReset={() => onReset(resetChanges, `Reset ${title}`)} />
         </>
       }
     >

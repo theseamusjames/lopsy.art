@@ -1,10 +1,9 @@
-import { RotateCcw } from 'lucide-react';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import { ColorCurvesControls } from '../ColorCurvesControls/ColorCurvesControls';
 import { colorCurvesResetChanges } from '../edit-controls';
 import { EditSection, type SectionHide } from '../EditSection/EditSection';
-import styles from './ColorCurvesGroup.module.css';
+import { SectionReset } from '../SectionReset/SectionReset';
 
 export interface ColorCurvesGroupProps {
   readonly recipe: Recipe;
@@ -37,16 +36,7 @@ export function ColorCurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, o
       isChanged={!isDefault}
       hide={hide}
       actions={
-        <button
-          type="button"
-          className={styles.reset}
-          aria-label="Reset Color curves"
-          title="Reset Color curves"
-          disabled={isDisabled || isDefault}
-          onClick={() => onCommit(resetChanges, 'Reset Color curves')}
-        >
-          <RotateCcw size={14} aria-hidden />
-        </button>
+        <SectionReset title="Color curves" isDisabled={isDisabled || isDefault} onReset={() => onCommit(resetChanges, 'Reset Color curves')} />
       }
     >
       <ColorCurvesControls

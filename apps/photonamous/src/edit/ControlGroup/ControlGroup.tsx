@@ -1,10 +1,11 @@
 import type { ReactNode, Ref } from 'react';
-import { RotateCcw } from 'lucide-react';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { PhotoFacts } from '@lopsy/photos-core/library/detail-defaults';
-import { EditSlider, type SliderReadout } from '../EditSlider/EditSlider';
+import type { SliderReadout } from '../EditSlider/EditSlider';
+import { ControlSlider } from '../ControlSlider/ControlSlider';
+import { SectionReset } from '../SectionReset/SectionReset';
 import { EditSection, type SectionHide } from '../EditSection/EditSection';
-import { defaultAt, isGroupDefault, numberAt, rangeOf, type ControlDef, type GroupDef } from '../edit-controls';
+import { isGroupDefault, type ControlDef, type GroupDef } from '../edit-controls';
 import styles from './ControlGroup.module.css';
 
 export interface ControlGroupProps {
@@ -61,16 +62,7 @@ export function ControlGroup({ group, recipe, facts, isDisabled, isOpen, onToggl
               {autoLabel}
             </button>
           )}
-          <button
-            type="button"
-            className={styles.reset}
-            aria-label={`Reset ${group.title}`}
-            title={`Reset ${group.title}`}
-            disabled={isDisabled || isDefault}
-            onClick={() => onReset(group)}
-          >
-            <RotateCcw size={14} aria-hidden />
-          </button>
+          <SectionReset title={group.title} isDisabled={isDisabled || isDefault} onReset={() => onReset(group)} />
         </>
       }
     >
@@ -82,22 +74,18 @@ export function ControlGroup({ group, recipe, facts, isDisabled, isOpen, onToggl
       {children}
       <div className={styles.controls}>
         {group.controls.map((control) => {
-          const range = rangeOf(control.path);
           const controlNote = controlNotes?.[control.path];
           const slider = (
-            <EditSlider
+            <ControlSlider
               key={control.path}
-              label={control.label}
-              value={values?.[control.path] ?? numberAt(recipe, control.path, facts)}
-              min={range.min}
-              max={range.max}
-              step={range.step}
-              defaultValue={defaultAt(control.path, facts)}
+              control={control}
+              recipe={recipe}
+              facts={facts}
+              value={values?.[control.path]}
+              readout={displays?.[control.path]}
               disabled={isDisabled || controlNote !== undefined}
-              onChange={(v) => onChange(control, v)}
-              onCommit={(v) => onCommit(control, v)}
-              {...displays?.[control.path]}
-              {...(control.unit ? { unit: control.unit } : {})}
+              onChange={onChange}
+              onCommit={onCommit}
             />
           );
           if (controlNote === undefined) return slider;

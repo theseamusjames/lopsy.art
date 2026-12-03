@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react';
-import { RotateCcw } from 'lucide-react';
 import type { CurveChannel, Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import { CurvesControls } from '../CurvesControls/CurvesControls';
 import { curvesResetChanges } from '../edit-controls';
 import { EditSection, type SectionHide } from '../EditSection/EditSection';
-import styles from './CurvesGroup.module.css';
+import { SectionReset } from '../SectionReset/SectionReset';
 
 export interface CurvesGroupProps {
   readonly recipe: Recipe;
@@ -40,17 +39,8 @@ export function CurvesGroup({ recipe, isDisabled, isOpen, onToggle, hide, onDraf
       hide={hide}
       actions={
         <>
-        {tool}
-        <button
-          type="button"
-          className={styles.reset}
-          aria-label="Reset Curves"
-          title="Reset Curves"
-          disabled={isDisabled || isDefault}
-          onClick={() => onCommit(resetChanges, 'Reset Curves')}
-        >
-          <RotateCcw size={14} aria-hidden />
-        </button>
+          {tool}
+          <SectionReset title="Curves" isDisabled={isDisabled || isDefault} onReset={() => onCommit(resetChanges, 'Reset Curves')} />
         </>
       }
     >
