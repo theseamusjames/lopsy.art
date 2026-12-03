@@ -972,15 +972,72 @@ pub fn read_hdr_histogram(engine: &mut EngineInner, peak: f32) -> Read<Vec<u32>>
 
 /// `set_raw_develop` with the settings as the JSON `setRawDevelop` takes.
 pub fn set_raw_develop_json(engine: &mut EngineInner, json: &str) -> Result<(), String> {
-    let settings: RawDevelopSettings =
-        serde_json::from_str(json).map_err(|e| format!("Raw develop settings: {e}"))?;
-    // `referenceCamToRgb` and `referenceExposureEv`, optional, beside the settings.
-    let reference: lopsy_core::mask::ReferenceSettings =
-        serde_json::from_str(json).map_err(|e| format!("Raw develop reference settings: {e}"))?;
-    // `profileAmount` and `calibration`, optional, beside them too.
-    let controls: lopsy_core::camera_calibration::ProfileControls =
-        serde_json::from_str(json).map_err(|e| format!("Raw develop profile controls: {e}"))?;
+    let wire: RawDevelopJson = serde_json::from_str(json).map_err(|e| format!("Raw develop settings: {e}"))?;
+    let (settings, reference, controls) = wire.into_parts();
     set_raw_develop_with_controls(engine, settings, reference, controls)
+}
+
+/// `setRawDevelop`'s JSON, read once: the settings
+/// (`lopsy_core::raf::develop::RawDevelopSettings`), the range masks'
+/// reference (`referenceCamToRgb`, `referenceExposureEv`) and the profile
+/// controls (`profileAmount`, `calibration`, `profileWeight`) beside them.
+/// A field it does not name is refused, so a host that misspells one, or
+/// carries one the engine dropped, hears of it rather than having it
+/// ignored. A field added to the settings is added here too
+/// (`the_wire_struct_reads_every_settings_field` fails until it is).
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawDevelopJson {
+    wb_ratio: [f32; 3],
+    cam_to_rgb: [f32; 9],
+    exposure_ev: f32,
+    saturation: f32,
+    highlight_desaturation: bool,
+    #[serde(default)]
+    base_curve: Option<Vec<f32>>,
+    #[serde(default)]
+    look: Option<lopsy_core::film_look::FilmLook>,
+    #[serde(default)]
+    clip_levels: Option<[f32; 3]>,
+    #[serde(default)]
+    noise: Option<lopsy_core::noise_profile::NoiseProfile>,
+    #[serde(default)]
+    reference_cam_to_rgb: Option<[f32; 9]>,
+    #[serde(default)]
+    reference_exposure_ev: Option<f32>,
+    #[serde(default)]
+    profile_amount: Option<f32>,
+    #[serde(default)]
+    calibration: Option<lopsy_core::camera_calibration::Calibration>,
+    #[serde(default)]
+    profile_weight: Option<f32>,
+}
+
+impl RawDevelopJson {
+    fn into_parts(self) -> (RawDevelopSettings, lopsy_core::mask::ReferenceSettings, lopsy_core::camera_calibration::ProfileControls) {
+        let settings = RawDevelopSettings {
+            wb_ratio: self.wb_ratio,
+            cam_to_rgb: self.cam_to_rgb,
+            exposure_ev: self.exposure_ev,
+            saturation: self.saturation,
+            highlight_desaturation: self.highlight_desaturation,
+            base_curve: self.base_curve,
+            look: self.look,
+            clip_levels: self.clip_levels,
+            noise: self.noise,
+        };
+        let reference = lopsy_core::mask::ReferenceSettings {
+            reference_cam_to_rgb: self.reference_cam_to_rgb,
+            reference_exposure_ev: self.reference_exposure_ev,
+        };
+        let defaults = lopsy_core::camera_calibration::ProfileControls::default();
+        let controls = lopsy_core::camera_calibration::ProfileControls {
+            profile_amount: self.profile_amount.unwrap_or(defaults.profile_amount),
+            calibration: self.calibration,
+            profile_weight: self.profile_weight,
+        };
+        (settings, reference, controls)
+    }
 }
 
 /// The last live frame's rendered image, the working space's linear
@@ -1340,4 +1397,45 @@ pub fn set_develop_area_curves(engine: &mut EngineInner, index: u32, values: &[f
     let curves = upload_curves(engine, existing, values, on)?;
     area_layer(engine, index)?.look_curves = curves;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every field of the settings, written as the engine writes them (a
+    /// RAW description's `developDefaults`), reads back through the wire
+    /// struct unchanged. A field added to `RawDevelopSettings` breaks the
+    /// literal below until it is added there too.
+    #[test]
+    fn the_wire_struct_reads_every_settings_field() {
+        let settings = RawDevelopSettings {
+            wb_ratio: [1.1, 1.0, 0.9],
+            cam_to_rgb: [1.5, -0.3, -0.2, -0.1, 1.3, -0.2, 0.0, -0.4, 1.4],
+            exposure_ev: 0.4,
+            saturation: 1.1,
+            highlight_desaturation: true,
+            base_curve: Some(vec![0.0, 0.3, 1.0]),
+            look: Some(lopsy_core::film_look::FilmLook { per_channel: 0.5, hue_table: [[0.1, 2.0, 0.01]; 12], lightness_chroma: [0.2, 0.3] }),
+            clip_levels: Some([0.9, 1.0, 0.95]),
+            noise: Some(lopsy_core::noise_profile::NoiseProfile { a: [1e-4; 3], b: [1e-6; 3], source: lopsy_core::noise_profile::NoiseSource::Bayer }),
+        };
+        let mut json = serde_json::to_value(&settings).unwrap();
+        json["referenceExposureEv"] = serde_json::json!(0.25);
+        json["profileAmount"] = serde_json::json!(0.5);
+        json["profileWeight"] = serde_json::json!(0.3);
+        let wire: RawDevelopJson = serde_json::from_value(json.clone()).unwrap();
+        let (back, reference, controls) = wire.into_parts();
+        assert_eq!(back, settings);
+        assert_eq!((reference.reference_cam_to_rgb, reference.reference_exposure_ev), (None, Some(0.25)));
+        assert_eq!((controls.profile_amount, controls.calibration, controls.profile_weight), (0.5, None, Some(0.3)));
+
+        // A field it does not name is refused.
+        json["exposureEV"] = serde_json::json!(1.0);
+        assert!(serde_json::from_value::<RawDevelopJson>(json).is_err());
+        // Absent controls are the stage as it was.
+        let bare: RawDevelopJson = serde_json::from_str(r#"{"wbRatio":[1,1,1],"camToRgb":[1,0,0,0,1,0,0,0,1],"exposureEv":0,"saturation":1,"highlightDesaturation":false}"#).unwrap();
+        let (_, _, controls) = bare.into_parts();
+        assert_eq!(controls, lopsy_core::camera_calibration::ProfileControls::default());
+    }
 }
