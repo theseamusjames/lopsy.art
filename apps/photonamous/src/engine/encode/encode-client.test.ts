@@ -355,10 +355,15 @@ describe('createEncodeClient', () => {
   });
 
   it('rejects the job a worker fails during, and the queue goes on with a new worker', async () => {
+    // On the fake clock: on the real one a loaded machine could start the
+    // worker after `tick`, so `fail` landed during its start and the job was
+    // encoded on the page instead of rejecting (once in CI, #1894).
+    vi.useFakeTimers();
     const { encoder, workers } = client();
     const tiff = encoder.encodeTiff16(picture(), 0);
     const png = encoder.encodePng16(picture(), 0);
     await tick();
+    expect(workers[0]?.jobs().map((job) => job.kind)).toEqual(['tiff16']);
     workers[0]?.fail('The worker crashed');
     await expect(tiff).rejects.toThrow('The worker crashed');
     expect(workers[0]?.isTerminated).toBe(true);
