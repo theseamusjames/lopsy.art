@@ -6,8 +6,13 @@
  * development page asks for it, so a production build holds none of it.
  */
 
-import type { PhotosBackend } from './backend';
+import type { BackendHost, PhotosBackend } from './backend';
 import { RealBackend } from './real/real-backend';
+import { useUi } from './store';
+import { afterDialog } from './after-dialog';
+import { dismissToast, showErrorToast, showToast } from './toasts';
+import { track } from './track';
+import { downloadBlob } from './download';
 
 export type BackendName = 'real' | 'fake';
 
@@ -29,8 +34,41 @@ const fake: PhotosBackend | null =
 
 let backend: PhotosBackend | null = fake;
 
+/** The page's side of the backend: the store says whether the Edit view is open, toasts speak, the tracker counts. */
+export function pageHost(): BackendHost {
+  return {
+    isEditing: () => useUi.getState().editing !== null,
+    onEditingChange(listener) {
+      let editing = useUi.getState().editing !== null;
+      return useUi.subscribe((state) => {
+        const now = state.editing !== null;
+        if (now === editing) return;
+        editing = now;
+        listener();
+      });
+    },
+    notify(notice) {
+      let id: number | null = null;
+      let gone = false;
+      const show = () => {
+        if (gone) return;
+        id = notice.tone === 'error' ? showErrorToast(notice.message, notice.ms) : showToast(notice.message, notice.ms, notice.action);
+      };
+      if (notice.afterExportDialog) afterDialog('export', show);
+      else show();
+      return () => {
+        gone = true;
+        if (id !== null) dismissToast(id);
+      };
+    },
+    fileError: (error) => track.error(error),
+    download: downloadBlob,
+    openLink: (url) => void window.open(url, '_blank', 'noopener'),
+  };
+}
+
 export function getBackend(): PhotosBackend {
-  backend ??= new RealBackend();
+  backend ??= new RealBackend(pageHost());
   return backend;
 }
 

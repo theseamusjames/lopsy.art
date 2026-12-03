@@ -19,6 +19,7 @@ import type { NewPrintProfile, PrintProfile } from '@lopsy/photos-core/library/p
 import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import type { ExportPreview, ExportPreviewOptions } from '../engine/export-renderer';
 import type { ZipTarget } from './save-file';
+import type { FileError } from '@lopsy/tracking/file-error';
 import type { ExportExtras } from '../library/export-size';
 import type { ExportColorSpace, ExportFormat as CoreExportFormat, ExportSettings } from '@lopsy/photos-core/export/types';
 
@@ -138,6 +139,38 @@ export interface ConnectOptions {
   readonly reconnect?: boolean;
   /** Take the library over from another tab that has it open. */
   readonly takeOver?: boolean;
+}
+
+/** Something the backend says to the person (a toast in the app). */
+export interface Notice {
+  readonly message: string;
+  /** An error; it stays longer. */
+  readonly tone?: 'error';
+  /** How long it stays, in ms; null until it is taken away. The app's default when absent. */
+  readonly ms?: number | null;
+  readonly action?: { readonly label: string; readonly run: () => void };
+  /** Held until the Export dialog, which shows the result, has closed. */
+  readonly afterExportDialog?: boolean;
+}
+
+/**
+ * The page's side of the backend, given to it at construction so the
+ * backend imports no UI (review 10.8): `backend-registry.ts` makes it
+ * from the store, the toasts and the tracker.
+ */
+export interface BackendHost {
+  /** Whether the Edit view is open: it owns the GPU, so background previews wait. */
+  isEditing(): boolean;
+  /** Calls `listener` when the Edit view opens or closes. */
+  onEditingChange(listener: () => void): () => void;
+  /** Says something; returns what takes it away. */
+  notify(notice: Notice): () => void;
+  /** A file the app could not handle as asked, for usage statistics. */
+  fileError(error: FileError): void;
+  /** Hands a file to the browser's downloads. */
+  download(blob: Blob, name: string): void;
+  /** Opens a page of the storage (a folder in Drive) in a new tab. */
+  openLink(url: string): void;
 }
 
 export interface PhotosBackend {

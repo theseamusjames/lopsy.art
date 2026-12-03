@@ -13,7 +13,6 @@ import { openBrowserStorage, openPickedFolder } from '@lopsy/photos-core/storage
 import { GoogleDriveAdapter } from '@lopsy/photos-core/storage/google-drive/drive-adapter';
 import { IndexedDbUploadSessionStore } from '@lopsy/photos-core/storage/google-drive/upload-sessions';
 import { AccountMismatchError, fetchDriveAccountId, GoogleTokenSource } from '@lopsy/photos-core/auth/google-token-source';
-import { afterDialog } from '../after-dialog';
 import { renewOnClicks } from './gesture-refresh';
 import { isStorageError } from '@lopsy/photos-core/storage/errors';
 import { withSignIn } from '@lopsy/photos-core/auth/sign-in-wait';
@@ -50,6 +49,7 @@ import {
   type ExportJob,
   type ExportProgress,
   type ExportRequest,
+  type BackendHost,
   type PhotosBackend,
   type ReconnectOffer,
   type StorageChoice,
@@ -58,7 +58,6 @@ import { getExportRenderer, setExportRendererFactory } from '../export-renderer-
 import { createEngineExportRenderer, type EngineRenderer, type ExportPreview, type ExportPreviewOptions } from '../../engine/export-renderer';
 import { cachedRecipeHash, PreviewRefresher } from '../preview-refresh';
 import { isTransientStorageError, PreviewUploads } from './preview-uploads';
-import { useUi } from '../store';
 import {
   DRIVE_LABEL,
   describeDevice,
@@ -79,12 +78,9 @@ import { flagSignInWait, signInAdapter, withStorage } from './sign-in-adapter';
 import { EditedHere, recordEdits } from './edited-here';
 import { fileMovesMessage, trashAssets, untrashAssets } from './trash-assets';
 import { FileMoves, IndexedDbFileMoveStore, MemoryFileMoveStore, type FileMoveStore, type FileMovesProgress } from './file-moves';
-import { dismissToast, showErrorToast, showToast } from '../toasts';
-import { downloadBlob } from '../download';
 import { loadKeepOriginals, saveKeepOriginals } from '../device-settings';
 import { developSource } from '../../library/develop-source';
 import { reducedExportFileError } from '../file-error-events';
-import { track } from '../track';
 
 /** What a session needs beyond the LibrarySession itself. */
 interface SessionExtras {
@@ -171,11 +167,11 @@ function today(): string {
 const DOWNLOAD_GAP_MS = 200;
 
 /** Hands a finished download export to the browser: the zip, or each file a moment after the last. */
-async function downloadResult(result: ExportResult, zip: boolean): Promise<void> {
+async function downloadResult(result: ExportResult, zip: boolean, download: BackendHost['download']): Promise<void> {
   const files = filesToDownload(result, zip);
   for (const [index, file] of files.entries()) {
     if (index > 0) await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP_MS));
-    downloadBlob(file.blob, file.name);
+    download(file.blob, file.name);
   }
 }
 
@@ -229,8 +225,8 @@ export class RealBackend implements PhotosBackend {
       },
       // A photo meant for tiles made at the held size instead, or made without its sharpening: said once the Export dialog, which shows the result, has closed.
       onNote: (note, reduced) => {
-        afterDialog('export', () => showToast(note, 12_000));
-        if (reduced.cause !== 'unsharpened') track.error(reducedExportFileError(reduced.cause, reduced.format));
+        this.host.notify({ message: note, ms: 12_000, afterExportDialog: true });
+        if (reduced.cause !== 'unsharpened') this.host.fileError(reducedExportFileError(reduced.cause, reduced.format));
       },
     });
     return this.engineRenderer;
@@ -239,7 +235,8 @@ export class RealBackend implements PhotosBackend {
   /** Background previews for edits made outside the Edit view, per open library. */
   private readonly refreshers = new Map<LibrarySession, { refresher: PreviewRefresher; stop: () => void }>();
 
-  constructor() {
+  /** The page's side: messages, downloads, whether the Edit view is open (review 10.8: the backend imports no UI). */
+  constructor(private readonly host: BackendHost) {
     setExportRendererFactory(() => this.getEngineRenderer());
   }
 
@@ -260,17 +257,10 @@ export class RealBackend implements PhotosBackend {
         session.setPreview(versionId, 'screen', screen);
       },
       // The Edit view owns the GPU while it is open.
-      isPaused: () => useUi.getState().editing !== null,
+      isPaused: () => this.host.isEditing(),
       editedHere: (versionId) => this.extras.get(session)?.editedHere.has(versionId) === true,
     });
-    let editing = useUi.getState().editing !== null;
-    const unsubscribeUi = useUi.subscribe((state) => {
-      const now = state.editing !== null;
-      if (now !== editing) {
-        editing = now;
-        refresher.refresh();
-      }
-    });
+    const unsubscribeUi = this.host.onEditingChange(() => refresher.refresh());
     refresher.start();
     this.refreshers.set(session, {
       refresher,
@@ -316,7 +306,7 @@ export class RealBackend implements PhotosBackend {
       opened.tokenSource,
     );
     const editedHere = new EditedHere();
-    const session = guardSession(recordEdits(library, editedHere), (message) => showErrorToast(message));
+    const session = guardSession(recordEdits(library, editedHere), (message) => this.host.notify({ message, tone: 'error' }));
     const rootId = kind === 'local-folder' ? await opened.adapter.getRoot().then((r) => r.id, () => null) : null;
     const accountId = cacheAccountId(kind, opened.owner, rootId);
     const [caches, staging, queue] = await Promise.all([
@@ -371,7 +361,7 @@ export class RealBackend implements PhotosBackend {
 
   /** The trash job for a library: carries on with what a closed tab left, guards leaving the page, and says what failed. */
   private startFileMoves(library: PhotosLibrarySession): FileMoves {
-    let progressToast: number | null = null;
+    let dismissProgress: (() => void) | null = null;
     const moves = new FileMoves({
       libraryId: library.libraryId,
       adapter: library.adapter,
@@ -379,16 +369,16 @@ export class RealBackend implements PhotosBackend {
       setOriginalStatus: (ids, status) => library.setOriginalStatus(ids, status),
       onReport: (report) => {
         const message = fileMovesMessage(report);
-        if (message !== null) showErrorToast(message, null);
+        if (message !== null) this.host.notify({ message, tone: 'error', ms: null });
       },
       onBusy: (busy) => {
         if (busy) window.addEventListener('beforeunload', holdPage);
         else window.removeEventListener('beforeunload', holdPage);
-        if (progressToast !== null) dismissToast(progressToast);
-        progressToast = null;
+        dismissProgress?.();
+        dismissProgress = null;
         const progress = moves.getProgress();
         // A few files move in a moment; many take a while, and closing the tab only pauses them.
-        if (busy && progress.total >= MOVES_WORTH_SAYING) progressToast = showToast(movingMessage(progress), null);
+        if (busy && progress.total >= MOVES_WORTH_SAYING) dismissProgress = this.host.notify({ message: movingMessage(progress), ms: null });
       },
     });
     void moves.resume().catch((error: unknown) => console.warn('Files a closed tab left to move could not be read', error));
@@ -828,7 +818,7 @@ export class RealBackend implements PhotosBackend {
         unsubscribe();
         // An HDR file of a large photo can run out of memory; say so where it is seen, not only in the dialog.
         const hdrFailure = isHdrFormat(request.format) ? result.items.find((item) => item.state === 'failed' && item.error !== CANCELLED) : undefined;
-        if (hdrFailure?.error) showErrorToast(hdrFailure.error);
+        if (hdrFailure?.error) this.host.notify({ message: hdrFailure.error, tone: 'error' });
         lastCore = null;
         core = { getProgress: () => result, cancel: () => {} };
         refresh();
@@ -836,11 +826,11 @@ export class RealBackend implements PhotosBackend {
           // The zip written as the photos were made: kept when it holds something, else no file is left.
           const target = request.zipTarget;
           await (result.zipEntries > 0 ? target.close() : target.discard()).catch((error: unknown) => {
-            showErrorToast(`The zip could not be finished: ${messageOf(error)}`);
+            this.host.notify({ message: `The zip could not be finished: ${messageOf(error)}`, tone: 'error' });
           });
         }
         // The files, or the zip built here; nothing when the zip went to a chosen file, and nothing of a stopped export.
-        if (request.destination !== 'library' && !cancelled) await downloadResult(result, request.extras?.zip ?? true);
+        if (request.destination !== 'library' && !cancelled) await downloadResult(result, request.extras?.zip ?? true, this.host.download);
         if (request.destination !== 'download' && result.folderId !== null) {
           const folderId = result.folderId;
           const webLink = session.adapter.webLink ? await session.adapter.webLink(folderId).catch(() => null) : null;
@@ -849,12 +839,12 @@ export class RealBackend implements PhotosBackend {
           if (webLink !== null && !cancelled) {
             const where = session.adapter.kind === 'google-drive' ? 'Drive' : 'storage';
             // After the Export dialog, which is still open and says the export is done: a toast now would sit on its Done button.
-            afterDialog('export', () =>
-              showToast(`Exported to “${request.name}”. Share it from the sync panel.`, 12_000, {
-                label: `Show in ${where}`,
-                run: () => window.open(webLink, '_blank', 'noopener'),
-              }),
-            );
+            this.host.notify({
+              message: `Exported to “${request.name}”. Share it from the sync panel.`,
+              ms: 12_000,
+              action: { label: `Show in ${where}`, run: () => this.host.openLink(webLink) },
+              afterExportDialog: true,
+            });
           }
         }
         return snapshot;
