@@ -27,8 +27,6 @@ import type { FolderCache } from '../import/folders';
 import type { Asset, AssetId, LibrarySession, Version, VersionId } from '../library/types';
 import { isStorageError } from '../storage/errors';
 import { notifyAll } from '../listeners';
-import { withSignIn } from '../auth/sign-in-wait';
-import type { SignInGate } from '../auth/types';
 import { shownMessage } from '../shown-message';
 import { problem } from '../problem';
 import type { FileId } from '../storage/types';
@@ -78,8 +76,6 @@ export interface ExportContext {
   readonly settings: ExportSettings;
   readonly destination: ExportDestination;
   readonly now?: () => Date;
-  /** The storage's sign-in: writing to a library folder refused for sign-in waits for the next token (auth/sign-in-wait.ts). */
-  readonly signIn?: SignInGate;
   /**
    * Where a download's zip is written as its files are made (a file the
    * person chose). Used only when the export zips (a download of several
@@ -133,7 +129,6 @@ interface Made {
 
 export function startExport(selection: readonly ExportSelection[], ctx: ExportContext): ExportJob {
   const { session, renderer, destination } = ctx;
-  const signIn = ctx.signIn ?? null;
   const settings = ctx.settings;
   const settingsProblem = exportSettingsProblem(settings);
   const now = ctx.now ?? (() => new Date());
@@ -258,7 +253,8 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
     try {
       checkCancelled();
       patch(index, { state: 'writing' });
-      const parentId = savesToLibrary ? await withSignIn(signIn, libraryFolder, { signal: abort.signal }) : null;
+      // Every storage call waits for sign-in in the session's adapter (the app's sign-in adapter), as the import's do.
+      const parentId = savesToLibrary ? await libraryFolder() : null;
       checkCancelled();
       const name = exportFileName(settings.fileNameTemplate, { asset, version, seq: index + 1 }, settings.format, taken);
       if (parentId !== null) {
@@ -270,8 +266,8 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
         };
         // A write once started is finished, not aborted: a stop that lands during it would otherwise
         // leave an empty or partial file the count does not include (the browser's folder made the
-        // file before writing it). A stop still ends a wait for sign-in, and keeps the next photo from starting.
-        fileId = (await withSignIn(signIn, () => session.adapter.createFile(newFile, blob), { signal: abort.signal })).id;
+        // file before writing it). A stop keeps the next photo from starting.
+        fileId = (await session.adapter.createFile(newFile, blob)).id;
         // No check for a cancel from here on: the file is saved, so the photo is exported, and the count must match the folder.
       }
       if (zipWriter) {
