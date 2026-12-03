@@ -39,15 +39,3 @@ export function defringeValues(recipe: RecipeFields, pixelScale: number): Float3
   if (d.purple === 0 && d.green === 0) return null;
   return Float32Array.from([d.purple, d.purpleHue, d.purpleWidth, d.green, d.greenHue, d.greenWidth, pixelScale]);
 }
-
-/** Changes whenever the detail, local contrast or defringe sent to the engine would. */
-export function detailKey(detail: ResolvedDetail, recipe: Pick<Recipe, 'localContrast' | 'defringe'>, pixelScale: number): string {
-  const l = recipe.localContrast;
-  const d = recipe.defringe;
-  return [
-    detail.amount, detail.radius, detail.edges, detail.luminance, detail.color, detail.detail,
-    l.large, l.small, l.haze,
-    d.purple, d.purpleHue, d.purpleWidth, d.green, d.greenHue, d.greenWidth,
-    pixelScale,
-  ].join(',');
-}
