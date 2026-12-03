@@ -3,6 +3,7 @@
  * the app with nothing to sign in to. It follows Drive's semantics where
  * they matter to callers: opaque IDs, duplicate names allowed, trashed
  * files hidden from listings but still readable, a cursor-based change feed.
+ * A test backend (decision D9): it never holds a real library.
  */
 
 import { sha256Hex } from './content-hash';

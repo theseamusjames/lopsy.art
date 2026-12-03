@@ -10,6 +10,13 @@
  * One instance owns the folder: every operation runs under one mutex, so
  * concurrent calls from this tab cannot corrupt the index. Two tabs (or
  * two instances) on one folder are not coordinated.
+ *
+ * A TEST BACKEND (decision D9): production offers Google Drive only, and
+ * local-folder and This-browser libraries will not ship. The e2e suites
+ * run on it. It does not scale (every change rewrites the whole index,
+ * tombstones are never pruned, reads wait on the one mutex) and a second
+ * tab's take-over can write a stale index; none of that will be fixed
+ * unless these libraries are to ship.
  */
 
 import { sha256Hex } from './content-hash';
