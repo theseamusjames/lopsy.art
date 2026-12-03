@@ -454,9 +454,6 @@ export function EditView({
   useEffect(() => {
     engine?.setRecipe(engineRecipe);
   }, [engine, engineRecipe]);
-  // What the canvas shows now, for work that answers later and puts the engine back (Auto).
-  const engineRecipeNow = useRef(engineRecipe);
-  engineRecipeNow.current = engineRecipe;
 
   // ---- previews ------------------------------------------------------
 
@@ -599,9 +596,6 @@ export function EditView({
     } catch (err) {
       console.error('Photonamous: Auto tone failed', err);
       if (isCurrent()) reportProblem('Auto could not set the tone.');
-    } finally {
-      // What the canvas shows now, not when Auto began: the sliders may have moved meanwhile.
-      engine.setRecipe(engineRecipeNow.current);
     }
   }, [engine, savedRecipe, beginTask, commit, reportProblem]);
 
@@ -630,8 +624,6 @@ export function EditView({
     } catch (err) {
       console.error('Photonamous: Auto black & white mix failed', err);
       if (isCurrent()) reportProblem('Auto could not set the black & white mix.');
-    } finally {
-      engine.setRecipe(engineRecipeNow.current);
     }
   }, [engine, savedRecipe, beginTask, commit, reportProblem]);
 

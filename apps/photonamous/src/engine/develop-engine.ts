@@ -505,7 +505,11 @@ export interface DevelopEngine {
    * across round it, as the on-photo adjustments do.
    */
   sampleAt(x: number, y: number, patch?: number): Promise<readonly [number, number, number] | null>;
-  /** Auto tone for `recipe`: renders it, reads its histogram and returns the tone values the engine suggests. */
+  /**
+   * Auto tone for `recipe`: the tone values the engine suggests from its
+   * statistics. A read: the engine keeps the recipe `setRecipe` gave it
+   * (`recipe` is held for the read alone, the screen's frame kept).
+   */
   autoTone(recipe: Recipe): Promise<ToneValues>;
   /**
    * Auto white balance as slider values: a RAW photo's from its decode
@@ -515,7 +519,10 @@ export interface DevelopEngine {
    * cannot measure it.
    */
   autoWhiteBalance(): Promise<{ temperature: number; tint: number } | null>;
-  /** Auto's black and white mix from the photo's colours, by band; null where it cannot be read (the 8-bit fallback). */
+  /**
+   * Auto's black and white mix from the photo's colours with `recipe`, by
+   * band; null where it cannot be read (the 8-bit fallback). A read, as `autoTone`.
+   */
   autoMonochromeMix(recipe: Recipe): Promise<Record<HueBand, number> | null>;
   /**
    * Decodes `source` into the engine, replacing any image already loaded. Resolves with its oriented size.
@@ -972,6 +979,18 @@ export class RendererChangedError extends Error {
   }
 }
 
+/**
+ * What every read, export and full-size or detail load of an engine whose
+ * GPU was lost (`isLost`) fails with, before it calls the engine: one
+ * error, whatever the call, until the engine is disposed and a new one made.
+ */
+export class EngineLostError extends Error {
+  constructor() {
+    super('The graphics device was lost');
+    this.name = 'EngineLostError';
+  }
+}
+
 /** wgpu engines being started, and whether one ever started, in this page load. */
 const wgpuStarts = new Set<Promise<unknown>>();
 let hasStartedWgpu = false;
@@ -1348,6 +1367,14 @@ class PhotoEngine implements DevelopEngine {
   private sizedFor: OwnGeometry | null = null;
   /** Reads of the held document under way (`withHeldDocument`). */
   private heldReads = 0;
+  /** The leases (`lease`) run one at a time: this settles when the last one queued has. */
+  private leaseQueue: Promise<unknown> = Promise.resolve();
+  /**
+   * While a lease reads with a recipe of its own (`lend`): the recipe to
+   * put back, the screen's as `setRecipe` last gave it. No frame is drawn
+   * meanwhile, and a `setRecipe` waits here for the lease's end.
+   */
+  private lentFrom: Recipe | null = null;
   /** Whether the screen keeps its frame (`holdScreen`) while they run: a detail was shown when they started. */
   private isScreenHeld = false;
   private isViewGesture = false;
@@ -1463,6 +1490,7 @@ class PhotoEngine implements DevelopEngine {
   // ---- loading -------------------------------------------------------
 
   async load(source: Blob, format: ImageFormat, facts: PhotoFacts, onProgress?: (progress: LoadProgress) => void, options: LoadOptions = {}): Promise<Size> {
+    this.refuseLost();
     this.loadAbort?.abort();
     this.facts = facts;
     // Another photo: no detail of this one, and its source closed.
@@ -1523,6 +1551,7 @@ class PhotoEngine implements DevelopEngine {
   }
 
   ensureFullResolution(): Promise<void> {
+    if (this.hasLostGpu) return Promise.reject(new EngineLostError());
     if (this.isFullResolution() || !this.loaded || !this.sourceSize) return Promise.resolve();
     const running = this.upgrade.current();
     if (running) return running;
@@ -1539,9 +1568,9 @@ class PhotoEngine implements DevelopEngine {
   }
 
   openFullResolution(): void {
-    if (this.fullLoads.isTooLarge()) return;
+    if (this.fullLoads.isTooLarge() || this.hasLostGpu) return;
     this.ensureFullResolution().catch((err: unknown) => {
-      if (!(err instanceof DecodeAbortedError)) console.warn('Photonamous: the full-size image could not be loaded', err);
+      if (!(err instanceof DecodeAbortedError) && !(err instanceof EngineLostError)) console.warn('Photonamous: the full-size image could not be loaded', err);
     });
   }
 
@@ -2175,8 +2204,8 @@ class PhotoEngine implements DevelopEngine {
     this.applyAreas();
     this.invalidate();
     const isResized = !previous || previous.width !== px.width || previous.height !== px.height;
-    // A recipe lent to an output is laid out for it, not for the screen: the view the user chose stays.
-    if (isResized || this.view.isFit) this.fit();
+    // A recipe lent to a read is laid out for it, not for the screen: the view the user chose stays.
+    if (this.lentFrom === null && (isResized || this.view.isFit)) this.fit();
   }
 
   prepareCrop(rect: Rect): void {
@@ -2204,8 +2233,13 @@ class PhotoEngine implements DevelopEngine {
   // ---- the recipe ----------------------------------------------------
 
   setRecipe(recipe: Recipe): void {
+    // A lease reading with its own recipe puts this one in at its end.
+    if (this.lentFrom !== null) {
+      this.lentFrom = recipe;
+      return;
+    }
     this.recipe = recipe;
-    if (!this.sourceSize) return;
+    if (!this.sourceSize || this.hasLostGpu) return;
     this.isScreenRecipeChange = true;
     try {
       this.applyRecipe();
@@ -2310,7 +2344,8 @@ class PhotoEngine implements DevelopEngine {
 
   private applyRecipe(): void {
     // A new framing, straighten or crop moves every pixel of a detail tile: the held image, at once.
-    if ((this.detail || this.parkedDetail) && this.geometryKeyOf() !== (this.detail ?? this.parkedDetail)?.geometryKey) {
+    // Not for a recipe lent to a read: the detail is set aside meanwhile, and the screen's geometry comes back.
+    if (this.lentFrom === null && (this.detail || this.parkedDetail) &&this.geometryKeyOf() !== (this.detail ?? this.parkedDetail)?.geometryKey) {
       this.dropDetail();
       this.scheduleDetail();
     }
@@ -2976,29 +3011,25 @@ class PhotoEngine implements DevelopEngine {
     const size = this.imageSize();
     if (!size || this.isDisposed || x < 0 || y < 0 || x >= size.width || y >= size.height) return null;
     // In detail, the pixel of the photo at its own size under the same point, read from the tile.
-    const inTile = this.detail ? this.detailPoint(x, y, size) : null;
-    if (this.detail && inTile) {
-      const at = inTile;
+    // Not on the held document: what the screen shows is read, the detail tile included.
+    return this.lease({ held: false }, async () => {
+      const inTile = this.detail ? this.detailPoint(x, y, size) : null;
+      // In detail, the pixel of the tile; else one of the developed, adjusted
+      // image: the photo, not the clipping colours, the sharpening mask or a mask's red.
+      const at = this.detail ? inTile : { x: Math.floor(x), y: Math.floor(y) };
+      if (!at) return null;
       return this.withStatisticsViewsOff(async () => {
         this.renderFrameNow();
         const rgba: unknown = await sampleColor(this.engine, at.x, at.y, across);
         if (!(rgba instanceof Uint8Array) || rgba.length < 3) return null;
         return [rgba[0] ?? 0, rgba[1] ?? 0, rgba[2] ?? 0] as const;
       });
-    }
-    // One pixel of the developed, adjusted image: the photo, not the
-    // clipping colours, the sharpening mask or a mask's red.
-    return this.withStatisticsViewsOff(async () => {
-      this.renderFrameNow();
-      const rgba: unknown = await sampleColor(this.engine, Math.floor(x), Math.floor(y), across);
-      if (!(rgba instanceof Uint8Array) || rgba.length < 3) return null;
-      return [rgba[0] ?? 0, rgba[1] ?? 0, rgba[2] ?? 0] as const;
     });
   }
 
   async sampleWhiteBalance(x: number, y: number, radius: number): Promise<{ temperature: number; tint: number } | null> {
     if (!this.sourceSize || this.isDisposed) return null;
-    const out = await this.withHeldDocument(() => sampleNeutralWhiteBalance(this.engine, x, y, Math.max(0, Math.min(64, radius))));
+    const out = await this.lease({}, () => sampleNeutralWhiteBalance(this.engine, x, y, Math.max(0, Math.min(64, radius))));
     const temperature = out[0];
     const tint = out[1];
     if (temperature === undefined || tint === undefined || !Number.isFinite(temperature) || !Number.isFinite(tint)) return null;
@@ -3008,7 +3039,7 @@ class PhotoEngine implements DevelopEngine {
   async findSpotSource(spot: DocSpot): Promise<{ x: number; y: number } | null> {
     if (!this.sourceSize || this.isDisposed) return null;
     const values = new Float32Array(spotFloats({ ...spot, offset: { x: 0, y: 0 } }, 'heal', 0, 100));
-    const out = await this.withHeldDocument(() => findSpotSource(this.engine, values));
+    const out = await this.lease({}, () => findSpotSource(this.engine, values));
     const [x, y] = [out[0], out[1]];
     if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return null;
     return { x, y };
@@ -3016,7 +3047,7 @@ class PhotoEngine implements DevelopEngine {
 
   async sampleMaskReference(x: number, y: number, radius: number): Promise<{ l: number; a: number; b: number } | null> {
     if (!this.sourceSize || this.isDisposed) return null;
-    const out = await this.withHeldDocument(() => sampleMaskReference(this.engine, x, y, Math.max(0, Math.min(64, radius))));
+    const out = await this.lease({}, () => sampleMaskReference(this.engine, x, y, Math.max(0, Math.min(64, radius))));
     const [l, a, b] = [out[0], out[1], out[2]];
     if (l === undefined || a === undefined || b === undefined || ![l, a, b].every(Number.isFinite)) return null;
     return { l, a, b };
@@ -3030,7 +3061,7 @@ class PhotoEngine implements DevelopEngine {
    */
   async detectPerspective(): Promise<Detection | null> {
     if (!this.sourceSize || this.isDisposed) return null;
-    return this.withHeldDocument(async () => {
+    return this.lease({}, async () => {
       if (!this.sourceSize || this.isDisposed) return null;
       const framed = framedSize(this.sourceSize.width, this.sourceSize.height, this.framing.rotate);
       const placement = this.turnedRect ?? { x: 0, y: 0, width: framed.width, height: framed.height };
@@ -3043,7 +3074,7 @@ class PhotoEngine implements DevelopEngine {
 
   async readHdrHistogram(): Promise<Uint32Array | null> {
     if (!this.sourceSize || this.isDisposed || !this.isWorkingSpace) return null;
-    return this.withHeldDocument(() => this.withStatisticsViewsOff(async () => {
+    return this.lease({}, () => this.withStatisticsViewsOff(async () => {
       this.renderFrameNow();
       const bins: unknown = await readHdrHistogram(this.engine, HDR_PEAK);
       return bins instanceof Uint32Array && bins.length === 1024 ? bins : null;
@@ -3056,19 +3087,24 @@ class PhotoEngine implements DevelopEngine {
 
   async readHistogram(): Promise<Uint32Array | null> {
     if (!this.sourceSize || this.isDisposed) return null;
+    return this.lease({}, () => this.histogramNow());
+  }
+
+  /** `readHistogram`'s read, inside a lease. */
+  private histogramNow(): Promise<Uint32Array | null> {
     // The histogram counts the photo, not the clipping colours or the sharpening mask, and the whole of it.
-    return this.withHeldDocument(() => this.withStatisticsViewsOff(async () => {
+    return this.withStatisticsViewsOff(async () => {
       this.renderFrameNow();
       renderCounts.histogramReads += 1;
       const bins: unknown = await readDevelopHistogram(this.engine);
       return bins instanceof Uint32Array && bins.length === 1024 ? bins : null;
-    }));
+    });
   }
 
   /** Development builds only (the screen engine's dev hook): see `RenderedForTest`. */
   private readRenderedForTest(): Promise<RenderedForTest | null> {
     if (!this.sourceSize || this.isDisposed) return Promise.resolve(null);
-    return this.withHeldDocument(() => this.withStatisticsViewsOff(async () => {
+    return this.lease({}, () => this.withStatisticsViewsOff(async () => {
       this.renderFrameNow();
       const [width = 0, height = 0] = getCompositeSize(this.engine);
       if (width === 0 || height === 0) return null;
@@ -3088,10 +3124,8 @@ class PhotoEngine implements DevelopEngine {
   }
 
   async autoTone(recipe: Recipe): Promise<ToneValues> {
-    this.setRecipe(recipe);
-    const answerJson = this.path === 'linear'
-      ? await this.withHeldDocument(() => this.autoToneFromScene(recipe))
-      : await this.autoToneFromHistogram(recipe);
+    if (!this.sourceSize || this.isDisposed) return recipe.tone;
+    const answerJson = await this.lease({ recipe }, () => (this.path === 'linear' ? this.autoToneFromScene(recipe) : this.autoToneFromHistogram(recipe)));
     if (answerJson === null) return recipe.tone;
     const answer: unknown = JSON.parse(answerJson);
     if (typeof answer !== 'object' || answer === null) return recipe.tone;
@@ -3122,7 +3156,7 @@ class PhotoEngine implements DevelopEngine {
     const loaded = this.loaded;
     if (this.sceneAutoWb?.loaded !== loaded) {
       // Measured before every edit, so one read serves the photo for as long as it is open (its full size included).
-      const values = this.withHeldDocument(async () => sceneAutoWhiteBalance(await readSceneNeutral(this.engine)));
+      const values = this.lease({}, async () => sceneAutoWhiteBalance(await readSceneNeutral(this.engine)));
       this.sceneAutoWb = { loaded, values };
       values.then(
         (answer) => {
@@ -3141,16 +3175,15 @@ class PhotoEngine implements DevelopEngine {
    * by band; null where it cannot be read (the 8-bit fallback has no scene image).
    */
   async autoMonochromeMix(recipe: Recipe): Promise<Record<HueBand, number> | null> {
-    if (this.path !== 'linear') return null;
-    this.setRecipe(recipe);
-    const mix: unknown = await this.withHeldDocument(async () => (this.sourceSize && !this.isDisposed ? readAutoMonochromeMix(this.engine) : null));
+    if (this.path !== 'linear' || !this.sourceSize || this.isDisposed) return null;
+    const mix: unknown = await this.lease({ recipe }, async () => (this.sourceSize && !this.isDisposed ? readAutoMonochromeMix(this.engine) : null));
     if (!(mix instanceof Float32Array) || mix.length !== HUE_BANDS.length || !mix.every(Number.isFinite)) return null;
     return Object.fromEntries(HUE_BANDS.map((band, i) => [band, mix[i] ?? 0])) as Record<HueBand, number>;
   }
 
-  /** The 8-bit fallback's Auto tone, from the displayed histogram. */
+  /** The 8-bit fallback's Auto tone, from the rendered histogram (inside a lease). */
   private async autoToneFromHistogram(recipe: Recipe): Promise<string | null> {
-    const bins = await this.readHistogram();
+    const bins = await this.histogramNow();
     return bins ? engineAutoTone(bins, JSON.stringify(recipe.tone)) : null;
   }
 
@@ -3353,7 +3386,8 @@ class PhotoEngine implements DevelopEngine {
   private invalidate(): void {
     this.isFrameCurrent = false;
     // A hidden engine (exports, previews) draws only what it copies out: no frame of a canvas nobody sees.
-    if (!this.isScreen || this.frameRequest !== null || this.isDisposed || this.isTiling) return;
+    // Nor while a read holds a recipe of its own: `unlend` asks for the frame.
+    if (!this.isScreen || this.frameRequest !== null || this.isDisposed || this.isTiling || this.lentFrom !== null) return;
     this.frameRequest = requestAnimationFrame(this.drawFrame);
   }
 
@@ -3367,7 +3401,7 @@ class PhotoEngine implements DevelopEngine {
    */
   private readonly drawFrame = (): void => {
     this.frameRequest = null;
-    if (this.isDisposed) return;
+    if (this.isDisposed || this.lentFrom !== null) return;
     if (this.gpuWork.isPending()) {
       this.frameRequest = requestAnimationFrame(this.drawFrame);
       return;
@@ -3386,12 +3420,12 @@ class PhotoEngine implements DevelopEngine {
       throw new Error('A crop is drawn only for an unframed JPEG or 8-bit PNG of a given size');
     }
     // Exports and previews draw through the live path too: never with a screen-only view on, and of the held document.
-    return this.withHeldDocument(() => this.withScreenViewsOff(() => this.exportClean(options)));
+    return this.lease({}, () => this.withScreenViewsOff(() => this.exportClean(options)));
   }
 
   async renderPreviews(maxSizes: readonly number[], quality = 0.85): Promise<Blob[]> {
     renderCounts.previewEncodes += maxSizes.length;
-    return this.withHeldDocument(() => this.withScreenViewsOff(() =>
+    return this.lease({}, () => this.withScreenViewsOff(() =>
       this.atSize(Math.max(...maxSizes), () => {
         const image = this.imageSize();
         if (!image || this.isDisposed) throw new Error('No photo is loaded');
@@ -3580,6 +3614,7 @@ class PhotoEngine implements DevelopEngine {
 
   /** Loads `plan`'s tile into the detail layer, hidden, and shows it if the view still wants it. */
   private async loadDetail(plan: Omit<DetailState, 'layerRect'>): Promise<void> {
+    if (this.hasLostGpu) return;
     this.detailLoad?.abort();
     const abort = new AbortController();
     this.detailLoad = abort;
@@ -3596,7 +3631,7 @@ class PhotoEngine implements DevelopEngine {
         if (this.detailLoad === abort) this.noteLoadFraction('detail', fraction);
       });
       this.touchDetailSource();
-      if (abort.signal.aborted || this.isDisposed) return;
+      if (abort.signal.aborted || this.isDisposed || this.hasLostGpu) return;
       const state: DetailState = { ...plan, layerRect };
       const record = this.detailRecord();
       if (record) {
@@ -3713,7 +3748,7 @@ class PhotoEngine implements DevelopEngine {
   private async withHeldDocument<T>(work: () => Promise<T>): Promise<T> {
     // A layer a screen change left behind is brought up to date first: some reads composite in the engine without a render here.
     this.catchUpLayer();
-    if (!this.detail && !this.parkedDetail && !this.detailLoad && this.heldReads === 0) return work();
+    // Counted for a photo that fits too: a detail load that ends meanwhile waits for the read (`loadDetail`).
     this.heldReads += 1;
     if (this.detail) {
       if (!this.isScreenHeld) {
@@ -3727,11 +3762,85 @@ class PhotoEngine implements DevelopEngine {
     } finally {
       this.heldReads -= 1;
       if (this.heldReads === 0 && !this.isDisposed) {
-        if (this.isScreenHeld) holdScreen(this.engine, false);
+        const wasHeld = this.isScreenHeld;
+        if (wasHeld) holdScreen(this.engine, false);
         this.isScreenHeld = false;
-        this.invalidate();
+        // The detail set aside comes back on the next frame; one that was waiting for the reads is asked for again.
+        if (wasHeld || this.parkedDetail) this.invalidate();
+        else if (!this.detail && !this.detailLoad && this.canShowDetail()) this.scheduleDetail();
       }
     }
+  }
+
+  /**
+   * The one way a read, export or preview uses the engine (review 9.13):
+   * leases run one at a time, in the order asked; a lost engine is refused
+   * with `EngineLostError`, before and after `work`. `held` (the default)
+   * runs `work` on the held document (`withHeldDocument`); false reads what
+   * the screen shows. `recipe`, when it is not the one applied, is applied
+   * for `work` alone (`lend`) and the screen's put back after.
+   */
+  private lease<T>(options: { readonly held?: boolean; readonly recipe?: Recipe }, work: () => Promise<T>): Promise<T> {
+    const run = async (): Promise<T> => {
+      this.refuseLost();
+      // Queued before a dispose: the engine is freed.
+      if (this.isDisposed) throw new Error('The engine was disposed');
+      const lent = async () => {
+        const recipe = options.recipe;
+        const lends = recipe !== undefined && recipe !== this.recipe && this.sourceSize !== null && !this.isDisposed;
+        if (lends) this.lend(recipe);
+        try {
+          const out = await work();
+          this.refuseLost();
+          return out;
+        } finally {
+          if (lends) this.unlend();
+        }
+      };
+      return options.held === false ? lent() : this.withHeldDocument(lent);
+    };
+    const out = this.leaseQueue.then(run, run);
+    this.leaseQueue = out.catch(() => undefined);
+    return out;
+  }
+
+  private refuseLost(): void {
+    if (this.hasLostGpu) throw new EngineLostError();
+  }
+
+  /**
+   * Applies `recipe` for a read: the screen keeps its frame (`holdScreen`)
+   * and no frame is drawn until `unlend`; the view and the detail stay the
+   * screen's (`layout`, `applyRecipe`).
+   */
+  private lend(recipe: Recipe): void {
+    this.lentFrom = this.recipe;
+    holdScreen(this.engine, true);
+    this.recipe = recipe;
+    this.applyRecipe();
+  }
+
+  /** Puts back the screen's recipe after `lend`: the one `setRecipe` last gave, which may have come meanwhile. */
+  private unlend(): void {
+    const back = this.lentFrom ?? this.recipe;
+    this.recipe = back;
+    try {
+      if (!this.isDisposed && !this.hasLostGpu) {
+        this.isScreenRecipeChange = true;
+        try {
+          this.applyRecipe();
+        } finally {
+          this.isScreenRecipeChange = false;
+        }
+      }
+    } finally {
+      this.lentFrom = null;
+    }
+    if (this.isDisposed || this.hasLostGpu) return;
+    if (!this.isScreenHeld) holdScreen(this.engine, false);
+    // A fit view is the screen's document's again.
+    if (this.view.isFit) this.fit();
+    this.invalidate();
   }
 
   /** The point of the detail tile under the held document's point (x, y); null outside it. */

@@ -280,10 +280,23 @@ otherwise. The Edit view's engine shows such a photo's part on screen at
 its own size when zoomed in (the detail, `src/engine/detail-view.ts`):
 one tile as the engine's document, shown within the whole
 (`setScreenRegion`), while the class's sizes and view keep describing the
-held document. Anything that reads the document (histograms, Auto tone,
-the white-balance picker, previews, exports) goes through
+held document. Anything that reads an engine (histograms, Auto tone,
+the white-balance picker, the pixel readout, exports and previews on the
+export renderer's engine) goes through `lease`: one at a time, a lost
+GPU refused with `EngineLostError`, and the held document read through
 `withHeldDocument`, which holds the screen's frame (`holdScreen`) while
-it reads the held one; a new reader must too. `e2e/edit-detail.spec.ts`
+it reads the held one; a new reader must too. A read that needs another
+recipe than the screen's (Auto tone, Auto black & white mix) passes it
+to the lease, which holds the screen, draws no frame and keeps a
+`setRecipe` until it puts the screen's back: a read never changes what
+the engine holds.
+
+**What the Edit view renders elsewhere** (plan decision 85, review D2).
+Its stored previews, its Export JPEG, Edit in Lopsy's and Done's 16-bit
+PNG and the split view's before are rendered on an export renderer's
+hidden engine (`use-photo-engine.ts` `useEditRenderer`, made without
+tiles), never on the Edit view's own: the screen's engine only ever
+holds the screen's recipe. `e2e/edit-detail.spec.ts`
 compares the detail's canvas with the whole render's.
 
 **Export frames.** A fixed size for the file, a border and the film edge
