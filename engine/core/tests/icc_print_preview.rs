@@ -3,6 +3,9 @@
 //! whose gamut is known exactly, and a matrix/TRC profile with sRGB's gamut.
 //! No real printer's profile is used or claimed.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 #[path = "support/synthetic_icc.rs"]
 mod synthetic_icc;
 
@@ -325,7 +328,7 @@ fn truncation_never_panics() {
 /// intents. Without it the test notes that and passes.
 #[test]
 fn real_profiles_from_lopsy_icc_samples() {
-    let Ok(dir) = std::env::var("LOPSY_ICC_SAMPLES") else {
+    let Ok(dir) = samples::var("LOPSY_ICC_SAMPLES") else {
         eprintln!("LOPSY_ICC_SAMPLES is not set: no real profiles read");
         return;
     };

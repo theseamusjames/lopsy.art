@@ -8,6 +8,9 @@
 //! Slow in a debug build: run with `--release`. `LOPSY_ARW_HASH_PRINT=1`
 //! prints the hashes of every `.ARW` in the folder.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 use lopsy_core::arw;
@@ -69,7 +72,7 @@ const EXPECTED: [(&str, u64, u64); 2] = [
 
 #[test]
 fn arws_without_measured_colour_decode_as_recorded() {
-    let Some(dir) = std::env::var_os("LOPSY_ARW_SAMPLES").map(PathBuf::from) else {
+    let Some(dir) = samples::var_os("LOPSY_ARW_SAMPLES").map(PathBuf::from) else {
         eprintln!("LOPSY_ARW_SAMPLES is not set: skipping the ARW decode hashes");
         return;
     };

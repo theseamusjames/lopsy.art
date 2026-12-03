@@ -30,6 +30,9 @@
 //! `LOPSY_DEMOSAIC_PNG=<folder>` writes each image's truth, bilinear and
 //! demosaic side by side there.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use lopsy_core::dng::demosaic::{bilinear, demosaic};
 
 /// An X-Trans pattern, for the speed comparison.
@@ -242,7 +245,7 @@ fn synthetic() -> Vec<Image> {
 /// reduced 2× by area, its centre `side`² cropped and scaled so its
 /// 99.5th percentile is 0.9.
 fn photographs(side: usize) -> Vec<Image> {
-    let Some(dir) = std::env::var_os("LOPSY_RAF_SAMPLES").map(std::path::PathBuf::from) else {
+    let Some(dir) = samples::var_os("LOPSY_RAF_SAMPLES").map(std::path::PathBuf::from) else {
         return Vec::new();
     };
     let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("raf"))).collect();

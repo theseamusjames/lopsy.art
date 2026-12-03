@@ -7,6 +7,9 @@
 //! ±200. Prints, per file, the presets in recipe units and the Kelvin each
 //! reads as. Without the samples it notes that and passes.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::collections::HashMap;
 
 use lopsy_core::raf::{self, wb_presets};
@@ -23,7 +26,7 @@ const NAMES: [&str; 6] = [
 
 #[test]
 fn presets_are_the_cameras_own_from_the_file() {
-    let Some(dir) = std::env::var_os("LOPSY_RAF_SAMPLES") else {
+    let Some(dir) = samples::var_os("LOPSY_RAF_SAMPLES") else {
         println!("LOPSY_RAF_SAMPLES is not set: skipping the presets on real files.");
         return;
     };

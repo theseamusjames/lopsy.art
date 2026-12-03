@@ -19,12 +19,15 @@
 //!
 //! Folders not set are noted and skipped. Full-size files: `--release`.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 use lopsy_core::raw::{self, RawFormatId};
 
 fn files(var: &str, ext: &str) -> Vec<PathBuf> {
-    let Some(dir) = std::env::var_os(var) else {
+    let Some(dir) = samples::var_os(var) else {
         println!("{var} is not set: skipped");
         return Vec::new();
     };
@@ -290,7 +293,7 @@ fn only_canon_and_nikon_bodies_with_a_matrix_open_without_the_colour_note() {
         assert_eq!(d.color_note.is_none(), has_matrix, "{}: {} {:?}", path.display(), d.camera_model, d.color_note);
         seen += usize::from(has_matrix);
     }
-    if std::env::var_os("LOPSY_CR2_SAMPLES").is_some() && std::env::var_os("LOPSY_NEF_SAMPLES").is_some() {
+    if std::env::var_os("LOPSY_CR2_SAMPLES").is_some() && samples::var_os("LOPSY_NEF_SAMPLES").is_some() {
         assert!(seen >= 3, "only {seen} files from the bodies with a matrix");
     }
 }

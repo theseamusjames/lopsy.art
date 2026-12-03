@@ -15,6 +15,9 @@
 //! `LOPSY_HIGHLIGHTS_TAG`), and, when a `-rim-before.png` is there, a sheet
 //! `<stem>-rim.jpg`: before above, this run below.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::{Path, PathBuf};
 
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
@@ -34,7 +37,7 @@ const CROP: usize = 360;
 fn files() -> Vec<PathBuf> {
     let mut v = Vec::new();
     for (var, ext) in [("LOPSY_ARW_SAMPLES", "arw"), ("LOPSY_DNG_ADOBE_SAMPLES", "dng"), ("LOPSY_RAF_SAMPLES", "raf")] {
-        let Some(dir) = std::env::var_os(var) else { continue };
+        let Some(dir) = samples::var_os(var) else { continue };
         let mut f: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
         f.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)));
         f.sort();

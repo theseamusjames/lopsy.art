@@ -28,6 +28,9 @@
 //! `--release`. Without `LOPSY_ARW_SAMPLES` the tests note that and pass.
 //! With `LOPSY_ARW_REVIEW_DIR`, review images are written there.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 use lopsy_core::arw::{self, linear as arw_linear};
@@ -43,7 +46,7 @@ use lopsy_core::working_space::Gamut;
 use lopsy_core::raf::{plan_bands, RafBand};
 
 fn sample_dir() -> Option<PathBuf> {
-    std::env::var_os("LOPSY_ARW_SAMPLES").map(PathBuf::from)
+    samples::var_os("LOPSY_ARW_SAMPLES").map(PathBuf::from)
 }
 
 fn files_with(ext: &[&str]) -> Vec<PathBuf> {

@@ -24,6 +24,9 @@
 //! encoded Rec. 709 luminance of linear sRGB (the measure the exposure
 //! match uses), and the share of pixels with any channel at 255.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::{Path, PathBuf};
 
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
@@ -44,7 +47,7 @@ use sheet::Sheet;
 const STATS_LONG_EDGE: u32 = 2000;
 
 fn env_dir(var: &str) -> Option<PathBuf> {
-    std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_dir())
+    samples::var_os(var).map(PathBuf::from).filter(|p| p.is_dir())
 }
 
 fn sample(var: &str, name: &str) -> Option<PathBuf> {

@@ -23,6 +23,9 @@
 //! frame must agree: the uncompressed and lossless decodes of one layout
 //! bit for bit, the mosaic and the demosaiced layouts at a coarse scale.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 use lopsy_core::dng::linear::{develop_defaults, prepare_dng, render_binned_linear_for, render_linear_band, DngKind};
@@ -36,7 +39,7 @@ mod raw_compare;
 use raw_compare::{best_shift, brightness, compare, embedded_jpeg, sips_reference, Picture};
 
 fn files() -> Vec<PathBuf> {
-    let Some(dir) = std::env::var_os("LOPSY_DNG_ADOBE_SAMPLES") else { return Vec::new() };
+    let Some(dir) = samples::var_os("LOPSY_DNG_ADOBE_SAMPLES") else { return Vec::new() };
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     v.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dng")));
     v.sort();

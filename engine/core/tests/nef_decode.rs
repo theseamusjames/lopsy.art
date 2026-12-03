@@ -25,6 +25,9 @@
 //! decode and the default develop reduced, the camera's JPEG, 100 % crops
 //! of the middle and of the brightest area, ours and the camera's.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 use lopsy_core::nef::{self, linear as nef_linear};
@@ -38,7 +41,7 @@ use lopsy_core::working_space::Gamut;
 use raw_compare::{best_shift, brightness, compare, shift_at, Picture};
 
 fn files() -> Vec<PathBuf> {
-    let Some(dir) = std::env::var_os("LOPSY_NEF_SAMPLES").map(PathBuf::from) else { return Vec::new() };
+    let Some(dir) = samples::var_os("LOPSY_NEF_SAMPLES").map(PathBuf::from) else { return Vec::new() };
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     v.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("nef") || e.eq_ignore_ascii_case("nrw")));
     v.sort();

@@ -15,6 +15,9 @@
 //! for the RGB pair), as `standard_look.rs` renders. Display values are
 //! 8-bit sRGB.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::{Path, PathBuf};
 
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
@@ -33,7 +36,7 @@ const LONG_EDGE: u32 = 2000;
 const PAIRS: [(&str, &str); 2] = [("5D3-adobe-lossless.dng", "5D3-adobe-lossy.dng"), ("5D3-adobe-lossless-rgb.dng", "5D3-adobe-lossy-rgb.dng")];
 
 fn sample(name: &str) -> Option<Vec<u8>> {
-    let dir = std::env::var_os("LOPSY_DNG_ADOBE_SAMPLES").map(PathBuf::from)?;
+    let dir = samples::var_os("LOPSY_DNG_ADOBE_SAMPLES").map(PathBuf::from)?;
     std::fs::read(dir.join(name)).ok()
 }
 

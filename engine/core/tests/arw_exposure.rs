@@ -8,6 +8,9 @@
 //! With `LOPSY_ARW_REVIEW_DIR`, writes one side-by-side image a file: the
 //! new baked decode, the camera's preview, `sips`. `--release`.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 use lopsy_core::arw::{self, linear as arw_linear};
@@ -35,7 +38,7 @@ const MEDIAN_TOLERANCE: f32 = 0.02;
 const WHITE_MARGIN: f32 = 0.005;
 
 fn files() -> Vec<PathBuf> {
-    let Some(dir) = std::env::var_os("LOPSY_ARW_SAMPLES") else { return Vec::new() };
+    let Some(dir) = samples::var_os("LOPSY_ARW_SAMPLES") else { return Vec::new() };
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     v.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("arw")));
     v.sort();

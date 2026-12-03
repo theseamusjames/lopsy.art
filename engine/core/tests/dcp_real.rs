@@ -29,6 +29,9 @@
 //! LOPSY_DCP_SAMPLES=/path/to/dcp cargo test -p lopsy-core --release --test dcp_real -- --nocapture
 //! ```
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use lopsy_core::dcp::{apply_table, describe_json, prophoto_matrices, table_texels, tone_curve_lut, white_json, CameraProfile, HsvTable, TONE_LUT_SIZE};
 
 /// How far the calculated exposure of a profile's curve may be from the
@@ -40,7 +43,7 @@ const KELVIN_SLACK: f64 = 150.0;
 const D65: [f64; 3] = [0.95047, 1.0, 1.08883];
 
 fn samples() -> Vec<std::path::PathBuf> {
-    let Ok(dir) = std::env::var("LOPSY_DCP_SAMPLES") else {
+    let Ok(dir) = samples::var("LOPSY_DCP_SAMPLES") else {
         eprintln!("LOPSY_DCP_SAMPLES is not set: skipping");
         return Vec::new();
     };
@@ -206,7 +209,7 @@ fn a_profiles_curve_takes_the_exposure_its_own_match_finds_on_real_photos() {
     let profiles: Vec<CameraProfile> = samples().iter().filter_map(|f| std::fs::read(f).ok().and_then(|b| CameraProfile::parse(&b).ok())).filter(|p| p.tone_curve.is_some()).collect();
     let mut photos: Vec<std::path::PathBuf> = ["LOPSY_ARW_SAMPLES", "LOPSY_NEF_SAMPLES", "LOPSY_CR2_SAMPLES"]
         .iter()
-        .filter_map(|v| std::env::var_os(v))
+        .filter_map(|v| samples::var_os(v))
         .flat_map(|dir| std::fs::read_dir(dir).map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect::<Vec<_>>()).unwrap_or_default())
         .filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| ["arw", "nef", "cr2"].contains(&x.to_ascii_lowercase().as_str())))
         .collect();

@@ -24,6 +24,9 @@
 //! the tone step and the output step each change, and the share of the
 //! output the gamut mapping moves.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 use lopsy_core::look::{oklab_matrices, to_oklab, OkLabMatrices};
@@ -207,7 +210,7 @@ struct Sample {
 
 fn samples() -> Vec<Sample> {
     let pick = |var: &str, names: &[&str]| -> Vec<PathBuf> {
-        let Some(dir) = std::env::var_os(var).map(PathBuf::from) else { return Vec::new() };
+        let Some(dir) = samples::var_os(var).map(PathBuf::from) else { return Vec::new() };
         names.iter().map(|n| dir.join(n)).filter(|p| p.is_file()).collect()
     };
     let mut paths = pick("LOPSY_ARW_SAMPLES", &["ILCE-7M3_DSC0009.ARW", "ILCE-7M4_DSC06677_FullFrame-Raw-Compressed.ARW", "ILCE-6000_DSC01542.ARW", "DSC-RX100M3_DSC00734.ARW"]);

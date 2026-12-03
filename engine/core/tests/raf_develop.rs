@@ -5,6 +5,9 @@
 //! the equivalence check on a crop of the first one (slow in a debug build:
 //! run with `--release`).
 
+#[path = "support/samples.rs"]
+mod samples;
+
 mod support;
 
 use lopsy_core::raf::develop::{
@@ -155,7 +158,7 @@ fn default_develop_reproduces_todays_decode() {
 
 #[test]
 fn default_develop_reproduces_todays_decode_on_a_real_sample() {
-    let Ok(dir) = std::env::var("LOPSY_RAF_SAMPLES") else {
+    let Ok(dir) = samples::var("LOPSY_RAF_SAMPLES") else {
         eprintln!("LOPSY_RAF_SAMPLES not set; skipping");
         return;
     };
@@ -311,7 +314,7 @@ fn binned_preview_orients_like_the_bands() {
 
 #[test]
 fn binned_preview_on_a_real_sample() {
-    let Ok(dir) = std::env::var("LOPSY_RAF_SAMPLES") else {
+    let Ok(dir) = samples::var("LOPSY_RAF_SAMPLES") else {
         eprintln!("LOPSY_RAF_SAMPLES not set; skipping");
         return;
     };

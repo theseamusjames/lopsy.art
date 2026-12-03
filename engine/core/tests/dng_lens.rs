@@ -24,6 +24,9 @@
 //! rendered reduced and corrected with the file's whole model, and its
 //! shading measured against the camera's embedded preview.
 
+#[path = "support/samples.rs"]
+mod samples;
+
 use std::path::PathBuf;
 
 use lopsy_core::dng::tiff::TiffReader;
@@ -31,7 +34,7 @@ use lopsy_core::lens::{self, LensDescription, LensSettings};
 use lopsy_core::raw;
 
 fn files(var: &str, ext: &str) -> Vec<PathBuf> {
-    let Some(dir) = std::env::var_os(var) else {
+    let Some(dir) = samples::var_os(var) else {
         println!("{var} is not set: skipped");
         return Vec::new();
     };
