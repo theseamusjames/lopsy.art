@@ -75,7 +75,10 @@ export function recipeWithChanges(recipe: Recipe, changes: Readonly<Record<strin
 
 function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | null): Recipe {
   const fixed = readLeaves(paths, LEAVES, '') as Omit<RecipeFields, 'areas' | 'spots'>;
-  const fields: RecipeFields = { ...fixed, areas: areasFrom(paths, kept), spots: spotsFrom(paths, kept?.spots ?? null) };
+  const wb = fixed.whiteBalance;
+  // As shot is the camera's white balance unshifted. A shift under it (two devices' edits merge leaf by leaf) is custom.
+  const whiteBalance = wb.mode === 'asShot' && (wb.temperature !== 0 || wb.tint !== 0) ? { ...wb, mode: 'custom' as const } : wb;
+  const fields: RecipeFields = { ...fixed, whiteBalance, areas: areasFrom(paths, kept), spots: spotsFrom(paths, kept?.spots ?? null) };
   // The one place a recipe is made: every leaf above went through its reader.
   return fields as Recipe;
 }

@@ -601,11 +601,20 @@ export const DEFAULT_COLOR_RANGE: ColorRange = { hue: 250, chroma: 30, range: 30
 
 /** A new component of the kind; a brush starts with no strokes. */
 function newComponent(kind: ComponentKind, id: string, op: MaskOp): MaskComponent {
-  if (kind === 'linear') return { id, op, kind, geometry: NEW_LINEAR };
-  if (kind === 'radial') return { id, op, kind, geometry: NEW_RADIAL };
-  if (kind === 'brightness') return { id, op, kind, range: DEFAULT_BRIGHTNESS_RANGE };
-  if (kind === 'color') return { id, op, kind, range: DEFAULT_COLOR_RANGE };
-  return { id, op, kind, strokes: [] };
+  switch (kind) {
+    case 'linear':
+      return { id, op, kind, geometry: NEW_LINEAR };
+    case 'radial':
+      return { id, op, kind, geometry: NEW_RADIAL };
+    case 'brightness':
+      return { id, op, kind, range: DEFAULT_BRIGHTNESS_RANGE };
+    case 'color':
+      return { id, op, kind, range: DEFAULT_COLOR_RANGE };
+    case 'brush':
+      return { id, op, kind, strokes: [] };
+    default:
+      return unknownKind(kind);
+  }
 }
 
 /** Leaves as recipe values, each copied into plain JSON. */

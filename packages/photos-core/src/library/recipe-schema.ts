@@ -132,9 +132,10 @@ export interface RecipeFields {
   readonly calibration: Readonly<Record<CalibrationKey, number>>;
   readonly whiteBalance: {
     /**
-     * Which white balance the shifts start from: the camera's as-shot one.
-     * 'custom' records that the user moved Temperature or Tint (the
-     * white-balance menu shows it); the shifts apply in either mode.
+     * What the white-balance menu shows: 'asShot', the camera's own, or
+     * 'custom', any shift (Auto and a camera preset are named shifts). The
+     * parser reads 'asShot' with a shift as 'custom', so a recipe never
+     * holds As shot with the picture shifted.
      */
     readonly mode: WhiteBalanceMode;
     /** Relative shift, −200 (cooler) to 200 (warmer). Kelvin needs camera data (spec E9). */
