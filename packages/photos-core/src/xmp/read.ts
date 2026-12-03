@@ -19,6 +19,7 @@ import { DEFAULT_RECIPE, recipeFromPaths, recipeToPaths } from '../library/recip
 import type { CropRect, Recipe, RecipeLeaf } from '../library/recipe';
 import { COLOR_LABELS, type ColorLabel } from '../library/types';
 import { crsToRecipePaths, type KelvinScale } from './crs-mapping';
+import { toOrientation, type Orientation } from '../import/orientation';
 import { XML_NAMESPACE, attribute, parseXml, walk } from './xml';
 import type { XmlElement } from './xml';
 
@@ -77,7 +78,7 @@ export interface XmpData {
   /** The crs: crop, normalized to the unrotated image; null without a plain crop. */
   readonly crop: CropRect | null;
   /** tiff:Orientation, when the sidecar has one. */
-  readonly orientation: number | null;
+  readonly orientation: Orientation | null;
 }
 
 type Value = string | readonly string[];
@@ -243,7 +244,7 @@ export function readXmp(
     recipe: readOurRecipe(props),
     edits,
     crop: readCrop(props),
-    orientation: orientation !== null && Number.isInteger(orientation) && orientation >= 1 && orientation <= 8 ? orientation : null,
+    orientation: toOrientation(orientation),
   };
 }
 

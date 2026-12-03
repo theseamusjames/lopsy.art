@@ -1,6 +1,5 @@
 import type { FileId, StorageAdapter } from '../storage/types';
-
-const CAPTURE_DATE = /^(\d{4})-(\d{2})-(\d{2})/;
+import { localDateTimeParts, localDay } from './capture-time';
 
 function pad(n: number, width: number): string {
   return String(n).padStart(width, '0');
@@ -12,10 +11,10 @@ function pad(n: number, width: number): string {
  * fallback's day in this device's time zone.
  */
 export function originalsFolderSegments(capturedAt: string | null, fallback: Date): [string, string] {
-  const m = capturedAt ? CAPTURE_DATE.exec(capturedAt) : null;
-  if (m) {
-    const [, y = '', mo = '', d = ''] = m;
-    return [y, `${y}-${mo}-${d}`];
+  const parts = localDateTimeParts(capturedAt);
+  if (parts) {
+    const day = localDay(parts);
+    return [day.slice(0, 4), day];
   }
   const date = Number.isNaN(fallback.getTime()) ? new Date(0) : fallback;
   const y = pad(date.getFullYear(), 4);

@@ -19,14 +19,16 @@ import { readHeif } from './heif';
 import { readJxl } from './jxl';
 import { findTiffPreview, jpegSliceIsDecodable } from './tiff-preview';
 import type { ImageMetadata } from './types';
+import { localDateTime, type LocalDateTime } from './capture-time';
+import { toOrientation, type Orientation } from './orientation';
 
 /** What the EXIF/TIFF tags say, before the container's own facts are merged in. */
 export interface TiffMetadata {
   readonly make: string | null;
   readonly model: string | null;
   readonly lens: string | null;
-  readonly orientation: number | null;
-  readonly capturedAt: string | null;
+  readonly orientation: Orientation | null;
+  readonly capturedAt: LocalDateTime | null;
   readonly exposure: ExposureInfo | null;
   readonly gps: GpsInfo | null;
 }
@@ -67,20 +69,14 @@ export function formatExposureTime(num: number, den: number): string | null {
 }
 
 const EXIF_DATE = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/;
-const EXIF_OFFSET = /^[+-]\d{2}:\d{2}$/;
 
-/** 'YYYY:MM:DD HH:MM:SS' to 'YYYY-MM-DDTHH:mm:ss', plus the offset when valid. */
-export function formatExifDate(value: string | null, offset: string | null): string | null {
+/** 'YYYY:MM:DD HH:MM:SS' to the capture time, with the offset when valid (capture-time.ts). */
+export function formatExifDate(value: string | null, offset: string | null): LocalDateTime | null {
   if (!value) return null;
   const m = EXIF_DATE.exec(value);
   if (!m) return null;
-  const [, y, mo, d, h, mi, s] = m;
-  const month = Number(mo);
-  const day = Number(d);
-  if (Number(y) === 0 || month < 1 || month > 12 || day < 1 || day > 31) return null;
-  if (Number(h) > 23 || Number(mi) > 59 || Number(s) > 60) return null;
-  const base = `${y}-${mo}-${d}T${h}:${mi}:${s}`;
-  return offset && EXIF_OFFSET.test(offset) ? base + offset : base;
+  const [, y, mo, d, h, mi, s] = m.map(Number);
+  return localDateTime({ year: y ?? 0, month: mo ?? 0, day: d ?? 0, hour: h ?? 0, minute: mi ?? 0, second: s ?? 0, offset });
 }
 
 function readDegrees(tiff: TiffFile, ifd: TiffIfd, tag: number): number | null {
@@ -134,7 +130,7 @@ export function readTiffMetadata(tiff: TiffFile, ifd0: TiffIfd): TiffMetadata {
     make: nonEmpty(getString(tiff, ifd0, TiffTag.Make)),
     model: nonEmpty(getString(tiff, ifd0, TiffTag.Model)),
     lens: nonEmpty(fromEither((ifd) => getString(tiff, ifd, TiffTag.LensModel))),
-    orientation: orientation !== null && orientation >= 1 && orientation <= 8 ? orientation : null,
+    orientation: toOrientation(orientation),
     capturedAt: formatExifDate(
       fromEither((ifd) => getString(tiff, ifd, TiffTag.DateTimeOriginal)),
       fromEither((ifd) => getString(tiff, ifd, TiffTag.OffsetTimeOriginal)),
@@ -317,7 +313,7 @@ export function readMetadata(bytes: Uint8Array): ImageMetadata | null {
   const format = detectFormat(bytes);
   if (format === null) return null;
   const facts = readFacts(bytes, format);
-  const orientation = facts.orientation ?? facts.tags.orientation ?? 1;
+  const orientation = toOrientation(facts.orientation) ?? facts.tags.orientation ?? 1;
   const swap = swapsAxes(orientation);
   return {
     format,

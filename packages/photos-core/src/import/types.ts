@@ -7,6 +7,8 @@
 import type { AssetId, CameraInfo, ExposureInfo, GpsInfo, ImageFormat } from '../library/types';
 import type { BrowserDecodedFormat } from '../library/formats';
 import type { Problem } from '../problem';
+import type { LocalDateTime } from './capture-time';
+import type { Orientation } from './orientation';
 
 export interface ImageMetadata {
   readonly format: ImageFormat;
@@ -14,10 +16,10 @@ export interface ImageMetadata {
   /** Oriented size, when the file says. */
   readonly width: number | null;
   readonly height: number | null;
-  /** EXIF orientation, 1 to 8; 1 when absent. */
-  readonly orientation: number;
-  /** DateTimeOriginal as 'YYYY-MM-DDTHH:mm:ss', with the offset appended when the file has one. */
-  readonly capturedAt: string | null;
+  /** EXIF orientation; 1 when absent. */
+  readonly orientation: Orientation;
+  /** DateTimeOriginal as the camera's local time, with the offset when the file has one. */
+  readonly capturedAt: LocalDateTime | null;
   readonly camera: CameraInfo | null;
   readonly lens: string | null;
   readonly exposure: ExposureInfo | null;
@@ -39,7 +41,7 @@ export interface EmbeddedPreview {
    * RAF's JPEG carries the camera's tag, so this is 1 for it; a DNG
    * preview usually has no EXIF, so this is IFD0's orientation.
    */
-  readonly orientation: number;
+  readonly orientation: Orientation;
   /**
    * What to render when the browser cannot decode `blob`: a HEIC's
    * embedded JPEG, where the file itself (HEVC) decodes only in some
