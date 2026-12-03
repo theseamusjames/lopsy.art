@@ -4292,8 +4292,14 @@ class PhotoEngine implements DevelopEngine {
       const usesCanvas = options.format === 'jpeg' || options.format === 'webp' || options.format === 'hdr-jpeg' || (options.format === 'png' && !isPng16);
       if (usesCanvas) canvas = this.tileCanvas(whole, options.format === 'hdr-jpeg' ? SRGB : space);
       // The held image's layer is hidden, not taken out of the order: the order is the engine's list of layers.
-      const held = this.layoutLayer;
-      if (held) updateLayer(this.engine, layerDesc(this.layerId, held.width, held.height, false, held.x, held.y));
+      // It is the framed image again for the run, its kept copy released (review 4.13): a straightened or
+      // corrected photo holds a second photo-sized texture and a layer grown to the turned bounds, which
+      // restoreAfterTiles makes again with one resample.
+      if (this.layoutLayer && this.sourceSize) {
+        this.unturn();
+        const framed = framedSize(this.sourceSize.width, this.sourceSize.height, this.framing.rotate);
+        updateLayer(this.engine, layerDesc(this.layerId, framed.width, framed.height, false));
+      }
       layer = this.nextLayerId();
       addLayer(this.engine, layerDesc(layer, 1, 1, true));
       for (const [index, tile] of plan.tiles.entries()) {
