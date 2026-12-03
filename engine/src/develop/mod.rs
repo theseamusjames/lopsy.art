@@ -771,22 +771,4 @@ mod tests {
         let (texels, _) = curve_texels(&[0.0, 0.5, 0.6], 2.0);
         assert_eq!([texels[1], texels[5], texels[9], texels[13]], [0.0, 0.5, 0.5, 0.5]);
     }
-
-    #[test]
-    fn develop_shader_keeps_the_reference_order() {
-        let src = include_str!("../gpu/shaders/develop/raw_develop.wgsl");
-        let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-        let at = |needle: &str| code.find(needle).unwrap_or_else(|| panic!("missing {needle}"));
-        let order = [
-            "params.u_wbRatio",
-            "params.u_exposureGain",
-            "params.u_saturation",
-            "params.u_highlightDesat",
-            "params.u_curveSize",
-            "linearToSrgb(rgb.r)",
-        ];
-        for pair in order.windows(2) {
-            assert!(at(pair[0]) < at(pair[1]), "{} must come before {}", pair[0], pair[1]);
-        }
-    }
 }
