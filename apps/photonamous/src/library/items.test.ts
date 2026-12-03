@@ -30,7 +30,7 @@ describe('grid items', () => {
     const index = versionsByAsset(view);
     expect(versionsByAsset({ versions: view.versions })).toBe(index);
     // A change to the photos alone keeps the versions map, and so the index.
-    expect(versionsByAsset({ ...view, assets: new Map(view.assets) })).toBe(index);
+    expect(versionsByAsset({ ...view, assets: new Map(view.assets) } as typeof view)).toBe(index);
     expect(versionsByAsset({ versions: new Map(view.versions) })).not.toBe(index);
   });
 

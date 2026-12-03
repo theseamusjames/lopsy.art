@@ -6,7 +6,7 @@ import { hasWatermark } from '@lopsy/photos-core/export/watermark';
 import { expandTemplate, extensionFor, sanitizeFileName } from '@lopsy/photos-core/export/file-names';
 import { getBackend } from '../../app/backend-registry';
 import type { ExportDestinationChoice } from '../../app/backend';
-import { useExportPresets, useExportProgress, useLibraryView, useSession } from '../../app/hooks';
+import { useExportPresets, useExportProgress, useLibrarySelector, useSession } from '../../app/hooks';
 import { tiffExportAvailable } from '../../app/export-capabilities';
 import {
   destinationWords,
@@ -135,7 +135,9 @@ function defaultName(): string {
  */
 export function ExportDialog() {
   const session = useSession();
-  const view = useLibraryView();
+  // The photos and versions alone: a setting or an album changing elsewhere does not redo the sizes of every photo.
+  const assets = useLibrarySelector((v) => v.assets);
+  const versions = useLibrarySelector((v) => v.versions);
   const openDialog = useUi((s) => s.openDialog);
   const job = useUi((s) => s.exportJob);
   const setExportJob = useUi((s) => s.setExportJob);
@@ -193,7 +195,7 @@ export function ExportDialog() {
 
   const pickPreset = (preset: ExportPreset) => {
     // A preset saved before the size fields existed kept them in a setting.
-    const ex = presetExtras(preset.settings, view.settings.get(extrasSettingKey(preset.id)));
+    const ex = presetExtras(preset.settings, session.getView().settings.get(extrasSettingKey(preset.id)));
     setState(fitExportChoices(preset.settings, ex));
     setPresetId(preset.id);
     setIsFromLast(false);
@@ -214,38 +216,43 @@ export function ExportDialog() {
   const ownSizes = useMemo(
     () =>
       versionIds.map((versionId) => {
-        const version = view.versions.get(versionId);
-        const asset = version ? view.assets.get(version.assetId) : undefined;
+        const version = versions.get(versionId);
+        const asset = version ? assets.get(version.assetId) : undefined;
         return asset?.width && asset.height ? { width: asset.width, height: asset.height } : null;
       }),
-    [versionIds, view],
+    [versionIds, assets, versions],
   );
   // A framed export is drawn round a whole picture; any other is made in tiles where the engine renders in floating point.
-  const deviceNote = isFramed(settings.frame)
-    ? framedDeviceNote(ownSizes, textureLimit(), format, extras, settings.frame)
-    : deviceSizeNote(ownSizes, textureLimit(), format, extras, !engineStatus.isEightBit);
+  const canTile = !engineStatus.isEightBit;
+  const deviceNote = useMemo(
+    () =>
+      isFramed(settings.frame)
+        ? framedDeviceNote(ownSizes, textureLimit(), format, extras, settings.frame)
+        : deviceSizeNote(ownSizes, textureLimit(), format, extras, canTile),
+    [ownSizes, format, extras, settings.frame, canTile],
+  );
   const isBlocked = running || versionIds.length === 0 || problem !== null || tiffBlocked || hdrBlocked || webpBlocked;
   const finished = progress?.finished ?? false;
 
   const photos = useMemo<ExportPreviewPhoto[]>(
     () =>
       versionIds.flatMap((versionId) => {
-        const version = view.versions.get(versionId);
-        const asset = version ? view.assets.get(version.assetId) : undefined;
+        const version = versions.get(versionId);
+        const asset = version ? assets.get(version.assetId) : undefined;
         return version && asset ? [{ versionId, name: asset.fileName, thumb: version.thumb ?? null, screen: version.screen ?? null }] : [];
       }),
-    [versionIds, view],
+    [versionIds, assets, versions],
   );
   const shown = photos[Math.min(shownIndex, photos.length - 1)];
   // The photos' sizes as edited (turned, cropped), for the sizes their files will be.
   const editedSizes = useMemo(
     () =>
       photos.map(({ versionId }) => {
-        const version = view.versions.get(versionId);
-        const asset = version ? view.assets.get(version.assetId) : undefined;
+        const version = versions.get(versionId);
+        const asset = version ? assets.get(version.assetId) : undefined;
         return version && asset?.width && asset.height ? editedSize(asset.width, asset.height, version.recipe.framing) : null;
       }),
-    [photos, view],
+    [photos, assets, versions],
   );
   // The gamut warning marks the colours outside the file's space: none for Rec. 2020, and none on the 8-bit fallback.
   const gamutTarget = gamutWarningTarget(settings);
@@ -272,9 +279,18 @@ export function ExportDialog() {
     stageLongEdge,
   });
   // Each file's size by arithmetic; the shown photo's as the engine made it, once it has.
-  const fileSizes = problem === null ? exportFileSizes(editedSizes, settings, extras) : [];
-  const drawnSize = preview.drawn ? { width: preview.drawn.width, height: preview.drawn.height } : null;
-  const sizes = sizesLine(fileSizes.map((size, index) => (index === shownIndex && drawnSize ? drawnSize : size)));
+  const hasProblem = problem !== null;
+  const fileSizes = useMemo(() => (hasProblem ? [] : exportFileSizes(editedSizes, settings, extras)), [hasProblem, editedSizes, settings, extras]);
+  const drawnWidth = preview.drawn?.width ?? null;
+  const drawnHeight = preview.drawn?.height ?? null;
+  const drawnSize = useMemo(
+    () => (drawnWidth !== null && drawnHeight !== null ? { width: drawnWidth, height: drawnHeight } : null),
+    [drawnWidth, drawnHeight],
+  );
+  const sizes = useMemo(
+    () => sizesLine(fileSizes.map((size, index) => (index === shownIndex && drawnSize ? drawnSize : size))),
+    [fileSizes, shownIndex, drawnSize],
+  );
 
   // Export goes from the footer when it finishes, with focus on it; Done takes its place.
   useEffect(() => {
@@ -300,7 +316,8 @@ export function ExportDialog() {
   const zips = downloads && versionIds.length > 1 && extras.zip;
   const cleanName = exportFolderName(name, defaultName());
   // A large zip goes straight to a file the person chooses, where the browser can write one.
-  const toChosenFile = zips && canChooseZipFile() && estimateExportBytes(ownSizes, settings, extras) >= zipToFileThreshold;
+  const estimatedBytes = useMemo(() => estimateExportBytes(ownSizes, settings, extras), [ownSizes, settings, extras]);
+  const toChosenFile = zips && canChooseZipFile() && estimatedBytes >= zipToFileThreshold;
 
   const exported = progress ? progress.done - progress.failures.length : 0;
   // In Google Drive the library is a folder of its own, which the path starts from.
@@ -322,12 +339,12 @@ export function ExportDialog() {
 
   // What the shown photo's file will be called.
   const sampleName = useMemo(() => {
-    const version = shown ? view.versions.get(shown.versionId) : undefined;
-    const asset = version ? view.assets.get(version.assetId) : undefined;
+    const version = shown ? versions.get(shown.versionId) : undefined;
+    const asset = version ? assets.get(version.assetId) : undefined;
     if (!version || !asset) return null;
     const seq = Math.max(1, versionIds.indexOf(version.id) + 1);
     return sanitizeFileName(expandTemplate(settings.fileNameTemplate || '{name}', { asset, version, seq })) + extensionFor(format);
-  }, [shown, versionIds, view, settings.fileNameTemplate, format]);
+  }, [shown, versionIds, assets, versions, settings.fileNameTemplate, format]);
 
   useEffect(() => {
     let live = true;
@@ -735,8 +752,8 @@ export function ExportDialog() {
             {progress.failures.length > 0 && (
               <ul className={styles.failures} role="alert">
                 {failureLines(progress.failures, (versionId) => {
-                  const version = view.versions.get(versionId);
-                  return (version ? view.assets.get(version.assetId)?.fileName : undefined) ?? null;
+                  const version = versions.get(versionId);
+                  return (version ? assets.get(version.assetId)?.fileName : undefined) ?? null;
                 }).map((line) => (
                   <li key={line}>{line}</li>
                 ))}
