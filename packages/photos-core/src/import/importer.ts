@@ -18,7 +18,7 @@ import { findPreset } from '../library/presets';
 import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeFromPaths, recipeHash, recipeToPaths } from '../library/recipe';
 import type { Recipe } from '../library/recipe';
 import type { AlbumId, AssetId, ImageFormat, LibrarySession, LibraryView, NewAsset, VersionId } from '../library/types';
-import { isStorageError } from '../storage/errors';
+import { DRIVE_FULL_MESSAGE, isStorageError } from '../storage/errors';
 import { notifyAll } from '../listeners';
 import { shownMessage } from '../shown-message';
 import type { FileId, StoredFile } from '../storage/types';
@@ -1228,7 +1228,11 @@ function runJob(setup: JobSetup): ImportJob {
             if (isStorageError(error) && error.code === 'quota-exceeded' && queueStore) {
               // A full storage fails every file after this one the same way: the job pauses, saying so, to be resumed.
               // (Without a queue a job cannot be resumed: the file waits to retry, as for any other refusal.)
-              pauseReason = `Paused: ${session.adapter.label} is full. Free some space, then resume the import.`;
+              // A full Drive says so in the words sync and export use; another storage is named.
+              pauseReason =
+                error.message === DRIVE_FULL_MESSAGE
+                  ? `Paused. ${DRIVE_FULL_MESSAGE}`
+                  : `Paused: ${session.adapter.label} is full. Free some space, then resume the import.`;
               stop('pause');
               throw new Stopped();
             }

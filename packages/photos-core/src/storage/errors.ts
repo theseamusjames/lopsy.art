@@ -15,6 +15,13 @@ export type StorageErrorCode =
   | 'invalid'
   | 'unknown';
 
+/**
+ * The Drive adapter's message for every 'quota-exceeded', whatever Drive's
+ * own words. Here, beside the codes, so the layers above (an import's
+ * pause) can recognise it without importing the adapter.
+ */
+export const DRIVE_FULL_MESSAGE = 'Your Google Drive is full. Free some space in Drive, then try again.';
+
 const RETRYABLE: ReadonlySet<StorageErrorCode> = new Set(['rate-limited', 'network', 'unknown']);
 
 export class StorageError extends Error {
