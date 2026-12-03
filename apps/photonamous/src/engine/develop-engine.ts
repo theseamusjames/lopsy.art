@@ -33,24 +33,7 @@ import {
   setImageDetailMaskView,
   autoTone as engineAutoTone,
   autoToneScene,
-  setDevelopAreaCurves,
   setDevelopParams,
-  setDevelopAreaLook,
-  clearImageAreaLayer,
-  clearImageAreaMask,
-  clearImageAreas,
-  setImageAreaColorGrading,
-  setImageAreaColorMixer,
-  setImageAreaCurvesLut,
-  setImageAreaDetail,
-  setImageAreaFinish,
-  setImageAreaLocalContrast,
-  setImageAreaOverlay,
-  setImageAreaTone,
-  setImageAreaMask,
-  setImageAreas,
-  setDevelopSpots,
-  clearDevelopSpots,
   loseGpuDevice,
   markGpuWork,
   isGpuWorkDone,
@@ -59,9 +42,6 @@ import {
   drawingBufferSize,
   setDrawingBufferSpace,
   maxTextureSize,
-  clearImageColorGrading,
-  clearImageColorMixer,
-  clearImageCurves,
   clearRawDevelop,
   rawRendersFinishedBands,
   rawTemperatureForKelvin,
@@ -90,18 +70,6 @@ import {
   getCompositeSize,
   hdrHistogramWhiteBin,
   setDocumentSize,
-  setImageBlacks,
-  setImageColorGrading,
-  setImageColorMixer,
-  setImageContrast,
-  setImageCurvesLut,
-  setImageExposure,
-  setImageHighlights,
-  setImagePhotoFilter,
-  setImageSaturation,
-  setImageShadows,
-  setImageVibrance,
-  setImageWhites,
   setLayerOrder,
   setRawDevelop,
   setViewport,
@@ -159,7 +127,7 @@ import type { DisplayInfo } from '@lopsy/engine-wasm/display';
 import type { ImageFormat } from '@lopsy/photos-core/library/types';
 import { clearExportPhoto, drawMarkOn, hasExportPhoto, setExportPhoto } from './export-photo';
 import { cropPan, type DrawView } from './export-crop';
-import { DEFAULT_RECIPE, HUE_BANDS, liveAreas, type Area, type HueBand, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, HUE_BANDS, type HueBand, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { detailOf, type PhotoFacts, type ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
 import type { KelvinReadout } from './white-balance';
 import {
@@ -167,8 +135,6 @@ import {
   effectiveFraming,
   framingAngle,
   framingOps,
-  sameAdjustments,
-  type EngineAdjustments,
   type Framing,
 } from './recipe-to-adjustments';
 import type { Rect } from './crop';
@@ -180,6 +146,7 @@ import { finishValues, grainScale } from './finish-controls';
 import { renderCounts } from './render-counts';
 import { FrameScheduler } from './frame-scheduler';
 import { ScreenView, observeCanvasSize } from './screen-view';
+import { AreaSync, EngineRefusals, LegacyStageSync, quietly, type RecipeSyncHost } from './recipe-sync';
 import { DETAIL_SOURCE_IDLE_MS, IdleKept, KEPT_RAW_AFTER_OPEN_MS, KeptRaw } from './kept-sources';
 import {
   detailPointOf,
@@ -224,9 +191,9 @@ import { noteTextureLimit } from './texture-limit';
 import { LOPSY_LAYER_MIME } from './lopsy-layer';
 
 export { LOPSY_LAYER_MIME };
-import { areaLayerKey, areaLayerValues, areaMaskKey, areaMasksReach, areaMaskValues, areaValues, linearAreaLayerKey, linearAreaLayerValues, type AreaFrame } from './areas';
-import { spotFloats, spotsKey, spotsValues, type DocSpot } from './spots';
-import { developMonochromeValues, developPathFor, developStages, type DevelopParams, type DevelopPath, type LegacyStages } from './develop-stages';
+import { areaMasksReach, type AreaFrame } from './areas';
+import { spotFloats, type DocSpot } from './spots';
+import { developMonochromeValues, developPathFor, developStages, type DevelopParams, type DevelopPath } from './develop-stages';
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
 import { FULL_RESOLUTION_ZOOM, cropNeedsFullResolution, limitSize, type Insets, type Size, type View } from './viewport';
 import { parseBakedMeta } from './raw/baked-meta';
@@ -297,19 +264,6 @@ function layerDesc(id: string, width: number, height: number, isVisible: boolean
 /** The next task of the page's event loop, after the events waiting for it. */
 function nextTask(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-function pushAdjustments(engine: Engine, adj: EngineAdjustments): void {
-  setImageExposure(engine, adj.exposure);
-  setImageContrast(engine, adj.contrast);
-  setImageHighlights(engine, adj.highlights);
-  setImageShadows(engine, adj.shadows);
-  setImageWhites(engine, adj.whites);
-  setImageBlacks(engine, adj.blacks);
-  setImageSaturation(engine, adj.saturation);
-  setImageVibrance(engine, adj.vibrance);
-  const pf = adj.photoFilter;
-  setImagePhotoFilter(engine, pf.r, pf.g, pf.b, pf.density, true);
 }
 
 /** The engine's white-balance calls for a RAW file, on this thread (each is a small solve). */
@@ -399,15 +353,6 @@ export async function createDevelopEngine(canvas: HTMLCanvasElement, options: De
   }
 }
 
-/** A clear after a refused setter (`send`): what it can do, and nothing said if it cannot. */
-function quietly(call: () => void): void {
-  try {
-    call();
-  } catch {
-    // The refusal before it was told.
-  }
-}
-
 
 /** Where a tile's pixels come from: `fill` puts a window of the oriented frame in a layer whose texture is that window. */
 interface TileSource {
@@ -418,13 +363,6 @@ interface TileSource {
    */
   fill(layer: string, window: PixelRect, isVisible: boolean, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<void>;
   close(): void;
-}
-
-/** The areas' own layers as `sendAreaLayers` sends them: the linear path's or the 8-bit fallback's, and each place's key. */
-interface AreaLayersToSend {
-  readonly linear: readonly (ReturnType<typeof linearAreaLayerValues>)[];
-  readonly legacy: readonly (ReturnType<typeof areaLayerValues>)[];
-  readonly keys: readonly string[];
 }
 
 /** A detail tile on the screen engine (detail-view.ts), loaded into its layer. */
@@ -489,18 +427,9 @@ class PhotoEngine implements DevelopEngine {
   private isScreenRecipeChange = false;
   /** Where the resampled layer sits in the framed image's pixels; null when it is not resampled. */
   private turnedRect: { x: number; y: number; width: number; height: number } | null = null;
-  /** Legacy path: what Curves, Color by hue and Color Grading last sent. */
-  private colorKey: string | null = null;
   private isInteractive = false;
   /** The crop's corner in framed pixels: where the document starts. */
   private cropOrigin = { x: 0, y: 0 };
-  private areasKey: string | null = null;
-  /** What the spot fixes were last sent as (spots.ts spotsKey). */
-  private spotsKeyApplied: string | null = null;
-  /** What each area's layer was last sent as, by the area's place (areaLayerKey). */
-  private areaLayerKeys: readonly string[] = [];
-  /** What each area's composed mask was last sent as, by the area's place (areaMaskKey); null for none. */
-  private areaMaskKeys: readonly (string | null)[] = [];
   /** The area the Edit view asks to show in red; it shows while no read holds the screen-only views off. */
   private overlayAreaId: string | null = null;
   /** The clipping warning and the sharpening mask view, held off while any read that draws the frame is out. */
@@ -545,7 +474,6 @@ class PhotoEngine implements DevelopEngine {
   private recipe: Recipe = DEFAULT_RECIPE;
   /** The loaded photo's facts, for its sharpening and noise-reduction defaults (`resolvedDetail`). */
   private facts: PhotoFacts | null = null;
-  private applied: EngineAdjustments | null = null;
   private loadAbort: AbortController | null = null;
   private readonly upgrade = new UpgradeSlot();
   /** How far the full-size load (`upgrade`) and the detail's load have got, 0 to 1; null when not known (`loadingProgress`). */
@@ -630,9 +558,12 @@ class PhotoEngine implements DevelopEngine {
   /** The engine's id in the page, which a lost-device event names (`lostEngineId`). */
   private readonly id: number;
   private readonly lostListeners = new Set<() => void>();
-  /** What the engine refused and has not taken since (`send`): each is told once. */
-  private readonly refused = new Set<string>();
-  private readonly refusalListeners = new Set<(what: string) => void>();
+  /** What the engine refused and has not taken since (`send`): each is told once (recipe-sync.ts). */
+  private readonly refusals = new EngineRefusals(() => this.markLost());
+  /** The areas and spot fixes as last sent (recipe-sync.ts). */
+  private readonly areaSync: AreaSync;
+  /** The 8-bit fallback's stages as last sent (recipe-sync.ts). */
+  private readonly legacySync: LegacyStageSync;
   private readonly handleGpuLost = (event: Event) => {
     // Lets the browser restore the WebGL context, which the Edit view waits for.
     if (event.type === 'webglcontextlost') event.preventDefault();
@@ -710,6 +641,20 @@ class PhotoEngine implements DevelopEngine {
       drawAtSizes: (sizes, fileSpace, framed, view) => this.drawAtSizes(sizes, fileSpace, framed, view),
     });
     this.path = developPathFor(isWorkingSpace);
+    const syncHost: RecipeSyncHost = {
+      engine,
+      path: this.path,
+      send: (what, call) => this.send(what, call),
+      invalidate: () => this.invalidate(),
+      recipe: () => this.recipe,
+      // A read under way keeps the overlay off; the last one to end shows what was asked for meanwhile.
+      overlay: () => (this.views.isHeld() ? null : this.overlayAreaId),
+      grainScaleAt: (scale) => this.grainScaleAt(scale),
+      grainSeed: () => this.grainSeedValue,
+      isInteractive: () => this.isInteractive,
+    };
+    this.areaSync = new AreaSync(syncHost);
+    this.legacySync = new LegacyStageSync(syncHost);
     // A profile the recipe names may be read after the photo opened: the recipe is applied again then.
     this.stopCameraProfiles = subscribeCameraProfiles(() => {
       if (this.isDisposed || !this.rawDefaults || !this.sourceSize) return;
@@ -1371,7 +1316,7 @@ class PhotoEngine implements DevelopEngine {
     this.layoutKey = null;
     this.displaySize = null;
     this.framing = { rotate: 0, flipH: false };
-    this.applied = null;
+    this.legacySync.forget();
     this.appliedRaw = null;
     this.applyRecipe();
     this.fit();
@@ -1413,11 +1358,7 @@ class PhotoEngine implements DevelopEngine {
   /** Forgets what was sent for the old image size, so applyRecipe sends it all again. */
   private forgetSizedState(): void {
     this.layoutKey = null;
-    this.areasKey = null;
-    this.spotsKeyApplied = null;
-    // No key an area's layer or mask can have: each place is cleared and sent again.
-    this.areaLayerKeys = this.areaLayerKeys.map(() => 'resend');
-    this.areaMaskKeys = this.areaMaskKeys.map(() => 'resend');
+    this.areaSync.forget();
   }
 
   private nextLayerId(): string {
@@ -1629,7 +1570,7 @@ class PhotoEngine implements DevelopEngine {
     }
     if (this.path === 'legacy') {
       const stages = developStages(this.recipe, { isRaw: this.rawDefaults !== null, path: 'legacy' });
-      if (stages.path === 'legacy') this.applyLegacyStages(stages);
+      if (stages.path === 'legacy') this.legacySync.apply(stages);
     }
     const isMixedMonochrome = this.monochromeValues() !== null;
     this.applySettings();
@@ -1687,23 +1628,8 @@ class PhotoEngine implements DevelopEngine {
   private applyAreas(): void {
     const frame = this.sizedFor ? ownAreaFrame(this.sizedFor) : this.areaFrame();
     if (!frame) return;
-    this.sendAreas(frame, this.sizedScale());
-    this.sendSpots(frame);
-  }
-
-  /** The recipe's spot fixes in the pixels of `frame`'s document, when they or the frame changed. */
-  private sendSpots(frame: AreaFrame): void {
-    const key = spotsKey(this.recipe, frame);
-    if (key === this.spotsKeyApplied) return;
-    const values = spotsValues(this.recipe, frame);
-    const isSent = this.send('spot fixes', () => {
-      if (values) setDevelopSpots(this.engine, values);
-      else clearDevelopSpots(this.engine);
-    });
-    // Refused: none rather than the last ones, and sent again by the next change.
-    if (!isSent) quietly(() => clearDevelopSpots(this.engine));
-    this.spotsKeyApplied = isSent ? key : null;
-    this.invalidate();
+    this.areaSync.sendAreas(frame, this.sizedScale());
+    this.areaSync.sendSpots(frame);
   }
 
   /** The pixel scale the size-scaled settings are sent at: the held image's, or 1 for the photo's own size. */
@@ -1714,131 +1640,6 @@ class PhotoEngine implements DevelopEngine {
   /** The scale grain is drawn at in a document at `pixelScale` of the photo: its size is measured on a reference frame. */
   private grainScaleAt(pixelScale: number): number {
     return grainScale(pixelScale, this.fullSize);
-  }
-
-  /** The areas in the pixels of `frame`'s document, sized for `pixelScale`; what changed since the last send. */
-  private sendAreas(frame: AreaFrame, pixelScale: number): void {
-    const out = areaValues(this.recipe, frame);
-    // A read under way keeps the overlay off; the last one to end shows what was asked for meanwhile.
-    const overlay = this.views.isHeld() ? null : this.overlayAreaId;
-    const areas = out ? liveAreas(this.recipe) : [];
-    const layers = this.areaLayersAt(areas, pixelScale);
-    const maskKeys = areas.map((area) => areaMaskKey(area, frame));
-    const key = out ? `${Array.from(out.values).join(',')}|${overlay ?? ''}|${layers.keys.join(';')}|${maskKeys.join(';')}` : 'none';
-    if (key === this.areasKey) return;
-    // Each key is kept only once its call returned; a refused one is sent again by the next change (`send`).
-    this.areasKey = null;
-    this.invalidate();
-    const isAreasSent = this.send('masks', () => {
-      if (out) setImageAreas(this.engine, out.values);
-      else clearImageAreas(this.engine);
-    });
-    if (!isAreasSent) {
-      // What the engine holds of the areas is not known: all of it is sent again.
-      this.areaMaskKeys = [];
-      this.areaLayerKeys = [];
-      return;
-    }
-    const isMasksSent = this.sendAreaMasks(areas, maskKeys, frame, out !== null);
-    const isLayersSent = this.sendAreaLayers(layers, out !== null);
-    const index = out && overlay ? out.ids.indexOf(overlay) : -1;
-    const isOverlaySent = this.send('mask overlay', () => setImageAreaOverlay(this.engine, index));
-    if (isMasksSent && isLayersSent && isOverlaySent) this.areasKey = key;
-  }
-
-  /** Each area's own layer (its further effects) at `pixelScale`, by its place among the areas, and their keys. */
-  private areaLayersAt(areas: readonly Area[], pixelScale: number): AreaLayersToSend {
-    const layerOptions = { pixelScale, grainScale: this.grainScaleAt(pixelScale), grainSeed: this.grainSeedValue, isInteractive: this.isInteractive };
-    const linear = this.path === 'linear' ? areas.map((area) => linearAreaLayerValues(area, layerOptions)) : [];
-    const legacy = this.path === 'legacy' ? areas.map((area) => areaLayerValues(area, layerOptions)) : [];
-    const keys = this.path === 'linear' ? linear.map(linearAreaLayerKey) : legacy.map(areaLayerKey);
-    return { linear, legacy, keys };
-  }
-
-  /**
-   * The areas' layers alone, at `pixelScale`, where they changed: not
-   * their places or masks, which stay as sent. For the apron at the
-   * photo's own size (`ownApron`), whose masks' reach is worked out from
-   * the recipe instead.
-   */
-  private sendAreaLayersAlone(pixelScale: number): void {
-    const frame = this.areaFrame();
-    const areas = frame && areaValues(this.recipe, frame) ? liveAreas(this.recipe) : [];
-    // A layer refused: the next applyAreas sends the areas again.
-    if (!this.sendAreaLayers(this.areaLayersAt(areas, pixelScale), true)) this.areasKey = null;
-  }
-
-  /**
-   * The engine keeps a layer by its area's place. Only a place whose layer
-   * changed is sent again: a place that lost its area, or whose area is
-   * another one now, is cleared first. `isKept` is false after
-   * `clearImageAreas`, which cleared them all.
-   */
-  private sendAreaLayers(layers: AreaLayersToSend, isKept: boolean): boolean {
-    const { linear: linearLayers, legacy: legacyLayers, keys: layerKeys } = layers;
-    const sent = isKept ? this.areaLayerKeys : [];
-    const kept = [...layerKeys];
-    let isLayersSent = true;
-    for (let index = 0; index < Math.max(sent.length, layerKeys.length); index++) {
-      const layerKey = layerKeys[index] ?? '';
-      if (layerKey === (sent[index] ?? '')) continue;
-      const isSent = this.send('mask’s adjustments', () => {
-        clearImageAreaLayer(this.engine, index);
-        const linear = linearLayers[index];
-        if (linear) {
-          if (linear.look) setDevelopAreaLook(this.engine, index, linear.look);
-          if (linear.curves) setDevelopAreaCurves(this.engine, index, JSON.stringify(linear.curves));
-          if (linear.detail) setImageAreaDetail(this.engine, index, linear.detail);
-          if (linear.localContrast) setImageAreaLocalContrast(this.engine, index, linear.localContrast);
-          if (linear.finish) setImageAreaFinish(this.engine, index, linear.finish);
-        }
-        const layer = legacyLayers[index];
-        if (layer) {
-          if (layer.tone) setImageAreaTone(this.engine, index, ...layer.tone);
-          if (layer.curves) setImageAreaCurvesLut(this.engine, index, layer.curves);
-          if (layer.mixer) setImageAreaColorMixer(this.engine, index, layer.mixer);
-          if (layer.grade) setImageAreaColorGrading(this.engine, index, layer.grade);
-          if (layer.detail) setImageAreaDetail(this.engine, index, layer.detail);
-          if (layer.localContrast) setImageAreaLocalContrast(this.engine, index, layer.localContrast);
-          if (layer.finish) setImageAreaFinish(this.engine, index, layer.finish);
-        }
-      });
-      if (!isSent) {
-        // A key no layer has: this place is cleared and sent again next time.
-        kept[index] = '\u0000refused';
-        isLayersSent = false;
-      }
-    }
-    this.areaLayerKeys = kept;
-    return isLayersSent;
-  }
-
-  /**
-   * Each composed area's mask, by its place, sent again only where its key
-   * changed; `isKept` is false after `clearImageAreas`, which cleared them all.
-   */
-  private sendAreaMasks(areas: readonly Area[], keys: readonly (string | null)[], frame: AreaFrame, isKept: boolean): boolean {
-    const sent = isKept ? this.areaMaskKeys : [];
-    const kept = [...keys];
-    let isAllSent = true;
-    for (let index = 0; index < Math.max(sent.length, keys.length); index++) {
-      const key = keys[index] ?? null;
-      if (key === (sent[index] ?? null)) continue;
-      const area = areas[index];
-      const isSent = this.send('mask', () => {
-        const mask = key !== null && area ? areaMaskValues(area, frame) : null;
-        if (mask) setImageAreaMask(this.engine, index, mask.components, mask.strokes);
-        else clearImageAreaMask(this.engine, index);
-      });
-      if (!isSent) {
-        // Refused: no mask at this place (never the last one), sent again by the next change.
-        quietly(() => clearImageAreaMask(this.engine, index));
-        kept[index] = '\u0000refused';
-        isAllSent = false;
-      }
-    }
-    this.areaMaskKeys = kept;
-    return isAllSent;
   }
 
   /** Puts the framed image back in the layer, unturned and uncorrected, and forgets the copy kept for resampling it. */
@@ -2138,38 +1939,13 @@ class PhotoEngine implements DevelopEngine {
     };
   }
 
-  /**
-   * One setter call (review 1.6): true once it returns, and then the
-   * caller records what the engine holds. A refusal (a value the engine
-   * will not take, a texture it could not get) is told once to `onRefused`
-   * (the Edit view's notice) and the console, and returns false: the
-   * caller forgets its key, so the same settings are sent again by the
-   * next change rather than skipped.
-   */
+  /** One setter call, its refusal told once (recipe-sync.ts `EngineRefusals.send`). */
   private send(what: string, call: () => void): boolean {
-    try {
-      call();
-      this.refused.delete(what);
-      return true;
-    } catch (err) {
-      // A trap is not a refusal: the module's state is unknown, and the engine is lost (review 3.3).
-      if (err instanceof WebAssembly.RuntimeError) {
-        console.error(`Photonamous: the engine failed while it took the ${what}`, err);
-        this.markLost();
-        return false;
-      }
-      console.warn(`Photonamous: the engine refused the ${what}`, err);
-      if (!this.refused.has(what)) {
-        this.refused.add(what);
-        for (const listener of [...this.refusalListeners]) listener(what);
-      }
-      return false;
-    }
+    return this.refusals.send(what, call);
   }
 
   onRefused(listener: (what: string) => void): () => void {
-    this.refusalListeners.add(listener);
-    return () => this.refusalListeners.delete(listener);
+    return this.refusals.onRefused(listener);
   }
 
   /**
@@ -2182,29 +1958,6 @@ class PhotoEngine implements DevelopEngine {
     const isRaw = this.rawDefaults !== null;
     const isGrey = this.rawDefaults ? rawProfileIsGrey(this.rawDefaults, this.recipe, this.engineProfiles) : this.recipe.profile.id === MONOCHROME_PROFILE_ID;
     return developMonochromeValues(this.recipe, { isRaw, isGrey });
-  }
-
-  /** The 8-bit fallback's image adjustments, curves LUT, Color by hue and grade. */
-  private applyLegacyStages(stages: LegacyStages): void {
-    const adj = stages.adjustments;
-    if (!this.applied || !sameAdjustments(adj, this.applied)) {
-      this.applied = this.send('adjustments', () => pushAdjustments(this.engine, adj)) ? adj : null;
-      this.invalidate();
-    }
-    if (stages.colorKey === this.colorKey) return;
-    const isSent = this.send('colour settings', () => {
-      const lut = stages.curvesLut();
-      if (lut) setImageCurvesLut(this.engine, lut);
-      else clearImageCurves(this.engine);
-      const mixer = stages.mixer();
-      if (mixer) setImageColorMixer(this.engine, mixer);
-      else clearImageColorMixer(this.engine);
-      const grade = stages.grade();
-      if (grade) setImageColorGrading(this.engine, grade);
-      else clearImageColorGrading(this.engine);
-    });
-    this.colorKey = isSent ? stages.colorKey : null;
-    this.invalidate();
   }
 
   private applyFraming(target: Framing): void {
@@ -2700,16 +2453,13 @@ class PhotoEngine implements DevelopEngine {
   /** `ownApron`'s sends: the photo's detail and finish, the spot fixes in `frame`, and the areas' layers at `pixelScale`. */
   private sendSizedAlone(frame: AreaFrame, pixelScale: number): void {
     this.sendDevelopParams();
-    this.sendSpots(frame);
-    this.sendAreaLayersAlone(pixelScale);
+    this.areaSync.sendSpots(frame);
+    this.areaSync.sendLayersAlone(this.areaFrame(), pixelScale);
   }
 
   /** Forgets what was sent of the settings that scale with the size, so they are sent again. */
   private forgetScaledSettings(): void {
-    this.areasKey = null;
-    this.spotsKeyApplied = null;
-    this.areaLayerKeys = this.areaLayerKeys.map(() => 'resend');
-    this.areaMaskKeys = this.areaMaskKeys.map(() => 'resend');
+    this.areaSync.forget();
   }
 
   /** Whether `state` still holds what the view shows, at the edit's apron. */
@@ -3086,8 +2836,8 @@ class PhotoEngine implements DevelopEngine {
     this.forgetSizedState();
     // Not through `send`: a refusal throws, as the export this serves would be wrong without them.
     setDevelopParams(this.engine, JSON.stringify(this.developParams(1, false)));
-    this.sendAreas(ownAreaFrame(geometry), 1);
-    this.sendSpots(ownAreaFrame(geometry));
+    this.areaSync.sendAreas(ownAreaFrame(geometry), 1);
+    this.areaSync.sendSpots(ownAreaFrame(geometry));
     this.forgetSizedState();
   }
 
@@ -3555,7 +3305,7 @@ class PhotoEngine implements DevelopEngine {
     window.removeEventListener(GPU_LOST_EVENT, this.handleGpuLost);
     this.canvas.removeEventListener('webglcontextlost', this.handleGpuLost);
     this.lostListeners.clear();
-    this.refusalListeners.clear();
+    this.refusals.dispose();
     this.loadAbort?.abort();
     this.upgrade.cancel();
     this.detailLoad?.abort();
