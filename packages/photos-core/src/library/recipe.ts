@@ -18,9 +18,9 @@
  * (`spots.<id>.…`) with a tombstone, like areas; a spot's shape and its
  * source are one object leaf each (`spots.<id>.shape`, `spots.<id>.source`).
  *
- * Controls added after the first release count in `recipeHash` only when
- * they differ from their default (`LATER_PATHS`, `LATER_GROUPS`), so a
- * recipe written before them keeps its hash and its stored previews.
+ * A setting added once libraries hold recipes counts in `recipeHash` only
+ * when it differs from its default (`ADDED_SETTINGS`), so adding it keeps
+ * every stored hash and preview.
  */
 
 import type { Json } from './types';
@@ -307,8 +307,7 @@ export type Area = {
    * through the area's mask. Leaves are `areas.<id>.fx.<recipe path>`.
    * Here a sharpness or noise leaf left null is none (0): an area has no
    * photo default of its own. Its PHOTO_DEFAULT_PATHS leaves are null here
-   * for none and written as 0 in its paths (as before they could be null),
-   * so a hash is unchanged; a 0 there reads back as null.
+   * for none, in its paths too; a 0 there reads back as null.
    */
   readonly effects: Recipe;
   /**
@@ -685,11 +684,6 @@ const AREA_FX = 'fx.';
 /** The leaves whose default is the photo's own (`detail-defaults.ts`): null in a recipe until set. */
 export const PHOTO_DEFAULT_PATHS: ReadonlySet<string> = new Set(['sharpness.amount', 'sharpness.edges', 'noise.luminance', 'noise.color']);
 
-/** An area's own value of recipe path `path` as its leaf holds it: unset (null) at a PHOTO_DEFAULT_PATHS leaf is 0 there. */
-function areaEffectLeaf(path: string, value: RecipeLeaf | undefined): RecipeLeaf {
-  return value ?? (PHOTO_DEFAULT_PATHS.has(path) ? 0 : null);
-}
-
 /**
  * Whether a recipe path ('tone.whites', 'curves.red') is a setting an area
  * can also have of its own. Exposure, contrast, highlights, shadows,
@@ -872,12 +866,9 @@ export function recipeToPaths(recipe: Recipe): Readonly<Record<string, RecipeLea
 const pathsByArea = new WeakMap<Area, Readonly<Record<string, RecipeLeaf>>>();
 
 /**
- * An area's leaves, by full recipe path. An area whose mask is one linear
- * or radial base and no parts writes exactly the leaves areas had before
- * masks were made of components (`kind`, `geometry`, …), so its hash is
- * unchanged; for the same reason its own effects' unset PHOTO_DEFAULT_PATHS
- * leaves are written as 0, never null (`areaEffectLeaf`). Worked out once
- * per area object, and frozen.
+ * An area's leaves, by full recipe path: its base component in the area's
+ * own leaves (`kind`, `geometry`, …), its other components as parts, and
+ * its own effects under `fx.`. Worked out once per area object, and frozen.
  */
 function areaPaths(area: Area): Readonly<Record<string, RecipeLeaf>> {
   const known = pathsByArea.get(area);
@@ -893,7 +884,7 @@ function areaPaths(area: Area): Readonly<Record<string, RecipeLeaf>> {
   out[`${p}name`] = area.name;
   for (const key of AREA_ADJUSTMENTS) out[`${p}adjustments.${key}`] = area.adjustments[key];
   const effects = recipeToPaths(area.effects ?? DEFAULT_RECIPE);
-  for (const path of areaEffectPaths()) out[`${p}${AREA_FX}${path}`] = areaEffectLeaf(path, effects[path]);
+  for (const path of areaEffectPaths()) out[`${p}${AREA_FX}${path}`] = effects[path] ?? null;
   for (const c of components) {
     if (c === base) continue;
     const pp = `${p}parts.${c.id}.`;
@@ -1460,7 +1451,7 @@ function readsAsDefault(path: string, value: unknown): boolean {
   if (value === undefined) return true;
   if (path.startsWith('curves.')) return curveFrom(value) === IDENTITY_CURVE;
   if (path.startsWith('colorCurves.')) return colorCurveFrom(path.slice('colorCurves.'.length) as ColorCurve, value) === NEUTRAL_COLOR_CURVE;
-  if (PHOTO_DEFAULT_PATHS.has(path)) return clamp(path, value, 0) === 0;
+  if (PHOTO_DEFAULT_PATHS.has(path)) return value === null || clamp(path, value, 0) === 0;
   const fallback = DEFAULT_PATHS[path];
   return typeof fallback === 'number' && Object.is(clamp(path, value, fallback), fallback);
 }
@@ -1497,7 +1488,7 @@ function areaLeafJson(path: string, value: unknown): Json | undefined {
   if (field.startsWith(AREA_FX)) {
     const effect = field.slice(AREA_FX.length);
     if (!areaEffectPaths().includes(effect)) return undefined;
-    return recipeLeafJson(areaEffectLeaf(effect, recipeToPaths(recipeFromPaths({ [effect]: value }))[effect]));
+    return recipeLeafJson(recipeToPaths(recipeFromPaths({ [effect]: value }))[effect] ?? null);
   }
   const part = PART_FIELD.exec(field);
   if (part?.[1] !== undefined && part[2] !== undefined) {
@@ -2212,41 +2203,27 @@ function readRecipe(paths: Readonly<Record<string, unknown>>, kept: KeptAreas | 
   };
 }
 
-const LATER_GROUPS = ['calibration.', 'curves.', 'colorCurves.', 'colorByHue.', 'colorGrading.', 'localContrast.', 'sharpness.', 'noise.', 'lens.', 'bwMix.', 'spots.', 'defringe.'];
-const LATER_PATHS: ReadonlySet<string> = new Set([
-  'profile.amount',
-  'framing.angle',
-  'framing.flipV',
-  'framing.perspective.vertical',
-  'framing.perspective.horizontal',
-  'framing.perspective.focal',
-  'finish.vignetteSize',
-  'finish.vignetteRoundness',
-  'finish.vignetteFeather',
-  'finish.grain.amount',
-  'finish.grain.size',
-  'finish.grain.roughness',
-]);
+/**
+ * Settings added after libraries hold recipes: a group's prefix
+ * ('defringe.') or one path ('finish.grain.size'). Each counts in
+ * `recipeHash` only when it differs from its default, for the photo and
+ * for an area's own effects, so adding a setting leaves every stored hash,
+ * and so every stored preview, as it was. A new group or control goes here
+ * when it is added. Emptied before launch (2 Dec 2026): every setting known
+ * then counts in the hash always.
+ */
+const ADDED_SETTINGS: readonly string[] = [];
 
-function isLaterPath(path: string): boolean {
-  return LATER_PATHS.has(path) || LATER_GROUPS.some((g) => path.startsWith(g));
+function isAddedSetting(path: string): boolean {
+  return ADDED_SETTINGS.some((added) => (added.endsWith('.') ? path.startsWith(added) : path === added));
 }
 
-/**
- * An area's own effects added after areas had effects: every area writes
- * all its effect leaves, so these count in the hash only when set, as
- * `LATER_GROUPS` do for the photo.
- */
-const LATER_AREA_EFFECT_GROUPS = ['colorCurves.'];
-
-/** Whether `path` is a later control (the photo's, or one of an area's own effects) at its default. */
-function isUnsetLaterPath(path: string, value: RecipeLeaf | undefined): boolean {
-  if (isLaterPath(path)) return JSON.stringify(value) === JSON.stringify(DEFAULT_PATHS[path]);
-  if (!path.startsWith('areas.')) return false;
-  const field = AREA_PATH.exec(path)?.[2];
-  if (!field?.startsWith(AREA_FX)) return false;
-  const effect = field.slice(AREA_FX.length);
-  return LATER_AREA_EFFECT_GROUPS.some((g) => effect.startsWith(g)) && JSON.stringify(value) === JSON.stringify(DEFAULT_PATHS[effect]);
+/** Whether `path` (the photo's, or one of an area's own effects) is an added setting at its default. */
+function isUnsetAddedSetting(path: string, value: RecipeLeaf | undefined): boolean {
+  if (ADDED_SETTINGS.length === 0) return false;
+  const effect = path.startsWith('areas.') ? AREA_PATH.exec(path)?.[2] : undefined;
+  const setting = effect === undefined ? path : effect.startsWith(AREA_FX) ? effect.slice(AREA_FX.length) : null;
+  return setting !== null && isAddedSetting(setting) && JSON.stringify(value ?? null) === JSON.stringify(DEFAULT_PATHS[setting] ?? null);
 }
 
 /** Whether the recipe changes nothing (shows the badge-free tile). */
@@ -2261,8 +2238,7 @@ export function isDefaultRecipe(recipe: Recipe): boolean {
 export function recipeHash(recipe: Recipe): string {
   const paths = recipeToPaths(recipe);
   const text = Object.keys(paths)
-    // Controls added after the first release count only when set, so older recipes keep their hash.
-    .filter((k) => !isUnsetLaterPath(k, paths[k]))
+    .filter((k) => !isUnsetAddedSetting(k, paths[k]))
     .sort()
     .map((k) => `${k}=${JSON.stringify(paths[k])}`)
     .join('\n');

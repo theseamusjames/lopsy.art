@@ -134,7 +134,7 @@ describe('recipeHash', () => {
     expect(recipeHash(a)).toBe(recipeHash(b));
     expect(recipeHash(a)).toMatch(/^[0-9a-f]{16}$/);
     // Pinned so a change to the hash (which invalidates every stored preview) is deliberate.
-    expect(recipeHash(DEFAULT_RECIPE)).toBe('7f20cac1cb53c8fd');
+    expect(recipeHash(DEFAULT_RECIPE)).toBe('17459676559fc372');
   });
 
   it('changes when any leaf changes', () => {
@@ -231,8 +231,8 @@ describe('curves, colour by hue and colour grading', () => {
     }
   });
 
-  it('keep older recipes’ hashes, and change the hash when a curve point moves', () => {
-    expect(recipeHash(DEFAULT_RECIPE)).toBe('7f20cac1cb53c8fd');
+  it('keep the default hash, and change the hash when a curve point moves', () => {
+    expect(recipeHash(DEFAULT_RECIPE)).toBe('17459676559fc372');
     const a = recipeFromPaths({ 'curves.luminance': [{ x: 0, y: 0 }, { x: 0.5, y: 0.6 }, { x: 1, y: 1 }] });
     const b = recipeFromPaths({ 'curves.luminance': [{ x: 0, y: 0 }, { x: 0.5, y: 0.61 }, { x: 1, y: 1 }] });
     expect(recipeHash(a)).not.toBe(recipeHash(DEFAULT_RECIPE));
@@ -244,15 +244,15 @@ describe('curves, colour by hue and colour grading', () => {
 });
 
 describe('profile amount and camera calibration', () => {
-  it('default to rendering as before and keep older recipes’ hashes', () => {
+  it('default to rendering as before and keep the hash at their defaults', () => {
     expect(DEFAULT_RECIPE.profile.amount).toBe(100);
     expect(Object.values(DEFAULT_RECIPE.calibration).every((v) => v === 0)).toBe(true);
-    // An edited recipe written before these leaves existed keeps its hash.
+    // Writing these leaves at their defaults keeps the hash.
     const older = { 'tone.exposure': 0.5, 'profile.id': 'neutral' };
     const pinned = recipeHash(recipeFromPaths(older));
-    expect(pinned).toBe('18d35a6603a42344');
+    expect(pinned).toBe('c8cc3c1da2bf1c43');
     expect(recipeHash(recipeFromPaths({ ...older, 'profile.amount': 100, 'calibration.redHue': 0, 'calibration.shadowTint': 0 }))).toBe(pinned);
-    expect(recipeHash(DEFAULT_RECIPE)).toBe('7f20cac1cb53c8fd');
+    expect(recipeHash(DEFAULT_RECIPE)).toBe('17459676559fc372');
     expect(recipeHash(recipeFromPaths({ 'profile.amount': 80 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
     expect(recipeHash(recipeFromPaths({ 'calibration.blueSaturation': 1 }))).not.toBe(recipeHash(DEFAULT_RECIPE));
   });
@@ -343,8 +343,8 @@ describe('colour curves', () => {
     }
   });
 
-  it('keep older recipes’ hashes, masks’ included, and change the hash once bent', () => {
-    expect(recipeHash(recipeFromPaths({ 'colorCurves.hueByHue': [] }))).toBe('7f20cac1cb53c8fd');
+  it('keep the default hash, masks’ included, and change the hash once bent', () => {
+    expect(recipeHash(recipeFromPaths({ 'colorCurves.hueByHue': [] }))).toBe('17459676559fc372');
     const bent = recipeFromPaths({ 'colorCurves.hueByHue': bump });
     expect(isDefaultRecipe(bent)).toBe(false);
     expect(recipeHash(bent)).not.toBe(recipeHash(recipeFromPaths({ 'colorCurves.saturationByHue': bump })));

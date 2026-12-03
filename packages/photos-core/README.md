@@ -187,7 +187,7 @@ library (`lock.ts`) allows one writer per device.
     (`purpleHue`, `purpleWidth`, `greenHue`, `greenWidth`). A centre and a
     width, not two ends, so leaves merged from two devices always make a
     range. It is part of the Lens group (copied, pasted and saved in
-    presets with it), and a later group (`LATER_GROUPS`).
+    presets with it).
   - `recipeFromPaths` validates and clamps every leaf, using `RECIPE_RANGES`
     and `rangeForPath`, and ignores unknown paths.
   - A recipe is a value: never changed once made. `recipeToPaths` and
@@ -206,9 +206,11 @@ library (`lock.ts`) allows one writer per device.
     photo's own default, which `library/detail-defaults.ts` `detailOf`
     resolves from the photo's format and ISO. The recipe and its hash
     never hold the resolved number, so copies and presets carry "unset".
-  - Controls added after the first release (`LATER_PATHS`, `LATER_GROUPS`)
-    count in `recipeHash` only when they are set. New fields must keep
-    existing hashes, or every stored preview goes stale.
+  - A setting added from now on goes in `ADDED_SETTINGS` (recipe.ts): it
+    counts in `recipeHash` only when set, so existing hashes are kept;
+    otherwise every stored preview goes stale. The list was emptied
+    before launch (2 Dec 2026), when every setting then known began to
+    count always.
 - **Newer pipelines are never written** (`library/pipeline.ts`). A
   version whose `recipe.pipeline` is newer than this build's
   `PIPELINE_VERSION` was edited on a newer build; this build reads only
