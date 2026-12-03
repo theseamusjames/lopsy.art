@@ -1046,7 +1046,10 @@ export class SyncEngine {
       clearRows = false;
       if (this.lost) return;
     }
-    const last: PendingPatch = { ...next, append, rows: new Map(rows.map((r) => [r.key, r])), clearRows };
+    const last: PendingPatch = { ...next, append };
+    // Only what is left of the rows; a write with none stays a write without state (see salvage).
+    if (next.rows !== undefined) last.rows = new Map(rows.map((r) => [r.key, r]));
+    if (next.clearRows) last.clearRows = clearRows;
     const merged = toPatch(last, vector);
     try {
       await this.writeDevice(merged);
