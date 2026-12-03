@@ -518,8 +518,8 @@ class PhotoEngine implements DevelopEngine {
     };
     this.areaSync = new AreaSync(syncHost);
     this.legacySync = new LegacyStageSync(syncHost);
-    // A profile the recipe names may be read after the photo opened: the recipe is applied again then.
     this.rawPhoto = new RawPhoto({ engine, path: this.path, send: (what, call) => this.send(what, call), invalidate: () => this.invalidate(), recipe: () => this.recipe });
+    // A profile the recipe names may be read after the photo opened: the recipe is applied again then.
     this.stopCameraProfiles = subscribeCameraProfiles(() => {
       if (this.isDisposed || !this.rawPhoto.isRaw() || !this.sourceSize) return;
       this.rawPhoto.forgetSent();
