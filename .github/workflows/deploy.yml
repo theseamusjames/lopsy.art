@@ -46,12 +46,15 @@ jobs:
       - name: Check tutorial projects are on R2
         run: pnpm run tutorial:check
 
+      # Wrangler straight from pnpm, pinned. wrangler-action looks for it in
+      # the workspace and, when it is not there, runs `pnpm add` at the
+      # workspace root, which pnpm refuses (ERR_PNPM_ADDING_TO_ROOT).
+      # 3.90.0 is the version the action installed while the repo was on npm.
       - name: Deploy Lopsy to Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy apps/lopsy-web/dist --project-name=lopsy-art
+        run: pnpm dlx wrangler@3.90.0 pages deploy apps/lopsy-web/dist --project-name=lopsy-art
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       # After Lopsy, so a failing Photonamous step never holds Lopsy back. It
       # reuses the engine Lopsy's build compiled. The Google settings are
@@ -68,8 +71,7 @@ jobs:
 
       - name: Deploy Photonamous to Cloudflare Pages
         if: vars.DEPLOY_PHOTONAMOUS == 'true'
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy apps/photonamous/dist --project-name=${{ vars.PHOTONAMOUS_PAGES_PROJECT || 'photonamous' }}
+        run: pnpm dlx wrangler@3.90.0 pages deploy apps/photonamous/dist --project-name=${{ vars.PHOTONAMOUS_PAGES_PROJECT || 'photonamous' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
