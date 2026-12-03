@@ -752,7 +752,7 @@ pnpm run wasm:build:e2e
 pnpm run test:e2e:prod <file>.spec.ts
 ```
 
-The WASM build **must** be present in `src/engine-wasm/pkg/` or the app
+The WASM build **must** be present in `packages/engine-web/pkg/` or the app
 fails to initialise and every test times out in `waitForStore`. The
 dev server emits a "WASM is stale" warning when the Rust sources are
 newer than the compiled output — heed it.

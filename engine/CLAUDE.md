@@ -521,10 +521,10 @@ change a `.wgsl` file.
 ### Build
 
 ```bash
-cd engine && wasm-pack build hosts/wasm --target web --out-dir ../../../apps/lopsy-web/src/engine-wasm/pkg
+cd engine && wasm-pack build hosts/wasm --target web --out-dir ../../../packages/engine-web/pkg
 ```
 
-Output goes to `apps/lopsy-web/src/engine-wasm/pkg/` (gitignored generated files). The JS bridge in `apps/lopsy-web/src/engine-wasm/wasm-bridge.ts` re-exports typed functions from the pkg.
+Output goes to `packages/engine-web/pkg/` (gitignored generated files; the build scripts are that package's, `@lopsy/engine-web`). Both apps import it as `@lopsy/engine-web/pkg/lopsy_wasm`; Lopsy's bridge, `apps/lopsy-web/src/engine-wasm/wasm-bridge.ts`, re-exports typed functions from it, and Photonamous' is `apps/photonamous/src/engine/wasm.ts`.
 
 ### Compositor Pipeline (`compositor.rs`)
 
@@ -547,7 +547,7 @@ Effect images (glows, shadow, stroke) are cached per layer in the live composito
 ```bash
 # From the repository root. ALWAYS use pnpm run for the wasm builds, never wasm-pack directly
 pnpm run wasm:build
-pnpm run wasm:build:wgpu   # the wgpu backend, into apps/lopsy-web/src/engine-wasm/pkg-wgpu
+pnpm run wasm:build:wgpu   # the wgpu backend, into packages/engine-web/pkg-wgpu
 pnpm run wasm:test         # cargo test: every default member, on the WebGL configuration
 pnpm run wasm:test:wgpu    # the wgpu backend's Rust tests and the command-line host's, on this machine's GPU
 pnpm run wgsl:check        # every shader's WGSL through headless Chromium's WebGPU

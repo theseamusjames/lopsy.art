@@ -172,7 +172,7 @@ shared notes folder (`engine-worker-*`), outside the repository.
 ## 3. Inventory
 
 **Entries into the engine.** Seven files import the engine package
-(`@lopsy/engine-pkg/…`): `develop-engine.ts`, `wasm.ts`,
+(`@lopsy/engine-web/pkg/…`): `develop-engine.ts`, `wasm.ts`,
 `export-photo.ts`, `engine-files.ts`, `raw/raw-decode.ts`,
 `raw/raw-worker.ts` and `app/export-capabilities.ts`. Three more import
 Lopsy's helpers beside it (`renderer-choice.ts`, `engine-status.ts`,
@@ -207,7 +207,7 @@ written):
 | `develop-engine.ts:1247-1253, 2724-2750` | `ResizeObserver`, `getBoundingClientRect`, `window.devicePixelRatio` |
 | `develop-engine.ts:1220, 3975` | the `lopsy-gpu-lost` event on `window` |
 | `develop-engine.ts:1222-1246, 3236-3240, 3460`; `wasm.ts:120-127` | the development handles on `window` |
-| `engine-status.ts`, `@lopsy/engine-wasm/display` | `matchMedia` for Display P3 and HDR |
+| `engine-status.ts`, `@lopsy/engine-web/display` | `matchMedia` for Display P3 and HDR |
 | `watermark-canvas.ts:78-81` | `document.fonts.load`, `document.createElement('canvas')` |
 | `export-photo.ts:51-62` | an `HTMLCanvasElement` handed to `setExportWatermark` |
 | `develop-override.ts`, `renderer-choice.ts` | `location.search` (a worker's is its own script's), `sessionStorage` |

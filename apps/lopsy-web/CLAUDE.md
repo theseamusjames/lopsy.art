@@ -76,14 +76,17 @@ src/
     engine-sync.ts    # Syncs Zustand state → WASM engine each frame
     gpu-pixel-access.ts  # GPU texture readback/upload helpers
     wasm-bridge.ts    # Typed wrappers around WASM exports
-    pkg/              # wasm-pack build output (generated, do not edit)
+                      # The wasm-pack output and the TypeScript Photonamous
+                      # shares (renderer choice, readbacks, curves, grading)
+                      # are in ../../packages/engine-web (@lopsy/engine-web)
   layers/           # Layer model, blend modes, masks
   history/          # Undo/redo system
   selection/        # Selection model and operations
   filters/          # Filter implementations (blur, sharpen, noise, etc.)
                     # Adjustment node definitions also live here (see
-                    # adjustment-node-utils.ts and the per-type LUT
-                    # builders in curves.ts / levels.ts). The Adjustments
+                    # adjustment-node-utils.ts, levels.ts, and the curve
+                    # and grade builders shared with Photonamous in
+                    # @lopsy/engine-web/curves and color-grading). The Adjustments
                     # UI lives at panels/AdjustmentsPanel/ — there is no
                     # separate src/adjustments/ directory.
   icons/            # Custom SVG icon components (Lucide style)
@@ -103,7 +106,8 @@ e2e/                # Playwright end-to-end tests
 ```
 
 The Rust engine is not in this directory: it is `../../engine/`, built
-into `src/engine-wasm/pkg/` by `pnpm run wasm:build`. Neither is the UI this
+into `../../packages/engine-web/pkg/` by `pnpm run wasm:build` and imported
+as `@lopsy/engine-web/pkg/lopsy_wasm`. Neither is the UI this
 app shares with Photonamous: the design tokens, reset and fonts, the Slider
 and the rest of `@lopsy/ui` are in `../../packages/ui/` (its `README.md`
 lists them). `src/main.tsx` imports the three stylesheets from there.
@@ -133,11 +137,12 @@ own rules, including how to add a function JS can call, are in
 
 ### Two builds, one page
 
-`pnpm run build` builds the engine twice: WebGL (`pkg/`, the default) and
-wgpu (`pkg-wgpu/`). `wasm-bridge.ts` imports `./pkg/lopsy_wasm`, which
-Vite resolves to a generated module (`scripts/vite-plugin-renderer.ts`,
-source in `src/engine-wasm/renderer-selector.ts`) that forwards each call
-to the build this page load chose (`renderer-choice.ts`: `?renderer=`,
+`pnpm run build` builds the engine twice into `packages/engine-web`:
+WebGL (`pkg/`, the default) and wgpu (`pkg-wgpu/`). `wasm-bridge.ts`
+imports `@lopsy/engine-web/pkg/lopsy_wasm`, which Vite resolves to a
+generated module (the package's `vite/vite-plugin-renderer.ts`, source in
+its `src/renderer-selector.ts`) that forwards each call to the build this
+page load chose (its `src/renderer-choice.ts`: `?renderer=`,
 then View > Renderer, then `LOPSY_RENDERER`, else WebGL). Code that must
 differ by backend asks `isWgpuRenderer()` in `engine-state.ts`; there
 should be very little of it.
@@ -386,7 +391,7 @@ pnpm run typecheck    # tsc --noEmit
 
 # Rust/WASM engine — ALWAYS use pnpm run, never call wasm-pack directly
 pnpm run wasm:build
-pnpm run wasm:build:wgpu   # the wgpu backend, into src/engine-wasm/pkg-wgpu. A page loads it for
+pnpm run wasm:build:wgpu   # the wgpu backend, into packages/engine-web/pkg-wgpu. A page loads it for
                           # /?renderer=wgpu, or every page does with LOPSY_RENDERER=wgpu
 pnpm run wasm:build:e2e    # for e2e runs: the `e2e` cargo profile (no LTO) and no wasm-opt, into
                           # the same pkg; renders exactly as the release build. Also wasm:build:wgpu:e2e

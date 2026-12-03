@@ -610,7 +610,7 @@ Lopsy is a fully static, client-side application. No backend, no server-side ren
   1. On every PR: build WASM (`wasm-pack build`), lint, type-check, unit tests (Vitest), Vite build, E2E tests (Playwright against the build preview).
   2. On merge to `main`: Cloudflare Pages auto-deploys production.
   3. Storybook build and deploy on merge to `main`.
-- WASM build output (`src/engine-wasm/pkg/`) is committed to the repo so Cloudflare Pages can build without Rust toolchain.
+- WASM build output (`packages/engine-web/pkg/`) is generated and git-ignored; CI and the deploy build it with wasm-pack.
 - Build output is small (target < 500KB gzipped for initial JS load + ~200KB WASM, excluding user-loaded images).
 
 ### Caching & Performance
@@ -716,7 +716,7 @@ E2E tests run in a real browser via Playwright. They validate complete user work
 - **E2E tests**: Playwright (Chromium). Tests run against the full app with the WASM engine loaded. Pixel assertions use helper functions that read from the GPU via `readLayerAsImageData()` or composite sampling via `sampleColor()`. Use `getCompositePixelAt()` for post-compositing assertions (what the user sees) and `getPixelAt()` for per-layer JS-side data (when available).
 - **Visual regression**: Screenshot comparison for rendering tests where pixel-exact output matters (filters, blend modes, brush rendering). Playwright's built-in screenshot diffing or a tool like `pixelmatch`.
 - **CI**: Run unit tests on every PR. Run E2E suite on every PR against a preview deploy. Visual regression runs nightly or on release branches.
-- **WASM rebuild**: E2E tests require a current WASM build in `src/engine-wasm/pkg/`. If Rust code changes, rebuild with `wasm-pack build` before running tests.
+- **WASM rebuild**: E2E tests require a current WASM build in `packages/engine-web/pkg/`. If Rust code changes, rebuild with `pnpm run wasm:build:e2e` before running tests.
 
 ---
 

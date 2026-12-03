@@ -134,7 +134,7 @@ what each piece is and what it lacks for this app.
 | Colour matrices | One ColorMatrix per Fujifilm sensor generation (`color_matrix_for_model`) | Temperature and tint in kelvin need two illuminants per camera (8: E9). |
 | Adjustments | `engine/src/imaging/adjustments.rs` and `gpu/shaders/filters/adjustments.wgsl`: exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, curves, levels, hue/saturation, colour balance, black & white, channel mixer, colour grading, vignette | Display-referred: 0..1, gamma-encoded, 256-entry LUTs, clamped (`apps/lopsy-web/docs/hdr-support.md`). Useful as reference math; develop needs float versions without clamping. |
 | GPU plumbing | The pass layer, typed uniforms, WGSL shaders, a wgpu (WebGPU) backend with a WebGL fallback, async readbacks, an HDR canvas on wgpu | One document and one canvas per engine instance; `createEngine` takes only an `HtmlCanvasElement`. Background rendering needs a worker-hosted or headless engine (E1). |
-| Encoders | `engine/core/src/export.rs`: 16-bit PNG, ICC profiles (sRGB, Display P3, Rec. 2020, linear). The browser encodes JPEG and WebP, and `apps/lopsy-web/src/utils/image-metadata.ts` adds ICC and comments. | No TIFF writer. No EXIF or XMP writer. |
+| Encoders | `engine/core/src/export.rs`: 16-bit PNG, ICC profiles (sRGB, Display P3, Rec. 2020, linear). The browser encodes JPEG and WebP, and `@lopsy/image-metadata` (`packages/image-metadata`) adds ICC and comments. | No TIFF writer. No EXIF or XMP writer. |
 | Thumbnails | `engine/src/document/thumbnail_gpu.rs`: box-filtered GPU thumbnails | Fine as is. |
 | UI components | `Slider`, `NumberInput`, `CurveEditor`, `ColorWheel`, `ColorPicker`, `ContextMenu`, `Toasts`, `ModalHost`, `Button`, `IconButton`, and the keyboard-shortcut customization system | Live inside `apps/lopsy-web/src`; need moving to a shared package. |
 | Command-line host | `engine/hosts/cli` runs the engine on a native GPU | No `develop` command yet. Golden-image tests will use one (10). |
@@ -518,7 +518,7 @@ apps' stores and test suites.
 
 **Engine bundle.** Both apps load the same engine wasm, so the develop
 code grows Lopsy's bundle too. That is accepted, measured with
-`scripts/check-bundle-size.mjs`, and revisited if the engine grows by
+`packages/engine-web/scripts/check-bundle-size.mjs`, and revisited if the engine grows by
 more than 15 %. Each app serves its own copy from its own origin, so a
 user who opens both downloads it twice. Browsers partition their caches
 by site, so one shared URL would not avoid that.
@@ -1053,7 +1053,7 @@ transfer function) in the worker-hosted engine.
 - An EXIF and XMP writer (E10) copies the chosen subset: camera and
   exposure, copyright and contact, title, caption, keywords, and location
   only when the user keeps it.
-- It extends `apps/lopsy-web/src/utils/image-metadata.ts`, which already
+- It extends `@lopsy/image-metadata` (`packages/image-metadata`), which already
   inserts ICC profiles and comments.
 
 **Packaging and queue.**
@@ -1690,8 +1690,11 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
 ### Where it departs from the design
 
 - **Phase 0's package moves were done only in part.** `packages/engine-web`
-  does not exist: Photonamous imports Lopsy's engine package from
-  `apps/lopsy-web`. `packages/ui` has the tokens, reset and fonts, the
+  holds the two wasm builds, the renderer choice and its Vite plugin,
+  ordered readbacks, the display, the tone curves and the colour grade
+  block, and `packages/image-metadata` the colour tagging of encoded files;
+  each app keeps its own typed bridge (Lopsy's `wasm-bridge.ts`,
+  Photonamous' `src/engine/wasm.ts`) and decode workers. `packages/ui` has the tokens, reset and fonts, the
   Slider, Menu, Button, IconButton, the point curve editor, the inline name
   field and the accessibility helpers; the other components each app shows
   (Modal, Popover and the rest) are still its own.

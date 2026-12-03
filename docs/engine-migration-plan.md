@@ -200,7 +200,7 @@ Bundle size and initial load time are tracked through the whole
 migration, not only at the end.
 
 **Bundle size, every PR.** `npm run wasm:size`
-(`apps/lopsy-web/scripts/check-bundle-size.mjs`) runs in the CI wasm build job. It
+(`packages/engine-web/scripts/check-bundle-size.mjs`) runs in the CI wasm build job. It
 measures the wasm binary and its JS glue, raw and gzipped, and fails if
 either is more than 3% over the budget recorded in the script, unless
 the PR raises the budget explicitly. The margin absorbs toolchain drift.
@@ -1197,7 +1197,7 @@ signature in the table, with wgpu 30.0.1 behind them and no device:
 creating a context failed, and each operation reported failure the way
 the WebGL one does for a missing texture. `npm run wasm:build:wgpu`
 builds it to
-`apps/lopsy-web/src/engine-wasm/pkg-wgpu/`, and CI builds it after the default
+`packages/engine-web/pkg-wgpu/` (then `apps/lopsy-web/src/engine-wasm/pkg-wgpu/`), and CI builds it after the default
 artifact and prints its size. That size (4,128,980 bytes of wasm then)
 says nothing yet: with no pass drawing, most of the engine is removed as
 dead code.
@@ -1253,8 +1253,8 @@ There is no automated test of the wgpu build in a browser yet.
 
 *Loading the second build (6.2, #1722).* The dev server puts a generated
 module between `wasm-bridge.ts` and the engine package
-(`apps/lopsy-web/scripts/vite-plugin-renderer.ts`, source in
-`apps/lopsy-web/src/engine-wasm/renderer-selector.ts`). It awaits one of the two builds
+(now `packages/engine-web/vite/vite-plugin-renderer.ts`, source in
+`packages/engine-web/src/renderer-selector.ts`). It awaits one of the two builds
 and re-exports its names: `?renderer=wgpu` picks `pkg-wgpu`,
 `?renderer=webgl` picks `pkg`, and a page that names neither gets
 `LOPSY_RENDERER`, or WebGL when that is unset. Playwright runs against
