@@ -25,7 +25,7 @@ const ACCEPT = photoAccept(['.xmp']);
 export function InterruptedImport() {
   const summary = useUi((s) => s.interruptedImport);
   const session = useUi((s) => s.connection?.session ?? null);
-  const setPendingImport = useUi((s) => s.setPendingImport);
+  const askImport = useUi((s) => s.askImport);
   const [showList, setShowList] = useState(false);
   const filesRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
@@ -45,7 +45,7 @@ export function InterruptedImport() {
   const onPicked = (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (files.length > 0) setPendingImport(files);
+    askImport(files);
   };
   const text = missingFilesText(summary.missing);
   const copy = () => {

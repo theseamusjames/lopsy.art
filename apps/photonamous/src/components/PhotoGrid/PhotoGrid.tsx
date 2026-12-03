@@ -52,7 +52,7 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
   const setGridColumns = useUi((s) => s.setGridColumns);
   const setMode = useUi((s) => s.setMode);
   // The layers that take focus from the grid while they are open: a viewer, a dialog, the Edit view.
-  const layer = useUi((s) => `${s.mode}:${s.dialog !== null && s.dialog !== 'help' && s.dialog !== 'sync'}:${s.editing !== null}`);
+  const layer = useUi((s) => `${s.mode}:${s.dialog !== null}:${s.editing !== null}`);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;

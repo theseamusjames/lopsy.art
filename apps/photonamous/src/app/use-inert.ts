@@ -1,13 +1,4 @@
 import { useEffect, useLayoutEffect, type RefObject } from 'react';
-import type { DialogName } from './store';
-
-/**
- * Whether a dialog is one that covers the app (aria-modal made true): all
- * but the shortcut list and the saving panel, which sit beside the work.
- */
-export function dialogCovers(dialog: DialogName): boolean {
-  return dialog !== null && dialog !== 'help' && dialog !== 'sync';
-}
 
 /**
  * Puts an element out of reach while something covers it. Inert comes a

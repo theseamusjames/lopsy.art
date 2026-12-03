@@ -2,7 +2,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { getBackend } from './app/backend-registry';
 import { ConnectCancelled, type ConnectOptions, type ReconnectOffer, type StorageChoice } from './app/backend';
 import { useUi } from './app/store';
-import { dialogCovers, useInert } from './app/use-inert';
+import { useInert } from './app/use-inert';
 import { useIsMobile } from './app/mobile';
 import { LibraryBusyError } from '@lopsy/photos-core/library/lock';
 import { Toasts } from './components/Toasts/Toasts';
@@ -30,7 +30,7 @@ export function App() {
   const isFullScreen = useUi((s) => s.mode === 'cull' && s.editing === null);
   // A dialog opened from the header while editing covers the Edit view as it covers the library.
   const editFrame = useRef<HTMLDivElement>(null);
-  useInert(editFrame, useUi((s) => dialogCovers(s.dialog)));
+  useInert(editFrame, useUi((s) => s.dialog !== null));
   // A phone has no status bar: the screen's foot is the gallery's size bar, or the Edit view's menu.
   const isMobile = useIsMobile();
   const [offer, setOffer] = useState<ReconnectOffer | null>(null);

@@ -35,7 +35,7 @@ export function DropZone() {
       setReading(true);
       filesFromDataTransfer(e.dataTransfer)
         .then((files) => {
-          if (files.length > 0) useUi.getState().setPendingImport(files);
+          useUi.getState().askImport(files);
         })
         .catch((error: unknown) => console.warn('Could not read the dropped files', error))
         .finally(() => setReading(false));

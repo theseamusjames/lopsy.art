@@ -76,7 +76,7 @@ interface DataSettingsProps {
  */
 export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
   const session = useSession();
-  const openDialog = useUi((s) => s.openDialog);
+  const closeDialog = useUi((s) => s.closeDialog);
   const [clearing, setClearing] = useState(false);
   const [cleared, setCleared] = useState('');
   const [checking, setChecking] = useState(false);
@@ -140,7 +140,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
   const addOrphans = () => {
     if (!report) return;
     startImportJob(session, getBackend().addOrphans(session, report.orphans));
-    openDialog(null);
+    closeDialog();
   };
 
   return (

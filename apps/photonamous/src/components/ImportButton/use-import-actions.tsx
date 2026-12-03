@@ -28,7 +28,7 @@ export interface ImportActions {
 export function useImportActions(): ImportActions {
   const filesRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
-  const setPendingImport = useUi((s) => s.setPendingImport);
+  const askImport = useUi((s) => s.askImport);
   const session = useUi((s) => s.connection?.session ?? null);
 
   /** Google's Picker, while it is open in the page: aborting closes it. */
@@ -50,7 +50,7 @@ export function useImportActions(): ImportActions {
   const onPicked = (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (files.length > 0) setPendingImport(files);
+    askImport(files);
   };
 
   return {

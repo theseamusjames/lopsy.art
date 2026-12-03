@@ -13,10 +13,9 @@ import { track } from '../../app/track';
 import styles from './ImportSheet.module.css';
 
 /** Before an import starts: what is about to come in, and the RAW+JPEG choice. */
-export function ImportSheet() {
+export function ImportSheet({ files }: { readonly files: readonly File[] }) {
   const session = useSession();
-  const files = useUi((s) => s.pendingImport);
-  const setPendingImport = useUi((s) => s.setPendingImport);
+  const close = useUi((s) => s.closeDialog);
   // The job's own progress, subscribed to: the store does not change when a job finishes.
   const running = useImportProgress(useUi((s) => s.importJob));
   const busy = running !== null && !running.finished;
@@ -29,18 +28,18 @@ export function ImportSheet() {
   const [album, setAlbum] = useState('');
   const [newAlbum, setNewAlbum] = useState('');
   const [keywords, setKeywords] = useState('');
-  const duplicates = useMemo(() => likelyDuplicates(files ?? [], view.assets.values()), [files, view.assets]);
+  const duplicates = useMemo(() => likelyDuplicates(files, view.assets.values()), [files, view.assets]);
   // Chosen again after an interrupted import: how many of these are the files it did not finish.
   const interrupted = useUi((s) => s.interruptedImport);
   const finishing = useMemo(() => {
-    if (!interrupted || !files) return 0;
+    if (!interrupted) return 0;
     const missing = new Set(interrupted.missing.map((f) => `${f.byteSize}:${f.lastModified}:${f.fileName}`));
     return files.filter((f) => missing.has(`${f.size}:${f.lastModified}:${f.name}`)).length;
   }, [interrupted, files]);
   const [quota, setQuota] = useState<StorageQuota | null>(null);
 
   const summary = useMemo(
-    () => summarizeImport(files ?? [], (i) => files?.[i]?.webkitRelativePath ?? ''),
+    () => summarizeImport(files, (i) => files[i]?.webkitRelativePath ?? ''),
     [files],
   );
 
@@ -60,13 +59,11 @@ export function ImportSheet() {
   // The files left out as not photos are reported once for each pick, when the sheet says so.
   const reportedPick = useRef<readonly File[] | null>(null);
   useEffect(() => {
-    if (!files || reportedPick.current === files) return;
+    if (reportedPick.current === files) return;
     reportedPick.current = files;
     for (const error of skippedFileErrors(summary.skippedNames)) track.error(error);
   }, [files, summary.skippedNames]);
 
-  if (!files) return null;
-  const close = () => setPendingImport(null);
   const bytes = pairs === 'raw-only' ? summary.totalBytes - summary.pairJpegBytes : summary.totalBytes;
   const free = quota && quota.limitBytes !== null ? Math.max(0, quota.limitBytes - quota.usedBytes) : null;
   const tooBig = free !== null && bytes > free;
@@ -84,7 +81,7 @@ export function ImportSheet() {
     });
     startImportJob(session, job, { extras: { albumId, keywords: parseKeywords(keywords) } });
     const ui = useUi.getState();
-    ui.setPendingImport(null);
+    ui.closeDialog();
     ui.setCollection({ kind: 'recent' });
   };
 

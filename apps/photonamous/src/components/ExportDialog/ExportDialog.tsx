@@ -138,7 +138,7 @@ export function ExportDialog() {
   // The photos and versions alone: a setting or an album changing elsewhere does not redo the sizes of every photo.
   const assets = useLibrarySelector((v) => v.assets);
   const versions = useLibrarySelector((v) => v.versions);
-  const openDialog = useUi((s) => s.openDialog);
+  const closeDialog = useUi((s) => s.closeDialog);
   const job = useUi((s) => s.exportJob);
   const setExportJob = useUi((s) => s.setExportJob);
   const progress = useExportProgress(job);
@@ -362,7 +362,7 @@ export function ExportDialog() {
     if (previous && previous.getProgress().finished) setExportJob(null);
   }, [setExportJob]);
 
-  const close = () => openDialog(null);
+  const close = closeDialog;
   const start = async () => {
     if (isBlocked) return;
     let zipTarget: ZipTarget | null = null;

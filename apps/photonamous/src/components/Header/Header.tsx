@@ -24,8 +24,10 @@ import styles from './Header.module.css';
 
 export function Header() {
   const connection = useUi((s) => s.connection);
-  const dialog = useUi((s) => s.dialog);
+  const dialog = useUi((s) => s.dialog?.kind ?? null);
   const openDialog = useUi((s) => s.openDialog);
+  const popover = useUi((s) => s.popover);
+  const setPopover = useUi((s) => s.setPopover);
   // In the Edit view Export takes the photo being edited, whatever is selected under it. A number, so the arrows that
   // move the focus do not re-render the header.
   const exportCount = useUi((s) => (s.editing !== null ? 1 : s.selection.ids.size > 0 ? s.selection.ids.size : s.selection.focus !== null ? 1 : 0));
@@ -33,26 +35,26 @@ export function Header() {
   const [leaving, setLeaving] = useState(false);
   const reconnecting = useReconnecting();
   const signIn = useSignInState();
-  const closePopover = useCallback(() => openDialog(null), [openDialog]);
+  const closePopover = useCallback(() => setPopover(null), [setPopover]);
   const syncButton = useRef<HTMLButtonElement>(null);
   const helpAnchor = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
 
   // A phone has no shortcut list: one left open as the window became a phone's closes.
   useEffect(() => {
-    if (isMobile && dialog === 'help') openDialog(null);
-  }, [isMobile, dialog, openDialog]);
+    if (isMobile && popover === 'help') setPopover(null);
+  }, [isMobile, popover, setPopover]);
 
   // A popover closed with focus inside it (Escape, or its content went away): focus goes back to its button.
-  const lastDialog = useRef(dialog);
+  const lastPopover = useRef(popover);
   useEffect(() => {
-    const was = lastDialog.current;
-    lastDialog.current = dialog;
-    if (was === dialog || (was !== 'sync' && was !== 'help')) return;
+    const was = lastPopover.current;
+    lastPopover.current = popover;
+    if (was === popover || was === null) return;
     const active = document.activeElement;
     if (active !== null && active !== document.body) return;
     (was === 'sync' ? syncButton.current : helpAnchor.current?.querySelector('button'))?.focus();
-  }, [dialog]);
+  }, [popover]);
 
   if (!connection) return null;
   const where = describeWhere(connection.session.adapter.kind, connection.accountLabel);
@@ -91,9 +93,9 @@ export function Header() {
         type="button"
         className={styles.sync}
         data-state={status.state}
-        onClick={() => openDialog(dialog === 'sync' ? null : 'sync')}
+        onClick={() => setPopover(popover === 'sync' ? null : 'sync')}
         aria-haspopup="dialog"
-        aria-expanded={dialog === 'sync'}
+        aria-expanded={popover === 'sync'}
         title={describeSync(status)}
       >
         {icon}
@@ -101,7 +103,7 @@ export function Header() {
           {status.state === 'idle' && status.pendingOps === 0 ? 'Saved' : describeSync(status).split(' — ')[0]}
         </span>
       </button>
-      {dialog === 'sync' && (
+      {popover === 'sync' && (
         <Popover onClose={closePopover} label="Saving and storage">
           <SyncPanel />
         </Popover>
@@ -198,12 +200,12 @@ export function Header() {
           <IconButton
             label="Keyboard shortcuts"
             icon={<Keyboard size={16} />}
-            active={dialog === 'help'}
+            active={popover === 'help'}
             aria-haspopup="dialog"
-            aria-expanded={dialog === 'help'}
-            onClick={() => openDialog(dialog === 'help' ? null : 'help')}
+            aria-expanded={popover === 'help'}
+            onClick={() => setPopover(popover === 'help' ? null : 'help')}
           />
-          {dialog === 'help' && (
+          {popover === 'help' && (
             <Popover onClose={closePopover} label="Keyboard shortcuts">
               <ShortcutHelp />
             </Popover>

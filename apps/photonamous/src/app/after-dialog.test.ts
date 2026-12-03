@@ -3,7 +3,7 @@ import { afterDialog } from './after-dialog';
 import { useUi } from './store';
 
 afterEach(() => {
-  useUi.getState().openDialog(null);
+  useUi.getState().closeDialog();
 });
 
 describe('afterDialog', () => {
@@ -23,11 +23,11 @@ describe('afterDialog', () => {
     useUi.getState().setExportJob(null);
     expect(shown).toBe(0);
 
-    useUi.getState().openDialog(null);
+    useUi.getState().closeDialog();
     expect(shown).toBe(1);
 
     useUi.getState().openDialog('export');
-    useUi.getState().openDialog(null);
+    useUi.getState().closeDialog();
     expect(shown).toBe(1);
   });
 

@@ -2,7 +2,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { useLibrarySelector, useOrderedIds, useSyncStatus } from '../../app/hooks';
 import type { LibraryView } from '@lopsy/photos-core/library/types';
 import { useUi } from '../../app/store';
-import { dialogCovers, useInert } from '../../app/use-inert';
+import { useInert } from '../../app/use-inert';
 import { useIsMobile } from '../../app/mobile';
 import { Drawer } from '@lopsy/ui/Drawer';
 import { copyEdits, copySource, createNamedVersion, runCommand, suggestedVersionName } from '../../app/commands';
@@ -96,7 +96,7 @@ export function LibraryScreen() {
    * header, which stays in use above it: then only what is under the
    * header is out of reach.
    */
-  const dialogOpen = useUi((s) => dialogCovers(s.dialog));
+  const dialogOpen = useUi((s) => s.dialog !== null);
   const body = useRef<HTMLDivElement>(null);
   useInert(layout, mode === 'cull' || dialogOpen || mobilePanel !== null);
   useInert(body, editing);
@@ -125,7 +125,7 @@ export function LibraryScreen() {
     const onKey = (e: KeyboardEvent) => {
       const ui = useUi.getState();
       if (ui.editing !== null || e.defaultPrevented || isTypingTarget(e.target) || isControlKey(e, e.target)) return;
-      if (ui.dialog !== null && ui.dialog !== 'help' && ui.dialog !== 'sync') return;
+      if (ui.dialog !== null) return;
       const context: ShortcutContext = ui.mode;
       const command = matchShortcut(e, context);
       if (command === null) return;
@@ -234,25 +234,25 @@ export function LibraryScreen() {
       </p>
       {mode === 'cull' && <SingleView orderedIds={orderedIds} cull />}
       <Suspense fallback={null}>
-        {dialog === 'import' && <ImportSheet />}
-        {dialog === 'export' && <ExportDialog />}
-        {dialog === 'delete' && <DeleteDialog />}
-        {dialog === 'settings' && <SettingsDialog />}
+        {dialog?.kind === 'import' && <ImportSheet files={dialog.files} />}
+        {dialog?.kind === 'export' && <ExportDialog />}
+        {dialog?.kind === 'delete' && <DeleteDialog ids={dialog.ids} />}
+        {dialog?.kind === 'settings' && <SettingsDialog />}
       </Suspense>
-      {dialog === 'new-version' && (
+      {dialog?.kind === 'new-version' && (
         <NewVersionDialog
           suggested={connected ? suggestedVersionName() : 'Version 2'}
           onCreate={createNamedVersion}
-          onClose={() => useUi.getState().openDialog(null)}
+          onClose={() => useUi.getState().closeDialog()}
         />
       )}
-      {dialog === 'copy-edits' && (
+      {dialog?.kind === 'copy-edits' && (
         <CopyEditsDialog
           sourceName={(connected ? copySource()?.name : undefined) ?? 'this photo'}
           groups={COPY_GROUPS}
           initial={DEFAULT_COPY_GROUP_IDS}
           onCopy={copyEdits}
-          onClose={() => useUi.getState().openDialog(null)}
+          onClose={() => useUi.getState().closeDialog()}
         />
       )}
       <DropZone />
