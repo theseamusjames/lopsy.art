@@ -166,13 +166,16 @@ pub fn upload_pixels_f32_rect(
     height: u32,
     data: &[f32],
 ) -> Result<(), String> {
-    if x + width > texture_width || y + height > texture_height {
+    // Checked: a host's numbers must not wrap past the texture's edge.
+    let fits = |at: u32, size: u32, whole: u32| at.checked_add(size).is_some_and(|end| end <= whole);
+    if !fits(x, width, texture_width) || !fits(y, height, texture_height) {
         return Err(format!(
             "Rect {width}x{height}+{x}+{y} exceeds the {texture_width}x{texture_height} texture"
         ));
     }
-    if data.len() != width as usize * height as usize * 4 {
-        return Err(format!("Expected {} floats for a {width}x{height} rect, got {}", width as usize * height as usize * 4, data.len()));
+    let expected = (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(4));
+    if expected != Some(data.len()) {
+        return Err(format!("Expected 4 floats a pixel for a {width}x{height} rect, got {}", data.len()));
     }
     with_layer_texture(engine, layer_id, texture_width, texture_height, |eng, tex| {
         eng.texture_pool.upload_rgba_f32(tex, x as i32, y as i32, width, height, data)

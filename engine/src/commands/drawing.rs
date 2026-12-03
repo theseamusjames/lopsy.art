@@ -58,35 +58,46 @@ pub fn compute_radial_gradient_t(px: f64, py: f64, cx: f64, cy: f64, radius: f64
 // Eyedropper
 // ============================================================
 
+/// The largest square the readout averages, in pixels a side. The apps ask
+/// for at most 15; anything larger from a host is cut to this, so the read
+/// and its buffer stay small whatever number arrives.
+pub const MAX_SAMPLE_SIZE: u32 = 101;
+
+/// The average colour of the `sample_size` square (1 to `MAX_SAMPLE_SIZE`)
+/// centred on (`x`, `y`), over the part of it that is in the document:
+/// pixels past the photo's edge are not counted, so the readout at an edge
+/// is the photo's colour, not darkened by the outside. Transparent black
+/// when the square misses the document.
 pub fn sample_color(engine: &mut EngineInner, x: f64, y: f64, sample_size: u32) -> Read<Vec<u8>> {
     crate::document::compositor::want_rendered(engine);
-    let ix = x as i32;
-    let iy = y as i32;
-    let half = (sample_size / 2) as i32;
+    let size = sample_size.clamp(1, MAX_SAMPLE_SIZE);
+    // Far enough outside any document that the arithmetic cannot wrap.
+    let at = |v: f64| v.clamp(-1.0e7, 1.0e7) as i32;
+    let half = (size / 2) as i32;
     let doc_color_mode = engine.doc_color_mode;
+    let doc = lopsy_core::geometry::Rect::new(0, 0, engine.doc_width, engine.doc_height);
+    let Some(rect) = lopsy_core::geometry::Rect::new(at(x) - half, at(y) - half, size, size).intersect(&doc) else {
+        return Read::ready(Ok(vec![0, 0, 0, 0]));
+    };
     // With the develop working space, the image as the output step renders
     // it for sRGB, whatever the screen is (`compositor::statistics_image`).
-    let doc = lopsy_core::geometry::Rect::new(0, 0, engine.doc_width, engine.doc_height);
-    let rect = lopsy_core::geometry::Rect::new(ix - half, iy - half, sample_size, sample_size).intersect(&doc);
-    let source = rect
-        .and_then(|r| crate::document::compositor::statistics_image(engine, Some(r)))
-        .unwrap_or(engine.composite_texture);
+    let source = crate::document::compositor::statistics_image(engine, Some(rect)).unwrap_or(engine.composite_texture);
 
     engine
         .gpu()
-        .read_rgba(source, ix - half, iy - half, sample_size, sample_size)
-        .or(vec![0u8; (sample_size * sample_size * 4) as usize])
-        .map(move |pixels| average_sample(pixels, doc_color_mode, sample_size))
+        .read_rgba(source, rect.x, rect.y, rect.width, rect.height)
+        .or(vec![0u8; (rect.width * rect.height * 4) as usize])
+        .map(move |pixels| average_sample(pixels, doc_color_mode))
 }
 
-fn average_sample(mut pixels: Vec<u8>, doc_color_mode: u32, sample_size: u32) -> Vec<u8> {
+fn average_sample(mut pixels: Vec<u8>, doc_color_mode: u32) -> Vec<u8> {
     // Decode before averaging: the transform out of a native mode is
     // non-linear, so averaging encoded values would not match what the
     // user sees under the cursor.
     crate::document::compositor::decode_native_color_mode(doc_color_mode, &mut pixels);
 
     // Average the sampled pixels
-    let count = (sample_size * sample_size) as usize;
+    let count = pixels.len() / 4;
     if count == 0 {
         return vec![0, 0, 0, 255];
     }

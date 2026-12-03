@@ -1109,7 +1109,10 @@ impl EngineInner {
     /// RGBA16F pool moved 16 bytes per texel, ~400 ms per 4K upload (#1381).
     /// `mask_data` shorter than `w * h` is zero-padded.
     pub fn upload_mask_texture(&mut self, mask_data: &[u8], w: u32, h: u32) -> Result<TextureHandle, String> {
-        let len = (w * h) as usize;
+        if w > self.texture_pool.max_size() || h > self.texture_pool.max_size() {
+            return Err(format!("A {w}x{h} mask is larger than the GPU's textures"));
+        }
+        let len = (w as usize).checked_mul(h as usize).ok_or("Mask size too large")?;
         let padded;
         let bytes: &[u8] = if mask_data.len() >= len {
             &mask_data[..len]
@@ -1145,7 +1148,7 @@ impl EngineInner {
         w: u32,
         h: u32,
     ) -> Result<(), String> {
-        if bytes.len() != (w * h) as usize {
+        if Some(bytes.len()) != (w as usize).checked_mul(h as usize) {
             return Err("Mask byte count does not match its size".into());
         }
         self.gpu().draw_r8_bytes(&self.shaders.mask_expand, "u_tex", bytes, w, h, dst)
