@@ -69,8 +69,6 @@ export const SYNC_INTERVALS = {
   hiddenPullEveryMs: 5 * 60_000,
   retryMinMs: 2_000,
   retryMaxMs: 60_000,
-  /** The merged state is saved on the device at most this often while flushing. */
-  stateSaveMs: 30_000,
   /** `devices/<id>.json` is rewritten at most this often on flush. */
   deviceFileMs: 5 * 60_000,
   /** A device write that has not settled by then counts as failed (a hung IndexedDB transaction). */
@@ -85,6 +83,8 @@ export const NEWER_APP_MESSAGE = 'Another device uses a newer version of Photona
  * puts commit in 0.2 s, 100,000 in 18 s).
  */
 export const MAX_OPS_PER_DEVICE_WRITE = 10_000;
+/** Unasked, the merged state is saved on the device once this many ops are not in the saved one (see saveState). */
+export const STATE_SAVE_OPS = 5_000;
 const MAX_PROBLEMS = 100;
 const MAX_UNREADABLE = 20;
 export const DEVICE_WRITE_FAILED_MESSAGE = 'Could not save changes on this device';
@@ -266,7 +266,8 @@ export class SyncEngine {
   private retryDelay: number = SYNC_INTERVALS.retryMinMs;
   private closed = false;
   private stateDirty = false;
-  private lastStateSave: number;
+  /** Ops applied to the store (made here or pulled) since the state was last saved on the device. */
+  private opsSinceStateSave = 0;
   private newerSeen = false;
   /** Starts high so a session's first pull lists every folder (and retries segments it skipped before). */
   private pullsSinceFull = Number.POSITIVE_INFINITY;
@@ -308,7 +309,6 @@ export class SyncEngine {
     this.committedSeq = options.outbox.reduce((m, op) => Math.max(m, op.seq), b.flushedSeq);
     this.lastEnqueuedSeq = this.committedSeq;
     this.savedVector = copyVector({ vector: b.vector, ahead: b.appliedAhead });
-    this.lastStateSave = options.now();
     this.bk = {
       vector: { ...b.vector },
       appliedAhead: Object.fromEntries(Object.entries(b.appliedAhead).map(([d, names]) => [d, [...names]])),
@@ -361,7 +361,7 @@ export class SyncEngine {
     if (this.retryTimer !== null) this.timers.clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.retryDelay = SYNC_INTERVALS.retryMinMs;
-    void this.runSync(true);
+    void this.runSync(false);
   }
 
   /** The page is shown again: pull on the visible interval, not the hidden one it was waiting on. */
@@ -391,6 +391,7 @@ export class SyncEngine {
     this.lastEnqueuedSeq = maxSeq(ops, this.lastEnqueuedSeq);
     for (const op of ops) this.outbox.push(op);
     this.bk.opsSinceSnapshot += ops.length;
+    this.opsSinceStateSave += ops.length;
     this.stateDirty = true;
     if (ops.some((e) => e.op.kind === 'setting')) this.settingsDirty = true;
     this.persist({ appendOutbox: ops, nextSeq });
@@ -399,7 +400,11 @@ export class SyncEngine {
     if (this.o.autoSync && !this.closed && !this.halted) this.scheduleFlush();
   }
 
-  /** Writes the outbox and reads other devices' segments now; also resumes after storage was full. */
+  /**
+   * Writes the outbox, reads other devices' segments and saves the merged
+   * state on the device, now (the app calls it when the tab is hidden).
+   * Also resumes after storage was full.
+   */
   async syncNow(): Promise<void> {
     this.storageFull = false;
     await this.runSync(true);
@@ -715,18 +720,22 @@ export class SyncEngine {
   /**
    * Saves the merged state with the bookkeeping, and drops from the saved
    * outbox the ops that are now both in storage and in the saved state.
+   *
+   * The whole store is serialised and cloned into IndexedDB on the main
+   * thread (1.25 s at 100,000 photos in Chromium), so it is saved only when
+   * asked (`force`: syncNow, which the app calls when the tab is hidden and
+   * on Save now; close) or once `STATE_SAVE_OPS` ops have piled up, never
+   * on the pull timer alone. Nothing is lost meanwhile: the saved outbox
+   * keeps this device's ops, and the saved vector claims only what the
+   * saved state holds, so other devices' ops are read again after a crash.
    */
   private saveState(force: boolean): void {
-    if (!this.stateDirty) {
-      this.persist({ sync: this.bookkeeping() });
-      return;
-    }
-    if (!force && this.o.now() - this.lastStateSave < SYNC_INTERVALS.stateSaveMs) {
+    if (!this.stateDirty || (!force && this.opsSinceStateSave < STATE_SAVE_OPS)) {
       this.persist({ sync: this.bookkeeping() });
       return;
     }
     this.stateDirty = false;
-    this.lastStateSave = this.o.now();
+    this.opsSinceStateSave = 0;
     this.persist(
       { state: this.o.store.serialize(), removeOutboxThrough: this.bk.flushedSeq, sync: this.bookkeeping() },
       copyVector({ vector: this.bk.vector, ahead: this.bk.appliedAhead }),
@@ -778,6 +787,7 @@ export class SyncEngine {
       const changed = this.o.store.applyOps(ops);
       if (changed.some((c) => c.kind === 'setting')) this.settingsDirty = true;
       this.bk.opsSinceSnapshot += ops.length;
+      this.opsSinceStateSave += ops.length;
       applied = true;
       if (changed.length > 0) this.o.onApplied(changed);
       this.markApplied(device, file.name, range);
@@ -1108,7 +1118,7 @@ export class SyncEngine {
     this.pullTimer = this.timers.setTimeout(() => {
       this.pullTimer = null;
       if (this.closed || this.storageFull) return;
-      if (!this.halted) void this.runSync(true);
+      if (!this.halted) void this.runSync(false);
       this.schedulePull(this.pullInterval());
     }, delay);
   }
@@ -1120,7 +1130,7 @@ export class SyncEngine {
     this.retryDelay = Math.min(SYNC_INTERVALS.retryMaxMs, this.retryDelay * 2);
     this.retryTimer = this.timers.setTimeout(() => {
       this.retryTimer = null;
-      if (!this.halted && !this.closed) void this.runSync(true);
+      if (!this.halted && !this.closed) void this.runSync(false);
     }, delay);
   }
 
