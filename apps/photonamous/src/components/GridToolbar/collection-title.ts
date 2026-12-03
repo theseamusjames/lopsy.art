@@ -1,6 +1,6 @@
 import type { LibraryView } from '@lopsy/photos-core/library/types';
 import type { SavedSearch } from '@lopsy/photos-core/search/rules';
-import { useLibraryView, useSavedSearches } from '../../app/hooks';
+import { useLibrarySelector, useSavedSearches } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import type { Collection } from '../../library/asset-query';
 import { datePrefixLabel } from '../../library/finding';
@@ -27,9 +27,9 @@ export function collectionTitle(collection: Collection, view: LibraryView, saved
   }
 }
 
+/** The title in words; its caller re-renders when the words change, not on every library change. */
 export function useCollectionTitle(): string {
-  const view = useLibraryView();
   const saved = useSavedSearches();
   const collection = useUi((s) => s.collection);
-  return collectionTitle(collection, view, saved);
+  return useLibrarySelector((view) => collectionTitle(collection, view, saved));
 }

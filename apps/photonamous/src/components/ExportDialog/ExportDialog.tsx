@@ -1,12 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { ExportPreset, VersionId } from '@lopsy/photos-core/library/types';
-import { DEFAULT_EXPORT_SETTINGS, exportSettingsProblem, isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { exportSettingsProblem, isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
 import { isFramed } from '@lopsy/photos-core/export/frame';
-import { hasWatermark } from '@lopsy/photos-core/export/watermark';
 import { expandTemplate, extensionFor, sanitizeFileName } from '@lopsy/photos-core/export/file-names';
 import { getBackend } from '../../app/backend-registry';
 import type { ExportDestinationChoice } from '../../app/backend';
-import { useExportPresets, useExportProgress, useLibraryView, useSession } from '../../app/hooks';
+import { useExportPresets, useExportProgress, useLibrarySelector, useSession } from '../../app/hooks';
 import { tiffExportAvailable } from '../../app/export-capabilities';
 import {
   destinationWords,
@@ -25,16 +24,14 @@ import {
   estimateExportBytes,
   exportFileSizes,
   failureLines,
-  fitExportChoices,
+  exportPreviewKey,
   framedDeviceNote,
   gamutWarningLabel,
   gamutWarningTarget,
   gamutWarningUnavailable,
   gamutWarningWords,
   hdrUnavailableReason,
-  keptWatermark,
   locationKept,
-  watermarkChoicesKey,
   webpUnavailableReason,
   problemGroup,
   sizeModeOf,
@@ -45,7 +42,7 @@ import { editedSize } from '../../engine/framing-geometry';
 import { currentStatus, onStatusChange } from '../../engine/engine-status';
 import { textureLimit } from '../../engine/texture-limit';
 import { onWebpSupport, webpSupport } from '../../engine/webp-support';
-import { DEFAULT_EXTRAS, extrasOf, extrasSettingKey, presetExtras, withExtras, type ExportExtras } from '../../library/export-size';
+import { extrasSettingKey, presetExtras, withExtras, type ExportExtras } from '../../library/export-size';
 import { ExportPresetBar } from '../ExportPresetBar/ExportPresetBar';
 import { ExportShare } from '../ExportShare/ExportShare';
 import { ExportBorderOptions } from '../ExportBorderOptions/ExportBorderOptions';
@@ -67,6 +64,7 @@ import { focusedElement } from '@lopsy/ui/a11y/focus-trap';
 import { useSignInState } from '../../app/reconnect';
 import { SignInPrompt } from '../SignInPrompt/SignInPrompt';
 import { useExportPreview } from './use-export-preview';
+import { exportChoicesReducer, isAtDefaults, startingChoices } from './export-choices';
 import styles from './ExportDialog.module.css';
 
 const TOKENS = ['{name}', '{date}', '{seq}', '{seq:3}', '{title}', '{version}', '{camera}'];
@@ -82,36 +80,6 @@ const TABS: readonly { readonly id: TabId; readonly label: string }[] = [
 const TAB_IDS = TABS.map((t) => t.id);
 const GROUP_NAMES: Readonly<Record<ProblemGroup, string>> = { file: 'File', size: 'Size', border: 'Border', watermark: 'Watermark' };
 
-/** The choices a library's first export starts from, with the name, copyright line and watermark text already typed kept (the watermark turned off). */
-function defaultChoices(keep: Pick<ExportSettings, 'creator' | 'copyright' | 'watermark'> = {}): { settings: ExportSettings; extras: ExportExtras } {
-  const { creator, copyright } = keep;
-  const watermark = keptWatermark(keep.watermark);
-  return fitExportChoices(
-    {
-      ...DEFAULT_EXPORT_SETTINGS,
-      colorSpace: 'srgb',
-      ...(creator !== undefined ? { creator } : {}),
-      ...(copyright !== undefined ? { copyright } : {}),
-      ...(watermark !== undefined ? { watermark } : {}),
-    },
-    DEFAULT_EXTRAS,
-  );
-}
-
-/** The choices the dialog opens on: the last export's on this device, else the defaults. */
-function startingChoices(): { settings: ExportSettings; extras: ExportExtras } {
-  const last = rememberedSettings();
-  return last ? fitExportChoices(last, extrasOf(last)) : defaultChoices();
-}
-
-/** The choices as one comparable value, without the name, copyright line and watermark text (which the defaults keep). */
-function choicesKey(settings: ExportSettings, extras: ExportExtras): string {
-  const { creator: _creator, copyright: _copyright, watermark, ...others } = withExtras(settings, extras);
-  // The watermark's other choices as a string: the sorted keys below name only the top level's.
-  const mark = watermarkChoicesKey(watermark);
-  const rest = mark === null ? others : { ...others, watermark: mark };
-  return JSON.stringify(rest, Object.keys(rest).sort());
-}
 const DESTINATIONS: readonly ExportDestinationChoice[] = ['library', 'both', 'download'];
 
 function defaultName(): string {
@@ -135,18 +103,17 @@ function defaultName(): string {
  */
 export function ExportDialog() {
   const session = useSession();
-  const view = useLibraryView();
-  const openDialog = useUi((s) => s.openDialog);
+  // The photos and versions alone: a setting or an album changing elsewhere does not redo the sizes of every photo.
+  const assets = useLibrarySelector((v) => v.assets);
+  const versions = useLibrarySelector((v) => v.versions);
+  const closeDialog = useUi((s) => s.closeDialog);
   const job = useUi((s) => s.exportJob);
   const setExportJob = useUi((s) => s.setExportJob);
   const progress = useExportProgress(job);
   const [versionIds] = useState<VersionId[]>(exportVersions);
   const presets = useExportPresets();
-  const [presetId, setPresetId] = useState<string | null>(null);
-  const [state, setState] = useState(startingChoices);
-  // Whether the choices shown are still the last export's, untouched: said under the presets until one is changed.
-  const [isFromLast, setIsFromLast] = useState(() => rememberedSettings() !== null);
-  const { settings, extras } = state;
+  const [choices, dispatch] = useReducer(exportChoicesReducer, null, () => startingChoices(rememberedSettings()));
+  const { settings, extras, presetId, isFromLast } = choices;
   const [tiff, setTiff] = useState(false);
   const engineStatus = useSyncExternalStore(onStatusChange, currentStatus);
   const hdrUnavailable = hdrUnavailableReason(engineStatus.isEightBit);
@@ -176,34 +143,20 @@ export function ExportDialog() {
   const problemRef = useRef<HTMLParagraphElement>(null);
   const locationRef = useRef<HTMLParagraphElement>(null);
 
-  const change = (patch: Partial<ExportSettings>, extrasPatch: Partial<ExportExtras> = {}) => {
-    setState((s) => fitExportChoices({ ...s.settings, ...patch }, { ...s.extras, ...extrasPatch }));
-    setPresetId(null);
-    setIsFromLast(false);
-  };
-  // Sharpening off is no field at all, as in settings read back from storage.
-  const changeSharpen = (sharpen: ExportSettings['sharpen']) => {
-    setState((s) => {
-      const { sharpen: _old, ...rest } = s.settings;
-      return fitExportChoices(sharpen ? { ...rest, sharpen } : rest, s.extras);
-    });
-    setPresetId(null);
-    setIsFromLast(false);
-  };
+  const change = (patch: Partial<ExportSettings>, extrasPatch: Partial<ExportExtras> = {}) => dispatch({ type: 'change', patch, extras: extrasPatch });
+  const changeSharpen = (sharpen: ExportSettings['sharpen']) => dispatch({ type: 'sharpen', sharpen });
 
   const pickPreset = (preset: ExportPreset) => {
     // A preset saved before the size fields existed kept them in a setting.
-    const ex = presetExtras(preset.settings, view.settings.get(extrasSettingKey(preset.id)));
-    setState(fitExportChoices(preset.settings, ex));
-    setPresetId(preset.id);
-    setIsFromLast(false);
+    const ex = presetExtras(preset.settings, session.getView().settings.get(extrasSettingKey(preset.id)));
+    dispatch({ type: 'preset', id: preset.id, settings: preset.settings, extras: ex });
   };
 
   // With the size, depth and frame, which decide what can be written.
   const full = withExtras(settings, extras);
   const problem = exportSettingsProblem(full);
   const problemIn = problem !== null ? problemGroup(full) : null;
-  const isAtDefaults = choicesKey(settings, extras) === choicesKey(defaultChoices().settings, DEFAULT_EXTRAS);
+  const atDefaults = isAtDefaults(choices);
   const keepsLocation = locationKept(settings);
   const tiffBlocked = format === 'tiff' && !tiff;
   const hdrBlocked = isHdrFormat(format) && hdrUnavailable !== null;
@@ -214,67 +167,70 @@ export function ExportDialog() {
   const ownSizes = useMemo(
     () =>
       versionIds.map((versionId) => {
-        const version = view.versions.get(versionId);
-        const asset = version ? view.assets.get(version.assetId) : undefined;
+        const version = versions.get(versionId);
+        const asset = version ? assets.get(version.assetId) : undefined;
         return asset?.width && asset.height ? { width: asset.width, height: asset.height } : null;
       }),
-    [versionIds, view],
+    [versionIds, assets, versions],
   );
   // A framed export is drawn round a whole picture; any other is made in tiles where the engine renders in floating point.
-  const deviceNote = isFramed(settings.frame)
-    ? framedDeviceNote(ownSizes, textureLimit(), format, extras, settings.frame)
-    : deviceSizeNote(ownSizes, textureLimit(), format, extras, !engineStatus.isEightBit);
+  const canTile = !engineStatus.isEightBit;
+  const deviceNote = useMemo(
+    () =>
+      isFramed(settings.frame)
+        ? framedDeviceNote(ownSizes, textureLimit(), format, extras, settings.frame)
+        : deviceSizeNote(ownSizes, textureLimit(), format, extras, canTile),
+    [ownSizes, format, extras, settings.frame, canTile],
+  );
   const isBlocked = running || versionIds.length === 0 || problem !== null || tiffBlocked || hdrBlocked || webpBlocked;
   const finished = progress?.finished ?? false;
 
   const photos = useMemo<ExportPreviewPhoto[]>(
     () =>
       versionIds.flatMap((versionId) => {
-        const version = view.versions.get(versionId);
-        const asset = version ? view.assets.get(version.assetId) : undefined;
+        const version = versions.get(versionId);
+        const asset = version ? assets.get(version.assetId) : undefined;
         return version && asset ? [{ versionId, name: asset.fileName, thumb: version.thumb ?? null, screen: version.screen ?? null }] : [];
       }),
-    [versionIds, view],
+    [versionIds, assets, versions],
   );
   const shown = photos[Math.min(shownIndex, photos.length - 1)];
   // The photos' sizes as edited (turned, cropped), for the sizes their files will be.
   const editedSizes = useMemo(
     () =>
       photos.map(({ versionId }) => {
-        const version = view.versions.get(versionId);
-        const asset = version ? view.assets.get(version.assetId) : undefined;
+        const version = versions.get(versionId);
+        const asset = version ? assets.get(version.assetId) : undefined;
         return version && asset?.width && asset.height ? editedSize(asset.width, asset.height, version.recipe.framing) : null;
       }),
-    [photos, view],
+    [photos, assets, versions],
   );
   // The gamut warning marks the colours outside the file's space: none for Rec. 2020, and none on the 8-bit fallback.
   const gamutTarget = gamutWarningTarget(settings);
   const gamutUnavailable = gamutWarningUnavailable(settings, engineStatus.isEightBit);
   const showsGamut = isGamutPressed && gamutUnavailable === null && gamutTarget !== null;
   const previewView = isActualSize ? 'actual' : 'fit';
-  // What a preview shows of the settings: the frame, the size, a watermark that marks the photo, the sharpening, and the
-  // view and gamut warning chosen under it (with the space the warning is for). A change of quality, names, or colours
-  // without the warning draws nothing; the watermark's text, as typed, draws once it has stood a moment.
-  const previewKey = JSON.stringify([
-    settings.frame ?? null,
-    extras.size,
-    extras.allowEnlarge,
-    format === 'tiff',
-    isHdrFormat(format),
-    hasWatermark(settings.watermark) ? settings.watermark : null,
-    settings.sharpen ?? null,
-    previewView,
-    showsGamut ? gamutTarget : null,
-  ]);
+  // What a preview shows of the settings, and the view and gamut warning chosen under it (export-form's
+  // exportPreviewKey). The watermark's text, as typed, draws once it has stood a moment.
+  const previewKey = exportPreviewKey(full, previewView, showsGamut ? gamutTarget : null);
   const preview = useExportPreview(session, problem === null ? shown?.versionId : undefined, full, previewKey, running, {
     view: previewView,
     gamutWarning: showsGamut,
     stageLongEdge,
   });
   // Each file's size by arithmetic; the shown photo's as the engine made it, once it has.
-  const fileSizes = problem === null ? exportFileSizes(editedSizes, settings, extras) : [];
-  const drawnSize = preview.drawn ? { width: preview.drawn.width, height: preview.drawn.height } : null;
-  const sizes = sizesLine(fileSizes.map((size, index) => (index === shownIndex && drawnSize ? drawnSize : size)));
+  const hasProblem = problem !== null;
+  const fileSizes = useMemo(() => (hasProblem ? [] : exportFileSizes(editedSizes, settings, extras)), [hasProblem, editedSizes, settings, extras]);
+  const drawnWidth = preview.drawn?.width ?? null;
+  const drawnHeight = preview.drawn?.height ?? null;
+  const drawnSize = useMemo(
+    () => (drawnWidth !== null && drawnHeight !== null ? { width: drawnWidth, height: drawnHeight } : null),
+    [drawnWidth, drawnHeight],
+  );
+  const sizes = useMemo(
+    () => sizesLine(fileSizes.map((size, index) => (index === shownIndex && drawnSize ? drawnSize : size))),
+    [fileSizes, shownIndex, drawnSize],
+  );
 
   // Export goes from the footer when it finishes, with focus on it; Done takes its place.
   useEffect(() => {
@@ -300,7 +256,8 @@ export function ExportDialog() {
   const zips = downloads && versionIds.length > 1 && extras.zip;
   const cleanName = exportFolderName(name, defaultName());
   // A large zip goes straight to a file the person chooses, where the browser can write one.
-  const toChosenFile = zips && canChooseZipFile() && estimateExportBytes(ownSizes, settings, extras) >= zipToFileThreshold;
+  const estimatedBytes = useMemo(() => estimateExportBytes(ownSizes, settings, extras), [ownSizes, settings, extras]);
+  const toChosenFile = zips && canChooseZipFile() && estimatedBytes >= zipToFileThreshold;
 
   const exported = progress ? progress.done - progress.failures.length : 0;
   // In Google Drive the library is a folder of its own, which the path starts from.
@@ -322,12 +279,12 @@ export function ExportDialog() {
 
   // What the shown photo's file will be called.
   const sampleName = useMemo(() => {
-    const version = shown ? view.versions.get(shown.versionId) : undefined;
-    const asset = version ? view.assets.get(version.assetId) : undefined;
+    const version = shown ? versions.get(shown.versionId) : undefined;
+    const asset = version ? assets.get(version.assetId) : undefined;
     if (!version || !asset) return null;
     const seq = Math.max(1, versionIds.indexOf(version.id) + 1);
     return sanitizeFileName(expandTemplate(settings.fileNameTemplate || '{name}', { asset, version, seq })) + extensionFor(format);
-  }, [shown, versionIds, view, settings.fileNameTemplate, format]);
+  }, [shown, versionIds, assets, versions, settings.fileNameTemplate, format]);
 
   useEffect(() => {
     let live = true;
@@ -345,7 +302,7 @@ export function ExportDialog() {
     if (previous && previous.getProgress().finished) setExportJob(null);
   }, [setExportJob]);
 
-  const close = () => openDialog(null);
+  const close = closeDialog;
   const start = async () => {
     if (isBlocked) return;
     let zipTarget: ZipTarget | null = null;
@@ -506,27 +463,19 @@ export function ExportDialog() {
                 onSave={(presetName) => {
                   const saved = session.saveExportPreset(presetName, full);
                   if (!saved) return;
-                  setPresetId(saved);
+                  dispatch({ type: 'preset-saved', id: saved });
                 }}
                 onRename={(preset, presetName) => session.renameExportPreset(preset, presetName)}
                 onDelete={(preset) => {
                   session.deleteExportPreset(preset);
-                  setPresetId(null);
+                  dispatch({ type: 'preset-saved', id: null });
                 }}
               />
               {/* The dialog opens on the last export's choices: it says so, and one press goes back to where a first export starts. The line keeps its room, so the tabs under it never move. */}
               <p className={styles.defaults}>
-                {isFromLast && !isAtDefaults && <span data-testid="export-from-last">These are your last export’s choices.</span>}
-                {!isAtDefaults && !running && (
-                  <Button
-                    variant="link"
-                    size="sm"
-                    onClick={() => {
-                      setState(defaultChoices(settings));
-                      setPresetId(null);
-                      setIsFromLast(false);
-                    }}
-                  >
+                {isFromLast && !atDefaults && <span data-testid="export-from-last">These are your last export’s choices.</span>}
+                {!atDefaults && !running && (
+                  <Button variant="link" size="sm" onClick={() => dispatch({ type: 'defaults' })}>
                     Start from the defaults
                   </Button>
                 )}
@@ -735,8 +684,8 @@ export function ExportDialog() {
             {progress.failures.length > 0 && (
               <ul className={styles.failures} role="alert">
                 {failureLines(progress.failures, (versionId) => {
-                  const version = view.versions.get(versionId);
-                  return (version ? view.assets.get(version.assetId)?.fileName : undefined) ?? null;
+                  const version = versions.get(versionId);
+                  return (version ? assets.get(version.assetId)?.fileName : undefined) ?? null;
                 }).map((line) => (
                   <li key={line}>{line}</li>
                 ))}

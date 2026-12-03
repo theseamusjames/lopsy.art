@@ -231,7 +231,7 @@ export function copyEdits(chosen: readonly string[]): void {
   if (!source || !version) return;
   const ui = useUi.getState();
   ui.setCopiedEdits({ values: pickRecipeValues(version.recipe, groupIds), groupIds, sourceName: source.name });
-  ui.openDialog(null);
+  ui.closeDialog();
   showToast(`Copied edits from ${source.name}. Select photos and paste.`);
 }
 
@@ -378,7 +378,7 @@ export function suggestedVersionName(): string {
  */
 export function createNamedVersion(name: string): void {
   const ui = useUi.getState();
-  ui.openDialog(null);
+  ui.closeDialog();
   const id = focusedItem();
   if (id === null) return;
   const view = session().getView();
@@ -577,7 +577,8 @@ export function compareTwo(picked: readonly string[]): void {
 
 export function backOut(): void {
   const ui = useUi.getState();
-  if (ui.dialog !== null) return ui.openDialog(null);
+  if (ui.dialog !== null) return ui.closeDialog();
+  if (ui.popover !== null) return ui.setPopover(null);
   if (ui.mode !== 'grid') {
     if (ui.mode === 'cull' && document.fullscreenElement !== null) void document.exitFullscreen().catch(() => {});
     return ui.setMode('grid');
@@ -648,7 +649,7 @@ export function runCommand(id: CommandId, orderedIds: readonly AssetId[]): void 
     case 'help':
       // A phone has no shortcut list (its header has no button for one).
       if (isMobileNow()) return;
-      return ui.openDialog(ui.dialog === 'help' ? null : 'help');
+      return ui.setPopover(ui.popover === 'help' ? null : 'help');
     default:
       return;
   }

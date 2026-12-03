@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LibrarySession } from '@lopsy/photos-core/library/types';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import type { ExportFolder } from '../../app/backend';
 import { copyWhenReady } from '../../app/copy-when-ready';
 import { Button } from '../Button/Button';
@@ -54,7 +55,7 @@ export function ExportShare({ session, folder, photoCount }: ExportShareProps) {
       const link = await sharing;
       setState({ kind: 'shared', link, copied: await copying });
     } catch (error) {
-      setState({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+      setState({ kind: 'error', message: messageOf(error) });
     }
   };
 
@@ -65,7 +66,7 @@ export function ExportShare({ session, folder, photoCount }: ExportShareProps) {
       await adapter.unshare(folder.id);
       setState({ kind: 'idle' });
     } catch (error) {
-      setState({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+      setState({ kind: 'error', message: messageOf(error) });
     }
   };
 

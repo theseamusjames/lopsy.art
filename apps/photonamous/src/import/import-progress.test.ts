@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ImportItem } from '@lopsy/photos-core/import/types';
 import { noPreviewNote } from '@lopsy/photos-core/import/browser-decode';
-import { endedCleanly, estimateLeft, importHeadline, importStats, unshownWords } from './import-progress';
+import { makeAsset, makeView } from '../library/test-fixtures';
+import { cleanEndToast, endedCleanly, estimateLeft, importedPairHalves, importHeadline, importStats, unshownWords } from './import-progress';
 
 function item(state: ImportItem['state'], byteSize: number, sentBytes = 0): ImportItem {
   return { id: `${state}-${byteSize}`, fileName: 'x.jpg', byteSize, state, sentBytes, assetId: null, error: null };
@@ -90,5 +91,24 @@ describe('photos imported without a preview', () => {
     expect(unshownWords([noted('jxl')])).toBe('. 1 has no preview: this browser cannot open JPEG XL photos');
     expect(unshownWords([noted('heic'), noted('jxl')])).toBe('. 2 have no preview: this browser cannot open HEIC or JPEG XL photos');
     expect(unshownWords([item('done', 100, 100)])).toBe('');
+  });
+});
+
+describe('a finished import', () => {
+  const raw = makeAsset('raw', { format: 'raf', fileName: 'a.raf' });
+  const jpeg = makeAsset('jpeg', { pairedWith: 'raw' });
+  const assets = makeView([raw, jpeg]).assets;
+  const doneAs = (assetId: string): ImportItem => ({ ...item('done', 100, 100), id: assetId, assetId });
+
+  it('counts the JPEG half of a RAW pair as a file, not a photo', () => {
+    const progress = { finished: true, items: [doneAs('raw'), doneAs('jpeg')] };
+    expect(importedPairHalves(progress, assets)).toBe(1);
+    expect(importedPairHalves({ ...progress, finished: false }, assets)).toBe(0);
+    expect(cleanEndToast(progress, assets)).toBe('Imported 1 photo (2 files: a RAW and its JPEG or HEIF count once)');
+  });
+
+  it('has no toast while running or when anything failed', () => {
+    expect(cleanEndToast({ finished: false, items: [doneAs('raw')] }, assets)).toBeNull();
+    expect(cleanEndToast({ finished: true, items: [doneAs('raw'), item('failed', 100)] }, assets)).toBeNull();
   });
 });

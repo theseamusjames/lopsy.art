@@ -20,7 +20,19 @@ import type { CompareSize } from '../library/compare';
 export type ViewMode = 'grid' | 'single' | 'compare' | 'cull';
 /** The drawers a phone's library has in place of its side columns: the list of places, and the details. */
 export type MobilePanel = 'places' | 'details' | null;
-export type DialogName = 'import' | 'export' | 'delete' | 'help' | 'sync' | 'settings' | 'copy-edits' | 'new-version' | null;
+/** A dialog that covers the app, with what it was opened for. One at a time. */
+export type Dialog =
+  | { readonly kind: 'import'; readonly files: readonly File[] }
+  | { readonly kind: 'delete'; readonly ids: readonly AssetId[] }
+  | { readonly kind: 'export' }
+  | { readonly kind: 'settings' }
+  | { readonly kind: 'copy-edits' }
+  | { readonly kind: 'new-version' };
+export type DialogKind = Dialog['kind'];
+/** The dialogs opened with nothing but their name. */
+export type PlainDialogKind = Exclude<DialogKind, 'import' | 'delete'>;
+/** A popover beside the work, not covering it: the shortcut list or the saving panel. A dialog closes it. */
+export type PopoverName = 'help' | 'sync';
 
 export interface EditTarget {
   readonly assetId: AssetId;
@@ -47,21 +59,18 @@ export interface UiState {
   readonly infoOpen: boolean;
   /** The drawer open over the library on a phone (app/mobile.ts); closed until asked for. Wider windows ignore it. */
   readonly mobilePanel: MobilePanel;
-  readonly dialog: DialogName;
+  readonly dialog: Dialog | null;
+  readonly popover: PopoverName | null;
   readonly editing: EditTarget | null;
   /** What the Edit view's status bar shows: the photo's size and the size it is edited at; null while nothing is loaded. */
   readonly editSizes: EditSizes | null;
   /** Columns the grid is showing, for up/down arrows. */
   readonly gridColumns: number;
 
-  /** Files waiting on the import sheet. Kept here, never passed as props. */
-  readonly pendingImport: readonly File[] | null;
   readonly importJob: ImportJob | null;
   /** What a reload left of imports, files to choose again (backend getInterruptedImport); null when nothing is missing. */
   readonly interruptedImport: InterruptedImport | null;
   readonly exportJob: ExportJob | null;
-  /** What the delete confirmation will delete. */
-  readonly deleteIds: readonly AssetId[];
   /** Edits copied for pasting onto other photos. */
   readonly copiedEdits: CopiedEdits | null;
 
@@ -79,15 +88,19 @@ export interface UiState {
   setCompareSize(size: CompareSize): void;
   toggleInfo(): void;
   setMobilePanel(panel: MobilePanel): void;
-  openDialog(dialog: DialogName): void;
+  openDialog(kind: PlainDialogKind): void;
+  closeDialog(): void;
+  /** The import sheet for these files (none: nothing opens). */
+  askImport(files: readonly File[]): void;
+  /** The delete confirmation for these photos (none: nothing opens). */
+  askDelete(ids: readonly AssetId[]): void;
+  setPopover(popover: PopoverName | null): void;
   setEditing(target: EditTarget | null): void;
   setEditSizes(sizes: EditSizes | null): void;
   setGridColumns(columns: number): void;
-  setPendingImport(files: readonly File[] | null): void;
   setImportJob(job: ImportJob | null): void;
   setInterruptedImport(interrupted: InterruptedImport | null): void;
   setExportJob(job: ExportJob | null): void;
-  askDelete(ids: readonly AssetId[]): void;
   setCopiedEdits(copied: CopiedEdits | null): void;
 }
 
@@ -118,14 +131,13 @@ export const useUi = create<UiState>()((set) => ({
   infoOpen: true,
   mobilePanel: null,
   dialog: null,
+  popover: null,
   editing: null,
   editSizes: null,
   gridColumns: 1,
-  pendingImport: null,
   importJob: null,
   interruptedImport: null,
   exportJob: null,
-  deleteIds: [],
   copiedEdits: null,
 
   setConnecting: (kind, error = null) => set({ connecting: kind, connectError: error }),
@@ -138,12 +150,12 @@ export const useUi = create<UiState>()((set) => ({
       collection: { kind: 'all' },
       mode: 'grid',
       dialog: null,
+      popover: null,
       editing: null,
       editSizes: null,
       importJob: null,
       interruptedImport: null,
       exportJob: null,
-      pendingImport: null,
     }),
   setCollection: (collection) => set({ collection, selection: EMPTY_SELECTION, mode: 'grid', facets: NO_FACETS, mobilePanel: null }),
   setSort: (sort) => set({ sort }),
@@ -163,14 +175,16 @@ export const useUi = create<UiState>()((set) => ({
   setCompareSize: (compareSize) => set({ compareSize }),
   toggleInfo: () => set((s) => ({ infoOpen: !s.infoOpen })),
   setMobilePanel: (mobilePanel) => set({ mobilePanel }),
-  openDialog: (dialog) => set({ dialog }),
+  openDialog: (kind) => set({ dialog: { kind }, popover: null }),
+  closeDialog: () => set({ dialog: null }),
+  askImport: (files) => set(files.length > 0 ? { dialog: { kind: 'import', files }, popover: null } : {}),
+  askDelete: (ids) => set(ids.length > 0 ? { dialog: { kind: 'delete', ids }, popover: null } : {}),
+  setPopover: (popover) => set({ popover }),
   setEditSizes: (editSizes) => set({ editSizes }),
   setEditing: (editing) => set(editing ? { editing, mobilePanel: null } : { editing, editSizes: null }),
   setGridColumns: (gridColumns) => set({ gridColumns }),
-  setPendingImport: (pendingImport) => set({ pendingImport, dialog: pendingImport ? 'import' : null }),
   setImportJob: (importJob) => set({ importJob }),
   setInterruptedImport: (interruptedImport) => set({ interruptedImport }),
   setExportJob: (exportJob) => set({ exportJob }),
   setCopiedEdits: (copiedEdits) => set({ copiedEdits }),
-  askDelete: (deleteIds) => set({ deleteIds, dialog: deleteIds.length > 0 ? 'delete' : null }),
 }));

@@ -566,6 +566,8 @@ test('every view, as a user reaches it', async ({ page }) => {
 
   await step(page, 'grade screen', async () => {
     await page.goto('/?grade=missing');
+    // Its code is loaded when the page asks for it: the screen is reached when it shows.
+    await expect(page.getByRole('heading', { level: 1, name: 'Grade in Photonamous' })).toBeVisible();
   });
 
   expect(found).toEqual([]);

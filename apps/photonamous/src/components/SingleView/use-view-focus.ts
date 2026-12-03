@@ -10,7 +10,7 @@ import { useUi } from '../../app/store';
  */
 export function useViewFocus(view: RefObject<HTMLElement | null>): void {
   const within = useRef(false);
-  const layer = useUi((s) => `${s.dialog !== null && s.dialog !== 'help' && s.dialog !== 'sync'}:${s.editing !== null}`);
+  const layer = useUi((s) => `${s.dialog !== null}:${s.editing !== null}`);
 
   useEffect(() => {
     const onFocusIn = (e: FocusEvent) => {

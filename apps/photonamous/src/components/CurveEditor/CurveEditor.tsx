@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEv
 import { Plus } from 'lucide-react';
 import { normalizePoints, type CurvePoint } from '../../engine/curves';
 import { addPoint, curvePath, describeCurve, hitPoint, keyMovePoint, movePoint, newPointX, pointName, removePoint, toLevel } from './curve-editor-math';
+import { useCancelledDrag } from './use-cancelled-drag';
 import styles from './CurveEditor.module.css';
 
 export interface CurveEditorProps {
@@ -14,6 +15,13 @@ export interface CurveEditorProps {
   readonly onChange: (points: CurvePoint[]) => void;
   /** Once per gesture: release, a key let go, an added or a removed point. */
   readonly onCommit: (points: CurvePoint[]) => void;
+  /**
+   * A drag the browser ended without a release (`pointercancel`, a lost
+   * capture) or the editor unmounted mid-drag: drop the draft, commit
+   * nothing. Without it such a drag is committed as a release would be,
+   * so no draft is ever left behind.
+   */
+  readonly onCancel?: () => void;
 }
 
 const SIZE = 200;
@@ -35,9 +43,10 @@ interface Drag {
  * down. Each point is also a slider for the keyboard: up and down set its
  * output, left and right its input, Delete removes it; Add point adds one.
  */
-export function CurveEditor({ label, points, color, isDisabled = false, onChange, onCommit }: CurveEditorProps) {
+export function CurveEditor({ label, points, color, isDisabled = false, onChange, onCommit, onCancel }: CurveEditorProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
+  const cancelDrag = useCancelledDrag(drag, onCommit, onCancel);
   const keyPoints = useRef<CurvePoint[] | null>(null);
   const pointRefs = useRef<(SVGCircleElement | null)[]>([]);
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
@@ -83,6 +92,10 @@ export function CurveEditor({ label, points, color, isDisabled = false, onChange
     if (!d || d.pointerId !== e.pointerId) return;
     drag.current = null;
     if (JSON.stringify(d.points) !== d.before) onCommit(d.points);
+  };
+
+  const handlePointerCancel = (e: PointerEvent<SVGSVGElement>) => {
+    if (drag.current?.pointerId === e.pointerId) cancelDrag();
   };
 
   const handleDoubleClick = (e: MouseEvent<SVGSVGElement>) => {
@@ -144,7 +157,8 @@ export function CurveEditor({ label, points, color, isDisabled = false, onChange
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onLostPointerCapture={handlePointerCancel}
         onDoubleClick={handleDoubleClick}
       >
         {[0.25, 0.5, 0.75].map((t) => (

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import type { AssetId } from '@lopsy/photos-core/library/types';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { getBackend } from '../../app/backend-registry';
 import { isMac, useLibraryView, useOrderedIds, usePairPartners, useSession } from '../../app/hooks';
 import { rememberDelete, selectAfterRemoval, undoDelete } from '../../app/commands';
@@ -10,13 +12,12 @@ import { Modal } from '../Modal/Modal';
 import styles from './DeleteDialog.module.css';
 
 /** Confirms moving photos to the trash, naming how many and how much space. It opens on Keep, not on the button that deletes. */
-export function DeleteDialog() {
+export function DeleteDialog({ ids }: { readonly ids: readonly AssetId[] }) {
   const session = useSession();
   const view = useLibraryView();
   const orderedIds = useOrderedIds();
   const partners = usePairPartners();
-  const ids = useUi((s) => s.deleteIds);
-  const askDelete = useUi((s) => s.askDelete);
+  const close = useUi((s) => s.closeDialog);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,7 +46,7 @@ export function DeleteDialog() {
     const ordered = orderedIds;
     try {
       await getBackend().trashAssets(session, removed);
-      askDelete([]);
+      close();
       selectAfterRemoval(ordered, removed);
       rememberDelete(removed);
       showToast(`Moved ${plural(ids.length, 'photo')} to ${where}. ${isMac ? '⌘' : 'Ctrl+'}Z brings ${ids.length === 1 ? 'it' : 'them'} back.`, 10_000, {
@@ -53,7 +54,7 @@ export function DeleteDialog() {
         run: () => void undoDelete(removed),
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
       setBusy(false);
     }
   };
@@ -62,10 +63,10 @@ export function DeleteDialog() {
     <Modal
       title={`Move ${plural(ids.length, 'photo')} to the trash?`}
       width="sm"
-      onClose={() => askDelete([])}
+      onClose={close}
       footer={
         <>
-          <Button onClick={() => askDelete([])} data-autofocus>
+          <Button onClick={close} data-autofocus>
             {ids.length === 1 ? 'Keep it' : 'Keep them'}
           </Button>
           <Button variant="danger" aria-disabled={busy || undefined} onClick={() => void confirm()}>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { StorageQuota } from '@lopsy/photos-core/storage/types';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { getBackend } from '../../app/backend-registry';
 import { isSettled, useExportProgress, useImportProgress, useOriginalsDownload, usePreviewRefresh, useSession, useSyncStatus } from '../../app/hooks';
 import { useUi } from '../../app/store';
@@ -59,7 +60,7 @@ export function SyncPanel() {
         if (live) setQuota(q);
       })
       .catch((e: unknown) => {
-        if (live) setQuotaError(e instanceof Error ? e.message : String(e));
+        if (live) setQuotaError(messageOf(e));
       });
     return () => {
       live = false;

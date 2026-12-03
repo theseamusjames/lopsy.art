@@ -1,4 +1,4 @@
-import { useUi, type DialogName } from './store';
+import { useUi, type DialogKind } from './store';
 
 /**
  * Runs `show` once the named dialog is closed: at once if it is not open.
@@ -8,13 +8,13 @@ import { useUi, type DialogName } from './store';
  * own footer button on a short window, and then cannot be waited out by
  * someone reaching for that button. What it says belongs after the dialog.
  */
-export function afterDialog(name: DialogName, show: () => void): void {
-  if (useUi.getState().dialog !== name) {
+export function afterDialog(kind: DialogKind, show: () => void): void {
+  if (useUi.getState().dialog?.kind !== kind) {
     show();
     return;
   }
   const stop = useUi.subscribe((state) => {
-    if (state.dialog === name) return;
+    if (state.dialog?.kind === kind) return;
     stop();
     show();
   });

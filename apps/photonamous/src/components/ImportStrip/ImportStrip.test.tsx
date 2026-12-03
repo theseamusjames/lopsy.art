@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ImportItem, ImportJob, ImportProgress } from '@lopsy/photos-core/import/types';
 import { FakeSession } from '../../app/fake/fake-session';
 import { useUi } from '../../app/store';
+import { startImportJob } from '../../app/import-job';
 import { useToasts } from '../../app/toasts';
 import { recordingTracker } from '@lopsy/tracking/tracker';
 import { setTracker } from '../../app/track';
@@ -16,10 +17,11 @@ function item(id: string, state: ImportItem['state'], error: string | null = nul
   return { id, fileName: `${id}.jpg`, byteSize: 1000, state, sentBytes: state === 'queued' ? 0 : 1000, assetId: null, error };
 }
 
-/** An import whose progress the test moves on. */
-function controlledJob(start: ImportProgress): { job: ImportJob; move: (next: ImportProgress) => void } {
+/** An import whose progress the test moves on; its `finished` settles with the first finished progress. */
+function controlledJob(start: ImportProgress): { job: ImportJob; move: (next: ImportProgress) => Promise<void> } {
   let progress = start;
   const listeners = new Set<() => void>();
+  let finish: (end: ImportProgress) => void = () => undefined;
   const job: ImportJob = {
     id: 'import-1',
     getProgress: () => progress,
@@ -29,15 +31,20 @@ function controlledJob(start: ImportProgress): { job: ImportJob; move: (next: Im
     },
     cancel: () => undefined,
     pause: () => undefined,
-    finished: new Promise<ImportProgress>(() => undefined),
+    finished: new Promise<ImportProgress>((resolve) => {
+      finish = resolve;
+    }),
   };
   return {
     job,
-    move: (next) => {
+    move: async (next) => {
       progress = next;
       act(() => {
         for (const listener of [...listeners]) listener();
       });
+      if (next.finished) finish(next);
+      // What startImportJob attached to the end runs once the promise settles.
+      await act(async () => undefined);
     },
   };
 }
@@ -71,20 +78,20 @@ afterEach(async () => {
   await session.close();
 });
 
-function startImport(start: ImportProgress): (next: ImportProgress) => void {
+function startImport(start: ImportProgress): (next: ImportProgress) => Promise<void> {
   const { job, move } = controlledJob(start);
-  act(() => useUi.getState().setImportJob(job));
+  act(() => startImportJob(session, job));
   act(() => root?.render(<ImportStrip />));
   return move;
 }
 
 describe('the import strip', () => {
-  it('shows progress, then turns a clean end into a toast and goes', () => {
+  it('shows progress, then turns a clean end into a toast and goes', async () => {
     const move = startImport({ finished: false, items: [item('a', 'done'), item('b', 'queued')] });
     expect(strip()?.textContent).toContain('Importing 1 of 2 photos');
     expect(politeWords()).toBe('Import started: 2 photos');
 
-    move({ finished: true, items: [item('a', 'done'), item('b', 'done')] });
+    await move({ finished: true, items: [item('a', 'done'), item('b', 'done')] });
     expect(toasts()).toEqual(['Imported 2 photos']);
     expect(strip()).toBeNull();
     expect(useUi.getState().importJob).toBeNull();
@@ -92,10 +99,10 @@ describe('the import strip', () => {
     expect(politeWords()).toBe('');
   });
 
-  it('waits for sign-in with one Reconnect button, nothing failed, said once', () => {
+  it('waits for sign-in with one Reconnect button, nothing failed, said once', async () => {
     const files = [item('a', 'done'), item('b', 'staged'), item('c', 'queued')];
     const move = startImport({ finished: false, items: files });
-    move({ finished: false, needsSignIn: true, items: files });
+    await move({ finished: false, needsSignIn: true, items: files });
     expect(strip()?.textContent).toContain('Reconnect to Google Drive to continue · 2 of 3 photos left');
     const button = [...(strip()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === 'Reconnect Google Drive');
     expect(button).toBeDefined();
@@ -104,22 +111,22 @@ describe('the import strip', () => {
     expect(politeWords()).toBe('Import paused: reconnect to Google Drive to continue');
     expect(toasts()).toEqual([]);
     // The token came (Reconnect, or the header's): the strip is progress again.
-    move({ finished: false, needsSignIn: false, items: [item('a', 'done'), item('b', 'done'), item('c', 'queued')] });
+    await move({ finished: false, needsSignIn: false, items: [item('a', 'done'), item('b', 'done'), item('c', 'queued')] });
     expect(strip()?.textContent).toContain('Importing 2 of 3 photos');
     expect(politeWords()).toBe('Import continuing');
   });
 
-  it('Stop says at once that it is stopping, keeps focus on the button, then sums up, nothing failed', () => {
+  it('Stop says at once that it is stopping, keeps focus on the button, then sums up, nothing failed', async () => {
     const files = [item('a', 'done'), item('b', 'uploading'), item('c', 'queued')];
     const move = startImport({ finished: false, items: files });
     const stopButton = [...(strip()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === 'Stop');
     expect(stopButton?.getAttribute('title')).toMatch(/^Stop: /);
     stopButton?.focus();
-    move({ finished: false, stopped: true, items: [item('a', 'done'), item('b', 'stopped'), item('c', 'stopped')] });
+    await move({ finished: false, stopped: true, items: [item('a', 'done'), item('b', 'stopped'), item('c', 'stopped')] });
     expect(strip()?.textContent).toContain('Stopping the import…');
     expect(document.activeElement?.textContent).toBe('Stopping…');
     expect(document.activeElement?.getAttribute('aria-disabled')).toBe('true');
-    move({ finished: true, stopped: true, items: [item('a', 'done'), item('b', 'stopped'), item('c', 'stopped')] });
+    await move({ finished: true, stopped: true, items: [item('a', 'done'), item('b', 'stopped'), item('c', 'stopped')] });
     expect(strip()?.textContent).toContain('Import stopped: 1 of 3 photos imported, 2 not. Choose the same photos again to import the rest.');
     expect(document.activeElement?.textContent).toBe('Dismiss');
     expect(strip()?.textContent).not.toContain('could not be imported');
@@ -127,9 +134,9 @@ describe('the import strip', () => {
     expect(toasts()).toEqual([]);
   });
 
-  it('keeps the strip, and makes no toast, when something failed', () => {
+  it('keeps the strip, and makes no toast, when something failed', async () => {
     const move = startImport({ finished: false, items: [item('a', 'done'), item('b', 'queued')] });
-    move({ finished: true, items: [item('a', 'done'), item('b', 'unsupported', 'Not a supported photo format')] });
+    await move({ finished: true, items: [item('a', 'done'), item('b', 'unsupported', 'Not a supported photo format')] });
     expect(toasts()).toEqual([]);
     expect(strip()?.textContent).toContain('Imported 1 photo');
     expect(strip()?.textContent).toContain('1 photo could not be imported');
@@ -137,12 +144,12 @@ describe('the import strip', () => {
     expect(politeWords()).toBe('Import done: 1 photo added');
   });
 
-  it('reports the files the import refused once it ends, one event per reason with the count, and never their names', () => {
+  it('reports the files the import refused once it ends, one event per reason with the count, and never their names', async () => {
     const tracker = recordingTracker();
     const restore = setTracker(tracker);
     try {
       const move = startImport({ finished: false, items: [item('Ada one', 'queued'), item('Ada two', 'queued'), item('Ada three', 'queued')] });
-      move({ finished: false, items: [item('Ada one', 'unsupported', 'Not a supported photo format'), item('Ada two', 'queued'), item('Ada three', 'queued')] });
+      await move({ finished: false, items: [item('Ada one', 'unsupported', 'Not a supported photo format'), item('Ada two', 'queued'), item('Ada three', 'queued')] });
       expect(tracker.calls).toEqual([]);
       const end = {
         finished: true,
@@ -152,8 +159,8 @@ describe('the import strip', () => {
           item('Ada three', 'duplicate'),
         ],
       };
-      move(end);
-      move({ ...end });
+      await move(end);
+      await move({ ...end });
       act(() => root?.render(<ImportStrip />));
       expect(tracker.calls).toEqual([
         {
@@ -167,13 +174,13 @@ describe('the import strip', () => {
     }
   });
 
-  it('keeps the strip for photos waiting to try again, and for a pause', () => {
+  it('keeps the strip for photos waiting to try again, and for a pause', async () => {
     const waiting = startImport({ finished: false, items: [item('a', 'queued'), item('b', 'queued')] });
-    waiting({ finished: true, items: [item('a', 'done'), item('b', 'queued', 'Waiting to retry: offline')] });
+    await waiting({ finished: true, items: [item('a', 'done'), item('b', 'queued', 'Waiting to retry: offline')] });
     expect(strip()?.textContent).toContain('Retry');
 
     const paused = startImport({ finished: false, items: [item('c', 'queued'), item('d', 'queued')] });
-    paused({ finished: true, items: [item('c', 'done'), item('d', 'queued', 'Paused')] });
+    await paused({ finished: true, items: [item('c', 'done'), item('d', 'queued', 'Paused')] });
     expect(strip()?.textContent).toContain('Resume');
     expect(toasts()).toEqual([]);
   });

@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { ColorField, type ColorSwatch } from './ColorField';
+import { HexColorField, type ColorSwatch } from './HexColorField';
 
-const meta: Meta<typeof ColorField> = {
-  component: ColorField,
+const meta: Meta<typeof HexColorField> = {
+  component: HexColorField,
 };
 
 export default meta;
-type Story = StoryObj<typeof ColorField>;
+type Story = StoryObj<typeof HexColorField>;
 
 function Live({ label, start, swatches }: { label: string; start: string; swatches?: readonly ColorSwatch[] }) {
   const [value, setValue] = useState(start);
-  return <ColorField label={label} value={value} onChange={setValue} {...(swatches ? { swatches } : {})} />;
+  return <HexColorField label={label} value={value} onChange={setValue} {...(swatches ? { swatches } : {})} />;
 }
 
 export const Default: Story = { render: () => <Live label="Background" start="#ffffff" /> };

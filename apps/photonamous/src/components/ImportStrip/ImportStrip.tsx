@@ -1,19 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, LogIn, TriangleAlert, X } from 'lucide-react';
-import { useImportProgress, useLibraryView } from '../../app/hooks';
-import { isHiddenPairHalf } from '../../library/asset-query';
+import { useImportProgress, useLibrarySelector } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { getBackend } from '../../app/backend-registry';
-import { showToast } from '../../app/toasts';
-import { endedCleanly, estimateLeft, importHeadline, importStats, signInHeadline } from '../../import/import-progress';
+import { startImportJob } from '../../app/import-job';
+import { endedCleanly, estimateLeft, importedPairHalves, importHeadline, importStats, signInHeadline } from '../../import/import-progress';
 import { plural } from '../../import/import-summary';
 import type { ImportJob } from '@lopsy/photos-core/import/types';
 import { Button } from '../Button/Button';
 import { IconButton } from '../IconButton/IconButton';
 import { announceImport, type Announced, type ImportFacts } from './import-announcer';
-import { importFileErrors } from '../../app/file-error-events';
-import { track } from '../../app/track';
-import { refreshInterruptedImport } from '../../import/interrupted-refresh';
 import { reconnect, useReconnecting } from '../../app/reconnect';
 import styles from './ImportStrip.module.css';
 
@@ -21,14 +17,11 @@ import styles from './ImportStrip.module.css';
 const PAUSE_WORDS = 'Pause: the photos not imported yet wait on this device, and Resume carries on, after a reload too';
 const STOP_WORDS = 'Stop: the photos not imported yet are left out; those imported stay';
 
-/** The imports whose refused files have been reported: once each, when it ends. */
-const reportedJobs = new WeakSet<ImportJob>();
-
 /**
  * The progress strip while an import runs. An import that ends cleanly
- * leaves it: its outcome is a toast, held while hovered or focused. Any
- * other end keeps the strip, with Retry or Resume and what failed, until
- * it is dismissed.
+ * leaves it: its outcome is a toast, held while hovered or focused
+ * (`startImportJob` does both). Any other end keeps the strip, with Retry
+ * or Resume and what failed, until it is dismissed.
  */
 export function ImportStrip() {
   const job = useUi((s) => s.importJob);
@@ -56,7 +49,7 @@ export function ImportStrip() {
     if (!session) return;
     getBackend()
       .resumeImports(session)
-      .then((next) => setImportJob(next))
+      .then((next) => (next ? startImportJob(session, next) : setImportJob(null)))
       .catch((error: unknown) => console.warn('The import could not be resumed', error));
   };
 
@@ -64,32 +57,10 @@ export function ImportStrip() {
   // opens Google's window; the job hears of the new token itself and carries on, with nothing to pick again.
   const reconnecting = useReconnecting();
 
-  // An import that ends may finish an interrupted one (the same files chosen again): its summary is read again.
-  const ended = progress?.finished === true;
-  useEffect(() => {
-    const session = useUi.getState().connection?.session;
-    if (ended && session) refreshInterruptedImport(session);
-  }, [job, ended]);
-
   const stats = useMemo(() => (progress ? importStats(progress) : null), [progress]);
-  // The files the import refused (it lists them under "could not be imported"), reported once it ends, one event per reason.
-  useEffect(() => {
-    if (!job || !progress?.finished || reportedJobs.has(job)) return;
-    reportedJobs.add(job);
-    for (const error of importFileErrors(progress.items)) track.error(error);
-  }, [job, progress]);
-  const view = useLibraryView();
+  const assets = useLibrarySelector((v) => v.assets);
   // The JPEG half of a RAW+JPEG pair is a file but not a photo of its own: count photos as the grid does.
-  const pairHalves = useMemo(
-    () =>
-      progress?.finished
-        ? progress.items.filter((item) => {
-            const asset = item.state === 'done' && item.assetId !== null ? view.assets.get(item.assetId) : undefined;
-            return asset !== undefined && isHiddenPairHalf(asset, view.assets);
-          }).length
-        : 0,
-    [progress, view.assets],
-  );
+  const pairHalves = useMemo(() => (progress ? importedPairHalves(progress, assets) : 0), [progress, assets]);
   const facts = useMemo<ImportFacts | null>(
     () =>
       progress && stats
@@ -120,12 +91,7 @@ export function ImportStrip() {
   const before = said !== null && said.job === job ? said.announced : null;
   const announced = job && facts ? announceImport(before, facts) : null;
   if (announced !== (said?.announced ?? null)) setSaid(job && announced ? { job, announced } : null);
-  // A clean end needs no row of its own: its outcome becomes a toast (which says it to a screen reader) and the strip goes.
-  useEffect(() => {
-    if (!job || !isClean || headline === null) return;
-    showToast(headline);
-    if (useUi.getState().importJob === job) setImportJob(null);
-  }, [job, isClean, headline, setImportJob]);
+  // A clean end needs no row of its own: `startImportJob` shows its toast and clears the job.
   const voice = (
     <>
       <p className={styles.visuallyHidden} role="status">

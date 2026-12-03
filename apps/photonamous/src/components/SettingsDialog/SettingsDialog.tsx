@@ -34,7 +34,7 @@ interface SettingsDialogProps {
  */
 export function SettingsDialog({ initialSection = 'general' }: SettingsDialogProps) {
   const session = useSession();
-  const openDialog = useUi((s) => s.openDialog);
+  const closeDialog = useUi((s) => s.closeDialog);
   const [section, setSection] = useState<SettingsSectionId>(initialSection);
   const { tabProps, panelProps } = useTabs(SECTION_IDS, section, setSection, 'vertical');
   const [device, setDevice] = useState<DeviceInfo | null>(null);
@@ -54,7 +54,7 @@ export function SettingsDialog({ initialSection = 'general' }: SettingsDialogPro
   };
 
   return (
-    <Modal title="Settings" width="lg" onClose={() => openDialog(null)}>
+    <Modal title="Settings" width="lg" onClose={closeDialog}>
       <div className={styles.layout}>
         <div className={styles.nav} role="tablist" aria-label="Settings sections" aria-orientation="vertical">
           {SECTIONS.map(({ id, label, icon: Icon }) => (

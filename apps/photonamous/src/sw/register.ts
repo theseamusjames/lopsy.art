@@ -8,10 +8,13 @@
  * never from `navigator.serviceWorker.controller`, which is null on a
  * first visit and changes when the first install claims the page. The page
  * reloads only after the user chose Reload, so a first install never
- * reloads it, for example in the middle of a handoff from Lopsy.
+ * reloads it, for example in the middle of a handoff from Lopsy. Reload
+ * waits while an import or export runs, and in a tab where another tab
+ * already took the update it simply reloads.
  */
 
 import { showToast } from '../app/toasts';
+import { useUi } from '../app/store';
 
 /**
  * sw-logic.ts's SKIP_WAITING_MESSAGE, repeated: importing it would make the
@@ -50,6 +53,28 @@ export function hasWaitingUpdate(registration: RegistrationLike): boolean {
   return registration.active !== null && registration.waiting !== null;
 }
 
+/** Why Reload must wait: an import or export under way would stop part done. Null when nothing is running. */
+export function reloadBlocker(jobs: { readonly importing: boolean; readonly exporting: boolean }): string | null {
+  if (jobs.importing && jobs.exporting) return 'Reload once the import and the export have finished.';
+  if (jobs.importing) return 'Reload once the import has finished, or pause it first.';
+  if (jobs.exporting) return 'Reload once the export has finished.';
+  return null;
+}
+
+/** What Reload does: wait for a running job, take the waiting worker, or (another tab took it already) just reload. */
+export function reloadStep(blocker: string | null, workerState: string): 'blocked' | 'take-over' | 'reload' {
+  if (blocker !== null) return 'blocked';
+  return workerState === 'installed' ? 'take-over' : 'reload';
+}
+
+function runningJobs(): { importing: boolean; exporting: boolean } {
+  const { importJob, exportJob } = useUi.getState();
+  return {
+    importing: importJob !== null && !importJob.getProgress().finished,
+    exporting: exportJob !== null && !exportJob.getProgress().finished,
+  };
+}
+
 export function registerServiceWorker(): void {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
   const base = import.meta.env.BASE_URL;
@@ -66,8 +91,21 @@ export function registerServiceWorker(): void {
         showToast(UPDATE_MESSAGE, null, {
           label: 'Reload',
           run: () => {
-            reloadChosen = true;
-            worker.postMessage(SKIP_WAITING);
+            const blocker = reloadBlocker(runningJobs());
+            switch (reloadStep(blocker, worker.state)) {
+              case 'blocked':
+                // The offer stays: Reload is pressed again once the job is done.
+                showToast(blocker ?? '', 6000);
+                offer(worker);
+                return;
+              case 'take-over':
+                reloadChosen = true;
+                worker.postMessage(SKIP_WAITING);
+                return;
+              case 'reload':
+                location.reload();
+                return;
+            }
           },
         });
       };

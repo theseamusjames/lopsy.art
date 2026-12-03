@@ -7,6 +7,7 @@
 import type { Album, AlbumId, Asset, AssetId, LibraryView } from '@lopsy/photos-core/library/types';
 import { isDefaultRecipe } from '@lopsy/photos-core/library/recipe';
 import { isRawFormat } from '@lopsy/photos-core/library/formats';
+import { versionsByAsset } from './items';
 
 export type Collection =
   | { readonly kind: 'all' }
@@ -104,18 +105,36 @@ export function latestImportId(assets: Iterable<Asset>): string | null {
   return best?.importId ?? null;
 }
 
-function inCollection(asset: Asset, collection: Collection, view: LibraryView, recentImport: string | null): boolean {
+/**
+ * What a collection test needs worked out once per query rather than per
+ * photo: the latest import, and an album's members as a set.
+ */
+interface CollectionContext {
+  readonly recentImport: string | null;
+  readonly albumAssets: ReadonlySet<AssetId> | null;
+}
+
+function collectionContext(collection: Collection, view: LibraryView): CollectionContext {
+  const recentImport = collection.kind === 'recent' ? latestImportId(view.assets.values()) : null;
+  let albumAssets: Set<AssetId> | null = null;
+  if (collection.kind === 'album') {
+    albumAssets = new Set();
+    const album = view.albums.get(collection.albumId);
+    if (album !== undefined && !album.deleted) for (const m of album.members) albumAssets.add(m.assetId);
+  }
+  return { recentImport, albumAssets };
+}
+
+function inCollection(asset: Asset, collection: Collection, context: CollectionContext): boolean {
   switch (collection.kind) {
     case 'all':
       return !asset.setAside;
     case 'recent':
-      return asset.importId === recentImport;
+      return asset.importId === context.recentImport;
     case 'set-aside':
       return asset.setAside;
-    case 'album': {
-      const album = view.albums.get(collection.albumId);
-      return album !== undefined && !album.deleted && album.members.some((m) => m.assetId === asset.id);
-    }
+    case 'album':
+      return context.albumAssets?.has(asset.id) ?? false;
     case 'keyword':
       return asset.keywords.includes(collection.keyword);
     case 'date':
@@ -191,13 +210,13 @@ export function baseAssets(
   textMatch: ((asset: Asset) => boolean) | null = null,
   extra: ((asset: Asset) => boolean) | null = null,
 ): Asset[] {
-  const recent = query.collection.kind === 'recent' ? latestImportId(view.assets.values()) : null;
+  const context = collectionContext(query.collection, view);
   const text = query.text.trim();
   const out: Asset[] = [];
   for (const asset of view.assets.values()) {
     if (asset.deleted) continue;
     if (isHiddenPairHalf(asset, view.assets)) continue;
-    if (!inCollection(asset, query.collection, view, recent)) continue;
+    if (!inCollection(asset, query.collection, context)) continue;
     if (text !== '' && !(textMatch ? textMatch(asset) : matchesText(asset, text))) continue;
     if (extra && !extra(asset)) continue;
     out.push(asset);
@@ -234,41 +253,43 @@ export function isEdited(asset: Asset, view: LibraryView): boolean {
 }
 
 /** Live versions per asset, in one pass. */
-export function versionCounts(view: LibraryView): Map<AssetId, number> {
-  const counts = new Map<AssetId, number>();
-  for (const v of view.versions.values()) if (!v.deleted) counts.set(v.assetId, (counts.get(v.assetId) ?? 0) + 1);
-  return counts;
+export function versionCount(view: Pick<LibraryView, 'versions'>, assetId: AssetId): number {
+  return versionsByAsset(view).get(assetId)?.length ?? 0;
 }
 
 export interface SidebarCounts {
   readonly all: number;
   readonly recent: number;
   readonly setAside: number;
-  readonly albums: ReadonlyMap<AlbumId, number>;
   /** Keyword to photo count, sorted by keyword. */
   readonly keywords: ReadonlyArray<readonly [string, number]>;
 }
 
-export function sidebarCounts(view: LibraryView): SidebarCounts {
-  const recentImport = latestImportId(view.assets.values());
+/** The sidebar's photo counts: they read the photos alone, so an edit or a preview leaves them be. */
+export function sidebarCounts(assets: LibraryView['assets']): SidebarCounts {
+  const recentImport = latestImportId(assets.values());
   let all = 0;
   let recent = 0;
   let setAside = 0;
   const keywords = new Map<string, number>();
-  for (const a of view.assets.values()) {
-    if (a.deleted || isHiddenPairHalf(a, view.assets)) continue;
+  for (const a of assets.values()) {
+    if (a.deleted || isHiddenPairHalf(a, assets)) continue;
     if (a.setAside) setAside++;
     else all++;
     if (a.importId === recentImport) recent++;
     for (const k of a.keywords) keywords.set(k, (keywords.get(k) ?? 0) + 1);
   }
-  const albums = new Map<AlbumId, number>();
-  for (const album of view.albums.values()) {
-    if (album.deleted) continue;
-    albums.set(album.id, albumItemCount(album, view));
-  }
   const sortedKeywords = [...keywords.entries()].sort((x, y) => x[0].localeCompare(y[0]));
-  return { all, recent, setAside, albums, keywords: sortedKeywords };
+  return { all, recent, setAside, keywords: sortedKeywords };
+}
+
+/** Each live album's tile count (`albumItemCount`). */
+export function albumCounts(view: Pick<LibraryView, 'assets' | 'albums' | 'versions'>): Map<AlbumId, number> {
+  const out = new Map<AlbumId, number>();
+  for (const album of view.albums.values()) {
+    if (!album.deleted) out.set(album.id, albumItemCount(album, view));
+  }
+  return out;
 }
 
 export function sameCollection(a: Collection, b: Collection): boolean {
@@ -282,7 +303,7 @@ export function sameCollection(a: Collection, b: Collection): boolean {
 }
 
 /** How many tiles the album shows: its live photos and live single versions, each once. */
-export function albumItemCount(album: Album, view: LibraryView): number {
+export function albumItemCount(album: Album, view: Pick<LibraryView, 'assets' | 'versions'>): number {
   const items = new Set<string>();
   for (const m of album.members) {
     const asset = view.assets.get(m.assetId);

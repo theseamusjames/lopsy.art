@@ -1,12 +1,11 @@
 import { memo, type MouseEvent } from 'react';
 import { Copy, Images, Layers, Paintbrush, SlidersHorizontal, TriangleAlert } from 'lucide-react';
 import type { AssetId } from '@lopsy/photos-core/library/types';
-import { useAwaitsPreviews, useFindResult, useLibraryView, usePreviewUrl, usePairPartners, useVersionCounts } from '../../app/hooks';
+import { useAwaitsPreviews, useFindResult, useLibrarySelector, usePreviewUrl, usePairPartners } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { editItem } from '../../app/commands';
 import { writeDraggedIds } from '../../app/drag';
-import { isEdited } from '../../library/asset-query';
-import { parseItem } from '../../library/items';
+import { parseItem, versionsByAsset } from '../../library/items';
 import { isDefaultRecipe } from '@lopsy/photos-core/library/recipe';
 import { LABEL_NAMES } from '../LabelPicker/LabelPicker';
 import { Stars } from '../Stars/Stars';
@@ -52,27 +51,28 @@ function stars(n: number): string {
 
 export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, index, loads, selected, focused, tabbable, onPick, onOpen }: PhotoTileProps) {
   const { assetId, versionId: ownVersionId } = parseItem(itemId);
-  const view = useLibraryView();
-  const counts = useVersionCounts();
-  const partners = usePairPartners();
+  // Each read is of this tile's own data, so a change elsewhere in the library (another photo's rating, an edit, a
+  // preview) leaves the tile alone: only what it shows re-renders it.
   const found = useFindResult();
   const burst = found.bursts.get(assetId) ?? 0;
   const documents = found.documents.get(assetId) ?? 0;
   const burstOpen = useUi((s) => s.expandedBursts.has(assetId));
   // Everything in the Set aside list is set aside; dimming it all would hide nothing.
   const inSetAsideList = useUi((s) => s.collection.kind === 'set-aside');
-  const asset = view.assets.get(assetId);
-  const version = asset ? view.versions.get(ownVersionId ?? asset.primaryVersionId) : undefined;
+  const asset = useLibrarySelector((v) => v.assets.get(assetId));
+  const version = useLibrarySelector((v) => (asset ? v.versions.get(ownVersionId ?? asset.primaryVersionId) : undefined));
+  const versions = useLibrarySelector((v) => versionsByAsset(v).get(assetId)?.length ?? 1);
+  const partnerId = usePairPartners().get(assetId);
+  // The camera's own picture beside the RAW: a JPEG, or a HEIF (Fujifilm's and Sony's RAW+HEIF).
+  const partnerIsHeif = useLibrarySelector((v) => (partnerId === undefined ? false : v.assets.get(partnerId)?.format === 'heic'));
   const url = usePreviewUrl(version?.thumb ?? null, 'thumb', { position: index, load: loads });
   const updating = useAwaitsPreviews(version);
   if (!asset || !version) return null;
   const isVersionTile = ownVersionId !== null;
-  const edited = isVersionTile ? !isDefaultRecipe(version.recipe) : isEdited(asset, view);
-  const versions = counts.get(asset.id) ?? 1;
-  const partnerId = partners.get(asset.id);
+  // A photo tile shows the primary version, so for either tile this is whether the version shown has edits.
+  const edited = !isDefaultRecipe(version.recipe);
   const paired = partnerId !== undefined;
-  // The camera's own picture beside the RAW: a JPEG, or a HEIF (Fujifilm's and Sony's RAW+HEIF).
-  const pairedPicture = partnerId !== undefined && [asset, view.assets.get(partnerId)].some((a) => a?.format === 'heic') ? 'HEIF' : 'JPEG';
+  const pairedPicture = paired && (asset.format === 'heic' || partnerIsHeif) ? 'HEIF' : 'JPEG';
   const dimmed = asset.setAside && !inSetAsideList;
   const problem = asset.originalStatus !== undefined && asset.originalStatus !== 'ok' ? ORIGINAL_STATUS_WORDS[asset.originalStatus] : null;
   const labelWords = asset.label ? `${LABEL_NAMES[asset.label]} label` : null;

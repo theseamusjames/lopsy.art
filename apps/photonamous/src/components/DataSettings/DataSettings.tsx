@@ -6,6 +6,8 @@ import { getBackend } from '../../app/backend-registry';
 import type { DeviceInfo } from '../../app/backend';
 import { useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
+import { startImportJob } from '../../app/import-job';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { clearPreviewCache } from '../../app/preview-cache';
 import { describeHealth } from '../../app/device-settings';
 import { formatBytes, plural } from '../../import/import-summary';
@@ -75,7 +77,7 @@ interface DataSettingsProps {
  */
 export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
   const session = useSession();
-  const openDialog = useUi((s) => s.openDialog);
+  const closeDialog = useUi((s) => s.closeDialog);
   const [clearing, setClearing] = useState(false);
   const [cleared, setCleared] = useState('');
   const [checking, setChecking] = useState(false);
@@ -91,7 +93,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
     getBackend()
       .setKeepOriginals(session, mode)
       .then(onDeviceChange)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => setError(messageOf(e)));
   };
 
   const clear = async () => {
@@ -101,7 +103,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
       .then(
         () => true,
         (e: unknown) => {
-          setError(e instanceof Error ? e.message : String(e));
+          setError(messageOf(e));
           return false;
         },
       );
@@ -117,7 +119,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
     try {
       setReport(await getBackend().checkLibrary(session));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
     } finally {
       setChecking(false);
       // A Restore or Move button that had focus may have gone with what it fixed.
@@ -131,15 +133,15 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
     try {
       await getBackend().restoreOriginals(session, report.trashed);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
     }
     await check();
   };
 
   const addOrphans = () => {
     if (!report) return;
-    useUi.getState().setImportJob(getBackend().addOrphans(session, report.orphans));
-    openDialog(null);
+    startImportJob(session, getBackend().addOrphans(session, report.orphans));
+    closeDialog();
   };
 
   return (

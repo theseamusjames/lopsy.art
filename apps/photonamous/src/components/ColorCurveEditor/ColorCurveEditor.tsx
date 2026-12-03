@@ -22,6 +22,7 @@ import {
   toAmount,
   toInput,
 } from './color-curve-editor-math';
+import { useCancelledDrag } from '../CurveEditor/use-cancelled-drag';
 import styles from './ColorCurveEditor.module.css';
 
 export interface ColorCurveEditorProps {
@@ -35,6 +36,8 @@ export interface ColorCurveEditorProps {
   readonly onChange: (points: CurvePoint[]) => void;
   /** Once per gesture: release, a key let go, an added or a removed point. */
   readonly onCommit: (points: CurvePoint[]) => void;
+  /** A drag ended without a release (see `CurveEditor`): drop the draft. Without it the change is committed. */
+  readonly onCancel?: () => void;
 }
 
 const WIDTH = 200;
@@ -66,9 +69,10 @@ interface Drag {
  * how much it changes, left and right where it sits, Delete removes it;
  * Add point adds one.
  */
-export function ColorCurveEditor({ curve, label, points, isDisabled = false, onChange, onCommit }: ColorCurveEditorProps) {
+export function ColorCurveEditor({ curve, label, points, isDisabled = false, onChange, onCommit, onCancel }: ColorCurveEditorProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
+  const cancelDrag = useCancelledDrag(drag, onCommit, onCancel);
   const keyPoints = useRef<{ points: CurvePoint[]; index: number } | null>(null);
   const pointRefs = useRef<(SVGCircleElement | null)[]>([]);
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
@@ -128,6 +132,12 @@ export function ColorCurveEditor({ curve, label, points, isDisabled = false, onC
     drag.current = null;
     setActive(null);
     if (JSON.stringify(d.points) !== d.before) onCommit(d.points);
+  };
+
+  const handlePointerCancel = (e: PointerEvent<SVGSVGElement>) => {
+    if (drag.current?.pointerId !== e.pointerId) return;
+    setActive(null);
+    cancelDrag();
   };
 
   const handleDoubleClick = (e: MouseEvent<SVGSVGElement>) => {
@@ -195,7 +205,8 @@ export function ColorCurveEditor({ curve, label, points, isDisabled = false, onC
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onLostPointerCapture={handlePointerCancel}
         onDoubleClick={handleDoubleClick}
       >
         <defs>

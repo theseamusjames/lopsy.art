@@ -4,7 +4,7 @@ import type { AssetId } from '@lopsy/photos-core/library/types';
 import { useLibraryView } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { backOut, setLabel, setRating } from '../../app/commands';
-import { orderedSelection } from '../../library/selection';
+import { orderedSelection, positionOf } from '../../library/selection';
 import { parseItem } from '../../library/items';
 import { Button } from '../Button/Button';
 import { LabelPicker } from '../LabelPicker/LabelPicker';
@@ -55,7 +55,7 @@ export function CompareView({ orderedIds }: CompareViewProps) {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || isControlKey(e, e.target)) return;
-    const at = selection.focus === null ? -1 : ids.indexOf(selection.focus);
+    const at = selection.focus === null ? -1 : positionOf(ids, selection.focus);
     const next = ids[Math.max(0, Math.min(ids.length - 1, at + (e.key === 'ArrowLeft' ? -1 : 1)))];
     if (next === undefined) return;
     e.preventDefault();

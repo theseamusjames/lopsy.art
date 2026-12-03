@@ -6,7 +6,8 @@
  * Thumbnails are read through a queue (library/read-queue.ts): a few at a
  * time, the ones nearest the view of their list first (the grid's, or a
  * strip's: app/use-strip-window.ts), and a read whose tile has gone before
- * its turn is never made. The screen previews are few and are read at once.
+ * its turn is never made. The screen previews are read two at a time, so
+ * those passed by before their turn are never read either.
  */
 
 import type { LibrarySession, PreviewRef } from '@lopsy/photos-core/library/types';
@@ -29,9 +30,16 @@ const caches: Record<Size, LruCache<string, string>> = {
  */
 export const THUMBNAIL_READS = 6;
 
+/**
+ * Screen-size (2,048 px) reads under way at once: the photo shown and the
+ * one after it. A held arrow in Single view asks for each photo it passes;
+ * those still waiting when the view moves on are dropped, not read.
+ */
+export const SCREEN_READS = 2;
+
 const queues: Record<Size, ReadQueue<string>> = {
   thumb: new ReadQueue<string>(THUMBNAIL_READS),
-  screen: new ReadQueue<string>(Number.POSITIVE_INFINITY),
+  screen: new ReadQueue<string>(SCREEN_READS),
 };
 
 export function previewKey(ref: PreviewRef): string {

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { useLibraryView, useOrderedIds, useSyncStatus } from '../../app/hooks';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useLibrarySelector, useOrderedIds, useSyncStatus } from '../../app/hooks';
+import type { LibraryView } from '@lopsy/photos-core/library/types';
 import { useUi } from '../../app/store';
-import { dialogCovers, useInert } from '../../app/use-inert';
+import { useInert } from '../../app/use-inert';
 import { useIsMobile } from '../../app/mobile';
 import { Drawer } from '@lopsy/ui/Drawer';
 import { copyEdits, copySource, createNamedVersion, runCommand, suggestedVersionName } from '../../app/commands';
@@ -13,30 +14,57 @@ import { pruneSelection } from '../../library/selection';
 import { parseItem } from '../../library/items';
 import { librarySetup } from '../../library/library-setup';
 import { CompareView } from '../CompareView/CompareView';
-import { DeleteDialog } from '../DeleteDialog/DeleteDialog';
 import { DropZone } from '../DropZone/DropZone';
 import { EmptyState } from '../EmptyState/EmptyState';
-import { ExportDialog } from '../ExportDialog/ExportDialog';
 import { GridEdits } from '../GridEdits/GridEdits';
 import { GridToolbar } from '../GridToolbar/GridToolbar';
 import { useCollectionTitle } from '../GridToolbar/collection-title';
 import { FilterBar } from '../FilterBar/FilterBar';
 import { Header } from '../Header/Header';
-import { ImportSheet } from '../ImportSheet/ImportSheet';
 import { ImportStrip } from '../ImportStrip/ImportStrip';
 import { InterruptedImport } from '../InterruptedImport/InterruptedImport';
 import { InfoPanel } from '../InfoPanel/InfoPanel';
 import { PhotoGrid } from '../PhotoGrid/PhotoGrid';
 import { Sidebar } from '../Sidebar/Sidebar';
-import { SettingsDialog } from '../SettingsDialog/SettingsDialog';
 import { SingleView } from '../SingleView/SingleView';
 import { ViewBar } from '../ViewBar/ViewBar';
 import { isControlKey } from './control-keys';
+import { lazyNamed } from '../../app/lazy';
 import styles from './LibraryScreen.module.css';
 
+// The large dialogs come with their own code, when first opened.
+const ImportSheet = lazyNamed(() => import('../ImportSheet/ImportSheet').then((m) => m.ImportSheet));
+const ExportDialog = lazyNamed(() => import('../ExportDialog/ExportDialog').then((m) => m.ExportDialog));
+const DeleteDialog = lazyNamed(() => import('../DeleteDialog/DeleteDialog').then((m) => m.DeleteDialog));
+const SettingsDialog = lazyNamed(() => import('../SettingsDialog/SettingsDialog').then((m) => m.SettingsDialog));
+
 /** The library: header, sidebar, the grid or a viewer, the details panel, and the dialogs. */
+/** Whether the library has no photo: a boolean, so a change to a photo does not re-render the screen. */
+function hasNoPhoto(view: LibraryView): boolean {
+  for (const a of view.assets.values()) if (!a.deleted) return false;
+  return true;
+}
+
+/**
+ * The page's title, which names the view (the Edit view names itself). A
+ * child of its own: it follows the focused photo, which every arrow moves,
+ * and nothing else on the screen needs to re-render for that.
+ */
+function PageTitle({ collectionTitle }: { readonly collectionTitle: string }) {
+  const mode = useUi((s) => s.mode);
+  const editing = useUi((s) => s.editing !== null);
+  const focus = useUi((s) => s.selection.focus);
+  const shown = useLibrarySelector((view) => (focus === null ? undefined : view.assets.get(parseItem(focus).assetId)?.fileName));
+  useEffect(() => {
+    if (editing) return;
+    const name = shown ?? 'No photo';
+    const words = mode === 'compare' ? 'Compare' : mode === 'single' ? name : mode === 'cull' ? `${name} – Full screen` : collectionTitle;
+    document.title = `${words} – Photonamous`;
+  }, [editing, mode, collectionTitle, shown]);
+  return null;
+}
+
 export function LibraryScreen() {
-  const view = useLibraryView();
   // False for the one render a closing library may still get (see useSession).
   const connected = useUi((s) => s.connection !== null);
   const orderedIds = useOrderedIds();
@@ -56,7 +84,6 @@ export function LibraryScreen() {
   const collection = useUi((s) => s.collection);
   const text = useUi((s) => s.text);
   const editing = useUi((s) => s.editing !== null);
-  const focus = useUi((s) => s.selection.focus);
   const title = useCollectionTitle();
   const ordered = useRef(orderedIds);
   ordered.current = orderedIds;
@@ -69,19 +96,10 @@ export function LibraryScreen() {
    * header, which stays in use above it: then only what is under the
    * header is out of reach.
    */
-  const dialogOpen = useUi((s) => dialogCovers(s.dialog));
+  const dialogOpen = useUi((s) => s.dialog !== null);
   const body = useRef<HTMLDivElement>(null);
   useInert(layout, mode === 'cull' || dialogOpen || mobilePanel !== null);
   useInert(body, editing);
-  const shown = focus === null ? undefined : view.assets.get(parseItem(focus).assetId);
-
-  // The page title names the view; the Edit view names itself.
-  useEffect(() => {
-    if (editing) return;
-    const name = shown?.fileName ?? 'No photo';
-    const words = mode === 'compare' ? 'Compare' : mode === 'single' ? name : mode === 'cull' ? `${name} – Full screen` : title;
-    document.title = `${words} – Photonamous`;
-  }, [editing, mode, title, shown?.fileName]);
 
   // Leaving full screen is said, not only seen.
   const lastMode = useRef(mode);
@@ -107,7 +125,7 @@ export function LibraryScreen() {
     const onKey = (e: KeyboardEvent) => {
       const ui = useUi.getState();
       if (ui.editing !== null || e.defaultPrevented || isTypingTarget(e.target) || isControlKey(e, e.target)) return;
-      if (ui.dialog !== null && ui.dialog !== 'help' && ui.dialog !== 'sync') return;
+      if (ui.dialog !== null) return;
       const context: ShortcutContext = ui.mode;
       const command = matchShortcut(e, context);
       if (command === null) return;
@@ -152,16 +170,11 @@ export function LibraryScreen() {
   }, []);
 
   const syncStatus = useSyncStatus();
-  let libraryEmpty = true;
-  for (const a of view.assets.values()) {
-    if (!a.deleted) {
-      libraryEmpty = false;
-      break;
-    }
-  }
+  const libraryEmpty = useLibrarySelector(hasNoPhoto);
 
   return (
     <div className={styles.screen}>
+      <PageTitle collectionTitle={title} />
       <div ref={layout} className={styles.layout} data-info={infoOpen && !isMobile}>
         <Header />
         {/* Everything under the header: one element to put out of reach, which the grid lays out as if it were not there. */}
@@ -220,24 +233,26 @@ export function LibraryScreen() {
         {announcement}
       </p>
       {mode === 'cull' && <SingleView orderedIds={orderedIds} cull />}
-      {dialog === 'import' && <ImportSheet />}
-      {dialog === 'export' && <ExportDialog />}
-      {dialog === 'delete' && <DeleteDialog />}
-      {dialog === 'settings' && <SettingsDialog />}
-      {dialog === 'new-version' && (
+      <Suspense fallback={null}>
+        {dialog?.kind === 'import' && <ImportSheet files={dialog.files} />}
+        {dialog?.kind === 'export' && <ExportDialog />}
+        {dialog?.kind === 'delete' && <DeleteDialog ids={dialog.ids} />}
+        {dialog?.kind === 'settings' && <SettingsDialog />}
+      </Suspense>
+      {dialog?.kind === 'new-version' && (
         <NewVersionDialog
           suggested={connected ? suggestedVersionName() : 'Version 2'}
           onCreate={createNamedVersion}
-          onClose={() => useUi.getState().openDialog(null)}
+          onClose={() => useUi.getState().closeDialog()}
         />
       )}
-      {dialog === 'copy-edits' && (
+      {dialog?.kind === 'copy-edits' && (
         <CopyEditsDialog
           sourceName={(connected ? copySource()?.name : undefined) ?? 'this photo'}
           groups={COPY_GROUPS}
           initial={DEFAULT_COPY_GROUP_IDS}
           onCopy={copyEdits}
-          onClose={() => useUi.getState().openDialog(null)}
+          onClose={() => useUi.getState().closeDialog()}
         />
       )}
       <DropZone />

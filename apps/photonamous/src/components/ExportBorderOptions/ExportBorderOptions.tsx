@@ -9,7 +9,7 @@ import {
   type ExportBorder,
   type ExportFrame,
 } from '@lopsy/photos-core/export/frame';
-import { ColorField, type ColorSwatch } from '../ColorField/ColorField';
+import { HexColorField, type ColorSwatch } from '../HexColorField/HexColorField';
 import { NumberField } from '../NumberField/NumberField';
 import form from '../SettingsSection/settings-form.module.css';
 import styles from './ExportBorderOptions.module.css';
@@ -89,13 +89,13 @@ export function ExportBorderOptions({ frame, disabled, onChange }: ExportBorderO
               ? 'The border is added round the photo: the file is that much larger than the size chosen in Size.'
               : 'The photo and its border are fitted inside the fixed size together.'}
           </p>
-          <ColorField label="Border colour" value={border.color} disabled={disabled} swatches={SWATCHES} onChange={(color) => set({ color })} />
+          <HexColorField label="Border colour" value={border.color} disabled={disabled} swatches={SWATCHES} onChange={(color) => set({ color })} />
           <div className={styles.row}>
             <NumberField label="Outer corner radius" unit={suffix} min={0} max={max} step={step} disabled={disabled} value={border.outerRadius} onChange={(outerRadius) => set({ outerRadius })} />
             <NumberField label="Inner corner radius" unit={suffix} min={0} max={max} step={step} disabled={disabled} value={border.innerRadius} onChange={(innerRadius) => set({ innerRadius })} />
           </div>
           {border.outerRadius > 0 && base.canvas === null && (
-            <ColorField label="Behind the rounded corners" value={base.background} disabled={disabled} onChange={(background) => onChange({ ...base, background })} />
+            <HexColorField label="Behind the rounded corners" value={base.background} disabled={disabled} onChange={(background) => onChange({ ...base, background })} />
           )}
           {border.outerRadius > 0 && base.canvas !== null && <p className={form.muted}>Outside the rounded corners is the Background chosen in Size.</p>}
           <label className={form.option}>

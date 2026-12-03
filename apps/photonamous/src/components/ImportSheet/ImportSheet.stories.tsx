@@ -17,7 +17,7 @@ function pick(names: readonly string[]): File[] {
 
 export const PhotosAndAPair: Story = {
   render: () => {
-    useUi.setState({ pendingImport: pick(['DSCF0001.RAF', 'DSCF0001.JPG', 'harbour.jpg', 'notes.txt']), importJob: null });
-    return <ImportSheet />;
+    useUi.setState({ importJob: null });
+    return <ImportSheet files={pick(['DSCF0001.RAF', 'DSCF0001.JPG', 'harbour.jpg', 'notes.txt'])} />;
   },
 };

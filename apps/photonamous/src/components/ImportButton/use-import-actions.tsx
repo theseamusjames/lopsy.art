@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { getBackend } from '../../app/backend-registry';
 import { loadDriveAddMode, loadDrivePicker, saveDrivePicker } from '../../app/device-settings';
 import { showErrorToast } from '../../app/toasts';
+import { startImportJob } from '../../app/import-job';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { useUi } from '../../app/store';
 import { canPickFolder } from '../../import/collect-files';
 import { blocksCrossSiteCookies, chooseDrivePicker, type DrivePicker } from '../../import/drive-picker';
@@ -27,7 +29,7 @@ export interface ImportActions {
 export function useImportActions(): ImportActions {
   const filesRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
-  const setPendingImport = useUi((s) => s.setPendingImport);
+  const askImport = useUi((s) => s.askImport);
   const session = useUi((s) => s.connection?.session ?? null);
 
   /** Google's Picker, while it is open in the page: aborting closes it. */
@@ -40,16 +42,16 @@ export function useImportActions(): ImportActions {
     getBackend()
       .addFromDrive(session, { move: loadDriveAddMode() === 'move', picker, ...(inPage ? { signal: inPage.signal } : {}) })
       .then((job) => {
-        if (job) useUi.getState().setImportJob(job);
+        if (job) startImportJob(session, job);
       })
-      .catch((error: unknown) => showErrorToast(`Adding from Google Drive failed: ${error instanceof Error ? error.message : String(error)}`))
+      .catch((error: unknown) => showErrorToast(`Adding from Google Drive failed: ${messageOf(error)}`))
       .finally(() => setPagePicker((open) => (open === inPage ? null : open)));
   };
 
   const onPicked = (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (files.length > 0) setPendingImport(files);
+    askImport(files);
   };
 
   return {

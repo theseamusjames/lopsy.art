@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import { Palette, ZoomIn } from 'lucide-react';
 import type { PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import { handleRadioKeys, radioTabIndex } from '@lopsy/ui/a11y/radio-keys';
 import { useAnnouncement } from '@lopsy/ui/a11y/use-announcement';
-import { usePreviewUrl, useThumbnailStrip, type PreviewUrlOptions } from '../../app/hooks';
+import { usePreviewUrl, useThumbnailStrip } from '../../app/hooks';
 import { plural } from '../../import/import-summary';
 import { IconButton } from '../IconButton/IconButton';
 import styles from './ExportPreview.module.css';
@@ -65,27 +65,39 @@ export interface GamutToggle {
   readonly shownWords: string;
 }
 
+/**
+ * The most thumbnails the strip holds: the first ones, then a line that
+ * says how many more are exported. Every key and progress notice
+ * re-renders the dialog, and a strip of thousands would be redrawn each
+ * time on the thread the export runs on.
+ */
+export const MAX_STRIP_THUMBS = 200;
+
 interface ThumbProps {
-  readonly photo: ExportPreviewPhoto;
+  readonly name: string;
+  readonly thumb: PreviewRef | null;
   readonly index: number;
   readonly isSelected: boolean;
   readonly tabIndex: 0 | -1;
-  /** Its place in the strip and whether it is near enough to read (`useThumbnailStrip`). */
-  readonly read: PreviewUrlOptions;
+  /** Whether it is near enough the strip's view to read (`useThumbnailStrip`). */
+  readonly load: boolean;
+  /** The strip's own list of reads. */
+  readonly list: string;
   readonly itemRef: (element: HTMLElement | null) => void;
   readonly onSelect: (index: number) => void;
 }
 
-function Thumb({ photo, index, isSelected, tabIndex, read, itemRef, onSelect }: ThumbProps) {
-  const url = usePreviewUrl(photo.thumb, 'thumb', read);
+/** One thumbnail; its props are values and stable callbacks, so a render of the dialog redraws only those that changed. */
+const Thumb = memo(function Thumb({ name, thumb, index, isSelected, tabIndex, load, list, itemRef, onSelect }: ThumbProps) {
+  const url = usePreviewUrl(thumb, 'thumb', { position: index, load, list });
   return (
     <button
       ref={itemRef}
       type="button"
       role="radio"
       aria-checked={isSelected}
-      aria-label={photo.name}
-      title={photo.name}
+      aria-label={name}
+      title={name}
       tabIndex={tabIndex}
       data-index={index}
       className={styles.thumb}
@@ -94,7 +106,7 @@ function Thumb({ photo, index, isSelected, tabIndex, read, itemRef, onSelect }: 
       {url && <img className={styles.thumbImage} src={url} alt="" draggable={false} />}
     </button>
   );
-}
+});
 
 /** Tells `onStageSize` the element's content box's long side in device pixels, now and as it changes. */
 function useStageSize(onStageSize: ((longEdge: number) => void) | undefined): (element: HTMLDivElement | null) => void {
@@ -210,18 +222,25 @@ export function ExportPreview({
             aria-label={`Photo to preview. All ${photos.length} are exported.`}
             onKeyDown={(e) => handleRadioKeys(e, onSelect)}
           >
-            {photos.map((photo, index) => (
+            {photos.slice(0, MAX_STRIP_THUMBS).map((photo, index) => (
               <Thumb
                 key={photo.versionId}
-                photo={photo}
+                name={photo.name}
+                thumb={photo.thumb}
                 index={index}
                 isSelected={index === selectedIndex}
                 tabIndex={radioTabIndex(index, selectedIndex)}
-                read={strip.read(index)}
+                load={strip.isNear(index)}
+                list={strip.list}
                 itemRef={strip.itemRef(index)}
                 onSelect={onSelect}
               />
             ))}
+            {photos.length > MAX_STRIP_THUMBS && (
+              <span className={styles.more} data-testid="export-strip-more">
+                and {(photos.length - MAX_STRIP_THUMBS).toLocaleString()} more
+              </span>
+            )}
           </div>
         )}
       </div>

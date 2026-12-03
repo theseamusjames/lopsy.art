@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { Slider } from '@lopsy/ui/Slider';
-import { usesQuality, type ExportColorSpace, type ExportFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { usesQuality, type ExportFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
 import {
   COLOR_SPACE_WORDS,
   HDR_FORMATS,
@@ -12,6 +12,7 @@ import {
   webpUnavailableReason,
 } from '../../library/export-form';
 import type { ExportExtras } from '../../library/export-size';
+import { optionValue } from '../../library/option-value';
 import form from '../SettingsSection/settings-form.module.css';
 import styles from './ExportFileOptions.module.css';
 
@@ -134,7 +135,10 @@ export function ExportFileOptions({ settings, extras, headingId, disabled, canTi
               aria-label="Colours"
               aria-describedby={spaceNote !== null ? `${id}-space-note` : undefined}
               value={settings.colorSpace ?? 'srgb'}
-              onChange={(e) => onChange({ colorSpace: e.target.value as ExportColorSpace })}
+              onChange={(e) => {
+                const colorSpace = optionValue(e.target.value, spaces);
+                if (colorSpace !== null) onChange({ colorSpace });
+              }}
             >
               {spaces.map((space) => (
                 <option key={space} value={space}>

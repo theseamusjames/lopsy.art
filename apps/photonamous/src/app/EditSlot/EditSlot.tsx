@@ -2,7 +2,7 @@ import { useLibraryPrintShelf } from '../../edit/print-preview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CameraProfileStore } from '../../edit/camera-profile-import';
 import { Paintbrush, RotateCw } from 'lucide-react';
-import type { Asset, AssetId, Json, PresetId, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
+import type { Asset, AssetId, Json, PresetId, PreviewRef, Version, VersionId } from '@lopsy/photos-core/library/types';
 import type { Recipe, RecipeGroupId } from '@lopsy/photos-core/library/recipe';
 import { isNewerPipeline } from '@lopsy/photos-core/library/pipeline';
 import { PresetTooLargeError } from '@lopsy/photos-core/library/presets';
@@ -16,7 +16,7 @@ import { useOrderedIds, usePresets, usePreviewUrl, type PreviewUrlOptions } from
 import { EditView } from '../../edit/EditView/EditView';
 import { EditNotice } from '../../edit/EditNotice/EditNotice';
 import { getBackend } from '../backend-registry';
-import { useLibraryView, useSession } from '../hooks';
+import { useLibrarySelector, useSession } from '../hooks';
 import { lopsyRefusalHere, openInLopsy, reportLopsyRefusal } from '../lopsy-handoff';
 import { showErrorToast, showToast } from '../toasts';
 import { formatBytes } from '../../import/import-summary';
@@ -26,6 +26,8 @@ import styles from './EditSlot.module.css';
 import { isDevelopable } from '../../library/develop-source';
 import { waitOriginalDelay } from '../original-delay';
 import { useWriteRefusal } from '../use-write-refusal';
+
+const NO_VERSIONS: readonly Version[] = [];
 
 export interface EditSlotProps {
   assetId: AssetId;
@@ -41,9 +43,9 @@ interface Download {
 /** The Edit view, wired to the library: the original from the device cache, edits and previews into the session. */
 export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   const session = useSession();
-  const view = useLibraryView();
-  const asset = view.assets.get(assetId);
-  const version = view.versions.get(versionId);
+  // Only this photo's own data re-renders the slot: another photo's rating or preview leaves the Edit view alone.
+  const asset = useLibrarySelector((v) => v.assets.get(assetId));
+  const version = useLibrarySelector((v) => v.versions.get(versionId));
   const [download, setDownload] = useState<Download | null>(null);
   const signIn = useSignInState();
   const setEditing = useUi((s) => s.setEditing);
@@ -53,10 +55,10 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   const allPresets = usePresets();
   const presets = useMemo(() => allPresets.filter((p) => !p.deleted), [allPresets]);
   const printProfiles = useLibraryPrintShelf();
-  // The history and the versions change with the library view.
+  // The history changes with the version: every edit, undo and redo writes it.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const history = useMemo(() => session.history(versionId), [session, versionId, view]);
-  const versions = useMemo(() => versionsByAsset(view).get(assetId) ?? [], [view, assetId]);
+  const history = useMemo(() => session.history(versionId), [session, versionId, version]);
+  const versions = useLibrarySelector((v) => versionsByAsset(v).get(assetId)) ?? NO_VERSIONS;
   const filmstrip = useFilmstrip(orderedIds, { assetId, versionId });
   // The stored screen preview shows at once while the engine loads the original.
   const storedPreviewUrl = usePreviewUrl(version?.screen ?? null, 'screen');
@@ -312,9 +314,11 @@ function useFilmstrip(
   orderedIds: readonly ItemId[],
   open: PhotoVersion,
 ): { items: FilmstripItem[]; currentId: ItemId; thumbnails: FilmstripThumbnails } {
-  const view = useLibraryView();
-  const entries = useMemo(() => filmstripEntries(orderedIds, view), [orderedIds, view]);
-  const currentId = currentStripId(entries, view, open);
+  // The strip reads the photos and their versions' thumbnails, not the albums or settings.
+  const assets = useLibrarySelector((v) => v.assets);
+  const versions = useLibrarySelector((v) => v.versions);
+  const entries = useMemo(() => filmstripEntries(orderedIds, { assets, versions }), [orderedIds, assets, versions]);
+  const currentId = currentStripId(entries, { assets }, open);
   const thumbs = useMemo(() => new Map(entries.map((e) => [e.id, e.thumb])), [entries]);
   const items = useMemo(() => entries.map((e) => ({ id: e.id, label: e.label, thumbnail: null })), [entries]);
   const thumbnails = useMemo<FilmstripThumbnails>(

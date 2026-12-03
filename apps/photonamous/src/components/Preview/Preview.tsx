@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { parseItem, type ItemId } from '../../library/items';
-import { useLibraryView, usePreviewUrl } from '../../app/hooks';
+import { useLibrarySelector, usePreviewUrl } from '../../app/hooks';
 import { useSignInState } from '../../app/reconnect';
 import { SignInPrompt } from '../SignInPrompt/SignInPrompt';
 import { keyZoomStep, pictureAt, scaleOf, span, wheelZoom, zoomTo, type BoxPoint, type PicturePoint, type Size, type ZoomPoint } from './preview-zoom';
@@ -67,10 +67,9 @@ function pointIn(e: MouseEvent<HTMLElement>): ZoomPoint {
 
 /** A photo's 2048 px preview, fit to its box or zoomed; the grid thumbnail stands in while it loads. */
 export function Preview({ itemId, zoom = null, onZoom, isAlone = false }: PreviewProps) {
-  const view = useLibraryView();
   const { assetId, versionId } = parseItem(itemId);
-  const asset = view.assets.get(assetId);
-  const version = asset ? view.versions.get(versionId ?? asset.primaryVersionId) : undefined;
+  const asset = useLibrarySelector((v) => v.assets.get(assetId));
+  const version = useLibrarySelector((v) => (asset ? v.versions.get(versionId ?? asset.primaryVersionId) : undefined));
   const thumb = usePreviewUrl(version?.thumb ?? null, 'thumb');
   const screen = usePreviewUrl(version?.screen ?? null, 'screen');
   const url = screen ?? thumb;

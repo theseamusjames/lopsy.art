@@ -11,7 +11,8 @@ import type { Plugin, ResolvedConfig } from 'vite';
  * icons and manifest; not the files in SKIPPED) with the SHA-256 of its bytes. The engine's two
  * wasm builds are listed but cached on demand (ON_DEMAND), not at install. The page itself is
  * precached as the base URL (`/`), since Pages answers `/index.html`
- * with a redirect to it. The cache version is a hash
+ * with a redirect to it, from the built bytes written into the manifest
+ * (`shell`) and the live page's headers. The cache version is a hash
  * of every name and checksum, so any changed byte gives a new cache, and
  * the worker checks cached bytes against the checksums before serving
  * them (spec 6.13: a script on the same origin could write the cache).
@@ -98,7 +99,9 @@ export function serviceWorkerPlugin(options: ServiceWorkerOptions = {}): Plugin 
       const documents = documentPages.map((page) => `${base}${page}`);
       const files = Object.keys(hashes);
       const onDemand = files.filter((path) => ON_DEMAND.some((pattern) => pattern.test(path)));
-      const manifest = JSON.stringify({ version, base, files, hashes, documents, onDemand });
+      // The built page itself: the worker caches the shell from it, whatever an edge does to the HTML it serves.
+      const shell = readFileSync(join(outDir, 'index.html'), 'utf8');
+      const manifest = JSON.stringify({ version, base, files, hashes, documents, onDemand, shell });
       const workerPath = join(outDir, WORKER_FILE);
       writeFileSync(workerPath, readFileSync(workerPath, 'utf8').split(PLACEHOLDER).join(manifest));
     },

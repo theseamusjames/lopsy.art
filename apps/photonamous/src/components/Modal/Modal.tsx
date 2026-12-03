@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { IconButton } from '../IconButton/IconButton';
 import { focusedElement, nextTabStop, returnFocus, tabStops } from '@lopsy/ui/a11y/focus-trap';
 import { closeLayer, isTopLayer, isTopModal, openLayer, type Layer } from '@lopsy/ui/a11y/layers';
+import { takeFocusLostToInert } from '../../app/use-inert';
 import styles from './Modal.module.css';
 
 interface ModalProps {
@@ -61,7 +62,9 @@ export function Modal({ title, onClose, children, footer, width = 'md' }: ModalP
     if (!root) return;
     const own = openLayer(true);
     layer.current = own;
-    previous.current = focusedElement();
+    // Noted once: StrictMode's second run of this effect finds focus already in the dialog. A dialog
+    // whose code came after the page behind went inert finds where focus was in `takeFocusLostToInert`.
+    previous.current ??= focusedElement() ?? takeFocusLostToInert();
     initialFocus(root).focus();
 
     // Keys from outside the dialog (focus on the page, or nowhere) still close it and bring Tab back in.

@@ -1,6 +1,6 @@
 import { useId, useState, type CSSProperties } from 'react';
 import { normalizeHexColor } from '@lopsy/photos-core/export/frame';
-import styles from './ColorField.module.css';
+import styles from './HexColorField.module.css';
 
 export interface ColorSwatch {
   readonly label: string;
@@ -8,7 +8,7 @@ export interface ColorSwatch {
   readonly color: string;
 }
 
-interface ColorFieldProps {
+interface HexColorFieldProps {
   /** What the colour is of: "Background", "Border colour". */
   readonly label: string;
   /** `#rrggbb`. */
@@ -30,7 +30,7 @@ const WHITE_AND_BLACK: readonly ColorSwatch[] = [
  * buttons. The text is taken when it is a colour, on Enter or on leaving
  * the box; anything else is marked and the colour stays.
  */
-export function ColorField({ label, value, onChange, disabled, swatches = WHITE_AND_BLACK }: ColorFieldProps) {
+export function HexColorField({ label, value, onChange, disabled, swatches = WHITE_AND_BLACK }: HexColorFieldProps) {
   const id = useId();
   const [text, setText] = useState(value);
   // The colour changed from outside (the picker, a swatch, a preset): the text follows in the same render.

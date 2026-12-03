@@ -39,8 +39,11 @@ is `docs/photonamous-spec.md`; running and setup are in
   It starts by itself, muted,
   from a poster; a **Pause the film** button stops it. A visitor who asked
   for reduced motion or to save data gets the poster and **Play the
-  film**, and the video is not downloaded until they press it. What it
-  shows and says is also there as text for assistive technology. It is
+  film**, and the video is not downloaded until they press it. Until the
+  page knows whether there is a library to reopen, and for a returning
+  user (the reopen offer is shown), while a library connects and on a page
+  Lopsy opened to save, the film shows its poster and is not downloaded.
+  What it shows and says is also there as text for assistive technology. It is
   under two megabytes (AV1, with H.264 for browsers without it) and is not
   part of the offline shell.
 - **Google Drive is the only storage a production build offers.** The
@@ -1610,7 +1613,8 @@ the newer version made.
   photos their thumbnails lie along the foot of the preview's stage and
   choose the one shown (one Tab stop; the arrow keys move through it; a
   ring round the one shown, and no tick, since all are exported). Only
-  the thumbnails in or near the strip's view are read. A dark bar under
+  the thumbnails in or near the strip's view are read, and the strip
+  holds the first 200: past them it says "and 1,800 more". A dark bar under
   the stage says how many files the export makes ("3 exports") and, on
   its right, the sizes they will be in pixels, each different size once
   with a bar between ("1080 × 1350", or "6000 × 4000 | 4000 × 6000";
@@ -2016,12 +2020,22 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   when the browser reports the network is back. Other devices' changes
   are read every 30 seconds while the tab is visible and every 5 minutes
   while it is hidden. Photonamous
-  whose originals are kept on the device can be edited offline.
+  whose originals are kept on the device can be edited offline. A page
+  load waits four seconds for the network, then opens from the kept shell.
+  The Edit view, the Grade screen and the Import, Export, Delete and
+  Settings dialogs load as parts of their own the first time they are
+  needed (the Edit view's when the page is idle with a library open), and
+  the shell keeps them all, so they open offline too.
 - **Originals on the device.** An original is downloaded in 8 MB
   pieces into the device's cache and checked as it comes, so a dropped
   connection costs one piece and the next try, after a reload too,
   carries on from the pieces already there. On a full device the
   original still opens; it is only not kept.
+- **A new version.** A new build installs in the background; the app
+  says **New version ready** with **Reload**. Reload waits, and says so,
+  while an import or an export runs. In another tab, Reload after one tab
+  took the new version simply reloads; a tab left on the version before
+  keeps working, its parts kept until the next version after that.
 - **Colour.** Photos are edited in linear light with a wide gamut
   (Rec. 2020) and shown for the screen: on a display with the Display P3
   gamut the editor's canvas is Display P3, on both WebGPU and WebGL, and
