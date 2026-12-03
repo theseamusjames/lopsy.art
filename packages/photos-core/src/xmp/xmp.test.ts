@@ -4,7 +4,7 @@ import type { Recipe } from '../library/recipe';
 import { asset } from '../search/test-support/fixtures';
 import type { Version } from '../library/types';
 import { exportSidecars } from './export';
-import { readXmp, recipeFromXmp } from './read';
+import { MAX_XMP_BYTES, readXmp, readXmpText, recipeFromXmp } from './read';
 import { matchSidecars } from './sidecars';
 import { OTHER_EDITOR_XMP, REJECTED_CROPPED_XMP } from './test-support/samples';
 import { escapeXml, writeXmp } from './write';
@@ -67,6 +67,33 @@ describe('XML subset parser', () => {
       }
       expect(() => readXmp(chars.join(''))).not.toThrow();
     }
+  });
+});
+
+describe('readXmpText', () => {
+  const utf16 = (text: string, littleEndian: boolean, bom: boolean): Uint8Array<ArrayBuffer> => {
+    const out = new Uint8Array((bom ? 2 : 0) + text.length * 2);
+    const view = new DataView(out.buffer);
+    if (bom) view.setUint16(0, 0xfeff, littleEndian);
+    for (let i = 0; i < text.length; i++) view.setUint16((bom ? 2 : 0) + i * 2, text.charCodeAt(i), littleEndian);
+    return out;
+  };
+
+  it('reads UTF-8 and UTF-16 sidecars, with or without a byte-order mark', async () => {
+    const utf8 = new TextEncoder().encode(OTHER_EDITOR_XMP);
+    expect(await readXmpText(new Blob([utf8]))).toBe(OTHER_EDITOR_XMP);
+    expect(await readXmpText(new Blob([Uint8Array.of(0xef, 0xbb, 0xbf), utf8]))).toBe(OTHER_EDITOR_XMP);
+    for (const littleEndian of [true, false]) {
+      for (const bom of [true, false]) {
+        const text = await readXmpText(new Blob([utf16(OTHER_EDITOR_XMP, littleEndian, bom)]));
+        expect(text).toBe(OTHER_EDITOR_XMP);
+        expect(readXmp(text ?? '')?.rating).toBe(4);
+      }
+    }
+  });
+
+  it('does not read a file too large to be a sidecar', async () => {
+    expect(await readXmpText(new Blob([new Uint8Array(MAX_XMP_BYTES + 1)]))).toBeNull();
   });
 });
 
