@@ -390,7 +390,7 @@ export class RealBackend implements PhotosBackend {
       void opened.signingIn.then(
         () => session.syncNow(),
         (error: unknown) => {
-          if (error instanceof AccountMismatchError) showErrorToast(error.message);
+          if (error instanceof AccountMismatchError) this.host.notify({ message: error.message, tone: 'error' });
         },
       );
     }
