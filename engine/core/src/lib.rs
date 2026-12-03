@@ -1,3 +1,15 @@
+//! The engine's CPU side: decoders, colour, the develop stages' CPU
+//! references and the pure maths the GPU passes mirror. No web dependency.
+//!
+//! Clippy runs in CI with its correctness group denied (`.github/workflows/pr.yml`).
+//! Two lints are allowed here on purpose:
+//! - `approx_constant`: data tables are written to their own precision
+//!   (`raf/film_looks.rs` samples its curves at half stops, so 0.707107 is
+//!   2^-½ to the table's six places, like every other entry).
+//! - `neg_cmp_op_on_partial_ord`: `!(a > b)` is written where a NaN must
+//!   take the same branch as a failed comparison.
+#![allow(clippy::approx_constant, clippy::neg_cmp_op_on_partial_ord)]
+
 pub mod black_level;
 pub mod color;
 pub mod colorimetry;
