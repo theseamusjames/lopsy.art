@@ -17,7 +17,8 @@
  *   the page (`page`). Nothing is transferred before the worker is ready,
  *   so the pictures are still there to do that with. An encode that fails
  *   in a ready worker (out of memory, say) rejects with the engine's
- *   message, and the worker takes the next job.
+ *   message, and the worker takes the next job; one whose module trapped
+ *   is ended, and the next job starts another.
  * - An abort rejects the job with `abortError()`. While the worker is
  *   encoding it, the worker is ended, and the next job starts another.
  */
@@ -184,8 +185,11 @@ export function createEncodeClient(options: EncodeClientOptions): EncodeClient {
       transport.onmessage = (message) => {
         if (message.kind === 'ready' || message.id !== id) return;
         done();
-        if (message.kind === 'error') reject(new Error(message.message));
-        else if (message.kind === 'file') resolve({ kind: 'file', bytes: message.bytes });
+        if (message.kind === 'error') {
+          // A module that trapped is not used again (review 3.3): this worker ends, and the next job starts another.
+          if (message.trapped === true) end(transport);
+          reject(new Error(message.message));
+        } else if (message.kind === 'file') resolve({ kind: 'file', bytes: message.bytes });
         else resolve({ kind: 'gain-map', map: message.map });
       };
       transport.onerror = (message) => {

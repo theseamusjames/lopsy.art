@@ -232,7 +232,7 @@ import { developMonochromeValues, developPathFor, developStages, type DevelopPat
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
 import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
 import { parseBakedMeta } from './raw/baked-meta';
-import { decodeRawInWorkers, DecodeAbortedError, openRawFrame, RawPrepareError, RawRefusedError, type FrameSize } from './raw/raw-decode';
+import { DecodeAbortedError, prepareRaw, RawPrepareError, RawRefusedError, type FrameSize, type PreparedRaw } from './raw/raw-decode';
 import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
 import { addedProfileWhite, cameraProfileById, loadedCameraProfiles, subscribeCameraProfiles, type LoadedCameraProfile } from './camera-profiles';
@@ -363,12 +363,6 @@ export interface ExportOptions {
    * ProPhoto) need the working space.
    */
   readonly colorSpace?: ExportColorSpace;
-  /**
-   * The edit to render, when it is not the one on screen. It is applied
-   * once the full size has loaded, right before the draw, and the screen's
-   * edit is put back afterwards.
-   */
-  readonly recipe?: Recipe;
   /** The exact output size (may enlarge); overrides `maxSize`. Ignored for TIFF. */
   readonly size?: Size;
   /** PNG only: 16 bits (the engine's PNG, full size only) by default, or 8. */
@@ -478,8 +472,9 @@ export type ExportColorSpace = 'srgb' | 'display-p3' | 'rec2020' | 'adobe-rgb' |
 
 /**
  * What previews are made from (`renderPreviews`): 'load' loads the full
- * size first when the image held is smaller than the largest preview;
- * 'held' uses the image held now, whatever its size, and starts no load.
+ * size first when the image held is smaller than the largest preview (a
+ * photo cropped or straightened below it); 'held' uses the image held now,
+ * whatever its size, and starts no load.
  */
 export type PreviewSource = 'load' | 'held';
 
@@ -518,7 +513,11 @@ export interface DevelopEngine {
    * across round it, as the on-photo adjustments do.
    */
   sampleAt(x: number, y: number, patch?: number): Promise<readonly [number, number, number] | null>;
-  /** Auto tone for `recipe`: renders it, reads its histogram and returns the tone values the engine suggests. */
+  /**
+   * Auto tone for `recipe`: the tone values the engine suggests from its
+   * statistics. A read: the engine keeps the recipe `setRecipe` gave it
+   * (`recipe` is held for the read alone, the screen's frame kept).
+   */
   autoTone(recipe: Recipe): Promise<ToneValues>;
   /**
    * Auto white balance as slider values: a RAW photo's from its decode
@@ -528,7 +527,10 @@ export interface DevelopEngine {
    * cannot measure it.
    */
   autoWhiteBalance(): Promise<{ temperature: number; tint: number } | null>;
-  /** Auto's black and white mix from the photo's colours, by band; null where it cannot be read (the 8-bit fallback). */
+  /**
+   * Auto's black and white mix from the photo's colours with `recipe`, by
+   * band; null where it cannot be read (the 8-bit fallback). A read, as `autoTone`.
+   */
   autoMonochromeMix(recipe: Recipe): Promise<Record<HueBand, number> | null>;
   /**
    * Decodes `source` into the engine, replacing any image already loaded. Resolves with its oriented size.
@@ -645,19 +647,17 @@ export interface DevelopEngine {
   setZoom(zoom: number, anchor?: { x: number; y: number }): void;
   /** CSS pixels. */
   panBy(dx: number, dy: number): void;
-  /** A JPEG of the current edit, long edge at most `maxSize`. */
-  renderPreview(maxSize: number, quality?: number, recipe?: Recipe): Promise<Blob>;
   /**
-   * JPEGs at each long edge in `maxSizes`, drawn in one go (one render
-   * each, one to put the view back), never larger than the image they are
-   * made from. With `source` 'load' (the default) the full size is loaded
-   * first when the image held is smaller than the largest preview; with
-   * 'held' they are made from the image held now, and no full-size load is
-   * started (one already under way, from a zoom, is neither waited for nor
-   * ended): what a phone-sized window asks, which could not hold the full
-   * size of a large photo.
+   * JPEGs of the recipe as last set at each long edge in `maxSizes`, drawn
+   * in one go (one render each), never larger than the image they are made
+   * from. With `source` 'load' (the default) the full size is loaded first
+   * when the image held is smaller than the largest; 'held' uses the image
+   * held, whatever its size (a phone-sized window). The export renderer's
+   * (export-renderer.ts): the Edit view's previews are made there, not on
+   * its own engine.
    */
-  renderPreviews(maxSizes: readonly number[], quality?: number, recipe?: Recipe, source?: PreviewSource): Promise<Blob[]>;
+  renderPreviews(maxSizes: readonly number[], quality?: number, source?: PreviewSource): Promise<Blob[]>;
+  /** A file of the recipe as last set. The export renderer's, as `renderPreviews`. */
   exportImage(options: ExportOptions): Promise<Blob>;
   /**
    * The document's size at the photo's own size when this engine exports
@@ -715,6 +715,13 @@ export interface DevelopEngine {
   isLost(): boolean;
   /** Called once, when the GPU objects are lost. */
   onLost(listener: () => void): () => void;
+  /**
+   * Called with what the engine refused to take of the recipe (a setter
+   * that threw: a value it will not hold, a texture it could not get),
+   * once until it takes it again. The picture is then without that part
+   * of the edit; the next change sends it again.
+   */
+  onRefused(listener: (what: string) => void): () => void;
   dispose(): void;
 }
 
@@ -878,20 +885,12 @@ function ensureWasm(): Promise<unknown> {
 }
 
 /**
- * Chooses the build this page load runs and initializes it, ahead of any
- * engine, so the service worker is asked at start-up to keep that build's
- * wasm. The install leaves both builds out (scripts/vite-plugin-service-worker.ts),
- * so without this a new version activated while the user stays on the
- * library has no engine to start the Edit view with once offline.
- * Production builds only, where the worker exists.
+ * Names the build this page load runs to the service worker when idle,
+ * without starting the engine (offline-engine.ts, review 5.11). Kept here
+ * for start-up code that imports it from this module; new code imports
+ * `./offline-engine`, which does not load the engine's code.
  */
-export function prepareEngineForOffline(): Promise<void> {
-  if (!import.meta.env.PROD) return Promise.resolve();
-  return ensureWasm().then(
-    () => undefined,
-    (err: unknown) => console.warn('Photonamous: the engine could not be prepared for offline use', err),
-  );
-}
+export { prepareEngineForOffline } from './offline-engine';
 
 function layerDesc(id: string, width: number, height: number, isVisible: boolean, x = 0, y = 0): string {
   return JSON.stringify({
@@ -966,6 +965,16 @@ async function decodeToCanvas(
   }
 }
 
+/**
+ * Lets a canvas's pixels go now, not when the garbage collector comes:
+ * a decode is up to 160 MB at 40 MP, and Safari counts every canvas
+ * against one limit for the page (review 6.4).
+ */
+function releaseCanvas(canvas: HTMLCanvasElement): void {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /** A PNG's width and height from its IHDR chunk, which the format puts first; null when `data` does not start that way. */
@@ -986,6 +995,18 @@ export class RendererChangedError extends Error {
   constructor(cause: unknown) {
     super(`WebGPU could not start (${cause instanceof Error ? cause.message : String(cause)}); the editor now uses WebGL`);
     this.name = 'RendererChangedError';
+  }
+}
+
+/**
+ * What every read, export and full-size or detail load of an engine whose
+ * GPU was lost (`isLost`) fails with, before it calls the engine: one
+ * error, whatever the call, until the engine is disposed and a new one made.
+ */
+export class EngineLostError extends Error {
+  constructor() {
+    super('The graphics device was lost');
+    this.name = 'EngineLostError';
   }
 }
 
@@ -1090,6 +1111,15 @@ export async function createDevelopEngine(canvas: HTMLCanvasElement, options: De
 }
 
 /** Frees an engine whose start failed; a second failure while freeing it must not hide the first. */
+/** A clear after a refused setter (`send`): what it can do, and nothing said if it cannot. */
+function quietly(call: () => void): void {
+  try {
+    call();
+  } catch {
+    // The refusal before it was told.
+  }
+}
+
 function freeQuietly(engine: Engine): void {
   try {
     freeEngine(engine);
@@ -1117,9 +1147,20 @@ interface OwnGeometry {
 
 /** Where a tile's pixels come from: `fill` puts a window of the oriented frame in a layer whose texture is that window. */
 interface TileSource {
-  /** `onProgress` hears how far the window's bands have got, 0 to 1, when the source renders it in bands. */
-  fill(layer: string, window: PixelRect, isVisible: boolean, onProgress?: (fraction: number) => void): Promise<void>;
+  /**
+   * `onProgress` hears how far the window's bands have got, 0 to 1, when
+   * the source renders it in bands; `signal` ends this window's render
+   * (the load's: a detail tile the view no longer wants, an export).
+   */
+  fill(layer: string, window: PixelRect, isVisible: boolean, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<void>;
   close(): void;
+}
+
+/** The areas' own layers as `sendAreaLayers` sends them: the linear path's or the 8-bit fallback's, and each place's key. */
+interface AreaLayersToSend {
+  readonly linear: readonly (ReturnType<typeof linearAreaLayerValues>)[];
+  readonly legacy: readonly (ReturnType<typeof areaLayerValues>)[];
+  readonly keys: readonly string[];
 }
 
 /** A detail tile on the screen engine (detail-view.ts), loaded into its layer. */
@@ -1138,6 +1179,17 @@ interface DetailState {
 const DETAIL_STILL_MS = 200;
 /** How long a tile source (a prepared RAW frame, a decode) is kept unused before it is closed. */
 const DETAIL_SOURCE_IDLE_MS = 60_000;
+/**
+ * How long a RAW file a load prepared is kept for its full size or detail
+ * before either asks (review 6.5): the Edit view asks for the full size
+ * 0.4 s after the photo is ready (use-full-size.ts); a phone-sized window
+ * never does, and lets go of the plane this soon after.
+ */
+const KEPT_RAW_AFTER_OPEN_MS = 5_000;
+/** How long a kept RAW file's plane stays after its last render (the detail's, a tile's, the full size's). */
+const KEPT_RAW_IDLE_MS = DETAIL_SOURCE_IDLE_MS;
+/** How long its band workers stay after its last render: the plane alone is kept beyond (review 6.10). */
+const KEPT_RAW_WORKERS_IDLE_MS = 3_000;
 
 /** The 2D canvas a tiled export of a canvas format assembles in (`PhotoEngine.tileCanvas`). */
 interface TileCanvas {
@@ -1252,7 +1304,7 @@ class PhotoEngine implements DevelopEngine {
    * all still describe the layer as it was.
    */
   private isLayerBehind = false;
-  /** While `setRecipe` applies the screen's recipe: a resample of the layer it asks for (a turn, a lens pass) may wait for the next render. */
+  /** While `setRecipe` applies the recipe: a resample of the layer it asks for (a turn, a lens pass) may wait for the next render. */
   private isScreenRecipeChange = false;
   private pristineId: string | null = null;
   /** Where the resampled layer sits in the framed image's pixels; null when it is not resampled. */
@@ -1316,14 +1368,10 @@ class PhotoEngine implements DevelopEngine {
   /** Oriented size, before framing. */
   private sourceSize: Size | null = null;
   private framing: Framing = { rotate: 0, flipH: false };
-  /** The recipe applied to the engine now: the screen's, or an export's or preview's while it renders. */
+  /** The recipe applied to the engine now, as `setRecipe` last gave it. */
   private recipe: Recipe = DEFAULT_RECIPE;
   /** The loaded photo's facts, for its sharpening and noise-reduction defaults (`resolvedDetail`). */
   private facts: PhotoFacts | null = null;
-  /** The screen's recipe, as `setRecipe` last gave it: what an export or preview puts back. */
-  private screenRecipe: Recipe = DEFAULT_RECIPE;
-  /** `atSizeWith` is putting the screen's recipe back after an export's or preview's (`isRecipeLent`). */
-  private isRestoringScreenRecipe = false;
   private applied: EngineAdjustments | null = null;
   private view: View = { zoom: 1, panX: 0, panY: 0, isFit: true };
   private fitInsets: Insets = NO_INSETS;
@@ -1363,12 +1411,31 @@ class PhotoEngine implements DevelopEngine {
   /** The detail load under way. */
   private detailLoad: AbortController | null = null;
   private detailTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * The RAW file the photo's load prepared, kept for its full size, detail
+   * and tiles (`rawFor`, review 6.5), with the timers that end its workers
+   * and drop it; dropped with the photo.
+   */
+  private keptRaw: {
+    readonly source: Blob;
+    readonly raw: Promise<PreparedRaw>;
+    plane: ReturnType<typeof setTimeout> | null;
+    workers: ReturnType<typeof setTimeout> | null;
+  } | null = null;
   /** The tile source kept between detail loads, and its idle timer. */
   private detailSource: { readonly source: Promise<TileSource>; idle: ReturnType<typeof setTimeout> | null } | null = null;
   /** The size-scaled settings are the photo's own size's for this geometry (a detail shown, or the apron measured); null: the held image's. */
   private sizedFor: OwnGeometry | null = null;
   /** Reads of the held document under way (`withHeldDocument`). */
   private heldReads = 0;
+  /** The leases (`lease`) run one at a time: this settles when the last one queued has. */
+  private leaseQueue: Promise<unknown> = Promise.resolve();
+  /**
+   * While a lease reads with a recipe of its own (`lend`): the recipe to
+   * put back, the screen's as `setRecipe` last gave it. No frame is drawn
+   * meanwhile, and a `setRecipe` waits here for the lease's end.
+   */
+  private lentFrom: Recipe | null = null;
   /** Whether the screen keeps its frame (`holdScreen`) while they run: a detail was shown when they started. */
   private isScreenHeld = false;
   private isViewGesture = false;
@@ -1398,6 +1465,9 @@ class PhotoEngine implements DevelopEngine {
   /** The engine's id in the page, which a lost-device event names (`lostEngineId`). */
   private readonly id: number;
   private readonly lostListeners = new Set<() => void>();
+  /** What the engine refused and has not taken since (`send`): each is told once. */
+  private readonly refused = new Set<string>();
+  private readonly refusalListeners = new Set<(what: string) => void>();
   private readonly handleGpuLost = (event: Event) => {
     // Lets the browser restore the WebGL context, which the Edit view waits for.
     if (event.type === 'webglcontextlost') event.preventDefault();
@@ -1405,10 +1475,16 @@ class PhotoEngine implements DevelopEngine {
     // Another engine's device: the export and preview engines have their own.
     const lost = lostEngineId(event);
     if (lost !== null && lost !== this.id) return;
+    this.markLost();
+  };
+
+  /** The engine cannot be used again (its GPU was lost, or its module trapped): refused from now on, and the listeners told. */
+  private markLost(): void {
+    if (this.hasLostGpu || this.isDisposed) return;
     this.hasLostGpu = true;
     for (const listener of [...this.lostListeners]) listener();
     this.lostListeners.clear();
-  };
+  }
 
   constructor(
     engine: Engine,
@@ -1484,11 +1560,13 @@ class PhotoEngine implements DevelopEngine {
   // ---- loading -------------------------------------------------------
 
   async load(source: Blob, format: ImageFormat, facts: PhotoFacts, onProgress?: (progress: LoadProgress) => void, options: LoadOptions = {}): Promise<Size> {
+    this.refuseLost();
     this.loadAbort?.abort();
     this.facts = facts;
-    // Another photo: no detail of this one, and its source closed.
+    // Another photo: no detail of this one, and its source and kept RAW file closed.
     this.dropDetail();
     this.closeDetailSource();
+    this.dropKeptRaw();
     // The old photo's full-size load ends here: a full-size request for the new photo starts its own.
     this.upgrade.cancel();
     const abort = new AbortController();
@@ -1544,6 +1622,7 @@ class PhotoEngine implements DevelopEngine {
   }
 
   ensureFullResolution(): Promise<void> {
+    if (this.hasLostGpu) return Promise.reject(new EngineLostError());
     if (this.isFullResolution() || !this.loaded || !this.sourceSize) return Promise.resolve();
     const running = this.upgrade.current();
     if (running) return running;
@@ -1560,9 +1639,9 @@ class PhotoEngine implements DevelopEngine {
   }
 
   openFullResolution(): void {
-    if (this.fullLoads.isTooLarge()) return;
+    if (this.fullLoads.isTooLarge() || this.hasLostGpu) return;
     this.ensureFullResolution().catch((err: unknown) => {
-      if (!(err instanceof DecodeAbortedError)) console.warn('Photonamous: the full-size image could not be loaded', err);
+      if (!(err instanceof DecodeAbortedError) && !(err instanceof EngineLostError)) console.warn('Photonamous: the full-size image could not be loaded', err);
     });
   }
 
@@ -1583,7 +1662,7 @@ class PhotoEngine implements DevelopEngine {
     const attempts = shown ? this.fullLoads.attempts(Math.max(shown.width, shown.height)) : [];
     for (const size of attempts) {
       try {
-        // Each attempt prepares the file again: not known until its first band.
+        // How far is not known until the first band (a RAW file the load kept is not prepared again: `rawFor`).
         this.noteLoadFraction('upgrade', null);
         await this.loadFullAt(source, format, size, signal);
         this.fullLoads.noteLoaded(size);
@@ -1701,51 +1780,67 @@ class PhotoEngine implements DevelopEngine {
     this.colorNote = hdrDecodeNote(colour);
     // The full size is the largest the GPU can edit: the photo's own when it fits.
     const decoded = await decodeToCanvas(source, mode === 'working' ? this.workingLongEdge() : this.fullLoads.limit, format, this.decodeSettings);
-    this.checkLive(signal);
+    try {
+      this.checkLive(signal);
+    } catch (err) {
+      releaseCanvas(decoded.canvas);
+      throw err;
+    }
     report('uploading', null);
     const { canvas, fullWidth, fullHeight } = decoded;
     this.fullSize = { width: fullWidth, height: fullHeight };
     this.fullLoads.setOwn(this.fullSize);
     const shown = { width: canvas.width, height: canvas.height };
     try {
-      this.resetLayer(canvas.width, canvas.height);
-      uploadLayerPixelsFromCanvas(this.engine, this.layerId, canvas, canvas.width, canvas.height);
+      this.resetLayer(shown.width, shown.height);
+      uploadLayerPixelsFromCanvas(this.engine, this.layerId, canvas, shown.width, shown.height);
     } catch (err) {
       // A full size the GPU could not take: the working image, and a smaller full size when one is asked for.
       if (mode !== 'full') throw err;
-      console.warn(`Photonamous: the photo could not be loaded at ${canvas.width} × ${canvas.height}`, err);
+      console.warn(`Photonamous: the photo could not be loaded at ${shown.width} × ${shown.height}`, err);
       this.fullLoads.noteFailed(shown);
       return this.decodeImageAt(source, signal, this.workingLongEdge());
+    } finally {
+      releaseCanvas(canvas);
     }
     if (mode === 'full') this.fullLoads.noteLoaded(shown);
-    this.pixelScale = fullWidth > 0 ? canvas.width / fullWidth : 1;
+    this.pixelScale = fullWidth > 0 ? shown.width / fullWidth : 1;
     return this.showImage(shown);
   }
 
   /** The browser's decode at `longEdge` at most, as the photo's image. */
   private async decodeImageAt(source: Blob, signal: AbortSignal, longEdge: number): Promise<Size> {
     const { canvas, fullWidth } = await decodeToCanvas(source, longEdge, this.loaded?.format ?? null, this.decodeSettings);
-    this.checkLive(signal);
-    this.resetLayer(canvas.width, canvas.height);
-    uploadLayerPixelsFromCanvas(this.engine, this.layerId, canvas, canvas.width, canvas.height);
-    this.pixelScale = fullWidth > 0 ? canvas.width / fullWidth : 1;
-    return this.showImage({ width: canvas.width, height: canvas.height });
+    const shown = { width: canvas.width, height: canvas.height };
+    try {
+      this.checkLive(signal);
+      this.resetLayer(shown.width, shown.height);
+      uploadLayerPixelsFromCanvas(this.engine, this.layerId, canvas, shown.width, shown.height);
+    } finally {
+      releaseCanvas(canvas);
+    }
+    this.pixelScale = fullWidth > 0 ? shown.width / fullWidth : 1;
+    return this.showImage(shown);
   }
 
   /** The image at `size` (its own, or smaller) into a hidden layer that then replaces the working one. */
   private async upgradeImage(source: Blob, signal: AbortSignal, size: Size): Promise<void> {
-    const decoded = await decodeToCanvas(source, Math.max(size.width, size.height), this.loaded?.format ?? null, this.decodeSettings);
-    this.checkLive(signal);
-    const previous = this.sourceSize;
-    if (!previous) return;
-    const { canvas } = decoded;
-    const layer = this.addHiddenLayer(canvas.width, canvas.height);
+    const { canvas } = await decodeToCanvas(source, Math.max(size.width, size.height), this.loaded?.format ?? null, this.decodeSettings);
+    const decoded = { width: canvas.width, height: canvas.height };
     try {
-      uploadLayerPixelsFromCanvas(this.engine, layer, canvas, canvas.width, canvas.height);
-      this.swapInLayer(layer, { width: canvas.width, height: canvas.height }, previous);
-    } catch (err) {
-      this.removeHiddenLayer(layer);
-      throw err;
+      this.checkLive(signal);
+      const previous = this.sourceSize;
+      if (!previous) return;
+      const layer = this.addHiddenLayer(decoded.width, decoded.height);
+      try {
+        uploadLayerPixelsFromCanvas(this.engine, layer, canvas, decoded.width, decoded.height);
+        this.swapInLayer(layer, decoded, previous);
+      } catch (err) {
+        this.removeHiddenLayer(layer);
+        throw err;
+      }
+    } finally {
+      releaseCanvas(canvas);
     }
   }
 
@@ -1777,8 +1872,6 @@ class PhotoEngine implements DevelopEngine {
     mode: 'working' | 'full' | 'upgrade',
     target?: Size,
   ): Promise<Size> {
-    const data = new Uint8Array(await source.arrayBuffer());
-    this.checkLive(signal);
     report('decoding', null);
     const isLinear = this.hasFloat;
     const isUpgrade = mode === 'upgrade';
@@ -1787,51 +1880,63 @@ class PhotoEngine implements DevelopEngine {
     let fullLayer: string | null = null;
     // The size the full-size bands land in, once the first arrives (set in a callback, so held in an object).
     const filled: { frame: FrameSize | null } = { frame: null };
+    // The file's bytes, read for a new prepare; an upgrade renders from the one the load kept (`keptRaw`).
+    let data: Uint8Array | null = null;
     try {
-      const description = await decodeRawInWorkers(
-        data,
-        (_, band, size) => {
-          if (signal.aborted || this.isDisposed) return;
-          if (fullLayer === null) {
-            filled.frame = size;
-            fullLayer = quick ? this.addHiddenLayer(size.width, size.height) : this.resetLayer(size.width, size.height);
-          }
-          uploadLayerPixelsF32Rect(
-            this.engine, fullLayer, size.width, size.height,
-            band.x, band.y, band.width, band.height, band.pixels,
-          );
-        },
-        {
-          signal,
-          linear: isLinear,
-          renderBands: !isWorkingOnly,
-          frameSize: (d) => target ?? this.fullLoads.best() ?? { width: d.width, height: d.height },
-          ...(isUpgrade ? {} : { binnedLongEdge: isWorkingOnly ? this.workingLongEdge() : this.withinBinnedLimit(QUICK_VIEW_LONG_EDGE) }),
-          onPrepared: (prepDescription, prepared) => {
-            if (signal.aborted || this.isDisposed || !isLinear || isUpgrade) return;
-            const whiteBalance = rawWhiteBalanceFor(prepDescription, prepared.paramsJson, RAW_WHITE_ENGINE);
-            this.setRawDefaults(prepDescription.developDefaults);
-            this.raw = { description: prepDescription, paramsJson: prepared.paramsJson, whiteBalance };
-            this.autoWb = prepared.autoWbRatio ? temperatureTintFor(prepared.autoWbRatio) : null;
-            this.engineProfiles = [...prepDescription.profiles];
-            this.colorNote = prepDescription.colorNote;
-            this.fullSize = { width: prepDescription.width, height: prepDescription.height };
-            this.fullLoads.setOwn(this.fullSize);
-            const binned = prepared.binned;
-            if (!binned) return;
+      let raw: PreparedRaw;
+      if (isUpgrade) {
+        raw = await this.rawFor(source, signal);
+      } else {
+        data = new Uint8Array(await source.arrayBuffer());
+        this.checkLive(signal);
+        const binnedLongEdge = !isLinear ? null : isWorkingOnly ? this.workingLongEdge() : this.withinBinnedLimit(QUICK_VIEW_LONG_EDGE);
+        const prepared = await prepareRaw(data, { signal, binnedLongEdge });
+        raw = prepared.raw;
+        // Kept for the full size and the detail, which render from it rather than prepare the file again (review 6.5).
+        this.keepRaw(source, Promise.resolve(raw), KEPT_RAW_AFTER_OPEN_MS);
+        this.checkLive(signal);
+        if (isLinear) {
+          const { description: prepDescription } = raw;
+          const whiteBalance = rawWhiteBalanceFor(prepDescription, prepared.first.paramsJson, RAW_WHITE_ENGINE);
+          this.setRawDefaults(prepDescription.developDefaults);
+          this.raw = { description: prepDescription, paramsJson: prepared.first.paramsJson, whiteBalance };
+          this.autoWb = prepared.first.autoWbRatio ? temperatureTintFor(prepared.first.autoWbRatio) : null;
+          this.engineProfiles = [...prepDescription.profiles];
+          this.colorNote = prepDescription.colorNote;
+          this.fullSize = { width: prepDescription.width, height: prepDescription.height };
+          this.fullLoads.setOwn(this.fullSize);
+          const binned = prepared.first.binned;
+          if (binned) {
             const layer = this.resetLayer(binned.width, binned.height);
             this.pixelScale = prepDescription.width > 0 ? binned.width / prepDescription.width : 1;
             uploadLayerPixelsF32Rect(this.engine, layer, binned.width, binned.height, 0, 0, binned.width, binned.height, binned.pixels);
             quick = this.showImage({ width: binned.width, height: binned.height });
             if (!isWorkingOnly) report('refining', 0);
+          }
+        }
+      }
+      const description = raw.description;
+      if (!isWorkingOnly) {
+        const size = target ?? this.fullLoads.best() ?? { width: description.width, height: description.height };
+        await raw.renderFrame(
+          size,
+          isLinear,
+          (band) => {
+            if (signal.aborted || this.isDisposed) return;
+            if (fullLayer === null) {
+              filled.frame = size;
+              fullLayer = quick ? this.addHiddenLayer(size.width, size.height) : this.resetLayer(size.width, size.height);
+            }
+            uploadLayerPixelsF32Rect(
+              this.engine, fullLayer, size.width, size.height,
+              band.x, band.y, band.width, band.height, band.pixels,
+            );
           },
-          onProgress: (p) => {
-            // While the file is prepared how far is not known: the bar slides instead of sitting at 0 for seconds.
-            const fraction = p.stage === 'preparing' || p.bandCount <= 0 ? null : p.bandsDone / p.bandCount;
-            report(quick ? 'refining' : 'decoding', fraction);
-          },
-        },
-      );
+          signal,
+          (done, count) => report(quick ? 'refining' : 'decoding', count > 0 ? done / count : null),
+        );
+        this.touchKeptRaw(source, KEPT_RAW_IDLE_MS);
+      }
       this.checkLive(signal);
       if (isWorkingOnly) {
         if (!quick) throw new Error('The RAW file decoded to an empty image');
@@ -1855,9 +1960,11 @@ class PhotoEngine implements DevelopEngine {
       // A full-size layer filled beside the working image and never swapped in.
       const hidden: string | null = fullLayer;
       if (hidden !== null) this.removeHiddenLayer(hidden);
-      // A file the RAW interface cannot prepare (a DNG it does not develop, a damaged file) opens as the
-      // baked decode's finished picture; if that refuses it too, its own sentence is what the person reads.
-      if (err instanceof RawPrepareError && !isUpgrade) return this.decodeBaked(data, signal, report);
+      // A file the engine says opens through the baked decode (a DNG the RAW interface does not develop)
+      // does; if that refuses it too, its own sentence is what the person reads. Any other refusal, and a
+      // worker that failed or trapped, fails the load: the file is never run again in the page's engine,
+      // where a trap would end the session (review 3.3).
+      if (err instanceof RawPrepareError && err.isUseBaked && !isUpgrade && data) return this.decodeBaked(data, signal, report);
       const isAbort = err instanceof DecodeAbortedError || signal.aborted || this.isDisposed;
       // An export's full size that did not load: the first view stays, and a smaller size is tried when asked for.
       if (mode === 'full' && quick && !isAbort) {
@@ -1895,6 +2002,11 @@ class PhotoEngine implements DevelopEngine {
     try {
       metaJson = decodeAndUploadRawBaked(this.engine, this.layerId, data);
     } catch (err) {
+      // A trap in the page's own module: the engine is lost, and the Edit view makes a new one (review 3.3).
+      if (err instanceof WebAssembly.RuntimeError) {
+        this.markLost();
+        throw new EngineLostError();
+      }
       // The engine's sentence, shown as it is; typed so the Edit view can report it without its other errors' words.
       throw new RawRefusedError(err instanceof Error ? err.message : String(err));
     }
@@ -1999,8 +2111,9 @@ class PhotoEngine implements DevelopEngine {
   // ---- the canvas's colour space -----------------------------------------
 
   /** Display P3 where the display has it and the working space renders for it; sRGB otherwise. */
+  /** The Edit view's engine shows the display's space; a hidden engine's canvas is never seen, and keeps sRGB (a draw sets its file's). */
   private screenSpaceFor(display: DisplayInfo): CanvasSpace {
-    return display.isDisplayP3 && this.isWorkingSpace ? 'display-p3' : 'srgb';
+    return this.isScreen && display.isDisplayP3 && this.isWorkingSpace ? 'display-p3' : 'srgb';
   }
 
   /**
@@ -2195,8 +2308,8 @@ class PhotoEngine implements DevelopEngine {
     this.applyAreas();
     this.invalidate();
     const isResized = !previous || previous.width !== px.width || previous.height !== px.height;
-    // A recipe lent to an output is laid out for it, not for the screen: the view the user chose stays.
-    if (!this.isRecipeLent() && (isResized || this.view.isFit)) this.fit();
+    // A recipe lent to a read is laid out for it, not for the screen: the view the user chose stays.
+    if (this.lentFrom === null && (isResized || this.view.isFit)) this.fit();
   }
 
   prepareCrop(rect: Rect): void {
@@ -2224,18 +2337,19 @@ class PhotoEngine implements DevelopEngine {
   // ---- the recipe ----------------------------------------------------
 
   setRecipe(recipe: Recipe): void {
-    this.screenRecipe = recipe;
+    // A lease reading with its own recipe puts this one in at its end.
+    if (this.lentFrom !== null) {
+      this.lentFrom = recipe;
+      return;
+    }
+    this.recipe = recipe;
+    if (!this.sourceSize || this.hasLostGpu) return;
     this.isScreenRecipeChange = true;
     try {
-      this.useRecipe(recipe);
+      this.applyRecipe();
     } finally {
       this.isScreenRecipeChange = false;
     }
-  }
-
-  private useRecipe(recipe: Recipe): void {
-    this.recipe = recipe;
-    if (this.sourceSize) this.applyRecipe();
   }
 
   private setRawDefaults(defaults: RawDevelopSettings | null): void {
@@ -2281,17 +2395,17 @@ class PhotoEngine implements DevelopEngine {
   private holdCameraProfile(profile: LoadedCameraProfile | null): boolean {
     const id = profile?.id ?? null;
     if (id === this.appliedCameraProfile) return true;
-    try {
+    const isSent = this.send('camera profile', () => {
       if (profile) setDevelopCameraProfile(this.engine, profile.bytes);
       else clearDevelopCameraProfile(this.engine);
+    });
+    if (isSent) {
       this.appliedCameraProfile = id;
       return true;
-    } catch (error) {
-      console.warn('Photonamous: the camera profile could not be used', error);
-      clearDevelopCameraProfile(this.engine);
-      this.appliedCameraProfile = null;
-      return false;
     }
+    quietly(() => clearDevelopCameraProfile(this.engine));
+    this.appliedCameraProfile = null;
+    return false;
   }
 
   /**
@@ -2332,20 +2446,10 @@ class PhotoEngine implements DevelopEngine {
     return rawSettingsFor(defaults, this.recipe, this.engineProfiles, white, isMixedMonochrome);
   }
 
-  /**
-   * Whether the Edit view's engine holds another recipe than the screen's:
-   * an export's or preview's while it renders (`atSizeWith`), until the
-   * screen's is back. The view and the detail are the screen's, and stay
-   * as they are: a recipe lent with another crop or turn neither fits the
-   * view to its size, nor drops, nor loads a detail tile.
-   */
-  private isRecipeLent(): boolean {
-    return this.isScreen && (this.recipe !== this.screenRecipe || this.isRestoringScreenRecipe);
-  }
-
   private applyRecipe(): void {
     // A new framing, straighten or crop moves every pixel of a detail tile: the held image, at once.
-    if (!this.isRecipeLent() && (this.detail || this.parkedDetail) && this.geometryKeyOf() !== (this.detail ?? this.parkedDetail)?.geometryKey) {
+    // Not for a recipe lent to a read: the detail is set aside meanwhile, and the screen's geometry comes back.
+    if (this.lentFrom === null && (this.detail || this.parkedDetail) &&this.geometryKeyOf() !== (this.detail ?? this.parkedDetail)?.geometryKey) {
       this.dropDetail();
       this.scheduleDetail();
     }
@@ -2363,8 +2467,8 @@ class PhotoEngine implements DevelopEngine {
         rawReferenceFor(this.rawDefaults, this.engineProfiles, white),
       );
       if (send) {
-        setRawDevelop(this.engine, send.json);
-        this.appliedRaw = send;
+        // What the engine holds is recorded only once it took it (review 1.6).
+        this.appliedRaw = this.send('RAW settings', () => setRawDevelop(this.engine, send.json)) ? send : null;
         this.invalidate();
       }
     }
@@ -2417,15 +2521,14 @@ class PhotoEngine implements DevelopEngine {
   private sendSpots(frame: AreaFrame): void {
     const key = spotsKey(this.recipe, frame);
     if (key === this.spotsKeyApplied) return;
-    this.spotsKeyApplied = key;
     const values = spotsValues(this.recipe, frame);
-    try {
+    const isSent = this.send('spot fixes', () => {
       if (values) setDevelopSpots(this.engine, values);
       else clearDevelopSpots(this.engine);
-    } catch (err) {
-      console.warn('Photonamous: the spot fixes could not be sent', err);
-      clearDevelopSpots(this.engine);
-    }
+    });
+    // Refused: none rather than the last ones, and sent again by the next change.
+    if (!isSent) quietly(() => clearDevelopSpots(this.engine));
+    this.spotsKeyApplied = isSent ? key : null;
     this.invalidate();
   }
 
@@ -2444,72 +2547,125 @@ class PhotoEngine implements DevelopEngine {
     const out = areaValues(this.recipe, frame);
     // A read under way keeps the overlay off; the last one to end shows what was asked for meanwhile.
     const overlay = this.views.isHeld() ? null : this.overlayAreaId;
-    // Each area's own layer (its further effects), by its place among the areas.
-    const layerOptions = { pixelScale, grainScale: this.grainScaleAt(pixelScale), grainSeed: this.grainSeedValue, isInteractive: this.isInteractive };
     const areas = out ? liveAreas(this.recipe) : [];
-    const linearLayers = this.path === 'linear' ? areas.map((area) => linearAreaLayerValues(area, layerOptions)) : [];
-    const legacyLayers = this.path === 'legacy' ? areas.map((area) => areaLayerValues(area, layerOptions)) : [];
-    const layerKeys = this.path === 'linear' ? linearLayers.map(linearAreaLayerKey) : legacyLayers.map(areaLayerKey);
+    const layers = this.areaLayersAt(areas, pixelScale);
     const maskKeys = areas.map((area) => areaMaskKey(area, frame));
-    const key = out ? `${Array.from(out.values).join(',')}|${overlay ?? ''}|${layerKeys.join(';')}|${maskKeys.join(';')}` : 'none';
+    const key = out ? `${Array.from(out.values).join(',')}|${overlay ?? ''}|${layers.keys.join(';')}|${maskKeys.join(';')}` : 'none';
     if (key === this.areasKey) return;
-    this.areasKey = key;
-    if (out) setImageAreas(this.engine, out.values);
-    else clearImageAreas(this.engine);
-    this.sendAreaMasks(areas, maskKeys, frame, out !== null);
-    // The engine keeps a layer by its area's place. Only a place whose layer changed is sent again: a place
-    // that lost its area, or whose area is another one now, is cleared first.
-    const sent = out ? this.areaLayerKeys : [];
+    // Each key is kept only once its call returned; a refused one is sent again by the next change (`send`).
+    this.areasKey = null;
+    this.invalidate();
+    const isAreasSent = this.send('masks', () => {
+      if (out) setImageAreas(this.engine, out.values);
+      else clearImageAreas(this.engine);
+    });
+    if (!isAreasSent) {
+      // What the engine holds of the areas is not known: all of it is sent again.
+      this.areaMaskKeys = [];
+      this.areaLayerKeys = [];
+      return;
+    }
+    const isMasksSent = this.sendAreaMasks(areas, maskKeys, frame, out !== null);
+    const isLayersSent = this.sendAreaLayers(layers, out !== null);
+    const index = out && overlay ? out.ids.indexOf(overlay) : -1;
+    const isOverlaySent = this.send('mask overlay', () => setImageAreaOverlay(this.engine, index));
+    if (isMasksSent && isLayersSent && isOverlaySent) this.areasKey = key;
+  }
+
+  /** Each area's own layer (its further effects) at `pixelScale`, by its place among the areas, and their keys. */
+  private areaLayersAt(areas: readonly Area[], pixelScale: number): AreaLayersToSend {
+    const layerOptions = { pixelScale, grainScale: this.grainScaleAt(pixelScale), grainSeed: this.grainSeedValue, isInteractive: this.isInteractive };
+    const linear = this.path === 'linear' ? areas.map((area) => linearAreaLayerValues(area, layerOptions)) : [];
+    const legacy = this.path === 'legacy' ? areas.map((area) => areaLayerValues(area, layerOptions)) : [];
+    const keys = this.path === 'linear' ? linear.map(linearAreaLayerKey) : legacy.map(areaLayerKey);
+    return { linear, legacy, keys };
+  }
+
+  /**
+   * The areas' layers alone, at `pixelScale`, where they changed: not
+   * their places or masks, which stay as sent. For the apron at the
+   * photo's own size (`ownApron`), whose masks' reach is worked out from
+   * the recipe instead.
+   */
+  private sendAreaLayersAlone(pixelScale: number): void {
+    const frame = this.areaFrame();
+    const areas = frame && areaValues(this.recipe, frame) ? liveAreas(this.recipe) : [];
+    // A layer refused: the next applyAreas sends the areas again.
+    if (!this.sendAreaLayers(this.areaLayersAt(areas, pixelScale), true)) this.areasKey = null;
+  }
+
+  /**
+   * The engine keeps a layer by its area's place. Only a place whose layer
+   * changed is sent again: a place that lost its area, or whose area is
+   * another one now, is cleared first. `isKept` is false after
+   * `clearImageAreas`, which cleared them all.
+   */
+  private sendAreaLayers(layers: AreaLayersToSend, isKept: boolean): boolean {
+    const { linear: linearLayers, legacy: legacyLayers, keys: layerKeys } = layers;
+    const sent = isKept ? this.areaLayerKeys : [];
+    const kept = [...layerKeys];
+    let isLayersSent = true;
     for (let index = 0; index < Math.max(sent.length, layerKeys.length); index++) {
       const layerKey = layerKeys[index] ?? '';
       if (layerKey === (sent[index] ?? '')) continue;
-      clearImageAreaLayer(this.engine, index);
-      const linear = linearLayers[index];
-      if (linear) {
-        if (linear.look) setDevelopAreaLook(this.engine, index, linear.look);
-        const tables = linear.curves();
-        if (tables) setDevelopAreaCurves(this.engine, index, tables);
-        if (linear.detail) setImageAreaDetail(this.engine, index, linear.detail);
-        if (linear.localContrast) setImageAreaLocalContrast(this.engine, index, linear.localContrast);
-        if (linear.finish) setImageAreaFinish(this.engine, index, linear.finish);
-      }
-      const layer = legacyLayers[index];
-      if (layer) {
-        if (layer.tone) setImageAreaTone(this.engine, index, ...layer.tone);
-        if (layer.curves) setImageAreaCurvesLut(this.engine, index, layer.curves);
-        if (layer.mixer) setImageAreaColorMixer(this.engine, index, layer.mixer);
-        if (layer.grade) setImageAreaColorGrading(this.engine, index, layer.grade);
-        if (layer.detail) setImageAreaDetail(this.engine, index, layer.detail);
-        if (layer.localContrast) setImageAreaLocalContrast(this.engine, index, layer.localContrast);
-        if (layer.finish) setImageAreaFinish(this.engine, index, layer.finish);
+      const isSent = this.send('mask’s adjustments', () => {
+        clearImageAreaLayer(this.engine, index);
+        const linear = linearLayers[index];
+        if (linear) {
+          if (linear.look) setDevelopAreaLook(this.engine, index, linear.look);
+          const tables = linear.curves();
+          if (tables) setDevelopAreaCurves(this.engine, index, tables);
+          if (linear.detail) setImageAreaDetail(this.engine, index, linear.detail);
+          if (linear.localContrast) setImageAreaLocalContrast(this.engine, index, linear.localContrast);
+          if (linear.finish) setImageAreaFinish(this.engine, index, linear.finish);
+        }
+        const layer = legacyLayers[index];
+        if (layer) {
+          if (layer.tone) setImageAreaTone(this.engine, index, ...layer.tone);
+          if (layer.curves) setImageAreaCurvesLut(this.engine, index, layer.curves);
+          if (layer.mixer) setImageAreaColorMixer(this.engine, index, layer.mixer);
+          if (layer.grade) setImageAreaColorGrading(this.engine, index, layer.grade);
+          if (layer.detail) setImageAreaDetail(this.engine, index, layer.detail);
+          if (layer.localContrast) setImageAreaLocalContrast(this.engine, index, layer.localContrast);
+          if (layer.finish) setImageAreaFinish(this.engine, index, layer.finish);
+        }
+      });
+      if (!isSent) {
+        // A key no layer has: this place is cleared and sent again next time.
+        kept[index] = '\u0000refused';
+        isLayersSent = false;
       }
     }
-    this.areaLayerKeys = layerKeys;
-    const index = out && overlay ? out.ids.indexOf(overlay) : -1;
-    setImageAreaOverlay(this.engine, index);
-    this.invalidate();
+    this.areaLayerKeys = kept;
+    return isLayersSent;
   }
 
   /**
    * Each composed area's mask, by its place, sent again only where its key
    * changed; `isKept` is false after `clearImageAreas`, which cleared them all.
    */
-  private sendAreaMasks(areas: readonly Area[], keys: readonly (string | null)[], frame: AreaFrame, isKept: boolean): void {
+  private sendAreaMasks(areas: readonly Area[], keys: readonly (string | null)[], frame: AreaFrame, isKept: boolean): boolean {
     const sent = isKept ? this.areaMaskKeys : [];
+    const kept = [...keys];
+    let isAllSent = true;
     for (let index = 0; index < Math.max(sent.length, keys.length); index++) {
       const key = keys[index] ?? null;
       if (key === (sent[index] ?? null)) continue;
       const area = areas[index];
-      const mask = key !== null && area ? areaMaskValues(area, frame) : null;
-      try {
+      const isSent = this.send('mask', () => {
+        const mask = key !== null && area ? areaMaskValues(area, frame) : null;
         if (mask) setImageAreaMask(this.engine, index, mask.components, mask.strokes);
         else clearImageAreaMask(this.engine, index);
-      } catch (err) {
-        console.warn('Photonamous: a mask could not be sent', err);
-        clearImageAreaMask(this.engine, index);
+      });
+      if (!isSent) {
+        // Refused: no mask at this place (never the last one), sent again by the next change.
+        quietly(() => clearImageAreaMask(this.engine, index));
+        kept[index] = '\u0000refused';
+        isAllSent = false;
       }
     }
-    this.areaMaskKeys = keys;
+    this.areaMaskKeys = kept;
+    return isAllSent;
   }
 
   /** Puts the framed image back in the layer, unturned and uncorrected, and forgets the copy kept for resampling it. */
@@ -2596,7 +2752,11 @@ class PhotoEngine implements DevelopEngine {
         this.restoreFramed();
       }
     }
-    this.turnLayer(angle);
+    // A turn the engine refuses: the framed image, unturned, and the Edit view told (`send`).
+    if (!this.send('straighten', () => this.turnLayer(angle))) {
+      this.restoreFramed();
+      this.invalidate();
+    }
   }
 
   /** The framed image back in the layer from the kept copy, nothing resampled (a lens pass that failed part-way). */
@@ -2629,6 +2789,11 @@ class PhotoEngine implements DevelopEngine {
       this.appliedAngle = 0;
       this.turnedRect = null;
       updateLayer(this.engine, layerDesc(this.layerId, width, height, true));
+      // The layer is the framed image again: the kept copy (the photo's size again) goes until a turn or lens pass needs one (review 4.13).
+      if (this.pristineId) {
+        removeLayer(this.engine, this.pristineId);
+        this.pristineId = null;
+      }
       this.invalidate();
       return;
     }
@@ -2637,6 +2802,9 @@ class PhotoEngine implements DevelopEngine {
       addLayer(this.engine, layerDesc(this.pristineId, width, height, false));
       duplicateLayerTexture(this.engine, this.layerId, this.pristineId);
     }
+    // Restored, the layer is the framed image: what is known of it is that, should the turn below throw.
+    this.appliedAngle = 0;
+    this.turnedRect = null;
     updateLayer(this.engine, layerDesc(this.layerId, width, height, true));
     beginLayerTransform(this.engine, this.layerId, 0, 0, width, height);
     const bounds = rotatedBounds(width, height, angle);
@@ -2644,10 +2812,14 @@ class PhotoEngine implements DevelopEngine {
     // and while the crop is edited the framed image, so nothing outside it is ever shown.
     const fits = bounds.width <= this.textureLimit && bounds.height <= this.textureLimit;
     const target = fits ? bounds : { x: 0, y: 0, width, height };
-    prepareLayerTransformTarget(this.engine, this.layerId, target.x, target.y, target.width, target.height);
-    compositeLayerTransformAffine(this.engine, inverseRotation(angle), width / 2, height / 2, width / 2, height / 2);
-    dropFloat(this.engine);
-    renderCounts.turns += 1;
+    try {
+      prepareLayerTransformTarget(this.engine, this.layerId, target.x, target.y, target.width, target.height);
+      compositeLayerTransformAffine(this.engine, inverseRotation(angle), width / 2, height / 2, width / 2, height / 2);
+    } finally {
+      // The transform session ends whatever happened: one left open would swallow every later placement.
+      dropFloat(this.engine);
+    }
+    if (this.isScreen) renderCounts.turns += 1;
     const [x = 0, y = 0, w = width, h = height] = getLayerEngineBounds(this.engine, this.layerId);
     this.turnedRect = { x, y, width: w, height: h };
     this.appliedAngle = angle;
@@ -2695,7 +2867,7 @@ class PhotoEngine implements DevelopEngine {
     } finally {
       dropFloat(this.engine);
     }
-    renderCounts.lensResamples += 1;
+    if (this.isScreen) renderCounts.lensResamples += 1;
     const [x = 0, y = 0, w = width, h = height] = getLayerEngineBounds(this.engine, this.layerId);
     this.turnedRect = { x, y, width: w, height: h };
     this.appliedAngle = angle;
@@ -2800,13 +2972,20 @@ class PhotoEngine implements DevelopEngine {
   private applyFinish(): void {
     // An area's grain shares the seed.
     this.applyAreas();
+    this.sendFinish();
+  }
+
+  /** The photo's own vignette and grain, at the size-scaled settings' scale (`sizedScale`). */
+  private sendFinish(): void {
     const scale = this.grainScaleAt(this.sizedScale());
     const key = finishKey(this.recipe.finish, this.grainSeedValue, scale);
     if (key === this.finishKeyApplied) return;
-    this.finishKeyApplied = key;
     const values = finishValues(this.recipe.finish, this.grainSeedValue, scale);
-    if (values) setImageFinish(this.engine, values);
-    else clearImageFinish(this.engine);
+    const isSent = this.send('vignette and grain', () => {
+      if (values) setImageFinish(this.engine, values);
+      else clearImageFinish(this.engine);
+    });
+    this.finishKeyApplied = isSent ? key : null;
     this.invalidate();
   }
 
@@ -2840,20 +3019,32 @@ class PhotoEngine implements DevelopEngine {
   private applyDetail(): void {
     // An area's sharpening, noise reduction and local contrast wait out a drag too.
     this.applyAreas();
+    this.sendDetail();
+  }
+
+  /** The photo's own sharpening, noise reduction, local contrast and Edge Fringing, at `sizedScale`. */
+  private sendDetail(): void {
     const scale = this.sizedScale();
     const resolved = this.resolvedDetail();
-    const key = this.isInteractive ? 'interactive' : detailKey(resolved, this.recipe, scale);
+    // A drag leaves out sharpening, noise reduction and Edge Fringing; haze and the large and small details stay (D1).
+    const local = localContrastValues(this.recipe, scale);
+    const key = this.isInteractive ? `interactive|${local ? local.join(',') : ''}` : detailKey(resolved, this.recipe, scale);
     if (key === this.detailKeyApplied) return;
-    this.detailKeyApplied = key;
     const detail = this.isInteractive ? null : detailValues(resolved, scale);
-    if (detail) setImageDetail(this.engine, detail);
-    else clearImageDetail(this.engine);
-    const local = this.isInteractive ? null : localContrastValues(this.recipe, scale);
-    if (local) setImageLocalContrast(this.engine, local);
-    else clearImageLocalContrast(this.engine);
+    const isDetailSent = this.send('sharpening and noise reduction', () => {
+      if (detail) setImageDetail(this.engine, detail);
+      else clearImageDetail(this.engine);
+    });
+    const isLocalSent = this.send('local contrast', () => {
+      if (local) setImageLocalContrast(this.engine, local);
+      else clearImageLocalContrast(this.engine);
+    });
     const defringe = this.isInteractive ? null : defringeValues(this.recipe, scale);
-    if (defringe) setDevelopDefringe(this.engine, defringe);
-    else clearDevelopDefringe(this.engine);
+    const isDefringeSent = this.send('Edge Fringing', () => {
+      if (defringe) setDevelopDefringe(this.engine, defringe);
+      else clearDevelopDefringe(this.engine);
+    });
+    this.detailKeyApplied = isDetailSent && isLocalSent && isDefringeSent ? key : null;
     this.invalidate();
   }
 
@@ -2861,23 +3052,57 @@ class PhotoEngine implements DevelopEngine {
   private applyLinearStages(stages: LinearStages): void {
     const toneKey = stages.tone.join(',');
     if (toneKey !== this.toneKey) {
-      this.toneKey = toneKey;
-      setDevelopTone(this.engine, stages.tone);
+      this.toneKey = this.send('tone', () => setDevelopTone(this.engine, stages.tone)) ? toneKey : null;
       this.invalidate();
     }
     const lookKey = stages.look.join(',');
     if (lookKey !== this.lookKey) {
-      this.lookKey = lookKey;
-      setDevelopLook(this.engine, stages.look);
+      this.lookKey = this.send('look', () => setDevelopLook(this.engine, stages.look)) ? lookKey : null;
       this.invalidate();
     }
     if (stages.curvesKey !== this.curvesKeyApplied) {
-      this.curvesKeyApplied = stages.curvesKey;
-      const tables = stages.curves();
-      if (tables) setDevelopCurves(this.engine, tables);
-      else clearDevelopCurves(this.engine);
+      const isSent = this.send('curves', () => {
+        const tables = stages.curves();
+        if (tables) setDevelopCurves(this.engine, tables);
+        else clearDevelopCurves(this.engine);
+      });
+      this.curvesKeyApplied = isSent ? stages.curvesKey : null;
       this.invalidate();
     }
+  }
+
+  /**
+   * One setter call (review 1.6): true once it returns, and then the
+   * caller records what the engine holds. A refusal (a value the engine
+   * will not take, a texture it could not get) is told once to `onRefused`
+   * (the Edit view's notice) and the console, and returns false: the
+   * caller forgets its key, so the same settings are sent again by the
+   * next change rather than skipped.
+   */
+  private send(what: string, call: () => void): boolean {
+    try {
+      call();
+      this.refused.delete(what);
+      return true;
+    } catch (err) {
+      // A trap is not a refusal: the module's state is unknown, and the engine is lost (review 3.3).
+      if (err instanceof WebAssembly.RuntimeError) {
+        console.error(`Photonamous: the engine failed while it took the ${what}`, err);
+        this.markLost();
+        return false;
+      }
+      console.warn(`Photonamous: the engine refused the ${what}`, err);
+      if (!this.refused.has(what)) {
+        this.refused.add(what);
+        for (const listener of [...this.refusalListeners]) listener(what);
+      }
+      return false;
+    }
+  }
+
+  onRefused(listener: (what: string) => void): () => void {
+    this.refusalListeners.add(listener);
+    return () => this.refusalListeners.delete(listener);
   }
 
   /**
@@ -2892,9 +3117,11 @@ class PhotoEngine implements DevelopEngine {
     const values = developMonochromeValues(this.recipe, { isRaw, isGrey });
     const key = values ? values.join(',') : '';
     if (key !== this.monoKey) {
-      this.monoKey = key;
-      if (values) setDevelopMonochrome(this.engine, values);
-      else clearDevelopMonochrome(this.engine);
+      const isSent = this.send('black & white mix', () => {
+        if (values) setDevelopMonochrome(this.engine, values);
+        else clearDevelopMonochrome(this.engine);
+      });
+      this.monoKey = isSent ? key : null;
       this.invalidate();
     }
     return values !== null;
@@ -2904,21 +3131,22 @@ class PhotoEngine implements DevelopEngine {
   private applyLegacyStages(stages: LegacyStages): void {
     const adj = stages.adjustments;
     if (!this.applied || !sameAdjustments(adj, this.applied)) {
-      pushAdjustments(this.engine, adj);
-      this.applied = adj;
+      this.applied = this.send('adjustments', () => pushAdjustments(this.engine, adj)) ? adj : null;
       this.invalidate();
     }
     if (stages.colorKey === this.colorKey) return;
-    this.colorKey = stages.colorKey;
-    const lut = stages.curvesLut();
-    if (lut) setImageCurvesLut(this.engine, lut);
-    else clearImageCurves(this.engine);
-    const mixer = stages.mixer();
-    if (mixer) setImageColorMixer(this.engine, mixer);
-    else clearImageColorMixer(this.engine);
-    const grade = stages.grade();
-    if (grade) setImageColorGrading(this.engine, grade);
-    else clearImageColorGrading(this.engine);
+    const isSent = this.send('colour settings', () => {
+      const lut = stages.curvesLut();
+      if (lut) setImageCurvesLut(this.engine, lut);
+      else clearImageCurves(this.engine);
+      const mixer = stages.mixer();
+      if (mixer) setImageColorMixer(this.engine, mixer);
+      else clearImageColorMixer(this.engine);
+      const grade = stages.grade();
+      if (grade) setImageColorGrading(this.engine, grade);
+      else clearImageColorGrading(this.engine);
+    });
+    this.colorKey = isSent ? stages.colorKey : null;
     this.invalidate();
   }
 
@@ -3011,29 +3239,25 @@ class PhotoEngine implements DevelopEngine {
     const size = this.imageSize();
     if (!size || this.isDisposed || x < 0 || y < 0 || x >= size.width || y >= size.height) return null;
     // In detail, the pixel of the photo at its own size under the same point, read from the tile.
-    const inTile = this.detail ? this.detailPoint(x, y, size) : null;
-    if (this.detail && inTile) {
-      const at = inTile;
+    // Not on the held document: what the screen shows is read, the detail tile included.
+    return this.lease({ held: false }, async () => {
+      const inTile = this.detail ? this.detailPoint(x, y, size) : null;
+      // In detail, the pixel of the tile; else one of the developed, adjusted
+      // image: the photo, not the clipping colours, the sharpening mask or a mask's red.
+      const at = this.detail ? inTile : { x: Math.floor(x), y: Math.floor(y) };
+      if (!at) return null;
       return this.withStatisticsViewsOff(async () => {
         this.renderFrameNow();
         const rgba: unknown = await sampleColor(this.engine, at.x, at.y, across);
         if (!(rgba instanceof Uint8Array) || rgba.length < 3) return null;
         return [rgba[0] ?? 0, rgba[1] ?? 0, rgba[2] ?? 0] as const;
       });
-    }
-    // One pixel of the developed, adjusted image: the photo, not the
-    // clipping colours, the sharpening mask or a mask's red.
-    return this.withStatisticsViewsOff(async () => {
-      this.renderFrameNow();
-      const rgba: unknown = await sampleColor(this.engine, Math.floor(x), Math.floor(y), across);
-      if (!(rgba instanceof Uint8Array) || rgba.length < 3) return null;
-      return [rgba[0] ?? 0, rgba[1] ?? 0, rgba[2] ?? 0] as const;
     });
   }
 
   async sampleWhiteBalance(x: number, y: number, radius: number): Promise<{ temperature: number; tint: number } | null> {
     if (!this.sourceSize || this.isDisposed) return null;
-    const out = await this.withHeldDocument(() => sampleNeutralWhiteBalance(this.engine, x, y, Math.max(0, Math.min(64, radius))));
+    const out = await this.lease({}, () => sampleNeutralWhiteBalance(this.engine, x, y, Math.max(0, Math.min(64, radius))));
     const temperature = out[0];
     const tint = out[1];
     if (temperature === undefined || tint === undefined || !Number.isFinite(temperature) || !Number.isFinite(tint)) return null;
@@ -3043,7 +3267,7 @@ class PhotoEngine implements DevelopEngine {
   async findSpotSource(spot: DocSpot): Promise<{ x: number; y: number } | null> {
     if (!this.sourceSize || this.isDisposed) return null;
     const values = new Float32Array(spotFloats({ ...spot, offset: { x: 0, y: 0 } }, 'heal', 0, 100));
-    const out = await this.withHeldDocument(() => findSpotSource(this.engine, values));
+    const out = await this.lease({}, () => findSpotSource(this.engine, values));
     const [x, y] = [out[0], out[1]];
     if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return null;
     return { x, y };
@@ -3051,7 +3275,7 @@ class PhotoEngine implements DevelopEngine {
 
   async sampleMaskReference(x: number, y: number, radius: number): Promise<{ l: number; a: number; b: number } | null> {
     if (!this.sourceSize || this.isDisposed) return null;
-    const out = await this.withHeldDocument(() => sampleMaskReference(this.engine, x, y, Math.max(0, Math.min(64, radius))));
+    const out = await this.lease({}, () => sampleMaskReference(this.engine, x, y, Math.max(0, Math.min(64, radius))));
     const [l, a, b] = [out[0], out[1], out[2]];
     if (l === undefined || a === undefined || b === undefined || ![l, a, b].every(Number.isFinite)) return null;
     return { l, a, b };
@@ -3065,7 +3289,7 @@ class PhotoEngine implements DevelopEngine {
    */
   async detectPerspective(): Promise<Detection | null> {
     if (!this.sourceSize || this.isDisposed) return null;
-    return this.withHeldDocument(async () => {
+    return this.lease({}, async () => {
       if (!this.sourceSize || this.isDisposed) return null;
       const framed = framedSize(this.sourceSize.width, this.sourceSize.height, this.framing.rotate);
       const placement = this.turnedRect ?? { x: 0, y: 0, width: framed.width, height: framed.height };
@@ -3078,7 +3302,7 @@ class PhotoEngine implements DevelopEngine {
 
   async readHdrHistogram(): Promise<Uint32Array | null> {
     if (!this.sourceSize || this.isDisposed || !this.isWorkingSpace) return null;
-    return this.withHeldDocument(() => this.withStatisticsViewsOff(async () => {
+    return this.lease({}, () => this.withStatisticsViewsOff(async () => {
       this.renderFrameNow();
       const bins: unknown = await readHdrHistogram(this.engine, HDR_PEAK);
       return bins instanceof Uint32Array && bins.length === 1024 ? bins : null;
@@ -3091,19 +3315,24 @@ class PhotoEngine implements DevelopEngine {
 
   async readHistogram(): Promise<Uint32Array | null> {
     if (!this.sourceSize || this.isDisposed) return null;
+    return this.lease({}, () => this.histogramNow());
+  }
+
+  /** `readHistogram`'s read, inside a lease. */
+  private histogramNow(): Promise<Uint32Array | null> {
     // The histogram counts the photo, not the clipping colours or the sharpening mask, and the whole of it.
-    return this.withHeldDocument(() => this.withStatisticsViewsOff(async () => {
+    return this.withStatisticsViewsOff(async () => {
       this.renderFrameNow();
       renderCounts.histogramReads += 1;
       const bins: unknown = await readDevelopHistogram(this.engine);
       return bins instanceof Uint32Array && bins.length === 1024 ? bins : null;
-    }));
+    });
   }
 
   /** Development builds only (the screen engine's dev hook): see `RenderedForTest`. */
   private readRenderedForTest(): Promise<RenderedForTest | null> {
     if (!this.sourceSize || this.isDisposed) return Promise.resolve(null);
-    return this.withHeldDocument(() => this.withStatisticsViewsOff(async () => {
+    return this.lease({}, () => this.withStatisticsViewsOff(async () => {
       this.renderFrameNow();
       const [width = 0, height = 0] = getCompositeSize(this.engine);
       if (width === 0 || height === 0) return null;
@@ -3123,10 +3352,8 @@ class PhotoEngine implements DevelopEngine {
   }
 
   async autoTone(recipe: Recipe): Promise<ToneValues> {
-    this.setRecipe(recipe);
-    const answerJson = this.path === 'linear'
-      ? await this.withHeldDocument(() => this.autoToneFromScene(recipe))
-      : await this.autoToneFromHistogram(recipe);
+    if (!this.sourceSize || this.isDisposed) return recipe.tone;
+    const answerJson = await this.lease({ recipe }, () => (this.path === 'linear' ? this.autoToneFromScene(recipe) : this.autoToneFromHistogram(recipe)));
     if (answerJson === null) return recipe.tone;
     const answer: unknown = JSON.parse(answerJson);
     if (typeof answer !== 'object' || answer === null) return recipe.tone;
@@ -3157,7 +3384,7 @@ class PhotoEngine implements DevelopEngine {
     const loaded = this.loaded;
     if (this.sceneAutoWb?.loaded !== loaded) {
       // Measured before every edit, so one read serves the photo for as long as it is open (its full size included).
-      const values = this.withHeldDocument(async () => sceneAutoWhiteBalance(await readSceneNeutral(this.engine)));
+      const values = this.lease({}, async () => sceneAutoWhiteBalance(await readSceneNeutral(this.engine)));
       this.sceneAutoWb = { loaded, values };
       values.then(
         (answer) => {
@@ -3176,16 +3403,15 @@ class PhotoEngine implements DevelopEngine {
    * by band; null where it cannot be read (the 8-bit fallback has no scene image).
    */
   async autoMonochromeMix(recipe: Recipe): Promise<Record<HueBand, number> | null> {
-    if (this.path !== 'linear') return null;
-    this.setRecipe(recipe);
-    const mix: unknown = await this.withHeldDocument(async () => (this.sourceSize && !this.isDisposed ? readAutoMonochromeMix(this.engine) : null));
+    if (this.path !== 'linear' || !this.sourceSize || this.isDisposed) return null;
+    const mix: unknown = await this.lease({ recipe }, async () => (this.sourceSize && !this.isDisposed ? readAutoMonochromeMix(this.engine) : null));
     if (!(mix instanceof Float32Array) || mix.length !== HUE_BANDS.length || !mix.every(Number.isFinite)) return null;
     return Object.fromEntries(HUE_BANDS.map((band, i) => [band, mix[i] ?? 0])) as Record<HueBand, number>;
   }
 
-  /** The 8-bit fallback's Auto tone, from the displayed histogram. */
+  /** The 8-bit fallback's Auto tone, from the rendered histogram (inside a lease). */
   private async autoToneFromHistogram(recipe: Recipe): Promise<string | null> {
-    const bins = await this.readHistogram();
+    const bins = await this.histogramNow();
     return bins ? engineAutoTone(bins, JSON.stringify(recipe.tone)) : null;
   }
 
@@ -3264,7 +3490,10 @@ class PhotoEngine implements DevelopEngine {
 
   private setView(view: View): void {
     this.view = view;
-    if (!this.isFullResolution() && view.zoom * this.pixelScale >= FULL_RESOLUTION_ZOOM && this.loaded) {
+    // Only the screen's engine follows its zoom to the full size. A hidden engine (exports, previews) has a 1 × 1
+    // canvas, whose fitted zoom is past the threshold: it would load the full size with every photo. It loads it
+    // only when an output asks (`atSize`, the export renderer's 'full').
+    if (this.isScreen && !this.isFullResolution() && view.zoom * this.pixelScale >= FULL_RESOLUTION_ZOOM && this.loaded) {
       this.ensureFullResolution().catch((err: unknown) => {
         if (!(err instanceof DecodeAbortedError)) console.warn('Photonamous: the full-size image could not be loaded', err);
       });
@@ -3321,6 +3550,9 @@ class PhotoEngine implements DevelopEngine {
     this.canvas.height = Math.max(1, height);
     if (this.view.isFit) this.fit();
     else this.setView(this.view);
+    // The resize cleared the canvas: drawn again now, as `load` does, not by a paced frame that may come
+    // only after a slow picture, with an empty canvas meanwhile (review 5.12).
+    if (this.isScreen && this.sourceSize && !this.isDisposed && !this.hasLostGpu && this.lentFrom === null && !this.isTiling) this.drawScreenNow();
   }
 
   // ---- rendering -----------------------------------------------------
@@ -3387,7 +3619,9 @@ class PhotoEngine implements DevelopEngine {
 
   private invalidate(): void {
     this.isFrameCurrent = false;
-    if (this.frameRequest !== null || this.isDisposed || this.isTiling) return;
+    // A hidden engine (exports, previews) draws only what it copies out: no frame of a canvas nobody sees.
+    // Nor while a read holds a recipe of its own: `unlend` asks for the frame.
+    if (!this.isScreen || this.frameRequest !== null || this.isDisposed || this.isTiling || this.lentFrom !== null) return;
     this.frameRequest = requestAnimationFrame(this.drawFrame);
   }
 
@@ -3401,7 +3635,7 @@ class PhotoEngine implements DevelopEngine {
    */
   private readonly drawFrame = (): void => {
     this.frameRequest = null;
-    if (this.isDisposed) return;
+    if (this.isDisposed || this.lentFrom !== null) return;
     if (this.gpuWork.isPending()) {
       this.frameRequest = requestAnimationFrame(this.drawFrame);
       return;
@@ -3415,37 +3649,31 @@ class PhotoEngine implements DevelopEngine {
     this.renderFor('screen', this.gpuWork.isSlow());
   };
 
-  async renderPreview(maxSize: number, quality = 0.85, recipe?: Recipe): Promise<Blob> {
-    renderCounts.previewEncodes += 1;
-    return this.exportImage({ format: 'jpeg', quality, maxSize, ...(recipe ? { recipe } : {}) });
-  }
-
   async exportImage(options: ExportOptions): Promise<Blob> {
     if (options.crop && (options.frame || !options.size || (options.format !== 'jpeg' && !(options.format === 'png' && options.pngDepth === 8)))) {
       throw new Error('A crop is drawn only for an unframed JPEG or 8-bit PNG of a given size');
     }
     // Exports and previews draw through the live path too: never with a screen-only view on, and of the held document.
-    return this.withHeldDocument(() => this.withScreenViewsOff(() => this.exportClean(options)));
+    return this.lease({}, () => this.withScreenViewsOff(() => this.exportClean(options)));
   }
 
-  async renderPreviews(maxSizes: readonly number[], quality = 0.85, recipe?: Recipe, source: PreviewSource = 'load'): Promise<Blob[]> {
+  async renderPreviews(maxSizes: readonly number[], quality = 0.85, source: PreviewSource = 'load'): Promise<Blob[]> {
     renderCounts.previewEncodes += maxSizes.length;
-    return this.withHeldDocument(() => this.withScreenViewsOff(() =>
-      this.atSizeWith(Math.max(...maxSizes), recipe, source === 'load', () => {
+    return this.lease({}, () => this.withScreenViewsOff(() =>
+      this.atSize(Math.max(...maxSizes), () => {
         const image = this.imageSize();
         if (!image || this.isDisposed) throw new Error('No photo is loaded');
         const outs = maxSizes.map((max) => limitSize(image, max));
         const drawn = this.drawAtSizes(outs);
-        // Started before atSizeWith puts the screen's edit back: a fallback renders synchronously first.
         return Promise.all(
           outs.map((out, i) => drawn[i]?.convertToBlob({ type: JPEG_MIME, quality }) ?? this.encodeFromPng16(out, JPEG_MIME, quality)),
         );
-      }),
+      }, source === 'load'),
     ));
   }
 
   private exportClean(options: ExportOptions): Promise<Blob> {
-    return this.atSizeWith(options.maxSize, options.recipe, true, () => this.encodeTiledOrNot(options));
+    return this.atSize(options.maxSize, () => this.encodeTiledOrNot(options));
   }
 
   /**
@@ -3511,7 +3739,6 @@ class PhotoEngine implements DevelopEngine {
       this.fullLoads.tileBudget() !== null &&
       !this.isCropEditing &&
       !this.isLayerBehind &&
-      !this.isRecipeLent() &&
       this.tileSourceKind() !== null
     );
   }
@@ -3540,25 +3767,31 @@ class PhotoEngine implements DevelopEngine {
   /**
    * The apron the edit needs at the photo's own size: the size-scaled
    * settings sent for it for a moment, the apron read, the held image's put
-   * back, in one task (no frame in between). In detail, the one sent. The
-   * masks are not sent (that would build them again twice): their reach at
-   * the held size is taken out and theirs at the photo's own put in
-   * (`areaMasksReach`).
+   * back, in one task (no frame in between). In detail, the one sent. Only
+   * what scales and is cheap to send goes (review 4.6): the photo's detail
+   * and finish, the spot fixes, and each area's own layer. The areas'
+   * places and composed masks stay as sent (sending them would build every
+   * mask twice): the masks' reach at the held size is taken out and theirs
+   * at the photo's own put in (`areaMasksReach`).
    */
   private ownApron(geometry: OwnGeometry): number {
     if (this.detail) return developApron(this.engine);
+    const held = this.areaFrame();
     this.sizedFor = geometry;
-    this.forgetScaledSettings();
-    this.applyDetail();
-    this.applyFinish();
+    this.sendSizedAlone(ownAreaFrame(geometry), 1);
     const apron = developApron(this.engine);
     this.sizedFor = null;
-    this.forgetScaledSettings();
-    this.applyDetail();
-    this.applyFinish();
-    const held = this.areaFrame();
+    if (held) this.sendSizedAlone(held, this.pixelScale);
     const masks = areaMasksReach(this.recipe, ownAreaFrame(geometry)) - (held ? areaMasksReach(this.recipe, held) : 0);
     return apron + Math.max(0, masks);
+  }
+
+  /** `ownApron`'s sends: the photo's detail and finish, the spot fixes in `frame`, and the areas' layers at `pixelScale`. */
+  private sendSizedAlone(frame: AreaFrame, pixelScale: number): void {
+    this.sendDetail();
+    this.sendFinish();
+    this.sendSpots(frame);
+    this.sendAreaLayersAlone(pixelScale);
   }
 
   /** Forgets what was sent of the settings that scale with the size, so they are sent again. */
@@ -3621,6 +3854,7 @@ class PhotoEngine implements DevelopEngine {
 
   /** Loads `plan`'s tile into the detail layer, hidden, and shows it if the view still wants it. */
   private async loadDetail(plan: Omit<DetailState, 'layerRect'>): Promise<void> {
+    if (this.hasLostGpu) return;
     this.detailLoad?.abort();
     const abort = new AbortController();
     this.detailLoad = abort;
@@ -3633,11 +3867,19 @@ class PhotoEngine implements DevelopEngine {
       // The layer is filled anew: what was set aside in it is gone.
       this.parkedDetail = null;
       const layer = (this.detailLayer ??= this.addHiddenLayer(1, 1));
-      const layerRect = await this.fillTileLayer(layer, plan.tile, plan.geometry, source, false, (fraction) => {
-        if (this.detailLoad === abort) this.noteLoadFraction('detail', fraction);
-      });
+      const layerRect = await this.fillTileLayer(
+        layer,
+        plan.tile,
+        plan.geometry,
+        source,
+        false,
+        (fraction) => {
+          if (this.detailLoad === abort) this.noteLoadFraction('detail', fraction);
+        },
+        abort.signal,
+      );
       this.touchDetailSource();
-      if (abort.signal.aborted || this.isDisposed) return;
+      if (abort.signal.aborted || this.isDisposed || this.hasLostGpu) return;
       const state: DetailState = { ...plan, layerRect };
       const record = this.detailRecord();
       if (record) {
@@ -3754,7 +3996,7 @@ class PhotoEngine implements DevelopEngine {
   private async withHeldDocument<T>(work: () => Promise<T>): Promise<T> {
     // A layer a screen change left behind is brought up to date first: some reads composite in the engine without a render here.
     this.catchUpLayer();
-    if (!this.detail && !this.parkedDetail && !this.detailLoad && this.heldReads === 0) return work();
+    // Counted for a photo that fits too: a detail load that ends meanwhile waits for the read (`loadDetail`).
     this.heldReads += 1;
     if (this.detail) {
       if (!this.isScreenHeld) {
@@ -3768,11 +4010,92 @@ class PhotoEngine implements DevelopEngine {
     } finally {
       this.heldReads -= 1;
       if (this.heldReads === 0 && !this.isDisposed) {
-        if (this.isScreenHeld) holdScreen(this.engine, false);
+        const wasHeld = this.isScreenHeld;
+        if (wasHeld) holdScreen(this.engine, false);
         this.isScreenHeld = false;
-        this.invalidate();
+        // The detail set aside comes back on the next frame; one that was waiting for the reads is asked for again.
+        if (wasHeld || this.parkedDetail) this.invalidate();
+        else if (!this.detail && !this.detailLoad && this.canShowDetail()) this.scheduleDetail();
       }
     }
+  }
+
+  /**
+   * The one way a read, export or preview uses the engine (review 9.13):
+   * leases run one at a time, in the order asked; a lost engine is refused
+   * with `EngineLostError`, before and after `work`. `held` (the default)
+   * runs `work` on the held document (`withHeldDocument`); false reads what
+   * the screen shows. `recipe`, when it is not the one applied, is applied
+   * for `work` alone (`lend`) and the screen's put back after.
+   */
+  private lease<T>(options: { readonly held?: boolean; readonly recipe?: Recipe }, work: () => Promise<T>): Promise<T> {
+    const run = async (): Promise<T> => {
+      this.refuseLost();
+      // Queued before a dispose: the engine is freed.
+      if (this.isDisposed) throw new Error('The engine was disposed');
+      const lent = async () => {
+        const recipe = options.recipe;
+        const lends = recipe !== undefined && recipe !== this.recipe && this.sourceSize !== null && !this.isDisposed;
+        if (lends) this.lend(recipe);
+        try {
+          const out = await work();
+          this.refuseLost();
+          return out;
+        } catch (err) {
+          // A trap in the page's module: the engine is lost (review 3.3).
+          if (err instanceof WebAssembly.RuntimeError) {
+            this.markLost();
+            throw new EngineLostError();
+          }
+          throw err;
+        } finally {
+          if (lends) this.unlend();
+        }
+      };
+      return options.held === false ? lent() : this.withHeldDocument(lent);
+    };
+    const out = this.leaseQueue.then(run, run);
+    this.leaseQueue = out.catch(() => undefined);
+    return out;
+  }
+
+  private refuseLost(): void {
+    if (this.hasLostGpu) throw new EngineLostError();
+  }
+
+  /**
+   * Applies `recipe` for a read: the screen keeps its frame (`holdScreen`)
+   * and no frame is drawn until `unlend`; the view and the detail stay the
+   * screen's (`layout`, `applyRecipe`).
+   */
+  private lend(recipe: Recipe): void {
+    this.lentFrom = this.recipe;
+    holdScreen(this.engine, true);
+    this.recipe = recipe;
+    this.applyRecipe();
+  }
+
+  /** Puts back the screen's recipe after `lend`: the one `setRecipe` last gave, which may have come meanwhile. */
+  private unlend(): void {
+    const back = this.lentFrom ?? this.recipe;
+    this.recipe = back;
+    try {
+      if (!this.isDisposed && !this.hasLostGpu) {
+        this.isScreenRecipeChange = true;
+        try {
+          this.applyRecipe();
+        } finally {
+          this.isScreenRecipeChange = false;
+        }
+      }
+    } finally {
+      this.lentFrom = null;
+    }
+    if (this.isDisposed || this.hasLostGpu) return;
+    if (!this.isScreenHeld) holdScreen(this.engine, false);
+    // A fit view is the screen's document's again.
+    if (this.view.isFit) this.fit();
+    this.invalidate();
   }
 
   /** The point of the detail tile under the held document's point (x, y); null outside it. */
@@ -3787,6 +4110,76 @@ class PhotoEngine implements DevelopEngine {
     const ty = oy - state.tile.rect.y;
     if (tx < 0 || ty < 0 || tx >= state.tile.rect.width || ty >= state.tile.rect.height) return null;
     return { x: tx, y: ty };
+  }
+
+  /**
+   * The RAW file `source` prepared: the one this photo's load kept, or a
+   * new prepare, kept in turn (review 6.5). The prepare is shared and not
+   * tied to one caller's `signal`: an abort ends that caller's wait only.
+   */
+  private rawFor(source: Blob, signal?: AbortSignal): Promise<PreparedRaw> {
+    if (this.isDisposed) return Promise.reject(new DecodeAbortedError());
+    let kept = this.keptRaw;
+    if (!kept || kept.source !== source) {
+      const raw = source.arrayBuffer().then(async (bytes) => (await prepareRaw(new Uint8Array(bytes))).raw);
+      this.keepRaw(source, raw, KEPT_RAW_IDLE_MS);
+      kept = this.keptRaw;
+    } else {
+      this.touchKeptRaw(source, KEPT_RAW_IDLE_MS);
+    }
+    const raw = kept?.raw ?? Promise.reject(new DecodeAbortedError());
+    if (!signal) return raw;
+    if (signal.aborted) return Promise.reject(new DecodeAbortedError());
+    return new Promise<PreparedRaw>((resolve, reject) => {
+      const onAbort = () => reject(new DecodeAbortedError());
+      signal.addEventListener('abort', onAbort, { once: true });
+      raw.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+    });
+  }
+
+  /** Keeps `raw`, the prepare of `source`, in place of any other, for `ms` unless used. */
+  private keepRaw(source: Blob, raw: Promise<PreparedRaw>, ms: number): void {
+    this.dropKeptRaw();
+    this.keptRaw = { source, raw, plane: null, workers: null };
+    // A prepare that failed is not kept: the next asks again.
+    raw.catch(() => {
+      if (this.keptRaw?.raw === raw) this.dropKeptRaw();
+    });
+    this.touchKeptRaw(source, ms);
+  }
+
+  /** The kept file was used: its plane stays `ms` more, its workers `KEPT_RAW_WORKERS_IDLE_MS`. */
+  private touchKeptRaw(source: Blob, ms: number): void {
+    const kept = this.keptRaw;
+    if (!kept || kept.source !== source) return;
+    if (kept.plane !== null) clearTimeout(kept.plane);
+    if (kept.workers !== null) clearTimeout(kept.workers);
+    // Never under a render that is still using it (a full size on a slow GPU, a tiled export): asked again after.
+    kept.plane = setTimeout(() => {
+      kept.plane = null;
+      kept.raw.then(
+        (raw) => {
+          if (this.keptRaw !== kept) return;
+          if (raw.isBusy) this.touchKeptRaw(source, ms);
+          else this.dropKeptRaw();
+        },
+        () => undefined,
+      );
+    }, ms);
+    kept.workers = setTimeout(() => {
+      kept.workers = null;
+      kept.raw.then((raw) => raw.idle(), () => undefined);
+    }, KEPT_RAW_WORKERS_IDLE_MS);
+  }
+
+  /** Lets go of the kept RAW file: its workers ended and its plane dropped. */
+  private dropKeptRaw(): void {
+    const kept = this.keptRaw;
+    if (!kept) return;
+    this.keptRaw = null;
+    if (kept.plane !== null) clearTimeout(kept.plane);
+    if (kept.workers !== null) clearTimeout(kept.workers);
+    kept.raw.then((raw) => raw.close(), () => undefined);
   }
 
   /** The tile source for detail loads, opened once and kept while it is used (`DETAIL_SOURCE_IDLE_MS`). */
@@ -3919,28 +4312,34 @@ class PhotoEngine implements DevelopEngine {
     const own = this.fullSize;
     if (!kind || !loaded || !own) throw new Error('This photo cannot be exported in tiles');
     if (kind === 'raw') {
-      const frame = await openRawFrame(new Uint8Array(await loaded.source.arrayBuffer()), signal);
-      if (frame.description.width !== own.width || frame.description.height !== own.height) {
-        frame.close();
+      // The file as the load prepared it, kept (review 6.5), or prepared again and kept for the next.
+      const source = loaded.source;
+      const prepared = await this.rawFor(source, signal);
+      if (prepared.description.width !== own.width || prepared.description.height !== own.height) {
         throw new Error('The RAW file’s frame is not the size it was opened at');
       }
       return {
-        fill: async (layer, window, isVisible, onProgress) => {
+        fill: async (layer, window, isVisible, onProgress, fillSignal) => {
           updateLayer(this.engine, layerDesc(layer, window.width, window.height, isVisible));
+          const windowSignal = fillSignal ?? signal;
+          const frame = await this.rawFor(source, windowSignal);
           await frame.renderWindow(
             window,
             (band) => {
-              if (this.isDisposed) return;
+              if (this.isDisposed || windowSignal?.aborted) return;
               uploadLayerPixelsF32Window(
                 this.engine, layer, window.x, window.y, window.width, window.height,
                 band.x, band.y, band.width, band.height, band.pixels,
               );
             },
-            signal,
+            windowSignal,
             onProgress && ((done, count) => onProgress(count > 0 ? done / count : 1)),
           );
+          // Kept while windows are asked for; its workers end soon after the last (review 6.10).
+          this.touchKeptRaw(source, KEPT_RAW_IDLE_MS);
         },
-        close: () => frame.close(),
+        // The kept file is the engine's (`keptRaw`), not this source's: it goes when idle or with the photo.
+        close: () => undefined,
       };
     }
     // The decode the held image was made from (decodeToCanvas), at its own size: each window is drawn from it at 1:1.
@@ -3990,6 +4389,7 @@ class PhotoEngine implements DevelopEngine {
     source: TileSource,
     isVisible = true,
     onProgress?: (fraction: number) => void,
+    signal?: AbortSignal,
   ): Promise<PixelRect> {
     const { crop, framing, framed, angle, oriented } = geometry;
     const target: PixelRect = { x: tile.rect.x + crop.x, y: tile.rect.y + crop.y, width: tile.rect.width, height: tile.rect.height };
@@ -3998,7 +4398,7 @@ class PhotoEngine implements DevelopEngine {
     const window = lensJson
       ? clipWindow(lensSourceWindow(lensJson, target.x, target.y, target.width, target.height), framed)
       : turnedWindow(target, angle, framed);
-    await source.fill(layer, unframeRect(window, framing, oriented), isVisible, onProgress);
+    await source.fill(layer, unframeRect(window, framing, oriented), isVisible, onProgress, signal);
     for (const op of framingOps({ rotate: 0, flipH: false }, framing)) {
       if (op.kind === 'flipH') flipLayer(this.engine, layer, true);
       else rotateLayer90(this.engine, layer, op.clockwise);
@@ -4092,7 +4492,7 @@ class PhotoEngine implements DevelopEngine {
         if (record?.failAt === index) throw new Error(`tile ${index} failed (a development build's failAt)`);
         setDocumentSize(this.engine, tile.rect.width, tile.rect.height);
         setDocumentRegion(this.engine, tile.rect.x, tile.rect.y, whole.width, whole.height);
-        await this.fillTileLayer(layer, tile, geometry, source);
+        await this.fillTileLayer(layer, tile, geometry, source, true, undefined, signal);
         checkAbort();
         const { kept } = tile;
         for (const read of reads) {
@@ -4238,39 +4638,15 @@ class PhotoEngine implements DevelopEngine {
 
   /**
    * Runs `work` with the full size loaded when an output of long edge
-   * `maxSize` (full size when undefined) needs it and `mayLoadFullSize`
-   * allows it, and with `recipe` applied, putting the screen's edit back
-   * afterwards: the screen's, not whatever was applied when it began,
-   * which may be another export's recipe (a preview and the split view's
-   * before rendering at once). Without `mayLoadFullSize`, `work` runs on
-   * the image held now and a full-size load that something else started is
-   * neither waited for nor ended.
+   * `maxSize` (full size when undefined) needs it, unless `mayLoadFullSize`
+   * is false: then on the image held, whatever its size.
    */
-  private async atSizeWith<T>(maxSize: number | undefined, recipe: Recipe | undefined, mayLoadFullSize: boolean, work: () => Promise<T>): Promise<T> {
+  private async atSize<T>(maxSize: number | undefined, work: () => Promise<T>, mayLoadFullSize = true): Promise<T> {
     const working = this.imageSize();
     if (mayLoadFullSize && working && !this.isFullResolution() && (!maxSize || maxSize > Math.max(working.width, working.height))) {
       await this.ensureFullResolution();
     }
-    if (!recipe) return work();
-    this.useRecipe(recipe);
-    try {
-      return await work();
-    } finally {
-      // Unless another export, or the screen's edit, has applied its own meanwhile: that one puts it back, or stays.
-      if (this.recipe === recipe && !this.isDisposed) {
-        // The screen's recipe back, as it was laid out before: the view the user chose meanwhile is kept.
-        this.isRestoringScreenRecipe = true;
-        try {
-          this.useRecipe(this.screenRecipe);
-        } finally {
-          this.isRestoringScreenRecipe = false;
-        }
-        // A fit view is the screen's document's again (a full size that came meanwhile was laid out for the output's).
-        if (this.view.isFit) this.fit();
-        // The detail the view wants, which waited for the screen's recipe.
-        this.followDetail();
-      }
-    }
+    return work();
   }
 
   private async encode(options: ExportOptions): Promise<Blob> {
@@ -4438,7 +4814,8 @@ class PhotoEngine implements DevelopEngine {
     const pixelSpace = this.pixelSpaceOf(space);
     const inWorker = await exportEncoder.usable();
     if (this.isDisposed) throw new Error('No photo is loaded');
-    this.renderFor('readback');
+    // The engine composites the 16-bit picture for itself: no live frame first, only a layer a render would have caught up.
+    this.catchUpLayer();
     let bytes: Uint8Array;
     if (inWorker) bytes = await exportEncoder.encodeTiff16(await readExportU16(this.engine, pixelSpace), space, signal, pixelSpace);
     else bytes = pixelSpace === space ? await exportTiff16(this.engine, space) : await exportTiff16To(this.engine, pixelSpace, space);
@@ -4484,8 +4861,9 @@ class PhotoEngine implements DevelopEngine {
       return sizes.map((size) => this.drawOne(image, size, space, view?.crop ?? framed ?? size, view));
     } finally {
       if (fileSpace === ADOBE_RGB) setCanvasFileOutput(this.engine, -1);
+      // A hidden engine's canvas keeps the space of its last draw: the next draw sets its own, and nobody sees it between.
       const hdr = this.wantsHdr(currentStatus().display);
-      if (this.canvasSpace !== this.screenSpace || this.isHdrCanvas !== hdr) {
+      if (this.isScreen && (this.canvasSpace !== this.screenSpace || this.isHdrCanvas !== hdr)) {
         this.setCanvasSpace(this.screenSpace, hdr);
         this.noteScreen();
       }
@@ -4502,6 +4880,8 @@ class PhotoEngine implements DevelopEngine {
    * the hold let go for that frame only, and the held document put back.
    */
   private restoreScreen(): void {
+    // A hidden engine's canvas is never seen: nothing to draw again.
+    if (!this.isScreen) return;
     if (!this.isScreenHeld) {
       this.pushViewport();
       this.renderFor('restore');
@@ -4533,10 +4913,13 @@ class PhotoEngine implements DevelopEngine {
     }
     const pan = view?.crop ? cropPan(size, view.crop) : { x: 0, y: 0 };
     setViewport(this.engine, size.width / image.width, pan.x, pan.y, canvas.width, canvas.height);
-    // A draw that is copied out of the canvas draws through a held screen.
+    // A draw that is copied out of the canvas draws through a held screen, which is held again whatever the render does.
     if (this.isScreenHeld) holdScreen(this.engine, false);
-    this.renderWithGamutWarning(view?.gamutWarning ?? null);
-    if (this.isScreenHeld) holdScreen(this.engine, true);
+    try {
+      this.renderWithGamutWarning(view?.gamutWarning ?? null);
+    } finally {
+      if (this.isScreenHeld) holdScreen(this.engine, true);
+    }
     const out = new OffscreenCanvas(canvas.width, canvas.height);
     // The same space as the canvas, so drawImage copies the numbers and converts nothing.
     const ctx = out.getContext('2d', { colorSpace: space });
@@ -4575,7 +4958,8 @@ class PhotoEngine implements DevelopEngine {
     const pixelSpace = this.pixelSpaceOf(space);
     const inWorker = await exportEncoder.usable();
     if (this.isDisposed) throw new Error('No photo is loaded');
-    this.renderFor('readback');
+    // The engine composites the 16-bit picture for itself: no live frame first, only a layer a render would have caught up.
+    this.catchUpLayer();
     let bytes: Uint8Array;
     if (inWorker) bytes = await exportEncoder.encodePng16(await readExportU16(this.engine, pixelSpace), space, signal, pixelSpace);
     else bytes = pixelSpace === space ? await exportPng16(this.engine, space) : await exportPng16To(this.engine, pixelSpace, space);
@@ -4635,11 +5019,13 @@ class PhotoEngine implements DevelopEngine {
     window.removeEventListener(GPU_LOST_EVENT, this.handleGpuLost);
     this.canvas.removeEventListener('webglcontextlost', this.handleGpuLost);
     this.lostListeners.clear();
+    this.refusalListeners.clear();
     this.loadAbort?.abort();
     this.upgrade.cancel();
     this.detailLoad?.abort();
     if (this.detailTimer !== null) clearTimeout(this.detailTimer);
     this.closeDetailSource();
+    this.dropKeptRaw();
     this.resizeObserver.disconnect();
     if (this.frameRequest !== null) cancelAnimationFrame(this.frameRequest);
     this.gpuWork.dispose();

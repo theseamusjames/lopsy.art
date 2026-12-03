@@ -8,7 +8,7 @@
 import { colorSpaceProblem, colorSpacesFor, exportSettingsProblem, isAlwaysFullSize, isHdrFormat, type ExportRenderer, type ExportSettings } from '@lopsy/photos-core/export/types';
 import type { Asset, ImageFormat, Version } from '@lopsy/photos-core/library/types';
 import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
-import type { DevelopEngine } from './develop-engine';
+import type { DevelopEngine, PreviewSource } from './develop-engine';
 import { buildExportExif } from '@lopsy/photos-core/export/exif-writer';
 import { frameLayout, isFramed, scaleFrameLayout, type FrameLayout } from '@lopsy/photos-core/export/frame';
 import { WEBP_MAX_SIDE } from '@lopsy/photos-core/export/webp';
@@ -28,6 +28,12 @@ export interface EngineExportRendererOptions {
   readonly idleMs?: number;
   /** Test seam; the real engine by default. */
   readonly createEngine?: (canvas: HTMLCanvasElement) => Promise<DevelopEngine>;
+  /**
+   * Whether a photo larger than the GPU can edit is exported at its own
+   * size in tiles (the default), or, false, at the held image's size, as
+   * the Edit view's own renders are (`useEditRenderer`).
+   */
+  readonly tiledExports?: boolean;
   /**
    * Told when an export of a photo larger than the GPU can edit, meant to
    * be made at its own size in tiles, was made at the held size instead
@@ -72,12 +78,12 @@ function hiddenCanvas(): HTMLCanvasElement {
  * a second engine would double the GPU memory on exactly the devices with
  * least of it.
  */
-async function createRealEngine(canvas: HTMLCanvasElement): Promise<DevelopEngine> {
+async function createRealEngine(canvas: HTMLCanvasElement, tiledExports: boolean): Promise<DevelopEngine> {
   const m = await import('./develop-engine');
   try {
-    return await m.createDevelopEngine(canvas, { tiledExports: true });
+    return await m.createDevelopEngine(canvas, { tiledExports });
   } catch (err) {
-    if (err instanceof m.RendererChangedError) return m.createDevelopEngine(hiddenCanvas(), { tiledExports: true });
+    if (err instanceof m.RendererChangedError) return m.createDevelopEngine(hiddenCanvas(), { tiledExports });
     throw err;
   }
 }
@@ -147,12 +153,24 @@ export interface RenderedPreviews {
   readonly screen: Blob;
 }
 
+/**
+ * What the Edit view renders on the export renderer's engine rather than
+ * its own (plan decision 85, review D2): its stored previews, its Export
+ * JPEG, Edit in Lopsy's and Done's 16-bit PNG, and the split view's before.
+ * The screen's engine then only ever holds the screen's recipe, so no
+ * frame can show an export's and no edit made meanwhile reaches a file.
+ */
+export type EditRenderer = Pick<EngineRenderer, 'render' | 'renderPreviews'>;
+
 export interface EngineRenderer extends ExportRenderer {
   /**
    * Renders a version's thumb and screen previews on the same engine as
    * exports, after any export queued before it (one render at a time).
+   * `source` 'held' (a phone-sized window) makes them from the working
+   * image whatever its size; 'load', the default, loads the full size
+   * when a crop or Straighten leaves the working image below 2048 px.
    */
-  renderPreviews(asset: Asset, version: Version, signal: AbortSignal): Promise<RenderedPreviews>;
+  renderPreviews(asset: Asset, version: Version, signal: AbortSignal, source?: PreviewSource): Promise<RenderedPreviews>;
   /**
    * What an export of the version with `settings` would look like: the
    * photo in its frame, drawn by the same engine and shader as the export,
@@ -171,9 +189,11 @@ const SCREEN_LONG_EDGE = 2048;
 
 export function createEngineExportRenderer(options: EngineExportRendererOptions): EngineRenderer {
   const idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
-  const create = options.createEngine ?? createRealEngine;
+  const tiledExports = options.tiledExports !== false;
+  const create = options.createEngine ?? ((canvas: HTMLCanvasElement) => createRealEngine(canvas, tiledExports));
   let engine: Promise<DevelopEngine> | null = null;
-  let loadedAssetId: string | null = null;
+  /** The photo loaded, by id and content: a Lopsy document saved again keeps its id and gets a new sha256. */
+  let loadedPhoto: string | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let queue: Promise<unknown> = Promise.resolve();
   let isDisposed = false;
@@ -184,7 +204,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     idleTimer = null;
     const current = engine;
     engine = null;
-    loadedAssetId = null;
+    loadedPhoto = null;
     current?.then((e) => e.dispose()).catch(() => undefined);
   };
 
@@ -213,14 +233,15 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
       e = await getEngine();
     }
     checkSignal(signal);
-    if (loadedAssetId !== asset.id) {
-      loadedAssetId = null;
+    const photo = `${asset.id}|${asset.sha256}`;
+    if (loadedPhoto !== photo) {
+      loadedPhoto = null;
       const source = developSource(asset);
       const original = await options.loadOriginal(source, signal);
       checkSignal(signal);
       // The facts are the asset's own (a document's are not RAW), so every renderer and the Edit view agree.
       await e.load(original, source.format, photoFacts(asset), undefined, { resolution });
-      loadedAssetId = asset.id;
+      loadedPhoto = photo;
       checkSignal(signal);
     } else if (resolution === 'full' && !e.isFullResolution()) {
       await e.ensureFullResolution();
@@ -299,6 +320,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
       ...(settings.format === 'png' ? { pngDepth: extras.pngDepth } : {}),
       frame: layout,
       frameSeed: grainSeed(asset.id),
+      signal,
       ...exportPhotoFor(asset, settings),
     });
     checkSignal(signal);
@@ -348,6 +370,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
         maxSize: Math.max(size.width, size.height),
         size,
         crop,
+        signal,
         ...photo,
         ...(gamutWarning ? { gamutWarning } : {}),
       });
@@ -367,6 +390,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
       maxSize: Math.min(Math.max(size.width, size.height), Math.max(working.width, working.height)),
       size,
       ...(small ? { frame: small, frameSeed: grainSeed(asset.id) } : {}),
+      signal,
       watermark: photo.watermark,
       ...(isFileSize && photo.sharpen ? { sharpen: photo.sharpen } : {}),
       ...(gamutWarning ? { gamutWarning } : {}),
@@ -392,7 +416,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     // and from the held image for an export that is not made in tiles (develop-engine.ts `reducedSize`).
     const own = e.tiledExportSize();
     const tiles = (sized: (base: Size) => Size | null) => {
-      if (!own || !image) return {};
+      if (!own || !image) return { signal };
       // What the engine is asked for without tiles: a size only where it is not the held image's own.
       const reduced = sized(image);
       const reducedSize = reduced && (reduced.width !== image.width || reduced.height !== image.height) ? reduced : null;
@@ -443,14 +467,14 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     return blob;
   };
 
-  const renderPreviewsOne = async (asset: Asset, version: Version, signal: AbortSignal): Promise<RenderedPreviews> => {
-    // Previews are at most the screen size, which the working image always covers.
+  const renderPreviewsOne = async (asset: Asset, version: Version, signal: AbortSignal, source: PreviewSource): Promise<RenderedPreviews> => {
+    // Previews are at most the screen size, which the working image covers unless a crop or Straighten takes it below:
+    // then the engine loads the full size ('load'). Both from one render of the edit.
     const e = await loaded(asset, signal, 'working');
     e.setRecipe(version.recipe);
-    const thumb = await e.renderPreview(THUMB_LONG_EDGE);
+    const [thumb, screen] = await e.renderPreviews([THUMB_LONG_EDGE, SCREEN_LONG_EDGE], undefined, source);
     checkSignal(signal);
-    const screen = await e.renderPreview(SCREEN_LONG_EDGE);
-    checkSignal(signal);
+    if (!thumb || !screen) throw new Error('The previews were not rendered');
     return { thumb, screen };
   };
 
@@ -470,8 +494,8 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     render(asset, version, settings, signal) {
       return enqueue(() => renderOne(asset, version, settings, signal));
     },
-    renderPreviews(asset, version, signal) {
-      return enqueue(() => renderPreviewsOne(asset, version, signal));
+    renderPreviews(asset, version, signal, source = 'load') {
+      return enqueue(() => renderPreviewsOne(asset, version, signal, source));
     },
     renderExportPreview(asset, version, settings, maxLongEdge, signal, previewOptions) {
       return enqueue(() => renderExportPreviewOne(asset, version, settings, maxLongEdge, signal, previewOptions ?? {}));

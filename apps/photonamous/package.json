@@ -12,7 +12,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src",
+    "lint": "eslint src && node ../lopsy-web/scripts/check-pixel-debt.mjs --app photonamous",
     "storybook": "storybook dev -p 6007",
     "build-storybook": "storybook build"
   },

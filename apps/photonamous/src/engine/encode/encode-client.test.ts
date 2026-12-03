@@ -223,6 +223,22 @@ describe('createEncodeClient', () => {
     expect(workers).toHaveLength(1);
   });
 
+  it('ends a worker whose module trapped, and the next job starts another', async () => {
+    const { encoder, workers } = client();
+    const tiff = encoder.encodeTiff16(picture(), 0);
+    await tick();
+    const [worker] = workers;
+    worker?.reply({ kind: 'error', id: lastJob(worker).id, message: 'unreachable', trapped: true });
+    await expect(tiff).rejects.toThrow('unreachable');
+    expect(worker?.isTerminated).toBe(true);
+    const png = encoder.encodePng16(picture(), 0);
+    await tick();
+    expect(workers).toHaveLength(2);
+    const second = workers[1];
+    second?.reply({ kind: 'file', id: lastJob(second).id, bytes: Uint8Array.of(2) });
+    expect(await png).toEqual(Uint8Array.of(2));
+  });
+
   it('ends the worker when a job is aborted while it encodes, and the next job starts another', async () => {
     const { encoder, workers } = client();
     const abort = new AbortController();
@@ -355,10 +371,15 @@ describe('createEncodeClient', () => {
   });
 
   it('rejects the job a worker fails during, and the queue goes on with a new worker', async () => {
+    // On the fake clock: on the real one a loaded machine could start the
+    // worker after `tick`, so `fail` landed during its start and the job was
+    // encoded on the page instead of rejecting (once in CI, #1894).
+    vi.useFakeTimers();
     const { encoder, workers } = client();
     const tiff = encoder.encodeTiff16(picture(), 0);
     const png = encoder.encodePng16(picture(), 0);
     await tick();
+    expect(workers[0]?.jobs().map((job) => job.kind)).toEqual(['tiff16']);
     workers[0]?.fail('The worker crashed');
     await expect(tiff).rejects.toThrow('The worker crashed');
     expect(workers[0]?.isTerminated).toBe(true);

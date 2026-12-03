@@ -114,7 +114,8 @@ import { importCameraProfile, removeCameraProfile, type CameraProfileStore } fro
 import { RemoveProfileDialog } from '../RemoveProfileDialog/RemoveProfileDialog';
 import { loadLibraryCameraProfiles, loadedCameraProfiles, subscribeCameraProfiles } from '../../engine/camera-profiles';
 import { LoadStatus } from '../LoadStatus/LoadStatus';
-import { usePhotoEngine } from './use-photo-engine';
+import { useEditRenderer, usePhotoEngine } from './use-photo-engine';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
 import { usePreviews } from './use-previews';
 import { useSplitBefore } from './use-split-before';
 import { useMaskOverlay } from './use-mask-overlay';
@@ -332,6 +333,13 @@ export function EditView({
   const announce = useCallback((text: string) => setNews({ id: ++messageId.current, text }), []);
   const reportProblem = useCallback((text: string) => setProblem({ id: ++messageId.current, text }), []);
   const { engine, status, view, canvasKey } = usePhotoEngine(canvasRef, asset, loadOriginal);
+  // Previews, exports and the split view's before are rendered here, never on the screen's engine (D2).
+  const renderer = useEditRenderer(loadOriginal);
+  // A part of the edit the engine would not take is said on screen, not only in the console (review 1.6).
+  useEffect(
+    () => engine?.onRefused((what) => reportProblem(`The ${what} could not be shown with these settings; change them to try again.`)),
+    [engine, reportProblem],
+  );
   // The photo on show: what is read from the engine (histogram, pixel readout, before side) is kept with it.
   const photoKey = `${asset.id}|${asset.sha256}`;
   // Work that answers later (Auto, a picked sample, Apply) commits only while its photo is on show.
@@ -432,7 +440,8 @@ export function EditView({
   );
 
   // Dragging a slider outside Local contrast, Sharpness & noise and
-  // Defringe leaves their costly passes out until it is let go.
+  // Defringe leaves sharpening, noise reduction and Edge Fringing out
+  // until it is let go; local contrast stays on (D1).
   const isDraggingCheapControl = draft !== null && !Object.keys(draft).some((path) => DETAIL_PREFIXES.some((p) => path.startsWith(p)));
   useAltDragViews(engine, draft);
   useEffect(() => {
@@ -451,13 +460,10 @@ export function EditView({
   useEffect(() => {
     engine?.setRecipe(engineRecipe);
   }, [engine, engineRecipe]);
-  // What the canvas shows now, for work that answers later and puts the engine back (Auto).
-  const engineRecipeNow = useRef(engineRecipe);
-  engineRecipeNow.current = engineRecipe;
 
   // ---- previews ------------------------------------------------------
 
-  const { refreshPreviews } = usePreviews(engine, version, savedRecipe, isReady && !draft && !isBefore && !isAnythingHidden, onPreviewRendered);
+  const { refreshPreviews } = usePreviews(engine ? renderer : null, asset, version, savedRecipe, isReady && !draft && !isBefore && !isAnythingHidden, onPreviewRendered);
 
   const handleClose = useCallback(async () => {
     if (isBusy) return;
@@ -596,9 +602,6 @@ export function EditView({
     } catch (err) {
       console.error('Photonamous: Auto tone failed', err);
       if (isCurrent()) reportProblem('Auto could not set the tone.');
-    } finally {
-      // What the canvas shows now, not when Auto began: the sliders may have moved meanwhile.
-      engine.setRecipe(engineRecipeNow.current);
     }
   }, [engine, savedRecipe, beginTask, commit, reportProblem]);
 
@@ -627,8 +630,6 @@ export function EditView({
     } catch (err) {
       console.error('Photonamous: Auto black & white mix failed', err);
       if (isCurrent()) reportProblem('Auto could not set the black & white mix.');
-    } finally {
-      engine.setRecipe(engineRecipeNow.current);
     }
   }, [engine, savedRecipe, beginTask, commit, reportProblem]);
 
@@ -1373,7 +1374,9 @@ export function EditView({
   const guidesBox = boxOf(guidesDoc);
   const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const beforeSrc = useSplitBefore(
-    engine,
+    engine ? renderer : null,
+    asset,
+    version,
     savedRecipe,
     splitBox ? Math.max(splitBox.width, splitBox.height) * pixelRatio : 0,
     `${photoKey}:${status.kind}`,
@@ -1476,7 +1479,7 @@ export function EditView({
     setIsBusy(true);
     announce(`Exporting ${fileName}…`);
     try {
-      const blob = await engine.exportImage({ format: 'jpeg', quality: 0.92, recipe: savedRecipe });
+      const blob = await renderer.render(asset, { ...version, recipe: savedRecipe }, { ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg', quality: 0.92 }, new AbortController().signal);
       onExport(blob, fileName);
       announce(`Exported ${fileName}`);
     } catch (err) {
@@ -1489,8 +1492,7 @@ export function EditView({
 
   /** A renderer of `recipe` as a full-size 16-bit PNG, for Edit in Lopsy and Done. */
   const fullPng16 = (recipe: Recipe) => async (): Promise<ArrayBuffer> => {
-    if (!engine) throw new Error('The editing engine is not running');
-    const png = await engine.exportImage({ format: 'png', recipe });
+    const png = await renderer.render(asset, { ...version, recipe }, { ...DEFAULT_EXPORT_SETTINGS, format: 'png', pngDepth: 16 }, new AbortController().signal);
     return png.arrayBuffer();
   };
 

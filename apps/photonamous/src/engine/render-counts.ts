@@ -13,13 +13,13 @@ export interface RenderCounts {
   offscreen: number;
   /** Renders of the live view straight after an offscreen one. */
   restore: number;
-  /** Renders before a 16-bit readback (PNG, TIFF). */
+  /** Renders before a 16-bit readback (PNG, TIFF): none since the engine composites those reads for itself (review 6.3). */
   readback: number;
   histogramReads: number;
   previewEncodes: number;
-  /** Lens passes over the photo's whole layer (develop-engine.ts `resampleThroughLens`); a tile's are not counted. */
+  /** Lens passes over the Edit view's photo's whole layer (develop-engine.ts `resampleThroughLens`); a tile's, and an export or preview engine's, are not counted. */
   lensResamples: number;
-  /** Plain affine turns of the photo's whole layer (develop-engine.ts `turnLayer`, Straighten with no lens correction); putting it back at 0° is not one, nor is a tile's. */
+  /** Plain affine turns of the Edit view's photo's whole layer (develop-engine.ts `turnLayer`, Straighten with no lens correction); putting it back at 0° is not one, nor is a tile's or an export or preview engine's. */
   turns: number;
 }
 

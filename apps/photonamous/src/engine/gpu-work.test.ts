@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { FAST_PICTURE_MS, GpuWork, MAX_WORK_WAIT_MS, SLOW_PICTURE_MS, type WorkSignal } from './gpu-work';
 
 /** A GPU that finishes what it was given when the test says so, and a clock the test moves. */
-function fakeGpu() {
+function fakeGpu(maxWaitMs: number | null = MAX_WORK_WAIT_MS) {
   const marks: { isDone: boolean; isReleased: boolean }[] = [];
   let time = 0;
   const signal: WorkSignal = {
+    maxWaitMs,
     mark() {
       const mark = { isDone: false, isReleased: false };
       marks.push(mark);
@@ -76,6 +77,17 @@ describe('GpuWork', () => {
     gpu.pass(1);
     expect(work.isPending()).toBe(false);
     expect(gpu.marks[0]?.isReleased).toBe(true);
+  });
+
+  it('waits as long as it takes where the signal has no cap (WebGPU)', () => {
+    const gpu = fakeGpu(null);
+    const work = new GpuWork(gpu.signal, gpu.now);
+    work.submitted(true);
+    gpu.pass(MAX_WORK_WAIT_MS * 5);
+    expect(work.isPending()).toBe(true);
+    gpu.finish();
+    expect(work.isPending()).toBe(false);
+    expect(work.isSlow()).toBe(true);
   });
 
   it('calls a picture slow once the GPU takes longer than the line over it, and fast again only well below', () => {

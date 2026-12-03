@@ -270,10 +270,10 @@ test('leaving a photo ends its full-size load, before the next photo’s origina
   expect((await viewState(page)).image?.width ?? 0).toBeLessThan(2800);
 });
 
-test('the previews of a photo straightened smaller than a working image load its full size', async ({ page }) => {
+test('the previews of a photo straightened smaller than a working image are made from its full size, on their own engine', async ({ page }) => {
   test.setTimeout(180_000);
   await showStraighten(page);
-  // Held on the working image, so only the previews ask for the full size.
+  // Held on the working image: the screen's engine never loads the full size here.
   await openHarness(page, { fullSize: 'held' });
   await openGeneratedImage(page, 4000, 3000);
   await waitForReady(page);
@@ -281,11 +281,12 @@ test('the previews of a photo straightened smaller than a working image load its
   expect(await fullSizeLoads(page)).toEqual({ started: 0, loaded: 0 });
 
   const index = await straighten(page, SMALL_STRAIGHTEN, 120_000);
-  expect(await fullSizeLoads(page)).toEqual({ started: 1, loaded: 1 });
-  expect(await isAtFullSize(page)).toBe(true);
-  // The straightened photo at its full size: more than a preview's 2048 px.
+  // The previews are rendered on the export renderer's engine (D2), which loads the full size for them: the screen's
+  // engine keeps its working image, smaller than a preview's 2048 px once straightened.
+  expect(await fullSizeLoads(page)).toEqual({ started: 0, loaded: 0 });
+  expect(await isAtFullSize(page)).toBe(false);
   const state = await viewState(page);
-  expect(Math.max(state.image?.width ?? 0, state.image?.height ?? 0)).toBeGreaterThan(2048);
+  expect(Math.max(state.document.width, state.document.height)).toBeLessThan(2048);
   const preview = await imageStats(page, { kind: 'preview', index, which: 'screen' });
   expect(Math.max(preview.width, preview.height)).toBe(2048);
 });

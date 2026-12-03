@@ -57,7 +57,13 @@ export type EncodeWorkerResponse =
   /** A gain map. `map.png` and `map.metadata` are transferred. */
   | { kind: 'gain-map'; id: number; map: EncodedGainMap }
   /** The job `id` failed with the engine's message; `id` null: the worker could not start. */
-  | { kind: 'error'; id: number | null; message: string };
+  | {
+      kind: 'error';
+      id: number | null;
+      message: string;
+      /** The module trapped (`WebAssembly.RuntimeError`): its instance is not trusted again, and the client ends the worker. */
+      trapped?: boolean;
+    };
 
 /** The buffers a job hands to the worker: its pictures, whole. */
 export function transferOf(job: EncodeJob): ArrayBuffer[] {

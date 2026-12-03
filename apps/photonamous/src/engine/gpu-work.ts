@@ -33,6 +33,13 @@ export interface WorkSignal {
    * browser cannot say (the work then counts as done at once).
    */
   mark(): WorkMark | null;
+  /**
+   * The longest a mark is waited for, or null for as long as it takes:
+   * WebGPU's answer always comes, a lost device's included, so a GPU many
+   * times slower than the one this was written on keeps its pacing
+   * (review 4.5).
+   */
+  readonly maxWaitMs: number | null;
 }
 
 export interface WorkMark {
@@ -41,11 +48,12 @@ export interface WorkMark {
 }
 
 /**
- * The longest a picture is waited for. A mark that never answers (a GPU
- * process that went away without the page being told) must not stop the
- * screen from drawing again.
+ * The longest a picture is waited for on WebGL. A fence that never
+ * answers (a GPU process that went away without the page being told) must
+ * not stop the screen from drawing again; long enough that no picture a
+ * slow GPU draws reaches it, so pacing stays on there.
  */
-export const MAX_WORK_WAIT_MS = 1000;
+export const MAX_WORK_WAIT_MS = 10_000;
 
 /**
  * A picture the GPU takes longer than this over is slow: two frames of a
@@ -82,7 +90,8 @@ export class GpuWork {
     if (!this.mark) return false;
     if (this.isHeld) return true;
     const waited = this.now() - this.since;
-    if (!this.mark.isDone() && waited < MAX_WORK_WAIT_MS) return true;
+    const limit = this.signal?.maxWaitMs ?? null;
+    if (!this.mark.isDone() && (limit === null || waited < limit)) return true;
     if (this.isPictureMarked) this.isSlowPicture = waited > (this.isSlowPicture ? FAST_PICTURE_MS : SLOW_PICTURE_MS);
     this.mark.release();
     this.mark = null;
@@ -125,6 +134,8 @@ interface ConfiguredCanvas {
 /** WebGPU: the queue of the device the canvas is configured with answers once all it was given is done. */
 function webgpuSignal(canvas: HTMLCanvasElement): WorkSignal {
   return {
+    // `onSubmittedWorkDone` settles once the work is done or the device is lost: no cap.
+    maxWaitMs: null,
     mark() {
       // The engine made the context; asking for it again answers the same one, with the device it draws with now.
       const context = canvas.getContext('webgpu') as ConfiguredCanvas | null;
@@ -144,6 +155,7 @@ function webgpuSignal(canvas: HTMLCanvasElement): WorkSignal {
 /** WebGL: a fence after the frame's commands, signalled once the GPU has run them. */
 function webglSignal(canvas: HTMLCanvasElement): WorkSignal {
   return {
+    maxWaitMs: MAX_WORK_WAIT_MS,
     mark() {
       const gl = canvas.getContext('webgl2');
       if (!gl) return null;

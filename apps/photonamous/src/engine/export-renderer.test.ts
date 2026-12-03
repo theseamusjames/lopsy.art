@@ -26,7 +26,7 @@ interface FakeEngine {
   own: { width: number; height: number } | null;
   /** The largest side the GPU draws (`largestDrawnSide`). */
   limit: number;
-  /** Long edges asked of `renderPreview`. */
+  /** Long edges asked of `renderPreviews`, one call after another. */
   previews: number[];
 }
 
@@ -57,9 +57,9 @@ function fakeEngine(): FakeEngine {
     imageSize: () => (fake.resolution === 'full' ? { width: 4000, height: 3000 } : { width: 2000, height: 1500 }),
     fullResolutionSize: () => ({ width: 4000, height: 3000 }),
     largestDrawnSide: () => fake.limit,
-    renderPreview: async (maxSize) => {
-      fake.previews.push(maxSize);
-      return new Blob(['p'], { type: 'image/jpeg' });
+    renderPreviews: async (maxSizes) => {
+      fake.previews.push(...maxSizes);
+      return maxSizes.map(() => new Blob(['p'], { type: 'image/jpeg' }));
     },
     tiledExportSize: () => fake.own,
     canExportHdr: () => true,
@@ -199,7 +199,7 @@ describe('createEngineExportRenderer', () => {
     expect(f?.recipes).toEqual([warm]);
     // Through the export's own pass, at the file's shape scaled into the box.
     expect(f?.previews).toEqual([]);
-    expect(f?.exports.at(-1)).toEqual({ format: 'jpeg', quality: 0.9, maxSize: 1200, size: { width: 1200, height: 900 } });
+    expect(f?.exports.at(-1)).toEqual({ format: 'jpeg', quality: 0.9, maxSize: 1200, size: { width: 1200, height: 900 }, signal: expect.any(AbortSignal) });
     // The size said is the file's, worked out from the full size without loading it.
     expect(plain).toMatchObject({ width: 2000, height: 1500, photo: { width: 2000, height: 1500 }, isFramed: false, reducedFrom: null });
 
@@ -222,7 +222,7 @@ describe('createEngineExportRenderer', () => {
   it('asks an engine that makes no tiles exactly as before', async () => {
     const r = renderer(null);
     await r.render(assetA, harnessVersion(assetA, warm), DEFAULT_EXPORT_SETTINGS, new AbortController().signal);
-    expect(fakes[0]?.exports.at(-1)).toEqual({ format: 'jpeg', quality: 0.9, maxSize: undefined, colorSpace: 'srgb' });
+    expect(fakes[0]?.exports.at(-1)).toEqual({ format: 'jpeg', quality: 0.9, maxSize: undefined, colorSpace: 'srgb', signal: expect.any(AbortSignal) });
   });
 
   it('loads, applies the version recipe and exports at the settings size', async () => {
@@ -234,7 +234,7 @@ describe('createEngineExportRenderer', () => {
     // The photo's facts come from its asset record, for its sharpening and noise-reduction defaults.
     expect(f?.facts).toEqual([{ format: 'jpeg', iso: null }]);
     expect(f?.recipes).toEqual([warm]);
-    expect(f?.exports).toEqual([{ format: 'jpeg', quality: 0.9, maxSize: 2048, colorSpace: 'srgb' }]);
+    expect(f?.exports).toEqual([{ format: 'jpeg', quality: 0.9, maxSize: 2048, colorSpace: 'srgb', signal: expect.any(AbortSignal) }]);
   });
 
   it('sizes by short edge or megapixels, never enlarging unless asked, and passes PNG depth', async () => {
@@ -257,7 +257,7 @@ describe('createEngineExportRenderer', () => {
     const signal = new AbortController().signal;
     const version = harnessVersion(assetA, warm);
     await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', colorSpace: 'display-p3', size: { mode: 'long', px: 2048 } }, signal);
-    expect(fakes[0]?.exports.at(-1)).toEqual({ format: 'tiff', quality: 0.9, maxSize: undefined, colorSpace: 'display-p3' });
+    expect(fakes[0]?.exports.at(-1)).toEqual({ format: 'tiff', quality: 0.9, maxSize: undefined, colorSpace: 'display-p3', signal: expect.any(AbortSignal) });
     await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', colorSpace: 'rec2020' }, signal);
     expect(fakes[0]?.exports.at(-1)).toMatchObject({ format: 'tiff', colorSpace: 'rec2020' });
   });
@@ -266,7 +266,7 @@ describe('createEngineExportRenderer', () => {
     const r = renderer();
     const signal = new AbortController().signal;
     await r.render(assetA, harnessVersion(assetA, warm), { ...DEFAULT_EXPORT_SETTINGS, format: 'webp', colorSpace: 'display-p3', quality: 0.8 }, signal);
-    expect(fakes[0]?.exports.at(-1)).toEqual({ format: 'webp', quality: 0.8, maxSize: undefined, colorSpace: 'display-p3' });
+    expect(fakes[0]?.exports.at(-1)).toEqual({ format: 'webp', quality: 0.8, maxSize: undefined, colorSpace: 'display-p3', signal: expect.any(AbortSignal) });
     const rec2020 = { ...DEFAULT_EXPORT_SETTINGS, format: 'webp' as const, colorSpace: 'rec2020' as const };
     await expect(r.render(assetA, harnessVersion(assetA), rec2020, signal)).rejects.toThrow(/Rec\. 2020/);
   });

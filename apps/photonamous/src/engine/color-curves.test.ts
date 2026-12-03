@@ -13,7 +13,7 @@ import {
   tableAt,
   tableX,
 } from './color-curves';
-import { CURVE_TABLE_ENTRIES } from './curves';
+import { buildCurveTable, CURVE_TABLE_ENTRIES, evaluateCurve } from './curves';
 import { ALL_CURVES_LEN, CURVES_LEN, curvesKey, developCurvesValues } from './develop-stages';
 
 const bump = [
@@ -150,5 +150,29 @@ describe('the points shown', () => {
       { x: 1, y: 0.5 },
     ]);
     expect(shownPoints('hueByHue', bump)).toEqual(bump);
+  });
+});
+
+describe('building a table once', () => {
+  const points = [
+    { x: 0, y: 0.5 },
+    { x: 0.3, y: 0.8 },
+    { x: 0.6, y: 0.2 },
+    { x: 1, y: 0.5 },
+  ];
+
+  it('samples a lightness curve as evaluating each entry would', () => {
+    const evaluated = new Float32Array(CURVE_TABLE_ENTRIES);
+    for (let i = 0; i < CURVE_TABLE_ENTRIES; i++) evaluated[i] = evaluateCurve(points, tableX('saturationByLightness', i));
+    smoothTable(evaluated, SMOOTH_RADIUS, false);
+    for (let i = 0; i < evaluated.length; i++) evaluated[i] = Math.min(1, Math.max(0, evaluated[i] ?? 0));
+    expect(buildColorCurveTable('saturationByLightness', [...points])).toEqual(evaluated);
+  });
+
+  it('keeps each points array’s table, by curve', () => {
+    const a = buildColorCurveTable('saturationByLightness', points);
+    expect(buildColorCurveTable('saturationByLightness', points)).toBe(a);
+    expect(buildColorCurveTable('hueByHue', points)).not.toBe(a);
+    expect(buildCurveTable(points)).toBe(buildCurveTable(points));
   });
 });

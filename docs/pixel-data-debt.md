@@ -169,6 +169,35 @@ modal), not on every frame. Mark as "OK" unless they grow further.
 
 ---
 
+## Photonamous
+
+Photonamous (`apps/photonamous/src`) follows the same policy and the same
+check, run by its own lint (`pnpm run lint:photos`) as
+`check-pixel-debt.mjs --app photonamous` against `PHOTONAMOUS_ALLOWLIST`.
+No allowlisted file holds a picture:
+
+| What | Files | OK or debt? |
+|---|---|---|
+| Test fixtures | `color-curves.test.ts`, `encode/encode-client.test.ts`, `lens.test.ts`, `perspective-auto.test.ts`, `scene-white-balance.test.ts` | OK |
+| Settings in the engine's float layouts (curve tables, looks, mask strokes, spots, lens gains) | `areas.ts`, `color-curves.ts`, `curves.ts`, `develop-engine.ts`, `develop-stages.ts`, `lens.ts`, `spots.ts`, `raw/raw-worker.ts` | OK |
+| A 1 × 1 probe of the browser's Display P3 canvas | `browser-decode.ts` | OK |
+
+Pixels Photonamous does hold in JavaScript, which the check cannot see
+because the engine allocates them (they are moved, never read or
+changed, in TypeScript):
+
+| Where | What | Why it is there |
+|---|---|---|
+| `src/engine/raw/raw-worker.ts`, `raw-worker-protocol.ts`, `raw-decode.ts` | A RAW's prepared plane, and each row band a worker renders | The RAW decode runs in workers, each with its own engine instance; the plane and bands are transferred between them and the page's engine, which uploads each band |
+| `src/engine/wasm.ts` (`readExportU16`, `readHdrOutputF32`), `encode/` | A 16-bit or HDR export's picture | Transferred to the encode worker, which writes the file; never touched on the page |
+| `src/engine/develop-engine.ts` (`encodeHdr`) | The gain-map JPEG's SDR base | Handed to the encoder with the HDR read |
+
+Retiring these needs the engine to share memory between instances (a
+worker writing into the page engine's texture), which the browser does
+not offer for WebGL or WebGPU today: they are OK until it does.
+
+---
+
 ## How to read "this is fine" vs "fix it"
 
 | Case                                                   | OK or debt? |
@@ -194,7 +223,7 @@ implementation plan, or it does not land.
 ## Enforcement
 
 The linter rule lives at `apps/lopsy-web/scripts/check-pixel-debt.mjs` and runs as part
-of `pnpm run lint`. It rejects `new ImageData`, `new Uint8ClampedArray`,
+of `pnpm run lint` (Lopsy) and `pnpm run lint:photos` (Photonamous, `--app photonamous`). It rejects `new ImageData`, `new Uint8ClampedArray`,
 and `new Float32Array` outside an explicit allowlist. The allowlist is
 the canonical, machine-readable shape of this document — its comments
 mirror the section headings above. When you add an allowlist entry,

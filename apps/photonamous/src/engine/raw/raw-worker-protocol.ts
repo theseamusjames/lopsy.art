@@ -4,6 +4,9 @@
  * interface (`rawPrepare` and the `raw…` band renders). Each worker runs
  * its own instance of the WASM module: one prepares the whole frame
  * (`prepare`), then every worker renders row bands of its plane (`band`).
+ * Every request but `init` carries an `id` its reply repeats, and replies
+ * are routed by it (review 1.15): a reply to a request its caller gave up
+ * on is dropped, never taken as the next one's.
  */
 
 export type RawWorkerRequest =
@@ -11,6 +14,7 @@ export type RawWorkerRequest =
   | { kind: 'init'; module: WebAssembly.Module; renderer: 'webgl' | 'wgpu' }
   | {
       kind: 'prepare';
+      id: number;
       data: Uint8Array;
       /**
        * Also bin the whole frame to linear camera RGB with at least this long
@@ -20,6 +24,7 @@ export type RawWorkerRequest =
     }
   | {
       kind: 'band';
+      id: number;
       index: number;
       /** The format id `rawPrepare` gave, passed to every `raw…` call. */
       format: string;
@@ -51,6 +56,7 @@ export interface RawScaledBand {
 export type RawWorkerResponse =
   | {
       kind: 'prepared';
+      id: number;
       /** The format id: `"raf"`, `"dng"`, `"arw"`, `"cr2"`, `"nef"`. */
       format: string;
       /** The engine's `RawDescription`, as JSON (`parseRawDescription`). */
@@ -64,6 +70,7 @@ export type RawWorkerResponse =
     }
   | {
       kind: 'band';
+      id: number;
       index: number;
       /** Where the band lands in the final (oriented) image. */
       x: number;
@@ -73,7 +80,20 @@ export type RawWorkerResponse =
       /** RGBA f32, `width`×`height`. */
       pixels: Float32Array;
     }
-  | { kind: 'error'; message: string };
+  | {
+      kind: 'error';
+      /** The request's; null when the worker could not start (its glue did not load). */
+      id: number | null;
+      message: string;
+      /** The engine's error code where the thrown error had one (review 9.8: `RawError`), else null. */
+      code: string | null;
+      /**
+       * The module trapped (`WebAssembly.RuntimeError`: a panic, an
+       * out-of-bounds access, memory it could not grow): its instance is
+       * not to be trusted again, and the worker closes itself after this.
+       */
+      trapped: boolean;
+    };
 
 export interface RawBandPixels {
   x: number;

@@ -173,7 +173,12 @@ covers it.
 photo on a working image sized to the view, and `src/edit/EditView/use-full-size.ts`
 asks for the full size a moment after the photo is ready
 (`openFullResolution`), which replaces it with the view kept
-(`swapInLayer`). Not in a phone-sized window, and not for a photo larger
+(`swapInLayer`). A RAW file is prepared once: the load keeps it
+(`develop-engine.ts` `rawFor`, `raw-decode.ts` `PreparedRaw`), and the full
+size, the detail's tiles and an export engine's tiles render from it; its
+band workers end a few seconds after its last render, its plane a minute
+after (five seconds after the open when nothing asks, as in a phone-sized
+window), and both go with the photo. Not in a phone-sized window, and not for a photo larger
 than the GPU can edit: those keep the working image until a zoom to 50 %,
 a crop or an export asks (`ensureFullResolution`). Leaving a photo ends
 its load (`cancelFullResolution`). The export and preview engines are not
@@ -268,7 +273,8 @@ larger than that at its own size in tiles (`src/engine/tile-plan.ts`,
 `develop-engine.ts` `encodeTiled`; plan section 10). A photo that fits
 takes today's path, the same calls in the same order: keep the tile code
 behind that decision, and keep the Edit view's engine off it. A tile's
-pixels come from the RAW frame (`raw-decode.ts` `openRawFrame`) or the
+pixels come from the RAW frame (`raw-decode.ts` `PreparedRaw.renderWindow`)
+or the
 browser's decode, never cropped in TypeScript; its reads go into the
 engine's whole-picture assembly (`assembleExportTile`) or a 2D canvas,
 never through JavaScript. Development builds take `?texture-limit=N` to
@@ -280,10 +286,23 @@ otherwise. The Edit view's engine shows such a photo's part on screen at
 its own size when zoomed in (the detail, `src/engine/detail-view.ts`):
 one tile as the engine's document, shown within the whole
 (`setScreenRegion`), while the class's sizes and view keep describing the
-held document. Anything that reads the document (histograms, Auto tone,
-the white-balance picker, previews, exports) goes through
+held document. Anything that reads an engine (histograms, Auto tone,
+the white-balance picker, the pixel readout, exports and previews on the
+export renderer's engine) goes through `lease`: one at a time, a lost
+GPU refused with `EngineLostError`, and the held document read through
 `withHeldDocument`, which holds the screen's frame (`holdScreen`) while
-it reads the held one; a new reader must too. `e2e/edit-detail.spec.ts`
+it reads the held one; a new reader must too. A read that needs another
+recipe than the screen's (Auto tone, Auto black & white mix) passes it
+to the lease, which holds the screen, draws no frame and keeps a
+`setRecipe` until it puts the screen's back: a read never changes what
+the engine holds.
+
+**What the Edit view renders elsewhere** (plan decision 85, review D2).
+Its stored previews, its Export JPEG, Edit in Lopsy's and Done's 16-bit
+PNG and the split view's before are rendered on an export renderer's
+hidden engine (`use-photo-engine.ts` `useEditRenderer`, made without
+tiles), never on the Edit view's own: the screen's engine only ever
+holds the screen's recipe. `e2e/edit-detail.spec.ts`
 compares the detail's canvas with the whole render's.
 
 **Export frames.** A fixed size for the file, a border and the film edge

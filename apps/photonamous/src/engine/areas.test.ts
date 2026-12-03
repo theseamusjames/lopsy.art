@@ -196,7 +196,8 @@ describe('linearAreaLayerValues', () => {
     expect(linearAreaLayerKey(again)).toBe(key);
     const dragged = linearAreaLayerValues(area, { ...OPTIONS, isInteractive: true });
     expect(dragged).not.toBe(values);
-    expect(dragged?.localContrast).toBeNull();
+    // A drag keeps haze and the large and small details (D1).
+    expect(dragged?.localContrast).toEqual(values?.localContrast);
     expect(linearAreaLayerValues(area, { ...OPTIONS, pixelScale: 0.5 })?.localContrast).not.toEqual(values?.localContrast);
     expect(linearAreaLayerValues(area, OPTIONS)).not.toBe(values);
     expect(linearAreaLayerKey(linearAreaLayerValues(area, OPTIONS))).toBe(key);

@@ -30,6 +30,15 @@ async function counts(page: Page): Promise<Counts> {
   return page.evaluate(() => ({ ...(window as unknown as { __lopsyRenderCounts: Counts }).__lopsyRenderCounts }));
 }
 
+/** Whether the last preview is of the edit on show (the harness's `recipeHash`). */
+async function isLastPreviewCurrent(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const harness = window.__photosHarness as { previews: { recipeHash: string }[]; recipeHash: string | null } | undefined;
+    const last = harness?.previews.at(-1);
+    return last !== undefined && last.recipeHash === harness?.recipeHash;
+  });
+}
+
 async function previewCount(page: Page): Promise<number> {
   return page.evaluate(() => window.__photosHarness?.previews.length ?? 0);
 }
@@ -40,12 +49,17 @@ async function setValue(page: Page, label: string, value: string): Promise<void>
   await readout.press('Enter');
 }
 
-/** Waits until the previews stop changing: the edit has settled and nothing more is rendered. */
+/**
+ * Waits until the previews stop changing and the last is of the edit on
+ * show. An earlier edit's render can take longer than a step on CI's
+ * SwiftShader: without the second check its previews landed after the next
+ * reset and counted against the next change.
+ */
 async function settle(page: Page): Promise<void> {
   let last = -1;
   for (;;) {
     const now = await previewCount(page);
-    if (now === last) return;
+    if (now === last && (await isLastPreviewCurrent(page))) return;
     last = now;
     await page.waitForTimeout(3000);
   }
@@ -81,10 +95,11 @@ test('one committed change: one screen render, one histogram read, previews once
   // The histogram reads the frame the screen render made; it renders nothing of its own.
   expect(settled.histogram).toBe(0);
   expect(settled.previewEncodes).toBe(2);
-  // One screen render for the change; the previews draw both sizes, then put the view back once.
+  // One screen render for the change. The previews draw both sizes on the export renderer's hidden engine (D2), which
+  // draws no frame of its own canvas and puts nothing back.
   expect(settled.screen).toBe(1);
   expect(settled.offscreen).toBe(2);
-  expect(settled.restore).toBe(1);
+  expect(settled.restore).toBe(0);
   expect(await previewCount(page)).toBe(before + 1);
 
   // Two committed changes in one go (Undo twice, in one task) render and settle once.

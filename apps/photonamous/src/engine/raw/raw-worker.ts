@@ -75,7 +75,7 @@ function handle(wasm: Glue, req: Exclude<RawWorkerRequest, { kind: 'init' }>): v
       const plane = prepared.takePlane();
       const transfer: Transferable[] = [plane.buffer];
       if (binned) transfer.push(binned.pixels.buffer);
-      reply({ kind: 'prepared', format, describeJson, paramsJson, plane, binned, autoWbRatio: autoWbRatio(wasm, binned, describeJson) }, transfer);
+      reply({ kind: 'prepared', id: req.id, format, describeJson, paramsJson, plane, binned, autoWbRatio: autoWbRatio(wasm, binned, describeJson) }, transfer);
     } finally {
       prepared.free();
     }
@@ -86,16 +86,31 @@ function handle(wasm: Glue, req: Exclude<RawWorkerRequest, { kind: 'init' }>): v
     const band = takeBand(
       wasm.rawRenderScaledBand(req.format, req.src, req.paramsJson, req.y0, req.y1, req.srcY0, req.srcY1, scaled.dstWidth, scaled.dstHeight, scaled.d0, scaled.d1, req.linear),
     );
-    reply({ kind: 'band', index: req.index, ...band }, [band.pixels.buffer]);
+    reply({ kind: 'band', id: req.id, index: req.index, ...band }, [band.pixels.buffer]);
     return;
   }
   const render = req.linear ? wasm.rawRenderLinearBand : wasm.rawRenderFinishedBand;
   const band = takeBand(render(req.format, req.src, req.paramsJson, req.y0, req.y1, req.srcY0, req.srcY1));
-  reply({ kind: 'band', index: req.index, ...band }, [band.pixels.buffer]);
+  reply({ kind: 'band', id: req.id, index: req.index, ...band }, [band.pixels.buffer]);
 }
 
-function replyError(err: unknown): void {
-  reply({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
+/** The engine's error code on a thrown error (review 9.8), read defensively: a string, or none. */
+function codeOf(err: unknown): string | null {
+  const code: unknown = typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : undefined;
+  return typeof code === 'string' && code !== '' ? code : null;
+}
+
+/** Whether the module itself failed: its instance is not used again (review 3.3). */
+let isTrapped = false;
+
+function replyError(id: number | null, err: unknown): void {
+  const trapped = err instanceof WebAssembly.RuntimeError;
+  reply({ kind: 'error', id, message: err instanceof Error ? err.message : String(err), code: codeOf(err), trapped });
+  if (trapped) {
+    isTrapped = true;
+    // A trapped instance's memory and state are unknown: this worker ends, and its owner ends it too.
+    self.close();
+  }
 }
 
 // Requests arrive before the glue has loaded; each waits for it, in order.
@@ -103,12 +118,12 @@ self.onmessage = (e: MessageEvent<RawWorkerRequest>) => {
   const req = e.data;
   if (req.kind === 'init') {
     glue = loadGlue(req);
-    glue.catch(replyError);
+    glue.catch((err: unknown) => replyError(null, err));
     return;
   }
-  if (!glue) {
-    replyError(new Error('The RAW worker was asked to decode before it was given the engine'));
+  if (!glue || isTrapped) {
+    replyError(req.id, new Error('The RAW worker was asked to decode before it was given the engine'));
     return;
   }
-  glue.then((wasm) => handle(wasm, req)).catch(replyError);
+  glue.then((wasm) => handle(wasm, req)).catch((err: unknown) => replyError(req.id, err));
 };

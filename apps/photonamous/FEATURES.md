@@ -1170,8 +1170,9 @@ the newer version made.
   rims a strong setting used to leave along edges; Haze works on the
   photo's light before the tone sliders.
 - **Sharpness & noise**: Sharpen, Radius, Edges only, Noise, Color noise,
-  Keep detail. While a slider drags these passes are left out, and they
-  come back when it settles.
+  Keep detail. While a slider of another section drags these passes (and
+  Edge Fringing) are left out, and they come back when it settles; Local
+  contrast stays on through a drag.
   - A RAW photo opens with some sharpening and colour noise reduction
     already set, more the higher its ISO: Sharpen 40 and Color noise 25
     at ISO 400 and below, then step by step less Sharpen and more Edges
@@ -1449,9 +1450,9 @@ the newer version made.
     noise reduction and local contrast work on the edited photo, after
     tone and colour. The × beside an adjustment's name takes it off the
     mask again (back to its defaults, as one step), and a mask that is
-    using one shows it when the panel opens. Sharpening, noise reduction
-    and local contrast of a mask wait while a slider is dragged, as the
-    photo's own do.
+    using one shows it when the panel opens. Sharpening and noise
+    reduction of a mask wait while a slider is dragged, as the photo's
+    own do; its local contrast stays on.
 
   The components are combined in order into one mask; Invert and Amount
   then apply to the whole of it, and its adjustments and further
