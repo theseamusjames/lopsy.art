@@ -463,9 +463,14 @@ class Session implements PhotosLibrarySession {
     return this.readonlyFlag;
   }
 
-  /** True once another tab took the library over; commands then throw. */
+  /**
+   * True once another tab took the library over; commands then throw. The
+   * lock's notice says so, or a device write the owner marker refused
+   * (the other tab claimed it before the notice reached this one), after
+   * which the sync engine has stopped.
+   */
   get lostToAnotherTab(): boolean {
-    return this.lockLost;
+    return this.lockLost || this.engine.isLost;
   }
 
   updateLayout(layout: LibraryLayout): void {
@@ -1230,7 +1235,7 @@ class Session implements PhotosLibrarySession {
    * writes, so it undoes and redoes as one.
    */
   private emit(given: readonly Op[], step?: OpStep, internal = false): readonly OpEnvelope[] {
-    if (this.lockLost) throw new LibraryLockLostError();
+    if (this.lostToAnotherTab) throw new LibraryLockLostError();
     if (this.readonlyFlag) throw new LibraryReadOnlyError();
     // An undo or redo is always recorded, even when it changes nothing, so the history moves on.
     const undoRedo = step !== undefined && (step.undoes !== undefined || step.redoes !== undefined);

@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryLocalStore, type LocalStore, type LocalStorePatch, type StoredLibrary } from './local-store';
 import { openLibrary } from './session';
+import { LibraryLockLostError } from './lock';
 import { TestAdapter } from './test-support/test-adapter';
 import type { LibraryLayout, NewAsset } from './types';
 
@@ -192,5 +193,20 @@ describe('data integrity', () => {
     await a2.syncNow();
     const segments = adapter.allFiles().filter((f) => f.name.endsWith('.jsonl.gz')).map((f) => f.name);
     expect(new Set(segments).size).toBe(segments.length);
+  });
+
+  it('a write the owner marker refused stops the session, though no lock notice came', async () => {
+    const adapter = new TestAdapter();
+    const store = new MemoryLocalStore();
+    const { FakeLibraryLock } = await import('./test-support/fake-lock');
+    // Two locks that cannot see each other: the other tab's claim reaches this one only through the owner marker.
+    const a1 = await openLibrary({ adapter, store, lock: new FakeLibraryLock(), autoSync: false });
+    await openLibrary({ adapter, store, lock: new FakeLibraryLock(), autoSync: false, takeOver: true });
+    a1.setSetting('a', 1);
+    await a1.whenDurable().catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 0));
+    // What the app's writeRefusal reads, so its controls turn off.
+    expect(Reflect.get(a1, 'lostToAnotherTab')).toBe(true);
+    expect(() => a1.setSetting('b', 2)).toThrow(LibraryLockLostError);
   });
 });
