@@ -8,7 +8,8 @@ import { datePrefixLabel, importBatches, importLabel, importLabels } from '../..
 import { Disclosure } from '../Disclosure/Disclosure';
 import { useUi } from '../../app/store';
 import { ASSET_DRAG_TYPE, readDraggedIds } from '../../app/drag';
-import { setAlbumItem } from '../../library/items';
+import { setAlbumItems } from '../../app/commands';
+import { LIMITS } from '@lopsy/photos-core/library/validate';
 import { isHiddenPairHalf, sameCollection, sidebarCounts, type Collection } from '../../library/asset-query';
 import { isLongList, shortList } from '../../library/short-list';
 import { IconButton } from '../IconButton/IconButton';
@@ -121,6 +122,7 @@ export function Sidebar() {
       value={draft}
       placeholder="Album name"
       aria-label="Album name"
+      maxLength={LIMITS.stringLength}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
@@ -184,7 +186,7 @@ export function Sidebar() {
               onDrop={(e) => {
                 e.preventDefault();
                 setDropTarget(null);
-                for (const id of readDraggedIds(e.dataTransfer)) setAlbumItem(session, album.id, id, true);
+                setAlbumItems(album.id, readDraggedIds(e.dataTransfer), true);
               }}
             >
               {item(

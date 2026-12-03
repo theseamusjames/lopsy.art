@@ -6,6 +6,9 @@ import { pickOne, seededRandom, shuffled } from './test-support/random';
 import type { Json, Op, OpEnvelope } from './types';
 import { ViewCache } from './view';
 
+/** The fields that make an asset record one the view shows, besides its file. */
+const CREATING = { kind: 'original', format: 'jpeg', primaryVersionId: 'v' } as const;
+
 class Device {
   readonly store = new MergeStore();
   readonly cache = new ViewCache(this.store);
@@ -216,8 +219,8 @@ describe('MergeStore', () => {
 describe('ViewCache', () => {
   it('keeps identity for unchanged entities and replaces the view only on change', () => {
     const d = new Device('dev', () => 10);
-    d.make({ t: 'set', kind: 'asset', id: 'x', fields: { fileId: 'f1' } });
-    d.make({ t: 'set', kind: 'asset', id: 'y', fields: { fileId: 'f2' } });
+    d.make({ t: 'set', kind: 'asset', id: 'x', fields: { ...CREATING, fileId: 'f1', primaryVersionId: 'vx' } });
+    d.make({ t: 'set', kind: 'asset', id: 'y', fields: { ...CREATING, fileId: 'f2', primaryVersionId: 'vy' } });
     const before = d.cache.view;
     const y = before.assets.get('y');
     d.make({ t: 'set', kind: 'asset', id: 'x', fields: { rating: 4 } });
@@ -236,7 +239,17 @@ describe('ViewCache', () => {
     d.make({ t: 'set', kind: 'asset', id: 'x', fields: { rating: 5 } });
     expect(d.cache.view.assets.size).toBe(0);
     d.make({ t: 'set', kind: 'asset', id: 'x', fields: { fileId: 'f' } });
+    // Without its kind, format and primary version it is not one to show yet.
+    expect(d.cache.view.assets.size).toBe(0);
+    d.make({ t: 'set', kind: 'asset', id: 'x', fields: { ...CREATING } });
     expect(d.cache.view.assets.get('x')?.rating).toBe(5);
+  });
+
+  it('leaves out an asset of a kind or format this build does not know, until it is updated', () => {
+    const d = new Device('dev', () => 10);
+    d.make({ t: 'set', kind: 'asset', id: 'x', fields: { ...CREATING, fileId: 'f', format: 'jpeg-2030' } });
+    d.make({ t: 'set', kind: 'asset', id: 'y', fields: { ...CREATING, fileId: 'g', kind: 'hologram' } });
+    expect(d.cache.view.assets.size).toBe(0);
   });
 
   it('builds the recipe from recipe fields with clamping', () => {

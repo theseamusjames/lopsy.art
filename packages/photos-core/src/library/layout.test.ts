@@ -48,6 +48,16 @@ describe('ensureLibrary', () => {
     expect(adapter.allFiles().length).toBe(count);
   });
 
+  it('lists the root and the data folder once each when the library is there', async () => {
+    const adapter = new TestAdapter();
+    await ensureLibrary(adapter);
+    adapter.calls.length = 0;
+    await ensureLibrary(adapter);
+    expect(adapter.calls.filter((c) => c === 'listChildren')).toHaveLength(2);
+    // Find the root, list it and the data folder, read library.json: nothing written.
+    expect(adapter.calls).toEqual(['findByProperty', 'listChildren', 'listChildren', 'readContent']);
+  });
+
   it('fills the gaps after a partial creation', async () => {
     const adapter = new TestAdapter();
     const first = await ensureLibrary(adapter);

@@ -25,6 +25,7 @@ import { SignInPrompt } from '../../components/SignInPrompt/SignInPrompt';
 import styles from './EditSlot.module.css';
 import { isDevelopable } from '../../library/develop-source';
 import { waitOriginalDelay } from '../original-delay';
+import { useWriteRefusal } from '../use-write-refusal';
 
 export interface EditSlotProps {
   assetId: AssetId;
@@ -99,6 +100,8 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   const onSetRecipe = useCallback((recipe: Recipe, label: string) => session.setRecipe(versionId, recipe, label), [session, versionId]);
   const onUndo = useCallback(() => void session.undo(versionId), [session, versionId]);
   const onRedo = useCallback(() => void session.redo(versionId), [session, versionId]);
+  const onGoTo = useCallback((stepId: string | null) => void session.goTo(versionId, stepId), [session, versionId]);
+  const writeRefusal = useWriteRefusal(session);
   const onPreviewRendered = useCallback(
     (previews: { thumb: Blob; screen: Blob; recipeHash: string }) => {
       getBackend()
@@ -223,6 +226,8 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
         onSetRecipe={onSetRecipe}
         onUndo={onUndo}
         onRedo={onRedo}
+        onGoTo={onGoTo}
+        writeRefusal={writeRefusal}
         onClose={onClose}
         isUnderAppHeader
         onEditInLopsy={() => openInLopsy(session, assetId, versionId)}

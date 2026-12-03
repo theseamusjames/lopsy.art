@@ -1,6 +1,6 @@
 /** Derived asset fields shared by rules, facets, dates and bursts. */
 
-import { DEFAULT_RECIPE, recipeToPaths } from '../library/recipe';
+import { DEFAULT_RECIPE, liveAreas, liveSpots, recipeToPaths } from '../library/recipe';
 import type { Recipe } from '../library/recipe';
 import type { Asset, LibraryView, Version } from '../library/types';
 
@@ -17,9 +17,14 @@ export function assetDay(asset: Asset): string {
 const editedByVersion = new WeakMap<Version, boolean>();
 const DEFAULT_PATHS = Object.entries(recipeToPaths(DEFAULT_RECIPE));
 
-/** Same answer as recipe.ts `isDefaultRecipe`, without hashing both recipes per call. */
+/**
+ * Whether the recipe changes nothing: every leaf the default recipe has at
+ * its default, and no mask and no spot fix (their leaves are keyed by
+ * their own IDs, so the default recipe has none to compare).
+ */
 function isDefault(recipe: Recipe): boolean {
   if (recipe === DEFAULT_RECIPE) return true;
+  if (liveAreas(recipe).length > 0 || liveSpots(recipe).length > 0) return false;
   const paths = recipeToPaths(recipe);
   return DEFAULT_PATHS.every(([key, value]) => {
     const other = paths[key];

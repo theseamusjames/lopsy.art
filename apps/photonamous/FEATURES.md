@@ -60,7 +60,10 @@ is `docs/photonamous-spec.md`; running and setup are in
 - **Reopening.** The library from the last visit is offered first
   ("Open your Google Drive library", with **Use a different Google
   account** under it; in development also "Open your library in this browser" and "Reopen
-  the folder …").
+  the folder …"). A Drive library this device has opened before opens
+  from the device at once, before sign-in and offline too: Google's
+  window opens from the same click, and sync goes on once it has signed
+  in (the header offers Reconnect if it did not).
 - **Sign-in.** Google sign-in asks for one thing, the `drive.file` scope,
   so the app sees just the files it made or the user picked. It does not
   ask for the name, email address or profile, and never learns them. To
@@ -156,6 +159,15 @@ is `docs/photonamous-spec.md`; running and setup are in
 - **Reset** takes the selected photos back to the original: every edit
   off, crop and rotation included, as one History step for each photo.
   Photos with no edits are left alone.
+- **Edits on many photos** (Paste edits, a preset, Reset) take up to
+  5,000 photos at a time, fewer when the edits are large (each command
+  writes at most 32 MB to the library): "Paste works on up to 5,000
+  photos at a time (800 with these masks). 12,340 are selected." Above
+  200 photos a message asks first, with a button to go on (⇧⌘V too).
+  The work runs 250 photos at a time, so the page keeps answering.
+- **Marks on many photos** (rating, label, Drop, keywords, albums) have
+  no cap and are one ⌘Z step whatever their size; above 5,000 photos a
+  message says how far they have got ("Rating 34,000 of 62,000…").
 - Tiles show the photo's 512 px preview, its colour label and stars, and
   badges: a version count, **RAW+JPEG** (or **RAW+HEIF**) for a pair shot together (shown
   as one photo, the RAW in front, and counted once everywhere: All
@@ -1931,7 +1943,17 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   it over, and the first says so and stops writing: a change the first
   tab saves on the device after the second has claimed the library is
   refused, so it never overwrites the second tab's. A browser without
-  Web Locks cannot open a library.
+  Web Locks cannot open a library. A library that takes
+  no changes (taken over, or made by a newer app) says why once when a
+  change is tried, and nothing claims it was done; the Edit view
+  disables every control that changes the edit and says why over the
+  photo, and the details panel disables its text fields, keywords and
+  albums. Viewing, zoom, Before and Copy edits still work.
+- **Words have limits.** A title or caption takes up to 10,000
+  characters, a keyword 256, an album name 10,000.
+- **Photos from a newer app.** A photo whose kind or file format this
+  version of the app does not know is left out until the app is updated,
+  rather than opened as something it is not.
 - **Offline.** In production builds a service worker keeps the app
   shell, so the app starts without a connection; of the editor's two
   engine builds (WebGPU and WebGL) it keeps the one the browser uses,

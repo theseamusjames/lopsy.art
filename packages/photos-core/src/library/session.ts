@@ -34,6 +34,7 @@ import {
   removedAreaValues,
   recipeHash,
   recipeLeafJson,
+  recipeFromPaths,
   recipeToPaths,
   pipelineFrom,
   UNRECORDED_PIPELINE,
@@ -44,7 +45,9 @@ import * as cameraProfiles from './camera-profiles';
 import { SyncEngine, type SyncTimers } from './sync';
 import type {
   AlbumId,
+  AlbumMember,
   AssetId,
+  BatchOptions,
   AssetFacts,
   AssetMarks,
   HistoryStep,
@@ -67,7 +70,7 @@ import type {
 } from './types';
 import { OP_SIZE_BUDGET } from './journal';
 import { LIMITS, OP_SCHEMA_VERSION, validateEnvelope } from './validate';
-import { ViewCache } from './view';
+import { recipePathsOf, ViewCache } from './view';
 
 export interface OpenLibraryOptions {
   readonly adapter: StorageAdapter;
@@ -187,14 +190,38 @@ function assetFields(asset: NewAsset, versionId: VersionId): Record<string, Json
   };
 }
 
+/**
+ * The longest text a command writes: what every device's validation
+ * accepts (validate.ts `LIMITS`). Text typed past them is cut here, at the
+ * command, so a long caption is kept shorter rather than refused; the
+ * inputs that take it say the same with `maxLength`.
+ */
+export const TEXT_LIMITS = {
+  /** A title, a caption, a name. */
+  text: LIMITS.stringLength,
+  /** A keyword (a set member). */
+  keyword: LIMITS.memberLength,
+} as const;
+
+/** `text` cut to at most `max` UTF-16 units, never inside a surrogate pair. */
+export function clipText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const code = text.charCodeAt(max - 1);
+  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max);
+}
+
 function marksFields(marks: Partial<AssetMarks>): Record<string, Json> {
   const out: Record<string, Json> = {};
   if (marks.rating !== undefined) out.rating = marks.rating;
   if (marks.label !== undefined) out.label = marks.label;
   if (marks.setAside !== undefined) out.setAside = marks.setAside;
-  if (marks.title !== undefined) out.title = marks.title;
-  if (marks.caption !== undefined) out.caption = marks.caption;
+  if (marks.title !== undefined) out.title = clipText(marks.title, TEXT_LIMITS.text);
+  if (marks.caption !== undefined) out.caption = clipText(marks.caption, TEXT_LIMITS.text);
   return out;
+}
+
+function name(text: string): string {
+  return clipText(text, TEXT_LIMITS.text);
 }
 
 interface StepInfo {
@@ -304,10 +331,25 @@ type LibEntry =
 interface LibStep {
   readonly label: string;
   readonly entries: LibEntry[];
+  /** When the step was made: ops library history wrote at or after it may be what it checks. */
+  readonly serial: number;
 }
 
 /** Library undo keeps this many steps. */
 const MAX_LIBRARY_STEPS = 100;
+
+/**
+ * And at most this many entries over every step it keeps (a select-all
+ * rating on 100,000 photos is 100,000): older steps are dropped first, the
+ * newest is always kept.
+ */
+export const MAX_LIBRARY_ENTRIES = 500_000;
+
+/**
+ * A library command over many photos is written in parts of this many ops,
+ * each its own write to the device and the outbox, under one undo step.
+ */
+export const OPS_PER_WRITE = 2000;
 
 function marksLabel(marks: Partial<AssetMarks>): string {
   const keys = Object.keys(marks).filter((k) => marks[k as keyof AssetMarks] !== undefined);
@@ -354,9 +396,20 @@ function libraryOps(entries: readonly LibEntry[], write: 'before' | 'after'): Op
 class Session implements PhotosLibrarySession {
   private readonly libUndo: LibStep[] = [];
   private readonly libRedo: LibStep[] = [];
-  /** Envelope IDs library history wrote: a field last written by any other op has been changed since. */
-  private readonly libOps = new Set<string>();
+  /**
+   * Envelope IDs library history wrote, with the serial of the newest step
+   * when each was written: a field last written by any other op has been
+   * changed since. An ID is kept while a step at or before its serial is
+   * on either stack (`pruneLibraryOps`); a step made later never reads it.
+   */
+  private readonly libOps = new Map<string, number>();
+  private libSerial = 0;
   private libGroup: LibStep | null = null;
+  /** Steps still being recorded (a batch's, across tasks): their ops are kept like a stacked step's. */
+  private readonly openLibSteps = new Set<LibStep>();
+  /** While above zero, listeners hear nothing; `notifyHeld` says something changed meanwhile. */
+  private holdNotify = 0;
+  private notifyHeld = false;
   private libQuiet = 0;
   private libHistoryView: { undo: LibStep | undefined; redo: LibStep | undefined; value: LibraryHistory } | null = null;
   readonly libraryId: string;
@@ -467,7 +520,7 @@ class Session implements PhotosLibrarySession {
     if (Object.keys(fields).length === 0) return;
     this.recordLibrary(
       marksLabel(marks),
-      assetIds.map((id): Op => ({ t: 'set', kind: 'asset', id, fields })),
+      this.existing('asset', assetIds).map((id): Op => ({ t: 'set', kind: 'asset', id, fields })),
     );
   }
 
@@ -476,40 +529,43 @@ class Session implements PhotosLibrarySession {
     if (member === undefined) return;
     this.recordLibrary(
       present ? 'Add keyword' : 'Remove keyword',
-      assetIds.map((id): Op => ({ t: 'member', kind: 'asset', id, set: 'keywords', member, present })),
+      this.existing('asset', assetIds).map((id): Op => ({ t: 'member', kind: 'asset', id, set: 'keywords', member, present })),
     );
   }
 
   deleteAssets(assetIds: readonly AssetId[]): void {
     this.recordLibrary(
       'Delete',
-      assetIds.map((id): Op => ({ t: 'set', kind: 'asset', id, fields: { deleted: true } })),
+      this.existing('asset', assetIds).map((id): Op => ({ t: 'set', kind: 'asset', id, fields: { deleted: true } })),
     );
   }
 
   restoreAssets(assetIds: readonly AssetId[]): void {
     this.recordLibrary(
       'Restore',
-      assetIds.map((id): Op => ({ t: 'set', kind: 'asset', id, fields: { deleted: false } })),
+      this.existing('asset', assetIds).map((id): Op => ({ t: 'set', kind: 'asset', id, fields: { deleted: false } })),
     );
   }
 
-  createVersion(assetId: AssetId, name: string, recipe?: Recipe): VersionId {
+  createVersion(assetId: AssetId, versionName: string, recipe?: Recipe): VersionId {
+    if (!this.exists('asset', assetId)) throw new Error(`${assetId} is not a photo in this library`);
     const versionId = newId(this.now());
     // Undo of a new version deletes it; redo brings it back.
     this.recordLibrary(
       'New version',
-      [{ t: 'set', kind: 'version', id: versionId, fields: this.versionFields(assetId, name, recipe) }],
+      [{ t: 'set', kind: 'version', id: versionId, fields: this.versionFields(assetId, name(versionName), recipe) }],
       [{ t: 'field', kind: 'version', id: versionId, path: 'deleted', before: true, after: false }],
     );
     return versionId;
   }
 
-  renameVersion(versionId: VersionId, name: string): void {
-    this.recordLibrary('Rename version', [{ t: 'set', kind: 'version', id: versionId, fields: { name } }]);
+  renameVersion(versionId: VersionId, versionName: string): void {
+    if (!this.exists('version', versionId)) return;
+    this.recordLibrary('Rename version', [{ t: 'set', kind: 'version', id: versionId, fields: { name: name(versionName) } }]);
   }
 
   deleteVersion(versionId: VersionId): void {
+    if (!this.exists('version', versionId)) return;
     this.recordLibrary('Delete version', [{ t: 'set', kind: 'version', id: versionId, fields: { deleted: true } }]);
   }
 
@@ -533,7 +589,7 @@ class Session implements PhotosLibrarySession {
 
   libraryStep<T>(label: string, fn: () => T): T {
     if (this.libGroup) return fn();
-    const group: LibStep = { label, entries: [] };
+    const group: LibStep = { label, entries: [], serial: ++this.libSerial };
     this.libGroup = group;
     try {
       return fn();
@@ -541,6 +597,64 @@ class Session implements PhotosLibrarySession {
       this.libGroup = null;
       if (group.entries.length > 0) this.pushLibraryStep(group);
     }
+  }
+
+  async batch<T>(items: readonly T[], run: (part: readonly T[]) => void, options: BatchOptions = {}): Promise<void> {
+    const size = Math.max(1, Math.floor(options.size ?? OPS_PER_WRITE));
+    const group: LibStep | null = options.label === undefined ? null : { label: options.label, entries: [], serial: ++this.libSerial };
+    if (group) this.openLibSteps.add(group);
+    let changed = false;
+    try {
+      for (let start = 0; start < items.length; start += size) {
+        if (start > 0) await nextTask();
+        const outer = this.libGroup;
+        // Commands made between parts (a key press) are steps of their own, not part of this one.
+        if (group) this.libGroup = group;
+        this.holdNotify += 1;
+        try {
+          run(items.slice(start, start + size));
+        } finally {
+          this.holdNotify -= 1;
+          if (group) this.libGroup = outer;
+          if (this.notifyHeld && this.holdNotify === 0) {
+            this.notifyHeld = false;
+            changed = true;
+          }
+        }
+        options.onProgress?.(Math.min(items.length, start + size), items.length);
+      }
+    } finally {
+      if (group) {
+        this.openLibSteps.delete(group);
+        // A part that was refused leaves the parts before it as one step that can be undone.
+        if (group.entries.length > 0) this.pushLibraryStep(group);
+        else this.pruneLibraryOps();
+      }
+      // Listeners hear once, at the end (a refused part included).
+      if (changed) this.notify();
+    }
+  }
+
+  goTo(versionId: VersionId, stepId: string | null): boolean {
+    if (this.isNewerVersion(versionId)) return false;
+    const steps = this.history(versionId);
+    const index = stepId === null ? -1 : steps.findIndex((s) => s.id === stepId);
+    if (stepId !== null && index < 0) return false;
+    const target = steps[index];
+    let undos = 0;
+    let redos = 0;
+    if (target && !target.active) redos = target.redoSteps ?? 0;
+    else for (let i = index + 1; i < steps.length; i++) if (steps[i]?.active && steps[i]?.own !== false) undos += 1;
+    if (undos === 0 && redos === 0) return false;
+    let moved = false;
+    this.holdNotify += 1;
+    try {
+      for (let i = 0; i < undos; i++) moved = this.undo(versionId) || moved;
+      for (let i = 0; i < redos; i++) moved = this.redo(versionId) || moved;
+    } finally {
+      this.releaseNotify();
+    }
+    return moved;
   }
 
   withoutLibraryHistory<T>(fn: () => T): T {
@@ -589,21 +703,52 @@ class Session implements PhotosLibrarySession {
         }
       }
     }
-    for (const env of this.emit(ops)) this.libOps.add(env.id);
-    const step: LibStep = { label, entries: entries ? [...entries] : computed };
-    if (step.entries.length === 0) return;
-    if (this.libGroup) {
-      this.libGroup.entries.push(...step.entries);
+    const group = this.libGroup;
+    const serial = group ? group.serial : ++this.libSerial;
+    // Written in parts, each its own write, so a command over many photos never makes one huge one.
+    this.holdNotify += 1;
+    try {
+      for (let start = 0; start < ops.length; start += OPS_PER_WRITE) {
+        const part = start === 0 && ops.length <= OPS_PER_WRITE ? ops : ops.slice(start, start + OPS_PER_WRITE);
+        for (const env of this.emit(part)) this.libOps.set(env.id, serial);
+      }
+    } finally {
+      this.releaseNotify();
+    }
+    const stepEntries = entries ?? computed;
+    if (stepEntries.length === 0) return;
+    if (group) {
+      // A loop, not a spread: a step can hold more entries than a call takes arguments.
+      for (const entry of stepEntries) group.entries.push(entry);
       return;
     }
-    this.pushLibraryStep(step);
+    this.pushLibraryStep({ label, entries: [...stepEntries], serial });
   }
 
   private pushLibraryStep(step: LibStep): void {
     this.libUndo.push(step);
     if (this.libUndo.length > MAX_LIBRARY_STEPS) this.libUndo.shift();
     this.libRedo.length = 0;
+    let entries = 0;
+    for (const s of this.libUndo) entries += s.entries.length;
+    // The oldest steps go first; the newest stays, however large.
+    while (this.libUndo.length > 1 && entries > MAX_LIBRARY_ENTRIES) entries -= this.libUndo.shift()?.entries.length ?? 0;
+    this.pruneLibraryOps();
     this.notify();
+  }
+
+  /** Forgets the op IDs no step left on either stack (or still being recorded) can read. */
+  private pruneLibraryOps(): void {
+    let oldest = Infinity;
+    for (const s of this.libUndo) oldest = Math.min(oldest, s.serial);
+    for (const s of this.libRedo) oldest = Math.min(oldest, s.serial);
+    for (const s of this.openLibSteps) oldest = Math.min(oldest, s.serial);
+    if (this.libGroup) oldest = Math.min(oldest, this.libGroup.serial);
+    // Serials only grow in insertion order, so the IDs to forget are at the front.
+    for (const [id, serial] of this.libOps) {
+      if (serial >= oldest) break;
+      this.libOps.delete(id);
+    }
   }
 
   /** Undo or redo: writes `to` for every entry still holding `expect`, written by this history. */
@@ -628,7 +773,7 @@ class Session implements PhotosLibrarySession {
       const done = [...rest, ...live];
       // Everything in it was changed since: dropped, and the step before is tried.
       if (done.length === 0) continue;
-      to.push({ label: step.label, entries: done });
+      to.push({ label: step.label, entries: done, serial: step.serial });
       this.notify();
       return step.label;
     }
@@ -636,7 +781,10 @@ class Session implements PhotosLibrarySession {
 
   private emitLibraryOps(ops: readonly Op[]): void {
     if (ops.length === 0) return;
-    for (const env of this.emit(ops)) this.libOps.add(env.id);
+    // Any step on the stacks now may read these; one made later never does.
+    for (let start = 0; start < ops.length; start += OPS_PER_WRITE) {
+      for (const env of this.emit(ops.slice(start, start + OPS_PER_WRITE))) this.libOps.set(env.id, this.libSerial);
+    }
   }
 
   /** Whether `versionId` is a version of `assetId` that is not deleted, in the merged state. */
@@ -655,26 +803,27 @@ class Session implements PhotosLibrarySession {
   }
 
   editRecipe(versionId: VersionId, changes: Readonly<Record<string, Json>>, label: string): void {
+    if (!this.exists('version', versionId)) return;
     this.refuseNewerVersion(versionId);
     const fields: Record<string, Json> = {};
     // An edit never relabels the pipeline the version was made with.
     for (const [path, value] of Object.entries(changes)) if (path !== 'pipeline') fields[`recipe.${path}`] = value;
     if (Object.keys(fields).length === 0) return;
-    this.emit([{ t: 'set', kind: 'version', id: versionId, fields }], { id: newId(this.now()), label });
+    this.emit([{ t: 'set', kind: 'version', id: versionId, fields }], this.newStep(label));
   }
 
   setRecipe(versionId: VersionId, recipe: Recipe, label: string): void {
+    const record = this.merge.get('version', versionId);
+    if (!this.exists('version', versionId) || !record) return;
     this.refuseNewerVersion(versionId);
     // A recipe this build read from a newer pipeline has lost what it does not know.
     if (isNewerPipeline(recipe)) throw new NewerPipelineError();
-    const current = this.getView().versions.get(versionId)?.recipe;
+    // Read from the store, not the view, so a reset of many photos does not rebuild the view for each.
+    const current = recipeFromPaths(recipePathsOf(record));
     const fields = recipeFields(recipe);
     // An area left out of the new recipe is deleted, not left as it was.
-    if (current) for (const [path, value] of Object.entries(removedAreaValues(current, recipe))) fields[`recipe.${path}`] = value;
-    this.emit([{ t: 'set', kind: 'version', id: versionId, fields }], {
-      id: newId(this.now()),
-      label,
-    });
+    for (const [path, value] of Object.entries(removedAreaValues(current, recipe))) fields[`recipe.${path}`] = value;
+    this.emit([{ t: 'set', kind: 'version', id: versionId, fields }], this.newStep(label));
   }
 
   setPreview(versionId: VersionId, size: 'thumb' | 'screen', preview: PreviewRef): void {
@@ -711,7 +860,7 @@ class Session implements PhotosLibrarySession {
     }
     this.emit([{ t: 'set', kind: 'version', id: versionId, fields }], {
       id: newId(this.now()),
-      label: `Undo ${target.label}`,
+      label: clipText(`Undo ${target.label}`, LIMITS.stepLabelLength),
       undoes: target.id,
     });
     return true;
@@ -727,7 +876,7 @@ class Session implements PhotosLibrarySession {
     for (const path of this.heldFields(versionId, target, steps)) fields[`recipe.${path}`] = target.fields[path] as Json;
     this.emit([{ t: 'set', kind: 'version', id: versionId, fields }], {
       id: newId(this.now()),
-      label: `Redo ${target.label}`,
+      label: clipText(`Redo ${target.label}`, LIMITS.stepLabelLength),
       redoes: target.id,
     });
     return true;
@@ -816,30 +965,48 @@ class Session implements PhotosLibrarySession {
     return this.heldFields(versionId, target, steps).length > 0 ? target : null;
   }
 
-  createAlbum(name: string): AlbumId {
+  createAlbum(albumName: string): AlbumId {
     const albumId = newId(this.now());
-    this.emit([{ t: 'set', kind: 'album', id: albumId, fields: { name, deleted: false } }]);
+    this.emit([{ t: 'set', kind: 'album', id: albumId, fields: { name: name(albumName), deleted: false } }]);
     return albumId;
   }
 
-  renameAlbum(albumId: AlbumId, name: string): void {
-    this.emit([{ t: 'set', kind: 'album', id: albumId, fields: { name } }]);
+  renameAlbum(albumId: AlbumId, albumName: string): void {
+    if (!this.exists('album', albumId)) return;
+    this.emit([{ t: 'set', kind: 'album', id: albumId, fields: { name: name(albumName) } }]);
   }
 
   deleteAlbum(albumId: AlbumId): void {
+    if (!this.exists('album', albumId)) return;
     this.emit([{ t: 'set', kind: 'album', id: albumId, fields: { deleted: true } }]);
   }
 
   setAlbumMember(albumId: AlbumId, assetId: AssetId, present: boolean, versionId: VersionId | null = null): void {
-    const label = present ? 'Add to album' : 'Remove from album';
-    if (versionId === null) {
-      this.recordLibrary(label, [{ t: 'member', kind: 'album', id: albumId, set: 'assets', member: assetId, present }]);
-      return;
+    if (versionId !== null && (assetId.includes('/') || versionId.includes('/'))) throw new Error('Invalid album member');
+    this.setAlbumMembers(albumId, [{ assetId, versionId }], present);
+  }
+
+  setAlbumMembers(albumId: AlbumId, members: readonly AlbumMember[], present: boolean): void {
+    if (!this.exists('album', albumId)) return;
+    const ops: Op[] = [];
+    const seen = new Set<string>();
+    for (const { assetId, versionId } of members) {
+      if (!this.exists('asset', assetId)) continue;
+      let op: Op;
+      if (versionId === null) {
+        op = { t: 'member', kind: 'album', id: albumId, set: 'assets', member: assetId, present };
+      } else {
+        // A member is `asset/version`; only a live record of a version of that photo is one.
+        if (assetId.includes('/') || versionId.includes('/') || this.merge.get('version', versionId)?.fields.get('assetId')?.value !== assetId) continue;
+        op = { t: 'member', kind: 'album', id: albumId, set: 'versions', member: `${assetId}/${versionId}`, present };
+      }
+      const key = `${op.set}\u0000${op.member}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      ops.push(op);
     }
-    if (assetId.includes('/') || versionId.includes('/')) throw new Error('Invalid album member');
-    this.recordLibrary(label, [
-      { t: 'member', kind: 'album', id: albumId, set: 'versions', member: `${assetId}/${versionId}`, present },
-    ]);
+    if (ops.length === 0) return;
+    this.recordLibrary(present ? 'Add to album' : 'Remove from album', ops);
   }
 
   setOriginalStatus(assetIds: readonly AssetId[], status: OriginalStatus): void {
@@ -869,14 +1036,19 @@ class Session implements PhotosLibrarySession {
     for (const [path, value] of Object.entries(clean)) fields[`recipe.${path}`] = value;
     if (Object.keys(fields).length === 0) return;
     // History is per version, so each version gets its own step and undoes on its own.
-    for (const id of new Set(versionIds)) {
-      // A version from a newer pipeline is left as it is; the others still get the change.
-      if (this.isNewerVersion(id)) continue;
-      this.emit([{ t: 'set', kind: 'version', id, fields }], { id: newId(this.now()), label });
+    this.holdNotify += 1;
+    try {
+      for (const id of new Set(versionIds)) {
+        // A version from a newer pipeline is left as it is, and one that is not there gets nothing; the others still get the change.
+        if (!this.exists('version', id) || this.isNewerVersion(id)) continue;
+        this.emit([{ t: 'set', kind: 'version', id, fields }], this.newStep(label));
+      }
+    } finally {
+      this.releaseNotify();
     }
   }
 
-  savePreset(name: string, recipe: Recipe, groups: readonly RecipeGroupId[]): PresetId {
+  savePreset(presetName: string, recipe: Recipe, groups: readonly RecipeGroupId[]): PresetId {
     const id = newId(this.now());
     const kept = [...new Set(groups)].filter(isRecipeGroupId);
     const values = pickGroups(recipe, kept);
@@ -887,7 +1059,7 @@ class Session implements PhotosLibrarySession {
         kind: 'preset',
         id,
         fields: {
-          name,
+          name: name(presetName),
           groups: kept,
           values,
           createdAt: new Date(this.now()).toISOString(),
@@ -898,10 +1070,10 @@ class Session implements PhotosLibrarySession {
     return id;
   }
 
-  renamePreset(presetId: PresetId, name: string): void {
+  renamePreset(presetId: PresetId, presetName: string): void {
     // A starter is renamed and deleted like any preset; a `builtin:` ID that is no starter is nothing.
     if (presetId.startsWith(BUILT_IN_PREFIX) && !isStarterPreset(presetId)) return;
-    this.emit([{ t: 'set', kind: 'preset', id: presetId, fields: { name } }]);
+    this.emit([{ t: 'set', kind: 'preset', id: presetId, fields: { name: name(presetName) } }]);
   }
 
   deletePreset(presetId: PresetId): void {
@@ -910,7 +1082,7 @@ class Session implements PhotosLibrarySession {
     this.emit([{ t: 'set', kind: 'preset', id: presetId, fields: { deleted: true } }]);
   }
 
-  saveExportPreset(name: string, settings: ExportSettings): ExportPresetId {
+  saveExportPreset(presetName: string, settings: ExportSettings): ExportPresetId {
     const problem = exportSettingsProblem(settings);
     if (problem !== null) throw new Error(problem);
     const id = newId(this.now());
@@ -920,16 +1092,16 @@ class Session implements PhotosLibrarySession {
         t: 'set',
         kind: 'exportPreset',
         id,
-        fields: { name, settings: stored, createdAt: new Date(this.now()).toISOString(), deleted: false },
+        fields: { name: name(presetName), settings: stored, createdAt: new Date(this.now()).toISOString(), deleted: false },
       },
     ]);
     return id;
   }
 
-  renameExportPreset(presetId: ExportPresetId, name: string): void {
+  renameExportPreset(presetId: ExportPresetId, presetName: string): void {
     // A starter is renamed and deleted like any preset; a `builtin:` ID that is no starter is nothing.
     if (presetId.startsWith(BUILT_IN_PREFIX) && !isStarterExportPreset(presetId)) return;
-    this.emit([{ t: 'set', kind: 'exportPreset', id: presetId, fields: { name } }]);
+    this.emit([{ t: 'set', kind: 'exportPreset', id: presetId, fields: { name: name(presetName) } }]);
   }
 
   deleteExportPreset(presetId: ExportPresetId): void {
@@ -982,6 +1154,30 @@ class Session implements PhotosLibrarySession {
     } finally {
       this.lockHandle.release();
     }
+  }
+
+  /**
+   * Whether the entity is in the library as the view shows it: an asset
+   * with its file, a version with its photo, an album with its name.
+   * Commands write nothing for one that is not (deleted ones count: a
+   * restore needs them).
+   */
+  private exists(kind: 'asset' | 'version' | 'album', id: string): boolean {
+    const fields = this.merge.get(kind, id)?.fields;
+    if (!fields) return false;
+    const key = kind === 'asset' ? 'fileId' : kind === 'version' ? 'assetId' : 'name';
+    return typeof fields.get(key)?.value === 'string';
+  }
+
+  private existing(kind: 'asset' | 'version' | 'album', ids: readonly string[]): string[] {
+    const out: string[] = [];
+    for (const id of ids) if (this.exists(kind, id)) out.push(id);
+    return out;
+  }
+
+  /** A new recipe history step, its label cut to what validation accepts. */
+  private newStep(label: string): OpStep {
+    return { id: newId(this.now()), label: clipText(label, LIMITS.stepLabelLength) };
   }
 
   /**
@@ -1113,8 +1309,26 @@ class Session implements PhotosLibrarySession {
   }
 
   private notify(): void {
+    if (this.holdNotify > 0) {
+      this.notifyHeld = true;
+      return;
+    }
     notifyAll(this.listeners, 'the library');
   }
+
+  /** Ends a `holdNotify`: listeners hear once if anything changed meanwhile. */
+  private releaseNotify(): void {
+    this.holdNotify -= 1;
+    if (this.notifyHeld && this.holdNotify === 0) {
+      this.notifyHeld = false;
+      this.notify();
+    }
+  }
+}
+
+/** Lets the page draw and answer input before the next part of a batch. */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 function changesRecipe(op: Op): op is Extract<Op, { t: 'set' }> {
@@ -1181,7 +1395,7 @@ function sameJson(a: Json, b: Json): boolean {
 }
 
 function normalizedKeywords(keywords: readonly string[]): string[] {
-  return [...new Set(keywords.map((k) => k.trim()).filter((k) => k !== ''))];
+  return [...new Set(keywords.map((k) => clipText(k.trim(), TEXT_LIMITS.keyword).trim()).filter((k) => k !== ''))];
 }
 
 function loadingKey(libraryId: string): string {

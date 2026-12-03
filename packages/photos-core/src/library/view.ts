@@ -100,20 +100,31 @@ function rating(value: Json | undefined): Rating {
   return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 ? value : 0;
 }
 
+/**
+ * The asset, or null when it is not one this build can honestly show: no
+ * file, no primary version, or a kind or format it does not know (written
+ * by a newer app; guessing would decode a newer format as a JPEG). Such a
+ * record stays in the store, untouched, and shows once the app is updated.
+ */
 export function assetFromRecord(id: string, record: EntityRecord): Asset | null {
   const fileId = field(record, 'fileId');
   if (typeof fileId !== 'string') return null;
+  const kind = field(record, 'kind');
+  if (kind !== 'original' && kind !== 'document') return null;
   const format = field(record, 'format');
+  if (typeof format !== 'string' || !FORMATS.has(format)) return null;
+  const primaryVersionId = field(record, 'primaryVersionId');
+  if (typeof primaryVersionId !== 'string' || primaryVersionId === '') return null;
   const label = field(record, 'label');
   const orientation = field(record, 'orientation');
   return {
     id,
-    kind: field(record, 'kind') === 'document' ? 'document' : 'original',
+    kind,
     fileId,
     sha256: str(field(record, 'sha256'), ''),
     fileName: str(field(record, 'fileName'), ''),
     byteSize: numOrNull(field(record, 'byteSize')) ?? 0,
-    format: typeof format === 'string' && FORMATS.has(format) ? (format as ImageFormat) : 'jpeg',
+    format: format as ImageFormat,
     mimeType: str(field(record, 'mimeType'), 'application/octet-stream'),
     capturedAt: strOrNull(field(record, 'capturedAt')),
     importedAt: str(field(record, 'importedAt'), ''),
@@ -137,7 +148,7 @@ export function assetFromRecord(id: string, record: EntityRecord): Asset | null 
     title: str(field(record, 'title'), ''),
     caption: str(field(record, 'caption'), ''),
     keywords: members(record, 'keywords'),
-    primaryVersionId: str(field(record, 'primaryVersionId'), ''),
+    primaryVersionId,
     deleted: field(record, 'deleted') === true,
     originalStatus: originalStatus(field(record, 'originalStatus')),
   };

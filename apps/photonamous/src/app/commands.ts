@@ -3,7 +3,8 @@
  * the same functions, so a key and a click always behave alike.
  */
 
-import type { AssetId, ColorLabel, LibraryHistory, LibrarySession, Rating, VersionId } from '@lopsy/photos-core/library/types';
+import type { AlbumId, AlbumMember, AssetId, ColorLabel, Json, LibraryHistory, LibrarySession, Rating, VersionId } from '@lopsy/photos-core/library/types';
+import { OPS_PER_WRITE, recipeFields } from '@lopsy/photos-core/library/session';
 import { getBackend } from './backend-registry';
 import { openInLopsy, reportLopsyRefusal } from './lopsy-handoff';
 import { isDevelopable } from '../library/develop-source';
@@ -11,14 +12,15 @@ import { itemAssets, itemForVersion, itemVersionId, nextVersionName, parseItem, 
 import type { CommandId } from '../shortcuts/registry';
 import { useUi, type ViewMode } from './store';
 import { comparePhotos, type CompareSize } from '../library/compare';
-import { showErrorToast, showToast } from './toasts';
+import { dismissToast, showErrorToast, showToast } from './toasts';
+import { attempt, attemptAsync } from './guard-session';
 import { plural } from '../import/import-summary';
 import { findPreset } from '@lopsy/photos-core/library/presets';
 import { DEFAULT_RECIPE, isDefaultRecipe } from '@lopsy/photos-core/library/recipe';
 import { isNewerPipeline } from '@lopsy/photos-core/library/pipeline';
 import { asGroupIds, pasteRecipeValues, pickRecipeValues } from '../library/recipe-copy';
 import { isMobileNow } from './mobile';
-import { EMPTY_SELECTION, moveFocus, nextAfterRemoval, orderedSelection, selectAll, selectOne, targetIds } from '../library/selection';
+import { EMPTY_SELECTION, moveFocus, nextAfterRemoval, orderedSelection, selectAll, selectOne, targetIds, type Selection } from '../library/selection';
 
 function session(): LibrarySession {
   const connection = useUi.getState().connection;
@@ -26,10 +28,109 @@ function session(): LibrarySession {
   return connection.session;
 }
 
-/** The tile a one-photo command acts on: the focused one, else the first selected. */
+/**
+ * The one tile a one-photo command acts on (Edit, Edit in Lopsy, Copy
+ * edits, New version, and whether Edit in Lopsy is available): the tile in
+ * focus, else the first selected; null when there is none. In every mode,
+ * so with several photos selected each of them names the same photo.
+ */
+export function primaryItem(selection: Selection): ItemId | null {
+  if (selection.focus !== null) return selection.focus;
+  for (const id of selection.ids) return id;
+  return null;
+}
+
 function focusedItem(): ItemId | null {
-  const { selection } = useUi.getState();
-  return selection.focus ?? [...selection.ids][0] ?? null;
+  return primaryItem(useUi.getState().selection);
+}
+
+/** The version and photo of the one tile a one-photo command acts on. */
+function primaryVersion(): { assetId: AssetId; versionId: VersionId } | null {
+  const id = focusedItem();
+  if (id === null) return null;
+  const versionId = itemVersionId(id, session().getView());
+  return versionId === null ? null : { assetId: parseItem(id).assetId, versionId };
+}
+
+// ---- Caps and parts for commands over many photos (D10) ----------------
+
+/** An edit command (Paste, a preset, Reset) takes at most this many photos at a time. */
+export const MAX_EDIT_PHOTOS = 5000;
+/** And at most this much journal: every device reads all of it. */
+export const MAX_EDIT_BYTES = 32 * 1024 * 1024;
+/** An edit command on more photos than this asks first. */
+export const CONFIRM_EDIT_ABOVE = 200;
+/** Versions an edit command writes per task. */
+export const EDIT_PART = 250;
+/** A mark, keyword or album command on more photos than this runs in parts and says how far it has got. */
+export const MARK_PROGRESS_ABOVE = 5000;
+/** About what an op costs in the journal besides its fields: its ID, device, clock and step. */
+const OP_OVERHEAD_BYTES = 200;
+
+const count = (n: number): string => n.toLocaleString('en-US');
+
+/**
+ * Why an edit command may not take `n` photos when each is written as
+ * `fields` (recipe values by path): the sentence with the count, or null
+ * when it may.
+ */
+export function editCapProblem(verb: string, n: number, fields: Readonly<Record<string, Json>>): string | null {
+  const perPhoto = JSON.stringify(fields).length + OP_OVERHEAD_BYTES;
+  const byBytes = Math.max(1, Math.floor(MAX_EDIT_BYTES / perPhoto));
+  const limit = Math.min(MAX_EDIT_PHOTOS, byBytes);
+  if (n <= limit) return null;
+  const large = Object.keys(fields).some((path) => path.startsWith('areas.') || path.startsWith('recipe.areas.')) ? 'these masks' : 'these edits';
+  const fewer = limit < MAX_EDIT_PHOTOS ? ` (${count(limit)} with ${large})` : '';
+  return `${verb} works on up to ${count(MAX_EDIT_PHOTOS)} photos at a time${fewer}. ${count(n)} are selected.`;
+}
+
+/**
+ * Runs an edit command over `versionIds` in parts of EDIT_PART, one task
+ * each, after the cap and, above CONFIRM_EDIT_ABOVE, a question in a toast
+ * whose button goes on. `done` says what was done; nothing is said when
+ * the library refused (the guard has said why).
+ */
+function runEdit(
+  verb: string,
+  question: string,
+  versionIds: readonly VersionId[],
+  fields: Readonly<Record<string, Json>>,
+  write: (s: LibrarySession, part: readonly VersionId[]) => void,
+  done: () => void,
+): void {
+  const problem = editCapProblem(verb, versionIds.length, fields);
+  if (problem !== null) {
+    showErrorToast(problem);
+    return;
+  }
+  const s = session();
+  const go = () => {
+    void attemptAsync(() => s.batch(versionIds, (part) => write(s, part), { size: EDIT_PART })).then((ok) => {
+      if (ok) done();
+    });
+  };
+  if (versionIds.length <= CONFIRM_EDIT_ABOVE) go();
+  else showToast(question, 12_000, { label: verb, run: go });
+}
+
+/**
+ * Runs a mark, keyword or album command: at once for up to
+ * MARK_PROGRESS_ABOVE photos, else in parts of OPS_PER_WRITE, one task
+ * each, with how far it has got in a toast ("Rating 34,000 of 62,000…").
+ * One undo step either way. Resolves false when the library refused.
+ */
+function runMarks<T>(word: string, label: string, ids: readonly T[], write: (s: LibrarySession, part: readonly T[]) => void): Promise<boolean> {
+  const s = session();
+  if (ids.length <= MARK_PROGRESS_ABOVE) return Promise.resolve(attempt(() => write(s, ids)));
+  let toast: number | null = null;
+  const say = (done: number) => {
+    if (toast !== null) dismissToast(toast);
+    toast = showToast(`${word} ${count(done)} of ${count(ids.length)}…`, null);
+  };
+  say(0);
+  return attemptAsync(() => s.batch(ids, (part) => write(s, part), { size: OPS_PER_WRITE, label, onProgress: say })).finally(() => {
+    if (toast !== null) dismissToast(toast);
+  });
 }
 
 /** The tiles a command acts on: in Single, Cull and Compare the one in focus, in the grid the selection. */
@@ -100,7 +201,8 @@ export function undoLibrary(redo: boolean): void {
     return;
   }
   lastDelete = null;
-  const label = redo ? s.redoLibrary() : s.undoLibrary();
+  let label: string | null = null;
+  if (!attempt(() => (label = redo ? s.redoLibrary() : s.undoLibrary()))) return;
   if (label === null) showToast(redo ? 'Nothing to redo.' : 'Nothing to undo.', 3000);
   else showToast(`${redo ? 'Redid' : 'Undid'}: ${label}`, 3000);
 }
@@ -139,9 +241,18 @@ export function applyPreset(presetId: string): void {
   const preset = findPreset(s.getView().presets, presetId);
   const versionIds = currentVersions().map((v) => v.versionId);
   if (!preset || versionIds.length === 0) return;
-  s.applyRecipeValues(versionIds, preset.values, `Preset: ${preset.name}`);
-  showToast(`Applied “${preset.name}” to ${plural(versionIds.length, 'photo')}.`);
+  runEdit(
+    'Apply',
+    `Apply “${preset.name}” to ${plural(versionIds.length, 'photo')}?`,
+    versionIds,
+    preset.values,
+    (s, part) => s.applyRecipeValues(part, preset.values, `Preset: ${preset.name}`),
+    () => showToast(`Applied “${preset.name}” to ${plural(versionIds.length, 'photo')}.`),
+  );
 }
+
+/** Every recipe field Reset writes for one version, for the cap. */
+const RESET_FIELDS: Readonly<Record<string, Json>> = recipeFields(DEFAULT_RECIPE);
 
 /**
  * Takes every selected tile's version back to the photo as it was shot:
@@ -159,8 +270,17 @@ export function resetEdits(): void {
     showToast(currentVersions().length === 0 ? 'Select photos to reset first.' : 'Nothing to reset: no edits here.');
     return;
   }
-  for (const version of edited) if (version) s.setRecipe(version.id, DEFAULT_RECIPE, 'Reset to original');
-  showToast(`Reset ${plural(edited.length, 'photo')} to the original.`);
+  const versionIds = edited.flatMap((version) => (version ? [version.id] : []));
+  runEdit(
+    'Reset',
+    `Reset ${plural(versionIds.length, 'photo')} to the original?`,
+    versionIds,
+    RESET_FIELDS,
+    (s, part) => {
+      for (const id of part) s.setRecipe(id, DEFAULT_RECIPE, 'Reset to original');
+    },
+    () => showToast(`Reset ${plural(versionIds.length, 'photo')} to the original.`),
+  );
 }
 
 /** Pastes the copied edits onto every selected tile's version. */
@@ -172,20 +292,27 @@ export function pasteEdits(): void {
   }
   const versionIds = currentVersions().map((v) => v.versionId);
   if (versionIds.length === 0) return;
-  pasteRecipeValues(session(), versionIds, copied);
-  showToast(`Pasted edits onto ${plural(versionIds.length, 'photo')}.`);
+  runEdit(
+    'Paste',
+    `Paste edits onto ${plural(versionIds.length, 'photo')}?`,
+    versionIds,
+    copied.values,
+    (s, part) => pasteRecipeValues(s, part, copied),
+    () => showToast(`Pasted edits onto ${plural(versionIds.length, 'photo')}.`),
+  );
 }
+
 
 /** Edit in Lopsy for the focused tile's version (from the click, so the browser lets the tab open). */
 export function openFocusedInLopsy(): void {
-  const target = currentVersions()[0];
-  if (target !== undefined) openInLopsy(session(), target.assetId, target.versionId);
+  const target = primaryVersion();
+  if (target !== null) openInLopsy(session(), target.assetId, target.versionId);
 }
 
 /** A press of Edit in Lopsy while it is unavailable for the photo the one-photo commands act on: reports the refusal. */
 export function reportFocusedLopsyRefusal(): void {
-  const target = currentVersions()[0];
-  const asset = target === undefined ? undefined : session().getView().assets.get(target.assetId);
+  const target = primaryVersion();
+  const asset = target === null ? undefined : session().getView().assets.get(target.assetId);
   if (asset) reportLopsyRefusal(asset);
 }
 
@@ -196,7 +323,7 @@ export function reportFocusedLopsyRefusal(): void {
  */
 export function selectVersion(assetId: AssetId, versionId: VersionId): void {
   const s = session();
-  if (s.getView().assets.get(assetId)?.primaryVersionId !== versionId) s.setPrimaryVersion(assetId, versionId);
+  if (s.getView().assets.get(assetId)?.primaryVersionId !== versionId && !attempt(() => s.setPrimaryVersion(assetId, versionId))) return;
   useUi.getState().setSelection(selectOne(assetId));
 }
 
@@ -215,10 +342,13 @@ export function deleteVersionOf(assetId: AssetId, versionId: VersionId): void {
   const next = versions[i + 1] ?? versions[i - 1];
   if (!next) return;
   // One undo step: the switch and the delete come back together.
-  s.libraryStep(`Delete ${versions[i]?.name ?? 'version'}`, () => {
-    if (asset.primaryVersionId === versionId) s.setPrimaryVersion(assetId, next.id);
-    s.deleteVersion(versionId);
-  });
+  const deleted = attempt(() =>
+    s.libraryStep(`Delete ${versions[i]?.name ?? 'version'}`, () => {
+      if (asset.primaryVersionId === versionId) s.setPrimaryVersion(assetId, next.id);
+      s.deleteVersion(versionId);
+    }),
+  );
+  if (!deleted) return;
   const ui = useUi.getState();
   const focus = ui.selection.focus;
   if (focus !== null && parseItem(focus).assetId === assetId) {
@@ -256,12 +386,15 @@ export function createNamedVersion(name: string): void {
   const from = itemVersionId(id, view);
   const source = from === null ? undefined : view.versions.get(from);
   const s = session();
-  const versionId = s.libraryStep('New version', () => {
-    const id = s.createVersion(assetId, name.trim() || suggestedVersionName(), source?.recipe);
-    if (id) s.setPrimaryVersion(assetId, id);
-    return id;
+  let versionId: VersionId | null = null;
+  const made = attempt(() => {
+    versionId = s.libraryStep('New version', () => {
+      const id = s.createVersion(assetId, name.trim() || suggestedVersionName(), source?.recipe);
+      s.setPrimaryVersion(assetId, id);
+      return id;
+    });
   });
-  if (!versionId) return;
+  if (!made || versionId === null) return;
   if (!ui.expandedBursts.has(assetId)) ui.toggleBurst(assetId);
   ui.setSelection(selectOne(assetId));
 }
@@ -281,9 +414,25 @@ function advance(orderedIds: readonly AssetId[], from: AssetId): void {
 
 export function setRating(rating: Rating, orderedIds: readonly AssetId[], ids = currentTargets()): void {
   if (ids.length === 0) return;
-  session().setMarks(ids, { rating });
   const { mode, selection } = useUi.getState();
-  if (mode === 'cull' && selection.focus !== null) advance(orderedIds, selection.focus);
+  void runMarks('Rating', 'Rating', ids, (s, part) => s.setMarks(part, { rating })).then((ok) => {
+    if (ok && mode === 'cull' && selection.focus !== null) advance(orderedIds, selection.focus);
+  });
+}
+
+/** Adds or removes a keyword on the photos. */
+export function setKeyword(ids: readonly AssetId[], keyword: string, present: boolean): void {
+  if (ids.length === 0) return;
+  const label = present ? 'Add keyword' : 'Remove keyword';
+  void runMarks(present ? 'Adding the keyword to' : 'Removing the keyword from', label, ids, (s, part) => s.setKeyword(part, keyword, present));
+}
+
+/** Adds or removes the tiles in an album: a photo tile is the whole photo, a version tile only that version. One undo step. */
+export function setAlbumItems(albumId: AlbumId, ids: readonly ItemId[], present: boolean): void {
+  const members: AlbumMember[] = ids.map((id) => parseItem(id));
+  if (members.length === 0) return;
+  const label = present ? 'Add to album' : 'Remove from album';
+  void runMarks(present ? 'Adding to the album' : 'Removing from the album', label, members, (s, part) => s.setAlbumMembers(albumId, part, present));
 }
 
 /** Whether photos marked this way leave the list on screen (All photos hides dropped ones; Dropped shows only them). */
@@ -308,28 +457,34 @@ export function toggleSetAside(orderedIds: readonly AssetId[], ids = currentTarg
   const { mode, selection } = useUi.getState();
   // In Single and Cull view marking moves on, as rating does.
   const next = selection.focus !== null && (mode === 'single' || mode === 'cull') ? neighbour(orderedIds, selection.focus) : null;
-  s.setMarks(ids, { setAside });
-  if (leavesCollection(setAside)) selectAfterRemoval(orderedIds, ids);
-  else if (next !== null) useUi.getState().setSelection(selectOne(next));
-  const words = `${ids.length === 1 ? 'Photo' : plural(ids.length, 'photo')} ${setAside ? 'dropped' : 'brought back'}.`;
-  showToast(words, 6000, { label: 'Undo', run: () => restoreSetAside(s, before) });
+  void runMarks(setAside ? 'Dropping' : 'Bringing back', setAside ? 'Drop' : 'Bring back', ids, (_, part) => s.setMarks(part, { setAside })).then((ok) => {
+    if (!ok) return;
+    if (leavesCollection(setAside)) selectAfterRemoval(orderedIds, ids);
+    else if (next !== null) useUi.getState().setSelection(selectOne(next));
+    const words = `${ids.length === 1 ? 'Photo' : plural(ids.length, 'photo')} ${setAside ? 'dropped' : 'brought back'}.`;
+    showToast(words, 6000, { label: 'Undo', run: () => restoreSetAside(s, before) });
+  });
 }
 
 /** The set-aside toast's Undo: each photo as it was, and the first one selected again. */
 function restoreSetAside(s: LibrarySession, before: ReadonlyMap<AssetId, boolean>): void {
   const was = [...before].filter(([, aside]) => aside).map(([id]) => id);
   const wasNot = [...before].filter(([, aside]) => !aside).map(([id]) => id);
-  if (was.length > 0) s.setMarks(was, { setAside: true });
-  if (wasNot.length > 0) s.setMarks(wasNot, { setAside: false });
+  const restored = attempt(() => {
+    if (was.length > 0) s.setMarks(was, { setAside: true });
+    if (wasNot.length > 0) s.setMarks(wasNot, { setAside: false });
+  });
+  if (!restored) return;
   const first = before.keys().next().value;
   if (first !== undefined) useUi.getState().setSelection(selectOne(first));
 }
 
 export function setLabel(label: ColorLabel | null, orderedIds: readonly AssetId[], ids = currentTargets()): void {
   if (ids.length === 0) return;
-  session().setMarks(ids, { label });
   const { mode, selection } = useUi.getState();
-  if (mode === 'cull' && selection.focus !== null) advance(orderedIds, selection.focus);
+  void runMarks('Labelling', 'Label', ids, (s, part) => s.setMarks(part, { label })).then((ok) => {
+    if (ok && mode === 'cull' && selection.focus !== null) advance(orderedIds, selection.focus);
+  });
 }
 
 /** Sets the label, or removes it when every target already has it. */

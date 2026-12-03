@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE } from '../library/recipe';
+import { addArea, addSpot, DEFAULT_RECIPE, recipeFromPaths, recipeToPaths, type Recipe } from '../library/recipe';
+import { compileSearch, filterAssets } from './rules';
 import { groupBursts } from './bursts';
 import { buildDateTree } from './dates';
 import { computeFacets } from './facets';
@@ -85,6 +86,30 @@ describe('edited', () => {
       recipe: { ...DEFAULT_RECIPE, framing: { ...DEFAULT_RECIPE.framing, crop: { x: 0, y: 0, width: 0.5, height: 0.5 } } },
     });
     expect(computeFacets([plain, cropped], { ...v, versions }).edited).toEqual({ edited: 1, unedited: 1 });
+  });
+
+  it('counts a photo whose only edits are a mask or a spot fix as edited', () => {
+    const withValues = (recipe: Recipe, values: Readonly<Record<string, unknown>> | null): Recipe => {
+      if (values === null) throw new Error('full');
+      return recipeFromPaths({ ...recipeToPaths(recipe), ...values });
+    };
+    const masked = withValues(DEFAULT_RECIPE, addArea(DEFAULT_RECIPE, 'radial', 'm1aaaaaa')?.values ?? null);
+    const spotted = withValues(
+      DEFAULT_RECIPE,
+      addSpot(DEFAULT_RECIPE, 's1', { mode: 'heal', shape: { kind: 'circle', cx: 0.4, cy: 0.6, r: 0.02 }, dx: 0.05, dy: -0.01, feather: 40, opacity: 100 }),
+    );
+    const photos = [asset({ id: 'm1' }), asset({ id: 'm2' }), asset({ id: 'm3' })];
+    const v = view(photos);
+    const versions = new Map(v.versions);
+    for (const [id, recipe] of [['v-m1', masked], ['v-m2', spotted], ['v-m3', DEFAULT_RECIPE]] as const) {
+      const base = versions.get(id);
+      if (!base) throw new Error('no version');
+      versions.set(id, { ...base, recipe });
+    }
+    const lib = { ...v, versions };
+    expect(computeFacets(photos, lib).edited).toEqual({ edited: 2, unedited: 1 });
+    expect(filterAssets(lib, { kind: 'edited', value: true }, true).map((a) => a.id)).toEqual(['m1', 'm2']);
+    expect(compileSearch({ kind: 'edited', value: false })(photos[2]!, lib)).toBe(true);
   });
 });
 

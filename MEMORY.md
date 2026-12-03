@@ -1315,3 +1315,17 @@ itself without them, as in CI.
   Internal packages are `workspace:*`.
 - `pnpm run x -- y` hands the script the `--` as well: write
   `pnpm run test:e2e:prod blog.spec.ts`, not `-- blog.spec.ts`.
+
+## Photonamous: a refused library command throws `WriteRefused`
+
+The app's session is wrapped by `guardSession` (`app/guard-session.ts`):
+a command refused because another tab took the library, it is read-only
+or the version is from a newer pipeline shows its message once and
+throws `WriteRefused`. A command that then says what it did wraps the
+call in `attempt(() => …)` (or `attemptAsync` for `session.batch`) and
+stops on false; anything else lets it end the handler (a window-level
+listener keeps it out of error reporting). Controls that write are
+disabled from `useWriteRefusal(session)`. Commands over many photos go
+through `commands.ts` (`runEdit`, `runMarks`, `setAlbumItems`,
+`setKeyword`), which cap, confirm and chunk them; panels call those, not
+the session.

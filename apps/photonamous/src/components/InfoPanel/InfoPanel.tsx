@@ -4,10 +4,12 @@ import { ImageX } from '../../icons/ImageX';
 import type { Asset, Rating } from '@lopsy/photos-core/library/types';
 import { useLibraryView, useOrderedIds, useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
-import { currentItems, currentTargets, setLabel, setRating, toggleSetAside } from '../../app/commands';
+import { currentItems, currentTargets, setAlbumItems, setKeyword as setKeywordOn, setLabel, setRating, toggleSetAside } from '../../app/commands';
+import { useWriteRefusal } from '../../app/use-write-refusal';
+import { LIMITS } from '@lopsy/photos-core/library/validate';
 import { formatBytes } from '../../import/import-summary';
 import { formatCamera, formatCaptureTime, formatDimensions, formatExposure, formatName } from '../../library/format';
-import { albumHasItem, parseItem, setAlbumItem } from '../../library/items';
+import { albumHasItem, parseItem } from '../../library/items';
 import { Button } from '../Button/Button';
 import { LabelPicker } from '../LabelPicker/LabelPicker';
 import { Stars } from '../Stars/Stars';
@@ -25,6 +27,8 @@ function common<T>(assets: readonly Asset[], pick: (a: Asset) => T): T | undefin
 export function InfoPanel() {
   const view = useLibraryView();
   const session = useSession();
+  // The words and albums cannot be changed while the library takes no changes.
+  const isLocked = useWriteRefusal(session) !== null;
   const orderedIds = useOrderedIds();
   const selection = useUi((s) => s.selection);
   const mode = useUi((s) => s.mode);
@@ -56,7 +60,7 @@ export function InfoPanel() {
 
   const addKeyword = () => {
     const k = keyword.trim();
-    if (k !== '') session.setKeyword(targetIds, k, true);
+    if (k !== '') setKeywordOn(targetIds, k, true);
     setKeyword('');
   };
 
@@ -111,6 +115,8 @@ export function InfoPanel() {
               className={styles.input}
               defaultValue={one.title}
               placeholder="Add a title"
+              maxLength={LIMITS.stringLength}
+              disabled={isLocked}
               onBlur={(e) => {
                 if (e.target.value !== one.title) session.setMarks([one.id], { title: e.target.value });
               }}
@@ -127,6 +133,8 @@ export function InfoPanel() {
               defaultValue={one.caption}
               placeholder="Add a caption"
               rows={3}
+              maxLength={LIMITS.stringLength}
+              disabled={isLocked}
               onBlur={(e) => {
                 if (e.target.value !== one.caption) session.setMarks([one.id], { caption: e.target.value });
               }}
@@ -146,7 +154,8 @@ export function InfoPanel() {
                 type="button"
                 className={styles.chipRemove}
                 aria-label={`Remove ${k}`}
-                onClick={() => session.setKeyword(targetIds, k, false)}
+                disabled={isLocked}
+                onClick={() => setKeywordOn(targetIds, k, false)}
               >
                 <X size={10} />
               </button>
@@ -157,6 +166,8 @@ export function InfoPanel() {
           className={styles.input}
           placeholder="Add a keyword and press Enter"
           aria-label="Add a keyword"
+          maxLength={LIMITS.memberLength}
+          disabled={isLocked}
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
           onKeyDown={(e) => {
@@ -181,12 +192,11 @@ export function InfoPanel() {
                 <input
                   type="checkbox"
                   checked={items.length > 0 && inCount === items.length}
+                  disabled={isLocked}
                   ref={(el) => {
                     if (el) el.indeterminate = inCount > 0 && inCount < items.length;
                   }}
-                  onChange={(e) => {
-                    for (const id of items) setAlbumItem(session, album.id, id, e.target.checked);
-                  }}
+                  onChange={(e) => setAlbumItems(album.id, items, e.target.checked)}
                 />
                 {album.name}
               </label>

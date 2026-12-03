@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryLocalStore } from './local-store';
-import { openLibrary, type PhotosLibrarySession } from './session';
+import { openLibrary, OPS_PER_WRITE, type PhotosLibrarySession } from './session';
 import { TestAdapter } from './test-support/test-adapter';
 import type { NewAsset } from './types';
 
@@ -188,5 +188,121 @@ describe('editedAt', () => {
     expect(at()).toBe(new Date(wall).toISOString());
     const v2 = s.createVersion(a.assetId, 'Copy', s.getView().versions.get(a.versionId)!.recipe);
     expect(s.getView().versions.get(v2)?.editedAt).toBeUndefined();
+  });
+});
+
+describe('library undo at scale', () => {
+  it('keeps undoing an older step after a redo it shared a field with is dropped', async () => {
+    const s = await library();
+    const a = s.addAsset(photo(1));
+    s.setMarks([a.assetId], { rating: 3 });
+    s.setMarks([a.assetId], { rating: 5 });
+    expect(s.undoLibrary()).toBe('Rating');
+    // A new step clears the redo of 3 → 5, whose undo wrote the rating last.
+    s.setMarks([a.assetId], { label: 'red' });
+    expect(s.undoLibrary()).toBe('Label');
+    expect(s.undoLibrary()).toBe('Rating');
+    expect(s.getView().assets.get(a.assetId)?.rating).toBe(0);
+  });
+
+  it('drops the oldest steps past the entry cap and forgets their op IDs', async () => {
+    const s = await library();
+    const ids: string[] = [];
+    for (let i = 0; i < 30; i++) ids.push(s.addAsset(photo(i)).assetId);
+    for (let i = 0; i < 150; i++) s.setMarks(ids, { rating: i % 2 === 0 ? 1 : 2 });
+    // At most 100 steps are kept, so at most 100 steps' op IDs (one envelope per photo).
+    const held = (s as unknown as { libOps: Map<string, number> }).libOps;
+    expect(held.size).toBe(100 * 30);
+    let undone = 0;
+    while (s.undoLibrary() !== null) undone++;
+    expect(undone).toBe(100);
+  });
+
+  it('writes a grouped command over ids that are mostly not photos for the photos alone', async () => {
+    const s = await library();
+    const ids: string[] = [];
+    s.withoutLibraryHistory(() => {
+      for (let i = 0; i < 2; i++) ids.push(s.addAsset(photo(i)).assetId);
+    });
+    const many = Array.from({ length: 200_000 }, (_, i) => (i < 2 ? (ids[i] ?? '') : `missing-${i}`));
+    s.libraryStep('Rating', () => s.setMarks(many, { rating: 4 }));
+    expect(s.getSyncStatus().pendingOps).toBeLessThan(10);
+    expect(s.undoLibrary()).toBe('Rating');
+    expect(s.getView().assets.get(ids[0] ?? '')?.rating).toBe(0);
+  });
+
+  it('adds many photos to an album as one undo step, written in parts', async () => {
+    const s = await library();
+    const ids: string[] = [];
+    s.withoutLibraryHistory(() => {
+      for (let i = 0; i < OPS_PER_WRITE + 10; i++) ids.push(s.addAsset(photo(i)).assetId);
+    });
+    const album = s.createAlbum('All');
+    let heard = 0;
+    s.subscribe(() => heard++);
+    s.setAlbumMembers(album, ids.map((assetId) => ({ assetId, versionId: null })), true);
+    expect(heard).toBe(2); // once for the ops, once for the new undo step
+    expect(s.getView().albums.get(album)?.assetIds).toHaveLength(ids.length);
+    expect(s.undoLibrary()).toBe('Add to album');
+    expect(s.getView().albums.get(album)?.assetIds).toEqual([]);
+    expect(s.undoLibrary()).toBeNull();
+  });
+
+  it('runs a batch in parts as one undo step and tells listeners once', async () => {
+    const s = await library();
+    const ids: string[] = [];
+    s.withoutLibraryHistory(() => {
+      for (let i = 0; i < 25; i++) ids.push(s.addAsset(photo(i)).assetId);
+    });
+    let heard = 0;
+    s.subscribe(() => heard++);
+    const progress: number[] = [];
+    await s.batch(ids, (part) => s.setMarks(part, { rating: 5 }), { size: 10, label: 'Rating', onProgress: (done) => progress.push(done) });
+    expect(progress).toEqual([10, 20, 25]);
+    expect(heard).toBe(2); // the ops, then the undo step
+    expect(ids.every((id) => s.getView().assets.get(id)?.rating === 5)).toBe(true);
+    expect(s.undoLibrary()).toBe('Rating');
+    expect(ids.every((id) => s.getView().assets.get(id)?.rating === 0)).toBe(true);
+  });
+
+  it('keeps the parts of a refused batch as a step that can be undone', async () => {
+    const s = await library();
+    const ids: string[] = [];
+    s.withoutLibraryHistory(() => {
+      for (let i = 0; i < 6; i++) ids.push(s.addAsset(photo(i)).assetId);
+    });
+    let parts = 0;
+    const run = s.batch(
+      ids,
+      (part) => {
+        if (++parts === 2) throw new Error('refused');
+        s.setMarks(part, { rating: 2 });
+      },
+      { size: 3, label: 'Rating' },
+    );
+    await expect(run).rejects.toThrow('refused');
+    expect(s.getView().assets.get(ids[0] ?? '')?.rating).toBe(2);
+    expect(s.undoLibrary()).toBe('Rating');
+    expect(s.getView().assets.get(ids[0] ?? '')?.rating).toBe(0);
+  });
+});
+
+describe('history', () => {
+  it('goes to a step in one move, telling listeners once', async () => {
+    const s = await library();
+    const { versionId } = s.addAsset(photo(1));
+    for (let i = 1; i <= 5; i++) s.editRecipe(versionId, { 'tone.exposure': i / 10 }, `Exposure ${i}`);
+    const steps = s.history(versionId);
+    let heard = 0;
+    s.subscribe(() => heard++);
+    expect(s.goTo(versionId, steps[1]?.id ?? '')).toBe(true);
+    expect(heard).toBe(1);
+    expect(s.getView().versions.get(versionId)?.recipe.tone.exposure).toBeCloseTo(0.2);
+    expect(s.goTo(versionId, steps[3]?.id ?? '')).toBe(true);
+    expect(s.getView().versions.get(versionId)?.recipe.tone.exposure).toBeCloseTo(0.4);
+    expect(s.goTo(versionId, null)).toBe(true);
+    expect(s.getView().versions.get(versionId)?.recipe.tone.exposure).toBe(0);
+    expect(s.goTo(versionId, null)).toBe(false);
+    expect(s.goTo(versionId, 'unknown')).toBe(false);
   });
 });
