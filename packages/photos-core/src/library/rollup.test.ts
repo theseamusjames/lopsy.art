@@ -106,3 +106,24 @@ describe('roll-up in sync', () => {
     expect(a.getView().settings.size).toBe(7);
   });
 });
+
+describe('rollUpSegments over closed gaps', () => {
+  it('rolls up segments that hold fewer ops than their range, and empty ones', async () => {
+    const adapter = new TestAdapter();
+    const folder = await adapter.createFolder((await adapter.getRoot()).id, DEVICE);
+    const put = async (first: number, last: number, seqs: number[]) =>
+      adapter.createFile(
+        { parentId: folder.id, name: segmentName(first, last), mimeType: 'application/gzip' },
+        await encodeSegment(seqs.map((s) => op(s))),
+      );
+    await put(1, 1, [1]);
+    await put(2, 5, [5]);
+    await put(6, 8, []);
+    await put(9, 9, [9]);
+    const result = await rollUpSegments({ adapter, folderId: folder.id, deviceId: DEVICE, libraryId: 'lib', throughSeq: 100, minRun: 4 });
+    expect(result.created).toEqual([segmentName(1, 9)]);
+    const file = (await adapter.listChildren(folder.id))[0]!;
+    const decoded = await decodeSegment(await adapter.readContent(file.id), { device: DEVICE });
+    expect(decoded.ops.map((o) => o.seq)).toEqual([1, 5, 9]);
+  });
+});

@@ -414,7 +414,11 @@ export class SyncEngine {
       const lines = nextSegmentLines(this.outbox, 0, (op) => op.seq <= this.committedSeq);
       if (lines.length === 0) break;
       const last = (this.outbox[lines.length - 1] as OpEnvelope).seq;
-      const first = (this.outbox[0] as OpEnvelope).seq;
+      // Starts right after the last segment. Seqs between that and the first op were spent on
+      // nothing: no op holds them, and none ever will (seqs only grow, and every op not in
+      // storage is in the outbox, which is in seq order). So the segment declares the gap
+      // closed, and readers' vectors pass it instead of waiting for it for good.
+      const first = Math.min((this.outbox[0] as OpEnvelope).seq, this.bk.flushedSeq + 1);
       const folderId = await this.deviceFolder();
       const content = await encodeSegmentLines(lines);
       // A tab that lost the library while this was being prepared must not upload it.

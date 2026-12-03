@@ -1077,9 +1077,11 @@ class Session implements PhotosLibrarySession {
       envelopes.push(env);
       seq += 1;
     }
+    // Queued before anything is committed: if queueing throws, no seq is spent and nothing is applied,
+    // so this tab never shows a change other devices will not get.
+    this.engine.enqueue(envelopes, seq);
     this.nextSeq = seq;
     const changed = this.merge.applyOps(envelopes);
-    this.engine.enqueue(envelopes, this.nextSeq);
     if (this.cache.defer(changed)) this.notify();
     return envelopes;
   }
