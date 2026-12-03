@@ -143,6 +143,10 @@ interface Opened {
   readonly owner: string;
   readonly label: string;
   readonly tokenSource: GoogleTokenSource | null;
+  /** The device's copy of the library, when it was already opened to decide how to open (a remembered Drive library). */
+  readonly store?: IndexedDbLocalStore;
+  /** A sign-in started from the same click while the library opens from the device; sync goes on once it gives a token. */
+  readonly signingIn?: Promise<unknown>;
 }
 
 function today(): string {
@@ -257,7 +261,7 @@ export class RealBackend implements PhotosBackend {
     try {
       rawSession = await openLibrary({
         adapter: opened.adapter,
-        store: new IndexedDbLocalStore(libraryStoreName(kind, opened.owner)),
+        store: opened.store ?? new IndexedDbLocalStore(libraryStoreName(kind, opened.owner)),
         deviceName: describeDevice(navigator.userAgent),
         takeOver: options.takeOver === true,
       });
@@ -280,6 +284,16 @@ export class RealBackend implements PhotosBackend {
     saveLastConnection({ kind, label: opened.label, ...(kind === 'google-drive' ? { accountId: opened.owner } : {}) });
     this.current = session;
     this.startPreviewRefresh(session);
+    // Opened from the device before sign-in: once the click's sign-in gives a token, sync finds the library in Drive and goes on.
+    // Another account than the library's says so; a closed window or no network leaves Reconnect to do it.
+    if (opened.signingIn) {
+      void opened.signingIn.then(
+        () => session.syncNow(),
+        (error: unknown) => {
+          if (error instanceof AccountMismatchError) showErrorToast(error.message);
+        },
+      );
+    }
     return { session, accountLabel: opened.label };
   }
 
@@ -312,6 +326,20 @@ export class RealBackend implements PhotosBackend {
         const tokenOptions: { clientId: string; expectedAccountId?: string } = { clientId };
         if (last?.kind === 'google-drive' && last.accountId) tokenOptions.expectedAccountId = last.accountId;
         const tokenSource = new GoogleTokenSource(tokenOptions);
+        const known = tokenOptions.expectedAccountId;
+        if (known !== undefined) {
+          // This device has opened the account's library before: it opens from here at once, online or not,
+          // with no token yet (the library's first request finds none, so sync waits as paused). Google's
+          // window opens from the same click, in the background; offline, or closed, Reconnect does it later.
+          // The token source is pinned to the account, so only the library's own may write to it.
+          const store = new IndexedDbLocalStore(libraryStoreName(kind, known));
+          if ((await store.lastLayout().catch(() => null)) !== null) {
+            const adapter = new GoogleDriveAdapter({ tokenSource, label: DRIVE_LABEL, uploadSessions: new IndexedDbUploadSessionStore(uploadSessionStoreName(known)) });
+            const signingIn = tokenSource.requestInteractive();
+            signingIn.catch(() => undefined);
+            return { adapter, owner: known, label: DRIVE_LABEL, tokenSource, store, signingIn };
+          }
+        }
         let token: string;
         try {
           token = await tokenSource.requestInteractive();
