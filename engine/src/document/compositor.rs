@@ -2509,12 +2509,20 @@ pub(crate) fn convert_composite(engine: &mut EngineInner, conversion: crate::dev
 }
 
 /// The tone pass over the composite in place, with the RAW photo's profile
-/// when it is one.
-pub(crate) fn apply_tone(engine: &mut EngineInner) -> Result<(), String> {
-    expect_space(engine, CompositeSpace::Scene, "The tone pass");
+/// when it is one. With `raw_folded` the composite is still a RAW photo's
+/// linear camera RGB (the layers) and the pass runs the RAW step first
+/// (`develop::chain::raw_step_folds`).
+pub(crate) fn apply_tone(engine: &mut EngineInner, raw_folded: bool) -> Result<(), String> {
+    let space = if raw_folded { CompositeSpace::Layers } else { CompositeSpace::Scene };
+    expect_space(engine, space, "The tone pass");
     through_scratch_a(engine, |e| {
         let program = e.shaders.tone()?;
-        Ok(draw_scratch_a(e, crate::develop::tone::pass_for(e, &program, e.composite_texture, e.raw_develop.as_ref())))
+        let source = e.composite_texture;
+        let pass = match e.raw_develop.as_ref().filter(|_| raw_folded) {
+            Some(state) => crate::develop::tone::pass_with_raw_step(e, &program, source, state),
+            None => crate::develop::tone::pass_for(e, &program, source, e.raw_develop.as_ref()),
+        };
+        Ok(draw_scratch_a(e, pass))
     })?;
     engine.composite_space = CompositeSpace::Rendered;
     Ok(())

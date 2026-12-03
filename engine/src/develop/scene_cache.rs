@@ -15,7 +15,9 @@
 //! once a key has held for two frames running, so a drag of a scene
 //! setting (Exposure, noise reduction) pays no copy per frame; and only
 //! while some scene stage draws, the RAW step or a spot, noise reduction,
-//! defringe or haze. A frame that reads the input step's result (Auto white
+//! defringe or haze, and never when the RAW step is the only one: the tone
+//! pass runs it itself then (`chain::raw_step_folds`), which costs less
+//! than a copy back. A frame that reads the input step's result (Auto white
 //! balance's capture) runs the stages.
 
 use lopsy_core::camera_calibration::ProfileControls;

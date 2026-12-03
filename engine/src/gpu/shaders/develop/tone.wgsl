@@ -1,5 +1,7 @@
 // The develop chain's tone pass: scene linear Rec. 2020 to rendered linear
-// Rec. 2020 (engine/src/develop/tone.rs). First tone on scene data, the maths
+// Rec. 2020 (engine/src/develop/tone.rs). On a RAW document with nothing
+// between the RAW step and this pass, it reads linear camera RGB and runs
+// the RAW step's scene part first (u_rawStep). First tone on scene data, the maths
 // of lopsy_core::scene_tone: the photo's and the areas' exposure, white
 // balance and tone sliders blended per pixel through the areas' masks, a
 // gain, and the tone map on luminance in stops. Then the profile's part,
@@ -74,6 +76,15 @@ struct Params {
     u_hueSatDims: vec4<f32>,
     u_lookDims: vec4<f32>,
     u_tableInfo: vec4<f32>,
+    // The RAW step run here instead of in its own pass (engine develop/
+    // tone.rs, pass_with_raw_step): (1 = the source is linear camera RGB,
+    // 0, 0, 0); white balance, the camera matrix and the exposure gain as
+    // one matrix to scene linear Rec. 2020; the calibration's shadows
+    // tint and its constants, as raw_develop.wgsl has them.
+    u_rawStep: vec4<f32>,
+    u_rawMatrix: mat3x3<f32>,
+    u_shadowTint: vec4<f32>,
+    u_shadowConsts: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
@@ -364,6 +375,18 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let texel = vec2<i32>(position.xy);
     let c = textureLoad(u_tex, texel, 0);
     var rgb = c.rgb;
+
+    // The RAW step (raw_develop.wgsl with u_sceneOnly 1), when it is folded in.
+    if (params.u_rawStep.x == 1.0) {
+        rgb = params.u_rawMatrix * rgb;
+        if (params.u_shadowTint.w == 1.0) {
+            let k = params.u_shadowConsts;
+            let stops = log2(max(dot(rgb, params.u_luma), k.w) / k.z);
+            let t = clamp((stops - k.x) / (k.y - k.x), 0.0, 1.0);
+            let weight = 1.0 - t * t * (3.0 - 2.0 * t);
+            rgb = rgb * (vec3<f32>(1.0) + weight * (params.u_shadowTint.xyz - vec3<f32>(1.0)));
+        }
+    }
 
     // The camera profile's hue/saturation map, on scene data before every tone edit.
     if (params.u_hueSatDims.x > 0.0) {

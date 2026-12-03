@@ -269,13 +269,23 @@ fn enter(engine: &mut EngineInner, run: ChainRun) -> Result<(), String> {
 /// (noise reduction, defringe, haze) and the tone pass. The tone pass also holds tone on
 /// scene data; a photo that is not RAW runs it only when that has something
 /// to do. A live frame takes the scene image from `develop::scene_cache`
-/// when nothing it is made of changed since a frame kept it.
+/// when nothing it is made of changed since a frame kept it. When nothing
+/// would run between the RAW step and the tone pass ([`raw_step_folds`]),
+/// the tone pass runs the RAW step itself, and nothing is cached: the
+/// scene image would be the RAW step's alone, which the fold makes free.
 fn enter_working_space(engine: &mut EngineInner, run: ChainRun) -> Result<(), String> {
     let Some(ws) = engine.working_space else { return Ok(()) };
     let is_raw = engine.raw_develop.is_some();
-    let key = matches!(run, ChainRun::Live | ChainRun::LivePhoto).then(|| super::scene_cache::key(engine)).flatten();
+    let folds = raw_step_folds(engine);
+    let is_live = matches!(run, ChainRun::Live | ChainRun::LivePhoto);
+    let key = (is_live && !folds).then(|| super::scene_cache::key(engine)).flatten();
     let is_restored = key.as_ref().is_some_and(|key| super::scene_cache::restore(engine, key));
-    if !is_restored {
+    if folds {
+        // Nothing to keep: the scene image is never made.
+        if is_live {
+            super::scene_cache::forget(engine);
+        }
+    } else if !is_restored {
         // Whether every step drew: only then is the result worth keeping.
         let mut is_whole = true;
         let mut step = |what: &str, result: Result<(), String>| {
@@ -301,7 +311,6 @@ fn enter_working_space(engine: &mut EngineInner, run: ChainRun) -> Result<(), St
         step("Noise reduction", super::denoise::apply(engine))?;
         step("Defringe", super::defringe::apply(engine))?;
         step("Haze", super::detail::apply_haze(engine))?;
-        let is_live = matches!(run, ChainRun::Live | ChainRun::LivePhoto);
         match key {
             Some(key) if is_whole => super::scene_cache::offer(engine, key),
             // An export leaves the live frames' image as it is.
@@ -309,13 +318,36 @@ fn enter_working_space(engine: &mut EngineInner, run: ChainRun) -> Result<(), St
             _ => {}
         }
     }
-    engine.composite_space = CompositeSpace::Scene;
-    compositor::capture_into(engine, engine.scene_capture);
+    if !folds {
+        engine.composite_space = CompositeSpace::Scene;
+        compositor::capture_into(engine, engine.scene_capture);
+    }
     if is_raw || super::tone::scene_is_active(engine) {
-        run.settle("Tone", compositor::apply_tone(engine))?;
+        run.settle("Tone", compositor::apply_tone(engine, folds))?;
     }
     engine.composite_space = CompositeSpace::Rendered;
     Ok(())
+}
+
+/// Whether the tone pass runs the RAW step itself
+/// (`develop::tone::pass_with_raw_step`), saving a pass: with the working
+/// space, on a RAW document, when nothing between the two reads or draws
+/// the composite (spot fixes, the scene stages, a statistics read's
+/// capture of the scene image).
+pub fn raw_step_folds(engine: &EngineInner) -> bool {
+    engine.working_space.is_some()
+        && engine.raw_develop.is_some()
+        && engine.scene_capture.is_none()
+        && !super::spots::draws(engine)
+        && !scene_stages_draw(engine)
+}
+
+/// Whether any stage on scene data may draw. Noise reduction counts when
+/// its settings reduce noise, even if its model then keeps no level.
+fn scene_stages_draw(engine: &EngineInner) -> bool {
+    engine.detail.is_some_and(|d| d.reduces_noise())
+        || super::defringe::draws(engine)
+        || engine.local_contrast.is_some_and(|s| lopsy_core::linear_detail::haze_draws(&s))
 }
 
 /// `stages` over the composite; with the working space each stage that

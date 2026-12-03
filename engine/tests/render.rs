@@ -1878,6 +1878,36 @@ fn the_scene_raw_step_with_a_calibration_matches_its_cpu_reference() {
 }
 
 #[test]
+fn the_tone_pass_with_the_raw_step_folded_in_matches_the_two_passes() {
+    let size = 16u32;
+    let Some(mut engine) = engine(size, size) else { return };
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    // A curve, saturation and a calibration whose shadows tint is on.
+    let mut json = serde_json::to_value(develop_settings()).unwrap();
+    json["calibration"] = serde_json::json!({ "redHue": 60, "blueSaturation": 30, "shadowTint": -50 });
+    commands::develop::set_raw_develop_json(&mut engine, &json.to_string()).expect("develop");
+    let linear = linear_camera_rgb(size);
+    let src = float_texture(&mut engine, size, &linear);
+    let scene = engine.texture_pool.acquire(size, size).expect("texture");
+    let two = engine.texture_pool.acquire(size, size).expect("texture");
+    let one = engine.texture_pool.acquire(size, size).expect("texture");
+    let raw_program = engine.shaders.raw_develop().expect("compiles");
+    let tone_program = engine.shaders.tone().expect("compiles");
+    let state = engine.raw_develop.as_ref().expect("state");
+    let pass = lopsy_engine::develop::pass(&engine, &raw_program, src, state);
+    assert!(pass.draw(Target::Texture(scene)));
+    let pass = lopsy_engine::develop::tone::pass(&engine, &tone_program, scene, state);
+    assert!(pass.draw(Target::Texture(two)));
+    let pass = lopsy_engine::develop::tone::pass_with_raw_step(&engine, &tone_program, src, state);
+    assert!(pass.draw(Target::Texture(one)));
+    let (folded, apart) = (floats(&engine, one), floats(&engine, two));
+    assert!(apart.iter().zip(&linear).any(|(a, b)| (a - b).abs() > 0.05), "the passes change the picture");
+    // Apart, the scene image is stored in half floats between the passes.
+    assert_within_halves("tone pass with the RAW step folded in", &folded, &apart, 3.0);
+    assert_no_gpu_errors();
+}
+
+#[test]
 fn an_unedited_photo_comes_back_out_as_it_went_in_alpha_included() {
     let (w, h) = (16u32, 8u32);
     let Some(mut engine) = engine(w, h) else { return };

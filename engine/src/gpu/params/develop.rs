@@ -355,6 +355,10 @@ uniforms! {
         pub hue_sat_dims: [f32; 4],
         pub look_dims: [f32; 4],
         pub table_info: [f32; 4],
+        pub raw_step: [f32; 4],
+        pub raw_matrix: Mat3,
+        pub shadow_tint: [f32; 4],
+        pub shadow_consts: [f32; 4],
     }
 }
 
