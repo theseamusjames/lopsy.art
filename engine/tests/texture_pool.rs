@@ -143,3 +143,26 @@ fn the_sizes_in_rotation_are_reused_with_stale_sizes_present() {
     }
     assert!(counts.windows(2).skip(1).all(|pair| pair[0] == pair[1]), "live textures by round: {counts:?}");
 }
+
+/// A one- or two-channel texture is its own kind: never handed out for a
+/// four-channel one of the same size or the other way round, drawn into
+/// like any other, and refused an upload of RGBA rows.
+#[test]
+fn textures_of_fewer_channels_are_kept_apart_and_drawn_into() {
+    use lopsy_engine::gpu::Channels;
+    let Some(mut engine) = engine(8, 8) else { return };
+    let (w, h) = (8u32, 4u32);
+    let one = engine.texture_pool.acquire_channels(w, h, Channels::R).expect("acquire");
+    engine.texture_pool.release(one);
+    let four = engine.texture_pool.acquire(w, h).expect("acquire");
+    assert_ne!(four, one, "a free one-channel texture is not a four-channel one");
+    let again = engine.texture_pool.acquire_channels(w, h, Channels::R).expect("acquire");
+    assert_eq!(again, one, "a free one-channel texture is reused for one");
+    assert!(engine.texture_pool.upload_rgba_f32(again, 0, 0, 1, 1, &[1.0; 4]).is_err(), "no RGBA upload into one channel");
+    assert!(engine.gpu().clear(again, [0.5, 0.25, 0.0, 1.0]), "a pass draws into it");
+    let two = engine.texture_pool.acquire_channels(w, h, Channels::Rg).expect("acquire");
+    assert!(engine.gpu().clear(two, [0.5, 0.25, 0.0, 1.0]), "and into a two-channel one");
+    for handle in [again, two, four] {
+        engine.texture_pool.release(handle);
+    }
+}

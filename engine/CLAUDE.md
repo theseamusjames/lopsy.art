@@ -129,7 +129,7 @@ engine/
       shaders/        # WGSL source files (see below)
       webgl/          # The WebGL2 backend: the only code that names WebGL
         context.rs      # WebGL2 context wrapper, extension detection
-        texture_pool.rs # Texture allocation, RGBA8/RGBA16F, upload/read
+        texture_pool.rs # Texture allocation, RGBA8/RGBA16F (R16F/RG16F for `Channels`), upload/read
         framebuffer.rs  # FBO pool for render-to-texture
         program.rs      # Shader compilation, linking, uniform upload
         pass.rs         # What a pass does to the WebGL context
@@ -523,6 +523,7 @@ Effect images (glows, shadow, stroke) are cached per layer in the live composito
 ### FP16 / Wide Gamut
 
 - `texture_pool.rs` detects `EXT_color_buffer_float` and uses `RGBA16F` textures when available.
+- A pass that writes only one or two values draws into a texture of fewer channels (`acquire_channels`, `gpu::Channels`): `r16float` or `rg16float` (WebGL: `R16F`, `RG16F` where they can be drawn into, four channels otherwise and in an 8-bit pool). Sharpening's blurred luminance is one channel, the detail statistics and their blurs two. Only a four-channel texture is uploaded to or read back.
 - `engine-state.ts` sets `drawingBufferColorSpace = 'display-p3'` on capable displays.
 - With the develop working space on, the output step renders the live frame for the space `setScreenOutput` last said (sRGB or Display P3, SDR) before the final blit; the final blit's dither is the screen's only dither. While the canvas really is HDR (`screenIsHdr`) and the HDR view is on (`setDevelopHdr`), it renders for the HDR canvas instead: highlights above white up to a peak, sRGB curve extended past 1 (`develop/mod.rs`, "The screen"). `readHdrOutputF32` is the HDR picture for a file.
 - `final_blit.wgsl` passes values through without clamping. On the wgpu engine the canvas is HDR (`rgba16float`, extended tone mapping) while the display is (`screen-output.ts`, `setScreenOutput`), and the document's own adjustments then keep what they push above white (`OverWhite::Kept`). Without the working space everything else in the pipeline is 0..1: `docs/hdr-support.md` lists what HDR editing would need.

@@ -44,6 +44,9 @@ uniforms! {
     pub struct BlurAxisParams {
         pub dir: [f32; 2],
         pub sigma: f32,
+        /// Luminance weights in xyz and 1 in w to blur each tap's
+        /// luminance (in every channel); all 0 to blur the four channels.
+        pub luma: [f32; 4],
     }
 }
 

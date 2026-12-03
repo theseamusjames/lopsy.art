@@ -3,14 +3,25 @@ use std::cell::Cell;
 use lopsy_core::half::f32_to_f16;
 
 use crate::gpu::pool_policy::{self, FreeTexture};
+use crate::gpu::Channels;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextureHandle(pub usize);
 
-/// Every pooled texture is `rgba16float`, which WebGPU guarantees can be
+/// A pooled texture of four channels is `rgba16float`; of fewer,
+/// `rg16float` or `r16float` ([`format`]). WebGPU guarantees each can be
 /// rendered to, blended and filtered.
 pub(in crate::gpu) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const BYTES_PER_TEXEL: u32 = 8;
+
+/// The texture format of a pooled texture of `channels`.
+fn format(channels: Channels) -> wgpu::TextureFormat {
+    match channels {
+        Channels::Rgba => FORMAT,
+        Channels::Rg => wgpu::TextureFormat::Rg16Float,
+        Channels::R => wgpu::TextureFormat::R16Float,
+    }
+}
 
 /// Values converted per `write_texture` call when an upload is not already
 /// half floats (32 MB of them).
@@ -29,6 +40,7 @@ struct TextureEntry {
     view: wgpu::TextureView,
     width: u32,
     height: u32,
+    channels: Channels,
     in_use: bool,
     /// The pool's release count when it was last released (`pool_policy`).
     released: u64,
@@ -110,17 +122,24 @@ impl TexturePool {
         self.entries.iter().flatten().filter(|e| !e.in_use).count()
     }
 
-    /// A transparent `width` by `height` texture: a free one of that size
-    /// if the pool holds one, a new one otherwise. A reused texture keeps
-    /// the filter and wrap its last user set, as a WebGL texture does.
+    /// A transparent `width` by `height` texture of four channels: a free
+    /// one of that size if the pool holds one, a new one otherwise. A
+    /// reused texture keeps the filter and wrap its last user set, as a
+    /// WebGL texture does.
     pub fn acquire(&mut self, width: u32, height: u32) -> Result<TextureHandle, String> {
+        self.acquire_channels(width, height, Channels::Rgba)
+    }
+
+    /// As [`Self::acquire`], with `channels` channels ([`Channels`]). Only
+    /// a four-channel texture can be uploaded to or read back.
+    pub fn acquire_channels(&mut self, width: u32, height: u32, channels: Channels) -> Result<TextureHandle, String> {
         if width > self.max_size || height > self.max_size {
             return Err(format!("texture {width}x{height} exceeds the GPU limit of {}", self.max_size));
         }
         self.evict_excess_free_entries();
 
         let free = self.entries.iter().position(|slot| {
-            slot.as_ref().is_some_and(|entry| !entry.in_use && entry.width == width && entry.height == height)
+            slot.as_ref().is_some_and(|entry| !entry.in_use && (entry.width, entry.height, entry.channels) == (width, height, channels))
         });
         if let Some(index) = free {
             if let Some(entry) = self.entries[index].as_mut() {
@@ -138,7 +157,7 @@ impl TexturePool {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
+            format: format(channels),
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC
@@ -152,6 +171,7 @@ impl TexturePool {
             view,
             width,
             height,
+            channels,
             in_use: true,
             released: 0,
             sampling: Cell::default(),
@@ -205,9 +225,9 @@ impl TexturePool {
         for (index, entry) in self.entries.iter().enumerate() {
             let Some(entry) = entry else { continue };
             if entry.in_use {
-                in_use_texels += pool_policy::texels(entry.width, entry.height);
+                in_use_texels += pool_policy::texels(entry.width, entry.height, entry.channels);
             } else {
-                free.push(FreeTexture { index, width: entry.width, height: entry.height, released: entry.released });
+                free.push(FreeTexture { index, width: entry.width, height: entry.height, channels: entry.channels, released: entry.released });
             }
         }
         for index in pool_policy::free_textures_to_destroy(&free, in_use_texels) {
@@ -320,6 +340,9 @@ impl TexturePool {
         to_half: impl Fn(T) -> u16,
     ) -> Result<(), String> {
         let entry = self.entry(handle).ok_or("Texture not found")?;
+        if entry.channels != Channels::Rgba {
+            return Err("only a four-channel texture can be uploaded to".to_string());
+        }
         // An upload may cover part of it: the rest must be cleared first.
         self.flush(entry);
         if w == 0 || h == 0 {

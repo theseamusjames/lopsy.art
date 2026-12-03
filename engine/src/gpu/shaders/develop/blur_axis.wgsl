@@ -4,6 +4,10 @@ struct Params {
     // (1, 0) for horizontal, (0, 1) for vertical.
     u_dir: vec2<f32>,
     u_sigma: f32,
+    // Luminance weights in xyz and 1 in w: each tap's luminance is blurred
+    // instead, written to every channel (sharpening's first pass, into a
+    // one-channel texture). All 0: the four channels as they are.
+    u_luma: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
@@ -25,7 +29,11 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         }
         let w = exp(-f32(i * i) / (2.0 * sigma * sigma));
         let q = clamp(p + dir * i, vec2<i32>(0), size - 1);
-        acc += w * textureLoad(u_tex, q, 0);
+        var tap = textureLoad(u_tex, q, 0);
+        if (params.u_luma.w > 0.5) {
+            tap = vec4<f32>(dot(tap.rgb, params.u_luma.xyz));
+        }
+        acc += w * tap;
         total += w;
     }
     return acc / total;

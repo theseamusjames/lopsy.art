@@ -28,6 +28,33 @@ pub use backend::read::take_waiting_on;
 /// `webgl/read.rs`). Every wgpu read answers later already.
 pub use backend::read::deferred;
 
+/// How many channels a pooled texture holds. Most hold four; a pass that
+/// writes only one or two values asks for fewer (sharpening's blurred
+/// luminance, the detail statistics and their blurs), which is a half or a
+/// quarter of the memory and of what every read of it fetches. Sampled, a
+/// texture with fewer channels reads 0 in the missing colour channels and
+/// 1 in alpha; a pass that writes four values into it keeps the first ones.
+/// A GPU that cannot draw into one- and two-channel float textures, and an
+/// 8-bit pool, gives four channels whatever is asked: a pass reads the
+/// first channels, which hold the same values either way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Channels {
+    #[default]
+    Rgba,
+    Rg,
+    R,
+}
+
+impl Channels {
+    pub const fn count(self) -> u32 {
+        match self {
+            Channels::Rgba => 4,
+            Channels::Rg => 2,
+            Channels::R => 1,
+        }
+    }
+}
+
 /// Whether a pool of `use_float` textures can hold unclamped linear data:
 /// an error naming `what` for an 8-bit pool (WebGL without
 /// `EXT_color_buffer_float`), which clips every value to 0..1 in 1/255

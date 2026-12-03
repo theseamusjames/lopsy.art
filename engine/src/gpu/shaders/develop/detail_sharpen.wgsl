@@ -22,7 +22,8 @@ struct Params {
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
-// The image after a Gaussian of the sharpening radius, at full size.
+// The image's luminance (luma below) after a Gaussian of the sharpening
+// radius, at full size, in the red channel (a one-channel texture).
 @group(0) @binding(2) var u_blurred: texture_2d<f32>;
 
 //#include working_space
@@ -32,7 +33,7 @@ fn luma(c: vec3<f32>) -> f32 {
 }
 
 fn blurredLuma(p: vec2<i32>, size: vec2<i32>) -> f32 {
-    return luma(textureLoad(u_blurred, clamp(p, vec2<i32>(0), size - 1), 0).rgb);
+    return textureLoad(u_blurred, clamp(p, vec2<i32>(0), size - 1), 0).r;
 }
 
 @fragment

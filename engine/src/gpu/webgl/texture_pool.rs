@@ -1,6 +1,7 @@
 use web_sys::{WebGl2RenderingContext, WebGlTexture};
 
 use crate::gpu::pool_policy::{self, FreeTexture};
+use crate::gpu::Channels;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextureHandle(pub usize);
@@ -9,6 +10,8 @@ struct TextureEntry {
     texture: WebGlTexture,
     width: u32,
     height: u32,
+    /// What was asked for; the storage may hold more ([`TexturePool::storage_format`]).
+    channels: Channels,
     in_use: bool,
     /// The pool's release count when it was last released (`pool_policy`).
     released: u64,
@@ -57,6 +60,10 @@ pub struct TexturePool {
     /// Releases so far: each release stamps its entry with the next value.
     release_count: u64,
     use_float: bool,
+    /// Whether `R16F` and `RG16F` can be drawn into here, as
+    /// `EXT_color_buffer_float` promises (checked, as `RGBA16F` is): one-
+    /// and two-channel textures are four-channel ones otherwise.
+    has_small_float: bool,
     /// The GPU's `MAX_TEXTURE_SIZE`. An oversized `tex_storage_2d` call
     /// doesn't throw — it raises a GL error and leaves a texture with no
     /// storage that later uploads/readbacks trip over — so `acquire`
@@ -67,7 +74,9 @@ pub struct TexturePool {
 
 impl TexturePool {
     pub(in crate::gpu) fn new(gl: &WebGl2RenderingContext, use_float: bool, max_size: u32) -> Self {
-        Self { entries: Vec::new(), release_count: 0, use_float, max_size, gl: gl.clone() }
+        let has_small_float = use_float
+            && [WebGl2RenderingContext::R16F, WebGl2RenderingContext::RG16F].into_iter().all(|format| Self::is_renderable(gl, format));
+        Self { entries: Vec::new(), release_count: 0, use_float, has_small_float, max_size, gl: gl.clone() }
     }
 
     pub fn max_size(&self) -> u32 {
@@ -78,12 +87,17 @@ impl TexturePool {
     /// Some browsers report the extension but the FBO is incomplete.
     /// The probe texture is allocated as `acquire` allocates the pool's.
     pub(in crate::gpu) fn verify_float_renderable(gl: &WebGl2RenderingContext) -> bool {
+        Self::is_renderable(gl, WebGl2RenderingContext::RGBA16F)
+    }
+
+    /// Whether a texture of the sized `format` can be drawn into here.
+    fn is_renderable(gl: &WebGl2RenderingContext, format: u32) -> bool {
         let tex = match gl.create_texture() {
             Some(t) => t,
             None => return false,
         };
         gl.bind_texture(WebGl2RenderingContext::TEXTURE_2D, Some(&tex));
-        gl.tex_storage_2d(WebGl2RenderingContext::TEXTURE_2D, 1, WebGl2RenderingContext::RGBA16F, 4, 4);
+        gl.tex_storage_2d(WebGl2RenderingContext::TEXTURE_2D, 1, format, 4, 4);
         let fbo = match gl.create_framebuffer() {
             Some(f) => f,
             None => { gl.delete_texture(Some(&tex)); return false; }
@@ -107,12 +121,15 @@ impl TexturePool {
         self.use_float
     }
 
-    /// The sized format of the pool's textures, as `tex_storage_2d` takes it.
-    fn storage_format(&self) -> u32 {
-        if self.use_float {
-            WebGl2RenderingContext::RGBA16F
-        } else {
-            WebGl2RenderingContext::RGBA8
+    /// The sized format of a texture of `channels`, as `tex_storage_2d`
+    /// takes it: four 8-bit channels in an 8-bit pool, and four half floats
+    /// where one- and two-channel ones cannot be drawn into.
+    fn storage_format(&self, channels: Channels) -> u32 {
+        match (self.use_float, self.has_small_float, channels) {
+            (false, _, _) => WebGl2RenderingContext::RGBA8,
+            (true, true, Channels::R) => WebGl2RenderingContext::R16F,
+            (true, true, Channels::Rg) => WebGl2RenderingContext::RG16F,
+            (true, _, _) => WebGl2RenderingContext::RGBA16F,
         }
     }
 
@@ -141,11 +158,14 @@ impl TexturePool {
             .count()
     }
 
-    pub fn acquire(
-        &mut self,
-        width: u32,
-        height: u32,
-    ) -> Result<TextureHandle, String> {
+    /// A transparent `width` by `height` texture of four channels.
+    pub fn acquire(&mut self, width: u32, height: u32) -> Result<TextureHandle, String> {
+        self.acquire_channels(width, height, Channels::Rgba)
+    }
+
+    /// As [`Self::acquire`], with `channels` channels ([`Channels`]). Only
+    /// a four-channel texture can be uploaded to or read back.
+    pub fn acquire_channels(&mut self, width: u32, height: u32, channels: Channels) -> Result<TextureHandle, String> {
         // Evict the free entries `pool_policy` says to. This runs on every
         // acquire instead of on every release because `release` is called
         // from 100+ sites that don't have a gl context handy. Some delay
@@ -165,7 +185,7 @@ impl TexturePool {
         // Look for a free texture of matching size
         for (i, slot) in self.entries.iter_mut().enumerate() {
             if let Some(entry) = slot {
-                if !entry.in_use && entry.width == width && entry.height == height {
+                if !entry.in_use && (entry.width, entry.height, entry.channels) == (width, height, channels) {
                     entry.in_use = true;
                     // Clear via temporary FBO (works for both RGBA8 and RGBA16F)
                     let fbo = gl.create_framebuffer().ok_or("Failed to create temp FBO for clear")?;
@@ -201,7 +221,7 @@ impl TexturePool {
             gl.tex_storage_2d(
                 WebGl2RenderingContext::TEXTURE_2D,
                 1,
-                self.storage_format(),
+                self.storage_format(channels),
                 width as i32,
                 height as i32,
             );
@@ -228,10 +248,14 @@ impl TexturePool {
             WebGl2RenderingContext::CLAMP_TO_EDGE as i32,
         );
 
+        // Unbound before the texture moves into its entry and the slot is handed out (`&mut self`).
+        drop(_bound);
+
         let new_entry = TextureEntry {
             texture,
             width,
             height,
+            channels,
             in_use: true,
             released: 0,
         };
@@ -291,9 +315,9 @@ impl TexturePool {
         for (index, entry) in self.entries.iter().enumerate() {
             let Some(entry) = entry else { continue };
             if entry.in_use {
-                in_use_texels += pool_policy::texels(entry.width, entry.height);
+                in_use_texels += pool_policy::texels(entry.width, entry.height, entry.channels);
             } else {
-                free.push(FreeTexture { index, width: entry.width, height: entry.height, released: entry.released });
+                free.push(FreeTexture { index, width: entry.width, height: entry.height, channels: entry.channels, released: entry.released });
             }
         }
         for index in pool_policy::free_textures_to_destroy(&free, in_use_texels) {
@@ -311,6 +335,15 @@ impl TexturePool {
             report_misuse("read after release", handle);
         }
         Some(&entry.texture)
+    }
+
+    /// The texture an upload writes: only a four-channel one takes RGBA rows.
+    fn uploadable(&self, handle: TextureHandle) -> Result<&WebGlTexture, String> {
+        let entry = self.entries.get(handle.0).and_then(|e| e.as_ref()).ok_or("Texture not found")?;
+        if entry.channels != Channels::Rgba {
+            return Err("only a four-channel texture can be uploaded to".to_string());
+        }
+        self.get(handle).ok_or_else(|| "Texture not found".to_string())
     }
 
     pub fn get_size(&self, handle: TextureHandle) -> Option<(u32, u32)> {
@@ -402,7 +435,7 @@ impl TexturePool {
         data: &[u8],
     ) -> Result<(), String> {
         let gl = &self.gl;
-        let texture = self.get(handle).ok_or("Texture not found")?;
+        let texture = self.uploadable(handle)?;
         let _bound = BoundTexture::bind(gl, texture);
 
         if self.use_float {
@@ -443,7 +476,7 @@ impl TexturePool {
         data: &[f32],
     ) -> Result<(), String> {
         let gl = &self.gl;
-        let texture = self.get(handle).ok_or("Texture not found")?;
+        let texture = self.uploadable(handle)?;
         let _bound = BoundTexture::bind(gl, texture);
 
         if self.use_float {
@@ -476,7 +509,7 @@ impl TexturePool {
         h: u32,
     ) -> Result<(), String> {
         let gl = &self.gl;
-        let texture = self.get(handle).ok_or("Texture not found")?;
+        let texture = self.uploadable(handle)?;
         let (tw, th) = self.get_size(handle).ok_or("Texture not found")?;
         if (tw, th) != (w, h) || (canvas.width(), canvas.height()) != (w, h) {
             return Err(format!(
@@ -614,7 +647,7 @@ impl TexturePool {
         data: &[u16],
     ) -> Result<(), String> {
         let gl = &self.gl;
-        let texture = self.get(handle).ok_or("Texture not found")?;
+        let texture = self.uploadable(handle)?;
         let _bound = BoundTexture::bind(gl, texture);
 
         if self.use_float {
