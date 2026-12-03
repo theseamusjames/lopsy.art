@@ -10,7 +10,7 @@ import type { ReceivedSave } from '@lopsy/handoff/photos';
 import { FakeWindow } from '@lopsy/handoff/fake-window.test-helper';
 import { STABLE_READ_ATTEMPTS, editInLopsy, lopsyUrlFor, readStableDocument } from './send-to-lopsy';
 import { documentStem, freeStem, pngSize, storeLopsySave } from './store-lopsy-save';
-import { hrefWithoutReceive, startHandoffReceiver } from './receiver';
+import { DECLINED_ERROR, hrefWithoutReceive, startHandoffReceiver } from './receiver';
 
 const PHOTOS = 'https://photos.example/';
 const LOPSY = 'https://lopsy.example/';
@@ -558,7 +558,8 @@ describe('storeLopsySave without a source', () => {
 });
 
 describe('the ?receive= page', () => {
-  it('strips the parameter, says ready to Lopsy and stores its save', async () => {
+  /** A receive page Lopsy opened; `send` posts one save from Lopsy and waits for the page to settle. */
+  function receivePage(confirmAdd: (save: ReceivedSave) => Promise<boolean>) {
     const lopsy = new FakeWindow(LOPSY);
     const page = new FakeWindow(`${PHOTOS}?receive=h-123&view=grid#top`);
     page.opener = lopsy.peerFor(page);
@@ -567,50 +568,79 @@ describe('the ?receive= page', () => {
       session,
       lopsyUrl: LOPSY,
       previewRenderer,
+      confirmAdd,
       location: page.location,
       history: { replaceState },
       window: page,
     })!;
-    expect(receiver).not.toBeNull();
-    expect(replaceState).toHaveBeenCalledWith(null, '', '/?view=grid#top');
-    expect(receiver.getState()).toEqual({ kind: 'waiting' });
     const states: string[] = [];
     const settled = new Promise<void>((resolve) => {
       receiver.subscribe(() => {
-        states.push(receiver.getState().kind);
-        if (receiver.getState().kind !== 'saving') resolve();
+        const { kind } = receiver.getState();
+        states.push(kind);
+        if (kind !== 'saving' && kind !== 'confirming') resolve();
       });
     });
-
-    // Lopsy's side: it opened this page and sends once it says ready.
-    const message = {
-      protocol: 1,
-      type: 'lopsy:save',
-      id: 'h-123',
-      saveId: 's-1',
-      name: 'Collage',
-      lopsy: lopsyFile(4),
-      render: png16(300, 200),
+    const send = async (fields: Record<string, unknown> = {}) => {
+      // Lopsy's side: it opened this page and sends once it says ready.
+      const message = { protocol: 1, type: 'lopsy:save', id: 'h-123', saveId: 's-1', name: 'Collage', lopsy: lopsyFile(4), render: png16(300, 200), ...fields };
+      await flush();
+      page.peerFor(lopsy).postMessage(message, page.origin);
+      await flush(10);
+      await settled;
+      await flush();
+      return lopsy.posts.find((p) => (p.data as { type: string }).type === 'photos:saved')?.data;
     };
+    return { lopsy, receiver, replaceState, states, send };
+  }
+
+  it('strips the parameter, says ready to Lopsy, and stores a save with no source once the user agrees', async () => {
+    const confirmAdd = vi.fn(async () => true);
+    const { lopsy, receiver, replaceState, states, send } = receivePage(confirmAdd);
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/?view=grid#top');
+    expect(receiver.getState()).toEqual({ kind: 'waiting' });
     await flush();
     const ready = lopsy.posts.find((p) => (p.data as { type: string }).type === 'photos:ready');
     expect(ready?.targetOrigin).toBe('https://lopsy.example');
-    page.peerFor(lopsy).postMessage(message, page.origin);
-    await flush(10);
-    await settled;
-    await flush();
-    expect(states).toEqual(['saving', 'saved']);
+    const answer = await send();
+    expect(confirmAdd).toHaveBeenCalledWith(expect.objectContaining({ name: 'Collage' }));
+    expect(states).toEqual(['confirming', 'saving', 'saved']);
     const state = receiver.getState();
     expect(state.kind).toBe('saved');
     if (state.kind !== 'saved') return;
     expect(session.getView().assets.get(state.stored.documentId)).toMatchObject({ kind: 'document', width: 300, height: 200 });
-    const answer = lopsy.posts.find((p) => (p.data as { type: string }).type === 'photos:saved');
-    expect(answer?.data).toMatchObject({ ok: true, documentId: state.stored.documentId });
+    expect(answer).toMatchObject({ ok: true, documentId: state.stored.documentId });
+  });
+
+  it('stores nothing when the user declines, and tells Lopsy', async () => {
+    const { states, send } = receivePage(async () => false);
+    const answer = await send();
+    expect(states).toEqual(['confirming', 'declined']);
+    expect(answer).toMatchObject({ ok: false, error: DECLINED_ERROR });
+    expect([...session.getView().assets.values()].filter((a) => a.kind === 'document')).toEqual([]);
+    expect((await adapter.listChildren(session.layout.documentsId)).filter((f) => !f.trashed)).toEqual([]);
+  });
+
+  it('asks about a save whose source is another library’s', async () => {
+    const confirmAdd = vi.fn(async () => false);
+    const { send } = receivePage(confirmAdd);
+    await send({ source: { libraryId: 'other', assetId: 'a', versionId: 'v', recipeHash: 'h' } });
+    expect(confirmAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores a save from a photo of this library without asking', async () => {
+    const { assetId, versionId } = await addOriginal();
+    const confirmAdd = vi.fn(async () => false);
+    const { states, send } = receivePage(confirmAdd);
+    const answer = await send({ source: { libraryId: session.libraryId, assetId, versionId, recipeHash: 'h' } });
+    expect(confirmAdd).not.toHaveBeenCalled();
+    expect(states).toEqual(['saving', 'saved']);
+    expect(answer).toMatchObject({ ok: true });
   });
 
   it('does nothing on a page without the parameter', () => {
     expect(
-      startHandoffReceiver({ session, lopsyUrl: LOPSY, previewRenderer, location: { href: `${PHOTOS}?view=grid` } }),
+      startHandoffReceiver({ session, lopsyUrl: LOPSY, previewRenderer, confirmAdd: async () => true, location: { href: `${PHOTOS}?view=grid` } }),
     ).toBeNull();
   });
 
@@ -618,7 +648,15 @@ describe('the ?receive= page', () => {
     const lopsy = new FakeWindow(LOPSY);
     const page = new FakeWindow(`${PHOTOS}?receive=h-9`);
     page.opener = lopsy.peerFor(page);
-    const receiver = startHandoffReceiver({ session, lopsyUrl: LOPSY, previewRenderer, location: page.location, timeoutMs: 1000, window: page })!;
+    const receiver = startHandoffReceiver({
+      session,
+      lopsyUrl: LOPSY,
+      previewRenderer,
+      confirmAdd: async () => true,
+      location: page.location,
+      timeoutMs: 1000,
+      window: page,
+    })!;
     await flush(1001);
     expect(receiver.getState()).toMatchObject({ kind: 'failed' });
   });

@@ -1927,7 +1927,12 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   next save.
 - **Add to Photonamous** (Lopsy's File menu) and saves from a Lopsy tab
   whose Photonamous tab is gone open Photonamous at `?receive=<id>`, which stores
-  the save and says so in a toast.
+  the save and says so in a toast. A save that names no photo or document
+  of this library (Add to Photonamous, or one from another library) is
+  stored only when the user agrees: a toast that stays asks "Lopsy sent
+  “<name>”. Add it to the library?" with **Add to library**; dismissing it
+  declines, the toast says "Not added to the library: <name>" and Lopsy is
+  told. A save's `.lopsy` and render may be at most 512 MB each.
 - **Grade in Photonamous** (Lopsy's Layer menu and layer right-click
   menu): opens Photonamous at `?grade=<id>`, straight into the Edit view on
   that layer with no library or start screen. The layer arrives at

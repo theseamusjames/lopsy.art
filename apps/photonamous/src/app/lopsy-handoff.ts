@@ -11,6 +11,7 @@ import { createBrowserPreviewRenderer } from '@lopsy/photos-core/import/browser-
 import { HandoffError } from '@lopsy/handoff/channel';
 import { editInLopsy, lopsyUrl } from '../handoff/send-to-lopsy';
 import { startHandoffReceiver, type HandoffReceiver, type ReceiverState } from '../handoff/receiver';
+import { confirmAddToLibrary } from '../handoff/confirm-add';
 import type { StoredLopsySave } from '../handoff/store-lopsy-save';
 import { getExportRenderer } from './export-renderer-registry';
 import { getBackend } from './backend-registry';
@@ -50,6 +51,11 @@ export function receiverMessage(state: ReceiverState): string | null {
   switch (state.kind) {
     case 'waiting':
       return 'Receiving from Lopsy…';
+    case 'confirming':
+      // The question is a toast of its own (confirmAddToLibrary).
+      return null;
+    case 'declined':
+      return `Not added to the library: ${state.name}`;
     case 'saving':
       return `Saving “${state.name}” from Lopsy…`;
     case 'saved':
@@ -195,6 +201,7 @@ export function startReceiving(session: LibrarySession): void {
     session: unguarded(session),
     lopsyUrl: lopsyUrl(),
     previewRenderer,
+    confirmAdd: (save) => confirmAddToLibrary(save.name),
     location: window.location,
     history: window.history,
   });

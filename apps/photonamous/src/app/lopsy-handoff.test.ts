@@ -30,6 +30,8 @@ describe('Lopsy handoff words', () => {
 
   it('follows the receiver', () => {
     expect(receiverMessage({ kind: 'waiting' })).toBe('Receiving from Lopsy…');
+    expect(receiverMessage({ kind: 'confirming', name: 'Poster' })).toBeNull();
+    expect(receiverMessage({ kind: 'declined', name: 'Poster' })).toBe('Not added to the library: Poster');
     expect(receiverMessage({ kind: 'saved', name: 'Poster', stored: stored('updated') })).toBe('Saved from Lopsy: Poster');
     expect(receiverMessage({ kind: 'failed', error: 'no room' })).toBe('Saving from Lopsy failed: no room');
   });
