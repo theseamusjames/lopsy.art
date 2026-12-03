@@ -223,6 +223,22 @@ describe('createEncodeClient', () => {
     expect(workers).toHaveLength(1);
   });
 
+  it('ends a worker whose module trapped, and the next job starts another', async () => {
+    const { encoder, workers } = client();
+    const tiff = encoder.encodeTiff16(picture(), 0);
+    await tick();
+    const [worker] = workers;
+    worker?.reply({ kind: 'error', id: lastJob(worker).id, message: 'unreachable', trapped: true });
+    await expect(tiff).rejects.toThrow('unreachable');
+    expect(worker?.isTerminated).toBe(true);
+    const png = encoder.encodePng16(picture(), 0);
+    await tick();
+    expect(workers).toHaveLength(2);
+    const second = workers[1];
+    second?.reply({ kind: 'file', id: lastJob(second).id, bytes: Uint8Array.of(2) });
+    expect(await png).toEqual(Uint8Array.of(2));
+  });
+
   it('ends the worker when a job is aborted while it encodes, and the next job starts another', async () => {
     const { encoder, workers } = client();
     const abort = new AbortController();

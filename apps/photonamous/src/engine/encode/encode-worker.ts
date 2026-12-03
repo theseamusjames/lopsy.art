@@ -60,6 +60,6 @@ self.onmessage = (e: MessageEvent<EncodeWorkerRequest>) => {
     if (result.kind === 'file') reply({ kind: 'file', id: req.id, bytes: result.bytes }, transfer);
     else reply({ kind: 'gain-map', id: req.id, map: result.map }, transfer);
   } catch (err) {
-    reply({ kind: 'error', id: req.id, message: messageOf(err) });
+    reply({ kind: 'error', id: req.id, message: messageOf(err), trapped: err instanceof WebAssembly.RuntimeError });
   }
 };
