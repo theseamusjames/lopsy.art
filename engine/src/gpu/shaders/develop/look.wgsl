@@ -79,6 +79,17 @@ fn toLab(c: vec3<f32>) -> vec3<f32> {
     return params.u_labFromLms * vec3<f32>(cbrtOdd(lms.x), cbrtOdd(lms.y), cbrtOdd(lms.z));
 }
 
+// The hue of an OkLab colour in degrees. atan2(0, 0) is whatever the GPU
+// makes of it (NaN on Metal), and a hue read at NaN turns the pixel NaN
+// even where its weight is 0. A colour with no chroma at all (black) has
+// hue 0, as the reference's atan2 gives.
+fn labHue(lab: vec3<f32>) -> f32 {
+    if (lab.y == 0.0 && lab.z == 0.0) {
+        return 0.0;
+    }
+    return degrees(atan2(lab.z, lab.y));
+}
+
 fn fromLab(lab: vec3<f32>) -> vec3<f32> {
     let l = params.u_lmsFromLab * lab;
     return params.u_rgbFromLms * (l * l * l);
@@ -145,7 +156,7 @@ fn bandWeights(hue: f32) -> BandWeights {
 fn monoStep(c: vec3<f32>) -> vec3<f32> {
     let lab = toLab(c);
     let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
-    let bw = bandWeights(degrees(atan2(lab.z, lab.y)));
+    let bw = bandWeights(labHue(lab));
     let m = (1.0 - bw.w1) * monoMixValue(bw.i0) + bw.w1 * monoMixValue(bw.i1);
     let k = params.u_monoConsts;
     let stops = m / 100.0 * k.x * smoothstep1(0.0, k.y, chroma);
@@ -159,7 +170,7 @@ fn monoStep(c: vec3<f32>) -> vec3<f32> {
 fn colorStep(c: vec3<f32>, sat: f32, vib: f32) -> vec3<f32> {
     let lab = toLab(c);
     let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
-    let hue = degrees(atan2(lab.z, lab.y));
+    let hue = labHue(lab);
     var dh = 0.0;
     var ds = 0.0;
     var dl = 0.0;
@@ -301,14 +312,7 @@ fn colorCurvesStep(c: vec3<f32>) -> vec3<f32> {
     let k4 = params.u_colorCurveConsts;
     let lab = toLab(c);
     let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
-    // atan2(0, 0) is whatever the GPU makes of it (NaN on Metal), and a hue
-    // curve read at NaN turns the pixel NaN even where its weight is 0. A
-    // pixel with no chroma at all (black) has hue 0, as the reference's
-    // atan2 gives.
-    var hue = 0.0;
-    if (lab.y != 0.0 || lab.z != 0.0) {
-        hue = degrees(atan2(lab.z, lab.y));
-    }
+    let hue = labHue(lab);
     let w = smoothstep1(k4.z, k4.w, chroma);
     var dh = 0.0;
     var k = 1.0;

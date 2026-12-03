@@ -78,7 +78,12 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let lin = vec3<f32>(srgbToLinear(src.r), srgbToLinear(src.g), srgbToLinear(src.b));
     let lab = linearToOklab(lin);
     let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
-    let hueDeg = atan2(lab.z, lab.y) * (180.0 / PI);
+    // atan2(0, 0) is whatever the GPU makes of it (NaN on Metal): a colour
+    // with no chroma at all (black) has hue 0, as the reference's atan2 gives.
+    var hueDeg = 0.0;
+    if (lab.y != 0.0 || lab.z != 0.0) {
+        hueDeg = atan2(lab.z, lab.y) * (180.0 / PI);
+    }
 
     // The two bands around the hue and the smoothstep weight of the upper one.
     var h = hueDeg - 360.0 * floor(hueDeg / 360.0);
