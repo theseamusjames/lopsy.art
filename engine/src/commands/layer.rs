@@ -936,7 +936,8 @@ fn place_crop<T: Copy + Default>(rect: BlobRect, cropped: &[T]) -> Result<Vec<T>
 /// A layer's content-cropped pixels as a 16-bit blob, LZ4-compressed
 /// (flags 2), that `uploadLayerPixelsCompressedU16` takes back. Used for
 /// the CPU-side backup taken when the tab loses focus, which holds every
-/// raster layer at once (#973).
+/// raster layer at once (#973). Empty for a layer with no texture or no
+/// content; a read that fails is an error, not an empty blob.
 pub fn read_layer_pixels_lz4_u16(engine: &EngineInner, layer_id: &str) -> Read<Vec<u8>> {
     let tex = match engine.layer_textures.get(layer_id) {
         Some(&t) => t,
@@ -946,7 +947,7 @@ pub fn read_layer_pixels_lz4_u16(engine: &EngineInner, layer_id: &str) -> Read<V
     if w == 0 || h == 0 {
         return Read::ready(Ok(Vec::new()));
     }
-    layer_manager::read_pixels_u16(engine, layer_id).map(move |pixels| lz4_u16_blob(pixels, w, h)).or(Vec::new())
+    layer_manager::read_pixels_u16(engine, layer_id).map(move |pixels| lz4_u16_blob(pixels, w, h))
 }
 
 /// A `w` by `h` layer's 16-bit pixels cropped to their content and packed

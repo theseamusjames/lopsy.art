@@ -67,7 +67,10 @@ pub const MAX_SAMPLE_SIZE: u32 = 101;
 /// centred on (`x`, `y`), over the part of it that is in the document:
 /// pixels past the photo's edge are not counted, so the readout at an edge
 /// is the photo's colour, not darkened by the outside. Transparent black
-/// when the square misses the document.
+/// when the square misses the document. A read that fails is an error,
+/// never a colour: with the working space, so is a rendered image that
+/// could not be drawn for it (the composite then holds linear data, which
+/// would read as the wrong colour).
 pub fn sample_color(engine: &mut EngineInner, x: f64, y: f64, sample_size: u32) -> Read<Vec<u8>> {
     crate::document::compositor::want_rendered(engine);
     let size = sample_size.clamp(1, MAX_SAMPLE_SIZE);
@@ -81,12 +84,15 @@ pub fn sample_color(engine: &mut EngineInner, x: f64, y: f64, sample_size: u32) 
     };
     // With the develop working space, the image as the output step renders
     // it for sRGB, whatever the screen is (`compositor::statistics_image`).
-    let source = crate::document::compositor::statistics_image(engine, Some(rect)).unwrap_or(engine.composite_texture);
+    let source = match crate::document::compositor::statistics_image(engine, Some(rect)) {
+        Some(rendered) => rendered,
+        None if engine.develop.working_space.is_some() => return Read::failed("The rendered image could not be drawn for the readout".to_string()),
+        None => engine.composite_texture,
+    };
 
     engine
         .gpu()
         .read_rgba(source, rect.x, rect.y, rect.width, rect.height)
-        .or(vec![0u8; (rect.width * rect.height * 4) as usize])
         .map(move |pixels| average_sample(pixels, doc_color_mode))
 }
 
