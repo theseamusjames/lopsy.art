@@ -42,7 +42,8 @@ export interface ReadbackQueue<E> {
    * answers with a parked command, which this waits out. On WebGL the read
    * has usually already happened and the Promise is resolved (or rejected,
    * if the read threw) on return; the exports declared with
-   * `deferred_readback_export!` (thumbnails, the lazy mask read) park there
+   * `deferred_readback_export!` (thumbnails, the lazy mask read, the
+   * eyedropper, Photonamous' statistics) park there
    * too, until their fence signals.
    *
    * `order` matters only while a readback is out, so only on wgpu. A
@@ -62,7 +63,7 @@ export interface ReadbackQueue<E> {
    * How many readbacks are out: commands the engine has parked until their
    * pixels arrive, plus one while in-turn reads are waiting their turn or
    * a caller has yet to act on one that just answered. On WebGL only the
-   * deferred reads (thumbnails, the lazy mask read) park.
+   * deferred reads (thumbnails, the lazy mask read, the eyedropper) park.
    */
   parkedCount(): number;
 }

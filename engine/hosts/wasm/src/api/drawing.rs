@@ -3,7 +3,7 @@
 
 use wasm_bindgen::prelude::*;
 
-use crate::readback::{read, readback_export};
+use crate::readback::{deferred_readback_export, read};
 use crate::Engine;
 
 #[wasm_bindgen(js_name = "renderLinearGradient")]
@@ -56,7 +56,7 @@ pub fn compute_radial_gradient_t(px: f64, py: f64, cx: f64, cy: f64, radius: f64
     lopsy_engine::commands::drawing::compute_radial_gradient_t(px, py, cx, cy, radius)
 }
 
-readback_export! {
+deferred_readback_export! {
     /// The pixel readout: `[r, g, b, a]`, 8-bit sRGB, the average of the
     /// `sampleSize × sampleSize` square of document pixels centred on
     /// (`x`, `y`). With the develop working space, of the last live frame's

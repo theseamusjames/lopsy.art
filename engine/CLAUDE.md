@@ -449,9 +449,14 @@ On WebGL a read answers at once, blocking on whatever the GPU still has
 queued. An export declared with `deferred_readback_export!` instead runs
 its command inside `gpu::deferred`: the read goes into a pixel-pack buffer
 behind a fence (`gpu/webgl/read.rs`) and the export answers later, as on
-WebGPU. Use it only for reads nothing inside the engine waits on (the
-thumbnails and the lazy mask read), and type the export in `wasm-bridge.ts`
-with `answersLater`.
+WebGPU. Both a pass's `read_back` and a texture's `read_rgba`,
+`read_rgba_u16` and `read_rgba_f32` take that path inside it. Use it only
+for reads nothing inside the engine waits on (the thumbnails, the lazy
+mask read, and Photonamous' statistics and pickers: the histograms, the
+pixel readout, Auto's scene reads, the white-balance and range pickers,
+the spot source and perspective's lines), and type the export with
+`answersLater` (`wasm-bridge.ts`, or Photonamous' `src/engine/wasm.ts`).
+`-> Result<T>` throws its error; `-> T` answers `T::default()`.
 
 ### Hosts
 
