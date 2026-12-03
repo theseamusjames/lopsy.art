@@ -1,30 +1,45 @@
-//! One RAW interface over every format the develop chain takes: RAF, DNG
-//! and Sony ARW. A host asks for a file's format ([`sniff`]), prepares it
-//! once ([`prepare`]: the plane, the parameters as the format's own JSON,
-//! and a [`RawDescription`] of everything the app needs to show and develop
-//! it), then renders bands and the binned first view through functions that
-//! take the format and its parameters string ([`render_linear_band`],
-//! [`render_binned_linear`], [`plan_bands`], [`render_finished_band`]).
+//! One RAW interface over every format the develop chain takes: RAF, DNG,
+//! Sony ARW, Canon CR2 and Nikon NEF. A host asks for a file's format
+//! ([`sniff`]), prepares it once ([`prepare`]: the plane, the parameters as
+//! the format's own JSON, and a [`RawDescription`] of everything the app
+//! needs to show and develop it), then renders bands and the binned first
+//! view through functions that take the format and its parameters string
+//! ([`render_linear_band`], [`render_binned_linear`], [`plan_bands`],
+//! [`render_finished_band`]).
 //!
-//! Each format implements [`RawFormat`] by delegating to its own decoder and
-//! nothing else (`raf.rs`, `dng.rs`, `arw.rs`): RAF's parameters are exactly
-//! the string `rafPrepare` writes, and its renders exactly `raf::develop`'s.
+//! Each format implements [`RawFormat`] by delegating to its own decoder
+//! (`raf.rs`, `dng.rs`); ARW, CR2 and NEF are [`bayer::BayerReader`]s
+//! (`arw.rs`, `cr2.rs`, `nef.rs`), which share one plane, one set of
+//! parameters and one adapter (`bayer`). RAF's parameters are exactly the
+//! string `rafPrepare` writes, and its renders exactly `raf::develop`'s.
 //! The parameters travel as the format's own JSON, with the format named
 //! beside them, rather than as one tagged enum, so no format's floats are
 //! parsed twice on their way to a worker.
 //!
+//! What every format shares lives here too: bands (`band`), the prepared
+//! plane and its renders (`plane`), the Bayer demosaic (`demosaic`),
+//! clipped-channel reconstruction (`highlights`), the develop settings and
+//! profiles (`settings`), the CPU reference of the GPU's RAW step
+//! (`stage`), the Standard curve (`standard`), the opening exposure
+//! matched to the camera's preview (`preview`) and white balance in the
+//! recipe's units (`white_balance`). The containers files are stored in
+//! are `crate::container`.
+//!
 //! **White balance** stays in the recipe's relative units for every format
 //! (`white_balance`); what differs is the model the description reports:
-//! the matrix is fixed (RAF, an ARW without measured colour) or follows the
-//! white (DNG, a measured ARW), and Kelvin is fitted (RAF), measured (DNG,
+//! the matrix is fixed (RAF, CR2, NEF, an ARW without measured colour) or
+//! follows the white (DNG, a measured ARW), and Kelvin is fitted (RAF), measured (DNG,
 //! measured ARW) or absent.
 //!
-//! **A fourth format** brings a decoder under `core/src/<fmt>/`, an `impl
-//! RawFormat`, one [`RawFormatId`] variant, one [`sniff`] arm and the arms of
-//! the `dispatch!` matches below (the compiler lists every one).
+//! **Another format** brings a decoder under `core/src/<fmt>/`, an `impl
+//! RawFormat` (or, for a Bayer file without a calibration of its own, an
+//! `impl bayer::BayerReader`), one [`RawFormatId`] variant, one [`sniff`]
+//! arm and the arms of the `dispatch!` matches below (the compiler lists
+//! every one).
 
 pub mod arw;
 pub mod band;
+pub mod bayer;
 pub mod cr2;
 pub mod demosaic;
 pub mod dng;

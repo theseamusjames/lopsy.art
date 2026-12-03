@@ -30,7 +30,7 @@ mod samples;
 
 use std::path::PathBuf;
 
-use lopsy_core::nef::{self, linear as nef_linear};
+use lopsy_core::nef;
 use lopsy_core::raw::{self, RawFormatId};
 
 #[path = "support/raw_compare.rs"]
@@ -153,12 +153,12 @@ fn real_nefs_decode_and_match_the_cameras_rendering() {
         let (worst_row, worst_ratio) = worst_row_ratio(prep.plane(), pw, ph);
         assert!(worst_ratio < 4.0, "{name}: row {worst_row} is {worst_ratio:.1} times rougher than the median row");
         let raw::Prepared::Nef(p) = &prep.prepared else { panic!("{name}: not prepared as a NEF") };
-        let defaults = nef_linear::develop_defaults_with(&p.params, &raw::OpeningLook::default());
+        let defaults = raw::bayer::develop_defaults_with(&p.params, &raw::OpeningLook::default());
         // The interface adds the noise measured from the plane
         // (`noise_profile`), which the NEF decode alone does not measure.
         assert!(d.develop_defaults.noise.is_some(), "{name}: no noise profile");
         assert_eq!(d.develop_defaults, lopsy_core::raw::settings::RawDevelopSettings { noise: d.develop_defaults.noise, ..defaults.clone() });
-        assert_eq!(d.color_note.is_some(), p.params.colour == nef::NefColour::WhiteBalanceOnly);
+        assert_eq!(d.color_note.is_some(), p.params.colour == raw::bayer::BayerColour::WhiteBalanceOnly);
 
         // The default develop of the binned view (working space on, output
         // for sRGB): what the RAW develop path shows first.

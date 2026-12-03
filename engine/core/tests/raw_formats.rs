@@ -168,8 +168,8 @@ fn not_a_raw_is_named_as_such() {
 /// A prepared Bayer DNG's or ARW's params, which the shared renders take.
 enum Bayer {
     Dng(lopsy_core::dng::linear::DngRenderParams),
-    Arw(lopsy_core::arw::linear::ArwRenderParams),
-    Cr2(lopsy_core::cr2::linear::Cr2RenderParams),
+    Arw(lopsy_core::raw::bayer::BayerParams),
+    Cr2(lopsy_core::raw::bayer::BayerParams),
 }
 
 impl lopsy_core::raw::plane::PlaneParams for Bayer {

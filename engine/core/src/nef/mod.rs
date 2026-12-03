@@ -80,7 +80,7 @@
 //! A NEF carries no colour matrix. A body with a matrix in
 //! `camera_colour::nikon` takes it (one matrix, gains for its white
 //! balance, no Kelvin); any other is developed with its white balance
-//! alone and says that its colour is approximate ([`NefColour::note`]).
+//! alone and says that its colour is approximate ([`BayerColour::note`]).
 //!
 //! ## The two decodes
 //!
@@ -108,8 +108,8 @@ pub mod makernote;
 pub mod unpack;
 
 use crate::container::tiff::{IfdEntry, TagId, TiffReader};
-use crate::dng::DngImage;
 use serde::{Deserialize, Serialize};
+use crate::raw::bayer::{BayerColour, BayerImage, Crop};
 
 const TAG_DNG_VERSION: u16 = 0xC612;
 const TAG_EXIF_IFD: u16 = 0x8769;
@@ -129,34 +129,6 @@ const BLACK_LEVEL_BITS: u32 = 14;
 /// its camera's full-size JPEG on each side (16 and 12 on the samples).
 const MAX_PREVIEW_MARGIN: u32 = 64;
 
-/// Where a NEF's colour came from: both are fixed matrices; the first is
-/// an approximation a person should be told of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum NefColour {
-    /// No matrix for the body: the as-shot white balance only.
-    WhiteBalanceOnly,
-    /// The body's matrix from the engine's table (`camera_colour::nikon`).
-    CameraTable,
-}
-
-impl NefColour {
-    /// Whether the matrix is a calibrated one (see `arw::ArwColour`).
-    pub fn is_calibrated(self) -> bool {
-        self == NefColour::CameraTable
-    }
-
-    /// What a person should be told about the colour, when anything.
-    pub fn note(self) -> Option<&'static str> {
-        match self {
-            NefColour::WhiteBalanceOnly => Some(
-                "Colour is approximate: there is no colour matrix for this Nikon camera yet, so only its white balance is applied and colours look washed out.",
-            ),
-            NefColour::CameraTable => None,
-        }
-    }
-}
-
 /// How the mosaic is stored (see the module docs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -169,15 +141,6 @@ pub enum NefLayout {
     /// Nikon's compression (`compressed`): lossless, or lossy through the
     /// file's curve.
     Compressed { lossless: bool },
-}
-
-/// The crop Nikon intends, in the stored mosaic.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Crop {
-    pub left: u32,
-    pub top: u32,
-    pub width: u32,
-    pub height: u32,
 }
 
 /// Where each calibration value was read from, for the debug log and the
@@ -211,7 +174,7 @@ pub struct NefInfo {
     pub orientation: u16,
     /// White-balanced camera RGB → linear sRGB.
     pub cam_to_rgb: [f32; 9],
-    pub colour: NefColour,
+    pub colour: BayerColour,
     /// `Make Model`.
     pub camera_model: String,
     pub sources: NefSources,
@@ -460,11 +423,11 @@ pub fn read_info(data: &[u8]) -> Result<NefInfo, String> {
     let (cam_to_rgb, colour) = match crate::camera_colour::nikon(&model) {
         Some(m) => {
             sources.matrix = format!("the engine's table ({model})");
-            (m, NefColour::CameraTable)
+            (m, BayerColour::CameraTable)
         }
         None => {
             sources.matrix = "none".into();
-            ([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], NefColour::WhiteBalanceOnly)
+            ([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], BayerColour::WhiteBalanceOnly)
         }
     };
     let camera_model = {
@@ -519,68 +482,14 @@ pub fn read_mosaic(data: &[u8], info: &NefInfo) -> Result<Vec<u16>, String> {
     }
 }
 
-/// [`read_nef`]'s result: the baked image, and where its colour came from.
-pub struct NefImage {
-    /// sRGB f32 RGBA in 0..1, upright and cropped, as `read_dng` gives.
-    pub image: DngImage,
-    pub colour: NefColour,
-    pub camera_model: String,
-    /// The exposure applied to match the camera's preview, in stops (0
-    /// when the file has no usable preview).
-    pub exposure_ev: f32,
-}
-
 /// The baked decode: a Nikon raw to sRGB f32 RGBA, upright and cropped,
-/// through the DNG baked decode's steps, as `arw::read_arw` does: matched
-/// to the camera's preview when there is one, else with auto-levels.
-pub fn read_nef(data: &[u8]) -> Result<NefImage, String> {
+/// through the DNG baked decode's steps (`raw::bayer::bake`), with its
+/// exposure matched to the camera's preview, or auto-levels without one.
+pub fn read_nef(data: &[u8]) -> Result<BayerImage, String> {
     let prep = linear::prepare_nef(data)?;
     let (ow, oh) = prep.params.oriented_size();
     let preview = exposure::whole_picture_preview(data, ow, oh);
-    let linear::NefPrepared { params, mut plane, mut debug_log } = prep;
-    for v in plane.iter_mut() {
-        *v = v.max(0.0);
-    }
-    let mut rgb = crate::raw::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Nikon RAW's pixels")?;
-    drop(plane);
-    // A clipped channel carries its white-balance gain; with a calibrated
-    // matrix (or with the preview's roll-off) every channel is clipped at
-    // the lowest clip level first, so clipped highlights stay white.
-    if params.colour.is_calibrated() || preview.is_some() {
-        let clip = params.as_shot_gain.iter().copied().fold(1.0f32, f32::min);
-        for v in rgb.iter_mut() {
-            *v = v.min(clip);
-        }
-    }
-    let ci = crate::dng::centre_index(params.width, params.height);
-    crate::dng::bake_colour(&mut rgb, None, Some(&params.cam_to_rgb), None, &mut debug_log, ci);
-    let curve = crate::raf::base_curves::curve_lut(&crate::raf::base_curves::NEUTRAL);
-    let mut ev = 0.0;
-    if let Some(preview) = &preview {
-        use crate::raw::preview as ax;
-        let (sw, sh, small) = ax::downscale(&rgb, params.width as usize, params.height as usize, (preview.width * preview.height) as usize);
-        ev = ax::match_exposure(&small, preview.median, &curve);
-        let gain = ev.exp2();
-        let roll = ax::rolloff_for(gain, ax::median_luminance(&small));
-        drop(small);
-        for px in rgb.chunks_exact_mut(3) {
-            let c = ax::render_pixel([px[0], px[1], px[2]], gain, roll);
-            px.copy_from_slice(&c);
-        }
-        debug_log.push(format!(
-            "[NEF] exposure {ev:+.3} EV to the camera's {}×{} preview (median {:.3}, matched on {sw}×{sh}), roll-off (knee, peak) {roll:?}",
-            preview.width, preview.height, preview.median
-        ));
-    }
-    let last = (curve.len() - 1) as f64;
-    let tone_curve: Vec<(f64, f64)> = curve.iter().enumerate().map(|(i, &y)| (i as f64 / last, f64::from(y))).collect();
-    let (width, height, pixels) = crate::dng::bake_finish(rgb, params.width, params.height, &tone_curve, params.orientation, preview.is_none(), &mut debug_log)?;
-    Ok(NefImage {
-        image: DngImage { width, height, pixels, baseline_exposure: 0.0, tone_curve: Vec::new(), debug_log },
-        colour: params.colour,
-        camera_model: params.camera_model,
-        exposure_ev: ev,
-    })
+    crate::raw::bayer::bake(prep, preview.as_ref())
 }
 
 #[cfg(test)]

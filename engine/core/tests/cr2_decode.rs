@@ -162,7 +162,7 @@ fn real_cr2s_decode_and_match_the_cameras_rendering() {
         // The default develop of the binned view, output for sRGB, as the
         // RAW interface opens it (its exposure matched to the preview).
         let defaults = lopsy_core::raw::prepare(&data).unwrap().description.develop_defaults;
-        assert_eq!(defaults.cam_to_rgb, cr2_linear::develop_defaults(p).cam_to_rgb);
+        assert_eq!(defaults.cam_to_rgb, lopsy_core::raw::bayer::develop_defaults(p).cam_to_rgb);
         let (bw, bh, binned) = render_binned_linear_for(&prep.plane, p, 2000).unwrap();
         let scene = scene_reference(&binned, &defaults);
         let rendered = lopsy_core::tone::tone_reference(&scene, &tone_settings(&defaults));

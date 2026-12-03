@@ -118,7 +118,7 @@ fn baked_arws_match_the_cameras_preview() {
         let t0 = std::time::Instant::now();
         let prep = arw_linear::prepare_arw(&data).unwrap();
         let (ow, oh) = prep.params.oriented_size();
-        let before = arw::bake_prepared(prep, 0.0).unwrap();
+        let before = lopsy_core::raw::bayer::bake_unmatched(prep, 0.0).unwrap();
         let before_ms = t0.elapsed().as_millis();
         let (_, _, jpeg) = preview(&data, f64::from(ow) / f64::from(oh));
         let t1 = std::time::Instant::now();

@@ -164,7 +164,7 @@ pub(crate) fn fill_plane(src: &StoredPlane, raw_of: impl Fn(u16) -> u16, m: &Pla
 /// What the band and binned renders need to know about a prepared plane:
 /// its size, what its samples are, its Bayer pattern and its orientation.
 /// The renders below take anything that has one ([`PlaneParams`]): a DNG's
-/// `DngRenderParams` or a Sony ARW's (`arw::ArwRenderParams`), so both
+/// `DngRenderParams` or an ARW's, CR2's or NEF's (`raw::bayer::BayerParams`), so all
 /// formats render through the same code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlaneLayout {

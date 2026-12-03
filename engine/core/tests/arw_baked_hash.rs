@@ -48,7 +48,7 @@ fn linear_hash(data: &[u8]) -> u64 {
     let prep = arw::linear::prepare_arw(data).unwrap();
     let mut h = Fnv::new();
     h.floats(&prep.plane);
-    let d = arw::linear::develop_defaults(&prep.params);
+    let d = lopsy_core::raw::bayer::develop_defaults(&prep.params);
     h.floats(&d.cam_to_rgb);
     h.floats(&d.wb_ratio);
     h.floats(&prep.params.as_shot_gain);

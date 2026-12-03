@@ -5,8 +5,7 @@
 //! IFD0's SubIFDs (`JPEGInterchangeFormat` in each), and IFD0 holds an
 //! uncompressed thumbnail or, on the newest bodies, a 160 × 120 JPEG.
 
-use super::linear::{develop_defaults, NefRenderParams};
-use crate::raw::preview::{match_preview, preview_of, preview_sized_view, Preview, PreviewMatch, MAX_EV, MIN_EV};
+use crate::raw::preview::{preview_of, Preview};
 use crate::container::tiff::TiffReader;
 
 /// The largest JPEG read, in bytes (`raw::preview` reads up to the same).
@@ -52,22 +51,6 @@ pub fn jpeg_ranges(data: &[u8]) -> Vec<(usize, usize)> {
 pub fn whole_picture_preview(data: &[u8], width: u32, height: u32) -> Option<Preview> {
     let aspect = f64::from(width) / f64::from(height.max(1));
     preview_of(data, &jpeg_ranges(data), &[aspect, 1.0 / aspect], width.max(height))
-}
-
-/// The exposure (stops) at which the develop chain's rendering of a
-/// prepared NEF with `settings` has the median brightness of the camera's
-/// preview, or `None` without a usable preview: the method of
-/// `arw::linear::match_develop_exposure_with`.
-pub fn match_develop_exposure_with(data: &[u8], params: &NefRenderParams, plane: &[f32], settings: &crate::raw::settings::RawDevelopSettings) -> Option<PreviewMatch> {
-    let (ow, oh) = params.oriented_size();
-    let preview = whole_picture_preview(data, ow, oh)?;
-    let (sw, sh, rgba) = preview_sized_view(plane, params, &preview)?;
-    Some(match_preview(&rgba, sw, sh, settings, &preview, (MIN_EV, MAX_EV)))
-}
-
-/// [`match_develop_exposure_with`] at the develop defaults.
-pub fn match_develop_exposure(data: &[u8], params: &NefRenderParams, plane: &[f32]) -> Option<f32> {
-    match_develop_exposure_with(data, params, plane, &develop_defaults(params)).map(|m| m.ev)
 }
 
 #[cfg(test)]

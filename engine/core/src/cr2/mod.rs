@@ -49,7 +49,7 @@
 //! A CR2 carries no colour matrix. A body with a matrix in
 //! `camera_colour` takes it (one matrix, with gains for its white balance
 //! and no Kelvin); any other gets its white balance only, and says its
-//! colour is approximate ([`Cr2Colour`]).
+//! colour is approximate ([`BayerColour`]).
 //!
 //! ## The two decodes, on the DNG pipeline
 //!
@@ -69,8 +69,8 @@ pub mod linear;
 pub mod lossless;
 
 use crate::container::tiff::{IfdEntry, TagId, TiffReader};
-use crate::dng::{get_tag_u16, get_tag_u32, DngImage};
-use serde::{Deserialize, Serialize};
+use crate::dng::{get_tag_u16, get_tag_u32};
+use crate::raw::bayer::{BayerColour, BayerImage, Crop};
 
 /// Exif IFD pointer (in IFD0) and the maker note inside it.
 const TAG_EXIF_IFD: u16 = 0x8769;
@@ -192,43 +192,6 @@ pub fn frame_header(stream: &[u8]) -> Option<FrameHeader> {
     None
 }
 
-/// The picture's crop in the sensor data: left, top, width, height.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Crop {
-    pub left: u32,
-    pub top: u32,
-    pub width: u32,
-    pub height: u32,
-}
-
-/// Where a CR2's colour came from. [`Cr2Colour::note`] says what a person
-/// should be told.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Cr2Colour {
-    /// No matrix: the as-shot white balance only.
-    WhiteBalanceOnly,
-    /// The body's matrix from the engine's table (`camera_colour`): one
-    /// matrix, which does not follow the white balance.
-    CameraTable,
-}
-
-impl Cr2Colour {
-    /// Whether the matrix is a calibrated one (clipped channels are then
-    /// clipped together in the baked decode, so highlights stay white).
-    pub fn is_calibrated(self) -> bool {
-        self == Cr2Colour::CameraTable
-    }
-
-    /// What a person should be told about the colour, when anything.
-    pub fn note(self) -> Option<&'static str> {
-        match self {
-            Cr2Colour::WhiteBalanceOnly => Some("Colour is approximate: this Canon RAW carries no colour matrix, so only its white balance is applied and colours look washed out."),
-            Cr2Colour::CameraTable => None,
-        }
-    }
-}
-
 /// What a CR2's tags say, without its pixels.
 pub struct Cr2Info {
     pub ifd0: Vec<IfdEntry>,
@@ -250,7 +213,7 @@ pub struct Cr2Info {
     pub as_shot_gain: [f32; 3],
     /// White-balanced camera RGB → linear sRGB.
     pub cam_to_rgb: [f32; 9],
-    pub colour: Cr2Colour,
+    pub colour: BayerColour,
     pub camera_model: String,
     /// Corrections the file records that the decode does not apply.
     pub unhandled: Vec<String>,
@@ -329,8 +292,8 @@ pub fn read_info(data: &[u8]) -> Result<Cr2Info, String> {
     let orientation = get_tag_u16(&ifd0, TagId::Orientation).ok().filter(|o| (1..=8).contains(o)).unwrap_or(1);
     let model = ascii(&ifd0, TagId::Model as u16);
     let (cam_to_rgb, colour) = match crate::camera_colour::canon(&model) {
-        Some(m) => (m, Cr2Colour::CameraTable),
-        None => ([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], Cr2Colour::WhiteBalanceOnly),
+        Some(m) => (m, BayerColour::CameraTable),
+        None => ([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], BayerColour::WhiteBalanceOnly),
     };
     let camera_model = camera_model(&ifd0);
     // A dual-pixel RAW: a second raw frame after the first.
@@ -433,67 +396,15 @@ pub fn preview_rgb(data: &[u8], crop: Crop) -> Option<levels::PreviewRgb> {
     (rgb.len() == width * height * 3).then_some(levels::PreviewRgb { width, height, rgb })
 }
 
-/// [`read_cr2`]'s result: the baked image, and where its colour came from.
-pub struct Cr2Image {
-    /// sRGB f32 RGBA in 0..1, upright and cropped, as `read_dng` gives.
-    pub image: DngImage,
-    pub colour: Cr2Colour,
-    pub camera_model: String,
-    pub not_applied: Vec<String>,
-    /// The exposure applied to match the camera's preview, in stops (0
-    /// without a usable preview).
-    pub exposure_ev: f32,
-}
-
 /// The baked decode: a CR2 to sRGB f32 RGBA, upright and cropped, through
-/// the DNG baked decode's steps (the Bayer demosaic, the matrix, the sRGB
-/// transfer, orientation), with its exposure matched to the camera's
-/// preview as an ARW's is (`arw::read_arw`), or auto-levels without one.
-pub fn read_cr2(data: &[u8]) -> Result<Cr2Image, String> {
+/// the DNG baked decode's steps (`raw::bayer::bake`), with its exposure
+/// matched to the camera's preview as an ARW's is, or auto-levels without
+/// one.
+pub fn read_cr2(data: &[u8]) -> Result<BayerImage, String> {
     let prep = linear::prepare_cr2(data)?;
     let (ow, oh) = prep.params.oriented_size();
-    let preview = crate::raw::preview::preview_of(data, &preview_ranges(data), &linear::preview_aspects(ow, oh), ow.max(oh));
-    let linear::Cr2Prepared { params, mut plane, unhandled, mut debug_log } = prep;
-    for v in plane.iter_mut() {
-        *v = v.max(0.0);
-    }
-    let mut rgb = crate::raw::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Canon RAW's pixels")?;
-    drop(plane);
-    // A clipped channel carries its white-balance gain: clipped at the
-    // lowest clip level, a clipped highlight is white before the matrix.
-    if preview.is_some() || params.colour.is_calibrated() {
-        let clip = params.as_shot_gain.iter().copied().fold(1.0f32, f32::min);
-        for v in rgb.iter_mut() {
-            *v = v.min(clip);
-        }
-    }
-    let ci = crate::dng::centre_index(params.width, params.height);
-    crate::dng::bake_colour(&mut rgb, None, Some(&params.cam_to_rgb), None, &mut debug_log, ci);
-    let curve = crate::raf::base_curves::curve_lut(&crate::raf::base_curves::NEUTRAL);
-    let last = (curve.len() - 1) as f64;
-    let tone_curve: Vec<(f64, f64)> = curve.iter().enumerate().map(|(i, &y)| (i as f64 / last, f64::from(y))).collect();
-    let mut ev = 0.0;
-    if let Some(preview) = &preview {
-        use crate::raw::preview;
-        let (sw, sh, small) = preview::downscale(&rgb, params.width as usize, params.height as usize, (preview.width * preview.height) as usize);
-        ev = preview::match_exposure(&small, preview.median, &curve);
-        let gain = ev.exp2();
-        let roll = preview::rolloff_for(gain, preview::median_luminance(&small));
-        drop(small);
-        for px in rgb.chunks_exact_mut(3) {
-            let c = preview::render_pixel([px[0], px[1], px[2]], gain, roll);
-            px.copy_from_slice(&c);
-        }
-        debug_log.push(format!("[CR2] exposure {ev:+.3} EV to the camera's {}×{} preview (median {:.3}, matched on {sw}×{sh}), roll-off {roll:?}", preview.width, preview.height, preview.median));
-    }
-    let (width, height, pixels) = crate::dng::bake_finish(rgb, params.width, params.height, &tone_curve, params.orientation, preview.is_none(), &mut debug_log)?;
-    Ok(Cr2Image {
-        image: DngImage { width, height, pixels, baseline_exposure: 0.0, tone_curve: Vec::new(), debug_log },
-        colour: params.colour,
-        camera_model: params.camera_model,
-        not_applied: unhandled,
-        exposure_ev: ev,
-    })
+    let preview = linear::camera_preview(data, ow, oh);
+    crate::raw::bayer::bake(prep, preview.as_ref())
 }
 
 #[cfg(test)]

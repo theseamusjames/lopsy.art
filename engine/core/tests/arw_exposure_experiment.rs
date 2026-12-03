@@ -14,7 +14,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lopsy_core::arw::{self, linear as arw_linear};
+use lopsy_core::arw::linear as arw_linear;
 use lopsy_core::raw::plane::render_binned_linear_for;
 use lopsy_core::container::tiff::TiffReader;
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
@@ -111,12 +111,12 @@ fn exposure_matched_to_the_cameras_jpeg() {
         let jpeg = smallest_jpeg(&data, f64::from(ow) / f64::from(oh)).expect("an embedded JPEG of the whole picture");
         let (j_med, j_clip) = stats(&jpeg);
         let bake = |ev: f32| {
-            let copy = arw_linear::ArwPrepared { params: prep.params.clone(), plane: prep.plane.clone(), unhandled: Vec::new(), debug_log: Vec::new(), lens: prep.lens.clone() };
-            let img = arw::bake_prepared(copy, ev).unwrap().image;
+            let copy = lopsy_core::raw::bayer::PreparedBayer { params: prep.params.clone(), plane: prep.plane.clone(), unhandled: Vec::new(), debug_log: Vec::new(), lens: prep.lens.clone() };
+            let img = lopsy_core::raw::bayer::bake_unmatched(copy, ev).unwrap().image;
             Picture::from_rgba_encoded(img.width, img.height, &img.pixels).resample(2000)
         };
         let (bw, bh, binned) = render_binned_linear_for(&prep.plane, &prep.params, 2000).unwrap();
-        let defaults = arw_linear::develop_defaults(&prep.params);
+        let defaults = lopsy_core::raw::bayer::develop_defaults(&prep.params);
         let develop = |ev: f32| {
             let settings = RawDevelopSettings { exposure_ev: defaults.exposure_ev + ev, ..defaults.clone() };
             let scene = scene_reference(&binned, &settings);

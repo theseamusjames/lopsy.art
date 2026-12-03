@@ -192,9 +192,9 @@ fn every_real_profile_parses_or_says_why_and_holds_together() {
 fn matched_through(data: &[u8], prepared: &lopsy_core::raw::Prepared, settings: &lopsy_core::raw::settings::RawDevelopSettings) -> Option<f32> {
     use lopsy_core::raw::Prepared;
     match prepared {
-        Prepared::Arw(p) => lopsy_core::arw::linear::match_develop_exposure_with(data, &p.params, &p.plane, settings),
-        Prepared::Nef(p) => lopsy_core::nef::exposure::match_develop_exposure_with(data, &p.params, &p.plane, settings),
-        Prepared::Cr2(p) => lopsy_core::cr2::linear::match_develop_exposure(data, &p.params, &p.plane, settings),
+        Prepared::Arw(p) => lopsy_core::raw::bayer::match_develop_exposure::<lopsy_core::raw::arw::Arw>(data, &p.params, &p.plane, settings),
+        Prepared::Nef(p) => lopsy_core::raw::bayer::match_develop_exposure::<lopsy_core::raw::nef::Nef>(data, &p.params, &p.plane, settings),
+        Prepared::Cr2(p) => lopsy_core::raw::bayer::match_develop_exposure::<lopsy_core::raw::cr2::Cr2>(data, &p.params, &p.plane, settings),
         _ => None,
     }
     .map(|m| m.ev)
