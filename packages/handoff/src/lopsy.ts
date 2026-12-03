@@ -31,6 +31,7 @@ import {
   type LopsyReadyMessage,
   type LopsyReceivedMessage,
   type LopsySaveMessage,
+  type PhotosSavedMessage,
 } from './messages.ts';
 
 export interface LopsyHandoffConfig {
@@ -151,7 +152,15 @@ export interface SaveToPhotosOptions extends LopsyHandoffConfig {
     readonly savedMs?: number;
     /** For a known Photonamous tab to answer a ping before Photonamous is reopened. Default `PING_TIMEOUT_MS`. */
     readonly pingMs?: number;
+    /** After `savedMs` passed, how long an answer is still taken (`onLateOutcome`). Default 1 h. */
+    readonly lateMs?: number;
   };
+  /**
+   * Called when Photonamous answers after the wait for it timed out (the
+   * save may land after all). By then the connection has taken the
+   * answer's revision and document id, as for an answer in time.
+   */
+  readonly onLateOutcome?: (outcome: SaveOutcome) => void;
 }
 
 /**
@@ -215,20 +224,39 @@ export async function saveToPhotos(options: SaveToPhotosOptions): Promise<SaveOu
     ...(connection?.source ? { source: connection.source } : {}),
     ...(connection?.baseRevision !== undefined ? { baseRevision: connection.baseRevision } : {}),
   };
-  const answer = waitForMessage(win, {
-    origin,
-    id,
-    source: () => target,
-    parse: (data) => {
-      const m = parsePhotosSaved(data);
-      return m && m.id === id && m.saveId === saveId ? m : null;
-    },
-    timeoutMs: options.timeouts?.savedMs ?? 600_000,
-    timeoutMessage: 'Photonamous did not confirm the save in time.',
-    isClosed: () => target.closed,
-  });
+  const waitForAnswer = (timeoutMs: number) =>
+    waitForMessage(win, {
+      origin,
+      id,
+      source: () => target,
+      parse: (data) => {
+        const m = parsePhotosSaved(data);
+        return m && m.id === id && m.saveId === saveId ? m : null;
+      },
+      timeoutMs,
+      timeoutMessage: 'Photonamous did not confirm the save in time.',
+      isClosed: () => target.closed,
+    });
+  const answer = waitForAnswer(options.timeouts?.savedMs ?? 600_000);
   target.postMessage(message, origin, [payload.lopsy, payload.render]);
-  const { message: saved } = await answer;
+  let saved: PhotosSavedMessage;
+  try {
+    ({ message: saved } = await answer);
+  } catch (err) {
+    // The save may still land: a later answer still gives the connection its revision and document id.
+    if (err instanceof HandoffError && err.code === 'timeout') {
+      waitForAnswer(options.timeouts?.lateMs ?? 60 * 60 * 1000).then(
+        ({ message: late }) => options.onLateOutcome?.(takeAnswer(connection, late)),
+        () => {},
+      );
+    }
+    throw err;
+  }
+  return takeAnswer(connection, saved);
+}
+
+/** The outcome a `photos:saved` reports; a success's revision and document id go to the connection for the next save. */
+function takeAnswer(connection: PhotosConnection | null, saved: PhotosSavedMessage): SaveOutcome {
   if (!saved.ok) return { ok: false, error: saved.error };
   if (connection) {
     if (saved.revision !== undefined) connection.baseRevision = saved.revision;

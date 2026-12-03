@@ -569,3 +569,51 @@ describe('saves in order, once each', () => {
     ]);
   });
 });
+
+describe('a save that outlives the wait', () => {
+  it('a late answer still gives the connection its document id and revision, and is reported', async () => {
+    let finish: (r: { revision: string; documentId: string }) => void = () => {};
+    const { accepted, lopsy } = await startHandoff(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const late = vi.fn();
+    const outcome = saveToPhotos({
+      photosUrl: PHOTOS,
+      connection: accepted.connection,
+      payload: savePayload(),
+      window: lopsy,
+      timeouts: { savedMs: 1000 },
+      onLateOutcome: late,
+    });
+    const timedOut = expect(outcome).rejects.toMatchObject({ code: 'timeout' });
+    await flush(1001);
+    await timedOut;
+    expect(accepted.connection.source?.documentId).toBeUndefined();
+    finish({ revision: 'r9', documentId: 'doc-9' });
+    await flush();
+    expect(late).toHaveBeenCalledWith({ ok: true, revision: 'r9', documentId: 'doc-9' });
+    expect(accepted.connection.baseRevision).toBe('r9');
+    expect(accepted.connection.source?.documentId).toBe('doc-9');
+  });
+
+  it('stops listening for a late answer after lateMs', async () => {
+    const { accepted, lopsy } = await startHandoff(() => new Promise(() => {}));
+    const before = lopsy.listenerCount;
+    const outcome = saveToPhotos({
+      photosUrl: PHOTOS,
+      connection: accepted.connection,
+      payload: savePayload(),
+      window: lopsy,
+      timeouts: { savedMs: 1000, lateMs: 5000 },
+    });
+    const timedOut = expect(outcome).rejects.toMatchObject({ code: 'timeout' });
+    await flush(1001);
+    await timedOut;
+    expect(lopsy.listenerCount).toBe(before + 1);
+    await flush(5000);
+    expect(lopsy.listenerCount).toBe(before);
+  });
+});

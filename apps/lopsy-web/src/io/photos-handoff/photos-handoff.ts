@@ -171,6 +171,13 @@ export async function saveDocumentToPhotos(): Promise<void> {
       photosUrl: url,
       connection: session.connection,
       payload: buildSavePayload(session.connection.source, session.camera),
+      // Photonamous answered after Lopsy stopped waiting: the save landed after all.
+      onLateOutcome: (late) => {
+        if (!late.ok) return;
+        notifyInfo('Photonamous finished the save after all.');
+        const store = usePhotosHandoffStore.getState();
+        if (store.status.kind === 'failed') store.setStatus({ kind: 'saved' });
+      },
     });
     if (outcome.ok) {
       useEditorStore.getState().markClean();
@@ -200,7 +207,14 @@ export async function addDocumentToPhotos(): Promise<void> {
   try {
     const url = photosUrl();
     if (!url) return;
-    const outcome = await saveToPhotos({ photosUrl: url, connection: null, payload: buildSavePayload() });
+    const outcome = await saveToPhotos({
+      photosUrl: url,
+      connection: null,
+      payload: buildSavePayload(),
+      onLateOutcome: (late) => {
+        if (late.ok) notifyInfo('Added to Photonamous after all.');
+      },
+    });
     if (outcome.ok) {
       notifyInfo('Added to Photonamous');
     } else {
