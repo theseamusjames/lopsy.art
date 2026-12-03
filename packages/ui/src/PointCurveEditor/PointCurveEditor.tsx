@@ -304,10 +304,10 @@ export function PointCurveEditor({
           </span>
         )}
       </div>
-      <p id={descriptionId} className={styles.srOnly}>
+      <p id={descriptionId} className="sr-only">
         {model.describe(points)}
       </p>
-      <p id={hintId} className={styles.srOnly}>
+      <p id={hintId} className="sr-only">
         {model.keyHint}
       </p>
     </div>

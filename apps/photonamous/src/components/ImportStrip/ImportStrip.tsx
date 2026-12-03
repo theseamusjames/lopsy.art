@@ -94,10 +94,10 @@ export function ImportStrip() {
   // A clean end needs no row of its own: `startImportJob` shows its toast and clears the job.
   const voice = (
     <>
-      <p className={styles.visuallyHidden} role="status">
+      <p className="sr-only" role="status">
         {said?.announced.polite ?? ''}
       </p>
-      <p className={styles.visuallyHidden} role="alert">
+      <p className="sr-only" role="alert">
         {said?.announced.alert ?? ''}
       </p>
     </>

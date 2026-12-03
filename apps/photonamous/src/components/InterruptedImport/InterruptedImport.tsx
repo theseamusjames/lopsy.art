@@ -35,7 +35,7 @@ export function InterruptedImport() {
   if (summary === null && said !== null) setSaid(null);
   if (summary !== null && said === null) setSaid({ summary, words: interruptedAnnouncement(summary) });
   const voice = (
-    <p className={styles.visuallyHidden} role="status">
+    <p className="sr-only" role="status">
       {said?.words ?? ''}
     </p>
   );

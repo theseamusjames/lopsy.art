@@ -93,7 +93,7 @@ export function ZoomField({
         }}
         onKeyDown={handleKeyDown}
       />
-      <span id={hintId} className={styles.hint}>
+      <span id={hintId} className="sr-only">
         {hint}. Up and Down step by 10%.
       </span>
     </>

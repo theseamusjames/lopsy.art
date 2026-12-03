@@ -137,7 +137,7 @@ export function VersionStrip({ itemId, className }: VersionStripProps) {
 
   const otherVersions = isMenu ? (
     <span className={styles.other}>
-      <label className={styles.srOnly} htmlFor={otherId}>
+      <label className="sr-only" htmlFor={otherId}>
         Other versions
       </label>
       <select

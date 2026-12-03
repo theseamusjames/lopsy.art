@@ -65,7 +65,7 @@ export function SingleView({ orderedIds, cull = false }: SingleViewProps) {
           {asset?.fileName ?? 'No photo'}
         </h1>
         <span className={styles.position}>{position}</span>
-        <p className={styles.visuallyHidden} role="status">
+        <p className="sr-only" role="status">
           {asset ? `${asset.fileName}, ${position}` : ''}
         </p>
       </div>

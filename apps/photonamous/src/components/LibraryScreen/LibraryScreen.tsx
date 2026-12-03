@@ -177,7 +177,7 @@ export function LibraryScreen() {
         <div ref={body} className={styles.body}>
         {!isMobile && <Sidebar />}
         <main className={styles.main}>
-          {libraryEmpty && <h1 className={styles.visuallyHidden}>{title}</h1>}
+          {libraryEmpty && <h1 className="sr-only">{title}</h1>}
           <div className={styles.views}>
             {/*
               The grid stays while Single or Compare is over it, hidden: its
@@ -225,7 +225,7 @@ export function LibraryScreen() {
           <InfoPanel />
         </Drawer>
       )}
-      <p className={styles.visuallyHidden} role="status">
+      <p className="sr-only" role="status">
         {announcement}
       </p>
       {mode === 'cull' && <SingleView orderedIds={orderedIds} cull />}

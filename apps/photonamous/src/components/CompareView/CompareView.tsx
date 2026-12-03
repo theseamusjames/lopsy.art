@@ -71,7 +71,7 @@ export function CompareView({ orderedIds }: CompareViewProps) {
           <ArrowLeft size={14} />
           Back
         </Button>
-        <h1 id={headingId} className={styles.visuallyHidden}>
+        <h1 id={headingId} className="sr-only">
           Compare {ids.length} photos
         </h1>
         {extra > 0 && (

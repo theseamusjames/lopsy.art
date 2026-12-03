@@ -276,10 +276,10 @@ export function ExportPreview({
           {error}
         </p>
       )}
-      <p className={styles.srOnly} role="status">
+      <p className="sr-only" role="status">
         {spoken}
       </p>
-      <p className={styles.srOnly} role="status">
+      <p className="sr-only" role="status">
         {gamutSpoken}
       </p>
     </section>

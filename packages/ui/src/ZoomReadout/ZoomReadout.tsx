@@ -139,7 +139,7 @@ export function ZoomReadout({
       >
         {percent}%
       </button>
-      <span id={hintId} className={styles.hint}>
+      <span id={hintId} className="sr-only">
         {hint}. From the keyboard: Enter for 100%, the arrow keys step by 10%.
       </span>
     </>

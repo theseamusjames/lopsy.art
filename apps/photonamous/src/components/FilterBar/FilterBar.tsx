@@ -210,7 +210,7 @@ export function FilterBar() {
             String(n),
             <>
               <span aria-hidden="true">{'★'.repeat(n)}</span>
-              <span className={styles.visuallyHidden}>
+              <span className="sr-only">
                 {n} star{n === 1 ? '' : 's'}
               </span>{' '}
               or more

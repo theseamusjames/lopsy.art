@@ -38,7 +38,7 @@ export function TargetedAdjustButton({ section, hint, isOn, isDisabled, onToggle
       >
         <Crosshair size={14} aria-hidden />
       </button>
-      <span id={hintId} className={styles.srOnly}>
+      <span id={hintId} className="sr-only">
         {hint}
       </span>
     </>

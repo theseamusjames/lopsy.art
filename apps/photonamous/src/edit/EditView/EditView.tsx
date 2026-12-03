@@ -2328,10 +2328,10 @@ export function EditView({
               {writeRefusal}
             </p>
           )}
-          <p id={stageHintId} className={styles.srOnly}>
+          <p id={stageHintId} className="sr-only">
             Arrow keys move a zoomed photo, Shift by more; plus and minus zoom in and out.
           </p>
-          <p className={styles.srOnly} role="status" data-testid="edit-status">
+          <p className="sr-only" role="status" data-testid="edit-status">
             {news && <span key={news.id}>{news.text}</span>}
           </p>
         </main>

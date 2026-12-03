@@ -77,7 +77,7 @@ export function DemoReel({ holdsStill = false }: DemoReelProps) {
         <source src={av1} type='video/mp4; codecs="av01.0.08M.08"' />
         <source src={h264} type='video/mp4; codecs="avc1.640028"' />
       </video>
-      <p className={styles.spoken}>
+      <p className="sr-only">
         A short silent film of Photonamous: a library of photos, one of them picked and rated; a RAW photograph of a
         drink edited step by step, then compared before and after; the library's folders in Google Drive, opened down to
         the RAW files; and the

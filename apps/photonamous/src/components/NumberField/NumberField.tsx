@@ -74,7 +74,7 @@ export function NumberField({ label, value, min, max, step = 1, unit, disabled, 
           </span>
         )}
       </span>
-      <span id={`${id}-range`} className={isInvalid ? styles.problem : styles.srOnly}>
+      <span id={`${id}-range`} className={isInvalid ? styles.problem : 'sr-only'}>
         {min} to {max}
         {unit ? ` ${unit}` : ''}
       </span>

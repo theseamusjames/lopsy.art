@@ -378,10 +378,10 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
           />
         ))}
       </div>
-      <p id={hintId} className={styles.srOnly}>
+      <p id={hintId} className="sr-only">
         Arrow keys move the edge, Shift for bigger steps. Enter applies the crop, Escape cancels it.
       </p>
-      <p id={gripHintId} className={styles.srOnly}>
+      <p id={gripHintId} className="sr-only">
         Drag it, or press the arrow keys, to move the crop options anywhere on the photo. Enter, or a click, moves them to the top or the bottom.
       </p>
       <div
@@ -447,7 +447,7 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
             </button>
           </div>
           <fieldset className={styles.fields}>
-            <legend className={styles.srOnly}>Crop in pixels</legend>
+            <legend className="sr-only">Crop in pixels</legend>
             {FIELDS.map((f) => (
               <label key={f.id} className={styles.field}>
                 <span>{f.label}</span>

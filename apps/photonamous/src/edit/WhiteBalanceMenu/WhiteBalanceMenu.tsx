@@ -61,7 +61,7 @@ export function WhiteBalanceMenu({ recipe, auto, presets, isDisabled, onCommit, 
       >
         <Pipette size={14} aria-hidden />
       </button>
-      <span id={pickerHintId} className={styles.srOnly}>
+      <span id={pickerHintId} className="sr-only">
         Then click something in the photo that should be neutral grey; Escape cancels. The Temperature and Tint sliders set the white balance without it.
       </span>
     </div>

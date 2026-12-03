@@ -32,7 +32,7 @@ export function FringePickButton({ isPicking, isDisabled, onToggle }: FringePick
         <Pipette size={14} aria-hidden />
         <span>Pick a fringe</span>
       </button>
-      <span id={hintId} className={styles.srOnly}>
+      <span id={hintId} className="sr-only">
         Then click a purple or green fringe in the photo to set that colour&apos;s hue; Escape cancels. The hue sliders set it without the picker.
       </span>
     </div>

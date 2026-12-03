@@ -81,7 +81,7 @@ export function SplitView({ imageBox, beforeSrc, at, onChange, isSwapped, onSwap
       <span className={styles.labelRight} style={vars} data-testid="split-label-right">
         {isSwapped ? 'Before' : 'After'}
       </span>
-      <span id={descriptionId} className={styles.srOnly}>
+      <span id={descriptionId} className="sr-only">
         {splitSidesText(isSwapped)}. {SWAP_HINT}.
       </span>
       <div

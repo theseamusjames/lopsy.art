@@ -45,7 +45,7 @@ export const HistoryPanel = memo(function HistoryPanel({ history, isDisabled, on
               }}
             >
               {step.label}
-              {!step.active && <span className={styles.srOnly}>{isReachable ? ' (undone)' : ' (undone, replaced by later edits)'}</span>}
+              {!step.active && <span className="sr-only">{isReachable ? ' (undone)' : ' (undone, replaced by later edits)'}</span>}
             </button>
           </li>
         );

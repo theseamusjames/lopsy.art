@@ -126,7 +126,7 @@ export function CropAspect({ aspect, isPortrait, custom, onAspect, onTurn, onCus
         {isPortrait ? <RectangleVertical size={16} aria-hidden /> : <RectangleHorizontal size={16} aria-hidden />}
       </button>
       {/* Always in the page, so that a reason appearing in it is read out. */}
-      <p id={problemId} className={problem ? styles.problem : styles.srOnly} aria-live="polite">
+      <p id={problemId} className={problem ? styles.problem : 'sr-only'} aria-live="polite">
         {problem?.message ?? ''}
       </p>
     </div>

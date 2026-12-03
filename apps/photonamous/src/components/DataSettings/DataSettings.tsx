@@ -174,7 +174,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
             <p className={form.muted}>Photos are fetched again when you open them. Changes not yet saved are kept.</p>
           </>
         )}
-        <p className={form.srOnly} role="status">
+        <p className="sr-only" role="status">
           {cleared}
         </p>
         <PersistenceFacts />
