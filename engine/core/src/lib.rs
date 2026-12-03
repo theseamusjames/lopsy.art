@@ -11,6 +11,7 @@ pub mod half;
 pub mod float_growth;
 pub mod effect_cache;
 pub mod homography;
+pub mod frame_geometry;
 pub mod layer;
 pub mod stroke_band;
 pub mod selection;
