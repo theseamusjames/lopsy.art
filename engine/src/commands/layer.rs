@@ -1122,9 +1122,9 @@ pub fn engine_id(engine: &EngineInner) -> u32 {
     engine.gpu_ctx.engine_id()
 }
 
-/// Lose the GPU device on purpose, to rehearse recovery. Returns `false`
-/// on a backend that cannot: WebGL, where the page uses the
-/// `WEBGL_lose_context` extension instead.
+/// Lose the GPU device on purpose, to rehearse recovery: WebGPU's device
+/// destroyed, or WebGL's context lost through `WEBGL_lose_context`.
+/// Returns `false` where the backend cannot.
 pub fn lose_gpu_device(engine: &EngineInner) -> bool {
     engine.gpu_ctx.lose_device()
 }

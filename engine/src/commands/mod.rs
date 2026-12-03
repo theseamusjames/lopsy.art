@@ -11,6 +11,7 @@ pub mod drawing;
 pub mod export;
 pub mod fill;
 pub mod filter;
+pub mod gpu;
 pub mod layer;
 pub mod magnetic_lasso;
 pub mod overlay;

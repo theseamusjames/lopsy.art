@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use web_sys::HtmlCanvasElement;
@@ -7,6 +8,7 @@ use super::framebuffer::FramebufferPool;
 use super::program::{LinkedProgram, Linker, QUAD_SIZE};
 use super::texture_pool::{self, TexturePool};
 use crate::gpu::loss::{self, LossWatch};
+use crate::gpu::WorkMarks;
 use crate::host::{self, LogLevel};
 
 pub struct GpuContext {
@@ -23,6 +25,9 @@ pub struct GpuContext {
     /// The engine's id, and whether it is being freed. The device-lost
     /// callback holds the same watch.
     loss: Arc<LossWatch>,
+    /// Flags the queue sets once the work a host waits on is done
+    /// ([`Self::mark_work`]).
+    work: RefCell<WorkMarks<Arc<AtomicBool>>>,
 }
 
 /// What every pass on the device draws with.
@@ -253,7 +258,44 @@ impl GpuContext {
             has_half_float: true,
             has_float_blend: true,
             loss,
+            work: RefCell::default(),
         })
+    }
+
+    /// A mark after the work submitted so far, whose id
+    /// [`Self::is_work_done`] answers for: the queue's
+    /// `onSubmittedWorkDone`, which settles once the work is done or the
+    /// device is lost, so a mark is always done in the end.
+    pub fn mark_work(&self) -> Option<u32> {
+        let done = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&done);
+        self.queue.on_submitted_work_done(move || flag.store(true, Ordering::Release));
+        Some(self.work.borrow_mut().insert(done))
+    }
+
+    /// Whether the GPU has finished the work before mark `id`. A mark that
+    /// is done, released or unknown is done. A done mark is released.
+    pub fn is_work_done(&self, id: u32) -> bool {
+        let Some(done) = self.work.borrow().get(id).cloned() else { return true };
+        // In the browser the queue's promise sets the flag; natively a poll does.
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = self.device.poll(wgpu::PollType::Poll);
+        let is_done = done.load(Ordering::Acquire);
+        if is_done {
+            self.release_work(id);
+        }
+        is_done
+    }
+
+    /// Mark `id` dropped before it was done.
+    pub fn release_work(&self, id: u32) {
+        self.work.borrow_mut().remove(id);
+    }
+
+    /// The canvas's size in device pixels, as the surface is configured to
+    /// it; (0, 0) without a canvas.
+    pub fn drawing_buffer_size(&self) -> (u32, u32) {
+        self.screen_size().unwrap_or((0, 0))
     }
 
     /// The id the host's lost-device announcement names this engine by.
@@ -305,6 +347,12 @@ impl GpuContext {
             screen.surface.configure(&self.device, &config);
         }
         is_hdr
+    }
+
+    /// The canvas is tagged by `set_screen_output` here: says whether it
+    /// can be Display P3, which WebGPU's canvas always can.
+    pub fn set_drawing_buffer_space(&self, is_display_p3: bool) -> bool {
+        is_display_p3 && self.screen.is_some()
     }
 
     /// Whether the canvas keeps values above 1.0. See `set_screen_output`.

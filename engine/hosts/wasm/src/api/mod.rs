@@ -11,6 +11,7 @@ pub mod drawing;
 pub mod export_16;
 pub mod fill;
 pub mod filter;
+pub mod gpu;
 pub mod hdr_export;
 pub mod layer;
 pub mod layouts;

@@ -95,6 +95,39 @@ pub fn with_textures<E, T, const N: usize>(
     result
 }
 
+/// The marks of work handed to the GPU that a host is waiting on
+/// (`GpuContext::mark_work`), each by its id: what the backend keeps to
+/// tell when that work is done (a WebGL fence, a flag WebGPU's queue sets).
+/// A host holds one or two at a time, so a list is enough.
+pub(in crate::gpu) struct WorkMarks<T> {
+    next: u32,
+    pending: Vec<(u32, T)>,
+}
+
+impl<T> Default for WorkMarks<T> {
+    fn default() -> Self {
+        WorkMarks { next: 0, pending: Vec::new() }
+    }
+}
+
+impl<T> WorkMarks<T> {
+    /// `mark` kept under a new id, never 0 (which says "no mark").
+    pub(in crate::gpu) fn insert(&mut self, mark: T) -> u32 {
+        self.next = self.next.wrapping_add(1).max(1);
+        self.pending.push((self.next, mark));
+        self.next
+    }
+
+    pub(in crate::gpu) fn get(&self, id: u32) -> Option<&T> {
+        self.pending.iter().find(|(i, _)| *i == id).map(|(_, mark)| mark)
+    }
+
+    pub(in crate::gpu) fn remove(&mut self, id: u32) -> Option<T> {
+        let at = self.pending.iter().position(|(i, _)| *i == id)?;
+        Some(self.pending.swap_remove(at).1)
+    }
+}
+
 /// How many channels a pooled texture holds. Most hold four; a pass that
 /// writes only one or two values asks for fewer (sharpening's blurred
 /// luminance, the detail statistics and their blurs), which is a half or a
