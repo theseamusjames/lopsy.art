@@ -789,7 +789,9 @@ the newer version made.
   edit never shows through it.
 - **Pixel readout**: the rendered colour under the pointer (R G B,
   0–255): the photo's, never the clipping warning's or a mask's red
-  painted over it.
+  painted over it. It reads while the pointer hovers on the photo with no
+  button down, and goes during a drag, a stroke, or over a tool or
+  handle laid on the photo.
 - **Histogram** of the rendered edit, updated as it changes. Its shadow
   and highlight markers light when the photo clips, and clicking them
   shows clipped pixels on the photo (blue at black, red at white; never
