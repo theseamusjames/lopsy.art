@@ -45,15 +45,13 @@ pub fn remove_layer(engine: &mut EngineInner, layer_id: &str) {
 pub fn update_layer(engine: &mut EngineInner, layer_desc_json: &str) -> Result<(), String> {
     let desc: LayerDesc = serde_json::from_str(layer_desc_json)
         .map_err(|e| format!("Invalid layer JSON: {e}"))?;
-    layer_manager::update_layer(&mut *engine, desc);
-    Ok(())
+    layer_manager::update_layer(&mut *engine, desc)
 }
 
 pub fn set_layer_order(engine: &mut EngineInner, order_json: &str) -> Result<(), String> {
     let order: Vec<String> = serde_json::from_str(order_json)
         .map_err(|e| format!("Invalid order JSON: {e}"))?;
-    layer_manager::set_layer_order(&mut *engine, &order);
-    Ok(())
+    layer_manager::set_layer_order(&mut *engine, &order)
 }
 
 /// Flatten the document into `layer_id` without reading it back: see
