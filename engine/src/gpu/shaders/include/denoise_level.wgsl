@@ -76,7 +76,12 @@ fn denoiseLevel(p: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
     for (var dy = -2; dy <= 2; dy++) {
         for (var dx = -2; dx <= 2; dx++) {
             let q = clamp(p + params.u_step * vec2<i32>(dx, dy), vec2<i32>(0), size - 1);
-            let tap = loadTap(q);
+            // The centre was read above; at an edge a clamped tap may land
+            // on it too, and is read again then.
+            var tap = centre;
+            if (dx != 0 || dy != 0) {
+                tap = loadTap(q);
+            }
             let h = b3(dx) * b3(dy);
             let dY = tap.e.x - ep.x;
             let wY = h * exp(-(dY * dY) * ky);

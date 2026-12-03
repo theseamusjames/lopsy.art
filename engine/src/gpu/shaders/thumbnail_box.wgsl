@@ -59,12 +59,17 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
             let c10 = textureLoad(u_tex, clamp(clamp(p0 + vec2<i32>(1, 0), vec2<i32>(0), maxP) - origin, vec2<i32>(0), tileMax), 0);
             let c01 = textureLoad(u_tex, clamp(clamp(p0 + vec2<i32>(0, 1), vec2<i32>(0), maxP) - origin, vec2<i32>(0), tileMax), 0);
             let c11 = textureLoad(u_tex, clamp(clamp(p0 + vec2<i32>(1, 1), vec2<i32>(0), maxP) - origin, vec2<i32>(0), tileMax), 0);
-            straight += mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
-            premul += mix(
-                mix(premultiplied(c00), premultiplied(c10), f.x),
-                mix(premultiplied(c01), premultiplied(c11), f.x),
-                f.y,
-            );
+            // Only the average the output takes: one channel's straight
+            // value, or colour premultiplied.
+            if (params.u_channel >= 0) {
+                straight += mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+            } else {
+                premul += mix(
+                    mix(premultiplied(c00), premultiplied(c10), f.x),
+                    mix(premultiplied(c01), premultiplied(c11), f.x),
+                    f.y,
+                );
+            }
         }
     }
     let count = f32(n.x * n.y);

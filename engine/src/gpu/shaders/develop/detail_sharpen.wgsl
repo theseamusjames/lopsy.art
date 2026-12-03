@@ -41,11 +41,12 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(u_tex, 0));
     let p = vec2<i32>(position.xy);
     let src = textureLoad(u_tex, p, 0);
-    let gx = 0.5 * (blurredLuma(p + vec2<i32>(1, 0), size) - blurredLuma(p - vec2<i32>(1, 0), size));
-    let gy = 0.5 * (blurredLuma(p + vec2<i32>(0, 1), size) - blurredLuma(p - vec2<i32>(0, 1), size));
-    let mag = sqrt(gx * gx + gy * gy);
     var mask = 1.0;
+    // The gradient's four reads only when the edge mask uses them.
     if (params.u_edges > 0.0) {
+        let gx = 0.5 * (blurredLuma(p + vec2<i32>(1, 0), size) - blurredLuma(p - vec2<i32>(1, 0), size));
+        let gy = 0.5 * (blurredLuma(p + vec2<i32>(0, 1), size) - blurredLuma(p - vec2<i32>(0, 1), size));
+        let mag = sqrt(gx * gx + gy * gy);
         let t = 0.05 * params.u_edges / 100.0;
         let s = clamp((mag - 0.5 * t) / (0.5 * t), 0.0, 1.0);
         mask = s * s * (3.0 - 2.0 * s);
