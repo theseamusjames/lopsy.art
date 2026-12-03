@@ -150,34 +150,6 @@ pub fn decode_and_upload_dng(
     dng_meta_json(&dng)
 }
 
-/// Decode a Sony ARW and upload it to a layer texture as f32 RGBA, as
-/// `decode_and_upload_dng` does a DNG (`lopsy_core::arw::read_arw`: sRGB,
-/// upright, cropped). Returns JSON: `{ width, height, baselineExposure,
-/// toneCurve, cameraModel, colorApproximate, colorNote, notApplied,
-/// previewExposureEv }`, the first four as for a DNG (`baselineExposure`
-/// 0, `toneCurve` empty), `colorApproximate` false for a body with measured
-/// colour (`lopsy_core::arw::colour`), else true with `colorNote` the
-/// sentence to show (absent when there is none), `notApplied` the
-/// lens data the file records, which the decode does not apply,
-/// `previewExposureEv` the exposure in stops applied to match the camera's
-/// embedded preview (`lopsy_core::arw::exposure`; 0 without one). An error
-/// is a sentence a person can read (an unsupported Sony format or
-/// variant, a damaged file).
-pub fn decode_and_upload_arw(
-    engine: &mut EngineInner,
-    layer_id: &str,
-    data: &[u8],
-) -> Result<String, String> {
-    let arw = lopsy_core::arw::read_arw(data)?;
-    let img = &arw.image;
-    layer_manager::upload_pixels_f32(&mut *engine, layer_id, &img.pixels, img.width, img.height)?;
-    for line in &img.debug_log {
-        crate::host::log(crate::host::LogLevel::Info, line);
-    }
-
-    arw_meta_json(&arw)
-}
-
 /// `decode_and_upload_dng`'s JSON for a decoded DNG.
 fn dng_meta_json(dng: &lopsy_core::dng::DngImage) -> Result<String, String> {
     #[derive(serde::Serialize)]
@@ -200,7 +172,6 @@ fn dng_meta_json(dng: &lopsy_core::dng::DngImage) -> Result<String, String> {
         .map_err(|e| format!("JSON serialize: {e}"))
 }
 
-/// `decode_and_upload_arw`'s JSON for a decoded ARW.
 /// The baked NEF decode's metadata, in the fields `arw_meta_json` writes.
 fn nef_meta_json(nef: &lopsy_core::nef::NefImage) -> Result<String, String> {
     let img = &nef.image;
@@ -287,7 +258,7 @@ fn cr2_meta_json(cr2: &lopsy_core::cr2::Cr2Image) -> Result<String, String> {
 
 /// Decode any RAW the RAW interface knows (`lopsy_core::raw::sniff`) to its
 /// finished look, whole-frame, into a layer: a DNG as
-/// `decode_and_upload_dng`, an ARW as `decode_and_upload_arw`, a Canon CR2
+/// `decode_and_upload_dng`, an ARW with `arw::read_arw`, a Canon CR2
 /// with `cr2::read_cr2` (the same JSON fields as an ARW's), a RAF with
 /// `raf::read_raf`. Returns that decode's JSON with `format` added (a RAF's
 /// is `{ format, width, height }`). For the hosts' legacy path and for DNG
@@ -733,18 +704,6 @@ pub fn read_clipboard_pixels(engine: &EngineInner) -> Read<Vec<u8>> {
         
 }
 
-pub fn upload_clipboard_pixels(
-    engine: &mut EngineInner,
-    data: &[u8],
-    width: u32,
-    height: u32,
-    offset_x: i32,
-    offset_y: i32,
-) -> Result<(), String> {
-    layer_manager::upload_clipboard_pixels(&mut *engine, data, width, height, offset_x, offset_y)
-        
-}
-
 // ============================================================
 // Floating Selection (Phase 5)
 // ============================================================
@@ -968,12 +927,6 @@ pub fn fill_mask_with_value(
 // Compressed Layer I/O
 // ============================================================
 
-pub fn upload_layer_pixels_compressed(engine: &mut EngineInner, layer_id: &str, compressed: &[u8]) -> Result<(), String> {
-    let (full_w, full_h, full_pixels) = decode_blob_u8(compressed, engine.texture_pool.max_size())?;
-    layer_manager::upload_pixels(&mut *engine, layer_id, &full_pixels, full_w, full_h, 0, 0)?;
-    Ok(())
-}
-
 /// Where a compressed blob's cropped pixels sit in its full-size layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct BlobRect {
@@ -1021,17 +974,6 @@ fn place_crop<T: Copy + Default>(rect: BlobRect, cropped: &[T]) -> Result<Vec<T>
         full[dst..dst + len].copy_from_slice(&cropped[row * len..row * len + len]);
     }
     Ok(full)
-}
-
-/// An 8-bit blob (24-byte header, then RGBA8 crop) as (width, height,
-/// full-size RGBA8).
-fn decode_blob_u8(compressed: &[u8], max_side: u32) -> Result<(u32, u32, Vec<u8>), String> {
-    let rect = parse_blob_rect(compressed, max_side)?;
-    let pixel_data = &compressed[24..];
-    if pixel_data.len() < rect.w * rect.h * 4 {
-        return Err("Snapshot pixel data shorter than header dimensions".to_string());
-    }
-    Ok((rect.full_w as u32, rect.full_h as u32, place_crop(rect, pixel_data)?))
 }
 
 /// A layer's content-cropped pixels as a 16-bit blob, LZ4-compressed
@@ -1289,14 +1231,5 @@ mod tests {
         for (name, blob) in cases {
             assert!(decode_blob_u16(&blob, 4096).is_err(), "{name}");
         }
-        let mut u8_blob = header(3, 3, 2, 2, 4, 4);
-        u8_blob.extend_from_slice(&[1; 16]);
-        assert!(decode_blob_u8(&u8_blob, 4096).is_err(), "8-bit crop outside the layer");
-        let mut short = header(0, 0, 2, 2, 4, 4);
-        short.extend_from_slice(&[1; 15]);
-        assert!(decode_blob_u8(&short, 4096).is_err(), "8-bit data cut short");
-        let mut ok = header(2, 2, 2, 2, 4, 4);
-        ok.extend_from_slice(&[1; 16]);
-        assert_eq!(decode_blob_u8(&ok, 4096).unwrap().2[(2 * 4 + 2) * 4], 1);
     }
 }

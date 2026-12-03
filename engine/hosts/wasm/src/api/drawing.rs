@@ -133,8 +133,3 @@ pub fn render_shape_expanded(
 ) {
     lopsy_engine::commands::drawing::render_shape_expanded(&mut engine.inner, layer_id, shape_type, cx, cy, width, height, fill_r, fill_g, fill_b, fill_a, stroke_r, stroke_g, stroke_b, stroke_a, stroke_width, sides, corner_radius)
 }
-
-#[wasm_bindgen(js_name = "uploadPathTexture")]
-pub fn upload_path_texture(engine: &mut Engine, layer_id: &str, data: &[u8], width: u32, height: u32) {
-    lopsy_engine::commands::drawing::upload_path_texture(&mut engine.inner, layer_id, data, width, height)
-}

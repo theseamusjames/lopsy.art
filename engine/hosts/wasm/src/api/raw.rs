@@ -1,5 +1,5 @@
-//! The format-neutral RAW exports (`lopsy_core::raw`): one set of calls for
-//! RAF, DNG and Sony ARW. `rawPrepare` runs the whole-frame stage once and
+//! The RAW exports (`lopsy_core::raw`): one set of calls for every format
+//! on the RAW interface. `rawPrepare` runs the whole-frame stage once and
 //! describes the file; workers render bands with `rawRenderLinearBand` (or
 //! `rawRenderFinishedBand`, RAF's legacy look) from rows of the plane,
 //! planned with `rawPlanBands` (or `rawRenderScaledBand` from
@@ -7,11 +7,11 @@
 //! the main thread asks `rawWhiteBalance` and
 //! `rawTemperatureForKelvin` for the RAW step's white balance in recipe
 //! units, and `rawAutoWhiteBalance` for Auto. Every call after
-//! `rawPrepare` takes the format id (`"raf"`, `"dng"`, `"arw"`) and that
-//! format's own params string, which for a RAF is byte for byte
-//! `rafPrepare`'s. Rendered rows come back as a [`RawRenderedBand`]. None
-//! of these touch the GPU except `decodeAndUploadRawBaked`. The `raf…`,
-//! `dng…` and `arw…` exports stay.
+//! `rawPrepare` takes the format id (`RawPrepared.format`) and that
+//! format's own params string. Rendered rows come back as a
+//! [`RawRenderedBand`]. None of these touch the GPU except
+//! `decodeAndUploadRawBaked`. Lopsy's RAF import keeps its own `raf…`
+//! exports (`api/raf.rs`).
 
 use wasm_bindgen::prelude::*;
 
@@ -27,19 +27,10 @@ fn format_of(format: &str) -> Result<RawFormatId, JsError> {
     RawFormatId::parse(format).map_err(err)
 }
 
-/// The RAW format of a file from its header: `"raf"`, `"dng"` or `"arw"`,
-/// or `undefined` for anything else. Sony's older SR2 and SRF answer
-/// `"arw"`; `rawPrepare` then refuses them with a sentence.
-#[wasm_bindgen(js_name = "rawFormatOf")]
-pub fn raw_format_of(data: &[u8]) -> Option<String> {
-    raw::sniff(data).map(|f| f.as_str().to_string())
-}
-
 /// Rows of a rendered RAW picture, from `rawRenderLinearBand`,
 /// `rawRenderFinishedBand` or `RawPrepared.binnedLinear`: where they go in
 /// the oriented frame (`x`, `y`), their size, and RGBA f32 pixels, moved
-/// out once with `takePixels`. The same fields and getters as the RAF
-/// exports' `RafRenderedBand`.
+/// out once with `takePixels`.
 #[wasm_bindgen]
 pub struct RawRenderedBand {
     x: u32,
@@ -251,8 +242,8 @@ pub fn raw_render_finished_band(format: &str, src: &[f32], params_json: &str, y0
 /// above 90 % of its clip level are left out (clipped and reconstructed
 /// highlights are not measurements of a neutral): `clipLevels` is the
 /// description's `clipLevels`, three floats; any other length (or `null`
-/// passed as an empty array) measures every pixel. Bit for bit what
-/// `rafAutoWhiteBalanceClipped` gives (`lopsy_core::develop_stats`).
+/// passed as an empty array) measures every pixel
+/// (`lopsy_core::develop_stats::auto_white_balance_clipped`).
 #[wasm_bindgen(js_name = "rawAutoWhiteBalance")]
 pub fn raw_auto_white_balance(linear_rgba: &[f32], clip_levels: &[f32]) -> Vec<f32> {
     let clip = <[f32; 3]>::try_from(clip_levels).ok();
@@ -322,13 +313,17 @@ mod tests {
     }
 
     #[test]
-    fn the_neutral_auto_white_balance_is_the_raf_one_bit_for_bit() {
+    fn auto_white_balance_leaves_out_clipped_pixels_only_with_three_clip_levels() {
+        use lopsy_core::develop_stats::auto_white_balance_clipped;
         let px = frame();
-        for clip in [&[1.9f32, 2.0, 1.5][..], &[], &[1.0, 1.0]] {
-            let ours = raw_auto_white_balance(&px, clip);
-            let raf = super::super::develop::raf_auto_white_balance_clipped(&px, clip);
-            assert_eq!(ours.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), raf.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), "{clip:?}");
-            assert_eq!(ours.len(), 3);
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        let clip = [0.25, 0.22, 0.2];
+        let clipped = auto_white_balance_clipped(&px, Some(clip));
+        assert_eq!(bits(&raw_auto_white_balance(&px, &clip)), bits(&clipped));
+        let every = auto_white_balance_clipped(&px, None);
+        assert_ne!(bits(&clipped), bits(&every), "the clip levels leave pixels out");
+        for clip in [&[][..], &[1.0, 1.0]] {
+            assert_eq!(bits(&raw_auto_white_balance(&px, clip)), bits(&every), "{clip:?}");
         }
     }
 

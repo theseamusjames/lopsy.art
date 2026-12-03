@@ -192,22 +192,8 @@ pub fn mark_all_dirty(engine: &mut Engine) {
 
 
 // ============================================================
-// Blending (CPU fallback)
+// Blend modes
 // ============================================================
-
-#[wasm_bindgen(js_name = "blendColors")]
-pub fn blend_colors(
-    src_r: f32, src_g: f32, src_b: f32, src_a: f32,
-    dst_r: f32, dst_g: f32, dst_b: f32, dst_a: f32,
-    mode: u32,
-) -> Vec<u8> {
-    let src = lopsy_core::color::Color::new(src_r, src_g, src_b, src_a);
-    let dst = lopsy_core::color::Color::new(dst_r, dst_g, dst_b, dst_a);
-    let blend_mode = BlendMode::from_u8(mode as u8).unwrap_or(BlendMode::Normal);
-    let result = lopsy_core::blend::blend_colors(src, dst, blend_mode);
-    let c8 = result.to_srgb8();
-    vec![c8.r, c8.g, c8.b, c8.a]
-}
 
 /// All blend modes with their canonical names, exposed as JSON so the TS
 /// side can build its psd-index ↔ union-tag maps from the same Rust source
@@ -301,21 +287,6 @@ pub fn crop_layer_pixel_data(
 }
 
 // ============================================================
-// Color Management
-// ============================================================
-
-#[wasm_bindgen(js_name = "detectColorSpace")]
-pub fn detect_color_space() -> u32 {
-    // Check via matchMedia for Display P3 support
-    if let Ok(result) = js_sys::eval("window.matchMedia('(color-gamut: p3)').matches") {
-        if result.as_bool() == Some(true) {
-            return 1; // DisplayP3
-        }
-    }
-    0 // sRGB default
-}
-
-// ============================================================
 // Export
 // ============================================================
 
@@ -383,18 +354,6 @@ pub fn get_composite_size(engine: &Engine) -> Vec<u32> {
 #[wasm_bindgen(js_name = "buildIccProfile")]
 pub fn build_icc_profile(color_space: u8) -> Vec<u8> {
     lopsy_core::export::build_icc_profile(lopsy_engine::commands::export::export_file_space(color_space))
-}
-
-/// Convert an RGBA8 pixel buffer from one colour space to another (0 =
-/// sRGB, 1 = Display P3, 2 = Rec. 2020), alpha untouched: the 8-bit
-/// counterpart of the conversion `exportPng16To` does.
-#[wasm_bindgen(js_name = "convertColorSpace8")]
-pub fn convert_color_space_8(mut pixels: Vec<u8>, from: u8, to: u8) -> Result<Vec<u8>, JsError> {
-    use lopsy_engine::commands::export::color_space_from_code;
-    let from = color_space_from_code(from).map_err(|e| JsError::new(&e))?;
-    let to = color_space_from_code(to).map_err(|e| JsError::new(&e))?;
-    lopsy_core::space_convert::convert_rgba8(&mut pixels, from, to);
-    Ok(pixels)
 }
 
 /// Convert an RGBA8 pixel buffer from Display P3 to sRGB.

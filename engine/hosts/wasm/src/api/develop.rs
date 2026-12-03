@@ -1,11 +1,10 @@
-//! wasm-bindgen exports for `commands::develop`, the proof-of-concept RAW
-//! develop stage. The settings JSON is
+//! wasm-bindgen exports for `commands::develop`: the develop chain's
+//! setters, reads and views. `setRawDevelop`'s settings JSON is
 //! `{ "wbRatio": [r,g,b], "camToRgb": [9 floats, row-major], "exposureEv": f32,
 //!    "saturation": f32, "highlightDesaturation": bool, "baseCurve": [N floats] | null,
 //!    "look": { "perChannel": f32, "hueTable": [12 × [3 floats]], "lightnessChroma": [a, b] } | null }`
 //! (`look` may be left out: no film look, `lopsy_core::film_look`),
-//! the shape of a RAW description's `developDefaults` (`rawPrepare`), and of
-//! `rafDevelopDefaults`. It may also carry `"referenceCamToRgb": [9 floats]`
+//! the shape of a RAW description's `developDefaults` (`rawPrepare`). It may also carry `"referenceCamToRgb": [9 floats]`
 //! and `"referenceExposureEv": f32`, the photo's as-shot matrix and baseline
 //! exposure, which composed masks' ranges are measured with
 //! (`lopsy_core::mask::ReferenceSettings`); absent, `camToRgb` and 0 EV.
@@ -357,26 +356,6 @@ pub fn auto_tone_scene(stats: &[f32], current_json: &str) -> Result<String, JsEr
     lopsy_core::scene_stats::auto_tone_scene_json(stats, current_json).map_err(|e| JsError::new(&e))
 }
 
-/// Grey-world white balance of linear camera RGB (RGBA f32 from
-/// `rafRenderBinnedLinear` or `rafRenderLinearBand`): `[r, g, b]` wbRatio
-/// multipliers relative to as shot, green = 1.
-#[wasm_bindgen(js_name = "rafAutoWhiteBalance")]
-pub fn raf_auto_white_balance(linear_rgba: &[f32]) -> Vec<f32> {
-    lopsy_core::develop_stats::auto_white_balance(linear_rgba).to_vec()
-}
-
-/// `rafAutoWhiteBalance` that leaves out every pixel with a channel at or
-/// above 90 % of its clip level: clipped and reconstructed highlights are
-/// not measurements of a neutral. `clipLevels` is the three floats
-/// `[r, g, b]` of the render params' `clipLevels` (linear camera RGB at the
-/// as-shot balance, the units of the pixels); any other length measures
-/// every pixel, as `rafAutoWhiteBalance` does.
-#[wasm_bindgen(js_name = "rafAutoWhiteBalanceClipped")]
-pub fn raf_auto_white_balance_clipped(linear_rgba: &[f32], clip_levels: &[f32]) -> Vec<f32> {
-    let clip = <[f32; 3]>::try_from(clip_levels).ok();
-    lopsy_core::develop_stats::auto_white_balance_clipped(linear_rgba, clip).to_vec()
-}
-
 /// Color by hue: 24 floats, (hue, saturation, luminance) per band in
 /// −100..100 (clamped), bands red, orange, yellow, green, aqua, blue,
 /// purple, magenta. The pass without the working space; `setDevelopLook`'s
@@ -484,7 +463,7 @@ pub fn clear_image_area_mask(engine: &mut Engine, index: u32) {
 // area's mask, over the photo's own edits. `index` is the area's place in
 // `setImageAreas` (0..7). Each setter throws on an index out of range or
 // on values its document-wide twin would refuse. What is set stays until
-// `clearImageAreaLayer`, `clearImageAreaLayers` or `clearImageAreas`.
+// `clearImageAreaLayer` or `clearImageAreas`.
 
 /// Whites, blacks and vibrance of an area's layer, −100..100 each (Lopsy's
 /// image adjustments; with the working space `setDevelopAreaLook`).
@@ -533,12 +512,6 @@ pub fn set_image_area_finish(engine: &mut Engine, index: u32, values: &[f32]) ->
 #[wasm_bindgen(js_name = "clearImageAreaLayer")]
 pub fn clear_image_area_layer(engine: &mut Engine, index: u32) {
     lopsy_engine::commands::develop::clear_image_area_layer(&mut engine.inner, index)
-}
-
-/// Every area's layer off; the areas themselves stay.
-#[wasm_bindgen(js_name = "clearImageAreaLayers")]
-pub fn clear_image_area_layers(engine: &mut Engine) {
-    lopsy_engine::commands::develop::clear_image_area_layers(&mut engine.inner)
 }
 
 /// Show area `index`'s mask as a red overlay on screen only; −1 for none.
@@ -713,12 +686,6 @@ pub fn set_develop_curves(engine: &mut Engine, values: &[f32]) -> Result<(), JsE
 #[wasm_bindgen(js_name = "clearDevelopCurves")]
 pub fn clear_develop_curves(engine: &mut Engine) {
     lopsy_engine::commands::develop::clear_develop_curves(&mut engine.inner)
-}
-
-/// `setDevelopTone`, `setDevelopLook` and `setDevelopCurves` all off.
-#[wasm_bindgen(js_name = "clearDevelopAdjustments")]
-pub fn clear_develop_adjustments(engine: &mut Engine) {
-    lopsy_engine::commands::develop::clear_develop_adjustments(&mut engine.inner)
 }
 
 /// Area `index`'s layer: 45 floats `[whites, blacks (−150..150), vibrance (−100..150),

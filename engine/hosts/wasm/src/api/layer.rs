@@ -84,11 +84,6 @@ pub fn decode_and_upload_dng(engine: &mut Engine, layer_id: &str, data: &[u8]) -
     lopsy_engine::commands::layer::decode_and_upload_dng(&mut engine.inner, layer_id, data).map_err(|e| JsError::new(&e))
 }
 
-#[wasm_bindgen(js_name = "decodeAndUploadArw")]
-pub fn decode_and_upload_arw(engine: &mut Engine, layer_id: &str, data: &[u8]) -> Result<String, JsError> {
-    lopsy_engine::commands::layer::decode_and_upload_arw(&mut engine.inner, layer_id, data).map_err(|e| JsError::new(&e))
-}
-
 #[wasm_bindgen(js_name = "uploadLayerPixelsF32Rect")]
 #[allow(clippy::too_many_arguments)]
 pub fn upload_layer_pixels_f32_rect(
@@ -336,18 +331,6 @@ readback_export! {
     }
 }
 
-#[wasm_bindgen(js_name = "uploadClipboardPixels")]
-pub fn upload_clipboard_pixels(
-    engine: &mut Engine,
-    data: &[u8],
-    width: u32,
-    height: u32,
-    offset_x: i32,
-    offset_y: i32,
-) -> Result<(), JsError> {
-    lopsy_engine::commands::layer::upload_clipboard_pixels(&mut engine.inner, data, width, height, offset_x, offset_y).map_err(|e| JsError::new(&e))
-}
-
 #[wasm_bindgen(js_name = "floatSelection")]
 pub fn float_selection(engine: &mut Engine, layer_id: &str) -> Result<Vec<f64>, JsError> {
     lopsy_engine::commands::layer::float_selection(&mut engine.inner, layer_id).map_err(|e| JsError::new(&e))
@@ -501,15 +484,6 @@ pub fn fill_layer_frame(
 #[wasm_bindgen(js_name = "fillMaskWithValue")]
 pub fn fill_mask_with_value(engine: &mut Engine, layer_id: &str, value: f32) -> Result<(), JsError> {
     lopsy_engine::commands::layer::fill_mask_with_value(&mut engine.inner, layer_id, value).map_err(|e| JsError::new(&e))
-}
-
-#[wasm_bindgen(js_name = "uploadLayerPixelsCompressed")]
-pub fn upload_layer_pixels_compressed(
-    engine: &mut Engine,
-    layer_id: &str,
-    compressed: &[u8],
-) -> Result<(), JsError> {
-    lopsy_engine::commands::layer::upload_layer_pixels_compressed(&mut engine.inner, layer_id, compressed).map_err(|e| JsError::new(&e))
 }
 
 readback_export! {

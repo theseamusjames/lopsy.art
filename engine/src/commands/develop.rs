@@ -1160,14 +1160,6 @@ pub fn clear_develop_curves(engine: &mut EngineInner) {
     engine.needs_recomposite = true;
 }
 
-/// Tone, look (black and white with a mix included) and curves all off.
-pub fn clear_develop_adjustments(engine: &mut EngineInner) {
-    engine.develop_tone = None;
-    engine.develop_look = None;
-    engine.develop_mono = None;
-    clear_develop_curves(engine);
-}
-
 /// Floats in `set_develop_area_look`.
 pub const AREA_LOOK_LEN: usize = 3 + color_mixer::VALUES_LEN + lopsy_core::look::GRADING_LEN;
 

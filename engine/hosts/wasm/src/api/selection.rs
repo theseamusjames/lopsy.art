@@ -168,11 +168,6 @@ readback_export! {
     }
 }
 
-#[wasm_bindgen(js_name = "uploadQuickMaskPixels")]
-pub fn upload_quick_mask_pixels(engine: &mut Engine, data: &[u8], width: u32, height: u32) {
-    lopsy_engine::commands::selection::upload_quick_mask_pixels(&mut engine.inner, data, width, height)
-}
-
 #[wasm_bindgen(js_name = "beginQuickMaskMove")]
 pub fn begin_quick_mask_move(engine: &mut Engine) -> bool {
     lopsy_engine::commands::selection::begin_quick_mask_move(&mut engine.inner)
