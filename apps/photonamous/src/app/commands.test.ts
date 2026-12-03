@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NewAsset } from '@lopsy/photos-core/library/types';
 import { versionItemId } from '../library/items';
-import { selectOne } from '../library/selection';
-import { openEdit, runCommand } from './commands';
+import { EMPTY_SELECTION, selectOne } from '../library/selection';
+import { LibraryReadOnlyError } from '@lopsy/photos-core/library/session';
+import { editCapProblem, MAX_EDIT_PHOTOS, openEdit, openFocusedInLopsy, pasteEdits, primaryItem, runCommand, undoLibrary } from './commands';
 import { FakeSession } from './fake/fake-session';
+import { guardSession, READ_ONLY_MESSAGE } from './guard-session';
 import { openInLopsy } from './lopsy-handoff';
 import { useUi } from './store';
+import { useToasts } from './toasts';
 
 vi.mock('./lopsy-handoff', () => ({ openInLopsy: vi.fn() }));
 
@@ -82,5 +85,62 @@ describe('Edit (Enter, and Edit in the tile menu and Single view)', () => {
     openEdit();
     expect(useUi.getState().editing).toBeNull();
     expect(openInLopsy).not.toHaveBeenCalled();
+  });
+});
+
+describe('the one photo a one-photo command acts on', () => {
+  it('is the focused tile in every mode, else the first selected', () => {
+    const selection = { ids: new Set(['a', 'b']), anchor: 'a', focus: 'b' };
+    expect(primaryItem(selection)).toBe('b');
+    expect(primaryItem({ ...selection, focus: null })).toBe('a');
+    expect(primaryItem(EMPTY_SELECTION)).toBeNull();
+  });
+
+  it('is the same for Edit and Edit in Lopsy with several selected', () => {
+    const a = session.addAsset(photo('a.jpg'));
+    const b = session.addAsset(photo('b.jpg'));
+    useUi.getState().setSelection({ ids: new Set([a.assetId, b.assetId]), anchor: a.assetId, focus: b.assetId });
+    openFocusedInLopsy();
+    expect(openInLopsy).toHaveBeenCalledWith(session, b.assetId, b.versionId);
+    openEdit();
+    expect(useUi.getState().editing).toEqual(b);
+  });
+});
+
+describe('edit commands over many photos (D10)', () => {
+  it('take up to 5,000 photos, fewer when each edit is large', () => {
+    expect(editCapProblem('Paste', MAX_EDIT_PHOTOS, { 'tone.exposure': 1 })).toBeNull();
+    expect(editCapProblem('Paste', 12_340, { 'tone.exposure': 1 })).toBe('Paste works on up to 5,000 photos at a time. 12,340 are selected.');
+    const mask = { 'areas.0.strokes': 'x'.repeat(39_000) };
+    expect(editCapProblem('Paste', 800, mask)).toBeNull();
+    expect(editCapProblem('Paste', 2000, mask)).toMatch(/^Paste works on up to 5,000 photos at a time \(8\d\d with these masks\)\. 2,000 are selected\.$/);
+  });
+
+  it('ask first above 200 photos, and write only when asked to go on', async () => {
+    const ids = Array.from({ length: 201 }, (_, i) => session.addAsset(photo(`p${i}.jpg`)).assetId);
+    useUi.getState().setSelection({ ids: new Set(ids), anchor: ids[0] ?? null, focus: null });
+    useUi.getState().setCopiedEdits({ values: { 'tone.exposure': 1 }, groupIds: ['tone'], sourceName: 'p0.jpg' });
+    pasteEdits();
+    const question = useToasts.getState().toasts.at(-1);
+    expect(question?.message).toBe('Paste edits onto 201 photos?');
+    expect(session.getView().versions.get(session.getView().assets.get(ids[0] ?? '')?.primaryVersionId ?? '')?.recipe.tone.exposure).toBe(0);
+    question?.action?.run();
+    await vi.waitFor(() => expect(useToasts.getState().toasts.at(-1)?.message).toBe('Pasted edits onto 201 photos.'));
+    expect(session.getView().versions.get(session.getView().assets.get(ids[200] ?? '')?.primaryVersionId ?? '')?.recipe.tone.exposure).toBe(1);
+  });
+});
+
+describe('a command the library refuses', () => {
+  it('says only why, not what it would have done', () => {
+    const messages: string[] = [];
+    const guarded = guardSession(session, (m) => messages.push(m));
+    session.undoLibrary = () => {
+      throw new LibraryReadOnlyError();
+    };
+    useUi.getState().setConnection({ session: guarded, accountLabel: 'Test' });
+    const before = useToasts.getState().toasts.length;
+    undoLibrary(false);
+    expect(messages).toEqual([READ_ONLY_MESSAGE]);
+    expect(useToasts.getState().toasts.length).toBe(before);
   });
 });

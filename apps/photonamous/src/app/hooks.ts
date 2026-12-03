@@ -19,7 +19,7 @@ import { useStripWindow, type StripWindow } from './use-strip-window';
 import { isReadDropped } from '../library/read-queue';
 import { lopsyRefusalHere } from './lopsy-handoff';
 import { parseItem } from '../library/items';
-import { targetIds } from '../library/selection';
+import { primaryItem } from './commands';
 
 /** The library last open, kept for a component that renders once more while the library closes. */
 let lastSession: LibrarySession | null = null;
@@ -62,12 +62,11 @@ export function useAsset(id: AssetId | null): Asset | null {
 
 /**
  * Why Edit in Lopsy cannot take the photo the one-photo commands act on
- * (commands.ts `currentItems`: in the grid the first selected tile, else
- * the one in focus), or null when it can or there is none.
+ * (commands.ts `primaryItem`), or null when it can or there is none.
  */
 export function useLopsyRefusal(): string | null {
   const view = useLibraryView();
-  const target = useUi((s) => (s.mode !== 'grid' && s.selection.focus !== null ? s.selection.focus : (targetIds(s.selection)[0] ?? null)));
+  const target = useUi((s) => primaryItem(s.selection));
   const asset = target === null ? undefined : view.assets.get(parseItem(target).assetId);
   return asset ? lopsyRefusalHere(asset) : null;
 }
