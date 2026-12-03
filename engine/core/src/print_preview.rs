@@ -95,8 +95,9 @@ pub fn black_point(profile: &Profile) -> f64 {
 /// What the print shows for PCS XYZ `xyz` (the rendered colour), as PCS
 /// XYZ relative to the screen's white; and the gamut measure (A).
 pub fn preview_colour(profile: &Profile, options: &PreviewOptions, black: f64, xyz: [f64; 3]) -> ([f64; 3], f64) {
-    let into = if options.intent == Intent::Perceptual && profile.has_v4_perceptual_black() {
-        // Version 4's perceptual tables expect the reference medium's black, not zero.
+    let into = if profile.uses_v4_perceptual_black(options.intent) {
+        // Version 4's perceptual and saturation tables expect the reference
+        // medium's black, not zero; the colorimetric table does not.
         std::array::from_fn(|i| V4_PERCEPTUAL_BLACK[i] + xyz[i] * (PCS_D50[i] - V4_PERCEPTUAL_BLACK[i]) / PCS_D50[i])
     } else {
         xyz

@@ -24,6 +24,7 @@ pub use curve::Curve;
 pub use lut::{Encoding, Lut};
 
 use read::{sig_text, Bytes};
+use std::sync::Arc;
 
 use crate::colorimetry::PCS_D50;
 
@@ -108,9 +109,10 @@ pub struct Profile {
     pub description: String,
     /// The paper (or medium) white as PCS XYZ: `wtpt`, or D50 without one.
     pub media_white: [f64; 3],
-    a2b: [Option<Lut>; 3],
-    b2a: [Option<Lut>; 3],
-    gamut: Option<Lut>,
+    /// Shared where tags name the same bytes.
+    a2b: [Option<Arc<Lut>>; 3],
+    b2a: [Option<Arc<Lut>>; 3],
+    gamut: Option<Arc<Lut>>,
     matrix: Option<MatrixTrc>,
 }
 
@@ -201,29 +203,33 @@ impl Profile {
         let find = |sig: &[u8; 4]| tags.iter().find(|t| &t.0 == sig).map(|t| (t.1, t.2));
 
         let channels = device.channels();
-        let is_lut = |sig: &[u8; 4], pcs_in: bool, name: &str| -> Result<Option<Lut>, String> {
-            match find(sig) {
-                None => Ok(None),
-                Some((at, len)) => {
-                    let (i, o) = if pcs_in { (3, channels) } else { (channels, 3) };
-                    Lut::parse(&bytes, at, len, i, o, pcs_in, name).map(Some)
-                }
+        // Tags may share their bytes (a profile's three intents often do):
+        // each table is read once and shared, and all of them together are
+        // held to `lut::MAX_PROFILE_CLUT_VALUES`.
+        let mut budget = lut::MAX_PROFILE_CLUT_VALUES;
+        let mut read: Vec<((usize, usize, usize, usize, bool), Arc<Lut>)> = Vec::new();
+        let mut table = |sig: &[u8; 4], i: usize, o: usize, pcs_in: bool, name: &str| -> Result<Option<Arc<Lut>>, String> {
+            let Some((at, len)) = find(sig) else { return Ok(None) };
+            let key = (at, len, i, o, pcs_in);
+            if let Some((_, lut)) = read.iter().find(|(k, _)| *k == key) {
+                return Ok(Some(lut.clone()));
             }
+            let lut = Arc::new(Lut::parse(&bytes, at, len, i, o, pcs_in, name, &mut budget)?);
+            read.push((key, lut.clone()));
+            Ok(Some(lut))
         };
+        let (dev_in, dev_out) = ((channels, 3), (3, channels));
         let a2b = [
-            is_lut(b"A2B0", false, "perceptual table to the PCS (A2B0)")?,
-            is_lut(b"A2B1", false, "colorimetric table to the PCS (A2B1)")?,
-            is_lut(b"A2B2", false, "saturation table to the PCS (A2B2)")?,
+            table(b"A2B0", dev_in.0, dev_in.1, false, "perceptual table to the PCS (A2B0)")?,
+            table(b"A2B1", dev_in.0, dev_in.1, false, "colorimetric table to the PCS (A2B1)")?,
+            table(b"A2B2", dev_in.0, dev_in.1, false, "saturation table to the PCS (A2B2)")?,
         ];
         let b2a = [
-            is_lut(b"B2A0", true, "perceptual table to the device (B2A0)")?,
-            is_lut(b"B2A1", true, "colorimetric table to the device (B2A1)")?,
-            is_lut(b"B2A2", true, "saturation table to the device (B2A2)")?,
+            table(b"B2A0", dev_out.0, dev_out.1, true, "perceptual table to the device (B2A0)")?,
+            table(b"B2A1", dev_out.0, dev_out.1, true, "colorimetric table to the device (B2A1)")?,
+            table(b"B2A2", dev_out.0, dev_out.1, true, "saturation table to the device (B2A2)")?,
         ];
-        let gamut = match find(b"gamt") {
-            None => None,
-            Some((at, len)) => Some(Lut::parse(&bytes, at, len, 3, 1, true, "gamut tag (gamt)")?),
-        };
+        let gamut = table(b"gamt", 3, 1, true, "gamut tag (gamt)")?;
         let matrix = if device == DeviceSpace::Rgb { parse_matrix_trc(&bytes, &find)? } else { None };
         let has_tables = a2b.iter().any(Option::is_some) && b2a.iter().any(Option::is_some);
         if !has_tables && matrix.is_none() {
@@ -283,14 +289,22 @@ impl Profile {
     /// The table for `intent` in a direction: its own, else the perceptual
     /// one (ICC.1:2010 8.4: tag 0 stands in for a missing intent), else
     /// whichever there is.
-    fn pick(tables: &[Option<Lut>; 3], intent: Intent) -> Option<&Lut> {
-        tables[intent as usize].as_ref().or(tables[0].as_ref()).or(tables[1].as_ref()).or(tables[2].as_ref())
+    fn pick(tables: &[Option<Arc<Lut>>; 3], intent: Intent) -> Option<&Lut> {
+        Self::picked(tables, intent).and_then(|i| tables[i].as_deref())
     }
 
-    /// Whether the perceptual PCS is version 4's, with its reference
-    /// medium's black above zero (ICC.1:2010 6.3.4.3).
-    pub fn has_v4_perceptual_black(&self) -> bool {
-        self.version.0 >= 4 && self.has_tables()
+    /// Which table [`pick`](Self::pick) takes for `intent`: 0, 1 or 2.
+    fn picked(tables: &[Option<Arc<Lut>>; 3], intent: Intent) -> Option<usize> {
+        [intent as usize, 0, 1, 2].into_iter().find(|&i| tables[i].is_some())
+    }
+
+    /// Whether the table to the device that `intent` uses expects version
+    /// 4's perceptual PCS, whose reference medium's black is above zero
+    /// (ICC.1:2010 6.3.4.3): the perceptual (B2A0) or saturation (B2A2)
+    /// table of a version 4 profile, as lcms treats them, and not the
+    /// colorimetric one (B2A1) a profile without B2A0 falls back to.
+    pub fn uses_v4_perceptual_black(&self, intent: Intent) -> bool {
+        self.version.0 >= 4 && self.has_tables() && matches!(Self::picked(&self.b2a, intent), Some(0 | 2))
     }
 
     /// PCS XYZ (D50, relative to the medium for the colorimetric intents)
@@ -547,6 +561,84 @@ pub fn delta_e_2000(lab1: [f64; 3], lab2: [f64; 3]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An `mft1` table of `points` per side between three channels: identity
+    /// matrix, linear curves, a CLUT of mid grey.
+    fn mft1(points: usize) -> Vec<u8> {
+        let mut t = b"mft1\0\0\0\0".to_vec();
+        t.extend_from_slice(&[3, 3, points as u8, 0]);
+        for i in 0..9 {
+            t.extend_from_slice(&(if i % 4 == 0 { 0x0001_0000u32 } else { 0 }).to_be_bytes());
+        }
+        let ramp: Vec<u8> = (0..=255).collect();
+        (0..3).for_each(|_| t.extend_from_slice(&ramp));
+        t.resize(t.len() + points.pow(3) * 3, 128);
+        (0..3).for_each(|_| t.extend_from_slice(&ramp));
+        t
+    }
+
+    /// An RGB printer profile of `version` whose tags are `(signature, index
+    /// into `tables`)`: tags with the same index share their bytes.
+    fn profile(version: u8, tags: &[(&[u8; 4], usize)], tables: &[Vec<u8>]) -> Vec<u8> {
+        let mut data = vec![0u8; 132 + 12 * tags.len()];
+        let mut offsets = Vec::new();
+        for t in tables {
+            offsets.push(data.len());
+            data.extend_from_slice(t);
+            data.resize(data.len().next_multiple_of(4), 0);
+        }
+        let size = data.len() as u32;
+        data[0..4].copy_from_slice(&size.to_be_bytes());
+        data[8] = version;
+        data[12..16].copy_from_slice(b"prtr");
+        data[16..20].copy_from_slice(b"RGB ");
+        data[20..24].copy_from_slice(b"XYZ ");
+        data[36..40].copy_from_slice(b"acsp");
+        data[128..132].copy_from_slice(&(tags.len() as u32).to_be_bytes());
+        for (n, (sig, i)) in tags.iter().enumerate() {
+            let at = 132 + 12 * n;
+            data[at..at + 4].copy_from_slice(*sig);
+            data[at + 4..at + 8].copy_from_slice(&(offsets[*i] as u32).to_be_bytes());
+            data[at + 8..at + 12].copy_from_slice(&(tables[*i].len() as u32).to_be_bytes());
+        }
+        data
+    }
+
+    /// Tables are held to a budget across the profile, and tags that share
+    /// their bytes are read once and count once.
+    #[test]
+    fn a_profiles_tables_are_counted_together_and_shared_tags_read_once() {
+        // 111³ × 3 values: just under one table's limit; two fit the
+        // profile's budget, three do not.
+        let big = || mft1(111);
+        let all = [b"A2B0", b"A2B1", b"A2B2", b"B2A0", b"B2A1", b"B2A2"];
+        let shared: Vec<(&[u8; 4], usize)> = all.iter().enumerate().map(|(n, s)| (*s, n / 3)).collect();
+        let p = Profile::parse(&profile(2, &shared, &[big(), big()])).unwrap();
+        assert!(Arc::ptr_eq(p.a2b[0].as_ref().unwrap(), p.a2b[2].as_ref().unwrap()));
+        let three = [(all[0], 0), (all[1], 1), (all[3], 2)];
+        let e = Profile::parse(&profile(2, &three, &[big(), big(), big()])).unwrap_err();
+        assert!(e.contains("in all"), "{e}");
+    }
+
+    /// The v4 perceptual black goes with the table that is used: B2A0 or
+    /// B2A2 of a version 4 profile, not B2A1 standing in for a missing B2A0.
+    #[test]
+    fn the_v4_perceptual_black_follows_the_table_picked() {
+        let t = || mft1(2);
+        let with = |version, sigs: &[&[u8; 4]]| {
+            let tags: Vec<(&[u8; 4], usize)> = sigs.iter().enumerate().map(|(n, s)| (*s, n)).collect();
+            Profile::parse(&profile(version, &tags, &vec![t(); sigs.len()])).unwrap()
+        };
+        let full = with(4, &[b"A2B0", b"A2B1", b"B2A0", b"B2A1", b"B2A2"]);
+        assert!(full.uses_v4_perceptual_black(Intent::Perceptual));
+        assert!(full.uses_v4_perceptual_black(Intent::Saturation));
+        assert!(!full.uses_v4_perceptual_black(Intent::RelativeColorimetric));
+        let no_perceptual = with(4, &[b"A2B1", b"B2A1"]);
+        assert!(!no_perceptual.uses_v4_perceptual_black(Intent::Perceptual));
+        assert!(!no_perceptual.uses_v4_perceptual_black(Intent::Saturation));
+        let v2 = with(2, &[b"A2B0", b"B2A0"]);
+        assert!(!v2.uses_v4_perceptual_black(Intent::Perceptual));
+    }
 
     #[test]
     fn lab_and_xyz_round_trip() {
