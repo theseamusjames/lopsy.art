@@ -122,7 +122,6 @@ import {
 import type { Renderer } from './renderer-choice';
 import { sceneAutoWhiteBalance } from './scene-white-balance';
 import { currentStatus, noteEngineStarted, noteScreenHdr, onStatusChange } from './engine-status';
-import type { DisplayInfo } from '@lopsy/engine-wasm/display';
 import type { ImageFormat } from '@lopsy/photos-core/library/types';
 import { clearExportPhoto, drawMarkOn, hasExportPhoto, setExportPhoto } from './export-photo';
 import { cropPan, type DrawView } from './export-crop';
@@ -145,6 +144,7 @@ import { finishValues, grainScale } from './finish-controls';
 import { renderCounts } from './render-counts';
 import { FrameScheduler } from './frame-scheduler';
 import { ScreenView, observeCanvasSize } from './screen-view';
+import { CanvasSpaces } from './canvas-spaces';
 import { NO_GAINS, layerDesc } from './photo-layer';
 import { fillTileLayer, openImageTileSource, openRawTileSource, type TileSource } from './tile-source';
 import { AreaSync, EngineRefusals, LegacyStageSync, quietly, type RecipeSyncHost } from './recipe-sync';
@@ -505,11 +505,8 @@ class PhotoEngine implements DevelopEngine {
   private readonly isWorkingSpace: boolean;
   /** Which develop stages the recipe is sent to, for the engine's life (develop-stages.ts). */
   private readonly path: DevelopPath;
-  /** The space the canvas shows the screen in, and the one it holds now (a copied draw changes it for a moment). */
-  private screenSpace: CanvasSpace = 'srgb';
-  private canvasSpace: CanvasSpace = 'srgb';
-  /** Whether the canvas is HDR now (`screenIsHdr`); only ever true on the Edit view's engine. */
-  private isHdrCanvas = false;
+  /** The canvas's colour space and dynamic range (canvas-spaces.ts). */
+  private readonly spaces: CanvasSpaces;
   /** The Edit view's engine: it may ask for an HDR canvas and follows the HDR switch. */
   private readonly isScreen: boolean;
   /** What the GPU still has to draw of the last render: the screen's renders go one at a time. */
@@ -518,9 +515,6 @@ class PhotoEngine implements DevelopEngine {
   private readonly frames: FrameScheduler;
   /** The files this engine makes (photo-exports.ts). */
   private readonly exports: PhotoExports;
-  /** The HDR switch as last sent to the engine (`setDevelopHdr`). */
-  private hdrViewSent: boolean | null = null;
-  private readonly stopDisplay: () => void;
 
   private hasLostGpu = false;
   /** The engine's id in the page, which a lost-device event names (`lostEngineId`). */
@@ -631,13 +625,17 @@ class PhotoEngine implements DevelopEngine {
       this.invalidate();
     });
     // Told at start-up whatever the display, then whenever it changes.
-    this.screenSpace = this.setCanvasSpace(this.screenSpaceFor(currentStatus().display), this.wantsHdr(currentStatus().display));
-    this.noteScreen();
-    this.followHdrView();
-    this.stopDisplay = onStatusChange(() => {
-      this.followDisplay(currentStatus().display);
-      this.followHdrView();
-    });
+    this.spaces = new CanvasSpaces(
+      {
+        setDrawingBufferSpace: (isP3) => setDrawingBufferSpace(engine, isP3),
+        setScreenOutput: (isP3, hdr) => setScreenOutput(engine, isP3, hdr),
+        screenIsHdr: () => screenIsHdr(engine),
+        setDevelopHdr: (on) => setDevelopHdr(engine, on, HDR_PEAK),
+      },
+      { current: currentStatus, onChange: onStatusChange, noteScreenHdr },
+      { isScreen, isWorkingSpace, isWgpu: rendererName() === 'wgpu', isDisposed: () => this.isDisposed, invalidate: () => this.invalidate() },
+    );
+    this.spaces.start();
     if (rendererName() === 'wgpu') window.addEventListener(GPU_LOST_EVENT, this.handleGpuLost);
     else canvas.addEventListener('webglcontextlost', this.handleGpuLost);
     if (import.meta.env.DEV) window.__photonamousEngine = { rendererName, loseDevice: () => this.loseDevice(), isScreen, isWorkingSpace };
@@ -1204,78 +1202,6 @@ class PhotoEngine implements DevelopEngine {
 
   private checkLive(signal: AbortSignal): void {
     if (signal.aborted || this.isDisposed) throw new DecodeAbortedError();
-  }
-
-  // ---- the canvas's colour space -----------------------------------------
-
-  /** Display P3 where the display has it and the working space renders for it; sRGB otherwise. */
-  /** The Edit view's engine shows the display's space; a hidden engine's canvas is never seen, and keeps sRGB (a draw sets its file's). */
-  private screenSpaceFor(display: DisplayInfo): CanvasSpace {
-    return this.isScreen && display.isDisplayP3 && this.isWorkingSpace ? 'display-p3' : 'srgb';
-  }
-
-  /**
-   * Whether to ask for an HDR canvas: only the Edit view's engine, on the
-   * wgpu build (WebGL's canvas is 8 bits), with the working space, while
-   * the display reports high dynamic range.
-   */
-  private wantsHdr(display: DisplayInfo): boolean {
-    return this.isScreen && this.isWorkingSpace && display.isHdr && rendererName() === 'wgpu';
-  }
-
-  /** Moves the canvas to the space (and dynamic range) of the display the window is on now. */
-  private followDisplay(display: DisplayInfo): void {
-    if (this.isDisposed) return;
-    const wanted = this.screenSpaceFor(display);
-    const hdr = this.wantsHdr(display);
-    if (wanted === this.screenSpace && wanted === this.canvasSpace && hdr === this.isHdrCanvas) return;
-    this.screenSpace = this.setCanvasSpace(wanted, hdr);
-    this.noteScreen();
-    this.invalidate();
-  }
-
-  /** The Edit view's engine tells the status bar whether its canvas is HDR. */
-  private noteScreen(): void {
-    if (this.isScreen && !this.isDisposed) noteScreenHdr(this.isHdrCanvas);
-  }
-
-  /** The status bar's HDR switch, sent to the engine when it changes (Edit view only; it shows only on an HDR canvas). */
-  private followHdrView(): void {
-    if (!this.isScreen || this.isDisposed) return;
-    const on = currentStatus().isHdrView;
-    if (on === this.hdrViewSent) return;
-    this.hdrViewSent = on;
-    setDevelopHdr(this.engine, on, HDR_PEAK);
-    this.invalidate();
-  }
-
-  /**
-   * Tags the canvas as `space` and has the engine's output step render for
-   * it. On WebGL the engine tags the drawing buffer, and a browser without
-   * `drawingBufferColorSpace` keeps sRGB; on WebGPU the engine configures
-   * the canvas. With `hdr` it asks for an HDR canvas (wgpu only) and learns
-   * from `screenIsHdr` whether it got one; a browser that refuses, or a
-   * request that throws, leaves the SDR canvas as before. Returns the space
-   * the canvas holds afterwards.
-   */
-  private setCanvasSpace(space: CanvasSpace, hdr = false): CanvasSpace {
-    const isP3 = setDrawingBufferSpace(this.engine, space === 'display-p3');
-    const taken: CanvasSpace = isP3 ? 'display-p3' : 'srgb';
-    let isHdr = false;
-    if (hdr) {
-      try {
-        setScreenOutput(this.engine, isP3, true);
-        isHdr = screenIsHdr(this.engine);
-      } catch {
-        isHdr = false;
-      }
-      if (!isHdr) setScreenOutput(this.engine, isP3, false);
-    } else {
-      setScreenOutput(this.engine, isP3, false);
-    }
-    this.isHdrCanvas = isHdr;
-    this.canvasSpace = taken;
-    return taken;
   }
 
   /** Shows a freshly loaded image, unframed, fitted, with the recipe applied. */
@@ -2945,17 +2871,13 @@ class PhotoEngine implements DevelopEngine {
       big.width = 1;
       big.height = 1;
       setCanvasFileOutput(this.engine, -1);
-      const hdr = this.wantsHdr(currentStatus().display);
-      if (this.canvasSpace !== this.screenSpace || this.isHdrCanvas !== hdr) {
-        this.setCanvasSpace(this.screenSpace, hdr);
-        this.noteScreen();
-      }
+      this.spaces.restoreScreen();
       this.canvas.width = savedW;
       this.canvas.height = savedH;
       this.pushViewport();
     };
     // The canvas holds the file's space, in SDR, while tiles are drawn and copied, so each copy is exact.
-    if ((this.canvasSpace !== space || this.isHdrCanvas) && this.setCanvasSpace(space) !== space) {
+    if (!this.spaces.holdFileSpace(space)) {
       close();
       throw new Error(`the engine's canvas cannot be ${space}`);
     }
@@ -3044,17 +2966,13 @@ class PhotoEngine implements DevelopEngine {
     const { width: savedW, height: savedH } = this.canvas;
     try {
       // The canvas holds the file's space, in SDR, while it is drawn and copied, so the copy is exact.
-      if ((this.canvasSpace !== space || this.isHdrCanvas) && this.setCanvasSpace(space) !== space) return sizes.map(() => null);
+      if (!this.spaces.holdFileSpace(space)) return sizes.map(() => null);
       if (fileSpace === ADOBE_RGB) setCanvasFileOutput(this.engine, ADOBE_RGB);
       return sizes.map((size) => this.drawOne(image, size, space, view?.crop ?? framed ?? size, view));
     } finally {
       if (fileSpace === ADOBE_RGB) setCanvasFileOutput(this.engine, -1);
       // A hidden engine's canvas keeps the space of its last draw: the next draw sets its own, and nobody sees it between.
-      const hdr = this.wantsHdr(currentStatus().display);
-      if (this.isScreen && (this.canvasSpace !== this.screenSpace || this.isHdrCanvas !== hdr)) {
-        this.setCanvasSpace(this.screenSpace, hdr);
-        this.noteScreen();
-      }
+      if (this.isScreen) this.spaces.restoreScreen();
       this.canvas.width = savedW;
       this.canvas.height = savedH;
       this.restoreScreen();
@@ -3169,9 +3087,8 @@ class PhotoEngine implements DevelopEngine {
 
   dispose(): void {
     if (this.isDisposed) return;
-    if (this.isScreen) noteScreenHdr(false);
+    this.spaces.dispose();
     this.isDisposed = true;
-    this.stopDisplay();
     this.stopCameraProfiles();
     window.removeEventListener(GPU_LOST_EVENT, this.handleGpuLost);
     this.canvas.removeEventListener('webglcontextlost', this.handleGpuLost);
