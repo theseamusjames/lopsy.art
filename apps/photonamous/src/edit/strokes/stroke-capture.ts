@@ -55,6 +55,8 @@ const TOLERANCE_GROWTH = 1.5;
 /** Pen pressure is kept only when it varies by more than this along the stroke. */
 const PRESSURE_VARIES = 0.005;
 const MIN_PRESSURE = 0.1;
+/** A stroke holding more samples than this is simplified in place as it is drawn (MAX_STROKE_POINTS is what it keeps). */
+const MAX_CAPTURE_SAMPLES = 4 * MAX_STROKE_POINTS;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
@@ -122,7 +124,18 @@ export function addSample(stroke: StrokeCapture, point: SourcePoint, pressure: n
   stroke.xs.push(point.x);
   stroke.ys.push(point.y);
   stroke.pressures.push(clamp(pressure ?? 1, MIN_PRESSURE, 1));
+  if (stroke.xs.length > MAX_CAPTURE_SAMPLES) compact(stroke);
   return true;
+}
+
+/** A long stroke's samples cut down to what simplifying keeps, in place: what a stroke holds, and the live stroke's cost per frame, stay bounded. */
+function compact(stroke: StrokeCapture): void {
+  const kept = simplified(stroke);
+  for (const samples of [stroke.xs, stroke.ys, stroke.pressures]) {
+    const out = kept.map((i) => samples[i] ?? 0);
+    samples.length = 0;
+    for (const v of out) samples.push(v);
+  }
 }
 
 /** The squared distance in 3-D from point i to the segment a–b of `points` (x, y, z triples). */
@@ -178,7 +191,14 @@ export function simplifyIndices(points: Float64Array, tolerance: number): number
 
 function hasVaryingPressure(stroke: StrokeCapture): boolean {
   if (!stroke.hasPressure || stroke.pressures.length < 2) return false;
-  return Math.max(...stroke.pressures) - Math.min(...stroke.pressures) > PRESSURE_VARIES;
+  // A loop, not a spread: a long stroke's samples would overflow the call stack as arguments.
+  let min = Infinity;
+  let max = -Infinity;
+  for (const p of stroke.pressures) {
+    if (p < min) min = p;
+    if (p > max) max = p;
+  }
+  return max - min > PRESSURE_VARIES;
 }
 
 function quantise(v: number): number {

@@ -33,16 +33,29 @@ export function BrushCursor({ areaRef, paintRef, radius, feather, previewAt = nu
     const area = areaRef.current;
     const cursor = ref.current;
     if (!area || !cursor || isPreview) return;
+    // The ring follows the pointer once a frame: one read of the area's place and one write, not one per event.
+    let at: { readonly x: number; readonly y: number; readonly isShown: boolean } | null = null;
+    let frame: number | null = null;
+    const draw = () => {
+      frame = null;
+      if (!at) return;
+      cursor.toggleAttribute('data-shown', at.isShown);
+      if (!at.isShown) return;
+      const rect = area.getBoundingClientRect();
+      cursor.style.setProperty('--cursor-x', `${at.x - rect.left}px`);
+      cursor.style.setProperty('--cursor-y', `${at.y - rect.top}px`);
+    };
     const place = (e: PointerEvent) => {
       // While a stroke is drawn the area holds the pointer, and is the target.
-      const isShown = e.pointerType !== 'touch' && (e.target === paintRef.current || e.target === area);
-      cursor.toggleAttribute('data-shown', isShown);
-      if (!isShown) return;
-      const rect = area.getBoundingClientRect();
-      cursor.style.setProperty('--cursor-x', `${e.clientX - rect.left}px`);
-      cursor.style.setProperty('--cursor-y', `${e.clientY - rect.top}px`);
+      at = { x: e.clientX, y: e.clientY, isShown: e.pointerType !== 'touch' && (e.target === paintRef.current || e.target === area) };
+      frame ??= requestAnimationFrame(draw);
     };
-    const hide = () => cursor.removeAttribute('data-shown');
+    const hide = () => {
+      at = null;
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      cursor.removeAttribute('data-shown');
+    };
     area.addEventListener('pointermove', place);
     area.addEventListener('pointerdown', place);
     area.addEventListener('pointerleave', hide);

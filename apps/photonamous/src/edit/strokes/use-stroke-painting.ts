@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { BrushStrokeShape } from '@lopsy/photos-core/library/recipe';
+import type { ClientOrigin } from '../stage-point';
 import { addSample, beginStroke, finishStroke, liveStroke, type SourcePoint, type SourceSize, type StrokeCapture, type StrokeSettings } from './stroke-capture';
 
 /** Where a pointer is on the photo's source; null when there is no photo to paint on. */
@@ -11,7 +12,10 @@ export interface PointerPlace {
 }
 
 export interface StrokePaintingOptions {
-  readonly locate: (clientX: number, clientY: number) => PointerPlace | null;
+  /** Where the stage's top-left is in the window: read once a stroke, at its press. */
+  readonly stageOrigin: () => ClientOrigin | null;
+  /** The place under a pointer, for a stage whose top-left is at `stage`. */
+  readonly locate: (clientX: number, clientY: number, stage: ClientOrigin) => PointerPlace | null;
   readonly sourceSize: () => SourceSize | null;
   readonly settings: StrokeSettings;
   /** Asked as a stroke is about to start; false keeps it from starting (the caller says why). */
@@ -36,6 +40,8 @@ export interface StrokePainting {
 interface Active {
   readonly pointerId: number;
   readonly capture: StrokeCapture;
+  /** The stage's place in the window at the press: no layout read per sample. */
+  readonly stage: ClientOrigin;
 }
 
 /**
@@ -99,9 +105,9 @@ export function useStrokePainting(options: StrokePaintingOptions): StrokePaintin
     });
   };
 
-  const sample = (capture: StrokeCapture, clientX: number, clientY: number, pressure: number) => {
-    const place = latest.current.locate(clientX, clientY);
-    if (place) addSample(capture, place.source, capture.hasPressure ? pressure : null);
+  const sample = (a: Active, clientX: number, clientY: number, pressure: number) => {
+    const place = latest.current.locate(clientX, clientY, a.stage);
+    if (place) addSample(a.capture, place.source, a.capture.hasPressure ? pressure : null);
   };
 
   const begin = useCallback((e: ReactPointerEvent<Element>) => {
@@ -109,13 +115,14 @@ export function useStrokePainting(options: StrokePaintingOptions): StrokePaintin
     const isMouse = e.pointerType === 'mouse';
     if ((isMouse && e.button !== 0) || (isMouse && isSpaceHeld.current)) return false;
     const o = latest.current;
-    const place = o.locate(e.clientX, e.clientY);
+    const stage = o.stageOrigin();
+    const place = stage ? o.locate(e.clientX, e.clientY, stage) : null;
     const source = o.sourceSize();
-    if (!place?.isOnPhoto || !source || !o.canStart()) return false;
+    if (!stage || !place?.isOnPhoto || !source || !o.canStart()) return false;
     const settings = e.altKey ? { ...o.settings, erase: !o.settings.erase } : o.settings;
     const capture = beginStroke(settings, source, e.pointerType);
     addSample(capture, place.source, capture.hasPressure ? e.pressure : null);
-    active.current = { pointerId: e.pointerId, capture };
+    active.current = { pointerId: e.pointerId, capture, stage };
     const stroke = liveStroke(capture);
     if (stroke) o.onDraft(stroke);
     return true;
@@ -125,8 +132,8 @@ export function useStrokePainting(options: StrokePaintingOptions): StrokePaintin
     const a = active.current;
     if (!a || a.pointerId !== e.pointerId) return false;
     const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
-    if (events.length === 0) sample(a.capture, e.clientX, e.clientY, e.pressure);
-    for (const c of events) sample(a.capture, c.clientX, c.clientY, c.pressure);
+    if (events.length === 0) sample(a, e.clientX, e.clientY, e.pressure);
+    for (const c of events) sample(a, c.clientX, c.clientY, c.pressure);
     draftSoon();
     return true;
   }, []);

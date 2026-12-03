@@ -121,10 +121,10 @@ export function useSpotTool({ stageRef, canvasRef, engine, photoKey, isActive, r
   // A spot's shape is the brush's whole footprint: it never follows edges.
   const strokeSettings = { size: settings.size, feather: settings.feather, flow: 100, erase: false, edges: false };
   const painting = useStrokePainting({
-    locate: (clientX, clientY) => {
-      const stage = stageRef.current;
-      if (!stage || !box || !docSize || !frame) return null;
-      const doc = clientToDoc(clientX, clientY, stage.getBoundingClientRect(), { box, doc: docSize });
+    stageOrigin: () => stageRef.current?.getBoundingClientRect() ?? null,
+    locate: (clientX, clientY, stage) => {
+      if (!box || !docSize || !frame) return null;
+      const doc = clientToDoc(clientX, clientY, stage, { box, doc: docSize });
       return { source: docToSource(doc, frame), isOnPhoto: isOnDocument(doc, docSize) };
     },
     sourceSize: () => (frame ? { width: frame.sourceWidth, height: frame.sourceHeight } : null),
