@@ -65,6 +65,11 @@ export class FrameScheduler {
     return this.isFrameCurrent && !this.isPictureWaiting && this.frameRequest === null;
   }
 
+  /** Whether the last render drew the current state, shown or not (a stale one is drawn again before a read). */
+  hasCurrentFrame(): boolean {
+    return this.isFrameCurrent;
+  }
+
   /** Whether a frame has been asked for and not drawn. */
   hasRequest(): boolean {
     return this.frameRequest !== null;

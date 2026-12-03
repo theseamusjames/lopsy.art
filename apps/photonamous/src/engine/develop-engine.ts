@@ -1657,10 +1657,26 @@ class PhotoEngine implements DevelopEngine {
     return this.rawPhoto.cameraProfileAllowed(embedPolicy);
   }
 
-  async sampleAt(x: number, y: number, patch = 1): Promise<readonly [number, number, number] | null> {
+  sampleAt(x: number, y: number, patch = 1): Promise<readonly [number, number, number] | null> {
+    return this.sampleFrame(x, y, patch, 'now');
+  }
+
+  async readoutAt(x: number, y: number): Promise<readonly [number, number, number] | null | 'busy'> {
+    // With the working space the engine reads the rendered image the last frame kept, whatever is pending.
+    // On the 8-bit fallback the composite is read, which a read can only get without a view's colours by
+    // drawing it: then only while the GPU is done with the screen's last picture and none waits to be drawn.
+    if (this.path !== 'linear' && (this.gpuWork.isPending() || !this.frames.isScreenCurrent())) return 'busy';
+    return this.sampleFrame(x, y, 1, 'as-drawn');
+  }
+
+  /**
+   * `sampleAt`'s read. `'now'` brings the frame up to date first (`renderFrameNow`); `'as-drawn'` reads the
+   * frame the screen last drew, and draws nothing itself unless the screen-only views must be taken off it.
+   */
+  private sampleFrame(x: number, y: number, patch: number, frame: 'now' | 'as-drawn'): Promise<readonly [number, number, number] | null> {
     const across = Math.max(1, Math.min(15, Math.round(patch)));
     const size = this.imageSize();
-    if (!size || this.isDisposed || x < 0 || y < 0 || x >= size.width || y >= size.height) return null;
+    if (!size || this.isDisposed || x < 0 || y < 0 || x >= size.width || y >= size.height) return Promise.resolve(null);
     // In detail, the pixel of the photo at its own size under the same point, read from the tile.
     // Not on the held document: what the screen shows is read, the detail tile included.
     return this.lease({ held: false }, async () => {
@@ -1671,7 +1687,9 @@ class PhotoEngine implements DevelopEngine {
       const at = isDetail ? inTile : { x: Math.floor(x), y: Math.floor(y) };
       if (!at) return null;
       return this.withStatisticsViewsOff(async () => {
-        this.frames.renderFrameNow();
+        // Holding a view off on the 8-bit fallback leaves the frame stale: the composite still has its colours.
+        if (frame === 'now' || (this.path !== 'linear' && !this.frames.hasCurrentFrame())) this.frames.renderFrameNow();
+        renderCounts.sampleReads += 1;
         const rgba: unknown = await sampleColor(this.engine, at.x, at.y, across);
         if (!(rgba instanceof Uint8Array) || rgba.length < 3) return null;
         return [rgba[0] ?? 0, rgba[1] ?? 0, rgba[2] ?? 0] as const;

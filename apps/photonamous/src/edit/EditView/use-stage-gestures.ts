@@ -62,6 +62,8 @@ export function useStageGestures({ stageRef, canvasRef, engine, isReady, brushes
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !engine || e.target !== canvasRef.current) return;
+    // A stroke, a pan or a pinch starts: the readout's read armed by the last hover move would land in it (#1897).
+    hover.onPointerLeave();
     e.currentTarget.setPointerCapture(e.pointerId);
     fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const between = fingerSpan();

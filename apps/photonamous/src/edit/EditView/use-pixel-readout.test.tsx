@@ -18,7 +18,9 @@ function Badge({ store }: { store: ReadoutStore }) {
   return null;
 }
 
-function View({ sample }: { sample: (x: number, y: number) => Promise<Rgb | null> }) {
+type Sample = (x: number, y: number) => Promise<Rgb | null | 'busy'>;
+
+function View({ sample }: { sample: Sample }) {
   viewRenders += 1;
   readout = usePixelReadout(sample, 'a');
   return <Badge store={readout.store} />;
@@ -38,7 +40,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function mount(sample: (x: number, y: number) => Promise<Rgb | null>): void {
+function mount(sample: Sample): void {
   const host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -74,5 +76,66 @@ describe('usePixelReadout', () => {
     act(() => readout!.onPointerLeave());
     await act(async () => answer([1, 2, 3]));
     expect(shown).toBeNull();
+  });
+
+  it('drops the read a hover armed when a press starts a gesture before it is due (#1897)', async () => {
+    const sample = vi.fn<Sample>(() => Promise.resolve([1, 2, 3]));
+    mount(sample);
+    await act(async () => {
+      readout!.onPointerMove(5, 0);
+      await vi.advanceTimersByTimeAsync(40);
+      // The press: the Edit view's pointer-down hands the pointer to a stroke, a pan or a pinch.
+      readout!.onPointerLeave();
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(sample).not.toHaveBeenCalled();
+    expect(shown).toBeNull();
+    // Hovering again after the gesture reads again.
+    await hover(6);
+    expect(sample).toHaveBeenCalledTimes(1);
+    expect(shown).toEqual([1, 2, 3]);
+  });
+
+  it('keeps one read out at a time', async () => {
+    let answer: (rgb: Rgb) => void = () => undefined;
+    const sample = vi.fn<Sample>(() => new Promise<Rgb>((resolve) => (answer = resolve)));
+    mount(sample);
+    await hover(5);
+    await hover(6);
+    await hover(7);
+    expect(sample).toHaveBeenCalledTimes(1);
+    await act(async () => answer([4, 5, 6]));
+    expect(shown).toEqual([4, 5, 6]);
+    await hover(8);
+    expect(sample).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps what it shows while the engine is busy and asks again while the pointer stays', async () => {
+    const answers: (Rgb | 'busy')[] = [[7, 8, 9], 'busy', 'busy', [1, 1, 1]];
+    const sample = vi.fn<Sample>(() => Promise.resolve(answers.shift() ?? null));
+    mount(sample);
+    await hover(5);
+    expect(shown).toEqual([7, 8, 9]);
+    await hover(6);
+    expect(sample).toHaveBeenCalledTimes(2);
+    expect(shown).toEqual([7, 8, 9]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(sample).toHaveBeenCalledTimes(4);
+    expect(sample).toHaveBeenLastCalledWith(6, 0);
+    expect(shown).toEqual([1, 1, 1]);
+  });
+
+  it('stops asking again once the pointer leaves', async () => {
+    const sample = vi.fn<Sample>(() => Promise.resolve('busy' as const));
+    mount(sample);
+    await hover(5);
+    expect(sample).toHaveBeenCalledTimes(1);
+    act(() => readout!.onPointerLeave());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(sample).toHaveBeenCalledTimes(1);
   });
 });

@@ -137,7 +137,7 @@ export function EditStage() {
     if (!stage || !engine || !size || !box || !isReady) return Promise.resolve(null);
     const rect = stage.getBoundingClientRect();
     const scale = box.width / size.width;
-    return engine.sampleAt((clientX - rect.left - box.left) / scale, (clientY - rect.top - box.top) / scale);
+    return engine.readoutAt((clientX - rect.left - box.left) / scale, (clientY - rect.top - box.top) / scale);
   }, photoKey);
 
   const gestures = useStageGestures({
