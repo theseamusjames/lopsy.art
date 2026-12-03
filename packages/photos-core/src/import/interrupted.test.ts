@@ -105,7 +105,7 @@ describe('an import a reload interrupted', () => {
     expect(await resumeImports({ session, previewRenderer: renderer, queueStore, staging, now: later, locks: new InProcessImportLocks() })).toBeNull();
 
     // One upload the old page had sent reached storage after all, though the page never heard back.
-    const record = [...queueStore.jobs.values()].find((j) => j.interrupted);
+    const record = [...queueStore.jobs.values()].find((j) => j.kind === 'interrupted');
     const landed = record?.items.find((i) => i.needsFile && i.sha256 !== null);
     const landedFile = files.find((f) => f.name === landed?.fileName);
     if (!landed?.sha256 || !landedFile) throw new Error('no missing item with a checksum');
@@ -134,13 +134,14 @@ describe('an import a reload interrupted', () => {
     expect(session.getView().assets.get(landed.plannedAssetId)?.fileName).toBe(landed.fileName);
     // Every file is accounted for: the summary is gone.
     expect(await readInterruptedImports(queueStore, session.libraryId, session.getView())).toBeNull();
-    expect([...queueStore.jobs.values()].filter((j) => j.interrupted)).toHaveLength(0);
+    expect([...queueStore.jobs.values()].filter((j) => j.kind === 'interrupted')).toHaveLength(0);
   });
 
   it('keeps the summary while files are missing, counts a partial re-pick, and is dismissed on request', async () => {
     const { session, queueStore } = await setup();
     await queueStore.saveJob({
       id: 'old',
+      kind: 'job',
       libraryId: session.libraryId,
       createdAt: DAY.toISOString(),
       options: { skipDuplicates: true, rawPlusJpeg: 'both', concurrency: 2 },
@@ -148,9 +149,9 @@ describe('an import a reload interrupted', () => {
       keywords: null,
       albumId: null,
       items: [
-        { index: 0, fileName: 'gone.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a0', sha256: 'f'.repeat(64), state: 'staged', assetId: null, error: null, stagingKey: 'old.0', pairedWith: null, folderSegments: null, destinationName: null },
-        { index: 1, fileName: 'early.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a1', sha256: null, state: 'reading', assetId: null, error: null, stagingKey: null, pairedWith: null, folderSegments: null, destinationName: null },
-        { index: 2, fileName: 'fine.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a2', sha256: null, state: 'done', assetId: 'a2', error: null, stagingKey: null, pairedWith: null, folderSegments: null, destinationName: null },
+        { index: 0, fileName: 'gone.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a0', sha256: 'f'.repeat(64), state: 'staged', assetId: null, stagingKey: 'old.0', pairedWith: null, folderSegments: null, destinationName: null },
+        { index: 1, fileName: 'early.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a1', sha256: null, state: 'reading', assetId: null, stagingKey: null, pairedWith: null, folderSegments: null, destinationName: null },
+        { index: 2, fileName: 'fine.jpg', byteSize: 10, lastModified: 0, plannedAssetId: 'a2', sha256: null, state: 'done', assetId: 'a2', stagingKey: null, pairedWith: null, folderSegments: null, destinationName: null },
       ],
     });
     // Its staged copy is gone, the other never got there: neither is failed, both are missing.

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { itemMessage } from './item';
 import { DEFAULT_RECIPE, recipeHash, recipeWithChanges } from '../library/recipe';
 import { DRIVE_FULL_MESSAGE, StorageError } from '../storage/errors';
 import { sha256Hex } from './hash';
@@ -200,7 +201,7 @@ describe('startImport', () => {
     ];
     const result = await startImport(files, ctx()).finished;
     expect(result.items.map((i) => i.state)).toEqual(['unsupported', 'unsupported', 'unsupported', 'done']);
-    expect(result.items[0]?.error).toBeTruthy();
+    expect(itemMessage(result.items[0])).toBeTruthy();
     expect(session.getView().assets.size).toBe(1);
   });
 
@@ -209,7 +210,7 @@ describe('startImport', () => {
     adapter.hooks.failCreate = (file) =>
       file.name === 'BAD.JPG' ? new StorageError('quota-exceeded', 'The storage is full') : null;
     const result = await startImport([jpegFile('BAD.JPG'), jpegFile('GOOD.JPG', undefined, 1)], ctx()).finished;
-    expect(result.items.map((i) => [i.state, i.error])).toEqual([
+    expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual([
       ['queued', 'Waiting to retry: The storage is full'],
       ['done', null],
     ]);
@@ -299,7 +300,7 @@ describe('startImport', () => {
     const batch = [jpegFile('A.JPG'), jpegFile('B.JPG', undefined, 1), jpegFile('C.JPG', undefined, 2)];
     const result = await startImport(batch, ctx({ queueStore, staging, options: { concurrency: 1 } })).finished;
     const full = `Paused: ${adapter.label} is full. Free some space, then resume the import.`;
-    expect(result.items.map((i) => [i.state, i.error])).toEqual(batch.map(() => ['queued', full]));
+    expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual(batch.map(() => ['queued', full]));
     expect(session.getView().assets.size).toBe(0);
     // Kept to be resumed: the job's record and every staged copy.
     expect(queueStore.jobs.size).toBe(1);
@@ -310,7 +311,7 @@ describe('startImport', () => {
     const { adapter, ctx } = await setup();
     adapter.hooks.failCreate = (file) => (file.properties?.['lp.role'] === 'original' ? new StorageError('quota-exceeded', DRIVE_FULL_MESSAGE) : null);
     const result = await startImport([jpegFile('A.JPG')], ctx({ queueStore: new MemoryImportQueueStore(), staging: new MemoryStagingStore() })).finished;
-    expect(result.items[0]?.error).toBe(`Paused. ${DRIVE_FULL_MESSAGE}`);
+    expect(itemMessage(result.items[0])).toBe(`Paused. ${DRIVE_FULL_MESSAGE}`);
   });
 
   it('trashes an upload whose checksum does not match, retries, then waits', async () => {
@@ -318,7 +319,7 @@ describe('startImport', () => {
     adapter.hooks.reportSha = (file) => (file.properties?.['lp.role'] === 'original' ? 'deadbeef' : null);
     const result = await startImport([jpegFile('X.JPG')], ctx({ retryDelaysMs: [0, 0] })).finished;
     expect(result.items[0]?.state).toBe('queued');
-    expect(result.items[0]?.error).toMatch(/^Waiting to retry: checksum/i);
+    expect(itemMessage(result.items[0])).toMatch(/^Waiting to retry: checksum/i);
     expect(session.getView().assets.size).toBe(0);
     const uploaded = [...adapter.files.values()].map((e) => e.file).filter((f) => f.name === 'X.JPG');
     expect(uploaded).toHaveLength(3);
@@ -362,7 +363,7 @@ describe('startImport', () => {
     });
     job.cancel();
     const result = await job.finished;
-    expect(result.items.map((i) => [i.state, i.error])).toEqual(Array.from({ length: 5 }, () => ['stopped', null]));
+    expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual(Array.from({ length: 5 }, () => ['stopped', null]));
     expect(result.stopped).toBe(true);
     expect(session.getView().assets.size).toBe(0);
     expect([...adapter.files.values()].filter((e) => !e.file.isFolder && !e.file.trashed && e.file.parentId !== null)).toHaveLength(0);

@@ -14,6 +14,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ImportItem, ImportJob, ImportProgress } from '@lopsy/photos-core/import/types';
+import { testItem } from '../../import/test-items';
 import { FakeSession } from '../../app/fake/fake-session';
 import { useUi } from '../../app/store';
 import { connectionFor } from '../../app/backend-registry';
@@ -23,7 +24,7 @@ import { ImportStrip } from './ImportStrip';
 const FILES = 300;
 
 function item(i: number, state: ImportItem['state']): ImportItem {
-  return { id: `f${i}`, fileName: `f${i}.jpg`, byteSize: 1000, state, sentBytes: state === 'queued' ? 0 : 1000, assetId: null, error: null };
+  return testItem(state, { id: `f${i}`, fileName: `f${i}.jpg`, byteSize: 1000, sentBytes: state === 'queued' ? 0 : 1000 });
 }
 
 /** An import that notifies the way the importer does: synchronously, each listener in its own try/catch. */

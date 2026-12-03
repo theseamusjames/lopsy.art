@@ -3,7 +3,7 @@
  * staging carries on by itself (`resumeImports`); one that had not exists
  * only on the person's disk, and the page held it only in memory. Those
  * are kept, with every other file of the same job, in an interrupted
- * record (`ImportJobRecord.interrupted`): one summary for the job, and the
+ * record (`ImportJobRecord.kind` 'interrupted'): one summary for the job, and the
  * list of files that were not imported. Choosing the same files again
  * (any picker, a folder, a drop) is matched against the record by name,
  * size and modified time (`InterruptedIndex`): what the library already
@@ -45,7 +45,7 @@ function isMissing(view: LibraryView, item: ImportItemRecord): boolean {
 
 /** The library's interrupted imports, as one summary; records with nothing missing are cleared. Null when there are none. */
 export async function readInterruptedImports(store: ImportQueueStore, libraryId: string, view: LibraryView): Promise<InterruptedImport | null> {
-  const records = (await store.listJobs(libraryId)).filter((r) => r.interrupted === true);
+  const records = (await store.listJobs(libraryId)).filter((r) => r.kind === 'interrupted');
   let total = 0;
   let imported = 0;
   const missing: MissingFile[] = [];
@@ -64,7 +64,7 @@ export async function readInterruptedImports(store: ImportQueueStore, libraryId:
 
 /** Forgets the library's interrupted imports: the person has dismissed them. */
 export async function dismissInterruptedImports(store: ImportQueueStore, libraryId: string): Promise<void> {
-  for (const record of await store.listJobs(libraryId)) if (record.interrupted === true) await store.deleteJob(record.id);
+  for (const record of await store.listJobs(libraryId)) if (record.kind === 'interrupted') await store.deleteJob(record.id);
 }
 
 /** The missing files' names, one per line, to copy or save. */
@@ -95,7 +95,7 @@ export class InterruptedIndex {
 
   constructor(records: readonly ImportJobRecord[]) {
     for (const record of records) {
-      if (record.interrupted !== true) continue;
+      if (record.kind !== 'interrupted') continue;
       const planned = new Map(record.items.map((item) => [item.plannedAssetId, item]));
       for (const item of record.items) {
         const key = fileKey(item.fileName, item.byteSize, item.lastModified);

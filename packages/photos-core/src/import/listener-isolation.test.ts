@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { itemMessage } from './item';
 import { notifyAll } from '../listeners';
 import { shownMessage, UNEXPECTED_ERROR_TEXT } from '../shown-message';
 import { LibraryError } from '../library/errors';
@@ -41,7 +42,7 @@ describe('listeners are not the import', () => {
     });
     const result = await job.finished;
     expect(calls).toBeGreaterThan(12);
-    expect(result.items.map((i) => [i.state, i.error])).toEqual(files.map(() => ['done', null]));
+    expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual(files.map(() => ['done', null]));
     expect(session.getView().assets.size).toBe(12);
     vi.restoreAllMocks();
   });

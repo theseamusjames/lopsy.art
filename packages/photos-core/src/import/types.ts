@@ -5,6 +5,8 @@
  */
 
 import type { AssetId, CameraInfo, ExposureInfo, GpsInfo, ImageFormat } from '../library/types';
+import type { BrowserDecodedFormat } from '../library/formats';
+import type { Problem } from '../problem';
 
 export interface ImageMetadata {
   readonly format: ImageFormat;
@@ -76,15 +78,119 @@ export type ImportItemState =
   /** Not imported because the import was stopped (Stop). Not a failure. */
   | 'stopped';
 
-export interface ImportItem {
+/** Why a file is not a photo the library takes ('unsupported'). */
+export type ImportRefusalCode =
+  /** Not a format the importer reads (by its bytes, or its type in storage). */
+  | 'not-a-photo'
+  /** Larger than `MAX_ORIGINAL_BYTES`. */
+  | 'too-large'
+  /** A Lopsy document: saved from Lopsy, never imported. */
+  | 'lopsy-document'
+  /** A folder picked in storage. */
+  | 'folder'
+  /** A file in the storage's trash. */
+  | 'in-trash';
+
+/** Why a file that should have imported did not ('failed'). */
+export type ImportFailureCode =
+  /** A picked file storage no longer has, or does not share with the app. */
+  | 'not-found'
+  /** Nothing to read: a resumed file with no content. */
+  | 'no-content'
+  /** The copy staged on this device no longer matches the file it was made from. */
+  | 'staged-copy-damaged'
+  /** The download does not match the checksum storage reports. */
+  | 'checksum-mismatch'
+  /** Anything else: the storage's, the library's or the app's own sentence (shown-message.ts). */
+  | 'error';
+
+/** Why a file was left out on purpose ('skipped'). */
+export type ImportSkipCode =
+  /** An `.xmp` sidecar, applied to its photo. */
+  | 'sidecar-applied'
+  /** An `.xmp` sidecar, not applied (the import was asked not to). */
+  | 'sidecar-not-applied'
+  /** An `.xmp` sidecar with no photo of its name in the batch. */
+  | 'sidecar-unmatched'
+  /** The JPEG half of a RAW+JPEG pair, with `rawPlusJpeg` 'raw-only'. */
+  | 'pair-half';
+
+/** What an item says on its way or once imported, beside its state. */
+export type ImportNoteCode =
+  /** Waiting in the queue for a resume: Pause, a full storage, or a library that could not be written. */
+  | 'paused'
+  /** An upload that failed is set aside to try again at a resume. */
+  | 'waiting-to-retry'
+  /** An upload that failed is tried again after a wait. */
+  | 'retrying'
+  /** No copy on this device: closing the tab stops the upload. */
+  | 'not-staged'
+  /** Imported without a preview, because the browser cannot decode the format (`format`). */
+  | 'no-preview'
+  /** Imported without a preview: rendering it failed. */
+  | 'preview-not-rendered'
+  /** Imported; a preview could not be stored. */
+  | 'preview-not-uploaded'
+  /** Imported; its sidecar could not be read. */
+  | 'sidecar-unreadable'
+  /** A duplicate whose sidecar was applied to the photo already in the library. */
+  | 'sidecar-applied'
+  /** A duplicate whose sidecar was not applied: the photo in the library has edits of its own. */
+  | 'sidecar-not-applied';
+
+export type ImportRefusal = Problem<ImportRefusalCode>;
+export type ImportFailure = Problem<ImportFailureCode>;
+export type ImportSkip = Problem<ImportSkipCode>;
+export type ImportNote =
+  | Problem<Exclude<ImportNoteCode, 'no-preview'>>
+  | (Problem<'no-preview'> & { readonly format: BrowserDecodedFormat });
+
+interface ImportItemFacts {
   readonly id: string;
   readonly fileName: string;
   readonly byteSize: number;
-  readonly state: ImportItemState;
   readonly sentBytes: number;
-  readonly assetId: AssetId | null;
-  readonly error: string | null;
 }
+
+/** On its way: in the queue (perhaps paused or waiting to retry: `note`), being read, staged, uploading or verifying. */
+export interface ImportItemInFlight extends ImportItemFacts {
+  readonly state: 'queued' | 'reading' | 'staged' | 'uploading' | 'verifying';
+  readonly assetId: null;
+  readonly note: ImportNote | null;
+}
+
+/** In the library: imported (`done`), or already there (`duplicate`, the photo it duplicates). */
+export interface ImportItemImported extends ImportItemFacts {
+  readonly state: 'done' | 'duplicate';
+  readonly assetId: AssetId;
+  readonly note: ImportNote | null;
+}
+
+export interface ImportItemRefused extends ImportItemFacts {
+  readonly state: 'unsupported';
+  readonly assetId: null;
+  readonly reason: ImportRefusal;
+}
+
+export interface ImportItemFailed extends ImportItemFacts {
+  readonly state: 'failed';
+  readonly assetId: null;
+  readonly reason: ImportFailure;
+}
+
+export interface ImportItemSkipped extends ImportItemFacts {
+  readonly state: 'skipped';
+  readonly assetId: null;
+  readonly reason: ImportSkip;
+}
+
+export interface ImportItemStopped extends ImportItemFacts {
+  readonly state: 'stopped';
+  readonly assetId: null;
+}
+
+/** One file of an import, by its state: each state carries what it needs and nothing else (import/item.ts moves it). */
+export type ImportItem = ImportItemInFlight | ImportItemImported | ImportItemRefused | ImportItemFailed | ImportItemSkipped | ImportItemStopped;
 
 export interface ImportProgress {
   readonly items: readonly ImportItem[];
@@ -139,8 +245,8 @@ export interface ImportJob {
   cancel(): void;
   /**
    * Stops for now: in-flight uploads are aborted, and unfinished items stay
-   * in the queue store for `resumeImports` (shown as 'queued', error
-   * 'Paused'). Without a queue store it is the same as `cancel`.
+   * in the queue store for `resumeImports` (shown as 'queued' with a
+   * 'paused' note). Without a queue store it is the same as `cancel`.
    */
   pause(): void;
   /**

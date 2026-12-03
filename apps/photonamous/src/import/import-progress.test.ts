@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ImportItem } from '@lopsy/photos-core/import/types';
+import { testItem } from './test-items';
 import { noPreviewNote } from '@lopsy/photos-core/import/browser-decode';
 import { makeAsset, makeView } from '../library/test-fixtures';
 import { cleanEndToast, endedCleanly, estimateLeft, importedPairHalves, importHeadline, importStats, unshownWords } from './import-progress';
 
 function item(state: ImportItem['state'], byteSize: number, sentBytes = 0): ImportItem {
-  return { id: `${state}-${byteSize}`, fileName: 'x.jpg', byteSize, state, sentBytes, assetId: null, error: null };
+  return testItem(state, { id: `${state}-${byteSize}`, fileName: 'x.jpg', byteSize, sentBytes });
 }
 
 describe('importStats', () => {
@@ -30,7 +31,7 @@ describe('importStats', () => {
 
 describe('paused imports', () => {
   it('counts items a pause left waiting', () => {
-    const waiting = { ...item('queued', 100), error: 'Paused' };
+    const waiting = testItem('queued', { byteSize: 100, note: { code: 'paused', message: 'Paused' } });
     expect(importStats({ finished: true, items: [item('done', 100), waiting] }).paused).toBe(1);
     expect(importStats({ finished: false, items: [waiting] }).paused).toBe(0);
   });
@@ -49,9 +50,9 @@ describe('estimateLeft', () => {
 
 describe('waiting to retry', () => {
   it('lists items the importer parked', () => {
-    const parked = { ...item('queued', 100), error: 'Waiting to retry: network down' };
+    const parked = testItem('queued', { note: { code: 'waiting-to-retry', message: 'Waiting to retry: network down' } });
     const s = importStats({ finished: true, items: [item('done', 100), parked] });
-    expect(s.waiting.map((i) => i.error)).toEqual(['Waiting to retry: network down']);
+    expect(s.waiting.map((i) => i.note?.message)).toEqual(['Waiting to retry: network down']);
     expect(s.paused).toBe(0);
   });
 });
@@ -75,15 +76,15 @@ describe('how an import ends', () => {
     expect(importHeadline(done, importStats(done), 0)).toBe('Imported 2 photos, skipped 1 already in the library');
     // The JPEG half of a RAW+JPEG pair is a file, not a photo.
     expect(importHeadline(done, importStats(done), 1)).toBe('Imported 1 photo (2 files: a RAW and its JPEG or HEIF count once), skipped 1 already in the library');
-    const parked = { finished: true, items: [item('done', 100), { ...item('queued', 100), error: 'Waiting to retry: network down' }] };
+    const parked = { finished: true, items: [item('done', 100), testItem('queued', { byteSize: 100, note: { code: 'waiting-to-retry', message: 'Waiting to retry: network down' } })] };
     expect(importHeadline(parked, importStats(parked), 0)).toBe('Imported 1 photo · 1 photo waiting to try again');
-    const paused = { finished: true, items: [item('done', 100), { ...item('queued', 100), error: 'Paused' }] };
+    const paused = { finished: true, items: [item('done', 100), testItem('queued', { byteSize: 100, note: { code: 'paused', message: 'Paused' } })] };
     expect(importHeadline(paused, importStats(paused), 0)).toBe('Import paused · 1 photo still to go');
   });
 });
 
 describe('photos imported without a preview', () => {
-  const noted = (format: 'heic' | 'jxl') => ({ ...item('done', 100, 100), error: noPreviewNote(format) });
+  const noted = (format: 'heic' | 'jxl') => testItem('done', { byteSize: 100, sentBytes: 100, note: { code: 'no-preview', format, message: noPreviewNote(format) } });
 
   it('says how many, and why, at the end of the headline', () => {
     const progress = { items: [item('done', 100, 100), noted('heic'), noted('heic')], finished: true };
@@ -98,7 +99,7 @@ describe('a finished import', () => {
   const raw = makeAsset('raw', { format: 'raf', fileName: 'a.raf' });
   const jpeg = makeAsset('jpeg', { pairedWith: 'raw' });
   const assets = makeView([raw, jpeg]).assets;
-  const doneAs = (assetId: string): ImportItem => ({ ...item('done', 100, 100), id: assetId, assetId });
+  const doneAs = (assetId: string): ImportItem => testItem('done', { byteSize: 100, sentBytes: 100, id: assetId, assetId });
 
   it('counts the JPEG half of a RAW pair as a file, not a photo', () => {
     const progress = { finished: true, items: [doneAs('raw'), doneAs('jpeg')] };

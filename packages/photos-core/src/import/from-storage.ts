@@ -12,20 +12,21 @@ import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeHash } from '../library/recipe'
 import type { Recipe } from '../library/recipe';
 import type { AlbumId, AssetId, ImageFormat, LibrarySession, LibraryView, NewAsset, VersionId } from '../library/types';
 import { isStorageError } from '../storage/errors';
-import { notifyAll } from '../listeners';
 import { shownMessage } from '../shown-message';
 import type { FileId, StoredFile } from '../storage/types';
 import { ensureFolderPath, originalsFolderSegments } from './folders';
 import type { FolderCache } from './folders';
 import { sha256Hex } from './hash';
-import { DEFAULT_IMPORT_OPTIONS, MAX_ORIGINAL_BYTES, PREVIEW_SIZES } from './importer';
+import { DEFAULT_IMPORT_OPTIONS, LOPSY_DOCUMENT, MAX_ORIGINAL_BYTES, NOT_A_PHOTO, PAIR_HALF, PREVIEW_SIZES, SIDECAR_UNREADABLE, TOO_LARGE } from './importer';
+import { ItemBoard, queuedItem, type ImportItemEvent } from './item';
+import { problem } from '../problem';
 import { inspectImage } from './inspect';
 import { renderImportPreviews } from './render-previews';
 import { PAIRED_PICTURE_FORMATS, isRawJpegPair, pairCandidatesByName } from './pairs';
 import type { PairableFile } from './pairs';
-import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars, sidecarCameraProfiles } from '../xmp/sidecars';
+import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars, SIDECAR_UNREADABLE_DUPLICATE, sidecarCameraProfiles } from '../xmp/sidecars';
 import { ROLES, storageTags } from '../library/layout';
-import type { EmbeddedPreview, ImportItem, ImportItemState, ImportJob, ImportOptions, ImportProgress, PreviewRenderer } from './types';
+import type { EmbeddedPreview, ImportJob, ImportNote, ImportOptions, ImportSkip, PreviewRenderer } from './types';
 
 export interface StorageImportOptions extends ImportOptions {
   /** Move picked files into `Originals/` (default), or leave them where they are and only tag them. */
@@ -44,10 +45,8 @@ export interface StorageImportContext {
   readonly albumId?: AlbumId;
 }
 
-const PROGRESS_INTERVAL_MS = 100;
 /** Picked files' facts looked up this many at a time. */
 const FACT_LOOKUPS_AT_ONCE = 8;
-const TERMINAL: ReadonlySet<ImportItemState> = new Set(['duplicate', 'unsupported', 'done', 'failed', 'skipped', 'stopped']);
 
 /** MIME types worth downloading to look at; the magic bytes decide after that. */
 function mayBePhoto(mimeType: string): boolean {
@@ -75,7 +74,7 @@ interface Work {
   /** The picked `.xmp` sidecar to apply once the asset is added. */
   sidecar: StoredFile | null;
   /** Set for a sidecar file: it is skipped with this reason. */
-  skipReason: string | null;
+  skipReason: ImportSkip | null;
   readonly read: Deferred<PairableFile | null>;
   readonly outcome: Deferred<AssetId | null>;
 }
@@ -101,15 +100,10 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
   const abort = new AbortController();
   let stopped = false;
 
-  const items: ImportItem[] = fileIds.map((fileId, index) => ({
-    id: `${jobId}:${index}`,
-    fileName: fileId,
-    byteSize: 0,
-    state: 'queued',
-    sentBytes: 0,
-    assetId: null,
-    error: null,
-  }));
+  const board = new ItemBoard(
+    fileIds.map((fileId, index) => queuedItem(`${jobId}:${index}`, fileId, 0)),
+    'an import from storage',
+  );
   const works: Work[] = fileIds.map((fileId, index) => ({
     index,
     fileId,
@@ -121,26 +115,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
     outcome: deferred<AssetId | null>(),
   }));
 
-  const listeners = new Set<() => void>();
-  let snapshot: ImportProgress | null = null;
-  let finished = false;
-  let progressTimer: ReturnType<typeof setTimeout> | null = null;
-  const notify = () => {
-    if (progressTimer !== null) {
-      clearTimeout(progressTimer);
-      progressTimer = null;
-    }
-    notifyAll(listeners, 'an import from storage');
-  };
-  const patch = (index: number, change: Partial<ImportItem>, immediate = true) => {
-    const current = items[index];
-    if (!current) return;
-    items[index] = { ...current, ...change };
-    snapshot = null;
-    if (immediate) notify();
-    else if (progressTimer === null) progressTimer = setTimeout(notify, PROGRESS_INTERVAL_MS);
-  };
-  const isTerminal = (index: number) => TERMINAL.has(items[index]?.state ?? 'failed');
+  const isTerminal = (index: number) => board.isTerminal(index);
   const checkStopped = () => {
     if (stopped) throw new Stopped();
   };
@@ -184,12 +159,12 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
   };
 
   /** Applies a duplicate's sidecar to the asset already in the library, when that one is untouched. */
-  const duplicateNote = async (work: Work, assetId: AssetId, sha: string): Promise<{ error?: string }> => {
-    if (!work.sidecar || existingAsset(sha) !== assetId) return {};
+  const duplicateNote = async (work: Work, assetId: AssetId, sha: string): Promise<ImportNote | null> => {
+    if (!work.sidecar || existingAsset(sha) !== assetId) return null;
     const sidecarId = work.sidecar.id;
     const blob = await session.adapter.readContent(sidecarId, { signal: abort.signal }).catch(() => null);
-    if (!blob) return { error: 'Photo already in the library; its XMP sidecar could not be read' };
-    return { error: await applySidecarToExisting(session, assetId, blob, cameraProfiles) };
+    if (!blob) return SIDECAR_UNREADABLE_DUPLICATE;
+    return applySidecarToExisting(session, assetId, blob, cameraProfiles);
   };
 
   const folderCache: FolderCache = new Map();
@@ -199,7 +174,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
     renderImportPreviews(previewRenderer, preview, format, PREVIEW_SIZES);
 
   const download = async (work: Work, file: StoredFile): Promise<Blob> => {
-    const onProgress = (received: number) => patch(work.index, { sentBytes: received }, false);
+    const onProgress = (received: number) => board.apply(work.index, { type: 'sent', sentBytes: received }, false);
     if (originalsCache && file.sha256) {
       const ref = { fileId: file.id, sha256: file.sha256, byteSize: file.size };
       return originalsCache.readOriginal(session.adapter, ref, { signal: abort.signal, onProgress });
@@ -207,9 +182,9 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
     return session.adapter.readContent(file.id, { signal: abort.signal, onProgress });
   };
 
-  const finish = (work: Work, state: ImportItemState, change: Partial<ImportItem> = {}, outcome: AssetId | null = null) => {
+  const finish = (work: Work, event: ImportItemEvent, outcome: AssetId | null = null) => {
     work.outcome.resolve(outcome);
-    patch(work.index, { ...change, state });
+    board.apply(work.index, event);
   };
 
   const run = async (work: Work) => {
@@ -219,63 +194,63 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
       checkStopped();
       const file = work.file;
       if (!file) {
-        finish(work, 'failed', { error: 'Not found, or not shared with the app' });
+        finish(work, { type: 'failed', reason: problem('not-found', 'Not found, or not shared with the app') });
         return;
       }
       if (work.skipReason !== null) {
-        finish(work, 'skipped', { error: work.skipReason });
+        finish(work, { type: 'skipped', reason: work.skipReason });
         return;
       }
       if (file.isFolder) {
-        finish(work, 'unsupported', { error: 'A folder: pick the photos in it' });
+        finish(work, { type: 'refused', reason: problem('folder', 'A folder: pick the photos in it') });
         return;
       }
       if (file.trashed) {
-        finish(work, 'unsupported', { error: "In Drive's trash" });
+        finish(work, { type: 'refused', reason: problem('in-trash', "In Drive's trash") });
         return;
       }
       if (!mayBePhoto(file.mimeType)) {
-        finish(work, 'unsupported', { error: 'Not a supported photo format' });
+        finish(work, { type: 'refused', reason: NOT_A_PHOTO });
         return;
       }
       if (file.size > MAX_ORIGINAL_BYTES) {
-        finish(work, 'unsupported', { error: 'Larger than 1 GB' });
+        finish(work, { type: 'refused', reason: TOO_LARGE });
         return;
       }
       const sameFile = await claim(work, `id:${file.id}`);
       if (sameFile !== null) {
-        finish(work, 'duplicate', { assetId: sameFile }, sameFile);
+        finish(work, { type: 'duplicate', assetId: sameFile, note: null }, sameFile);
         return;
       }
       if (file.sha256) {
         const dup = await duplicateOf(work, file.sha256);
         if (dup !== null) {
-          finish(work, 'duplicate', { assetId: dup, ...(await duplicateNote(work, dup, file.sha256)) }, dup);
+          finish(work, { type: 'duplicate', assetId: dup, note: await duplicateNote(work, dup, file.sha256) }, dup);
           return;
         }
       }
       checkStopped();
 
-      patch(index, { state: 'reading', sentBytes: 0 });
+      board.apply(index, { type: 'move', state: 'reading', sentBytes: 0 });
       const content = await download(work, file);
       checkStopped();
       const bytes = new Uint8Array(await content.arrayBuffer());
       const sha = await sha256Hex(bytes);
       if (file.sha256 && file.sha256.toLowerCase() !== sha) {
-        finish(work, 'failed', { error: 'The download does not match the checksum Drive reports' });
+        finish(work, { type: 'failed', reason: problem('checksum-mismatch', 'The download does not match the checksum Drive reports') });
         return;
       }
       if (!file.sha256) {
         originalsCache?.cache.put(sha, content).catch(() => undefined);
         const dup = await duplicateOf(work, sha);
         if (dup !== null) {
-          finish(work, 'duplicate', { assetId: dup, ...(await duplicateNote(work, dup, sha)) }, dup);
+          finish(work, { type: 'duplicate', assetId: dup, note: await duplicateNote(work, dup, sha) }, dup);
           return;
         }
       }
       const inspected = inspectImage(bytes, content);
       if (!inspected || inspected.metadata.format === 'lopsy') {
-        finish(work, 'unsupported', { error: 'Not a supported photo format' });
+        finish(work, { type: 'refused', reason: inspected ? LOPSY_DOCUMENT : NOT_A_PHOTO });
         return;
       }
       const { metadata } = inspected;
@@ -289,7 +264,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
         const self: PairableFile = { id: String(index), name: file.name, format: metadata.format, capturedAt: metadata.capturedAt };
         if (raw && isRawJpegPair(raw, self)) {
           if (options.rawPlusJpeg === 'raw-only') {
-            finish(work, 'skipped');
+            finish(work, { type: 'skipped', reason: PAIR_HALF });
             return;
           }
           pairedWith = await rawWork.outcome.promise;
@@ -300,7 +275,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
       const previews = await renderPreviews(inspected.preview, metadata.format);
       checkStopped();
 
-      patch(index, { state: 'uploading', sentBytes: file.size });
+      board.apply(index, { type: 'move', state: 'uploading', sentBytes: file.size });
       let placed = file;
       if (options.move) {
         const modified = Date.parse(file.modifiedTime);
@@ -345,14 +320,14 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
         session.withoutLibraryHistory(() => session.setAlbumMember(albumId, assetId, true));
       }
 
-      let note = previews.error;
+      let note: ImportNote | null = previews.note;
       if (work.sidecar) {
         const sidecar = work.sidecar;
         const applied = await session.adapter
           .readContent(sidecar.id, { signal: abort.signal })
           .then((blob) => applySidecarFile(session, assetId, versionId, blob, metadata.orientation, cameraProfiles))
           .catch(() => null);
-        if (!applied) note = 'Its XMP sidecar could not be read';
+        if (!applied) note = SIDECAR_UNREADABLE;
       }
       if (!stopped) {
         for (const size of ['thumb', 'screen'] as const) {
@@ -361,16 +336,16 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
           try {
             await uploadPreview(assetId, versionId, size, preview);
           } catch (error) {
-            note = `Preview not uploaded: ${errorMessage(error)}`;
+            note = problem('preview-not-uploaded', `Preview not uploaded: ${errorMessage(error)}`);
           }
         }
       }
-      finish(work, 'done', { assetId, error: note }, assetId);
+      finish(work, { type: 'done', assetId, note }, assetId);
     } catch (error) {
       const cancelled = stopped || error instanceof Stopped || (isStorageError(error) && error.code === 'aborted');
       // Stopped is not a failure: the file stays in Drive as it was, and can be added again.
-      if (cancelled) finish(work, 'stopped', { error: null });
-      else finish(work, 'failed', { error: errorMessage(error) });
+      if (cancelled) finish(work, { type: 'stopped' });
+      else finish(work, { type: 'failed', reason: problem('error', errorMessage(error)) });
     } finally {
       work.read.resolve(null);
       work.outcome.resolve(null);
@@ -407,10 +382,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
 
   let pairOf = new Map<string, string>();
 
-  const getProgress = (): ImportProgress => {
-    snapshot ??= { items: items.slice(), finished, ...(stopped ? { stopped: true } : {}) };
-    return snapshot;
-  };
+  const getProgress = () => board.progress();
 
   const done = (async () => {
     // File facts first (cheap), so names are known for pairing before any download: a few lookups at a time,
@@ -425,7 +397,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
         } catch {
           work.file = null;
         }
-        if (work.file) patch(work.index, { fileName: work.file.name, byteSize: work.file.size }, false);
+        if (work.file) board.apply(work.index, { type: 'named', fileName: work.file.name, byteSize: work.file.size }, false);
       }
     };
     await Promise.all(Array.from({ length: Math.min(FACT_LOOKUPS_AT_ONCE, works.length) }, factFinder));
@@ -436,8 +408,9 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
       if (!work.file || work.file.isFolder || !isSidecarName(work.file.name)) continue;
       const image = match.imageFor.get(work.index);
       const imageName = image === null || image === undefined ? null : (names[image] ?? null);
-      if (imageName === null) work.skipReason = 'XMP sidecar with no matching photo';
-      else work.skipReason = applySidecars ? `XMP sidecar, applied to ${imageName}` : `XMP sidecar for ${imageName}, not applied`;
+      if (imageName === null) work.skipReason = problem('sidecar-unmatched', 'XMP sidecar with no matching photo');
+      else if (applySidecars) work.skipReason = problem('sidecar-applied', `XMP sidecar, applied to ${imageName}`);
+      else work.skipReason = problem('sidecar-not-applied', `XMP sidecar for ${imageName}, not applied`);
     }
     if (applySidecars) {
       for (const [image, sidecar] of match.sidecarFor) {
@@ -453,29 +426,25 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
       for (let work = queue.shift(); work; work = queue.shift()) await run(work);
     };
     await Promise.all(Array.from({ length: Math.min(concurrency, works.length) }, worker));
-    finished = true;
-    snapshot = null;
-    notify();
+    board.finish();
     return getProgress();
   })();
 
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    board.markStopRequested();
     abort.abort();
-    snapshot = null;
     for (const work of works) {
-      if (items[work.index]?.state === 'queued') finish(work, 'stopped', { error: null });
+      if (board.stateOf(work.index) === 'queued') finish(work, { type: 'stopped' });
     }
+    board.notify();
   };
 
   return {
     id: jobId,
     getProgress,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    subscribe: (listener) => board.subscribe(listener),
     cancel: stop,
     // Nothing is staged: the files stay in storage, so picking them again resumes.
     pause: stop,

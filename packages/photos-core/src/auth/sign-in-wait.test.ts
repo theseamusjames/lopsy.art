@@ -7,6 +7,7 @@
  * Edit view's original.
  */
 
+import { itemMessage } from '../import/item';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryBlobCache } from '../cache/blob-cache';
 import { OriginalsCache } from '../cache/originals-cache';
@@ -152,7 +153,7 @@ describe('every read waits for sign-in the same way', () => {
     expect(job.getProgress().items.some((i) => i.state === 'failed')).toBe(false);
     await h.tokens.requestInteractive();
     const result = await job.finished;
-    expect(result.items.map((i) => [i.state, i.error])).toEqual([['done', null]]);
+    expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual([['done', null]]);
     expect(h.session.getView().assets.size).toBe(1);
   });
 });

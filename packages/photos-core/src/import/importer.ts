@@ -19,7 +19,6 @@ import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeFromPaths, recipeHash, recipeTo
 import type { Recipe } from '../library/recipe';
 import type { AlbumId, AssetId, ImageFormat, LibrarySession, LibraryView, NewAsset, VersionId } from '../library/types';
 import { DRIVE_FULL_MESSAGE, isStorageError } from '../storage/errors';
-import { notifyAll } from '../listeners';
 import { shownMessage } from '../shown-message';
 import type { FileId, StoredFile } from '../storage/types';
 import { defaultImportLocks, importLockName } from './claim-locks';
@@ -37,16 +36,9 @@ import type { StagingStore } from './staging';
 import type { OriginalsCache } from '../cache/originals-cache';
 import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars, sidecarCameraProfiles } from '../xmp/sidecars';
 import { ROLES, storageTags } from '../library/layout';
-import type {
-  EmbeddedPreview,
-  ImageMetadata,
-  ImportItem,
-  ImportItemState,
-  ImportJob,
-  ImportOptions,
-  ImportProgress,
-  PreviewRenderer,
-} from './types';
+import { ItemBoard, queuedItem, TERMINAL_STATES, type ImportItemEvent } from './item';
+import { problem } from '../problem';
+import type { EmbeddedPreview, ImageMetadata, ImportJob, ImportNote, ImportOptions, ImportProgress, ImportSkip, PreviewRenderer } from './types';
 
 export const DEFAULT_IMPORT_OPTIONS: ImportOptions = { skipDuplicates: true, rawPlusJpeg: 'both', concurrency: 3 };
 
@@ -54,6 +46,13 @@ export const DEFAULT_IMPORT_OPTIONS: ImportOptions = { skipDuplicates: true, raw
 export const MAX_ORIGINAL_BYTES = 1024 * 1024 * 1024;
 
 export const PREVIEW_SIZES = { thumb: 512, screen: 2048 } as const;
+
+/** The refusals both import jobs make, by code (import/item.ts). */
+export const NOT_A_PHOTO = problem('not-a-photo', 'Not a supported photo format');
+export const TOO_LARGE = problem('too-large', 'Larger than 1 GB');
+export const LOPSY_DOCUMENT = problem('lopsy-document', 'Lopsy documents are not imported as photos');
+export const PAIR_HALF = problem('pair-half', 'The JPEG of a RAW+JPEG pair, left out: the import keeps only the RAW');
+export const SIDECAR_UNREADABLE = problem('sidecar-unreadable', 'Its XMP sidecar could not be read');
 
 /**
  * How many bytes of whole files an import holds in memory at once to hash
@@ -83,10 +82,6 @@ class ByteBudget {
 /** How far the preparers may stage ahead of the uploads: files waiting for upload, and their bytes (one file is always allowed). */
 export const MAX_STAGED_AHEAD = { files: 20, bytes: 2 * 1024 ** 3 } as const;
 
-/** Progress-only updates are batched to at most one notification per interval. */
-const PROGRESS_INTERVAL_MS = 100;
-
-const TERMINAL: ReadonlySet<ImportItemState> = new Set(['duplicate', 'unsupported', 'done', 'failed', 'skipped', 'stopped']);
 
 export interface ImportContext {
   readonly session: LibrarySession;
@@ -192,14 +187,12 @@ interface WorkSpec {
   /** Generated up front so the original's tags and the previews can carry it. */
   readonly assetId: AssetId;
   readonly settled: Settled | null;
-  /** Set when a resumed item cannot continue. */
-  readonly resumeError: string | null;
   /** The `.xmp` sidecar to apply once the asset is added. */
   readonly sidecar: Blob | null;
   /** A resumed item whose upload had begun before the reload. */
   readonly uploadStarted: boolean;
   /** Set for a sidecar file: it is skipped with this reason, never imported. */
-  readonly skipReason: string | null;
+  readonly skipReason: ImportSkip | null;
 }
 
 interface Work extends Omit<WorkSpec, 'assetId'> {
@@ -241,7 +234,7 @@ interface Prepared {
   readonly pairCandidate: AssetId | null;
   /** An earlier copy of the same file in this job; this one waits for it at upload. */
   readonly earlierCopy: Work | null;
-  readonly unstagedNote: string | null;
+  readonly unstagedNote: ImportNote | null;
 }
 
 class Stopped extends Error {
@@ -296,6 +289,7 @@ function warn(what: string) {
 function jobRecord(setup: Omit<JobSetup, 'saved' | 'claim' | 'interrupted'>, items: readonly ImportItemRecord[]): ImportJobRecord {
   return {
     id: setup.jobId,
+    kind: 'job',
     libraryId: setup.session.libraryId,
     createdAt: setup.now().toISOString(),
     options: setup.options,
@@ -320,7 +314,6 @@ function newItemRecord(spec: WorkSpec, index: number): ImportItemRecord {
     sha256: spec.settled?.sha256 ?? null,
     state: spec.skipReason === null ? 'queued' : 'skipped',
     assetId: null,
-    error: spec.skipReason,
     pairedWith: spec.settled?.pairedWith ?? null,
     folderSegments: spec.settled?.folderSegments ?? null,
     destinationName: spec.settled?.destinationName ?? null,
@@ -334,12 +327,13 @@ export function startImport(files: readonly File[], ctx: ImportContext): ImportJ
   const applySidecars = options.applySidecars ?? true;
   const match = matchSidecars(files.map((f) => f.name));
   const specs: WorkSpec[] = files.map((file, index) => {
-    let skipReason: string | null = null;
+    let skipReason: ImportSkip | null = null;
     if (isSidecarName(file.name)) {
       const image = match.imageFor.get(index);
       const imageName = image === null || image === undefined ? null : (files[image]?.name ?? null);
-      if (imageName === null) skipReason = 'XMP sidecar with no matching photo';
-      else skipReason = applySidecars ? `XMP sidecar, applied to ${imageName}` : `XMP sidecar for ${imageName}, not applied`;
+      if (imageName === null) skipReason = problem('sidecar-unmatched', 'XMP sidecar with no matching photo');
+      else if (applySidecars) skipReason = problem('sidecar-applied', `XMP sidecar, applied to ${imageName}`);
+      else skipReason = problem('sidecar-not-applied', `XMP sidecar for ${imageName}, not applied`);
     }
     const sidecarIndex = match.sidecarFor.get(index);
     return {
@@ -349,7 +343,6 @@ export function startImport(files: readonly File[], ctx: ImportContext): ImportJ
       lastModified: file.lastModified,
       assetId: crypto.randomUUID(),
       settled: null,
-      resumeError: null,
       sidecar: applySidecars && sidecarIndex !== undefined ? (files[sidecarIndex] ?? null) : null,
       skipReason,
       uploadStarted: false,
@@ -431,9 +424,9 @@ async function tryResume(ctx: ResumeContext, locks: ImportLocks): Promise<Import
   const listed = await queueStore.listJobs(session.libraryId);
   // A stopped job is never resumed: what it left is cleared up (it was not, before the reload), then it goes. Not waited
   // for: trashing what its uploads left waits in the adapter for sign-in, which must not hold up the jobs that can go on.
-  for (const record of listed) if (record.stopped === true) void clearStoppedRecord(ctx, locks, record).catch(warn('clearing a stopped import'));
+  for (const record of listed) if (record.kind === 'stopped') void clearStoppedRecord(ctx, locks, record).catch(warn('clearing a stopped import'));
   const candidates = listed
-    .filter((record) => record.interrupted !== true && record.stopped !== true && !held(record))
+    .filter((record) => record.kind === 'job' && !held(record))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const releases: (() => void)[] = [];
   try {
@@ -457,7 +450,7 @@ async function clearStoppedRecord(ctx: ResumeContext, locks: ImportLocks, record
   try {
     let clean = true;
     for (const item of record.items) {
-      if (TERMINAL.has(item.state) && item.state !== 'stopped') continue;
+      if (TERMINAL_STATES.has(item.state) && item.state !== 'stopped') continue;
       const key = item.stagingKey;
       if (key !== null && ctx.staging) {
         await ctx.staging.delete(key).catch(warn('deleting a staged copy'));
@@ -489,7 +482,7 @@ async function claimRecords(
   let lost = 0;
   for (const record of records) {
     for (const item of record.items) {
-      if (TERMINAL.has(item.state)) {
+      if (TERMINAL_STATES.has(item.state)) {
         everything.push({ ...item, index: everything.length });
         continue;
       }
@@ -528,7 +521,6 @@ async function claimRecords(
                 folderSegments: item.folderSegments,
                 destinationName: item.destinationName,
               },
-        resumeError: null,
         sidecar,
         skipReason: null,
         uploadStarted: item.uploadStarted === true,
@@ -541,6 +533,7 @@ async function claimRecords(
     lost > 0 && first
       ? {
           id: crypto.randomUUID(),
+          kind: 'interrupted',
           libraryId: session.libraryId,
           createdAt: first.createdAt,
           options: first.options,
@@ -550,7 +543,6 @@ async function claimRecords(
           items: everything,
           owner: null,
           heartbeatAt: null,
-          interrupted: true,
         }
       : null;
   if (specs.length === 0) {
@@ -597,17 +589,13 @@ function runJob(setup: JobSetup): ImportJob {
   const readBudget = new ByteBudget(setup.readBytes);
   const abort = new AbortController();
   let stopping: 'cancel' | 'pause' | null = null;
-  let pauseReason = 'Paused';
+  const PAUSED: ImportNote = problem('paused', 'Paused');
+  let pauseReason: ImportNote = PAUSED;
 
-  const items: ImportItem[] = setup.specs.map((spec, index) => ({
-    id: `${jobId}:${index}`,
-    fileName: spec.fileName,
-    byteSize: spec.byteSize,
-    state: 'queued',
-    sentBytes: 0,
-    assetId: null,
-    error: null,
-  }));
+  const board = new ItemBoard(
+    setup.specs.map((spec, index) => queuedItem(`${jobId}:${index}`, spec.fileName, spec.byteSize)),
+    'an import',
+  );
   const works: Work[] = setup.specs.map((spec, index) => ({
     ...spec,
     index,
@@ -655,40 +643,17 @@ function runJob(setup: JobSetup): ImportJob {
     persisted = persisted.then(() => store.heartbeat(jobId, setup.ownerId, at)).catch(warn('renewing the lease'));
   };
 
-  // Listeners and the progress snapshot.
-  const listeners = new Set<() => void>();
-  let snapshot: ImportProgress | null = null;
-  let finished = false;
-  let progressTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const notify = () => {
-    if (progressTimer !== null) {
-      clearTimeout(progressTimer);
-      progressTimer = null;
-    }
-    notifyAll(listeners, 'an import');
+  /** A change the person sees, not kept in the queue (it is redone after a reload). */
+  const show = (index: number, event: ImportItemEvent, immediate = true) => board.apply(index, event, immediate);
+  /** A change of state kept in the queue too. */
+  const settle = (work: Work, event: ImportItemEvent) => {
+    if (!board.apply(work.index, event)) return;
+    const item = board.get(work.index);
+    if (item) persist(work.index, { state: item.state, ...(item.assetId !== null ? { assetId: item.assetId } : {}) });
   };
 
-  const patch = (index: number, change: Partial<ImportItem>, immediate = true) => {
-    const current = items[index];
-    if (!current) return;
-    items[index] = { ...current, ...change };
-    snapshot = null;
-    if (immediate) notify();
-    else if (progressTimer === null) progressTimer = setTimeout(notify, PROGRESS_INTERVAL_MS);
-  };
-
-  const setState = (work: Work, state: ImportItemState, change: Partial<ImportItem> = {}) => {
-    patch(work.index, { ...change, state });
-    persist(work.index, {
-      state,
-      ...(change.assetId !== undefined ? { assetId: change.assetId } : {}),
-      ...(change.error !== undefined ? { error: change.error } : {}),
-    });
-  };
-
-  const stateOf = (index: number): ImportItemState => items[index]?.state ?? 'failed';
-  const isTerminal = (index: number) => TERMINAL.has(stateOf(index));
+  const stateOf = (index: number) => board.stateOf(index);
+  const isTerminal = (index: number) => board.isTerminal(index);
 
   /**
    * A storage call that takes no abort signal, given up when the job stops
@@ -726,8 +691,8 @@ function runJob(setup: JobSetup): ImportJob {
     work.sidecarKey = null;
   };
 
-  const finish = async (work: Work, state: ImportItemState, change: Partial<ImportItem> = {}) => {
-    setState(work, state, change);
+  const finish = async (work: Work, event: ImportItemEvent) => {
+    settle(work, event);
     await unstage(work);
   };
 
@@ -854,9 +819,9 @@ function runJob(setup: JobSetup): ImportJob {
   };
 
   /** Ends an item before upload. */
-  const endEarly = async (work: Work, state: ImportItemState, change: Partial<ImportItem>, outcome: AssetId | null) => {
+  const endEarly = async (work: Work, event: ImportItemEvent, outcome: AssetId | null) => {
     work.outcome.resolve(outcome);
-    await finish(work, state, change);
+    await finish(work, event);
   };
 
   /**
@@ -870,17 +835,17 @@ function runJob(setup: JobSetup): ImportJob {
     if (isTerminal(index)) return null;
     checkCancelled();
     if (work.skipReason !== null) {
-      await endEarly(work, 'skipped', { error: work.skipReason }, null);
+      await endEarly(work, { type: 'skipped', reason: work.skipReason }, null);
       return null;
     }
-    if (work.resumeError !== null || work.content === null) {
-      await endEarly(work, 'failed', { error: work.resumeError ?? 'No content to import' }, null);
+    if (work.content === null) {
+      await endEarly(work, { type: 'failed', reason: problem('no-content', 'No content to import') }, null);
       return null;
     }
     const existingOwn = session.getView().assets.get(work.assetId);
     if (work.settled && existingOwn && !existingOwn.deleted) {
       // Added to the library just before the reload.
-      await endEarly(work, 'done', { assetId: existingOwn.id, error: null }, existingOwn.id);
+      await endEarly(work, { type: 'done', assetId: existingOwn.id, note: null }, existingOwn.id);
       return null;
     }
     if (work.settled === null) {
@@ -890,7 +855,7 @@ function runJob(setup: JobSetup): ImportJob {
       if (match?.existing) {
         const asset = session.getView().assets.get(match.existing);
         if (asset) work.read.resolve({ id: String(index), name: work.fileName, format: asset.format, capturedAt: asset.capturedAt });
-        await endEarly(work, 'duplicate', { assetId: match.existing }, match.existing);
+        await endEarly(work, { type: 'duplicate', assetId: match.existing, note: null }, match.existing);
         return null;
       }
       work.interruptedMatch = match;
@@ -905,10 +870,10 @@ function runJob(setup: JobSetup): ImportJob {
         persist(index, { plannedAssetId: planned });
       }
     }
-    patch(index, { state: 'reading', error: null });
+    show(index, { type: 'move', state: 'reading', note: null });
 
     if (work.byteSize > MAX_ORIGINAL_BYTES) {
-      await endEarly(work, 'unsupported', { error: 'Larger than 1 GB' }, null);
+      await endEarly(work, { type: 'refused', reason: TOO_LARGE }, null);
       return null;
     }
     // The one read of the whole file into memory: its hash, its facts and where its preview lies. Files held at once are
@@ -920,17 +885,18 @@ function runJob(setup: JobSetup): ImportJob {
     });
     checkCancelled();
     if (work.settled && work.settled.sha256 !== sha) {
-      await endEarly(work, 'failed', { error: 'Its staged copy on this device is damaged; import the file again' }, null);
+      const reason = problem('staged-copy-damaged', 'Its staged copy on this device is damaged; import the file again');
+      await endEarly(work, { type: 'failed', reason }, null);
       return null;
     }
     persist(index, { sha256: sha });
     const metadata = inspected?.metadata ?? null;
     if (!metadata) {
-      await endEarly(work, 'unsupported', { error: 'Not a supported photo format' }, null);
+      await endEarly(work, { type: 'refused', reason: NOT_A_PHOTO }, null);
       return null;
     }
     if (metadata.format === 'lopsy') {
-      await endEarly(work, 'unsupported', { error: 'Lopsy documents are not imported as photos' }, null);
+      await endEarly(work, { type: 'refused', reason: LOPSY_DOCUMENT }, null);
       return null;
     }
     work.read.resolve({ id: String(index), name: work.fileName, format: metadata.format, capturedAt: metadata.capturedAt });
@@ -940,7 +906,7 @@ function runJob(setup: JobSetup): ImportJob {
       const existing = existingAsset(sha);
       if (existing !== null && existing !== work.assetId) {
         const note = work.sidecar ? await applySidecarToExisting(session, existing, work.sidecar, cameraProfiles) : null;
-        await endEarly(work, 'duplicate', { assetId: existing, ...(note ? { error: note } : {}) }, existing);
+        await endEarly(work, { type: 'duplicate', assetId: existing, note }, existing);
         return null;
       }
       const earlier = batchBySha.get(sha);
@@ -960,7 +926,7 @@ function runJob(setup: JobSetup): ImportJob {
       const self: PairableFile = { id: String(index), name: work.fileName, format: metadata.format, capturedAt: metadata.capturedAt };
       if (raw && isRawJpegPair(raw, self)) {
         if (options.rawPlusJpeg === 'raw-only') {
-          await endEarly(work, 'skipped', {}, null);
+          await endEarly(work, { type: 'skipped', reason: PAIR_HALF }, null);
           return null;
         }
         pairCandidate = rawWork.assetId;
@@ -973,7 +939,7 @@ function runJob(setup: JobSetup): ImportJob {
     const fallback = work.lastModified > 0 ? new Date(work.lastModified) : now();
     const segments = work.settled?.folderSegments ?? originalsFolderSegments(metadata.capturedAt, fallback);
 
-    let unstagedNote: string | null = null;
+    let unstagedNote: ImportNote | null = null;
     if (staging && work.stagedKey === null && earlierCopy === null) {
       const room = await staging.hasRoomFor(work.byteSize).catch(() => false);
       if (room) {
@@ -989,7 +955,7 @@ function runJob(setup: JobSetup): ImportJob {
           warn('staging a file')(error);
         }
       }
-      if (work.stagedKey === null) unstagedNote = 'Not staged on this device: closing the tab stops this upload';
+      if (work.stagedKey === null) unstagedNote = problem('not-staged', 'Not staged on this device: closing the tab stops this upload');
     }
     persist(index, {
       stagingKey: work.stagedKey,
@@ -997,7 +963,7 @@ function runJob(setup: JobSetup): ImportJob {
       pairedWith: pairCandidate,
       folderSegments: segments,
     });
-    if (work.stagedKey !== null) setState(work, 'staged', { error: null });
+    if (work.stagedKey !== null) settle(work, { type: 'move', state: 'staged', note: null });
     checkStopped();
     return { sha, metadata, preview: inspected?.preview ?? null, segments, pairCandidate, earlierCopy, unstagedNote };
   };
@@ -1011,7 +977,7 @@ function runJob(setup: JobSetup): ImportJob {
     if (prep.earlierCopy) {
       const earlier = await prep.earlierCopy.outcome.promise;
       if (earlier !== null) {
-        await finish(work, 'duplicate', { assetId: earlier });
+        await finish(work, { type: 'duplicate', assetId: earlier, note: null });
         return earlier;
       }
       checkStopped();
@@ -1031,7 +997,7 @@ function runJob(setup: JobSetup): ImportJob {
     const previews = await renderPreviews(prep.preview, metadata.format);
     checkStopped();
 
-    patch(index, { state: 'uploading', sentBytes: 0, error: prep.unstagedNote });
+    show(index, { type: 'move', state: 'uploading', sentBytes: 0, note: prep.unstagedNote });
     work.uploadStarted = true;
     persist(index, { state: 'uploading', uploadStarted: true });
     const folderId = await orStopped(
@@ -1052,7 +1018,7 @@ function runJob(setup: JobSetup): ImportJob {
         mimeType: metadata.mimeType,
         properties: storageTags(session.libraryId, ROLES.original, { 'lp.asset': work.assetId, 'lp.sha': sha }),
       };
-      const onProgress = (sentBytes: number) => patch(index, { sentBytes }, false);
+      const onProgress = (sentBytes: number) => show(index, { type: 'sent', sentBytes }, false);
       stored = await session.adapter.createFile(newFile, content, {
         signal: abort.signal,
         resumeKey: uploadResumeKey(session.libraryId, work.assetId),
@@ -1064,7 +1030,7 @@ function runJob(setup: JobSetup): ImportJob {
       }
     }
 
-    setState(work, 'verifying', { sentBytes: work.byteSize });
+    settle(work, { type: 'move', state: 'verifying', sentBytes: work.byteSize });
     if (stored.sha256 !== null && stored.sha256.toLowerCase() !== sha) {
       await session.adapter.trash(stored.id).catch(() => undefined);
       throw new RetryableUpload('Checksum mismatch: the stored copy differs from the file');
@@ -1079,7 +1045,7 @@ function runJob(setup: JobSetup): ImportJob {
       added = addToLibrary(work, metadata, sha, stored.id, pairedWith);
     } catch (error) {
       // The library cannot be written (read-only, or taken over by another tab): keep everything staged and stop.
-      pauseReason = `Paused: the library could not be updated (${errorMessage(error)})`;
+      pauseReason = problem('paused', `Paused: the library could not be updated (${errorMessage(error)})`);
       stop(queueStore ? 'pause' : 'cancel');
       throw new Stopped();
     }
@@ -1088,10 +1054,10 @@ function runJob(setup: JobSetup): ImportJob {
     // Only now, with the checksum verified and the asset saved in the library on this device, is the staged copy let go.
     // If that save fails the copy stays staged, so a reload can still finish the import.
     if (await session.whenDurable().then(() => true, warn('saving the new photo on this device'))) await unstage(work);
-    let note = previews.error;
+    let note: ImportNote | null = previews.note;
     if (work.sidecar) {
       const applied = await applySidecarFile(session, assetId, versionId, work.sidecar, metadata.orientation, cameraProfiles).catch(() => null);
-      if (!applied) note = 'Its XMP sidecar could not be read';
+      if (!applied) note = SIDECAR_UNREADABLE;
     }
     for (const size of ['thumb', 'screen'] as const) {
       const preview = previews[size];
@@ -1101,10 +1067,10 @@ function runJob(setup: JobSetup): ImportJob {
       try {
         await orStopped(uploadPreview(assetId, versionId, size, preview));
       } catch (error) {
-        if (!(error instanceof Stopped)) note = `Preview not uploaded: ${errorMessage(error)}`;
+        if (!(error instanceof Stopped)) note = problem('preview-not-uploaded', `Preview not uploaded: ${errorMessage(error)}`);
       }
     }
-    await finish(work, 'done', { assetId, error: note });
+    await finish(work, { type: 'done', assetId, note });
     return assetId;
   };
 
@@ -1114,13 +1080,13 @@ function runJob(setup: JobSetup): ImportJob {
   const failed = async (work: Work, error: unknown) => {
     const stopped = isStopped(error);
     if (stopped && stopping === 'pause') {
-      patch(work.index, { state: 'queued', sentBytes: 0, error: pauseReason });
+      show(work.index, { type: 'queued', note: pauseReason });
     } else if (stopped) {
       // Stopped: not a failure. Its staged copy is let go now; what its upload left is trashed once the job has drained.
       markStopped(work);
       if (!work.inLibrary) await unstage(work);
     } else {
-      await finish(work, 'failed', { error: errorMessage(error) });
+      await finish(work, { type: 'failed', reason: problem('error', errorMessage(error)) });
     }
   };
 
@@ -1129,9 +1095,8 @@ function runJob(setup: JobSetup): ImportJob {
    * is kept and the item stays unfinished, waiting for a resume.
    */
   const park = (work: Work, error: unknown) => {
-    const note = `Waiting to retry: ${errorMessage(error)}`;
-    patch(work.index, { state: 'queued', sentBytes: 0, error: note });
-    persist(work.index, { state: 'queued', error: note });
+    show(work.index, { type: 'queued', note: problem('waiting-to-retry', `Waiting to retry: ${errorMessage(error)}`) });
+    persist(work.index, { state: 'queued' });
   };
 
   /** Worth retrying soon: dropped connections, rate limits, server errors, a bad checksum. (Sign-in waits for a token instead.) */
@@ -1229,10 +1194,12 @@ function runJob(setup: JobSetup): ImportJob {
               // A full storage fails every file after this one the same way: the job pauses, saying so, to be resumed.
               // (Without a queue a job cannot be resumed: the file waits to retry, as for any other refusal.)
               // A full Drive says so in the words sync and export use; another storage is named.
-              pauseReason =
+              pauseReason = problem(
+                'paused',
                 error.message === DRIVE_FULL_MESSAGE
                   ? `Paused. ${DRIVE_FULL_MESSAGE}`
-                  : `Paused: ${session.adapter.label} is full. Free some space, then resume the import.`;
+                  : `Paused: ${session.adapter.label} is full. Free some space, then resume the import.`,
+              );
               stop('pause');
               throw new Stopped();
             }
@@ -1242,7 +1209,8 @@ function runJob(setup: JobSetup): ImportJob {
               break;
             }
             work.attempts++;
-            patch(work.index, { state: 'uploading', error: `Retrying in ${Math.round(delay / 1000)} s: ${errorMessage(error)}` });
+            const note = problem('retrying', `Retrying in ${Math.round(delay / 1000)} s: ${errorMessage(error)}`);
+            show(work.index, { type: 'move', state: 'uploading', note });
             await sleep(delay);
           }
         }
@@ -1256,14 +1224,7 @@ function runJob(setup: JobSetup): ImportJob {
   };
 
   let stopRequested = false;
-  const getProgress = (): ImportProgress => {
-    snapshot ??= {
-      items: items.slice(),
-      finished,
-      ...(stopRequested ? { stopped: true } : {}),
-    };
-    return snapshot;
-  };
+  const getProgress = () => board.progress();
 
   const heartbeat = queueStore ? setInterval(renew, HEARTBEAT_MS) : null;
   let claimReleased = false;
@@ -1308,9 +1269,7 @@ function runJob(setup: JobSetup): ImportJob {
   /** Stop ends the job at once: it does not wait for the work in flight, which is aborted and cleared up after. */
   const finishStopped = (): Promise<ImportProgress> =>
     (stopFinished ??= (async () => {
-      finished = true;
-      snapshot = null;
-      notify();
+      board.finish();
       void cleanUpStopped().catch(warn('clearing up a stopped import'));
       return getProgress();
     })());
@@ -1327,9 +1286,7 @@ function runJob(setup: JobSetup): ImportJob {
       }
       await releaseClaim();
       if (stopRequested) return finishStopped();
-      finished = true;
-      snapshot = null;
-      notify();
+      board.finish();
       return getProgress();
     }),
     cancelled.promise.then(finishStopped),
@@ -1340,17 +1297,18 @@ function runJob(setup: JobSetup): ImportJob {
     if (isTerminal(work.index)) return;
     if (work.inLibrary) {
       // Imported already (its previews may still be on their way): it stays, and counts as imported.
-      patch(work.index, { state: 'done', assetId: work.assetId, sentBytes: work.byteSize }, false);
+      show(work.index, { type: 'done', assetId: work.assetId, note: null, sentBytes: work.byteSize }, false);
       return;
     }
-    patch(work.index, { state: 'stopped', sentBytes: 0, error: null }, false);
-    persist(work.index, { state: 'stopped', error: null });
+    show(work.index, { type: 'stopped' }, false);
+    persist(work.index, { state: 'stopped' });
   };
 
   const cancel = () => {
     if (stopRequested) return;
     stopRequested = true;
-    const wasPaused = stopping === 'pause' && finished;
+    board.markStopRequested();
+    const wasPaused = stopping === 'pause' && board.finished;
     stopping = 'cancel';
     abort.abort();
     if (heartbeat !== null) clearInterval(heartbeat);
@@ -1361,12 +1319,11 @@ function runJob(setup: JobSetup): ImportJob {
       persisted = persisted
         .then(async () => {
           const record = (await store.listJobs(session.libraryId)).find((r) => r.id === jobId);
-          if (record) await store.saveJob({ ...record, stopped: true, owner: null });
+          if (record) await store.saveJob({ ...record, kind: 'stopped', owner: null });
         })
         .catch(warn('marking the import stopped'));
     }
-    snapshot = null;
-    notify();
+    board.notify();
     // A paused job had already finished: it is stopped now, and what it holds is cleared up.
     if (wasPaused) void finishStopped();
     cancelled.resolve();
@@ -1379,17 +1336,14 @@ function runJob(setup: JobSetup): ImportJob {
     abort.abort();
     for (const work of works) {
       if (stateOf(work.index) !== 'queued') continue;
-      patch(work.index, { error: 'Paused' });
+      show(work.index, { type: 'note', note: PAUSED });
     }
   };
 
   return {
     id: jobId,
     getProgress,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    subscribe: (listener) => board.subscribe(listener),
     cancel,
     pause: () => stop(queueStore ? 'pause' : 'cancel'),
     finished: done,

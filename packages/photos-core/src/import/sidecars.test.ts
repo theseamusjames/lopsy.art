@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { itemMessage } from './item';
 import { addCameraProfile, cameraProfileId, type CameraProfileRef } from '../library/camera-profiles';
 import { DEFAULT_RECIPE, recipeFromPaths, type Recipe } from '../library/recipe';
 import type { LibraryView, Version } from '../library/types';
@@ -62,7 +63,7 @@ describe('XMP sidecars at import', () => {
       new File([OTHER_EDITOR_XMP], 'orphan.xmp'),
     ];
     const result = await startImport(files, { session, previewRenderer: renderer }).finished;
-    expect(result.items.map((i) => [i.state, i.state === 'done' ? null : i.error])).toEqual([
+    expect(result.items.map((i) => [i.state, i.state === 'done' ? null : itemMessage(i)])).toEqual([
       ['done', null],
       ['skipped', 'XMP sidecar, applied to DSCF1.JPG'],
       ['done', null],
@@ -91,7 +92,7 @@ describe('XMP sidecars at import', () => {
     const { session, marks } = await setup();
     const files = [new File([jpegBytes(1)], 'A.JPG'), new File([OTHER_EDITOR_XMP], 'A.xmp')];
     const result = await startImport(files, { session, previewRenderer: renderer, options: { applySidecars: false } }).finished;
-    expect(result.items.map((i) => [i.state, i.state === 'done' ? null : i.error])).toEqual([
+    expect(result.items.map((i) => [i.state, i.state === 'done' ? null : itemMessage(i)])).toEqual([
       ['done', null],
       ['skipped', 'XMP sidecar for A.JPG, not applied'],
     ]);
@@ -176,7 +177,7 @@ describe('crs:CameraProfile at import', () => {
       new File([crsSidecar('crs:CameraProfile="studio look" crs:Exposure2012="-0.25"')], 'E.xmp'),
     ];
     const result = await startImport(files, { session, previewRenderer: renderer }).finished;
-    expect(result.items.map((i) => [i.state, i.state === 'done' ? i.error : null])).toEqual([
+    expect(result.items.map((i) => [i.state, i.state === 'done' ? itemMessage(i) : null])).toEqual([
       ['done', null],
       ['skipped', null],
       ['done', null],
@@ -205,7 +206,7 @@ describe('crs:CameraProfile at import', () => {
     Object.assign(session, { listCameraProfiles: () => Promise.reject(new Error('offline')) });
     const files = [new File([jpegBytes(1)], 'G.JPG'), new File([crsSidecar('crs:CameraProfile="Studio Look" crs:Exposure2012="+0.5"')], 'G.xmp')];
     const result = await startImport(files, { session, previewRenderer: renderer }).finished;
-    expect(result.items.map((i) => [i.state, i.state === 'done' ? i.error : null])).toEqual([
+    expect(result.items.map((i) => [i.state, i.state === 'done' ? itemMessage(i) : null])).toEqual([
       ['done', null],
       ['skipped', null],
     ]);

@@ -6,7 +6,8 @@
 
 import type { ImageFormat } from '../library/types';
 import { BrowserCannotDecodeError, isBrowserDecoded, noPreviewNote } from './browser-decode';
-import type { EmbeddedPreview, PreviewRenderer } from './types';
+import type { EmbeddedPreview, ImportNote, PreviewRenderer } from './types';
+import { problem } from '../problem';
 import { messageOf as errorMessage } from '../message-of';
 
 export interface RenderedPreview {
@@ -18,8 +19,8 @@ export interface RenderedPreview {
 export interface RenderedPreviews {
   readonly thumb: RenderedPreview | null;
   readonly screen: RenderedPreview | null;
-  /** Why there are none; null when both were rendered. */
-  readonly error: string | null;
+  /** Why there are none, as the imported item's note; null when both were rendered. */
+  readonly note: ImportNote | null;
 }
 
 
@@ -29,20 +30,22 @@ export async function renderImportPreviews(
   format: ImageFormat | null,
   sizes: { readonly thumb: number; readonly screen: number },
 ): Promise<RenderedPreviews> {
-  if (!preview) return { thumb: null, screen: null, error: 'No preview the browser can show' };
+  if (!preview) return { thumb: null, screen: null, note: problem('preview-not-rendered', 'No preview the browser can show') };
   let first: unknown = null;
   for (let candidate: EmbeddedPreview | undefined = preview; candidate; candidate = candidate.fallback) {
     try {
       const screen = await renderer.render(candidate.blob, sizes.screen, candidate.orientation);
       // The thumbnail from the screen preview, upright already: the camera's picture is decoded once, not twice.
       const thumb = await renderer.render(screen.blob, sizes.thumb, 1);
-      return { thumb, screen, error: null };
+      return { thumb, screen, note: null };
     } catch (error) {
       first ??= error;
     }
   }
   // A picture this browser cannot decode (a HEIC outside Safari) is imported all the same, without a preview.
   const cannot = first instanceof BrowserCannotDecodeError || (format !== null && isBrowserDecoded(format) && format !== 'avif');
-  if (cannot && format !== null && isBrowserDecoded(format)) return { thumb: null, screen: null, error: noPreviewNote(format) };
-  return { thumb: null, screen: null, error: `Preview not rendered: ${errorMessage(first)}` };
+  if (cannot && format !== null && isBrowserDecoded(format)) {
+    return { thumb: null, screen: null, note: { code: 'no-preview', format, message: noPreviewNote(format) } };
+  }
+  return { thumb: null, screen: null, note: problem('preview-not-rendered', `Preview not rendered: ${errorMessage(first)}`) };
 }

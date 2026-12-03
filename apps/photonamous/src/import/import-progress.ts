@@ -3,9 +3,8 @@
  * headline, and whether the import ended cleanly. Pure.
  */
 
-import type { ImportItem, ImportProgress } from '@lopsy/photos-core/import/types';
+import type { ImportItem, ImportItemFailed, ImportItemInFlight, ImportItemRefused, ImportProgress } from '@lopsy/photos-core/import/types';
 import type { Asset, AssetId } from '@lopsy/photos-core/library/types';
-import { noPreviewNote } from '@lopsy/photos-core/import/browser-decode';
 import { BROWSER_DECODED_FORMATS, formatLabel } from '@lopsy/photos-core/library/formats';
 import { isHiddenPairHalf } from '../library/asset-query';
 import { formatBytes, plural } from './import-summary';
@@ -14,15 +13,15 @@ export interface ImportStats {
   readonly total: number;
   readonly done: number;
   readonly duplicates: number;
-  readonly failed: readonly ImportItem[];
+  readonly failed: readonly (ImportItemFailed | ImportItemRefused)[];
   /** Items that have stopped moving, whatever the outcome. */
   readonly settled: number;
   /** Items a pause left waiting for `resumeImports`. */
   readonly paused: number;
   /** Items Stop left out: not imported, not failed. */
   readonly stopped: number;
-  /** Items the importer set aside after a failure, to try again (error "Waiting to retry: …"). */
-  readonly waiting: readonly ImportItem[];
+  /** Items the importer set aside after a failure, to try again (their note's code 'waiting-to-retry'). */
+  readonly waiting: readonly ImportItemInFlight[];
   readonly totalBytes: number;
   readonly sentBytes: number;
   /** 0..1 by bytes. */
@@ -48,8 +47,8 @@ function countStats(progress: ImportProgress): ImportStats {
   let sentBytes = 0;
   let paused = 0;
   let stopped = 0;
-  const waiting: ImportItem[] = [];
-  const failed: ImportItem[] = [];
+  const waiting: ImportItemInFlight[] = [];
+  const failed: (ImportItemFailed | ImportItemRefused)[] = [];
   for (const item of progress.items) {
     totalBytes += item.byteSize;
     switch (item.state) {
@@ -78,15 +77,15 @@ function countStats(progress: ImportProgress): ImportStats {
       case 'reading':
       case 'staged':
       case 'uploading':
-        if (progress.finished && item.error === 'Paused') paused++;
+        if (progress.finished && item.note?.code === 'paused') paused++;
         if (isWaitingToRetry(item)) waiting.push(item);
         sentBytes += Math.min(item.byteSize, item.sentBytes);
         break;
       default: {
         // A new state must say how it counts; one read from storage that this build does not know counts as in flight.
-        const unknown: never = item.state;
-        void unknown;
-        sentBytes += Math.min(item.byteSize, item.sentBytes);
+        const unknown: never = item;
+        const read = unknown as ImportItem;
+        sentBytes += Math.min(read.byteSize, read.sentBytes);
       }
     }
   }
@@ -173,8 +172,9 @@ export function importHeadline(progress: ImportProgress, stats: ImportStats, pai
  * them (photos-core `noPreviewNote`); empty when there are none.
  */
 export function unshownWords(items: readonly ImportItem[]): string {
-  const formats = BROWSER_DECODED_FORMATS.filter((f) => items.some((item) => item.state === 'done' && item.error === noPreviewNote(f)));
-  const count = items.filter((item) => item.state === 'done' && formats.some((f) => item.error === noPreviewNote(f))).length;
+  const unshown = items.flatMap((item) => (item.state === 'done' && item.note?.code === 'no-preview' ? [item.note.format] : []));
+  const formats = BROWSER_DECODED_FORMATS.filter((f) => unshown.includes(f));
+  const count = unshown.length;
   if (count === 0) return '';
   const names = formats.map(formatLabel).join(' or ');
   return `. ${count === 1 ? '1 has' : `${count.toLocaleString('en-US')} have`} no preview: this browser cannot open ${names} photos`;
@@ -206,9 +206,7 @@ export function estimateLeft(stats: ImportStats, elapsedMs: number): string | nu
   return `About ${h} hours left`;
 }
 
-export const RETRY_NOTE_PREFIX = 'Waiting to retry';
-
 /** An item the importer parked after a failure; it stays queued until a resume. */
-export function isWaitingToRetry(item: ImportItem): boolean {
-  return item.state === 'queued' && item.error !== null && item.error.startsWith(RETRY_NOTE_PREFIX);
+export function isWaitingToRetry(item: ImportItem): item is ImportItemInFlight {
+  return item.state === 'queued' && item.note?.code === 'waiting-to-retry';
 }

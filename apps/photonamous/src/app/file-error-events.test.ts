@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ImportItem, ImportItemState } from '@lopsy/photos-core/import/types';
+import type { ImportItem, ImportItemState, ImportNote, ImportRefusalCode } from '@lopsy/photos-core/import/types';
+import { testItem } from '../import/test-items';
 import { noPreviewNote } from '@lopsy/photos-core/import/browser-decode';
 import { IMAGE_FORMATS, formatInfo } from '@lopsy/photos-core/library/formats';
 import { FILE_FORMATS, formatFromExtension } from '@lopsy/tracking/file-error';
@@ -13,8 +14,24 @@ import {
   skippedFileErrors,
 } from './file-error-events';
 
+const REFUSALS: Readonly<Record<string, ImportRefusalCode>> = {
+  'Not a supported photo format': 'not-a-photo',
+  'Larger than 1 GB': 'too-large',
+  'Lopsy documents are not imported as photos': 'lopsy-document',
+  'A folder: pick the photos in it': 'folder',
+  "In Drive's trash": 'in-trash',
+};
+
+/** An item as the importer leaves it, its words turned back into the code it carries. */
 function item(fileName: string, state: ImportItemState, error: string | null): ImportItem {
-  return { id: fileName, fileName, byteSize: 10, state, sentBytes: 0, assetId: null, error };
+  const fields = { id: fileName, fileName, byteSize: 10 };
+  if (state === 'unsupported') return testItem(state, { ...fields, message: error ?? '', code: REFUSALS[error ?? ''] ?? 'folder' });
+  if (state === 'done' && error !== null) {
+    const format = (['heic', 'jxl', 'avif'] as const).find((f) => error === noPreviewNote(f));
+    const note: ImportNote = format ? { code: 'no-preview', format, message: error } : { code: 'sidecar-unreadable', message: error };
+    return testItem(state, { ...fields, note });
+  }
+  return testItem(state, { ...fields, ...(error !== null ? { message: error } : {}) });
 }
 
 const PRIVATE = /Ada|Lovelace|Passport|Holiday|1AbC/i;

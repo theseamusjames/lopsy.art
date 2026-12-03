@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { itemMessage } from './item';
 import { StorageError } from '../storage/errors';
 import { sha256Hex } from './hash';
 import { InProcessImportLocks } from './claim-locks';
@@ -74,7 +75,7 @@ describe('resumable imports', () => {
     first.pause();
     const paused = await first.finished;
     expect(paused.items.filter((i) => i.state === 'done')).toHaveLength(2);
-    expect(paused.items.filter((i) => i.state === 'queued' && i.error === 'Paused')).toHaveLength(4);
+    expect(paused.items.filter((i) => i.state === 'queued' && itemMessage(i) === 'Paused')).toHaveLength(4);
     expect(await staging.list()).toHaveLength(4);
     expect(queueStore.jobs.size).toBe(1);
 
@@ -156,7 +157,7 @@ describe('resumable imports', () => {
     expect([states[0], states[3], states[4]]).toEqual(['done', 'unsupported', 'queued']);
     // The two identical files hash concurrently: whichever claims the hash first is kept.
     expect([states[1], states[2]].sort()).toEqual(['done', 'duplicate']);
-    expect(result.items[4]?.error).toBe('Waiting to retry: Refused');
+    expect(itemMessage(result.items[4])).toBe('Waiting to retry: Refused');
     expect(seen.has('staged')).toBe(true);
     expect(put).toHaveBeenCalledTimes(3);
     // Only the copy still waiting to upload stays staged, and its job stays queued.
@@ -170,7 +171,7 @@ describe('resumable imports', () => {
     const tiny = new MemoryStagingStore(10);
     const job = startImport([jpegFile('big.JPG', 0)], ctx({ staging: tiny }));
     const notes = new Set<string | null>();
-    job.subscribe(() => notes.add(job.getProgress().items[0]?.error ?? null));
+    job.subscribe(() => notes.add(itemMessage(job.getProgress().items[0])));
     const result = await job.finished;
     expect(result.items[0]?.state).toBe('done');
     expect([...notes].some((n) => n !== null && /not staged/i.test(n))).toBe(true);
@@ -185,7 +186,7 @@ describe('resumable imports', () => {
     await waitUntilAllStagedAndDone(job, 0);
     job.cancel();
     const result = await job.finished;
-    expect(result.items.map((i) => [i.state, i.error])).toEqual([
+    expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual([
       ['stopped', null],
       ['stopped', null],
     ]);

@@ -5,6 +5,7 @@
  * photo finished moves it on, as a long import does.
  */
 
+import { itemMessage } from './item';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addCameraProfile } from '../library/camera-profiles';
 import type { Recipe } from '../library/recipe';
@@ -85,7 +86,7 @@ describe('an import that outlives the Google token', () => {
     const job = startImport(batch, context(h));
     everyPhoto(job, h, 2, true);
     const result = await job.finished;
-    expect(result.items.map((i) => [i.state, i.error])).toEqual(batch.map(() => ['done', null]));
+    expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual(batch.map(() => ['done', null]));
     expect(h.prompts).toContain('none');
     await expectEachOnce(h, batch);
   });
@@ -102,12 +103,12 @@ describe('an import that outlives the Google token', () => {
     expect(h.prompts.slice(1)).toContain('none');
     const waiting = job.getProgress();
     expect(waiting.finished).toBe(false);
-    expect(waiting.items.filter((i) => i.state === 'failed' || i.error !== null)).toEqual([]);
+    expect(waiting.items.filter((i) => i.state === 'failed' || itemMessage(i) !== null)).toEqual([]);
     // The strip's Reconnect: Google's window from the click, answered this time.
     h.answer = () => 'grant';
     await h.tokens.requestInteractive();
     const result = await job.finished;
-    expect(result.items.map((i) => [i.state, i.error])).toEqual(batch.map(() => ['done', null]));
+    expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual(batch.map(() => ['done', null]));
     expect(h.tokens.signInState()).toBe('ok');
     await expectEachOnce(h, batch);
   });
@@ -124,7 +125,7 @@ describe('an import that outlives the Google token', () => {
     const waiting = job.getProgress();
     expect(waiting.finished).toBe(false);
     expect(h.tokens.signInState()).toBe('needed');
-    expect(waiting.items.some((i) => i.state === 'failed' || i.state === 'queued' && i.error !== null)).toBe(false);
+    expect(waiting.items.some((i) => i.state === 'failed' || i.state === 'queued' && itemMessage(i) !== null)).toBe(false);
     const done = waiting.items.filter((i) => i.state === 'done').length;
     expect(done).toBeGreaterThan(0);
     expect(done).toBeLessThan(20);
@@ -187,7 +188,7 @@ describe('an import that outlives the Google token', () => {
     await waitForSignInNeeded(h);
     job.pause();
     const result = await job.finished;
-    expect(result.items.every((i) => i.state === 'queued' && i.error === 'Paused')).toBe(true);
+    expect(result.items.every((i) => i.state === 'queued' && itemMessage(i) === 'Paused')).toBe(true);
   });
 });
 
@@ -216,7 +217,7 @@ describe('a sidecar that names a camera profile, on Drive', () => {
     expect(job.getProgress().items.some((i) => i.state === 'failed')).toBe(false);
     await h.tokens.requestInteractive();
     const result = await job.finished;
-    expect(result.items.map((i) => [i.state, i.state === 'done' ? i.error : null])).toEqual([
+    expect(result.items.map((i) => [i.state, i.state === 'done' ? itemMessage(i) : null])).toEqual([
       ['done', null],
       ['skipped', null],
     ]);

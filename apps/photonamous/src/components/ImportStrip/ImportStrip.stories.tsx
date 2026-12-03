@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ImportItem, ImportJob, ImportProgress } from '@lopsy/photos-core/import/types';
+import { testItem } from '../../import/test-items';
 import { useUi } from '../../app/store';
 import { withFakeLibrary } from '../../stories/fake-library';
 import { ImportStrip } from './ImportStrip';
@@ -27,15 +28,14 @@ function stillJob(progress: ImportProgress): ImportJob {
 }
 
 function items(done: number, total: number): ImportItem[] {
-  return Array.from({ length: total }, (_, i) => ({
-    id: `f${i}`,
-    fileName: `DSCF${String(1000 + i)}.RAF`,
-    byteSize: 50_000_000,
-    state: i < done ? 'done' : 'staged',
-    sentBytes: i < done ? 50_000_000 : 0,
-    assetId: null,
-    error: null,
-  }));
+  return Array.from({ length: total }, (_, i) =>
+    testItem(i < done ? 'done' : 'staged', {
+      id: `f${i}`,
+      fileName: `DSCF${String(1000 + i)}.RAF`,
+      byteSize: 50_000_000,
+      sentBytes: i < done ? 50_000_000 : 0,
+    }),
+  );
 }
 
 /** The token ran out and Google's window needs a click: the import waits for Reconnect. */

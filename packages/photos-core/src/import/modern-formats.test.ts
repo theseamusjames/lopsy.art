@@ -345,30 +345,30 @@ describe('rendering the import previews', () => {
 
   it('renders the file itself where the browser decodes it (Safari and a HEIC)', async () => {
     const r = renderer(() => true, () => new Error('no'));
-    expect(await renderImportPreviews(r, heic, 'heic', SIZES)).toEqual({ thumb: rendered, screen: rendered, error: null });
+    expect(await renderImportPreviews(r, heic, 'heic', SIZES)).toEqual({ thumb: rendered, screen: rendered, note: null });
     // The thumbnail is made from the screen preview's JPEG, not by decoding the photo again.
     expect(r.seen).toEqual(['image/heic', 'image/jpeg']);
   });
 
   it('renders the fallback where it cannot', async () => {
     const r = renderer((blob) => blob.type === 'image/jpeg', () => new BrowserCannotDecodeError('heic'));
-    expect(await renderImportPreviews(r, heic, 'heic', SIZES)).toEqual({ thumb: rendered, screen: rendered, error: null });
+    expect(await renderImportPreviews(r, heic, 'heic', SIZES)).toEqual({ thumb: rendered, screen: rendered, note: null });
   });
 
   it('imports without a preview, saying why, when the browser cannot decode the file and there is no fallback', async () => {
     const r = renderer(() => false, () => new BrowserCannotDecodeError('jxl'));
     const jxl: EmbeddedPreview = { blob: new Blob([], { type: 'image/jxl' }), width: 1, height: 1, orientation: 1 };
     const out = await renderImportPreviews(r, jxl, 'jxl', SIZES);
-    expect(out).toEqual({ thumb: null, screen: null, error: noPreviewNote('jxl') });
-    expect(out.error).toBe('Imported without a preview: this browser cannot open JPEG XL photos');
+    expect(out).toEqual({ thumb: null, screen: null, note: { code: 'no-preview', format: 'jxl', message: noPreviewNote('jxl') } });
+    expect(out.note?.message).toBe('Imported without a preview: this browser cannot open JPEG XL photos');
     const none = await renderImportPreviews(renderer(() => false, () => new BrowserCannotDecodeError('heic')), { ...heic, fallback: undefined }, 'heic', SIZES);
-    expect(none.error).toBe('Imported without a preview: this browser cannot open HEIC photos');
+    expect(none.note?.message).toBe('Imported without a preview: this browser cannot open HEIC photos');
   });
 
   it("keeps the renderer's own message for any other failure", async () => {
     const r = renderer(() => false, () => new Error('Out of memory'));
     const jpeg: EmbeddedPreview = { blob: new Blob([], { type: 'image/jpeg' }), width: 1, height: 1, orientation: 1 };
-    expect((await renderImportPreviews(r, jpeg, 'jpeg', SIZES)).error).toBe('Preview not rendered: Out of memory');
+    expect((await renderImportPreviews(r, jpeg, 'jpeg', SIZES)).note?.message).toBe('Preview not rendered: Out of memory');
     expect(cannotDecodeSentence('avif')).toBe('This browser cannot open AVIF photos');
   });
 });

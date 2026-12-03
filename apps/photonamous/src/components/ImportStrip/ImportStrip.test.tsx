@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ImportItem, ImportJob, ImportProgress } from '@lopsy/photos-core/import/types';
+import { testItem } from '../../import/test-items';
 import { FakeSession } from '../../app/fake/fake-session';
 import { useUi } from '../../app/store';
 import { connectionFor } from '../../app/backend-registry';
@@ -15,7 +16,11 @@ import { ImportStrip } from './ImportStrip';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function item(id: string, state: ImportItem['state'], error: string | null = null): ImportItem {
-  return { id, fileName: `${id}.jpg`, byteSize: 1000, state, sentBytes: state === 'queued' ? 0 : 1000, assetId: null, error };
+  const fields = { id, fileName: `${id}.jpg`, byteSize: 1000, sentBytes: state === 'queued' ? 0 : 1000 };
+  if (state === 'queued' && error !== null) {
+    return testItem(state, { ...fields, note: { code: error.startsWith('Waiting to retry') ? 'waiting-to-retry' : 'paused', message: error } });
+  }
+  return testItem(state, { ...fields, ...(error !== null ? { message: error } : {}) });
 }
 
 /** An import whose progress the test moves on; its `finished` settles with the first finished progress. */
