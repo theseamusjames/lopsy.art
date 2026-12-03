@@ -1,7 +1,26 @@
 /** Gzip through the platform's CompressionStream (browsers and Node 22). */
 
-export async function gzipText(text: string): Promise<Blob> {
-  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+/** Thrown by `gzipText` when the text is larger than its reader would inflate. */
+export class EncodeLimitError extends Error {
+  readonly bytes: number;
+  readonly maxBytes: number;
+  constructor(bytes: number, maxBytes: number) {
+    super(`Data is ${bytes} bytes; readers refuse more than ${maxBytes}`);
+    this.name = 'EncodeLimitError';
+    this.bytes = bytes;
+    this.maxBytes = maxBytes;
+  }
+}
+
+/**
+ * Gzips UTF-8 text. With `maxBytes`, text larger than that (the reader's
+ * `gunzipText` cap) throws `EncodeLimitError` instead of making a file no
+ * reader would open.
+ */
+export async function gzipText(text: string, maxBytes = Number.POSITIVE_INFINITY): Promise<Blob> {
+  const plain = new Blob([text]);
+  if (plain.size > maxBytes) throw new EncodeLimitError(plain.size, maxBytes);
+  const stream = plain.stream().pipeThrough(new CompressionStream('gzip'));
   const bytes = await new Response(stream).arrayBuffer();
   return new Blob([bytes], { type: 'application/gzip' });
 }

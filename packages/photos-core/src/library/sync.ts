@@ -12,7 +12,7 @@ import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
 import { withSignal } from '../storage/with-signal';
 import { DecodeError } from './gzip';
 import { isDeviceId } from './ids';
-import { decodeSegment, encodeSegment, parseSegmentName, SEGMENT_MIME_TYPE, segmentName } from './journal';
+import { decodeSegment, encodeSegmentLines, nextSegmentLines, parseSegmentName, SEGMENT_MIME_TYPE, segmentName } from './journal';
 import { ROLES } from './layout';
 import type { LocalStore, LocalStorePatch, SyncBookkeeping } from './local-store';
 import type { ChangedEntity, MergeStore, SerializedStore } from './merge-store';
@@ -49,8 +49,6 @@ export const SYNC_INTERVALS = {
 
 export const NEWER_APP_MESSAGE = 'Another device uses a newer version of Photonamous. Reload to update.';
 
-/** Segments hold at most this many ops, so one huge import does not make one huge file. */
-const MAX_OPS_PER_SEGMENT = 10_000;
 /**
  * Device writes append at most this many outbox ops per transaction: an
  * IndexedDB transaction's cost grows faster than its size (Chromium: 10,000
@@ -412,12 +410,13 @@ export class SyncEngine {
     await this.whenDurable().catch(() => undefined);
     for (;;) {
       if (this.lost) return;
-      const batch = this.outbox.filter((op) => op.seq <= this.committedSeq).slice(0, MAX_OPS_PER_SEGMENT);
-      if (batch.length === 0) break;
-      const first = (batch[0] as OpEnvelope).seq;
-      const last = (batch[batch.length - 1] as OpEnvelope).seq;
+      // Committed ops are a prefix of the outbox: device writes commit in seq order.
+      const lines = nextSegmentLines(this.outbox, 0, (op) => op.seq <= this.committedSeq);
+      if (lines.length === 0) break;
+      const last = (this.outbox[lines.length - 1] as OpEnvelope).seq;
+      const first = (this.outbox[0] as OpEnvelope).seq;
       const folderId = await this.deviceFolder();
-      const content = await encodeSegment(batch);
+      const content = await encodeSegmentLines(lines);
       // A tab that lost the library while this was being prepared must not upload it.
       if (this.lost) return;
       await this.o.adapter.createFile(
@@ -429,7 +428,7 @@ export class SyncEngine {
         },
         content,
       );
-      this.outbox = this.outbox.filter((op) => op.seq > last);
+      this.outbox = this.outbox.slice(lines.length);
       this.bk.flushedSeq = Math.max(this.bk.flushedSeq, last);
       // Joins the vector only if every earlier op of this device is in the state (see ownLag).
       this.markApplied(this.o.deviceId, segmentName(first, last), { firstSeq: first, lastSeq: last });
