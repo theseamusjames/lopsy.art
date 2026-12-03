@@ -52,8 +52,7 @@ describe('journal segment size', () => {
     'cuts a mask pasted onto 5,000 versions into segments every device reads',
     async () => {
       const adapter = new TestAdapter();
-      // No snapshot: this state is past what one JSON string holds (snapshot-size.test.ts).
-      const a = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: false, snapshotEvery: 1e9 });
+      const a = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: false });
       const versions: VersionId[] = [];
       for (let n = 0; n < 5_000; n++) versions.push(a.addAsset(photo(n)).versionId);
       await a.syncNow();
@@ -61,6 +60,8 @@ describe('journal segment size', () => {
       a.applyRecipeValues(versions, mask, 'Paste mask');
       await a.syncNow();
       expect(a.getSyncStatus()).toMatchObject({ pendingOps: 0, error: null });
+      // The state is now past what one JSON string holds: no snapshot, and the panel says why.
+      expect(a.getSyncStatus().problems?.some((p) => p.includes('too large for a snapshot'))).toBe(true);
 
       const segments = adapter.allFiles().filter((f) => !f.isFolder && parseSegmentName(f.name));
       for (const f of segments) {
@@ -71,6 +72,8 @@ describe('journal segment size', () => {
       expect(segments.length).toBeGreaterThan(10);
 
       const b = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: false, snapshotEvery: 1e9 });
+      // The snapshot from before the paste, then the journal past it.
+      expect(adapter.allFiles().filter((f) => f.name.endsWith('.json.gz'))).toHaveLength(1);
       await b.syncNow();
       const areaKey = Object.keys(mask).find((k) => k.endsWith('.deleted'))!.split('.')[1]!;
       for (const v of [versions[0]!, versions[2_500]!, versions[4_999]!]) {

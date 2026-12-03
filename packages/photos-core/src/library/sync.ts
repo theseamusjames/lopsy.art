@@ -17,7 +17,7 @@ import { ROLES } from './layout';
 import type { LocalStore, LocalStorePatch, SyncBookkeeping } from './local-store';
 import type { ChangedEntity, MergeStore, SerializedStore } from './merge-store';
 import { rollUpSegments } from './rollup';
-import { snapshotName, writeSnapshot } from './snapshot';
+import { snapshotName, SnapshotTooLargeError, writeSnapshot } from './snapshot';
 import type { Json, LibraryLayout, OpEnvelope, SyncStatus } from './types';
 
 export interface SyncTimers {
@@ -825,14 +825,22 @@ export class SyncEngine {
     await this.whenDurable().catch(() => undefined);
     if (this.committedSeq < this.lastEnqueuedSeq) return;
     const hlc = this.o.stamp();
-    await writeSnapshot(this.o.adapter, this.layout.snapshotsId, {
-      format: 1,
-      libraryId: this.layout.libraryId,
-      device: this.o.deviceId,
-      hlc,
-      vector: { ...this.bk.vector },
-      store: this.o.store.serialize(),
-    });
+    try {
+      await writeSnapshot(this.o.adapter, this.layout.snapshotsId, {
+        format: 1,
+        libraryId: this.layout.libraryId,
+        device: this.o.deviceId,
+        hlc,
+        vector: { ...this.bk.vector },
+        store: this.o.store.serialize(),
+      });
+    } catch (error) {
+      if (!(error instanceof SnapshotTooLargeError)) throw error;
+      // Tried again only after another `snapshotEvery` ops, not on every pull.
+      this.report(error.message);
+      this.bk.opsSinceSnapshot = 0;
+      return;
+    }
     this.bk.snapshot = snapshotName(hlc, this.o.deviceId);
     this.bk.opsSinceSnapshot = 0;
     this.persist({ sync: this.bookkeeping() });
