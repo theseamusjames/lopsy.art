@@ -192,7 +192,9 @@ import { geometryCropPixels, geometryCropSize, type Tilt } from './perspective';
 import { DETECTION_LEN, layerToFramed, readDetection, type Detection } from './perspective-auto';
 import { defringeValues, detailValues, localContrastValues } from './detail-controls';
 import { finishValues, grainScale } from './finish-controls';
-import { renderCounts, type RenderKind } from './render-counts';
+import { renderCounts } from './render-counts';
+import { FrameScheduler } from './frame-scheduler';
+import { ScreenView, observeCanvasSize } from './screen-view';
 import { ScreenViews, type PrintView } from './screen-views';
 import { PRINT_INTENT_CODES, type PrintIntent } from './print-intent';
 import { UpgradeSlot } from './upgrade-slot';
@@ -211,7 +213,7 @@ import { areaLayerKey, areaLayerValues, areaMaskKey, areaMasksReach, areaMaskVal
 import { spotFloats, spotsKey, spotsValues, type DocSpot } from './spots';
 import { developMonochromeValues, developPathFor, developStages, type DevelopParams, type DevelopPath, type LegacyStages } from './develop-stages';
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
-import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
+import { FULL_RESOLUTION_ZOOM, cropNeedsFullResolution, limitSize, type Insets, type Size, type View } from './viewport';
 import { parseBakedMeta } from './raw/baked-meta';
 import { decodeBakedOffPage, decodePngOffPage, DecodeAbortedError, prepareRaw, RawPrepareError, type FrameSize, type PreparedRaw } from './raw/raw-decode';
 import { uploadPicture, uploadRect } from './raw/pixel-upload';
@@ -646,12 +648,10 @@ function holdPictures(engine: Engine, specs: readonly HeldSpec[], size: Size): S
 class PhotoEngine implements DevelopEngine {
   private readonly engine: Engine;
   private readonly canvas: HTMLCanvasElement;
-  private readonly resizeObserver: ResizeObserver;
-  private readonly viewListeners = new Set<(view: View) => void>();
+  /** The view: zoom, pan, fit and the canvas's size (screen-view.ts). */
+  private readonly screen: ScreenView;
+  private readonly stopObserving: () => void;
   private isDisposed = false;
-  private frameRequest: number | null = null;
-  /** Whether the last render shows the engine's current state, so a histogram read needs no render of its own. */
-  private isFrameCurrent = false;
   private hasLayer = false;
   private layerId = 'photo-0';
   private layerCount = 0;
@@ -738,11 +738,6 @@ class PhotoEngine implements DevelopEngine {
   /** The loaded photo's facts, for its sharpening and noise-reduction defaults (`resolvedDetail`). */
   private facts: PhotoFacts | null = null;
   private applied: EngineAdjustments | null = null;
-  private view: View = { zoom: 1, panX: 0, panY: 0, isFit: true };
-  private fitInsets: Insets = NO_INSETS;
-  /** The canvas's CSS size and device pixel ratio. */
-  private cssSize: Size = { width: 0, height: 0 };
-  private pixelRatio = 1;
   private loadAbort: AbortController | null = null;
   private readonly upgrade = new UpgradeSlot();
   /** How far the full-size load (`upgrade`) and the detail's load have got, 0 to 1; null when not known (`loadingProgress`). */
@@ -820,8 +815,8 @@ class PhotoEngine implements DevelopEngine {
   private readonly isScreen: boolean;
   /** What the GPU still has to draw of the last render: the screen's renders go one at a time. */
   private readonly gpuWork: GpuWork;
-  /** A picture drawn apart from the screen that no frame has shown yet; a frame is asked for while it waits. */
-  private isPictureWaiting = false;
+  /** The screen's frames and every render (frame-scheduler.ts). */
+  private readonly frames: FrameScheduler;
   /** The HDR switch as last sent to the engine (`setDevelopHdr`). */
   private hdrViewSent: boolean | null = null;
   private readonly stopDisplay: () => void;
@@ -866,11 +861,38 @@ class PhotoEngine implements DevelopEngine {
     this.fullLoads = new FullSizeLoads(textureLimit);
     this.id = engineId(engine);
     this.canvas = canvas;
+    this.screen = new ScreenView(canvas, {
+      imageSize: () => this.imageSize(),
+      fitLimit: () => this.fitLimit(),
+      viewChanged: (view) => this.viewChanged(view),
+      resized: () => {
+        // The resize cleared the canvas: drawn again now, as `load` does, not by a paced frame that may come
+        // only after a slow picture, with an empty canvas meanwhile (review 5.12).
+        if (this.isScreen && this.sourceSize && !this.isDisposed && !this.hasLostGpu && this.lentFrom === null && !this.isTiling) this.frames.drawScreenNow();
+      },
+    });
     this.hasFloat = hasFloat;
     this.isWorkingSpace = isWorkingSpace;
     this.isScreen = isScreen;
     const work = { mark: () => markGpuWork(engine), isDone: (id: number) => isGpuWorkDone(engine, id), release: (id: number) => releaseGpuWork(engine, id) };
     this.gpuWork = new GpuWork(isScreen ? workSignalFor(work, rendererName()) : null);
+    this.frames = new FrameScheduler(
+      {
+        render: () => render(engine),
+        renderPicture: () => renderPicture(engine),
+        showPicture: () => showPicture(engine),
+        beforeRender: () => this.catchUpLayer(),
+        // A hidden engine (exports, previews) draws only what it copies out: no frame of a canvas nobody sees.
+        // Nor while a read holds a recipe of its own: `unlend` asks for the frame.
+        mayAsk: () => this.isScreen && !this.isDisposed && !this.isTiling && this.lentFrom === null,
+        mayDraw: () => !this.isDisposed && this.lentFrom === null,
+        // A detail set aside for a read of the held document comes back before the screen is drawn.
+        beforeScreenFrame: () => {
+          if (this.parkedDetail && this.heldReads === 0) this.resumeDetail();
+        },
+      },
+      this.gpuWork,
+    );
     this.path = developPathFor(isWorkingSpace);
     // A profile the recipe names may be read after the photo opened: the recipe is applied again then.
     this.stopCameraProfiles = subscribeCameraProfiles(() => {
@@ -907,20 +929,16 @@ class PhotoEngine implements DevelopEngine {
         isSettled: () => this.isFullResolution() && !this.isLoadingFullResolution() && !this.isLoadingDetail(),
         fullSizeLoads: () => ({ ...this.upgradeCounts }),
         imageSize: () => this.imageSize(),
-        view: () => this.view,
-        setView: (ownZoom, panX, panY) => this.setView({ zoom: ownZoom / (this.pixelScale || 1), panX, panY, isFit: false }),
+        view: () => this.screen.current(),
+        setView: (ownZoom, panX, panY) => this.screen.set({ zoom: ownZoom / (this.pixelScale || 1), panX, panY, isFit: false }),
         sampleAt: (x, y) => this.sampleAt(x, y),
         holdPictures: (isOn) => this.gpuWork.hold(isOn),
-        isScreenCurrent: () => this.isFrameCurrent && !this.isPictureWaiting && this.frameRequest === null,
+        isScreenCurrent: () => this.frames.isScreenCurrent(),
       };
     }
-    this.resizeObserver = new ResizeObserver((entries) => this.handleResize(entries));
-    try {
-      this.resizeObserver.observe(canvas, { box: 'device-pixel-content-box' });
-    } catch {
-      this.resizeObserver.observe(canvas);
-    }
-    this.measure();
+    this.stopObserving = observeCanvasSize(canvas, ({ cssWidth, cssHeight, width, height }) => {
+      if (!this.isDisposed) this.screen.resize(cssWidth, cssHeight, width, height);
+    });
   }
 
   // ---- loading -------------------------------------------------------
@@ -956,7 +974,7 @@ class PhotoEngine implements DevelopEngine {
       this.fullLoads.setOwn(this.fullSize);
       // The canvas holds this photo before the caller hears it has loaded: the Edit view shows the canvas from then on,
       // and must never show it with the last photo's frame, whenever the next animation frame comes.
-      if (this.isScreen && this.frameRequest !== null) this.drawScreenNow();
+      if (this.isScreen && this.frames.hasRequest()) this.frames.drawScreenNow();
       return size;
     } finally {
       if (this.loadAbort === abort) this.loadAbort = null;
@@ -995,8 +1013,7 @@ class PhotoEngine implements DevelopEngine {
     const { source, format } = this.loaded;
     // A new view object, so a listener that keeps the view (React state) notices the badge's change.
     const notify = () => {
-      this.view = { ...this.view };
-      for (const listener of this.viewListeners) listener(this.view);
+      this.screen.notify();
     };
     const upgrade = this.upgrade.start((signal) => this.loadLargestHeld(source, format, signal), notify);
     this.upgradeCounts.started += 1;
@@ -1564,7 +1581,7 @@ class PhotoEngine implements DevelopEngine {
     updateLayer(this.engine, layerDesc(layer, size.width, size.height, true));
     setLayerOrder(this.engine, JSON.stringify([layer]));
     // The view as the user left it: applyRecipe lays the larger document out, which fits it to the stage again.
-    const chosen = this.view;
+    const chosen = this.screen.current();
     const zoom = chosen.zoom * (previous.width / size.width);
     this.sourceSize = size;
     // The new layer is unframed; applyRecipe frames and turns it to the recipe.
@@ -1573,7 +1590,7 @@ class PhotoEngine implements DevelopEngine {
     this.applyRecipe();
     // The pan is in CSS pixels from the stage's centre, so with the zoom scaled the same part of the photo stays put.
     if (chosen.isFit) this.fit();
-    else this.setView({ ...chosen, zoom, isFit: false });
+    else this.screen.set({ ...chosen, zoom, isFit: false });
     this.invalidate();
   }
 
@@ -1646,7 +1663,7 @@ class PhotoEngine implements DevelopEngine {
     this.invalidate();
     const isResized = !previous || previous.width !== px.width || previous.height !== px.height;
     // A recipe lent to a read is laid out for it, not for the screen: the view the user chose stays.
-    if (this.lentFrom === null && (isResized || this.view.isFit)) this.fit();
+    if (this.lentFrom === null && (isResized || this.screen.current().isFit)) this.fit();
   }
 
   prepareCrop(rect: Rect): void {
@@ -1655,7 +1672,7 @@ class PhotoEngine implements DevelopEngine {
     if (!own) return;
     // The crop as layout() will apply it, in the photo's own pixels: one screen pixel to each at 100 %.
     const crop = geometryCropSize(rect, this.appliedTilt, this.appliedAngle, own.width, own.height);
-    if (!cropNeedsFullResolution(crop, this.cssSize)) return;
+    if (!cropNeedsFullResolution(crop, this.screen.css())) return;
     this.ensureFullResolution().catch((err: unknown) => {
       if (!(err instanceof DecodeAbortedError)) console.warn('Photonamous: the full-size image could not be loaded', err);
     });
@@ -2155,14 +2172,14 @@ class PhotoEngine implements DevelopEngine {
     if (!this.isLayerBehind) return;
     this.isLayerBehind = false;
     if (this.isDisposed || !this.sourceSize) return;
-    const view = this.view;
+    const view = this.screen.current();
     const frame = this.frameKey();
     this.applyAngle(framingAngle(this.recipe.framing));
     this.layout();
     this.applyAreas();
     this.scheduleDetail();
     // A layout that kept the view (no fit: the size is the same and the view is zoomed) still moved the frame.
-    if (this.view === view && this.frameKey() !== frame) this.notifyView();
+    if (this.screen.current() === view && this.frameKey() !== frame) this.notifyView();
   }
 
   /**
@@ -2467,7 +2484,7 @@ class PhotoEngine implements DevelopEngine {
       const at = this.detail ? inTile : { x: Math.floor(x), y: Math.floor(y) };
       if (!at) return null;
       return this.withStatisticsViewsOff(async () => {
-        this.renderFrameNow();
+        this.frames.renderFrameNow();
         const rgba: unknown = await sampleColor(this.engine, at.x, at.y, across);
         if (!(rgba instanceof Uint8Array) || rgba.length < 3) return null;
         return [rgba[0] ?? 0, rgba[1] ?? 0, rgba[2] ?? 0] as const;
@@ -2523,7 +2540,7 @@ class PhotoEngine implements DevelopEngine {
   async readHdrHistogram(): Promise<Uint32Array | null> {
     if (!this.sourceSize || this.isDisposed || !this.isWorkingSpace) return null;
     return this.lease({}, () => this.withStatisticsViewsOff(async () => {
-      this.renderFrameNow();
+      this.frames.renderFrameNow();
       const bins: unknown = await readHdrHistogram(this.engine, HDR_PEAK);
       return bins instanceof Uint32Array && bins.length === 1024 ? bins : null;
     }));
@@ -2542,7 +2559,7 @@ class PhotoEngine implements DevelopEngine {
   private histogramNow(): Promise<Uint32Array | null> {
     // The histogram counts the photo, not the clipping colours or the sharpening mask, and the whole of it.
     return this.withStatisticsViewsOff(async () => {
-      this.renderFrameNow();
+      this.frames.renderFrameNow();
       renderCounts.histogramReads += 1;
       const bins: unknown = await readDevelopHistogram(this.engine);
       return bins instanceof Uint32Array && bins.length === 1024 ? bins : null;
@@ -2553,7 +2570,7 @@ class PhotoEngine implements DevelopEngine {
   private readRenderedForTest(): Promise<RenderedForTest | null> {
     if (!this.sourceSize || this.isDisposed) return Promise.resolve(null);
     return this.lease({}, () => this.withStatisticsViewsOff(async () => {
-      this.renderFrameNow();
+      this.frames.renderFrameNow();
       const [width = 0, height = 0] = getCompositeSize(this.engine);
       if (width === 0 || height === 0) return null;
       if (this.path === 'linear') {
@@ -2664,17 +2681,15 @@ class PhotoEngine implements DevelopEngine {
   // ---- the view ------------------------------------------------------
 
   getView(): View {
-    return this.view;
+    return this.screen.current();
   }
 
   onViewChange(listener: (view: View) => void): () => void {
-    this.viewListeners.add(listener);
-    return () => this.viewListeners.delete(listener);
+    return this.screen.onChange(listener);
   }
 
   fit(): void {
-    const image = this.imageSize();
-    this.setView(image ? fitView(image, this.cssSize, this.fitInsets, this.fitLimit()) : { zoom: 1, panX: 0, panY: 0, isFit: true });
+    this.screen.fit();
   }
 
   /**
@@ -2692,24 +2707,19 @@ class PhotoEngine implements DevelopEngine {
   }
 
   setFitInsets(insets: Insets): void {
-    const now = this.fitInsets;
-    if (now.top === insets.top && now.right === insets.right && now.bottom === insets.bottom && now.left === insets.left) return;
-    this.fitInsets = insets;
-    if (this.view.isFit) this.fit();
+    this.screen.setFitInsets(insets);
   }
 
   setZoom(zoom: number, anchor?: { x: number; y: number }): void {
-    this.setView(zoomAround(this.view, clampZoom(zoom), this.cssSize, anchor));
+    this.screen.setZoom(zoom, anchor);
   }
 
   panBy(dx: number, dy: number): void {
-    const image = this.imageSize();
-    if (!image) return;
-    this.setView(panBy(this.view, dx, dy, image, this.cssSize));
+    this.screen.panBy(dx, dy);
   }
 
-  private setView(view: View): void {
-    this.view = view;
+  /** What a new view does to the engine, before the view's listeners hear of it. */
+  private viewChanged(view: View): void {
     // Only the screen's engine follows its zoom to the full size. A hidden engine (exports, previews) has a 1 × 1
     // canvas, whose fitted zoom is past the threshold: it would load the full size with every photo. It loads it
     // only when an output asks (`atSize`, the export renderer's 'full').
@@ -2720,12 +2730,12 @@ class PhotoEngine implements DevelopEngine {
     }
     this.followDetail();
     this.pushViewport();
-    for (const listener of this.viewListeners) listener(view);
   }
 
   private pushViewport(): void {
     if (this.isDisposed) return;
-    const r = this.pixelRatio;
+    const r = this.screen.ratio();
+    const view = this.screen.current();
     if (this.detail) {
       // The whole crop's viewport at the photo's own size: the engine shows the tile where it falls (setScreenRegion).
       const own = this.ownView();
@@ -2735,139 +2745,14 @@ class PhotoEngine implements DevelopEngine {
     }
     setViewport(
       this.engine,
-      this.view.zoom * r,
-      this.view.panX * r,
-      this.view.panY * r,
+      view.zoom * r,
+      view.panX * r,
+      view.panY * r,
       this.canvas.width,
       this.canvas.height,
     );
     this.invalidate();
   }
-
-  private handleResize(entries: ResizeObserverEntry[]): void {
-    const entry = entries[entries.length - 1];
-    if (!entry || this.isDisposed) return;
-    const device = entry.devicePixelContentBoxSize?.[0];
-    const css = entry.contentBoxSize?.[0];
-    const cssWidth = css?.inlineSize ?? entry.contentRect.width;
-    const cssHeight = css?.blockSize ?? entry.contentRect.height;
-    const ratio = window.devicePixelRatio || 1;
-    const width = device ? device.inlineSize : Math.round(cssWidth * ratio);
-    const height = device ? device.blockSize : Math.round(cssHeight * ratio);
-    this.applySize(cssWidth, cssHeight, width, height);
-  }
-
-  private measure(): void {
-    const rect = this.canvas.getBoundingClientRect();
-    const ratio = window.devicePixelRatio || 1;
-    this.applySize(rect.width, rect.height, Math.round(rect.width * ratio), Math.round(rect.height * ratio));
-  }
-
-  private applySize(cssWidth: number, cssHeight: number, width: number, height: number): void {
-    this.cssSize = { width: cssWidth, height: cssHeight };
-    this.pixelRatio = cssWidth > 0 ? width / cssWidth : window.devicePixelRatio || 1;
-    this.canvas.width = Math.max(1, width);
-    this.canvas.height = Math.max(1, height);
-    if (this.view.isFit) this.fit();
-    else this.setView(this.view);
-    // The resize cleared the canvas: drawn again now, as `load` does, not by a paced frame that may come
-    // only after a slow picture, with an empty canvas meanwhile (review 5.12).
-    if (this.isScreen && this.sourceSize && !this.isDisposed && !this.hasLostGpu && this.lentFrom === null && !this.isTiling) this.drawScreenNow();
-  }
-
-  // ---- rendering -----------------------------------------------------
-
-  /** One engine render, counted by what it was for (render-counts.ts). */
-  private renderFor(kind: RenderKind, isApart = false): void {
-    this.catchUpLayer();
-    renderCounts[kind] += 1;
-    // An animation frame's render of a slow picture is drawn apart from the screen (gpu-work.ts), where the
-    // document changed: a later frame shows it. Any other render draws the screen as it always has.
-    let drawn = true;
-    if (isApart) {
-      this.isPictureWaiting = renderPicture(this.engine);
-      this.gpuWork.submitted(this.isPictureWaiting);
-    } else {
-      drawn = render(this.engine);
-      this.isPictureWaiting = false;
-      this.gpuWork.submitted(kind === 'screen');
-    }
-    // A render at another size leaves the screen's frame to be drawn again;
-    // any other shows the current state, so a pending screen render would repeat it.
-    // A failed frame (the engine logged why) is not current: the next one tries again.
-    this.isFrameCurrent = kind !== 'offscreen' && drawn;
-    if (this.isFrameCurrent && this.frameRequest !== null) {
-      cancelAnimationFrame(this.frameRequest);
-      this.frameRequest = null;
-    }
-    if (this.isPictureWaiting) this.frameRequest = requestAnimationFrame(this.drawFrame);
-  }
-
-  /**
-   * Brings the rendered frame up to date for what reads it: the pending
-   * screen render now, or nothing when it already is. A picture that only
-   * waits to be shown is up to date, and is left to the frame that shows it.
-   */
-  private renderFrameNow(): void {
-    if (this.isPictureWaiting && this.isFrameCurrent) return;
-    if (this.frameRequest !== null) {
-      cancelAnimationFrame(this.frameRequest);
-      this.frameRequest = null;
-      this.renderFor('screen');
-    } else if (!this.isFrameCurrent) {
-      this.renderFor('histogram');
-    }
-  }
-
-  /** Brings the screen itself up to date, whatever the GPU is doing: a picture that waits is shown, anything else drawn. */
-  private drawScreenNow(): void {
-    if (this.isPictureWaiting && this.isFrameCurrent) this.showWaitingPicture();
-    else this.renderFrameNow();
-  }
-
-  /** Draws the picture composited apart from the screen on it (one small pass). */
-  private showWaitingPicture(): void {
-    if (this.frameRequest !== null) cancelAnimationFrame(this.frameRequest);
-    this.frameRequest = null;
-    this.isPictureWaiting = false;
-    // A picture the engine no longer holds (the document was resized meanwhile) is drawn afresh instead.
-    const isShown = showPicture(this.engine);
-    this.gpuWork.submitted(false);
-    // What changed while the picture was drawn is drawn by a frame after this one.
-    if (!isShown || !this.isFrameCurrent) this.invalidate();
-  }
-
-  private invalidate(): void {
-    this.isFrameCurrent = false;
-    // A hidden engine (exports, previews) draws only what it copies out: no frame of a canvas nobody sees.
-    // Nor while a read holds a recipe of its own: `unlend` asks for the frame.
-    if (!this.isScreen || this.frameRequest !== null || this.isDisposed || this.isTiling || this.lentFrom !== null) return;
-    this.frameRequest = requestAnimationFrame(this.drawFrame);
-  }
-
-  /**
-   * An animation frame of the screen's: its render, or nothing while the
-   * GPU is still drawing the last one, which the next frame asks about
-   * again (gpu-work.ts). A picture drawn apart from the screen is shown by
-   * the first frame that finds the GPU done with it, and what changed
-   * meanwhile is drawn by a frame after that one, so the frame that shows
-   * a picture never carries the next one's work.
-   */
-  private readonly drawFrame = (): void => {
-    this.frameRequest = null;
-    if (this.isDisposed || this.lentFrom !== null) return;
-    if (this.gpuWork.isPending()) {
-      this.frameRequest = requestAnimationFrame(this.drawFrame);
-      return;
-    }
-    if (this.isPictureWaiting) {
-      this.showWaitingPicture();
-      return;
-    }
-    // A detail set aside for a read of the held document comes back before the screen is drawn.
-    if (this.parkedDetail && this.heldReads === 0) this.resumeDetail();
-    this.renderFor('screen', this.gpuWork.isSlow());
-  };
 
   async exportImage(options: ExportOptions): Promise<Blob> {
     if (options.crop && (options.frame || !options.size || (options.format !== 'jpeg' && !(options.format === 'png' && options.pngDepth === 8)))) {
@@ -2975,12 +2860,12 @@ class PhotoEngine implements DevelopEngine {
 
   /** The view at the photo's own size (detail-view.ts `ownViewport`). */
   private ownView(): OwnViewport {
-    return ownViewport(this.view, this.pixelRatio, this.pixelScale);
+    return ownViewport(this.screen.current(), this.screen.ratio(), this.pixelScale);
   }
 
   /** What the view shows of the photo at its own size; null when it does not magnify the held image or shows nothing. */
   private visibleOwn(geometry: OwnGeometry): PixelRect | null {
-    if (!magnifiesHeld(this.view, this.pixelRatio)) return null;
+    if (!magnifiesHeld(this.screen.current(), this.screen.ratio())) return null;
     return visibleRect(this.ownView(), { width: this.canvas.width, height: this.canvas.height }, { width: geometry.crop.width, height: geometry.crop.height });
   }
 
@@ -3309,7 +3194,7 @@ class PhotoEngine implements DevelopEngine {
     if (this.isDisposed || this.hasLostGpu) return;
     if (!this.isScreenHeld) holdScreen(this.engine, false);
     // A fit view is the screen's document's again.
-    if (this.view.isFit) this.fit();
+    if (this.screen.current().isFit) this.fit();
     this.invalidate();
   }
 
@@ -3426,10 +3311,14 @@ class PhotoEngine implements DevelopEngine {
     kept.source.then((source) => source.close()).catch(() => undefined);
   }
 
+  /** The frame no longer shows the engine's state (frame-scheduler.ts). */
+  private invalidate(): void {
+    this.frames.invalidate();
+  }
+
   /** Tells the view's listeners (the Edit view's loading badge, the area handles after `catchUpLayer`) with a new view object. */
   private notifyView(): void {
-    this.view = { ...this.view };
-    for (const listener of this.viewListeners) listener(this.view);
+    this.screen.notify();
   }
 
   private detailRecord(): Window['__photonamousDetail'] | null {
@@ -3656,10 +3545,7 @@ class PhotoEngine implements DevelopEngine {
     let canvas: TileCanvas | null = null;
     let assembly: PictureAssembly | null = null;
     this.isTiling = true;
-    if (this.frameRequest !== null) {
-      cancelAnimationFrame(this.frameRequest);
-      this.frameRequest = null;
-    }
+    this.frames.cancel();
     try {
       checkAbort();
       // At the photo's own size the engine sharpens and marks each tile (its reach in the apron); at another, the browser resizes after it.
@@ -3811,7 +3697,7 @@ class PhotoEngine implements DevelopEngine {
           throw new Error(`WebGL gave a smaller drawing buffer than ${rect.width} × ${rect.height}`);
         }
         setViewport(this.engine, 1, 0, 0, rect.width, rect.height);
-        this.renderFor('offscreen');
+        this.frames.renderFor('offscreen');
         // The same space as the canvas, so drawImage copies the numbers and converts nothing.
         ctx.drawImage(this.canvas, kept.x - rect.x, kept.y - rect.y, kept.width, kept.height, kept.x, kept.y, kept.width, kept.height);
       },
@@ -3839,7 +3725,6 @@ class PhotoEngine implements DevelopEngine {
     // layout() shows the held image's layer again, where it was.
     this.forgetSizedState();
     this.applyRecipe();
-    this.isFrameCurrent = false;
     this.invalidate();
   }
 
@@ -4052,7 +3937,6 @@ class PhotoEngine implements DevelopEngine {
     } finally {
       if (!this.isDisposed) releaseHeldExport(this.engine);
       // The hold drew the composite for the export; the screen's frame is drawn again.
-      this.isFrameCurrent = false;
       this.invalidate();
     }
   }
@@ -4135,14 +4019,14 @@ class PhotoEngine implements DevelopEngine {
     if (!this.isScreen) return;
     if (!this.isScreenHeld) {
       this.pushViewport();
-      this.renderFor('restore');
+      this.frames.renderFor('restore');
       return;
     }
     const parked = this.parkedDetail && this.isDetailValid(this.parkedDetail) ? this.parkedDetail : null;
     if (parked) this.showDetail(parked);
     holdScreen(this.engine, false);
     this.pushViewport();
-    this.renderFor('restore');
+    this.frames.renderFor('restore');
     holdScreen(this.engine, true);
     if (parked) this.hideDetail(true);
   }
@@ -4180,12 +4064,12 @@ class PhotoEngine implements DevelopEngine {
   private renderWithGamutWarning(space: ExportColorSpace | null): void {
     const code = space === null || !this.isWorkingSpace ? -1 : spaceCode(space);
     if (code !== SRGB && code !== DISPLAY_P3 && code !== ADOBE_RGB) {
-      this.renderFor('offscreen');
+      this.frames.renderFor('offscreen');
       return;
     }
     setGamutWarning(this.engine, code);
     try {
-      this.renderFor('offscreen');
+      this.frames.renderFor('offscreen');
     } finally {
       setGamutWarning(this.engine, -1);
     }
@@ -4269,10 +4153,10 @@ class PhotoEngine implements DevelopEngine {
     if (this.detailTimer !== null) clearTimeout(this.detailTimer);
     this.closeDetailSource();
     this.dropKeptRaw();
-    this.resizeObserver.disconnect();
-    if (this.frameRequest !== null) cancelAnimationFrame(this.frameRequest);
+    this.stopObserving();
+    this.frames.cancel();
     this.gpuWork.dispose();
-    this.viewListeners.clear();
+    this.screen.dispose();
     freeEngine(this.engine);
   }
 }
