@@ -28,6 +28,8 @@ import {
   COLOR_CURVE_DEFS,
   resetChangesFor,
   SECTIONS,
+  PANEL_SECTIONS,
+  isSectionShown,
   areaEffectResetChanges,
   withoutAreas,
   withoutSections,
@@ -185,6 +187,36 @@ describe('hidden sections', () => {
 
   it('lists the panel’s sections in its order, Straighten left out', () => {
     expect(SECTIONS.map((s) => s.id)).toEqual(['whiteBalance', 'tone', 'curves', 'colorCurves', 'color', 'colorByHue', 'bwMix', 'colorGrading', 'localContrast', 'detail', 'lens', 'defringe', 'finish', 'calibration']);
+  });
+
+  it('draws the panel from one table: framing first, then the sections with an eye', () => {
+    expect(PANEL_SECTIONS.map((s) => s.id)).toEqual(['framing', 'perspective', ...SECTIONS.map((s) => s.id)]);
+  });
+
+  it('shows Calibration on RAW only, and Color by hue or the black & white mix by the photo’s colour', () => {
+    const shown = (photo: { isRaw: boolean; isMonochrome: boolean }) => PANEL_SECTIONS.filter((s) => isSectionShown(s, photo)).map((s) => s.id);
+    const jpeg = shown({ isRaw: false, isMonochrome: false });
+    expect(jpeg).toContain('colorByHue');
+    expect(jpeg).not.toContain('bwMix');
+    expect(jpeg).not.toContain('calibration');
+    const mono = shown({ isRaw: true, isMonochrome: true });
+    expect(mono).toContain('bwMix');
+    expect(mono).not.toContain('colorByHue');
+    expect(mono).toContain('calibration');
+  });
+
+  it('gives a mask the sections that name an area label, in the panel’s order and by those names', () => {
+    expect(areaExtras('a1', 'Sky').map((e) => [e.key, e.label])).toEqual([
+      ['tone', 'Whites & blacks'],
+      ['curves', 'Curves'],
+      ['colorCurves', 'Color curves'],
+      ['color', 'Vibrance'],
+      ['colorByHue', 'Color by hue'],
+      ['colorGrading', 'Color grading'],
+      ['localContrast', 'Local contrast'],
+      ['detail', 'Sharpness & noise'],
+      ['finish', 'Vignette & grain'],
+    ]);
   });
 
   it('hides defringe by its amounts alone, and resets its hue ranges too', () => {

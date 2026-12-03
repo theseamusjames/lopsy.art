@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { ArrowLeft, Bandage, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2, X } from 'lucide-react';
 import { DEFAULT_RECIPE, recipeHash, type CurveChannel, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, HistoryStep, Json, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
@@ -35,15 +35,10 @@ import { CurvesGroup } from '../CurvesGroup/CurvesGroup';
 import { ColorCurvesGroup } from '../ColorCurvesGroup/ColorCurvesGroup';
 import { TabbedGroup } from '../TabbedGroup/TabbedGroup';
 import {
-  BW_MIX_GROUP,
-  COLOR_BY_HUE_TABS,
-  COLOR_GRADING_SHARED,
-  COLOR_GRADING_TABS,
-  FRAMING_GROUP,
-  GROUPS,
+  PANEL_SECTIONS,
   PROFILE_AMOUNT_CONTROL,
-  RAW_ONLY_GROUPS,
   applyChanges,
+  isSectionShown,
   beforeRecipe,
   bwMixChanges,
   changeLabel,
@@ -60,6 +55,7 @@ import {
   toneChanges,
   type ControlDef,
   type GroupDef,
+  type PanelSection,
 } from '../edit-controls';
 import { isToolShortcut, neighbourId, splitSidesText, stageKeyAction, type ToolShortcut } from '../edit-keys';
 import { useShortcuts } from '../../shortcuts/dispatcher';
@@ -610,13 +606,13 @@ export function EditView({
   const isMonochrome = isMonochromeProfile(shownRecipe.profile.id, photoInfo?.profiles ?? []);
   // The section that goes away takes its eye with it, so nothing is hidden that has no eye on screen.
   useEffect(() => {
-    const gone = isMonochrome ? 'colorByHue' : BW_MIX_GROUP.id;
-    // Color by hue's on-photo tool goes with its section.
-    if (isMonochrome) dispatchTool({ type: 'sectionOff', section: 'colorByHue' });
+    const gone = PANEL_SECTIONS.filter((section) => !isSectionShown(section, { isRaw: true, isMonochrome })).map((section) => section.id);
+    // An on-photo tool (Color by hue's) goes with its section.
+    for (const section of gone) dispatchTool({ type: 'sectionOff', section });
     setHidden((prev) => {
-      if (!prev.has(gone)) return prev;
+      if (!gone.some((id) => prev.has(id))) return prev;
       const next = new Set(prev);
-      next.delete(gone);
+      for (const id of gone) next.delete(id);
       return next;
     });
   }, [isMonochrome, setHidden]);
@@ -1709,8 +1705,181 @@ export function EditView({
   // Alone on the page its bar of tools is the page's header; under the app's header it is a named section, so there is one banner.
   const Bar = isUnderAppHeader ? 'section' : 'header';
 
+  /** What a section's heading or body holds beyond its sliders: Auto, a picker, a switch, an on-photo tool. */
+  const sectionExtras = (id: PanelSection['id']): Partial<ComponentProps<typeof ControlGroup>> => {
+    switch (id) {
+      case 'tone':
+        return { onAuto: () => void handleAutoTone(), autoTitle: canEdit ? 'Set the tone controls from the histogram' : 'Auto is ready once the photo has loaded' };
+      case 'bwMix':
+        return { onAuto: () => void handleAutoMonochromeMix(), autoTitle: canEdit ? 'Set the mix from the photo’s colours' : 'Auto is ready once the photo has loaded' };
+      case 'whiteBalance':
+        return {
+          ...(canEdit && isWhiteBalancePending ? { note: 'Reading the camera’s white balance…' } : {}),
+          ...(temperatureDisplays ? { displays: temperatureDisplays } : {}),
+          onCommit: handleWhiteBalanceCommit,
+          children: (
+            <WhiteBalanceMenu
+              recipe={shownRecipe}
+              auto={autoWhiteBalance}
+              presets={whiteBalancePresets}
+              isDisabled={!canEdit || isBefore || isWhiteBalancePending || hidden.has('whiteBalance')}
+              onCommit={commit}
+              isPicking={isPickingWb}
+              onTogglePicker={() => toggleTool({ kind: 'pickWhiteBalance' })}
+            />
+          ),
+        };
+      case 'defringe':
+        return {
+          children: <FringePickButton isPicking={isPickingFringe} isDisabled={!canEdit || isBefore || hidden.has('defringe')} onToggle={() => toggleTool({ kind: 'pickFringe' })} />,
+        };
+      case 'lens':
+        return {
+          children: (
+            <LensProfileSwitch
+              state={lensDataState(shownRecipe.lens.profile, photoInfo?.lens, photoInfo?.lensOpens)}
+              corrects={photoInfo ? photoInfo.lens : undefined}
+              cameraHad={shownRecipe.lens.profile === null ? photoInfo?.lensOpens : null}
+              isDisabled={!canEdit || isBefore || hidden.has('lens')}
+              onChange={(isOn) => {
+                const { changes, label } = lensProfileChanges(isOn);
+                commit(changes, label);
+              }}
+            />
+          ),
+        };
+      default:
+        return {};
+    }
+  };
+
+  /** One section of the Edit panel (`PANEL_SECTIONS`). */
+  const renderSection = (section: PanelSection) => {
+    const open = { isOpen: sections.isOpen(section.id), onToggle: () => sections.toggle(section.id) };
+    switch (section.kind) {
+      case 'straighten':
+        return (
+          <ControlGroup
+            key={section.id}
+            group={section.group}
+            {...open}
+            recipe={shownRecipe}
+            facts={facts}
+            isDisabled={!canEdit || isBefore || isCropping}
+            onChange={handleSliderChange}
+            onCommit={handleSliderCommit}
+            onReset={handleGroupReset}
+            onAuto={() => {
+              endGrid();
+              toggleTool({ kind: 'level' });
+            }}
+            autoLabel={isLevelling ? 'Cancel' : 'Level'}
+            autoTitle="Draw along something in the photo that should be level; the Angle slider straightens by keyboard"
+          />
+        );
+      case 'perspective':
+        return (
+          <ControlGroup
+            key={section.id}
+            group={PERSPECTIVE_GROUP}
+            {...open}
+            recipe={shownRecipe}
+            facts={facts}
+            values={perspectiveValues(shownRecipe)}
+            controlNotes={perspectiveNotes(shownRecipe)}
+            displays={PERSPECTIVE_DISPLAYS}
+            isDisabled={!canEdit || isBefore || isCropping}
+            onChange={handlePerspectiveChange}
+            onCommit={handlePerspectiveCommit}
+            onReset={handleGroupReset}
+            onAuto={toggleGuides}
+            headingActions={
+              <PerspectiveAutoMenu isDisabled={!canEdit || isBefore || isCropping} isBusy={isFindingLines} onChoose={(mode) => void handlePerspectiveAuto(mode)} />
+            }
+            autoRef={guidesButtonRef}
+            autoLabel={isGuiding ? 'Cancel' : 'Guides'}
+            autoTitle="Draw lines along things in the photo that should be upright or level, and Apply; the Vertical, Horizontal and Angle sliders do the same by keyboard"
+          >
+            {autoNote && autoNote.framing === JSON.stringify(savedRecipe.framing) && (
+              <p className={styles.sectionNote} data-testid="perspective-auto-note">
+                {autoNote.text}
+              </p>
+            )}
+          </ControlGroup>
+        );
+      case 'sliders':
+        return (
+          <ControlGroup
+            key={section.id}
+            group={section.group}
+            {...open}
+            hide={hideOf(section.id)}
+            recipe={shownRecipe}
+            facts={facts}
+            isDisabled={!canEdit || isBefore || hidden.has(section.id) || (section.id === 'whiteBalance' && isWhiteBalancePending)}
+            onChange={handleSliderChange}
+            onCommit={handleSliderCommit}
+            onReset={handleGroupReset}
+            {...sectionExtras(section.id)}
+          />
+        );
+      case 'curves':
+        return (
+          <CurvesGroup
+            key={section.id}
+            {...open}
+            hide={hideOf(section.id)}
+            recipe={shownRecipe}
+            isDisabled={!canEdit || isBefore || hidden.has(section.id)}
+            onDraft={setDraft}
+            onCommit={commit}
+            onCancel={() => setDraft(null)}
+            tool={targetedButton('curves', section.title)}
+            channel={curveChannel}
+            onChannelChange={setCurveChannel}
+          />
+        );
+      case 'colorCurves':
+        return (
+          <ColorCurvesGroup
+            key={section.id}
+            {...open}
+            hide={hideOf(section.id)}
+            recipe={shownRecipe}
+            isDisabled={!canEdit || isBefore || hidden.has(section.id)}
+            onDraft={setDraft}
+            onCommit={commit}
+            onCancel={() => setDraft(null)}
+          />
+        );
+      case 'tabs':
+        return (
+          <TabbedGroup
+            key={section.id}
+            title={section.title}
+            {...open}
+            hide={hideOf(section.id)}
+            tabs={section.tabs}
+            {...(section.shared.length > 0 ? { sharedControls: section.shared } : {})}
+            recipe={shownRecipe}
+            isDisabled={!canEdit || isBefore || hidden.has(section.id)}
+            onChange={handleSliderChange}
+            onCommit={handleSliderCommit}
+            onReset={commit}
+            {...(section.id === 'colorByHue'
+              ? { tool: targetedButton('colorByHue', section.title), tabId: hueField, onTabChange: (id: string) => setHueField(id as HueField) }
+              : { onFieldChange: setDraft, onFieldCommit: commit })}
+          />
+        );
+      default: {
+        const never: never = section;
+        return never;
+      }
+    }
+  };
+
   // The panel that is open: beside the toolbar on a wide window, in a drawer on a phone.
-  const editPanel = openPanel !== null && (
+  const editPanel =openPanel !== null && (
     <div ref={panelRef} className={styles.panel} data-testid="edit-panel" data-panel={openPanel}>
       {/* The histogram and the profile: one card of a phone's drawer; on a wider window, the first two things in the column. */}
       <div className={styles.lead} data-card-name={openPanel === 'edit' && photoInfo ? 'Histogram and profile' : 'Histogram'}>
@@ -1824,185 +1993,7 @@ export function EditView({
       )}
       {openPanel === 'edit' && (
       <>
-      {FRAMING_GROUP && (
-        <ControlGroup
-          group={FRAMING_GROUP}
-          isOpen={sections.isOpen(FRAMING_GROUP.id)}
-          onToggle={() => sections.toggle(FRAMING_GROUP?.id ?? 'framing')}
-          recipe={shownRecipe}
-          facts={facts}
-          isDisabled={!canEdit || isBefore || isCropping}
-          onChange={handleSliderChange}
-          onCommit={handleSliderCommit}
-          onReset={handleGroupReset}
-          onAuto={() => {
-            endGrid();
-            toggleTool({ kind: 'level' });
-          }}
-          autoLabel={isLevelling ? 'Cancel' : 'Level'}
-          autoTitle="Draw along something in the photo that should be level; the Angle slider straightens by keyboard"
-        />
-      )}
-      <ControlGroup
-        group={PERSPECTIVE_GROUP}
-        isOpen={sections.isOpen(PERSPECTIVE_GROUP.id)}
-        onToggle={() => sections.toggle(PERSPECTIVE_GROUP.id)}
-        recipe={shownRecipe}
-        facts={facts}
-        values={perspectiveValues(shownRecipe)}
-        controlNotes={perspectiveNotes(shownRecipe)}
-        displays={PERSPECTIVE_DISPLAYS}
-        isDisabled={!canEdit || isBefore || isCropping}
-        onChange={handlePerspectiveChange}
-        onCommit={handlePerspectiveCommit}
-        onReset={handleGroupReset}
-        onAuto={toggleGuides}
-        headingActions={
-          <PerspectiveAutoMenu isDisabled={!canEdit || isBefore || isCropping} isBusy={isFindingLines} onChoose={(mode) => void handlePerspectiveAuto(mode)} />
-        }
-        autoRef={guidesButtonRef}
-        autoLabel={isGuiding ? 'Cancel' : 'Guides'}
-        autoTitle="Draw lines along things in the photo that should be upright or level, and Apply; the Vertical, Horizontal and Angle sliders do the same by keyboard"
-      >
-        {autoNote && autoNote.framing === JSON.stringify(savedRecipe.framing) && (
-          <p className={styles.sectionNote} data-testid="perspective-auto-note">
-            {autoNote.text}
-          </p>
-        )}
-      </ControlGroup>
-      {GROUPS.filter((group) => photoInfo?.isRaw === true || !RAW_ONLY_GROUPS.has(group.id)).map((group) => (
-        <Fragment key={group.id}>
-        <ControlGroup
-          group={group}
-          isOpen={sections.isOpen(group.id)}
-          onToggle={() => sections.toggle(group.id)}
-          hide={hideOf(group.id)}
-          recipe={shownRecipe}
-          facts={facts}
-          isDisabled={!canEdit || isBefore || hidden.has(group.id) || (group.id === 'whiteBalance' && isWhiteBalancePending)}
-          {...(group.id === 'whiteBalance' && canEdit && isWhiteBalancePending ? { note: 'Reading the camera’s white balance…' } : {})}
-          onChange={handleSliderChange}
-          onCommit={group.id === 'whiteBalance' ? handleWhiteBalanceCommit : handleSliderCommit}
-          onReset={handleGroupReset}
-          {...(group.id === 'tone'
-            ? {
-                onAuto: () => void handleAutoTone(),
-                autoTitle: canEdit ? 'Set the tone controls from the histogram' : 'Auto is ready once the photo has loaded',
-              }
-            : {})}
-          {...(group.id === 'whiteBalance' && temperatureDisplays ? { displays: temperatureDisplays } : {})}
-        >
-          {group.id === 'whiteBalance' && (
-            <WhiteBalanceMenu
-              recipe={shownRecipe}
-              auto={autoWhiteBalance}
-              presets={whiteBalancePresets}
-              isDisabled={!canEdit || isBefore || isWhiteBalancePending || hidden.has('whiteBalance')}
-              onCommit={commit}
-              isPicking={isPickingWb}
-              onTogglePicker={() => toggleTool({ kind: 'pickWhiteBalance' })}
-            />
-          )}
-          {group.id === 'defringe' && (
-            <FringePickButton
-              isPicking={isPickingFringe}
-              isDisabled={!canEdit || isBefore || hidden.has('defringe')}
-              onToggle={() => toggleTool({ kind: 'pickFringe' })}
-            />
-          )}
-          {group.id === 'lens' && (
-            <LensProfileSwitch
-              state={lensDataState(shownRecipe.lens.profile, photoInfo?.lens, photoInfo?.lensOpens)}
-              corrects={photoInfo ? photoInfo.lens : undefined}
-              cameraHad={shownRecipe.lens.profile === null ? photoInfo?.lensOpens : null}
-              isDisabled={!canEdit || isBefore || hidden.has('lens')}
-              onChange={(isOn) => {
-                const { changes, label } = lensProfileChanges(isOn);
-                commit(changes, label);
-              }}
-            />
-          )}
-        </ControlGroup>
-        {group.id === 'tone' && (
-          <CurvesGroup
-            isOpen={sections.isOpen('curves')}
-            onToggle={() => sections.toggle('curves')}
-            hide={hideOf('curves')}
-            recipe={shownRecipe}
-            isDisabled={!canEdit || isBefore || hidden.has('curves')}
-            onDraft={setDraft}
-            onCommit={commit}
-            onCancel={() => setDraft(null)}
-            tool={targetedButton('curves', 'Curves')}
-            channel={curveChannel}
-            onChannelChange={setCurveChannel}
-          />
-        )}
-        {group.id === 'tone' && (
-          <ColorCurvesGroup
-            isOpen={sections.isOpen('colorCurves')}
-            onToggle={() => sections.toggle('colorCurves')}
-            hide={hideOf('colorCurves')}
-            recipe={shownRecipe}
-            isDisabled={!canEdit || isBefore || hidden.has('colorCurves')}
-            onDraft={setDraft}
-            onCommit={commit}
-            onCancel={() => setDraft(null)}
-          />
-        )}
-        {group.id === 'color' && (
-          <>
-            {isMonochrome ? (
-              <ControlGroup
-                group={BW_MIX_GROUP}
-                facts={facts}
-                isOpen={sections.isOpen(BW_MIX_GROUP.id)}
-                onToggle={() => sections.toggle(BW_MIX_GROUP.id)}
-                hide={hideOf(BW_MIX_GROUP.id)}
-                recipe={shownRecipe}
-                isDisabled={!canEdit || isBefore || hidden.has(BW_MIX_GROUP.id)}
-                onChange={handleSliderChange}
-                onCommit={handleSliderCommit}
-                onReset={handleGroupReset}
-                onAuto={() => void handleAutoMonochromeMix()}
-                autoTitle={canEdit ? 'Set the mix from the photo’s colours' : 'Auto is ready once the photo has loaded'}
-              />
-            ) : (
-              <TabbedGroup
-                title="Color by hue"
-                isOpen={sections.isOpen('colorByHue')}
-                onToggle={() => sections.toggle('colorByHue')}
-                hide={hideOf('colorByHue')}
-                tabs={COLOR_BY_HUE_TABS}
-                recipe={shownRecipe}
-                isDisabled={!canEdit || isBefore || hidden.has('colorByHue')}
-                onChange={handleSliderChange}
-                onCommit={handleSliderCommit}
-                onReset={commit}
-                tool={targetedButton('colorByHue', 'Color by hue')}
-                tabId={hueField}
-                onTabChange={(id) => setHueField(id as HueField)}
-              />
-            )}
-            <TabbedGroup
-              title="Color Grading"
-              isOpen={sections.isOpen('colorGrading')}
-              onToggle={() => sections.toggle('colorGrading')}
-              tabs={COLOR_GRADING_TABS}
-              sharedControls={COLOR_GRADING_SHARED}
-              hide={hideOf('colorGrading')}
-              recipe={shownRecipe}
-              isDisabled={!canEdit || isBefore || hidden.has('colorGrading')}
-              onChange={handleSliderChange}
-              onCommit={handleSliderCommit}
-              onReset={commit}
-              onFieldChange={setDraft}
-              onFieldCommit={commit}
-            />
-          </>
-        )}
-        </Fragment>
-      ))}
+      {PANEL_SECTIONS.filter((section) => isSectionShown(section, { isRaw: photoInfo?.isRaw === true, isMonochrome })).map(renderSection)}
       <div className={styles.panelFooter} data-card-name="Reset all">
         <button
           type="button"

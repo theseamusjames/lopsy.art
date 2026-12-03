@@ -160,9 +160,6 @@ export const GROUPS: readonly GroupDef[] = [
   },
 ];
 
-/** The groups only a RAW photo has: their settings act on the camera's own data. */
-export const RAW_ONLY_GROUPS: ReadonlySet<GroupDef['id']> = new Set(['calibration']);
-
 /** The profile's Amount, under the Profile menu of a RAW photo. */
 export const PROFILE_AMOUNT_CONTROL: ControlDef<RecipePath> = { path: 'profile.amount', label: 'Amount', historyLabel: 'Profile amount' };
 
@@ -485,7 +482,8 @@ export function resetChangesFor(recipe: Recipe, controls: readonly ControlDef[],
 
 /** A further adjustment a mask can be given with Add adjustment: the Edit panel's other sections, on the mask's own leaves. */
 export interface AreaExtraDef {
-  readonly key: 'tone' | 'curves' | 'colorCurves' | 'color' | 'colorByHue' | 'colorGrading' | 'localContrast' | 'detail' | 'finish';
+  /** The panel section it is (`PANEL_SECTIONS`). */
+  readonly key: PanelSection['id'];
   /** Its name in the menu and over its controls. */
   readonly label: string;
   /** Plain sliders (`controls`), sliders under tabs (`tabs` and `shared`), the curve editor, or the colour curves' editor. */
@@ -497,16 +495,10 @@ export interface AreaExtraDef {
   readonly paths: readonly string[];
 }
 
-/** What an area calls the sections it takes only part of, or names differently. */
-const AREA_EXTRA_LABELS: Readonly<Partial<Record<GroupDef['id'], string>>> = {
-  tone: 'Whites & blacks',
-  color: 'Vibrance',
-  finish: 'Vignette & grain',
-};
-
 /**
- * The further adjustments of area `areaId`, in the Edit panel's order.
- * `mask` is the mask's name, for the history ("Sky whites +20").
+ * The further adjustments of area `areaId`, in the Edit panel's order: the
+ * sections of `PANEL_SECTIONS` that name an `area` label. `mask` is the
+ * mask's name, for the history ("Sky whites +20").
  */
 export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[] {
   const own = (control: ControlDef<RecipePath>): ControlDef<AreaPath> => ({
@@ -530,38 +522,29 @@ export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[
           }
         : {}),
     }));
-  const sliders = (group: GroupDef): AreaExtraDef | null => {
-    const controls = group.controls.filter((control) => isAreaEffectPath(control.path)).map(own);
-    // A mask has no lens of its own: the lens stage runs once, on the photo, before the masks.
-    // Nor defringe: it runs on the photo's scene data, before the masks' own effects.
-    if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'perspective' || group.id === 'lens' || group.id === 'defringe' || group.id === 'bwMix' || group.id === 'calibration') return null;
-    return { key: group.id, label: AREA_EXTRA_LABELS[group.id] ?? group.title, kind: 'sliders', controls, tabs: [], shared: [], paths: controls.map((c) => c.path) };
-  };
-  const tabbed = (key: 'colorByHue' | 'colorGrading', label: string, tabs: readonly TabDef<RecipePath>[], shared: readonly ControlDef<RecipePath>[]): AreaExtraDef => {
-    const ownedTabs = ownTabs(tabs);
-    const ownedShared = shared.map(own);
-    return { key, label, kind: 'tabs', controls: [], tabs: ownedTabs, shared: ownedShared, paths: [...ownedTabs.flatMap((t) => t.controls), ...ownedShared].map((c) => c.path) };
-  };
-  return GROUPS.flatMap((group): AreaExtraDef[] => {
-    const extra = sliders(group);
-    return [
-      ...(extra ? [extra] : []),
-      ...(group.id === 'tone'
-        ? [
-            { key: 'curves' as const, label: 'Curves', kind: 'curves' as const, controls: [], tabs: [], shared: [], paths: CURVE_CHANNELS.map((ch) => areaEffectPath(areaId, `curves.${ch}`)) },
-            {
-              key: 'colorCurves' as const,
-              label: 'Color curves',
-              kind: 'colorCurves' as const,
-              controls: [],
-              tabs: [],
-              shared: [],
-              paths: COLOR_CURVES.map((c) => areaEffectPath(areaId, `colorCurves.${c}`)),
-            },
-          ]
-        : []),
-      ...(group.id === 'color' ? [tabbed('colorByHue', 'Color by hue', COLOR_BY_HUE_TABS, []), tabbed('colorGrading', 'Color grading', COLOR_GRADING_TABS, COLOR_GRADING_SHARED)] : []),
-    ];
+  return PANEL_SECTIONS.flatMap((section): AreaExtraDef[] => {
+    const label = section.area;
+    if (label === null) return [];
+    switch (section.kind) {
+      case 'sliders': {
+        const controls = section.group.controls.filter((control) => isAreaEffectPath(control.path)).map(own);
+        return controls.length === 0 ? [] : [{ key: section.id, label, kind: 'sliders', controls, tabs: [], shared: [], paths: controls.map((c) => c.path) }];
+      }
+      case 'curves':
+        return [{ key: 'curves', label, kind: 'curves', controls: [], tabs: [], shared: [], paths: CURVE_CHANNELS.map((ch) => areaEffectPath(areaId, `curves.${ch}`)) }];
+      case 'colorCurves':
+        return [{ key: 'colorCurves', label, kind: 'colorCurves', controls: [], tabs: [], shared: [], paths: COLOR_CURVES.map((c) => areaEffectPath(areaId, `colorCurves.${c}`)) }];
+      case 'tabs': {
+        const tabs = ownTabs(section.tabs);
+        const shared = section.shared.map(own);
+        return [{ key: section.id, label, kind: 'tabs', controls: [], tabs, shared, paths: [...tabs.flatMap((t) => t.controls), ...shared].map((c) => c.path) }];
+      }
+      case 'straighten':
+      case 'perspective':
+        return [];
+      default:
+        return unreachableSection(section);
+    }
   });
 }
 
@@ -589,7 +572,7 @@ export function areaEffectResetChanges(recipe: Recipe, paths: readonly string[])
 export const FRAMING_GROUP: GroupDef | null =
   'framing.angle' in RECIPE_RANGES ? { id: 'framing', title: 'Straighten', controls: [{ path: 'framing.angle', label: 'Angle', unit: 'degrees', historyLabel: 'Straighten' }] } : null;
 
-/** A section of the Edit panel: its id (open-sections.ts), its heading, and the changes that reset it for the photo `facts` describes. */
+/** A section of the Edit panel with an eye: its id (open-sections.ts), its heading, and the changes that reset it for the photo `facts` describes. */
 export interface SectionDef {
   readonly id: string;
   readonly title: string;
@@ -598,12 +581,63 @@ export interface SectionDef {
   readonly hideChanges?: (recipe: Recipe, facts: PhotoFacts | null) => Record<string, Json>;
 }
 
-function groupSection(group: GroupDef): SectionDef {
-  const section: SectionDef = { id: group.id, title: group.title, resetChanges: (recipe, facts) => groupResetChanges(recipe, group, facts) };
-  if (group.id === 'lens') return { ...section, hideChanges: lensHideChanges };
-  if (group.id === 'detail') return { ...section, hideChanges: (recipe, facts) => detailHideChanges(recipe, group, facts) };
-  if (group.id === 'defringe') return { ...section, hideChanges: defringeHideChanges };
-  return section;
+/** What a section's eye does: `SectionDef` less its name. */
+type SectionEye = Omit<SectionDef, 'id' | 'title'>;
+
+/** Which photos show a section: every one, a RAW photo only (its settings act on the camera's own data), one with colour, or a monochrome one. */
+export type SectionShownFor = 'all' | 'raw' | 'colour' | 'monochrome';
+
+interface SectionBase {
+  readonly title: string;
+  readonly shownFor: SectionShownFor;
+  /** Its name as a mask's further adjustment (Add adjustment), or null when a mask has none of it. */
+  readonly area: string | null;
+}
+
+/**
+ * One section of the Edit panel. What is drawn (`kind`), which photos show
+ * it, its eye (the framing ones have none: Straighten is framing, as Crop
+ * is) and what a mask takes of it all come from here: `SECTIONS` and
+ * `areaExtras` are read off `PANEL_SECTIONS`, and the panel draws it.
+ */
+export type PanelSection =
+  | (SectionBase & { readonly kind: 'straighten'; readonly id: 'framing'; readonly group: GroupDef })
+  | (SectionBase & { readonly kind: 'perspective'; readonly id: 'perspective' })
+  | (SectionBase & { readonly kind: 'sliders'; readonly id: GroupDef['id']; readonly group: GroupDef; readonly eye: SectionEye })
+  | (SectionBase & { readonly kind: 'curves'; readonly id: 'curves'; readonly eye: SectionEye })
+  | (SectionBase & { readonly kind: 'colorCurves'; readonly id: 'colorCurves'; readonly eye: SectionEye })
+  | (SectionBase & {
+      readonly kind: 'tabs';
+      readonly id: 'colorByHue' | 'colorGrading';
+      readonly tabs: readonly TabDef<RecipePath>[];
+      readonly shared: readonly ControlDef<RecipePath>[];
+      readonly eye: SectionEye;
+    });
+
+function unreachableSection(section: never): never {
+  throw new Error(`Unknown panel section: ${JSON.stringify(section)}`);
+}
+
+function groupOf(id: GroupDef['id']): GroupDef {
+  const group = GROUPS.find((g) => g.id === id);
+  if (!group) throw new Error(`No control group ${id}`);
+  return group;
+}
+
+/** A group of plain sliders as a section: Reset puts its sliders back, and its eye takes `hide` away where that is more. */
+function slidersSection(
+  group: GroupDef,
+  options: { readonly area?: string | null; readonly shownFor?: SectionShownFor; readonly hide?: SectionEye['resetChanges'] } = {},
+): PanelSection {
+  return {
+    kind: 'sliders',
+    id: group.id,
+    title: group.title,
+    group,
+    shownFor: options.shownFor ?? 'all',
+    area: options.area === undefined ? group.title : options.area,
+    eye: { resetChanges: (recipe, facts) => groupResetChanges(recipe, group, facts), ...(options.hide ? { hideChanges: options.hide } : {}) },
+  };
 }
 
 /** Defringe without its effect, for its eye: both amounts at 0, the hue ranges kept (they do nothing then). */
@@ -648,32 +682,68 @@ function lensHideChanges(recipe: Recipe, facts: PhotoFacts | null): Record<strin
   return changes;
 }
 
-/** The Edit panel's sections that change how the photo looks, in the panel's order: each has an eye. Straighten is framing, as Crop is, and has none. */
-export const SECTIONS: readonly SectionDef[] = [
-  ...GROUPS.flatMap((group): SectionDef[] => [
-    groupSection(group),
-    ...(group.id === 'tone'
-      ? [
-          { id: 'curves', title: 'Curves', resetChanges: curvesResetChanges },
-          { id: 'colorCurves', title: 'Color curves', resetChanges: colorCurvesResetChanges },
-        ]
-      : []),
-    ...(group.id === 'color'
-      ? [
-          { id: 'colorByHue', title: 'Color by hue', resetChanges: (recipe: Recipe, facts: PhotoFacts | null) => resetChangesFor(recipe, COLOR_BY_HUE_TABS.flatMap((t) => t.controls), facts) },
-          // Shown in Color by hue's place while the photo is monochrome; its eye shows the profile's own grey.
-          groupSection(BW_MIX_GROUP),
-          {
-            id: 'colorGrading',
-            title: 'Color Grading',
-            resetChanges: (recipe: Recipe, facts: PhotoFacts | null) =>
-              resetChangesFor(recipe, [...COLOR_GRADING_TABS.flatMap((t) => t.controls), ...COLOR_GRADING_SHARED], facts),
-          },
-        ]
-      : []),
-  ]),
+/** The Edit panel's sections, in its order. */
+export const PANEL_SECTIONS: readonly PanelSection[] = [
+  ...(FRAMING_GROUP ? [{ kind: 'straighten', id: 'framing', title: FRAMING_GROUP.title, group: FRAMING_GROUP, shownFor: 'all', area: null } as const] : []),
+  { kind: 'perspective', id: 'perspective', title: 'Perspective', shownFor: 'all', area: null },
+  // A mask has no white balance, lens, defringe or calibration of its own: they run once, on the photo's scene data, before the masks.
+  slidersSection(groupOf('whiteBalance'), { area: null }),
+  slidersSection(groupOf('tone'), { area: 'Whites & blacks' }),
+  { kind: 'curves', id: 'curves', title: 'Curves', shownFor: 'all', area: 'Curves', eye: { resetChanges: curvesResetChanges } },
+  { kind: 'colorCurves', id: 'colorCurves', title: 'Color curves', shownFor: 'all', area: 'Color curves', eye: { resetChanges: colorCurvesResetChanges } },
+  slidersSection(groupOf('color'), { area: 'Vibrance' }),
+  {
+    kind: 'tabs',
+    id: 'colorByHue',
+    title: 'Color by hue',
+    shownFor: 'colour',
+    area: 'Color by hue',
+    tabs: COLOR_BY_HUE_TABS,
+    shared: [],
+    eye: { resetChanges: (recipe, facts) => resetChangesFor(recipe, COLOR_BY_HUE_TABS.flatMap((t) => t.controls), facts) },
+  },
+  // Shown in Color by hue's place while the photo is monochrome; its eye shows the profile's own grey.
+  slidersSection(BW_MIX_GROUP, { area: null, shownFor: 'monochrome' }),
+  {
+    kind: 'tabs',
+    id: 'colorGrading',
+    title: 'Color Grading',
+    shownFor: 'all',
+    area: 'Color grading',
+    tabs: COLOR_GRADING_TABS,
+    shared: COLOR_GRADING_SHARED,
+    eye: { resetChanges: (recipe, facts) => resetChangesFor(recipe, [...COLOR_GRADING_TABS.flatMap((t) => t.controls), ...COLOR_GRADING_SHARED], facts) },
+  },
+  slidersSection(groupOf('localContrast')),
+  slidersSection(groupOf('detail'), { hide: (recipe, facts) => detailHideChanges(recipe, groupOf('detail'), facts) }),
+  slidersSection(groupOf('lens'), { area: null, hide: lensHideChanges }),
+  slidersSection(groupOf('defringe'), { area: null, hide: defringeHideChanges }),
+  slidersSection(groupOf('finish'), { area: 'Vignette & grain' }),
+  slidersSection(groupOf('calibration'), { area: null, shownFor: 'raw' }),
 ];
 
+/** Whether a photo shows `section`: RAW or not, monochrome or not. */
+export function isSectionShown(section: PanelSection, photo: { readonly isRaw: boolean; readonly isMonochrome: boolean }): boolean {
+  switch (section.shownFor) {
+    case 'all':
+      return true;
+    case 'raw':
+      return photo.isRaw;
+    case 'colour':
+      return !photo.isMonochrome;
+    case 'monochrome':
+      return photo.isMonochrome;
+    default: {
+      const never: never = section.shownFor;
+      return never;
+    }
+  }
+}
+
+/** The Edit panel's sections that change how the photo looks, in the panel's order: each has an eye. */
+export const SECTIONS: readonly SectionDef[] = PANEL_SECTIONS.flatMap((section): SectionDef[] =>
+  section.kind === 'straighten' || section.kind === 'perspective' ? [] : [{ id: section.id, title: section.title, ...section.eye }],
+);
 /**
  * The recipe as the photo is shown while sections are hidden (a section's
  * eye): each hidden section as its Reset would leave it for this photo
