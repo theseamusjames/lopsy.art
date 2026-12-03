@@ -90,9 +90,7 @@ import {
   screenIsHdr,
   engineId,
   getCompositeSize,
-  assembleGainMapJpeg,
   hdrHistogramWhiteBin,
-  buildIccProfile,
   setDocumentSize,
   setImageBlacks,
   setImageColorGrading,
@@ -119,10 +117,7 @@ import {
   holdScreen,
   renderPicture,
   showPicture,
-  holdExport,
   releaseHeldExport,
-  setExportFrame,
-  clearExportFrame,
   setGamutWarning,
   setPrintPreview as engineSetPrintPreview,
   showPrintPreview,
@@ -149,9 +144,6 @@ import {
   readDevelopHistogram,
   readAutoMonochromeMix,
   readHdrHistogram,
-  readHeldExportF32,
-  readHeldExportU16,
-  readHeldExportU8,
   readRenderedF32,
   readSceneNeutral,
   readSceneStatistics,
@@ -166,14 +158,9 @@ import type { Renderer } from './renderer-choice';
 import { sceneAutoWhiteBalance } from './scene-white-balance';
 import { currentStatus, noteEngineStarted, noteScreenHdr, onStatusChange } from './engine-status';
 import type { DisplayInfo } from '@lopsy/engine-wasm/display';
-import { insertJpegExif } from '@lopsy/photos-core/export/exif-writer';
-import { WEBP_CANNOT_WRITE } from './webp-support';
 import type { ImageFormat } from '@lopsy/photos-core/library/types';
-import type { FrameLayout } from '@lopsy/photos-core/export/frame';
-import { frameValues } from './frame-values';
-import { clearExportPhoto, drawMarkOn, hasExportPhoto, markAfterResize, setExportPhoto } from './export-photo';
+import { clearExportPhoto, drawMarkOn, hasExportPhoto, setExportPhoto } from './export-photo';
 import { cropPan, type DrawView } from './export-crop';
-import type { PlacedWatermark } from './watermark-canvas';
 import { DEFAULT_RECIPE, HUE_BANDS, liveAreas, type Area, type HueBand, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { detailOf, type PhotoFacts, type ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
 import type { KelvinReadout } from './white-balance';
@@ -195,6 +182,23 @@ import { finishValues, grainScale } from './finish-controls';
 import { renderCounts } from './render-counts';
 import { FrameScheduler } from './frame-scheduler';
 import { ScreenView, observeCanvasSize } from './screen-view';
+import { PhotoExports, holdPictures, type TileCanvas } from './photo-exports';
+import {
+  ADOBE_RGB,
+  HDR_PEAK,
+  JPEG_MIME,
+  PNG_MIME,
+  SRGB,
+  canvasSpaceFor,
+  chooseTiledExport,
+  cropRefusal,
+  gamutWarningCode,
+  pixelSpaceOf,
+  reducedNote,
+  spaceCode,
+  tiledFile,
+  tiledRefusal,
+} from './export-plan';
 import { ScreenViews, type PrintView } from './screen-views';
 import { PRINT_INTENT_CODES, type PrintIntent } from './print-intent';
 import { UpgradeSlot } from './upgrade-slot';
@@ -221,9 +225,7 @@ import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
 import { addedProfileWhite, cameraProfileById, loadedCameraProfiles, subscribeCameraProfiles, type LoadedCameraProfile } from './camera-profiles';
 import { exportEncoder } from './encode/export-encoder';
-import { tagFileColor } from './encode/tag-color';
-import { encodedFile, encodedGainMap, type PictureAssembly } from './encode/encode-client';
-import { PICTURE_16, PICTURE_8, PICTURE_HDR, type PictureKind } from './encode/encode-worker-protocol';
+import { type PictureAssembly } from './encode/encode-client';
 import { matchedExposureFor, rawDevelopToSend, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, temperatureTintFor, type AddedProfileLook, type RawDevelopSettings, type SentRawDevelop } from './raw-develop';
 import { MONOCHROME_PROFILE_ID, profilesFor, type DevelopProfile } from './profiles';
 
@@ -250,110 +252,9 @@ const QUICK_VIEW_LONG_EDGE = 2048;
 /** The working image's long edge: at least a screen preview's, at most spec 6.10's cap. */
 const MIN_WORKING_EDGE = 2048;
 const MAX_WORKING_EDGE = 4096;
-const JPEG_MIME = 'image/jpeg';
-const PNG_MIME = 'image/png';
-const WEBP_MIME = 'image/webp';
-/** The engine's colour space codes (exportPng16, buildIccProfile, setDevelopWorkingSpace's source). */
-const SRGB = 0;
-const DISPLAY_P3 = 1;
-const REC2020 = 2;
-const ADOBE_RGB = 3;
-const ROMM = 4;
 
-function spaceCode(space: ExportColorSpace | undefined): number {
-  if (space === 'display-p3') return DISPLAY_P3;
-  if (space === 'rec2020') return REC2020;
-  if (space === 'adobe-rgb') return ADOBE_RGB;
-  if (space === 'prophoto') return ROMM;
-  return SRGB;
-}
-
-/**
- * Each code's profile name, as the engine's profile carries it in its
- * `desc` (`lopsy_core::export::profile_description`) and a PNG's `iCCP`
- * names it.
- */
-const PROFILE_NAMES: Readonly<Record<number, string>> = {
-  [SRGB]: 'sRGB',
-  [DISPLAY_P3]: 'Display P3',
-  [REC2020]: 'Rec. 2020',
-  [ADOBE_RGB]: 'Adobe RGB (1998) compatible',
-  [ROMM]: 'ROMM RGB (ProPhoto compatible)',
-};
-
-/** Why an 8-bit file cannot be in the space of `code`, or null when it can: Rec. 2020 and ProPhoto band in 8 bits. */
-function eightBitRefusal(code: number): string | null {
-  if (code === REC2020) return 'Rec. 2020 is for 16-bit files (TIFF, 16-bit PNG)';
-  if (code === ROMM) return 'ProPhoto is for 16-bit files (TIFF, 16-bit PNG): in 8 bits it bands';
-  return null;
-}
-
-/** What an export in a print space says without the working space, whose output step is what renders into those spaces. */
-const PRINT_SPACE_NEEDS_FLOAT =
-  'Adobe RGB (1998) compatible and ProPhoto files need a GPU that renders in floating point, and this one does not. Choose sRGB or Display P3.';
-
-/** The canvas an 8-bit file in the space of `code` is drawn on: Display P3's own, and sRGB for the rest, whose numbers the engine renders for the file (`setCanvasFileOutput`). */
-function canvasSpaceFor(code: number): CanvasSpace {
-  return code === DISPLAY_P3 ? 'display-p3' : 'srgb';
-}
-
-/** The browser encoder's type for an 8-bit file drawn on a canvas. */
-function canvasMime(format: ExportOptions['format']): string {
-  if (format === 'png') return PNG_MIME;
-  return format === 'webp' ? WEBP_MIME : JPEG_MIME;
-}
-
-/** The blob a browser encoded as `mime`: a browser that cannot write WebP gives a PNG instead, which is an error, never the file. */
-function encodedAs(blob: Blob, mime: string): Blob {
-  if (mime === WEBP_MIME && blob.type !== WEBP_MIME) throw new Error(WEBP_CANNOT_WRITE);
-  return blob;
-}
-
-/**
- * A browser-encoded PNG or JPEG with the profile of the space its pixels
- * are in, when the encoder left it untagged (Chromium tags a Display P3
- * canvas's files itself, and every JPEG, an sRGB one's as sRGB). An sRGB
- * PNG gets the sRGB chunk alone, as the engine's own sRGB PNG does. A WebP
- * always gets the profile, in place of any the encoder wrote, sRGB
- * included. An Adobe RGB file was drawn on an sRGB canvas, so whatever tag
- * the encoder wrote is taken out and its own profile put in.
- */
-function tagColor(blob: Blob, code: number): Promise<Blob> {
-  // An Adobe RGB file was drawn on an sRGB canvas: a tag the browser wrote itself (Chromium tags every JPEG) says sRGB, and is taken out.
-  return tagFileColor(blob, { name: PROFILE_NAMES[code] ?? 'sRGB', data: buildIccProfile(code) }, { replace: code === ADOBE_RGB, pngSrgbChunk: code === SRGB });
-}
-/**
- * The gain map's grey PNG (from the engine) as a JPEG, encoded by the
- * browser: decoded, drawn on a canvas of its own size and encoded at
- * `quality`, the same quality as the base picture.
- */
-async function encodeGreyJpeg(png: Uint8Array, size: Size, quality: number): Promise<Uint8Array> {
-  // The map's values are gains, not colours: nothing may convert them.
-  const bitmap = await createImageBitmap(new Blob([png as BlobPart], { type: PNG_MIME }), { colorSpaceConversion: 'none' });
-  try {
-    const out = new OffscreenCanvas(size.width, size.height);
-    const ctx = out.getContext('2d');
-    if (!ctx) throw new Error('the browser could not make a canvas to encode the gain map with');
-    ctx.drawImage(bitmap, 0, 0);
-    const blob = await out.convertToBlob({ type: JPEG_MIME, quality });
-    return new Uint8Array(await blob.arrayBuffer());
-  } finally {
-    bitmap.close();
-  }
-}
-
-const TIFF_MIME = 'image/tiff';
-/**
- * The HDR peak, a linear multiple of SDR white: two stops (plan decision 8).
- * The live HDR view, its histogram and HDR files all use it, so what the
- * screen shows above white is what the file holds.
- */
-export const HDR_PEAK = 4;
-/** The luminance SDR white is given in a PQ file, in cd/m² (ITU-R BT.2408). */
-const PQ_SDR_WHITE_NITS = 203;
-/** The gain map is half the picture's width and height (plan decision 14). */
-const GAIN_MAP_SCALE = 2;
-
+/** The HDR peak (export-plan.ts), kept here for the callers that import it from this module. */
+export { HDR_PEAK };
 
 /**
  * Names the build this page load runs to the service worker when idle,
@@ -560,17 +461,6 @@ const KEPT_RAW_IDLE_MS = DETAIL_SOURCE_IDLE_MS;
 /** How long its band workers stay after its last render: the plane alone is kept beyond (review 6.10). */
 const KEPT_RAW_WORKERS_IDLE_MS = 3_000;
 
-/** The 2D canvas a tiled export of a canvas format assembles in (`PhotoEngine.tileCanvas`). */
-interface TileCanvas {
-  draw(tile: Tile): void;
-  /** The whole picture's size. */
-  readonly width: number;
-  readonly height: number;
-  /** The whole picture as a file at `out`; at another size, resized by the browser with `mark` drawn over it (export-photo.ts). */
-  encode(out: Size, mime: string, quality: number | undefined, mark: PlacedWatermark | null): Promise<Blob>;
-  close(): void;
-}
-
 /**
  * The size of the window a tile of the photo at its own size is made from,
  * when the lens pass reads it (the engine's `lensWindowBound` over the framed
@@ -615,34 +505,6 @@ class NoWorkableTileError extends Error {
     super('No tile is workable with these settings');
     this.name = 'NoWorkableTileError';
   }
-}
-
-/** A picture of an export the engine holds (`holdExport`): its kind, and the file's colour space code (16-bit) or the peak (HDR). */
-interface HeldSpec {
-  readonly kind: PictureKind;
-  readonly value: number;
-}
-
-/**
- * About how many bytes of pixels one read of a held export picture brings
- * into the page (`readInStrips`): the engine's memory, which never
- * shrinks, holds one such strip at a time, never the whole picture
- * (review 6.9).
- */
-const EXPORT_STRIP_BYTES = 32 << 20;
-const PICTURE_BYTES_PER_PIXEL: Readonly<Record<PictureKind, number>> = { [PICTURE_16]: 8, [PICTURE_HDR]: 16, [PICTURE_8]: 4 };
-
-/** A rectangle of the held picture `index`, of `kind`. */
-function readHeld(engine: Engine, kind: PictureKind, index: number, rect: PixelRect): Promise<Uint16Array | Float32Array | Uint8Array> {
-  if (kind === PICTURE_16) return readHeldExportU16(engine, index, rect.x, rect.y, rect.width, rect.height);
-  if (kind === PICTURE_HDR) return readHeldExportF32(engine, index, rect.x, rect.y, rect.width, rect.height);
-  return readHeldExportU8(engine, index, rect.x, rect.y, rect.width, rect.height);
-}
-
-/** Has the engine hold the export's pictures of `specs` at `size`, rendered once (`holdExport`): their size, the frame's canvas when a frame is set. */
-function holdPictures(engine: Engine, specs: readonly HeldSpec[], size: Size): Size {
-  const [width = 0, height = 0] = holdExport(engine, Uint8Array.from(specs.map((s) => s.kind)), Float32Array.from(specs.map((s) => s.value)), size.width, size.height);
-  return { width, height };
 }
 
 class PhotoEngine implements DevelopEngine {
@@ -817,6 +679,8 @@ class PhotoEngine implements DevelopEngine {
   private readonly gpuWork: GpuWork;
   /** The screen's frames and every render (frame-scheduler.ts). */
   private readonly frames: FrameScheduler;
+  /** The files this engine makes (photo-exports.ts). */
+  private readonly exports: PhotoExports;
   /** The HDR switch as last sent to the engine (`setDevelopHdr`). */
   private hdrViewSent: boolean | null = null;
   private readonly stopDisplay: () => void;
@@ -893,6 +757,16 @@ class PhotoEngine implements DevelopEngine {
       },
       this.gpuWork,
     );
+    this.exports = new PhotoExports({
+      engine,
+      isWorkingSpace,
+      textureLimit,
+      isDisposed: () => this.isDisposed,
+      imageSize: () => this.imageSize(),
+      catchUpLayer: () => this.catchUpLayer(),
+      invalidate: () => this.invalidate(),
+      drawAtSizes: (sizes, fileSpace, framed, view) => this.drawAtSizes(sizes, fileSpace, framed, view),
+    });
     this.path = developPathFor(isWorkingSpace);
     // A profile the recipe names may be read after the photo opened: the recipe is applied again then.
     this.stopCameraProfiles = subscribeCameraProfiles(() => {
@@ -2755,9 +2629,8 @@ class PhotoEngine implements DevelopEngine {
   }
 
   async exportImage(options: ExportOptions): Promise<Blob> {
-    if (options.crop && (options.frame || !options.size || (options.format !== 'jpeg' && !(options.format === 'png' && options.pngDepth === 8)))) {
-      throw new Error('A crop is drawn only for an unframed JPEG or 8-bit PNG of a given size');
-    }
+    const cropRefused = cropRefusal(options);
+    if (cropRefused !== null) throw new Error(cropRefused);
     // Exports and previews draw through the live path too: never with a screen-only view on, and of the held document.
     return this.lease({}, () => this.withScreenViewsOff(() => this.exportClean(options)));
   }
@@ -2771,7 +2644,7 @@ class PhotoEngine implements DevelopEngine {
         const outs = maxSizes.map((max) => limitSize(image, max));
         const drawn = this.drawAtSizes(outs);
         return Promise.all(
-          outs.map((out, i) => drawn[i]?.convertToBlob({ type: JPEG_MIME, quality }) ?? this.encodeFromPng16(out, JPEG_MIME, quality)),
+          outs.map((out, i) => drawn[i]?.convertToBlob({ type: JPEG_MIME, quality }) ?? this.exports.encodeFromPng16(out, JPEG_MIME, quality)),
         );
       }, source === 'load'),
     ));
@@ -2791,33 +2664,24 @@ class PhotoEngine implements DevelopEngine {
    */
   private async encodeTiledOrNot(options: ExportOptions): Promise<Blob> {
     // A frame is drawn round a whole picture the GPU holds: never round tiles.
-    if (options.frame || options.crop) return this.encode(options);
+    if (options.frame || options.crop) return this.exports.encode(options);
     const geometry = this.tiledExports ? this.ownGeometry() : null;
     const budget = this.fullLoads.tileBudget();
     const image = this.imageSize();
-    if (!geometry || budget === null || !image || this.tileSourceKind() === null) return this.encode(options);
-    const { size: ownSized, ...unsized } = options;
-    const reduced: ExportOptions =
-      options.reducedSize === undefined ? options : options.reducedSize === null ? unsized : { ...unsized, size: options.reducedSize };
+    if (!geometry || budget === null || !image || this.tileSourceKind() === null) return this.exports.encode(options);
     const own = { width: geometry.crop.width, height: geometry.crop.height };
-    const out = options.format === 'tiff' ? own : (ownSized ?? limitSize(own, options.maxSize));
-    const isLarger = out.width > image.width || out.height > image.height;
-    const isHdr = options.format === 'hdr-png' || options.format === 'hdr-jpeg';
-    const isOwn = out.width === own.width && out.height === own.height;
-    if (!isLarger || (isHdr && (!isOwn || !this.isWorkingSpace))) return this.encode(reduced);
+    const choice = chooseTiledExport(options, own, image, this.isWorkingSpace);
+    if (choice.kind === 'whole') return this.exports.encode(choice.reduced);
+    const { reduced } = choice;
     try {
-      return await this.encodeTiled(options, geometry, budget, out);
+      return await this.encodeTiled(options, geometry, budget, choice.out);
     } catch (err) {
       if (err instanceof DecodeAbortedError || options.signal?.aborted || this.isDisposed) throw err;
       console.warn('Photonamous: the export could not be made in tiles', err);
-      const isSettings = err instanceof NoWorkableTileError;
-      const why = isSettings ? 'with these settings' : `(${err instanceof Error ? err.message : String(err)})`;
+      const cause = err instanceof NoWorkableTileError ? 'settings' : 'failed';
       const made = reduced.size ?? limitSize(image, reduced.maxSize);
-      options.onReduced?.(
-        `This photo could not be exported at its full size of ${own.width} × ${own.height} a part at a time ${why}, so it was exported at ${made.width} × ${made.height}.`,
-        isSettings ? 'settings' : 'failed',
-      );
-      return this.encode(reduced);
+      options.onReduced?.(reducedNote(own, made, cause, err), cause);
+      return this.exports.encode(reduced);
     }
   }
 
@@ -3530,13 +3394,11 @@ class PhotoEngine implements DevelopEngine {
     const signal = options.signal;
     const whole = { width: geometry.crop.width, height: geometry.crop.height };
     const space = spaceCode(options.colorSpace);
-    const isPng16 = options.format === 'png' && options.pngDepth !== 8 && out.width === whole.width && out.height === whole.height;
-    if ((space === ADOBE_RGB || space === ROMM) && !this.isWorkingSpace) throw new Error(PRINT_SPACE_NEEDS_FLOAT);
-    if (options.format === 'jpeg' || options.format === 'webp' || (options.format === 'png' && !isPng16)) {
-      // As without tiles: an 8-bit file in Rec. 2020 or ProPhoto would band.
-      const refusal = eightBitRefusal(space);
-      if (refusal !== null) throw new Error(refusal);
-    }
+    // The pictures the encoder assembles from every tile's kept part, in its worker (review 6.8), and the canvas the rest are drawn on.
+    const file = tiledFile(options, out, whole, pixelSpaceOf(space, this.isWorkingSpace));
+    // As without tiles: the print spaces need the working space, and an 8-bit file in Rec. 2020 or ProPhoto would band.
+    const refusal = tiledRefusal(options.format, file, space, this.isWorkingSpace);
+    if (refusal !== null) throw new Error(refusal);
     const checkAbort = () => {
       if (signal?.aborted || this.isDisposed) throw new DecodeAbortedError();
     };
@@ -3556,15 +3418,10 @@ class PhotoEngine implements DevelopEngine {
       const record = import.meta.env.DEV ? (window.__photonamousTiles ??= { plan: null, done: 0, finished: false, failAt: null }) : null;
       if (record) Object.assign(record, { plan: plan && { columns: plan.columns, rows: plan.rows, apron: plan.apron, tiles: plan.tiles }, done: 0, finished: false });
       if (!plan) throw new NoWorkableTileError();
-      // The pictures the encoder assembles from every tile's kept part, in its worker (review 6.8): the HDR and 8-bit ones from one render a tile.
-      const pictures: HeldSpec[] = [];
-      if (isPng16 || options.format === 'tiff') pictures.push({ kind: PICTURE_16, value: this.pixelSpaceOf(space) });
-      if (options.format === 'hdr-png' || options.format === 'hdr-jpeg') pictures.push({ kind: PICTURE_HDR, value: HDR_PEAK });
-      if (options.format === 'hdr-jpeg') pictures.push({ kind: PICTURE_8, value: 0 });
+      const { pictures } = file;
       if (pictures.length > 0) assembly = await exportEncoder.assemble(pictures.map(({ kind }) => ({ kind, width: whole.width, height: whole.height })), signal);
       checkAbort();
-      const usesCanvas = options.format === 'jpeg' || options.format === 'webp' || options.format === 'hdr-jpeg' || (options.format === 'png' && !isPng16);
-      if (usesCanvas) canvas = this.tileCanvas(whole, options.format === 'hdr-jpeg' ? SRGB : space);
+      if (file.usesCanvas) canvas = this.tileCanvas(whole, options.format === 'hdr-jpeg' ? SRGB : space);
       // The held image's layer is hidden, not taken out of the order: the order is the engine's list of layers.
       // It is the framed image again for the run, its kept copy released (review 4.13): a straightened or
       // corrected photo holds a second photo-sized texture and a layer grown to the turned bounds, which
@@ -3591,7 +3448,7 @@ class PhotoEngine implements DevelopEngine {
           holdPictures(this.engine, pictures, { width: tile.rect.width, height: tile.rect.height });
           try {
             const local = { x: kept.x - tile.rect.x, y: kept.y - tile.rect.y, width: kept.width, height: kept.height };
-            for (const [index, spec] of pictures.entries()) await this.readInStrips(assembly, index, spec.kind, local, kept, checkAbort);
+            for (const [index, spec] of pictures.entries()) await this.exports.readInStrips(assembly, index, spec.kind, local, kept, checkAbort);
           } finally {
             if (!this.isDisposed) releaseHeldExport(this.engine);
           }
@@ -3600,9 +3457,9 @@ class PhotoEngine implements DevelopEngine {
         if (record) record.done = index + 1;
       }
       clearDocumentRegion(this.engine);
-      const file = await this.encodeAssembled(options, out, space, canvas, assembly);
+      const encoded = await this.exports.encodeAssembled(options, out, space, canvas, assembly);
       if (record) record.finished = true;
-      return file;
+      return encoded;
     } finally {
       assembly?.close();
       canvas?.close();
@@ -3616,34 +3473,6 @@ class PhotoEngine implements DevelopEngine {
         this.restoreAfterTiles();
       }
     }
-  }
-
-  /** The file from the pictures a tile run assembled in the encoder (`assembly`) and drew on `canvas`. */
-  private async encodeAssembled(options: ExportOptions, out: Size, space: number, canvas: TileCanvas | null, assembly: PictureAssembly | null): Promise<Blob> {
-    const pixelSpace = this.pixelSpaceOf(space);
-    if (options.format === 'tiff' || options.format === 'hdr-png' || (options.format === 'png' && !canvas)) {
-      if (!assembly) throw new Error('No picture was assembled');
-      if (options.format === 'tiff') return new Blob([(await encodedFile(assembly, { kind: 'tiff16', picture: 0, colorSpace: space, pixelSpace })) as BlobPart], { type: TIFF_MIME });
-      if (options.format === 'hdr-png') return new Blob([(await encodedFile(assembly, { kind: 'pq-png', picture: 0, sdrWhiteNits: PQ_SDR_WHITE_NITS })) as BlobPart], { type: PNG_MIME });
-      return new Blob([(await encodedFile(assembly, { kind: 'png16', picture: 0, colorSpace: space, pixelSpace })) as BlobPart], { type: PNG_MIME });
-    }
-    if (!canvas) throw new Error('No picture was drawn');
-    const quality = options.format === 'hdr-jpeg' ? (options.quality ?? 0.9) : options.quality;
-    // The gain map over the whole picture, its numbers from the whole, computed in the encoder while the base is encoded here.
-    const gainMap = options.format === 'hdr-jpeg' && assembly ? encodedGainMap(assembly, { kind: 'gain-map', hdr: 0, sdr: 1, sdrSpace: SRGB, scale: GAIN_MAP_SCALE }) : null;
-    gainMap?.catch(() => undefined);
-    const mime = canvasMime(options.format);
-    const isResized = out.width !== canvas.width || out.height !== canvas.height;
-    const drawn = await canvas.encode(out, mime, quality, isResized ? await this.markAfterResize(options, out) : null);
-    if (options.format !== 'hdr-jpeg') return tagColor(encodedAs(drawn, mime), space);
-    if (!gainMap) throw new Error('No picture was assembled');
-    // The base is the canvas's JPEG, as without tiles.
-    const base = await tagColor(drawn, SRGB);
-    const { png: mapPng, metadata, ...mapSize } = await gainMap;
-    const mapJpeg = await encodeGreyJpeg(mapPng, mapSize, quality ?? 0.9);
-    const baseBytes = insertJpegExif(new Uint8Array(await base.arrayBuffer()), options.exif ?? null);
-    const file = assembleGainMapJpeg(baseBytes, mapJpeg, metadata, SRGB);
-    return new Blob([file as BlobPart], { type: JPEG_MIME });
   }
 
   /**
@@ -3741,234 +3570,12 @@ class PhotoEngine implements DevelopEngine {
     return work();
   }
 
-  private async encode(options: ExportOptions): Promise<Blob> {
-    const frame = options.frame;
-    if (!frame) return this.withExportPhoto(options, () => this.encodeUnframed(options, null));
-    const image = this.imageSize();
-    if (!image || this.isDisposed) throw new Error('No photo is loaded');
-    // The photo is rendered at the size of its rectangle in the frame; a TIFF is always the document's size.
-    const out = options.format === 'tiff' ? image : (options.size ?? limitSize(image, options.maxSize));
-    if (out.width !== frame.photo.width || out.height !== frame.photo.height) {
-      throw new Error(`The frame is for a ${frame.photo.width} × ${frame.photo.height} photo, not a ${out.width} × ${out.height} one`);
-    }
-    // The engine draws the frame over a canvas of its size and round every read, until it is cleared.
-    setExportFrame(this.engine, frameValues(frame, options.frameSeed ?? 0));
-    try {
-      return await this.withExportPhoto(options, () => this.encodeUnframed(options, frame));
-    } finally {
-      if (!this.isDisposed) clearExportFrame(this.engine);
-    }
-  }
-
-  /** `work` with the engine's export photo set for the photo at its exported size (export-photo.ts), cleared however it ends. */
-  private async withExportPhoto<T>(options: ExportOptions, work: () => Promise<T>): Promise<T> {
-    const image = this.imageSize();
-    if (!hasExportPhoto(options) || !image) return work();
-    // The size `encodeUnframed` makes the photo at, on every route.
-    const out = options.format === 'tiff' ? image : (options.size ?? limitSize(image, options.maxSize));
-    await setExportPhoto(this.engine, out, options, this.textureLimit);
-    try {
-      return await work();
-    } finally {
-      if (!this.isDisposed) clearExportPhoto(this.engine);
-    }
-  }
-
-  /** The engine's export photo left off for a picture the browser resizes to `out` after it, and the mark to draw over it instead. */
-  private async markAfterResize(options: ExportOptions, out: Size): Promise<PlacedWatermark | null> {
-    if (!hasExportPhoto(options)) return null;
-    clearExportPhoto(this.engine);
-    return markAfterResize(out, options, this.textureLimit);
-  }
-
-  /** The file, at the frame's size while the engine has `frame` set (`encode`), else the photo's. */
-  private async encodeUnframed(options: ExportOptions, frame: FrameLayout | null): Promise<Blob> {
-    const image = this.imageSize();
-    if (!image || this.isDisposed) throw new Error('No photo is loaded');
-    const space = spaceCode(options.colorSpace);
-    if ((space === ADOBE_RGB || space === ROMM) && !this.isWorkingSpace) throw new Error(PRINT_SPACE_NEEDS_FLOAT);
-    if (options.format === 'tiff') return this.encodeTiff16(space, options.signal);
-    const framed = frame ? { width: frame.width, height: frame.height } : null;
-    if (options.format === 'hdr-png' || options.format === 'hdr-jpeg') {
-      const hdrOut = options.size ?? limitSize(image, options.maxSize);
-      return this.encodeHdr(options.format, image, hdrOut, options.quality ?? 0.9, options.exif ?? null, frame, options.frameSeed, options);
-    }
-    const out = options.size ?? limitSize(image, options.maxSize);
-    const mime = canvasMime(options.format);
-    const isFullSize = out.width === image.width && out.height === image.height;
-    if (options.format === 'png' && isFullSize && options.pngDepth !== 8) return this.encodePng16(space, options.signal);
-    // An 8-bit file in Rec. 2020 or ProPhoto would band; the export dialog offers them for 16-bit files only.
-    const refusal = eightBitRefusal(space);
-    if (refusal !== null) throw new Error(refusal);
-    const view = options.crop || options.gamutWarning ? { crop: options.crop ?? null, gamutWarning: options.gamutWarning ?? null } : undefined;
-    const drawn = this.drawAtSizes([out], space, framed, view)[0] ?? null;
-    if (!drawn && options.crop) throw new Error(`This device’s graphics cannot draw a ${out.width} × ${out.height} photo`);
-    if (!drawn && framed && !isFullSize) {
-      // The other way to an 8-bit file is the engine's full-size picture resized by the browser, and a frame is drawn at its file's size.
-      throw new Error(
-        `This device’s graphics cannot draw a ${framed.width} × ${framed.height} picture in this colour space. Choose sRGB, the original size without a fixed size, or a smaller size.`,
-      );
-    }
-    // Without a frame and at another size than the document's, the browser resizes the engine's PNG.
-    const mark = !drawn && !framed && !isFullSize ? await this.markAfterResize(options, out) : null;
-    const blob = drawn ? await drawn.convertToBlob({ type: mime, quality: options.quality }) : await this.encodeFromPng16(framed ?? out, mime, options.quality, space, mark, options.signal);
-    return tagColor(encodedAs(blob, mime), space);
-  }
-
   canExportHdr(): boolean {
     return this.isWorkingSpace;
   }
 
   largestDrawnSide(): number {
     return this.textureLimit;
-  }
-
-  /**
-   * An HDR file of the whole document at `out`, its own size (the full
-   * size, which `atSizeWith` loads, as for TIFF) or smaller. The engine
-   * renders the HDR picture (linear Rec. 2020 up to `HDR_PEAK`; smaller,
-   * reduced on the GPU before the output step) and, for the gain-map JPEG,
-   * the sRGB picture at the same size from the same render, and holds them
-   * (`assembleWhole`); they are read in strips into the encoder's worker,
-   * which makes the PQ PNG, or the gain map, encoded by the browser from
-   * its grey PNG, so no pixel passes through TypeScript. The gain-map
-   * JPEG's base is the ordinary sRGB JPEG export at the same size, drawn by
-   * the canvas: the engine has no encoder for an RGBA8 picture, so the base
-   * cannot be made from the held picture itself. At a smaller size the two
-   * differ by under one 8-bit step on average on real photos (plan decision
-   * 44), less than the JPEG's own compression.
-   */
-  private async encodeHdr(
-    format: 'hdr-png' | 'hdr-jpeg',
-    image: Size,
-    out: Size,
-    quality: number,
-    exif: Uint8Array | null,
-    frame: FrameLayout | null = null,
-    frameSeed?: number,
-    photo: Pick<ExportOptions, 'sharpen' | 'watermark' | 'onNote' | 'signal'> = {},
-  ): Promise<Blob> {
-    if (!this.isWorkingSpace) throw new Error('HDR files need a GPU that renders in floating point, and this one does not. Choose JPEG or PNG.');
-    // The engine reduces the HDR picture but cannot enlarge it.
-    if (out.width > image.width || out.height > image.height) throw new Error('HDR files cannot be made larger than the photo');
-    try {
-      // Both pictures of a gain-map file from one render of the chain, at `out` (in the frame, when the engine has one set, at its size),
-      // read in strips into the encoder's worker, which assembles and encodes them (review 6.8, 6.9).
-      const held: HeldSpec[] = [{ kind: PICTURE_HDR, value: HDR_PEAK }];
-      if (format === 'hdr-jpeg') held.push({ kind: PICTURE_8, value: 0 });
-      const assembly = await this.assembleWhole(held, out, photo.signal);
-      if (format === 'hdr-png') {
-        const bytes = await encodedFile(assembly, { kind: 'pq-png', picture: 0, sdrWhiteNits: PQ_SDR_WHITE_NITS });
-        return new Blob([bytes as BlobPart], { type: PNG_MIME });
-      }
-      // Computed in the encoder's worker while the base is made here.
-      const gainMap = encodedGainMap(assembly, { kind: 'gain-map', hdr: 0, sdr: 1, sdrSpace: SRGB, scale: GAIN_MAP_SCALE });
-      gainMap.catch(() => undefined);
-      // In the same frame and the same export photo: `encode` sets them again and clears them, and nothing after this reads the engine.
-      const base = await this.encode({
-        format: 'jpeg',
-        quality,
-        colorSpace: 'srgb',
-        size: out,
-        ...(frame ? { frame, ...(frameSeed !== undefined ? { frameSeed } : {}) } : {}),
-        sharpen: photo.sharpen,
-        watermark: photo.watermark,
-        onNote: photo.onNote,
-      });
-      const { png: mapPng, metadata, ...mapSize } = await gainMap;
-      const mapJpeg = await encodeGreyJpeg(mapPng, mapSize, quality);
-      const baseBytes = insertJpegExif(new Uint8Array(await base.arrayBuffer()), exif);
-      const file = assembleGainMapJpeg(baseBytes, mapJpeg, metadata, SRGB);
-      return new Blob([file as BlobPart], { type: JPEG_MIME });
-    } catch (err) {
-      if (err instanceof DecodeAbortedError) throw err;
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new Error(
-        `The HDR file could not be made (${reason}). HDR files need about 24 bytes of memory for each pixel of the file, in the encoder's worker; ` +
-          'on a large photo the browser may not have that much. A smaller size, a smaller crop, or an ordinary JPEG or PNG, may work.',
-      );
-    }
-  }
-
-  private async encodeTiff16(space: number, signal?: AbortSignal): Promise<Blob> {
-    return new Blob([(await this.encode16('tiff16', space, signal)) as BlobPart], { type: TIFF_MIME });
-  }
-
-  /**
-   * The 16-bit TIFF or PNG of the document at its size (in the frame when
-   * one is set): the picture held by the engine, read in strips into the
-   * encoder's worker, which assembles and encodes it (`assembleWhole`).
-   */
-  private async encode16(file: 'tiff16' | 'png16', space: number, signal?: AbortSignal): Promise<Uint8Array> {
-    const pixelSpace = this.pixelSpaceOf(space);
-    const image = this.imageSize();
-    if (!image || this.isDisposed) throw new Error('No photo is loaded');
-    // The engine composites the 16-bit picture for itself: no live frame first, only a layer a render would have caught up.
-    this.catchUpLayer();
-    const assembly = await this.assembleWhole([{ kind: PICTURE_16, value: pixelSpace }], image, signal);
-    return encodedFile(assembly, { kind: file, picture: 0, colorSpace: space, pixelSpace });
-  }
-
-  /**
-   * The export's pictures of `specs` at `size` (the document's, or smaller
-   * for an HDR file), rendered once and held by the engine
-   * (`holdPictures`), read in strips into a session of the encoder
-   * (`exportEncoder.assemble`), and let go. The session's pictures have the
-   * held ones' size, the frame's canvas when a frame is set; the caller
-   * encodes its file. The page's memory holds one strip at a time.
-   */
-  private async assembleWhole(specs: readonly HeldSpec[], size: Size, signal?: AbortSignal): Promise<PictureAssembly> {
-    const checkAbort = () => {
-      if (signal?.aborted || this.isDisposed) throw new DecodeAbortedError();
-    };
-    // The worker is started (or found not to start) before the engine holds anything.
-    await exportEncoder.usable();
-    checkAbort();
-    let assembly: PictureAssembly | null = null;
-    try {
-      const held = holdPictures(this.engine, specs, size);
-      assembly = await exportEncoder.assemble(specs.map(({ kind }) => ({ kind, ...held })), signal);
-      const whole = { x: 0, y: 0, ...held };
-      for (const [index, spec] of specs.entries()) await this.readInStrips(assembly, index, spec.kind, whole, whole, checkAbort);
-      return assembly;
-    } catch (err) {
-      assembly?.close();
-      throw err;
-    } finally {
-      if (!this.isDisposed) releaseHeldExport(this.engine);
-      // The hold drew the composite for the export; the screen's frame is drawn again.
-      this.invalidate();
-    }
-  }
-
-  /**
-   * `rect` of the held picture `index` (of `kind`), read a strip of rows at
-   * a time (about `EXPORT_STRIP_BYTES`) and written into `assembly`'s
-   * picture `index` at `at` (the same size: where `rect` lies in the whole).
-   */
-  private async readInStrips(assembly: PictureAssembly, index: number, kind: PictureKind, rect: PixelRect, at: PixelRect, checkAbort: () => void): Promise<void> {
-    const rows = Math.max(1, Math.floor(EXPORT_STRIP_BYTES / (rect.width * PICTURE_BYTES_PER_PIXEL[kind])));
-    for (let y = 0; y < rect.height; y += rows) {
-      const height = Math.min(rows, rect.height - y);
-      const pixels = await readHeld(this.engine, kind, index, { x: rect.x, y: rect.y + y, width: rect.width, height });
-      checkAbort();
-      assembly.write(index, { x: at.x, y: at.y + y, width: rect.width, height, pixels });
-    }
-  }
-
-  /**
-   * The space the numbers of the engine's 16-bit picture are in for a file
-   * in `space`. With the working space the output step renders the file's
-   * space, so it is `space`. Without it (the 8-bit fallback) no output
-   * step runs and the picture is sRGB whatever is asked for: a Display P3
-   * or Rec. 2020 file is then converted on the CPU as it is encoded, in the
-   * encoder's worker (`encodeTiff16To`, `encodePng16To`) or, without one,
-   * by the engine on the page (`exportTiff16To`, `exportPng16To`).
-   * Written as it is under the other space's tag, the file would show too
-   * saturated everywhere else.
-   */
-  private pixelSpaceOf(space: number): number {
-    return this.isWorkingSpace ? space : SRGB;
   }
 
   /**
@@ -4062,8 +3669,8 @@ class PhotoEngine implements DevelopEngine {
 
   /** An offscreen render, with the engine's gamut warning for `space` on for it alone (export-crop.ts `DrawView`). */
   private renderWithGamutWarning(space: ExportColorSpace | null): void {
-    const code = space === null || !this.isWorkingSpace ? -1 : spaceCode(space);
-    if (code !== SRGB && code !== DISPLAY_P3 && code !== ADOBE_RGB) {
+    const code = gamutWarningCode(space, this.isWorkingSpace);
+    if (code === -1) {
       this.frames.renderFor('offscreen');
       return;
     }
@@ -4084,29 +3691,6 @@ class PhotoEngine implements DevelopEngine {
   private canDrawAt(size: Size): boolean {
     if (rendererName() !== 'wgpu') return true;
     return size.width <= this.textureLimit && size.height <= this.textureLimit;
-  }
-
-  private async encodePng16(space = SRGB, signal?: AbortSignal): Promise<Blob> {
-    return new Blob([(await this.encode16('png16', space, signal)) as BlobPart], { type: PNG_MIME });
-  }
-
-  /** For outputs larger than a drawing buffer: the engine's PNG, resized and re-encoded by the browser. An abort ends the PNG's encode (`signal`). */
-  private async encodeFromPng16(size: Size, mime: string, quality: number | undefined, space = SRGB, mark: PlacedWatermark | null = null, signal?: AbortSignal): Promise<Blob> {
-    const png = await this.encodePng16(space, signal);
-    // An Adobe RGB PNG's numbers are kept as they are, on an sRGB canvas, and the file is tagged after (tagColor).
-    const conversion: ImageBitmapOptions = space === ADOBE_RGB ? { colorSpaceConversion: 'none' } : {};
-    const bitmap = await createImageBitmap(png, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high', ...conversion });
-    try {
-      const out = new OffscreenCanvas(size.width, size.height);
-      // A P3 canvas keeps the P3 PNG's colours and tags the encoded file as Display P3.
-      const ctx = out.getContext('2d', { colorSpace: canvasSpaceFor(space) });
-      if (!ctx) throw new Error('The browser could not make a canvas to encode with');
-      ctx.drawImage(bitmap, 0, 0);
-      drawMarkOn(ctx, mark);
-      return out.convertToBlob({ type: mime, quality });
-    } finally {
-      bitmap.close();
-    }
   }
 
   rendererName(): Renderer {
