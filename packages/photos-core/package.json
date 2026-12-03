@@ -5,13 +5,15 @@
   "type": "module",
   "description": "Photonamous: storage adapters (Google Drive, local folder, memory), the library database and import. Plain TypeScript, no React.",
   "exports": {
+    "./test-support/*": "./test-support/*.ts",
+    "./*.test": null,
     "./*": "./src/*.ts"
   },
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src",
+    "lint": "eslint src test-support",
     "test:e2e": "playwright test -c e2e/playwright.config.ts"
   },
   "devDependencies": {

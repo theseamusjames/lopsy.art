@@ -1,6 +1,6 @@
 import { expect, test } from './test';
 import { suiteBrowser } from './gpu-args';
-import { gisStubInitScript, routeFakeDrive } from '../../../packages/photos-core/src/storage/google-drive/playwright-fake-drive';
+import { gisStubInitScript, routeFakeDrive } from '../../../packages/photos-core/test-support/playwright-fake-drive';
 import { generatedJpeg, importFiles, tiles } from './library';
 import { exportTab, startExport } from './export-dialog';
 

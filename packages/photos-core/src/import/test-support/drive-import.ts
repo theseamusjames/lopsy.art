@@ -7,7 +7,7 @@
 
 import { GoogleTokenSource } from '../../auth/google-token-source';
 import { GoogleDriveAdapter } from '../../storage/google-drive/drive-adapter';
-import { createFakeDrive, type FakeDrive } from '../../storage/google-drive/fake-drive';
+import { createFakeDrive, type FakeDrive } from '../../../test-support/fake-drive';
 import { MemoryUploadSessionStore } from '../../storage/google-drive/upload-sessions';
 import { FakeLibrarySession } from './fake-session';
 

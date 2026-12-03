@@ -1,4 +1,4 @@
-import type { TokenSource } from './types';
+import type { TokenSource } from '../src/auth/types';
 
 /**
  * A TokenSource for tests: hands out fixed tokens in order. `invalidate`

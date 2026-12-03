@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { StaticTokenSource } from '../../auth/static-token-source';
-import { runAdapterContract } from '../adapter-contract';
+import { StaticTokenSource } from '../../../test-support/static-token-source';
+import { runAdapterContract } from '../../../test-support/adapter-contract';
 import { sha256Hex } from '../content-hash';
 import type { NewFile, StorageAdapter } from '../types';
 import { escapeQueryString, GoogleDriveAdapter, MY_DRIVE, type GoogleDriveAdapterOptions } from './drive-adapter';
-import { createFakeDrive, type FakeDrive, type FakeDriveOptions } from './fake-drive';
+import { createFakeDrive, type FakeDrive, type FakeDriveOptions } from '../../../test-support/fake-drive';
 import { MemoryUploadSessionStore } from './upload-sessions';
 
 const KIB = 1024;

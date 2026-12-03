@@ -17,5 +17,5 @@
     "skipLibCheck": true,
     "resolveJsonModule": true
   },
-  "include": ["src", "e2e"]
+  "include": ["src", "test-support", "e2e"]
 }

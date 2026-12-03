@@ -13,7 +13,7 @@ instead of repeating it. The app's rules are in
 
 | Directory | What it is |
 |---|---|
-| `storage/` | `StorageAdapter` (`types.ts`), the only door to files. Adapters: Google Drive (`google-drive/`), a local folder (OPFS or a picked folder) and memory. Shared contract tests are in `adapter-contract.ts`. |
+| `storage/` | `StorageAdapter` (`types.ts`), the only door to files. Adapters: Google Drive (`google-drive/`), a local folder (OPFS or a picked folder) and memory. Shared contract tests are in `test-support/adapter-contract.ts`. |
 | `auth/` | Where Drive gets its token: the Google Identity Services client, or a fixed token in tests. |
 | `library/` | The synced database ([spec 6.6](../../docs/photonamous-spec.md#66-the-library-database)). `session.ts` holds `openLibrary` and `LibrarySession`, which is the only way to change the library. `sync.ts` holds the sync engine. Data model: `types.ts`. Edit recipe: `recipe.ts`. |
 | `import/` | The import job ([6.8](../../docs/photonamous-spec.md#68-import-and-upload)): hashing, EXIF/TIFF/RAF/HEIF/JPEG XL inspection, previews (with what is said when the browser cannot decode a format, `browser-decode.ts`), RAW+JPEG pairs, staging, resume, waiting for sign-in (`needsSignIn`), interrupted imports and re-picking them (`interrupted.ts`), and adding from storage. |
@@ -338,11 +338,17 @@ pnpm run test:photos                      # this package, then the app
     with the properties the library relies on. `failNext` makes chosen
     calls fail.
   - `storage/memory-adapter.ts` is the full memory backend.
-  - Every adapter must pass `storage/adapter-contract.ts`.
+  - Every adapter must pass `test-support/adapter-contract.ts`.
+- **Test support outside `src/`.** `test-support/` at the package's top
+  holds what tests and the e2e suites import and production never does:
+  the adapter contract, a fixed `StaticTokenSource`, the fake Drive and
+  its Playwright route, and fake file-system handles. The exports map
+  serves it as `@lopsy/photos-core/test-support/*` and refuses
+  `*.test` paths.
 - **Fake Drive.**
-  - `storage/google-drive/fake-drive.ts` fakes the Drive v3 endpoints that
+  - `test-support/fake-drive.ts` fakes the Drive v3 endpoints that
     the real `GoogleDriveAdapter` uses, as a fetch function.
-  - `playwright-fake-drive.ts` serves it to a browser page.
+  - `test-support/playwright-fake-drive.ts` serves it to a browser page.
   - Tests never talk to Google.
 - **Seeded convergence.** Devices make random commands with a seeded
   random source (`test-support/random.ts`), sync in shuffled orders, and

@@ -1,7 +1,7 @@
 import { BLOB_BODY_SKIP, expect, test, type Page } from './test';
-import { gisStubInitScript, routeFakeDrive } from '../../../packages/photos-core/src/storage/google-drive/playwright-fake-drive';
+import { gisStubInitScript, routeFakeDrive } from '../../../packages/photos-core/test-support/playwright-fake-drive';
 import { GoogleDriveAdapter } from '../../../packages/photos-core/src/storage/google-drive/drive-adapter';
-import { StaticTokenSource } from '../../../packages/photos-core/src/auth/static-token-source';
+import { StaticTokenSource } from '../../../packages/photos-core/test-support/static-token-source';
 import { encodeSegment, segmentName } from '../../../packages/photos-core/src/library/journal';
 import { MemoryLocalStore } from '../../../packages/photos-core/src/library/local-store';
 import { NoopLibraryLock } from '../../../packages/photos-core/src/library/lock';

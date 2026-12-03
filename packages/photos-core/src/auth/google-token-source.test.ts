@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createFakeDrive } from '../storage/google-drive/fake-drive';
+import { createFakeDrive } from '../../test-support/fake-drive';
 import {
   AccountMismatchError,
   GESTURE_REFRESH_AGE_MS,
@@ -11,7 +11,7 @@ import {
   fetchDriveAccountId,
   revokeToken,
 } from './google-token-source';
-import { StaticTokenSource } from './static-token-source';
+import { StaticTokenSource } from '../../test-support/static-token-source';
 
 /** The browser's memory of silent renewals, for one test. */
 function noMemory(): { read(key: string): string | null; write(key: string, value: string | null): void; readonly values: Map<string, string> } {

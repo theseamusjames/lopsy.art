@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { gisStubInitScript, routeFakeDrive } from '../src/storage/google-drive/playwright-fake-drive';
+import { gisStubInitScript, routeFakeDrive } from '../test-support/playwright-fake-drive';
 
 const APP = 'https://photos.test/';
 

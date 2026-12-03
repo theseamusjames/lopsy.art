@@ -1327,7 +1327,7 @@ item, nothing changes for someone who never uses Photonamous.
 ## 10. Testing
 
 **A fake Google.** No test talks to Google.
-- `packages/photos-core/test/fake-drive.ts` implements the Drive v3
+- `packages/photos-core/test-support/fake-drive.ts` implements the Drive v3
   subset the app uses:
   - files: create, list with `q` and `appProperties`, get, update, trash;
   - resumable upload, including status queries and partial chunks;

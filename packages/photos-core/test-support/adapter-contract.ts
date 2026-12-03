@@ -5,9 +5,9 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { sha256Hex } from './content-hash';
-import { isStorageError } from './errors';
-import type { FileId, StorageAdapter, StorageChange, StoredFile } from './types';
+import { sha256Hex } from '../src/storage/content-hash';
+import { isStorageError } from '../src/storage/errors';
+import type { FileId, StorageAdapter, StorageChange, StoredFile } from '../src/storage/types';
 
 function text(value: string, type = 'text/plain'): Blob {
   return new Blob([value], { type });

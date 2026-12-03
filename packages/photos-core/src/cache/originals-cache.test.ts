@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { StaticTokenSource } from '../auth/static-token-source';
+import { StaticTokenSource } from '../../test-support/static-token-source';
 import { sha256Hex } from '../storage/content-hash';
-import { createFakeDrive } from '../storage/google-drive/fake-drive';
+import { createFakeDrive } from '../../test-support/fake-drive';
 import { GoogleDriveAdapter } from '../storage/google-drive/drive-adapter';
 import { MemoryAdapter } from '../storage/memory-adapter';
-import { FakeDirectoryHandle, listPaths } from '../storage/test-support/fake-fs-handle';
+import { FakeDirectoryHandle, listPaths } from '../../test-support/fake-fs-handle';
 import { openAccountCaches } from './account-caches';
 import { MemoryBlobCache } from './blob-cache';
 import { defaultOriginalsBudget, ORIGINALS_MAX_BUDGET, OriginalsCache, type OriginalRef } from './originals-cache';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runAdapterContract } from './adapter-contract';
+import { runAdapterContract } from '../../test-support/adapter-contract';
 import { StorageError } from './errors';
 import { MemoryAdapter } from './memory-adapter';
 

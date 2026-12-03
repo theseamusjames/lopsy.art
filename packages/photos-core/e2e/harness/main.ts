@@ -5,7 +5,7 @@
  */
 
 import { fetchDriveAccountId, GoogleTokenSource } from '../../src/auth/google-token-source';
-import { StaticTokenSource } from '../../src/auth/static-token-source';
+import { StaticTokenSource } from '../../test-support/static-token-source';
 import { OpfsBlobCache } from '../../src/cache/opfs-blob-cache';
 import { IndexedDbLocalStore } from '../../src/library/local-store';
 import { NoopLibraryLock, WebLocksLibraryLock, type LibraryLockHandle } from '../../src/library/lock';

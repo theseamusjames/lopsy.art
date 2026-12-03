@@ -1,7 +1,7 @@
 /**
  * StorageAdapter over the Google Drive v3 REST API (spec 6.5). The
  * transport is an injected `fetch`, so tests run this class unchanged
- * against fake-drive.ts.
+ * against test-support/fake-drive.ts.
  *
  * Every request names its `fields`, goes through a token bucket, retries
  * rate limits, 5xx and dropped connections with exponential backoff plus

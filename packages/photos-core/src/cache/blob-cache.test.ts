@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FakeDirectoryHandle, listPaths } from '../storage/test-support/fake-fs-handle';
+import { FakeDirectoryHandle, listPaths } from '../../test-support/fake-fs-handle';
 import { MemoryBlobCache, type BlobCache, type BlobCacheOptions } from './blob-cache';
 import { CACHE_INDEX_FILE, OpfsBlobCache } from './opfs-blob-cache';
 
