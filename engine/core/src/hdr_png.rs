@@ -213,7 +213,7 @@ pub fn encode_pq_png(pixels: &[f32], width: u32, height: u32, sdr_white_nits: f3
     let level = light_level(pixels, sdr_white_nits);
     let opaque = pixels.chunks_exact(4).all(|p| p[3] >= 1.0);
     let channels = if opaque { 3 } else { 4 };
-    let samples = encode_pq_samples(pixels, sdr_white_nits, opaque)?;
+    let table = PqTable::new();
 
     let mut buf = Vec::new();
     {
@@ -226,20 +226,20 @@ pub fn encode_pq_png(pixels: &[f32], width: u32, height: u32, sdr_white_nits: f3
                 .write_chunk(png::chunk::ChunkType(chunk.kind), &chunk.data)
                 .map_err(|e| format!("PNG {}: {e}", String::from_utf8_lossy(&chunk.kind)))?;
         }
-        writer.write_image_data(&samples).map_err(|e| format!("PNG write: {e}"))?;
+        // The samples are made a band of rows at a time as the encoder takes them: never held whole.
+        let row = width as usize * 4;
+        crate::export::write_rows(&mut writer, pixels.chunks(row), width as usize * channels * 2, |px, out| {
+            encode_pq_samples(&table, px, out, sdr_white_nits, opaque);
+        })?;
     }
     Ok(buf)
 }
 
-/// The image's samples as big-endian 16-bit PNG bytes: RGB in PQ, and
-/// alpha (unless `opaque`) scaled linearly to 0..65535. A sentence when
-/// the bytes cannot be allocated.
-fn encode_pq_samples(pixels: &[f32], sdr_white_nits: f32, opaque: bool) -> Result<Vec<u8>, String> {
-    let table = PqTable::new();
+/// `pixels` (RGBA f32) as big-endian 16-bit PNG samples in `out`: RGB in
+/// PQ, and alpha (unless `opaque`) scaled linearly to 0..65535.
+fn encode_pq_samples(table: &PqTable, pixels: &[f32], out: &mut [u8], sdr_white_nits: f32, opaque: bool) {
     let scale = (sdr_white_nits as f64 / PQ_PEAK_NITS) as f32;
     let channels = if opaque { 3 } else { 4 };
-    let mut out = crate::decode::try_filled(pixels.len() / 4 * channels * 2, 0u8)
-        .ok_or("not enough memory to encode the HDR PNG")?;
     for (px, dst) in pixels.chunks_exact(4).zip(out.chunks_exact_mut(channels * 2)) {
         for c in 0..3 {
             dst[c * 2..c * 2 + 2].copy_from_slice(&table.code(px[c] * scale).to_be_bytes());
@@ -249,7 +249,6 @@ fn encode_pq_samples(pixels: &[f32], sdr_white_nits: f32, opaque: bool) -> Resul
             dst[6..8].copy_from_slice(&((a * 65535.0 + 0.5) as u16).to_be_bytes());
         }
     }
-    Ok(out)
 }
 
 #[cfg(test)]
@@ -388,7 +387,9 @@ mod tests {
         let (px, w, h) = sample_image();
         let png = encode_pq_png(&px, w, h, DEFAULT_SDR_WHITE_NITS).unwrap();
         let chunks = png_chunks(&png);
-        let kinds: Vec<String> = chunks.iter().map(|(k, _)| String::from_utf8_lossy(k).into_owned()).collect();
+        let mut kinds: Vec<String> = chunks.iter().map(|(k, _)| String::from_utf8_lossy(k).into_owned()).collect();
+        // The image data is streamed in several `IDAT` chunks: one run.
+        kinds.dedup_by(|a, b| a == "IDAT" && b == "IDAT");
         assert_eq!(kinds, ["IHDR", "cICP", "mDCV", "cLLI", "IDAT", "IEND"]);
         assert_eq!(chunks[0].1[8], 16, "bit depth");
         assert_eq!(chunks[0].1[9], 2, "colour type RGB: every pixel is opaque");

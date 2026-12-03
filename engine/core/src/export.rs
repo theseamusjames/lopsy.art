@@ -626,17 +626,49 @@ pub fn encode_png_16(
                 .map_err(|e| format!("PNG {}: {e}", String::from_utf8_lossy(&chunk.kind)))?;
         }
 
-        let mut be_bytes = crate::decode::try_with_capacity(expected * 2).ok_or("not enough memory to encode the PNG")?;
-        for &val in &pixels[..expected] {
-            be_bytes.extend_from_slice(&val.to_be_bytes());
-        }
-
-        writer
-            .write_image_data(&be_bytes)
-            .map_err(|e| format!("PNG write: {e}"))?;
+        // The rows are given to the encoder a band at a time, each band's
+        // big-endian bytes made as it goes: no copy of the whole picture.
+        let row = width as usize * 4;
+        write_rows(&mut writer, pixels[..expected].chunks(row), row * 2, |values, out| {
+            for (&val, bytes) in values.iter().zip(out.chunks_exact_mut(2)) {
+                bytes.copy_from_slice(&val.to_be_bytes());
+            }
+        })?;
     }
 
     Ok(buf)
+}
+
+/// About how many bytes of rows [`write_rows`] hands the encoder at a time,
+/// and the size of each `IDAT` chunk it writes.
+const PNG_BAND_BYTES: usize = 1 << 20;
+
+/// Streams a PNG's image data: each of `rows` becomes `row_bytes` bytes of
+/// the file's samples through `encode`, a band of rows at a time, so the
+/// samples are never held whole beside the picture. The encoder filters
+/// and compresses each row as it comes, as `write_image_data` does.
+pub(crate) fn write_rows<'a, W: std::io::Write, T: 'a>(
+    writer: &mut png::Writer<W>,
+    rows: impl Iterator<Item = &'a [T]>,
+    row_bytes: usize,
+    encode: impl Fn(&[T], &mut [u8]),
+) -> Result<(), String> {
+    use std::io::Write;
+    let rows_per_band = (PNG_BAND_BYTES / row_bytes.max(1)).max(1);
+    let mut stream = writer.stream_writer_with_size(PNG_BAND_BYTES).map_err(|e| format!("PNG write: {e}"))?;
+    let mut band = Vec::new();
+    band.try_reserve_exact(rows_per_band * row_bytes).map_err(|_| "not enough memory to encode the PNG".to_string())?;
+    let mut rows = rows.peekable();
+    while rows.peek().is_some() {
+        band.clear();
+        for values in rows.by_ref().take(rows_per_band) {
+            let at = band.len();
+            band.resize(at + row_bytes, 0);
+            encode(values, &mut band[at..]);
+        }
+        stream.write_all(&band).map_err(|e| format!("PNG write: {e}"))?;
+    }
+    stream.finish().map_err(|e| format!("PNG write: {e}"))
 }
 
 /// Build the raw payload for a PNG iCCP chunk: profile name + null + compression method + zlib(icc_data).
@@ -1096,8 +1128,11 @@ mod tests {
         out
     }
 
+    /// The chunks' kinds in order, a run of `IDAT` (the encoder streams its data in several) as one.
     fn kinds(chunks: &[([u8; 4], Vec<u8>)]) -> Vec<String> {
-        chunks.iter().map(|(k, _)| String::from_utf8_lossy(k).into_owned()).collect()
+        let mut kinds: Vec<String> = chunks.iter().map(|(k, _)| String::from_utf8_lossy(k).into_owned()).collect();
+        kinds.dedup_by(|a, b| a == "IDAT" && b == "IDAT");
+        kinds
     }
 
     fn sample_png(cs: ColorSpace) -> Vec<u8> {
