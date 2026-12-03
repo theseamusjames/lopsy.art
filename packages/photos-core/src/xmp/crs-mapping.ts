@@ -257,7 +257,8 @@ const KELVIN_FLOOR = 1000;
 
 /**
  * What a RAW recipe's temperature means in Kelvin on one camera body, the
- * shape of the engine's `rafWhiteBalanceKelvin`:
+ * shape of the engine's Kelvin model in a RAW description
+ * (`lopsy_core::raw::KelvinModel`, read with `rawTemperatureForKelvin`):
  * `kelvin = 1e6 / (miredAtZero + miredPerUnit · temperature)`, with
  * `asShotKelvin` at temperature 0. Our RAW temperature is relative to the
  * camera's as-shot balance and a sidecar's is absolute Kelvin, so without

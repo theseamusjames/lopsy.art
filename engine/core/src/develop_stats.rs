@@ -228,7 +228,7 @@ pub fn auto_tone_json(histogram: &[u32], current_json: &str) -> Result<String, S
 }
 
 /// Auto white balance of a linear camera-RGB image at its as-shot balance
-/// (`rafRenderBinnedLinear` or `rafRenderLinearBand` pixels, RGBA f32):
+/// (`rawRenderLinearBand` or `rawRenderScaledBand` pixels, RGBA f32):
 /// `wbRatio` multipliers relative to as shot, green = 1.
 ///
 /// Grey-world over the whole frame is fooled by any scene that is not grey

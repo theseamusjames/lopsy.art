@@ -507,12 +507,12 @@ Single letter to select tool (e.g., `V` move, `B` brush, `E` eraser, `G` gradien
 | Layer compositing | `composite()` (runs per-frame) | Blending layers in a JS canvas |
 | Clone stamp | `applyCloneDab` per dab | Copying pixel regions in JS |
 | Selection mask | `setSelectionMask` uploads to GPU | Keeping mask only in JS |
-| Undo snapshot | `readLayerCompressed` → store blob | Storing `ImageData` in JS |
-| Undo restore | `uploadLayerPixelsCompressed` | Writing `ImageData` back to canvas |
+| Undo snapshot | `snapshotLayerGpu` → a GPU texture copy | Storing `ImageData` in JS |
+| Undo restore | `restoreFromGpuSnapshot` | Writing `ImageData` back to canvas |
 | Export | `compositeForExport` returns RGBA | Compositing layers in JS then encoding |
 
 The only acceptable JS↔GPU data transfers are:
-1. **Undo snapshots**: `readLayerCompressed()` reads a cropped, compressed blob from GPU. `uploadLayerPixelsCompressed()` restores it.
+1. **Undo snapshots**: none cross; `snapshotLayerGpu()` copies the layer's texture on the GPU and `restoreFromGpuSnapshot()` blits it back (`app/store/layer-gpu-capture.ts`).
 2. **Export**: `compositeForExport()` reads the final composite as RGBA bytes.
 3. **Content bounds**: `readLayerAsImageData()` for operations that need to scan pixel content (e.g., align-to-content).
 4. **Initial upload**: `uploadLayerPixels()` for importing images or pasting clipboard data.

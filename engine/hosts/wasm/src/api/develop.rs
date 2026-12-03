@@ -1,13 +1,13 @@
 //! wasm-bindgen exports for `commands::develop`: the develop chain's
-//! setters, reads and views. `setRawDevelop`'s settings JSON is
-//! `{ "wbRatio": [r,g,b], "camToRgb": [9 floats, row-major], "exposureEv": f32,
-//!    "saturation": f32, "highlightDesaturation": bool, "baseCurve": [N floats] | null,
-//!    "look": { "perChannel": f32, "hueTable": [12 × [3 floats]], "lightnessChroma": [a, b] } | null }`
-//! (`look` may be left out: no film look, `lopsy_core::film_look`),
-//! the shape of a RAW description's `developDefaults` (`rawPrepare`). It may also carry `"referenceCamToRgb": [9 floats]`
-//! and `"referenceExposureEv": f32`, the photo's as-shot matrix and baseline
-//! exposure, which composed masks' ranges are measured with
-//! (`lopsy_core::mask::ReferenceSettings`); absent, `camToRgb` and 0 EV.
+//! setters, reads and views. `setRawDevelop`'s JSON is
+//! `commands::develop::RawDevelopJson`, read once and refusing a field it
+//! does not name: the settings, in the shape of a RAW description's
+//! `developDefaults` (`rawPrepare`, `lopsy_core::raf::develop::RawDevelopSettings`),
+//! with beside them the range masks' reference (`referenceCamToRgb`,
+//! `referenceExposureEv`: absent, `camToRgb` and 0 EV) and the profile's
+//! controls (`profileAmount`, `calibration`, `profileWeight`). The float
+//! layouts the other setters take are listed by `developLayouts`
+//! (`api/layouts.rs`).
 
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;

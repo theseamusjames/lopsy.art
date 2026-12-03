@@ -1,17 +1,17 @@
 /**
  * The recipe mapped onto the engine's RAW develop stage (engine/src/develop,
- * the proof of concept of spec E2/E3). A RAW photo's layer holds linear
- * camera RGB at the as-shot white balance; the stage applies white balance
- * in camera space, the camera matrix, exposure, saturation, highlight
- * desaturation and the profile's base curve, all in linear light, before
- * the document's image adjustments run on top.
+ * spec E2/E3). A RAW photo's layer holds linear camera RGB at the as-shot
+ * white balance; the stage applies white balance in camera space, the
+ * camera matrix, exposure, saturation, highlight desaturation and the
+ * profile's base curve, all in linear light, before the later stages.
  *
- * White balance is a POC mapping until Temperature and Tint read in kelvin
- * (spec E9): Temperature t ∈ [-200, 200] scales red by 2^(0.6·t/100) and
- * blue by 2^(−0.6·t/100); Tint m scales green by 2^(−0.4·m/100). The three
- * gains are then divided by their weighted sum (¼ R, ½ G, ¼ B, a camera's
- * green-heavy luminance) so the image's brightness stays put and only its
- * colour moves.
+ * White balance follows the format's model where it has one (the matrix
+ * that follows the white, `raw/raw-white-balance.ts`). Without one it is
+ * `wbRatioFor`: Temperature t ∈ [-200, 200] scales red by 2^(0.6·t/100)
+ * and blue by 2^(−0.6·t/100); Tint m scales green by 2^(−0.4·m/100). The
+ * three gains are then divided by their weighted sum (¼ R, ½ G, ¼ B, a
+ * camera's green-heavy luminance) so the image's brightness stays put and
+ * only its colour moves.
  */
 
 import { CALIBRATION_KEYS, WB_SLIDER_END, type CalibrationKey, type Recipe } from '@lopsy/photos-core/library/recipe';

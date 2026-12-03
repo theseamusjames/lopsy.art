@@ -447,7 +447,7 @@ fn bloom_keeps_the_layer_and_adds_a_glow() {
 }
 
 /// A 16×16 layer of linear camera RGB: smooth ramps, saturated colours and
-/// values over white, as `rafRenderLinearBand` produces.
+/// values over white, as `rawRenderLinearBand` produces.
 fn linear_camera_rgb(size: u32) -> Vec<f32> {
     (0..size * size)
         .flat_map(|i| {

@@ -524,8 +524,8 @@
 //!
 //! # Deviations from spec 6.10
 //!
-//! This is a proof of concept on Lopsy's compositor, not the scene-referred
-//! pipeline the spec describes:
+//! The chain runs on Lopsy's compositor and differs from the scene-referred
+//! pipeline the spec describes in these ways:
 //! - Spot fixes (S) run on the composite after the lens resample (1L), not
 //!   before the geometry in source coordinates: the app stores them on the
 //!   corrected frame, as it does masks, so one mapping (`areas.ts`
