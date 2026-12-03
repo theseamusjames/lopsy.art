@@ -247,6 +247,39 @@ describe('startImport', () => {
     expect(await staging.list()).toEqual([]);
   });
 
+  it('reads each file once, and holds whole files in memory within a byte budget', async () => {
+    const { session, ctx } = await setup();
+    let reading = 0;
+    let most = 0;
+    let reads = 0;
+    const batch = Array.from({ length: 4 }, (_, i) => {
+      const file = jpegFile(`R${i}.JPG`, undefined, i);
+      const read = file.arrayBuffer.bind(file);
+      let first = true;
+      file.arrayBuffer = async () => {
+        reads++;
+        // A file's first read is the import's own (to hash and inspect it); later ones are the storage's upload.
+        const own = first;
+        first = false;
+        if (own) most = Math.max(most, ++reading);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        try {
+          return await read();
+        } finally {
+          if (own) reading--;
+        }
+      };
+      return file;
+    });
+    // A budget of 0: one file at a time, as on a phone, though three are prepared at once.
+    const result = await startImport(batch, ctx({ readBytes: 0, options: { concurrency: 3 } })).finished;
+    expect(result.items.every((i) => i.state === 'done')).toBe(true);
+    expect(most).toBe(1);
+    // Hashing, facts and the preview come from the import's one read; the other is the memory storage's upload.
+    expect(reads).toBe(8);
+    expect(session.getView().assets.size).toBe(4);
+  });
+
   it('leaves a tenth of the quota, at least 1 GB, free of staging', () => {
     const GB = 1024 ** 3;
     expect(stagingHeadroom(4 * GB)).toBe(GB);

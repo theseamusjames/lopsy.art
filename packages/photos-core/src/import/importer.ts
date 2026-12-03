@@ -54,6 +54,31 @@ export const MAX_ORIGINAL_BYTES = 1024 * 1024 * 1024;
 
 export const PREVIEW_SIZES = { thumb: 512, screen: 2048 } as const;
 
+/**
+ * How many bytes of whole files an import holds in memory at once to hash
+ * and inspect them; a file larger than this is read alone. A phone passes
+ * 0 (`ImportContext.readBytes`): one file at a time.
+ */
+export const MAX_READ_BYTES = 150 * 1024 * 1024;
+
+/** Work that holds `bytes` in memory, run while the held total stays within a limit (one piece always runs). */
+class ByteBudget {
+  private used = 0;
+  private readonly waiting: (() => void)[] = [];
+  constructor(private readonly limit: number) {}
+
+  async with<T>(bytes: number, run: () => Promise<T>): Promise<T> {
+    while (this.used > 0 && this.used + bytes > this.limit) await new Promise<void>((resolve) => this.waiting.push(resolve));
+    this.used += bytes;
+    try {
+      return await run();
+    } finally {
+      this.used -= bytes;
+      for (const wake of this.waiting.splice(0)) wake();
+    }
+  }
+}
+
 /** How far the preparers may stage ahead of the uploads: files waiting for upload, and their bytes (one file is always allowed). */
 export const MAX_STAGED_AHEAD = { files: 20, bytes: 2 * 1024 ** 3 } as const;
 
@@ -81,6 +106,8 @@ export interface ImportContext {
   readonly ownerId?: string;
   /** Who runs which job; this page's Web Locks (or in-process locks) by default. */
   readonly locks?: ImportLocks;
+  /** Bytes of whole files read into memory at once; `MAX_READ_BYTES` by default, 0 for one file at a time (a phone). */
+  readonly readBytes?: number;
 }
 
 export interface ResumeContext {
@@ -95,6 +122,8 @@ export interface ResumeContext {
   readonly leaseMs?: number;
   /** Who runs which job; this page's Web Locks (or in-process locks) by default. */
   readonly locks?: ImportLocks;
+  /** Bytes of whole files read into memory at once; `MAX_READ_BYTES` by default, 0 for one file at a time (a phone). */
+  readonly readBytes?: number;
 }
 
 export const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000, 15_000, 30_000, 60_000];
@@ -201,6 +230,8 @@ interface Work extends Omit<WorkSpec, 'assetId'> {
 interface Prepared {
   readonly sha: string;
   readonly metadata: ImageMetadata;
+  /** The file's preview: a slice of the file, read when the previews are made. */
+  readonly preview: EmbeddedPreview | null;
   readonly segments: readonly string[];
   /** The asset the JPEG half of a pair points at; confirmed at upload. */
   readonly pairCandidate: AssetId | null;
@@ -236,6 +267,7 @@ interface JobSetup {
   readonly staging: StagingStore | null;
   readonly retryDelaysMs: readonly number[];
   readonly ownerId: string;
+  readonly readBytes: number;
   readonly specs: readonly WorkSpec[];
   /** Persisting the job record; work waits for it. */
   readonly saved: Promise<void>;
@@ -331,6 +363,7 @@ export function startImport(files: readonly File[], ctx: ImportContext): ImportJ
     staging: ctx.staging ?? null,
     retryDelaysMs: ctx.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS,
     ownerId: ctx.ownerId ?? THIS_TAB,
+    readBytes: ctx.readBytes ?? MAX_READ_BYTES,
     specs,
   };
   const store = base.queueStore && specs.length > 0 ? base.queueStore : null;
@@ -533,6 +566,7 @@ async function claimRecords(
     staging: ctx.staging ?? null,
     retryDelaysMs: ctx.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS,
     ownerId: ctx.ownerId ?? THIS_TAB,
+    readBytes: ctx.readBytes ?? MAX_READ_BYTES,
     specs,
   };
   const release = await locks.tryAcquire(importLockName(base.jobId));
@@ -553,6 +587,7 @@ async function claimRecords(
 function runJob(setup: JobSetup): ImportJob {
   const { jobId, session, previewRenderer, options, now, queueStore, staging } = setup;
   const concurrency = Math.max(1, Math.floor(options.concurrency) || 1);
+  const readBudget = new ByteBudget(setup.readBytes);
   const abort = new AbortController();
   let stopping: 'cancel' | 'pause' | null = null;
   let pauseReason = 'Paused';
@@ -867,15 +902,20 @@ function runJob(setup: JobSetup): ImportJob {
       await endEarly(work, 'unsupported', { error: 'Larger than 1 GB' }, null);
       return null;
     }
-    const bytes = new Uint8Array(await work.content.arrayBuffer());
-    const sha = await sha256Hex(bytes);
+    // The one read of the whole file into memory: its hash, its facts and where its preview lies. Files held at once are
+    // bounded by bytes (readBudget), and the preview is a slice of the file itself, so nothing reads it again for it.
+    const content = work.content;
+    const { sha, inspected } = await readBudget.with(work.byteSize, async () => {
+      const bytes = new Uint8Array(await content.arrayBuffer());
+      return { sha: await sha256Hex(bytes), inspected: inspectImage(bytes, content) };
+    });
     checkCancelled();
     if (work.settled && work.settled.sha256 !== sha) {
       await endEarly(work, 'failed', { error: 'Its staged copy on this device is damaged; import the file again' }, null);
       return null;
     }
     persist(index, { sha256: sha });
-    const metadata = inspectImage(bytes)?.metadata ?? null;
+    const metadata = inspected?.metadata ?? null;
     if (!metadata) {
       await endEarly(work, 'unsupported', { error: 'Not a supported photo format' }, null);
       return null;
@@ -950,7 +990,7 @@ function runJob(setup: JobSetup): ImportJob {
     });
     if (work.stagedKey !== null) setState(work, 'staged', { error: null });
     checkStopped();
-    return { sha, metadata, segments, pairCandidate, earlierCopy, unstagedNote };
+    return { sha, metadata, preview: inspected?.preview ?? null, segments, pairCandidate, earlierCopy, unstagedNote };
   };
 
   /** Upload: previews, the original, verification, then the library entry. */
@@ -979,8 +1019,7 @@ function runJob(setup: JobSetup): ImportJob {
       checkStopped();
     }
 
-    const inspected = inspectImage(new Uint8Array(await content.arrayBuffer()), content);
-    const previews = await renderPreviews(inspected?.preview ?? null, inspected?.metadata.format ?? null);
+    const previews = await renderPreviews(prep.preview, metadata.format);
     checkStopped();
 
     patch(index, { state: 'uploading', sentBytes: 0, error: prep.unstagedNote });

@@ -323,7 +323,7 @@ describe('previews of AVIF, HEIC and JPEG XL', () => {
 });
 
 describe('rendering the import previews', () => {
-  const rendered = { blob: new Blob(['jpeg']), width: 10, height: 10 };
+  const rendered = { blob: new Blob(['jpeg'], { type: 'image/jpeg' }), width: 10, height: 10 };
   const renderer = (decodes: (blob: Blob) => boolean, error: (blob: Blob) => Error): PreviewRenderer & { seen: string[] } => {
     const seen: string[] = [];
     return {
@@ -346,7 +346,8 @@ describe('rendering the import previews', () => {
   it('renders the file itself where the browser decodes it (Safari and a HEIC)', async () => {
     const r = renderer(() => true, () => new Error('no'));
     expect(await renderImportPreviews(r, heic, 'heic', SIZES)).toEqual({ thumb: rendered, screen: rendered, error: null });
-    expect(r.seen).toEqual(['image/heic', 'image/heic']);
+    // The thumbnail is made from the screen preview's JPEG, not by decoding the photo again.
+    expect(r.seen).toEqual(['image/heic', 'image/jpeg']);
   });
 
   it('renders the fallback where it cannot', async () => {
