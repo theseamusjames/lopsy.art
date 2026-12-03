@@ -7,7 +7,7 @@ import base from './playwright.config';
  * set. They run here against a dev server started with it, on the port next
  * to the main suite's so both can run at once.
  *
- *   npm run test:e2e:photos-handoff
+ *   pnpm run test:e2e:photos-handoff
  */
 const basePort = Number(new URL(String(base.use?.baseURL)).port);
 const port = Number(process.env.VITE_PHOTOS_HANDOFF_PORT ?? basePort + 1);
@@ -21,7 +21,7 @@ export default defineConfig({
     .filter((p) => p.name === 'chromium')
     .map((p) => ({ ...p, testIgnore: undefined })),
   webServer: {
-    command: `npx vite --port ${port} --strictPort`,
+    command: `pnpm exec vite --port ${port} --strictPort`,
     port,
     reuseExistingServer: false,
     env: { VITE_PHOTONAMOUS_URL: 'http://localhost:5174/' },

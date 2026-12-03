@@ -12,7 +12,7 @@
  * (src/engine-wasm/renderer-selector.ts). A page that runs WebGL fetches
  * nothing of the wgpu build.
  *
- * `npm run wasm:build:wgpu` builds the wgpu package. Without it the
+ * `pnpm run wasm:build:wgpu` builds the wgpu package. Without it the
  * selector offers WebGL only.
  *
  * The defaults are Lopsy's; Photonamous passes its own import, choice

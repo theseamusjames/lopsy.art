@@ -171,7 +171,7 @@ describe('buildTutorialSite', () => {
 
   it('fails when the project is not an R2 key', () => {
     const message =
-      'tutorials/alpha: `project` must be the R2 key of an uploaded project (tutorials/<slug>/<hash>/<file>.lopsy). Run `npm run tutorial:upload <slug>` to upload it and set this field.';
+      'tutorials/alpha: `project` must be the R2 key of an uploaded project (tutorials/<slug>/<hash>/<file>.lopsy). Run `pnpm run tutorial:upload <slug>` to upload it and set this field.';
     for (const value of [
       'alpha.lopsy',
       '../beta/beta.lopsy',

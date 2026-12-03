@@ -81,17 +81,18 @@ A small set of known exceptions predates this rule and is tracked in [`docs/pixe
 ### Build and test
 
 ```bash
-npm install
-npm run wasm:build          # Build the Rust/WASM engine
-npm run wasm:build:e2e      # The same engine, faster to build, for e2e runs (same pixels; never deployed)
-npm run dev                 # Start both apps' dev servers (dev:lopsy or dev:photonamous for one)
-npm run test                # Unit tests (Vitest)
-npm run typecheck           # tsc --noEmit
-npm run lint                # ESLint
-npm run test:e2e            # E2E tests (Playwright)
+npm i -g pnpm@12.23.0     # once: the pnpm version package.json pins (packageManager)
+pnpm install --frozen-lockfile
+pnpm run wasm:build          # Build the Rust/WASM engine
+pnpm run wasm:build:e2e      # The same engine, faster to build, for e2e runs (same pixels; never deployed)
+pnpm run dev                 # Start both apps' dev servers (dev:lopsy or dev:photonamous for one)
+pnpm run test                # Unit tests (Vitest)
+pnpm run typecheck           # tsc --noEmit
+pnpm run lint                # ESLint
+pnpm run test:e2e            # E2E tests (Playwright)
 ```
 
-The WASM build requires [wasm-pack](https://rustwasm.github.io/wasm-pack/installer/). Use `npm run wasm:build`, not `wasm-pack` directly.
+The WASM build requires [wasm-pack](https://rustwasm.github.io/wasm-pack/installer/). Use `pnpm run wasm:build`, not `wasm-pack` directly.
 
 ### Commit style
 

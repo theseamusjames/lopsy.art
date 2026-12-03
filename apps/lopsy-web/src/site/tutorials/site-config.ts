@@ -49,7 +49,7 @@ export function tutorialAssetPath(slug: string, file: string): string {
 /**
  * Tutorial `.lopsy` files live only in this R2 bucket, never in git: they run
  * to tens of MiB each, and Pages rejects any file over 25 MiB. Upload one with
- * `npm run tutorial:upload <slug>`, which records its key in the frontmatter.
+ * `pnpm run tutorial:upload <slug>`, which records its key in the frontmatter.
  */
 export const PROJECT_FILES_ORIGIN = 'https://files.lopsy.art';
 export const PROJECT_FILES_BUCKET = 'lopsy-art-projects';

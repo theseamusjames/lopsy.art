@@ -54,27 +54,32 @@ What you may be looking for:
 
 ## Commands
 
-Run `npm` scripts from the repository root: the root `package.json` is an
-npm workspace whose scripts forward to Lopsy unless the name says otherwise
-(`:photos` or `:photonamous` for Photonamous, `:ui` for `packages/ui`).
+The repository is a pnpm workspace (`pnpm-workspace.yaml`; pnpm's version
+is pinned in the root `package.json`, `packageManager`). Run scripts from
+the repository root with `pnpm run`: the root scripts forward to Lopsy
+unless the name says otherwise (`:photos` or `:photonamous` for
+Photonamous, `:ui` for `packages/ui`). Install with
+`pnpm install --frozen-lockfile`; never use npm, which would write a
+`package-lock.json`. A package a workspace imports must be in its own
+`package.json`: pnpm does not hoist undeclared ones.
 
 ```bash
-npm run dev          # Both apps' dev servers, set up to hand off: Lopsy :5173, Photonamous :5174
-npm run dev:lopsy    # One app's dev server alone; also dev:photonamous
-npm run build        # Production build (both engine builds, then the app)
-npm run test         # Vitest unit tests
-npm run test:e2e     # Playwright E2E tests
-npm run lint         # ESLint, plus the pixel-debt and GL-debt checks
-npm run typecheck    # tsc --noEmit
-npm run wasm:build   # Build the engine to WASM. ALWAYS npm run, never wasm-pack directly
-npm run wasm:build:e2e   # The same engine for local e2e runs, built in a third of the time; also wasm:build:wgpu:e2e
-npm run test:e2e:prod -- <spec>   # A spec against lopsy.art, to see whether a failure is already there; also test:e2e:prod:photos
-npm run wasm:test    # cargo test for the engine
-npm run test:ui      # Vitest for packages/ui; also typecheck:ui, lint:ui
+pnpm run dev          # Both apps' dev servers, set up to hand off: Lopsy :5173, Photonamous :5174
+pnpm run dev:lopsy    # One app's dev server alone; also dev:photonamous
+pnpm run build        # Production build (both engine builds, then the app)
+pnpm run test         # Vitest unit tests
+pnpm run test:e2e     # Playwright E2E tests
+pnpm run lint         # ESLint, plus the pixel-debt and GL-debt checks
+pnpm run typecheck    # tsc --noEmit
+pnpm run wasm:build   # Build the engine to WASM. ALWAYS pnpm run, never wasm-pack directly
+pnpm run wasm:build:e2e   # The same engine for local e2e runs, built in a third of the time; also wasm:build:wgpu:e2e
+pnpm run test:e2e:prod <spec>   # A spec against lopsy.art, to see whether a failure is already there; also test:e2e:prod:photos
+pnpm run wasm:test    # cargo test for the engine
+pnpm run test:ui      # Vitest for packages/ui; also typecheck:ui, lint:ui
 ```
 
-Tools run directly, not through `npm run` (`npx playwright test`,
-`npx tsc`, `npx vitest`), must be run from `apps/lopsy-web/`, where their
+Tools run directly, not through `pnpm run` (`pnpm exec playwright test`,
+`pnpm exec tsc`, `pnpm exec vitest`), must be run from `apps/lopsy-web/`, where their
 configs are. `cargo` is run from `engine/`.
 
 ## Checks
@@ -90,7 +95,7 @@ in headless Chromium on WebGL (`scripts/e2e-select.mjs`, mapped in
   will run and what each spec costs.
 - One heavy Rust build at a time on this machine (a wasm build, `cargo
   test`): sccache is the cache every worktree shares.
-- For e2e, build the engine with `npm run wasm:build:e2e` and
+- For e2e, build the engine with `pnpm run wasm:build:e2e` and
   `wasm:build:wgpu:e2e`: no LTO and no wasm-opt, the same pixels as the
   release build. Leave `wasm:build` to deploys and size checks.
 - Don't run `apps/photonamous/e2e/raw-parity.spec.ts` by default: it takes
@@ -98,7 +103,7 @@ in headless Chromium on WebGL (`scripts/e2e-select.mjs`, mapped in
   or the develop stages change (the selector names it then), with
   `--fully-parallel` so its samples run side by side.
 - To tell whether a failure was already there, run the spec against
-  production, `npm run test:e2e:prod -- <spec>` (Lopsy) or
+  production, `pnpm run test:e2e:prod <spec>` (Lopsy) or
   `test:e2e:prod:photos` (Photonamous), not a build of the base branch.
   Few specs can run there: `scripts/e2e-prod.mjs` lists them and says
   why the rest cannot. Production runs main, so for a PR stacked on an

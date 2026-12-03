@@ -11,7 +11,7 @@ the reason each exception exists and the plan to retire it.
 New code **must not** introduce new violations. Reduce, don't grow.
 
 The authoritative per-file budget is `apps/lopsy-web/scripts/check-pixel-debt.mjs`,
-which runs as part of `npm run lint`. This doc explains the *why* behind
+which runs as part of `pnpm run lint`. This doc explains the *why* behind
 each category; the script enforces the *how many*.
 
 ---
@@ -194,7 +194,7 @@ implementation plan, or it does not land.
 ## Enforcement
 
 The linter rule lives at `apps/lopsy-web/scripts/check-pixel-debt.mjs` and runs as part
-of `npm run lint`. It rejects `new ImageData`, `new Uint8ClampedArray`,
+of `pnpm run lint`. It rejects `new ImageData`, `new Uint8ClampedArray`,
 and `new Float32Array` outside an explicit allowlist. The allowlist is
 the canonical, machine-readable shape of this document — its comments
 mirror the section headings above. When you add an allowlist entry,

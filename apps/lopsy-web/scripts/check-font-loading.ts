@@ -25,7 +25,7 @@
  * the first url() exactly like the app does. A Chrome UA is sent to
  * fonts.googleapis.com so we get the same woff2-flavored CSS the browser gets.
  *
- * Run: npx tsx scripts/check-font-loading.ts [--all-weights] [--limit N] [--family "Name"]
+ * Run: pnpm dlx tsx scripts/check-font-loading.ts [--all-weights] [--limit N] [--family "Name"]
  * Report: .context/font-check-report.json
  */
 

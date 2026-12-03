@@ -6,8 +6,8 @@
  * base (main, deployed on merge). It cannot stand in for an unmerged branch
  * a PR is stacked on.
  *
- *   npm run test:e2e:prod -- blog.spec.ts            # Lopsy
- *   npm run test:e2e:prod:photos -- site.spec.ts     # Photonamous
+ *   pnpm run test:e2e:prod blog.spec.ts            # Lopsy
+ *   pnpm run test:e2e:prod:photos site.spec.ts     # Photonamous
  *   node scripts/e2e-prod.mjs lopsy                  # every spec that can run there
  *
  * Most specs cannot. Lopsy's drive the editor through the dev hooks
@@ -71,7 +71,7 @@ export const production = {
           },
           {
             title: /Photonamous loads with its CSP and no COOP|a deep link gets the app/,
-            why: 'fails on any failed load, and Cloudflare\'s analytics beacon (static.cloudflareinsights.com) is blocked on some machines, this one included; npm run test:e2e:site checks the same headers on the build',
+            why: 'fails on any failed load, and Cloudflare\'s analytics beacon (static.cloudflareinsights.com) is blocked on some machines, this one included; pnpm run test:e2e:site checks the same headers on the build',
           },
         ],
       },
@@ -128,7 +128,9 @@ export function refusal(appName, name, root) {
 
 function main() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const [appName, ...rest] = process.argv.slice(2);
+  const [appName, ...given] = process.argv.slice(2);
+  // `pnpm run test:e2e:prod -- x.spec.ts` hands the script its `--` too.
+  const rest = given[0] === '--' ? given.slice(1) : given;
   const app = production[appName];
   if (!app) {
     console.error('usage: e2e-prod.mjs <lopsy|photonamous> [spec...] [-- playwright options]');
@@ -151,7 +153,7 @@ function main() {
   }
   console.log(`Running ${names.join(', ')} against ${process.env.E2E_PROD_URL ?? app.url}`);
 
-  const result = spawnSync('npx', ['playwright', 'test', '-c', 'playwright.prod.config.ts', ...passThrough], {
+  const result = spawnSync('pnpm', ['exec', 'playwright', 'test', '-c', 'playwright.prod.config.ts', ...passThrough], {
     cwd: join(root, app.dir),
     stdio: 'inherit',
     env: { ...process.env, E2E_PROD_SPECS: names.join(',') },

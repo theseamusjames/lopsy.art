@@ -55,7 +55,7 @@ Not committed (too large, and not the repository's):
 
 ## Recording it again
 
-From the repository root, with the engine built (`npm run wasm:build`):
+From the repository root, with the engine built (`pnpm run wasm:build`):
 
 ```bash
 # 1. The library's photos: JPEGs only (step 3 of "Why it is built this way")
@@ -66,13 +66,13 @@ cd apps/photonamous
 REEL_PHOTOS=/tmp/reel-library \
 REEL_HERO=<path to>/DSCF8078.RAF \
 REEL_MASTER=<somewhere git-ignored>/demo-reel-master.mp4 \
-  npx playwright test -c e2e/demo-reel.config.ts
+  pnpm exec playwright test -c e2e/demo-reel.config.ts
 
 # 3. Delete /tmp/reel-library.
 ```
 
 It needs macOS (`sips` scales the end photograph), ffmpeg with `libsvtav1`
-and `libx264`, and Playwright's full Chromium (`npx playwright install
+and `libx264`, and Playwright's full Chromium (`pnpm exec playwright install
 chromium`). A run prints each shot's frame count and how much it was sped
 up, then the three files' sizes. `REEL_END` names another photograph for
 the end card (default `e2e/demo-reel-end.jpg`).

@@ -5,7 +5,7 @@
  * google/fonts GitHub repo (so the runtime loader fetches exactly one URL
  * instead of probing filename conventions), and matches preview images.
  *
- * Run: npx tsx scripts/generate-font-catalog.ts
+ * Run: pnpm dlx tsx scripts/generate-font-catalog.ts
  *
  * Preview images come from the getstencil repo, which is abandoned (last
  * commit Oct 2023) — by default previewFile values are carried over from

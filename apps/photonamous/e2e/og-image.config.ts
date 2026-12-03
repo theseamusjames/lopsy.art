@@ -10,11 +10,11 @@ import { hardwareGpuArgs, rendererEnv } from './gpu-args';
  * after. Not a test.
  * From apps/photonamous:
  *
- *   OG_RAW=<DSCF8078.RAF> VITE_PORT=5189 npx playwright test -c e2e/og-image.config.ts
+ *   OG_RAW=<DSCF8078.RAF> VITE_PORT=5189 pnpm exec playwright test -c e2e/og-image.config.ts
  *
  * og-image.record.ts says what it does and what else it reads;
  * docs/photonamous-setup.md has the recipe. Needs Playwright's full
- * Chromium (`npx playwright install chromium`), which draws with the
+ * Chromium (`pnpm exec playwright install chromium`), which draws with the
  * machine's GPU: a 40 MP RAW at full size needs it. OG_WORK moves
  * Playwright's own output (default test-results/og-image-work).
  */
@@ -47,7 +47,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `npx vite --port ${port} --strictPort`,
+    command: `pnpm exec vite --port ${port} --strictPort`,
     cwd: join(here, '..'),
     port,
     env: rendererEnv,

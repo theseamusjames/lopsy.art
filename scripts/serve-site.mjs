@@ -27,7 +27,7 @@ const dir = resolve(root, arg('--dir', 'apps/photonamous/dist'));
 const port = Number(arg('--port', process.env.PORT ?? '4180'));
 const host = arg('--host', process.env.SITE_HOST ?? '127.0.0.1');
 if (!existsSync(join(dir, 'index.html')) && !existsSync(join(dir, '_redirects'))) {
-  console.error(`serve-site: ${dir} has no site in it. Build it first (npm run build:photos, or npm run build for Lopsy).`);
+  console.error(`serve-site: ${dir} has no site in it. Build it first (pnpm run build:photos, or pnpm run build for Lopsy).`);
   process.exit(1);
 }
 

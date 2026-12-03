@@ -138,14 +138,14 @@ export default defineConfig({
   projects: suiteBrowser === 'chromium' ? chromiumProjects : otherEngineProjects(suiteBrowser),
   webServer: [
     {
-      command: `npx vite --port ${port} --strictPort`,
+      command: `pnpm exec vite --port ${port} --strictPort`,
       port,
       reuseExistingServer: false,
       timeout: 120_000,
       env: rendererEnv,
     },
     {
-      command: `npx vite --port ${drivePort} --strictPort`,
+      command: `pnpm exec vite --port ${drivePort} --strictPort`,
       port: drivePort,
       reuseExistingServer: false,
       timeout: 120_000,

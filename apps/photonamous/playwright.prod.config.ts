@@ -5,7 +5,7 @@ import { productionRun } from '../../scripts/e2e-prod.mjs';
 
 /**
  * The specs that can run against production, against photonamous.com:
- * whether a failure is already there (`npm run test:e2e:prod:photos --
+ * whether a failure is already there (`pnpm run test:e2e:prod:photos --
  * <spec>`, at the repository root). The list, the tests left out and why
  * the other specs cannot run there are in scripts/e2e-prod.mjs. No server
  * is started. The browser's renderer flags follow PHOTONAMOUS_RENDERER as

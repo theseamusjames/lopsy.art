@@ -1,6 +1,6 @@
 /**
  * Scale benchmark (spec 11: 50,000 photos). Skipped unless LOPSY_BENCH=1:
- *   LOPSY_BENCH=1 npx vitest run src/library/scale.bench.test.ts
+ *   LOPSY_BENCH=1 pnpm exec vitest run src/library/scale.bench.test.ts
  * from packages/photos-core. Prints a table of timings and sizes.
  */
 import { describe, expect, it } from "vitest";

@@ -31,7 +31,7 @@ if (!baselineDir || !currentDir || Number.isNaN(tolerance)) {
   process.exit(2);
 }
 if (!existsSync(baselineDir)) {
-  console.error(`No baseline at ${baselineDir}. Record one on main first: npm run parity:record`);
+  console.error(`No baseline at ${baselineDir}. Record one on main first: pnpm run parity:record`);
   process.exit(2);
 }
 

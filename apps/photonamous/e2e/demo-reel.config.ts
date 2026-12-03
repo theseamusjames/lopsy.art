@@ -11,7 +11,7 @@ import { hardwareGpuArgs, rendererEnv } from './gpu-args';
  * From apps/photonamous:
  *
  *   REEL_PHOTOS=<library folder> REEL_HERO=<DSCF8078.RAF> \
- *     npx playwright test -c e2e/demo-reel.config.ts
+ *     pnpm exec playwright test -c e2e/demo-reel.config.ts
  *
  * - REEL_PHOTOS: the JPEGs the library is filled with
  *   (scripts/demo-reel-library.mjs builds the folder from your photos).
@@ -23,7 +23,7 @@ import { hardwareGpuArgs, rendererEnv } from './gpu-args';
  *   (a gigabyte or two: delete them after).
  *
  * Needs macOS (sips), ffmpeg with libsvtav1 and libx264 on the PATH, and
- * Playwright's full Chromium (`npx playwright install chromium`): its new
+ * Playwright's full Chromium (`pnpm exec playwright install chromium`): its new
  * headless mode draws with the machine's GPU, which the engine needs to
  * edit at speed. The app runs on its own dev server with Google Drive
  * served by photos-core's fake Drive, so nothing touches Google.
@@ -59,7 +59,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `npx vite --port ${port} --strictPort`,
+    command: `pnpm exec vite --port ${port} --strictPort`,
     cwd: join(here, '..'),
     port,
     // Any client ID makes the start screen offer Google sign-in; the recording stubs Google itself.

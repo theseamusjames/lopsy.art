@@ -103,7 +103,7 @@ function readFrontmatter(
   if (finishedSrc && !finishedAlt) errors.push('`finished` needs a `finishedAlt` description.');
   if (project && !PROJECT_KEY_PATTERN.test(project)) {
     errors.push(
-      '`project` must be the R2 key of an uploaded project (tutorials/<slug>/<hash>/<file>.lopsy). Run `npm run tutorial:upload <slug>` to upload it and set this field.',
+      '`project` must be the R2 key of an uploaded project (tutorials/<slug>/<hash>/<file>.lopsy). Run `pnpm run tutorial:upload <slug>` to upload it and set this field.',
     );
   }
 

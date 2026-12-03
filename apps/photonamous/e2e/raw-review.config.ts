@@ -11,7 +11,7 @@ import { gpuArgs, hardwareGpuArgs, isHardwareGpu, rendererEnv } from './gpu-args
  *
  *   LOPSY_ARW_SAMPLES=<dir> LOPSY_DNG_SAMPLES=<dir> LOPSY_DNG_ADOBE_SAMPLES=<dir> \
  *     LOPSY_DNG_CAMERA_SAMPLES=<dir> LOPSY_RAF_SAMPLES=<dir> \
- *     VITE_PORT=5186 npx playwright test -c e2e/raw-review.config.ts
+ *     VITE_PORT=5186 pnpm exec playwright test -c e2e/raw-review.config.ts
  *
  * raw-review.record.ts says what it saves and where. WebGPU unless
  * PHOTONAMOUS_RENDERER=webgl; the machine's GPU with
@@ -45,7 +45,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `npx vite --port ${port} --strictPort`,
+    command: `pnpm exec vite --port ${port} --strictPort`,
     cwd: join(here, '..'),
     port,
     env: rendererEnv,

@@ -8,7 +8,7 @@ dist
 .env.*
 *.env
 
-# Tutorial projects live in R2 (npm run tutorial:upload), never in git.
+# Tutorial projects live in R2 (pnpm run tutorial:upload), never in git.
 apps/lopsy-web/tutorials/**/*.lopsy
 *.local
 .DS_Store
@@ -21,7 +21,7 @@ apps/lopsy-web/src/engine-wasm/pkg-wgpu/
 
 # Playwright test artifacts
 test-results/
-# Engine-output checkpoints from npm run parity:record / parity:check
+# Engine-output checkpoints from pnpm run parity:record / parity:check
 .parity/
 # Step screenshots the parity compositions write on every run
 apps/lopsy-web/e2e/screenshots/comp2-*.png

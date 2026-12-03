@@ -27,7 +27,7 @@ function wasmFreshnessCheck(): Plugin {
         wasmMtime = statSync(wasmFile).mtimeMs;
       } catch {
         this.warn(
-          '\x1b[33m⚠ WASM build output not found. Run: npm run wasm:build\x1b[0m',
+          '\x1b[33m⚠ WASM build output not found. Run: pnpm run wasm:build\x1b[0m',
         );
         return;
       }
@@ -61,7 +61,7 @@ function wasmFreshnessCheck(): Plugin {
       if (newerFiles.length > 0) {
         this.warn(
           `\x1b[33m⚠ WASM build is stale — ${newerFiles.length} source file(s) are newer than the WASM output.\n` +
-          `  Run: npm run wasm:build\n` +
+          `  Run: pnpm run wasm:build\n` +
           `  Changed: ${newerFiles.slice(0, 5).join(', ')}${newerFiles.length > 5 ? ` (+${newerFiles.length - 5} more)` : ''}\x1b[0m`,
         );
       }

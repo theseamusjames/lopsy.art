@@ -22,28 +22,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
 
       - name: Install wasm-pack
         run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
 
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
 
       # Lopsy offers the handoff (File > Add to Photonamous, Grade in
       # Photonamous, ?photos-handoff=) only when its build names Photonamous'
       # URL, and trusts only that origin.
       - name: Build Lopsy
-        run: npm run build
+        run: pnpm run build
         env:
           VITE_PHOTONAMOUS_URL: ${{ vars.DEPLOY_PHOTONAMOUS == 'true' && (vars.PHOTONAMOUS_URL || 'https://photonamous.com/') || '' }}
 
-      # Tutorial projects live only in R2 (uploaded with `npm run
+      # Tutorial projects live only in R2 (uploaded with `pnpm run
       # tutorial:upload`), so no published link may point at a missing one.
       - name: Check tutorial projects are on R2
-        run: npm run tutorial:check
+        run: pnpm run tutorial:check
 
       - name: Deploy Lopsy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
@@ -58,7 +59,7 @@ jobs:
       # client ID, Photonamous offers local storage only.
       - name: Build Photonamous
         if: vars.DEPLOY_PHOTONAMOUS == 'true'
-        run: npm run build:photos
+        run: pnpm run build:photos
         env:
           VITE_LOPSY_URL: ${{ vars.LOPSY_URL || 'https://lopsy.art/' }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.PHOTONAMOUS_GOOGLE_CLIENT_ID }}

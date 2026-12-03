@@ -103,7 +103,7 @@ e2e/                # Playwright end-to-end tests
 ```
 
 The Rust engine is not in this directory: it is `../../engine/`, built
-into `src/engine-wasm/pkg/` by `npm run wasm:build`. Neither is the UI this
+into `src/engine-wasm/pkg/` by `pnpm run wasm:build`. Neither is the UI this
 app shares with Photonamous: the design tokens, reset and fonts, the Slider
 and the rest of `@lopsy/ui` are in `../../packages/ui/` (its `README.md`
 lists them). `src/main.tsx` imports the three stylesheets from there.
@@ -133,7 +133,7 @@ own rules, including how to add a function JS can call, are in
 
 ### Two builds, one page
 
-`npm run build` builds the engine twice: WebGL (`pkg/`, the default) and
+`pnpm run build` builds the engine twice: WebGL (`pkg/`, the default) and
 wgpu (`pkg-wgpu/`). `wasm-bridge.ts` imports `./pkg/lopsy_wasm`, which
 Vite resolves to a generated module (`scripts/vite-plugin-renderer.ts`,
 source in `src/engine-wasm/renderer-selector.ts`) that forwards each call
@@ -369,31 +369,31 @@ from the fixed list. Tests swap the tracker with `setTracker` and a
 
 ## Commands
 
-Every `npm run` script works from here or from the repository root, which
+Every `pnpm run` script works from here or from the repository root, which
 forwards to this package, except `dev`: at the root it starts Photonamous
-too, and `npm run dev:lopsy` there starts Lopsy alone. Tools run directly
-(`npx playwright test`, `npx tsc`, `npx vitest`) must be run from this
+too, and `pnpm run dev:lopsy` there starts Lopsy alone. Tools run directly
+(`pnpm exec playwright test`, `pnpm exec tsc`, `pnpm exec vitest`) must be run from this
 directory: the configs are here.
 
 ```bash
-npm run dev          # Start Vite dev server (at the root: npm run dev:lopsy)
-npm run build        # Production build
-npm run test         # Run Vitest unit tests
-npm run test:e2e     # Run Playwright E2E tests
-npm run storybook    # Start Storybook dev server
-npm run lint         # ESLint
-npm run typecheck    # tsc --noEmit
+pnpm run dev          # Start Vite dev server (at the root: pnpm run dev:lopsy)
+pnpm run build        # Production build
+pnpm run test         # Run Vitest unit tests
+pnpm run test:e2e     # Run Playwright E2E tests
+pnpm run storybook    # Start Storybook dev server
+pnpm run lint         # ESLint
+pnpm run typecheck    # tsc --noEmit
 
-# Rust/WASM engine — ALWAYS use npm run, never call wasm-pack directly
-npm run wasm:build
-npm run wasm:build:wgpu   # the wgpu backend, into src/engine-wasm/pkg-wgpu. A page loads it for
+# Rust/WASM engine — ALWAYS use pnpm run, never call wasm-pack directly
+pnpm run wasm:build
+pnpm run wasm:build:wgpu   # the wgpu backend, into src/engine-wasm/pkg-wgpu. A page loads it for
                           # /?renderer=wgpu, or every page does with LOPSY_RENDERER=wgpu
-npm run wasm:build:e2e    # for e2e runs: the `e2e` cargo profile (no LTO) and no wasm-opt, into
+pnpm run wasm:build:e2e    # for e2e runs: the `e2e` cargo profile (no LTO) and no wasm-opt, into
                           # the same pkg; renders exactly as the release build. Also wasm:build:wgpu:e2e
 
-LOPSY_RENDERER=wgpu npm run test:e2e   # the e2e suite on the wgpu build
-LOPSY_GPU=hardware npx playwright test e2e/brush-perf-6k.spec.ts   # on the real GPU, either renderer
-npm run test:e2e:prod -- blog.spec.ts   # a spec against lopsy.art (playwright.prod.config.ts): was it failing already?
+LOPSY_RENDERER=wgpu pnpm run test:e2e   # the e2e suite on the wgpu build
+LOPSY_GPU=hardware pnpm exec playwright test e2e/brush-perf-6k.spec.ts   # on the real GPU, either renderer
+pnpm run test:e2e:prod blog.spec.ts   # a spec against lopsy.art (playwright.prod.config.ts): was it failing already?
                                         # Only the specs listed in ../../scripts/e2e-prod.mjs can run there
 ```
 

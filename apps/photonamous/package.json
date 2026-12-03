@@ -17,10 +17,10 @@
     "build-storybook": "storybook build"
   },
   "dependencies": {
-    "@lopsy/handoff": "*",
-    "@lopsy/tracking": "*",
-    "@lopsy/photos-core": "*",
-    "@lopsy/ui": "*",
+    "@lopsy/handoff": "workspace:*",
+    "@lopsy/tracking": "workspace:*",
+    "@lopsy/photos-core": "workspace:*",
+    "@lopsy/ui": "workspace:*",
     "lucide-react": "0.577.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",

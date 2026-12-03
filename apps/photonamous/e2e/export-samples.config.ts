@@ -8,7 +8,7 @@ import { gpuArgs, hardwareGpuArgs, isHardwareGpu, rendererEnv } from './gpu-args
  * borders and the film edge, from photos of your choosing, for looking at.
  * Not a test. From apps/photonamous:
  *
- *   EXPORT_PHOTOS=<folder of JPEGs> VITE_PORT=5306 npx playwright test -c e2e/export-samples.config.ts
+ *   EXPORT_PHOTOS=<folder of JPEGs> VITE_PORT=5306 pnpm exec playwright test -c e2e/export-samples.config.ts
  *
  * export-samples.record.ts says what it makes. EXPORT_OUT is where the
  * pictures go (default test-results/export-samples).
@@ -42,7 +42,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `npx vite --port ${port} --strictPort`,
+    command: `pnpm exec vite --port ${port} --strictPort`,
     cwd: join(here, '..'),
     port,
     env: rendererEnv,

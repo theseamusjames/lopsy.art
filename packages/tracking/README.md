@@ -102,5 +102,5 @@ Policy.
 ## Commands
 
 ```bash
-npm run test:tracking        # from the repository root; also typecheck:tracking, lint:tracking
+pnpm run test:tracking        # from the repository root; also typecheck:tracking, lint:tracking
 ```

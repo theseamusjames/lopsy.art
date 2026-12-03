@@ -22,7 +22,7 @@ you change what users see).
 | `packages/photos-core/src/import/types.ts` | Import contracts |
 | `packages/ui/` | `@lopsy/ui`, shared with Lopsy: tokens, reset and fonts, the Slider, the Menu, the Drawer, the status bar, and the keyboard and focus helpers (`a11y/`) |
 
-The engine is the wasm package `npm run wasm:build` (or `wasm:build:dev`)
+The engine is the wasm package `pnpm run wasm:build` (or `wasm:build:dev`)
 writes into `apps/lopsy-web/src/engine-wasm/pkg/` (WebGL) and
 `pkg-wgpu/` (WebGPU); this app imports it as `@lopsy/engine-pkg/…`. It
 moves to a shared package in Phase 0 of the spec; until then, read it
@@ -499,28 +499,28 @@ there is a document, a drag or an import.
 ## Commands
 
 ```bash
-npm run wasm:build:e2e     # the engine for e2e runs, once (or after engine changes); wasm:build:wgpu:e2e for WebGPU
-npm run dev:photonamous    # http://localhost:5174; npm run dev starts Lopsy with it
-npm run test:photos        # Vitest: packages/ui, photos-core, then the app
-npm run typecheck:photos
-npm run lint:photos
-npm run storybook:photos        # Storybook on port 6007
-npm run build-storybook:photos  # static build (storybook-static/; delete it after)
-npm run test:e2e:photos    # Playwright, on WebGPU (the app's default)
-PHOTONAMOUS_RENDERER=webgl npm run test:e2e:photos   # Playwright on WebGL
-PHOTONAMOUS_BROWSER=firefox npm run test:e2e:photos  # in Playwright's Firefox (or webkit); both run WebGL
-npm run test:e2e:prod:photos -- site.spec.ts   # against photonamous.com: was it failing already? (docs/photonamous-setup.md, section 5)
+pnpm run wasm:build:e2e     # the engine for e2e runs, once (or after engine changes); wasm:build:wgpu:e2e for WebGPU
+pnpm run dev:photonamous    # http://localhost:5174; pnpm run dev starts Lopsy with it
+pnpm run test:photos        # Vitest: packages/ui, photos-core, then the app
+pnpm run typecheck:photos
+pnpm run lint:photos
+pnpm run storybook:photos        # Storybook on port 6007
+pnpm run build-storybook:photos  # static build (storybook-static/; delete it after)
+pnpm run test:e2e:photos    # Playwright, on WebGPU (the app's default)
+PHOTONAMOUS_RENDERER=webgl pnpm run test:e2e:photos   # Playwright on WebGL
+PHOTONAMOUS_BROWSER=firefox pnpm run test:e2e:photos  # in Playwright's Firefox (or webkit); both run WebGL
+pnpm run test:e2e:prod:photos site.spec.ts   # against photonamous.com: was it failing already? (docs/photonamous-setup.md, section 5)
 
 # The production build, as photonamous.com serves it (spec 6.3)
-npm run build:photos       # apps/photonamous/dist; the engine must be built first
-npm run serve:photos       # that dist/ the way Cloudflare Pages serves it (_redirects, _headers), port 4180
-npm run test:e2e:site      # builds, runs site.spec.ts and offline.spec.ts against it (playwright.site.config.ts), cleans up
+pnpm run build:photos       # apps/photonamous/dist; the engine must be built first
+pnpm run serve:photos       # that dist/ the way Cloudflare Pages serves it (_redirects, _headers), port 4180
+pnpm run test:e2e:site      # builds, runs site.spec.ts and offline.spec.ts against it (playwright.site.config.ts), cleans up
 
 # The start screen's video, recorded from the app: docs/photonamous-demo-reel.md has the whole recipe
-REEL_PHOTOS=<library folder> REEL_HERO=<DSCF8078.RAF> npm exec -w photonamous -- playwright test -c e2e/demo-reel.config.ts
+REEL_PHOTOS=<library folder> REEL_HERO=<DSCF8078.RAF> pnpm --filter photonamous exec playwright test -c e2e/demo-reel.config.ts
 
 # The link preview, public/og-image.jpg, made from the app (docs/photonamous-setup.md, section 3)
-OG_RAW=<DSCF8078.RAF> npm exec -w photonamous -- playwright test -c e2e/og-image.config.ts
+OG_RAW=<DSCF8078.RAF> pnpm --filter photonamous exec playwright test -c e2e/og-image.config.ts
 ```
 
 The service worker (`src/sw/`, emitted as `/sw.js` by

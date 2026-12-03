@@ -88,7 +88,7 @@ function formatProfile(
 // ANGLE with no backend named picks the platform's own GPU backend (Metal on
 // macOS); `--use-gl=angle` has to stay, because without it the headless shell
 // creates no WebGL context at all. For numbers worth comparing, run this spec
-// on its own: `npx playwright test brush-perf-6k --project=chromium --workers=1`.
+// on its own: `pnpm exec playwright test brush-perf-6k --project=chromium --workers=1`.
 test.use({
   launchOptions: {
     args: ['--use-gl=angle', '--enable-webgl', '--ignore-gpu-blocklist'],

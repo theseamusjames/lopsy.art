@@ -141,10 +141,10 @@ describe('selectSpecs', () => {
   });
 
   it('runs both smoke sets for a path the map cannot place', () => {
-    const result = select(['package-lock.json']);
+    const result = select(['pnpm-lock.yaml']);
     expect(specs(result, 'lopsy')).toEqual(['e2e/history.spec.ts', 'e2e/tools.spec.ts']);
     expect(specs(result, 'photonamous')).toEqual(['e2e/renderer.spec.ts']);
-    expect(result.paths.unplaced).toEqual(['package-lock.json']);
+    expect(result.paths.unplaced).toEqual(['pnpm-lock.yaml']);
   });
 
   it('runs nothing for documentation, ignored files or unit tests', () => {
@@ -185,7 +185,7 @@ describe('selectSpecs', () => {
   });
 
   it('gives each spec its recorded time', () => {
-    const result = select(['package-lock.json']);
+    const result = select(['pnpm-lock.yaml']);
     expect(result.apps.lopsy.specs.map((s) => s.seconds)).toEqual([75, 40]);
     expect(result.apps.photonamous.specs.map((s) => s.seconds)).toEqual([null]);
     expect(formatReport(result)).toContain('lopsy: 2 specs, 1.9 min of recorded test time');

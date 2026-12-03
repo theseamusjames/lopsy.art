@@ -22,8 +22,8 @@ const samplePath = resolve(import.meta.dirname, '..', 'sample.jpg');
  * with group adjustments.
  *
  * Run:
- *   npx playwright test e2e/memory-retouch-session.spec.ts --project=chromium
- *   npx playwright test e2e/memory-retouch-session.spec.ts --project=chromium --headed  # real GPU
+ *   pnpm exec playwright test e2e/memory-retouch-session.spec.ts --project=chromium
+ *   pnpm exec playwright test e2e/memory-retouch-session.spec.ts --project=chromium --headed  # real GPU
  */
 
 function formatMB(bytes: number): string {

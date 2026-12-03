@@ -16,11 +16,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Plain Node, no install: the script only uses built-ins.
-      - run: npm run tutorial:check
+      # No install: the script only uses Node's built-ins.
+      - run: pnpm run tutorial:check
 
   wasm-build:
     name: Build WASM engine
@@ -28,10 +29,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
 
       # Both builds: Photonamous runs WebGPU by default and WebGL where it is
       # not offered. The key's prefix changed when pkg-wgpu joined, so no
@@ -63,20 +65,20 @@ jobs:
 
       - name: Install dependencies
         if: steps.wasm-cache.outputs.cache-hit != 'true'
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Build WASM
         if: steps.wasm-cache.outputs.cache-hit != 'true'
-        run: npm run wasm:build
+        run: pnpm run wasm:build
 
       - name: Check engine bundle size
-        run: npm run wasm:size
+        run: pnpm run wasm:size
 
       # The wgpu backend: Lopsy loads it for ?renderer=wgpu, Photonamous by
       # default. Its size is shown as it grows.
       - name: Build WASM (wgpu backend)
         if: steps.wasm-cache.outputs.cache-hit != 'true'
-        run: npm run wasm:build:wgpu
+        run: pnpm run wasm:build:wgpu
 
       - name: Show wgpu bundle size
         run: wc -c apps/lopsy-web/src/engine-wasm/pkg-wgpu/lopsy_wasm_bg.wasm apps/lopsy-web/src/engine-wasm/pkg-wgpu/lopsy_wasm.js
@@ -101,6 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -116,14 +119,14 @@ jobs:
           restore-keys: |
             cargo-test-${{ runner.os }}-
 
-      # Plain Node, no install: the script only runs cargo.
-      - run: npm run wasm:test
+      # No install: the script only runs cargo.
+      - run: pnpm run wasm:test
 
       # The wgpu backend's own tests: every uniform struct against the
       # layout naga computed for its shader, and the render tests, which
       # skip themselves on a runner with no GPU.
       - name: Rust tests (wgpu backend)
-        run: npm run wasm:test:wgpu
+        run: pnpm run wasm:test:wgpu
 
   wgsl-check:
     name: WGSL compiles on WebGPU
@@ -134,10 +137,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
 
       - name: Cache cargo registry, git, and target
         uses: actions/cache@v4
@@ -151,13 +155,13 @@ jobs:
             cargo-shaderc-${{ runner.os }}-
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: pnpm --filter lopsy-web exec playwright install --with-deps chromium
 
       # naga accepting a shader does not prove WebGPU will: see the script.
-      - run: npm run wgsl:check
+      - run: pnpm run wgsl:check
 
   lint:
     name: Lint (ESLint + pixel-debt)
@@ -165,18 +169,19 @@ jobs:
     needs: wasm-build
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - name: Download WASM pkg artifact
         uses: actions/download-artifact@v4
         with:
           name: wasm-pkg
           path: apps/lopsy-web/src/engine-wasm/pkg
-      - run: npm run lint
+      - run: pnpm run lint
 
   typecheck:
     name: Typecheck
@@ -184,18 +189,19 @@ jobs:
     needs: wasm-build
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - name: Download WASM pkg artifact
         uses: actions/download-artifact@v4
         with:
           name: wasm-pkg
           path: apps/lopsy-web/src/engine-wasm/pkg
-      - run: npm run typecheck
+      - run: pnpm run typecheck
 
   photos:
     name: Photonamous (typecheck, lint, unit tests)
@@ -203,12 +209,13 @@ jobs:
     needs: wasm-build
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - name: Download WASM pkg artifact
         uses: actions/download-artifact@v4
         with:
@@ -221,15 +228,15 @@ jobs:
           name: wasm-pkg-wgpu
           path: apps/lopsy-web/src/engine-wasm/pkg-wgpu
       # Each of these checks packages/ui (@lopsy/ui, which Lopsy uses too) first.
-      - run: npm run typecheck:photos
-      - run: npm run lint:photos
-      - run: npm run test:photos
-      - run: npm run typecheck -w @lopsy/handoff
-      - run: npm run lint -w @lopsy/handoff
-      - run: npm run test -w @lopsy/handoff
-      - run: npm run typecheck -w @lopsy/tracking
-      - run: npm run lint -w @lopsy/tracking
-      - run: npm run test -w @lopsy/tracking
+      - run: pnpm run typecheck:photos
+      - run: pnpm run lint:photos
+      - run: pnpm run test:photos
+      - run: pnpm --filter @lopsy/handoff run typecheck
+      - run: pnpm --filter @lopsy/handoff run lint
+      - run: pnpm --filter @lopsy/handoff run test
+      - run: pnpm --filter @lopsy/tracking run typecheck
+      - run: pnpm --filter @lopsy/tracking run lint
+      - run: pnpm --filter @lopsy/tracking run test
 
   test:
     name: Unit tests (Vitest)
@@ -237,20 +244,21 @@ jobs:
     needs: wasm-build
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - name: Download WASM pkg artifact
         uses: actions/download-artifact@v4
         with:
           name: wasm-pkg
           path: apps/lopsy-web/src/engine-wasm/pkg
-      - run: npm run test
+      - run: pnpm run test
       # The e2e selector's own tests (scripts/e2e-select.mjs).
-      - run: npm run test:scripts
+      - run: pnpm run test:scripts
 
   # The Playwright specs this PR's changes can affect, chosen by
   # scripts/e2e-select.mjs from scripts/e2e-map.mjs; its log says why each
@@ -298,12 +306,13 @@ jobs:
       matrix: ${{ fromJSON(needs.e2e-select.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, pnpm from packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - name: Download WASM pkg artifact
         uses: actions/download-artifact@v4
         with:
@@ -316,7 +325,7 @@ jobs:
           name: wasm-pkg-wgpu
           path: apps/lopsy-web/src/engine-wasm/pkg-wgpu
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: pnpm --filter lopsy-web exec playwright install --with-deps chromium
       # Two workers on the runner's four cores: SwiftShader uses several
       # threads a page. Lopsy's mobile-chrome project matches only its
       # mobile-*.spec.ts; Firefox is left out.
@@ -329,7 +338,7 @@ jobs:
           PROJECTS: ${{ matrix.app == 'lopsy' && '--project=chromium --project=mobile-chrome' || '' }}
         run: |
           # shellcheck disable=SC2086
-          npx playwright test $SPECS $PROJECTS --workers=2 --pass-with-no-tests --reporter=list,html
+          pnpm exec playwright test $SPECS $PROJECTS --workers=2 --pass-with-no-tests --reporter=list,html
       - name: Upload the Playwright report
         if: failure()
         uses: actions/upload-artifact@v4

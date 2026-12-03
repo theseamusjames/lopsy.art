@@ -31,7 +31,7 @@ Lopsy supports canvases up to 32,000 x 32,000 pixels, Display P3 wide-gamut colo
 | `engine/` | The Rust rendering engine, and the hosts that embed it: `hosts/wasm` for the browser, `hosts/cli` for the command line |
 | `docs/` | Documents about the repository as a whole |
 
-`npm` scripts run from the repository root, which forwards them to the app.
+`pnpm run` scripts run from the repository root, which forwards them to the app (`pnpm install --frozen-lockfile` first).
 
 ## Contributing
 

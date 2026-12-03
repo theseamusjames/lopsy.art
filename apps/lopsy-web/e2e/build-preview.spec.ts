@@ -1,6 +1,6 @@
 /**
  * Smoke test of the production build (the `preview` project, LOPSY_PREVIEW=1,
- * `npm run test:e2e:preview`): every other spec runs on the dev server, where
+ * `pnpm run test:e2e:preview`): every other spec runs on the dev server, where
  * the dev hooks exist and nothing is built. Here the editor loads from
  * dist/index.html with `window.lopsy` as its only API.
  */

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Size budget for the engine bundle, per docs/engine-migration-plan.md
-// ("Budgets"). Run after `npm run wasm:build`.
+// ("Budgets"). Run after `pnpm run wasm:build`.
 //
 // The migration reshapes most of the engine, so its download size is
 // checked on every PR rather than discovered at the end. This script
@@ -199,7 +199,7 @@ function percent(actual, budget) {
 }
 
 if (!existsSync(PKG)) {
-  console.error(`No engine build at ${PKG}. Run: npm run wasm:build`);
+  console.error(`No engine build at ${PKG}. Run: pnpm run wasm:build`);
   process.exit(2);
 }
 

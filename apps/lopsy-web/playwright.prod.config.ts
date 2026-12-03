@@ -4,7 +4,7 @@ import { productionRun } from '../../scripts/e2e-prod.mjs';
 
 /**
  * The specs that can run against production, against lopsy.art: whether a
- * failure is already there (`npm run test:e2e:prod -- <spec>`, at the
+ * failure is already there (`pnpm run test:e2e:prod <spec>`, at the
  * repository root). The list, the tests left out and why the other specs
  * cannot run there are in scripts/e2e-prod.mjs. No server is started.
  */

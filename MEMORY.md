@@ -162,7 +162,7 @@ non-latin subsets FIRST, so extracting the first `url()` yields a binary
 with no A–Z glyphs (use `extractFontUrlPreferLatin`); jsDelivr 403s any
 repo file over 20 MB (big CJK/emoji fonts must use the css2 fallback).
 Audit all ~1,940 fonts anytime with
-`npx tsx apps/lopsy-web/scripts/check-font-loading.ts` (~10s, HEAD-only, report in
+`pnpm dlx tsx apps/lopsy-web/scripts/check-font-loading.ts` (~10s, HEAD-only, report in
 `.context/font-check-report.json`).
 
 ## Local Font Access API (`queryLocalFonts`) gotchas
@@ -710,10 +710,10 @@ from an e2e test by warping a one-level-per-pixel grey ramp: each pixel's
 value is then the x it was pulled from.
 
 ## wasm-opt download blocked in the sandbox: use the dev build
-`npm run wasm:build` has wasm-pack download binaryen for `wasm-opt`; when
-the sandbox can't reach that GitHub release the build fails. `npm run
+`pnpm run wasm:build` has wasm-pack download binaryen for `wasm-opt`; when
+the sandbox can't reach that GitHub release the build fails. `pnpm run
 wasm:build:dev` skips `wasm-opt` and is enough for running e2e tests.
-`npm run wasm:build:noopt` is a release build without `wasm-opt`: a third of
+`pnpm run wasm:build:noopt` is a release build without `wasm-opt`: a third of
 the dev build's size and much faster at decoding (a 40 MP RAF is slow in the
 dev build). Use it for anything that opens real photos.
 
@@ -747,7 +747,7 @@ the store's `selection` deliberately holds the *pre-transform* mask and
 bounds; the float and the ants re-derive from it through `uiStore.transform`.
 
 ## Sandbox: Playwright wants a Chromium build that is not installed
-`npm run wgsl:check` (and any Playwright launch) can fail with "Executable
+`pnpm run wgsl:check` (and any Playwright launch) can fail with "Executable
 doesn't exist at /opt/pw-browsers/chromium_headless_shell-1208/..." while
 `/opt/pw-browsers` holds a different build (1243). Downloading browsers is
 blocked, so run a copy of the script that imports `@playwright/test` by
@@ -823,11 +823,11 @@ labels line up); Lopsy's toasts show their kind with a dot in its colour;
 tutorial notes are a tinted box.
 
 
-## Stopping a dev server that npm started: kill its process group
-`npm run dev` runs the script through `sh -c`, and on Linux (dash) that
-shell does not hand over to Vite: killing the npm process leaves Vite
-running, holding its port. `scripts/dev.mjs` (the root `npm run dev`)
-starts each app as its own process group and signals the group, so npm,
+## Stopping a dev server that pnpm started: kill its process group
+`pnpm run dev` runs the script through `sh -c`, and on Linux (dash) that
+shell does not hand over to Vite: killing the pnpm process leaves Vite
+running, holding its port. `scripts/dev.mjs` (the root `pnpm run dev`)
+starts each app as its own process group and signals the group, so pnpm,
 the shell and Vite stop together; it forwards Ctrl+C itself, since those
 groups don't get the terminal's.
 
@@ -914,7 +914,7 @@ catch both.
 
 ## The pixel-debt check also fails when a file has fewer allocations than its budget
 
-`scripts/check-pixel-debt.mjs` (run by `npm run lint`) fails when a file
+`scripts/check-pixel-debt.mjs` (run by `pnpm run lint`) fails when a file
 outside its allowlist gains a typed-array or `ImageData` allocation, when
 an allowlisted file exceeds its budget, and when an allowlisted file has
 FEWER than its budget. Moving such code from one file to another (out of
@@ -1279,7 +1279,7 @@ Bayer demosaic ran at 211 ns a pixel there and Markesteijn at 315.
 
 ## The e2e wasm build renders exactly what the release build does
 
-`npm run wasm:build:e2e` (and `wasm:build:wgpu:e2e`) builds the engine
+`pnpm run wasm:build:e2e` (and `wasm:build:wgpu:e2e`) builds the engine
 with the `e2e` cargo profile (release without LTO, 16 codegen units) and
 no wasm-opt. Rust does no fast-math, and it was checked (Dec 2026, WebGL):
 Lopsy's parity compositions gave the same 36 checkpoints byte for byte,
@@ -1296,3 +1296,21 @@ and the file runs in one worker. With `--fully-parallel --workers=4` the
 four ARW samples took 1.3 min instead of 3.7 min, with the same
 fingerprints. It needs the sample folders (LOPSY_*_SAMPLES) and skips
 itself without them, as in CI.
+
+## pnpm: what is different from npm here
+
+- pnpm is pinned in the root `package.json` (`packageManager`, 12.23.0
+  with its sha512). Node 22's corepack (0.32) cannot start pnpm 12, which
+  ships a native binary: install it with `npm i -g pnpm@12.23.0` (the one
+  use of npm left), or `pnpm/action-setup` in CI, which reads the field.
+- pnpm 12 records itself in `pnpm-lock.yaml` (a second YAML document,
+  `packageManagerDependencies`); that is not a dependency of the apps.
+- Install scripts are off unless `pnpm-workspace.yaml` allows them
+  (`allowBuilds`). esbuild's and @swc/core's are denied: their platform
+  packages carry the binaries, and both work without the scripts.
+- A workspace sees only what its own `package.json` declares. The root
+  declares vite (scripts/dev.mjs) and vitest (`test:scripts`), and
+  photos-core declares @playwright/test and vite for its browser tests.
+  Internal packages are `workspace:*`.
+- `pnpm run x -- y` hands the script the `--` as well: write
+  `pnpm run test:e2e:prod blog.spec.ts`, not `-- blog.spec.ts`.

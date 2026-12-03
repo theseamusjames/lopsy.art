@@ -13,7 +13,7 @@
  *   public/font-previews.bin           — concatenated WOFF2 bytes
  *   src/utils/font-previews-index.ts   — { [family]: { offset, length } }
  *
- * Run: npx tsx scripts/generate-font-previews.ts
+ * Run: pnpm dlx tsx scripts/generate-font-previews.ts
  *
  * Fetches per family: (1) css2 with text=Family to get the subset URL,
  * (2) the WOFF2 itself. Families that fail either step are logged and

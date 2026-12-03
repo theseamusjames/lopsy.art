@@ -8,10 +8,11 @@ unless it says otherwise.
 ## 1. Run it locally, without a Google account
 
 ```bash
-npm ci
-npm run wasm:build          # the engine's WebGL build; or wasm:build:noopt where wasm-opt cannot be downloaded
-npm run wasm:build:wgpu     # its WebGPU build, which the app uses where the browser has WebGPU (optional: WebGL without it)
-npm run dev:photonamous     # http://localhost:5174 (npm run dev starts Lopsy with it, section 2)
+npm i -g pnpm@12.23.0         # once: the pnpm root package.json pins (packageManager)
+pnpm install --frozen-lockfile
+pnpm run wasm:build          # the engine's WebGL build; or wasm:build:noopt where wasm-opt cannot be downloaded
+pnpm run wasm:build:wgpu     # its WebGPU build, which the app uses where the browser has WebGPU (optional: WebGL without it)
+pnpm run dev:photonamous     # http://localhost:5174 (pnpm run dev starts Lopsy with it, section 2)
 ```
 
 The engine build needs Rust and `wasm-pack` (root `CLAUDE.md`). It is
@@ -20,7 +21,7 @@ needed once, and again after engine changes.
 The dev server's start screen offers, under "Development builds only",
 two kinds of storage on this computer. A production build offers neither:
 it is Google Drive or nothing, unless it is built with
-`VITE_LOCAL_LIBRARIES=true`, as `npm run test:e2e:site` builds it.
+`VITE_LOCAL_LIBRARIES=true`, as `pnpm run test:e2e:site` builds it.
 
 - **This browser**: the browser's private file system (OPFS). Nothing is
   visible on disk.
@@ -52,24 +53,24 @@ is never touched.
 ## 2. Lopsy and Photonamous together (the handoff)
 
 ```bash
-npm run dev    # Lopsy on http://localhost:5173, Photonamous on http://localhost:5174
+pnpm run dev    # Lopsy on http://localhost:5173, Photonamous on http://localhost:5174
 ```
 
-`npm run dev` (`scripts/dev.mjs`) starts both dev servers and tells each
+`pnpm run dev` (`scripts/dev.mjs`) starts both dev servers and tells each
 the other's URL. The ports are fixed, because each app trusts only the
 other's origin: if one is taken, both stop and say which. Ctrl+C stops
-both. `npm run dev:lopsy` and `npm run dev:photonamous` start one alone.
+both. `pnpm run dev:lopsy` and `pnpm run dev:photonamous` start one alone.
 
 Lopsy talks to Photonamous only when its build names Photonamous' URL in
-`VITE_PHOTONAMOUS_URL`. Without it (`npm run dev:lopsy`, `npm run build`, and
+`VITE_PHOTONAMOUS_URL`. Without it (`pnpm run dev:lopsy`, `pnpm run build`, and
 production while Photonamous is not deployed) Lopsy is exactly as before: File →
-Add to Photonamous is hidden and `?photos-handoff=` is ignored. `npm run dev`
+Add to Photonamous is hidden and `?photos-handoff=` is ignored. `pnpm run dev`
 sets it to `http://localhost:5174/`, and the deploy workflow to
 `https://photonamous.com/` when `DEPLOY_PHOTONAMOUS` is `true` (section 4).
 A value in the shell or in `apps/lopsy-web/.env.local` wins over the one
-`npm run dev` sets, and keeps the handoff on under `npm run dev:lopsy` too.
+`pnpm run dev` sets, and keeps the handoff on under `pnpm run dev:lopsy` too.
 
-| Variable | In | Unset | `npm run dev` | Deployed |
+| Variable | In | Unset | `pnpm run dev` | Deployed |
 |---|---|---|---|---|
 | `VITE_LOPSY_URL` | `apps/photonamous/.env.local` | `http://localhost:5173/` in dev, `https://lopsy.art/` in a build | `http://localhost:5173/` | `https://lopsy.art/` |
 | `VITE_PHOTONAMOUS_URL` | `apps/lopsy-web/.env.local` | no handoff | `http://localhost:5174/` | `https://photonamous.com/` |
@@ -88,7 +89,7 @@ taken, move both and tell the Grade test where Lopsy is:
 ```bash
 cd apps/photonamous
 ROUNDTRIP_LOPSY_PORT=5186 ROUNDTRIP_PHOTOS_PORT=5187 ROUNDTRIP_LOPSY_URL=http://localhost:5186/ \
-  npx playwright test -c e2e/roundtrip.config.ts      # Photonamous on WebGPU; PHOTONAMOUS_RENDERER=webgl for WebGL
+  pnpm exec playwright test -c e2e/roundtrip.config.ts      # Photonamous on WebGPU; PHOTONAMOUS_RENDERER=webgl for WebGL
 ```
 
 ## 3. Google Cloud setup
@@ -155,7 +156,7 @@ data on a device apart from another's.
    VITE_GOOGLE_APP_ID=<project number>
    ```
 
-   Restart `npm run dev` or `npm run dev:photonamous`. The start screen now offers **Google
+   Restart `pnpm run dev` or `pnpm run dev:photonamous`. The start screen now offers **Google
    Drive** too. The library is created as `Photonamous/` in your My Drive.
 
 **The start screen's video** (`apps/photonamous/src/components/DemoReel/`)
@@ -170,10 +171,10 @@ Edit view in a 1200 × 630 window, with the trailer's hero photo
 split before and after, divider half way, the photo at 10 % so the glass
 fills the stage. It is drawn on the machine's GPU in sRGB at twice the
 size and scaled down. To make it again, from `apps/photonamous` (needs
-Playwright's full Chromium, `npx playwright install chromium`):
+Playwright's full Chromium, `pnpm exec playwright install chromium`):
 
 ```bash
-OG_RAW=<path to DSCF8078.RAF> VITE_PORT=5189 npx playwright test -c e2e/og-image.config.ts
+OG_RAW=<path to DSCF8078.RAF> VITE_PORT=5189 pnpm exec playwright test -c e2e/og-image.config.ts
 ```
 
 It writes `public/og-image.jpg`, and the same picture at 500 and 300 px
@@ -277,7 +278,7 @@ once, in this order:
    to the account that has `lopsy-art`:
 
    ```bash
-   npx wrangler pages project create photonamous --production-branch main
+   pnpm exec wrangler pages project create photonamous --production-branch main
    ```
 
    Or in the dashboard: Workers & Pages > Create > Pages > **Upload
@@ -362,31 +363,31 @@ an earlier deployment at once (Pages > the project > Deployments).
 To see the production build before pushing:
 
 ```bash
-npm run build:photos        # apps/photonamous/dist; the engine must be built (section 1)
-npm run serve:photos        # http://127.0.0.1:4180 (SITE_HOST=0.0.0.0 to share it), served the way Pages serves it
+pnpm run build:photos        # apps/photonamous/dist; the engine must be built (section 1)
+pnpm run serve:photos        # http://127.0.0.1:4180 (SITE_HOST=0.0.0.0 to share it), served the way Pages serves it
 ```
 
 ## 5. Tests
 
 ```bash
-npm run typecheck:photos
-npm run lint:photos
-npm run test:photos                          # Vitest: photos-core, then the app
-npm run test -w @lopsy/handoff               # the handoff protocol
-npm run test:e2e -w @lopsy/photos-core       # photos-core's browser-only classes in Chromium (Vite harness)
-npm run test:e2e:photos                      # the app in Chromium; *.drive.spec.ts run against the fake Drive
-npm run test:e2e:site                        # the production build as Pages serves it: headers, deep links, offline start, Edit in Lopsy
-cd apps/photonamous && A11Y_REPORT=/tmp/a11y.json npx playwright test e2e/accessibility.spec.ts   # axe-core (WCAG 2.2 AA) on every view; the JSON lists any violation
-cd apps/lopsy-web && npx playwright test e2e/photos-handoff.spec.ts --project=chromium   # Lopsy's side of the handoff
+pnpm run typecheck:photos
+pnpm run lint:photos
+pnpm run test:photos                          # Vitest: photos-core, then the app
+pnpm --filter @lopsy/handoff run test               # the handoff protocol
+pnpm --filter @lopsy/photos-core run test:e2e       # photos-core's browser-only classes in Chromium (Vite harness)
+pnpm run test:e2e:photos                      # the app in Chromium; *.drive.spec.ts run against the fake Drive
+pnpm run test:e2e:site                        # the production build as Pages serves it: headers, deep links, offline start, Edit in Lopsy
+cd apps/photonamous && A11Y_REPORT=/tmp/a11y.json pnpm exec playwright test e2e/accessibility.spec.ts   # axe-core (WCAG 2.2 AA) on every view; the JSON lists any violation
+cd apps/lopsy-web && pnpm exec playwright test e2e/photos-handoff.spec.ts --project=chromium   # Lopsy's side of the handoff
 ```
 
 No test talks to Google: the Drive tests use photos-core's fake Drive.
 
 **Against production.** To tell whether a failing spec was failing
 before a change, run it against photonamous.com instead of building the
-base branch: `npm run test:e2e:prod:photos -- site.spec.ts`
+base branch: `pnpm run test:e2e:prod:photos site.spec.ts`
 (`apps/photonamous/playwright.prod.config.ts`; Lopsy's is
-`npm run test:e2e:prod -- <spec>`, against lopsy.art). Few specs can run
+`pnpm run test:e2e:prod <spec>`, against lopsy.art). Few specs can run
 there. Production offers no library on this computer, no Edit harness
 and no fake Drive, so only `site.spec.ts` and `offline.spec.ts` run, and
 their tests that open "This browser" are left out (the script says
@@ -407,15 +408,15 @@ The variable sets the dev server's (or a build's) default and the
 browser's flags together (`apps/photonamous/e2e/gpu-args.ts`), and
 `e2e/renderer.spec.ts` checks the page really runs that build. Both run
 headless on SwiftShader. Both engine builds must be current:
-`npm run wasm:build` and `npm run wasm:build:wgpu` (Lopsy's `npm run build`
+`pnpm run wasm:build` and `pnpm run wasm:build:wgpu` (Lopsy's `pnpm run build`
 makes both, as the deploy does). Without the wgpu build the app runs WebGL
 only, and the suite should then be run with `PHOTONAMOUS_RENDERER=webgl`.
 
 ```bash
-npm run test:e2e:photos                                  # on WebGPU
-PHOTONAMOUS_RENDERER=webgl npm run test:e2e:photos       # on WebGL
-PHOTONAMOUS_RENDERER=webgl npm run test:e2e:site         # the production build, made and tested on WebGL
-cd apps/photonamous && PHOTONAMOUS_RENDERER=webgl npx playwright test e2e/edit-view.spec.ts   # one spec on WebGL
+pnpm run test:e2e:photos                                  # on WebGPU
+PHOTONAMOUS_RENDERER=webgl pnpm run test:e2e:photos       # on WebGL
+PHOTONAMOUS_RENDERER=webgl pnpm run test:e2e:site         # the production build, made and tested on WebGL
+cd apps/photonamous && PHOTONAMOUS_RENDERER=webgl pnpm exec playwright test e2e/edit-view.spec.ts   # one spec on WebGL
 ```
 
 In a browser, `?renderer=webgl` or `?renderer=wgpu` on any page chooses
@@ -426,7 +427,7 @@ flag in sessionStorage); open a new tab to try WebGPU again.
 
 **Browser engines.** The suite runs in Chromium unless
 `PHOTONAMOUS_BROWSER` says `firefox` or `webkit`, which runs the same
-specs in Playwright's own Firefox or WebKit (`npx playwright install
+specs in Playwright's own Firefox or WebKit (`pnpm exec playwright install
 firefox webkit` once; `apps/photonamous/e2e/gpu-args.ts`). Neither gets
 Chromium's flags:
 
@@ -450,8 +451,8 @@ users. Specs that need Chromium (its colour-profile flags, CDP) skip
 themselves with the reason.
 
 ```bash
-cd apps/photonamous && PHOTONAMOUS_BROWSER=firefox npx playwright test --workers=3
-cd apps/photonamous && PHOTONAMOUS_BROWSER=webkit npx playwright test     # one worker only
+cd apps/photonamous && PHOTONAMOUS_BROWSER=firefox pnpm exec playwright test --workers=3
+cd apps/photonamous && PHOTONAMOUS_BROWSER=webkit pnpm exec playwright test     # one worker only
 ```
 
 **Measuring on the real GPU.** `e2e/edit-speed.spec.ts` times a RAF's
@@ -472,8 +473,8 @@ see them: `SPEED_PARTS=settle` times the render after a drag is let go
 of `SPEED_SETTLE_RECIPES`, and `SPEED_EXPORT_DETAIL` exports with them.
 
 ```bash
-cd apps/photonamous && PHOTONAMOUS_GPU=hardware LOPSY_RAF_SAMPLES=<dir> npx playwright test e2e/edit-speed.spec.ts
-cd apps/photonamous && PHOTONAMOUS_GPU=hardware PHOTONAMOUS_RENDERER=webgl LOPSY_RAF_SAMPLES=<dir> npx playwright test e2e/edit-speed.spec.ts
+cd apps/photonamous && PHOTONAMOUS_GPU=hardware LOPSY_RAF_SAMPLES=<dir> pnpm exec playwright test e2e/edit-speed.spec.ts
+cd apps/photonamous && PHOTONAMOUS_GPU=hardware PHOTONAMOUS_RENDERER=webgl LOPSY_RAF_SAMPLES=<dir> pnpm exec playwright test e2e/edit-speed.spec.ts
 ```
 
 `e2e/edit-lens.spec.ts` measures the lens resample the same way, in its
@@ -693,9 +694,9 @@ gain-map JPEG's structure and numbers on both builds; its RAW test reads
 runs `site.spec.ts` and `offline.spec.ts` against the build
 (`apps/photonamous/playwright.site.config.ts`), then deletes it. To run one
 of them, run its build step yourself, then for example
-`npm exec -w photonamous -- playwright test -c playwright.site.config.ts offline.spec.ts`.
+`pnpm --filter photonamous exec playwright test -c playwright.site.config.ts offline.spec.ts`.
 
-**Browsers.** Playwright uses its own Chromium when `npx playwright
+**Browsers.** Playwright uses its own Chromium when `pnpm exec playwright
 install chromium` has installed it. Where a different revision is
 preinstalled (some sandboxes and CI images):
 
@@ -812,7 +813,7 @@ suite) opens every DNG and ARW sample, and one RAF, in the Edit view at
 its defaults and saves the picture at Fit, the whole Edit view and the
 picture at 100 % to `samples/linear-pipeline-review/app-renders/raw-path/`:
 `LOPSY_ARW_SAMPLES=… LOPSY_DNG_SAMPLES=… LOPSY_DNG_ADOBE_SAMPLES=…
-LOPSY_DNG_CAMERA_SAMPLES=… LOPSY_RAF_SAMPLES=… VITE_PORT=5186 npx playwright test -c
+LOPSY_DNG_CAMERA_SAMPLES=… LOPSY_RAF_SAMPLES=… VITE_PORT=5186 pnpm exec playwright test -c
 e2e/raw-review.config.ts` from `apps/photonamous`.
 
 **Noise.** `cargo test --release -p lopsy-core --test noise_profile --

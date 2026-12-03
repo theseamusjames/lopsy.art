@@ -1,13 +1,13 @@
 /**
  * Tutorial `.lopsy` projects live in R2, not git.
  *
- *   npm run tutorial:upload <slug> [<slug> ...]
+ *   pnpm run tutorial:upload <slug> [<slug> ...]
  *     Uploads tutorials/<slug>/<file>.lopsy to R2 under a content-hashed key
  *     and writes that key into the tutorial's `project` frontmatter. The local
  *     file is gitignored; keep it or delete it. Skips the upload when the key
  *     is already in the bucket.
  *
- *   npm run tutorial:check
+ *   pnpm run tutorial:check
  *     Confirms every tutorial's `project` key is publicly served. CI runs
  *     this so a page never links to a project that isn't there.
  *
@@ -140,7 +140,7 @@ async function check(): Promise<boolean> {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const { slug, key } = next;
       if (!PROJECT_KEY_PATTERN.test(key)) {
-        failures.push(`tutorials/${slug}: "${key}" is not an R2 key; run npm run tutorial:upload ${slug}`);
+        failures.push(`tutorials/${slug}: "${key}" is not an R2 key; run pnpm run tutorial:upload ${slug}`);
         continue;
       }
       const response = await fetch(hostedProjectUrl(key), { method: 'HEAD' }).catch(() => null);
@@ -161,7 +161,7 @@ async function main(argv: string[]): Promise<number> {
     for (const slug of slugs) await upload(config, slug);
     return 0;
   }
-  throw new UsageError('Usage: npm run tutorial:upload <slug> [<slug> ...] | npm run tutorial:check');
+  throw new UsageError('Usage: pnpm run tutorial:upload <slug> [<slug> ...] | pnpm run tutorial:check');
 }
 
 main(process.argv.slice(2)).then(
