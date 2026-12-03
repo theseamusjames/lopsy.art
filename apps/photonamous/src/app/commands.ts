@@ -596,8 +596,8 @@ export function askDeleteTargets(): void {
   useUi.getState().askDelete(currentTargets());
 }
 
-const RATINGS: Partial<Record<CommandId, Rating>> = { 'rate-0': 0, 'rate-1': 1, 'rate-2': 2, 'rate-3': 3, 'rate-4': 4, 'rate-5': 5 };
-const LABELS: Partial<Record<CommandId, ColorLabel>> = {
+const RATINGS: Readonly<Record<Extract<CommandId, `rate-${string}`>, Rating>> = { 'rate-0': 0, 'rate-1': 1, 'rate-2': 2, 'rate-3': 3, 'rate-4': 4, 'rate-5': 5 };
+const LABELS: Readonly<Record<Extract<CommandId, `label-${string}`>, ColorLabel>> = {
   'label-red': 'red',
   'label-yellow': 'yellow',
   'label-green': 'green',
@@ -607,11 +607,20 @@ const LABELS: Partial<Record<CommandId, ColorLabel>> = {
 
 export function runCommand(id: CommandId, orderedIds: readonly AssetId[]): void {
   const ui = useUi.getState();
-  const rating = RATINGS[id];
-  if (rating !== undefined) return setRating(rating, orderedIds);
-  const label = LABELS[id];
-  if (label !== undefined) return toggleLabel(label, orderedIds);
   switch (id) {
+    case 'rate-0':
+    case 'rate-1':
+    case 'rate-2':
+    case 'rate-3':
+    case 'rate-4':
+    case 'rate-5':
+      return setRating(RATINGS[id], orderedIds);
+    case 'label-red':
+    case 'label-yellow':
+    case 'label-green':
+    case 'label-blue':
+    case 'label-purple':
+      return toggleLabel(LABELS[id], orderedIds);
     case 'set-aside':
       return toggleSetAside(orderedIds);
     case 'move-left':
@@ -656,7 +665,10 @@ export function runCommand(id: CommandId, orderedIds: readonly AssetId[]): void 
       // A phone has no shortcut list (its header has no button for one).
       if (isMobileNow()) return;
       return ui.setPopover(ui.popover === 'help' ? null : 'help');
-    default:
-      return;
+    default: {
+      // A new command that is not handled here fails to compile.
+      const unhandled: never = id;
+      return unhandled;
+    }
   }
 }
