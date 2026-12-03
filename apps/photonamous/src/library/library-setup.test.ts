@@ -18,6 +18,6 @@ describe('librarySetup', () => {
   it('says why when the first sync cannot finish', () => {
     expect(librarySetup(true, { ...never, state: 'offline' })).toMatchObject({ kind: 'waiting', reason: expect.stringContaining('can’t be reached') });
     expect(librarySetup(true, { ...never, state: 'paused' })).toMatchObject({ kind: 'waiting', reason: expect.stringContaining('Sign in again') });
-    expect(librarySetup(true, { state: 'error', lastSyncedAt: null, error: 'Drive is full.' })).toEqual({ kind: 'waiting', reason: 'Drive is full.' });
+    expect(librarySetup(true, { state: 'error', lastSyncedAt: null, error: { code: 'storage-full', message: 'Drive is full.' } })).toEqual({ kind: 'waiting', reason: 'Drive is full.' });
   });
 });

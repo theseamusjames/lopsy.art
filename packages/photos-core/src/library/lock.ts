@@ -4,6 +4,8 @@
  * different ops with the same ID. A session holds this lock for its life.
  */
 
+import { LibraryError } from './errors';
+
 export interface LibraryLockHandle {
   /** Called once if another holder steals the lock. */
   onLost(listener: () => void): void;
@@ -23,17 +25,17 @@ export function libraryLockName(libraryId: string): string {
 }
 
 /** Thrown by `openLibrary` when another tab has the library open. */
-export class LibraryBusyError extends Error {
+export class LibraryBusyError extends LibraryError {
   constructor(message = 'This library is open in another tab.') {
-    super(message);
+    super('busy', message);
     this.name = 'LibraryBusyError';
   }
 }
 
 /** Thrown by commands after another tab took the library over. */
-export class LibraryLockLostError extends Error {
+export class LibraryLockLostError extends LibraryError {
   constructor() {
-    super(LOCK_LOST_MESSAGE);
+    super('lock-lost', LOCK_LOST_MESSAGE);
     this.name = 'LibraryLockLostError';
   }
 }

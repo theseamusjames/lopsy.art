@@ -22,7 +22,7 @@ describe('handing a library over between tabs', () => {
     expect(fresh.getView().settings.get('before')).toBe(1);
     old.setSetting('late', 2);
     await expect(old.whenDurable()).rejects.toThrow();
-    expect(old.getSyncStatus()).toMatchObject({ state: 'error', error: LOCK_LOST_MESSAGE });
+    expect(old.getSyncStatus()).toMatchObject({ state: 'error', error: { code: 'lock-lost', message: LOCK_LOST_MESSAGE } });
 
     // The new tab's seqs and outbox are its own: the old tab's late write never landed.
     fresh.setSetting('after', 3);

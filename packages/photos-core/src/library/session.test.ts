@@ -262,7 +262,7 @@ describe('sync between devices', () => {
     adapter.failNext('network', { method: 'createFile' });
     await a.syncNow();
     expect(a.getSyncStatus()).toMatchObject({ state: 'offline', pendingOps: 2 });
-    expect(a.getSyncStatus().error).toMatch(/network/);
+    expect(a.getSyncStatus().error?.message).toMatch(/network/);
     // A crash: the tab goes away without close(), once local writes have landed.
     await new Promise((r) => setTimeout(r, 0));
 
@@ -415,7 +415,7 @@ describe('versions of the schema', () => {
     );
     await b.syncNow();
     expect(b.getView().assets.get(assetId)?.rating).toBe(2);
-    expect(b.getSyncStatus()).toMatchObject({ state: 'error', error: NEWER_APP_MESSAGE });
+    expect(b.getSyncStatus()).toMatchObject({ state: 'error', error: { code: 'newer-app', message: NEWER_APP_MESSAGE } });
     await b.close();
     const reads = adapter.calls.filter((c) => c === 'readContent').length;
     const reopened = await open(adapter, storeB);

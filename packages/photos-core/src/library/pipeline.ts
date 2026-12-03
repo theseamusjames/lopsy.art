@@ -9,6 +9,7 @@
 
 import { PIPELINE_VERSION, recipeHash, type Recipe } from './recipe';
 import type { PreviewRef, Version } from './types';
+import { LibraryError } from './errors';
 
 /**
  * Whether the recipe was edited with a pipeline newer than this build's
@@ -25,9 +26,9 @@ export const NEWER_PIPELINE_MESSAGE =
   'This version was edited with a newer version of Photonamous. Reload to update the app before changing it.';
 
 /** Thrown by a recipe command on a version (or with a recipe) from a newer pipeline than this build's. */
-export class NewerPipelineError extends Error {
+export class NewerPipelineError extends LibraryError {
   constructor() {
-    super(NEWER_PIPELINE_MESSAGE);
+    super('newer-pipeline', NEWER_PIPELINE_MESSAGE);
     this.name = 'NewerPipelineError';
   }
 }

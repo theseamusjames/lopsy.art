@@ -17,6 +17,7 @@ import { OP_SIZE_BUDGET } from './journal';
 import { groupOfPath, sanitizeRecipeValues, type RecipeGroupId, type RecipePath } from './recipe';
 import type { ExportPreset, Json, Preset } from './types';
 import { isBoundedJson } from './validate';
+import { LibraryError } from './errors';
 
 export const BUILT_IN_PREFIX = 'builtin:';
 
@@ -32,9 +33,9 @@ export function presetFits(values: Readonly<Record<string, Json>>): boolean {
 }
 
 /** `savePreset` was given more than a preset can hold (`presetFits`). */
-export class PresetTooLargeError extends Error {
+export class PresetTooLargeError extends LibraryError {
   constructor() {
-    super('This preset is too large to save. Leave out the masks, or paint fewer strokes, and try again.');
+    super('preset-too-large', 'This preset is too large to save. Leave out the masks, or paint fewer strokes, and try again.');
     this.name = 'PresetTooLargeError';
   }
 }

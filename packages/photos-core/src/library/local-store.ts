@@ -14,6 +14,7 @@ import type { StateRow } from './merge-store';
 import { isVersionVector, type VersionVector } from './snapshot';
 import type { LibraryLayout, OpEnvelope } from './types';
 import { isRecord, validateEnvelope } from './validate';
+import { LibraryError } from './errors';
 
 export interface SyncBookkeeping {
   /** Per device, the last seq applied with no gaps before it. */
@@ -93,9 +94,9 @@ export function ownerMarker(libraryId: string): string {
 }
 
 /** A write by a session whose library another tab has since claimed. */
-export class LibraryTakenOverError extends Error {
+export class LibraryTakenOverError extends LibraryError {
   constructor() {
-    super('The library was opened in another tab');
+    super('taken-over', 'The library was opened in another tab');
     this.name = 'LibraryTakenOverError';
   }
 }
