@@ -137,7 +137,7 @@ import { useStable } from '../use-stable';
 import { useElementSize } from '../use-element-size';
 import { usePhotoState } from '../use-photo-state';
 import { useEngineSnapshot } from './use-engine-snapshot';
-import { NO_TOOL, cropOf, isAnyToolOpen, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool, type PhotoToolEvent } from '../photo-tool';
+import { NO_TOOL, cropOf, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool, type PhotoToolEvent } from '../photo-tool';
 import { useClippingWarning, useClippingWarningOnEngine } from '../clipping-warning';
 import { usePrintPreviewOnEngine, type PrintProfileShelf } from '../print-preview';
 import { PrintPreview } from '../PrintPreview/PrintPreview';
@@ -791,8 +791,7 @@ export function EditView({
     }
     switch (command) {
       case 'back':
-        // A tool over the photo takes Escape for itself.
-        if (isAnyToolOpen(photoTool)) return false;
+        // Only an Escape that no tool, drawer or dialog over the view took (they are layers).
         void handleClose();
         return true;
       case 'help':
@@ -2349,7 +2348,6 @@ export function EditView({
                   className={mobileDrawer === 'filmstrip' ? `${styles.drawer} ${styles.stripDrawer}` : styles.drawer}
                   // Edit and Mask stay open through a press on the photo: a mask is dragged there, and Level and the white-balance picker are used there.
                   closesOnOutsidePress={mobileDrawer === 'sections' || mobileDrawer === 'filmstrip'}
-                  closesOnEscape={!isAnyToolOpen(photoTool)}
                   anchor={mobileMenuRef}
                   onClose={closeMobileDrawer}
                 >

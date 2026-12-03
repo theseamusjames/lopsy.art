@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { useLayer } from '@lopsy/ui/a11y/use-layer';
 import { clientToStage, type ClientOrigin } from '../stage-point';
 import { usePointerDrag } from '../../components/use-pointer-drag';
 import styles from './LevelTool.module.css';
@@ -23,16 +24,8 @@ interface Line {
  */
 export function LevelTool({ onLine, onCancel }: LevelToolProps) {
   const [line, setLine] = useState<Line | null>(null);
-  const cancel = useRef(onCancel);
-  cancel.current = onCancel;
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') cancel.current();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, []);
+  // Escape cancels, as the newest layer over the photo: not one typed in the Angle field.
+  useLayer({ isModal: false, onEscape: onCancel });
 
   const drag = usePointerDrag<{ readonly origin: ClientOrigin; readonly a: Line['a'] }>({
     onMove: (d, at) => setLine({ a: d.a, b: clientToStage(at.clientX, at.clientY, d.origin) }),

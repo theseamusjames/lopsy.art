@@ -100,11 +100,6 @@ export function photoToolAfter(tool: PhotoTool, event: PhotoToolEvent): PhotoToo
   }
 }
 
-/** Whether a tool is over the photo (Escape and the arrows are its, not the view's). */
-export function isAnyToolOpen(tool: PhotoTool): boolean {
-  return tool.kind !== 'none';
-}
-
 /** Whether the photo is free for a mask's brush, a range pick or a new spot: no tool is drawn over it. */
 export function isPhotoFreeOf(tool: PhotoTool): boolean {
   return tool.kind === 'none';

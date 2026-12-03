@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayer } from '@lopsy/ui/a11y/use-layer';
 import type { Point } from '../../engine/areas';
 import { clientToDoc, isOnDocument, type DocumentSize, type StageBox } from '../stage-point';
 import styles from './RangePicker.module.css';
@@ -22,19 +22,8 @@ export interface RangePickerProps {
  * a click neither paints nor drags the photo.
  */
 export function RangePicker({ imageBox, documentSize, onPick, onCancel, hint = 'Click what the mask should cover · Esc to cancel' }: RangePickerProps) {
-  const cancel = useRef(onCancel);
-  cancel.current = onCancel;
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // Ahead of the Edit view's own Escape (leaving) and the drawer's (closing): this one only ends the picker.
-      e.preventDefault();
-      e.stopPropagation();
-      cancel.current();
-    };
-    window.addEventListener('keydown', handleKey, true);
-    return () => window.removeEventListener('keydown', handleKey, true);
-  }, []);
+  // Escape ends the picker only: as the newest layer it comes before the drawer's Escape and the Edit view's Back.
+  useLayer({ isModal: false, onEscape: onCancel });
 
   return (
     <div

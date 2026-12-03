@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { Check, GripVertical, RotateCcw, X } from 'lucide-react';
+import { useLayer } from '@lopsy/ui/a11y/use-layer';
 import {
   FULL_RECT,
   aspectRatio,
@@ -157,6 +158,8 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
   };
   const keys = useRef({ onDone: done, onCancel });
   keys.current = { onDone: done, onCancel };
+  // Escape cancels, as the newest layer over the photo: not one typed in a field (the ratio's, say).
+  useLayer({ isModal: false, onEscape: () => keys.current.onCancel() });
   useEffect(() => {
     const handleKey = (e: globalThis.KeyboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : null;
@@ -166,9 +169,6 @@ export function CropTool({ imageBox, imageSize, rect, onChange, onDone, onCancel
         if (target?.tagName === 'BUTTON' || (target instanceof HTMLInputElement && target.type !== 'range')) return;
         e.preventDefault();
         keys.current.onDone();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        keys.current.onCancel();
       }
     };
     window.addEventListener('keydown', handleKey);

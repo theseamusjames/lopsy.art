@@ -5,6 +5,7 @@ import type { DrawnGuide, Size } from '../perspective-guides';
 import { clientToStage, docToStage, stageToDoc, type ClientOrigin, type StageBox } from '../stage-point';
 import { usePointerDrag } from '../../components/use-pointer-drag';
 import { isTypingTarget } from '@lopsy/ui/a11y/control-keys';
+import { useLayer } from '@lopsy/ui/a11y/use-layer';
 import { addGuide, canApply, guidesSentence, isLongEnough, removeLast } from './guide-list';
 import styles from './PerspectiveGuides.module.css';
 
@@ -192,13 +193,11 @@ export function PerspectiveGuides({ box, docSize, geometryKey, onApply, onCancel
   // The window's keys reach the latest state through this.
   const keys = useRef({ apply, cancel, removeLast: () => change(removeLast(guides)), hasLines: guides.length > 0 });
   keys.current = { apply, cancel, removeLast: () => change(removeLast(guides)), hasLines: guides.length > 0 };
+  // Escape is Cancel, as the newest layer over the photo.
+  useLayer({ isModal: false, root: barRef, onEscape: () => keys.current.cancel() });
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      if (e.key === 'Escape') {
-        keys.current.cancel();
-        return;
-      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Enter') {
         if (isPressTarget(e.target)) return;

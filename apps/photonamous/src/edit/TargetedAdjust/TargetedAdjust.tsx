@@ -1,4 +1,5 @@
-import { useEffect, useRef, type PointerEvent } from 'react';
+import { type PointerEvent } from 'react';
+import { useLayer } from '@lopsy/ui/a11y/use-layer';
 import { usePointerDrag } from '../../components/use-pointer-drag';
 import { handleRadioKeys, radioTabIndex } from '@lopsy/ui/a11y/radio-keys';
 import type { Point } from '../../engine/areas';
@@ -53,21 +54,14 @@ export function TargetedAdjust<T extends string>({ imageBox, documentSize, hint,
     onCancel: () => onCancelDrag(),
     coalesce: true,
   });
-  const latest = useRef({ drag, onClose });
-  latest.current = { drag, onClose };
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // Ahead of the Edit view's own Escape (leaving) and the drawer's (closing): this one only ends the drag or the tool.
-      e.preventDefault();
-      e.stopPropagation();
-      if (latest.current.drag.current()) latest.current.drag.cancel();
-      else latest.current.onClose();
-    };
-    window.addEventListener('keydown', handleKey, true);
-    return () => window.removeEventListener('keydown', handleKey, true);
-  }, []);
+  // Escape ends the drag, or else the tool: as the newest layer it comes before the drawer's Escape and the Edit view's Back.
+  useLayer({
+    isModal: false,
+    onEscape: () => {
+      if (drag.current()) drag.cancel();
+      else onClose();
+    },
+  });
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || drag.current()) return;

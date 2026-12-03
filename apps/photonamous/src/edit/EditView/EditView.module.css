@@ -287,35 +287,6 @@
   margin-bottom: var(--space-1);
 }
 
-.shortcuts {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-}
-
-.shortcut {
-  display: grid;
-  grid-template-columns: 120px 1fr;
-  align-items: center;
-  gap: var(--space-3);
-  font-size: var(--font-size-sm);
-}
-
-.shortcut dd {
-  margin: 0;
-  color: var(--color-text-secondary);
-}
-
-.kbd {
-  padding: 1px var(--space-2);
-  background: var(--color-bg-tertiary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-}
-
 .pixelReadout {
   position: absolute;
   left: var(--space-3);
