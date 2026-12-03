@@ -20,6 +20,7 @@ import type { Spot, SpotShapeLeaf, SpotSource } from './recipe-spots';
 import type { BrushStrokeLeaf } from './recipe-strokes';
 import type { RecipeGroupId } from './recipe-groups';
 import type { Json } from './types';
+import type { ParsedRecipe } from './recipe-brand';
 
 /** Bumped when the rendering maths changes; old recipes keep their version. */
 export const PIPELINE_VERSION = 1;
@@ -263,13 +264,6 @@ export interface RecipeFields {
    * the leaf `spots.<id>.deleted`.
    */
   readonly spots: Readonly<Record<string, Spot>>;
-}
-
-/** Only the parser makes one: a type-level mark that a spread or an object literal does not carry. */
-declare class ParsedRecipe {
-  // Type-level only: a private name is the one member a spread does not copy.
-  // eslint-disable-next-line no-unused-private-class-members
-  #parsed: true;
 }
 
 /**
