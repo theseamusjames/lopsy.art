@@ -1279,6 +1279,7 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
   const handle = await lock.acquire(libraryLockName(layout.libraryId), { steal: options.takeOver === true });
   if (!handle) throw new LibraryBusyError();
 
+  let snapshotLoaded = false;
   try {
     // Claimed before loading: a write the old tab started earlier commits first (IndexedDB runs
     // overlapping read-write transactions in order), and any it starts later is refused.
@@ -1290,8 +1291,11 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
     let merge: MergeStore | null = null;
     let bookkeeping: SyncBookkeeping;
     let outbox: readonly OpEnvelope[] = [];
-    const fromStorage = async () =>
-      online ? bootstrap(adapter, layout, store) : { merge: new MergeStore(), bookkeeping: EMPTY_BOOKKEEPING };
+    const fromStorage = async () => {
+      const fresh = online ? await bootstrap(adapter, layout, store) : { merge: new MergeStore(), bookkeeping: EMPTY_BOOKKEEPING };
+      snapshotLoaded = true;
+      return fresh;
+    };
     if (saved) {
       deviceId = saved.deviceId;
       outbox = saved.outbox;
@@ -1376,6 +1380,9 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
     session.syncEngine.start();
     return session;
   } catch (error) {
+    // The marker stands for a snapshot that killed the tab. One that loaded, followed by an error
+    // (the first state write failing, say), must not be skipped next time.
+    if (snapshotLoaded) await store.setMarker(loadingKey(layout.libraryId), null).catch(() => undefined);
     handle.release();
     throw error;
   }
