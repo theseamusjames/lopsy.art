@@ -1978,8 +1978,9 @@ class PhotoEngine implements DevelopEngine {
   // ---- the canvas's colour space -----------------------------------------
 
   /** Display P3 where the display has it and the working space renders for it; sRGB otherwise. */
+  /** The Edit view's engine shows the display's space; a hidden engine's canvas is never seen, and keeps sRGB (a draw sets its file's). */
   private screenSpaceFor(display: DisplayInfo): CanvasSpace {
-    return display.isDisplayP3 && this.isWorkingSpace ? 'display-p3' : 'srgb';
+    return this.isScreen && display.isDisplayP3 && this.isWorkingSpace ? 'display-p3' : 'srgb';
   }
 
   /**
@@ -3351,7 +3352,8 @@ class PhotoEngine implements DevelopEngine {
 
   private invalidate(): void {
     this.isFrameCurrent = false;
-    if (this.frameRequest !== null || this.isDisposed || this.isTiling) return;
+    // A hidden engine (exports, previews) draws only what it copies out: no frame of a canvas nobody sees.
+    if (!this.isScreen || this.frameRequest !== null || this.isDisposed || this.isTiling) return;
     this.frameRequest = requestAnimationFrame(this.drawFrame);
   }
 
@@ -4413,8 +4415,9 @@ class PhotoEngine implements DevelopEngine {
       return sizes.map((size) => this.drawOne(image, size, space, view?.crop ?? framed ?? size, view));
     } finally {
       if (fileSpace === ADOBE_RGB) setCanvasFileOutput(this.engine, -1);
+      // A hidden engine's canvas keeps the space of its last draw: the next draw sets its own, and nobody sees it between.
       const hdr = this.wantsHdr(currentStatus().display);
-      if (this.canvasSpace !== this.screenSpace || this.isHdrCanvas !== hdr) {
+      if (this.isScreen && (this.canvasSpace !== this.screenSpace || this.isHdrCanvas !== hdr)) {
         this.setCanvasSpace(this.screenSpace, hdr);
         this.noteScreen();
       }
@@ -4431,6 +4434,8 @@ class PhotoEngine implements DevelopEngine {
    * the hold let go for that frame only, and the held document put back.
    */
   private restoreScreen(): void {
+    // A hidden engine's canvas is never seen: nothing to draw again.
+    if (!this.isScreen) return;
     if (!this.isScreenHeld) {
       this.pushViewport();
       this.renderFor('restore');

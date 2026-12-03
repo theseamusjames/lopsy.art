@@ -81,10 +81,11 @@ test('one committed change: one screen render, one histogram read, previews once
   // The histogram reads the frame the screen render made; it renders nothing of its own.
   expect(settled.histogram).toBe(0);
   expect(settled.previewEncodes).toBe(2);
-  // One screen render for the change; the previews draw both sizes, then put the view back once.
+  // One screen render for the change. The previews draw both sizes on the export renderer's hidden engine (D2), which
+  // draws no frame of its own canvas and puts nothing back.
   expect(settled.screen).toBe(1);
   expect(settled.offscreen).toBe(2);
-  expect(settled.restore).toBe(1);
+  expect(settled.restore).toBe(0);
   expect(await previewCount(page)).toBe(before + 1);
 
   // Two committed changes in one go (Undo twice, in one task) render and settle once.
