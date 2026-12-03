@@ -46,7 +46,7 @@ pub struct NefRenderParams {
     /// What the renders need to reconstruct clipped channels, measured by
     /// the RAW interface's prepare; `None` (and not written) otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub highlight_chroma: Option<crate::raf::highlights::ChromaGrid>,
+    pub highlight_chroma: Option<crate::raw::highlights::ChromaGrid>,
 }
 
 impl NefRenderParams {
@@ -61,7 +61,7 @@ impl PlaneParams for NefRenderParams {
         PlaneLayout { width: self.width, height: self.height, kind: DngKind::Bayer, samples_per_pixel: 1, cfa: self.cfa, orientation: self.orientation }
     }
 
-    fn highlight_chroma(&self) -> Option<&crate::raf::highlights::ChromaGrid> {
+    fn highlight_chroma(&self) -> Option<&crate::raw::highlights::ChromaGrid> {
         self.highlight_chroma.as_ref()
     }
 }

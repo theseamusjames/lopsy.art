@@ -11,7 +11,7 @@
 //!   RGB**, at the as-shot white balance (already applied to the mosaic by
 //!   `prepare_raf`), demosaiced, not clamped (below black stays negative),
 //!   with clipped channels reconstructed before the demosaic
-//!   (`super::highlights`), and with no matrix, curve, gamma or sharpening. It keeps `render_band`'s banding contract: a band is
+//!   (`crate::raw::highlights`), and with no matrix, curve, gamma or sharpening. It keeps `render_band`'s banding contract: a band is
 //!   bit-identical to the same rows of a whole-frame [`render_linear_rgb`].
 //! - [`develop_defaults`] returns the [`RawDevelopSettings`] that reproduce
 //!   today's look on the GPU (`engine/src/gpu/shaders/develop/raw_develop.wgsl`):
@@ -61,7 +61,7 @@ use crate::film_look::FilmLook;
 /// highlight reconstruction's window, the demosaic (Markesteijn's; the
 /// Bayer one reaches less, `raf::mod`) and the separable chroma median of
 /// radius 1. No sharpening.
-pub const LINEAR_REACH_ROWS: u32 = super::highlights::REACH_ROWS + super::markesteijn::REACH as u32 + 1;
+pub const LINEAR_REACH_ROWS: u32 = crate::raw::highlights::REACH_ROWS + super::markesteijn::REACH as u32 + 1;
 
 // The linear render reuses `render_band`'s halo, so it must be enough.
 const _: () = assert!(LINEAR_REACH_ROWS <= crate::raw::band::BAND_HALO_ROWS);
@@ -333,7 +333,7 @@ pub fn render_linear_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderP
 
 /// [`render_linear_rgb`] of `h` mosaic rows that start at frame row
 /// `y_offset` (a multiple of the CFA period): clipped channels are
-/// reconstructed first (`super::highlights`), with the chroma at the rows'
+/// reconstructed first (`crate::raw::highlights`), with the chroma at the rows'
 /// place in the frame. A sentence when a buffer cannot be allocated.
 fn render_linear_rgb_at(mosaic: &[f32], w: usize, h: usize, y_offset: usize, params: &RafRenderParams) -> Result<Vec<f32>, String> {
     let reconstructed = match params.highlight_chroma.as_ref() {

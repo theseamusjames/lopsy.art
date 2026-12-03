@@ -60,7 +60,7 @@ pub struct ArwRenderParams {
     /// the RAW interface's prepare (`dng::linear::measure_highlight_chroma`);
     /// `None` (and not written) otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub highlight_chroma: Option<crate::raf::highlights::ChromaGrid>,
+    pub highlight_chroma: Option<crate::raw::highlights::ChromaGrid>,
 }
 
 impl ArwRenderParams {
@@ -75,7 +75,7 @@ impl PlaneParams for ArwRenderParams {
         PlaneLayout { width: self.width, height: self.height, kind: DngKind::Bayer, samples_per_pixel: 1, cfa: self.cfa, orientation: self.orientation }
     }
 
-    fn highlight_chroma(&self) -> Option<&crate::raf::highlights::ChromaGrid> {
+    fn highlight_chroma(&self) -> Option<&crate::raw::highlights::ChromaGrid> {
         self.highlight_chroma.as_ref()
     }
 }

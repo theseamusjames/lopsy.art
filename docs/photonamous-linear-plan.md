@@ -684,7 +684,7 @@ was.
 - **Phase 4**: the linear decode keeps values above white and below
   black, records each channel's clip level, and reconstructs clipped
   channels on the mosaic before the demosaic
-  (`engine/core/src/raf/highlights.rs`); the grey-out is gone from the
+  (`engine/core/src/raw/highlights.rs`); the grey-out is gone from the
   working-space path; white-balance measurements skip clipped pixels.
   Before/after pictures: `samples/linear-pipeline-review/highlight-reconstruction/`
   (git-ignored).
@@ -1069,7 +1069,7 @@ section 8's, for Seamus to review).
   a file `rawPrepare` refuses, and a format without finished bands on a
   GPU without float targets.
 - **The Standard look**, for every file without a maker's look: a curve
-  of our own (`raf::standard_curve`), saturation 1.15, and the profiles
+  of our own (`raw::standard`), saturation 1.15, and the profiles
   Standard, Neutral and Monochrome (decisions 60 and 61).
 - **Opening exposure matched to the camera's preview** for an ARW and
   for a DNG whose preview the camera made (decision 62).

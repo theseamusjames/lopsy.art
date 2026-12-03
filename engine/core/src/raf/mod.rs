@@ -27,8 +27,6 @@ pub mod base_curves;
 pub mod film_looks;
 pub mod compression;
 pub mod develop;
-pub mod standard_curve;
-pub mod highlights;
 pub mod lens;
 mod markesteijn;
 pub mod wb_presets;
@@ -140,11 +138,11 @@ pub struct RafRenderParams {
     #[serde(default)]
     pub clip_levels: Option<[f32; 3]>,
     /// What the linear renders need to reconstruct clipped channels
-    /// (`highlights`), measured once over the whole frame so every band
+    /// (`raw::highlights`), measured once over the whole frame so every band
     /// and the binned view use the same. `None` when nothing in the frame
     /// comes near its clip level, and in params written before it existed.
     #[serde(default)]
-    pub highlight_chroma: Option<highlights::ChromaGrid>,
+    pub highlight_chroma: Option<crate::raw::highlights::ChromaGrid>,
     /// The makernote's tag 0x1003 (`RafExifInfo::colour_mode`): whether,
     /// and how, the camera shot in monochrome ([`RafRenderParams::monochrome`]).
     /// `None` when absent, and in params written before it was recorded.
@@ -562,7 +560,7 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
         // A sample is capped at the white level, which is 1.0 before white
         // balance, so each channel clips at exactly its gain.
         clip_levels: Some(wb),
-        highlight_chroma: highlights::ChromaGrid::measure(&normalized, w, h, &cfa[..cfa_period * cfa_period], cfa_period, wb),
+        highlight_chroma: crate::raw::highlights::ChromaGrid::measure(&normalized, w, h, &cfa[..cfa_period * cfa_period], cfa_period, wb),
     };
     raf_log!("[RAF] clip levels: [{:.4}, {:.4}, {:.4}], highlight reconstruction: {}",
         wb[0], wb[1], wb[2], if params.highlight_chroma.is_some() { "on" } else { "nothing clipped" });

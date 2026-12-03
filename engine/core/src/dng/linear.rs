@@ -83,7 +83,7 @@
 //! clipped). [`unhandled_features`] lists the ones a file carries.
 //!
 //! **Highlight reconstruction** of a Bayer plane is RAF's
-//! (`raf::highlights`, with the 2×2 period): the RAW interface's prepare
+//! (`raw::highlights`, with the 2×2 period): the RAW interface's prepare
 //! measures the chroma grid once over the whole plane
 //! ([`measure_highlight_chroma`], into the params' `highlight_chroma`), and
 //! the band and binned renders reconstruct each sample near its clip level
@@ -97,7 +97,7 @@ use crate::container::tiff::{IfdEntry, TagId};
 use super::{get_rational_array, get_rational_array_either, get_tag_u16, get_tag_u16_vec, get_tag_u32_vec, image_area, read_stored_image, shift_cfa};
 use crate::black_level::BlackLevels;
 use crate::raf::develop::RawDevelopSettings;
-use crate::raf::highlights::ChromaGrid;
+use crate::raw::highlights::ChromaGrid;
 use crate::raw::band::{Band, BandPixels};
 
 /// What a DNG's samples are.
@@ -141,7 +141,7 @@ pub struct DngRenderParams {
     #[serde(default)]
     pub camera_model: String,
     /// What the renders need to reconstruct clipped channels of a Bayer
-    /// plane (`raf::highlights`, period 2), measured once over the whole
+    /// plane (`raw::highlights`, period 2), measured once over the whole
     /// plane by the RAW interface's prepare. `None` (and not written) when
     /// nothing comes near its clip level, for LinearRaw, and from
     /// `prepare_dng` alone.
@@ -819,13 +819,13 @@ impl PlaneParams for DngRenderParams {
 pub fn reach_rows<P: PlaneParams + ?Sized>(params: &P) -> u32 {
     match params.layout().kind {
         DngKind::Linear => 0,
-        DngKind::Bayer => super::demosaic::REACH + if params.highlight_chroma().is_some() { crate::raf::highlights::REACH_ROWS } else { 0 },
+        DngKind::Bayer => super::demosaic::REACH + if params.highlight_chroma().is_some() { crate::raw::highlights::REACH_ROWS } else { 0 },
     }
 }
 
 // Bands come from `raw::band::plan_bands`, whose halo must cover a Bayer plane's
 // reach.
-const _: () = assert!(super::demosaic::REACH + crate::raf::highlights::REACH_ROWS <= crate::raw::band::BAND_HALO_ROWS);
+const _: () = assert!(super::demosaic::REACH + crate::raw::highlights::REACH_ROWS <= crate::raw::band::BAND_HALO_ROWS);
 
 fn check_band(src: &[f32], params: &PlaneLayout, band: Band, reach: u32) -> Result<usize, String> {
     let phase_ok = params.kind == DngKind::Linear || band.src_y0 % 2 == 0;
@@ -927,12 +927,12 @@ pub fn render_linear_band<P: PlaneParams + ?Sized>(src: &[f32], params: &P, band
 /// RAW step's to do, after the white balance.
 ///
 /// **Which pixels.** The move is weighted by how clipped the pixel's
-/// `channels`-th most clipped channel is (`raf::highlights::clip_weight`
+/// `channels`-th most clipped channel is (`raw::highlights::clip_weight`
 /// of its value/clip ratio: nothing below 90 %, all from 98 %, smoothstep
 /// between), so the change is continuous and a pixel with fewer channels
 /// near clip is untouched. A Bayer plane (whose renders reconstruct a
 /// partly clipped pixel from the colour around it first,
-/// `raf::highlights`) takes 3: only a pixel clipped everywhere, where there
+/// `raw::highlights`) takes 3: only a pixel clipped everywhere, where there
 /// is nothing to reconstruct from. A LinearRaw plane (demosaiced before it
 /// reached us, nothing reconstructed) takes 2: its glints are ringed by
 /// pixels with two channels clipped and the third pulled down by the
@@ -942,10 +942,10 @@ pub fn neutral_clipped(px: [f32; 3], clip: [f32; 3], channels: usize) -> [f32; 3
     let mut ratio: [f32; 3] = std::array::from_fn(|c| px[c] / clip[c]);
     ratio.sort_unstable_by(|a, b| b.total_cmp(a));
     let governing = ratio[channels.clamp(1, 3) - 1];
-    if !(governing > crate::raf::highlights::RAMP_START) {
+    if !(governing > crate::raw::highlights::RAMP_START) {
         return px;
     }
-    let w = crate::raf::highlights::clip_weight(governing, 1.0);
+    let w = crate::raw::highlights::clip_weight(governing, 1.0);
     let top = px.iter().chain(clip.iter()).copied().fold(0.0f32, f32::max);
     px.map(|v| v + w * (top - v))
 }
@@ -1424,7 +1424,7 @@ mod tests {
 }
 
 /// Measure, once over a whole prepared Bayer plane, the chroma its clipped
-/// channels are reconstructed from (`raf::highlights::ChromaGrid`, period
+/// channels are reconstructed from (`raw::highlights::ChromaGrid`, period
 /// 2), with each channel clipping at `clip`. `None` for LinearRaw, without
 /// clip levels, or when nothing comes near its clip level.
 pub fn measure_highlight_chroma(plane: &[f32], layout: &PlaneLayout, clip: Option<[f32; 3]>) -> Option<ChromaGrid> {

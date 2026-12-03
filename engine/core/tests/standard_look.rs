@@ -1,4 +1,4 @@
-//! The Standard tone curve candidates (`raf::standard_curve`) on real
+//! The Standard tone curve candidates (`raw::standard`) on real
 //! files: checks that each opens where the opening look says, and, when
 //! `LOPSY_STANDARD_LOOK_DIR` is set, the contact sheets the owner chooses a
 //! default from. `--release`; the sample variables as the other real-file
@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
-use lopsy_core::raf::standard_curve::CANDIDATES;
+use lopsy_core::raw::standard::CANDIDATES;
 use lopsy_core::raw::{self, OpeningCurve, OpeningLook, Prepared, PreparedRaw};
 use lopsy_core::working_space::{srgb_encode, Gamut};
 

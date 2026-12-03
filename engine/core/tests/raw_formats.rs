@@ -180,7 +180,7 @@ impl lopsy_core::dng::linear::PlaneParams for Bayer {
             Bayer::Cr2(p) => p.layout(),
         }
     }
-    fn highlight_chroma(&self) -> Option<&lopsy_core::raf::highlights::ChromaGrid> {
+    fn highlight_chroma(&self) -> Option<&lopsy_core::raw::highlights::ChromaGrid> {
         match self {
             Bayer::Dng(p) => p.highlight_chroma.as_ref(),
             Bayer::Arw(p) => p.highlight_chroma.as_ref(),

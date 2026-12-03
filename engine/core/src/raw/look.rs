@@ -2,7 +2,7 @@
 //! saturation of its develop defaults and, for a DNG, whether its opening
 //! exposure is matched to the camera's own preview. The default
 //! ([`OpeningLook::default`]) is the Standard look: the gentle Standard
-//! curve (`raf::standard_curve::STANDARD`), [`STANDARD_SATURATION`], and a
+//! curve (`raw::standard::STANDARD`), [`STANDARD_SATURATION`], and a
 //! gain-mapped DNG's exposure matched to its preview (`dng::preview`). A DNG
 //! whose gain map is applied and which has its own `ProfileToneCurve`
 //! opens with that curve instead, at the BaselineExposure
@@ -49,7 +49,7 @@
 //! Sony file that much brighter than the camera's own picture.
 
 use crate::raf::base_curves;
-use crate::raf::standard_curve::{StandardCurve, CANDIDATES, STANDARD};
+use crate::raw::standard::{StandardCurve, CANDIDATES, STANDARD};
 
 /// The base curve a DNG or ARW opens with.
 #[derive(Clone, Copy, Debug, PartialEq)]

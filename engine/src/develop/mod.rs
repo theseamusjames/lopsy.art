@@ -610,7 +610,7 @@
 //!   description's `notApplied`. Its gain table map,
 //!   hue/saturation and look tables, tone curve and default crop are not
 //!   applied (`dng::linear`). Clipped channels of a RAF are reconstructed on the
-//!   CPU, once, in the linear decode (`lopsy_core::raf::highlights`), not
+//!   CPU, once, in the linear decode (`lopsy_core::raw::highlights`), not
 //!   by a GPU stage: which samples clipped is fixed by the file, and the
 //!   RAW stage's white balance is a gain on the reconstructed data.
 //! - Without the working space, noise reduction and local contrast run on

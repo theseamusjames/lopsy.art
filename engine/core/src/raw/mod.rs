@@ -27,10 +27,12 @@ pub mod arw;
 pub mod band;
 pub mod cr2;
 pub mod dng;
+pub mod highlights;
 pub mod look;
 pub mod nef;
 pub mod raf;
 pub mod scaled;
+pub mod standard;
 pub mod white_balance;
 pub mod window;
 
