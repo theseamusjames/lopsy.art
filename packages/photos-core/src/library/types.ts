@@ -274,6 +274,17 @@ export interface SyncStatus {
   readonly pendingOps: number;
   readonly lastSyncedAt: string | null;
   readonly error: string | null;
+  /**
+   * Whether every change made here is saved on this device, so it
+   * survives the tab closing (false while a write is under way, and while
+   * device writes fail). Absent where nothing is kept on the device.
+   */
+  readonly savedOnDevice?: boolean;
+  /**
+   * What sync could not read or do, in words, oldest first: journal files
+   * no device can read, bad lines, a refused change feed, failed roll-ups.
+   */
+  readonly problems?: readonly string[];
 }
 
 export interface HistoryStep {

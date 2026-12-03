@@ -24,6 +24,11 @@ export interface SyncBookkeeping {
   readonly lastSyncedAt: string | null;
   /** The storage change feed's cursor after the last pull; absent in data saved before it existed. */
   readonly changeCursor?: string | null;
+  /**
+   * Journal files that could not be read and were moved past (their ops
+   * are missing here), as `<device>/<name>: <reason>`; the newest 20.
+   */
+  readonly unreadable?: readonly string[];
 }
 
 export interface StoredLibrary {
@@ -180,14 +185,15 @@ function completed(tx: IDBTransaction): Promise<void> {
 export class IndexedDbLocalStore implements LocalStore {
   private readonly name: string;
   private db: Promise<IDBDatabase> | null = null;
+  /** The open connection, once `db` has resolved. */
+  private current: IDBDatabase | null = null;
 
   constructor(databaseName: string) {
     this.name = databaseName;
   }
 
   async load(libraryId: string): Promise<StoredLibrary | null> {
-    const db = await this.open();
-    const tx = db.transaction([META, OUTBOX, STATE], 'readonly');
+    const tx = await this.transaction([META, OUTBOX, STATE], 'readonly');
     const done = completed(tx);
     const range = IDBKeyRange.bound([libraryId, 0], [libraryId, Number.MAX_SAFE_INTEGER]);
     const [metaResult, outboxResult, stateResult] = await Promise.all([
@@ -211,8 +217,7 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async getMarker(key: string): Promise<string | null> {
-    const db = await this.open();
-    const tx = db.transaction([META], 'readonly');
+    const tx = await this.transaction([META], 'readonly');
     const done = completed(tx);
     const record = (await promised(tx.objectStore(META).get(`${MARKER_PREFIX}${key}`))) as MarkerRecord | undefined;
     await done;
@@ -220,8 +225,7 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async setMarker(key: string, value: string | null): Promise<void> {
-    const db = await this.open();
-    const tx = db.transaction([META], 'readwrite');
+    const tx = await this.transaction([META], 'readwrite');
     const done = completed(tx);
     const id = `${MARKER_PREFIX}${key}`;
     if (value === null) tx.objectStore(META).delete(id);
@@ -230,8 +234,7 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async lastLayout(): Promise<LibraryLayout | null> {
-    const db = await this.open();
-    const tx = db.transaction([META], 'readonly');
+    const tx = await this.transaction([META], 'readonly');
     const done = completed(tx);
     const all = (await promised(tx.objectStore(META).getAll())) as MetaRecord[];
     await done;
@@ -243,8 +246,7 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async write(libraryId: string, patch: LocalStorePatch): Promise<void> {
-    const db = await this.open();
-    const tx = db.transaction([META, OUTBOX, STATE], 'readwrite');
+    const tx = await this.transaction([META, OUTBOX, STATE], 'readwrite');
     const done = completed(tx);
     try {
       const metaStore = tx.objectStore(META);
@@ -285,8 +287,34 @@ export class IndexedDbLocalStore implements LocalStore {
     await done;
   }
 
+  /**
+   * A transaction on the open database. A connection the browser closed
+   * (storage cleared, a newer version opened elsewhere, a crashed backing
+   * store) refuses new transactions; the database is then opened again,
+   * once, rather than every later write failing for the session.
+   */
+  private async transaction(stores: string[], mode: IDBTransactionMode): Promise<IDBTransaction> {
+    const db = await this.open();
+    try {
+      return db.transaction(stores, mode);
+    } catch (error) {
+      if (!(error instanceof DOMException) || error.name !== 'InvalidStateError') throw error;
+      this.forget(db);
+      return (await this.open()).transaction(stores, mode);
+    }
+  }
+
+  /** Drops a connection that can no longer be used, so the next call opens a new one. */
+  private forget(db: IDBDatabase): void {
+    if (this.current === db) {
+      this.current = null;
+      this.db = null;
+    }
+  }
+
   private open(): Promise<IDBDatabase> {
-    this.db ??= new Promise((resolve, reject) => {
+    if (this.db) return this.db;
+    const opening = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(this.name, DB_VERSION);
       request.onupgradeneeded = () => {
         const db = request.result;
@@ -294,9 +322,24 @@ export class IndexedDbLocalStore implements LocalStore {
         if (!db.objectStoreNames.contains(OUTBOX)) db.createObjectStore(OUTBOX, { keyPath: ['libraryId', 'seq'] });
         if (!db.objectStoreNames.contains(STATE)) db.createObjectStore(STATE, { keyPath: 'libraryId' });
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        // Another tab upgrading the database, or the browser closing it: let go, and open afresh next time.
+        db.onversionchange = () => {
+          db.close();
+          this.forget(db);
+        };
+        db.onclose = () => this.forget(db);
+        this.current = db;
+        resolve(db);
+      };
       request.onerror = () => reject(request.error);
     });
-    return this.db;
+    this.db = opening;
+    // A failed open is not kept: the next call tries again.
+    opening.catch(() => {
+      if (this.db === opening) this.db = null;
+    });
+    return opening;
   }
 }

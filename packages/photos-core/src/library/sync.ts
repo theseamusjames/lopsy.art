@@ -45,6 +45,8 @@ export const SYNC_INTERVALS = {
   stateSaveMs: 30_000,
   /** `devices/<id>.json` is rewritten at most this often on flush. */
   deviceFileMs: 5 * 60_000,
+  /** A device write that has not settled by then counts as failed (a hung IndexedDB transaction). */
+  deviceWriteTimeoutMs: 60_000,
 } as const;
 
 export const NEWER_APP_MESSAGE = 'Another device uses a newer version of Photonamous. Reload to update.';
@@ -56,6 +58,8 @@ export const NEWER_APP_MESSAGE = 'Another device uses a newer version of Photona
  */
 export const MAX_OPS_PER_DEVICE_WRITE = 10_000;
 const MAX_PROBLEMS = 100;
+const MAX_UNREADABLE = 20;
+export const DEVICE_WRITE_FAILED_MESSAGE = 'Could not save changes on this device';
 const DEFAULT_ROLLUP_AT = 20;
 const DEFAULT_FULL_PULL_EVERY = 60;
 
@@ -174,6 +178,7 @@ function pendingAsPatch(p: PendingPatch): LocalStorePatch {
 }
 
 type Bookkeeping = {
+  unreadable: string[];
   vector: Record<string, number>;
   appliedAhead: Record<string, string[]>;
   snapshot: string | null;
@@ -191,6 +196,11 @@ export function classify(error: unknown): { state: 'paused' | 'offline' | 'error
     return { state: 'offline', error: message };
   }
   return { state: 'error', error: message };
+}
+
+/** An unreadable journal file, in words for the sync panel. */
+function unreadableProblem(entry: string): string {
+  return `Changes from another device could not be read and are missing here (${entry}).`;
 }
 
 export class SyncEngine {
@@ -233,10 +243,12 @@ export class SyncEngine {
   private savedVector: VectorPair;
   private settingsDirty = false;
   private settingsFileId: FileId | null = null;
-  /** The latest segments or lines that could not be read, for diagnostics. */
+  /** The latest segments or lines that could not be read, for diagnostics (also `status.problems`). */
   readonly problems: string[] = [];
   /** Ends every storage call in flight: `lose` fires it at once, `close` after a grace. */
   private readonly abort = new AbortController();
+  /** Why the last device write failed; null once one succeeds. */
+  private deviceError: string | null = null;
 
   constructor(options: SyncEngineOptions) {
     this.o = { ...options, adapter: withSignal(options.adapter, this.abort.signal) };
@@ -259,13 +271,17 @@ export class SyncEngine {
       flushedSeq: b.flushedSeq,
       lastSyncedAt: b.lastSyncedAt,
       changeCursor: b.changeCursor ?? null,
+      unreadable: [...(b.unreadable ?? [])],
     };
+    for (const u of this.bk.unreadable) this.problems.push(unreadableProblem(u));
     this.newerSeen = options.readOnly === true;
     this.status = {
       state: this.newerSeen ? 'error' : 'idle',
       pendingOps: this.outbox.length,
       lastSyncedAt: b.lastSyncedAt,
       error: this.newerSeen ? NEWER_APP_MESSAGE : null,
+      savedOnDevice: true,
+      problems: [...this.problems],
     };
     if (options.initialError !== undefined) this.status = { ...this.status, ...classify(options.initialError) };
   }
@@ -305,7 +321,7 @@ export class SyncEngine {
     this.stateDirty = true;
     if (ops.some((e) => e.op.kind === 'setting')) this.settingsDirty = true;
     this.persist({ appendOutbox: ops, nextSeq });
-    this.setStatus({ pendingOps: this.outbox.length });
+    this.setStatus({ pendingOps: this.outbox.length, savedOnDevice: this.committedSeq >= this.lastEnqueuedSeq });
     if (this.firstPendingAt === null) this.firstPendingAt = this.o.now();
     if (this.o.autoSync && !this.closed && this.status.state !== 'paused') this.scheduleFlush();
   }
@@ -373,11 +389,9 @@ export class SyncEngine {
         if (this.lost) return;
         this.retryDelay = SYNC_INTERVALS.retryMinMs;
         this.bk.lastSyncedAt = new Date(this.o.now()).toISOString();
-        this.setStatus({
-          state: this.newerSeen ? 'error' : 'idle',
-          error: this.newerSeen ? NEWER_APP_MESSAGE : null,
-          lastSyncedAt: this.bk.lastSyncedAt,
-        });
+        // A device write that keeps failing stays an error: storage being fine does not make the changes safe.
+        const error = this.newerSeen ? NEWER_APP_MESSAGE : this.deviceError;
+        this.setStatus({ state: error ? 'error' : 'idle', error, lastSyncedAt: this.bk.lastSyncedAt });
         if (this.o.autoSync && !this.closed && this.pullTimer === null) this.schedulePull(SYNC_INTERVALS.pullEveryMs);
       } catch (error) {
         if (this.lost) return;
@@ -666,7 +680,11 @@ export class SyncEngine {
         }
       } catch (error) {
         if (!(error instanceof DecodeError)) throw error;
-        this.report(`${device}/${file.name}: ${error.message}`);
+        // A file is never rewritten, so it will not read better next time. Recorded once and moved
+        // past, so the device's later files join the vector instead of waiting behind it for good.
+        this.recordUnreadable(`${device}/${file.name}: ${error.message}`);
+        this.markApplied(device, file.name, range);
+        applied = true;
         continue;
       }
       const changed = this.o.store.applyOps(ops);
@@ -772,6 +790,15 @@ export class SyncEngine {
     if (this.problems.includes(problem)) return;
     this.problems.push(problem);
     if (this.problems.length > MAX_PROBLEMS) this.problems.splice(0, this.problems.length - MAX_PROBLEMS);
+    this.setStatus({ problems: [...this.problems] });
+  }
+
+  private recordUnreadable(entry: string): void {
+    if (!this.bk.unreadable.includes(entry)) {
+      this.bk.unreadable.push(entry);
+      if (this.bk.unreadable.length > MAX_UNREADABLE) this.bk.unreadable.splice(0, this.bk.unreadable.length - MAX_UNREADABLE);
+    }
+    this.report(unreadableProblem(entry));
   }
 
   private bookkeeping(): SyncBookkeeping {
@@ -783,6 +810,7 @@ export class SyncEngine {
       flushedSeq: this.bk.flushedSeq,
       changeCursor: this.bk.changeCursor,
       lastSyncedAt: this.bk.lastSyncedAt,
+      unreadable: [...this.bk.unreadable],
     };
   }
 
@@ -826,7 +854,7 @@ export class SyncEngine {
       const chunk = append.slice(0, MAX_OPS_PER_DEVICE_WRITE);
       const rest = append.slice(MAX_OPS_PER_DEVICE_WRITE);
       try {
-        await this.o.local.write(this.layout.libraryId, {
+        await this.writeDevice({
           appendOutbox: chunk,
           nextSeq: maxSeq(chunk, 0) + 1,
         });
@@ -843,7 +871,7 @@ export class SyncEngine {
     const last: PendingPatch = { ...next, append };
     const merged = toPatch(last, vector);
     try {
-      await this.o.local.write(this.layout.libraryId, merged);
+      await this.writeDevice(merged);
     } catch (error) {
       this.deviceWriteFailed(error);
       await this.salvage(last, merged);
@@ -851,11 +879,44 @@ export class SyncEngine {
     }
     this.markCommitted(append);
     if (next.stateVector) this.savedVector = next.stateVector;
+    this.deviceWriteSucceeded();
+  }
+
+  /** One device write, failed if it has not settled in `deviceWriteTimeoutMs`. */
+  private writeDevice(patch: LocalStorePatch): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const timer = this.timers.setTimeout(
+        () => reject(new Error('Saving on this device took too long')),
+        SYNC_INTERVALS.deviceWriteTimeoutMs,
+      );
+      this.o.local.write(this.layout.libraryId, patch).then(
+        () => {
+          this.timers.clearTimeout(timer);
+          resolve();
+        },
+        (error: unknown) => {
+          this.timers.clearTimeout(timer);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        },
+      );
+    });
   }
 
   private deviceWriteFailed(error: unknown): void {
     console.error('Could not save library state on this device', error);
-    this.setStatus({ state: 'error', error: 'Could not save changes on this device' });
+    const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
+    this.deviceError = `${DEVICE_WRITE_FAILED_MESSAGE}${detail}`;
+    this.setStatus({ state: 'error', error: this.deviceError, savedOnDevice: false });
+  }
+
+  /** After a device write succeeded. */
+  private deviceWriteSucceeded(): void {
+    const saved = this.committedSeq >= this.lastEnqueuedSeq;
+    if (this.deviceError !== null && saved) {
+      this.deviceError = null;
+      if (this.status.state === 'error' && !this.newerSeen && !this.lost) this.setStatus({ state: 'idle', error: null });
+    }
+    this.setStatus({ savedOnDevice: saved });
   }
 
   /**
@@ -884,13 +945,14 @@ export class SyncEngine {
     };
     if (Object.keys(vital).length > 0) {
       try {
-        await this.o.local.write(this.layout.libraryId, vital);
+        await this.writeDevice(vital);
       } catch (error) {
         console.error('Could not save changes on this device', error);
         this.requeue({ ...vital, ...rest });
         return;
       }
       this.markCommitted(next.append);
+      this.setStatus({ savedOnDevice: this.committedSeq >= this.lastEnqueuedSeq });
     }
     // Waits for the state, which is saved afresh with the next write.
     if (Object.keys(rest).length > 0) this.requeue(rest);
@@ -932,7 +994,9 @@ export class SyncEngine {
       next.state === this.status.state &&
       next.pendingOps === this.status.pendingOps &&
       next.lastSyncedAt === this.status.lastSyncedAt &&
-      next.error === this.status.error
+      next.error === this.status.error &&
+      next.savedOnDevice === this.status.savedOnDevice &&
+      next.problems === this.status.problems
     ) {
       return;
     }
