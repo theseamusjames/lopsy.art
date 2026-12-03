@@ -4697,10 +4697,13 @@ class PhotoEngine implements DevelopEngine {
     }
     const pan = view?.crop ? cropPan(size, view.crop) : { x: 0, y: 0 };
     setViewport(this.engine, size.width / image.width, pan.x, pan.y, canvas.width, canvas.height);
-    // A draw that is copied out of the canvas draws through a held screen.
+    // A draw that is copied out of the canvas draws through a held screen, which is held again whatever the render does.
     if (this.isScreenHeld) holdScreen(this.engine, false);
-    this.renderWithGamutWarning(view?.gamutWarning ?? null);
-    if (this.isScreenHeld) holdScreen(this.engine, true);
+    try {
+      this.renderWithGamutWarning(view?.gamutWarning ?? null);
+    } finally {
+      if (this.isScreenHeld) holdScreen(this.engine, true);
+    }
     const out = new OffscreenCanvas(canvas.width, canvas.height);
     // The same space as the canvas, so drawImage copies the numbers and converts nothing.
     const ctx = out.getContext('2d', { colorSpace: space });
