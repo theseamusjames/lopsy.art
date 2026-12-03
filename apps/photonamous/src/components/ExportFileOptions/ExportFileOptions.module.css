@@ -62,3 +62,8 @@
 .help {
   padding-left: var(--space-6);
 }
+
+/* What the chosen colours are for, or why the widest are not offered. */
+.spaceNote {
+  margin-top: var(--space-1);
+}

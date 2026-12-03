@@ -255,7 +255,7 @@ fn a_frame_is_drawn_in_the_files_encoding() {
     let near = |a: [f32; 3], b: [f32; 3], tolerance: f32| a.iter().zip(b).all(|(x, y)| (x - y).abs() <= tolerance);
     // A background pixel at the canvas's corner, a border pixel left of the photo.
     let (bx, by) = (f.photo[0] as u32 - 5, f.photo[1] as u32 + 20);
-    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3, OutputTarget::Rec2020] {
+    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3, OutputTarget::Rec2020, OutputTarget::AdobeRgb, OutputTarget::Romm] {
         let read = as_f32(&now(compositor::composite_for_export_u16_to(&mut engine, target)));
         let colours = f.colours_for(target);
         assert!(near(value(&read, 1, 1), colours.background, 1e-3), "{target:?} background {:?} against {:?}", value(&read, 1, 1), colours.background);

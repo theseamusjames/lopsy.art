@@ -55,7 +55,8 @@ pub fn encode_png_16(pixels: &[u16], width: u32, height: u32, color_space: u8) -
 /// `Uint16Array` of `width × height × 4`, their numbers in `pixel_space`)
 /// as `exportTiff16To(pixel_space, file_space)`'s file: converted to
 /// `file_space` on the CPU and encoded with its ICC profile. 0 is sRGB, 1
-/// Display P3, 2 Rec. 2020; another code is refused. With the working space
+/// Display P3, 2 Rec. 2020, 3 Adobe RGB (1998) compatible, 4 ROMM RGB;
+/// another code is refused. With the working space
 /// on the read is already in the file's space: `encodeTiff16` encodes it.
 #[wasm_bindgen(js_name = "encodeTiff16To")]
 pub fn encode_tiff_16_to(pixels: Vec<u16>, width: u32, height: u32, pixel_space: u8, file_space: u8) -> Result<Vec<u8>, JsError> {

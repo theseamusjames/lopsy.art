@@ -9,14 +9,40 @@ use crate::colorimetry::{pcs_colorants, rgb_space, Mat3, RgbSpace, PCS_D50};
 /// profile that describes them come from the same numbers. Display P3 is
 /// a v2 profile with the sRGB curve as a table; it is right as it is and
 /// Lopsy's wide-gamut exports embed it, so it keeps its bytes.
+///
+/// The two print spaces are v4 profiles of the same kind: Adobe RGB
+/// (1998)'s primaries with its pure 563/256 power, and ROMM RGB with its
+/// D50 white (so its `chad` is all but the identity) and its 1.8 curve with
+/// the linear toe. Their descriptions ([`profile_description`]) do not use
+/// either space's trade name alone.
 pub fn build_icc_profile(color_space: ColorSpace) -> Vec<u8> {
     match color_space {
-        ColorSpace::Srgb => build_v4_display_profile("sRGB", &rgb_space(ColorSpace::Srgb)),
-        ColorSpace::LinearSrgb => build_v4_display_profile("Linear sRGB", &rgb_space(ColorSpace::LinearSrgb)),
         ColorSpace::DisplayP3 => build_display_p3_icc(),
-        ColorSpace::Rec2020 => build_v4_display_profile("Rec. 2020", &rgb_space(ColorSpace::Rec2020)),
+        _ => build_v4_display_profile(profile_description(color_space), &rgb_space(color_space)),
     }
 }
+
+/// The name a profile of `color_space` carries in its `desc` tag, and a
+/// PNG's `iCCP` chunk its profile under. "Adobe RGB" is Adobe's trademark
+/// and "ProPhoto" Kodak's, so the print spaces are named for what they are
+/// compatible with or their standard's name.
+pub fn profile_description(color_space: ColorSpace) -> &'static str {
+    match color_space {
+        ColorSpace::Srgb => "sRGB",
+        ColorSpace::LinearSrgb => "Linear sRGB",
+        ColorSpace::DisplayP3 => "Display P3",
+        ColorSpace::Rec2020 => "Rec. 2020",
+        ColorSpace::AdobeRgbCompatible => ADOBE_RGB_COMPATIBLE_NAME,
+        ColorSpace::Romm => ROMM_NAME,
+    }
+}
+
+/// The Adobe RGB (1998)-compatible profile's description.
+pub const ADOBE_RGB_COMPATIBLE_NAME: &str = "Adobe RGB (1998) compatible";
+
+/// The ROMM RGB profile's description: ISO 22028-2's name, with the one
+/// most programs know it by.
+pub const ROMM_NAME: &str = "ROMM RGB (ProPhoto compatible)";
 
 /// The sRGB profile Lopsy's sRGB PSD files have always embedded: a v2
 /// profile with a plain 2.2 gamma. PSD exports keep it so that they stay
@@ -532,19 +558,16 @@ pub struct PngChunk {
 /// sRGB has the one-byte `sRGB` chunk, which every reader understands and
 /// which must not appear beside `iCCP`. Display P3 and Rec. 2020 have
 /// `cICP` (which readers that know it prefer) and then `iCCP` with the
-/// space's profile for those that do not. Later chunks that describe the
+/// space's profile for those that do not. The print spaces have no H.273
+/// code points, so `iCCP` alone. Later chunks that describe the
 /// same image (`mDCV`, `cLLI` for HDR) belong in this list too.
 pub fn png_color_chunks(color_space: ColorSpace) -> Vec<PngChunk> {
     match color_space {
-        ColorSpace::DisplayP3 | ColorSpace::Rec2020 => {
+        ColorSpace::DisplayP3 | ColorSpace::Rec2020 | ColorSpace::AdobeRgbCompatible | ColorSpace::Romm => {
             let mut chunks: Vec<PngChunk> = cicp(color_space).into_iter().collect();
-            let name: &[u8] = match color_space {
-                ColorSpace::DisplayP3 => b"Display P3",
-                _ => b"Rec. 2020",
-            };
             chunks.push(PngChunk {
                 kind: *b"iCCP",
-                data: build_iccp_chunk_payload(name, &build_icc_profile(color_space)),
+                data: build_iccp_chunk_payload(profile_description(color_space).as_bytes(), &build_icc_profile(color_space)),
             });
             chunks
         }
@@ -953,6 +976,89 @@ mod tests {
         assert!((c - 1.0 / 4.5).abs() < 1e-4 && (d - 0.081243).abs() < 1e-4);
     }
 
+    /// The print spaces' profiles parse as the other v4 profiles do, named
+    /// without either trade name alone, with their colorants adapted to D50
+    /// (Adobe RGB (1998)'s from D65 by Bradford, as in widely used profiles;
+    /// ROMM RGB's are its own, its white being D50) and their curves.
+    #[test]
+    fn print_profiles_parse_with_the_right_values() {
+        for (cs, name, colorants, para) in [
+            (
+                ColorSpace::AdobeRgbCompatible,
+                "Adobe RGB (1998) compatible",
+                [[0.6097, 0.3111, 0.0195], [0.2053, 0.6257, 0.0609], [0.1492, 0.0632, 0.7446]],
+                [563.0 / 256.0, 1.0, 0.0, 1.0, 0.0],
+            ),
+            (
+                ColorSpace::Romm,
+                "ROMM RGB (ProPhoto compatible)",
+                [[0.7977, 0.2880, 0.0], [0.1352, 0.7119, 0.0], [0.0313, 0.0001, 0.8249]],
+                [1.8, 1.0, 0.0, 1.0 / 16.0, 1.0 / 32.0],
+            ),
+        ] {
+            let bytes = build_icc_profile(cs);
+            let p = Parsed::new(&bytes);
+            assert_eq!(read_u32(&bytes, 8), 0x0430_0000, "{name}: version 4.3");
+            assert_eq!(p.tags.len(), 10);
+            assert_eq!(p.mluc_en_us(b"desc"), name);
+            assert_eq!(profile_description(cs), name);
+            assert_close("wtpt", p.xyz(b"wtpt"), PCS_D50, 1e-9);
+            assert_close(&format!("{name} rXYZ"), p.xyz(b"rXYZ"), colorants[0], 3e-4);
+            assert_close(&format!("{name} gXYZ"), p.xyz(b"gXYZ"), colorants[1], 3e-4);
+            assert_close(&format!("{name} bXYZ"), p.xyz(b"bXYZ"), colorants[2], 3e-4);
+            let (r, g, b) = (p.xyz_raw(b"rXYZ"), p.xyz_raw(b"gXYZ"), p.xyz_raw(b"bXYZ"));
+            assert_eq!([r[0] + g[0] + b[0], r[1] + g[1] + b[1], r[2] + g[2] + b[2]], [0xF6D6, 0x10000, 0xD32D]);
+            let got = p.para(b"rTRC");
+            for i in 0..5 {
+                assert!((got[i] - para[i]).abs() <= 0.5 / 65536.0 + 1e-12, "{name} para[{i}]: {got:?} vs {para:?}");
+            }
+        }
+        // Adobe RGB (1998)'s 563/256 is exact in s15Fixed16.
+        let adobe = build_icc_profile(ColorSpace::AdobeRgbCompatible);
+        assert_eq!(Parsed::new(&adobe).para(b"rTRC")[0], 563.0 / 256.0);
+    }
+
+    /// A known colour, rendered by the develop chain's output step for each
+    /// export space (`output::output_rgb`), read back through that space's
+    /// profile as a colour-managed reader would (its parametric curve, then
+    /// its colorants to the D50 connection space) is the colour that went
+    /// in: the profile describes the pixels the engine writes.
+    #[test]
+    fn each_profile_round_trips_a_known_colour_through_the_output_step() {
+        use crate::colorimetry::{bradford_adaptation, mat_mul, mat_vec, rgb_to_xyz_matrix, xy_to_xyz, D65_XY, REC2020_PRIMARIES_XY};
+        use crate::output::{output_rgb, OutputSettings, OutputTarget};
+        use crate::working_space::Gamut;
+        // A muted orange, a blue-green and a grey in linear sRGB, so inside
+        // every space here and the output step only converts them, taken to
+        // rendered linear Rec. 2020.
+        let to_2020 = crate::working_space::conversion(Gamut::Srgb, Gamut::Rec2020);
+        let colours = [[0.40f32, 0.22, 0.10], [0.05, 0.30, 0.28], [0.18, 0.18, 0.18]]
+            .map(|c| crate::working_space::apply(&to_2020, c).map(f64::from));
+        let d65 = xy_to_xyz(D65_XY.0, D65_XY.1);
+        let to_pcs = mat_mul(&bradford_adaptation(&d65, &PCS_D50), &rgb_to_xyz_matrix(&REC2020_PRIMARIES_XY, &d65));
+        for (cs, target) in [
+            (ColorSpace::Srgb, OutputTarget::Srgb),
+            (ColorSpace::Rec2020, OutputTarget::Rec2020),
+            (ColorSpace::AdobeRgbCompatible, OutputTarget::AdobeRgb),
+            (ColorSpace::Romm, OutputTarget::Romm),
+        ] {
+            let bytes = build_icc_profile(cs);
+            let p = Parsed::new(&bytes);
+            let [g, a, b, c, d] = p.para(b"rTRC");
+            let curve = |v: f64| if v >= d { (a * v + b).powf(g) } else { c * v };
+            let (rx, gx, bx) = (p.xyz(b"rXYZ"), p.xyz(b"gXYZ"), p.xyz(b"bXYZ"));
+            let settings = OutputSettings::sdr(target, Gamut::Rec2020, false);
+            for colour in colours {
+                let encoded = output_rgb(colour.map(|v| v as f32), &settings);
+                // As a 16-bit file holds it.
+                let lin = encoded.map(|e| curve((f64::from(e) * 65535.0).round() / 65535.0));
+                let got: [f64; 3] = std::array::from_fn(|i| rx[i] * lin[0] + gx[i] * lin[1] + bx[i] * lin[2]);
+                let want = mat_vec(&to_pcs, &colour);
+                assert_close(&format!("{cs:?} {colour:?} (encoded {encoded:?})"), got, want, 6e-4);
+            }
+        }
+    }
+
     /// The Display P3 and legacy sRGB profiles are structurally valid too.
     #[test]
     fn every_profile_parses() {
@@ -1022,10 +1128,27 @@ mod tests {
         }
     }
 
+    /// The print spaces' PNGs carry their profile in `iCCP` alone: neither
+    /// has an H.273 code point for `cICP`.
+    #[test]
+    fn print_space_pngs_carry_their_profile() {
+        for cs in [ColorSpace::AdobeRgbCompatible, ColorSpace::Romm] {
+            let chunks = png_chunks(&sample_png(cs));
+            assert_eq!(kinds(&chunks), ["IHDR", "iCCP", "IDAT", "IEND"], "{cs:?}");
+            let name = profile_description(cs).as_bytes();
+            let iccp = &chunks[1].1;
+            assert_eq!(&iccp[..name.len()], name);
+            assert_eq!(&iccp[name.len()..name.len() + 2], &[0, 0]);
+            let mut profile = Vec::new();
+            std::io::Read::read_to_end(&mut flate2::read::ZlibDecoder::new(&iccp[name.len() + 2..]), &mut profile).unwrap();
+            assert_eq!(profile, build_icc_profile(cs));
+        }
+    }
+
     /// A PNG reader reads each back with its pixels and colour information.
     #[test]
     fn png_reader_reads_the_tags() {
-        for cs in [ColorSpace::Srgb, ColorSpace::DisplayP3, ColorSpace::Rec2020] {
+        for cs in [ColorSpace::Srgb, ColorSpace::DisplayP3, ColorSpace::Rec2020, ColorSpace::AdobeRgbCompatible, ColorSpace::Romm] {
             let png = sample_png(cs);
             let mut reader = png::Decoder::new(std::io::Cursor::new(&png)).read_info().unwrap();
             let mut buf = vec![0; reader.output_buffer_size()];

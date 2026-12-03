@@ -1410,7 +1410,7 @@ fn gpu_output(engine: &mut EngineInner, rendered: &[f32], settings: &OutputSetti
 fn the_output_step_matches_its_cpu_reference_for_every_target() {
     let Some(mut engine) = engine(4, 4) else { return };
     let rendered = working_space_picture();
-    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3, OutputTarget::Rec2020] {
+    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3, OutputTarget::Rec2020, OutputTarget::AdobeRgb, OutputTarget::Romm] {
         for (source, dither) in [(Gamut::Rec2020, false), (Gamut::Srgb, false), (Gamut::Rec2020, true)] {
             let s = OutputSettings::sdr(target, source, dither);
             let got = gpu_output(&mut engine, &rendered, &s);
@@ -1467,7 +1467,7 @@ fn a_wide_gamut_colour_keeps_more_saturation_in_p3_than_in_srgb_and_never_clips_
 fn a_grey_ramp_comes_out_grey_through_every_target() {
     let Some(mut engine) = engine(32, 4) else { return };
     let ramp: Vec<f32> = (0..64).flat_map(|i| { let v = i as f32 / 63.0 * 2.0; [v, v, v, 1.0] }).collect();
-    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3, OutputTarget::Rec2020] {
+    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3, OutputTarget::Rec2020, OutputTarget::AdobeRgb, OutputTarget::Romm] {
         let got = gpu_output(&mut engine, &ramp, &OutputSettings::sdr(target, Gamut::Rec2020, false));
         for (i, p) in got.chunks(4).enumerate() {
             let steps = [p[0], p[1], p[2]].map(|v| (v * 65535.0).round() as i32);
@@ -1479,7 +1479,7 @@ fn a_grey_ramp_comes_out_grey_through_every_target() {
     let pixels: Vec<u8> = (0..128).flat_map(|i| { let v = (i % 32 * 8) as u8; [v, v, v, 255] }).collect();
     commands::layer::upload_layer_pixels(&mut engine, "grey", &pixels, 32, 4, 0, 0).expect("pixels");
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
-    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3, OutputTarget::Rec2020] {
+    for target in [OutputTarget::Srgb, OutputTarget::DisplayP3, OutputTarget::Rec2020, OutputTarget::AdobeRgb, OutputTarget::Romm] {
         let out = now(compositor::composite_for_export_u16_to(&mut engine, target));
         for p in out.chunks(4) {
             let (lo, hi) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
@@ -1615,11 +1615,13 @@ fn the_gamut_warning_marks_the_live_frame_for_its_proof_and_never_an_export() {
         assert_eq!(frame(&mut engine), shown, "P3 screen {p3_screen}: nothing outside Display P3");
         commands::develop::set_gamut_warning(&mut engine, commands::develop::gamut_warning_proof(2));
         assert_eq!(engine.gamut_warning, None, "Rec. 2020 is off");
+        commands::develop::set_gamut_warning(&mut engine, commands::develop::gamut_warning_proof(4));
+        assert_eq!(engine.gamut_warning, None, "ROMM RGB holds Rec. 2020: off");
         commands::develop::set_gamut_warning(&mut engine, Some(OutputTarget::Srgb));
         assert_eq!(exports(&mut engine), before, "P3 screen {p3_screen}: exports never show it");
         assert_eq!(now(commands::develop::read_develop_histogram(&mut engine)), histogram, "nor do the statistics");
     }
-    for (code, proof) in [(-1, None), (0, Some(OutputTarget::Srgb)), (1, Some(OutputTarget::DisplayP3)), (3, None), (256, None)] {
+    for (code, proof) in [(-1, None), (0, Some(OutputTarget::Srgb)), (1, Some(OutputTarget::DisplayP3)), (3, Some(OutputTarget::AdobeRgb)), (4, Some(OutputTarget::Romm)), (5, None), (256, None)] {
         assert_eq!(commands::develop::gamut_warning_proof(code), proof, "code {code}");
     }
     // Without the working space it does nothing.

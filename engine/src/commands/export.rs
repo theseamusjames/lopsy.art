@@ -17,13 +17,18 @@ use crate::document::compositor;
 use crate::engine::EngineInner;
 use crate::gpu::read::Read;
 
-/// The colour space codes the hosts pass: 0 sRGB, 1 Display P3, 2 Rec. 2020.
+/// The colour space codes the hosts pass: 0 sRGB, 1 Display P3, 2 Rec.
+/// 2020, 3 Adobe RGB (1998) compatible, 4 ROMM RGB (ProPhoto RGB).
 pub fn color_space_from_code(code: u8) -> Result<ColorSpace, String> {
     match code {
         0 => Ok(ColorSpace::Srgb),
         1 => Ok(ColorSpace::DisplayP3),
         2 => Ok(ColorSpace::Rec2020),
-        _ => Err(format!("unknown colour space {code}: 0 is sRGB, 1 Display P3, 2 Rec. 2020")),
+        3 => Ok(ColorSpace::AdobeRgbCompatible),
+        4 => Ok(ColorSpace::Romm),
+        _ => Err(format!(
+            "unknown colour space {code}: 0 is sRGB, 1 Display P3, 2 Rec. 2020, 3 Adobe RGB (1998) compatible, 4 ROMM RGB"
+        )),
     }
 }
 
@@ -70,14 +75,10 @@ fn export_16_to(engine: &mut EngineInner, pixels_in: u8, file_in: u8, encode: En
 // (`tests/export_photo.rs`).
 
 /// The colour space a 16-bit export's `color_space` code tags its file
-/// with, as `compositor::export_png_16` and `export_tiff_16` read it: 1
-/// Display P3, 2 Rec. 2020, anything else sRGB.
+/// with, as `compositor::export_png_16` and `export_tiff_16` read it:
+/// [`color_space_from_code`]'s, and anything else sRGB.
 pub fn export_file_space(color_space: u8) -> ColorSpace {
-    match color_space {
-        1 => ColorSpace::DisplayP3,
-        2 => ColorSpace::Rec2020,
-        _ => ColorSpace::Srgb,
-    }
+    color_space_from_code(color_space).unwrap_or(ColorSpace::Srgb)
 }
 
 /// The 16-bit RGBA pixels `compositor::export_png_16` and `export_tiff_16`
@@ -137,7 +138,9 @@ mod tests {
         assert_eq!(color_space_from_code(0), Ok(ColorSpace::Srgb));
         assert_eq!(color_space_from_code(1), Ok(ColorSpace::DisplayP3));
         assert_eq!(color_space_from_code(2), Ok(ColorSpace::Rec2020));
-        assert!(color_space_from_code(3).is_err());
+        assert_eq!(color_space_from_code(3), Ok(ColorSpace::AdobeRgbCompatible));
+        assert_eq!(color_space_from_code(4), Ok(ColorSpace::Romm));
+        assert!(color_space_from_code(5).is_err());
     }
 
     #[test]
@@ -145,8 +148,10 @@ mod tests {
         assert_eq!(export_file_space(0), ColorSpace::Srgb);
         assert_eq!(export_file_space(1), ColorSpace::DisplayP3);
         assert_eq!(export_file_space(2), ColorSpace::Rec2020);
+        assert_eq!(export_file_space(3), ColorSpace::AdobeRgbCompatible);
+        assert_eq!(export_file_space(4), ColorSpace::Romm);
         // As the joined exports have always tagged it, where `color_space_from_code` refuses it.
-        assert_eq!(export_file_space(3), ColorSpace::Srgb);
+        assert_eq!(export_file_space(5), ColorSpace::Srgb);
         assert_eq!(export_file_space(255), ColorSpace::Srgb);
     }
 
@@ -164,7 +169,7 @@ mod tests {
     #[test]
     fn the_converting_encoders_convert_then_encode_in_the_file_s_space() {
         let pixels: Vec<u16> = (0..3 * 2 * 4).map(|i| (i * 2719) as u16).collect();
-        for (from, to) in [(0u8, 1u8), (0, 2), (1, 0), (2, 1)] {
+        for (from, to) in [(0u8, 1u8), (0, 2), (1, 0), (2, 1), (0, 3), (0, 4)] {
             let (from_space, to_space) = (color_space_from_code(from).unwrap(), color_space_from_code(to).unwrap());
             let mut converted = pixels.clone();
             lopsy_core::space_convert::convert_rgba16(&mut converted, from_space, to_space);
@@ -173,12 +178,12 @@ mod tests {
             assert_eq!(encode_png_16_to(pixels.clone(), 3, 2, from, to), lopsy_core::export::encode_png_16(&converted, 3, 2, to_space), "PNG, {from} to {to}");
         }
         // The same space both ways is the plain encoder's file.
-        for code in [0, 1, 2] {
+        for code in [0, 1, 2, 3, 4] {
             assert_eq!(encode_tiff_16_to(pixels.clone(), 3, 2, code, code), encode_tiff_16(&pixels, 3, 2, code), "TIFF, code {code}");
             assert_eq!(encode_png_16_to(pixels.clone(), 3, 2, code, code), encode_png_16(&pixels, 3, 2, code), "PNG, code {code}");
         }
         // An unknown code is refused, as the joined converting exports refuse it.
-        assert!(encode_tiff_16_to(pixels.clone(), 3, 2, 0, 3).is_err_and(|e| e.contains("unknown colour space 3")));
+        assert!(encode_tiff_16_to(pixels.clone(), 3, 2, 0, 5).is_err_and(|e| e.contains("unknown colour space 5")));
         assert!(encode_png_16_to(pixels.clone(), 3, 2, 9, 1).is_err_and(|e| e.contains("unknown colour space 9")));
         assert!(encode_png_16_to(pixels[..7].to_vec(), 3, 2, 0, 1).is_err(), "too few pixels for the size");
     }
