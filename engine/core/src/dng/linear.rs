@@ -444,7 +444,19 @@ pub(crate) fn fill_plane(src: &StoredPlane, raw_of: impl Fn(u16) -> u16, m: &Pla
         }
     };
     let last = m.table.map_or(0, |t| t.len().saturating_sub(1));
+    // Each tile row's black levels, built once instead of three remainders
+    // a sample (`BlackLevels::row_template`, the same sums), when they are
+    // a small table (the tile is at most 64 rows).
+    let (o0, o1) = m.black_origin;
+    let phases = m.black.tile_rows();
+    let templates: Option<Vec<Vec<f64>>> =
+        (phases.saturating_mul(w).saturating_mul(spp) <= 1 << 22).then(|| (0..phases).map(|p| m.black.row_template(p, o1, w, spp)).collect());
     for row in 0..h {
+        let r = row + o0;
+        let (template, delta) = match &templates {
+            Some(t) => (Some(&t[r % phases]), m.black.row_delta(r)),
+            None => (None, 0.0),
+        };
         for col in 0..w {
             let i = ((row + src.top) * src.width + col + src.left) * src.samples;
             for s in 0..spp {
@@ -453,7 +465,11 @@ pub(crate) fn fill_plane(src: &StoredPlane, raw_of: impl Fn(u16) -> u16, m: &Pla
                     Some(t) if !t.is_empty() => t[(raw as usize).min(last)],
                     _ => raw,
                 };
-                let mut v = ((f64::from(lin) - m.black.at(row + m.black_origin.0, col + m.black_origin.1, s)) * m.scales[s]).min(1.0);
+                let black = match template {
+                    Some(t) => t[col * spp + s] + delta,
+                    None => m.black.at(r, col + o1, s),
+                };
+                let mut v = ((f64::from(lin) - black) * m.scales[s]).min(1.0);
                 if let Some(maps) = m.maps {
                     v = maps.apply(s, v);
                 }
