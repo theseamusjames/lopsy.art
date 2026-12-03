@@ -213,10 +213,54 @@ function stampReader(raw: readonly unknown[]): (ref: unknown) => Stamp {
   };
 }
 
-/** Checks serialized writes and hands each one's stamp and fields object (kept, not copied) to `apply`. */
+/**
+ * Shares one copy of each short string, and of each small flat object, a
+ * load reads: saved data holds a fresh copy of every value per photo (a
+ * format, a MIME type, a lens, an import's time, a camera), most of them
+ * repeated thousands of times. Values are never changed in place, so
+ * sharing is safe. Bounded: past `MAX` distinct values it only looks up.
+ */
+class Interner {
+  private static readonly MAX = 20_000;
+  private static readonly LONGEST = 40;
+  private static readonly FLAT_KEYS = 4;
+  private readonly seen = new Map<string, string>();
+  private readonly objects = new Map<string, Json>();
+  get(value: string): string {
+    if (value.length > Interner.LONGEST) return value;
+    const known = this.seen.get(value);
+    if (known !== undefined) return known;
+    if (this.seen.size < Interner.MAX) this.seen.set(value, value);
+    return value;
+  }
+  /** A field's value: a short string or a small object of scalars shared, anything else as it is. */
+  value(value: Json): Json {
+    if (typeof value === 'string') return this.get(value);
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+    let keys = 0;
+    for (const key in value) {
+      if (!hasOwn(value, key)) continue;
+      const v = (value as Readonly<Record<string, Json>>)[key];
+      if (++keys > Interner.FLAT_KEYS || (v !== null && typeof v === 'object')) return value;
+    }
+    const text = JSON.stringify(value);
+    if (text.length > Interner.LONGEST * 2) return value;
+    const known = this.objects.get(text);
+    if (known !== undefined) return known;
+    if (this.objects.size < Interner.MAX) this.objects.set(text, value);
+    return value;
+  }
+}
+
+/**
+ * Checks serialized writes and hands each one's stamp and fields object to
+ * `apply`. The object is kept, not copied; its short string values are
+ * replaced by the load's shared copies (the load owns the data).
+ */
 function readWrites(
   raw: unknown,
   stamp: (ref: unknown) => Stamp,
+  strings: Interner,
   apply: (stamp: Stamp, fields: Readonly<Record<string, Json>>) => void,
 ): void {
   if (!Array.isArray(raw)) throw new Error('Store data has invalid fields');
@@ -225,7 +269,10 @@ function readWrites(
     const fields = w[1];
     for (const path in fields) {
       if (!hasOwn(fields, path)) continue;
-      if (!isFieldPath(path) || !isBoundedJson(fields[path])) throw new Error('Store data has an invalid field');
+      const value = fields[path];
+      if (!isFieldPath(path) || !isBoundedJson(value)) throw new Error('Store data has an invalid field');
+      if (value !== null && typeof value === 'object') fields[path] = strings.value(value);
+      else if (typeof value === 'string') fields[path] = strings.get(value);
     }
     apply(stamp(w[0]), fields as Readonly<Record<string, Json>>);
   }
@@ -452,8 +499,9 @@ export class MergeStore {
 
   /**
    * Rebuilds a store from `serialize()` output; throws on anything
-   * malformed. The fields objects in `data` are kept, not copied: the
-   * caller must not change them after.
+   * malformed. The fields objects in `data` are kept, not copied (their
+   * short strings swapped for shared copies): the caller hands `data`
+   * over and must not use or change it after.
    */
   static deserialize(data: unknown): MergeStore {
     if (!isRecord(data) || data.format !== 2) throw new Error('Store data has an unknown format');
@@ -464,8 +512,9 @@ export class MergeStore {
       throw new Error('Store data is incomplete');
     }
     const stamp = stampReader(data.stamps);
-    for (const raw of data.entities as unknown[]) store.loadEntity(raw, stamp);
-    for (const raw of data.history as unknown[]) store.loadHistory(raw, stamp);
+    const strings = new Interner();
+    for (const raw of data.entities as unknown[]) store.loadEntity(raw, stamp, strings);
+    for (const raw of data.history as unknown[]) store.loadHistory(raw, stamp, strings);
     return store;
   }
 
@@ -480,6 +529,7 @@ export class MergeStore {
     const store = new MergeStore();
     if (maxHlc !== null && !isHlc(maxHlc)) throw new Error('Store data has an invalid maxHlc');
     store.latest = maxHlc;
+    const strings = new Interner();
     for (const row of rows) {
       if (!isRecord(row) || !Array.isArray(row.stamps)) throw new Error('Store data has an invalid row');
       const stamp = stampReader(row.stamps);
@@ -487,8 +537,8 @@ export class MergeStore {
         const hlc = s.slice(0, s.indexOf(' '));
         if (store.latest === null || hlc > store.latest) store.latest = hlc;
       }
-      if (row.entity !== undefined) store.loadEntity(row.entity, stamp);
-      else if (row.history !== undefined) store.loadHistory(row.history, stamp);
+      if (row.entity !== undefined) store.loadEntity(row.entity, stamp, strings);
+      else if (row.history !== undefined) store.loadHistory(row.history, stamp, strings);
       else throw new Error('Store data has an empty row');
     }
     return store;
@@ -552,12 +602,12 @@ export class MergeStore {
     return ids;
   }
 
-  private loadEntity(raw: unknown, stamp: (ref: unknown) => Stamp): void {
+  private loadEntity(raw: unknown, stamp: (ref: unknown) => Stamp, strings: Interner): void {
     if (!isRecord(raw) || !isEntityKind(raw.kind) || !isId(raw.id) || !Array.isArray(raw.sets)) {
       throw new Error('Store data has an invalid entity');
     }
     const record = this.record(raw.kind, raw.id);
-    readWrites(raw.writes, stamp, (s, fields) => record.setFields(s, fields));
+    readWrites(raw.writes, stamp, strings, (s, fields) => record.setFields(s, fields));
     for (const s of raw.sets as unknown[]) {
       if (!Array.isArray(s) || s.length !== 2 || !isId(s[0], LIMITS.setNameLength) || !Array.isArray(s[1])) {
         throw new Error('Store data has an invalid set');
@@ -568,17 +618,17 @@ export class MergeStore {
         if (!isId(member, LIMITS.memberLength) || typeof present !== 'boolean') {
           throw new Error('Store data has an invalid member');
         }
-        record.setMember(s[0], member, present, stamp(ref));
+        record.setMember(strings.get(s[0]), strings.get(member), present, stamp(ref));
       }
     }
   }
 
-  private loadHistory(raw: unknown, stamp: (ref: unknown) => Stamp): void {
+  private loadHistory(raw: unknown, stamp: (ref: unknown) => Stamp, strings: Interner): void {
     if (!isRecord(raw) || !isId(raw.versionId) || !Array.isArray(raw.entries)) {
       throw new Error('Store data has an invalid history');
     }
     const h = this.history(raw.versionId);
-    readWrites(raw.base, stamp, (s, fields) => {
+    readWrites(raw.base, stamp, strings, (s, fields) => {
       for (const path in fields) if (hasOwn(fields, path)) h.base.set(path, { value: fields[path] as Json, stamp: s });
     });
     h.folded = raw.folded === null || raw.folded === undefined ? null : stamp(raw.folded);

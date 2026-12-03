@@ -55,20 +55,29 @@ function members(record: EntityRecord, set: string): string[] {
   return out.sort();
 }
 
+/** Whether `value` has exactly these keys, so the stored object can be the view's own (loads share them). */
+function hasKeys(value: Readonly<Record<string, unknown>>, count: number): boolean {
+  let n = 0;
+  for (const key in value) if (Object.prototype.hasOwnProperty.call(value, key)) n += 1;
+  return n === count;
+}
+
 function camera(value: Json | undefined): CameraInfo | null {
   if (!isRecord(value) || typeof value.make !== 'string' || typeof value.model !== 'string') return null;
-  return { make: value.make, model: value.model };
+  return hasKeys(value, 2) ? (value as unknown as CameraInfo) : { make: value.make, model: value.model };
 }
 
 function exposure(value: Json | undefined): ExposureInfo | null {
   if (!isRecord(value)) return null;
   const v = value as Readonly<Record<string, Json>>;
-  return {
+  const out: ExposureInfo = {
     iso: numOrNull(v.iso),
     shutter: strOrNull(v.shutter),
     aperture: numOrNull(v.aperture),
     focalLength: numOrNull(v.focalLength),
   };
+  const same = out.iso === v.iso && out.shutter === v.shutter && out.aperture === v.aperture && out.focalLength === v.focalLength;
+  return same && hasKeys(v, 4) ? (value as unknown as ExposureInfo) : out;
 }
 
 function gps(value: Json | undefined): GpsInfo | null {

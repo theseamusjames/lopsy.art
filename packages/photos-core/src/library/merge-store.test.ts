@@ -282,6 +282,24 @@ describe('MergeStore', () => {
     expect(() => MergeStore.fromRows([{ key: 'asset/x', stamps: ['bad'] }], null)).toThrow();
   });
 
+  it('shares small flat values a load reads, and the view uses them as they are', () => {
+    const d = new Device('dev', () => 10);
+    const camera = { make: 'FUJIFILM', model: 'X-T5' };
+    const exposure = { iso: 200, shutter: '1/250', aperture: 2.8, focalLength: 33 };
+    for (const id of ['x', 'y']) {
+      d.make({ t: 'set', kind: 'asset', id, fields: { ...CREATING, fileId: id, camera: { ...camera }, exposure: { ...exposure } } });
+    }
+    const copy = MergeStore.deserialize(JSON.parse(JSON.stringify(d.store.serialize())));
+    const x = copy.get('asset', 'x')!.fields;
+    const y = copy.get('asset', 'y')!.fields;
+    expect(x.value('camera')).toBe(y.value('camera'));
+    expect(x.value('exposure')).toBe(y.value('exposure'));
+    const view = new ViewCache(copy).view;
+    expect(view.assets.get('x')!.camera).toBe(view.assets.get('y')!.camera);
+    expect(view.assets.get('x')!.camera).toEqual(camera);
+    expect(view.assets.get('x')!.exposure).toEqual(exposure);
+  });
+
   it('rejects malformed serialized data', () => {
     expect(() => MergeStore.deserialize(null)).toThrow();
     expect(() => MergeStore.deserialize({ format: 3 })).toThrow();
