@@ -42,18 +42,9 @@ import {
   drawingBufferSize,
   setDrawingBufferSpace,
   maxTextureSize,
-  clearRawDevelop,
   rawRendersFinishedBands,
-  rawTemperatureForKelvin,
-  rawWhiteBalance,
   cameraProfileMatches,
-  cameraProfileUsableOn,
-  rawExposureForCurve,
-  cameraProfileWhite,
   cameraProfileDescribe,
-  cameraProfileTemperatureForKelvin,
-  setDevelopCameraProfile,
-  clearDevelopCameraProfile,
   flipLayer,
   removeLayer,
   resamplePhoto,
@@ -70,7 +61,6 @@ import {
   hdrHistogramWhiteBin,
   setDocumentSize,
   setLayerOrder,
-  setRawDevelop,
   setViewport,
   updateLayer,
   uploadLayerPixelsCompressedU16,
@@ -127,7 +117,6 @@ import { clearExportPhoto, drawMarkOn, hasExportPhoto, setExportPhoto } from './
 import { cropPan, type DrawView } from './export-crop';
 import { DEFAULT_RECIPE, HUE_BANDS, type HueBand, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { detailOf, type PhotoFacts, type ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
-import type { KelvinReadout } from './white-balance';
 import {
   framedSize,
   effectiveFraming,
@@ -145,9 +134,10 @@ import { renderCounts } from './render-counts';
 import { FrameScheduler } from './frame-scheduler';
 import { ScreenView, observeCanvasSize } from './screen-view';
 import { CanvasSpaces } from './canvas-spaces';
+import { RawPhoto } from './raw-photo';
 import { NO_GAINS, layerDesc } from './photo-layer';
 import { fillTileLayer, openImageTileSource, openRawTileSource, type TileSource } from './tile-source';
-import { AreaSync, EngineRefusals, LegacyStageSync, quietly, type RecipeSyncHost } from './recipe-sync';
+import { AreaSync, EngineRefusals, LegacyStageSync, type RecipeSyncHost } from './recipe-sync';
 import { DETAIL_SOURCE_IDLE_MS, IdleKept, KEPT_RAW_AFTER_OPEN_MS, KeptRaw } from './kept-sources';
 import {
   detailPointOf,
@@ -199,13 +189,11 @@ import { FULL_RESOLUTION_ZOOM, cropNeedsFullResolution, limitSize, type Insets, 
 import { parseBakedMeta } from './raw/baked-meta';
 import { decodeBakedOffPage, decodePngOffPage, DecodeAbortedError, prepareRaw, RawPrepareError, type FrameSize, type PreparedRaw } from './raw/raw-decode';
 import { uploadPicture, uploadRect } from './raw/pixel-upload';
-import { rawLoadPath, type RawDescription } from './raw/raw-format';
-import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
-import { addedProfileWhite, cameraProfileById, loadedCameraProfiles, subscribeCameraProfiles, type LoadedCameraProfile } from './camera-profiles';
+import { rawLoadPath } from './raw/raw-format';
+import { subscribeCameraProfiles } from './camera-profiles';
 import { exportEncoder } from './encode/export-encoder';
-import { type PictureAssembly } from './encode/encode-client';
-import { matchedExposureFor, rawDevelopToSend, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, temperatureTintFor, type AddedProfileLook, type RawDevelopSettings, type SentRawDevelop } from './raw-develop';
-import { MONOCHROME_PROFILE_ID, profilesFor, type DevelopProfile } from './profiles';
+import type { PictureAssembly } from './encode/encode-client';
+import { MONOCHROME_PROFILE_ID } from './profiles';
 
 export { DecodeAbortedError };
 export type {
@@ -246,9 +234,6 @@ export { prepareEngineForOffline } from './offline-engine';
 function nextTask(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
-
-/** The engine's white-balance calls for a RAW file, on this thread (each is a small solve). */
-const RAW_WHITE_ENGINE: RawWhiteEngine = { whiteBalance: rawWhiteBalance, temperatureForKelvin: rawTemperatureForKelvin };
 
 /**
  * The browser's decode, drawn at most `maxLongEdge` on its long edge (the
@@ -369,9 +354,6 @@ class PhotoEngine implements DevelopEngine {
   private hasLayer = false;
   private layerId = 'photo-0';
   private layerCount = 0;
-  /** The RAW develop stage's defaults for this photo; null for an image that is not RAW. */
-  private rawDefaults: RawDevelopSettings | null = null;
-  private appliedRaw: SentRawDevelop | null = null;
   private isCropEditing = false;
   /** The straighten angle the layer is turned by, and the copy of the unturned image it is turned from. */
   private appliedAngle = 0;
@@ -419,21 +401,13 @@ class PhotoEngine implements DevelopEngine {
   private layoutKey: string | null = null;
   /** Where layout() last put the photo's layer, in document pixels. */
   private layoutLayer: PixelRect | null = null;
-  /** The RAW photo on the develop path: its description, its render parameters and its white balance; null otherwise. */
-  private raw: { readonly description: RawDescription; readonly paramsJson: string; readonly whiteBalance: RawWhiteBalance } | null = null;
   /** The displayed (cropped) size. */
   private displaySize: Size | null = null;
-  private autoWb: { temperature: number; tint: number } | null = null;
   /** A photo that is not RAW: Auto white balance's answer for the photo loaded (`loaded`), kept for it. */
   private sceneAutoWb: { readonly loaded: object; readonly values: Promise<{ temperature: number; tint: number } | null> } | null = null;
-  private engineProfiles: DevelopProfile[] = [];
-  /** The camera profile the user added that the engine holds (`setDevelopCameraProfile`), by id; null for none. */
-  private appliedCameraProfile: string | null = null;
-  /** Each added profile's white balance for this photo, by profile id (the photo's own gain). */
-  private addedWhites = new Map<string, ReturnType<typeof addedProfileWhite>>();
-  /** Each added profile's exposure on this photo, where the opening exposure is a match (`addedLook`). */
-  private addedExposures = new Map<string, number>();
   private readonly stopCameraProfiles: () => void;
+  /** The RAW photo's develop state and the camera profiles the user added (raw-photo.ts). */
+  private readonly rawPhoto: RawPhoto;
   private colorNote: string | null = null;
   /** Oriented size, before framing. */
   private sourceSize: Size | null = null;
@@ -618,9 +592,10 @@ class PhotoEngine implements DevelopEngine {
     this.areaSync = new AreaSync(syncHost);
     this.legacySync = new LegacyStageSync(syncHost);
     // A profile the recipe names may be read after the photo opened: the recipe is applied again then.
+    this.rawPhoto = new RawPhoto({ engine, path: this.path, send: (what, call) => this.send(what, call), invalidate: () => this.invalidate(), recipe: () => this.recipe });
     this.stopCameraProfiles = subscribeCameraProfiles(() => {
-      if (this.isDisposed || !this.rawDefaults || !this.sourceSize) return;
-      this.appliedRaw = null;
+      if (this.isDisposed || !this.rawPhoto.isRaw() || !this.sourceSize) return;
+      this.rawPhoto.forgetSent();
       this.applyRecipe();
       this.invalidate();
     });
@@ -647,7 +622,7 @@ class PhotoEngine implements DevelopEngine {
           return bins ? [...bins] : null;
         },
         readRendered: () => this.readRenderedForTest(),
-        rawDevelopSettings: () => this.appliedRaw?.json ?? null,
+        rawDevelopSettings: () => this.rawPhoto.sentJson(),
         documentSize: () => {
           const [width = 0, height = 0] = getCompositeSize(this.engine);
           return { width, height };
@@ -687,7 +662,7 @@ class PhotoEngine implements DevelopEngine {
     };
     try {
       report('reading', null);
-      this.setRawDefaults(null);
+      this.rawPhoto.clear();
       this.colorNote = null;
       this.decodeSettings = undefined;
       this.pixelScale = 1;
@@ -794,7 +769,7 @@ class PhotoEngine implements DevelopEngine {
 
   /** One full-size load at `size`, the photo's own or smaller, into a layer that replaces the working one. */
   private async loadFullAt(source: Blob, format: ImageFormat, size: Size, signal: AbortSignal): Promise<void> {
-    if (this.raw) {
+    if (this.rawPhoto.description()) {
       const report = (_: LoadProgress['stage'], fraction: number | null) => {
         if (!signal.aborted) this.noteLoadFraction('upgrade', fraction);
       };
@@ -1008,11 +983,7 @@ class PhotoEngine implements DevelopEngine {
         this.checkLive(signal);
         if (isLinear) {
           const { description: prepDescription } = raw;
-          const whiteBalance = rawWhiteBalanceFor(prepDescription, prepared.first.paramsJson, RAW_WHITE_ENGINE);
-          this.setRawDefaults(prepDescription.developDefaults);
-          this.raw = { description: prepDescription, paramsJson: prepared.first.paramsJson, whiteBalance };
-          this.autoWb = prepared.first.autoWbRatio ? temperatureTintFor(prepared.first.autoWbRatio) : null;
-          this.engineProfiles = [...prepDescription.profiles];
+          this.rawPhoto.open(prepDescription, prepared.first.paramsJson, prepared.first.autoWbRatio);
           this.colorNote = prepDescription.colorNote;
           this.fullSize = { width: prepDescription.width, height: prepDescription.height };
           this.fullLoads.setOwn(this.fullSize);
@@ -1211,7 +1182,7 @@ class PhotoEngine implements DevelopEngine {
     this.displaySize = null;
     this.framing = { rotate: 0, flipH: false };
     this.legacySync.forget();
-    this.appliedRaw = null;
+    this.rawPhoto.forgetSent();
     this.applyRecipe();
     this.fit();
     return size;
@@ -1361,100 +1332,6 @@ class PhotoEngine implements DevelopEngine {
     }
   }
 
-  private setRawDefaults(defaults: RawDevelopSettings | null): void {
-    this.rawDefaults = defaults;
-    this.appliedRaw = null;
-    this.addedWhites.clear();
-    this.addedExposures.clear();
-    if (!defaults) {
-      this.autoWb = null;
-      this.engineProfiles = [];
-      this.raw = null;
-      clearRawDevelop(this.engine);
-    }
-  }
-
-  /**
-   * The camera profile the user added that the recipe names, when this
-   * photo can use it: RAW on the linear path, its white balance recorded,
-   * and the profile made for its camera and allowed on its file
-   * (`isProfileForPhoto`). Null otherwise (the camera's own look stands
-   * in).
-   */
-  private usableCameraProfile(profileId: string = this.recipe.profile.id): LoadedCameraProfile | null {
-    const raw = this.raw;
-    if (!raw || this.path !== 'linear' || !raw.description.asShotGain) return null;
-    const profile = cameraProfileById(profileId);
-    if (!profile || !this.isProfileForPhoto(profile, raw.description)) return null;
-    return profile;
-  }
-
-  /**
-   * Whether `profile` is for the photo `description` describes: made for
-   * its camera, and its embed policy allows the photo's file. The one
-   * place a render and the Profile menu decide it, so a recipe that names
-   * a profile the photo may not use (copied settings, a preset, a
-   * sidecar) develops with the camera's own look.
-   */
-  private isProfileForPhoto(profile: LoadedCameraProfile, description: RawDescription): boolean {
-    return cameraProfileMatches(profile.description.cameraModel, description.cameraModel) && cameraProfileUsableOn(profile.description.embedPolicy, description.format);
-  }
-
-  /** Puts the profile's tables in the engine, or takes them out; false when the engine refused the file. */
-  private holdCameraProfile(profile: LoadedCameraProfile | null): boolean {
-    const id = profile?.id ?? null;
-    if (id === this.appliedCameraProfile) return true;
-    const isSent = this.send('camera profile', () => {
-      if (profile) setDevelopCameraProfile(this.engine, profile.bytes);
-      else clearDevelopCameraProfile(this.engine);
-    });
-    if (isSent) {
-      this.appliedCameraProfile = id;
-      return true;
-    }
-    quietly(() => clearDevelopCameraProfile(this.engine));
-    this.appliedCameraProfile = null;
-    return false;
-  }
-
-  /**
-   * What `rawSettingsFor` takes of an added profile on this photo: its
-   * curve and offset, and where the photo's opening exposure was matched
-   * to the camera's preview, the exposure its curve takes there.
-   */
-  private addedLook(defaults: RawDevelopSettings, added: LoadedCameraProfile): AddedProfileLook {
-    const { baseCurve, baselineExposureOffset } = added.description;
-    const look = { baseCurve, baselineExposureOffset };
-    const median = this.raw?.description.matchedMedian ?? null;
-    if (median === null) return look;
-    let matchedExposureEv = this.addedExposures.get(added.id);
-    if (matchedExposureEv === undefined) {
-      matchedExposureEv = matchedExposureFor(defaults, this.engineProfiles, look, median, rawExposureForCurve);
-      this.addedExposures.set(added.id, matchedExposureEv);
-    }
-    return { ...look, matchedExposureEv };
-  }
-
-  /** `rawSettingsFor` for the recipe, through a camera profile the user added when the photo can use it. */
-  private rawSettings(defaults: RawDevelopSettings, white: RawWhiteBalance | undefined, isMixedMonochrome: boolean): RawDevelopSettings {
-    const added = this.usableCameraProfile();
-    const gain = this.raw?.description.asShotGain;
-    if (added && gain && this.holdCameraProfile(added)) {
-      try {
-        let addedWhite = this.addedWhites.get(added.id);
-        if (!addedWhite) {
-          addedWhite = addedProfileWhite(added.description, gain, cameraProfileWhite);
-          this.addedWhites.set(added.id, addedWhite);
-        }
-        return rawSettingsFor(defaults, this.recipe, this.engineProfiles, addedWhite, isMixedMonochrome, this.addedLook(defaults, added));
-      } catch (error) {
-        console.warn('Photonamous: the camera profile gave no white balance; the camera look is used', error);
-      }
-    }
-    this.holdCameraProfile(null);
-    return rawSettingsFor(defaults, this.recipe, this.engineProfiles, white, isMixedMonochrome);
-  }
-
   private applyRecipe(): void {
     // A new framing, straighten or crop moves every pixel of a detail tile: the held image, at once.
     // Not for a recipe lent to a read: the detail is set aside meanwhile, and the screen's geometry comes back.
@@ -1463,24 +1340,12 @@ class PhotoEngine implements DevelopEngine {
       this.scheduleDetail();
     }
     if (this.path === 'legacy') {
-      const stages = developStages(this.recipe, { isRaw: this.rawDefaults !== null, path: 'legacy' });
+      const stages = developStages(this.recipe, { isRaw: this.rawPhoto.isRaw(), path: 'legacy' });
       if (stages.path === 'legacy') this.legacySync.apply(stages);
     }
     const isMixedMonochrome = this.monochromeValues() !== null;
     this.applySettings();
-    if (this.rawDefaults) {
-      const white = this.raw?.whiteBalance;
-      const send = rawDevelopToSend(
-        this.appliedRaw,
-        this.rawSettings(this.rawDefaults, white, isMixedMonochrome),
-        rawReferenceFor(this.rawDefaults, this.engineProfiles, white),
-      );
-      if (send) {
-        // What the engine holds is recorded only once it took it (review 1.6).
-        this.appliedRaw = this.send('RAW settings', () => setRawDevelop(this.engine, send.json, send.curve)) ? send : null;
-        this.invalidate();
-      }
-    }
+    this.rawPhoto.send(isMixedMonochrome);
     this.applyFraming(effectiveFraming(this.recipe.framing));
     this.applyAngle(framingAngle(this.recipe.framing), this.isScreenRecipeChange);
     // A layer left behind is laid out when it catches up: until then the layout and the areas stay those of the
@@ -1564,13 +1429,13 @@ class PhotoEngine implements DevelopEngine {
     if (!this.sourceSize) return null;
     return lensSettings({
       lens: this.recipe.lens,
-      description: this.raw?.description.lens ?? null,
+      description: this.rawPhoto.description()?.lens ?? null,
       framing: this.framing,
       angle,
       tilt,
       source: this.sourceSize,
       full: this.fullSize ?? this.sourceSize,
-      encoded: this.raw === null,
+      encoded: this.rawPhoto.description() === null,
     });
   }
 
@@ -1817,7 +1682,7 @@ class PhotoEngine implements DevelopEngine {
   /** `DevelopParams` for the recipe at `scale`; `isInteractive` leaves out what a drag does. */
   private developParams(scale: number, isInteractive: boolean): DevelopParams {
     const isLinear = this.path === 'linear';
-    const stages = isLinear ? developStages(this.recipe, { isRaw: this.rawDefaults !== null, path: 'linear' }) : null;
+    const stages = isLinear ? developStages(this.recipe, { isRaw: this.rawPhoto.isRaw(), path: 'linear' }) : null;
     const list = (values: ArrayLike<number> | null | undefined) => (values ? Array.from(values) : undefined);
     // A drag leaves out sharpening, noise reduction and Edge Fringing; haze and the large and small details stay (D1).
     return {
@@ -1849,8 +1714,8 @@ class PhotoEngine implements DevelopEngine {
    */
   private monochromeValues(): Float32Array | null {
     if (this.path !== 'linear') return null;
-    const isRaw = this.rawDefaults !== null;
-    const isGrey = this.rawDefaults ? rawProfileIsGrey(this.rawDefaults, this.recipe, this.engineProfiles) : this.recipe.profile.id === MONOCHROME_PROFILE_ID;
+    const isRaw = this.rawPhoto.isRaw();
+    const isGrey = isRaw ? this.rawPhoto.isGrey(this.recipe) : this.recipe.profile.id === MONOCHROME_PROFILE_ID;
     return developMonochromeValues(this.recipe, { isRaw, isGrey });
   }
 
@@ -1867,20 +1732,7 @@ class PhotoEngine implements DevelopEngine {
   }
 
   photoInfo(profileId: string = this.recipe.profile.id): PhotoInfo {
-    const isRaw = this.rawDefaults !== null;
-    return {
-      isRaw,
-      autoWhiteBalance: this.autoWb,
-      profiles: profilesFor(isRaw, this.engineProfiles),
-      whiteBalancePresets: isRaw ? (this.raw?.whiteBalance.presets ?? []) : [],
-      kelvin: isRaw ? (this.addedProfileKelvin(profileId) ?? this.raw?.whiteBalance.kelvin ?? null) : null,
-      colorNote: this.colorNote,
-      lens: isRaw ? (this.raw?.description.lens?.corrects ?? null) : null,
-      lensOpens: isRaw && this.raw?.description.lens ? (this.raw.description.lens.opening?.corrects ?? this.raw.description.lens.corrects) : null,
-      cameraModel: isRaw ? (this.raw?.description.cameraModel ?? null) : null,
-      takesAddedProfiles: isRaw && this.path === 'linear' && this.raw?.description.asShotGain != null,
-      addedProfiles: this.addedProfilesForPhoto(),
-    };
+    return this.rawPhoto.photoInfo(profileId, this.colorNote);
   }
 
   describeCameraProfile(bytes: Uint8Array): string {
@@ -1892,50 +1744,7 @@ class PhotoEngine implements DevelopEngine {
   }
 
   cameraProfileAllowed(embedPolicy: number): boolean {
-    return this.raw !== null && cameraProfileUsableOn(embedPolicy, this.raw.description.format);
-  }
-
-  /**
-   * Temperature in Kelvin through the camera profile the user added that
-   * the recipe names, when the photo uses it: the colour temperature of
-   * each white by the profile's own calibration (the DNG method), as a
-   * DNG's reads. Null otherwise, and when the profile gives no Kelvin.
-   */
-  private addedProfileKelvin(profileId: string): KelvinReadout | null {
-    const added = this.usableCameraProfile(profileId);
-    const gain = this.raw?.description.asShotGain;
-    if (!added || !gain) return null;
-    let white = this.addedWhites.get(added.id);
-    if (!white) {
-      white = addedProfileWhite(added.description, gain, cameraProfileWhite);
-      this.addedWhites.set(added.id, white);
-    }
-    const whites = white;
-    const kelvinAt = (temperature: number, tint: number): number | null => {
-      try {
-        return whites.settingsFor(temperature, tint).kelvin;
-      } catch {
-        return null;
-      }
-    };
-    const asShot = kelvinAt(0, 0);
-    if (asShot === null) return null;
-    const gains = Float32Array.from(gain);
-    return {
-      kind: 'measured',
-      asShotKelvin: asShot,
-      kelvinFor: kelvinAt,
-      temperatureFor: (kelvin, tint) => cameraProfileTemperatureForKelvin(added.description.calibrationJson, gains, kelvin, Math.round(tint)),
-    };
-  }
-
-  /** The loaded profiles the user added that are for this photo's camera and allowed on its file. */
-  private addedProfilesForPhoto(): DevelopProfile[] {
-    const raw = this.raw;
-    if (!raw || this.path !== 'linear' || !raw.description.asShotGain) return [];
-    return loadedCameraProfiles()
-      .filter((p) => this.isProfileForPhoto(p, raw.description))
-      .map((p) => ({ id: p.id, name: p.description.name, role: 'look' as const }));
+    return this.rawPhoto.cameraProfileAllowed(embedPolicy);
   }
 
   async sampleAt(x: number, y: number, patch = 1): Promise<readonly [number, number, number] | null> {
@@ -1998,7 +1807,7 @@ class PhotoEngine implements DevelopEngine {
       const framed = framedSize(this.sourceSize.width, this.sourceSize.height, this.framing.rotate);
       const placement = this.turnedRect ?? { x: 0, y: 0, width: framed.width, height: framed.height };
       const toFramed = layerToFramed(this.appliedTilt, this.appliedAngle, framed);
-      const out: unknown = await detectPerspectiveLines(this.engine, this.layerId, this.raw !== null);
+      const out: unknown = await detectPerspectiveLines(this.engine, this.layerId, this.rawPhoto.description() !== null);
       if (!(out instanceof Float32Array) || out.length !== DETECTION_LEN) return null;
       return readDetection(out, placement, toFramed, framed);
     });
@@ -2083,7 +1892,7 @@ class PhotoEngine implements DevelopEngine {
 
   async autoWhiteBalance(): Promise<{ temperature: number; tint: number } | null> {
     if (!this.sourceSize || this.isDisposed || !this.loaded) return null;
-    if (this.rawDefaults !== null) return this.autoWb;
+    if (this.rawPhoto.isRaw()) return this.rawPhoto.autoWhiteBalance();
     if (this.path !== 'linear') return null;
     const loaded = this.loaded;
     if (this.sceneAutoWb?.loaded !== loaded) {
@@ -2697,7 +2506,7 @@ class PhotoEngine implements DevelopEngine {
     const { source, format } = this.loaded;
     if (source.type === LOPSY_LAYER_MIME || format === 'lopsy') return null;
     const path = rawLoadPath(format, this.hasFloat, rawRendersFinishedBands);
-    if (path === 'raw') return this.raw ? 'raw' : null;
+    if (path === 'raw') return this.rawPhoto.description() ? 'raw' : null;
     return path === 'image' ? 'image' : null;
   }
 
@@ -2720,7 +2529,8 @@ class PhotoEngine implements DevelopEngine {
   /** The photo at its own size as the recipe frames it: oriented, framed, squared, turned and cropped. Null before its size is known. */
   private ownGeometry(): OwnGeometry | null {
     if (!this.fullSize) return null;
-    return ownGeometryOf(this.fullSize, this.recipe, this.raw?.description.lens ?? null, this.raw === null);
+    const description = this.rawPhoto.description();
+    return ownGeometryOf(this.fullSize, this.recipe, description?.lens ?? null, description === null);
   }
 
   private planFor(geometry: OwnGeometry, budget: number, apron: number): TilePlan | null {
