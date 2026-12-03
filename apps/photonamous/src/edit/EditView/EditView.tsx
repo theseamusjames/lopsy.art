@@ -1036,6 +1036,13 @@ export function EditView({
    * are kept in `mobileExtra`, and a panel that opens takes their place.
    */
   const isMobile = useIsMobile();
+  // The window crossing the breakpoint (a resize, a phone turned) starts the panels as that layout starts them:
+  // drawers closed on a phone, the Edit panel open beside the photo on a wider window.
+  const [panelsLaidOutFor, setPanelsLaidOutFor] = useState(isMobile);
+  if (panelsLaidOutFor !== isMobile) {
+    setPanelsLaidOutFor(isMobile);
+    setOpenPanelState(isMobile ? null : 'edit');
+  }
   // A phone on its side has the drawer beside the photo, not under it (EditView.module.css).
   const isMobileLandscape = useIsMobileLandscape();
   // Which sections are open: on a wide window one at a time, kept on the device. On a phone they are cards side by side,
