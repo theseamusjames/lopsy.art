@@ -127,6 +127,7 @@ import type { HueField } from '../targeted-adjust';
 import { useStraightenGrid } from './use-straighten-grid';
 import { isRangeComponent } from '../range-edit';
 import { usePixelReadout } from './use-pixel-readout';
+import { usePhotoTask } from '../use-photo-task';
 import { useClippingWarningOnEngine } from '../clipping-warning';
 import { usePrintPreviewOnEngine, type PrintProfileShelf } from '../print-preview';
 import { PrintPreview } from '../PrintPreview/PrintPreview';
@@ -324,6 +325,8 @@ export function EditView({
   const { engine, status, view, canvasKey } = usePhotoEngine(canvasRef, asset, loadOriginal);
   // The photo on show: what is read from the engine (histogram, pixel readout, before side) is kept with it.
   const photoKey = `${asset.id}|${asset.sha256}`;
+  // Work that answers later (Auto, a picked sample, Apply) commits only while its photo is on show.
+  const beginTask = usePhotoTask(photoKey);
   // What this photo's sharpening and noise-reduction defaults depend on, from its record, as every renderer takes them.
   const facts = useMemo(() => photoFacts(asset), [asset]);
   useClippingWarningOnEngine(engine);
@@ -451,6 +454,9 @@ export function EditView({
   useEffect(() => {
     engine?.setRecipe(engineRecipe);
   }, [engine, engineRecipe]);
+  // What the canvas shows now, for work that answers later and puts the engine back (Auto).
+  const engineRecipeNow = useRef(engineRecipe);
+  engineRecipeNow.current = engineRecipe;
 
   // ---- previews ------------------------------------------------------
 
@@ -586,16 +592,18 @@ export function EditView({
 
   const handleAutoTone = useCallback(async () => {
     if (!engine) return;
+    const isCurrent = beginTask();
     try {
       const tone = await engine.autoTone(savedRecipe);
-      commit(toneChanges(savedRecipe, tone), 'Auto tone');
+      if (isCurrent()) commit(toneChanges(savedRecipe, tone), 'Auto tone');
     } catch (err) {
       console.error('Photonamous: Auto tone failed', err);
-      reportProblem('Auto could not set the tone.');
+      if (isCurrent()) reportProblem('Auto could not set the tone.');
     } finally {
-      engine.setRecipe(engineRecipe);
+      // What the canvas shows now, not when Auto began: the sliders may have moved meanwhile.
+      engine.setRecipe(engineRecipeNow.current);
     }
-  }, [engine, savedRecipe, engineRecipe, commit, reportProblem]);
+  }, [engine, savedRecipe, beginTask, commit, reportProblem]);
 
   // A photo without colour has the black & white mix where Color by hue would be.
   const isMonochrome = isMonochromeProfile(shownRecipe.profile.id, photoInfo?.profiles ?? []);
@@ -613,17 +621,19 @@ export function EditView({
   }, [isMonochrome]);
   const handleAutoMonochromeMix = useCallback(async () => {
     if (!engine) return;
+    const isCurrent = beginTask();
     try {
       const mix = await engine.autoMonochromeMix(savedRecipe);
+      if (!isCurrent()) return;
       if (mix) commit(bwMixChanges(savedRecipe, mix), 'Auto black & white mix');
       else reportProblem('Auto needs a GPU that renders in floating point; set the mix with the sliders.');
     } catch (err) {
       console.error('Photonamous: Auto black & white mix failed', err);
-      reportProblem('Auto could not set the black & white mix.');
+      if (isCurrent()) reportProblem('Auto could not set the black & white mix.');
     } finally {
-      engine.setRecipe(engineRecipe);
+      engine.setRecipe(engineRecipeNow.current);
     }
-  }, [engine, savedRecipe, engineRecipe, commit, reportProblem]);
+  }, [engine, savedRecipe, beginTask, commit, reportProblem]);
 
   const autoWhiteBalance =
     photoInfo?.autoWhiteBalance ?? (isSceneAutoWb && sceneAutoWbFor?.assetId === asset.id ? sceneAutoWbFor.values : null);
@@ -653,8 +663,9 @@ export function EditView({
   const handleWhiteBalancePick = useCallback(
     async (x: number, y: number) => {
       setIsPickingWb(false);
+      const isCurrent = beginTask();
       const picked = await engine?.sampleWhiteBalance(x, y, 8);
-      if (!picked) return;
+      if (!picked || !isCurrent()) return;
       commit(
         {
           'whiteBalance.mode': 'custom',
@@ -665,15 +676,16 @@ export function EditView({
       );
       announce('White balance set from the picked spot.');
     },
-    [engine, commit, announce],
+    [engine, beginTask, commit, announce],
   );
 
   const handleFringePick = useCallback(
     async (x: number, y: number) => {
       setIsPickingFringe(false);
+      const isCurrent = beginTask();
       // A fringe is a few pixels wide: read a small patch, so the colour beside it weighs little.
       const sample = await engine?.sampleMaskReference(x, y, 1);
-      if (!sample) return;
+      if (!sample || !isCurrent()) return;
       const pick = fringePick(savedRecipe, sample);
       if (pick.kind === 'refused') {
         showToast(pick.message);
@@ -682,7 +694,7 @@ export function EditView({
       commit(pick.changes, pick.label);
       announce(pick.message);
     },
-    [engine, savedRecipe, commit, announce],
+    [engine, beginTask, savedRecipe, commit, announce],
   );
 
   const handleProfile = useCallback(
@@ -698,6 +710,7 @@ export function EditView({
       const cameraModel = photoInfo?.cameraModel;
       if (!engine || !cameraProfileStore || !cameraModel) return;
       setIsAddingProfile(true);
+      const isCurrent = beginTask();
       try {
         const result = await importCameraProfile(
           file,
@@ -713,24 +726,28 @@ export function EditView({
           reportProblem(result.message);
           return;
         }
+        // The library keeps it either way; it is chosen only for the photo it was added from.
+        if (!isCurrent()) return;
         commit({ 'profile.id': result.profile.id }, `Profile: ${result.profile.description.name}`);
         announce(`Added the profile ${result.profile.description.name}`);
       } finally {
         setIsAddingProfile(false);
       }
     },
-    [engine, cameraProfileStore, photoInfo?.cameraModel, commit, reportProblem, announce],
+    [engine, cameraProfileStore, photoInfo?.cameraModel, beginTask, commit, reportProblem, announce],
   );
 
   // Remove profile…: out of the library (and this page); this version goes back to the camera's own look.
   const handleRemoveProfile = useCallback(
     async (profile: DevelopProfile) => {
       if (!cameraProfileStore) return;
+      const isCurrent = beginTask();
       await removeCameraProfile(profile.id, cameraProfileStore);
+      if (!isCurrent()) return;
       if (savedRecipe.profile.id === profile.id) commit({ 'profile.id': DEFAULT_RECIPE.profile.id }, `Profile: ${photoInfo?.profiles[0]?.name ?? 'Standard'}`);
       announce(`Removed the profile ${profile.name}`);
     },
-    [cameraProfileStore, savedRecipe.profile.id, commit, photoInfo, announce],
+    [cameraProfileStore, beginTask, savedRecipe.profile.id, commit, photoInfo, announce],
   );
 
   // ---- undo and redo -------------------------------------------------
@@ -941,7 +958,10 @@ export function EditView({
   const handleGuidesApply = async (guides: readonly DrawnGuide[]): Promise<string | null> => {
     if (!engine) return 'The photo is not ready.';
     const recipe = savedRecipe;
+    const isCurrent = beginTask();
     const frame = await settledFrame(engine, recipe);
+    // Another photo is on show (which closed the guides): the lines were drawn on the last one.
+    if (!isCurrent()) return null;
     if (!frame) {
       const text = 'The picture is still catching up with the last change: try Apply again in a moment.';
       announce(text);
@@ -974,17 +994,20 @@ export function EditView({
     closePhotoTools();
     setIsFindingLines(true);
     const recipe = savedRecipe;
+    const isCurrent = beginTask();
     const say = (text: string, after: Recipe = recipe) => {
       setAutoNote({ photo: photoKey, framing: JSON.stringify(after.framing), text });
       announce(text);
     };
     try {
       const frame = await settledFrame(engine, recipe);
+      if (!isCurrent()) return;
       if (!frame) {
         say('The picture is still catching up with the last change: try Auto again in a moment.');
         return;
       }
       const detection = await engine.detectPerspective();
+      if (!isCurrent()) return;
       if (!detection) {
         say('Auto could not read the photo’s lines.');
         return;
@@ -1211,6 +1234,7 @@ export function EditView({
   });
   const rangePicker = useRangePicker({
     engine,
+    photoKey,
     target: selectedArea && selectedComponent && isRangeComponent(selectedComponent) ? { areaId: selectedArea.id, component: selectedComponent, label: labelOfArea(selectedArea.id) } : null,
     isAvailable: Boolean(isPhotoFree),
     box: areaBox,
@@ -1239,6 +1263,7 @@ export function EditView({
   const targetedDoc = targeted && canEdit ? engine?.imageSize() ?? null : null;
   const targetedOverlay = useTargetedAdjust({
     engine,
+    photoKey,
     section: targeted,
     isAvailable: canEdit && !isBefore && !isCropping && targeted !== null && !hidden.has(targeted),
     box: boxOf(targetedDoc),
@@ -1304,6 +1329,7 @@ export function EditView({
     stageRef,
     canvasRef,
     engine,
+    photoKey,
     isActive: canPlaceSpots,
     recipe: savedRecipe,
     box: spotBox,

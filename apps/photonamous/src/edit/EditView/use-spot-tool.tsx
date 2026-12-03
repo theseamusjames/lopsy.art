@@ -10,6 +10,7 @@ import { clientToDoc, docScale, isOnDocument, type DocumentSize, type StageBox }
 import { BrushCursor } from '../strokes/BrushCursor/BrushCursor';
 import { useStrokePainting, type StrokePainting } from '../strokes/use-stroke-painting';
 import { cleanSpotSettings, fallbackOffset, placeLabel, shapeFromStroke, sizeToRadius, steppedSpotSize, type SpotToolSettings } from '../spot-edit';
+import { usePhotoTask } from '../use-photo-task';
 
 /** Where the spot tool's settings are kept on the device. */
 const SETTINGS_KEY = 'photonamous.spot-tool';
@@ -34,6 +35,8 @@ export interface SpotToolOptions {
   readonly stageRef: RefObject<HTMLElement | null>;
   readonly canvasRef: RefObject<HTMLCanvasElement | null>;
   readonly engine: DevelopEngine | null;
+  /** Names the photo on show: a spot whose source search answers after another photo is shown is dropped. */
+  readonly photoKey: string;
   /** Whether the photo takes new spots now: Spot fixes open, nothing else drawn over the photo, not Before. */
   readonly isActive: boolean;
   /** The recipe a new spot is added to (the saved one). */
@@ -67,13 +70,14 @@ export interface SpotTool {
  * source whose surroundings best match (`findSpotSource`), and the spot is
  * added as one step with that source.
  */
-export function useSpotTool({ stageRef, canvasRef, engine, isActive, recipe, box, docSize, frame, onCommit, onPlaced, announce }: SpotToolOptions): SpotTool {
+export function useSpotTool({ stageRef, canvasRef, engine, photoKey, isActive, recipe, box, docSize, frame, onCommit, onPlaced, announce }: SpotToolOptions): SpotTool {
   const [settings, setSettingsState] = useState(loadSettings);
   const [isSliding, setIsSliding] = useState(false);
   const [painted, setPainted] = useState<BrushStrokeShape | null>(null);
   const [isPlacing, setIsPlacing] = useState(false);
-  const latest = useRef({ recipe, frame, docSize, engine, settings });
-  latest.current = { recipe, frame, docSize, engine, settings };
+  const latest = useRef({ recipe, frame, docSize, engine, settings, onCommit, onPlaced, announce });
+  latest.current = { recipe, frame, docSize, engine, settings, onCommit, onPlaced, announce };
+  const beginTask = usePhotoTask(photoKey);
 
   const setSettings = useCallback((next: SpotToolSettings) => {
     const clean = cleanSpotSettings(next);
@@ -87,6 +91,7 @@ export function useSpotTool({ stageRef, canvasRef, engine, isActive, recipe, box
     const shape = shapeFromStroke(stroke, { width: f.sourceWidth, height: f.sourceHeight });
     const fields = { mode: s.mode, shape, dx: 0, dy: 0, feather: s.feather, opacity: s.opacity };
     const docSpot = spotToDoc(fields, f);
+    const isCurrent = beginTask();
     setIsPlacing(true);
     let found: { x: number; y: number } | null = null;
     try {
@@ -96,6 +101,8 @@ export function useSpotTool({ stageRef, canvasRef, engine, isActive, recipe, box
     } finally {
       setIsPlacing(false);
     }
+    // Another photo is on show: the spot was for the one before.
+    if (!isCurrent()) return;
     const offset = found ?? fallbackOffset(docSpot, doc);
     const { dx, dy } = offsetFromDoc(docSpot.points[0] ?? { x: 0, y: 0 }, offset, f);
     const id = newShortId();
@@ -104,9 +111,11 @@ export function useSpotTool({ stageRef, canvasRef, engine, isActive, recipe, box
       showToast(`A photo holds ${MAX_SPOTS} spot fixes. Delete one to add another.`);
       return;
     }
-    onCommit(values, placeLabel(s.mode));
-    onPlaced(id);
-    announce(found ? `${placeLabel(s.mode)} added, with a source chosen nearby` : `${placeLabel(s.mode)} added`);
+    // What it commits through is the Edit view's as it is now: a step made during the search is kept.
+    const now = latest.current;
+    now.onCommit(values, placeLabel(s.mode));
+    now.onPlaced(id);
+    now.announce(found ? `${placeLabel(s.mode)} added, with a source chosen nearby` : `${placeLabel(s.mode)} added`);
   };
 
   // A spot's shape is the brush's whole footprint: it never follows edges.
