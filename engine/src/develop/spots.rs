@@ -14,7 +14,6 @@
 //! picture, so a tile carrying `lopsy_core::spots::reach` round it is the
 //! whole's (`develop::tile::apron` adds it).
 
-use lopsy_core::geometry::Rect;
 use lopsy_core::spots::{Spot, SpotMode, GPU_POINTS, SAMPLES};
 
 use crate::engine::EngineInner;
@@ -30,19 +29,6 @@ pub fn draws(engine: &EngineInner) -> bool {
 /// The whole picture's size: the region's, or the document's own.
 pub fn whole_size(engine: &EngineInner) -> (u32, u32) {
     engine.document_region.map_or((engine.doc_width, engine.doc_height), |r| (r.whole_width, r.whole_height))
-}
-
-/// `[x0, y0, x1, y1)` (whole pixels) in the document's own texels, clipped
-/// to it; `None` when it misses the document.
-fn in_document(engine: &EngineInner, b: [i64; 4]) -> Option<Rect> {
-    let (ox, oy) = engine.region_origin();
-    let (ox, oy) = (ox as i64, oy as i64);
-    let (w, h) = (i64::from(engine.doc_width), i64::from(engine.doc_height));
-    let x0 = (b[0] - ox).max(0);
-    let y0 = (b[1] - oy).max(0);
-    let x1 = (b[2] - ox).min(w);
-    let y1 = (b[3] - oy).min(h);
-    (x1 > x0 && y1 > y0).then(|| Rect::new(x0 as i32, y0 as i32, (x1 - x0) as u32, (y1 - y0) as u32))
 }
 
 /// Pairs packed two a vec4, as the shader reads them.
@@ -139,7 +125,7 @@ pub fn apply(engine: &mut EngineInner) -> Result<(), String> {
         return Err("the spots' pass could not begin (a texture is gone)".to_string());
     };
     for (spot, samples) in engine.spots.iter().zip(samples) {
-        let Some(rect) = in_document(engine, spot.bounds()) else { continue };
+        let Some(rect) = engine.in_document(spot.bounds()) else { continue };
         active.set(&params_with(spot, samples, whole, region, (w, h)));
         active.draw_in(rect);
     }
