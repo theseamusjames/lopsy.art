@@ -54,7 +54,7 @@ function start(): void {
   // offline: once the page is idle, after the start screen has painted and its film has started.
   if (import.meta.env.PROD) {
     whenIdle(() => {
-      import('./engine/develop-engine')
+      import('./engine/offline-engine')
         .then((engine) => engine.prepareEngineForOffline())
         .catch((err: unknown) => console.warn('Photonamous: the engine could not be prepared for offline use', err));
     });
