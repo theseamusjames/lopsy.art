@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_RECIPE, recipeHash } from '../library/recipe';
 import { StorageError } from '../storage/errors';
 import { sha256Hex } from './hash';
-import { startImport } from './importer';
+import { MAX_STAGED_AHEAD, startImport } from './importer';
 import type { ImportContext } from './importer';
 import { MemoryImportQueueStore } from './queue-store';
-import { MemoryStagingStore } from './staging';
+import { MemoryStagingStore, stagingHasRoom, stagingHeadroom } from './staging';
 import { buildHeif, buildJpeg, buildTiff, heifExifItem, heifProperty } from './test-support/builders';
 import { FakeLibrarySession } from './test-support/fake-session';
 import { TestMemoryAdapter } from './test-support/memory-adapter';
@@ -214,6 +214,48 @@ describe('startImport', () => {
       ['done', null],
     ]);
     expect([...session.getView().assets.values()].map((a) => a.fileName)).toEqual(['GOOD.JPG']);
+  });
+
+  it('stages at most a bounded backlog ahead of slow uploads, then all of it', async () => {
+    const { adapter, session, ctx } = await setup();
+    const held: (() => void)[] = [];
+    let holding = true;
+    const create = adapter.createFile.bind(adapter);
+    adapter.createFile = async (...args: Parameters<typeof create>) => {
+      if (holding && args[0].properties?.['lp.role'] === 'original') await new Promise<void>((resolve) => held.push(resolve));
+      return create(...args);
+    };
+    const staging = new MemoryStagingStore();
+    let most = 0;
+    const put = staging.put.bind(staging);
+    staging.put = async (key, blob) => {
+      await put(key, blob);
+      most = Math.max(most, staging.blobs.size);
+    };
+    const count = MAX_STAGED_AHEAD.files + 10;
+    const batch = Array.from({ length: count }, (_, i) => jpegFile(`IMG_${i}.JPG`, undefined, i));
+    const job = startImport(batch, ctx({ queueStore: new MemoryImportQueueStore(), staging, options: { concurrency: 1 } }));
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // One uploading, the backlog behind it, and nothing further staged while the upload is held.
+    expect(most).toBe(MAX_STAGED_AHEAD.files + 1);
+    holding = false;
+    held.splice(0).forEach((resume) => resume());
+    const result = await job.finished;
+    expect(result.items.every((i) => i.state === 'done')).toBe(true);
+    expect(session.getView().assets.size).toBe(count);
+    expect(await staging.list()).toEqual([]);
+  });
+
+  it('leaves a tenth of the quota, at least 1 GB, free of staging', () => {
+    const GB = 1024 ** 3;
+    expect(stagingHeadroom(4 * GB)).toBe(GB);
+    expect(stagingHeadroom(100 * GB)).toBe(10 * GB);
+    expect(stagingHasRoom({ quota: 100 * GB, usage: 80 * GB }, 9 * GB)).toBe(true);
+    expect(stagingHasRoom({ quota: 100 * GB, usage: 80 * GB }, 11 * GB)).toBe(false);
+    expect(stagingHasRoom({ quota: 4 * GB, usage: 2.5 * GB }, GB / 2)).toBe(true);
+    expect(stagingHasRoom({ quota: 4 * GB, usage: 2.6 * GB }, GB / 2)).toBe(false);
+    expect(stagingHasRoom({}, GB)).toBe(true);
   });
 
   it('pauses a queued job when the storage is full, saying so, with nothing failed', async () => {

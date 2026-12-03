@@ -54,6 +54,9 @@ export const MAX_ORIGINAL_BYTES = 1024 * 1024 * 1024;
 
 export const PREVIEW_SIZES = { thumb: 512, screen: 2048 } as const;
 
+/** How far the preparers may stage ahead of the uploads: files waiting for upload, and their bytes (one file is always allowed). */
+export const MAX_STAGED_AHEAD = { files: 20, bytes: 2 * 1024 ** 3 } as const;
+
 /** Progress-only updates are batched to at most one notification per interval. */
 const PROGRESS_INTERVAL_MS = 100;
 
@@ -1102,10 +1105,20 @@ function runJob(setup: JobSetup): ImportJob {
   const wake = () => {
     for (const w of wakers.splice(0)) w();
   };
+  // What waits for upload, staged: the preparers stay at most a bounded backlog ahead, so a large import
+  // does not fill the device's storage with copies while its uploads are slow (they wake as the uploads take work).
+  let readyBytes = 0;
+  const backlogWaiters: (() => void)[] = [];
+  const backlogFull = (bytes: number) =>
+    ready.length >= MAX_STAGED_AHEAD.files || (ready.length > 0 && readyBytes + bytes > MAX_STAGED_AHEAD.bytes);
   const nextReady = async (): Promise<{ work: Work; prep: Prepared } | null> => {
     for (;;) {
       const next = ready.shift();
-      if (next) return next;
+      if (next) {
+        readyBytes -= next.work.byteSize;
+        for (const w of backlogWaiters.splice(0)) w();
+        return next;
+      }
       if (!preparing) return null;
       await new Promise<void>((resolve) => wakers.push(resolve));
     }
@@ -1128,11 +1141,14 @@ function runJob(setup: JobSetup): ImportJob {
   };
   const preparer = async () => {
     for (let work = prepareQueue.shift(); work; work = prepareQueue.shift()) {
+      const size = work.byteSize;
+      while (backlogFull(size)) await new Promise<void>((resolve) => backlogWaiters.push(resolve));
       occupy(work);
       try {
         const prep = await prepare(work);
         if (prep) {
           ready.push({ work, prep });
+          readyBytes += work.byteSize;
           wake();
         } else {
           work.outcome.resolve(null);

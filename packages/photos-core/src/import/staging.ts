@@ -1,7 +1,9 @@
 /**
  * Staging (spec 6.7): each import is copied onto the device before it is
  * uploaded, so a reload, crash or sleeping laptop does not lose it. Keys
- * are the files' SHA-256, so they are safe file names.
+ * are per job and item (importer.ts `itemStagingKey`), safe file names.
+ * Staging leaves a share of the quota free (`stagingHeadroom`), and the
+ * import stages at most a bounded backlog ahead of its uploads.
  */
 
 export interface StagingStore {
@@ -50,8 +52,21 @@ export class MemoryStagingStore implements StagingStore {
   }
 }
 
-/** Kept free beyond the file itself, so staging never fills the origin's quota. */
-const QUOTA_HEADROOM_BYTES = 256 * 1024 * 1024;
+/**
+ * What staging leaves free of the origin's quota beyond the file itself: a
+ * tenth of it, and at least 1 GB, so the library's state, the caches and
+ * the outbox can still be written while an import is staged.
+ */
+export function stagingHeadroom(quota: number): number {
+  return Math.max(1024 ** 3, quota * 0.1);
+}
+
+/** Whether `bytes` more can be staged with the origin's storage at `estimate`; unknown sizes say yes. */
+export function stagingHasRoom(estimate: { readonly quota?: number; readonly usage?: number }, bytes: number): boolean {
+  const { quota, usage } = estimate;
+  if (quota === undefined || usage === undefined) return true;
+  return quota - usage >= bytes + stagingHeadroom(quota);
+}
 
 const SAFE_KEY = /^[A-Za-z0-9._-]{1,200}$/;
 
@@ -129,9 +144,7 @@ export class OpfsStagingStore implements StagingStore {
 
   async hasRoomFor(bytes: number): Promise<boolean> {
     try {
-      const { quota, usage } = await navigator.storage.estimate();
-      if (quota === undefined || usage === undefined) return true;
-      return quota - usage >= bytes + QUOTA_HEADROOM_BYTES;
+      return stagingHasRoom(await navigator.storage.estimate(), bytes);
     } catch {
       return false;
     }
