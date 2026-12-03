@@ -200,6 +200,7 @@ uniforms! {
         pub count: i32,
         pub sample_count: i32,
         pub heal: i32,
+        pub diff_row: i32,
         pub radius: f32,
         pub inner: f32,
         pub opacity: f32,
