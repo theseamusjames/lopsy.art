@@ -382,6 +382,10 @@ pub struct EngineInner {
     /// The print preview (`setPrintPreview`), live frame only: a table
     /// baked from a printer's profile, kept while the view is off.
     pub print_preview: Option<crate::develop::print_preview::PrintPreview>,
+    /// The last printer's profile `setPrintPreview` read, with its bytes:
+    /// a change of intent or of the paper and ink switches bakes it again
+    /// without reading the same file again.
+    pub print_profile: Option<(Vec<u8>, lopsy_core::icc::Profile)>,
     /// Show the sharpening edge mask in place of the live frame.
     pub detail_mask_view: bool,
     /// Shaped vignette and grain (`lopsy_core::finish`), last in the develop
@@ -537,6 +541,7 @@ impl EngineInner {
             clipping_warning: (false, false),
             gamut_warning: None,
             print_preview: None,
+            print_profile: None,
             detail_mask_view: false,
             finish: None,
             mask_edit_layer_id: None,

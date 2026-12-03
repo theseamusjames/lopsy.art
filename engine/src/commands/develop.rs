@@ -812,8 +812,17 @@ pub fn describe_print_profile(profile: &[u8]) -> Result<String, String> {
 pub fn set_print_preview(engine: &mut EngineInner, profile: &[u8], intent: u32, paper_white: bool, ink_black: bool) -> Result<String, String> {
     use lopsy_core::print_preview::{bake, PreviewOptions};
     let intent = lopsy_core::icc::Intent::from_code(intent)?;
-    let parsed = lopsy_core::icc::Profile::parse(profile)?;
-    let table = bake(&parsed, &PreviewOptions { intent, paper_white, ink_black })?;
+    // The same file as last time is not read again (a change of intent or of a switch).
+    let is_same = engine.print_profile.as_ref().is_some_and(|(bytes, _)| bytes.as_slice() == profile);
+    if !is_same {
+        let parsed = lopsy_core::icc::Profile::parse(profile)?;
+        engine.print_profile = Some((profile.to_vec(), parsed));
+    }
+    let Some((_, parsed)) = engine.print_profile.as_ref() else {
+        return Err("No printer profile is held".to_string());
+    };
+    let table = bake(parsed, &PreviewOptions { intent, paper_white, ink_black })?;
+    let summary = serde_json::to_string(&parsed.summary()).map_err(|e| e.to_string())?;
     let existing = engine.print_preview.map(|p| p.texture);
     let texture = match crate::develop::print_preview::upload(engine, existing, &table) {
         Ok(t) => t,
@@ -826,7 +835,7 @@ pub fn set_print_preview(engine: &mut EngineInner, profile: &[u8], intent: u32, 
     let (is_shown, warns) = engine.print_preview.map_or((false, false), |p| (p.is_shown, p.warns));
     engine.print_preview = Some(crate::develop::print_preview::PrintPreview { texture, size: table.size as i32, is_shown, warns });
     engine.needs_recomposite = true;
-    serde_json::to_string(&parsed.summary()).map_err(|e| e.to_string())
+    Ok(summary)
 }
 
 /// Shows or hides the print preview on the live frame (never in exports),
@@ -846,6 +855,7 @@ pub fn clear_print_preview(engine: &mut EngineInner) {
     if let Some(p) = engine.print_preview.take() {
         engine.texture_pool.release(p.texture);
     }
+    engine.print_profile = None;
     engine.needs_recomposite = true;
 }
 

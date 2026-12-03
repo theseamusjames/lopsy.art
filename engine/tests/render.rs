@@ -1746,7 +1746,12 @@ fn the_print_preview_shows_on_the_live_frame_and_never_in_an_export() {
     // A profile that cannot be read leaves the preview as it was.
     assert!(commands::develop::set_print_preview(&mut engine, &profile[..200], 1, false, false).is_err());
     assert_eq!(frame(&mut engine), warned);
+    // The same profile with another switch is baked from the profile already read.
+    assert!(engine.print_profile.as_ref().is_some_and(|(bytes, _)| *bytes == profile), "the profile is kept");
+    commands::develop::set_print_preview(&mut engine, &profile, 1, false, false).expect("the same profile again");
+    assert_eq!(frame(&mut engine), warned, "baked the same from the kept profile");
     commands::develop::clear_print_preview(&mut engine);
+    assert!(engine.print_profile.is_none(), "cleared with the preview");
     assert_eq!(frame(&mut engine), shown, "cleared");
     assert_no_gpu_errors();
 }
