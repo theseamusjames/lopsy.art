@@ -154,3 +154,19 @@ fn the_source_found_stays_off_the_bright_third() {
     let far = [0.0, 1.0, 1.0, 0.4, 0.0, 0.0, 70.0, 1.0, 80.0, 60.0];
     assert!(now(commands::spots::find_spot_source(&mut engine, &far)).is_empty(), "no place fits a spot this large");
 }
+
+/// A read that composites the layers again (the spot source's, the
+/// pickers') replaces a picture `render_picture` left waiting, so
+/// `show_picture` must not show what the read left in the composite.
+#[test]
+fn a_read_that_composites_ends_a_waiting_picture() {
+    let Some(mut engine) = engine_with_picture(W, H) else { return };
+    assert!(compositor::render_picture(&mut engine), "a picture waits to be shown");
+    let spot = [0.0, 1.0, 1.0, 0.4, 0.0, 0.0, 6.0, 1.0, 80.0, 60.0];
+    let _ = now(commands::spots::find_spot_source(&mut engine, &spot));
+    assert!(!compositor::show_picture(&mut engine), "the read replaced the picture");
+    engine.needs_recomposite = true;
+    assert!(compositor::render_picture(&mut engine));
+    let _ = now(compositor::composite_for_export_u16(&mut engine));
+    assert!(!compositor::show_picture(&mut engine), "an export replaced the picture");
+}

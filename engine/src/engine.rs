@@ -250,8 +250,10 @@ pub struct EngineInner {
     /// first render after the hold ends. Off by default.
     pub is_screen_held: bool,
     /// The composite texture holds a picture `compositor::render_picture`
-    /// drew for `show_picture` and nothing has replaced since: a new
-    /// composite, a draw on the screen and a resized document all end it.
+    /// drew for `show_picture` and nothing has replaced since: anything
+    /// that composites again (`compositor::begin_composite`: a frame, an
+    /// export, a picker's read), a draw on the screen and a resized
+    /// document all end it.
     pub is_picture_waiting: bool,
     /// What the composite holds as the develop chain goes
     /// (`develop::chain`): set by each step that changes it, and checked

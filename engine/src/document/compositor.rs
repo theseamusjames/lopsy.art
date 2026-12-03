@@ -59,12 +59,24 @@ pub(crate) fn mask_doc_origin(engine: &EngineInner, layer_id: &str) -> (f32, f32
         .unwrap_or((0.0, 0.0))
 }
 
+/// The composite is about to be drawn again from the layers: by the live
+/// frame or by any read that composites (every export, Flatten, the
+/// pickers' and the spot source's reads of stage 1). Every writer of the
+/// composite starts here. A picture `render_picture` left for
+/// `show_picture` is gone with it, so `show_picture` draws nothing and the
+/// host renders, rather than showing whatever the read left (for a RAW
+/// photo, its undeveloped camera RGB). The composite is cleared to the
+/// background and holds layers from now on.
+fn begin_composite(engine: &mut EngineInner) {
+    engine.is_picture_waiting = false;
+    engine.gpu().clear(engine.composite_texture, engine.bg_color);
+    engine.composite_space = CompositeSpace::Layers;
+}
+
 /// Main compositing pipeline — called every frame
 pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
-    engine.is_picture_waiting = false;
     let doc_w = engine.doc_width;
     let doc_h = engine.doc_height;
-    let bg = engine.bg_color;
 
     // Every scratch pass below renders at the doc viewport and blits the
     // whole scratch texture back; a layer op may have left it layer-sized.
@@ -73,8 +85,7 @@ pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
     engine.effect_cache.set_budget_bytes(budget);
 
     // 1. Clear the composite with the background color
-    engine.gpu().clear(engine.composite_texture, bg);
-    engine.composite_space = CompositeSpace::Layers;
+    begin_composite(engine);
 
     // 2. Iterate layers by index so we can take fresh borrows of engine
     //    inside the loop without holding a long-lived borrow of layer_stack.
@@ -1608,11 +1619,9 @@ pub fn composite_layers_only(engine: &mut EngineInner) -> Result<(), String> {
 fn composite_layers_for_export_with(engine: &mut EngineInner, finish: ExportFinish) -> Result<(), String> {
     let doc_w = engine.doc_width;
     let doc_h = engine.doc_height;
-    let bg = engine.bg_color;
     engine.ensure_scratch_size(doc_w, doc_h)?;
 
-    engine.gpu().clear(engine.composite_texture, bg);
-    engine.composite_space = CompositeSpace::Layers;
+    begin_composite(engine);
 
     let child_to_group: HashMap<String, String> = engine.groups.adjustments.iter()
         .flat_map(|(gid, ga)| ga.child_ids.iter().map(move |cid| (cid.clone(), gid.clone())))
