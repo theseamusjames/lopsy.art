@@ -183,6 +183,12 @@ export const rules = [
     photonamous: ['file-error-tracking.spec.ts'],
   },
   {
+    name: '@lopsy/image-metadata',
+    paths: ['packages/image-metadata/**'],
+    lopsy: ['export-formats.spec.ts', 'export-color-profile.spec.ts'],
+    photonamous: ['export-color.spec.ts', 'export-color-fallback.spec.ts'],
+  },
+  {
     name: 'photos-core storage',
     paths: ['packages/photos-core/src/{storage,auth}/**'],
     photonamous: ['library-browser.spec.ts', 'library-sync.drive.spec.ts', 'add-from-drive.drive.spec.ts', 'token-renewal.drive.spec.ts', 'library-lock.spec.ts'],

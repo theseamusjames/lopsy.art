@@ -100,7 +100,7 @@ vi.mock('../../../engine/bitmap-cache', () => ({
   seedBitmapFromBlob: vi.fn(),
 }));
 
-vi.mock('../../../utils/image-metadata', () => ({
+vi.mock('@lopsy/image-metadata', () => ({
   addPngMetadata: vi.fn(async (b: Blob) => b),
   addJpegComment: vi.fn(async (b: Blob) => b),
 }));

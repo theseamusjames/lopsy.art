@@ -52,8 +52,6 @@ export default defineConfig({
       '@': resolve(__dirname, 'src'),
       // Without the wgpu build the page never runs it, and its imports (the RAW workers') resolve to the WebGL build's files.
       ...(hasWgpuBuild() ? {} : { '@lopsy/engine-web/pkg-wgpu': resolve(ENGINE_WEB_ROOT, 'pkg') }),
-      // Lopsy's colour tagging of browser-encoded PNG and JPEG files, which this app's exports use too.
-      '@lopsy/image-metadata': resolve(repoRoot, 'apps/lopsy-web/src/utils/image-metadata.ts'),
     },
   },
   server: {

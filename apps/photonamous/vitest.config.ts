@@ -5,7 +5,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
-      '@lopsy/image-metadata': resolve(__dirname, '../lopsy-web/src/utils/image-metadata.ts'),
     },
   },
   test: {

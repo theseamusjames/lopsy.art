@@ -250,6 +250,10 @@ jobs:
       - run: pnpm run typecheck:engine
       - run: pnpm run lint:engine
       - run: pnpm run test:engine
+      # Colour tagging of browser-encoded PNG and JPEG files, which both apps' exports use.
+      - run: pnpm run typecheck:metadata
+      - run: pnpm run lint:metadata
+      - run: pnpm run test:metadata
 
   test:
     name: Unit tests (Vitest)
