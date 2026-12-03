@@ -1276,3 +1276,23 @@ functions, built with `cargo build --release --target
 wasm32-unknown-unknown` (the target is installed), instantiated in Node
 with no imports and timed with `performance.now()`. On this machine the
 Bayer demosaic ran at 211 ns a pixel there and Markesteijn at 315.
+
+## The e2e wasm build renders exactly what the release build does
+
+`npm run wasm:build:e2e` (and `wasm:build:wgpu:e2e`) builds the engine
+with the `e2e` cargo profile (release without LTO, 16 codegen units) and
+no wasm-opt. Rust does no fast-math, and it was checked (Dec 2026, WebGL):
+Lopsy's parity compositions gave the same 36 checkpoints byte for byte,
+and raw-parity's 32 ARW fingerprints (exact bits of the linear render)
+matched the release build's and the stored ones. On an M4 Max with
+sccache warm, a rebuild after an engine edit takes 6 s instead of 20 s;
+a cold build 21 s instead of 36 s. Its wasm is about a fifth larger
+(7.1 MB against 5.8 MB). Don't deploy it or measure size or speed on it.
+
+## raw-parity is slow because it runs one sample after another
+
+`apps/photonamous/e2e/raw-parity.spec.ts` has one test per sample file,
+and the file runs in one worker. With `--fully-parallel --workers=4` the
+four ARW samples took 1.3 min instead of 3.7 min, with the same
+fingerprints. It needs the sample folders (LOPSY_*_SAMPLES) and skips
+itself without them, as in CI.

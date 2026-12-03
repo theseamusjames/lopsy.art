@@ -54,6 +54,70 @@ async function viewState(page: Page): Promise<ViewState> {
  */
 const SMALL_STRAIGHTEN = '3';
 
+/** What `actWhenReady` saw as it acted: the loads until then, and the view and image it left. */
+interface ActedWhenReady {
+  readonly loads: { started: number; loaded: number };
+  readonly isAtFullSize: boolean;
+  readonly view: { zoom: number; panX: number; panY: number; isFit: boolean };
+  readonly image: { width: number; height: number } | null;
+}
+
+type ReadyAction =
+  /** The view at `zoom` of the photo's own size, its centre panned by (panX, panY) CSS pixels. */
+  | { readonly kind: 'view'; readonly zoom: number; readonly panX: number; readonly panY: number }
+  /** The other photo in the filmstrip, clicked. */
+  | { readonly kind: 'next' };
+
+/**
+ * Does `action` the moment the Edit view says its photo is ready
+ * (`data-status`), in the same task, and keeps what it saw for
+ * `actedWhenReady`. The full size is asked for a moment after that
+ * (use-full-size.ts); acting in the same task is before then however slow
+ * the machine, where a test that waits for the status and then acts over
+ * the protocol may be seconds later (on CI's SwiftShader it was, and the
+ * full size had come). Call it before the photo is opened.
+ */
+async function actWhenReady(page: Page, action: ReadyAction): Promise<void> {
+  await page.evaluate((action) => {
+    const holder = window as unknown as { __actedWhenReady?: ActedWhenReady | { error: string } };
+    delete holder.__actedWhenReady;
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('[data-testid="edit-view"]')?.getAttribute('data-status') !== 'ready') return;
+      observer.disconnect();
+      const engine = window.__photonamousScreenEngine;
+      if (!engine) {
+        holder.__actedWhenReady = { error: 'no screen engine (a development build is needed)' };
+        return;
+      }
+      const loads = engine.fullSizeLoads();
+      const isAtFullSize = engine.isSettled();
+      if (action.kind === 'view') engine.setView(action.zoom, action.panX, action.panY);
+      else {
+        const other = document.querySelector<HTMLButtonElement>('nav[aria-label="Filmstrip"] button:not([aria-current="true"])');
+        if (!other) {
+          holder.__actedWhenReady = { error: 'no other photo in the filmstrip' };
+          return;
+        }
+        other.click();
+      }
+      holder.__actedWhenReady = { loads, isAtFullSize, view: { ...engine.view() }, image: engine.imageSize() };
+    });
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-status'] });
+  }, action);
+}
+
+/** What `actWhenReady` saw, once the photo has been ready (polled: the page goes on with its work meanwhile). */
+async function actedWhenReady(page: Page, timeout = 120_000): Promise<ActedWhenReady> {
+  const handle = await page.waitForFunction(
+    () => (window as unknown as { __actedWhenReady?: ActedWhenReady | { error: string } }).__actedWhenReady ?? null,
+    undefined,
+    { timeout },
+  );
+  const acted = (await handle.jsonValue()) as ActedWhenReady | { error: string };
+  if ('error' in acted) throw new Error(acted.error);
+  return acted;
+}
+
 /** The Edit panel with Straighten's section open, as a person who has opened it. */
 async function showStraighten(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -100,24 +164,20 @@ test('a photo opened in the Edit view reaches its full size without zooming, fit
 
 test('a view chosen before the full size comes is kept when it does', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
-  await page.goto('/edit-harness.html?full-size-delay=4000');
-  await expect(page.getByTestId('harness-file')).toBeAttached();
+  await openHarness(page);
+  // On the working image, below 50 % (which would ask for the full size): zoomed a little and moved away from
+  // the centre, as the photo becomes ready, so before the full size is asked for by itself.
+  await actWhenReady(page, { kind: 'view', zoom: 0.45, panX: -300, panY: -200 });
   await openGeneratedImage(page, 6000, 4000);
   await waitForReady(page);
-  // On the working image, below 50 %: zoomed a little and dragged away from the centre.
-  const zoom = page.getByTestId('zoom-readout');
-  await zoom.fill('45');
-  await zoom.press('Enter');
-  const stage = await page.getByTestId('edit-view').locator('canvas').first().boundingBox();
-  if (!stage) throw new Error('no canvas');
-  await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(stage.x + stage.width / 2 - 300, stage.y + stage.height / 2 - 200, { steps: 4 });
-  await page.mouse.up();
-  const chosen = await viewState(page);
-  expect(await isAtFullSize(page)).toBe(false);
-  expect(chosen.image?.width ?? 0).toBeLessThan(6000);
+  const acted = await actedWhenReady(page);
+  expect(acted.loads).toEqual({ started: 0, loaded: 0 });
+  expect(acted.isAtFullSize).toBe(false);
+  expect(acted.image?.width ?? 0).toBeLessThan(6000);
+  const chosen = acted.view;
+  expect(chosen.isFit).toBe(false);
   expect([Math.round(chosen.panX), Math.round(chosen.panY)]).toEqual([-300, -200]);
+  const zoom = page.getByTestId('zoom-readout');
 
   // By itself: the same percentage of the photo, the same part of it at the stage's centre.
   await waitForFullSize(page, 60_000);
@@ -143,19 +203,16 @@ test('a photo left before its full size is asked for starts no load, and the nex
   ]);
   await page.getByRole('button', { name: /^All photos/ }).click();
   await expect(tiles(page)).toHaveCount(2);
+  // The import's previews are in place: a step along the filmstrip waits for previews that are not.
+  for (const tile of await tiles(page).all()) await expect(tile).toHaveAttribute('data-preview-hash', /.+/, { timeout: 60_000 });
 
+  // On to the next photo from the filmstrip as soon as the first is ready, before its full size is asked for.
+  await actWhenReady(page, { kind: 'next' });
   const tile = page.locator('[data-asset-id]', { has: page.getByRole('button', { name: 'Edit first.jpg' }) });
   await tile.hover();
   await tile.getByRole('button', { name: 'Edit first.jpg' }).click();
-  await waitForReady(page, 120_000);
   const edit = page.getByTestId('edit-view');
-  await expect(edit.getByRole('heading', { name: 'first.jpg' })).toBeVisible();
-  expect(await fullSizeLoads(page)).toEqual({ started: 0, loaded: 0 });
-
-  // On to the next photo at once, from outside the stage (where the arrows pan).
-  const strip = edit.getByRole('navigation', { name: 'Filmstrip' });
-  const isFirstOpen = (await strip.getByRole('button').first().getAttribute('aria-current')) === 'true';
-  await page.locator('body').press(isFirstOpen ? 'ArrowRight' : 'ArrowLeft');
+  expect((await actedWhenReady(page)).loads).toEqual({ started: 0, loaded: 0 });
   await expect(edit.getByRole('heading', { name: 'second.jpg' })).toBeVisible();
   await expect(edit).toHaveAttribute('data-status', 'loading');
 

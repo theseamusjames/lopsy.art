@@ -388,9 +388,13 @@ npm run typecheck    # tsc --noEmit
 npm run wasm:build
 npm run wasm:build:wgpu   # the wgpu backend, into src/engine-wasm/pkg-wgpu. A page loads it for
                           # /?renderer=wgpu, or every page does with LOPSY_RENDERER=wgpu
+npm run wasm:build:e2e    # for e2e runs: the `e2e` cargo profile (no LTO) and no wasm-opt, into
+                          # the same pkg; renders exactly as the release build. Also wasm:build:wgpu:e2e
 
 LOPSY_RENDERER=wgpu npm run test:e2e   # the e2e suite on the wgpu build
 LOPSY_GPU=hardware npx playwright test e2e/brush-perf-6k.spec.ts   # on the real GPU, either renderer
+npm run test:e2e:prod -- blog.spec.ts   # a spec against lopsy.art (playwright.prod.config.ts): was it failing already?
+                                        # Only the specs listed in ../../scripts/e2e-prod.mjs can run there
 ```
 
 ## Code Style

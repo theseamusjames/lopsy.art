@@ -1,0 +1,43 @@
+{
+  "_about": "Seconds each spec's tests took, added up, in headless Chromium on WebGL (SwiftShader) on an M4 Max, Dec 2026, from `node scripts/e2e-select.mjs --record-durations <app> <report.json>`. A GitHub runner is slower. raw-parity is from a run with every sample folder set; without them it skips itself.",
+  "lopsy": {
+    "bloom-filter.spec.ts": 15,
+    "brush-system.spec.ts": 110,
+    "canvas-visible.spec.ts": 11,
+    "composition-koi-fish.spec.ts": 77,
+    "composition-shapes.spec.ts": 35,
+    "curves.spec.ts": 13,
+    "effect-cache-invalidation.spec.ts": 96,
+    "export-color-profile.spec.ts": 10,
+    "export-formats.spec.ts": 10,
+    "history.spec.ts": 32,
+    "layer-panel.spec.ts": 20,
+    "pass-through-blend.spec.ts": 14,
+    "rendering.spec.ts": 183,
+    "text-tool.spec.ts": 17,
+    "tools.spec.ts": 164,
+    "undo-redo-bit-exact-1741.spec.ts": 14,
+    "viewport-present-only.spec.ts": 6,
+    "woff2-font-rendering.spec.ts": 3
+  },
+  "photonamous": {
+    "display-p3.spec.ts": 12,
+    "edit-bw-mix.spec.ts": 48,
+    "edit-color-curves.spec.ts": 30,
+    "edit-detail.spec.ts": 75,
+    "edit-finish.spec.ts": 8,
+    "edit-full-size.spec.ts": 51,
+    "edit-lens.spec.ts": 52,
+    "edit-perspective.spec.ts": 98,
+    "edit-view.spec.ts": 81,
+    "export-color.spec.ts": 39,
+    "export-output.spec.ts": 30,
+    "grade-alpha.spec.ts": 12,
+    "import-sheet.spec.ts": 2,
+    "library-browser.spec.ts": 12,
+    "linear-tone.spec.ts": 38,
+    "raw-parity.spec.ts": 2400,
+    "renderer.spec.ts": 10,
+    "white-balance.spec.ts": 9
+  }
+}

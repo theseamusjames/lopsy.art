@@ -67,6 +67,8 @@ npm run test:e2e     # Playwright E2E tests
 npm run lint         # ESLint, plus the pixel-debt and GL-debt checks
 npm run typecheck    # tsc --noEmit
 npm run wasm:build   # Build the engine to WASM. ALWAYS npm run, never wasm-pack directly
+npm run wasm:build:e2e   # The same engine for local e2e runs, built in a third of the time; also wasm:build:wgpu:e2e
+npm run test:e2e:prod -- <spec>   # A spec against lopsy.art, to see whether a failure is already there; also test:e2e:prod:photos
 npm run wasm:test    # cargo test for the engine
 npm run test:ui      # Vitest for packages/ui; also typecheck:ui, lint:ui
 ```
@@ -74,6 +76,35 @@ npm run test:ui      # Vitest for packages/ui; also typecheck:ui, lint:ui
 Tools run directly, not through `npm run` (`npx playwright test`,
 `npx tsc`, `npx vitest`), must be run from `apps/lopsy-web/`, where their
 configs are. `cargo` is run from `engine/`.
+
+## Checks
+
+CI checks every PR, each layer of a stack included: the unit tests, lint,
+typecheck, the Rust tests, and the e2e specs the PR's changes can affect,
+in headless Chromium on WebGL (`scripts/e2e-select.mjs`, mapped in
+`scripts/e2e-map.mjs`). Locally:
+
+- Gate only the top of a stack, and only with what CI cannot do: real-GPU
+  tests, e2e on WebGPU, and specs that need the real samples. Before
+  that, `node scripts/e2e-select.mjs --base <base branch>` shows what CI
+  will run and what each spec costs.
+- One heavy Rust build at a time on this machine (a wasm build, `cargo
+  test`): sccache is the cache every worktree shares.
+- For e2e, build the engine with `npm run wasm:build:e2e` and
+  `wasm:build:wgpu:e2e`: no LTO and no wasm-opt, the same pixels as the
+  release build. Leave `wasm:build` to deploys and size checks.
+- Don't run `apps/photonamous/e2e/raw-parity.spec.ts` by default: it takes
+  about 40 minutes on WebGL with every sample. Run it when the RAW decode
+  or the develop stages change (the selector names it then), with
+  `--fully-parallel` so its samples run side by side.
+- To tell whether a failure was already there, run the spec against
+  production, `npm run test:e2e:prod -- <spec>` (Lopsy) or
+  `test:e2e:prod:photos` (Photonamous), not a build of the base branch.
+  Few specs can run there: `scripts/e2e-prod.mjs` lists them and says
+  why the rest cannot. Production runs main, so for a PR stacked on an
+  unmerged branch, the parent PR's CI run is the baseline.
+- Put `date '+%H:%M:%S'` before and after every long step, and end the
+  report with a table of the times.
 
 ## Git
 

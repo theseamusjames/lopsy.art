@@ -132,3 +132,13 @@ codegen-units = 1
 # binary smaller and failure behavior explicit.
 panic = "abort"
 strip = "debuginfo"
+
+# A wasm build for local e2e runs (`npm run wasm:build:e2e`): the release
+# code without its slowest steps. No LTO and 16 codegen units instead of
+# one, and wasm-pack skips wasm-opt (--no-opt). Rust does no fast-math, so
+# it renders exactly what the release build does, only larger and a little
+# slower. Never deployed: production builds use `release`.
+[profile.e2e]
+inherits = "release"
+lto = false
+codegen-units = 16

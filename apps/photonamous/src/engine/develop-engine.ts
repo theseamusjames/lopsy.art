@@ -1328,6 +1328,8 @@ class PhotoEngine implements DevelopEngine {
   private facts: PhotoFacts | null = null;
   /** The screen's recipe, as `setRecipe` last gave it: what an export or preview puts back. */
   private screenRecipe: Recipe = DEFAULT_RECIPE;
+  /** `atSizeWith` is putting the screen's recipe back after an export's or preview's (`isRecipeLent`). */
+  private isRestoringScreenRecipe = false;
   private applied: EngineAdjustments | null = null;
   private view: View = { zoom: 1, panX: 0, panY: 0, isFit: true };
   private fitInsets: Insets = NO_INSETS;
@@ -2192,7 +2194,8 @@ class PhotoEngine implements DevelopEngine {
     this.applyAreas();
     this.invalidate();
     const isResized = !previous || previous.width !== px.width || previous.height !== px.height;
-    if (isResized || this.view.isFit) this.fit();
+    // A recipe lent to an output is laid out for it, not for the screen: the view the user chose stays.
+    if (!this.isRecipeLent() && (isResized || this.view.isFit)) this.fit();
   }
 
   prepareCrop(rect: Rect): void {
@@ -2328,9 +2331,20 @@ class PhotoEngine implements DevelopEngine {
     return rawSettingsFor(defaults, this.recipe, this.engineProfiles, white, isMixedMonochrome);
   }
 
+  /**
+   * Whether the Edit view's engine holds another recipe than the screen's:
+   * an export's or preview's while it renders (`atSizeWith`), until the
+   * screen's is back. The view and the detail are the screen's, and stay
+   * as they are: a recipe lent with another crop or turn neither fits the
+   * view to its size, nor drops, nor loads a detail tile.
+   */
+  private isRecipeLent(): boolean {
+    return this.isScreen && (this.recipe !== this.screenRecipe || this.isRestoringScreenRecipe);
+  }
+
   private applyRecipe(): void {
     // A new framing, straighten or crop moves every pixel of a detail tile: the held image, at once.
-    if ((this.detail || this.parkedDetail) && this.geometryKeyOf() !== (this.detail ?? this.parkedDetail)?.geometryKey) {
+    if (!this.isRecipeLent() && (this.detail || this.parkedDetail) && this.geometryKeyOf() !== (this.detail ?? this.parkedDetail)?.geometryKey) {
       this.dropDetail();
       this.scheduleDetail();
     }
@@ -3493,6 +3507,7 @@ class PhotoEngine implements DevelopEngine {
       this.fullLoads.tileBudget() !== null &&
       !this.isCropEditing &&
       !this.isLayerBehind &&
+      !this.isRecipeLent() &&
       this.tileSourceKind() !== null
     );
   }
@@ -4238,7 +4253,19 @@ class PhotoEngine implements DevelopEngine {
       return await work();
     } finally {
       // Unless another export, or the screen's edit, has applied its own meanwhile: that one puts it back, or stays.
-      if (this.recipe === recipe && !this.isDisposed) this.useRecipe(this.screenRecipe);
+      if (this.recipe === recipe && !this.isDisposed) {
+        // The screen's recipe back, as it was laid out before: the view the user chose meanwhile is kept.
+        this.isRestoringScreenRecipe = true;
+        try {
+          this.useRecipe(this.screenRecipe);
+        } finally {
+          this.isRestoringScreenRecipe = false;
+        }
+        // A fit view is the screen's document's again (a full size that came meanwhile was laid out for the output's).
+        if (this.view.isFit) this.fit();
+        // The detail the view wants, which waited for the screen's recipe.
+        this.followDetail();
+      }
     }
   }
 

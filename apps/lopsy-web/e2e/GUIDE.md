@@ -743,8 +743,13 @@ npx playwright test --project=chromium e2e/<file>.spec.ts
 # Run one test by name pattern
 npx playwright test --project=chromium e2e/<file>.spec.ts -g "<test name>"
 
-# Rebuild WASM when engine sources change
-npm run wasm:build
+# Rebuild WASM when engine sources change: the e2e build, a third of the
+# release build's time, the same pixels (no LTO, no wasm-opt)
+npm run wasm:build:e2e
+
+# Was it failing before your change? Run it against lopsy.art, if it can
+# run there (../../scripts/e2e-prod.mjs lists the specs that can)
+npm run test:e2e:prod -- <file>.spec.ts
 ```
 
 The WASM build **must** be present in `src/engine-wasm/pkg/` or the app
