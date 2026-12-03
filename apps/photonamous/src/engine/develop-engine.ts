@@ -155,10 +155,7 @@ import { fallBackToWebgl, markWgpuFailed, type Renderer } from './renderer-choic
 import { sceneAutoWhiteBalance } from './scene-white-balance';
 import { currentStatus, noteEngineStarted, noteScreenHdr, onStatusChange } from './engine-status';
 import type { DisplayInfo } from '@lopsy/engine-wasm/display';
-import { withJpegIccProfile, withPngColorTag } from '@lopsy/image-metadata';
-import { withoutJpegIccProfile, withoutPngColorChunks } from '@lopsy/photos-core/export/color-tag';
 import { insertJpegExif } from '@lopsy/photos-core/export/exif-writer';
-import { withWebpIccProfile } from '@lopsy/photos-core/export/webp';
 import { WEBP_CANNOT_WRITE } from './webp-support';
 import { wasmUrlFor } from './engine-files';
 import { keepForOffline } from '../sw/register';
@@ -214,6 +211,7 @@ import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
 import { addedProfileWhite, cameraProfileById, loadedCameraProfiles, subscribeCameraProfiles, type LoadedCameraProfile } from './camera-profiles';
 import { exportEncoder } from './encode/export-encoder';
+import { tagFileColor } from './encode/tag-color';
 import { encodedFile, encodedGainMap, type PictureAssembly } from './encode/encode-client';
 import { PICTURE_16, PICTURE_8, PICTURE_HDR, type PictureKind } from './encode/encode-worker-protocol';
 import { matchedExposureFor, rawDevelopToSend, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, temperatureTintFor, type AddedProfileLook, type RawDevelopSettings, type SentRawDevelop } from './raw-develop';
@@ -799,18 +797,9 @@ function encodedAs(blob: Blob, mime: string): Blob {
  * included. An Adobe RGB file was drawn on an sRGB canvas, so whatever tag
  * the encoder wrote is taken out and its own profile put in.
  */
-async function tagColor(blob: Blob, code: number): Promise<Blob> {
-  if (blob.type !== PNG_MIME && blob.type !== JPEG_MIME && blob.type !== WEBP_MIME) return blob;
-  const encoded = new Uint8Array(await blob.arrayBuffer());
+function tagColor(blob: Blob, code: number): Promise<Blob> {
   // An Adobe RGB file was drawn on an sRGB canvas: a tag the browser wrote itself (Chromium tags every JPEG) says sRGB, and is taken out.
-  const data = code !== ADOBE_RGB ? encoded : blob.type === PNG_MIME ? withoutPngColorChunks(encoded) : blob.type === JPEG_MIME ? withoutJpegIccProfile(encoded) : encoded;
-  const icc = { name: PROFILE_NAMES[code] ?? 'sRGB', data: buildIccProfile(code) };
-  if (blob.type === WEBP_MIME) {
-    const webp = withWebpIccProfile(data, icc.data);
-    return webp === data ? blob : new Blob([webp as BlobPart], { type: WEBP_MIME });
-  }
-  const tagged = blob.type === PNG_MIME ? withPngColorTag(data, code === SRGB ? undefined : icc) : withJpegIccProfile(data, icc);
-  return tagged === encoded ? blob : new Blob([tagged as BlobPart], { type: blob.type });
+  return tagFileColor(blob, { name: PROFILE_NAMES[code] ?? 'sRGB', data: buildIccProfile(code) }, { replace: code === ADOBE_RGB, pngSrgbChunk: code === SRGB });
 }
 /**
  * The gain map's grey PNG (from the engine) as a JPEG, encoded by the
@@ -4693,7 +4682,8 @@ class PhotoEngine implements DevelopEngine {
    * each of `sizes` and copies each into an OffscreenCanvas, all in one
    * task, so the browser never shows the resized canvas, and the view is
    * rendered back once at the end. Null for a size the GPU cannot make a
-   * drawing buffer that large for. `fileSpace` is the file's colour space
+   * drawing buffer that large for; throws for one the browser will not
+   * make a 2D canvas that large for. `fileSpace` is the file's colour space
    * code: Adobe RGB, which no canvas holds, is drawn on an sRGB canvas
    * with the engine rendering for it (`setCanvasFileOutput`), so the
    * numbers copied out are the file's.
@@ -4770,7 +4760,8 @@ class PhotoEngine implements DevelopEngine {
     const out = new OffscreenCanvas(canvas.width, canvas.height);
     // The same space as the canvas, so drawImage copies the numbers and converts nothing.
     const ctx = out.getContext('2d', { colorSpace: space });
-    if (!ctx) return null;
+    // The browser caps a canvas's area: the other way to the file (the engine's PNG, drawn on a canvas of the same size) would fail the same way (review 6.16).
+    if (!ctx) throw new Error(`This browser cannot hold a ${canvas.width} × ${canvas.height} picture to encode: it limits how large a canvas may be. Choose a smaller size.`);
     ctx.drawImage(this.canvas, 0, 0);
     return out;
   }
