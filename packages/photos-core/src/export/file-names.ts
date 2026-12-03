@@ -1,6 +1,6 @@
 import { uniqueName } from '../import/folders';
 import type { Asset, Version } from '../library/types';
-import { containerOf, type ExportSettings } from './types';
+import { containerOf, type ExportContainer, type ExportSettings } from './types';
 
 export interface FileNameContext {
   readonly asset: Asset;
@@ -58,11 +58,11 @@ export function sanitizeFileName(name: string): string {
   return out;
 }
 
+/** Every container's extension: a table, so a new container must say its own. */
+const EXTENSIONS: Readonly<Record<ExportContainer, string>> = { jpeg: '.jpg', png: '.png', webp: '.webp', tiff: '.tif' };
+
 export function extensionFor(format: ExportSettings['format']): string {
-  const container = containerOf(format);
-  if (container === 'png') return '.png';
-  if (container === 'tiff') return '.tif';
-  return container === 'webp' ? '.webp' : '.jpg';
+  return EXTENSIONS[containerOf(format)];
 }
 
 /**

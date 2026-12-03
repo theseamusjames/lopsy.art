@@ -133,12 +133,21 @@ export function usesQuality(format: ExportFormat): boolean {
 }
 
 /** Which way of writing metadata a format's file takes: the PNG's eXIf chunk, the JPEG's APP1, the WebP's EXIF chunk, or none (the engine's TIFF). */
-export function containerOf(format: ExportFormat): 'png' | 'jpeg' | 'webp' | 'tiff' {
-  if (format === 'png' || format === 'hdr-png') return 'png';
-  if (format === 'tiff') return 'tiff';
-  if (format === 'webp') return 'webp';
-  return 'jpeg';
+export function containerOf(format: ExportFormat): ExportContainer {
+  return CONTAINERS[format];
 }
+
+export type ExportContainer = 'png' | 'jpeg' | 'webp' | 'tiff';
+
+/** Every format's container: a table, so a new format must say which. */
+const CONTAINERS: Readonly<Record<ExportFormat, ExportContainer>> = {
+  jpeg: 'jpeg',
+  'hdr-jpeg': 'jpeg',
+  png: 'png',
+  'hdr-png': 'png',
+  webp: 'webp',
+  tiff: 'tiff',
+};
 
 /**
  * The colour spaces offered for a format: Rec. 2020 and ProPhoto band

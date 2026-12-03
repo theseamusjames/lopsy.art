@@ -2231,11 +2231,24 @@ export function isDefaultRecipe(recipe: Recipe): boolean {
   return recipeHash(recipe) === recipeHash(DEFAULT_RECIPE);
 }
 
+/** Hashes by recipe object: a recipe is never changed in place (every field is readonly), so its hash holds. */
+const hashes = new WeakMap<Recipe, string>();
+
 /**
  * A short, stable hash of a recipe (FNV-1a over its sorted dotted paths),
- * used to tell whether a stored preview still matches the edit.
+ * used to tell whether a stored preview still matches the edit. Worked out
+ * once per recipe object.
  */
 export function recipeHash(recipe: Recipe): string {
+  let hash = hashes.get(recipe);
+  if (hash === undefined) {
+    hash = hashRecipe(recipe);
+    hashes.set(recipe, hash);
+  }
+  return hash;
+}
+
+function hashRecipe(recipe: Recipe): string {
   const paths = recipeToPaths(recipe);
   const text = Object.keys(paths)
     .filter((k) => !isUnsetAddedSetting(k, paths[k]))
