@@ -25,7 +25,9 @@ const previewRenderer = createBrowserPreviewRenderer();
 
 /** The words for a save Lopsy sent back. */
 export function savedMessage(name: string, stored: StoredLopsySave): string {
-  return stored.outcome === 'copied' ? `Saved from Lopsy as a copy: ${name}` : `Saved from Lopsy: ${name}`;
+  const saved = stored.outcome === 'copied' ? `Saved from Lopsy as a copy: ${name}` : `Saved from Lopsy: ${name}`;
+  // The document landed but the flattened picture beside it did not: it is what the Edit view and exports read.
+  return stored.isRenderStale ? `${saved}. Its picture could not be updated, so editing and exports here show the save before until you save again.` : saved;
 }
 
 /** The words for a handoff that did not reach Lopsy. */

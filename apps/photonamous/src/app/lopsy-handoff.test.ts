@@ -17,6 +17,9 @@ describe('Lopsy handoff words', () => {
   it('says how a save was stored', () => {
     expect(savedMessage('Poster', stored('created'))).toBe('Saved from Lopsy: Poster');
     expect(savedMessage('Poster', stored('copied'))).toBe('Saved from Lopsy as a copy: Poster');
+    expect(savedMessage('Poster', { ...stored('updated'), isRenderStale: true })).toBe(
+      'Saved from Lopsy: Poster. Its picture could not be updated, so editing and exports here show the save before until you save again.',
+    );
   });
 
   it('explains a failed handoff', () => {

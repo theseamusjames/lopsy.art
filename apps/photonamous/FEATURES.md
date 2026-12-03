@@ -1918,7 +1918,13 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   asset, stacked behind the photo it was made from, with previews. Saving
   again updates the same document in place; if it changed elsewhere since
   Lopsy opened it, the save becomes a copy ("<name> 2"). A toast reports
-  each save.
+  each save. A save lands whole or not at all: a new document whose
+  render or library entry cannot be stored has its files trashed again
+  and Lopsy is told the save failed. On an update the `.lopsy` is written
+  first; a render that still cannot be written after two retries leaves
+  the document saved, and the toast adds that its picture could not be
+  updated, so editing and exports here show the save before until the
+  next save.
 - **Add to Photonamous** (Lopsy's File menu) and saves from a Lopsy tab
   whose Photonamous tab is gone open Photonamous at `?receive=<id>`, which stores
   the save and says so in a toast.
