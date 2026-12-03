@@ -249,12 +249,6 @@ fn try_capacity(n: usize) -> Result<Vec<f32>, String> {
     Ok(v)
 }
 
-/// Orient a band's RGBA rows and place them in the oriented image, as the
-/// RAF renders do.
-fn orient_band(rgba: Vec<f32>, params: &PlaneLayout, band: Band) -> Result<BandPixels, String> {
-    band.place(rgba, params.width, params.height, params.orientation).ok_or_else(|| NO_MEMORY.to_string())
-}
-
 /// Render one band to linear camera RGB. `src` holds plane rows
 /// `[band.src_y0, band.src_y1)` (`width × samplesPerPixel` values a row).
 /// The result is oriented RGBA f32 (alpha 1), unclamped, and bit-identical
@@ -267,13 +261,8 @@ pub fn render_linear_band<P: PlaneParams + ?Sized>(src: &[f32], params: &P, band
     let w = params.width as usize;
     let skip = (band.y0 - band.src_y0) as usize;
     let rows = (band.y1 - band.y0) as usize;
-    let mut rgba = try_capacity(w * rows * 4)?;
-    match params.kind {
-        PlaneKind::Linear => {
-            for px in src[skip * w * 3..(skip + rows) * w * 3].chunks_exact(3) {
-                rgba.extend_from_slice(&[px[0], px[1], px[2], 1.0]);
-            }
-        }
+    let placed = match params.kind {
+        PlaneKind::Linear => band.place_rgb(&src[skip * w * 3..(skip + rows) * w * 3], params.width, params.height, params.orientation, |c| c),
         PlaneKind::Bayer => {
             // Clipped channels first, with the chroma at the rows' place in
             // the frame, as a RAF's are.
@@ -286,13 +275,11 @@ pub fn render_linear_band<P: PlaneParams + ?Sized>(src: &[f32], params: &P, band
             // Pixels clipped in every channel, neutral (`neutral_clipped`);
             // without a chroma grid nothing came near its clip level.
             let clip = grid.map(|g| g.clip);
-            for px in rgb[skip * w * 3..(skip + rows) * w * 3].chunks_exact(3) {
-                let c = clip.map_or([px[0], px[1], px[2]], |clip| neutral_clipped([px[0], px[1], px[2]], clip, 3));
-                rgba.extend_from_slice(&[c[0], c[1], c[2], 1.0]);
-            }
+            let rows = &rgb[skip * w * 3..(skip + rows) * w * 3];
+            band.place_rgb(rows, params.width, params.height, params.orientation, |c| clip.map_or(c, |clip| neutral_clipped(c, clip, 3)))
         }
-    }
-    orient_band(rgba, params, band)
+    };
+    placed.ok_or_else(|| NO_MEMORY.to_string())
 }
 
 /// A pixel with `channels` (or more) of its channels at or near their clip

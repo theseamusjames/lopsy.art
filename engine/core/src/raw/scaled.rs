@@ -43,7 +43,7 @@ fn layout<F: RawFormat>(p: &F::Params, dst_width: u32, dst_height: u32) -> Resul
     let orientation = F::orientation(p);
     Ok(Layout {
         is_columns: (5..=8).contains(&orientation),
-        // As each format's `orient_band` places a band: 3 and 4 from the bottom, 6 and 7 from the right.
+        // As `raw::band::Band::place_rgb` places a band: 3 and 4 from the bottom, 6 and 7 from the right.
         is_reversed: matches!(orientation, 3 | 4 | 6 | 7),
         plane_height: F::plane_height(p),
         scale: AreaScale::new(width, height, dst_width, dst_height)?,

@@ -233,18 +233,20 @@ fn check_band(src: &[f32], params: &RafRenderParams, band: Band) -> Result<usize
 }
 
 /// Cut the band's own rows out of `rgb` (rendered from the band's source
-/// rows), convert to RGBA (clamped to 0..1 when `clamp`) and apply the EXIF
-/// orientation, placing the result in the oriented image. Takes `rgb` by
-/// value and frees it before orienting, to keep peak memory at one band.
+/// rows) and turn them into oriented RGBA (clamped to 0..1 when `clamp`)
+/// placed in the oriented image, in one pass (`Band::place_rgb`).
 fn orient_band(rgb: Vec<f32>, params: &RafRenderParams, band: Band, clamp: bool) -> Result<BandPixels, String> {
     let w = params.width as usize;
     let skip = (band.y0 - band.src_y0) as usize * w * 3;
     let take = (band.y1 - band.y0) as usize * w * 3;
     let rows = &rgb[skip..skip + take];
-    let rgba = if clamp { rgb_to_rgba(rows) } else { rgb_to_rgba_unclamped(rows) }?;
-    drop(rgb);
-
-    band.place(rgba, params.width, params.height, params.orientation).ok_or_else(|| NO_MEMORY.to_string())
+    let (width, height, orientation) = (params.width, params.height, params.orientation);
+    let placed = if clamp {
+        band.place_rgb(rows, width, height, orientation, |c| c.map(|v| v.clamp(0.0, 1.0)))
+    } else {
+        band.place_rgb(rows, width, height, orientation, |c| c)
+    };
+    placed.ok_or_else(|| NO_MEMORY.to_string())
 }
 
 /// The camera model and the as-shot white balance multipliers (`[R, 1, B]`,
@@ -693,14 +695,6 @@ pub fn render_rgb_unsharpened(mosaic: &[f32], w: usize, h: usize, params: &RafRe
     color::apply_srgb_gamma(&mut rgb_f32);
 
     Ok(rgb_f32)
-}
-
-fn rgb_to_rgba_unclamped(rgb: &[f32]) -> Result<Vec<f32>, String> {
-    let mut rgba = crate::decode::try_with_capacity(rgb.len() / 3 * 4).ok_or(NO_MEMORY)?;
-    for px in rgb.chunks_exact(3) {
-        rgba.extend_from_slice(&[px[0], px[1], px[2], 1.0]);
-    }
-    Ok(rgba)
 }
 
 fn rgb_to_rgba(rgb: &[f32]) -> Result<Vec<f32>, String> {

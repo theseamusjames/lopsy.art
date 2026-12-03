@@ -26,7 +26,7 @@ pub fn plan<F: RawFormat>(p: &F::Params, window: (u32, u32, u32, u32), max_bands
     }
     let orientation = F::orientation(p);
     let is_columns = (5..=8).contains(&orientation);
-    // As each format's `orient_band` places a band: 3 and 4 from the bottom, 6 and 7 from the right.
+    // As `raw::band::Band::place_rgb` places a band: 3 and 4 from the bottom, 6 and 7 from the right.
     let is_reversed = matches!(orientation, 3 | 4 | 6 | 7);
     let plane_height = F::plane_height(p);
     let (a0, a1) = if is_columns { (x, x + width) } else { (y, y + height) };

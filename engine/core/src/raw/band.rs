@@ -69,19 +69,50 @@ pub struct BandPixels {
 }
 
 impl Band {
-    /// Orient a rendered band's RGBA rows (`width` x the band's rows, of a
-    /// `width` x `height` frame before orientation) by the EXIF
-    /// `orientation`, and place the result in the oriented image. `None`
-    /// when the oriented copy cannot be allocated.
-    pub(crate) fn place(self, rgba: Vec<f32>, width: u32, height: u32, orientation: u16) -> Option<BandPixels> {
-        let band_h = self.y1 - self.y0;
-        let (ow, oh, pixels) = crate::orientation::try_apply_exif_orientation_owned(width, band_h, rgba, orientation)?;
-        let (x, y) = match orientation {
+    /// The band's RGB rows (`width` x the band's rows, three values a
+    /// pixel, of a `width` x `height` frame before orientation) as RGBA
+    /// (alpha 1, each pixel through `colour`), turned by the EXIF
+    /// `orientation` and placed in the oriented image, in one pass: no RGBA
+    /// copy is made before the turn. `None` when the result cannot be
+    /// allocated.
+    pub(crate) fn place_rgb(self, rgb: &[f32], width: u32, height: u32, orientation: u16, colour: impl Fn([f32; 3]) -> [f32; 3]) -> Option<BandPixels> {
+        let (w, h) = (width as usize, (self.y1 - self.y0) as usize);
+        debug_assert_eq!(rgb.len(), w * h * 3);
+        let mut pixels = crate::decode::try_filled(w * h * 4, 0.0f32)?;
+        let turned = matches!(orientation, 5..=8);
+        let out_w = if turned { h } else { w };
+        for y in 0..h {
+            for x in 0..w {
+                // Where (x, y) lands, as `orientation::apply_exif_orientation` turns it.
+                let (ox, oy) = match orientation {
+                    2 => (w - 1 - x, y),
+                    3 => (w - 1 - x, h - 1 - y),
+                    4 => (x, h - 1 - y),
+                    5 => (y, x),
+                    6 => (h - 1 - y, x),
+                    7 => (h - 1 - y, w - 1 - x),
+                    8 => (y, w - 1 - x),
+                    _ => (x, y),
+                };
+                let s = (y * w + x) * 3;
+                let c = colour([rgb[s], rgb[s + 1], rgb[s + 2]]);
+                let d = (oy * out_w + ox) * 4;
+                pixels[d..d + 4].copy_from_slice(&[c[0], c[1], c[2], 1.0]);
+            }
+        }
+        let (ow, oh) = if turned { (h as u32, width) } else { (width, h as u32) };
+        let (x, y) = self.origin(height, orientation);
+        Some(BandPixels { x, y, width: ow, height: oh, pixels })
+    }
+
+    /// Where the band's oriented pixels start in the oriented image of a
+    /// frame `height` rows tall.
+    fn origin(self, height: u32, orientation: u16) -> (u32, u32) {
+        match orientation {
             3 | 4 => (0, height - self.y1),
             5 | 8 => (self.y0, 0),
             6 | 7 => (height - self.y1, 0),
             _ => (0, self.y0),
-        };
-        Some(BandPixels { x, y, width: ow, height: oh, pixels })
+        }
     }
 }
