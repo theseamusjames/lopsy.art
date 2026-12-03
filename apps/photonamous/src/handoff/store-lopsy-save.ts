@@ -87,11 +87,11 @@ function targetDocument(session: LibrarySession, source: HandoffSource | undefin
   return asset;
 }
 
-/** The source photo, when the save came from one in this library. */
-function sourcePhoto(session: LibrarySession, source: HandoffSource | undefined): Asset | null {
-  if (!source || source.libraryId !== session.libraryId || !source.assetId) return null;
+/** The source photo and the version and recipe hash the document was made from, when the save came from a photo in this library. */
+function sourcePhoto(session: LibrarySession, source: HandoffSource | undefined): { asset: Asset; versionId: string; recipeHash: string } | null {
+  if (!source || source.libraryId !== session.libraryId || source.assetId === undefined) return null;
   const asset = session.getView().assets.get(source.assetId);
-  return asset && !asset.deleted ? asset : null;
+  return asset && !asset.deleted ? { asset, versionId: source.versionId, recipeHash: source.recipeHash } : null;
 }
 
 async function renderPreviews(
@@ -158,7 +158,8 @@ async function createDocument(
     { parentId: session.layout.documentsId, name: `${stem}.png`, mimeType: 'image/png', properties: tags(session, 'render', assetId) },
     renderBlob,
   );
-  const photo = sourcePhoto(session, source);
+  const from = sourcePhoto(session, source);
+  const photo = from?.asset ?? null;
   const size = pngSize(save.render);
   const { versionId } = session.addAsset({
     id: assetId,
@@ -181,7 +182,7 @@ async function createDocument(
     exposure: photo?.exposure ?? null,
     gps: photo?.gps ?? null,
     pairedWith: null,
-    source: photo && source ? { assetId: photo.id, versionId: source.versionId, recipeHash: source.recipeHash } : null,
+    source: from ? { assetId: from.asset.id, versionId: from.versionId, recipeHash: from.recipeHash } : null,
     renderFileId: renderFile.id,
     marks: { title: save.name },
   });

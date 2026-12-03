@@ -41,7 +41,7 @@ describe('message validators', () => {
     expect(parseHandoffDocument({ ...png, bytes: new ArrayBuffer(0) })).toBeNull();
     expect(parseHandoffDocument({ ...png, name: '' })).toBeNull();
     expect(parseHandoffDocument({ ...png, name: 'n'.repeat(256) })).toBeNull();
-    expect(parseHandoffDocument({ ...png, source: { libraryId: 'lib' } })).toBeNull();
+    expect(parseHandoffDocument({ ...png, source: { libraryId: 'lib', assetId: 'a1' } })).toBeNull();
     expect(parseHandoffDocument({ ...png, baseRevision: 7 })).toBeNull();
     expect(parseHandoffDocument({ name: 'p', kind: 'lopsy', bytes: bytes(LOPSY_BYTES), baseRevision: 'r1' })).toEqual({
       name: 'p',
@@ -53,6 +53,17 @@ describe('message validators', () => {
 
   it('drop unknown fields from a source block', () => {
     expect(parseSource({ ...source, extra: '<script>' })).toEqual(source);
+  });
+
+  it('take only ids in a source block, with the photo whole or absent', () => {
+    expect(parseSource({ libraryId: 'lib', documentId: 'doc-1' })).toEqual({ libraryId: 'lib', documentId: 'doc-1' });
+    expect(parseSource({ libraryId: 'lib' })).toEqual({ libraryId: 'lib' });
+    for (const key of ['libraryId', 'assetId', 'versionId', 'recipeHash'] as const) {
+      expect(parseSource({ ...source, [key]: '' }), key).toBeNull();
+      expect(parseSource({ ...source, [key]: 'a/b' }), key).toBeNull();
+      expect(parseSource({ ...source, [key]: 'x'.repeat(129) }), key).toBeNull();
+      expect(parseSource({ ...source, [key]: undefined }), key).toBeNull();
+    }
   });
 
   it('check the envelope and payload of a photos:document', () => {

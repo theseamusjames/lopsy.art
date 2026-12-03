@@ -85,7 +85,7 @@ async function documentFor(options: EditInLopsyOptions, asset: Asset): Promise<H
     const { bytes, revision } = await readStableDocument(session, asset);
     const source: HandoffSource = asset.source
       ? { libraryId: session.libraryId, ...asset.source, documentId: asset.id }
-      : { libraryId: session.libraryId, assetId: '', versionId: '', recipeHash: '', documentId: asset.id };
+      : { libraryId: session.libraryId, documentId: asset.id };
     return { name, kind: 'lopsy', bytes, source, baseRevision: revision, ...withCamera };
   }
   const versionId = options.versionId ?? asset.primaryVersionId;

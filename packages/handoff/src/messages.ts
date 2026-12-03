@@ -69,19 +69,28 @@ const LOPSY_MAGIC = [0x4c, 0x4f, 0x50, 0x53, 0x59, 0x00];
 
 export type HandoffDocumentKind = 'png16' | 'lopsy';
 
-/** Where a document belongs in the Photonamous library. */
-export interface HandoffSource {
+/**
+ * Where a document belongs in the Photonamous library. Every value is an id
+ * (`isHandoffId`); the photo's three are all present (a document made from
+ * a photo) or all absent (a document with no photo behind it).
+ */
+export type HandoffSource = {
   readonly libraryId: string;
-  readonly assetId: string;
-  readonly versionId: string;
-  readonly recipeHash: string;
   /**
    * The library's document asset this file is, once there is one. Photonamous
    * sends it with a document it reopens and returns it with the first save
    * of a new document, so later saves update that document in place.
    */
   readonly documentId?: string;
-}
+} & (
+  | {
+      /** The photo the document was made from, its version, and the hash of that version's recipe then. */
+      readonly assetId: string;
+      readonly versionId: string;
+      readonly recipeHash: string;
+    }
+  | { readonly assetId?: undefined; readonly versionId?: undefined; readonly recipeHash?: undefined }
+);
 
 /**
  * A summary of the photo's camera metadata (spec 6.12), for Lopsy to keep
@@ -289,21 +298,19 @@ function envelope(value: unknown, type: HandoffMessage['type']): value is Fields
   return isRecord(value) && value.protocol === PROTOCOL_VERSION && value.type === type && isHandoffId(value.id);
 }
 
-/** A well-formed source block, or null. Extra fields are dropped. */
+/**
+ * A well-formed source block, or null. Extra fields are dropped. Every
+ * value must be an id: they are written into the library and synced.
+ */
 export function parseSource(value: unknown): HandoffSource | null {
   if (!isRecord(value)) return null;
-  const { libraryId, assetId, versionId, recipeHash } = value;
-  if (
-    !isBoundedString(libraryId, MAX_FIELD_LENGTH) ||
-    !isBoundedString(assetId, MAX_FIELD_LENGTH) ||
-    !isBoundedString(versionId, MAX_FIELD_LENGTH) ||
-    !isBoundedString(recipeHash, MAX_FIELD_LENGTH)
-  ) {
-    return null;
-  }
-  const { documentId } = value;
+  const { libraryId, assetId, versionId, recipeHash, documentId } = value;
+  if (!isHandoffId(libraryId)) return null;
   if (documentId !== undefined && !isHandoffId(documentId)) return null;
-  return { libraryId, assetId, versionId, recipeHash, ...(documentId !== undefined ? { documentId } : {}) };
+  const withDocument = documentId !== undefined ? { documentId } : {};
+  if (assetId === undefined && versionId === undefined && recipeHash === undefined) return { libraryId, ...withDocument };
+  if (!isHandoffId(assetId) || !isHandoffId(versionId) || !isHandoffId(recipeHash)) return null;
+  return { libraryId, assetId, versionId, recipeHash, ...withDocument };
 }
 
 /**

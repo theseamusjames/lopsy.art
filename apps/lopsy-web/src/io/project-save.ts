@@ -28,6 +28,7 @@ import { notifyError, describeError } from '../app/notifications-store';
 import type { Layer, TextTransform } from '../types/layers';
 import type { DocumentColorMode } from '../types/color-mode';
 import type { StoredPath } from '../types/paths';
+import type { CameraSummary, HandoffSource } from '@lopsy/handoff/messages';
 import { useUIStore, type Guide } from '../app/ui-store';
 import { rgba16BlobSize, type LayerPixelFormat } from './layer-pixel-format';
 
@@ -52,26 +53,12 @@ export interface SerializeOptions {
   readonly photos?: PhotosSourceBlock;
 }
 
-/** Where a document belongs in a Photonamous library (spec 6.12). */
-export interface PhotosSourceBlock {
-  readonly libraryId: string;
-  readonly assetId: string;
-  readonly versionId: string;
-  readonly recipeHash: string;
-  /** The library's document asset, once the file has been saved to Photonamous. */
-  readonly documentId?: string;
-  /** The photo's camera metadata summary, as Photonamous sent it. */
-  readonly camera?: {
-    readonly make?: string;
-    readonly model?: string;
-    readonly lens?: string;
-    readonly iso?: number;
-    readonly shutter?: string;
-    readonly aperture?: number;
-    readonly focalLength?: number;
-    readonly capturedAt?: string;
-  };
-}
+/**
+ * Where a document belongs in a Photonamous library (spec 6.12): the
+ * handoff's source block, with the photo's camera metadata summary as
+ * Photonamous sent it.
+ */
+export type PhotosSourceBlock = HandoffSource & { readonly camera?: CameraSummary };
 
 export interface LopsyManifest {
   readonly version: number;
