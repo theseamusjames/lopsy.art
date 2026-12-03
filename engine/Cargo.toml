@@ -78,6 +78,11 @@ required-features = ["native"]
 name = "spots"
 required-features = ["native"]
 
+# The live frame's kept scene image on a real GPU; see the file's header.
+[[test]]
+name = "scene_cache"
+required-features = ["native"]
+
 [build-dependencies]
 lopsy-shaderc = { path = "shaderc" }
 
