@@ -145,8 +145,10 @@ import initWasm, {
   showPrintPreview,
   clearPrintPreview,
   setCanvasFileOutput,
+  engineAbi,
   type Engine,
 } from '@lopsy/engine-pkg/lopsy_wasm';
+import { checkEngineAbi } from './engine-abi';
 import {
   assembleExportTile,
   compositeForExport,
@@ -861,6 +863,7 @@ function ensureWasm(): Promise<unknown> {
   if (!wasmReady) {
     wasmReady = initWasm().then(
       (output) => {
+        checkEngineAbi({ engineAbi });
         keepForOffline(wasmUrlFor(rendererName()));
         return output;
       },

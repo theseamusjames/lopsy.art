@@ -38,6 +38,20 @@ fn console_log(level: host::LogLevel, message: &str) {
     }
 }
 
+/// The version of the bridge's contract: the float layouts, limits, codes
+/// and JSON shapes the exports take and give (`developLayouts` lists most of
+/// them). Bump it with any change to one, and `ENGINE_ABI` in
+/// `apps/photonamous/src/engine/engine-abi.ts` with it: a page or worker
+/// that loads a package built from other sources then refuses to start,
+/// rather than rendering a reordered layout wrongly.
+pub const ENGINE_ABI: u32 = 1;
+
+/// [`ENGINE_ABI`]: what the TypeScript checks before it uses this package.
+#[wasm_bindgen(js_name = "engineAbi")]
+pub fn engine_abi() -> u32 {
+    ENGINE_ABI
+}
+
 /// Which backend this build of the engine draws with: `"webgl"` or `"wgpu"`.
 #[wasm_bindgen(js_name = "rendererName")]
 pub fn renderer_name() -> String {
