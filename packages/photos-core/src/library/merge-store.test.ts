@@ -233,6 +233,27 @@ describe('MergeStore', () => {
     expect(create.op).toEqual({ t: 'set', kind: 'asset', id: 'x', fields: { fileId: 'f', rating: 0, title: '' } });
   });
 
+  it('folds a replayed or late recipe write into the base, not back into the log', () => {
+    const d = new Device('dev', () => 10);
+    d.make({ t: 'set', kind: 'version', id: 'v', fields: { assetId: 'x' } });
+    for (let i = 0; i < 260; i++) {
+      d.make({ t: 'set', kind: 'version', id: 'v', fields: { 'recipe.tone.exposure': i / 100 } }, { id: `s${i}`, label: 'Exposure' });
+    }
+    const log = d.store.recipeWrites('v');
+    const kept = log.length;
+    expect(kept).toBeLessThan(250);
+    const firstKept = log[0]!;
+    // A segment read again: the folded writes do not come back into the log.
+    d.receive(d.made.slice(1, 40));
+    expect(d.store.recipeWrites('v').length).toBe(kept);
+    expect(d.store.recipeWrites('v')[0]).toBe(firstKept);
+    // The watermark survives a round trip.
+    const copy = MergeStore.deserialize(JSON.parse(JSON.stringify(d.store.serialize())));
+    copy.applyOps(d.made.slice(1, 40));
+    expect(copy.recipeWrites('v').length).toBe(kept);
+    expect(copy.foldedRecipeValue('v', 'tone.exposure')).toBe(d.store.foldedRecipeValue('v', 'tone.exposure'));
+  });
+
   it('rejects malformed serialized data', () => {
     expect(() => MergeStore.deserialize(null)).toThrow();
     expect(() => MergeStore.deserialize({ format: 3 })).toThrow();

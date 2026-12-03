@@ -61,8 +61,15 @@ export interface RecipeWrite {
 interface VersionHistory {
   /** Writes folded away from the log, merged last-writer-wins per path. */
   readonly base: Map<string, Register>;
+  /**
+   * The newest write folded into `base`. A write that sorts before it (a
+   * segment read again, or one that arrived late) goes straight into
+   * `base`: the log never takes back what it folded away.
+   */
+  folded: Stamp | null;
   /** Sorted by (hlc, opId). */
   entries: RecipeWrite[];
+  /** The op IDs in `entries`. */
   readonly opIds: Set<string>;
 }
 
@@ -115,6 +122,8 @@ export interface SerializedEntity {
 export interface SerializedHistory {
   readonly versionId: string;
   readonly base: readonly SerializedWrite[];
+  /** The newest write folded into `base`; null when none was. */
+  readonly folded: StampRef | null;
   readonly entries: readonly [stamp: StampRef, step: OpStep | null, fields: Readonly<Record<string, Json>>][];
 }
 
@@ -305,7 +314,7 @@ export class MergeStore {
       let didChange: boolean;
       if (op.t === 'set') {
         didChange = record.setFields(stamp, op.fields);
-        if (op.kind === 'version') this.recordHistory(op.id, env, op.fields);
+        if (op.kind === 'version') this.recordHistory(op.id, env, stamp, op.fields);
       } else {
         didChange = record.setMember(op.set, op.member, op.present, stamp);
       }
@@ -353,6 +362,7 @@ export class MergeStore {
       history.push({
         versionId,
         base: groupByStamp(table, h.base),
+        folded: h.folded ? table.ref(h.folded) : null,
         entries: h.entries.map((w) => [table.ref(w), w.step, w.fields]),
       });
     }
@@ -425,6 +435,7 @@ export class MergeStore {
       writes(raw.base, (s, fields) => {
         for (const path in fields) if (hasOwn(fields, path)) h.base.set(path, { value: fields[path] as Json, stamp: s });
       });
+      h.folded = raw.folded === null || raw.folded === undefined ? null : stamp(raw.folded);
       for (const e of raw.entries as unknown[]) {
         if (!Array.isArray(e) || e.length !== 3) throw new Error('Store data has an invalid history entry');
         const { hlc, opId } = stamp(e[0]);
@@ -454,13 +465,13 @@ export class MergeStore {
   private history(versionId: string): VersionHistory {
     let h = this.histories.get(versionId);
     if (!h) {
-      h = { base: new Map(), entries: [], opIds: new Set() };
+      h = { base: new Map(), folded: null, entries: [], opIds: new Set() };
       this.histories.set(versionId, h);
     }
     return h;
   }
 
-  private recordHistory(versionId: string, env: OpEnvelope, fields: Readonly<Record<string, Json>>): void {
+  private recordHistory(versionId: string, env: OpEnvelope, stamp: Stamp, fields: Readonly<Record<string, Json>>): void {
     const recipe: Record<string, Json> = {};
     let any = false;
     for (const [path, value] of Object.entries(fields)) {
@@ -475,6 +486,11 @@ export class MergeStore {
     if (!any) return;
     const h = this.history(versionId);
     if (h.opIds.has(env.id)) return;
+    // Older than what was folded (or folded already): merged into the base, as folding would.
+    if (h.folded !== null && !beats(stamp, h.folded)) {
+      foldInto(h.base, stamp, recipe);
+      return;
+    }
     h.opIds.add(env.id);
     const write: RecipeWrite = { opId: env.id, hlc: env.hlc, step: env.step ?? null, fields: recipe };
     let i = h.entries.length;
@@ -492,7 +508,9 @@ export class MergeStore {
     const drop = h.entries.splice(0, cut);
     for (const write of drop) {
       h.opIds.delete(write.opId);
-      foldInto(h.base, { hlc: write.hlc, opId: write.opId }, write.fields);
+      const stamp: Stamp = { hlc: write.hlc, opId: write.opId };
+      foldInto(h.base, stamp, write.fields);
+      h.folded = stamp;
     }
   }
 }
