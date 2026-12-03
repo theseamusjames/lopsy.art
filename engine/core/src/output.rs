@@ -79,6 +79,7 @@
 //!    encoded step, the same on every channel so a grey stays grey. It does
 //!    not change from frame to frame.
 
+use crate::color::ColorSpace;
 use crate::working_space::{apply, conversion, luma, srgb_encode, Gamut};
 
 /// What a pixel is encoded with after the gamut mapping.
@@ -190,7 +191,9 @@ pub enum OutputTarget {
 
 impl OutputTarget {
     /// The code the exports take: 0 sRGB, 1 Display P3, 2 Rec. 2020, 3
-    /// Adobe RGB (1998)-compatible, 4 ROMM RGB.
+    /// Adobe RGB (1998)-compatible, 4 ROMM RGB. The one parse of that code:
+    /// every export reads it here, and an unknown code is refused, never
+    /// taken for sRGB. The file's tag is [`Self::file_space`] of the answer.
     pub fn from_code(code: u8) -> Result<Self, String> {
         match code {
             0 => Ok(Self::Srgb),
@@ -222,6 +225,31 @@ impl OutputTarget {
             Self::AdobeRgb => ADOBE_RGB_TRANSFER,
             Self::Romm => Transfer::Romm,
         }
+    }
+
+    /// The colour space a file whose pixels are rendered for this target is
+    /// tagged with (its ICC profile and PNG chunks, `crate::export`): the
+    /// one mapping from what the pixels are to what the file says they
+    /// are. `None` for the screen and HDR targets, which no tagged SDR
+    /// file holds; [`Self::from_code`] gives only targets that have one.
+    pub const fn file_space(self) -> Option<ColorSpace> {
+        match self {
+            Self::Srgb => Some(ColorSpace::Srgb),
+            Self::DisplayP3 => Some(ColorSpace::DisplayP3),
+            Self::Rec2020 => Some(ColorSpace::Rec2020),
+            Self::AdobeRgb => Some(ColorSpace::AdobeRgbCompatible),
+            Self::Romm => Some(ColorSpace::Romm),
+            Self::ExtendedSrgb | Self::ExtendedDisplayP3 | Self::LinearRec2020 => None,
+        }
+    }
+
+    /// An export's colour-space code as the target its pixels are rendered
+    /// for and the space its file is tagged with: [`Self::from_code`], then
+    /// [`Self::file_space`].
+    pub fn export_spaces(code: u8) -> Result<(Self, ColorSpace), String> {
+        let target = Self::from_code(code)?;
+        let space = target.file_space().ok_or_else(|| format!("Colour space {code} has no file tag"))?;
+        Ok((target, space))
     }
 
     /// Whether the target holds values above white.
@@ -537,6 +565,53 @@ pub fn hdr_histogram(pixels: &[f32], peak: f32) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every code an export takes is one target with one file tag, and an
+    /// unknown code is refused.
+    #[test]
+    fn each_export_code_is_one_target_and_one_file_tag() {
+        let want = [
+            (OutputTarget::Srgb, ColorSpace::Srgb),
+            (OutputTarget::DisplayP3, ColorSpace::DisplayP3),
+            (OutputTarget::Rec2020, ColorSpace::Rec2020),
+            (OutputTarget::AdobeRgb, ColorSpace::AdobeRgbCompatible),
+            (OutputTarget::Romm, ColorSpace::Romm),
+        ];
+        for (code, pair) in want.into_iter().enumerate() {
+            assert_eq!(OutputTarget::export_spaces(code as u8), Ok(pair), "code {code}");
+        }
+        for code in [5u8, 7, 255] {
+            assert!(OutputTarget::export_spaces(code).is_err(), "code {code}");
+        }
+        for hdr in [OutputTarget::ExtendedSrgb, OutputTarget::ExtendedDisplayP3, OutputTarget::LinearRec2020] {
+            assert_eq!(hdr.file_space(), None);
+        }
+    }
+
+    /// A grey ramp, from deep in the linear toe to white, encoded by the
+    /// output step for each file target and decoded through the curve its
+    /// file's ICC profile declares (`colorimetry::Transfer::icc_parametric`,
+    /// which `export::build_icc_profile` writes), comes back as it went in.
+    /// The two curves are written twice (here in f32 for the GPU's twin, in
+    /// `colorimetry` in f64 for the profile): this keeps them one curve.
+    #[test]
+    fn a_ramp_round_trips_through_each_file_s_icc_curve() {
+        for code in 0..=4u8 {
+            let (target, space) = OutputTarget::export_spaces(code).unwrap();
+            let [g, a, b, c, d] = crate::colorimetry::rgb_space(space).transfer.icc_parametric();
+            let decode = |e: f64| if e >= d { (a * e + b).powf(g) } else { c * e };
+            let settings = OutputSettings::sdr(target, Gamut::Rec2020, false);
+            for i in 0..=1000 {
+                let v = (i as f32 / 1000.0).powi(2);
+                let encoded = output_rgb([v, v, v], &settings);
+                for e in encoded {
+                    let got = decode(f64::from(e));
+                    let err = (got - f64::from(v)).abs();
+                    assert!(err <= 2e-6 + 2e-5 * f64::from(v), "{target:?}: {v} encoded {e} decodes to {got}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn the_hdr_histogram_runs_from_black_to_the_peak_with_white_marked() {

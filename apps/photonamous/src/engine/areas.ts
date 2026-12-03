@@ -224,8 +224,8 @@ export function smoothingFloats(smooth: number | undefined, frame: AreaFrame): [
 }
 
 /** The engine's widest smoothing, σ in pixels (`lopsy_core::mask::MAX_SMOOTH_SIGMA`), and its most taps a side. */
-const MAX_SMOOTH_SIGMA = 32;
-const MAX_SMOOTH_TAPS = 64;
+export const MAX_SMOOTH_SIGMA = 32;
+export const MAX_SMOOTH_TAPS = 64;
 
 /**
  * How far round a pixel the recipe's composed masks read the photo in
@@ -312,7 +312,13 @@ export function strokeBlock(stroke: BrushStroke, frame: AreaFrame): Float32Array
   return block;
 }
 
-/** What tells one stroke from another of the same ID: its settings, its point count and its ends. */
+/**
+ * What tells one stroke from another of the same ID: its settings, its
+ * point count and its ends. It relies on strokes being immutable once
+ * drawn: a stroke is replaced, never edited in place, so two strokes with
+ * the same ID, ends and count are the same stroke. A change that moved
+ * only an inner point of a stroke would not change this key.
+ */
 function strokeKey(stroke: BrushStroke): string {
   const p = stroke.p;
   const n = p.length;

@@ -14,11 +14,12 @@
 
 import type { RawRenderedBand } from '@lopsy/engine-pkg/lopsy_wasm.js';
 import type { RawBandPixels, RawWorkerRequest, RawWorkerResponse } from './raw-worker-protocol';
+import { checkEngineAbi } from '../engine-abi';
 
 /** What this worker calls: the same on both builds, unlike the glue's engine exports. */
 type Glue = Pick<
   typeof import('@lopsy/engine-pkg/lopsy_wasm.js'),
-  'rawAutoWhiteBalance' | 'rawPrepare' | 'rawRenderFinishedBand' | 'rawRenderLinearBand' | 'rawRenderScaledBand'
+  'engineAbi' | 'rawAutoWhiteBalance' | 'rawPrepare' | 'rawRenderFinishedBand' | 'rawRenderLinearBand' | 'rawRenderScaledBand'
 > & { initSync(module: { module: WebAssembly.Module }): unknown };
 
 let glue: Promise<Glue> | null = null;
@@ -26,6 +27,7 @@ let glue: Promise<Glue> | null = null;
 async function loadGlue(req: Extract<RawWorkerRequest, { kind: 'init' }>): Promise<Glue> {
   const loaded: Glue = req.renderer === 'wgpu' ? await import('@lopsy/engine-pkg-wgpu/lopsy_wasm.js') : await import('@lopsy/engine-pkg/lopsy_wasm.js');
   loaded.initSync({ module: req.module });
+  checkEngineAbi(loaded);
   return loaded;
 }
 

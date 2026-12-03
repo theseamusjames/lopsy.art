@@ -41,7 +41,12 @@ which types them for both builds and orders reads as Lopsy's
 `asyncReadback` does (`apps/lopsy-web/src/engine-wasm/readback-order.ts`).
 ESLint refuses them from the glue. A new readback the app uses goes in
 `wasm.ts` and in that ESLint list. The RAW workers load the glue by its
-`.js` name, past the selector, for the build the page runs.
+`.js` name, past the selector, for the build the page runs. The page and
+each worker check the package's `engineAbi()` against `engine-abi.ts`
+before using it, and `develop-layouts.test.ts` checks every float
+layout, limit and code the app builds by hand against the engine's
+`developLayouts()`: a new positional layout goes in both. Free an engine
+with `freeEngine` (`wasm.ts`), so its parked reads are dropped.
 
 **Three engines.** The e2e suite runs in Chromium by default, and in
 Playwright's Firefox or WebKit with `PHOTONAMOUS_BROWSER=firefox|webkit`

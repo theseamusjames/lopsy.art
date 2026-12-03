@@ -1,17 +1,17 @@
 /**
  * The recipe mapped onto the engine's RAW develop stage (engine/src/develop,
- * the proof of concept of spec E2/E3). A RAW photo's layer holds linear
- * camera RGB at the as-shot white balance; the stage applies white balance
- * in camera space, the camera matrix, exposure, saturation, highlight
- * desaturation and the profile's base curve, all in linear light, before
- * the document's image adjustments run on top.
+ * spec E2/E3). A RAW photo's layer holds linear camera RGB at the as-shot
+ * white balance; the stage applies white balance in camera space, the
+ * camera matrix, exposure, saturation, highlight desaturation and the
+ * profile's base curve, all in linear light, before the later stages.
  *
- * White balance is a POC mapping until Temperature and Tint read in kelvin
- * (spec E9): Temperature t ∈ [-200, 200] scales red by 2^(0.6·t/100) and
- * blue by 2^(−0.6·t/100); Tint m scales green by 2^(−0.4·m/100). The three
- * gains are then divided by their weighted sum (¼ R, ½ G, ¼ B, a camera's
- * green-heavy luminance) so the image's brightness stays put and only its
- * colour moves.
+ * White balance follows the format's model where it has one (the matrix
+ * that follows the white, `raw/raw-white-balance.ts`). Without one it is
+ * `wbRatioFor`: Temperature t ∈ [-200, 200] scales red by 2^(0.6·t/100)
+ * and blue by 2^(−0.6·t/100); Tint m scales green by 2^(−0.4·m/100). The
+ * three gains are then divided by their weighted sum (¼ R, ½ G, ¼ B, a
+ * camera's green-heavy luminance) so the image's brightness stays put and
+ * only its colour moves.
  */
 
 import { CALIBRATION_KEYS, WB_SLIDER_END, type CalibrationKey, type Recipe } from '@lopsy/photos-core/library/recipe';
@@ -194,7 +194,13 @@ export function parseRawDevelopSettings(json: string): RawDevelopSettings {
   return readRawDevelopSettings(JSON.parse(json));
 }
 
-/** `parseRawDevelopSettings` of a value already parsed (a RAW description's `developDefaults`). */
+/**
+ * `parseRawDevelopSettings` of a value already parsed (a RAW description's
+ * `developDefaults`). The engine's object is kept whole: the fields read
+ * here are checked and the rest go back to `setRawDevelop` as the engine
+ * gave them, so a field the engine adds is carried rather than dropped
+ * (the engine refuses one it does not know).
+ */
 export function readRawDevelopSettings(raw: unknown): RawDevelopSettings {
   if (typeof raw !== 'object' || raw === null) throw new Error('RAW develop settings are not an object');
   const v = raw as Record<string, unknown>;
@@ -206,7 +212,12 @@ export function readRawDevelopSettings(raw: unknown): RawDevelopSettings {
   const curve = v.baseCurve;
   const clip = v.clipLevels;
   const noise = readNoiseProfile(v.noise);
+  // The two optional fields go back only when they read as what they are.
+  const carried: Record<string, unknown> = { ...v };
+  delete carried.clipLevels;
+  delete carried.noise;
   return {
+    ...carried,
     wbRatio: [v.wbRatio[0] ?? 1, v.wbRatio[1] ?? 1, v.wbRatio[2] ?? 1],
     camToRgb: v.camToRgb,
     exposureEv: v.exposureEv,
@@ -334,4 +345,27 @@ export function rawReferenceFor(
 
 export function rawSettingsJson(settings: RawDevelopSettings, reference?: RawReference): string {
   return JSON.stringify(reference ? { ...settings, ...reference } : settings);
+}
+
+/** What was last sent to `setRawDevelop`: its JSON, and the parts `rawDevelopToSend` compares. */
+export interface SentRawDevelop {
+  readonly json: string;
+  /** Everything but the base curve, as JSON. */
+  readonly rest: string;
+  readonly baseCurve: readonly number[] | null;
+}
+
+/**
+ * What to send `setRawDevelop` for `settings` and `reference`, or null when
+ * it is what `last` sent. The base curve (thousands of floats, from the
+ * defaults or a profile, which keep their arrays) is compared by identity
+ * and the rest by value, so a recipe tick that leaves the RAW step alone
+ * stringifies no curve. A curve equal but not the same array is sent
+ * again, which the engine takes without uploading it again.
+ */
+export function rawDevelopToSend(last: SentRawDevelop | null, settings: RawDevelopSettings, reference?: RawReference): SentRawDevelop | null {
+  const { baseCurve, ...others } = reference ? { ...settings, ...reference } : settings;
+  const rest = JSON.stringify(others);
+  if (last && last.baseCurve === baseCurve && last.rest === rest) return null;
+  return { json: rawSettingsJson(settings, reference), rest, baseCurve };
 }

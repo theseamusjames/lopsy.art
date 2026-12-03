@@ -7,9 +7,12 @@ edition = "2021"
 crate-type = ["cdylib", "rlib"]
 
 # Rust 1.87+ emits bulk-memory / sign-ext / nontrapping-fptoint by
-# default; wasm-opt must be told they are allowed.
+# default; wasm-opt must be told they are allowed. SIMD (128-bit) is on
+# in every `wasm:build*` script (`RUSTFLAGS=-C target-feature=+simd128`,
+# apps/lopsy-web/package.json): the oldest browsers supported are Safari
+# 16.4 and its peers, which all have it (review D14).
 [package.metadata.wasm-pack.profile.release]
-wasm-opt = ["-O3", "--enable-bulk-memory", "--enable-sign-ext", "--enable-nontrapping-float-to-int", "--enable-mutable-globals"]
+wasm-opt = ["-O3", "--enable-bulk-memory", "--enable-sign-ext", "--enable-nontrapping-float-to-int", "--enable-mutable-globals", "--enable-simd"]
 
 [features]
 # `createEngine` is async on wgpu: WebGPU hands out its device through a

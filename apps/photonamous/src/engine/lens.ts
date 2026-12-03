@@ -209,7 +209,7 @@ function readGainMap(v: unknown): LensGainMap | null | undefined {
 }
 
 /** The samples in each radial curve (the engine's `CURVE_SAMPLES`). */
-const CURVE_SAMPLES = 64;
+export const CURVE_SAMPLES = 64;
 
 /** A copy of one curve: exactly `CURVE_SAMPLES` finite numbers, each positive; null otherwise. */
 function readCurve(v: unknown): readonly number[] | null {

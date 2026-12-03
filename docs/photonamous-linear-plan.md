@@ -15,19 +15,23 @@ describes the pipeline to arrive at. What exists today is listed in
 is the route from one to the other, in pieces that each leave the app
 working.
 
-Status: not started. Written 2026-11-24. Decisions 1, 2 and 6 were
-answered the same day and are recorded in section 5.
+Status: built from 2026-11-24. Written 2026-11-24; decisions 1, 2 and 6
+were answered the same day and are recorded in section 5. What was done,
+decided and left is logged as the work went, in section 8 and in the
+sections after it (the universal RAW path, tiles, Canon and Nikon); each
+has a "Not done" list. When the 8-bit chain may be deleted is in
+section 12.
 
 | Phase | What | State |
 |---|---|---|
-| 0 | Fix what is wrong today, and build the test bed | Not started |
-| 1 | WebGPU by default, and the status bar | Not started |
-| 2 | The working space and the output step | Not started |
-| 3 | Tone in linear light, and masks with it | Not started |
-| 4 | Highlight reconstruction | Not started |
-| 5 | Local contrast in linear light | Not started |
-| 6 | Camera colour | Not started; deliberately last |
-| 7 | HDR on screen and in files | Not started |
+| 0 | Fix what is wrong today, and build the test bed | Done; the golden renders do not run in CI |
+| 1 | WebGPU by default, and the status bar | Done |
+| 2 | The working space and the output step | Done |
+| 3 | Tone in linear light, and masks with it | Done |
+| 4 | Highlight reconstruction | Done |
+| 5 | Local contrast in linear light | Done |
+| 6 | Camera colour | In part: see sections 8 and 9 |
+| 7 | HDR on screen and in files | Done but AVIF and 10-bit PQ (section 8) |
 
 Phases 0 and 1 depend on nothing and can start at once, side by side.
 Phase 2 is the spine: 3, 4, 5 and 7 need it.
@@ -714,7 +718,9 @@ was.
   developed as a RAW photo (`dngPrepare`, `dngRenderLinearBand`,
   `dngDevelopDefaults`, `dngWhiteBalance`, `dngWhiteBalanceKelvin`).
   **The app does not use it yet**: a DNG is still edited as today.
-  Comparison pictures: `samples/linear-pipeline-review/dng/`.
+  Comparison pictures: `samples/linear-pipeline-review/dng/`. (The app
+  uses it since, through the format-neutral `raw…` exports of section 9;
+  these `dng…` exports were deleted on 2 December.)
 
 ### Decided
 
@@ -1040,7 +1046,8 @@ section 8's, for Seamus to review).
 ### Done
 
 - **One interface over the formats** (`lopsy_core::raw`, the `raw…`
-  exports). A file is sniffed (`rawFormatOf`), prepared once in a worker
+  exports). A file is sniffed (then `rawFormatOf`; since 2 December the
+  app's `detect-format.ts` alone), prepared once in a worker
   (`rawPrepare`: the sensor plane, the render parameters and a
   description), planned into bands (`rawPlanBands`) and rendered band by
   band to linear camera RGB (`rawRenderLinearBand`). The description says
@@ -2002,3 +2009,38 @@ decision 96).
   import sheet.
 - **A portrait CR2** has no sample, so its preview and orientation path
   is untested.
+
+---
+
+## 12. When the 8-bit chain can go
+
+The 8-bit develop chain (`develop-stages.ts`'s 'legacy' path: Lopsy's
+image adjustments through `recipe-to-adjustments.ts`, the 256-entry
+curves table, the old Color by hue and grading, `limitForLegacy`, and
+in the engine the four legacy shaders, their CPU references, the
+branches on `working_space.is_none()` and the setters doubled for it)
+now serves only a GPU without float render targets. The code would be
+much simpler with the baked decode as that device's only fallback. The
+2 December review's decision D4 keeps it for now, on this condition.
+
+**Delete it, in one cut, when all three hold:**
+
+1. **Few use it, measured.** Under 1 % of Edit-view opens over 30 days
+   in a row run on the 8-bit path. That needs the develop path counted
+   (a dimension on an Edit-view event in `@lopsy/tracking`); until it
+   is, the share is unknown and the chain stays. Or, instead of the
+   measure: every browser the app supports (Safari 16.4 and its peers,
+   decision D14) offers float render targets on every GPU it runs on.
+2. **What such a device gets instead is built.** It opens a photo from
+   the baked decode, says in one sentence that this browser cannot edit
+   it in full, and leaves the recipe untouched, so the photo edits as
+   it should on another device. Its exports are the baked picture.
+3. **The tests move with it.** The specs that open `?develop=no-float`
+   (`edit-arw`, `edit-dng`, `edit-oversize`, `export-color-fallback`,
+   `raw-parity`) test the new fallback instead, and the legacy shaders'
+   reference tests go with the shaders.
+
+**Until then:** a new develop feature may act on the linear path only
+and leave its control without effect on the 8-bit path, as Edge
+Fringing, the profile's Amount and the camera calibration do; it need
+not get an 8-bit twin.

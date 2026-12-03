@@ -70,7 +70,16 @@ pub fn set_raw_develop_with_controls(
 
     let mut curve_texture = None;
     let mut curve_size = 0;
-    if let Some(c) = curve {
+    // The same curve as the stage holds (an exposure or white-balance tick):
+    // its texture is kept as it is, with no texels rebuilt and nothing uploaded.
+    let same_curve = previous
+        .as_ref()
+        .filter(|p| p.curve_texture.is_some_and(|t| engine.texture_pool.get(t).is_some()))
+        .is_some_and(|p| curve.is_some() && p.settings.base_curve.as_deref().filter(|c| !c.is_empty()) == curve);
+    if same_curve {
+        curve_texture = old_texture.take();
+        curve_size = previous.as_ref().map_or(0, |p| p.curve_size);
+    } else if let Some(c) = curve {
         let (texels, rows) = curve_texels(c);
         let reusable = old_texture.filter(|&t| old_rows == Some(rows) && engine.texture_pool.get(t).is_some());
         let texture = match reusable {
@@ -803,8 +812,17 @@ pub fn describe_print_profile(profile: &[u8]) -> Result<String, String> {
 pub fn set_print_preview(engine: &mut EngineInner, profile: &[u8], intent: u32, paper_white: bool, ink_black: bool) -> Result<String, String> {
     use lopsy_core::print_preview::{bake, PreviewOptions};
     let intent = lopsy_core::icc::Intent::from_code(intent)?;
-    let parsed = lopsy_core::icc::Profile::parse(profile)?;
-    let table = bake(&parsed, &PreviewOptions { intent, paper_white, ink_black })?;
+    // The same file as last time is not read again (a change of intent or of a switch).
+    let is_same = engine.print_profile.as_ref().is_some_and(|(bytes, _)| bytes.as_slice() == profile);
+    if !is_same {
+        let parsed = lopsy_core::icc::Profile::parse(profile)?;
+        engine.print_profile = Some((profile.to_vec(), parsed));
+    }
+    let Some((_, parsed)) = engine.print_profile.as_ref() else {
+        return Err("No printer profile is held".to_string());
+    };
+    let table = bake(parsed, &PreviewOptions { intent, paper_white, ink_black })?;
+    let summary = serde_json::to_string(&parsed.summary()).map_err(|e| e.to_string())?;
     let existing = engine.print_preview.map(|p| p.texture);
     let texture = match crate::develop::print_preview::upload(engine, existing, &table) {
         Ok(t) => t,
@@ -817,7 +835,7 @@ pub fn set_print_preview(engine: &mut EngineInner, profile: &[u8], intent: u32, 
     let (is_shown, warns) = engine.print_preview.map_or((false, false), |p| (p.is_shown, p.warns));
     engine.print_preview = Some(crate::develop::print_preview::PrintPreview { texture, size: table.size as i32, is_shown, warns });
     engine.needs_recomposite = true;
-    serde_json::to_string(&parsed.summary()).map_err(|e| e.to_string())
+    Ok(summary)
 }
 
 /// Shows or hides the print preview on the live frame (never in exports),
@@ -837,6 +855,7 @@ pub fn clear_print_preview(engine: &mut EngineInner) {
     if let Some(p) = engine.print_preview.take() {
         engine.texture_pool.release(p.texture);
     }
+    engine.print_profile = None;
     engine.needs_recomposite = true;
 }
 
@@ -972,15 +991,72 @@ pub fn read_hdr_histogram(engine: &mut EngineInner, peak: f32) -> Read<Vec<u32>>
 
 /// `set_raw_develop` with the settings as the JSON `setRawDevelop` takes.
 pub fn set_raw_develop_json(engine: &mut EngineInner, json: &str) -> Result<(), String> {
-    let settings: RawDevelopSettings =
-        serde_json::from_str(json).map_err(|e| format!("Raw develop settings: {e}"))?;
-    // `referenceCamToRgb` and `referenceExposureEv`, optional, beside the settings.
-    let reference: lopsy_core::mask::ReferenceSettings =
-        serde_json::from_str(json).map_err(|e| format!("Raw develop reference settings: {e}"))?;
-    // `profileAmount` and `calibration`, optional, beside them too.
-    let controls: lopsy_core::camera_calibration::ProfileControls =
-        serde_json::from_str(json).map_err(|e| format!("Raw develop profile controls: {e}"))?;
+    let wire: RawDevelopJson = serde_json::from_str(json).map_err(|e| format!("Raw develop settings: {e}"))?;
+    let (settings, reference, controls) = wire.into_parts();
     set_raw_develop_with_controls(engine, settings, reference, controls)
+}
+
+/// `setRawDevelop`'s JSON, read once: the settings
+/// (`lopsy_core::raf::develop::RawDevelopSettings`), the range masks'
+/// reference (`referenceCamToRgb`, `referenceExposureEv`) and the profile
+/// controls (`profileAmount`, `calibration`, `profileWeight`) beside them.
+/// A field it does not name is refused, so a host that misspells one, or
+/// carries one the engine dropped, hears of it rather than having it
+/// ignored. A field added to the settings is added here too
+/// (`the_wire_struct_reads_every_settings_field` fails until it is).
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawDevelopJson {
+    wb_ratio: [f32; 3],
+    cam_to_rgb: [f32; 9],
+    exposure_ev: f32,
+    saturation: f32,
+    highlight_desaturation: bool,
+    #[serde(default)]
+    base_curve: Option<Vec<f32>>,
+    #[serde(default)]
+    look: Option<lopsy_core::film_look::FilmLook>,
+    #[serde(default)]
+    clip_levels: Option<[f32; 3]>,
+    #[serde(default)]
+    noise: Option<lopsy_core::noise_profile::NoiseProfile>,
+    #[serde(default)]
+    reference_cam_to_rgb: Option<[f32; 9]>,
+    #[serde(default)]
+    reference_exposure_ev: Option<f32>,
+    #[serde(default)]
+    profile_amount: Option<f32>,
+    #[serde(default)]
+    calibration: Option<lopsy_core::camera_calibration::Calibration>,
+    #[serde(default)]
+    profile_weight: Option<f32>,
+}
+
+impl RawDevelopJson {
+    fn into_parts(self) -> (RawDevelopSettings, lopsy_core::mask::ReferenceSettings, lopsy_core::camera_calibration::ProfileControls) {
+        let settings = RawDevelopSettings {
+            wb_ratio: self.wb_ratio,
+            cam_to_rgb: self.cam_to_rgb,
+            exposure_ev: self.exposure_ev,
+            saturation: self.saturation,
+            highlight_desaturation: self.highlight_desaturation,
+            base_curve: self.base_curve,
+            look: self.look,
+            clip_levels: self.clip_levels,
+            noise: self.noise,
+        };
+        let reference = lopsy_core::mask::ReferenceSettings {
+            reference_cam_to_rgb: self.reference_cam_to_rgb,
+            reference_exposure_ev: self.reference_exposure_ev,
+        };
+        let defaults = lopsy_core::camera_calibration::ProfileControls::default();
+        let controls = lopsy_core::camera_calibration::ProfileControls {
+            profile_amount: self.profile_amount.unwrap_or(defaults.profile_amount),
+            calibration: self.calibration,
+            profile_weight: self.profile_weight,
+        };
+        (settings, reference, controls)
+    }
 }
 
 /// The last live frame's rendered image, the working space's linear
@@ -1158,14 +1234,6 @@ pub fn clear_develop_curves(engine: &mut EngineInner) {
         engine.texture_pool.release(curves.texture);
     }
     engine.needs_recomposite = true;
-}
-
-/// Tone, look (black and white with a mix included) and curves all off.
-pub fn clear_develop_adjustments(engine: &mut EngineInner) {
-    engine.develop_tone = None;
-    engine.develop_look = None;
-    engine.develop_mono = None;
-    clear_develop_curves(engine);
 }
 
 /// Floats in `set_develop_area_look`.
@@ -1348,4 +1416,45 @@ pub fn set_develop_area_curves(engine: &mut EngineInner, index: u32, values: &[f
     let curves = upload_curves(engine, existing, values, on)?;
     area_layer(engine, index)?.look_curves = curves;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every field of the settings, written as the engine writes them (a
+    /// RAW description's `developDefaults`), reads back through the wire
+    /// struct unchanged. A field added to `RawDevelopSettings` breaks the
+    /// literal below until it is added there too.
+    #[test]
+    fn the_wire_struct_reads_every_settings_field() {
+        let settings = RawDevelopSettings {
+            wb_ratio: [1.1, 1.0, 0.9],
+            cam_to_rgb: [1.5, -0.3, -0.2, -0.1, 1.3, -0.2, 0.0, -0.4, 1.4],
+            exposure_ev: 0.4,
+            saturation: 1.1,
+            highlight_desaturation: true,
+            base_curve: Some(vec![0.0, 0.3, 1.0]),
+            look: Some(lopsy_core::film_look::FilmLook { per_channel: 0.5, hue_table: [[0.1, 2.0, 0.01]; 12], lightness_chroma: [0.2, 0.3] }),
+            clip_levels: Some([0.9, 1.0, 0.95]),
+            noise: Some(lopsy_core::noise_profile::NoiseProfile { a: [1e-4; 3], b: [1e-6; 3], source: lopsy_core::noise_profile::NoiseSource::Bayer }),
+        };
+        let mut json = serde_json::to_value(&settings).unwrap();
+        json["referenceExposureEv"] = serde_json::json!(0.25);
+        json["profileAmount"] = serde_json::json!(0.5);
+        json["profileWeight"] = serde_json::json!(0.3);
+        let wire: RawDevelopJson = serde_json::from_value(json.clone()).unwrap();
+        let (back, reference, controls) = wire.into_parts();
+        assert_eq!(back, settings);
+        assert_eq!((reference.reference_cam_to_rgb, reference.reference_exposure_ev), (None, Some(0.25)));
+        assert_eq!((controls.profile_amount, controls.calibration, controls.profile_weight), (0.5, None, Some(0.3)));
+
+        // A field it does not name is refused.
+        json["exposureEV"] = serde_json::json!(1.0);
+        assert!(serde_json::from_value::<RawDevelopJson>(json).is_err());
+        // Absent controls are the stage as it was.
+        let bare: RawDevelopJson = serde_json::from_str(r#"{"wbRatio":[1,1,1],"camToRgb":[1,0,0,0,1,0,0,0,1],"exposureEv":0,"saturation":1,"highlightDesaturation":false}"#).unwrap();
+        let (_, _, controls) = bare.into_parts();
+        assert_eq!(controls, lopsy_core::camera_calibration::ProfileControls::default());
+    }
 }

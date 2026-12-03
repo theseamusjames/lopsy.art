@@ -104,7 +104,9 @@ const MARGIN = 0.03;
 // release build measures with them in: +93.7 KB of wasm raw (+1.9 %) and
 // +24.1 KB gzip, +12.8 KB of glue raw and +1.5 KB gzip (+4.6 % and +4.3 %,
 // past the margin on their own: wasm-bindgen spends glue on every export).
-// The old raf…, dng… and arw… exports stay for Lopsy.
+// The old raf…, dng… and arw… exports stayed for Lopsy then; all but
+// rafPrepare, rafPlanBands, rafRenderBand and decodeAndUploadDng were
+// deleted later as dead, with rawFormatOf (review 9.2, 2 Dec 2026).
 //
 // Re-based after the Standard look and the rest of the universal RAW path,
 // to what a local release build measures (wasm 5,142,743 B raw and

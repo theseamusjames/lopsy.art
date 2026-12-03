@@ -46,8 +46,8 @@ export const AREA_LOOK_LEN = 3 + MIXER_LEN + GRADE_LEN;
 /** Floats in `setDevelopMonochrome`: the base, then the eight bands. */
 export const MONO_LEN = 1 + HUE_BANDS.length;
 /** Pixel's grey from OkLab lightness (Saturation −100's), or Rec. 2020 luminance (a RAW profile's saturation 0). */
-const MONO_BASE_LIGHTNESS = 0;
-const MONO_BASE_LUMINANCE = 1;
+export const MONO_BASE_LIGHTNESS = 0;
+export const MONO_BASE_LUMINANCE = 1;
 /** Floats in `setDevelopCurves`: master, red, green, blue. */
 export const CURVES_LEN = 4 * CURVE_TABLE_ENTRIES;
 /** Floats in `setDevelopCurves` with the colour curves after the point curves. */

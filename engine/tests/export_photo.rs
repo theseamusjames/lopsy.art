@@ -522,7 +522,12 @@ fn the_read_and_the_encode_apart_give_the_joined_export_s_files() {
                 set_sharpen(&mut engine);
                 commands::develop::set_export_watermark_pixels(&mut engine, &bytes, 20, 12, 4, 3, 0.8).expect("mark");
             }
-            for code in [0u8, 1, 2, 9] {
+            // An unknown code is refused by the read, the encoders and the joined exports alike.
+            assert!(block_on(commands::export::read_export_u16(&mut engine, 9)).is_err(), "the read refuses code 9");
+            assert!(block_on(compositor::export_tiff_16(&mut engine, 9)).is_err(), "the TIFF refuses code 9");
+            assert!(block_on(compositor::export_png_16(&mut engine, 9)).is_err(), "the PNG refuses code 9");
+            assert!(commands::export::encode_tiff_16(&[0; 4], 1, 1, 9).is_err(), "the TIFF encoder refuses code 9");
+            for code in [0u8, 1, 2, 3, 4] {
                 let what = format!("working space {ws}, framed and marked {dressed}, code {code}");
                 let (sw, sh) = commands::export::export_u16_size(&engine);
                 let pixels = now(commands::export::read_export_u16(&mut engine, code));

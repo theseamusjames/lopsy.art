@@ -9,49 +9,59 @@
 
 use crate::engine::EngineInner;
 
-pub fn set_image_exposure(engine: &mut EngineInner, value: f32) {
-    engine.adjustments.exposure = value;
-    engine.needs_recomposite = true;
+/// Refuses values that are not all finite numbers, as the develop setters
+/// do: a NaN or an infinity stored here would reach the shader. The
+/// setter then changes nothing.
+pub(crate) fn finite(what: &str, values: &[f32]) -> Result<(), String> {
+    if values.iter().all(|v| v.is_finite()) {
+        Ok(())
+    } else {
+        Err(format!("{what} values must be finite numbers"))
+    }
 }
 
-pub fn set_image_contrast(engine: &mut EngineInner, value: f32) {
-    engine.adjustments.contrast = value;
+/// One of the document's scalar adjustments, refused when not finite.
+fn set_scalar(engine: &mut EngineInner, what: &str, value: f32, field: fn(&mut crate::engine::ImageAdjustmentState) -> &mut f32) -> Result<(), String> {
+    finite(what, &[value])?;
+    *field(&mut engine.adjustments) = value;
     engine.needs_recomposite = true;
+    Ok(())
 }
 
-pub fn set_image_highlights(engine: &mut EngineInner, value: f32) {
-    engine.adjustments.highlights = value;
-    engine.needs_recomposite = true;
+pub fn set_image_exposure(engine: &mut EngineInner, value: f32) -> Result<(), String> {
+    set_scalar(engine, "Exposure", value, |a| &mut a.exposure)
 }
 
-pub fn set_image_shadows(engine: &mut EngineInner, value: f32) {
-    engine.adjustments.shadows = value;
-    engine.needs_recomposite = true;
+pub fn set_image_contrast(engine: &mut EngineInner, value: f32) -> Result<(), String> {
+    set_scalar(engine, "Contrast", value, |a| &mut a.contrast)
 }
 
-pub fn set_image_whites(engine: &mut EngineInner, value: f32) {
-    engine.adjustments.whites = value;
-    engine.needs_recomposite = true;
+pub fn set_image_highlights(engine: &mut EngineInner, value: f32) -> Result<(), String> {
+    set_scalar(engine, "Highlights", value, |a| &mut a.highlights)
 }
 
-pub fn set_image_blacks(engine: &mut EngineInner, value: f32) {
-    engine.adjustments.blacks = value;
-    engine.needs_recomposite = true;
+pub fn set_image_shadows(engine: &mut EngineInner, value: f32) -> Result<(), String> {
+    set_scalar(engine, "Shadows", value, |a| &mut a.shadows)
 }
 
-pub fn set_image_vignette(engine: &mut EngineInner, value: f32) {
-    engine.adjustments.vignette = value;
-    engine.needs_recomposite = true;
+pub fn set_image_whites(engine: &mut EngineInner, value: f32) -> Result<(), String> {
+    set_scalar(engine, "Whites", value, |a| &mut a.whites)
 }
 
-pub fn set_image_saturation(engine: &mut EngineInner, value: f32) {
-    engine.adjustments.saturation = value;
-    engine.needs_recomposite = true;
+pub fn set_image_blacks(engine: &mut EngineInner, value: f32) -> Result<(), String> {
+    set_scalar(engine, "Blacks", value, |a| &mut a.blacks)
 }
 
-pub fn set_image_vibrance(engine: &mut EngineInner, value: f32) {
-    engine.adjustments.vibrance = value;
-    engine.needs_recomposite = true;
+pub fn set_image_vignette(engine: &mut EngineInner, value: f32) -> Result<(), String> {
+    set_scalar(engine, "Vignette", value, |a| &mut a.vignette)
+}
+
+pub fn set_image_saturation(engine: &mut EngineInner, value: f32) -> Result<(), String> {
+    set_scalar(engine, "Saturation", value, |a| &mut a.saturation)
+}
+
+pub fn set_image_vibrance(engine: &mut EngineInner, value: f32) -> Result<(), String> {
+    set_scalar(engine, "Vibrance", value, |a| &mut a.vibrance)
 }
 
 pub fn clear_image_adjustments(engine: &mut EngineInner) {
@@ -100,11 +110,13 @@ pub fn set_image_invert(engine: &mut EngineInner, enabled: bool) {
     engine.needs_recomposite = true;
 }
 
-pub fn set_image_hue_saturation(engine: &mut EngineInner, hue: f32, saturation: f32, lightness: f32) {
+pub fn set_image_hue_saturation(engine: &mut EngineInner, hue: f32, saturation: f32, lightness: f32) -> Result<(), String> {
+    finite("Hue/saturation", &[hue, saturation, lightness])?;
     engine.adjustments.hue_shift = hue;
     engine.adjustments.hsl_saturation = saturation;
     engine.adjustments.lightness = lightness;
     engine.needs_recomposite = true;
+    Ok(())
 }
 
 pub fn set_image_color_balance(
@@ -112,21 +124,26 @@ pub fn set_image_color_balance(
     sh_r: f32, sh_g: f32, sh_b: f32,
     mt_r: f32, mt_g: f32, mt_b: f32,
     hi_r: f32, hi_g: f32, hi_b: f32,
-) {
+) -> Result<(), String> {
+    finite("Color balance", &[sh_r, sh_g, sh_b, mt_r, mt_g, mt_b, hi_r, hi_g, hi_b])?;
     engine.adjustments.cb_shadows    = [sh_r, sh_g, sh_b];
     engine.adjustments.cb_midtones   = [mt_r, mt_g, mt_b];
     engine.adjustments.cb_highlights = [hi_r, hi_g, hi_b];
     engine.needs_recomposite = true;
+    Ok(())
 }
 
-pub fn set_image_photo_filter(engine: &mut EngineInner, r: f32, g: f32, b: f32, density: f32, preserve_luminosity: bool) {
+pub fn set_image_photo_filter(engine: &mut EngineInner, r: f32, g: f32, b: f32, density: f32, preserve_luminosity: bool) -> Result<(), String> {
+    finite("Photo filter", &[r, g, b, density])?;
     engine.adjustments.pf_color = [r, g, b];
     engine.adjustments.pf_density = density;
     engine.adjustments.pf_preserve_luminosity = preserve_luminosity;
     engine.needs_recomposite = true;
+    Ok(())
 }
 
-pub fn set_image_black_white(engine: &mut EngineInner, reds: f32, yellows: f32, greens: f32, cyans: f32, blues: f32, magentas: f32) {
+pub fn set_image_black_white(engine: &mut EngineInner, reds: f32, yellows: f32, greens: f32, cyans: f32, blues: f32, magentas: f32) -> Result<(), String> {
+    finite("Black & white", &[reds, yellows, greens, cyans, blues, magentas])?;
     engine.adjustments.bw_reds     = reds;
     engine.adjustments.bw_yellows  = yellows;
     engine.adjustments.bw_greens   = greens;
@@ -135,6 +152,7 @@ pub fn set_image_black_white(engine: &mut EngineInner, reds: f32, yellows: f32, 
     engine.adjustments.bw_magentas = magentas;
     engine.adjustments.bw_enabled  = true;
     engine.needs_recomposite = true;
+    Ok(())
 }
 
 pub fn clear_image_black_white(engine: &mut EngineInner) {
@@ -147,12 +165,14 @@ pub fn set_image_channel_mixer(
     rr: f32, rg: f32, rb: f32, rc: f32,
     gr: f32, gg: f32, gb: f32, gc: f32,
     br: f32, bg: f32, bb: f32, bc: f32,
-) {
+) -> Result<(), String> {
+    finite("Channel mixer", &[rr, rg, rb, rc, gr, gg, gb, gc, br, bg, bb, bc])?;
     engine.adjustments.cm_r = [rr, rg, rb, rc];
     engine.adjustments.cm_g = [gr, gg, gb, gc];
     engine.adjustments.cm_b = [br, bg, bb, bc];
     engine.adjustments.cm_enabled = true;
     engine.needs_recomposite = true;
+    Ok(())
 }
 
 pub fn clear_image_channel_mixer(engine: &mut EngineInner) {
@@ -271,6 +291,7 @@ pub fn set_group_adjustments(
     vibrance: f32,
     vignette: f32,
 ) -> Result<(), String> {
+    finite("Group adjustment", &[exposure, contrast, highlights, shadows, whites, blacks, saturation, vibrance, vignette])?;
     let child_ids: Vec<String> = serde_json::from_str(child_ids_json)
         .map_err(|e| format!("Invalid child IDs JSON: {e}"))?;
     let mut adj = crate::engine::ImageAdjustmentState {
@@ -402,6 +423,7 @@ pub fn set_group_invert(engine: &mut EngineInner, group_id: &str, enabled: bool)
 }
 
 pub fn set_group_hue_saturation(engine: &mut EngineInner, group_id: &str, hue: f32, saturation: f32, lightness: f32) -> Result<(), String> {
+    finite("Hue/saturation", &[hue, saturation, lightness])?;
     let ga = engine.groups.adjustments.get_mut(group_id)
         .ok_or_else(|| "Group not found".to_string())?;
     ga.adjustments.hue_shift = hue;
@@ -417,6 +439,7 @@ pub fn set_group_color_balance(
     mt_r: f32, mt_g: f32, mt_b: f32,
     hi_r: f32, hi_g: f32, hi_b: f32,
 ) -> Result<(), String> {
+    finite("Color balance", &[sh_r, sh_g, sh_b, mt_r, mt_g, mt_b, hi_r, hi_g, hi_b])?;
     let ga = engine.groups.adjustments.get_mut(group_id)
         .ok_or_else(|| "Group not found".to_string())?;
     ga.adjustments.cb_shadows    = [sh_r, sh_g, sh_b];
@@ -488,6 +511,7 @@ pub(crate) fn reset_image_color_grading(adj: &mut crate::engine::ImageAdjustment
 }
 
 pub fn set_group_photo_filter(engine: &mut EngineInner, group_id: &str, r: f32, g: f32, b: f32, density: f32, preserve_luminosity: bool) -> Result<(), String> {
+    finite("Photo filter", &[r, g, b, density])?;
     let ga = engine.groups.adjustments.get_mut(group_id)
         .ok_or_else(|| "Group not found".to_string())?;
     ga.adjustments.pf_color = [r, g, b];
@@ -498,6 +522,7 @@ pub fn set_group_photo_filter(engine: &mut EngineInner, group_id: &str, r: f32, 
 }
 
 pub fn set_group_black_white(engine: &mut EngineInner, group_id: &str, reds: f32, yellows: f32, greens: f32, cyans: f32, blues: f32, magentas: f32) -> Result<(), String> {
+    finite("Black & white", &[reds, yellows, greens, cyans, blues, magentas])?;
     let ga = engine.groups.adjustments.get_mut(group_id)
         .ok_or_else(|| "Group not found".to_string())?;
     ga.adjustments.bw_reds     = reds;
@@ -517,6 +542,7 @@ pub fn set_group_channel_mixer(
     gr: f32, gg: f32, gb: f32, gc: f32,
     br: f32, bg: f32, bb: f32, bc: f32,
 ) -> Result<(), String> {
+    finite("Channel mixer", &[rr, rg, rb, rc, gr, gg, gb, gc, br, bg, bb, bc])?;
     let ga = engine.groups.adjustments.get_mut(group_id)
         .ok_or_else(|| "Group not found".to_string())?;
     ga.adjustments.cm_r = [rr, rg, rb, rc];

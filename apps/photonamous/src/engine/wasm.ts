@@ -52,9 +52,17 @@ export function rendererName(): Renderer {
   return rawRendererName() === 'wgpu' ? 'wgpu' : 'webgl';
 }
 
-/** wasm-bindgen zeroes an object's pointer when it is freed. */
+/** Engines freed through `freeEngine`: a parked readback of one is dropped, not resumed. */
+const freed = new WeakSet<Engine>();
+
+/** Frees an engine, marked first so its parked readbacks are dropped. Every engine is freed through this. */
+export function freeEngine(engine: Engine): void {
+  freed.add(engine);
+  engine.free();
+}
+
 function isFreed(engine: Engine): boolean {
-  return (engine as unknown as { __wbg_ptr?: number }).__wbg_ptr === 0;
+  return freed.has(engine);
 }
 
 const readbacks = createReadbackQueue<Engine>(resumeTask, isFreed);

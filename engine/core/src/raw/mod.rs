@@ -166,8 +166,7 @@ pub struct WhiteBalanceModel {
     pub matrix: MatrixModel,
     pub kelvin: KelvinModel,
     pub preset_source: PresetSource,
-    /// In the recipe's units, in menu order (for a RAF, what
-    /// `rafWhiteBalancePresets` gives).
+    /// In the recipe's units, in menu order.
     pub presets: Vec<RecipeWbPreset>,
 }
 

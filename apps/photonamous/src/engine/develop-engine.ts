@@ -145,13 +145,16 @@ import initWasm, {
   showPrintPreview,
   clearPrintPreview,
   setCanvasFileOutput,
+  engineAbi,
   type Engine,
 } from '@lopsy/engine-pkg/lopsy_wasm';
+import { checkEngineAbi } from './engine-abi';
 import {
   assembleExportTile,
   compositeForExport,
   compositeForExportSized,
   createEngine,
+  freeEngine,
   exportPng16,
   exportPng16To,
   exportTiff16,
@@ -228,12 +231,13 @@ import { spotFloats, spotsKey, spotsValues, type DocSpot } from './spots';
 import { developMonochromeValues, developPathFor, developStages, type DevelopPath, type LegacyStages, type LinearStages } from './develop-stages';
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
 import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
+import { parseBakedMeta } from './raw/baked-meta';
 import { decodeRawInWorkers, DecodeAbortedError, openRawFrame, RawPrepareError, RawRefusedError, type FrameSize } from './raw/raw-decode';
 import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
 import { addedProfileWhite, cameraProfileById, loadedCameraProfiles, subscribeCameraProfiles, type LoadedCameraProfile } from './camera-profiles';
 import { exportEncoder } from './encode/export-encoder';
-import { matchedExposureFor, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, type AddedProfileLook, type RawDevelopSettings } from './raw-develop';
+import { matchedExposureFor, rawDevelopToSend, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, temperatureTintFor, type AddedProfileLook, type RawDevelopSettings, type SentRawDevelop } from './raw-develop';
 import { MONOCHROME_PROFILE_ID, profilesFor, type DevelopProfile } from './profiles';
 
 export { DecodeAbortedError };
@@ -860,6 +864,7 @@ function ensureWasm(): Promise<unknown> {
   if (!wasmReady) {
     wasmReady = initWasm().then(
       (output) => {
+        checkEngineAbi({ engineAbi });
         keepForOffline(wasmUrlFor(rendererName()));
         return output;
       },
@@ -931,17 +936,6 @@ function pushAdjustments(engine: Engine, adj: EngineAdjustments): void {
 
 /** The engine's white-balance calls for a RAW file, on this thread (each is a small solve). */
 const RAW_WHITE_ENGINE: RawWhiteEngine = { whiteBalance: rawWhiteBalance, temperatureForKelvin: rawTemperatureForKelvin };
-
-/** The parts of `decodeAndUploadRawBaked`'s JSON the app reads. */
-interface BakedRawMeta {
-  readonly width: number;
-  readonly height: number;
-  /** The picture's own size, when it was reduced to fit the GPU's textures (then `width` and `height` are the layer's). */
-  readonly fullWidth?: number;
-  readonly fullHeight?: number;
-  readonly colorApproximate?: boolean;
-  readonly colorNote?: string;
-}
 
 /**
  * The browser's decode, drawn at most `maxLongEdge` on its long edge (the
@@ -1098,7 +1092,7 @@ export async function createDevelopEngine(canvas: HTMLCanvasElement, options: De
 /** Frees an engine whose start failed; a second failure while freeing it must not hide the first. */
 function freeQuietly(engine: Engine): void {
   try {
-    engine.free();
+    freeEngine(engine);
   } catch (err) {
     console.warn('Photonamous: an engine that failed to start could not be freed', err);
   }
@@ -1238,7 +1232,7 @@ class PhotoEngine implements DevelopEngine {
   private layerCount = 0;
   /** The RAW develop stage's defaults for this photo; null for an image that is not RAW. */
   private rawDefaults: RawDevelopSettings | null = null;
-  private appliedRawJson: string | null = null;
+  private appliedRaw: SentRawDevelop | null = null;
   private isCropEditing = false;
   /** The straighten angle the layer is turned by, and the copy of the unturned image it is turned from. */
   private appliedAngle = 0;
@@ -1439,7 +1433,7 @@ class PhotoEngine implements DevelopEngine {
     // A profile the recipe names may be read after the photo opened: the recipe is applied again then.
     this.stopCameraProfiles = subscribeCameraProfiles(() => {
       if (this.isDisposed || !this.rawDefaults || !this.sourceSize) return;
-      this.appliedRawJson = null;
+      this.appliedRaw = null;
       this.applyRecipe();
       this.invalidate();
     });
@@ -1462,7 +1456,7 @@ class PhotoEngine implements DevelopEngine {
           return bins ? [...bins] : null;
         },
         readRendered: () => this.readRenderedForTest(),
-        rawDevelopSettings: () => this.appliedRawJson,
+        rawDevelopSettings: () => this.appliedRaw?.json ?? null,
         documentSize: () => {
           const [width = 0, height = 0] = getCompositeSize(this.engine);
           return { width, height };
@@ -1904,12 +1898,11 @@ class PhotoEngine implements DevelopEngine {
       // The engine's sentence, shown as it is; typed so the Edit view can report it without its other errors' words.
       throw new RawRefusedError(err instanceof Error ? err.message : String(err));
     }
-    const meta = JSON.parse(metaJson) as BakedRawMeta;
-    if (!meta.width || !meta.height) throw new Error('The RAW file decoded to an empty image');
-    this.colorNote = meta.colorApproximate === true && typeof meta.colorNote === 'string' && meta.colorNote !== '' ? meta.colorNote : null;
+    const meta = parseBakedMeta(metaJson);
+    this.colorNote = meta.colorNote;
     // The whole picture is decoded at once: what the layer holds is its full size here, reduced when the GPU could not hold it.
     const layer = { width: meta.width, height: meta.height };
-    this.fullSize = meta.fullWidth && meta.fullHeight ? { width: meta.fullWidth, height: meta.fullHeight } : layer;
+    this.fullSize = { width: meta.fullWidth, height: meta.fullHeight };
     this.fullLoads.setOwn(this.fullSize);
     this.fullLoads.noteLoaded(layer);
     this.pixelScale = layer.width / this.fullSize.width;
@@ -1955,6 +1948,7 @@ class PhotoEngine implements DevelopEngine {
     if (!this.pngFits(data)) return null;
     report('decoding', null);
     this.resetLayer(1, 1);
+    // Empty when the engine cannot decode the file; throws when it decoded and could not upload it.
     const result = decodeAndUploadImage(this.engine, this.layerId, data);
     const [width = 0, height = 0] = result;
     if (result.length < 2 || !width || !height) return null;
@@ -1970,7 +1964,14 @@ class PhotoEngine implements DevelopEngine {
     if (!previous) return true;
     if (!this.pngFits(data)) return false;
     const layer = this.addHiddenLayer(1, 1);
-    const [width = 0, height = 0] = decodeAndUploadImage(this.engine, layer, data);
+    let decoded: ArrayLike<number>;
+    try {
+      decoded = decodeAndUploadImage(this.engine, layer, data);
+    } catch (err) {
+      removeLayer(this.engine, layer);
+      throw err;
+    }
+    const [width = 0, height = 0] = Array.from(decoded);
     if (!width || !height) {
       removeLayer(this.engine, layer);
       return false;
@@ -2085,7 +2086,7 @@ class PhotoEngine implements DevelopEngine {
     this.toneKey = null;
     this.lookKey = null;
     this.monoKey = null;
-    this.appliedRawJson = null;
+    this.appliedRaw = null;
     this.applyRecipe();
     this.fit();
     return size;
@@ -2239,7 +2240,7 @@ class PhotoEngine implements DevelopEngine {
 
   private setRawDefaults(defaults: RawDevelopSettings | null): void {
     this.rawDefaults = defaults;
-    this.appliedRawJson = null;
+    this.appliedRaw = null;
     this.addedWhites.clear();
     this.addedExposures.clear();
     if (!defaults) {
@@ -2356,13 +2357,14 @@ class PhotoEngine implements DevelopEngine {
     this.applyFinish();
     if (this.rawDefaults) {
       const white = this.raw?.whiteBalance;
-      const json = rawSettingsJson(
+      const send = rawDevelopToSend(
+        this.appliedRaw,
         this.rawSettings(this.rawDefaults, white, isMixedMonochrome),
         rawReferenceFor(this.rawDefaults, this.engineProfiles, white),
       );
-      if (json !== this.appliedRawJson) {
-        setRawDevelop(this.engine, json);
-        this.appliedRawJson = json;
+      if (send) {
+        setRawDevelop(this.engine, send.json);
+        this.appliedRaw = send;
         this.invalidate();
       }
     }
@@ -3329,17 +3331,19 @@ class PhotoEngine implements DevelopEngine {
     renderCounts[kind] += 1;
     // An animation frame's render of a slow picture is drawn apart from the screen (gpu-work.ts), where the
     // document changed: a later frame shows it. Any other render draws the screen as it always has.
+    let drawn = true;
     if (isApart) {
       this.isPictureWaiting = renderPicture(this.engine);
       this.gpuWork.submitted(this.isPictureWaiting);
     } else {
-      render(this.engine);
+      drawn = render(this.engine);
       this.isPictureWaiting = false;
       this.gpuWork.submitted(kind === 'screen');
     }
     // A render at another size leaves the screen's frame to be drawn again;
     // any other shows the current state, so a pending screen render would repeat it.
-    this.isFrameCurrent = kind !== 'offscreen';
+    // A failed frame (the engine logged why) is not current: the next one tries again.
+    this.isFrameCurrent = kind !== 'offscreen' && drawn;
     if (this.isFrameCurrent && this.frameRequest !== null) {
       cancelAnimationFrame(this.frameRequest);
       this.frameRequest = null;
@@ -4640,6 +4644,6 @@ class PhotoEngine implements DevelopEngine {
     if (this.frameRequest !== null) cancelAnimationFrame(this.frameRequest);
     this.gpuWork.dispose();
     this.viewListeners.clear();
-    this.engine.free();
+    freeEngine(this.engine);
   }
 }

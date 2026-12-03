@@ -382,6 +382,10 @@ pub struct EngineInner {
     /// The print preview (`setPrintPreview`), live frame only: a table
     /// baked from a printer's profile, kept while the view is off.
     pub print_preview: Option<crate::develop::print_preview::PrintPreview>,
+    /// The last printer's profile `setPrintPreview` read, with its bytes:
+    /// a change of intent or of the paper and ink switches bakes it again
+    /// without reading the same file again.
+    pub print_profile: Option<(Vec<u8>, lopsy_core::icc::Profile)>,
     /// Show the sharpening edge mask in place of the live frame.
     pub detail_mask_view: bool,
     /// Shaped vignette and grain (`lopsy_core::finish`), last in the develop
@@ -537,6 +541,7 @@ impl EngineInner {
             clipping_warning: (false, false),
             gamut_warning: None,
             print_preview: None,
+            print_profile: None,
             detail_mask_view: false,
             finish: None,
             mask_edit_layer_id: None,
@@ -685,6 +690,21 @@ impl EngineInner {
         self.document_region.map_or((0.0, 0.0), |r| (r.x as f32, r.y as f32))
     }
 
+    /// The part of `bounds` (`[x0, y0, x1, y1]` in the whole picture's
+    /// pixels, ends exclusive) inside the document, in the document's
+    /// pixels; `None` when none of it is. The heal spots' and the mask
+    /// strokes' one test of what to draw.
+    pub(crate) fn in_document(&self, bounds: [i64; 4]) -> Option<lopsy_core::geometry::Rect> {
+        let (ox, oy) = self.region_origin();
+        let (ox, oy) = (ox as i64, oy as i64);
+        let (w, h) = (i64::from(self.doc_width), i64::from(self.doc_height));
+        let x0 = (bounds[0] - ox).max(0);
+        let y0 = (bounds[1] - oy).max(0);
+        let x1 = (bounds[2] - ox).min(w);
+        let y1 = (bounds[3] - oy).min(h);
+        (x1 > x0 && y1 > y0).then(|| lopsy_core::geometry::Rect::new(x0 as i32, y0 as i32, (x1 - x0) as u32, (y1 - y0) as u32))
+    }
+
     /// The composite and two scratch textures at `width`×`height`; on a
     /// failure, none (any acquired is released).
     fn acquire_document_textures(&mut self, width: u32, height: u32) -> Result<[TextureHandle; 3], String> {
@@ -722,9 +742,14 @@ impl EngineInner {
         Ok(())
     }
 
-    pub fn set_viewport(&mut self, zoom: f64, pan_x: f64, pan_y: f64, screen_w: f64, screen_h: f64) {
+    /// Refuses a value that is not a finite number, changing nothing.
+    pub fn set_viewport(&mut self, zoom: f64, pan_x: f64, pan_y: f64, screen_w: f64, screen_h: f64) -> Result<(), String> {
+        if ![zoom, pan_x, pan_y, screen_w, screen_h].iter().all(|v| v.is_finite()) {
+            return Err("Viewport values must be finite numbers".to_string());
+        }
         self.viewport = ViewportState::new(zoom, pan_x, pan_y, screen_w, screen_h);
         self.needs_present = true;
+        Ok(())
     }
 
     /// Tell the screen whether its pixels are Display P3, and whether
@@ -748,9 +773,12 @@ impl EngineInner {
         self.gpu_ctx.is_screen_hdr()
     }
 
-    pub fn set_background_color(&mut self, r: f32, g: f32, b: f32, a: f32) {
+    /// Refuses a value that is not a finite number, changing nothing.
+    pub fn set_background_color(&mut self, r: f32, g: f32, b: f32, a: f32) -> Result<(), String> {
+        crate::commands::adjustment::finite("Background colour", &[r, g, b, a])?;
         self.bg_color = [r, g, b, a];
         self.needs_recomposite = true;
+        Ok(())
     }
 
     pub fn set_document_color_mode(&mut self, mode: u32) {

@@ -93,15 +93,17 @@ pub fn read_layer_pixels(engine: &EngineInner, layer_id: &str) -> Read<Vec<u8>> 
 
 /// Decode a PNG blob and upload pixels to a layer texture, preserving 16-bit precision.
 /// Returns [width, height] on success, or an empty Vec if the format is not supported
-/// (caller should fall back to the canvas 2D decode path).
+/// (caller should fall back to the canvas 2D decode path). A PNG that
+/// decodes but cannot be uploaded (no texture for its size) is an error,
+/// not a reason to decode it again another way.
 pub fn decode_and_upload_image(
     engine: &mut EngineInner,
     layer_id: &str,
     data: &[u8],
-) -> Vec<u32> {
+) -> Result<Vec<u32>, String> {
     let decoded = match lopsy_core::decode::decode_png(data) {
         Some(d) => d,
-        None => return Vec::new(),
+        None => return Ok(Vec::new()),
     };
 
     let result = match decoded.pixels {
@@ -119,14 +121,78 @@ pub fn decode_and_upload_image(
         }
     };
 
-    match result {
-        Ok(()) => vec![decoded.width, decoded.height],
-        Err(_) => Vec::new(),
+    result.map(|()| vec![decoded.width, decoded.height])
+}
+
+/// What the baked decode says about the picture it uploaded: one shape for
+/// every format, sent to the host as camelCase JSON.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BakedMeta {
+    /// `"raf"`, `"dng"`, `"arw"`, `"cr2"` or `"nef"` (`RawFormatId`).
+    pub format: &'static str,
+    /// The layer's size: the picture's own, or reduced to fit the GPU's
+    /// textures (then `full_width` and `full_height` are the picture's).
+    pub width: u32,
+    pub height: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub full_width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub full_height: Option<u32>,
+    /// A DNG's baseline exposure in stops; 0 for the other formats.
+    pub baseline_exposure: f64,
+    /// A DNG's tone curve as `[x, y]` points; empty for the other formats.
+    pub tone_curve: Vec<[f64; 2]>,
+    /// The camera's model, from the formats whose reader gives one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub camera_model: Option<String>,
+    /// Whether the colour is approximate (no measured colour for the body);
+    /// `color_note` is then the sentence to show, when there is one.
+    pub color_approximate: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_note: Option<String>,
+    /// Lens data the file records, which the decode does not apply.
+    pub not_applied: Vec<String>,
+    /// The exposure applied to match the camera's embedded preview, in
+    /// stops (0 without one).
+    pub preview_exposure_ev: f32,
+}
+
+impl BakedMeta {
+    /// A picture's meta with nothing but its format and size.
+    fn plain(format: &'static str, width: u32, height: u32) -> Self {
+        BakedMeta {
+            format,
+            width,
+            height,
+            full_width: None,
+            full_height: None,
+            baseline_exposure: 0.0,
+            tone_curve: Vec::new(),
+            camera_model: None,
+            color_approximate: false,
+            color_note: None,
+            not_applied: Vec::new(),
+            preview_exposure_ev: 0.0,
+        }
+    }
+
+    /// A DNG-shaped decode's size, baseline exposure and tone curve.
+    fn of_image(format: &'static str, img: &lopsy_core::dng::DngImage) -> Self {
+        BakedMeta {
+            baseline_exposure: img.baseline_exposure,
+            tone_curve: img.tone_curve.iter().map(|&(x, y)| [x, y]).collect(),
+            ..BakedMeta::plain(format, img.width, img.height)
+        }
+    }
+
+    fn to_json(&self) -> Result<String, String> {
+        serde_json::to_string(self).map_err(|e| format!("JSON serialize: {e}"))
     }
 }
 
-/// Decode a DNG (raw) file and upload to a layer texture as f32 RGBA.
-/// Returns JSON: `{ width, height, baselineExposure, toneCurve: [[x,y], ...] }`
+/// Decode a DNG (raw) file and upload to a layer texture as f32 RGBA, for
+/// Lopsy's DNG import. Returns [`BakedMeta`] as JSON.
 pub fn decode_and_upload_dng(
     engine: &mut EngineInner,
     layer_id: &str,
@@ -147,151 +213,31 @@ pub fn decode_and_upload_dng(
         crate::host::log(crate::host::LogLevel::Info, line);
     }
 
-    dng_meta_json(&dng)
+    BakedMeta::of_image("dng", &dng).to_json()
 }
 
-/// Decode a Sony ARW and upload it to a layer texture as f32 RGBA, as
-/// `decode_and_upload_dng` does a DNG (`lopsy_core::arw::read_arw`: sRGB,
-/// upright, cropped). Returns JSON: `{ width, height, baselineExposure,
-/// toneCurve, cameraModel, colorApproximate, colorNote, notApplied,
-/// previewExposureEv }`, the first four as for a DNG (`baselineExposure`
-/// 0, `toneCurve` empty), `colorApproximate` false for a body with measured
-/// colour (`lopsy_core::arw::colour`), else true with `colorNote` the
-/// sentence to show (absent when there is none), `notApplied` the
-/// lens data the file records, which the decode does not apply,
-/// `previewExposureEv` the exposure in stops applied to match the camera's
-/// embedded preview (`lopsy_core::arw::exposure`; 0 without one). An error
-/// is a sentence a person can read (an unsupported Sony format or
-/// variant, a damaged file).
-pub fn decode_and_upload_arw(
-    engine: &mut EngineInner,
-    layer_id: &str,
-    data: &[u8],
-) -> Result<String, String> {
-    let arw = lopsy_core::arw::read_arw(data)?;
-    let img = &arw.image;
-    layer_manager::upload_pixels_f32(&mut *engine, layer_id, &img.pixels, img.width, img.height)?;
-    for line in &img.debug_log {
+/// Uploads a baked decode's RGBA f32 `pixels` (`full` is their size) into
+/// the layer, reduced to fit `max` on a side when larger; the picture's own
+/// size when it was reduced.
+fn upload_baked(engine: &mut EngineInner, layer_id: &str, pixels: &[f32], full: (u32, u32), max: u32, debug_log: &[String]) -> Result<Option<(u32, u32)>, String> {
+    let reduced = full.0 > max || full.1 > max;
+    if reduced {
+        upload_reduced_f32(engine, layer_id, pixels, full, max)?;
+    } else {
+        layer_manager::upload_pixels_f32(&mut *engine, layer_id, pixels, full.0, full.1)?;
+    }
+    for line in debug_log {
         crate::host::log(crate::host::LogLevel::Info, line);
     }
-
-    arw_meta_json(&arw)
-}
-
-/// `decode_and_upload_dng`'s JSON for a decoded DNG.
-fn dng_meta_json(dng: &lopsy_core::dng::DngImage) -> Result<String, String> {
-    #[derive(serde::Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct DngMeta {
-        width: u32,
-        height: u32,
-        baseline_exposure: f64,
-        tone_curve: Vec<[f64; 2]>,
-    }
-
-    let meta = DngMeta {
-        width: dng.width,
-        height: dng.height,
-        baseline_exposure: dng.baseline_exposure,
-        tone_curve: dng.tone_curve.iter().map(|&(x, y)| [x, y]).collect(),
-    };
-
-    serde_json::to_string(&meta)
-        .map_err(|e| format!("JSON serialize: {e}"))
-}
-
-/// `decode_and_upload_arw`'s JSON for a decoded ARW.
-/// The baked NEF decode's metadata, in the fields `arw_meta_json` writes.
-fn nef_meta_json(nef: &lopsy_core::nef::NefImage) -> Result<String, String> {
-    let img = &nef.image;
-    let note = nef.colour.note();
-    let mut meta = serde_json::json!({
-        "width": img.width,
-        "height": img.height,
-        "baselineExposure": img.baseline_exposure,
-        "toneCurve": Vec::<[f64; 2]>::new(),
-        "cameraModel": nef.camera_model,
-        "colorApproximate": note.is_some(),
-        "notApplied": Vec::<String>::new(),
-        "previewExposureEv": nef.exposure_ev,
-    });
-    if let (Some(note), Some(obj)) = (note, meta.as_object_mut()) {
-        obj.insert("colorNote".into(), note.into());
-    }
-    serde_json::to_string(&meta).map_err(|e| format!("JSON serialize: {e}"))
-}
-
-fn arw_meta_json(arw: &lopsy_core::arw::ArwImage) -> Result<String, String> {
-    let img = &arw.image;
-    #[derive(serde::Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct ArwMeta<'a> {
-        width: u32,
-        height: u32,
-        baseline_exposure: f64,
-        tone_curve: Vec<[f64; 2]>,
-        camera_model: &'a str,
-        color_approximate: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        color_note: Option<&'a str>,
-        not_applied: &'a [String],
-        preview_exposure_ev: f32,
-    }
-
-    let meta = ArwMeta {
-        width: img.width,
-        height: img.height,
-        baseline_exposure: img.baseline_exposure,
-        tone_curve: img.tone_curve.iter().map(|&(x, y)| [x, y]).collect(),
-        camera_model: &arw.camera_model,
-        color_approximate: arw.colour.is_approximate(),
-        color_note: arw.colour.note(),
-        not_applied: &arw.not_applied,
-        preview_exposure_ev: arw.exposure_ev,
-    };
-    serde_json::to_string(&meta).map_err(|e| format!("JSON serialize: {e}"))
-}
-
-/// The baked decode's JSON for a decoded Canon CR2: the fields an ARW's
-/// has (`arw_meta_json`).
-fn cr2_meta_json(cr2: &lopsy_core::cr2::Cr2Image) -> Result<String, String> {
-    let img = &cr2.image;
-    #[derive(serde::Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Cr2Meta<'a> {
-        width: u32,
-        height: u32,
-        baseline_exposure: f64,
-        tone_curve: Vec<[f64; 2]>,
-        camera_model: &'a str,
-        color_approximate: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        color_note: Option<&'a str>,
-        not_applied: &'a [String],
-        preview_exposure_ev: f32,
-    }
-
-    let meta = Cr2Meta {
-        width: img.width,
-        height: img.height,
-        baseline_exposure: img.baseline_exposure,
-        tone_curve: img.tone_curve.iter().map(|&(x, y)| [x, y]).collect(),
-        camera_model: &cr2.camera_model,
-        color_approximate: cr2.colour.note().is_some(),
-        color_note: cr2.colour.note(),
-        not_applied: &cr2.not_applied,
-        preview_exposure_ev: cr2.exposure_ev,
-    };
-    serde_json::to_string(&meta).map_err(|e| format!("JSON serialize: {e}"))
+    Ok(reduced.then_some(full))
 }
 
 /// Decode any RAW the RAW interface knows (`lopsy_core::raw::sniff`) to its
-/// finished look, whole-frame, into a layer: a DNG as
-/// `decode_and_upload_dng`, an ARW as `decode_and_upload_arw`, a Canon CR2
-/// with `cr2::read_cr2` (the same JSON fields as an ARW's), a RAF with
-/// `raf::read_raf`. Returns that decode's JSON with `format` added (a RAF's
-/// is `{ format, width, height }`). For the hosts' legacy path and for DNG
-/// versions edited before DNG took the RAW develop path.
+/// finished look, whole-frame, into a layer: a DNG with `dng::read_dng`, an
+/// ARW with `arw::read_arw`, a Canon CR2 with `cr2::read_cr2`, a Nikon NEF
+/// with `nef::read_nef`, a RAF with `raf::read_raf`. Returns [`BakedMeta`]
+/// as JSON. For the hosts' legacy path and for DNG versions edited before
+/// DNG took the RAW develop path.
 ///
 /// A picture wider or taller than an editable layer may be (the GPU's
 /// largest texture, [`max_texture_size`], less [`TRANSFORM_BORDER`]) is
@@ -306,94 +252,69 @@ pub fn decode_and_upload_raw_baked(engine: &mut EngineInner, layer_id: &str, dat
         return Err(lopsy_core::cr3::refusal(data));
     }
     let format = lopsy_core::raw::sniff(data).ok_or("This file is not a RAW format this app reads")?;
+    let id = format.as_str();
     let max = engine.texture_pool.max_size().saturating_sub(TRANSFORM_BORDER).max(1);
-    let (json, full) = match format {
+    let (mut meta, full) = match format {
         RawFormatId::Dng => {
             let dng = lopsy_core::dng::read_dng(data).map_err(|e| format!("DNG decode failed: {e}"))?;
-            let full = (dng.width, dng.height);
-            let reduced = full.0 > max || full.1 > max;
-            if reduced {
-                upload_reduced_f32(engine, layer_id, &dng.pixels, full, max)?;
-            } else {
-                layer_manager::upload_pixels_f32(&mut *engine, layer_id, &dng.pixels, dng.width, dng.height)?;
-            }
-            for line in &dng.debug_log {
-                crate::host::log(crate::host::LogLevel::Info, line);
-            }
-            (dng_meta_json(&dng)?, reduced.then_some(full))
+            let full = upload_baked(engine, layer_id, &dng.pixels, (dng.width, dng.height), max, &dng.debug_log)?;
+            (BakedMeta::of_image(id, &dng), full)
         }
         RawFormatId::Arw => {
             let arw = lopsy_core::arw::read_arw(data)?;
             let img = &arw.image;
-            let full = (img.width, img.height);
-            let reduced = full.0 > max || full.1 > max;
-            if reduced {
-                upload_reduced_f32(engine, layer_id, &img.pixels, full, max)?;
-            } else {
-                layer_manager::upload_pixels_f32(&mut *engine, layer_id, &img.pixels, img.width, img.height)?;
-            }
-            for line in &img.debug_log {
-                crate::host::log(crate::host::LogLevel::Info, line);
-            }
-            (arw_meta_json(&arw)?, reduced.then_some(full))
+            let full = upload_baked(engine, layer_id, &img.pixels, (img.width, img.height), max, &img.debug_log)?;
+            let meta = BakedMeta {
+                camera_model: Some(arw.camera_model.clone()),
+                color_approximate: arw.colour.is_approximate(),
+                color_note: arw.colour.note().map(str::to_string),
+                not_applied: arw.not_applied.clone(),
+                preview_exposure_ev: arw.exposure_ev,
+                ..BakedMeta::of_image(id, img)
+            };
+            (meta, full)
         }
         RawFormatId::Cr2 => {
             let cr2 = lopsy_core::cr2::read_cr2(data)?;
             let img = &cr2.image;
-            let full = (img.width, img.height);
-            let reduced = full.0 > max || full.1 > max;
-            if reduced {
-                upload_reduced_f32(engine, layer_id, &img.pixels, full, max)?;
-            } else {
-                layer_manager::upload_pixels_f32(&mut *engine, layer_id, &img.pixels, img.width, img.height)?;
-            }
-            for line in &img.debug_log {
-                crate::host::log(crate::host::LogLevel::Info, line);
-            }
-            (cr2_meta_json(&cr2)?, reduced.then_some(full))
+            let full = upload_baked(engine, layer_id, &img.pixels, (img.width, img.height), max, &img.debug_log)?;
+            let meta = BakedMeta {
+                camera_model: Some(cr2.camera_model.clone()),
+                color_approximate: cr2.colour.note().is_some(),
+                color_note: cr2.colour.note().map(str::to_string),
+                not_applied: cr2.not_applied.clone(),
+                preview_exposure_ev: cr2.exposure_ev,
+                ..BakedMeta::of_image(id, img)
+            };
+            (meta, full)
         }
         RawFormatId::Nef => {
             let nef = lopsy_core::nef::read_nef(data)?;
             let img = &nef.image;
-            let full = (img.width, img.height);
-            let reduced = full.0 > max || full.1 > max;
-            if reduced {
-                upload_reduced_f32(engine, layer_id, &img.pixels, full, max)?;
-            } else {
-                layer_manager::upload_pixels_f32(&mut *engine, layer_id, &img.pixels, img.width, img.height)?;
-            }
-            for line in &img.debug_log {
-                crate::host::log(crate::host::LogLevel::Info, line);
-            }
-            (nef_meta_json(&nef)?, reduced.then_some(full))
+            let full = upload_baked(engine, layer_id, &img.pixels, (img.width, img.height), max, &img.debug_log)?;
+            let meta = BakedMeta {
+                camera_model: Some(nef.camera_model.clone()),
+                color_approximate: nef.colour.note().is_some(),
+                color_note: nef.colour.note().map(str::to_string),
+                preview_exposure_ev: nef.exposure_ev,
+                ..BakedMeta::of_image(id, img)
+            };
+            (meta, full)
         }
         RawFormatId::Raf => {
             let img = lopsy_core::raf::read_raf(data).map_err(|e| format!("RAF decode failed: {e}"))?;
-            let full = (img.width, img.height);
-            let reduced = full.0 > max || full.1 > max;
-            if reduced {
-                upload_reduced_f32(engine, layer_id, &img.pixels, full, max)?;
-            } else {
-                layer_manager::upload_pixels_f32(&mut *engine, layer_id, &img.pixels, img.width, img.height)?;
-            }
-            for line in &img.debug_log {
-                crate::host::log(crate::host::LogLevel::Info, line);
-            }
-            (serde_json::json!({ "width": img.width, "height": img.height }).to_string(), reduced.then_some(full))
+            let full = upload_baked(engine, layer_id, &img.pixels, (img.width, img.height), max, &img.debug_log)?;
+            (BakedMeta::plain(id, img.width, img.height), full)
         }
     };
-    let mut meta: serde_json::Value = serde_json::from_str(&json).map_err(|e| format!("JSON: {e}"))?;
-    if let Some(obj) = meta.as_object_mut() {
-        obj.insert("format".into(), serde_json::Value::String(format.as_str().into()));
-        if let Some((width, height)) = full {
-            let (w, h) = lopsy_core::area_resample::fit_within(width, height, max);
-            obj.insert("width".into(), w.into());
-            obj.insert("height".into(), h.into());
-            obj.insert("fullWidth".into(), width.into());
-            obj.insert("fullHeight".into(), height.into());
-        }
+    if let Some((width, height)) = full {
+        let (w, h) = lopsy_core::area_resample::fit_within(width, height, max);
+        meta.width = w;
+        meta.height = h;
+        meta.full_width = Some(width);
+        meta.full_height = Some(height);
     }
-    Ok(meta.to_string())
+    meta.to_json()
 }
 
 /// What a layer transform adds to each side of the layer it lifts: a
@@ -529,15 +450,18 @@ pub fn layer_content_generation(engine: &EngineInner, layer_id: &str) -> f64 {
     engine.layer_content_gen(layer_id) as f64
 }
 
-pub fn get_layer_engine_bounds(engine: &EngineInner, layer_id: &str) -> Vec<i32> {
+/// `[x, y, width, height]` of the layer's texture in the document; a
+/// layer with no pixels yet has no texture and is 0 × 0 at its place. A
+/// layer the engine does not hold is an error, not zeros at the origin.
+pub fn get_layer_engine_bounds(engine: &EngineInner, layer_id: &str) -> Result<Vec<i32>, String> {
     let (x, y) = engine.layer_stack.iter()
         .find(|l| l.id == layer_id)
         .map(|l| (l.x, l.y))
-        .unwrap_or((0, 0));
+        .ok_or_else(|| format!("No layer {layer_id} in the document"))?;
     let (w, h) = engine.layer_textures.get(layer_id)
         .and_then(|&tex| engine.texture_pool.get_size(tex))
         .unwrap_or((0, 0));
-    vec![x, y, w as i32, h as i32]
+    Ok(vec![x, y, w as i32, h as i32])
 }
 
 pub async fn get_layer_content_bounds(cx: Cx, layer_id: String) -> Vec<i32> {
@@ -733,18 +657,6 @@ pub fn read_clipboard_pixels(engine: &EngineInner) -> Read<Vec<u8>> {
         
 }
 
-pub fn upload_clipboard_pixels(
-    engine: &mut EngineInner,
-    data: &[u8],
-    width: u32,
-    height: u32,
-    offset_x: i32,
-    offset_y: i32,
-) -> Result<(), String> {
-    layer_manager::upload_clipboard_pixels(&mut *engine, data, width, height, offset_x, offset_y)
-        
-}
-
 // ============================================================
 // Floating Selection (Phase 5)
 // ============================================================
@@ -828,10 +740,13 @@ pub fn composite_layer_transform_affine(
     dst_center_x: f32,
     dst_center_y: f32,
 ) -> Result<(), String> {
-    let mut inv = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
-    if inv_matrix.len() >= 9 {
-        inv.copy_from_slice(&inv_matrix[..9]);
-    }
+    // A short or non-finite matrix is refused: taken for the identity, it
+    // drew the layer untransformed with no error.
+    let inv: [f32; 9] = inv_matrix
+        .try_into()
+        .map_err(|_| format!("The transform's inverse matrix needs 9 floats, got {}", inv_matrix.len()))?;
+    super::adjustment::finite("The transform's matrix", &inv)?;
+    super::adjustment::finite("The transform's centres", &[src_center_x, src_center_y, dst_center_x, dst_center_y])?;
     let params = layer_transform_gpu::TransformParams::Affine {
         inv_matrix: inv,
         src_center: [src_center_x, src_center_y],
@@ -849,10 +764,11 @@ pub fn composite_layer_transform_perspective(
     orig_w: f32,
     orig_h: f32,
 ) -> Result<(), String> {
-    let mut c = [0.0; 8];
-    if corners.len() >= 8 {
-        c.copy_from_slice(&corners[..8]);
-    }
+    let c: [f32; 8] = corners
+        .try_into()
+        .map_err(|_| format!("The perspective transform needs 8 corner floats, got {}", corners.len()))?;
+    super::adjustment::finite("The perspective transform", &c)?;
+    super::adjustment::finite("The perspective transform's rect", &[orig_x, orig_y, orig_w, orig_h])?;
     let params = layer_transform_gpu::TransformParams::Perspective {
         corners: c,
         orig_rect: [orig_x, orig_y, orig_w, orig_h],
@@ -968,12 +884,6 @@ pub fn fill_mask_with_value(
 // Compressed Layer I/O
 // ============================================================
 
-pub fn upload_layer_pixels_compressed(engine: &mut EngineInner, layer_id: &str, compressed: &[u8]) -> Result<(), String> {
-    let (full_w, full_h, full_pixels) = decode_blob_u8(compressed, engine.texture_pool.max_size())?;
-    layer_manager::upload_pixels(&mut *engine, layer_id, &full_pixels, full_w, full_h, 0, 0)?;
-    Ok(())
-}
-
 /// Where a compressed blob's cropped pixels sit in its full-size layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct BlobRect {
@@ -1021,17 +931,6 @@ fn place_crop<T: Copy + Default>(rect: BlobRect, cropped: &[T]) -> Result<Vec<T>
         full[dst..dst + len].copy_from_slice(&cropped[row * len..row * len + len]);
     }
     Ok(full)
-}
-
-/// An 8-bit blob (24-byte header, then RGBA8 crop) as (width, height,
-/// full-size RGBA8).
-fn decode_blob_u8(compressed: &[u8], max_side: u32) -> Result<(u32, u32, Vec<u8>), String> {
-    let rect = parse_blob_rect(compressed, max_side)?;
-    let pixel_data = &compressed[24..];
-    if pixel_data.len() < rect.w * rect.h * 4 {
-        return Err("Snapshot pixel data shorter than header dimensions".to_string());
-    }
-    Ok((rect.full_w as u32, rect.full_h as u32, place_crop(rect, pixel_data)?))
 }
 
 /// A layer's content-cropped pixels as a 16-bit blob, LZ4-compressed
@@ -1289,14 +1188,5 @@ mod tests {
         for (name, blob) in cases {
             assert!(decode_blob_u16(&blob, 4096).is_err(), "{name}");
         }
-        let mut u8_blob = header(3, 3, 2, 2, 4, 4);
-        u8_blob.extend_from_slice(&[1; 16]);
-        assert!(decode_blob_u8(&u8_blob, 4096).is_err(), "8-bit crop outside the layer");
-        let mut short = header(0, 0, 2, 2, 4, 4);
-        short.extend_from_slice(&[1; 15]);
-        assert!(decode_blob_u8(&short, 4096).is_err(), "8-bit data cut short");
-        let mut ok = header(2, 2, 2, 2, 4, 4);
-        ok.extend_from_slice(&[1; 16]);
-        assert_eq!(decode_blob_u8(&ok, 4096).unwrap().2[(2 * 4 + 2) * 4], 1);
     }
 }

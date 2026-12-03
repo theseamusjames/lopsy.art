@@ -37,14 +37,23 @@ async function engineWhiteBalance(page: Page, path: string): Promise<{
   return page.evaluate(async () => {
     const wasm = (await import('/@id/@lopsy/engine-pkg/lopsy_wasm.js')) as {
       default: () => Promise<unknown>;
-      rafWhiteBalancePresets: (data: Uint8Array) => string;
-      rafWhiteBalanceKelvin: (data: Uint8Array) => string;
+      rawPrepare: (data: Uint8Array) => { describeJson: string; free(): void };
     };
     await wasm.default();
     const file = document.querySelector<HTMLInputElement>('#wb-probe')?.files?.[0];
     if (!file) throw new Error('no file');
-    const data = new Uint8Array(await file.arrayBuffer());
-    return { presets: JSON.parse(wasm.rafWhiteBalancePresets(data)), kelvin: JSON.parse(wasm.rafWhiteBalanceKelvin(data)) };
+    const prepared = wasm.rawPrepare(new Uint8Array(await file.arrayBuffer()));
+    try {
+      const { whiteBalance } = JSON.parse(prepared.describeJson) as {
+        whiteBalance: {
+          presets: { name: string; temperature: number; tint: number }[];
+          kelvin: { kind: string; miredAtZero: number; miredPerUnit: number; asShotKelvin: number };
+        };
+      };
+      return { presets: whiteBalance.presets, kelvin: whiteBalance.kelvin.kind === 'fitted' ? whiteBalance.kelvin : null };
+    } finally {
+      prepared.free();
+    }
   });
 }
 

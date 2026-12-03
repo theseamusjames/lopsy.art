@@ -355,7 +355,7 @@ fn resample(engine: &mut EngineInner, id: &str, size: (u32, u32), json: &str, ga
     let drawn = commands::layer::composite_layer_transform_lens(engine, json, source_origin.0, source_origin.1, gains);
     commands::layer::drop_float(engine);
     drawn.expect("lens");
-    let bounds = commands::layer::get_layer_engine_bounds(engine, id);
+    let bounds = commands::layer::get_layer_engine_bounds(engine, id).expect("bounds");
     let (lx, ly, lw, lh) = (bounds[0], bounds[1], bounds[2] as u32, bounds[3] as u32);
     let texture = engine.layer_textures[id];
     let all = now(engine.gpu().read_rgba_f32(texture, 0, 0, lw, lh));

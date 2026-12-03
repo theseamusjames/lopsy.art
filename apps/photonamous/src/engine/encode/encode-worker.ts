@@ -15,8 +15,9 @@
 
 import { runEncodeJob, type EncodeGlue } from './encode-jobs';
 import { resultTransferOf, type EncodeWorkerRequest, type EncodeWorkerResponse } from './encode-worker-protocol';
+import { checkEngineAbi } from '../engine-abi';
 
-type Glue = EncodeGlue & { initSync(module: { module: WebAssembly.Module }): unknown };
+type Glue = EncodeGlue & { engineAbi(): number; initSync(module: { module: WebAssembly.Module }): unknown };
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -25,6 +26,7 @@ let glue: Glue | null = null;
 async function loadGlue(req: Extract<EncodeWorkerRequest, { kind: 'init' }>): Promise<Glue> {
   const loaded: Glue = req.renderer === 'wgpu' ? await import('@lopsy/engine-pkg-wgpu/lopsy_wasm.js') : await import('@lopsy/engine-pkg/lopsy_wasm.js');
   loaded.initSync({ module: req.module });
+  checkEngineAbi(loaded);
   return loaded;
 }
 

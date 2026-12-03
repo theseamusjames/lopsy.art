@@ -291,30 +291,21 @@
 //!
 //! # The JS API (wasm exports)
 //!
-//! Any RAW format (`hosts/wasm/src/api/raw.rs`, `lopsy_core::raw`), what the
-//! app's RAW path uses: `rawFormatOf(bytes)`; `rawPrepare(bytes)` (its
-//! `describeJson`, `paramsJson`, `binnedLinear(minLongEdge)`, `takePlane()`);
-//! `rawPlanBands`, `rawRenderLinearBand`, `rawRenderFinishedBand` (rows come
-//! back as a `RawRenderedBand`); `rawWhiteBalance`,
-//! `rawTemperatureForKelvin`; `rawAutoWhiteBalance(linearRgba, clipLevels)`.
-//! The description's `profiles` carry each entry's `role`, `menuName`,
-//! `listed`, `sameAs` and `makerStandard` (`lopsy_core::raf::develop::DevelopProfile`).
-//! The format calls below stay for Lopsy and older paths.
-//!
-//! RAF (`hosts/wasm/src/api/raf.rs`, `develop.rs`):
-//! - `rafRenderLinearBand(src, paramsJson, y0, y1, srcY0, srcY1)`: a band in linear camera RGB, unclamped, clipped channels reconstructed.
-//! - `rafRenderBinnedLinear(src, paramsJson, minLongEdge)` and `RafPrepared.binnedLinear(minLongEdge)`: the binned first view, no demosaic, reconstructed the same way.
-//! - `rafPrepare(bytes)`: its `paramsJson` and `metaJson` carry `clipLevels`, each channel's clip level `[r, g, b]` in those renders' units (linear camera RGB at the as-shot balance); `paramsJson` also carries `whiteLevel` (raw units) and `highlightChroma` (what the renders reconstruct with; `lopsy_core::raf::highlights`).
-//! - `rafDevelopDefaults(paramsJson)`: the settings that reproduce Lopsy's import look.
-//! - `rafDevelopProfiles(paramsJson)`: the Profile menu (camera, the film-simulation looks, neutral, monochrome).
+//! RAW (`hosts/wasm/src/api/raw.rs`, `lopsy_core::raw`), one set of calls
+//! for every format: `rawPrepare(bytes)` (its `format`, `describeJson`,
+//! `paramsJson`, `binnedLinear(minLongEdge)`, `takePlane()`); `rawPlanBands`,
+//! `rawRenderLinearBand`, `rawRenderFinishedBand` (rows come back as a
+//! `RawRenderedBand`); `rawWhiteBalance`, `rawTemperatureForKelvin`;
+//! `rawAutoWhiteBalance(linearRgba, clipLevels)`. The description's
+//! `profiles` carry each entry's `role`, `menuName`, `listed`, `sameAs` and
+//! `makerStandard` (`lopsy_core::raf::develop::DevelopProfile`), and its
+//! `whiteBalance` the presets and the Kelvin model. A refusal from
+//! `rawPrepare` that starts "DNG cannot open as RAW:" means the host opens
+//! the file with `decodeAndUploadRawBaked`, the baked decode.
 //! - `setRawDevelop(engine, json)`, `clearRawDevelop(engine)`.
 //!
-//! DNG as a RAW photo (`hosts/wasm/src/api/dng.rs`; `lopsy_core::dng::linear`), the RAF calls' twins in the same units:
-//! - `dngPrepare(bytes)`: `paramsJson`, `metaJson` (`width`, `height`, `mosaicWidth`, `mosaicHeight`, `samplesPerPixel` 3 for LinearRaw or 1 for Bayer, `clipLevels`, `kind`, `cameraModel`, `asShotKelvin`, `asShotTint`, `baselineExposure`, `notApplied`), `binnedLinear(minLongEdge)`, `takeMosaic()`. An error ("DNG cannot open as RAW: …") means the app opens it with `decodeAndUploadDng`, the baked decode, as before.
-//! - `dngRenderLinearBand(src, paramsJson, y0, y1, srcY0, srcY1)` with bands from `rafPlanBands`; `src` is rows of the plane, `mosaicWidth · samplesPerPixel` values a row.
-//! - `dngRenderBinnedLinear(src, paramsJson, minLongEdge)`.
-//! - `dngDevelopDefaults(paramsJson)`: `setRawDevelop`'s JSON at the as-shot balance, the file's baseline exposure, the neutral base curve.
-//! - `dngWhiteBalance(paramsJson, wbRatio)` and `dngWhiteBalanceKelvin(paramsJson, kelvin, tint)`: `{ wbRatio, camToRgb, kelvin, tint, whiteXy }`; a DNG's `camToRgb` follows its white balance, so the app sends both to `setRawDevelop` together.
+//! Lopsy's own imports keep `rafPrepare`, `rafPlanBands`, `rafRenderBand`
+//! (`api/raf.rs`) and `decodeAndUploadDng` (`api/layer.rs`).
 //!
 //! Working space (`develop.rs`, `lib.rs`):
 //! - `setDevelopWorkingSpace(engine, on, sourceSpace)`: on or off; `sourceSpace` 0 sRGB, 1 Display P3 for a photo that is not RAW.
@@ -390,9 +381,8 @@
 //!   no frame and changes nothing.
 //!
 //! White balance and statistics:
-//! - `rafAutoWhiteBalance(linearRgba)`: near-neutral-pixel white balance, as `wbRatio`.
-//! - `rafAutoWhiteBalanceClipped(linearRgba, clipLevels)`: the same, leaving out clipped and reconstructed pixels; `rawAutoWhiteBalance` is the same call for any format.
-//! - `rafWhiteBalancePresets(rafBytes)`, `rafWhiteBalanceKelvin(rafBytes)`: the camera's presets read from the file, in recipe units (clamped to Temperature and Tint's ±200), and the Kelvin scale, a line fitted through the camera's whites for illuminants A and D65, which the file also carries (a RAF's one matrix does not follow the white, so its Kelvin is a readout, not a measured colour temperature). A DNG's Kelvin is real: `dngWhiteBalance` and `dngWhiteBalanceKelvin`.
+//! - `rawAutoWhiteBalance(linearRgba, clipLevels)`: near-neutral-pixel white balance, as `wbRatio`, leaving out clipped and reconstructed pixels.
+//! - The camera's presets and the Kelvin model are in the RAW description's `whiteBalance`: a RAF's presets are read from the file in recipe units (clamped to Temperature and Tint's ±200) and its Kelvin is a line fitted through the camera's whites for illuminants A and D65 (its one matrix does not follow the white, so its Kelvin is a readout, not a measured colour temperature); a DNG's Kelvin is measured, through `rawWhiteBalance`.
 //! - `sampleNeutralWhiteBalance(engine, x, y, radius)` (readback): the picker; leaves out clipped and reconstructed pixels when `setRawDevelop`'s JSON has `clipLevels`.
 //! - `sampleMaskReference(engine, x, y, radius)` (readback): the range pickers, `[L, a, b]`, brightness 0..1 and chromaticity (`lopsy_core::mask::reference`) of stage 1 through the reference decode, the mean over the pixels within `radius` (0..64) of pixel (x, y).
 //! - `readDevelopHistogram(engine)` (readback): 4 × 256 bins of the displayed result; with the working space, of the sRGB output.
@@ -432,7 +422,6 @@
 //!   blue, 4096 entries each; or `Float32Array(32768)`, those and then the
 //!   colour curves (hue by hue, saturation by hue, lightness by hue,
 //!   saturation by lightness; 0.5 is neutral); `clearDevelopCurves(engine)`.
-//! - `clearDevelopAdjustments(engine)`: all of the above off.
 //! - `setDevelopAreaLook(engine, index, Float32Array(45))`: an area layer's
 //!   whites and blacks (±150), vibrance (−100..150), Color by hue's 24, a
 //!   grade's 18;
@@ -495,8 +484,7 @@
 //! blacks, vibrance), `setImageAreaCurvesLut`, `setImageAreaColorGrading`,
 //! `setImageAreaColorMixer`, `setImageAreaDetail`,
 //! `setImageAreaLocalContrast`, `setImageAreaFinish`, each with its
-//! document-wide twin's values; `clearImageAreaLayer(engine, index)` and
-//! `clearImageAreaLayers`.
+//! document-wide twin's values; `clearImageAreaLayer(engine, index)`.
 //!
 //! Finish: `setImageFinish` / `clearImageFinish` (9 floats; grain's amount
 //! and size 0..150, the vignette's controls and roughness to 100; the last
@@ -536,8 +524,8 @@
 //!
 //! # Deviations from spec 6.10
 //!
-//! This is a proof of concept on Lopsy's compositor, not the scene-referred
-//! pipeline the spec describes:
+//! The chain runs on Lopsy's compositor and differs from the scene-referred
+//! pipeline the spec describes in these ways:
 //! - Spot fixes (S) run on the composite after the lens resample (1L), not
 //!   before the geometry in source coordinates: the app stores them on the
 //!   corrected frame, as it does masks, so one mapping (`areas.ts`

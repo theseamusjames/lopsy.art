@@ -344,7 +344,8 @@ fn single_byte_data_goes_up_and_comes_back_through_eight_bit_targets() {
 #[test]
 fn the_background_colour_fills_an_empty_document() {
     let Some(mut engine) = engine(6, 4) else { return };
-    engine.set_background_color(1.0, 0.0, 0.0, 1.0);
+    engine.set_background_color(1.0, 0.0, 0.0, 1.0).expect("background");
+    assert!(engine.set_background_color(f32::NAN, 0.0, 0.0, 1.0).is_err(), "a NaN is refused");
     let pixels = now(compositor::composite_for_export(&mut engine));
     assert_eq!(pixels.len(), 6 * 4 * 4);
     assert!(pixels.chunks_exact(4).all(|p| p == RED));
@@ -354,7 +355,7 @@ fn the_background_colour_fills_an_empty_document() {
 #[test]
 fn a_layer_composites_at_its_position_and_opacity() {
     let Some(mut engine) = engine(6, 4) else { return };
-    engine.set_background_color(1.0, 1.0, 1.0, 1.0);
+    engine.set_background_color(1.0, 1.0, 1.0, 1.0).expect("background");
     commands::layer::add_layer(&mut engine, &layer_json("ink", 1, 2, 3, 1, 0.5)).expect("layer");
     commands::layer::upload_layer_pixels(&mut engine, "ink", &[BLUE; 3].concat(), 3, 1, 0, 0).expect("pixels");
     let pixels = now(compositor::composite_for_export(&mut engine));
@@ -446,7 +447,7 @@ fn bloom_keeps_the_layer_and_adds_a_glow() {
 }
 
 /// A 16×16 layer of linear camera RGB: smooth ramps, saturated colours and
-/// values over white, as `rafRenderLinearBand` produces.
+/// values over white, as `rawRenderLinearBand` produces.
 fn linear_camera_rgb(size: u32) -> Vec<f32> {
     (0..size * size)
         .flat_map(|i| {
@@ -551,7 +552,7 @@ fn the_raw_develop_stage_matches_its_cpu_reference() {
 #[test]
 fn without_a_raw_develop_stage_the_composite_is_unchanged() {
     let Some(mut engine) = engine(6, 4) else { return };
-    engine.set_background_color(1.0, 1.0, 1.0, 1.0);
+    engine.set_background_color(1.0, 1.0, 1.0, 1.0).expect("background");
     commands::layer::add_layer(&mut engine, &layer_json("ink", 1, 2, 3, 1, 0.5)).expect("layer");
     commands::layer::upload_layer_pixels(&mut engine, "ink", &[BLUE; 3].concat(), 3, 1, 0, 0).expect("pixels");
     let before = now(compositor::composite_for_export(&mut engine));
@@ -1745,7 +1746,12 @@ fn the_print_preview_shows_on_the_live_frame_and_never_in_an_export() {
     // A profile that cannot be read leaves the preview as it was.
     assert!(commands::develop::set_print_preview(&mut engine, &profile[..200], 1, false, false).is_err());
     assert_eq!(frame(&mut engine), warned);
+    // The same profile with another switch is baked from the profile already read.
+    assert!(engine.print_profile.as_ref().is_some_and(|(bytes, _)| *bytes == profile), "the profile is kept");
+    commands::develop::set_print_preview(&mut engine, &profile, 1, false, false).expect("the same profile again");
+    assert_eq!(frame(&mut engine), warned, "baked the same from the kept profile");
     commands::develop::clear_print_preview(&mut engine);
+    assert!(engine.print_profile.is_none(), "cleared with the preview");
     assert_eq!(frame(&mut engine), shown, "cleared");
     assert_no_gpu_errors();
 }
@@ -1875,7 +1881,7 @@ fn the_scene_raw_step_with_a_calibration_matches_its_cpu_reference() {
 fn an_unedited_photo_comes_back_out_as_it_went_in_alpha_included() {
     let (w, h) = (16u32, 8u32);
     let Some(mut engine) = engine(w, h) else { return };
-    engine.set_background_color(0.0, 0.0, 0.0, 0.0);
+    engine.set_background_color(0.0, 0.0, 0.0, 0.0).expect("background");
     commands::layer::add_layer(&mut engine, &layer_json("photo", 0, 0, w, h, 1.0)).expect("layer");
     let pixels: Vec<u8> = (0..w * h)
         .flat_map(|i| {
@@ -2363,7 +2369,7 @@ fn with_the_working_space_lopsys_adjustments_do_nothing_and_the_new_stages_do() 
     let texels: Vec<[u8; 4]> = (0..32).map(|i| [(i * 8) as u8, 120, 60, 255]).collect();
     commands::layer::upload_layer_pixels(&mut engine, "art", texels.as_flattened(), 8, 4, 0, 0).expect("pixels");
     let plain = now(compositor::composite_for_export_u16(&mut engine));
-    commands::adjustment::set_image_contrast(&mut engine, 60.0);
+    commands::adjustment::set_image_contrast(&mut engine, 60.0).expect("contrast");
     commands::develop::set_image_color_mixer(&mut engine, &[50.0; 24]).expect("mixer");
     assert_ne!(now(compositor::composite_for_export_u16(&mut engine)), plain, "Lopsy's adjustments act without the working space");
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
@@ -3680,7 +3686,7 @@ fn stage_one_changes() -> Vec<StageOneChange> {
         change("a decoded PNG (decodeAndUploadImage)", |e| {
             let pixels: Vec<u16> = scaled_picture(64, 48, 0.7).iter().map(|v| (v.min(1.0) * 65535.0) as u16).collect();
             let png = lopsy_core::export::encode_png_16(&pixels, 64, 48, lopsy_core::color::ColorSpace::Srgb).expect("png");
-            assert_eq!(commands::layer::decode_and_upload_image(e, "raw", &png), vec![64, 48]);
+            assert_eq!(commands::layer::decode_and_upload_image(e, "raw", &png), Ok(vec![64, 48]));
         }),
         change("8-bit pixels (uploadLayerPixels)", |e| {
             let pixels: Vec<u8> = scaled_picture(64, 48, 0.8).iter().map(|v| (v.min(1.0) * 255.0) as u8).collect();
@@ -3724,7 +3730,7 @@ fn stage_one_changes() -> Vec<StageOneChange> {
             what: "the background",
             // Moved, so the background shows.
             setup: |e| commands::layer::update_layer(e, &layer_json("raw", 12, 8, 64, 48, 1.0)).expect("move"),
-            change: |e| e.set_background_color(0.2, 0.5, 0.9, 1.0),
+            change: |e| e.set_background_color(0.2, 0.5, 0.9, 1.0).expect("background"),
             ..change("", none)
         },
         StageOneChange { what: "the document resized", change: |e| e.set_document_size(56, 40).expect("size"), keeps_brush: false, ..change("", none) },

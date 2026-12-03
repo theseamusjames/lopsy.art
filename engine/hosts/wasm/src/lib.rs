@@ -38,6 +38,20 @@ fn console_log(level: host::LogLevel, message: &str) {
     }
 }
 
+/// The version of the bridge's contract: the float layouts, limits, codes
+/// and JSON shapes the exports take and give (`developLayouts` lists most of
+/// them). Bump it with any change to one, and `ENGINE_ABI` in
+/// `apps/photonamous/src/engine/engine-abi.ts` with it: a page or worker
+/// that loads a package built from other sources then refuses to start,
+/// rather than rendering a reordered layout wrongly.
+pub const ENGINE_ABI: u32 = 1;
+
+/// [`ENGINE_ABI`]: what the TypeScript checks before it uses this package.
+#[wasm_bindgen(js_name = "engineAbi")]
+pub fn engine_abi() -> u32 {
+    ENGINE_ABI
+}
+
 /// Which backend this build of the engine draws with: `"webgl"` or `"wgpu"`.
 #[wasm_bindgen(js_name = "rendererName")]
 pub fn renderer_name() -> String {
@@ -117,8 +131,8 @@ pub fn set_document_size(engine: &mut Engine, width: u32, height: u32) -> Result
 }
 
 #[wasm_bindgen(js_name = "setViewport")]
-pub fn set_viewport(engine: &mut Engine, zoom: f64, pan_x: f64, pan_y: f64, screen_w: f64, screen_h: f64) {
-    engine.inner.set_viewport(zoom, pan_x, pan_y, screen_w, screen_h);
+pub fn set_viewport(engine: &mut Engine, zoom: f64, pan_x: f64, pan_y: f64, screen_w: f64, screen_h: f64) -> Result<(), JsError> {
+    engine.inner.set_viewport(zoom, pan_x, pan_y, screen_w, screen_h).map_err(|e| JsError::new(&e))
 }
 
 /// On wgpu, say whether the canvas is Display P3 and whether it should be
@@ -142,8 +156,8 @@ pub fn screen_is_hdr(engine: &Engine) -> bool {
 }
 
 #[wasm_bindgen(js_name = "setBackgroundColor")]
-pub fn set_background_color(engine: &mut Engine, r: f32, g: f32, b: f32, a: f32) {
-    engine.inner.set_background_color(r, g, b, a);
+pub fn set_background_color(engine: &mut Engine, r: f32, g: f32, b: f32, a: f32) -> Result<(), JsError> {
+    engine.inner.set_background_color(r, g, b, a).map_err(|e| JsError::new(&e))
 }
 
 /// Set the document color mode: 0 = RGB (incl. grayscale/indexed), 1 = Lab,
@@ -166,9 +180,11 @@ pub fn clear_all_layers(engine: &mut Engine) {
 // Compositing / Rendering
 // ============================================================
 
+/// Draws a frame if anything changed; false when the frame failed (the
+/// engine logged why), so the host does not take it for current.
 #[wasm_bindgen(js_name = "render")]
-pub fn render(engine: &mut Engine) {
-    compositor::render(&mut engine.inner);
+pub fn render(engine: &mut Engine) -> bool {
+    compositor::render(&mut engine.inner)
 }
 
 /// A changed document composited without drawing the screen; true when a
@@ -192,22 +208,8 @@ pub fn mark_all_dirty(engine: &mut Engine) {
 
 
 // ============================================================
-// Blending (CPU fallback)
+// Blend modes
 // ============================================================
-
-#[wasm_bindgen(js_name = "blendColors")]
-pub fn blend_colors(
-    src_r: f32, src_g: f32, src_b: f32, src_a: f32,
-    dst_r: f32, dst_g: f32, dst_b: f32, dst_a: f32,
-    mode: u32,
-) -> Vec<u8> {
-    let src = lopsy_core::color::Color::new(src_r, src_g, src_b, src_a);
-    let dst = lopsy_core::color::Color::new(dst_r, dst_g, dst_b, dst_a);
-    let blend_mode = BlendMode::from_u8(mode as u8).unwrap_or(BlendMode::Normal);
-    let result = lopsy_core::blend::blend_colors(src, dst, blend_mode);
-    let c8 = result.to_srgb8();
-    vec![c8.r, c8.g, c8.b, c8.a]
-}
 
 /// All blend modes with their canonical names, exposed as JSON so the TS
 /// side can build its psd-index ↔ union-tag maps from the same Rust source
@@ -301,21 +303,6 @@ pub fn crop_layer_pixel_data(
 }
 
 // ============================================================
-// Color Management
-// ============================================================
-
-#[wasm_bindgen(js_name = "detectColorSpace")]
-pub fn detect_color_space() -> u32 {
-    // Check via matchMedia for Display P3 support
-    if let Ok(result) = js_sys::eval("window.matchMedia('(color-gamut: p3)').matches") {
-        if result.as_bool() == Some(true) {
-            return 1; // DisplayP3
-        }
-    }
-    0 // sRGB default
-}
-
-// ============================================================
 // Export
 // ============================================================
 
@@ -378,23 +365,12 @@ pub fn get_composite_size(engine: &Engine) -> Vec<u32> {
 
 /// Build an ICC profile for the given color space (0 = sRGB, 1 = Display
 /// P3, 2 = Rec. 2020, 3 = Adobe RGB (1998) compatible, 4 = ROMM RGB;
-/// anything else sRGB).
+/// anything else is refused).
 /// Used by the JS export path to tag files when the browser encoder did not.
 #[wasm_bindgen(js_name = "buildIccProfile")]
-pub fn build_icc_profile(color_space: u8) -> Vec<u8> {
-    lopsy_core::export::build_icc_profile(lopsy_engine::commands::export::export_file_space(color_space))
-}
-
-/// Convert an RGBA8 pixel buffer from one colour space to another (0 =
-/// sRGB, 1 = Display P3, 2 = Rec. 2020), alpha untouched: the 8-bit
-/// counterpart of the conversion `exportPng16To` does.
-#[wasm_bindgen(js_name = "convertColorSpace8")]
-pub fn convert_color_space_8(mut pixels: Vec<u8>, from: u8, to: u8) -> Result<Vec<u8>, JsError> {
-    use lopsy_engine::commands::export::color_space_from_code;
-    let from = color_space_from_code(from).map_err(|e| JsError::new(&e))?;
-    let to = color_space_from_code(to).map_err(|e| JsError::new(&e))?;
-    lopsy_core::space_convert::convert_rgba8(&mut pixels, from, to);
-    Ok(pixels)
+pub fn build_icc_profile(color_space: u8) -> Result<Vec<u8>, JsError> {
+    let space = lopsy_engine::commands::export::color_space_from_code(color_space).map_err(|e| JsError::new(&e))?;
+    Ok(lopsy_core::export::build_icc_profile(space))
 }
 
 /// Convert an RGBA8 pixel buffer from Display P3 to sRGB.
