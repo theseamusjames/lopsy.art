@@ -16,8 +16,6 @@ struct Params {
     // Luminance weights of Rec. 2020.
     u_luma: vec3<f32>,
     u_saturation: f32,
-    // 1 = blend sRGB channels above 1.0 toward their maximum.
-    u_highlightDesat: i32,
     // Base-curve entries in u_curveLut (0 = no curve) and the LUT texture's
     // width.
     u_curveSize: i32,
@@ -411,16 +409,8 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         let l = dot(rgb, params.u_luma);
         rgb = vec3<f32>(l) + sat * (rgb - vec3<f32>(l));
     }
-
-    if (params.u_highlightDesat == 1) {
-        var s = params.u_toSrgb * rgb;
-        let m = max(max(s.r, s.g), s.b);
-        if (m > 1.0) {
-            let t = min((m - 1.0) / 0.5, 1.0);
-            s = s + t * (vec3<f32>(m) - s);
-            rgb = params.u_fromSrgb * s;
-        }
-    }
+    // No highlight desaturation: lopsy_core::raf::develop::tone_settings
+    // turns it off (the decode reconstructs clipped channels).
 
     // The Amount: the colour parts above blended from the colour before
     // them; the curve is the one at the Amount (the lookups read the LUT's

@@ -81,15 +81,15 @@ pub fn scene_is_active(engine: &EngineInner) -> bool {
 /// photo that is not RAW) and the engine's tone on scene data.
 pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams {
     let look = look_uniforms(raw.and_then(|s| s.settings.look.as_ref()));
-    let (saturation, highlight_desat, curve, curve_size) = match raw {
+    // No highlight desaturation, as in `lopsy_core::raf::develop::tone_settings`:
+    // the decode reconstructs clipped channels instead.
+    let (saturation, curve, curve_size) = match raw {
         Some(state) => {
             let s = &state.settings;
             let curve = s.base_curve.as_deref().filter(|c| c.len() >= 2 && state.curve_texture.is_some() && state.curve_size >= 2);
-            // The grey-out is off, as in `lopsy_core::raf::develop::tone_settings`:
-            // the decode reconstructs clipped channels instead.
-            (s.saturation, false, curve, state.curve_size)
+            (s.saturation, curve, state.curve_size)
         }
-        None => (1.0, false, None, 0),
+        None => (1.0, None, 0),
     };
     // The shoulder of the curve at the Amount, which the pass reads (the
     // LUT's green channel, `develop::curve_texels`).
@@ -107,7 +107,6 @@ pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams
         from_srgb: mat3(conversion(Gamut::Srgb, Gamut::Rec2020)),
         luma: luma(Gamut::Rec2020),
         saturation,
-        highlight_desat: i32::from(highlight_desat),
         curve_size: if curve.is_some() { curve_size as i32 } else { 0 },
         curve_width: CURVE_WIDTH as i32,
         curve_top: top,

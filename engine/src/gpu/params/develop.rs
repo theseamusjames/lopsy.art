@@ -323,7 +323,6 @@ uniforms! {
         pub from_srgb: Mat3,
         pub luma: [f32; 3],
         pub saturation: f32,
-        pub highlight_desat: i32,
         pub curve_size: i32,
         pub curve_width: i32,
         pub curve_top: f32,
