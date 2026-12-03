@@ -7,6 +7,8 @@
 import type {
   Album,
   AlbumId,
+  AlbumMember,
+  BatchOptions,
   Asset,
   AssetId,
   AssetMarks,
@@ -247,6 +249,14 @@ export class FakeSession implements LibrarySession {
     return this.track(label, fn);
   }
 
+  /** As the real session's, in one part: the development double has no scale to spread. */
+  batch<T>(items: readonly T[], run: (part: readonly T[]) => void, options: BatchOptions = {}): Promise<void> {
+    if (options.label === undefined) run(items);
+    else this.track(options.label, () => run(items));
+    options.onProgress?.(items.length, items.length);
+    return Promise.resolve();
+  }
+
   withoutLibraryHistory<T>(fn: () => T): T {
     this.libQuiet++;
     try {
@@ -421,6 +431,20 @@ export class FakeSession implements LibrarySession {
     return (this.steps.get(versionId) ?? []).map(({ id, label, hlc, active }) => ({ id, label, hlc, active }));
   }
 
+  goTo(versionId: VersionId, stepId: string | null): boolean {
+    const steps = this.history(versionId);
+    const index = stepId === null ? -1 : steps.findIndex((s) => s.id === stepId);
+    if (stepId !== null && index < 0) return false;
+    let moved = false;
+    const target = steps[index];
+    if (target && !target.active) {
+      while (this.history(versionId)[index]?.active === false && this.redo(versionId)) moved = true;
+    } else {
+      while (this.history(versionId).some((s, i) => i > index && s.active) && this.undo(versionId)) moved = true;
+    }
+    return moved;
+  }
+
   createAlbum(name: string): AlbumId {
     const id = fakeId('album');
     this.albums.set(id, { id, name, assetIds: [], members: [], deleted: false });
@@ -459,6 +483,12 @@ export class FakeSession implements LibrarySession {
           members: [...whole, ...next.filter((m) => m.versionId !== null)],
         };
       });
+    });
+  }
+
+  setAlbumMembers(albumId: AlbumId, members: readonly AlbumMember[], present: boolean): void {
+    this.track(present ? 'Add to album' : 'Remove from album', () => {
+      for (const m of members) this.setAlbumMember(albumId, m.assetId, present, m.versionId);
     });
   }
 
