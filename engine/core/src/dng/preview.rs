@@ -129,7 +129,7 @@ pub fn matched_exposure(
     data: &[u8],
     params: &crate::dng::linear::DngRenderParams,
     plane: &[f32],
-    settings: &crate::raf::develop::RawDevelopSettings,
+    settings: &crate::raw::settings::RawDevelopSettings,
     (below, above): (f32, f32),
 ) -> Option<crate::arw::exposure::PreviewMatch> {
     use crate::arw::exposure::{match_preview, preview_sized_view};

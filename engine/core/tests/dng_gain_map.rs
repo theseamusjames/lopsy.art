@@ -31,7 +31,8 @@ use std::path::{Path, PathBuf};
 
 use lopsy_core::dng::linear::{self, DngPrepared, PrepareOptions};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::band::Band;
 use lopsy_core::raw::{self, OpeningLook, Prepared, PreparedRaw};
 use lopsy_core::working_space::{srgb_encode, Gamut};
@@ -548,11 +549,11 @@ fn a_prorav_lists_its_camera_look_first() {
         assert_eq!(ids, ["camera", "standard-look", "neutral", "monochrome"], "{name}");
         let camera = &d.profiles[0];
         assert_eq!((camera.name.as_str(), camera.menu_name.as_str(), camera.maker_standard, camera.listed), ("Camera", "Camera", true, true));
-        assert_eq!(camera.role, lopsy_core::raf::develop::ProfileRole::Camera);
+        assert_eq!(camera.role, lopsy_core::raw::settings::ProfileRole::Camera);
         assert_eq!(camera.settings.base_curve, d.develop_defaults.base_curve);
         assert_eq!(camera.settings.saturation, lopsy_core::raw::STANDARD_SATURATION);
         let standard = &d.profiles[1];
-        assert_eq!((standard.role, standard.maker_standard), (lopsy_core::raf::develop::ProfileRole::Look, false));
+        assert_eq!((standard.role, standard.maker_standard), (lopsy_core::raw::settings::ProfileRole::Look, false));
         assert_eq!(standard.settings.base_curve, Some(OpeningLook::default().curve.lut()));
         assert_ne!(standard.settings.exposure_ev, camera.settings.exposure_ev);
         let mono = &d.profiles[3];

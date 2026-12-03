@@ -21,7 +21,8 @@ mod samples;
 use std::path::{Path, PathBuf};
 
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::band::Band;
 use lopsy_core::raw::{self, Prepared, PreparedRaw};
 use lopsy_core::working_space::Gamut;

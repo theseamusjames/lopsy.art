@@ -35,7 +35,8 @@ use std::path::PathBuf;
 
 use lopsy_core::look::{oklab_matrices, to_oklab};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::{self, PreparedRaw};
 use lopsy_core::working_space::{apply, conversion, srgb_decode, Gamut};
 

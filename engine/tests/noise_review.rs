@@ -77,7 +77,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::Instant;
 
 use lopsy_core::color::ColorSpace;
-use lopsy_core::raf::develop::RawDevelopSettings;
+use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::{self, RawFormatId};
 use lopsy_engine::engine::EngineInner;
 use lopsy_engine::gpu::context::GpuContext;

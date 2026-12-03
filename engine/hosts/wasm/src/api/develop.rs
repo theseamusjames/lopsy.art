@@ -2,7 +2,7 @@
 //! setters, reads and views. `setRawDevelop`'s JSON is
 //! `commands::develop::RawDevelopJson`, read once and refusing a field it
 //! does not name: the settings, in the shape of a RAW description's
-//! `developDefaults` (`rawPrepare`, `lopsy_core::raf::develop::RawDevelopSettings`)
+//! `developDefaults` (`rawPrepare`, `lopsy_core::raw::settings::RawDevelopSettings`)
 //! less its `baseCurve`, which is passed as floats, with beside them the range masks' reference (`referenceCamToRgb`,
 //! `referenceExposureEv`: absent, `camToRgb` and 0 EV) and the profile's
 //! controls (`profileAmount`, `calibration`, `profileWeight`). The float

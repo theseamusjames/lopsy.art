@@ -3,7 +3,7 @@
 //! by the compositor every frame; no layer pixels change.
 
 use lopsy_core::{color_mixer, develop_stats};
-use lopsy_core::raf::develop::RawDevelopSettings;
+use lopsy_core::raw::settings::RawDevelopSettings;
 
 use crate::document::{compositor, thumbnail_gpu};
 use crate::gpu::read::Read;
@@ -967,7 +967,7 @@ pub fn set_raw_develop_json_whole(engine: &mut EngineInner, json: &str) -> Resul
 }
 
 /// `setRawDevelop`'s JSON, read once: the settings
-/// (`lopsy_core::raf::develop::RawDevelopSettings`), the range masks'
+/// (`lopsy_core::raw::settings::RawDevelopSettings`), the range masks'
 /// reference (`referenceCamToRgb`, `referenceExposureEv`) and the profile
 /// controls (`profileAmount`, `calibration`, `profileWeight`) beside them.
 /// A field it does not name is refused, so a host that misspells one, or

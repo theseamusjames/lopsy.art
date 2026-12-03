@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use lopsy_core::dng::linear::{develop_defaults, prepare_dng, prepare_dng_with, render_linear_band, white_balance_for_ratio, DngKind, PrepareOptions};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::band::{plan_bands, Band};
 use lopsy_core::working_space::Gamut;
 
@@ -172,7 +172,7 @@ fn real_dngs_take_the_linear_path() {
         // the map against the camera's preview).
         let unmapped = prepare_dng_with(&data, PrepareOptions { apply_gain_table_map: false }).unwrap();
         let whole = render_linear_band(&unmapped.plane, &unmapped.params, whole_band).unwrap();
-        let settings = lopsy_core::raf::develop::RawDevelopSettings { saturation: 1.0, ..develop_defaults(&unmapped.params).unwrap() };
+        let settings = lopsy_core::raw::settings::RawDevelopSettings { saturation: 1.0, ..develop_defaults(&unmapped.params).unwrap() };
         let scene = scene_reference(&whole.pixels, &settings);
         let rendered = lopsy_core::tone::tone_reference(&scene, &tone_settings(&settings));
         let new = output_reference(&rendered, ow, &OutputSettings::sdr(OutputTarget::Srgb, Gamut::Rec2020, false));

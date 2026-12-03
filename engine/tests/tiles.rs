@@ -98,10 +98,10 @@ fn textures_in_use(engine: &EngineInner) -> usize {
 
 /// A RAW photo's settings: an X-Trans-like matrix, a film curve and a
 /// noise profile (what the working space's noise reduction scales by).
-fn develop_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
+fn develop_settings() -> lopsy_core::raw::settings::RawDevelopSettings {
     use lopsy_core::noise_profile::{NoiseProfile, NoiseSource};
     use lopsy_core::raf::{base_curves, develop};
-    develop::RawDevelopSettings {
+    lopsy_core::raw::settings::RawDevelopSettings {
         wb_ratio: [1.1, 1.0, 0.9],
         cam_to_rgb: [1.71, -0.62, -0.09, -0.21, 1.48, -0.27, 0.04, -0.47, 1.43],
         exposure_ev: develop::baseline_exposure_ev(),

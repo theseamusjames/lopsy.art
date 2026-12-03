@@ -82,7 +82,7 @@ fn raf_through_the_interface_is_raf() {
         // The interface adds the noise measured from the plane
         // (`noise_profile`), which `raf::develop` alone does not measure.
         assert!(d.develop_defaults.noise.is_some(), "{name}: no noise profile");
-        let measured = lopsy_core::raf::develop::RawDevelopSettings { noise: d.develop_defaults.noise, ..lopsy_core::raf::develop::develop_defaults(&direct.params) };
+        let measured = lopsy_core::raw::settings::RawDevelopSettings { noise: d.develop_defaults.noise, ..lopsy_core::raf::develop::develop_defaults(&direct.params) };
         assert_eq!(d.develop_defaults, measured, "{name}");
         assert_eq!(d.profiles, lopsy_core::raf::develop::develop_profiles(&direct.params), "{name}");
         assert_eq!((d.width, d.height), direct.params.oriented_size());

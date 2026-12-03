@@ -36,7 +36,7 @@ use lopsy_core::raw::{self, RawFormatId};
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::working_space::Gamut;
 use raw_compare::{best_shift, brightness, compare, shift_at, Picture};
 
@@ -157,7 +157,7 @@ fn real_nefs_decode_and_match_the_cameras_rendering() {
         // The interface adds the noise measured from the plane
         // (`noise_profile`), which the NEF decode alone does not measure.
         assert!(d.develop_defaults.noise.is_some(), "{name}: no noise profile");
-        assert_eq!(d.develop_defaults, lopsy_core::raf::develop::RawDevelopSettings { noise: d.develop_defaults.noise, ..defaults.clone() });
+        assert_eq!(d.develop_defaults, lopsy_core::raw::settings::RawDevelopSettings { noise: d.develop_defaults.noise, ..defaults.clone() });
         assert_eq!(d.color_note.is_some(), p.params.colour == nef::NefColour::WhiteBalanceOnly);
 
         // The default develop of the binned view (working space on, output

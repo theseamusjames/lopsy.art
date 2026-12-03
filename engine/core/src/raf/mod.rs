@@ -40,6 +40,7 @@ use crate::dng::color;
 use crate::container::tiff::TiffReader;
 use crate::dng::demosaic;
 use crate::raw::band::{Band, BandPixels};
+use crate::raw::stage::{apply_base_curve_or_look, apply_saturation, desaturate_highlights};
 
 /// Which demosaic algorithm `read_raf_opts` uses for X-Trans sensors.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -1095,23 +1096,6 @@ fn normalize_matrix_rows(m: [f32; 9]) -> [f32; 9] {
     out
 }
 
-/// Boost chroma to approximate the Fujifilm film-simulation look, which is
-/// more saturated than a plain colorimetric matrix render. Luma-preserving
-/// (Rec.709): each channel is pushed away from the pixel's luma by `factor`,
-/// so grays stay neutral and only colored pixels gain saturation.
-fn apply_saturation(rgb: &mut [f32], factor: f32) {
-    if (factor - 1.0).abs() < 1e-4 { return; }
-    let n = rgb.len() / 3;
-    for i in 0..n {
-        let o = i * 3;
-        let luma = 0.2126 * rgb[o] + 0.7152 * rgb[o + 1] + 0.0722 * rgb[o + 2];
-        rgb[o]     = luma + factor * (rgb[o]     - luma);
-        rgb[o + 1] = luma + factor * (rgb[o + 1] - luma);
-        rgb[o + 2] = luma + factor * (rgb[o + 2] - luma);
-    }
-    // (final RGBA conversion already clamps to [0,1])
-}
-
 /// Suppress chroma noise (the colored speckle X-Trans demosaicing leaves on
 /// real, noisy sensor data) by median-filtering the color-difference planes.
 /// Luma carries the detail and is left untouched. A 3×3 median removes
@@ -1275,52 +1259,6 @@ fn median3(a: f32, b: f32, c: f32) -> f32 {
         c
     } else {
         hi
-    }
-}
-
-/// Blend over-exposed pixels toward neutral gray so that blown highlights
-/// render white instead of pink. The as-shot WB boost makes R and B clip
-/// before G; without this step, areas just above 1.0 show a pink fringe
-/// because R/B are at 1.0 while G still has headroom. Values remain
-/// unclamped here — the final RGBA conversion clamps to [0,1].
-/// The last tone step of the display-referred renders (`render_rgb` and
-/// `develop::develop_reference`), on interleaved linear sRGB: without a
-/// look, `curve` on luminance with negatives clamped to 0
-/// (`color::apply_lut`); with one, the look (`crate::film_look`) in linear
-/// Rec. 2020, back to sRGB and negatives clamped to 0 the same way.
-fn apply_base_curve_or_look(rgb: &mut [f32], curve: Option<&[f32]>, look: Option<&crate::film_look::FilmLook>) {
-    let Some(look) = look else {
-        if let Some(curve) = curve {
-            color::apply_lut(rgb, curve);
-        }
-        return;
-    };
-    use crate::working_space::{apply, conversion, Gamut};
-    let space = crate::film_look::LookSpace::new();
-    let to_2020 = conversion(Gamut::Srgb, Gamut::Rec2020);
-    let to_srgb = conversion(Gamut::Rec2020, Gamut::Srgb);
-    for px in rgb.chunks_exact_mut(3) {
-        let c = apply(&to_2020, [px[0], px[1], px[2]]);
-        let out = apply(&to_srgb, crate::film_look::render(&space, look, curve, c));
-        for k in 0..3 {
-            px[k] = out[k].max(0.0);
-        }
-    }
-}
-
-fn desaturate_highlights(rgb: &mut [f32]) {
-    let n = rgb.len() / 3;
-    for i in 0..n {
-        let r = rgb[i * 3];
-        let g = rgb[i * 3 + 1];
-        let b = rgb[i * 3 + 2];
-        let m = r.max(g).max(b);
-        if m > 1.0 {
-            let t = ((m - 1.0) / 0.5).min(1.0);
-            rgb[i * 3]     = r + t * (m - r);
-            rgb[i * 3 + 1] = g + t * (m - g);
-            rgb[i * 3 + 2] = b + t * (m - b);
-        }
     }
 }
 
@@ -2100,27 +2038,6 @@ mod tests {
             let o = i * 3;
             assert!((rgb[o] - rgb[o + 1]).abs() < 1e-5 && (rgb[o + 1] - rgb[o + 2]).abs() < 1e-5);
         }
-    }
-
-    #[test]
-    fn apply_saturation_neutral_gray_unchanged() {
-        // A neutral gray pixel (R==G==B) has zero chroma, so boosting
-        // saturation must leave it unchanged.
-        let mut rgb = vec![0.5f32, 0.5, 0.5];
-        apply_saturation(&mut rgb, 1.35);
-        assert!((rgb[0] - 0.5).abs() < 1e-5 && (rgb[1] - 0.5).abs() < 1e-5 && (rgb[2] - 0.5).abs() < 1e-5,
-            "gray should be unchanged: {:?}", rgb);
-    }
-
-    #[test]
-    fn apply_saturation_colored_pixel_gains_chroma() {
-        // A colored pixel should have a wider channel spread after saturation boost.
-        let mut rgb = vec![0.8f32, 0.4, 0.3];
-        let before_spread = rgb[0] - rgb[2];
-        apply_saturation(&mut rgb, 1.35);
-        let after_spread = rgb[0] - rgb[2];
-        assert!(after_spread > before_spread,
-            "channel spread should increase: before={before_spread} after={after_spread}");
     }
 
     #[test]

@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn another_curve_takes_the_exposure_its_own_match_would_give() {
         use crate::arw::exposure::match_rendered_median;
-        use crate::raf::develop::RawDevelopSettings;
+        use crate::raw::settings::RawDevelopSettings;
         // A picture with a spread of greys and colours, in linear camera RGB.
         let (w, h) = (48usize, 32usize);
         let rgba: Vec<f32> = (0..w * h)

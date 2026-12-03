@@ -379,7 +379,7 @@ pub fn match_develop_exposure(data: &[u8], params: &super::linear::ArwRenderPara
 /// every 8th pixel of it ([`match_rendered_median`]); the median is the one
 /// [`whole_picture_preview`] takes (encoded Rec. 709 luminance of linear
 /// sRGB). The match comes with that median.
-pub fn match_develop_exposure_with(data: &[u8], params: &super::linear::ArwRenderParams, plane: &[f32], settings: &crate::raf::develop::RawDevelopSettings) -> Option<PreviewMatch> {
+pub fn match_develop_exposure_with(data: &[u8], params: &super::linear::ArwRenderParams, plane: &[f32], settings: &crate::raw::settings::RawDevelopSettings) -> Option<PreviewMatch> {
     let (ow, oh) = params.oriented_size();
     let preview = whole_picture_preview(data, ow, oh)?;
     let (sw, sh, rgba) = preview_sized_view(plane, params, &preview)?;
@@ -387,7 +387,7 @@ pub fn match_develop_exposure_with(data: &[u8], params: &super::linear::ArwRende
 }
 
 /// [`match_rendered_median`] to `preview`'s median, with that median.
-pub fn match_preview(rgba: &[f32], sw: usize, sh: usize, settings: &crate::raf::develop::RawDevelopSettings, preview: &Preview, bounds: (f32, f32)) -> PreviewMatch {
+pub fn match_preview(rgba: &[f32], sw: usize, sh: usize, settings: &crate::raw::settings::RawDevelopSettings, preview: &Preview, bounds: (f32, f32)) -> PreviewMatch {
     PreviewMatch { ev: match_rendered_median(rgba, sw, sh, settings, preview.median, bounds), median: preview.median }
 }
 
@@ -416,9 +416,9 @@ const MATCH_RESOLUTION: f32 = 1.0 / 256.0;
 /// [`match_develop_exposure_with`] describes, on every 8th pixel of a
 /// large view, bisected to 1/256 stop (the median rises with the
 /// exposure). A bound when the target is outside.
-pub fn match_rendered_median(rgba: &[f32], sw: usize, sh: usize, settings: &crate::raf::develop::RawDevelopSettings, target: f32, bounds: (f32, f32)) -> f32 {
+pub fn match_rendered_median(rgba: &[f32], sw: usize, sh: usize, settings: &crate::raw::settings::RawDevelopSettings, target: f32, bounds: (f32, f32)) -> f32 {
     use crate::output::{output_reference, OutputSettings, OutputTarget};
-    use crate::raf::develop::{scene_reference, tone_settings};
+    use crate::raw::stage::{scene_reference, tone_settings};
     debug_assert_eq!(rgba.len(), sw * sh * 4);
     let mut settings = settings.clone();
     let output = OutputSettings::sdr(OutputTarget::Srgb, Gamut::Rec2020, false);
@@ -431,7 +431,7 @@ pub fn match_rendered_median(rgba: &[f32], sw: usize, sh: usize, settings: &crat
     let stride = if sw * sh >= MATCH_STRIDE * MATCH_MIN_SAMPLES { MATCH_STRIDE } else { 1 };
     let sampled: Vec<f32> = rgba.chunks_exact(4).step_by(stride).flatten().copied().collect();
     let mut lum: Vec<f32> = Vec::with_capacity(sampled.len() / 4);
-    let mut median_at = |ev: f32, settings: &mut crate::raf::develop::RawDevelopSettings| -> f32 {
+    let mut median_at = |ev: f32, settings: &mut crate::raw::settings::RawDevelopSettings| -> f32 {
         settings.exposure_ev = ev;
         let scene = scene_reference(&sampled, settings);
         let rendered = crate::tone::tone_reference(&scene, &tone_settings(settings));

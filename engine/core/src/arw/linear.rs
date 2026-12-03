@@ -19,7 +19,7 @@ use super::{read_info, read_mosaic, ArwColour};
 use crate::black_level::BlackLevels;
 use crate::dng::linear::{fill_plane, plane_scales, DngKind, PlaneLayout, PlaneMapping, PlaneParams, StoredPlane};
 use crate::dng::camera_color::{DngCalibration, DngWhiteBalance};
-use crate::raf::develop::RawDevelopSettings;
+use crate::raw::settings::RawDevelopSettings;
 
 /// Every per-image decision the renders need, settled by [`prepare_arw`].
 /// Serializable so each worker gets exactly the same.

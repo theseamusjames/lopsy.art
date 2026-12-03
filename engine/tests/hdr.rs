@@ -84,9 +84,9 @@ fn layer_json(id: &str, width: u32, height: u32) -> String {
 
 /// The develop settings `tests/render.rs` uses: a base curve with its
 /// shoulder above 1, so rendered values reach above white.
-fn develop_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
+fn develop_settings() -> lopsy_core::raw::settings::RawDevelopSettings {
     use lopsy_core::raf::{base_curves, develop};
-    develop::RawDevelopSettings {
+    lopsy_core::raw::settings::RawDevelopSettings {
         wb_ratio: [1.0, 1.0, 1.0],
         cam_to_rgb: [1.71, -0.62, -0.09, -0.21, 1.48, -0.27, 0.04, -0.47, 1.43],
         exposure_ev: develop::baseline_exposure_ev(),

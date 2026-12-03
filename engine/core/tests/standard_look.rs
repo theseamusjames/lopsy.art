@@ -30,7 +30,8 @@ mod samples;
 use std::path::{Path, PathBuf};
 
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::standard::CANDIDATES;
 use lopsy_core::raw::{self, OpeningCurve, OpeningLook, Prepared, PreparedRaw};
 use lopsy_core::working_space::{srgb_encode, Gamut};
@@ -423,7 +424,7 @@ fn every_candidate_opens_an_arw_at_the_cameras_brightness_through_its_curve() {
             // The roles: the menu prints Standard, Neutral, Monochrome as
             // given; Standard is the camera entry and the maker's standard,
             // and stands for no other entry.
-            use lopsy_core::raf::develop::ProfileRole;
+            use lopsy_core::raw::settings::ProfileRole;
             let p = &prep.description.profiles;
             let menu: Vec<&str> = p.iter().filter(|e| e.listed).map(|e| e.menu_name.as_str()).collect();
             assert_eq!(menu, ["Standard", "Neutral", "Monochrome"], "{name}");

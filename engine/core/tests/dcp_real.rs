@@ -189,7 +189,7 @@ fn every_real_profile_parses_or_says_why_and_holds_together() {
 /// The exposure matched to the camera's preview through `settings`, by
 /// the format's own match; `None` for a format without one here, or a
 /// file without a usable preview.
-fn matched_through(data: &[u8], prepared: &lopsy_core::raw::Prepared, settings: &lopsy_core::raf::develop::RawDevelopSettings) -> Option<f32> {
+fn matched_through(data: &[u8], prepared: &lopsy_core::raw::Prepared, settings: &lopsy_core::raw::settings::RawDevelopSettings) -> Option<f32> {
     use lopsy_core::raw::Prepared;
     match prepared {
         Prepared::Arw(p) => lopsy_core::arw::exposure::match_develop_exposure_with(data, &p.params, &p.plane, settings),
@@ -203,7 +203,7 @@ fn matched_through(data: &[u8], prepared: &lopsy_core::raw::Prepared, settings: 
 #[test]
 fn a_profiles_curve_takes_the_exposure_its_own_match_finds_on_real_photos() {
     use lopsy_core::arw::exposure::{MAX_EV, MIN_EV};
-    use lopsy_core::raf::develop::RawDevelopSettings;
+    use lopsy_core::raw::settings::RawDevelopSettings;
     use lopsy_core::raw::look::exposure_for_curve;
 
     let profiles: Vec<CameraProfile> = samples().iter().filter_map(|f| std::fs::read(f).ok().and_then(|b| CameraProfile::parse(&b).ok())).filter(|p| p.tone_curve.is_some()).collect();

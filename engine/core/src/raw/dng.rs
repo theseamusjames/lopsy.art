@@ -5,7 +5,7 @@
 use super::white_balance::{illuminant_presets, measured_white, temperature_for_kelvin};
 use super::{standard_profiles, KelvinModel, MatrixModel, OpeningLook, PresetSource, RawDescription, RawFormat, RawFormatId, RawPlane, RawWhite, WhiteBalanceModel};
 use crate::dng::linear::{self, DngRenderParams, PlaneParams};
-use crate::raf::develop::{DevelopProfile, ProfileRole, ProfileSettings, RawDevelopSettings};
+use crate::raw::settings::{DevelopProfile, ProfileRole, ProfileSettings, RawDevelopSettings};
 use crate::raw::band::{Band, BandPixels};
 
 pub struct Dng;

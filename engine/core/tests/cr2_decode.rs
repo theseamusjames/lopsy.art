@@ -33,7 +33,7 @@ use std::path::PathBuf;
 use lopsy_core::cr2::{self, linear as cr2_linear};
 use lopsy_core::dng::linear::{render_binned_linear_for, render_linear_band};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::band::{plan_bands, Band};
 use lopsy_core::working_space::Gamut;
 

@@ -12,7 +12,8 @@ mod samples;
 
 use std::path::PathBuf;
 
-use lopsy_core::raf::develop::{binned_factor_for, render_binned_linear, render_linear_band, scene_reference, tone_settings};
+use lopsy_core::raf::develop::{binned_factor_for, render_binned_linear, render_linear_band};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::highlights::{RAMP_END, RAMP_START};
 use lopsy_core::raf::{prepare_raf, RafDecodeOpts, RafMosaic, RafRenderParams};
 use lopsy_core::raw::band::{plan_bands, Band};

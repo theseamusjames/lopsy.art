@@ -32,6 +32,8 @@ pub mod look;
 pub mod nef;
 pub mod raf;
 pub mod scaled;
+pub mod settings;
+pub mod stage;
 pub mod standard;
 pub mod white_balance;
 pub mod window;
@@ -40,7 +42,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::noise_profile::SampleLayout;
-use crate::raf::develop::{DevelopProfile, ProfileRole, ProfileSettings, RawDevelopSettings};
+use crate::raw::settings::{DevelopProfile, ProfileRole, ProfileSettings, RawDevelopSettings};
 pub use look::{OpeningCurve, OpeningLook, STANDARD_SATURATION};
 use crate::raf::wb_presets::RecipeWbPreset;
 use crate::raw::band::{Band, BandPixels};
@@ -286,7 +288,7 @@ pub trait RawFormat {
 }
 
 /// The Profile control of a format without film looks (DNG, ARW), with
-/// the same fields as RAF's (`raf::develop::DevelopProfile`): the camera
+/// the same fields as RAF's (`raw::settings::DevelopProfile`): the camera
 /// entry is the maker-neutral standard look and stands for no other entry.
 /// - `camera`, "Standard": the develop defaults, the Standard look
 ///   (`look::OpeningLook::default`). The app reads the engine's `camera`
@@ -617,8 +619,8 @@ pub fn temperature_for_kelvin(format: RawFormatId, params_json: &str, kelvin: f3
 /// under its recipe id `standard`, so another entry with that id would
 /// collide with it.
 #[cfg(test)]
-pub(crate) fn assert_profile_ids_are_safe(list: &[crate::raf::develop::DevelopProfile]) {
-    use crate::raf::develop::ProfileRole;
+pub(crate) fn assert_profile_ids_are_safe(list: &[crate::raw::settings::DevelopProfile]) {
+    use crate::raw::settings::ProfileRole;
     let ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
     let mut unique = ids.clone();
     unique.sort_unstable();

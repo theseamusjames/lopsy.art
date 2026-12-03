@@ -10,10 +10,8 @@ mod samples;
 
 mod support;
 
-use lopsy_core::raf::develop::{
-    binned_factor_for, develop_defaults, develop_reference, is_valid_bin_factor, render_binned_linear, render_linear_band,
-    render_linear_rgb,
-};
+use lopsy_core::raf::develop::{binned_factor_for, develop_defaults, is_valid_bin_factor, render_binned_linear, render_linear_band, render_linear_rgb};
+use lopsy_core::raw::stage::develop_reference;
 use lopsy_core::raf::{prepare_raf, render_rgb_unsharpened, RafDecodeOpts, RafRenderParams};
 use lopsy_core::raw::band::{plan_bands, Band, BAND_HALO_ROWS};
 use support::synthetic_raf::SyntheticRaf;

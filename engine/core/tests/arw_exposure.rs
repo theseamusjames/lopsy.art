@@ -168,7 +168,7 @@ fn baked_arws_match_the_cameras_preview() {
 #[test]
 fn develop_defaults_match_the_cameras_preview() {
     use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-    use lopsy_core::raf::develop::{scene_reference, tone_settings};
+    use lopsy_core::raw::stage::{scene_reference, tone_settings};
     let pct = |f: f32| format!("{:.2} %", f * 100.0);
     for path in files() {
         let name = path.file_name().unwrap().to_string_lossy().to_string();

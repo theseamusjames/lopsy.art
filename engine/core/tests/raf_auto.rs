@@ -12,7 +12,8 @@
 mod samples;
 
 use lopsy_core::develop_stats::{auto_tone, auto_white_balance, histogram_from_rgba8, ToneSettings, RAW_TEMPERATURE_STOPS, RAW_TINT_STOPS};
-use lopsy_core::raf::develop::{binned_factor_for, develop_defaults, develop_reference, render_binned_linear};
+use lopsy_core::raf::develop::{binned_factor_for, develop_defaults, render_binned_linear};
+use lopsy_core::raw::stage::develop_reference;
 use lopsy_core::raf::{prepare_raf, RafDecodeOpts};
 
 /// The app's `temperatureTintFor` (raw-develop.ts), unrounded.

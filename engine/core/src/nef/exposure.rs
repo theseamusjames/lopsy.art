@@ -58,7 +58,7 @@ pub fn whole_picture_preview(data: &[u8], width: u32, height: u32) -> Option<Pre
 /// prepared NEF with `settings` has the median brightness of the camera's
 /// preview, or `None` without a usable preview: the method of
 /// `arw::exposure::match_develop_exposure_with`.
-pub fn match_develop_exposure_with(data: &[u8], params: &NefRenderParams, plane: &[f32], settings: &crate::raf::develop::RawDevelopSettings) -> Option<PreviewMatch> {
+pub fn match_develop_exposure_with(data: &[u8], params: &NefRenderParams, plane: &[f32], settings: &crate::raw::settings::RawDevelopSettings) -> Option<PreviewMatch> {
     let (ow, oh) = params.oriented_size();
     let preview = whole_picture_preview(data, ow, oh)?;
     let (sw, sh, rgba) = preview_sized_view(plane, params, &preview)?;

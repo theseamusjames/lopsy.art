@@ -96,7 +96,7 @@ use super::camera_color::{Calibration, DngCalibration, DngWhiteBalance};
 use crate::container::tiff::{IfdEntry, TagId};
 use super::{get_rational_array, get_rational_array_either, get_tag_u16, get_tag_u16_vec, get_tag_u32_vec, image_area, read_stored_image, shift_cfa};
 use crate::black_level::BlackLevels;
-use crate::raf::develop::RawDevelopSettings;
+use crate::raw::settings::RawDevelopSettings;
 use crate::raw::highlights::ChromaGrid;
 use crate::raw::band::{Band, BandPixels};
 

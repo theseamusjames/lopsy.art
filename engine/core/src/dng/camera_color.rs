@@ -2,7 +2,7 @@
 //! specification defines it, and, for a chosen white balance, the camera
 //! neutral, the camera-to-XYZ (D50) matrix and from it what the develop
 //! chain's RAW step takes (a white-balance gain on camera RGB and a matrix
-//! to linear sRGB, which `raf::develop::cam_to_working` carries on to
+//! to linear sRGB, which `raw::stage::cam_to_working` carries on to
 //! linear Rec. 2020).
 //!
 //! Written from the Adobe DNG Specification 1.6.0.0, chapter "Mapping

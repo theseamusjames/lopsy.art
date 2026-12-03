@@ -21,7 +21,8 @@ mod samples;
 use std::path::{Path, PathBuf};
 
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::{self, Prepared, PreparedRaw};
 use lopsy_core::working_space::{srgb_encode, Gamut};
 
@@ -188,7 +189,7 @@ fn a_lossy_dng_is_a_linear_dng_like_any_other() {
         assert!(!d.not_applied.iter().any(|u| u.starts_with("OpcodeList2")), "{lossy}: {:?}", d.not_applied);
         let ids: Vec<&str> = d.profiles.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, ["camera", "neutral", "monochrome"], "{lossy}");
-        assert!(d.profiles[0].maker_standard && d.profiles[0].role == lopsy_core::raf::develop::ProfileRole::Camera);
+        assert!(d.profiles[0].maker_standard && d.profiles[0].role == lopsy_core::raw::settings::ProfileRole::Camera);
         assert!(lopsy_core::dng::linear::white_balance_for_temperature(&p.params, 5000.0, 0.0).is_ok());
         let row = p.params.width as usize * 3;
         let h = p.params.height;

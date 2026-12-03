@@ -130,7 +130,7 @@
 
 use crate::detail::DetailSettings;
 use crate::noise_profile::{density, spread, NoiseProfile, NoiseSource, STAGE_GUIDE};
-use crate::raf::develop::RawDevelopSettings;
+use crate::raw::settings::RawDevelopSettings;
 use crate::working_space::{luma, Gamut};
 
 /// Levels at full size: steps 1, 2, 4, 8 and 16.
@@ -219,10 +219,10 @@ pub struct DenoiseModel {
 
 /// The matrix the RAW step applies in the working space, row-major: from
 /// the layer's camera RGB (at the as-shot white balance) to scene linear
-/// Rec. 2020, exposure gain × `raf::develop::cam_to_working` × diag(white
+/// Rec. 2020, exposure gain × `raw::stage::cam_to_working` × diag(white
 /// balance ratio), as `raw_develop.wgsl` computes scene RGB.
 pub fn raw_camera(settings: &RawDevelopSettings) -> [f32; 9] {
-    let m = crate::raf::develop::cam_to_working(settings);
+    let m = crate::raw::stage::cam_to_working(settings);
     let gain = f64::from(settings.exposure_ev.exp2());
     std::array::from_fn(|i| (f64::from(m[i]) * f64::from(settings.wb_ratio[i % 3]) * gain) as f32)
 }
