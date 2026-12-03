@@ -33,6 +33,12 @@ struct TextureEntry {
     /// The pool's release count when it was last released (`pool_policy`).
     released: u64,
     sampling: Cell<Sampling>,
+    /// Reused and not yet cleared: the first render pass that draws into
+    /// it clears it as it begins (`LoadOp::Clear`), and anything else that
+    /// touches it (a read, an upload, a copy, a pass sampling it) clears it
+    /// first ([`TexturePool::flush`]). A reused texture is usually drawn
+    /// over at once, so this saves a submit of its own.
+    clear_pending: Cell<bool>,
 }
 
 pub struct TexturePool {
@@ -119,7 +125,7 @@ impl TexturePool {
         if let Some(index) = free {
             if let Some(entry) = self.entries[index].as_mut() {
                 entry.in_use = true;
-                clear(&self.device, &self.queue, &entry.view);
+                entry.clear_pending.set(true);
             }
             return Ok(TextureHandle(index));
         }
@@ -140,7 +146,17 @@ impl TexturePool {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let entry = Some(TextureEntry { texture, view, width, height, in_use: true, released: 0, sampling: Cell::default() });
+        // A new texture starts transparent: nothing to clear.
+        let entry = Some(TextureEntry {
+            texture,
+            view,
+            width,
+            height,
+            in_use: true,
+            released: 0,
+            sampling: Cell::default(),
+            clear_pending: Cell::new(false),
+        });
         let index = match self.entries.iter().position(Option::is_none) {
             Some(index) => {
                 self.entries[index] = entry;
@@ -205,11 +221,14 @@ impl TexturePool {
         self.entries.get(handle.0).and_then(|e| e.as_ref())
     }
 
+    /// The texture, cleared first if a clear is pending: what is read,
+    /// copied or uploaded through it sees the texture as `acquire` promised.
     pub fn get(&self, handle: TextureHandle) -> Option<&wgpu::Texture> {
         let entry = self.entry(handle)?;
         if !entry.in_use {
             report_misuse("read after release", handle);
         }
+        self.flush(entry);
         Some(&entry.texture)
     }
 
@@ -217,9 +236,26 @@ impl TexturePool {
         self.entry(handle).map(|e| (e.width, e.height))
     }
 
-    /// The view a pass samples or draws into.
+    /// The view a pass samples, cleared first if a clear is pending.
     pub(in crate::gpu) fn view(&self, handle: TextureHandle) -> Option<&wgpu::TextureView> {
-        self.entry(handle).map(|e| &e.view)
+        let entry = self.entry(handle)?;
+        self.flush(entry);
+        Some(&entry.view)
+    }
+
+    /// The texture and view a render pass draws into, and whether a clear
+    /// was pending, which the pass then does as it begins. The pending
+    /// clear is the caller's from here.
+    pub(in crate::gpu) fn target(&self, handle: TextureHandle) -> Option<(&wgpu::Texture, &wgpu::TextureView, bool)> {
+        let entry = self.entry(handle)?;
+        Some((&entry.texture, &entry.view, entry.clear_pending.replace(false)))
+    }
+
+    /// `entry`'s pending clear, done now.
+    fn flush(&self, entry: &TextureEntry) {
+        if entry.clear_pending.replace(false) {
+            clear(&self.device, &self.queue, &entry.view);
+        }
     }
 
     /// The sampler that reads `handle` the way its filter and wrap say.
@@ -284,6 +320,8 @@ impl TexturePool {
         to_half: impl Fn(T) -> u16,
     ) -> Result<(), String> {
         let entry = self.entry(handle).ok_or("Texture not found")?;
+        // An upload may cover part of it: the rest must be cleared first.
+        self.flush(entry);
         if w == 0 || h == 0 {
             return Ok(());
         }
@@ -321,6 +359,8 @@ impl TexturePool {
     #[cfg(target_arch = "wasm32")]
     pub fn upload_canvas(&self, handle: TextureHandle, canvas: &crate::gpu::ExternalImage, _w: u32, _h: u32) -> Result<(), String> {
         let entry = self.entry(handle).ok_or("Texture not found")?;
+        // An upload may cover part of it: the rest must be cleared first.
+        self.flush(entry);
         let width = canvas.width().min(entry.texture.width());
         let height = canvas.height().min(entry.texture.height());
         if width == 0 || height == 0 {

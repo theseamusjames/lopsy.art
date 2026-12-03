@@ -40,6 +40,46 @@ fn engine(width: u32, height: u32) -> Option<EngineInner> {
     Some(engine)
 }
 
+fn read(engine: &EngineInner, texture: lopsy_engine::gpu::texture_pool::TextureHandle, w: u32, h: u32) -> Vec<f32> {
+    block_on(engine.gpu().read_rgba_f32(texture, 0, 0, w, h)).expect("readback")
+}
+
+/// A reused texture is transparent however it is first touched, though on
+/// wgpu its clear waits for the first pass that draws into it: read, upload
+/// into part of it, or draw into part of it.
+#[test]
+fn a_reused_texture_is_transparent_however_it_is_first_touched() {
+    let Some(mut engine) = engine(8, 8) else { return };
+    let (w, h) = (8u32, 4u32);
+    let filled = |engine: &mut EngineInner| {
+        let texture = engine.texture_pool.acquire(w, h).expect("acquire");
+        assert!(engine.gpu().clear(texture, [1.0, 0.5, 0.25, 1.0]));
+        engine.texture_pool.release(texture);
+        texture
+    };
+    let first = filled(&mut engine);
+    let again = engine.texture_pool.acquire(w, h).expect("acquire");
+    assert_eq!(again, first, "the free texture is reused");
+    assert!(read(&engine, again, w, h).iter().all(|&v| v == 0.0), "read first");
+    engine.texture_pool.release(again);
+
+    let _ = filled(&mut engine);
+    let again = engine.texture_pool.acquire(w, h).expect("acquire");
+    engine.texture_pool.upload_rgba_f32(again, 0, 0, 1, 1, &[1.0; 4]).expect("upload");
+    let texels = read(&engine, again, w, h);
+    assert_eq!(&texels[..4], &[1.0; 4], "the uploaded texel");
+    assert!(texels[4..].iter().all(|&v| v == 0.0), "the rest, after an upload into part of it");
+    engine.texture_pool.release(again);
+
+    let _ = filled(&mut engine);
+    let again = engine.texture_pool.acquire(w, h).expect("acquire");
+    assert!(engine.gpu().clear_rect(again, lopsy_core::geometry::Rect::new(0, 0, 1, 1), [1.0; 4]));
+    let texels = read(&engine, again, w, h);
+    assert_eq!(&texels[..4], &[1.0; 4], "the cleared texel");
+    assert!(texels[4..].iter().all(|&v| v == 0.0), "the rest, after a pass into part of it");
+    engine.texture_pool.release(again);
+}
+
 #[test]
 fn a_stream_of_distinct_sizes_is_not_kept() {
     let Some(mut engine) = engine(64, 64) else { return };

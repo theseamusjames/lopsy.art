@@ -170,6 +170,9 @@ pub(in crate::gpu) struct LinkedProgram {
     /// One pipeline per blend, write mask and target format the program
     /// has drawn with.
     pipelines: RefCell<HashMap<(u8, u8, wgpu::TextureFormat), wgpu::RenderPipeline>>,
+    /// Whether the shader can leave a fragment unwritten (`discard`), so a
+    /// pass of it over the whole target still depends on what was there.
+    pub(in crate::gpu) may_discard: bool,
 }
 
 impl LinkedProgram {
@@ -396,6 +399,7 @@ impl Linker {
             layout,
             pipeline_layout,
             pipelines: RefCell::new(HashMap::new()),
+            may_discard: frag_src.contains("discard"),
         })
     }
 }

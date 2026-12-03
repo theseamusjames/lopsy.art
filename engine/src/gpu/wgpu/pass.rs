@@ -75,14 +75,15 @@ impl<'a> GpuRef<'a> {
     fn resolve(self, target: Target) -> Option<Resolved> {
         match target {
             Target::Texture(handle) => {
-                let texture = self.textures.get(handle)?;
+                // A reused texture's pending clear is the pass's first act.
+                let (texture, view, is_fresh) = self.textures.target(handle)?;
                 Some(Resolved {
-                    view: self.textures.view(handle)?.clone(),
+                    view: view.clone(),
                     format: texture.format(),
                     width: texture.width(),
                     height: texture.height(),
                     is_screen: false,
-                    is_fresh: false,
+                    is_fresh,
                 })
             }
             Target::Framebuffer(fbo) => {
@@ -123,7 +124,8 @@ impl<'a> GpuRef<'a> {
     /// Fill `texture` with `color`. Returns `false` if the texture no longer
     /// exists.
     pub fn clear(self, texture: TextureHandle, color: [f32; 4]) -> bool {
-        let Some(view) = self.textures.view(texture) else {
+        // Whatever clear was pending, this one replaces it.
+        let Some((_, view, _)) = self.textures.target(texture) else {
             return false;
         };
         let mut encoder = self.encoder();
@@ -138,12 +140,17 @@ impl<'a> GpuRef<'a> {
         let Some(target) = self.resolve(Target::Texture(texture)) else {
             return false;
         };
+        let load = if target.is_fresh { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
         let Some(area) = Area::from(rect).intersect(Area::of_target(&target)) else {
+            if target.is_fresh {
+                // Nothing of the rect is drawn, but the pending clear is due.
+                return self.clear(texture, [0.0; 4]);
+            }
             return true;
         };
         let mut encoder = self.encoder();
         {
-            let mut pass = begin_render_pass(&mut encoder, &target.view, wgpu::LoadOp::Load);
+            let mut pass = begin_render_pass(&mut encoder, &target.view, load);
             self.fill(&mut pass, &target, area, color, ColorMask::ALL);
         }
         self.submit(encoder);
@@ -319,6 +326,8 @@ pub(in crate::gpu) struct RawPass<'a> {
     blend: Blend,
     write_mask: ColorMask,
     clear: Option<[f32; 4]>,
+    /// Drawn once over its viewport (`draw`), not rect by rect (`begin`).
+    is_one_draw: bool,
 }
 
 impl<'a> RawPass<'a> {
@@ -336,7 +345,27 @@ impl<'a> RawPass<'a> {
             blend: Blend::Off,
             write_mask: ColorMask::ALL,
             clear: None,
+            is_one_draw: false,
         }
+    }
+
+    /// Whether this pass, drawn once, writes every texel of `target`
+    /// whatever it held: no blending, every channel, no scissor, the
+    /// viewport the whole target and a shader that never discards. Such a
+    /// pass begins with `LoadOp::Clear`, so a tiled GPU need not load the
+    /// target first.
+    fn overwrites(&self, target: &Resolved, placement: &Placement) -> bool {
+        let whole = Area::of_target(target);
+        self.is_one_draw
+            && !target.is_screen
+            && self.clear.is_none()
+            && self.blend == Blend::Off
+            && self.write_mask == ColorMask::ALL
+            && self.scissor == Scissor::Off
+            && !self.program.may_discard
+            && placement.quad.is_none()
+            && placement.clip == Some(whole)
+            && placement.viewport == [0.0, 0.0, whole.w as f32, whole.h as f32]
     }
 
     pub(in crate::gpu) fn viewport(&mut self, x: i32, y: i32, width: i32, height: i32) {
@@ -421,7 +450,8 @@ impl<'a> RawPass<'a> {
         Read::later(texels)
     }
 
-    pub(in crate::gpu) fn draw(self, target: Target) -> bool {
+    pub(in crate::gpu) fn draw(mut self, target: Target) -> bool {
+        self.is_one_draw = true;
         match self.begin(target) {
             Some(active) => {
                 active.draw();
@@ -492,8 +522,10 @@ impl<'a> RawPass<'a> {
         Some(self.begin_on(target))
     }
 
-    fn begin_on(mut self, target: Resolved) -> RawActivePass<'a> {
+    fn begin_on(mut self, mut target: Resolved) -> RawActivePass<'a> {
         let placement = Placement::of(&target, self.viewport, self.scissor);
+        // What the target held does not matter: clear it rather than load it.
+        target.is_fresh |= self.overwrites(&target, &placement);
 
         // A shader's `Params` is never shorter than what was packed for it,
         // but a pass without a uniform struct packs nothing.
