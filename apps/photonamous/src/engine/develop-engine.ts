@@ -4141,7 +4141,18 @@ class PhotoEngine implements DevelopEngine {
     if (!kept || kept.source !== source) return;
     if (kept.plane !== null) clearTimeout(kept.plane);
     if (kept.workers !== null) clearTimeout(kept.workers);
-    kept.plane = setTimeout(() => this.dropKeptRaw(), ms);
+    // Never under a render that is still using it (a full size on a slow GPU, a tiled export): asked again after.
+    kept.plane = setTimeout(() => {
+      kept.plane = null;
+      kept.raw.then(
+        (raw) => {
+          if (this.keptRaw !== kept) return;
+          if (raw.isBusy) this.touchKeptRaw(source, ms);
+          else this.dropKeptRaw();
+        },
+        () => undefined,
+      );
+    }, ms);
     kept.workers = setTimeout(() => {
       kept.workers = null;
       kept.raw.then((raw) => raw.idle(), () => undefined);

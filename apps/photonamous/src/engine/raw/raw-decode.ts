@@ -395,6 +395,8 @@ export interface PreparedRaw {
   /** Ends the workers and lets go of the plane: every later render rejects. */
   close(): void;
   readonly isClosed: boolean;
+  /** Whether a render is asked for and not yet settled: an owner's idle timer waits for it. */
+  readonly isBusy: boolean;
 }
 
 export interface PrepareRawOptions {
@@ -450,6 +452,17 @@ export async function prepareRaw(data: Uint8Array, options: PrepareRawOptions = 
     queue = out.catch(() => undefined);
     return out;
   };
+  // Renders asked for and not yet settled: the owner does not drop the frame under them (`isBusy`).
+  let renders = 0;
+  const rendering = (work: () => Promise<void>): Promise<void> => {
+    renders += 1;
+    const out = inTurn(work);
+    void out.then(
+      () => (renders -= 1),
+      () => (renders -= 1),
+    );
+    return out;
+  };
 
   const raw: PreparedRaw = {
     format,
@@ -458,8 +471,11 @@ export async function prepareRaw(data: Uint8Array, options: PrepareRawOptions = 
     get isClosed() {
       return isClosed;
     },
+    get isBusy() {
+      return renders > 0;
+    },
     renderFrame: (frame, linear, onBand, frameSignal, onProgress) =>
-      inTurn(async () => {
+      rendering(async () => {
         if (frameSignal?.aborted) throw new DecodeAbortedError();
         if (!linear && !description.finishedBands) throw new Error(`${format.toUpperCase()} has no finished look in bands`);
         const isOwn = frame.width === description.width && frame.height === description.height;
@@ -471,7 +487,7 @@ export async function prepareRaw(data: Uint8Array, options: PrepareRawOptions = 
         else await renderScaledBands(pool(), planeOf(), linear, frame, report, frameSignal);
       }),
     renderWindow: (window, onBand, windowSignal, onProgress) =>
-      inTurn(async () => {
+      rendering(async () => {
         if (windowSignal?.aborted) throw new DecodeAbortedError();
         const { plane: frame } = planeOf();
         const running = pool();
