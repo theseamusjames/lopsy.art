@@ -115,7 +115,7 @@ export function useSpotTool({ stageRef, canvasRef, engine, isActive, recipe, box
     locate: (clientX, clientY) => {
       const stage = stageRef.current;
       if (!stage || !box || !docSize || !frame) return null;
-      const doc = clientToDoc(clientX, clientY, stage.getBoundingClientRect(), box, docSize);
+      const doc = clientToDoc(clientX, clientY, stage.getBoundingClientRect(), { box, doc: docSize });
       return { source: docToSource(doc, frame), isOnPhoto: isOnDocument(doc, docSize) };
     },
     sourceSize: () => (frame ? { width: frame.sourceWidth, height: frame.sourceHeight } : null),
@@ -148,7 +148,7 @@ export function useSpotTool({ stageRef, canvasRef, engine, isActive, recipe, box
   };
 
   const isShown = isActive && box !== null && docSize !== null && frame !== null;
-  const radius = isShown ? sizeToRadius(settings.size) * Math.max(frame.sourceWidth, frame.sourceHeight) * docScale(box, docSize) : 0;
+  const radius = isShown ? sizeToRadius(settings.size) * Math.max(frame.sourceWidth, frame.sourceHeight) * docScale({ box, doc: docSize }) : 0;
   const cursor = isShown ? (
     <BrushCursor
       areaRef={stageRef}

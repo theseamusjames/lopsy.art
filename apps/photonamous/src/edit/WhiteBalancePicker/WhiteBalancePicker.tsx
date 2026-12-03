@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
+import { clientToDoc, isOnDocument, type DocumentSize, type StageBox } from '../stage-point';
 import styles from './WhiteBalancePicker.module.css';
 
 export interface WhiteBalancePickerProps {
   /** Where the document is on the stage, in CSS pixels. */
-  readonly imageBox: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
+  readonly imageBox: StageBox;
   /** The document's size in engine pixels. */
-  readonly documentSize: { readonly width: number; readonly height: number };
+  readonly documentSize: DocumentSize;
   /** The clicked document pixel (pixel centres at +0.5). */
   readonly onPick: (x: number, y: number) => void;
   readonly onCancel: () => void;
@@ -35,11 +36,8 @@ export function WhiteBalancePicker({ imageBox, documentSize, onPick, onCancel }:
         if (e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
-        const stage = e.currentTarget.getBoundingClientRect();
-        const cssX = e.clientX - stage.left - imageBox.left;
-        const cssY = e.clientY - stage.top - imageBox.top;
-        if (cssX < 0 || cssY < 0 || cssX > imageBox.width || cssY > imageBox.height) return;
-        onPick((cssX / imageBox.width) * documentSize.width, (cssY / imageBox.height) * documentSize.height);
+        const point = clientToDoc(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect(), { box: imageBox, doc: documentSize });
+        if (isOnDocument(point, documentSize)) onPick(point.x, point.y);
       }}
     >
       <span className={styles.hint} data-testid="white-balance-hint">
