@@ -83,6 +83,7 @@ export function Header() {
   };
 
   const isLockLost = status.state === 'error' && status.error === LOCK_LOST_MESSAGE;
+  const hasProblems = (status.problems?.length ?? 0) > 0;
   const needsReconnect = status.state === 'paused' || signIn !== 'ok';
   const isDrive = connection.session.adapter.kind === 'google-drive';
 
@@ -96,12 +97,19 @@ export function Header() {
         onClick={() => setPopover(popover === 'sync' ? null : 'sync')}
         aria-haspopup="dialog"
         aria-expanded={popover === 'sync'}
-        title={describeSync(status)}
+        title={hasProblems ? `${describeSync(status)}. Some of it could not be synced: open for details.` : describeSync(status)}
       >
         {icon}
         <span className={styles.syncText}>
           {status.state === 'idle' && status.pendingOps === 0 ? 'Saved' : describeSync(status).split(' — ')[0]}
         </span>
+        {/* Saved, but sync could not read or do everything: the panel lists what. */}
+        {hasProblems && (
+          <>
+            <span className={styles.problemDot} aria-hidden="true" />
+            <span className={styles.visuallyHidden}>, with problems</span>
+          </>
+        )}
       </button>
       {popover === 'sync' && (
         <Popover onClose={closePopover} label="Saving and storage">
