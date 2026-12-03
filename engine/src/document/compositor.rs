@@ -2273,7 +2273,7 @@ pub fn hold_export_pictures(
     if outputs.is_empty() {
         return Err("An export holds at least one picture".to_string());
     }
-    if outputs.iter().any(|o| o.target.is_hdr() || o.target == lopsy_core::output::OutputTarget::LinearRec2020) && engine.working_space.is_none() {
+    if outputs.iter().any(|o| o.target.is_hdr() || o.target == lopsy_core::output::OutputTarget::LinearRec2020) && engine.develop.working_space.is_none() {
         return Err("The document has no working space".to_string());
     }
     let is_whole = size == (engine.doc_width, engine.doc_height);
@@ -2313,7 +2313,7 @@ fn hold_each(
     held: &mut Vec<HeldPicture>,
 ) -> Result<(), String> {
     let run = ChainRun::Export { with_adjustments };
-    if engine.working_space.is_none() {
+    if engine.develop.working_space.is_none() {
         // No output step: the chain's sRGB-encoded result is every picture.
         for output in outputs {
             held.push(hold_picture(engine, rendered, size, output.target)?);
