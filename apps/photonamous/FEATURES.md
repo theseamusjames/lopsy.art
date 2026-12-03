@@ -1919,7 +1919,9 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   last saved, where the library is stored and how much space it uses,
   with **Save now** and **Try again**. A change that cannot be saved on
   the device (a write failing, or hanging for a minute) keeps the state
-  at "Saving stopped" until one succeeds. Under "Could not sync
+  at "Saving stopped" until one succeeds. When the Drive is full, saving
+  stops with "Your Drive is full" and is not tried again on a timer;
+  **Try again** goes on once space is freed. Under "Could not sync
   everything" the panel lists what sync could not read or do: another
   device's journal file that cannot be read (its changes are missing
   here; it is recorded once, kept on the device and moved past, so later

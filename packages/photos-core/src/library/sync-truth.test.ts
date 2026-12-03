@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseSegmentName } from './journal';
 import { MemoryLocalStore, type LocalStorePatch } from './local-store';
 import { openLibrary } from './session';
-import { DEVICE_WRITE_FAILED_MESSAGE, SYNC_INTERVALS, type SyncTimers } from './sync';
+import { DEVICE_WRITE_FAILED_MESSAGE, STORAGE_FULL_MESSAGE, SYNC_INTERVALS, type SyncTimers } from './sync';
 import { TestAdapter } from './test-support/test-adapter';
 
 /** Fails the next `failWrites` device writes, or holds the next one until released. */
@@ -91,6 +91,24 @@ describe('sync tells the truth', () => {
     store.failWrites = 0;
     await s.syncNow();
     expect(s.getSyncStatus()).toMatchObject({ state: 'idle', error: null, savedOnDevice: true, pendingOps: 0 });
+  });
+
+  it('stops on a full Drive and goes on only when asked', async () => {
+    const adapter = new TestAdapter();
+    const timers = new ManualTimers();
+    const s = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: true, timers });
+    adapter.failNext('quota-exceeded', { method: 'createFile' });
+    s.setSetting('a', 1);
+    await s.syncNow();
+    expect(s.getSyncStatus()).toMatchObject({ state: 'error', error: STORAGE_FULL_MESSAGE, pendingOps: 1 });
+    // No retry, pull or flush waits on a timer, even after another edit.
+    s.setSetting('b', 2);
+    await s.whenDurable();
+    expect([...timers.pending.values()]).toEqual([]);
+
+    await s.syncNow();
+    expect(s.getSyncStatus()).toMatchObject({ state: 'idle', error: null, pendingOps: 0 });
+    expect(timers.pending.size).toBeGreaterThan(0);
   });
 
   it('fails a device write that never settles', async () => {

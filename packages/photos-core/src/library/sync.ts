@@ -188,9 +188,17 @@ type Bookkeeping = {
   changeCursor: string | null;
 };
 
-/** auth: needs the user; network and rate limits: offline, retried; anything else: an error. */
+export const STORAGE_FULL_MESSAGE = 'Your Drive is full. Free up space, then choose Try again.';
+
+/** Whether storage refused a write because it is full: retrying on a timer cannot help. */
+export function isStorageFull(error: unknown): boolean {
+  return isStorageError(error) && error.code === 'quota-exceeded';
+}
+
+/** auth: needs the user; network and rate limits: offline, retried; full: stopped; anything else: an error. */
 export function classify(error: unknown): { state: 'paused' | 'offline' | 'error'; error: string } {
   const message = error instanceof Error ? error.message : String(error);
+  if (isStorageFull(error)) return { state: 'error', error: STORAGE_FULL_MESSAGE };
   if (isStorageError(error) && error.code === 'auth') return { state: 'paused', error: message };
   if (isStorageError(error) && (error.code === 'network' || error.code === 'rate-limited')) {
     return { state: 'offline', error: message };
@@ -249,6 +257,8 @@ export class SyncEngine {
   private readonly abort = new AbortController();
   /** Why the last device write failed; null once one succeeds. */
   private deviceError: string | null = null;
+  /** Storage refused a write as full; nothing is tried again until the user asks. */
+  private storageFull = false;
 
   constructor(options: SyncEngineOptions) {
     this.o = { ...options, adapter: withSignal(options.adapter, this.abort.signal) };
@@ -323,18 +333,23 @@ export class SyncEngine {
     this.persist({ appendOutbox: ops, nextSeq });
     this.setStatus({ pendingOps: this.outbox.length, savedOnDevice: this.committedSeq >= this.lastEnqueuedSeq });
     if (this.firstPendingAt === null) this.firstPendingAt = this.o.now();
-    if (this.o.autoSync && !this.closed && this.status.state !== 'paused') this.scheduleFlush();
+    if (this.o.autoSync && !this.closed && !this.halted) this.scheduleFlush();
   }
 
-  /** Writes the outbox and reads other devices' segments now. */
+  /** Writes the outbox and reads other devices' segments now; also resumes after storage was full. */
   async syncNow(): Promise<void> {
+    this.storageFull = false;
+    await this.runSync(true);
+  }
+
+  private async runSync(saveState: boolean): Promise<void> {
     await this.exclusive(async () => {
       // Each step stops if another tab took the library over during the one before.
       for (const step of [this.flush, this.pull, this.maybeSnapshot, this.maybeRollUp, this.writeSettings]) {
         if (this.lost) return;
         await step.call(this);
       }
-    }, true);
+    }, saveState);
   }
 
   /**
@@ -410,8 +425,15 @@ export class SyncEngine {
   private fail(error: unknown): void {
     const status = classify(error);
     this.setStatus(status);
-    if (status.state === 'paused') this.clearTimers();
+    // A full Drive stays full until the user frees space: no timer tries again, the user does (syncNow).
+    if (isStorageFull(error)) this.storageFull = true;
+    if (status.state === 'paused' || this.storageFull) this.clearTimers();
     else this.scheduleRetry();
+  }
+
+  /** Waiting for the user: to sign in again, or to free space in storage. */
+  private get halted(): boolean {
+    return this.status.state === 'paused' || this.storageFull;
   }
 
   /**
@@ -1010,7 +1032,7 @@ export class SyncEngine {
     const delay = Math.max(0, Math.min(SYNC_INTERVALS.flushDebounceMs, SYNC_INTERVALS.flushMaxDelayMs - since));
     this.flushTimer = this.timers.setTimeout(() => {
       this.flushTimer = null;
-      if (this.status.state === 'paused' || this.closed) return;
+      if (this.halted || this.closed) return;
       void this.exclusive(() => this.flush(), false);
     }, delay);
   }
@@ -1019,8 +1041,8 @@ export class SyncEngine {
     if (this.pullTimer !== null) this.timers.clearTimeout(this.pullTimer);
     this.pullTimer = this.timers.setTimeout(() => {
       this.pullTimer = null;
-      if (this.closed) return;
-      if (this.status.state !== 'paused') void this.syncNow();
+      if (this.closed || this.storageFull) return;
+      if (!this.halted) void this.runSync(true);
       this.schedulePull(SYNC_INTERVALS.pullEveryMs);
     }, delay);
   }
@@ -1032,7 +1054,7 @@ export class SyncEngine {
     this.retryDelay = Math.min(SYNC_INTERVALS.retryMaxMs, this.retryDelay * 2);
     this.retryTimer = this.timers.setTimeout(() => {
       this.retryTimer = null;
-      if (this.status.state !== 'paused' && !this.closed) void this.syncNow();
+      if (!this.halted && !this.closed) void this.runSync(true);
     }, delay);
   }
 
