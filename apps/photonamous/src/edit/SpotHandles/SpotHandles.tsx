@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent, type ReactNode } from 'react';
+import { memo, useCallback, useRef, type PointerEvent, type ReactNode } from 'react';
 import { clientToDoc, docScale, docToStage, type ClientOrigin, type StageGeometry } from '../stage-point';
 import { usePointerDrag } from '../use-pointer-drag';
 import type { BrushStrokeShape, Spot, SpotFields } from '@lopsy/photos-core/library/recipe';
@@ -48,7 +48,6 @@ interface Drag {
 export function SpotHandles({ spots, selectedId, frame, geometry: stage, painted, onSelect, onDraft, onCommit, onCancel }: SpotHandlesProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const k = docScale(stage);
-  const toScreen = (p: Point): Point => docToStage(p, stage);
 
   const drag = usePointerDrag<Drag>({
     onMove: (d, at) => {
@@ -65,7 +64,7 @@ export function SpotHandles({ spots, selectedId, frame, geometry: stage, painted
     coalesce: true,
   });
 
-  const begin = (spot: Spot, which: 'target' | 'source') => (e: PointerEvent<SVGElement>) => {
+  const begin = (spot: Spot, which: 'target' | 'source', e: PointerEvent<SVGElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
@@ -73,20 +72,10 @@ export function SpotHandles({ spots, selectedId, frame, geometry: stage, painted
     if (!drag.start(e, { origin, id: spot.id, which, from: clientToDoc(e.clientX, e.clientY, origin, stage), start: spotFields(spot), moved: null })) return;
     if (spot.id !== selectedId) onSelect(spot.id);
   };
-
-  const outline = (points: readonly Point[], radius: number, className: string | undefined, onDown?: (e: PointerEvent<SVGElement>) => void): ReactNode => {
-    const screen = points.map(toScreen);
-    const first = screen[0] ?? { x: 0, y: 0 };
-    if (screen.length === 1) return <circle className={className} cx={first.x} cy={first.y} r={radius} onPointerDown={onDown} />;
-    return (
-      <polyline
-        className={`${className ?? ''} ${styles.band ?? ''}`}
-        points={screen.map((p) => `${p.x},${p.y}`).join(' ')}
-        style={{ strokeWidth: 2 * radius }}
-        onPointerDown={onDown}
-      />
-    );
-  };
+  // One handler for every spot's marks, the same each render, so a spot that did not change is not drawn again.
+  const beginNow = useRef(begin);
+  beginNow.current = begin;
+  const onPress = useCallback<PressSpot>((spot, which, e) => beginNow.current(spot, which, e), []);
 
   const paintedShape = painted && painted.p.length >= 2 ? shapePoints({ kind: 'brush', p: painted.p, r: painted.s }).map((p) => sourceToDoc(p, frame)) : null;
 
@@ -98,23 +87,55 @@ export function SpotHandles({ spots, selectedId, frame, geometry: stage, painted
       data-testid="spot-handles"
       {...drag.handlers}
     >
-      {spots.map((spot) => {
-        const doc = spotToDoc(spot, frame);
-        const radius = doc.radius * k;
-        const anchor = toScreen(doc.points[0] ?? { x: 0, y: 0 });
-        const sourcePoints = doc.points.map((p) => ({ x: p.x + doc.offset.x, y: p.y + doc.offset.y }));
-        const source = toScreen(sourcePoints[0] ?? { x: 0, y: 0 });
-        const isSelected = spot.id === selectedId;
-        return (
-          <g key={spot.id} data-spot-id={spot.id} data-selected={isSelected || undefined} className={isSelected ? styles.selected : styles.spot}>
-            <line className={styles.link} x1={anchor.x} y1={anchor.y} x2={source.x} y2={source.y} />
-            {outline(sourcePoints, radius, styles.source, begin(spot, 'source'))}
-            {outline(doc.points, radius, styles.target, begin(spot, 'target'))}
-            <circle className={styles.pin} cx={anchor.x} cy={anchor.y} r={isSelected ? 4 : 3} />
-          </g>
-        );
-      })}
-      {paintedShape && outline(paintedShape, (painted?.s ?? 0) * longEdge(frame) * k, styles.painting)}
+      {spots.map((spot) => (
+        <SpotMarks key={spot.id} spot={spot} isSelected={spot.id === selectedId} frame={frame} stage={stage} onPress={onPress} />
+      ))}
+      {paintedShape && outline(paintedShape, (painted?.s ?? 0) * longEdge(frame) * k, styles.painting, stage)}
     </svg>
   );
 }
+
+type PressSpot = (spot: Spot, which: 'target' | 'source', e: PointerEvent<SVGElement>) => void;
+
+function outline(points: readonly Point[], radius: number, className: string | undefined, stage: StageGeometry, onDown?: (e: PointerEvent<SVGElement>) => void): ReactNode {
+  const screen = points.map((p) => docToStage(p, stage));
+  const first = screen[0] ?? { x: 0, y: 0 };
+  if (screen.length === 1) return <circle className={className} cx={first.x} cy={first.y} r={radius} onPointerDown={onDown} />;
+  return (
+    <polyline
+      className={`${className ?? ''} ${styles.band ?? ''}`}
+      points={screen.map((p) => `${p.x},${p.y}`).join(' ')}
+      style={{ strokeWidth: 2 * radius }}
+      onPointerDown={onDown}
+    />
+  );
+}
+
+/** One spot's outlines, link and pin: drawn again only when the spot, its selection, the frame or the view changed. */
+const SpotMarks = memo(function SpotMarks({
+  spot,
+  isSelected,
+  frame,
+  stage,
+  onPress,
+}: {
+  readonly spot: Spot;
+  readonly isSelected: boolean;
+  readonly frame: AreaFrame;
+  readonly stage: StageGeometry;
+  readonly onPress: PressSpot;
+}) {
+  const doc = spotToDoc(spot, frame);
+  const radius = doc.radius * docScale(stage);
+  const anchor = docToStage(doc.points[0] ?? { x: 0, y: 0 }, stage);
+  const sourcePoints = doc.points.map((p) => ({ x: p.x + doc.offset.x, y: p.y + doc.offset.y }));
+  const source = docToStage(sourcePoints[0] ?? { x: 0, y: 0 }, stage);
+  return (
+    <g data-spot-id={spot.id} data-selected={isSelected || undefined} className={isSelected ? styles.selected : styles.spot}>
+      <line className={styles.link} x1={anchor.x} y1={anchor.y} x2={source.x} y2={source.y} />
+      {outline(sourcePoints, radius, styles.source, stage, (e) => onPress(spot, 'source', e))}
+      {outline(doc.points, radius, styles.target, stage, (e) => onPress(spot, 'target', e))}
+      <circle className={styles.pin} cx={anchor.x} cy={anchor.y} r={isSelected ? 4 : 3} />
+    </g>
+  );
+});

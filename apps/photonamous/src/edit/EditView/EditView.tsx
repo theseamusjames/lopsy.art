@@ -129,6 +129,7 @@ import { isRangeComponent } from '../range-edit';
 import { usePixelReadout } from './use-pixel-readout';
 import { PixelReadout } from './PixelReadout';
 import { usePhotoTask } from '../use-photo-task';
+import { useStable } from '../use-stable';
 import { NO_TOOL, cropOf, isAnyToolOpen, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool, type PhotoToolEvent } from '../photo-tool';
 import { useClippingWarningOnEngine } from '../clipping-warning';
 import { usePrintPreviewOnEngine, type PrintProfileShelf } from '../print-preview';
@@ -1183,9 +1184,10 @@ export function EditView({
     handleAddArea(shortcut === 'linearArea' ? 'linear' : shortcut === 'radialArea' ? 'radial' : 'brush');
   };
 
-  const areaFrame = selectedArea && canEdit && !isCropping ? engine?.areaFrame() ?? null : null;
-  const docSize = areaFrame ? engine?.imageSize() ?? null : null;
-  const areaBox = boxOf(docSize);
+  // The engine and boxOf answer with new objects each call: kept while they say the same, so the handles are not redrawn for nothing.
+  const areaFrame = useStable(selectedArea && canEdit && !isCropping ? engine?.areaFrame() ?? null : null);
+  const docSize = useStable(areaFrame ? engine?.imageSize() ?? null : null);
+  const areaBox = useStable(boxOf(docSize));
   const selectedShape = selectedComponent && isShapeComponent(selectedComponent) ? selectedComponent : undefined;
   const areaHandles =
     selectedArea && selectedShape && areaFrame && docSize && areaBox ? (
@@ -1276,9 +1278,10 @@ export function EditView({
     setOpenPanel((open) => (open === 'spot' ? null : 'spot'));
   };
   const shownSpots = liveSpots(shownRecipe);
-  const spotFrame = isSpotsOpen && canEdit && !isCropping ? engine?.areaFrame() ?? null : null;
-  const spotDoc = spotFrame ? engine?.imageSize() ?? null : null;
-  const spotBox = boxOf(spotDoc);
+  const spotFrame = useStable(isSpotsOpen && canEdit && !isCropping ? engine?.areaFrame() ?? null : null);
+  const spotDoc = useStable(spotFrame ? engine?.imageSize() ?? null : null);
+  const spotBox = useStable(boxOf(spotDoc));
+  const spotGeometry = useMemo(() => (spotBox && spotDoc ? { box: spotBox, doc: spotDoc } : null), [spotBox, spotDoc]);
   // New spots go on the photo while nothing else is drawn over it and the spot fixes are shown.
   const canPlaceSpots = isSpotsOpen && canEdit && !isBefore && isPhotoFreeOf(photoTool) && !isSpotsHidden;
   const spotLabelOf = (id: string) => {
@@ -1329,12 +1332,12 @@ export function EditView({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isSpotsOpen]);
   const spotHandles =
-    isSpotsOpen && canEdit && !isBefore && !isSpotsHidden && spotFrame && spotDoc && spotBox ? (
+    isSpotsOpen && canEdit && !isBefore && !isSpotsHidden && spotFrame && spotGeometry ? (
       <SpotHandles
         spots={shownSpots}
         selectedId={selectedSpotId}
         frame={spotFrame}
-        geometry={{ box: spotBox, doc: spotDoc }}
+        geometry={spotGeometry}
         painted={spotTool.painted}
         onSelect={setSelectedSpotId}
         onDraft={(id, spot) => setDraft(spotValues(id, spot))}

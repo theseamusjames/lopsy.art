@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryStep } from '@lopsy/photos-core/library/types';
-import { ORIGINAL_STEP_ID, canGoTo, currentStepId, movesTo, stepToRedo, stepToUndo } from './history-nav';
+import { ORIGINAL_STEP_ID, canGoTo, currentStepId, movesTo, reachableSteps, stepToRedo, stepToUndo } from './history-nav';
 
 function step(id: string, active: boolean, own = true): HistoryStep {
   return { id, label: id, hlc: id, active, own };
@@ -69,6 +69,16 @@ describe('canGoTo', () => {
     const plain = [step('a', true), step('b', false), step('c', true)];
     expect(canGoTo(plain, 'b')).toBe(false);
     expect(movesTo(plain, 'b')).toEqual({ undo: 0, redo: 0 });
+  });
+});
+
+describe('reachableSteps', () => {
+  it('answers in one pass what canGoTo answers step by step', () => {
+    const plain = [step('a', true), step('b', false), step('c', true), step('d', false), step('x', false, false), step('e', false)];
+    for (const history of [H, BRANCHED, plain, [], [step('a', false)]]) {
+      const reachable = reachableSteps(history);
+      for (const id of [ORIGINAL_STEP_ID, ...history.map((s) => s.id)]) expect(reachable.has(id)).toBe(canGoTo(history, id));
+    }
   });
 });
 
