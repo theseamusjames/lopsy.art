@@ -23,9 +23,6 @@ import { track } from './track';
 
 const previewRenderer = createBrowserPreviewRenderer();
 
-/** Open handoffs: saves keep arriving through them for the page's life. */
-const handoffs: { close(): void }[] = [];
-
 /** The words for a save Lopsy sent back. */
 export function savedMessage(name: string, stored: StoredLopsySave): string {
   return stored.outcome === 'copied' ? `Saved from Lopsy as a copy: ${name}` : `Saved from Lopsy: ${name}`;
@@ -155,7 +152,8 @@ export function openInLopsy(session: LibrarySession, assetId: AssetId, chosenVer
     showErrorToast(handoffFailureMessage(error));
     return;
   }
-  handoffs.push(handoff);
+  // Saves keep arriving through it while the library is open; closing the library closes it, so a Lopsy tab cannot write through a closed session.
+  getBackend().closeWith(session, handoff);
   let opening = showToast('Opening Lopsy…', null);
   // The photo is read from Drive on the way: while that waits for sign-in, the message says so, with Reconnect.
   const backend = getBackend();
@@ -186,7 +184,8 @@ let receiver: HandoffReceiver | null = null;
 
 /**
  * Starts receiving when this page was opened by Lopsy with `?receive=`
- * (once per page); shows its state as a toast that stays until it is done.
+ * (once per page), into `session`; shows its state as a toast that stays
+ * until it is done. It stops when that library closes.
  */
 export function startReceiving(session: LibrarySession): void {
   if (receiver !== null) return;
@@ -208,8 +207,16 @@ export function startReceiving(session: LibrarySession): void {
     const lasting = state.kind === 'waiting' || state.kind === 'saving';
     shown = showToast(message, lasting ? null : 10_000);
   };
-  r.subscribe(update);
+  const unsubscribe = r.subscribe(update);
   update();
+  getBackend().closeWith(session, {
+    close: () => {
+      unsubscribe();
+      r.close();
+      if (shown !== null) dismissToast(shown);
+      shown = null;
+    },
+  });
 }
 
 /** Whether this page was opened by Lopsy to receive a save (before the receiver strips the parameter). */

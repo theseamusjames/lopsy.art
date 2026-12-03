@@ -415,7 +415,17 @@ export class FakeBackend implements PhotosBackend {
     return session.adapter.getQuota();
   }
 
+  private readonly owned = new Map<LibrarySession, Set<{ close(): void }>>();
+
+  closeWith(session: LibrarySession, resource: { close(): void }): void {
+    const owned = this.owned.get(session) ?? new Set();
+    owned.add(resource);
+    this.owned.set(session, owned);
+  }
+
   async disconnect(session: LibrarySession): Promise<void> {
+    for (const resource of this.owned.get(session) ?? []) resource.close();
+    this.owned.delete(session);
     await session.close();
   }
 }

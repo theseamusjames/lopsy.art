@@ -118,7 +118,12 @@ is `docs/photonamous-spec.md`; running and setup are in
   folder's name with "(test library)". A Drive
   library is called "Google Drive" everywhere (Settings, the import
   dialog's free-space line): the app does not know whose it is.
-- **Close this library** (header) goes back to the start screen.
+- **Close this library** (header) goes back to the start screen. It
+  lets go of everything opened for the library: an import pauses (it
+  carries on at the next open), an export stops, background previews and
+  the export engine stop, and Lopsy tabs opened from it can no longer
+  save into it; files on their way to or from the trash, and previews
+  waiting for storage, stay saved on the device for the next open.
 - **Layout in storage.** A `Photonamous/` folder holds `Originals/`
   (filed by capture year and month), `Lopsy documents/`, `Exports/` and
   `Library data/` (the journal, snapshots, previews and device records).

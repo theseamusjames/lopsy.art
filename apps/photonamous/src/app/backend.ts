@@ -332,8 +332,15 @@ export interface PhotosBackend {
   /** Storage used and available (session.adapter.getQuota()). */
   getQuota(session: LibrarySession): Promise<StorageQuota>;
 
-  /** Closes the session and forgets the sign-in on this device. */
+  /**
+   * Closes the library and everything opened for it (its jobs, renderer,
+   * background work and device stores, and what `closeWith` was given),
+   * and forgets the sign-in on this device.
+   */
   disconnect(session: LibrarySession): Promise<void>;
+
+  /** Closes `resource` with the library (at once if it is closed already): something that must not outlive it, such as a Lopsy handoff. */
+  closeWith(session: LibrarySession, resource: { close(): void }): void;
 }
 
 /** The user closed the picker or popup; the start screen just stays. */

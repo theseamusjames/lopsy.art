@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cacheAccountId, checkSameAccount } from './real-backend';
+import type { LibrarySession } from '@lopsy/photos-core/library/types';
+import type { BackendHost } from '../backend';
+import { cacheAccountId, checkSameAccount, RealBackend } from './real-backend';
 
 describe('device cache partition', () => {
   it('keeps every picked folder apart by its root id', () => {
@@ -20,5 +22,45 @@ describe('checkSameAccount', () => {
   });
   it('refuses another account', () => {
     expect(() => checkSameAccount('1', '2')).toThrow(/different Google account/);
+  });
+});
+
+describe('closing a library (review 10.2)', () => {
+  const quietHost: BackendHost = {
+    isEditing: () => false,
+    onEditingChange: () => () => {},
+    notify: () => () => {},
+    fileError: () => {},
+    download: () => {},
+    openLink: () => {},
+  };
+
+  it('stops its jobs, closes what it owns and its stores, and closes later handoffs at once', async () => {
+    const backend = new RealBackend(quietHost);
+    const done: string[] = [];
+    let closed = false;
+    const session = { close: async () => void (closed = true) } as unknown as LibrarySession;
+    let finishJob: () => void = () => {};
+    const finished = new Promise<void>((resolve) => (finishJob = resolve));
+    const extras: unknown = Reflect.get(backend, 'extras');
+    if (!(extras instanceof WeakMap)) throw new Error('RealBackend keeps no per-session record');
+    extras.set(session, {
+      tokenSource: null,
+      stopRenewing: null,
+      moves: { stop: () => done.push('moves') },
+      uploads: { stop: () => done.push('uploads') },
+      stopOnline: () => done.push('online'),
+      renderer: { dispose: () => done.push('renderer') },
+      queue: { close: () => done.push('queue') },
+      jobs: new Set([{ stop: () => (done.push('job'), finishJob()), finished }]),
+      owned: new Set(),
+    });
+    backend.closeWith(session, { close: () => done.push('handoff') });
+    await backend.disconnect(session);
+    expect(done).toEqual(['job', 'handoff', 'moves', 'uploads', 'online', 'renderer', 'queue']);
+    expect(closed).toBe(true);
+    let late = false;
+    backend.closeWith(session, { close: () => (late = true) });
+    expect(late).toBe(true);
   });
 });
