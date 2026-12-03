@@ -2,8 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { sha256Hex } from '../storage/content-hash';
 import { MemoryAdapter } from '../storage/memory-adapter';
 import { MemoryBlobCache } from './blob-cache';
-import { budgetFor, OriginalsDownload, parseKeepOriginals } from './keep-originals';
+import { StorageError } from '../storage/errors';
+import { budgetFor, MAX_TRIES, OriginalsDownload, parseKeepOriginals } from './keep-originals';
 import { OriginalsCache, type OriginalRef } from './originals-cache';
+
+async function waitFor(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 500 && !condition(); i++) await new Promise((resolve) => setTimeout(resolve, 2));
+  expect(condition()).toBe(true);
+}
 
 async function library(count: number, size = 100): Promise<{ adapter: MemoryAdapter; refs: OriginalRef[] }> {
   const adapter = new MemoryAdapter({ latencyMs: 2 });
@@ -97,6 +103,77 @@ describe('Keep originals', () => {
     const ref = refs[0] as OriginalRef;
     await expect(originals.readOriginal(adapter, { ...ref, byteSize: 10 })).rejects.toMatchObject({ code: 'invalid' });
     expect(await originals.cache.usage()).toBe(0);
+  });
+
+  it('does not count a dropped connection against an original, and goes on once sync is idle again', async () => {
+    const { adapter, refs } = await library(3);
+    const originals = new OriginalsCache(new MemoryBlobCache());
+    let state = 'idle';
+    const listeners = new Set<() => void>();
+    const sync = {
+      getSyncStatus: () => ({ state }),
+      subscribeSync: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const setSync = (next: string): void => {
+      state = next;
+      for (const listener of [...listeners]) listener();
+    };
+    const download = new OriginalsDownload({ originals, adapter, list: () => refs, estimate: null, sync });
+    for (let i = 0; i < MAX_TRIES + 1; i++) adapter.failNext('readContent', new StorageError('network', 'offline'));
+    await download.resume();
+    expect(download.getProgress()).toMatchObject({ state: 'running', waitingFor: 'connection', failed: 0, done: 0 });
+    // Sync still idle from before is not a return: nothing starts until it has tried again.
+    setSync('idle');
+    expect(download.getProgress().waitingFor).toBe('connection');
+    // Each later round meets one more failure of the same original, never counted.
+    for (let round = 0; round < MAX_TRIES; round++) {
+      setSync('offline');
+      setSync('idle');
+      // The watcher started the round; resume() hands back the one running.
+      await download.resume();
+      expect(download.getProgress()).toMatchObject({ waitingFor: 'connection', failed: 0 });
+    }
+    setSync('syncing');
+    setSync('idle');
+    await download.resume();
+    expect(download.getProgress()).toMatchObject({ state: 'done', done: 3, failed: 0, waitingFor: null });
+    expect(listeners.size).toBe(0);
+  });
+
+  it('pauses after a dropped connection when it has no sync to watch', async () => {
+    const { adapter, refs } = await library(1);
+    const download = new OriginalsDownload({ originals: new OriginalsCache(new MemoryBlobCache()), adapter, list: () => refs, estimate: null });
+    adapter.failNext('readContent', new StorageError('rate-limited', 'slow down'));
+    await download.resume();
+    expect(download.getProgress()).toMatchObject({ state: 'paused', failed: 0 });
+  });
+
+  it('waits for sign-in instead of failing', async () => {
+    const { adapter, refs } = await library(2);
+    let tokens = 0;
+    let grant: () => void = () => undefined;
+    const gate = {
+      get tokenCount() {
+        return tokens;
+      },
+      whenTokenAfter: (count: number) =>
+        new Promise<void>((resolve) => {
+          if (tokens > count) resolve();
+          else grant = resolve;
+        }),
+      markSignInNeeded: () => undefined,
+    };
+    const download = new OriginalsDownload({ originals: new OriginalsCache(new MemoryBlobCache()), adapter, list: () => refs, estimate: null, gate });
+    adapter.failNext('readContent', new StorageError('auth', 'signed out'));
+    const round = download.resume();
+    await waitFor(() => download.getProgress().waitingFor === 'sign-in');
+    tokens += 1;
+    grant();
+    await round;
+    expect(download.getProgress()).toMatchObject({ state: 'done', done: 2, failed: 0, waitingFor: null });
   });
 
   it('counts failures and carries on', async () => {
