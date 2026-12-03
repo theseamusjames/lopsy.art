@@ -3,22 +3,27 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
-import type { DevelopEngine } from '../../engine/develop-engine';
+import type { Asset, Version } from '@lopsy/photos-core/library/types';
+import type { EditRenderer } from '../../engine/export-renderer';
 import { useSplitBefore } from './use-split-before';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-/** An engine whose exports the test finishes by hand, each as a blob named in order. */
+/** A renderer whose renders the test finishes by hand, each as a blob named in order. */
 function fakeEngine() {
   const pending: ((blob: Blob) => void)[] = [];
   const engine = {
-    exportImage: () => new Promise<Blob>((resolve) => pending.push(resolve)),
-  } as unknown as DevelopEngine;
+    render: () => new Promise<Blob>((resolve) => pending.push(resolve)),
+    renderPreviews: () => Promise.reject(new Error('not used')),
+  } as unknown as EditRenderer;
   return { engine, pending };
 }
 
+const asset = { id: 'a1' } as unknown as Asset;
+const version = { id: 'v1', recipe: DEFAULT_RECIPE } as unknown as Version;
+
 interface Props {
-  readonly engine: DevelopEngine;
+  readonly engine: EditRenderer;
   readonly recipe: Recipe;
   readonly longEdge: number;
   readonly renderKey: string;
@@ -26,7 +31,7 @@ interface Props {
 
 let shown: string | null = null;
 function Probe({ engine, recipe, longEdge, renderKey }: Props) {
-  shown = useSplitBefore(engine, recipe, longEdge, renderKey);
+  shown = useSplitBefore(engine, asset, version, recipe, longEdge, renderKey);
   return null;
 }
 

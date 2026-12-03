@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { loadedCameraProfiles, subscribeCameraProfiles, waitsForCameraProfile } from '../../engine/camera-profiles';
 import { recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Version } from '@lopsy/photos-core/library/types';
-import { isMobileNow } from '../../app/mobile';
-import type { DevelopEngine, PreviewSource } from '../../engine/develop-engine';
+import type { Asset, Version } from '@lopsy/photos-core/library/types';
+import type { EditRenderer } from '../../engine/export-renderer';
 import { isPreviewStale } from '../edit-keys';
 
 /** How long the edit must stay unchanged before previews are rendered. */
 export const SETTLE_MS = 1200;
-const THUMB_SIZE = 512;
-const SCREEN_SIZE = 2048;
 
 export interface RenderedPreviews {
   readonly thumb: Blob;
@@ -17,29 +14,23 @@ export interface RenderedPreviews {
   readonly recipeHash: string;
 }
 
-async function renderPreviews(engine: DevelopEngine, recipe: Recipe, source: PreviewSource): Promise<RenderedPreviews> {
-  const [thumb, screen] = await engine.renderPreviews([THUMB_SIZE, SCREEN_SIZE], undefined, recipe, source);
-  if (!thumb || !screen) throw new Error('The previews were not rendered');
-  return { thumb, screen, recipeHash: recipeHash(recipe) };
-}
+/** Previews are kept however the Edit view ends: one asked for on leaving finishes after it has gone. */
+const NEVER = new AbortController().signal;
 
 /**
- * The version's 512 px and 2048 px previews, rendered once the edit has
- * rested (`isSettled`) and whenever `refreshPreviews` is called (on
- * leaving). A preview already at the edit is not rendered again; renders
- * run one after another.
+ * The version's 512 px and 2048 px previews (export-renderer.ts
+ * `renderPreviews`), rendered once the edit has rested (`isSettled`) and
+ * whenever `refreshPreviews` is called (on leaving). A preview already at
+ * the edit is not rendered again; renders run one after another.
  *
- * In a phone-sized window they are made from the image the engine holds
- * (the working image, unless a zoom loaded the full size), never starting
- * a full-size load: a phone cannot hold the full size of a large photo,
- * which is why `useFullSize` does not load it there either. A photo cropped
- * or straightened smaller than 2048 px on the working image then saves a
- * screen preview of that smaller size. The window's size is asked when
- * each render starts, so one that changes size mid-session gets the
- * answer for its size then.
+ * They are made on the renderer's engine, never the Edit view's (D2): the
+ * screen's engine only ever holds the screen's recipe. That engine loads
+ * the working image, which covers both sizes, so a phone-sized window
+ * never starts a full-size load for them.
  */
 export function usePreviews(
-  engine: DevelopEngine | null,
+  renderer: EditRenderer | null,
+  asset: Asset,
   version: Version,
   savedRecipe: Recipe,
   isSettled: boolean,
@@ -63,7 +54,7 @@ export function usePreviews(
       const callback = callbackRef.current;
       const hash = recipeHash(recipe);
       const versionId = shownVersion.current;
-      if (!engine || !callback || !isPreviewStale(previewed.current, hash)) return Promise.resolve();
+      if (!renderer || !callback || !isPreviewStale(previewed.current, hash)) return Promise.resolve();
       // A profile the user added that is still being read: the preview waits for it (the effect below runs again then).
       if (waitsForCameraProfile(recipe.profile.id)) return Promise.resolve();
       const run = async () => {
@@ -72,9 +63,9 @@ export function usePreviews(
         // in `previewed`, and the next photo, at the same edit, would never get its own.
         if (shownVersion.current !== versionId || !isPreviewStale(previewed.current, hash)) return;
         try {
-          const previews = await renderPreviews(engine, recipe, isMobileNow() ? 'held' : 'load');
-          if (shownVersion.current === versionId) previewed.current = { thumbHash: previews.recipeHash, screenHash: previews.recipeHash };
-          callback(previews);
+          const { thumb, screen } = await renderer.renderPreviews(asset, { ...version, recipe }, NEVER);
+          if (shownVersion.current === versionId) previewed.current = { thumbHash: hash, screenHash: hash };
+          callback({ thumb, screen, recipeHash: hash });
         } catch (err) {
           console.warn('Photonamous: previews could not be rendered', err);
         }
@@ -83,7 +74,7 @@ export function usePreviews(
       job.current = next;
       return next;
     },
-    [engine],
+    [renderer, asset, version],
   );
 
   const cameraProfiles = useSyncExternalStore(subscribeCameraProfiles, loadedCameraProfiles);

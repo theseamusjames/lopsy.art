@@ -114,7 +114,8 @@ import { importCameraProfile, removeCameraProfile, type CameraProfileStore } fro
 import { RemoveProfileDialog } from '../RemoveProfileDialog/RemoveProfileDialog';
 import { loadLibraryCameraProfiles, loadedCameraProfiles, subscribeCameraProfiles } from '../../engine/camera-profiles';
 import { LoadStatus } from '../LoadStatus/LoadStatus';
-import { usePhotoEngine } from './use-photo-engine';
+import { useEditRenderer, usePhotoEngine } from './use-photo-engine';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
 import { usePreviews } from './use-previews';
 import { useSplitBefore } from './use-split-before';
 import { useMaskOverlay } from './use-mask-overlay';
@@ -332,6 +333,8 @@ export function EditView({
   const announce = useCallback((text: string) => setNews({ id: ++messageId.current, text }), []);
   const reportProblem = useCallback((text: string) => setProblem({ id: ++messageId.current, text }), []);
   const { engine, status, view, canvasKey } = usePhotoEngine(canvasRef, asset, loadOriginal);
+  // Previews, exports and the split view's before are rendered here, never on the screen's engine (D2).
+  const renderer = useEditRenderer(loadOriginal);
   // The photo on show: what is read from the engine (histogram, pixel readout, before side) is kept with it.
   const photoKey = `${asset.id}|${asset.sha256}`;
   // Work that answers later (Auto, a picked sample, Apply) commits only while its photo is on show.
@@ -457,7 +460,7 @@ export function EditView({
 
   // ---- previews ------------------------------------------------------
 
-  const { refreshPreviews } = usePreviews(engine, version, savedRecipe, isReady && !draft && !isBefore && !isAnythingHidden, onPreviewRendered);
+  const { refreshPreviews } = usePreviews(engine ? renderer : null, asset, version, savedRecipe, isReady && !draft && !isBefore && !isAnythingHidden, onPreviewRendered);
 
   const handleClose = useCallback(async () => {
     if (isBusy) return;
@@ -1373,7 +1376,9 @@ export function EditView({
   const guidesBox = boxOf(guidesDoc);
   const pixelRatio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
   const beforeSrc = useSplitBefore(
-    engine,
+    engine ? renderer : null,
+    asset,
+    version,
     savedRecipe,
     splitBox ? Math.max(splitBox.width, splitBox.height) * pixelRatio : 0,
     `${photoKey}:${status.kind}`,
@@ -1476,7 +1481,7 @@ export function EditView({
     setIsBusy(true);
     announce(`Exporting ${fileName}…`);
     try {
-      const blob = await engine.exportImage({ format: 'jpeg', quality: 0.92, recipe: savedRecipe });
+      const blob = await renderer.render(asset, { ...version, recipe: savedRecipe }, { ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg', quality: 0.92 }, new AbortController().signal);
       onExport(blob, fileName);
       announce(`Exported ${fileName}`);
     } catch (err) {
@@ -1489,8 +1494,7 @@ export function EditView({
 
   /** A renderer of `recipe` as a full-size 16-bit PNG, for Edit in Lopsy and Done. */
   const fullPng16 = (recipe: Recipe) => async (): Promise<ArrayBuffer> => {
-    if (!engine) throw new Error('The editing engine is not running');
-    const png = await engine.exportImage({ format: 'png', recipe });
+    const png = await renderer.render(asset, { ...version, recipe }, { ...DEFAULT_EXPORT_SETTINGS, format: 'png', pngDepth: 16 }, new AbortController().signal);
     return png.arrayBuffer();
   };
 

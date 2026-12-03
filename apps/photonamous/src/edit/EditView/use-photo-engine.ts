@@ -16,6 +16,7 @@ import { browserDecodeFileError, openFailureFileError } from '../../app/file-err
 import { BrowserCannotDecodeError, isBrowserDecoded } from '@lopsy/photos-core/import/browser-decode';
 import { isKnownUndecodable } from '../../engine/browser-decode';
 import { track } from '../../app/track';
+import { createEngineExportRenderer, type EditRenderer, type EngineRenderer } from '../../engine/export-renderer';
 
 export type EngineStatus =
   | { readonly kind: 'starting' }
@@ -212,4 +213,36 @@ export function usePhotoEngine(
   // last photo's 'ready' for the moment before the effect above says 'loading'.
   const status = statusFor.key === null || statusFor.key === photoKey(asset) ? statusFor.status : LOADING;
   return { engine, status, view, canvasKey };
+}
+
+/**
+ * The Edit view's renderer for what it makes off its own engine (D2): its
+ * previews, its Export JPEG, Edit in Lopsy's and Done's PNG and the split
+ * view's before, on an export renderer's hidden engine (export-renderer.ts)
+ * that loads the photo from `loadOriginal` with the first render, keeps it
+ * between renders and lets its engine go after a short idle. Made with the
+ * first render and disposed with the component.
+ */
+export function useEditRenderer(loadOriginal: (asset: Asset) => Promise<Blob>): EditRenderer {
+  const loadOriginalRef = useRef(loadOriginal);
+  loadOriginalRef.current = loadOriginal;
+  const own = useRef<EngineRenderer | null>(null);
+  useEffect(
+    () => () => {
+      own.current?.dispose();
+      own.current = null;
+    },
+    [],
+  );
+  const renderer = useRef<EditRenderer | null>(null);
+  renderer.current ??= {
+    render: (asset, version, settings, signal) => getOwn().render(asset, version, settings, signal),
+    renderPreviews: (asset, version, signal) => getOwn().renderPreviews(asset, version, signal),
+  };
+  function getOwn(): EngineRenderer {
+    // Without tiles: a photo larger than the GPU is exported at the held size, as the Edit view always has; tiles are the Export dialog's.
+    own.current ??= createEngineExportRenderer({ loadOriginal: (asset) => loadOriginalRef.current(asset), tiledExports: false });
+    return own.current;
+  }
+  return renderer.current;
 }

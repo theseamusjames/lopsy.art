@@ -363,12 +363,6 @@ export interface ExportOptions {
    * ProPhoto) need the working space.
    */
   readonly colorSpace?: ExportColorSpace;
-  /**
-   * The edit to render, when it is not the one on screen. It is applied
-   * once the full size has loaded, right before the draw, and the screen's
-   * edit is put back afterwards.
-   */
-  readonly recipe?: Recipe;
   /** The exact output size (may enlarge); overrides `maxSize`. Ignored for TIFF. */
   readonly size?: Size;
   /** PNG only: 16 bits (the engine's PNG, full size only) by default, or 8. */
@@ -475,13 +469,6 @@ export type ToneValues = Recipe['tone'];
  * is ROMM RGB (photos-core `ExportColorSpace`).
  */
 export type ExportColorSpace = 'srgb' | 'display-p3' | 'rec2020' | 'adobe-rgb' | 'prophoto';
-
-/**
- * What previews are made from (`renderPreviews`): 'load' loads the full
- * size first when the image held is smaller than the largest preview;
- * 'held' uses the image held now, whatever its size, and starts no load.
- */
-export type PreviewSource = 'load' | 'held';
 
 /** What a canvas can hold. */
 type CanvasSpace = 'srgb' | 'display-p3';
@@ -645,19 +632,15 @@ export interface DevelopEngine {
   setZoom(zoom: number, anchor?: { x: number; y: number }): void;
   /** CSS pixels. */
   panBy(dx: number, dy: number): void;
-  /** A JPEG of the current edit, long edge at most `maxSize`. */
-  renderPreview(maxSize: number, quality?: number, recipe?: Recipe): Promise<Blob>;
   /**
-   * JPEGs at each long edge in `maxSizes`, drawn in one go (one render
-   * each, one to put the view back), never larger than the image they are
-   * made from. With `source` 'load' (the default) the full size is loaded
-   * first when the image held is smaller than the largest preview; with
-   * 'held' they are made from the image held now, and no full-size load is
-   * started (one already under way, from a zoom, is neither waited for nor
-   * ended): what a phone-sized window asks, which could not hold the full
-   * size of a large photo.
+   * JPEGs of the recipe as last set at each long edge in `maxSizes`, drawn
+   * in one go (one render each), never larger than the image they are made
+   * from; the full size is loaded first when the image held is smaller
+   * than the largest. The export renderer's (export-renderer.ts): the Edit
+   * view's previews are made there, not on its own engine.
    */
-  renderPreviews(maxSizes: readonly number[], quality?: number, recipe?: Recipe, source?: PreviewSource): Promise<Blob[]>;
+  renderPreviews(maxSizes: readonly number[], quality?: number): Promise<Blob[]>;
+  /** A file of the recipe as last set. The export renderer's, as `renderPreviews`. */
   exportImage(options: ExportOptions): Promise<Blob>;
   /**
    * The document's size at the photo's own size when this engine exports
@@ -1252,7 +1235,7 @@ class PhotoEngine implements DevelopEngine {
    * all still describe the layer as it was.
    */
   private isLayerBehind = false;
-  /** While `setRecipe` applies the screen's recipe: a resample of the layer it asks for (a turn, a lens pass) may wait for the next render. */
+  /** While `setRecipe` applies the recipe: a resample of the layer it asks for (a turn, a lens pass) may wait for the next render. */
   private isScreenRecipeChange = false;
   private pristineId: string | null = null;
   /** Where the resampled layer sits in the framed image's pixels; null when it is not resampled. */
@@ -1316,14 +1299,10 @@ class PhotoEngine implements DevelopEngine {
   /** Oriented size, before framing. */
   private sourceSize: Size | null = null;
   private framing: Framing = { rotate: 0, flipH: false };
-  /** The recipe applied to the engine now: the screen's, or an export's or preview's while it renders. */
+  /** The recipe applied to the engine now, as `setRecipe` last gave it. */
   private recipe: Recipe = DEFAULT_RECIPE;
   /** The loaded photo's facts, for its sharpening and noise-reduction defaults (`resolvedDetail`). */
   private facts: PhotoFacts | null = null;
-  /** The screen's recipe, as `setRecipe` last gave it: what an export or preview puts back. */
-  private screenRecipe: Recipe = DEFAULT_RECIPE;
-  /** `atSizeWith` is putting the screen's recipe back after an export's or preview's (`isRecipeLent`). */
-  private isRestoringScreenRecipe = false;
   private applied: EngineAdjustments | null = null;
   private view: View = { zoom: 1, panX: 0, panY: 0, isFit: true };
   private fitInsets: Insets = NO_INSETS;
@@ -2196,7 +2175,7 @@ class PhotoEngine implements DevelopEngine {
     this.invalidate();
     const isResized = !previous || previous.width !== px.width || previous.height !== px.height;
     // A recipe lent to an output is laid out for it, not for the screen: the view the user chose stays.
-    if (!this.isRecipeLent() && (isResized || this.view.isFit)) this.fit();
+    if (isResized || this.view.isFit) this.fit();
   }
 
   prepareCrop(rect: Rect): void {
@@ -2224,18 +2203,14 @@ class PhotoEngine implements DevelopEngine {
   // ---- the recipe ----------------------------------------------------
 
   setRecipe(recipe: Recipe): void {
-    this.screenRecipe = recipe;
+    this.recipe = recipe;
+    if (!this.sourceSize) return;
     this.isScreenRecipeChange = true;
     try {
-      this.useRecipe(recipe);
+      this.applyRecipe();
     } finally {
       this.isScreenRecipeChange = false;
     }
-  }
-
-  private useRecipe(recipe: Recipe): void {
-    this.recipe = recipe;
-    if (this.sourceSize) this.applyRecipe();
   }
 
   private setRawDefaults(defaults: RawDevelopSettings | null): void {
@@ -2332,20 +2307,9 @@ class PhotoEngine implements DevelopEngine {
     return rawSettingsFor(defaults, this.recipe, this.engineProfiles, white, isMixedMonochrome);
   }
 
-  /**
-   * Whether the Edit view's engine holds another recipe than the screen's:
-   * an export's or preview's while it renders (`atSizeWith`), until the
-   * screen's is back. The view and the detail are the screen's, and stay
-   * as they are: a recipe lent with another crop or turn neither fits the
-   * view to its size, nor drops, nor loads a detail tile.
-   */
-  private isRecipeLent(): boolean {
-    return this.isScreen && (this.recipe !== this.screenRecipe || this.isRestoringScreenRecipe);
-  }
-
   private applyRecipe(): void {
     // A new framing, straighten or crop moves every pixel of a detail tile: the held image, at once.
-    if (!this.isRecipeLent() && (this.detail || this.parkedDetail) && this.geometryKeyOf() !== (this.detail ?? this.parkedDetail)?.geometryKey) {
+    if ((this.detail || this.parkedDetail) && this.geometryKeyOf() !== (this.detail ?? this.parkedDetail)?.geometryKey) {
       this.dropDetail();
       this.scheduleDetail();
     }
@@ -3415,11 +3379,6 @@ class PhotoEngine implements DevelopEngine {
     this.renderFor('screen', this.gpuWork.isSlow());
   };
 
-  async renderPreview(maxSize: number, quality = 0.85, recipe?: Recipe): Promise<Blob> {
-    renderCounts.previewEncodes += 1;
-    return this.exportImage({ format: 'jpeg', quality, maxSize, ...(recipe ? { recipe } : {}) });
-  }
-
   async exportImage(options: ExportOptions): Promise<Blob> {
     if (options.crop && (options.frame || !options.size || (options.format !== 'jpeg' && !(options.format === 'png' && options.pngDepth === 8)))) {
       throw new Error('A crop is drawn only for an unframed JPEG or 8-bit PNG of a given size');
@@ -3428,15 +3387,14 @@ class PhotoEngine implements DevelopEngine {
     return this.withHeldDocument(() => this.withScreenViewsOff(() => this.exportClean(options)));
   }
 
-  async renderPreviews(maxSizes: readonly number[], quality = 0.85, recipe?: Recipe, source: PreviewSource = 'load'): Promise<Blob[]> {
+  async renderPreviews(maxSizes: readonly number[], quality = 0.85): Promise<Blob[]> {
     renderCounts.previewEncodes += maxSizes.length;
     return this.withHeldDocument(() => this.withScreenViewsOff(() =>
-      this.atSizeWith(Math.max(...maxSizes), recipe, source === 'load', () => {
+      this.atSize(Math.max(...maxSizes), () => {
         const image = this.imageSize();
         if (!image || this.isDisposed) throw new Error('No photo is loaded');
         const outs = maxSizes.map((max) => limitSize(image, max));
         const drawn = this.drawAtSizes(outs);
-        // Started before atSizeWith puts the screen's edit back: a fallback renders synchronously first.
         return Promise.all(
           outs.map((out, i) => drawn[i]?.convertToBlob({ type: JPEG_MIME, quality }) ?? this.encodeFromPng16(out, JPEG_MIME, quality)),
         );
@@ -3445,7 +3403,7 @@ class PhotoEngine implements DevelopEngine {
   }
 
   private exportClean(options: ExportOptions): Promise<Blob> {
-    return this.atSizeWith(options.maxSize, options.recipe, true, () => this.encodeTiledOrNot(options));
+    return this.atSize(options.maxSize, () => this.encodeTiledOrNot(options));
   }
 
   /**
@@ -3511,7 +3469,6 @@ class PhotoEngine implements DevelopEngine {
       this.fullLoads.tileBudget() !== null &&
       !this.isCropEditing &&
       !this.isLayerBehind &&
-      !this.isRecipeLent() &&
       this.tileSourceKind() !== null
     );
   }
@@ -4236,41 +4193,13 @@ class PhotoEngine implements DevelopEngine {
     this.invalidate();
   }
 
-  /**
-   * Runs `work` with the full size loaded when an output of long edge
-   * `maxSize` (full size when undefined) needs it and `mayLoadFullSize`
-   * allows it, and with `recipe` applied, putting the screen's edit back
-   * afterwards: the screen's, not whatever was applied when it began,
-   * which may be another export's recipe (a preview and the split view's
-   * before rendering at once). Without `mayLoadFullSize`, `work` runs on
-   * the image held now and a full-size load that something else started is
-   * neither waited for nor ended.
-   */
-  private async atSizeWith<T>(maxSize: number | undefined, recipe: Recipe | undefined, mayLoadFullSize: boolean, work: () => Promise<T>): Promise<T> {
+  /** Runs `work` with the full size loaded when an output of long edge `maxSize` (full size when undefined) needs it. */
+  private async atSize<T>(maxSize: number | undefined, work: () => Promise<T>): Promise<T> {
     const working = this.imageSize();
-    if (mayLoadFullSize && working && !this.isFullResolution() && (!maxSize || maxSize > Math.max(working.width, working.height))) {
+    if (working && !this.isFullResolution() && (!maxSize || maxSize > Math.max(working.width, working.height))) {
       await this.ensureFullResolution();
     }
-    if (!recipe) return work();
-    this.useRecipe(recipe);
-    try {
-      return await work();
-    } finally {
-      // Unless another export, or the screen's edit, has applied its own meanwhile: that one puts it back, or stays.
-      if (this.recipe === recipe && !this.isDisposed) {
-        // The screen's recipe back, as it was laid out before: the view the user chose meanwhile is kept.
-        this.isRestoringScreenRecipe = true;
-        try {
-          this.useRecipe(this.screenRecipe);
-        } finally {
-          this.isRestoringScreenRecipe = false;
-        }
-        // A fit view is the screen's document's again (a full size that came meanwhile was laid out for the output's).
-        if (this.view.isFit) this.fit();
-        // The detail the view wants, which waited for the screen's recipe.
-        this.followDetail();
-      }
-    }
+    return work();
   }
 
   private async encode(options: ExportOptions): Promise<Blob> {
