@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TakenNames } from '../import/folders';
 import { expandTemplate, exportFileName, extensionFor, sanitizeFileName } from './file-names';
 import { testAsset, testVersion } from './test-support/fixtures';
 
@@ -25,7 +26,7 @@ describe('export file names', () => {
   });
 
   it('adds the extension and keeps names unique, ignoring case', () => {
-    const taken = new Set(['dscf1234.jpg']);
+    const taken = new TakenNames(['dscf1234.jpg']);
     expect(exportFileName('{name}', ctx, 'jpeg', taken)).toBe('DSCF1234 (2).jpg');
     expect(exportFileName('{name}', ctx, 'jpeg', taken)).toBe('DSCF1234 (3).jpg');
     expect(exportFileName('{name}', ctx, 'png', taken)).toBe('DSCF1234.png');

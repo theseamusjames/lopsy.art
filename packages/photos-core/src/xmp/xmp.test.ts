@@ -247,12 +247,32 @@ describe('exportSidecars', () => {
     const session = { getView: () => view, adapter, libraryId: 'lib' };
     const toFolder = await exportSidecars(session, ['x1', 'x2', 'x3', 'missing'], { kind: 'folder', folderId: folder.id });
     expect(toFolder.files.map((f) => f.name)).toEqual(['DSCF7.RAF.xmp', 'DSCF7.JPG.xmp', 'DSCF8.xmp']);
-    expect(toFolder.errors).toEqual([{ assetId: 'missing', error: 'Photo not in the library' }]);
+    expect(toFolder.errors).toEqual([{ assetId: 'missing', error: { code: 'not-found', message: 'Photo not in the library' } }]);
     const stored = await adapter.getFile(toFolder.files[2]?.fileId ?? '');
     expect(stored?.properties).toEqual({ 'lp.lib': 'lib', 'lp.role': 'sidecar', 'lp.asset': 'x3' });
     expect(readXmp(await (await adapter.readContent(stored?.id ?? '')).text())?.label).toBe('blue');
 
     const download = await exportSidecars(session, ['x3'], { kind: 'download' });
     expect(download.files.map((f) => [f.name, f.fileId])).toEqual([['DSCF8.xmp', null]]);
+    expect(download.zip).toBeNull();
+  });
+
+  it('zips a download of more than 20, naming duplicates against one set for the job', async () => {
+    const adapter = new MemoryAdapter();
+    const many = Array.from({ length: 450 }, (_, i) => asset({ id: `p${i}`, fileName: `IMG_${i % 300}.JPG` }));
+    const view = {
+      assets: new Map(many.map((a) => [a.id, a])),
+      versions: new Map(),
+      albums: new Map(),
+      settings: new Map(),
+      presets: new Map(),
+      exportPresets: new Map(),
+    };
+    const session = { getView: () => view, adapter, libraryId: 'lib' };
+    const out = await exportSidecars(session, many.map((a) => a.id), { kind: 'download', zipName: 'Sidecars.zip' });
+    expect(out.files).toEqual([]);
+    expect(out.zipEntries).toBe(450);
+    expect(out.zip?.name).toBe('Sidecars.zip');
+    expect(out.zip?.blob.size).toBeGreaterThan(0);
   });
 });

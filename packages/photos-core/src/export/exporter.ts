@@ -22,7 +22,7 @@
  * reload loses the job.
  */
 
-import { ensureFolderPath } from '../import/folders';
+import { ensureFolderPath, TakenNames } from '../import/folders';
 import type { FolderCache } from '../import/folders';
 import type { Asset, AssetId, LibrarySession, Version, VersionId } from '../library/types';
 import { isStorageError } from '../storage/errors';
@@ -194,7 +194,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
   let heldBytes = 0;
   /** Set once a file would pass the limit: the rest are not made. */
   let overLimit = limit !== null && selection.length > limit.files;
-  const taken = new Set<string>();
+  const taken = new TakenNames();
   const folderCache: FolderCache = new Map();
   let folderId: FileId | null = null;
   let folderNamesRead = false;

@@ -231,7 +231,7 @@ describe('a camera profile out to a sidecar and back in', () => {
     if (!asset || !version) throw new Error('no photo');
     const edited: LibraryView = { ...view, versions: new Map([[version.id, { ...version, recipe } as Version]]) };
     const out = await exportSidecars({ getView: () => edited, adapter: session.adapter, libraryId: session.libraryId }, [asset.id], { kind: 'download' });
-    const text = await out.files[0]?.blob.text();
+    const text = await out.files[0]?.blob?.text();
     if (!text) throw new Error('no sidecar');
     return { session, text };
   }

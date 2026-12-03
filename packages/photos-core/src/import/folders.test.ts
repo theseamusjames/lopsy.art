@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ensureFolderPath, originalsFolderSegments, uniqueName } from './folders';
+import { ensureFolderPath, originalsFolderSegments, TakenNames } from './folders';
 import type { FolderCache } from './folders';
 import { captureTimesMatch, findRawJpegPairs, pairCandidatesByName } from './pairs';
 import { TestMemoryAdapter } from './test-support/memory-adapter';
@@ -18,12 +18,15 @@ describe('originalsFolderSegments', () => {
 
 describe('uniqueName', () => {
   it('adds (2), (3) before the extension', () => {
-    expect(uniqueName([], 'DSCF1234.RAF')).toBe('DSCF1234.RAF');
-    expect(uniqueName(['DSCF1234.RAF'], 'DSCF1234.RAF')).toBe('DSCF1234 (2).RAF');
-    expect(uniqueName(['dscf1234.raf', 'DSCF1234 (2).RAF'], 'DSCF1234.RAF')).toBe('DSCF1234 (3).RAF');
-    expect(uniqueName(['README'], 'README')).toBe('README (2)');
-    expect(uniqueName(['.hidden'], '.hidden')).toBe('.hidden (2)');
-    expect(uniqueName(['a.tar.gz'], 'a.tar.gz')).toBe('a.tar (2).gz');
+    expect(new TakenNames().take('DSCF1234.RAF')).toBe('DSCF1234.RAF');
+    expect(new TakenNames(['DSCF1234.RAF']).take('DSCF1234.RAF')).toBe('DSCF1234 (2).RAF');
+    expect(new TakenNames(['dscf1234.raf', 'DSCF1234 (2).RAF']).take('DSCF1234.RAF')).toBe('DSCF1234 (3).RAF');
+    expect(new TakenNames(['README']).take('README')).toBe('README (2)');
+    expect(new TakenNames(['.hidden']).take('.hidden')).toBe('.hidden (2)');
+    expect(new TakenNames(['a.tar.gz']).take('a.tar.gz')).toBe('a.tar (2).gz');
+    // What it chose is taken: the next copy of the same name goes on counting.
+    const job = new TakenNames();
+    expect([job.take('A.jpg'), job.take('a.JPG'), job.take('A.jpg')]).toEqual(['A.jpg', 'a (2).JPG', 'A (3).jpg']);
   });
 });
 

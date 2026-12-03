@@ -23,7 +23,7 @@ import { shownMessage } from '../shown-message';
 import type { FileId, StoredFile } from '../storage/types';
 import { defaultImportLocks, importLockName } from './claim-locks';
 import type { ImportLocks } from './claim-locks';
-import { ensureFolderPath, originalsFolderSegments, uniqueName } from './folders';
+import { ensureFolderPath, originalsFolderSegments, TakenNames } from './folders';
 import type { FolderCache } from './folders';
 import { renderImportPreviews } from './render-previews';
 import { pairCandidatesByName } from './pairs';
@@ -665,21 +665,18 @@ function runJob(setup: JobSetup): ImportJob {
 
   // Folder IDs and the names already used in each folder.
   const folderCache: FolderCache = new Map();
-  const namesByFolder = new Map<FileId, Promise<Set<string>>>();
-  const folderNames = (folderId: FileId): Promise<Set<string>> => {
+  const namesByFolder = new Map<FileId, Promise<TakenNames>>();
+  const folderNames = (folderId: FileId): Promise<TakenNames> => {
     let names = namesByFolder.get(folderId);
     if (!names) {
-      names = session.adapter.listChildren(folderId).then((children) => new Set(children.map((c) => c.name)));
+      names = session.adapter.listChildren(folderId).then((children) => new TakenNames(children.map((c) => c.name)));
       namesByFolder.set(folderId, names);
       names.catch(() => namesByFolder.delete(folderId));
     }
     return orStopped(names);
   };
   const reserveName = async (folderId: FileId, name: string): Promise<string> => {
-    const taken = await folderNames(folderId);
-    const chosen = uniqueName(taken, name);
-    taken.add(chosen);
-    return chosen;
+    return (await folderNames(folderId)).take(name);
   };
 
   const pairOf = pairCandidatesByName(
