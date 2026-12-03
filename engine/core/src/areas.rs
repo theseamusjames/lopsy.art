@@ -224,6 +224,20 @@ pub fn mask(a: &Area, x: f32, y: f32) -> f32 {
     mask_from(a, value)
 }
 
+/// One area's plane of composed values, a value a document texel, row by
+/// row (`crate::mask::Mask::render`, what the engine builds at stage 1m);
+/// `None` for an area that is not composed or has none.
+pub type ComposedPlane<'a> = Option<&'a [f32]>;
+
+/// [`mask`], with a composed area's value taken from its `plane` at
+/// `texel` when one is given.
+pub fn mask_with(a: &Area, x: f32, y: f32, plane: ComposedPlane, texel: usize) -> f32 {
+    match plane.filter(|_| a.composed) {
+        Some(values) => mask_from(a, values.get(texel).copied().unwrap_or(0.0)),
+        None => mask(a, x, y),
+    }
+}
+
 fn to_linear(c: f32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
