@@ -43,22 +43,17 @@ export function toExportSelection(view: LibraryView, versionIds: readonly Versio
   return out;
 }
 
-/** The error photos-core's export job gives the items a cancelled export did not make. */
-export const CANCELLED = 'Cancelled';
-
 export function fromCoreProgress(progress: CoreProgress): ExportProgress {
   let done = 0;
   let stopped = 0;
   const failures: { versionId: VersionId; error: string }[] = [];
   for (const item of progress.items) {
     if (item.state === 'done') done++;
+    // A photo a stopped export never made did not fail.
+    else if (item.state === 'cancelled') stopped++;
     else if (item.state === 'failed') {
-      // A photo a stopped export never made did not fail.
-      if (item.error === CANCELLED) stopped++;
-      else {
-        done++;
-        failures.push({ versionId: item.versionId, error: item.error ?? 'Failed' });
-      }
+      done++;
+      failures.push({ versionId: item.versionId, error: item.error?.message ?? 'Failed' });
     }
   }
   return { total: progress.items.length, done, failures, stopped, finished: progress.finished };

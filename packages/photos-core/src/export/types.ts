@@ -5,6 +5,7 @@
 
 import type { Asset, AssetId, Version, VersionId } from '../library/types';
 import type { FileId } from '../storage/types';
+import type { Problem } from '../problem';
 
 /**
  * 'tiff' is 16-bit, Deflate-compressed, encoded by the engine (`exportTiff16`).
@@ -316,7 +317,23 @@ export interface ExportRenderer {
   render(asset: Asset, version: Version, settings: ExportSettings, signal: AbortSignal): Promise<Blob>;
 }
 
-export type ExportItemState = 'queued' | 'rendering' | 'writing' | 'done' | 'failed';
+/** 'cancelled': not made, because the export was stopped first. Not a failure. */
+export type ExportItemState = 'queued' | 'rendering' | 'writing' | 'done' | 'failed' | 'cancelled';
+
+export type ExportFailureCode =
+  /** The settings are not ones the export accepts (`exportSettingsProblem`). */
+  | 'settings'
+  /** A download held in memory would pass its limit (`DOWNLOAD_LIMIT`). */
+  | 'download-limit'
+  /** The zip the file was only for could not be written. */
+  | 'zip'
+  /** The photo or version is no longer in the library. */
+  | 'not-found'
+  /** The render, the storage or anything else, in its own words (shown-message.ts). */
+  | 'error';
+
+/** Why an item failed: a code to decide by, and the sentence a person is shown. */
+export type ExportFailure = Problem<ExportFailureCode>;
 
 export interface ExportItem {
   readonly id: string;
@@ -328,7 +345,8 @@ export interface ExportItem {
   readonly byteSize: number | null;
   /** The written file, for library exports. */
   readonly fileId: FileId | null;
-  readonly error: string | null;
+  /** Set when, and only when, the item `failed`. */
+  readonly error: ExportFailure | null;
 }
 
 export interface ExportProgress {

@@ -30,6 +30,7 @@ import { notifyAll } from '../listeners';
 import { withSignIn } from '../auth/sign-in-wait';
 import type { SignInGate } from '../auth/types';
 import { shownMessage } from '../shown-message';
+import { problem } from '../problem';
 import type { FileId } from '../storage/types';
 import { applyExportMetadata } from './exif-writer';
 import { exportFileName, sanitizeFileName } from './file-names';
@@ -44,6 +45,7 @@ import type {
   ExportResult,
   ExportSettings,
   ExportedFile,
+  ExportFailureCode,
 } from './types';
 import { blobPartsSink, createZipWriter, type ZipSink } from './zip';
 import { ROLES, storageTags } from '../library/layout';
@@ -98,6 +100,16 @@ export interface ExportSelection {
 class Cancelled extends Error {
   constructor() {
     super('Cancelled');
+  }
+}
+
+/** A refusal of the export's own, with the code its item fails with. */
+class ExportRefusal extends Error {
+  constructor(
+    readonly code: Exclude<ExportFailureCode, 'error'>,
+    message: string,
+  ) {
+    super(message);
   }
 }
 
@@ -159,7 +171,9 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
   };
   const fail = (index: number, error: unknown) => {
     const wasCancelled = cancelled || error instanceof Cancelled || (isStorageError(error) && error.code === 'aborted');
-    patch(index, { state: 'failed', error: wasCancelled ? 'Cancelled' : errorMessage(error) });
+    if (wasCancelled) patch(index, { state: 'cancelled', error: null });
+    else if (error instanceof ExportRefusal) patch(index, { state: 'failed', error: problem(error.code, error.message) });
+    else patch(index, { state: 'failed', error: problem('error', errorMessage(error)) });
   };
 
   const files: ExportedFile[] = [];
@@ -208,15 +222,15 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
     if (!chosen || stateOf(index) !== 'queued') return null;
     try {
       checkCancelled();
-      if (settingsProblem !== null) throw new Error(settingsProblem);
-      if (overLimit && limitMessage) throw new Error(limitMessage);
+      if (settingsProblem !== null) throw new ExportRefusal('settings', settingsProblem);
+      if (overLimit && limitMessage) throw new ExportRefusal('download-limit', limitMessage);
       // A photo that would go only into a zip that broke is not made.
-      if (zipError !== null && zipIsOnlyDownload && !savesToLibrary) throw new Error(zipError);
+      if (zipError !== null && zipIsOnlyDownload && !savesToLibrary) throw new ExportRefusal('zip', zipError);
       const view = session.getView();
       const asset = view.assets.get(chosen.assetId);
       const version = view.versions.get(chosen.versionId);
-      if (!asset || asset.deleted) throw new Error('Photo not in the library');
-      if (!version || version.deleted || version.assetId !== asset.id) throw new Error('Version not found');
+      if (!asset || asset.deleted) throw new ExportRefusal('not-found', 'Photo not in the library');
+      if (!version || version.deleted || version.assetId !== asset.id) throw new ExportRefusal('not-found', 'Version not found');
 
       patch(index, { state: 'rendering' });
       const rendered = await renderer.render(asset, version, settings, abort.signal);
@@ -227,7 +241,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
       if (limit && limitMessage) {
         if (heldBytes > 0 && heldBytes + blob.size > limit.bytes) {
           overLimit = true;
-          throw new Error(limitMessage);
+          throw new ExportRefusal('download-limit', limitMessage);
         }
         heldBytes += blob.size;
       }
@@ -270,7 +284,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
           }
         }
         // A photo saved to the library, or handed back as a file, is still exported; one only for a broken zip is not.
-        if (zipError !== null && zipIsOnlyDownload && fileId === null) throw new Error(zipError);
+        if (zipError !== null && zipIsOnlyDownload && fileId === null) throw new ExportRefusal('zip', zipError);
       }
       // A zip written to a sink has the file now, and nothing keeps it; a kept zip holds the same Blob.
       if (downloads && !ctx.zipSink) files.push({ name, blob });
@@ -328,7 +342,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
     } catch (error) {
       // Nothing in `run` should throw (each item catches its own); if it does, the items not finished say why.
       items.forEach((item, index) => {
-        if (item.state !== 'done' && item.state !== 'failed') fail(index, error);
+        if (item.state !== 'done' && item.state !== 'failed' && item.state !== 'cancelled') fail(index, error);
       });
     }
     const zip = await finishZip();
@@ -352,7 +366,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
       cancelled = true;
       abort.abort();
       items.forEach((item, index) => {
-        if (item.state === 'queued') patch(index, { state: 'failed', error: 'Cancelled' });
+        if (item.state === 'queued') patch(index, { state: 'cancelled', error: null });
       });
     },
     finished: done,
