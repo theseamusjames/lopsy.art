@@ -12,7 +12,9 @@ import { showErrorToast, showToast } from '../../app/toasts';
 import type { View } from '../../engine/viewport';
 import { developSource } from '../../library/develop-source';
 import { RawPrepareError, RawRefusedError } from '../../engine/raw/raw-decode';
-import { openFailureFileError } from '../../app/file-error-events';
+import { browserDecodeFileError, openFailureFileError } from '../../app/file-error-events';
+import { BrowserCannotDecodeError, isBrowserDecoded } from '@lopsy/photos-core/import/browser-decode';
+import { isKnownUndecodable } from '../../engine/browser-decode';
 import { track } from '../../app/track';
 
 export type EngineStatus =
@@ -27,6 +29,10 @@ function describe(err: unknown): string {
 
 /** Reports a photo the engine could not open, as a `file_error` event: the engine's sentence only when it refused the file. */
 function reportOpenFailure(err: unknown, asset: Asset): void {
+  if (err instanceof BrowserCannotDecodeError) {
+    track.error(browserDecodeFileError(err.format));
+    return;
+  }
   const engineSentence = err instanceof RawPrepareError || err instanceof RawRefusedError ? err.message : null;
   track.error(openFailureFileError(describe(err), engineSentence, asset.format, asset.fileName));
 }
@@ -163,8 +169,16 @@ export function usePhotoEngine(
     setStatus(LOADING, key);
     /** Set once the original is read: a failure after it is the file's, before it the storage's. */
     let isDecoding = false;
-    loadOriginalRef
-      .current(current)
+    // A format this browser has already failed to decode is not downloaded to fail again: it says why at once.
+    const format = current.format;
+    let original: Promise<Blob>;
+    if (isBrowserDecoded(format) && isKnownUndecodable(format)) {
+      isDecoding = true;
+      original = Promise.reject(new BrowserCannotDecodeError(format));
+    } else {
+      original = loadOriginalRef.current(current);
+    }
+    original
       .then((blob) => {
         if (isCancelled) return null;
         isDecoding = true;

@@ -48,6 +48,11 @@ const MIME: Record<string, string> = {
   jpeg: 'image/jpeg',
   png: 'image/png',
   webp: 'image/webp',
+  avif: 'image/avif',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  hif: 'image/heic',
+  jxl: 'image/jxl',
 };
 
 function asFake(session: LibrarySession): FakeSession {
@@ -117,7 +122,7 @@ function fakeImport(files: readonly File[], session: FakeSession, options: Parti
           sha256: sha,
           fileName: file.name,
           byteSize: file.size,
-          format: ext === 'raf' ? 'raf' : ext === 'dng' ? 'dng' : ext === 'arw' ? 'arw' : ext === 'cr2' ? 'cr2' : ext === 'nef' ? 'nef' : ext === 'png' ? 'png' : ext === 'webp' ? 'webp' : 'jpeg',
+          format: ext === 'raf' ? 'raf' : ext === 'dng' ? 'dng' : ext === 'arw' ? 'arw' : ext === 'cr2' ? 'cr2' : ext === 'nef' ? 'nef' : ext === 'png' ? 'png' : ext === 'webp' ? 'webp' : ext === 'avif' ? 'avif' : ext === 'heic' || ext === 'heif' || ext === 'hif' ? 'heic' : ext === 'jxl' ? 'jxl' : 'jpeg',
           mimeType: MIME[ext] ?? 'application/octet-stream',
           capturedAt: null,
           importedAt: new Date().toISOString(),

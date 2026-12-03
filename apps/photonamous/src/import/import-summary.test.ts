@@ -62,6 +62,38 @@ describe('Canon and Nikon RAW', () => {
   });
 });
 
+describe("a phone's photos", () => {
+  it('counts AVIF, HEIC, HEIF, a Canon HIF and JPEG XL as photos, none of them half of a pair', () => {
+    const s = summarizeImport([
+      { name: 'PXL_0001.avif', size: 2_000_000 },
+      { name: 'IMG_0002.HEIC', size: 3_000_000 },
+      { name: 'IMG_0002.JPG', size: 3_000_000 },
+      { name: 'IMG_0003.heif', size: 3_000_000 },
+      { name: 'IMG_0004.HIF', size: 9_000_000 },
+      { name: 'photo.jxl', size: 1_000_000 },
+    ]);
+    expect(s.photoCount).toBe(6);
+    expect(s.skippedNames).toEqual([]);
+    expect(s.pairCount).toBe(0);
+    expect(s.pairWords).toBeNull();
+  });
+
+  it("pairs a camera's HEIF with its RAW, as a JPEG, and says which", () => {
+    const heif = summarizeImport([
+      { name: 'DSCF0001.RAF', size: 50_000_000 },
+      { name: 'DSCF0001.HIF', size: 6_000_000 },
+    ]);
+    expect([heif.pairCount, heif.pairJpegBytes, heif.pairWords]).toEqual([1, 6_000_000, 'HEIF']);
+    const both = summarizeImport([
+      { name: 'DSCF0001.RAF', size: 50_000_000 },
+      { name: 'DSCF0001.HIF', size: 6_000_000 },
+      { name: 'DSC00002.ARW', size: 40_000_000 },
+      { name: 'DSC00002.JPG', size: 9_000_000 },
+    ]);
+    expect([both.pairCount, both.pairWords]).toEqual([2, 'JPEG or HEIF']);
+  });
+});
+
 describe('formatting', () => {
   it('formats sizes', () => {
     expect(formatBytes(512)).toBe('512 B');

@@ -1,5 +1,7 @@
 import type { ImageFormat } from '../library/types';
 import { RAF_MAGIC, isPng, isWebp } from './containers';
+import { heifFormat } from './heif';
+import { isJxl } from './jxl';
 import { TiffTag, findCfaImageIfd, getString, openTiff, readIfd } from './tiff';
 import type { TiffFile, TiffIfd } from './tiff';
 
@@ -12,6 +14,9 @@ export const MIME_TYPES: Readonly<Record<ImageFormat, string>> = {
   jpeg: 'image/jpeg',
   png: 'image/png',
   webp: 'image/webp',
+  avif: 'image/avif',
+  heic: 'image/heic',
+  jxl: 'image/jxl',
   lopsy: 'application/x-lopsy',
 };
 
@@ -21,7 +26,12 @@ export const MIME_TYPES: Readonly<Record<ImageFormat, string>> = {
  * has when whatever put it there did not know its type. A file picker is
  * filtered to these; the magic bytes still decide what a picked file is.
  */
-export const IMPORTABLE_MIME_TYPES: readonly string[] = [...new Set(Object.values(MIME_TYPES)), 'application/octet-stream'];
+export const IMPORTABLE_MIME_TYPES: readonly string[] = [
+  ...new Set(Object.values(MIME_TYPES)),
+  // A HEIF that is not HEVC (or whose uploader called it so); import's 'heic' takes both.
+  'image/heif',
+  'application/octet-stream',
+];
 
 function startsWith(bytes: Uint8Array, text: string): boolean {
   if (bytes.length < text.length) return false;
@@ -72,13 +82,21 @@ function isNikonRaw(tiff: TiffFile, ifd0: TiffIfd): boolean {
   return findCfaImageIfd(tiff) !== null;
 }
 
-/** Identifies a file from its magic bytes; null for anything import does not support. */
+/**
+ * Identifies a file from its magic bytes; null for anything import does
+ * not support. HEIF files are told apart by their `ftyp` brands (heif.ts
+ * `heifFormat`): 'avif' for AV1, 'heic' for HEVC and any other HEIF. A
+ * JPEG XL is its bare codestream (0xff 0x0a) or its box container.
+ */
 export function detectFormat(bytes: Uint8Array): ImageFormat | null {
   if (startsWith(bytes, RAF_MAGIC)) return 'raf';
   if (startsWith(bytes, 'LOPSY\0')) return 'lopsy';
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg';
   if (isPng(bytes)) return 'png';
   if (isWebp(bytes)) return 'webp';
+  if (isJxl(bytes)) return 'jxl';
+  const heif = heifFormat(bytes);
+  if (heif) return heif;
   if (isCanonCr2(bytes)) return 'cr2';
   const tiff = openTiff(bytes);
   if (tiff) {

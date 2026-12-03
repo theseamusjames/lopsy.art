@@ -13,12 +13,21 @@ const BY_EXTENSION: Readonly<Record<string, ImageFormat>> = {
   jpeg: 'jpeg',
   png: 'png',
   webp: 'webp',
+  avif: 'avif',
+  heic: 'heic',
+  heif: 'heic',
+  hif: 'heic',
+  jxl: 'jxl',
 };
 
 const BY_MIME: Readonly<Record<string, ImageFormat>> = {
   'image/jpeg': 'jpeg',
   'image/png': 'png',
   'image/webp': 'webp',
+  'image/avif': 'avif',
+  'image/heic': 'heic',
+  'image/heif': 'heic',
+  'image/jxl': 'jxl',
   'image/x-fuji-raf': 'raf',
   'image/x-adobe-dng': 'dng',
   'image/x-sony-arw': 'arw',

@@ -4,6 +4,7 @@
  */
 
 import type { ImportItem, ImportProgress } from '@lopsy/photos-core/import/types';
+import { BROWSER_FORMAT_NAMES, noPreviewNote, type BrowserDecodedFormat } from '@lopsy/photos-core/import/browser-decode';
 import { formatBytes, plural } from './import-summary';
 
 export interface ImportStats {
@@ -104,7 +105,7 @@ export function endedCleanly(end: ImportEnd): boolean {
 /**
  * The strip's headline, and a clean import's toast: progress while it runs,
  * then its outcome, counting photos as the grid does (`pairHalves` JPEG
- * halves of RAW+JPEG pairs are files, not photos of their own).
+ * halves of RAW+JPEG and RAW+HEIF pairs are files, not photos of their own).
  */
 export function importHeadline(progress: ImportProgress, stats: ImportStats, pairHalves: number): string {
   if (progress.stopped && !progress.finished) return 'Stopping the import…';
@@ -113,11 +114,26 @@ export function importHeadline(progress: ImportProgress, stats: ImportStats, pai
   if (progress.finished && stats.paused > 0) return `Import paused · ${plural(stats.paused, 'photo')} still to go`;
   if (progress.finished && waiting > 0) return `Imported ${plural(stats.done, 'photo')} · ${plural(waiting, 'photo')} waiting to try again`;
   if (progress.finished) {
-    const pairs = pairHalves > 0 ? ` (${plural(stats.done, 'file')}: RAW+JPEG pairs count once)` : '';
+    const pairs = pairHalves > 0 ? ` (${plural(stats.done, 'file')}: a RAW and its JPEG or HEIF count once)` : '';
     const skipped = stats.duplicates > 0 ? `, skipped ${stats.duplicates} already in the library` : '';
-    return `Imported ${plural(stats.done - pairHalves, 'photo')}${pairs}${skipped}`;
+    return `Imported ${plural(stats.done - pairHalves, 'photo')}${pairs}${skipped}${unshownWords(progress.items)}`;
   }
   return `Importing ${stats.settled.toLocaleString()} of ${plural(stats.total, 'photo')} · ${formatBytes(stats.totalBytes - stats.sentBytes)} left`;
+}
+
+const BROWSER_DECODED: readonly BrowserDecodedFormat[] = ['heic', 'jxl', 'avif'];
+
+/**
+ * ". 2 have no preview: this browser cannot open HEIC photos", for the
+ * photos imported without a preview because this browser cannot decode
+ * them (photos-core `noPreviewNote`); empty when there are none.
+ */
+export function unshownWords(items: readonly ImportItem[]): string {
+  const formats = BROWSER_DECODED.filter((f) => items.some((item) => item.state === 'done' && item.error === noPreviewNote(f)));
+  const count = items.filter((item) => item.state === 'done' && formats.some((f) => item.error === noPreviewNote(f))).length;
+  if (count === 0) return '';
+  const names = formats.map((f) => BROWSER_FORMAT_NAMES[f]).join(' or ');
+  return `. ${count === 1 ? '1 has' : `${count.toLocaleString('en-US')} have`} no preview: this browser cannot open ${names} photos`;
 }
 
 /** After Stop: what came in and what did not, and how to get the rest. */

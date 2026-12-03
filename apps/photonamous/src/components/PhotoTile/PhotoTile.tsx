@@ -69,7 +69,10 @@ export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, inde
   const isVersionTile = ownVersionId !== null;
   const edited = isVersionTile ? !isDefaultRecipe(version.recipe) : isEdited(asset, view);
   const versions = counts.get(asset.id) ?? 1;
-  const paired = partners.has(asset.id);
+  const partnerId = partners.get(asset.id);
+  const paired = partnerId !== undefined;
+  // The camera's own picture beside the RAW: a JPEG, or a HEIF (Fujifilm's and Sony's RAW+HEIF).
+  const pairedPicture = partnerId !== undefined && [asset, view.assets.get(partnerId)].some((a) => a?.format === 'heic') ? 'HEIF' : 'JPEG';
   const dimmed = asset.setAside && !inSetAsideList;
   const problem = asset.originalStatus !== undefined && asset.originalStatus !== 'ok' ? ORIGINAL_STATUS_WORDS[asset.originalStatus] : null;
   const labelWords = asset.label ? `${LABEL_NAMES[asset.label]} label` : null;
@@ -86,7 +89,7 @@ export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, inde
     problem,
     burst > 1 ? `Burst of ${burst} photos` : null,
     documents > 0 ? `${documents} Lopsy document${documents === 1 ? '' : 's'}` : null,
-    paired ? 'RAW+JPEG' : null,
+    paired ? `RAW+${pairedPicture}` : null,
     isVersionTile ? version.name : versions > 1 ? `${versions} versions` : null,
     edited ? 'Edited' : null,
     updating ? 'Updating' : null,
@@ -191,9 +194,9 @@ export const PhotoTile = memo(function PhotoTile({ assetId: itemId, column, inde
             </button>
           )}
           {paired && (
-            <span className={styles.badge} title="RAW and JPEG shot together; the RAW is shown">
+            <span className={styles.badge} title={`RAW and ${pairedPicture} shot together; the RAW is shown`}>
               <Layers size={11} />
-              RAW+JPEG
+              RAW+{pairedPicture}
             </span>
           )}
           {isVersionTile ? (

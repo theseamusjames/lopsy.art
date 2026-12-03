@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ImportItem } from '@lopsy/photos-core/import/types';
-import { endedCleanly, estimateLeft, importHeadline, importStats } from './import-progress';
+import { noPreviewNote } from '@lopsy/photos-core/import/browser-decode';
+import { endedCleanly, estimateLeft, importHeadline, importStats, unshownWords } from './import-progress';
 
 function item(state: ImportItem['state'], byteSize: number, sentBytes = 0): ImportItem {
   return { id: `${state}-${byteSize}`, fileName: 'x.jpg', byteSize, state, sentBytes, assetId: null, error: null };
@@ -72,10 +73,22 @@ describe('how an import ends', () => {
     const done = { finished: true, items: [item('done', 100), item('done', 100), item('duplicate', 100)] };
     expect(importHeadline(done, importStats(done), 0)).toBe('Imported 2 photos, skipped 1 already in the library');
     // The JPEG half of a RAW+JPEG pair is a file, not a photo.
-    expect(importHeadline(done, importStats(done), 1)).toBe('Imported 1 photo (2 files: RAW+JPEG pairs count once), skipped 1 already in the library');
+    expect(importHeadline(done, importStats(done), 1)).toBe('Imported 1 photo (2 files: a RAW and its JPEG or HEIF count once), skipped 1 already in the library');
     const parked = { finished: true, items: [item('done', 100), { ...item('queued', 100), error: 'Waiting to retry: network down' }] };
     expect(importHeadline(parked, importStats(parked), 0)).toBe('Imported 1 photo · 1 photo waiting to try again');
     const paused = { finished: true, items: [item('done', 100), { ...item('queued', 100), error: 'Paused' }] };
     expect(importHeadline(paused, importStats(paused), 0)).toBe('Import paused · 1 photo still to go');
+  });
+});
+
+describe('photos imported without a preview', () => {
+  const noted = (format: 'heic' | 'jxl') => ({ ...item('done', 100, 100), error: noPreviewNote(format) });
+
+  it('says how many, and why, at the end of the headline', () => {
+    const progress = { items: [item('done', 100, 100), noted('heic'), noted('heic')], finished: true };
+    expect(importHeadline(progress, importStats(progress), 0)).toBe('Imported 3 photos. 2 have no preview: this browser cannot open HEIC photos');
+    expect(unshownWords([noted('jxl')])).toBe('. 1 has no preview: this browser cannot open JPEG XL photos');
+    expect(unshownWords([noted('heic'), noted('jxl')])).toBe('. 2 have no preview: this browser cannot open HEIC or JPEG XL photos');
+    expect(unshownWords([item('done', 100, 100)])).toBe('');
   });
 });

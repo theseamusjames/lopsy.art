@@ -1120,3 +1120,32 @@ less noise reads darker (a dark frame's encoded mean fell by a quarter
 under both the old and the new noise reduction). Check a filter's bias on
 the linear data, as `lopsy_core::denoise`'s tests do, not on the rendered
 picture.
+
+## What the browser hands the engine from a wide-gamut or HDR picture (Chromium, measured)
+
+Measured in Chrome for Testing 158, below. Playwright 1.58's Chromium (145,
+what CI installs) differs: an `ImageBitmap` drawn on the sRGB float16
+canvas is clipped to sRGB (an `<img>`, a fill and `putImageData` are not),
+and WebGL's float upload of an 8-bit Display P3 canvas clamps to sRGB (a
+float16 Display P3 canvas, and the bitmap itself, arrive unclamped). So
+`browser-decode.ts` asks the canvas, by drawing a bitmap of P3's red, not
+its `colorType`, and falls back to a float16 Display P3 canvas there.
+
+A canvas uploaded to a WebGL **float** texture (`texImage2D(RGBA16F, FLOAT,
+canvas)`, what `uploadLayerPixelsFromCanvas` does on a float pool) arrives
+converted to sRGB but **unclamped**: a Display P3 canvas (8-bit or
+`colorType: 'float16'`) filled with P3 red reads back 1.093, -0.227,
+-0.150. The working space's input step decodes the extended sRGB curve, so
+those colours survive into linear Rec. 2020 with no engine change
+(Photonamous' `src/engine/browser-decode.ts` relies on it). The 8-bit pool
+clamps. Drawing an image on a 2D canvas clips it to **the canvas's** gamut:
+a BT.2020 AVIF's red on a Display P3 canvas becomes P3's red. An **sRGB
+float16** canvas is not clipped at all (it holds extended sRGB): the same
+red reads 1.248, -0.388, -0.142, so that is the canvas to decode wide
+pictures into. A 2D canvas, float16 or not, tone-maps an HDR (PQ/HLG) picture to
+SDR: `toneMapping: { mode: 'extended' }` is not taken on a headless SDR
+display, and `rec2100-*` are not `PredefinedColorSpace` values. An
+`ImageBitmap` uploaded straight to a float texture keeps HDR: a 10,000-nit
+PQ white reads 5.23 (extended sRGB, about 48× SDR white). The wgpu
+upload (`copy_external_image_to_texture`) was not measured. The headless
+shell (Chrome for Testing 158) also decodes JPEG XL.

@@ -32,6 +32,9 @@ const FORMAT_WORDS: Readonly<Record<string, string>> = {
   jpeg: 'JPEG',
   png: 'PNG',
   webp: 'WebP',
+  avif: 'AVIF',
+  heic: 'HEIC/HEIF',
+  jxl: 'JPEG XL',
   lopsy: 'Lopsy document',
 };
 

@@ -9,9 +9,11 @@ export interface FileLike {
   readonly size: number;
 }
 
-const PHOTO_EXTENSIONS = new Set(['raf', 'dng', 'arw', 'cr2', 'nef', 'jpg', 'jpeg', 'png', 'webp']);
+const PHOTO_EXTENSIONS = new Set(['raf', 'dng', 'arw', 'cr2', 'nef', 'jpg', 'jpeg', 'png', 'webp', 'avif', 'heic', 'heif', 'hif', 'jxl']);
 const RAW_EXTENSIONS = new Set(['raf', 'dng', 'arw', 'cr2', 'nef']);
+/** The camera's own picture beside a RAW: a JPEG, or a HEIF (Fujifilm's and Sony's RAW+HEIF). */
 const JPEG_EXTENSIONS = new Set(['jpg', 'jpeg']);
+const HEIF_EXTENSIONS = new Set(['heic', 'heif', 'hif']);
 
 export function extensionOf(name: string): string {
   const dot = name.lastIndexOf('.');
@@ -38,8 +40,10 @@ export interface ImportSummary {
   readonly totalBytes: number;
   /** Files that are not photos the app can read; they are left out. */
   readonly skippedNames: readonly string[];
-  /** RAW+JPEG pairs (same name, same folder). */
+  /** RAW+JPEG and RAW+HEIF pairs (same name, same folder). */
   readonly pairCount: number;
+  /** What the camera's own pictures of those pairs are: 'JPEG', 'HEIF' or 'JPEG or HEIF'; null with no pairs. */
+  readonly pairWords: string | null;
   /** Bytes saved by keeping only the RAW of each pair. */
   readonly pairJpegBytes: number;
 }
@@ -53,7 +57,7 @@ export function summarizeImport(
   let totalBytes = 0;
   const skippedNames: string[] = [];
   const raws = new Set<string>();
-  const jpegs = new Map<string, number>();
+  const jpegs = new Map<string, { size: number; heif: boolean }>();
   files.forEach((f, i) => {
     if (!isPhotoFile(f.name)) {
       skippedNames.push(f.name);
@@ -66,17 +70,20 @@ export function summarizeImport(
     const key = `${dir}|${baseNameOf(f.name)}`;
     const ext = extensionOf(f.name);
     if (RAW_EXTENSIONS.has(ext)) raws.add(key);
-    else if (JPEG_EXTENSIONS.has(ext)) jpegs.set(key, f.size);
+    else if (JPEG_EXTENSIONS.has(ext) || HEIF_EXTENSIONS.has(ext)) jpegs.set(key, { size: f.size, heif: HEIF_EXTENSIONS.has(ext) });
   });
   let pairCount = 0;
   let pairJpegBytes = 0;
-  for (const [key, size] of jpegs) {
+  const kinds = new Set<string>();
+  for (const [key, { size, heif }] of jpegs) {
     if (raws.has(key)) {
       pairCount++;
       pairJpegBytes += size;
+      kinds.add(heif ? 'HEIF' : 'JPEG');
     }
   }
-  return { photoCount, totalBytes, skippedNames, pairCount, pairJpegBytes };
+  const pairWords = kinds.size === 0 ? null : kinds.size === 2 ? 'JPEG or HEIF' : [...kinds][0] ?? null;
+  return { photoCount, totalBytes, skippedNames, pairCount, pairWords, pairJpegBytes };
 }
 
 /** "1.4 GB", "820 KB". */
