@@ -78,12 +78,13 @@ import { CoalescedReads } from './coalesced-reads';
 import { useEditDraft } from './use-edit-draft';
 import { useEngineSnapshot } from './use-engine-snapshot';
 import { useFullSize } from './use-full-size';
-import { useMaskBrushSettings } from './use-mask-brush';
+import { createMaskBrushSettings, stepBrushSize } from './use-mask-brush';
 import { useMaskOverlay } from './use-mask-overlay';
 import { useEditRenderer, usePhotoEngine } from './use-photo-engine';
 import { usePreviews } from './use-previews';
 import { useRangePicker } from './use-range-picker';
-import { useSpotSettings } from './use-spot-tool';
+import { createSpotSettings, stepSpotSize } from './use-spot-tool';
+import { useFlushOnUnmount } from './tool-settings';
 import { useStraightenGrid } from './use-straighten-grid';
 import type { TargetedSection } from './use-targeted-adjust';
 import { isRangeComponent } from '../range-edit';
@@ -529,8 +530,10 @@ export function EditView(viewProps: EditViewProps) {
   };
 
   // The mask brush's and the spot tool's settings: set in their panels, painted with on the photo.
-  const brushSettings = useMaskBrushSettings();
-  const spotSettings = useSpotSettings();
+  // Made once for this view; what shows them reads them (tool-settings.ts), and a due save is written as the view goes.
+  const [brushSettings] = useState(createMaskBrushSettings);
+  const [spotSettings] = useState(createSpotSettings);
+  useFlushOnUnmount(brushSettings, spotSettings);
 
   const areaFrame = selectedArea && canEdit && !isCropping ? snap.areaFrame : null;
   const areaDoc = areaFrame ? snap.imageSize : null;
@@ -697,8 +700,8 @@ export function EditView(viewProps: EditViewProps) {
     if (shortcut === 'brush-smaller' || shortcut === 'brush-larger') {
       // [ and ] size the tool in use: the spot tool's, else the mask brush's.
       const direction = shortcut === 'brush-larger' ? 1 : -1;
-      if (canPlaceSpots) spotSettings.stepSize(direction);
-      else if (canPaint) brushSettings.stepSize(direction);
+      if (canPlaceSpots) stepSpotSize(spotSettings, direction);
+      else if (canPaint) stepBrushSize(brushSettings, direction);
       return;
     }
     if (shortcut === 'spot-fixes') {

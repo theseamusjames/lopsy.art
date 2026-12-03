@@ -1,12 +1,13 @@
 import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useRef, type ReactNode, type RefObject } from 'react';
 import { MAX_STROKES, strokeValues, type MaskComponent } from '@lopsy/photos-core/library/recipe';
 import { newShortId } from '@lopsy/photos-core/library/ids';
 import { docToSource, type AreaFrame } from '../../engine/areas';
 import { showToast } from '../../app/toasts';
 import { clientToDoc, docScale, isOnDocument, type DocumentSize, type StageBox } from '../stage-point';
-import { steppedSize, strokeRadius, type StrokeSettings } from '../strokes/stroke-capture';
-import { useStoredStrokeSettings } from '../strokes/stroke-settings';
+import { cleanStrokeSettings, steppedSize, strokeRadius, type StrokeSettings } from '../strokes/stroke-capture';
+import { loadStrokeSettings, saveStrokeSettings } from '../strokes/stroke-settings';
+import { createToolSettings, useToolSettings, type ToolSettingsStore } from './tool-settings';
 import { useStrokePainting, type StrokePainting } from '../strokes/use-stroke-painting';
 import { BrushCursor } from '../strokes/BrushCursor/BrushCursor';
 
@@ -35,7 +36,7 @@ export interface MaskBrushOptions {
   readonly onDraft: (changes: RecipeValues) => void;
   readonly onCommit: (changes: RecipeValues, label: string) => void;
   readonly onCancel: () => void;
-  /** The tool's settings, held by the Edit view for the Mask panel (`useMaskBrushSettings`). */
+  /** The tool's settings, set in the Mask panel (`useMaskBrushSettings`). */
   readonly brush: MaskBrushSettings;
 }
 
@@ -49,19 +50,20 @@ export interface MaskBrushSettings {
   readonly stepSize: (direction: -1 | 1) => void;
 }
 
-/** The mask brush's Size, Feather, Flow and Erase, kept on the device: the panel sets them, the brush on the photo paints with them. */
-export function useMaskBrushSettings(): MaskBrushSettings {
-  const [settings, setSettings] = useStoredStrokeSettings(SETTINGS_KEY);
-  const [isSliding, setIsSliding] = useState(false);
-  return {
-    settings,
-    isSliding,
-    onSettingsChange: (next, sliding) => {
-      setSettings(next);
-      setIsSliding(sliding);
-    },
-    stepSize: (direction) => setSettings({ ...settings, size: steppedSize(settings.size, direction) }),
-  };
+/** The mask brush's Size, Feather, Flow and Erase for one Edit view, as the device kept them: the panel sets them, the brush on the photo paints with them. */
+export function createMaskBrushSettings(): ToolSettingsStore<StrokeSettings> {
+  return createToolSettings(loadStrokeSettings(SETTINGS_KEY), cleanStrokeSettings, (settings) => saveStrokeSettings(SETTINGS_KEY, settings));
+}
+
+/** [ and ]: the mask brush one size smaller or larger. */
+export function stepBrushSize(store: ToolSettingsStore<StrokeSettings>, direction: -1 | 1): void {
+  store.update((settings) => ({ ...settings, size: steppedSize(settings.size, direction) }));
+}
+
+/** The mask brush's settings as the panel and the stage read them. */
+export function useMaskBrushSettings(store: ToolSettingsStore<StrokeSettings>): MaskBrushSettings {
+  const { settings, isSliding } = useToolSettings(store);
+  return { settings, isSliding, onSettingsChange: store.change, stepSize: (direction) => stepBrushSize(store, direction) };
 }
 
 export interface MaskBrush {

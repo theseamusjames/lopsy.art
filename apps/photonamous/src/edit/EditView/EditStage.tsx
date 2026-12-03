@@ -28,10 +28,10 @@ import { PixelReadout } from './PixelReadout';
 import { settledFrame } from './settled-frame';
 import { stageBoxOf, useEngineView } from './stage-view';
 import { useEditSizes } from './use-edit-sizes';
-import { useMaskBrush } from './use-mask-brush';
+import { useMaskBrush, useMaskBrushSettings } from './use-mask-brush';
 import { usePixelReadout } from './use-pixel-readout';
 import { useSplitBefore } from './use-split-before';
-import { useSpotTool } from './use-spot-tool';
+import { useSpotSettings, useSpotTool } from './use-spot-tool';
 import { useStageGestures } from './use-stage-gestures';
 import { useTargetedAdjust } from './use-targeted-adjust';
 import styles from './EditView.module.css';
@@ -62,6 +62,10 @@ export function EditStage() {
 
   // ---- masks ------------------------------------------------------------
 
+  // The brushes' settings, read here for the rings on the photo and set in the panels.
+  const brushSettings = useMaskBrushSettings(masks.brush);
+  const spotSettings = useSpotSettings(spots.tool);
+
   // boxOf answers with a new object each call: kept while it says the same, so the handles are not redrawn for nothing.
   const areaBox = useStable(boxOf(masks.docSize));
   const selectedArea = masks.selected;
@@ -81,7 +85,7 @@ export function EditStage() {
       masks.flash();
     },
     onCancel: cancelDraft,
-    brush: masks.brush,
+    brush: brushSettings,
   });
 
   // ---- spot fixes -------------------------------------------------------
@@ -101,7 +105,7 @@ export function EditStage() {
     onCommit: commit,
     onPlaced: spots.select,
     announce,
-    tool: spots.tool,
+    tool: spotSettings,
   });
 
   // ---- adjusting on the photo --------------------------------------------

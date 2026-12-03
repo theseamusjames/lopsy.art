@@ -39,6 +39,8 @@ import { isGridPath } from '../straighten-grid';
 import { effectiveFraming } from '../../engine/recipe-to-adjustments';
 import type { HueField } from '../targeted-adjust';
 import { targetedButtonHint, type TargetedSection } from './use-targeted-adjust';
+import { useMaskBrushSettings } from './use-mask-brush';
+import { useSpotSettings } from './use-spot-tool';
 import { useEditSession } from './edit-context';
 import { settledFrame } from './settled-frame';
 import styles from './EditView.module.css';
@@ -56,6 +58,9 @@ export function EditPanel() {
   const { cameraProfileStore, profileSignIn, onSetRecipe } = session.props;
   const isCropping = session.crop.rect !== null;
   const openPanel = session.panel.open;
+  // The brushes' settings, as their panels set them.
+  const brush = useMaskBrushSettings(masks.brush);
+  const spotTool = useSpotSettings(spots.tool);
 
   // ---- sliders --------------------------------------------------------
 
@@ -491,7 +496,7 @@ export function EditPanel() {
             },
           }}
           shape={{ place: masks.frame && masks.docSize ? { frame: masks.frame, doc: masks.docSize } : null, onChange: masks.draftShape, onCommit: masks.commitShape }}
-          brush={{ settings: masks.brush.settings, onChange: masks.brush.onSettingsChange }}
+          brush={{ settings: brush.settings, onChange: brush.onSettingsChange }}
           range={{
             isPicking: masks.rangePicker.isPicking,
             onPick: masks.rangePicker.setPicking,
@@ -512,8 +517,8 @@ export function EditPanel() {
           selectedId={spots.selectedId}
           isDisabled={isMaskOrSpotDisabled}
           placeFrame={spots.frame && spots.docSize ? { frame: spots.frame, doc: spots.docSize } : null}
-          settings={spots.tool.settings}
-          onSettingsChange={spots.tool.onSettingsChange}
+          settings={spotTool.settings}
+          onSettingsChange={spotTool.onSettingsChange}
           hide={{ isHidden: hidden.isSpotsHidden, isDisabled: !isReady || isBefore, onToggle: () => hidden.setSpotsHidden((was) => !was) }}
           isTouch={session.isMobile}
           onSelect={spots.select}

@@ -30,9 +30,10 @@ import type { PhotoStateUpdate } from '../use-photo-state';
 import type { Announcer } from './announce';
 import type { EditDraft } from './use-edit-draft';
 import type { EngineSnapshot } from './use-engine-snapshot';
-import type { MaskBrushSettings } from './use-mask-brush';
+import type { StrokeSettings } from '../strokes/stroke-capture';
+import type { SpotToolSettings } from '../spot-edit';
+import type { ToolSettingsStore } from './tool-settings';
 import type { RangePickerState } from './use-range-picker';
-import type { SpotSettings } from './use-spot-tool';
 import type { TargetedSection } from './use-targeted-adjust';
 import type { EditViewInputs } from './edit-view-props';
 
@@ -173,7 +174,8 @@ export interface EditSession {
     readonly docSize: DocumentSize | null;
     /** Whether the photo is free for the selected mask's brush or range picker. */
     readonly isPhotoFree: boolean;
-    readonly brush: MaskBrushSettings;
+    /** The mask brush's settings (`useMaskBrushSettings` reads them). */
+    readonly brush: ToolSettingsStore<StrokeSettings>;
     readonly rangePicker: RangePickerState;
   };
   readonly spots: {
@@ -185,7 +187,8 @@ export interface EditSession {
     readonly docSize: DocumentSize | null;
     /** New spots go on the photo now. */
     readonly canPlace: boolean;
-    readonly tool: SpotSettings;
+    /** The spot tool's settings (`useSpotSettings` reads them). */
+    readonly tool: ToolSettingsStore<SpotToolSettings>;
     readonly remove: (id: string) => void;
     readonly removeAll: () => void;
   };

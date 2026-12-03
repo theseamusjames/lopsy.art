@@ -1,5 +1,5 @@
 import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
-import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { MAX_SPOTS, addSpot, liveSpots, type BrushStrokeShape, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { newShortId } from '@lopsy/photos-core/library/ids';
 import { docToSource, type AreaFrame } from '../../engine/areas';
@@ -11,7 +11,7 @@ import { BrushCursor } from '../strokes/BrushCursor/BrushCursor';
 import { useStrokePainting, type StrokePainting } from '../strokes/use-stroke-painting';
 import { cleanSpotSettings, fallbackOffset, placeLabel, shapeFromStroke, sizeToRadius, steppedSpotSize, type SpotToolSettings } from '../spot-edit';
 import { usePhotoTask } from '../use-photo-task';
-import { useSaveLater } from '../strokes/stroke-settings';
+import { createToolSettings, useToolSettings, type ToolSettingsStore } from './tool-settings';
 
 /** Where the spot tool's settings are kept on the device. */
 const SETTINGS_KEY = 'photonamous.spot-tool';
@@ -49,7 +49,7 @@ export interface SpotToolOptions {
   /** A spot was placed: it is the selected one. */
   readonly onPlaced: (id: string) => void;
   readonly announce: (text: string) => void;
-  /** The tool's settings, held by the Edit view for the Spot fixes panel (`useSpotSettings`). */
+  /** The tool's settings, set in the Spot fixes panel (`useSpotSettings`). */
   readonly tool: SpotSettings;
 }
 
@@ -62,22 +62,20 @@ export interface SpotSettings {
   readonly stepSize: (direction: -1 | 1) => void;
 }
 
-/** The spot tool's settings, kept on the device once they settle: the panel sets them, the tool on the photo places with them. */
-export function useSpotSettings(): SpotSettings {
-  const [settings, setSettingsState] = useState(loadSettings);
-  const [isSliding, setIsSliding] = useState(false);
-  const setSettings = useCallback((next: SpotToolSettings) => setSettingsState(cleanSpotSettings(next)), []);
-  // Written to the device once they settle, not once a slider's move.
-  useSaveLater(settings, saveSettings);
-  return {
-    settings,
-    isSliding,
-    onSettingsChange: (next, sliding) => {
-      setSettings(next);
-      setIsSliding(sliding);
-    },
-    stepSize: (direction) => setSettings({ ...settings, size: steppedSpotSize(settings.size, direction) }),
-  };
+/** The spot tool's settings for one Edit view, as the device kept them: the panel sets them, the tool on the photo places with them. */
+export function createSpotSettings(): ToolSettingsStore<SpotToolSettings> {
+  return createToolSettings(loadSettings(), cleanSpotSettings, saveSettings);
+}
+
+/** [ and ]: the spot tool one size smaller or larger. */
+export function stepSpotSize(store: ToolSettingsStore<SpotToolSettings>, direction: -1 | 1): void {
+  store.update((settings) => ({ ...settings, size: steppedSpotSize(settings.size, direction) }));
+}
+
+/** The spot tool's settings as the panel and the stage read them. */
+export function useSpotSettings(store: ToolSettingsStore<SpotToolSettings>): SpotSettings {
+  const { settings, isSliding } = useToolSettings(store);
+  return { settings, isSliding, onSettingsChange: store.change, stepSize: (direction) => stepSpotSize(store, direction) };
 }
 
 export interface SpotTool {
