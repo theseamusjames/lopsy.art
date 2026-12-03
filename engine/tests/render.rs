@@ -868,6 +868,7 @@ fn run_stage(set: &dyn Fn(&mut EngineInner)) -> Option<StageRun> {
     set(&mut engine);
     let output = now(compositor::composite_for_export_u16(&mut engine));
     assert_no_gpu_errors();
+    assert_eq!(engine.texture_pool.misuse_count(), 0, "a texture handle was used after its release");
     Some(StageRun { input, output })
 }
 
@@ -2645,6 +2646,7 @@ fn run_on_composite(
     apply(&mut engine).expect("the stage");
     let output = floats(&engine, engine.composite_texture);
     assert_no_gpu_errors();
+    assert_eq!(engine.texture_pool.misuse_count(), 0, "a texture handle was used after its release");
     Some((input, output))
 }
 

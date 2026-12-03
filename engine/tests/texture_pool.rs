@@ -54,12 +54,13 @@ fn a_reused_texture_is_transparent_however_it_is_first_touched() {
     let filled = |engine: &mut EngineInner| {
         let texture = engine.texture_pool.acquire(w, h).expect("acquire");
         assert!(engine.gpu().clear(texture, [1.0, 0.5, 0.25, 1.0]));
+        let gpu_texture = engine.texture_pool.get(texture).cloned().expect("texture");
         engine.texture_pool.release(texture);
-        texture
+        gpu_texture
     };
     let first = filled(&mut engine);
     let again = engine.texture_pool.acquire(w, h).expect("acquire");
-    assert_eq!(again, first, "the free texture is reused");
+    assert_eq!(engine.texture_pool.get(again), Some(&first), "the free texture is reused");
     assert!(read(&engine, again, w, h).iter().all(|&v| v == 0.0), "read first");
     engine.texture_pool.release(again);
 
@@ -153,11 +154,12 @@ fn textures_of_fewer_channels_are_kept_apart_and_drawn_into() {
     let Some(mut engine) = engine(8, 8) else { return };
     let (w, h) = (8u32, 4u32);
     let one = engine.texture_pool.acquire_channels(w, h, Channels::R).expect("acquire");
+    let one_texture = engine.texture_pool.get(one).cloned().expect("texture");
     engine.texture_pool.release(one);
     let four = engine.texture_pool.acquire(w, h).expect("acquire");
-    assert_ne!(four, one, "a free one-channel texture is not a four-channel one");
+    assert_ne!(engine.texture_pool.get(four), Some(&one_texture), "a free one-channel texture is not a four-channel one");
     let again = engine.texture_pool.acquire_channels(w, h, Channels::R).expect("acquire");
-    assert_eq!(again, one, "a free one-channel texture is reused for one");
+    assert_eq!(engine.texture_pool.get(again), Some(&one_texture), "a free one-channel texture is reused for one");
     assert!(engine.texture_pool.upload_rgba_f32(again, 0, 0, 1, 1, &[1.0; 4]).is_err(), "no RGBA upload into one channel");
     assert!(engine.gpu().clear(again, [0.5, 0.25, 0.0, 1.0]), "a pass draws into it");
     let two = engine.texture_pool.acquire_channels(w, h, Channels::Rg).expect("acquire");
@@ -165,4 +167,32 @@ fn textures_of_fewer_channels_are_kept_apart_and_drawn_into() {
     for handle in [again, two, four] {
         engine.texture_pool.release(handle);
     }
+}
+
+/// A handle kept after its release names nothing once its texture has a
+/// new owner: the pool answers `None`, a pass that binds it does not draw,
+/// a second release changes nothing, and each is counted.
+#[test]
+fn a_released_handle_is_stale_once_its_texture_is_reused() {
+    let Some(mut engine) = engine(8, 8) else { return };
+    let (w, h) = (8u32, 4u32);
+    let old = engine.texture_pool.acquire(w, h).expect("acquire");
+    engine.texture_pool.release(old);
+    let new = engine.texture_pool.acquire(w, h).expect("acquire");
+    assert_ne!(old, new, "the reused texture's handle is new");
+    assert_eq!(engine.texture_pool.misuse_count(), 0);
+    assert!(engine.texture_pool.get(old).is_none(), "the old handle names nothing");
+    assert!(engine.texture_pool.get(new).is_some(), "the new one names the texture");
+    assert!(!engine.gpu().clear(old, [1.0; 4]), "a pass into the old handle does not draw");
+    engine.texture_pool.release(old);
+    assert!(engine.texture_pool.get(new).is_some(), "releasing the old handle leaves the new owner's texture in use");
+    let other = engine.texture_pool.acquire(w, h).expect("acquire");
+    assert_ne!(engine.texture_pool.get(other), engine.texture_pool.get(new), "and the pool does not hand it out again");
+    assert!(engine.texture_pool.misuse_count() >= 3, "each misuse is counted: {}", engine.texture_pool.misuse_count());
+    engine.texture_pool.release(new);
+    engine.texture_pool.release(new);
+    let before = engine.texture_pool.misuse_count();
+    engine.texture_pool.release(new);
+    assert_eq!(engine.texture_pool.misuse_count(), before + 1, "a release twice is counted");
+    engine.texture_pool.release(other);
 }

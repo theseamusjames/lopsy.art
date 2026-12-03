@@ -812,7 +812,7 @@ mod tests {
     }
 
     fn texture(handle: usize) -> Option<TextureState> {
-        Some(TextureState { handle: TextureHandle(handle), size: Some((64, 48)), is_live: true })
+        Some(TextureState { handle: TextureHandle::for_test(handle), size: Some((64, 48)), is_live: true })
     }
 
     /// The stage-1 key of `descs`, each with content generation 7 and a

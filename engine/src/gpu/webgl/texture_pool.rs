@@ -2,9 +2,7 @@ use web_sys::{WebGl2RenderingContext, WebGlTexture};
 
 use crate::gpu::pool_policy::{self, FreeTexture};
 use crate::gpu::Channels;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct TextureHandle(pub usize);
+pub use crate::gpu::TextureHandle;
 
 struct TextureEntry {
     texture: WebGlTexture,
@@ -57,6 +55,12 @@ pub struct TexturePool {
     /// Handles index into this vector and must remain stable, so we never
     /// shift entries — only replace slots in place.
     entries: Vec<Option<TextureEntry>>,
+    /// Each slot's generation (`TextureHandle`), bumped by every acquire of
+    /// it; kept through a tombstone so a handle to a deleted texture stays
+    /// stale once its slot is used again.
+    generations: Vec<u32>,
+    /// Misuses of a handle seen so far ([`Self::misuse_count`]).
+    misuses: std::cell::Cell<u32>,
     /// Releases so far: each release stamps its entry with the next value.
     release_count: u64,
     use_float: bool,
@@ -76,7 +80,16 @@ impl TexturePool {
     pub(in crate::gpu) fn new(gl: &WebGl2RenderingContext, use_float: bool, max_size: u32) -> Self {
         let has_small_float = use_float
             && [WebGl2RenderingContext::R16F, WebGl2RenderingContext::RG16F].into_iter().all(|format| Self::is_renderable(gl, format));
-        Self { entries: Vec::new(), release_count: 0, use_float, has_small_float, max_size, gl: gl.clone() }
+        Self {
+            entries: Vec::new(),
+            generations: Vec::new(),
+            misuses: std::cell::Cell::new(0),
+            release_count: 0,
+            use_float,
+            has_small_float,
+            max_size,
+            gl: gl.clone(),
+        }
     }
 
     pub fn max_size(&self) -> u32 {
@@ -183,6 +196,7 @@ impl TexturePool {
         let gl = &self.gl;
 
         // Look for a free texture of matching size
+        let mut reused = None;
         for (i, slot) in self.entries.iter_mut().enumerate() {
             if let Some(entry) = slot {
                 if !entry.in_use && (entry.width, entry.height, entry.channels) == (width, height, channels) {
@@ -202,9 +216,13 @@ impl TexturePool {
                     gl.clear(WebGl2RenderingContext::COLOR_BUFFER_BIT);
                     gl.bind_framebuffer(WebGl2RenderingContext::FRAMEBUFFER, None);
                     gl.delete_framebuffer(Some(&fbo));
-                    return Ok(TextureHandle(i));
+                    reused = Some(i);
+                    break;
                 }
             }
+        }
+        if let Some(i) = reused {
+            return Ok(self.hand_out(i));
         }
 
         // Allocate new texture. Its storage is immutable (`tex_storage_2d`)
@@ -262,25 +280,72 @@ impl TexturePool {
 
         // Prefer reusing a tombstone slot so handle indices grow only when
         // the working-set size actually grows.
-        for (i, slot) in self.entries.iter_mut().enumerate() {
-            if slot.is_none() {
-                *slot = Some(new_entry);
-                return Ok(TextureHandle(i));
+        let index = match self.entries.iter().position(Option::is_none) {
+            Some(i) => {
+                self.entries[i] = Some(new_entry);
+                i
             }
-        }
+            None => {
+                self.entries.push(Some(new_entry));
+                self.generations.push(0);
+                self.entries.len() - 1
+            }
+        };
+        Ok(self.hand_out(index))
+    }
 
-        let handle = TextureHandle(self.entries.len());
-        self.entries.push(Some(new_entry));
-        Ok(handle)
+    /// A handle to slot `index` with a new generation: every handle to it
+    /// from before is stale from here.
+    fn hand_out(&mut self, index: usize) -> TextureHandle {
+        let generation = &mut self.generations[index];
+        *generation = generation.wrapping_add(1).max(1);
+        TextureHandle::new(index, *generation)
+    }
+
+    /// Misuses of a handle so far: a release, delete or read of a handle
+    /// already released, or of one whose slot has a new owner. Counted in
+    /// every build; a development build also logs each one. Zero in a
+    /// correct engine.
+    pub fn misuse_count(&self) -> u32 {
+        self.misuses.get()
+    }
+
+    fn misuse(&self, what: &str, handle: TextureHandle) {
+        self.misuses.set(self.misuses.get().saturating_add(1));
+        report_misuse(what, handle);
+    }
+
+    /// Whether `handle` still names the texture it was handed out for.
+    fn is_current(&self, handle: TextureHandle) -> bool {
+        self.generations.get(handle.index()) == Some(&handle.generation())
+    }
+
+    /// The entry `handle` names, or `None` for a handle whose slot has had
+    /// a new owner since (a misuse) or whose texture was deleted.
+    fn entry(&self, handle: TextureHandle) -> Option<&TextureEntry> {
+        if handle == TextureHandle::NONE {
+            return None;
+        }
+        if !self.is_current(handle) {
+            self.misuse("used after its slot was reused", handle);
+            return None;
+        }
+        self.entries.get(handle.index()).and_then(|e| e.as_ref())
     }
 
     /// Return a texture to the pool. Cheap (no gl parameter, no syscalls).
     /// Excess free entries are reaped at the start of the next `acquire`
     /// by `evict_excess_free_entries`.
     pub fn release(&mut self, handle: TextureHandle) {
-        if let Some(entry) = self.entries.get_mut(handle.0).and_then(|e| e.as_mut()) {
+        if !self.is_current(handle) {
+            self.misuse("released after its slot was reused", handle);
+            return;
+        }
+        if let Some(entry) = self.entries.get_mut(handle.index()).and_then(|e| e.as_mut()) {
             if !entry.in_use {
+                self.misuses.set(self.misuses.get().saturating_add(1));
                 report_misuse("released twice", handle);
+                return;
             }
             entry.in_use = false;
             self.release_count += 1;
@@ -294,13 +359,15 @@ impl TexturePool {
     /// until the pool's bound on free texels (`pool_policy`) reached them,
     /// which while much is in use can be a while; this frees them now.
     pub fn delete(&mut self, handle: TextureHandle) {
-        let gl = &self.gl;
-        let Some(slot) = self.entries.get_mut(handle.0) else { return };
-        let Some(entry) = slot.take() else { return };
-        if !entry.in_use {
-            report_misuse("deleted after release", handle);
+        if !self.is_current(handle) {
+            self.misuse("deleted after its slot was reused", handle);
+            return;
         }
-        gl.delete_texture(Some(&entry.texture));
+        let Some(entry) = self.entries.get_mut(handle.index()).and_then(Option::take) else { return };
+        if !entry.in_use {
+            self.misuse("deleted after release", handle);
+        }
+        self.gl.delete_texture(Some(&entry.texture));
     }
 
     /// Delete the free entries `pool_policy` says to: above two of a size,
@@ -330,16 +397,16 @@ impl TexturePool {
     }
 
     pub fn get(&self, handle: TextureHandle) -> Option<&WebGlTexture> {
-        let entry = self.entries.get(handle.0).and_then(|e| e.as_ref())?;
+        let entry = self.entry(handle)?;
         if !entry.in_use {
-            report_misuse("read after release", handle);
+            self.misuse("read after release", handle);
         }
         Some(&entry.texture)
     }
 
     /// The texture an upload writes: only a four-channel one takes RGBA rows.
     fn uploadable(&self, handle: TextureHandle) -> Result<&WebGlTexture, String> {
-        let entry = self.entries.get(handle.0).and_then(|e| e.as_ref()).ok_or("Texture not found")?;
+        let entry = self.entry(handle).ok_or("Texture not found")?;
         if entry.channels != Channels::Rgba {
             return Err("only a four-channel texture can be uploaded to".to_string());
         }
@@ -347,14 +414,14 @@ impl TexturePool {
     }
 
     pub fn get_size(&self, handle: TextureHandle) -> Option<(u32, u32)> {
-        self.entries.get(handle.0).and_then(|e| e.as_ref()).map(|e| (e.width, e.height))
+        self.entry(handle).map(|e| (e.width, e.height))
     }
 
     /// Set NEAREST filtering on a texture (for system textures that are always
     /// sampled at exact texel centers — avoids interpolation precision issues).
     pub fn set_nearest_filter(&self, handle: TextureHandle) {
         let gl = &self.gl;
-        if let Some(entry) = self.entries.get(handle.0).and_then(|e| e.as_ref()) {
+        if let Some(entry) = self.entry(handle) {
             let _bound = BoundTexture::bind(gl, &entry.texture);
             gl.tex_parameteri(
                 WebGl2RenderingContext::TEXTURE_2D,
@@ -372,7 +439,7 @@ impl TexturePool {
     /// Make sampling outside [0, 1] tile the texture instead of clamping.
     pub fn set_repeat_wrap(&self, handle: TextureHandle) {
         let gl = &self.gl;
-        if let Some(entry) = self.entries.get(handle.0).and_then(|e| e.as_ref()) {
+        if let Some(entry) = self.entry(handle) {
             let _bound = BoundTexture::bind(gl, &entry.texture);
             gl.tex_parameteri(
                 WebGl2RenderingContext::TEXTURE_2D,
@@ -392,7 +459,7 @@ impl TexturePool {
     /// on clamping says so.
     pub fn set_clamp_wrap(&self, handle: TextureHandle) {
         let gl = &self.gl;
-        if let Some(entry) = self.entries.get(handle.0).and_then(|e| e.as_ref()) {
+        if let Some(entry) = self.entry(handle) {
             let _bound = BoundTexture::bind(gl, &entry.texture);
             gl.tex_parameteri(
                 WebGl2RenderingContext::TEXTURE_2D,
@@ -409,7 +476,7 @@ impl TexturePool {
 
     pub fn set_linear_filter(&self, handle: TextureHandle) {
         let gl = &self.gl;
-        if let Some(entry) = self.entries.get(handle.0).and_then(|e| e.as_ref()) {
+        if let Some(entry) = self.entry(handle) {
             let _bound = BoundTexture::bind(gl, &entry.texture);
             gl.tex_parameteri(
                 WebGl2RenderingContext::TEXTURE_2D,
@@ -745,7 +812,7 @@ fn tex_sub_image_2d_f32(
 /// which fails any e2e test that hits it.
 #[cfg(debug_assertions)]
 fn report_misuse(what: &str, handle: TextureHandle) {
-    crate::host::log(crate::host::LogLevel::Error, &format!("[texture-pool] handle {} {what}", handle.0));
+    crate::host::log(crate::host::LogLevel::Error, &format!("[texture-pool] handle {handle:?} {what}"));
 }
 
 #[cfg(not(debug_assertions))]

@@ -4,9 +4,7 @@ use lopsy_core::half::f32_to_f16;
 
 use crate::gpu::pool_policy::{self, FreeTexture};
 use crate::gpu::Channels;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct TextureHandle(pub usize);
+pub use crate::gpu::TextureHandle;
 
 /// A pooled texture of four channels is `rgba16float`; of fewer,
 /// `rg16float` or `r16float` ([`format`]). WebGPU guarantees each can be
@@ -57,6 +55,12 @@ pub struct TexturePool {
     /// `None` slots are tombstones for deleted textures. Handles index into
     /// this vector, so entries are replaced in place and never shifted.
     entries: Vec<Option<TextureEntry>>,
+    /// Each slot's generation (`TextureHandle`), bumped by every acquire of
+    /// it; kept through a tombstone so a handle to a deleted texture stays
+    /// stale once its slot is used again.
+    generations: Vec<u32>,
+    /// Misuses of a handle seen so far ([`Self::misuse_count`]).
+    misuses: Cell<u32>,
     /// Releases so far: each release stamps its entry with the next value.
     release_count: u64,
     max_size: u32,
@@ -89,6 +93,8 @@ impl TexturePool {
         let sampler = |is_nearest, is_repeat| make_sampler(device, Sampling { is_nearest, is_repeat });
         Self {
             entries: Vec::new(),
+            generations: Vec::new(),
+            misuses: Cell::new(0),
             release_count: 0,
             max_size,
             device: device.clone(),
@@ -146,7 +152,7 @@ impl TexturePool {
                 entry.in_use = true;
                 entry.clear_pending.set(true);
             }
-            return Ok(TextureHandle(index));
+            return Ok(self.hand_out(index));
         }
 
         // A zero-sized texture is not allowed; the engine's sizes are the
@@ -184,18 +190,51 @@ impl TexturePool {
             }
             None => {
                 self.entries.push(entry);
+                self.generations.push(0);
                 self.entries.len() - 1
             }
         };
-        Ok(TextureHandle(index))
+        Ok(self.hand_out(index))
+    }
+
+    /// A handle to slot `index` with a new generation: every handle to it
+    /// from before is stale from here.
+    fn hand_out(&mut self, index: usize) -> TextureHandle {
+        let generation = &mut self.generations[index];
+        *generation = generation.wrapping_add(1).max(1);
+        TextureHandle::new(index, *generation)
+    }
+
+    /// Misuses of a handle so far: a release, delete or read of a handle
+    /// already released, or of one whose slot has a new owner. Counted in
+    /// every build; a development build also logs each one. Zero in a
+    /// correct engine.
+    pub fn misuse_count(&self) -> u32 {
+        self.misuses.get()
+    }
+
+    fn misuse(&self, what: &str, handle: TextureHandle) {
+        self.misuses.set(self.misuses.get().saturating_add(1));
+        report_misuse(what, handle);
+    }
+
+    /// Whether `handle` still names the texture it was handed out for.
+    fn is_current(&self, handle: TextureHandle) -> bool {
+        self.generations.get(handle.index()) == Some(&handle.generation())
     }
 
     /// Return a texture to the pool. Excess free entries are destroyed at
     /// the start of the next `acquire` (`pool_policy`).
     pub fn release(&mut self, handle: TextureHandle) {
-        if let Some(entry) = self.entries.get_mut(handle.0).and_then(|e| e.as_mut()) {
+        if !self.is_current(handle) {
+            self.misuse("released after its slot was reused", handle);
+            return;
+        }
+        if let Some(entry) = self.entries.get_mut(handle.index()).and_then(|e| e.as_mut()) {
             if !entry.in_use {
+                self.misuses.set(self.misuses.get().saturating_add(1));
                 report_misuse("released twice", handle);
+                return;
             }
             entry.in_use = false;
             self.release_count += 1;
@@ -208,9 +247,13 @@ impl TexturePool {
     /// now, where `release` would keep it until the pool's bound on free
     /// texels reached it.
     pub fn delete(&mut self, handle: TextureHandle) {
-        let Some(entry) = self.entries.get_mut(handle.0).and_then(Option::take) else { return };
+        if !self.is_current(handle) {
+            self.misuse("deleted after its slot was reused", handle);
+            return;
+        }
+        let Some(entry) = self.entries.get_mut(handle.index()).and_then(Option::take) else { return };
         if !entry.in_use {
-            report_misuse("deleted after release", handle);
+            self.misuse("deleted after release", handle);
         }
         entry.texture.destroy();
     }
@@ -237,8 +280,17 @@ impl TexturePool {
         }
     }
 
+    /// The entry `handle` names, or `None` for a handle whose slot has had
+    /// a new owner since (a misuse) or whose texture was deleted.
     fn entry(&self, handle: TextureHandle) -> Option<&TextureEntry> {
-        self.entries.get(handle.0).and_then(|e| e.as_ref())
+        if handle == TextureHandle::NONE {
+            return None;
+        }
+        if !self.is_current(handle) {
+            self.misuse("used after its slot was reused", handle);
+            return None;
+        }
+        self.entries.get(handle.index()).and_then(|e| e.as_ref())
     }
 
     /// The texture, cleared first if a clear is pending: what is read,
@@ -246,7 +298,7 @@ impl TexturePool {
     pub fn get(&self, handle: TextureHandle) -> Option<&wgpu::Texture> {
         let entry = self.entry(handle)?;
         if !entry.in_use {
-            report_misuse("read after release", handle);
+            self.misuse("read after release", handle);
         }
         self.flush(entry);
         Some(&entry.texture)
@@ -436,7 +488,7 @@ fn clear(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureView) {
 
 #[cfg(debug_assertions)]
 fn report_misuse(what: &str, handle: TextureHandle) {
-    crate::host::log(crate::host::LogLevel::Error, &format!("[texture-pool] handle {} {what}", handle.0));
+    crate::host::log(crate::host::LogLevel::Error, &format!("[texture-pool] handle {handle:?} {what}"));
 }
 
 #[cfg(not(debug_assertions))]

@@ -28,6 +28,73 @@ pub use backend::read::take_waiting_on;
 /// `webgl/read.rs`). Every wgpu read answers later already.
 pub use backend::read::deferred;
 
+/// A pooled texture: its slot in the pool, and the slot's generation when
+/// the pool handed it out. Every acquire of a slot, a reused texture's
+/// included, gives it a new generation, so a copy of a handle kept after
+/// its release names nothing once the slot has a new owner: the pool
+/// answers `None` for it, counts a misuse ([`texture_pool::TexturePool::misuse_count`])
+/// and a pass that binds it does not draw, where an index alone named the
+/// new owner's pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TextureHandle {
+    index: u32,
+    generation: u32,
+}
+
+impl TextureHandle {
+    /// A handle no pool hands out (generations start at 1), for state that
+    /// must hold a handle while it holds no texture.
+    pub const NONE: TextureHandle = TextureHandle { index: u32::MAX, generation: 0 };
+
+    pub(in crate::gpu) fn new(index: usize, generation: u32) -> Self {
+        TextureHandle { index: index as u32, generation }
+    }
+
+    pub(in crate::gpu) fn index(self) -> usize {
+        self.index as usize
+    }
+
+    pub(in crate::gpu) fn generation(self) -> u32 {
+        self.generation
+    }
+
+    /// A handle with this slot and generation, for keys in unit tests.
+    #[cfg(test)]
+    pub(crate) fn for_test(index: usize) -> Self {
+        TextureHandle { index: index as u32, generation: 1 }
+    }
+}
+
+/// `f` run with `N` pooled textures of `sizes` (width, height, channels),
+/// each released when `f` returns, whatever it returns: the scratch
+/// textures of a stage without an unwind of its own on every path. When an
+/// acquire fails, those already acquired go back and `f` is not run. `pool`
+/// finds the pool in `owner` (the engine), which `f` gets back whole.
+pub fn with_textures<E, T, const N: usize>(
+    owner: &mut E,
+    pool: fn(&mut E) -> &mut texture_pool::TexturePool,
+    sizes: [(u32, u32, Channels); N],
+    f: impl FnOnce(&mut E, [TextureHandle; N]) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut handles = [TextureHandle::NONE; N];
+    for (i, &(width, height, channels)) in sizes.iter().enumerate() {
+        match pool(owner).acquire_channels(width, height, channels) {
+            Ok(handle) => handles[i] = handle,
+            Err(e) => {
+                for &handle in &handles[..i] {
+                    pool(owner).release(handle);
+                }
+                return Err(e);
+            }
+        }
+    }
+    let result = f(owner, handles);
+    for handle in handles {
+        pool(owner).release(handle);
+    }
+    result
+}
+
 /// How many channels a pooled texture holds. Most hold four; a pass that
 /// writes only one or two values asks for fewer (sharpening's blurred
 /// luminance, the detail statistics and their blurs), which is a half or a

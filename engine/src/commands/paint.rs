@@ -301,7 +301,7 @@ pub fn cache_sub_brush_tip_rgba(engine: &mut EngineInner, index: u32, data: &[u8
 pub fn activate_sub_brush_tip(engine: &mut EngineInner, index: u32, angle: f32, is_color: bool) {
     if engine.brush.saved_primary_tip.is_none() {
         engine.brush.saved_primary_tip = Some((
-            engine.brush.tip_texture.unwrap_or(TextureHandle(usize::MAX)),
+            engine.brush.tip_texture.unwrap_or(TextureHandle::NONE),
             engine.brush.tip_width,
             engine.brush.tip_height,
             engine.brush.tip_is_color,
@@ -324,7 +324,7 @@ pub fn activate_sub_brush_tip(engine: &mut EngineInner, index: u32, angle: f32, 
 
 pub fn deactivate_sub_brush_tip(engine: &mut EngineInner) {
     if let Some((tex, w, h, is_color)) = engine.brush.saved_primary_tip.take() {
-        if tex.0 == usize::MAX {
+        if tex == TextureHandle::NONE {
             engine.brush.tip_texture = None;
         } else {
             engine.brush.tip_texture = Some(tex);

@@ -28,7 +28,7 @@ use crate::gpu::params::develop::{
 };
 use crate::gpu::pass::{Blend, Target};
 use crate::gpu::texture_pool::TextureHandle;
-use crate::gpu::Channels;
+use crate::gpu::{with_textures, Channels};
 
 /// What a blur keeps of its source, and so how many channels its textures
 /// hold (`gpu::Channels`).
@@ -99,17 +99,12 @@ struct Blurred {
 /// the apron covers its reach.
 fn blur(engine: &mut EngineInner, src: TextureHandle, w: u32, h: u32, sigma: f32, keep: Keep) -> Result<Blurred, String> {
     if sigma <= detail::PYRAMID_SIGMA {
-        let a = engine.texture_pool.acquire_channels(w, h, keep.channels())?;
-        let b = match engine.texture_pool.acquire_channels(w, h, keep.channels()) {
-            Ok(b) => b,
-            Err(e) => {
-                engine.texture_pool.release(a);
-                return Err(e);
-            }
-        };
+        let b = engine.texture_pool.acquire_channels(w, h, keep.channels())?;
         let rect = Rect::new(0, 0, w, h);
-        let result = blur_pass(engine, src, a, rect, true, sigma, keep.luma()).and_then(|_| blur_pass(engine, a, b, rect, false, sigma, [0.0; 4]));
-        engine.texture_pool.release(a);
+        let result = with_textures(engine, |e| &mut e.texture_pool, [(w, h, keep.channels())], |engine, [a]| {
+            blur_pass(engine, src, a, rect, true, sigma, keep.luma())?;
+            blur_pass(engine, a, b, rect, false, sigma, [0.0; 4])
+        });
         return match result {
             Ok(()) => Ok(Blurred { texture: b, grid: tile::NO_REGION }),
             Err(e) => {
@@ -137,35 +132,31 @@ fn blur(engine: &mut EngineInner, src: TextureHandle, w: u32, h: u32, sigma: f32
         _ => keep.channels(),
     };
     let a = engine.texture_pool.acquire_channels(lw, lh, channels)?;
-    let b = match engine.texture_pool.acquire_channels(lw, lh, channels) {
-        Ok(b) => b,
-        Err(e) => {
-            engine.texture_pool.release(a);
-            return Err(e);
-        }
-    };
-    if region.is_some() {
-        // Texels outside `rect` are never drawn; zeros keep what a blur or
-        // a bilinear read at its edge picks up finite.
-        engine.gpu().clear(a, [0.0; 4]);
-        engine.gpu().clear(b, [0.0; 4]);
-    }
-    let params = ThumbnailBoxParams {
-        dst_size: [lw as f32, lh as f32],
-        channel: crate::document::thumbnail_gpu::COLOUR,
-        region: engine.region_uniform(),
-    };
-    let drawn = engine
-        .pass(&engine.shaders.thumbnail_box, params)
-        .texture("u_tex", src)
-        .blend(Blend::Off)
-        .viewport(rect.x, rect.y, rect.width as i32, rect.height as i32)
-        .draw(Target::Texture(a));
     let low_sigma = sigma / factor as f32;
-    let result = if drawn { Ok(()) } else { Err("downscale did not draw".to_string()) }
-        .and_then(|_| blur_pass(engine, a, b, rect, true, low_sigma, keep.luma()))
-        .and_then(|_| blur_pass(engine, b, a, rect, false, low_sigma, [0.0; 4]));
-    engine.texture_pool.release(b);
+    let result = with_textures(engine, |e| &mut e.texture_pool, [(lw, lh, channels)], |engine, [b]| {
+        if region.is_some() {
+            // Texels outside `rect` are never drawn; zeros keep what a blur
+            // or a bilinear read at its edge picks up finite.
+            engine.gpu().clear(a, [0.0; 4]);
+            engine.gpu().clear(b, [0.0; 4]);
+        }
+        let params = ThumbnailBoxParams {
+            dst_size: [lw as f32, lh as f32],
+            channel: crate::document::thumbnail_gpu::COLOUR,
+            region: engine.region_uniform(),
+        };
+        let drawn = engine
+            .pass(&engine.shaders.thumbnail_box, params)
+            .texture("u_tex", src)
+            .blend(Blend::Off)
+            .viewport(rect.x, rect.y, rect.width as i32, rect.height as i32)
+            .draw(Target::Texture(a));
+        if !drawn {
+            return Err("downscale did not draw".to_string());
+        }
+        blur_pass(engine, a, b, rect, true, low_sigma, keep.luma())?;
+        blur_pass(engine, b, a, rect, false, low_sigma, [0.0; 4])
+    });
     match result {
         Ok(()) => Ok(Blurred { texture: a, grid: engine.region_uniform() }),
         Err(e) => {
