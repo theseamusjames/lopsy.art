@@ -5,7 +5,7 @@
  * and then the journal past its vector.
  */
 
-import { gunzipText, gzipText, DecodeError } from './gzip';
+import { gunzipText, gzipText, DecodeError, EncodeLimitError } from './gzip';
 import { parseHlc } from './hlc';
 import { isDeviceId } from './ids';
 import { MergeStore, type SerializedStore } from './merge-store';
@@ -72,8 +72,38 @@ export function isVersionVector(value: unknown): value is VersionVector {
   );
 }
 
+/**
+ * Thrown by `encodeSnapshot` when the library is too large for a snapshot
+ * any device would load. Nothing is lost: devices read the journal instead.
+ */
+export class SnapshotTooLargeError extends Error {
+  constructor(detail: string, options?: { cause?: unknown }) {
+    super(`The library is too large for a snapshot (${detail}); new devices read the whole journal instead`, options);
+    this.name = 'SnapshotTooLargeError';
+  }
+}
+
+/** Throws `SnapshotTooLargeError` rather than write a snapshot no reader would load. */
 export async function encodeSnapshot(data: SnapshotData): Promise<Blob> {
-  return gzipText(JSON.stringify(data));
+  let text: string;
+  try {
+    text = JSON.stringify(data);
+  } catch (error) {
+    // Past the engine's longest string (2^29 characters in V8): far past what readers take.
+    if (error instanceof RangeError) throw new SnapshotTooLargeError('longer than one string can hold', { cause: error });
+    throw error;
+  }
+  let blob: Blob;
+  try {
+    blob = await gzipText(text, MAX_SNAPSHOT_BYTES);
+  } catch (error) {
+    if (error instanceof EncodeLimitError) throw new SnapshotTooLargeError(`${error.bytes} bytes of JSON; readers take ${MAX_SNAPSHOT_BYTES}`);
+    throw error;
+  }
+  if (blob.size > MAX_SNAPSHOT_COMPRESSED_BYTES) {
+    throw new SnapshotTooLargeError(`${blob.size} bytes gzipped; readers take ${MAX_SNAPSHOT_COMPRESSED_BYTES}`);
+  }
+  return blob;
 }
 
 /** Throws `DecodeError` on anything unreadable or malformed. */

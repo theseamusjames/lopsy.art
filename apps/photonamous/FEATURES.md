@@ -1915,15 +1915,31 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   storage; other devices' changes are merged in, in any order, with the
   same result. The header shows the state (saved, changes waiting,
   offline, needs attention); the **Saving and storage** panel shows
-  changes waiting, when it last saved, where the library is stored and
-  how much space it uses, with **Save now** and **Try again**.
+  changes waiting, whether every change is saved on this device, when it
+  last saved, where the library is stored and how much space it uses,
+  with **Save now** and **Try again**. A change that cannot be saved on
+  the device (a write failing, or hanging for a minute) keeps the state
+  at "Saving stopped" until one succeeds. When the Drive is full, saving
+  stops with "Your Drive is full" and is not tried again on a timer;
+  **Try again** goes on once space is freed. Under "Could not sync
+  everything" the panel lists what sync could not read or do: another
+  device's journal file that cannot be read (its changes are missing
+  here; it is recorded once, kept on the device and moved past, so later
+  changes still arrive), bad lines, a refused change feed, failed
+  roll-ups.
 - **One tab per library.** A second tab that opens the same library takes
-  it over, and the first says so and stops writing.
+  it over, and the first says so and stops writing: a change the first
+  tab saves on the device after the second has claimed the library is
+  refused, so it never overwrites the second tab's. A browser without
+  Web Locks cannot open a library.
 - **Offline.** In production builds a service worker keeps the app
   shell, so the app starts without a connection; of the editor's two
   engine builds (WebGPU and WebGL) it keeps the one the browser uses,
   once the editor or an import has started it online; changes wait in the
-  device's queue and are saved when storage is reachable again. Photonamous
+  device's queue and are saved when storage is reachable again, at once
+  when the browser reports the network is back. Other devices' changes
+  are read every 30 seconds while the tab is visible and every 5 minutes
+  while it is hidden. Photonamous
   whose originals are kept on the device can be edited offline.
 - **Originals on the device.** An original is downloaded in 8 MB
   pieces into the device's cache and checked as it comes, so a dropped

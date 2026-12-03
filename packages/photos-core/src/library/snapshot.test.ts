@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DecodeError, gzipText } from './gzip';
 import { encodeHlc } from './hlc';
 import { MergeStore } from './merge-store';
@@ -7,7 +7,9 @@ import {
   encodeSnapshot,
   listSnapshots,
   loadNewestSnapshot,
+  MAX_SNAPSHOT_BYTES,
   parseSnapshotName,
+  SnapshotTooLargeError,
   snapshotName,
   writeSnapshot,
   type SnapshotData,
@@ -59,6 +61,19 @@ describe('snapshot encoding', () => {
     }
     await expect(decodeSnapshot(await gzipText('{oops'))).rejects.toBeInstanceOf(DecodeError);
     await expect(decodeSnapshot(new Blob(['raw']))).rejects.toBeInstanceOf(DecodeError);
+  });
+
+  it('refuses to write a snapshot no reader would load', async () => {
+    // A state past the engine's longest string.
+    const stringify = vi.spyOn(JSON, 'stringify').mockImplementationOnce(() => {
+      throw new RangeError('Invalid string length');
+    });
+    await expect(encodeSnapshot(data('dev-a', 10))).rejects.toBeInstanceOf(SnapshotTooLargeError);
+    stringify.mockRestore();
+    // Past the readers' cap on JSON.
+    const big = data('dev-a', 10);
+    const padded = { ...big, pad: 'x'.repeat(MAX_SNAPSHOT_BYTES) } as SnapshotData;
+    await expect(encodeSnapshot(padded)).rejects.toThrow(/too large for a snapshot/);
   });
 });
 

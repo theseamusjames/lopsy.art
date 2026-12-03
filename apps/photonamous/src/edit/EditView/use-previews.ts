@@ -53,19 +53,27 @@ export function usePreviews(
   }, [version.id]);
   const callbackRef = useRef(onPreviewRendered);
   callbackRef.current = onPreviewRendered;
+  // The version on show, so a render queued for one does not run, or count, once another is open.
+  const shownVersion = useRef(version.id);
+  shownVersion.current = version.id;
   const job = useRef<Promise<void> | null>(null);
 
   const refreshPreviews = useCallback(
     (recipe: Recipe): Promise<void> => {
       const callback = callbackRef.current;
       const hash = recipeHash(recipe);
+      const versionId = shownVersion.current;
       if (!engine || !callback || !isPreviewStale(previewed.current, hash)) return Promise.resolve();
       // A profile the user added that is still being read: the preview waits for it (the effect below runs again then).
       if (waitsForCameraProfile(recipe.profile.id)) return Promise.resolve();
       const run = async () => {
+        // Asked for while a render of the same edit was under way (the settle timer and a leave), or for a version
+        // since left: the previews are already made. Rendered again, a version left would take the next one's place
+        // in `previewed`, and the next photo, at the same edit, would never get its own.
+        if (shownVersion.current !== versionId || !isPreviewStale(previewed.current, hash)) return;
         try {
           const previews = await renderPreviews(engine, recipe, isMobileNow() ? 'held' : 'load');
-          previewed.current = { thumbHash: previews.recipeHash, screenHash: previews.recipeHash };
+          if (shownVersion.current === versionId) previewed.current = { thumbHash: previews.recipeHash, screenHash: previews.recipeHash };
           callback(previews);
         } catch (err) {
           console.warn('Photonamous: previews could not be rendered', err);

@@ -8,7 +8,7 @@
 
 import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
 import { isStorageError } from '../storage/errors';
-import { decodeSegment, encodeSegment, parseSegmentName, SEGMENT_MIME_TYPE, segmentName } from './journal';
+import { decodeSegment, encodeSegmentLines, nextSegmentLines, parseSegmentName, SEGMENT_MIME_TYPE, segmentName } from './journal';
 import { ROLES } from './layout';
 import type { OpEnvelope } from './types';
 
@@ -110,23 +110,35 @@ export async function rollUpSegments(options: {
       }
       if (!readable) break;
     }
-    // Never replace segments with a roll-up that would lose an op.
-    if (!readable || bySeq.size !== last - first + 1) {
+    // Never replace segments with a roll-up that would lose an op. A segment may hold fewer ops
+    // than its range: the rest of the range is a gap its writer closed (sync.ts flush).
+    if (!readable) {
       problems.push(`Skipped roll-up of ${segmentName(first, last)}: its segments are not all readable`);
       continue;
     }
     const ops = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
-    const name = segmentName(first, last);
-    await adapter.createFile(
-      {
-        parentId: folderId,
-        name,
-        mimeType: SEGMENT_MIME_TYPE,
-        properties: { 'lp.lib': libraryId, 'lp.role': ROLES.segment, 'lp.device': deviceId },
-      },
-      await encodeSegment(ops),
-    );
-    created.push(name);
+    // Cut as flush cuts, so a run of small segments of large ops never makes a file no reader opens.
+    // The pieces cover the run's whole range, gaps included, each starting where the one before ended.
+    let from = 0;
+    let start = first;
+    // At least one piece, even of no ops: a run that is all closed gap still needs its range covered.
+    do {
+      const lines = nextSegmentLines(ops, from);
+      from += lines.length;
+      const end = from === ops.length ? last : (ops[from - 1] as OpEnvelope).seq;
+      const name = segmentName(start, end);
+      await adapter.createFile(
+        {
+          parentId: folderId,
+          name,
+          mimeType: SEGMENT_MIME_TYPE,
+          properties: { 'lp.lib': libraryId, 'lp.role': ROLES.segment, 'lp.device': deviceId },
+        },
+        await encodeSegmentLines(lines),
+      );
+      created.push(name);
+      start = end + 1;
+    } while (from < ops.length);
     for (const seg of r) if (await deleteQuietly(adapter, seg.file.id)) deleted += 1;
   }
   return { created, deleted, problems };

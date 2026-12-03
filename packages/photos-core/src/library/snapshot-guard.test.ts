@@ -62,4 +62,21 @@ describe('snapshot crash marker', () => {
     expect(await store.getMarker(`loading-snapshot:${a.libraryId}`)).toBeNull();
     expect(await store.getMarker(`bad-snapshots:${a.libraryId}`)).toBeNull();
   });
+
+  it('clears the marker when the open fails after the snapshot loaded', async () => {
+    const adapter = new TestAdapter();
+    const a = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: false, snapshotEvery: 1 });
+    a.setSetting('x', 1);
+    await a.syncNow();
+    // The first write on a new device saves the state it just loaded; here the disk is full.
+    const store = new MemoryLocalStore();
+    const write = store.write.bind(store);
+    store.write = () => Promise.reject(new Error('disk full'));
+    await expect(openLibrary({ adapter, store, autoSync: false })).rejects.toThrow('disk full');
+    expect(await store.getMarker(`loading-snapshot:${a.libraryId}`)).toBeNull();
+    store.write = write;
+    const c = await openLibrary({ adapter, store, autoSync: false });
+    expect(c.getView().settings.get('x')).toBe(1);
+    expect(await store.getMarker(`bad-snapshots:${a.libraryId}`)).toBeNull();
+  });
 });

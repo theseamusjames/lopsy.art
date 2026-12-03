@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { SyncStatus } from '@lopsy/photos-core/library/types';
-import { describeDownload, describePreviewRefresh, downloadAnnouncement, previewAnnouncement, syncAnnouncement } from './sync-words';
+import {
+  describeDeviceSave,
+  describeDownload,
+  describePreviewRefresh,
+  downloadAnnouncement,
+  listProblems,
+  previewAnnouncement,
+  syncAnnouncement,
+} from './sync-words';
 
 const base = { total: 1200, done: 300, failed: 0, downloadedBytes: 0 };
 
@@ -20,6 +28,28 @@ describe('describePreviewRefresh', () => {
     expect(describePreviewRefresh({ pending: 3, paused: false, failed: 0 })).toBe('Updating 3 previews.');
     expect(describePreviewRefresh({ pending: 1, paused: true, failed: 0 })).toBe('1 preview to update after editing.');
     expect(describePreviewRefresh({ pending: 0, paused: false, failed: 2 })).toBe('2 could not be updated.');
+  });
+});
+
+describe('saving on this device and problems', () => {
+  const status = (savedOnDevice?: boolean): SyncStatus => ({
+    state: 'idle',
+    pendingOps: 0,
+    lastSyncedAt: null,
+    error: null,
+    ...(savedOnDevice === undefined ? {} : { savedOnDevice }),
+  });
+
+  it('says whether changes are kept on this device', () => {
+    expect(describeDeviceSave(status(true))).toBe('Saved');
+    expect(describeDeviceSave(status(false))).toBe('Not saved yet');
+    expect(describeDeviceSave(status())).toBeNull();
+  });
+
+  it('lists the newest problems first, and counts the rest', () => {
+    expect(listProblems(undefined)).toEqual({ shown: [], more: 0 });
+    const many = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'];
+    expect(listProblems(many)).toEqual({ shown: ['p7', 'p6', 'p5', 'p4', 'p3'], more: 2 });
   });
 });
 

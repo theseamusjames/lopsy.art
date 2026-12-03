@@ -20,7 +20,7 @@ import {
 } from './lock';
 import { isStorageError } from '../storage/errors';
 import { notifyAll } from '../listeners';
-import { EMPTY_BOOKKEEPING, type LocalStore, type SyncBookkeeping } from './local-store';
+import { EMPTY_BOOKKEEPING, ownerMarker, type LocalStore, type SyncBookkeeping } from './local-store';
 import { MergeStore, type RecipeWrite } from './merge-store';
 import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '../export/types';
 import { BUILT_IN_PREFIX, isStarterExportPreset, isStarterPreset, PresetTooLargeError, presetFits } from './presets';
@@ -1077,9 +1077,11 @@ class Session implements PhotosLibrarySession {
       envelopes.push(env);
       seq += 1;
     }
+    // Queued before anything is committed: if queueing throws, no seq is spent and nothing is applied,
+    // so this tab never shows a change other devices will not get.
+    this.engine.enqueue(envelopes, seq);
     this.nextSeq = seq;
     const changed = this.merge.applyOps(envelopes);
-    this.engine.enqueue(envelopes, this.nextSeq);
     if (this.cache.defer(changed)) this.notify();
     return envelopes;
   }
@@ -1230,10 +1232,16 @@ async function bootstrap(
   };
 }
 
+export const NO_WEB_LOCKS_MESSAGE =
+  'This browser cannot keep two tabs from writing the library at once (it has no Web Locks). Update it to open the library.';
+
+/** Web Locks in a browser, which refuses to open without them; outside a browser (tests, Node), none needed. */
 function defaultLock(): LibraryLock {
   const nav: unknown = typeof navigator === 'undefined' ? undefined : navigator;
   const hasLocks = typeof nav === 'object' && nav !== null && 'locks' in nav && nav.locks !== undefined;
-  return hasLocks ? new WebLocksLibraryLock() : new NoopLibraryLock();
+  if (hasLocks) return new WebLocksLibraryLock();
+  if (typeof document !== 'undefined') throw new Error(NO_WEB_LOCKS_MESSAGE);
+  return new NoopLibraryLock();
 }
 
 function canOpenOffline(error: unknown): boolean {
@@ -1271,15 +1279,23 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
   const handle = await lock.acquire(libraryLockName(layout.libraryId), { steal: options.takeOver === true });
   if (!handle) throw new LibraryBusyError();
 
+  let snapshotLoaded = false;
   try {
+    // Claimed before loading: a write the old tab started earlier commits first (IndexedDB runs
+    // overlapping read-write transactions in order), and any it starts later is refused.
+    const owner = newId(now());
+    await store.setMarker(ownerMarker(layout.libraryId), owner);
     const saved = await store.load(layout.libraryId);
     let deviceId: string;
     let nextSeq: number;
     let merge: MergeStore | null = null;
     let bookkeeping: SyncBookkeeping;
     let outbox: readonly OpEnvelope[] = [];
-    const fromStorage = async () =>
-      online ? bootstrap(adapter, layout, store) : { merge: new MergeStore(), bookkeeping: EMPTY_BOOKKEEPING };
+    const fromStorage = async () => {
+      const fresh = online ? await bootstrap(adapter, layout, store) : { merge: new MergeStore(), bookkeeping: EMPTY_BOOKKEEPING };
+      snapshotLoaded = true;
+      return fresh;
+    };
     if (saved) {
       deviceId = saved.deviceId;
       outbox = saved.outbox;
@@ -1299,14 +1315,14 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
         bookkeeping = { ...fresh.bookkeeping, flushedSeq: bookkeeping.flushedSeq };
       }
       merge.applyOps(outbox);
-      if (online) await store.write(layout.libraryId, { layout });
+      if (online) await store.write(layout.libraryId, { layout, owner });
     } else {
       deviceId = newId(now());
       nextSeq = 1;
       const fresh = await fromStorage();
       merge = fresh.merge;
       bookkeeping = fresh.bookkeeping;
-      await store.write(layout.libraryId, { deviceId, nextSeq, state: merge.serialize(), sync: bookkeeping, layout });
+      await store.write(layout.libraryId, { deviceId, nextSeq, state: merge.serialize(), sync: bookkeeping, layout, owner });
     }
 
     const clock = new HybridClock(deviceId, now);
@@ -1319,7 +1335,7 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
         throw new Error('The library in storage is not the one this device opened before.');
       }
       if (ensured.manifest.schemaVersion > LIBRARY_SCHEMA_VERSION) session.markReadOnly();
-      await store.write(libraryId, { layout: ensured.layout });
+      await store.write(libraryId, { layout: ensured.layout, owner });
       session.updateLayout(ensured.layout);
       session.syncEngine.setOtherJournals(ensured.otherJournals.map((j) => j.journalId));
       return ensured.layout;
@@ -1343,6 +1359,7 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
           appVersion: options.appVersion ?? '0.0.0',
           store: mergeStore,
           local: store,
+          owner,
           bookkeeping,
           outbox,
           now,
@@ -1363,6 +1380,9 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
     session.syncEngine.start();
     return session;
   } catch (error) {
+    // The marker stands for a snapshot that killed the tab. One that loaded, followed by an error
+    // (the first state write failing, say), must not be skipped next time.
+    if (snapshotLoaded) await store.setMarker(loadingKey(layout.libraryId), null).catch(() => undefined);
     handle.release();
     throw error;
   }

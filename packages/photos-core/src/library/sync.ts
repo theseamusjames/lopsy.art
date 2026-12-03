@@ -11,13 +11,15 @@ import { notifyAll } from '../listeners';
 import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
 import { withSignal } from '../storage/with-signal';
 import { DecodeError } from './gzip';
+import { isTooFarAhead } from './hlc';
 import { isDeviceId } from './ids';
-import { decodeSegment, encodeSegment, parseSegmentName, SEGMENT_MIME_TYPE, segmentName } from './journal';
+import { decodeSegment, encodeSegmentLines, nextSegmentLines, parseSegmentName, SEGMENT_MIME_TYPE, segmentName } from './journal';
 import { ROLES } from './layout';
-import type { LocalStore, LocalStorePatch, SyncBookkeeping } from './local-store';
+import { LibraryTakenOverError, type LocalStore, type LocalStorePatch, type SyncBookkeeping } from './local-store';
+import { LOCK_LOST_MESSAGE } from './lock';
 import type { ChangedEntity, MergeStore, SerializedStore } from './merge-store';
 import { rollUpSegments } from './rollup';
-import { snapshotName, writeSnapshot } from './snapshot';
+import { snapshotName, SnapshotTooLargeError, writeSnapshot } from './snapshot';
 import type { Json, LibraryLayout, OpEnvelope, SyncStatus } from './types';
 
 export interface SyncTimers {
@@ -33,25 +35,61 @@ export const DEFAULT_TIMERS: SyncTimers = {
   clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
+/** What the engine needs to know about the page it runs in. */
+export interface SyncEnvironment {
+  /** Whether the page is in the background. */
+  hidden(): boolean;
+  /** Calls `online` when the network comes back and `visible` when the page is shown; returns a stop function. */
+  watch(listeners: { readonly online: () => void; readonly visible: () => void }): () => void;
+}
+
+/** The browser page, read at call time; outside a browser, never hidden and never told anything. */
+export const PAGE_ENVIRONMENT: SyncEnvironment = {
+  hidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+  watch: ({ online, visible }) => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return () => undefined;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') visible();
+    };
+    window.addEventListener('online', online);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('online', online);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  },
+};
+
 export const SYNC_INTERVALS = {
   /** Flush this long after the last change... */
   flushDebounceMs: 2_000,
   /** ...but no later than this after the first unflushed one. */
   flushMaxDelayMs: 30_000,
+  /** Pull this often while the page is visible... */
   pullEveryMs: 30_000,
+  /** ...and this often while it is hidden (spec 6.5). */
+  hiddenPullEveryMs: 5 * 60_000,
   retryMinMs: 2_000,
   retryMaxMs: 60_000,
-  /** The merged state is saved on the device at most this often while flushing. */
-  stateSaveMs: 30_000,
   /** `devices/<id>.json` is rewritten at most this often on flush. */
   deviceFileMs: 5 * 60_000,
+  /** A device write that has not settled by then counts as failed (a hung IndexedDB transaction). */
+  deviceWriteTimeoutMs: 60_000,
 } as const;
 
 export const NEWER_APP_MESSAGE = 'Another device uses a newer version of Photonamous. Reload to update.';
 
-/** Segments hold at most this many ops, so one huge import does not make one huge file. */
-const MAX_OPS_PER_SEGMENT = 10_000;
+/**
+ * Device writes append at most this many outbox ops per transaction: an
+ * IndexedDB transaction's cost grows faster than its size (Chromium: 10,000
+ * puts commit in 0.2 s, 100,000 in 18 s).
+ */
+export const MAX_OPS_PER_DEVICE_WRITE = 10_000;
+/** Unasked, the merged state is saved on the device once this many ops are not in the saved one (see saveState). */
+export const STATE_SAVE_OPS = 5_000;
 const MAX_PROBLEMS = 100;
+const MAX_UNREADABLE = 20;
+export const DEVICE_WRITE_FAILED_MESSAGE = 'Could not save changes on this device';
 const DEFAULT_ROLLUP_AT = 20;
 const DEFAULT_FULL_PULL_EVERY = 60;
 
@@ -73,6 +111,8 @@ export interface SyncEngineOptions {
   readonly appVersion: string;
   readonly store: MergeStore;
   readonly local: LocalStore;
+  /** This session's claim on the library (`ownerMarker`); device writes are refused once another tab claims it. */
+  readonly owner?: string;
   readonly bookkeeping: SyncBookkeeping;
   /** The saved outbox. Ops at or below `bookkeeping.flushedSeq` are in storage already. */
   readonly outbox: readonly OpEnvelope[];
@@ -88,6 +128,8 @@ export interface SyncEngineOptions {
   /** List every device folder after this many pulls through the change feed (default 60, 30 minutes). */
   readonly fullPullEvery?: number;
   readonly timers?: SyncTimers;
+  /** The page: hidden or not, back online (default: the browser page, if any). */
+  readonly environment?: SyncEnvironment;
   /** The synced settings, for the readable `settings.json` copy (spec 6.6). */
   readonly settings?: () => Readonly<Record<string, Json>>;
   /** Called after remote ops changed the store. */
@@ -109,6 +151,17 @@ interface PendingPatch {
 interface VectorPair {
   readonly vector: Readonly<Record<string, number>>;
   readonly ahead: Readonly<Record<string, readonly string[]>>;
+}
+
+/**
+ * The highest seq in `ops`. A loop, never `Math.max(...ops)` or
+ * `push(...ops)`: an argument spread past the engine's limit (about
+ * 110,000 in Node, 124,000 in Chromium) throws.
+ */
+function maxSeq(ops: readonly OpEnvelope[], start: number): number {
+  let max = start;
+  for (const op of ops) if (op.seq > max) max = op.seq;
+  return max;
 }
 
 function copyAhead(ahead: Readonly<Record<string, readonly string[]>>): Record<string, string[]> {
@@ -138,6 +191,14 @@ function addToPending(pending: PendingPatch, patch: LocalStorePatch, stateVector
   if (patch.layout !== undefined) pending.layout = patch.layout;
 }
 
+/** A pending write as one patch; the bookkeeping saved with it claims only `vector` (what the saved state holds). */
+function toPatch(p: PendingPatch, vector: VectorPair): LocalStorePatch {
+  const patch = pendingAsPatch(p);
+  return patch.sync === undefined
+    ? patch
+    : { ...patch, sync: { ...patch.sync, vector: { ...vector.vector }, appliedAhead: copyAhead(vector.ahead) } };
+}
+
 function pendingAsPatch(p: PendingPatch): LocalStorePatch {
   return {
     ...(p.deviceId !== undefined ? { deviceId: p.deviceId } : {}),
@@ -151,6 +212,7 @@ function pendingAsPatch(p: PendingPatch): LocalStorePatch {
 }
 
 type Bookkeeping = {
+  unreadable: string[];
   vector: Record<string, number>;
   appliedAhead: Record<string, string[]>;
   snapshot: string | null;
@@ -160,14 +222,27 @@ type Bookkeeping = {
   changeCursor: string | null;
 };
 
-/** auth: needs the user; network and rate limits: offline, retried; anything else: an error. */
+export const STORAGE_FULL_MESSAGE = 'Your Drive is full. Free up space, then choose Try again.';
+
+/** Whether storage refused a write because it is full: retrying on a timer cannot help. */
+export function isStorageFull(error: unknown): boolean {
+  return isStorageError(error) && error.code === 'quota-exceeded';
+}
+
+/** auth: needs the user; network and rate limits: offline, retried; full: stopped; anything else: an error. */
 export function classify(error: unknown): { state: 'paused' | 'offline' | 'error'; error: string } {
   const message = error instanceof Error ? error.message : String(error);
+  if (isStorageFull(error)) return { state: 'error', error: STORAGE_FULL_MESSAGE };
   if (isStorageError(error) && error.code === 'auth') return { state: 'paused', error: message };
   if (isStorageError(error) && (error.code === 'network' || error.code === 'rate-limited')) {
     return { state: 'offline', error: message };
   }
   return { state: 'error', error: message };
+}
+
+/** An unreadable journal file, in words for the sync panel. */
+function unreadableProblem(entry: string): string {
+  return `Changes from another device could not be read and are missing here (${entry}).`;
 }
 
 export class SyncEngine {
@@ -195,7 +270,8 @@ export class SyncEngine {
   private retryDelay: number = SYNC_INTERVALS.retryMinMs;
   private closed = false;
   private stateDirty = false;
-  private lastStateSave: number;
+  /** Ops applied to the store (made here or pulled) since the state was last saved on the device. */
+  private opsSinceStateSave = 0;
   private newerSeen = false;
   /** Starts high so a session's first pull lists every folder (and retries segments it skipped before). */
   private pullsSinceFull = Number.POSITIVE_INFINITY;
@@ -210,10 +286,19 @@ export class SyncEngine {
   private savedVector: VectorPair;
   private settingsDirty = false;
   private settingsFileId: FileId | null = null;
-  /** The latest segments or lines that could not be read, for diagnostics. */
+  /** The latest segments or lines that could not be read, for diagnostics (also `status.problems`). */
   readonly problems: string[] = [];
   /** Ends every storage call in flight: `lose` fires it at once, `close` after a grace. */
   private readonly abort = new AbortController();
+  /** Why the last device write failed; null once one succeeds. */
+  private deviceError: string | null = null;
+  /** Storage refused a write as full; nothing is tried again until the user asks. */
+  private storageFull = false;
+  private readonly environment: SyncEnvironment;
+  /** Stops listening to the page; set while started. */
+  private unwatch: (() => void) | null = null;
+  /** When the last sync finished well (ms), to time the pull after the page is shown again. */
+  private lastSyncAt: number | null = null;
 
   constructor(options: SyncEngineOptions) {
     this.o = { ...options, adapter: withSignal(options.adapter, this.abort.signal) };
@@ -222,12 +307,12 @@ export class SyncEngine {
     this.ready = options.ensure === undefined;
     this.readOnly = options.readOnly === true;
     this.timers = options.timers ?? DEFAULT_TIMERS;
+    this.environment = options.environment ?? PAGE_ENVIRONMENT;
     const b = options.bookkeeping;
     this.outbox = options.outbox.filter((op) => op.seq > b.flushedSeq).sort((x, y) => x.seq - y.seq);
     this.committedSeq = options.outbox.reduce((m, op) => Math.max(m, op.seq), b.flushedSeq);
     this.lastEnqueuedSeq = this.committedSeq;
     this.savedVector = copyVector({ vector: b.vector, ahead: b.appliedAhead });
-    this.lastStateSave = options.now();
     this.bk = {
       vector: { ...b.vector },
       appliedAhead: Object.fromEntries(Object.entries(b.appliedAhead).map(([d, names]) => [d, [...names]])),
@@ -236,13 +321,17 @@ export class SyncEngine {
       flushedSeq: b.flushedSeq,
       lastSyncedAt: b.lastSyncedAt,
       changeCursor: b.changeCursor ?? null,
+      unreadable: [...(b.unreadable ?? [])],
     };
+    for (const u of this.bk.unreadable) this.problems.push(unreadableProblem(u));
     this.newerSeen = options.readOnly === true;
     this.status = {
       state: this.newerSeen ? 'error' : 'idle',
       pendingOps: this.outbox.length,
       lastSyncedAt: b.lastSyncedAt,
       error: this.newerSeen ? NEWER_APP_MESSAGE : null,
+      savedOnDevice: true,
+      problems: [...this.problems],
     };
     if (options.initialError !== undefined) this.status = { ...this.status, ...classify(options.initialError) };
   }
@@ -262,6 +351,33 @@ export class SyncEngine {
     if (!this.o.autoSync || this.closed) return;
     this.schedulePull(0);
     if (this.outbox.length > 0) this.scheduleFlush();
+    this.unwatch ??= this.environment.watch({ online: () => this.onOnline(), visible: () => this.onVisible() });
+  }
+
+  private stopWatching(): void {
+    this.unwatch?.();
+    this.unwatch = null;
+  }
+
+  /** The network is back: try now rather than when the retry timer says (up to a minute away). */
+  private onOnline(): void {
+    if (this.closed || this.halted) return;
+    if (this.retryTimer !== null) this.timers.clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.retryDelay = SYNC_INTERVALS.retryMinMs;
+    void this.runSync(false);
+  }
+
+  /** The page is shown again: pull on the visible interval, not the hidden one it was waiting on. */
+  private onVisible(): void {
+    if (this.closed || this.halted) return;
+    const since = this.lastSyncAt === null ? Number.POSITIVE_INFINITY : this.o.now() - this.lastSyncAt;
+    this.schedulePull(Math.max(0, SYNC_INTERVALS.pullEveryMs - since));
+  }
+
+  /** How long to wait between pulls: longer while the page is hidden. */
+  private pullInterval(): number {
+    return this.environment.hidden() ? SYNC_INTERVALS.hiddenPullEveryMs : SYNC_INTERVALS.pullEveryMs;
   }
 
   getStatus(): SyncStatus {
@@ -276,26 +392,36 @@ export class SyncEngine {
   /** Queues ops made on this device. They are already applied to the store. */
   enqueue(ops: readonly OpEnvelope[], nextSeq: number): void {
     if (ops.length === 0) return;
-    this.lastEnqueuedSeq = Math.max(this.lastEnqueuedSeq, ...ops.map((op) => op.seq));
-    this.outbox.push(...ops);
+    this.lastEnqueuedSeq = maxSeq(ops, this.lastEnqueuedSeq);
+    for (const op of ops) this.outbox.push(op);
     this.bk.opsSinceSnapshot += ops.length;
+    this.opsSinceStateSave += ops.length;
     this.stateDirty = true;
     if (ops.some((e) => e.op.kind === 'setting')) this.settingsDirty = true;
     this.persist({ appendOutbox: ops, nextSeq });
-    this.setStatus({ pendingOps: this.outbox.length });
+    this.setStatus({ pendingOps: this.outbox.length, savedOnDevice: this.committedSeq >= this.lastEnqueuedSeq });
     if (this.firstPendingAt === null) this.firstPendingAt = this.o.now();
-    if (this.o.autoSync && !this.closed && this.status.state !== 'paused') this.scheduleFlush();
+    if (this.o.autoSync && !this.closed && !this.halted) this.scheduleFlush();
   }
 
-  /** Writes the outbox and reads other devices' segments now. */
+  /**
+   * Writes the outbox, reads other devices' segments and saves the merged
+   * state on the device, now (the app calls it when the tab is hidden).
+   * Also resumes after storage was full.
+   */
   async syncNow(): Promise<void> {
+    this.storageFull = false;
+    await this.runSync(true);
+  }
+
+  private async runSync(saveState: boolean): Promise<void> {
     await this.exclusive(async () => {
       // Each step stops if another tab took the library over during the one before.
       for (const step of [this.flush, this.pull, this.maybeSnapshot, this.maybeRollUp, this.writeSettings]) {
         if (this.lost) return;
         await step.call(this);
       }
-    }, true);
+    }, saveState);
   }
 
   /**
@@ -306,6 +432,7 @@ export class SyncEngine {
   async close(): Promise<void> {
     this.closed = true;
     this.clearTimers();
+    this.stopWatching();
     const grace = this.timers.setTimeout(() => this.abort.abort(), CLOSE_GRACE_MS);
     try {
       await this.exclusive(() => this.flush(), true);
@@ -328,6 +455,7 @@ export class SyncEngine {
     this.lost = true;
     this.closed = true;
     this.clearTimers();
+    this.stopWatching();
     this.abort.abort();
     this.setStatus({ state: 'error', error: message });
   }
@@ -350,12 +478,11 @@ export class SyncEngine {
         if (this.lost) return;
         this.retryDelay = SYNC_INTERVALS.retryMinMs;
         this.bk.lastSyncedAt = new Date(this.o.now()).toISOString();
-        this.setStatus({
-          state: this.newerSeen ? 'error' : 'idle',
-          error: this.newerSeen ? NEWER_APP_MESSAGE : null,
-          lastSyncedAt: this.bk.lastSyncedAt,
-        });
-        if (this.o.autoSync && !this.closed && this.pullTimer === null) this.schedulePull(SYNC_INTERVALS.pullEveryMs);
+        // A device write that keeps failing stays an error: storage being fine does not make the changes safe.
+        const error = this.newerSeen ? NEWER_APP_MESSAGE : this.deviceError;
+        this.setStatus({ state: error ? 'error' : 'idle', error, lastSyncedAt: this.bk.lastSyncedAt });
+        this.lastSyncAt = this.o.now();
+        if (this.o.autoSync && !this.closed && this.pullTimer === null) this.schedulePull(this.pullInterval());
       } catch (error) {
         if (this.lost) return;
         this.fail(error);
@@ -373,8 +500,15 @@ export class SyncEngine {
   private fail(error: unknown): void {
     const status = classify(error);
     this.setStatus(status);
-    if (status.state === 'paused') this.clearTimers();
+    // A full Drive stays full until the user frees space: no timer tries again, the user does (syncNow).
+    if (isStorageFull(error)) this.storageFull = true;
+    if (status.state === 'paused' || this.storageFull) this.clearTimers();
     else this.scheduleRetry();
+  }
+
+  /** Waiting for the user: to sign in again, or to free space in storage. */
+  private get halted(): boolean {
+    return this.status.state === 'paused' || this.storageFull;
   }
 
   /**
@@ -387,12 +521,17 @@ export class SyncEngine {
     await this.whenDurable().catch(() => undefined);
     for (;;) {
       if (this.lost) return;
-      const batch = this.outbox.filter((op) => op.seq <= this.committedSeq).slice(0, MAX_OPS_PER_SEGMENT);
-      if (batch.length === 0) break;
-      const first = (batch[0] as OpEnvelope).seq;
-      const last = (batch[batch.length - 1] as OpEnvelope).seq;
+      // Committed ops are a prefix of the outbox: device writes commit in seq order.
+      const lines = nextSegmentLines(this.outbox, 0, (op) => op.seq <= this.committedSeq);
+      if (lines.length === 0) break;
+      const last = (this.outbox[lines.length - 1] as OpEnvelope).seq;
+      // Starts right after the last segment. Seqs between that and the first op were spent on
+      // nothing: no op holds them, and none ever will (seqs only grow, and every op not in
+      // storage is in the outbox, which is in seq order). So the segment declares the gap
+      // closed, and readers' vectors pass it instead of waiting for it for good.
+      const first = Math.min((this.outbox[0] as OpEnvelope).seq, this.bk.flushedSeq + 1);
       const folderId = await this.deviceFolder();
-      const content = await encodeSegment(batch);
+      const content = await encodeSegmentLines(lines);
       // A tab that lost the library while this was being prepared must not upload it.
       if (this.lost) return;
       await this.o.adapter.createFile(
@@ -404,7 +543,7 @@ export class SyncEngine {
         },
         content,
       );
-      this.outbox = this.outbox.filter((op) => op.seq > last);
+      this.outbox = this.outbox.slice(lines.length);
       this.bk.flushedSeq = Math.max(this.bk.flushedSeq, last);
       // Joins the vector only if every earlier op of this device is in the state (see ownLag).
       this.markApplied(this.o.deviceId, segmentName(first, last), { firstSeq: first, lastSeq: last });
@@ -585,18 +724,22 @@ export class SyncEngine {
   /**
    * Saves the merged state with the bookkeeping, and drops from the saved
    * outbox the ops that are now both in storage and in the saved state.
+   *
+   * The whole store is serialised and cloned into IndexedDB on the main
+   * thread (1.25 s at 100,000 photos in Chromium), so it is saved only when
+   * asked (`force`: syncNow, which the app calls when the tab is hidden and
+   * on Save now; close) or once `STATE_SAVE_OPS` ops have piled up, never
+   * on the pull timer alone. Nothing is lost meanwhile: the saved outbox
+   * keeps this device's ops, and the saved vector claims only what the
+   * saved state holds, so other devices' ops are read again after a crash.
    */
   private saveState(force: boolean): void {
-    if (!this.stateDirty) {
-      this.persist({ sync: this.bookkeeping() });
-      return;
-    }
-    if (!force && this.o.now() - this.lastStateSave < SYNC_INTERVALS.stateSaveMs) {
+    if (!this.stateDirty || (!force && this.opsSinceStateSave < STATE_SAVE_OPS)) {
       this.persist({ sync: this.bookkeeping() });
       return;
     }
     this.stateDirty = false;
-    this.lastStateSave = this.o.now();
+    this.opsSinceStateSave = 0;
     this.persist(
       { state: this.o.store.serialize(), removeOutboxThrough: this.bk.flushedSeq, sync: this.bookkeeping() },
       copyVector({ vector: this.bk.vector, ahead: this.bk.appliedAhead }),
@@ -638,12 +781,18 @@ export class SyncEngine {
         }
       } catch (error) {
         if (!(error instanceof DecodeError)) throw error;
-        this.report(`${device}/${file.name}: ${error.message}`);
+        // A file is never rewritten, so it will not read better next time. Recorded once and moved
+        // past, so the device's later files join the vector instead of waiting behind it for good.
+        this.recordUnreadable(`${device}/${file.name}: ${error.message}`);
+        this.markApplied(device, file.name, range);
+        applied = true;
         continue;
       }
+      this.checkClock(device, ops);
       const changed = this.o.store.applyOps(ops);
       if (changed.some((c) => c.kind === 'setting')) this.settingsDirty = true;
       this.bk.opsSinceSnapshot += ops.length;
+      this.opsSinceStateSave += ops.length;
       applied = true;
       if (changed.length > 0) this.o.onApplied(changed);
       this.markApplied(device, file.name, range);
@@ -681,14 +830,22 @@ export class SyncEngine {
     await this.whenDurable().catch(() => undefined);
     if (this.committedSeq < this.lastEnqueuedSeq) return;
     const hlc = this.o.stamp();
-    await writeSnapshot(this.o.adapter, this.layout.snapshotsId, {
-      format: 1,
-      libraryId: this.layout.libraryId,
-      device: this.o.deviceId,
-      hlc,
-      vector: { ...this.bk.vector },
-      store: this.o.store.serialize(),
-    });
+    try {
+      await writeSnapshot(this.o.adapter, this.layout.snapshotsId, {
+        format: 1,
+        libraryId: this.layout.libraryId,
+        device: this.o.deviceId,
+        hlc,
+        vector: { ...this.bk.vector },
+        store: this.o.store.serialize(),
+      });
+    } catch (error) {
+      if (!(error instanceof SnapshotTooLargeError)) throw error;
+      // Tried again only after another `snapshotEvery` ops, not on every pull.
+      this.report(error.message);
+      this.bk.opsSinceSnapshot = 0;
+      return;
+    }
     this.bk.snapshot = snapshotName(hlc, this.o.deviceId);
     this.bk.opsSinceSnapshot = 0;
     this.persist({ sync: this.bookkeeping() });
@@ -744,6 +901,28 @@ export class SyncEngine {
     if (this.problems.includes(problem)) return;
     this.problems.push(problem);
     if (this.problems.length > MAX_PROBLEMS) this.problems.splice(0, this.problems.length - MAX_PROBLEMS);
+    this.setStatus({ problems: [...this.problems] });
+  }
+
+  /**
+   * Reports a device whose changes are stamped more than a day ahead of
+   * this clock. They merge as written (every device must merge alike), so
+   * a change made here to the same field loses to them until that date.
+   */
+  private checkClock(device: string, ops: readonly OpEnvelope[]): void {
+    const now = this.o.now();
+    if (!ops.some((op) => isTooFarAhead(op.hlc, now))) return;
+    this.report(
+      `A device's clock is wrong (${device}): its changes are dated more than a day ahead, and changes made here to the same photos may not take effect until then.`,
+    );
+  }
+
+  private recordUnreadable(entry: string): void {
+    if (!this.bk.unreadable.includes(entry)) {
+      this.bk.unreadable.push(entry);
+      if (this.bk.unreadable.length > MAX_UNREADABLE) this.bk.unreadable.splice(0, this.bk.unreadable.length - MAX_UNREADABLE);
+    }
+    this.report(unreadableProblem(entry));
   }
 
   private bookkeeping(): SyncBookkeeping {
@@ -755,6 +934,7 @@ export class SyncEngine {
       flushedSeq: this.bk.flushedSeq,
       changeCursor: this.bk.changeCursor,
       lastSyncedAt: this.bk.lastSyncedAt,
+      unreadable: [...this.bk.unreadable],
     };
   }
 
@@ -777,34 +957,96 @@ export class SyncEngine {
   private drain(): void {
     if (this.pendingQueued) return;
     this.pendingQueued = true;
-    this.persistQueue = this.persistQueue.then(async () => {
-      const next = this.pending;
-      this.pending = null;
-      this.pendingQueued = false;
-      if (!next || this.lost) return;
-      const vector = next.stateVector ?? this.savedVector;
-      const merged: LocalStorePatch = {
-        ...(next.deviceId !== undefined ? { deviceId: next.deviceId } : {}),
-        ...(next.nextSeq !== undefined ? { nextSeq: next.nextSeq } : {}),
-        ...(next.append.length > 0 ? { appendOutbox: next.append } : {}),
-        ...(next.removeThrough !== undefined ? { removeOutboxThrough: next.removeThrough } : {}),
-        ...(next.state !== undefined ? { state: next.state } : {}),
-        ...(next.sync !== undefined
-          ? { sync: { ...next.sync, vector: { ...vector.vector }, appliedAhead: copyAhead(vector.ahead) } }
-          : {}),
-        ...(next.layout !== undefined ? { layout: next.layout } : {}),
-      };
-      try {
-        await this.o.local.write(this.layout.libraryId, merged);
-      } catch (error) {
+    // The chain never stays rejected: a write that throws is caught here, so the next one still runs.
+    this.persistQueue = this.persistQueue
+      .then(() => this.writePending())
+      .catch((error: unknown) => {
+        this.pendingQueued = false;
         console.error('Could not save library state on this device', error);
-        this.setStatus({ state: 'error', error: 'Could not save changes on this device' });
-        await this.salvage(next, merged);
+      });
+  }
+
+  private async writePending(): Promise<void> {
+    const next = this.pending;
+    this.pending = null;
+    this.pendingQueued = false;
+    if (!next || this.lost) return;
+    const vector = next.stateVector ?? this.savedVector;
+    let append = next.append;
+    // A large burst goes first in transactions of its own, each with the seq counter its ops need.
+    while (append.length > MAX_OPS_PER_DEVICE_WRITE) {
+      const chunk = append.slice(0, MAX_OPS_PER_DEVICE_WRITE);
+      const rest = append.slice(MAX_OPS_PER_DEVICE_WRITE);
+      try {
+        await this.writeDevice({
+          appendOutbox: chunk,
+          nextSeq: maxSeq(chunk, 0) + 1,
+        });
+      } catch (error) {
+        this.deviceWriteFailed(error);
+        const left: PendingPatch = { ...next, append };
+        await this.salvage(left, toPatch(left, vector));
         return;
       }
-      this.markCommitted(next.append);
-      if (next.stateVector) this.savedVector = next.stateVector;
+      this.markCommitted(chunk);
+      append = rest;
+      if (this.lost) return;
+    }
+    const last: PendingPatch = { ...next, append };
+    const merged = toPatch(last, vector);
+    try {
+      await this.writeDevice(merged);
+    } catch (error) {
+      this.deviceWriteFailed(error);
+      await this.salvage(last, merged);
+      return;
+    }
+    this.markCommitted(append);
+    if (next.stateVector) this.savedVector = next.stateVector;
+    this.deviceWriteSucceeded();
+  }
+
+  /** One device write, failed if it has not settled in `deviceWriteTimeoutMs`. */
+  private writeDevice(patch: LocalStorePatch): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const timer = this.timers.setTimeout(
+        () => reject(new Error('Saving on this device took too long')),
+        SYNC_INTERVALS.deviceWriteTimeoutMs,
+      );
+      const owned = this.o.owner === undefined ? patch : { ...patch, owner: this.o.owner };
+      this.o.local.write(this.layout.libraryId, owned).then(
+        () => {
+          this.timers.clearTimeout(timer);
+          resolve();
+        },
+        (error: unknown) => {
+          this.timers.clearTimeout(timer);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        },
+      );
     });
+  }
+
+  private deviceWriteFailed(error: unknown): void {
+    if (error instanceof LibraryTakenOverError) {
+      // Another tab claimed the library before its lock-loss notice reached this one.
+      this.lose(LOCK_LOST_MESSAGE);
+      return;
+    }
+    console.error('Could not save library state on this device', error);
+    const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
+    this.deviceError = `${DEVICE_WRITE_FAILED_MESSAGE}${detail}`;
+    this.setStatus({ state: 'error', error: this.deviceError, savedOnDevice: false });
+  }
+
+  /** After a device write succeeded. */
+  private deviceWriteSucceeded(): void {
+    const saved = this.committedSeq >= this.lastEnqueuedSeq;
+    if (this.deviceError !== null && saved) {
+      this.deviceError = null;
+      if (this.status.state === 'error' && !this.newerSeen && !this.lost) this.setStatus({ state: 'idle', error: null });
+    }
+    this.setStatus({ savedOnDevice: saved });
   }
 
   /**
@@ -819,6 +1061,7 @@ export class SyncEngine {
    * stored state lacks.
    */
   private async salvage(next: PendingPatch, merged: LocalStorePatch): Promise<void> {
+    if (this.lost) return;
     if (next.state === undefined) {
       this.requeue(merged);
       return;
@@ -833,20 +1076,21 @@ export class SyncEngine {
     };
     if (Object.keys(vital).length > 0) {
       try {
-        await this.o.local.write(this.layout.libraryId, vital);
+        await this.writeDevice(vital);
       } catch (error) {
         console.error('Could not save changes on this device', error);
         this.requeue({ ...vital, ...rest });
         return;
       }
       this.markCommitted(next.append);
+      this.setStatus({ savedOnDevice: this.committedSeq >= this.lastEnqueuedSeq });
     }
     // Waits for the state, which is saved afresh with the next write.
     if (Object.keys(rest).length > 0) this.requeue(rest);
   }
 
   private markCommitted(appended: readonly OpEnvelope[]): void {
-    if (appended.length > 0) this.committedSeq = Math.max(this.committedSeq, ...appended.map((op) => op.seq));
+    this.committedSeq = maxSeq(appended, this.committedSeq);
   }
 
   /** Puts a failed write back, ahead of anything queued since, to go with the next one. */
@@ -881,7 +1125,9 @@ export class SyncEngine {
       next.state === this.status.state &&
       next.pendingOps === this.status.pendingOps &&
       next.lastSyncedAt === this.status.lastSyncedAt &&
-      next.error === this.status.error
+      next.error === this.status.error &&
+      next.savedOnDevice === this.status.savedOnDevice &&
+      next.problems === this.status.problems
     ) {
       return;
     }
@@ -895,7 +1141,7 @@ export class SyncEngine {
     const delay = Math.max(0, Math.min(SYNC_INTERVALS.flushDebounceMs, SYNC_INTERVALS.flushMaxDelayMs - since));
     this.flushTimer = this.timers.setTimeout(() => {
       this.flushTimer = null;
-      if (this.status.state === 'paused' || this.closed) return;
+      if (this.halted || this.closed) return;
       void this.exclusive(() => this.flush(), false);
     }, delay);
   }
@@ -904,9 +1150,9 @@ export class SyncEngine {
     if (this.pullTimer !== null) this.timers.clearTimeout(this.pullTimer);
     this.pullTimer = this.timers.setTimeout(() => {
       this.pullTimer = null;
-      if (this.closed) return;
-      if (this.status.state !== 'paused') void this.syncNow();
-      this.schedulePull(SYNC_INTERVALS.pullEveryMs);
+      if (this.closed || this.storageFull) return;
+      if (!this.halted) void this.runSync(false);
+      this.schedulePull(this.pullInterval());
     }, delay);
   }
 
@@ -917,7 +1163,7 @@ export class SyncEngine {
     this.retryDelay = Math.min(SYNC_INTERVALS.retryMaxMs, this.retryDelay * 2);
     this.retryTimer = this.timers.setTimeout(() => {
       this.retryTimer = null;
-      if (this.status.state !== 'paused' && !this.closed) void this.syncNow();
+      if (!this.halted && !this.closed) void this.runSync(false);
     }, delay);
   }
 
