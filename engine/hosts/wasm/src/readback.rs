@@ -212,11 +212,25 @@ pub(crate) use readback_export;
 /// Declares an export whose read may answer later on both backends: on
 /// WebGL the command runs inside `gpu::deferred`, so its read waits for the
 /// GPU to catch up instead of blocking on it (#1767). For reads that change
-/// nothing when they land (thumbnails) and for the lazy mask read; the
-/// command must do nothing with the pixels inside the engine. JS wraps it
-/// in `asyncReadback` like any other readback. A task that fails answers
-/// `T::default()`.
+/// nothing when they land (thumbnails, Photonamous' statistics and pickers)
+/// and for the lazy mask read; the command must do nothing with the pixels
+/// inside the engine. JS wraps it in `asyncReadback` like any other
+/// readback. `-> Result<T>` throws (or rejects) with the task's error; `-> T`
+/// answers `T::default()` for a task that failed.
 macro_rules! deferred_readback_export {
+    (
+        $(#[$meta:meta])*
+        pub fn $name:ident($engine:ident $(, $arg:ident : $ty:ty)* $(,)?) -> Result<$ok:ty> $start:block
+    ) => {
+        $(#[$meta])*
+        pub fn $name($engine: &mut $crate::Engine $(, $arg: $ty)*) -> Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue> {
+            let task: lopsy_engine::task::Task<Result<$ok, String>> = {
+                let $engine = &mut $engine.inner;
+                lopsy_engine::gpu::deferred(|| $start)
+            };
+            $crate::readback::start($engine, task)
+        }
+    };
     (
         $(#[$meta:meta])*
         pub fn $name:ident($engine:ident $(, $arg:ident : $ty:ty)* $(,)?) -> $ok:ty $start:block
