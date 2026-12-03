@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parseSegmentName } from './journal';
 import { MemoryLocalStore, type LocalStorePatch } from './local-store';
 import { openLibrary } from './session';
-import { DEVICE_WRITE_FAILED_MESSAGE, STORAGE_FULL_MESSAGE, SYNC_INTERVALS, type SyncTimers } from './sync';
+import { DEVICE_WRITE_FAILED_MESSAGE, STORAGE_FULL_MESSAGE, SYNC_INTERVALS } from './sync';
+import { ManualTimers } from './test-support/manual-timers';
 import { TestAdapter } from './test-support/test-adapter';
 
 /** Fails the next `failWrites` device writes, or holds the next one until released. */
@@ -19,27 +20,6 @@ class FlakyStore extends MemoryLocalStore {
       throw new Error('disk full');
     }
     await super.write(libraryId, patch);
-  }
-}
-
-/** Timers that run only when the test fires them. */
-class ManualTimers implements SyncTimers {
-  private next = 1;
-  readonly pending = new Map<number, { callback: () => void; ms: number }>();
-  setTimeout(callback: () => void, ms: number): unknown {
-    const id = this.next++;
-    this.pending.set(id, { callback, ms });
-    return id;
-  }
-  clearTimeout(handle: unknown): void {
-    this.pending.delete(handle as number);
-  }
-  fire(ms: number): void {
-    for (const [id, t] of [...this.pending]) {
-      if (t.ms !== ms) continue;
-      this.pending.delete(id);
-      t.callback();
-    }
   }
 }
 

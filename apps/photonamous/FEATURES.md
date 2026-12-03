@@ -1933,7 +1933,10 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   shell, so the app starts without a connection; of the editor's two
   engine builds (WebGPU and WebGL) it keeps the one the browser uses,
   once the editor or an import has started it online; changes wait in the
-  device's queue and are saved when storage is reachable again. Photonamous
+  device's queue and are saved when storage is reachable again, at once
+  when the browser reports the network is back. Other devices' changes
+  are read every 30 seconds while the tab is visible and every 5 minutes
+  while it is hidden. Photonamous
   whose originals are kept on the device can be edited offline.
 - **Originals on the device.** An original is downloaded in 8 MB
   pieces into the device's cache and checked as it comes, so a dropped

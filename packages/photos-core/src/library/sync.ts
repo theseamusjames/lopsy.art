@@ -33,12 +33,40 @@ export const DEFAULT_TIMERS: SyncTimers = {
   clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
+/** What the engine needs to know about the page it runs in. */
+export interface SyncEnvironment {
+  /** Whether the page is in the background. */
+  hidden(): boolean;
+  /** Calls `online` when the network comes back and `visible` when the page is shown; returns a stop function. */
+  watch(listeners: { readonly online: () => void; readonly visible: () => void }): () => void;
+}
+
+/** The browser page, read at call time; outside a browser, never hidden and never told anything. */
+export const PAGE_ENVIRONMENT: SyncEnvironment = {
+  hidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+  watch: ({ online, visible }) => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return () => undefined;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') visible();
+    };
+    window.addEventListener('online', online);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('online', online);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  },
+};
+
 export const SYNC_INTERVALS = {
   /** Flush this long after the last change... */
   flushDebounceMs: 2_000,
   /** ...but no later than this after the first unflushed one. */
   flushMaxDelayMs: 30_000,
+  /** Pull this often while the page is visible... */
   pullEveryMs: 30_000,
+  /** ...and this often while it is hidden (spec 6.5). */
+  hiddenPullEveryMs: 5 * 60_000,
   retryMinMs: 2_000,
   retryMaxMs: 60_000,
   /** The merged state is saved on the device at most this often while flushing. */
@@ -96,6 +124,8 @@ export interface SyncEngineOptions {
   /** List every device folder after this many pulls through the change feed (default 60, 30 minutes). */
   readonly fullPullEvery?: number;
   readonly timers?: SyncTimers;
+  /** The page: hidden or not, back online (default: the browser page, if any). */
+  readonly environment?: SyncEnvironment;
   /** The synced settings, for the readable `settings.json` copy (spec 6.6). */
   readonly settings?: () => Readonly<Record<string, Json>>;
   /** Called after remote ops changed the store. */
@@ -259,6 +289,11 @@ export class SyncEngine {
   private deviceError: string | null = null;
   /** Storage refused a write as full; nothing is tried again until the user asks. */
   private storageFull = false;
+  private readonly environment: SyncEnvironment;
+  /** Stops listening to the page; set while started. */
+  private unwatch: (() => void) | null = null;
+  /** When the last sync finished well (ms), to time the pull after the page is shown again. */
+  private lastSyncAt: number | null = null;
 
   constructor(options: SyncEngineOptions) {
     this.o = { ...options, adapter: withSignal(options.adapter, this.abort.signal) };
@@ -267,6 +302,7 @@ export class SyncEngine {
     this.ready = options.ensure === undefined;
     this.readOnly = options.readOnly === true;
     this.timers = options.timers ?? DEFAULT_TIMERS;
+    this.environment = options.environment ?? PAGE_ENVIRONMENT;
     const b = options.bookkeeping;
     this.outbox = options.outbox.filter((op) => op.seq > b.flushedSeq).sort((x, y) => x.seq - y.seq);
     this.committedSeq = options.outbox.reduce((m, op) => Math.max(m, op.seq), b.flushedSeq);
@@ -311,6 +347,33 @@ export class SyncEngine {
     if (!this.o.autoSync || this.closed) return;
     this.schedulePull(0);
     if (this.outbox.length > 0) this.scheduleFlush();
+    this.unwatch ??= this.environment.watch({ online: () => this.onOnline(), visible: () => this.onVisible() });
+  }
+
+  private stopWatching(): void {
+    this.unwatch?.();
+    this.unwatch = null;
+  }
+
+  /** The network is back: try now rather than when the retry timer says (up to a minute away). */
+  private onOnline(): void {
+    if (this.closed || this.halted) return;
+    if (this.retryTimer !== null) this.timers.clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.retryDelay = SYNC_INTERVALS.retryMinMs;
+    void this.runSync(true);
+  }
+
+  /** The page is shown again: pull on the visible interval, not the hidden one it was waiting on. */
+  private onVisible(): void {
+    if (this.closed || this.halted) return;
+    const since = this.lastSyncAt === null ? Number.POSITIVE_INFINITY : this.o.now() - this.lastSyncAt;
+    this.schedulePull(Math.max(0, SYNC_INTERVALS.pullEveryMs - since));
+  }
+
+  /** How long to wait between pulls: longer while the page is hidden. */
+  private pullInterval(): number {
+    return this.environment.hidden() ? SYNC_INTERVALS.hiddenPullEveryMs : SYNC_INTERVALS.pullEveryMs;
   }
 
   getStatus(): SyncStatus {
@@ -360,6 +423,7 @@ export class SyncEngine {
   async close(): Promise<void> {
     this.closed = true;
     this.clearTimers();
+    this.stopWatching();
     const grace = this.timers.setTimeout(() => this.abort.abort(), CLOSE_GRACE_MS);
     try {
       await this.exclusive(() => this.flush(), true);
@@ -382,6 +446,7 @@ export class SyncEngine {
     this.lost = true;
     this.closed = true;
     this.clearTimers();
+    this.stopWatching();
     this.abort.abort();
     this.setStatus({ state: 'error', error: message });
   }
@@ -407,7 +472,8 @@ export class SyncEngine {
         // A device write that keeps failing stays an error: storage being fine does not make the changes safe.
         const error = this.newerSeen ? NEWER_APP_MESSAGE : this.deviceError;
         this.setStatus({ state: error ? 'error' : 'idle', error, lastSyncedAt: this.bk.lastSyncedAt });
-        if (this.o.autoSync && !this.closed && this.pullTimer === null) this.schedulePull(SYNC_INTERVALS.pullEveryMs);
+        this.lastSyncAt = this.o.now();
+        if (this.o.autoSync && !this.closed && this.pullTimer === null) this.schedulePull(this.pullInterval());
       } catch (error) {
         if (this.lost) return;
         this.fail(error);
@@ -1043,7 +1109,7 @@ export class SyncEngine {
       this.pullTimer = null;
       if (this.closed || this.storageFull) return;
       if (!this.halted) void this.runSync(true);
-      this.schedulePull(SYNC_INTERVALS.pullEveryMs);
+      this.schedulePull(this.pullInterval());
     }, delay);
   }
 
