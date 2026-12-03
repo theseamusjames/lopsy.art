@@ -597,14 +597,17 @@ pub fn show_picture(engine: &mut EngineInner) -> bool {
 }
 
 /// The document composited at 16 bits and encoded as a PNG. `color_space`
-/// 1 tags it Display P3, 2 Rec. 2020, 3 Adobe RGB (1998) compatible, 4
-/// ROMM RGB; anything else sRGB. With the working
+/// 0 tags it sRGB, 1 Display P3, 2 Rec. 2020, 3 Adobe RGB (1998)
+/// compatible, 4 ROMM RGB; anything else is refused
+/// (`OutputTarget::export_spaces`). With the working
 /// space, its pixels are rendered for that space by the output step.
 pub fn export_png_16(engine: &mut EngineInner, color_space: u8) -> Read<Vec<u8>> {
     let (doc_w, doc_h) = export_u16_size(engine);
-    let cs = crate::commands::export::export_file_space(color_space);
-    composite_for_export_u16_to(engine, export_target(color_space))
-        .and_then(move |pixels| lopsy_core::export::encode_png_16(&pixels, doc_w, doc_h, cs))
+    let (target, cs) = match lopsy_core::output::OutputTarget::export_spaces(color_space) {
+        Ok(spaces) => spaces,
+        Err(e) => return Read::failed(e),
+    };
+    composite_for_export_u16_to(engine, target).and_then(move |pixels| lopsy_core::export::encode_png_16(&pixels, doc_w, doc_h, cs))
 }
 
 /// The document composited at 16 bits, as `export_png_16` composites it,
@@ -613,9 +616,11 @@ pub fn export_png_16(engine: &mut EngineInner, color_space: u8) -> Read<Vec<u8>>
 /// `export_png_16` takes it.
 pub fn export_tiff_16(engine: &mut EngineInner, color_space: u8) -> Read<Vec<u8>> {
     let (doc_w, doc_h) = export_u16_size(engine);
-    let cs = crate::commands::export::export_file_space(color_space);
-    composite_for_export_u16_to(engine, export_target(color_space))
-        .and_then(move |pixels| lopsy_core::tiff::encode_tiff_16(&pixels, doc_w, doc_h, cs))
+    let (target, cs) = match lopsy_core::output::OutputTarget::export_spaces(color_space) {
+        Ok(spaces) => spaces,
+        Err(e) => return Read::failed(e),
+    };
+    composite_for_export_u16_to(engine, target).and_then(move |pixels| lopsy_core::tiff::encode_tiff_16(&pixels, doc_w, doc_h, cs))
 }
 
 /// Draw the composite texture to the screen canvas through the viewport
@@ -1597,13 +1602,6 @@ impl ExportOutput {
     const fn sdr(target: lopsy_core::output::OutputTarget, is_8bit: bool) -> Self {
         ExportOutput { target, is_8bit, peak: 1.0 }
     }
-}
-
-/// The output of an export's `color_space` code (0 sRGB, 1 Display P3,
-/// 2 Rec. 2020, 3 Adobe RGB (1998) compatible, 4 ROMM RGB); an unknown
-/// code is sRGB, as the exports have always read it.
-pub(crate) fn export_target(color_space: u8) -> lopsy_core::output::OutputTarget {
-    lopsy_core::output::OutputTarget::from_code(color_space).unwrap_or(lopsy_core::output::OutputTarget::Srgb)
 }
 
 /// The document's layers composited into the composite texture, before the
