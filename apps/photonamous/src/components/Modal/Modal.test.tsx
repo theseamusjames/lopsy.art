@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { act, useState } from 'react';
+import { act, StrictMode, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useInert } from '../../app/use-inert';
 import { Popover } from '../Popover/Popover';
 import { Modal } from './Modal';
 
@@ -144,6 +145,69 @@ function Anchored() {
     </>
   );
 }
+
+/** A page whose dialog's code comes after the page behind went inert, as a lazy dialog's does. */
+function LateDialog({ isLoaded }: { isLoaded: boolean }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const page = useRef<HTMLDivElement>(null);
+  useInert(page, isOpen);
+  return (
+    <>
+      <div ref={page}>
+        <button type="button" onClick={() => setIsOpen(true)}>
+          Export
+        </button>
+      </div>
+      {isOpen && isLoaded && (
+        <Modal title="Export" onClose={() => setIsOpen(false)}>
+          <button type="button">Save</button>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+describe('Modal mounted after the page behind went inert', () => {
+  it('gives focus back to what had it when the dialog was asked for, under StrictMode too', () => {
+    // jsdom knows nothing of inert: as a browser does, an inert element takes no focus, and the one focused loses it.
+    const isInert = (el: Element | null): boolean => el !== null && ((el as HTMLElement).inert === true || isInert(el.parentElement));
+    const focus = HTMLElement.prototype.focus;
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      if (!isInert(this)) focus.call(this, options);
+    });
+    const frames: FrameRequestCallback[] = [];
+    const frameSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    try {
+      const host = document.createElement('div');
+      document.body.append(host);
+      root = createRoot(host);
+      const render = (isLoaded: boolean) =>
+        act(() =>
+          root?.render(
+            <StrictMode>
+              <LateDialog isLoaded={isLoaded} />
+            </StrictMode>,
+          ),
+        );
+      render(false);
+      const opener = host.querySelector('button');
+      opener?.focus();
+      act(() => opener?.click());
+      // A frame passes before the dialog's code has come: the page goes inert, and the opener loses focus.
+      act(() => frames.splice(0).forEach((frame) => frame(0)));
+      opener?.blur();
+      expect(document.activeElement).toBe(document.body);
+      render(true);
+      expect(focused()).toBe('Save');
+      press('Escape');
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      focusSpy.mockRestore();
+      frameSpy.mockRestore();
+    }
+  });
+});
 
 describe('Popover', () => {
   it('moves focus in on open and back to the trigger on Escape', () => {
