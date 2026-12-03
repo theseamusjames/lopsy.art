@@ -14,7 +14,7 @@ import {
 } from '@lopsy/photos-core/export/types';
 import { frameLayout, frameProblem, isFramed, type ExportFrame } from '@lopsy/photos-core/export/frame';
 import { DEFAULT_SHARPEN, type ExportSharpen, type SharpenAmount, type SharpenFor } from '@lopsy/photos-core/export/sharpen';
-import { DEFAULT_WATERMARK, watermarkProblem, type ExportWatermark, type WatermarkColor, type WatermarkFont, type WatermarkPlace } from '@lopsy/photos-core/export/watermark';
+import { DEFAULT_WATERMARK, hasWatermark, watermarkProblem, type ExportWatermark, type WatermarkColor, type WatermarkFont, type WatermarkPlace } from '@lopsy/photos-core/export/watermark';
 import { WEBP_MAX_SIDE } from '@lopsy/photos-core/export/webp';
 import { outputSize, withExtras, type ExportExtras, type PixelSize, type SizeSpec } from './export-size';
 import { editableLimit, heldSize } from '../engine/full-size';
@@ -251,6 +251,57 @@ export function gamutWarningTarget(settings: Pick<ExportSettings, 'format' | 'co
   if (settings.format === 'hdr-jpeg') return 'srgb';
   const space = settings.colorSpace ?? 'srgb';
   return space === 'rec2020' || space === 'prophoto' ? null : space;
+}
+
+/**
+ * What each export setting changes in the dialog's preview: null for one
+ * the preview does not draw, else the part of it that changes the picture.
+ * Every field of ExportSettings is listed (the type requires it), so a new
+ * setting must say whether it draws before it compiles.
+ */
+const PREVIEW_PARTS: { readonly [K in keyof ExportSettings]-?: ((value: ExportSettings[K]) => unknown) | null } = {
+  // A TIFF is made from a 16-bit render, an HDR file from the HDR one.
+  format: (format) => [format === 'tiff', isHdrFormat(format)],
+  // Only through the gamut warning, which the key names with the space it marks.
+  colorSpace: null,
+  quality: null,
+  // Follows the size.
+  maxLongEdge: null,
+  size: (size) => size ?? null,
+  allowEnlarge: (allow) => allow ?? false,
+  pngDepth: null,
+  zip: null,
+  frame: (frame) => frame ?? null,
+  sharpen: (sharpen) => sharpen ?? null,
+  // A watermark that marks nothing (no text, no opacity) draws nothing.
+  watermark: (watermark) => (hasWatermark(watermark) ? watermark : null),
+  metadata: null,
+  removeLocation: null,
+  fileNameTemplate: null,
+  copyright: null,
+  creator: null,
+};
+
+/** The fields of ExportSettings, for tests that every one is classified. */
+export const EXPORT_SETTING_FIELDS = Object.keys(PREVIEW_PARTS) as readonly (keyof ExportSettings)[];
+
+/** Whether a change of this setting changes the preview. */
+export function drawsInPreview(field: keyof ExportSettings): boolean {
+  return PREVIEW_PARTS[field] !== null;
+}
+
+/**
+ * The Export dialog's preview key: it renders again when this changes. The
+ * settings' drawn parts (`PREVIEW_PARTS`), the view chosen under the
+ * preview, and the space the gamut warning marks while it is on. A change
+ * of quality, names or metadata draws nothing.
+ */
+export function exportPreviewKey(settings: ExportSettings, view: 'fit' | 'actual', gamutWarning: GamutWarningSpace | null): string {
+  const parts = EXPORT_SETTING_FIELDS.map((field) => {
+    const part = PREVIEW_PARTS[field] as ((value: unknown) => unknown) | null;
+    return part === null ? null : part(settings[field]);
+  });
+  return JSON.stringify([parts, view, gamutWarning]);
 }
 
 const GAMUT_WORDS: Readonly<Record<ExportColorSpace, string>> = COLOR_SPACE_NAMES;

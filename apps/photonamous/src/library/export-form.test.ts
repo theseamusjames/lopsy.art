@@ -33,7 +33,57 @@ import {
   sizeModeOf,
   sizesLine,
   webpUnavailableReason,
+  EXPORT_SETTING_FIELDS,
+  drawsInPreview,
+  exportPreviewKey,
 } from './export-form';
+import type { ExportSettings } from '@lopsy/photos-core/export/types';
+import { DEFAULT_SHARPEN } from '@lopsy/photos-core/export/sharpen';
+import { DEFAULT_FRAME } from '@lopsy/photos-core/export/frame';
+
+describe('exportPreviewKey', () => {
+  /** A changed value for every setting: the type lists every field, so a new one must be added here. */
+  const CHANGED: { readonly [K in keyof ExportSettings]-?: ExportSettings[K] } = {
+    format: 'tiff',
+    colorSpace: 'display-p3',
+    quality: 0.5,
+    maxLongEdge: 1000,
+    size: { mode: 'long', px: 1000 },
+    allowEnlarge: true,
+    pngDepth: 8,
+    zip: false,
+    frame: { ...DEFAULT_FRAME, background: '#000000' },
+    sharpen: DEFAULT_SHARPEN,
+    watermark: { ...DEFAULT_WATERMARK, enabled: true, text: '© Ada' },
+    metadata: 'none',
+    removeLocation: false,
+    fileNameTemplate: '{name}-web',
+    copyright: '© Ada',
+    creator: 'Ada',
+  };
+  const DRAWN = new Set(['format', 'size', 'allowEnlarge', 'frame', 'sharpen', 'watermark']);
+  const base = exportPreviewKey(DEFAULT_EXPORT_SETTINGS, 'fit', null);
+
+  it('classifies every setting, and nothing else', () => {
+    expect([...EXPORT_SETTING_FIELDS].sort()).toEqual(Object.keys(CHANGED).sort());
+  });
+
+  it.each(Object.keys(CHANGED) as (keyof ExportSettings)[])('%s: renders again exactly when the setting draws', (field) => {
+    const changed = { ...DEFAULT_EXPORT_SETTINGS, [field]: CHANGED[field] };
+    expect(exportPreviewKey(changed, 'fit', null) !== base).toBe(DRAWN.has(field));
+    expect(drawsInPreview(field)).toBe(DRAWN.has(field));
+  });
+
+  it('follows the view and the gamut warning', () => {
+    expect(exportPreviewKey(DEFAULT_EXPORT_SETTINGS, 'actual', null)).not.toBe(base);
+    expect(exportPreviewKey(DEFAULT_EXPORT_SETTINGS, 'fit', 'srgb')).not.toBe(base);
+  });
+
+  it('ignores a watermark that marks nothing', () => {
+    const blank = { ...DEFAULT_EXPORT_SETTINGS, watermark: { ...DEFAULT_WATERMARK, enabled: true, text: '  ' } };
+    expect(exportPreviewKey(blank, 'fit', null)).toBe(base);
+  });
+});
 import { DEFAULT_EXTRAS } from './export-size';
 
 describe('export form', () => {

@@ -2,7 +2,6 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } fro
 import type { ExportPreset, VersionId } from '@lopsy/photos-core/library/types';
 import { DEFAULT_EXPORT_SETTINGS, exportSettingsProblem, isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
 import { isFramed } from '@lopsy/photos-core/export/frame';
-import { hasWatermark } from '@lopsy/photos-core/export/watermark';
 import { expandTemplate, extensionFor, sanitizeFileName } from '@lopsy/photos-core/export/file-names';
 import { getBackend } from '../../app/backend-registry';
 import type { ExportDestinationChoice } from '../../app/backend';
@@ -25,6 +24,7 @@ import {
   estimateExportBytes,
   exportFileSizes,
   failureLines,
+  exportPreviewKey,
   fitExportChoices,
   framedDeviceNote,
   gamutWarningLabel,
@@ -259,20 +259,9 @@ export function ExportDialog() {
   const gamutUnavailable = gamutWarningUnavailable(settings, engineStatus.isEightBit);
   const showsGamut = isGamutPressed && gamutUnavailable === null && gamutTarget !== null;
   const previewView = isActualSize ? 'actual' : 'fit';
-  // What a preview shows of the settings: the frame, the size, a watermark that marks the photo, the sharpening, and the
-  // view and gamut warning chosen under it (with the space the warning is for). A change of quality, names, or colours
-  // without the warning draws nothing; the watermark's text, as typed, draws once it has stood a moment.
-  const previewKey = JSON.stringify([
-    settings.frame ?? null,
-    extras.size,
-    extras.allowEnlarge,
-    format === 'tiff',
-    isHdrFormat(format),
-    hasWatermark(settings.watermark) ? settings.watermark : null,
-    settings.sharpen ?? null,
-    previewView,
-    showsGamut ? gamutTarget : null,
-  ]);
+  // What a preview shows of the settings, and the view and gamut warning chosen under it (export-form's
+  // exportPreviewKey). The watermark's text, as typed, draws once it has stood a moment.
+  const previewKey = exportPreviewKey(full, previewView, showsGamut ? gamutTarget : null);
   const preview = useExportPreview(session, problem === null ? shown?.versionId : undefined, full, previewKey, running, {
     view: previewView,
     gamutWarning: showsGamut,
