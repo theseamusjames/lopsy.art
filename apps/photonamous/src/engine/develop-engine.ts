@@ -2819,7 +2819,7 @@ class PhotoEngine implements DevelopEngine {
       // The transform session ends whatever happened: one left open would swallow every later placement.
       dropFloat(this.engine);
     }
-    renderCounts.turns += 1;
+    if (this.isScreen) renderCounts.turns += 1;
     const [x = 0, y = 0, w = width, h = height] = getLayerEngineBounds(this.engine, this.layerId);
     this.turnedRect = { x, y, width: w, height: h };
     this.appliedAngle = angle;
@@ -2867,7 +2867,7 @@ class PhotoEngine implements DevelopEngine {
     } finally {
       dropFloat(this.engine);
     }
-    renderCounts.lensResamples += 1;
+    if (this.isScreen) renderCounts.lensResamples += 1;
     const [x = 0, y = 0, w = width, h = height] = getLayerEngineBounds(this.engine, this.layerId);
     this.turnedRect = { x, y, width: w, height: h };
     this.appliedAngle = angle;
