@@ -72,7 +72,8 @@ import { getPreviewSource, setPreviewSource } from './preview-source';
 import { storeEditPreviews } from './edit-previews';
 import { addPrintProfile, readPrintProfile, removePrintProfile, type NewPrintProfile, type PrintProfile } from '@lopsy/photos-core/library/print-profiles';
 import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
-import { guardSession, unguarded } from '../guard-session';
+import { guardSession, unguarded, writeRefusal } from '../guard-session';
+import { flagSignInWait, signInAdapter, withStorage } from './sign-in-adapter';
 import { trashAssets, untrashAssets } from './trash-assets';
 import { showErrorToast, showToast } from '../toasts';
 import { downloadBlob } from '../download';
@@ -269,7 +270,14 @@ export class RealBackend implements PhotosBackend {
       if (error instanceof LibraryBusyError) this.busy = { kind, opened };
       throw error;
     }
-    const session = guardSession(rawSession, (message) => showErrorToast(message));
+    // Every storage call the app makes waits for sign-in, and a write is refused while the library may not change (sign-in-adapter.ts).
+    const plain = rawSession;
+    const library = withStorage(
+      plain,
+      signInAdapter(opened.adapter, opened.tokenSource, () => writeRefusal(plain)),
+      opened.tokenSource,
+    );
+    const session = guardSession(library, (message) => showErrorToast(message));
     const rootId = kind === 'local-folder' ? await opened.adapter.getRoot().then((r) => r.id, () => null) : null;
     const accountId = cacheAccountId(kind, opened.owner, rootId);
     const [caches, staging, queue] = await Promise.all([
@@ -278,7 +286,7 @@ export class RealBackend implements PhotosBackend {
       optional(() => IndexedDbImportQueueStore.open()),
     ]);
     const stopRenewing = opened.tokenSource ? renewOnClicks(opened.tokenSource) : null;
-    this.extras.set(session, { kind, raw: rawSession, owner: opened.owner, label: opened.label, tokenSource: opened.tokenSource, stopRenewing, caches, staging, queue });
+    this.extras.set(session, { kind, raw: library, owner: opened.owner, label: opened.label, tokenSource: opened.tokenSource, stopRenewing, caches, staging, queue });
     if (kind === 'google-drive' && caches) void this.applyKeepOriginals(session, loadKeepOriginals()).catch(() => undefined);
     setPreviewSource(caches ? { read: (s, ref) => caches.previews.readPreview(s.adapter, ref.fileId) } : null);
     saveLastConnection({ kind, label: opened.label, ...(kind === 'google-drive' ? { accountId: opened.owner } : {}) });
@@ -402,24 +410,27 @@ export class RealBackend implements PhotosBackend {
 
   startImport(files: readonly File[], session: LibrarySession, options: Partial<ImportOptions> = {}): ImportJob {
     const extras = this.extras.get(session);
-    return startImport(files, {
+    // Its storage calls wait for sign-in in the session's adapter; the job says so while they do.
+    const job = startImport(files, {
       session: unguarded(session),
       previewRenderer: this.previewRenderer,
       options,
       ...(extras?.queue ? { queueStore: extras.queue } : {}),
       ...(extras?.staging ? { staging: extras.staging } : {}),
     });
+    return flagSignInWait(job, extras?.tokenSource ?? null);
   }
 
   async resumeImports(session: LibrarySession): Promise<ImportJob | null> {
     const extras = this.extras.get(session);
     if (!extras?.queue) return null;
-    return resumeImports({
+    const job = await resumeImports({
       session: unguarded(session),
       previewRenderer: this.previewRenderer,
       queueStore: extras.queue,
       ...(extras.staging ? { staging: extras.staging } : {}),
     });
+    return job ? flagSignInWait(job, extras.tokenSource) : null;
   }
 
   async getInterruptedImport(session: LibrarySession): Promise<InterruptedImport | null> {
@@ -573,17 +584,13 @@ export class RealBackend implements PhotosBackend {
     void download?.resume();
   }
 
+  // Storage calls go through the session's adapter, which waits for sign-in (sign-in-adapter.ts): refused for
+  // sign-in, a preview or an original waits for Reconnect (the views say so) and then comes by itself.
   readPreview(session: LibrarySession, ref: PreviewRef): Promise<Blob> {
-    // Refused for sign-in, a preview waits for Reconnect (the single view says so) and then loads by itself.
-    return this.withSignIn(session, () => getPreviewSource().read(session, ref));
+    return getPreviewSource().read(session, ref);
   }
 
   loadOriginal(session: LibrarySession, asset: Asset, options: LoadOriginalOptions = {}): Promise<Blob> {
-    // Refused for sign-in, the original waits for Reconnect (the Edit view and exports say so) and then comes by itself.
-    return this.withSignIn(session, () => this.readOriginalOnce(session, asset, options), options.signal);
-  }
-
-  private readOriginalOnce(session: LibrarySession, asset: Asset, options: LoadOriginalOptions): Promise<Blob> {
     // A Lopsy document develops from its flattened render. The library records no checksum for the
     // render, which the originals cache verifies against, so it is read from storage each time.
     if (asset.kind === 'document') {
@@ -604,36 +611,36 @@ export class RealBackend implements PhotosBackend {
 
   storeEditPreviews(session: LibrarySession, versionId: VersionId, previews: EditPreviews): Promise<void> {
     const cache = this.extras.get(session)?.caches?.previews ?? null;
-    return this.withSignIn(session, () => storeEditPreviews(unguarded(session), versionId, previews, cache));
+    return storeEditPreviews(unguarded(session), versionId, previews, cache);
   }
 
   addPrintProfile(session: LibrarySession, profile: NewPrintProfile): Promise<PrintProfile> {
-    return this.withSignIn(session, () => addPrintProfile(unguarded(session), profile));
+    return addPrintProfile(unguarded(session), profile);
   }
 
   readPrintProfile(session: LibrarySession, profile: PrintProfile): Promise<Blob> {
-    return this.withSignIn(session, () => readPrintProfile(session.adapter, profile));
+    return readPrintProfile(session.adapter, profile);
   }
 
   removePrintProfile(session: LibrarySession, profile: PrintProfile): Promise<void> {
-    return this.withSignIn(session, () => removePrintProfile(unguarded(session), profile));
+    return removePrintProfile(unguarded(session), profile);
   }
 
-  // Camera profiles are files in the library: refused for sign-in, each waits for Reconnect (the Edit view says so) and goes on.
+  // Camera profiles are files in the library: refused for sign-in, each waits for Reconnect (the Edit view says so) and goes on (withStorage).
   listCameraProfiles(session: LibrarySession): Promise<readonly CameraProfileRef[]> {
-    return this.withSignIn(session, () => session.listCameraProfiles());
+    return session.listCameraProfiles();
   }
 
   readCameraProfile(session: LibrarySession, ref: CameraProfileRef): Promise<Uint8Array> {
-    return this.withSignIn(session, () => session.readCameraProfile(ref));
+    return session.readCameraProfile(ref);
   }
 
   addCameraProfile(session: LibrarySession, bytes: Uint8Array, info: { readonly name: string; readonly cameraModel: string }): Promise<CameraProfileRef> {
-    return this.withSignIn(session, () => unguarded(session).addCameraProfile(bytes, info));
+    return unguarded(session).addCameraProfile(bytes, info);
   }
 
   removeCameraProfile(session: LibrarySession, ref: CameraProfileRef): Promise<void> {
-    return this.withSignIn(session, () => unguarded(session).removeCameraProfile(ref));
+    return unguarded(session).removeCameraProfile(ref);
   }
 
   trashAssets(session: LibrarySession, assetIds: readonly AssetId[]): Promise<void> {
