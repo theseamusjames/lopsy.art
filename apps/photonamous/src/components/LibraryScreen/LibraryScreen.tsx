@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useLibrarySelector, useOrderedIds, useSyncStatus } from '../../app/hooks';
 import type { LibraryView } from '@lopsy/photos-core/library/types';
 import { useUi } from '../../app/store';
@@ -14,26 +14,29 @@ import { pruneSelection } from '../../library/selection';
 import { parseItem } from '../../library/items';
 import { librarySetup } from '../../library/library-setup';
 import { CompareView } from '../CompareView/CompareView';
-import { DeleteDialog } from '../DeleteDialog/DeleteDialog';
 import { DropZone } from '../DropZone/DropZone';
 import { EmptyState } from '../EmptyState/EmptyState';
-import { ExportDialog } from '../ExportDialog/ExportDialog';
 import { GridEdits } from '../GridEdits/GridEdits';
 import { GridToolbar } from '../GridToolbar/GridToolbar';
 import { useCollectionTitle } from '../GridToolbar/collection-title';
 import { FilterBar } from '../FilterBar/FilterBar';
 import { Header } from '../Header/Header';
-import { ImportSheet } from '../ImportSheet/ImportSheet';
 import { ImportStrip } from '../ImportStrip/ImportStrip';
 import { InterruptedImport } from '../InterruptedImport/InterruptedImport';
 import { InfoPanel } from '../InfoPanel/InfoPanel';
 import { PhotoGrid } from '../PhotoGrid/PhotoGrid';
 import { Sidebar } from '../Sidebar/Sidebar';
-import { SettingsDialog } from '../SettingsDialog/SettingsDialog';
 import { SingleView } from '../SingleView/SingleView';
 import { ViewBar } from '../ViewBar/ViewBar';
 import { isControlKey } from './control-keys';
+import { lazyNamed } from '../../app/lazy';
 import styles from './LibraryScreen.module.css';
+
+// The large dialogs come with their own code, when first opened.
+const ImportSheet = lazyNamed(() => import('../ImportSheet/ImportSheet').then((m) => m.ImportSheet));
+const ExportDialog = lazyNamed(() => import('../ExportDialog/ExportDialog').then((m) => m.ExportDialog));
+const DeleteDialog = lazyNamed(() => import('../DeleteDialog/DeleteDialog').then((m) => m.DeleteDialog));
+const SettingsDialog = lazyNamed(() => import('../SettingsDialog/SettingsDialog').then((m) => m.SettingsDialog));
 
 /** The library: header, sidebar, the grid or a viewer, the details panel, and the dialogs. */
 /** Whether the library has no photo: a boolean, so a change to a photo does not re-render the screen. */
@@ -230,10 +233,12 @@ export function LibraryScreen() {
         {announcement}
       </p>
       {mode === 'cull' && <SingleView orderedIds={orderedIds} cull />}
-      {dialog === 'import' && <ImportSheet />}
-      {dialog === 'export' && <ExportDialog />}
-      {dialog === 'delete' && <DeleteDialog />}
-      {dialog === 'settings' && <SettingsDialog />}
+      <Suspense fallback={null}>
+        {dialog === 'import' && <ImportSheet />}
+        {dialog === 'export' && <ExportDialog />}
+        {dialog === 'delete' && <DeleteDialog />}
+        {dialog === 'settings' && <SettingsDialog />}
+      </Suspense>
       {dialog === 'new-version' && (
         <NewVersionDialog
           suggested={connected ? suggestedVersionName() : 'Version 2'}

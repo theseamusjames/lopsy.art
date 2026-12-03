@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { getBackend } from './app/backend-registry';
 import { ConnectCancelled, type ConnectOptions, type ReconnectOffer, type StorageChoice } from './app/backend';
 import { useUi } from './app/store';
@@ -9,10 +9,12 @@ import { Toasts } from './components/Toasts/Toasts';
 import { isReceivePage, startReceiving } from './app/lopsy-handoff';
 import { StartScreen } from './components/StartScreen/StartScreen';
 import { LibraryScreen } from './components/LibraryScreen/LibraryScreen';
-import { EditSlot } from './app/EditSlot/EditSlot';
+import { lazyNamed, loadEditSlot, whenIdle } from './app/lazy';
 import { AppStatusBar } from './components/AppStatusBar/AppStatusBar';
 import { refreshInterruptedImport } from './import/interrupted-refresh';
 import styles from './App.module.css';
+
+const EditSlot = lazyNamed(loadEditSlot);
 
 /** The browser's own storage reopens by itself once per page load; after "Close" it waits for a click. */
 let autoOpenTried = false;
@@ -31,6 +33,7 @@ export function App() {
   // A phone has no status bar: the screen's foot is the gallery's size bar, or the Edit view's menu.
   const isMobile = useIsMobile();
   const [offer, setOffer] = useState<ReconnectOffer | null>(null);
+  const [offerKnown, setOfferKnown] = useState(false);
   const [busyKind, setBusyKind] = useState<StorageChoice | null>(null);
 
   const choose = useCallback((kind: StorageChoice, options?: ConnectOptions) => {
@@ -67,6 +70,11 @@ export function App() {
       });
   }, []);
 
+  // With a library open, the Edit view's code is fetched while nothing else is happening, so the first Edit opens at once.
+  useEffect(() => {
+    if (connection) whenIdle(() => void loadEditSlot().catch(() => undefined));
+  }, [connection]);
+
   useEffect(() => {
     if (connection) return;
     document.title = 'Photonamous';
@@ -76,12 +84,15 @@ export function App() {
       .then((o) => {
         if (!live) return;
         setOffer(o);
+        setOfferKnown(true);
         if (o?.automatic && !autoOpenTried) {
           autoOpenTried = true;
           choose(o.kind, { reconnect: true });
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (live) setOfferKnown(true);
+      });
     return () => {
       live = false;
     };
@@ -94,6 +105,7 @@ export function App() {
         choices={getBackend().listStorageOptions()}
         busyKind={busyKind}
         receiving={isReceivePage(location.search)}
+        offerKnown={offerKnown}
         onTakeOver={(kind) => choose(kind, { reconnect: true, takeOver: true })}
         offer={offer}
         connecting={connecting}
@@ -112,7 +124,9 @@ export function App() {
         <LibraryScreen />
         {editing && (
           <div ref={editFrame} className={styles.edit}>
-            <EditSlot assetId={editing.assetId} versionId={editing.versionId} onClose={() => setEditing(null)} />
+            <Suspense fallback={null}>
+              <EditSlot assetId={editing.assetId} versionId={editing.versionId} onClose={() => setEditing(null)} />
+            </Suspense>
           </div>
         )}
       </div>

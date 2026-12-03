@@ -14,20 +14,31 @@ function startsStill(): boolean {
   return typeof connection === 'object' && connection !== null && Reflect.get(connection, 'saveData') === true;
 }
 
+interface DemoReelProps {
+  /**
+   * Show the poster and leave the film unloaded: while the page has not yet
+   * learnt whether there is a library to reopen, and for someone who is
+   * returning to theirs, who is on the way into the app. Play still plays it.
+   */
+  readonly holdsStill?: boolean;
+}
+
 /**
  * The start screen's trailer: a short silent film cut from the app itself
  * (e2e/demo-reel.record.ts records it), looping.
  *
  * It starts by itself, muted, from a poster that is on screen at once; a
- * visitor who asked for less motion or to save data gets the poster and a
- * Play button instead, and nothing is downloaded until they press it. Its
+ * visitor who asked for less motion or to save data, and a returning one
+ * (`holdsStill`), gets the poster and a Play button instead, and nothing
+ * is downloaded until they press it. Its
  * titles are part of the picture, so what it says is also here as text for
  * anyone who cannot see it, and the video itself is hidden from assistive
  * technology.
  */
-export function DemoReel() {
+export function DemoReel({ holdsStill = false }: DemoReelProps) {
   const video = useRef<HTMLVideoElement>(null);
-  const [still] = useState(startsStill);
+  const [prefersStill] = useState(startsStill);
+  const still = prefersStill || holdsStill;
   const [playing, setPlaying] = useState(false);
 
   useEffect(() => {

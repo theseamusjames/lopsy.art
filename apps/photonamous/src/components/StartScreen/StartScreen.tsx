@@ -44,6 +44,8 @@ interface StartScreenProps {
   busyKind: StorageChoice | null;
   /** Lopsy opened this page to save into the library and is waiting. */
   receiving: boolean;
+  /** Whether the page has learnt yet if there is a library to reopen (`offer`): until then the film waits. */
+  offerKnown?: boolean;
   onTakeOver: (kind: StorageChoice) => void;
 }
 
@@ -71,7 +73,7 @@ function reopenIcon(kind: StorageChoice): ReactNode {
  * been here before gets their library back in one press. On a narrow
  * window the two stack.
  */
-export function StartScreen({ choices, offer, connecting, error, onChoose, onReconnect, busyKind, onTakeOver, receiving }: StartScreenProps) {
+export function StartScreen({ choices, offer, connecting, error, onChoose, onReconnect, busyKind, onTakeOver, receiving, offerKnown = true }: StartScreenProps) {
   const hasDrive = choices.includes('google-drive');
   const local = choices.filter((kind) => kind !== 'google-drive');
   const isBusy = connecting !== null;
@@ -84,7 +86,8 @@ export function StartScreen({ choices, offer, connecting, error, onChoose, onRec
   return (
     <main className={styles.screen}>
       <div className={styles.stage}>
-        <DemoReel />
+        {/* Someone returning to a library sees the poster, not a film downloaded for the moment before it opens. */}
+        <DemoReel holdsStill={!offerKnown || offer !== null || connecting !== null || receiving} />
       </div>
 
       <div className={styles.panel}>
