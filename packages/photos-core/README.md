@@ -181,9 +181,7 @@ library (`lock.ts`) allows one writer per device.
     `intersect`. The first is in the area's own leaves (`areas.<id>.kind`,
     `geometry`, `range`, `strokes.<strokeId>`; `kind: 'none'` when that
     slot is empty), the rest are parts (`areas.<id>.parts.<partId>.…`,
-    each with its own `op`). An area whose mask is one linear or radial
-    component and no parts writes exactly the leaves areas had before
-    components, so its hash is unchanged.
+    each with its own `op`).
   - Part and stroke IDs are `newShortId()` (12 characters, time-ordered);
     `addComponent` and `strokeValues` refuse one longer than 16, so no
     path passes `LIMITS.fieldPathLength`.
