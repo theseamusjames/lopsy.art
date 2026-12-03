@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
-import { WB_LUMA_WEIGHTS, matchedExposureFor, parseRawDevelopSettings, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, wbRatioFor, type FilmLook } from './raw-develop';
+import { WB_LUMA_WEIGHTS, matchedExposureFor, parseRawDevelopSettings, rawDevelopToSend, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, wbRatioFor, type FilmLook } from './raw-develop';
 
 const DEFAULTS_JSON = JSON.stringify({
   wbRatio: [1, 1, 1],
@@ -82,6 +82,20 @@ describe('parseRawDevelopSettings', () => {
     const withNew = { ...(JSON.parse(DEFAULTS_JSON) as Record<string, unknown>), someNewField: { a: [1, 2] } };
     const sent = JSON.parse(rawSettingsJson(rawSettingsFor(parseRawDevelopSettings(JSON.stringify(withNew)), recipe({})))) as Record<string, unknown>;
     expect(sent.someNewField).toEqual({ a: [1, 2] });
+  });
+});
+
+describe('rawDevelopToSend', () => {
+  const defaults = parseRawDevelopSettings(DEFAULTS_JSON);
+  it('sends nothing for the same settings, and the whole JSON when anything changes', () => {
+    const first = rawDevelopToSend(null, rawSettingsFor(defaults, recipe({})));
+    expect(first?.json).toBe(rawSettingsJson(rawSettingsFor(defaults, recipe({}))));
+    expect(rawDevelopToSend(first, rawSettingsFor(defaults, recipe({})))).toBeNull();
+    const brighter = rawDevelopToSend(first, rawSettingsFor(defaults, recipe({ exposure: 1 })));
+    expect(brighter?.json).toBe(rawSettingsJson(rawSettingsFor(defaults, recipe({ exposure: 1 }))));
+    // An equal curve in another array is sent again: compared by identity.
+    const copied = { ...defaults, baseCurve: defaults.baseCurve ? [...defaults.baseCurve] : [0, 1] };
+    expect(rawDevelopToSend(first, rawSettingsFor(copied, recipe({})))).not.toBeNull();
   });
 });
 

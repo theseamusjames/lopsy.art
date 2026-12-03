@@ -346,3 +346,26 @@ export function rawReferenceFor(
 export function rawSettingsJson(settings: RawDevelopSettings, reference?: RawReference): string {
   return JSON.stringify(reference ? { ...settings, ...reference } : settings);
 }
+
+/** What was last sent to `setRawDevelop`: its JSON, and the parts `rawDevelopToSend` compares. */
+export interface SentRawDevelop {
+  readonly json: string;
+  /** Everything but the base curve, as JSON. */
+  readonly rest: string;
+  readonly baseCurve: readonly number[] | null;
+}
+
+/**
+ * What to send `setRawDevelop` for `settings` and `reference`, or null when
+ * it is what `last` sent. The base curve (thousands of floats, from the
+ * defaults or a profile, which keep their arrays) is compared by identity
+ * and the rest by value, so a recipe tick that leaves the RAW step alone
+ * stringifies no curve. A curve equal but not the same array is sent
+ * again, which the engine takes without uploading it again.
+ */
+export function rawDevelopToSend(last: SentRawDevelop | null, settings: RawDevelopSettings, reference?: RawReference): SentRawDevelop | null {
+  const { baseCurve, ...others } = reference ? { ...settings, ...reference } : settings;
+  const rest = JSON.stringify(others);
+  if (last && last.baseCurve === baseCurve && last.rest === rest) return null;
+  return { json: rawSettingsJson(settings, reference), rest, baseCurve };
+}

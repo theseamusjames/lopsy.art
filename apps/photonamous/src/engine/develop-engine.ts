@@ -236,7 +236,7 @@ import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
 import { addedProfileWhite, cameraProfileById, loadedCameraProfiles, subscribeCameraProfiles, type LoadedCameraProfile } from './camera-profiles';
 import { exportEncoder } from './encode/export-encoder';
-import { matchedExposureFor, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, rawSettingsJson, temperatureTintFor, type AddedProfileLook, type RawDevelopSettings } from './raw-develop';
+import { matchedExposureFor, rawDevelopToSend, rawProfileIsGrey, rawReferenceFor, rawSettingsFor, temperatureTintFor, type AddedProfileLook, type RawDevelopSettings, type SentRawDevelop } from './raw-develop';
 import { MONOCHROME_PROFILE_ID, profilesFor, type DevelopProfile } from './profiles';
 
 export { DecodeAbortedError };
@@ -1231,7 +1231,7 @@ class PhotoEngine implements DevelopEngine {
   private layerCount = 0;
   /** The RAW develop stage's defaults for this photo; null for an image that is not RAW. */
   private rawDefaults: RawDevelopSettings | null = null;
-  private appliedRawJson: string | null = null;
+  private appliedRaw: SentRawDevelop | null = null;
   private isCropEditing = false;
   /** The straighten angle the layer is turned by, and the copy of the unturned image it is turned from. */
   private appliedAngle = 0;
@@ -1432,7 +1432,7 @@ class PhotoEngine implements DevelopEngine {
     // A profile the recipe names may be read after the photo opened: the recipe is applied again then.
     this.stopCameraProfiles = subscribeCameraProfiles(() => {
       if (this.isDisposed || !this.rawDefaults || !this.sourceSize) return;
-      this.appliedRawJson = null;
+      this.appliedRaw = null;
       this.applyRecipe();
       this.invalidate();
     });
@@ -1455,7 +1455,7 @@ class PhotoEngine implements DevelopEngine {
           return bins ? [...bins] : null;
         },
         readRendered: () => this.readRenderedForTest(),
-        rawDevelopSettings: () => this.appliedRawJson,
+        rawDevelopSettings: () => this.appliedRaw?.json ?? null,
         documentSize: () => {
           const [width = 0, height = 0] = getCompositeSize(this.engine);
           return { width, height };
@@ -2077,7 +2077,7 @@ class PhotoEngine implements DevelopEngine {
     this.toneKey = null;
     this.lookKey = null;
     this.monoKey = null;
-    this.appliedRawJson = null;
+    this.appliedRaw = null;
     this.applyRecipe();
     this.fit();
     return size;
@@ -2231,7 +2231,7 @@ class PhotoEngine implements DevelopEngine {
 
   private setRawDefaults(defaults: RawDevelopSettings | null): void {
     this.rawDefaults = defaults;
-    this.appliedRawJson = null;
+    this.appliedRaw = null;
     this.addedWhites.clear();
     this.addedExposures.clear();
     if (!defaults) {
@@ -2348,13 +2348,14 @@ class PhotoEngine implements DevelopEngine {
     this.applyFinish();
     if (this.rawDefaults) {
       const white = this.raw?.whiteBalance;
-      const json = rawSettingsJson(
+      const send = rawDevelopToSend(
+        this.appliedRaw,
         this.rawSettings(this.rawDefaults, white, isMixedMonochrome),
         rawReferenceFor(this.rawDefaults, this.engineProfiles, white),
       );
-      if (json !== this.appliedRawJson) {
-        setRawDevelop(this.engine, json);
-        this.appliedRawJson = json;
+      if (send) {
+        setRawDevelop(this.engine, send.json);
+        this.appliedRaw = send;
         this.invalidate();
       }
     }
