@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EXPORT_SETTINGS, exportKeepsLocation, exportSettingsFromJson } from '../export/types';
+import { DEFAULT_EXPORT_SETTINGS, exportKeepsLocation, exportSettingsFromJson } from '../export/settings';
 import { MergeStore, type EntityRecord } from './merge-store';
 import { MemoryLocalStore } from './local-store';
 import { allExportPresets, allPresets, BUILT_IN_EXPORT_PRESETS, BUILT_IN_PRESETS, findPreset } from './presets';

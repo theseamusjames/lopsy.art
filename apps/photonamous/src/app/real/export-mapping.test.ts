@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExportRequest } from '../backend';
-import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
 import { makeAsset, makeView } from '../../library/test-fixtures';
 import { exportFolderName, fromCoreProgress, toExportDestination, toExportSelection } from './export-mapping';
 

@@ -4,7 +4,8 @@
  * different ops with the same ID. A session holds this lock for its life.
  */
 
-import { LibraryError } from './errors';
+import { LibraryError } from '../core/errors';
+import { notifyAll } from '../core/listeners';
 
 export interface LibraryLockHandle {
   /** Called once if another holder steals the lock. */
@@ -99,7 +100,7 @@ export class WebLocksLibraryLock implements LibraryLock {
       request.catch((error: unknown) => {
         // A stolen lock rejects the holder's request with an AbortError.
         if (granted && !released) {
-          for (const listener of lostListeners) listener();
+          notifyAll(lostListeners, 'the library lock');
         } else if (!granted) {
           reject(error);
         }

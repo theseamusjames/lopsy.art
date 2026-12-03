@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryAdapter } from './memory-adapter';
-import { abortedError } from './signals';
+import { abortedError } from '../core/signals';
 import type { CallOptions, StoredFile } from './types';
 import { withSignal } from './with-signal';
 

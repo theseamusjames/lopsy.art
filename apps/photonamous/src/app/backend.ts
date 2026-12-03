@@ -22,7 +22,7 @@ import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profile
 import type { ExportPreview, ExportPreviewOptions } from '../engine/export-renderer';
 import type { ZipTarget } from './save-file';
 import type { FileError } from '@lopsy/tracking/file-error';
-import type { ExportFormat as CoreExportFormat, ExportSettings } from '@lopsy/photos-core/export/types';
+import type { ExportFormat as CoreExportFormat, ExportSettings } from '@lopsy/photos-core/export/settings';
 
 /** Where a library can live, as offered on the start screen. */
 export type StorageChoice = 'google-drive' | 'browser' | 'local-folder';

@@ -10,8 +10,8 @@ import { parseHlc } from './hlc';
 import { isDeviceId } from './ids';
 import { MergeStore, type SerializedStore } from './merge-store';
 import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
-import { isRecord } from './validate';
-import { LibraryError } from './errors';
+import { isRecord } from '../core/json';
+import { LibraryError } from '../core/errors';
 
 export const SNAPSHOT_FORMAT = 1;
 /**

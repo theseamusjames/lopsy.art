@@ -12,12 +12,12 @@
  * presets.
  */
 
-import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '../export/types';
+import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '../export/settings';
 import { OP_SIZE_BUDGET } from './journal';
 import { groupOfPath, sanitizeRecipeValues, type RecipeGroupId, type RecipePath } from './recipe';
 import type { ExportPreset, Json, Preset } from './types';
 import { isBoundedJson } from './validate';
-import { LibraryError } from './errors';
+import { LibraryError } from '../core/errors';
 
 export const BUILT_IN_PREFIX = 'builtin:';
 

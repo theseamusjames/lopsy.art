@@ -5,7 +5,7 @@
  * property search, and no checksum for content it was not asked to hash.
  */
 
-import { StorageError, type StorageErrorCode } from '../../storage/errors';
+import { StorageError, type StorageErrorCode } from '../../core/errors';
 import type {
   ChangePage,
   FileId,

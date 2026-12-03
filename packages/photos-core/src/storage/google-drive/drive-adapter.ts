@@ -11,7 +11,7 @@
  */
 
 import { sha256Hex } from '../content-hash';
-import { DRIVE_FULL_MESSAGE, isStorageError, StorageError, type StorageErrorCode } from '../errors';
+import { DRIVE_FULL_MESSAGE, isStorageError, StorageError, type StorageErrorCode } from '../../core/errors';
 import {
   HttpStorageError,
   HttpTransport,
@@ -21,7 +21,7 @@ import {
   type HttpCall,
   type Timers,
 } from '../http-transport';
-import { raceAbort, throwIfAborted } from '../signals';
+import { raceAbort, throwIfAborted } from '../../core/signals';
 import type {
   CallOptions,
   ChangePage,
@@ -36,6 +36,7 @@ import type {
 } from '../types';
 import type { TokenSource } from '../../auth/types';
 import type { UploadSessionRecord, UploadSessionStore } from './upload-sessions';
+import { isRecord } from '../../core/json';
 
 export const DRIVE_FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 const FILE_FIELDS = 'id,name,parents,mimeType,size,modifiedTime,sha256Checksum,headRevisionId,version,appProperties,trashed';
@@ -55,7 +56,7 @@ const FULL_REASONS = new Set([
   'numChildrenInNonRootLimitExceeded',
   'teamDriveFileLimitExceeded',
 ]);
-/** Said for every 'quota-exceeded', whatever Drive's own words: the layers above show it as it is (storage/errors.ts). */
+/** Said for every 'quota-exceeded', whatever Drive's own words: the layers above show it as it is (core/errors.ts). */
 export { DRIVE_FULL_MESSAGE };
 /** Upload sessions older than this are dropped: Drive keeps a session for a week. */
 const UPLOAD_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -860,10 +861,6 @@ function toStoredFile(raw: unknown): StoredFile {
 
 function unexpected(what: string): StorageError {
   return new StorageError('unknown', `Unexpected response from Google Drive (${what})`);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isString(value: unknown): value is string {

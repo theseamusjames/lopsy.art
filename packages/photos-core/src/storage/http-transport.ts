@@ -19,8 +19,8 @@
  */
 
 import type { TokenSource } from '../auth/types';
-import { isStorageError, StorageError, type StorageErrorCode } from './errors';
-import { abortableDelay, abortedError, raceAbort, realSleep, throwIfAborted } from './signals';
+import { isStorageError, StorageError, type StorageErrorCode } from '../core/errors';
+import { abortableDelay, abortedError, raceAbort, realSleep, throwIfAborted } from '../core/signals';
 
 export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runAdapterContract } from '../../test-support/adapter-contract';
-import { StorageError } from './errors';
+import { StorageError } from '../core/errors';
 import { MemoryAdapter } from './memory-adapter';
 
 runAdapterContract('MemoryAdapter', async () => new MemoryAdapter());

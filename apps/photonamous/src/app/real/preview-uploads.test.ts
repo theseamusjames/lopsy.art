@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { StorageError } from '@lopsy/photos-core/storage/errors';
+import { StorageError } from '@lopsy/photos-core/core/errors';
 import type { EditPreviews } from '../backend';
 import { PreviewUploads } from './preview-uploads';
 

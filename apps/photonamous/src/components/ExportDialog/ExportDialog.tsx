@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { ExportPreset, VersionId } from '@lopsy/photos-core/library/types';
-import { exportSettingsProblem, isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { exportSettingsProblem, isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/settings';
 import { isFramed } from '@lopsy/photos-core/export/frame';
 import { expandTemplate, extensionFor, sanitizeFileName } from '@lopsy/photos-core/export/file-names';
 import type { ExportDestinationChoice } from '../../app/backend';

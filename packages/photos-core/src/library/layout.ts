@@ -9,7 +9,7 @@ import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
 import { DecodeError } from './gzip';
 import { newId } from './ids';
 import type { LibraryLayout } from './types';
-import { isRecord } from './validate';
+import { isRecord } from '../core/json';
 
 export const LIBRARY_SCHEMA_VERSION = 1;
 

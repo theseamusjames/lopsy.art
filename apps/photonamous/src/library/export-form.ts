@@ -11,7 +11,7 @@ import {
   type ExportColorSpace,
   type ExportFormat,
   type ExportSettings,
-} from '@lopsy/photos-core/export/types';
+} from '@lopsy/photos-core/export/settings';
 import { frameLayout, frameProblem, isFramed, type ExportFrame } from '@lopsy/photos-core/export/frame';
 import { DEFAULT_SHARPEN, type ExportSharpen, type SharpenAmount, type SharpenFor } from '@lopsy/photos-core/export/sharpen';
 import { DEFAULT_WATERMARK, hasWatermark, watermarkProblem, type ExportWatermark, type WatermarkColor, type WatermarkFont, type WatermarkPlace } from '@lopsy/photos-core/export/watermark';

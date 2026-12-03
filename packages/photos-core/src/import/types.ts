@@ -6,9 +6,9 @@
 
 import type { AssetId, CameraInfo, ExposureInfo, GpsInfo, ImageFormat } from '../library/types';
 import type { BrowserDecodedFormat } from '../library/formats';
-import type { Problem } from '../problem';
+import type { Problem } from '../core/problem';
 import type { LocalDateTime } from './capture-time';
-import type { Orientation } from './orientation';
+import type { Orientation } from '../library/orientation';
 
 export interface ImageMetadata {
   readonly format: ImageFormat;

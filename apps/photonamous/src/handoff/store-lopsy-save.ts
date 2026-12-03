@@ -26,7 +26,7 @@ import type { HandoffSource } from '@lopsy/handoff/messages';
 import type { PreviewRenderer } from '@lopsy/photos-core/import/types';
 import type { Asset, AssetId, LibrarySession, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { FileId, StoredFile } from '@lopsy/photos-core/storage/types';
-import { sha256Hex } from '@lopsy/photos-core/import/hash';
+import { sha256Hex } from '@lopsy/photos-core/storage/content-hash';
 import { newId } from '@lopsy/photos-core/library/ids';
 import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeHash } from '@lopsy/photos-core/library/recipe';
 import { PREVIEW_SIZES, storePreviewFile } from '@lopsy/photos-core/import/pipeline';

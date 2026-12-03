@@ -7,7 +7,7 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import type { SignInState } from '@lopsy/photos-core/auth/types';
-import { messageOf } from '@lopsy/photos-core/message-of';
+import { messageOf } from '@lopsy/photos-core/core/message-of';
 import { useLibrary } from './hooks';
 import { useUi } from './store';
 import { showToast } from './toasts';

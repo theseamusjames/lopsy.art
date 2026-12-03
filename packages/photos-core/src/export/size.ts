@@ -4,6 +4,8 @@
  * asked. Pure.
  */
 
+import { isRecord } from '../core/json';
+
 export type ExportSize =
   | { readonly mode: 'original' }
   | { readonly mode: 'long' | 'short'; readonly px: number }
@@ -16,10 +18,6 @@ export const MAX_EXPORT_PIXELS = 100_000_000;
 export interface PixelSize {
   readonly width: number;
   readonly height: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** A size read from storage or a form; null when it is not a valid one. */

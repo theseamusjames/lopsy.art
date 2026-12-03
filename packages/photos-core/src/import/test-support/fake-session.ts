@@ -25,7 +25,7 @@ import type {
   VersionId,
 } from '../../library/types';
 import type { FileId, StorageAdapter } from '../../storage/types';
-import { notifyAll } from '../../listeners';
+import { notifyAll } from '../../core/listeners';
 
 function unused(name: string): never {
   throw new Error(`FakeLibrarySession.${name} is not implemented`);

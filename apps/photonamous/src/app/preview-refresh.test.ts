@@ -8,7 +8,7 @@ import { recipeHash, DEFAULT_RECIPE, PIPELINE_VERSION } from '@lopsy/photos-core
 import { isPreviewCurrent } from '@lopsy/photos-core/library/pipeline';
 import { PreviewRefresher, staleVersions, type PreviewRefresherOptions } from './preview-refresh';
 import { FakeSession } from './fake/fake-session';
-import { StorageError } from '@lopsy/photos-core/storage/errors';
+import { StorageError } from '@lopsy/photos-core/core/errors';
 import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
 async function library(): Promise<{ session: LibrarySession; assetId: string; versionId: VersionId }> {

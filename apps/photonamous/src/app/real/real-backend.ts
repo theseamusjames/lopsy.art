@@ -6,7 +6,8 @@
 import type { Asset, AssetId, LibrarySession, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { ImportJob, ImportOptions } from '@lopsy/photos-core/import/types';
 import type { FileId, StorageAdapter, StorageQuota } from '@lopsy/photos-core/storage/types';
-import { isHdrFormat, type ExportProgress as CoreProgress, type ExportResult, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/settings';
+import { type ExportProgress as CoreProgress, type ExportResult } from '@lopsy/photos-core/export/types';
 import { openLibrary } from '@lopsy/photos-core/library/session';
 import { IndexedDbLocalStore } from '@lopsy/photos-core/library/local-store';
 import { openBrowserStorage, openPickedFolder } from '@lopsy/photos-core/storage/local-folder-adapter';
@@ -14,7 +15,7 @@ import { GoogleDriveAdapter } from '@lopsy/photos-core/storage/google-drive/driv
 import { IndexedDbUploadSessionStore } from '@lopsy/photos-core/storage/google-drive/upload-sessions';
 import { AccountMismatchError, fetchDriveAccountId, GoogleTokenSource } from '@lopsy/photos-core/auth/google-token-source';
 import { renewOnClicks } from './gesture-refresh';
-import { isStorageError } from '@lopsy/photos-core/storage/errors';
+import { isStorageError } from '@lopsy/photos-core/core/errors';
 import { withSignIn } from '@lopsy/photos-core/auth/sign-in-wait';
 import type { SignInState } from '@lopsy/photos-core/auth/types';
 import { resumeImports, startImport } from '@lopsy/photos-core/import/importer';

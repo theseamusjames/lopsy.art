@@ -12,7 +12,7 @@ import { LOPSY_LAYER_MIME } from '../../engine/lopsy-layer';
 import { showErrorToast } from '../../app/toasts';
 import { gradeRecipe } from '../grade-recipe';
 import { Toasts } from '../../components/Toasts/Toasts';
-import { messageOf as describe } from '@lopsy/photos-core/message-of';
+import { messageOf as describe } from '@lopsy/photos-core/core/message-of';
 import styles from './GradeScreen.module.css';
 
 interface GradeScreenProps {

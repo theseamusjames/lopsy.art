@@ -17,11 +17,11 @@ import {
   type LibraryLock,
   type LibraryLockHandle,
 } from './lock';
-import { isStorageError } from '../storage/errors';
-import { notifyAll } from '../listeners';
+import { isStorageError } from '../core/errors';
+import { notifyAll } from '../core/listeners';
 import { EMPTY_BOOKKEEPING, ownerMarker, type LocalStore, type SyncBookkeeping } from './local-store';
 import { MergeStore, stampOpId, type RecipeWrite } from './merge-store';
-import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '../export/types';
+import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '../export/settings';
 import { BUILT_IN_PREFIX, isStarterExportPreset, isStarterPreset, PresetTooLargeError, presetFits } from './presets';
 import { isNewerPipeline, NewerPipelineError } from './pipeline';
 import {
@@ -71,7 +71,7 @@ import type {
 import { OP_SIZE_BUDGET } from './journal';
 import { LIMITS, OP_SCHEMA_VERSION, validateEnvelope } from './validate';
 import { recipePathsOf, ViewCache } from './view';
-import { LibraryError } from './errors';
+import { LibraryError } from '../core/errors';
 
 export interface OpenLibraryOptions {
   readonly adapter: StorageAdapter;

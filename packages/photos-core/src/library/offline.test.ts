@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { StorageError } from '../storage/errors';
+import { StorageError } from '../core/errors';
 import { MemoryLocalStore } from './local-store';
 import { openLibrary } from './session';
 import type { SyncTimers } from './sync';

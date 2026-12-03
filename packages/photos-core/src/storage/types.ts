@@ -108,7 +108,7 @@ export interface StorageQuota {
 }
 
 /**
- * One backend. Every method may throw `StorageError` (errors.ts); callers
+ * One backend. Every method may throw `StorageError` (core/errors.ts); callers
  * retry only when `error.retryable` is true. Adapters retry transient
  * failures (rate limits, 5xx, dropped connections) internally first, and
  * an adapter over a web API limits every attempt in time, so no call

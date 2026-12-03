@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ExportPreset, Preset } from '@lopsy/photos-core/library/types';
 import { BUILT_IN_EXPORT_PRESETS, BUILT_IN_PRESETS } from '@lopsy/photos-core/library/presets';
-import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
 import { listExportPresets, listPresets } from './presets-list';
 
 const mine = (id: string, name: string, deleted = false): Preset => ({ id, name, groups: ['tone'], values: {}, createdAt: '', deleted });

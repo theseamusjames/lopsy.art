@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { itemMessage } from './item';
-import { SIDECAR_APPLIED_DUPLICATE, SIDECAR_NOT_APPLIED_DUPLICATE } from '../xmp/sidecars';
+import { SIDECAR_APPLIED_DUPLICATE, SIDECAR_NOT_APPLIED_DUPLICATE } from './duplicate-sidecar';
 import { OTHER_EDITOR_XMP } from '../xmp/test-support/samples';
 import { resumeImports, startImport } from './importer';
 import { MemoryImportQueueStore } from './queue-store';

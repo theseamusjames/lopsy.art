@@ -7,7 +7,7 @@
  */
 
 import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
-import { isStorageError } from '../storage/errors';
+import { isStorageError } from '../core/errors';
 import { decodeSegment, encodeSegmentLines, nextSegmentLines, parseSegmentName, SEGMENT_MIME_TYPE, segmentName } from './journal';
 import { ROLES } from './layout';
 import type { OpEnvelope } from './types';

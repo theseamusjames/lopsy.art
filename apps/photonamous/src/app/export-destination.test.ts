@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
 import { destinationWords, exportResultWords, exportStoppedWords, parseDestination, rememberSettings, rememberedSettings } from './export-destination';
 
 describe('where exports go', () => {

@@ -4,7 +4,7 @@ import type { CameraProfileStore } from '../camera-profile-import';
 import { cameraProfileId, type CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, Preset, PreviewRef, Version } from '@lopsy/photos-core/library/types';
-import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '@lopsy/photos-core/export/settings';
 import { createEngineExportRenderer, type EngineRenderer, type ExportPreview, type ExportPreviewOptions } from '../../engine/export-renderer';
 import { drawWatermark, type PlacedWatermark } from '../../engine/watermark-canvas';
 import type { ExportWatermark } from '@lopsy/photos-core/export/watermark';

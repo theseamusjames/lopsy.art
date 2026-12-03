@@ -22,17 +22,20 @@
  * reload loses the job.
  */
 
-import { ensureFolderPath, TakenNames } from '../import/folders';
-import type { FolderCache } from '../import/folders';
+import { ensureFolderPath, TakenNames } from '../storage/folders';
+import type { FolderCache } from '../storage/folders';
 import type { Asset, AssetId, LibrarySession, Version, VersionId } from '../library/types';
-import { isStorageError } from '../storage/errors';
-import { notifyAll } from '../listeners';
-import { shownMessage } from '../shown-message';
-import { problem } from '../problem';
+import { isStorageError } from '../core/errors';
+import { notifyAll } from '../core/listeners';
+import { shownMessage } from '../core/shown-message';
+import { problem } from '../core/problem';
 import type { FileId } from '../storage/types';
 import { applyExportMetadata } from './exif-writer';
 import { exportFileName, sanitizeFileName } from './file-names';
-import { exportSettingsProblem, mimeTypeFor } from './types';
+import { exportSettingsProblem, mimeTypeFor } from './settings';
+import type {
+  ExportSettings,
+} from './settings';
 import type {
   ExportDestination,
   ExportItem,
@@ -41,7 +44,6 @@ import type {
   ExportProgress,
   ExportRenderer,
   ExportResult,
-  ExportSettings,
   ExportedFile,
   ExportFailureCode,
 } from './types';

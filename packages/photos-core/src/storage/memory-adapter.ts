@@ -7,10 +7,10 @@
  */
 
 import { sha256Hex } from './content-hash';
-import { StorageError } from './errors';
+import { StorageError } from '../core/errors';
 import { FileIndex, FOLDER_MIME_TYPE, type IndexEntry } from './file-index';
 import { applyPropertyPatch, validateProperties } from './properties';
-import { realSleep, throwIfAborted } from './signals';
+import { realSleep, throwIfAborted } from '../core/signals';
 import type {
   CallOptions,
   ChangePage,

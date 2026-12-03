@@ -4,11 +4,12 @@ import { buildPng } from '../import/test-support/builders';
 import { FakeLibrarySession } from '../import/test-support/fake-session';
 import { TestMemoryAdapter } from '../import/test-support/memory-adapter';
 import type { NewAsset } from '../library/types';
-import { StorageError } from '../storage/errors';
+import { StorageError } from '../core/errors';
 import { downloadLimitMessage, PHONE_DOWNLOAD_LIMIT, startExport } from './exporter';
 import type { ExportContext, ExportSelection } from './exporter';
 import { browserJpeg } from './test-support/fixtures';
-import { DEFAULT_EXPORT_SETTINGS, type ExportRenderer, type ExportSettings } from './types';
+import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from './settings';
+import { type ExportRenderer } from './types';
 import { blobPartsSink } from './zip';
 
 const facts = (name: string, sha: string): NewAsset => ({

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { VersionId } from '@lopsy/photos-core/library/types';
-import type { ExportSettings } from '@lopsy/photos-core/export/types';
+import type { ExportSettings } from '@lopsy/photos-core/export/settings';
 import type { Library } from '../../app/backend';
 import type { ExportPreview } from '../../engine/export-renderer';
 import { previewLongEdge } from '../../library/export-form';

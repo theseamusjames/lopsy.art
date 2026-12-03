@@ -5,7 +5,7 @@ import { createFakeDrive } from '../../test-support/fake-drive';
 import { GoogleDriveAdapter } from '../storage/google-drive/drive-adapter';
 import { MemoryAdapter } from '../storage/memory-adapter';
 import { failNextWrites, FakeDirectoryHandle, listPaths } from '../../test-support/fake-fs-handle';
-import { StorageError } from '../storage/errors';
+import { StorageError } from '../core/errors';
 import { openAccountCaches } from './account-caches';
 import { MemoryBlobCache } from './blob-cache';
 import { OpfsBlobCache } from './opfs-blob-cache';

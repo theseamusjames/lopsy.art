@@ -7,7 +7,8 @@
 
 import { gunzipText, gzipText } from './gzip';
 import type { OpEnvelope } from './types';
-import { isRecord, OP_SCHEMA_VERSION, validateEnvelope } from './validate';
+import { OP_SCHEMA_VERSION, validateEnvelope } from './validate';
+import { isRecord } from '../core/json';
 
 const SEQ_DIGITS = 12;
 const SEGMENT_PATTERN = /^(\d{12})-(\d{12})\.jsonl\.gz$/;

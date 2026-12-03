@@ -1,4 +1,4 @@
-import { StorageError } from './errors';
+import { StorageError } from '../core/errors';
 
 /** Drive's limits on app properties, enforced by every adapter so code that passes on memory passes on Drive. */
 export const MAX_PROPERTIES = 30;

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { itemMessage } from './item';
 import { DEFAULT_RECIPE, recipeHash, recipeWithChanges } from '../library/recipe';
-import { DRIVE_FULL_MESSAGE, StorageError } from '../storage/errors';
-import { sha256Hex } from './hash';
+import { DRIVE_FULL_MESSAGE, StorageError } from '../core/errors';
+import { sha256Hex } from '../storage/content-hash';
 import { MAX_STAGED_AHEAD, startImport } from './importer';
 import type { ImportContext } from './importer';
 import { MemoryImportQueueStore } from './queue-store';

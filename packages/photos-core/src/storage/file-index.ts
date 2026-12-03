@@ -10,8 +10,9 @@
  * A page lists everything changed after the cursor, oldest first.
  */
 
-import { StorageError } from './errors';
+import { StorageError } from '../core/errors';
 import type { ChangePage, FileId, StoredFile } from './types';
+import { isRecord } from '../core/json';
 
 export const FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 
@@ -355,10 +356,6 @@ function parseCursor(cursor: string): number {
     throw new StorageError('invalid', `Not a change cursor: ${cursor}`);
   }
   return value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {

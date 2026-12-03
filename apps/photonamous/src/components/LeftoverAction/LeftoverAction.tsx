@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FileId } from '@lopsy/photos-core/storage/types';
-import { messageOf } from '@lopsy/photos-core/message-of';
+import { messageOf } from '@lopsy/photos-core/core/message-of';
 import { useLibrary } from '../../app/hooks';
 import { showErrorToast, showToast } from '../../app/toasts';
 import { plural } from '../../import/import-summary';

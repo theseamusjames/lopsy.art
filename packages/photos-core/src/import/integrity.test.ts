@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { itemMessage } from './item';
-import { StorageError } from '../storage/errors';
+import { StorageError } from '../core/errors';
 import { InProcessImportLocks } from './claim-locks';
 import { DEFAULT_LEASE_MS, resumeImports, startImport } from './importer';
 import type { ImportContext } from './importer';

@@ -16,7 +16,7 @@ import { BrowserCannotDecodeError, isBrowserDecoded } from '@lopsy/photos-core/i
 import { isKnownUndecodable } from '../../engine/browser-decode';
 import { track } from '../../app/track';
 import { createEngineExportRenderer, type EditRenderer, type EngineRenderer } from '../../engine/export-renderer';
-import { messageOf as describe } from '@lopsy/photos-core/message-of';
+import { messageOf as describe } from '@lopsy/photos-core/core/message-of';
 
 /** Reports a photo the engine could not open, as a `file_error` event: the engine's sentence only when it refused the file. */
 function reportOpenFailure(err: unknown, asset: Asset): void {

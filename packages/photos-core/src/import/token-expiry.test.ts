@@ -9,7 +9,7 @@ import { itemMessage } from './item';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addCameraProfile } from '../library/camera-profiles';
 import type { Recipe } from '../library/recipe';
-import { sha256Hex } from './hash';
+import { sha256Hex } from '../storage/content-hash';
 import { startImport } from './importer';
 import type { ImportContext } from './importer';
 import { MemoryImportQueueStore } from './queue-store';

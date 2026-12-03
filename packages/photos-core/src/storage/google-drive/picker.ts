@@ -12,8 +12,8 @@
  * when the user takes it.
  */
 
-import { loadScript, readGlobal } from '../../auth/load-script';
-import { StorageError } from '../errors';
+import { loadScript, readGlobal } from '../../core/load-script';
+import { StorageError } from '../../core/errors';
 
 const GAPI_SCRIPT_URL = 'https://apis.google.com/js/api.js';
 /** google.picker.Action.ERROR ("error"), compared by value: older loaders may not define it on the enum. */

@@ -6,7 +6,7 @@
 
 import type { Asset } from '../library/types';
 import { crc32 } from './crc32';
-import { containerOf, mimeTypeFor, type ExportSettings } from './types';
+import { containerOf, mimeTypeFor, type ExportSettings } from './settings';
 import { replaceWebpChunk } from './webp';
 
 const ASCII = 2;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { AssetId } from '@lopsy/photos-core/library/types';
-import { messageOf } from '@lopsy/photos-core/message-of';
+import { messageOf } from '@lopsy/photos-core/core/message-of';
 import { isMac, useLibrary, useLibraryView, useOrderedIds, usePairPartners } from '../../app/hooks';
 import { rememberDelete, selectAfterRemoval, undoDelete } from '../../app/commands';
 import { showToast } from '../../app/toasts';

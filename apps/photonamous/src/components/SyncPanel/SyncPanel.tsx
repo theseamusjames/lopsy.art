@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { StorageQuota } from '@lopsy/photos-core/storage/types';
-import { messageOf } from '@lopsy/photos-core/message-of';
+import { messageOf } from '@lopsy/photos-core/core/message-of';
 import { isSettled, useExportProgress, useImportProgress, useLibrary, useOriginalsDownload, usePreviewRefresh, useSyncStatus } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { formatBytes, plural } from '../../import/import-summary';

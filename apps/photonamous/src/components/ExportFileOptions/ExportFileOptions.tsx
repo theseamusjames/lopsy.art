@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { Slider } from '@lopsy/ui/Slider';
-import { usesQuality, type ExportFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { usesQuality, type ExportFormat, type ExportSettings } from '@lopsy/photos-core/export/settings';
 import {
   COLOR_SPACE_WORDS,
   HDR_FORMATS,

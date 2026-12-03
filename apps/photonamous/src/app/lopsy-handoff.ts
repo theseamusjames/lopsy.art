@@ -6,7 +6,7 @@
  */
 
 import type { Asset, AssetId, LibrarySession } from '@lopsy/photos-core/library/types';
-import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
 import { createBrowserPreviewRenderer } from '@lopsy/photos-core/import/browser-preview-renderer';
 import { HandoffError } from '@lopsy/handoff/channel';
 import { editInLopsy, lopsyUrl } from '../handoff/send-to-lopsy';
@@ -15,7 +15,7 @@ import { confirmAddToLibrary } from '../handoff/confirm-add';
 import type { StoredLopsySave } from '../handoff/store-lopsy-save';
 import { getExportRenderer } from './export-renderer-registry';
 import type { Library } from './backend';
-import { messageOf } from '@lopsy/photos-core/message-of';
+import { messageOf } from '@lopsy/photos-core/core/message-of';
 import { unguarded } from './guard-session';
 import { dismissToast, showErrorToast, showToast } from './toasts';
 import { editableLimit } from '../engine/full-size';

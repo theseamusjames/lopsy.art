@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { BUILT_IN_EXPORT_PRESETS } from '@lopsy/photos-core/library/presets';
-import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
 import { ExportPresetBar } from './ExportPresetBar';
 
 const meta: Meta<typeof ExportPresetBar> = {

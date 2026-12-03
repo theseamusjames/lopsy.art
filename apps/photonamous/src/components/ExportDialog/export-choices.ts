@@ -4,7 +4,7 @@
  * last export's, changed only through `exportChoicesReducer`. Pure.
  */
 
-import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '@lopsy/photos-core/export/settings';
 import { fitExportChoices, keptWatermark, watermarkChoicesKey } from '../../library/export-form';
 
 export interface ExportChoices {

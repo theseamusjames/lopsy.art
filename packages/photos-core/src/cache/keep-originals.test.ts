@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sha256Hex } from '../storage/content-hash';
 import { MemoryAdapter } from '../storage/memory-adapter';
 import { MemoryBlobCache } from './blob-cache';
-import { StorageError } from '../storage/errors';
+import { StorageError } from '../core/errors';
 import { budgetFor, MAX_TRIES, OriginalsDownload, parseKeepOriginals } from './keep-originals';
 import { OriginalsCache, type OriginalRef } from './originals-cache';
 

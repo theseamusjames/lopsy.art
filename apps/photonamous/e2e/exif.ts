@@ -1,6 +1,6 @@
 import type { Asset } from '../../../packages/photos-core/src/library/types';
 import { buildExportExif, insertJpegExif } from '../../../packages/photos-core/src/export/exif-writer';
-import { DEFAULT_EXPORT_SETTINGS } from '../../../packages/photos-core/src/export/types';
+import { DEFAULT_EXPORT_SETTINGS } from '../../../packages/photos-core/src/export/settings';
 
 export interface TestExif {
   /** 'YYYY-MM-DDTHH:mm:ss' */

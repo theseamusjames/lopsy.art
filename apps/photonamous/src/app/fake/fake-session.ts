@@ -44,7 +44,7 @@ import {
   type RecipeGroupId,
   type RecipeValues,
 } from '@lopsy/photos-core/library/recipe';
-import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '@lopsy/photos-core/export/settings';
 import { BUILT_IN_EXPORT_PRESETS, BUILT_IN_PRESETS, PresetTooLargeError, presetFits } from '@lopsy/photos-core/library/presets';
 import type { StorageAdapter, StorageKind } from '@lopsy/photos-core/storage/types';
 import { cameraProfileId, type CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';

@@ -18,7 +18,7 @@ import { buildJpeg } from '../import/test-support/builders';
 import { driveImportHarness, removeGis, type DriveImportHarness } from '../import/test-support/drive-import';
 import type { PreviewRenderer } from '../import/types';
 import { withSignIn } from './sign-in-wait';
-import { StorageError } from '../storage/errors';
+import { StorageError } from '../core/errors';
 
 const MINUTE = 60_000;
 

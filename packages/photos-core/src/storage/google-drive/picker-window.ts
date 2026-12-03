@@ -26,7 +26,7 @@
  * that asked knows its answer by the `state` it sent.
  */
 
-import { StorageError } from '../errors';
+import { StorageError } from '../../core/errors';
 
 export const DRIVE_PICK_CHANNEL = 'photonamous-drive-pick';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';

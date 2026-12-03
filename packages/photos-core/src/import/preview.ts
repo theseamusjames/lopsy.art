@@ -20,7 +20,7 @@ import { MIME_TYPES } from './detect-format';
 import { readExifAt, swapsAxes } from './exif';
 import { readHeif } from './heif';
 import { readJxl } from './jxl';
-import { normalizeOrientation, remainingOrientation } from './orientation';
+import { normalizeOrientation, remainingOrientation } from '../library/orientation';
 import { findTiffPreview, jpegSliceIsDecodable, withinFile, type Slice } from './tiff-preview';
 import type { EmbeddedPreview } from './types';
 

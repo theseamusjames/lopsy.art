@@ -7,7 +7,7 @@
  */
 
 import type { AssetId, LibrarySession, LibraryView } from '@lopsy/photos-core/library/types';
-import { isStorageError } from '@lopsy/photos-core/storage/errors';
+import { isStorageError } from '@lopsy/photos-core/core/errors';
 import type { FileId } from '@lopsy/photos-core/storage/types';
 import { unguarded, writeRefusal } from '../guard-session';
 import { plural } from '../../import/import-summary';

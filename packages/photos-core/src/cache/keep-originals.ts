@@ -11,9 +11,10 @@
 
 import { withSignIn } from '../auth/sign-in-wait';
 import type { SignInGate } from '../auth/types';
-import { isStorageError } from '../storage/errors';
+import { isStorageError } from '../core/errors';
 import type { StorageAdapter } from '../storage/types';
 import { defaultOriginalsBudget, type OriginalRef, type OriginalsCache } from './originals-cache';
+import { notifyAll } from '../core/listeners';
 
 export type KeepOriginals = 'recent' | 'all' | 'none';
 
@@ -180,7 +181,7 @@ export class OriginalsDownload {
 
   private set(patch: Partial<DownloadProgress>): void {
     this.progress = { ...this.progress, ...patch };
-    for (const listener of this.listeners) listener();
+    notifyAll(this.listeners, 'keeping originals');
   }
 
   private async run(signal: AbortSignal): Promise<void> {

@@ -20,7 +20,7 @@ import { readJxl } from './jxl';
 import { findTiffPreview, jpegSliceIsDecodable } from './tiff-preview';
 import type { ImageMetadata } from './types';
 import { localDateTime, type LocalDateTime } from './capture-time';
-import { toOrientation, type Orientation } from './orientation';
+import { toOrientation, type Orientation } from '../library/orientation';
 
 /** What the EXIF/TIFF tags say, before the container's own facts are merged in. */
 export interface TiffMetadata {

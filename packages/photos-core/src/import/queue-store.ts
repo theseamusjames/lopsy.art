@@ -13,6 +13,7 @@
 import { recipeFromPaths, recipeToPaths, type Recipe } from '../library/recipe';
 import type { AlbumId, AssetId } from '../library/types';
 import type { ImportItemState, ImportOptions } from './types';
+import { isRecord } from '../core/json';
 
 /** The stored rows' shape. A row of another schema is not read (there are no users to keep older rows for). */
 export const QUEUE_SCHEMA = 3;
@@ -129,10 +130,6 @@ export function jobRow(job: ImportJobRecord): JobRow {
 
 export function itemRows(job: ImportJobRecord): ItemRow[] {
   return job.items.map((item) => ({ ...item, schema: QUEUE_SCHEMA, jobId: job.id }));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 const isString = (v: unknown): v is string => typeof v === 'string';

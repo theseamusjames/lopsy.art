@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { ExportSettings } from '@lopsy/photos-core/export/types';
+import type { ExportSettings } from '@lopsy/photos-core/export/settings';
 import { CANVAS_SHAPES, DEFAULT_CANVAS, DEFAULT_FRAME, MIN_CANVAS_SIDE, type ExportFrame } from '@lopsy/photos-core/export/frame';
 import { MAX_EXPORT_PIXELS, MAX_EXPORT_SIDE } from '@lopsy/photos-core/export/size';
 import { sizeChoicesFor, sizeModeOf, type SizeMode } from '../../library/export-form';

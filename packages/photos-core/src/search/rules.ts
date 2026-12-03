@@ -7,6 +7,7 @@ import type { AlbumId, Asset, ColorLabel, ImageFormat, Json, LibrarySession, Lib
 import { COLOR_LABELS } from '../library/types';
 import { isImageFormat } from '../library/formats';
 import { assetDay, cameraName, isEdited } from './asset-fields';
+import { isRecord } from '../core/json';
 
 export type LabelChoice = ColorLabel | 'none';
 
@@ -129,10 +130,6 @@ export function filterAssets(view: LibraryView, rule: SearchRule, includeDeleted
     if ((includeDeleted || !asset.deleted) && predicate(asset, view)) out.push(asset);
   }
   return out;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function finiteOrNull(value: unknown): number | null | undefined {

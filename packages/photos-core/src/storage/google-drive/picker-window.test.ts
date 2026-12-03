@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isStorageError } from '../errors';
+import { isStorageError } from '../../core/errors';
 import { announceDrivePick, drivePickUrl, pickDriveFilesInWindow, readDrivePick, type PickChannel } from './picker-window';
 
 const STATE = 'abcdefghijklmnopqrstuvwxyz012345';

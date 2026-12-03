@@ -19,7 +19,7 @@ import { DEFAULT_RECIPE, recipeFromPaths, recipeToPaths } from '../library/recip
 import type { CropRect, Recipe, RecipeLeaf } from '../library/recipe';
 import { COLOR_LABELS, type ColorLabel } from '../library/types';
 import { crsToRecipePaths, type KelvinScale } from './crs-mapping';
-import { toOrientation, type Orientation } from '../import/orientation';
+import { toOrientation, type Orientation } from '../library/orientation';
 import { XML_NAMESPACE, attribute, parseXml, walk } from './xml';
 import type { XmlElement } from './xml';
 

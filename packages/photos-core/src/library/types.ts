@@ -11,8 +11,8 @@
  */
 
 import type { FileId, StorageAdapter } from '../storage/types';
-import type { Problem } from '../problem';
-import type { ExportSettings } from '../export/types';
+import type { Problem } from '../core/problem';
+import type { ExportSettings } from '../export/settings';
 import type { Recipe, RecipeGroupId, RecipeValues } from './recipe';
 import type { CameraProfileRef } from './camera-profiles';
 import type { ImageFormat } from './formats';

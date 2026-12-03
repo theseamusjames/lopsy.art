@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryBlobCache } from '../cache/blob-cache';
 import { OriginalsCache } from '../cache/originals-cache';
-import { sha256Hex } from './hash';
+import { sha256Hex } from '../storage/content-hash';
 import { startImport } from './importer';
 import { buildJpeg } from './test-support/builders';
 import { FakeLibrarySession } from './test-support/fake-session';

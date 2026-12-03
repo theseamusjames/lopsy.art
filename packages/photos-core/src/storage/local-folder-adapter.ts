@@ -20,11 +20,11 @@
  */
 
 import { sha256Hex } from './content-hash';
-import { isStorageError, StorageError } from './errors';
+import { isStorageError, StorageError } from '../core/errors';
 import { FileIndex, FOLDER_MIME_TYPE, type IndexEntry } from './file-index';
 import { Mutex } from './mutex';
 import { applyPropertyPatch, validateProperties } from './properties';
-import { throwIfAborted } from './signals';
+import { throwIfAborted } from '../core/signals';
 import type {
   CallOptions,
   ChangePage,

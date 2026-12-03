@@ -10,7 +10,7 @@ import { printProfileFileError } from '../../app/file-error-events';
 import type { PrintProfileSummary } from '../../engine/print-profile-summary';
 import type { PrintIntent } from '../../engine/print-intent';
 import { chosenProfile, rememberProfileBytes, usePrintPreview, type PrintProfileShelf } from '../print-preview';
-import { messageOf } from '@lopsy/photos-core/message-of';
+import { messageOf } from '@lopsy/photos-core/core/message-of';
 import styles from './PrintPreview.module.css';
 
 export interface PrintPreviewProps {

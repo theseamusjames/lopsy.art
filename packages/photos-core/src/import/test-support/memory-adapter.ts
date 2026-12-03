@@ -5,9 +5,9 @@
  * not depend on it.
  */
 
-import { StorageError } from '../../storage/errors';
+import { StorageError } from '../../core/errors';
 import type { ChangePage, FileId, NewFile, StorageAdapter, StorageQuota, StoredFile, WriteOptions } from '../../storage/types';
-import { sha256Hex } from '../hash';
+import { sha256Hex } from '../../storage/content-hash';
 
 interface Entry {
   file: StoredFile;

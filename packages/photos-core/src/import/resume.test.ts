@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { itemMessage } from './item';
-import { StorageError } from '../storage/errors';
-import { sha256Hex } from './hash';
+import { StorageError } from '../core/errors';
+import { sha256Hex } from '../storage/content-hash';
 import { InProcessImportLocks } from './claim-locks';
 import { DEFAULT_LEASE_MS, resumeImports, startImport, uploadResumeKey } from './importer';
 import type { ImportContext } from './importer';

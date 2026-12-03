@@ -14,7 +14,7 @@ import {
   mimeTypeFor,
   needsSixteenBits,
   usesQuality,
-} from './types';
+} from './settings';
 import { WEBP_MAX_SIDE } from './webp';
 
 describe('export colour spaces', () => {

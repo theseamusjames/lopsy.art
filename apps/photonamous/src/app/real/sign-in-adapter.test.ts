@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SignInGate, SignInState } from '@lopsy/photos-core/auth/types';
 import type { ImportJob, ImportProgress } from '@lopsy/photos-core/import/types';
 import { MemoryAdapter } from '@lopsy/photos-core/storage/memory-adapter';
-import { StorageError } from '@lopsy/photos-core/storage/errors';
+import { StorageError } from '@lopsy/photos-core/core/errors';
 import { MemoryLocalStore } from '@lopsy/photos-core/library/local-store';
 import { openLibrary } from '@lopsy/photos-core/library/session';
 import { NoopLibraryLock } from '@lopsy/photos-core/library/lock';

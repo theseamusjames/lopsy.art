@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/types';
+import { DEFAULT_EXPORT_SETTINGS } from '@lopsy/photos-core/export/settings';
 import { DEFAULT_WATERMARK, WATERMARK_PLACES } from '@lopsy/photos-core/export/watermark';
 import {
   COLOR_SPACE_WORDS,
@@ -37,7 +37,7 @@ import {
   drawsInPreview,
   exportPreviewKey,
 } from './export-form';
-import type { ExportSettings } from '@lopsy/photos-core/export/types';
+import type { ExportSettings } from '@lopsy/photos-core/export/settings';
 import { DEFAULT_SHARPEN } from '@lopsy/photos-core/export/sharpen';
 import { DEFAULT_FRAME } from '@lopsy/photos-core/export/frame';
 

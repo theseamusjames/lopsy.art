@@ -356,7 +356,7 @@ describe('data integrity', () => {
       },
       { previewRenderer },
     );
-    const { sha256Hex } = await import('@lopsy/photos-core/import/hash');
+    const { sha256Hex } = await import('@lopsy/photos-core/storage/content-hash');
     expect(setAssetFacts).toHaveBeenCalledWith(first.documentId, {
       sha256: await sha256Hex(lopsyFile(2)),
       byteSize: lopsy.byteLength,

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { itemMessage } from './item';
-import { notifyAll } from '../listeners';
-import { shownMessage, UNEXPECTED_ERROR_TEXT } from '../shown-message';
-import { LibraryError } from '../library/errors';
-import { StorageError } from '../storage/errors';
+import { notifyAll } from '../core/listeners';
+import { shownMessage, UNEXPECTED_ERROR_TEXT } from '../core/shown-message';
+import { LibraryError } from '../core/errors';
+import { StorageError } from '../core/errors';
 import { startImport } from './importer';
 import { MemoryImportQueueStore } from './queue-store';
 import { MemoryStagingStore } from './staging';

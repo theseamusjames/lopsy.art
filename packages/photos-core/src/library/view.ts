@@ -7,7 +7,7 @@
 
 import { RECIPE_PREFIX, type EntityRecord, type MergeStore, type ChangedEntity } from './merge-store';
 import { OverlayMap } from './overlay-map';
-import { exportSettingsFromJson } from '../export/types';
+import { exportSettingsFromJson } from '../export/settings';
 import { BUILT_IN_EXPORT_PRESETS, BUILT_IN_PREFIX, BUILT_IN_PRESETS } from './presets';
 import { isRecipeGroupId, pipelineFrom, recipeFromPaths, sanitizeRecipeValues, type Recipe } from './recipe';
 import type {
@@ -29,7 +29,7 @@ import type {
 } from './types';
 import { COLOR_LABELS } from './types';
 import { isImageFormat } from './formats';
-import { isRecord } from './validate';
+import { isRecord } from '../core/json';
 
 const LABELS: ReadonlySet<string> = new Set<ColorLabel>(COLOR_LABELS);
 
