@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, Json } from '@lopsy/photos-core/library/types';
 import type { GradeSession } from '@lopsy/handoff/grade';
-import type { GradeLayer, GradeRecipe } from '@lopsy/handoff/messages';
+import type { GradeLayer } from '@lopsy/handoff/messages';
 import { EditView } from '../../edit/EditView/EditView';
 import { applyChanges } from '../../edit/edit-controls';
 import { harnessAsset, harnessVersion } from '../../edit/EditHarness/harness-asset';
@@ -10,6 +10,7 @@ import { pushStep, redoStep, startHistory, undoStep, type RecipeHistory } from '
 import { useDocumentTitle } from '../../edit/edit-page';
 import { LOPSY_LAYER_MIME } from '../../engine/lopsy-layer';
 import { showErrorToast } from '../../app/toasts';
+import { gradeRecipe } from '../grade-recipe';
 import { Toasts } from '../../components/Toasts/Toasts';
 import styles from './GradeScreen.module.css';
 
@@ -25,10 +26,6 @@ type Phase =
   | { readonly kind: 'grading'; readonly layer: GradeLayer; readonly asset: Asset }
   | { readonly kind: 'finished'; readonly message: string }
   | { readonly kind: 'failed'; readonly message: string };
-
-function recipeJson(recipe: Recipe): GradeRecipe {
-  return JSON.parse(JSON.stringify(recipe)) as GradeRecipe;
-}
 
 function describe(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -130,9 +127,13 @@ export function GradeScreen({ session, onFinished }: GradeScreenProps) {
         // Cancel was chosen while the render was out: nothing goes back to Lopsy.
         if (isCancelled.current) return;
         try {
-          if (!session.done(png, recipeJson(recipe))) {
+          const sent = session.done(png, gradeRecipe(recipe));
+          if (!sent.ok) {
+            const message = `The graded layer could not be sent back to Lopsy: ${sent.error}`;
             // Lopsy has been told why; this tab stays open to say so too.
-            setPhase({ kind: 'failed', message: 'The graded layer could not be sent back to Lopsy (it is too large or the wrong size).' });
+            if (sent.isFinal) setPhase({ kind: 'failed', message });
+            // Nothing was sent: the Edit view stays, so the grade can be changed and Done pressed again.
+            else showErrorToast(message);
             return;
           }
         } catch (err) {

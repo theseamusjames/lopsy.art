@@ -40,8 +40,13 @@ export const GRADE_PARAM = 'grade';
 export const GRADE_WINDOW_NAME = 'photonamous-grade';
 /** Largest side of a layer sent to be graded. */
 export const MAX_GRADE_SIDE = 65536;
-/** Largest recipe, as JSON, a graded layer may carry. */
-export const MAX_RECIPE_JSON = 64 * 1024;
+/**
+ * Largest recipe, as JSON, a graded layer may carry: 128 KiB, what one
+ * library op's fields may take (photos-core's `OP_SIZE_BUDGET`; a test in
+ * Photonamous keeps the two equal). Lopsy keeps the recipe in its `.lopsy`
+ * under the same cap.
+ */
+export const MAX_RECIPE_JSON = 128 * 1024;
 
 /** Window name Photonamous opens Lopsy under, so an open Lopsy tab is reused. */
 export const LOPSY_WINDOW_NAME = 'lopsy-editor';
@@ -200,7 +205,11 @@ export interface LopsyGradeMessage {
   readonly layer: GradeLayer;
 }
 
-/** The develop recipe a grade used, as plain JSON (photos-core `Recipe`). */
+/**
+ * The develop recipe a grade used, as plain JSON: its values by path, as
+ * photos-core's `recipeToPaths` writes them (a brush stroke is one encoded
+ * string, not arrays of numbers), read back with `recipeFromPaths`.
+ */
 export type GradeRecipe = Readonly<Record<string, unknown>>;
 
 export type PhotosGradedMessage =

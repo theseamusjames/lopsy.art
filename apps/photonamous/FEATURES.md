@@ -1927,9 +1927,13 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   that layer with no library or start screen. The layer arrives at
   16 bits with its transparency, and is edited with the non-RAW pipeline.
   Each grade has a tab of its own. **Done** sends the full-size 16-bit PNG
-  and the recipe back, and the tab closes; **Cancel** sends nothing. A
-  render Lopsy would refuse (the wrong size, over 1 GB) is reported to
-  Lopsy as a failure and the tab stays open to say so.
+  and the recipe (its values by path, brush strokes encoded, as the library
+  stores them) back, and the tab closes; **Cancel** sends nothing. The
+  answer is checked with Lopsy's own parser before it is sent. A render
+  Lopsy would refuse (the wrong size, over 1 GB) is reported to Lopsy as a
+  failure and the tab stays open to say so; a recipe over 128 KB (a great
+  many painted strokes) sends nothing and says so, and the Edit view stays
+  for fewer strokes and Done again.
 
 ## Privacy Policy and Terms
 
