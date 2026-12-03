@@ -37,6 +37,30 @@ async function tokenRunsOut(page: Page, drive: FakeDrive, used: string, next: st
   await page.clock.setSystemTime(new Date(Date.now() + 61 * MINUTE));
 }
 
+/**
+ * Empties the device's cache of originals (`<account>/originals` in the
+ * origin's private file system). An import keeps each original it stored
+ * there, so without this the Edit view would not ask Drive for one.
+ */
+async function forgetOriginalsOnDevice(page: Page): Promise<void> {
+  const removed = await page.evaluate(async () => {
+    type Dir = FileSystemDirectoryHandle & { entries(): AsyncIterable<[string, FileSystemHandle]>; keys(): AsyncIterable<string> };
+    const root = (await navigator.storage.getDirectory()) as Dir;
+    let count = 0;
+    for await (const [, handle] of root.entries()) {
+      if (handle.kind !== 'directory') continue;
+      const originals = await (handle as Dir).getDirectoryHandle('originals').catch(() => null);
+      if (!originals) continue;
+      const names: string[] = [];
+      for await (const name of (originals as Dir).keys()) names.push(name);
+      for (const name of names) await originals.removeEntry(name, { recursive: true });
+      count += names.length;
+    }
+    return count;
+  });
+  expect(removed, 'originals kept on the device').toBeGreaterThan(0);
+}
+
 test('back after the hour: the single view and the Edit view wait for one Reconnect, then load by themselves', async ({ page }) => {
   await page.clock.install();
   const drive = await routeFakeDrive(page.context());
@@ -66,6 +90,8 @@ test('back after the hour: the single view and the Edit view wait for one Reconn
   await expect(page.getByRole('banner').getByRole('button', { name: 'Reconnect Google Drive' })).toHaveCount(0);
 
   // Away past the hour again, then into Edit: "Getting the original" says what it waits for instead of sitting at zero.
+  // The import kept the original on this device; gone from there (the cache let it go), Edit asks Drive for it.
+  await forgetOriginalsOnDevice(page);
   await tokenRunsOut(page, drive, 'token-2', 'token-3');
   await view.getByRole('button', { name: 'Edit', exact: true }).click();
   const waiting = page.getByText('Reconnect Google Drive to get the original and edit this photo.');
