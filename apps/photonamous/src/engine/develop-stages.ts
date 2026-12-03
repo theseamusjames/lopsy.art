@@ -20,7 +20,7 @@
  * take the same calls on both paths.
  */
 
-import { HUE_BANDS, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { HUE_BANDS, type AreaEffects, type Recipe, type RecipeFields } from '@lopsy/photos-core/library/recipe';
 import { colorControlsKey, colorGradeValues, colorMixerValues, curvesLut } from './color-controls';
 import { buildCurveTable, CURVE_TABLE_ENTRIES, isIdentityCurves, type Curves } from './curves';
 import { areColorCurvesNeutral, buildColorCurveTables } from './color-curves';
@@ -105,7 +105,10 @@ export function developMonochromeValues(recipe: Recipe, options: { readonly isRa
   return Float32Array.from([options.isRaw ? MONO_BASE_LUMINANCE : MONO_BASE_LIGHTNESS, ...mix]);
 }
 
-function recipeCurves(recipe: Recipe): Curves {
+/** The point curves and the colour curves: what the curve stages read, of the photo's recipe or an area's effects. */
+type CurveFields = Pick<RecipeFields, 'curves' | 'colorCurves'>;
+
+function recipeCurves(recipe: CurveFields): Curves {
   const c = recipe.curves;
   return { rgb: c.luminance, r: c.red, g: c.green, b: c.blue };
 }
@@ -115,7 +118,7 @@ function recipeCurves(recipe: Recipe): Curves {
  * when a colour curve is bent, its four tables after those
  * (color-curves.ts); null when every curve changes nothing.
  */
-export function developCurvesValues(recipe: Recipe): Float32Array | null {
+export function developCurvesValues(recipe: CurveFields): Float32Array | null {
   const curves = recipeCurves(recipe);
   const hasColor = !areColorCurvesNeutral(recipe.colorCurves);
   if (isIdentityCurves(curves) && !hasColor) return null;
@@ -126,12 +129,12 @@ export function developCurvesValues(recipe: Recipe): Float32Array | null {
 }
 
 /** Whether `developCurvesValues` sends anything: a point curve or a colour curve is bent. */
-export function hasDevelopCurves(recipe: Recipe): boolean {
+export function hasDevelopCurves(recipe: CurveFields): boolean {
   return !isIdentityCurves(recipeCurves(recipe)) || !areColorCurvesNeutral(recipe.colorCurves);
 }
 
 /** Changes whenever the curves' tables do, without building them. */
-export function curvesKey(recipe: Recipe): string {
+export function curvesKey(recipe: CurveFields): string {
   const c = recipe.curves;
   const key = (points: readonly { readonly x: number; readonly y: number }[]) => points.map((p) => `${p.x},${p.y}`).join(';');
   const point = [c.luminance, c.red, c.green, c.blue].map(key).join('|');
@@ -144,7 +147,7 @@ export function curvesKey(recipe: Recipe): string {
  * An area's layer look, `setDevelopAreaLook`'s 45 floats `[whites, blacks,
  * vibrance, Color by hue × 24, grade × 18]`; null when all of it is neutral.
  */
-export function developAreaLookValues(effects: Recipe): Float32Array | null {
+export function developAreaLookValues(effects: AreaEffects): Float32Array | null {
   const mixer = colorMixerValues(effects);
   const grade = colorGradeValues(effects);
   const { whites, blacks } = effects.tone;

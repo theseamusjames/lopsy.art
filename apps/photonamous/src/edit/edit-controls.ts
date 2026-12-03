@@ -4,6 +4,7 @@
  */
 
 import {
+  DEFAULT_EFFECTS,
   DEFAULT_RECIPE,
   RECIPE_RANGES,
   areaEffectPath,
@@ -13,9 +14,12 @@ import {
   recipeToPaths,
   recipeWithChanges,
   removedAreaValues,
+  type AreaPath,
   type QuarterTurns,
   type Recipe,
+  type RecipePath,
   type RecipeRange,
+  type RecipeValuePath,
 } from '@lopsy/photos-core/library/recipe';
 import type { Json } from '@lopsy/photos-core/library/types';
 import { detailOf, type PhotoFacts, type ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
@@ -34,9 +38,9 @@ import {
   type HueBand,
 } from '@lopsy/photos-core/library/recipe';
 
-export interface ControlDef {
-  /** Dotted recipe path, a key of RECIPE_RANGES. */
-  readonly path: string;
+export interface ControlDef<P extends RecipeValuePath = RecipeValuePath> {
+  /** The recipe leaf it sets: the photo's (`RecipePath`), or an area's own (`areaEffectPath`). */
+  readonly path: P;
   readonly label: string;
   /** Said after the value by screen readers ("+0.50 EV"). */
   readonly unit?: string;
@@ -47,7 +51,7 @@ export interface ControlDef {
 export interface GroupDef {
   readonly id: 'whiteBalance' | 'tone' | 'color' | 'bwMix' | 'localContrast' | 'detail' | 'lens' | 'defringe' | 'finish' | 'calibration' | 'framing' | 'perspective';
   readonly title: string;
-  readonly controls: readonly ControlDef[];
+  readonly controls: readonly ControlDef<RecipePath>[];
 }
 
 export const GROUPS: readonly GroupDef[] = [
@@ -157,7 +161,7 @@ export const GROUPS: readonly GroupDef[] = [
 export const RAW_ONLY_GROUPS: ReadonlySet<GroupDef['id']> = new Set(['calibration']);
 
 /** The profile's Amount, under the Profile menu of a RAW photo. */
-export const PROFILE_AMOUNT_CONTROL: ControlDef = { path: 'profile.amount', label: 'Amount', historyLabel: 'Profile amount' };
+export const PROFILE_AMOUNT_CONTROL: ControlDef<RecipePath> = { path: 'profile.amount', label: 'Amount', historyLabel: 'Profile amount' };
 
 const FALLBACK_RANGE: RecipeRange = { min: -100, max: 100, step: 1 };
 
@@ -197,8 +201,8 @@ export function numberAt(recipe: Recipe, path: string, facts: PhotoFacts | null)
   if (field !== null) {
     const area = AREA_EFFECT_OF.exec(path);
     if (area === null) return detailOf(recipe, facts)[field];
-    const effects = (recipe.areas ?? {})[area[1] ?? '']?.effects;
-    return detailOf(effects ?? DEFAULT_RECIPE, null)[field];
+    const effects = recipe.areas[area[1] ?? '']?.effects;
+    return detailOf(effects ?? DEFAULT_EFFECTS, null)[field];
   }
   return 0;
 }
@@ -367,21 +371,21 @@ export function colorCurvesResetChanges(recipe: Recipe): Record<string, Json> {
 }
 
 /** A hue and saturation pair that a tab also shows as a field to pick from (ColorField). */
-export interface ColorFieldDef {
+export interface ColorFieldDef<P extends RecipeValuePath = RecipeValuePath> {
   /** The field's name ("Shadows color"), and its history step unless `historyLabel` gives another. */
   readonly label: string;
   /** How the history names a change when the name alone is ambiguous ("Sky shadows color"). */
   readonly historyLabel?: string;
-  readonly huePath: string;
-  readonly saturationPath: string;
+  readonly huePath: P;
+  readonly saturationPath: P;
 }
 
-export interface TabDef {
+export interface TabDef<P extends RecipeValuePath = RecipeValuePath> {
   readonly id: string;
   readonly label: string;
-  readonly controls: readonly ControlDef[];
+  readonly controls: readonly ControlDef<P>[];
   /** Shown above the tab's sliders. */
-  readonly field?: ColorFieldDef;
+  readonly field?: ColorFieldDef<P>;
 }
 
 /** Each hue band's name, as its slider has it. */
@@ -403,11 +407,11 @@ const HUE_FIELDS = [
 ] as const;
 
 /** Color by hue: a tab per property, a slider per hue band. */
-export const COLOR_BY_HUE_TABS: readonly TabDef[] = HUE_FIELDS.map((field) => ({
+export const COLOR_BY_HUE_TABS: readonly TabDef<RecipePath>[] = HUE_FIELDS.map((field) => ({
   id: field.id,
   label: field.label,
   controls: HUE_BANDS.map((band) => ({
-    path: `colorByHue.${band}.${field.id}`,
+    path: `colorByHue.${band}.${field.id}` as const,
     label: HUE_BAND_LABELS[band],
     historyLabel: `${HUE_BAND_LABELS[band]} ${field.label.toLowerCase()}`,
   })),
@@ -422,7 +426,7 @@ export const BW_MIX_GROUP: GroupDef = {
   id: 'bwMix',
   title: 'Black & white mix',
   controls: HUE_BANDS.map((band) => ({
-    path: `bwMix.${band}`,
+    path: `bwMix.${band}` as const,
     label: HUE_BAND_LABELS[band],
     historyLabel: `Black & white ${HUE_BAND_LABELS[band].toLowerCase()}`,
   })),
@@ -446,22 +450,22 @@ const GRADE_LABELS: Readonly<Record<GradeRange, string>> = {
 };
 
 /** Color Grading: a tab per range with its wheel as three sliders. */
-export const COLOR_GRADING_TABS: readonly TabDef[] = GRADE_RANGES.map((range) => ({
+export const COLOR_GRADING_TABS: readonly TabDef<RecipePath>[] = GRADE_RANGES.map((range) => ({
   id: range,
   label: GRADE_LABELS[range],
   controls: HUE_FIELDS.map((field) => ({
-    path: `colorGrading.${range}.${field.id}`,
+    path: `colorGrading.${range}.${field.id}` as const,
     label: field.label,
     historyLabel: `${GRADE_LABELS[range]} ${field.label.toLowerCase()}`,
   })),
   field: {
     label: `${GRADE_LABELS[range]} color`,
-    huePath: `colorGrading.${range}.hue`,
-    saturationPath: `colorGrading.${range}.saturation`,
+    huePath: `colorGrading.${range}.hue` as const,
+    saturationPath: `colorGrading.${range}.saturation` as const,
   },
 }));
 
-export const COLOR_GRADING_SHARED: readonly ControlDef[] = [
+export const COLOR_GRADING_SHARED: readonly ControlDef<RecipePath>[] = [
   { path: 'colorGrading.blending', label: 'Blending' },
   { path: 'colorGrading.balance', label: 'Balance' },
 ];
@@ -502,12 +506,12 @@ const AREA_EXTRA_LABELS: Readonly<Partial<Record<GroupDef['id'], string>>> = {
  * `mask` is the mask's name, for the history ("Sky whites +20").
  */
 export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[] {
-  const own = (control: ControlDef): ControlDef => ({
+  const own = (control: ControlDef<RecipePath>): ControlDef<AreaPath> => ({
     ...control,
     path: areaEffectPath(areaId, control.path),
     historyLabel: `${mask} ${(control.historyLabel ?? control.label).toLowerCase()}`,
   });
-  const ownTabs = (tabs: readonly TabDef[]): TabDef[] =>
+  const ownTabs = (tabs: readonly TabDef<RecipePath>[]): TabDef<AreaPath>[] =>
     tabs.map((tab) => ({
       id: tab.id,
       label: tab.label,
@@ -530,7 +534,7 @@ export function areaExtras(areaId: string, mask: string): readonly AreaExtraDef[
     if (controls.length === 0 || group.id === 'whiteBalance' || group.id === 'framing' || group.id === 'perspective' || group.id === 'lens' || group.id === 'defringe' || group.id === 'bwMix' || group.id === 'calibration') return null;
     return { key: group.id, label: AREA_EXTRA_LABELS[group.id] ?? group.title, kind: 'sliders', controls, tabs: [], shared: [], paths: controls.map((c) => c.path) };
   };
-  const tabbed = (key: 'colorByHue' | 'colorGrading', label: string, tabs: readonly TabDef[], shared: readonly ControlDef[]): AreaExtraDef => {
+  const tabbed = (key: 'colorByHue' | 'colorGrading', label: string, tabs: readonly TabDef<RecipePath>[], shared: readonly ControlDef<RecipePath>[]): AreaExtraDef => {
     const ownedTabs = ownTabs(tabs);
     const ownedShared = shared.map(own);
     return { key, label, kind: 'tabs', controls: [], tabs: ownedTabs, shared: ownedShared, paths: [...ownedTabs.flatMap((t) => t.controls), ...ownedShared].map((c) => c.path) };

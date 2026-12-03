@@ -18,7 +18,7 @@ you change what users see).
 | `packages/photos-core/README.md` | The maintainer's guide: module map, on-storage format, invariants, undo, untrusted input, testing |
 | `packages/photos-core/src/storage/types.ts` | The storage contract every backend implements |
 | `packages/photos-core/src/library/types.ts` | The data model and `LibrarySession`, the only way the UI changes the library |
-| `packages/photos-core/src/library/recipe.ts` | The edit recipe |
+| `packages/photos-core/src/library/recipe.ts` | The edit recipe (its parts: `recipe-schema.ts`, the one description of its fixed leaves; `recipe-paths.ts`, the parser; masks, strokes, spots, groups) |
 | `packages/photos-core/src/import/types.ts` | Import contracts |
 | `packages/ui/` | `@lopsy/ui`, shared with Lopsy: tokens, reset and fonts, the Slider, the Menu, the Drawer, the status bar, and the keyboard and focus helpers (`a11y/`) |
 

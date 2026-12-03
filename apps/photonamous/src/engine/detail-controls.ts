@@ -12,7 +12,7 @@
  */
 
 import type { ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
-import type { Recipe } from '@lopsy/photos-core/library/recipe';
+import type { Recipe, RecipeFields } from '@lopsy/photos-core/library/recipe';
 
 /** `[amount, radius, edges, nrLuminance, nrColor, nrDetail, pixelScale]`. */
 export function detailValues(detail: ResolvedDetail, pixelScale: number): Float32Array | null {
@@ -22,7 +22,7 @@ export function detailValues(detail: ResolvedDetail, pixelScale: number): Float3
 }
 
 /** `[large, small, haze, pixelScale]`. */
-export function localContrastValues(recipe: Recipe, pixelScale: number): Float32Array | null {
+export function localContrastValues(recipe: Pick<RecipeFields, 'localContrast'>, pixelScale: number): Float32Array | null {
   const { large, small, haze } = recipe.localContrast;
   if (large === 0 && small === 0 && haze === 0) return null;
   return Float32Array.from([large, small, haze, pixelScale]);
