@@ -427,6 +427,105 @@ describe('in-place updates that the session does not take', () => {
   });
 });
 
+describe('a save lands whole', () => {
+  /** Lets the next call of `method` through, then makes the `failures` calls after it fail. */
+  function failAfterOne(method: 'createFile' | 'updateContent', failures: number): void {
+    const original = adapter[method].bind(adapter) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(adapter, method).mockImplementationOnce((async (...args: unknown[]) => {
+      const result = await original(...args);
+      for (let i = 0; i < failures; i++) adapter.failNext(method);
+      return result;
+    }) as never);
+  }
+
+  /** Runs the fake clock until `promise` settles, letting real async work (the sha256) run between steps. */
+  async function settle<T>(promise: Promise<T>): Promise<T> {
+    let isDone = false;
+    promise.then(
+      () => (isDone = true),
+      () => (isDone = true),
+    );
+    while (!isDone) {
+      // A message-channel turn: a real macrotask, which the fake clock leaves alone.
+      await new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => {
+          channel.port1.close();
+          resolve();
+        };
+        channel.port2.postMessage(null);
+      });
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    return promise;
+  }
+
+  async function liveDocumentFiles(): Promise<string[]> {
+    return (await adapter.listChildren(session.layout.documentsId)).filter((f) => !f.trashed).map((f) => f.name);
+  }
+
+  function resave(documentId: string, baseRevision: string) {
+    return storeLopsySave(
+      session,
+      { id: 'h1', name: 'Poster', lopsy: lopsyFile(2), render: png16(8, 6, 2), source: { libraryId: session.libraryId, documentId }, baseRevision },
+      { previewRenderer, renderRetryDelaysMs: [1000, 3000] },
+    );
+  }
+
+  it('trashes the .lopsy when the render of a new document cannot be made', async () => {
+    failAfterOne('createFile', 1);
+    await expect(storeLopsySave(session, { id: 'h1', name: 'Poster', lopsy: lopsyFile(1), render: png16(8, 6) }, { previewRenderer })).rejects.toThrow(
+      'Injected failure',
+    );
+    expect(await liveDocumentFiles()).toEqual([]);
+    expect([...session.getView().assets.values()].filter((a) => a.kind === 'document')).toEqual([]);
+  });
+
+  it('trashes both files when the library refuses the entry', async () => {
+    vi.spyOn(session, 'addAsset').mockImplementationOnce(() => {
+      throw new Error('The library lock was lost');
+    });
+    await expect(storeLopsySave(session, { id: 'h1', name: 'Poster', lopsy: lopsyFile(1), render: png16(8, 6) }, { previewRenderer })).rejects.toThrow(
+      'lock was lost',
+    );
+    expect(await liveDocumentFiles()).toEqual([]);
+  });
+
+  it('stores the document when its previews cannot be made', async () => {
+    const failing: PreviewRenderer = { render: async () => Promise.reject(new Error('no GPU')) };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const stored = await storeLopsySave(session, { id: 'h1', name: 'Poster', lopsy: lopsyFile(1), render: png16(8, 6) }, { previewRenderer: failing });
+    expect(stored.outcome).toBe('created');
+    expect((await liveDocumentFiles()).sort()).toEqual(['Poster.lopsy', 'Poster.png']);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('retries an update’s render alone, and the save is whole when a retry lands', async () => {
+    const first = await storeLopsySave(session, { id: 'h1', name: 'Poster', lopsy: lopsyFile(1), render: png16(8, 6) }, { previewRenderer });
+    const doc = session.getView().assets.get(first.documentId)!;
+    failAfterOne('updateContent', 1);
+    const stored = await settle(resave(doc.id, first.revision));
+    expect(stored).toMatchObject({ outcome: 'updated', documentId: doc.id });
+    expect(stored.isRenderStale).toBeUndefined();
+    expect((await readBytes(doc.renderFileId!))[33]).toBe(2);
+    // The .lopsy was written once, the render twice.
+    expect(adapter.callCount('updateContent')).toBe(3);
+  });
+
+  it('reports a saved document with a stale render when every render retry fails', async () => {
+    const first = await storeLopsySave(session, { id: 'h1', name: 'Poster', lopsy: lopsyFile(1), render: png16(8, 6) }, { previewRenderer });
+    const doc = session.getView().assets.get(first.documentId)!;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    failAfterOne('updateContent', 3);
+    const stored = await settle(resave(doc.id, first.revision));
+    expect(stored).toMatchObject({ outcome: 'updated', documentId: doc.id, isRenderStale: true });
+    expect((await readBytes(doc.fileId))[8]).toBe(2);
+    expect((await readBytes(doc.renderFileId!))[33]).toBe(0);
+    expect(stored.revision).toBe((await adapter.getFile(doc.fileId))!.revision);
+    expect(warn).toHaveBeenCalled();
+  });
+});
+
 describe('storeLopsySave without a source', () => {
   it('files Add to Photonamous as a new document with no source, next to existing names', async () => {
     await adapter.createFile({ parentId: session.layout.documentsId, name: 'Poster.lopsy', mimeType: 'application/x-lopsy' }, new Blob(['x']));

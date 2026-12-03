@@ -11,6 +11,14 @@
  *   naming a document without a base revision is a copy too.
  * - Any other save becomes a new document, in the source photo's stack
  *   when it has one.
+ *
+ * A save lands whole or not at all where it can: a new document whose
+ * render or library entry cannot be made has its files trashed again. An
+ * update writes the `.lopsy` first; once that has landed the save has
+ * succeeded, and a render that still cannot be written after
+ * `renderRetryDelaysMs` leaves the document saved with a stale render
+ * (`isRenderStale`), which the next save rewrites. Previews are caches: a
+ * failure to make them never fails a save.
  */
 
 import type { ReceivedSave } from '@lopsy/handoff/photos';
@@ -29,7 +37,11 @@ export const PREVIEW_SIZES = { thumb: 512, screen: 2048 } as const;
 export interface StoreLopsySaveOptions {
   readonly previewRenderer: PreviewRenderer;
   readonly now?: () => Date;
+  /** The waits before each retry of an update's render alone. Default 1 s, then 3 s. */
+  readonly renderRetryDelaysMs?: readonly number[];
 }
+
+const RENDER_RETRY_DELAYS_MS: readonly number[] = [1000, 3000];
 
 export interface StoredLopsySave {
   /** The `.lopsy` file's revision after the save: Lopsy's next baseRevision. */
@@ -40,6 +52,8 @@ export interface StoredLopsySave {
   readonly outcome: 'created' | 'updated' | 'copied';
   /** The `.lopsy` file's name in `Lopsy documents/`. */
   readonly fileName: string;
+  /** True when the document was saved but its render (the `.png` beside it) could not be updated: it shows the save before. */
+  readonly isRenderStale?: boolean;
 }
 
 /** Width and height from a PNG's IHDR, or null when the bytes are not a PNG. */
@@ -138,6 +152,26 @@ async function renderPreviews(
   for (const id of unused) await session.adapter.trash(id).catch(() => {});
 }
 
+/** `renderPreviews`, whose failure is only logged: the document is saved, and previews are caches. */
+async function tryRenderPreviews(...args: Parameters<typeof renderPreviews>): Promise<void> {
+  try {
+    await renderPreviews(...args);
+  } catch (err) {
+    console.warn('Photonamous: the previews of a document saved from Lopsy could not be made', err);
+  }
+}
+
+/** Trashes files a save made before it failed; one that cannot be trashed is only logged. */
+async function trashLeftovers(session: LibrarySession, ids: readonly FileId[]): Promise<void> {
+  for (const id of ids) {
+    await session.adapter.trash(id).catch((err: unknown) => console.warn('Photonamous: a file of a failed save could not be trashed', id, err));
+  }
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function createDocument(
   session: LibrarySession,
   save: ReceivedSave,
@@ -154,39 +188,53 @@ async function createDocument(
     { parentId: session.layout.documentsId, name: `${stem}.lopsy`, mimeType: LOPSY_MIME_TYPE, properties: { ...tags(session, 'document', assetId), 'lp.sha': sha256 } },
     lopsyBlob,
   );
-  const renderFile = await session.adapter.createFile(
-    { parentId: session.layout.documentsId, name: `${stem}.png`, mimeType: 'image/png', properties: tags(session, 'render', assetId) },
-    renderBlob,
-  );
+  let renderFile: StoredFile;
+  try {
+    renderFile = await session.adapter.createFile(
+      { parentId: session.layout.documentsId, name: `${stem}.png`, mimeType: 'image/png', properties: tags(session, 'render', assetId) },
+      renderBlob,
+    );
+  } catch (err) {
+    // No half a document: the .lopsy alone would sit in Lopsy documents/ with no library entry.
+    await trashLeftovers(session, [lopsyFile.id]);
+    throw err;
+  }
   const from = sourcePhoto(session, source);
   const photo = from?.asset ?? null;
   const size = pngSize(save.render);
-  const { versionId } = session.addAsset({
-    id: assetId,
-    kind: 'document',
-    fileId: lopsyFile.id,
-    sha256,
-    fileName: lopsyFile.name,
-    byteSize: save.lopsy.byteLength,
-    format: 'lopsy',
-    mimeType: LOPSY_MIME_TYPE,
-    capturedAt: photo?.capturedAt ?? null,
-    importedAt: now().toISOString(),
-    // Grouped with the photo it came from, so a "recent imports" view still shows the photo beside it.
-    importId: photo?.importId ?? `lopsy-${save.id}`,
-    width: size?.width ?? null,
-    height: size?.height ?? null,
-    orientation: 1,
-    camera: photo?.camera ?? null,
-    lens: photo?.lens ?? null,
-    exposure: photo?.exposure ?? null,
-    gps: photo?.gps ?? null,
-    pairedWith: null,
-    source: from ? { assetId: from.asset.id, versionId: from.versionId, recipeHash: from.recipeHash } : null,
-    renderFileId: renderFile.id,
-    marks: { title: save.name },
-  });
-  await renderPreviews(session, options, assetId, versionId, renderBlob);
+  let versionId: VersionId;
+  try {
+    ({ versionId } = session.addAsset({
+      id: assetId,
+      kind: 'document',
+      fileId: lopsyFile.id,
+      sha256,
+      fileName: lopsyFile.name,
+      byteSize: save.lopsy.byteLength,
+      format: 'lopsy',
+      mimeType: LOPSY_MIME_TYPE,
+      capturedAt: photo?.capturedAt ?? null,
+      importedAt: now().toISOString(),
+      // Grouped with the photo it came from, so a "recent imports" view still shows the photo beside it.
+      importId: photo?.importId ?? `lopsy-${save.id}`,
+      width: size?.width ?? null,
+      height: size?.height ?? null,
+      orientation: 1,
+      camera: photo?.camera ?? null,
+      lens: photo?.lens ?? null,
+      exposure: photo?.exposure ?? null,
+      gps: photo?.gps ?? null,
+      pairedWith: null,
+      source: from ? { assetId: from.asset.id, versionId: from.versionId, recipeHash: from.recipeHash } : null,
+      renderFileId: renderFile.id,
+      marks: { title: save.name },
+    }));
+  } catch (err) {
+    // The session refused the entry (its lock was lost, it is read-only): the files would be orphans.
+    await trashLeftovers(session, [lopsyFile.id, renderFile.id]);
+    throw err;
+  }
+  await tryRenderPreviews(session, options, assetId, versionId, renderBlob);
   return { assetId, lopsyFile };
 }
 
@@ -209,12 +257,32 @@ function recordFacts(session: LibrarySession, assetId: AssetId, facts: DocumentF
   (session as SessionWithFacts).setAssetFacts?.(assetId, facts);
 }
 
+/**
+ * Writes an updated document's render, retrying it alone after each of
+ * `delays`. False when it still could not be written.
+ */
+async function updateRender(session: LibrarySession, renderFileId: FileId, render: Blob, delays: readonly number[]): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await session.adapter.updateContent(renderFileId, render);
+      return true;
+    } catch (err) {
+      const delay = delays[attempt];
+      if (delay === undefined) {
+        console.warn('Photonamous: the render of a document saved from Lopsy could not be updated', err);
+        return false;
+      }
+      await wait(delay);
+    }
+  }
+}
+
 async function updateDocument(
   session: LibrarySession,
   document: Asset,
   save: ReceivedSave,
   options: StoreLopsySaveOptions,
-): Promise<StoredFile> {
+): Promise<{ lopsyFile: StoredFile; isRenderStale: boolean }> {
   const renderBlob = new Blob([save.render], { type: 'image/png' });
   const sha256 = await sha256Hex(save.lopsy);
   const size = pngSize(save.render);
@@ -234,11 +302,12 @@ async function updateDocument(
     recordFacts(session, document.id, { sha256: document.sha256, byteSize: document.byteSize, width: document.width, height: document.height });
     throw err;
   }
-  if (document.renderFileId) {
-    await session.adapter.updateContent(document.renderFileId, renderBlob);
-  }
-  await renderPreviews(session, options, document.id, document.primaryVersionId, renderBlob);
-  return lopsyFile;
+  // The document has landed: from here on the save succeeds, whatever happens to its render.
+  const isRendered = document.renderFileId
+    ? await updateRender(session, document.renderFileId, renderBlob, options.renderRetryDelaysMs ?? RENDER_RETRY_DELAYS_MS)
+    : true;
+  await tryRenderPreviews(session, options, document.id, document.primaryVersionId, renderBlob);
+  return { lopsyFile, isRenderStale: !isRendered };
 }
 
 /**
@@ -257,8 +326,8 @@ export async function storeLopsySave(
     // without one there is no way to tell it is not stale, so it becomes a copy.
     const isCurrent = current !== null && !current.trashed && save.baseRevision !== undefined && save.baseRevision === current.revision;
     if (isCurrent) {
-      const updated = await updateDocument(session, document, save, options);
-      return { revision: updated.revision, documentId: document.id, outcome: 'updated', fileName: updated.name };
+      const { lopsyFile, isRenderStale } = await updateDocument(session, document, save, options);
+      return { revision: lopsyFile.revision, documentId: document.id, outcome: 'updated', fileName: lopsyFile.name, ...(isRenderStale ? { isRenderStale } : {}) };
     }
   }
 
