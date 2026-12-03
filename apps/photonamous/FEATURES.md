@@ -332,6 +332,16 @@ is `docs/photonamous-spec.md`; running and setup are in
   trash (Google Drive's trash on Drive) and hides the photo. Nothing is
   deleted permanently. The next photo is selected, and **Undo** in the
   message (or ⌘Z right after) brings the photos and their files back.
+  The dialog closes once the deletion is saved on the device; the files
+  then move in the background, four at a time, kept on the device until
+  each has moved, so closing the tab only pauses them until the library
+  is next opened (leaving the page asks first, and a move of 50 files or
+  more says so while it runs). Files that could not be moved are reported
+  when the rest are done: a deleted photo's original left outside the
+  trash (Check library lists it), or a photo brought back whose original
+  stayed in the trash, which is marked *trashed* (or *missing*, when gone
+  for good) at once. With no usable Google sign-in the moves wait for
+  Reconnect.
 - **Check library** (Settings) finds originals of deleted photos still
   outside the trash and moves them there.
 

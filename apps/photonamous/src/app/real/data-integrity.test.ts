@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { LibrarySession, PreviewRef } from '@lopsy/photos-core/library/types';
 import { MemoryAdapter } from '@lopsy/photos-core/storage/memory-adapter';
 import { MemoryLocalStore, type LocalStore, type LocalStorePatch } from '@lopsy/photos-core/library/local-store';
-import { openLibrary } from '@lopsy/photos-core/library/session';
+import { openLibrary, type PhotosLibrarySession } from '@lopsy/photos-core/library/session';
 import { NoopLibraryLock } from '@lopsy/photos-core/library/lock';
 import { recipeHash, DEFAULT_RECIPE, PIPELINE_VERSION } from '@lopsy/photos-core/library/recipe';
 import { guardSession } from '../guard-session';
-import { trashAssets, trashLeftoverOriginals, TrashRefusedError, untrashAssets } from './trash-assets';
+import { fileMovesMessage, trashAssets, trashLeftoverOriginals, TrashRefusedError, untrashAssets } from './trash-assets';
+import { FileMoves, MemoryFileMoveStore, type FileMovesReport } from './file-moves';
 import { storeEditPreviews } from './edit-previews';
 
 async function libraryWithPhoto() {
@@ -48,6 +49,19 @@ async function libraryWithPhoto() {
   return { adapter, session, assetId, versionId, originalId: original.id, previewId: preview.id };
 }
 
+/** The trash job on the session's own storage, with what it reported. */
+function movesFor(session: PhotosLibrarySession, store = new MemoryFileMoveStore()): { moves: FileMoves; reports: FileMovesReport[]; store: MemoryFileMoveStore } {
+  const reports: FileMovesReport[] = [];
+  const moves = new FileMoves({
+    libraryId: session.libraryId,
+    adapter: session.adapter,
+    store,
+    setOriginalStatus: (ids, status) => session.setOriginalStatus(ids, status),
+    onReport: (report) => reports.push(report),
+  });
+  return { moves, reports, store };
+}
+
 /** The session as a read-only library (or one another tab took over) shows it. */
 function withFlag(session: LibrarySession, flag: 'readOnly' | 'lostToAnotherTab'): LibrarySession {
   return new Proxy(session, {
@@ -62,8 +76,10 @@ function withFlag(session: LibrarySession, flag: 'readOnly' | 'lostToAnotherTab'
 describe('trashAssets', () => {
   it('records the deletion, then trashes the original and previews', async () => {
     const { adapter, session, assetId, originalId, previewId } = await libraryWithPhoto();
-    await trashAssets(guardSession(session, () => {}), [assetId]);
+    const { moves } = movesFor(session);
+    await trashAssets(guardSession(session, () => {}), [assetId], moves);
     expect(session.getView().assets.get(assetId)?.deleted).toBe(true);
+    await moves.whenIdle();
     expect((await adapter.getFile(originalId))?.trashed).toBe(true);
     expect((await adapter.getFile(previewId))?.trashed).toBe(true);
   });
@@ -73,7 +89,7 @@ describe('trashAssets', () => {
       const { adapter, session, assetId, originalId } = await libraryWithPhoto();
       const toasts: string[] = [];
       const guarded = guardSession(withFlag(session, flag), (m) => toasts.push(m));
-      await expect(trashAssets(guarded, [assetId])).rejects.toBeInstanceOf(TrashRefusedError);
+      await expect(trashAssets(guarded, [assetId], movesFor(session).moves)).rejects.toBeInstanceOf(TrashRefusedError);
       expect((await adapter.getFile(originalId))?.trashed).toBe(false);
       expect(session.getView().assets.get(assetId)?.deleted).toBe(false);
     });
@@ -107,13 +123,15 @@ describe('trashAssets', () => {
     });
     await session.whenDurable();
     hold = true;
-    const trashing = trashAssets(session, [assetId]);
+    const { moves } = movesFor(session);
+    const trashing = trashAssets(session, [assetId], moves);
     await new Promise((r) => setTimeout(r, 20));
     // The tab could die here: the original must still be out of the trash.
     expect((await adapter.getFile(original.id))?.trashed).toBe(false);
     hold = false;
     for (const release of held) release();
     await trashing;
+    await moves.whenIdle();
     expect((await adapter.getFile(original.id))?.trashed).toBe(true);
     const saved = await inner.load(session.libraryId);
     expect(saved?.outbox.some((op) => op.op.t === 'set' && op.op.fields.deleted === true)).toBe(true);
@@ -122,8 +140,93 @@ describe('trashAssets', () => {
   it('keeps the deletion when a file cannot be trashed, and says so', async () => {
     const { adapter, session, assetId } = await libraryWithPhoto();
     adapter.trash = () => Promise.reject(new Error('network down'));
-    await expect(trashAssets(session, [assetId])).rejects.toThrow(/left the library/);
+    const { moves, reports } = movesFor(session);
+    await trashAssets(session, [assetId], moves);
+    await moves.whenIdle();
     expect(session.getView().assets.get(assetId)?.deleted).toBe(true);
+    expect(reports).toEqual([{ notTrashed: 1, notRestored: 0 }]);
+    expect(fileMovesMessage(reports[0] ?? { notTrashed: 0, notRestored: 0 })).toMatch(/could not be moved to the trash\. Check library/);
+  });
+
+  it('saves the files still to move before it resolves, and a closed tab’s moves carry on at the next open', async () => {
+    const { adapter, session, assetId, originalId, previewId } = await libraryWithPhoto();
+    const hold: (() => void)[] = [];
+    const trash = adapter.trash.bind(adapter);
+    adapter.trash = (id) => new Promise<void>((resolve) => hold.push(resolve)).then(() => trash(id));
+    const store = new MemoryFileMoveStore();
+    const first = movesFor(session, store);
+    await trashAssets(session, [assetId], first.moves);
+    // The tab closes with both files still waiting.
+    expect(store.records.get(session.libraryId)?.map((m) => m.fileId).sort()).toEqual([originalId, previewId].sort());
+    first.moves.stop();
+    adapter.trash = trash;
+    const next = movesFor(session, store);
+    await next.moves.resume();
+    await next.moves.whenIdle();
+    expect((await adapter.getFile(originalId))?.trashed).toBe(true);
+    expect((await adapter.getFile(previewId))?.trashed).toBe(true);
+    expect(store.records.has(session.libraryId)).toBe(false);
+  });
+
+  it('moves a few files at a time', async () => {
+    const { adapter, session } = await libraryWithPhoto();
+    const root = await adapter.getRoot();
+    const ids: string[] = [];
+    for (let i = 0; i < 20; i++) ids.push((await adapter.createFile({ parentId: root.id, name: `f${i}`, mimeType: 'image/jpeg' }, new Blob(['x']))).id);
+    let inFlight = 0;
+    let most = 0;
+    const trash = adapter.trash.bind(adapter);
+    adapter.trash = async (id) => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise((r) => setTimeout(r, 1));
+      inFlight -= 1;
+      return trash(id);
+    };
+    const { moves } = movesFor(session);
+    await moves.add(ids.map((fileId) => ({ fileId, to: 'trash' as const, assetId: null })));
+    await moves.whenIdle();
+    expect(most).toBe(4);
+    for (const id of ids) expect((await adapter.getFile(id))?.trashed).toBe(true);
+  });
+});
+
+describe('untrashAssets', () => {
+  it('reports an original that stays in the trash and marks its photo at once', async () => {
+    const { adapter, session, assetId, originalId } = await libraryWithPhoto();
+    const { moves, reports } = movesFor(session);
+    await trashAssets(session, [assetId], moves);
+    await moves.whenIdle();
+    const untrash = adapter.untrash.bind(adapter);
+    adapter.untrash = (id) => (id === originalId ? Promise.reject(new Error('network down')) : untrash(id));
+    await untrashAssets(session, [assetId], moves);
+    await moves.whenIdle();
+    expect(session.getView().assets.get(assetId)?.deleted).toBe(false);
+    expect(session.getView().assets.get(assetId)?.originalStatus).toBe('trashed');
+    expect(reports).toEqual([{ notTrashed: 0, notRestored: 1 }]);
+    expect(fileMovesMessage({ notTrashed: 0, notRestored: 1 })).toMatch(/came back, but its original could not be taken out of the trash/);
+  });
+
+  it('an undo before the files moved takes the waiting trash moves back', async () => {
+    const { adapter, session, assetId, originalId, previewId } = await libraryWithPhoto();
+    const hold: (() => void)[] = [];
+    const trash = adapter.trash.bind(adapter);
+    let trashed = 0;
+    adapter.trash = (id) =>
+      new Promise<void>((resolve) => hold.push(resolve)).then(() => {
+        if (id === originalId || id === previewId) trashed += 1;
+        return trash(id);
+      });
+    const { moves } = movesFor(session);
+    await moves.add([{ fileId: 'x', to: 'trash', assetId: null }, { fileId: 'y', to: 'trash', assetId: null }, { fileId: 'z', to: 'trash', assetId: null }, { fileId: 'w', to: 'trash', assetId: null }]);
+    // Four run; the photo's files wait behind them.
+    await trashAssets(session, [assetId], moves);
+    await untrashAssets(session, [assetId], moves);
+    for (const release of hold.splice(0)) release();
+    await moves.whenIdle();
+    expect(trashed).toBe(0);
+    expect((await adapter.getFile(originalId))?.trashed).toBe(false);
+    expect(session.getView().assets.get(assetId)?.deleted).toBe(false);
   });
 });
 
@@ -196,7 +299,9 @@ describe('delete and library undo', () => {
   it('keeps delete out of library history, so undo never brings back a record without its files', async () => {
     const { adapter, session, assetId, originalId, previewId } = await libraryWithPhoto();
     session.setMarks([assetId], { rating: 3 });
-    await trashAssets(session, [assetId]);
+    const { moves } = movesFor(session);
+    await trashAssets(session, [assetId], moves);
+    await moves.whenIdle();
     expect(session.getView().assets.get(assetId)?.deleted).toBe(true);
     expect((await adapter.getFile(originalId))?.trashed).toBe(true);
     // Library undo skips the delete: it undoes the rating, and the photo stays deleted with its files in the trash.
@@ -205,7 +310,8 @@ describe('delete and library undo', () => {
     expect(session.getView().assets.get(assetId)?.deleted).toBe(true);
 
     // The delete's own Undo moves the record and the files together.
-    await untrashAssets(session, [assetId]);
+    await untrashAssets(session, [assetId], moves);
+    await moves.whenIdle();
     expect(session.getView().assets.get(assetId)?.deleted).toBe(false);
     expect((await adapter.getFile(originalId))?.trashed).toBe(false);
     expect((await adapter.getFile(previewId))?.trashed).toBe(false);

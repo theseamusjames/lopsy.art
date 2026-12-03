@@ -74,8 +74,9 @@ import { addPrintProfile, readPrintProfile, removePrintProfile, type NewPrintPro
 import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import { guardSession, unguarded, writeRefusal } from '../guard-session';
 import { flagSignInWait, signInAdapter, withStorage } from './sign-in-adapter';
-import { trashAssets, untrashAssets } from './trash-assets';
-import { showErrorToast, showToast } from '../toasts';
+import { fileMovesMessage, trashAssets, untrashAssets } from './trash-assets';
+import { FileMoves, IndexedDbFileMoveStore, MemoryFileMoveStore, type FileMoveStore, type FileMovesProgress } from './file-moves';
+import { dismissToast, showErrorToast, showToast } from '../toasts';
 import { downloadBlob } from '../download';
 import { loadKeepOriginals, saveKeepOriginals } from '../device-settings';
 import { developSource } from '../../library/develop-source';
@@ -97,6 +98,8 @@ interface SessionExtras {
   readonly caches: AccountCaches | null;
   readonly staging: StagingStore | null;
   readonly queue: ImportQueueStore | null;
+  /** Files on their way into the storage's trash or out of it (file-moves.ts). */
+  readonly moves: FileMoves;
 }
 
 /**
@@ -170,6 +173,28 @@ async function downloadResult(result: ExportResult, zip: boolean): Promise<void>
 /** The gate a job waits on for sign-in, where the storage has one. */
 function signInOf(tokenSource: GoogleTokenSource | null | undefined): { signIn?: GoogleTokenSource } {
   return tokenSource ? { signIn: tokenSource } : {};
+}
+
+/** The trash job's moves are saved in IndexedDB; in memory where it cannot be opened (the moves then stop with the tab). */
+let moveStore: FileMoveStore | null = null;
+function fileMoveStore(): FileMoveStore {
+  moveStore ??= typeof indexedDB === 'undefined' ? new MemoryFileMoveStore() : new IndexedDbFileMoveStore();
+  return moveStore;
+}
+
+/** Moves of fewer files than this finish before anyone needs to be told. */
+const MOVES_WORTH_SAYING = 50;
+
+function movingMessage(progress: FileMovesProgress): string {
+  const files = `${progress.total.toLocaleString('en-US')} files`;
+  return progress.direction === 'trash'
+    ? `Moving ${files} to the trash. Closing the tab pauses this until the library is next opened.`
+    : `Taking ${files} out of the trash. Closing the tab pauses this until the library is next opened.`;
+}
+
+/** The page-leave guard while files move: leaving pauses them (they carry on at the next open). */
+function holdPage(event: BeforeUnloadEvent): void {
+  event.preventDefault();
 }
 
 function messageOf(error: unknown): string {
@@ -286,7 +311,8 @@ export class RealBackend implements PhotosBackend {
       optional(() => IndexedDbImportQueueStore.open()),
     ]);
     const stopRenewing = opened.tokenSource ? renewOnClicks(opened.tokenSource) : null;
-    this.extras.set(session, { kind, raw: library, owner: opened.owner, label: opened.label, tokenSource: opened.tokenSource, stopRenewing, caches, staging, queue });
+    const moves = this.startFileMoves(library);
+    this.extras.set(session, { kind, raw: library, owner: opened.owner, label: opened.label, tokenSource: opened.tokenSource, stopRenewing, caches, staging, queue, moves });
     if (kind === 'google-drive' && caches) void this.applyKeepOriginals(session, loadKeepOriginals()).catch(() => undefined);
     setPreviewSource(caches ? { read: (s, ref) => caches.previews.readPreview(s.adapter, ref.fileId) } : null);
     saveLastConnection({ kind, label: opened.label, ...(kind === 'google-drive' ? { accountId: opened.owner } : {}) });
@@ -303,6 +329,37 @@ export class RealBackend implements PhotosBackend {
       );
     }
     return { session, accountLabel: opened.label };
+  }
+
+  /** The trash job for a library: carries on with what a closed tab left, guards leaving the page, and says what failed. */
+  private startFileMoves(library: PhotosLibrarySession): FileMoves {
+    let progressToast: number | null = null;
+    const moves = new FileMoves({
+      libraryId: library.libraryId,
+      adapter: library.adapter,
+      store: fileMoveStore(),
+      setOriginalStatus: (ids, status) => library.setOriginalStatus(ids, status),
+      onReport: (report) => {
+        const message = fileMovesMessage(report);
+        if (message !== null) showErrorToast(message, null);
+      },
+      onBusy: (busy) => {
+        if (busy) window.addEventListener('beforeunload', holdPage);
+        else window.removeEventListener('beforeunload', holdPage);
+        if (progressToast !== null) dismissToast(progressToast);
+        progressToast = null;
+        const progress = moves.getProgress();
+        // A few files move in a moment; many take a while, and closing the tab only pauses them.
+        if (busy && progress.total >= MOVES_WORTH_SAYING) progressToast = showToast(movingMessage(progress), null);
+      },
+    });
+    void moves.resume().catch((error: unknown) => console.warn('Files a closed tab left to move could not be read', error));
+    return moves;
+  }
+
+  /** Files on their way into the storage's trash or out of it, for a progress line; null when this backend has none. */
+  getFileMoves(session: LibrarySession): { getProgress(): FileMovesProgress; subscribe(listener: () => void): () => void } | null {
+    return this.extras.get(session)?.moves ?? null;
   }
 
   private async openStorage(kind: StorageChoice, reconnect: boolean): Promise<Opened> {
@@ -644,11 +701,15 @@ export class RealBackend implements PhotosBackend {
   }
 
   trashAssets(session: LibrarySession, assetIds: readonly AssetId[]): Promise<void> {
-    return trashAssets(session, assetIds);
+    const moves = this.extras.get(session)?.moves;
+    if (!moves) return Promise.reject(new Error('No library is open'));
+    return trashAssets(session, assetIds, moves);
   }
 
   untrashAssets(session: LibrarySession, assetIds: readonly AssetId[]): Promise<void> {
-    return untrashAssets(session, assetIds);
+    const moves = this.extras.get(session)?.moves;
+    if (!moves) return Promise.reject(new Error('No library is open'));
+    return untrashAssets(session, assetIds, moves);
   }
 
   async renderExportPreview(
@@ -784,6 +845,8 @@ export class RealBackend implements PhotosBackend {
     this.extras.get(session)?.stopRenewing?.();
     this.keepState.get(session)?.download?.stop();
     this.keepState.delete(session);
+    // What has not moved yet stays saved on this device and carries on at the next open.
+    this.extras.get(session)?.moves.stop();
     setPreviewSource(null);
     if (this.current === session) this.current = null;
     try {
