@@ -1276,7 +1276,11 @@ pub fn window_bound(settings: &LensSettings, frame: [u32; 2], w: u32, h: u32) ->
             }
         }
     } else {
-        let (cw, ch) = (w.div_ceil(8), h.div_ceil(8));
+        // At least a 256th of the frame a step (a tile of the usual sizes
+        // steps by more), so a tiny rectangle cannot make the loop run
+        // millions of times; a longer step only grows the rectangles
+        // measured, so the bound stays a bound.
+        let (cw, ch) = (w.div_ceil(8).max(frame[0].div_ceil(256)), h.div_ceil(8).max(frame[1].div_ceil(256)));
         // Placement x in 0..=frame − w lies in [gx, gx + cw) for one step gx
         // here, and its rectangle inside the grown one.
         let grown = |at: u32, n: u32, size: u32, step: u32| (size + step).min(n.saturating_sub(at)).max(size) as i32;
@@ -2003,6 +2007,18 @@ mod tests {
         }
         eprintln!("the bound before its margin misses the largest window by at most {:.1} pixels", -tightest.min(0.0));
         assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    /// A one-pixel rectangle on a large frame under perspective visits at
+    /// most 257 × 257 placements, not one per pixel step (follow-up 3.2).
+    #[test]
+    fn a_tiny_rectangle_on_a_large_frame_is_bounded_quickly() {
+        let base = settings_for(12000.0, 8000.0, [6000.0, 4000.0], 7000.0, 0.0);
+        let s = with_perspective(&base, [0.3, 0.3], F_SHORT, 0.0);
+        let t = std::time::Instant::now();
+        let bound = window_bound(&s, [12000, 8000], 1, 1).unwrap();
+        assert!(bound[0] >= 1 && bound[1] >= 1);
+        assert!(t.elapsed().as_secs_f64() < 20.0, "{:?}", t.elapsed());
     }
 
     /// The pass works in f32. At the far corners of a 12000 × 8000 frame
