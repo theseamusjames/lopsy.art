@@ -217,27 +217,24 @@ pub(crate) fn read_stored_image(data: &[u8], debug_log: &mut Vec<String>) -> Res
     let tile_width = get_tag_u32(&main_ifd, TagId::TileWidth).ok();
     let tile_height = get_tag_u32(&main_ifd, TagId::TileLength).ok();
 
-    let mut raw_bytes = Vec::new();
-    for (off, count) in strip_offsets.iter().zip(strip_counts.iter()) {
-        let start = *off as usize;
-        let end = start.checked_add(*count as usize).filter(|&e| e <= data.len());
-        let Some(end) = end else {
-            return Err("Strip/tile data out of bounds".into());
-        };
-        raw_bytes.extend_from_slice(&data[start..end]);
-    }
-
     let row_samples = width as usize * if is_linear { samples as usize } else { 1 };
+    // Strips (not tiles, which are decoded one by one from the file) are
+    // joined into one stream. Each must lie in the file and none may
+    // overlap another, so the stream is never longer than the file: a
+    // file naming its bytes many times over cannot make it any longer.
+    let tiled = tile_width.is_some() && tile_height.is_some();
+    let joined_strips = || -> Result<Vec<u8>, String> { joined_ranges(data, &strip_offsets, &strip_counts) };
     let pixel_data: Vec<u16> = match compression {
-        1 => decode_uncompressed(&raw_bytes, bits, row_samples)?,
+        1 => decode_uncompressed(&joined_strips()?, bits, row_samples)?,
         7 => {
             if let (Some(tw), Some(th)) = (tile_width, tile_height) {
                 decode_ljpeg_tiled(data, &strip_offsets, &strip_counts, width, height, tw, th, samples)?
             } else {
-                ljpeg::decode_lossless_jpeg(&raw_bytes)?
+                ljpeg::decode_lossless_jpeg(&joined_strips()?)?
             }
         }
-        8 | 32946 => decode_deflate(&raw_bytes, bits, row_samples)?,
+        8 | 32946 if !tiled => decode_deflate(&joined_strips()?, bits, row_samples, height as usize)?,
+        8 | 32946 => return Err("Tiled deflate DNG data is not supported".into()),
         // Baseline (lossy) JPEG tiles of LinearRaw data.
         34892 => {
             let lossy = |why: String| format!("{LOSSY_REFUSAL}: {why}");
@@ -405,7 +402,8 @@ pub(crate) fn image_area(ifd0: &[IfdEntry], main: &[IfdEntry], width: u32, heigh
     }
     // Origin and size are horizontal, then vertical.
     let (cx, cy, cw, ch) = (origin[0] as usize, origin[1] as usize, size[0] as usize, size[1] as usize);
-    if cw == 0 || ch == 0 || cx + cw > aw || cy + ch > ah {
+    // Checked: on a 32-bit target a wrapped sum would pass the bound.
+    if cw == 0 || ch == 0 || cx.checked_add(cw).is_none_or(|e| e > aw) || cy.checked_add(ch).is_none_or(|e| e > ah) {
         return Ok(whole);
     }
     Ok(ImageArea { top: top + cy, left: left + cx, width: cw, height: ch, from_active: (cy, cx), default_crop_applied: true, active_width: aw, active_height: ah })
@@ -1118,6 +1116,10 @@ fn build_tone_lut(curve: &[(f64, f64)]) -> Vec<f32> {
     lut
 }
 
+/// The most SubIFDs read, as NEF's decode: a camera writes a handful, and
+/// each one costs a parse.
+pub(crate) const MAX_SUB_IFDS: usize = 16;
+
 /// The main image: the largest IFD, IFD0 or a SubIFD, that holds raw data
 /// (CFA or LinearRaw) and is not marked as a preview or other secondary
 /// image (`NewSubFileType` 0, which is also what an IFD without the tag
@@ -1127,7 +1129,7 @@ fn build_tone_lut(curve: &[(f64, f64)]) -> Vec<f32> {
 /// older rule: its largest SubIFD, or IFD0.
 fn find_main_image_ifd(reader: &TiffReader) -> Result<Vec<IfdEntry>, String> {
     let ifd0 = reader.read_ifd(0)?;
-    let subs: Vec<Vec<IfdEntry>> = get_tag_u32_vec(&ifd0, TagId::SubIFDs).unwrap_or_default().iter().filter_map(|&offset| reader.read_ifd_at(offset).ok()).collect();
+    let subs: Vec<Vec<IfdEntry>> = get_tag_u32_vec(&ifd0, TagId::SubIFDs).unwrap_or_default().iter().take(MAX_SUB_IFDS).filter_map(|&offset| reader.read_ifd_at(offset).ok()).collect();
     let pixels = |ifd: &[IfdEntry]| u64::from(get_tag_u32(ifd, TagId::ImageWidth).unwrap_or(0)) * u64::from(get_tag_u32(ifd, TagId::ImageLength).unwrap_or(0));
     let is_main_raw = |ifd: &[IfdEntry]| {
         get_tag_u32(ifd, TagId::NewSubFileType).unwrap_or(0) == 0 && matches!(get_tag_u16(ifd, TagId::PhotometricInterpretation), Ok(32803 | 34892))
@@ -1194,13 +1196,41 @@ fn unpack_bits(data: &[u8], bits: u32, row_samples: usize) -> Result<Vec<u16>, S
     Ok(out)
 }
 
-fn decode_deflate(data: &[u8], bits: u32, row_samples: usize) -> Result<Vec<u16>, String> {
+/// The byte ranges `offsets[i]..offsets[i] + counts[i]` of `data`, joined.
+/// A range outside the file, or one that overlaps another, is refused.
+fn joined_ranges(data: &[u8], offsets: &[u32], counts: &[u32]) -> Result<Vec<u8>, String> {
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    for (&off, &count) in offsets.iter().zip(counts) {
+        let start = off as usize;
+        let end = start.checked_add(count as usize).filter(|&e| e <= data.len()).ok_or("Strip/tile data out of bounds")?;
+        ranges.push((start, end));
+    }
+    let mut sorted = ranges.clone();
+    sorted.sort_unstable();
+    if sorted.windows(2).any(|p| p[1].0 < p[0].1) {
+        return Err("The DNG's strips overlap".into());
+    }
+    let total: usize = ranges.iter().map(|(s, e)| e - s).sum();
+    let mut joined: Vec<u8> = Vec::new();
+    joined.try_reserve_exact(total).map_err(|_| "not enough memory for the DNG's data".to_string())?;
+    for (start, end) in ranges {
+        joined.extend_from_slice(&data[start..end]);
+    }
+    Ok(joined)
+}
+
+/// Deflate data of `rows` rows of `row_samples` samples. The stream is
+/// read up to what those rows hold and no further, so a small stream
+/// that inflates without end cannot fill memory.
+fn decode_deflate(data: &[u8], bits: u32, row_samples: usize, rows: usize) -> Result<Vec<u16>, String> {
     use flate2::read::ZlibDecoder;
     use std::io::Read;
 
-    let mut decoder = ZlibDecoder::new(data);
+    let row_bytes = (row_samples * bits.max(1) as usize).div_ceil(8);
+    let expected = row_bytes.checked_mul(rows).ok_or("The DNG's deflate data is too large")?;
     let mut decompressed = Vec::new();
-    decoder.read_to_end(&mut decompressed)
+    decompressed.try_reserve_exact(expected).map_err(|_| "not enough memory for the DNG's data".to_string())?;
+    ZlibDecoder::new(data).take(expected as u64).read_to_end(&mut decompressed)
         .map_err(|e| format!("Deflate decompression failed: {e}"))?;
 
     decode_uncompressed(&decompressed, bits, row_samples)
@@ -1229,7 +1259,10 @@ fn decode_ljpeg_tiled(
         return Err(format!("Not enough tile offsets: {} < {}", offsets.len(), total_tiles));
     }
 
-    let mut image = vec![0u16; image_w as usize * image_h as usize * samples as usize];
+    let n = image_w as usize * image_h as usize * samples as usize;
+    let mut image: Vec<u16> = Vec::new();
+    image.try_reserve_exact(n).map_err(|_| "not enough memory for the DNG's pixels".to_string())?;
+    image.resize(n, 0);
 
     for tile_idx in 0..total_tiles {
         let tx = (tile_idx as u32) % tiles_across;
@@ -1330,6 +1363,46 @@ pub(crate) fn get_rational(entries: &[IfdEntry], tag: TagId) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn longs(tag: TagId, values: &[u32]) -> IfdEntry {
+        IfdEntry { tag: tag as u16, typ: 4, count: values.len() as u32, raw_bytes: values.iter().flat_map(|v| v.to_le_bytes()).collect() }
+    }
+
+    /// Strips that overlap, or lie past the file, are refused: joined they
+    /// could make a stream many times the file's size.
+    #[test]
+    fn strips_that_overlap_or_leave_the_file_are_refused() {
+        let data = vec![7u8; 100];
+        assert_eq!(joined_ranges(&data, &[0, 50], &[50, 50]).unwrap().len(), 100);
+        assert!(joined_ranges(&data, &[0, 0], &[50, 50]).is_err(), "the same bytes twice");
+        assert!(joined_ranges(&data, &[0, 40], &[50, 50]).is_err(), "overlapping");
+        assert!(joined_ranges(&data, &[60], &[50]).is_err(), "past the end");
+        assert!(joined_ranges(&data, &[u32::MAX], &[u32::MAX]).is_err(), "a sum that wraps");
+    }
+
+    /// A small stream that inflates without end is read only as far as the
+    /// rows it should hold.
+    #[test]
+    fn deflate_is_read_only_as_far_as_the_frame() {
+        use std::io::Write;
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+        z.write_all(&vec![0u8; 8 << 20]).unwrap();
+        let bomb = z.finish().unwrap();
+        assert!(bomb.len() < 64 << 10);
+        // Two rows of four 16-bit samples: 16 bytes, not 8 MB.
+        assert_eq!(decode_deflate(&bomb, 16, 4, 2).unwrap().len(), 8);
+    }
+
+    /// A default crop whose origin and size wrap is no crop, not a trap.
+    #[test]
+    fn a_default_crop_that_wraps_is_ignored() {
+        let main = vec![longs(TagId::DefaultCropOrigin, &[u32::MAX, 0]), longs(TagId::DefaultCropSize, &[u32::MAX, 10])];
+        let area = image_area(&[], &main, 100, 80).unwrap();
+        assert_eq!((area.width, area.height, area.default_crop_applied), (100, 80, false));
+        let main = vec![longs(TagId::DefaultCropOrigin, &[10, 8]), longs(TagId::DefaultCropSize, &[80, 64])];
+        let area = image_area(&[], &main, 100, 80).unwrap();
+        assert_eq!((area.left, area.top, area.width, area.height), (10, 8, 80, 64));
+    }
 
     /// A neutral scene seen through unbalanced channels demosaics, once the
     /// white balance is divided out, as the balanced scene does: the

@@ -431,8 +431,8 @@ pub(crate) fn fill_plane(src: &StoredPlane, raw_of: impl Fn(u16) -> u16, m: &Pla
         DngKind::Bayer => 1usize,
     };
     // Every index below stays inside the stored values.
-    let need = (src.top + h).checked_mul(src.width).and_then(|n| n.checked_mul(src.samples));
-    if src.left + w > src.width || spp > src.samples || need.is_none_or(|n| n > src.values.len()) || m.scales.len() < spp {
+    let need = src.top.checked_add(h).and_then(|n| n.checked_mul(src.width)).and_then(|n| n.checked_mul(src.samples));
+    if src.left.checked_add(w).is_none_or(|e| e > src.width) || spp > src.samples || need.is_none_or(|n| n > src.values.len()) || m.scales.len() < spp {
         return Err(format!("the {w}×{h} area at {},{} is outside the stored image", src.left, src.top));
     }
     let mut plane: Vec<f32> = Vec::new();
