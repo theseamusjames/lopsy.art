@@ -36,6 +36,7 @@ import type {
   ExportedFile,
 } from './types';
 import { blobPartsSink, createZipWriter, type ZipSink } from './zip';
+import { ROLES, storageTags } from '../library/layout';
 
 export interface ExportContext {
   readonly session: LibrarySession;
@@ -171,7 +172,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
           parentId,
           name,
           mimeType: mimeTypeFor(settings.format),
-          properties: { 'lp.lib': session.libraryId, 'lp.role': 'export', 'lp.asset': asset.id },
+          properties: storageTags(session.libraryId, ROLES.export, { 'lp.asset': asset.id }),
         };
         fileId = (await withSignIn(signIn, () => session.adapter.createFile(newFile, blob, { signal: abort.signal }), { signal: abort.signal })).id;
         // No check for a cancel here: the file is saved, so the photo is exported, and the count must match the folder.

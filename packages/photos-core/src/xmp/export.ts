@@ -9,6 +9,7 @@ import { uniqueName } from '../import/folders';
 import type { AssetId, LibrarySession } from '../library/types';
 import type { FileId } from '../storage/types';
 import { writeXmp } from './write';
+import { ROLES, storageTags } from '../library/layout';
 
 export type SidecarDestination =
   | { readonly kind: 'folder'; readonly folderId: FileId }
@@ -65,7 +66,7 @@ export async function exportSidecars(
           parentId: destination.folderId,
           name,
           mimeType: 'application/rdf+xml',
-          properties: { 'lp.lib': session.libraryId, 'lp.role': 'sidecar', 'lp.asset': id },
+          properties: storageTags(session.libraryId, ROLES.sidecar, { 'lp.asset': id }),
         },
         blob,
       );

@@ -19,7 +19,6 @@ import type {
   ExportPreset,
   ExposureInfo,
   GpsInfo,
-  ImageFormat,
   Json,
   LibraryView,
   OriginalStatus,
@@ -28,10 +27,11 @@ import type {
   Rating,
   Version,
 } from './types';
+import { COLOR_LABELS } from './types';
+import { isImageFormat } from './formats';
 import { isRecord } from './validate';
 
-const FORMATS: ReadonlySet<string> = new Set<ImageFormat>(['raf', 'dng', 'arw', 'cr2', 'nef', 'jpeg', 'png', 'webp', 'avif', 'heic', 'jxl', 'lopsy']);
-const LABELS: ReadonlySet<string> = new Set<ColorLabel>(['red', 'yellow', 'green', 'blue', 'purple']);
+const LABELS: ReadonlySet<string> = new Set<ColorLabel>(COLOR_LABELS);
 
 function field(record: EntityRecord, path: string): Json | undefined {
   return record.fields.get(path)?.value;
@@ -112,7 +112,7 @@ export function assetFromRecord(id: string, record: EntityRecord): Asset | null 
   const kind = field(record, 'kind');
   if (kind !== 'original' && kind !== 'document') return null;
   const format = field(record, 'format');
-  if (typeof format !== 'string' || !FORMATS.has(format)) return null;
+  if (!isImageFormat(format)) return null;
   const primaryVersionId = field(record, 'primaryVersionId');
   if (typeof primaryVersionId !== 'string' || primaryVersionId === '') return null;
   const label = field(record, 'label');
@@ -124,7 +124,7 @@ export function assetFromRecord(id: string, record: EntityRecord): Asset | null 
     sha256: str(field(record, 'sha256'), ''),
     fileName: str(field(record, 'fileName'), ''),
     byteSize: numOrNull(field(record, 'byteSize')) ?? 0,
-    format: format as ImageFormat,
+    format,
     mimeType: str(field(record, 'mimeType'), 'application/octet-stream'),
     capturedAt: strOrNull(field(record, 'capturedAt')),
     importedAt: str(field(record, 'importedAt'), ''),

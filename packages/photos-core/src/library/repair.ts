@@ -9,6 +9,7 @@
 
 import type { FileId, StoredFile } from '../storage/types';
 import type { PhotosLibrarySession } from './session';
+import { ROLES } from './layout';
 import type { AssetId, OriginalStatus } from './types';
 
 export interface RepairReport {
@@ -42,7 +43,7 @@ function statusOf(file: StoredFile | null, sha256: string): OriginalStatus {
 
 export async function repairLibrary(session: PhotosLibrarySession): Promise<RepairReport> {
   const { adapter, libraryId } = session;
-  const tagged = (await adapter.findByProperty('lp.role', 'original')).filter(
+  const tagged = (await adapter.findByProperty('lp.role', ROLES.original)).filter(
     (f) => !f.isFolder && (f.properties['lp.lib'] === undefined || f.properties['lp.lib'] === libraryId),
   );
   const byId = new Map(tagged.map((f) => [f.id, f]));

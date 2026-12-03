@@ -15,8 +15,11 @@ import { BUILT_IN_PRESETS } from '@lopsy/photos-core/library/presets';
 import { formatOf, harnessAsset, harnessIsoFrom, harnessVersion } from './harness-asset';
 import { historySteps } from './recipe-history';
 import { EMPTY_HARNESS, currentPhoto, currentVersion, harnessReducer } from './harness-state';
+import { photoAccept } from '@lopsy/photos-core/library/formats';
 import styles from './EditHarness.module.css';
 import { useHarnessPrintShelf } from './harness-print-profiles';
+
+const PHOTO_ACCEPT = photoAccept();
 
 /** What the harness records, for e2e tests and for poking at in the console. */
 export interface HarnessRecord {
@@ -264,7 +267,7 @@ export function EditHarness() {
         className={styles.fileInput}
         data-testid="harness-file"
         onChange={handleInput}
-        accept=".raf,.dng,.arw,.cr2,.nef,.jpg,.jpeg,.png,.webp,.avif,.heic,.heif,.hif,.jxl"
+        accept={PHOTO_ACCEPT}
       />
       <span>Open photos</span>
     </label>

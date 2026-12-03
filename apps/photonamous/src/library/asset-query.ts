@@ -6,6 +6,7 @@
 
 import type { Album, AlbumId, Asset, AssetId, LibraryView } from '@lopsy/photos-core/library/types';
 import { isDefaultRecipe } from '@lopsy/photos-core/library/recipe';
+import { isRawFormat } from '@lopsy/photos-core/library/formats';
 
 export type Collection =
   | { readonly kind: 'all' }
@@ -62,10 +63,8 @@ export function sortDirectionLabel(sort: SortOrder): string {
   return `${sort.descending ? down : up} (click to reverse)`;
 }
 
-const RAW_FORMATS = new Set(['raf', 'dng', 'arw', 'cr2', 'nef']);
-
 export function isRaw(asset: Asset): boolean {
-  return RAW_FORMATS.has(asset.format);
+  return isRawFormat(asset.format);
 }
 
 /**

@@ -2,7 +2,7 @@
 
 import type { Asset, ImageFormat, LibraryView, Rating } from '../library/types';
 import { cameraName, isEdited } from './asset-fields';
-import type { LabelChoice } from './rules';
+import { LABEL_CHOICES, type LabelChoice } from './rules';
 
 export interface FacetCount<T> {
   readonly value: T;
@@ -38,14 +38,7 @@ export function computeFacets(assets: Iterable<Asset>, view: LibraryView): Facet
   const lens = new Map<string, number>();
   const format = new Map<ImageFormat, number>();
   const ratings = [0, 0, 0, 0, 0, 0];
-  const labels = new Map<LabelChoice, number>([
-    ['red', 0],
-    ['yellow', 0],
-    ['green', 0],
-    ['blue', 0],
-    ['purple', 0],
-    ['none', 0],
-  ]);
+  const labels = new Map<LabelChoice, number>(LABEL_CHOICES.map((label) => [label, 0]));
   let edited = 0;
   let total = 0;
   for (const asset of assets) {

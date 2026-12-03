@@ -6,7 +6,7 @@
  * is only how a format with Kelvin shows and takes them (`KelvinReadout`).
  */
 
-import { RAW_FORMATS } from '@lopsy/photos-core/import/pairs';
+import { RAW_FORMATS } from '@lopsy/photos-core/library/formats';
 import type { ImageFormat } from '@lopsy/photos-core/library/types';
 
 export interface WhiteBalancePresetValues {

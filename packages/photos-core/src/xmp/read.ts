@@ -17,7 +17,7 @@
 
 import { DEFAULT_RECIPE, recipeFromPaths, recipeToPaths } from '../library/recipe';
 import type { CropRect, Recipe, RecipeLeaf } from '../library/recipe';
-import type { ColorLabel } from '../library/types';
+import { COLOR_LABELS, type ColorLabel } from '../library/types';
 import { crsToRecipePaths, type KelvinScale } from './crs-mapping';
 import { XML_NAMESPACE, attribute, parseXml, walk } from './xml';
 import type { XmlElement } from './xml';
@@ -37,13 +37,8 @@ export const MAX_XMP_CHARS = 2 * 1024 * 1024;
 const MAX_KEYWORDS = 1000;
 const MAX_TEXT = 10_000;
 
-const LABELS: Readonly<Record<string, ColorLabel>> = {
-  red: 'red',
-  yellow: 'yellow',
-  green: 'green',
-  blue: 'blue',
-  purple: 'purple',
-};
+/** xmp:Label text, lower case, to our label. A map, so a label such as `constructor` finds nothing. */
+const LABELS: ReadonlyMap<string, ColorLabel> = new Map(COLOR_LABELS.map((label) => [label, label]));
 
 export interface XmpData {
   /** 0 to 5; null when absent. */
@@ -175,7 +170,7 @@ export function readXmp(
     }
   }
   const labelText = text(props, NS.xmp, 'Label');
-  const label = labelText ? (LABELS[labelText.trim().toLowerCase()] ?? null) : null;
+  const label = labelText ? (LABELS.get(labelText.trim().toLowerCase()) ?? null) : null;
 
   const keywords: string[] = [];
   const seen = new Set<string>();

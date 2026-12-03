@@ -6,7 +6,7 @@
  * turns a null into this photo's number.
  */
 
-import { RAW_FORMATS } from '../import/pairs';
+import { isRawFormat } from './formats';
 import type { Recipe } from './recipe';
 import type { Asset, ImageFormat } from './types';
 
@@ -22,9 +22,7 @@ export function photoFacts(asset: Pick<Asset, 'format' | 'exposure'>): PhotoFact
   return { format: asset.format, iso: asset.exposure?.iso ?? null };
 }
 
-export function isRawFormat(format: ImageFormat): boolean {
-  return RAW_FORMATS.has(format);
-}
+export { isRawFormat };
 
 /** The values of the four leaves whose default is the photo's own. */
 export interface DetailDefaults {

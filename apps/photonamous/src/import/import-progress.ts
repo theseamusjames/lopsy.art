@@ -4,7 +4,8 @@
  */
 
 import type { ImportItem, ImportProgress } from '@lopsy/photos-core/import/types';
-import { BROWSER_FORMAT_NAMES, noPreviewNote, type BrowserDecodedFormat } from '@lopsy/photos-core/import/browser-decode';
+import { noPreviewNote } from '@lopsy/photos-core/import/browser-decode';
+import { BROWSER_DECODED_FORMATS, formatLabel } from '@lopsy/photos-core/library/formats';
 import { formatBytes, plural } from './import-summary';
 
 export interface ImportStats {
@@ -121,18 +122,16 @@ export function importHeadline(progress: ImportProgress, stats: ImportStats, pai
   return `Importing ${stats.settled.toLocaleString()} of ${plural(stats.total, 'photo')} · ${formatBytes(stats.totalBytes - stats.sentBytes)} left`;
 }
 
-const BROWSER_DECODED: readonly BrowserDecodedFormat[] = ['heic', 'jxl', 'avif'];
-
 /**
  * ". 2 have no preview: this browser cannot open HEIC photos", for the
  * photos imported without a preview because this browser cannot decode
  * them (photos-core `noPreviewNote`); empty when there are none.
  */
 export function unshownWords(items: readonly ImportItem[]): string {
-  const formats = BROWSER_DECODED.filter((f) => items.some((item) => item.state === 'done' && item.error === noPreviewNote(f)));
+  const formats = BROWSER_DECODED_FORMATS.filter((f) => items.some((item) => item.state === 'done' && item.error === noPreviewNote(f)));
   const count = items.filter((item) => item.state === 'done' && formats.some((f) => item.error === noPreviewNote(f))).length;
   if (count === 0) return '';
-  const names = formats.map((f) => BROWSER_FORMAT_NAMES[f]).join(' or ');
+  const names = formats.map(formatLabel).join(' or ');
   return `. ${count === 1 ? '1 has' : `${count.toLocaleString('en-US')} have`} no preview: this browser cannot open ${names} photos`;
 }
 

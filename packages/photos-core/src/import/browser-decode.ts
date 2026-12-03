@@ -7,24 +7,13 @@
  * metadata read), and opens wherever the browser can decode it.
  */
 
-import type { ImageFormat } from '../library/types';
+import { formatLabel, type BrowserDecodedFormat } from '../library/formats';
 
-export type BrowserDecodedFormat = 'avif' | 'heic' | 'jxl';
-
-/** What people call each format, in sentences shown to them. */
-export const BROWSER_FORMAT_NAMES: Readonly<Record<BrowserDecodedFormat, string>> = {
-  avif: 'AVIF',
-  heic: 'HEIC',
-  jxl: 'JPEG XL',
-};
-
-export function isBrowserDecoded(format: ImageFormat): format is BrowserDecodedFormat {
-  return format === 'avif' || format === 'heic' || format === 'jxl';
-}
+export { BROWSER_DECODED_FORMATS, isBrowserDecoded, type BrowserDecodedFormat } from '../library/formats';
 
 /** The sentence for a browser that cannot decode `format`: "This browser cannot open HEIC photos". */
 export function cannotDecodeSentence(format: BrowserDecodedFormat): string {
-  return `This browser cannot open ${BROWSER_FORMAT_NAMES[format]} photos`;
+  return `This browser cannot open ${formatLabel(format)} photos`;
 }
 
 /** What the person can do about it: the original is kept, and where it opens. */

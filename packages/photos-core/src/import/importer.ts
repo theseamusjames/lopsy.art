@@ -34,6 +34,7 @@ import type { ImportItemRecord, ImportJobRecord, ImportQueueStore } from './queu
 import { InterruptedIndex, type InterruptedMatch } from './interrupted';
 import type { StagingStore } from './staging';
 import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars, sidecarCameraProfiles } from '../xmp/sidecars';
+import { ROLES, storageTags } from '../library/layout';
 import type {
   AuthorizationSignal,
   EmbeddedPreview,
@@ -778,7 +779,7 @@ function runJob(setup: JobSetup): ImportJob {
         parentId: session.layout.previewsId,
         name: `${assetId}.${versionId}.${PREVIEW_SIZES[size]}.jpg`,
         mimeType: 'image/jpeg',
-        properties: { 'lp.lib': session.libraryId, 'lp.role': 'preview', 'lp.asset': assetId },
+        properties: storageTags(session.libraryId, ROLES.preview, { 'lp.asset': assetId }),
       },
       preview.blob,
       // Not aborted by Stop or Pause: the photo is in the library, and its previews are small.
@@ -1026,7 +1027,7 @@ function runJob(setup: JobSetup): ImportJob {
         parentId: folderId,
         name,
         mimeType: metadata.mimeType,
-        properties: { 'lp.lib': session.libraryId, 'lp.role': 'original', 'lp.asset': work.assetId, 'lp.sha': sha },
+        properties: storageTags(session.libraryId, ROLES.original, { 'lp.asset': work.assetId, 'lp.sha': sha }),
       };
       const onProgress = (sentBytes: number) => patch(index, { sentBytes }, false);
       stored = await session.adapter.createFile(newFile, content, {

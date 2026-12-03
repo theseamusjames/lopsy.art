@@ -26,6 +26,7 @@ import { renderImportPreviews } from './render-previews';
 import { PAIRED_PICTURE_FORMATS, isRawJpegPair, pairCandidatesByName } from './pairs';
 import type { PairableFile } from './pairs';
 import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars, sidecarCameraProfiles } from '../xmp/sidecars';
+import { ROLES, storageTags } from '../library/layout';
 import type { EmbeddedPreview, ImportItem, ImportItemState, ImportJob, ImportOptions, ImportProgress, PreviewRenderer } from './types';
 
 export interface StorageImportOptions extends ImportOptions {
@@ -320,7 +321,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
         if (file.parentId !== folderId) placed = await storage(() => session.adapter.move(file.id, folderId));
       }
       placed = await storage(() =>
-        session.adapter.updateProperties(file.id, { 'lp.lib': session.libraryId, 'lp.role': 'original', 'lp.asset': work.assetId, 'lp.sha': sha }),
+        session.adapter.updateProperties(file.id, storageTags(session.libraryId, ROLES.original, { 'lp.asset': work.assetId, 'lp.sha': sha })),
       );
 
       const asset: NewAsset = {
@@ -396,7 +397,7 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
         parentId: session.layout.previewsId,
         name: `${assetId}.${versionId}.${PREVIEW_SIZES[size]}.jpg`,
         mimeType: 'image/jpeg',
-        properties: { 'lp.lib': session.libraryId, 'lp.role': 'preview', 'lp.asset': assetId },
+        properties: storageTags(session.libraryId, ROLES.preview, { 'lp.asset': assetId }),
       },
       preview.blob,
       { signal: abort.signal },

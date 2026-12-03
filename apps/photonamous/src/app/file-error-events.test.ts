@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ImportItem, ImportItemState } from '@lopsy/photos-core/import/types';
 import { noPreviewNote } from '@lopsy/photos-core/import/browser-decode';
+import { IMAGE_FORMATS, formatInfo } from '@lopsy/photos-core/library/formats';
+import { FILE_FORMATS, formatFromExtension } from '@lopsy/tracking/file-error';
 import {
   browserDecodeFileError,
   fullSizeFileError,
@@ -139,5 +141,20 @@ describe('photos this browser cannot decode', () => {
     expect(importFileErrors([item('Ada.avif', 'unsupported', 'Not a supported photo format')])).toEqual([
       { kind: 'decode-failed', reason: 'Not a supported photo format', format: 'avif', count: 1 },
     ]);
+  });
+});
+
+describe('the library’s formats in events', () => {
+  it('names every library format by its own id, from any of its extensions', () => {
+    for (const format of IMAGE_FORMATS) {
+      expect(FILE_FORMATS).toContain(format);
+      for (const ext of formatInfo(format).extensions) expect(formatFromExtension(ext)).toBe(format);
+    }
+  });
+
+  it('reports an engine refusal of every RAW format as a RAW refusal', () => {
+    for (const format of ['raf', 'dng', 'arw', 'cr2', 'nef'] as const) {
+      expect(openFailureFileError('x', 'Unsupported compression', format, null).kind).toBe('raw-refused');
+    }
   });
 });
