@@ -1,6 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { ExportPreset, VersionId } from '@lopsy/photos-core/library/types';
-import { DEFAULT_EXPORT_SETTINGS, exportSettingsProblem, isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
+import { exportSettingsProblem, isHdrFormat, type ExportSettings } from '@lopsy/photos-core/export/types';
 import { isFramed } from '@lopsy/photos-core/export/frame';
 import { expandTemplate, extensionFor, sanitizeFileName } from '@lopsy/photos-core/export/file-names';
 import { getBackend } from '../../app/backend-registry';
@@ -25,16 +25,13 @@ import {
   exportFileSizes,
   failureLines,
   exportPreviewKey,
-  fitExportChoices,
   framedDeviceNote,
   gamutWarningLabel,
   gamutWarningTarget,
   gamutWarningUnavailable,
   gamutWarningWords,
   hdrUnavailableReason,
-  keptWatermark,
   locationKept,
-  watermarkChoicesKey,
   webpUnavailableReason,
   problemGroup,
   sizeModeOf,
@@ -45,7 +42,7 @@ import { editedSize } from '../../engine/framing-geometry';
 import { currentStatus, onStatusChange } from '../../engine/engine-status';
 import { textureLimit } from '../../engine/texture-limit';
 import { onWebpSupport, webpSupport } from '../../engine/webp-support';
-import { DEFAULT_EXTRAS, extrasOf, extrasSettingKey, presetExtras, withExtras, type ExportExtras } from '../../library/export-size';
+import { extrasSettingKey, presetExtras, withExtras, type ExportExtras } from '../../library/export-size';
 import { ExportPresetBar } from '../ExportPresetBar/ExportPresetBar';
 import { ExportShare } from '../ExportShare/ExportShare';
 import { ExportBorderOptions } from '../ExportBorderOptions/ExportBorderOptions';
@@ -67,6 +64,7 @@ import { focusedElement } from '@lopsy/ui/a11y/focus-trap';
 import { useSignInState } from '../../app/reconnect';
 import { SignInPrompt } from '../SignInPrompt/SignInPrompt';
 import { useExportPreview } from './use-export-preview';
+import { exportChoicesReducer, isAtDefaults, startingChoices } from './export-choices';
 import styles from './ExportDialog.module.css';
 
 const TOKENS = ['{name}', '{date}', '{seq}', '{seq:3}', '{title}', '{version}', '{camera}'];
@@ -82,36 +80,6 @@ const TABS: readonly { readonly id: TabId; readonly label: string }[] = [
 const TAB_IDS = TABS.map((t) => t.id);
 const GROUP_NAMES: Readonly<Record<ProblemGroup, string>> = { file: 'File', size: 'Size', border: 'Border', watermark: 'Watermark' };
 
-/** The choices a library's first export starts from, with the name, copyright line and watermark text already typed kept (the watermark turned off). */
-function defaultChoices(keep: Pick<ExportSettings, 'creator' | 'copyright' | 'watermark'> = {}): { settings: ExportSettings; extras: ExportExtras } {
-  const { creator, copyright } = keep;
-  const watermark = keptWatermark(keep.watermark);
-  return fitExportChoices(
-    {
-      ...DEFAULT_EXPORT_SETTINGS,
-      colorSpace: 'srgb',
-      ...(creator !== undefined ? { creator } : {}),
-      ...(copyright !== undefined ? { copyright } : {}),
-      ...(watermark !== undefined ? { watermark } : {}),
-    },
-    DEFAULT_EXTRAS,
-  );
-}
-
-/** The choices the dialog opens on: the last export's on this device, else the defaults. */
-function startingChoices(): { settings: ExportSettings; extras: ExportExtras } {
-  const last = rememberedSettings();
-  return last ? fitExportChoices(last, extrasOf(last)) : defaultChoices();
-}
-
-/** The choices as one comparable value, without the name, copyright line and watermark text (which the defaults keep). */
-function choicesKey(settings: ExportSettings, extras: ExportExtras): string {
-  const { creator: _creator, copyright: _copyright, watermark, ...others } = withExtras(settings, extras);
-  // The watermark's other choices as a string: the sorted keys below name only the top level's.
-  const mark = watermarkChoicesKey(watermark);
-  const rest = mark === null ? others : { ...others, watermark: mark };
-  return JSON.stringify(rest, Object.keys(rest).sort());
-}
 const DESTINATIONS: readonly ExportDestinationChoice[] = ['library', 'both', 'download'];
 
 function defaultName(): string {
@@ -144,11 +112,8 @@ export function ExportDialog() {
   const progress = useExportProgress(job);
   const [versionIds] = useState<VersionId[]>(exportVersions);
   const presets = useExportPresets();
-  const [presetId, setPresetId] = useState<string | null>(null);
-  const [state, setState] = useState(startingChoices);
-  // Whether the choices shown are still the last export's, untouched: said under the presets until one is changed.
-  const [isFromLast, setIsFromLast] = useState(() => rememberedSettings() !== null);
-  const { settings, extras } = state;
+  const [choices, dispatch] = useReducer(exportChoicesReducer, null, () => startingChoices(rememberedSettings()));
+  const { settings, extras, presetId, isFromLast } = choices;
   const [tiff, setTiff] = useState(false);
   const engineStatus = useSyncExternalStore(onStatusChange, currentStatus);
   const hdrUnavailable = hdrUnavailableReason(engineStatus.isEightBit);
@@ -178,34 +143,20 @@ export function ExportDialog() {
   const problemRef = useRef<HTMLParagraphElement>(null);
   const locationRef = useRef<HTMLParagraphElement>(null);
 
-  const change = (patch: Partial<ExportSettings>, extrasPatch: Partial<ExportExtras> = {}) => {
-    setState((s) => fitExportChoices({ ...s.settings, ...patch }, { ...s.extras, ...extrasPatch }));
-    setPresetId(null);
-    setIsFromLast(false);
-  };
-  // Sharpening off is no field at all, as in settings read back from storage.
-  const changeSharpen = (sharpen: ExportSettings['sharpen']) => {
-    setState((s) => {
-      const { sharpen: _old, ...rest } = s.settings;
-      return fitExportChoices(sharpen ? { ...rest, sharpen } : rest, s.extras);
-    });
-    setPresetId(null);
-    setIsFromLast(false);
-  };
+  const change = (patch: Partial<ExportSettings>, extrasPatch: Partial<ExportExtras> = {}) => dispatch({ type: 'change', patch, extras: extrasPatch });
+  const changeSharpen = (sharpen: ExportSettings['sharpen']) => dispatch({ type: 'sharpen', sharpen });
 
   const pickPreset = (preset: ExportPreset) => {
     // A preset saved before the size fields existed kept them in a setting.
     const ex = presetExtras(preset.settings, session.getView().settings.get(extrasSettingKey(preset.id)));
-    setState(fitExportChoices(preset.settings, ex));
-    setPresetId(preset.id);
-    setIsFromLast(false);
+    dispatch({ type: 'preset', id: preset.id, settings: preset.settings, extras: ex });
   };
 
   // With the size, depth and frame, which decide what can be written.
   const full = withExtras(settings, extras);
   const problem = exportSettingsProblem(full);
   const problemIn = problem !== null ? problemGroup(full) : null;
-  const isAtDefaults = choicesKey(settings, extras) === choicesKey(defaultChoices().settings, DEFAULT_EXTRAS);
+  const atDefaults = isAtDefaults(choices);
   const keepsLocation = locationKept(settings);
   const tiffBlocked = format === 'tiff' && !tiff;
   const hdrBlocked = isHdrFormat(format) && hdrUnavailable !== null;
@@ -512,27 +463,19 @@ export function ExportDialog() {
                 onSave={(presetName) => {
                   const saved = session.saveExportPreset(presetName, full);
                   if (!saved) return;
-                  setPresetId(saved);
+                  dispatch({ type: 'preset-saved', id: saved });
                 }}
                 onRename={(preset, presetName) => session.renameExportPreset(preset, presetName)}
                 onDelete={(preset) => {
                   session.deleteExportPreset(preset);
-                  setPresetId(null);
+                  dispatch({ type: 'preset-saved', id: null });
                 }}
               />
               {/* The dialog opens on the last export's choices: it says so, and one press goes back to where a first export starts. The line keeps its room, so the tabs under it never move. */}
               <p className={styles.defaults}>
-                {isFromLast && !isAtDefaults && <span data-testid="export-from-last">These are your last export’s choices.</span>}
-                {!isAtDefaults && !running && (
-                  <Button
-                    variant="link"
-                    size="sm"
-                    onClick={() => {
-                      setState(defaultChoices(settings));
-                      setPresetId(null);
-                      setIsFromLast(false);
-                    }}
-                  >
+                {isFromLast && !atDefaults && <span data-testid="export-from-last">These are your last export’s choices.</span>}
+                {!atDefaults && !running && (
+                  <Button variant="link" size="sm" onClick={() => dispatch({ type: 'defaults' })}>
                     Start from the defaults
                   </Button>
                 )}
