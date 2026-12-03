@@ -6,7 +6,9 @@
 //!
 //! Every stage is `None` (or off) by default; then nothing runs and the
 //! composite is byte-identical to Lopsy's. Each pass reads the composite,
-//! draws into scratch A and is copied back texel for texel. The chain is
+//! draws into scratch A, and scratch A then becomes the composite: the two
+//! swap their textures and framebuffers (`compositor::commit_scratch_a`),
+//! bit for bit what a copy back gave, with no copy. The chain is
 //! run by [`chain::run`] (stages 2–9) for the live frame and every export
 //! alike; stages 3–9 are its tables (`LEGACY_STAGES` without the working
 //! space, `LINEAR_STAGES` with it), and 2n, 2f, 2h and 2t its entry to the

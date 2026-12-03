@@ -2411,14 +2411,34 @@ fn through_scratch_a(engine: &mut EngineInner, draw: impl FnOnce(&EngineInner) -
 /// `is_drawn`, becomes the composite. An error, the composite as it was,
 /// when the step did not draw. Every develop step that replaces the
 /// composite ends here.
+///
+/// The two swap textures and framebuffers, so nothing is copied: the old
+/// composite is scratch A from now on. Every texel of the new composite was
+/// drawn, so the result is the copy's bit for bit. Only when scratch A is
+/// not the document's size (a layer operation sized it for a layer) is it
+/// copied, as it always was.
 pub(crate) fn commit_scratch_a(engine: &mut EngineInner, is_drawn: bool) -> Result<(), String> {
     if !is_drawn {
         return Err("its pass did not draw (a texture is gone)".to_string());
+    }
+    if swaps_with_composite(engine, engine.scratch_texture_a) {
+        std::mem::swap(&mut engine.composite_texture, &mut engine.scratch_texture_a);
+        std::mem::swap(&mut engine.composite_fbo, &mut engine.scratch_fbo_a);
+        return Ok(());
     }
     let is_copied = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_a)
         .draw(Target::Framebuffer(engine.composite_fbo));
     if is_copied { Ok(()) } else { Err("its result could not be copied to the composite".to_string()) }
+}
+
+/// Whether `scratch`, drawn over the whole document, can take the
+/// composite's place: both live and exactly the document's size, so the
+/// whole texture was drawn.
+fn swaps_with_composite(engine: &EngineInner, scratch: TextureHandle) -> bool {
+    let pool = &engine.texture_pool;
+    let size = Some((engine.doc_width, engine.doc_height));
+    pool.get(scratch).is_some() && pool.get(engine.composite_texture).is_some() && pool.get_size(scratch) == size && pool.get_size(engine.composite_texture) == size
 }
 
 /// The composite copied into scratch B, to come back with
@@ -2430,8 +2450,14 @@ pub(crate) fn set_aside_in_scratch_b(engine: &mut EngineInner) -> Result<(), Str
     if is_copied { Ok(()) } else { Err("the composite could not be copied".to_string()) }
 }
 
-/// What [`set_aside_in_scratch_b`] kept, the composite again.
+/// What [`set_aside_in_scratch_b`] kept, the composite again: swapped in as
+/// [`commit_scratch_a`] swaps, copied when the sizes differ.
 pub(crate) fn take_scratch_b(engine: &mut EngineInner) -> Result<(), String> {
+    if swaps_with_composite(engine, engine.scratch_texture_b) {
+        std::mem::swap(&mut engine.composite_texture, &mut engine.scratch_texture_b);
+        std::mem::swap(&mut engine.composite_fbo, &mut engine.scratch_fbo_b);
+        return Ok(());
+    }
     let is_copied = doc_pass(engine, &engine.shaders.copy_exact, ())
         .texture("u_tex", engine.scratch_texture_b)
         .draw(Target::Framebuffer(engine.composite_fbo));

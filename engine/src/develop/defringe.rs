@@ -8,7 +8,7 @@
 //! (`defringe_window.wgsl`) into a second; the window down back into the
 //! first, the guide being needed no more; then the correction
 //! (`defringe_apply.wgsl`) from the composite and the windows into scratch
-//! A, copied back over the composite. Two document-size pooled textures,
+//! A, which becomes the composite. Two document-size pooled textures,
 //! both returned on every path. Every read is `textureLoad` at an integer
 //! texel, clamped to the image, and nothing depends on a pixel's place, so
 //! a tile with [`lopsy_core::defringe::reach`] pixels of apron equals the

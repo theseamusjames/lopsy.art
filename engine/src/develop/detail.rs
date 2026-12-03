@@ -6,8 +6,8 @@
 //! reduction with the working space is [`super::denoise`]'s.
 //!
 //! Each stage reads the composite, makes the blurred copies it needs in
-//! pooled textures, combines them into scratch A and copies that back
-//! texel for texel. Large blurs (σ above `PYRAMID_SIGMA` working pixels)
+//! pooled textures, and combines them into scratch A, which then becomes
+//! the composite (`compositor::commit_scratch_a`). Large blurs (σ above `PYRAMID_SIGMA` working pixels)
 //! box-downscale by `ceil(σ / 2)` with `thumbnail_box.wgsl`, blur the small
 //! image by the remaining σ and are read back bilinearly, so their cost
 //! does not grow with the radius. Every stage is `None` by default; then

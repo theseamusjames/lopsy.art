@@ -10,7 +10,7 @@
 //! guide into a second; then each later level (`denoise_level.wgsl`)
 //! ping-pongs between the two, the guide's texture being free after the
 //! first; then the finish (`denoise_finish.wgsl`) from the composite and
-//! the last level into scratch A, copied back over the composite, the
+//! the last level into scratch A, which becomes the composite, the
 //! smoothed chroma scaled to follow each pixel's luminance. At most
 //! two document-size pooled textures are held at once, and both go back to
 //! the pool on every path. Every read is `textureLoad` at an integer texel,
