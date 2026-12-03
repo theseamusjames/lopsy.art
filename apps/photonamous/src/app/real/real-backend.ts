@@ -21,7 +21,12 @@ import { resumeImports, startImport } from '@lopsy/photos-core/import/importer';
 import { OpfsStagingStore, type StagingStore } from '@lopsy/photos-core/import/staging';
 import { IndexedDbImportQueueStore } from '@lopsy/photos-core/import/queue-store';
 import { dismissInterruptedImports, readInterruptedImports, type InterruptedImport } from '@lopsy/photos-core/import/interrupted';
-import { openAccountCaches, type AccountCaches } from '@lopsy/photos-core/cache/account-caches';
+import {
+  CacheUnavailableError,
+  DEVICE_CACHE_UNAVAILABLE_MESSAGE,
+  openAccountCaches,
+  type AccountCaches,
+} from '@lopsy/photos-core/cache/account-caches';
 import { LibraryBusyError } from '@lopsy/photos-core/library/lock';
 import type { PhotosLibrarySession } from '@lopsy/photos-core/library/session';
 import { repairLibrary, type RepairReport } from '@lopsy/photos-core/library/repair';
@@ -267,6 +272,24 @@ export class RealBackend implements PhotosBackend {
     else resource.close();
   }
 
+  /** Whether this page has said that the browser cannot keep the device caches: once is enough. */
+  private cacheUnavailableSaid = false;
+
+  /** The account's device caches, or null without them: a browser that cannot keep files (a private window) is told so once. */
+  private async openCaches(accountId: string): Promise<AccountCaches | null> {
+    try {
+      return await openAccountCaches(accountId);
+    } catch (error) {
+      if (error instanceof CacheUnavailableError) {
+        if (!this.cacheUnavailableSaid) this.host.notify({ message: DEVICE_CACHE_UNAVAILABLE_MESSAGE, ms: 12_000 });
+        this.cacheUnavailableSaid = true;
+      } else {
+        console.warn('The device caches could not be opened; carrying on without them', error);
+      }
+      return null;
+    }
+  }
+
   /** Background previews for edits made outside the Edit view, per open library. */
   private readonly refreshers = new Map<LibrarySession, { refresher: PreviewRefresher; stop: () => void }>();
 
@@ -340,7 +363,7 @@ export class RealBackend implements PhotosBackend {
     const rootId = kind === 'local-folder' ? await opened.adapter.getRoot().then((r) => r.id, () => null) : null;
     const accountId = cacheAccountId(kind, opened.owner, rootId);
     const [caches, staging, queue] = await Promise.all([
-      accountId === null ? null : optional(() => openAccountCaches(accountId)),
+      accountId === null ? null : this.openCaches(accountId),
       optional(() => OpfsStagingStore.open(session.libraryId)),
       optional(() => IndexedDbImportQueueStore.open()),
     ]);
@@ -703,6 +726,9 @@ export class RealBackend implements PhotosBackend {
               [...session.getView().assets.values()]
                 .filter((asset) => !asset.deleted && asset.kind === 'original' && asset.originalStatus !== 'missing')
                 .map((asset) => ({ fileId: asset.fileId, sha256: asset.sha256, byteSize: asset.byteSize })),
+            // Refused for sign-in, the round waits for Reconnect; stopped by the connection, it goes on when sync does.
+            gate: this.extras.get(session)?.tokenSource ?? null,
+            sync: session,
           })
         : null;
     this.keepState.set(session, { mode, download });
@@ -950,6 +976,8 @@ export class RealBackend implements PhotosBackend {
       extras.stopOnline();
       extras.renderer.dispose();
       extras.queue?.close();
+      // Their indexes are written now, not on the next page hide, and their listeners go with the library.
+      await extras.caches?.close().catch((error: unknown) => console.warn('The device caches did not close', error));
       this.extras.delete(session);
     }
     setPreviewSource(null);
