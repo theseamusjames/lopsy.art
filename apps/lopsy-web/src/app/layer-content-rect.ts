@@ -33,13 +33,27 @@ export function onLayerContentRectRefreshed(listener: () => void): void {
   onRefreshed = listener;
 }
 
+/**
+ * The layer's texture bounds, or none for a layer the engine does not hold
+ * yet. A layer just added to the store (an Option-drag copy) reaches the
+ * engine on the next sync, and a pointer-down can ask about it before then;
+ * until it arrives it has no texture, so it is described as empty.
+ */
+function engineBoundsOf(engine: Engine, layerId: string): readonly number[] {
+  try {
+    return Array.from(getLayerEngineBounds(engine, layerId));
+  } catch {
+    return [];
+  }
+}
+
 function describeLayer(engine: Engine, layerId: string): { key: string; x: number; y: number } {
   if (engine !== cachedEngine) {
     cache.clear();
     pending.clear();
     cachedEngine = engine;
   }
-  const [x = 0, y = 0, w = 0, h = 0] = getLayerEngineBounds(engine, layerId);
+  const [x = 0, y = 0, w = 0, h = 0] = engineBoundsOf(engine, layerId);
   const key = [
     layerContentGeneration(engine, layerId),
     pixelDataManager.versionOf(layerId),
