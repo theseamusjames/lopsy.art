@@ -54,10 +54,18 @@ export interface NewFile {
   readonly properties?: Readonly<Record<string, string>>;
 }
 
-export interface WriteOptions {
+/**
+ * What every adapter call takes. An aborted signal ends the call with an
+ * 'aborted' StorageError: before it starts, while it waits to retry or
+ * for its turn, and (on web APIs) in the middle of the exchange.
+ */
+export interface CallOptions {
+  readonly signal?: AbortSignal | undefined;
+}
+
+export interface WriteOptions extends CallOptions {
   /** Called as content is sent. Totals are in bytes. */
   readonly onProgress?: (sentBytes: number, totalBytes: number) => void;
-  readonly signal?: AbortSignal;
   /**
    * Names this upload so an adapter that can resume uploads (Drive, with an
    * upload session store) continues it after a reload: a later call with
@@ -68,8 +76,7 @@ export interface WriteOptions {
   readonly resumeKey?: string;
 }
 
-export interface ReadOptions {
-  readonly signal?: AbortSignal;
+export interface ReadOptions extends CallOptions {
   /** Byte range, `end` exclusive. Reads the whole file when absent. */
   readonly range?: { readonly start: number; readonly end: number };
   /**
@@ -103,7 +110,10 @@ export interface StorageQuota {
 /**
  * One backend. Every method may throw `StorageError` (errors.ts); callers
  * retry only when `error.retryable` is true. Adapters retry transient
- * failures (rate limits, 5xx, dropped connections) internally first.
+ * failures (rate limits, 5xx, dropped connections) internally first, and
+ * an adapter over a web API limits every attempt in time, so no call
+ * waits for ever on a connection that stopped answering. Every method
+ * takes a signal (`CallOptions`).
  *
  * Trashed files are excluded from `listChildren` and `findByProperty` but
  * still returned by `getFile` (with `trashed: true`).
@@ -114,12 +124,13 @@ export interface StorageAdapter {
   readonly label: string;
 
   /** The top folder this adapter can create things in (My Drive's root, the picked folder). */
-  getRoot(): Promise<StoredFile>;
+  getRoot(options?: CallOptions): Promise<StoredFile>;
 
   createFolder(
     parentId: FileId,
     name: string,
     properties?: Readonly<Record<string, string>>,
+    options?: CallOptions,
   ): Promise<StoredFile>;
 
   /** Creates a file. Large content is sent in resumable chunks where the backend supports it. */
@@ -132,44 +143,45 @@ export interface StorageAdapter {
   updateProperties(
     id: FileId,
     properties: Readonly<Record<string, string | null>>,
+    options?: CallOptions,
   ): Promise<StoredFile>;
 
   /** Moves a file into another folder (used to adopt files picked from Drive). */
-  move(id: FileId, newParentId: FileId): Promise<StoredFile>;
+  move(id: FileId, newParentId: FileId, options?: CallOptions): Promise<StoredFile>;
 
   /** null when the file does not exist (or this adapter may not see it). */
-  getFile(id: FileId): Promise<StoredFile | null>;
+  getFile(id: FileId, options?: CallOptions): Promise<StoredFile | null>;
 
   readContent(id: FileId, options?: ReadOptions): Promise<Blob>;
 
   /** The folder's non-trashed children, in no particular order. */
-  listChildren(parentId: FileId): Promise<StoredFile[]>;
+  listChildren(parentId: FileId, options?: CallOptions): Promise<StoredFile[]>;
 
   /** Every non-trashed file or folder anywhere whose property `key` equals `value`. */
-  findByProperty(key: string, value: string): Promise<StoredFile[]>;
+  findByProperty(key: string, value: string, options?: CallOptions): Promise<StoredFile[]>;
 
-  trash(id: FileId): Promise<void>;
-  untrash(id: FileId): Promise<void>;
+  trash(id: FileId, options?: CallOptions): Promise<void>;
+  untrash(id: FileId, options?: CallOptions): Promise<void>;
 
   /**
    * Deletes for good. Only for files the app owns and replaces (journal
    * roll-ups, old snapshots, stale previews). Never called on originals.
    */
-  deletePermanently(id: FileId): Promise<void>;
+  deletePermanently(id: FileId, options?: CallOptions): Promise<void>;
 
   /** A cursor for "now": `listChanges` from it returns later changes only. */
-  getChangeCursor(): Promise<string>;
+  getChangeCursor(options?: CallOptions): Promise<string>;
 
   /** Changes to files this adapter can see since `cursor`. */
-  listChanges(cursor: string): Promise<ChangePage>;
+  listChanges(cursor: string, options?: CallOptions): Promise<ChangePage>;
 
-  getQuota(): Promise<StorageQuota>;
+  getQuota(options?: CallOptions): Promise<StorageQuota>;
 
   /**
    * Optional: the storage's own web page for a file or folder (Drive's web
    * UI), for "Show in Drive". Absent on storage that has none.
    */
-  webLink?(id: FileId): Promise<string>;
+  webLink?(id: FileId, options?: CallOptions): Promise<string>;
 
   /**
    * Optional: makes the file or folder (and, for a folder, everything in
@@ -177,8 +189,8 @@ export interface StorageAdapter {
    * call it after the user confirmed exactly that. Absent on storage that
    * cannot share.
    */
-  shareLink?(id: FileId): Promise<string>;
+  shareLink?(id: FileId, options?: CallOptions): Promise<string>;
 
   /** Optional, with `shareLink`: ends link sharing of the file or folder. */
-  unshare?(id: FileId): Promise<void>;
+  unshare?(id: FileId, options?: CallOptions): Promise<void>;
 }

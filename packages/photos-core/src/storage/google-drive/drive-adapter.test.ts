@@ -16,12 +16,16 @@ function setup(
   const drive = createFakeDrive(driveOptions);
   const sleeps: number[] = [];
   const tokens = adapterOptions.tokenSource instanceof StaticTokenSource ? adapterOptions.tokenSource : new StaticTokenSource();
+  // A clock that sleeping moves on, as a real one does.
+  let clock = 1_000_000;
   const adapter = new GoogleDriveAdapter({
     tokenSource: tokens,
     label: 'test@example.com',
     fetch: drive.fetch,
+    now: () => clock,
     sleep: async (ms) => {
       sleeps.push(ms);
+      clock += ms;
     },
     random: () => 0.5,
     ...adapterOptions,
@@ -171,12 +175,13 @@ describe('GoogleDriveAdapter', () => {
     expect(tokens.invalidations).toBe(2);
   });
 
+  // A rate limit holds the bucket, then the bucket starts empty: one request per 100 ms, no burst.
   it('backs off on 429, honouring Retry-After', async () => {
     const { adapter, drive, sleeps } = setup();
     drive.failNext({ type: 'status', status: 429, retryAfterSeconds: 7 });
     drive.failNext({ type: 'status', status: 429 });
     await adapter.getChangeCursor();
-    expect(sleeps).toEqual([7000, 2500]);
+    expect(sleeps).toEqual([7000, 100, 2500, 100]);
   });
 
   it('retries 403 rate limits, 500s and dropped connections', async () => {
@@ -186,7 +191,7 @@ describe('GoogleDriveAdapter', () => {
     drive.failNext({ type: 'status', status: 500 });
     drive.failNext({ type: 'network' });
     expect(await adapter.getChangeCursor()).not.toBe('');
-    expect(sleeps).toEqual([1500, 2500, 4500, 8500]);
+    expect(sleeps).toEqual([1500, 100, 2500, 100, 4500, 8500]);
   });
 
   it('gives up after five attempts', async () => {

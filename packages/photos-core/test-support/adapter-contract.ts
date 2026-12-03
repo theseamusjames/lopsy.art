@@ -246,6 +246,20 @@ export function runAdapterContract(name: string, makeAdapter: () => Promise<Stor
       expect(ids(await adapter.listChildren(root.id))).not.toContain(file.id);
     });
 
+    it('ends any call whose signal has fired with aborted', async () => {
+      const file = await adapter.createFile({ parentId: root.id, name: 'kept.txt', mimeType: 'text/plain' }, text('k'));
+      const controller = new AbortController();
+      controller.abort();
+      const signal = controller.signal;
+      await expectStorageError(adapter.getFile(file.id, { signal }), 'aborted');
+      await expectStorageError(adapter.listChildren(root.id, { signal }), 'aborted');
+      await expectStorageError(adapter.createFolder(root.id, 'f', {}, { signal }), 'aborted');
+      await expectStorageError(adapter.trash(file.id, { signal }), 'aborted');
+      await expectStorageError(adapter.deletePermanently(file.id, { signal }), 'aborted');
+      await expectStorageError(adapter.getChangeCursor({ signal }), 'aborted');
+      expect((await adapter.getFile(file.id))?.trashed).toBe(false);
+    });
+
     it('deletes a trashed file permanently', async () => {
       const file = await adapter.createFile({ parentId: root.id, name: 'gone.txt', mimeType: 'text/plain' }, text('bye'));
       await adapter.trash(file.id);

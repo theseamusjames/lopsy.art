@@ -9,6 +9,7 @@
 import { isStorageError } from '../storage/errors';
 import { notifyAll } from '../listeners';
 import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
+import { withSignal } from '../storage/with-signal';
 import { DecodeError } from './gzip';
 import { isDeviceId } from './ids';
 import { decodeSegment, encodeSegment, parseSegmentName, SEGMENT_MIME_TYPE, segmentName } from './journal';
@@ -23,6 +24,9 @@ export interface SyncTimers {
   setTimeout(callback: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
 }
+
+/** How long `close` lets storage calls in flight finish before it cancels them. */
+export const CLOSE_GRACE_MS = 10_000;
 
 export const DEFAULT_TIMERS: SyncTimers = {
   setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
@@ -208,9 +212,11 @@ export class SyncEngine {
   private settingsFileId: FileId | null = null;
   /** The latest segments or lines that could not be read, for diagnostics. */
   readonly problems: string[] = [];
+  /** Ends every storage call in flight: `lose` fires it at once, `close` after a grace. */
+  private readonly abort = new AbortController();
 
   constructor(options: SyncEngineOptions) {
-    this.o = options;
+    this.o = { ...options, adapter: withSignal(options.adapter, this.abort.signal) };
     this.layout = options.layout;
     this.otherJournals = options.otherJournals ?? [];
     this.ready = options.ensure === undefined;
@@ -292,11 +298,20 @@ export class SyncEngine {
     }, true);
   }
 
-  /** Stops timers, flushes what it can and waits for local writes. */
+  /**
+   * Stops timers, flushes what it can and waits for local writes. Storage
+   * calls still running after CLOSE_GRACE_MS are cancelled, so a connection
+   * that stopped answering cannot hold the close.
+   */
   async close(): Promise<void> {
     this.closed = true;
     this.clearTimers();
-    await this.exclusive(() => this.flush(), true);
+    const grace = this.timers.setTimeout(() => this.abort.abort(), CLOSE_GRACE_MS);
+    try {
+      await this.exclusive(() => this.flush(), true);
+    } finally {
+      this.timers.clearTimeout(grace);
+    }
     await this.persistQueue;
   }
 
@@ -313,6 +328,7 @@ export class SyncEngine {
     this.lost = true;
     this.closed = true;
     this.clearTimers();
+    this.abort.abort();
     this.setStatus({ state: 'error', error: message });
   }
 
