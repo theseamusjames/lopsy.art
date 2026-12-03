@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { browserStorageChoices } from './backend';
+import { browserStorageChoices, libraryLabel } from './backend';
 
 describe('browserStorageChoices', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -24,5 +24,13 @@ describe('browserStorageChoices', () => {
     capableBrowser();
     expect(browserStorageChoices({ googleClientId: 'id', localLibraries: true })).toEqual(['google-drive', 'browser', 'local-folder']);
     expect(browserStorageChoices({ googleClientId: undefined, localLibraries: true })).toEqual(['browser', 'local-folder']);
+  });
+});
+
+describe('libraryLabel', () => {
+  it('says a library on this computer is a test library, and leaves Drive as it is', () => {
+    expect(libraryLabel('browser', 'This browser')).toBe('This browser (test library)');
+    expect(libraryLabel('local-folder', 'Pictures')).toBe('Pictures (test library)');
+    expect(libraryLabel('google-drive', 'Google Drive')).toBe('Google Drive');
   });
 });

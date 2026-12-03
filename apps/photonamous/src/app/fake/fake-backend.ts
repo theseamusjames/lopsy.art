@@ -18,6 +18,7 @@ import type { RepairReport } from '@lopsy/photos-core/library/repair';
 import { PIPELINE_VERSION } from '@lopsy/photos-core/library/recipe';
 import {
   browserStorageChoices,
+  libraryLabel,
   storageEnv,
   type Connection,
   type DeviceInfo,
@@ -238,7 +239,7 @@ export class FakeBackend implements PhotosBackend {
     await new Promise((r) => setTimeout(r, 400));
     const session = new FakeSession(kind === 'google-drive' ? 'google-drive' : kind, LABELS[kind]);
     seedLibrary(session, this.seedCount);
-    return { session, accountLabel: LABELS[kind] };
+    return { session, accountLabel: libraryLabel(kind, LABELS[kind]) };
   }
 
   startImport(files: readonly File[], session: LibrarySession, options: Partial<ImportOptions> = {}): ImportJob {

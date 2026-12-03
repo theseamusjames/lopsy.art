@@ -39,6 +39,7 @@ import { createBrowserPreviewRenderer } from '@lopsy/photos-core/import/browser-
 import { startExport } from '@lopsy/photos-core/export/exporter';
 import {
   browserStorageChoices,
+  libraryLabel,
   storageEnv,
   ConnectCancelled,
   type Connection,
@@ -365,7 +366,7 @@ export class RealBackend implements PhotosBackend {
         },
       );
     }
-    return { session, accountLabel: opened.label };
+    return { session, accountLabel: libraryLabel(kind, opened.label) };
   }
 
   /** The trash job for a library: carries on with what a closed tab left, guards leaving the page, and says what failed. */

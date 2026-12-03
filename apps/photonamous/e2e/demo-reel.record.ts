@@ -637,7 +637,7 @@ test('record the demo reel', async ({ page, baseURL }) => {
   await waitForReady(editor, 120_000);
   // The header names a library in this browser, which only development builds offer; the film's library is
   // the Drive one, whose header names nothing. Seen under the claims' dark (shots 5 and 6).
-  await editor.getByRole('banner').getByText('This browser', { exact: true }).evaluate((el: HTMLElement) => {
+  await editor.getByRole('banner').getByText('This browser (test library)', { exact: true }).evaluate((el: HTMLElement) => {
     el.style.visibility = 'hidden';
   });
   await editor.waitForTimeout(5000);

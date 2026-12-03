@@ -27,8 +27,23 @@ export type StorageChoice = 'google-drive' | 'browser' | 'local-folder';
 
 export interface Connection {
   readonly session: LibrarySession;
-  /** The account email, "This browser" or the folder's name. Settings shows it; the header does unless it is an email. */
+  /** "Google Drive", or for a test library "This browser" or the folder's name and that it is a test library (`libraryLabel`). The header shows it. */
   readonly accountLabel: string;
+}
+
+/**
+ * Libraries on this computer (this browser, a picked folder) are test
+ * backends (review D9): only development and test builds offer them
+ * (`storageEnv`), they are not built for a real library's size, and they
+ * say so where they are offered and shown.
+ */
+export function isTestStorage(kind: StorageChoice): boolean {
+  return kind !== 'google-drive';
+}
+
+/** What the header calls a library: a test library says it is one. */
+export function libraryLabel(kind: StorageChoice, label: string): string {
+  return isTestStorage(kind) ? `${label} (test library)` : label;
 }
 
 export interface LoadOriginalOptions {

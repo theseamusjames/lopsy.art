@@ -48,9 +48,11 @@ is `docs/photonamous-spec.md`; running and setup are in
   sees the same library. It needs a Google client ID
   (`VITE_GOOGLE_CLIENT_ID`); a production build without one says sign-in
   is not set up.
-- **Libraries on this computer are for development.** A development build
+- **Libraries on this computer are test libraries.** A development build
   (and a production build made with `VITE_LOCAL_LIBRARIES=true`, as the
-  site tests are) also offers, under "Development builds only":
+  site tests are) also offers, under "Development builds only", each
+  described as "A test library, for development" (they are not built
+  for a real library's size):
   - **This browser**: private storage inside this browser on this computer
     (the origin private file system). Clearing the browser's data removes
     it.
@@ -112,7 +114,8 @@ is `docs/photonamous-spec.md`; running and setup are in
   choice. Photos picked in another Google account than the library's are
   refused with a message.
 - **Where the library lives** is named in the header, beside the
-  wordmark: "Google Drive", "This browser" or the folder's name. A Drive
+  wordmark: "Google Drive", or "This browser (test library)" or the
+  folder's name with "(test library)". A Drive
   library is called "Google Drive" everywhere (Settings, the import
   dialog's free-space line): the app does not know whose it is.
 - **Close this library** (header) goes back to the start screen.
