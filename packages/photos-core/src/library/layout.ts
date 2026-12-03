@@ -137,23 +137,31 @@ function pick(candidates: readonly StoredFile[]): StoredFile | undefined {
   return [...candidates].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
 }
 
+/**
+ * Finds the folder by role among `children` (the parent's listing, read
+ * once by the caller, so a library's folders cost one request per parent),
+ * adopts an untagged one of the right name, or makes it and adds it there.
+ */
 async function ensureFolder(
   adapter: StorageAdapter,
   parentId: FileId,
+  children: StoredFile[],
   name: string,
   libraryId: string,
   role: string,
 ): Promise<FileId> {
-  const children = await adapter.listChildren(parentId);
   const byRole = pick(children.filter((c) => c.isFolder && c.properties['lp.role'] === role));
   if (byRole) return byRole.id;
   // A folder of the right name the app made earlier but failed to tag is adopted, not duplicated.
   const byName = pick(children.filter((c) => c.isFolder && c.name === name && c.properties['lp.role'] === undefined));
   if (byName) {
-    await adapter.updateProperties(byName.id, tags(libraryId, role));
+    const tagged = await adapter.updateProperties(byName.id, tags(libraryId, role));
+    children[children.indexOf(byName)] = tagged;
     return byName.id;
   }
-  return (await adapter.createFolder(parentId, name, tags(libraryId, role))).id;
+  const made = await adapter.createFolder(parentId, name, tags(libraryId, role));
+  children.push(made);
+  return made.id;
 }
 
 export function parseManifest(value: unknown): LibraryManifest | null {
@@ -207,16 +215,18 @@ export async function ensureLibrary(adapter: StorageAdapter, options: EnsureLibr
     root = await adapter.updateProperties(root.id, { 'lp.lib': libraryId });
   }
 
-  const originalsId = await ensureFolder(adapter, root.id, FOLDER_NAMES.originals, libraryId, ROLES.originals);
-  const documentsId = await ensureFolder(adapter, root.id, FOLDER_NAMES.documents, libraryId, ROLES.documents);
-  const exportsId = await ensureFolder(adapter, root.id, FOLDER_NAMES.exports, libraryId, ROLES.exports);
-  const dataId = await ensureFolder(adapter, root.id, FOLDER_NAMES.data, libraryId, ROLES.data);
-  const journalId = await ensureFolder(adapter, dataId, FOLDER_NAMES.journal, libraryId, ROLES.journal);
-  const snapshotsId = await ensureFolder(adapter, dataId, FOLDER_NAMES.snapshots, libraryId, ROLES.snapshots);
-  const previewsId = await ensureFolder(adapter, dataId, FOLDER_NAMES.previews, libraryId, ROLES.previews);
-  const devicesId = await ensureFolder(adapter, dataId, FOLDER_NAMES.devices, libraryId, ROLES.devices);
+  // The root and the data folder are each listed once: every folder, the README and the manifest are found in those two listings.
+  const rootChildren = created ? [] : [...(await adapter.listChildren(root.id))];
+  const originalsId = await ensureFolder(adapter, root.id, rootChildren, FOLDER_NAMES.originals, libraryId, ROLES.originals);
+  const documentsId = await ensureFolder(adapter, root.id, rootChildren, FOLDER_NAMES.documents, libraryId, ROLES.documents);
+  const exportsId = await ensureFolder(adapter, root.id, rootChildren, FOLDER_NAMES.exports, libraryId, ROLES.exports);
+  const dataId = await ensureFolder(adapter, root.id, rootChildren, FOLDER_NAMES.data, libraryId, ROLES.data);
+  const dataChildren = [...(await adapter.listChildren(dataId))];
+  const journalId = await ensureFolder(adapter, dataId, dataChildren, FOLDER_NAMES.journal, libraryId, ROLES.journal);
+  const snapshotsId = await ensureFolder(adapter, dataId, dataChildren, FOLDER_NAMES.snapshots, libraryId, ROLES.snapshots);
+  const previewsId = await ensureFolder(adapter, dataId, dataChildren, FOLDER_NAMES.previews, libraryId, ROLES.previews);
+  const devicesId = await ensureFolder(adapter, dataId, dataChildren, FOLDER_NAMES.devices, libraryId, ROLES.devices);
 
-  const rootChildren = await adapter.listChildren(root.id);
   if (!rootChildren.some((c) => !c.isFolder && c.properties['lp.role'] === ROLES.readme)) {
     await adapter.createFile(
       { parentId: root.id, name: 'README.txt', mimeType: 'text/plain', properties: tags(libraryId, ROLES.readme) },
@@ -234,9 +244,7 @@ export async function ensureLibrary(adapter: StorageAdapter, options: EnsureLibr
     previews: previewsId,
     devices: devicesId,
   };
-  const manifestFile = pick(
-    (await adapter.listChildren(dataId)).filter((c) => !c.isFolder && c.properties['lp.role'] === ROLES.manifest),
-  );
+  const manifestFile = pick(dataChildren.filter((c) => !c.isFolder && c.properties['lp.role'] === ROLES.manifest));
   const existing = manifestFile ? await readManifest(adapter, manifestFile) : null;
   const manifest: LibraryManifest = {
     libraryId,
