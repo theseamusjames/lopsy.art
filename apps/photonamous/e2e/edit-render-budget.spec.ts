@@ -18,11 +18,31 @@ interface Counts {
   previewEncodes: number;
 }
 
+/** The previews made when the counts were last reset, so `settle` can tell a render still under way. */
+interface BudgetWindow {
+  __budgetPreviewBase?: number;
+}
+
 async function resetCounts(page: Page): Promise<void> {
   await page.evaluate(() => {
     const counts = (window as unknown as { __lopsyRenderCounts?: Record<string, number> }).__lopsyRenderCounts;
     if (!counts) throw new Error('render counts are not on the window (a development build is needed)');
     for (const key of Object.keys(counts)) counts[key] = 0;
+    (window as BudgetWindow).__budgetPreviewBase = window.__photosHarness?.previews.length ?? 0;
+  });
+}
+
+/**
+ * Whether a render of the previews has started and not yet given its pair:
+ * each render encodes two JPEGs (`previewEncodes`) and adds one entry to
+ * the harness's previews, so since the last reset these differ only while
+ * one is under way.
+ */
+async function isPreviewUnderWay(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const encodes = (window as unknown as { __lopsyRenderCounts: Counts }).__lopsyRenderCounts.previewEncodes;
+    const made = (window.__photosHarness?.previews.length ?? 0) - ((window as BudgetWindow).__budgetPreviewBase ?? 0);
+    return encodes / 2 > made;
   });
 }
 
@@ -40,12 +60,17 @@ async function setValue(page: Page, label: string, value: string): Promise<void>
   await readout.press('Enter');
 }
 
-/** Waits until the previews stop changing: the edit has settled and nothing more is rendered. */
+/**
+ * Waits until the previews stop changing: the edit has settled and nothing
+ * more is rendered. A render already under way is waited for however long
+ * it takes (on CI's SwiftShader the heavy case's is longer than a step), or
+ * its previews would land after the next reset and count against it.
+ */
 async function settle(page: Page): Promise<void> {
   let last = -1;
   for (;;) {
     const now = await previewCount(page);
-    if (now === last) return;
+    if (now === last && !(await isPreviewUnderWay(page))) return;
     last = now;
     await page.waitForTimeout(3000);
   }
