@@ -3439,6 +3439,9 @@ class PhotoEngine implements DevelopEngine {
     this.canvas.height = Math.max(1, height);
     if (this.view.isFit) this.fit();
     else this.setView(this.view);
+    // The resize cleared the canvas: drawn again now, as `load` does, not by a paced frame that may come
+    // only after a slow picture, with an empty canvas meanwhile (review 5.12).
+    if (this.isScreen && this.sourceSize && !this.isDisposed && !this.hasLostGpu && this.lentFrom === null && !this.isTiling) this.drawScreenNow();
   }
 
   // ---- rendering -----------------------------------------------------
