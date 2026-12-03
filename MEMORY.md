@@ -1331,3 +1331,21 @@ disabled from `useWriteRefusal(session)`. Commands over many photos go
 through `commands.ts` (`runEdit`, `runMarks`, `setAlbumItems`,
 `setKeyword`), which cap, confirm and chunk them; panels call those, not
 the session.
+
+## The bridge's contract is checked: `engineAbi` and `developLayouts`
+
+- The engine package is git-ignored, so a stale one can run under new
+  TypeScript. `ENGINE_ABI` (`engine/hosts/wasm/src/lib.rs`) and its twin
+  in `apps/photonamous/src/engine/engine-abi.ts` must move together; the
+  page (`ensureWasm`) and both workers refuse another. Bump both when a
+  float layout, code or JSON field the app sends or reads changes.
+- Every float layout, limit and code Photonamous builds by hand is listed
+  by `developLayouts()` (`hosts/wasm/src/api/layouts.rs`) and checked in
+  `develop-layouts.test.ts`. A new positional layout goes in both.
+- A Photonamous unit test can call the engine's pure exports in Node:
+  `loadEngineForTests()` (`src/engine/engine-for-tests.ts`) initialises
+  the WebGL package from disk. CI's unit job has the package.
+- `setRawDevelop` refuses a JSON field it does not name
+  (`commands::develop::RawDevelopJson`, `deny_unknown_fields`): a field
+  added to `RawDevelopSettings` must be added there too, which its test
+  enforces.
