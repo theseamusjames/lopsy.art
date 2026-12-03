@@ -51,8 +51,6 @@ import {
   setImageAreas,
   setDevelopSpots,
   clearDevelopSpots,
-  lensSourceWindow,
-  lensWindowBound,
   loseGpuDevice,
   markGpuWork,
   isGpuWorkDone,
@@ -173,15 +171,27 @@ import {
   type EngineAdjustments,
   type Framing,
 } from './recipe-to-adjustments';
-import { toFramed, type Rect } from './crop';
+import type { Rect } from './crop';
 import { framingTilt } from './framing-geometry';
-import { geometryCropPixels, geometryCropSize, type Tilt } from './perspective';
+import { geometryCropSize, type Tilt } from './perspective';
 import { DETECTION_LEN, layerToFramed, readDetection, type Detection } from './perspective-auto';
 import { defringeValues, detailValues, localContrastValues } from './detail-controls';
 import { finishValues, grainScale } from './finish-controls';
 import { renderCounts } from './render-counts';
 import { FrameScheduler } from './frame-scheduler';
 import { ScreenView, observeCanvasSize } from './screen-view';
+import {
+  detailPointOf,
+  geometryKey,
+  layerLayout,
+  ownAreaFrame,
+  ownDocumentSize,
+  ownDocumentSizeOf,
+  ownGeometryOf,
+  tileWindows,
+  windowSizeOf,
+  type OwnGeometry,
+} from './own-geometry';
 import { PhotoExports, holdPictures, type TileCanvas } from './photo-exports';
 import {
   ADOBE_RGB,
@@ -205,7 +215,7 @@ import { UpgradeSlot } from './upgrade-slot';
 import { GpuWork, workSignalFor } from './gpu-work';
 import { FullSizeLoads, type FullSizeNote } from './full-size';
 import { decodeBitmap, decodeCanvasSettings, decodeColourOf, hdrDecodeNote } from './browser-decode';
-import { clipWindow, planTiles, tileFits, turnedWindow, unframeRect, type PixelRect, type Tile, type TilePlan, type WindowSize } from './tile-plan';
+import { planTiles, tileFits, type PixelRect, type Tile, type TilePlan } from './tile-plan';
 import { lensKey, lensSettings, type LensCall } from './lens';
 import { layerStep } from './layer-step';
 import { contains, detailTile, magnifiesHeld, ownViewport, visibleRect, type DetailTile, type OwnViewport } from './detail-view';
@@ -398,23 +408,6 @@ function quietly(call: () => void): void {
 }
 
 
-/** The photo at its own size as the recipe frames it, for a tiled export. */
-interface OwnGeometry {
-  /** Its oriented size, before Rotate and Flip. */
-  readonly oriented: Size;
-  readonly framing: Framing;
-  /** Its size after Rotate and Flip. */
-  readonly framed: Size;
-  /** Straighten, in degrees. */
-  readonly angle: number;
-  /** The perspective in the framed image (perspective.ts `tiltOf`); null when it does nothing. */
-  readonly tilt: Tilt | null;
-  /** The crop, in framed pixels: the document (perspective.ts `geometryCrop`, as layout() crops the held image). */
-  readonly crop: PixelRect;
-  /** The lens pass's settings at this size and the gains beside them (lens.ts `lensSettings`); null when the photo takes neither a lens correction nor a perspective. */
-  readonly lens: LensCall | null;
-}
-
 /** Where a tile's pixels come from: `fill` puts a window of the oriented frame in a layer whose texture is that window. */
 interface TileSource {
   /**
@@ -461,43 +454,8 @@ const KEPT_RAW_IDLE_MS = DETAIL_SOURCE_IDLE_MS;
 /** How long its band workers stay after its last render: the plane alone is kept beyond (review 6.10). */
 const KEPT_RAW_WORKERS_IDLE_MS = 3_000;
 
-/**
- * The size of the window a tile of the photo at its own size is made from,
- * when the lens pass reads it (the engine's `lensWindowBound` over the framed
- * image, measured once per size); undefined without a lens correction or a
- * perspective, for the turned window of tile-plan.ts.
- */
-function windowSizeOf(geometry: OwnGeometry): WindowSize | undefined {
-  const lens = geometry.lens;
-  if (!lens) return undefined;
-  const json = lensKey(lens);
-  const known = new Map<string, Size>();
-  return (width, height) => {
-    const id = `${width}x${height}`;
-    let size = known.get(id);
-    if (!size) {
-      const [w = width, h = height] = lensWindowBound(json, geometry.framed.width, geometry.framed.height, width, height);
-      size = { width: w, height: h };
-      known.set(id, size);
-    }
-    return size;
-  };
-}
-
 /** No gain map: what the photo module is given beside settings without one. */
 const NO_GAINS = Float32Array.of();
-
-/** The areas' frame for the photo at its own size: its oriented size, framing, straighten and crop there. */
-function ownAreaFrame(geometry: OwnGeometry): AreaFrame {
-  return {
-    framing: geometry.framing,
-    angle: geometry.angle,
-    sourceWidth: geometry.oriented.width,
-    sourceHeight: geometry.oriented.height,
-    cropX: geometry.crop.x,
-    cropY: geometry.crop.y,
-  };
-}
 
 /** The apron the export's settings need leaves no tile within the limits (tile-plan.ts `planTiles`). */
 class NoWorkableTileError extends Error {
@@ -1519,17 +1477,21 @@ class PhotoEngine implements DevelopEngine {
    */
   private layout(): void {
     if (!this.sourceSize) return;
-    const full = framedSize(this.sourceSize.width, this.sourceSize.height, this.framing.rotate);
-    const userCrop = this.recipe.framing.crop ? toFramed(this.recipe.framing.crop, this.framing) : null;
-    // The crop kept inside what the layer holds: its turn and perspective, not the recipe's while the layer is behind.
-    const px = this.isCropEditing ? { x: 0, y: 0, ...full } : geometryCropPixels(userCrop, this.appliedTilt, this.appliedAngle, full.width, full.height);
-    const layer = this.turnedRect ?? { x: 0, y: 0, ...full };
-    const key = `${this.layerId}:${full.width}x${full.height}:${px.x},${px.y},${px.width},${px.height}:${layer.x},${layer.y},${layer.width},${layer.height}`;
+    const { key, document: px, layer } = layerLayout({
+      layerId: this.layerId,
+      source: this.sourceSize,
+      framing: this.framing,
+      crop: this.recipe.framing.crop,
+      isCropEditing: this.isCropEditing,
+      tilt: this.appliedTilt,
+      angle: this.appliedAngle,
+      turnedRect: this.turnedRect,
+    });
     if (key === this.layoutKey) return;
     const previous = this.displaySize;
     setDocumentSize(this.engine, px.width, px.height);
-    this.layoutLayer = { x: layer.x - px.x, y: layer.y - px.y, width: layer.width, height: layer.height };
-    updateLayer(this.engine, layerDesc(this.layerId, layer.width, layer.height, true, this.layoutLayer.x, this.layoutLayer.y));
+    this.layoutLayer = layer;
+    updateLayer(this.engine, layerDesc(this.layerId, layer.width, layer.height, true, layer.x, layer.y));
     this.layoutKey = key;
     this.displaySize = { width: px.width, height: px.height };
     this.cropOrigin = { x: px.x, y: px.y };
@@ -2543,13 +2505,10 @@ class PhotoEngine implements DevelopEngine {
 
   fullResolutionSize(): Size | null {
     const shown = this.imageSize();
-    // The photo's own size, even where this GPU holds it smaller.
-    if (!shown || this.pixelScale >= 1 || !this.fullSize) return shown;
-    const full = framedSize(this.fullSize.width, this.fullSize.height, this.framing.rotate);
     const framed = this.fullImageSize();
-    // Uncropped, the full size is known exactly; a crop is scaled up from the working image.
-    if (framed && framed.width === shown.width && framed.height === shown.height) return full;
-    return { width: Math.round(shown.width / this.pixelScale), height: Math.round(shown.height / this.pixelScale) };
+    // The photo's own size, even where this GPU holds it smaller.
+    if (!shown || !framed || !this.fullSize) return shown;
+    return ownDocumentSizeOf(shown, framed, this.fullSize, this.framing.rotate, this.pixelScale);
   }
 
   // ---- the view ------------------------------------------------------
@@ -2718,8 +2677,7 @@ class PhotoEngine implements DevelopEngine {
    * `toSource` carries the perspective too.)
    */
   private geometryKeyOf(): string {
-    const geometry = this.ownGeometry();
-    return geometry ? JSON.stringify([geometry.framing, geometry.angle, geometry.tilt, geometry.crop, lensKey(geometry.lens)]) : '';
+    return geometryKey(this.ownGeometry());
   }
 
   /** The view at the photo's own size (detail-view.ts `ownViewport`). */
@@ -3066,14 +3024,8 @@ class PhotoEngine implements DevelopEngine {
   private detailPoint(x: number, y: number, held: Size): { x: number; y: number } | null {
     const state = this.detail;
     if (!state) return null;
-    const own = { width: state.geometry.crop.width, height: state.geometry.crop.height };
     // As the view maps the two: the same centre, own pixels a pixelScale apart.
-    const ox = Math.floor((x - held.width / 2) / this.pixelScale + own.width / 2);
-    const oy = Math.floor((y - held.height / 2) / this.pixelScale + own.height / 2);
-    const tx = ox - state.tile.rect.x;
-    const ty = oy - state.tile.rect.y;
-    if (tx < 0 || ty < 0 || tx >= state.tile.rect.width || ty >= state.tile.rect.height) return null;
-    return { x: tx, y: ty };
+    return detailPointOf(x, y, held, ownDocumentSize(state.geometry), state.tile.rect, this.pixelScale);
   }
 
   /**
@@ -3213,25 +3165,7 @@ class PhotoEngine implements DevelopEngine {
   /** The photo at its own size as the recipe frames it: oriented, framed, squared, turned and cropped. Null before its size is known. */
   private ownGeometry(): OwnGeometry | null {
     if (!this.fullSize) return null;
-    const framing = effectiveFraming(this.recipe.framing);
-    const framed = framedSize(this.fullSize.width, this.fullSize.height, framing.rotate);
-    const angle = framingAngle(this.recipe.framing);
-    const tilt = framingTilt(this.recipe.framing, framing);
-    // As layout() crops the held image, at the photo's own size (the tilt has no size: the same at both).
-    const userCrop = this.recipe.framing.crop ? toFramed(this.recipe.framing.crop, framing) : null;
-    const px = geometryCropPixels(userCrop, tilt, angle, framed.width, framed.height);
-    // The lens pass as the layer takes it, at the photo's own size: scale 1.
-    const lens = lensSettings({
-      lens: this.recipe.lens,
-      description: this.raw?.description.lens ?? null,
-      framing,
-      angle,
-      tilt,
-      source: this.fullSize,
-      full: this.fullSize,
-      encoded: this.raw === null,
-    });
-    return { oriented: this.fullSize, framing, framed, angle, tilt, crop: px, lens };
+    return ownGeometryOf(this.fullSize, this.recipe, this.raw?.description.lens ?? null, this.raw === null);
   }
 
   private planFor(geometry: OwnGeometry, budget: number, apron: number): TilePlan | null {
@@ -3346,14 +3280,10 @@ class PhotoEngine implements DevelopEngine {
     onProgress?: (fraction: number) => void,
     signal?: AbortSignal,
   ): Promise<PixelRect> {
-    const { crop, framing, framed, angle, oriented } = geometry;
-    const target: PixelRect = { x: tile.rect.x + crop.x, y: tile.rect.y + crop.y, width: tile.rect.width, height: tile.rect.height };
+    const { crop, framing, framed, angle } = geometry;
     const lens = geometry.lens;
-    const lensJson = lens ? lensKey(lens) : null;
-    const window = lensJson
-      ? clipWindow(lensSourceWindow(lensJson, target.x, target.y, target.width, target.height), framed)
-      : turnedWindow(target, angle, framed);
-    await source.fill(layer, unframeRect(window, framing, oriented), isVisible, onProgress, signal);
+    const { target, window, oriented, lensJson } = tileWindows(tile, geometry);
+    await source.fill(layer, oriented, isVisible, onProgress, signal);
     for (const op of framingOps({ rotate: 0, flipH: false }, framing)) {
       if (op.kind === 'flipH') flipLayer(this.engine, layer, true);
       else rotateLayer90(this.engine, layer, op.clockwise);
