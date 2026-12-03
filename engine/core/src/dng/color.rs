@@ -14,12 +14,7 @@ pub fn white_balance_multipliers(as_shot_neutral: &[f64]) -> [f32; 3] {
     let inv_r = 1.0 / r;
     let inv_g = 1.0 / g;
     let inv_b = 1.0 / b;
-    let scale = inv_g as f32;
-    [
-        (inv_r / inv_g as f64) as f32 * scale / scale,
-        1.0,
-        (inv_b / inv_g as f64) as f32 * scale / scale,
-    ]
+    [(inv_r / inv_g) as f32, 1.0, (inv_b / inv_g) as f32]
 }
 
 pub fn apply_white_balance(rgb: &mut [f32], wb: &[f32; 3]) {

@@ -1,5 +1,5 @@
-//! The proof-of-concept RAW develop split: decode RAF to linear camera RGB
-//! on the CPU, and leave the look to a GPU develop stage.
+//! The RAF develop split: decode RAF to linear camera RGB on the CPU, and
+//! leave the look to the GPU develop chain.
 //!
 //! `render_rgb` bakes everything into the decode: demosaic → camera matrix
 //! → chroma denoise → film-sim saturation → 1.3× exposure → highlight
@@ -40,15 +40,14 @@
 //! Capture sharpening is not reproduced; the Photonamous pipeline will add it as
 //! its default sharpening.
 //!
-//! **What the full pipeline (spec 6.10) changes.** This is stages 2–4 and 8–9
-//! squeezed into one pass in display-referred sRGB primaries. The real
-//! pipeline works in linear Rec. 2020 with no clamp until the output
-//! transform, derives the camera→working matrix from the white balance by
-//! interpolating two calibration illuminants (DNG method, temperature and
-//! tint in kelvin), turns the base curve and saturation into profiles,
-//! moves the denoise to its own stage and caches stage outputs. Clipped
-//! channels are already reconstructed here, before the profile, and each
-//! channel's clip level is recorded (`RafRenderParams::clip_levels`).
+//! **Two chains.** [`develop_reference`] (and `raw_develop.wgsl`) squeeze
+//! the look into one pass in display-referred sRGB primaries: the 8-bit
+//! chain, kept for GPUs without float targets. With the working space on,
+//! the chain stays in linear Rec. 2020 with no clamp until the output step:
+//! [`scene_reference`], then the tone step ([`tone_settings`],
+//! `crate::tone`) and `crate::output`. Clipped channels are reconstructed
+//! here, before either, and each channel's clip level is recorded
+//! (`RafRenderParams::clip_levels`).
 
 use serde::{Deserialize, Serialize};
 

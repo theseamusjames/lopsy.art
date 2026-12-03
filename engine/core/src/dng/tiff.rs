@@ -71,13 +71,16 @@ pub struct IfdEntry {
     pub tag: u16,
     pub typ: u16,
     pub count: u32,
+    /// The value's bytes, each number little-endian whatever the file's
+    /// order (the reader swaps a big-endian file's), so they are read
+    /// with `from_le_bytes` on any host.
     pub raw_bytes: Vec<u8>,
 }
 
 impl IfdEntry {
     pub fn as_u16(&self) -> Option<u16> {
         if self.raw_bytes.len() >= 2 {
-            Some(u16::from_ne_bytes([self.raw_bytes[0], self.raw_bytes[1]]))
+            Some(u16::from_le_bytes([self.raw_bytes[0], self.raw_bytes[1]]))
         } else {
             None
         }
@@ -86,10 +89,10 @@ impl IfdEntry {
     pub fn as_u32(&self) -> Option<u32> {
         match self.typ {
             3 if self.raw_bytes.len() >= 2 => {
-                Some(u16::from_ne_bytes([self.raw_bytes[0], self.raw_bytes[1]]) as u32)
+                Some(u16::from_le_bytes([self.raw_bytes[0], self.raw_bytes[1]]) as u32)
             }
             4 | 13 if self.raw_bytes.len() >= 4 => {
-                Some(u32::from_ne_bytes([self.raw_bytes[0], self.raw_bytes[1], self.raw_bytes[2], self.raw_bytes[3]]))
+                Some(u32::from_le_bytes([self.raw_bytes[0], self.raw_bytes[1], self.raw_bytes[2], self.raw_bytes[3]]))
             }
             _ => None,
         }
@@ -99,7 +102,7 @@ impl IfdEntry {
         if self.typ != 3 { return None; }
         Some(
             self.raw_bytes.chunks_exact(2)
-                .map(|c| u16::from_ne_bytes([c[0], c[1]]))
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .collect()
         )
     }
@@ -108,12 +111,12 @@ impl IfdEntry {
         match self.typ {
             3 => Some(
                 self.raw_bytes.chunks_exact(2)
-                    .map(|c| u16::from_ne_bytes([c[0], c[1]]) as u32)
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]) as u32)
                     .collect()
             ),
             4 | 13 => Some(
                 self.raw_bytes.chunks_exact(4)
-                    .map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
+                    .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                     .collect()
             ),
             _ => None,
@@ -124,23 +127,23 @@ impl IfdEntry {
         match self.typ {
             // RATIONAL (unsigned)
             5 => self.raw_bytes.chunks_exact(8).map(|c| {
-                let num = u32::from_ne_bytes([c[0], c[1], c[2], c[3]]) as f64;
-                let den = u32::from_ne_bytes([c[4], c[5], c[6], c[7]]) as f64;
+                let num = u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64;
+                let den = u32::from_le_bytes([c[4], c[5], c[6], c[7]]) as f64;
                 if den == 0.0 { 0.0 } else { num / den }
             }).collect(),
             // SRATIONAL (signed)
             10 => self.raw_bytes.chunks_exact(8).map(|c| {
-                let num = i32::from_ne_bytes([c[0], c[1], c[2], c[3]]) as f64;
-                let den = i32::from_ne_bytes([c[4], c[5], c[6], c[7]]) as f64;
+                let num = i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64;
+                let den = i32::from_le_bytes([c[4], c[5], c[6], c[7]]) as f64;
                 if den == 0.0 { 0.0 } else { num / den }
             }).collect(),
             // FLOAT
             11 => self.raw_bytes.chunks_exact(4).map(|c| {
-                f32::from_ne_bytes([c[0], c[1], c[2], c[3]]) as f64
+                f32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64
             }).collect(),
             // DOUBLE
             12 => self.raw_bytes.chunks_exact(8).map(|c| {
-                f64::from_ne_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])
+                f64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])
             }).collect(),
             _ => Vec::new(),
         }

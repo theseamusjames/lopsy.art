@@ -243,7 +243,8 @@ fn table(entries: &[IfdEntry], tag: u16, dims: (u32, u32, u32), srgb_value: bool
     let mut cells: Vec<[f32; 3]> = Vec::new();
     cells.try_reserve_exact(n).map_err(|_| format!("{what} is too large to read"))?;
     for c in e.raw_bytes.chunks_exact(12) {
-        let f = |i: usize| f32::from_ne_bytes([c[i], c[i + 1], c[i + 2], c[i + 3]]);
+        // `TiffReader` stores values little-endian, whatever the file's order.
+        let f = |i: usize| f32::from_le_bytes([c[i], c[i + 1], c[i + 2], c[i + 3]]);
         let (hue, sat, val) = (f(0), f(4), f(8));
         if !(hue.is_finite() && sat.is_finite() && val.is_finite()) {
             return Err(format!("{what} has a value that is not a number"));
