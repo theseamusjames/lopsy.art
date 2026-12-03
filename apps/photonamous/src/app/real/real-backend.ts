@@ -616,10 +616,10 @@ export class RealBackend implements PhotosBackend {
       session: unguarded(session),
       previewRenderer: this.previewRenderer,
       ...(extras?.caches ? { originalsCache: extras.caches.originals } : {}),
-      ...(extras?.tokenSource ? { signIn: extras.tokenSource } : {}),
       options: { move: options.move },
     });
-    return this.track(session, job, (j) => j.cancel());
+    // Its reads wait for sign-in in the session's adapter, as an import's do; the job says so while they do.
+    return this.track(session, flagSignInWait(job, extras?.tokenSource ?? null), (j) => j.cancel());
   }
 
   checkLibrary(session: LibrarySession): Promise<RepairReport> {
@@ -629,15 +629,16 @@ export class RealBackend implements PhotosBackend {
   }
 
   addOrphans(session: LibrarySession, fileIds: readonly FileId[]): ImportJob {
-    const caches = this.extras.get(session)?.caches;
+    const extras = this.extras.get(session);
     const job = startImportFromStorage(fileIds, {
       session: unguarded(session),
       previewRenderer: this.previewRenderer,
-      ...(caches ? { originalsCache: caches.originals } : {}),
+      ...(extras?.caches ? { originalsCache: extras.caches.originals } : {}),
       // They are already in Originals/.
       options: { move: false },
     });
-    return this.track(session, job, (j) => j.cancel());
+    // Its reads wait for sign-in in the session's adapter, as an import's do; the job says so while they do.
+    return this.track(session, flagSignInWait(job, extras?.tokenSource ?? null), (j) => j.cancel());
   }
 
   async trashLeftovers(session: LibrarySession, fileIds: readonly FileId[]): Promise<number> {
