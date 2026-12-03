@@ -6,9 +6,11 @@
  * Bands carry enough overlapping context rows that stitching them is
  * exact, which the engine's tests prove for every format.
  *
- * Workers are spawned per decode and terminated afterwards, which also
- * hands their never-shrinking WASM memory back to the browser. Aborting
- * terminates them at once.
+ * A prepared file is kept (`PreparedRaw`, review 6.5) for whatever renders
+ * of it follow; its band workers start when bands are first asked for and
+ * are ended when it goes idle, which hands their never-shrinking WASM
+ * memory back to the browser. An abort stops a render's bands; a worker
+ * that fails is ended and replaced (review 3.3).
  */
 
 import { rawPlanBands, rawPlanScaledBands, rawPlanWindowBands } from '@lopsy/engine-pkg/lopsy_wasm';
@@ -207,6 +209,11 @@ class RawWorker {
     this.waiting.clear();
   }
 
+  /** Whether the worker failed or was ended: it is asked nothing more. */
+  get isFailed(): boolean {
+    return this.failure !== null;
+  }
+
   /** Ends the worker; what it was asked and has not answered fails with an abort. */
   terminate(): void {
     this.fail(new DecodeAbortedError());
@@ -327,87 +334,6 @@ export interface RawPrepared {
   readonly autoWbRatio: [number, number, number] | null;
 }
 
-export interface RawDecodeOptions {
-  readonly signal?: AbortSignal;
-  readonly onProgress?: (progress: RawDecodeProgress) => void;
-  /** Linear camera RGB for the develop stage rather than the finished look. */
-  readonly linear?: boolean;
-  /** With `linear`: also bin the whole frame to at least this long edge for a first view. */
-  readonly binnedLongEdge?: number;
-  /** Once the frame is prepared, before any band: its description, the binned first view (if asked for) and Auto's answer. */
-  readonly onPrepared?: (description: RawDescription, prepared: RawPrepared) => void;
-  /** False stops after the prepared frame (and its binned view): no full-size bands. */
-  readonly renderBands?: boolean;
-  /**
-   * The size to render the frame at, once its description is known; the
-   * frame's own size when omitted or when it answers that. A smaller size
-   * renders the frame reduced by area, band by band.
-   */
-  readonly frameSize?: (description: RawDescription) => FrameSize;
-}
-
-/**
- * Decodes a RAW file across a pool of workers. `onBand` receives each
- * finished band (already oriented, positioned in the frame, whose size is
- * `frame`) as soon as it is ready, in no particular order. Resolves with
- * the file's description once every band has been delivered. Without
- * `linear` the bands are the format's finished look, which only a format
- * whose description has `finishedBands` renders.
- */
-export async function decodeRawInWorkers(
-  data: Uint8Array,
-  onBand: (description: RawDescription, band: RawBandPixels, frame: FrameSize) => void,
-  options: RawDecodeOptions = {},
-): Promise<RawDescription> {
-  const { signal, onProgress, onPrepared } = options;
-  const linear = options.linear === true;
-  const compiled = await compileWasmModule();
-  if (signal?.aborted) throw new DecodeAbortedError();
-  // One worker prepares; the rest start beside it, ready for the bands, unless none are asked for (a first view alone).
-  const first = new RawWorker(compiled);
-  const count = options.renderBands === false ? 1 : rawWorkerCount(navigator.hardwareConcurrency);
-  const workers: RawWorker[] = [first, ...spawnWorkers(compiled, count - 1)];
-  try {
-    onProgress?.({ stage: 'preparing', bandsDone: 0, bandCount: 0 });
-    const binnedLongEdge = linear && options.binnedLongEdge ? options.binnedLongEdge : null;
-    const prepared = await prepareIn(first, data, binnedLongEdge, signal);
-    const description = parseRawDescription(prepared.describeJson);
-    onPrepared?.(description, { paramsJson: prepared.paramsJson, binned: prepared.binned, autoWbRatio: prepared.autoWbRatio });
-    if (options.renderBands === false) return description;
-    if (!linear && !description.finishedBands) throw new Error(`${prepared.format.toUpperCase()} has no finished look in bands`);
-    const own: FrameSize = { width: description.width, height: description.height };
-    const frame = options.frameSize ? options.frameSize(description) : own;
-    const preparedPlane = { format: prepared.format, description, paramsJson: prepared.paramsJson, plane: prepared.plane };
-    if (frame.width !== own.width || frame.height !== own.height) {
-      await renderScaledBands(
-        workers,
-        preparedPlane,
-        linear,
-        frame,
-        (band, done, count) => {
-          onBand(description, band, frame);
-          onProgress?.({ stage: 'rendering', bandsDone: done, bandCount: count });
-        },
-        signal,
-      );
-      return description;
-    }
-    await renderBands(
-      workers,
-      { format: prepared.format, description, paramsJson: prepared.paramsJson, plane: prepared.plane },
-      linear,
-      (band, done, count) => {
-        onBand(description, band, own);
-        onProgress?.({ stage: 'rendering', bandsDone: done, bandCount: count });
-      },
-      signal,
-    );
-    return description;
-  } finally {
-    for (const worker of workers) worker.terminate();
-  }
-}
-
 /** A rectangle of the oriented frame, in its own pixels. */
 export interface FrameWindow {
   readonly x: number;
@@ -417,14 +343,33 @@ export interface FrameWindow {
 }
 
 /**
- * A RAW file prepared once and kept, with its workers, so windows of its
- * frame can be rendered at the frame's own size one after another: the
- * tiles of an export larger than the GPU's textures (tile-plan.ts). The
- * plane stays on this thread between windows; each band is cut from it and
- * handed to a worker, as `decodeRawInWorkers` does.
+ * A RAW file prepared once (`prepareRaw`) and kept (review 6.5): its plane
+ * on this thread, and workers that render bands of it, started when bands
+ * are first asked for and ended by `idle`. The Edit view's working image,
+ * its full size and its detail tiles, and an export engine's tiles, all
+ * render from one prepare. Renders run one at a time, in the order asked
+ * (review 1.15). Each band is cut from the plane and handed to a worker.
  */
-export interface RawFrame {
+export interface PreparedRaw {
+  readonly format: string;
   readonly description: RawDescription;
+  /** The format's own render parameters, as the engine wrote them. */
+  readonly paramsJson: string;
+  /**
+   * Renders the whole frame at `frame` (its own size, or smaller: reduced
+   * by area, band by band in the workers, `rawPlanScaledBands`) and hands
+   * each band to `onBand` as it is ready, oriented and placed in the frame,
+   * in no particular order. Without `linear` the bands are the format's
+   * finished look, which only a format whose description has
+   * `finishedBands` renders.
+   */
+  renderFrame(
+    frame: FrameSize,
+    linear: boolean,
+    onBand: (band: RawBandPixels) => void,
+    signal?: AbortSignal,
+    onProgress?: (bandsDone: number, bandCount: number) => void,
+  ): Promise<void>;
   /**
    * Renders the bands that cover `window` (`rawPlanWindowBands`) and hands
    * each to `onBand` as it is ready, oriented and placed in the frame:
@@ -438,57 +383,122 @@ export interface RawFrame {
     signal?: AbortSignal,
     onProgress?: (bandsDone: number, bandCount: number) => void,
   ): Promise<void>;
-  /** Ends the workers and lets go of the plane. */
+  /** Ends the workers (their WASM memory goes back to the browser); the plane stays, and the next render starts others. */
+  idle(): void;
+  /** Ends the workers and lets go of the plane: every later render rejects. */
   close(): void;
+  readonly isClosed: boolean;
 }
 
-/** Prepares `data` for `RawFrame.renderWindow`. Rejects with `RawPrepareError` when the RAW interface refuses the file. */
-export async function openRawFrame(data: Uint8Array, signal?: AbortSignal): Promise<RawFrame> {
+export interface PrepareRawOptions {
+  readonly signal?: AbortSignal;
+  /** Also bin the whole frame to linear camera RGB with at least this long edge, for a first view. */
+  readonly binnedLongEdge?: number | null;
+}
+
+/**
+ * Prepares `data` in one worker (`rawPrepare`): the kept frame, and what the
+ * prepare gave once (`first`: the binned view if asked for, and Auto white
+ * balance's answer from it). Rejects with `RawPrepareError` when the engine
+ * refuses the file, `RawWorkerFailedError` when the worker fails.
+ */
+export async function prepareRaw(data: Uint8Array, options: PrepareRawOptions = {}): Promise<{ raw: PreparedRaw; first: RawPrepared }> {
+  const { signal } = options;
   const compiled = await compileWasmModule();
   if (signal?.aborted) throw new DecodeAbortedError();
-  let workers: RawWorker[] = spawnWorkers(compiled, rawWorkerCount(navigator.hardwareConcurrency));
-  const close = () => {
-    for (const worker of workers) worker.terminate();
-    workers = [];
-  };
+  const preparer = new RawWorker(compiled);
+  let prepared: Extract<RawWorkerResponse, { kind: 'prepared' }>;
   try {
-    const [first] = workers;
-    if (!first) throw new Error('No RAW decode workers');
-    const prepared = await prepareIn(first, data, null, signal);
-    const description = parseRawDescription(prepared.describeJson);
-    const { format, paramsJson, plane } = prepared;
-    const rowLength = description.planeWidth * description.samplesPerPixel;
-    const renderOne: RawFrame['renderWindow'] = async (window, onBand, windowSignal, onProgress) => {
-      if (workers.length === 0) throw new Error('The RAW frame was closed');
-      if (windowSignal?.aborted) throw new DecodeAbortedError();
-      const plan = rawPlanWindowBands(format, paramsJson, window.x, window.y, window.width, window.height, workers.length * RAW_BANDS_PER_WORKER);
-      const bandCount = plan.length / 4;
-      let next = 0;
-      let done = 0;
-      const drain = async (worker: RawWorker): Promise<void> => {
-        while (next < bandCount) {
-          const index = next++;
-          const [y0 = 0, y1 = 0, srcY0 = 0, srcY1 = 0] = plan.subarray(index * 4, index * 4 + 4);
-          const src = plane.slice(srcY0 * rowLength, srcY1 * rowLength);
-          const res = await renderBand(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear: true, scaled: null }, windowSignal);
-          onBand(res);
-          done += 1;
-          onProgress?.(done, bandCount);
-        }
-      };
-      await Promise.all(workers.map(drain));
-    };
-    // One window at a time (review 1.15): a pan that settles while a tile renders waits for it, or for its abort.
-    let queue: Promise<unknown> = Promise.resolve();
-    const renderWindow: RawFrame['renderWindow'] = (window, onBand, windowSignal, onProgress) => {
-      const run = () => renderOne(window, onBand, windowSignal, onProgress);
-      const out = queue.then(run, run);
-      queue = out.catch(() => undefined);
-      return out;
-    };
-    return { description, renderWindow, close };
+    prepared = await prepareIn(preparer, data, options.binnedLongEdge ?? null, signal);
   } catch (err) {
-    close();
+    preparer.terminate();
     throw err;
   }
+  const description = parseRawDescription(prepared.describeJson);
+  const { format, paramsJson } = prepared;
+  const rowLength = description.planeWidth * description.samplesPerPixel;
+  // Let go of on close: the plane is the frame's whole camera data (160 MB at 40 MP).
+  let plane: Float32Array | null = prepared.plane;
+  // The worker that prepared is warm: it renders bands too, and the rest start when bands are first asked for.
+  let workers: RawWorker[] = [preparer];
+  let isClosed = false;
+
+  const planeOf = (): PreparedPlane => {
+    if (!plane) throw new Error('The RAW frame was closed');
+    return { format, description, paramsJson, plane };
+  };
+
+  const pool = (): RawWorker[] => {
+    if (isClosed) throw new Error('The RAW frame was closed');
+    workers = workers.filter((worker) => !worker.isFailed);
+    const missing = rawWorkerCount(navigator.hardwareConcurrency) - workers.length;
+    if (missing > 0) workers.push(...spawnWorkers(compiled, missing));
+    return workers;
+  };
+
+  // One render at a time (review 1.15): a pan that settles while a tile renders waits for it, or for its abort.
+  let queue: Promise<unknown> = Promise.resolve();
+  const inTurn = (work: () => Promise<void>): Promise<void> => {
+    const out = queue.then(work, work);
+    queue = out.catch(() => undefined);
+    return out;
+  };
+
+  const raw: PreparedRaw = {
+    format,
+    description,
+    paramsJson,
+    get isClosed() {
+      return isClosed;
+    },
+    renderFrame: (frame, linear, onBand, frameSignal, onProgress) =>
+      inTurn(async () => {
+        if (frameSignal?.aborted) throw new DecodeAbortedError();
+        if (!linear && !description.finishedBands) throw new Error(`${format.toUpperCase()} has no finished look in bands`);
+        const isOwn = frame.width === description.width && frame.height === description.height;
+        const report = (band: RawBandPixels, done: number, count: number) => {
+          onBand(band);
+          onProgress?.(done, count);
+        };
+        if (isOwn) await renderBands(pool(), planeOf(), linear, report, frameSignal);
+        else await renderScaledBands(pool(), planeOf(), linear, frame, report, frameSignal);
+      }),
+    renderWindow: (window, onBand, windowSignal, onProgress) =>
+      inTurn(async () => {
+        if (windowSignal?.aborted) throw new DecodeAbortedError();
+        const { plane: frame } = planeOf();
+        const running = pool();
+        const plan = rawPlanWindowBands(format, paramsJson, window.x, window.y, window.width, window.height, running.length * RAW_BANDS_PER_WORKER);
+        const bandCount = plan.length / 4;
+        let next = 0;
+        let done = 0;
+        const drain = async (worker: RawWorker): Promise<void> => {
+          while (next < bandCount) {
+            const index = next++;
+            const [y0 = 0, y1 = 0, srcY0 = 0, srcY1 = 0] = plan.subarray(index * 4, index * 4 + 4);
+            const src = frame.slice(srcY0 * rowLength, srcY1 * rowLength);
+            const res = await renderBand(worker, { kind: 'band', index, format, src, paramsJson, y0, y1, srcY0, srcY1, linear: true, scaled: null }, windowSignal);
+            onBand(res);
+            done += 1;
+            onProgress?.(done, bandCount);
+          }
+        };
+        await Promise.all(running.map(drain));
+      }),
+    // After the renders already asked for: a render asked for later starts new workers.
+    idle: () => {
+      void inTurn(async () => {
+        for (const worker of workers) worker.terminate();
+        workers = [];
+      });
+    },
+    // At once: what is under way rejects.
+    close: () => {
+      isClosed = true;
+      plane = null;
+      for (const worker of workers) worker.terminate();
+      workers = [];
+    },
+  };
+  return { raw, first: { paramsJson, binned: prepared.binned, autoWbRatio: prepared.autoWbRatio } };
 }

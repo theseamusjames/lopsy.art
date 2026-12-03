@@ -232,7 +232,7 @@ import { developMonochromeValues, developPathFor, developStages, type DevelopPat
 import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develop-override';
 import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
 import { parseBakedMeta } from './raw/baked-meta';
-import { decodeRawInWorkers, DecodeAbortedError, openRawFrame, RawPrepareError, RawRefusedError, type FrameSize } from './raw/raw-decode';
+import { DecodeAbortedError, prepareRaw, RawPrepareError, RawRefusedError, type FrameSize, type PreparedRaw } from './raw/raw-decode';
 import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
 import { addedProfileWhite, cameraProfileById, loadedCameraProfiles, subscribeCameraProfiles, type LoadedCameraProfile } from './camera-profiles';
@@ -1169,6 +1169,17 @@ interface DetailState {
 const DETAIL_STILL_MS = 200;
 /** How long a tile source (a prepared RAW frame, a decode) is kept unused before it is closed. */
 const DETAIL_SOURCE_IDLE_MS = 60_000;
+/**
+ * How long a RAW file a load prepared is kept for its full size or detail
+ * before either asks (review 6.5): the Edit view asks for the full size
+ * 0.4 s after the photo is ready (use-full-size.ts); a phone-sized window
+ * never does, and lets go of the plane this soon after.
+ */
+const KEPT_RAW_AFTER_OPEN_MS = 5_000;
+/** How long a kept RAW file's plane stays after its last render (the detail's, a tile's, the full size's). */
+const KEPT_RAW_IDLE_MS = DETAIL_SOURCE_IDLE_MS;
+/** How long its band workers stay after its last render: the plane alone is kept beyond (review 6.10). */
+const KEPT_RAW_WORKERS_IDLE_MS = 3_000;
 
 /** The 2D canvas a tiled export of a canvas format assembles in (`PhotoEngine.tileCanvas`). */
 interface TileCanvas {
@@ -1390,6 +1401,17 @@ class PhotoEngine implements DevelopEngine {
   /** The detail load under way. */
   private detailLoad: AbortController | null = null;
   private detailTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * The RAW file the photo's load prepared, kept for its full size, detail
+   * and tiles (`rawFor`, review 6.5), with the timers that end its workers
+   * and drop it; dropped with the photo.
+   */
+  private keptRaw: {
+    readonly source: Blob;
+    readonly raw: Promise<PreparedRaw>;
+    plane: ReturnType<typeof setTimeout> | null;
+    workers: ReturnType<typeof setTimeout> | null;
+  } | null = null;
   /** The tile source kept between detail loads, and its idle timer. */
   private detailSource: { readonly source: Promise<TileSource>; idle: ReturnType<typeof setTimeout> | null } | null = null;
   /** The size-scaled settings are the photo's own size's for this geometry (a detail shown, or the apron measured); null: the held image's. */
@@ -1531,9 +1553,10 @@ class PhotoEngine implements DevelopEngine {
     this.refuseLost();
     this.loadAbort?.abort();
     this.facts = facts;
-    // Another photo: no detail of this one, and its source closed.
+    // Another photo: no detail of this one, and its source and kept RAW file closed.
     this.dropDetail();
     this.closeDetailSource();
+    this.dropKeptRaw();
     // The old photo's full-size load ends here: a full-size request for the new photo starts its own.
     this.upgrade.cancel();
     const abort = new AbortController();
@@ -1629,7 +1652,7 @@ class PhotoEngine implements DevelopEngine {
     const attempts = shown ? this.fullLoads.attempts(Math.max(shown.width, shown.height)) : [];
     for (const size of attempts) {
       try {
-        // Each attempt prepares the file again: not known until its first band.
+        // How far is not known until the first band (a RAW file the load kept is not prepared again: `rawFor`).
         this.noteLoadFraction('upgrade', null);
         await this.loadFullAt(source, format, size, signal);
         this.fullLoads.noteLoaded(size);
@@ -1839,8 +1862,6 @@ class PhotoEngine implements DevelopEngine {
     mode: 'working' | 'full' | 'upgrade',
     target?: Size,
   ): Promise<Size> {
-    const data = new Uint8Array(await source.arrayBuffer());
-    this.checkLive(signal);
     report('decoding', null);
     const isLinear = this.hasFloat;
     const isUpgrade = mode === 'upgrade';
@@ -1849,51 +1870,63 @@ class PhotoEngine implements DevelopEngine {
     let fullLayer: string | null = null;
     // The size the full-size bands land in, once the first arrives (set in a callback, so held in an object).
     const filled: { frame: FrameSize | null } = { frame: null };
+    // The file's bytes, read for a new prepare; an upgrade renders from the one the load kept (`keptRaw`).
+    let data: Uint8Array | null = null;
     try {
-      const description = await decodeRawInWorkers(
-        data,
-        (_, band, size) => {
-          if (signal.aborted || this.isDisposed) return;
-          if (fullLayer === null) {
-            filled.frame = size;
-            fullLayer = quick ? this.addHiddenLayer(size.width, size.height) : this.resetLayer(size.width, size.height);
-          }
-          uploadLayerPixelsF32Rect(
-            this.engine, fullLayer, size.width, size.height,
-            band.x, band.y, band.width, band.height, band.pixels,
-          );
-        },
-        {
-          signal,
-          linear: isLinear,
-          renderBands: !isWorkingOnly,
-          frameSize: (d) => target ?? this.fullLoads.best() ?? { width: d.width, height: d.height },
-          ...(isUpgrade ? {} : { binnedLongEdge: isWorkingOnly ? this.workingLongEdge() : this.withinBinnedLimit(QUICK_VIEW_LONG_EDGE) }),
-          onPrepared: (prepDescription, prepared) => {
-            if (signal.aborted || this.isDisposed || !isLinear || isUpgrade) return;
-            const whiteBalance = rawWhiteBalanceFor(prepDescription, prepared.paramsJson, RAW_WHITE_ENGINE);
-            this.setRawDefaults(prepDescription.developDefaults);
-            this.raw = { description: prepDescription, paramsJson: prepared.paramsJson, whiteBalance };
-            this.autoWb = prepared.autoWbRatio ? temperatureTintFor(prepared.autoWbRatio) : null;
-            this.engineProfiles = [...prepDescription.profiles];
-            this.colorNote = prepDescription.colorNote;
-            this.fullSize = { width: prepDescription.width, height: prepDescription.height };
-            this.fullLoads.setOwn(this.fullSize);
-            const binned = prepared.binned;
-            if (!binned) return;
+      let raw: PreparedRaw;
+      if (isUpgrade) {
+        raw = await this.rawFor(source, signal);
+      } else {
+        data = new Uint8Array(await source.arrayBuffer());
+        this.checkLive(signal);
+        const binnedLongEdge = !isLinear ? null : isWorkingOnly ? this.workingLongEdge() : this.withinBinnedLimit(QUICK_VIEW_LONG_EDGE);
+        const prepared = await prepareRaw(data, { signal, binnedLongEdge });
+        raw = prepared.raw;
+        // Kept for the full size and the detail, which render from it rather than prepare the file again (review 6.5).
+        this.keepRaw(source, Promise.resolve(raw), KEPT_RAW_AFTER_OPEN_MS);
+        this.checkLive(signal);
+        if (isLinear) {
+          const { description: prepDescription } = raw;
+          const whiteBalance = rawWhiteBalanceFor(prepDescription, prepared.first.paramsJson, RAW_WHITE_ENGINE);
+          this.setRawDefaults(prepDescription.developDefaults);
+          this.raw = { description: prepDescription, paramsJson: prepared.first.paramsJson, whiteBalance };
+          this.autoWb = prepared.first.autoWbRatio ? temperatureTintFor(prepared.first.autoWbRatio) : null;
+          this.engineProfiles = [...prepDescription.profiles];
+          this.colorNote = prepDescription.colorNote;
+          this.fullSize = { width: prepDescription.width, height: prepDescription.height };
+          this.fullLoads.setOwn(this.fullSize);
+          const binned = prepared.first.binned;
+          if (binned) {
             const layer = this.resetLayer(binned.width, binned.height);
             this.pixelScale = prepDescription.width > 0 ? binned.width / prepDescription.width : 1;
             uploadLayerPixelsF32Rect(this.engine, layer, binned.width, binned.height, 0, 0, binned.width, binned.height, binned.pixels);
             quick = this.showImage({ width: binned.width, height: binned.height });
             if (!isWorkingOnly) report('refining', 0);
+          }
+        }
+      }
+      const description = raw.description;
+      if (!isWorkingOnly) {
+        const size = target ?? this.fullLoads.best() ?? { width: description.width, height: description.height };
+        await raw.renderFrame(
+          size,
+          isLinear,
+          (band) => {
+            if (signal.aborted || this.isDisposed) return;
+            if (fullLayer === null) {
+              filled.frame = size;
+              fullLayer = quick ? this.addHiddenLayer(size.width, size.height) : this.resetLayer(size.width, size.height);
+            }
+            uploadLayerPixelsF32Rect(
+              this.engine, fullLayer, size.width, size.height,
+              band.x, band.y, band.width, band.height, band.pixels,
+            );
           },
-          onProgress: (p) => {
-            // While the file is prepared how far is not known: the bar slides instead of sitting at 0 for seconds.
-            const fraction = p.stage === 'preparing' || p.bandCount <= 0 ? null : p.bandsDone / p.bandCount;
-            report(quick ? 'refining' : 'decoding', fraction);
-          },
-        },
-      );
+          signal,
+          (done, count) => report(quick ? 'refining' : 'decoding', count > 0 ? done / count : null),
+        );
+        this.touchKeptRaw(source, KEPT_RAW_IDLE_MS);
+      }
       this.checkLive(signal);
       if (isWorkingOnly) {
         if (!quick) throw new Error('The RAW file decoded to an empty image');
@@ -1921,7 +1954,7 @@ class PhotoEngine implements DevelopEngine {
       // does; if that refuses it too, its own sentence is what the person reads. Any other refusal, and a
       // worker that failed or trapped, fails the load: the file is never run again in the page's engine,
       // where a trap would end the session (review 3.3).
-      if (err instanceof RawPrepareError && err.isUseBaked && !isUpgrade) return this.decodeBaked(data, signal, report);
+      if (err instanceof RawPrepareError && err.isUseBaked && !isUpgrade && data) return this.decodeBaked(data, signal, report);
       const isAbort = err instanceof DecodeAbortedError || signal.aborted || this.isDisposed;
       // An export's full size that did not load: the first view stays, and a smaller size is tried when asked for.
       if (mode === 'full' && quick && !isAbort) {
@@ -4066,6 +4099,65 @@ class PhotoEngine implements DevelopEngine {
     return { x: tx, y: ty };
   }
 
+  /**
+   * The RAW file `source` prepared: the one this photo's load kept, or a
+   * new prepare, kept in turn (review 6.5). The prepare is shared and not
+   * tied to one caller's `signal`: an abort ends that caller's wait only.
+   */
+  private rawFor(source: Blob, signal?: AbortSignal): Promise<PreparedRaw> {
+    if (this.isDisposed) return Promise.reject(new DecodeAbortedError());
+    let kept = this.keptRaw;
+    if (!kept || kept.source !== source) {
+      const raw = source.arrayBuffer().then(async (bytes) => (await prepareRaw(new Uint8Array(bytes))).raw);
+      this.keepRaw(source, raw, KEPT_RAW_IDLE_MS);
+      kept = this.keptRaw;
+    } else {
+      this.touchKeptRaw(source, KEPT_RAW_IDLE_MS);
+    }
+    const raw = kept?.raw ?? Promise.reject(new DecodeAbortedError());
+    if (!signal) return raw;
+    if (signal.aborted) return Promise.reject(new DecodeAbortedError());
+    return new Promise<PreparedRaw>((resolve, reject) => {
+      const onAbort = () => reject(new DecodeAbortedError());
+      signal.addEventListener('abort', onAbort, { once: true });
+      raw.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+    });
+  }
+
+  /** Keeps `raw`, the prepare of `source`, in place of any other, for `ms` unless used. */
+  private keepRaw(source: Blob, raw: Promise<PreparedRaw>, ms: number): void {
+    this.dropKeptRaw();
+    this.keptRaw = { source, raw, plane: null, workers: null };
+    // A prepare that failed is not kept: the next asks again.
+    raw.catch(() => {
+      if (this.keptRaw?.raw === raw) this.dropKeptRaw();
+    });
+    this.touchKeptRaw(source, ms);
+  }
+
+  /** The kept file was used: its plane stays `ms` more, its workers `KEPT_RAW_WORKERS_IDLE_MS`. */
+  private touchKeptRaw(source: Blob, ms: number): void {
+    const kept = this.keptRaw;
+    if (!kept || kept.source !== source) return;
+    if (kept.plane !== null) clearTimeout(kept.plane);
+    if (kept.workers !== null) clearTimeout(kept.workers);
+    kept.plane = setTimeout(() => this.dropKeptRaw(), ms);
+    kept.workers = setTimeout(() => {
+      kept.workers = null;
+      kept.raw.then((raw) => raw.idle(), () => undefined);
+    }, KEPT_RAW_WORKERS_IDLE_MS);
+  }
+
+  /** Lets go of the kept RAW file: its workers ended and its plane dropped. */
+  private dropKeptRaw(): void {
+    const kept = this.keptRaw;
+    if (!kept) return;
+    this.keptRaw = null;
+    if (kept.plane !== null) clearTimeout(kept.plane);
+    if (kept.workers !== null) clearTimeout(kept.workers);
+    kept.raw.then((raw) => raw.close(), () => undefined);
+  }
+
   /** The tile source for detail loads, opened once and kept while it is used (`DETAIL_SOURCE_IDLE_MS`). */
   private detailTileSource(): Promise<TileSource> {
     if (!this.detailSource) {
@@ -4196,15 +4288,17 @@ class PhotoEngine implements DevelopEngine {
     const own = this.fullSize;
     if (!kind || !loaded || !own) throw new Error('This photo cannot be exported in tiles');
     if (kind === 'raw') {
-      const frame = await openRawFrame(new Uint8Array(await loaded.source.arrayBuffer()), signal);
-      if (frame.description.width !== own.width || frame.description.height !== own.height) {
-        frame.close();
+      // The file as the load prepared it, kept (review 6.5), or prepared again and kept for the next.
+      const source = loaded.source;
+      const prepared = await this.rawFor(source, signal);
+      if (prepared.description.width !== own.width || prepared.description.height !== own.height) {
         throw new Error('The RAW file’s frame is not the size it was opened at');
       }
       return {
         fill: async (layer, window, isVisible, onProgress, fillSignal) => {
           updateLayer(this.engine, layerDesc(layer, window.width, window.height, isVisible));
           const windowSignal = fillSignal ?? signal;
+          const frame = await this.rawFor(source, windowSignal);
           await frame.renderWindow(
             window,
             (band) => {
@@ -4217,8 +4311,11 @@ class PhotoEngine implements DevelopEngine {
             windowSignal,
             onProgress && ((done, count) => onProgress(count > 0 ? done / count : 1)),
           );
+          // Kept while windows are asked for; its workers end soon after the last (review 6.10).
+          this.touchKeptRaw(source, KEPT_RAW_IDLE_MS);
         },
-        close: () => frame.close(),
+        // The kept file is the engine's (`keptRaw`), not this source's: it goes when idle or with the photo.
+        close: () => undefined,
       };
     }
     // The decode the held image was made from (decodeToCanvas), at its own size: each window is drawn from it at 1:1.
@@ -4900,6 +4997,7 @@ class PhotoEngine implements DevelopEngine {
     this.detailLoad?.abort();
     if (this.detailTimer !== null) clearTimeout(this.detailTimer);
     this.closeDetailSource();
+    this.dropKeptRaw();
     this.resizeObserver.disconnect();
     if (this.frameRequest !== null) cancelAnimationFrame(this.frameRequest);
     this.gpuWork.dispose();

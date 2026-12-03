@@ -173,7 +173,12 @@ covers it.
 photo on a working image sized to the view, and `src/edit/EditView/use-full-size.ts`
 asks for the full size a moment after the photo is ready
 (`openFullResolution`), which replaces it with the view kept
-(`swapInLayer`). Not in a phone-sized window, and not for a photo larger
+(`swapInLayer`). A RAW file is prepared once: the load keeps it
+(`develop-engine.ts` `rawFor`, `raw-decode.ts` `PreparedRaw`), and the full
+size, the detail's tiles and an export engine's tiles render from it; its
+band workers end a few seconds after its last render, its plane a minute
+after (five seconds after the open when nothing asks, as in a phone-sized
+window), and both go with the photo. Not in a phone-sized window, and not for a photo larger
 than the GPU can edit: those keep the working image until a zoom to 50 %,
 a crop or an export asks (`ensureFullResolution`). Leaving a photo ends
 its load (`cancelFullResolution`). The export and preview engines are not
@@ -268,7 +273,8 @@ larger than that at its own size in tiles (`src/engine/tile-plan.ts`,
 `develop-engine.ts` `encodeTiled`; plan section 10). A photo that fits
 takes today's path, the same calls in the same order: keep the tile code
 behind that decision, and keep the Edit view's engine off it. A tile's
-pixels come from the RAW frame (`raw-decode.ts` `openRawFrame`) or the
+pixels come from the RAW frame (`raw-decode.ts` `PreparedRaw.renderWindow`)
+or the
 browser's decode, never cropped in TypeScript; its reads go into the
 engine's whole-picture assembly (`assembleExportTile`) or a 2D canvas,
 never through JavaScript. Development builds take `?texture-limit=N` to
