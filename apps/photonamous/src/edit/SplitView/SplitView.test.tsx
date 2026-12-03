@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SPLIT_DRAG_SLOP, SplitView } from './SplitView';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -133,22 +133,33 @@ describe('SplitView', () => {
   });
 
   it('drags as before once the pointer has moved past the slop, right after a swap too', () => {
-    const host = mount(<Split />);
-    const divider = get(host, 'split-divider');
-    doubleClick(divider, 100);
-    pointer(divider, 'pointerdown', 100);
-    pointer(divider, 'pointermove', 100 + SPLIT_DRAG_SLOP);
-    expect(divider.getAttribute('aria-valuenow')).toBe('50');
-    pointer(divider, 'pointermove', 60);
-    expect(divider.getAttribute('aria-valuenow')).toBe('30');
-    // Once dragging, it follows the pointer however little it moves.
-    pointer(divider, 'pointermove', 62);
-    expect(divider.getAttribute('aria-valuenow')).toBe('31');
-    pointer(divider, 'pointerup', 62);
-    // Moving without a press does nothing.
-    pointer(divider, 'pointermove', 150);
-    expect(divider.getAttribute('aria-valuenow')).toBe('31');
-    expect(sides(host)).toEqual(['After', 'Before', 'right']);
+    // The divider follows the pointer once a frame.
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    const frame = () => act(() => vi.advanceTimersToNextFrame());
+    try {
+      const host = mount(<Split />);
+      const divider = get(host, 'split-divider');
+      doubleClick(divider, 100);
+      pointer(divider, 'pointerdown', 100);
+      pointer(divider, 'pointermove', 100 + SPLIT_DRAG_SLOP);
+      frame();
+      expect(divider.getAttribute('aria-valuenow')).toBe('50');
+      pointer(divider, 'pointermove', 60);
+      frame();
+      expect(divider.getAttribute('aria-valuenow')).toBe('30');
+      // Once dragging, it follows the pointer however little it moves.
+      pointer(divider, 'pointermove', 62);
+      frame();
+      expect(divider.getAttribute('aria-valuenow')).toBe('31');
+      pointer(divider, 'pointerup', 62);
+      // Moving without a press does nothing.
+      pointer(divider, 'pointermove', 150);
+      frame();
+      expect(divider.getAttribute('aria-valuenow')).toBe('31');
+      expect(sides(host)).toEqual(['After', 'Before', 'right']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('swaps on Enter, once while it is held, and keeps its arrow keys', () => {

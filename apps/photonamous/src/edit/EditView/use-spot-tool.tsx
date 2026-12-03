@@ -11,6 +11,7 @@ import { BrushCursor } from '../strokes/BrushCursor/BrushCursor';
 import { useStrokePainting, type StrokePainting } from '../strokes/use-stroke-painting';
 import { cleanSpotSettings, fallbackOffset, placeLabel, shapeFromStroke, sizeToRadius, steppedSpotSize, type SpotToolSettings } from '../spot-edit';
 import { usePhotoTask } from '../use-photo-task';
+import { useSaveLater } from '../strokes/stroke-settings';
 
 /** Where the spot tool's settings are kept on the device. */
 const SETTINGS_KEY = 'photonamous.spot-tool';
@@ -79,11 +80,9 @@ export function useSpotTool({ stageRef, canvasRef, engine, photoKey, isActive, r
   latest.current = { recipe, frame, docSize, engine, settings, onCommit, onPlaced, announce };
   const beginTask = usePhotoTask(photoKey);
 
-  const setSettings = useCallback((next: SpotToolSettings) => {
-    const clean = cleanSpotSettings(next);
-    setSettingsState(clean);
-    saveSettings(clean);
-  }, []);
+  const setSettings = useCallback((next: SpotToolSettings) => setSettingsState(cleanSpotSettings(next)), []);
+  // Written to the device once they settle, not once a slider's move.
+  useSaveLater(settings, saveSettings);
 
   const place = async (stroke: BrushStrokeShape) => {
     const { frame: f, docSize: doc, engine: e, settings: s } = latest.current;

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cleanStrokeSettings, type StrokeSettings } from './stroke-capture';
 
 /**
@@ -30,16 +30,44 @@ function safeStorage(): Storage | null {
   }
 }
 
-/** The settings kept under `key`, and a setter that keeps them. */
+/** A tool's settings are written to storage once they have held this long. */
+const SAVE_AFTER_MS = 300;
+
+/**
+ * Calls `save(value)` once `value` has held for SAVE_AFTER_MS, and at
+ * unmount if a save is still due: a slider dragged across its range writes
+ * storage once, not once a move. The value it starts with is not saved.
+ */
+export function useSaveLater<T>(value: T, save: (value: T) => void): void {
+  const saveNow = useRef(save);
+  saveNow.current = save;
+  const due = useRef<{ readonly value: T } | null>(null);
+  const isStart = useRef(true);
+  useEffect(() => {
+    if (isStart.current) {
+      isStart.current = false;
+      return;
+    }
+    due.current = { value };
+    const timer = setTimeout(() => {
+      due.current = null;
+      saveNow.current(value);
+    }, SAVE_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [value]);
+  useEffect(
+    () => () => {
+      if (due.current) saveNow.current(due.current.value);
+      due.current = null;
+    },
+    [],
+  );
+}
+
+/** The settings kept under `key`, and a setter that keeps them (written to storage once they settle). */
 export function useStoredStrokeSettings(key: string): readonly [StrokeSettings, (settings: StrokeSettings) => void] {
   const [settings, setSettings] = useState(() => loadStrokeSettings(key));
-  const change = useCallback(
-    (next: StrokeSettings) => {
-      const clean = cleanStrokeSettings(next);
-      setSettings(clean);
-      saveStrokeSettings(key, clean);
-    },
-    [key],
-  );
+  const change = useCallback((next: StrokeSettings) => setSettings(cleanStrokeSettings(next)), []);
+  useSaveLater(settings, (s) => saveStrokeSettings(key, s));
   return [settings, change] as const;
 }

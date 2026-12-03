@@ -130,6 +130,7 @@ import { usePixelReadout } from './use-pixel-readout';
 import { PixelReadout } from './PixelReadout';
 import { usePhotoTask } from '../use-photo-task';
 import { useStable } from '../use-stable';
+import { useElementSize } from '../use-element-size';
 import { usePhotoState } from '../use-photo-state';
 import { useEngineSnapshot } from './use-engine-snapshot';
 import { NO_TOOL, cropOf, isAnyToolOpen, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool, type PhotoToolEvent } from '../photo-tool';
@@ -891,7 +892,7 @@ export function EditView({
   // so they stay the same when the full size replaces the working image while Crop is open.
   const fullSize = isCropping ? snap.fullImageSize : null;
   const ownSize = isCropping ? snap.ownFramedSize : null;
-  const stageSize = stageRef.current ? { width: stageRef.current.clientWidth, height: stageRef.current.clientHeight } : null;
+  const stageSize = useElementSize(stageRef);
   const boxOf = (size: { width: number; height: number } | null) =>
     size && stageSize && view
       ? {

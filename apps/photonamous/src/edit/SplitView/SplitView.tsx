@@ -47,6 +47,8 @@ export function SplitView({ imageBox, beforeSrc, at, onChange, isSwapped, onSwap
     },
     onEnd: () => {},
     onCancel: () => {},
+    // The divider's place is the Edit view's state: once a frame, not once a pointer event.
+    coalesce: true,
   });
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
