@@ -10,7 +10,7 @@ import type { ExportWatermark } from '@lopsy/photos-core/export/watermark';
 import { EditView } from '../EditView/EditView';
 import type { FilmstripItem } from '../Filmstrip/Filmstrip';
 import { applyChanges } from '../edit-controls';
-import { PIPELINE_VERSION, pickGroups } from '@lopsy/photos-core/library/recipe';
+import { PIPELINE_VERSION, pickGroups, recipeHash } from '@lopsy/photos-core/library/recipe';
 import { BUILT_IN_PRESETS } from '@lopsy/photos-core/library/presets';
 import { formatOf, harnessAsset, harnessIsoFrom, harnessVersion } from './harness-asset';
 import { historySteps } from './recipe-history';
@@ -31,6 +31,8 @@ export interface HarnessRecord {
   /** What Edit in Lopsy would hand over: the 16-bit PNGs, in order. */
   readonly lopsyPngs: ArrayBuffer[];
   recipe: Recipe | null;
+  /** The hash of `recipe`, as a preview of it carries: a test waits for the preview of the edit on show. */
+  recipeHash: string | null;
 }
 
 declare global {
@@ -105,7 +107,7 @@ export function EditHarness() {
       trashName: 'the trash',
     };
   }, []);
-  const record = useMemo<HarnessRecord>(() => ({ previews: [], exports: [], steps: [], edits: [], lopsyPngs: [], recipe: null }), []);
+  const record = useMemo<HarnessRecord>(() => ({ previews: [], exports: [], steps: [], edits: [], lopsyPngs: [], recipe: null, recipeHash: null }), []);
   const photo = currentPhoto(state);
   const current = currentVersion(state);
   const filesRef = useRef(files);
@@ -137,6 +139,7 @@ export function EditHarness() {
 
   useEffect(() => {
     record.recipe = current?.history.present ?? null;
+    record.recipeHash = record.recipe ? recipeHash(record.recipe) : null;
   }, [current, record]);
 
   const shownAsset = photo?.asset ?? null;
