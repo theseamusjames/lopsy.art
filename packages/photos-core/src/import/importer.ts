@@ -779,10 +779,9 @@ function runJob(setup: JobSetup): ImportJob {
       await endEarly(work, { type: 'refused', reason: TOO_LARGE }, null);
       return null;
     }
-    // The one read of the whole file into memory: its hash, its facts and where its preview lies. Files held at once are
-    // bounded by bytes (readBudget), and the preview is a slice of the file itself, so nothing reads it again for it.
-    const content = work.content;
-    const { sha, inspected } = await readBudget.with(work.byteSize, () => readFile(content));
+    // The one read of the file: its hash, its facts and where its preview lies (a large file's start, its hash streamed).
+    // What is held at once is bounded by bytes (readBudget); the preview is a slice of the file, never read again for it.
+    const { sha, inspected } = await readFile(work.content, readBudget);
     checkCancelled();
     if (work.settled && work.settled.sha256 !== sha) {
       const reason = problem('staged-copy-damaged', 'Its staged copy on this device is damaged; import the file again');

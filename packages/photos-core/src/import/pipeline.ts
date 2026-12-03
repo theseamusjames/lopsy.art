@@ -15,7 +15,7 @@ import { problem } from '../problem';
 import { isStorageError } from '../storage/errors';
 import type { FileId, StoredFile } from '../storage/types';
 import { isSidecarName, matchSidecars } from '../xmp/sidecars';
-import { sha256Hex } from './hash';
+import { sha256Hex, sha256OfBlob } from './hash';
 import { inspectImage } from './inspect';
 import { isRawJpegPair, PAIRED_PICTURE_FORMATS, type PairableFile } from './pairs';
 import type { RenderedPreview } from './render-previews';
@@ -27,11 +27,17 @@ export const MAX_ORIGINAL_BYTES = 1024 * 1024 * 1024;
 export const PREVIEW_SIZES = { thumb: 512, screen: 2048 } as const;
 
 /**
- * How many bytes of whole files an import holds in memory at once to hash
- * and inspect them; a file larger than this is read alone. A phone passes
- * 0: one file at a time.
+ * How many bytes of files an import holds in memory at once to hash and
+ * inspect them; a read larger than this runs alone. A phone passes 0: one
+ * file at a time.
  */
 export const MAX_READ_BYTES = 150 * 1024 * 1024;
+
+/** Up to this size a file is read whole: its facts and its hash from the one read. */
+export const WHOLE_READ_MAX = MAX_READ_BYTES;
+
+/** A larger file's facts are read from this much of its start, and its hash is streamed (hash.ts `sha256OfBlob`). */
+export const HEAD_BYTES = 32 * 1024 * 1024;
 
 /** The refusals and notes both jobs give, by code (import/types.ts). */
 export const NOT_A_PHOTO: ImportRefusal = problem('not-a-photo', 'Not a supported photo format');
@@ -92,13 +98,33 @@ export interface ReadFile {
 }
 
 /**
- * The one read of a whole file into memory: its hash, its facts and where
- * its preview lies. The preview is a slice of `content`, so nothing reads
- * the file again for it. Callers hold it within a `ByteBudget`.
+ * A file's hash, its facts and where its preview lies, read once. Up to
+ * `WHOLE_READ_MAX` the file is read whole; a larger one is inspected from
+ * its first `HEAD_BYTES` and hashed as a stream, so a gigabyte is never
+ * held whole. Where the start is not enough to read it or to find its
+ * preview (a TIFF whose directory is written after its pixels, a preview
+ * stored late), the whole file is read.
+ * Facts stored past the start of a large file that is read are not read
+ * (a camera's metadata is at the start). The preview is a slice of
+ * `content`, so nothing reads the file again for it. What is held in
+ * memory is held within `budget` (none: the caller bounds it).
  */
-export async function readFile(content: Blob): Promise<ReadFile> {
-  const bytes = new Uint8Array(await content.arrayBuffer());
-  return { sha: await sha256Hex(bytes), byteSize: bytes.length, inspected: inspectImage(bytes, content) };
+export async function readFile(
+  content: Blob,
+  budget?: ByteBudget,
+  limits: { readonly wholeReadMax: number; readonly headBytes: number } = { wholeReadMax: WHOLE_READ_MAX, headBytes: HEAD_BYTES },
+): Promise<ReadFile> {
+  const held = <T>(bytes: number, run: () => Promise<T>) => (budget ? budget.with(bytes, run) : run());
+  if (content.size > limits.wholeReadMax) {
+    const { headBytes } = limits;
+    const inspected = await held(headBytes, async () => inspectImage(new Uint8Array(await content.slice(0, headBytes).arrayBuffer()), content));
+    // Without its preview too (one stored past the start): the whole file is read, so the photo still gets one.
+    if (inspected?.preview) return { sha: await sha256OfBlob(content), byteSize: content.size, inspected };
+  }
+  return held(content.size, async () => {
+    const bytes = new Uint8Array(await content.arrayBuffer());
+    return { sha: await sha256Hex(bytes), byteSize: bytes.length, inspected: inspectImage(bytes, content) };
+  });
 }
 
 /** The library's photos by content hash (not deleted ones), rebuilt only when the view changes. */
