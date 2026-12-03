@@ -6,9 +6,9 @@ import {
   DecodeAbortedError,
   RendererChangedError,
   type DevelopEngine,
-  type LoadProgress,
 } from '../../engine/develop-engine';
 import { showErrorToast, showToast } from '../../app/toasts';
+import type { PhotoLoadStatus } from '../LoadStatus/photo-load-status';
 import type { View } from '../../engine/viewport';
 import { developSource } from '../../library/develop-source';
 import { RawPrepareError, RawRefusedError } from '../../engine/raw/raw-decode';
@@ -18,12 +18,6 @@ import { isKnownUndecodable } from '../../engine/browser-decode';
 import { track } from '../../app/track';
 import { createEngineExportRenderer, type EditRenderer, type EngineRenderer } from '../../engine/export-renderer';
 import { messageOf as describe } from '@lopsy/photos-core/message-of';
-
-export type EngineStatus =
-  | { readonly kind: 'starting' }
-  | { readonly kind: 'loading'; readonly progress: LoadProgress | null }
-  | { readonly kind: 'ready' }
-  | { readonly kind: 'error'; readonly message: string };
 
 /** Reports a photo the engine could not open, as a `file_error` event: the engine's sentence only when it refused the file. */
 function reportOpenFailure(err: unknown, asset: Asset): void {
@@ -40,7 +34,7 @@ function photoKey(asset: Asset): string {
   return `${asset.id}|${asset.sha256}`;
 }
 
-const LOADING: EngineStatus = { kind: 'loading', progress: null };
+const LOADING: PhotoLoadStatus = { kind: 'loading', progress: null };
 
 /** How long a lost WebGL context is waited for before the engine is made again on a new canvas. */
 const CONTEXT_RESTORE_MS = 3000;
@@ -61,11 +55,11 @@ export function usePhotoEngine(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   asset: Asset,
   loadOriginal: (asset: Asset) => Promise<Blob>,
-): { engine: DevelopEngine | null; status: EngineStatus; view: View | null; canvasKey: number } {
+): { engine: DevelopEngine | null; status: PhotoLoadStatus; view: View | null; canvasKey: number } {
   const [engine, setEngine] = useState<DevelopEngine | null>(null);
   // The status and the photo it is about: null for the engine's own (starting, or failing to start), which is any photo's.
-  const [statusFor, setStatusFor] = useState<{ readonly key: string | null; readonly status: EngineStatus }>({ key: null, status: { kind: 'starting' } });
-  const setStatus = useCallback((status: EngineStatus, key: string | null = null) => setStatusFor({ key, status }), []);
+  const [statusFor, setStatusFor] = useState<{ readonly key: string | null; readonly status: PhotoLoadStatus }>({ key: null, status: { kind: 'starting' } });
+  const setStatus = useCallback((status: PhotoLoadStatus, key: string | null = null) => setStatusFor({ key, status }), []);
   const [view, setView] = useState<View | null>(null);
   /** A new value makes a new engine: after a lost GPU. */
   const [attempt, setAttempt] = useState(0);

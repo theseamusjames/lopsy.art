@@ -1,10 +1,10 @@
 import { ProgressBar } from '@lopsy/ui/ProgressBar';
 import type { LoadProgress } from '../../engine/develop-engine';
-import type { EngineStatus } from '../EditView/use-photo-engine';
+import type { PhotoLoadStatus } from './photo-load-status';
 import styles from './LoadStatus.module.css';
 
 export interface LoadStatusProps {
-  readonly status: EngineStatus;
+  readonly status: PhotoLoadStatus;
   readonly onClose: () => void;
   /** The error's way out; 'Back' by default. */
   readonly closeLabel?: string;
