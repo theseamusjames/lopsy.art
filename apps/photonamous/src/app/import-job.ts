@@ -9,7 +9,7 @@ import type { ImportJob, ImportProgress } from '@lopsy/photos-core/import/types'
 import type { LibrarySession } from '@lopsy/photos-core/library/types';
 import { applyImportExtras, type ImportExtras } from '../import/import-extras';
 import { cleanEndToast } from '../import/import-progress';
-import { refreshInterruptedImport } from '../import/interrupted-refresh';
+import { refreshInterruptedImport } from './interrupted-refresh';
 import { importFileErrors } from './file-error-events';
 import { useUi } from './store';
 import { showToast } from './toasts';

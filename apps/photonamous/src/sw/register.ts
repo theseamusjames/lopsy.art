@@ -11,10 +11,10 @@
  * reloads it, for example in the middle of a handoff from Lopsy. Reload
  * waits while an import or export runs, and in a tab where another tab
  * already took the update it simply reloads.
+ *
+ * It imports nothing of the app: what the offer needs (the running jobs, a
+ * way to show a message) is passed to registerServiceWorker by main.tsx.
  */
-
-import { showToast } from '../app/toasts';
-import { useUi } from '../app/store';
 
 /**
  * sw-logic.ts's SKIP_WAITING_MESSAGE, repeated: importing it would make the
@@ -67,15 +67,15 @@ export function reloadStep(blocker: string | null, workerState: string): 'blocke
   return workerState === 'installed' ? 'take-over' : 'reload';
 }
 
-function runningJobs(): { importing: boolean; exporting: boolean } {
-  const { importJob, exportJob } = useUi.getState();
-  return {
-    importing: importJob !== null && !importJob.getProgress().finished,
-    exporting: exportJob !== null && !exportJob.getProgress().finished,
-  };
+/** What the update offer needs from the app, given at start-up so this module imports none of it. */
+export interface UpdateHost {
+  /** Whether an import or an export is running now. */
+  runningJobs(): { readonly importing: boolean; readonly exporting: boolean };
+  /** Shows a message (`ms` null: until dismissed), with an optional button. */
+  notify(message: string, ms: number | null, action?: { readonly label: string; readonly run: () => void }): void;
 }
 
-export function registerServiceWorker(): void {
+export function registerServiceWorker(host: UpdateHost): void {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
   const base = import.meta.env.BASE_URL;
   let reloadChosen = false;
@@ -88,14 +88,14 @@ export function registerServiceWorker(): void {
     .register(`${base}sw.js`, { scope: base })
     .then((registration) => {
       const offer = (worker: ServiceWorker): void => {
-        showToast(UPDATE_MESSAGE, null, {
+        host.notify(UPDATE_MESSAGE, null, {
           label: 'Reload',
           run: () => {
-            const blocker = reloadBlocker(runningJobs());
+            const blocker = reloadBlocker(host.runningJobs());
             switch (reloadStep(blocker, worker.state)) {
               case 'blocked':
                 // The offer stays: Reload is pressed again once the job is done.
-                showToast(blocker ?? '', 6000);
+                host.notify(blocker ?? '', 6000);
                 offer(worker);
                 return;
               case 'take-over':

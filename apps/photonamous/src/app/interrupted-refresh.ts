@@ -1,8 +1,8 @@
 /** Reads what a reload left of imports into the store, for the open library. */
 
 import type { LibrarySession } from '@lopsy/photos-core/library/types';
-import { getBackend } from '../app/backend-registry';
-import { useUi } from '../app/store';
+import { getBackend } from './backend-registry';
+import { useUi } from './store';
 
 export function refreshInterruptedImport(session: LibrarySession): void {
   getBackend()
