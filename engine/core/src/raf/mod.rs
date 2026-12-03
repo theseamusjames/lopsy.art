@@ -254,10 +254,12 @@ pub struct RafBandPixels {
 pub fn render_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<RafBandPixels, String> {
     let w = params.width as usize;
     let src_h = check_band(src, params, band)?;
-    let clamped = baked_mosaic(src.to_vec());
-    let rgb = render_rgb(&clamped, w, src_h, params);
+    let mut clamped = crate::decode::try_with_capacity(src.len()).ok_or(NO_MEMORY)?;
+    clamped.extend_from_slice(src);
+    let clamped = baked_mosaic(clamped);
+    let rgb = render_rgb(&clamped, w, src_h, params)?;
     drop(clamped);
-    Ok(orient_band(rgb, params, band, true))
+    orient_band(rgb, params, band, true)
 }
 
 /// The mosaic as the baked decode has always seen it: below black clamped
@@ -296,24 +298,24 @@ fn check_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<us
 /// rows), convert to RGBA (clamped to 0..1 when `clamp`) and apply the EXIF
 /// orientation, placing the result in the oriented image. Takes `rgb` by
 /// value and frees it before orienting, to keep peak memory at one band.
-fn orient_band(rgb: Vec<f32>, params: &RafRenderParams, band: RafBand, clamp: bool) -> RafBandPixels {
+fn orient_band(rgb: Vec<f32>, params: &RafRenderParams, band: RafBand, clamp: bool) -> Result<RafBandPixels, String> {
     let w = params.width as usize;
     let skip = (band.y0 - band.src_y0) as usize * w * 3;
     let take = (band.y1 - band.y0) as usize * w * 3;
     let rows = &rgb[skip..skip + take];
-    let rgba = if clamp { rgb_to_rgba(rows) } else { rgb_to_rgba_unclamped(rows) };
+    let rgba = if clamp { rgb_to_rgba(rows) } else { rgb_to_rgba_unclamped(rows) }?;
     drop(rgb);
 
     let band_h = band.y1 - band.y0;
-    let (ow, oh, pixels) =
-        crate::orientation::apply_exif_orientation_owned(params.width, band_h, rgba, params.orientation);
+    let (ow, oh, pixels) = crate::orientation::try_apply_exif_orientation_owned(params.width, band_h, rgba, params.orientation)
+        .ok_or(NO_MEMORY)?;
     let (x, y) = match params.orientation {
         3 | 4 => (0, params.height - band.y1),
         5 | 8 => (band.y0, 0),
         6 | 7 => (params.height - band.y1, 0),
         _ => (0, band.y0),
     };
-    RafBandPixels { x, y, width: ow, height: oh, pixels }
+    Ok(RafBandPixels { x, y, width: ow, height: oh, pixels })
 }
 
 /// The camera model and the as-shot white balance multipliers (`[R, 1, B]`,
@@ -382,9 +384,9 @@ pub fn read_raf_opts(data: &[u8], opts: RafDecodeOpts) -> Result<RafImage, Strin
     // The baked decode applies no lens correction, as DNG's does not.
     let RafMosaic { params, mosaic, exif_info, debug_log, .. } = prepare_raf(data, opts)?;
     let mosaic = baked_mosaic(mosaic);
-    let rgb = render_rgb(&mosaic, params.width as usize, params.height as usize, &params);
+    let rgb = render_rgb(&mosaic, params.width as usize, params.height as usize, &params)?;
     drop(mosaic);
-    let rgba = rgb_to_rgba(&rgb);
+    let rgba = rgb_to_rgba(&rgb)?;
     drop(rgb);
 
     // ── Apply EXIF orientation ─────────────────────────────────
@@ -392,7 +394,8 @@ pub fn read_raf_opts(data: &[u8], opts: RafDecodeOpts) -> Result<RafImage, Strin
     // 90° CCW), 3 (rotate 180°). For 5/6/7/8 the output dimensions
     // are swapped.
     let (final_w, final_h, final_pixels) =
-        crate::orientation::apply_exif_orientation_owned(params.width, params.height, rgba, params.orientation);
+        crate::orientation::try_apply_exif_orientation_owned(params.width, params.height, rgba, params.orientation)
+            .ok_or(NO_MEMORY)?;
 
     Ok(RafImage { width: final_w, height: final_h, pixels: final_pixels, exif_info, debug_log })
 }
@@ -667,8 +670,8 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
 ///
 /// Each output pixel depends only on mosaic pixels within
 /// `RENDER_REACH_ROWS` of it, which is what makes banded rendering exact.
-pub fn render_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Vec<f32> {
-    let mut rgb_f32 = render_rgb_unsharpened(mosaic, w, h, params);
+pub fn render_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Result<Vec<f32>, String> {
+    let mut rgb_f32 = render_rgb_unsharpened(mosaic, w, h, params)?;
 
     // ── Capture sharpening ──────────────────────────────────────
     // A mild luma unsharp mask in display (gamma-encoded) space, to match
@@ -677,29 +680,31 @@ pub fn render_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) 
     // and is off the demosaic critical path.
     unsharp_mask_luma(&mut rgb_f32, w, h, CAPTURE_SHARPEN_AMOUNT);
 
-    rgb_f32
+    Ok(rgb_f32)
 }
 
 /// Demosaic a white-balanced mosaic (first row at CFA phase 0) to
-/// interleaved camera RGB, unclamped.
-fn demosaic_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Vec<f32> {
+/// interleaved camera RGB, unclamped. A sentence when the output cannot
+/// be allocated.
+fn demosaic_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Result<Vec<f32>, String> {
     let cfa: [u8; 36] = params.cfa.as_slice().try_into().unwrap_or(DEFAULT_XTRANS_CFA);
-    if params.is_xtrans {
+    let rgb = if params.is_xtrans {
         match params.demosaic {
             DemosaicMode::Markesteijn => xtrans::demosaic_xtrans(mosaic, w as u32, h as u32, &cfa),
-            DemosaicMode::Nearest => xtrans::demosaic_nearest(mosaic, w as u32, h as u32, &cfa),
+            DemosaicMode::Nearest => Some(xtrans::demosaic_nearest(mosaic, w as u32, h as u32, &cfa)),
         }
     } else {
-        demosaic::demosaic(mosaic, w as u32, h as u32, &cfa[..4])
-    }
+        demosaic::try_demosaic(mosaic, w as u32, h as u32, &cfa[..4])
+    };
+    rgb.ok_or_else(|| NO_MEMORY.to_string())
 }
 
 /// `render_rgb` without its last step, capture sharpening: gamma-encoded
 /// sRGB, not yet clamped. Public so the develop tests can compare the GPU
 /// develop maths against today's look; not part of the import path.
 #[doc(hidden)]
-pub fn render_rgb_unsharpened(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Vec<f32> {
-    let mut rgb_f32 = demosaic_rgb(mosaic, w, h, params);
+pub fn render_rgb_unsharpened(mosaic: &[f32], w: usize, h: usize, params: &RafRenderParams) -> Result<Vec<f32>, String> {
+    let mut rgb_f32 = demosaic_rgb(mosaic, w, h, params)?;
 
     color::apply_matrix(&mut rgb_f32, &params.cam_to_srgb);
 
@@ -758,26 +763,26 @@ pub fn render_rgb_unsharpened(mosaic: &[f32], w: usize, h: usize, params: &RafRe
 
     color::apply_srgb_gamma(&mut rgb_f32);
 
-    rgb_f32
+    Ok(rgb_f32)
 }
 
-fn rgb_to_rgba_unclamped(rgb: &[f32]) -> Vec<f32> {
-    let mut rgba = Vec::with_capacity(rgb.len() / 3 * 4);
+fn rgb_to_rgba_unclamped(rgb: &[f32]) -> Result<Vec<f32>, String> {
+    let mut rgba = crate::decode::try_with_capacity(rgb.len() / 3 * 4).ok_or(NO_MEMORY)?;
     for px in rgb.chunks_exact(3) {
         rgba.extend_from_slice(&[px[0], px[1], px[2], 1.0]);
     }
-    rgba
+    Ok(rgba)
 }
 
-fn rgb_to_rgba(rgb: &[f32]) -> Vec<f32> {
-    let mut rgba = Vec::with_capacity(rgb.len() / 3 * 4);
+fn rgb_to_rgba(rgb: &[f32]) -> Result<Vec<f32>, String> {
+    let mut rgba = crate::decode::try_with_capacity(rgb.len() / 3 * 4).ok_or(NO_MEMORY)?;
     for px in rgb.chunks_exact(3) {
         rgba.push(px[0].clamp(0.0, 1.0));
         rgba.push(px[1].clamp(0.0, 1.0));
         rgba.push(px[2].clamp(0.0, 1.0));
         rgba.push(1.0);
     }
-    rgba
+    Ok(rgba)
 }
 
 /// The file's 6 × 6 pattern as tag 0x0131 holds it (Fujifilm indices,

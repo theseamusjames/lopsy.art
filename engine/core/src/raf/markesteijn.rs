@@ -323,9 +323,10 @@ fn shifted(index: usize, by: isize) -> usize {
     (index as isize + by) as usize
 }
 
-/// Demosaics a white-balanced X-Trans mosaic to interleaved RGB.
-pub(super) fn demosaic(raw: &[f32], w: usize, h: usize, layout: &Layout) -> Vec<f32> {
-    let mut out = vec![0.0f32; w * h * 3];
+/// Demosaics a white-balanced X-Trans mosaic to interleaved RGB; `None`
+/// when the output cannot be allocated.
+pub(super) fn demosaic(raw: &[f32], w: usize, h: usize, layout: &Layout) -> Option<Vec<f32>> {
+    let mut out = crate::decode::try_filled(w.checked_mul(h)?.checked_mul(3)?, 0.0f32)?;
     let mut scratch = Scratch::new();
     for top in (0..h).step_by(TILE) {
         let rows = TILE.min(h - top);
@@ -348,7 +349,7 @@ pub(super) fn demosaic(raw: &[f32], w: usize, h: usize, layout: &Layout) -> Vec<
             }
         }
     }
-    out
+    Some(out)
 }
 
 #[allow(clippy::too_many_arguments)]

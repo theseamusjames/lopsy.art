@@ -626,7 +626,7 @@ pub fn encode_png_16(
                 .map_err(|e| format!("PNG {}: {e}", String::from_utf8_lossy(&chunk.kind)))?;
         }
 
-        let mut be_bytes = Vec::with_capacity(expected * 2);
+        let mut be_bytes = crate::decode::try_with_capacity(expected * 2).ok_or("not enough memory to encode the PNG")?;
         for &val in &pixels[..expected] {
             be_bytes.extend_from_slice(&val.to_be_bytes());
         }

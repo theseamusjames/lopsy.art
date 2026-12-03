@@ -422,7 +422,7 @@ fn print_demosaic_quality() {
     }
     let xt: Vec<f32> = plane.clone();
     let t = std::time::Instant::now();
-    let out = lopsy_core::raf::xtrans::demosaic_xtrans(&xt, w as u32, h as u32, &XTRANS);
+    let out = lopsy_core::raf::xtrans::demosaic_xtrans(&xt, w as u32, h as u32, &XTRANS).unwrap();
     let ms = t.elapsed().as_secs_f64() * 1e3;
     println!("  {:<40} {:>8.0} ms  {:>6.1} ns/pixel", "X-Trans Markesteijn (for scale)", ms, ms * 1e6 / (w * h) as f64);
     assert_eq!(out.len(), w * h * 3);

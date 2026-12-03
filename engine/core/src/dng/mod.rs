@@ -572,7 +572,7 @@ pub fn read_dng(data: &[u8]) -> Result<DngImage, String> {
             })
             .collect();
 
-        rgb_f32 = demosaic_balanced(normalized, width, height, &cfa_pattern, &as_shot_neutral);
+        rgb_f32 = demosaic_balanced(normalized, width, height, &cfa_pattern, &as_shot_neutral)?;
     } else {
         return Err(format!("Unsupported PhotometricInterpretation: {photo_interp}"));
     }
@@ -775,23 +775,24 @@ pub(crate) fn log_centre(debug_log: &mut Vec<String>, ci: usize, label: &str, rg
 /// plate and 1.2 dB on photographs (`tests/bayer_demosaic.rs`'s images, at
 /// gains of 0.48, 1 and 0.62). Without `AsShotNeutral` the values go in as
 /// they are.
-fn demosaic_balanced(mut mosaic: Vec<f32>, width: u32, height: u32, cfa: &[u8], as_shot_neutral: &[f64]) -> Vec<f32> {
+fn demosaic_balanced(mut mosaic: Vec<f32>, width: u32, height: u32, cfa: &[u8], as_shot_neutral: &[f64]) -> Result<Vec<f32>, String> {
+    let demosaic = |m: &[f32]| demosaic::try_demosaic(m, width, height, cfa).ok_or_else(|| "not enough memory for the decoded image".to_string());
     if as_shot_neutral.len() < 3 || cfa.len() < 4 {
-        return demosaic::demosaic(&mosaic, width, height, cfa);
+        return demosaic(&mosaic);
     }
     let wb = color::white_balance_multipliers(as_shot_neutral);
     let w = width as usize;
     for (i, v) in mosaic.iter_mut().enumerate() {
         *v *= wb[usize::from(cfa[(i / w & 1) * 2 + (i % w & 1)]).min(2)];
     }
-    let mut rgb = demosaic::demosaic(&mosaic, width, height, cfa);
+    let mut rgb = demosaic(&mosaic)?;
     drop(mosaic);
     for px in rgb.chunks_exact_mut(3) {
         for (v, g) in px.iter_mut().zip(wb) {
             *v /= g;
         }
     }
-    rgb
+    Ok(rgb)
 }
 
 /// The baked decode's colour steps on demosaiced camera RGB (interleaved,
@@ -895,7 +896,8 @@ pub(crate) fn bake_finish(
     }
     drop(rgb_f32);
 
-    let (out_w, out_h, rgba) = crate::orientation::apply_exif_orientation_owned(width, height, rgba, orientation);
+    let (out_w, out_h, rgba) = crate::orientation::try_apply_exif_orientation_owned(width, height, rgba, orientation)
+        .ok_or("not enough memory for the decoded image")?;
     debug_log.push(format!("[DNG step] EXIF orientation: {} → output {}x{}", orientation, out_w, out_h));
     Ok((out_w, out_h, rgba))
 }
@@ -1415,7 +1417,7 @@ mod tests {
         // A neutral pattern with detail near the sampling limit.
         let grey: Vec<f32> = (0..w * h).map(|i| 0.4 + 0.3 * (((i % w) as f32) * 1.9).sin() * (((i / w) as f32) * 0.7).cos()).collect();
         let camera: Vec<f32> = grey.iter().enumerate().map(|(i, v)| v * neutral[cfa[(i / w & 1) * 2 + (i % w & 1)] as usize] as f32).collect();
-        let out = demosaic_balanced(camera.clone(), w as u32, h as u32, &cfa, &neutral);
+        let out = demosaic_balanced(camera.clone(), w as u32, h as u32, &cfa, &neutral).unwrap();
         let want = demosaic::demosaic(&grey, w as u32, h as u32, &cfa);
         for (px, q) in out.chunks_exact(3).zip(want.chunks_exact(3)) {
             for c in 0..3 {
@@ -1423,7 +1425,7 @@ mod tests {
             }
         }
         // Without a neutral, the camera values go in as they are.
-        assert_eq!(demosaic_balanced(camera.clone(), w as u32, h as u32, &cfa, &[]), demosaic::demosaic(&camera, w as u32, h as u32, &cfa));
+        assert_eq!(demosaic_balanced(camera.clone(), w as u32, h as u32, &cfa, &[]).unwrap(), demosaic::demosaic(&camera, w as u32, h as u32, &cfa));
     }
 
     #[test]

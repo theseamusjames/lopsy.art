@@ -352,6 +352,7 @@ impl ChromaGrid {
     /// with every sample near its clip level reconstructed, or `None` when
     /// none changes. Each sample's estimate reads the original values, so
     /// the result does not depend on the order samples are visited.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub fn reconstruct(&self, src: &[f32], w: usize, rows: usize, y_offset: usize, cfa: &[u8], p: usize) -> Option<Vec<f32>> {
         self.try_reconstruct(src, w, rows, y_offset, cfa, p).expect("not enough memory to reconstruct the highlights")
