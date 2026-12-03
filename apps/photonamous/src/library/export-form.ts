@@ -265,8 +265,6 @@ const PREVIEW_PARTS: { readonly [K in keyof ExportSettings]-?: ((value: ExportSe
   // Only through the gamut warning, which the key names with the space it marks.
   colorSpace: null,
   quality: null,
-  // Follows the size.
-  maxLongEdge: null,
   size: (size) => size ?? null,
   allowEnlarge: (allow) => allow ?? false,
   pngDepth: null,

@@ -47,7 +47,6 @@ describe('exportPreviewKey', () => {
     format: 'tiff',
     colorSpace: 'display-p3',
     quality: 0.5,
-    maxLongEdge: 1000,
     size: { mode: 'long', px: 1000 },
     allowEnlarge: true,
     pngDepth: 8,
