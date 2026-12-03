@@ -116,6 +116,8 @@ export class FakeSession implements LibrarySession {
   readonly libraryId = fakeId('library');
   readonly deviceId = fakeId('device');
   readonly layout: LibraryLayout;
+  readonly readOnly = false;
+  readonly lostToAnotherTab = false;
   readonly adapter: StorageAdapter;
 
   private assets = new Map<AssetId, Asset>();

@@ -401,6 +401,10 @@ export interface LibrarySession {
   readonly deviceId: string;
   readonly layout: LibraryLayout;
   readonly adapter: StorageAdapter;
+  /** True when the library was made by a newer app: it can be looked at, not changed. */
+  readonly readOnly: boolean;
+  /** True once another tab took the library over: commands then throw. */
+  readonly lostToAnotherTab: boolean;
 
   /** Current merged state. Stable identity until something changes (fits useSyncExternalStore). */
   getView(): LibraryView;
