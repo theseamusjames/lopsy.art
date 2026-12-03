@@ -65,8 +65,7 @@ fn srgb_to_linear(c: f32) -> f32 {
 }
 
 fn linear_to_srgb(c: f32) -> f32 {
-    let c = c.max(0.0);
-    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
+    crate::colorimetry::srgb_encode(c.max(0.0))
 }
 
 /// Linear sRGB → OkLab.

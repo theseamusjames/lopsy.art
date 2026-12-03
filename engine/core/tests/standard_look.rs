@@ -34,7 +34,7 @@ use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::standard::CANDIDATES;
 use lopsy_core::raw::{self, OpeningCurve, OpeningLook, Prepared, PreparedRaw};
-use lopsy_core::working_space::{srgb_encode, Gamut};
+use lopsy_core::colorimetry::{srgb_encode, Gamut};
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;

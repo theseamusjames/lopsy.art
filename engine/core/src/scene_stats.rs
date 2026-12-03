@@ -42,7 +42,7 @@
 
 use crate::develop_stats::ToneSettings;
 use crate::scene_tone::{KNOT_STOPS, MIDDLE_GREY, SHADOWS, WHITES, WHITE_STOPS};
-use crate::working_space::{luma, Gamut};
+use crate::colorimetry::{luma, Gamut};
 
 /// Floats `readSceneStatistics` returns: the share of pixels counted
 /// (alpha above 0), then the 1st, 5th, 25th, 50th, 75th, 95th and 99th

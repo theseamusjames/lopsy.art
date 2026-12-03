@@ -75,7 +75,7 @@
 //! equals the whole bit for bit.
 
 use crate::look::{from_oklab, oklab_matrices, to_oklab, OkLabMatrices};
-use crate::working_space::{luma, Gamut};
+use crate::colorimetry::{luma, Gamut};
 
 /// Floats `setDevelopDefringe` takes: purple amount (0..100), hue (OkLCh
 /// degrees, the range's centre) and width (degrees), then green's three,

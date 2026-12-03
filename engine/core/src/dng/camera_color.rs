@@ -372,7 +372,7 @@ impl DngCalibration {
         // the matrix it applies after sees camera RGB times the full gain
         // `1 / neutral`; undo that gain inside the matrix.
         let m = colorimetry::mat_mul(&xyz_d50_to_linear_srgb(), &colorimetry::mat_mul(&camera_to_xyz, &diag(neutral)));
-        let cam_to_rgb = cct::flatten(&m);
+        let cam_to_rgb = colorimetry::RowMat3::from(&m).0;
         if cam_to_rgb.iter().any(|v| !v.is_finite()) {
             return None;
         }
@@ -500,7 +500,7 @@ mod tests {
         let cam_to_xyz = colorimetry::mat_inverse(&mat(&colour_matrix_d65()));
         let direct = colorimetry::mat_mul(&colorimetry::mat_inverse(&srgb_to_xyz), &colorimetry::mat_mul(&cam_to_xyz, &diag(n)));
         let y = colorimetry::mat_vec(&cam_to_xyz, &n)[1];
-        let expected = cct::flatten(&scale(&direct, 1.0 / y));
+        let expected = colorimetry::RowMat3::from(&scale(&direct, 1.0 / y)).0;
         // D65 here is 0.31271, 0.32902 and sRGB's is 0.3127, 0.3290.
         assert!(close(&wb.cam_to_rgb, &expected, 2e-3), "{:?}\n{expected:?}", wb.cam_to_rgb);
     }

@@ -24,7 +24,7 @@ use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::{self, Prepared, PreparedRaw};
-use lopsy_core::working_space::{srgb_encode, Gamut};
+use lopsy_core::colorimetry::{srgb_encode, Gamut};
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
@@ -141,7 +141,7 @@ fn difference(a: &Picture, b: &Picture) -> Picture {
     let rgb = display(a)
         .iter()
         .zip(display(b))
-        .map(|(x, y)| lopsy_core::working_space::srgb_decode((f32::from(x.abs_diff(y)) * 8.0 / 255.0).min(1.0)))
+        .map(|(x, y)| lopsy_core::colorimetry::srgb_decode((f32::from(x.abs_diff(y)) * 8.0 / 255.0).min(1.0)))
         .collect();
     Picture { w: a.w, h: a.h, rgb }
 }

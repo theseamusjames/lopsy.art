@@ -3,7 +3,7 @@
 //! is the method, its constants and its CPU reference.
 
 use lopsy_core::output::{OutputSettings, OutputTarget, Transfer};
-use lopsy_core::working_space::{conversion, luma, Gamut};
+use lopsy_core::colorimetry::{conversion, luma, Gamut};
 
 use crate::develop::tone::mat3;
 use crate::engine::EngineInner;

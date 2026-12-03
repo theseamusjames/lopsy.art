@@ -42,7 +42,8 @@
 //! Without one, the step is exactly as above.
 
 use crate::film_look::{self, FilmLook, LookSpace};
-use crate::working_space::{apply, conversion, luma, map_rgb, Gamut};
+use crate::working_space::map_rgb;
+use crate::colorimetry::{apply, conversion, luma, Gamut};
 
 /// How far above the table's last value the shoulder can reach: rendered
 /// luminance stays below `top + SHOULDER_HEADROOM`, two stops above white
@@ -226,7 +227,7 @@ mod tests {
 
         let mut old: Vec<f32> = srgb.chunks(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
         for c in old.chunks_mut(3) {
-            let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+            let l = crate::colorimetry::rec709_luma([c[0], c[1], c[2]]);
             for v in c.iter_mut() {
                 *v = l + 1.25 * (*v - l);
             }

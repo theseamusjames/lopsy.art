@@ -1059,13 +1059,13 @@ mod tests {
     fn each_profile_round_trips_a_known_colour_through_the_output_step() {
         use crate::colorimetry::{bradford_adaptation, mat_mul, mat_vec, rgb_to_xyz_matrix, xy_to_xyz, D65_XY, REC2020_PRIMARIES_XY};
         use crate::output::{output_rgb, OutputSettings, OutputTarget};
-        use crate::working_space::Gamut;
+        use crate::colorimetry::Gamut;
         // A muted orange, a blue-green and a grey in linear sRGB, so inside
         // every space here and the output step only converts them, taken to
         // rendered linear Rec. 2020.
-        let to_2020 = crate::working_space::conversion(Gamut::Srgb, Gamut::Rec2020);
+        let to_2020 = crate::colorimetry::conversion(Gamut::Srgb, Gamut::Rec2020);
         let colours = [[0.40f32, 0.22, 0.10], [0.05, 0.30, 0.28], [0.18, 0.18, 0.18]]
-            .map(|c| crate::working_space::apply(&to_2020, c).map(f64::from));
+            .map(|c| crate::colorimetry::apply(&to_2020, c).map(f64::from));
         let d65 = xy_to_xyz(D65_XY.0, D65_XY.1);
         let to_pcs = mat_mul(&bradford_adaptation(&d65, &PCS_D50), &rgb_to_xyz_matrix(&REC2020_PRIMARIES_XY, &d65));
         for (cs, target) in [

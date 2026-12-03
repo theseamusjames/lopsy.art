@@ -38,7 +38,7 @@
 use crate::scene_tone::SLIDER_END;
 
 /// Rec. 709 luma weights.
-pub const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
+pub const LUMA: [f32; 3] = crate::colorimetry::REC709_LUMA;
 /// Above this σ (working pixels) a blur goes through a downscaled image.
 pub const PYRAMID_SIGMA: f32 = 4.0;
 /// Most taps either side of a separable blur pass.

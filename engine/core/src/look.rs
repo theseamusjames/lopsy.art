@@ -7,7 +7,7 @@
 //! headroom, and nothing here clamps. Per pixel, in this order:
 //!
 //! 1. **Colour, in OkLab.** OkLab is reached from linear Rec. 2020 through
-//!    OkLab's own matrices composed with `working_space::conversion`
+//!    OkLab's own matrices composed with `colorimetry::conversion`
 //!    ([`OkLabMatrices`]). Saturation scales chroma by `1 + s/100` (grey at
 //!    −100, exactly: the colour is replaced by the grey of the same OkLab
 //!    lightness; ×2.5 at its top, 150), Vibrance by `1 + v/100 · VIBRANCE_STRENGTH · (1 −
@@ -54,7 +54,7 @@
 //!    the tables it sends, so a steep curve never bands.
 //!
 //! **The display-like encoding** of steps 2 and 3 is the sRGB curve,
-//! extended odd and past 1 (`working_space::srgb_encode`), on Rec. 2020
+//! extended odd and past 1 (`colorimetry::srgb_encode`), on Rec. 2020
 //! primaries: nothing in gamut is negative, and a curve or a wheel feels
 //! as it does on an sRGB image.
 
@@ -62,7 +62,7 @@ use crate::areas::{self, Area};
 use crate::bw_mix::{mono_pixel, MonoMix};
 use crate::scene_tone::SLIDER_END;
 use crate::color_mixer::{band_weights, HUE_SHIFT_MAX_DEG, LUM_FULL_CHROMA, LUM_SHIFT_MAX, VALUES_LEN as MIXER_LEN};
-use crate::working_space::{conversion, luma, srgb_decode, srgb_encode, Gamut};
+use crate::colorimetry::{conversion, luma, srgb_decode, srgb_encode, Gamut};
 
 /// Vibrance's chroma factor on a grey at ±100: ×2 and ×0.
 pub const VIBRANCE_STRENGTH: f32 = 1.0;
@@ -130,7 +130,7 @@ fn invert(m: &[f32; 9]) -> [f32; 9] {
 }
 
 fn apply(m: &[f32; 9], c: [f32; 3]) -> [f32; 3] {
-    crate::working_space::apply(m, c)
+    crate::colorimetry::apply(m, c)
 }
 
 /// OkLab from and to linear Rec. 2020, row-major.

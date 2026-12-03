@@ -38,7 +38,7 @@ use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::{self, PreparedRaw};
-use lopsy_core::working_space::{apply, conversion, srgb_decode, Gamut};
+use lopsy_core::colorimetry::{apply, conversion, srgb_decode, Gamut};
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;

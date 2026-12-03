@@ -18,7 +18,7 @@ use lopsy_core::look::{
     VIBRANCE_CHROMA, VIBRANCE_STRENGTH,
 };
 use lopsy_core::scene_tone::AreaTone;
-use lopsy_core::working_space::{luma, Gamut};
+use lopsy_core::colorimetry::{luma, Gamut};
 
 use crate::develop::tone::mat3;
 use crate::develop::CURVE_WIDTH;

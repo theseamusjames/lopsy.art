@@ -490,7 +490,7 @@ impl HsvTable {
     pub fn lookup(&self, hue: f32, sat: f32, val: f32) -> [f32; 3] {
         let hf = hue / 6.0 * self.hue_divisions as f32;
         let sf = sat.clamp(0.0, 1.0) * (self.saturation_divisions - 1) as f32;
-        let v = if self.srgb_value { crate::working_space::srgb_encode(val.clamp(0.0, 1.0)) } else { val.clamp(0.0, 1.0) };
+        let v = if self.srgb_value { crate::colorimetry::srgb_encode(val.clamp(0.0, 1.0)) } else { val.clamp(0.0, 1.0) };
         let vf = v * (self.value_divisions.max(1) - 1) as f32;
         let (h0, s0, v0) = (hf.floor(), sf.floor(), vf.floor());
         let (th, ts, tv) = (hf - h0, sf - s0, vf - v0);
@@ -530,7 +530,7 @@ pub fn prophoto_matrices() -> ([f32; 9], [f32; 9]) {
     let adapt = colorimetry::bradford_adaptation(&d65, &colorimetry::PCS_D50);
     let to: Mat3 = colorimetry::mat_mul(&colorimetry::mat_inverse(&prophoto), &colorimetry::mat_mul(&adapt, &rec2020));
     let from = colorimetry::mat_inverse(&to);
-    (crate::cct::flatten(&to), crate::cct::flatten(&from))
+    (crate::colorimetry::RowMat3::from(&to).0, crate::colorimetry::RowMat3::from(&from).0)
 }
 
 /// ProPhoto (ROMM) RGB's primaries, CIE 1931 xy.
@@ -587,7 +587,7 @@ pub fn apply_table(c: [f32; 3], table: &HsvTable, to_prophoto: &[f32; 9], from_p
 /// it is read at `1 / gain` (the tone pass's `u_rawStep.y`), so a map
 /// with more than one value division sees the value it was made for.
 pub fn apply_table_at(c: [f32; 3], table: &HsvTable, to_prophoto: &[f32; 9], from_prophoto: &[f32; 9], value_scale: f32) -> [f32; 3] {
-    use crate::working_space::apply;
+    use crate::colorimetry::apply;
     let p = apply(to_prophoto, c);
     let (h, s, v) = rgb_to_hsv(p);
     if v <= 0.0 {
@@ -942,9 +942,9 @@ mod tests {
         let turned = HsvTable { cells: vec![[30.0, 1.0, 1.0]; 36], ..same.clone() };
         let (to, from) = prophoto_matrices();
         let c = [0.4f32, 0.2, 0.1];
-        let (h0, s0, v0) = rgb_to_hsv(crate::working_space::apply(&to, c));
+        let (h0, s0, v0) = rgb_to_hsv(crate::colorimetry::apply(&to, c));
         let out = apply_table(c, &turned, &to, &from);
-        let (h1, s1, v1) = rgb_to_hsv(crate::working_space::apply(&to, out));
+        let (h1, s1, v1) = rgb_to_hsv(crate::colorimetry::apply(&to, out));
         assert!((h1 - h0 - 0.5).abs() < 1e-4, "{h0} {h1}");
         assert!((s1 - s0).abs() < 1e-4 && (v1 - v0).abs() < 1e-4);
         // Grey stays grey whatever the table.

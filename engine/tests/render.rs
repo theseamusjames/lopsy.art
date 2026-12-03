@@ -1254,7 +1254,8 @@ fn undo_snapshots_of_a_large_layer_restore_bit_for_bit() {
 // place of the result.
 
 use lopsy_core::output::{OutputSettings, OutputTarget};
-use lopsy_core::working_space::{Gamut, SourceEncoding};
+use lopsy_core::working_space::SourceEncoding;
+use lopsy_core::colorimetry::Gamut;
 
 /// `rgba` (straight RGBA f32, `width` wide) as a float texture.
 fn float_texture(engine: &mut EngineInner, width: u32, rgba: &[f32]) -> TextureHandle {
@@ -1483,10 +1484,10 @@ fn the_output_step_matches_its_cpu_reference_for_every_target() {
 
 #[test]
 fn a_wide_gamut_colour_keeps_more_saturation_in_p3_than_in_srgb_and_never_clips_hard() {
-    use lopsy_core::working_space::{apply, conversion, srgb_decode};
+    use lopsy_core::colorimetry::{apply, conversion, srgb_decode};
     let Some(mut engine) = engine(4, 4) else { return };
     // From grey to Rec. 2020's green primary at the same luminance (0.25).
-    let w = lopsy_core::working_space::luma(Gamut::Rec2020);
+    let w = lopsy_core::colorimetry::luma(Gamut::Rec2020);
     let green = [0.0, 0.25 / w[1], 0.0];
     let steps = 64;
     let ramp: Vec<f32> = (0..steps)
@@ -1554,7 +1555,7 @@ fn a_grey_ramp_comes_out_grey_through_every_target() {
 /// a pixel within rounding of either edge may fall either way on the GPU.
 fn gamut_warning_edges(c: [f32; 3], proof: Gamut) -> (f32, f32) {
     use lopsy_core::output::{GAMUT_WARNING_FLOOR, GAMUT_WARNING_MARGIN};
-    use lopsy_core::working_space::{apply, conversion, luma};
+    use lopsy_core::colorimetry::{apply, conversion, luma};
     let w = luma(Gamut::Rec2020);
     let y = w[0] * c[0] + w[1] * c[1] + w[2] * c[2];
     let c = if y > 1.0 { c.map(|v| v / y) } else { c };
@@ -1568,7 +1569,7 @@ fn gamut_warning_edges(c: [f32; 3], proof: Gamut) -> (f32, f32) {
 #[test]
 fn the_gamut_warning_matches_its_cpu_reference() {
     use lopsy_core::output::{gamut_warning_reference, GAMUT_WARNING_GREY};
-    use lopsy_core::working_space::{apply, conversion};
+    use lopsy_core::colorimetry::{apply, conversion};
     let Some(mut engine) = engine(4, 4) else { return };
     let program = engine.shaders.gamut_warning().expect("compiles");
     // Ramps from a grey across each proof's boundary and past it: Rec.
@@ -1861,15 +1862,15 @@ fn scene_luminance_through_tone_and_output_is_monotonic_with_no_step_at_white() 
     assert!(pass.draw(Target::Texture(toned)));
     let rendered = floats(&engine, toned);
     let shown = gpu_output(&mut engine, &rendered, &OutputSettings::sdr(OutputTarget::Srgb, Gamut::Rec2020, false));
-    let w = lopsy_core::working_space::luma(Gamut::Rec2020);
+    let w = lopsy_core::colorimetry::luma(Gamut::Rec2020);
     let y = |p: &[f32]| w[0] * p[0] + w[1] * p[1] + w[2] * p[2];
     for (name, start) in [("grey", 0), ("warm", n)] {
         let r: Vec<f32> = (start..start + n).map(|i| y(&rendered[i * 4..i * 4 + 3])).collect();
         // The output's luminance, decoded: a colour's channels may trade
         // places as it reaches white, its brightness may not fall.
-        let ws = lopsy_core::working_space::luma(Gamut::Srgb);
+        let ws = lopsy_core::colorimetry::luma(Gamut::Srgb);
         let s: Vec<f32> = (start..start + n)
-            .map(|i| (0..3).map(|c| ws[c] * lopsy_core::working_space::srgb_decode(shown[i * 4 + c])).sum())
+            .map(|i| (0..3).map(|c| ws[c] * lopsy_core::colorimetry::srgb_decode(shown[i * 4 + c])).sum())
             .collect();
         for i in 1..n {
             assert!(r[i] >= r[i - 1], "{name}: rendered luminance falls at scene {}", lum[i]);
@@ -2682,7 +2683,7 @@ fn linear_local_contrast_matches_its_cpu_reference() {
     use lopsy_core::linear_detail::{self as ld, Statistic};
     let (w, h) = (STAGE_W as usize, STAGE_H as usize);
     let picture = linear_test_picture(STAGE_W, STAGE_H);
-    let luma = lopsy_core::working_space::luma(Gamut::Rec2020);
+    let luma = lopsy_core::colorimetry::luma(Gamut::Rec2020);
     // Both directions of each, at full size (the large blur through the
     // box downscale, the small one not) and at half size.
     for (name, values) in [
@@ -2727,7 +2728,7 @@ fn linear_haze_matches_its_cpu_reference() {
             [p[0] + veil + neg, p[1] + veil, p[2] + veil, p[3]]
         })
         .collect();
-    let luma = lopsy_core::working_space::luma(Gamut::Rec2020);
+    let luma = lopsy_core::colorimetry::luma(Gamut::Rec2020);
     for (name, values) in [
         ("dehaze, full size", [0.0, 0.0, 70.0, 1.0]),
         ("added haze, half size", [0.0, 0.0, -60.0, 0.5]),
@@ -2764,7 +2765,7 @@ fn step_edge(w: u32, half: u32, dark: f32, bright: f32, texture: f32) -> Vec<f32
             let (x, y) = (i % w, i / w);
             let level = if y < half { bright } else { dark };
             let v = level * (texture * (std::f32::consts::TAU * x as f32 / 8.0).sin()).exp2();
-            let e = lopsy_core::working_space::srgb_encode(v);
+            let e = lopsy_core::colorimetry::srgb_encode(v);
             [e, e, e, 1.0]
         })
         .collect()
@@ -2777,7 +2778,7 @@ fn row_stats(pixels: &[u16], w: usize) -> Vec<(f32, f32)> {
         .chunks_exact(w * 4)
         .map(|row| {
             let l: Vec<f32> =
-                row.chunks_exact(4).map(|p| lopsy_core::working_space::srgb_decode(f32::from(p[1]) / 65535.0).max(1e-6).log2()).collect();
+                row.chunks_exact(4).map(|p| lopsy_core::colorimetry::srgb_decode(f32::from(p[1]) / 65535.0).max(1e-6).log2()).collect();
             let mean = l.iter().sum::<f32>() / w as f32;
             let var = l.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / w as f32;
             (mean, var.sqrt())
@@ -2847,7 +2848,7 @@ fn haze_runs_on_scene_data_before_tone_zero_changes_nothing_and_removing_it_lowe
     // A picture with a uniform veil of 0.12 (linear) added to every channel.
     let picture: Vec<f32> = linear_test_picture(w, h)
         .chunks_exact(4)
-        .flat_map(|p| [0.12 + 0.5 * p[0], 0.12 + 0.5 * p[1], 0.12 + 0.5 * p[2], 1.0].map(lopsy_core::working_space::srgb_encode))
+        .flat_map(|p| [0.12 + 0.5 * p[0], 0.12 + 0.5 * p[1], 0.12 + 0.5 * p[2], 1.0].map(lopsy_core::colorimetry::srgb_encode))
         .collect();
     commands::layer::upload_layer_pixels_f32_rect(&mut engine, "art", w, h, 0, 0, w, h, &picture).expect("pixels");
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
@@ -2941,7 +2942,7 @@ fn scene_noise_picture() -> Vec<f32> {
 /// at least 1/64: what sets the precision of the half-float level textures
 /// the noise reduction carries the pixel in.
 fn ycc_scale(p: &[f32]) -> f32 {
-    let c = lopsy_core::denoise::ycc([p[0], p[1], p[2]], lopsy_core::working_space::luma(Gamut::Rec2020));
+    let c = lopsy_core::denoise::ycc([p[0], p[1], p[2]], lopsy_core::colorimetry::luma(Gamut::Rec2020));
     c.iter().fold(1.0f32 / 64.0, |m, v| m.max(v.abs()))
 }
 
@@ -3531,8 +3532,8 @@ fn built_range_masks_match_their_cpu_reference_alone_and_combined() {
     areas.extend(composed_area(-0.3));
     areas.extend(composed_area(0.2));
     commands::develop::set_image_areas(&mut engine, &areas).expect("areas");
-    let red = cmask::reference(lopsy_core::working_space::apply(
-        &lopsy_core::working_space::conversion(lopsy_core::working_space::Gamut::Srgb, lopsy_core::working_space::Gamut::Rec2020),
+    let red = cmask::reference(lopsy_core::colorimetry::apply(
+        &lopsy_core::colorimetry::conversion(lopsy_core::colorimetry::Gamut::Srgb, lopsy_core::colorimetry::Gamut::Rec2020),
         [0.6, 0.1, 0.05],
     ));
     let brightness = component(3.0, 0.0, &[0.45, 0.8, 0.12]);

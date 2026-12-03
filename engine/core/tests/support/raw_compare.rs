@@ -8,7 +8,7 @@ use std::path::Path;
 use lopsy_core::container::tiff::TiffReader;
 
 pub fn srgb_decode(e: f32) -> f32 {
-    lopsy_core::working_space::srgb_decode(e.clamp(0.0, 1.0))
+    lopsy_core::colorimetry::srgb_decode(e.clamp(0.0, 1.0))
 }
 
 /// An RGB f32 picture in linear light.
@@ -73,7 +73,7 @@ impl Picture {
     }
 
     pub fn write_png(&self, path: &Path) {
-        let px: Vec<u8> = self.rgb.iter().map(|&v| (lopsy_core::working_space::srgb_encode(v.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8).collect();
+        let px: Vec<u8> = self.rgb.iter().map(|&v| (lopsy_core::colorimetry::srgb_encode(v.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8).collect();
         write_rgb8(path, self.w, self.h, &px);
     }
 
@@ -285,7 +285,7 @@ pub fn block_edges(plane: &[f32], w: usize, h: usize, period: usize, phase: usiz
 /// the 10th, 50th and 90th percentiles of sRGB-encoded luminance (0..1).
 pub fn brightness(p: &Picture) -> [f32; 4] {
     let mut l: Vec<f32> = (0..p.w * p.h)
-        .map(|i| lopsy_core::working_space::srgb_encode((0.2126 * p.rgb[i * 3] + 0.7152 * p.rgb[i * 3 + 1] + 0.0722 * p.rgb[i * 3 + 2]).clamp(0.0, 1.0)))
+        .map(|i| lopsy_core::colorimetry::srgb_encode((0.2126 * p.rgb[i * 3] + 0.7152 * p.rgb[i * 3 + 1] + 0.0722 * p.rgb[i * 3 + 2]).clamp(0.0, 1.0)))
         .collect();
     let mean = l.iter().sum::<f32>() / l.len() as f32;
     l.sort_by(f32::total_cmp);

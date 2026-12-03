@@ -116,13 +116,13 @@ pub fn preview_picture(data: &[u8], prep: &PreparedRaw) -> Option<Picture> {
 
 /// The primaries a preview's values are in: Display P3 when its ICC
 /// profile names P3, else sRGB. Both use the sRGB curve.
-pub fn preview_gamut(jpeg: &[u8]) -> lopsy_core::working_space::Gamut {
-    use lopsy_core::working_space::Gamut;
+pub fn preview_gamut(jpeg: &[u8]) -> lopsy_core::colorimetry::Gamut {
+    use lopsy_core::colorimetry::Gamut;
     if icc_description(jpeg).is_some_and(|d| d.contains("P3")) { Gamut::DisplayP3 } else { Gamut::Srgb }
 }
 
 /// [`preview_picture`] and the primaries its linear values are in.
-pub fn preview_with_gamut(data: &[u8], prep: &PreparedRaw) -> Option<(Picture, lopsy_core::working_space::Gamut)> {
+pub fn preview_with_gamut(data: &[u8], prep: &PreparedRaw) -> Option<(Picture, lopsy_core::colorimetry::Gamut)> {
     let gamut = preview_gamut(&preview_jpeg(data, prep)?);
     Some((preview_picture(data, prep)?, gamut))
 }
@@ -130,8 +130,8 @@ pub fn preview_with_gamut(data: &[u8], prep: &PreparedRaw) -> Option<(Picture, l
 /// A picture in linear `gamut` as linear sRGB, for showing beside an sRGB
 /// render: colours outside sRGB are clipped (a P3 preview's most saturated
 /// colours lose a little).
-pub fn to_srgb(p: &Picture, gamut: lopsy_core::working_space::Gamut) -> Picture {
-    use lopsy_core::working_space::{apply, conversion, Gamut};
+pub fn to_srgb(p: &Picture, gamut: lopsy_core::colorimetry::Gamut) -> Picture {
+    use lopsy_core::colorimetry::{apply, conversion, Gamut};
     if gamut == Gamut::Srgb {
         return Picture { w: p.w, h: p.h, rgb: p.rgb.clone() };
     }
@@ -145,8 +145,8 @@ pub const CHROMA_GRID: usize = 48;
 
 /// Each cell's Oklab, the picture (linear `gamut`) box-averaged in linear
 /// light to [`CHROMA_GRID`] cells across.
-pub fn oklab_grid(p: &Picture, gamut: lopsy_core::working_space::Gamut) -> Vec<[f32; 3]> {
-    use lopsy_core::working_space::{apply, conversion, Gamut};
+pub fn oklab_grid(p: &Picture, gamut: lopsy_core::colorimetry::Gamut) -> Vec<[f32; 3]> {
+    use lopsy_core::colorimetry::{apply, conversion, Gamut};
     let m = lopsy_core::look::oklab_matrices();
     let to_2020 = conversion(gamut, Gamut::Rec2020);
     let gw = CHROMA_GRID;

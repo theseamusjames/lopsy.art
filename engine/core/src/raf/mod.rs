@@ -1037,7 +1037,7 @@ fn unsharp_mask_luma(rgb: &mut [f32], w: usize, h: usize, amount: f32) {
     let mut luma = vec![0.0f32; n];
     for i in 0..n {
         let o = i * 3;
-        luma[i] = 0.2126 * rgb[o] + 0.7152 * rgb[o + 1] + 0.0722 * rgb[o + 2];
+        luma[i] = crate::colorimetry::rec709_luma([rgb[o], rgb[o + 1], rgb[o + 2]]);
     }
 
     // Separable [1,2,1]/4 blur of the luma plane (reflect at edges).
@@ -1115,7 +1115,7 @@ fn denoise_chroma(rgb: &mut [f32], w: usize, h: usize) {
     let mut cb = vec![0.0f32; n];
     for i in 0..n {
         let o = i * 3;
-        let l = 0.2126 * rgb[o] + 0.7152 * rgb[o + 1] + 0.0722 * rgb[o + 2];
+        let l = crate::colorimetry::rec709_luma([rgb[o], rgb[o + 1], rgb[o + 2]]);
         luma[i] = l;
         cr[i] = rgb[o]     - l;
         cg[i] = rgb[o + 1] - l;
@@ -2078,13 +2078,13 @@ mod tests {
 
         // Record mean luma before.
         let mean_luma_before: f32 = (0..w * h)
-            .map(|i| 0.2126 * rgb[i * 3] + 0.7152 * rgb[i * 3 + 1] + 0.0722 * rgb[i * 3 + 2])
+            .map(|i| crate::colorimetry::rec709_luma([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]]))
             .sum::<f32>() / (w * h) as f32;
 
         denoise_chroma(&mut rgb, w, h);
 
         let mean_luma_after: f32 = (0..w * h)
-            .map(|i| 0.2126 * rgb[i * 3] + 0.7152 * rgb[i * 3 + 1] + 0.0722 * rgb[i * 3 + 2])
+            .map(|i| crate::colorimetry::rec709_luma([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]]))
             .sum::<f32>() / (w * h) as f32;
 
         // Luma is preserved globally (median on zero-sum chroma planes is a no-op for luma).

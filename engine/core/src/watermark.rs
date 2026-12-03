@@ -290,8 +290,8 @@ mod tests {
         assert_eq!(out[4..], rgba[4..]);
         let half = MarkImage { mark: Mark::new(0, 0, 1, 1, 0.5).unwrap(), pixels: &white };
         let out = export_photo_reference(&rgba, w, h, Place::photo([0, 0, 4, 1]), None, Some(&half), Encoding::Linear);
-        let e = crate::working_space::srgb_encode(0.18);
-        assert!((out[0] - crate::working_space::srgb_decode(e + (1.0 - e) * 0.5)).abs() < 1e-6);
+        let e = crate::colorimetry::srgb_encode(0.18);
+        assert!((out[0] - crate::colorimetry::srgb_decode(e + (1.0 - e) * 0.5)).abs() < 1e-6);
     }
 
     #[test]

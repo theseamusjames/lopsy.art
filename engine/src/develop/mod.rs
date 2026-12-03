@@ -663,7 +663,7 @@ pub mod tone;
 pub mod working_space;
 
 use lopsy_core::raw::settings::RawDevelopSettings;
-use lopsy_core::working_space::{conversion, luma, Gamut};
+use lopsy_core::colorimetry::{conversion, luma, Gamut};
 
 use crate::engine::EngineInner;
 use crate::gpu::params::develop::RawDevelopParams;

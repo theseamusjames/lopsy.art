@@ -1,6 +1,6 @@
 //! An experiment, not a check: how far the default ARW renders are from
 //! the camera's own brightness. For each ARW in `LOPSY_ARW_SAMPLES`, both
-//! the baked decode without exposure matching (`arw::bake_prepared`) and
+//! the baked decode without exposure matching (`raw::bayer::bake_unmatched`) and
 //! the RAW develop defaults (the
 //! binned view through the CPU references, working space on, sRGB) are
 //! rendered (a) as they ship and (b) with the exposure, in stops, at which
@@ -20,7 +20,7 @@ use lopsy_core::container::tiff::TiffReader;
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::settings::RawDevelopSettings;
-use lopsy_core::working_space::Gamut;
+use lopsy_core::colorimetry::Gamut;
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
@@ -51,7 +51,7 @@ fn smallest_jpeg(data: &[u8], aspect: f64) -> Option<Picture> {
 /// Median and share clipped to white (every channel at least 0.98
 /// encoded) of a picture in linear light.
 fn stats(p: &Picture) -> (f32, f32) {
-    let enc = |v: f32| lopsy_core::working_space::srgb_encode(v.clamp(0.0, 1.0));
+    let enc = |v: f32| lopsy_core::colorimetry::srgb_encode(v.clamp(0.0, 1.0));
     let mut lum: Vec<f32> = p.rgb.chunks_exact(3).map(|c| enc(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])).collect();
     let clipped = p.rgb.chunks_exact(3).filter(|c| c.iter().all(|&v| enc(v) >= 0.98)).count() as f32 / lum.len() as f32;
     lum.sort_by(f32::total_cmp);

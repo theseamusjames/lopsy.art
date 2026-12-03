@@ -57,7 +57,7 @@
 
 use crate::container::tiff::TiffReader;
 use crate::output::{gamut_map, rolloff};
-use crate::working_space::{luma, srgb_decode, srgb_encode, Gamut};
+use crate::colorimetry::{luma, srgb_decode, srgb_encode, Gamut};
 
 /// The bounds on the exposure, in stops.
 pub const MIN_EV: f32 = -1.0;
@@ -403,7 +403,7 @@ pub fn match_rendered_median(rgba: &[f32], sw: usize, sh: usize, settings: &crat
     // eighth of the pixels. Every stage here is per pixel, so the samples
     // need not stay a picture. The scene tone step (sliders at 0, no
     // areas) is the identity and is left out; the luminance weights and
-    // matrices are built once (`working_space::conversion`).
+    // matrices are built once (`colorimetry::conversion`).
     let stride = if sw * sh >= MATCH_STRIDE * MATCH_MIN_SAMPLES { MATCH_STRIDE } else { 1 };
     let sampled: Vec<f32> = rgba.chunks_exact(4).step_by(stride).flatten().copied().collect();
     let mut lum: Vec<f32> = Vec::with_capacity(sampled.len() / 4);

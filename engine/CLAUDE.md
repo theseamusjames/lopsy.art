@@ -27,7 +27,10 @@ engine/
       blend.rs        # Blend mode math
       brush.rs        # Brush dab geometry
       color.rs        # Color space conversions
-      working_space.rs # The develop working space: gamuts, matrices from primaries, the input step
+      colorimetry.rs  # Colour spaces as numbers: the gamuts (Gamut), primaries, whites, transfer curves,
+                      # the matrices between spaces (Mat3 in f64, RowMat3 as f32 row-major), the extended
+                      # sRGB curve, Rec. 709 luminance; the develop chain, ICC profiles and conversions share it
+      working_space.rs # The develop working space: the input step and the display encoding's CPU references
       cct.rs          # Correlated colour temperature and tint of a white point, and back
       camera_colour.rs # Camera matrices for bodies whose files carry none they can use
       container/      # The containers RAW files are stored in: tiff.rs (the TIFF IFD reader every

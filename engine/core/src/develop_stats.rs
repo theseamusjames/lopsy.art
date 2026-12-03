@@ -28,7 +28,7 @@ pub fn histogram_from_rgba8(pixels: &[u8]) -> Vec<u32> {
         h[r as usize] += 1;
         h[BINS + g as usize] += 1;
         h[2 * BINS + b as usize] += 1;
-        let l = 0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32;
+        let l = crate::colorimetry::rec709_luma([r as f32, g as f32, b as f32]);
         h[3 * BINS + (l.round() as usize).min(255)] += 1;
     }
     h
@@ -49,7 +49,7 @@ pub struct ToneSettings {
 
 /// sRGB-encoded 0..1 → linear.
 fn to_linear(v: f32) -> f32 {
-    if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    crate::colorimetry::srgb_decode(v)
 }
 
 /// Linear → sRGB-encoded 0..1.

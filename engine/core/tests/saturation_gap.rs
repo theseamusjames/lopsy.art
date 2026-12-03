@@ -34,7 +34,7 @@ use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::{self, PreparedRaw, RawFormatId};
-use lopsy_core::working_space::{apply, conversion, srgb_decode, Gamut};
+use lopsy_core::colorimetry::{apply, conversion, srgb_decode, Gamut};
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
@@ -301,7 +301,7 @@ fn where_the_colour_goes() {
                 if lum >= 1.0 {
                     return false; // white by the SDR roll-off, not the gamut map
                 }
-                (0..3).any(|k| (lopsy_core::working_space::srgb_encode(lin[k].clamp(0.0, 1.0)) - o[k]).abs() > 1.0 / 255.0)
+                (0..3).any(|k| (lopsy_core::colorimetry::srgb_encode(lin[k].clamp(0.0, 1.0)) - o[k]).abs() > 1.0 / 255.0)
             })
             .count() as f32
             / (w * h) as f32;

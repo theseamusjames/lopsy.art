@@ -16,7 +16,7 @@ use lopsy_core::scene_tone::{
 use lopsy_core::film_look::{FilmLook, FULL_CHROMA, GREY_CHROMA, LIGHTNESS_PIVOT};
 use lopsy_core::look::oklab_matrices;
 use lopsy_core::tone::{curve_top, SHOULDER_HEADROOM};
-use lopsy_core::working_space::{conversion, luma, Gamut};
+use lopsy_core::colorimetry::{conversion, luma, Gamut};
 
 use crate::develop::{camera_profile, RawDevelopState, CURVE_WIDTH};
 use crate::engine::EngineInner;

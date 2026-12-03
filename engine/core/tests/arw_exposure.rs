@@ -78,7 +78,7 @@ fn preview(data: &[u8], aspect: f64) -> (usize, usize, Picture) {
 /// Median of encoded luminance, and the share with every channel at least
 /// 0.98 encoded.
 fn stats(p: &Picture) -> (f32, f32) {
-    let enc = |v: f32| lopsy_core::working_space::srgb_encode(v.clamp(0.0, 1.0));
+    let enc = |v: f32| lopsy_core::colorimetry::srgb_encode(v.clamp(0.0, 1.0));
     let mut lum: Vec<f32> = p.rgb.chunks_exact(3).map(|c| enc(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])).collect();
     let white = p.rgb.chunks_exact(3).filter(|c| c.iter().all(|&v| enc(v) >= 0.98)).count() as f32 / lum.len() as f32;
     lum.sort_by(f32::total_cmp);
@@ -185,7 +185,7 @@ fn develop_defaults_match_the_cameras_preview() {
         let scene = scene_reference(&binned, &d.develop_defaults);
         let toned = lopsy_core::scene_tone::scene_tone_reference(&scene, bw as usize, bh as usize, &Default::default(), &[], &[]);
         let rendered = lopsy_core::tone::tone_reference(&toned, &tone_settings(&d.develop_defaults));
-        let out = output_reference(&rendered, bw, &OutputSettings::sdr(OutputTarget::Srgb, lopsy_core::working_space::Gamut::Rec2020, false));
+        let out = output_reference(&rendered, bw, &OutputSettings::sdr(OutputTarget::Srgb, lopsy_core::colorimetry::Gamut::Rec2020, false));
         let developed = Picture::from_rgba_encoded(bw, bh, &out).resample(jpeg.w);
         let ((med, white), (j_med, j_white)) = (stats(&developed), stats(&jpeg));
         println!("| {name} | {ev:+.2} EV | {med:.3} / {j_med:.3} | {} / {} | prepare {ms} ms |", pct(white), pct(j_white));

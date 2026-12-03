@@ -25,7 +25,7 @@ use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::band::Band;
 use lopsy_core::raw::{self, Prepared, PreparedRaw};
-use lopsy_core::working_space::Gamut;
+use lopsy_core::colorimetry::Gamut;
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;

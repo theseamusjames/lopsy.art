@@ -159,21 +159,12 @@ fn read_pixel(data: &[u8], x: usize, y: usize, width: usize, depth: PsdDepth) ->
 
 /// sRGB EOTF for f32 input (0.0-1.0 range)
 fn srgb_to_linear_f32(s: f32) -> f32 {
-    if s <= 0.04045 {
-        s / 12.92
-    } else {
-        ((s + 0.055) / 1.055).powf(2.4)
-    }
+    crate::colorimetry::srgb_decode(s)
 }
 
 /// sRGB OETF returning f32 (0.0-1.0 range), for 16-bit output
 fn linear_to_srgb_f32(c: f32) -> f32 {
-    let v = c.clamp(0.0, 1.0);
-    if v <= 0.0031308 {
-        v * 12.92
-    } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
-    }
+    crate::colorimetry::srgb_encode(c.clamp(0.0, 1.0))
 }
 
 #[cfg(test)]

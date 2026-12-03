@@ -42,7 +42,7 @@ mod raw_compare;
 use raw_compare::{best_shift, block_edges, brightness, compare, embedded_jpeg, Picture};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raw::stage::{scene_reference, tone_settings};
-use lopsy_core::working_space::Gamut;
+use lopsy_core::colorimetry::Gamut;
 use lopsy_core::raw::band::{plan_bands, Band};
 
 fn sample_dir() -> Option<PathBuf> {

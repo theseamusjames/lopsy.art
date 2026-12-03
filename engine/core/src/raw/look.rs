@@ -29,7 +29,7 @@
 //!
 //! [`prepare_with`](super::prepare_with) takes one; [`prepare`](super::prepare)
 //! uses the default. The ARW exposure match always runs through whichever
-//! curve is chosen (`arw::linear::match_develop_exposure_with`), so a
+//! curve is chosen (`raw::bayer::match_develop_exposure`), so a
 //! curve that lifts the midtones opens at a lower exposure rather than
 //! counting the lift twice.
 //!
@@ -165,7 +165,7 @@ pub fn exposure_for_curve(opening_curve: &[f32], opening_ev: f32, matched_median
     if !opening_ev.is_finite() || !matched_median.is_finite() || matched_median <= 0.0 || matched_median >= 1.0 {
         return opening_ev;
     }
-    let target = crate::working_space::srgb_decode(matched_median);
+    let target = crate::colorimetry::srgb_decode(matched_median);
     match (scene_at(opening_curve, target), scene_at(curve, target)) {
         (Some(opening), Some(other)) if opening > 0.0 && other > 0.0 => opening_ev + (other / opening).log2().clamp(-MAX_CURVE_SHIFT_EV, MAX_CURVE_SHIFT_EV),
         _ => opening_ev,
@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn the_standard_saturation_keeps_greys_and_luminance() {
         use crate::tone::{tone_reference, ToneSettings};
-        use crate::working_space::{luma, Gamut};
+        use crate::colorimetry::{luma, Gamut};
         let settings = ToneSettings { saturation: STANDARD_SATURATION, highlight_desaturation: false, curve: None, look: None, amount: 1.0, look_table: None };
         let w = luma(Gamut::Rec2020);
         let px = [0.18f32, 0.18, 0.18, 1.0, 0.4, 0.2, 0.1, 1.0, 0.05, 0.3, 0.6, 1.0];

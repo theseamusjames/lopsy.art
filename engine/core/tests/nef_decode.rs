@@ -37,7 +37,7 @@ use lopsy_core::raw::{self, RawFormatId};
 mod raw_compare;
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raw::stage::{scene_reference, tone_settings};
-use lopsy_core::working_space::Gamut;
+use lopsy_core::colorimetry::Gamut;
 use raw_compare::{best_shift, brightness, compare, shift_at, Picture};
 
 fn files() -> Vec<PathBuf> {

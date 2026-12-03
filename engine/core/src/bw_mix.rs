@@ -46,7 +46,7 @@
 
 use crate::color_mixer::{band_weights, BAND_HUES};
 use crate::look::{to_oklab, OkLabMatrices};
-use crate::working_space::{luma, Gamut};
+use crate::colorimetry::{luma, Gamut};
 
 /// Bands in a mix, in Color by hue's order: red, orange, yellow, green,
 /// aqua, blue, purple, magenta.

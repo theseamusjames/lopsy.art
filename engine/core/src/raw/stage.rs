@@ -41,7 +41,7 @@ pub fn develop_reference(linear_rgba: &[f32], settings: &RawDevelopSettings) -> 
 /// linear sRGB) followed by sRGB to Rec. 2020, row-major, so the RAW step
 /// lands in linear Rec. 2020 and colours outside sRGB are kept.
 pub fn cam_to_working(settings: &RawDevelopSettings) -> [f32; 9] {
-    use crate::working_space::{conversion, Gamut};
+    use crate::colorimetry::{conversion, Gamut};
     let s = conversion(Gamut::Srgb, Gamut::Rec2020);
     let m = &settings.cam_to_rgb;
     std::array::from_fn(|i| {
@@ -60,7 +60,7 @@ pub fn scene_reference(linear_rgba: &[f32], settings: &RawDevelopSettings) -> Ve
     let gain = settings.exposure_ev.exp2();
     crate::working_space::map_rgb(linear_rgba, |c| {
         let balanced = [c[0] * settings.wb_ratio[0], c[1] * settings.wb_ratio[1], c[2] * settings.wb_ratio[2]];
-        crate::working_space::apply(&m, balanced).map(|v| v * gain)
+        crate::colorimetry::apply(&m, balanced).map(|v| v * gain)
     })
 }
 
@@ -102,7 +102,7 @@ pub fn scene_reference_with(linear_rgba: &[f32], settings: &RawDevelopSettings, 
     let tint = controls.active_calibration().filter(|c| c.shadow_tint != 0.0).map(|c| c.shadow_gains());
     crate::working_space::map_rgb(linear_rgba, |c| {
         let balanced = [c[0] * settings.wb_ratio[0], c[1] * settings.wb_ratio[1], c[2] * settings.wb_ratio[2]];
-        let scene = crate::working_space::apply(&m, balanced).map(|v| v * gain);
+        let scene = crate::colorimetry::apply(&m, balanced).map(|v| v * gain);
         match tint {
             Some(g) => crate::camera_calibration::tint_shadows(scene, g),
             None => scene,
@@ -119,7 +119,7 @@ pub(crate) fn apply_saturation(rgb: &mut [f32], factor: f32) {
     let n = rgb.len() / 3;
     for i in 0..n {
         let o = i * 3;
-        let luma = 0.2126 * rgb[o] + 0.7152 * rgb[o + 1] + 0.0722 * rgb[o + 2];
+        let luma = crate::colorimetry::rec709_luma([rgb[o], rgb[o + 1], rgb[o + 2]]);
         rgb[o]     = luma + factor * (rgb[o]     - luma);
         rgb[o + 1] = luma + factor * (rgb[o + 1] - luma);
         rgb[o + 2] = luma + factor * (rgb[o + 2] - luma);
@@ -139,7 +139,7 @@ pub(crate) fn apply_base_curve_or_look(rgb: &mut [f32], curve: Option<&[f32]>, l
         }
         return;
     };
-    use crate::working_space::{apply, conversion, Gamut};
+    use crate::colorimetry::{apply, conversion, Gamut};
     let space = crate::film_look::LookSpace::new();
     let to_2020 = conversion(Gamut::Srgb, Gamut::Rec2020);
     let to_srgb = conversion(Gamut::Rec2020, Gamut::Srgb);

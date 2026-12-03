@@ -392,7 +392,7 @@ fn before_after_crops() {
 /// sRGB, as 16-bit PNG.
 fn write_crops(dir: &std::path::Path, path: &std::path::Path, prep: &RafMosaic, whole: &[f32]) {
     use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-    use lopsy_core::working_space::Gamut;
+    use lopsy_core::colorimetry::Gamut;
     std::fs::create_dir_all(dir).unwrap();
     let (w, h) = (prep.params.width as usize, prep.params.height as usize);
     let plain = RafRenderParams { highlight_chroma: None, ..prep.params.clone() };

@@ -17,7 +17,7 @@ use lopsy_core::raw::plane::{render_linear_band, PlaneKind};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
 use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::band::{plan_bands, Band};
-use lopsy_core::working_space::Gamut;
+use lopsy_core::colorimetry::Gamut;
 
 fn sample_files() -> Vec<PathBuf> {
     let dirs = ["LOPSY_DNG_SAMPLES", "LOPSY_RAF_SAMPLES"].iter().filter_map(|k| std::env::var(k).ok());
@@ -71,12 +71,12 @@ fn region_mean(rgba: &[f32], w: u32, h: u32, r: (f32, f32, f32, f32)) -> [f32; 3
 }
 
 fn decode_srgb(e: f32) -> f32 {
-    lopsy_core::working_space::srgb_decode(e.clamp(0.0, 1.0))
+    lopsy_core::colorimetry::srgb_decode(e.clamp(0.0, 1.0))
 }
 
 fn luminance_encoded(c: [f32; 3]) -> f32 {
     let lin = c.map(decode_srgb);
-    lopsy_core::working_space::srgb_encode(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2])
+    lopsy_core::colorimetry::srgb_encode(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2])
 }
 
 /// Box-downscale to at most `long` pixels on the long edge, 8-bit RGB.

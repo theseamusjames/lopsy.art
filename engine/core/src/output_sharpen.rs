@@ -32,11 +32,11 @@
 //! values are display-encoded already ([`Encoding::Display`]). The HDR read
 //! holds linear light ([`Encoding::Linear`]): a pixel the pass changes is
 //! encoded with the engine's extended sRGB curve
-//! ([`crate::working_space::srgb_encode`], odd about 0 and continued above
+//! ([`crate::colorimetry::srgb_encode`], odd about 0 and continued above
 //! white) before the arithmetic and decoded after, so it is sharpened as
 //! the SDR picture is.
 
-use crate::working_space::{srgb_decode, srgb_encode};
+use crate::colorimetry::{srgb_decode, srgb_encode};
 
 /// How far a tap reaches from the pixel it sharpens, in pixels: the 7 × 7
 /// blur's half width, and what a tile's apron grows by
@@ -44,7 +44,7 @@ use crate::working_space::{srgb_decode, srgb_encode};
 pub const REACH: u32 = 3;
 
 /// The luma weights, on the encoded R, G and B.
-pub const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
+pub const LUMA: [f32; 3] = crate::colorimetry::REC709_LUMA;
 
 pub const AMOUNT_MAX: f32 = 4.0;
 pub const SIGMA_MIN: f32 = 0.3;

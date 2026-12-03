@@ -35,7 +35,7 @@ use lopsy_core::raw::stage::{scene_reference, tone_settings};
 use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::band::Band;
 use lopsy_core::raw::{self, plane, OpeningLook, Prepared, PreparedRaw};
-use lopsy_core::working_space::{srgb_encode, Gamut};
+use lopsy_core::colorimetry::{srgb_encode, Gamut};
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
@@ -179,7 +179,7 @@ fn the_map_is_the_same_under_bands_binning_and_orientation() {
 /// blue the sRGB conversion would clip does not count as white.
 fn stats(p: &Picture, gamut: Gamut) -> (f32, f32) {
     let enc = |v: f32| srgb_encode(v.clamp(0.0, 1.0));
-    let y = lopsy_core::working_space::luma(gamut);
+    let y = lopsy_core::colorimetry::luma(gamut);
     let mut lum: Vec<f32> = p.rgb.chunks_exact(3).map(|c| enc(y[0] * c[0] + y[1] * c[1] + y[2] * c[2])).collect();
     let white = p.rgb.chunks_exact(3).filter(|c| c.iter().any(|&v| enc(v) * 255.0 + 0.5 >= 255.0)).count() as f32 / lum.len() as f32;
     let mid = lum.len() / 2;

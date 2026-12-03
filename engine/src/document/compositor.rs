@@ -2833,7 +2833,7 @@ fn apply_clipping_warning(engine: &mut EngineInner) -> Result<(), String> {
     let margin = if engine.develop.working_space.is_some() { 0.5 / 255.0 } else { 0.0 };
     // Exactly 1 otherwise: the sRGB curve at 1 rounds a hair under it.
     let white = if engine.develop.working_space.is_some() && crate::develop::output::live_is_hdr(engine) {
-        lopsy_core::working_space::srgb_encode(crate::develop::output::live_peak(engine))
+        lopsy_core::colorimetry::srgb_encode(crate::develop::output::live_peak(engine))
     } else {
         1.0
     };
