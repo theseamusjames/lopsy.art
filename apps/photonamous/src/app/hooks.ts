@@ -3,10 +3,9 @@
 import { useDeferredValue, useEffect, useState, useSyncExternalStore } from 'react';
 import type { Asset, AssetId, LibrarySession, LibraryView, PreviewRef, SyncStatus, Version } from '@lopsy/photos-core/library/types';
 import type { ImportItemState, ImportJob, ImportProgress } from '@lopsy/photos-core/import/types';
-import type { ExportJob, ExportProgress } from './backend';
+import type { ExportJob, ExportProgress, Library } from './backend';
 import type { DownloadProgress, OriginalsDownload } from '@lopsy/photos-core/cache/keep-originals';
 import { awaitsPreviews, type PreviewRefresher, type PreviewRefreshProgress } from './preview-refresh';
-import { getBackend } from './backend-registry';
 import { useUi } from './store';
 import { listExportPresets, listPresets } from '../library/presets-list';
 import type { ExportPreset, Preset } from '@lopsy/photos-core/library/types';
@@ -38,6 +37,20 @@ export function useSession(): LibrarySession {
     return connection.session;
   }
   if (lastSession) return lastSession;
+  throw new Error('No library is open');
+}
+
+/** The library last open, for the same reason as `lastSession`. */
+let lastLibrary: Library | null = null;
+
+/** What the backend does for the open library, bound to it (backend.ts `Library`); kept while it closes as `useSession` is. */
+export function useLibrary(): Library {
+  const connection = useUi((s) => s.connection);
+  if (connection) {
+    lastLibrary = connection.library;
+    return connection.library;
+  }
+  if (lastLibrary) return lastLibrary;
   throw new Error('No library is open');
 }
 
@@ -223,7 +236,7 @@ export interface PreviewUrlOptions {
  * preview, before the read's turn has come.
  */
 export function usePreviewUrl(ref: PreviewRef | null, size: 'thumb' | 'screen', options: PreviewUrlOptions = {}): string | null {
-  const session = useSession();
+  const library = useLibrary();
   const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null);
   const key = ref ? `${ref.fileId}|${ref.recipeHash}` : null;
   const peeked = ref ? peekPreviewUrl(size, ref) : undefined;
@@ -232,7 +245,7 @@ export function usePreviewUrl(ref: PreviewRef | null, size: 'thumb' | 'screen', 
   useEffect(() => {
     if (!ref || !key || peeked || !load) return;
     let live = true;
-    const request = requestPreviewUrl(session, size, ref, position ?? null, list);
+    const request = requestPreviewUrl(library, size, ref, position ?? null, list);
     request.promise
       .then((url) => {
         if (live) setLoaded({ key, url });
@@ -246,7 +259,7 @@ export function usePreviewUrl(ref: PreviewRef | null, size: 'thumb' | 'screen', 
     };
     // The key stands for the ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, size, key, peeked, load, position, list]);
+  }, [library, size, key, peeked, load, position, list]);
 
   if (peeked) return peeked;
   return loaded && loaded.key === key ? loaded.url : null;
@@ -292,9 +305,9 @@ export function usePreviewRefresh(refresher: PreviewRefresher | null): PreviewRe
  * previews (the fake library), and once a render has failed.
  */
 export function useAwaitsPreviews(version: Version | undefined): boolean {
-  const session = useUi((s) => s.connection?.session ?? null);
+  const library = useUi((s) => s.connection?.library ?? null);
   const awaits = useLibrarySelector((view) => version !== undefined && awaitsPreviews(view, version));
-  const refresher = session ? getBackend().getPreviewRefresh(session) : null;
+  const refresher = library ? library.previews.refresher() : null;
   const failed = useSyncExternalStore(
     refresher ? (l) => refresher.subscribe(l) : noSubscribe,
     () => (refresher && version ? refresher.hasFailed(version.id) : false),

@@ -1,7 +1,6 @@
 import { useId, useRef, useState, type ChangeEvent } from 'react';
 import { Copy, Download, FolderOpen, Images, TriangleAlert, X } from 'lucide-react';
 import { missingFilesText, type InterruptedImport as Summary } from '@lopsy/photos-core/import/interrupted';
-import { getBackend } from '../../app/backend-registry';
 import { downloadBlob } from '../../app/download';
 import { useUi } from '../../app/store';
 import { showToast } from '../../app/toasts';
@@ -24,7 +23,7 @@ const ACCEPT = photoAccept(['.xmp']);
  */
 export function InterruptedImport() {
   const summary = useUi((s) => s.interruptedImport);
-  const session = useUi((s) => s.connection?.session ?? null);
+  const library = useUi((s) => s.connection?.library ?? null);
   const askImport = useUi((s) => s.askImport);
   const [showList, setShowList] = useState(false);
   const filesRef = useRef<HTMLInputElement>(null);
@@ -40,7 +39,7 @@ export function InterruptedImport() {
       {said?.words ?? ''}
     </p>
   );
-  if (!summary || !session) return voice;
+  if (!summary || !library) return voice;
 
   const onPicked = (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
@@ -56,8 +55,8 @@ export function InterruptedImport() {
   };
   const dismiss = () => {
     useUi.getState().setInterruptedImport(null);
-    getBackend()
-      .dismissInterruptedImport(session)
+    library.imports
+      .dismissInterrupted()
       .catch((error: unknown) => console.warn('The interrupted import could not be dismissed', error));
   };
 

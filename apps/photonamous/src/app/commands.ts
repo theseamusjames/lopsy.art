@@ -5,7 +5,7 @@
 
 import type { AlbumId, AlbumMember, AssetId, ColorLabel, Json, LibraryHistory, LibrarySession, Rating, VersionId } from '@lopsy/photos-core/library/types';
 import { OPS_PER_WRITE, recipeFields } from '@lopsy/photos-core/library/session';
-import { getBackend } from './backend-registry';
+import type { Library } from './backend';
 import { openInLopsy, reportLopsyRefusal } from './lopsy-handoff';
 import { isDevelopable } from '../library/develop-source';
 import { itemAssets, itemForVersion, itemVersionId, nextVersionName, parseItem, versionsByAsset, type ItemId } from '../library/items';
@@ -26,6 +26,12 @@ function session(): LibrarySession {
   const connection = useUi.getState().connection;
   if (!connection) throw new Error('No library is open');
   return connection.session;
+}
+
+function library(): Library {
+  const connection = useUi.getState().connection;
+  if (!connection) throw new Error('No library is open');
+  return connection.library;
 }
 
 /**
@@ -179,10 +185,10 @@ export function rememberDelete(assetIds: readonly AssetId[]): void {
 
 /** Brings deleted photos back with their files (the delete's Undo). */
 export async function undoDelete(assetIds: readonly AssetId[]): Promise<void> {
-  const s = session();
+  const files = library().files;
   if (lastDelete && lastDelete.assetIds === assetIds) lastDelete = null;
   try {
-    await getBackend().untrashAssets(s, assetIds);
+    await files.untrash(assetIds);
     const first = assetIds[0];
     if (first !== undefined) useUi.getState().setSelection(selectOne(first));
     showToast(`Brought back ${assetIds.length === 1 ? 'the photo' : plural(assetIds.length, 'photo')} from the trash.`, 3000);
@@ -306,7 +312,7 @@ export function pasteEdits(): void {
 /** Edit in Lopsy for the focused tile's version (from the click, so the browser lets the tab open). */
 export function openFocusedInLopsy(): void {
   const target = primaryVersion();
-  if (target !== null) openInLopsy(session(), target.assetId, target.versionId);
+  if (target !== null) openInLopsy(library(), target.assetId, target.versionId);
 }
 
 /** A press of Edit in Lopsy while it is unavailable for the photo the one-photo commands act on: reports the refusal. */
@@ -511,7 +517,7 @@ export function openEdit(): void {
   const versionId = itemVersionId(id, view);
   if (!asset || versionId === null) return;
   // A Lopsy document is edited on its flattened render; one saved without a render can only open in Lopsy.
-  if (!isDevelopable(asset)) return openInLopsy(s, assetId);
+  if (!isDevelopable(asset)) return openInLopsy(library(), assetId);
   useUi.getState().setEditing({ assetId, versionId });
 }
 

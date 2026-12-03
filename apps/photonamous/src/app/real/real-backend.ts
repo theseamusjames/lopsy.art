@@ -58,6 +58,7 @@ import {
   type PhotosBackend,
   type ReconnectOffer,
   type StorageChoice,
+  libraryOf,
 } from '../backend';
 import { setExportRendererFactory } from '../export-renderer-registry';
 import { createEngineExportRenderer, type EngineRenderer, type ExportPreview, type ExportPreviewOptions } from '../../engine/export-renderer';
@@ -409,7 +410,7 @@ export class RealBackend implements PhotosBackend {
         },
       );
     }
-    return { session, accountLabel: libraryLabel(kind, opened.label) };
+    return { session, accountLabel: libraryLabel(kind, opened.label), library: libraryOf(this, session) };
   }
 
   /** The trash job for a library: carries on with what a closed tab left, guards leaving the page, and says what failed. */

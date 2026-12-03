@@ -29,6 +29,7 @@ import {
   type PhotosBackend,
   type ReconnectOffer,
   type StorageChoice,
+  libraryOf,
 } from '../backend';
 import { baseNameOf, extensionOf, isPhotoFile, isRawFile } from '../../import/import-summary';
 import { MIME_TYPES, formatFromExtension } from '@lopsy/photos-core/library/formats';
@@ -239,7 +240,7 @@ export class FakeBackend implements PhotosBackend {
     await new Promise((r) => setTimeout(r, 400));
     const session = new FakeSession(kind === 'google-drive' ? 'google-drive' : kind, LABELS[kind]);
     seedLibrary(session, this.seedCount);
-    return { session, accountLabel: libraryLabel(kind, LABELS[kind]) };
+    return { session, accountLabel: libraryLabel(kind, LABELS[kind]), library: libraryOf(this, session) };
   }
 
   startImport(files: readonly File[], session: LibrarySession, options: Partial<ImportOptions> = {}): ImportJob {

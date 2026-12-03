@@ -18,8 +18,7 @@ import { create } from 'zustand';
 import { readPrintProfiles, type NewPrintProfile, type PrintProfile } from '@lopsy/photos-core/library/print-profiles';
 import type { DevelopEngine } from '../engine/develop-engine';
 import type { PrintIntent } from '../engine/print-intent';
-import { getBackend } from '../app/backend-registry';
-import { useLibraryView, useSession } from '../app/hooks';
+import { useLibrary, useLibraryView } from '../app/hooks';
 import { showErrorToast } from '../app/toasts';
 
 /** Where the Edit view's printer profiles are kept. */
@@ -60,17 +59,17 @@ export const usePrintPreview = create<PrintPreviewState>()((set) => ({
 
 /** The library's kept profiles, as a shelf for the Edit view. */
 export function useLibraryPrintShelf(): PrintProfileShelf {
-  const session = useSession();
+  const library = useLibrary();
   const view = useLibraryView();
   const profiles = useMemo(() => readPrintProfiles(view), [view]);
   return useMemo(
     () => ({
       profiles,
-      add: (profile) => getBackend().addPrintProfile(session, profile),
-      read: (profile) => getBackend().readPrintProfile(session, profile),
-      remove: (profile) => getBackend().removePrintProfile(session, profile),
+      add: (profile) => library.profiles.addPrint(profile),
+      read: (profile) => library.profiles.readPrint(profile),
+      remove: (profile) => library.profiles.removePrint(profile),
     }),
-    [session, profiles],
+    [library, profiles],
   );
 }
 

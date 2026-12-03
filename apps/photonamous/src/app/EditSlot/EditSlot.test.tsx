@@ -6,7 +6,7 @@ import type { AssetId, NewAsset, VersionId } from '@lopsy/photos-core/library/ty
 import { DEFAULT_RECIPE, PIPELINE_VERSION, addArea, strokeValues } from '@lopsy/photos-core/library/recipe';
 import type { EditViewProps } from '../../edit/EditView/EditView';
 import { versionItemId } from '../../library/items';
-import { setBackend } from '../backend-registry';
+import { connectionFor, setBackend } from '../backend-registry';
 import { FakeBackend } from '../fake/fake-backend';
 import { FakeSession } from '../fake/fake-session';
 import { openInLopsy } from '../lopsy-handoff';
@@ -81,7 +81,7 @@ beforeEach(() => {
   setBackend(new FakeBackend(0));
   session = new FakeSession('memory', 'Test');
   act(() => {
-    useUi.getState().setConnection({ session, accountLabel: 'Test' });
+    useUi.getState().setConnection(connectionFor(session, 'Test'));
     useUi.setState({ expandedBursts: new Set() });
   });
   rendered.props = null;
@@ -185,7 +185,7 @@ describe('a Lopsy document saved without a render, asked for in the Edit view', 
     const id = showPoster();
     const open = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Open in Lopsy');
     act(() => open?.click());
-    expect(openInLopsy).toHaveBeenCalledWith(session, id);
+    expect(openInLopsy).toHaveBeenCalledWith(expect.objectContaining({ session }), id);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

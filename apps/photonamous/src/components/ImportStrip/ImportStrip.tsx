@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, LogIn, TriangleAlert, X } from 'lucide-react';
 import { useImportProgress, useLibrarySelector } from '../../app/hooks';
 import { useUi } from '../../app/store';
-import { getBackend } from '../../app/backend-registry';
 import { startImportJob } from '../../app/import-job';
 import { endedCleanly, estimateLeft, importedPairHalves, importHeadline, importStats, signInHeadline } from '../../import/import-progress';
 import { plural } from '../../import/import-summary';
@@ -45,11 +44,11 @@ export function ImportStrip() {
   }, [running]);
 
   const resume = () => {
-    const session = useUi.getState().connection?.session;
-    if (!session) return;
-    getBackend()
-      .resumeImports(session)
-      .then((next) => (next ? startImportJob(session, next) : setImportJob(null)))
+    const library = useUi.getState().connection?.library;
+    if (!library) return;
+    library.imports
+      .resume()
+      .then((next) => (next ? startImportJob(library.session, next) : setImportJob(null)))
       .catch((error: unknown) => console.warn('The import could not be resumed', error));
   };
 

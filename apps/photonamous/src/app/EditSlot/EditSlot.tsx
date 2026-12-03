@@ -15,8 +15,7 @@ import { useUi } from '../store';
 import { useOrderedIds, usePresets, usePreviewUrl } from '../hooks';
 import { EditView } from '../../edit/EditView/EditView';
 import { EditNotice } from '../../edit/EditNotice/EditNotice';
-import { getBackend } from '../backend-registry';
-import { useLibrarySelector, useSession } from '../hooks';
+import { useLibrary, useLibrarySelector, useSession } from '../hooks';
 import { lopsyRefusalHere, openInLopsy, reportLopsyRefusal } from '../lopsy-handoff';
 import { showErrorToast, showToast } from '../toasts';
 import { formatBytes } from '../../import/import-summary';
@@ -43,6 +42,7 @@ interface Download {
 /** The Edit view, wired to the library: the original from the device cache, edits and previews into the session. */
 export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   const session = useSession();
+  const library = useLibrary();
   // Only this photo's own data re-renders the slot: another photo's rating or preview leaves the Edit view alone.
   const asset = useLibrarySelector((v) => v.assets.get(assetId));
   const version = useLibrarySelector((v) => v.versions.get(versionId));
@@ -68,10 +68,10 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   const pinned = asset && asset.kind !== 'document' ? asset : null;
   useEffect(() => {
     if (!pinned) return;
-    return getBackend().pinOriginal(session, pinned);
+    return library.originals.pin(pinned);
     // Pin by identity of the file, not of the asset object (marks change it).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, pinned?.sha256]);
+  }, [library, pinned?.sha256]);
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -84,7 +84,7 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
       try {
         // Development builds only (`?original-delay=N`): an original that takes as long to come as one from Drive.
         await waitOriginalDelay(controller.signal);
-        return await getBackend().loadOriginal(session, a, {
+        return await library.originals.load(a, {
           signal: controller.signal,
           onProgress: (loaded, total) => setDownload({ loaded, total: total ?? a.byteSize }),
         });
@@ -92,7 +92,7 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
         setDownload(null);
       }
     },
-    [session],
+    [library],
   );
 
   const onEdit = useCallback(
@@ -106,14 +106,12 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   const writeRefusal = useWriteRefusal(session);
   const onPreviewRendered = useCallback(
     (previews: { thumb: Blob; screen: Blob; recipeHash: string }) => {
-      getBackend()
-        .storeEditPreviews(session, versionId, previews)
-        .catch((error: unknown) => {
-          console.warn('The edited previews could not be saved', error);
-          showErrorToast('The edited thumbnail could not be saved; the grid shows the old one for now.');
-        });
+      library.previews.storeEdit(versionId, previews).catch((error: unknown) => {
+        console.warn('The edited previews could not be saved', error);
+        showErrorToast('The edited thumbnail could not be saved; the grid shows the old one for now.');
+      });
     },
-    [session, versionId],
+    [library, versionId],
   );
 
   const onSelectVersion = useCallback((id: VersionId) => setEditing({ assetId, versionId: id }), [setEditing, assetId]);
@@ -159,13 +157,13 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   // through the backend, so on Drive each waits for sign-in rather than failing (the Profile menu says so).
   const cameraProfileStore = useMemo<CameraProfileStore>(
     () => ({
-      list: () => getBackend().listCameraProfiles(session),
-      read: (ref) => getBackend().readCameraProfile(session, ref),
-      add: (bytes, info) => getBackend().addCameraProfile(session, bytes, info),
-      remove: (ref) => getBackend().removeCameraProfile(session, ref),
-      trashName: session.adapter.kind === 'google-drive' ? 'Google Drive’s trash' : 'the trash',
+      list: () => library.profiles.listCamera(),
+      read: (ref) => library.profiles.readCamera(ref),
+      add: (bytes, info) => library.profiles.addCamera(bytes, info),
+      remove: (ref) => library.profiles.removeCamera(ref),
+      trashName: library.session.adapter.kind === 'google-drive' ? 'Google Drive’s trash' : 'the trash',
     }),
-    [session],
+    [library],
   );
   const onCopyEdits = useCallback(
     (copied: CopiedEdits) => {
@@ -193,7 +191,7 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
           label: 'Open in Lopsy',
           icon: <Paintbrush size={14} />,
           onClick: () => {
-            openInLopsy(session, asset.id);
+            openInLopsy(library, asset.id);
             onClose();
           },
         }}
@@ -232,7 +230,7 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
         writeRefusal={writeRefusal}
         onClose={onClose}
         isUnderAppHeader
-        onEditInLopsy={() => openInLopsy(session, assetId, versionId)}
+        onEditInLopsy={() => openInLopsy(library, assetId, versionId)}
         editInLopsyUnavailable={lopsyRefusalHere(asset)}
         onEditInLopsyRefused={() => reportLopsyRefusal(asset)}
         onPreviewRendered={onPreviewRendered}

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Keyboard, LoaderCircle, LogOut, Settings, TriangleAlert } from 'lucide-react';
-import { getBackend } from '../../app/backend-registry';
 import { LOCK_LOST_MESSAGE } from '@lopsy/photos-core/library/lock';
 import { useSyncStatus } from '../../app/hooks';
 import { reconnect, signInWords, useReconnecting, useSignInState } from '../../app/reconnect';
@@ -75,7 +74,7 @@ export function Header() {
   const signOut = async () => {
     setLeaving(true);
     try {
-      await getBackend().disconnect(connection.session);
+      await connection.library.close();
     } finally {
       clearPreviewCache();
       useUi.getState().setConnection(null);

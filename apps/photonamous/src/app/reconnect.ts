@@ -7,8 +7,7 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import type { SignInState } from '@lopsy/photos-core/auth/types';
-import { getBackend } from './backend-registry';
-import { useSession } from './hooks';
+import { useLibrary } from './hooks';
 import { useUi } from './store';
 import { showToast } from './toasts';
 
@@ -21,11 +20,11 @@ function setReconnecting(value: boolean): void {
 
 /** Opens Google's window; call straight from a click (reauthorize asks before it awaits anything). */
 export function reconnect(): void {
-  const session = useUi.getState().connection?.session;
-  if (!session || reconnecting) return;
+  const library = useUi.getState().connection?.library;
+  if (!library || reconnecting) return;
   setReconnecting(true);
-  getBackend()
-    .reauthorize(session)
+  library.signIn
+    .reauthorize()
     .catch((error: unknown) => {
       console.warn('Google Drive was not reconnected', error);
       showToast(`${error instanceof Error ? error.message : String(error)} What waits for it carries on once you reconnect.`, 12_000);
@@ -43,9 +42,9 @@ export function useReconnecting(): boolean {
 
 /** Whether the open library's sign-in needs the person ('needed', 'renew') or not ('ok'). */
 export function useSignInState(): SignInState {
-  const session = useSession();
-  const subscribe = useCallback((listener: () => void) => getBackend().subscribeSignIn(session, listener), [session]);
-  return useSyncExternalStore(subscribe, () => getBackend().signInState(session));
+  const { signIn } = useLibrary();
+  const subscribe = useCallback((listener: () => void) => signIn.subscribe(listener), [signIn]);
+  return useSyncExternalStore(subscribe, () => signIn.state());
 }
 
 /** What the header's Reconnect says it is for. */

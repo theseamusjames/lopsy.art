@@ -10,10 +10,10 @@
  * those passed by before their turn are never read either.
  */
 
-import type { LibrarySession, PreviewRef } from '@lopsy/photos-core/library/types';
+import type { PreviewRef } from '@lopsy/photos-core/library/types';
 import { LruCache } from '../library/lru';
 import { MAIN_LIST, ReadQueue, type ReadPosition, type ReadRequest, type ReadView } from '../library/read-queue';
-import { getBackend } from './backend-registry';
+import type { Library } from './backend';
 
 type Size = 'thumb' | 'screen';
 
@@ -60,7 +60,7 @@ export function peekPreviewUrl(size: Size, ref: PreviewRef): string | undefined 
  * (`isReadDropped`).
  */
 export function requestPreviewUrl(
-  session: LibrarySession,
+  library: Library,
   size: Size,
   ref: PreviewRef,
   position: ReadPosition = null,
@@ -72,8 +72,8 @@ export function requestPreviewUrl(
   return queues[size].request(
     key,
     () =>
-      getBackend()
-        .readPreview(session, ref)
+      library.previews
+        .read(ref)
         .then((blob) => {
           const url = URL.createObjectURL(blob);
           caches[size].set(key, url);
@@ -84,10 +84,6 @@ export function requestPreviewUrl(
   );
 }
 
-/** A preview's URL, for an asker that waits for it whatever happens. */
-export function loadPreviewUrl(session: LibrarySession, size: Size, ref: PreviewRef): Promise<string> {
-  return requestPreviewUrl(session, size, ref).promise;
-}
 
 /**
  * The items in view in `list` (indices, both inclusive; the grid's unless

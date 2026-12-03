@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { LibrarySession } from '@lopsy/photos-core/library/types';
+import type { Library } from './backend';
 import { HandoffError } from '@lopsy/handoff/channel';
 import { recordingTracker } from '@lopsy/tracking/tracker';
 import { handoffFailureMessage, isReceivePage, lopsyRefusal, openInLopsy, receiverMessage, reportLopsyRefusal, savedMessage } from './lopsy-handoff';
@@ -67,7 +68,7 @@ describe('Lopsy handoff words', () => {
   it('Edit in Lopsy refuses such a photo with that sentence, handing nothing over', () => {
     const asset = { id: 'a1', kind: 'original', width: 17504, height: 3440, primaryVersionId: 'v1' };
     const session = { getView: () => ({ assets: new Map([['a1', asset]]) }) } as unknown as LibrarySession;
-    openInLopsy(session, 'a1');
+    openInLopsy({ session } as unknown as Library, 'a1');
     expect(editInLopsy).not.toHaveBeenCalled();
     expect(showErrorToast).toHaveBeenCalledWith('This photo is 17504 × 3440 pixels, larger than Lopsy can open on this device (16382 on a side).');
   });
@@ -80,9 +81,10 @@ describe('Edit in Lopsy refused', () => {
     try {
       const asset = { id: 'tracked-1', kind: 'original', width: 17504, height: 3440, primaryVersionId: 'v1', format: 'raf', fileName: 'Ada Lovelace.RAF' };
       const session = { getView: () => ({ assets: new Map([['tracked-1', asset]]) }) } as unknown as LibrarySession;
-      openInLopsy(session, 'tracked-1');
+      const library = { session } as unknown as Library;
+      openInLopsy(library, 'tracked-1');
       reportLopsyRefusal(asset as unknown as Parameters<typeof reportLopsyRefusal>[0]);
-      openInLopsy(session, 'tracked-1');
+      openInLopsy(library, 'tracked-1');
       expect(tracker.calls).toEqual([
         {
           event: 'file_error',

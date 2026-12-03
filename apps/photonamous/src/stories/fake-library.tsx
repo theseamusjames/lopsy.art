@@ -5,7 +5,7 @@
  */
 
 import type { Decorator } from '@storybook/react-vite';
-import { setBackend } from '../app/backend-registry';
+import { connectionFor, setBackend } from '../app/backend-registry';
 import { FakeBackend } from '../app/fake/fake-backend';
 import { seedLibrary } from '../app/fake/fake-seed';
 import { FakeSession } from '../app/fake/fake-session';
@@ -33,7 +33,7 @@ export function fakeAssetIds(n: number): string[] {
 export const withFakeLibrary: Decorator = (Story) => {
   const session = fakeLibrary();
   if (useUi.getState().connection?.session !== session) {
-    useUi.getState().setConnection({ session, accountLabel: 'This browser' });
+    useUi.getState().setConnection(connectionFor(session, 'This browser'));
   }
   return <Story />;
 };
@@ -43,7 +43,7 @@ export const withFakeDriveLibrary: Decorator = (Story) => {
   fakeLibrary();
   driveLibrary ??= new FakeSession('google-drive', 'Google Drive');
   if (useUi.getState().connection?.session !== driveLibrary) {
-    useUi.getState().setConnection({ session: driveLibrary, accountLabel: 'Google Drive' });
+    useUi.getState().setConnection(connectionFor(driveLibrary, 'Google Drive'));
   }
   return <Story />;
 };

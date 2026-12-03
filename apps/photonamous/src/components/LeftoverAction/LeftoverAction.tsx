@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import type { FileId } from '@lopsy/photos-core/storage/types';
 import { messageOf } from '@lopsy/photos-core/message-of';
-import { getBackend } from '../../app/backend-registry';
-import { useSession } from '../../app/hooks';
+import { useLibrary } from '../../app/hooks';
 import { showErrorToast, showToast } from '../../app/toasts';
 import { plural } from '../../import/import-summary';
 import { Button } from '../Button/Button';
@@ -17,13 +16,13 @@ interface LeftoverActionProps {
 
 /** Check library's Move to trash, for originals a failed delete left behind. */
 export function LeftoverAction({ leftovers, disabled = false, onDone }: LeftoverActionProps) {
-  const session = useSession();
+  const library = useLibrary();
   const [busy, setBusy] = useState(false);
   if (leftovers.length === 0) return null;
   const run = async () => {
     setBusy(true);
     try {
-      const moved = await getBackend().trashLeftovers(session, leftovers);
+      const moved = await library.files.trashLeftovers(leftovers);
       showToast(`Moved ${plural(moved, 'original')} of deleted photos to the trash.`);
     } catch (e) {
       showErrorToast(messageOf(e));

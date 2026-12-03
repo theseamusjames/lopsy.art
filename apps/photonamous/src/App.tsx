@@ -48,11 +48,11 @@ export function App() {
       .connect(kind, options)
       .then((c) => {
         // A page Lopsy opened to save into the library answers it before anything else.
-        startReceiving(c.session);
+        startReceiving(c.library);
         useUi.getState().setConnection(c);
         // Imports a reload interrupted carry on, shown in the strip.
-        getBackend()
-          .resumeImports(c.session)
+        c.library.imports
+          .resume()
           .then((job) => {
             if (job) startImportJob(c.session, job);
             // And what could not carry on: one summary, for choosing those files again.

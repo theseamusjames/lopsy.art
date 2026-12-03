@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { getBackend } from '../../app/backend-registry';
-import { useSession } from '../../app/hooks';
+import { useLibrary } from '../../app/hooks';
 import { loadDriveAddMode, loadDrivePicker, saveDriveAddMode, saveDrivePicker, type DriveAddMode } from '../../app/device-settings';
 import { blocksCrossSiteCookies, chooseDrivePicker, type DrivePicker } from '../../import/drive-picker';
 import { SettingsSection } from '../SettingsSection/SettingsSection';
@@ -8,10 +7,10 @@ import form from '../SettingsSection/settings-form.module.css';
 
 /** Settings > Cloud provider for a Google Drive library: whether added photos are moved, and where Google's file picker opens. */
 export function DriveProviderSettings() {
-  const session = useSession();
+  const library = useLibrary();
   const [driveMode, setDriveMode] = useState<DriveAddMode>(loadDriveAddMode);
   /** Offered only where there is a choice: a build that can show Google's Picker in the page. */
-  const canPickInPage = getBackend().canPickDriveInPage(session);
+  const canPickInPage = library.imports.canPickDriveInPage();
   const [drivePicker, setDrivePicker] = useState<DrivePicker>(() =>
     chooseDrivePicker({ pageAvailable: canPickInPage, remembered: loadDrivePicker(), blocksCrossSiteCookies: blocksCrossSiteCookies() }),
   );

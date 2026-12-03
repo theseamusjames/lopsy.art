@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { RepairReport } from '@lopsy/photos-core/library/repair';
 import type { KeepOriginals } from '@lopsy/photos-core/cache/keep-originals';
 import { requestPersistentStorage, storagePersistence, type StoragePersistence } from '@lopsy/photos-core/cache/persistent-storage';
-import { getBackend } from '../../app/backend-registry';
 import type { DeviceInfo } from '../../app/backend';
-import { useSession } from '../../app/hooks';
+import { useLibrary } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { startImportJob } from '../../app/import-job';
 import { messageOf } from '@lopsy/photos-core/message-of';
@@ -76,7 +75,7 @@ interface DataSettingsProps {
  * health. Check library's progress and findings are announced.
  */
 export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
-  const session = useSession();
+  const library = useLibrary();
   const closeDialog = useUi((s) => s.closeDialog);
   const [clearing, setClearing] = useState(false);
   const [cleared, setCleared] = useState('');
@@ -84,22 +83,22 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
   const [report, setReport] = useState<RepairReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const checkRef = useRef<HTMLButtonElement>(null);
-  const [keep, setKeep] = useState<KeepOriginals | null>(() => getBackend().getKeepOriginals(session));
+  const [keep, setKeep] = useState<KeepOriginals | null>(() => library.originals.keep());
   /** The library is in this browser already: there are no copies to keep or clear. */
   const keepsNothing = device?.cacheBytes === null;
 
   const chooseKeep = (mode: KeepOriginals) => {
     setKeep(mode);
-    getBackend()
-      .setKeepOriginals(session, mode)
+    library.originals
+      .setKeep(mode)
       .then(onDeviceChange)
       .catch((e: unknown) => setError(messageOf(e)));
   };
 
   const clear = async () => {
     setClearing(true);
-    const isCleared = await getBackend()
-      .clearDeviceCache(session)
+    const isCleared = await library.device
+      .clearCache()
       .then(
         () => true,
         (e: unknown) => {
@@ -117,7 +116,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
     setChecking(true);
     setError(null);
     try {
-      setReport(await getBackend().checkLibrary(session));
+      setReport(await library.files.check());
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -131,7 +130,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
     if (!report) return;
     setChecking(true);
     try {
-      await getBackend().restoreOriginals(session, report.trashed);
+      await library.originals.restore(report.trashed);
     } catch (e) {
       setError(messageOf(e));
     }
@@ -140,7 +139,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
 
   const addOrphans = () => {
     if (!report) return;
-    startImportJob(session, getBackend().addOrphans(session, report.orphans));
+    startImportJob(library.session, library.imports.addOrphans(report.orphans));
     closeDialog();
   };
 

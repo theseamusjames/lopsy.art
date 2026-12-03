@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
+import { connectionFor } from '../../app/backend-registry';
 import { FakeSession } from '../../app/fake/fake-session';
 import { ErrorBoundary } from './ErrorBoundary';
 
@@ -38,7 +39,7 @@ describe('useSession while the library closes', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const session = new FakeSession('browser', 'This browser');
-    act(() => useUi.getState().setConnection({ session, accountLabel: 'This browser' }));
+    act(() => useUi.getState().setConnection(connectionFor(session, 'This browser')));
     const root = createRoot(host);
     act(() => root.render(<ErrorBoundary><SessionLabel /></ErrorBoundary>));
     expect(host.textContent).toBe('This browser');
