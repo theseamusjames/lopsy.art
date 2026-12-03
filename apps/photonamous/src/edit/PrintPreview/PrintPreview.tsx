@@ -2,8 +2,8 @@ import { useId, useRef, useState, type ChangeEvent } from 'react';
 import { ChevronDown, Printer } from 'lucide-react';
 import { handleRadioKeys, radioTabIndex } from '@lopsy/ui/a11y/radio-keys';
 import { MAX_PRINT_PROFILE_BYTES, printProfileName } from '@lopsy/photos-core/library/print-profiles';
-import { Button } from '../../components/Button/Button';
-import { IconButton } from '../../components/IconButton/IconButton';
+import { Button } from '@lopsy/ui/Button';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { Popover } from '../../components/Popover/Popover';
 import { track } from '../../app/track';
 import { printProfileFileError } from '../../app/file-error-events';
@@ -114,7 +114,7 @@ export function PrintPreview({ shelf, isDisabled = false, unavailable, describe 
   return (
     <div className={styles.control}>
       <IconButton
-        size="sm"
+        size={24}
         className={styles.toggle}
         label="Preview a print"
         title={unavailable ?? title}
@@ -127,7 +127,7 @@ export function PrintPreview({ shelf, isDisabled = false, unavailable, describe 
       />
       <div className={styles.anchor}>
         <IconButton
-          size="sm"
+          size={24}
           className={styles.more}
           label="Print preview options"
           icon={<ChevronDown size={14} aria-hidden />}

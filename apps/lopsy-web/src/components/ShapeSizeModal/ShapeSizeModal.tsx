@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import styles from './ShapeSizeModal.module.css';
 import { clampDocumentSide } from '../../utils/document-size';
 import { getMaxDocumentSide } from '../../engine-wasm/gpu-limits';

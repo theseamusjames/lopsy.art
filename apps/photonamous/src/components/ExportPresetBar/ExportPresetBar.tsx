@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pencil, Save, Trash2 } from 'lucide-react';
 import type { ExportPreset } from '@lopsy/photos-core/library/types';
-import { Button } from '../Button/Button';
-import { IconButton } from '../IconButton/IconButton';
+import { Button } from '@lopsy/ui/Button';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { focusedElement } from '@lopsy/ui/a11y/focus-trap';
 import styles from './ExportPresetBar.module.css';
 
@@ -105,11 +105,11 @@ export function ExportPresetBar({ presets, selectedId, disabled, onPick, onSave,
           </option>
         ))}
       </select>
-      <IconButton size="sm" label="Save these settings as a preset" icon={<Save size={13} />} disabled={disabled} onClick={() => setMode('saving')} />
+      <IconButton size={24} label="Save these settings as a preset" icon={<Save size={13} />} disabled={disabled} onClick={() => setMode('saving')} />
       {selected && (
         <>
           <IconButton
-            size="sm"
+            size={24}
             label={`Rename ${selected.name}`}
             icon={<Pencil size={12} />}
             onClick={() => {
@@ -118,7 +118,7 @@ export function ExportPresetBar({ presets, selectedId, disabled, onPick, onSave,
             }}
           />
           <IconButton
-            size="sm"
+            size={24}
             label={`Delete ${selected.name}`}
             icon={<Trash2 size={12} />}
             onClick={() => {

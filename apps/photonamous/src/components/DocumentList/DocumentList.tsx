@@ -5,7 +5,7 @@ import { useLibrary, useLibrarySelector } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { openInLopsy } from '../../app/lopsy-handoff';
 import { selectOne } from '../../library/selection';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import styles from './DocumentList.module.css';
 
 interface DocumentListProps {

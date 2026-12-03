@@ -3,7 +3,7 @@ import type { LibrarySession } from '@lopsy/photos-core/library/types';
 import { messageOf } from '@lopsy/photos-core/message-of';
 import type { ExportFolder } from '../../app/backend';
 import { copyWhenReady } from '../../app/copy-when-ready';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { Modal } from '../Modal/Modal';
 import { focusedElement } from '@lopsy/ui/a11y/focus-trap';
 import { shareWarning } from './share-words';

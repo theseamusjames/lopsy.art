@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pause, Play } from 'lucide-react';
-import { IconButton } from '../IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import av1 from './demo-reel.av1.mp4';
 import h264 from './demo-reel.h264.mp4';
 import poster from './demo-reel-poster.jpg';

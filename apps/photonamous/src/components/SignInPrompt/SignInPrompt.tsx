@@ -1,6 +1,6 @@
 import { LogIn } from 'lucide-react';
 import { reconnect, useReconnecting } from '../../app/reconnect';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import styles from './SignInPrompt.module.css';
 
 export const RECONNECT_LABEL = 'Reconnect Google Drive';

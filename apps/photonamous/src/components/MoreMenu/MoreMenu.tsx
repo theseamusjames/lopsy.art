@@ -1,6 +1,6 @@
 import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import { MoreHorizontal } from 'lucide-react';
-import { IconButton } from '../IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu, MenuItem } from '@lopsy/ui/Menu';
 import { useMenuSide } from '@lopsy/ui/menu-side';

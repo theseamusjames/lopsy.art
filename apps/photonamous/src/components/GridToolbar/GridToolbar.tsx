@@ -11,8 +11,8 @@ import { MoreMenu } from '../MoreMenu/MoreMenu';
 import { formatChord, SHORTCUTS, type CommandId } from '../../shortcuts/registry';
 import { isMac } from '../../app/hooks';
 import { useIsMobile } from '../../app/mobile';
-import { Button } from '../Button/Button';
-import { IconButton } from '../IconButton/IconButton';
+import { Button } from '@lopsy/ui/Button';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { useCollectionTitle } from './collection-title';
 import styles from './GridToolbar.module.css';
 

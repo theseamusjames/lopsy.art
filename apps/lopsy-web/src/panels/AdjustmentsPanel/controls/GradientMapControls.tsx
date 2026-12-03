@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { Trash2 } from 'lucide-react';
-import { IconButton } from '../../../components/IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { GradientEditor } from '../../../components/GradientEditor/GradientEditor';
 import { ColorPicker } from '../../../components/ColorPicker/ColorPicker';
 import type { GradientStop } from '../../../tools/gradient/gradient';
@@ -51,6 +51,7 @@ export function GradientMapControls({ node, onChange }: NodeControlProps<Gradien
             <span>Stop {selectedIndex + 1} of {sorted.length}</span>
             <span>Position: {Math.round(selectedStop.position * 100)}%</span>
             <IconButton
+              size={28}
               icon={<Trash2 size={12} />}
               label="Delete stop"
               onClick={handleDelete}

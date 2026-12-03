@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Copy, Folder, FolderPlus, Plus, RectangleCircle, Trash2, Type } from 'lucide-react';
-import { IconButton } from '../../components/IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { useEditorStore } from '../../app/editor-store';
 import { useUIStore } from '../../app/ui-store';
 import { selectLayerAlpha, convertMaskToMarquee } from './layer-selection';
@@ -195,12 +195,13 @@ export function LayerPanel() {
         ))}
       </div>
       <div className={styles.toolbar} role="toolbar" aria-label="Layer actions">
-        <IconButton icon={<Plus size={16} />} label="Add Layer" onClick={() => invokeFromUi('layer.add')} />
-        <IconButton icon={<FolderPlus size={16} />} label="New Group" onClick={() => invokeFromUi('layer.add-group')} />
+        <IconButton size={28} icon={<Plus size={16} />} label="Add Layer" onClick={() => invokeFromUi('layer.add')} />
+        <IconButton size={28} icon={<FolderPlus size={16} />} label="New Group" onClick={() => invokeFromUi('layer.add-group')} />
         {selectedLayerIds.filter((id) => id !== rootGroupId).length >= 2 && (
-          <IconButton icon={<Folder size={16} />} label="Group Layers" onClick={() => invokeFromUi('layer.group')} />
+          <IconButton size={28} icon={<Folder size={16} />} label="Group Layers" onClick={() => invokeFromUi('layer.group')} />
         )}
         <IconButton
+          size={28}
           icon={<Copy size={16} />}
           label="Duplicate Layer"
           onClick={() => { if (activeLayerId && !isRootGroup(activeLayerId)) invokeFromUi('layer.duplicate'); }}
@@ -209,15 +210,16 @@ export function LayerPanel() {
         {activeLayerId && (() => {
           const activeLayer = layers.find((l) => l.id === activeLayerId);
           if (!activeLayer || activeLayer.mask) return null;
-          return <IconButton icon={<RectangleCircle size={16} />} label="Add Mask" onClick={() => invokeFromUi('mask.add')} />;
+          return <IconButton size={28} icon={<RectangleCircle size={16} />} label="Add Mask" onClick={() => invokeFromUi('mask.add')} />;
         })()}
         {activeLayerId && (() => {
           const activeLayer = layers.find((l) => l.id === activeLayerId);
           if (!activeLayer || activeLayer.type !== 'text') return null;
-          return <IconButton icon={<Type size={16} />} label="Rasterize Layer" onClick={() => invokeFromUi('layer.rasterize')} />;
+          return <IconButton size={28} icon={<Type size={16} />} label="Rasterize Layer" onClick={() => invokeFromUi('layer.rasterize')} />;
         })()}
         <div className={styles.toolbarSpacer} />
         <IconButton
+          size={28}
           icon={<Trash2 size={16} />}
           label="Delete Layer"
           onClick={() => {

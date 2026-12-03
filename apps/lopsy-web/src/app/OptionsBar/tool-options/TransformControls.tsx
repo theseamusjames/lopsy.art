@@ -1,6 +1,6 @@
 import { useEditorStore } from '../../editor-store';
 import { useUIStore } from '../../ui-store';
-import { IconButton } from '../../../components/IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { FlipHorizontal2, FlipVertical2 } from 'lucide-react';
 import type { TransformMode } from '../../../tools/transform/transform';
 import type { TextTransformMode } from '../../ui-store';
@@ -61,11 +61,13 @@ export function TransformControls() {
     <div className={styles.container}>
       <div className={styles.group}>
         <IconButton
+          size={28}
           icon={<FlipHorizontal2 size={16} />}
           label="Flip Horizontal"
           onClick={() => handleFlip('horizontal')}
         />
         <IconButton
+          size={28}
           icon={<FlipVertical2 size={16} />}
           label="Flip Vertical"
           onClick={() => handleFlip('vertical')}

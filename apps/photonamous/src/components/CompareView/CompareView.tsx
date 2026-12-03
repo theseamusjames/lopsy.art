@@ -6,7 +6,7 @@ import { useUi } from '../../app/store';
 import { backOut, setLabel, setRating } from '../../app/commands';
 import { orderedSelection, positionOf } from '../../library/selection';
 import { parseItem } from '../../library/items';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { LabelPicker } from '../LabelPicker/LabelPicker';
 import { Preview, type ZoomPoint } from '../Preview/Preview';
 import { Stars } from '../Stars/Stars';

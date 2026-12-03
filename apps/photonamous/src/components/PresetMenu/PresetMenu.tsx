@@ -2,7 +2,7 @@ import { useCallback, useId, useRef, useState } from 'react';
 import { Wand2 } from 'lucide-react';
 import { usePresets } from '../../app/hooks';
 import { applyPreset } from '../../app/commands';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu, MenuItem } from '@lopsy/ui/Menu';
 import { useMenuSide } from '@lopsy/ui/menu-side';

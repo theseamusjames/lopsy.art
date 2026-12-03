@@ -13,7 +13,7 @@ import { LIMITS } from '@lopsy/photos-core/library/validate';
 import { albumCounts, isHiddenPairHalf, sameCollection, sidebarCounts, type Collection } from '../../library/asset-query';
 import { isLongList, shortList } from '../../library/short-list';
 import { InlineNameField } from '@lopsy/ui/InlineNameField';
-import { IconButton } from '../IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import styles from './Sidebar.module.css';
 
 /** The lists that can run long: each shows its first rows until it is opened out. */
@@ -139,7 +139,7 @@ export function Sidebar() {
         <div className={styles.sectionHeader}>
           <h2 className={styles.sectionTitle}>Albums</h2>
           <IconButton
-            size="sm"
+            size={24}
             label="New album"
             icon={<Plus size={14} />}
             onClick={() => {
@@ -185,7 +185,7 @@ export function Sidebar() {
               )}
               <span className={styles.rowActions}>
                 <IconButton
-                  size="sm"
+                  size={24}
                   label={`Rename ${album.name}`}
                   icon={<Pencil size={12} />}
                   onClick={() => {
@@ -194,7 +194,7 @@ export function Sidebar() {
                   }}
                 />
                 <IconButton
-                  size="sm"
+                  size={24}
                   label={`Delete the album ${album.name} (its photos stay in the library)`}
                   icon={<Trash2 size={12} />}
                   onClick={() => {
@@ -233,9 +233,9 @@ export function Sidebar() {
             <div key={search.id} className={styles.albumRow}>
               {item({ kind: 'saved', searchId: search.id }, <Search size={14} />, search.name, undefined)}
               <span className={styles.rowActions}>
-                <IconButton size="sm" label={`Rename ${search.name}`} icon={<Pencil size={12} />} onClick={() => setRenamingSearch(search.id)} />
+                <IconButton size={24} label={`Rename ${search.name}`} icon={<Pencil size={12} />} onClick={() => setRenamingSearch(search.id)} />
                 <IconButton
-                  size="sm"
+                  size={24}
                   label={`Delete the saved search ${search.name}`}
                   icon={<Trash2 size={12} />}
                   onClick={() => {

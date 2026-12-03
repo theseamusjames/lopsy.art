@@ -1692,9 +1692,9 @@ feature: `apps/photonamous/FEATURES.md`. How the library database works:
 - **Phase 0's package moves were done only in part.** `packages/engine-web`
   does not exist: Photonamous imports Lopsy's engine package from
   `apps/lopsy-web`. `packages/ui` has the tokens, reset and fonts, the
-  Slider, a Menu and the accessibility helpers; the other components each
-  app shows (Button, IconButton, Modal, Popover and the rest) are still its
-  own.
+  Slider, Menu, Button, IconButton, the point curve editor, the inline name
+  field and the accessibility helpers; the other components each app shows
+  (Modal, Popover and the rest) are still its own.
 - **The develop chain is display-referred.** The RAW stage outputs
   sRGB-encoded values and the later stages (Lopsy's adjustments, the
   colour mixer, masks, detail, finish) work on them, not on linear

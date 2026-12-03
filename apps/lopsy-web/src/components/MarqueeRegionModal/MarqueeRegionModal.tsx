@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Point } from '../../types';
 import type { MarqueeShape } from '../../tools/marquee/marquee-region';
 import { regionFromCorners } from '../../tools/marquee/marquee-region';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import styles from './MarqueeRegionModal.module.css';
 
 interface MarqueeRegionModalProps {

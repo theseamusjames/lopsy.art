@@ -57,7 +57,7 @@ import { useUi } from '../../app/store';
 import { useTabs } from '../tabs';
 import { exportVersions } from '../../app/commands';
 import { plural } from '../../import/import-summary';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { Modal } from '../Modal/Modal';
 import { focusedElement } from '@lopsy/ui/a11y/focus-trap';
 import { useSignInState } from '../../app/reconnect';

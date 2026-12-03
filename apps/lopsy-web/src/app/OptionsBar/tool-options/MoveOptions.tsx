@@ -1,5 +1,5 @@
 import { useEditorStore } from '../../editor-store';
-import { IconButton } from '../../../components/IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import {
   AlignHorizontalJustifyStart,
   AlignHorizontalJustifyCenter,
@@ -46,6 +46,7 @@ export function MoveOptions() {
           ['bottom', AlignVerticalJustifyEnd, 'Align bottom'],
         ] as const).map(([edge, Icon, label]) => (
           <IconButton
+            size={28}
             key={edge}
             icon={<Icon size={16} />}
             label={label}
@@ -56,16 +57,19 @@ export function MoveOptions() {
       <div className={styles.separator} />
       <div className={styles.alignGroup}>
         <IconButton
+          size={28}
           icon={<RotateCcw size={16} />}
           label="Rotate 90° CCW"
           onClick={() => handleRotate('ccw')}
         />
         <IconButton
+          size={28}
           icon={<RotateCw size={16} />}
           label="Rotate 90° CW"
           onClick={() => handleRotate('cw')}
         />
         <IconButton
+          size={28}
           icon={<Maximize2 size={16} />}
           label="Fit layer to canvas"
           onClick={() => fitActiveLayerToCanvas()}

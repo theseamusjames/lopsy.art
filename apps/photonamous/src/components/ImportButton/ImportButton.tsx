@@ -1,7 +1,7 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { ChevronDown, FolderOpen, Images, Upload } from 'lucide-react';
 import { Cloud02 } from '../../icons/Cloud02';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu, MenuItem } from '@lopsy/ui/Menu';
 import { useImportActions } from './use-import-actions';

@@ -1,6 +1,6 @@
 import { FlipHorizontal2, FlipVertical2, Snowflake } from 'lucide-react';
 import { useToolSettingsStore } from '../../app/tool-settings-store';
-import { IconButton } from '../IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import styles from './SymmetryControls.module.css';
 
 interface SymmetryControlsProps {
@@ -20,15 +20,17 @@ export function SymmetryControls({ showRadial = false }: SymmetryControlsProps) 
   const mirrorToggles = (
     <>
       <IconButton
+        size={28}
         icon={<FlipVertical2 size={16} />}
         label="Symmetry Horizontal"
-        isActive={symmetryH}
+        pressed={symmetryH}
         onClick={() => setSymH(!symmetryH)}
       />
       <IconButton
+        size={28}
         icon={<FlipHorizontal2 size={16} />}
         label="Symmetry Vertical"
-        isActive={symmetryV}
+        pressed={symmetryV}
         onClick={() => setSymV(!symmetryV)}
       />
     </>
@@ -40,9 +42,10 @@ export function SymmetryControls({ showRadial = false }: SymmetryControlsProps) 
     <div className={styles.symmetryGroup}>
       {mirrorToggles}
       <IconButton
+        size={28}
         icon={<Snowflake size={16} />}
         label="Radial Symmetry"
-        isActive={isRadialActive}
+        pressed={isRadialActive}
         onClick={() => setRadialSegments(isRadialActive ? 0 : 8)}
       />
       {isRadialActive && (

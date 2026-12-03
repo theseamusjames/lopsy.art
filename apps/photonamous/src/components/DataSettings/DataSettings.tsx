@@ -11,7 +11,7 @@ import { clearPreviewCache } from '../../app/preview-cache';
 import { describeHealth } from '../../app/device-settings';
 import { formatBytes, plural } from '../../import/import-summary';
 import { focusedElement } from '@lopsy/ui/a11y/focus-trap';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { LeftoverAction } from '../LeftoverAction/LeftoverAction';
 import { SettingsSection } from '../SettingsSection/SettingsSection';
 import form from '../SettingsSection/settings-form.module.css';

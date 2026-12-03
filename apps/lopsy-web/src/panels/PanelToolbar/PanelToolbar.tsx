@@ -1,5 +1,5 @@
 import { ImagePlus } from 'lucide-react';
-import { IconButton } from '../../components/IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { useUIStore } from '../../app/ui-store';
 import { DOCK_PANELS } from '../dock/panel-registry';
 import styles from './PanelToolbar.module.css';
@@ -18,18 +18,20 @@ export function PanelToolbar() {
         const Icon = panel.icon;
         return (
           <IconButton
+            size={28}
             key={panel.id}
             icon={<Icon size={ICON_SIZE} />}
             label={panel.title}
-            isActive={visiblePanels.has(panel.id)}
+            pressed={visiblePanels.has(panel.id)}
             onClick={() => togglePanel(panel.id)}
           />
         );
       })}
       <IconButton
+        size={28}
         icon={<ImagePlus size={ICON_SIZE} />}
         label="Reference"
-        isActive={showReferenceModal}
+        pressed={showReferenceModal}
         onClick={() => setShowReferenceModal(!showReferenceModal)}
       />
     </div>

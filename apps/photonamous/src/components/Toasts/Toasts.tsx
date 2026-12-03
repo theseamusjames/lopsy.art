@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { pauseToasts, resumeToasts, useToasts, type Toast } from '../../app/toasts';
-import { Button } from '../Button/Button';
-import { IconButton } from '../IconButton/IconButton';
+import { Button } from '@lopsy/ui/Button';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { focusedElement } from '@lopsy/ui/a11y/focus-trap';
 import styles from './Toasts.module.css';
 
@@ -66,7 +66,7 @@ export function Toasts() {
           {t.action.label}
         </Button>
       )}
-      <IconButton size="sm" label="Dismiss" icon={<X size={12} />} onClick={() => close(t.id)} />
+      <IconButton size={24} label="Dismiss" icon={<X size={12} />} onClick={() => close(t.id)} />
     </div>
   );
 

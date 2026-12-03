@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Eye, EyeOff, X, ChevronDown, ChevronRight, GripVertical, Trash2, Plus, Copy, ClipboardPaste } from 'lucide-react';
-import { IconButton } from '../../components/IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import type { DragProps } from '../../app/hooks/useDraggablePanel';
 import { useEditorStore } from '../../app/editor-store';
 import { useUIStore } from '../../app/ui-store';
@@ -155,6 +155,7 @@ export function AdjustmentsPanel({ showHeader, dragProps }: AdjustmentsPanelProp
         <div className={styles.header} {...dragProps}>
           <span className={styles.headerTitle}>{group.name}</span>
           <IconButton
+            size={28}
             icon={<X size={14} />}
             label="Close effects"
             onClick={() => setShowEffectsDrawer(false)}

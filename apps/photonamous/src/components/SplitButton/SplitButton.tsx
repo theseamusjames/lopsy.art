@@ -2,7 +2,7 @@ import { useCallback, useId, useRef, useState, type Ref } from 'react';
 import { ChevronUp } from 'lucide-react';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
 import { Menu, MenuItem } from '@lopsy/ui/Menu';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import styles from './SplitButton.module.css';
 
 export interface SplitButtonOption<Id extends string> {

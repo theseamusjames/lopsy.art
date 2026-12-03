@@ -3,7 +3,7 @@ import { ClipboardPaste, Copy, X } from 'lucide-react';
 import { useEditorStore } from '../../app/editor-store';
 import { getColorModeCapabilities } from '../../utils/color-mode-capabilities';
 import { useUIStore } from '../../app/ui-store';
-import { IconButton } from '../../components/IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import type { DragProps } from '../../app/hooks/useDraggablePanel';
 import { useEffectsClipboardStore } from '../../app/effects-clipboard-store';
 import { canPasteOnto, pasteLayerEffects, type EffectKey } from '../../app/effects-clipboard';
@@ -112,6 +112,7 @@ export function LayerEffectsPanel({ dragProps }: LayerEffectsPanelProps) {
         <div className={styles.drawerHeader} {...dragProps}>
           <span className={styles.drawerTitle}>Layer Effects</span>
           <IconButton
+            size={28}
             icon={<X size={14} />}
             label="Close effects"
             onClick={() => setShowEffectsDrawer(false)}
@@ -166,17 +167,20 @@ export function LayerEffectsPanel({ dragProps }: LayerEffectsPanelProps) {
         <span className={styles.drawerTitle}>Layer Effects</span>
         <div className={styles.headerActions}>
           <IconButton
+            size={28}
             icon={<Copy size={14} />}
             label="Copy effects"
             onClick={handleCopyAll}
           />
           <IconButton
+            size={28}
             icon={<ClipboardPaste size={14} />}
             label="Paste effects"
             disabled={!canPasteOnto(effectsClipboard, 'layer')}
             onClick={handlePaste}
           />
           <IconButton
+            size={28}
             icon={<X size={14} />}
             label="Close effects"
             onClick={() => setShowEffectsDrawer(false)}

@@ -20,7 +20,7 @@ import {
   Bandage,
   Droplets,
 } from 'lucide-react';
-import { IconButton } from '../components/IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { useUIStore } from '../app/ui-store';
 import { toggleQuickMaskMode } from '../app/interactions/quick-mask-ops';
 import type { ToolId } from '../types';
@@ -126,10 +126,11 @@ export function Toolbox() {
           <div key={gi} className={styles.group} role="group">
             {group.map((tool) => (
               <IconButton
+                size={28}
                 key={tool.id}
                 icon={tool.icon}
                 label={tool.label}
-                isActive={activeTool === tool.id}
+                pressed={activeTool === tool.id}
                 onClick={() => setActiveTool(tool.id)}
                 data-tool-id={tool.id}
               />
@@ -138,9 +139,10 @@ export function Toolbox() {
         ))}
         <div className={styles.group} role="group">
           <IconButton
+            size={28}
             icon={<QuickMaskIcon size={ICON_SIZE} />}
             label={isQuickMaskMode ? 'Exit Quick Mask (Q)' : 'Enter Quick Mask (Q)'}
-            isActive={isQuickMaskMode}
+            pressed={isQuickMaskMode}
             onClick={toggleQuickMaskMode}
             data-testid="quick-mask-toggle"
           />

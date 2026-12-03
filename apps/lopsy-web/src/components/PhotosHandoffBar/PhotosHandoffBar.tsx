@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Images } from 'lucide-react';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import type { PhotosSaveStatus } from '../../io/photos-handoff/photos-handoff-store';
 import styles from './PhotosHandoffBar.module.css';
 

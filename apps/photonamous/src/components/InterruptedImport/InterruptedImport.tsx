@@ -7,8 +7,8 @@ import { showToast } from '../../app/toasts';
 import { canPickFolder } from '../../import/collect-files';
 import { plural } from '../../import/import-summary';
 import { INTERRUPTED_REMEDY, NOT_IMPORTED_FILE_NAME, interruptedAnnouncement, interruptedHeadline } from '../../import/interrupted-words';
-import { Button } from '../Button/Button';
-import { IconButton } from '../IconButton/IconButton';
+import { Button } from '@lopsy/ui/Button';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { photoAccept } from '@lopsy/photos-core/library/formats';
 import styles from './InterruptedImport.module.css';
 
@@ -68,7 +68,7 @@ export function InterruptedImport() {
           <TriangleAlert size={16} className={styles.warn} aria-hidden />
           <span className={styles.headline}>{interruptedHeadline(summary)}</span>
           <span className={styles.spacer} />
-          <IconButton size="sm" label="Dismiss the interrupted import" icon={<X size={14} />} onClick={dismiss} />
+          <IconButton size={24} label="Dismiss the interrupted import" icon={<X size={14} />} onClick={dismiss} />
         </div>
         <p className={styles.muted}>{INTERRUPTED_REMEDY}</p>
         <div className={styles.row}>

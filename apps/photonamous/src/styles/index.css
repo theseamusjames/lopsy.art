@@ -27,7 +27,7 @@ body,
    * take @lopsy/ui's --color-primary-* and --color-danger-*, as Lopsy's do.
    */
   /* Accent-coloured text, also on a selected or hovered row. */
-  --ph-accent-text: #6cb6ff;
+  --ph-accent-text: var(--color-accent-text);
   /* Secondary text that must stay readable on every surface, hover and active rows included. */
   --ph-text-muted: var(--color-text-muted);
   /* The focus ring: at least 3:1 against every surface. */

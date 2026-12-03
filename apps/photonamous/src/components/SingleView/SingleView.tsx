@@ -8,8 +8,8 @@ import { parseItem } from '../../library/items';
 import { backOut, openEdit, openFocusedInLopsy, runCommand, setLabel, setRating, toggleSetAside } from '../../app/commands';
 import { lopsyRefusalHere, reportLopsyRefusal } from '../../app/lopsy-handoff';
 import { ImageX } from '../../icons/ImageX';
-import { Button } from '../Button/Button';
-import { IconButton } from '../IconButton/IconButton';
+import { Button } from '@lopsy/ui/Button';
+import { IconButton } from '@lopsy/ui/IconButton';
 import { LabelPicker } from '../LabelPicker/LabelPicker';
 import { VersionStrip } from '../VersionStrip/VersionStrip';
 import { DocumentList } from '../DocumentList/DocumentList';
@@ -81,7 +81,7 @@ export function SingleView({ orderedIds, cull = false }: SingleViewProps) {
           <div className={styles.edit}>
             {/* A Lopsy document opens in Lopsy as its .lopsy; Edit works on its flattened render. */}
             <IconButton
-              size="sm"
+              size={24}
               label={asset.kind === 'document' ? 'Open in Lopsy' : 'Edit in Lopsy'}
               icon={<Paintbrush size={16} />}
               unavailable={lopsyRefusalHere(asset) ?? undefined}
@@ -90,7 +90,7 @@ export function SingleView({ orderedIds, cull = false }: SingleViewProps) {
             />
             {isDevelopable(asset) ? (
               <IconButton
-                size="sm"
+                size={24}
                 className={styles.editButton}
                 label="Edit"
                 title="Edit (Enter)"

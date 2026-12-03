@@ -53,7 +53,7 @@ src/
                     # family (layer/, filter/, ui/, ...); see Commands below.
                     # lopsy-api.ts is window.lopsy, set by the editor's
                     # entry (main.tsx)
-  components/       # Reusable UI components (Button, IconButton, etc.)
+  components/       # Reusable UI components (shared ones, Button and IconButton among them, are in @lopsy/ui)
     ComponentName/
       ComponentName.tsx
       ComponentName.module.css

@@ -19,10 +19,18 @@ interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   unavailable?: string;
   /** Called for a press while `unavailable`, which does nothing else: to report the refusal. */
   onUnavailablePress?: () => void;
-  size?: 'sm' | 'md';
+  /** Its square's side in pixels: 24 in a dense row or a heading, 28 in Lopsy's bars and panels, 32 in a toolbar. */
+  size?: 24 | 28 | 32;
   ref?: Ref<HTMLButtonElement>;
 }
 
+const SIZES = { 24: styles.size24, 28: styles.size28, 32: styles.size32 } as const;
+
+/**
+ * A square button with an icon and no words: its label is its name and its
+ * tooltip. A toggle passes `pressed`; one that cannot be used here passes
+ * `unavailable`, its reason, and stays focusable.
+ */
 export function IconButton({
   label,
   icon,
@@ -30,7 +38,7 @@ export function IconButton({
   pressed,
   unavailable,
   onUnavailablePress,
-  size = 'md',
+  size = 32,
   className,
   onClick,
   onKeyDown,
@@ -38,7 +46,7 @@ export function IconButton({
 }: IconButtonProps) {
   const reasonId = useId();
   const isOn = active ?? pressed ?? false;
-  const cls = [styles.button, styles[size], isOn ? styles.active : '', className].filter(Boolean).join(' ');
+  const cls = [styles.button, SIZES[size], isOn ? styles.active : '', className].filter(Boolean).join(' ');
   const isUnavailable = unavailable !== undefined;
   return (
     <button

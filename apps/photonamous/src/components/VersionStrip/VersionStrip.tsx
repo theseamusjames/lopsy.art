@@ -7,9 +7,9 @@ import { deleteVersionOf, newVersion, selectVersion } from '../../app/commands';
 import { plural } from '../../import/import-summary';
 import { itemForVersion, parseItem, versionsByAsset, type ItemId } from '../../library/items';
 import { selectOne } from '../../library/selection';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { InlineNameField } from '@lopsy/ui/InlineNameField';
-import { IconButton } from '../IconButton/IconButton';
+import { IconButton } from '@lopsy/ui/IconButton';
 import styles from './VersionStrip.module.css';
 
 /** Up to this many versions, the ones not selected are chips beside the box; more are chosen from a dropdown. */
@@ -104,13 +104,13 @@ export function VersionStrip({ itemId, className }: VersionStripProps) {
   const otherActions = (v: Version) => (
     <>
       <IconButton
-        size="sm"
+        size={24}
         label={`Make ${v.name} the selected version`}
         title="Make it the selected version: the photo uses it in the grid, albums and exports"
         icon={<BadgeCheck size={13} />}
         onClick={() => selectVersion(asset.id, v.id)}
       />
-      <IconButton size="sm" label={`Delete ${v.name}`} icon={<Trash2 size={11} />} onClick={() => deleteVersionOf(asset.id, v.id)} />
+      <IconButton size={24} label={`Delete ${v.name}`} icon={<Trash2 size={11} />} onClick={() => deleteVersionOf(asset.id, v.id)} />
     </>
   );
 
@@ -182,9 +182,9 @@ export function VersionStrip({ itemId, className }: VersionStripProps) {
             {selected.name}
           </button>
         )}
-        <IconButton size="sm" label={`Rename ${selected.name}`} icon={<Pencil size={11} />} onClick={() => setRenaming(selected.id)} />
+        <IconButton size={24} label={`Rename ${selected.name}`} icon={<Pencil size={11} />} onClick={() => setRenaming(selected.id)} />
         {versions.length > 1 && (
-          <IconButton size="sm" label={`Delete ${selected.name}`} icon={<Trash2 size={11} />} onClick={() => deleteVersionOf(asset.id, selected.id)} />
+          <IconButton size={24} label={`Delete ${selected.name}`} icon={<Trash2 size={11} />} onClick={() => deleteVersionOf(asset.id, selected.id)} />
         )}
       </span>
       {otherVersions}

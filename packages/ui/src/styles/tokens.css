@@ -35,6 +35,8 @@
   /* The focus ring, and the edge of a control with no text of its own (a
      text box): at least 3:1 against every surface (WCAG 2.2 AA). */
   --color-focus-ring: #6cb6ff;
+  /* Accent-coloured text (a link-like button), also on a selected or hovered row: 4.5:1 on every surface. */
+  --color-accent-text: #6cb6ff;
   --color-control-edge: #8f8f8f;
 
   --color-input-bg: #3d3d3d;

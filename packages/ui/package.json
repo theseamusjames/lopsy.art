@@ -7,6 +7,8 @@
   "exports": {
     "./styles/*": "./src/styles/*",
     "./Slider": "./src/Slider/Slider.tsx",
+    "./Button": "./src/Button/Button.tsx",
+    "./IconButton": "./src/IconButton/IconButton.tsx",
     "./Menu": "./src/Menu/Menu.tsx",
     "./menu-side": "./src/Menu/menu-side.ts",
     "./Drawer": "./src/Drawer/Drawer.tsx",

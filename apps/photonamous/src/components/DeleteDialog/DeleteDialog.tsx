@@ -6,7 +6,7 @@ import { rememberDelete, selectAfterRemoval, undoDelete } from '../../app/comman
 import { showToast } from '../../app/toasts';
 import { useUi } from '../../app/store';
 import { formatBytes, plural } from '../../import/import-summary';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { Modal } from '../Modal/Modal';
 import styles from './DeleteDialog.module.css';
 

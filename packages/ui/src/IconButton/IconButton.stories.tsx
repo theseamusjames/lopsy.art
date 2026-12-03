@@ -19,7 +19,8 @@ export const Toggle: Story = {
     return <IconButton {...args} pressed={isOn} onClick={() => setIsOn((on) => !on)} />;
   },
 };
-export const Small: Story = { args: { size: 'sm' } };
+export const Small: Story = { args: { size: 24 } };
+export const LopsySize: Story = { args: { size: 28 } };
 export const Disabled: Story = { args: { disabled: true } };
 export const Unavailable: Story = {
   args: {

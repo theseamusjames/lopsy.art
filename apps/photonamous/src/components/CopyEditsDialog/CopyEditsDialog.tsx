@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Button } from '../Button/Button';
+import { Button } from '@lopsy/ui/Button';
 import { Modal } from '../Modal/Modal';
 import styles from './CopyEditsDialog.module.css';
 
