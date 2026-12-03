@@ -6,9 +6,11 @@
  * that touches it is atomic with the sequence counter.
  */
 
+import { isDeviceId } from './ids';
 import type { SerializedStore } from './merge-store';
-import type { VersionVector } from './snapshot';
+import { isVersionVector, type VersionVector } from './snapshot';
 import type { LibraryLayout, OpEnvelope } from './types';
+import { isRecord, validateEnvelope } from './validate';
 
 export interface SyncBookkeeping {
   /** Per device, the last seq applied with no gaps before it. */
@@ -129,12 +131,109 @@ export class MemoryLocalStore implements LocalStore {
   }
 }
 
+/**
+ * The shape of a library's records on the device. A record of any other
+ * schema is not migrated: it is discarded and the library read again from
+ * storage (its unsent outbox is lost with it).
+ */
+export const LOCAL_SCHEMA = 1;
+
+const LAYOUT_KEYS = [
+  'libraryId',
+  'rootId',
+  'originalsId',
+  'documentsId',
+  'exportsId',
+  'dataId',
+  'journalId',
+  'snapshotsId',
+  'previewsId',
+  'devicesId',
+] as const satisfies readonly (keyof LibraryLayout)[];
+
+function isCount(value: unknown, min: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
+}
+
+function isStringOrNull(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((v) => typeof v === 'string');
+}
+
+export function isLibraryLayout(value: unknown): value is LibraryLayout {
+  return isRecord(value) && LAYOUT_KEYS.every((k) => typeof value[k] === 'string' && value[k] !== '');
+}
+
+function parseBookkeeping(value: unknown): SyncBookkeeping | string {
+  if (!isRecord(value)) return 'sync is not an object';
+  const { vector, appliedAhead, snapshot, opsSinceSnapshot, flushedSeq, lastSyncedAt, changeCursor, unreadable } = value;
+  if (!isVersionVector(vector)) return 'sync.vector is invalid';
+  if (!isRecord(appliedAhead) || !Object.entries(appliedAhead).every(([d, names]) => isDeviceId(d) && isStringList(names))) {
+    return 'sync.appliedAhead is invalid';
+  }
+  if (!isStringOrNull(snapshot)) return 'sync.snapshot is invalid';
+  if (!isCount(opsSinceSnapshot, 0) || !isCount(flushedSeq, 0)) return 'sync counts are invalid';
+  if (!isStringOrNull(lastSyncedAt)) return 'sync.lastSyncedAt is invalid';
+  if (changeCursor !== undefined && !isStringOrNull(changeCursor)) return 'sync.changeCursor is invalid';
+  if (unreadable !== undefined && !isStringList(unreadable)) return 'sync.unreadable is invalid';
+  return {
+    vector,
+    appliedAhead: appliedAhead as Record<string, string[]>,
+    snapshot,
+    opsSinceSnapshot,
+    flushedSeq,
+    lastSyncedAt,
+    changeCursor: changeCursor ?? null,
+    ...(unreadable !== undefined ? { unreadable } : {}),
+  };
+}
+
+/**
+ * Checks a library's records as read back from IndexedDB, which another
+ * version of the app (or a damaged disk) may have written: the reason it
+ * is refused, or the library. The merged state is checked when it is
+ * loaded (`MergeStore.deserialize`, which falls back to storage).
+ */
+export function parseStoredLibrary(meta: unknown, outbox: readonly unknown[], state: unknown): StoredLibrary | string {
+  if (!isRecord(meta)) return 'meta is not an object';
+  if (meta.schema !== LOCAL_SCHEMA) return `schema ${String(meta.schema)} is not ${LOCAL_SCHEMA}`;
+  const { deviceId, nextSeq } = meta;
+  if (!isDeviceId(deviceId)) return 'deviceId is invalid';
+  if (!isCount(nextSeq, 1)) return 'nextSeq is invalid';
+  let sync: SyncBookkeeping | null = null;
+  if (meta.sync !== null && meta.sync !== undefined) {
+    const parsed = parseBookkeeping(meta.sync);
+    if (typeof parsed === 'string') return parsed;
+    sync = parsed;
+  }
+  const layout = meta.layout ?? null;
+  if (layout !== null && !isLibraryLayout(layout)) return 'layout is invalid';
+  const ops: OpEnvelope[] = [];
+  for (const record of outbox) {
+    const op = isRecord(record) ? validateEnvelope(record.op) : 'outbox record is not an object';
+    if (typeof op === 'string') return `outbox: ${op}`;
+    if (op.device !== deviceId || (record as { seq?: unknown }).seq !== op.seq) return 'outbox: op belongs to another device or seq';
+    ops.push(op);
+  }
+  let saved: SerializedStore | null = null;
+  if (state !== undefined && state !== null) {
+    if (!isRecord(state) || !isRecord(state.state)) return 'state is not an object';
+    saved = state.state as unknown as SerializedStore;
+  }
+  return { deviceId, nextSeq, outbox: ops.sort((a, b) => a.seq - b.seq), state: saved, sync, layout };
+}
+
 const DB_VERSION = 1;
 const META = 'meta';
 const OUTBOX = 'outbox';
 const STATE = 'state';
 
 interface MetaRecord {
+  /** `LOCAL_SCHEMA` when written. */
+  readonly schema: number;
   readonly libraryId: string;
   readonly deviceId: string;
   readonly nextSeq: number;
@@ -202,18 +301,22 @@ export class IndexedDbLocalStore implements LocalStore {
       promised(tx.objectStore(STATE).get(libraryId)),
     ]);
     await done;
-    const meta = metaResult as MetaRecord | undefined;
-    const outbox = outboxResult as OutboxRecord[];
-    const state = stateResult as StateRecord | undefined;
-    if (!meta) return null;
-    return {
-      deviceId: meta.deviceId,
-      nextSeq: meta.nextSeq,
-      outbox: outbox.sort((a, b) => a.seq - b.seq).map((r) => r.op),
-      state: state?.state ?? null,
-      sync: meta.sync,
-      layout: meta.layout ?? null,
-    };
+    if (metaResult === undefined) return null;
+    const parsed = parseStoredLibrary(metaResult, outboxResult as unknown[], stateResult);
+    if (typeof parsed !== 'string') return parsed;
+    console.warn(`Discarding the library saved on this device (${parsed}); reading it again from storage`);
+    await this.discard(libraryId);
+    return null;
+  }
+
+  /** Deletes everything saved for a library, so a fresh copy is made from storage. */
+  private async discard(libraryId: string): Promise<void> {
+    const tx = await this.transaction([META, OUTBOX, STATE], 'readwrite');
+    const done = completed(tx);
+    tx.objectStore(META).delete(libraryId);
+    tx.objectStore(OUTBOX).delete(IDBKeyRange.bound([libraryId, 0], [libraryId, Number.MAX_SAFE_INTEGER]));
+    tx.objectStore(STATE).delete(libraryId);
+    await done;
   }
 
   async getMarker(key: string): Promise<string | null> {
@@ -236,11 +339,14 @@ export class IndexedDbLocalStore implements LocalStore {
   async lastLayout(): Promise<LibraryLayout | null> {
     const tx = await this.transaction([META], 'readonly');
     const done = completed(tx);
-    const all = (await promised(tx.objectStore(META).getAll())) as MetaRecord[];
+    const all = (await promised(tx.objectStore(META).getAll())) as unknown[];
     await done;
-    let best: MetaRecord | null = null;
+    let best: { layout: LibraryLayout; at: number } | null = null;
     for (const m of all) {
-      if (m.layout && (best === null || (m.layoutSavedAt ?? 0) > (best.layoutSavedAt ?? 0))) best = m;
+      // Markers have no layout; a record of another schema is discarded when its library loads.
+      if (!isRecord(m) || m.schema !== LOCAL_SCHEMA || !isLibraryLayout(m.layout)) continue;
+      const at = typeof m.layoutSavedAt === 'number' ? m.layoutSavedAt : 0;
+      if (best === null || at > best.at) best = { layout: m.layout, at };
     }
     return best?.layout ?? null;
   }
@@ -254,6 +360,7 @@ export class IndexedDbLocalStore implements LocalStore {
       const deviceId = patch.deviceId ?? current?.deviceId;
       if (deviceId === undefined) throw new Error('The first write for a library must set its device ID');
       const meta: MetaRecord = {
+        schema: LOCAL_SCHEMA,
         libraryId,
         deviceId,
         nextSeq: patch.nextSeq ?? current?.nextSeq ?? 1,
