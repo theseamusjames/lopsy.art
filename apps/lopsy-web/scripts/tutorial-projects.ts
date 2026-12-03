@@ -132,6 +132,26 @@ function projectKeys(): Array<{ slug: string; key: string }> {
     });
 }
 
+/** Tries before a project counts as not served, and the pause before the first retry (doubled each time). */
+const CHECK_ATTEMPTS = 4;
+const CHECK_RETRY_MS = 1000;
+
+/**
+ * The project's HEAD response, or null when the network failed. A dropped
+ * connection, a 429 or a 5xx is tried again: one request in a few hundred
+ * from a CI runner drops (several deploys and PR runs failed on one file
+ * that was there). A 404 or any other answer is final at once.
+ */
+async function headProject(url: string): Promise<Response | null> {
+  let response: Response | null = null;
+  for (let attempt = 0; attempt < CHECK_ATTEMPTS; attempt++) {
+    if (attempt > 0) await new Promise((done) => setTimeout(done, CHECK_RETRY_MS * 2 ** (attempt - 1)));
+    response = await fetch(url, { method: 'HEAD' }).catch(() => null);
+    if (response && response.status !== 429 && response.status < 500) return response;
+  }
+  return response;
+}
+
 async function check(): Promise<boolean> {
   const queue = projectKeys();
   const total = queue.length;
@@ -143,7 +163,7 @@ async function check(): Promise<boolean> {
         failures.push(`tutorials/${slug}: "${key}" is not an R2 key; run pnpm run tutorial:upload ${slug}`);
         continue;
       }
-      const response = await fetch(hostedProjectUrl(key), { method: 'HEAD' }).catch(() => null);
+      const response = await headProject(hostedProjectUrl(key));
       if (!response?.ok) failures.push(`tutorials/${slug}: ${hostedProjectUrl(key)} -> ${response?.status ?? 'network error'}`);
     }
   }
