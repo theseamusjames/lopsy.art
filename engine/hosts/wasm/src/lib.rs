@@ -180,9 +180,11 @@ pub fn clear_all_layers(engine: &mut Engine) {
 // Compositing / Rendering
 // ============================================================
 
+/// Draws a frame if anything changed; false when the frame failed (the
+/// engine logged why), so the host does not take it for current.
 #[wasm_bindgen(js_name = "render")]
-pub fn render(engine: &mut Engine) {
-    compositor::render(&mut engine.inner);
+pub fn render(engine: &mut Engine) -> bool {
+    compositor::render(&mut engine.inner)
 }
 
 /// A changed document composited without drawing the screen; true when a

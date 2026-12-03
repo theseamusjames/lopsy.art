@@ -93,15 +93,17 @@ pub fn read_layer_pixels(engine: &EngineInner, layer_id: &str) -> Read<Vec<u8>> 
 
 /// Decode a PNG blob and upload pixels to a layer texture, preserving 16-bit precision.
 /// Returns [width, height] on success, or an empty Vec if the format is not supported
-/// (caller should fall back to the canvas 2D decode path).
+/// (caller should fall back to the canvas 2D decode path). A PNG that
+/// decodes but cannot be uploaded (no texture for its size) is an error,
+/// not a reason to decode it again another way.
 pub fn decode_and_upload_image(
     engine: &mut EngineInner,
     layer_id: &str,
     data: &[u8],
-) -> Vec<u32> {
+) -> Result<Vec<u32>, String> {
     let decoded = match lopsy_core::decode::decode_png(data) {
         Some(d) => d,
-        None => return Vec::new(),
+        None => return Ok(Vec::new()),
     };
 
     let result = match decoded.pixels {
@@ -119,10 +121,7 @@ pub fn decode_and_upload_image(
         }
     };
 
-    match result {
-        Ok(()) => vec![decoded.width, decoded.height],
-        Err(_) => Vec::new(),
-    }
+    result.map(|()| vec![decoded.width, decoded.height])
 }
 
 /// What the baked decode says about the picture it uploaded: one shape for
@@ -451,15 +450,18 @@ pub fn layer_content_generation(engine: &EngineInner, layer_id: &str) -> f64 {
     engine.layer_content_gen(layer_id) as f64
 }
 
-pub fn get_layer_engine_bounds(engine: &EngineInner, layer_id: &str) -> Vec<i32> {
+/// `[x, y, width, height]` of the layer's texture in the document; a
+/// layer with no pixels yet has no texture and is 0 × 0 at its place. A
+/// layer the engine does not hold is an error, not zeros at the origin.
+pub fn get_layer_engine_bounds(engine: &EngineInner, layer_id: &str) -> Result<Vec<i32>, String> {
     let (x, y) = engine.layer_stack.iter()
         .find(|l| l.id == layer_id)
         .map(|l| (l.x, l.y))
-        .unwrap_or((0, 0));
+        .ok_or_else(|| format!("No layer {layer_id} in the document"))?;
     let (w, h) = engine.layer_textures.get(layer_id)
         .and_then(|&tex| engine.texture_pool.get_size(tex))
         .unwrap_or((0, 0));
-    vec![x, y, w as i32, h as i32]
+    Ok(vec![x, y, w as i32, h as i32])
 }
 
 pub async fn get_layer_content_bounds(cx: Cx, layer_id: String) -> Vec<i32> {
@@ -738,10 +740,13 @@ pub fn composite_layer_transform_affine(
     dst_center_x: f32,
     dst_center_y: f32,
 ) -> Result<(), String> {
-    let mut inv = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
-    if inv_matrix.len() >= 9 {
-        inv.copy_from_slice(&inv_matrix[..9]);
-    }
+    // A short or non-finite matrix is refused: taken for the identity, it
+    // drew the layer untransformed with no error.
+    let inv: [f32; 9] = inv_matrix
+        .try_into()
+        .map_err(|_| format!("The transform's inverse matrix needs 9 floats, got {}", inv_matrix.len()))?;
+    super::adjustment::finite("The transform's matrix", &inv)?;
+    super::adjustment::finite("The transform's centres", &[src_center_x, src_center_y, dst_center_x, dst_center_y])?;
     let params = layer_transform_gpu::TransformParams::Affine {
         inv_matrix: inv,
         src_center: [src_center_x, src_center_y],
@@ -759,10 +764,11 @@ pub fn composite_layer_transform_perspective(
     orig_w: f32,
     orig_h: f32,
 ) -> Result<(), String> {
-    let mut c = [0.0; 8];
-    if corners.len() >= 8 {
-        c.copy_from_slice(&corners[..8]);
-    }
+    let c: [f32; 8] = corners
+        .try_into()
+        .map_err(|_| format!("The perspective transform needs 8 corner floats, got {}", corners.len()))?;
+    super::adjustment::finite("The perspective transform", &c)?;
+    super::adjustment::finite("The perspective transform's rect", &[orig_x, orig_y, orig_w, orig_h])?;
     let params = layer_transform_gpu::TransformParams::Perspective {
         corners: c,
         orig_rect: [orig_x, orig_y, orig_w, orig_h],

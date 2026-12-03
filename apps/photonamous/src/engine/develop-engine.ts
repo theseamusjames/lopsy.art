@@ -1947,6 +1947,7 @@ class PhotoEngine implements DevelopEngine {
     if (!this.pngFits(data)) return null;
     report('decoding', null);
     this.resetLayer(1, 1);
+    // Empty when the engine cannot decode the file; throws when it decoded and could not upload it.
     const result = decodeAndUploadImage(this.engine, this.layerId, data);
     const [width = 0, height = 0] = result;
     if (result.length < 2 || !width || !height) return null;
@@ -1962,7 +1963,14 @@ class PhotoEngine implements DevelopEngine {
     if (!previous) return true;
     if (!this.pngFits(data)) return false;
     const layer = this.addHiddenLayer(1, 1);
-    const [width = 0, height = 0] = decodeAndUploadImage(this.engine, layer, data);
+    let decoded: ArrayLike<number>;
+    try {
+      decoded = decodeAndUploadImage(this.engine, layer, data);
+    } catch (err) {
+      removeLayer(this.engine, layer);
+      throw err;
+    }
+    const [width = 0, height = 0] = Array.from(decoded);
     if (!width || !height) {
       removeLayer(this.engine, layer);
       return false;
@@ -3322,17 +3330,19 @@ class PhotoEngine implements DevelopEngine {
     renderCounts[kind] += 1;
     // An animation frame's render of a slow picture is drawn apart from the screen (gpu-work.ts), where the
     // document changed: a later frame shows it. Any other render draws the screen as it always has.
+    let drawn = true;
     if (isApart) {
       this.isPictureWaiting = renderPicture(this.engine);
       this.gpuWork.submitted(this.isPictureWaiting);
     } else {
-      render(this.engine);
+      drawn = render(this.engine);
       this.isPictureWaiting = false;
       this.gpuWork.submitted(kind === 'screen');
     }
     // A render at another size leaves the screen's frame to be drawn again;
     // any other shows the current state, so a pending screen render would repeat it.
-    this.isFrameCurrent = kind !== 'offscreen';
+    // A failed frame (the engine logged why) is not current: the next one tries again.
+    this.isFrameCurrent = kind !== 'offscreen' && drawn;
     if (this.isFrameCurrent && this.frameRequest !== null) {
       cancelAnimationFrame(this.frameRequest);
       this.frameRequest = null;

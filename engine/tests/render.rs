@@ -3681,7 +3681,7 @@ fn stage_one_changes() -> Vec<StageOneChange> {
         change("a decoded PNG (decodeAndUploadImage)", |e| {
             let pixels: Vec<u16> = scaled_picture(64, 48, 0.7).iter().map(|v| (v.min(1.0) * 65535.0) as u16).collect();
             let png = lopsy_core::export::encode_png_16(&pixels, 64, 48, lopsy_core::color::ColorSpace::Srgb).expect("png");
-            assert_eq!(commands::layer::decode_and_upload_image(e, "raw", &png), vec![64, 48]);
+            assert_eq!(commands::layer::decode_and_upload_image(e, "raw", &png), Ok(vec![64, 48]));
         }),
         change("8-bit pixels (uploadLayerPixels)", |e| {
             let pixels: Vec<u8> = scaled_picture(64, 48, 0.8).iter().map(|v| (v.min(1.0) * 255.0) as u8).collect();

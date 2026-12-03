@@ -530,8 +530,10 @@ pub fn composite(engine: &mut EngineInner) -> Result<(), String> {
 }
 
 /// Draw a frame if anything changed since the last one. A failure is
-/// logged, not returned: the next frame tries again.
-pub fn render(engine: &mut EngineInner) {
+/// logged and answered false, so the host does not take the frame for
+/// current; the next frame tries again. True when the frame was drawn or
+/// nothing had changed.
+pub fn render(engine: &mut EngineInner) -> bool {
     // Every mutation that affects the composite sets needs_recomposite
     // (via mark_layer_dirty or directly). Skipping clean frames keeps
     // cursor moves and overlay-only updates from re-blending every layer.
@@ -542,12 +544,17 @@ pub fn render(engine: &mut EngineInner) {
     } else if engine.needs_present {
         present(engine)
     } else {
-        return;
+        return true;
     };
-    if let Err(e) = result {
-        crate::host::log(crate::host::LogLevel::Error, &format!("compositor error: {e}"));
-    }
+    let drawn = match result {
+        Ok(()) => true,
+        Err(e) => {
+            crate::host::log(crate::host::LogLevel::Error, &format!("compositor error: {e}"));
+            false
+        }
+    };
     engine.gpu().finish_frame();
+    drawn
 }
 
 /// The first half of a frame drawn in two. When the document changed it

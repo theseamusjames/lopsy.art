@@ -75,8 +75,8 @@ readback_export! {
 }
 
 #[wasm_bindgen(js_name = "decodeAndUploadImage")]
-pub fn decode_and_upload_image(engine: &mut Engine, layer_id: &str, data: &[u8]) -> Vec<u32> {
-    lopsy_engine::commands::layer::decode_and_upload_image(&mut engine.inner, layer_id, data)
+pub fn decode_and_upload_image(engine: &mut Engine, layer_id: &str, data: &[u8]) -> Result<Vec<u32>, JsError> {
+    lopsy_engine::commands::layer::decode_and_upload_image(&mut engine.inner, layer_id, data).map_err(|e| JsError::new(&e))
 }
 
 #[wasm_bindgen(js_name = "decodeAndUploadDng")]
@@ -155,8 +155,8 @@ pub fn layer_content_generation(engine: &Engine, layer_id: &str) -> f64 {
 }
 
 #[wasm_bindgen(js_name = "getLayerEngineBounds")]
-pub fn get_layer_engine_bounds(engine: &Engine, layer_id: &str) -> Vec<i32> {
-    lopsy_engine::commands::layer::get_layer_engine_bounds(&engine.inner, layer_id)
+pub fn get_layer_engine_bounds(engine: &Engine, layer_id: &str) -> Result<Vec<i32>, JsError> {
+    lopsy_engine::commands::layer::get_layer_engine_bounds(&engine.inner, layer_id).map_err(|e| JsError::new(&e))
 }
 
 readback_export! {
