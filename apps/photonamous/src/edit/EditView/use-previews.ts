@@ -3,6 +3,7 @@ import { loadedCameraProfiles, subscribeCameraProfiles, waitsForCameraProfile } 
 import { recipeHash, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, Version } from '@lopsy/photos-core/library/types';
 import type { EditRenderer } from '../../engine/export-renderer';
+import { isMobileNow } from '../../app/mobile';
 import { isPreviewStale } from '../edit-keys';
 
 /** How long the edit must stay unchanged before previews are rendered. */
@@ -25,8 +26,9 @@ const NEVER = new AbortController().signal;
  *
  * They are made on the renderer's engine, never the Edit view's (D2): the
  * screen's engine only ever holds the screen's recipe. That engine loads
- * the working image, which covers both sizes, so a phone-sized window
- * never starts a full-size load for them.
+ * the working image, which covers both sizes unless a crop or Straighten
+ * takes the photo below 2048 px: then it loads the full size, except in a
+ * phone-sized window, where they are made from the working image.
  */
 export function usePreviews(
   renderer: EditRenderer | null,
@@ -63,7 +65,10 @@ export function usePreviews(
         // in `previewed`, and the next photo, at the same edit, would never get its own.
         if (shownVersion.current !== versionId || !isPreviewStale(previewed.current, hash)) return;
         try {
-          const { thumb, screen } = await renderer.renderPreviews(asset, { ...version, recipe }, NEVER);
+          // A phone-sized window never loads the full size for them: they come from the working image, smaller if a crop
+          // or Straighten takes it below 2048 px.
+          const source = isMobileNow() ? 'held' : 'load';
+          const { thumb, screen } = await renderer.renderPreviews(asset, { ...version, recipe }, NEVER, source);
           if (shownVersion.current === versionId) previewed.current = { thumbHash: hash, screenHash: hash };
           callback({ thumb, screen, recipeHash: hash });
         } catch (err) {

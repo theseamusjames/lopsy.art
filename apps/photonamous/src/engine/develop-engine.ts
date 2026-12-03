@@ -470,6 +470,14 @@ export type ToneValues = Recipe['tone'];
  */
 export type ExportColorSpace = 'srgb' | 'display-p3' | 'rec2020' | 'adobe-rgb' | 'prophoto';
 
+/**
+ * What previews are made from (`renderPreviews`): 'load' loads the full
+ * size first when the image held is smaller than the largest preview (a
+ * photo cropped or straightened below it); 'held' uses the image held now,
+ * whatever its size, and starts no load.
+ */
+export type PreviewSource = 'load' | 'held';
+
 /** What a canvas can hold. */
 type CanvasSpace = 'srgb' | 'display-p3';
 
@@ -642,11 +650,13 @@ export interface DevelopEngine {
   /**
    * JPEGs of the recipe as last set at each long edge in `maxSizes`, drawn
    * in one go (one render each), never larger than the image they are made
-   * from; the full size is loaded first when the image held is smaller
-   * than the largest. The export renderer's (export-renderer.ts): the Edit
-   * view's previews are made there, not on its own engine.
+   * from. With `source` 'load' (the default) the full size is loaded first
+   * when the image held is smaller than the largest; 'held' uses the image
+   * held, whatever its size (a phone-sized window). The export renderer's
+   * (export-renderer.ts): the Edit view's previews are made there, not on
+   * its own engine.
    */
-  renderPreviews(maxSizes: readonly number[], quality?: number): Promise<Blob[]>;
+  renderPreviews(maxSizes: readonly number[], quality?: number, source?: PreviewSource): Promise<Blob[]>;
   /** A file of the recipe as last set. The export renderer's, as `renderPreviews`. */
   exportImage(options: ExportOptions): Promise<Blob>;
   /**
@@ -3644,7 +3654,7 @@ class PhotoEngine implements DevelopEngine {
     return this.lease({}, () => this.withScreenViewsOff(() => this.exportClean(options)));
   }
 
-  async renderPreviews(maxSizes: readonly number[], quality = 0.85): Promise<Blob[]> {
+  async renderPreviews(maxSizes: readonly number[], quality = 0.85, source: PreviewSource = 'load'): Promise<Blob[]> {
     renderCounts.previewEncodes += maxSizes.length;
     return this.lease({}, () => this.withScreenViewsOff(() =>
       this.atSize(Math.max(...maxSizes), () => {
@@ -3655,7 +3665,7 @@ class PhotoEngine implements DevelopEngine {
         return Promise.all(
           outs.map((out, i) => drawn[i]?.convertToBlob({ type: JPEG_MIME, quality }) ?? this.encodeFromPng16(out, JPEG_MIME, quality)),
         );
-      }),
+      }, source === 'load'),
     ));
   }
 
@@ -4623,10 +4633,14 @@ class PhotoEngine implements DevelopEngine {
     this.invalidate();
   }
 
-  /** Runs `work` with the full size loaded when an output of long edge `maxSize` (full size when undefined) needs it. */
-  private async atSize<T>(maxSize: number | undefined, work: () => Promise<T>): Promise<T> {
+  /**
+   * Runs `work` with the full size loaded when an output of long edge
+   * `maxSize` (full size when undefined) needs it, unless `mayLoadFullSize`
+   * is false: then on the image held, whatever its size.
+   */
+  private async atSize<T>(maxSize: number | undefined, work: () => Promise<T>, mayLoadFullSize = true): Promise<T> {
     const working = this.imageSize();
-    if (working && !this.isFullResolution() && (!maxSize || maxSize > Math.max(working.width, working.height))) {
+    if (mayLoadFullSize && working && !this.isFullResolution() && (!maxSize || maxSize > Math.max(working.width, working.height))) {
       await this.ensureFullResolution();
     }
     return work();

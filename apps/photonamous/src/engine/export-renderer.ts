@@ -8,7 +8,7 @@
 import { colorSpaceProblem, colorSpacesFor, exportSettingsProblem, isAlwaysFullSize, isHdrFormat, type ExportRenderer, type ExportSettings } from '@lopsy/photos-core/export/types';
 import type { Asset, ImageFormat, Version } from '@lopsy/photos-core/library/types';
 import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
-import type { DevelopEngine } from './develop-engine';
+import type { DevelopEngine, PreviewSource } from './develop-engine';
 import { buildExportExif } from '@lopsy/photos-core/export/exif-writer';
 import { frameLayout, isFramed, scaleFrameLayout, type FrameLayout } from '@lopsy/photos-core/export/frame';
 import { WEBP_MAX_SIDE } from '@lopsy/photos-core/export/webp';
@@ -166,8 +166,11 @@ export interface EngineRenderer extends ExportRenderer {
   /**
    * Renders a version's thumb and screen previews on the same engine as
    * exports, after any export queued before it (one render at a time).
+   * `source` 'held' (a phone-sized window) makes them from the working
+   * image whatever its size; 'load', the default, loads the full size
+   * when a crop or Straighten leaves the working image below 2048 px.
    */
-  renderPreviews(asset: Asset, version: Version, signal: AbortSignal): Promise<RenderedPreviews>;
+  renderPreviews(asset: Asset, version: Version, signal: AbortSignal, source?: PreviewSource): Promise<RenderedPreviews>;
   /**
    * What an export of the version with `settings` would look like: the
    * photo in its frame, drawn by the same engine and shader as the export,
@@ -464,11 +467,12 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     return blob;
   };
 
-  const renderPreviewsOne = async (asset: Asset, version: Version, signal: AbortSignal): Promise<RenderedPreviews> => {
-    // Previews are at most the screen size, which the working image always covers. Both from one render of the edit.
+  const renderPreviewsOne = async (asset: Asset, version: Version, signal: AbortSignal, source: PreviewSource): Promise<RenderedPreviews> => {
+    // Previews are at most the screen size, which the working image covers unless a crop or Straighten takes it below:
+    // then the engine loads the full size ('load'). Both from one render of the edit.
     const e = await loaded(asset, signal, 'working');
     e.setRecipe(version.recipe);
-    const [thumb, screen] = await e.renderPreviews([THUMB_LONG_EDGE, SCREEN_LONG_EDGE]);
+    const [thumb, screen] = await e.renderPreviews([THUMB_LONG_EDGE, SCREEN_LONG_EDGE], undefined, source);
     checkSignal(signal);
     if (!thumb || !screen) throw new Error('The previews were not rendered');
     return { thumb, screen };
@@ -490,8 +494,8 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     render(asset, version, settings, signal) {
       return enqueue(() => renderOne(asset, version, settings, signal));
     },
-    renderPreviews(asset, version, signal) {
-      return enqueue(() => renderPreviewsOne(asset, version, signal));
+    renderPreviews(asset, version, signal, source = 'load') {
+      return enqueue(() => renderPreviewsOne(asset, version, signal, source));
     },
     renderExportPreview(asset, version, settings, maxLongEdge, signal, previewOptions) {
       return enqueue(() => renderExportPreviewOne(asset, version, settings, maxLongEdge, signal, previewOptions ?? {}));

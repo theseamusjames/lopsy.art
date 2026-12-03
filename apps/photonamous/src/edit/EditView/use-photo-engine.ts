@@ -237,7 +237,7 @@ export function useEditRenderer(loadOriginal: (asset: Asset) => Promise<Blob>): 
   const renderer = useRef<EditRenderer | null>(null);
   renderer.current ??= {
     render: (asset, version, settings, signal) => getOwn().render(asset, version, settings, signal),
-    renderPreviews: (asset, version, signal) => getOwn().renderPreviews(asset, version, signal),
+    renderPreviews: (asset, version, signal, source) => getOwn().renderPreviews(asset, version, signal, source),
   };
   function getOwn(): EngineRenderer {
     // Without tiles: a photo larger than the GPU is exported at the held size, as the Edit view always has; tiles are the Export dialog's.
