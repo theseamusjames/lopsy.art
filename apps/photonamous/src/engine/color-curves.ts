@@ -17,7 +17,7 @@
  */
 
 import { COLOR_CURVES, isHueKeyed, type ColorCurve, type CurvePoint } from '@lopsy/photos-core/library/recipe';
-import { CURVE_TABLE_ENTRIES, computeTangents, evaluateCurve, prepareCurve } from './curves';
+import { CURVE_TABLE_ENTRIES, computeTangents, evaluateCurve, prepareCurve } from '@lopsy/engine-web/curves';
 
 /** Where a colour curve changes nothing. */
 export const NEUTRAL_Y = 0.5;

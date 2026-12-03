@@ -13,7 +13,7 @@ import {
   tableAt,
   tableX,
 } from './color-curves';
-import { CURVE_TABLE_ENTRIES, evaluateCurve } from './curves';
+import { CURVE_TABLE_ENTRIES, evaluateCurve } from '@lopsy/engine-web/curves';
 import { curvesKey, developCurves } from './develop-stages';
 
 const bump = [

@@ -15,7 +15,7 @@ import {
   developStages,
   developToneValues,
 } from './develop-stages';
-import { compileColorGrade } from './color-grading';
+import { compileColorGrade } from '@lopsy/engine-web/color-grading';
 
 const EDITED: RecipeFields = {
   ...DEFAULT_RECIPE,

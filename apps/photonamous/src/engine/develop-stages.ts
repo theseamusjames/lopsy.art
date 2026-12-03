@@ -24,7 +24,7 @@
 
 import { HUE_BANDS, type AreaEffects, type RecipeFields } from '@lopsy/photos-core/library/recipe';
 import { colorControlsKey, colorGradeValues, colorMixerValues, curvesLut } from './color-controls';
-import { CURVE_TABLE_ENTRIES, isIdentityCurves, type CurvePoint, type Curves } from './curves';
+import { CURVE_TABLE_ENTRIES, isIdentityCurves, type CurvePoint, type Curves } from '@lopsy/engine-web/curves';
 import { areColorCurvesNeutral } from './color-curves';
 import { limitForLegacy, recipeToAdjustments, type EngineAdjustments } from './recipe-to-adjustments';
 

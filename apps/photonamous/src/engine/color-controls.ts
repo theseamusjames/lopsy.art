@@ -10,8 +10,8 @@
  */
 
 import { CURVE_CHANNELS, GRADE_RANGES, HUE_BANDS, type RecipeFields } from '@lopsy/photos-core/library/recipe';
-import { buildCurvesLutRgba, isIdentityCurves } from './curves';
-import { compileColorGrade, isIdentityColorGrade } from './color-grading';
+import { buildCurvesLutRgba, isIdentityCurves } from '@lopsy/engine-web/curves';
+import { compileColorGrade, isIdentityColorGrade } from '@lopsy/engine-web/color-grading';
 
 export function curvesLut(recipe: Pick<RecipeFields, 'curves'>): Uint8Array | null {
   const c = recipe.curves;

@@ -8,9 +8,9 @@
 import type { AdjustmentNode, AdjustmentNodeType } from '../types/adjustment-nodes';
 import type { ImageAdjustments } from './image-adjustments';
 import { DEFAULT_ADJUSTMENTS } from './image-adjustments';
-import { IDENTITY_CURVES, isIdentityCurves } from './curves';
+import { IDENTITY_CURVES, isIdentityCurves } from '@lopsy/engine-web/curves';
 import { IDENTITY_LEVELS, isIdentityLevels } from './levels';
-import { IDENTITY_COLOR_GRADE } from './color-grading';
+import { IDENTITY_COLOR_GRADE } from '@lopsy/engine-web/color-grading';
 
 /** Convert a legacy flat ImageAdjustments object to an AdjustmentNode array.
  *  Skips nodes whose values are all at their defaults to keep the list lean.

@@ -1,4 +1,4 @@
-import type { Curves } from '../filters/curves';
+import type { Curves } from '@lopsy/engine-web/curves';
 import type { Levels } from '../filters/levels';
 import type { GradientStop } from '../tools/gradient/gradient';
 

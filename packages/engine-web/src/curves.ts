@@ -1,9 +1,9 @@
 /**
- * Tone-curve evaluation for the Curves group's editor and the 8-bit
- * fallback's 256-entry LUT, ported from lopsy-web's filters/curves.ts so
- * both apps draw the same curve. The linear path's tables are sampled by
- * the engine (`lopsy_core::curve`) from the recipe's points, the same way;
- * `develop-layouts.test.ts` checks the two agree.
+ * Tone curves as both apps draw and compile them: evaluation for the
+ * curve editors, and the 256-entry LUTs Lopsy's Curves adjustment and
+ * Photonamous' 8-bit fallback upload. Photonamous' linear path has the
+ * engine sample its tables (`lopsy_core::curve`) from the recipe's points
+ * the same way; its `develop-layouts.test.ts` checks the two agree.
  *
  * A curve is a list of control points sorted by `x` (input intensity) with
  * `y` outputs in the unit interval. Endpoints at x=0 and x=1 are required.

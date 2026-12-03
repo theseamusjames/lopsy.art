@@ -1,7 +1,7 @@
 import { CommandError } from '../command';
 import { gradientStopsJson, parseGradientStops } from '../context';
 import { hasOwnKey } from '../params';
-import { normalizePoints, type CurvePoint, type Curves } from '../../filters/curves';
+import { normalizePoints, type CurvePoint, type Curves } from '@lopsy/engine-web/curves';
 import type { Levels, LevelsChannel } from '../../filters/levels';
 import type { AdjustmentNode, AdjustmentNodeType, ColorGradeWheel } from '../../types/adjustment-nodes';
 

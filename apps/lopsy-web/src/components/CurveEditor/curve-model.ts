@@ -1,7 +1,7 @@
 /** The Curves adjustment's editing rules, for the shared `PointCurveEditor`. */
 
 import type { PointCurveModel } from '@lopsy/ui/PointCurveEditor';
-import { buildCurveLUT, evaluateCurve, isIdentityCurve, normalizePoints, type CurvePoint } from '../../filters/curves';
+import { buildCurveLUT, evaluateCurve, isIdentityCurve, normalizePoints, type CurvePoint } from '@lopsy/engine-web/curves';
 
 /** Closest two points may come in x. */
 const MIN_GAP = 0.01;

@@ -162,6 +162,12 @@ export const rules = [
     lopsy: ['renderer-choice.spec.ts', '@smoke'],
     photonamous: ['renderer.spec.ts', '@smoke'],
   },
+  {
+    name: 'curves and colour grading (shared by both apps)',
+    paths: ['packages/engine-web/src/{curves,color-grading}.ts'],
+    lopsy: ['curves.spec.ts', 'color-grading.spec.ts'],
+    photonamous: ['edit-view.spec.ts', 'linear-tone.spec.ts', 'edit-targeted-adjust.spec.ts', 'edit-color-curves.spec.ts'],
+  },
 
   // ---- Shared packages ----
   {

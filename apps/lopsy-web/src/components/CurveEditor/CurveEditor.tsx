@@ -1,5 +1,5 @@
 import { PointCurveEditor } from '@lopsy/ui/PointCurveEditor';
-import { normalizePoints, type CurvePoint } from '../../filters/curves';
+import { normalizePoints, type CurvePoint } from '@lopsy/engine-web/curves';
 import { histogramPercentile, type Histogram } from '../../panels/AdjustmentsPanel/histogram-compute';
 import { TONE_CURVE } from './curve-model';
 import styles from './CurveEditor.module.css';
