@@ -359,7 +359,11 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   The CPU side stores its blurs and results as half floats, both ways a
   GPU may round them, so a mean difference of more than a few 16-bit
   steps is a real disagreement: fix the side that is wrong, do not widen
-  the tolerance.
+  the tolerance. Without a GPU adapter these tests (and `tiles`, `golden`,
+  `hdr`, `frame`) return early and pass; CI has none, so they run only on
+  a machine with a GPU. `LOPSY_REQUIRE_GPU=1` makes a missing adapter a
+  failure, and each binary prints at exit how many tests ran on a GPU
+  (`tests/support/gpu.rs`).
 - A decoder checks header sizes before allocating from them
   (`lopsy_core::decode::DecodeLimits`: `PNG_LIMITS`, `RAW_LIMITS`), and
   allocates large buffers with `try_reserve`.

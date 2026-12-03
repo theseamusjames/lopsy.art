@@ -28,6 +28,9 @@
 //! setting's fingerprint; a cell channel more than `TOLERANCE` steps from
 //! it fails, naming the file, the settings and every cell that moved.
 
+#[path = "support/gpu.rs"]
+mod gpu;
+
 use std::fmt::Write as _;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -262,10 +265,11 @@ fn new_engine(width: u32, height: u32) -> Option<EngineInner> {
     let ctx = match block_on(GpuContext::headless()) {
         Ok(ctx) => ctx,
         Err(reason) => {
-            eprintln!("skipped: no GPU for the golden renders ({reason})");
+            gpu::no_adapter("the golden renders", &reason.to_string());
             return None;
         }
     };
+    gpu::on_gpu();
     let shaders = ShaderPrograms::compile_all(&ctx).expect("shaders compile");
     let mut engine = EngineInner::new(ctx, shaders).expect("engine starts");
     engine.set_document_size(width, height).expect("document size");

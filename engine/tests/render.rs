@@ -8,7 +8,12 @@
 //! the engine uses and reads the result back.
 //!
 //! A machine with no GPU adapter (a CI runner without a software Vulkan)
-//! skips them: every test returns early with a note on stderr.
+//! skips them: every test returns early with a note on stderr, unless
+//! `LOPSY_REQUIRE_GPU=1`, which fails them (`support/gpu.rs`). The binary
+//! says at exit how many tests ran on a GPU.
+
+#[path = "support/gpu.rs"]
+mod gpu;
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -65,10 +70,11 @@ fn engine(width: u32, height: u32) -> Option<EngineInner> {
     let ctx = match block_on(GpuContext::headless()) {
         Ok(ctx) => ctx,
         Err(reason) => {
-            eprintln!("skipped: no GPU for a render test ({reason})");
+            gpu::no_adapter("a render test", &reason.to_string());
             return None;
         }
     };
+    gpu::on_gpu();
     let shaders = ShaderPrograms::compile_all(&ctx).expect("shaders compile");
     let mut engine = EngineInner::new(ctx, shaders).expect("engine starts");
     engine.set_document_size(width, height).expect("document size");

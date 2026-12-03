@@ -17,7 +17,10 @@
 //! export with these reads in the browser.
 //!
 //! A machine with no GPU adapter skips them: every test returns early with
-//! a note on stderr.
+//! a note on stderr, unless `LOPSY_REQUIRE_GPU=1` (`support/gpu.rs`).
+
+#[path = "support/gpu.rs"]
+mod gpu;
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -99,10 +102,11 @@ fn engine_with_picture(w: u32, h: u32) -> Option<EngineInner> {
     let ctx = match block_on(GpuContext::headless()) {
         Ok(ctx) => ctx,
         Err(reason) => {
-            eprintln!("skipped: no GPU for a frame test ({reason})");
+            gpu::no_adapter("a frame test", &reason.to_string());
             return None;
         }
     };
+    gpu::on_gpu();
     let shaders = ShaderPrograms::compile_all(&ctx).expect("shaders compile");
     let mut engine = EngineInner::new(ctx, shaders).expect("engine starts");
     engine.set_document_size(w, h).expect("document size");
