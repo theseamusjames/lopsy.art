@@ -12,6 +12,7 @@ import { FakeSession } from '../fake/fake-session';
 import { openInLopsy } from '../lopsy-handoff';
 import { useUi } from '../store';
 import { useToasts } from '../toasts';
+import { READ_ONLY_MESSAGE } from '../guard-session';
 import { applyChanges } from '../../edit/edit-controls';
 import { EditSlot } from './EditSlot';
 
@@ -97,6 +98,24 @@ afterEach(async () => {
   onClose.mockClear();
   vi.mocked(openInLopsy).mockClear();
   await session.close();
+});
+
+describe('a library that takes no changes', () => {
+  it('hands the Edit view why, so its controls are disabled, and goes to a History step in one move', () => {
+    const a = session.addAsset(photo('a.jpg', 3));
+    show(a.assetId, a.versionId);
+    expect(rendered.props?.writeRefusal).toBeNull();
+
+    session.editRecipe(a.versionId, { 'tone.exposure': 0.5 }, 'Exposure');
+    session.editRecipe(a.versionId, { 'tone.exposure': 1 }, 'Exposure');
+    expect(session.history(a.versionId).filter((s) => s.active)).toHaveLength(2);
+    act(() => rendered.props?.onGoTo?.(null));
+    expect(session.history(a.versionId).every((s) => !s.active)).toBe(true);
+
+    Object.assign(session, { readOnly: true });
+    show(a.assetId, a.versionId);
+    expect(rendered.props?.writeRefusal).toBe(READ_ONLY_MESSAGE);
+  });
 });
 
 describe('the Edit view’s filmstrip', () => {

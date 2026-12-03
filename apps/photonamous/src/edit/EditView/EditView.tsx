@@ -28,7 +28,7 @@ import { PresetsPanel } from '../PresetsPanel/PresetsPanel';
 import { LeftColumn, type LeftColumnSection } from '../LeftColumn/LeftColumn';
 import { HistoryPanel } from '../HistoryPanel/HistoryPanel';
 import { VersionsPanel } from '../VersionsPanel/VersionsPanel';
-import { movesTo, stepToRedo, stepToUndo } from '../history-nav';
+import { movesTo, ORIGINAL_STEP_ID, stepToRedo, stepToUndo } from '../history-nav';
 import { Filmstrip, type FilmstripItem, type FilmstripThumbnails } from '../Filmstrip/Filmstrip';
 import { ControlGroup } from '../ControlGroup/ControlGroup';
 import { CurvesGroup } from '../CurvesGroup/CurvesGroup';
@@ -153,6 +153,14 @@ export interface EditViewProps {
   readonly onSetRecipe: (recipe: Recipe, label: string) => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
+  /** The History panel's click: undoes or redoes to the step (null: the original) in one move. Without it, one undo or redo at a time. */
+  readonly onGoTo?: (stepId: string | null) => void;
+  /**
+   * Why edits cannot be saved now (another tab has the library, or a newer
+   * app made it); null while they can. Every control that changes the edit
+   * is disabled and the sentence shows over the photo.
+   */
+  readonly writeRefusal?: string | null;
   readonly onClose: () => void;
   /** 512 px and 2048 px JPEGs of the edit, after edits settle and on leaving. */
   readonly onPreviewRendered?: (previews: { thumb: Blob; screen: Blob; recipeHash: string }) => void;
@@ -236,12 +244,6 @@ const HISTOGRAM_DELAY_MS = 200;
 const NO_SECTIONS: ReadonlySet<string> = new Set();
 const WHEEL_ZOOM_SPEED = 0.0015;
 
-interface Committed {
-  /** The version recipe the changes were made on; they apply until it changes. */
-  readonly base: Recipe;
-  readonly changes: Readonly<Record<string, Json>>;
-}
-
 function baseName(fileName: string): string {
   const dot = fileName.lastIndexOf('.');
   return dot > 0 ? fileName.slice(0, dot) : fileName;
@@ -277,6 +279,8 @@ export function EditView({
   onSetRecipe,
   onUndo,
   onRedo,
+  onGoTo,
+  writeRefusal = null,
   onClose,
   onPreviewRendered,
   onExport,
@@ -328,7 +332,6 @@ export function EditView({
   useEditSizes(engine, view, status.kind === 'ready');
   useFullSize(engine, status.kind === 'ready', photoKey);
   const [draft, setDraft] = useState<Readonly<Record<string, Json>> | null>(null);
-  const [committed, setCommitted] = useState<Committed | null>(null);
   const [isBeforeToggled, setIsBeforeToggled] = useState(false);
   const [isBeforeHeld, setIsBeforeHeld] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
@@ -361,7 +364,8 @@ export function EditView({
   const cropButtonRef = useRef<HTMLButtonElement>(null);
   useFocusReturn(isCropping, cropButtonRef);
   const isReady = status.kind === 'ready';
-  const canEdit = isReady;
+  // What changes the edit waits for the photo and for a library that takes changes (canEdit); what only shows or reads it (the canvas, zoom, Before, the readout, Copy edits) waits for the photo alone (isReady).
+  const canEdit = isReady && writeRefusal === null;
   const isBefore = isBeforeToggled || isBeforeHeld;
   useFocusKept(isBefore);
   // The grid over the photo while Straighten's angle or Perspective changes by a slider (straighten-grid.ts); Level and Guides keep their own lines.
@@ -397,7 +401,7 @@ export function EditView({
   }, [isBefore]);
   const hideOf = (id: string): SectionHide => ({
     isHidden: hidden.has(id),
-    isDisabled: !canEdit || isBefore,
+    isDisabled: !isReady || isBefore,
     onToggle: () => {
       // The picker sets what is about to be hidden.
       if (id === 'whiteBalance') setIsPickingWb(false);
@@ -411,7 +415,8 @@ export function EditView({
       });
     },
   });
-  const savedRecipe = useMemo(() => (committed?.base === version.recipe ? applyChanges(version.recipe, committed.changes) : version.recipe), [committed, version.recipe]);
+  // The edit as saved: an edit the library refused never shows as made.
+  const savedRecipe = version.recipe;
   // A hidden mask that is gone (deleted, or its adding undone) hides nothing.
   const hiddenMaskTitles = liveAreas(savedRecipe).flatMap((area, i) => (hiddenMasks.has(area.id) ? [areaLabel(area, i)] : []));
   const hiddenSectionTitles = SECTIONS.filter((section) => hidden.has(section.id)).map((section) => section.title);
@@ -425,13 +430,6 @@ export function EditView({
     () => (hoverPreset ? applyChanges(shownRecipe, hoverPreset.values) : shownRecipe),
     [shownRecipe, hoverPreset],
   );
-
-  // A committed edit only bridges the moment until the library hands back
-  // the new recipe; once it has, an undo back to the old recipe object must
-  // not bring the edit back.
-  useEffect(() => {
-    setCommitted(null);
-  }, [version.recipe]);
 
   // Dragging a slider outside Local contrast, Sharpness & noise and
   // Defringe leaves their costly passes out until it is let go.
@@ -488,10 +486,9 @@ export function EditView({
       // A change made any other way than a grid slider (Level, Reset, a preset, another control) ends the grid's moment.
       endGrid();
       if (Object.keys(changes).length === 0) return;
-      setCommitted({ base: version.recipe, changes: { ...(committed?.base === version.recipe ? committed.changes : {}), ...changes } });
       onEdit(changes, label);
     },
-    [version.recipe, committed, onEdit, endGrid],
+    [onEdit, endGrid],
   );
 
   const handleSliderChange = useCallback(
@@ -525,8 +522,8 @@ export function EditView({
   // A profile the user added reads Temperature in its own Kelvin: the profile chosen is read again.
   const chosenProfile = savedRecipe.profile.id;
   useEffect(() => {
-    setPhotoInfoFor(engine && canEdit ? { assetId: asset.id, info: engine.photoInfo(chosenProfile) } : null);
-  }, [engine, canEdit, status.kind, asset.id, addedProfiles, chosenProfile]);
+    setPhotoInfoFor(engine && isReady ? { assetId: asset.id, info: engine.photoInfo(chosenProfile) } : null);
+  }, [engine, isReady, status.kind, asset.id, addedProfiles, chosenProfile]);
   // The library's profiles are read once an engine can read them (each kept for the page).
   useEffect(() => {
     if (!engine || !cameraProfileStore) return;
@@ -566,7 +563,7 @@ export function EditView({
   // One histogram read in flight at most: commits that land while one is out are read once, after it.
   const histogramReads = useRef<CoalescedReads | null>(null);
   useEffect(() => {
-    if (!engine || !canEdit || draft) return;
+    if (!engine || !isReady || draft) return;
     let isCancelled = false;
     const reads = (histogramReads.current ??= new CoalescedReads());
     const timer = setTimeout(() => {
@@ -585,7 +582,7 @@ export function EditView({
       isCancelled = true;
       clearTimeout(timer);
     };
-  }, [engine, canEdit, status.kind, shownRecipe, isBefore, hidden, hiddenMasks, draft, isHdrHistogram, photoKey]);
+  }, [engine, isReady, status.kind, shownRecipe, isBefore, hidden, hiddenMasks, draft, isHdrHistogram, photoKey]);
 
   const handleAutoTone = useCallback(async () => {
     if (!engine) return;
@@ -1358,7 +1355,7 @@ export function EditView({
     setIsSplitSwapped(next);
     announce(splitSidesText(next));
   };
-  const isSplitShown = isSplit && canEdit && !isCropping;
+  const isSplitShown = isSplit && isReady && !isCropping;
   const wbDocSize = isPickingWb && canEdit ? engine?.imageSize() ?? null : null;
   const wbPickBox = boxOf(wbDocSize);
   const fringeDocSize = isPickingFringe && canEdit ? engine?.imageSize() ?? null : null;
@@ -1430,7 +1427,7 @@ export function EditView({
   };
 
   const handleStageKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget || !engine || !canEdit) return;
+    if (e.target !== e.currentTarget || !engine || !isReady) return;
     const action = stageKeyAction(e);
     if (!action) return;
     e.preventDefault();
@@ -1444,7 +1441,7 @@ export function EditView({
     const stage = stageRef.current;
     const size = engine?.imageSize() ?? null;
     const box = boxOf(size);
-    if (!stage || !engine || !size || !box || !canEdit) return Promise.resolve(null);
+    if (!stage || !engine || !size || !box || !isReady) return Promise.resolve(null);
     const rect = stage.getBoundingClientRect();
     const scale = box.width / size.width;
     return engine.sampleAt((clientX - rect.left - box.left) / scale, (clientY - rect.top - box.top) / scale);
@@ -1500,9 +1497,12 @@ export function EditView({
 
   const handleGoTo = (stepId: string) => {
     if (!history) return;
-    const moves = movesTo(history, stepId);
-    for (let i = 0; i < moves.undo; i++) onUndo();
-    for (let i = 0; i < moves.redo; i++) onRedo();
+    if (onGoTo) onGoTo(stepId === ORIGINAL_STEP_ID ? null : stepId);
+    else {
+      const moves = movesTo(history, stepId);
+      for (let i = 0; i < moves.undo; i++) onUndo();
+      for (let i = 0; i < moves.redo; i++) onRedo();
+    }
     announce(`Went to ${history.find((s) => s.id === stepId)?.label ?? 'Original'}`);
   };
 
@@ -1611,12 +1611,12 @@ export function EditView({
   // How far that load's bands have got; null while the file is prepared.
   const loadingProgress = engine?.loadingProgress() ?? null;
   // Shown below its own size for this device's sake (its GPU's largest texture, or a full-size load that failed).
-  const fullSizeNote = canEdit ? engine?.fullSizeNote() ?? null : null;
+  const fullSizeNote = isReady ? engine?.fullSizeNote() ?? null : null;
   const sizeNoteText = fullSizeNote ? fullSizeNoteText(fullSizeNote) : null;
   const photoLabel =
     status.kind === 'error'
       ? `${asset.fileName}, could not be opened`
-      : !canEdit
+      : !isReady
         ? `${asset.fileName}, loading`
         : isBefore
           ? `${asset.fileName} without its edits (Before)`
@@ -1765,7 +1765,7 @@ export function EditView({
               return next;
             })
           }
-          isHideDisabled={!canEdit || isBefore}
+          isHideDisabled={!isReady || isBefore}
           shapeFrame={areaFrame && docSize ? { frame: areaFrame, doc: docSize } : null}
           onShapeChange={draftShape}
           onShapeCommit={commitShape}
@@ -1798,7 +1798,7 @@ export function EditView({
           placeFrame={spotFrame && spotDoc ? { frame: spotFrame, doc: spotDoc } : null}
           settings={spotTool.settings}
           onSettingsChange={spotTool.onSettingsChange}
-          hide={{ isHidden: isSpotsHidden, isDisabled: !canEdit || isBefore, onToggle: () => setIsSpotsHidden((was) => !was) }}
+          hide={{ isHidden: isSpotsHidden, isDisabled: !isReady || isBefore, onToggle: () => setIsSpotsHidden((was) => !was) }}
           isTouch={isMobile}
           onSelect={setSelectedSpotId}
           onDraft={(id, spot) => setDraft(spotValues(id, spot))}
@@ -2030,12 +2030,12 @@ export function EditView({
           {asset.fileName}
         </h1>
         {/* The tools, in groups with a line between them: clipping warnings, framing, undo and redo, then copy and paste edits. */}
-        <ClippingButtons bins={histogram?.bins ?? null} isDisabled={!canEdit} isHdr={(histogram?.hdrWhiteBin ?? null) !== null} />
+        <ClippingButtons bins={histogram?.bins ?? null} isDisabled={!isReady} isHdr={(histogram?.hdrWhiteBin ?? null) !== null} />
         {printProfiles && (
           <PrintPreview
             shelf={printProfiles}
             describe={describePrintProfileBytes}
-            isDisabled={!canEdit}
+            isDisabled={!isReady}
             // The 8-bit fallback has no working space for the preview to run in.
             {...(canEdit && engine && !engine.canExportHdr() ? { unavailable: 'Preview a print needs graphics that draw in floating point, which this browser does not offer.' } : {})}
           />
@@ -2111,7 +2111,7 @@ export function EditView({
             <span className={styles.toolDivider} aria-hidden data-testid="tool-divider" />
             <div className={styles.toolGroup}>
               {onCopyEdits && (
-                <button type="button" className={styles.iconButton} aria-label="Copy edits" title="Copy edits (⇧⌘C)" disabled={!canEdit || isCropping} onClick={() => handleCopyPaste('copyEdits')}>
+                <button type="button" className={styles.iconButton} aria-label="Copy edits" title="Copy edits (⇧⌘C)" disabled={!isReady || isCropping} onClick={() => handleCopyPaste('copyEdits')}>
                   <ClipboardCopy size={16} aria-hidden />
                 </button>
               )}
@@ -2165,17 +2165,17 @@ export function EditView({
             <canvas
               key={canvasKey}
               ref={canvasRef}
-              className={`${styles.canvas} ${canEdit ? '' : styles.canvasWaiting}`}
+              className={`${styles.canvas} ${isReady ? '' : styles.canvasWaiting}`}
               role="img"
               aria-label={photoLabel}
               data-testid="edit-canvas"
-              data-shown={canEdit}
+              data-shown={isReady}
             />
-            {storedPreviewUrl && !canEdit && status.kind !== 'error' && (
+            {storedPreviewUrl && !isReady && status.kind !== 'error' && (
               // A new element for each photo's preview: one whose src changes goes on showing the last picture until the next has loaded.
               <img key={storedPreviewUrl} className={styles.storedPreview} src={storedPreviewUrl} alt="" data-testid="stored-preview" draggable={false} />
             )}
-            {(isLoadingFull || isLoadingDetail || (storedPreviewUrl && !canEdit && status.kind !== 'error')) && (
+            {(isLoadingFull || isLoadingDetail || (storedPreviewUrl && !isReady && status.kind !== 'error')) && (
               <div className={styles.loadingBadge} data-testid="loading-badge">
                 {isLoadingFull || isLoadingDetail ? 'Loading full resolution…' : 'Loading…'}
                 {(isLoadingFull || isLoadingDetail) && (
@@ -2219,7 +2219,7 @@ export function EditView({
             {spotTool.cursor}
             {rangePicker.overlay}
             {targetedOverlay}
-            {pixel.readout && canEdit && (
+            {pixel.readout && isReady && (
               <span className={styles.pixelReadout} data-testid="pixel-readout">
                 R {pixel.readout[0]} G {pixel.readout[1]} B {pixel.readout[2]}
               </span>
@@ -2238,13 +2238,13 @@ export function EditView({
                 onBarRoom={setCropRoom}
               />
             )}
-            {isBefore && canEdit && <span className={styles.beforeBadge}>Before</span>}
-            {!isBefore && canEdit && hiddenTitles.length > 0 && (
+            {isBefore && isReady && <span className={styles.beforeBadge}>Before</span>}
+            {!isBefore && isReady && hiddenTitles.length > 0 && (
               <span className={styles.beforeBadge} data-testid="hidden-badge">
                 {withoutLabel}
               </span>
             )}
-            {!(storedPreviewUrl && status.kind !== 'error' && !canEdit) && <LoadStatus status={status} onClose={onClose} closeLabel={closeLabel} />}
+            {!(storedPreviewUrl && status.kind !== 'error' && !isReady) && <LoadStatus status={status} onClose={onClose} closeLabel={closeLabel} />}
             {problem && (
               <div key={problem.id} className={styles.problem} role="alert" data-testid="edit-problem">
                 <span>{problem.text}</span>
@@ -2257,29 +2257,29 @@ export function EditView({
           <div className={styles.stageBar} role="group" aria-label="View">
             <div className={styles.toolGroup}>
               <ZoomField
-                zoom={view && canEdit ? view.zoom * workingScale : 1}
+                zoom={view && isReady ? view.zoom * workingScale : 1}
                 onZoom={(next) => engine?.setZoom(next / workingScale)}
-                isDisabled={!canEdit}
-                hint={!canEdit || view?.isFit ? 'Zoom: the whole photo fits. Type a level from 10 to 400% and press Enter' : "Zoom, of the photo's full size. Type a level from 10 to 400% and press Enter"}
+                isDisabled={!isReady}
+                hint={!isReady || view?.isFit ? 'Zoom: the whole photo fits. Type a level from 10 to 400% and press Enter' : "Zoom, of the photo's full size. Type a level from 10 to 400% and press Enter"}
                 data-testid="zoom-readout"
               />
               <button
                 type="button"
                 className={styles.toolButton}
-                aria-pressed={canEdit ? view?.isFit ?? true : true}
+                aria-pressed={isReady ? view?.isFit ?? true : true}
                 title="Fit the whole photo in the window"
                 onClick={() => engine?.fit()}
-                disabled={!canEdit}
+                disabled={!isReady}
               >
                 Fit
               </button>
               <button
                 type="button"
                 className={styles.toolButton}
-                aria-pressed={canEdit && !view?.isFit && zoomPercent === 100}
+                aria-pressed={isReady && !view?.isFit && zoomPercent === 100}
                 title="Full size: one pixel of the photo to one pixel of the screen (100%)"
                 onClick={() => engine?.setZoom(1 / workingScale)}
-                disabled={!canEdit}
+                disabled={!isReady}
               >
                 Full
               </button>
@@ -2292,7 +2292,7 @@ export function EditView({
                 aria-pressed={isBeforeToggled}
                 title="Before and after (hold \)"
                 onClick={() => setIsBeforeToggled((v) => !v)}
-                disabled={!canEdit}
+                disabled={!isReady}
               >
                 <Eye size={16} aria-hidden />
               </button>
@@ -2303,7 +2303,7 @@ export function EditView({
                 aria-pressed={isSplit}
                 title="Before and after side by side"
                 onClick={() => setIsSplit((v) => !v)}
-                disabled={!canEdit || isCropping}
+                disabled={!isReady || isCropping}
               >
                 <SplitSquareHorizontal size={16} aria-hidden />
               </button>
@@ -2312,6 +2312,11 @@ export function EditView({
           {sizeNoteText && (
             <p className={styles.sizeNote} data-testid="size-note">
               {sizeNoteText}
+            </p>
+          )}
+          {writeRefusal !== null && (
+            <p className={styles.sizeNote} role="status" data-testid="write-refusal">
+              {writeRefusal}
             </p>
           )}
           <p id={stageHintId} className={styles.srOnly}>

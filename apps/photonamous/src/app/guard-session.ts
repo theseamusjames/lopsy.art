@@ -2,8 +2,16 @@
  * Wraps a LibrarySession so a command refused because another tab took
  * the library over (LibraryLockLostError), or because the library was made
  * by a newer app (LibraryReadOnlyError), or a version that was edited
- * with a newer pipeline (NewerPipelineError), shows a message instead of
- * throwing into a click handler.
+ * with a newer pipeline (NewerPipelineError), shows its message once and
+ * throws `WriteRefused`. The command stops there: nothing after it runs
+ * as though it had worked (no "Undid: undefined", no edit kept on screen
+ * that was never saved). A command that says what it did catches it once
+ * (`attempt`); anywhere else it ends the click handler, and the page's
+ * error reporting leaves it alone, since the user has been told.
+ *
+ * Controls that write are disabled before it comes to that, from
+ * `writeRefusal(session)` (`useWriteRefusal`); the throw is for a refusal
+ * that arrives between the render and the click.
  */
 
 import type { LibrarySession } from '@lopsy/photos-core/library/types';
@@ -33,6 +41,9 @@ export const COMMANDS: ReadonlySet<string> = new Set([
   'renameAlbum',
   'deleteAlbum',
   'setAlbumMember',
+  'setAlbumMembers',
+  'goTo',
+  'batch',
   'setSetting',
   'applyRecipeValues',
   'savePreset',
@@ -51,6 +62,53 @@ export function refusalMessage(error: unknown): string | null {
   if (error instanceof LibraryReadOnlyError) return READ_ONLY_MESSAGE;
   if (error instanceof NewerPipelineError) return error.message;
   return null;
+}
+
+/** A command the library refused; its message has already been shown. */
+export class WriteRefused extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'WriteRefused';
+  }
+}
+
+/**
+ * Runs a command; false when the library refused it (the guard has shown
+ * why), so the caller says nothing more. Other errors are thrown.
+ */
+export function attempt(run: () => void): boolean {
+  try {
+    run();
+    return true;
+  } catch (error) {
+    if (error instanceof WriteRefused) return false;
+    throw error;
+  }
+}
+
+/** `attempt` for a command that finishes later (a batch). */
+export async function attemptAsync(run: () => Promise<void>): Promise<boolean> {
+  try {
+    await run();
+    return true;
+  } catch (error) {
+    if (error instanceof WriteRefused) return false;
+    throw error;
+  }
+}
+
+let isBackstopInstalled = false;
+
+/** A `WriteRefused` nobody caught ends its handler quietly: the user has been told, so it is not an error to report. */
+function installBackstop(): void {
+  if (isBackstopInstalled || typeof window === 'undefined') return;
+  isBackstopInstalled = true;
+  window.addEventListener('error', (event) => {
+    if (event.error instanceof WriteRefused) event.preventDefault();
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    if (event.reason instanceof WriteRefused) event.preventDefault();
+  });
 }
 
 const UNGUARDED = Symbol('unguarded');
@@ -74,6 +132,15 @@ export function writeRefusal(session: LibrarySession): string | null {
 }
 
 export function guardSession(session: LibrarySession, onRefused: (message: string) => void): LibrarySession {
+  installBackstop();
+  /** The refusal as `WriteRefused`, said once; anything else as it was. */
+  const refused = (error: unknown): unknown => {
+    if (error instanceof WriteRefused) return error;
+    const message = refusalMessage(error);
+    if (message === null) return error;
+    onRefused(message);
+    return new WriteRefused(message, { cause: error });
+  };
   return new Proxy(session, {
     get(target, property, receiver) {
       if (property === UNGUARDED) return target;
@@ -82,14 +149,19 @@ export function guardSession(session: LibrarySession, onRefused: (message: strin
         return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
       }
       return (...args: unknown[]) => {
+        let result: unknown;
         try {
-          return (value as (...a: unknown[]) => unknown).apply(target, args);
+          result = (value as (...a: unknown[]) => unknown).apply(target, args);
         } catch (error) {
-          const message = refusalMessage(error);
-          if (message === null) throw error;
-          onRefused(message);
-          return undefined;
+          throw refused(error);
         }
+        // A batch is refused part of the way through, after the call returned.
+        if (result instanceof Promise) {
+          return result.catch((error: unknown) => {
+            throw refused(error);
+          });
+        }
+        return result;
       };
     },
   });
