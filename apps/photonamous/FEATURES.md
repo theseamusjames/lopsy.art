@@ -849,10 +849,14 @@ the newer version made.
   how strongly the chosen profile's look applies. 100 is the profile as
   it comes; 0 is its neutral rendering (the profile's colour matrix and
   exposure with none of its saturation, tone curve or film look: the
-  scene's brightness passes straight through to the output's
-  highlight roll-off); 200 doubles what the look changes. It blends the
-  two pictures in linear light after the tone sliders, so it never moves
-  the white balance. Copied with the Profile group; one history step a
+  scene's brightness passes straight through below white, and what is
+  above it is eased into the headroom); 200 doubles what the look
+  changes. It acts on each part of the look in linear light after the
+  tone sliders: colour changes are blended, the tone curve is blended
+  with a straight line and held so that a brighter part of the scene
+  never comes out darker (above 100 the flat parts of the curve, such
+  as its shoulder, stay flat rather than turning down), and a film
+  look's colour by hue is scaled. It never moves the white balance. Copied with the Profile group; one history step a
   change ("Profile amount +80"). On the 8-bit fallback (a GPU without
   float targets) it does nothing.
 - **Added profiles** (RAW photos): **Add profile…** under the Profile

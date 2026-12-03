@@ -28,10 +28,9 @@ struct Params {
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let texel = vec2<i32>(position.xy);
-    var comp = params.u_component;
-    let c0 = comp[0];
-    let c1 = comp[1];
-    let c2 = comp[2];
+    let c0 = params.u_component[0];
+    let c1 = params.u_component[1];
+    let c2 = params.u_component[2];
     let taps = i32(c2.w);
     let size = vec2<i32>(textureDimensions(u_guide, 0));
     let p = guideLab(textureLoad(u_guide, texel, 0));

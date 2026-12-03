@@ -34,11 +34,30 @@ use crate::gpu::uniforms::Vec4Array;
 /// `(i % CURVE_WIDTH, i / CURVE_WIDTH)`, the four colour curves (hue by
 /// hue, saturation by hue, lightness by hue, saturation by lightness) in
 /// the rows below them, entry `i` at texel `(i % CURVE_WIDTH, CURVE_ROWS +
-/// i / CURVE_WIDTH)`, and which of the eight change anything.
+/// i / CURVE_WIDTH)`, which of the eight change anything, and the point
+/// curves' ends (`curve_ends`).
 #[derive(Clone, Copy, Debug)]
 pub struct CurvesState {
     pub texture: TextureHandle,
     pub on: [bool; 8],
+    pub ends: [f32; 16],
+}
+
+/// The four point curves' ends from their f32 tables (the first
+/// `4 × CURVE_ENTRIES` of `tables`), as `u_curveEnds`' four rows: the
+/// values at 0, the slopes below 0, the values at 1 and the slopes above
+/// 1, one channel (master, red, green, blue) to a component. The texture
+/// holds half floats, whose last two entries give the slope above white
+/// far off (`lopsy_core::look::curve_ends`).
+pub fn curve_ends(tables: &[f32]) -> [f32; 16] {
+    let mut ends = [0.0; 16];
+    for ch in 0..4 {
+        let e = lopsy_core::look::curve_ends(&tables[ch * CURVE_ENTRIES..(ch + 1) * CURVE_ENTRIES]);
+        for (row, v) in e.into_iter().enumerate() {
+            ends[row * 4 + ch] = v;
+        }
+    }
+    ends
 }
 
 /// What an area's layer adds to the develop chain with the working space
@@ -152,6 +171,7 @@ pub fn params(run: &LookRun) -> LookParams {
         curve_on: [on(0), on(1), on(2), on(3)],
         curve_width: CURVE_WIDTH as i32,
         curve_size: CURVE_ENTRIES as i32,
+        curve_ends: Vec4Array::from_floats(&run.curves.map_or([0.0; 16], |c| c.ends)),
         color_curve_on: [on(4), on(5), on(6), on(7)],
         color_curve_consts: [HUE_CURVE_SHIFT_DEG, HUE_CURVE_STOPS, COLOR_CURVE_GREY_CHROMA, COLOR_CURVE_FULL_CHROMA],
         areas: Vec4Array::from_floats(run.areas),

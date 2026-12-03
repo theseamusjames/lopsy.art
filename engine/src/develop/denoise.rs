@@ -146,5 +146,7 @@ fn level_params(level: &Level, model: &DenoiseModel, st: &Strengths, camera: cra
         removal: st.removal[level.index],
         floor: denoise::VARIANCE_FLOOR,
         luma,
+        // The finish mixes in none of the chroma at Color 0 (D13).
+        chroma_on: if st.mix > 0.0 { 1.0 } else { 0.0 },
     }
 }

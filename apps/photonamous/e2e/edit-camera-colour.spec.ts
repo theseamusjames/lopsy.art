@@ -106,11 +106,15 @@ test.describe('Camera colour', () => {
     const magenta = await setValue(page, section, 'Shadows tint', '100');
     expect(magenta.green - (magenta.red + magenta.blue) / 2).toBeLessThan(base.green - (base.red + base.blue) / 2 - 0.3);
 
-    // Blue saturation down and up: the blue channel moves one way and then the other.
+    // Blue saturation down and up: the blues grow more saturated, blue against red and green. Not the blue
+    // channel alone: white stays white, so the blue primary's chroma moves red and green as much, and on an
+    // sRGB preview the output's gamut mapping takes back much of what goes past sRGB's blue (about 0.3 of
+    // 255 of blue on the first sample, against some 20 of blue over red and green).
     await setValue(page, section, 'Shadows tint', '0');
     const less = await setValue(page, section, 'Blue saturation', '-100');
     const more = await setValue(page, section, 'Blue saturation', '100');
-    expect(Math.abs(more.blue - less.blue), 'blue saturation changes the blue channel').toBeGreaterThan(0.5);
+    const blueness = (s: ImageStats) => s.blue - (s.red + s.green) / 2;
+    expect(blueness(more) - blueness(less), 'blue saturation makes the blues bluer').toBeGreaterThan(2);
     // Red hue: the red channel moves.
     await setValue(page, section, 'Blue saturation', '0');
     const turned = await setValue(page, section, 'Red hue', '100');

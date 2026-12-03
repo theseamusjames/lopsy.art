@@ -287,10 +287,24 @@ pub fn white_balance_gains(t: f32, tint: f32) -> [f32; 3] {
 /// document point (`x`, `y`): exposure, temperature, tint, then the five
 /// tone sliders.
 pub fn blended(sliders: &ToneSliders, areas: &[Area], area_tone: &[AreaTone], px: f32, py: f32) -> (f32, f32, f32, [f32; 5]) {
+    blended_with(sliders, areas, area_tone, px, py, &[], 0)
+}
+
+/// [`blended`] with composed areas' planes (`areas::mask_with`), by the
+/// area's index, read at document texel `texel`.
+pub fn blended_with(
+    sliders: &ToneSliders,
+    areas: &[Area],
+    area_tone: &[AreaTone],
+    px: f32,
+    py: f32,
+    planes: &[areas::ComposedPlane],
+    texel: usize,
+) -> (f32, f32, f32, [f32; 5]) {
     let (mut ev, mut t, mut tint) = (sliders.exposure, sliders.temperature, sliders.tint);
     let mut tone = sliders.tone();
     for (i, a) in areas.iter().enumerate() {
-        let m = areas::mask(a, px, py);
+        let m = areas::mask_with(a, px, py, planes.get(i).copied().flatten(), texel);
         if m <= 0.0 {
             continue;
         }
@@ -345,12 +359,29 @@ pub fn scene_tone_reference_at(
     area_tone: &[AreaTone],
     region: Option<crate::tile::Region>,
 ) -> Vec<f32> {
+    scene_tone_reference_with(rgba, w, h, sliders, areas, area_tone, region, &[])
+}
+
+/// `scene_tone_reference_at` with each composed area's plane of values
+/// (`areas::ComposedPlane`, by the area's index), as the GPU reads the
+/// masks stage 1m built. Without one a composed area's mask is 0.
+#[allow(clippy::too_many_arguments)]
+pub fn scene_tone_reference_with(
+    rgba: &[f32],
+    w: usize,
+    h: usize,
+    sliders: &ToneSliders,
+    areas: &[Area],
+    area_tone: &[AreaTone],
+    region: Option<crate::tile::Region>,
+    planes: &[areas::ComposedPlane],
+) -> Vec<f32> {
     let mut out = rgba.to_vec();
     for y in 0..h {
         for x in 0..w {
             let i = (y * w + x) * 4;
             let (px, py) = crate::tile::whole_point(region, x, y);
-            let (ev, t, tint, tone) = blended(sliders, areas, area_tone, px, py);
+            let (ev, t, tint, tone) = blended_with(sliders, areas, area_tone, px, py, planes, y * w + x);
             let c = tone_pixel([out[i], out[i + 1], out[i + 2]], ev, t, tint, tone);
             out[i..i + 3].copy_from_slice(&c);
         }
@@ -580,5 +611,23 @@ mod tests {
         // Pixel 2 (centre 2.5) is inside the radius-1 ellipse at x = 2; pixel 5 is not.
         assert!((out[8] - 0.2).abs() < 1e-6 && (out[10] - 0.6).abs() < 1e-6, "{:?}", &out[8..12]);
         assert_eq!(out[20..24], img[20..24]);
+    }
+
+    #[test]
+    fn a_composed_area_takes_its_plane_of_values() {
+        let mut v = [0.0f32; areas::STRIDE];
+        v[0] = 2.0;
+        v[2] = 1.0;
+        v[9] = 1.0;
+        let (a, _) = areas::parse_areas(&v).unwrap();
+        assert!(a[0].composed && a[0].exposure == 1.0, "{:?}", a[0]);
+        let img: Vec<f32> = (0..4).flat_map(|_| [0.1f32, 0.2, 0.3, 1.0]).collect();
+        let none = scene_tone_reference(&img, 4, 1, &ToneSliders::default(), &a, &[]);
+        assert_eq!(none, img, "without its plane a composed area does nothing");
+        let plane = [0.0f32, 1.0, 0.5, 0.0];
+        let out = scene_tone_reference_with(&img, 4, 1, &ToneSliders::default(), &a, &[], None, &[Some(&plane)]);
+        assert_eq!(out[0..4], img[0..4]);
+        assert!((out[5] - 0.4).abs() < 1e-6, "a full stop where the plane is 1: {:?}", &out[4..8]);
+        assert!((out[9] - 0.2 * 2f32.sqrt()).abs() < 1e-6, "half a stop at 0.5: {:?}", &out[8..12]);
     }
 }

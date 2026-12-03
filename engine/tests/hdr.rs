@@ -5,7 +5,11 @@
 //! browser's HDR canvas displays: these test the output step's maths on
 //! textures (against `lopsy_core::output`), the choice the live frame makes
 //! between the HDR and SDR outputs, and the float read the HDR encoders
-//! take, through the encoders. A machine with no GPU adapter skips them.
+//! take, through the encoders. A machine with no GPU adapter skips them,
+//! unless `LOPSY_REQUIRE_GPU=1` (`support/gpu.rs`).
+
+#[path = "support/gpu.rs"]
+mod gpu;
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -50,10 +54,11 @@ fn engine(width: u32, height: u32) -> Option<EngineInner> {
     let ctx = match block_on(GpuContext::headless()) {
         Ok(ctx) => ctx,
         Err(reason) => {
-            eprintln!("skipped: no GPU for an HDR test ({reason})");
+            gpu::no_adapter("an HDR test", &reason.to_string());
             return None;
         }
     };
+    gpu::on_gpu();
     let shaders = ShaderPrograms::compile_all(&ctx).expect("shaders compile");
     let mut engine = EngineInner::new(ctx, shaders).expect("engine starts");
     engine.set_document_size(width, height).expect("document size");

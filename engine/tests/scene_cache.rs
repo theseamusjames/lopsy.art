@@ -106,3 +106,38 @@ fn a_frame_from_the_kept_scene_image_is_the_frame_without_it() {
     }
     assert_eq!(frame(&mut cached), frame(&mut fresh), "new layer pixels drawn");
 }
+
+/// A RAW photo whose RAW step is the only thing before the tone pass: the
+/// tone pass runs the RAW step itself (`chain::raw_step_folds`), so there is
+/// no scene image to keep, and nothing is. A scene stage turned on ends the
+/// fold, and the scene image is kept again.
+#[test]
+fn a_raw_step_folded_into_the_tone_pass_keeps_no_scene_image() {
+    use lopsy_engine::develop::chain::raw_step_folds;
+    let Some(mut engine) = engine() else { return };
+    commands::develop::set_image_detail(&mut engine, &[0.0, 1.0, 0.0, 0.0, 0.0, 20.0, 1.0]).expect("no noise reduction");
+    commands::develop::set_image_local_contrast(&mut engine, &[0.0, 0.0, 0.0, 1.0]).expect("no haze");
+    let settings = lopsy_core::raf::develop::RawDevelopSettings {
+        wb_ratio: [1.2, 1.0, 1.4],
+        cam_to_rgb: [1.71, -0.62, -0.09, -0.21, 1.48, -0.27, 0.04, -0.47, 1.43],
+        exposure_ev: 0.5,
+        saturation: 1.0,
+        highlight_desaturation: false,
+        base_curve: None,
+        look: None,
+        clip_levels: None,
+        noise: None,
+    };
+    let json = serde_json::to_string(&settings).expect("settings");
+    commands::develop::set_raw_develop_json(&mut engine, &json).expect("RAW develop");
+    assert!(raw_step_folds(&engine), "only the RAW step before the tone pass");
+    let folded = frame(&mut engine);
+    assert_eq!(folded, frame(&mut engine), "the same frame twice");
+    assert!(!scene_cache::is_kept(&engine), "nothing kept while the RAW step folds");
+
+    commands::develop::set_image_detail(&mut engine, &[0.0, 1.0, 0.0, 60.0, 40.0, 20.0, 1.0]).expect("noise reduction");
+    assert!(!raw_step_folds(&engine), "noise reduction runs between them");
+    let _ = frame(&mut engine);
+    let _ = frame(&mut engine);
+    assert!(scene_cache::is_kept(&engine), "kept again once a scene stage draws");
+}

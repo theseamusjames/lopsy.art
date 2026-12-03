@@ -81,6 +81,7 @@ uniforms! {
         pub removal: f32,
         pub floor: f32,
         pub luma: [f32; 3],
+        pub chroma_on: f32,
     }
 }
 
@@ -99,9 +100,11 @@ uniforms! {
 uniforms! {
     /// `develop/detail_sharpen.wgsl`
     pub struct DetailSharpenParams {
+        pub from_display: Mat3,
         pub amount: f32,
         pub edges: f32,
         pub mask_view: i32,
+        pub space: i32,
     }
 }
 
@@ -198,6 +201,7 @@ uniforms! {
         pub count: i32,
         pub sample_count: i32,
         pub heal: i32,
+        pub diff_row: i32,
         pub radius: f32,
         pub inner: f32,
         pub opacity: f32,
@@ -293,11 +297,14 @@ uniforms! {
 uniforms! {
     /// `develop/finish.wgsl`
     pub struct FinishParams {
+        pub to_display: Mat3,
+        pub from_display: Mat3,
         pub vignette: [f32; 4],
         pub grain: [f32; 4],
         pub doc_size: [f32; 2],
         pub seed: u32,
         pub region: [f32; 4],
+        pub space: i32,
     }
 }
 
@@ -316,7 +323,6 @@ uniforms! {
         pub from_srgb: Mat3,
         pub luma: [f32; 3],
         pub saturation: f32,
-        pub highlight_desat: i32,
         pub curve_size: i32,
         pub curve_width: i32,
         pub curve_top: f32,
@@ -350,6 +356,10 @@ uniforms! {
         pub hue_sat_dims: [f32; 4],
         pub look_dims: [f32; 4],
         pub table_info: [f32; 4],
+        pub raw_step: [f32; 4],
+        pub raw_matrix: Mat3,
+        pub shadow_tint: [f32; 4],
+        pub shadow_consts: [f32; 4],
     }
 }
 
@@ -374,6 +384,7 @@ uniforms! {
         pub curve_on: [f32; 4],
         pub curve_width: i32,
         pub curve_size: i32,
+        pub curve_ends: Vec4Array<4>,
         pub color_curve_on: [f32; 4],
         pub color_curve_consts: [f32; 4],
         pub areas: Vec4Array<32>,

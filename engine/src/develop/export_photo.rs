@@ -22,6 +22,7 @@ use crate::engine::EngineInner;
 use crate::gpu::params::composite::FinalBlitParams;
 use crate::gpu::params::develop::ExportPhotoParams;
 use crate::gpu::pass::{Blend, Target};
+use crate::gpu::shader::ShaderProgram;
 use crate::gpu::texture_pool::TextureHandle;
 
 /// What the export photo pass does: set by the host for one file and
@@ -75,6 +76,34 @@ fn params(photo: &ExportPhoto, target: (u32, u32), flip: bool, place: Place, enc
     }
 }
 
+/// With sharpening on, the blur's first half (7 taps across, each texel's
+/// weighted differences from its own luma in red, small enough for a half
+/// float) over `source` into a pooled texture of `target`'s size laid out
+/// as `source`, which the caller binds as `u_blurX` and releases; `None`
+/// without sharpening. The photo pass then reads 7 rows down from it and
+/// `source`, 14 taps and 7 encodes instead of 49 of each.
+fn blur_across(engine: &mut EngineInner, program: &ShaderProgram<ExportPhotoParams>, source: TextureHandle, p: ExportPhotoParams) -> Result<Option<TextureHandle>, String> {
+    if p.sharpen[2] <= 0.5 {
+        return Ok(None);
+    }
+    let (w, h) = (p.target[0] as u32, p.target[1] as u32);
+    let target = engine.texture_pool.acquire(w, h)?;
+    let is_drawn = engine
+        .pass(program, ExportPhotoParams { sharpen: [p.sharpen[0], p.sharpen[1], p.sharpen[2], 1.0], ..p })
+        .blend(Blend::Off)
+        .viewport(0, 0, w as i32, h as i32)
+        .texture("u_tex", source)
+        .sampler_unit("u_markTex", 0)
+        .sampler_unit("u_blurX", 0)
+        .draw(Target::Texture(target));
+    if is_drawn {
+        Ok(Some(target))
+    } else {
+        engine.texture_pool.release(target);
+        Err("The export's sharpening did not draw".to_string())
+    }
+}
+
 /// The encoding of a read rendered for `target`: linear for the HDR file's
 /// picture, display-encoded for every other.
 pub fn encoding_for(target: lopsy_core::output::OutputTarget) -> Encoding {
@@ -111,14 +140,28 @@ pub fn render(engine: &mut EngineInner, source: TextureHandle, size: (u32, u32),
     }
     let place = read_place(engine, size)?;
     let program = engine.shaders.export_photo()?;
-    let target = engine.texture_pool.acquire(size.0, size.1)?;
+    let p = params(&photo, size, false, place, encoding, 0.0, lopsy_core::tile::NO_REGION);
+    let blur = blur_across(engine, &program, source, p)?;
+    let target = match engine.texture_pool.acquire(size.0, size.1) {
+        Ok(t) => t,
+        Err(e) => {
+            if let Some(b) = blur {
+                engine.texture_pool.release(b);
+            }
+            return Err(e);
+        }
+    };
     let is_drawn = engine
-        .pass(&program, params(&photo, size, false, place, encoding, 0.0, lopsy_core::tile::NO_REGION))
+        .pass(&program, p)
         .blend(Blend::Off)
         .viewport(0, 0, size.0 as i32, size.1 as i32)
         .texture("u_tex", source)
         .texture("u_markTex", photo.mark.map_or(source, |m| m.texture))
+        .texture("u_blurX", blur.unwrap_or(source))
         .draw(Target::Texture(target));
+    if let Some(b) = blur {
+        engine.texture_pool.release(b);
+    }
     if is_drawn {
         Ok(Some(target))
     } else {
@@ -196,15 +239,22 @@ pub fn present(
         .viewport(0, 0, w, h)
         .texture("u_compositeTex", engine.composite_texture)
         .draw(Target::Texture(drawn));
+    let p = params(&photo, (w as u32, h as u32), true, place, Encoding::Display, dither, dither_region);
+    let blur = if is_blitted { blur_across(engine, &program, drawn, p) } else { Ok(None) };
     let is_drawn = is_blitted
+        && blur.is_ok()
         && engine
-            .pass(&program, params(&photo, (w as u32, h as u32), true, place, Encoding::Display, dither, dither_region))
+            .pass(&program, p)
             .blend(Blend::Off)
             .viewport(0, 0, w, h)
             .texture("u_tex", drawn)
             .texture("u_markTex", photo.mark.map_or(drawn, |m| m.texture))
+            .texture("u_blurX", blur.as_ref().ok().copied().flatten().unwrap_or(drawn))
             .draw(Target::Screen);
     engine.texture_pool.release(drawn);
+    if let Ok(Some(b)) = blur {
+        engine.texture_pool.release(b);
+    }
     if is_drawn {
         Ok(())
     } else {

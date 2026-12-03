@@ -31,6 +31,9 @@ struct Params {
     // Rec. 2020's luminance weights (the first level converts the
     // composite's RGB with them).
     u_luma: vec3<f32>,
+    // 0 when the finish mixes in no chroma (Color 0): the chroma sums are
+    // skipped and the centre's chroma passed on, which nothing reads.
+    u_chromaOn: f32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 
@@ -65,20 +68,27 @@ fn denoiseLevel(p: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
     var sumY = 0.0;
     var accC = vec2<f32>(0.0);
     var sumC = 0.0;
+    let chroma = params.u_chromaOn > 0.5;
+    if (!chroma) {
+        accC = centre.t.yz;
+        sumC = 1.0;
+    }
     for (var dy = -2; dy <= 2; dy++) {
         for (var dx = -2; dx <= 2; dx++) {
             let q = clamp(p + params.u_step * vec2<i32>(dx, dy), vec2<i32>(0), size - 1);
             let tap = loadTap(q);
             let h = b3(dx) * b3(dy);
             let dY = tap.e.x - ep.x;
-            let dC = tap.e.yz - ep.yz;
-            let dC2 = dC.x * dC.x + dC.y * dC.y;
             let wY = h * exp(-(dY * dY) * ky);
-            let wC = h * exp(-(dY * dY) * kg - dC2 * kc);
             accY += wY * tap.t.x;
             sumY += wY;
-            accC += wC * tap.t.yz;
-            sumC += wC;
+            if (chroma) {
+                let dC = tap.e.yz - ep.yz;
+                let dC2 = dC.x * dC.x + dC.y * dC.y;
+                let wC = h * exp(-(dY * dY) * kg - dC2 * kc);
+                accC += wC * tap.t.yz;
+                sumC += wC;
+            }
         }
     }
     let y = accY / sumY;

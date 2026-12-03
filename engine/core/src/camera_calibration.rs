@@ -42,8 +42,15 @@
 //! the neutral rendering is the photo after tone on scene data with none
 //! of the profile's look (no saturation, no highlight desaturation, no
 //! base curve or film look: scene luminance passes through); the profile's
-//! is the tone step as it always was. `neutral + amount · (profile −
-//! neutral)`, per channel, unclamped; at 1 the blend is skipped.
+//! is the tone step as it always was. The Amount goes into each part
+//! rather than into the result (`crate::tone::ToneSettings::amount`): the
+//! colour changes blend as `neutral + amount · (changed − neutral)`, the
+//! base curve becomes `identity + amount · (curve − identity)` held
+//! non-decreasing (`crate::tone::curve_at_amount`), and a film look's
+//! colour by hue is scaled. Blending the result instead made brighter
+//! tones render darker above 1, wherever the curve is flat (every
+//! shoulder). At 1 nothing changes; at 0 luminance passes through below
+//! white and the identity's shoulder takes what is above.
 
 use serde::{Deserialize, Serialize};
 

@@ -8,7 +8,12 @@
 //! the engine uses and reads the result back.
 //!
 //! A machine with no GPU adapter (a CI runner without a software Vulkan)
-//! skips them: every test returns early with a note on stderr.
+//! skips them: every test returns early with a note on stderr, unless
+//! `LOPSY_REQUIRE_GPU=1`, which fails them (`support/gpu.rs`). The binary
+//! says at exit how many tests ran on a GPU.
+
+#[path = "support/gpu.rs"]
+mod gpu;
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -65,10 +70,11 @@ fn engine(width: u32, height: u32) -> Option<EngineInner> {
     let ctx = match block_on(GpuContext::headless()) {
         Ok(ctx) => ctx,
         Err(reason) => {
-            eprintln!("skipped: no GPU for a render test ({reason})");
+            gpu::no_adapter("a render test", &reason.to_string());
             return None;
         }
     };
+    gpu::on_gpu();
     let shaders = ShaderPrograms::compile_all(&ctx).expect("shaders compile");
     let mut engine = EngineInner::new(ctx, shaders).expect("engine starts");
     engine.set_document_size(width, height).expect("document size");
@@ -1344,8 +1350,8 @@ fn the_tone_step_matches_its_cpu_reference() {
 fn the_profile_amount_in_the_tone_step_matches_its_cpu_reference() {
     let Some(mut engine) = engine(4, 4) else { return };
     let program = engine.shaders.tone().expect("compiles");
-    let s = develop_settings();
-    for amount in [0.0f32, 0.5, 2.0] {
+    // A curve alone, then a film look with its curve.
+    for (s, amount) in [develop_settings(), look_settings()[0].1.clone()].into_iter().flat_map(|s| [0.0f32, 0.5, 1.5, 2.0].map(|a| (s.clone(), a))) {
         let mut json: serde_json::Value = serde_json::to_value(&s).unwrap();
         json["profileAmount"] = serde_json::json!(amount);
         commands::develop::set_raw_develop_json(&mut engine, &json.to_string()).expect("develop");
@@ -1357,7 +1363,8 @@ fn the_profile_amount_in_the_tone_step_matches_its_cpu_reference() {
         assert!(pass.draw(Target::Texture(dst)));
         let tone = lopsy_core::tone::ToneSettings { amount, ..lopsy_core::raf::develop::tone_settings(&s) };
         let expected = lopsy_core::tone::tone_reference(&as_halves(&scene), &tone);
-        assert_within_halves(&format!("tone at amount {amount}"), &floats(&engine, dst), &as_halves(&expected), 4.0);
+        let what = format!("tone at amount {amount}, film look {}", s.look.is_some());
+        assert_within_halves(&what, &floats(&engine, dst), &as_halves(&expected), 4.0);
     }
     assert_no_gpu_errors();
 }
@@ -1395,6 +1402,40 @@ fn a_camera_profiles_tables_in_the_tone_pass_match_their_cpu_reference() {
     // Cleared, the pass is as it was.
     commands::develop::clear_develop_camera_profile(&mut engine);
     assert_within_halves("tone pass without the tables", &gpu_tone(&mut engine, &scene, true), &as_halves(&plain), 4.0);
+    assert_no_gpu_errors();
+}
+
+#[test]
+fn a_hue_saturation_map_with_value_divisions_is_read_before_the_exposure() {
+    use lopsy_core::dcp::test_writer::{Value, Writer};
+    let Some(mut engine) = engine(16, 3) else { return };
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&develop_settings()).unwrap()).expect("develop");
+    // Saturation halved in the darker value division, raised in the
+    // brighter (scales a half float holds exactly).
+    let map: Vec<f32> = (0..6 * 2 * 2).flat_map(|i| [0.0, if i < 12 { 0.5 } else { 1.25 }, 1.0]).collect();
+    let bytes = Writer::new()
+        .tag(50708, Value::Ascii("Test Camera".into()))
+        .tag(50721, Value::SRational(vec![0.8, -0.2, -0.05, -0.4, 1.2, 0.15, -0.05, 0.15, 0.6]))
+        .tag(50778, Value::Short(21))
+        .tag(50937, Value::Long(vec![6, 2, 2]))
+        .tag(50938, Value::Float(map))
+        .bytes();
+    commands::develop::set_develop_camera_profile(&mut engine, &bytes).expect("profile");
+    let scene = working_space_picture();
+    for ev in [0.0f32, 1.5] {
+        let s = lopsy_core::raf::develop::RawDevelopSettings { exposure_ev: ev, ..develop_settings() };
+        commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
+        let got = gpu_tone(&mut engine, &scene, true);
+        let map = engine.camera_profile.as_ref().expect("profile").tables.hue_sat.clone().expect("map");
+        let tone = lopsy_core::raf::develop::tone_settings(&s);
+        let expected = lopsy_core::tone::tone_reference(&lopsy_core::dcp::table_reference_at(&as_halves(&scene), &map, (-ev).exp2()), &tone);
+        assert_within_halves(&format!("map at {ev} EV"), &got, &as_halves(&expected), 6.0);
+        if ev != 0.0 {
+            let after = lopsy_core::tone::tone_reference(&lopsy_core::dcp::table_reference(&as_halves(&scene), &map), &tone);
+            assert!(expected.iter().zip(&after).any(|(a, b)| (a - b).abs() > 0.01), "reading after the exposure would differ");
+        }
+    }
     assert_no_gpu_errors();
 }
 
@@ -1878,6 +1919,36 @@ fn the_scene_raw_step_with_a_calibration_matches_its_cpu_reference() {
 }
 
 #[test]
+fn the_tone_pass_with_the_raw_step_folded_in_matches_the_two_passes() {
+    let size = 16u32;
+    let Some(mut engine) = engine(size, size) else { return };
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    // A curve, saturation and a calibration whose shadows tint is on.
+    let mut json = serde_json::to_value(develop_settings()).unwrap();
+    json["calibration"] = serde_json::json!({ "redHue": 60, "blueSaturation": 30, "shadowTint": -50 });
+    commands::develop::set_raw_develop_json(&mut engine, &json.to_string()).expect("develop");
+    let linear = linear_camera_rgb(size);
+    let src = float_texture(&mut engine, size, &linear);
+    let scene = engine.texture_pool.acquire(size, size).expect("texture");
+    let two = engine.texture_pool.acquire(size, size).expect("texture");
+    let one = engine.texture_pool.acquire(size, size).expect("texture");
+    let raw_program = engine.shaders.raw_develop().expect("compiles");
+    let tone_program = engine.shaders.tone().expect("compiles");
+    let state = engine.raw_develop.as_ref().expect("state");
+    let pass = lopsy_engine::develop::pass(&engine, &raw_program, src, state);
+    assert!(pass.draw(Target::Texture(scene)));
+    let pass = lopsy_engine::develop::tone::pass(&engine, &tone_program, scene, state);
+    assert!(pass.draw(Target::Texture(two)));
+    let pass = lopsy_engine::develop::tone::pass_with_raw_step(&engine, &tone_program, src, state);
+    assert!(pass.draw(Target::Texture(one)));
+    let (folded, apart) = (floats(&engine, one), floats(&engine, two));
+    assert!(apart.iter().zip(&linear).any(|(a, b)| (a - b).abs() > 0.05), "the passes change the picture");
+    // Apart, the scene image is stored in half floats between the passes.
+    assert_within_halves("tone pass with the RAW step folded in", &folded, &apart, 3.0);
+    assert_no_gpu_errors();
+}
+
+#[test]
 fn an_unedited_photo_comes_back_out_as_it_went_in_alpha_included() {
     let (w, h) = (16u32, 8u32);
     let Some(mut engine) = engine(w, h) else { return };
@@ -2196,9 +2267,11 @@ fn the_look_pass_matches_its_cpu_reference() {
             None => commands::develop::clear_develop_curves(&mut engine),
         }
         let gpu = gpu_look(&mut engine, &rendered);
-        // The CPU reads the tables as the half-float texture holds them.
+        // The CPU reads the f32 tables: the shader takes the ends from them
+        // (point_curves_keep_their_slope_above_white), and inside 0..1 the
+        // texture's half floats are under a half-float unit from them.
         let all_identity = identity.repeat(4);
-        let tables = lopsy_core::look::parse_curves(&as_halves(curves.map_or(&all_identity[..], |c| &c[..]))).unwrap();
+        let tables = lopsy_core::look::parse_curves(curves.map_or(&all_identity[..], |c| &c[..])).unwrap();
         let tables = [0, 1, 2, 3].map(|k| if curves.is_some() && k != 2 { tables[k].clone() } else { None });
         let areas = lopsy_core::areas::parse_areas(engine.areas.as_deref().unwrap()).unwrap().0;
         let inputs = lopsy_core::look::LookInputs {
@@ -2214,6 +2287,38 @@ fn the_look_pass_matches_its_cpu_reference() {
         // that stays under a half-float unit, so 4 of them.
         assert_within_halves(&format!("look pass, case {n}"), &gpu, &as_halves(&expected), 4.0);
     }
+    assert_no_gpu_errors();
+}
+
+/// Values above white (and below black) follow each point curve's end
+/// slope as the f32 table gives it, not as two half-float neighbours in the
+/// texture give it: the ramp runs to 4.0 linear, about 1.7 encoded, where a
+/// slope off by a half-float step of the last entries moved the result by
+/// a tenth (1.8 in the 2 December review).
+#[test]
+fn point_curves_keep_their_slope_above_white() {
+    let Some(mut engine) = engine(16, 3) else { return };
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    commands::develop::set_develop_look(&mut engine, &[0.0; 44]).expect("look");
+    let rendered = working_space_picture();
+    let mut curves = curve_table(0.05, 0.55, 0.95);
+    curves.extend(curve_table(0.0, 0.6, 1.0));
+    curves.extend(curve_table(0.02, 0.45, 0.97));
+    curves.extend(curve_table(0.1, 0.4, 1.0));
+    commands::develop::set_develop_curves(&mut engine, &curves).expect("curves");
+    let gpu = gpu_look(&mut engine, &rendered);
+    // The reference reads the f32 tables: inside 0..1 the texture's half
+    // floats are under a half-float unit from them.
+    let tables = lopsy_core::look::parse_curves(&curves).unwrap();
+    let inputs = lopsy_core::look::LookInputs {
+        settings: engine.develop_look.unwrap_or_default(),
+        curves: &tables,
+        color_curves: &[None, None, None, None],
+        areas: &[],
+        area_vibrance: &[],
+    };
+    let expected = lopsy_core::look::look_reference(&as_halves(&rendered), 16, 3, &inputs);
+    assert_within_halves("point curves past the ends", &gpu, &as_halves(&expected), 4.0);
     assert_no_gpu_errors();
 }
 
@@ -2239,7 +2344,7 @@ fn black_and_white_mix_matches_the_reference() {
         values.extend_from_slice(&mix);
         commands::develop::set_develop_monochrome(&mut engine, &values).expect("monochrome");
         let gpu = gpu_look(&mut engine, &rendered);
-        let tables = lopsy_core::look::parse_curves(&as_halves(&curves)).unwrap();
+        let tables = lopsy_core::look::parse_curves(&curves).unwrap();
         let tables = [0, 1, 2, 3].map(|k| if k == 0 { tables[k].clone() } else { None });
         let no_colour: [Option<Vec<f32>>; 4] = Default::default();
         let areas = lopsy_core::areas::parse_areas(engine.areas.as_deref().unwrap()).unwrap().0;
@@ -2304,7 +2409,17 @@ fn the_colour_curves_match_their_cpu_reference() {
         commands::develop::set_develop_look(&mut engine, &look).expect("look");
         commands::develop::set_develop_curves(&mut engine, &curves).expect("curves");
         let gpu = gpu_look(&mut engine, &rendered);
-        let (point, color) = parse_all_curves(&as_halves(&curves)).unwrap();
+        // Which tables are on is decided on the values as set, as the
+        // engine decides it; the entries are what the texture holds. An
+        // identity table stored as half floats is no longer one entry for
+        // entry, and the reference must not apply it where the shader does
+        // not. The point curves are the f32 tables, whose ends the shader
+        // takes as uniforms.
+        let (point_on, color_on) = parse_all_curves(&curves).unwrap();
+        let stored = as_halves(&curves);
+        let table = |from: &[f32], k: usize, on: bool| on.then(|| from[k * CURVE_ENTRIES..(k + 1) * CURVE_ENTRIES].to_vec());
+        let point: [Option<Vec<f32>>; 4] = std::array::from_fn(|k| table(&curves, k, point_on[k].is_some()));
+        let color: [Option<Vec<f32>>; 4] = std::array::from_fn(|k| table(&stored, 4 + k, color_on[k].is_some()));
         let inputs = lopsy_core::look::LookInputs {
             settings: engine.develop_look.unwrap_or_default(),
             curves: &point,
@@ -2884,6 +2999,81 @@ fn noise_reduction_with_the_working_space_matches_its_cpu_reference() {
         // by many ulps nearly everywhere.
         assert_matches_in_ycc_halves(name, &gpu, &reference, 0.1, 4.0);
         assert!(gpu.iter().any(|&v| v < -0.02), "{name}: negative values come out as they are");
+    }
+}
+
+/// Rendered linear Rec. 2020 for sharpening and finish: the linear test
+/// picture with a band of a saturated Rec. 2020 green across it, outside
+/// sRGB (its red and blue are below 0 in the display encoding), and a
+/// block of it beside a light one, so sharpening has an edge there.
+fn wide_gamut_picture() -> Vec<f32> {
+    let w = STAGE_W as usize;
+    let mut px = linear_test_picture(STAGE_W, STAGE_H);
+    for (i, p) in px.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i % w, i / w);
+        if (36..60).contains(&y) && x < 64 {
+            let k = if x < 32 { 1.0 } else { 0.3 };
+            p[..3].copy_from_slice(&[0.02 * k, 0.55 * k, 0.03 * k]);
+        }
+    }
+    px
+}
+
+/// With the working space, sharpening and finish take the rendered
+/// composite and work in the display encoding inside their own passes:
+/// sharpening's from a copy of its own, blurred there, the result decoded
+/// back with negatives kept, so a colour outside sRGB comes through (1.18
+/// and 4.14 of the 2 December review).
+#[test]
+fn sharpening_and_finish_with_the_working_space_match_their_cpu_reference() {
+    use lopsy_core::detail::{self, DetailSettings};
+    use lopsy_core::finish::{self, FinishSettings};
+    use lopsy_core::working_space::to_display_reference;
+    let (w, h) = (STAGE_W as usize, STAGE_H as usize);
+    let picture = wide_gamut_picture();
+    for (name, values) in [
+        ("sharpening, working space", [120.0, 1.2, 0.0, 0.0, 0.0, 0.0, 1.0]),
+        ("sharpening at its top, working space", [150.0, 3.0, 0.0, 0.0, 0.0, 0.0, 1.0]),
+    ] {
+        let set = |e: &mut EngineInner| commands::develop::set_image_detail(e, &values).expect("detail");
+        let Some((input, gpu)) = run_on_composite(&picture, &set, lopsy_engine::develop::detail::apply_sharpening) else { return };
+        assert!(to_display_reference(&input).iter().any(|&v| v < -0.01), "{name}: the picture has colours outside sRGB");
+        let s = DetailSettings::from_values(&values).unwrap();
+        let reference = |rounding: HalfRounding| {
+            // The display copy is a half-float texture, and so is its blur.
+            let mut display = to_display_reference(&input);
+            rounding.store(&mut display);
+            let blurred = engine_blur(&display, w, h, s.sharpen_sigma(), rounding);
+            detail::sharpen_working_reference(&display, &blurred, w, h, &s)
+        };
+        // The copy into the encoding and the blur are stored as halves both
+        // ways a GPU may round, sharpening adds up to 1.5 times a blur's
+        // unit where one flips, and the decode's pow is a few f32 units off
+        // the CPU's. In units of each pixel's YCC scale: the matrix back to
+        // Rec. 2020 makes a small channel of a saturated pixel out of large
+        // encoded ones, so it carries their precision, not its own.
+        // Measured on this GPU: a mean of 0.03 and a worst of 6.5 at amount
+        // 150 (the flipped blur unit times 1.5, then the decode's slope); 8
+        // are allowed. A clamp or a wrong space is off by many everywhere.
+        assert_matches_in_ycc_halves(name, &gpu, &reference, 0.1, 8.0);
+        // Inside the flat green, nothing to sharpen: the colour outside
+        // sRGB comes back as it went in, to the precision of the half-float
+        // copy in the encoding (clamped there, its red would be far off).
+        let i = (48 * w + 16) * 4;
+        let ulp = ycc_scale(&input[i..i + 4]) / 1024.0;
+        assert!((0..3).all(|c| (gpu[i + c] - input[i + c]).abs() <= 4.0 * ulp), "{name}: {:?} -> {:?}", &input[i..i + 3], &gpu[i..i + 3]);
+    }
+    for (name, values) in [
+        ("finish, working space", [-60.0, 40.0, 50.0, 60.0, 50.0, 60.0, 40.0, 7.0, 1.0]),
+        ("finish, lightening and grain at its top, working space", [50.0, 20.0, -70.0, 30.0, 150.0, 150.0, 70.0, 11.0, 0.4]),
+    ] {
+        let set = |e: &mut EngineInner| commands::develop::set_image_finish(e, &values).expect("finish");
+        let Some((input, gpu)) = run_on_composite(&picture, &set, compositor::apply_finish) else { return };
+        let s = FinishSettings::from_values(&values).unwrap();
+        let reference = |_| finish::finish_working_reference_at(&input, w, h, &s, None);
+        // No blur: the encoding's and the vignette's pow are a few f32
+        // units off the CPU's. In YCC units, as sharpening's.
+        assert_matches_in_ycc_halves(name, &gpu, &reference, 0.1, 4.0);
     }
 }
 

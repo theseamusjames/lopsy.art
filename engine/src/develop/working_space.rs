@@ -6,13 +6,18 @@
 //!
 //! The conversions here (`gpu/shaders/develop/working_space.wgsl`, CPU
 //! reference `lopsy_core::working_space`) are the input step and the two
-//! ends of the display-encoded block: the stages that still assume
-//! sRGB-encoded values in sRGB primaries run between a `ToDisplay` and a
-//! `FromDisplay` (`develop::chain`, `LINEAR_STAGES`).
+//! ends of the display encoding, for the stages that still assume
+//! sRGB-encoded values in sRGB primaries. Only an area layer's noise
+//! reduction runs between a `ToDisplay` and a `FromDisplay` of the whole
+//! composite now (`compositor::area_layer_working_space`); sharpening and
+//! finish take the rendered composite and carry it into the encoding and
+//! back inside their own passes (`display_matrices`, `display_copy`).
 
 use lopsy_core::working_space::{conversion, Gamut, SourceEncoding};
 
 use crate::develop::tone::mat3;
+use crate::gpu::pass::{Blend, Target};
+use crate::gpu::uniforms::Mat3;
 use crate::engine::EngineInner;
 use crate::gpu::params::develop::WorkingSpaceParams;
 use crate::gpu::pass::Pass;
@@ -67,4 +72,30 @@ pub fn pass<'a>(
     c: Conversion,
 ) -> Pass<'a, WorkingSpaceParams> {
     engine.pass(program, params(c)).texture("u_tex", source)
+}
+
+/// Linear Rec. 2020 to the display encoding's sRGB primaries, and back: the
+/// matrices of `ToDisplay` and `FromDisplay`, for a pass that works in the
+/// encoding and converts on its own read and write (finish, sharpening).
+pub fn display_matrices() -> (Mat3, Mat3) {
+    (mat3(conversion(Gamut::Rec2020, Gamut::Srgb)), mat3(conversion(Gamut::Srgb, Gamut::Rec2020)))
+}
+
+/// The composite, rendered linear Rec. 2020, in the display encoding
+/// (`ToDisplay`) in a pooled texture of its own, for a stage that blurs in
+/// the encoding (sharpening); the composite itself is not touched. The
+/// caller releases the texture.
+pub fn display_copy(engine: &mut EngineInner) -> Result<TextureHandle, String> {
+    let program = engine.shaders.working_space()?;
+    let (w, h) = (engine.doc_width, engine.doc_height);
+    let texture = engine.texture_pool.acquire(w, h)?;
+    let drawn = pass(engine, &program, engine.composite_texture, Conversion::ToDisplay)
+        .blend(Blend::Off)
+        .viewport(0, 0, w as i32, h as i32)
+        .draw(Target::Texture(texture));
+    if !drawn {
+        engine.texture_pool.release(texture);
+        return Err("the display encoding did not draw".to_string());
+    }
+    Ok(texture)
 }

@@ -264,7 +264,7 @@ pub fn nr_range_sigma(s: &DetailSettings) -> f32 {
     (0.02 + 0.10 * s.nr_luminance / 100.0) * (1.0 - 0.75 * s.nr_detail / 100.0)
 }
 
-/// How noise reduction is run.
+/// How noise reduction (and sharpening) is run.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NoiseRun {
     /// Leave negative values as they come out, rather than clamping them to
@@ -336,6 +336,21 @@ pub fn edge_mask(edges: f32, mag: f32) -> f32 {
 /// `blurred` is the image after `gaussian(sharpen_sigma)`. The mask comes
 /// from the gradient of the blurred luminance (central differences).
 pub fn sharpen_reference(img: &[f32], blurred: &[f32], w: usize, h: usize, s: &DetailSettings) -> Vec<f32> {
+    sharpen_run_reference(img, blurred, w, h, s, DISPLAY_RUN)
+}
+
+/// Sharpening as the working space runs it (`detail_sharpen.wgsl`, u_space
+/// 1): `display` is the rendered image in the display encoding
+/// (`working_space::to_display_reference`, as its pooled texture holds
+/// it) and `blurred` its blur. The result, negatives kept, is decoded back
+/// to rendered linear Rec. 2020 (`working_space::from_display_reference`).
+pub fn sharpen_working_reference(display: &[f32], blurred: &[f32], w: usize, h: usize, s: &DetailSettings) -> Vec<f32> {
+    let sharpened = sharpen_run_reference(display, blurred, w, h, s, NoiseRun { keep_negative: true });
+    crate::working_space::from_display_reference(&sharpened)
+}
+
+/// `sharpen_reference`, clamped at 0 or not as `run` says.
+fn sharpen_run_reference(img: &[f32], blurred: &[f32], w: usize, h: usize, s: &DetailSettings, run: NoiseRun) -> Vec<f32> {
     let amount = s.amount / 100.0;
     let lb = |x: i32, y: i32| luma(px(blurred, (y.clamp(0, h as i32 - 1) as usize) * w + x.clamp(0, w as i32 - 1) as usize));
     let mut out = img.to_vec();
@@ -348,7 +363,8 @@ pub fn sharpen_reference(img: &[f32], blurred: &[f32], w: usize, h: usize, s: &D
             let mask = edge_mask(s.edges, (gx * gx + gy * gy).sqrt());
             let d = amount * mask * (luma(c) - lb(x, y));
             for ch in 0..3 {
-                out[i * 4 + ch] = (c[ch] + d).max(0.0);
+                let v = c[ch] + d;
+                out[i * 4 + ch] = if run.keep_negative { v } else { v.max(0.0) };
             }
         }
     }

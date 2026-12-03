@@ -56,7 +56,9 @@
 //!   D50 by Bradford and back). Each cell holds a hue shift in degrees and
 //!   saturation and value scales; they are read trilinearly, hue wrapping
 //!   round ([`apply_table`]). The map runs at the start of the tone pass,
-//!   on scene data; the look table in the profile's part of it, before its
+//!   on scene data, its cells read at the value before the RAW step's
+//!   exposure, where the specification places it ([`apply_table_at`]);
+//!   the look table in the profile's part of it, before its
 //!   tone curve, inside the profile's Amount.
 //! - The tone curve, a monotone cubic through its points, becomes the
 //!   profile's base curve (`tone_curve_lut`), on luminance, as the camera's
@@ -83,6 +85,9 @@ pub const MAX_DCP_BYTES: usize = 16 << 20;
 /// The most cells one table may have: 2^18 (a 90 × 30 × 32 map is 86,400;
 /// an 8 MB table is far beyond any real one).
 pub const MAX_TABLE_CELLS: usize = 1 << 18;
+/// The largest saturation or value scale a table cell keeps (real ones are
+/// near 1); larger ones are read as this.
+pub const MAX_TABLE_SCALE: f32 = 16.0;
 /// The most points a tone curve may have.
 pub const MAX_CURVE_POINTS: usize = 8192;
 /// The longest name or camera model kept, in characters.
@@ -249,8 +254,11 @@ fn table(entries: &[IfdEntry], tag: u16, dims: (u32, u32, u32), srgb_value: bool
         if !(hue.is_finite() && sat.is_finite() && val.is_finite()) {
             return Err(format!("{what} has a value that is not a number"));
         }
-        // A negative scale means nothing; it is read as none.
-        cells.push([hue, sat.max(0.0), val.max(0.0)]);
+        // A negative scale means nothing; it is read as none. The GPU holds
+        // the cells as half floats, where anything past 65,504 is infinite
+        // and gives NaN pixels: the shift is wrapped into ±180 degrees (the
+        // same turn) and the scales kept to 0..MAX_TABLE_SCALE.
+        cells.push([hue - 360.0 * (hue / 360.0).round(), sat.clamp(0.0, MAX_TABLE_SCALE), val.clamp(0.0, MAX_TABLE_SCALE)]);
     }
     Ok(Some(HsvTable { hue_divisions: dims.0, saturation_divisions: dims.1, value_divisions: dims.2, srgb_value, cells }))
 }
@@ -569,13 +577,23 @@ pub fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
 /// cell's shift and scales (saturation kept at most 1 for a colour inside
 /// the space, never pushed further out for one outside it), back.
 pub fn apply_table(c: [f32; 3], table: &HsvTable, to_prophoto: &[f32; 9], from_prophoto: &[f32; 9]) -> [f32; 3] {
+    apply_table_at(c, table, to_prophoto, from_prophoto, 1.0)
+}
+
+/// [`apply_table`] with the cell read at the value times `value_scale`;
+/// the scales still apply to the value itself. The hue/saturation map
+/// runs before the exposure in the specification's order (map, exposure,
+/// look table, tone curve), but here after the RAW step has applied it:
+/// it is read at `1 / gain` (the tone pass's `u_rawStep.y`), so a map
+/// with more than one value division sees the value it was made for.
+pub fn apply_table_at(c: [f32; 3], table: &HsvTable, to_prophoto: &[f32; 9], from_prophoto: &[f32; 9], value_scale: f32) -> [f32; 3] {
     use crate::working_space::apply;
     let p = apply(to_prophoto, c);
     let (h, s, v) = rgb_to_hsv(p);
     if v <= 0.0 {
         return c;
     }
-    let [shift, sat_scale, val_scale] = table.lookup(h, s, v);
+    let [shift, sat_scale, val_scale] = table.lookup(h, s, v * value_scale);
     let s2 = (s * sat_scale).min(s.max(1.0));
     apply(from_prophoto, hsv_to_rgb(h + shift / 60.0, s2, v * val_scale))
 }
@@ -583,8 +601,15 @@ pub fn apply_table(c: [f32; 3], table: &HsvTable, to_prophoto: &[f32; 9], from_p
 /// A table over straight-alpha RGBA of linear Rec. 2020, alpha untouched:
 /// the CPU reference of the tone pass's table steps.
 pub fn table_reference(rgba: &[f32], table: &HsvTable) -> Vec<f32> {
+    table_reference_at(rgba, table, 1.0)
+}
+
+/// [`table_reference`] read at the value times `value_scale`
+/// ([`apply_table_at`]): the hue/saturation map's reference after a RAW
+/// step with exposure gain `1 / value_scale`.
+pub fn table_reference_at(rgba: &[f32], table: &HsvTable, value_scale: f32) -> Vec<f32> {
     let (to, from) = prophoto_matrices();
-    crate::working_space::map_rgb(rgba, |c| apply_table(c, table, &to, &from))
+    crate::working_space::map_rgb(rgba, |c| apply_table_at(c, table, &to, &from, value_scale))
 }
 
 /// The tone curve as `size` evenly spaced samples over 0..1: a monotone
@@ -814,6 +839,23 @@ mod tests {
             assert_eq!(d.base_curve.as_ref().map(Vec::len), Some(TONE_LUT_SIZE));
             assert_eq!(d.illuminants, vec![17, 21]);
         }
+    }
+
+    #[test]
+    fn cells_past_what_a_half_float_holds_are_brought_in() {
+        let mut cells = identity_table(6, 2, 1);
+        cells[0] = 1.0e9;
+        cells[1] = 1.0e9;
+        cells[5] = 70_000.0;
+        cells[6] = -190.0;
+        cells[9] = 540.0;
+        let w = base().tag(50937, Value::Long(vec![6, 2, 1])).tag(50938, Value::Float(cells));
+        let p = CameraProfile::parse(&w.bytes()).expect("parses");
+        let (map, _) = p.hue_sat_map.expect("map");
+        let c = &map.cells;
+        // Every cell fits a half float; the shifts are the same turns.
+        assert!(c.iter().flatten().all(|v| v.abs() <= 180.0), "{c:?}");
+        assert_eq!((c[0][1], c[1][2], c[2][0], c[3][0].abs()), (MAX_TABLE_SCALE, MAX_TABLE_SCALE, 170.0, 180.0));
     }
 
     #[test]

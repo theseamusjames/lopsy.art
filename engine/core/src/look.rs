@@ -307,6 +307,16 @@ pub fn held_curve_at(t: &[f32], v: f32) -> f32 {
     curve_at(t, v.clamp(0.0, 1.0))
 }
 
+/// A table's ends as `curve_at` extends them past 0..1: the value at 0, the
+/// slope below 0, the value at 1 and the slope above 1. The GPU takes these
+/// from the f32 table as uniforms, since its texture holds the entries as
+/// half floats and two half-float neighbours give the end slope far off.
+pub fn curve_ends(t: &[f32]) -> [f32; 4] {
+    let n = t.len() - 1;
+    let max = n as f32;
+    [t[0], (t[1] - t[0]) * max, t[n], (t[n] - t[n - 1]) * max]
+}
+
 /// A table at `v`: linear between entries over 0..1, the end segments'
 /// slopes outside.
 pub fn curve_at(t: &[f32], v: f32) -> f32 {
@@ -450,6 +460,15 @@ pub fn look_reference(rgba: &[f32], w: usize, h: usize, inputs: &LookInputs) -> 
 /// `look_reference` for a document that is `region` of a larger picture:
 /// the masks at each pixel's place in the whole (`tile::whole_point`).
 pub fn look_reference_at(rgba: &[f32], w: usize, h: usize, inputs: &LookInputs, region: Option<crate::tile::Region>) -> Vec<f32> {
+    look_reference_with(rgba, w, h, inputs, region, &[])
+}
+
+/// `look_reference_at` with each composed area's plane of values
+/// (`areas::ComposedPlane`, by the area's index), as the GPU reads the
+/// masks stage 1m built. Without one a composed area's mask is 0. With
+/// black and white on, the areas' Saturation and Vibrance and the colour
+/// curves do not apply (the shader skips them too).
+pub fn look_reference_with(rgba: &[f32], w: usize, h: usize, inputs: &LookInputs, region: Option<crate::tile::Region>, planes: &[areas::ComposedPlane]) -> Vec<f32> {
     let m = oklab_matrices();
     let s = &inputs.settings;
     let mut out = rgba.to_vec();
@@ -468,7 +487,7 @@ pub fn look_reference_at(rgba: &[f32], w: usize, h: usize, inputs: &LookInputs, 
             let (mut sat, mut vib) = (s.saturation, s.vibrance);
             for (k, a) in inputs.areas.iter().enumerate() {
                 let (px, py) = crate::tile::whole_point(region, x, y);
-                let mk = areas::mask(a, px, py);
+                let mk = areas::mask_with(a, px, py, planes.get(k).copied().flatten(), y * w + x);
                 if mk > 0.0 {
                     sat += mk * a.saturation;
                     vib += mk * inputs.area_vibrance.get(k).copied().unwrap_or(0.0);

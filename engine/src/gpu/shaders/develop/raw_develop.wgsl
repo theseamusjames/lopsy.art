@@ -102,7 +102,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
     let size = params.u_curveSize;
     if (params.u_lookOn == 1) {
-        let look = filmLook(params.u_fromSrgb * rgb, size, params.u_curveWidth);
+        let look = filmLook(params.u_fromSrgb * rgb, size, params.u_curveWidth, 1.0);
         rgb = max(params.u_toSrgb * look, vec3<f32>(0.0));
     } else if (size >= 2) {
         let width = params.u_curveWidth;

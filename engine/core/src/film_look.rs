@@ -93,14 +93,22 @@ impl FilmLook {
 
     /// Step 2 of the module notes on one OkLab colour.
     pub fn adjust_lab(&self, lab: [f32; 3]) -> [f32; 3] {
+        self.adjust_lab_at(lab, 1.0)
+    }
+
+    /// [`Self::adjust_lab`] at the profile's Amount `amount`
+    /// (`crate::camera_calibration`): the chroma gain's exponent and the
+    /// hue and lightness shifts scaled by it, so 0 changes nothing, 1 is
+    /// the look, and 2 twice as far without a gain ever turning negative.
+    pub fn adjust_lab_at(&self, lab: [f32; 3], amount: f32) -> [f32; 3] {
         let c = lab[1].hypot(lab[2]);
         if c <= GREY_CHROMA {
             return lab;
         }
         let h = lab[2].atan2(lab[1]).to_degrees();
-        let t = self.table_at(h);
+        let t = self.table_at(h).map(|v| v * amount);
         let dl = lab[0].clamp(0.0, 1.0) - LIGHTNESS_PIVOT;
-        let [a, b] = self.lightness_chroma;
+        let [a, b] = self.lightness_chroma.map(|v| v * amount);
         let gain = (t[0] + a * dl + b * dl * dl).exp();
         let w = (c / FULL_CHROMA).min(1.0);
         let h2 = (h + t[1] * w).to_radians();
@@ -156,6 +164,13 @@ pub fn channel_curve(curve: &[f32], v: f32) -> f32 {
 /// the profile's table over 0..1 (at least 2 entries); without one the
 /// colour goes to the hue table as it is.
 pub fn render(space: &LookSpace, look: &FilmLook, curve: Option<&[f32]>, c: [f32; 3]) -> [f32; 3] {
+    render_at(space, look, curve, c, 1.0)
+}
+
+/// [`render`] at the profile's Amount `amount`: colour by hue through
+/// [`FilmLook::adjust_lab_at`]. `curve` is the curve at that Amount
+/// (`crate::tone::curve_at_amount`).
+pub fn render_at(space: &LookSpace, look: &FilmLook, curve: Option<&[f32]>, c: [f32; 3], amount: f32) -> [f32; 3] {
     let toned = match curve.filter(|c| c.len() >= 2) {
         Some(curve) => {
             let w = space.luma;
@@ -172,7 +187,7 @@ pub fn render(space: &LookSpace, look: &FilmLook, curve: Option<&[f32]>, c: [f32
         }
         None => c,
     };
-    from_oklab(&space.oklab, look.adjust_lab(to_oklab(&space.oklab, toned)))
+    from_oklab(&space.oklab, look.adjust_lab_at(to_oklab(&space.oklab, toned), amount))
 }
 
 #[cfg(test)]

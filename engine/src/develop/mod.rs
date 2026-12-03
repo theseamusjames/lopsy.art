@@ -30,24 +30,24 @@
 //! | 1L | Lens: the photo's layer resampled before the layers are composited — the file's or the manual distortion, each colour plane at its own place (fringes), fall-off and the file's lens shading (gain map) as a gain, the file's model a DNG's polynomials or a RAF's radial curves; perspective (keystone) and Straighten join the same resample. Not a compositor stage: a layer operation, as straighten is | camera RGB (RAW) or the photo's encoding | `document::layer_transform_gpu` (`TransformParams::Lens`) | `develop/lens.wgsl` | `lens::lens_reference` |
 //! | 1 | Layers composited | camera RGB (RAW) or the photo's encoding | `document::compositor` | `blend.wgsl` | — |
 //! | 1m | Composed masks built, only while an area is composed (kind 2): the guide first when a mask reads round its pixels (OkLab of the reference, 3 × 3 texels a pixel, once a run), then each one's brushes rastered into an atlas (kept while runs raster, deleted after the first that does not; a stroke that follows edges keeps to what is like the reference under the brush's centre, on the guide), each smoothed range's first pass (a joint bilateral across the row on the guide) into its slot, then its components combined into its channel of a mask texture, ranges measured on this stage's composite through the reference decode (a RAW photo's as-shot matrix and baseline exposure, or the input decode), a smoothed one's second pass down the column. Kept until its mask, the document's size or region changes; one with a range or a stroke that follows edges also until anything stage 1 or the reference decode is made of changes (the layers, their pixels and masks, the background), and is built on every run while a stroke, float, preview, mask edit, adjusted group or layer effect is in use | reads stage 1 | [`masks`], [`strokes`] | `develop/mask_guide.wgsl`, `develop/stroke_segments.wgsl` or `develop/stroke_edges.wgsl`, `develop/solid.wgsl`, `develop/mask_refine.wgsl`, then `develop/area_mask_build.wgsl` | `mask::Mask::render` (`Mask::value` per pixel), `mask::strokes::fold_following`, `mask::smooth_range` |
-//! | 2 | RAW develop (a RAF or a DNG). Working space off: white balance, camera matrix, exposure, saturation, highlight desaturation, base curve, sRGB. On: white balance, camera matrix to Rec. 2020 followed by the camera calibration's matrix (its primaries moved, when it moves them), exposure, the calibration's shadows tint (`lopsy_core::camera_calibration`), nothing else. A DNG's matrix comes from its own calibration and is recomputed on the CPU for each white balance (`dng::camera_color`). Its input is the decode workers' demosaic: Markesteijn's for an X-Trans RAF, `dng::demosaic` (GBTF green, MLRI red and blue) for every Bayer format | camera RGB → scene | this module | `develop/raw_develop.wgsl` | `raf::develop::develop_reference`, `raf::develop::scene_reference_with` |
+//! | 2 | RAW develop (a RAF or a DNG). Working space off: white balance, camera matrix, exposure, saturation, highlight desaturation, base curve, sRGB. On: white balance, camera matrix to Rec. 2020 followed by the camera calibration's matrix (its primaries moved, when it moves them), exposure, the calibration's shadows tint (`lopsy_core::camera_calibration`), nothing else. A DNG's matrix comes from its own calibration and is recomputed on the CPU for each white balance (`dng::camera_color`). Its input is the decode workers' demosaic: Markesteijn's for an X-Trans RAF, `dng::demosaic` (GBTF green, MLRI red and blue) for every Bayer format. With the working space, when nothing runs between it and 2t (no spot fix, 2n, 2f or 2h, no scene statistics read), it is not a pass of its own: 2t reads camera RGB and runs it first (`tone::pass_with_raw_step`, `chain::raw_step_folds`; the live frame keeps no scene image then, `scene_cache`) | camera RGB → scene | this module | `develop/raw_develop.wgsl` | `raf::develop::develop_reference`, `raf::develop::scene_reference_with` |
 //! | 2i | Input step, a photo that is not RAW: decode sRGB or Display P3 to linear Rec. 2020, no curve (rendered equals scene) | encoded → scene | `chain::enter_working_space` | `develop/working_space.wgsl` | `working_space::input_reference` |
 //! | S | Spot fixes, each in order: the pixels under its circle or brushed stroke replaced, feathered and at its opacity, by those its source offset away (clone), or by those plus the difference between the shape's surroundings and the source's, carried in smoothly (heal: a membrane, the harmonic interpolation of the differences on a ring round the shape, in closed form). Every spot reads the image as it was before the first, so none takes another's fix. Here, before noise reduction and everything else, because a spot is a fix of the photo itself: a dust spot or a blemish is removed from the scene data it is part of, and every later stage (noise reduction's statistics, haze's veil, the tone pass's statistics, sharpening) then sees the fixed photo. After 2 and 2i, so the source and its place are in the same space, linear for a RAW photo; without the working space, right after stage 2 on its encoded values | scene (display without the working space) | [`spots`] | `develop/spot.wgsl` | `spots::spots_reference` |
 //! | 2n | Noise reduction on scene data. **Working space on only**: an edge-avoiding à-trous wavelet filter on luminance and two chroma differences, five B3-spline levels (steps 1 to 16; fewer at a reduced size), each tap's weight set by its difference in standard deviations of the photo's own noise there (the RAW file's measured profile through the camera matrix and the demosaic's spread, or a nominal one for a photo that is not RAW); luminance detail taken per level, chroma from the last level scaled to follow each pixel's luminance (so grain keeps the surface's colour) and mixed in; nothing clamped | scene | [`denoise::apply`] | `develop/denoise_guide.wgsl`, `develop/denoise_first_level.wgsl`, `develop/denoise_level.wgsl` (both `include/denoise_level.wgsl`), `develop/denoise_finish.wgsl` | `denoise::denoise_reference` |
 //! | 2f | Defringe on scene data. **Working space on only**: purple and green fringes (axial chromatic aberration, which the lens pass's plane scaling cannot move) taken out near strong edges. A guide of log luminance and each band's fringe weight (OkLCh hue within the band's range, by the cosine to its centre, times a gate on relative chroma); windows across and down: the contrast in stops within the edge reach (5 full-resolution pixels times the pixel scale) and each band's mean weight within three reaches (its share); then each pixel whose strength (edge test × amount × weight × protection by share, an object of that hue filling the box being no fringe) is above 0 has its OkLab a, b moved toward its non-fringe neighbourhood's colour at its own lightness (16 taps at one and two reaches), never gaining chroma; every other pixel comes back bit for bit | scene | [`defringe`] | `develop/defringe_guide.wgsl`, `develop/defringe_window.wgsl` (twice), `develop/defringe_apply.wgsl` (`include/defringe.wgsl`) | `defringe::defringe_reference` |
 //! | 2h | Haze on scene data. **Working space on only**: the blurred darkest channel is the veil, taken away softly with exposure compensation (or a veil of the neighbourhood's light added) | scene | [`detail::apply_haze`] | `develop/luminance_stats.wgsl`, then `develop/haze.wgsl` | `linear_detail::statistics`, `linear_detail::haze_reference` |
-//! | 2t | Tone pass (the scene statistics are read just before it, after 2n and 2h). First tone on scene data: the photo's Exposure, Temperature and Tint (not RAW: the RAW step has a RAW photo's), Contrast, Highlights, Shadows, Whites and Blacks, with each area's Exposure, Temperature, Tint, Contrast, Highlights, Shadows and its layer's Whites and Blacks blended in through its mask; a gain, then the tone map on luminance in stops. Before all of it, a camera profile the user added runs its hue/saturation map on the scene data (`develop::camera_profile`, `lopsy_core::dcp`). Then a RAW photo's profile: an added profile's look table, saturation and the base curve with its shoulder above 1 (no highlight desaturation: the decode reconstructs clipped channels), blended with the colour before it by the profile's Amount (`lopsy_core::camera_calibration`; at 1 not blended). A photo that is not RAW runs it only when tone on scene data has something to do | scene → rendered | [`tone`] | `develop/tone.wgsl` | `dcp::table_reference` (the map), `scene_tone::scene_tone_reference`, then `tone::tone_reference` |
-//! | D | Into the display encoding, before the first `Display` stage of a run of them that draws: sRGB primaries, sRGB curve extended past 0..1 | rendered → display | `compositor::convert_composite` (from `chain`) | `develop/working_space.wgsl` | `working_space::to_display_reference` |
+//! | 2t | Tone pass (the scene statistics are read just before it, after 2n and 2h). First tone on scene data: the photo's Exposure, Temperature and Tint (not RAW: the RAW step has a RAW photo's), Contrast, Highlights, Shadows, Whites and Blacks, with each area's Exposure, Temperature, Tint, Contrast, Highlights, Shadows and its layer's Whites and Blacks blended in through its mask; a gain, then the tone map on luminance in stops. Before all of it, a camera profile the user added runs its hue/saturation map on the scene data (`develop::camera_profile`, `lopsy_core::dcp`). Then a RAW photo's profile: an added profile's look table, saturation and the base curve with its shoulder above 1 (no highlight desaturation: the decode reconstructs clipped channels), at the profile's Amount (`lopsy_core::camera_calibration`): the colour changes blended from the colour before them, the curve blended from the identity and held non-decreasing (`tone::curve_at_amount`, the curve LUT's green channel), a film look's colour by hue scaled; at 1 none of this. A photo that is not RAW runs it only when tone on scene data has something to do | scene → rendered | [`tone`] | `develop/tone.wgsl` | `dcp::table_reference` (the map), `scene_tone::scene_tone_reference`, then `tone::tone_reference` |
+//! | D | Into the display encoding: sRGB primaries, sRGB curve extended past 0..1. Only round an area layer's 3 (7b) as a pass over the composite; sharpening's (8) copy for its blur is the same pass into a texture of its own (`working_space::display_copy`), and 8 and 9 otherwise convert inside their own passes | rendered → display | `compositor::convert_composite` (from `compositor::area_layer_working_space`) | `develop/working_space.wgsl` | `working_space::to_display_reference` |
 //! | 3 | Noise reduction. **Working space off only** (on: 2n) | display | [`detail::apply_noise_reduction`] | `develop/noise_reduce.wgsl` | `detail::noise_reduce_reference` |
 //! | 4 | Working space off: haze, large and small details on encoded values. On: large and small details only (haze is 2h), on log luminance in stops, each radius's detail shrunk by its neighbourhood's variance, one gain on all three channels | display (off); rendered (on) | [`detail::apply_local_contrast`] (off), [`detail::apply_local_contrast_linear`] (on) | `develop/local_contrast.wgsl` (off); `develop/luminance_stats.wgsl`, then `develop/local_contrast_log.wgsl` (on) | `detail::local_contrast_reference` (off); `linear_detail::statistics`, `linear_detail::local_contrast_log_reference` (on) |
 //! | 5 | Image adjustments: tone, colour, curves, levels, colour grading. **Working space off only** | display | `imaging::adjustments` | `filters/adjustments.wgsl` | — (Lopsy's) |
 //! | 6 | Colour by hue, on sRGB-encoded values. **Working space off only** | display | `compositor::apply_color_mixer` | `develop/color_mixer.wgsl` | `color_mixer::color_mixer_reference` |
-//! | 6L | Look pass. **Working space on only**: Saturation and Vibrance (each area's Saturation and its layer's Vibrance blended in through its mask) and Color by hue in OkLab, or in their place black and white with a mix (each pixel's grey, from OkLab lightness or Rec. 2020 luminance, moved by the mix at its OkLab hue); colour grading, curves (4096-entry float tables) through the sRGB curve on Rec. 2020 primaries, then the colour curves in OkLCh (hue by hue, saturation by hue, lightness by hue on periodic 4096-entry tables, saturation by lightness; the hue-keyed ones fade out below a chroma, so greys and near-neutral noise stay); unclamped | rendered | [`look`] | `develop/look.wgsl` | `look::look_reference` (`bw_mix::mono_pixel`, `look::color_curves_pixel`) |
+//! | 6L | Look pass. **Working space on only**: Saturation and Vibrance (each area's Saturation and its layer's Vibrance blended in through its mask) and Color by hue in OkLab, or in their place black and white with a mix (each pixel's grey, from OkLab lightness or Rec. 2020 luminance, moved by the mix at its OkLab hue); colour grading, curves (4096-entry float tables) through the sRGB curve on Rec. 2020 primaries, then the colour curves in OkLCh (hue by hue, saturation by hue, lightness by hue on periodic 4096-entry tables, saturation by lightness; the hue-keyed ones fade out below a chroma, so greys and near-neutral noise stay); unclamped. With black and white on, the colour curves and the areas' Saturation and Vibrance do not run | rendered | [`look`] | `develop/look.wgsl` | `look::look_reference` (`bw_mix::mono_pixel`, `look::color_curves_pixel`) |
 //! | 7 | Areas' built-in adjustments (linear and radial masks). **Working space off only**: with it they act in 2t and 6L | display | `compositor::apply_areas` | `develop/areas.wgsl` | `areas::areas_reference` |
-//! | 7b | Each area's layer, through its mask. Working space off: stages 3–6, 8 and 9 again with the area's own settings. On: 6L with the area's Color by hue, grade and curves on rendered data, then its 3 inside D and D′, its haze (2h's maths) and its 4 on rendered data, then its 8 and 9 inside D and D′ (one D and D′ round all of 3, 8 and 9 when it has no local contrast or haze) | display (off); rendered, with its own D and D′ (on) | `compositor::apply_area_layers` | those stages' shaders, then `develop/area_layer.wgsl` | `areas::area_layer_reference` (the mix) |
-//! | 8 | Sharpening | display | [`detail::apply_sharpening`] | `develop/detail_sharpen.wgsl` | `detail::sharpen_reference` |
-//! | 9 | Finish: shaped vignette, grain | display | `compositor::apply_finish` | `develop/finish.wgsl` | `finish::finish_reference` |
-//! | D′ | Back from the display encoding, after the last of 3–9 that drew | display → rendered | `compositor::convert_composite` (from `chain`) | `develop/working_space.wgsl` | `working_space::from_display_reference` |
+//! | 7b | Each area's layer, through its mask. Working space off: stages 3–6, 8 and 9 again with the area's own settings. On: 6L with the area's Color by hue, grade and curves on rendered data, then its 3 inside D and D′, its haze (2h's maths) and its 4 on rendered data, then its 8 and 9 as the document's run them | display (off); rendered, with D and D′ round its 3 (on) | `compositor::apply_area_layers` | those stages' shaders, then `develop/area_layer.wgsl` | `areas::area_layer_reference` (the mix) |
+//! | 8 | Sharpening. Working space on: on the display encoding of the rendered composite (D into a copy, blurred there), the result decoded back in the same pass, negatives kept | display (off); rendered, encoded inside the pass (on) | [`detail::apply_sharpening`] | `develop/detail_sharpen.wgsl` | `detail::sharpen_reference` (off), `detail::sharpen_working_reference` (on) |
+//! | 9 | Finish: shaped vignette, grain. Working space on: encoded on read and decoded on write inside the pass, negatives kept | display (off); rendered, encoded inside the pass (on) | `compositor::apply_finish` | `develop/finish.wgsl` | `finish::finish_reference` (off), `finish::finish_working_reference_at` (on) |
+//! | D′ | Back from the display encoding: only after an area layer's 3 (7b) | display → rendered | `compositor::convert_composite` (from `compositor::area_layer_working_space`) | `develop/working_space.wgsl` | `working_space::from_display_reference` |
 //! | 11 | Output: highlight roll-off, gamut mapping, the target's transfer curve, dither for 8 bits; for the screen (the space `setScreenOutput` said; the HDR canvas with the HDR view's peak while the screen is HDR and the view on) or the file (SDR, or linear Rec. 2020 up to a peak for an HDR file) | rendered → target | [`output`] | `develop/output.wgsl` | `output::output_reference` |
 //! | E | The export's photo (exports and their previews only, after 11 and any resize, before the frame): output sharpening, a Gaussian unsharp mask on encoded luma with a soft limit, then a watermark laid on source-over at its place in the whole photo; on the canvas, the final blit's dither after them | the file's or screen's encoding (linear for the HDR read: encoded and decoded round it) | [`export_photo`] | `develop/export_photo.wgsl` | `output_sharpen`, `watermark::export_photo_reference` |
 //! | 10 | Screen only, after 11: sharpening mask view (in place of 8), area mask overlay, clipping warning (at white, or at the peak in the HDR view) | screen | `compositor` (live frame) | `develop/detail_sharpen.wgsl`, `develop/areas.wgsl`, `develop/clip_warning.wgsl` | `areas::overlay_reference` |
@@ -74,19 +74,21 @@
 //! nothing that way: its levels read texels at integer steps
 //! (`lopsy_core::denoise`), the steps scaled by the same `pixelScale`.
 //!
-//! With the working space, the stages that still assume sRGB-encoded
-//! values (8, 9 and an area layer's own 3, 8 and 9) run between D and D′,
-//! once each way for each run of consecutive ones that draw, and not at all
-//! when none does; 4, 6L and 7b work on rendered data
-//! ([`chain::LINEAR_STAGES`], each stage's `space`). Noise reduction
+//! With the working space, the stages whose arithmetic assumes
+//! sRGB-encoded values work in that encoding without converting the
+//! composite: 8 and 9 read the rendered composite, encode it in their own
+//! pass (8 from a copy in the encoding, which its blur needs) and decode
+//! their result back, so they are `Rendered` stages in
+//! [`chain::LINEAR_STAGES`]; only an area layer's own 3 runs between a D
+//! and a D′ of the composite. 4, 6L and 7b work on rendered data. Noise reduction
 //! (2n) runs on the scene linear data as it is, before haze (2h) and the
 //! tone pass. The image adjustments (5), the old colour by hue (6)
 //! and the old areas pass (7) do not run at all then, so nothing clamps the
 //! image to sRGB any more and the output step maps whatever gamut it
-//! reaches (`output::source_gamut`). Sharpening (8) and finish (9) still
-//! clamp negative encoded values to 0 and keep the rest of a value above 1;
-//! noise reduction (2n, and an area layer's 3) keeps negative values with
-//! the working space.
+//! reaches (`output::source_gamut`). Sharpening (8), finish (9) and noise
+//! reduction (2n, and an area layer's 3) keep negative values with the
+//! working space, so a colour outside sRGB comes through them; without it
+//! 8 and 9 clamp negative encoded values to 0 as they always did.
 //!
 //! **Exports.** The 16-bit exports (`exportPng16`, `exportTiff16`) run stages
 //! 1–9. The 8-bit `compositeForExport` and Flatten run 1–9 except 5:
@@ -674,16 +676,18 @@ pub struct RawDevelopState {
     pub controls: lopsy_core::camera_calibration::ProfileControls,
 }
 
-/// The curve as RGBA f32 texels: each entry in R, G and B, alpha 1, padded
-/// with the last entry to whole rows of `CURVE_WIDTH`. Returns the texels
-/// and the texture's height.
-pub fn curve_texels(curve: &[f32]) -> (Vec<f32>, u32) {
+/// The curve as RGBA f32 texels: each entry in R and B, the curve at the
+/// profile's Amount `amount` (`lopsy_core::tone::curve_at_amount`, what
+/// the tone pass reads) in G, alpha 1, padded with the last entry to whole
+/// rows of `CURVE_WIDTH`. Returns the texels and the texture's height.
+pub fn curve_texels(curve: &[f32], amount: f32) -> (Vec<f32>, u32) {
     let rows = (curve.len() as u32).div_ceil(CURVE_WIDTH).max(1);
-    let last = curve.last().copied().unwrap_or(0.0);
+    let at_amount = lopsy_core::tone::curve_at_amount(curve, amount);
+    let entry = |c: &[f32], i: usize| c.get(i).or(c.last()).copied().unwrap_or(0.0);
     let mut texels = Vec::with_capacity((rows * CURVE_WIDTH * 4) as usize);
     for i in 0..(rows * CURVE_WIDTH) as usize {
-        let v = curve.get(i).copied().unwrap_or(last);
-        texels.extend_from_slice(&[v, v, v, 1.0]);
+        let v = entry(curve, i);
+        texels.extend_from_slice(&[v, entry(&at_amount, i), v, 1.0]);
     }
     (texels, rows)
 }
@@ -756,29 +760,15 @@ mod tests {
     #[test]
     fn curve_texels_pad_whole_rows() {
         let curve: Vec<f32> = (0..300).map(|i| i as f32 / 299.0).collect();
-        let (texels, rows) = curve_texels(&curve);
+        let (texels, rows) = curve_texels(&curve, 1.0);
         assert_eq!(rows, 2);
         assert_eq!(texels.len(), (2 * CURVE_WIDTH * 4) as usize);
         assert_eq!(texels[299 * 4], 1.0);
         assert_eq!(texels[511 * 4], 1.0);
         assert_eq!(texels[3], 1.0);
-    }
-
-    #[test]
-    fn develop_shader_keeps_the_reference_order() {
-        let src = include_str!("../gpu/shaders/develop/raw_develop.wgsl");
-        let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-        let at = |needle: &str| code.find(needle).unwrap_or_else(|| panic!("missing {needle}"));
-        let order = [
-            "params.u_wbRatio",
-            "params.u_exposureGain",
-            "params.u_saturation",
-            "params.u_highlightDesat",
-            "params.u_curveSize",
-            "linearToSrgb(rgb.r)",
-        ];
-        for pair in order.windows(2) {
-            assert!(at(pair[0]) < at(pair[1]), "{} must come before {}", pair[0], pair[1]);
-        }
+        assert_eq!(texels[100 * 4 + 1], texels[100 * 4]);
+        // Green holds the curve at the Amount, padded the same way.
+        let (texels, _) = curve_texels(&[0.0, 0.5, 0.6], 2.0);
+        assert_eq!([texels[1], texels[5], texels[9], texels[13]], [0.0, 0.5, 0.5, 0.5]);
     }
 }

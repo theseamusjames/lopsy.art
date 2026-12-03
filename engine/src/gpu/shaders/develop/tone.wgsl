@@ -1,5 +1,7 @@
 // The develop chain's tone pass: scene linear Rec. 2020 to rendered linear
-// Rec. 2020 (engine/src/develop/tone.rs). First tone on scene data, the maths
+// Rec. 2020 (engine/src/develop/tone.rs). On a RAW document with nothing
+// between the RAW step and this pass, it reads linear camera RGB and runs
+// the RAW step's scene part first (u_rawStep). First tone on scene data, the maths
 // of lopsy_core::scene_tone: the photo's and the areas' exposure, white
 // balance and tone sliders blended per pixel through the areas' masks, a
 // gain, and the tone map on luminance in stops. Then the profile's part,
@@ -14,8 +16,6 @@ struct Params {
     // Luminance weights of Rec. 2020.
     u_luma: vec3<f32>,
     u_saturation: f32,
-    // 1 = blend sRGB channels above 1.0 toward their maximum.
-    u_highlightDesat: i32,
     // Base-curve entries in u_curveLut (0 = no curve) and the LUT texture's
     // width.
     u_curveSize: i32,
@@ -62,8 +62,9 @@ struct Params {
     u_lookConsts: vec4<f32>,
     u_lookTable: array<vec4<f32>, 9>,
     // How strongly the profile's part applies, 0..2 (lopsy_core::
-    // camera_calibration, "Amount"): the colour before it plus this times
-    // what it changes. 1 skips the blend.
+    // camera_calibration, "Amount"; lopsy_core::tone::ToneSettings::amount):
+    // the colour parts blended by it, the curve the one at it (green), a
+    // film look's colour by hue scaled. 1 changes nothing.
     u_profileAmount: f32,
     // A camera profile's tables (lopsy_core::dcp, engine develop/
     // camera_profile.rs): linear Rec. 2020 to linear ProPhoto RGB and back;
@@ -74,6 +75,16 @@ struct Params {
     u_hueSatDims: vec4<f32>,
     u_lookDims: vec4<f32>,
     u_tableInfo: vec4<f32>,
+    // The RAW step run here instead of in its own pass (engine develop/
+    // tone.rs, pass_with_raw_step): (1 = the source is linear camera RGB,
+    // 1 / the RAW step's exposure gain, which the hue/saturation map's
+    // value is read at, 0, 0); white balance, the camera matrix and the exposure gain as
+    // one matrix to scene linear Rec. 2020; the calibration's shadows
+    // tint and its constants, as raw_develop.wgsl has them.
+    u_rawStep: vec4<f32>,
+    u_rawMatrix: mat3x3<f32>,
+    u_shadowTint: vec4<f32>,
+    u_shadowConsts: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
@@ -169,14 +180,15 @@ fn tableAt(dims: vec4<f32>, offset: i32, hsv: vec3<f32>) -> vec3<f32> {
     return out;
 }
 
-// One table on linear Rec. 2020: lopsy_core::dcp::apply_table.
-fn applyTable(c: vec3<f32>, dims: vec4<f32>, offset: i32) -> vec3<f32> {
+// One table on linear Rec. 2020, its cell read at value times `valueScale`:
+// lopsy_core::dcp::apply_table_at.
+fn applyTable(c: vec3<f32>, dims: vec4<f32>, offset: i32, valueScale: f32) -> vec3<f32> {
     let p = params.u_toProphoto * c;
     let hsv = hsvOf(p);
     if (hsv.z <= 0.0) {
         return c;
     }
-    let cell = tableAt(dims, offset, hsv);
+    let cell = tableAt(dims, offset, vec3<f32>(hsv.xy, hsv.z * valueScale));
     let s = min(hsv.y * cell.y, max(hsv.y, 1.0));
     return params.u_fromProphoto * rgbOfHsv(hsv.x + cell.x / 60.0, s, hsv.z * cell.z);
 }
@@ -189,86 +201,135 @@ fn toneCurve(l: f32, size: i32, width: i32) -> f32 {
     return curveLookup(l, size, width);
 }
 
+// The six knots' outputs: knots 0..3 and 4, 5.
+struct Knots {
+    lo: vec4<f32>,
+    hi: vec2<f32>,
+}
+
+// `y` moved by slider row `r` (highlights, shadows, whites, blacks) at value
+// `v`: its six floats at −100 for a negative value, those at +100 otherwise,
+// times |v| / 100. u_rows packs a row's twelve floats in three vectors.
+fn addRow(y: Knots, r: i32, v: f32) -> Knots {
+    let r0 = params.u_rows[r * 3];
+    let r1 = params.u_rows[r * 3 + 1];
+    let r2 = params.u_rows[r * 3 + 2];
+    var lo = vec4<f32>(r1.z, r1.w, r2.x, r2.y);
+    var hi = r2.zw;
+    var k = v / 100.0;
+    if (v < 0.0) {
+        lo = r0;
+        hi = r1.xy;
+        k = -v / 100.0;
+    }
+    return Knots(y.lo + k * lo, y.hi + k * hi);
+}
+
+// Two neighbouring tangents kept inside the circle of radius 3 that makes
+// the segment between them monotone (slope `d`).
+fn limitTangents(mi: f32, mj: f32, d: f32) -> vec2<f32> {
+    let a = mi / d;
+    let bb = mj / d;
+    let sq = a * a + bb * bb;
+    if (sq > 9.0) {
+        let t = 3.0 / sqrt(sq);
+        return vec2<f32>(t * a * d, t * bb * d);
+    }
+    return vec2<f32>(mi, mj);
+}
+
 // The factor luminance l is scaled by, for the tone sliders s (contrast,
 // highlights, shadows, whites) and b (blacks): lopsy_core::scene_tone::
-// knot_outputs, tangents, eval and gain_at.
+// knot_outputs, tangents, eval and gain_at. Every knot is a scalar or a
+// vector component here, never an element of a local array: a fragment
+// shader that fills and indexes local arrays per pixel runs several times
+// slower on some GPUs, and this is the same arithmetic in the same order.
 fn toneGain(l: f32, s: vec4<f32>, b: f32) -> f32 {
-    var kn = params.u_knots;
-    var rows = params.u_rows;
-    var flat: array<f32, 48>;
-    for (var q = 0; q < 12; q++) {
-        flat[q * 4] = rows[q].x;
-        flat[q * 4 + 1] = rows[q].y;
-        flat[q * 4 + 2] = rows[q].z;
-        flat[q * 4 + 3] = rows[q].w;
-    }
-    var x = array<f32, 6>(kn[0].x, kn[0].y, kn[0].z, kn[0].w, kn[1].x, kn[1].y);
+    let xlo = params.u_knots[0];
+    let xhi = params.u_knots[1].xy;
     let gain = exp2(params.u_toneConsts.x * s.x / 100.0);
-    var y: array<f32, 6>;
-    for (var i = 0; i < 6; i++) {
-        y[i] = gain * x[i];
-    }
-    var sliders = array<f32, 4>(s.y, s.z, s.w, b);
-    for (var r = 0; r < 4; r++) {
-        let v = sliders[r];
-        var base = r * 12 + 6;
-        var k = v / 100.0;
-        if (v < 0.0) {
-            base = r * 12;
-            k = -v / 100.0;
-        }
-        for (var i = 0; i < 6; i++) {
-            y[i] = y[i] + k * flat[base + i];
-        }
-    }
+    var yk = Knots(gain * xlo, gain * xhi);
+    yk = addRow(yk, 0, s.y);
+    yk = addRow(yk, 1, s.z);
+    yk = addRow(yk, 2, s.w);
+    yk = addRow(yk, 3, b);
+    let x0 = xlo.x;
+    let x1 = xlo.y;
+    let x2 = xlo.z;
+    let x3 = xlo.w;
+    let x4 = xhi.x;
+    let x5 = xhi.y;
+    var y0 = yk.lo.x;
+    var y1 = yk.lo.y;
+    let y2 = yk.lo.z;
+    var y3 = yk.lo.w;
+    var y4 = yk.hi.x;
+    var y5 = yk.hi.y;
     let minSlope = params.u_toneConsts.y;
-    for (var i = 3; i < 6; i++) {
-        y[i] = max(y[i], y[i - 1] + minSlope * (x[i] - x[i - 1]));
-    }
-    for (var j = 0; j < 2; j++) {
-        let i = 1 - j;
-        y[i] = min(y[i], y[i + 1] - minSlope * (x[i + 1] - x[i]));
-    }
-    var d: array<f32, 5>;
-    for (var i = 0; i < 5; i++) {
-        d[i] = (y[i + 1] - y[i]) / (x[i + 1] - x[i]);
-    }
-    var m: array<f32, 6>;
-    m[0] = d[0];
-    m[5] = d[4];
-    for (var i = 1; i < 5; i++) {
-        m[i] = 0.5 * (d[i - 1] + d[i]);
-    }
-    for (var i = 0; i < 5; i++) {
-        let a = m[i] / d[i];
-        let bb = m[i + 1] / d[i];
-        let sq = a * a + bb * bb;
-        if (sq > 9.0) {
-            let t = 3.0 / sqrt(sq);
-            m[i] = t * a * d[i];
-            m[i + 1] = t * bb * d[i];
-        }
-    }
+    y3 = max(y3, y2 + minSlope * (x3 - x2));
+    y4 = max(y4, y3 + minSlope * (x4 - x3));
+    y5 = max(y5, y4 + minSlope * (x5 - x4));
+    y1 = min(y1, y2 - minSlope * (x2 - x1));
+    y0 = min(y0, y1 - minSlope * (x1 - x0));
+    let d0 = (y1 - y0) / (x1 - x0);
+    let d1 = (y2 - y1) / (x2 - x1);
+    let d2 = (y3 - y2) / (x3 - x2);
+    let d3 = (y4 - y3) / (x4 - x3);
+    let d4 = (y5 - y4) / (x5 - x4);
+    var m0 = d0;
+    var m1 = 0.5 * (d0 + d1);
+    var m2 = 0.5 * (d1 + d2);
+    var m3 = 0.5 * (d2 + d3);
+    var m4 = 0.5 * (d3 + d4);
+    var m5 = d4;
+    var pair = limitTangents(m0, m1, d0);
+    m0 = pair.x;
+    m1 = pair.y;
+    pair = limitTangents(m1, m2, d1);
+    m1 = pair.x;
+    m2 = pair.y;
+    pair = limitTangents(m2, m3, d2);
+    m2 = pair.x;
+    m3 = pair.y;
+    pair = limitTangents(m3, m4, d3);
+    m3 = pair.x;
+    m4 = pair.y;
+    pair = limitTangents(m4, m5, d4);
+    m4 = pair.x;
+    m5 = pair.y;
 
     let xs = log2(max(l, params.u_toneConsts.z) / params.u_toneConsts.w);
     var ys = 0.0;
-    if (xs <= x[0]) {
-        ys = y[0] + m[0] * (xs - x[0]);
-    } else if (xs >= x[5]) {
-        ys = y[5] + m[5] * (xs - x[5]);
+    if (xs <= x0) {
+        ys = y0 + m0 * (xs - x0);
+    } else if (xs >= x5) {
+        ys = y5 + m5 * (xs - x5);
     } else {
-        var i = 0;
-        for (var k = 0; k < 4; k++) {
-            if (xs > x[k + 1]) {
-                i = k + 1;
-            }
+        // The segment xs is in: (x, y, tangent) at its two ends.
+        var a = vec3<f32>(x0, y0, m0);
+        var c = vec3<f32>(x1, y1, m1);
+        if (xs > x1) {
+            a = c;
+            c = vec3<f32>(x2, y2, m2);
         }
-        let h = x[i + 1] - x[i];
-        let t = (xs - x[i]) / h;
+        if (xs > x2) {
+            a = c;
+            c = vec3<f32>(x3, y3, m3);
+        }
+        if (xs > x3) {
+            a = c;
+            c = vec3<f32>(x4, y4, m4);
+        }
+        if (xs > x4) {
+            a = c;
+            c = vec3<f32>(x5, y5, m5);
+        }
+        let h = c.x - a.x;
+        let t = (xs - a.x) / h;
         let t2 = t * t;
         let t3 = t2 * t;
-        ys = (2.0 * t3 - 3.0 * t2 + 1.0) * y[i] + (t3 - 2.0 * t2 + t) * h * m[i]
-            + (-2.0 * t3 + 3.0 * t2) * y[i + 1] + (t3 - t2) * h * m[i + 1];
+        ys = (2.0 * t3 - 3.0 * t2 + 1.0) * a.y + (t3 - 2.0 * t2 + t) * h * a.z
+            + (-2.0 * t3 + 3.0 * t2) * c.y + (t3 - t2) * h * c.z;
     }
     return exp2(ys - xs);
 }
@@ -280,21 +341,20 @@ fn sceneTone(rgb_in: vec3<f32>, p: vec2<f32>, texel: vec2<i32>) -> vec3<f32> {
     var tint = params.u_tint;
     var s = params.u_tone;
     var b = params.u_blacks;
-    var areas = params.u_areas;
-    var areaTone = params.u_areaTone;
     for (var i = 0; i < 8; i++) {
         if (i >= params.u_areaCount) {
             break;
         }
-        let a2 = areas[i * 4 + 2];
-        let a3 = areas[i * 4 + 3];
-        let mk = areaMaskAt(i, areas[i * 4], areas[i * 4 + 1], a2, p, texel);
+        let a2 = params.u_areas[i * 4 + 2];
+        let a3 = params.u_areas[i * 4 + 3];
+        let mk = areaMaskAt(i, params.u_areas[i * 4], params.u_areas[i * 4 + 1], a2, p, texel);
         if (mk > 0.0) {
+            let layer = params.u_areaTone[i];
             ev = ev + mk * a2.y;
             t = t + mk * a3.y;
             tint = tint + mk * a3.z;
-            s = s + mk * vec4<f32>(a2.z, a2.w, a3.x, areaTone[i].x);
-            b = b + mk * areaTone[i].y;
+            s = s + mk * vec4<f32>(a2.z, a2.w, a3.x, layer.x);
+            b = b + mk * layer.y;
         }
     }
     if (ev != 0.0 || t != 0.0 || tint != 0.0) {
@@ -317,9 +377,23 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let c = textureLoad(u_tex, texel, 0);
     var rgb = c.rgb;
 
-    // The camera profile's hue/saturation map, on scene data before every tone edit.
+    // The RAW step (raw_develop.wgsl with u_sceneOnly 1), when it is folded in.
+    if (params.u_rawStep.x == 1.0) {
+        rgb = params.u_rawMatrix * rgb;
+        if (params.u_shadowTint.w == 1.0) {
+            let k = params.u_shadowConsts;
+            let stops = log2(max(dot(rgb, params.u_luma), k.w) / k.z);
+            let t = clamp((stops - k.x) / (k.y - k.x), 0.0, 1.0);
+            let weight = 1.0 - t * t * (3.0 - 2.0 * t);
+            rgb = rgb * (vec3<f32>(1.0) + weight * (params.u_shadowTint.xyz - vec3<f32>(1.0)));
+        }
+    }
+
+    // The camera profile's hue/saturation map, on scene data before every
+    // tone edit, read where the colour was before the RAW step's exposure
+    // (the DNG order: the map, then exposure, then the look table).
     if (params.u_hueSatDims.x > 0.0) {
-        rgb = applyTable(rgb, params.u_hueSatDims, 0);
+        rgb = applyTable(rgb, params.u_hueSatDims, 0, params.u_rawStep.y);
     }
 
     if (params.u_sceneOn == 1) {
@@ -328,27 +402,28 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
     let neutral = rgb;
     if (params.u_lookDims.x > 0.0) {
-        rgb = applyTable(rgb, params.u_lookDims, i32(params.u_tableInfo.x));
+        rgb = applyTable(rgb, params.u_lookDims, i32(params.u_tableInfo.x), 1.0);
     }
     let sat = params.u_saturation;
     if (abs(sat - 1.0) >= 1e-4) {
         let l = dot(rgb, params.u_luma);
         rgb = vec3<f32>(l) + sat * (rgb - vec3<f32>(l));
     }
+    // No highlight desaturation: lopsy_core::raf::develop::tone_settings
+    // turns it off (the decode reconstructs clipped channels).
 
-    if (params.u_highlightDesat == 1) {
-        var s = params.u_toSrgb * rgb;
-        let m = max(max(s.r, s.g), s.b);
-        if (m > 1.0) {
-            let t = min((m - 1.0) / 0.5, 1.0);
-            s = s + t * (vec3<f32>(m) - s);
-            rgb = params.u_fromSrgb * s;
-        }
+    // The Amount: the colour parts above blended from the colour before
+    // them; the curve is the one at the Amount (the lookups read the LUT's
+    // green channel, curve_texels), and the film look's colour scaled.
+    let amount = params.u_profileAmount;
+    if (abs(amount - 1.0) >= 1e-6) {
+        rgb = neutral + amount * (rgb - neutral);
     }
+    curveChannel = 1;
 
     let size = params.u_curveSize;
     if (params.u_lookOn == 1) {
-        rgb = filmLook(rgb, size, params.u_curveWidth);
+        rgb = filmLook(rgb, size, params.u_curveWidth, amount);
     } else if (size >= 2) {
         let width = params.u_curveWidth;
         let lum = dot(rgb, params.u_luma);
@@ -357,11 +432,6 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         } else {
             rgb = rgb * (toneCurve(lum, size, width) / lum);
         }
-    }
-
-    let amount = params.u_profileAmount;
-    if (abs(amount - 1.0) >= 1e-6) {
-        rgb = neutral + amount * (rgb - neutral);
     }
 
     return vec4<f32>(rgb, c.a);

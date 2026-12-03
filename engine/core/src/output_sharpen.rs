@@ -144,6 +144,12 @@ pub type PhotoRect = [i32; 4];
 /// encoded colour, `plane` the picture's encoded luma ([`luma_plane`]),
 /// `width` × `height` its size. The pixel lies in the photo's rectangle and
 /// in the picture.
+///
+/// The Gaussian is taken in two halves, as the GPU does: across, each
+/// row's weighted differences from its own luma; then down, the pixel's
+/// luma less each row's own and those differences. It is the 2-D sum
+/// `Σ w[dy]·w[dx]·(yp − y[q])` in the GPU's order (the GPU keeps the
+/// differences in two half floats, about f32's precision).
 #[allow(clippy::too_many_arguments)]
 pub fn sharpen_pixel(encoded: [f32; 3], plane: &[f32], width: u32, height: u32, photo: PhotoRect, x: i32, y: i32, s: &OutputSharpen) -> [f32; 3] {
     let w = s.weights();
@@ -152,15 +158,17 @@ pub fn sharpen_pixel(encoded: [f32; 3], plane: &[f32], width: u32, height: u32, 
     let hi_y = (photo[1] + photo[3]).min(height as i32) - 1;
     let yp = luma(encoded);
     let reach = REACH as i32;
+    let at = |qx: i32, qy: i32| plane[(qy as u32 * width + qx as u32) as usize];
     let mut d = 0.0f32;
     for dy in -reach..=reach {
-        let wy = w[dy.unsigned_abs() as usize];
         let qy = (y + dy).clamp(lo_y, hi_y);
+        let own = at(x, qy);
+        let mut across = 0.0f32;
         for dx in -reach..=reach {
             let qx = (x + dx).clamp(lo_x, hi_x);
-            let yq = plane[(qy as u32 * width + qx as u32) as usize];
-            d += wy * w[dx.unsigned_abs() as usize] * (yp - yq);
+            across += w[dx.unsigned_abs() as usize] * (at(qx, qy) - own);
         }
+        d +=w[dy.unsigned_abs() as usize] * (yp - own - across);
     }
     let d = d * s.limit / (s.limit + d.abs());
     encoded.map(|c| c + s.amount * d)

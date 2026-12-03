@@ -63,10 +63,13 @@ pub struct ToneSettings<'a> {
     /// The profile's film look, in place of the curve on luminance alone;
     /// `None` for the step above.
     pub look: Option<&'a FilmLook>,
-    /// How strongly the profile's part (saturation, highlight
-    /// desaturation, the curve or the look) applies, 0..2: the colour
-    /// before it plus `amount` times what it changes
-    /// (`crate::camera_calibration`, "Amount"). 1 is the step above.
+    /// How strongly the profile's part applies, 0..2
+    /// (`crate::camera_calibration`, "Amount"): its colour changes (the look
+    /// table, saturation, highlight desaturation) are the colour before
+    /// them plus `amount` times what they change; the curve is the one at
+    /// that Amount ([`curve_at_amount`], so a brighter scene never renders
+    /// darker); a film look's colour by hue is scaled by it
+    /// (`FilmLook::adjust_lab_at`). 1 is the step above.
     pub amount: f32,
     /// A camera profile's look table (`crate::dcp`), applied first in the
     /// profile's part (inside the Amount); `None` for none.
@@ -82,6 +85,30 @@ pub fn curve_top(curve: &[f32]) -> (f32, f32) {
     }
     let slope = (curve[n - 1] - curve[n - 2]) * (n - 1) as f32;
     (curve[n - 1], slope.max(0.0))
+}
+
+/// The base curve at the profile's Amount `amount` (0..2): each entry moved
+/// from the identity by `amount` times the curve's own change, made
+/// non-decreasing (a running maximum) and non-negative. Above 1 the
+/// straight blend would fall wherever the curve is flatter than
+/// `(amount − 1) / amount` (every shoulder), rendering brighter scene
+/// tones darker; held flat there instead. Its shoulder above white is
+/// taken from it ([`curve_top`]). At 1 the curve as it is.
+pub fn curve_at_amount(curve: &[f32], amount: f32) -> Vec<f32> {
+    if (amount - 1.0).abs() < 1e-6 || curve.len() < 2 {
+        return curve.to_vec();
+    }
+    let max_idx = (curve.len() - 1) as f32;
+    let mut top = 0.0f32;
+    curve
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            let x = i as f32 / max_idx;
+            top = top.max(x + amount * (c - x));
+            top
+        })
+        .collect()
 }
 
 /// The shoulder at `d` above the table's end: see the module notes.
@@ -112,9 +139,10 @@ pub fn tone_reference(scene_rgba: &[f32], settings: &ToneSettings) -> Vec<f32> {
     let to_srgb = conversion(Gamut::Rec2020, Gamut::Srgb);
     let from_srgb = conversion(Gamut::Srgb, Gamut::Rec2020);
     let lum = |c: [f32; 3]| w[0] * c[0] + w[1] * c[1] + w[2] * c[2];
-    let curve = settings.curve.filter(|c| c.len() >= 2);
-    let space = settings.look.map(|_| LookSpace::new());
     let blends = (settings.amount - 1.0).abs() >= 1e-6;
+    let at_amount = settings.curve.filter(|c| c.len() >= 2 && blends).map(|c| curve_at_amount(c, settings.amount));
+    let curve = at_amount.as_deref().or(settings.curve.filter(|c| c.len() >= 2));
+    let space = settings.look.map(|_| LookSpace::new());
     let prophoto = settings.look_table.map(|_| crate::dcp::prophoto_matrices());
     map_rgb(scene_rgba, |mut c| {
         let neutral = c;
@@ -135,14 +163,14 @@ pub fn tone_reference(scene_rgba: &[f32], settings: &ToneSettings) -> Vec<f32> {
                 c = apply(&from_srgb, s);
             }
         }
+        if blends {
+            c = std::array::from_fn(|i| neutral[i] + settings.amount * (c[i] - neutral[i]));
+        }
         if let (Some(look), Some(space)) = (settings.look, space.as_ref()) {
-            c = film_look::render(space, look, curve, c);
+            c = film_look::render_at(space, look, curve, c, settings.amount);
         } else if let Some(curve) = curve {
             let l = lum(c);
             c = if l <= 0.0 { [curve_at(curve, 0.0); 3] } else { c.map(|v| v * (curve_at(curve, l) / l)) };
-        }
-        if blends {
-            c = std::array::from_fn(|i| neutral[i] + settings.amount * (c[i] - neutral[i]));
         }
         c
     })
@@ -218,24 +246,67 @@ mod tests {
     }
 
     #[test]
-    fn amount_blends_from_the_neutral_rendering_to_the_profile_and_past_it() {
+    fn amount_goes_from_the_neutral_rendering_to_the_profile_and_past_it() {
         let curve = provia();
-        let px = [0.3f32, 0.12, 0.05, 1.0, 1.4, 0.9, 0.7, 0.5];
+        let px = [0.3f32, 0.12, 0.05, 1.0, 0.9, 0.7, 0.5, 0.5];
         let at = |amount: f32| {
             let settings = ToneSettings { saturation: 1.3, highlight_desaturation: false, curve: Some(&curve), look: None, amount, look_table: None };
             tone_reference(&px, &settings)
         };
         let (none, half, full, double) = (at(0.0), at(0.5), at(1.0), at(2.0));
-        // Amount 0 is the colour as it came, alpha kept.
+        // Amount 0 is the colour as it came below white, alpha kept.
         for i in 0..px.len() {
-            assert!((none[i] - px[i]).abs() < 1e-6, "{i}: {} {}", none[i], px[i]);
+            assert!((none[i] - px[i]).abs() < 1e-5, "{i}: {} {}", none[i], px[i]);
         }
-        for i in 0..px.len() {
-            assert!((half[i] - (px[i] + 0.5 * (full[i] - px[i]))).abs() < 1e-5);
-            assert!((double[i] - (px[i] + 2.0 * (full[i] - px[i]))).abs() < 1e-5);
+        // Below white the curve at an Amount is the straight blend wherever
+        // that rises; saturation blends as a mix does.
+        let w = luma(Gamut::Rec2020);
+        let lum = |p: &[f32]| w[0] * p[0] + w[1] * p[1] + w[2] * p[2];
+        for (k, p) in px.chunks(4).enumerate() {
+            let (l, lf) = (lum(p), lum(&full[k * 4..]));
+            assert!((lum(&half[k * 4..]) - (l + 0.5 * (lf - l))).abs() < 1e-4);
         }
+        assert!((lum(&double[..]) - lum(&px[..])).abs() > (lum(&full[..]) - lum(&px[..])).abs(), "2 goes further than 1");
         // 1 is exactly the step without the blend.
         let plain = ToneSettings { saturation: 1.3, highlight_desaturation: false, curve: Some(&curve), look: None, amount: 1.0, look_table: None };
         assert_eq!(tone_reference(&px, &plain), full);
+    }
+
+    #[test]
+    fn a_brighter_scene_never_renders_darker_at_any_amount() {
+        use crate::raf::film_looks;
+        let curves: Vec<Vec<f32>> = [
+            &base_curves::FUJI_PROVIA,
+            &base_curves::FUJI_VELVIA,
+            &base_curves::FUJI_ASTIA,
+            &base_curves::FUJI_CLASSIC_CHROME,
+            &base_curves::NEUTRAL,
+            &base_curves::FUJI_DR400,
+        ]
+        .into_iter()
+        .map(|c| base_curves::curve_lut(c).to_vec())
+        .collect();
+        let looks: Vec<(FilmLook, Vec<f32>)> = film_looks::LOOKS.iter().map(|f| (f.look, f.curve_lut())).collect();
+        let mut cases: Vec<(String, &[f32], Option<&FilmLook>)> = curves.iter().enumerate().map(|(i, c)| (format!("curve {i}"), c.as_slice(), None)).collect();
+        cases.extend(looks.iter().enumerate().map(|(i, (l, c))| (format!("look {i}"), c.as_slice(), Some(l))));
+        let w = luma(Gamut::Rec2020);
+        let lum = |p: &[f32]| w[0] * p[0] + w[1] * p[1] + w[2] * p[2];
+        // A grey and a warm colour, from black to 16 times white.
+        let ramp = |tint: [f32; 3]| -> Vec<f32> { (0..=1600).flat_map(|i| { let v = i as f32 / 100.0; [tint[0] * v, tint[1] * v, tint[2] * v, 1.0] }).collect() };
+        for (name, curve, look) in &cases {
+            for amount in [0.0f32, 1.0, 1.5, 2.0] {
+                let settings = ToneSettings { saturation: 1.2, highlight_desaturation: false, curve: Some(curve), look: *look, amount, look_table: None };
+                for tint in [[1.0f32, 1.0, 1.0], [1.0, 0.6, 0.3]] {
+                    let out = tone_reference(&ramp(tint), &settings);
+                    let mut last = f32::NEG_INFINITY;
+                    for (i, p) in out.chunks(4).enumerate() {
+                        let l = lum(p);
+                        assert!(l >= last - 1e-5, "{name} at amount {amount}, tint {tint:?}: scene {} renders at {l}, below {last}", i as f32 / 100.0);
+                        assert!(l >= 0.0, "{name} at amount {amount}: scene {} renders negative, {l}", i as f32 / 100.0);
+                        last = l;
+                    }
+                }
+            }
+        }
     }
 }
