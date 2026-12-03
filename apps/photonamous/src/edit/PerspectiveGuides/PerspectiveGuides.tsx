@@ -4,7 +4,7 @@ import { guideKind, type GuideKind, type Point } from '../../engine/perspective'
 import type { DrawnGuide, Size } from '../perspective-guides';
 import { clientToStage, docToStage, stageToDoc, type ClientOrigin, type StageBox } from '../stage-point';
 import { usePointerDrag } from '../../components/use-pointer-drag';
-import { isTypingTarget } from '../edit-keys';
+import { isTypingTarget } from '@lopsy/ui/a11y/control-keys';
 import { addGuide, canApply, guidesSentence, isLongEnough, removeLast } from './guide-list';
 import styles from './PerspectiveGuides.module.css';
 

@@ -477,8 +477,16 @@ phone gets; `e2e/mobile-layout.spec.ts` walks it at three sizes.
     `showErrorToast` or a live region, not colour alone;
   - sliders are `@lopsy/ui/Slider`, in the Edit view through
     `edit/EditSlider` (this app's readouts, one commit per change);
-  - new single-character shortcuts go in `src/shortcuts/registry.ts`, so
-    the help lists them and Settings > General can turn them off.
+  - every shortcut, the library's and the Edit view's, is an entry of
+    `src/shortcuts/registry.ts` with the views (contexts) it works in, and
+    runs through the one dispatcher (`src/shortcuts/dispatcher.ts`, a
+    view binds with `useShortcuts`): so each view's help lists it and
+    Settings > General can turn off the single-character ones. Don't add a
+    window keydown listener for a shortcut;
+  - whatever opens over a view and takes Escape (a dialog, a popover, a
+    drawer, a tool over the photo) is a layer (`@lopsy/ui/a11y/use-layer`):
+    the newest layer gets Escape, and the view's Back only an Escape none
+    took.
 - **A click pays for one popup.** The Google token is renewed from the
   user's clicks (`src/app/real/gesture-refresh.ts`): once it is 45 minutes
   old, a click anywhere opens Google's window for a moment (unless that has

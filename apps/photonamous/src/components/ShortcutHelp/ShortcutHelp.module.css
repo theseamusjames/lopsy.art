@@ -4,6 +4,7 @@
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: var(--space-3) var(--space-6);
   width: min(600px, calc(100vw - var(--space-8)));
+  max-width: 100%;
   max-height: 70vh;
   overflow: auto;
   padding: var(--space-2);
@@ -36,14 +37,17 @@
 
 .row {
   display: grid;
-  grid-template-columns: 64px 1fr;
+  grid-template-columns: 88px 1fr;
   align-items: center;
   gap: var(--space-2);
   font-size: var(--font-size-sm);
 }
 
+/* A command on more than one key (Redo, Delete, the arrows) shows each, wrapping. */
 .keys {
   display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
 }
 
 .kbd {

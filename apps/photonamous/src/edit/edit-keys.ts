@@ -1,33 +1,20 @@
-/** Keyboard shortcuts of the Edit view. */
+/**
+ * The Edit view's key handling beyond its shortcuts: which shortcuts are
+ * the photo's tools, what the focused photo and the split divider do with
+ * a key, and stepping through the filmstrip. The shortcuts themselves are
+ * entries of `shortcuts/registry.ts` (context `edit`), run through the
+ * dispatcher like the library's, and listed in the help from there.
+ */
 
-export type EditShortcut =
-  | 'undo'
-  | 'redo'
-  | 'fit'
-  | 'actualSize'
-  | 'before'
-  | 'previous'
-  | 'next'
-  | 'copyEdits'
-  | 'pasteEdits'
-  | 'leave'
-  | 'help'
-  | 'crop'
-  | 'linearArea'
-  | 'radialArea'
-  | 'brushArea'
-  | 'brushSmaller'
-  | 'brushLarger'
-  | 'showMask'
-  | 'spotFixes';
+import type { CommandId } from '../shortcuts/registry';
 
 /** The shortcuts of the photo's tools: Crop, the masks, the brush and Spot fixes. */
-export type ToolShortcut = Extract<EditShortcut, 'crop' | 'linearArea' | 'radialArea' | 'brushArea' | 'brushSmaller' | 'brushLarger' | 'showMask' | 'spotFixes'>;
+export type ToolShortcut = Extract<CommandId, 'crop' | 'linear-mask' | 'radial-mask' | 'brush-mask' | 'brush-smaller' | 'brush-larger' | 'show-mask' | 'spot-fixes'>;
 
-const TOOL_SHORTCUTS: ReadonlySet<EditShortcut> = new Set<ToolShortcut>(['crop', 'linearArea', 'radialArea', 'brushArea', 'brushSmaller', 'brushLarger', 'showMask', 'spotFixes']);
+const TOOL_SHORTCUTS: ReadonlySet<CommandId> = new Set<ToolShortcut>(['crop', 'linear-mask', 'radial-mask', 'brush-mask', 'brush-smaller', 'brush-larger', 'show-mask', 'spot-fixes']);
 
-export function isToolShortcut(shortcut: EditShortcut): shortcut is ToolShortcut {
-  return TOOL_SHORTCUTS.has(shortcut);
+export function isToolShortcut(command: CommandId): command is ToolShortcut {
+  return TOOL_SHORTCUTS.has(command);
 }
 
 export interface KeyInfo {
@@ -36,57 +23,6 @@ export interface KeyInfo {
   readonly ctrlKey: boolean;
   readonly shiftKey: boolean;
   readonly altKey: boolean;
-}
-
-/** ⌘ on a Mac, Ctrl elsewhere; either is accepted. */
-export function shortcutFor(e: KeyInfo): EditShortcut | null {
-  const isCommand = e.metaKey || e.ctrlKey;
-  const key = e.key.toLowerCase();
-  if (isCommand && !e.altKey) {
-    if (key === 'z') return e.shiftKey ? 'redo' : 'undo';
-    if (key === 'c' && e.shiftKey) return 'copyEdits';
-    if (key === 'v' && e.shiftKey) return 'pasteEdits';
-    if (key === 'y' && !e.shiftKey) return 'redo';
-    if (key === '0') return 'fit';
-    if (key === '1') return 'actualSize';
-    return null;
-  }
-  if (e.key === '?' && !e.altKey) return 'help';
-  if (e.key === 'Escape' && !e.altKey && !e.shiftKey) return 'leave';
-  if (e.altKey) return null;
-  if (key === 'm') return e.shiftKey ? 'radialArea' : 'linearArea';
-  if (e.shiftKey) return null;
-  if (key === 'r') return 'crop';
-  if (key === 'o') return 'showMask';
-  if (key === 'b') return 'brushArea';
-  if (key === 'h') return 'spotFixes';
-  if (e.key === '[') return 'brushSmaller';
-  if (e.key === ']') return 'brushLarger';
-  if (e.key === '\\') return 'before';
-  if (e.key === 'ArrowLeft') return 'previous';
-  if (e.key === 'ArrowRight') return 'next';
-  return null;
-}
-
-/** Whether the key press belongs to a text field rather than to the view. */
-export function isTypingTarget(target: EventTarget | null): boolean {
-  if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-}
-
-const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
-
-/**
- * Whether a key press belongs to the focused control rather than to the
- * view: typing in a text field, or a key that moves a slider. A slider is
- * an input but takes no other keys, so ⌘Z, Escape or J pressed on one are
- * still the view's.
- */
-export function isFieldKey(key: string, target: EventTarget | null): boolean {
-  if (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement && target.type === 'range') return SLIDER_KEYS.has(key);
-  return isTypingTarget(target);
 }
 
 export interface PreviewState {
@@ -105,30 +41,6 @@ export function neighbourId(ids: readonly string[], currentId: string, step: -1 
   if (index < 0) return null;
   return ids[index + step] ?? null;
 }
-
-/** The Edit view's shortcuts, as its help lists them. */
-export const EDIT_SHORTCUTS: readonly { readonly keys: string; readonly action: string }[] = [
-  { keys: '⌘Z', action: 'Undo' },
-  { keys: '⇧⌘Z', action: 'Redo' },
-  { keys: '⇧⌘C', action: 'Copy edits' },
-  { keys: '⇧⌘V', action: 'Paste edits' },
-  { keys: '⌘0', action: 'Fit' },
-  { keys: '⌘1', action: 'Full size (100 %)' },
-  { keys: '+ −', action: 'Zoom in or out, with the photo focused' },
-  { keys: '← → ↑ ↓', action: 'Move a zoomed photo, with the photo focused' },
-  { keys: 'J', action: 'Clipping warnings' },
-  { keys: '\\ (hold)', action: 'Before' },
-  { keys: 'R', action: 'Crop, and Done' },
-  { keys: 'M', action: 'Add a linear mask' },
-  { keys: '⇧M', action: 'Add a radial mask' },
-  { keys: 'B', action: 'Add a brush mask' },
-  { keys: 'H', action: 'Spot fixes, and back' },
-  { keys: '[ ]', action: 'Smaller or larger brush, with a brush mask or Spot fixes open' },
-  { keys: 'O', action: 'Show or hide the selected mask, with Masks open' },
-  { keys: '← →', action: 'Previous or next photo in the filmstrip' },
-  { keys: 'Esc', action: 'Back to the library, or cancel the tool in use' },
-  { keys: '?', action: 'These shortcuts' },
-];
 
 /** The split divider's step for an arrow key, and for Shift, Page Up and Page Down. */
 export const SPLIT_STEP = 0.02;

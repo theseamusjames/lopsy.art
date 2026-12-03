@@ -9,7 +9,7 @@
  * key here: buttons and other controls are operated with it.
  */
 
-import { isTypingTarget } from './registry';
+import { isTypingTarget } from '@lopsy/ui/a11y/control-keys';
 
 export const CHARACTER_KEYS_KEY = 'photonamous.character-key-shortcuts';
 

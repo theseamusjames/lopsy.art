@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { isClippingKey, useClippingWarning } from './clipping-warning';
+import { matchShortcut, type KeyInput } from '../shortcuts/registry';
+import { useClippingWarning } from './clipping-warning';
 
-const key = (k: string, extra: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) => ({
+const key = (k: string, extra: Partial<KeyInput> = {}): KeyInput => ({
   key: k,
   metaKey: false,
   ctrlKey: false,
+  shiftKey: false,
   altKey: false,
-  target: null,
   ...extra,
 });
 
@@ -22,10 +23,10 @@ describe('clipping warning', () => {
     expect(useClippingWarning.getState()).toMatchObject({ shadows: false, highlights: false });
   });
 
-  it('takes a bare J only', () => {
-    expect(isClippingKey(key('j'))).toBe(true);
-    expect(isClippingKey(key('J'))).toBe(true);
-    expect(isClippingKey(key('j', { metaKey: true }))).toBe(false);
-    expect(isClippingKey(key('k'))).toBe(false);
+  it('is the Edit view’s bare J', () => {
+    expect(matchShortcut(key('j'), 'edit')).toBe('clipping');
+    expect(matchShortcut(key('J', { shiftKey: false }), 'edit')).toBe('clipping');
+    expect(matchShortcut(key('j', { metaKey: true }), 'edit')).toBeNull();
+    expect(matchShortcut(key('j'), 'grid')).toBeNull();
   });
 });
