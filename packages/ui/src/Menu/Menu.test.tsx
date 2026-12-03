@@ -110,4 +110,63 @@ describe('Menu', () => {
     expect(onChoose).toHaveBeenCalledWith('Choose photos');
     expect(menu()).toBeNull();
   });
+
+  it('ticks a checked item and a chosen radio item, and reports a press on a disabled one', () => {
+    const onDisabledPress = vi.fn();
+    const keys = { menuRef: { current: null }, onMenuKeyDown: () => undefined };
+    const host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    act(() =>
+      root?.render(
+        <Menu keys={keys} label="View" placement={{ opens: 'up', side: 'end' }}>
+          <MenuItem checked onSelect={() => undefined}>
+            Grid
+          </MenuItem>
+          <MenuItem checked={false} onSelect={() => undefined}>
+            Filmstrip
+          </MenuItem>
+          <MenuItem kind="radio" checked onSelect={() => undefined}>
+            Drive
+          </MenuItem>
+          <MenuItem kind="radio" checked={false} onSelect={() => undefined}>
+            Download
+          </MenuItem>
+          <MenuItem disabled onDisabledPress={onDisabledPress} onSelect={() => undefined}>
+            Off
+          </MenuItem>
+        </Menu>,
+      ),
+    );
+    const boxes = [...document.querySelectorAll('[role="menuitemcheckbox"]')];
+    const radios = [...document.querySelectorAll('[role="menuitemradio"]')];
+    expect(boxes.map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+    expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+    expect(boxes[0]?.querySelector('svg')).not.toBeNull();
+    expect(boxes[1]?.querySelector('svg')).toBeNull();
+    expect(radios[0]?.querySelector('svg')).not.toBeNull();
+    const panel = menu()?.parentElement;
+    expect(panel?.dataset.opens).toBe('up');
+    expect(panel?.dataset.side).toBe('end');
+    act(() => items()[0]?.click());
+    expect(onDisabledPress).toHaveBeenCalledOnce();
+  });
+
+  it('opens at a point for a context menu', () => {
+    const keys = { menuRef: { current: null }, onMenuKeyDown: () => undefined };
+    const host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    act(() =>
+      root?.render(
+        <Menu keys={keys} label="Photo actions" placement={{ at: { x: 40, y: 60 } }}>
+          <MenuItem onSelect={() => undefined}>Edit</MenuItem>
+        </Menu>,
+      ),
+    );
+    const panel = menu()?.parentElement;
+    expect(panel?.hasAttribute('data-at')).toBe(true);
+    expect(panel?.style.getPropertyValue('--menu-x')).toBe('40px');
+    expect(panel?.style.getPropertyValue('--menu-y')).toBe('60px');
+  });
 });

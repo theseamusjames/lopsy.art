@@ -6,6 +6,7 @@ import { useAsset, useLopsyRefusal } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { askDeleteTargets, newVersion, openEdit, openFocusedInLopsy, reportFocusedLopsyRefusal, runCommand, selectVersion } from '../../app/commands';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
+import { Menu, MenuItem, MenuSeparator } from '@lopsy/ui/Menu';
 import styles from './TileMenu.module.css';
 import { isDevelopable } from '../../library/develop-source';
 
@@ -28,7 +29,7 @@ export function TileMenu({ x, y, orderedIds, onClose }: TileMenuProps) {
   useLayoutEffect(() => {
     setLandmark(anchorRef.current?.closest('main, [role="main"]') ?? document.body);
   }, []);
-  const { menuRef, onMenuKeyDown } = useMenuKeys({ isOpen: landmark !== null, onClose });
+  const keys = useMenuKeys({ isOpen: landmark !== null, onClose });
   const selected = useUi((s) => s.selection.ids.size);
   const copied = useUi((s) => s.copiedEdits);
   const single = selected <= 1;
@@ -43,43 +44,22 @@ export function TileMenu({ x, y, orderedIds, onClose }: TileMenuProps) {
 
   /** A command; `hint`, shown under the label, says why it is off when that is not plain from the menu. */
   const item = (label: string, icon: React.ReactNode, run: () => void, disabled = false, hint: string | null = null, onDisabledPress?: () => void) => (
-    <button
-      type="button"
-      role="menuitem"
-      tabIndex={-1}
-      className={styles.item}
-      aria-disabled={disabled || undefined}
-      onClick={() => {
-        if (disabled) {
-          onDisabledPress?.();
-          return;
-        }
+    <MenuItem
+      icon={icon}
+      detail={hint ?? undefined}
+      disabled={disabled}
+      onDisabledPress={onDisabledPress}
+      onSelect={() => {
         onClose();
         run();
       }}
     >
-      {icon}
-      {hint === null ? (
-        label
-      ) : (
-        <span className={styles.text}>
-          <span>{label}</span>
-          <span className={styles.hint}>{hint}</span>
-        </span>
-      )}
-    </button>
+      {label}
+    </MenuItem>
   );
 
   const menu = (
-    <div
-      ref={menuRef}
-      className={styles.menu}
-      role="menu"
-      aria-label="Photo actions"
-      tabIndex={-1}
-      onKeyDown={onMenuKeyDown}
-      style={{ '--menu-x': `${x}px`, '--menu-y': `${y}px` } as React.CSSProperties}
-    >
+    <Menu keys={keys} label="Photo actions" className={styles.menu} placement={{ at: { x, y } }}>
       {item('Look at it large', <Maximize size={14} />, () => runCommand('open-single', orderedIds), !single)}
       {canEdit && item('Edit', <SlidersHorizontal size={14} />, openEdit, !single)}
       {item('New version', <CopyPlus size={14} />, newVersion, !single)}
@@ -93,13 +73,13 @@ export function TileMenu({ x, y, orderedIds, onClose }: TileMenuProps) {
         lopsyRefusal,
         lopsyRefusal !== null ? reportFocusedLopsyRefusal : undefined,
       )}
-      <hr className={styles.rule} />
+      <MenuSeparator />
       {item('Copy edits…', <ClipboardCopy size={14} />, () => runCommand('copy-edits', orderedIds), !single)}
       {item(copied ? `Paste edits from ${copied.sourceName}` : 'Paste edits', <ClipboardPaste size={14} />, () => runCommand('paste-edits', orderedIds), !copied)}
-      <hr className={styles.rule} />
+      <MenuSeparator />
       {item('Export…', <Download size={14} />, () => useUi.getState().openDialog('export'))}
       {item('Move to the trash…', <Trash2 size={14} />, askDeleteTargets)}
-    </div>
+    </Menu>
   );
 
   return (

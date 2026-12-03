@@ -8,6 +8,7 @@
     "./styles/*": "./src/styles/*",
     "./Slider": "./src/Slider/Slider.tsx",
     "./Menu": "./src/Menu/Menu.tsx",
+    "./menu-side": "./src/Menu/menu-side.ts",
     "./Drawer": "./src/Drawer/Drawer.tsx",
     "./ZoomReadout": "./src/ZoomReadout/ZoomReadout.tsx",
     "./StatusBar": "./src/StatusBar/StatusBar.tsx",

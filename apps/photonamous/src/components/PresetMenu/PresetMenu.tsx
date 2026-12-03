@@ -4,7 +4,8 @@ import { usePresets } from '../../app/hooks';
 import { applyPreset } from '../../app/commands';
 import { Button } from '../Button/Button';
 import { useMenuKeys } from '@lopsy/ui/a11y/use-menu-keys';
-import { useMenuSide } from '../menu-side';
+import { Menu, MenuItem } from '@lopsy/ui/Menu';
+import { useMenuSide } from '@lopsy/ui/menu-side';
 import styles from './PresetMenu.module.css';
 
 /** The menu's width as PresetMenu.module.css sets it, for choosing its side. */
@@ -22,25 +23,9 @@ export function PresetMenu({ disabled, opensUp = false }: PresetMenuProps) {
   const presets = usePresets();
   const close = useCallback(() => setOpen(false), []);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const { menuRef, onMenuKeyDown, onTriggerKeyDown } = useMenuKeys({ isOpen: open, onClose: close, onOpen: () => setOpen(true), triggerRef });
+  const keys = useMenuKeys({ isOpen: open, onClose: close, onOpen: () => setOpen(true), triggerRef });
   const id = useId();
   const side = useMenuSide(triggerRef, open, MENU_WIDTH);
-
-  const row = (p: (typeof presets)[number]) => (
-    <button
-      key={p.id}
-      type="button"
-      role="menuitem"
-      tabIndex={-1}
-      className={styles.item}
-      onClick={() => {
-        close();
-        applyPreset(p.id);
-      }}
-    >
-      {p.name}
-    </button>
-  );
 
   return (
     <div className={styles.anchor}>
@@ -54,21 +39,31 @@ export function PresetMenu({ disabled, opensUp = false }: PresetMenuProps) {
         aria-controls={open ? `${id}-menu` : undefined}
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
-        onKeyDown={onTriggerKeyDown}
+        onKeyDown={keys.onTriggerKeyDown}
       >
         <Wand2 size={14} />
         Presets
       </Button>
       {open && (
-        <div ref={menuRef} id={`${id}-menu`} className={styles.menu} data-side={side} data-opens={opensUp ? 'up' : undefined} role="menu" aria-label="Presets" tabIndex={-1} onKeyDown={onMenuKeyDown}>
+        <Menu keys={keys} label="Presets" id={`${id}-menu`} className={styles.menu} placement={{ opens: opensUp ? 'up' : 'down', side }}>
           {presets.length === 0 ? (
-            <button type="button" role="menuitem" aria-disabled="true" tabIndex={-1} className={`${styles.item} ${styles.none}`}>
+            <MenuItem disabled onSelect={close}>
               No presets. Save one from the Edit view.
-            </button>
+            </MenuItem>
           ) : (
-            presets.map(row)
+            presets.map((p) => (
+              <MenuItem
+                key={p.id}
+                onSelect={() => {
+                  close();
+                  applyPreset(p.id);
+                }}
+              >
+                {p.name}
+              </MenuItem>
+            ))
           )}
-        </div>
+        </Menu>
       )}
     </div>
   );
