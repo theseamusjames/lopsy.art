@@ -23,6 +23,9 @@ void main() {
 /// compiled once and not once per shader.
 pub(in crate::gpu) struct LinkedProgram {
     pub(in crate::gpu) program: WebGlProgram,
+    /// Whether the shader can leave a fragment unwritten (`discard`), so a
+    /// pass of it over the whole target still depends on what was there.
+    pub(in crate::gpu) may_discard: bool,
     uniforms: RefCell<HashMap<String, Option<WebGlUniformLocation>>>,
     params: RefCell<Option<ParamState>>,
 }
@@ -98,7 +101,7 @@ impl UniformSink for ParamUpload<'_> {
 
 impl LinkedProgram {
     fn new(program: WebGlProgram) -> Self {
-        Self { program, uniforms: RefCell::new(HashMap::new()), params: RefCell::new(None) }
+        Self { program, may_discard: false, uniforms: RefCell::new(HashMap::new()), params: RefCell::new(None) }
     }
 
     /// Calls `set` with the location of uniform `name`, if the program has
@@ -214,5 +217,7 @@ fn link(
     let program = link_program(gl, &vert, &frag)?;
     gl.delete_shader(Some(&vert));
     gl.delete_shader(Some(&frag));
-    Ok(LinkedProgram::new(program))
+    let mut linked = LinkedProgram::new(program);
+    linked.may_discard = frag_src.contains("discard");
+    Ok(linked)
 }

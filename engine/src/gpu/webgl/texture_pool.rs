@@ -1,3 +1,4 @@
+use wasm_bindgen::JsCast;
 use web_sys::{WebGl2RenderingContext, WebGlTexture};
 
 use crate::gpu::pool_policy::{self, FreeTexture};
@@ -13,6 +14,13 @@ struct TextureEntry {
     in_use: bool,
     /// The pool's release count when it was last released (`pool_policy`).
     released: u64,
+    /// Reused and not yet cleared: the first pass that draws into it clears
+    /// it as it begins, or skips the clear when it writes every texel
+    /// (`pass.rs`, `RawPass::begin`); anything else that takes the texture
+    /// ([`TexturePool::get`]: a read, an upload, an attachment, a pass
+    /// sampling it) clears it first. A reused texture is usually drawn
+    /// over at once, so most clears are never made (review 4.4).
+    clear_pending: std::cell::Cell<bool>,
 }
 
 /// Floats converted per `tex_sub_image_2d` call when uploading u8 data to a
@@ -61,6 +69,9 @@ pub struct TexturePool {
     generations: Vec<u32>,
     /// Misuses of a handle seen so far ([`Self::misuse_count`]).
     misuses: std::cell::Cell<u32>,
+    /// The framebuffer a pending clear is made through, made the first
+    /// time one is.
+    clear_fbo: std::cell::OnceCell<Option<web_sys::WebGlFramebuffer>>,
     /// Releases so far: each release stamps its entry with the next value.
     release_count: u64,
     use_float: bool,
@@ -84,6 +95,7 @@ impl TexturePool {
             entries: Vec::new(),
             generations: Vec::new(),
             misuses: std::cell::Cell::new(0),
+            clear_fbo: std::cell::OnceCell::new(),
             release_count: 0,
             use_float,
             has_small_float,
@@ -155,6 +167,9 @@ impl TexturePool {
         for entry in self.entries.drain(..).flatten() {
             gl.delete_texture(Some(&entry.texture));
         }
+        if let Some(Some(fbo)) = self.clear_fbo.take() {
+            gl.delete_framebuffer(Some(&fbo));
+        }
     }
 
     /// Total live (non-tombstone) entry count. Test / e2e helper.
@@ -195,33 +210,16 @@ impl TexturePool {
         self.evict_excess_free_entries();
         let gl = &self.gl;
 
-        // Look for a free texture of matching size
-        let mut reused = None;
-        for (i, slot) in self.entries.iter_mut().enumerate() {
-            if let Some(entry) = slot {
-                if !entry.in_use && (entry.width, entry.height, entry.channels) == (width, height, channels) {
-                    entry.in_use = true;
-                    // Clear via temporary FBO (works for both RGBA8 and RGBA16F)
-                    let fbo = gl.create_framebuffer().ok_or("Failed to create temp FBO for clear")?;
-                    gl.bind_framebuffer(WebGl2RenderingContext::FRAMEBUFFER, Some(&fbo));
-                    gl.framebuffer_texture_2d(
-                        WebGl2RenderingContext::FRAMEBUFFER,
-                        WebGl2RenderingContext::COLOR_ATTACHMENT0,
-                        WebGl2RenderingContext::TEXTURE_2D,
-                        Some(&entry.texture),
-                        0,
-                    );
-                    gl.viewport(0, 0, width as i32, height as i32);
-                    gl.clear_color(0.0, 0.0, 0.0, 0.0);
-                    gl.clear(WebGl2RenderingContext::COLOR_BUFFER_BIT);
-                    gl.bind_framebuffer(WebGl2RenderingContext::FRAMEBUFFER, None);
-                    gl.delete_framebuffer(Some(&fbo));
-                    reused = Some(i);
-                    break;
-                }
+        // A free texture of this size and channels, transparent once its
+        // pending clear is made or skipped.
+        let free = self.entries.iter().position(|slot| {
+            slot.as_ref().is_some_and(|entry| !entry.in_use && (entry.width, entry.height, entry.channels) == (width, height, channels))
+        });
+        if let Some(i) = free {
+            if let Some(entry) = self.entries[i].as_mut() {
+                entry.in_use = true;
+                entry.clear_pending.set(true);
             }
-        }
-        if let Some(i) = reused {
             return Ok(self.hand_out(i));
         }
 
@@ -276,6 +274,8 @@ impl TexturePool {
             channels,
             in_use: true,
             released: 0,
+            // A new texture starts transparent: nothing to clear.
+            clear_pending: std::cell::Cell::new(false),
         };
 
         // Prefer reusing a tombstone slot so handle indices grow only when
@@ -396,12 +396,75 @@ impl TexturePool {
         }
     }
 
+    /// The texture, cleared first if a clear is pending: what reads,
+    /// copies, uploads or samples it sees it as `acquire` promised.
     pub fn get(&self, handle: TextureHandle) -> Option<&WebGlTexture> {
         let entry = self.entry(handle)?;
         if !entry.in_use {
             self.misuse("read after release", handle);
         }
+        self.flush(entry);
         Some(&entry.texture)
+    }
+
+    /// The texture a pass draws into, its size, and whether a clear was
+    /// pending, which the pass then makes as it begins or skips when it
+    /// writes every texel. The pending clear is the caller's from here.
+    pub(in crate::gpu) fn target(&self, handle: TextureHandle) -> Option<(&WebGlTexture, (u32, u32), bool)> {
+        let entry = self.entry(handle)?;
+        if !entry.in_use {
+            self.misuse("drawn into after release", handle);
+        }
+        Some((&entry.texture, (entry.width, entry.height), entry.clear_pending.replace(false)))
+    }
+
+    /// `entry`'s pending clear, made now through a framebuffer of the
+    /// pool's own. Whatever framebuffer, viewport, scissor test and write
+    /// mask were set are set again afterwards, so a clear made in the
+    /// middle of other work changes nothing else.
+    fn flush(&self, entry: &TextureEntry) {
+        if !entry.clear_pending.replace(false) {
+            return;
+        }
+        let gl = &self.gl;
+        let Some(fbo) = self.clear_fbo.get_or_init(|| gl.create_framebuffer()).as_ref() else { return };
+        let bound = gl.get_parameter(WebGl2RenderingContext::FRAMEBUFFER_BINDING).ok().and_then(|v| v.dyn_into::<web_sys::WebGlFramebuffer>().ok());
+        let viewport = gl.get_parameter(WebGl2RenderingContext::VIEWPORT).ok().and_then(|v| v.dyn_into::<js_sys::Int32Array>().ok());
+        let is_scissored = gl.is_enabled(WebGl2RenderingContext::SCISSOR_TEST);
+        let mask = gl.get_parameter(WebGl2RenderingContext::COLOR_WRITEMASK).ok().map(|v| js_sys::Array::from(&v));
+        let clear_color = gl.get_parameter(WebGl2RenderingContext::COLOR_CLEAR_VALUE).ok().and_then(|v| v.dyn_into::<js_sys::Float32Array>().ok());
+
+        gl.bind_framebuffer(WebGl2RenderingContext::FRAMEBUFFER, Some(fbo));
+        gl.framebuffer_texture_2d(
+            WebGl2RenderingContext::FRAMEBUFFER,
+            WebGl2RenderingContext::COLOR_ATTACHMENT0,
+            WebGl2RenderingContext::TEXTURE_2D,
+            Some(&entry.texture),
+            0,
+        );
+        if is_scissored {
+            gl.disable(WebGl2RenderingContext::SCISSOR_TEST);
+        }
+        gl.color_mask(true, true, true, true);
+        gl.clear_color(0.0, 0.0, 0.0, 0.0);
+        gl.clear(WebGl2RenderingContext::COLOR_BUFFER_BIT);
+        // Detached, so the pool's framebuffer never keeps a texture alive.
+        gl.framebuffer_texture_2d(WebGl2RenderingContext::FRAMEBUFFER, WebGl2RenderingContext::COLOR_ATTACHMENT0, WebGl2RenderingContext::TEXTURE_2D, None, 0);
+
+        gl.bind_framebuffer(WebGl2RenderingContext::FRAMEBUFFER, bound.as_ref());
+        if let Some(v) = viewport.filter(|v| v.length() == 4) {
+            gl.viewport(v.get_index(0), v.get_index(1), v.get_index(2), v.get_index(3));
+        }
+        if is_scissored {
+            gl.enable(WebGl2RenderingContext::SCISSOR_TEST);
+        }
+        if let Some(m) = mask.filter(|m| m.length() == 4) {
+            let on = |i| m.get(i).as_bool().unwrap_or(true);
+            gl.color_mask(on(0), on(1), on(2), on(3));
+        }
+        if let Some(c) = clear_color.filter(|c| c.length() == 4) {
+            gl.clear_color(c.get_index(0), c.get_index(1), c.get_index(2), c.get_index(3));
+        }
     }
 
     /// The texture an upload writes: only a four-channel one takes RGBA rows.
