@@ -321,11 +321,7 @@ export function ExportDialog() {
     setExportJob(
       getBackend().exportVersions(session, {
         versionIds,
-        format,
-        colorSpace: settings.colorSpace ?? 'srgb',
-        base: { ...settings, fileNameTemplate: settings.fileNameTemplate.trim() || '{name}' },
-        quality: Math.round(settings.quality * 100),
-        extras,
+        settings: { ...full, fileNameTemplate: full.fileNameTemplate.trim() || '{name}' },
         destination,
         name: name.trim() || defaultName(),
         ...(zipTarget ? { zipTarget } : {}),

@@ -20,8 +20,7 @@ import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profile
 import type { ExportPreview, ExportPreviewOptions } from '../engine/export-renderer';
 import type { ZipTarget } from './save-file';
 import type { FileError } from '@lopsy/tracking/file-error';
-import type { ExportExtras } from '../library/export-size';
-import type { ExportColorSpace, ExportFormat as CoreExportFormat, ExportSettings } from '@lopsy/photos-core/export/types';
+import type { ExportFormat as CoreExportFormat, ExportSettings } from '@lopsy/photos-core/export/types';
 
 /** Where a library can live, as offered on the start screen. */
 export type StorageChoice = 'google-drive' | 'browser' | 'local-folder';
@@ -70,15 +69,11 @@ export type ExportFormat = CoreExportFormat;
 /** Where an export goes: the library's Exports folder, this computer's downloads, or both. */
 export type ExportDestinationChoice = 'library' | 'download' | 'both';
 
+/** An export as the dialog asks for it: what, with which settings, where, under what name. */
 export interface ExportRequest {
   readonly versionIds: readonly VersionId[];
-  readonly format: ExportFormat;
-  /** Absent means sRGB. */
-  readonly colorSpace?: ExportColorSpace;
-  /** The preset the dialog started from: its metadata and naming choices carry over. */
-  readonly base?: ExportSettings;
-  /** 1 to 100; JPEG only. */
-  readonly quality: number;
+  /** Every choice of the file: format, colour, quality, size, packing, sharpening, frame, watermark, metadata, names. */
+  readonly settings: ExportSettings;
   /** 'library': the library's Exports folder; 'download': the browser's downloads; 'both': each file to both. */
   readonly destination: ExportDestinationChoice;
   /**
@@ -87,8 +82,6 @@ export interface ExportRequest {
    * download of several photos as one zip.
    */
   readonly zipTarget?: ZipTarget;
-  /** Size by short edge or megapixels, enlarging, PNG depth, zip or not (library/export-size.ts). */
-  readonly extras?: ExportExtras;
   /** The export's name: its folder under Exports, and its zip. */
   readonly name: string;
 }

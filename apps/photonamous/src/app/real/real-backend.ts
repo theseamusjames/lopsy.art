@@ -73,7 +73,7 @@ import {
   uploadSessionStoreName,
 } from './connection-memory';
 import { ensureReadWrite, loadFolderHandle, pickFolder, saveFolderHandle } from './folder-handle-store';
-import { CANCELLED, filesToDownload, fromCoreProgress, toExportDestination, toExportSelection, toExportSettings } from './export-mapping';
+import { CANCELLED, filesToDownload, fromCoreProgress, toExportDestination, toExportSelection } from './export-mapping';
 import { getPreviewSource, setPreviewSource } from './preview-source';
 import { storeEditPreviews } from './edit-previews';
 import { addPrintProfile, readPrintProfile, removePrintProfile, type NewPrintProfile, type PrintProfile } from '@lopsy/photos-core/library/print-profiles';
@@ -872,7 +872,7 @@ export class RealBackend implements PhotosBackend {
         const job = startExport(selection, {
           session: unguarded(session),
           renderer,
-          settings: toExportSettings(request),
+          settings: request.settings,
           destination: toExportDestination(request, today()),
           // Storage calls wait for sign-in in the session's adapter (sign-in-adapter.ts), so the job needs no gate of its own.
           ...(request.zipTarget ? { zipSink: request.zipTarget.sink } : {}),
@@ -884,7 +884,7 @@ export class RealBackend implements PhotosBackend {
         const result = await job.finished;
         unsubscribe();
         // An HDR file of a large photo can run out of memory; say so where it is seen, not only in the dialog.
-        const hdrFailure = isHdrFormat(request.format) ? result.items.find((item) => item.state === 'failed' && item.error !== CANCELLED) : undefined;
+        const hdrFailure = isHdrFormat(request.settings.format) ? result.items.find((item) => item.state === 'failed' && item.error !== CANCELLED) : undefined;
         if (hdrFailure?.error) this.host.notify({ message: hdrFailure.error, tone: 'error' });
         // The files were made, but the zip around them was not: say so, or the export looks complete.
         if (result.zipError !== null) this.host.notify({ message: result.zipError, tone: 'error' });
@@ -899,7 +899,7 @@ export class RealBackend implements PhotosBackend {
           });
         }
         // The files, or the zip built here; nothing when the zip went to a chosen file, and nothing of a stopped export.
-        if (request.destination !== 'library' && !cancelled) await downloadResult(result, request.extras?.zip ?? true, this.host.download);
+        if (request.destination !== 'library' && !cancelled) await downloadResult(result, request.settings.zip !== false, this.host.download);
         if (request.destination !== 'download' && result.folderId !== null) {
           const folderId = result.folderId;
           const webLink = session.adapter.webLink ? await session.adapter.webLink(folderId).catch(() => null) : null;
