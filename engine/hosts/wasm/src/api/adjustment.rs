@@ -5,49 +5,56 @@ use wasm_bindgen::prelude::*;
 
 use crate::Engine;
 
+fn js(result: Result<(), String>) -> Result<(), JsError> {
+    result.map_err(|e| JsError::new(&e))
+}
+
+// The scalar setters throw for a value that is not a finite number and
+// change nothing (`commands::adjustment::finite`).
+
 #[wasm_bindgen(js_name = "setImageExposure")]
-pub fn set_image_exposure(engine: &mut Engine, value: f32) {
-    lopsy_engine::commands::adjustment::set_image_exposure(&mut engine.inner, value)
+pub fn set_image_exposure(engine: &mut Engine, value: f32) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_exposure(&mut engine.inner, value))
 }
 
 #[wasm_bindgen(js_name = "setImageContrast")]
-pub fn set_image_contrast(engine: &mut Engine, value: f32) {
-    lopsy_engine::commands::adjustment::set_image_contrast(&mut engine.inner, value)
+pub fn set_image_contrast(engine: &mut Engine, value: f32) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_contrast(&mut engine.inner, value))
 }
 
 #[wasm_bindgen(js_name = "setImageHighlights")]
-pub fn set_image_highlights(engine: &mut Engine, value: f32) {
-    lopsy_engine::commands::adjustment::set_image_highlights(&mut engine.inner, value)
+pub fn set_image_highlights(engine: &mut Engine, value: f32) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_highlights(&mut engine.inner, value))
 }
 
 #[wasm_bindgen(js_name = "setImageShadows")]
-pub fn set_image_shadows(engine: &mut Engine, value: f32) {
-    lopsy_engine::commands::adjustment::set_image_shadows(&mut engine.inner, value)
+pub fn set_image_shadows(engine: &mut Engine, value: f32) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_shadows(&mut engine.inner, value))
 }
 
 #[wasm_bindgen(js_name = "setImageWhites")]
-pub fn set_image_whites(engine: &mut Engine, value: f32) {
-    lopsy_engine::commands::adjustment::set_image_whites(&mut engine.inner, value)
+pub fn set_image_whites(engine: &mut Engine, value: f32) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_whites(&mut engine.inner, value))
 }
 
 #[wasm_bindgen(js_name = "setImageBlacks")]
-pub fn set_image_blacks(engine: &mut Engine, value: f32) {
-    lopsy_engine::commands::adjustment::set_image_blacks(&mut engine.inner, value)
+pub fn set_image_blacks(engine: &mut Engine, value: f32) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_blacks(&mut engine.inner, value))
 }
 
 #[wasm_bindgen(js_name = "setImageVignette")]
-pub fn set_image_vignette(engine: &mut Engine, value: f32) {
-    lopsy_engine::commands::adjustment::set_image_vignette(&mut engine.inner, value)
+pub fn set_image_vignette(engine: &mut Engine, value: f32) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_vignette(&mut engine.inner, value))
 }
 
 #[wasm_bindgen(js_name = "setImageSaturation")]
-pub fn set_image_saturation(engine: &mut Engine, value: f32) {
-    lopsy_engine::commands::adjustment::set_image_saturation(&mut engine.inner, value)
+pub fn set_image_saturation(engine: &mut Engine, value: f32) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_saturation(&mut engine.inner, value))
 }
 
 #[wasm_bindgen(js_name = "setImageVibrance")]
-pub fn set_image_vibrance(engine: &mut Engine, value: f32) {
-    lopsy_engine::commands::adjustment::set_image_vibrance(&mut engine.inner, value)
+pub fn set_image_vibrance(engine: &mut Engine, value: f32) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_vibrance(&mut engine.inner, value))
 }
 
 #[wasm_bindgen(js_name = "clearImageAdjustments")]
@@ -61,8 +68,8 @@ pub fn set_image_invert(engine: &mut Engine, enabled: bool) {
 }
 
 #[wasm_bindgen(js_name = "setImageHueSaturation")]
-pub fn set_image_hue_saturation(engine: &mut Engine, hue: f32, saturation: f32, lightness: f32) {
-    lopsy_engine::commands::adjustment::set_image_hue_saturation(&mut engine.inner, hue, saturation, lightness)
+pub fn set_image_hue_saturation(engine: &mut Engine, hue: f32, saturation: f32, lightness: f32) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_hue_saturation(&mut engine.inner, hue, saturation, lightness))
 }
 
 #[wasm_bindgen(js_name = "setImageColorBalance")]
@@ -77,8 +84,8 @@ pub fn set_image_color_balance(
     hi_r: f32,
     hi_g: f32,
     hi_b: f32,
-) {
-    lopsy_engine::commands::adjustment::set_image_color_balance(&mut engine.inner, sh_r, sh_g, sh_b, mt_r, mt_g, mt_b, hi_r, hi_g, hi_b)
+) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_color_balance(&mut engine.inner, sh_r, sh_g, sh_b, mt_r, mt_g, mt_b, hi_r, hi_g, hi_b))
 }
 
 #[wasm_bindgen(js_name = "setImagePhotoFilter")]
@@ -89,8 +96,8 @@ pub fn set_image_photo_filter(
     b: f32,
     density: f32,
     preserve_luminosity: bool,
-) {
-    lopsy_engine::commands::adjustment::set_image_photo_filter(&mut engine.inner, r, g, b, density, preserve_luminosity)
+) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_photo_filter(&mut engine.inner, r, g, b, density, preserve_luminosity))
 }
 
 #[wasm_bindgen(js_name = "setImageBlackWhite")]
@@ -102,8 +109,8 @@ pub fn set_image_black_white(
     cyans: f32,
     blues: f32,
     magentas: f32,
-) {
-    lopsy_engine::commands::adjustment::set_image_black_white(&mut engine.inner, reds, yellows, greens, cyans, blues, magentas)
+) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_black_white(&mut engine.inner, reds, yellows, greens, cyans, blues, magentas))
 }
 
 #[wasm_bindgen(js_name = "clearImageBlackWhite")]
@@ -126,8 +133,8 @@ pub fn set_image_channel_mixer(
     bg: f32,
     bb: f32,
     bc: f32,
-) {
-    lopsy_engine::commands::adjustment::set_image_channel_mixer(&mut engine.inner, rr, rg, rb, rc, gr, gg, gb, gc, br, bg, bb, bc)
+) -> Result<(), JsError> {
+    js(lopsy_engine::commands::adjustment::set_image_channel_mixer(&mut engine.inner, rr, rg, rb, rc, gr, gg, gb, gc, br, bg, bb, bc))
 }
 
 #[wasm_bindgen(js_name = "clearImageChannelMixer")]

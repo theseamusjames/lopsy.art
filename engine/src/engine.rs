@@ -722,9 +722,14 @@ impl EngineInner {
         Ok(())
     }
 
-    pub fn set_viewport(&mut self, zoom: f64, pan_x: f64, pan_y: f64, screen_w: f64, screen_h: f64) {
+    /// Refuses a value that is not a finite number, changing nothing.
+    pub fn set_viewport(&mut self, zoom: f64, pan_x: f64, pan_y: f64, screen_w: f64, screen_h: f64) -> Result<(), String> {
+        if ![zoom, pan_x, pan_y, screen_w, screen_h].iter().all(|v| v.is_finite()) {
+            return Err("Viewport values must be finite numbers".to_string());
+        }
         self.viewport = ViewportState::new(zoom, pan_x, pan_y, screen_w, screen_h);
         self.needs_present = true;
+        Ok(())
     }
 
     /// Tell the screen whether its pixels are Display P3, and whether
@@ -748,9 +753,12 @@ impl EngineInner {
         self.gpu_ctx.is_screen_hdr()
     }
 
-    pub fn set_background_color(&mut self, r: f32, g: f32, b: f32, a: f32) {
+    /// Refuses a value that is not a finite number, changing nothing.
+    pub fn set_background_color(&mut self, r: f32, g: f32, b: f32, a: f32) -> Result<(), String> {
+        crate::commands::adjustment::finite("Background colour", &[r, g, b, a])?;
         self.bg_color = [r, g, b, a];
         self.needs_recomposite = true;
+        Ok(())
     }
 
     pub fn set_document_color_mode(&mut self, mode: u32) {

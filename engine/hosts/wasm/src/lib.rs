@@ -131,8 +131,8 @@ pub fn set_document_size(engine: &mut Engine, width: u32, height: u32) -> Result
 }
 
 #[wasm_bindgen(js_name = "setViewport")]
-pub fn set_viewport(engine: &mut Engine, zoom: f64, pan_x: f64, pan_y: f64, screen_w: f64, screen_h: f64) {
-    engine.inner.set_viewport(zoom, pan_x, pan_y, screen_w, screen_h);
+pub fn set_viewport(engine: &mut Engine, zoom: f64, pan_x: f64, pan_y: f64, screen_w: f64, screen_h: f64) -> Result<(), JsError> {
+    engine.inner.set_viewport(zoom, pan_x, pan_y, screen_w, screen_h).map_err(|e| JsError::new(&e))
 }
 
 /// On wgpu, say whether the canvas is Display P3 and whether it should be
@@ -156,8 +156,8 @@ pub fn screen_is_hdr(engine: &Engine) -> bool {
 }
 
 #[wasm_bindgen(js_name = "setBackgroundColor")]
-pub fn set_background_color(engine: &mut Engine, r: f32, g: f32, b: f32, a: f32) {
-    engine.inner.set_background_color(r, g, b, a);
+pub fn set_background_color(engine: &mut Engine, r: f32, g: f32, b: f32, a: f32) -> Result<(), JsError> {
+    engine.inner.set_background_color(r, g, b, a).map_err(|e| JsError::new(&e))
 }
 
 /// Set the document color mode: 0 = RGB (incl. grayscale/indexed), 1 = Lab,
