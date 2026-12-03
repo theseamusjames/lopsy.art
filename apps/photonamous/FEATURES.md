@@ -185,6 +185,11 @@ is `docs/photonamous-spec.md`; running and setup are in
   version with the same edit as another shows that one's preview at once.
   Until a tile's picture has caught up with its edits a turning ring sits
   in the middle of it (named "Updating"), from the moment the edit lands.
+  Offline, or while the storage cannot be reached, rendered previews
+  (the Edit view's and these) wait on the device and are stored when it
+  answers again (when the browser is back online, and on a timer that
+  backs off), at most 200 versions' worth; a render that could not read
+  its original for now is tried again later, not marked failed.
 - **Stacks.** With **Group bursts** on, shots taken in quick succession
   show as one tile; its badge shows or folds the rest. Lopsy documents
   made from a photo are stacked behind it the same way, behind a

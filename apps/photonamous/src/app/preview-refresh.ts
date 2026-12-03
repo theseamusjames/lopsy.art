@@ -11,6 +11,12 @@
  * went out of date is cancelled; a version whose recipe matches another
  * version of the same photo that has current previews reuses those files.
  * Nothing runs while the Edit view is open (it owns the GPU).
+ *
+ * A render that failed for its recipe is not tried again until the recipe
+ * changes, unless it failed for a reason that passes (`isTransient`: the
+ * network, a busy storage): then it is tried again after a delay that
+ * backs off. Previews rendered but waiting for storage (`isWaiting`, the
+ * backend's upload queue) are not rendered again meanwhile.
  */
 
 import { isCameraProfileId } from '@lopsy/photos-core/library/camera-profiles';
@@ -111,6 +117,20 @@ export interface PreviewRefresherOptions {
   readonly hashOf?: (recipe: Recipe) => string;
   /** Defers background work; by default to the next idle moment. */
   readonly schedule?: (task: () => void) => void;
+  /** Whether a version's previews for this hash are rendered and wait for storage (they are not rendered again). */
+  readonly isWaiting?: (versionId: VersionId, hash: string) => boolean;
+  /** Whether a failed render may succeed later (the original could not be read for now); such a version is tried again. */
+  readonly isTransient?: (error: unknown) => boolean;
+  /** Delays before trying a transient failure again; the last repeats. */
+  readonly retryMs?: readonly number[];
+  readonly setTimer?: (task: () => void, ms: number) => () => void;
+}
+
+const RETRY_MS = [30_000, 2 * 60_000, 10 * 60_000];
+
+function defaultTimer(task: () => void, ms: number): () => void {
+  const id = setTimeout(task, ms);
+  return () => clearTimeout(id);
 }
 
 function defaultSchedule(task: () => void): void {
@@ -122,6 +142,8 @@ function defaultSchedule(task: () => void): void {
 export class PreviewRefresher {
   private readonly pending = new Map<VersionId, string>();
   private readonly failed = new Map<VersionId, string>();
+  /** Versions whose render failed for a reason that passes: the hash, how many times, and the timer that tries again. */
+  private readonly retrying = new Map<VersionId, { readonly hash: string; readonly tries: number; cancel: (() => void) | null }>();
   private current: { readonly target: PreviewTarget; readonly controller: AbortController } | null = null;
   private readonly listeners = new Set<() => void>();
   private progress: PreviewRefreshProgress = { pending: 0, paused: false, failed: 0 };
@@ -145,6 +167,8 @@ export class PreviewRefresher {
 
   stop(): void {
     this.stopped = true;
+    for (const retry of this.retrying.values()) retry.cancel?.();
+    this.retrying.clear();
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.current?.controller.abort();
@@ -181,11 +205,19 @@ export class PreviewRefresher {
     this.pending.clear();
     for (const [versionId, hash] of wanted) {
       if (this.failed.get(versionId) === hash) continue;
+      if (this.options.isWaiting?.(versionId, hash)) continue;
+      const retry = this.retrying.get(versionId);
+      if (retry?.hash === hash && retry.cancel !== null) continue;
       if (this.current?.target.versionId === versionId && this.current.target.hash === hash) continue;
       this.pending.set(versionId, hash);
     }
     for (const versionId of [...this.failed.keys()]) {
       if (wanted.get(versionId) !== this.failed.get(versionId)) this.failed.delete(versionId);
+    }
+    for (const [versionId, retry] of [...this.retrying]) {
+      if (wanted.get(versionId) === retry.hash) continue;
+      retry.cancel?.();
+      this.retrying.delete(versionId);
     }
     // A render for a hash the version has moved on from is wasted work.
     if (this.current && wanted.get(this.current.target.versionId) !== this.current.target.hash) this.current.controller.abort();
@@ -233,14 +265,35 @@ export class PreviewRefresher {
     this.update();
     try {
       await this.refreshOne(target, controller.signal);
-    } catch {
-      if (!controller.signal.aborted) this.failed.set(versionId, hash);
+      this.retrying.delete(versionId);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (this.options.isTransient?.(error)) this.retryLater(target);
+        else {
+          this.retrying.delete(versionId);
+          this.failed.set(versionId, hash);
+        }
+      }
     } finally {
       this.current = null;
       if (controller.signal.aborted && !this.stopped) this.queueScan();
       this.update();
       this.queuePump();
     }
+  }
+
+  /** Tries a version again after a delay that grows with each failure. */
+  private retryLater(target: PreviewTarget): void {
+    const before = this.retrying.get(target.versionId);
+    const tries = before?.hash === target.hash ? before.tries + 1 : 1;
+    const delays = this.options.retryMs ?? RETRY_MS;
+    const ms = delays[Math.min(tries - 1, delays.length - 1)] ?? 60_000;
+    const entry: { hash: string; tries: number; cancel: (() => void) | null } = { hash: target.hash, tries, cancel: null };
+    entry.cancel = (this.options.setTimer ?? defaultTimer)(() => {
+      entry.cancel = null;
+      this.queueScan();
+    }, ms);
+    this.retrying.set(target.versionId, entry);
   }
 
   private async refreshOne(target: PreviewTarget, signal: AbortSignal): Promise<void> {
@@ -259,6 +312,7 @@ export class PreviewRefresher {
     if (!now || this.hashOf(now.recipe) !== target.hash) return;
     await this.options.store(target.versionId, { thumb: rendered.thumb, screen: rendered.screen, recipeHash: target.hash });
     const after = this.options.source.getView().versions.get(target.versionId);
+    if (this.options.isWaiting?.(target.versionId, target.hash)) return;
     // Stored but still stale (the library refused the change): do not render it again in a loop.
     if (after && this.hashOf(after.recipe) === target.hash && isStale(after, target.hash)) throw new Error('The previews were not recorded');
   }

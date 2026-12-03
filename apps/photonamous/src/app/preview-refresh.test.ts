@@ -8,6 +8,7 @@ import { recipeHash, DEFAULT_RECIPE, PIPELINE_VERSION } from '@lopsy/photos-core
 import { isPreviewCurrent } from '@lopsy/photos-core/library/pipeline';
 import { PreviewRefresher, staleVersions, type PreviewRefresherOptions } from './preview-refresh';
 import { FakeSession } from './fake/fake-session';
+import { StorageError } from '@lopsy/photos-core/storage/errors';
 
 async function library(): Promise<{ session: LibrarySession; assetId: string; versionId: VersionId }> {
   const adapter = new MemoryAdapter();
@@ -50,7 +51,7 @@ interface Harness {
   paused: boolean;
 }
 
-function harness(session: LibrarySession, render?: PreviewRefresherOptions['render']): Harness {
+function harness(session: LibrarySession, render?: PreviewRefresherOptions['render'], extra: Partial<PreviewRefresherOptions> = {}): Harness {
   const tasks: (() => void)[] = [];
   const h: Harness = {
     renders: [],
@@ -88,6 +89,7 @@ function harness(session: LibrarySession, render?: PreviewRefresherOptions['rend
       session.setPreview(versionId, 'thumb', thumb);
       session.setPreview(versionId, 'screen', screen);
     },
+    ...extra,
   });
   Object.assign(h, { refresher });
   refresher.start();
@@ -286,5 +288,55 @@ describe('background previews', () => {
     session.editRecipe(versionId, { 'tone.exposure': 0.7 }, 'Again');
     await h.settle();
     expect(calls).toBe(2);
+  });
+
+  it('tries a render that failed for a reason that passes again after a delay, and not as a failure', async () => {
+    const { session, versionId } = await library();
+    const timers: { task: () => void; ms: number }[] = [];
+    let offline = true;
+    let calls = 0;
+    const h = harness(
+      session,
+      async (_asset, version: Version) => {
+        calls++;
+        if (offline) throw new StorageError('network', 'offline');
+        return { thumb: new Blob([recipeHash(version.recipe)]), screen: new Blob(['s']) };
+      },
+      {
+        isTransient: (error) => error instanceof StorageError && error.retryable,
+        retryMs: [10, 20],
+        setTimer: (task, ms) => {
+          timers.push({ task, ms });
+          return () => {};
+        },
+      },
+    );
+    session.editRecipe(versionId, { 'tone.exposure': 0.5 }, 'Preset');
+    await h.settle();
+    expect(calls).toBe(1);
+    expect(h.refresher.getProgress().failed).toBe(0);
+    // Another library change does not try it again before its time.
+    session.setMarks([session.getView().versions.get(versionId)?.assetId ?? ''], { rating: 3 });
+    await h.settle();
+    expect(calls).toBe(1);
+    expect(timers.map((t) => t.ms)).toEqual([10]);
+    timers.shift()?.task();
+    await h.settle();
+    expect(calls).toBe(2);
+    expect(timers.map((t) => t.ms)).toEqual([20]);
+    offline = false;
+    timers.shift()?.task();
+    await h.settle();
+    expect(calls).toBe(3);
+    expect(h.stored).toHaveLength(1);
+  });
+
+  it('does not render again a version whose previews wait for storage', async () => {
+    const { session, versionId } = await library();
+    const h = harness(session, undefined, { isWaiting: () => true });
+    session.editRecipe(versionId, { 'tone.exposure': 0.5 }, 'Preset');
+    await h.settle();
+    expect(h.renders).toHaveLength(0);
+    expect(h.refresher.getProgress().pending).toBe(0);
   });
 });

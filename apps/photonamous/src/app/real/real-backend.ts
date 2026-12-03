@@ -55,7 +55,8 @@ import {
 } from '../backend';
 import { getExportRenderer, setExportRendererFactory } from '../export-renderer-registry';
 import { createEngineExportRenderer, type EngineRenderer, type ExportPreview, type ExportPreviewOptions } from '../../engine/export-renderer';
-import { PreviewRefresher } from '../preview-refresh';
+import { cachedRecipeHash, PreviewRefresher } from '../preview-refresh';
+import { isTransientStorageError, PreviewUploads } from './preview-uploads';
 import { useUi } from '../store';
 import {
   DRIVE_LABEL,
@@ -100,6 +101,10 @@ interface SessionExtras {
   readonly queue: ImportQueueStore | null;
   /** Files on their way into the storage's trash or out of it (file-moves.ts). */
   readonly moves: FileMoves;
+  /** Rendered previews waiting for storage to answer (preview-uploads.ts). */
+  readonly uploads: PreviewUploads;
+  /** Stops retrying the waiting uploads when the network comes back. */
+  readonly stopOnline: () => void;
 }
 
 /**
@@ -243,6 +248,9 @@ export class RealBackend implements PhotosBackend {
       source: session,
       render: (asset, version, signal) => this.getEngineRenderer().renderPreviews(asset, version, signal),
       store: (versionId, previews) => this.storeEditPreviews(session, versionId, previews),
+      isWaiting: (versionId, hash) => this.extras.get(session)?.uploads.isWaiting(versionId, hash) === true,
+      // An original that could not be read for now (offline, a busy storage) is tried again later.
+      isTransient: isTransientStorageError,
       reuse: (versionId, thumb, screen) => {
         session.setPreview(versionId, 'thumb', thumb);
         session.setPreview(versionId, 'screen', screen);
@@ -312,7 +320,30 @@ export class RealBackend implements PhotosBackend {
     ]);
     const stopRenewing = opened.tokenSource ? renewOnClicks(opened.tokenSource) : null;
     const moves = this.startFileMoves(library);
-    this.extras.set(session, { kind, raw: library, owner: opened.owner, label: opened.label, tokenSource: opened.tokenSource, stopRenewing, caches, staging, queue, moves });
+    const uploads = new PreviewUploads({
+      store: (versionId, previews) => storeEditPreviews(library, versionId, previews, caches?.previews ?? null),
+      isCurrent: (versionId, hash) => {
+        const version = library.getView().versions.get(versionId);
+        return version !== undefined && !version.deleted && cachedRecipeHash(version.recipe) === hash;
+      },
+    });
+    const onOnline = () => void uploads.retryNow();
+    window.addEventListener('online', onOnline);
+    const stopOnline = () => window.removeEventListener('online', onOnline);
+    this.extras.set(session, {
+      kind,
+      raw: library,
+      owner: opened.owner,
+      label: opened.label,
+      tokenSource: opened.tokenSource,
+      stopRenewing,
+      caches,
+      staging,
+      queue,
+      moves,
+      uploads,
+      stopOnline,
+    });
     if (kind === 'google-drive' && caches) void this.applyKeepOriginals(session, loadKeepOriginals()).catch(() => undefined);
     setPreviewSource(caches ? { read: (s, ref) => caches.previews.readPreview(s.adapter, ref.fileId) } : null);
     saveLastConnection({ kind, label: opened.label, ...(kind === 'google-drive' ? { accountId: opened.owner } : {}) });
@@ -666,9 +697,11 @@ export class RealBackend implements PhotosBackend {
     return () => caches.originals.unpin(asset.sha256);
   }
 
-  storeEditPreviews(session: LibrarySession, versionId: VersionId, previews: EditPreviews): Promise<void> {
-    const cache = this.extras.get(session)?.caches?.previews ?? null;
-    return storeEditPreviews(unguarded(session), versionId, previews, cache);
+  /** Stores the previews, or, while storage cannot be reached, keeps them on the device and stores them when it can. */
+  async storeEditPreviews(session: LibrarySession, versionId: VersionId, previews: EditPreviews): Promise<void> {
+    const uploads = this.extras.get(session)?.uploads;
+    if (!uploads) throw new Error('No library is open');
+    await uploads.put(versionId, previews);
   }
 
   addPrintProfile(session: LibrarySession, profile: NewPrintProfile): Promise<PrintProfile> {
@@ -847,6 +880,8 @@ export class RealBackend implements PhotosBackend {
     this.keepState.delete(session);
     // What has not moved yet stays saved on this device and carries on at the next open.
     this.extras.get(session)?.moves.stop();
+    this.extras.get(session)?.uploads.stop();
+    this.extras.get(session)?.stopOnline();
     setPreviewSource(null);
     if (this.current === session) this.current = null;
     try {
