@@ -75,6 +75,8 @@ engine/
       spots.rs        # Spot fixes: clone and heal, their reach for tiles, and the automatic source
       lens.rs         # The lens pass's model and reference: warp, fall-off, gain map, radial curves, manual sliders,
                       # tile windows; perspective and straighten come in its homography (toSource)
+      frame_geometry.rs # A photo's frame geometry: the perspective's tilt, the homographies (toSource and back),
+                      # turned bounds, the picture's outline, the inner rectangle and the crop the document is
       perspective_lines.rs # Automatic perspective: straight edges (LSD-style), their upright and level
                       # families, each family's vanishing point and how precisely it is known
       output.rs       # The develop output step: roll-off, gamut mapping, transfer, dither
@@ -102,6 +104,8 @@ engine/
   tests/            # Render tests and golden renders on a native GPU (`--features native`)
   src/              # lopsy-engine: the engine. No #[wasm_bindgen] anywhere
     commands/         # What a host can ask for: plain Rust in, Result<_, String> out
+    photo/            # A photo editor's photo layer: made from a kept copy of the framed image by Straighten,
+                      # perspective and the lens pass (resample, restore, a tile's window)
     host.rs           # Logging, clock and "the GPU is gone", installed by the host
     task.rs           # `Cx`: lends the engine to an async command one poll at a time
     imaging/          # Adjustments and filters as passes over a source texture; no layers

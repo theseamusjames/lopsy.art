@@ -1353,6 +1353,18 @@ the session.
 - A Photonamous unit test can call the engine's pure exports in Node:
   `loadEngineForTests()` (`src/engine/engine-for-tests.ts`) initialises
   the WebGL package from disk. CI's unit job has the package.
+  A module that imports `@lopsy/engine-pkg/lopsy_wasm` resolves to that
+  package in Vitest too (an alias in `vitest.config.ts`); a test whose
+  cases are built at collection time calls it with a top-level
+  `await loadEngineForTests()`, since `beforeAll` runs too late for them.
+- Photonamous' frame geometry (perspective.ts, crop.ts `cropPixels`,
+  framing-geometry.ts) calls `lopsy_core::frame_geometry` through the
+  `photo…` exports: the engine's module must be loaded first. The photo
+  layer itself is the engine's photo module's (`engine/src/photo`):
+  `resamplePhoto`, `restorePhoto`, `turnPhotoWindow`; no hidden layer.
+- `updateLayer` of a layer the engine does not hold, and a `setLayerOrder`
+  that names one (or one twice), throw and change nothing. Lopsy's
+  `syncLayers` sends only the layers the engine holds.
 - `setRawDevelop` refuses a JSON field it does not name
   (`commands::develop::RawDevelopJson`, `deny_unknown_fields`): a field
   added to `RawDevelopSettings` must be added there too, which its test
