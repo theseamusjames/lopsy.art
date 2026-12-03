@@ -189,16 +189,42 @@ pub fn apply_sharpening_live(engine: &mut EngineInner) -> Result<(), String> {
 fn sharpening(engine: &mut EngineInner, s: &DetailSettings, mask_view: bool) -> Result<(), String> {
     let program = engine.shaders.detail_sharpen()?;
     let (w, h) = (engine.doc_width, engine.doc_height);
+    // With the working space the composite is rendered linear data: the
+    // pass reads it in the display encoding from a copy of its own, blurred
+    // there, and decodes its result back, so the composite is never
+    // converted and a colour outside sRGB is kept.
+    let working = engine.working_space.is_some();
+    let display = if working { Some(crate::develop::working_space::display_copy(engine)?) } else { None };
+    let source = display.unwrap_or(engine.composite_texture);
     // σ is at most 3 full-resolution pixels, so never a pyramid.
-    let blurred = blur(engine, engine.composite_texture, w, h, s.sharpen_sigma().min(detail::PYRAMID_SIGMA))?;
+    let blurred = match blur(engine, source, w, h, s.sharpen_sigma().min(detail::PYRAMID_SIGMA)) {
+        Ok(b) => b,
+        Err(e) => {
+            if let Some(d) = display {
+                engine.texture_pool.release(d);
+            }
+            return Err(e);
+        }
+    };
+    let (_, from_display) = crate::develop::working_space::display_matrices();
+    let params = DetailSharpenParams {
+        from_display,
+        amount: s.amount / 100.0,
+        edges: s.edges,
+        mask_view: i32::from(mask_view),
+        space: i32::from(working),
+    };
     let drawn = engine
-        .pass(&program, DetailSharpenParams { amount: s.amount / 100.0, edges: s.edges, mask_view: i32::from(mask_view) })
-        .texture("u_tex", engine.composite_texture)
+        .pass(&program, params)
+        .texture("u_tex", source)
         .texture("u_blurred", blurred.texture)
         .blend(Blend::Off)
         .viewport(0, 0, w as i32, h as i32)
         .draw(Target::Framebuffer(engine.scratch_fbo_a));
     engine.texture_pool.release(blurred.texture);
+    if let Some(d) = display {
+        engine.texture_pool.release(d);
+    }
     commit_scratch_a(engine, drawn)
 }
 

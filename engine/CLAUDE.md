@@ -227,12 +227,14 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
   a live frame keeps their result while nothing it is made of changes,
   `develop::scene_cache`), and large
   and small details on rendered data after it (`lopsy_core::linear_detail`;
-  `setImageDetail` and `setImageLocalContrast` drive them). The stages that
-  still assume sRGB-encoded values (sharpening, finish) run inside a
-  display encoding (`develop::chain::LINEAR_STAGES`; move a stage out by
-  changing its `space`). Without it nothing changes: the document runs
-  `LEGACY_STAGES`, and the render tests that predate the working space
-  hold that.
+  `setImageDetail` and `setImageLocalContrast` drive them). Sharpening and
+  finish, whose arithmetic assumes sRGB-encoded values, take the rendered
+  composite and carry it into that encoding and back inside their own
+  passes, negatives kept (`u_space`); only an area layer's noise reduction
+  still runs between conversions of the whole composite
+  (`develop::chain::LINEAR_STAGES`, each stage's `space`). Without it
+  nothing changes: the document runs `LEGACY_STAGES`, and the render tests
+  that predate the working space hold that.
 - **Failures.** Every step of the chain returns a `Result`
   (`develop::chain`): the live frame logs a failure and goes on, so the
   screen still shows a picture; an export fails at the first, so no file

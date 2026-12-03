@@ -2625,13 +2625,21 @@ fn rendered_through(engine: &EngineInner, rect: Option<Rect>, settings: &lopsy_c
 
 /// The shaped vignette and grain over the composite, last in the develop
 /// chain, when set and active.
-pub(crate) fn apply_finish(engine: &mut EngineInner) -> Result<(), String> {
+/// Finish (stage 9) over the composite, when it is active: on encoded
+/// values without the working space, on the rendered composite with it.
+pub fn apply_finish(engine: &mut EngineInner) -> Result<(), String> {
     let Some(s) = engine.finish.filter(lopsy_core::finish::FinishSettings::is_active) else {
         return Ok(());
     };
     through_scratch_a(engine, |e| {
         let program = e.shaders.finish()?;
+        // With the working space the pass carries the rendered composite
+        // into the display encoding and back itself, negatives kept.
+        let (to_display, from_display) = crate::develop::working_space::display_matrices();
         let params = crate::gpu::params::develop::FinishParams {
+            to_display,
+            from_display,
+            space: i32::from(e.working_space.is_some()),
             vignette: [s.vignette, s.size, s.roundness, s.feather],
             grain: [s.grain, s.grain_size, s.roughness, s.grain_scale],
             doc_size: [e.doc_width as f32, e.doc_height as f32],
@@ -2781,9 +2789,9 @@ fn area_look_run(layer: &crate::engine::AreaLayer) -> crate::develop::look::Look
 /// rendered image; its noise reduction inside the display encoding; its
 /// haze and its large and small details on the rendered image, with the
 /// document's linear stages (an area's layer runs after the tone pass, so
-/// its haze acts on rendered data); then its sharpening and finish inside
-/// the display encoding. With no local contrast or haze, noise reduction,
-/// sharpening and finish share one trip into the encoding and back.
+/// its haze acts on rendered data); then its sharpening and finish, which
+/// take the rendered image and work in the display encoding inside their
+/// own passes, as the document's do.
 fn area_layer_working_space(engine: &mut EngineInner, layer: &crate::engine::AreaLayer) -> Result<(), String> {
     let run = area_look_run(layer);
     if run.draws() {
@@ -2805,34 +2813,21 @@ fn area_layer_working_space(engine: &mut EngineInner, layer: &crate::engine::Are
 /// settings in the document's place.
 fn area_layer_working_space_stages(engine: &mut EngineInner, layer: &crate::engine::AreaLayer) -> Result<(), String> {
     use crate::develop::working_space::Conversion;
-    type Step = fn(&mut EngineInner) -> Result<(), String>;
-    let noise = layer.detail.is_some_and(|d| d.reduces_noise());
-    let late = layer.detail.is_some_and(|d| d.sharpens()) || layer.finish.is_some_and(|f| f.is_active());
-    let wrapped = |engine: &mut EngineInner, stages: &[Step]| -> Result<(), String> {
+    if layer.detail.is_some_and(|d| d.reduces_noise()) {
         convert_composite(engine, Conversion::ToDisplay)?;
-        let result = stages.iter().try_for_each(|stage| stage(engine));
+        let result = crate::develop::detail::apply_noise_reduction(engine);
         // Back to rendered data whatever happened, so the space is right.
         let back = convert_composite(engine, Conversion::FromDisplay);
-        result.and(back)
-    };
-    let sharpen: Step = crate::develop::detail::apply_sharpening;
-    let reduce_noise: Step = crate::develop::detail::apply_noise_reduction;
-    let finish: Step = apply_finish;
+        result.and(back)?;
+    }
     if layer.local_contrast.is_some_and(|l| l.is_active()) {
-        if noise {
-            wrapped(engine, &[reduce_noise])?;
-        }
         // Haze and the two details on the rendered image: the document's
         // linear stages, through the area's mask.
         crate::develop::detail::apply_haze(engine)?;
         crate::develop::detail::apply_local_contrast_linear(engine)?;
-        if late {
-            wrapped(engine, &[sharpen, finish])?;
-        }
-    } else if noise || late {
-        wrapped(engine, &[reduce_noise, sharpen, finish])?;
     }
-    Ok(())
+    crate::develop::detail::apply_sharpening(engine)?;
+    apply_finish(engine)
 }
 
 /// An area layer's stages without the working space, as they always ran.

@@ -167,8 +167,10 @@ pub const LEGACY_STAGES: [Stage; 8] = [
 /// reduction, defringe and haze have run on scene data by then
 /// ([`enter_working_space`]); the image adjustments, the old colour by hue and the
 /// old areas pass do not run at all (the tone pass and the look pass do
-/// their jobs). Sharpening and finish still assume sRGB-encoded values, so
-/// consecutive ones that draw run inside one conversion there and one back.
+/// their jobs). Sharpening and finish, whose arithmetic assumes
+/// sRGB-encoded values, take the rendered composite and carry it into that
+/// encoding and back inside their own passes, so no stage here converts the
+/// composite.
 pub const LINEAR_STAGES: [Stage; 5] = [
     Stage {
         tag: StageTag::LocalContrast,
@@ -191,11 +193,11 @@ pub const LINEAR_STAGES: [Stage; 5] = [
         draws: |e, _| area_layers_draw(e, true),
         apply: |e, _| compositor::apply_area_layers(e),
     },
-    Stage { tag: StageTag::Sharpening, name: "Sharpening", space: CompositeSpace::Display, draws: sharpening_draws, apply: apply_sharpening },
+    Stage { tag: StageTag::Sharpening, name: "Sharpening", space: CompositeSpace::Rendered, draws: sharpening_draws, apply: apply_sharpening },
     Stage {
         tag: StageTag::Finish,
         name: "Finish",
-        space: CompositeSpace::Display,
+        space: CompositeSpace::Rendered,
         draws: |e, _| e.finish.is_some_and(|f| f.is_active()),
         apply: |e, _| compositor::apply_finish(e),
     },

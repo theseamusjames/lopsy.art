@@ -99,9 +99,11 @@ uniforms! {
 uniforms! {
     /// `develop/detail_sharpen.wgsl`
     pub struct DetailSharpenParams {
+        pub from_display: Mat3,
         pub amount: f32,
         pub edges: f32,
         pub mask_view: i32,
+        pub space: i32,
     }
 }
 
@@ -293,11 +295,14 @@ uniforms! {
 uniforms! {
     /// `develop/finish.wgsl`
     pub struct FinishParams {
+        pub to_display: Mat3,
+        pub from_display: Mat3,
         pub vignette: [f32; 4],
         pub grain: [f32; 4],
         pub doc_size: [f32; 2],
         pub seed: u32,
         pub region: [f32; 4],
+        pub space: i32,
     }
 }
 

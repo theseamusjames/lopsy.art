@@ -2931,6 +2931,81 @@ fn noise_reduction_with_the_working_space_matches_its_cpu_reference() {
     }
 }
 
+/// Rendered linear Rec. 2020 for sharpening and finish: the linear test
+/// picture with a band of a saturated Rec. 2020 green across it, outside
+/// sRGB (its red and blue are below 0 in the display encoding), and a
+/// block of it beside a light one, so sharpening has an edge there.
+fn wide_gamut_picture() -> Vec<f32> {
+    let w = STAGE_W as usize;
+    let mut px = linear_test_picture(STAGE_W, STAGE_H);
+    for (i, p) in px.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i % w, i / w);
+        if (36..60).contains(&y) && x < 64 {
+            let k = if x < 32 { 1.0 } else { 0.3 };
+            p[..3].copy_from_slice(&[0.02 * k, 0.55 * k, 0.03 * k]);
+        }
+    }
+    px
+}
+
+/// With the working space, sharpening and finish take the rendered
+/// composite and work in the display encoding inside their own passes:
+/// sharpening's from a copy of its own, blurred there, the result decoded
+/// back with negatives kept, so a colour outside sRGB comes through (1.18
+/// and 4.14 of the 2 December review).
+#[test]
+fn sharpening_and_finish_with_the_working_space_match_their_cpu_reference() {
+    use lopsy_core::detail::{self, DetailSettings};
+    use lopsy_core::finish::{self, FinishSettings};
+    use lopsy_core::working_space::to_display_reference;
+    let (w, h) = (STAGE_W as usize, STAGE_H as usize);
+    let picture = wide_gamut_picture();
+    for (name, values) in [
+        ("sharpening, working space", [120.0, 1.2, 0.0, 0.0, 0.0, 0.0, 1.0]),
+        ("sharpening at its top, working space", [150.0, 3.0, 0.0, 0.0, 0.0, 0.0, 1.0]),
+    ] {
+        let set = |e: &mut EngineInner| commands::develop::set_image_detail(e, &values).expect("detail");
+        let Some((input, gpu)) = run_on_composite(&picture, &set, lopsy_engine::develop::detail::apply_sharpening) else { return };
+        assert!(to_display_reference(&input).iter().any(|&v| v < -0.01), "{name}: the picture has colours outside sRGB");
+        let s = DetailSettings::from_values(&values).unwrap();
+        let reference = |rounding: HalfRounding| {
+            // The display copy is a half-float texture, and so is its blur.
+            let mut display = to_display_reference(&input);
+            rounding.store(&mut display);
+            let blurred = engine_blur(&display, w, h, s.sharpen_sigma(), rounding);
+            detail::sharpen_working_reference(&display, &blurred, w, h, &s)
+        };
+        // The copy into the encoding and the blur are stored as halves both
+        // ways a GPU may round, sharpening adds up to 1.5 times a blur's
+        // unit where one flips, and the decode's pow is a few f32 units off
+        // the CPU's. In units of each pixel's YCC scale: the matrix back to
+        // Rec. 2020 makes a small channel of a saturated pixel out of large
+        // encoded ones, so it carries their precision, not its own.
+        // Measured on this GPU: a mean of 0.03 and a worst of 6.5 at amount
+        // 150 (the flipped blur unit times 1.5, then the decode's slope); 8
+        // are allowed. A clamp or a wrong space is off by many everywhere.
+        assert_matches_in_ycc_halves(name, &gpu, &reference, 0.1, 8.0);
+        // Inside the flat green, nothing to sharpen: the colour outside
+        // sRGB comes back as it went in, to the precision of the half-float
+        // copy in the encoding (clamped there, its red would be far off).
+        let i = (48 * w + 16) * 4;
+        let ulp = ycc_scale(&input[i..i + 4]) / 1024.0;
+        assert!((0..3).all(|c| (gpu[i + c] - input[i + c]).abs() <= 4.0 * ulp), "{name}: {:?} -> {:?}", &input[i..i + 3], &gpu[i..i + 3]);
+    }
+    for (name, values) in [
+        ("finish, working space", [-60.0, 40.0, 50.0, 60.0, 50.0, 60.0, 40.0, 7.0, 1.0]),
+        ("finish, lightening and grain at its top, working space", [50.0, 20.0, -70.0, 30.0, 150.0, 150.0, 70.0, 11.0, 0.4]),
+    ] {
+        let set = |e: &mut EngineInner| commands::develop::set_image_finish(e, &values).expect("finish");
+        let Some((input, gpu)) = run_on_composite(&picture, &set, compositor::apply_finish) else { return };
+        let s = FinishSettings::from_values(&values).unwrap();
+        let reference = |_| finish::finish_working_reference_at(&input, w, h, &s, None);
+        // No blur: the encoding's and the vignette's pow are a few f32
+        // units off the CPU's. In YCC units, as sharpening's.
+        assert_matches_in_ycc_halves(name, &gpu, &reference, 0.1, 4.0);
+    }
+}
+
 /// Scene linear Rec. 2020 with what defringe looks for: a bright sky over a
 /// dark branch whose edge has a purple rim below it and a green one above
 /// (axial aberration), a flat purple patch away from any edge, and a purple

@@ -2,6 +2,10 @@
 // is documented in lopsy_core::finish, the CPU reference; change the two
 // together.
 struct Params {
+    // Linear Rec. 2020 to the display encoding's sRGB primaries and back,
+    // for u_space 1.
+    u_toDisplay: mat3x3<f32>,
+    u_fromDisplay: mat3x3<f32>,
     // Vignette: amount, size, roundness, feather (recipe units).
     u_vignette: vec4<f32>,
     // Grain: amount, size, roughness, and the grain scale (document pixels
@@ -13,12 +17,19 @@ struct Params {
     // Where the document lies in a larger picture (include/region.wgsl):
     // the vignette is the whole picture's, the grain at the whole's pixels.
     u_region: vec4<f32>,
+    // 0: sRGB-encoded values in and out, negatives clamped to 0. 1 (the
+    // working space): rendered linear Rec. 2020 in and out, the vignette
+    // and grain worked in the display encoding (sRGB primaries, the
+    // extended sRGB curve) between, negatives kept
+    // (lopsy_core::finish::finish_working_reference).
+    u_space: i32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
 
 //#include region
 //#include lattice_hash
+//#include working_space
 
 fn smoothstep1(e0: f32, e1: f32, x: f32) -> f32 {
     let t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
@@ -108,6 +119,10 @@ fn workingOctave(px: u32, py: u32, cell: f32, scale: f32, seed: u32) -> f32 {
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let src = textureLoad(u_tex, vec2<i32>(position.xy), 0);
     var c = src.rgb;
+    if (params.u_space == 1) {
+        let m = params.u_toDisplay * c;
+        c = vec3<f32>(srgbEncodeExt(m.r), srgbEncodeExt(m.g), srgbEncodeExt(m.b));
+    }
     let p = wholePoint(position.xy, params.u_region);
     var docSize = params.u_docSize;
     if (params.u_region.z > 0.0) {
@@ -145,6 +160,10 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
             n = (1.0 - r) * coarse + r * fine;
         }
         c = c + vec3<f32>(0.24 * grain / 100.0 * mid * n);
+    }
+    if (params.u_space == 1) {
+        let lin = vec3<f32>(srgbDecodeExt(c.r), srgbDecodeExt(c.g), srgbDecodeExt(c.b));
+        return vec4<f32>(params.u_fromDisplay * lin, src.a);
     }
     return vec4<f32>(max(c, vec3<f32>(0.0)), src.a);
 }

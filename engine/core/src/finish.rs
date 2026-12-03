@@ -273,8 +273,14 @@ fn working_octave(px: u32, py: u32, cell: f32, scale: f32, seed: u32) -> f32 {
     kept * grain_octave(px, py, cell * scale, seed)
 }
 
-/// One encoded pixel through the finish at document point (`x`, `y`).
+/// One encoded pixel through the finish at document point (`x`, `y`),
+/// clamped at 0.
 pub fn finish_pixel(rgb: [f32; 3], s: &FinishSettings, x: f32, y: f32, w: f32, h: f32) -> [f32; 3] {
+    finish_pixel_unclamped(rgb, s, x, y, w, h).map(|v| v.max(0.0))
+}
+
+/// `finish_pixel` with negative results kept: the working space's.
+fn finish_pixel_unclamped(rgb: [f32; 3], s: &FinishSettings, x: f32, y: f32, w: f32, h: f32) -> [f32; 3] {
     let mut c = rgb;
     if s.vignette != 0.0 {
         let k = vignette_mask(s, x, y, w, h);
@@ -291,7 +297,7 @@ pub fn finish_pixel(rgb: [f32; 3], s: &FinishSettings, x: f32, y: f32, w: f32, h
             *v += g;
         }
     }
-    c.map(|v| v.max(0.0))
+    c
 }
 
 /// The finish over RGBA f32 (`w`×`h`, encoded), alpha untouched.
@@ -303,13 +309,27 @@ pub fn finish_reference(rgba: &[f32], w: usize, h: usize, s: &FinishSettings) ->
 /// picture: the vignette of the whole picture and its grain, at each
 /// pixel's place in it (`tile::whole_point`).
 pub fn finish_reference_at(rgba: &[f32], w: usize, h: usize, s: &FinishSettings, region: Option<crate::tile::Region>) -> Vec<f32> {
+    finish_over(rgba.to_vec(), w, h, s, region, finish_pixel)
+}
+
+/// The finish as the working space runs it (`finish.wgsl`, u_space 1):
+/// `rgba` rendered linear Rec. 2020, carried into the display encoding
+/// (`working_space::to_display_reference`), finished there with negatives
+/// kept, and decoded back (`working_space::from_display_reference`).
+pub fn finish_working_reference_at(rgba: &[f32], w: usize, h: usize, s: &FinishSettings, region: Option<crate::tile::Region>) -> Vec<f32> {
+    let display = crate::working_space::to_display_reference(rgba);
+    crate::working_space::from_display_reference(&finish_over(display, w, h, s, region, finish_pixel_unclamped))
+}
+
+type FinishPixel = fn([f32; 3], &FinishSettings, f32, f32, f32, f32) -> [f32; 3];
+
+fn finish_over(mut out: Vec<f32>, w: usize, h: usize, s: &FinishSettings, region: Option<crate::tile::Region>, pixel: FinishPixel) -> Vec<f32> {
     let (fw, fh) = region.map_or((w as f32, h as f32), |r| (r.whole_width as f32, r.whole_height as f32));
-    let mut out = rgba.to_vec();
     for y in 0..h {
         for x in 0..w {
             let i = (y * w + x) * 4;
             let (px, py) = crate::tile::whole_point(region, x, y);
-            let c = finish_pixel([out[i], out[i + 1], out[i + 2]], s, px, py, fw, fh);
+            let c = pixel([out[i], out[i + 1], out[i + 2]], s, px, py, fw, fh);
             out[i..i + 3].copy_from_slice(&c);
         }
     }
