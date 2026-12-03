@@ -295,18 +295,9 @@ pub struct EngineInner {
     /// levels LUTs. Applied on the compositor's final pass, not baked into
     /// pixels.
     pub adjustments: ImageAdjustmentState,
-    /// The RAW develop stage (`develop/`), applied to the composite before
-    /// `adjustments`. `None` (the default) leaves the composite untouched.
-    pub raw_develop: Option<crate::develop::RawDevelopState>,
-    /// A camera profile the user added (`setDevelopCameraProfile`,
-    /// `develop::camera_profile`): its tables on the GPU for the tone pass
-    /// of a RAW document. `None` (the default) runs no table.
-    pub camera_profile: Option<crate::develop::camera_profile::CameraProfileState>,
-    /// The develop chain's working space (`develop::working_space`): with
-    /// it, the composite is linear Rec. 2020 from the RAW or input step to
-    /// the output step. `None` (the default, and always in Lopsy) leaves
-    /// every stage as it was.
-    pub working_space: Option<crate::develop::working_space::WorkingSpace>,
+    /// The develop chain's state of the document (`develop::state`):
+    /// what the host set for one photo, reset in one place.
+    pub develop: crate::develop::state::DevelopState,
     /// Whether the screen's pixels are Display P3, as the host last said
     /// through `set_screen_output`. Only the working space's output step
     /// reads it.
@@ -323,62 +314,6 @@ pub struct EngineInner {
     /// (`develop::output::live_settings`). A way of viewing, so a new
     /// document keeps it.
     pub develop_hdr: crate::develop::output::HdrView,
-    /// Color by hue (`develop/color_mixer.wgsl`): 24 values, applied after
-    /// `adjustments`. `None` (the default) leaves the composite untouched.
-    pub color_mixer: Option<[f32; lopsy_core::color_mixer::VALUES_LEN]>,
-    /// Sharpening and noise reduction (`develop::detail`). `None` (the
-    /// default) runs neither.
-    pub detail: Option<lopsy_core::detail::DetailSettings>,
-    /// Haze and local contrast (`develop::detail`). `None` by default.
-    pub local_contrast: Option<lopsy_core::detail::LocalContrastSettings>,
-    /// Areas (`lopsy_core::areas`): the clamped floats, `STRIDE` per area.
-    /// `None` (the default) runs no pass.
-    pub areas: Option<Vec<f32>>,
-    /// Spot fixes (`commands::spots`, `develop::spots`), laid over the
-    /// photo in order right after the RAW or input step; empty (the
-    /// default) changes nothing.
-    pub spots: Vec<lopsy_core::spots::Spot>,
-    /// Defringe (`commands::develop::set_develop_defringe`,
-    /// `develop::defringe`): purple and green fringes taken out near strong
-    /// edges on scene data, with the working space only. `None` (the
-    /// default) runs nothing.
-    pub defringe: Option<lopsy_core::defringe::DefringeSettings>,
-    /// Each area's own further settings, by its place in `areas`: the
-    /// area's layer (`compositor::apply_area_layers`). `None`, or one with
-    /// nothing set, draws no layer. Empty by default.
-    pub area_layers: Vec<Option<AreaLayer>>,
-    /// Composed areas' masks (kind 2 in `areas`): what `setImageAreaMask`
-    /// set and the textures they are built into (`develop::masks`). Empty
-    /// by default.
-    pub masks: crate::develop::masks::MaskState,
-    /// With the working space: tone on scene data (`setDevelopTone`), in the
-    /// tone pass. `None` (the default) is the identity.
-    pub develop_tone: Option<lopsy_core::scene_tone::ToneSliders>,
-    /// With the working space: colour and grading on rendered linear data
-    /// (`setDevelopLook`), in the look pass. `None` by default.
-    pub develop_look: Option<lopsy_core::look::LookSettings>,
-    /// With the working space: black and white with a mix
-    /// (`setDevelopMonochrome`), in place of the look pass's colour step.
-    /// `None` by default.
-    pub develop_mono: Option<lopsy_core::bw_mix::MonoMix>,
-    /// With the working space: the curves (`setDevelopCurves`), in the look
-    /// pass. `None` by default.
-    pub develop_curves: Option<crate::develop::look::CurvesState>,
-    /// While `commands::develop::read_scene_statistics` renders a frame: the
-    /// small float texture the chain box-downscales the scene image into,
-    /// before the tone pass. `None` otherwise.
-    pub scene_capture: Option<TextureHandle>,
-    /// While `commands::develop::read_scene_neutral` renders a frame: the
-    /// small float texture the chain box-downscales the image into straight
-    /// after the input step, before any stage or slider. `None` otherwise.
-    pub neutral_capture: Option<TextureHandle>,
-    /// The area whose mask the live frame shows in red, or −1. Never in exports.
-    pub area_overlay: i32,
-    /// (shadows, highlights) clipping warnings on the live frame only.
-    pub clipping_warning: (bool, bool),
-    /// The proof space of the gamut warning, live frame only: sRGB or
-    /// Display P3, independent of the screen's; `None` for off.
-    pub gamut_warning: Option<lopsy_core::output::OutputTarget>,
     /// The print preview (`setPrintPreview`), live frame only: a table
     /// baked from a printer's profile, kept while the view is off.
     pub print_preview: Option<crate::develop::print_preview::PrintPreview>,
@@ -386,11 +321,6 @@ pub struct EngineInner {
     /// a change of intent or of the paper and ink switches bakes it again
     /// without reading the same file again.
     pub print_profile: Option<(Vec<u8>, lopsy_core::icc::Profile)>,
-    /// Show the sharpening edge mask in place of the live frame.
-    pub detail_mask_view: bool,
-    /// Shaped vignette and grain (`lopsy_core::finish`), last in the develop
-    /// chain. `None` by default.
-    pub finish: Option<lopsy_core::finish::FinishSettings>,
     /// Mask editing — skip mask clipping, show blue overlay instead.
     pub mask_edit_layer_id: Option<String>,
     /// Magnetic lasso session (doc-sized Sobel edge field; present only
@@ -434,22 +364,12 @@ pub struct SnapshotTexture {
 impl EngineInner {
     /// Area `index`'s layer off: its curves texture goes back to the pool.
     pub fn clear_area_layer(&mut self, index: usize) {
-        if let Some(layer) = self.area_layers.get_mut(index).and_then(Option::take) {
-            if let Some(tex) = layer.adjustments.curves_texture {
-                self.texture_pool.release(tex);
-            }
-            if let Some(curves) = layer.look_curves {
-                self.texture_pool.release(curves.texture);
-            }
-        }
+        self.develop.clear_area_layer(index, &mut self.texture_pool);
     }
 
     /// Every area's layer off.
     pub fn clear_area_layers(&mut self) {
-        for index in 0..self.area_layers.len() {
-            self.clear_area_layer(index);
-        }
-        self.area_layers.clear();
+        self.develop.clear_area_layers(&mut self.texture_pool);
     }
 
     pub fn new(gpu_ctx: GpuContext, shaders: ShaderPrograms) -> Result<Self, String> {
@@ -517,33 +437,12 @@ impl EngineInner {
             liquify_disp_texture: None,
             layer_transform: Vec::new(),
             adjustments: ImageAdjustmentState::default(),
-            raw_develop: None,
-            camera_profile: None,
-            working_space: None,
+            develop: Default::default(),
             screen_is_display_p3: false,
             canvas_file_output: None,
             develop_hdr: crate::develop::output::HdrView::default(),
-            color_mixer: None,
-            detail: None,
-            local_contrast: None,
-            areas: None,
-            spots: Vec::new(),
-            defringe: None,
-            area_layers: Vec::new(),
-            masks: Default::default(),
-            develop_tone: None,
-            develop_look: None,
-            develop_mono: None,
-            develop_curves: None,
-            scene_capture: None,
-            neutral_capture: None,
-            area_overlay: -1,
-            clipping_warning: (false, false),
-            gamut_warning: None,
             print_preview: None,
             print_profile: None,
-            detail_mask_view: false,
-            finish: None,
             mask_edit_layer_id: None,
             mlasso: MagneticLassoState::default(),
             text_renderer: None,
@@ -657,7 +556,7 @@ impl EngineInner {
         self.texture_pool.release(self.scratch_texture_b);
         self.is_picture_waiting = false;
         // Built at the old size; the masks set stay for the new one.
-        self.masks.release_textures(&mut self.texture_pool);
+        self.develop.masks.release_textures(&mut self.texture_pool);
 
         let textures = match self.acquire_document_textures(width, height) {
             Ok(textures) => textures,
@@ -1069,36 +968,10 @@ impl EngineInner {
             self.texture_pool.release(tex);
         }
         self.adjustments.has_gradient_map = false;
-        if let Some(curve) = self.raw_develop.take().and_then(|d| d.curve_texture) {
-            self.texture_pool.release(curve);
-        }
-        if let Some(tables) = self.camera_profile.take().and_then(|p| p.texture) {
-            self.texture_pool.release(tables);
-        }
-        if let Some(rendered) = self.working_space.take().and_then(|w| w.rendered) {
-            self.texture_pool.release(rendered);
-        }
-        self.color_mixer = None;
-        self.detail = None;
-        self.local_contrast = None;
-        self.defringe = None;
-        self.areas = None;
-        self.clear_area_layers();
-        self.masks.reset(&mut self.texture_pool);
-        self.develop_tone = None;
-        self.develop_look = None;
-        self.develop_mono = None;
-        if let Some(curves) = self.develop_curves.take() {
-            self.texture_pool.release(curves.texture);
-        }
+        self.develop.reset(&mut self.texture_pool);
         if let Some(mark) = self.export_photo.take().and_then(|p| p.mark) {
             self.texture_pool.release(mark.texture);
         }
-        self.area_overlay = -1;
-        self.finish = None;
-        self.detail_mask_view = false;
-        self.clipping_warning = (false, false);
-        self.gamut_warning = None;
         crate::commands::adjustment::reset_image_color_grading(&mut self.adjustments);
         self.needs_recomposite = true;
         // Clear text renderer layer state so stale text layouts don't persist

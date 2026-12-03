@@ -3039,7 +3039,8 @@ class PhotoEngine implements DevelopEngine {
       if (local) setImageLocalContrast(this.engine, local);
       else clearImageLocalContrast(this.engine);
     });
-    const defringe = this.isInteractive ? null : defringeValues(this.recipe, scale);
+    // Edge Fringing runs with the working space only (the engine refuses it without).
+    const defringe = this.isInteractive || this.path !== 'linear' ? null : defringeValues(this.recipe, scale);
     const isDefringeSent = this.send('Edge Fringing', () => {
       if (defringe) setDevelopDefringe(this.engine, defringe);
       else clearDevelopDefringe(this.engine);

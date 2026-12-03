@@ -568,7 +568,7 @@ fn without_a_raw_develop_stage_the_composite_is_unchanged() {
     let developed = now(compositor::composite_for_export(&mut engine));
     assert_ne!(before, developed);
     commands::develop::clear_raw_develop(&mut engine);
-    assert!(engine.raw_develop.is_none() && engine.needs_recomposite);
+    assert!(engine.develop.raw.is_none() && engine.needs_recomposite);
     assert_eq!(now(compositor::composite_for_export(&mut engine)), before);
     assert_no_gpu_errors();
 }
@@ -728,11 +728,11 @@ fn an_areas_layer_runs_every_stage_it_was_given_and_leaves_the_documents_setting
         set(&mut engine);
     }
     assert_ne!(now(compositor::composite_for_export(&mut engine)), plain);
-    assert_eq!(engine.color_mixer, Some(mixer));
-    assert!(engine.detail.is_none() && engine.local_contrast.is_none() && engine.finish.is_none());
+    assert_eq!(engine.develop.color_mixer, Some(mixer));
+    assert!(engine.develop.detail.is_none() && engine.develop.local_contrast.is_none() && engine.develop.finish.is_none());
     assert!(!engine.adjustments.has_curves && engine.adjustments.curves_texture.is_none());
     commands::develop::clear_image_areas(&mut engine);
-    assert!(engine.area_layers.is_empty());
+    assert!(engine.develop.area_layers.is_empty());
     assert_no_gpu_errors();
 }
 
@@ -1337,7 +1337,7 @@ fn the_tone_step_matches_its_cpu_reference() {
         let scene = working_space_picture();
         let src = float_texture(&mut engine, 16, &scene);
         let dst = engine.texture_pool.acquire(16, 3).expect("texture");
-        let state = engine.raw_develop.as_ref().expect("state");
+        let state = engine.develop.raw.as_ref().expect("state");
         let pass = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
         assert!(pass.draw(Target::Texture(dst)));
         let expected = lopsy_core::tone::tone_reference(&as_halves(&scene), &lopsy_core::raf::develop::tone_settings(s));
@@ -1358,7 +1358,7 @@ fn the_profile_amount_in_the_tone_step_matches_its_cpu_reference() {
         let scene = working_space_picture();
         let src = float_texture(&mut engine, 16, &scene);
         let dst = engine.texture_pool.acquire(16, 3).expect("texture");
-        let state = engine.raw_develop.as_ref().expect("state");
+        let state = engine.develop.raw.as_ref().expect("state");
         let pass = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
         assert!(pass.draw(Target::Texture(dst)));
         let tone = lopsy_core::tone::ToneSettings { amount, ..lopsy_core::raf::develop::tone_settings(&s) };
@@ -1392,7 +1392,7 @@ fn a_camera_profiles_tables_in_the_tone_pass_match_their_cpu_reference() {
     commands::develop::set_develop_camera_profile(&mut engine, &bytes).expect("profile");
     let scene = working_space_picture();
     let got = gpu_tone(&mut engine, &scene, true);
-    let tables = engine.camera_profile.as_ref().expect("profile").tables.clone();
+    let tables = engine.develop.camera_profile.as_ref().expect("profile").tables.clone();
     let mapped = lopsy_core::dcp::table_reference(&as_halves(&scene), tables.hue_sat.as_ref().unwrap());
     let tone = lopsy_core::tone::ToneSettings { look_table: tables.look.as_ref(), ..lopsy_core::raf::develop::tone_settings(&s) };
     let expected = lopsy_core::tone::tone_reference(&mapped, &tone);
@@ -1427,7 +1427,7 @@ fn a_hue_saturation_map_with_value_divisions_is_read_before_the_exposure() {
         let s = lopsy_core::raf::develop::RawDevelopSettings { exposure_ev: ev, ..develop_settings() };
         commands::develop::set_raw_develop_json(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
         let got = gpu_tone(&mut engine, &scene, true);
-        let map = engine.camera_profile.as_ref().expect("profile").tables.hue_sat.clone().expect("map");
+        let map = engine.develop.camera_profile.as_ref().expect("profile").tables.hue_sat.clone().expect("map");
         let tone = lopsy_core::raf::develop::tone_settings(&s);
         let expected = lopsy_core::tone::tone_reference(&lopsy_core::dcp::table_reference_at(&as_halves(&scene), &map, (-ev).exp2()), &tone);
         assert_within_halves(&format!("map at {ev} EV"), &got, &as_halves(&expected), 6.0);
@@ -1656,9 +1656,9 @@ fn the_gamut_warning_marks_the_live_frame_for_its_proof_and_never_an_export() {
         commands::develop::set_gamut_warning(&mut engine, Some(OutputTarget::DisplayP3));
         assert_eq!(frame(&mut engine), shown, "P3 screen {p3_screen}: nothing outside Display P3");
         commands::develop::set_gamut_warning(&mut engine, commands::develop::gamut_warning_proof(2));
-        assert_eq!(engine.gamut_warning, None, "Rec. 2020 is off");
+        assert_eq!(engine.develop.gamut_warning, None, "Rec. 2020 is off");
         commands::develop::set_gamut_warning(&mut engine, commands::develop::gamut_warning_proof(4));
-        assert_eq!(engine.gamut_warning, None, "ROMM RGB holds Rec. 2020: off");
+        assert_eq!(engine.develop.gamut_warning, None, "ROMM RGB holds Rec. 2020: off");
         commands::develop::set_gamut_warning(&mut engine, Some(OutputTarget::Srgb));
         assert_eq!(exports(&mut engine), before, "P3 screen {p3_screen}: exports never show it");
         assert_eq!(now(commands::develop::read_develop_histogram(&mut engine)), histogram, "nor do the statistics");
@@ -1674,7 +1674,7 @@ fn the_gamut_warning_marks_the_live_frame_for_its_proof_and_never_an_export() {
     // A new document starts with it off.
     commands::develop::set_gamut_warning(&mut engine, Some(OutputTarget::Srgb));
     engine.clear_all_layers();
-    assert_eq!(engine.gamut_warning, None);
+    assert_eq!(engine.develop.gamut_warning, None);
     assert_no_gpu_errors();
 }
 
@@ -1838,7 +1838,7 @@ fn scene_luminance_through_tone_and_output_is_monotonic_with_no_step_at_white() 
     let program = engine.shaders.tone().expect("compiles");
     let src = float_texture(&mut engine, 16, &scene);
     let toned = engine.texture_pool.acquire(16, (scene.len() / 64) as u32).expect("texture");
-    let state = engine.raw_develop.as_ref().expect("state");
+    let state = engine.develop.raw.as_ref().expect("state");
     let pass = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
     assert!(pass.draw(Target::Texture(toned)));
     let rendered = floats(&engine, toned);
@@ -1934,7 +1934,7 @@ fn the_tone_pass_with_the_raw_step_folded_in_matches_the_two_passes() {
     let one = engine.texture_pool.acquire(size, size).expect("texture");
     let raw_program = engine.shaders.raw_develop().expect("compiles");
     let tone_program = engine.shaders.tone().expect("compiles");
-    let state = engine.raw_develop.as_ref().expect("state");
+    let state = engine.develop.raw.as_ref().expect("state");
     let pass = lopsy_engine::develop::pass(&engine, &raw_program, src, state);
     assert!(pass.draw(Target::Texture(scene)));
     let pass = lopsy_engine::develop::tone::pass(&engine, &tone_program, scene, state);
@@ -2035,7 +2035,7 @@ fn with_the_working_space_screen_only_views_still_never_reach_exports() {
     assert_eq!(now(compositor::composite_for_export(&mut engine)), before);
     assert_eq!(now(compositor::export_png_16(&mut engine, 2)), before_png);
     commands::develop::set_develop_working_space(&mut engine, false, 0).expect("off");
-    assert!(engine.working_space.is_none());
+    assert!(engine.develop.working_space.is_none());
     assert_no_gpu_errors();
 }
 
@@ -2059,7 +2059,7 @@ fn gpu_tone(engine: &mut EngineInner, scene: &[f32], raw: bool) -> Vec<f32> {
     let program = engine.shaders.tone().expect("compiles");
     let src = float_texture(engine, 16, scene);
     let dst = engine.texture_pool.acquire(16, (scene.len() / 64) as u32).expect("texture");
-    let state = if raw { engine.raw_develop.as_ref() } else { None };
+    let state = if raw { engine.develop.raw.as_ref() } else { None };
     let pass = lopsy_engine::develop::tone::pass_for(engine, &program, src, state);
     assert!(pass.draw(Target::Texture(dst)));
     floats(engine, dst)
@@ -2067,9 +2067,9 @@ fn gpu_tone(engine: &mut EngineInner, scene: &[f32], raw: bool) -> Vec<f32> {
 
 /// The CPU reference of the whole tone pass for the engine's settings.
 fn cpu_tone(engine: &EngineInner, scene: &[f32], raw: Option<&lopsy_core::raf::develop::RawDevelopSettings>) -> Vec<f32> {
-    let areas = lopsy_core::areas::parse_areas(engine.areas.as_deref().unwrap_or(&[])).unwrap().0;
+    let areas = engine.develop.areas.clone();
     let area_tone = lopsy_engine::develop::tone::area_tone(engine);
-    let sliders = engine.develop_tone.unwrap_or_default();
+    let sliders = engine.develop.tone().unwrap_or_default();
     let toned = lopsy_core::scene_tone::scene_tone_reference(scene, 16, scene.len() / 64, &sliders, &areas, &area_tone);
     match raw {
         Some(s) => lopsy_core::tone::tone_reference(&toned, &lopsy_core::raf::develop::tone_settings(s)),
@@ -2273,9 +2273,9 @@ fn the_look_pass_matches_its_cpu_reference() {
         let all_identity = identity.repeat(4);
         let tables = lopsy_core::look::parse_curves(curves.map_or(&all_identity[..], |c| &c[..])).unwrap();
         let tables = [0, 1, 2, 3].map(|k| if curves.is_some() && k != 2 { tables[k].clone() } else { None });
-        let areas = lopsy_core::areas::parse_areas(engine.areas.as_deref().unwrap()).unwrap().0;
+        let areas = engine.develop.areas.clone();
         let inputs = lopsy_core::look::LookInputs {
-            settings: engine.develop_look.unwrap_or_default(),
+            settings: engine.develop.look().unwrap_or_default(),
             curves: &tables,
             color_curves: &[None, None, None, None],
             areas: &areas,
@@ -2311,7 +2311,7 @@ fn point_curves_keep_their_slope_above_white() {
     // floats are under a half-float unit from them.
     let tables = lopsy_core::look::parse_curves(&curves).unwrap();
     let inputs = lopsy_core::look::LookInputs {
-        settings: engine.develop_look.unwrap_or_default(),
+        settings: engine.develop.look().unwrap_or_default(),
         curves: &tables,
         color_curves: &[None, None, None, None],
         areas: &[],
@@ -2347,7 +2347,7 @@ fn black_and_white_mix_matches_the_reference() {
         let tables = lopsy_core::look::parse_curves(&curves).unwrap();
         let tables = [0, 1, 2, 3].map(|k| if k == 0 { tables[k].clone() } else { None });
         let no_colour: [Option<Vec<f32>>; 4] = Default::default();
-        let areas = lopsy_core::areas::parse_areas(engine.areas.as_deref().unwrap()).unwrap().0;
+        let areas = engine.develop.areas.clone();
         let inputs = lopsy_core::look::LookInputs {
             settings: lopsy_engine::develop::look::document_run(&engine).settings,
             curves: &tables,
@@ -2421,7 +2421,7 @@ fn the_colour_curves_match_their_cpu_reference() {
         let point: [Option<Vec<f32>>; 4] = std::array::from_fn(|k| table(&curves, k, point_on[k].is_some()));
         let color: [Option<Vec<f32>>; 4] = std::array::from_fn(|k| table(&stored, 4 + k, color_on[k].is_some()));
         let inputs = lopsy_core::look::LookInputs {
-            settings: engine.develop_look.unwrap_or_default(),
+            settings: engine.develop.look().unwrap_or_default(),
             curves: &point,
             color_curves: &color,
             areas: &[],
@@ -2434,13 +2434,13 @@ fn the_colour_curves_match_their_cpu_reference() {
     }
     // The short layout still sets the point curves alone, colour curves off.
     commands::develop::set_develop_curves(&mut engine, &curve_table(0.05, 0.55, 0.95).repeat(4)).expect("curves");
-    assert_eq!(engine.develop_curves.expect("on").on, [true, true, true, true, false, false, false, false]);
+    assert_eq!(engine.develop.curves().expect("on").on, [true, true, true, true, false, false, false, false]);
     // Neutral everywhere is nothing to draw.
     let mut none = identity.repeat(4);
     none.extend(neutral.repeat(4));
     commands::develop::set_develop_look(&mut engine, &[0.0; 44]).expect("look");
     commands::develop::set_develop_curves(&mut engine, &none).expect("curves");
-    assert!(engine.develop_curves.is_none() && !compositor::look_draws(&engine));
+    assert!(engine.develop.curves().is_none() && !compositor::look_draws(&engine));
     assert_no_gpu_errors();
 }
 
@@ -2554,7 +2554,7 @@ fn scene_statistics_are_read_before_tone_with_the_exposure_applied() {
     for k in 1..8 {
         assert!((brighter[k] - plain[k] - 1.0).abs() < 1e-5, "{plain:?} {brighter:?}");
     }
-    assert!(engine.scene_capture.is_none());
+    assert!(engine.develop.scene_capture.is_none());
     let tone = lopsy_core::scene_stats::auto_tone_scene(&brighter, &lopsy_core::develop_stats::ToneSettings { exposure: 1.0, ..Default::default() });
     assert!((tone.exposure - (1.0 - brighter[4])).abs() < 0.051, "the median goes to middle grey: {tone:?}");
     assert_no_gpu_errors();
@@ -2581,7 +2581,7 @@ fn the_scene_neutral_is_read_before_every_edit() {
     for k in 0..5 {
         assert!((edited[k] - plain[k]).abs() < 1e-5, "{plain:?} {edited:?}");
     }
-    assert!(engine.neutral_capture.is_none() && engine.scene_capture.is_none());
+    assert!(engine.develop.neutral_capture.is_none() && engine.develop.scene_capture.is_none());
     // Its answer, applied, makes the warm grey neutral on screen.
     let [t, m] = lopsy_core::scene_white::temperature_tint_for([plain[2], plain[3], plain[4]]);
     commands::develop::set_develop_tone(&mut engine, &[0.0, t, m, 0.0, 0.0, 0.0, 0.0, 0.0]).expect("tone");
@@ -3126,16 +3126,47 @@ fn defringe_matches_its_cpu_reference() {
 }
 
 #[test]
+fn the_linear_stages_go_with_the_working_space_and_a_clear_resets_the_develop_state() {
+    let (w, h) = (STAGE_W, STAGE_H);
+    let Some(mut engine) = engine(w, h) else { return };
+    let tone = [1.0, 0.0, 0.0, 20.0, 0.0, 0.0, 0.0, 0.0];
+    let identity: Vec<f32> = (0..8 * 4096).map(|i| if i < 4 * 4096 { (i % 4096) as f32 / 4095.0 } else { 0.5 }).collect();
+    let mut bent = identity.clone();
+    bent[100] = 0.5;
+    // Without it, the linear stages are refused: the 8-bit chain's state and theirs are never set at once.
+    assert!(commands::develop::set_develop_tone(&mut engine, &tone).is_err());
+    assert!(commands::develop::set_develop_curves(&mut engine, &bent).is_err());
+    commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
+    commands::develop::set_develop_tone(&mut engine, &tone).expect("tone");
+    commands::develop::set_develop_curves(&mut engine, &bent).expect("curves");
+    commands::develop::set_image_areas(&mut engine, &[0.0; 16]).expect("an area");
+    commands::develop::set_image_area_overlay(&mut engine, 0);
+    assert!(engine.develop.tone().is_some() && engine.develop.curves().is_some());
+    assert_eq!(engine.develop.area_overlay, Some(0));
+    // On again keeps them; off drops them with their textures.
+    commands::develop::set_develop_working_space(&mut engine, true, 1).expect("again");
+    assert!(engine.develop.tone().is_some() && engine.develop.curves().is_some());
+    commands::develop::set_develop_working_space(&mut engine, false, 0).expect("off");
+    assert!(engine.develop.tone().is_none() && engine.develop.curves().is_none());
+    // A clear resets the rest at once.
+    commands::develop::set_image_area_overlay(&mut engine, -1);
+    assert_eq!(engine.develop.area_overlay, None);
+    engine.clear_all_layers();
+    assert!(engine.develop.areas.is_empty() && engine.develop.working_space.is_none() && engine.develop.raw.is_none());
+    assert_no_gpu_errors();
+}
+
+#[test]
 fn defringe_runs_before_tone_and_only_with_the_working_space() {
     let (w, h) = (STAGE_W, STAGE_H);
     let Some(mut engine) = engine(w, h) else { return };
     commands::layer::add_layer(&mut engine, &layer_json("art", 0, 0, w, h, 1.0)).expect("layer");
     commands::layer::upload_layer_pixels_f32_rect(&mut engine, "art", w, h, 0, 0, w, h, &fringe_picture(w, h)).expect("pixels");
     let values = [100.0, 310.0, 60.0, 100.0, 150.0, 50.0, 1.0];
-    // Without the working space it changes nothing.
+    // Without the working space it is refused, and changes nothing.
     let plain = now(compositor::composite_for_export_u16(&mut engine));
-    commands::develop::set_develop_defringe(&mut engine, &values).expect("defringe");
-    assert_eq!(now(compositor::composite_for_export_u16(&mut engine)), plain, "no working space, no defringe");
+    assert!(commands::develop::set_develop_defringe(&mut engine, &values).is_err(), "no working space, no defringe");
+    assert_eq!(now(compositor::composite_for_export_u16(&mut engine)), plain);
     commands::develop::clear_develop_defringe(&mut engine);
     // The layer is read as sRGB: the sky's edge is then stronger still, and
     // the purples stay purple.
@@ -3152,7 +3183,7 @@ fn defringe_runs_before_tone_and_only_with_the_working_space() {
     assert_ne!(now(commands::develop::read_auto_monochrome_mix(&mut engine)), without, "the scene capture is taken after it");
     // Both amounts at 0: nothing runs, byte for byte.
     commands::develop::set_develop_defringe(&mut engine, &[0.0, 310.0, 60.0, 0.0, 150.0, 50.0, 1.0]).expect("zeros");
-    assert!(engine.defringe.is_none());
+    assert!(engine.develop.defringe().is_none());
     assert_eq!(now(compositor::composite_for_export_u16(&mut engine)), none);
     assert_no_gpu_errors();
 }
@@ -3209,8 +3240,8 @@ fn values_that_are_not_curves_leave_the_old_curves_in_place() {
     commands::develop::set_develop_curves(&mut engine, &curves).expect("curves");
     commands::develop::set_develop_area_curves(&mut engine, 0, &curves).expect("area curves");
     let before = textures_in_use(&engine);
-    let photo = engine.develop_curves.expect("curves on").texture;
-    let area = |e: &EngineInner| e.area_layers[0].as_ref().and_then(|a| a.look_curves).map(|c| c.texture);
+    let photo = engine.develop.curves().expect("curves on").texture;
+    let area = |e: &EngineInner| e.develop.area_layers[0].as_ref().and_then(|a| a.look_curves).map(|c| c.texture);
     let area_texture = area(&engine).expect("area curves on");
     let mut nan = curves.clone();
     nan[7] = f32::NAN;
@@ -3219,7 +3250,7 @@ fn values_that_are_not_curves_leave_the_old_curves_in_place() {
         assert!(commands::develop::set_develop_area_curves(&mut engine, 0, bad).is_err());
     }
     assert_eq!(textures_in_use(&engine), before, "no texture leaked");
-    assert_eq!(engine.develop_curves.map(|c| c.texture), Some(photo), "the photo's curves stay");
+    assert_eq!(engine.develop.curves().map(|c| c.texture), Some(photo), "the photo's curves stay");
     assert_eq!(area(&engine), Some(area_texture), "the area's curves stay");
     assert!(engine.texture_pool.get(photo).is_some() && engine.texture_pool.get(area_texture).is_some());
     // Turning both off gives both textures back: none was dropped held.
@@ -3249,7 +3280,7 @@ fn a_zero_grade_exponent_or_width_draws_finite_values() {
         commands::develop::set_develop_look(&mut engine, &look).expect("look");
         let gpu = gpu_look(&mut engine, &rendered);
         assert!(gpu.iter().all(|v| v.is_finite()), "exponent {e}, width {w}: {gpu:?}");
-        let g = engine.develop_look.and_then(|l| l.grading).expect("a grade");
+        let g = engine.develop.look().and_then(|l| l.grading).expect("a grade");
         assert_eq!((g[16], g[17]), (e.max(min), w.max(min)));
         let mut area = vec![0.0f32; commands::develop::AREA_LOOK_LEN];
         let n = area.len();
@@ -3257,7 +3288,7 @@ fn a_zero_grade_exponent_or_width_draws_finite_values() {
         area[n - 2] = e;
         area[n - 1] = w;
         commands::develop::set_develop_area_look(&mut engine, 0, &area).expect("area look");
-        let ag = engine.area_layers[0].as_ref().and_then(|a| a.look.as_ref()).and_then(|l| l.settings.grading).expect("an area grade");
+        let ag = engine.develop.area_layers[0].as_ref().and_then(|a| a.look.as_ref()).and_then(|l| l.settings.grading).expect("an area grade");
         assert_eq!((ag[16], ag[17]), (e.max(min), w.max(min)));
     }
     assert_no_gpu_errors();
@@ -3378,7 +3409,7 @@ fn composed_area(ev: f32) -> Vec<f32> {
 /// Area `index`'s built mask, one value a pixel, after an export ran the chain.
 fn built_mask(engine: &mut EngineInner, index: usize) -> Vec<f32> {
     now(compositor::composite_for_export_u16(engine));
-    let texture = engine.masks.texture(index / 4).expect("a mask texture");
+    let texture = engine.develop.masks.texture(index / 4).expect("a mask texture");
     floats(engine, texture).chunks_exact(4).map(|p| p[index % 4]).collect()
 }
 
@@ -3415,7 +3446,7 @@ fn a_built_brush_mask_matches_its_cpu_reference() {
     let strokes = cmask::strokes::parse(&run).unwrap();
     commands::develop::set_image_area_mask(&mut engine, 5, &component(2.0, 0.0, &[0.0, strokes.len() as f32]), &run).expect("mask");
     let gpu = built_mask(&mut engine, 5);
-    assert!(engine.masks.texture(0).is_none(), "no composed area in 0..3, so no mask_a");
+    assert!(engine.develop.masks.texture(0).is_none(), "no composed area in 0..3, so no mask_a");
     let expected = rounded_as_gpu(&gpu, |r| {
         (0..w * h).map(|i| brush_as_stored(&strokes, (i % w) as f32 + 0.5, (i / w) as f32 + 0.5, r)).collect()
     });
@@ -3667,7 +3698,7 @@ fn composed_masks_set_and_then_cleared_render_as_if_never_set() {
     // The composed area goes, its mask stays set: the texture goes back.
     commands::develop::set_image_areas(&mut engine, &analytic).expect("areas");
     assert_eq!(now(compositor::composite_for_export_u16(&mut engine)), never);
-    assert!(engine.masks.texture(0).is_none());
+    assert!(engine.develop.masks.texture(0).is_none());
     assert_eq!(textures_in_use(&engine), baseline, "the mask textures are given up");
     holds_no_more(&engine, "the composed area gone");
     // Back, then the mask cleared: the area is 0, as one never given a mask.
@@ -3683,7 +3714,7 @@ fn composed_masks_set_and_then_cleared_render_as_if_never_set() {
     commands::develop::clear_image_areas(&mut engine);
     assert_eq!(textures_in_use(&engine), baseline);
     holds_no_more(&engine, "every area cleared");
-    assert!(engine.masks.get(1).is_none());
+    assert!(engine.develop.masks.get(1).is_none());
     commands::develop::set_image_areas(&mut engine, &analytic).expect("areas");
     assert_eq!(now(compositor::composite_for_export_u16(&mut engine)), never);
     holds_no_more(&engine, "rendered again with no composed area");
@@ -3716,7 +3747,7 @@ fn a_built_mask_is_kept_until_its_mask_changes() {
 
 /// Mark the texture of areas 0..3: a channel built again loses the mark.
 fn mark_masks(engine: &mut EngineInner) {
-    let texture = engine.masks.texture(0).expect("mask_a");
+    let texture = engine.develop.masks.texture(0).expect("mask_a");
     assert!(engine.gpu().clear(texture, [0.25; 4]));
 }
 

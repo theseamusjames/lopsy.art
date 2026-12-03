@@ -57,7 +57,7 @@ pub fn pass<'a>(
 /// adjustments no longer matters, since they never run with the working
 /// space; the argument stays for the callers that pass it.
 pub fn source_gamut(engine: &EngineInner, _with_adjustments: bool) -> Gamut {
-    match (&engine.raw_develop, &engine.working_space) {
+    match (&engine.develop.raw, &engine.develop.working_space) {
         (Some(_), _) => Gamut::Rec2020,
         (None, Some(_)) if crate::develop::tone::scene_is_active(engine) || crate::document::compositor::look_draws(engine) => {
             Gamut::Rec2020
@@ -72,7 +72,7 @@ pub fn source_gamut(engine: &EngineInner, _with_adjustments: bool) -> Gamut {
 /// only a RAW photo is dithered: one that is not RAW came in as 8-bit
 /// values, and passed through unedited it should come back out as them.
 pub fn settings_for(engine: &EngineInner, target: OutputTarget, is_8bit: bool, with_adjustments: bool) -> OutputSettings {
-    OutputSettings::sdr(target, source_gamut(engine, with_adjustments), is_8bit && engine.raw_develop.is_some())
+    OutputSettings::sdr(target, source_gamut(engine, with_adjustments), is_8bit && engine.develop.raw.is_some())
 }
 
 /// The HDR output of the document to `target` (an HDR one) with

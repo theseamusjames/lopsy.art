@@ -134,7 +134,6 @@ pub fn parse_areas(values: &[f32]) -> Result<(Vec<Area>, Vec<f32>), String> {
         return Err("Area values must be finite".to_string());
     }
     let mut areas = Vec::with_capacity(count);
-    let mut clamped = Vec::with_capacity(values.len());
     for v in values.chunks_exact(STRIDE) {
         let (radial, composed) = match v[0] {
             k if k == 0.0 => (false, false),
@@ -160,17 +159,28 @@ pub fn parse_areas(values: &[f32]) -> Result<(Vec<Area>, Vec<f32>), String> {
             tint: wb(v[14]),
             saturation: v[15].clamp(crate::look::CHROMA_FLOOR, SLIDER_END),
         };
-        clamped.extend_from_slice(&[
-            if a.composed { 2.0 } else if a.radial { 1.0 } else { 0.0 },
-            if a.invert { 1.0 } else { 0.0 },
-            a.amount,
-            a.geom[0], a.geom[1], a.geom[2], a.geom[3],
-            a.rotation, a.feather, a.exposure, a.contrast, a.highlights, a.shadows,
-            a.temperature, a.tint, a.saturation,
-        ]);
         areas.push(a);
     }
+    let clamped = area_values(&areas);
     Ok((areas, clamped))
+}
+
+/// Areas in `setImageAreas`' layout, `STRIDE` floats each: what the
+/// shaders' `u_areas` take. For parsed areas, the clamped floats.
+pub fn area_values(areas: &[Area]) -> Vec<f32> {
+    areas
+        .iter()
+        .flat_map(|a| {
+            [
+                if a.composed { 2.0 } else if a.radial { 1.0 } else { 0.0 },
+                if a.invert { 1.0 } else { 0.0 },
+                a.amount,
+                a.geom[0], a.geom[1], a.geom[2], a.geom[3],
+                a.rotation, a.feather, a.exposure, a.contrast, a.highlights, a.shadows,
+                a.temperature, a.tint, a.saturation,
+            ]
+        })
+        .collect()
 }
 
 fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {

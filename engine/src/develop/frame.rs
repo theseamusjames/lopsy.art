@@ -42,7 +42,7 @@ fn params(frame: &Frame, colours: &Colours, mode: i32) -> FrameParams {
 /// document without the working space holds sRGB-encoded values whatever
 /// its file's space, which is converted after the read.
 pub fn colours_for(engine: &EngineInner, frame: &Frame, target: OutputTarget) -> Colours {
-    if engine.working_space.is_some() {
+    if engine.develop.working_space.is_some() {
         frame.colours_for(target)
     } else {
         frame.colours()

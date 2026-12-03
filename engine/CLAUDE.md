@@ -212,6 +212,13 @@ JS API, and the deviations from `docs/photonamous-spec.md` 6.10. Rules:
 
 - Every stage is off (`None`) by default, and then the composite is
   byte-identical to Lopsy's. Keep it that way.
+- What a host sets for one photo is `engine.develop` (`develop::state::DevelopState`),
+  reset in one place (`DevelopState::reset`, from `clear_all_layers`). A
+  stage only the working space runs (tone, look, monochrome mix, curves,
+  defringe) keeps its settings inside `WorkingSpace`: its setter fails
+  without the working space, and turning it off drops them. Ways of
+  viewing that outlive a document (the HDR view, the screen's space, the
+  print preview) stay on `EngineInner`.
 - The working space (`develop::working_space`, `setDevelopWorkingSpace`)
   is a per-document opt-in that Photonamous turns on and Lopsy never does.
   With it the image is unclamped linear Rec. 2020 from the RAW (or input)

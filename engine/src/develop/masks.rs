@@ -68,7 +68,7 @@
 //! follows edges reads stage 1 as a range does, and is kept the same way.
 //! A slider that changes no mask and nothing before the chain rebuilds none.
 
-use lopsy_core::areas::{MAX_AREAS, STRIDE};
+use lopsy_core::areas::MAX_AREAS;
 use lopsy_core::layer::LayerDesc;
 use lopsy_core::look::oklab_matrices;
 use lopsy_core::mask::{Component, Mask, Op, ReferenceDecode, COMPONENT_STRIDE, MAX_COMPONENTS};
@@ -437,8 +437,7 @@ enum Disposal {
 
 /// Which areas are composed (kind 2), by index.
 pub fn composed(engine: &EngineInner) -> [bool; MAX_AREAS] {
-    let values = engine.areas.as_deref().unwrap_or(&[]);
-    std::array::from_fn(|i| values.get(i * STRIDE).is_some_and(|&k| k == 2.0))
+    std::array::from_fn(|i| engine.develop.areas.get(i).is_some_and(|a| a.composed))
 }
 
 /// How the stage-1 composite becomes the reference: a RAW photo's as-shot
@@ -446,12 +445,12 @@ pub fn composed(engine: &EngineInner) -> [bool; MAX_AREAS] {
 /// exposure (`referenceExposureEv`, or 0 EV); any other photo's input
 /// decode for its source space, or the sRGB decode without the working space.
 pub fn reference_decode(engine: &EngineInner) -> ReferenceDecode {
-    match &engine.raw_develop {
+    match &engine.develop.raw {
         Some(state) => {
             let r = &state.reference;
             ReferenceDecode::raw(r.reference_cam_to_rgb.as_ref().unwrap_or(&state.settings.cam_to_rgb), r.reference_exposure_ev.unwrap_or(0.0))
         }
-        None => ReferenceDecode::encoded(engine.working_space.map_or(SourceEncoding::Srgb, |ws| ws.source)),
+        None => ReferenceDecode::encoded(engine.develop.working_space.map_or(SourceEncoding::Srgb, |ws| ws.source)),
     }
 }
 
@@ -503,7 +502,7 @@ fn needs_guide(mask: &Mask) -> bool {
 /// apron (`develop::tile::apron`).
 pub fn reach(engine: &EngineInner) -> u32 {
     let composed = composed(engine);
-    (0..MAX_AREAS).filter(|&i| composed[i]).filter_map(|i| engine.masks.get(i)).map(|s| s.mask.reach()).max().unwrap_or(0)
+    (0..MAX_AREAS).filter(|&i| composed[i]).filter_map(|i| engine.develop.masks.get(i)).map(|s| s.mask.reach()).max().unwrap_or(0)
 }
 
 /// The build pass's uniforms for `mask`.
@@ -530,25 +529,25 @@ fn build_params(engine: &EngineInner, mask: &Mask) -> AreaMaskBuildParams {
 /// export fails).
 pub fn build(engine: &mut EngineInner) -> Result<(), String> {
     let composed = composed(engine);
-    if !composed.iter().any(|&c| c) && engine.masks.textures.iter().all(Option::is_none) && engine.masks.atlas.is_none() {
+    if !composed.iter().any(|&c| c) && engine.develop.masks.textures.iter().all(Option::is_none) && engine.develop.masks.atlas.is_none() {
         return Ok(());
     }
     let mut first_error: Option<String> = None;
     let size = (engine.doc_width, engine.doc_height);
     for group in 0..2 {
         let in_group = &composed[group * AREAS_PER_TEXTURE..(group + 1) * AREAS_PER_TEXTURE];
-        let held = engine.masks.textures[group];
+        let held = engine.develop.masks.textures[group];
         let fits = held.is_some_and(|t| engine.texture_pool.get_size(t) == Some(size));
         if !in_group.iter().any(|&c| c) {
-            engine.masks.drop_group(group, &mut engine.texture_pool, Disposal::Delete);
+            engine.develop.masks.drop_group(group, &mut engine.texture_pool, Disposal::Delete);
         } else if held.is_some() && !fits {
-            engine.masks.drop_group(group, &mut engine.texture_pool, Disposal::Release);
+            engine.develop.masks.drop_group(group, &mut engine.texture_pool, Disposal::Release);
         }
-        if in_group.iter().any(|&c| c) && engine.masks.textures[group].is_none() {
+        if in_group.iter().any(|&c| c) && engine.develop.masks.textures[group].is_none() {
             match engine.texture_pool.acquire(size.0, size.1) {
                 Ok(texture) => {
                     engine.texture_pool.set_nearest_filter(texture);
-                    engine.masks.textures[group] = Some(texture);
+                    engine.develop.masks.textures[group] = Some(texture);
                 }
                 Err(e) => {
                     first_error.get_or_insert(format!("the mask texture: {e}"));
@@ -556,32 +555,32 @@ pub fn build(engine: &mut EngineInner) -> Result<(), String> {
             }
         }
     }
-    let ranged = |engine: &EngineInner, i: usize| engine.masks.sets[i].as_ref().is_some_and(|s| s.mask.reads_reference());
+    let ranged = |engine: &EngineInner, i: usize| engine.develop.masks.sets[i].as_ref().is_some_and(|s| s.mask.reads_reference());
     // Read once, and only when a composed area has a range.
     let stage_one = if (0..MAX_AREAS).any(|i| composed[i] && ranged(engine, i)) { stage_one_key(engine) } else { None };
     let mut is_rastered = false;
     let mut used = Used::default();
     for index in (0..MAX_AREAS).filter(|&i| composed[i]) {
         // A group without its texture failed above.
-        let Some(texture) = engine.masks.textures[index / AREAS_PER_TEXTURE] else { continue };
+        let Some(texture) = engine.develop.masks.textures[index / AREAS_PER_TEXTURE] else { continue };
         let has_range = ranged(engine, index);
         // A range is kept only with a stage-1 key to keep it by.
         let is_kept = !has_range || stage_one.is_some();
         let key = BuiltKey {
-            generation: engine.masks.sets[index].as_ref().map_or(0, |s| s.generation),
+            generation: engine.develop.masks.sets[index].as_ref().map_or(0, |s| s.generation),
             size,
             region: engine.document_region,
             texture,
             stage_one: if has_range { stage_one.clone() } else { None },
         };
-        if is_kept && engine.masks.built[index].as_ref() == Some(&key) {
+        if is_kept && engine.develop.masks.built[index].as_ref() == Some(&key) {
             continue;
         }
-        let mask = engine.masks.sets[index].as_ref().map(|s| s.mask.clone()).unwrap_or_default();
+        let mask = engine.develop.masks.sets[index].as_ref().map(|s| s.mask.clone()).unwrap_or_default();
         is_rastered |= mask.parts.iter().any(|p| matches!(p.component, Component::Brush { .. }));
-        engine.masks.built[index] = None;
+        engine.develop.masks.built[index] = None;
         match build_area(engine, &mask, texture, index % AREAS_PER_TEXTURE, &mut used) {
-            Ok(()) if is_kept => engine.masks.built[index] = Some(key),
+            Ok(()) if is_kept => engine.develop.masks.built[index] = Some(key),
             Ok(()) => {}
             Err(e) => {
                 first_error.get_or_insert(format!("area {index}: {e}"));
@@ -589,13 +588,13 @@ pub fn build(engine: &mut EngineInner) -> Result<(), String> {
         }
     }
     if !is_rastered {
-        engine.masks.delete_atlas(&mut engine.texture_pool);
+        engine.develop.masks.delete_atlas(&mut engine.texture_pool);
     }
     if !used.guide {
-        engine.masks.delete_guide(&mut engine.texture_pool);
+        engine.develop.masks.delete_guide(&mut engine.texture_pool);
     }
     let first_unused = if used.ranges[1] { 2 } else if used.ranges[0] { 1 } else { 0 };
-    engine.masks.delete_ranges(&mut engine.texture_pool, first_unused);
+    engine.develop.masks.delete_ranges(&mut engine.texture_pool, first_unused);
     first_error.map_or(Ok(()), Err)
 }
 
@@ -611,15 +610,15 @@ struct Used {
 /// the last build, or a new one.
 fn scratch(engine: &mut EngineInner, which: Scratch) -> Result<TextureHandle, String> {
     let size = (engine.doc_width, engine.doc_height);
-    let kept = *engine.masks.scratch(which);
+    let kept = *engine.develop.masks.scratch(which);
     if let Some(texture) = kept.filter(|&t| engine.texture_pool.get_size(t) == Some(size)) {
         return Ok(texture);
     }
-    if let Some(stale) = engine.masks.scratch(which).take() {
+    if let Some(stale) = engine.develop.masks.scratch(which).take() {
         engine.texture_pool.delete(stale);
     }
     let texture = engine.texture_pool.acquire(size.0, size.1)?;
-    *engine.masks.scratch(which) = Some(texture);
+    *engine.develop.masks.scratch(which) = Some(texture);
     Ok(texture)
 }
 
@@ -719,7 +718,7 @@ fn build_area(engine: &mut EngineInner, mask: &Mask, texture: TextureHandle, cha
         refine_ranges(engine, &components[..mask.parts.len() * COMPONENT_STRIDE], guide, used)?;
     }
     let params = build_params(engine, mask);
-    let ranges = if guide.is_some() { engine.masks.ranges } else { [None; 2] };
+    let ranges = if guide.is_some() { engine.develop.masks.ranges } else { [None; 2] };
     let mut pass = engine.pass(&program, params).texture("u_tex", engine.composite_texture);
     for (name, texture) in [("u_atlas", atlas), ("u_guide", guide), ("u_rangesA", ranges[0]), ("u_rangesB", ranges[1])] {
         pass = match texture {
@@ -741,7 +740,7 @@ fn build_area(engine: &mut EngineInner, mask: &Mask, texture: TextureHandle, cha
 pub fn bind<'a, P>(engine: &'a EngineInner, pass: Pass<'a, P>) -> Pass<'a, P> {
     let mut pass = pass;
     for (group, name) in ["u_maskA", "u_maskB"].into_iter().enumerate() {
-        if let Some(texture) = engine.masks.textures[group].filter(|&t| engine.gpu().has_texture(t)) {
+        if let Some(texture) = engine.develop.masks.textures[group].filter(|&t| engine.gpu().has_texture(t)) {
             pass = pass.texture(name, texture);
         }
     }

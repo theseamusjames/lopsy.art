@@ -64,7 +64,7 @@ pub fn set_raw_develop_with_controls(
         }
     }
 
-    let previous = engine.raw_develop.take();
+    let previous = engine.develop.raw.take();
     let mut old_texture = previous.as_ref().and_then(|p| p.curve_texture);
     let old_rows = previous.as_ref().map(|p| p.curve_size.div_ceil(CURVE_WIDTH));
 
@@ -96,7 +96,7 @@ pub fn set_raw_develop_with_controls(
                 Ok(t) => t,
                 Err(e) => {
                     // Keep the previous stage (and its texture) as it was.
-                    engine.raw_develop = previous;
+                    engine.develop.raw = previous;
                     return Err(e);
                 }
             },
@@ -116,17 +116,17 @@ pub fn set_raw_develop_with_controls(
         engine.texture_pool.release(t);
     }
 
-    engine.raw_develop = Some(RawDevelopState { settings, curve_texture, curve_size, reference, controls });
+    engine.develop.raw = Some(RawDevelopState { settings, curve_texture, curve_size, reference, controls });
     engine.needs_recomposite = true;
     // A new white mixes a camera profile's two maps anew.
     if let Some(weight) = controls.profile_weight {
-        let mixes = engine.camera_profile.as_ref().is_some_and(|p| {
+        let mixes = engine.develop.camera_profile.as_ref().is_some_and(|p| {
             (p.weight - weight).abs() > 1e-6 && p.profile.hue_sat_map.as_ref().is_some_and(|(_, second)| second.is_some())
         });
         if mixes {
-            if let Some(state) = engine.camera_profile.take() {
+            if let Some(state) = engine.develop.camera_profile.take() {
                 let profile = state.profile.clone();
-                engine.camera_profile = Some(state);
+                engine.develop.camera_profile = Some(state);
                 crate::develop::camera_profile::upload(engine, profile, weight)?;
             }
         }
@@ -141,7 +141,7 @@ pub fn set_raw_develop_with_controls(
 /// `setRawDevelop` was given (the first illuminant's until then). Fails,
 /// keeping no profile, for a file that is not one.
 pub fn set_develop_camera_profile(engine: &mut EngineInner, bytes: &[u8]) -> Result<(), String> {
-    let weight = engine.raw_develop.as_ref().and_then(|r| r.controls.profile_weight).unwrap_or(1.0);
+    let weight = engine.develop.raw.as_ref().and_then(|r| r.controls.profile_weight).unwrap_or(1.0);
     let profile = match lopsy_core::dcp::CameraProfile::parse(bytes) {
         Ok(p) => p,
         Err(e) => {
@@ -154,7 +154,7 @@ pub fn set_develop_camera_profile(engine: &mut EngineInner, bytes: &[u8]) -> Res
 
 /// No camera profile of the user's: the tone pass runs no table.
 pub fn clear_develop_camera_profile(engine: &mut EngineInner) {
-    if let Some(texture) = engine.camera_profile.take().and_then(|p| p.texture) {
+    if let Some(texture) = engine.develop.camera_profile.take().and_then(|p| p.texture) {
         engine.texture_pool.release(texture);
     }
     engine.needs_recomposite = true;
@@ -162,7 +162,7 @@ pub fn clear_develop_camera_profile(engine: &mut EngineInner) {
 
 /// Stop developing: the composite is shown as its layers hold it.
 pub fn clear_raw_develop(engine: &mut EngineInner) {
-    if let Some(texture) = engine.raw_develop.take().and_then(|d| d.curve_texture) {
+    if let Some(texture) = engine.develop.raw.take().and_then(|d| d.curve_texture) {
         engine.texture_pool.release(texture);
     }
     engine.needs_recomposite = true;
@@ -437,21 +437,21 @@ pub fn clear_export_watermark(engine: &mut EngineInner) {
 /// (WebGL without `EXT_color_buffer_float`): the linear chain would clip
 /// to 0..1 at 8 bits there. Turning it off always succeeds.
 pub fn set_develop_working_space(engine: &mut EngineInner, on: bool, source: u8) -> Result<(), String> {
-    let rendered = engine.working_space.and_then(|ws| ws.rendered);
     if on {
         crate::gpu::require_float_pool(engine.texture_pool.use_float(), "The develop working space")?;
     }
     if !on {
-        if let Some(texture) = rendered {
-            engine.texture_pool.release(texture);
+        // The stages only the working space runs go with it.
+        if let Some(ws) = engine.develop.working_space.take() {
+            ws.release(&mut engine.texture_pool);
         }
-        engine.working_space = None;
         engine.needs_recomposite = true;
         return Ok(());
     }
     let source = SourceEncoding::from_code(source)?;
-    let keep_rendered = engine.working_space.is_some_and(|ws| ws.keep_rendered);
-    engine.working_space = Some(WorkingSpace { source, rendered, keep_rendered });
+    // On again: the stages set stay, with the new source encoding.
+    let ws = engine.develop.working_space.get_or_insert_with(|| WorkingSpace::new(source));
+    ws.source = source;
     engine.needs_recomposite = true;
     Ok(())
 }
@@ -470,14 +470,14 @@ pub fn set_image_color_mixer(engine: &mut EngineInner, values: &[f32]) -> Result
     if !values.iter().all(|v| v.is_finite()) {
         return Err("Color mixer values must be finite".to_string());
     }
-    engine.color_mixer = Some(values.map(|v| v.clamp(-100.0, 100.0)));
+    engine.develop.color_mixer = Some(values.map(|v| v.clamp(-100.0, 100.0)));
     engine.needs_recomposite = true;
     Ok(())
 }
 
 /// Stop the color mixer: the composite is shown without it.
 pub fn clear_image_color_mixer(engine: &mut EngineInner) {
-    engine.color_mixer = None;
+    engine.develop.color_mixer = None;
     engine.needs_recomposite = true;
 }
 
@@ -487,13 +487,13 @@ pub fn clear_image_color_mixer(engine: &mut EngineInner) {
 /// `nrLuminance` past 100 widens the bilateral's range with the mix whole.
 /// See `lopsy_core::detail` for where and how they run.
 pub fn set_image_detail(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
-    engine.detail = Some(lopsy_core::detail::DetailSettings::from_values(values)?);
+    engine.develop.detail = Some(lopsy_core::detail::DetailSettings::from_values(values)?);
     engine.needs_recomposite = true;
     Ok(())
 }
 
 pub fn clear_image_detail(engine: &mut EngineInner) {
-    engine.detail = None;
+    engine.develop.detail = None;
     engine.needs_recomposite = true;
 }
 
@@ -503,13 +503,13 @@ pub fn clear_image_detail(engine: &mut EngineInner) {
 /// after it (`lopsy_core::linear_detail`); without it, all three on encoded
 /// values (`lopsy_core::detail`).
 pub fn set_image_local_contrast(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
-    engine.local_contrast = Some(lopsy_core::detail::LocalContrastSettings::from_values(values)?);
+    engine.develop.local_contrast = Some(lopsy_core::detail::LocalContrastSettings::from_values(values)?);
     engine.needs_recomposite = true;
     Ok(())
 }
 
 pub fn clear_image_local_contrast(engine: &mut EngineInner) {
-    engine.local_contrast = None;
+    engine.develop.local_contrast = None;
     engine.needs_recomposite = true;
 }
 
@@ -520,14 +520,14 @@ pub fn clear_image_local_contrast(engine: &mut EngineInner) {
 /// scene data (stage 2f). Both amounts 0 runs nothing.
 pub fn set_develop_defringe(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
     let s = lopsy_core::defringe::DefringeSettings::from_values(values)?;
-    engine.defringe = s.draws().then_some(s);
+    engine.develop.linear_mut("Edge Fringing")?.defringe = s.draws().then_some(s);
     engine.needs_recomposite = true;
     Ok(())
 }
 
 /// No defringe.
 pub fn clear_develop_defringe(engine: &mut EngineInner) {
-    if engine.defringe.take().is_some() {
+    if engine.develop.working_space.as_mut().and_then(|ws| ws.defringe.take()).is_some() {
         engine.needs_recomposite = true;
     }
 }
@@ -536,17 +536,16 @@ pub fn clear_develop_defringe(engine: &mut EngineInner) {
 /// the layout is in `lopsy_core::areas`. An empty slice is the same as
 /// `clear_image_areas`.
 pub fn set_image_areas(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
-    let (areas, clamped) = lopsy_core::areas::parse_areas(values)?;
-    engine.areas = if areas.is_empty() { None } else { Some(clamped) };
+    engine.develop.areas = lopsy_core::areas::parse_areas(values)?.0;
     engine.needs_recomposite = true;
     Ok(())
 }
 
 pub fn clear_image_areas(engine: &mut EngineInner) {
-    engine.areas = None;
+    engine.develop.areas.clear();
     engine.clear_area_layers();
-    engine.masks.reset(&mut engine.texture_pool);
-    engine.area_overlay = -1;
+    engine.develop.masks.reset(&mut engine.texture_pool);
+    engine.develop.area_overlay = None;
     engine.needs_recomposite = true;
 }
 
@@ -562,7 +561,7 @@ pub fn set_image_area_mask(engine: &mut EngineInner, index: u32, components: &[f
         return Err(format!("Area index must be below {}", lopsy_core::areas::MAX_AREAS));
     }
     let mask = lopsy_core::mask::parse(components, strokes)?;
-    if engine.masks.set(index, components, strokes, mask) {
+    if engine.develop.masks.set(index, components, strokes, mask) {
         engine.needs_recomposite = true;
     }
     Ok(())
@@ -571,7 +570,7 @@ pub fn set_image_area_mask(engine: &mut EngineInner, index: u32, components: &[f
 /// Area `index`'s composed mask off; an index out of range does nothing.
 pub fn clear_image_area_mask(engine: &mut EngineInner, index: u32) {
     if (index as usize) < lopsy_core::areas::MAX_AREAS {
-        engine.masks.clear(index as usize);
+        engine.develop.masks.clear(index as usize);
         engine.needs_recomposite = true;
     }
 }
@@ -632,11 +631,11 @@ fn area_layer(engine: &mut EngineInner, index: u32) -> Result<&mut crate::engine
     if index >= lopsy_core::areas::MAX_AREAS {
         return Err(format!("Area index must be below {}", lopsy_core::areas::MAX_AREAS));
     }
-    if engine.area_layers.len() <= index {
-        engine.area_layers.resize(index + 1, None);
+    if engine.develop.area_layers.len() <= index {
+        engine.develop.area_layers.resize(index + 1, None);
     }
     engine.needs_recomposite = true;
-    Ok(engine.area_layers[index].get_or_insert_with(Default::default))
+    Ok(engine.develop.area_layers[index].get_or_insert_with(Default::default))
 }
 
 /// Whites, blacks and vibrance of area `index`'s layer, −100..100 each as
@@ -747,7 +746,7 @@ pub fn clear_image_area_layers(engine: &mut EngineInner) {
 /// Show area `index`'s mask in red on screen (never in exports); −1, or an
 /// index with no area, shows none.
 pub fn set_image_area_overlay(engine: &mut EngineInner, index: i32) {
-    engine.area_overlay = index.max(-1);
+    engine.develop.area_overlay = usize::try_from(index).ok();
     engine.needs_recomposite = true;
 }
 
@@ -758,13 +757,13 @@ pub fn set_image_area_overlay(engine: &mut EngineInner, index: i32) {
 /// many document pixels one pixel of the frame grain is sized on is, up to
 /// 16: the host chooses that frame.
 pub fn set_image_finish(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
-    engine.finish = Some(lopsy_core::finish::FinishSettings::from_values(values)?);
+    engine.develop.finish = Some(lopsy_core::finish::FinishSettings::from_values(values)?);
     engine.needs_recomposite = true;
     Ok(())
 }
 
 pub fn clear_image_finish(engine: &mut EngineInner) {
-    engine.finish = None;
+    engine.develop.finish = None;
     engine.needs_recomposite = true;
 }
 
@@ -772,7 +771,7 @@ pub fn clear_image_finish(engine: &mut EngineInner) {
 /// sharpens fully) while `on`, for Alt-drag on the sharpening sliders. Needs
 /// detail settings; never in exports.
 pub fn set_image_detail_mask_view(engine: &mut EngineInner, on: bool) {
-    engine.detail_mask_view = on;
+    engine.develop.detail_mask_view = on;
     engine.needs_recomposite = true;
 }
 
@@ -783,7 +782,7 @@ pub fn set_image_detail_mask_view(engine: &mut EngineInner, on: bool) {
 /// marks what shows as 0 or 255; in the HDR view (`set_develop_hdr`) the
 /// top is the peak, not white, so it marks what clips at the peak.
 pub fn set_clipping_warning(engine: &mut EngineInner, shadows: bool, highlights: bool) {
-    engine.clipping_warning = (shadows, highlights);
+    engine.develop.clipping_warning = (shadows, highlights);
     engine.needs_recomposite = true;
 }
 
@@ -796,7 +795,7 @@ pub fn set_clipping_warning(engine: &mut EngineInner, shadows: bool, highlights:
 /// ROMM RGB (which holds Rec. 2020) and the HDR targets are off.
 pub fn set_gamut_warning(engine: &mut EngineInner, proof: Option<lopsy_core::output::OutputTarget>) {
     use lopsy_core::output::OutputTarget;
-    engine.gamut_warning = proof.filter(|t| matches!(t, OutputTarget::Srgb | OutputTarget::DisplayP3 | OutputTarget::AdobeRgb));
+    engine.develop.gamut_warning = proof.filter(|t| matches!(t, OutputTarget::Srgb | OutputTarget::DisplayP3 | OutputTarget::AdobeRgb));
     engine.needs_recomposite = true;
 }
 
@@ -907,9 +906,9 @@ pub fn sample_neutral_white_balance(engine: &mut EngineInner, x: f32, y: f32, ra
         Ok(source) => source,
         Err(e) => return Read::failed(e),
     };
-    let is_raw = engine.raw_develop.is_some();
+    let is_raw = engine.develop.raw.is_some();
     // A RAW photo's clipped and reconstructed pixels are not measurements.
-    let clip = engine.raw_develop.as_ref().and_then(|state| state.settings.clip_levels);
+    let clip = engine.develop.raw.as_ref().and_then(|state| state.settings.clip_levels);
     let (pw, ph) = ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
     let Some(background) = background else {
         return engine
@@ -968,7 +967,7 @@ pub fn read_develop_histogram(engine: &mut EngineInner) -> Read<Vec<u32>> {
 /// first if it is stale. Fails without the working space. Changes nothing
 /// in the document; `read_develop_histogram` and Auto tone are untouched.
 pub fn read_hdr_histogram(engine: &mut EngineInner, peak: f32) -> Read<Vec<u32>> {
-    if engine.working_space.is_none() {
+    if engine.develop.working_space.is_none() {
         return Read::failed("The document has no working space".to_string());
     }
     compositor::want_rendered(engine);
@@ -1070,14 +1069,14 @@ impl RawDevelopJson {
 /// is white; above it is HDR headroom). Draws the frame first if it is
 /// stale. Fails without the working space. Changes nothing in the document.
 pub fn read_rendered_f32(engine: &mut EngineInner) -> Read<Vec<f32>> {
-    if engine.working_space.is_none() {
+    if engine.develop.working_space.is_none() {
         return Read::failed("The document has no working space".to_string());
     }
     compositor::want_rendered(engine);
     if engine.needs_recomposite {
         compositor::render(engine);
     }
-    let Some(rendered) = engine.working_space.and_then(|ws| ws.rendered) else {
+    let Some(rendered) = engine.develop.working_space.and_then(|ws| ws.rendered) else {
         return Read::failed("No frame has been rendered in the working space".to_string());
     };
     let (w, h) = (engine.doc_width, engine.doc_height);
@@ -1151,7 +1150,7 @@ pub fn composite_for_export_sized(engine: &mut EngineInner, width: u32, height: 
 /// temperature and tint as 0: the RAW step applies the photo's own.
 pub fn set_develop_tone(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
     let sliders = lopsy_core::scene_tone::ToneSliders::parse(values)?;
-    engine.develop_tone = (!sliders.is_identity()).then_some(sliders);
+    engine.develop.linear_mut("Tone")?.tone = (!sliders.is_identity()).then_some(sliders);
     engine.needs_recomposite = true;
     Ok(())
 }
@@ -1161,7 +1160,7 @@ pub fn set_develop_tone(engine: &mut EngineInner, values: &[f32]) -> Result<(), 
 /// and luminance −150..150 and saturation −100..150, the grade's 18), clamped.
 pub fn set_develop_look(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
     let look = lopsy_core::look::LookSettings::parse(values)?;
-    engine.develop_look = (!look.is_identity()).then_some(look);
+    engine.develop.linear_mut("Colour")?.look = (!look.is_identity()).then_some(look);
     engine.needs_recomposite = true;
     Ok(())
 }
@@ -1171,13 +1170,16 @@ pub fn set_develop_look(engine: &mut EngineInner, values: &[f32]) -> Result<(), 
 /// lightness, as Saturation −100 gives it; 1 Rec. 2020 luminance, as a RAW
 /// profile's saturation of 0 does) and the eight bands (−100..100, clamped).
 pub fn set_develop_monochrome(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
-    engine.develop_mono = Some(lopsy_core::bw_mix::MonoMix::parse(values)?);
+    let mix = lopsy_core::bw_mix::MonoMix::parse(values)?;
+    engine.develop.linear_mut("Black and white mix")?.mono = Some(mix);
     engine.needs_recomposite = true;
     Ok(())
 }
 
 pub fn clear_develop_monochrome(engine: &mut EngineInner) {
-    engine.develop_mono = None;
+    if let Some(ws) = engine.develop.working_space.as_mut() {
+        ws.mono = None;
+    }
     engine.needs_recomposite = true;
 }
 
@@ -1228,14 +1230,15 @@ fn upload_curves(
 /// the curves in effect as they were; a failed upload turns them off.
 pub fn set_develop_curves(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
     let on = curves_on(values)?;
-    let existing = engine.develop_curves.take();
+    let existing = engine.develop.linear_mut("Curves")?.curves.take();
     engine.needs_recomposite = true;
-    engine.develop_curves = upload_curves(engine, existing, values, on)?;
+    let curves = upload_curves(engine, existing, values, on)?;
+    engine.develop.linear_mut("Curves")?.curves = curves;
     Ok(())
 }
 
 pub fn clear_develop_curves(engine: &mut EngineInner) {
-    if let Some(curves) = engine.develop_curves.take() {
+    if let Some(curves) = engine.develop.working_space.as_mut().and_then(|ws| ws.curves.take()) {
         engine.texture_pool.release(curves.texture);
     }
     engine.needs_recomposite = true;
@@ -1272,7 +1275,7 @@ pub fn set_develop_area_look(engine: &mut EngineInner, index: u32, values: &[f32
 /// Renders a live frame to read it. Fails without the working space.
 pub fn read_scene_statistics(engine: &mut EngineInner) -> Read<Vec<f32>> {
     use lopsy_core::scene_stats::scene_statistics;
-    let shift = if engine.raw_develop.is_some() { 0.0 } else { engine.develop_tone.map_or(0.0, |t| t.exposure) };
+    let shift = if engine.develop.raw.is_some() { 0.0 } else { engine.develop.tone().map_or(0.0, |t| t.exposure) };
     read_scene_capture(engine).map(move |pixels| {
         let mut stats = scene_statistics(&pixels);
         if stats[0] > 0.0 {
@@ -1297,7 +1300,7 @@ pub fn read_auto_monochrome_mix(engine: &mut EngineInner) -> Read<Vec<f32>> {
 /// `SCENE_STATS_EDGE` on its long edge.
 fn read_scene_capture(engine: &mut EngineInner) -> Read<Vec<f32>> {
     use lopsy_core::scene_stats::SCENE_STATS_EDGE;
-    if engine.working_space.is_none() {
+    if engine.develop.working_space.is_none() {
         return Read::failed("The document has no working space".to_string());
     }
     let (tw, th) = thumbnail_gpu::thumbnail_size(engine.doc_width, engine.doc_height, SCENE_STATS_EDGE);
@@ -1305,13 +1308,13 @@ fn read_scene_capture(engine: &mut EngineInner) -> Read<Vec<f32>> {
         Ok(t) => t,
         Err(e) => return Read::failed(e),
     };
-    engine.scene_capture = Some(texture);
+    engine.develop.scene_capture = Some(texture);
     // The frame is composited here rather than through `render`, which only
     // logs a failure: a composite that fails before the develop chain never
     // draws the capture, and its blank texture would read as statistics.
     let result = compositor::composite(engine);
     engine.gpu().finish_frame();
-    engine.scene_capture = None;
+    engine.develop.scene_capture = None;
     if let Err(e) = result {
         engine.needs_recomposite = true;
         engine.texture_pool.release(texture);
@@ -1332,10 +1335,10 @@ fn read_scene_capture(engine: &mut EngineInner) -> Read<Vec<f32>> {
 pub fn read_scene_neutral(engine: &mut EngineInner) -> Read<Vec<f32>> {
     use lopsy_core::scene_stats::SCENE_STATS_EDGE;
     use lopsy_core::scene_white::scene_neutral;
-    let Some(ws) = engine.working_space else {
+    let Some(ws) = engine.develop.working_space else {
         return Read::failed("The document has no working space".to_string());
     };
-    if engine.raw_develop.is_some() {
+    if engine.develop.raw.is_some() {
         return Read::failed("A RAW photo's auto white balance is measured in camera space".to_string());
     }
     let (tw, th) = thumbnail_gpu::thumbnail_size(engine.doc_width, engine.doc_height, SCENE_STATS_EDGE);
@@ -1343,12 +1346,12 @@ pub fn read_scene_neutral(engine: &mut EngineInner) -> Read<Vec<f32>> {
         Ok(t) => t,
         Err(e) => return Read::failed(e),
     };
-    engine.neutral_capture = Some(texture);
+    engine.develop.neutral_capture = Some(texture);
     // Composited here, as `read_scene_statistics` does, so that a failed
     // frame is an error rather than a blank texture read as a measurement.
     let result = compositor::composite(engine);
     engine.gpu().finish_frame();
-    engine.neutral_capture = None;
+    engine.develop.neutral_capture = None;
     if let Err(e) = result {
         engine.needs_recomposite = true;
         engine.texture_pool.release(texture);

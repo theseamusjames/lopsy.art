@@ -24,8 +24,9 @@ use crate::gpu::pass::Pass;
 use crate::gpu::shader::ShaderProgram;
 use crate::gpu::texture_pool::TextureHandle;
 
-/// A document's working space.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A document's working space, and the settings of the stages only its
+/// chain runs (`DevelopState`): they go when it goes.
+#[derive(Clone, Copy, Debug)]
 pub struct WorkingSpace {
     /// How the composite is encoded when there is no RAW develop state.
     pub source: SourceEncoding,
@@ -38,6 +39,35 @@ pub struct WorkingSpace {
     /// copy is 8 bytes a pixel, about 320 MB for 40 megapixels, which an
     /// engine that only exports never needs.
     pub keep_rendered: bool,
+    /// Tone on scene data (`setDevelopTone`), in the tone pass. `None` is
+    /// the identity.
+    pub tone: Option<lopsy_core::scene_tone::ToneSliders>,
+    /// Colour and grading on rendered linear data (`setDevelopLook`), in
+    /// the look pass. `None` is the identity.
+    pub look: Option<lopsy_core::look::LookSettings>,
+    /// Black and white with a mix (`setDevelopMonochrome`), in place of the
+    /// look pass's colour step. `None` for none.
+    pub mono: Option<lopsy_core::bw_mix::MonoMix>,
+    /// The curves (`setDevelopCurves`), in the look pass. `None` for none.
+    pub curves: Option<crate::develop::look::CurvesState>,
+    /// Edge Fringing (`setDevelopDefringe`, `develop::defringe`): purple
+    /// and green fringes taken out near strong edges on scene data. `None`
+    /// runs nothing.
+    pub defringe: Option<lopsy_core::defringe::DefringeSettings>,
+}
+
+impl WorkingSpace {
+    /// A working space for a composite encoded as `source`, with no stage set.
+    pub fn new(source: SourceEncoding) -> Self {
+        Self { source, rendered: None, keep_rendered: false, tone: None, look: None, mono: None, curves: None, defringe: None }
+    }
+
+    /// Its textures back to `pool`: the kept rendered image and the curves.
+    pub fn release(self, pool: &mut crate::gpu::texture_pool::TexturePool) {
+        for texture in [self.rendered, self.curves.map(|c| c.texture)].into_iter().flatten() {
+            pool.release(texture);
+        }
+    }
 }
 
 /// A conversion of the whole composite.

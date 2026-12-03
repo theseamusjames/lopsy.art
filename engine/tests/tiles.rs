@@ -246,8 +246,14 @@ fn areas(w: f32, h: f32) -> Vec<f32> {
     ]
 }
 
-/// Tone, look and curves: everything per pixel with no position.
+/// Tone, look and curves: everything per pixel with no position. Tone and
+/// look with the working space (the engine refuses them without), the old
+/// colour by hue without it.
 fn per_pixel(e: &mut EngineInner) {
+    commands::develop::set_image_color_mixer(e, &[10.0; 24]).expect("mixer");
+    if e.develop.working_space.is_none() {
+        return;
+    }
     commands::develop::set_develop_tone(e, &[0.3, 0.0, 0.0, 25.0, -40.0, 30.0, 15.0, -10.0]).expect("tone");
     let mut look = [0.0f32; 44];
     look[0] = 20.0;
@@ -256,7 +262,6 @@ fn per_pixel(e: &mut EngineInner) {
     look[2 + 24] = 0.3;
     look[2 + 24 + 1] = 0.1;
     commands::develop::set_develop_look(e, &look).expect("look");
-    commands::develop::set_image_color_mixer(e, &[10.0; 24]).expect("mixer");
 }
 
 /// Per pixel, with positions: the areas, and Finish's vignette and grain.
@@ -466,8 +471,14 @@ fn noise_reduction_alone_at_half_size_tiles_exactly() {
 #[test]
 fn defringe_alone_tiles_exactly() {
     // With the working space only: the share's box (3 edge reaches of 5
-    // pixels) round each pixel. Without it the stage does not run.
-    let settings = Settings { name: "defringe", set: |e| commands::develop::set_develop_defringe(e, &[100.0, 310.0, 60.0, 100.0, 150.0, 50.0, 1.0]).unwrap() };
+    // pixels) round each pixel. Without it the engine refuses the stage.
+    let settings = Settings {
+        name: "defringe",
+        set: |e| {
+            let set = commands::develop::set_develop_defringe(e, &[100.0, 310.0, 60.0, 100.0, 150.0, 50.0, 1.0]);
+            assert_eq!(set.is_ok(), e.develop.working_space.is_some());
+        },
+    };
     assert_tiles_match(SMALL, &settings, (15, 0));
 }
 

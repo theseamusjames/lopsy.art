@@ -204,7 +204,7 @@ fn a_scene_ramp_through_tone_and_each_hdr_output_matches_sdr_below_white_and_ris
     let program = engine.shaders.tone().expect("compiles");
     let src = float_texture(&mut engine, &scene);
     let toned = engine.texture_pool.acquire(16, (scene.len() / 64) as u32).expect("texture");
-    let state = engine.raw_develop.as_ref().expect("state");
+    let state = engine.develop.raw.as_ref().expect("state");
     let pass = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
     assert!(pass.draw(Target::Texture(toned)));
     let rendered = floats(&engine, toned);
@@ -425,7 +425,7 @@ fn with_the_hdr_view_off_an_hdr_screen_is_given_the_sdr_rendering() {
     compositor::want_rendered(&mut engine);
     compositor::render(&mut engine);
     let frame = now(engine.gpu().read_rgba_f32(engine.composite_texture, 0, 0, w, h));
-    let rendered = engine.working_space.and_then(|ws| ws.rendered).expect("rendered");
+    let rendered = engine.develop.working_space.and_then(|ws| ws.rendered).expect("rendered");
     let program = engine.shaders.output().expect("compiles");
     let dst = engine.texture_pool.acquire(w, h).expect("texture");
     let settings = live_settings_on(&engine, true);
@@ -504,7 +504,7 @@ fn only_an_engine_that_reads_statistics_keeps_the_rendered_image() {
     let _ = now(compositor::composite_for_export(&mut export));
     let _ = now(commands::develop::read_hdr_output_f32(&mut export, 4.0));
     compositor::render(&mut export);
-    assert_eq!(export.working_space.and_then(|ws| ws.rendered), None, "an exporting engine keeps no rendered image");
+    assert_eq!(export.develop.working_space.and_then(|ws| ws.rendered), None, "an exporting engine keeps no rendered image");
     assert_eq!(textures_in_use(&export), before_export);
 
     let Some(mut from_the_start) = hdr_document(w, h) else { return };
@@ -517,7 +517,7 @@ fn only_an_engine_that_reads_statistics_keeps_the_rendered_image() {
     let first = now(commands::develop::read_develop_histogram(&mut engine));
     assert_eq!(first, expected, "the first read draws the frame again and counts it");
     assert_eq!(textures_in_use(&engine), in_use + 1, "one rendered image, kept from then on");
-    let rendered = engine.working_space.and_then(|ws| ws.rendered).expect("kept");
+    let rendered = engine.develop.working_space.and_then(|ws| ws.rendered).expect("kept");
     // Painted over, the kept image shows in the next read: it did not draw
     // the frame again.
     assert!(engine.gpu().clear(rendered, [0.0, 0.0, 0.0, 1.0]));
@@ -829,7 +829,7 @@ fn the_statistics_read_the_photo_while_the_sharpening_mask_view_is_on() {
     let Some(mut plain) = sharpened_document(w, h) else { return };
     commands::develop::set_image_detail_mask_view(&mut plain, true);
     compositor::render(&mut plain);
-    assert!(plain.working_space.is_some_and(|ws| !ws.keep_rendered));
+    assert!(plain.develop.working_space.is_some_and(|ws| !ws.keep_rendered));
     assert_eq!(now(plain.gpu().read_rgba_f32(plain.composite_texture, 0, 0, w, h)), screen_on, "the mask view on screen");
 
     // Off again, the statistics and the screen are as before.

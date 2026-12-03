@@ -36,7 +36,7 @@ pub const WIDTH: u32 = TABLE_WIDTH as u32;
 /// Mixes the tables for `weight` and uploads them, replacing the texture.
 /// On failure the document keeps no tables.
 pub fn upload(engine: &mut EngineInner, profile: CameraProfile, weight: f32) -> Result<(), String> {
-    let previous = engine.camera_profile.take();
+    let previous = engine.develop.camera_profile.take();
     if let Some(t) = previous.and_then(|p| p.texture) {
         engine.texture_pool.release(t);
     }
@@ -54,6 +54,6 @@ pub fn upload(engine: &mut EngineInner, profile: CameraProfile, weight: f32) -> 
         texture = Some(handle);
         look_offset = offset;
     }
-    engine.camera_profile = Some(CameraProfileState { profile, weight, tables, texture, look_offset });
+    engine.develop.camera_profile = Some(CameraProfileState { profile, weight, tables, texture, look_offset });
     Ok(())
 }

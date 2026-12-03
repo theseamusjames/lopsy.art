@@ -639,6 +639,7 @@ pub mod output;
 pub mod print_preview;
 pub mod scene_cache;
 pub mod spots;
+pub mod state;
 pub mod strokes;
 pub mod tile;
 pub mod tone;
@@ -746,7 +747,7 @@ pub fn pass<'a>(
     source: TextureHandle,
     state: &RawDevelopState,
 ) -> Pass<'a, RawDevelopParams> {
-    let pass = engine.pass(program, params(state, engine.working_space.is_some())).texture("u_tex", source);
+    let pass = engine.pass(program, params(state, engine.develop.working_space.is_some())).texture("u_tex", source);
     match state.curve_texture.filter(|&h| engine.gpu().has_texture(h)) {
         Some(lut) => pass.texture("u_curveLut", lut),
         None => pass,

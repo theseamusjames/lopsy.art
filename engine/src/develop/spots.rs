@@ -27,7 +27,7 @@ use crate::gpu::uniforms::Vec4Array;
 
 /// Whether the stage draws: any spot set.
 pub fn draws(engine: &EngineInner) -> bool {
-    !engine.spots.is_empty()
+    !engine.develop.spots.is_empty()
 }
 
 /// The whole picture's size: the region's, or the document's own.
@@ -107,7 +107,7 @@ pub fn apply(engine: &mut EngineInner) -> Result<(), String> {
     }
     let whole = whole_size(engine);
     let mut cache = std::mem::take(&mut engine.spot_samples);
-    cache.refresh(&engine.spots, whole);
+    cache.refresh(&engine.develop.spots, whole);
     engine.spot_samples = cache;
     let program = engine.shaders.spot()?;
     let (w, h) = (engine.doc_width, engine.doc_height);
@@ -126,6 +126,7 @@ pub fn apply(engine: &mut EngineInner) -> Result<(), String> {
     let mut rows = 0;
     let samples = &engine.spot_samples.samples;
     let drawn: Vec<(Rect, SpotParams)> = engine
+        .develop
         .spots
         .iter()
         .zip(samples)
@@ -139,7 +140,7 @@ pub fn apply(engine: &mut EngineInner) -> Result<(), String> {
             Some((rect, p))
         })
         .collect();
-    let first = drawn.first().map_or_else(|| params_with(&engine.spots[0], &samples[0], whole, region, (w, h)), |(_, p)| *p);
+    let first = drawn.first().map_or_else(|| params_with(&engine.develop.spots[0], &samples[0], whole, region, (w, h)), |(_, p)| *p);
     let diffs = if rows > 0 { Some(engine.texture_pool.acquire(SAMPLES as u32, rows as u32)?) } else { None };
     let result = lay_spots(engine, &program, first, diffs, &drawn);
     if let Some(d) = diffs {

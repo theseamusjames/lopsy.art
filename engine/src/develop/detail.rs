@@ -139,8 +139,8 @@ fn blur(engine: &mut EngineInner, src: TextureHandle, w: u32, h: u32, sigma: f32
 /// working space. The document's own with the working space is
 /// [`super::denoise::apply`].
 pub fn apply_noise_reduction(engine: &mut EngineInner) -> Result<(), String> {
-    let run = NoiseRun { keep_negative: engine.working_space.is_some() };
-    let Some(s) = engine.detail.filter(DetailSettings::reduces_noise) else { return Ok(()) };
+    let run = NoiseRun { keep_negative: engine.develop.working_space.is_some() };
+    let Some(s) = engine.develop.detail.filter(DetailSettings::reduces_noise) else { return Ok(()) };
     noise_reduction(engine, &s, run)
 }
 
@@ -168,21 +168,21 @@ fn noise_reduction(engine: &mut EngineInner, s: &DetailSettings, run: NoiseRun) 
 
 /// Sharpening on the composite, when the document's detail settings sharpen.
 pub fn apply_sharpening(engine: &mut EngineInner) -> Result<(), String> {
-    let Some(s) = engine.detail.filter(DetailSettings::sharpens) else { return Ok(()) };
+    let Some(s) = engine.develop.detail.filter(DetailSettings::sharpens) else { return Ok(()) };
     sharpening(engine, &s, false)
 }
 
 /// The live frame's sharpening: as `apply_sharpening`, or, while
-/// `engine.detail_mask_view` is on and detail settings are set, the
+/// `engine.develop.detail_mask_view` is on and detail settings are set, the
 /// sharpening edge mask as grey (white where it sharpens fully) in place of
 /// the image. Exports, and the live frame's photo that the statistics keep
 /// while the view is on (`develop::chain::run_live`), call
 /// `apply_sharpening` and never show the mask.
 pub fn apply_sharpening_live(engine: &mut EngineInner) -> Result<(), String> {
-    if !engine.detail_mask_view {
+    if !engine.develop.detail_mask_view {
         return apply_sharpening(engine);
     }
-    let Some(s) = engine.detail else { return Ok(()) };
+    let Some(s) = engine.develop.detail else { return Ok(()) };
     sharpening(engine, &s, true)
 }
 
@@ -193,7 +193,7 @@ fn sharpening(engine: &mut EngineInner, s: &DetailSettings, mask_view: bool) -> 
     // pass reads it in the display encoding from a copy of its own, blurred
     // there, and decodes its result back, so the composite is never
     // converted and a colour outside sRGB is kept.
-    let working = engine.working_space.is_some();
+    let working = engine.develop.working_space.is_some();
     let display = if working { Some(crate::develop::working_space::display_copy(engine)?) } else { None };
     let source = display.unwrap_or(engine.composite_texture);
     // σ is at most 3 full-resolution pixels, so never a pyramid.
@@ -230,7 +230,7 @@ fn sharpening(engine: &mut EngineInner, s: &DetailSettings, mask_view: bool) -> 
 
 /// Haze and local contrast on the composite, when set and not all zero.
 pub fn apply_local_contrast(engine: &mut EngineInner) -> Result<(), String> {
-    let Some(s) = engine.local_contrast.filter(LocalContrastSettings::is_active) else { return Ok(()) };
+    let Some(s) = engine.develop.local_contrast.filter(LocalContrastSettings::is_active) else { return Ok(()) };
     local_contrast(engine, &s)
 }
 
@@ -297,7 +297,7 @@ fn statistics(engine: &mut EngineInner, what: Statistic) -> Result<TextureHandle
 /// working space, when either is set and not zero
 /// (`lopsy_core::linear_detail`). Haze is not part of it.
 pub fn apply_local_contrast_linear(engine: &mut EngineInner) -> Result<(), String> {
-    let Some(s) = engine.local_contrast.filter(linear_detail::local_contrast_draws) else { return Ok(()) };
+    let Some(s) = engine.develop.local_contrast.filter(linear_detail::local_contrast_draws) else { return Ok(()) };
     local_contrast_linear(engine, &s)
 }
 
@@ -343,7 +343,7 @@ fn local_contrast_linear(engine: &mut EngineInner, s: &LocalContrastSettings) ->
 /// Haze on the scene linear composite, with the working space, when set and
 /// not zero (`lopsy_core::linear_detail`).
 pub fn apply_haze(engine: &mut EngineInner) -> Result<(), String> {
-    let Some(s) = engine.local_contrast.filter(linear_detail::haze_draws) else { return Ok(()) };
+    let Some(s) = engine.develop.local_contrast.filter(linear_detail::haze_draws) else { return Ok(()) };
     haze(engine, &s)
 }
 

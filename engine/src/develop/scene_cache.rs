@@ -64,15 +64,15 @@ pub struct SceneCache {
 /// capture of the input step asked for, or a stage 1 no key describes
 /// (`masks::stage_one_is_described`).
 pub fn key(engine: &EngineInner) -> Option<SceneKey> {
-    let ws = engine.working_space?;
-    if engine.neutral_capture.is_some() {
+    let ws = engine.develop.working_space?;
+    if engine.develop.neutral_capture.is_some() {
         return None;
     }
-    let noise = engine.detail.filter(DetailSettings::reduces_noise).map(|d| (d.nr_luminance, d.nr_color, d.nr_detail, d.pixel_scale));
-    let defringe = engine.defringe.filter(|_| super::defringe::draws(engine));
-    let haze = engine.local_contrast.filter(lopsy_core::linear_detail::haze_draws).map(|l: LocalContrastSettings| (l.haze, l.pixel_scale));
-    let raw = engine.raw_develop.as_ref().map(|r| (r.settings.clone(), r.controls));
-    let draws = raw.is_some() || !engine.spots.is_empty() || noise.is_some() || defringe.is_some() || haze.is_some();
+    let noise = engine.develop.detail.filter(DetailSettings::reduces_noise).map(|d| (d.nr_luminance, d.nr_color, d.nr_detail, d.pixel_scale));
+    let defringe = engine.develop.defringe().filter(|_| super::defringe::draws(engine));
+    let haze = engine.develop.local_contrast.filter(lopsy_core::linear_detail::haze_draws).map(|l: LocalContrastSettings| (l.haze, l.pixel_scale));
+    let raw = engine.develop.raw.as_ref().map(|r| (r.settings.clone(), r.controls));
+    let draws = raw.is_some() || !engine.develop.spots.is_empty() || noise.is_some() || defringe.is_some() || haze.is_some();
     if !draws {
         return None;
     }
@@ -80,7 +80,7 @@ pub fn key(engine: &EngineInner) -> Option<SceneKey> {
         stage_one: super::masks::stage_one_key(engine)?,
         raw,
         source: ws.source,
-        spots: engine.spots.clone(),
+        spots: engine.develop.spots.clone(),
         noise,
         defringe,
         haze,
