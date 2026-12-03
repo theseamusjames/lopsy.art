@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { AssetId } from '@lopsy/photos-core/library/types';
 import { setThumbnailView } from '../../app/preview-cache';
 import { useUi } from '../../app/store';
-import { anchorScroll, gridGeometry, renderedRows, scrollToReveal, visibleRange, type GridGeometry } from '../../library/grid-window';
+import { anchorScroll, GRID_GAP, gridGeometry, renderedRows, scrollToReveal, visibleRange, type GridGeometry } from '../../library/grid-window';
 import { gridKeyAction, rowsPerPage } from '../../library/grid-keys';
 import { focusAt, positionOf, selectOne, selectRange, toggleOne } from '../../library/selection';
 import { PhotoTile } from '../PhotoTile/PhotoTile';
@@ -10,7 +10,6 @@ import { TileMenu } from '../TileMenu/TileMenu';
 import { useHasOpenModal } from '@lopsy/ui/a11y/use-layer';
 import styles from './PhotoGrid.module.css';
 
-const GAP = 6;
 const PADDING = 12;
 
 interface PhotoGridProps {
@@ -50,7 +49,6 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
   const thumbSize = useUi((s) => s.thumbSize);
   const selection = useUi((s) => s.selection);
   const setSelection = useUi((s) => s.setSelection);
-  const setGridColumns = useUi((s) => s.setGridColumns);
   const setMode = useUi((s) => s.setMode);
   // The layers that take focus from the grid while they are open: a viewer, a modal dialog or drawer, the Edit view.
   const hasModal = useHasOpenModal();
@@ -59,7 +57,11 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    const measure = () => {
+      setSize({ width: el.clientWidth, height: el.clientHeight });
+      // The store keeps the width for the up and down arrows' step (gridColumnsOf), set as it is measured.
+      useUi.getState().setGridWidth(el.clientWidth - PADDING * 2);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -67,11 +69,9 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
   }, []);
 
   const geometry = useMemo(
-    () => gridGeometry({ width: size.width - PADDING * 2, targetSize: thumbSize, gap: GAP, itemCount: orderedIds.length }),
+    () => gridGeometry({ width: size.width - PADDING * 2, targetSize: thumbSize, gap: GRID_GAP, itemCount: orderedIds.length }),
     [size.width, thumbSize, orderedIds.length],
   );
-
-  useEffect(() => setGridColumns(geometry.columns), [geometry.columns, setGridColumns]);
 
   // Keep the first visible photo in place when the tile size changes.
   const previous = useRef<GridGeometry | null>(null);
@@ -285,7 +285,7 @@ export function PhotoGrid({ orderedIds }: PhotoGridProps) {
               '--grid-height': `${geometry.totalHeight + PADDING * 2}px`,
               '--grid-columns': geometry.columns,
               '--tile-size': `${geometry.tileSize}px`,
-              '--grid-gap': `${GAP}px`,
+              '--grid-gap': `${GRID_GAP}px`,
               '--grid-padding': `${PADDING}px`,
             } as React.CSSProperties
           }

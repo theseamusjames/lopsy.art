@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchorScroll, gridGeometry, renderedRows, scrollToReveal, visibleRange } from './grid-window';
+import { anchorScroll, GRID_GAP, gridColumns, gridGeometry, renderedRows, scrollToReveal, visibleRange } from './grid-window';
 
 describe('gridGeometry', () => {
   it('fits as many columns as the target size allows and stretches tiles', () => {
@@ -94,5 +94,14 @@ describe('renderedRows', () => {
 
   it('ignores an index past the end', () => {
     expect(renderedRows(g, range, 5000)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+  });
+});
+
+describe('gridColumns', () => {
+  it('fits as many tiles of the size asked for as the width holds, at least one, as gridGeometry does', () => {
+    expect(gridColumns(1000, 160)).toBe(gridGeometry({ width: 1000, targetSize: 160, gap: GRID_GAP, itemCount: 10 }).columns);
+    expect(gridColumns(1000, 160)).toBe(6); // (1000 + 6) / (160 + 6) = 6.06
+    expect(gridColumns(0, 160)).toBe(1);
+    expect(gridColumns(100, 400)).toBe(1);
   });
 });
