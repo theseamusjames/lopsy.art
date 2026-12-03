@@ -14,7 +14,7 @@
 
 import { DEFAULT_EXPORT_SETTINGS, type ExportSettings } from '../export/types';
 import { OP_SIZE_BUDGET } from './journal';
-import { groupOfPath, sanitizeRecipeValues, type RecipeGroupId } from './recipe';
+import { groupOfPath, sanitizeRecipeValues, type RecipeGroupId, type RecipePath } from './recipe';
 import type { ExportPreset, Json, Preset } from './types';
 import { isBoundedJson } from './validate';
 
@@ -39,7 +39,7 @@ export class PresetTooLargeError extends Error {
   }
 }
 
-function preset(id: string, name: string, values: Readonly<Record<string, Json>>): Preset {
+function preset(id: string, name: string, values: { readonly [P in RecipePath]?: Json }): Preset {
   const clean = sanitizeRecipeValues(values);
   const groups = [...new Set(Object.keys(clean).map(groupOfPath))].filter((g): g is RecipeGroupId => g !== null);
   return { id: `${BUILT_IN_PREFIX}${id}`, name, groups, values: clean, createdAt: '', deleted: false, builtIn: true };
