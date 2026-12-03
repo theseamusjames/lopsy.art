@@ -639,6 +639,7 @@ export class RealBackend implements PhotosBackend {
       session: unguarded(session),
       previewRenderer: this.previewRenderer,
       ...(extras?.caches ? { originalsCache: extras.caches.originals } : {}),
+      ...this.phoneImport(),
       options: { move: options.move },
     });
     // Its reads wait for sign-in in the session's adapter, as an import's do; the job says so while they do.
@@ -657,6 +658,7 @@ export class RealBackend implements PhotosBackend {
       session: unguarded(session),
       previewRenderer: this.previewRenderer,
       ...(extras?.caches ? { originalsCache: extras.caches.originals } : {}),
+      ...this.phoneImport(),
       // They are already in Originals/.
       options: { move: false },
     });

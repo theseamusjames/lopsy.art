@@ -6,7 +6,7 @@
 
 import type { LibrarySession, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { PreviewCache } from '@lopsy/photos-core/cache/preview-cache';
-import { PREVIEW_SIZES } from '@lopsy/photos-core/import/importer';
+import { PREVIEW_SIZES, storePreviewFile } from '@lopsy/photos-core/import/pipeline';
 import { isPreviewCurrent } from '@lopsy/photos-core/library/pipeline';
 import { PIPELINE_VERSION } from '@lopsy/photos-core/library/recipe';
 import type { EditPreviews } from '../backend';
@@ -43,15 +43,7 @@ export async function storeEditPreviews(
   for (const size of ['thumb', 'screen'] as const) {
     const blob = previews[size];
     const { width, height } = await measure(blob);
-    const stored = await session.adapter.createFile(
-      {
-        parentId: session.layout.previewsId,
-        name: editPreviewName(version.assetId, versionId, size, previews.recipeHash),
-        mimeType: 'image/jpeg',
-        properties: { 'lp.lib': session.libraryId, 'lp.role': 'preview', 'lp.asset': version.assetId },
-      },
-      blob,
-    );
+    const stored = await storePreviewFile(session, version.assetId, editPreviewName(version.assetId, versionId, size, previews.recipeHash), blob);
     await cache?.put(stored.id, blob).catch(() => undefined);
     // Rendered here, so by this build's pipeline.
     refs[size] = { fileId: stored.id, recipeHash: previews.recipeHash, pipeline: PIPELINE_VERSION, width, height };

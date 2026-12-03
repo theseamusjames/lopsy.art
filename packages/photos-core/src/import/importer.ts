@@ -15,9 +15,9 @@
  */
 
 import { findPreset } from '../library/presets';
-import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeFromPaths, recipeHash, recipeToPaths } from '../library/recipe';
+import { DEFAULT_RECIPE, recipeFromPaths, recipeToPaths } from '../library/recipe';
 import type { Recipe } from '../library/recipe';
-import type { AlbumId, AssetId, ImageFormat, LibrarySession, LibraryView, NewAsset, VersionId } from '../library/types';
+import type { AlbumId, AssetId, ImageFormat, LibrarySession, VersionId } from '../library/types';
 import { DRIVE_FULL_MESSAGE, isStorageError } from '../storage/errors';
 import { shownMessage } from '../shown-message';
 import type { FileId, StoredFile } from '../storage/types';
@@ -25,16 +25,37 @@ import { defaultImportLocks, importLockName } from './claim-locks';
 import type { ImportLocks } from './claim-locks';
 import { ensureFolderPath, originalsFolderSegments, uniqueName } from './folders';
 import type { FolderCache } from './folders';
-import { sha256Hex } from './hash';
-import { inspectImage } from './inspect';
-import { renderImportPreviews, type RenderedPreview } from './render-previews';
-import { PAIRED_PICTURE_FORMATS, isRawJpegPair, pairCandidatesByName } from './pairs';
+import { renderImportPreviews } from './render-previews';
+import { pairCandidatesByName } from './pairs';
 import type { PairableFile } from './pairs';
+import {
+  addOriginal,
+  ByteBudget,
+  deferred,
+  firstThese,
+  ImportStopped as Stopped,
+  isStopSignal,
+  LibraryShaIndex,
+  LOPSY_DOCUMENT,
+  MAX_ORIGINAL_BYTES,
+  MAX_READ_BYTES,
+  NOT_A_PHOTO,
+  pairable,
+  pairWithRaw,
+  PAIR_HALF,
+  planSidecars,
+  PREVIEW_SIZES,
+  readFile,
+  SIDECAR_UNREADABLE,
+  storeImportPreview,
+  TOO_LARGE,
+  type Deferred,
+} from './pipeline';
 import type { ImportItemRecord, ImportJobRecord, ImportQueueStore } from './queue-store';
 import { InterruptedIndex, type InterruptedMatch } from './interrupted';
 import type { StagingStore } from './staging';
 import type { OriginalsCache } from '../cache/originals-cache';
-import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars, sidecarCameraProfiles } from '../xmp/sidecars';
+import { applySidecarFile, applySidecarToExisting, sidecarCameraProfiles } from '../xmp/sidecars';
 import { ROLES, storageTags } from '../library/layout';
 import { ItemBoard, queuedItem, TERMINAL_STATES, type ImportItemEvent } from './item';
 import { problem } from '../problem';
@@ -42,42 +63,7 @@ import type { EmbeddedPreview, ImageMetadata, ImportJob, ImportNote, ImportOptio
 
 export const DEFAULT_IMPORT_OPTIONS: ImportOptions = { skipDuplicates: true, rawPlusJpeg: 'both', concurrency: 3 };
 
-/** Spec 6.8: originals over 1 GB are refused in 1.0. */
-export const MAX_ORIGINAL_BYTES = 1024 * 1024 * 1024;
 
-export const PREVIEW_SIZES = { thumb: 512, screen: 2048 } as const;
-
-/** The refusals both import jobs make, by code (import/item.ts). */
-export const NOT_A_PHOTO = problem('not-a-photo', 'Not a supported photo format');
-export const TOO_LARGE = problem('too-large', 'Larger than 1 GB');
-export const LOPSY_DOCUMENT = problem('lopsy-document', 'Lopsy documents are not imported as photos');
-export const PAIR_HALF = problem('pair-half', 'The JPEG of a RAW+JPEG pair, left out: the import keeps only the RAW');
-export const SIDECAR_UNREADABLE = problem('sidecar-unreadable', 'Its XMP sidecar could not be read');
-
-/**
- * How many bytes of whole files an import holds in memory at once to hash
- * and inspect them; a file larger than this is read alone. A phone passes
- * 0 (`ImportContext.readBytes`): one file at a time.
- */
-export const MAX_READ_BYTES = 150 * 1024 * 1024;
-
-/** Work that holds `bytes` in memory, run while the held total stays within a limit (one piece always runs). */
-class ByteBudget {
-  private used = 0;
-  private readonly waiting: (() => void)[] = [];
-  constructor(private readonly limit: number) {}
-
-  async with<T>(bytes: number, run: () => Promise<T>): Promise<T> {
-    while (this.used > 0 && this.used + bytes > this.limit) await new Promise<void>((resolve) => this.waiting.push(resolve));
-    this.used += bytes;
-    try {
-      return await run();
-    } finally {
-      this.used -= bytes;
-      for (const wake of this.waiting.splice(0)) wake();
-    }
-  }
-}
 
 /** How far the preparers may stage ahead of the uploads: files waiting for upload, and their bytes (one file is always allowed). */
 export const MAX_STAGED_AHEAD = { files: 20, bytes: 2 * 1024 ** 3 } as const;
@@ -157,18 +143,6 @@ export function uploadResumeKey(libraryId: string, assetId: AssetId): string {
   return `${libraryId}:${assetId}`;
 }
 
-interface Deferred<T> {
-  readonly promise: Promise<T>;
-  resolve(value: T): void;
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve: (value: T) => void = () => {};
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
 
 /** What a resumed item already settled before the reload. */
 interface Settled {
@@ -235,12 +209,6 @@ interface Prepared {
   /** An earlier copy of the same file in this job; this one waits for it at upload. */
   readonly earlierCopy: Work | null;
   readonly unstagedNote: ImportNote | null;
-}
-
-class Stopped extends Error {
-  constructor() {
-    super('Stopped');
-  }
 }
 
 /** An upload failure worth trying again, that is not a StorageError. */
@@ -324,18 +292,13 @@ function newItemRecord(spec: WorkSpec, index: number): ImportItemRecord {
 export function startImport(files: readonly File[], ctx: ImportContext): ImportJob {
   const options: ImportOptions = { ...DEFAULT_IMPORT_OPTIONS, ...ctx.options };
   const now = ctx.now ?? (() => new Date());
-  const applySidecars = options.applySidecars ?? true;
-  const match = matchSidecars(files.map((f) => f.name));
+  const sidecars = planSidecars(
+    files.map((f) => f.name),
+    options.applySidecars ?? true,
+  );
   const specs: WorkSpec[] = files.map((file, index) => {
-    let skipReason: ImportSkip | null = null;
-    if (isSidecarName(file.name)) {
-      const image = match.imageFor.get(index);
-      const imageName = image === null || image === undefined ? null : (files[image]?.name ?? null);
-      if (imageName === null) skipReason = problem('sidecar-unmatched', 'XMP sidecar with no matching photo');
-      else if (applySidecars) skipReason = problem('sidecar-applied', `XMP sidecar, applied to ${imageName}`);
-      else skipReason = problem('sidecar-not-applied', `XMP sidecar for ${imageName}, not applied`);
-    }
-    const sidecarIndex = match.sidecarFor.get(index);
+    const skipReason: ImportSkip | null = sidecars.skip.get(index) ?? null;
+    const sidecarIndex = sidecars.sidecarFor.get(index);
     return {
       content: file,
       fileName: file.name,
@@ -343,7 +306,7 @@ export function startImport(files: readonly File[], ctx: ImportContext): ImportJ
       lastModified: file.lastModified,
       assetId: crypto.randomUUID(),
       settled: null,
-      sidecar: applySidecars && sidecarIndex !== undefined ? (files[sidecarIndex] ?? null) : null,
+      sidecar: sidecarIndex !== undefined ? (files[sidecarIndex] ?? null) : null,
       skipReason,
       uploadStarted: false,
     };
@@ -587,6 +550,7 @@ function runJob(setup: JobSetup): ImportJob {
   const { jobId, session, previewRenderer, options, now, queueStore, staging } = setup;
   const concurrency = Math.max(1, Math.floor(options.concurrency) || 1);
   const readBudget = new ByteBudget(setup.readBytes);
+  const library = new LibraryShaIndex(session);
   const abort = new AbortController();
   let stopping: 'cancel' | 'pause' | null = null;
   const PAUSED: ImportNote = problem('paused', 'Paused');
@@ -696,18 +660,7 @@ function runJob(setup: JobSetup): ImportJob {
     await unstage(work);
   };
 
-  // Duplicate checks: the library's non-deleted assets, rebuilt when the view changes, plus this batch.
-  let indexedView: LibraryView | null = null;
-  let libraryBySha = new Map<string, AssetId>();
-  const existingAsset = (sha: string): AssetId | null => {
-    const view = session.getView();
-    if (view !== indexedView) {
-      libraryBySha = new Map();
-      for (const asset of view.assets.values()) if (!asset.deleted) libraryBySha.set(asset.sha256, asset.id);
-      indexedView = view;
-    }
-    return libraryBySha.get(sha) ?? null;
-  };
+  // Duplicate checks: the library (`library`), plus this batch.
   const batchBySha = new Map<string, Work>();
 
   // Folder IDs and the names already used in each folder.
@@ -749,68 +702,21 @@ function runJob(setup: JobSetup): ImportJob {
   const renderPreviews = (preview: EmbeddedPreview | null, format: ImageFormat | null) =>
     renderImportPreviews(previewRenderer, preview, format, PREVIEW_SIZES);
 
-  // Previews are made from the camera's JPEG, not from the recipe, so they
-  // carry the default recipe's hash: a preset applied at import then shows
-  // them as stale until the engine renders the edit. They stand in for the
-  // default recipe on this build's pipeline, so they record it: a later
-  // pipeline renders them again, as it does every preview made before it.
-  const previewRecipeHash = recipeHash(DEFAULT_RECIPE);
-
-  const uploadPreview = async (assetId: AssetId, versionId: VersionId, size: 'thumb' | 'screen', preview: RenderedPreview) => {
-    const stored = await session.adapter.createFile(
-      {
-        parentId: session.layout.previewsId,
-        name: `${assetId}.${versionId}.${PREVIEW_SIZES[size]}.jpg`,
-        mimeType: 'image/jpeg',
-        properties: storageTags(session.libraryId, ROLES.preview, { 'lp.asset': assetId }),
-      },
-      preview.blob,
-      // Not aborted by Stop or Pause: the photo is in the library, and its previews are small.
-    );
-    session.setPreviews(versionId, {
-      [size]: {
-        fileId: stored.id,
-        recipeHash: previewRecipeHash,
-        pipeline: PIPELINE_VERSION,
-        width: preview.width,
-        height: preview.height,
-      },
-    });
-  };
-
-  const addToLibrary = (work: Work, metadata: ImageMetadata, sha: string, fileId: FileId, pairedWith: AssetId | null) => {
-    const asset: NewAsset = {
-      id: work.assetId,
-      kind: 'original',
+  const addToLibrary = (work: Work, metadata: ImageMetadata, sha: string, fileId: FileId, pairedWith: AssetId | null) =>
+    addOriginal(session, {
+      assetId: work.assetId,
       fileId,
-      sha256: sha,
+      sha,
       fileName: work.fileName,
       byteSize: work.byteSize,
-      format: metadata.format,
-      mimeType: metadata.mimeType,
-      capturedAt: metadata.capturedAt,
+      metadata,
       importedAt: now().toISOString(),
       importId: jobId,
-      width: metadata.width,
-      height: metadata.height,
-      orientation: metadata.orientation,
-      camera: metadata.camera,
-      lens: metadata.lens,
-      exposure: metadata.exposure,
-      gps: metadata.gps,
       pairedWith,
-      source: null,
-      renderFileId: null,
-      ...(setup.recipe ? { recipe: setup.recipe } : {}),
-      ...(setup.keywords ? { keywords: setup.keywords } : {}),
-    };
-    const added = session.addAsset(asset);
-    if (setup.albumId !== null) {
-      const albumId = setup.albumId;
-      session.withoutLibraryHistory(() => session.setAlbumMember(albumId, added.assetId, true));
-    }
-    return added;
-  };
+      recipe: setup.recipe,
+      keywords: setup.keywords,
+      albumId: setup.albumId,
+    });
 
   /** A resumed item's original that reached storage before the reload. */
   const findStoredOriginal = async (work: Work, sha: string): Promise<StoredFile | null> => {
@@ -854,7 +760,7 @@ function runJob(setup: JobSetup): ImportJob {
       const match = found?.take({ name: work.fileName, size: work.byteSize, lastModified: work.lastModified }, session.getView()) ?? null;
       if (match?.existing) {
         const asset = session.getView().assets.get(match.existing);
-        if (asset) work.read.resolve({ id: String(index), name: work.fileName, format: asset.format, capturedAt: asset.capturedAt });
+        if (asset) work.read.resolve(pairable(index, work.fileName, asset));
         await endEarly(work, { type: 'duplicate', assetId: match.existing, note: null }, match.existing);
         return null;
       }
@@ -879,10 +785,7 @@ function runJob(setup: JobSetup): ImportJob {
     // The one read of the whole file into memory: its hash, its facts and where its preview lies. Files held at once are
     // bounded by bytes (readBudget), and the preview is a slice of the file itself, so nothing reads it again for it.
     const content = work.content;
-    const { sha, inspected } = await readBudget.with(work.byteSize, async () => {
-      const bytes = new Uint8Array(await content.arrayBuffer());
-      return { sha: await sha256Hex(bytes), inspected: inspectImage(bytes, content) };
-    });
+    const { sha, inspected } = await readBudget.with(work.byteSize, () => readFile(content));
     checkCancelled();
     if (work.settled && work.settled.sha256 !== sha) {
       const reason = problem('staged-copy-damaged', 'Its staged copy on this device is damaged; import the file again');
@@ -899,11 +802,11 @@ function runJob(setup: JobSetup): ImportJob {
       await endEarly(work, { type: 'refused', reason: LOPSY_DOCUMENT }, null);
       return null;
     }
-    work.read.resolve({ id: String(index), name: work.fileName, format: metadata.format, capturedAt: metadata.capturedAt });
+    work.read.resolve(pairable(index, work.fileName, metadata));
 
     let earlierCopy: Work | null = null;
     if (options.skipDuplicates) {
-      const existing = existingAsset(sha);
+      const existing = library.find(sha);
       if (existing !== null && existing !== work.assetId) {
         const note = work.sidecar ? await applySidecarToExisting(session, existing, work.sidecar, cameraProfiles) : null;
         await endEarly(work, { type: 'duplicate', assetId: existing, note }, existing);
@@ -920,18 +823,13 @@ function runJob(setup: JobSetup): ImportJob {
 
     let pairCandidate: AssetId | null = work.settled?.pairedWith ?? work.pairHint;
     const rawIndex = pairOf.get(String(index));
-    const rawWork = rawIndex === undefined ? undefined : works[Number(rawIndex)];
-    if (!work.settled && rawWork && PAIRED_PICTURE_FORMATS.has(metadata.format)) {
-      const raw = await rawWork.read.promise;
-      const self: PairableFile = { id: String(index), name: work.fileName, format: metadata.format, capturedAt: metadata.capturedAt };
-      if (raw && isRawJpegPair(raw, self)) {
-        if (options.rawPlusJpeg === 'raw-only') {
-          await endEarly(work, { type: 'skipped', reason: PAIR_HALF }, null);
-          return null;
-        }
-        pairCandidate = rawWork.assetId;
-      }
+    const rawWork = rawIndex === undefined || work.settled ? undefined : works[Number(rawIndex)];
+    const paired = await pairWithRaw(pairable(index, work.fileName, metadata), rawWork?.read.promise, options.rawPlusJpeg);
+    if (paired === 'skip') {
+      await endEarly(work, { type: 'skipped', reason: PAIR_HALF }, null);
+      return null;
     }
+    if (paired === 'pair' && rawWork) pairCandidate = rawWork.assetId;
     const partner = pairCandidate === null ? undefined : worksByAssetId.get(pairCandidate);
     if (partner && partner !== work) await partner.preparedSignal.promise;
     checkCancelled();
@@ -1065,7 +963,8 @@ function runJob(setup: JobSetup): ImportJob {
       // A photo in the library gets its previews even when the job is stopped or paused meanwhile (they are small, and
       // not aborted): a stopped job only stops waiting for one (waiting for sign-in, say), which lands when it can.
       try {
-        await orStopped(uploadPreview(assetId, versionId, size, preview));
+        // Not aborted by Stop or Pause: the photo is in the library, and its previews are small.
+        await orStopped(storeImportPreview(session, assetId, versionId, size, preview));
       } catch (error) {
         if (!(error instanceof Stopped)) note = problem('preview-not-uploaded', `Preview not uploaded: ${errorMessage(error)}`);
       }
@@ -1074,8 +973,7 @@ function runJob(setup: JobSetup): ImportJob {
     return assetId;
   };
 
-  const isStopped = (error: unknown) =>
-    error instanceof Stopped || (isStorageError(error) && error.code === 'aborted') || stopping !== null;
+  const isStopped = (error: unknown) => isStopSignal(error) || stopping !== null;
 
   const failed = async (work: Work, error: unknown) => {
     const stopped = isStopped(error);
@@ -1144,7 +1042,7 @@ function runJob(setup: JobSetup): ImportJob {
     const partner = candidate ? worksByAssetId.get(candidate) : undefined;
     if (partner) partners.add(partner.index);
   }
-  const prepareQueue = [...works.filter((w) => partners.has(w.index)), ...works.filter((w) => !partners.has(w.index))];
+  const prepareQueue = firstThese(works, partners);
   // Which works a stage is busy with, so Stop's clean-up waits for just those to let go (they are aborted), not for the rest.
   const busy = new Map<Work, Deferred<void>>();
   const occupy = (work: Work) => busy.set(work, deferred<void>());

@@ -8,7 +8,7 @@
 
 import { engineReason, formatFromName, type FileError, type FileFormat } from '@lopsy/tracking/file-error';
 import type { ImportItem, ImportItemRefused } from '@lopsy/photos-core/import/types';
-import { MAX_ORIGINAL_BYTES } from '@lopsy/photos-core/import/importer';
+import { MAX_ORIGINAL_BYTES } from '@lopsy/photos-core/import/pipeline';
 import { cannotDecodeSentence, noPreviewNote, type BrowserDecodedFormat } from '@lopsy/photos-core/import/browser-decode';
 import { PHOTO_FORMATS, RAW_FORMATS, type ImageFormat } from '@lopsy/photos-core/library/formats';
 import type { FullSizeOutcome } from '../engine/full-size';
