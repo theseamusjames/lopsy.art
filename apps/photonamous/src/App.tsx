@@ -13,6 +13,7 @@ import { lazyNamed, loadEditSlot, whenIdle } from './app/lazy';
 import { AppStatusBar } from './components/AppStatusBar/AppStatusBar';
 import { refreshInterruptedImport } from './import/interrupted-refresh';
 import { startImportJob } from './app/import-job';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import styles from './App.module.css';
 
 const EditSlot = lazyNamed(loadEditSlot);
@@ -66,7 +67,7 @@ export function App() {
           return useUi.getState().setConnecting(null);
         }
         console.warn('Could not open the library', error);
-        const message = error instanceof Error ? error.message : String(error);
+        const message = messageOf(error);
         useUi.getState().setConnecting(null, `The library could not be opened: ${message}`);
       });
   }, []);

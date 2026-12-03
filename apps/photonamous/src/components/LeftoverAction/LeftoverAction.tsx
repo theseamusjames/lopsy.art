@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { FileId } from '@lopsy/photos-core/storage/types';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { getBackend } from '../../app/backend-registry';
 import { useSession } from '../../app/hooks';
 import { showErrorToast, showToast } from '../../app/toasts';
@@ -25,7 +26,7 @@ export function LeftoverAction({ leftovers, disabled = false, onDone }: Leftover
       const moved = await getBackend().trashLeftovers(session, leftovers);
       showToast(`Moved ${plural(moved, 'original')} of deleted photos to the trash.`);
     } catch (e) {
-      showErrorToast(e instanceof Error ? e.message : String(e));
+      showErrorToast(messageOf(e));
     } finally {
       setBusy(false);
       onDone();

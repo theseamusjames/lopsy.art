@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { AssetId } from '@lopsy/photos-core/library/types';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { getBackend } from '../../app/backend-registry';
 import { isMac, useLibraryView, useOrderedIds, usePairPartners, useSession } from '../../app/hooks';
 import { rememberDelete, selectAfterRemoval, undoDelete } from '../../app/commands';
@@ -53,7 +54,7 @@ export function DeleteDialog({ ids }: { readonly ids: readonly AssetId[] }) {
         run: () => void undoDelete(removed),
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
       setBusy(false);
     }
   };

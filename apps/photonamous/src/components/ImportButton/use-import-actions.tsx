@@ -4,6 +4,7 @@ import { getBackend } from '../../app/backend-registry';
 import { loadDriveAddMode, loadDrivePicker, saveDrivePicker } from '../../app/device-settings';
 import { showErrorToast } from '../../app/toasts';
 import { startImportJob } from '../../app/import-job';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { useUi } from '../../app/store';
 import { canPickFolder } from '../../import/collect-files';
 import { blocksCrossSiteCookies, chooseDrivePicker, type DrivePicker } from '../../import/drive-picker';
@@ -43,7 +44,7 @@ export function useImportActions(): ImportActions {
       .then((job) => {
         if (job) startImportJob(session, job);
       })
-      .catch((error: unknown) => showErrorToast(`Adding from Google Drive failed: ${error instanceof Error ? error.message : String(error)}`))
+      .catch((error: unknown) => showErrorToast(`Adding from Google Drive failed: ${messageOf(error)}`))
       .finally(() => setPagePicker((open) => (open === inPage ? null : open)));
   };
 

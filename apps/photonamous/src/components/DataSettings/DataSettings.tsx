@@ -7,6 +7,7 @@ import type { DeviceInfo } from '../../app/backend';
 import { useSession } from '../../app/hooks';
 import { useUi } from '../../app/store';
 import { startImportJob } from '../../app/import-job';
+import { messageOf } from '@lopsy/photos-core/message-of';
 import { clearPreviewCache } from '../../app/preview-cache';
 import { describeHealth } from '../../app/device-settings';
 import { formatBytes, plural } from '../../import/import-summary';
@@ -92,7 +93,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
     getBackend()
       .setKeepOriginals(session, mode)
       .then(onDeviceChange)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => setError(messageOf(e)));
   };
 
   const clear = async () => {
@@ -102,7 +103,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
       .then(
         () => true,
         (e: unknown) => {
-          setError(e instanceof Error ? e.message : String(e));
+          setError(messageOf(e));
           return false;
         },
       );
@@ -118,7 +119,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
     try {
       setReport(await getBackend().checkLibrary(session));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
     } finally {
       setChecking(false);
       // A Restore or Move button that had focus may have gone with what it fixed.
@@ -132,7 +133,7 @@ export function DataSettings({ device, onDeviceChange }: DataSettingsProps) {
     try {
       await getBackend().restoreOriginals(session, report.trashed);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
     }
     await check();
   };
