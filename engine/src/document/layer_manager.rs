@@ -38,6 +38,7 @@ pub fn add_layer(engine: &mut EngineInner, desc: LayerDesc) -> Result<(), String
 }
 
 pub fn remove_layer(engine: &mut EngineInner, layer_id: &str) {
+    crate::photo::forget(engine, layer_id);
     if let Some(tex) = engine.layer_textures.remove(layer_id) {
         engine.texture_pool.release(tex);
     }
@@ -1770,7 +1771,7 @@ pub const EMPTY_SNAPSHOT: u32 = u32::MAX;
 /// Copy `src` into `dst` (both `w × h`) texel for texel. Undo snapshots
 /// must come back bit-exact, which a filtered blit does not guarantee on a
 /// large texture (#1741).
-fn copy_texture_exact(engine: &EngineInner, src: TextureHandle, dst: TextureHandle, w: u32, h: u32) {
+pub(crate) fn copy_texture_exact(engine: &EngineInner, src: TextureHandle, dst: TextureHandle, w: u32, h: u32) {
     let _ = engine.pass(&engine.shaders.copy_exact, ())
         .texture("u_tex", src)
         .viewport(0, 0, w as i32, h as i32)

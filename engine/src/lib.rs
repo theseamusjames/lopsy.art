@@ -11,4 +11,5 @@ pub mod develop;
 pub mod document;
 pub mod engine;
 pub mod commands;
+pub mod photo;
 pub mod task;

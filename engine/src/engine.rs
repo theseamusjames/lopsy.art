@@ -290,6 +290,8 @@ pub struct EngineInner {
     pub liquify_disp_texture: Option<TextureHandle>,
     // Multi-layer transform session (see layer_transform_gpu)
     pub layer_transform: Vec<crate::document::layer_transform_gpu::LayerTransformSlot>,
+    /// The photo layers' kept copies of their framed images (`photo`).
+    pub photos: crate::photo::Photos,
     /// Per-document image adjustments — exposure/contrast/highlights/
     /// shadows/whites/blacks/vignette/saturation/vibrance plus curves and
     /// levels LUTs. Applied on the compositor's final pass, not baked into
@@ -436,6 +438,7 @@ impl EngineInner {
             mask_filter_target: None,
             liquify_disp_texture: None,
             layer_transform: Vec::new(),
+            photos: Default::default(),
             adjustments: ImageAdjustmentState::default(),
             develop: Default::default(),
             screen_is_display_p3: false,
