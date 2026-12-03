@@ -12,6 +12,7 @@ import { setAlbumItems } from '../../app/commands';
 import { LIMITS } from '@lopsy/photos-core/library/validate';
 import { albumCounts, isHiddenPairHalf, sameCollection, sidebarCounts, type Collection } from '../../library/asset-query';
 import { isLongList, shortList } from '../../library/short-list';
+import { InlineNameField } from '@lopsy/ui/InlineNameField';
 import { IconButton } from '../IconButton/IconButton';
 import styles from './Sidebar.module.css';
 
@@ -64,9 +65,8 @@ export function Sidebar() {
       else next.add(key);
       return next;
     });
-  const renameSearch = (id: string, next: string) => {
-    const trimmed = next.trim();
-    if (trimmed !== '') writeSavedSearches(session, saved.map((x) => (x.id === id ? { ...x, name: trimmed } : x)));
+  const renameSearch = (id: string, name: string) => {
+    writeSavedSearches(session, saved.map((x) => (x.id === id ? { ...x, name } : x)));
     setRenamingSearch(null);
   };
   const albums = useMemo(
@@ -103,41 +103,27 @@ export function Sidebar() {
     );
   };
 
-  const commit = () => {
-    const name = draft.trim();
-    if (name !== '') {
-      if (editing === 'new') {
-        const id = session.createAlbum(name);
-        setCollection({ kind: 'album', albumId: id });
-      } else if (editing !== null) {
-        session.renameAlbum(editing, name);
-      }
+  const commit = (name: string) => {
+    if (editing === 'new') {
+      const id = session.createAlbum(name);
+      setCollection({ kind: 'album', albumId: id });
+    } else if (editing !== null) {
+      session.renameAlbum(editing, name);
     }
     setEditing(null);
-    setDraft('');
   };
 
+  /** The album's name as it starts (`draft`: its name, or none for a new one). */
   const nameInput = (
-    <input
+    <InlineNameField
+      key={editing ?? 'none'}
       className={styles.input}
-      autoFocus
-      value={draft}
+      initial={draft}
       placeholder="Album name"
-      aria-label="Album name"
+      label="Album name"
       maxLength={LIMITS.stringLength}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          // The rest of the key press is not for whatever takes focus next: in a phone's drawer, which a new album closes, that is the button that opens it.
-          e.preventDefault();
-          commit();
-        }
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          setEditing(null);
-        }
-      }}
+      onCommit={commit}
+      onCancel={() => setEditing(null)}
     />
   );
 
@@ -234,19 +220,13 @@ export function Sidebar() {
         {shortList(saved, isAll('saved'), (search) => search.id === renamingSearch || (collection.kind === 'saved' && collection.searchId === search.id)).map((search) =>
           renamingSearch === search.id ? (
             <div key={search.id} className={styles.editRow}>
-              <input
+              <InlineNameField
                 className={styles.input}
-                autoFocus
-                defaultValue={search.name}
-                aria-label="Saved search name"
-                onBlur={(e) => renameSearch(search.id, e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') e.currentTarget.blur();
-                  if (e.key === 'Escape') {
-                    e.stopPropagation();
-                    setRenamingSearch(null);
-                  }
-                }}
+                initial={search.name}
+                label="Saved search name"
+                maxLength={LIMITS.stringLength}
+                onCommit={(name) => renameSearch(search.id, name)}
+                onCancel={() => setRenamingSearch(null)}
               />
             </div>
           ) : (

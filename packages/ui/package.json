@@ -10,6 +10,7 @@
     "./Menu": "./src/Menu/Menu.tsx",
     "./menu-side": "./src/Menu/menu-side.ts",
     "./Drawer": "./src/Drawer/Drawer.tsx",
+    "./InlineNameField": "./src/InlineNameField/InlineNameField.tsx",
     "./PointCurveEditor": "./src/PointCurveEditor/PointCurveEditor.tsx",
     "./ZoomReadout": "./src/ZoomReadout/ZoomReadout.tsx",
     "./StatusBar": "./src/StatusBar/StatusBar.tsx",
