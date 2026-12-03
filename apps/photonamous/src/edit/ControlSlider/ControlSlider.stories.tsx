@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { DEFAULT_RECIPE } from '@lopsy/photos-core/library/recipe';
-import { applyChanges, GROUPS, type ControlDef } from '../edit-controls';
+import { applyChanges, GROUPS, numberAt, type ControlDef } from '../edit-controls';
 import { ControlSlider } from './ControlSlider';
 
 const meta: Meta<typeof ControlSlider> = {
@@ -16,7 +16,7 @@ function Demo({ control }: { readonly control: ControlDef }) {
   const set = (c: ControlDef, v: number) => setRecipe((r) => applyChanges(r, { [c.path]: v }));
   return (
     <div style={{ width: 280 }}>
-      <ControlSlider control={control} recipe={recipe} facts={null} disabled={false} onChange={set} onCommit={set} />
+      <ControlSlider control={control} value={numberAt(recipe, control.path, null)} facts={null} disabled={false} onChange={set} onCommit={set} />
     </div>
   );
 }

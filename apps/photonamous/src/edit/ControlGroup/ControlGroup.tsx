@@ -5,7 +5,7 @@ import type { SliderReadout } from '../EditSlider/EditSlider';
 import { ControlSlider } from '../ControlSlider/ControlSlider';
 import { SectionReset } from '../SectionReset/SectionReset';
 import { EditSection, type SectionHide } from '../EditSection/EditSection';
-import { isGroupDefault, type ControlDef, type GroupDef } from '../edit-controls';
+import { isGroupDefault, numberAt, type ControlDef, type GroupDef } from '../edit-controls';
 import styles from './ControlGroup.module.css';
 
 export interface ControlGroupProps {
@@ -79,9 +79,8 @@ export function ControlGroup({ group, recipe, facts, isDisabled, isOpen, onToggl
             <ControlSlider
               key={control.path}
               control={control}
-              recipe={recipe}
+              value={values?.[control.path] ?? numberAt(recipe, control.path, facts)}
               facts={facts}
-              value={values?.[control.path]}
               readout={displays?.[control.path]}
               disabled={isDisabled || controlNote !== undefined}
               onChange={onChange}

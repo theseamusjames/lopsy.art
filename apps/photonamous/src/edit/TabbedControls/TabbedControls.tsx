@@ -56,7 +56,7 @@ export function TabbedControls({ title, tabs, sharedControls = [], recipe, isDis
       <ControlSlider
         key={control.path}
         control={control}
-        recipe={recipe}
+        value={numberAt(recipe, control.path, null)}
         facts={null}
         readout={isFine ? fineReadout(rangeOf(control.path)) : undefined}
         disabled={isDisabled}

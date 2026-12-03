@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
 import type { Area, Recipe } from '@lopsy/photos-core/library/recipe';
-import { areaEffectResetChanges, type AreaExtraDef, type ControlDef } from '../edit-controls';
+import { areaEffectResetChanges, numberAt, type AreaExtraDef, type ControlDef } from '../edit-controls';
 import { CurvesControls } from '../CurvesControls/CurvesControls';
 import { ColorCurvesControls } from '../ColorCurvesControls/ColorCurvesControls';
 import { ControlSlider } from '../ControlSlider/ControlSlider';
@@ -10,7 +10,7 @@ import styles from './MaskPanel.module.css';
 
 /** One of a mask's sliders. A mask's own sliders have no photo default: its sharpening and noise reduction start at none. */
 export function MaskSlider({ control, recipe, isOff, edits }: { readonly control: ControlDef; readonly recipe: Recipe; readonly isOff: boolean; readonly edits: MaskEdits }) {
-  return <ControlSlider control={control} recipe={recipe} facts={null} disabled={isOff} onChange={edits.onChange} onCommit={edits.onCommit} />;
+  return <ControlSlider control={control} value={numberAt(recipe, control.path, null)} facts={null} disabled={isOff} onChange={edits.onChange} onCommit={edits.onCommit} />;
 }
 
 export interface MaskExtraProps {
