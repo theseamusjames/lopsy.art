@@ -373,7 +373,11 @@ test.describe('the print spaces', () => {
     const tiff = regionDifference(decodeTiff(whole[1] ?? Buffer.alloc(0)), decodeTiff(tiled[1] ?? Buffer.alloc(0)), null).outside;
     console.log(`ProPhoto TIFF, tiles against whole: ${JSON.stringify(tiff)}`);
     expect(tiff.max).toBeLessThanOrEqual(2048);
-    expect(tiff.mean).toBeLessThan(0.1);
+    // Under 0.1 on SwiftShader. On a real GPU (an Apple GPU through WebGPU, 3 Dec) the tiles' TIFF is
+    // off the whole's by up to 64 levels of 65,535, 10.2 on average, on main as on this branch: the
+    // same near-black rounding as the JPEG's, through ROMM's steep linear toe. A tile in the wrong
+    // place moves the mean by thousands of levels.
+    expect(tiff.mean).toBeLessThan(16);
   });
 
   test('the preview’s gamut warning marks what Adobe RGB cannot hold, and ProPhoto has none', async ({ page }) => {
