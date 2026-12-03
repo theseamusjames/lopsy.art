@@ -75,6 +75,7 @@ import { addPrintProfile, readPrintProfile, removePrintProfile, type NewPrintPro
 import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import { guardSession, unguarded, writeRefusal } from '../guard-session';
 import { flagSignInWait, signInAdapter, withStorage } from './sign-in-adapter';
+import { EditedHere, recordEdits } from './edited-here';
 import { fileMovesMessage, trashAssets, untrashAssets } from './trash-assets';
 import { FileMoves, IndexedDbFileMoveStore, MemoryFileMoveStore, type FileMoveStore, type FileMovesProgress } from './file-moves';
 import { dismissToast, showErrorToast, showToast } from '../toasts';
@@ -105,6 +106,8 @@ interface SessionExtras {
   readonly uploads: PreviewUploads;
   /** Stops retrying the waiting uploads when the network comes back. */
   readonly stopOnline: () => void;
+  /** Versions this page changed the recipe of lately: the background previews take them first, and leave others' to them. */
+  readonly editedHere: EditedHere;
 }
 
 /**
@@ -257,6 +260,7 @@ export class RealBackend implements PhotosBackend {
       },
       // The Edit view owns the GPU while it is open.
       isPaused: () => useUi.getState().editing !== null,
+      editedHere: (versionId) => this.extras.get(session)?.editedHere.has(versionId) === true,
     });
     let editing = useUi.getState().editing !== null;
     const unsubscribeUi = useUi.subscribe((state) => {
@@ -310,7 +314,8 @@ export class RealBackend implements PhotosBackend {
       signInAdapter(opened.adapter, opened.tokenSource, () => writeRefusal(plain)),
       opened.tokenSource,
     );
-    const session = guardSession(library, (message) => showErrorToast(message));
+    const editedHere = new EditedHere();
+    const session = guardSession(recordEdits(library, editedHere), (message) => showErrorToast(message));
     const rootId = kind === 'local-folder' ? await opened.adapter.getRoot().then((r) => r.id, () => null) : null;
     const accountId = cacheAccountId(kind, opened.owner, rootId);
     const [caches, staging, queue] = await Promise.all([
@@ -343,6 +348,7 @@ export class RealBackend implements PhotosBackend {
       moves,
       uploads,
       stopOnline,
+      editedHere,
     });
     if (kind === 'google-drive' && caches) void this.applyKeepOriginals(session, loadKeepOriginals()).catch(() => undefined);
     setPreviewSource(caches ? { read: (s, ref) => caches.previews.readPreview(s.adapter, ref.fileId) } : null);
@@ -505,6 +511,8 @@ export class RealBackend implements PhotosBackend {
       options,
       ...(extras?.queue ? { queueStore: extras.queue } : {}),
       ...(extras?.staging ? { staging: extras.staging } : {}),
+      // A photo just stored is on the device already: a preset at import renders it without downloading it back.
+      ...(extras?.caches ? { originalsCache: extras.caches.originals } : {}),
     });
     return flagSignInWait(job, extras?.tokenSource ?? null);
   }
@@ -517,6 +525,7 @@ export class RealBackend implements PhotosBackend {
       previewRenderer: this.previewRenderer,
       queueStore: extras.queue,
       ...(extras.staging ? { staging: extras.staging } : {}),
+      ...(extras.caches ? { originalsCache: extras.caches.originals } : {}),
     });
     return job ? flagSignInWait(job, extras.tokenSource) : null;
   }

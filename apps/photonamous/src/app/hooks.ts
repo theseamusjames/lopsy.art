@@ -259,7 +259,11 @@ export function useAwaitsPreviews(version: Version | undefined): boolean {
     refresher ? (l) => refresher.subscribe(l) : noSubscribe,
     () => (refresher && version ? refresher.hasFailed(version.id) : false),
   );
-  return refresher !== null && version !== undefined && !failed && awaitsPreviews(view, version);
+  const awaits = refresher !== null && version !== undefined && !failed && awaitsPreviews(view, version);
+  // A tile on screen asks for its render: it goes ahead of the background's budget (review 2.6).
+  const versionId = version?.id;
+  useEffect(() => (awaits && refresher && versionId !== undefined ? refresher.want(versionId) : undefined), [awaits, refresher, versionId]);
+  return awaits;
 }
 
 /** The All download's progress (Keep originals), or null when it is not running for this library. */

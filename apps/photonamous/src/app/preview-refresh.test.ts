@@ -72,6 +72,7 @@ function harness(session: LibrarySession, render?: PreviewRefresherOptions['rend
     source: session,
     isPaused: () => h.paused,
     schedule: (task) => tasks.push(task),
+    minScanGapMs: 0,
     render:
       render ??
       (async (_asset, version: Version, signal) => {
@@ -338,5 +339,111 @@ describe('background previews', () => {
     await h.settle();
     expect(h.renders).toHaveLength(0);
     expect(h.refresher.getProgress().pending).toBe(0);
+  });
+});
+
+describe('background previews on demand (review 2.6)', () => {
+  /** A photo with `count` extra versions, each with its own edit, so none can reuse another's previews. */
+  async function versions(count: number): Promise<{ session: LibrarySession; ids: VersionId[] }> {
+    const { session, assetId } = await library();
+    const ids: VersionId[] = [];
+    for (let i = 0; i < count; i++) ids.push(session.createVersion(assetId, `V${i}`, { ...DEFAULT_RECIPE, tone: { ...DEFAULT_RECIPE.tone, exposure: (i + 1) / 10 } }));
+    return { session, ids };
+  }
+
+  function clock() {
+    const timers: { task: () => void; ms: number }[] = [];
+    let now = 1_000_000;
+    return {
+      timers,
+      now: () => now,
+      advance(ms: number) {
+        now += ms;
+      },
+      setTimer: (task: () => void, ms: number) => {
+        const entry = { task, ms };
+        timers.push(entry);
+        return () => {
+          const at = timers.indexOf(entry);
+          if (at >= 0) timers.splice(at, 1);
+        };
+      },
+    };
+  }
+
+  it('renders a burst in the background, then one per interval', async () => {
+    const { session, ids } = await versions(4);
+    const c = clock();
+    const h = harness(session, undefined, { budget: { burst: 2, everyMs: 1000 }, now: c.now, setTimer: c.setTimer });
+    await h.settle();
+    expect(h.renders).toHaveLength(2);
+    expect(h.refresher.getProgress().pending).toBe(2);
+    expect(c.timers.map((t) => t.ms)).toEqual([1000]);
+    c.advance(1000);
+    c.timers.shift()?.task();
+    await h.settle();
+    expect(h.renders).toHaveLength(3);
+    expect(new Set(h.renders.map((r) => r.versionId))).toEqual(new Set(ids.slice(0, 3)));
+  });
+
+  it('renders a version a tile shows at once, past the budget', async () => {
+    const { session, ids } = await versions(3);
+    const c = clock();
+    const h = harness(session, undefined, { budget: { burst: 1, everyMs: 60_000 }, now: c.now, setTimer: c.setTimer });
+    await h.settle();
+    expect(h.renders.map((r) => r.versionId)).toEqual([ids[0]]);
+    const last = ids[2] as VersionId;
+    const release = h.refresher.want(last);
+    await h.settle();
+    expect(h.renders.map((r) => r.versionId)).toEqual([ids[0], last]);
+    release();
+    release();
+    // The middle one still waits for the budget.
+    expect(h.refresher.getProgress().pending).toBe(1);
+  });
+
+  it('leaves a version another device edited lately to it, and takes this page’s edits first', async () => {
+    const { session, ids } = await versions(2);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const [theirs, mine] = ids as [VersionId, VersionId];
+    const here = new Set<VersionId>();
+    const timers: { task: () => void; ms: number }[] = [];
+    const h = harness(session, undefined, {
+      editedHere: (id) => here.has(id),
+      setTimer: (task, ms) => {
+        timers.push({ task, ms });
+        return () => {};
+      },
+    });
+    await h.settle();
+    h.renders.length = 0;
+    session.editRecipe(theirs, { 'tone.exposure': 1.5 }, 'Elsewhere');
+    session.editRecipe(mine, { 'tone.exposure': 1.6 }, 'Here');
+    here.add(mine);
+    await h.settle();
+    expect(h.renders.map((r) => r.versionId)).toEqual([mine]);
+    expect(h.refresher.getProgress().pending).toBe(1);
+    // Woken when the claim ends, about ten minutes on.
+    expect(timers.at(-1)?.ms).toBeGreaterThan(9 * 60_000);
+    // Shown here, it is rendered here.
+    h.refresher.want(theirs);
+    await h.settle();
+    expect(h.renders.map((r) => r.versionId)).toEqual([mine, theirs]);
+  });
+
+  it('scans the library at most once per gap', async () => {
+    const { session, ids } = await versions(1);
+    const c = clock();
+    const h = harness(session, undefined, { minScanGapMs: 2000, now: c.now, setTimer: c.setTimer });
+    await h.settle();
+    expect(h.renders).toHaveLength(1);
+    session.editRecipe(ids[0] as VersionId, { 'tone.exposure': 2 }, 'Again');
+    await h.settle();
+    expect(h.renders).toHaveLength(1);
+    expect(c.timers.map((t) => t.ms)).toEqual([2000]);
+    c.advance(2000);
+    c.timers.shift()?.task();
+    await h.settle();
+    expect(h.renders).toHaveLength(2);
   });
 });

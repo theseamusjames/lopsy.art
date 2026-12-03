@@ -34,6 +34,7 @@ import type { PairableFile } from './pairs';
 import type { ImportItemRecord, ImportJobRecord, ImportQueueStore } from './queue-store';
 import { InterruptedIndex, type InterruptedMatch } from './interrupted';
 import type { StagingStore } from './staging';
+import type { OriginalsCache } from '../cache/originals-cache';
 import { applySidecarFile, applySidecarToExisting, isSidecarName, matchSidecars, sidecarCameraProfiles } from '../xmp/sidecars';
 import { ROLES, storageTags } from '../library/layout';
 import type {
@@ -100,6 +101,8 @@ export interface ImportContext {
   readonly queueStore?: ImportQueueStore;
   /** Holds each file's copy until its upload is verified. */
   readonly staging?: StagingStore;
+  /** Where each stored original is kept on the device, so a render straight after import need not download it. */
+  readonly originalsCache?: OriginalsCache;
   /** Waits between upload attempts; after the last, the item waits for a resume. */
   readonly retryDelaysMs?: readonly number[];
   /** Identifies this tab in the queue's leases; one per page load by default. */
@@ -115,6 +118,7 @@ export interface ResumeContext {
   readonly previewRenderer: PreviewRenderer;
   readonly queueStore: ImportQueueStore;
   readonly staging?: StagingStore;
+  readonly originalsCache?: OriginalsCache;
   readonly now?: () => Date;
   readonly retryDelaysMs?: readonly number[];
   readonly ownerId?: string;
@@ -265,6 +269,7 @@ interface JobSetup {
   readonly albumId: AlbumId | null;
   readonly queueStore: ImportQueueStore | null;
   readonly staging: StagingStore | null;
+  readonly originalsCache: OriginalsCache | null;
   readonly retryDelaysMs: readonly number[];
   readonly ownerId: string;
   readonly readBytes: number;
@@ -361,6 +366,7 @@ export function startImport(files: readonly File[], ctx: ImportContext): ImportJ
     albumId: ctx.albumId ?? null,
     queueStore: ctx.queueStore ?? null,
     staging: ctx.staging ?? null,
+    originalsCache: ctx.originalsCache ?? null,
     retryDelaysMs: ctx.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS,
     ownerId: ctx.ownerId ?? THIS_TAB,
     readBytes: ctx.readBytes ?? MAX_READ_BYTES,
@@ -564,6 +570,7 @@ async function claimRecords(
     albumId,
     queueStore,
     staging: ctx.staging ?? null,
+    originalsCache: ctx.originalsCache ?? null,
     retryDelaysMs: ctx.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS,
     ownerId: ctx.ownerId ?? THIS_TAB,
     readBytes: ctx.readBytes ?? MAX_READ_BYTES,
@@ -1063,6 +1070,7 @@ function runJob(setup: JobSetup): ImportJob {
 
     // Stopped before it reached the library: it is not added, and the original it stored is trashed (cleanUpStopped).
     if (stopping === 'cancel') throw new Stopped();
+    setup.originalsCache?.cache.put(sha, content).catch(warn('keeping the original on this device'));
     // The original is safely stored: from here the item completes even if paused, so no stored file is left without its asset.
     let added: { assetId: AssetId; versionId: VersionId };
     try {

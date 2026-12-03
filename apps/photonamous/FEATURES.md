@@ -179,8 +179,14 @@ is `docs/photonamous-spec.md`; running and setup are in
   and opens it in the Edit view. On a touch screen, where nothing
   hovers, the one selected photo shows it.
 - **Previews follow edits.** A preset or pasted edits from the grid, a
-  new version, or a change from another device gets new previews in the
-  background, one photo at a time, while the Edit view is closed; the
+  new version, or a change from another device gets new previews one
+  photo at a time while the Edit view is closed: the photos on screen
+  first and at once, the rest in the background, 50 at once and then one
+  every 30 seconds, so an edit to thousands of photos renders them as
+  they are scrolled to. A photo another device edited in the last ten
+  minutes is left to that device in the background (shown here, it is
+  rendered here). A photo just imported is kept in the originals cache,
+  so an import with a preset renders without downloading it back. The
   **Saving and storage** panel shows "Updating N previews". A new
   version with the same edit as another shows that one's preview at once.
   Until a tile's picture has caught up with its edits a turning ring sits
