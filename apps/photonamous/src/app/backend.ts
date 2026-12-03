@@ -19,6 +19,7 @@ import type { NewPrintProfile, PrintProfile } from '@lopsy/photos-core/library/p
 import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import type { ExportPreview, ExportPreviewOptions } from '../engine/export-renderer';
 import type { ZipTarget } from './save-file';
+import type { FileError } from '@lopsy/tracking/file-error';
 import type { ExportExtras } from '../library/export-size';
 import type { ExportColorSpace, ExportFormat as CoreExportFormat, ExportSettings } from '@lopsy/photos-core/export/types';
 
@@ -27,8 +28,23 @@ export type StorageChoice = 'google-drive' | 'browser' | 'local-folder';
 
 export interface Connection {
   readonly session: LibrarySession;
-  /** The account email, "This browser" or the folder's name. Settings shows it; the header does unless it is an email. */
+  /** "Google Drive", or for a test library "This browser" or the folder's name and that it is a test library (`libraryLabel`). The header shows it. */
   readonly accountLabel: string;
+}
+
+/**
+ * Libraries on this computer (this browser, a picked folder) are test
+ * backends (review D9): only development and test builds offer them
+ * (`storageEnv`), they are not built for a real library's size, and they
+ * say so where they are offered and shown.
+ */
+export function isTestStorage(kind: StorageChoice): boolean {
+  return kind !== 'google-drive';
+}
+
+/** What the header calls a library: a test library says it is one. */
+export function libraryLabel(kind: StorageChoice, label: string): string {
+  return isTestStorage(kind) ? `${label} (test library)` : label;
 }
 
 export interface LoadOriginalOptions {
@@ -123,6 +139,38 @@ export interface ConnectOptions {
   readonly reconnect?: boolean;
   /** Take the library over from another tab that has it open. */
   readonly takeOver?: boolean;
+}
+
+/** Something the backend says to the person (a toast in the app). */
+export interface Notice {
+  readonly message: string;
+  /** An error; it stays longer. */
+  readonly tone?: 'error';
+  /** How long it stays, in ms; null until it is taken away. The app's default when absent. */
+  readonly ms?: number | null;
+  readonly action?: { readonly label: string; readonly run: () => void };
+  /** Held until the Export dialog, which shows the result, has closed. */
+  readonly afterExportDialog?: boolean;
+}
+
+/**
+ * The page's side of the backend, given to it at construction so the
+ * backend imports no UI (review 10.8): `backend-registry.ts` makes it
+ * from the store, the toasts and the tracker.
+ */
+export interface BackendHost {
+  /** Whether the Edit view is open: it owns the GPU, so background previews wait. */
+  isEditing(): boolean;
+  /** Calls `listener` when the Edit view opens or closes. */
+  onEditingChange(listener: () => void): () => void;
+  /** Says something; returns what takes it away. */
+  notify(notice: Notice): () => void;
+  /** A file the app could not handle as asked, for usage statistics. */
+  fileError(error: FileError): void;
+  /** Hands a file to the browser's downloads. */
+  download(blob: Blob, name: string): void;
+  /** Opens a page of the storage (a folder in Drive) in a new tab. */
+  openLink(url: string): void;
 }
 
 export interface PhotosBackend {
@@ -284,8 +332,15 @@ export interface PhotosBackend {
   /** Storage used and available (session.adapter.getQuota()). */
   getQuota(session: LibrarySession): Promise<StorageQuota>;
 
-  /** Closes the session and forgets the sign-in on this device. */
+  /**
+   * Closes the library and everything opened for it (its jobs, renderer,
+   * background work and device stores, and what `closeWith` was given),
+   * and forgets the sign-in on this device.
+   */
   disconnect(session: LibrarySession): Promise<void>;
+
+  /** Closes `resource` with the library (at once if it is closed already): something that must not outlive it, such as a Lopsy handoff. */
+  closeWith(session: LibrarySession, resource: { close(): void }): void;
 }
 
 /** The user closed the picker or popup; the start screen just stays. */

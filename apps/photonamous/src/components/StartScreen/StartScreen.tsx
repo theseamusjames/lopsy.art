@@ -22,12 +22,12 @@ interface LocalChoice {
 const LOCAL: Record<Exclude<StorageChoice, 'google-drive'>, LocalChoice> = {
   browser: {
     title: 'This browser',
-    detail: 'Private storage in this browser. Clearing its data removes the library.',
+    detail: 'A test library, for development: private storage in this browser. Clearing its data removes it.',
     icon: <Monitor size={18} />,
   },
   'local-folder': {
     title: 'A folder on this computer',
-    detail: 'A folder you pick, filled with ordinary files.',
+    detail: 'A test library, for development: a folder you pick, filled with ordinary files.',
     icon: <Folder size={18} />,
   },
 };

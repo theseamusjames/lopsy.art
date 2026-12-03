@@ -15,6 +15,7 @@ import type { PhotosLibrarySession } from '@lopsy/photos-core/library/session';
 import { RealBackend } from './real-backend';
 import { signInAdapter, withStorage } from './sign-in-adapter';
 import { FakeBackend } from '../fake/fake-backend';
+import type { BackendHost } from '../backend';
 
 const MINUTE = 60_000;
 const PROFILE = { name: 'Studio Look', cameraModel: 'Fujifilm X-T3' };
@@ -34,13 +35,23 @@ async function driveLibrary(): Promise<{ h: DriveImportHarness; session: Library
   return { h, session };
 }
 
+/** A page that says nothing and has no Edit view open. */
+const quietHost: BackendHost = {
+  isEditing: () => false,
+  onEditingChange: () => () => {},
+  notify: () => () => {},
+  fileError: () => {},
+  download: () => {},
+  openLink: () => {},
+};
+
 /**
  * The real backend with `session` open on `tokenSource`. `connect` opens
  * Google, the library and the device's stores itself; here only the part
  * the sign-in state reads is set, on the backend's own per-session record.
  */
 function backendFor(session: LibrarySession, tokenSource: DriveImportHarness['tokens'] | null): RealBackend {
-  const backend = new RealBackend();
+  const backend = new RealBackend(quietHost);
   const extras: unknown = Reflect.get(backend, 'extras');
   if (!(extras instanceof WeakMap)) throw new Error('RealBackend keeps no per-session record');
   extras.set(session, { kind: tokenSource ? 'google-drive' : 'browser', tokenSource });

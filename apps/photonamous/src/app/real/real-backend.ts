@@ -13,14 +13,13 @@ import { openBrowserStorage, openPickedFolder } from '@lopsy/photos-core/storage
 import { GoogleDriveAdapter } from '@lopsy/photos-core/storage/google-drive/drive-adapter';
 import { IndexedDbUploadSessionStore } from '@lopsy/photos-core/storage/google-drive/upload-sessions';
 import { AccountMismatchError, fetchDriveAccountId, GoogleTokenSource } from '@lopsy/photos-core/auth/google-token-source';
-import { afterDialog } from '../after-dialog';
 import { renewOnClicks } from './gesture-refresh';
 import { isStorageError } from '@lopsy/photos-core/storage/errors';
 import { withSignIn } from '@lopsy/photos-core/auth/sign-in-wait';
 import type { SignInState } from '@lopsy/photos-core/auth/types';
 import { resumeImports, startImport } from '@lopsy/photos-core/import/importer';
 import { OpfsStagingStore, type StagingStore } from '@lopsy/photos-core/import/staging';
-import { IndexedDbImportQueueStore, type ImportQueueStore } from '@lopsy/photos-core/import/queue-store';
+import { IndexedDbImportQueueStore } from '@lopsy/photos-core/import/queue-store';
 import { dismissInterruptedImports, readInterruptedImports, type InterruptedImport } from '@lopsy/photos-core/import/interrupted';
 import { openAccountCaches, type AccountCaches } from '@lopsy/photos-core/cache/account-caches';
 import { LibraryBusyError } from '@lopsy/photos-core/library/lock';
@@ -39,6 +38,7 @@ import { createBrowserPreviewRenderer } from '@lopsy/photos-core/import/browser-
 import { startExport } from '@lopsy/photos-core/export/exporter';
 import {
   browserStorageChoices,
+  libraryLabel,
   storageEnv,
   ConnectCancelled,
   type Connection,
@@ -49,14 +49,15 @@ import {
   type ExportJob,
   type ExportProgress,
   type ExportRequest,
+  type BackendHost,
   type PhotosBackend,
   type ReconnectOffer,
   type StorageChoice,
 } from '../backend';
-import { getExportRenderer, setExportRendererFactory } from '../export-renderer-registry';
+import { setExportRendererFactory } from '../export-renderer-registry';
 import { createEngineExportRenderer, type EngineRenderer, type ExportPreview, type ExportPreviewOptions } from '../../engine/export-renderer';
-import { PreviewRefresher } from '../preview-refresh';
-import { useUi } from '../store';
+import { cachedRecipeHash, PreviewRefresher } from '../preview-refresh';
+import { isTransientStorageError, PreviewUploads } from './preview-uploads';
 import {
   DRIVE_LABEL,
   describeDevice,
@@ -74,13 +75,12 @@ import { addPrintProfile, readPrintProfile, removePrintProfile, type NewPrintPro
 import type { CameraProfileRef } from '@lopsy/photos-core/library/camera-profiles';
 import { guardSession, unguarded, writeRefusal } from '../guard-session';
 import { flagSignInWait, signInAdapter, withStorage } from './sign-in-adapter';
-import { trashAssets, untrashAssets } from './trash-assets';
-import { showErrorToast, showToast } from '../toasts';
-import { downloadBlob } from '../download';
+import { EditedHere, recordEdits } from './edited-here';
+import { fileMovesMessage, trashAssets, untrashAssets } from './trash-assets';
+import { FileMoves, IndexedDbFileMoveStore, MemoryFileMoveStore, type FileMoveStore, type FileMovesProgress } from './file-moves';
 import { loadKeepOriginals, saveKeepOriginals } from '../device-settings';
 import { developSource } from '../../library/develop-source';
 import { reducedExportFileError } from '../file-error-events';
-import { track } from '../track';
 
 /** What a session needs beyond the LibrarySession itself. */
 interface SessionExtras {
@@ -96,8 +96,31 @@ interface SessionExtras {
   /** Device caches; null for the browser's own storage, whose files are already on the device. */
   readonly caches: AccountCaches | null;
   readonly staging: StagingStore | null;
-  readonly queue: ImportQueueStore | null;
+  readonly queue: IndexedDbImportQueueStore | null;
+  /** Files on their way into the storage's trash or out of it (file-moves.ts). */
+  readonly moves: FileMoves;
+  /** Rendered previews waiting for storage to answer (preview-uploads.ts). */
+  readonly uploads: PreviewUploads;
+  /** Stops retrying the waiting uploads when the network comes back. */
+  readonly stopOnline: () => void;
+  /** Versions this page changed the recipe of lately: the background previews take them first, and leave others' to them. */
+  readonly editedHere: EditedHere;
+  /** Exports, background previews and Edit in Lopsy render on this engine, which reads this library's originals. */
+  readonly renderer: EngineRenderer;
+  /** Imports and exports running for this library: paused or stopped when it closes. */
+  readonly jobs: Set<RunningJob>;
+  /** What else lives as long as the library (Lopsy's open handoffs, the receiver): closed with it. */
+  readonly owned: Set<{ close(): void }>;
 }
+
+/** A job the library's close stops: an import pauses (it carries on at the next open), an export stops. */
+interface RunningJob {
+  stop(): void;
+  readonly finished: Promise<unknown>;
+}
+
+/** How long closing a library waits for its jobs to stop before closing the stores under them. */
+const JOBS_STOP_MS = 3_000;
 
 /**
  * The device-cache folder for a storage: Drive's ID for the account; for a
@@ -159,17 +182,39 @@ function today(): string {
 const DOWNLOAD_GAP_MS = 200;
 
 /** Hands a finished download export to the browser: the zip, or each file a moment after the last. */
-async function downloadResult(result: ExportResult, zip: boolean): Promise<void> {
+async function downloadResult(result: ExportResult, zip: boolean, download: BackendHost['download']): Promise<void> {
   const files = filesToDownload(result, zip);
   for (const [index, file] of files.entries()) {
     if (index > 0) await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP_MS));
-    downloadBlob(file.blob, file.name);
+    download(file.blob, file.name);
   }
 }
 
 /** The gate a job waits on for sign-in, where the storage has one. */
 function signInOf(tokenSource: GoogleTokenSource | null | undefined): { signIn?: GoogleTokenSource } {
   return tokenSource ? { signIn: tokenSource } : {};
+}
+
+/** The trash job's moves are saved in IndexedDB; in memory where it cannot be opened (the moves then stop with the tab). */
+let moveStore: FileMoveStore | null = null;
+function fileMoveStore(): FileMoveStore {
+  moveStore ??= typeof indexedDB === 'undefined' ? new MemoryFileMoveStore() : new IndexedDbFileMoveStore();
+  return moveStore;
+}
+
+/** Moves of fewer files than this finish before anyone needs to be told. */
+const MOVES_WORTH_SAYING = 50;
+
+function movingMessage(progress: FileMovesProgress): string {
+  const files = `${progress.total.toLocaleString('en-US')} files`;
+  return progress.direction === 'trash'
+    ? `Moving ${files} to the trash. Closing the tab pauses this until the library is next opened.`
+    : `Taking ${files} out of the trash. Closing the tab pauses this until the library is next opened.`;
+}
+
+/** The page-leave guard while files move: leaving pauses them (they carry on at the next open). */
+function holdPage(event: BeforeUnloadEvent): void {
+  event.preventDefault();
 }
 
 function messageOf(error: unknown): string {
@@ -180,34 +225,53 @@ export class RealBackend implements PhotosBackend {
   private readonly extras = new WeakMap<LibrarySession, SessionExtras>();
   /** Storage opened for a library another tab holds, kept so "Use it here" needs no second sign-in. */
   private busy: { readonly kind: StorageChoice; readonly opened: Opened } | null = null;
-  /** The open library; exports and Edit in Lopsy read originals through it. */
-  private current: LibrarySession | null = null;
-
-  /** Exports and background previews render on the engine (its own hidden canvas), one renderer for the page. */
-  private engineRenderer: EngineRenderer | null = null;
-
-  private getEngineRenderer(): EngineRenderer {
-    this.engineRenderer ??= createEngineExportRenderer({
+  /**
+   * A library's renderer: the engine on its own hidden canvas (made when
+   * first used, let go when idle), reading `session`'s originals and no
+   * other library's, disposed when the library closes.
+   */
+  private makeRenderer(session: LibrarySession): EngineRenderer {
+    return createEngineExportRenderer({
       loadOriginal: (asset, signal) => {
-        const session = this.current;
-        if (!session) return Promise.reject(new Error('No library is open'));
+        if (!this.extras.has(session)) return Promise.reject(new Error('The library is closed'));
         return this.loadOriginal(session, asset, { signal });
       },
       // A photo meant for tiles made at the held size instead, or made without its sharpening: said once the Export dialog, which shows the result, has closed.
       onNote: (note, reduced) => {
-        afterDialog('export', () => showToast(note, 12_000));
-        if (reduced.cause !== 'unsharpened') track.error(reducedExportFileError(reduced.cause, reduced.format));
+        this.host.notify({ message: note, ms: 12_000, afterExportDialog: true });
+        if (reduced.cause !== 'unsharpened') this.host.fileError(reducedExportFileError(reduced.cause, reduced.format));
       },
     });
-    return this.engineRenderer;
+  }
+
+  private rendererOf(session: LibrarySession): EngineRenderer {
+    const renderer = this.extras.get(session)?.renderer;
+    if (!renderer) throw new Error('The library is closed');
+    return renderer;
+  }
+
+  /** Stops `job` when the library closes; forgets it once it is done. */
+  private track<J extends ImportJob | null>(session: LibrarySession, job: J, stop: (job: NonNullable<J>) => void): J {
+    const jobs = this.extras.get(session)?.jobs;
+    if (job === null || !jobs) return job;
+    const running: RunningJob = { stop: () => stop(job), finished: job.finished };
+    jobs.add(running);
+    void job.finished.finally(() => jobs.delete(running)).catch(() => undefined);
+    return job;
+  }
+
+  /** Closes `resource` when the library closes (at once if it is closed already). */
+  closeWith(session: LibrarySession, resource: { close(): void }): void {
+    const owned = this.extras.get(session)?.owned;
+    if (owned) owned.add(resource);
+    else resource.close();
   }
 
   /** Background previews for edits made outside the Edit view, per open library. */
   private readonly refreshers = new Map<LibrarySession, { refresher: PreviewRefresher; stop: () => void }>();
 
-  constructor() {
-    setExportRendererFactory(() => this.getEngineRenderer());
-  }
+  /** The page's side: messages, downloads, whether the Edit view is open (review 10.8: the backend imports no UI). */
+  constructor(private readonly host: BackendHost) {}
 
   getPreviewRefresh(session: LibrarySession): PreviewRefresher | null {
     return this.refreshers.get(session)?.refresher ?? null;
@@ -216,23 +280,20 @@ export class RealBackend implements PhotosBackend {
   private startPreviewRefresh(session: LibrarySession): void {
     const refresher = new PreviewRefresher({
       source: session,
-      render: (asset, version, signal) => this.getEngineRenderer().renderPreviews(asset, version, signal),
+      render: (asset, version, signal) => this.rendererOf(session).renderPreviews(asset, version, signal),
       store: (versionId, previews) => this.storeEditPreviews(session, versionId, previews),
+      isWaiting: (versionId, hash) => this.extras.get(session)?.uploads.isWaiting(versionId, hash) === true,
+      // An original that could not be read for now (offline, a busy storage) is tried again later.
+      isTransient: isTransientStorageError,
       reuse: (versionId, thumb, screen) => {
         session.setPreview(versionId, 'thumb', thumb);
         session.setPreview(versionId, 'screen', screen);
       },
       // The Edit view owns the GPU while it is open.
-      isPaused: () => useUi.getState().editing !== null,
+      isPaused: () => this.host.isEditing(),
+      editedHere: (versionId) => this.extras.get(session)?.editedHere.has(versionId) === true,
     });
-    let editing = useUi.getState().editing !== null;
-    const unsubscribeUi = useUi.subscribe((state) => {
-      const now = state.editing !== null;
-      if (now !== editing) {
-        editing = now;
-        refresher.refresh();
-      }
-    });
+    const unsubscribeUi = this.host.onEditingChange(() => refresher.refresh());
     refresher.start();
     this.refreshers.set(session, {
       refresher,
@@ -277,7 +338,8 @@ export class RealBackend implements PhotosBackend {
       signInAdapter(opened.adapter, opened.tokenSource, () => writeRefusal(plain)),
       opened.tokenSource,
     );
-    const session = guardSession(library, (message) => showErrorToast(message));
+    const editedHere = new EditedHere();
+    const session = guardSession(recordEdits(library, editedHere), (message) => this.host.notify({ message, tone: 'error' }));
     const rootId = kind === 'local-folder' ? await opened.adapter.getRoot().then((r) => r.id, () => null) : null;
     const accountId = cacheAccountId(kind, opened.owner, rootId);
     const [caches, staging, queue] = await Promise.all([
@@ -286,11 +348,41 @@ export class RealBackend implements PhotosBackend {
       optional(() => IndexedDbImportQueueStore.open()),
     ]);
     const stopRenewing = opened.tokenSource ? renewOnClicks(opened.tokenSource) : null;
-    this.extras.set(session, { kind, raw: library, owner: opened.owner, label: opened.label, tokenSource: opened.tokenSource, stopRenewing, caches, staging, queue });
+    const moves = this.startFileMoves(library);
+    const uploads = new PreviewUploads({
+      store: (versionId, previews) => storeEditPreviews(library, versionId, previews, caches?.previews ?? null),
+      isCurrent: (versionId, hash) => {
+        const version = library.getView().versions.get(versionId);
+        return version !== undefined && !version.deleted && cachedRecipeHash(version.recipe) === hash;
+      },
+    });
+    const onOnline = () => void uploads.retryNow();
+    window.addEventListener('online', onOnline);
+    const stopOnline = () => window.removeEventListener('online', onOnline);
+    this.extras.set(session, {
+      kind,
+      raw: library,
+      owner: opened.owner,
+      label: opened.label,
+      tokenSource: opened.tokenSource,
+      stopRenewing,
+      caches,
+      staging,
+      queue,
+      moves,
+      uploads,
+      stopOnline,
+      editedHere,
+      renderer: this.makeRenderer(session),
+      jobs: new Set(),
+      owned: new Set(),
+    });
     if (kind === 'google-drive' && caches) void this.applyKeepOriginals(session, loadKeepOriginals()).catch(() => undefined);
     setPreviewSource(caches ? { read: (s, ref) => caches.previews.readPreview(s.adapter, ref.fileId) } : null);
     saveLastConnection({ kind, label: opened.label, ...(kind === 'google-drive' ? { accountId: opened.owner } : {}) });
-    this.current = session;
+    // Edit in Lopsy renders through the registry: this library's renderer while it is open.
+    const renderer = this.rendererOf(session);
+    setExportRendererFactory(() => renderer);
     this.startPreviewRefresh(session);
     // Opened from the device before sign-in: once the click's sign-in gives a token, sync finds the library in Drive and goes on.
     // Another account than the library's says so; a closed window or no network leaves Reconnect to do it.
@@ -298,11 +390,42 @@ export class RealBackend implements PhotosBackend {
       void opened.signingIn.then(
         () => session.syncNow(),
         (error: unknown) => {
-          if (error instanceof AccountMismatchError) showErrorToast(error.message);
+          if (error instanceof AccountMismatchError) this.host.notify({ message: error.message, tone: 'error' });
         },
       );
     }
-    return { session, accountLabel: opened.label };
+    return { session, accountLabel: libraryLabel(kind, opened.label) };
+  }
+
+  /** The trash job for a library: carries on with what a closed tab left, guards leaving the page, and says what failed. */
+  private startFileMoves(library: PhotosLibrarySession): FileMoves {
+    let dismissProgress: (() => void) | null = null;
+    const moves = new FileMoves({
+      libraryId: library.libraryId,
+      adapter: library.adapter,
+      store: fileMoveStore(),
+      setOriginalStatus: (ids, status) => library.setOriginalStatus(ids, status),
+      onReport: (report) => {
+        const message = fileMovesMessage(report);
+        if (message !== null) this.host.notify({ message, tone: 'error', ms: null });
+      },
+      onBusy: (busy) => {
+        if (busy) window.addEventListener('beforeunload', holdPage);
+        else window.removeEventListener('beforeunload', holdPage);
+        dismissProgress?.();
+        dismissProgress = null;
+        const progress = moves.getProgress();
+        // A few files move in a moment; many take a while, and closing the tab only pauses them.
+        if (busy && progress.total >= MOVES_WORTH_SAYING) dismissProgress = this.host.notify({ message: movingMessage(progress), ms: null });
+      },
+    });
+    void moves.resume().catch((error: unknown) => console.warn('Files a closed tab left to move could not be read', error));
+    return moves;
+  }
+
+  /** Files on their way into the storage's trash or out of it, for a progress line; null when this backend has none. */
+  getFileMoves(session: LibrarySession): { getProgress(): FileMovesProgress; subscribe(listener: () => void): () => void } | null {
+    return this.extras.get(session)?.moves ?? null;
   }
 
   private async openStorage(kind: StorageChoice, reconnect: boolean): Promise<Opened> {
@@ -417,8 +540,10 @@ export class RealBackend implements PhotosBackend {
       options,
       ...(extras?.queue ? { queueStore: extras.queue } : {}),
       ...(extras?.staging ? { staging: extras.staging } : {}),
+      // A photo just stored is on the device already: a preset at import renders it without downloading it back.
+      ...(extras?.caches ? { originalsCache: extras.caches.originals } : {}),
     });
-    return flagSignInWait(job, extras?.tokenSource ?? null);
+    return this.track(session, flagSignInWait(job, extras?.tokenSource ?? null), (j) => j.pause());
   }
 
   async resumeImports(session: LibrarySession): Promise<ImportJob | null> {
@@ -429,8 +554,9 @@ export class RealBackend implements PhotosBackend {
       previewRenderer: this.previewRenderer,
       queueStore: extras.queue,
       ...(extras.staging ? { staging: extras.staging } : {}),
+      ...(extras.caches ? { originalsCache: extras.caches.originals } : {}),
     });
-    return job ? flagSignInWait(job, extras.tokenSource) : null;
+    return this.track(session, job ? flagSignInWait(job, extras.tokenSource) : null, (j) => j.pause());
   }
 
   async getInterruptedImport(session: LibrarySession): Promise<InterruptedImport | null> {
@@ -486,13 +612,14 @@ export class RealBackend implements PhotosBackend {
       throw new Error('Those files are in a different Google account than this library. Choose the library’s account in Google’s window.');
     }
     const extras = this.extras.get(session);
-    return startImportFromStorage(ids, {
+    const job = startImportFromStorage(ids, {
       session: unguarded(session),
       previewRenderer: this.previewRenderer,
       ...(extras?.caches ? { originalsCache: extras.caches.originals } : {}),
-      ...(extras?.tokenSource ? { signIn: extras.tokenSource } : {}),
       options: { move: options.move },
     });
+    // Its reads wait for sign-in in the session's adapter, as an import's do; the job says so while they do.
+    return this.track(session, flagSignInWait(job, extras?.tokenSource ?? null), (j) => j.cancel());
   }
 
   checkLibrary(session: LibrarySession): Promise<RepairReport> {
@@ -502,14 +629,16 @@ export class RealBackend implements PhotosBackend {
   }
 
   addOrphans(session: LibrarySession, fileIds: readonly FileId[]): ImportJob {
-    const caches = this.extras.get(session)?.caches;
-    return startImportFromStorage(fileIds, {
+    const extras = this.extras.get(session);
+    const job = startImportFromStorage(fileIds, {
       session: unguarded(session),
       previewRenderer: this.previewRenderer,
-      ...(caches ? { originalsCache: caches.originals } : {}),
+      ...(extras?.caches ? { originalsCache: extras.caches.originals } : {}),
       // They are already in Originals/.
       options: { move: false },
     });
+    // Its reads wait for sign-in in the session's adapter, as an import's do; the job says so while they do.
+    return this.track(session, flagSignInWait(job, extras?.tokenSource ?? null), (j) => j.cancel());
   }
 
   async trashLeftovers(session: LibrarySession, fileIds: readonly FileId[]): Promise<number> {
@@ -609,9 +738,11 @@ export class RealBackend implements PhotosBackend {
     return () => caches.originals.unpin(asset.sha256);
   }
 
-  storeEditPreviews(session: LibrarySession, versionId: VersionId, previews: EditPreviews): Promise<void> {
-    const cache = this.extras.get(session)?.caches?.previews ?? null;
-    return storeEditPreviews(unguarded(session), versionId, previews, cache);
+  /** Stores the previews, or, while storage cannot be reached, keeps them on the device and stores them when it can. */
+  async storeEditPreviews(session: LibrarySession, versionId: VersionId, previews: EditPreviews): Promise<void> {
+    const uploads = this.extras.get(session)?.uploads;
+    if (!uploads) throw new Error('No library is open');
+    await uploads.put(versionId, previews);
   }
 
   addPrintProfile(session: LibrarySession, profile: NewPrintProfile): Promise<PrintProfile> {
@@ -644,11 +775,15 @@ export class RealBackend implements PhotosBackend {
   }
 
   trashAssets(session: LibrarySession, assetIds: readonly AssetId[]): Promise<void> {
-    return trashAssets(session, assetIds);
+    const moves = this.extras.get(session)?.moves;
+    if (!moves) return Promise.reject(new Error('No library is open'));
+    return trashAssets(session, assetIds, moves);
   }
 
   untrashAssets(session: LibrarySession, assetIds: readonly AssetId[]): Promise<void> {
-    return untrashAssets(session, assetIds);
+    const moves = this.extras.get(session)?.moves;
+    if (!moves) return Promise.reject(new Error('No library is open'));
+    return untrashAssets(session, assetIds, moves);
   }
 
   async renderExportPreview(
@@ -663,7 +798,7 @@ export class RealBackend implements PhotosBackend {
     const version = view.versions.get(versionId);
     const asset = version ? view.assets.get(version.assetId) : undefined;
     if (!version || !asset) throw new Error('Photo not in the library');
-    return this.getEngineRenderer().renderExportPreview(asset, version, settings, maxLongEdge, signal, options);
+    return this.rendererOf(session).renderExportPreview(asset, version, settings, maxLongEdge, signal, options);
   }
 
   exportVersions(session: LibrarySession, request: ExportRequest): ExportJob {
@@ -706,7 +841,7 @@ export class RealBackend implements PhotosBackend {
       return snapshot;
     };
 
-    const finished: Promise<ExportProgress> = getExportRenderer().then(
+    const finished: Promise<ExportProgress> = Promise.resolve().then(() => this.rendererOf(session)).then(
       async (renderer) => {
         if (cancelled) return stoppedAtOnce();
         const job = startExport(selection, {
@@ -724,7 +859,7 @@ export class RealBackend implements PhotosBackend {
         unsubscribe();
         // An HDR file of a large photo can run out of memory; say so where it is seen, not only in the dialog.
         const hdrFailure = isHdrFormat(request.format) ? result.items.find((item) => item.state === 'failed' && item.error !== CANCELLED) : undefined;
-        if (hdrFailure?.error) showErrorToast(hdrFailure.error);
+        if (hdrFailure?.error) this.host.notify({ message: hdrFailure.error, tone: 'error' });
         lastCore = null;
         core = { getProgress: () => result, cancel: () => {} };
         refresh();
@@ -732,11 +867,11 @@ export class RealBackend implements PhotosBackend {
           // The zip written as the photos were made: kept when it holds something, else no file is left.
           const target = request.zipTarget;
           await (result.zipEntries > 0 ? target.close() : target.discard()).catch((error: unknown) => {
-            showErrorToast(`The zip could not be finished: ${messageOf(error)}`);
+            this.host.notify({ message: `The zip could not be finished: ${messageOf(error)}`, tone: 'error' });
           });
         }
         // The files, or the zip built here; nothing when the zip went to a chosen file, and nothing of a stopped export.
-        if (request.destination !== 'library' && !cancelled) await downloadResult(result, request.extras?.zip ?? true);
+        if (request.destination !== 'library' && !cancelled) await downloadResult(result, request.extras?.zip ?? true, this.host.download);
         if (request.destination !== 'download' && result.folderId !== null) {
           const folderId = result.folderId;
           const webLink = session.adapter.webLink ? await session.adapter.webLink(folderId).catch(() => null) : null;
@@ -745,12 +880,12 @@ export class RealBackend implements PhotosBackend {
           if (webLink !== null && !cancelled) {
             const where = session.adapter.kind === 'google-drive' ? 'Drive' : 'storage';
             // After the Export dialog, which is still open and says the export is done: a toast now would sit on its Done button.
-            afterDialog('export', () =>
-              showToast(`Exported to “${request.name}”. Share it from the sync panel.`, 12_000, {
-                label: `Show in ${where}`,
-                run: () => window.open(webLink, '_blank', 'noopener'),
-              }),
-            );
+            this.host.notify({
+              message: `Exported to “${request.name}”. Share it from the sync panel.`,
+              ms: 12_000,
+              action: { label: `Show in ${where}`, run: () => this.host.openLink(webLink) },
+              afterExportDialog: true,
+            });
           }
         }
         return snapshot;
@@ -758,6 +893,16 @@ export class RealBackend implements PhotosBackend {
       (error: unknown) => fail(messageOf(error)),
     );
 
+    const cancel = () => {
+      cancelled = true;
+      core?.cancel();
+    };
+    const jobs = this.extras.get(session)?.jobs;
+    if (jobs) {
+      const running: RunningJob = { stop: cancel, finished };
+      jobs.add(running);
+      void finished.finally(() => jobs.delete(running));
+    }
     return {
       id: `export-${Date.now()}`,
       getProgress: () => snapshot,
@@ -765,10 +910,7 @@ export class RealBackend implements PhotosBackend {
         listeners.add(l);
         return () => listeners.delete(l);
       },
-      cancel: () => {
-        cancelled = true;
-        core?.cancel();
-      },
+      cancel,
       finished,
     };
   }
@@ -777,15 +919,44 @@ export class RealBackend implements PhotosBackend {
     return session.adapter.getQuota();
   }
 
+  /**
+   * Closes the library and lets go of everything opened for it (review
+   * 10.2): its jobs (an import pauses and carries on at the next open, an
+   * export stops), the background previews, the renderer and its engine,
+   * Lopsy's handoffs, the device stores and the listeners; then forgets
+   * the sign-in on this device. What has not moved to or from the trash,
+   * and previews waiting for storage, stay saved for the next open.
+   */
   async disconnect(session: LibrarySession): Promise<void> {
+    const extras = this.extras.get(session);
+    const tokenSource = extras?.tokenSource ?? null;
     this.refreshers.get(session)?.stop();
     this.refreshers.delete(session);
-    const tokenSource = this.extras.get(session)?.tokenSource;
-    this.extras.get(session)?.stopRenewing?.();
     this.keepState.get(session)?.download?.stop();
     this.keepState.delete(session);
+    if (extras) {
+      const jobs = [...extras.jobs];
+      for (const job of jobs) job.stop();
+      // Their last writes go to the stores closed below: give them a moment.
+      await Promise.race([Promise.allSettled(jobs.map((job) => job.finished)), new Promise((resolve) => setTimeout(resolve, JOBS_STOP_MS))]);
+      for (const resource of extras.owned) {
+        try {
+          resource.close();
+        } catch (error) {
+          console.warn('Something opened for the library did not close', error);
+        }
+      }
+      extras.owned.clear();
+      extras.stopRenewing?.();
+      extras.moves.stop();
+      extras.uploads.stop();
+      extras.stopOnline();
+      extras.renderer.dispose();
+      extras.queue?.close();
+      this.extras.delete(session);
+    }
     setPreviewSource(null);
-    if (this.current === session) this.current = null;
+    setExportRendererFactory(null);
     try {
       await session.close();
     } finally {

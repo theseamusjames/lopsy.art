@@ -43,7 +43,13 @@ test('the library: photos shown and selected, the renderer and the display', asy
   await tiles(page).nth(2).click({ modifiers: ['Shift'] });
   await expect(page.getByTestId('status-selected')).toHaveText('3 selected');
 
-  // The previews were rendered by the engine, so the build that runs is known; each item says what it is.
+  // The build that runs is named once an engine has started; the import's previews need none, so the
+  // Export dialog's preview starts one. Each item says what it is.
+  await page.getByRole('button', { name: /^Export 3/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Export 3 photos' })).toBeVisible();
+  await expect(page.getByTestId('status-renderer')).toHaveText(`Renderer: ${RENDERER_NAMES[suiteRenderer]}`, { timeout: 60_000 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByTestId('status-renderer')).toHaveText(`Renderer: ${RENDERER_NAMES[suiteRenderer]}`);
   await expect(page.getByTestId('status-display')).toHaveText(/^Display: (sRGB|Display P3)$/);
   // Headless Chromium's display is sRGB (playwright.config.ts gives it no colour profile); Playwright's

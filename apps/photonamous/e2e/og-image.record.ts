@@ -179,7 +179,7 @@ test('social preview image', async ({ page }) => {
 
   // Production libraries are in Google Drive, whose header says so; the label for a library in this browser,
   // which only development builds offer, is taken off the picture.
-  await page.getByRole('banner').getByText('This browser', { exact: true }).evaluate((el: HTMLElement) => {
+  await page.getByRole('banner').getByText('This browser (test library)', { exact: true }).evaluate((el: HTMLElement) => {
     el.style.visibility = 'hidden';
   });
 

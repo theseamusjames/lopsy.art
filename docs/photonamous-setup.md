@@ -32,6 +32,8 @@ it is Google Drive or nothing, unless it is built with
 
 `http://localhost:5174/?backend=fake` runs the UI on an in-memory library
 of 240 generated photos (`&seed=N` for another count). Nothing is saved.
+Development builds only: a production build ignores it and holds none of
+the fake's code.
 
 **Where the data lives** (all per origin, so `localhost:5174` is separate
 from `photonamous.com`):

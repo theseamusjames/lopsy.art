@@ -48,9 +48,11 @@ is `docs/photonamous-spec.md`; running and setup are in
   sees the same library. It needs a Google client ID
   (`VITE_GOOGLE_CLIENT_ID`); a production build without one says sign-in
   is not set up.
-- **Libraries on this computer are for development.** A development build
+- **Libraries on this computer are test libraries.** A development build
   (and a production build made with `VITE_LOCAL_LIBRARIES=true`, as the
-  site tests are) also offers, under "Development builds only":
+  site tests are) also offers, under "Development builds only", each
+  described as "A test library, for development" (they are not built
+  for a real library's size):
   - **This browser**: private storage inside this browser on this computer
     (the origin private file system). Clearing the browser's data removes
     it.
@@ -112,10 +114,16 @@ is `docs/photonamous-spec.md`; running and setup are in
   choice. Photos picked in another Google account than the library's are
   refused with a message.
 - **Where the library lives** is named in the header, beside the
-  wordmark: "Google Drive", "This browser" or the folder's name. A Drive
+  wordmark: "Google Drive", or "This browser (test library)" or the
+  folder's name with "(test library)". A Drive
   library is called "Google Drive" everywhere (Settings, the import
   dialog's free-space line): the app does not know whose it is.
-- **Close this library** (header) goes back to the start screen.
+- **Close this library** (header) goes back to the start screen. It
+  lets go of everything opened for the library: an import pauses (it
+  carries on at the next open), an export stops, background previews and
+  the export engine stop, and Lopsy tabs opened from it can no longer
+  save into it; files on their way to or from the trash, and previews
+  waiting for storage, stay saved on the device for the next open.
 - **Layout in storage.** A `Photonamous/` folder holds `Originals/`
   (filed by capture year and month), `Lopsy documents/`, `Exports/` and
   `Library data/` (the journal, snapshots, previews and device records).
@@ -179,12 +187,23 @@ is `docs/photonamous-spec.md`; running and setup are in
   and opens it in the Edit view. On a touch screen, where nothing
   hovers, the one selected photo shows it.
 - **Previews follow edits.** A preset or pasted edits from the grid, a
-  new version, or a change from another device gets new previews in the
-  background, one photo at a time, while the Edit view is closed; the
+  new version, or a change from another device gets new previews one
+  photo at a time while the Edit view is closed: the photos on screen
+  first and at once, the rest in the background, 50 at once and then one
+  every 30 seconds, so an edit to thousands of photos renders them as
+  they are scrolled to. A photo another device edited in the last ten
+  minutes is left to that device in the background (shown here, it is
+  rendered here). A photo just imported is kept in the originals cache,
+  so an import with a preset renders without downloading it back. The
   **Saving and storage** panel shows "Updating N previews". A new
   version with the same edit as another shows that one's preview at once.
   Until a tile's picture has caught up with its edits a turning ring sits
   in the middle of it (named "Updating"), from the moment the edit lands.
+  Offline, or while the storage cannot be reached, rendered previews
+  (the Edit view's and these) wait on the device and are stored when it
+  answers again (when the browser is back online, and on a timer that
+  backs off), at most 200 versions' worth; a render that could not read
+  its original for now is tried again later, not marked failed.
 - **Stacks.** With **Group bursts** on, shots taken in quick succession
   show as one tile; its badge shows or folds the rest. Lopsy documents
   made from a photo are stacked behind it the same way, behind a
@@ -332,6 +351,16 @@ is `docs/photonamous-spec.md`; running and setup are in
   trash (Google Drive's trash on Drive) and hides the photo. Nothing is
   deleted permanently. The next photo is selected, and **Undo** in the
   message (or ⌘Z right after) brings the photos and their files back.
+  The dialog closes once the deletion is saved on the device; the files
+  then move in the background, four at a time, kept on the device until
+  each has moved, so closing the tab only pauses them until the library
+  is next opened (leaving the page asks first, and a move of 50 files or
+  more says so while it runs). Files that could not be moved are reported
+  when the rest are done: a deleted photo's original left outside the
+  trash (Check library lists it), or a photo brought back whose original
+  stayed in the trash, which is marked *trashed* (or *missing*, when gone
+  for good) at once. With no usable Google sign-in the moves wait for
+  Reconnect.
 - **Check library** (Settings) finds originals of deleted photos still
   outside the trash and moves them there.
 
