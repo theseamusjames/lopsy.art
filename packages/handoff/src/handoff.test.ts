@@ -510,3 +510,62 @@ describe('another protocol version', () => {
     expect(lopsy.opened).toHaveLength(0);
   });
 });
+
+describe('saves in order, once each', () => {
+  function postSave(lopsy: FakeWindow, photos: FakeWindow, id: string, saveId: string, name = 'Edited') {
+    lopsy.opener!.postMessage(
+      { protocol: 1, type: 'lopsy:save', id, saveId, name, lopsy: bytes(LOPSY_BYTES), render: bytes(PNG_BYTES) },
+      photos.origin,
+    );
+  }
+  const answersTo = (photos: FakeWindow, lopsy: FakeWindow) =>
+    photos.posts.filter((p) => p.to === lopsy && (p.data as { type?: string }).type === 'photos:saved').map((p) => p.data as { saveId: string; ok: boolean });
+
+  it('starts a save only once the one before it has settled', async () => {
+    const started: string[] = [];
+    const finish: (() => void)[] = [];
+    const { photos, lopsy, handoff } = await startHandoff((save) => {
+      started.push(save.name);
+      return new Promise<void>((resolve) => finish.push(resolve));
+    });
+    postSave(lopsy, photos, handoff.id, 's1', 'first');
+    postSave(lopsy, photos, handoff.id, 's2', 'second');
+    await flush();
+    expect(started).toEqual(['first']);
+    finish[0]!();
+    await flush();
+    expect(started).toEqual(['first', 'second']);
+    finish[1]!();
+    await flush();
+    expect(answersTo(photos, lopsy).map((a) => a.saveId)).toEqual(['s1', 's2']);
+  });
+
+  it('a failed save does not stop the next one', async () => {
+    let calls = 0;
+    const { photos, lopsy, handoff } = await startHandoff(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('Drive is full');
+    });
+    postSave(lopsy, photos, handoff.id, 's1');
+    postSave(lopsy, photos, handoff.id, 's2');
+    await flush();
+    expect(answersTo(photos, lopsy)).toMatchObject([
+      { saveId: 's1', ok: false },
+      { saveId: 's2', ok: true },
+    ]);
+  });
+
+  it('a save sent again with the same saveId is answered again, not stored twice', async () => {
+    const onSave = vi.fn(async () => ({ revision: 'r2', documentId: 'doc-1' }));
+    const { photos, lopsy, handoff } = await startHandoff(onSave);
+    postSave(lopsy, photos, handoff.id, 's1');
+    await flush();
+    postSave(lopsy, photos, handoff.id, 's1');
+    await flush();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(answersTo(photos, lopsy)).toMatchObject([
+      { saveId: 's1', ok: true, revision: 'r2', documentId: 'doc-1' },
+      { saveId: 's1', ok: true, revision: 'r2', documentId: 'doc-1' },
+    ]);
+  });
+});

@@ -103,9 +103,16 @@ function describe(err: unknown): string {
   return 'Unknown error';
 }
 
+/** How many saves' outcomes a handoff remembers, to answer a repeat of one without storing it again. */
+const REMEMBERED_SAVES = 64;
+
 /**
  * Answers every `lopsy:save` for `id` that `peer` sends from `origin`
- * with `photos:saved`, once `onSave` settles. Returns the unsubscribe.
+ * with `photos:saved`, once `onSave` settles. Saves are stored one at a
+ * time, in the order they arrive: a save starts once the one before it has
+ * settled, so two never read and write the same document together. A save
+ * whose `saveId` was seen before is not stored again: it gets the first
+ * one's answer. Returns the unsubscribe.
  */
 function answerSaves(
   win: HandoffWindow,
@@ -114,6 +121,33 @@ function answerSaves(
   id: string,
   onSave: SaveHandler,
 ): () => void {
+  let queue: Promise<unknown> = Promise.resolve();
+  const outcomes = new Map<string, Promise<PhotosSavedMessage>>();
+  const store = (message: LopsySaveMessage): Promise<PhotosSavedMessage> => {
+    const outcome = queue.then(() => onSave(toReceivedSave(message))).then(
+      (result): PhotosSavedMessage => {
+        const revision = result && typeof result.revision === 'string' ? result.revision : undefined;
+        const documentId = result && typeof result.documentId === 'string' ? result.documentId : undefined;
+        return {
+          protocol: PROTOCOL_VERSION,
+          type: 'photos:saved',
+          id,
+          saveId: message.saveId,
+          ok: true,
+          ...(revision !== undefined ? { revision } : {}),
+          ...(documentId !== undefined ? { documentId } : {}),
+        };
+      },
+      (err: unknown): PhotosSavedMessage => ({ protocol: PROTOCOL_VERSION, type: 'photos:saved', id, saveId: message.saveId, ok: false, error: describe(err) }),
+    );
+    queue = outcome;
+    outcomes.set(message.saveId, outcome);
+    if (outcomes.size > REMEMBERED_SAVES) {
+      const oldest = outcomes.keys().next().value;
+      if (oldest !== undefined) outcomes.delete(oldest);
+    }
+    return outcome;
+  };
   return listen(win, origin, () => peer() ?? undefined, (data, event) => {
     // A save or ping from a Lopsy on another protocol is answered so that it stops waiting.
     const type = typeof data === 'object' && data !== null ? (data as { type?: unknown }).type : undefined;
@@ -128,27 +162,10 @@ function answerSaves(
     const message = parseLopsySave(data);
     if (!message || message.id !== id) return;
     const reply = event.source as HandoffPeer | null;
-    const answer = (saved: PhotosSavedMessage): void => {
+    const outcome = outcomes.get(message.saveId) ?? store(message);
+    void outcome.then((saved) => {
       if (reply && !reply.closed) reply.postMessage(saved, origin);
-    };
-    onSave(toReceivedSave(message)).then(
-      (result) => {
-        const revision = result && typeof result.revision === 'string' ? result.revision : undefined;
-        const documentId = result && typeof result.documentId === 'string' ? result.documentId : undefined;
-        answer({
-          protocol: PROTOCOL_VERSION,
-          type: 'photos:saved',
-          id,
-          saveId: message.saveId,
-          ok: true,
-          ...(revision !== undefined ? { revision } : {}),
-          ...(documentId !== undefined ? { documentId } : {}),
-        });
-      },
-      (err: unknown) => {
-        answer({ protocol: PROTOCOL_VERSION, type: 'photos:saved', id, saveId: message.saveId, ok: false, error: describe(err) });
-      },
-    );
+    });
   });
 }
 
