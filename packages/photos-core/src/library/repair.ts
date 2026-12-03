@@ -32,6 +32,9 @@ export interface RepairReport {
   readonly restored: readonly AssetId[];
 }
 
+/** Originals the tag listing did not find, looked up by ID this many at a time. */
+const LOOKUPS_AT_ONCE = 8;
+
 function statusOf(file: StoredFile | null, sha256: string): OriginalStatus {
   if (!file) return 'missing';
   if (file.trashed) return 'trashed';
@@ -66,19 +69,32 @@ export async function repairLibrary(session: PhotosLibrarySession): Promise<Repa
     if (version.thumb) inUse.add(version.thumb.fileId);
     if (version.screen) inUse.add(version.screen.fileId);
   }
+  // Trashed files are not listed by tag, so anything not found is looked up by ID: a few at a time, not one by one.
+  const untagged = [...view.assets.values()].filter((a) => a.kind === 'original' && !a.deleted && !byId.has(a.fileId)).map((a) => a.fileId);
+  const lookedUp = new Map<FileId, StoredFile | null>();
+  let next = 0;
+  const lookUp = async () => {
+    for (let i = next++; i < untagged.length; i = next++) {
+      const id = untagged[i];
+      if (id !== undefined && !lookedUp.has(id)) lookedUp.set(id, await adapter.getFile(id));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LOOKUPS_AT_ONCE, untagged.length) }, lookUp));
+
   let assetsChecked = 0;
+  const leftoverSet = new Set<FileId>();
   for (const asset of view.assets.values()) {
     if (asset.kind !== 'original') continue;
     known.add(asset.fileId);
     if (asset.deleted) {
-      if (byId.has(asset.fileId) && !inUse.has(asset.fileId) && !leftovers.includes(asset.fileId)) {
+      if (byId.has(asset.fileId) && !inUse.has(asset.fileId) && !leftoverSet.has(asset.fileId)) {
+        leftoverSet.add(asset.fileId);
         leftovers.push(asset.fileId);
       }
       continue;
     }
     assetsChecked += 1;
-    // Trashed files are not listed by tag, so anything not found is looked up by ID.
-    const file = byId.get(asset.fileId) ?? (await adapter.getFile(asset.fileId));
+    const file = byId.get(asset.fileId) ?? lookedUp.get(asset.fileId) ?? null;
     const status = statusOf(file, asset.sha256);
     const before = asset.originalStatus ?? 'ok';
     if (status === before) {

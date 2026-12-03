@@ -27,7 +27,19 @@ export interface ImportStats {
   readonly fraction: number;
 }
 
+/** Stats by progress snapshot: the strip and the status bar read the same one, and it is walked once. */
+const statsOf = new WeakMap<ImportProgress, ImportStats>();
+
 export function importStats(progress: ImportProgress): ImportStats {
+  let stats = statsOf.get(progress);
+  if (!stats) {
+    stats = countStats(progress);
+    statsOf.set(progress, stats);
+  }
+  return stats;
+}
+
+function countStats(progress: ImportProgress): ImportStats {
   let done = 0;
   let duplicates = 0;
   let totalBytes = 0;

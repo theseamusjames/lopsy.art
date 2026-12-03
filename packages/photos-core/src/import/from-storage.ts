@@ -45,6 +45,8 @@ export interface StorageImportContext {
 }
 
 const PROGRESS_INTERVAL_MS = 100;
+/** Picked files' facts looked up this many at a time. */
+const FACT_LOOKUPS_AT_ONCE = 8;
 const TERMINAL: ReadonlySet<ImportItemState> = new Set(['duplicate', 'unsupported', 'done', 'failed', 'skipped', 'stopped']);
 
 /** MIME types worth downloading to look at; the magic bytes decide after that. */
@@ -409,17 +411,22 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
   };
 
   const done = (async () => {
-    // File facts first (cheap), so names are known for pairing before any download.
-    await Promise.all(
-      works.map(async (work) => {
+    // File facts first (cheap), so names are known for pairing before any download: a few lookups at a time,
+    // not one request per picked file at once, and the names told with the byte progress, not one notice per answer.
+    let nextFact = 0;
+    const factFinder = async () => {
+      for (let i = nextFact++; i < works.length; i = nextFact++) {
+        const work = works[i];
+        if (!work) continue;
         try {
           work.file = await session.adapter.getFile(work.fileId);
         } catch {
           work.file = null;
         }
-        if (work.file) patch(work.index, { fileName: work.file.name, byteSize: work.file.size });
-      }),
-    );
+        if (work.file) patch(work.index, { fileName: work.file.name, byteSize: work.file.size }, false);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(FACT_LOOKUPS_AT_ONCE, works.length) }, factFinder));
     const applySidecars = options.applySidecars ?? true;
     const names = works.map((w) => w.file?.name ?? '');
     const match = matchSidecars(names);
