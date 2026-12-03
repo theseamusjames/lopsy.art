@@ -7,6 +7,11 @@
  * Every request but `init` carries an `id` its reply repeats, and replies
  * are routed by it (review 1.15): a reply to a request its caller gave up
  * on is dropped, never taken as the next one's.
+ *
+ * Pixels go to the page as half floats where its textures are float
+ * (`halves`, review 6.11): what the texture stores, so the page copies them
+ * in without converting, and half the bytes of floats. Floats otherwise:
+ * a GPU whose textures are 8-bit quantizes them as it always has.
  */
 
 export type RawWorkerRequest =
@@ -21,6 +26,8 @@ export type RawWorkerRequest =
        * edge (`binnedLinear`), for a first view; null for none.
        */
       binnedLongEdge: number | null;
+      /** The binned view as half floats rather than floats. */
+      halves: boolean;
     }
   | {
       kind: 'band';
@@ -48,6 +55,8 @@ export type RawWorkerRequest =
        * (`cropTo`, review 6.10); null for the whole band.
        */
       window: RawWindow | null;
+      /** The pixels as half floats rather than floats. */
+      halves: boolean;
     };
 
 /** A band of the frame reduced for a GPU whose textures are smaller than it (`rawPlanScaledBands`). */
@@ -66,6 +75,9 @@ export interface RawWindow {
   readonly height: number;
 }
 
+/** RGBA values: half floats (IEEE 754 bits) or floats. */
+export type RawPixels = Uint16Array | Float32Array;
+
 export type RawWorkerResponse =
   | {
       kind: 'prepared';
@@ -81,18 +93,7 @@ export type RawWorkerResponse =
       /** Auto white balance of the binned frame: camera-space multipliers, green 1. */
       autoWbRatio: [number, number, number] | null;
     }
-  | {
-      kind: 'band';
-      id: number;
-      index: number;
-      /** Where the band lands in the final (oriented) image; a band cropped to a window it misses is 0 × 0. */
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-      /** RGBA f32, `width`×`height`. */
-      pixels: Float32Array;
-    }
+  | ({ kind: 'band'; id: number; index: number } & RawBandPixels)
   | {
       kind: 'error';
       /** The request's; null when the worker could not start (its glue did not load). */
@@ -109,9 +110,11 @@ export type RawWorkerResponse =
     };
 
 export interface RawBandPixels {
+  /** Where the band lands in the final (oriented) image; a band cropped to a window it misses is 0 × 0. */
   x: number;
   y: number;
   width: number;
   height: number;
-  pixels: Float32Array;
+  /** RGBA, `width`×`height`. */
+  pixels: RawPixels;
 }

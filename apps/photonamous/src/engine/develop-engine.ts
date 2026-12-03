@@ -112,7 +112,6 @@ import initWasm, {
   setRawDevelop,
   setViewport,
   updateLayer,
-  uploadLayerPixelsF32Rect,
   uploadLayerPixelsCompressedU16,
   uploadLayerPixelsFromCanvas,
   setDocumentRegion,
@@ -221,6 +220,7 @@ import { effectiveTextureLimit, treatsAsFloat, usesWorkingSpace } from './develo
 import { FULL_RESOLUTION_ZOOM, NO_INSETS, clampZoom, cropNeedsFullResolution, fitView, limitSize, panBy, zoomAround, type Insets, type Size, type View } from './viewport';
 import { parseBakedMeta } from './raw/baked-meta';
 import { DecodeAbortedError, prepareRaw, RawPrepareError, RawRefusedError, type FrameSize, type PreparedRaw } from './raw/raw-decode';
+import { uploadRect } from './raw/pixel-upload';
 import { rawLoadPath, type RawDescription } from './raw/raw-format';
 import { rawWhiteBalanceFor, type RawWhiteBalance, type RawWhiteEngine } from './raw/raw-white-balance';
 import { addedProfileWhite, cameraProfileById, loadedCameraProfiles, subscribeCameraProfiles, type LoadedCameraProfile } from './camera-profiles';
@@ -1851,7 +1851,8 @@ class PhotoEngine implements DevelopEngine {
         data = new Uint8Array(await source.arrayBuffer());
         this.checkLive(signal);
         const binnedLongEdge = !isLinear ? null : isWorkingOnly ? this.workingLongEdge() : this.withinBinnedLimit(QUICK_VIEW_LONG_EDGE);
-        const prepared = await prepareRaw(data, { signal, binnedLongEdge });
+        // Bands as half floats where the textures are float: what they store, copied in as they come (review 6.11).
+        const prepared = await prepareRaw(data, { signal, binnedLongEdge, halves: this.hasFloat });
         raw = prepared.raw;
         // Kept for the full size and the detail, which render from it rather than prepare the file again (review 6.5).
         this.keepRaw(source, Promise.resolve(raw), KEPT_RAW_AFTER_OPEN_MS);
@@ -1870,7 +1871,7 @@ class PhotoEngine implements DevelopEngine {
           if (binned) {
             const layer = this.resetLayer(binned.width, binned.height);
             this.pixelScale = prepDescription.width > 0 ? binned.width / prepDescription.width : 1;
-            uploadLayerPixelsF32Rect(this.engine, layer, binned.width, binned.height, 0, 0, binned.width, binned.height, binned.pixels);
+            uploadRect(this.engine, layer, binned.width, binned.height, 0, 0, binned.width, binned.height, binned.pixels);
             quick = this.showImage({ width: binned.width, height: binned.height });
             if (!isWorkingOnly) report('refining', 0);
           }
@@ -1888,10 +1889,7 @@ class PhotoEngine implements DevelopEngine {
               filled.frame = size;
               fullLayer = quick ? this.addHiddenLayer(size.width, size.height) : this.resetLayer(size.width, size.height);
             }
-            uploadLayerPixelsF32Rect(
-              this.engine, fullLayer, size.width, size.height,
-              band.x, band.y, band.width, band.height, band.pixels,
-            );
+            uploadRect(this.engine, fullLayer, size.width, size.height, band.x, band.y, band.width, band.height, band.pixels);
           },
           signal,
           (done, count) => report(quick ? 'refining' : 'decoding', count > 0 ? done / count : null),
@@ -3945,7 +3943,7 @@ class PhotoEngine implements DevelopEngine {
     if (this.isDisposed) return Promise.reject(new DecodeAbortedError());
     let kept = this.keptRaw;
     if (!kept || kept.source !== source) {
-      const raw = source.arrayBuffer().then(async (bytes) => (await prepareRaw(new Uint8Array(bytes))).raw);
+      const raw = source.arrayBuffer().then(async (bytes) => (await prepareRaw(new Uint8Array(bytes), { halves: this.hasFloat })).raw);
       this.keepRaw(source, raw, KEPT_RAW_IDLE_MS);
       kept = this.keptRaw;
     } else {
@@ -4141,7 +4139,7 @@ class PhotoEngine implements DevelopEngine {
             (band) => {
               if (this.isDisposed || windowSignal?.aborted) return;
               // The band's part inside the window (cut in the worker, review 6.10), at its place in the window's texture.
-              uploadLayerPixelsF32Rect(this.engine, layer, window.width, window.height, band.x - window.x, band.y - window.y, band.width, band.height, band.pixels);
+              uploadRect(this.engine, layer, window.width, window.height, band.x - window.x, band.y - window.y, band.width, band.height, band.pixels);
             },
             windowSignal,
             onProgress && ((done, count) => onProgress(count > 0 ? done / count : 1)),

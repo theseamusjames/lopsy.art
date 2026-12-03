@@ -137,8 +137,11 @@ nothing in `src/engine` or `src/edit` names a format: what differs comes from th
 file's description (`src/engine/raw/raw-format.ts`, `RawDescription`).
 `rawPrepare` runs in a worker (`raw/raw-worker.ts`), bands are planned
 with `rawPlanBands` and rendered by every worker (`raw/raw-decode.ts`; a
-plane row is `planeWidth × samplesPerPixel` values); a tile's bands come to
-the page only as their part inside its window (`cropTo`). The white balance
+plane row is `planeWidth × samplesPerPixel` values). Bands come to the page
+as half floats where its textures are float (`takeHalves`), and the page
+copies them in without converting (`uploadLayerPixelsF16Rect`, through
+`raw/pixel-upload.ts`); a tile's bands only as their part inside its
+window (`cropTo`). The white balance
 follows the description's model (`raw/raw-white-balance.ts`): a fixed
 matrix takes `wbRatioFor` and the profile's matrix; one that follows the
 white asks `rawWhiteBalance` for each white's gains and matrix; Kelvin is

@@ -19,7 +19,7 @@ import { checkEngineAbi } from '../engine-abi';
 /** What this worker calls: the same on both builds, unlike the glue's engine exports. */
 type Glue = Pick<
   typeof import('@lopsy/engine-pkg/lopsy_wasm.js'),
-  'engineAbi' | 'rawAutoWhiteBalance' | 'rawPrepare' | 'rawRenderFinishedBand' | 'rawRenderLinearBand' | 'rawRenderScaledBand'
+  'engineAbi' | 'rawPrepare' | 'rawRenderFinishedBand' | 'rawRenderLinearBand' | 'rawRenderScaledBand'
 > & { initSync(module: { module: WebAssembly.Module }): unknown };
 
 let glue: Promise<Glue> | null = null;
@@ -37,9 +37,10 @@ function reply(message: RawWorkerResponse, transfer: Transferable[] = []): void 
   self.postMessage(message, transfer);
 }
 
-function takeBand(band: RawRenderedBand): RawBandPixels {
+/** The band's place and pixels, as half floats with `halves`, freed after. */
+function takeBand(band: RawRenderedBand, halves: boolean): RawBandPixels {
   try {
-    return { x: band.x, y: band.y, width: band.width, height: band.height, pixels: band.takePixels() };
+    return { x: band.x, y: band.y, width: band.width, height: band.height, pixels: halves ? band.takeHalves() : band.takePixels() };
   } finally {
     band.free();
   }
@@ -58,9 +59,8 @@ function clipLevelsOf(describeJson: string): Float32Array {
  * decode may reconstruct clipped highlights, and those are not
  * measurements of a neutral.
  */
-function autoWbRatio(wasm: Glue, binned: RawBandPixels | null, describeJson: string): [number, number, number] | null {
-  if (!binned) return null;
-  const [r = 1, g = 1, b = 1] = wasm.rawAutoWhiteBalance(binned.pixels, clipLevelsOf(describeJson));
+function autoWbRatio(binned: RawRenderedBand, describeJson: string): [number, number, number] {
+  const [r = 1, g = 1, b = 1] = binned.autoWhiteBalance(clipLevelsOf(describeJson));
   return [r, g, b];
 }
 
@@ -71,11 +71,18 @@ function handle(wasm: Glue, req: Exclude<RawWorkerRequest, { kind: 'init' }>): v
       const { format, describeJson, paramsJson } = prepared;
       // Bin from the plane the prepared result still holds: binning after
       // takePlane would copy the plane (160 MB for a 40 MP file) back into the module.
-      const binned = req.binnedLongEdge === null ? null : takeBand(prepared.binnedLinear(req.binnedLongEdge));
+      let binned: RawBandPixels | null = null;
+      let autoWb: [number, number, number] | null = null;
+      if (req.binnedLongEdge !== null) {
+        const band = prepared.binnedLinear(req.binnedLongEdge);
+        // Measured before its pixels leave the module.
+        autoWb = autoWbRatio(band, describeJson);
+        binned = takeBand(band, req.halves);
+      }
       const plane = prepared.takePlane();
       const transfer: Transferable[] = [plane.buffer];
       if (binned) transfer.push(binned.pixels.buffer);
-      reply({ kind: 'prepared', id: req.id, format, describeJson, paramsJson, plane, binned, autoWbRatio: autoWbRatio(wasm, binned, describeJson) }, transfer);
+      reply({ kind: 'prepared', id: req.id, format, describeJson, paramsJson, plane, binned, autoWbRatio: autoWb }, transfer);
     } finally {
       prepared.free();
     }
@@ -88,7 +95,7 @@ function handle(wasm: Glue, req: Exclude<RawWorkerRequest, { kind: 'init' }>): v
     : render(req.format, req.src, req.paramsJson, req.y0, req.y1, req.srcY0, req.srcY1);
   // Only a tile's window leaves the worker (review 6.10): the band is rendered whole rows wide.
   if (window) rendered.cropTo(window.x, window.y, window.width, window.height);
-  const band = takeBand(rendered);
+  const band = takeBand(rendered, req.halves);
   reply({ kind: 'band', id: req.id, index: req.index, ...band }, [band.pixels.buffer]);
 }
 

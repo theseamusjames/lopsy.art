@@ -9,7 +9,8 @@
 //! units, and `rawAutoWhiteBalance` for Auto. Every call after
 //! `rawPrepare` takes the format id (`RawPrepared.format`) and that
 //! format's own params string. Rendered rows come back as a
-//! [`RawRenderedBand`]. None of these touch the GPU except
+//! [`RawRenderedBand`], whose pixels go out as floats or, for a float
+//! texture, as half floats. None of these touch the GPU except
 //! `decodeAndUploadRawBaked`. Lopsy's RAF import keeps its own `raf…`
 //! exports (`api/raf.rs`).
 
@@ -74,6 +75,15 @@ impl RawRenderedBand {
         std::mem::take(&mut self.pixels)
     }
 
+    /// Moves the pixels out as RGBA half floats (`lopsy_core::half` bits,
+    /// ties to even), which a float texture stores as they are: half the
+    /// bytes to send and upload, and no conversion on the page (review
+    /// 6.11).
+    #[wasm_bindgen(js_name = "takeHalves")]
+    pub fn take_halves(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.pixels).into_iter().map(lopsy_core::half::f32_to_f16).collect()
+    }
+
     /// Keeps only the part inside the window (`x`, `y`, `width` ×
     /// `height`, in frame pixels), with `x` and `y` moved to it: a tile's
     /// band is rendered whole rows (or columns) wide, and only the window's
@@ -110,6 +120,13 @@ impl RawRenderedBand {
         }
         (self.x, self.y, self.width, self.height) = (x0, y0, x1 - x0, y1 - y0);
         true
+    }
+
+    /// Auto white balance of these pixels (linear camera RGB) as
+    /// `rawAutoWhiteBalance` measures it, without moving them out.
+    #[wasm_bindgen(js_name = "autoWhiteBalance")]
+    pub fn auto_white_balance(&self, clip_levels: &[f32]) -> Vec<f32> {
+        raw_auto_white_balance(&self.pixels, clip_levels)
     }
 }
 
@@ -425,6 +442,12 @@ mod tests {
         assert!(!band.crop_to(4, 0, 3, 3));
         assert_eq!((band.width(), band.height()), (0, 0));
         assert!(band.take_pixels().is_empty());
+    }
+
+    #[test]
+    fn halves_are_the_floats_rounded_to_even() {
+        let mut band = RawRenderedBand::from(RawBandPixels { x: 0, y: 0, width: 1, height: 1, pixels: vec![0.1, 1.0, 70000.0, -0.25] });
+        assert_eq!(band.take_halves(), vec![0x2e66, 0x3c00, 0x7c00, 0xb400]);
     }
 }
 

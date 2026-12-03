@@ -3999,6 +3999,10 @@ fn stage_one_changes() -> Vec<StageOneChange> {
             let band: Vec<f32> = scaled_picture(64, 48, 1.8)[10 * 64 * 4..20 * 64 * 4].to_vec();
             commands::layer::upload_layer_pixels_f32_rect(e, "raw", 64, 48, 0, 10, 64, 10, &band).expect("band");
         }),
+        change("new half-float pixels in a band of the layer (uploadLayerPixelsF16Rect)", |e| {
+            let band: Vec<u16> = scaled_picture(64, 48, 1.3)[10 * 64 * 4..20 * 64 * 4].iter().map(|&v| lopsy_core::half::f32_to_f16(v)).collect();
+            commands::decode::upload_layer_pixels_f16_rect(e, "raw", 64, 48, 0, 10, 64, 10, &band).expect("band");
+        }),
         change("new pixels through a window (uploadLayerPixelsF32Window)", |e| {
             let band = scaled_picture(80, 12, 0.4);
             commands::layer::upload_layer_pixels_f32_window(e, "raw", 0, 0, 64, 48, -8, 20, 80, 12, &band).expect("window");
@@ -4222,5 +4226,31 @@ fn the_mask_picker_averages_the_stage_one_reference() {
     commands::develop::set_develop_tone(&mut engine, &[2.0, 50.0, 30.0, 0.0, 0.0, 0.0, 0.0, 0.0]).expect("tone");
     assert_eq!(now(commands::develop::sample_mask_reference(&mut engine, 20.7, 30.2, 3.0)), got);
     assert!(block_on(commands::develop::sample_mask_reference(&mut engine, f32::NAN, 0.0, 1.0)).is_err());
+    assert_no_gpu_errors();
+}
+
+#[test]
+fn a_half_float_upload_stores_what_a_float_upload_stores() {
+    let (w, h) = (64u32, 48u32);
+    let Some(mut engine) = engine(w, h) else { return };
+    // Values below zero and past a half's range too: the half upload copies what the float upload converts.
+    let floats: Vec<f32> = scaled_picture(w, h, 2.5)
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| if i % 9 == 0 { -v } else if i % 13 == 0 { v * 1e5 } else { v })
+        .collect();
+    let halves: Vec<u16> = floats.iter().map(|&v| lopsy_core::half::f32_to_f16(v)).collect();
+    commands::layer::add_layer(&mut engine, &layer_json("f32", 0, 0, w, h, 1.0)).expect("layer");
+    commands::layer::add_layer(&mut engine, &layer_json("f16", 0, 0, w, h, 1.0)).expect("layer");
+    commands::layer::upload_layer_pixels_f32_rect(&mut engine, "f32", w, h, 0, 0, w, h, &floats).expect("floats");
+    // In two bands, as the page sends a picture.
+    let row = w as usize * 4;
+    commands::decode::upload_layer_pixels_f16_rect(&mut engine, "f16", w, h, 0, 0, w, 20, &halves[..20 * row]).expect("top");
+    commands::decode::upload_layer_pixels_f16_rect(&mut engine, "f16", w, h, 0, 20, w, h - 20, &halves[20 * row..]).expect("rest");
+    let a = now(commands::layer::read_layer_pixels_lz4_u16(&engine, "f32"));
+    let b = now(commands::layer::read_layer_pixels_lz4_u16(&engine, "f16"));
+    assert_eq!(a, b);
+    assert!(commands::decode::upload_layer_pixels_f16_rect(&mut engine, "f16", w, h, 0, 40, w, 10, &halves[..10 * row]).is_err(), "a rect past the texture's edge");
+    assert!(commands::decode::upload_layer_pixels_f16_rect(&mut engine, "f16", w, h, 0, 0, w, 2, &halves[..row]).is_err(), "too few values");
     assert_no_gpu_errors();
 }

@@ -297,7 +297,9 @@
 //! for every format: `rawPrepare(bytes)` (its `format`, `describeJson`,
 //! `paramsJson`, `binnedLinear(minLongEdge)`, `takePlane()`); `rawPlanBands`,
 //! `rawRenderLinearBand`, `rawRenderFinishedBand` (rows come back as a
-//! `RawRenderedBand`); `rawWhiteBalance`, `rawTemperatureForKelvin`;
+//! `RawRenderedBand`: `takePixels`, or `takeHalves` for a float texture,
+//! uploaded with `uploadLayerPixelsF16Rect`; `cropTo` a tile's window);
+//! `rawWhiteBalance`, `rawTemperatureForKelvin`;
 //! `rawAutoWhiteBalance(linearRgba, clipLevels)`. The description's
 //! `profiles` carry each entry's `role`, `menuName`, `listed`, `sameAs` and
 //! `makerStandard` (`lopsy_core::raf::develop::DevelopProfile`), and its
