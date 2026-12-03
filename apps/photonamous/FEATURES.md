@@ -198,7 +198,8 @@ is `docs/photonamous-spec.md`; running and setup are in
   minutes is left to that device in the background (shown here, it is
   rendered here). A photo just imported is kept in the originals cache,
   so an import with a preset renders without downloading it back. The
-  **Saving and storage** panel shows "Updating N previews". A new
+  **Saving and storage** panel shows "N previews to update", counting
+  those rendering, waiting their turn and left to another device. A new
   version with the same edit as another shows that one's preview at once.
   Until a tile's picture has caught up with its edits a turning ring sits
   in the middle of it (named "Updating"), from the moment the edit lands.

@@ -58,7 +58,7 @@ test('a preset from the grid and a new version get their own thumbnails', async 
 
   // The sync panel has nothing left to update, and all of it survives a reload.
   await page.getByRole('button', { name: /Saved/ }).click({ timeout: 30_000 });
-  await expect(page.getByRole('dialog', { name: 'Saving and storage' }).getByText(/^Updating/)).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Saving and storage' }).getByText(/previews? to update/)).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.reload();
   await expect(first).toHaveAttribute('data-preview-hash', firstHash, { timeout: 30_000 });

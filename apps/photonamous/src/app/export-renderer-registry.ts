@@ -1,7 +1,9 @@
 /**
- * Where export finds its renderer. Rendering needs the engine, which the
- * Edit view owns; it registers a factory here once it has loaded. Until
- * then exports fail with a clear message instead of writing nothing.
+ * Where Edit in Lopsy (lopsy-handoff.ts) finds a renderer. The open
+ * library's backend registers its own renderer here when it connects and
+ * clears it on close; exports do not come through here, they take their
+ * library's renderer from the backend. With no library open the handoff
+ * fails with a clear message instead of sending nothing.
  */
 
 import type { ExportRenderer } from '@lopsy/photos-core/export/types';

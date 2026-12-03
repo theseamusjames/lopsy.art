@@ -25,7 +25,7 @@ describe('describeDownload', () => {
 describe('describePreviewRefresh', () => {
   it('says how many previews are being updated', () => {
     expect(describePreviewRefresh({ pending: 0, paused: false, failed: 0 })).toBeNull();
-    expect(describePreviewRefresh({ pending: 3, paused: false, failed: 0 })).toBe('Updating 3 previews.');
+    expect(describePreviewRefresh({ pending: 3, paused: false, failed: 0 })).toBe('3 previews to update.');
     expect(describePreviewRefresh({ pending: 1, paused: true, failed: 0 })).toBe('1 preview to update after editing.');
     expect(describePreviewRefresh({ pending: 0, paused: false, failed: 2 })).toBe('2 could not be updated.');
   });

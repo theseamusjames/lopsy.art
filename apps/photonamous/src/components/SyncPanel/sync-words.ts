@@ -70,7 +70,8 @@ export function describePreviewRefresh(progress: PreviewRefreshProgress): string
   const failed = progress.failed > 0 ? ` ${progress.failed.toLocaleString('en-US')} could not be updated.` : '';
   if (progress.pending === 0) return failed === '' ? null : failed.trim();
   const count = `${progress.pending.toLocaleString('en-US')} ${progress.pending === 1 ? 'preview' : 'previews'}`;
-  return progress.paused ? `${count} to update after editing.${failed}` : `Updating ${count}.${failed}`;
+  // `pending` counts those rendering now and those waiting their turn or left to another device, so not "Updating".
+  return progress.paused ? `${count} to update after editing.${failed}` : `${count} to update.${failed}`;
 }
 
 /** What to announce when saving changes state; null while changes merely wait, which they do after every edit. */
