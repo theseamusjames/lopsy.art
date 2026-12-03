@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { focusedElement, nextTabStop, returnFocus } from '../a11y/focus-trap';
-import { closeLayer, isTopLayer, isTopModal, openLayer } from '../a11y/layers';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useLayer } from '../a11y/use-layer';
 import styles from './Drawer.module.css';
 
 export interface DrawerProps {
@@ -29,6 +28,10 @@ export interface DrawerProps {
   readonly children: ReactNode;
 }
 
+function focusDrawer(root: HTMLElement): void {
+  root.focus({ preventScroll: true });
+}
+
 /**
  * A panel that slides in from an edge of the window: a list of places, a
  * photo's details, a set of controls. Focus moves to it when it opens and
@@ -48,57 +51,31 @@ export function Drawer({
   children,
 }: DrawerProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const previous = useRef<HTMLElement | null>(null);
-  const live = useRef({ onClose, closesOnOutsidePress, closesOnEscape, anchor });
-  live.current = { onClose, closesOnOutsidePress, closesOnEscape, anchor };
+  const live = useRef({ onClose, closesOnOutsidePress, anchor });
+  live.current = { onClose, closesOnOutsidePress, anchor };
+  // Escape, Tab and focus: the layer stack's. The drawer itself takes focus, not its first control: its name is read
+  // out, and a text field in it does not raise a phone's keyboard. Without scrolling: it is sliding in, and may start
+  // past the window's edge.
+  const layer = useLayer({
+    isModal,
+    root: ref,
+    onEscape: closesOnEscape ? onClose : null,
+    focusOnOpen: focusDrawer,
+    refocus: focusDrawer,
+  });
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const root = ref.current;
-    if (!root) return;
-    const own = openLayer(isModal);
-    previous.current = focusedElement();
-    // The drawer itself, not its first control: its name is read out, and a text field in it does not raise a phone's keyboard.
-    // Without scrolling: it is sliding in, and may start past the window's edge.
-    root.focus({ preventScroll: true });
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      if (e.key === 'Escape' && live.current.closesOnEscape && isTopLayer(own)) {
-        e.preventDefault();
-        e.stopPropagation();
-        live.current.onClose();
-      } else if (e.key === 'Tab' && isModal && isTopModal(own)) {
-        e.preventDefault();
-        (nextTabStop(root, document.activeElement, e.shiftKey) ?? root).focus();
-      }
-    };
-    // Focus that lands behind a modal drawer comes back in.
-    const onFocusIn = (e: FocusEvent) => {
-      if (!isModal || !isTopModal(own) || !(e.target instanceof Node) || root.contains(e.target)) return;
-      root.focus({ preventScroll: true });
-    };
+    if (!root || isModal) return;
     const onDown = (e: Event) => {
       const { closesOnOutsidePress: closes, anchor: kept, onClose: close } = live.current;
-      if (isModal || !closes || !isTopLayer(own) || !(e.target instanceof Node)) return;
+      if (!closes || !layer.isTop() || !(e.target instanceof Node)) return;
       if (root.contains(e.target) || kept?.current?.contains(e.target)) return;
       close();
     };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('focusin', onFocusIn);
     document.addEventListener('pointerdown', onDown, true);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('focusin', onFocusIn);
-      document.removeEventListener('pointerdown', onDown, true);
-      closeLayer(own);
-    };
-  }, [isModal]);
-
-  // Focus goes back after the commit's layout effects, where a page that was put out of reach is in reach again.
-  useEffect(() => {
-    const root = ref.current;
-    return () => returnFocus(previous.current, root);
-  }, []);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [isModal, layer]);
 
   const panel = (
     <div

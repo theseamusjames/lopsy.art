@@ -28,7 +28,7 @@ import { PhotoGrid } from '../PhotoGrid/PhotoGrid';
 import { Sidebar } from '../Sidebar/Sidebar';
 import { SingleView } from '../SingleView/SingleView';
 import { ViewBar } from '../ViewBar/ViewBar';
-import { isControlKey } from './control-keys';
+import { isControlKey } from '@lopsy/ui/a11y/control-keys';
 import { lazyNamed } from '../../app/lazy';
 import styles from './LibraryScreen.module.css';
 

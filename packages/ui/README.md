@@ -26,7 +26,9 @@ load this package's stories) and tests, following
 | `@lopsy/ui/hooks/use-media-query` | `useMediaQuery(query)`: whether a CSS media query matches now, following the window; for a layout that renders different elements, given the same query the stylesheets use |
 | `@lopsy/ui/a11y/arrow-keys` | `HANDLES_ARROW_KEYS_ATTR`, which marks a control that handles the arrow keys itself, for a shortcut handler that listens in the capture phase (Lopsy's) |
 | `@lopsy/ui/a11y/focus-trap` | Tab stops inside a dialog, wrapping Tab, handing focus back when it closes |
-| `@lopsy/ui/a11y/layers` | Which open dialog or popover answers Escape and keeps Tab |
+| `@lopsy/ui/a11y/layers` | The stack of what is open over the page (dialogs, popovers, drawers, tools over a photo), with one document listener: Escape to the newest layer that takes it (not one typed in a field outside it), Tab kept in the newest modal; `hasOpenModal()` for a page's shortcuts |
+| `@lopsy/ui/a11y/use-layer` | `useLayer`: a component as a layer of that stack, moving focus in as it opens and back as it closes; `useHasOpenModal` |
+| `@lopsy/ui/a11y/control-keys` | `isTypingTarget` and `isControlKey`: the keys that belong to a text field or the focused control, not to a page's shortcuts, and the contract a page's shortcut handler keeps with the components |
 | `@lopsy/ui/a11y/use-menu-keys` | A menu's keyboard: arrows, Home and End, letters, Escape and Tab |
 | `@lopsy/ui/a11y/radio-keys` | A group of `role="radio"` buttons as one Tab stop, moved with the arrows |
 | `@lopsy/ui/a11y/use-announcement` | The text for a polite live region, said once a state has settled |

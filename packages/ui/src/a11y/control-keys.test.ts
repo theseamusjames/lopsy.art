@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { isControlKey } from './control-keys';
+import { HANDLES_ARROW_KEYS_ATTR } from './arrow-keys';
+import { isControlKey, isTypingTarget } from './control-keys';
 
 function el(html: string): Element {
   const host = document.createElement('div');
@@ -60,5 +61,27 @@ describe('isControlKey', () => {
   it('treats a link without href and an anchor-less span as nothing', () => {
     expect(isControlKey(press('Enter'), el('<a>plain</a>'))).toBe(false);
     expect(isControlKey(press(' '), el('<span>text</span>'))).toBe(false);
+  });
+
+  it('leaves the arrows to a control marked as handling them', () => {
+    const wheel = el(`<div tabindex="0" ${HANDLES_ARROW_KEYS_ATTR}></div>`);
+    expect(isControlKey(press('ArrowUp'), wheel)).toBe(true);
+    expect(isControlKey(press('x'), wheel)).toBe(false);
+  });
+});
+
+describe('isTypingTarget', () => {
+  it('counts text fields, selects, text areas and editable text as typing', () => {
+    for (const html of ['<input>', '<input type="number">', '<input type="search">', '<select></select>', '<textarea></textarea>']) {
+      expect(isTypingTarget(el(html))).toBe(true);
+    }
+  });
+
+  it('leaves sliders, checkboxes, radios, buttons and the page to the shortcuts', () => {
+    for (const html of ['<input type="range">', '<input type="checkbox">', '<input type="radio">', '<input type="button">', '<button>Drop</button>', '<div tabindex="0"></div>']) {
+      expect(isTypingTarget(el(html))).toBe(false);
+    }
+    expect(isTypingTarget(document.body)).toBe(false);
+    expect(isTypingTarget(null)).toBe(false);
   });
 });

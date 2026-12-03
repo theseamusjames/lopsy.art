@@ -1,8 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { IconButton } from '../IconButton/IconButton';
-import { focusedElement, nextTabStop, returnFocus, tabStops } from '@lopsy/ui/a11y/focus-trap';
-import { closeLayer, isTopLayer, isTopModal, openLayer, type Layer } from '@lopsy/ui/a11y/layers';
+import { focusedElement, tabStops } from '@lopsy/ui/a11y/focus-trap';
+import { answerLayerKey } from '@lopsy/ui/a11y/layers';
+import { useLayer } from '@lopsy/ui/a11y/use-layer';
 import { takeFocusLostToInert } from '../../app/use-inert';
 import styles from './Modal.module.css';
 
@@ -27,6 +28,14 @@ function initialFocus(root: HTMLElement): HTMLElement {
   return root;
 }
 
+function focusInitial(root: HTMLElement): void {
+  initialFocus(root).focus();
+}
+
+function focusBefore(): HTMLElement | null {
+  return focusedElement() ?? takeFocusLostToInert();
+}
+
 /**
  * A modal dialog. Focus moves in when it opens, stays inside while it is
  * open (Tab and Shift+Tab wrap), and goes back where it was when it closes.
@@ -35,61 +44,10 @@ function initialFocus(root: HTMLElement): HTMLElement {
  */
 export function Modal({ title, onClose, children, footer, width = 'md' }: ModalProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const previous = useRef<HTMLElement | null>(null);
-  const layer = useRef<Layer | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const titleId = useId();
-
-  const handleKey = (e: KeyboardEvent) => {
-    const root = ref.current;
-    const own = layer.current;
-    if (!root || !own || e.defaultPrevented) return;
-    if (e.key === 'Escape' && isTopLayer(own)) {
-      e.preventDefault();
-      e.stopPropagation();
-      onCloseRef.current();
-    } else if (e.key === 'Tab' && isTopModal(own)) {
-      e.preventDefault();
-      (nextTabStop(root, document.activeElement, e.shiftKey) ?? root).focus();
-    }
-  };
-  const handleKeyRef = useRef(handleKey);
-  handleKeyRef.current = handleKey;
-
-  useLayoutEffect(() => {
-    const root = ref.current;
-    if (!root) return;
-    const own = openLayer(true);
-    layer.current = own;
-    // Noted once: StrictMode's second run of this effect finds focus already in the dialog. A dialog
-    // whose code came after the page behind went inert finds where focus was in `takeFocusLostToInert`.
-    previous.current ??= focusedElement() ?? takeFocusLostToInert();
-    initialFocus(root).focus();
-
-    // Keys from outside the dialog (focus on the page, or nowhere) still close it and bring Tab back in.
-    const onKey = (e: KeyboardEvent) => handleKeyRef.current(e);
-    // Focus that lands behind the dialog (from the browser's toolbar, or a script) comes back in.
-    const onFocusIn = (e: FocusEvent) => {
-      if (!isTopModal(own) || !(e.target instanceof Node) || root.contains(e.target)) return;
-      (tabStops(root)[0] ?? root).focus();
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('focusin', onFocusIn);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('focusin', onFocusIn);
-      closeLayer(own);
-      layer.current = null;
-    };
-  }, []);
-
-  // Focus goes back after the commit's layout effects, where the page behind drops `inert`: an inert
-  // element can't take focus. Done before other passive effects, so nothing else picks a new home for it.
-  useEffect(() => {
-    const root = ref.current;
-    return () => returnFocus(previous.current, root);
-  }, []);
+  // Escape, Tab and focus: the layer stack's. A dialog whose code came after the page behind went inert finds where
+  // focus was in `takeFocusLostToInert`.
+  useLayer({ isModal: true, root: ref, onEscape: onClose, focusOnOpen: focusInitial, previousFocus: focusBefore });
 
   return (
     <div
@@ -106,8 +64,9 @@ export function Modal({ title, onClose, children, footer, width = 'md' }: ModalP
         aria-labelledby={titleId}
         tabIndex={-1}
         onKeyDown={(e) => {
+          // Its keys never reach the page's shortcuts; Escape and Tab still reach the layer stack.
           e.stopPropagation();
-          handleKey(e.nativeEvent);
+          answerLayerKey(e.nativeEvent);
         }}
       >
         <div className={styles.header}>
