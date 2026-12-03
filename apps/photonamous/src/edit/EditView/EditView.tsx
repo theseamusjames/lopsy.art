@@ -1,6 +1,6 @@
 import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { ArrowLeft, Bandage, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2, X } from 'lucide-react';
+import { ArrowLeft, Bandage, Check, ClipboardCopy, ClipboardPaste, Copy, Crop, Spline, Eye, FlipVertical2, Download, FlipHorizontal2, History, Images, Menu as MenuIcon, Paintbrush, PanelLeftClose, PanelLeftOpen, Redo2, RotateCcwSquare, RotateCwSquare, SlidersHorizontal, SplitSquareHorizontal, Undo2, Wand2 } from 'lucide-react';
 import { DEFAULT_RECIPE, recipeHash, type CurveChannel, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, HistoryStep, Json, Preset, PresetId, Version, VersionId } from '@lopsy/photos-core/library/types';
 import { photoFacts } from '@lopsy/photos-core/library/detail-defaults';
@@ -29,7 +29,7 @@ import { PresetsPanel } from '../PresetsPanel/PresetsPanel';
 import { LeftColumn, type LeftColumnSection } from '../LeftColumn/LeftColumn';
 import { HistoryPanel } from '../HistoryPanel/HistoryPanel';
 import { VersionsPanel } from '../VersionsPanel/VersionsPanel';
-import { movesTo, ORIGINAL_STEP_ID, stepToRedo, stepToUndo } from '../history-nav';
+import { historyMoveText, movesTo, ORIGINAL_STEP_ID, stepToRedo, stepToUndo } from '../history-nav';
 import { Filmstrip, type FilmstripItem, type FilmstripThumbnails } from '../Filmstrip/Filmstrip';
 import { ControlGroup } from '../ControlGroup/ControlGroup';
 import { CurvesGroup } from '../CurvesGroup/CurvesGroup';
@@ -134,6 +134,8 @@ import { useStable } from '../use-stable';
 import { useElementSize } from '../use-element-size';
 import { usePhotoState } from '../use-photo-state';
 import { useEngineSnapshot } from './use-engine-snapshot';
+import { EditNews, EditProblem, useAnnouncer, useLoadNews, useToolPrompt } from './announce';
+import { useEditDraft } from './use-edit-draft';
 import { NO_TOOL, cropOf, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool, type PhotoToolEvent } from '../photo-tool';
 import { useClippingWarning, useClippingWarningOnEngine } from '../clipping-warning';
 import { usePrintPreviewOnEngine, type PrintProfileShelf } from '../print-preview';
@@ -324,12 +326,9 @@ export function EditView({
   useDocumentTitle(documentTitle ?? editPageTitle(asset.fileName));
   useFocusOnOpen(headingRef);
   const stageHintId = useId();
-  // Status messages for screen readers (WCAG 4.1.3): polite news, and errors, which also show.
-  const messageId = useRef(0);
-  const [news, setNews] = useState<{ readonly id: number; readonly text: string } | null>(null);
-  const [problem, setProblem] = useState<{ readonly id: number; readonly text: string } | null>(null);
-  const announce = useCallback((text: string) => setNews({ id: ++messageId.current, text }), []);
-  const reportProblem = useCallback((text: string) => setProblem({ id: ++messageId.current, text }), []);
+  // What the view says (announce.tsx): polite news for screen readers, and problems, which also show.
+  const announcer = useAnnouncer(asset.id);
+  const { announce, reportProblem } = announcer;
   const { engine, status, view, canvasKey } = usePhotoEngine(canvasRef, asset, loadOriginal);
   // Previews, exports and the split view's before are rendered here, never on the screen's engine (D2).
   const renderer = useEditRenderer(loadOriginal);
@@ -351,7 +350,10 @@ export function EditView({
   useGrainSeed(engine, asset.id);
   useEditSizes(engine, view, status.kind === 'ready');
   useFullSize(engine, status.kind === 'ready', photoKey);
-  const [draft, setDraft] = useState<RecipeValues | null>(null);
+  // The edit as saved, and the change under way over it (use-edit-draft.ts): an edit the library refused never shows as made.
+  const savedRecipe = version.recipe;
+  const edit = useEditDraft(savedRecipe, onEdit);
+  const { draft, setDraft, cancel: cancelDraft, shown: shownRecipe } = edit;
   const [isBeforeToggled, setIsBeforeToggled] = useState(false);
   const [isBeforeHeld, setIsBeforeHeld] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
@@ -421,8 +423,6 @@ export function EditView({
       });
     },
   });
-  // The edit as saved: an edit the library refused never shows as made.
-  const savedRecipe = version.recipe;
   // A hidden mask that is gone (deleted, or its adding undone) hides nothing.
   const hiddenMaskTitles = liveAreas(savedRecipe).flatMap((area, i) => (hiddenMasks.has(area.id) ? [areaLabel(area, i)] : []));
   const hiddenSectionTitles = SECTIONS.filter((section) => hidden.has(section.id)).map((section) => section.title);
@@ -430,7 +430,6 @@ export function EditView({
   const hiddenNoun = hiddenMaskTitles.length === 0 ? 'sections' : hiddenSectionTitles.length === 0 ? 'masks' : 'edits';
   const withoutLabel = hiddenTitles.length > 2 ? `Without ${hiddenTitles.length} ${hiddenNoun}` : `Without ${hiddenTitles.join(' and ')}`;
   const isAnythingHidden = hiddenTitles.length > 0;
-  const shownRecipe = useMemo(() => (draft ? applyChanges(savedRecipe, draft) : savedRecipe), [savedRecipe, draft]);
   const [hoverPreset, setHoverPreset] = useState<Preset | null>(null);
   const displayedRecipe = useMemo(
     () => (hoverPreset ? applyChanges(shownRecipe, hoverPreset.values) : shownRecipe),
@@ -487,22 +486,21 @@ export function EditView({
 
   // ---- editing -------------------------------------------------------
 
+  const draftCommit = edit.commit;
   const commit = useCallback(
     (changes: RecipeValues, label: string) => {
-      setDraft(null);
       // A change made any other way than a grid slider (Level, Reset, a preset, another control) ends the grid's moment.
       endGrid();
-      if (Object.keys(changes).length === 0) return;
-      onEdit(changes, label);
+      draftCommit(changes, label);
     },
-    [onEdit, endGrid],
+    [draftCommit, endGrid],
   );
 
   const handleSliderChange = useCallback(
     (control: ControlDef, value: number) => {
       setDraft(sliderChanges(control.path, value, facts));
     },
-    [facts],
+    [setDraft, facts],
   );
 
   // The history names the value the slider shows (the photo's default resolved), even when it is written unset.
@@ -751,14 +749,14 @@ export function EditView({
     const step = history ? stepToUndo(history) : null;
     endGrid();
     onUndo();
-    if (history) announce(step ? `Undone: ${step.label}` : 'Nothing to undo');
+    if (history) announce(historyMoveText('undo', step?.label ?? null));
   };
 
   const handleRedo = () => {
     const step = history ? stepToRedo(history) : null;
     endGrid();
     onRedo();
-    if (history) announce(step ? `Redone: ${step.label}` : 'Nothing to redo');
+    if (history) announce(historyMoveText('redo', step?.label ?? null));
   };
 
   // ---- keyboard ------------------------------------------------------
@@ -1207,7 +1205,7 @@ export function EditView({
         geometry={{ box: areaBox, doc: docSize }}
         onDraft={(geometry) => draftShape(selectedArea.id, selectedShape.id, geometry)}
         onCommit={(geometry, label) => commitShape(selectedArea.id, selectedShape.id, geometry, label)}
-        onCancel={() => setDraft(null)}
+        onCancel={cancelDraft}
       />
     ) : null;
   // A brush is painted on the photo, and a range picked from it, while nothing else is drawn over it and its mask is shown.
@@ -1225,7 +1223,7 @@ export function EditView({
       commit(changes, label);
       flashMask();
     },
-    onCancel: () => setDraft(null),
+    onCancel: cancelDraft,
   });
   const rangePicker = useRangePicker({
     engine,
@@ -1263,7 +1261,7 @@ export function EditView({
     onFieldChange: setHueField,
     saved: savedRecipe,
     shown: engineRecipe,
-    onDraft: setDraft,
+    onDraft: (changes) => (changes ? setDraft(changes) : cancelDraft()),
     onCommit: commit,
     onClose: () => closeTool('targeted'),
     announce,
@@ -1341,7 +1339,7 @@ export function EditView({
         onSelect={setSelectedSpotId}
         onDraft={(id, spot) => setDraft(spotValues(id, spot))}
         onCommit={(id, spot, label) => commit(spotValues(id, spot), label)}
-        onCancel={() => setDraft(null)}
+        onCancel={cancelDraft}
       />
     ) : null;
 
@@ -1636,28 +1634,8 @@ export function EditView({
               : `${asset.fileName}, edited`;
 
   // What changes by itself is said once (WCAG 4.1.3); slider drags say nothing here.
-  const lastStatus = useRef(status.kind);
-  useEffect(() => {
-    if (status.kind === 'ready' && lastStatus.current !== 'ready') announce(`${asset.fileName} is ready to edit`);
-    lastStatus.current = status.kind;
-  }, [status.kind, asset.fileName, announce]);
-
-  const wasLoadingFull = useRef(false);
-  // The size note is said once for each photo; the load's end says it in place of "Full resolution loaded".
-  const saidSizeNote = useRef<string | null>(null);
-  useEffect(() => {
-    if (isLoadingFull && !wasLoadingFull.current) announce('Loading full resolution…');
-    else if (!isLoadingFull && wasLoadingFull.current) {
-      announce(sizeNoteText ?? 'Full resolution loaded');
-      if (sizeNoteText) saidSizeNote.current = sizeNoteText;
-    }
-    wasLoadingFull.current = isLoadingFull;
-  }, [isLoadingFull, announce, sizeNoteText]);
-
-  useEffect(() => {
-    if (sizeNoteText && saidSizeNote.current !== sizeNoteText) announce(sizeNoteText);
-    saidSizeNote.current = sizeNoteText;
-  }, [sizeNoteText, announce]);
+  useLoadNews({ fileName: asset.fileName, assetId: asset.id, isReady, isLoadingFull, isLoadingDetail, sizeNote: sizeNoteText }, announce);
+  useToolPrompt(photoTool.kind, announce);
 
   // Why a photo is shown below its own size is reported once for each photo opened here, when it is first known.
   const reportedSizeNotes = useRef(new Set<string>());
@@ -1671,37 +1649,6 @@ export function EditView({
     reportedSizeNotes.current.add(key);
     track.error(fullSizeFileError(sizeNoteKind, sizeNoteLimit, developFormat));
   }, [sizeNoteKind, sizeNoteLimit, asset.id, asset.sha256, developFormat]);
-
-  // The detail's first load for a photo is said; later ones, on each pan, show the badge only.
-  const saidDetailFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isLoadingDetail || saidDetailFor.current === asset.id) return;
-    saidDetailFor.current = asset.id;
-    announce('Loading full resolution…');
-  }, [isLoadingDetail, asset.id, announce]);
-
-  useEffect(() => {
-    if (isPickingWb) announce('Click something in the photo that should be neutral grey, or press Escape. Temperature and Tint set the white balance by keyboard.');
-  }, [isPickingWb, announce]);
-  useEffect(() => {
-    if (isPickingFringe) announce('Click a purple or green fringe in the photo, or press Escape. The hue sliders set it by keyboard.');
-  }, [isPickingFringe, announce]);
-
-  useEffect(() => {
-    if (isLevelling) announce('Draw along something in the photo that should be level, or press Escape. The Angle slider straightens by keyboard.');
-  }, [isLevelling, announce]);
-
-  useEffect(() => {
-    if (isGuiding) {
-      announce(
-        'Draw two lines along things in the photo that should be upright, two along things that should be level, or both, then press Apply or Enter; Escape cancels. The Vertical, Horizontal and Angle sliders do the same by keyboard.',
-      );
-    }
-  }, [isGuiding, announce]);
-
-  useEffect(() => {
-    setProblem(null);
-  }, [asset.id]);
 
   // Alone on the page its bar of tools is the page's header; under the app's header it is a named section, so there is one banner.
   const Bar = isUnderAppHeader ? 'section' : 'header';
@@ -1834,7 +1781,7 @@ export function EditView({
             isDisabled={!canEdit || isBefore || hidden.has(section.id)}
             onDraft={setDraft}
             onCommit={commit}
-            onCancel={() => setDraft(null)}
+            onCancel={cancelDraft}
             tool={targetedButton('curves', section.title)}
             channel={curveChannel}
             onChannelChange={setCurveChannel}
@@ -1850,7 +1797,7 @@ export function EditView({
             isDisabled={!canEdit || isBefore || hidden.has(section.id)}
             onDraft={setDraft}
             onCommit={commit}
-            onCancel={() => setDraft(null)}
+            onCancel={cancelDraft}
           />
         );
       case 'tabs':
@@ -1947,7 +1894,7 @@ export function EditView({
               endMaskFlash();
               setDraft(changes);
             },
-            onCancelDraft: () => setDraft(null),
+            onCancelDraft: cancelDraft,
             onCommitChanges: commit,
           }}
           components={{
@@ -2243,14 +2190,7 @@ export function EditView({
               </span>
             )}
             {!(storedPreviewUrl && status.kind !== 'error' && !isReady) && <LoadStatus status={status} onClose={onClose} closeLabel={closeLabel} />}
-            {problem && (
-              <div key={problem.id} className={styles.problem} role="alert" data-testid="edit-problem">
-                <span>{problem.text}</span>
-                <button type="button" className={styles.iconButton} aria-label="Dismiss" onClick={() => setProblem(null)}>
-                  <X size={14} aria-hidden />
-                </button>
-              </div>
-            )}
+            <EditProblem problem={announcer.problem} onDismiss={announcer.dismissProblem} />
           </div>
           <div className={styles.stageBar} role="group" aria-label="View">
             <div className={styles.toolGroup}>
@@ -2323,9 +2263,7 @@ export function EditView({
           <p id={stageHintId} className="sr-only">
             Arrow keys move a zoomed photo, Shift by more; plus and minus zoom in and out.
           </p>
-          <p className="sr-only" role="status" data-testid="edit-status">
-            {news && <span key={news.id}>{news.text}</span>}
-          </p>
+          <EditNews news={announcer.news} />
         </main>
         {/* One landmark for the toolbar and the panel it opens. */}
         <aside className={styles.side} aria-label="Edits">
