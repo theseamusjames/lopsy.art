@@ -7,13 +7,14 @@
  *
  * The writer hands its headers and the entries' own Blobs to a sink, in
  * order, so only one chunk of one entry is read into memory at a time, to
- * compute its CRC. `createZip` collects the parts into one Blob.
+ * compute its CRC (in a worker for a large entry, blob-crc.ts).
+ * `createZip` collects the parts into one Blob.
  *
  * Format: PKWARE APPNOTE 6.3.10, sections 4.3 (records), 4.4 (fields) and
  * 4.5.3 (the ZIP64 extended information extra field).
  */
 
-import { crc32 } from './crc32';
+import { blobCrc } from './blob-crc';
 
 export interface ZipEntry {
   readonly name: string;
@@ -71,23 +72,12 @@ const END64_SIZE = 56;
 const LOCATOR64_SIZE = 20;
 const END_SIZE = 22;
 
-/** Above this an entry's CRC is computed in chunks rather than from one buffer. */
-const CRC_CHUNK = 16 * 1024 * 1024;
-
 function dosDateTime(date: Date): { time: number; date: number } {
   const year = Math.min(2107, Math.max(1980, date.getFullYear()));
   return {
     time: (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2),
     date: ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate(),
   };
-}
-
-async function blobCrc(blob: Blob): Promise<number> {
-  let crc = 0;
-  for (let at = 0; at < blob.size; at += CRC_CHUNK) {
-    crc = crc32(new Uint8Array(await blob.slice(at, at + CRC_CHUNK).arrayBuffer()), crc);
-  }
-  return crc;
 }
 
 class Bytes {
