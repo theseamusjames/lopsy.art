@@ -1,7 +1,5 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import wasm from 'vite-plugin-wasm';
-import topLevelAwait from 'vite-plugin-top-level-await';
 import { existsSync } from 'fs';
 import { resolve } from 'path';
 import { serviceWorkerPlugin } from './scripts/vite-plugin-service-worker';
@@ -45,13 +43,17 @@ const DOCUMENT_PAGES = ['privacy', 'terms'];
  * The engine is the wasm package `pnpm run wasm:build` writes into
  * lopsy-web (`@lopsy/engine-pkg`). Moving it to packages/engine-web is
  * Phase 0 work in docs/photonamous-spec.md; until then this app reads it
- * from there.
+ * from there. Its glue loads the `.wasm` by URL, so the build needs no
+ * wasm or top-level-await plugin. Do not add vite-plugin-top-level-await:
+ * it wraps every chunk with a dynamic import (the renderer selector's) in
+ * an async function, and a chunk it leaves alone that keeps one of that
+ * chunk's exports at load holds `undefined` (wasm.ts's readbacks did, so
+ * the built site's exports failed on WebGPU).
  */
 export default defineConfig({
-  plugins: [renderer, react(), wasm(), topLevelAwait(), serviceWorkerPlugin({ documentPages: DOCUMENT_PAGES })],
+  plugins: [renderer, react(), serviceWorkerPlugin({ documentPages: DOCUMENT_PAGES })],
   worker: {
     format: 'es',
-    plugins: () => [wasm(), topLevelAwait()],
   },
   resolve: {
     alias: {
