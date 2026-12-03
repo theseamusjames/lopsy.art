@@ -21,6 +21,12 @@
  *   Photonamous → Lopsy        photos:pong      { id }
  * No pong within `PING_TIMEOUT_MS` and Lopsy reopens Photonamous to receive.
  *
+ * A side that gets a message for its handoff on another `protocol` (a tab
+ * cached from an older release beside a newer one) answers it, and stops
+ * waiting with a `version` HandoffError, rather than leaving the other side
+ * to time out:
+ *   either      → the other  handoff:unsupported-protocol { id, supported }
+ *
  * Grade a layer (Lopsy opens Photonamous with `?grade=<id>`):
  *   Photonamous → Lopsy        photos:ready     { id }
  *   Lopsy       → Photonamous  lopsy:grade      { id, layer }
@@ -241,6 +247,22 @@ export type PhotosGradedMessage =
       readonly error?: string;
     };
 
+export const UNSUPPORTED_PROTOCOL = 'handoff:unsupported-protocol';
+const MAX_SUPPORTED_VERSIONS = 16;
+
+/**
+ * The answer to a handoff message on a protocol this side does not speak.
+ * Its shape is fixed for every version, so any version can read it: it is
+ * read without checking `protocol`.
+ */
+export interface UnsupportedProtocolMessage {
+  readonly protocol: number;
+  readonly type: typeof UNSUPPORTED_PROTOCOL;
+  readonly id: string;
+  /** The protocol versions the sender speaks. */
+  readonly supported: readonly number[];
+}
+
 export type HandoffMessage =
   | LopsyReadyMessage
   | PhotosDocumentMessage
@@ -296,6 +318,26 @@ function isFile(value: unknown, check: (b: ArrayBuffer) => boolean): value is Ar
 
 function envelope(value: unknown, type: HandoffMessage['type']): value is Fields & { id: string } {
   return isRecord(value) && value.protocol === PROTOCOL_VERSION && value.type === type && isHandoffId(value.id);
+}
+
+/** An unsupported-protocol answer, whatever protocol it says it is on, or null. */
+export function parseUnsupportedProtocol(value: unknown): UnsupportedProtocolMessage | null {
+  if (!isRecord(value) || value.type !== UNSUPPORTED_PROTOCOL || !isHandoffId(value.id)) return null;
+  const { supported } = value;
+  if (!Array.isArray(supported) || supported.length > MAX_SUPPORTED_VERSIONS) return null;
+  if (!supported.every((v) => typeof v === 'number' && Number.isInteger(v) && v >= 1)) return null;
+  const protocol = typeof value.protocol === 'number' ? value.protocol : 0;
+  return { protocol, type: UNSUPPORTED_PROTOCOL, id: value.id, supported: [...(supported as number[])] };
+}
+
+/**
+ * The handoff id of a message that is a handoff message (its type starts
+ * `lopsy:` or `photos:`) on a protocol other than this one, or null.
+ */
+export function otherProtocolId(value: unknown): string | null {
+  if (!isRecord(value) || value.protocol === PROTOCOL_VERSION) return null;
+  if (typeof value.type !== 'string' || !/^(lopsy|photos):/.test(value.type)) return null;
+  return isHandoffId(value.id) ? value.id : null;
 }
 
 /**

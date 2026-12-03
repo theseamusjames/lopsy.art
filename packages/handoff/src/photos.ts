@@ -8,6 +8,7 @@ import {
   createHandoffId,
   HandoffError,
   listen,
+  protocolMismatch,
   resolveAppUrl,
   waitForMessage,
   withParam,
@@ -114,6 +115,9 @@ function answerSaves(
   onSave: SaveHandler,
 ): () => void {
   return listen(win, origin, () => peer() ?? undefined, (data, event) => {
+    // A save or ping from a Lopsy on another protocol is answered so that it stops waiting.
+    const type = typeof data === 'object' && data !== null ? (data as { type?: unknown }).type : undefined;
+    if ((type === 'lopsy:save' || type === 'lopsy:ping') && protocolMismatch(data, event, origin, id)) return;
     const ping = parseLopsyPing(data);
     if (ping) {
       if (ping.id !== id) return;
@@ -180,6 +184,7 @@ export function sendToLopsy(options: SendToLopsyOptions): LopsyHandoff {
   const delivered = (async () => {
     await waitForMessage(win, {
       origin,
+      id,
       source: () => lopsy,
       parse: (data) => {
         const m = parseLopsyReady(data);
@@ -198,6 +203,7 @@ export function sendToLopsy(options: SendToLopsyOptions): LopsyHandoff {
     };
     const received = waitForMessage(win, {
       origin,
+      id,
       source: () => lopsy,
       parse: (data) => {
         const m = parseLopsyReceived(data);

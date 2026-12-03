@@ -10,6 +10,7 @@ import {
   createHandoffId,
   HandoffError,
   listen,
+  protocolMismatch,
   resolveAppUrl,
   waitForMessage,
   withParam,
@@ -78,6 +79,7 @@ export async function gradeInPhotos(options: GradeInPhotosOptions): Promise<Grad
 
   const ready = waitForMessage(win, {
     origin,
+    id,
     source: () => peer,
     parse: (data) => {
       const m = parsePhotosReady(data);
@@ -96,6 +98,7 @@ export async function gradeInPhotos(options: GradeInPhotosOptions): Promise<Grad
   let isRejected = false;
   const graded = waitForMessage(win, {
     origin,
+    id,
     source: () => peer,
     parse: (data) => {
       const m = parsePhotosGraded(data);
@@ -197,7 +200,14 @@ export function receiveGrade(options: ReceiveGradeOptions): GradeSession {
       stop();
       reject(new HandoffError('timeout', 'Lopsy did not send the layer in time.'));
     }, options.timeoutMs ?? 60_000);
-    const stop = listen(win, origin, () => opener, (data) => {
+    const stop = listen(win, origin, () => opener, (data, event) => {
+      const mismatch = protocolMismatch(data, event, origin, id);
+      if (mismatch) {
+        stop();
+        win.clearTimeout(timer);
+        reject(mismatch);
+        return;
+      }
       const m = parseLopsyGrade(data);
       if (!m || m.id !== id) return;
       stop();

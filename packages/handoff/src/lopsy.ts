@@ -93,6 +93,7 @@ export async function acceptHandoff(options: AcceptHandoffOptions): Promise<Acce
   const ready: LopsyReadyMessage = { protocol: PROTOCOL_VERSION, type: 'lopsy:ready', id };
   const { message } = await waitForMessage(win, {
     origin,
+    id,
     source: () => opener,
     parse: (data) => {
       const m = parsePhotosDocument(data);
@@ -170,6 +171,7 @@ export async function saveToPhotos(options: SaveToPhotosOptions): Promise<SaveOu
     if (!opened) throw new HandoffError('popup-blocked', 'The browser blocked opening Photonamous.');
     const ready = waitForMessage(win, {
       origin,
+      id,
       source: () => opened,
       parse: (data) => {
         const m = parsePhotosReady(data);
@@ -215,6 +217,7 @@ export async function saveToPhotos(options: SaveToPhotosOptions): Promise<SaveOu
   };
   const answer = waitForMessage(win, {
     origin,
+    id,
     source: () => target,
     parse: (data) => {
       const m = parsePhotosSaved(data);
@@ -245,6 +248,7 @@ async function isListening(win: HandoffWindow, peer: HandoffPeer, origin: string
   const ping: LopsyPingMessage = { protocol: PROTOCOL_VERSION, type: 'lopsy:ping', id };
   const pong = waitForMessage(win, {
     origin,
+    id,
     source: () => peer,
     parse: (data) => {
       const m = parsePhotosPong(data);
@@ -258,7 +262,9 @@ async function isListening(win: HandoffWindow, peer: HandoffPeer, origin: string
   try {
     await pong;
     return true;
-  } catch {
+  } catch (err) {
+    // A tab on another protocol answered: reopening Photonamous would not help.
+    if (err instanceof HandoffError && err.code === 'version') throw err;
     return false;
   }
 }

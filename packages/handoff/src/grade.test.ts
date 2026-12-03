@@ -129,6 +129,19 @@ describe('grade a layer', () => {
     await outcome;
   });
 
+  it('Photonamous answers a layer on another protocol and stops with a version error', async () => {
+    const lopsy = new FakeWindow(LOPSY);
+    const page = new FakeWindow(`${PHOTOS}?grade=g1`);
+    page.opener = lopsy.peerFor(page);
+    const session = receiveGrade({ lopsyUrl: LOPSY, id: 'g1', window: page, timeoutMs: 60_000 });
+    const outcome = expect(session.layer).rejects.toMatchObject({ code: 'version' });
+    page.peerFor(lopsy).postMessage({ protocol: 2, type: 'lopsy:grade', id: 'g1', layer: {} }, page.origin);
+    await flush();
+    await outcome;
+    const answer = lopsy.posts.find((p) => p.to === lopsy && (p.data as { type?: string }).type === 'handoff:unsupported-protocol');
+    expect(answer?.data).toMatchObject({ id: 'g1', supported: [1] });
+  });
+
   it('rejects when the popup is blocked', async () => {
     const lopsy = new FakeWindow(LOPSY);
     lopsy.canOpen = false;

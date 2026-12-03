@@ -188,7 +188,6 @@ describe('untrusted messages', () => {
     const fromPhotos = lopsy.peerFor(photos);
     const good = { protocol: 1, type: 'photos:document', id: 'abc', document: { name: 'p', kind: 'png16', bytes: bytes(PNG_BYTES) } };
     fromPhotos.postMessage('hello', lopsy.origin);
-    fromPhotos.postMessage({ ...good, protocol: 2 }, lopsy.origin);
     fromPhotos.postMessage({ ...good, id: 'other' }, lopsy.origin);
     fromPhotos.postMessage({ ...good, document: { ...good.document, bytes: bytes(LOPSY_BYTES) } }, lopsy.origin);
     await flush();
@@ -447,5 +446,67 @@ describe('Back to Photonamous and URL helpers', () => {
     expect(readHandoffId('')).toBeNull();
     expect(searchWithoutHandoffParam('?photos-handoff=abc&renderer=webgl')).toBe('?renderer=webgl');
     expect(searchWithoutHandoffParam('?photos-handoff=abc')).toBe('');
+  });
+});
+
+describe('another protocol version', () => {
+  const isUnsupported = (data: unknown, id: string) =>
+    (data as { type?: string }).type === 'handoff:unsupported-protocol' && (data as { id?: string }).id === id;
+
+  it('Lopsy answers a document on another protocol and stops waiting with a version error', async () => {
+    const photos = new FakeWindow(PHOTOS);
+    const lopsy = new FakeWindow(`${LOPSY}?photos-handoff=abc`);
+    lopsy.opener = photos.peerFor(lopsy);
+    const accepted = acceptHandoff({ photosUrl: PHOTOS, id: 'abc', window: lopsy });
+    const outcome = expect(accepted).rejects.toMatchObject({ code: 'version' });
+    const fromPhotos = lopsy.peerFor(photos);
+    // Another handoff's message on another protocol is not this one's business.
+    fromPhotos.postMessage({ protocol: 2, type: 'photos:document', id: 'other' }, lopsy.origin);
+    await flush();
+    expect(photos.posts.some((p) => isUnsupported(p.data, 'other'))).toBe(false);
+    fromPhotos.postMessage({ protocol: 2, type: 'photos:document', id: 'abc', document: {} }, lopsy.origin);
+    await flush();
+    await outcome;
+    const answer = photos.posts.find((p) => p.to === photos && isUnsupported(p.data, 'abc'));
+    expect(answer?.data).toEqual({ protocol: 1, type: 'handoff:unsupported-protocol', id: 'abc', supported: [1] });
+    expect(answer?.targetOrigin).toBe('https://photos.example');
+  });
+
+  it('Photonamous stops at once when Lopsy says it speaks another protocol, rather than timing out', async () => {
+    const photos = new FakeWindow(`${PHOTOS}library`);
+    const handoff = sendToLopsy({ lopsyUrl: LOPSY, document: { name: 'p', kind: 'png16', bytes: bytes(PNG_BYTES) }, onSave: async () => {}, window: photos });
+    const outcome = expect(handoff.delivered).rejects.toMatchObject({ code: 'version' });
+    const lopsy = photos.opened[0]!.window;
+    // A newer Lopsy reads Photonamous' first message and answers it.
+    photos.peerFor(lopsy).postMessage({ protocol: 2, type: 'handoff:unsupported-protocol', id: handoff.id, supported: [2] }, photos.origin);
+    await flush(1);
+    await outcome;
+  });
+
+  it('a save on another protocol is answered, not stored, and Lopsy is told', async () => {
+    const onSave = vi.fn(async () => {});
+    const { photos, lopsy, handoff } = await startHandoff(onSave);
+    lopsy.opener!.postMessage({ protocol: 2, type: 'lopsy:save', id: handoff.id, saveId: 's' }, photos.origin);
+    await flush();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(photos.posts.filter((p) => p.to === lopsy && isUnsupported(p.data, handoff.id))).toHaveLength(1);
+  });
+
+  it('Lopsy stops a save when Photonamous answers that it speaks another protocol', async () => {
+    const { accepted, lopsy, photos, handoff } = await startHandoff();
+    // Photonamous, reloaded to a newer release, answers every message for the handoff so.
+    handoff.close();
+    photos.addEventListener('message', (event) => {
+      const data = event.data as { type?: string };
+      if (data.type === 'lopsy:ping' || data.type === 'lopsy:save') {
+        lopsy.peerFor(photos).postMessage({ protocol: 2, type: 'handoff:unsupported-protocol', id: handoff.id, supported: [2] }, lopsy.origin);
+      }
+    });
+    const outcome = saveToPhotos({ photosUrl: PHOTOS, connection: accepted.connection, payload: savePayload(), window: lopsy });
+    const result = expect(outcome).rejects.toMatchObject({ code: 'version' });
+    await flush(PING_TIMEOUT_MS);
+    await result;
+    // Not reopened: another tab of the same Photonamous would not help.
+    expect(lopsy.opened).toHaveLength(0);
   });
 });
