@@ -5,6 +5,9 @@
 // under src/ except in files that appear in the allowlist below, and fails
 // if an allowlisted file exceeds its recorded baseline count.
 //
+// Lopsy's src/ by default; `--app photonamous` checks apps/photonamous/src
+// against its own allowlist (PHOTONAMOUS_ALLOWLIST, below).
+//
 // When you legitimately need to add a new entry, update this allowlist
 // AND update docs/pixel-data-debt.md in the same PR.
 
@@ -12,7 +15,14 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+const LOPSY_ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+const appArg = process.argv.indexOf('--app');
+const APP = appArg >= 0 ? process.argv[appArg + 1] : 'lopsy-web';
+if (APP !== 'lopsy-web' && APP !== 'photonamous') {
+  console.error(`Pixel-debt check: unknown app ${APP} (lopsy-web or photonamous)`);
+  process.exit(2);
+}
+const ROOT = APP === 'photonamous' ? join(LOPSY_ROOT, '..', 'photonamous') : LOPSY_ROOT;
 const SRC = join(ROOT, 'src');
 
 const PATTERN = /\bnew\s+(ImageData|Uint8ClampedArray|Float32Array)\b/g;
@@ -25,7 +35,7 @@ const PATTERN = /\bnew\s+(ImageData|Uint8ClampedArray|Float32Array)\b/g;
 // the file represents production code (not a test fixture or already-tracked
 // engine plumbing). Comments below cross-reference the tracking issue when
 // the debt has a GPU-port plan.
-const ALLOWLIST = {
+const LOPSY_ALLOWLIST = {
   // ──────────────────────────────────────────────────────────────────────
   // Test files — fixtures allocate pixel buffers to exercise real code
   // paths. These don't ship to users; they only need to round-trip.
@@ -203,6 +213,33 @@ const ALLOWLIST = {
   'src/tools/transform/transform.ts': 2,
 };
 
+// Photonamous (apps/photonamous/src), keyed relative to apps/photonamous.
+// docs/pixel-data-debt.md, "Photonamous", says what each is. None holds a
+// picture: they are settings the engine takes as floats.
+const PHOTONAMOUS_ALLOWLIST = {
+  // Test fixtures.
+  'src/engine/color-curves.test.ts': 4,
+  'src/engine/encode/encode-client.test.ts': 3,
+  'src/engine/lens.test.ts': 1,
+  'src/engine/perspective-auto.test.ts': 2,
+  'src/engine/scene-white-balance.test.ts': 6,
+
+  // Settings as the engine's float layouts: curve tables, looks, masks, spots, lens gains.
+  'src/engine/areas.ts': 3,
+  'src/engine/color-curves.ts': 2,
+  'src/engine/curves.ts': 1,
+  'src/engine/develop-engine.ts': 1,          // one spot's floats for the heal preview
+  'src/engine/develop-stages.ts': 7,
+  'src/engine/lens.ts': 1,
+  'src/engine/spots.ts': 1,
+  'src/engine/raw/raw-worker.ts': 1,          // an empty clip-levels array, never pixels
+
+  // A 1 × 1 probe of whether the browser's canvas keeps Display P3.
+  'src/engine/browser-decode.ts': 2,
+};
+
+const ALLOWLIST = APP === 'photonamous' ? PHOTONAMOUS_ALLOWLIST : LOPSY_ALLOWLIST;
+
 function walk(dir) {
   const results = [];
   for (const name of readdirSync(dir)) {
@@ -285,7 +322,7 @@ if (cleaned.length > 0) {
 }
 
 if (exitCode === 0) {
-  console.log('Pixel-debt check: OK.');
+  console.log(`Pixel-debt check (${APP}): OK.`);
 }
 
 process.exit(exitCode);
