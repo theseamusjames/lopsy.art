@@ -393,13 +393,15 @@ export function startImportFromStorage(fileIds: readonly FileId[], ctx: StorageI
       preview.blob,
       { signal: abort.signal },
     );
-    session.setPreview(versionId, size, {
-      fileId: stored.id,
-      recipeHash: previewRecipeHash,
-      // As at import (importer.ts): the camera's picture stands in for the default recipe on this pipeline.
-      pipeline: PIPELINE_VERSION,
-      width: preview.width,
-      height: preview.height,
+    session.setPreviews(versionId, {
+      [size]: {
+        fileId: stored.id,
+        recipeHash: previewRecipeHash,
+        // As at import (importer.ts): the camera's picture stands in for the default recipe on this pipeline.
+        pipeline: PIPELINE_VERSION,
+        width: preview.width,
+        height: preview.height,
+      },
     });
   };
 

@@ -58,8 +58,7 @@ export async function storeEditPreviews(
   }
   let recordError: unknown = null;
   try {
-    if (refs.thumb) session.setPreview(versionId, 'thumb', refs.thumb);
-    if (refs.screen) session.setPreview(versionId, 'screen', refs.screen);
+    session.setPreviews(versionId, refs);
   } catch (error) {
     recordError = error;
   }

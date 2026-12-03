@@ -25,6 +25,7 @@ import type {
   Preset,
   PresetId,
   PreviewRef,
+  PreviewRefs,
   SyncStatus,
   Version,
   VersionId,
@@ -410,8 +411,8 @@ export class FakeSession implements LibrarySession {
     this.patchVersion(versionId, (x) => ({ ...x, recipe }));
   }
 
-  setPreview(versionId: VersionId, size: 'thumb' | 'screen', preview: PreviewRef): void {
-    this.patchVersion(versionId, (v) => ({ ...v, [size]: preview }));
+  setPreviews(versionId: VersionId, previews: PreviewRefs): void {
+    this.patchVersion(versionId, (v) => ({ ...v, ...previews }));
   }
 
   undo(versionId: VersionId): boolean {

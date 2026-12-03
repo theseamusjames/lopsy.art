@@ -285,10 +285,7 @@ export class RealBackend implements PhotosBackend {
       isWaiting: (versionId, hash) => this.extras.get(session)?.uploads.isWaiting(versionId, hash) === true,
       // An original that could not be read for now (offline, a busy storage) is tried again later.
       isTransient: isTransientStorageError,
-      reuse: (versionId, thumb, screen) => {
-        session.setPreview(versionId, 'thumb', thumb);
-        session.setPreview(versionId, 'screen', screen);
-      },
+      reuse: (versionId, thumb, screen) => session.setPreviews(versionId, { thumb, screen }),
       // The Edit view owns the GPU while it is open.
       isPaused: () => this.host.isEditing(),
       editedHere: (versionId) => this.extras.get(session)?.editedHere.has(versionId) === true,

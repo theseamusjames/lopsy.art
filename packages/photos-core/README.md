@@ -220,7 +220,7 @@ library (`lock.ts`) allows one writer per device.
     `setRecipe`, `createVersion` and `addAsset` throw for a recipe from
     a newer pipeline.
   - `applyRecipeValues` (paste, presets) passes it by; `undo` and `redo`
-    return false; `setPreview` keeps the newer build's previews.
+    return false; `setPreviews` keeps the newer build's previews.
   - An XMP sidecar from a newer pipeline brings its marks, not its edits.
   - Its fields stay in the merge store, the snapshots and the journal
     exactly as written. Tests: `pipeline.test.ts`.

@@ -802,12 +802,14 @@ function runJob(setup: JobSetup): ImportJob {
       preview.blob,
       // Not aborted by Stop or Pause: the photo is in the library, and its previews are small.
     );
-    session.setPreview(versionId, size, {
-      fileId: stored.id,
-      recipeHash: previewRecipeHash,
-      pipeline: PIPELINE_VERSION,
-      width: preview.width,
-      height: preview.height,
+    session.setPreviews(versionId, {
+      [size]: {
+        fileId: stored.id,
+        recipeHash: previewRecipeHash,
+        pipeline: PIPELINE_VERSION,
+        width: preview.width,
+        height: preview.height,
+      },
     });
   };
 

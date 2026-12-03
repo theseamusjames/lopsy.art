@@ -24,7 +24,7 @@
 import type { ReceivedSave } from '@lopsy/handoff/photos';
 import type { HandoffSource } from '@lopsy/handoff/messages';
 import type { PreviewRenderer } from '@lopsy/photos-core/import/types';
-import type { Asset, AssetId, LibrarySession, VersionId } from '@lopsy/photos-core/library/types';
+import type { Asset, AssetId, LibrarySession, PreviewRef, VersionId } from '@lopsy/photos-core/library/types';
 import type { FileId, StoredFile } from '@lopsy/photos-core/storage/types';
 import { sha256Hex } from '@lopsy/photos-core/import/hash';
 import { newId } from '@lopsy/photos-core/library/ids';
@@ -117,9 +117,10 @@ async function renderPreviews(
   // The render as Lopsy saved it is the document with no edits: the previews say so, so that a version with
   // edits of its own is re-rendered with them in the background rather than showing the bare render.
   const hash = recipeHash(DEFAULT_RECIPE);
-  const unused: FileId[] = [];
-  for (const size of ['screen', 'thumb'] as const) {
-    const before = session.getView().versions.get(versionId)?.[size]?.fileId ?? null;
+  const sizes = ['screen', 'thumb'] as const;
+  const before = session.getView().versions.get(versionId);
+  const refs: { screen?: PreviewRef; thumb?: PreviewRef } = {};
+  for (const size of sizes) {
     const rendered = await options.previewRenderer.render(png, PREVIEW_SIZES[size], 1);
     const stored = await session.adapter.createFile(
       {
@@ -130,21 +131,22 @@ async function renderPreviews(
       },
       rendered.blob,
     );
-    session.setPreview(versionId, size, {
-      fileId: stored.id,
-      recipeHash: hash,
-      pipeline: PIPELINE_VERSION,
-      width: rendered.width,
-      height: rendered.height,
-    });
-    // Trash only what nothing points at any more (the rule app/real/edit-previews.ts
-    // follows): the old file once the version shows the new one; else the new
-    // file, which the session did not take (the recipe moved on meanwhile).
-    const after = session.getView().versions.get(versionId)?.[size]?.fileId ?? null;
-    if (after === stored.id) {
-      if (before && before !== stored.id) unused.push(before);
+    refs[size] = { fileId: stored.id, recipeHash: hash, pipeline: PIPELINE_VERSION, width: rendered.width, height: rendered.height };
+  }
+  session.setPreviews(versionId, refs);
+  // Trash only what nothing points at any more (the rule app/real/edit-previews.ts
+  // follows): the old file once the version shows the new one; else the new
+  // file, which the session did not take (the recipe moved on meanwhile).
+  const after = session.getView().versions.get(versionId);
+  const unused: FileId[] = [];
+  for (const size of sizes) {
+    const stored = refs[size]?.fileId;
+    if (stored === undefined) continue;
+    const old = before?.[size]?.fileId ?? null;
+    if (after?.[size]?.fileId === stored) {
+      if (old && old !== stored) unused.push(old);
     } else {
-      unused.push(stored.id);
+      unused.push(stored);
     }
   }
   // Previews are only caches; a failure to trash one is harmless.

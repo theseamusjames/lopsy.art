@@ -34,7 +34,7 @@ export const COMMANDS: ReadonlySet<string> = new Set([
   'redoLibrary',
   'editRecipe',
   'setRecipe',
-  'setPreview',
+  'setPreviews',
   'undo',
   'redo',
   'createAlbum',

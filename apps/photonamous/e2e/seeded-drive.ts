@@ -114,7 +114,7 @@ export async function seedDriveLibrary(drive: FakeDrive, jpegs: readonly Buffer[
           },
           jpegBlob(bytes),
         );
-        session.setPreview(versionId, size, { fileId: stored.id, recipeHash: hash, pipeline: PIPELINE_VERSION, ...THUMB });
+        session.setPreviews(versionId, { [size]: { fileId: stored.id, recipeHash: hash, pipeline: PIPELINE_VERSION, ...THUMB } });
         if (size === 'thumb') thumbs.set(stored.id, i);
       }
       names.push(name);

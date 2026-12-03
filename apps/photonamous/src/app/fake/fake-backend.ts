@@ -339,18 +339,20 @@ export class FakeBackend implements PhotosBackend {
   }
 
   async storeEditPreviews(session: LibrarySession, versionId: VersionId, previews: EditPreviews): Promise<void> {
+    const refs: { thumb?: PreviewRef; screen?: PreviewRef } = {};
     for (const size of ['thumb', 'screen'] as const) {
       const fileId = `fake-edit:${versionId}:${size}:${previews.recipeHash}`;
       rememberPreview(fileId, previews[size]);
       const old = session.getView().versions.get(versionId)?.[size];
-      session.setPreview(versionId, size, {
+      refs[size] = {
         fileId,
         recipeHash: previews.recipeHash,
         pipeline: PIPELINE_VERSION,
         width: old?.width ?? (size === 'thumb' ? 512 : 2048),
         height: old?.height ?? (size === 'thumb' ? 341 : 1365),
-      });
+      };
     }
+    session.setPreviews(versionId, refs);
   }
 
   addPrintProfile(session: LibrarySession, profile: NewPrintProfile): Promise<PrintProfile> {

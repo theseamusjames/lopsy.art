@@ -64,7 +64,7 @@ import type {
   OriginalStatus,
   PresetId,
   ExportPresetId,
-  PreviewRef,
+  PreviewRefs,
   SyncStatus,
   VersionId,
 } from './types';
@@ -819,21 +819,28 @@ class Session implements PhotosLibrarySession {
     this.emit([{ t: 'set', kind: 'version', id: versionId, fields }], this.newStep(label));
   }
 
-  setPreview(versionId: VersionId, size: 'thumb' | 'screen', preview: PreviewRef): void {
-    const value: Json = {
-      fileId: preview.fileId,
-      recipeHash: preview.recipeHash,
-      // In the reference, so every device knows which pipeline rendered the shared file.
-      pipeline: preview.pipeline,
-      width: preview.width,
-      height: preview.height,
-    };
-    // A render of an older edit, finishing after a newer one (here or on another device), is not kept.
+  setPreviews(versionId: VersionId, previews: PreviewRefs): void {
     const version = this.getView().versions.get(versionId);
-    if (version && recipeHash(version.recipe) !== preview.recipeHash) return;
-    // Nor is this build's render of a version from a newer pipeline: the newer build's preview stays.
+    // Not this build's render of a version from a newer pipeline: the newer build's preview stays.
     if (version && isNewerPipeline(version.recipe)) return;
-    this.emit([{ t: 'set', kind: 'version', id: versionId, fields: { [size]: value } }], undefined, true);
+    const current = version ? recipeHash(version.recipe) : null;
+    const fields: Record<string, Json> = {};
+    for (const size of ['thumb', 'screen'] as const) {
+      const preview = previews[size];
+      if (!preview) continue;
+      // A render of an older edit, finishing after a newer one (here or on another device), is not kept.
+      if (current !== null && current !== preview.recipeHash) continue;
+      fields[size] = {
+        fileId: preview.fileId,
+        recipeHash: preview.recipeHash,
+        // In the reference, so every device knows which pipeline rendered the shared file.
+        pipeline: preview.pipeline,
+        width: preview.width,
+        height: preview.height,
+      };
+    }
+    // Both sizes in one op: one change for every view of the library, not two.
+    if (Object.keys(fields).length > 0) this.emit([{ t: 'set', kind: 'version', id: versionId, fields }], undefined, true);
   }
 
   /**
