@@ -16,7 +16,7 @@ import { frameLayout, frameProblem, isFramed, type ExportFrame } from '@lopsy/ph
 import { DEFAULT_SHARPEN, type ExportSharpen, type SharpenAmount, type SharpenFor } from '@lopsy/photos-core/export/sharpen';
 import { DEFAULT_WATERMARK, watermarkProblem, type ExportWatermark, type WatermarkColor, type WatermarkFont, type WatermarkPlace } from '@lopsy/photos-core/export/watermark';
 import { WEBP_MAX_SIDE } from '@lopsy/photos-core/export/webp';
-import { maxLongEdgeOf, outputSize, type ExportExtras, type PixelSize, type SizeSpec } from './export-size';
+import { outputSize, withExtras, type ExportExtras, type PixelSize, type SizeSpec } from './export-size';
 import { editableLimit, heldSize } from '../engine/full-size';
 
 /**
@@ -134,7 +134,7 @@ export function fitExportChoices(settings: ExportSettings, extras: ExportExtras)
     : canEnlarge(settings.format)
       ? extras
       : { ...extras, allowEnlarge: false };
-  return { settings: { ...fitted, maxLongEdge: maxLongEdgeOf(ex) }, extras: ex };
+  return { settings: withExtras(fitted, ex), extras: ex };
 }
 
 /** The dialog's groups a choice that cannot be exported may belong to. */

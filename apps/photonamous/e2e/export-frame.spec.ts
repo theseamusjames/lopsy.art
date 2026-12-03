@@ -993,7 +993,7 @@ test.describe('the export’s photo', () => {
 
     // A file small enough that the preview is at its size: sharpened, and the export itself.
     // At the preview's own JPEG quality, so the two are the same drawing compressed the same way.
-    const small = { ...settings, quality: 0.9, maxLongEdge: 400, size: { mode: 'long', px: 400 } };
+    const small = { ...settings, quality: 0.9, size: { mode: 'long', px: 400 } };
     const one = await harnessPreview(page, small, 1200);
     expect(one.meta).toMatchObject({ width: 400, height: 267, showsSharpening: true });
     const same = regionDifference(await decodeInPage(page, one.bytes), await decodeInPage(page, await harnessExport(page, small)), null);

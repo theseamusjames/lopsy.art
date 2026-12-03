@@ -63,6 +63,17 @@ describe('frameLayout', () => {
     });
   });
 
+  it('a border round a photo already at the export limits keeps the whole file within them', () => {
+    // 30,000 px on the long edge is the limit; a 1,000 px border round it would pass it.
+    const side = frameLayout({ width: 30_000, height: 3000 }, { ...ORIGINAL, frame: frame({ border: border({ size: 1000, unit: 'px' }) }) });
+    expect(side?.width).toBeLessThanOrEqual(30_000);
+    if (side) expectSound(side);
+    // 100 MP is the limit; a 10 % border round a 100 MP photo would pass it.
+    const area = frameLayout({ width: 12_000, height: 8000 }, { ...ORIGINAL, frame: frame({ border: border({ size: 10 }) }) });
+    expect((area?.width ?? 0) * (area?.height ?? 0)).toBeLessThanOrEqual(100_000_000);
+    if (area) expectSound(area);
+  });
+
   it('a border in percent is of the photo’s shorter side, at the size exported', () => {
     const full = frameLayout(PHOTO, { ...ORIGINAL, frame: frame({ border: border({ size: 5 }) }) });
     expect(full).toMatchObject({ width: 6400, height: 4400, photo: { x: 200, y: 200 } });

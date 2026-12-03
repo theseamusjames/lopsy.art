@@ -56,14 +56,8 @@ export interface ExportSettings {
   readonly colorSpace?: ExportColorSpace;
   /** JPEG and WebP quality, 0 to 1. */
   readonly quality: number;
-  /**
-   * Longest edge in pixels, never enlarging; null for the full size. Kept
-   * for settings saved before `size`; when `size` is set it wins, and
-   * `maxLongEdge` mirrors it where it can (a long edge without enlarging).
-   */
-  readonly maxLongEdge: number | null;
-  /** The output size (export/size.ts). Absent: what `maxLongEdge` says. */
-  readonly size?: ExportSize;
+  /** The output size (export/size.ts). */
+  readonly size: ExportSize;
   /** Whether a photo smaller than `size` is scaled up. Default false. */
   readonly allowEnlarge?: boolean;
   /** PNG only: bits per channel. Default 16. */
@@ -73,7 +67,7 @@ export interface ExportSettings {
   /**
    * A fixed size for the file with the photo contained in it, and a border
    * round the photo (export/frame.ts). Absent: the photo alone. With a
-   * fixed size, `size` and `maxLongEdge` do not apply.
+   * fixed size, `size` does not apply.
    */
   readonly frame?: ExportFrame;
   /** Output sharpening for the photo at its exported size (export/sharpen.ts). Absent: off. */
@@ -193,14 +187,11 @@ export function exportSettingsProblem(settings: ExportSettings): string | null {
     if (problem !== null) return problem;
   }
   // The engine writes 16-bit PNG at the photo's own size; a resized PNG is encoded by the browser in 8 bits.
-  if (needsSixteenBits(space) && settings.format === 'png' && (settings.maxLongEdge !== null || (settings.size !== undefined && settings.size.mode !== 'original') || settings.allowEnlarge === true)) {
+  if (needsSixteenBits(space) && settings.format === 'png' && (settings.size.mode !== 'original' || settings.allowEnlarge === true)) {
     return `A ${COLOR_SPACE_NAMES[space]} PNG is made at the original size. Choose Original size, or TIFF.`;
   }
   if (!(settings.quality >= 0 && settings.quality <= 1)) return 'Quality must be between 0 and 1.';
-  if (settings.maxLongEdge !== null && !(Number.isInteger(settings.maxLongEdge) && settings.maxLongEdge > 0)) {
-    return 'The long edge must be a whole number of pixels.';
-  }
-  if (settings.size !== undefined && exportSizeFromJson(settings.size) === null) return sizeProblem(settings.size);
+  if (exportSizeFromJson(settings.size) === null) return sizeProblem(settings.size);
   if (settings.pngDepth !== undefined && settings.pngDepth !== 8 && settings.pngDepth !== 16) return 'PNG depth must be 8 or 16 bits.';
   const frame = frameProblem(settings.frame);
   if (frame !== null) return frame;
@@ -224,9 +215,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Export settings read back from storage (an export preset): unknown or
- * invalid values fall back to the defaults, and a colour space the
- * format cannot carry falls back to sRGB.
+ * Export settings read back from storage (an export preset), always ones
+ * `exportSettingsProblem` accepts: unknown or invalid values fall back to
+ * the defaults, a colour space the format cannot carry falls back to the
+ * first it can, and when the values together still contradict (a
+ * ProPhoto PNG resized, say) the size, then the colour space, gives way.
  */
 export function exportSettingsFromJson(value: unknown): ExportSettings {
   const v = isRecord(value) ? value : {};
@@ -236,17 +229,13 @@ export function exportSettingsFromJson(value: unknown): ExportSettings {
   const space = EXPORT_COLOR_SPACES.find((s) => s === v.colorSpace) ?? 'srgb';
   const offered = colorSpacesFor(format, v.pngDepth === 8 ? 8 : 16);
   const quality = typeof v.quality === 'number' && v.quality >= 0 && v.quality <= 1 ? v.quality : d.quality;
-  const edge = v.maxLongEdge;
-  const maxLongEdge = typeof edge === 'number' && Number.isInteger(edge) && edge > 0 && edge <= 100_000 ? edge : null;
   const sharpen = exportSharpenFromJson(v.sharpen);
   const watermark = exportWatermarkFromJson(v.watermark);
-  return {
+  const read: ExportSettings = {
     format,
     colorSpace: offered.includes(space) ? space : (offered[0] ?? 'srgb'),
     quality,
-    maxLongEdge,
-    // Settings saved before these fields: the size is what the long edge said.
-    size: exportSizeFromJson(v.size) ?? (maxLongEdge !== null ? { mode: 'long', px: maxLongEdge } : { mode: 'original' }),
+    size: exportSizeFromJson(v.size) ?? d.size,
     // An HDR file is never enlarged (exportSettingsProblem).
     allowEnlarge: !isHdrFormat(format) && v.allowEnlarge === true,
     pngDepth: v.pngDepth === 8 ? 8 : 16,
@@ -261,6 +250,23 @@ export function exportSettingsFromJson(value: unknown): ExportSettings {
     ...(typeof v.copyright === 'string' ? { copyright: v.copyright.slice(0, 500) } : {}),
     ...(typeof v.creator === 'string' ? { creator: v.creator.slice(0, 500) } : {}),
   };
+  return consistent(read);
+}
+
+/**
+ * Settings whose values each read well but together contradict, made to
+ * agree: the original size, then without a fixed size, then in sRGB, then
+ * the defaults in the same format.
+ */
+function consistent(settings: ExportSettings): ExportSettings {
+  if (exportSettingsProblem(settings) === null) return settings;
+  const original: ExportSettings = { ...settings, size: { mode: 'original' }, allowEnlarge: false };
+  if (exportSettingsProblem(original) === null) return original;
+  const unframed: ExportSettings = original.frame?.canvas ? { ...original, frame: { ...original.frame, canvas: null } } : original;
+  if (exportSettingsProblem(unframed) === null) return unframed;
+  const srgb: ExportSettings = { ...unframed, colorSpace: colorSpacesFor(settings.format, settings.pngDepth ?? 16)[0] ?? 'srgb' };
+  if (exportSettingsProblem(srgb) === null) return srgb;
+  return { ...DEFAULT_EXPORT_SETTINGS, format: settings.format, colorSpace: srgb.colorSpace ?? 'srgb', allowEnlarge: false };
 }
 
 /** A stored frame as a format can carry it: a TIFF is always the photo's full size, so it keeps a border but no fixed size. */
@@ -274,7 +280,6 @@ function frameFromJson(value: unknown, format: ExportFormat): { frame?: ExportFr
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   format: 'jpeg',
   quality: 0.9,
-  maxLongEdge: null,
   size: { mode: 'original' },
   allowEnlarge: false,
   pngDepth: 16,

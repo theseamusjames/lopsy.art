@@ -232,7 +232,11 @@ export function frameLayout(image: PixelSize, options: FrameLayoutOptions): Fram
     const placed = outputSize(image, options);
     const width = border ? Math.max(1, Math.round(lengthIn(border.size, border.unit, Math.min(placed.width, placed.height)))) : 0;
     const canvas = { width: placed.width + 2 * width, height: placed.height + 2 * width };
-    return finish(canvas, { x: width, y: width, width: placed.width, height: placed.height }, width, frame);
+    const layout = finish(canvas, { x: width, y: width, width: placed.width, height: placed.height }, width, frame);
+    // The border goes round a photo the size setting already holds to the export limits: the whole file is held to them too.
+    const long = Math.max(canvas.width, canvas.height);
+    const limit = Math.min(MAX_EXPORT_SIDE, Math.floor(long * Math.sqrt(MAX_EXPORT_PIXELS / (canvas.width * canvas.height))));
+    return long > limit ? scaleFrameLayout(layout, limit) : layout;
   }
   const canvas = frame.canvas;
   const short = Math.min(image.width, image.height);

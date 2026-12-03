@@ -117,7 +117,7 @@ async function exported(page: Page): Promise<{ hash: string; mean: number }> {
   const hash = await page.evaluate(async () => {
     const run = window.__photosHarnessExport;
     if (!run) throw new Error('no export hook');
-    const blob = await run({ format: 'png', pngDepth: 8, maxLongEdge: 1024, metadata: 'none' });
+    const blob = await run({ format: 'png', pngDepth: 8, size: { mode: 'long', px: 1024 }, metadata: 'none' });
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
     window.__photosHarness?.exports.push({ blob, fileName: 'raw-defaults.png' });
     return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');

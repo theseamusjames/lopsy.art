@@ -63,8 +63,6 @@ export interface ExportRequest {
   readonly base?: ExportSettings;
   /** 1 to 100; JPEG only. */
   readonly quality: number;
-  /** Longest edge in px, never enlarging; null for full size. */
-  readonly longEdge: number | null;
   /** 'library': the library's Exports folder; 'download': the browser's downloads; 'both': each file to both. */
   readonly destination: ExportDestinationChoice;
   /**

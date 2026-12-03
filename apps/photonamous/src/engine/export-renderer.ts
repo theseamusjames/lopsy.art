@@ -12,6 +12,7 @@ import type { DevelopEngine } from './develop-engine';
 import { buildExportExif } from '@lopsy/photos-core/export/exif-writer';
 import { frameLayout, isFramed, scaleFrameLayout, type FrameLayout } from '@lopsy/photos-core/export/frame';
 import { WEBP_MAX_SIDE } from '@lopsy/photos-core/export/webp';
+import { maxLongEdgeFor } from '@lopsy/photos-core/export/size';
 import { extrasOf, outputSize } from '../library/export-size';
 import { developSource } from '../library/develop-source';
 import { grainSeed } from './finish-controls';
@@ -381,7 +382,9 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
     const extras = extrasOf(settings);
     const byLongEdge = (extras.size.mode === 'original' || extras.size.mode === 'long') && !extras.allowEnlarge;
     const fullSize = isAlwaysFullSize(settings.format);
-    const isSmall = byLongEdge && !fullSize && settings.maxLongEdge !== null && settings.maxLongEdge <= 2048;
+    // The most the file can measure whatever the photo's size: only a long edge without enlarging gives one.
+    const maxLong = maxLongEdgeFor(extras.size, extras.allowEnlarge);
+    const isSmall = byLongEdge && !fullSize && maxLong !== null && maxLong <= 2048;
     const e = await loaded(asset, signal, isSmall ? 'working' : 'full');
     e.setRecipe(version.recipe);
     const image = e.imageSize();
@@ -408,7 +411,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
         format: settings.format,
         quality: settings.quality,
         exif,
-        maxSize: settings.maxLongEdge ?? undefined,
+        maxSize: maxLong ?? undefined,
         ...(hdrSize && base && (own || hdrSize.width !== base.width || hdrSize.height !== base.height) ? { size: hdrSize } : {}),
         ...tiles(hdrSized),
         ...exportPhotoFor(asset, settings),
@@ -429,7 +432,7 @@ export function createEngineExportRenderer(options: EngineExportRendererOptions)
       format: settings.format,
       quality: settings.quality,
       // The engine's TIFF is the full image; the dialog says so.
-      maxSize: settings.format === 'tiff' ? undefined : (settings.maxLongEdge ?? undefined),
+      maxSize: settings.format === 'tiff' ? undefined : (maxLong ?? undefined),
       colorSpace: space,
       ...(size && base && (own || size.width !== base.width || size.height !== base.height) ? { size } : {}),
       ...(settings.format === 'png' ? { pngDepth: extras.pngDepth } : {}),

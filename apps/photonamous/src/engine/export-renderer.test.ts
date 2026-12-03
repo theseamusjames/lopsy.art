@@ -155,7 +155,7 @@ describe('createEngineExportRenderer', () => {
     expect(options && 'onReduced' in options).toBe(false);
 
     // A fixed size: the photo fitted inside, whatever the size setting says.
-    const fixed = { ...DEFAULT_EXPORT_SETTINGS, maxLongEdge: 500, size: { mode: 'long' as const, px: 500 }, frame: { canvas: { width: 1080, height: 1350 }, background: '#ffffff', border: null } };
+    const fixed = { ...DEFAULT_EXPORT_SETTINGS, size: { mode: 'long' as const, px: 500 }, frame: { canvas: { width: 1080, height: 1350 }, background: '#ffffff', border: null } };
     await r.render(assetA, version, fixed, signal);
     expect(f?.exports.at(-1)).toMatchObject({ size: { width: 1080, height: 810 }, frame: { width: 1080, height: 1350, photo: { x: 0, y: 270 } } });
 
@@ -193,7 +193,7 @@ describe('createEngineExportRenderer', () => {
     const r = renderer();
     const signal = new AbortController().signal;
     const version = harnessVersion(assetA, warm);
-    const plain = await r.renderExportPreview(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, maxLongEdge: 2000, size: { mode: 'long', px: 2000 } }, 1200, signal);
+    const plain = await r.renderExportPreview(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, size: { mode: 'long', px: 2000 } }, 1200, signal);
     const [f] = fakes;
     expect(f?.resolution).toBe('working');
     expect(f?.recipes).toEqual([warm]);
@@ -227,7 +227,7 @@ describe('createEngineExportRenderer', () => {
 
   it('loads, applies the version recipe and exports at the settings size', async () => {
     const r = renderer();
-    const blob = await r.render(assetA, harnessVersion(assetA, warm), { ...DEFAULT_EXPORT_SETTINGS, maxLongEdge: 2048 }, new AbortController().signal);
+    const blob = await r.render(assetA, harnessVersion(assetA, warm), { ...DEFAULT_EXPORT_SETTINGS, size: { mode: 'long', px: 2048 } }, new AbortController().signal);
     expect(blob.type).toBe('image/jpeg');
     const [f] = fakes;
     expect(f?.loads).toEqual(['a']);
@@ -256,7 +256,7 @@ describe('createEngineExportRenderer', () => {
     const r = renderer();
     const signal = new AbortController().signal;
     const version = harnessVersion(assetA, warm);
-    await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', colorSpace: 'display-p3', maxLongEdge: 2048 }, signal);
+    await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', colorSpace: 'display-p3', size: { mode: 'long', px: 2048 } }, signal);
     expect(fakes[0]?.exports.at(-1)).toEqual({ format: 'tiff', quality: 0.9, maxSize: undefined, colorSpace: 'display-p3' });
     await r.render(assetA, version, { ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', colorSpace: 'rec2020' }, signal);
     expect(fakes[0]?.exports.at(-1)).toMatchObject({ format: 'tiff', colorSpace: 'rec2020' });
@@ -332,13 +332,13 @@ describe('createEngineExportRenderer', () => {
   it('loads small exports at the working size and brings the same decode up to full size when needed', async () => {
     const r = renderer();
     const signal = new AbortController().signal;
-    await r.render(assetA, harnessVersion(assetA), { ...DEFAULT_EXPORT_SETTINGS, maxLongEdge: 2048 }, signal);
+    await r.render(assetA, harnessVersion(assetA), { ...DEFAULT_EXPORT_SETTINGS, size: { mode: 'long', px: 2048 } }, signal);
     expect(fakes[0]?.resolution).toBe('working');
-    await r.render(assetA, harnessVersion(assetA, warm), { ...DEFAULT_EXPORT_SETTINGS, maxLongEdge: null }, signal);
+    await r.render(assetA, harnessVersion(assetA, warm), DEFAULT_EXPORT_SETTINGS, signal);
     expect(fakes[0]?.resolution).toBe('full');
     expect(fakes[0]?.loads).toEqual(['a']);
     expect(fakes[0]?.upgrades).toBe(1);
-    await r.render(assetB, harnessVersion(assetB), { ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', maxLongEdge: 1024 }, signal);
+    await r.render(assetB, harnessVersion(assetB), { ...DEFAULT_EXPORT_SETTINGS, format: 'tiff', size: { mode: 'long', px: 1024 } }, signal);
     expect(fakes[0]?.resolution).toBe('full');
     expect(fakes[0]?.upgrades).toBe(1);
   });
@@ -442,7 +442,7 @@ describe('createEngineExportRenderer', () => {
     expect(drawn?.sharpen).toBeUndefined();
     expect(drawn?.onNote).toBeUndefined();
 
-    const small = { ...settings, maxLongEdge: 1000, size: { mode: 'long' as const, px: 1000 } };
+    const small = { ...settings, size: { mode: 'long' as const, px: 1000 } };
     const one = await r.renderExportPreview(assetA, version, small, 1200, signal);
     expect(one).toMatchObject({ showsSharpening: true, width: 1000, height: 750 });
     expect(fakes[0]?.exports.at(-1)).toMatchObject({ size: { width: 1000, height: 750 }, sharpen: SHARP_VALUES, watermark: MARK });
@@ -459,7 +459,7 @@ describe('createEngineExportRenderer', () => {
     const r = renderer();
     const signal = new AbortController().signal;
     const version = harnessVersion(assetA, warm);
-    const settings = { ...DEFAULT_EXPORT_SETTINGS, sharpen: SHARP, watermark: MARK, maxLongEdge: 1600, size: { mode: 'long' as const, px: 1600 } };
+    const settings = { ...DEFAULT_EXPORT_SETTINGS, sharpen: SHARP, watermark: MARK, size: { mode: 'long' as const, px: 1600 } };
     const small = await r.renderExportPreview(assetA, version, settings, 1000, signal, { view: 'actual' });
     expect(small).toMatchObject({ view: 'actual', crop: { x: 300, y: 100, width: 1000, height: 1000 }, showsSharpening: true, width: 1600, height: 1200 });
     expect(fakes[0]?.exports.at(-1)).toMatchObject({ format: 'jpeg', size: { width: 1600, height: 1200 }, crop: { x: 300, y: 100, width: 1000, height: 1000 }, sharpen: SHARP_VALUES, watermark: MARK, maxSize: 1600 });

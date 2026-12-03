@@ -23,7 +23,7 @@ import { shownMessage } from '../shown-message';
 import type { FileId } from '../storage/types';
 import { applyExportMetadata } from './exif-writer';
 import { exportFileName, sanitizeFileName } from './file-names';
-import { DEFAULT_EXPORT_SETTINGS, mimeTypeFor } from './types';
+import { exportSettingsProblem, mimeTypeFor } from './types';
 import type {
   ExportDestination,
   ExportItem,
@@ -41,7 +41,8 @@ import { ROLES, storageTags } from '../library/layout';
 export interface ExportContext {
   readonly session: LibrarySession;
   readonly renderer: ExportRenderer;
-  readonly settings: Partial<ExportSettings>;
+  /** Whole settings; ones `exportSettingsProblem` refuses fail every item with its reason. */
+  readonly settings: ExportSettings;
   readonly destination: ExportDestination;
   readonly now?: () => Date;
   /** The storage's sign-in: writing to a library folder refused for sign-in waits for the next token (auth/sign-in-wait.ts). */
@@ -80,7 +81,8 @@ function localDay(date: Date): string {
 export function startExport(selection: readonly ExportSelection[], ctx: ExportContext): ExportJob {
   const { session, renderer, destination } = ctx;
   const signIn = ctx.signIn ?? null;
-  const settings: ExportSettings = { ...DEFAULT_EXPORT_SETTINGS, ...ctx.settings };
+  const settings = ctx.settings;
+  const settingsProblem = exportSettingsProblem(settings);
   const now = ctx.now ?? (() => new Date());
   const jobId = crypto.randomUUID();
   const abort = new AbortController();
@@ -150,6 +152,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
     if (!chosen || stateOf(index) !== 'queued') return;
     try {
       checkCancelled();
+      if (settingsProblem !== null) throw new Error(settingsProblem);
       const view = session.getView();
       const asset = view.assets.get(chosen.assetId);
       const version = view.versions.get(chosen.versionId);

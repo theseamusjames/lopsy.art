@@ -133,10 +133,10 @@ describe('the size choices in the export form', () => {
     const extras = { ...DEFAULT_EXTRAS, size: { mode: 'long' as const, px: 2000 }, allowEnlarge: true };
     const png = fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-png' }, extras);
     expect(png.extras).toMatchObject({ size: { mode: 'long', px: 2000 }, allowEnlarge: false });
-    expect(png.settings).toMatchObject({ colorSpace: 'rec2020', maxLongEdge: 2000 });
+    expect(png.settings).toMatchObject({ colorSpace: 'rec2020', size: { mode: 'long', px: 2000 }, allowEnlarge: false });
     const jpeg = fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'hdr-jpeg' }, { ...extras, size: { mode: 'megapixels', mp: 12 } });
     expect(jpeg.extras).toMatchObject({ size: { mode: 'megapixels', mp: 12 }, allowEnlarge: false });
-    expect(jpeg.settings.maxLongEdge).toBeNull();
+    expect(jpeg.settings).toMatchObject({ size: { mode: 'megapixels', mp: 12 }, allowEnlarge: false });
     const tiff = fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'tiff' }, extras);
     expect(tiff.extras).toMatchObject({ size: { mode: 'original' }, allowEnlarge: false });
     expect(fitExportChoices({ ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg' }, extras).extras.allowEnlarge).toBe(true);

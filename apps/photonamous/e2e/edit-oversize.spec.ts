@@ -49,7 +49,7 @@ declare global {
 /** The open photo exported as a JPEG through the export renderer, the app's export path: its size, the plan it was made in, and how long it took. */
 async function rendererExport(
   page: Page,
-  settings: Record<string, unknown> = { format: 'jpeg', quality: 0.9, maxLongEdge: null, metadata: 'none' },
+  settings: Record<string, unknown> = { format: 'jpeg', quality: 0.9, metadata: 'none' },
 ): Promise<{ size: { width: number; height: number } | null; plan: { columns: number; rows: number; apron: number } | null; seconds: number }> {
   return page.evaluate(async (settings) => {
     const run = window.__photosHarnessExport;

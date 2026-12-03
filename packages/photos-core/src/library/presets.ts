@@ -115,7 +115,6 @@ export const BUILT_IN_EXPORT_PRESETS: readonly ExportPreset[] = [
     format: 'jpeg',
     colorSpace: 'srgb',
     quality: 0.85,
-    maxLongEdge: 2048,
     size: { mode: 'long', px: 2048 },
     metadata: 'copyright',
   }),

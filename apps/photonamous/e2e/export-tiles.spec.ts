@@ -357,12 +357,12 @@ const SPOTS: RecipePatch = {
   },
 };
 
-const PNG16 = { format: 'png', pngDepth: 16, maxLongEdge: null, metadata: 'none', quality: 1 };
-const PNG8 = { format: 'png', pngDepth: 8, maxLongEdge: null, metadata: 'none', quality: 1, colorSpace: 'display-p3' };
-const JPEG = { format: 'jpeg', maxLongEdge: null, metadata: 'none', quality: 0.92 };
-const TIFF = { format: 'tiff', maxLongEdge: null, metadata: 'none', colorSpace: 'display-p3' };
-const HDR_PNG = { format: 'hdr-png', maxLongEdge: null, metadata: 'none' };
-const HDR_JPEG = { format: 'hdr-jpeg', maxLongEdge: null, metadata: 'none', quality: 0.9 };
+const PNG16 = { format: 'png', pngDepth: 16, metadata: 'none', quality: 1 };
+const PNG8 = { format: 'png', pngDepth: 8, metadata: 'none', quality: 1, colorSpace: 'display-p3' };
+const JPEG = { format: 'jpeg', metadata: 'none', quality: 0.92 };
+const TIFF = { format: 'tiff', metadata: 'none', colorSpace: 'display-p3' };
+const HDR_PNG = { format: 'hdr-png', metadata: 'none' };
+const HDR_JPEG = { format: 'hdr-jpeg', metadata: 'none', quality: 0.9 };
 
 /** The RAW sample, cropped to a part of its frame (so the files stay small enough to hand back), and a limit that makes that a few tiles. */
 const RAF_SAMPLE = 'DSCF8078.RAF';

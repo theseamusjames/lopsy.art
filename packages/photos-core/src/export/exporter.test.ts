@@ -8,7 +8,7 @@ import { StorageError } from '../storage/errors';
 import { startExport } from './exporter';
 import type { ExportContext, ExportSelection } from './exporter';
 import { browserJpeg } from './test-support/fixtures';
-import type { ExportRenderer } from './types';
+import { DEFAULT_EXPORT_SETTINGS, type ExportRenderer, type ExportSettings } from './types';
 import { blobPartsSink } from './zip';
 
 const facts = (name: string, sha: string): NewAsset => ({
@@ -58,13 +58,13 @@ async function setup(names = ['DSCF0001.RAF', 'DSCF0002.RAF', 'DSCF0003.RAF']) {
     const { assetId, versionId } = session.addAsset(facts(name, String(i).repeat(64)));
     return { assetId, versionId };
   });
-  const ctx = (extra: Partial<ExportContext>): ExportContext => ({
+  const ctx = ({ settings, ...extra }: Partial<Omit<ExportContext, 'settings'>> & { settings?: Partial<ExportSettings> }): ExportContext => ({
     session,
     renderer: renderer(),
-    settings: {},
     destination: { kind: 'download' },
     now: () => new Date(2026, 10, 18, 9),
     ...extra,
+    settings: { ...DEFAULT_EXPORT_SETTINGS, ...settings },
   });
   return { adapter, session, selection, exportsId: exports.id, ctx };
 }
