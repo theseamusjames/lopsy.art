@@ -53,7 +53,7 @@ export function useSplitBefore(
         .render(
           now.asset,
           { ...now.version, recipe: beforeRecipe(now.savedRecipe) },
-          { ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg', quality: 0.9, colorSpace: 'srgb', maxLongEdge, size: { mode: 'long', px: maxLongEdge } },
+          { ...DEFAULT_EXPORT_SETTINGS, format: 'jpeg', quality: 0.9, colorSpace: 'srgb', size: { mode: 'long', px: maxLongEdge } },
           abort.signal,
         )
         .then((blob) => {
