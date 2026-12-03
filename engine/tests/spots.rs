@@ -155,6 +155,31 @@ fn the_source_found_stays_off_the_bright_third() {
     assert!(now(commands::spots::find_spot_source(&mut engine, &far)).is_empty(), "no place fits a spot this large");
 }
 
+/// The pickers read a one-photo document's layer instead of compositing it
+/// (review 4.9): the same answers as from the composite, and the frame
+/// waiting to be shown is left as it is.
+#[test]
+fn the_pickers_read_a_one_photo_document_from_its_layer() {
+    let Some(mut engine) = engine_with_picture(W, H) else { return };
+    let read = |engine: &mut EngineInner| {
+        let wb = now(commands::develop::sample_neutral_white_balance(engine, 40.0, 30.0, 6.0));
+        let reference = now(commands::develop::sample_mask_reference(engine, 40.0, 30.0, 6.0));
+        (wb, reference)
+    };
+    assert!(compositor::render_picture(&mut engine), "a picture waits to be shown");
+    let from_layer = read(&mut engine);
+    assert!(compositor::show_picture(&mut engine), "the pickers left the picture alone");
+    // A hidden second layer changes nothing shown, but the pickers then
+    // composite the document to read it.
+    let hidden = format!(
+        r#"{{"id":"hidden","name":"hidden","layer_type":"Raster","visible":false,"locked":false,
+            "opacity":1,"blend_mode":"Normal","x":0,"y":0,"width":{W},"height":{H},
+            "clip_to_below":false,"mask":null}}"#
+    );
+    commands::layer::add_layer(&mut engine, &hidden).expect("layer");
+    assert_eq!(read(&mut engine), from_layer, "the same answers from the composite");
+}
+
 /// A read that composites the layers again (the spot source's, the
 /// pickers') replaces a picture `render_picture` left waiting, so
 /// `show_picture` must not show what the read left in the composite.

@@ -232,6 +232,51 @@ pub(crate) fn stage_one_is_described(engine: &EngineInner) -> bool {
         && engine.previews.shape_layer_id.is_none()
 }
 
+/// The texture that, laid over the background, is stage 1, for the usual
+/// document of one photo: one visible raster layer at the origin, exactly
+/// the document's size, at full opacity, blended normally, with no mask
+/// and nothing [`stage_one_is_described`] rules out, over an opaque
+/// background in an RGB document that is the whole picture. Stage 1 is
+/// then each of its texels over the background (the texel itself where it
+/// is opaque, which a photo is), so a picker can read a patch of it
+/// ([`over_background`]) instead of compositing the document. `None`
+/// otherwise. With the background colour.
+pub(crate) fn stage_one_layer(engine: &EngineInner) -> Option<(TextureHandle, [f32; 4])> {
+    let [layer] = engine.layer_stack.as_slice() else { return None };
+    let is_plain = layer.visible
+        && layer.layer_type == lopsy_core::layer::LayerType::Raster
+        && layer.opacity >= 1.0
+        && layer.blend_mode == lopsy_core::color::BlendMode::Normal
+        && !layer.clip_to_below
+        && layer.mask.as_ref().is_none_or(|m| !m.enabled)
+        && (layer.x, layer.y) == (0, 0)
+        && (layer.width, layer.height) == (engine.doc_width, engine.doc_height);
+    let is_plain_document = engine.document_region.is_none()
+        && engine.doc_color_mode == 0
+        && engine.bg_color[3] >= 1.0
+        && !(engine.overlays.seamless_pattern && engine.overlays.seamless_wrap);
+    if !is_plain || !is_plain_document || !stage_one_is_described(engine) {
+        return None;
+    }
+    let texture = *engine.layer_textures.get(&layer.id)?;
+    (engine.texture_pool.get_size(texture) == Some((engine.doc_width, engine.doc_height))).then_some((texture, engine.bg_color))
+}
+
+/// RGBA `pixels` read from [`stage_one_layer`]'s texture, laid over the
+/// opaque `background` as the normal blend lays them: unchanged where
+/// opaque.
+pub(crate) fn over_background(pixels: &mut [f32], background: [f32; 4]) {
+    for px in pixels.chunks_exact_mut(4) {
+        let a = px[3].clamp(0.0, 1.0);
+        if a < 1.0 {
+            for c in 0..3 {
+                px[c] = px[c] * a + background[c] * (1.0 - a);
+            }
+            px[3] = 1.0;
+        }
+    }
+}
+
 /// The stage-1 key of the engine as it is, or `None` while stage 1 holds
 /// something no key describes ([`stage_one_is_described`]).
 pub(crate) fn stage_one_key(engine: &EngineInner) -> Option<StageOneKey> {
