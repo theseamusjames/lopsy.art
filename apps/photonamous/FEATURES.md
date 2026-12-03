@@ -1925,6 +1925,11 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   once the editor or an import has started it online; changes wait in the
   device's queue and are saved when storage is reachable again. Photonamous
   whose originals are kept on the device can be edited offline.
+- **Originals on the device.** An original is downloaded in 8 MB
+  pieces into the device's cache and checked as it comes, so a dropped
+  connection costs one piece and the next try, after a reload too,
+  carries on from the pieces already there. On a full device the
+  original still opens; it is only not kept.
 - **Colour.** Photos are edited in linear light with a wide gamut
   (Rec. 2020) and shown for the screen: on a display with the Display P3
   gamut the editor's canvas is Display P3, on both WebGPU and WebGL, and
@@ -1982,7 +1987,9 @@ never talks to Google. Lopsy's side is in `apps/lopsy-web/FEATURES.md`
   - *Data*: what is *kept on this device* (keep originals: only the
     photo being edited; up to 20 GB, oldest opened go first; or every
     original, for working offline, shown in the sync panel; and clear
-    what is kept), and *Library health*: **Check library** verifies that
+    what is kept; whether the browser keeps this device's data for good
+    or may clear it when space runs low, with **Ask the browser to keep
+    it** when it may), and *Library health*: **Check library** verifies that
     every photo's original is still in storage and unchanged, and marks
     the ones that are not. When a delete left originals of deleted
     photos outside the trash, it offers to move them there.
