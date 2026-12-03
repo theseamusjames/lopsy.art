@@ -1,24 +1,38 @@
 /**
  * The text of an error as a person is shown it, in an import's or an
- * export's list of files. Errors this package makes (StorageError and the
- * library's own) say what happened in a sentence and are shown as they
- * are. A programming error (TypeError and its kin) or a framework's
- * message (React's minified "error #185") means nothing to the person:
- * it is logged in full for the console and shown as a plain sentence.
+ * export's list of files. Decided by the error's class, never by its
+ * words: a `StorageError` or a `LibraryError` says what happened in a
+ * sentence and is shown as it is, as is any other error class written to
+ * be shown (the engine's refusals, the browser's decode refusals). A
+ * programming error (`TypeError` and its kin), a thrown value that is no
+ * Error, or an Error with no message means nothing to the person: it is
+ * logged in full for the console and shown as a plain sentence.
  */
 
-const INTERNAL_TEXT = /react\.dev\/errors|Minified React error|Maximum update depth|is not a function|Cannot read properties of/i;
+import { LibraryError } from './library/errors';
+import { StorageError } from './storage/errors';
 
 export const UNEXPECTED_ERROR_TEXT = 'Something unexpected went wrong in the app';
 
-function isInternal(error: unknown): boolean {
-  if (!(error instanceof Error)) return true;
-  if (error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError || error instanceof SyntaxError) return true;
-  return INTERNAL_TEXT.test(error.message) || error.message === '';
+/** The built-in classes the runtime throws for a bug in the code (an engine trap among them), never for something the person did. */
+const PROGRAMMING_ERRORS: readonly (abstract new (...args: never[]) => Error)[] = [
+  TypeError,
+  RangeError,
+  ReferenceError,
+  SyntaxError,
+  EvalError,
+  URIError,
+  ...(typeof WebAssembly === 'undefined' ? [] : [WebAssembly.RuntimeError]),
+];
+
+function isShown(error: unknown): error is Error {
+  if (error instanceof StorageError || error instanceof LibraryError) return true;
+  if (!(error instanceof Error) || error.message === '') return false;
+  return !PROGRAMMING_ERRORS.some((kind) => error instanceof kind);
 }
 
 export function shownMessage(error: unknown, where: string): string {
-  if (!isInternal(error)) return (error as Error).message;
+  if (isShown(error)) return error.message;
   console.error(`${where}: unexpected error`, error);
   return UNEXPECTED_ERROR_TEXT;
 }
