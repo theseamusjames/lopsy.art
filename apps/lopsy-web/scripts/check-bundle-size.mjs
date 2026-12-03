@@ -172,9 +172,21 @@ const MARGIN = 0.03;
 // detectPerspectiveLines), and spot fixes (lopsy_core::spots, the spot
 // shader, setDevelopSpots, findSpotSource); the glue by those exports.
 // Every develop pass compiles lazily, so Lopsy pays only the download.
+//
+// Both were re-based again for the stack of Photonamous image-quality PRs,
+// to what CI measured with camera profiles in (run 46996015856: wasm
+// 5,817,651 B raw and 2,401,345 B gzip, +2.71 % and +2.50 % over the old
+// budget; glue 338,573 B and 45,294 B, +3.77 % and +4.57 %). Each PR stayed
+// inside the margin on its own, and together they used it up: the ARW lens
+// tables (lopsy_core::arw::lens), the ICC reader and print preview
+// (lopsy_core::icc, print_preview and its shader), edge fringing (four
+// develop passes and lopsy_core::defringe), and camera profiles (the DCP
+// reader lopsy_core::dcp, calibration, Amount and their setters). The
+// print-space exports and the Bayer demosaic above them stay inside the
+// margin of this budget (+0.07 % and +0.48 % raw).
 const BUDGET = {
-  'lopsy_wasm_bg.wasm': { raw: 5_664_130, gzip: 2_342_839 },
-  'lopsy_wasm.js': { raw: 326_265, gzip: 43_314 },
+  'lopsy_wasm_bg.wasm': { raw: 5_817_651, gzip: 2_401_345 },
+  'lopsy_wasm.js': { raw: 338_573, gzip: 45_294 },
 };
 
 function format(bytes) {
