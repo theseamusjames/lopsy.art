@@ -169,12 +169,13 @@ export class HttpTransport {
       const response = await this.exchange(call, token);
       if (response.status === 401 && authTry === 0) {
         await response.body?.cancel().catch(() => undefined);
-        this.tokens.invalidate();
+        // Only the token this request carried: one taken while it was out (a click's renewal) is the one to retry with.
+        this.tokens.invalidate(token);
         token = await raceAbort(this.tokens.getToken(), call.signal);
         continue;
       }
       if (response.ok || call.accept?.includes(response.status)) return response;
-      if (response.status === 401) this.tokens.invalidate();
+      if (response.status === 401) this.tokens.invalidate(token);
       throw await this.toError(response, this.now());
     }
   }

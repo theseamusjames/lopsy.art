@@ -305,7 +305,8 @@ export class GoogleTokenSource implements TokenSource, SignInGate {
     }
   }
 
-  invalidate(): void {
+  invalidate(refused?: string): void {
+    if (refused !== undefined && this.token?.value !== refused) return;
     this.token = null;
   }
 

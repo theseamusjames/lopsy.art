@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { StaticTokenSource } from '../../test-support/static-token-source';
+import type { TokenSource } from '../auth/types';
 import { StorageError } from './errors';
 import { HttpTransport, TokenBucket, type FetchFunction } from './http-transport';
 
@@ -87,6 +88,41 @@ describe('HttpTransport', () => {
     const pending = http.json({ method: 'GET', url: 'https://example.test/a', signal: controller.signal });
     setTimeout(() => controller.abort(), 5);
     await expect(pending).rejects.toMatchObject({ code: 'aborted' });
+  });
+
+  it('keeps a token taken while a request was out, when the old one it carried is refused', async () => {
+    // Google's token as a page holds it: a click renews it while an upload is out with the old one.
+    let current: string | null = 'old';
+    const tokens: TokenSource = {
+      getToken: async () => {
+        if (current === null) throw new StorageError('auth', 'needs reconnecting');
+        return current;
+      },
+      requestInteractive: async () => 'interactive',
+      invalidate: (refused?: string) => {
+        if (refused === undefined || refused === current) current = null;
+      },
+    };
+    const sent: string[] = [];
+    const http = new HttpTransport({
+      tokenSource: tokens,
+      service: 'Test',
+      toError: async (response) => new StorageError(response.status === 401 ? 'auth' : 'unknown', `status ${response.status}`),
+      fetch: async (_input, init) => {
+        const token = new Headers(init?.headers).get('Authorization') ?? '';
+        sent.push(token);
+        if (token === 'Bearer old') {
+          current = 'new';
+          return new Response(null, { status: 401 });
+        }
+        return new Response('{"ok":true}', { status: 200 });
+      },
+      sleep: async () => undefined,
+      requestsPerSecond: Number.POSITIVE_INFINITY,
+    });
+    await expect(http.json({ method: 'POST', url: 'https://example.test/upload' })).resolves.toEqual({ ok: true });
+    expect(sent).toEqual(['Bearer old', 'Bearer new']);
+    expect(current).toBe('new');
   });
 });
 
