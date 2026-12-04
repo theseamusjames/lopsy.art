@@ -42,6 +42,7 @@ import {
   sanitizeRecipeValues,
   type Recipe,
   type RecipeGroupId,
+  type RecipeValues,
 } from '@lopsy/photos-core/library/recipe';
 import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '@lopsy/photos-core/export/types';
 import { BUILT_IN_EXPORT_PRESETS, BUILT_IN_PRESETS, PresetTooLargeError, presetFits } from '@lopsy/photos-core/library/presets';
@@ -396,7 +397,7 @@ export class FakeSession implements LibrarySession {
     });
   }
 
-  editRecipe(versionId: VersionId, changes: Readonly<Record<string, Json>>, label: string): void {
+  editRecipe(versionId: VersionId, changes: RecipeValues, label: string): void {
     const v = this.versions.get(versionId);
     if (!v) return;
     this.setRecipe(versionId, recipeFromPaths({ ...recipeToPaths(v.recipe), ...changes }), label);

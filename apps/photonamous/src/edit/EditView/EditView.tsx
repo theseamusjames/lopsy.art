@@ -53,6 +53,7 @@ import {
   groupResetChanges,
   lensProfileChanges,
   withoutAreas,
+  withoutSpots,
   withoutSections,
   SECTIONS,
   sliderChanges,
@@ -451,7 +452,7 @@ export function EditView({
     () => {
       if (isBefore) return beforeRecipe(displayedRecipe);
       const shown = withoutAreas(withoutSections(displayedRecipe, hidden, facts), hiddenMasks);
-      return isSpotsHidden && liveSpots(shown).length > 0 ? { ...shown, spots: {} } : shown;
+      return isSpotsHidden ? withoutSpots(shown) : shown;
     },
     [isBefore, displayedRecipe, hidden, hiddenMasks, isSpotsHidden, facts],
   );

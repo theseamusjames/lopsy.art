@@ -152,11 +152,14 @@ describe('areaValues', () => {
 describe('linearAreaLayerValues', () => {
   const OPTIONS = { pixelScale: 1, grainScale: 1, grainSeed: 0, isInteractive: false };
 
-  function areaWith(changes: Record<string, number>): Area {
+  function recipeWithArea(changes: Record<string, number>): Recipe {
     const added = addArea(DEFAULT_RECIPE, 'radial', 'a1');
     if (!added) throw new Error('no area');
-    const r = applyRecipeChanges(DEFAULT_RECIPE, { ...added.values, ...changes });
-    const [area] = liveAreas(r);
+    return applyRecipeChanges(DEFAULT_RECIPE, { ...added.values, ...changes });
+  }
+
+  function areaWith(changes: Record<string, number>): Area {
+    const [area] = liveAreas(recipeWithArea(changes));
     if (!area) throw new Error('no live area');
     return area;
   }
@@ -180,11 +183,12 @@ describe('linearAreaLayerValues', () => {
   });
 
   it('works a layer out once for its effects and options, and again for others, with the same values', () => {
-    const area = areaWith({ 'areas.a1.fx.tone.whites': 25, 'areas.a1.fx.localContrast.large': 30 });
+    const recipe = recipeWithArea({ 'areas.a1.fx.tone.whites': 25, 'areas.a1.fx.localContrast.large': 30 });
+    const area = only(recipe);
     const values = linearAreaLayerValues(area, OPTIONS);
     expect(linearAreaLayerValues(area, { ...OPTIONS })).toBe(values);
     // The same area in the next recipe, an edit elsewhere, keeps the layer.
-    const next = only(applyRecipeChanges({ ...DEFAULT_RECIPE, areas: { a1: area } }, { 'tone.exposure': 1 }));
+    const next = only(applyRecipeChanges(recipe, { 'tone.exposure': 1 }));
     expect(next).toBe(area);
     const key = linearAreaLayerKey(values);
     expect(linearAreaLayerKey(values)).toBe(key);

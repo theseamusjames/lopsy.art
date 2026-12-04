@@ -43,6 +43,9 @@ import {
   type ComponentKind,
   type MaskOp,
   type Recipe,
+  type RecipePath,
+  DEFAULT_EFFECTS,
+  recipeWithChanges,
 } from './recipe';
 import { openLibrary, type PhotosLibrarySession } from './session';
 import { TestAdapter } from './test-support/test-adapter';
@@ -126,7 +129,7 @@ describe('areas in the recipe', () => {
 
   it('gives an area effects of its own: the recipe\'s other settings, at their defaults when new, kept leaf by leaf and held to their ranges', () => {
     const { recipe, id } = withArea(DEFAULT_RECIPE, 'radial', 1000);
-    const fx = (path: string) => areaEffectPath(id, path);
+    const fx = (path: string) => areaEffectPath(id, path as RecipePath);
     // Whites, blacks and vibrance, and whole groups; never what an area has built in, or framing.
     expect(areaEffectPaths()).toContain('tone.whites');
     expect(areaEffectPaths()).toContain('colorGrading.shadows.hue');
@@ -136,7 +139,7 @@ describe('areas in the recipe', () => {
     expect(isAreaEffectPath('framing.angle')).toBe(false);
 
     const area = liveAreas(recipe)[0]!;
-    expect(area.effects).toEqual(DEFAULT_RECIPE);
+    expect(area.effects).toBe(DEFAULT_EFFECTS);
     expect(recipeToPaths(recipe)[fx('colorGrading.blending')]).toBe(50);
     // A new area writes none of them: a missing leaf is its default.
     expect(Object.keys(addArea(DEFAULT_RECIPE, 'radial', newId(3000))!.values).some((p) => p.includes('.fx.'))).toBe(false);
@@ -158,7 +161,7 @@ describe('areas in the recipe', () => {
     const effects = liveAreas(edited)[0]!.effects;
     expect(effects.colorGrading.shadows).toEqual({ hue: 216.7, saturation: 100, luminance: 0 });
     expect(effects.tone.whites).toBe(30);
-    expect(effects.tone.exposure).toBe(0);
+    expect('exposure' in effects.tone).toBe(false);
     expect(effects.localContrast.large).toBe(-100);
     expect(effects.curves.red).toHaveLength(3);
     expect(effects.colorByHue).toEqual(DEFAULT_RECIPE.colorByHue);
@@ -185,7 +188,7 @@ describe('areas in the recipe', () => {
 
   it("writes an area's unset sharpening and noise leaves as null and reads a 0 there back as unset", () => {
     const { recipe, id } = withArea(DEFAULT_RECIPE, 'radial', 1000);
-    const fx = (path: string) => areaEffectPath(id, path);
+    const fx = (path: string) => areaEffectPath(id, path as RecipePath);
     const sharpened = recipeFromPaths({ ...recipeToPaths(recipe), [fx('sharpness.amount')]: 30 });
     const paths = recipeToPaths(sharpened);
     expect([...PHOTO_DEFAULT_PATHS].map((path) => paths[fx(path)])).toEqual([30, null, null, null]);
@@ -309,7 +312,7 @@ describe('areas across devices', () => {
     expect(a.undo(versionId)).toBe(true);
     expect(a.getView().versions.get(versionId)!.recipe.areas).toEqual({});
     expect(a.redo(versionId)).toBe(true);
-    a.setRecipe(versionId, { ...a.getView().versions.get(versionId)!.recipe, areas: {} }, 'Reset areas');
+    a.setRecipe(versionId, recipeWithChanges(a.getView().versions.get(versionId)!.recipe, removeArea(made.id)), 'Reset areas');
     expect(a.getView().versions.get(versionId)!.recipe.areas).toEqual({});
   });
 });
@@ -331,7 +334,7 @@ describe('areas in whole-recipe writes', () => {
     const { a, b, versionId } = await twoDevices();
     a.editRecipe(versionId, addArea(DEFAULT_RECIPE, 'radial', newId(2_000_000))!.values, 'Add area');
     const recipe = a.getView().versions.get(versionId)!.recipe;
-    a.setRecipe(versionId, { ...recipe, framing: { ...recipe.framing, flipH: !recipe.framing.flipH } }, 'Flip');
+    a.setRecipe(versionId, recipeWithChanges(recipe, { 'framing.flipH': !recipe.framing.flipH }), 'Flip');
     await exchange(a, b);
     for (const s of [a, b]) {
       const flipped = s.getView().versions.get(versionId)!.recipe;
@@ -361,7 +364,8 @@ describe('masks across devices and in whole-recipe writes', () => {
     expect(brush.strokes.map((s) => s.id)).toEqual([s1, s2]);
     expect(b.getView().versions.get(versionId)!.recipe.areas).toEqual(recipe.areas);
 
-    const fewer: Recipe = { ...recipe, areas: { [made.id]: { ...area, components: [{ ...brush, strokes: brush.strokes.slice(1) }] } } };
+    // The first stroke and the part gone.
+    const fewer = recipeWithChanges(recipe, { [`areas.${made.id}.strokes.${s1}`]: null, [`areas.${made.id}.parts.${part.id}.deleted`]: true });
     a.setRecipe(versionId, fewer, 'Flip');
     await exchange(a, b);
     for (const s of [a, b]) expect(s.getView().versions.get(versionId)!.recipe.areas).toEqual(fewer.areas);
@@ -824,7 +828,8 @@ describe('masks made of components', () => {
     const [base, , color] = area.components;
     if (base?.kind !== 'brush' || !color) throw new Error('unexpected mask');
     const p = `areas.${id}.`;
-    const with_ = (components: typeof area.components): Recipe => ({ ...current, areas: { [id]: { ...area, components } } });
+    // Made by hand: the next recipe of a whole-recipe write.
+    const with_ = (components: typeof area.components): Recipe => ({ ...current, areas: { [id]: { ...area, components } } }) as Recipe;
 
     // A stroke and a part left out.
     const fewer = with_([{ ...base, strokes: base.strokes.slice(0, 1) }, color]);
@@ -847,7 +852,7 @@ describe('masks made of components', () => {
     expect(removedAreaValues(gradient, emptied)).toEqual({ [`${p}geometry`]: null });
     expect(apply(gradient, { ...recipeToPaths(emptied), ...removedAreaValues(gradient, emptied) })).toEqual(emptied);
     // A whole area left out: its tombstone.
-    expect(removedAreaValues(current, { ...current, areas: {} })).toEqual({ [`${p}deleted`]: true });
+    expect(removedAreaValues(current, recipeWithChanges(current, removeArea(id)))).toEqual({ [`${p}deleted`]: true });
     expect(removedAreaValues(current, current)).toEqual({});
   });
 

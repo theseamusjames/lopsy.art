@@ -9,8 +9,10 @@ import {
   COLOR_CURVES,
   COMPONENT_KINDS,
   componentPath,
+  DEFAULT_EFFECTS,
   DEFAULT_RECIPE,
   duplicateArea,
+  isDefaultEffects,
   liveAreas,
   MASK_OPS,
   RECIPE_RANGES,
@@ -24,6 +26,7 @@ import {
   STROKE_UNIT,
   type Area,
   type Recipe,
+  type RecipePath,
 } from './recipe';
 
 /** A sequence of numbers in 0..1 from a seed (mulberry32): the same edits on every run. */
@@ -51,6 +54,11 @@ const areaId = (n: number): string => {
 };
 
 const pick = <T,>(next: Random, list: readonly T[]): T => list[Math.floor(next() * list.length)] as T;
+
+/** The value at a dotted path of a recipe or an area's effects. */
+function valueAt(values: object | undefined, path: string): unknown {
+  return path.split('.').reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], values);
+}
 
 /** What the plain read gives: the recipe flattened, the changes over it, read back. */
 function plain(recipe: Recipe, changes: Readonly<Record<string, unknown>>): Recipe {
@@ -214,9 +222,8 @@ describe('recipeToPaths', () => {
     const areas = liveAreas(recipe);
     expect(areas.map((a) => a.id)).toEqual([areaId(2), areaId(3)]);
     expect(liveAreas(recipe)).toBe(areas);
-    expect(liveAreas({ ...recipe, tone: { ...recipe.tone, exposure: 1 } })).toBe(areas);
+    expect(liveAreas(recipeWithChanges(recipe, { 'tone.exposure': 1 }))).toBe(areas);
     expect(Object.isFrozen(areas)).toBe(true);
-    expect(liveAreas({ ...recipe, areas: undefined as unknown as Recipe['areas'] })).toEqual([]);
   });
 });
 
@@ -225,20 +232,20 @@ describe("an area's own effects", () => {
   const made = addArea(DEFAULT_RECIPE, 'radial', id);
   if (!made) throw new Error('no area');
 
-  it('are one shared recipe for every area that has none, equal to what no leaves read as', () => {
+  it('are one shared value for every area that has none, what no leaves read as', () => {
     const second = addArea(DEFAULT_RECIPE, 'brush', areaId(11));
     const recipe = plain(DEFAULT_RECIPE, { ...made.values, ...second?.values });
     const [a, b] = liveAreas(recipe);
     expect(a?.effects).toBe(b?.effects);
-    expect(a?.effects).toEqual(recipeFromPaths({}));
-    expect(a?.effects).toEqual(DEFAULT_RECIPE);
+    expect(a?.effects).toBe(DEFAULT_EFFECTS);
+    expect(isDefaultEffects(DEFAULT_EFFECTS)).toBe(true);
     expect(Object.isFrozen(a?.effects)).toBe(true);
     expect(Object.isFrozen(a?.effects.tone)).toBe(true);
   });
 
   it('read every leaf as the plain read does: defaults, nulls, junk and the identity curve share it; anything else is read', () => {
     const shared = liveAreas(plain(DEFAULT_RECIPE, made.values))[0]?.effects;
-    const cases: [string, unknown, boolean][] = [
+    const cases: [RecipePath, unknown, boolean][] = [
       ['tone.whites', 0, true],
       ['tone.whites', null, true],
       ['tone.whites', 'junk', true],
@@ -263,7 +270,7 @@ describe("an area's own effects", () => {
     ];
     for (const [effect, value, isShared] of cases) {
       const area = liveAreas(plain(DEFAULT_RECIPE, { ...made.values, [areaEffectPath(id, effect)]: value }))[0];
-      expect(area?.effects, `${effect} = ${String(value)}`).toEqual(recipeFromPaths({ [effect]: value }));
+      expect(valueAt(area?.effects, effect), `${effect} = ${String(value)}`).toEqual(valueAt(recipeFromPaths({ [effect]: value }), effect));
       expect(area?.effects === shared, `${effect} = ${String(value)} shares the default`).toBe(isShared);
     }
   });
@@ -323,7 +330,7 @@ describe('recipeWithChanges', () => {
     const recipe = plain(DEFAULT_RECIPE, made?.values ?? {});
     const area = recipe.areas[areaId(30)] as Area;
     // Made by hand, out of its ranges: not something a read made, so it is read from its leaves.
-    const byHand: Recipe = { ...recipe, areas: { [area.id]: { ...area, amount: 150, name: 'n'.repeat(150) } } };
+    const byHand = { ...recipe, areas: { [area.id]: { ...area, amount: 150, name: 'n'.repeat(150) } } } as Recipe;
     const read = recipeWithChanges(byHand, { 'tone.contrast': 10 });
     expect(read).toEqual(plain(byHand, { 'tone.contrast': 10 }));
     expect(read.areas[area.id]?.amount).toBe(100);

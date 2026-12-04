@@ -6,6 +6,7 @@ import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, Version } from '@lopsy/photos-core/library/types';
 import type { EditRenderer } from '../../engine/export-renderer';
 import { useSplitBefore } from './use-split-before';
+import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -106,7 +107,7 @@ describe('useSplitBefore', () => {
     await finishRender(pending);
     expect(shown).toBe('blob:before-2');
 
-    const rotated: Recipe = { ...DEFAULT_RECIPE, framing: { ...DEFAULT_RECIPE.framing, rotate: 90 } };
+    const rotated = recipeOf({ framing: { rotate: 90 } });
     await render({ ...props, renderKey: 'photo-2', recipe: rotated });
     expect(shown).toBeNull();
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, type QuarterTurns, type Recipe } from '@lopsy/photos-core/library/recipe';
+import type { QuarterTurns, Recipe } from '@lopsy/photos-core/library/recipe';
 import type { AreaFrame } from '../engine/areas';
 import { applyHomography, geometryFromSource, geometryToSource, guideKind, storedPerspective, tiltOf, type Point } from '../engine/perspective';
 import { effectiveFraming } from '../engine/recipe-to-adjustments';
@@ -7,6 +7,7 @@ import { applyChanges } from './edit-controls';
 import { FOCAL_PATH, HORIZONTAL_PATH, VERTICAL_PATH } from './perspective-controls';
 import { framedSizeOf, isFrameOf, solveDrawnGuides, type DrawnGuide } from './perspective-guides';
 import { docToStage, stageToDoc, type StageBox } from './stage-point';
+import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
 function map(m: Parameters<typeof applyHomography>[0], p: Point): Point {
   const q = applyHomography(m, p.x, p.y);
@@ -25,8 +26,8 @@ interface Geometry {
   readonly crop: Point;
 }
 
-function recipeOf(g: Geometry): Recipe {
-  return { ...DEFAULT_RECIPE, framing: { ...DEFAULT_RECIPE.framing, rotate: g.rotate, flipH: g.flipH, angle: g.angle, perspective: g.perspective } };
+function recipeFor(g: Geometry): Recipe {
+  return recipeOf({ framing: { rotate: g.rotate, flipH: g.flipH, angle: g.angle, perspective: g.perspective } });
 }
 
 function frameOf(g: Geometry): AreaFrame {
@@ -92,7 +93,7 @@ describe('stage and document', () => {
 
 describe('isFrameOf', () => {
   it('is the recipe’s frame only with its Rotate, Flip and Straighten applied', () => {
-    const recipe = recipeOf(NOW);
+    const recipe = recipeFor(NOW);
     const frame = { ...frameOf(NOW), framing: effectiveFraming(recipe.framing) };
     expect(isFrameOf(frame, recipe)).toBe(true);
     expect(isFrameOf({ ...frame, angle: 0 }, recipe)).toBe(false);
@@ -103,7 +104,7 @@ describe('isFrameOf', () => {
 
 describe('solveDrawnGuides', () => {
   it('takes lines from the stage to the framed photo through the geometry shown, and gets the chosen correction back', () => {
-    const recipe = recipeOf(NOW);
+    const recipe = recipeFor(NOW);
     const { verticals, horizontals } = drawnOnStage(NOW, TARGET, BOX, DOC);
     const guides = [...verticals, ...horizontals].map((l) => guide(l, BOX, DOC));
     expect(guides.map((g) => g.kind)).toEqual(['vertical', 'vertical', 'horizontal', 'horizontal']);
@@ -131,7 +132,7 @@ describe('solveDrawnGuides', () => {
       const { verticals } = drawnOnStage(now, TARGET, BOX, DOC);
       const guides = verticals.map((l) => guide(l, BOX, DOC));
       const frame = frameOf(now);
-      const recipe = recipeOf(now);
+      const recipe = recipeFor(now);
       const outcome = solveDrawnGuides(guides, frame, recipe);
       if (outcome.kind !== 'solved') throw new Error(outcome.message);
       // One pair: the focal length is kept.
@@ -151,7 +152,7 @@ describe('solveDrawnGuides', () => {
   });
 
   it('leaves a kind with one line out', () => {
-    const recipe = recipeOf(NOW);
+    const recipe = recipeFor(NOW);
     const { verticals, horizontals } = drawnOnStage(NOW, TARGET, BOX, DOC);
     const [level] = horizontals;
     if (!level) throw new Error('no level line');
@@ -166,7 +167,7 @@ describe('solveDrawnGuides', () => {
       { a: { x: 100, y: 50 }, b: { x: 100, y: 300 }, kind: 'vertical' },
       { a: { x: 400, y: 40 }, b: { x: 400, y: 320 }, kind: 'vertical' },
     ];
-    const outcome = solveDrawnGuides(upright, frameOf(plain), recipeOf(plain));
+    const outcome = solveDrawnGuides(upright, frameOf(plain), recipeFor(plain));
     expect(outcome.kind).toBe('solved');
     if (outcome.kind === 'solved') expect(outcome.changes).toEqual({});
   });
@@ -179,7 +180,7 @@ describe('solveDrawnGuides', () => {
         { a: { x: 200, y: 200 }, b: { x: 200, y: 350 }, kind: 'vertical' },
       ],
       frameOf(plain),
-      recipeOf(plain),
+      recipeFor(plain),
     );
     expect(outcome).toEqual({ kind: 'refused', message: 'Those lines do not give a correction: the two upright lines lie along one line.' });
   });
@@ -192,13 +193,13 @@ describe('solveDrawnGuides', () => {
         { a: { x: 250, y: 0 }, b: { x: 150, y: 400 }, kind: 'vertical' },
       ],
       frameOf(plain),
-      recipeOf(plain),
+      recipeFor(plain),
     );
     expect(outcome).toEqual({ kind: 'refused', message: 'Those lines do not give a correction: the two upright lines lean together too steeply to be squared up.' });
   });
 
   it('says when no kind has two lines', () => {
-    const outcome = solveDrawnGuides([{ a: { x: 1, y: 1 }, b: { x: 1, y: 100 }, kind: 'vertical' }], frameOf(NOW), recipeOf(NOW));
+    const outcome = solveDrawnGuides([{ a: { x: 1, y: 1 }, b: { x: 1, y: 100 }, kind: 'vertical' }], frameOf(NOW), recipeFor(NOW));
     expect(outcome.kind).toBe('refused');
   });
 
@@ -210,7 +211,7 @@ describe('solveDrawnGuides', () => {
         { a: { x: 500, y: 400 }, b: { x: 420, y: 0 }, kind: 'vertical' },
       ],
       frameOf(plain),
-      recipeOf(plain),
+      recipeFor(plain),
     );
     if (outcome.kind !== 'solved') throw new Error(outcome.message);
     expect(outcome.solution.isClamped).toBe(true);

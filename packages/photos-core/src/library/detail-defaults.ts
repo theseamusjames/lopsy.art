@@ -7,7 +7,7 @@
  */
 
 import { isRawFormat } from './formats';
-import type { Recipe } from './recipe';
+import type { RecipeFields } from './recipe';
 import type { Asset, ImageFormat } from './types';
 
 /** What a photo's defaults depend on. */
@@ -99,7 +99,7 @@ export interface ResolvedDetail {
  * left null is the photo's default. The one resolver: nothing else puts a
  * number in place of a null.
  */
-export function detailOf(recipe: Recipe, facts: PhotoFacts | null): ResolvedDetail {
+export function detailOf(recipe: Pick<RecipeFields, 'sharpness' | 'noise'>, facts: PhotoFacts | null): ResolvedDetail {
   const d = detailDefaults(facts);
   const { amount, radius, edges } = recipe.sharpness;
   const { luminance, color, detail } = recipe.noise;

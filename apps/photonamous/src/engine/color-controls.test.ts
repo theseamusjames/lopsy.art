@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, type RecipeFields } from '@lopsy/photos-core/library/recipe';
 import { colorControlsKey, colorGradeValues, colorMixerValues, curvesLut } from './color-controls';
 
-const lifted: Recipe = {
+const lifted: RecipeFields = {
   ...DEFAULT_RECIPE,
   curves: { ...DEFAULT_RECIPE.curves, luminance: [{ x: 0, y: 0.2 }, { x: 1, y: 1 }] },
 };
@@ -20,7 +20,7 @@ describe('curvesLut', () => {
 describe('colorMixerValues', () => {
   it('sends 24 floats in band order', () => {
     expect(colorMixerValues(DEFAULT_RECIPE)).toBeNull();
-    const r: Recipe = {
+    const r: RecipeFields = {
       ...DEFAULT_RECIPE,
       colorByHue: { ...DEFAULT_RECIPE.colorByHue, aqua: { hue: 10, saturation: -20, luminance: 30 } },
     };
@@ -33,7 +33,7 @@ describe('colorMixerValues', () => {
 describe('colorGradeValues', () => {
   it('is null for neutral wheels and 18 floats otherwise', () => {
     expect(colorGradeValues(DEFAULT_RECIPE)).toBeNull();
-    const r: Recipe = {
+    const r: RecipeFields = {
       ...DEFAULT_RECIPE,
       colorGrading: { ...DEFAULT_RECIPE.colorGrading, highlights: { hue: 40, saturation: 30, luminance: 0 } },
     };

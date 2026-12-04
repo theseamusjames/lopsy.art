@@ -39,6 +39,7 @@ import {
   pipelineFrom,
   UNRECORDED_PIPELINE,
   type Recipe,
+  type RecipeValues,
 } from './recipe';
 import { loadNewestSnapshot } from './snapshot';
 import * as cameraProfiles from './camera-profiles';
@@ -800,12 +801,12 @@ class Session implements PhotosLibrarySession {
     this.recordLibrary('Select version', [{ t: 'set', kind: 'asset', id: assetId, fields: { primaryVersionId: versionId } }]);
   }
 
-  editRecipe(versionId: VersionId, changes: Readonly<Record<string, Json>>, label: string): void {
+  editRecipe(versionId: VersionId, changes: RecipeValues, label: string): void {
     if (!this.exists('version', versionId)) return;
     this.refuseNewerVersion(versionId);
     const fields: Record<string, Json> = {};
     // An edit never relabels the pipeline the version was made with.
-    for (const [path, value] of Object.entries(changes)) if (path !== 'pipeline') fields[`recipe.${path}`] = value;
+    for (const [path, value] of Object.entries(changes)) if (path !== 'pipeline' && value !== undefined) fields[`recipe.${path}`] = value;
     if (Object.keys(fields).length === 0) return;
     this.emit([{ t: 'set', kind: 'version', id: versionId, fields }], this.newStep(label));
   }

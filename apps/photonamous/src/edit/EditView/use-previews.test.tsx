@@ -6,6 +6,7 @@ import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
 import type { Asset, Version } from '@lopsy/photos-core/library/types';
 import type { EditRenderer } from '../../engine/export-renderer';
 import { SETTLE_MS, usePreviews, type RenderedPreviews } from './use-previews';
+import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -25,7 +26,7 @@ function fakeRenderer() {
 /** A version with no previews yet: every edit is stale. */
 const asset = { id: 'a1' } as unknown as Asset;
 const version = { id: 'v1', thumb: null, screen: null, recipe: DEFAULT_RECIPE } as unknown as Version;
-const edited = (exposure: number): Recipe => ({ ...DEFAULT_RECIPE, tone: { ...DEFAULT_RECIPE.tone, exposure } });
+const edited = (exposure: number): Recipe => recipeOf({ tone: { exposure } });
 
 interface Props {
   readonly renderer: EditRenderer;

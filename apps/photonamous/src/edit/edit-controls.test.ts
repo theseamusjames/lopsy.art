@@ -32,6 +32,7 @@ import {
   withoutAreas,
   withoutSections,
 } from './edit-controls';
+import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
 function group(id: string) {
   const g = GROUPS.find((x) => x.id === id);
@@ -88,10 +89,10 @@ describe('group reset', () => {
 
 describe('beforeRecipe', () => {
   it('keeps the framing and drops the rest', () => {
-    const r: Recipe = {
-      ...applyChanges(DEFAULT_RECIPE, { 'tone.exposure': 2 }),
+    const r = recipeOf({
+      tone: { exposure: 2 },
       framing: { rotate: 90, flipH: true, flipV: false, angle: 0, crop: null, perspective: { vertical: 12, horizontal: 0, focal: 35 } },
-    };
+    });
     const b = beforeRecipe(r);
     expect(b.tone.exposure).toBe(0);
     expect(b.framing).toEqual(r.framing);
@@ -106,10 +107,7 @@ describe('framing', () => {
   });
 
   it('flips and keeps the crop, which is stored on the unflipped image', () => {
-    const cropped: Recipe = {
-      ...DEFAULT_RECIPE,
-      framing: { ...DEFAULT_RECIPE.framing, crop: { x: 0, y: 0, width: 0.5, height: 0.5 } },
-    };
+    const cropped = recipeOf({ framing: { crop: { x: 0, y: 0, width: 0.5, height: 0.5 } } });
     expect(flipRecipe(cropped).framing).toEqual({ ...DEFAULT_RECIPE.framing, flipH: true, crop: cropped.framing.crop });
   });
 });

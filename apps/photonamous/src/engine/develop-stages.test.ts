@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, recipeFromPaths, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, recipeFromPaths, type RecipeFields } from '@lopsy/photos-core/library/recipe';
 import { limitForLegacy, whiteBalanceFilter } from './recipe-to-adjustments';
 import {
   AREA_LOOK_LEN,
@@ -18,7 +18,7 @@ import {
 } from './develop-stages';
 import { compileColorGrade } from './color-grading';
 
-const EDITED: Recipe = {
+const EDITED: RecipeFields = {
   ...DEFAULT_RECIPE,
   tone: { exposure: 0.5, contrast: 10, highlights: -20, shadows: 30, whites: 40, blacks: -50 },
   whiteBalance: { ...DEFAULT_RECIPE.whiteBalance, temperature: 25, tint: -15 },
@@ -63,13 +63,13 @@ describe('developLookValues', () => {
   });
 
   it('is saturation −100 for Monochrome on a photo that is not RAW only', () => {
-    const mono: Recipe = { ...EDITED, profile: { ...DEFAULT_RECIPE.profile, id: 'monochrome' } };
+    const mono: RecipeFields = { ...EDITED, profile: { ...DEFAULT_RECIPE.profile, id: 'monochrome' } };
     expect(developLookValues(mono, false)[1]).toBe(-100);
     expect(developLookValues(mono, true)[1]).toBe(-34);
   });
 
   it('lays out Color by hue as (hue, saturation, luminance) per band at 2..25', () => {
-    const recipe: Recipe = {
+    const recipe: RecipeFields = {
       ...DEFAULT_RECIPE,
       colorByHue: { ...DEFAULT_RECIPE.colorByHue, red: { hue: 1, saturation: 2, luminance: 3 }, magenta: { hue: 4, saturation: 5, luminance: 6 } },
     };
@@ -81,7 +81,7 @@ describe('developLookValues', () => {
 
   it('puts the compiled grade at 26..43', () => {
     const colorGrading = { ...DEFAULT_RECIPE.colorGrading, shadows: { hue: 200, saturation: 40, luminance: -10 } };
-    const recipe: Recipe = { ...DEFAULT_RECIPE, colorGrading };
+    const recipe: RecipeFields = { ...DEFAULT_RECIPE, colorGrading };
     const v = developLookValues(recipe, false);
     expect(Array.from(v.slice(26))).toEqual(Array.from(compileColorGrade(colorGrading)));
   });
@@ -93,7 +93,7 @@ describe('developCurvesValues', () => {
   });
 
   it('is four 4096-entry tables, master first, identities exact', () => {
-    const recipe: Recipe = {
+    const recipe: RecipeFields = {
       ...DEFAULT_RECIPE,
       curves: { ...DEFAULT_RECIPE.curves, red: [{ x: 0, y: 0 }, { x: 0.5, y: 0.7 }, { x: 1, y: 1 }] },
     };
@@ -112,7 +112,7 @@ describe('developCurvesValues', () => {
   });
 
   it('keys by the points, changing when a point moves', () => {
-    const moved: Recipe = { ...DEFAULT_RECIPE, curves: { ...DEFAULT_RECIPE.curves, luminance: [{ x: 0, y: 0.1 }, { x: 1, y: 1 }] } };
+    const moved: RecipeFields = { ...DEFAULT_RECIPE, curves: { ...DEFAULT_RECIPE.curves, luminance: [{ x: 0, y: 0.1 }, { x: 1, y: 1 }] } };
     expect(curvesKey(moved)).not.toBe(curvesKey(DEFAULT_RECIPE));
     expect(curvesKey({ ...DEFAULT_RECIPE })).toBe(curvesKey(DEFAULT_RECIPE));
   });
@@ -124,7 +124,7 @@ describe('developAreaLookValues', () => {
   });
 
   it('is [whites, blacks, vibrance, Color by hue × 24, grade × 18]', () => {
-    const fx: Recipe = {
+    const fx: RecipeFields = {
       ...DEFAULT_RECIPE,
       tone: { ...DEFAULT_RECIPE.tone, whites: 20, blacks: -10 },
       color: { ...DEFAULT_RECIPE.color, vibrance: 30 },
@@ -160,7 +160,7 @@ describe('developStages', () => {
   });
 
   it('sends values past 100 whole on the linear path and holds them at 100 on the legacy one', () => {
-    const wide: Recipe = recipeFromPaths({
+    const wide: RecipeFields = recipeFromPaths({
       'tone.contrast': 150,
       'tone.highlights': -150,
       'tone.shadows': 120,

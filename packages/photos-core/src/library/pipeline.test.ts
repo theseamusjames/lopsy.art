@@ -3,7 +3,7 @@ import { decodeSegment, encodeSegment, segmentName } from './journal';
 import { MemoryLocalStore } from './local-store';
 import { applyXmp } from '../xmp/sidecars';
 import { isNewerPipeline, isPreviewCurrent, NewerPipelineError } from './pipeline';
-import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeFromPaths, recipeHash } from './recipe';
+import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeFromPaths, recipeHash, recipeWithChanges } from './recipe';
 import { openLibrary } from './session';
 import { loadNewestSnapshot } from './snapshot';
 import { TestAdapter } from './test-support/test-adapter';
@@ -95,7 +95,7 @@ describe('the pipeline a version was edited with', () => {
     const session = await open(adapter);
     const { assetId, versionId } = session.addAsset(photo(1));
     const second = session.createVersion(assetId, 'B&W');
-    const third = session.createVersion(assetId, 'Copy', { ...DEFAULT_RECIPE, tone: { ...DEFAULT_RECIPE.tone, exposure: 1 } });
+    const third = session.createVersion(assetId, 'Copy', recipeWithChanges(DEFAULT_RECIPE, { 'tone.exposure': 1 }));
     await session.syncNow();
     const ops = await storedOps(adapter, session);
     for (const id of [versionId, second, third]) {
@@ -209,13 +209,13 @@ describe('the pipeline a preview was rendered by', () => {
 });
 
 describe('isPreviewCurrent', () => {
-  const recipe = { ...DEFAULT_RECIPE, tone: { ...DEFAULT_RECIPE.tone, exposure: 1 } };
+  const recipe = recipeWithChanges(DEFAULT_RECIPE, { 'tone.exposure': 1 });
   const hash = recipeHash(recipe);
   const version = (pipeline: number): Version => ({
     id: 'v',
     assetId: 'a',
     name: 'Original',
-    recipe: { ...recipe, pipeline },
+    recipe: recipeWithChanges(recipe, { pipeline }),
     createdAt: '',
     thumb: null,
     screen: null,
@@ -223,7 +223,7 @@ describe('isPreviewCurrent', () => {
   });
   const preview = (over: Partial<PreviewRef> = {}): PreviewRef => ({
     fileId: 'f',
-    recipeHash: recipeHash({ ...recipe, pipeline: over.pipeline ?? PIPELINE_VERSION }),
+    recipeHash: recipeHash(recipeWithChanges(recipe, { pipeline: over.pipeline ?? PIPELINE_VERSION })),
     pipeline: PIPELINE_VERSION,
     width: 512,
     height: 512,
@@ -321,7 +321,7 @@ describe('a version from a newer pipeline', () => {
   it('is not taken from an XMP sidecar a newer pipeline wrote', async () => {
     const session = await open(new TestAdapter());
     const { assetId, versionId } = session.addAsset(photo(1));
-    const recipe = { ...DEFAULT_RECIPE, pipeline: NEWER, tone: { ...DEFAULT_RECIPE.tone, exposure: 1 } };
+    const recipe = recipeWithChanges(DEFAULT_RECIPE, { pipeline: NEWER, 'tone.exposure': 1 });
     const applied = applyXmp(
       session,
       assetId,

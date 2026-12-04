@@ -29,6 +29,7 @@ import {
   type LinearGeometry,
   type MaskComponent,
   type MaskOp,
+  type AreaEffects,
   type RadialGeometry,
   type Recipe,
 } from '@lopsy/photos-core/library/recipe';
@@ -36,7 +37,7 @@ import { colorGradeValues, colorMixerValues, curvesLut } from './color-controls'
 import { curvesKey, developAreaLookValues, developCurvesValues, hasDevelopCurves } from './develop-stages';
 import { detailValues, localContrastValues } from './detail-controls';
 import { finishValues } from './finish-controls';
-import { limitForLegacy, type Framing } from './recipe-to-adjustments';
+import { limitEffectsForLegacy, type Framing } from './recipe-to-adjustments';
 
 /** Where the document sits relative to the source image. */
 export interface AreaFrame {
@@ -452,7 +453,7 @@ function isSameOptions(a: AreaLayerOptions, b: AreaLayerOptions): boolean {
  * the options it was made with: the same values object while neither
  * changes.
  */
-function keptByEffects<T>(kept: WeakMap<Recipe, { readonly options: AreaLayerOptions; readonly values: T }>, area: Area, options: AreaLayerOptions, work: () => T): T {
+function keptByEffects<T>(kept: WeakMap<AreaEffects, { readonly options: AreaLayerOptions; readonly values: T }>, area: Area, options: AreaLayerOptions, work: () => T): T {
   const known = kept.get(area.effects);
   if (known && isSameOptions(known.options, options)) return known.values;
   const values = work();
@@ -472,7 +473,7 @@ function keptKey<T extends object>(values: T | null, work: (values: T) => string
   return key;
 }
 
-const legacyLayers = new WeakMap<Recipe, { readonly options: AreaLayerOptions; readonly values: AreaLayerValues | null }>();
+const legacyLayers = new WeakMap<AreaEffects, { readonly options: AreaLayerOptions; readonly values: AreaLayerValues | null }>();
 
 /** An area's layer, or null when its effects change nothing and it draws none. Kept by its effects and the options. */
 export function areaLayerValues(area: Area, options: AreaLayerOptions): AreaLayerValues | null {
@@ -481,10 +482,9 @@ export function areaLayerValues(area: Area, options: AreaLayerOptions): AreaLaye
 
 function legacyLayerValues(area: Area, options: AreaLayerOptions): AreaLayerValues | null {
   // The legacy path's area layer is Lopsy's adjustments and the old colour passes, which take ±100.
-  const limited = limitForLegacy(area.effects);
-  const { whites, blacks } = limited.tone;
-  const { vibrance } = limited.color;
-  const fx = { ...area.effects, colorByHue: limited.colorByHue, colorGrading: limited.colorGrading };
+  const fx = limitEffectsForLegacy(area.effects);
+  const { whites, blacks } = fx.tone;
+  const { vibrance } = fx.color;
   const values: AreaLayerValues = {
     tone: whites === 0 && blacks === 0 && vibrance === 0 ? null : [whites, blacks, vibrance],
     curves: curvesLut(fx),
@@ -524,7 +524,7 @@ export interface LinearAreaLayerValues {
   readonly finish: Float32Array | null;
 }
 
-const linearLayers = new WeakMap<Recipe, { readonly options: AreaLayerOptions; readonly values: LinearAreaLayerValues | null }>();
+const linearLayers = new WeakMap<AreaEffects, { readonly options: AreaLayerOptions; readonly values: LinearAreaLayerValues | null }>();
 
 /** An area's linear layer, or null when its effects change nothing and it draws none. Kept by its effects and the options. */
 export function linearAreaLayerValues(area: Area, options: AreaLayerOptions): LinearAreaLayerValues | null {
@@ -556,7 +556,7 @@ export function linearAreaLayerKey(values: LinearAreaLayerValues | null): string
   });
 }
 
-function developCurvesNeeded(fx: Recipe): boolean {
+function developCurvesNeeded(fx: AreaEffects): boolean {
   return hasDevelopCurves(fx);
 }
 

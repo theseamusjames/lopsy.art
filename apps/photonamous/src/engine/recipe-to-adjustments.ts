@@ -19,7 +19,7 @@
  * it runs after the tone controls rather than before them in linear light.
  */
 
-import { GRADE_RANGES, HUE_BANDS, type QuarterTurns, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { GRADE_RANGES, HUE_BANDS, type AreaEffects, type QuarterTurns, type Recipe, type RecipeFields } from '@lopsy/photos-core/library/recipe';
 
 /**
  * What the legacy path takes. Lopsy's adjustments (and its shader, which
@@ -38,7 +38,7 @@ const limit = (v: number) => Math.min(LEGACY_LIMIT, Math.max(-LEGACY_LIMIT, v));
  * haze, the finish) goes to the develop passes, which take the recipe's
  * whole range on both paths, and is left as it is.
  */
-export function limitForLegacy(recipe: Recipe): Recipe {
+export function limitForLegacy(recipe: RecipeFields): RecipeFields {
   const { tone, color, whiteBalance, colorByHue, colorGrading } = recipe;
   return {
     ...recipe,
@@ -52,17 +52,36 @@ export function limitForLegacy(recipe: Recipe): Recipe {
       blacks: limit(tone.blacks),
     },
     color: { vibrance: limit(color.vibrance), saturation: limit(color.saturation) },
-    colorByHue: Object.fromEntries(
-      HUE_BANDS.map((band) => {
-        const h = colorByHue[band];
-        return [band, { hue: limit(h.hue), saturation: limit(h.saturation), luminance: limit(h.luminance) }];
-      }),
-    ) as unknown as Recipe['colorByHue'],
-    colorGrading: {
-      ...colorGrading,
-      ...Object.fromEntries(GRADE_RANGES.map((range) => [range, { ...colorGrading[range], luminance: limit(colorGrading[range].luminance) }])),
-      balance: limit(colorGrading.balance),
-    },
+    colorByHue: limitBands(colorByHue),
+    colorGrading: limitGrading(colorGrading),
+  };
+}
+
+/** An area's effects as the legacy path's calls take them: Whites, Blacks, Vibrance, Color by hue and colour grading's luminance and balance held to ±100. */
+export function limitEffectsForLegacy(fx: AreaEffects): AreaEffects {
+  return {
+    ...fx,
+    tone: { whites: limit(fx.tone.whites), blacks: limit(fx.tone.blacks) },
+    color: { vibrance: limit(fx.color.vibrance) },
+    colorByHue: limitBands(fx.colorByHue),
+    colorGrading: limitGrading(fx.colorGrading),
+  };
+}
+
+function limitBands(colorByHue: RecipeFields['colorByHue']): RecipeFields['colorByHue'] {
+  return Object.fromEntries(
+    HUE_BANDS.map((band) => {
+      const h = colorByHue[band];
+      return [band, { hue: limit(h.hue), saturation: limit(h.saturation), luminance: limit(h.luminance) }];
+    }),
+  ) as RecipeFields['colorByHue'];
+}
+
+function limitGrading(colorGrading: RecipeFields['colorGrading']): RecipeFields['colorGrading'] {
+  return {
+    ...colorGrading,
+    ...Object.fromEntries(GRADE_RANGES.map((range) => [range, { ...colorGrading[range], luminance: limit(colorGrading[range].luminance) }])),
+    balance: limit(colorGrading.balance),
   };
 }
 
@@ -111,7 +130,7 @@ export function whiteBalanceFilter(temperature: number, tint: number): PhotoFilt
  * (raw-develop.ts), which applies exposure and white balance in linear
  * light, so they are left out here rather than applied twice.
  */
-export function recipeToAdjustments(recipe: Recipe, options: { readonly isRaw?: boolean } = {}): EngineAdjustments {
+export function recipeToAdjustments(recipe: RecipeFields, options: { readonly isRaw?: boolean } = {}): EngineAdjustments {
   const { tone, color, finish, whiteBalance } = recipe;
   const isRaw = options.isRaw === true;
   return {

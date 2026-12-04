@@ -20,6 +20,7 @@ import {
   type BrushStroke,
   type BrushStrokeShape,
   type Recipe,
+  recipeWithChanges,
 } from './recipe';
 import { openLibrary, type PhotosLibrarySession } from './session';
 import { TestAdapter } from './test-support/test-adapter';
@@ -124,7 +125,7 @@ describe('large changes are written as several ops', () => {
     for (let i = 0; i < 8; i++) a.editRecipe(versionId, addArea(recipeOf(a, versionId), i % 2 ? 'radial' : 'linear', newId(2_000_000 + i))!.values, 'Add mask');
     const recipe = recipeOf(a, versionId);
     expect(liveAreas(recipe)).toHaveLength(8);
-    a.setRecipe(versionId, { ...recipe, framing: { ...recipe.framing, flipH: true } }, 'Flip');
+    a.setRecipe(versionId, recipeWithChanges(recipe, { 'framing.flipH': true }), 'Flip');
     const ops = await opsOf(d, 'Flip');
     expect(ops.length).toBeGreaterThan(1);
     expectWritable(ops);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RECIPE, type QuarterTurns, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { DEFAULT_RECIPE, type QuarterTurns, type Recipe, type RecipeFields } from '@lopsy/photos-core/library/recipe';
 import {
   NO_PHOTO_FILTER,
   effectiveFraming,
@@ -13,7 +13,7 @@ import {
   type FramingOp,
 } from './recipe-to-adjustments';
 
-function withTone(patch: Partial<Recipe['tone']>): Recipe {
+function withTone(patch: Partial<Recipe['tone']>): RecipeFields {
   return { ...DEFAULT_RECIPE, tone: { ...DEFAULT_RECIPE.tone, ...patch } };
 }
 
@@ -35,7 +35,7 @@ describe('recipeToAdjustments', () => {
   });
 
   it('passes tone, colour and finish values through in the engine units', () => {
-    const recipe: Recipe = {
+    const recipe: RecipeFields = {
       ...withTone({ exposure: 0.3, contrast: 20, highlights: -40, shadows: 35, whites: 10, blacks: -5 }),
       color: { vibrance: 15, saturation: -25 },
       finish: { ...DEFAULT_RECIPE.finish, vignette: 30 },
@@ -53,7 +53,7 @@ describe('recipeToAdjustments', () => {
   });
 
   it('turns white balance into a photo filter', () => {
-    const recipe: Recipe = { ...DEFAULT_RECIPE, whiteBalance: { mode: 'custom', temperature: 50, tint: 0 } };
+    const recipe: RecipeFields = { ...DEFAULT_RECIPE, whiteBalance: { mode: 'custom', temperature: 50, tint: 0 } };
     const pf = recipeToAdjustments(recipe).photoFilter;
     expect(pf.density).toBe(1);
     expect(pf.r).toBe(1);
@@ -64,7 +64,7 @@ describe('recipeToAdjustments', () => {
 
 describe('recipeToAdjustments for RAW', () => {
   it('leaves exposure and white balance to the develop stage', () => {
-    const recipe: Recipe = {
+    const recipe: RecipeFields = {
       ...withTone({ exposure: 1, contrast: 30 }),
       whiteBalance: { mode: 'custom', temperature: 50, tint: 10 },
     };
@@ -114,7 +114,7 @@ describe('sameAdjustments', () => {
     const a = recipeToAdjustments(DEFAULT_RECIPE);
     expect(sameAdjustments(a, recipeToAdjustments(DEFAULT_RECIPE))).toBe(true);
     expect(sameAdjustments(a, recipeToAdjustments(withTone({ blacks: 1 })))).toBe(false);
-    const wb: Recipe = { ...DEFAULT_RECIPE, whiteBalance: { mode: 'custom', temperature: 0, tint: 3 } };
+    const wb: RecipeFields = { ...DEFAULT_RECIPE, whiteBalance: { mode: 'custom', temperature: 0, tint: 3 } };
     expect(sameAdjustments(a, recipeToAdjustments(wb))).toBe(false);
   });
 });

@@ -1374,3 +1374,15 @@ share one `Recipe`, so a recipe from the view must never be changed in
 place; a load shares repeated short strings and small flat objects. The
 device saves the state as one IndexedDB row per entity and history
 (`takeRows`), so a save costs what changed.
+
+## A Recipe comes only from the parser; a new control is two lines
+
+`Recipe` (photos-core `library/recipe-schema.ts`) is `RecipeFields`
+branded with a private-name member, so `{ ...recipe, tone: … }` does not
+compile as one: make recipes with `recipeWithChanges(recipe, { path:
+value })` (or `recipeFromPaths`), and in tests with `recipeOf({ tone: {
+exposure: 1 } })` from `@lopsy/photos-core/test-support/recipe`. Code
+that only reads a recipe takes `RecipeFields` or a `Pick` of it. A new
+control is one line in `RecipeFields` and one in `SCHEMA` (kind, range,
+default; `areaToo` if a mask can have its own; `added` keeps old hashes);
+paths, ranges, defaults, the parser, groups and sanitizing follow.

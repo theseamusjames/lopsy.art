@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_RECIPE, recipeHash } from '../library/recipe';
+import { DEFAULT_RECIPE, recipeHash, recipeWithChanges } from '../library/recipe';
 import { DRIVE_FULL_MESSAGE, StorageError } from '../storage/errors';
 import { sha256Hex } from './hash';
 import { MAX_STAGED_AHEAD, startImport } from './importer';
@@ -382,7 +382,7 @@ describe('startImport', () => {
 
   it('applies the import extras: recipe, keywords and album', async () => {
     const { session, ctx } = await setup();
-    const recipe = { ...DEFAULT_RECIPE, tone: { ...DEFAULT_RECIPE.tone, exposure: 1 } };
+    const recipe = recipeWithChanges(DEFAULT_RECIPE, { 'tone.exposure': 1 });
     const result = await startImport([jpegFile('K.JPG')], ctx({ recipe, keywords: ['trip'], albumId: 'album-1' })).finished;
     const asset = session.getView().assets.get(result.items[0]?.assetId ?? '');
     expect(asset?.keywords).toEqual(['trip']);

@@ -9,18 +9,18 @@
  * applies to every channel first, as Lopsy's Curves does.
  */
 
-import { CURVE_CHANNELS, GRADE_RANGES, HUE_BANDS, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { CURVE_CHANNELS, GRADE_RANGES, HUE_BANDS, type RecipeFields } from '@lopsy/photos-core/library/recipe';
 import { buildCurvesLutRgba, isIdentityCurves } from './curves';
 import { compileColorGrade, isIdentityColorGrade } from './color-grading';
 
-export function curvesLut(recipe: Recipe): Uint8Array | null {
+export function curvesLut(recipe: Pick<RecipeFields, 'curves'>): Uint8Array | null {
   const c = recipe.curves;
   const curves = { rgb: c.luminance, r: c.red, g: c.green, b: c.blue };
   return isIdentityCurves(curves) ? null : buildCurvesLutRgba(curves);
 }
 
 /** 24 floats, (hue, saturation, luminance) per band in HUE_BANDS order: hue and luminance ±150, saturation −100..150 (±100 on the legacy path). */
-export function colorMixerValues(recipe: Recipe): Float32Array | null {
+export function colorMixerValues(recipe: Pick<RecipeFields, 'colorByHue'>): Float32Array | null {
   const values = HUE_BANDS.flatMap((band) => {
     const h = recipe.colorByHue[band];
     return [h.hue, h.saturation, h.luminance];
@@ -29,13 +29,13 @@ export function colorMixerValues(recipe: Recipe): Float32Array | null {
 }
 
 /** The 18-float block `setImageColorGrading` takes. */
-export function colorGradeValues(recipe: Recipe): Float32Array | null {
+export function colorGradeValues(recipe: Pick<RecipeFields, 'colorGrading'>): Float32Array | null {
   const g = recipe.colorGrading;
   return isIdentityColorGrade(g) ? null : compileColorGrade(g);
 }
 
 /** A cheap key of what the three controls send, to skip unchanged updates. */
-export function colorControlsKey(recipe: Recipe): string {
+export function colorControlsKey(recipe: RecipeFields): string {
   const curves = CURVE_CHANNELS.map((ch) => recipe.curves[ch].map((p) => `${p.x},${p.y}`).join(';')).join('|');
   const hue = HUE_BANDS.map((b) => {
     const h = recipe.colorByHue[b];

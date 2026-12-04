@@ -159,6 +159,20 @@ library (`lock.ts`) allows one writer per device.
   has not arrived yet. Internal writes (previews, repair marks) drop
   no-ops instead (`emit`'s `internal` flag).
 - **Recipe leaves and hashing** (`recipe.ts`, [spec 7](../../docs/photonamous-spec.md#7-data-model)).
+  - `recipe.ts` is the public face; the parts are `recipe-schema.ts`
+    (the types, and `SCHEMA`: every fixed leaf's kind, range, default,
+    group and rules, described once), `recipe-paths.ts` (the parser and
+    the flattening), `recipe-masks.ts`, `recipe-strokes.ts`,
+    `recipe-spots.ts` and `recipe-groups.ts` (groups and the hash).
+  - A control is one line in `RecipeFields` and one in `SCHEMA`; the
+    compiler holds the two to each other, and `RecipePath`,
+    `RECIPE_RANGES`, the default recipe, the parser, the flattening, the
+    groups, an area's own effects (the leaves marked `fx`) and
+    `sanitizeRecipeValues` are derived from them.
+  - A `Recipe` is branded: only the parser makes one (`recipeFromPaths`,
+    `recipeWithChanges`), so a spread or a literal does not compile as
+    one. Code that only reads a recipe takes `RecipeFields` (or the part it
+    reads); tests make recipes with `recipeOf` (`test-support/recipe.ts`).
   - Each control is one leaf. A curve (a point curve, or a colour curve
     keyed on hue or lightness), a crop, a mask component's
     geometry or range, and a brush stroke are each one object leaf.
@@ -167,9 +181,7 @@ library (`lock.ts`) allows one writer per device.
     `intersect`. The first is in the area's own leaves (`areas.<id>.kind`,
     `geometry`, `range`, `strokes.<strokeId>`; `kind: 'none'` when that
     slot is empty), the rest are parts (`areas.<id>.parts.<partId>.…`,
-    each with its own `op`). An area whose mask is one linear or radial
-    component and no parts writes exactly the leaves areas had before
-    components, so its hash is unchanged.
+    each with its own `op`).
   - Part and stroke IDs are `newShortId()` (12 characters, time-ordered);
     `addComponent` and `strokeValues` refuse one longer than 16, so no
     path passes `LIMITS.fieldPathLength`.
@@ -196,13 +208,15 @@ library (`lock.ts`) allows one writer per device.
     width, not two ends, so leaves merged from two devices always make a
     range. It is part of the Lens group (copied, pasted and saved in
     presets with it).
-  - `recipeFromPaths` validates and clamps every leaf, using `RECIPE_RANGES`
-    and `rangeForPath`, and ignores unknown paths.
+  - `recipeFromPaths` validates and clamps every leaf, using the schema
+    and `rangeForPath`, and ignores unknown paths. `clamp` throws for a
+    path with no range: a caller's mistake, not data.
   - A recipe is a value: never changed once made. `recipeToPaths` and
     `liveAreas` are worked out once per recipe object (and `areas`
-    record) and frozen; a caller copies before changing. An area whose
-    own effects are all at their defaults shares one frozen effects
-    recipe. `recipeWithChanges` reads a recipe with some leaves changed
+    record) and frozen; a caller copies before changing. An area's own
+    effects are an `AreaEffects` (only the leaves an area can have); one
+    whose effects are all at their defaults shares the frozen
+    `DEFAULT_EFFECTS`. `recipeWithChanges` reads a recipe with some leaves changed
     as `recipeFromPaths` would, but keeps each area no change names (one
     a read made, so it reads back the same) as the same object, and the
     `areas` record when every area is kept: a draft costs the leaves it
@@ -214,11 +228,11 @@ library (`lock.ts`) allows one writer per device.
     photo's own default, which `library/detail-defaults.ts` `detailOf`
     resolves from the photo's format and ISO. The recipe and its hash
     never hold the resolved number, so copies and presets carry "unset".
-  - A setting added from now on goes in `ADDED_SETTINGS` (recipe.ts): it
-    counts in `recipeHash` only when set, so existing hashes are kept;
-    otherwise every stored preview goes stale. The list was emptied
-    before launch (2 Dec 2026), when every setting then known began to
-    count always.
+  - A setting added from now on is marked `added` in `SCHEMA`
+    (`recipe-schema.ts`): it counts in `recipeHash` only when set, so
+    existing hashes are kept; otherwise every stored preview goes stale.
+    None is marked: every setting known at launch (2 Dec 2026) counts
+    always.
 - **Newer pipelines are never written** (`library/pipeline.ts`). A
   version whose `recipe.pipeline` is newer than this build's
   `PIPELINE_VERSION` was edited on a newer build; this build reads only

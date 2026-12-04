@@ -12,7 +12,7 @@
 
 import type { FileId, StorageAdapter } from '../storage/types';
 import type { ExportSettings } from '../export/types';
-import type { Recipe, RecipeGroupId } from './recipe';
+import type { Recipe, RecipeGroupId, RecipeValues } from './recipe';
 import type { CameraProfileRef } from './camera-profiles';
 import type { ImageFormat } from './formats';
 
@@ -388,7 +388,7 @@ export interface LibrarySession {
    */
   setPrimaryVersion(assetId: AssetId, versionId: VersionId): void;
   /** Sets recipe values by dotted path ('tone.exposure') as one history step. */
-  editRecipe(versionId: VersionId, changes: Readonly<Record<string, Json>>, label: string): void;
+  editRecipe(versionId: VersionId, changes: RecipeValues, label: string): void;
   /** Replaces the whole recipe (paste, reset, preset) as one history step. */
   setRecipe(versionId: VersionId, recipe: Recipe, label: string): void;
   /**
