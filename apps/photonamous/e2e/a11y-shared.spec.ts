@@ -42,11 +42,14 @@ test('a menu opens with Enter, moves with the arrows, and Escape puts focus back
   await expect(more).toHaveAttribute('aria-expanded', 'true');
   const newVersion = menu.getByRole('menuitem', { name: /^New version/ });
   const editInLopsy = menu.getByRole('menuitem', { name: /^Edit in Lopsy/ });
+  const saveSidecars = menu.getByRole('menuitem', { name: /^Save XMP sidecars/ });
   const groupBursts = menu.getByRole('menuitemcheckbox', { name: /^Group bursts/ });
   await expect(newVersion).toBeFocused();
 
   await page.keyboard.press('ArrowDown');
   await expect(editInLopsy).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(saveSidecars).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(groupBursts).toBeFocused();
   // Past the last item it wraps to the first, and back.
