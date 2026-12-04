@@ -57,6 +57,20 @@ describe('rulerStep', () => {
     expect(rulerStep('in', 0.05, 72).units).toBe(10);
   });
 
+  it('steps up through 1-2-5 until the labels fit between ticks', () => {
+    // At 113 % the 50 px target rounds down to 20 px: 22.6 screen px, too
+    // narrow for a four-digit label about 22 px wide.
+    expect(rulerStep('px', 1.13, 72)).toEqual({ units: 20, px: 20 });
+    expect(rulerStep('px', 1.13, 72, 28)).toEqual({ units: 50, px: 50 });
+    expect(rulerStep('px', 1.06, 72, 28)).toEqual({ units: 50, px: 50 });
+    // Wide enough already: unchanged.
+    expect(rulerStep('px', 1, 72, 28)).toEqual({ units: 50, px: 50 });
+    expect(rulerStep('px', 2, 72, 60)).toEqual({ units: 50, px: 50 });
+    expect(rulerStep('px', 0.25, 72, 60)).toEqual({ units: 500, px: 500 });
+    expect(rulerStep('mm', 1, 72, 200).units).toBe(100);
+    expect(rulerStep('in', 2, 72, 50)).toEqual({ units: 0.5, px: 36 });
+  });
+
   it('never spaces ticks further than the 50-screen-pixel target, except the whole-pixel floor', () => {
     for (const unit of RULER_UNITS) {
       for (const zoom of [0.05, 0.25, 1, 3, 16, 64]) {

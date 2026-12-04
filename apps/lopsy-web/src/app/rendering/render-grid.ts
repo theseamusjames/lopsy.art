@@ -1,10 +1,34 @@
 import type { Color, Point } from '../../types';
 import { RULER_SIZE } from './ruler-constants';
-import { DEFAULT_DPI, formatRulerValue, rulerStep, type RulerUnit } from './ruler-units';
+import { DEFAULT_DPI, formatRulerValue, rulerStep, type RulerStep, type RulerUnit } from './ruler-units';
 
 const RULER_BG = '#2a2a2a';
 const RULER_TEXT = '#888888';
 const RULER_TICK = '#555555';
+
+// Space a label needs past its own width: its 2 px inset from the tick and a gap before the next tick.
+const RULER_LABEL_PADDING = 6;
+
+/**
+ * The tick interval whose labels fit between their ticks. The widest label
+ * is one at an end of the visible range (`docExtents`, in document px); a
+ * larger interval only rounds those ends, so measuring them once is enough.
+ */
+function rulerStepThatFits(
+  ctx: CanvasRenderingContext2D,
+  unit: RulerUnit,
+  zoom: number,
+  dpi: number,
+  docExtents: readonly number[],
+): RulerStep {
+  const base = rulerStep(unit, zoom, dpi);
+  let widest = 0;
+  for (const px of docExtents) {
+    const value = Math.trunc(px / base.px) * base.units;
+    widest = Math.max(widest, ctx.measureText(formatRulerValue(value, unit)).width);
+  }
+  return rulerStep(unit, zoom, dpi, widest + RULER_LABEL_PADDING);
+}
 
 export function renderRulers(
   ctx: CanvasRenderingContext2D,
@@ -27,9 +51,11 @@ export function renderRulers(
 
   // Ticks are indexed rather than accumulated so a fractional interval
   // (28.35 px per 10 mm) never drifts along the ruler.
-  const step = rulerStep(unit, zoom, dpi);
-
   ctx.save();
+  ctx.font = '9px Inter, sans-serif';
+  const step = rulerStepThatFits(ctx, unit, zoom, dpi, [
+    -originX / zoom, (canvasWidth - originX) / zoom, -originY / zoom, (canvasHeight - originY) / zoom,
+  ]);
 
   // Horizontal ruler (top)
   ctx.fillStyle = RULER_BG;
