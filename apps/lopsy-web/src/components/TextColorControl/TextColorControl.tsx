@@ -119,7 +119,7 @@ export function TextColorControl({ color, pickerColor, onChange, onPickStart, on
           onKeyDown={handlePopoverKeyDown}
           style={{ '--popover-top': `${pos.top}px`, '--popover-left': `${pos.left}px` } as React.CSSProperties}
         >
-          <ColorPicker color={pickerColor} onChange={handleChange} />
+          <ColorPicker color={pickerColor} onChange={handleChange} isMixed={isMixed} />
         </div>,
         document.body,
       )}

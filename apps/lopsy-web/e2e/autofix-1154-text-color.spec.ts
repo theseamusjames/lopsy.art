@@ -208,4 +208,54 @@ test.describe('#1154 text colour control', () => {
     expect(undone.counts.black).toBeGreaterThan(original.counts.black * 0.9);
     await expect(colorButton(page)).not.toHaveAttribute('data-mixed', 'true');
   });
+
+  // #1922 — picking the layer's own base colour on mixed text did nothing,
+  // since the picker opens on the base colour and dropped an unchanged pick.
+  test('picking the base colour on a mixed committed layer clears the ranges', async ({ page }) => {
+    const layerId = await createBlackText(page);
+    const original = await readColorColumns(page, layerId);
+
+    await selectTool(page, 'text');
+    const inText = await docToScreen(page, 100, 100);
+    await page.mouse.click(inText.x, inText.y);
+    await page.waitForTimeout(150);
+    await page.keyboard.press('End');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await pickTextColor(page, '00ff00');
+    await page.locator('[data-tool-id="move"]').click();
+    await page.waitForTimeout(300);
+    const mixed = await readColorColumns(page, layerId);
+    expect(mixed.counts.green).toBeGreaterThan(original.counts.black * 0.4);
+
+    await selectTool(page, 'text');
+    await expect(colorButton(page)).toHaveAttribute('data-mixed', 'true');
+    const undoBefore = await undoStackLength(page);
+    // Type the base colour over the field, which already shows it.
+    await colorButton(page).click();
+    const picker = page.getByRole('dialog', { name: 'Text color picker' });
+    const hexInput = picker.locator('[aria-label="Hex color"]');
+    await expect(hexInput).toHaveValue(/^#?000000$/i);
+    await hexInput.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('000000');
+    await hexInput.press('Enter');
+    await colorButton(page).click();
+    await expect(picker).toBeHidden();
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: 'e2e/screenshots/text-color-1922-base-pick.png' });
+
+    await expect(colorButton(page)).not.toHaveAttribute('data-mixed', 'true');
+    const after = await readColorColumns(page, layerId);
+    expect(after.counts.green).toBe(0);
+    expect(after.counts.black).toBeGreaterThan(original.counts.black * 0.9);
+    expect(await undoStackLength(page)).toBe(undoBefore + 1);
+    const spans = await page.evaluate((id) => {
+      const doc = (window as unknown as {
+        __editorStore: { getState: () => { document: { layers: Array<{ id: string; colorSpans?: unknown[] }> } } };
+      }).__editorStore.getState().document;
+      return doc.layers.find((l) => l.id === id)?.colorSpans ?? [];
+    }, layerId);
+    expect(spans).toEqual([]);
+  });
 });

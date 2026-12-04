@@ -18,6 +18,9 @@ interface ColorPickerProps {
    *  because it has its own hex field, which also serves Indexed documents
    *  where the picker isn't shown. Never shown in compact mode. */
   showHex?: boolean;
+  /** `color` only says where the picker opens: the target holds several
+   *  colours, so typing that same colour is still a change. */
+  isMixed?: boolean;
 }
 
 interface HexDraft {
@@ -27,7 +30,7 @@ interface HexDraft {
   base: string;
 }
 
-export function ColorPicker({ color, onChange, compact = false, grayscale = false, showHex = true }: ColorPickerProps) {
+export function ColorPicker({ color, onChange, compact = false, grayscale = false, showHex = true, isMixed = false }: ColorPickerProps) {
   const svCanvasRef = useRef<HTMLCanvasElement>(null);
   const svContainerRef = useRef<HTMLDivElement>(null);
   const hueCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -407,12 +410,14 @@ export function ColorPicker({ color, onChange, compact = false, grayscale = fals
 
   const commitHex = useCallback(() => {
     setHexDraft(null);
-    if (!liveDraft) return;
-    const parsed = parseHexInput(liveDraft.text);
+    // Mixed: Enter on the colour shown is a pick of it, edited or not.
+    const text = liveDraft?.text ?? (isMixed ? currentHex : null);
+    if (text === null) return;
+    const parsed = parseHexInput(text);
     if (!parsed) return;
-    if (parsed.r === color.r && parsed.g === color.g && parsed.b === color.b) return;
+    if (!isMixed && parsed.r === color.r && parsed.g === color.g && parsed.b === color.b) return;
     onChange({ ...parsed, a: color.a });
-  }, [liveDraft, color, onChange]);
+  }, [liveDraft, color, onChange, isMixed, currentHex]);
 
   const handleHexKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
