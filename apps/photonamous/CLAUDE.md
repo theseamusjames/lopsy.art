@@ -95,13 +95,12 @@ and the histogram reads `readHdrHistogram` only while both are on. Auto
 tone and every other statistic read the SDR rendering. HDR files
 (`hdr-png`, `hdr-jpeg` in photos-core's `ExportFormat`) are made by
 `encodeHdr` at the document's full size or smaller, never larger: the
-HDR picture is read once, `readHdrOutputF32` at full size or
-`readHdrOutputF32Sized` smaller, then `encodePqPng`; or for the gain-map
-JPEG `compositeForExport` (or `compositeForExportSized` at the same size)
-and `computeGainMap`, the ordinary sRGB JPEG export at that size as the
-base, the gain map's grey PNG encoded by the browser, then
-`assembleGainMapJpeg`. The sized reads re-composite, so they wait their
-turn (`wasm.ts`).
+engine renders the HDR picture (reduced on the GPU before the output step
+when smaller) and, for the gain-map JPEG, the 8-bit sRGB picture from the
+same render, and holds them (`holdExport`); the encoder's worker
+assembles them from strips and makes the PQ PNG, or the gain map, whose
+grey PNG the browser encodes; the base is the ordinary sRGB JPEG export at
+that size, and `assembleGainMapJpeg` joins them.
 
 **Recipe to engine.** `src/engine/develop-stages.ts` is the one place
 that maps the recipe's tone, colour and curves onto the engine, and it
@@ -302,8 +301,8 @@ behind that decision, and keep the Edit view's engine off it. A tile's
 pixels come from the RAW frame (`raw-decode.ts` `PreparedRaw.renderWindow`)
 or the
 browser's decode, never cropped in TypeScript; its reads go into the
-engine's whole-picture assembly (`assembleExportTile`) or a 2D canvas,
-never through JavaScript. Development builds take `?texture-limit=N` to
+encoder worker's whole-picture assembly (a tile's kept part read from the
+pictures the engine holds for it, `holdExport`) or a 2D canvas. Development builds take `?texture-limit=N` to
 act as a GPU of that limit (`develop-override.ts`), which is how
 `e2e/export-tiles.spec.ts` reaches tiles on any machine; it compares
 tiled exports with whole ones, the same bytes on a hardware GPU
@@ -398,36 +397,35 @@ Grade screen) the control is not shown. `e2e/edit-print-preview.spec.ts`
 adds the SYNTHETIC fixture (`e2e/print-profiles.ts`) and compares exports.
 
 **Export encoders.** The 16-bit TIFF and PNG, the PQ PNG and the gain map
-are encoded in a worker (`src/engine/encode/`: `encode-worker.ts`, a
-module worker with its own instance of the engine's module, compiled once
-with the RAW workers' by `raw-decode.ts` `compileWasmModule`), so a large
-export no longer stops the page. `develop-engine.ts` reads the pixels
-where the joined export was called (`readExportU16` in `wasm.ts`, whose
-size is the export frame's when one is set, or `readHdrOutputF32`), and
-hands them to `exportEncoder` (`export-encoder.ts`, over
-`encode-client.ts`): the buffers are transferred, never copied, jobs run
-one at a time, and the worker ends after 10 s with nothing to do, which
-gives its memory back. The engine's split exports (`readExportU16`,
-`encodeTiff16`, `encodePng16`) give the joined ones' bytes
-(`engine/tests/export_photo.rs`). A worker that cannot be made, fails
-before it is ready or does not answer its start in 15 s is not tried
-again for the page load: the files are
-then encoded on the page with the calls there were before
-(`exportTiff16`, `exportPng16`, `encodePqPng`, `computeGainMap`), as a
-development build's `?encode-worker=off` does (`develop-override.ts`). An
-encode that fails in the worker rejects with the engine's message, and an
-abort ends the worker with `DecodeAbortedError`. Tiled exports still
-encode in the engine, on the main thread (`encodeExportAssembly`).
-`e2e/export-tiff.spec.ts` checks the worker's TIFF against the joined
-export's, byte for byte. Without the working space (the 8-bit fallback)
-no output step renders a file's space and the picture holds sRGB
-numbers, which `readExportU16` would write under the other space's tag:
-for a 16-bit Display P3 or Rec. 2020 file, and the P3 PNG an 8-bit P3
-file is drawn from, the picture is read as sRGB and the job says so
-(`pixelSpaceOf`, the job's `pixelSpace`), and the encoder converts on
-the CPU as it encodes: `encodeTiff16To` or `encodePng16To` in the
-worker, where an abort ends it as any other job, or without a worker
-the engine's joined `exportTiff16To` or `exportPng16To` on the page.
+are assembled and encoded in a worker (`src/engine/encode/`:
+`encode-worker.ts`, a module worker with its own instance of the engine's
+module, compiled once with the RAW workers' by `raw-decode.ts`
+`compileWasmModule`), so a large export neither stops the page nor grows
+the page's WASM memory, which never shrinks (review 6.8, 6.9). The engine
+renders the export's pictures once and holds them on the GPU
+(`holdExport`: the 16-bit picture, or the HDR one and, for a gain-map
+JPEG, the 8-bit one from the same render; at the export frame's size when
+one is set); `develop-engine.ts` reads them a strip of about 32 MB at a
+time (`readHeldExportU16`, `…F32`, `…U8` in `wasm.ts`; a tiled export
+reads each tile's kept part the same way) and writes each into a session
+of `exportEncoder` (`export-encoder.ts` over `encode-client.ts`), which
+assembles the whole pictures in the worker (`ExportPicture`) and encodes
+the file there. Parts are transferred, never copied; sessions run one at
+a time; the worker ends after 10 s with nothing to do, which gives its
+memory back. A worker that cannot be made, fails before it is ready or
+does not answer its start in 15 s is not tried again for the page load:
+the sessions are then assembled on the page's instance of the module, the
+same calls, as a development build's `?encode-worker=off` does
+(`develop-override.ts`). A session that fails in the worker rejects with
+the engine's message, and an abort ends the worker with
+`DecodeAbortedError`. `e2e/export-tiff.spec.ts` checks the worker's TIFF
+against the page's, byte for byte. Without the working space (the 8-bit
+fallback) no output step renders a file's space and the picture holds
+sRGB numbers, which written as they are would be under the other space's
+tag: for a 16-bit Display P3 or Rec. 2020 file, and the P3 PNG an 8-bit
+P3 file is drawn from, the picture is held as sRGB and the file says so
+(`pixelSpaceOf`, the file's `pixelSpace`), and the encoder converts on
+the CPU as it encodes (`encodeTiff16To`, `encodePng16To`).
 `e2e/export-color-fallback.spec.ts` checks each file's numbers there,
 and that the worker's files are the page's, byte for byte.
 

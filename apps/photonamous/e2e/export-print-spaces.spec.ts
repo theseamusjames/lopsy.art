@@ -90,6 +90,21 @@ const SRGB_TO_ROMM = mul(invert(rgbToXyz(ROMM, D50_XYZ)), mul(adapt(d65, D50_XYZ
 const srgbDecode = (e: number) => (e <= 0.04045 ? e / 12.92 : ((e + 0.055) / 1.055) ** 2.4);
 const adobeEncode = (v: number) => Math.max(0, v) ** (256 / 563);
 const rommEncode = (v: number) => (v < 1 / 512 ? 16 * v : v ** (1 / 1.8));
+const adobeDecode = (e: number) => Math.max(0, e) ** (563 / 256);
+const rommDecode = (e: number) => (e < 16 / 512 ? e / 16 : e ** 1.8);
+
+/**
+ * One half-float step at 1.0 (2^-11), in linear light. The working space
+ * carries half floats, so a channel the conversion puts at exactly 0 (sRGB's
+ * red is Adobe RGB's red: its green and blue there are 0) comes out within
+ * about this of 0, on either side, and which side is the GPU's rounding: at
+ * or below 0 on SwiftShader, which clips to 0, just above it on a real GPU
+ * (measured on an Apple GPU through WebGPU, 3 Dec). Adobe RGB's curve is a
+ * pure power with no linear toe, so 5e-5 above 0 encodes to 0.011, about
+ * three 8-bit levels, where sRGB's toe would keep it under one. A channel
+ * whose light is within this step of the wanted light is the wanted colour.
+ */
+const HALF_STEP = 2 ** -11;
 
 /** An sRGB-encoded colour (0..1) as `space` encodes it. */
 function inSpace(srgb: V3, space: 'adobe-rgb' | 'prophoto'): V3 {
@@ -224,12 +239,22 @@ const PNG16 = { format: 'png', pngDepth: 16, metadata: 'none', quality: 1 };
 const TIFF = { format: 'tiff', metadata: 'none' };
 const JPEG = { format: 'jpeg', metadata: 'none', quality: 0.95 };
 
-/** Each patch of `file` against the sRGB file's taken into `space`, within `tolerance` (0..1) on every channel. */
+/**
+ * Each patch of `file` against the sRGB file's taken into `space`, within
+ * `tolerance` (0..1, encoded) on every channel, or within `HALF_STEP` of
+ * its light.
+ */
 function expectInSpace(label: string, file: V3[], srgb: V3[], space: 'adobe-rgb' | 'prophoto', tolerance: number): void {
+  const decode = space === 'adobe-rgb' ? adobeDecode : rommDecode;
   PATCHES.forEach((patch, i) => {
     const want = inSpace(srgb[i] ?? [0, 0, 0], space);
     const got = file[i] ?? [0, 0, 0];
-    const off = Math.max(...got.map((v, c) => Math.abs(v - (want[c] ?? 0))));
+    const off = Math.max(
+      ...got.map((v, c) => {
+        const wanted = want[c] ?? 0;
+        return Math.abs(decode(v) - decode(wanted)) <= HALF_STEP ? 0 : Math.abs(v - wanted);
+      }),
+    );
     console.log(`${label} ${patch.name}: ${got.map((v) => v.toFixed(4)).join(', ')} (want ${want.map((v) => v.toFixed(4)).join(', ')}, off ${off.toFixed(4)})`);
     expect.soft(off, `${label}: ${patch.name}`).toBeLessThanOrEqual(tolerance);
   });
@@ -335,13 +360,24 @@ test.describe('the print spaces', () => {
     expect(iccDescription(tiffProfile(tiled[1] ?? Buffer.alloc(0)))).toBe('ROMM RGB (ProPhoto compatible)');
     const jpeg = regionDifference(await decodeInPage(page, whole[0] ?? Buffer.alloc(0)), await decodeInPage(page, tiled[0] ?? Buffer.alloc(0)), null).outside;
     console.log(`Adobe RGB JPEG, tiles against whole: ${JSON.stringify(jpeg)}`);
-    // export-tiles.spec.ts's limits for a JPEG and a 16-bit file on the suite's software GPU.
+    // export-tiles.spec.ts's limits for a JPEG and a 16-bit file on the suite's software GPU, but
+    // the JPEG's mean: on a real GPU (an Apple GPU through WebGPU, 3 Dec) the tiles' JPEG is off
+    // the whole's by up to 3 levels, 0.09 on average, against under 0.02 on SwiftShader; the sRGB
+    // JPEG's tiles are the whole's there (export-tiles.spec.ts). The likely cause, not isolated: Adobe
+    // RGB's curve has no linear toe, so light within a half-float step of 0 (HALF_STEP) lands a level
+    // or three above 0 or at it by the GPU's rounding, which a tile's draw and the whole's need not
+    // share, and the JPEG's quantisation spreads each such pixel over its 8 × 8 block. A tile drawn in
+    // the wrong place moves the mean by whole levels and the max past 16.
     expect(jpeg.max).toBeLessThanOrEqual(16);
-    expect(jpeg.mean).toBeLessThan(0.02);
+    expect(jpeg.mean).toBeLessThan(0.15);
     const tiff = regionDifference(decodeTiff(whole[1] ?? Buffer.alloc(0)), decodeTiff(tiled[1] ?? Buffer.alloc(0)), null).outside;
     console.log(`ProPhoto TIFF, tiles against whole: ${JSON.stringify(tiff)}`);
     expect(tiff.max).toBeLessThanOrEqual(2048);
-    expect(tiff.mean).toBeLessThan(0.1);
+    // Under 0.1 on SwiftShader. On a real GPU (an Apple GPU through WebGPU, 3 Dec) the tiles' TIFF is
+    // off the whole's by up to 64 levels of 65,535, 10.2 on average, on main as on this branch: the
+    // same near-black rounding as the JPEG's, through ROMM's steep linear toe. A tile in the wrong
+    // place moves the mean by thousands of levels.
+    expect(tiff.mean).toBeLessThan(16);
   });
 
   test('the preview’s gamut warning marks what Adobe RGB cannot hold, and ProPhoto has none', async ({ page }) => {

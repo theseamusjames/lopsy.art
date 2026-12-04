@@ -10,6 +10,7 @@ pub mod decode;
 pub mod develop;
 pub mod drawing;
 pub mod export_16;
+pub mod export_parts;
 pub mod fill;
 pub mod filter;
 pub mod gpu;

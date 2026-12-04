@@ -339,15 +339,15 @@
 //!   a layer texture that is the window; a band outside it does nothing.
 //!   Photonamous crops its bands to the window in the worker instead
 //!   (`RawRenderedBand.cropTo`) and uploads the part with the rect upload.
-//! - `beginExportAssembly(engine, kind, value, width, height)`: a whole
-//!   picture to assemble (kind 0 the 16-bit export in colour space
-//!   `value`, 1 the HDR picture at peak `value`, 2 the 8-bit sRGB export);
-//!   `assembleExportTile(engine, kind, value, x, y, width, height)`
-//!   (readback): the tile's export read at the kept rectangle, in whole
-//!   pixels, written into it; `encodeExportAssembly(engine, file, nits)`
-//!   (0 the 16-bit PNG, 1 the TIFF, 2 the PQ PNG) and
-//!   `assembledGainMap(engine, sdrSpace, scale)`, each freeing what it
-//!   encodes; `clearExportAssembly(engine)`.
+//! - `holdExport(engine, kinds, values, width, height)`: the export's
+//!   pictures (kind 0 the 16-bit export in colour space `value`, 1 the
+//!   HDR picture at peak `value`, 2 the 8-bit sRGB export) rendered once
+//!   and held on the GPU, a tile's for a tile's document;
+//!   `readHeldExportU16`, `readHeldExportF32`, `readHeldExportU8`
+//!   (readbacks): a rectangle of one, in the picture's pixels;
+//!   `releaseHeldExport(engine)`. The host assembles the parts in an
+//!   `ExportPicture` away from the engine and encodes it there
+//!   (`develop::assembly`, the wasm host's `api/export_parts.rs`).
 //! - `setScreenRegion(engine, on)`: while a region is set, the viewport
 //!   (`setViewport`) is the whole picture's and the screen shows the
 //!   region where the whole would be (the Edit view's detail at 100 %);

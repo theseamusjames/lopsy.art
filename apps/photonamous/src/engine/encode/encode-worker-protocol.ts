@@ -2,35 +2,55 @@
  * Messages between the export encoders' client (main thread,
  * `encode-client.ts`) and their worker (`encode-worker.ts`). The worker
  * runs its own instance of the engine's WASM module and calls only its
- * pure encoders: no engine, no GPU, no canvas. Every picture crosses
- * as an opaque typed array and is transferred, never copied: a 40 MP
- * picture is 320 MB at 16 bits and 640 MB as f32.
+ * pure encoders (`ExportPicture`): no engine, no GPU, no canvas.
+ *
+ * An export is a session: the pictures it needs are begun at their whole
+ * size, the parts the page reads from the engine (strips of a whole
+ * export, the kept parts of tiles) are written into them as they come, and
+ * one file is encoded from them, which ends the session. Every part
+ * crosses as a typed array and is transferred, never copied, so the page
+ * holds one part at a time and the whole pictures live in the worker,
+ * whose memory goes back to the browser when it ends (review 6.8, 6.9).
  */
 
 /** Which build of the engine a module was compiled from. */
 export type EncodeRenderer = 'webgl' | 'wgpu';
 
-/** The 16-bit RGBA picture of a TIFF or PNG (`readExportU16`): `width × height × 4` values, rows from the top. */
-export interface Picture16 {
-  readonly pixels: Uint16Array;
+/** A picture's kind, numbered as the engine's `holdExport` and `ExportPicture` number them. */
+export const PICTURE_16 = 0;
+export const PICTURE_HDR = 1;
+export const PICTURE_8 = 2;
+export type PictureKind = typeof PICTURE_16 | typeof PICTURE_HDR | typeof PICTURE_8;
+
+/** A picture a session assembles: RGBA, `width × height`, of `kind`'s values. */
+export interface PictureSpec {
+  readonly kind: PictureKind;
   readonly width: number;
   readonly height: number;
 }
 
-/** One file to encode, as the engine's encoder of the same name takes it. */
-export type EncodeJob =
+/** A part of a picture at (`x`, `y`): `width × height × 4` values, rows from the top. 16-bit parts are `Uint16Array`s, HDR `Float32Array`s, 8-bit `Uint8Array`s. */
+export interface PicturePart {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly pixels: Uint16Array | Float32Array | Uint8Array;
+}
+
+/** The file a session's pictures are encoded as, by their index in the session. */
+export type AssembledFile =
   /**
-   * `encodeTiff16`, or with `pixelSpace` (the space the pixels' numbers
-   * are in, where it is not the file's) `encodeTiff16To`, which converts
-   * them to `colorSpace` first. `pixels` is transferred.
+   * `exportTiff16(colorSpace)`'s or `exportPng16(colorSpace)`'s file from a
+   * 16-bit picture whose numbers are in `pixelSpace`: where that is not the
+   * file's space (an engine without the working space), converted first,
+   * as `exportTiff16To(pixelSpace, colorSpace)`.
    */
-  | { kind: 'tiff16'; pixels: Uint16Array; width: number; height: number; colorSpace: number; pixelSpace?: number }
-  /** `encodePng16`, or with `pixelSpace` `encodePng16To`, as `tiff16`. `pixels` is transferred. */
-  | { kind: 'png16'; pixels: Uint16Array; width: number; height: number; colorSpace: number; pixelSpace?: number }
-  /** `encodePqPng`. `hdr` (linear Rec. 2020 RGBA f32) is transferred. */
-  | { kind: 'pq-png'; hdr: Float32Array; width: number; height: number; sdrWhiteNits: number }
-  /** `computeGainMap`. `hdr` and `sdr` (RGBA8 in `sdrSpace`) are both transferred. */
-  | { kind: 'gain-map'; hdr: Float32Array; sdr: Uint8Array; width: number; height: number; sdrSpace: number; scale: number };
+  | { kind: 'tiff16' | 'png16'; picture: number; colorSpace: number; pixelSpace: number }
+  /** `encodePqPng`'s file from an HDR picture. */
+  | { kind: 'pq-png'; picture: number; sdrWhiteNits: number }
+  /** `computeGainMap` of the HDR picture `hdr` over the 8-bit one `sdr` (in `sdrSpace`). */
+  | { kind: 'gain-map'; hdr: number; sdr: number; sdrSpace: number; scale: number };
 
 /** `computeGainMap`'s result as the export needs it: the map's grey PNG, its seven numbers and its size. */
 export interface EncodedGainMap {
@@ -40,23 +60,31 @@ export interface EncodedGainMap {
   readonly height: number;
 }
 
-/** What a job makes. */
+/** What a session's file is. */
 export type EncodeResult = { kind: 'file'; bytes: Uint8Array } | { kind: 'gain-map'; map: EncodedGainMap };
 
 export type EncodeWorkerRequest =
   /** `renderer`: which build `module` was compiled from, so the worker loads that build's glue. */
   | { kind: 'init'; module: WebAssembly.Module; renderer: EncodeRenderer }
-  /** A job, sent only once the worker is `ready`, one at a time. */
-  | (EncodeJob & { id: number });
+  /** A session's pictures, made at once: answered `begun` or `error`. Sent only once the worker is `ready`, one session at a time. */
+  | { kind: 'begin'; id: number; pictures: readonly PictureSpec[] }
+  /** A part of picture `picture`, transferred. Not answered: a part that fails fails the session's `encode`. */
+  | { kind: 'write'; id: number; picture: number; part: PicturePart }
+  /** The session's file: answered `file`, `gain-map` or `error`, and the session ends. */
+  | { kind: 'encode'; id: number; file: AssembledFile }
+  /** Ends the session without a file. Not answered. */
+  | { kind: 'drop'; id: number };
 
 export type EncodeWorkerResponse =
-  /** The glue has loaded: the worker takes jobs. */
+  /** The glue has loaded: the worker takes sessions. */
   | { kind: 'ready' }
+  /** The session's pictures were made. */
+  | { kind: 'begun'; id: number }
   /** A TIFF, PNG or PQ PNG. `bytes` is transferred. */
   | { kind: 'file'; id: number; bytes: Uint8Array }
   /** A gain map. `map.png` and `map.metadata` are transferred. */
   | { kind: 'gain-map'; id: number; map: EncodedGainMap }
-  /** The job `id` failed with the engine's message; `id` null: the worker could not start. */
+  /** The session `id` failed with the engine's message (its pictures are freed); `id` null: the worker could not start. */
   | {
       kind: 'error';
       id: number | null;
@@ -65,10 +93,9 @@ export type EncodeWorkerResponse =
       trapped?: boolean;
     };
 
-/** The buffers a job hands to the worker: its pictures, whole. */
-export function transferOf(job: EncodeJob): ArrayBuffer[] {
-  const views = job.kind === 'gain-map' ? [job.hdr, job.sdr] : job.kind === 'pq-png' ? [job.hdr] : [job.pixels];
-  return views.map((view) => view.buffer).filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+/** The buffer a part hands to the worker. */
+export function transferOf(part: PicturePart): ArrayBuffer[] {
+  return part.pixels.buffer instanceof ArrayBuffer ? [part.pixels.buffer] : [];
 }
 
 /** The buffers a result hands back. */

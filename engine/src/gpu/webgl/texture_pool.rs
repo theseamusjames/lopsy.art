@@ -695,31 +695,8 @@ impl TexturePool {
         let count = rgba_count(w, h)?;
 
         if self.use_float {
-            // Read GPU → JS Float32Array (lives on the JS heap, not WASM).
-            let f32_buf = js_sys::Float32Array::new_with_length(count as u32);
-            gl.read_pixels_with_opt_array_buffer_view(
-                x, y,
-                w as i32, h as i32,
-                WebGl2RenderingContext::RGBA,
-                WebGl2RenderingContext::FLOAT,
-                Some(&f32_buf),
-            ).map_err(|e| format!("readPixels float failed: {:?}", e))?;
-            // Convert f32→u16 in chunks to avoid a full-size f32 copy in WASM.
-            // This keeps peak WASM allocation at Vec<u16> (2 bytes/sample)
-            // instead of Vec<f32> + Vec<u16> (6 bytes/sample).
             let mut pixels = vec![0u16; count];
-            const CHUNK: usize = 65536;
-            let mut f32_chunk = vec![0f32; CHUNK];
-            let mut offset = 0;
-            while offset < count {
-                let len = CHUNK.min(count - offset);
-                let view = f32_buf.subarray(offset as u32, (offset + len) as u32);
-                view.copy_to(&mut f32_chunk[..len]);
-                for i in 0..len {
-                    pixels[offset + i] = (f32_chunk[i].clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
-                }
-                offset += len;
-            }
+            self.read_floats_in_bands(x, y, w, h, &mut pixels, |f| (f.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16)?;
             Ok(pixels)
         } else {
             let mut u8_pixels = vec![0u8; count];
@@ -745,17 +722,29 @@ impl TexturePool {
     /// never held beside it (a 40-megapixel read is 640 MB as f32).
     pub(in crate::gpu) fn read_rgba_f32(&self, x: i32, y: i32, w: u32, h: u32) -> Result<Vec<f32>, String> {
         crate::gpu::require_float_pool(self.use_float, "A float read")?;
+        let mut pixels = vec![0f32; rgba_count(w, h)?];
+        self.read_floats_in_bands(x, y, w, h, &mut pixels, |f| f)?;
+        Ok(pixels)
+    }
+
+    /// Reads the `w` by `h` float texels at `(x, y)` of the bound FBO into
+    /// `out` (`w * h * 4` values), each converted by `convert`, a band of
+    /// rows at a time: a JavaScript buffer of one band (about 16 MB) and its
+    /// copy in the wasm memory are all that is held beside the result, never
+    /// the whole read as floats (a 40-megapixel read is 640 MB as f32). The
+    /// rows are in the order one read of the whole rect gives.
+    fn read_floats_in_bands<T>(&self, x: i32, y: i32, w: u32, h: u32, out: &mut [T], convert: impl Fn(f32) -> T) -> Result<(), String> {
         /// About 16 MB of floats a band.
         const BAND_FLOATS: usize = 4 << 20;
         let row = w as usize * 4;
-        let mut pixels = vec![0f32; row * h as usize];
-        if row == 0 {
-            return Ok(pixels);
+        if row == 0 || h == 0 {
+            return Ok(());
         }
         let rows_per_band = (BAND_FLOATS / row).max(1);
-        for (band, out) in pixels.chunks_mut(rows_per_band * row).enumerate() {
-            let rows = out.len() / row;
-            let f32_buf = js_sys::Float32Array::new_with_length(out.len() as u32);
+        let mut floats = vec![0f32; (rows_per_band * row).min(out.len())];
+        for (band, values) in out.chunks_mut(rows_per_band * row).enumerate() {
+            let rows = values.len() / row;
+            let f32_buf = js_sys::Float32Array::new_with_length(values.len() as u32);
             self.gl.read_pixels_with_opt_array_buffer_view(
                 x, y + (band * rows_per_band) as i32,
                 w as i32, rows as i32,
@@ -763,9 +752,13 @@ impl TexturePool {
                 WebGl2RenderingContext::FLOAT,
                 Some(&f32_buf),
             ).map_err(|e| format!("readPixels float failed: {:?}", e))?;
-            f32_buf.copy_to(out);
+            let floats = &mut floats[..values.len()];
+            f32_buf.copy_to(floats);
+            for (value, &f) in values.iter_mut().zip(floats.iter()) {
+                *value = convert(f);
+            }
         }
-        Ok(pixels)
+        Ok(())
     }
 
     /// Upload u16 RGBA pixel data, converting to the pool's native format.
@@ -869,20 +862,8 @@ impl TexturePool {
         let count = rgba_count(w, h)?;
 
         if self.use_float {
-            let f32_buf = js_sys::Float32Array::new_with_length(count as u32);
-            gl.read_pixels_with_opt_array_buffer_view(
-                x, y,
-                w as i32, h as i32,
-                WebGl2RenderingContext::RGBA,
-                WebGl2RenderingContext::FLOAT,
-                Some(&f32_buf),
-            ).map_err(|e| format!("readPixels float failed: {:?}", e))?;
-            let mut f32_data = vec![0f32; count];
-            f32_buf.copy_to(&mut f32_data);
-            let pixels: Vec<u8> = f32_data
-                .iter()
-                .map(|&v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
-                .collect();
+            let mut pixels = vec![0u8; count];
+            self.read_floats_in_bands(x, y, w, h, &mut pixels, |f| (f.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)?;
             Ok(pixels)
         } else {
             let mut pixels = vec![0u8; count];

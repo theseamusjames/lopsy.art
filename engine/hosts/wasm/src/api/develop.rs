@@ -12,7 +12,7 @@
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-use crate::readback::{read, readback_export, task};
+use crate::readback::{read, readback_export};
 use crate::Engine;
 
 /// The RAW develop stage: `json` as above without `baseCurve`, which goes
@@ -86,32 +86,6 @@ pub fn lens_source_window(settings_json: &str, x: i32, y: i32, width: i32, heigh
 #[wasm_bindgen(js_name = "lensWindowBound")]
 pub fn lens_window_bound(settings_json: &str, frame_width: u32, frame_height: u32, width: u32, height: u32) -> Result<Vec<u32>, JsError> {
     lopsy_engine::commands::develop::lens_window_bound(settings_json, frame_width, frame_height, width, height).map_err(|e| JsError::new(&e))
-}
-
-/// `commands::develop::begin_export_assembly`.
-#[wasm_bindgen(js_name = "beginExportAssembly")]
-pub fn begin_export_assembly(engine: &mut Engine, kind: u8, value: f32, width: u32, height: u32) -> Result<(), JsError> {
-    lopsy_engine::commands::develop::begin_export_assembly(&mut engine.inner, kind, value, width, height).map_err(|e| JsError::new(&e))
-}
-
-readback_export! {
-    /// `commands::develop::assemble_export_tile`.
-    #[wasm_bindgen(js_name = "assembleExportTile")]
-    pub fn assemble_export_tile(engine, kind: u8, value: f32, x: i32, y: i32, width: u32, height: u32) -> Result<()> {
-        task(move |cx| lopsy_engine::commands::develop::assemble_export_tile(cx, kind, value, x, y, width, height))
-    }
-}
-
-/// `commands::develop::encode_export_assembly`.
-#[wasm_bindgen(js_name = "encodeExportAssembly")]
-pub fn encode_export_assembly(engine: &mut Engine, file: u8, sdr_white_nits: f32) -> Result<Vec<u8>, JsError> {
-    lopsy_engine::commands::develop::encode_export_assembly(&mut engine.inner, file, sdr_white_nits).map_err(|e| JsError::new(&e))
-}
-
-/// `commands::develop::clear_export_assembly`.
-#[wasm_bindgen(js_name = "clearExportAssembly")]
-pub fn clear_export_assembly(engine: &mut Engine) {
-    lopsy_engine::commands::develop::clear_export_assembly(&mut engine.inner)
 }
 
 /// `commands::develop::set_export_frame`.

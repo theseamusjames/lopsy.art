@@ -18,15 +18,12 @@ use lopsy_core::geometry::Rect;
 use super::context::{quad_bytes, GpuContext};
 use super::framebuffer::{FramebufferHandle, FramebufferPool};
 use super::program::{BindingKind, LinkedProgram, ParamSink};
-use super::read::{halves_to_u16, halves_to_u8, read_halves_as_f32, read_texels};
+use super::read::{read_halves_as_f32, read_halves_as_u16, read_halves_as_u8, read_texels};
 use super::texture_pool::{TextureHandle, TexturePool};
 use crate::gpu::pass::{Blend, ColorMask, ReadFormat, Scissor, Target};
 use crate::gpu::read::Read;
 use crate::gpu::shader::ShaderProgram;
 use crate::gpu::uniforms::Field;
-
-/// Bytes in one texel of a pooled `rgba16float` texture.
-const HALF_RGBA_BYTES: u32 = 8;
 
 /// The GPU objects a pass draws with, borrowed from the engine.
 #[derive(Clone, Copy)]
@@ -282,8 +279,7 @@ impl<'a> GpuRef<'a> {
         let Some(texture) = self.textures.get(texture) else {
             return Read::failed("Texture not found");
         };
-        let texels = read_texels(self.ctx, texture, x, y, w, h, HALF_RGBA_BYTES);
-        Read::later(async move { Ok(halves_to_u8(&texels.await?)) })
+        Read::later(read_halves_as_u8(self.ctx, texture, x, y, w, h))
     }
 
     /// Read back `w × h` texels of `texture` starting at `(x, y)` as 16-bit
@@ -292,8 +288,7 @@ impl<'a> GpuRef<'a> {
         let Some(texture) = self.textures.get(texture) else {
             return Read::failed("Texture not found");
         };
-        let texels = read_texels(self.ctx, texture, x, y, w, h, HALF_RGBA_BYTES);
-        Read::later(async move { Ok(halves_to_u16(&texels.await?)) })
+        Read::later(read_halves_as_u16(self.ctx, texture, x, y, w, h))
     }
 
     /// Read back `w × h` texels of `texture` starting at `(x, y)` as 32-bit
