@@ -32,6 +32,7 @@ import './paint/clear';
 import './mask/clear';
 import './paint/stroke';
 import './paint/drag';
+import './paint/ascii-fill';
 import './selection/tool-select';
 import './layer/move';
 import './gesture/gesture';

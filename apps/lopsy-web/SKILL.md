@@ -347,8 +347,8 @@ the editor's current settings, exactly as the tools read the Color panel and
 the options bar. Set them first:
 
 - `color.set` sets the **foreground** (and `background`) colour as
-  `"#rrggbb"`. `paint.fill`, `paint.stroke`, `paint.bucket`, `path.stroke`
-  and `text.add` use the foreground; `filter.clouds` blends the foreground
+  `"#rrggbb"`. `paint.fill`, `paint.stroke`, `paint.bucket`, `paint.ascii-fill`,
+  `path.stroke` and `text.add` use the foreground; `filter.clouds` blends the foreground
   into the background.
 - `tool.set` sets a tool's options: brush size and hardness, gradient type
   and stops, shape kind and colours, the marquees' feather, text size and
@@ -394,7 +394,7 @@ Every command's summary names the UI control it matches and its history label.
 | `color` | Foreground and background | `color.set`, `color.swap`, `color.reset` |
 | `tool` | Tool options | `tool.set`, `tool.describe`, `tool.options`, `tool.gesture` (raw canvas gestures) |
 | `select` | Selections | `select.rect`, `select.ellipse`, `select.polygon`, `select.none`, `select.modify`, `select.invert`, `select.from-layer` |
-| `paint` | Putting pixels down | `paint.fill`, `paint.stroke`, `paint.gradient`, `paint.shape`, `paint.clear`, `paint.bucket` |
+| `paint` | Putting pixels down | `paint.fill`, `paint.stroke`, `paint.gradient`, `paint.shape`, `paint.clear`, `paint.bucket`, `paint.ascii-fill` (characters fitted to the selection, as a text layer) |
 | `text` | Live text layers | `text.fonts`, `text.set-font`, `text.add`, `text.style`, `text.set-color`, `text.edit` |
 | `filter` | Destructive filters | `filter.gaussian-blur`, `filter.add-noise`, `filter.texture`, `filter.clouds`, `filter.halftone`, `filter.tilt-shift`, `filter.mesh-warp`, `filter.liquify`… (36) |
 | `adjust` | Non-destructive adjustments on a group | `adjust.add`, `adjust.set`, `adjust.list` |

@@ -105,9 +105,9 @@ beforeEach(() => {
 });
 
 describe('menu structure', () => {
-  it('has the 107 leaf items of the nine menus', () => {
+  it('has the 108 leaf items of the nine menus', () => {
     expect(getMenus().map((menu) => menu.label)).toEqual(['File', 'Edit', 'Image', 'Layer', 'Select', 'Filter', 'Path', 'View', 'Help']);
-    expect(leaves()).toHaveLength(107);
+    expect(leaves()).toHaveLength(108);
   });
 
   it('gives every leaf a registered command and no action', () => {

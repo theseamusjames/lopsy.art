@@ -243,6 +243,15 @@ export const rules = [
     lopsy: ['tools.spec.ts', 'toolbox-shortcut-labels.spec.ts', 'toolbar-button-focus.spec.ts', 'surface-keys-tools.spec.ts'],
   },
   {
+    name: 'Lopsy ASCII fill',
+    paths: [
+      'apps/lopsy-web/src/filters/ascii-fill.ts',
+      'apps/lopsy-web/src/app/MenuBar/ascii-fill-actions.ts',
+      'apps/lopsy-web/src/components/AsciiFillDialog/**',
+    ],
+    lopsy: ['ascii-fill.spec.ts', 'api/ascii-fill.spec.ts'],
+  },
+  {
     name: 'Lopsy filter',
     paths: ['apps/lopsy-web/src/filters/:filter.ts'],
     lopsy: ['*:filter*.spec.ts'],
