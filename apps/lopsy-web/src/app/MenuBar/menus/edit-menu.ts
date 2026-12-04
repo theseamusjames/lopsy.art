@@ -15,6 +15,7 @@ export function createEditMenu(): MenuDef {
       { separator: true, label: '' },
       commandItem('Fill', 'paint.fill', undefined, '⇧F5'),
       commandItem('Fill with Pattern...', 'ui.dialog.filter', { dialog: 'pattern-fill' }),
+      commandItem('Fill with ASCII...', 'ui.dialog.filter', { dialog: 'ascii-fill' }),
       { separator: true, label: '' },
       commandItem('Crop', 'image.crop-to-selection'),
       { separator: true, label: '' },

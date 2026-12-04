@@ -50,6 +50,7 @@ export type FilterDialogId =
   | 'bloom'
   | 'surface-blur'
   | 'pattern-fill'
+  | 'ascii-fill'
   | 'emboss'
   | 'voronoi'
   | 'fibers'

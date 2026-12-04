@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FilterDialog } from '../../components/FilterDialog/FilterDialog';
 import { useEscapeDismiss } from '../shortcuts/escape-dismiss';
 import { PatternFillDialog } from '../../components/PatternFillDialog/PatternFillDialog';
+import { AsciiFillDialog } from '../../components/AsciiFillDialog/AsciiFillDialog';
 import { ColorLutDialog } from '../../components/ColorLutDialog/ColorLutDialog';
 import { ExportDialog } from '../../components/ExportDialog/ExportDialog';
 import {
@@ -20,6 +21,15 @@ import {
   cancelPatternPreview,
   applyPatternFillWithPreview,
 } from './pattern-actions';
+import {
+  beginAsciiFillPreview,
+  cancelAsciiFillPreview,
+  prepareAsciiFillFont,
+  previewAsciiFill,
+  rememberedAsciiFillSettings,
+} from './ascii-fill-actions';
+import { asciiFillParams } from '../../commands/paint/ascii-fill';
+import type { AsciiFillSettings } from '../../filters/ascii-fill';
 import {
   applyColorLut,
   applyColorLutDirect,
@@ -241,6 +251,13 @@ export function MenuBar() {
     previewPatternFill(patternId, settings);
   }, []);
 
+  // Apply always runs the command: the preview's layer goes first, so the
+  // fill it makes is the one history step, with the seed the preview showed.
+  const handleAsciiFillApply = useCallback((settings: AsciiFillSettings) => {
+    invokeFromUi('paint.ascii-fill', asciiFillParams(settings));
+    setActiveDialog(null);
+  }, []);
+
   const handleColorLutApply = useCallback((preset: LutPreset, intensity: number) => {
     if (previewActiveRef.current) {
       applyColorLut(preset, intensity);
@@ -296,7 +313,7 @@ export function MenuBar() {
     close();
   }, [selectDialog]);
 
-  const filterDef = activeDialog && activeDialog !== 'pattern-fill' && activeDialog !== 'color-lut'
+  const filterDef = activeDialog && activeDialog !== 'pattern-fill' && activeDialog !== 'ascii-fill' && activeDialog !== 'color-lut'
     ? getFilterDialogConfig(activeDialog)
     : null;
 
@@ -412,6 +429,17 @@ export function MenuBar() {
           onPreviewStart={handlePatternPreviewStart}
           onPreviewStop={handlePatternPreviewStop}
           onPreviewChange={handlePatternPreviewChange}
+        />
+      )}
+      {activeDialog === 'ascii-fill' && (
+        <AsciiFillDialog
+          initial={rememberedAsciiFillSettings()}
+          onApply={handleAsciiFillApply}
+          onCancel={handleDialogCancel}
+          onPreviewStart={beginAsciiFillPreview}
+          onPreviewStop={cancelAsciiFillPreview}
+          onPreviewChange={previewAsciiFill}
+          onFontChange={prepareAsciiFillFont}
         />
       )}
       {activeDialog === 'color-lut' && (

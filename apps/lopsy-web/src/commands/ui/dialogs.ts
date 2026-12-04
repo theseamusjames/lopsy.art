@@ -16,7 +16,7 @@ const FILTER_DIALOGS = ids<FilterDialogId>({
   'motion-blur': true, 'radial-blur': true, 'find-edges': true, 'cel-shading': true,
   clouds: true, smoke: true, pixelate: true, halftone: true, solarize: true, kaleidoscope: true,
   'oil-paint': true, 'chromatic-aberration': true, 'pixel-stretch': true, 'lens-distortion': true,
-  bloom: true, 'surface-blur': true, 'pattern-fill': true, emboss: true, voronoi: true,
+  bloom: true, 'surface-blur': true, 'pattern-fill': true, 'ascii-fill': true, emboss: true, voronoi: true,
   fibers: true, sunburst: true, texture: true, 'color-lut': true,
 });
 
@@ -36,10 +36,10 @@ export function openMenuDialog<F extends DialogFamily>(family: F, id: DialogFami
 export const uiDialogFilter = defineCommand({
   id: 'ui.dialog.filter',
   summary:
-    'Opens a Filter menu dialog (or Edit > Fill with Pattern... and Filter > Color LUT...), closing the open menu, as choosing its item does. Nothing is applied until its Apply. Returns nothing.',
+    'Opens a Filter menu dialog (or Edit > Fill with Pattern..., Edit > Fill with ASCII... and Filter > Color LUT...), closing the open menu, as choosing its item does. Nothing is applied until its Apply. Returns nothing.',
   surface: 'ui',
   settles: false,
-  params: { dialog: { type: 'string', enum: FILTER_DIALOGS, description: 'The filter\'s id: gaussian-blur, pattern-fill, color-lut, ...' } },
+  params: { dialog: { type: 'string', enum: FILTER_DIALOGS, description: 'The filter\'s id: gaussian-blur, pattern-fill, ascii-fill, color-lut, ...' } },
   run({ dialog }): void {
     openMenuDialog('filter', dialog);
   },
