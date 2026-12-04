@@ -66,6 +66,8 @@ function recordingContext(): { ctx: CanvasRenderingContext2D; labels: string[] }
   const noop = () => undefined;
   const ctx = {
     fillText: (text: string) => { labels.push(text); },
+    // About 9 px Inter's digit width.
+    measureText: (text: string) => ({ width: text.length * 5.5 }),
     save: noop, restore: noop, fillRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
     moveTo: noop, lineTo: noop, stroke: noop, fill: noop, translate: noop, rotate: noop, setLineDash: noop,
     fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: 'left', textBaseline: 'top', globalAlpha: 1,
