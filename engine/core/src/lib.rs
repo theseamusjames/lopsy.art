@@ -37,6 +37,7 @@ pub mod export;
 pub mod hdr_png;
 pub mod gain_map;
 pub mod gain_map_jpeg;
+pub mod jpeg_encode;
 pub mod flood_fill;
 pub mod magnetic_lasso;
 pub mod compress;
