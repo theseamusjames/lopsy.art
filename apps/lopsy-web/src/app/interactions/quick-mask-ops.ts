@@ -16,14 +16,21 @@ import {
   exitQuickMaskMode as gpuExitQuickMaskMode,
   selectionBounds as wasmSelectionBounds,
 } from '../../engine-wasm/wasm-bridge';
+import { syncSelection } from '../../engine-wasm/engine-sync';
 
 export function enterQuickMaskMode(): void {
   const editorState = useEditorStore.getState();
+  const engine = getEngine();
+
+  // The engine copies the quick mask from its own selection, which the
+  // render loop brings up to date only on the next frame: a Q pressed
+  // before then, straight after a marquee, would start from the selection
+  // before it (or none). Hand it the store's selection first.
+  if (engine) syncSelection(engine, editorState.selection);
 
   // Clear the selection so only the mask overlay is active
   editorState.clearSelection();
 
-  const engine = getEngine();
   if (engine) {
     gpuEnterQuickMaskMode(engine);
   }

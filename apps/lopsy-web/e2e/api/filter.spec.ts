@@ -196,6 +196,27 @@ test.describe('the Filter menu and the filter commands', () => {
     expect(api.layers[1]!.pixels).not.toBe(before[0]);
   });
 
+  test('a filter run before the next frame after a deselect filters the whole layer', async ({ page }) => {
+    await run(page, { op: 'doc.new', width: 200, height: 150 });
+    await settle(page, 300);
+    await paintLayer(page);
+    await dragMarquee(page, 0, 0, 100, 150);
+    await settle(page, 300);
+    // The deselect and the filter in one task, before the render loop has a
+    // frame to tell the engine the selection is gone, as a filter chosen
+    // straight after Cmd+D under load is.
+    await page.evaluate(async () => {
+      const w = window as unknown as {
+        __editorStore: { getState: () => { clearSelection: () => void } };
+        __lopsyCommands: { run: (inv: object) => Promise<unknown> };
+      };
+      w.__editorStore.getState().clearSelection();
+      await w.__lopsyCommands.run({ op: 'filter.invert' });
+    });
+    // Outside the dropped marquee: blue inverted.
+    expect(await docPixel(page, 150, 110)).toEqual({ r: 255, g: 255, b: 255 - BLUE.b, a: 255 });
+  });
+
   test('in layer-mask edit mode, filter.gaussian-blur blurs the mask as the dialog does', async ({ page }) => {
     let result: FilterResult | null = null;
     const pixels: Array<string | null> = [];

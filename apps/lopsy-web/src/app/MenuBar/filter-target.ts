@@ -14,7 +14,7 @@ import {
   type Engine,
 } from '../../engine-wasm/wasm-bridge';
 import { EMPTY_HANDLE } from '../store/layer-gpu-capture';
-import { uploadLayerMaskIfChanged } from '../../engine-wasm/engine-sync';
+import { syncSelection, uploadLayerMaskIfChanged } from '../../engine-wasm/engine-sync';
 import { canReceiveRasterPaint, pixelWriteRefusal } from '../../layers/paint-target';
 import { announceRefusal, type Refusal } from '../../commands/refusal';
 
@@ -79,8 +79,15 @@ export function peekFilterTarget(): FilterTarget | null {
   return { layerId, isMask: false };
 }
 
-/** Run engine filter calls (keyed by `target.layerId`) against the target. */
+/**
+ * Run engine filter calls (keyed by `target.layerId`) against the target.
+ * A filter keeps to the engine's selection, which the render loop brings
+ * up to date only on the next frame, so the store's selection is handed
+ * over first: a filter chosen before then, straight after a marquee or a
+ * deselect, would otherwise keep to the selection before it.
+ */
 export function runOnFilterTarget(engine: Engine, target: FilterTarget, run: () => void): void {
+  syncSelection(engine, useEditorStore.getState().selection);
   if (!target.isMask) {
     run();
     return;

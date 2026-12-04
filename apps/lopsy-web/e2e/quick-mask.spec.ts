@@ -221,6 +221,35 @@ test.describe('Quick Mask Mode', () => {
     expect(sel.active).toBe(false);
   });
 
+  test('Q before the next frame keeps a selection just made', async ({ page }) => {
+    await createDocument(page, 200, 200, true);
+    // The selection is made and Quick Mask entered in one task, before the
+    // render loop has a frame to give the selection to the engine, as a Q
+    // pressed straight after a marquee under load does.
+    await page.evaluate(async () => {
+      const w = window as unknown as {
+        __editorStore: { getState: () => { setSelection: (b: object, m: Uint8ClampedArray, w: number, h: number) => void } };
+        __lopsyCommands: { run: (inv: object) => Promise<unknown> };
+      };
+      const mask = new Uint8ClampedArray(200 * 200);
+      for (let y = 30; y < 120; y++) mask.fill(255, y * 200 + 40, y * 200 + 160);
+      w.__editorStore.getState().setSelection({ x: 40, y: 30, width: 120, height: 90 }, mask, 200, 200);
+      await w.__lopsyCommands.run({ op: 'quickmask.set', enabled: true });
+    });
+    await page.evaluate(() => (window as unknown as {
+      __lopsyCommands: { run: (inv: object) => Promise<unknown> };
+    }).__lopsyCommands.run({ op: 'quickmask.set', enabled: false }));
+
+    const sel = await page.evaluate(() => {
+      const store = (window as unknown as Record<string, unknown>).__editorStore as {
+        getState: () => { selection: { active: boolean; bounds: unknown } };
+      };
+      const { active, bounds } = store.getState().selection;
+      return { active, bounds };
+    });
+    expect(sel).toEqual({ active: true, bounds: { x: 40, y: 30, width: 120, height: 90 } });
+  });
+
   test('exiting Quick Mask Mode after painting applies selection from painted mask', async ({ page }) => {
     await createDocument(page, 200, 200, true);
     await fitToView(page);

@@ -1,9 +1,11 @@
-//! IEEE 754 half-precision floats as bits. A backend whose textures are
-//! `rgba16float` and whose uploads and readbacks are raw bytes converts
-//! with these; WebGL does the same conversions inside the driver.
+//! IEEE 754 half-precision floats as bits. Both backends convert the pixel
+//! data they upload to a half-float texture with these (WebGL hands the
+//! driver halves, not floats: Firefox's own conversion truncates), so a
+//! value uploads to the same half everywhere. WebGL reads back floats,
+//! which hold every half exactly.
 
-/// The half nearest to `value`, ties to even, as the driver's conversion
-/// rounds. Out-of-range values become infinity and NaN stays NaN.
+/// The half nearest to `value`, ties to even. Out-of-range values become
+/// infinity and NaN stays NaN.
 pub fn f32_to_f16(value: f32) -> u16 {
     let bits = value.to_bits();
     let sign = ((bits >> 16) & 0x8000) as u16;

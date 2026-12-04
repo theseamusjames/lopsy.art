@@ -62,6 +62,7 @@ const flushLayerSync = vi.fn();
 const uploadLayerMaskIfChanged = vi.fn();
 vi.mock('../../engine-wasm/engine-sync', () => ({
   flushLayerSync,
+  syncSelection: vi.fn(),
   uploadLayerMaskIfChanged,
 }));
 
