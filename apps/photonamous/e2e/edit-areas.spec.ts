@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './test';
-import { imageStats, openFlatImage, openHarness, settledPreview, waitForPreview, waitForReady } from './harness';
+import { expectMaskFlash, harnessMaskIds, imageStats, openFlatImage, openHarness, settledPreview, waitForPreview, waitForReady } from './harness';
 import { maskHeading, newMask, setMaskValue } from './masks';
 
 /** The share of the canvas, as shown on screen, that is clearly red (a screenshot, decoded by the browser). */
@@ -455,13 +455,16 @@ test.describe('Masks', () => {
     // Out of the way of the adjustments once the moment that shows what it covers is over.
     await expectMaskHidden(page);
 
-    // Its eye off and on again shows it for that moment once more.
+    // Its eye off and on again shows it for that moment once more (that it shows red, O shows below).
     const eye = panel.getByRole('button', { name: 'Hide Mask 1', exact: true });
     await eye.click();
     await expect(eye).toHaveAttribute('aria-pressed', 'true');
-    await eye.click();
-    await expect(eye).toHaveAttribute('aria-pressed', 'false');
-    await expectMaskShown(page);
+    const [id] = await harnessMaskIds(page);
+    if (!id) throw new Error('no mask');
+    await expectMaskFlash(page, id, async () => {
+      await eye.click();
+      await expect(eye).toHaveAttribute('aria-pressed', 'false');
+    });
     await expectMaskHidden(page);
 
     await page.getByRole('group', { name: 'Photo' }).focus();

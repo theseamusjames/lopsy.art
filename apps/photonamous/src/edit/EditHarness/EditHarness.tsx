@@ -32,6 +32,12 @@ export interface HarnessRecord {
   readonly edits: { readonly label: string; readonly changes: RecipeValues }[];
   /** What Edit in Lopsy would hand over: the 16-bit PNGs, in order. */
   readonly lopsyPngs: ArrayBuffer[];
+  /**
+   * Each mask the photo was told to show in red, in order (its area id; null
+   * for none): a test sees the moment's red was asked for after the screen
+   * has moved on, however slowly it drew.
+   */
+  readonly maskOverlays: (string | null)[];
   recipe: Recipe | null;
   /** The hash of `recipe`, as a preview of it carries: a test waits for the preview of the edit on show. */
   recipeHash: string | null;
@@ -109,7 +115,7 @@ export function EditHarness() {
       trashName: 'the trash',
     };
   }, []);
-  const record = useMemo<HarnessRecord>(() => ({ previews: [], exports: [], steps: [], edits: [], lopsyPngs: [], recipe: null, recipeHash: null }), []);
+  const record = useMemo<HarnessRecord>(() => ({ previews: [], exports: [], steps: [], edits: [], lopsyPngs: [], maskOverlays: [], recipe: null, recipeHash: null }), []);
   const photo = currentPhoto(state);
   const current = currentVersion(state);
   const filesRef = useRef(files);
@@ -228,6 +234,13 @@ export function EditHarness() {
     window.__photosHarnessStep = (recipe) => step(recipe, 'Test edit');
   }, [step]);
 
+  const recordMaskOverlay = useCallback(
+    (areaId: string | null) => {
+      record.maskOverlays.push(areaId);
+    },
+    [record],
+  );
+
   const presentRecipe = current?.history.present ?? null;
   const handleEdit = useCallback(
     (changes: RecipeValues, label: string) => {
@@ -309,6 +322,7 @@ export function EditHarness() {
               .then((png) => record.lopsyPngs.push(png))
               .catch((err: unknown) => console.error('Photonamous: Edit in Lopsy render failed', err));
           }}
+          onMaskOverlay={recordMaskOverlay}
           onExport={(blob, fileName) => {
             record.exports.push({ blob, fileName });
             const url = URL.createObjectURL(blob);

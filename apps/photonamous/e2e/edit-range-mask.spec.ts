@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './test';
-import { harnessSteps as steps, imageStats, waitForPreview, waitForReady } from './harness';
+import { expectMaskFlash, harnessMaskIds as maskIds, harnessSteps as steps, imageStats, waitForPreview, waitForReady } from './harness';
 import { maskPanel, newMask, setMaskValue } from './masks';
 import {
   NONE,
@@ -125,11 +125,12 @@ test.describe('Range masks', () => {
 
     await pick.click();
     await expect(page.getByTestId('range-picker')).toBeVisible();
-    await clickPhoto(page, box, AT_BRIGHT);
+    // The red shows for a moment after the pick; where it lies, Show mask shows below.
+    const [id] = await maskIds(page);
+    if (!id) throw new Error('no mask');
+    await expectMaskFlash(page, id, () => clickPhoto(page, box, AT_BRIGHT));
     await expect.poll(() => steps(page)).toEqual(['Add brightness range mask', 'Mask 1: pick brightness']);
     await expect(page.getByTestId('range-picker')).toHaveCount(0);
-    // The red shows for a moment after the pick, over the bright band.
-    await expect.poll(async () => isRed((await coloursAt(page, box, [AT_BRIGHT]))[0] ?? NONE), { timeout: 5_000 }).toBe(true);
     // The band's lightness (OkLab L of #d8d8d8 is about 88) ± 8.
     await expect.poll(async () => (await rangesOf(page))[0]?.lo).toBeGreaterThanOrEqual(78);
     const [range] = await rangesOf(page);
@@ -137,6 +138,7 @@ test.describe('Range masks', () => {
     expect((range?.hi ?? 0) - (range?.lo ?? 0)).toBe(16);
     expect(range?.soft).toBe(10);
 
+    // Shown, the red lies over the bright band and nothing else.
     await toggleShowMask(page);
     await expect.poll(() => coveredRegions(page, box, plain)).toEqual([true, false, false, false]);
   });

@@ -29,6 +29,12 @@ export interface EditViewProps {
   /** An Export button that renders a full-size JPEG. For the Edit harness: in the app, exporting is the header's Export. */
   readonly onExport?: (blob: Blob, fileName: string) => void;
   /**
+   * Each mask the photo is told to show in red (its area id; null for
+   * none), as it is told: for the Edit harness's record, which outlasts a
+   * moment's red on a slow screen.
+   */
+  readonly onMaskOverlay?: (areaId: string | null) => void;
+  /**
    * Edit in Lopsy. Called inside the button's click, so the app can open
    * Lopsy's window there; `renderPng16` renders the current edit full-size
    * as a 16-bit PNG. The button is hidden without it.
