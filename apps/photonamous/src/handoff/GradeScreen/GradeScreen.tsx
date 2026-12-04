@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Asset, Json } from '@lopsy/photos-core/library/types';
+import type { Recipe, RecipeValues } from '@lopsy/photos-core/library/recipe';
+import type { Asset } from '@lopsy/photos-core/library/types';
 import type { GradeSession } from '@lopsy/handoff/grade';
 import type { GradeLayer } from '@lopsy/handoff/messages';
 import { EditView } from '../../edit/EditView/EditView';
@@ -64,7 +64,7 @@ export function GradeScreen({ session, onFinished }: GradeScreenProps) {
   }, []);
 
   const handleEdit = useCallback(
-    (changes: Readonly<Record<string, Json>>, label: string) => {
+    (changes: RecipeValues, label: string) => {
       if (history) step(applyChanges(history.present, changes), label);
     },
     [history, step],

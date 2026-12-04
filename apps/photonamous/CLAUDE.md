@@ -452,6 +452,22 @@ the photo, which stays in use). A row of cards that scrolls sideways has
 `aria-label` or a `data-card-name`. `FEATURES.md`, *On a phone*, says what a
 phone gets; `e2e/mobile-layout.spec.ts` walks it at three sizes.
 
+**The Edit view.** `src/edit/EditView/EditView.tsx` holds one mount's
+session (the engine, the saved edit and the change under way,
+`use-edit-draft.ts`; the tool over the photo, `edit/photo-tool.ts`; what
+the eyes hide; the panels) and hands it to its parts through a per-mount
+context, `edit-context.ts`, not a store: its three hosts (the library's
+Edit slot, Grade in Photonamous, the harness) hold the recipe themselves.
+The parts: `EditBar` (the top bar), `EditStage` (the photo, everything
+drawn over it and its gestures, `use-stage-gestures.ts`), `StageBar`
+(zoom, Before, Split), `EditPanel` and, on a phone, `MobileDrawers`. The
+stage and the zoom field follow the engine's view themselves
+(`stage-view.ts`), so a pan redraws them and not the panels. What the view
+says goes through `announce.tsx`. The panel's sections are one table,
+`PANEL_SECTIONS` in `edit/edit-controls.ts`: the eyes (`SECTIONS`) and a
+mask's adjustments (`areaExtras`) are read off it, so a new section is one
+entry there and, if it needs one, a case in `EditPanel`.
+
 ## Rules
 
 - Everything in `apps/lopsy-web/CLAUDE.md` under Language & Types,

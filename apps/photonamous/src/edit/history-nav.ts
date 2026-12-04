@@ -116,3 +116,13 @@ export function stepToRedo(history: readonly HistoryStep[]): HistoryStep | null 
   });
   return history.slice(lastActive + 1).find((s) => !s.active && isOwn(s)) ?? null;
 }
+
+/**
+ * What an undo or redo says it did, by the step's label: "Undone:
+ * Contrast +25", or "Nothing to undo" when there was no step. The one
+ * wording for the Edit view's undo and the library's.
+ */
+export function historyMoveText(direction: 'undo' | 'redo', label: string | null): string {
+  if (label === null) return direction === 'undo' ? 'Nothing to undo' : 'Nothing to redo';
+  return `${direction === 'undo' ? 'Undone' : 'Redone'}: ${label}`;
+}

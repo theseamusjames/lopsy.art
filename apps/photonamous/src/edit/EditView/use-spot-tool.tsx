@@ -1,7 +1,7 @@
-import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { MAX_SPOTS, addSpot, liveSpots, type BrushStrokeShape, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { newShortId } from '@lopsy/photos-core/library/ids';
-import type { Json } from '@lopsy/photos-core/library/types';
 import { docToSource, type AreaFrame } from '../../engine/areas';
 import { offsetFromDoc, spotToDoc } from '../../engine/spots';
 import type { DevelopEngine } from '../../engine/develop-engine';
@@ -11,7 +11,7 @@ import { BrushCursor } from '../strokes/BrushCursor/BrushCursor';
 import { useStrokePainting, type StrokePainting } from '../strokes/use-stroke-painting';
 import { cleanSpotSettings, fallbackOffset, placeLabel, shapeFromStroke, sizeToRadius, steppedSpotSize, type SpotToolSettings } from '../spot-edit';
 import { usePhotoTask } from '../use-photo-task';
-import { useSaveLater } from '../strokes/stroke-settings';
+import { createToolSettings, useToolSettings, type ToolSettingsStore } from './tool-settings';
 
 /** Where the spot tool's settings are kept on the device. */
 const SETTINGS_KEY = 'photonamous.spot-tool';
@@ -45,19 +45,42 @@ export interface SpotToolOptions {
   readonly box: StageBox | null;
   readonly docSize: DocumentSize | null;
   readonly frame: AreaFrame | null;
-  readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  readonly onCommit: (changes: RecipeValues, label: string) => void;
   /** A spot was placed: it is the selected one. */
   readonly onPlaced: (id: string) => void;
   readonly announce: (text: string) => void;
+  /** The tool's settings, set in the Spot fixes panel (`useSpotSettings`). */
+  readonly tool: SpotSettings;
+}
+
+export interface SpotSettings {
+  readonly settings: SpotToolSettings;
+  /** While Size or Feather is dragged, the brush shows at the photo's middle. */
+  readonly isSliding: boolean;
+  readonly onSettingsChange: (settings: SpotToolSettings, isSliding: boolean) => void;
+  /** [ and ]: one size smaller or larger. */
+  readonly stepSize: (direction: -1 | 1) => void;
+}
+
+/** The spot tool's settings for one Edit view, as the device kept them: the panel sets them, the tool on the photo places with them. */
+export function createSpotSettings(): ToolSettingsStore<SpotToolSettings> {
+  return createToolSettings(loadSettings(), cleanSpotSettings, saveSettings);
+}
+
+/** [ and ]: the spot tool one size smaller or larger. */
+export function stepSpotSize(store: ToolSettingsStore<SpotToolSettings>, direction: -1 | 1): void {
+  store.update((settings) => ({ ...settings, size: steppedSpotSize(settings.size, direction) }));
+}
+
+/** The spot tool's settings as the panel and the stage read them. */
+export function useSpotSettings(store: ToolSettingsStore<SpotToolSettings>): SpotSettings {
+  const { settings, isSliding } = useToolSettings(store);
+  return { settings, isSliding, onSettingsChange: store.change, stepSize: (direction) => stepSpotSize(store, direction) };
 }
 
 export interface SpotTool {
   readonly painting: StrokePainting;
   readonly isActive: boolean;
-  readonly settings: SpotToolSettings;
-  readonly onSettingsChange: (settings: SpotToolSettings, isSliding: boolean) => void;
-  /** [ and ]: one size smaller or larger; false when the tool is not in use. */
-  readonly stepSize: (direction: -1 | 1) => boolean;
   /** The stroke being painted, normalized to the source, to show on the photo; null when none is. */
   readonly painted: BrushStrokeShape | null;
   /** Whether a spot is being placed (its source looked for). */
@@ -71,18 +94,13 @@ export interface SpotTool {
  * source whose surroundings best match (`findSpotSource`), and the spot is
  * added as one step with that source.
  */
-export function useSpotTool({ stageRef, canvasRef, engine, photoKey, isActive, recipe, box, docSize, frame, onCommit, onPlaced, announce }: SpotToolOptions): SpotTool {
-  const [settings, setSettingsState] = useState(loadSettings);
-  const [isSliding, setIsSliding] = useState(false);
+export function useSpotTool({ stageRef, canvasRef, engine, photoKey, isActive, recipe, box, docSize, frame, onCommit, onPlaced, announce, tool }: SpotToolOptions): SpotTool {
+  const { settings, isSliding } = tool;
   const [painted, setPainted] = useState<BrushStrokeShape | null>(null);
   const [isPlacing, setIsPlacing] = useState(false);
   const latest = useRef({ recipe, frame, docSize, engine, settings, onCommit, onPlaced, announce });
   latest.current = { recipe, frame, docSize, engine, settings, onCommit, onPlaced, announce };
   const beginTask = usePhotoTask(photoKey);
-
-  const setSettings = useCallback((next: SpotToolSettings) => setSettingsState(cleanSpotSettings(next)), []);
-  // Written to the device once they settle, not once a slider's move.
-  useSaveLater(settings, saveSettings);
 
   const place = async (stroke: BrushStrokeShape) => {
     const { frame: f, docSize: doc, engine: e, settings: s } = latest.current;
@@ -144,17 +162,6 @@ export function useSpotTool({ stageRef, canvasRef, engine, photoKey, isActive, r
     onCancel: () => setPainted(null),
   });
 
-  const onSettingsChange = (next: SpotToolSettings, sliding: boolean) => {
-    setSettings(next);
-    setIsSliding(sliding);
-  };
-
-  const stepSize = (direction: -1 | 1) => {
-    if (!isActive) return false;
-    setSettings({ ...settings, size: steppedSpotSize(settings.size, direction) });
-    return true;
-  };
-
   const isShown = isActive && box !== null && docSize !== null && frame !== null;
   const radius = isShown ? sizeToRadius(settings.size) * Math.max(frame.sourceWidth, frame.sourceHeight) * docScale({ box, doc: docSize }) : 0;
   const cursor = isShown ? (
@@ -167,5 +174,5 @@ export function useSpotTool({ stageRef, canvasRef, engine, photoKey, isActive, r
     />
   ) : null;
 
-  return { painting, isActive: isShown, settings, onSettingsChange, stepSize, painted, isPlacing, cursor };
+  return { painting, isActive: isShown, painted, isPlacing, cursor };
 }

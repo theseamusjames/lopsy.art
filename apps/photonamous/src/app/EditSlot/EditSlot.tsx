@@ -2,8 +2,8 @@ import { useLibraryPrintShelf } from '../../edit/print-preview';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CameraProfileStore } from '../../edit/camera-profile-import';
 import { Paintbrush, RotateCw } from 'lucide-react';
-import type { Asset, AssetId, Json, PresetId, PreviewRef, Version, VersionId } from '@lopsy/photos-core/library/types';
-import type { Recipe, RecipeGroupId } from '@lopsy/photos-core/library/recipe';
+import type { Asset, AssetId, PresetId, PreviewRef, Version, VersionId } from '@lopsy/photos-core/library/types';
+import type { Recipe, RecipeGroupId, RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { isNewerPipeline } from '@lopsy/photos-core/library/pipeline';
 import { PresetTooLargeError } from '@lopsy/photos-core/library/presets';
 import { FilmstripPicture, type FilmstripItem, type FilmstripThumbnails } from '../../edit/Filmstrip/Filmstrip';
@@ -96,7 +96,7 @@ export function EditSlot({ assetId, versionId, onClose }: EditSlotProps) {
   );
 
   const onEdit = useCallback(
-    (changes: Readonly<Record<string, Json>>, label: string) => session.editRecipe(versionId, changes, label),
+    (changes: RecipeValues, label: string) => session.editRecipe(versionId, changes, label),
     [session, versionId],
   );
   const onSetRecipe = useCallback((recipe: Recipe, label: string) => session.setRecipe(versionId, recipe, label), [session, versionId]);

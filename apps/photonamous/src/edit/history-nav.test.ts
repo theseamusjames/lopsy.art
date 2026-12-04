@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryStep } from '@lopsy/photos-core/library/types';
-import { ORIGINAL_STEP_ID, canGoTo, currentStepId, movesTo, reachableSteps, stepToRedo, stepToUndo } from './history-nav';
+import { ORIGINAL_STEP_ID, canGoTo, currentStepId, historyMoveText, movesTo, reachableSteps, stepToRedo, stepToUndo } from './history-nav';
 
 function step(id: string, active: boolean, own = true): HistoryStep {
   return { id, label: id, hlc: id, active, own };
@@ -109,5 +109,14 @@ describe('stepToUndo and stepToRedo', () => {
     const history = [step('1', true, { nextUndo: false, nextRedo: false }), step('2', false, { nextUndo: false, nextRedo: true })];
     expect(stepToUndo(history)).toBeNull();
     expect(stepToRedo(history)?.id).toBe('2');
+  });
+});
+
+describe('historyMoveText', () => {
+  it('names the step undone or redone, or says there was none', () => {
+    expect(historyMoveText('undo', 'Contrast +25')).toBe('Undone: Contrast +25');
+    expect(historyMoveText('redo', 'Crop')).toBe('Redone: Crop');
+    expect(historyMoveText('undo', null)).toBe('Nothing to undo');
+    expect(historyMoveText('redo', null)).toBe('Nothing to redo');
   });
 });

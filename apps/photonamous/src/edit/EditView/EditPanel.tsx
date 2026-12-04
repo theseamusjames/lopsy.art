@@ -1,0 +1,553 @@
+import { useCallback, useState, type ComponentProps } from 'react';
+import { componentPath, removeArea, spotValues, type Recipe } from '@lopsy/photos-core/library/recipe';
+import { ControlGroup } from '../ControlGroup/ControlGroup';
+import { CurvesGroup } from '../CurvesGroup/CurvesGroup';
+import { ColorCurvesGroup } from '../ColorCurvesGroup/ColorCurvesGroup';
+import { TabbedGroup } from '../TabbedGroup/TabbedGroup';
+import {
+  PANEL_SECTIONS,
+  PROFILE_AMOUNT_CONTROL,
+  applyChanges,
+  beforeRecipe,
+  bwMixChanges,
+  changeLabel,
+  groupResetChanges,
+  isSectionShown,
+  lensProfileChanges,
+  sliderChanges,
+  toneChanges,
+  type ControlDef,
+  type GroupDef,
+  type PanelSection,
+} from '../edit-controls';
+import type { DevelopProfile } from '../../engine/profiles';
+import { lensDataState } from '../../engine/lens';
+import type { AutoMode } from '../../engine/perspective-auto';
+import { Histogram } from '../Histogram/Histogram';
+import { WhiteBalanceMenu } from '../WhiteBalanceMenu/WhiteBalanceMenu';
+import { LensProfileSwitch } from '../LensProfileSwitch/LensProfileSwitch';
+import { FringePickButton } from '../FringePickButton/FringePickButton';
+import { MaskPanel } from '../MaskPanel/MaskPanel';
+import { SpotPanel } from '../SpotPanel/SpotPanel';
+import { ProfileMenu } from '../ProfileMenu/ProfileMenu';
+import { importCameraProfile } from '../camera-profile-import';
+import { PERSPECTIVE_DISPLAYS, PERSPECTIVE_GROUP, perspectiveChangeLabel, perspectiveNotes, perspectiveSliderChanges, perspectiveValues } from '../perspective-controls';
+import { AUTO_LABEL, solveAutoPerspective } from '../perspective-auto';
+import { PerspectiveAutoMenu } from '../PerspectiveAutoMenu/PerspectiveAutoMenu';
+import { TargetedAdjustButton } from '../TargetedAdjustButton/TargetedAdjustButton';
+import { isGridPath } from '../straighten-grid';
+import { effectiveFraming } from '../../engine/recipe-to-adjustments';
+import type { HueField } from '../targeted-adjust';
+import { targetedButtonHint, type TargetedSection } from './use-targeted-adjust';
+import { useMaskBrushSettings } from './use-mask-brush';
+import { useSpotSettings } from './use-spot-tool';
+import { useEditSession } from './edit-context';
+import { settledFrame } from './settled-frame';
+import styles from './EditView.module.css';
+
+/**
+ * The panel open beside the toolbar (a drawer's cards on a phone): the
+ * histogram and the profile, then the Edit panel's sections
+ * (`PANEL_SECTIONS`), the masks, or the spot fixes.
+ */
+export function EditPanel() {
+  const session = useEditSession();
+  const { engine, saved, shown, facts, canEdit, isReady, isBefore, commit, draft, announcer, beginTask, hidden, photoInfo, masks, spots } = session;
+  const { announce, reportProblem } = announcer;
+  const { setDraft, cancel: cancelDraft } = draft;
+  const { cameraProfileStore, profileSignIn, onSetRecipe } = session.props;
+  const isCropping = session.crop.rect !== null;
+  const openPanel = session.panel.open;
+  // The brushes' settings, as their panels set them.
+  const brush = useMaskBrushSettings(masks.brush);
+  const spotTool = useSpotSettings(spots.tool);
+
+  // ---- sliders --------------------------------------------------------
+
+  const handleSliderChange = useCallback((control: ControlDef, value: number) => setDraft(sliderChanges(control.path, value, facts)), [setDraft, facts]);
+
+  // The history names the value the slider shows (the photo's default resolved), even when it is written unset.
+  const { linger: lingerGrid, end: endGrid } = session.grid;
+  const handleSliderCommit = useCallback(
+    (control: ControlDef, value: number) => {
+      commit(sliderChanges(control.path, value, facts), changeLabelOf(control, value));
+      if (isGridPath(control.path)) lingerGrid();
+    },
+    [commit, facts, lingerGrid],
+  );
+
+  const handleGroupReset = useCallback((group: GroupDef) => commit(groupResetChanges(saved, group, facts), `Reset ${group.title}`), [commit, saved, facts]);
+
+  // On RAW, Temperature's history step reads in Kelvin, as its readout does.
+  const temperatureDisplay = session.whiteBalance.temperatureDisplay;
+  const handleWhiteBalanceCommit = (control: ControlDef, value: number) => {
+    if (control.path === 'whiteBalance.temperature' && temperatureDisplay) {
+      commit(sliderChanges(control.path, value, facts), `Temperature ${temperatureDisplay.format(value)}`);
+    } else {
+      handleSliderCommit(control, value);
+    }
+  };
+
+  // ---- Auto ---------------------------------------------------------------
+
+  const handleAutoTone = async () => {
+    if (!engine) return;
+    const isCurrent = beginTask();
+    try {
+      const tone = await engine.autoTone(saved);
+      if (isCurrent()) commit(toneChanges(saved, tone), 'Auto tone');
+    } catch (err) {
+      console.error('Photonamous: Auto tone failed', err);
+      if (isCurrent()) reportProblem('Auto could not set the tone.');
+    }
+  };
+
+  const handleAutoMonochromeMix = async () => {
+    if (!engine) return;
+    const isCurrent = beginTask();
+    try {
+      const mix = await engine.autoMonochromeMix(saved);
+      if (!isCurrent()) return;
+      if (mix) commit(bwMixChanges(saved, mix), 'Auto black & white mix');
+      else reportProblem('Auto needs a GPU that renders in floating point; set the mix with the sliders.');
+    } catch (err) {
+      console.error('Photonamous: Auto black & white mix failed', err);
+      if (isCurrent()) reportProblem('Auto could not set the black & white mix.');
+    }
+  };
+
+  // ---- profile --------------------------------------------------------
+
+  const handleProfile = (profile: DevelopProfile) => {
+    if (profile.id !== saved.profile.id) commit({ 'profile.id': profile.id }, `Profile: ${profile.name}`);
+  };
+
+  // Add profile…: the engine reads the file, it must be for this photo's camera and allowed on its file, the library keeps it, and it is chosen.
+  const [isAddingProfile, setIsAddingProfile] = useState(false);
+  const handleAddProfile = async (file: File) => {
+    const cameraModel = photoInfo?.cameraModel;
+    if (!engine || !cameraProfileStore || !cameraModel) return;
+    setIsAddingProfile(true);
+    const isCurrent = beginTask();
+    try {
+      const result = await importCameraProfile(
+        file,
+        {
+          cameraModel,
+          describe: (bytes) => engine.describeCameraProfile(bytes),
+          fits: (a, b) => engine.cameraProfileFits(a, b),
+          allowed: (embedPolicy) => engine.cameraProfileAllowed(embedPolicy),
+        },
+        cameraProfileStore,
+      );
+      if (!result.ok) {
+        reportProblem(result.message);
+        return;
+      }
+      // The library keeps it either way; it is chosen only for the photo it was added from.
+      if (!isCurrent()) return;
+      commit({ 'profile.id': result.profile.id }, `Profile: ${result.profile.description.name}`);
+      announce(`Added the profile ${result.profile.description.name}`);
+    } finally {
+      setIsAddingProfile(false);
+    }
+  };
+
+  // ---- perspective ----------------------------------------------------
+
+  /** A Perspective slider moved: its seen value written to the one stored path it is (perspective-controls.ts). */
+  const handlePerspectiveChange = (control: ControlDef, value: number) => {
+    setDraft(perspectiveSliderChanges(effectiveFraming(saved.framing), control.path, value));
+  };
+
+  const handlePerspectiveCommit = (control: ControlDef, value: number) => {
+    const changes = perspectiveSliderChanges(effectiveFraming(saved.framing), control.path, value);
+    commit(changes, perspectiveChangeLabel(control, value));
+    if (Object.keys(changes).some(isGridPath)) lingerGrid();
+  };
+
+  const toggleGuides = () => {
+    endGrid();
+    session.tool.toggle({ kind: 'guides' });
+  };
+
+  /**
+   * Auto in the Perspective heading: the photo's lines found by the engine
+   * on the picture as it is, and the correction for `mode` set on the
+   * sliders as one step (perspective-auto.ts), or why nothing changed.
+   * Said in the section and to screen readers.
+   */
+  const { isFindingLines, setIsFindingLines, autoNote, setAutoNote } = session.perspective;
+  const handlePerspectiveAuto = async (mode: AutoMode) => {
+    if (!engine || isFindingLines) return;
+    endGrid();
+    session.tool.dispatch({ type: 'yield' });
+    setIsFindingLines(true);
+    const recipe = saved;
+    const isCurrent = beginTask();
+    const say = (text: string, after: Recipe = recipe) => {
+      if (!isCurrent()) return;
+      setAutoNote({ framing: JSON.stringify(after.framing), text });
+      announce(text);
+    };
+    try {
+      const frame = await settledFrame(engine, recipe);
+      if (!isCurrent()) return;
+      if (!frame) {
+        say('The picture is still catching up with the last change: try Auto again in a moment.');
+        return;
+      }
+      const detection = await engine.detectPerspective();
+      if (!isCurrent()) return;
+      if (!detection) {
+        say('Auto could not read the photo’s lines.');
+        return;
+      }
+      const outcome = solveAutoPerspective(detection, frame, recipe, mode);
+      if (outcome.kind === 'solved') {
+        commit(outcome.changes, AUTO_LABEL);
+        if (Object.keys(outcome.changes).some(isGridPath)) lingerGrid();
+        say(outcome.message, applyChanges(recipe, outcome.changes));
+      } else {
+        say(outcome.message);
+      }
+    } catch (err) {
+      console.error('Photonamous: perspective Auto failed', err);
+      say('Auto could not read the photo’s lines.');
+    } finally {
+      setIsFindingLines(false);
+    }
+  };
+
+  // ---- sections ---------------------------------------------------------
+
+  const { sections, targeted } = session;
+  const tool = session.tool.current;
+  const targetedButton = (section: TargetedSection, title: string) => (
+    <TargetedAdjustButton
+      section={title}
+      hint={targetedButtonHint(section)}
+      isOn={targeted.section === section}
+      isDisabled={!canEdit || isBefore || isCropping || hidden.sections.has(section)}
+      onToggle={() => targeted.toggle(section)}
+    />
+  );
+
+  /** What a section's heading or body holds beyond its sliders: Auto, a picker, a switch. */
+  const sectionExtras = (id: PanelSection['id']): Partial<ComponentProps<typeof ControlGroup>> => {
+    const wb = session.whiteBalance;
+    switch (id) {
+      case 'tone':
+        return { onAuto: () => void handleAutoTone(), autoTitle: canEdit ? 'Set the tone controls from the histogram' : 'Auto is ready once the photo has loaded' };
+      case 'bwMix':
+        return { onAuto: () => void handleAutoMonochromeMix(), autoTitle: canEdit ? 'Set the mix from the photo’s colours' : 'Auto is ready once the photo has loaded' };
+      case 'whiteBalance':
+        return {
+          ...(canEdit && wb.isPending ? { note: 'Reading the camera’s white balance…' } : {}),
+          ...(wb.displays ? { displays: wb.displays } : {}),
+          onCommit: handleWhiteBalanceCommit,
+          children: (
+            <WhiteBalanceMenu
+              recipe={shown}
+              auto={wb.auto}
+              presets={wb.presets}
+              isDisabled={!canEdit || isBefore || wb.isPending || hidden.sections.has('whiteBalance')}
+              onCommit={commit}
+              isPicking={tool.kind === 'pickWhiteBalance'}
+              onTogglePicker={() => session.tool.toggle({ kind: 'pickWhiteBalance' })}
+            />
+          ),
+        };
+      case 'defringe':
+        return {
+          children: (
+            <FringePickButton
+              isPicking={tool.kind === 'pickFringe'}
+              isDisabled={!canEdit || isBefore || hidden.sections.has('defringe')}
+              onToggle={() => session.tool.toggle({ kind: 'pickFringe' })}
+            />
+          ),
+        };
+      case 'lens':
+        return {
+          children: (
+            <LensProfileSwitch
+              state={lensDataState(shown.lens.profile, photoInfo?.lens, photoInfo?.lensOpens)}
+              corrects={photoInfo ? photoInfo.lens : undefined}
+              cameraHad={shown.lens.profile === null ? photoInfo?.lensOpens : null}
+              isDisabled={!canEdit || isBefore || hidden.sections.has('lens')}
+              onChange={(isOn) => {
+                const { changes, label } = lensProfileChanges(isOn);
+                commit(changes, label);
+              }}
+            />
+          ),
+        };
+      default:
+        return {};
+    }
+  };
+
+  /** One section of the Edit panel (`PANEL_SECTIONS`). */
+  const renderSection = (section: PanelSection) => {
+    const open = { isOpen: sections.isOpen(section.id), onToggle: () => sections.toggle(section.id) };
+    const isHidden = hidden.sections.has(section.id);
+    switch (section.kind) {
+      case 'straighten':
+        return (
+          <ControlGroup
+            key={section.id}
+            group={section.group}
+            {...open}
+            recipe={shown}
+            facts={facts}
+            isDisabled={!canEdit || isBefore || isCropping}
+            onChange={handleSliderChange}
+            onCommit={handleSliderCommit}
+            onReset={handleGroupReset}
+            onAuto={() => {
+              endGrid();
+              session.tool.toggle({ kind: 'level' });
+            }}
+            autoLabel={tool.kind === 'level' ? 'Cancel' : 'Level'}
+            autoTitle="Draw along something in the photo that should be level; the Angle slider straightens by keyboard"
+          />
+        );
+      case 'perspective':
+        return (
+          <ControlGroup
+            key={section.id}
+            group={PERSPECTIVE_GROUP}
+            {...open}
+            recipe={shown}
+            facts={facts}
+            values={perspectiveValues(shown)}
+            controlNotes={perspectiveNotes(shown)}
+            displays={PERSPECTIVE_DISPLAYS}
+            isDisabled={!canEdit || isBefore || isCropping}
+            onChange={handlePerspectiveChange}
+            onCommit={handlePerspectiveCommit}
+            onReset={handleGroupReset}
+            onAuto={toggleGuides}
+            headingActions={
+              <PerspectiveAutoMenu isDisabled={!canEdit || isBefore || isCropping} isBusy={isFindingLines} onChoose={(mode) => void handlePerspectiveAuto(mode)} />
+            }
+            autoRef={session.refs.guidesButton}
+            autoLabel={tool.kind === 'guides' ? 'Cancel' : 'Guides'}
+            autoTitle="Draw lines along things in the photo that should be upright or level, and Apply; the Vertical, Horizontal and Angle sliders do the same by keyboard"
+          >
+            {autoNote && autoNote.framing === JSON.stringify(saved.framing) && (
+              <p className={styles.sectionNote} data-testid="perspective-auto-note">
+                {autoNote.text}
+              </p>
+            )}
+          </ControlGroup>
+        );
+      case 'sliders':
+        return (
+          <ControlGroup
+            key={section.id}
+            group={section.group}
+            {...open}
+            hide={hidden.hideOf(section.id)}
+            recipe={shown}
+            facts={facts}
+            isDisabled={!canEdit || isBefore || isHidden || (section.id === 'whiteBalance' && session.whiteBalance.isPending)}
+            onChange={handleSliderChange}
+            onCommit={handleSliderCommit}
+            onReset={handleGroupReset}
+            {...sectionExtras(section.id)}
+          />
+        );
+      case 'curves':
+        return (
+          <CurvesGroup
+            key={section.id}
+            {...open}
+            hide={hidden.hideOf(section.id)}
+            recipe={shown}
+            isDisabled={!canEdit || isBefore || isHidden}
+            onDraft={setDraft}
+            onCommit={commit}
+            onCancel={cancelDraft}
+            tool={targetedButton('curves', section.title)}
+            channel={targeted.curveChannel}
+            onChannelChange={targeted.setCurveChannel}
+          />
+        );
+      case 'colorCurves':
+        return (
+          <ColorCurvesGroup
+            key={section.id}
+            {...open}
+            hide={hidden.hideOf(section.id)}
+            recipe={shown}
+            isDisabled={!canEdit || isBefore || isHidden}
+            onDraft={setDraft}
+            onCommit={commit}
+            onCancel={cancelDraft}
+          />
+        );
+      case 'tabs':
+        return (
+          <TabbedGroup
+            key={section.id}
+            title={section.title}
+            {...open}
+            hide={hidden.hideOf(section.id)}
+            tabs={section.tabs}
+            {...(section.shared.length > 0 ? { sharedControls: section.shared } : {})}
+            recipe={shown}
+            isDisabled={!canEdit || isBefore || isHidden}
+            onChange={handleSliderChange}
+            onCommit={handleSliderCommit}
+            onReset={commit}
+            {...(section.id === 'colorByHue'
+              ? { tool: targetedButton('colorByHue', section.title), tabId: targeted.hueField, onTabChange: (id: string) => targeted.setHueField(id as HueField) }
+              : { onFieldChange: setDraft, onFieldCommit: commit })}
+          />
+        );
+      default: {
+        const never: never = section;
+        return never;
+      }
+    }
+  };
+
+  if (openPanel === null) return null;
+  const isMaskOrSpotDisabled = !canEdit || isBefore || isCropping;
+  return (
+    <div ref={session.refs.panel} className={styles.panel} data-testid="edit-panel" data-panel={openPanel}>
+      {/* The histogram and the profile: one card of a phone's drawer; on a wider window, the first two things in the column. */}
+      <div className={styles.lead} data-card-name={openPanel === 'edit' && photoInfo ? 'Histogram and profile' : 'Histogram'}>
+        <Histogram bins={session.histogram?.bins ?? null} hdrWhiteBin={session.histogram?.hdrWhiteBin ?? null} />
+        {openPanel === 'edit' && photoInfo && (
+          <ProfileMenu
+            profiles={photoInfo.profiles}
+            profileId={shown.profile.id}
+            isDisabled={!canEdit || isBefore}
+            onSelect={handleProfile}
+            note={photoInfo.colorNote}
+            amount={
+              photoInfo.isRaw
+                ? {
+                    value: shown.profile.amount,
+                    onChange: (value) => handleSliderChange(PROFILE_AMOUNT_CONTROL, value),
+                    onCommit: (value) => handleSliderCommit(PROFILE_AMOUNT_CONTROL, value),
+                  }
+                : null
+            }
+            added={photoInfo.addedProfiles}
+            onAddProfile={photoInfo.takesAddedProfiles && cameraProfileStore ? (file) => void handleAddProfile(file) : null}
+            isAdding={isAddingProfile}
+            waiting={profileSignIn}
+            onRemoveProfile={cameraProfileStore ? session.profiles.setRemoving : null}
+          />
+        )}
+      </div>
+      {masks.isOpen && (
+        <MaskPanel
+          recipe={shown}
+          selectedId={masks.selectedId}
+          isDisabled={isMaskOrSpotDisabled}
+          hiddenIds={hidden.masks}
+          isHideDisabled={!isReady || isBefore}
+          masks={{
+            onAdd: masks.add,
+            onDuplicate: masks.duplicate,
+            onSelect: masks.select,
+            onRename: (id, name) => commit({ [`areas.${id}.name`]: name }, 'Rename mask'),
+            onInvert: (id, isInverted) => {
+              commit({ [`areas.${id}.invert`]: isInverted }, `${masks.labelOf(id)} ${isInverted ? 'inverted' : 'not inverted'}`);
+              // Inverting changes what the mask covers: the selected one shows for a moment, as after a change of shape.
+              if (id === masks.selected?.id) masks.flash();
+            },
+            onDelete: (id) => {
+              commit(removeArea(id), `Delete ${masks.labelOf(id)}`);
+              if (masks.selectedId === id) masks.select(null);
+            },
+            onToggleHidden: (id) =>
+              hidden.setMasks((prev) => {
+                const next = new Set(prev);
+                if (!next.delete(id)) next.add(id);
+                return next;
+              }),
+          }}
+          edits={{
+            onChange: (control, value) => {
+              masks.endFlash();
+              handleSliderChange(control, value);
+            },
+            onCommit: handleSliderCommit,
+            onDraftChanges: (changes) => {
+              masks.endFlash();
+              setDraft(changes);
+            },
+            onCancelDraft: cancelDraft,
+            onCommitChanges: commit,
+          }}
+          components={{
+            selectedId: masks.selectedComponentId,
+            onSelect: masks.chooseComponent,
+            onAdd: masks.addComponent,
+            onChange: (changes, label) => {
+              commit(changes, label);
+              masks.flash();
+            },
+          }}
+          shape={{ place: masks.frame && masks.docSize ? { frame: masks.frame, doc: masks.docSize } : null, onChange: masks.draftShape, onCommit: masks.commitShape }}
+          brush={{ settings: brush.settings, onChange: brush.onSettingsChange }}
+          range={{
+            isPicking: masks.rangePicker.isPicking,
+            onPick: masks.rangePicker.setPicking,
+            onChange: (id, componentId, range) => {
+              setDraft({ [`${componentPath(id, componentId)}range`]: { ...range } });
+              masks.flash();
+            },
+            onCommit: (id, componentId, range, label) => {
+              commit({ [`${componentPath(id, componentId)}range`]: { ...range } }, label);
+              masks.flash();
+            },
+          }}
+        />
+      )}
+      {spots.isOpen && (
+        <SpotPanel
+          recipe={shown}
+          selectedId={spots.selectedId}
+          isDisabled={isMaskOrSpotDisabled}
+          placeFrame={spots.frame && spots.docSize ? { frame: spots.frame, doc: spots.docSize } : null}
+          settings={spotTool.settings}
+          onSettingsChange={spotTool.onSettingsChange}
+          hide={{ isHidden: hidden.isSpotsHidden, isDisabled: !isReady || isBefore, onToggle: () => hidden.setSpotsHidden((was) => !was) }}
+          isTouch={session.isMobile}
+          onSelect={spots.select}
+          onDraft={(id, spot) => setDraft(spotValues(id, spot))}
+          onCommit={(id, spot, label) => commit(spotValues(id, spot), label)}
+          onDelete={spots.remove}
+          onDeleteAll={spots.removeAll}
+        />
+      )}
+      {openPanel === 'edit' && (
+        <>
+          {PANEL_SECTIONS.filter((section) => isSectionShown(section, { isRaw: photoInfo?.isRaw === true, isMonochrome: session.isMonochrome })).map(renderSection)}
+          <div className={styles.panelFooter} data-card-name="Reset all">
+            <button
+              type="button"
+              className={styles.toolButton}
+              disabled={!canEdit || isBefore || session.isAllDefault}
+              onClick={() => onSetRecipe(beforeRecipe(saved), 'Reset all edits')}
+            >
+              Reset all
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** A slider's history step: its history label (or its label) and the value it shows. */
+function changeLabelOf(control: ControlDef, value: number): string {
+  return changeLabel(control.historyLabel ?? control.label, control.path, value);
+}

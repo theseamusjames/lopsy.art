@@ -9,7 +9,6 @@ import {
 } from '../../engine/develop-engine';
 import { showErrorToast, showToast } from '../../app/toasts';
 import type { PhotoLoadStatus } from '../LoadStatus/photo-load-status';
-import type { View } from '../../engine/viewport';
 import { developSource } from '../../library/develop-source';
 import { RawPrepareError, RawRefusedError } from '../../engine/raw/raw-decode';
 import { browserDecodeFileError, openFailureFileError } from '../../app/file-error-events';
@@ -55,12 +54,11 @@ export function usePhotoEngine(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   asset: Asset,
   loadOriginal: (asset: Asset) => Promise<Blob>,
-): { engine: DevelopEngine | null; status: PhotoLoadStatus; view: View | null; canvasKey: number } {
+): { engine: DevelopEngine | null; status: PhotoLoadStatus; canvasKey: number } {
   const [engine, setEngine] = useState<DevelopEngine | null>(null);
   // The status and the photo it is about: null for the engine's own (starting, or failing to start), which is any photo's.
   const [statusFor, setStatusFor] = useState<{ readonly key: string | null; readonly status: PhotoLoadStatus }>({ key: null, status: { kind: 'starting' } });
   const setStatus = useCallback((status: PhotoLoadStatus, key: string | null = null) => setStatusFor({ key, status }), []);
-  const [view, setView] = useState<View | null>(null);
   /** A new value makes a new engine: after a lost GPU. */
   const [attempt, setAttempt] = useState(0);
   /** A new value makes a new canvas, and a new engine on it: after WebGPU failed to start. */
@@ -79,7 +77,6 @@ export function usePhotoEngine(
     if (!canvas) return;
     let isCancelled = false;
     let created: DevelopEngine | null = null;
-    let unsubscribe: (() => void) | null = null;
     let unsubscribeLost: (() => void) | null = null;
     let stopWaiting: (() => void) | null = null;
     setStatus({ kind: 'starting' });
@@ -89,7 +86,6 @@ export function usePhotoEngine(
       console.warn(`Photonamous: the GPU was lost (${lost.rendererName()}); starting the engine again`);
       const isWebgl = lost.rendererName() === 'webgl';
       isRecovering.current = true;
-      unsubscribe?.();
       lost.dispose();
       created = null;
       setEngine(null);
@@ -124,9 +120,7 @@ export function usePhotoEngine(
           return;
         }
         created = e;
-        unsubscribe = e.onViewChange(setView);
         unsubscribeLost = e.onLost(() => handleLost(e));
-        setView(e.getView());
         setEngine(e);
       })
       .catch((err: unknown) => {
@@ -144,7 +138,6 @@ export function usePhotoEngine(
     return () => {
       isCancelled = true;
       stopWaiting?.();
-      unsubscribe?.();
       unsubscribeLost?.();
       created?.dispose();
       setEngine(null);
@@ -203,7 +196,7 @@ export function usePhotoEngine(
   // A photo other than the one the status is about is loading from the first render it is the asset: it never has the
   // last photo's 'ready' for the moment before the effect above says 'loading'.
   const status = statusFor.key === null || statusFor.key === photoKey(asset) ? statusFor.status : LOADING;
-  return { engine, status, view, canvasKey };
+  return { engine, status, canvasKey };
 }
 
 /**

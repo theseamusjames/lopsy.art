@@ -1,6 +1,6 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { componentPath } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 import type { DevelopEngine } from '../../engine/develop-engine';
 import type { Point } from '../../engine/areas';
 import { RangePicker } from '../RangePicker/RangePicker';
@@ -27,10 +27,9 @@ export interface RangePickerOptions {
   readonly target: RangeTarget | null;
   /** Whether the photo can be clicked now (it is shown, nothing else is over it, the mask is not hidden). */
   readonly isAvailable: boolean;
-  /** Where the document is on the stage, and its size: the handles' own. */
-  readonly box: StageBox | null;
+  /** The document's size: the handles' own. Where it is on the stage is the stage's, given to `overlay`. */
   readonly docSize: DocumentSize | null;
-  readonly onCommit: (changes: Record<string, Json>, label: string) => void;
+  readonly onCommit: (changes: RecipeValues, label: string) => void;
   readonly announce: (text: string) => void;
 }
 
@@ -40,8 +39,8 @@ export interface RangePickerState {
   readonly setPicking: (isOn: boolean) => void;
   /** Turns the picker on for a range that is being added, before it is the target. */
   readonly startFor: (areaId: string, componentId: string) => void;
-  /** The picker over the photo; null when it is off. */
-  readonly overlay: ReactNode;
+  /** The picker over the photo, where the document is on the stage (`box`); null when it is off. */
+  readonly overlay: (box: StageBox | null) => ReactNode;
 }
 
 const keyOf = (areaId: string, componentId: string) => `${areaId}\u0000${componentId}`;
@@ -52,7 +51,7 @@ const keyOf = (areaId: string, componentId: string) => `${areaId}\u0000${compone
  * (another mask, another component, the panel closed). A click reads the
  * photo before any edit there and sets the range from it, as one step.
  */
-export function useRangePicker({ engine, photoKey, target, isAvailable, box, docSize, onCommit, announce }: RangePickerOptions): RangePickerState {
+export function useRangePicker({ engine, photoKey, target, isAvailable, docSize, onCommit, announce }: RangePickerOptions): RangePickerState {
   const [picking, setPickingKey] = useState<string | null>(null);
   // The sample answers later: what it commits through is the Edit view's as it is then, so a step made meanwhile is kept.
   const latest = useRef({ onCommit, announce });
@@ -65,7 +64,7 @@ export function useRangePicker({ engine, photoKey, target, isAvailable, box, doc
     if (picking !== null && picking !== targetKey) setPickingKey(null);
   }, [picking, targetKey]);
 
-  const isShown = isPicking && isAvailable && box !== null && docSize !== null;
+  const isShown = isPicking && isAvailable && docSize !== null;
   useEffect(() => {
     if (isShown) announce('Click what the mask should cover in the photo, or press Escape. The range sliders set it by keyboard.');
   }, [isShown, announce]);
@@ -81,7 +80,7 @@ export function useRangePicker({ engine, photoKey, target, isAvailable, box, doc
     latest.current.announce(`${label} set from the picked spot.`);
   };
 
-  const overlay =
+  const overlay = (box: StageBox | null) =>
     isShown && box && docSize ? (
       <RangePicker imageBox={box} documentSize={docSize} onPick={(p) => void handlePick(p)} onCancel={() => setPickingKey(null)} />
     ) : null;

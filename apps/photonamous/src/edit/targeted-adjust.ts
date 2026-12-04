@@ -1,3 +1,5 @@
+import type { Json } from '@lopsy/photos-core/library/types';
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 /**
  * Adjusting by dragging on the photo (pure): what a press on the photo
  * adjusts, and what a drag up or down from it changes. Two tools use it,
@@ -13,7 +15,6 @@
  */
 
 import { HUE_BANDS, MAX_CURVE_POINTS, type CurvePoint, type HueBand, type Recipe } from '@lopsy/photos-core/library/recipe';
-import type { Json } from '@lopsy/photos-core/library/types';
 import { evaluateCurve, normalizePoints } from '../engine/curves';
 import { addPoint, movePoint, toLevel } from '../components/CurveEditor/curve-editor-math';
 import { HUE_BAND_LABELS, rangeOf } from './edit-controls';
@@ -171,7 +172,7 @@ export function signed(value: number): string {
 }
 
 export interface DragChanges {
-  readonly changes: Record<string, Json>;
+  readonly changes: RecipeValues;
   /** The history step's name and what the bar shows while dragging. */
   readonly label: string;
 }

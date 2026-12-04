@@ -1,15 +1,15 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Json } from '@lopsy/photos-core/library/types';
 import { GRID_LINGER_MS } from '../straighten-grid';
 import { useStraightenGrid, type StraightenGrid } from './use-straighten-grid';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 interface Props {
-  readonly draft: Readonly<Record<string, Json>> | null;
+  readonly draft: RecipeValues | null;
   readonly isAllowed: boolean;
   readonly photo: string;
 }

@@ -1,3 +1,4 @@
+import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
 /**
  * Alt (Option) while dragging a slider shows what it affects (spec 5.4):
  * Sharpen's amount, radius and edges show the sharpening mask, Blacks the
@@ -6,7 +7,6 @@
  */
 
 import { useEffect, useState } from 'react';
-import type { Json } from '@lopsy/photos-core/library/types';
 import type { DevelopEngine } from '../engine/develop-engine';
 import { useClippingWarning } from './clipping-warning';
 
@@ -50,7 +50,7 @@ function useAltKey(): boolean {
 }
 
 /** `draft` is the Edit view's in-progress slider change (null when nothing is being dragged). */
-export function useAltDragViews(engine: DevelopEngine | null, draft: Readonly<Record<string, Json>> | null): void {
+export function useAltDragViews(engine: DevelopEngine | null, draft: RecipeValues | null): void {
   const isAltDown = useAltKey();
   const view = altDragView(draft ? Object.keys(draft) : [], isAltDown);
 
