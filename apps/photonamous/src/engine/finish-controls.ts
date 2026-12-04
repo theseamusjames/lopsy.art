@@ -102,9 +102,3 @@ export function finishValues(finish: FinishFields, seed: number, grainScale: num
     grainScale,
   ]);
 }
-
-/** Changes whenever the engine's finish pass must be set again. */
-export function finishKey(finish: FinishFields, seed: number, grainScale: number): string {
-  const values = finishValues(finish, seed, grainScale);
-  return values ? Array.from(values).join(',') : 'none';
-}

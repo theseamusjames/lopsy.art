@@ -115,14 +115,14 @@ pub const LEGACY_STAGES: [Stage; 8] = [
         tag: StageTag::NoiseReduction,
         name: "Noise reduction",
         space: CompositeSpace::Display,
-        draws: |e, _| e.detail.is_some_and(|d| d.reduces_noise()),
+        draws: |e, _| e.develop.detail.is_some_and(|d| d.reduces_noise()),
         apply: |e, _| super::detail::apply_noise_reduction(e),
     },
     Stage {
         tag: StageTag::LocalContrast,
         name: "Local contrast",
         space: CompositeSpace::Display,
-        draws: |e, _| e.local_contrast.is_some_and(|l| l.is_active()),
+        draws: |e, _| e.develop.local_contrast.is_some_and(|l| l.is_active()),
         apply: |e, _| super::detail::apply_local_contrast(e),
     },
     Stage {
@@ -136,14 +136,14 @@ pub const LEGACY_STAGES: [Stage; 8] = [
         tag: StageTag::ColorMixer,
         name: "Color by hue",
         space: CompositeSpace::Display,
-        draws: |e, _| e.color_mixer.is_some(),
+        draws: |e, _| e.develop.color_mixer.is_some(),
         apply: |e, _| compositor::apply_color_mixer(e),
     },
     Stage {
         tag: StageTag::Areas,
         name: "Areas",
         space: CompositeSpace::Display,
-        draws: |e, _| e.areas.as_ref().is_some_and(|v| v.len() >= lopsy_core::areas::STRIDE),
+        draws: |e, _| !e.develop.areas.is_empty(),
         apply: |e, _| compositor::apply_areas(e, AreasMode::Apply),
     },
     Stage {
@@ -158,7 +158,7 @@ pub const LEGACY_STAGES: [Stage; 8] = [
         tag: StageTag::Finish,
         name: "Finish",
         space: CompositeSpace::Display,
-        draws: |e, _| e.finish.is_some_and(|f| f.is_active()),
+        draws: |e, _| e.develop.finish.is_some_and(|f| f.is_active()),
         apply: |e, _| compositor::apply_finish(e),
     },
 ];
@@ -176,7 +176,7 @@ pub const LINEAR_STAGES: [Stage; 5] = [
         tag: StageTag::LocalContrast,
         name: "Local contrast",
         space: CompositeSpace::Rendered,
-        draws: |e, _| e.local_contrast.is_some_and(|l| lopsy_core::linear_detail::local_contrast_draws(&l)),
+        draws: |e, _| e.develop.local_contrast.is_some_and(|l| lopsy_core::linear_detail::local_contrast_draws(&l)),
         apply: |e, _| super::detail::apply_local_contrast_linear(e),
     },
     Stage {
@@ -198,14 +198,14 @@ pub const LINEAR_STAGES: [Stage; 5] = [
         tag: StageTag::Finish,
         name: "Finish",
         space: CompositeSpace::Rendered,
-        draws: |e, _| e.finish.is_some_and(|f| f.is_active()),
+        draws: |e, _| e.develop.finish.is_some_and(|f| f.is_active()),
         apply: |e, _| compositor::apply_finish(e),
     },
 ];
 
 /// The table for `engine`'s document.
 fn stages(engine: &EngineInner) -> &'static [Stage] {
-    if engine.working_space.is_some() { &LINEAR_STAGES } else { &LEGACY_STAGES }
+    if engine.develop.working_space.is_some() { &LINEAR_STAGES } else { &LEGACY_STAGES }
 }
 
 /// Whether Lopsy's image adjustments run: an export that skips them does not.
@@ -215,16 +215,16 @@ fn image_adjustments_draw(e: &EngineInner, run: ChainRun) -> bool {
 
 /// Whether any area's layer draws (`ws`: with the working space).
 fn area_layers_draw(e: &EngineInner, ws: bool) -> bool {
-    let count = e.areas.as_ref().map_or(0, |v| v.len() / lopsy_core::areas::STRIDE);
-    e.area_layers.iter().take(count).any(|l| l.as_ref().is_some_and(|l| compositor::area_layer_draws(l, ws)))
+    let count = e.develop.areas.len();
+    e.develop.area_layers.iter().take(count).any(|l| l.as_ref().is_some_and(|l| compositor::area_layer_draws(l, ws)))
 }
 
 /// Whether sharpening draws in `run`: in the live frame its mask draws in
 /// its place while the mask view is on, whether or not it sharpens.
 pub fn sharpening_draws(e: &EngineInner, run: ChainRun) -> bool {
     match run {
-        ChainRun::Live => e.detail.is_some_and(|d| d.sharpens() || e.detail_mask_view),
-        ChainRun::LivePhoto | ChainRun::Export { .. } => e.detail.is_some_and(|d| d.sharpens()),
+        ChainRun::Live => e.develop.detail.is_some_and(|d| d.sharpens() || e.develop.detail_mask_view),
+        ChainRun::LivePhoto | ChainRun::Export { .. } => e.develop.detail.is_some_and(|d| d.sharpens()),
     }
 }
 
@@ -255,7 +255,7 @@ pub fn run(engine: &mut EngineInner, run: ChainRun) -> Result<(), String> {
 fn enter(engine: &mut EngineInner, run: ChainRun) -> Result<(), String> {
     expect_space(engine, CompositeSpace::Layers, "The chain");
     run.settle("Area masks", super::masks::build(engine))?;
-    if engine.working_space.is_some() {
+    if engine.develop.working_space.is_some() {
         return enter_working_space(engine, run);
     }
     super::scene_cache::forget(engine);
@@ -274,8 +274,8 @@ fn enter(engine: &mut EngineInner, run: ChainRun) -> Result<(), String> {
 /// the tone pass runs the RAW step itself, and nothing is cached: the
 /// scene image would be the RAW step's alone, which the fold makes free.
 fn enter_working_space(engine: &mut EngineInner, run: ChainRun) -> Result<(), String> {
-    let Some(ws) = engine.working_space else { return Ok(()) };
-    let is_raw = engine.raw_develop.is_some();
+    let Some(ws) = engine.develop.working_space else { return Ok(()) };
+    let is_raw = engine.develop.raw.is_some();
     let folds = raw_step_folds(engine);
     let is_live = matches!(run, ChainRun::Live | ChainRun::LivePhoto);
     let key = (is_live && !folds).then(|| super::scene_cache::key(engine)).flatten();
@@ -296,7 +296,7 @@ fn enter_working_space(engine: &mut EngineInner, run: ChainRun) -> Result<(), St
             step("RAW develop", compositor::apply_raw_develop(engine))?;
         } else {
             step("Input step", compositor::convert_composite(engine, super::working_space::Conversion::Input(ws.source)))?;
-            compositor::capture_into(engine, engine.neutral_capture);
+            compositor::capture_into(engine, engine.develop.neutral_capture);
         }
         // A live frame whose RAW or input step failed goes on from the layers,
         // and its stages assume scene data: it is wrong, but it is shown.
@@ -320,7 +320,7 @@ fn enter_working_space(engine: &mut EngineInner, run: ChainRun) -> Result<(), St
     }
     if !folds {
         engine.composite_space = CompositeSpace::Scene;
-        compositor::capture_into(engine, engine.scene_capture);
+        compositor::capture_into(engine, engine.develop.scene_capture);
     }
     if is_raw || super::tone::scene_is_active(engine) {
         run.settle("Tone", compositor::apply_tone(engine, folds))?;
@@ -335,9 +335,9 @@ fn enter_working_space(engine: &mut EngineInner, run: ChainRun) -> Result<(), St
 /// the composite (spot fixes, the scene stages, a statistics read's
 /// capture of the scene image).
 pub fn raw_step_folds(engine: &EngineInner) -> bool {
-    engine.working_space.is_some()
-        && engine.raw_develop.is_some()
-        && engine.scene_capture.is_none()
+    engine.develop.working_space.is_some()
+        && engine.develop.raw.is_some()
+        && engine.develop.scene_capture.is_none()
         && !super::spots::draws(engine)
         && !scene_stages_draw(engine)
 }
@@ -345,15 +345,15 @@ pub fn raw_step_folds(engine: &EngineInner) -> bool {
 /// Whether any stage on scene data may draw. Noise reduction counts when
 /// its settings reduce noise, even if its model then keeps no level.
 fn scene_stages_draw(engine: &EngineInner) -> bool {
-    engine.detail.is_some_and(|d| d.reduces_noise())
+    engine.develop.detail.is_some_and(|d| d.reduces_noise())
         || super::defringe::draws(engine)
-        || engine.local_contrast.is_some_and(|s| lopsy_core::linear_detail::haze_draws(&s))
+        || engine.develop.local_contrast.is_some_and(|s| lopsy_core::linear_detail::haze_draws(&s))
 }
 
 /// `stages` over the composite; with the working space each stage that
 /// draws is converted into its own space first.
 fn run_stages(engine: &mut EngineInner, run: ChainRun, stages: &[Stage]) -> Result<(), String> {
-    let has_working_space = engine.working_space.is_some();
+    let has_working_space = engine.develop.working_space.is_some();
     for stage in stages {
         if !(stage.draws)(engine, run) {
             continue;
@@ -374,7 +374,7 @@ fn run_stages(engine: &mut EngineInner, run: ChainRun, stages: &[Stage]) -> Resu
 
 /// The composite, after the stages, back to rendered data.
 fn back_to_rendered(engine: &mut EngineInner, run: ChainRun) -> Result<(), String> {
-    if engine.working_space.is_none() || engine.composite_space == CompositeSpace::Rendered {
+    if engine.develop.working_space.is_none() || engine.composite_space == CompositeSpace::Rendered {
         return Ok(());
     }
     let conversion = conversion_between(engine.composite_space, CompositeSpace::Rendered);
@@ -402,11 +402,11 @@ fn conversion_between(from: CompositeSpace, to: CompositeSpace) -> super::workin
 /// are logged; the frame goes on.
 pub fn run_live(engine: &mut EngineInner) {
     let live = ChainRun::Live;
-    let keeps = engine.working_space.is_some_and(|ws| ws.keep_rendered);
-    let splits = keeps && engine.detail_mask_view && sharpening_draws(engine, live);
+    let keeps = engine.develop.working_space.is_some_and(|ws| ws.keep_rendered);
+    let splits = keeps && engine.develop.detail_mask_view && sharpening_draws(engine, live);
     if !splits {
         let _ = run(engine, live);
-        if engine.working_space.is_some() {
+        if engine.develop.working_space.is_some() {
             let _ = live.settle("Rendered image", compositor::keep_rendered(engine));
         }
         return;

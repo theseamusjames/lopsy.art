@@ -12,15 +12,15 @@ use crate::gpu::read::Read;
 /// order right after the RAW or input step. A malformed run is an error
 /// and changes nothing; an empty one clears them.
 pub fn set_develop_spots(engine: &mut EngineInner, values: &[f32]) -> Result<(), String> {
-    engine.spots = spots::parse_spots(values)?;
+    engine.develop.spots = spots::parse_spots(values)?;
     engine.needs_recomposite = true;
     Ok(())
 }
 
 /// No spots: the stage does not run.
 pub fn clear_develop_spots(engine: &mut EngineInner) {
-    if !engine.spots.is_empty() {
-        engine.spots.clear();
+    if !engine.develop.spots.is_empty() {
+        engine.develop.spots.clear();
         engine.needs_recomposite = true;
     }
 }

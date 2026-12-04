@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_VIGNETTE_FEATHER, DEFAULT_VIGNETTE_SIZE } from '@lopsy/photos-core/library/recipe';
-import { finishKey, finishValues, GRAIN_REFERENCE_EDGE, grainPattern, grainScale, grainSeed } from './finish-controls';
+import { finishValues, GRAIN_REFERENCE_EDGE, grainPattern, grainScale, grainSeed } from './finish-controls';
 
 describe('finish controls', () => {
   it('seeds grain from the asset ID, the same every time and exact in a float32', () => {
@@ -14,7 +14,6 @@ describe('finish controls', () => {
   it('clears the pass with no vignette and no grain', () => {
     expect(finishValues({ vignette: 0 }, 7, 1)).toBeNull();
     expect(finishValues({ vignette: 0, grain: { amount: 0, size: 40, roughness: 10 } }, 7, 1)).toBeNull();
-    expect(finishKey({ vignette: 0 }, 7, 1)).toBe('none');
   });
 
   it('packs the nine floats, with defaults for recipes saved before the shape controls', () => {
@@ -77,7 +76,7 @@ describe('finish controls', () => {
     expect(many.size).toBe(200);
   });
 
-  it('changes key with the working size', () => {
-    expect(finishKey({ vignette: 10 }, 1, 0.5)).not.toBe(finishKey({ vignette: 10 }, 1, 1));
+  it('changes with the working size', () => {
+    expect(Array.from(finishValues({ vignette: 10 }, 1, 0.5) ?? [])).not.toEqual(Array.from(finishValues({ vignette: 10 }, 1, 1) ?? []));
   });
 });

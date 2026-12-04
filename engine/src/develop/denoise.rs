@@ -33,13 +33,13 @@ use crate::gpu::texture_pool::TextureHandle;
 /// otherwise (`denoise::document_model`). The stage and the tile apron
 /// (`develop::tile::apron`) both build it here.
 pub fn document_model(engine: &EngineInner, s: &DetailSettings) -> DenoiseModel {
-    denoise::document_model(engine.raw_develop.as_ref().map(|r| &r.settings), s.pixel_scale)
+    denoise::document_model(engine.develop.raw.as_ref().map(|r| &r.settings), s.pixel_scale)
 }
 
 /// Noise reduction over the composite, when the document's detail settings
 /// reduce noise and the model keeps a level. With the working space only.
 pub fn apply(engine: &mut EngineInner) -> Result<(), String> {
-    let Some(s) = engine.detail.filter(DetailSettings::reduces_noise) else { return Ok(()) };
+    let Some(s) = engine.develop.detail.filter(DetailSettings::reduces_noise) else { return Ok(()) };
     run(engine, &s)
 }
 

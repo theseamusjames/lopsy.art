@@ -347,7 +347,7 @@ fn develop(width: u32, height: u32, linear: &[f32], defaults: &RawDevelopSetting
     commands::layer::upload_layer_pixels_f32_rect(&mut engine, "photo", width, height, 0, 0, width, height, linear)
         .unwrap_or_else(|e| panic!("{what}: pixels: {e}"));
     let raw_json = serde_json::to_string(defaults).expect("settings JSON");
-    commands::develop::set_raw_develop_json(&mut engine, &raw_json).unwrap_or_else(|e| panic!("{what}: raw develop: {e}"));
+    commands::develop::set_raw_develop_json_whole(&mut engine, &raw_json).unwrap_or_else(|e| panic!("{what}: raw develop: {e}"));
     commands::develop::set_develop_working_space(&mut engine, true, 0).unwrap_or_else(|e| panic!("{what}: working space: {e}"));
     match detail {
         Some(values) => commands::develop::set_image_detail(&mut engine, &values).unwrap_or_else(|e| panic!("{what}: detail: {e}")),

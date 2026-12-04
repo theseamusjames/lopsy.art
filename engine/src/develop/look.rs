@@ -10,7 +10,7 @@
 //! white with a mix (`setDevelopMonochrome`, `lopsy_core::bw_mix`) is the
 //! document's run only: it replaces the colour step there.
 
-use lopsy_core::areas::{MAX_AREAS, STRIDE};
+use lopsy_core::areas::MAX_AREAS;
 use lopsy_core::bw_mix::{FULL_CHROMA as MONO_FULL_CHROMA, MAX_STOPS as MONO_MAX_STOPS};
 use lopsy_core::color_mixer::{BAND_HUES, HUE_SHIFT_MAX_DEG, LUM_FULL_CHROMA, LUM_SHIFT_MAX};
 use lopsy_core::look::{
@@ -41,6 +41,9 @@ pub struct CurvesState {
     pub texture: TextureHandle,
     pub on: [bool; 8],
     pub ends: [f32; 16],
+    /// The points the tables were sampled from (`lopsy_core::curve::Curves::key`),
+    /// when they were given as points: the same points again change nothing.
+    pub key: Option<u64>,
 }
 
 /// The four point curves' ends from their f32 tables (the first
@@ -101,7 +104,7 @@ pub const CURVE_TEXTURE_ROWS: u32 = 2 * CURVE_ROWS;
 /// Each area's layer's Vibrance, by the area's index.
 fn area_vibrance(engine: &EngineInner) -> [f32; MAX_AREAS] {
     std::array::from_fn(|i| {
-        engine.area_layers.get(i).and_then(Option::as_ref).and_then(|l| l.look.as_ref()).map_or(0.0, |l| l.settings.vibrance)
+        engine.develop.area_layers.get(i).and_then(Option::as_ref).and_then(|l| l.look.as_ref()).map_or(0.0, |l| l.settings.vibrance)
     })
 }
 
@@ -109,9 +112,9 @@ fn area_vibrance(engine: &EngineInner) -> [f32; MAX_AREAS] {
 pub struct LookRun<'a> {
     pub settings: LookSettings,
     pub curves: Option<CurvesState>,
-    /// The areas' floats, for their Saturation and their layers' Vibrance;
+    /// The areas, for their Saturation and their layers' Vibrance;
     /// empty for an area layer's own run.
-    pub areas: &'a [f32],
+    pub areas: &'a [lopsy_core::areas::Area],
     pub area_vibrance: [f32; MAX_AREAS],
 }
 
@@ -121,7 +124,7 @@ impl LookRun<'_> {
         if s.mono.is_some() {
             return true;
         }
-        let areas = self.areas.chunks_exact(STRIDE).enumerate().any(|(i, a)| a[15] != 0.0 || self.area_vibrance[i] != 0.0);
+        let areas = self.areas.iter().enumerate().any(|(i, a)| a.saturation != 0.0 || self.area_vibrance[i] != 0.0);
         s.vibrance != 0.0 || s.saturation != 0.0 || s.has_mixer() || areas
     }
 
@@ -134,9 +137,9 @@ impl LookRun<'_> {
 /// The document's own run: its look, its curves, its areas.
 pub fn document_run(engine: &EngineInner) -> LookRun<'_> {
     LookRun {
-        settings: LookSettings { mono: engine.develop_mono, ..engine.develop_look.unwrap_or_default() },
-        curves: engine.develop_curves,
-        areas: engine.areas.as_deref().unwrap_or(&[]),
+        settings: LookSettings { mono: engine.develop.mono(), ..engine.develop.look().unwrap_or_default() },
+        curves: engine.develop.curves(),
+        areas: &engine.develop.areas,
         area_vibrance: area_vibrance(engine),
     }
 }
@@ -174,8 +177,8 @@ pub fn params(run: &LookRun) -> LookParams {
         curve_ends: Vec4Array::from_floats(&run.curves.map_or([0.0; 16], |c| c.ends)),
         color_curve_on: [on(4), on(5), on(6), on(7)],
         color_curve_consts: [HUE_CURVE_SHIFT_DEG, HUE_CURVE_STOPS, COLOR_CURVE_GREY_CHROMA, COLOR_CURVE_FULL_CHROMA],
-        areas: Vec4Array::from_floats(run.areas),
-        area_count: (run.areas.len() / STRIDE) as i32,
+        areas: Vec4Array::from_floats(&lopsy_core::areas::area_values(run.areas)),
+        area_count: run.areas.len() as i32,
         area_vibrance: Vec4Array::from_floats(&run.area_vibrance),
         region: lopsy_core::tile::NO_REGION,
         mono_on: i32::from(s.mono.is_some()),

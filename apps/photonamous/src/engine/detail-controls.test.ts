@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { detailOf } from '@lopsy/photos-core/library/detail-defaults';
 import { DEFAULT_RECIPE, recipeFromPaths, type RecipeFields } from '@lopsy/photos-core/library/recipe';
-import { defringeValues, detailKey, detailValues, localContrastValues } from './detail-controls';
+import { defringeValues, detailValues, localContrastValues } from './detail-controls';
 
 const JPEG = { format: 'jpeg', iso: null } as const;
 
@@ -33,13 +33,11 @@ describe('localContrastValues', () => {
     expect(localContrastValues(DEFAULT_RECIPE, 1)).toBeNull();
     const r: RecipeFields = { ...DEFAULT_RECIPE, localContrast: { large: 20, small: -10, haze: 35 } };
     expect(Array.from(localContrastValues(r, 1) ?? [])).toEqual([20, -10, 35, 1]);
-    const d = detailOf(DEFAULT_RECIPE, JPEG);
-    expect(detailKey(d, r, 1)).not.toBe(detailKey(d, DEFAULT_RECIPE, 1));
   });
 
-  it("keys the photo's resolved detail, so the same recipe on another ISO is sent again", () => {
-    const r = DEFAULT_RECIPE;
-    expect(detailKey(detailOf(DEFAULT_RECIPE, { format: 'raf', iso: 400 }), r, 1)).not.toBe(detailKey(detailOf(DEFAULT_RECIPE, { format: 'raf', iso: 6400 }), r, 1));
+  it("sends the photo's resolved detail, so the same recipe on another ISO sets other values", () => {
+    const at = (iso: number) => Array.from(detailValues(detailOf(DEFAULT_RECIPE, { format: 'raf', iso }), 1) ?? []);
+    expect(at(400)).not.toEqual(at(6400));
   });
 });
 
@@ -50,7 +48,5 @@ describe('defringeValues', () => {
     expect(defringeValues(hues, 1)).toBeNull();
     const r: RecipeFields = { ...DEFAULT_RECIPE, defringe: { purple: 60, purpleHue: 300, purpleWidth: 40, green: 0, greenHue: 150, greenWidth: 50 } };
     expect(Array.from(defringeValues(r, 0.5) ?? [])).toEqual([60, 300, 40, 0, 150, 50, 0.5]);
-    const d = detailOf(DEFAULT_RECIPE, JPEG);
-    expect(detailKey(d, r, 1)).not.toBe(detailKey(d, DEFAULT_RECIPE, 1));
   });
 });

@@ -29,11 +29,11 @@ use crate::engine::{AreaLayer, EngineInner};
 /// so its reach adds to theirs; its watermark is placed in the whole
 /// picture and needs none.
 pub fn apron(engine: &EngineInner) -> u32 {
-    let ws = engine.working_space.is_some();
-    let reduces = engine.detail.filter(DetailSettings::reduces_noise);
-    let sharpens = engine.detail.filter(DetailSettings::sharpens);
+    let ws = engine.develop.working_space.is_some();
+    let reduces = engine.develop.detail.filter(DetailSettings::reduces_noise);
+    let sharpens = engine.develop.detail.filter(DetailSettings::sharpens);
     // The spot fixes come first: what they read reaches furthest.
-    let mut total = lopsy_core::spots::reach(&engine.spots);
+    let mut total = lopsy_core::spots::reach(&engine.develop.spots);
     // The composed masks, built first, on stage 1: what they read round a
     // pixel (a smoothed range, a stroke that follows edges).
     total += crate::develop::masks::reach(engine);
@@ -46,11 +46,11 @@ pub fn apron(engine: &EngineInner) -> u32 {
     };
     // Defringe, on scene data after noise reduction (working space only).
     if crate::develop::defringe::draws(engine) {
-        total += engine.defringe.map_or(0, |s| lopsy_core::defringe::reach(&s));
+        total += engine.develop.defringe().map_or(0, |s| lopsy_core::defringe::reach(&s));
     }
-    total += local_contrast_apron(engine.local_contrast, ws);
-    let count = engine.areas.as_ref().map_or(0, |v| v.len() / lopsy_core::areas::STRIDE).min(engine.area_layers.len());
-    for layer in engine.area_layers[..count].iter().flatten() {
+    total += local_contrast_apron(engine.develop.local_contrast, ws);
+    let count = engine.develop.areas.len().min(engine.develop.area_layers.len());
+    for layer in engine.develop.area_layers[..count].iter().flatten() {
         total += area_layer_apron(layer, ws);
     }
     total += sharpens.map_or(0, |d| detail::sharpen_reach(&d));

@@ -229,7 +229,7 @@ const PHOTONAMOUS_ALLOWLIST = {
   'src/engine/color-curves.ts': 2,
   'src/engine/curves.ts': 1,
   'src/engine/develop-engine.ts': 1,          // one spot's floats for the heal preview
-  'src/engine/develop-stages.ts': 7,
+  'src/engine/develop-stages.ts': 6,
   'src/engine/lens.ts': 1,
   'src/engine/spots.ts': 1,
   'src/engine/raw/raw-worker.ts': 1,          // an empty clip-levels array, never pixels

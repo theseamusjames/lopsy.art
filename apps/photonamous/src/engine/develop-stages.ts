@@ -4,9 +4,10 @@
  * starts (`createDevelopEngine`):
  *
  * - 'linear', with the working space on (the GPU renders to float
- *   targets): tone on scene data (`setDevelopTone`), colour in OkLab
- *   (`setDevelopLook`) and curves on rendered linear data
- *   (`setDevelopCurves`), and per area `setDevelopAreaLook` and
+ *   targets): tone on scene data, colour in OkLab and curves on rendered
+ *   linear data, set with the rest of the photo's own stages in one
+ *   `setDevelopParams` (`DevelopParams`; the curves as the recipe's points,
+ *   which the engine samples), and per area `setDevelopAreaLook` and
  *   `setDevelopAreaCurves`. Lopsy's image adjustments change nothing then.
  * - 'legacy', the 8-bit fallback without the working space: Lopsy's image
  *   adjustments (`recipe-to-adjustments.ts`), the 256-entry curves LUT,
@@ -17,13 +18,14 @@
  *   and ±200 for Temperature and Tint.
  *
  * Detail, local contrast, haze, the finish and the areas' built-in sliders
- * take the same calls on both paths.
+ * take the same calls on both paths (`setDevelopParams`' `detail`,
+ * `localContrast` and `finish`).
  */
 
 import { HUE_BANDS, type AreaEffects, type RecipeFields } from '@lopsy/photos-core/library/recipe';
 import { colorControlsKey, colorGradeValues, colorMixerValues, curvesLut } from './color-controls';
-import { buildCurveTable, CURVE_TABLE_ENTRIES, isIdentityCurves, type Curves } from './curves';
-import { areColorCurvesNeutral, buildColorCurveTables } from './color-curves';
+import { CURVE_TABLE_ENTRIES, isIdentityCurves, type CurvePoint, type Curves } from './curves';
+import { areColorCurvesNeutral } from './color-curves';
 import { limitForLegacy, recipeToAdjustments, type EngineAdjustments } from './recipe-to-adjustments';
 
 export type DevelopPath = 'linear' | 'legacy';
@@ -33,28 +35,57 @@ export function developPathFor(hasFloatTargets: boolean): DevelopPath {
   return hasFloatTargets ? 'linear' : 'legacy';
 }
 
-/** Floats in `setDevelopTone`. */
+/** Floats in `DevelopParams.tone`. */
 export const TONE_LEN = 8;
 /** Floats of Color by hue (`setImageColorMixer`'s layout). */
 export const MIXER_LEN = 24;
 /** Floats of a colour grade (`setImageColorGrading`'s layout). */
 export const GRADE_LEN = 18;
-/** Floats in `setDevelopLook`: vibrance, saturation, Color by hue, the grade. */
+/** Floats in `DevelopParams.look`: vibrance, saturation, Color by hue, the grade. */
 export const LOOK_LEN = 2 + MIXER_LEN + GRADE_LEN;
 /** Floats in `setDevelopAreaLook`: whites, blacks, vibrance, Color by hue, the grade. */
 export const AREA_LOOK_LEN = 3 + MIXER_LEN + GRADE_LEN;
-/** Floats in `setDevelopMonochrome`: the base, then the eight bands. */
+/** Floats in `DevelopParams.mono`: the base, then the eight bands. */
 export const MONO_LEN = 1 + HUE_BANDS.length;
 /** Pixel's grey from OkLab lightness (Saturation −100's), or Rec. 2020 luminance (a RAW profile's saturation 0). */
 export const MONO_BASE_LIGHTNESS = 0;
 export const MONO_BASE_LUMINANCE = 1;
-/** Floats in `setDevelopCurves`: master, red, green, blue. */
+/** Floats in the engine's curve tables (`curveTables`): master, red, green, blue. */
 export const CURVES_LEN = 4 * CURVE_TABLE_ENTRIES;
-/** Floats in `setDevelopCurves` with the colour curves after the point curves. */
+/** Floats in the engine's curve tables with the colour curves after the point curves. */
 export const ALL_CURVES_LEN = 8 * CURVE_TABLE_ENTRIES;
 
 /**
- * `setDevelopTone`'s 8 floats `[exposure, temperature, tint, contrast,
+ * The photo's own stages as `setDevelopParams` takes them, whole
+ * (`lopsy_core::develop_params`): each stage in its float layout, the
+ * curves as points; a stage left out is off. The engine compares each
+ * stage with what it holds, so the whole of it is sent on every change.
+ */
+export interface DevelopParams {
+  readonly tone?: readonly number[];
+  readonly look?: readonly number[];
+  readonly mono?: readonly number[];
+  readonly curves?: DevelopCurves;
+  readonly detail?: readonly number[];
+  readonly localContrast?: readonly number[];
+  readonly defringe?: readonly number[];
+  readonly finish?: readonly number[];
+}
+
+/** The recipe's curves as the engine samples them (`lopsy_core::curve::Curves`). */
+export interface DevelopCurves {
+  readonly luminance: readonly CurvePoint[];
+  readonly red: readonly CurvePoint[];
+  readonly green: readonly CurvePoint[];
+  readonly blue: readonly CurvePoint[];
+  readonly hueByHue: readonly CurvePoint[];
+  readonly saturationByHue: readonly CurvePoint[];
+  readonly lightnessByHue: readonly CurvePoint[];
+  readonly saturationByLightness: readonly CurvePoint[];
+}
+
+/**
+ * `DevelopParams.tone`'s 8 floats `[exposure, temperature, tint, contrast,
  * highlights, shadows, whites, blacks]`, recipe units. A RAW photo's
  * exposure and white balance are the RAW step's (`raw-develop.ts`), so they
  * are 0 here rather than applied twice.
@@ -74,7 +105,7 @@ export function developToneValues(recipe: RecipeFields, isRaw: boolean): Float32
 }
 
 /**
- * `setDevelopLook`'s 44 floats. Monochrome on a photo that is not RAW is
+ * `DevelopParams.look`'s 44 floats. Monochrome on a photo that is not RAW is
  * saturation −100; a RAW photo's monochrome is its profile's, in the RAW
  * step. Color by hue and the grade are zeros where they are neutral, which
  * the engine reads as off.
@@ -90,7 +121,7 @@ export function developLookValues(recipe: RecipeFields, isRaw: boolean): Float32
 }
 
 /**
- * Black and white with a mix (`setDevelopMonochrome`'s 9 floats), linear
+ * Black and white with a mix (`DevelopParams.mono`'s 9 floats), linear
  * path only; null, and the photo renders as it always has, unless the
  * photo is grey (`isGrey`: Monochrome on a photo that is not RAW, or a RAW
  * profile that is grey in the tone step, `rawProfileIsGrey`) and a band is
@@ -114,21 +145,17 @@ function recipeCurves(recipe: CurveFields): Curves {
 }
 
 /**
- * `setDevelopCurves`' floats: 16384 (master, red, green, blue), and 32768
- * when a colour curve is bent, its four tables after those
- * (color-curves.ts); null when every curve changes nothing.
+ * `DevelopParams.curves`: the recipe's points, which the engine samples
+ * into its tables (`lopsy_core::curve`, the same curves the editors draw);
+ * null when every curve changes nothing.
  */
-export function developCurvesValues(recipe: CurveFields): Float32Array | null {
-  const curves = recipeCurves(recipe);
-  const hasColor = !areColorCurvesNeutral(recipe.colorCurves);
-  if (isIdentityCurves(curves) && !hasColor) return null;
-  const out = new Float32Array(hasColor ? ALL_CURVES_LEN : CURVES_LEN);
-  [curves.rgb, curves.r, curves.g, curves.b].forEach((points, k) => out.set(buildCurveTable(points), k * CURVE_TABLE_ENTRIES));
-  if (hasColor) out.set(buildColorCurveTables(recipe.colorCurves), CURVES_LEN);
-  return out;
+export function developCurves(recipe: CurveFields): DevelopCurves | null {
+  if (!hasDevelopCurves(recipe)) return null;
+  const { luminance, red, green, blue } = recipe.curves;
+  return { luminance, red, green, blue, ...recipe.colorCurves };
 }
 
-/** Whether `developCurvesValues` sends anything: a point curve or a colour curve is bent. */
+/** Whether `developCurves` sends anything: a point curve or a colour curve is bent. */
 export function hasDevelopCurves(recipe: CurveFields): boolean {
   return !isIdentityCurves(recipeCurves(recipe)) || !areColorCurvesNeutral(recipe.colorCurves);
 }
@@ -162,16 +189,14 @@ export function developAreaLookValues(effects: AreaEffects): Float32Array | null
   return out;
 }
 
-/** What the linear path sends for the photo's own tone, look and curves. */
+/** What the linear path sends for the photo's own tone, look and curves (`DevelopParams`' part). */
 export interface LinearStages {
   readonly path: 'linear';
   /** All zeros when neutral. */
   readonly tone: Float32Array;
   /** All zeros when neutral. */
   readonly look: Float32Array;
-  /** Built only when `curvesKey` changed; read it through `curves()`. */
-  readonly curvesKey: string;
-  readonly curves: () => Float32Array | null;
+  readonly curves: DevelopCurves | null;
 }
 
 /** What the legacy path sends: Lopsy's image adjustments and the 8-bit LUT and colour passes. */
@@ -194,8 +219,7 @@ export function developStages(recipe: RecipeFields, options: { readonly isRaw: b
       path,
       tone: developToneValues(recipe, isRaw),
       look: developLookValues(recipe, isRaw),
-      curvesKey: curvesKey(recipe),
-      curves: () => developCurvesValues(recipe),
+      curves: developCurves(recipe),
     };
   }
   // Lopsy's adjustments and the old colour passes take ±100: 150 is 100 here.

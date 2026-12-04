@@ -248,7 +248,7 @@ fn render(photo: &Decoded) -> Option<Vec<(&'static str, Fingerprint)>> {
         let (w, h) = (photo.width, photo.height);
         commands::layer::upload_layer_pixels_f32_rect(&mut engine, "photo", w, h, 0, 0, w, h, &photo.linear).expect("pixels");
         let raw = serde_json::to_string(&(settings.raw)(photo)).expect("settings JSON");
-        commands::develop::set_raw_develop_json(&mut engine, &raw).expect("raw develop");
+        commands::develop::set_raw_develop_json_whole(&mut engine, &raw).expect("raw develop");
         commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
         (settings.apply)(&mut engine, photo);
         let pixels = block_on(compositor::composite_for_export_u16(&mut engine)).expect("export");

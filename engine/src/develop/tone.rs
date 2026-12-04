@@ -66,15 +66,15 @@ pub(crate) fn look_uniforms(look: Option<&FilmLook>) -> LookUniforms {
 /// tone map (0 where an area has no layer).
 pub fn area_tone(engine: &EngineInner) -> [AreaTone; MAX_AREAS] {
     std::array::from_fn(|i| {
-        engine.area_layers.get(i).and_then(Option::as_ref).and_then(|l| l.look.as_ref()).map_or_else(AreaTone::default, |l| l.tone)
+        engine.develop.area_layers.get(i).and_then(Option::as_ref).and_then(|l| l.look.as_ref()).map_or_else(AreaTone::default, |l| l.tone)
     })
 }
 
 /// Whether tone on scene data changes anything: the photo's sliders, or
 /// any area (an area whose values are all 0 changes nothing, pixel by pixel).
 pub fn scene_is_active(engine: &EngineInner) -> bool {
-    engine.working_space.is_some()
-        && (engine.develop_tone.is_some_and(|t| !t.is_identity()) || engine.areas.as_ref().is_some_and(|a| a.len() >= STRIDE))
+    engine.develop.working_space.is_some()
+        && (engine.develop.tone().is_some_and(|t| !t.is_identity()) || !engine.develop.areas.is_empty())
 }
 
 /// The tone shader's uniforms for `raw` (the profile's part; `None` for a
@@ -97,9 +97,9 @@ pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams
     let (top, slope) = curve.map_or((1.0, 0.0), |c| curve_top(&lopsy_core::tone::curve_at_amount(c, amount)));
     let tables = active_tables(engine, raw);
     let prophoto = lopsy_core::dcp::prophoto_matrices();
-    let sliders = engine.develop_tone.unwrap_or_default();
+    let sliders = engine.develop.tone().unwrap_or_default();
     let tone = sliders.tone();
-    let areas = engine.areas.as_deref().filter(|_| engine.working_space.is_some()).unwrap_or(&[]);
+    let areas = if engine.develop.working_space.is_some() { engine.develop.area_values() } else { Vec::new() };
     let (knots, rows) = shader_tables();
     let area_tone: Vec<f32> = area_tone(engine).iter().flat_map(|t| [t.whites, t.blacks, 0.0, 0.0]).collect();
     ToneParams {
@@ -122,7 +122,7 @@ pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams
         tone_consts: [CONTRAST_STOPS, MIN_SLOPE, TONE_FLOOR, MIDDLE_GREY],
         knots: Vec4Array::from_floats(&knots),
         rows: Vec4Array::from_floats(&rows),
-        areas: Vec4Array::from_floats(areas),
+        areas: Vec4Array::from_floats(&areas),
         area_count: (areas.len() / STRIDE) as i32,
         area_tone: Vec4Array::from_floats(&area_tone),
         region: engine.region_uniform(),
@@ -171,7 +171,7 @@ fn fold_raw_step(mut p: ToneParams, state: &RawDevelopState) -> ToneParams {
 /// document's, with its texture on the GPU.
 fn active_tables<'a>(engine: &'a EngineInner, raw: Option<&RawDevelopState>) -> Option<&'a camera_profile::CameraProfileState> {
     raw?;
-    engine.camera_profile.as_ref().filter(|p| p.texture.is_some_and(|t| engine.gpu().has_texture(t)))
+    engine.develop.camera_profile.as_ref().filter(|p| p.texture.is_some_and(|t| engine.gpu().has_texture(t)))
 }
 
 /// The tone pass over `source` for a RAW document with `state`, with

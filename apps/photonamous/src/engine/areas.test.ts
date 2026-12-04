@@ -175,7 +175,7 @@ describe('linearAreaLayerValues', () => {
     expect(values?.look?.length).toBe(45);
     expect(values?.look?.[0]).toBe(25);
     expect(values?.curvesKey).toBe('');
-    expect(values?.curves()).toBeNull();
+    expect(values?.curves).toBeNull();
     expect(Array.from(values?.look?.slice(27) ?? []).some((v) => v !== 0)).toBe(true);
     const before = linearAreaLayerKey(values ?? null);
     const lifted = areaWith({ 'areas.a1.fx.tone.whites': 25, 'areas.a1.fx.colorGrading.global.saturation': 40 });

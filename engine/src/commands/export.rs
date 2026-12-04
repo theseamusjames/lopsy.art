@@ -51,7 +51,7 @@ fn export_16_to(engine: &mut EngineInner, pixels_in: u8, file_in: u8, encode: En
     // With the working space on, the output step renders straight into the
     // file's space on the GPU, so the composite is already `to` and a
     // second conversion here would be wrong.
-    if engine.working_space.is_some() {
+    if engine.develop.working_space.is_some() {
         return compositor::composite_for_export_u16_to(engine, target).and_then(move |pixels| encode(&pixels, doc_w, doc_h, to));
     }
     compositor::composite_for_export_u16(engine).and_then(move |mut pixels| {

@@ -12,7 +12,7 @@
  */
 
 import type { ResolvedDetail } from '@lopsy/photos-core/library/detail-defaults';
-import type { Recipe, RecipeFields } from '@lopsy/photos-core/library/recipe';
+import type { RecipeFields } from '@lopsy/photos-core/library/recipe';
 
 /** `[amount, radius, edges, nrLuminance, nrColor, nrDetail, pixelScale]`. */
 export function detailValues(detail: ResolvedDetail, pixelScale: number): Float32Array | null {
@@ -38,16 +38,4 @@ export function defringeValues(recipe: RecipeFields, pixelScale: number): Float3
   const d = recipe.defringe;
   if (d.purple === 0 && d.green === 0) return null;
   return Float32Array.from([d.purple, d.purpleHue, d.purpleWidth, d.green, d.greenHue, d.greenWidth, pixelScale]);
-}
-
-/** Changes whenever the detail, local contrast or defringe sent to the engine would. */
-export function detailKey(detail: ResolvedDetail, recipe: Pick<Recipe, 'localContrast' | 'defringe'>, pixelScale: number): string {
-  const l = recipe.localContrast;
-  const d = recipe.defringe;
-  return [
-    detail.amount, detail.radius, detail.edges, detail.luminance, detail.color, detail.detail,
-    l.large, l.small, l.haze,
-    d.purple, d.purpleHue, d.purpleWidth, d.green, d.greenHue, d.greenWidth,
-    pixelScale,
-  ].join(',');
 }

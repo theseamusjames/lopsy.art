@@ -129,7 +129,7 @@ fn a_raw_step_folded_into_the_tone_pass_keeps_no_scene_image() {
         noise: None,
     };
     let json = serde_json::to_string(&settings).expect("settings");
-    commands::develop::set_raw_develop_json(&mut engine, &json).expect("RAW develop");
+    commands::develop::set_raw_develop_json_whole(&mut engine, &json).expect("RAW develop");
     assert!(raw_step_folds(&engine), "only the RAW step before the tone pass");
     let folded = frame(&mut engine);
     assert_eq!(folded, frame(&mut engine), "the same frame twice");

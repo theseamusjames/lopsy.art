@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  COLOR_CURVES,
   DEFAULT_RECIPE,
   HUE_BANDS,
   MAX_AREAS,
@@ -18,7 +19,8 @@ import {
   RECIPE_RANGES,
 } from '@lopsy/photos-core/library/recipe';
 import { AREA_FLOATS, COMPONENT_FLOATS, MAX_SMOOTH_SIGMA, MAX_SMOOTH_TAPS } from './areas';
-import { CURVE_TABLE_ENTRIES } from './curves';
+import { CURVE_TABLE_ENTRIES, prepareCurve, type CurvePoint } from './curves';
+import { buildColorCurveTable } from './color-curves';
 import { defringeValues } from './detail-controls';
 import {
   ALL_CURVES_LEN,
@@ -124,5 +126,40 @@ describe('the bridge layouts match the engine', () => {
         expect(got.h, `${srgb8} h`).toBeCloseTo(hue, 2);
       }
     }
+  });
+});
+
+describe('the curves the engine samples are the ones the editors draw', () => {
+  it('point and colour curves, through curveTables', async () => {
+    const engine = await loadEngineForTests();
+    const identity = [{ x: 0, y: 0 }, { x: 1, y: 1 }];
+    const luminance = [{ x: 0, y: 0.1 }, { x: 0.5, y: 0.5 }, { x: 1, y: 0.9 }];
+    const red = [{ x: 0, y: 0 }, { x: 0.3, y: 0.45 }, { x: 0.7, y: 0.6 }, { x: 1, y: 1 }];
+    const color: Record<(typeof COLOR_CURVES)[number], CurvePoint[]> = {
+      hueByHue: [{ x: 0.1, y: 0.7 }, { x: 0.4, y: 0.5 }, { x: 0.8, y: 0.3 }],
+      saturationByHue: [],
+      lightnessByHue: [{ x: 0.5, y: 0.8 }],
+      saturationByLightness: [{ x: 0, y: 0.5 }, { x: 0.3, y: 0.8 }, { x: 0.6, y: 0.2 }, { x: 1, y: 0.5 }],
+    };
+    const tables = engine.curveTables(JSON.stringify({ luminance, red, green: identity, blue: identity, ...color }));
+    expect(tables.length).toBe(ALL_CURVES_LEN);
+    const n = CURVE_TABLE_ENTRIES;
+    const worst = (k: number, expected: (i: number) => number) => {
+      let most = 0;
+      for (let i = 0; i < n; i++) most = Math.max(most, Math.abs((tables[k * n + i] ?? NaN) - expected(i)));
+      return most;
+    };
+    [luminance, red, identity, identity].forEach((points, k) => {
+      const at = prepareCurve(points);
+      expect(worst(k, (i) => Math.fround(at(i / (n - 1)))), `point curve ${k}`).toBeLessThan(1e-6);
+    });
+    // The identity is exactly i / 4095, which the engine skips.
+    expect(worst(2, (i) => Math.fround(i / (n - 1)))).toBe(0);
+    COLOR_CURVES.forEach((curve, k) => {
+      const drawn = buildColorCurveTable(curve, color[curve]);
+      expect(worst(4 + k, (i) => drawn[i] ?? NaN), curve).toBeLessThan(1e-6);
+    });
+    // Neutral colour curves send no tables of their own.
+    expect(engine.curveTables(JSON.stringify({ luminance, red, green: identity, blue: identity })).length).toBe(CURVES_LEN);
   });
 });

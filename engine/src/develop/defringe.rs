@@ -27,7 +27,7 @@ use crate::gpu::texture_pool::TextureHandle;
 
 /// Whether the stage draws: the working space on and either amount above 0.
 pub fn draws(engine: &EngineInner) -> bool {
-    engine.working_space.is_some() && engine.defringe.is_some_and(|s| s.draws())
+    engine.develop.working_space.is_some() && engine.develop.defringe().is_some_and(|s| s.draws())
 }
 
 /// Defringe over the composite, when it draws.
@@ -35,7 +35,7 @@ pub fn apply(engine: &mut EngineInner) -> Result<(), String> {
     if !draws(engine) {
         return Ok(());
     }
-    let Some(s) = engine.defringe else { return Ok(()) };
+    let Some(s) = engine.develop.defringe() else { return Ok(()) };
     run(engine, &s)
 }
 

@@ -406,28 +406,40 @@
 //!   black and white mix, 8 whole numbers from the colours of the same scene
 //!   image (`lopsy_core::bw_mix::auto_mix`).
 //!
+//! The photo's own stages are set whole: `setDevelopParams(engine, json)`
+//! (`lopsy_core::develop_params`; `commands::develop::set_develop_params`),
+//! every stage below in one JSON object, each in the float layout listed
+//! here (the curves as points, sampled by the engine, `lopsy_core::curve`).
+//! A stage left out is off; all of it is checked before anything changes;
+//! the engine compares each stage with what it holds and sets only what
+//! differs, and returns whether anything did. `curveTables(json)` gives
+//! the tables it samples from the curves.
+//!
 //! Tone, colour and curves with the working space (`develop.rs`; all zeros
-//! is the identity, and each acts only with the working space):
-//! - `setDevelopTone(engine, Float32Array(8))`: exposure EV, temperature,
+//! is the identity, and each acts only with the working space: the engine
+//! refuses them without it):
+//! - `tone`, 8 floats: exposure EV, temperature,
 //!   tint, contrast, highlights, shadows, whites, blacks (recipe units:
 //!   exposure clamped to ±10 EV, temperature and tint to ±200,
 //!   `scene_tone::WB_SLIDER_END`, the rest to ±150, `scene_tone::SLIDER_END`);
 //!   exposure, temperature and tint 0 for a RAW photo.
-//! - `setDevelopLook(engine, Float32Array(44))`: vibrance and saturation
+//! - `look`, 44 floats: vibrance and saturation
 //!   (−100..150), Color by hue's 24 (hue and luminance ±150, saturation
 //!   −100..150), a grade's 18 (as compiled, not clamped).
-//! - `setDevelopMonochrome(engine, Float32Array(9))`: black and white with
+//! - `mono`, 9 floats: black and white with
 //!   a mix in place of the look's colour step, the base (0 OkLab lightness,
 //!   1 Rec. 2020 luminance) and eight bands (−100..100,
-//!   `lopsy_core::bw_mix`); `clearDevelopMonochrome(engine)`.
-//! - `setDevelopCurves(engine, Float32Array(16384))`: master, red, green,
-//!   blue, 4096 entries each; or `Float32Array(32768)`, those and then the
-//!   colour curves (hue by hue, saturation by hue, lightness by hue,
-//!   saturation by lightness; 0.5 is neutral); `clearDevelopCurves(engine)`.
+//!   `lopsy_core::bw_mix`).
+//! - `curves`: the recipe's points, `{luminance, red, green, blue,
+//!   hueByHue, saturationByHue, lightnessByHue, saturationByLightness}`,
+//!   each `[{x, y}]`; the engine samples master, red, green and blue at
+//!   4096 entries each, and the colour curves (0.5 is neutral) after them
+//!   when one is bent.
 //! - `setDevelopAreaLook(engine, index, Float32Array(45))`: an area layer's
 //!   whites and blacks (±150), vibrance (−100..150), Color by hue's 24, a
 //!   grade's 18;
-//!   `setDevelopAreaCurves(engine, index, Float32Array(16384 or 32768))`.
+//!   `setDevelopAreaCurves(engine, index, json)`, the area's curves as
+//!   `setDevelopParams`' `curves`.
 //!
 //! With the working space these older calls change nothing (they still
 //! work without it): Lopsy's image adjustments (`setImageExposure` …
@@ -442,10 +454,10 @@
 //! `clearImageColorGrading` (Lopsy's 18 floats, on the document's image
 //! adjustments).
 //!
-//! Detail: `setImageDetail` / `clearImageDetail` (7 floats: sharpening
+//! Detail: `detail` (7 floats: sharpening
 //! 0..150, radius, edges 0..150, noise reduction's luminance 0..150 (past
 //! 100 a wider range, the mix whole), colour and keep detail 0..100),
-//! `setImageLocalContrast` / `clearImageLocalContrast` (4 floats: large and
+//! `localContrast` (4 floats: large and
 //! small details −100..150, haze −150..100, pixel scale). With the
 //! working space the same values drive 2n (noise reduction), 2h (haze) and
 //! the linear 4 (large and small details); their layouts are unchanged. In
@@ -455,10 +467,10 @@
 //! finest levels' share (`lopsy_core::denoise`, "What each slider does").
 //!
 //! Defringe (`develop.rs`; `lopsy_core::defringe`; working space only):
-//! `setDevelopDefringe(engine, Float32Array(7))`: purple amount (0..100),
+//! `defringe`, 7 floats: purple amount (0..100),
 //! hue (OkLCh degrees, the range's centre, 240..360) and width (10..120),
 //! green's three (hue 90..210), the pixel scale; held to those ranges; both
-//! amounts 0 runs nothing. `clearDevelopDefringe(engine)`.
+//! amounts 0 runs nothing.
 //!
 //! Spot fixes (`hosts/wasm/src/api/spots.rs`, `commands::spots`;
 //! `lopsy_core::spots` has the layout): `setDevelopSpots(engine, values)`,
@@ -488,7 +500,7 @@
 //! `setImageAreaLocalContrast`, `setImageAreaFinish`, each with its
 //! document-wide twin's values; `clearImageAreaLayer(engine, index)`.
 //!
-//! Finish: `setImageFinish` / `clearImageFinish` (9 floats; grain's amount
+//! Finish: `finish` (9 floats; grain's amount
 //! and size 0..150, the vignette's controls and roughness to 100; the last
 //! is `grainScale`, document pixels per pixel of the frame grain is sized
 //! on, which may be more than 1: `lopsy_core::finish`).
@@ -639,6 +651,7 @@ pub mod output;
 pub mod print_preview;
 pub mod scene_cache;
 pub mod spots;
+pub mod state;
 pub mod strokes;
 pub mod tile;
 pub mod tone;
@@ -746,7 +759,7 @@ pub fn pass<'a>(
     source: TextureHandle,
     state: &RawDevelopState,
 ) -> Pass<'a, RawDevelopParams> {
-    let pass = engine.pass(program, params(state, engine.working_space.is_some())).texture("u_tex", source);
+    let pass = engine.pass(program, params(state, engine.develop.working_space.is_some())).texture("u_tex", source);
     match state.curve_texture.filter(|&h| engine.gpu().has_texture(h)) {
         Some(lut) => pass.texture("u_curveLut", lut),
         None => pass,
