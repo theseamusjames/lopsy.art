@@ -307,13 +307,17 @@ export function applyTextSetting<K extends keyof TextSettings>(key: K, value: Te
 /**
  * Point text is aligned about its anchor, so moving the anchor across the
  * block keeps the text being edited in place while its lines realign (the
- * committed-layer equivalent is `alignChangeAnchorShift`).
+ * committed-layer equivalent is `alignChangeAnchorShift`). Text still being
+ * typed after the click that made it keeps its anchor on that click point
+ * instead: the click says where the text goes, as when Align is picked
+ * before clicking.
  */
 function keepEditedBlockInPlace(from: TextAlign, to: TextAlign): void {
   const ui = useUIStore.getState();
   const editing = ui.textEditing;
   const engine = getEngine();
   if (!editing || !engine || from === to || editing.text.length === 0) return;
+  if (editing.isNew) return;
   if (!isPointTextLayout(editing.bounds.width, useToolSettingsStore.getState().settings.text.vertical)) return;
   const layer = useEditorStore.getState().document.layers.find((l) => l.id === editing.layerId);
   if (layer?.type === 'text' && layer.pathId) return;

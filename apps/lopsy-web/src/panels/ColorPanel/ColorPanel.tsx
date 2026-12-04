@@ -105,6 +105,7 @@ export function ColorPanel() {
             <div className={styles.foreground}>
               <ColorSwatch
                 color={foregroundColor}
+                label="Foreground color"
                 size="md"
                 isActive={!editingBg}
                 onClick={() => setEditingBg(false)}
@@ -113,6 +114,7 @@ export function ColorPanel() {
             <div className={styles.background}>
               <ColorSwatch
                 color={backgroundColor}
+                label="Background color"
                 size="sm"
                 isActive={editingBg}
                 onClick={() => setEditingBg(true)}

@@ -295,68 +295,219 @@ const CORNER_PROBE = 8;
 const HANDLE_FRACTION = 1 / 3;
 
 /**
+ * A segment counts as a straight run beside a smooth vertex when its traced
+ * contour strays at most this far (px) from its chord...
+ */
+const STRAIGHT_MAX_DEVIATION = 1;
+
+/**
+ * ...and it is at least this many times longer than the segment on the
+ * vertex's other side. Douglas-Peucker leaves long chords only where the
+ * contour really is straight; on a curve, neighbouring chords are of similar
+ * length, so a curve's vertex keeps its bisected tangent.
+ */
+const STRAIGHT_LENGTH_RATIO = 2;
+
+/** How many pixel steps off the line the tangent-point estimate fits. */
+const TANGENT_FIT_STEPS = 4;
+
+/** Which side of a smooth vertex is a straight run, if either (#1954). */
+type StraightSide = 'in' | 'out' | null;
+
+/**
  * Build closed-path anchors from the simplified vertices. Corners get
  * handles lying on their adjacent edges (so straight runs stay straight);
  * smooth vertices get collinear handles along the bisected tangent. Every
  * handle is a third of the segment it belongs to, so it cannot reach past
  * the neighbouring anchor the way chord-length Catmull-Rom handles do.
+ *
+ * A smooth vertex where a straight run meets a curve tangentially (a
+ * round-topped arch) takes the run's direction as its tangent instead of
+ * the bisector, and moves along the run to where the curve leaves it: a
+ * bisected tangent tilts the long straight side's handle off the line and
+ * bows the whole edge outward (#1954).
  */
 function fitAnchors(contour: Point[], vertexIndices: number[]): PathAnchor[] {
-  const n = contour.length;
   const m = vertexIndices.length;
-  const anchors: PathAnchor[] = [];
+  const points = vertexIndices.map((idx) => ({ ...contour[idx]! }));
+  const corners = vertexIndices.map((_, i) => isVertexCorner(contour, vertexIndices, i));
+  const straightSides = vertexIndices.map((_, i) =>
+    corners[i] ? null : straightSideAt(contour, vertexIndices, i),
+  );
 
   for (let i = 0; i < m; i++) {
-    const prevIdx = vertexIndices[(i - 1 + m) % m]!;
-    const currIdx = vertexIndices[i]!;
-    const nextIdx = vertexIndices[(i + 1) % m]!;
-    const prev = contour[prevIdx]!;
-    const curr = contour[currIdx]!;
-    const next = contour[nextIdx]!;
-
-    const inX = curr.x - prev.x;
-    const inY = curr.y - prev.y;
-    const outX = next.x - curr.x;
-    const outY = next.y - curr.y;
-    const inLen = Math.hypot(inX, inY);
-    const outLen = Math.hypot(outX, outY);
-
-    const point = { x: curr.x, y: curr.y };
-    if (inLen === 0 || outLen === 0) {
-      anchors.push({ point, handleIn: null, handleOut: null });
-      continue;
-    }
-
-    const stepsBack = (currIdx - prevIdx + n) % n || n;
-    const stepsFwd = (nextIdx - currIdx + n) % n || n;
-    if (isCorner(contour, currIdx, stepsBack, stepsFwd)) {
-      anchors.push({
-        point,
-        handleIn: { x: curr.x - inX * HANDLE_FRACTION, y: curr.y - inY * HANDLE_FRACTION },
-        handleOut: { x: curr.x + outX * HANDLE_FRACTION, y: curr.y + outY * HANDLE_FRACTION },
-      });
-      continue;
-    }
-
-    let tx = inX / inLen + outX / outLen;
-    let ty = inY / inLen + outY / outLen;
-    const tLen = Math.hypot(tx, ty);
-    if (tLen === 0) {
-      anchors.push({ point, handleIn: null, handleOut: null });
-      continue;
-    }
-    tx /= tLen;
-    ty /= tLen;
-    const hIn = inLen * HANDLE_FRACTION;
-    const hOut = outLen * HANDLE_FRACTION;
-    anchors.push({
-      point,
-      handleIn: { x: curr.x - tx * hIn, y: curr.y - ty * hIn },
-      handleOut: { x: curr.x + tx * hOut, y: curr.y + ty * hOut },
-    });
+    const side = straightSides[i];
+    if (side) points[i] = tangentPoint(contour, vertexIndices, i, side);
   }
 
+  const anchors: PathAnchor[] = [];
+  for (let i = 0; i < m; i++) {
+    const prev = points[(i - 1 + m) % m]!;
+    const curr = points[i]!;
+    const next = points[(i + 1) % m]!;
+    anchors.push(fitAnchor(prev, curr, next, corners[i]!, straightSides[i]!));
+  }
   return anchors;
+}
+
+function fitAnchor(
+  prev: Point,
+  curr: Point,
+  next: Point,
+  isCornerVertex: boolean,
+  straightSide: StraightSide,
+): PathAnchor {
+  const inX = curr.x - prev.x;
+  const inY = curr.y - prev.y;
+  const outX = next.x - curr.x;
+  const outY = next.y - curr.y;
+  const inLen = Math.hypot(inX, inY);
+  const outLen = Math.hypot(outX, outY);
+
+  const point = { x: curr.x, y: curr.y };
+  if (inLen === 0 || outLen === 0) return { point, handleIn: null, handleOut: null };
+
+  if (isCornerVertex) {
+    return {
+      point,
+      handleIn: { x: curr.x - inX * HANDLE_FRACTION, y: curr.y - inY * HANDLE_FRACTION },
+      handleOut: { x: curr.x + outX * HANDLE_FRACTION, y: curr.y + outY * HANDLE_FRACTION },
+    };
+  }
+
+  let tx: number;
+  let ty: number;
+  if (straightSide === 'in') {
+    tx = inX;
+    ty = inY;
+  } else if (straightSide === 'out') {
+    tx = outX;
+    ty = outY;
+  } else {
+    tx = inX / inLen + outX / outLen;
+    ty = inY / inLen + outY / outLen;
+  }
+  const tLen = Math.hypot(tx, ty);
+  if (tLen === 0) return { point, handleIn: null, handleOut: null };
+  tx /= tLen;
+  ty /= tLen;
+  const hIn = inLen * HANDLE_FRACTION;
+  const hOut = outLen * HANDLE_FRACTION;
+  return {
+    point,
+    handleIn: { x: curr.x - tx * hIn, y: curr.y - ty * hIn },
+    handleOut: { x: curr.x + tx * hOut, y: curr.y + ty * hOut },
+  };
+}
+
+function isVertexCorner(contour: Point[], vertexIndices: number[], i: number): boolean {
+  const n = contour.length;
+  const m = vertexIndices.length;
+  const prevIdx = vertexIndices[(i - 1 + m) % m]!;
+  const currIdx = vertexIndices[i]!;
+  const nextIdx = vertexIndices[(i + 1) % m]!;
+  const stepsBack = (currIdx - prevIdx + n) % n || n;
+  const stepsFwd = (nextIdx - currIdx + n) % n || n;
+  return isCorner(contour, currIdx, stepsBack, stepsFwd);
+}
+
+function straightSideAt(contour: Point[], vertexIndices: number[], i: number): StraightSide {
+  const m = vertexIndices.length;
+  if (m < 3) return null;
+  const prevIdx = vertexIndices[(i - 1 + m) % m]!;
+  const currIdx = vertexIndices[i]!;
+  const nextIdx = vertexIndices[(i + 1) % m]!;
+  const inLen = chordLength(contour, prevIdx, currIdx);
+  const outLen = chordLength(contour, currIdx, nextIdx);
+  if (inLen >= STRAIGHT_LENGTH_RATIO * outLen && isStraightRun(contour, prevIdx, currIdx)) {
+    return 'in';
+  }
+  if (outLen >= STRAIGHT_LENGTH_RATIO * inLen && isStraightRun(contour, currIdx, nextIdx)) {
+    return 'out';
+  }
+  return null;
+}
+
+function chordLength(contour: Point[], from: number, to: number): number {
+  const a = contour[from]!;
+  const b = contour[to]!;
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+/** Whether the contour from index `from` to `to` (cyclic) hugs its chord. */
+function isStraightRun(contour: Point[], from: number, to: number): boolean {
+  const n = contour.length;
+  const a = contour[from]!;
+  const b = contour[to]!;
+  const span = (to - from + n) % n;
+  for (let k = 1; k < span; k++) {
+    if (perpendicularDistance(contour[(from + k) % n]!, a, b) > STRAIGHT_MAX_DEVIATION) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Where a curve leaves an axis-aligned straight run, estimated from the
+ * pixel stairs it climbs off the line. Near the tangent point a curve of
+ * radius R sits d = t² / 2R off the line, and the traced contour steps one
+ * pixel further off each time the curve crosses a pixel centre, at
+ * d = k + 0.5. So sqrt(2k + 1) is linear in t along the line, and its zero
+ * is the tangent point. The simplifier keeps the first stair corner, up to
+ * sqrt(R) px short of it (14 px on a 200 px radius).
+ */
+function tangentPoint(
+  contour: Point[],
+  vertexIndices: number[],
+  i: number,
+  side: 'in' | 'out',
+): Point {
+  const n = contour.length;
+  const m = vertexIndices.length;
+  const currIdx = vertexIndices[i]!;
+  const curr = contour[currIdx]!;
+  const lineEndIdx = vertexIndices[side === 'in' ? (i - 1 + m) % m : (i + 1) % m]!;
+  const curveEndIdx = vertexIndices[side === 'in' ? (i + 1) % m : (i - 1 + m) % m]!;
+  const lineEnd = contour[lineEndIdx]!;
+  const isVertical = lineEnd.x === curr.x;
+  if (!isVertical && lineEnd.y !== curr.y) return curr;
+
+  const lineLen = Math.hypot(lineEnd.x - curr.x, lineEnd.y - curr.y);
+  const ux = (curr.x - lineEnd.x) / lineLen;
+  const uy = (curr.y - lineEnd.y) / lineLen;
+  const dir = side === 'in' ? 1 : -1;
+  const curveSteps = ((curveEndIdx - currIdx) * dir + n) % n;
+
+  const ts: number[] = [];
+  const ys: number[] = [];
+  let level = 0;
+  for (let k = 1; k <= curveSteps && ts.length < TANGENT_FIT_STEPS; k++) {
+    const p = contour[(currIdx + k * dir + n) % n]!;
+    const offset = Math.abs(isVertical ? p.x - curr.x : p.y - curr.y);
+    if (offset < level) break;
+    if (offset === level) continue;
+    if (offset !== level + 1) break;
+    ts.push((p.x - curr.x) * ux + (p.y - curr.y) * uy);
+    ys.push(Math.sqrt(2 * level + 1));
+    level = offset;
+  }
+  if (ts.length < 2) return curr;
+
+  const count = ts.length;
+  const meanT = ts.reduce((s, t) => s + t, 0) / count;
+  const meanY = ys.reduce((s, y) => s + y, 0) / count;
+  let cov = 0;
+  let varT = 0;
+  for (let k = 0; k < count; k++) {
+    cov += (ts[k]! - meanT) * (ys[k]! - meanY);
+    varT += (ts[k]! - meanT) ** 2;
+  }
+  if (varT === 0 || cov <= 0) return curr;
+  const slope = cov / varT;
+  const t0 = meanT - meanY / slope;
+  const shift = Math.max(-lineLen * HANDLE_FRACTION, Math.min(ts[0]!, t0));
+  return { x: Math.round((curr.x + ux * shift) * 2) / 2, y: Math.round((curr.y + uy * shift) * 2) / 2 };
 }
 
 /**

@@ -137,6 +137,7 @@ export function ShapeOptions() {
         {shapeFillColor ? (
           <ColorSwatch
             color={shapeFillColor}
+            label="Fill color"
             size="sm"
             onClick={() => setOpenPopover(openPopover === 'fill' ? null : 'fill')}
             onDoubleClick={() => {
@@ -176,6 +177,7 @@ export function ShapeOptions() {
         {shapeStrokeColor ? (
           <ColorSwatch
             color={shapeStrokeColor}
+            label="Stroke color"
             size="sm"
             onClick={() => setOpenPopover(openPopover === 'stroke' ? null : 'stroke')}
             onDoubleClick={() => {

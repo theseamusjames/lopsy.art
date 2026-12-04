@@ -55,14 +55,26 @@ export interface RulerStep {
   readonly px: number;
 }
 
+/** The next interval up from `units`: halving inch fractions double; everything else steps 1-2-5. */
+function nextStepUp(units: number, unit: RulerUnit): number {
+  if (unit === 'in' && units < 1) return units * 2;
+  const mag = Math.pow(10, Math.floor(Math.log10(units) + 1e-9));
+  const norm = Math.round(units / mag);
+  if (norm < 2) return mag * 2;
+  if (norm < 5) return mag * 5;
+  return mag * 10;
+}
+
 /**
  * Labelled tick interval: the largest "round" value whose ticks land at most
  * ~50 screen px apart. Rounds down through 1-2-5 × 10ⁿ in the ruler's own
  * unit — so a millimetre ruler labels 10, 20, 50 mm and never 28.35 — with
  * inches below one taking the binary fractions instead. Pixels never go
- * below one whole pixel.
+ * below one whole pixel. When that interval leaves less than `minSpacingPx`
+ * screen px between ticks (the widest label plus a gap), it steps up until
+ * the labels fit, so four-digit labels never run together.
  */
-export function rulerStep(unit: RulerUnit, zoom: number, dpi: number): RulerStep {
+export function rulerStep(unit: RulerUnit, zoom: number, dpi: number, minSpacingPx = 0): RulerStep {
   const ppu = pixelsPerUnit(unit, dpi);
   const target = 50 / zoom / ppu;
   let units: number;
@@ -72,6 +84,7 @@ export function rulerStep(unit: RulerUnit, zoom: number, dpi: number): RulerStep
     units = niceStepBelow(target);
     if (unit === 'px' && units < 1) units = 1;
   }
+  while (units * ppu * zoom < minSpacingPx) units = nextStepUp(units, unit);
   return { units, px: units * ppu };
 }
 
