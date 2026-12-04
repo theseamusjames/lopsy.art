@@ -5,7 +5,11 @@
 //!
 //! The frame is not part of the develop chain: it is drawn over the
 //! picture after the output step, in the file's own encoding, when an
-//! export or its preview asks for it (`setExportFrame`). The photo's pixels
+//! export or its preview asks for it (`setExportFrame`). Where the frame
+//! covers part of a pixel of the photo, the two are mixed as sRGB-encoded
+//! values, also in an HDR file's picture, which holds linear light
+//! ([`blend`]): the SDR and HDR pictures of one gain-map file then agree at
+//! the frame's soft edges. The photo's pixels
 //! are not resampled by it: the photo arrives at the size of its rectangle
 //! and each of its pixels lands on one pixel of the canvas.
 //!
@@ -81,7 +85,7 @@
 
 use crate::finish::hash;
 use crate::output::{encode, OutputTarget, Transfer};
-use crate::colorimetry::{apply, conversion, srgb_decode, Gamut};
+use crate::colorimetry::{apply, conversion, srgb_decode, srgb_encode, Gamut};
 
 /// Floats `setExportFrame` takes.
 pub const VALUES_LEN: usize = 20;
@@ -196,6 +200,7 @@ impl Frame {
             background: colour_for(target, self.background),
             border: colour_for(target, self.border_color),
             border_uneven: self.uneven_steps().map(|c| colour_for(target, c)),
+            linear: target.transfer() == Transfer::Linear,
         }
     }
 
@@ -211,7 +216,7 @@ impl Frame {
     /// The frame's colours as they are: for a picture that holds
     /// sRGB-encoded values.
     pub fn colours(&self) -> Colours {
-        Colours { background: self.background, border: self.border_color, border_uneven: self.uneven_steps() }
+        Colours { background: self.background, border: self.border_color, border_uneven: self.uneven_steps(), linear: false }
     }
 }
 
@@ -224,6 +229,11 @@ pub struct Colours {
     /// colours from the darkest it gets to the lightest, moved as sRGB
     /// values and then taken to the picture's encoding.
     pub border_uneven: [[f32; 3]; UNEVEN_STEPS],
+    /// The picture holds linear light (an HDR file's). The photo and the
+    /// frame are then mixed as sRGB-encoded values ([`blend`]), as they are
+    /// in an SDR picture, so that an edge the frame softens is the same
+    /// in both.
+    pub linear: bool,
 }
 
 impl Colours {
@@ -266,6 +276,24 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
 
 fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+
+/// The photo's colour `under` with the frame's `colour` over it, covering
+/// `cover` of the pixel. In a picture of linear light (`linear`) the two
+/// are mixed as sRGB-encoded values (the curve extended past 0 and 1) and
+/// the result decoded, as an SDR picture mixes them: mixed in linear light
+/// instead, the soft edge of a film edge was much brighter in an HDR file
+/// than in the SDR picture of the same file, and a gain map between the two
+/// held a ring of gains of up to two stops there, which set the file's
+/// headroom.
+pub fn blend(under: [f32; 3], colour: [f32; 3], cover: f32, linear: bool) -> [f32; 3] {
+    if !linear || cover <= 0.0 {
+        return mix(under, colour, cover);
+    }
+    if cover >= 1.0 {
+        return colour;
+    }
+    mix(under.map(srgb_encode), colour.map(srgb_encode), cover).map(srgb_decode)
 }
 
 /// The signed distance from `p` to the rounded rectangle `rect` (x, y,
@@ -362,7 +390,7 @@ pub fn frame_reference(photo: &[f32], frame: &Frame, colours: &Colours) -> Vec<f
             let p = [x as f32 + 0.5, y as f32 + 0.5];
             let (colour, cover) = frame_at(frame, colours, p);
             let under = texel(x as isize - ox, y as isize - oy);
-            let c = mix(under, colour, cover);
+            let c = blend(under, colour, cover, colours.linear);
             let i = (y * cw + x) * 4;
             out[i..i + 3].copy_from_slice(&c);
             out[i + 3] = 1.0;
@@ -517,6 +545,45 @@ mod tests {
         // An sRGB picture's border is moved exactly as before.
         let (colour, _) = frame_at(&frame, &sdr, [40.5, 1000.5]);
         assert!((colour[0] - 0.043).abs() <= UNEVEN_END + 1e-6 && colour[0] != 0.043);
+    }
+
+    /// A gain-map file's two pictures, framed with a film edge: an SDR one
+    /// (sRGB-encoded) and an HDR one (linear Rec. 2020) whose photo is
+    /// twice as bright, a gain of one stop. At the soft edge each channel's
+    /// gain stays between the frame's (none) and the photo's: before the
+    /// frame was mixed as encoded values in the HDR picture too, the edge
+    /// held gains of up to two stops, a ring that set the file's headroom.
+    #[test]
+    fn a_film_edge_has_no_ring_of_gains_between_the_sdr_and_hdr_pictures() {
+        let v = [400.0, 300.0, 20.0, 20.0, 360.0, 260.0, 0.0, 0.0, 400.0, 300.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.043, 0.043, 0.047, 1.0, 3.0];
+        let frame = Frame::from_values(&v).unwrap();
+        let (pw, ph) = frame.photo_size();
+        // A blue sky as the SDR picture holds it, and its HDR rendition: each channel twice the light.
+        let sky_encoded = [0.47f32, 0.65, 1.0];
+        let sky_linear = sky_encoded.map(srgb_decode);
+        let to_2020 = conversion(Gamut::Srgb, Gamut::Rec2020);
+        let hdr_sky = apply(&to_2020, sky_linear.map(|c| 2.0 * c));
+        let photo = |c: [f32; 3]| -> Vec<f32> { (0..pw * ph).flat_map(|_| [c[0], c[1], c[2], 1.0]).collect() };
+        let sdr = frame_reference(&photo(sky_encoded), &frame, &frame.colours());
+        let hdr = frame_reference(&photo(hdr_sky), &frame, &frame.colours_for(OutputTarget::LinearRec2020));
+        let to_srgb = conversion(Gamut::Rec2020, Gamut::Srgb);
+        let k = 1.0 / 64.0;
+        let (mut worst, mut softened) = (0f32, 0usize);
+        for (s, h) in sdr.chunks_exact(4).zip(hdr.chunks_exact(4)) {
+            let s = [s[0], s[1], s[2]].map(srgb_decode);
+            let h = apply(&to_srgb, [h[0], h[1], h[2]]);
+            // A pixel the photo partly shows through.
+            if s[2] > 0.01 && s[2] < 0.95 * sky_linear[2] {
+                softened += 1;
+            }
+            for c in 0..3 {
+                worst = worst.max(((h[c] + k) / (s[c] + k)).log2());
+            }
+        }
+        assert!(softened > 100, "the film edge softens {softened} pixels");
+        assert!(worst < 1.02, "a channel's gain reaches {worst} stops at the film edge; the photo's is 1");
+        // An SDR picture's frame is mixed exactly as before.
+        assert_eq!(blend([0.5, 0.25, 1.0], [0.0; 3], 0.5, false), [0.25, 0.125, 0.5]);
     }
 
     #[test]

@@ -35,6 +35,7 @@ fn params(frame: &Frame, colours: &Colours, mode: i32) -> FrameParams {
         border_uneven: Vec4Array::from_floats(&uneven),
         seed: frame.seed,
         mode,
+        linear: i32::from(colours.linear),
     }
 }
 

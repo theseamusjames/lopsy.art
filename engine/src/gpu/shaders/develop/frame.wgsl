@@ -20,6 +20,9 @@ struct Params {
     // premultiplied, for the pass to blend. 1: the whole framed picture,
     // the photo read from u_tex texel for texel.
     u_mode: i32,
+    // 1: the picture holds linear light (an HDR file's). The photo and the
+    // frame are mixed as sRGB-encoded values (lopsy_core::frame::blend).
+    u_linear: i32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var u_tex: texture_2d<f32>;
@@ -41,6 +44,8 @@ const GRAIN_CELL: f32 = 0.0012;
 const MOTTLE: f32 = 0.012;
 const MOTTLE_CELL: f32 = 0.22;
 const UNEVEN_END: f32 = GRAIN + MOTTLE;
+
+//#include working_space
 
 fn smoothstep1(e0: f32, e1: f32, x: f32) -> f32 {
     let t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
@@ -146,5 +151,14 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     }
     let texel = clamp(vec2<i32>(floor(local)), vec2<i32>(0), vec2<i32>(size) - 1);
     let under = textureLoad(u_tex, texel, 0).rgb;
-    return vec4<f32>(lerp3(under, colour, cover), 1.0);
+    if (params.u_linear == 0 || cover <= 0.0) {
+        return vec4<f32>(lerp3(under, colour, cover), 1.0);
+    }
+    if (cover >= 1.0) {
+        return vec4<f32>(colour, 1.0);
+    }
+    let underE = vec3<f32>(srgbEncodeExt(under.r), srgbEncodeExt(under.g), srgbEncodeExt(under.b));
+    let colourE = vec3<f32>(srgbEncodeExt(colour.r), srgbEncodeExt(colour.g), srgbEncodeExt(colour.b));
+    let mixed = lerp3(underE, colourE, cover);
+    return vec4<f32>(srgbDecodeExt(mixed.r), srgbDecodeExt(mixed.g), srgbDecodeExt(mixed.b), 1.0);
 }
