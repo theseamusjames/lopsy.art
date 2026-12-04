@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FAST_PICTURE_MS, GpuWork, MAX_WORK_WAIT_MS, SLOW_PICTURE_MS, type WorkSignal } from './gpu-work';
+import { FAST_PICTURE_MS, GpuWork, MAX_WORK_WAIT_MS, SLOW_PICTURE_MS, workSignalFor, type EngineWork, type WorkSignal } from './gpu-work';
 
 /** A GPU that finishes what it was given when the test says so, and a clock the test moves. */
 function fakeGpu(maxWaitMs: number | null = MAX_WORK_WAIT_MS) {
@@ -142,5 +142,52 @@ describe('GpuWork', () => {
     work.dispose();
     expect(gpu.marks[0]?.isReleased).toBe(true);
     expect(work.isPending()).toBe(false);
+  });
+});
+
+describe('workSignalFor', () => {
+  /** The engine's marks as `markGpuWork` and its peers give them, with no GPU. */
+  function engineWork(canMark = true) {
+    const pending = new Set<number>();
+    const released: number[] = [];
+    let next = 0;
+    const work: EngineWork = {
+      mark: () => {
+        if (!canMark) return 0;
+        next += 1;
+        pending.add(next);
+        return next;
+      },
+      isDone: (id) => !pending.has(id),
+      release: (id) => {
+        pending.delete(id);
+        released.push(id);
+      },
+    };
+    return { work, pending, released };
+  }
+
+  it('asks the engine, and answers done once the engine does', () => {
+    const engine = engineWork();
+    const mark = workSignalFor(engine.work, 'webgl').mark();
+    expect(mark?.isDone()).toBe(false);
+    engine.pending.clear();
+    expect(mark?.isDone()).toBe(true);
+  });
+
+  it('releases a mark dropped before it is done', () => {
+    const engine = engineWork();
+    workSignalFor(engine.work, 'wgpu').mark()?.release();
+    expect(engine.released).toEqual([1]);
+    expect(engine.pending.size).toBe(0);
+  });
+
+  it('has no mark where the engine cannot make one', () => {
+    expect(workSignalFor(engineWork(false).work, 'webgl').mark()).toBeNull();
+  });
+
+  it('caps the wait on WebGL only', () => {
+    expect(workSignalFor(engineWork().work, 'webgl').maxWaitMs).toBe(MAX_WORK_WAIT_MS);
+    expect(workSignalFor(engineWork().work, 'wgpu').maxWaitMs).toBeNull();
   });
 });

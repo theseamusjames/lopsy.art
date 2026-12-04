@@ -60,6 +60,12 @@ import initWasm, {
   duplicateLayerTexture,
   getLayerEngineBounds,
   loseGpuDevice,
+  markGpuWork,
+  isGpuWorkDone,
+  releaseGpuWork,
+  hasFloatTargets,
+  drawingBufferSize,
+  setDrawingBufferSpace,
   maxTextureSize,
   prepareLayerTransformTarget,
   clearImageColorGrading,
@@ -1039,14 +1045,6 @@ async function startEngine(canvas: HTMLCanvasElement): Promise<Engine> {
   }
 }
 
-/** Whether the engine on `canvas` renders to float targets, which the working space and the RAW develop stage need (engine/src/develop). */
-function hasFloatTargets(canvas: HTMLCanvasElement): boolean {
-  // The wgpu build's targets are always float.
-  if (rendererName() === 'wgpu') return true;
-  const gl = canvas.getContext('webgl2');
-  return gl !== null && gl.getExtension('EXT_color_buffer_float') !== null;
-}
-
 export interface DevelopEngineOptions {
   /**
    * The engine draws the Edit view's canvas, which may be HDR: on the wgpu
@@ -1074,7 +1072,8 @@ export async function createDevelopEngine(canvas: HTMLCanvasElement, options: De
   const engine = await startEngine(canvas);
   try {
     setBackgroundColor(engine, 0, 0, 0, 1);
-    const hasFloat = treatsAsFloat(hasFloatTargets(canvas));
+    // Whether the engine renders to float targets, which the working space and the RAW develop stage need (engine/src/develop).
+    const hasFloat = treatsAsFloat(hasFloatTargets(engine));
     // Set once for the engine's life, before the first render. Photos that are
     // not RAW reach the engine as sRGB: the browser's decode into an sRGB 2D
     // canvas converts them, and the engine's PNG and DNG decoders and a Lopsy
@@ -1484,7 +1483,8 @@ class PhotoEngine implements DevelopEngine {
     this.hasFloat = hasFloat;
     this.isWorkingSpace = isWorkingSpace;
     this.isScreen = isScreen;
-    this.gpuWork = new GpuWork(isScreen ? workSignalFor(canvas, rendererName()) : null);
+    const work = { mark: () => markGpuWork(engine), isDone: (id: number) => isGpuWorkDone(engine, id), release: (id: number) => releaseGpuWork(engine, id) };
+    this.gpuWork = new GpuWork(isScreen ? workSignalFor(work, rendererName()) : null);
     this.path = developPathFor(isWorkingSpace);
     // A profile the recipe names may be read after the photo opened: the recipe is applied again then.
     this.stopCameraProfiles = subscribeCameraProfiles(() => {
@@ -2133,7 +2133,7 @@ class PhotoEngine implements DevelopEngine {
 
   /**
    * Tags the canvas as `space` and has the engine's output step render for
-   * it. On WebGL the page tags the drawing buffer, and a browser without
+   * it. On WebGL the engine tags the drawing buffer, and a browser without
    * `drawingBufferColorSpace` keeps sRGB; on WebGPU the engine configures
    * the canvas. With `hdr` it asks for an HDR canvas (wgpu only) and learns
    * from `screenIsHdr` whether it got one; a browser that refuses, or a
@@ -2141,17 +2141,8 @@ class PhotoEngine implements DevelopEngine {
    * the canvas holds afterwards.
    */
   private setCanvasSpace(space: CanvasSpace, hdr = false): CanvasSpace {
-    let taken: CanvasSpace = space;
-    if (rendererName() === 'webgl') {
-      const gl = this.canvas.getContext('webgl2');
-      try {
-        if (gl) gl.drawingBufferColorSpace = space;
-      } catch {
-        // Not settable here: the buffer stays as it was.
-      }
-      taken = gl?.drawingBufferColorSpace === 'display-p3' ? 'display-p3' : 'srgb';
-    }
-    const isP3 = taken === 'display-p3';
+    const isP3 = setDrawingBufferSpace(this.engine, space === 'display-p3');
+    const taken: CanvasSpace = isP3 ? 'display-p3' : 'srgb';
     let isHdr = false;
     if (hdr) {
       try {
@@ -4514,11 +4505,8 @@ class PhotoEngine implements DevelopEngine {
         if (!this.canDrawAt(rect)) throw new Error(`the engine cannot draw ${rect.width} × ${rect.height}`);
         this.canvas.width = rect.width;
         this.canvas.height = rect.height;
-        if (rendererName() === 'webgl') {
-          const gl = this.canvas.getContext('webgl2');
-          if (!gl || gl.drawingBufferWidth !== rect.width || gl.drawingBufferHeight !== rect.height) {
-            throw new Error(`WebGL gave a smaller drawing buffer than ${rect.width} × ${rect.height}`);
-          }
+        if (!this.hasDrawingBuffer(rect)) {
+          throw new Error(`WebGL gave a smaller drawing buffer than ${rect.width} × ${rect.height}`);
         }
         setViewport(this.engine, 1, 0, 0, rect.width, rect.height);
         this.renderFor('offscreen');
@@ -4823,11 +4811,7 @@ class PhotoEngine implements DevelopEngine {
     if (!this.canDrawAt(canvas)) return null;
     this.canvas.width = canvas.width;
     this.canvas.height = canvas.height;
-    if (rendererName() === 'webgl') {
-      // WebGL may give a smaller drawing buffer than the canvas asks for.
-      const gl = this.canvas.getContext('webgl2');
-      if (!gl || gl.drawingBufferWidth !== canvas.width || gl.drawingBufferHeight !== canvas.height) return null;
-    }
+    if (!this.hasDrawingBuffer(canvas)) return null;
     const pan = view?.crop ? cropPan(size, view.crop) : { x: 0, y: 0 };
     setViewport(this.engine, size.width / image.width, pan.x, pan.y, canvas.width, canvas.height);
     // A draw that is copied out of the canvas draws through a held screen, which is held again whatever the render does.
@@ -4908,10 +4892,13 @@ class PhotoEngine implements DevelopEngine {
 
   /** Development builds: loses the GPU as a crash would, for e2e tests of the recovery. */
   private loseDevice(): boolean {
-    if (rendererName() === 'wgpu') return loseGpuDevice(this.engine);
-    const lose = this.canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context');
-    lose?.loseContext();
-    return lose !== undefined && lose !== null;
+    return loseGpuDevice(this.engine);
+  }
+
+  /** Whether the canvas's drawing buffer is `size`: WebGL may give a smaller one than the canvas asks for. */
+  private hasDrawingBuffer(size: Size): boolean {
+    const [width, height] = drawingBufferSize(this.engine);
+    return width === size.width && height === size.height;
   }
 
   isLost(): boolean {

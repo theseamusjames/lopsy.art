@@ -202,8 +202,8 @@ fn footprintRow(x: i32, y: i32, w: vec4<f32>) -> vec4<f32> {
 
 // lens::sample_catmull_rom at `pos`, in the content's pixels (texel i's
 // centre is i + 0.5): 16 texel reads, the rows then down, clamped per
-// channel to the least and greatest of the nearest 2×2 so it never rings
-// past real values.
+// channel to the least and greatest of the nearest 2×2 (four of the 16) so
+// it never rings past real values.
 fn sampleCatmullRom(pos: vec2<f32>) -> vec4<f32> {
     let u = pos - 0.5;
     let f = floor(u);
@@ -211,12 +211,13 @@ fn sampleCatmullRom(pos: vec2<f32>) -> vec4<f32> {
     let wy = catmullRomWeights(u.y - f.y);
     let ix = i32(f.x);
     let iy = i32(f.y);
-    let sum = wy.x * footprintRow(ix, iy - 1, wx) + wy.y * footprintRow(ix, iy, wx)
-        + wy.z * footprintRow(ix, iy + 1, wx) + wy.w * footprintRow(ix, iy + 2, wx);
     let a = texel(ix, iy);
     let b = texel(ix + 1, iy);
     let c = texel(ix, iy + 1);
     let d = texel(ix + 1, iy + 1);
+    let row1 = wx.x * texel(ix - 1, iy) + wx.y * a + wx.z * b + wx.w * texel(ix + 2, iy);
+    let row2 = wx.x * texel(ix - 1, iy + 1) + wx.y * c + wx.z * d + wx.w * texel(ix + 2, iy + 1);
+    let sum = wy.x * footprintRow(ix, iy - 1, wx) + wy.y * row1 + wy.z * row2 + wy.w * footprintRow(ix, iy + 2, wx);
     return clamp(sum, min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
 }
 

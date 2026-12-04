@@ -1,7 +1,8 @@
 // The statistics image the linear local contrast and haze passes blur
 // (engine/src/develop/detail.rs). CPU reference:
-// lopsy_core::linear_detail::statistics. Two values in R and G, 0 in B,
-// alpha 1 so the premultiplied box downscale reads them unchanged.
+// lopsy_core::linear_detail::statistics. Two values in R and G, drawn into
+// a two-channel texture (B and A are dropped there; sampled, alpha reads 1,
+// so the premultiplied box downscale reads them unchanged).
 //   u_mode 0: x = log2(max(Y, 0) + u_floor) - u_centre, and x * x.
 //   u_mode 1: the darkest channel and the luminance, each at least 0.
 struct Params {

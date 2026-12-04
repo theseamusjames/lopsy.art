@@ -114,6 +114,12 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         } else if (kind == 2.0) {
             var brush = textureLoad(u_atlas, texel, 0);
             v = brush[i32(c0.z)];
+            // A last stroke left unfolded (develop::masks, raster_brushes):
+            // its coverage is in alpha, folded here as the raster folds,
+            // c' = value * s + c * (1 - s).
+            if (c0.w > 0.0) {
+                v = mix(v, select(1.0, 0.0, c0.w > 1.5), brush.a);
+            }
         } else if (c2.w > 0.0) {
             v = smoothedRange(c2, texel);
         } else {

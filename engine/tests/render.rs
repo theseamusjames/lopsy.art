@@ -868,6 +868,7 @@ fn run_stage(set: &dyn Fn(&mut EngineInner)) -> Option<StageRun> {
     set(&mut engine);
     let output = now(compositor::composite_for_export_u16(&mut engine));
     assert_no_gpu_errors();
+    assert_eq!(engine.texture_pool.misuse_count(), 0, "a texture handle was used after its release");
     Some(StageRun { input, output })
 }
 
@@ -941,6 +942,23 @@ const NO_ALLOWANCE: &dyn Fn(usize, HalfRounding) -> f32 = &|_, _| 0.0;
 /// by `ceil(σ / 2)`, the Gaussian of what is left of σ, and the shader's
 /// bilinear read at each pixel's centre. Each texture it fills is stored
 /// with `rounding`. Returns the image at full size.
+/// Sharpening's blur as the engine makes it (`develop::detail`, its
+/// `Keep::Luma`): each pixel's luminance, blurred and stored as a half
+/// float after each pass, in every colour channel, so the references'
+/// `luma` of it is the blurred luminance (the weights add up to 1).
+fn engine_luma_blur(img: &[f32], w: usize, h: usize, sigma: f32, rounding: HalfRounding) -> Vec<f32> {
+    use lopsy_core::detail;
+    assert!(sigma <= detail::PYRAMID_SIGMA, "sharpening never blurs through the pyramid");
+    let luma: Vec<f32> = img
+        .chunks_exact(4)
+        .flat_map(|p| {
+            let y = detail::LUMA[0] * p[0] + detail::LUMA[1] * p[1] + detail::LUMA[2] * p[2];
+            [y, y, y, 1.0]
+        })
+        .collect();
+    engine_blur(&luma, w, h, sigma, rounding)
+}
+
 fn engine_blur(img: &[f32], w: usize, h: usize, sigma: f32, rounding: HalfRounding) -> Vec<f32> {
     use lopsy_core::detail;
     let gaussian = |img: &[f32], w: usize, h: usize, sigma: f32| {
@@ -1071,7 +1089,7 @@ fn sharpening_matches_its_cpu_reference() {
     ] {
         let Some(run) = run_stage(&|e| commands::develop::set_image_detail(e, &values).expect("detail")) else { return };
         let s = DetailSettings::from_values(&values).unwrap();
-        let blurs = [HalfRounding::Nearest, HalfRounding::TowardZero].map(|r| engine_blur(&run.input, w, h, s.sharpen_sigma(), r));
+        let blurs = [HalfRounding::Nearest, HalfRounding::TowardZero].map(|r| engine_luma_blur(&run.input, w, h, s.sharpen_sigma(), r));
         let blurred = |rounding| match rounding {
             HalfRounding::Nearest => &blurs[0],
             HalfRounding::TowardZero => &blurs[1],
@@ -2628,6 +2646,7 @@ fn run_on_composite(
     apply(&mut engine).expect("the stage");
     let output = floats(&engine, engine.composite_texture);
     assert_no_gpu_errors();
+    assert_eq!(engine.texture_pool.misuse_count(), 0, "a texture handle was used after its release");
     Some((input, output))
 }
 
@@ -3040,10 +3059,11 @@ fn sharpening_and_finish_with_the_working_space_match_their_cpu_reference() {
         assert!(to_display_reference(&input).iter().any(|&v| v < -0.01), "{name}: the picture has colours outside sRGB");
         let s = DetailSettings::from_values(&values).unwrap();
         let reference = |rounding: HalfRounding| {
-            // The display copy is a half-float texture, and so is its blur.
+            // The display copy is a half-float texture, and so is its
+            // blurred luminance.
             let mut display = to_display_reference(&input);
             rounding.store(&mut display);
-            let blurred = engine_blur(&display, w, h, s.sharpen_sigma(), rounding);
+            let blurred = engine_luma_blur(&display, w, h, s.sharpen_sigma(), rounding);
             detail::sharpen_working_reference(&display, &blurred, w, h, &s)
         };
         // The copy into the encoding and the blur are stored as halves both
@@ -3555,6 +3575,48 @@ fn built_range_masks_match_their_cpu_reference_alone_and_combined() {
     assert_mask_matches("brightness", &gpu[0], &b, w as usize, 2.0, 2e-5);
     assert_mask_matches("colour", &gpu[1], &c, w as usize, 2.0, 2e-5);
     assert_mask_matches("brush ∩ brightness − linear", &gpu[2], &all, w as usize, 2.0, 2e-5);
+    assert_no_gpu_errors();
+}
+
+/// A brush painted a stroke at a time, as a pointer drag sends it (the last
+/// stroke growing, then a new one), rasters only what each step appended
+/// (`develop::masks`, `raster_brushes`) and builds what the same strokes
+/// built at once do.
+#[test]
+fn a_brush_painted_stroke_by_stroke_matches_its_cpu_reference_at_every_step() {
+    let (w, h) = (64u32, 48u32);
+    let Some(mut engine) = mask_engine(w, h) else { return };
+    let mut areas = Vec::new();
+    for i in 0..6 {
+        areas.extend(if i == 5 { composed_area(0.5) } else { radial_area(10.0, 10.0, 5.0, 5.0, [0.0; 7]) });
+    }
+    commands::develop::set_image_areas(&mut engine, &areas).expect("areas");
+    let wave: Vec<[f32; 3]> = (0..40).map(|i| [2.0 + i as f32 * 1.5, 20.0 + 8.0 * (i as f32 * 0.3).sin(), 5.0]).collect();
+    let line = wire_stroke(&[[10.0, 4.0, 9.0], [40.0, 40.0, 1.0]], 0.0, 1.0, false);
+    let dot = wire_stroke(&[[50.0, 10.0, 6.0]], 0.3, 0.6, false);
+    let erase_start = wire_stroke(&[[0.0, 22.0, 3.0]], 0.5, 0.9, true);
+    let erase = wire_stroke(&[[0.0, 22.0, 3.0], [64.0, 26.0, 3.0]], 0.5, 0.9, true);
+    let light = wire_stroke(&[[30.0, 30.0, 7.0], [45.0, 22.0, 7.0]], 0.8, 0.35, false);
+    let (wave_start, wave) = (wire_stroke(&wave[..10], 0.6, 0.8, false), wire_stroke(&wave, 0.6, 0.8, false));
+    let steps: [Vec<&[f32]>; 6] = [
+        vec![&wave_start],
+        vec![&wave, &line],
+        vec![&wave, &line, &dot],
+        vec![&wave, &line, &dot, &erase_start],
+        vec![&wave, &line, &dot, &erase],
+        vec![&wave, &line, &dot, &erase, &light],
+    ];
+    for (step, wires) in steps.iter().enumerate() {
+        let run = wires.concat();
+        let strokes = cmask::strokes::parse(&run).unwrap();
+        commands::develop::set_image_area_mask(&mut engine, 5, &component(2.0, 0.0, &[0.0, strokes.len() as f32]), &run).expect("mask");
+        let gpu = built_mask(&mut engine, 5);
+        let expected = rounded_as_gpu(&gpu, |r| {
+            (0..w * h).map(|i| brush_as_stored(&strokes, (i % w) as f32 + 0.5, (i / w) as f32 + 0.5, r)).collect()
+        });
+        assert_mask_matches(&format!("brush, step {step}"), &gpu, &expected, w as usize, 2.0, 0.0);
+    }
+    assert_eq!(engine.texture_pool.misuse_count(), 0);
     assert_no_gpu_errors();
 }
 

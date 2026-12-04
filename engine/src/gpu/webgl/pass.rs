@@ -71,7 +71,8 @@ impl<'a> GpuRef<'a> {
     /// Fill `texture` with `color`. Returns `false` if the texture no longer
     /// exists.
     pub fn clear(self, texture: TextureHandle, color: [f32; 4]) -> bool {
-        let (Some(tex), Some((w, h))) = (self.textures.get(texture), self.textures.get_size(texture)) else {
+        // Whatever clear was pending, this one replaces it.
+        let Some((tex, (w, h), _)) = self.textures.target(texture) else {
             return false;
         };
         self.fbos.attach_texture(self.render_fbo, tex);
@@ -243,6 +244,8 @@ pub(in crate::gpu) struct RawPass<'a> {
     blend: Blend,
     write_mask: ColorMask,
     clear: Option<[f32; 4]>,
+    /// Drawn once (`draw`), not set up for several draws (`begin`).
+    is_one_draw: bool,
 }
 impl<'a> RawPass<'a> {
     fn new(gpu: GpuRef<'a>, program: &'a LinkedProgram) -> Self {
@@ -256,7 +259,22 @@ impl<'a> RawPass<'a> {
             blend: Blend::Off,
             write_mask: ColorMask::ALL,
             clear: None,
+            is_one_draw: false,
         }
+    }
+
+    /// Whether this pass writes every texel of a `w` × `h` target whatever
+    /// it held: drawn once with no blending, every channel, no scissor, the
+    /// whole target as viewport and a shader that never discards; or its
+    /// own clear covers it all. A texture's pending clear is then skipped.
+    fn overwrites(&self, w: u32, h: u32) -> bool {
+        let whole = [0, 0, w as i32, h as i32];
+        let is_whole = self.scissor == Scissor::Off && self.write_mask == ColorMask::ALL;
+        let draws_all = self.is_one_draw
+            && self.blend == Blend::Off
+            && !self.program.may_discard
+            && self.viewport.is_none_or(|v| v == whole);
+        is_whole && (draws_all || self.clear.is_some())
     }
 
     pub(in crate::gpu) fn viewport(&mut self, x: i32, y: i32, width: i32, height: i32) {
@@ -370,7 +388,8 @@ impl<'a> RawPass<'a> {
         Some((fbo, staging))
     }
 
-    pub(in crate::gpu) fn draw(self, target: Target) -> bool {
+    pub(in crate::gpu) fn draw(mut self, target: Target) -> bool {
+        self.is_one_draw = true;
         match self.begin(target) {
             Some(active) => {
                 active.draw();
@@ -391,9 +410,15 @@ impl<'a> RawPass<'a> {
 
         let default_viewport = match target {
             Target::Texture(handle) => {
-                let (tex, (w, h)) = (textures.get(handle)?, textures.get_size(handle)?);
+                let (tex, (w, h), is_clear_pending) = textures.target(handle)?;
                 fbos.attach_texture(render_fbo, tex);
                 fbos.bind(render_fbo);
+                // Before the scissor and write mask below, so it clears the
+                // whole texture.
+                if is_clear_pending && !self.overwrites(w, h) {
+                    gl.clear_color(0.0, 0.0, 0.0, 0.0);
+                    gl.clear(GL::COLOR_BUFFER_BIT);
+                }
                 Some([0, 0, w as i32, h as i32])
             }
             Target::Framebuffer(fbo) => {

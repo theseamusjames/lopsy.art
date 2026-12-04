@@ -123,65 +123,34 @@ export class GpuWork {
   }
 }
 
-interface WorkQueue {
-  onSubmittedWorkDone(): Promise<void>;
+/**
+ * The engine's own marks of the work it has handed the GPU
+ * (`markGpuWork`, `isGpuWorkDone`, `releaseGpuWork`): a fence on WebGL,
+ * the queue's `onSubmittedWorkDone` on WebGPU. The page never touches the
+ * canvas's graphics context itself (engine/CLAUDE.md).
+ */
+export interface EngineWork {
+  /** A mark after the work so far, or 0 when the GPU cannot say. */
+  mark(): number;
+  /** Whether the work before mark `id` is done; a done mark is released. */
+  isDone(id: number): boolean;
+  /** Mark `id` dropped before it was done. */
+  release(id: number): void;
 }
 
-interface ConfiguredCanvas {
-  getConfiguration?: () => { readonly device?: { readonly queue?: WorkQueue } } | null;
-}
-
-/** WebGPU: the queue of the device the canvas is configured with answers once all it was given is done. */
-function webgpuSignal(canvas: HTMLCanvasElement): WorkSignal {
+/**
+ * The signal for an engine on `renderer`. WebGPU's answer always comes, a
+ * lost device's included: no cap. A WebGL fence that never answers (a GPU
+ * process that went away without the page being told) must not stop the
+ * screen from drawing again: `MAX_WORK_WAIT_MS`.
+ */
+export function workSignalFor(work: EngineWork, renderer: Renderer): WorkSignal {
   return {
-    // `onSubmittedWorkDone` settles once the work is done or the device is lost: no cap.
-    maxWaitMs: null,
+    maxWaitMs: renderer === 'wgpu' ? null : MAX_WORK_WAIT_MS,
     mark() {
-      // The engine made the context; asking for it again answers the same one, with the device it draws with now.
-      const context = canvas.getContext('webgpu') as ConfiguredCanvas | null;
-      const queue = context?.getConfiguration?.()?.device?.queue;
-      if (!queue) return null;
-      let isDone = false;
-      const done = () => {
-        isDone = true;
-      };
-      // A lost device rejects: there is nothing left to wait for.
-      queue.onSubmittedWorkDone().then(done, done);
-      return { isDone: () => isDone, release: () => undefined };
+      const id = work.mark();
+      if (id === 0) return null;
+      return { isDone: () => work.isDone(id), release: () => work.release(id) };
     },
   };
-}
-
-/** WebGL: a fence after the frame's commands, signalled once the GPU has run them. */
-function webglSignal(canvas: HTMLCanvasElement): WorkSignal {
-  return {
-    maxWaitMs: MAX_WORK_WAIT_MS,
-    mark() {
-      const gl = canvas.getContext('webgl2');
-      if (!gl) return null;
-      let sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      if (!sync) return null;
-      // Without a flush the fence may never reach the GPU.
-      gl.flush();
-      const release = () => {
-        if (sync) gl.deleteSync(sync);
-        sync = null;
-      };
-      return {
-        isDone() {
-          if (!sync) return true;
-          // A lost context reports every fence signalled.
-          if (gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) return false;
-          release();
-          return true;
-        },
-        release,
-      };
-    },
-  };
-}
-
-/** The signal for the engine drawing `canvas`. */
-export function workSignalFor(canvas: HTMLCanvasElement, renderer: Renderer): WorkSignal {
-  return renderer === 'wgpu' ? webgpuSignal(canvas) : webglSignal(canvas);
 }

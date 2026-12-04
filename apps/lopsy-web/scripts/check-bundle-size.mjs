@@ -186,8 +186,20 @@ const MARGIN = 0.03;
 // reader lopsy_core::dcp, calibration, Amount and their setters). The
 // print-space exports and the Bayer demosaic above them stay inside the
 // margin of this budget (+0.07 % and +0.48 % raw).
+//
+// The wasm was re-based for the wave 2 stack of the 2 December review
+// (PRs #1927–#1941), to what CI measured at its top: 6,085,919 B raw and
+// 2,502,551 B gzip, +4.61 % and +4.21 % over the old budget. Per layer in
+// CI: develop-state (one serde DevelopParams set whole, curve sampling in
+// lopsy_core::curve) took it to +2.94 %, gpu-passes (texture generations
+// and owners, one- and two-channel textures, incremental mask strokes,
+// TypeScript off the GL context) past the margin to +4.15 %, the photo
+// module and frame geometry, the off-page decode exports and the strip
+// reads to +5.13 % at export-memory, and core-raw's one PreparedBayer
+// and one colorimetry module back to +4.61 %. The glue shrank (-1.99 %
+// raw) and keeps its budget.
 const BUDGET = {
-  'lopsy_wasm_bg.wasm': { raw: 5_817_651, gzip: 2_401_345 },
+  'lopsy_wasm_bg.wasm': { raw: 6_085_919, gzip: 2_502_551 },
   'lopsy_wasm.js': { raw: 338_573, gzip: 45_294 },
 };
 

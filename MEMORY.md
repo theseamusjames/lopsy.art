@@ -1042,7 +1042,8 @@ waits for that in the swap (`IOSurfaceImageBacking::WaitForCommandsToBeScheduled
 in a trace, on WebGPU and WebGL alike): every other frame of the page, a
 slider's thumb included, waits behind a picture that takes 70 ms. Two
 things fix it together, and one alone does not: render one picture at a
-time (`queue.onSubmittedWorkDone()` on WebGPU, a fence on WebGL), and
+time (`queue.onSubmittedWorkDone()` on WebGPU, a fence on WebGL, both
+behind the engine's `markGpuWork` and `isGpuWorkDone`), and
 draw a slow picture without touching the canvas, then blit it in a later
 frame once the GPU is done (the engine's `renderPicture` and
 `showPicture`; `apps/photonamous/src/engine/gpu-work.ts`). To see what is

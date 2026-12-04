@@ -27,6 +27,7 @@ use crate::engine::EngineInner;
 use crate::gpu::params::develop::{DenoiseFinishParams, DenoiseGuideParams, DenoiseLevelParams};
 use crate::gpu::pass::{Blend, Target};
 use crate::gpu::texture_pool::TextureHandle;
+use crate::gpu::{with_textures, Channels};
 
 /// The noise model of the document for `s`: its RAW develop settings'
 /// profile and matrix when it has them, the nominal profile in working RGB
@@ -49,18 +50,8 @@ fn run(engine: &mut EngineInner, s: &DetailSettings) -> Result<(), String> {
         return Ok(());
     }
     let (w, h) = (engine.doc_width, engine.doc_height);
-    let first = engine.texture_pool.acquire(w, h)?;
-    let second = match engine.texture_pool.acquire(w, h) {
-        Ok(t) => t,
-        Err(e) => {
-            engine.texture_pool.release(first);
-            return Err(e);
-        }
-    };
-    let result = passes(engine, s, &model, first, second);
-    engine.texture_pool.release(first);
-    engine.texture_pool.release(second);
-    result?;
+    let size = (w, h, Channels::Rgba);
+    with_textures(engine, |e| &mut e.texture_pool, [size, size], |engine, [first, second]| passes(engine, s, &model, first, second))?;
     commit_scratch_a(engine, true)
 }
 

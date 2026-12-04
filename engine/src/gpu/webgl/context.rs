@@ -1,10 +1,13 @@
-use web_sys::{HtmlCanvasElement, WebGl2RenderingContext};
+use std::cell::RefCell;
+
+use web_sys::{HtmlCanvasElement, WebGl2RenderingContext, WebGlSync};
 use wasm_bindgen::JsCast;
 
 use super::framebuffer::FramebufferPool;
 use super::program::Linker;
 use super::texture_pool::TexturePool;
 use crate::gpu::loss::LossWatch;
+use crate::gpu::WorkMarks;
 
 pub struct GpuContext {
     /// The WebGL context. Nothing outside `gpu/` can reach it: feature code
@@ -15,6 +18,8 @@ pub struct GpuContext {
     /// Only the engine's id is used here: a lost WebGL context is the
     /// canvas's to announce, as `webglcontextlost`.
     loss: LossWatch,
+    /// Fences after the work a host waits on ([`Self::mark_work`]).
+    work: RefCell<WorkMarks<WebGlSync>>,
 }
 
 impl GpuContext {
@@ -62,6 +67,7 @@ impl GpuContext {
 
         Ok(Self {
             loss: LossWatch::new(),
+            work: RefCell::default(),
             gl,
             has_half_float,
             has_float_blend,
@@ -85,10 +91,66 @@ impl GpuContext {
         self.loss.engine_id()
     }
 
-    /// Rehearsing a loss is the page's to do here, through the
-    /// `WEBGL_lose_context` extension on the canvas.
+    /// Lose the context as a crash would, through the
+    /// `WEBGL_lose_context` extension: the canvas then fires
+    /// `webglcontextlost`. False where the extension is missing.
     pub fn lose_device(&self) -> bool {
-        false
+        let Some(extension) = self.gl.get_extension("WEBGL_lose_context").ok().flatten() else { return false };
+        let lose = js_sys::Reflect::get(&extension, &"loseContext".into()).ok().and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+        lose.is_some_and(|lose| lose.call0(&extension).is_ok())
+    }
+
+    /// Tag the drawing buffer as Display P3 or sRGB
+    /// (`drawingBufferColorSpace`), and say whether it is Display P3
+    /// afterwards: a browser without the setting, or one that refuses it,
+    /// keeps sRGB.
+    pub fn set_drawing_buffer_space(&self, is_display_p3: bool) -> bool {
+        let key = wasm_bindgen::JsValue::from_str("drawingBufferColorSpace");
+        let space = if is_display_p3 { "display-p3" } else { "srgb" };
+        // A refusal leaves the buffer as it was.
+        let _ = js_sys::Reflect::set(&self.gl, &key, &space.into());
+        js_sys::Reflect::get(&self.gl, &key).ok().and_then(|v| v.as_string()).as_deref() == Some("display-p3")
+    }
+
+    /// A mark after the work handed to the GPU so far, whose id
+    /// [`Self::is_work_done`] answers for: a fence, flushed so it reaches
+    /// the GPU. `None` when no fence can be made (the work then counts as
+    /// done at once).
+    pub fn mark_work(&self) -> Option<u32> {
+        let sync = self.gl.fence_sync(WebGl2RenderingContext::SYNC_GPU_COMMANDS_COMPLETE, 0)?;
+        // Without a flush the fence may never reach the GPU.
+        self.gl.flush();
+        Some(self.work.borrow_mut().insert(sync))
+    }
+
+    /// Whether the GPU has finished the work before mark `id`. A mark that
+    /// is done, released or unknown is done; a lost context reports every
+    /// fence signalled. A done mark is released.
+    pub fn is_work_done(&self, id: u32) -> bool {
+        let is_signalled = match self.work.borrow().get(id) {
+            None => return true,
+            Some(sync) => {
+                self.gl.get_sync_parameter(sync, WebGl2RenderingContext::SYNC_STATUS).as_f64()
+                    == Some(f64::from(WebGl2RenderingContext::SIGNALED))
+            }
+        };
+        if is_signalled {
+            self.release_work(id);
+        }
+        is_signalled
+    }
+
+    /// Mark `id` dropped before it was done: its fence freed.
+    pub fn release_work(&self, id: u32) {
+        if let Some(sync) = self.work.borrow_mut().remove(id) {
+            self.gl.delete_sync(Some(&sync));
+        }
+    }
+
+    /// The canvas's drawing buffer, which a browser may make smaller than
+    /// the canvas asks for.
+    pub fn drawing_buffer_size(&self) -> (u32, u32) {
+        (self.gl.drawing_buffer_width().max(0) as u32, self.gl.drawing_buffer_height().max(0) as u32)
     }
 
     /// The texture and framebuffer pools for this context.
