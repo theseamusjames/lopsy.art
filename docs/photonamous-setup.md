@@ -710,10 +710,13 @@ preinstalled (some sandboxes and CI images):
   directory where `chromium_headless_shell-<the revision Playwright
   asks for>` is a link to the installed one.
 
-**Ports.** The Photonamous e2e suite starts its own dev servers on 5174 and
-5175 and fails if they are taken; `VITE_PORT=<port>` moves them (the
-second is `VITE_PORT + 1`). The site test uses 4180; `SITE_PORT` moves it.
-Lopsy's suite picks a port from the checkout's path.
+**Ports and workers.** The Photonamous e2e suite starts its own dev
+servers on a port picked from the checkout's path (43000–44998, the Drive
+specs' server on the next one), as Lopsy's suite does (41000–42999), so a
+run never takes the dev server's 5174 or another worktree's run's port;
+`VITE_PORT=<port>` sets it (the second is `VITE_PORT + 1`). The site test
+uses 4180; `SITE_PORT` moves it. The suite runs four workers by default;
+`--workers` overrides it.
 
 The RAF tests (editing, white balance, the HDR exports) read real camera files from `LOPSY_RAF_SAMPLES` and
 are skipped without it (samples:
