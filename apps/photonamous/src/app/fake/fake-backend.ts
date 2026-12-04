@@ -11,6 +11,7 @@ import type { KeepOriginals, OriginalsDownload } from '@lopsy/photos-core/cache/
 import type { PreviewRefresher } from '../preview-refresh';
 import type { ExportPreview } from '../../engine/export-renderer';
 import type { ImportItem, ImportJob, ImportOptions, ImportProgress } from '@lopsy/photos-core/import/types';
+import { importItemReducer, queuedItem, type ImportItemEvent } from '@lopsy/photos-core/import/item';
 import type { InterruptedImport } from '@lopsy/photos-core/import/interrupted';
 import type { SignInState } from '@lopsy/photos-core/auth/types';
 import type { FileId, StorageQuota } from '@lopsy/photos-core/storage/types';
@@ -72,7 +73,7 @@ function fakeImport(files: readonly File[], session: FakeSession, options: Parti
   const known = new Set([...session.getView().assets.values()].filter((a) => !a.deleted).map((a) => a.sha256));
   const progress = new Observable<ImportProgress>({
     finished: false,
-    items: kept.map((f) => ({ id: fakeId('item'), fileName: f.name, byteSize: f.size, state: 'queued', sentBytes: 0, assetId: null, error: null })),
+    items: kept.map((f) => queuedItem(fakeId('item'), f.name, f.size)),
   });
   const importId = fakeId('import');
   const assetByStem = new Map<string, AssetId>();
@@ -81,13 +82,15 @@ function fakeImport(files: readonly File[], session: FakeSession, options: Parti
   const finished = new Promise<ImportProgress>((r) => (resolveFinished = r));
   const concurrency = options.concurrency ?? 3;
 
-  const update = (i: number, patch: Partial<ImportItem>) => {
+  const update = (i: number, event: ImportItemEvent) => {
     const items = [...progress.get().items];
     const item = items[i];
     if (!item) return;
-    items[i] = { ...item, ...patch };
+    items[i] = importItemReducer(item, event);
     progress.set({ items, finished: false });
   };
+  // The asset each file became before its upload finished, to take back if the upload fails.
+  const added = new Map<number, AssetId>();
 
   const step = (i: number): ImportItem['state'] | null => {
     const item = progress.get().items[i];
@@ -96,12 +99,14 @@ function fakeImport(files: readonly File[], session: FakeSession, options: Parti
     const ext = extensionOf(file.name);
     switch (item.state) {
       case 'queued':
-        update(i, { state: 'reading' });
+        update(i, { type: 'move', state: 'reading' });
         return 'reading';
       case 'reading': {
-        if (!isPhotoFile(file.name)) return update(i, { state: 'unsupported', error: 'Not a photo this app can read' }), null;
+        if (!isPhotoFile(file.name)) return update(i, { type: 'refused', reason: { code: 'not-a-photo', message: 'Not a photo this app can read' } }), null;
         const sha = `fake-sha:${file.name}:${file.size}`;
-        if (options.skipDuplicates !== false && known.has(sha)) return update(i, { state: 'duplicate' }), null;
+        const same = options.skipDuplicates !== false && known.has(sha);
+        const existing = same ? [...session.getView().assets.values()].find((a) => a.sha256 === sha && !a.deleted) : undefined;
+        if (existing) return update(i, { type: 'duplicate', assetId: existing.id, note: null }), null;
         known.add(sha);
         const stem = baseNameOf(file.webkitRelativePath || file.name);
         const format = formatFromExtension(ext) ?? 'jpeg';
@@ -131,22 +136,26 @@ function fakeImport(files: readonly File[], session: FakeSession, options: Parti
         const partner = assetByStem.get(stem);
         if (partner && options.rawPlusJpeg !== 'raw-only') session.linkPair(partner, assetId);
         assetByStem.set(stem, assetId);
-        update(i, { state: 'uploading', assetId });
+        added.set(i, assetId);
+        update(i, { type: 'move', state: 'uploading' });
         return 'uploading';
       }
       case 'uploading': {
         if (file.name.toLowerCase().includes('fail')) {
-          if (item.assetId) session.deleteAssets([item.assetId]);
-          update(i, { state: 'failed', assetId: null, error: 'The upload was refused (simulated)' });
+          const assetId = added.get(i);
+          if (assetId) session.deleteAssets([assetId]);
+          update(i, { type: 'failed', reason: { code: 'error', message: 'The upload was refused (simulated)' } });
           return null;
         }
         const sent = Math.min(item.byteSize, item.sentBytes + Math.max(1, Math.ceil(item.byteSize / 4)));
-        update(i, { sentBytes: sent, state: sent >= item.byteSize ? 'verifying' : 'uploading' });
+        update(i, { type: 'move', state: sent >= item.byteSize ? 'verifying' : 'uploading', sentBytes: sent });
         return 'uploading';
       }
-      case 'verifying':
-        update(i, { state: 'done' });
+      case 'verifying': {
+        const assetId = added.get(i);
+        if (assetId) update(i, { type: 'done', assetId, note: null });
         return null;
+      }
       default:
         return null;
     }
@@ -162,7 +171,7 @@ function fakeImport(files: readonly File[], session: FakeSession, options: Parti
   };
   void Promise.all(Array.from({ length: concurrency }, run)).then(() => {
     const items = progress.get().items.map((it) =>
-      it.state === 'queued' || it.state === 'reading' || it.state === 'uploading' ? { ...it, state: 'failed' as const, error: 'Stopped' } : it,
+      it.state === 'queued' || it.state === 'reading' || it.state === 'uploading' ? importItemReducer(it, { type: 'stopped' }) : it,
     );
     progress.set({ items, finished: true });
     resolveFinished(progress.get());

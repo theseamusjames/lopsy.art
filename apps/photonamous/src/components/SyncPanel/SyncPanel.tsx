@@ -98,7 +98,7 @@ export function SyncPanel() {
         </dl>
         {status.error && (
           <p className={styles.error} role="alert">
-            {status.error}
+            {status.error.message}
           </p>
         )}
         <Button size="sm" aria-disabled={status.state === 'syncing' || undefined} onClick={() => void session.syncNow()}>
@@ -111,7 +111,7 @@ export function SyncPanel() {
           <h3 className={styles.heading}>Could not sync everything</h3>
           <ul className={styles.problems}>
             {problems.shown.map((p) => (
-              <li key={p}>{p}</li>
+              <li key={p.message}>{p.message}</li>
             ))}
           </ul>
           {problems.more > 0 && <p className={styles.muted}>And {plural(problems.more, 'earlier problem')}.</p>}

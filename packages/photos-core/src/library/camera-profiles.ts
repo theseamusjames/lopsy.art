@@ -24,6 +24,7 @@
 import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
 import type { LibraryLayout } from './types';
 import { ROLES } from './layout';
+import { LibraryError } from './errors';
 
 export const CAMERA_PROFILE_ROLE = ROLES.cameraProfile;
 export const CAMERA_PROFILES_FOLDER_ROLE = ROLES.cameraProfiles;
@@ -44,9 +45,9 @@ export interface CameraProfileRef {
   readonly size: number;
 }
 
-export class CameraProfileTooLargeError extends Error {
+export class CameraProfileTooLargeError extends LibraryError {
   constructor() {
-    super('This file is larger than a camera profile can be');
+    super('camera-profile-too-large', 'This file is larger than a camera profile can be');
     this.name = 'CameraProfileTooLargeError';
   }
 }

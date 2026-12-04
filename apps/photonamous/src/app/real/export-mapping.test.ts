@@ -32,7 +32,7 @@ describe('export mapping', () => {
       finished: false,
       items: [
         { ...base, id: '1', versionId: 'v1', state: 'done' },
-        { ...base, id: '2', versionId: 'v2', state: 'failed', error: 'No engine' },
+        { ...base, id: '2', versionId: 'v2', state: 'failed', error: { code: 'error', message: 'No engine' } },
         { ...base, id: '3', versionId: 'v3', state: 'rendering' },
       ],
     });
@@ -45,9 +45,9 @@ describe('export mapping', () => {
       finished: true,
       items: [
         { ...base, id: '1', versionId: 'v1', state: 'done' },
-        { ...base, id: '2', versionId: 'v2', state: 'failed', error: 'No engine' },
-        { ...base, id: '3', versionId: 'v3', state: 'failed', error: 'Cancelled' },
-        { ...base, id: '4', versionId: 'v4', state: 'failed', error: 'Cancelled' },
+        { ...base, id: '2', versionId: 'v2', state: 'failed', error: { code: 'error', message: 'No engine' } },
+        { ...base, id: '3', versionId: 'v3', state: 'cancelled' },
+        { ...base, id: '4', versionId: 'v4', state: 'cancelled' },
       ],
     });
     expect(p).toEqual({ total: 4, done: 2, failures: [{ versionId: 'v2', error: 'No engine' }], stopped: 2, finished: true });

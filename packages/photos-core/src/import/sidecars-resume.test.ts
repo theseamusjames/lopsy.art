@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { itemMessage } from './item';
 import { SIDECAR_APPLIED_DUPLICATE, SIDECAR_NOT_APPLIED_DUPLICATE } from '../xmp/sidecars';
 import { OTHER_EDITOR_XMP } from '../xmp/test-support/samples';
 import { resumeImports, startImport } from './importer';
@@ -70,8 +71,8 @@ describe('sidecars across a reload and for duplicates', () => {
       session,
       previewRenderer: renderer,
     }).finished;
-    expect(again.items.map((i) => [i.state, i.assetId, i.error])).toEqual([
-      ['duplicate', existing, SIDECAR_APPLIED_DUPLICATE],
+    expect(again.items.map((i) => [i.state, i.assetId, itemMessage(i)])).toEqual([
+      ['duplicate', existing, SIDECAR_APPLIED_DUPLICATE.message],
       ['skipped', null, 'XMP sidecar, applied to B copy.JPG'],
     ]);
     expect(session.getView().assets.get(existing ?? '')?.keywords).toContain('Boats');
@@ -88,7 +89,7 @@ describe('sidecars across a reload and for duplicates', () => {
       session,
       previewRenderer: renderer,
     }).finished;
-    expect(again.items[0]).toMatchObject({ state: 'duplicate', error: SIDECAR_NOT_APPLIED_DUPLICATE });
+    expect(again.items[0]).toMatchObject({ state: 'duplicate', note: SIDECAR_NOT_APPLIED_DUPLICATE });
     expect(session.getView().assets.get(existing)?.keywords).toEqual(['mine']);
     expect(marks).toEqual([]);
   });

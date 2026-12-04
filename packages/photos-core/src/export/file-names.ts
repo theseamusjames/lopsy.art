@@ -1,4 +1,4 @@
-import { uniqueName } from '../import/folders';
+import type { TakenNames } from '../import/folders';
 import type { Asset, Version } from '../library/types';
 import { containerOf, type ExportContainer, type ExportSettings } from './types';
 
@@ -74,9 +74,7 @@ export function exportFileName(
   template: string,
   ctx: FileNameContext,
   format: ExportSettings['format'],
-  taken: Set<string>,
+  taken: TakenNames,
 ): string {
-  const name = uniqueName(taken, sanitizeFileName(expandTemplate(template, ctx)) + extensionFor(format));
-  taken.add(name);
-  return name;
+  return taken.take(sanitizeFileName(expandTemplate(template, ctx)) + extensionFor(format));
 }

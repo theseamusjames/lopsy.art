@@ -11,6 +11,7 @@
  */
 
 import type { FileId, StorageAdapter } from '../storage/types';
+import type { Problem } from '../problem';
 import type { ExportSettings } from '../export/types';
 import type { Recipe, RecipeGroupId, RecipeValues } from './recipe';
 import type { CameraProfileRef } from './camera-profiles';
@@ -297,7 +298,8 @@ export interface SyncStatus {
   /** Local ops not yet written to storage. */
   readonly pendingOps: number;
   readonly lastSyncedAt: string | null;
-  readonly error: string | null;
+  /** Why saving stopped or waits: by code, with the sentence to show. Null when nothing is wrong. */
+  readonly error: SyncError | null;
   /**
    * Whether every change made here is saved on this device, so it
    * survives the tab closing (false while a write is under way, and while
@@ -308,8 +310,42 @@ export interface SyncStatus {
    * What sync could not read or do, in words, oldest first: journal files
    * no device can read, bad lines, a refused change feed, failed roll-ups.
    */
-  readonly problems?: readonly string[];
+  readonly problems?: readonly SyncProblem[];
 }
+
+export type SyncErrorCode =
+  /** The storage is full: nothing is retried until the person frees space. */
+  | 'storage-full'
+  /** The storage refused the sign-in: it needs the person. */
+  | 'sign-in'
+  /** The storage cannot be reached (offline, rate limited): retried. */
+  | 'offline'
+  /** Another tab took the library over: this one stops for good. */
+  | 'lock-lost'
+  /** Another device uses a newer version of the app. */
+  | 'newer-app'
+  /** Changes could not be saved on this device. */
+  | 'device-write'
+  /** Any other failure, in the storage's or the library's words. */
+  | 'failed';
+
+export type SyncError = Problem<SyncErrorCode>;
+
+export type SyncProblemCode =
+  /** A journal file from another device that no device can read. */
+  | 'unreadable-changes'
+  /** A line of a journal file that could not be read. */
+  | 'bad-line'
+  /** The storage's change feed was refused; folders are listed instead. */
+  | 'change-feed'
+  /** The library is too large for a snapshot. */
+  | 'snapshot-too-large'
+  /** Rolling up old journal files failed or was skipped. */
+  | 'roll-up'
+  /** A device's clock is more than a day ahead. */
+  | 'clock-ahead';
+
+export type SyncProblem = Problem<SyncProblemCode>;
 
 export interface HistoryStep {
   readonly id: string;

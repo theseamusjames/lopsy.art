@@ -1,16 +1,16 @@
 /**
  * The `file_error` events Photonamous sends (packages/tracking/README.md),
- * each built apart from what the person is shown: fixed sentences, the
- * engine's refusal sentences, and a format from the fixed list. Never a
+ * each built apart from what the person is shown: fixed sentences chosen
+ * by code, the engine's refusal sentences, and a format from the fixed list. Never a
  * file name, a folder or album name, a Drive id or anything in the file.
  * Pure: the places that tell the person send them.
  */
 
 import { engineReason, formatFromName, type FileError, type FileFormat } from '@lopsy/tracking/file-error';
-import type { ImportItem } from '@lopsy/photos-core/import/types';
-import { MAX_ORIGINAL_BYTES } from '@lopsy/photos-core/import/importer';
+import type { ImportItem, ImportItemRefused } from '@lopsy/photos-core/import/types';
+import { MAX_ORIGINAL_BYTES } from '@lopsy/photos-core/import/pipeline';
 import { cannotDecodeSentence, noPreviewNote, type BrowserDecodedFormat } from '@lopsy/photos-core/import/browser-decode';
-import { BROWSER_DECODED_FORMATS, PHOTO_FORMATS, RAW_FORMATS, type ImageFormat } from '@lopsy/photos-core/library/formats';
+import { PHOTO_FORMATS, RAW_FORMATS, type ImageFormat } from '@lopsy/photos-core/library/formats';
 import type { FullSizeOutcome } from '../engine/full-size';
 
 /** Files an import sheet leaves out because the app does not read their type: one event per format, with the count. */
@@ -34,29 +34,29 @@ const READABLE = asFileFormats(PHOTO_FORMATS);
 
 /** An imported photo with no preview because this browser cannot decode its format (its import note says so). */
 function noPreviewError(item: ImportItem): Omit<FileError, 'count'> | null {
-  if (item.state !== 'done' || item.error === null) return null;
-  const format = BROWSER_DECODED_FORMATS.find((f) => item.error === noPreviewNote(f));
-  return format ? { kind: 'decode-failed', reason: noPreviewNote(format), format } : null;
+  if (item.state !== 'done' || item.note?.code !== 'no-preview') return null;
+  return { kind: 'decode-failed', reason: noPreviewNote(item.note.format), format: item.note.format };
 }
 
-
 /**
- * An import item the importer refused ('unsupported'), by its fixed error
- * sentence; null for one that is not a file refusal (a folder, a file in
- * Drive's trash) or an error this does not know.
+ * An import item the importer refused ('unsupported'), by its refusal
+ * code; null for one that is not a file refusal (a folder, a file in
+ * Drive's trash). The event's reason is a fixed sentence of this file's,
+ * not the item's message.
  */
-function itemError(item: ImportItem): Omit<FileError, 'count'> | null {
+function itemError(item: ImportItemRefused): Omit<FileError, 'count'> | null {
   const format = formatFromName(item.fileName);
-  switch (item.error) {
-    case 'Not a supported photo format':
+  switch (item.reason.code) {
+    case 'not-a-photo':
       return READABLE.has(format)
         ? { kind: 'decode-failed', reason: 'Not a supported photo format', format }
         : { kind: 'unsupported-type', reason: 'Not a supported photo format', format };
-    case 'Larger than 1 GB':
+    case 'too-large':
       return { kind: 'too-large', reason: 'File size exceeded 1 GB', format, limit: MAX_ORIGINAL_BYTES };
-    case 'Lopsy documents are not imported as photos':
+    case 'lopsy-document':
       return { kind: 'unsupported-type', reason: 'Lopsy documents are not imported as photos', format: 'lopsy' };
-    default:
+    case 'folder':
+    case 'in-trash':
       return null;
   }
 }

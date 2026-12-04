@@ -243,7 +243,7 @@ describe('startExport', () => {
     const job = startExport(selection, ctx({ zipSink: sink, renderer: stopping }));
     const result = await job.finished;
     expect(result.zipEntries).toBe(0);
-    expect(result.items.map((i) => i.state)).toEqual(['done', 'failed', 'failed']);
+    expect(result.items.map((i) => i.state)).toEqual(['done', 'cancelled', 'cancelled']);
     // The first file's header and bytes are there; no directory was written after them.
     const bytes = new Uint8Array(await toBlob().arrayBuffer());
     expect(new DataView(bytes.buffer).getUint32(0, true)).toBe(0x04034b50);
@@ -260,9 +260,9 @@ describe('startExport', () => {
     ).finished;
     expect(result.items.map((i) => [i.state, i.error])).toEqual([
       ['done', null],
-      ['failed', 'GPU lost'],
-      ['failed', 'The storage is full'],
-      ['failed', 'Version not found'],
+      ['failed', { code: 'error', message: 'GPU lost' }],
+      ['failed', { code: 'error', message: 'The storage is full' }],
+      ['failed', { code: 'not-found', message: 'Version not found' }],
     ]);
   });
 
@@ -355,14 +355,15 @@ describe('startExport', () => {
     const many = await setup(['A.RAF', 'B.RAF', 'C.RAF']);
     const r = renderer();
     const counted = await startExport(many.selection, many.ctx({ renderer: r, downloadLimit: { bytes: 1024 ** 3, files: 2 } })).finished;
-    expect(counted.items.map((i) => [i.state, i.error])).toEqual(Array.from({ length: 3 }, () => ['failed', message]));
+    expect(counted.items.map((i) => [i.state, i.error])).toEqual(Array.from({ length: 3 }, () => ['failed', { code: 'download-limit', message }]));
     expect(r.calls).toEqual([]);
 
     // The first file is always held; the one that would pass the bytes stops the rest.
     const sized = await setup(['A.RAF', 'B.RAF', 'C.RAF']);
     const first = await startExport(sized.selection, sized.ctx({ downloadLimit: { bytes: 1, files: 200 } })).finished;
     expect(first.items.map((i) => i.state)).toEqual(['done', 'failed', 'failed']);
-    expect(first.items[1]?.error).toMatch(/^This browser can download up to about .* at once\. Choose fewer photos, or save to the library\.$/);
+    expect(first.items[1]?.error?.code).toBe('download-limit');
+    expect(first.items[1]?.error?.message).toMatch(/^This browser can download up to about .* at once\. Choose fewer photos, or save to the library\.$/);
     expect(downloadLimitMessage(PHONE_DOWNLOAD_LIMIT)).toMatch(/about 300 MB/);
 
     // A zip written to a chosen file holds nothing, so it has no cap.
@@ -385,8 +386,8 @@ describe('startExport', () => {
     const result = await job.finished;
     expect(result.items.map((i) => [i.state, i.error])).toEqual([
       ['done', null],
-      ['failed', 'Cancelled'],
-      ['failed', 'Cancelled'],
+      ['cancelled', null],
+      ['cancelled', null],
     ]);
     const saved = await adapter.listChildren(result.folderId ?? '');
     expect(saved.map((f) => f.name)).toEqual([result.items[0]?.fileName]);
@@ -412,8 +413,8 @@ describe('startExport', () => {
     expect(started).toBe(1);
     expect(result.items.map((i) => [i.state, i.error])).toEqual([
       ['done', null],
-      ['failed', 'Cancelled'],
-      ['failed', 'Cancelled'],
+      ['cancelled', null],
+      ['cancelled', null],
     ]);
     const saved = await adapter.listChildren(result.folderId ?? '');
     expect(saved.map((f) => [f.name, f.size])).toEqual([[result.items[0]?.fileName, result.items[0]?.byteSize]]);
@@ -426,7 +427,7 @@ describe('startExport', () => {
     await vi.waitFor(() => expect(job.getProgress().items[0]?.state).toBe('rendering'));
     job.cancel();
     const result = await job.finished;
-    expect(result.items.map((i) => [i.state, i.error])).toEqual(Array.from({ length: 3 }, () => ['failed', 'Cancelled']));
+    expect(result.items.map((i) => [i.state, i.error])).toEqual(Array.from({ length: 3 }, () => ['cancelled', null]));
     expect(r.calls).toHaveLength(1);
     expect(result.zip).toBeNull();
     expect(result.finished).toBe(true);

@@ -24,9 +24,13 @@ import { normalizeOrientation, remainingOrientation } from './orientation';
 import { findTiffPreview, jpegSliceIsDecodable, withinFile, type Slice } from './tiff-preview';
 import type { EmbeddedPreview } from './types';
 
-/** `bytes[slice]` as a Blob: a slice of `source` (the file `bytes` were read from) where there is one, so nothing is copied. */
+/**
+ * `bytes[slice]` as a Blob: a slice of `source` where there is one, so
+ * nothing is copied. `bytes` are the file `source`, or its start (a large
+ * file is inspected from its first bytes, pipeline.ts `readFile`).
+ */
 function sliceBlob(bytes: Uint8Array, slice: Slice, type: string, source?: Blob): Blob {
-  if (source && source.size === bytes.length) return source.slice(slice.start, slice.end, type);
+  if (source && source.size >= bytes.length && slice.end <= bytes.length) return source.slice(slice.start, slice.end, type);
   return new Blob([bytes.slice(slice.start, slice.end)], { type });
 }
 

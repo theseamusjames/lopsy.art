@@ -10,6 +10,7 @@ import { Button } from '../Button/Button';
 import { IconButton } from '../IconButton/IconButton';
 import { announceImport, type Announced, type ImportFacts } from './import-announcer';
 import { reconnect, useReconnecting } from '../../app/reconnect';
+import { itemMessage } from '@lopsy/photos-core/import/item';
 import styles from './ImportStrip.module.css';
 
 /** Pause and Stop, told apart where they are pressed. */
@@ -182,7 +183,7 @@ export function ImportStrip() {
             {[...stats.waiting, ...stats.failed].map((f) => (
               <li key={f.id}>
                 <span className={styles.file}>{f.fileName}</span>
-                <span className={styles.muted}>{f.error ?? 'Failed'}</span>
+                <span className={styles.muted}>{itemMessage(f) ?? 'Failed'}</span>
               </li>
             ))}
           </ul>

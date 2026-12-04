@@ -426,7 +426,11 @@ is `docs/photonamous-spec.md`; running and setup are in
   editor's built-in profiles) is left alone and the photo keeps its
   camera's look. The library's profiles are listed once an import, and
   only when a sidecar names one; on Google Drive that list waits for
-  Reconnect like the uploads do.
+  Reconnect like the uploads do. Only the photo's own description is
+  read: one nested in another editor's look or history is that look's.
+  Keywords keep their case (two that differ only in case are two), and a
+  title or caption its spaces. A sidecar Photonamous wrote brings back
+  the whole edit, masks included, and a set-aside photo's stars.
 - Each file is hashed, uploaded into `Originals/<year>/<month>/`, checked
   against its hash, and added with its metadata (capture time,
   orientation, camera, lens, exposure, GPS). Previews (512 and 2048 px)

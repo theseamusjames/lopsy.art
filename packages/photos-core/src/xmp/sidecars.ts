@@ -3,6 +3,8 @@
  * and applying one to the asset it describes.
  */
 
+import type { ImportNote } from '../import/types';
+import { problem } from '../problem';
 import { isDefaultRecipe } from '../library/recipe';
 import { isNewerPipeline } from '../library/pipeline';
 import type { Asset, AssetId, AssetMarks, LibrarySession, LibraryView, VersionId } from '../library/types';
@@ -131,8 +133,10 @@ export function applyXmp(
   return { marks: hasMarks, keywords: data.keywords.length, recipe: recipe !== null };
 }
 
-export const SIDECAR_NOT_APPLIED_DUPLICATE = 'Sidecar not applied: photo already in the library';
-export const SIDECAR_APPLIED_DUPLICATE = 'Photo already in the library; its XMP sidecar was applied to it';
+/** The notes a duplicate's sidecar leaves on its import item (import/item.ts). */
+export const SIDECAR_NOT_APPLIED_DUPLICATE: ImportNote = problem('sidecar-not-applied', 'Sidecar not applied: photo already in the library');
+export const SIDECAR_APPLIED_DUPLICATE: ImportNote = problem('sidecar-applied', 'Photo already in the library; its XMP sidecar was applied to it');
+export const SIDECAR_UNREADABLE_DUPLICATE: ImportNote = problem('sidecar-unreadable', 'Photo already in the library; its XMP sidecar could not be read');
 
 /** Whether nobody has marked or edited the asset yet, so a sidecar cannot overwrite someone's work. */
 export function isUntouched(asset: Asset, view: LibraryView): boolean {
@@ -158,11 +162,11 @@ export async function applySidecarToExisting(
   assetId: AssetId,
   sidecar: Blob,
   cameraProfiles?: SidecarCameraProfiles,
-): Promise<string> {
+): Promise<ImportNote> {
   const asset = session.getView().assets.get(assetId);
   if (!asset || !isUntouched(asset, session.getView())) return SIDECAR_NOT_APPLIED_DUPLICATE;
   const applied = await applySidecarFile(session, assetId, asset.primaryVersionId, sidecar, asset.orientation, cameraProfiles).catch(() => null);
-  return applied ? SIDECAR_APPLIED_DUPLICATE : 'Photo already in the library; its XMP sidecar could not be read';
+  return applied ? SIDECAR_APPLIED_DUPLICATE : SIDECAR_UNREADABLE_DUPLICATE;
 }
 
 /**

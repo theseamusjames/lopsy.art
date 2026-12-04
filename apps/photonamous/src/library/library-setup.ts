@@ -26,6 +26,6 @@ export function librarySetup(isEmpty: boolean, status: Pick<SyncStatus, 'state' 
     case 'paused':
       return { kind: 'waiting', reason: 'Sign in again to load it: the sync status at the top of the window has the button.' };
     case 'error':
-      return { kind: 'waiting', reason: status.error ?? 'Something went wrong reading it. The sync status at the top of the window has more.' };
+      return { kind: 'waiting', reason: status.error?.message ?? 'Something went wrong reading it. The sync status at the top of the window has more.' };
   }
 }

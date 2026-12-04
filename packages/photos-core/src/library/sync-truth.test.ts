@@ -41,7 +41,7 @@ describe('sync tells the truth', () => {
     expect(b.getView().settings.has('first')).toBe(false);
     const problems = b.getSyncStatus().problems ?? [];
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain(first!.name);
+    expect(problems[0]?.message).toContain(first!.name);
     expect(b.getSyncStatus()).toMatchObject({ state: 'idle', error: null });
 
     // Not read again, and still shown after the device opens the library again.
@@ -62,7 +62,7 @@ describe('sync tells the truth', () => {
     s.setSetting('a', 1);
     await expect(s.whenDurable()).rejects.toThrow();
     expect(s.getSyncStatus()).toMatchObject({ state: 'error', savedOnDevice: false });
-    expect(s.getSyncStatus().error).toContain(DEVICE_WRITE_FAILED_MESSAGE);
+    expect(s.getSyncStatus().error?.message).toContain(DEVICE_WRITE_FAILED_MESSAGE);
 
     // Storage being reachable does not make the change safe.
     await s.syncNow();
@@ -80,7 +80,7 @@ describe('sync tells the truth', () => {
     adapter.failNext('quota-exceeded', { method: 'createFile' });
     s.setSetting('a', 1);
     await s.syncNow();
-    expect(s.getSyncStatus()).toMatchObject({ state: 'error', error: STORAGE_FULL_MESSAGE, pendingOps: 1 });
+    expect(s.getSyncStatus()).toMatchObject({ state: 'error', error: { code: 'storage-full', message: STORAGE_FULL_MESSAGE }, pendingOps: 1 });
     // No retry, pull or flush waits on a timer, even after another edit.
     s.setSetting('b', 2);
     await s.whenDurable();
@@ -100,7 +100,7 @@ describe('sync tells the truth', () => {
     const here = await openLibrary({ adapter, store: new MemoryLocalStore(), autoSync: false, now: () => realNow });
     await here.syncNow();
     expect(here.getView().settings.get('from-the-future')).toBe(1);
-    expect(here.getSyncStatus().problems?.some((p) => p.includes("A device's clock is wrong"))).toBe(true);
+    expect(here.getSyncStatus().problems?.some((p) => p.code === 'clock-ahead')).toBe(true);
     // Its own stamps stay on its own clock: a later change elsewhere is not outranked by days.
     here.setSetting('mine', 2);
     await here.syncNow();

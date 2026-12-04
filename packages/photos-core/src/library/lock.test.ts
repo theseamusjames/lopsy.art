@@ -32,7 +32,7 @@ describe('one writer per device', () => {
     const fresh = await openLibrary({ adapter, store, lock, autoSync: false, takeOver: true });
     expect(viewCalls).toBe(1);
     expect(syncCalls).toBeGreaterThan(0);
-    expect(old.getSyncStatus()).toMatchObject({ state: 'error', error: LOCK_LOST_MESSAGE });
+    expect(old.getSyncStatus()).toMatchObject({ state: 'error', error: { code: 'lock-lost', message: LOCK_LOST_MESSAGE } });
     expect(() => old.setSetting('b', 2)).toThrow(LibraryLockLostError);
     const writes = adapter.calls.length;
     await old.syncNow();

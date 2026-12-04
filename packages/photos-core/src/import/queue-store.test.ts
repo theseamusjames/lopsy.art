@@ -4,6 +4,7 @@ import { itemRows, jobRow, MemoryImportQueueStore, parseItemRow, parseJobRow, QU
 
 const job: ImportJobRecord = {
   id: 'job-1',
+  kind: 'job',
   libraryId: 'lib',
   createdAt: '2026-12-02T10:00:00.000Z',
   options: { skipDuplicates: true, rawPlusJpeg: 'both', concurrency: 3 },
@@ -19,7 +20,6 @@ const job: ImportJobRecord = {
     sha256: null,
     state: 'queued' as const,
     assetId: null,
-    error: null,
     stagingKey: null,
     pairedWith: null,
     folderSegments: null,

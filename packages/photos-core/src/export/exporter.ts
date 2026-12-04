@@ -22,14 +22,13 @@
  * reload loses the job.
  */
 
-import { ensureFolderPath } from '../import/folders';
+import { ensureFolderPath, TakenNames } from '../import/folders';
 import type { FolderCache } from '../import/folders';
 import type { Asset, AssetId, LibrarySession, Version, VersionId } from '../library/types';
 import { isStorageError } from '../storage/errors';
 import { notifyAll } from '../listeners';
-import { withSignIn } from '../auth/sign-in-wait';
-import type { SignInGate } from '../auth/types';
 import { shownMessage } from '../shown-message';
+import { problem } from '../problem';
 import type { FileId } from '../storage/types';
 import { applyExportMetadata } from './exif-writer';
 import { exportFileName, sanitizeFileName } from './file-names';
@@ -44,6 +43,7 @@ import type {
   ExportResult,
   ExportSettings,
   ExportedFile,
+  ExportFailureCode,
 } from './types';
 import { blobPartsSink, createZipWriter, type ZipSink } from './zip';
 import { ROLES, storageTags } from '../library/layout';
@@ -76,8 +76,6 @@ export interface ExportContext {
   readonly settings: ExportSettings;
   readonly destination: ExportDestination;
   readonly now?: () => Date;
-  /** The storage's sign-in: writing to a library folder refused for sign-in waits for the next token (auth/sign-in-wait.ts). */
-  readonly signIn?: SignInGate;
   /**
    * Where a download's zip is written as its files are made (a file the
    * person chose). Used only when the export zips (a download of several
@@ -101,6 +99,16 @@ class Cancelled extends Error {
   }
 }
 
+/** A refusal of the export's own, with the code its item fails with. */
+class ExportRefusal extends Error {
+  constructor(
+    readonly code: Exclude<ExportFailureCode, 'error'>,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 /** What a person is shown of an error (shown-message.ts). */
 function errorMessage(error: unknown): string {
   return shownMessage(error, 'Export');
@@ -121,7 +129,6 @@ interface Made {
 
 export function startExport(selection: readonly ExportSelection[], ctx: ExportContext): ExportJob {
   const { session, renderer, destination } = ctx;
-  const signIn = ctx.signIn ?? null;
   const settings = ctx.settings;
   const settingsProblem = exportSettingsProblem(settings);
   const now = ctx.now ?? (() => new Date());
@@ -159,7 +166,9 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
   };
   const fail = (index: number, error: unknown) => {
     const wasCancelled = cancelled || error instanceof Cancelled || (isStorageError(error) && error.code === 'aborted');
-    patch(index, { state: 'failed', error: wasCancelled ? 'Cancelled' : errorMessage(error) });
+    if (wasCancelled) patch(index, { state: 'cancelled', error: null });
+    else if (error instanceof ExportRefusal) patch(index, { state: 'failed', error: problem(error.code, error.message) });
+    else patch(index, { state: 'failed', error: problem('error', errorMessage(error)) });
   };
 
   const files: ExportedFile[] = [];
@@ -180,7 +189,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
   let heldBytes = 0;
   /** Set once a file would pass the limit: the rest are not made. */
   let overLimit = limit !== null && selection.length > limit.files;
-  const taken = new Set<string>();
+  const taken = new TakenNames();
   const folderCache: FolderCache = new Map();
   let folderId: FileId | null = null;
   let folderNamesRead = false;
@@ -208,15 +217,15 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
     if (!chosen || stateOf(index) !== 'queued') return null;
     try {
       checkCancelled();
-      if (settingsProblem !== null) throw new Error(settingsProblem);
-      if (overLimit && limitMessage) throw new Error(limitMessage);
+      if (settingsProblem !== null) throw new ExportRefusal('settings', settingsProblem);
+      if (overLimit && limitMessage) throw new ExportRefusal('download-limit', limitMessage);
       // A photo that would go only into a zip that broke is not made.
-      if (zipError !== null && zipIsOnlyDownload && !savesToLibrary) throw new Error(zipError);
+      if (zipError !== null && zipIsOnlyDownload && !savesToLibrary) throw new ExportRefusal('zip', zipError);
       const view = session.getView();
       const asset = view.assets.get(chosen.assetId);
       const version = view.versions.get(chosen.versionId);
-      if (!asset || asset.deleted) throw new Error('Photo not in the library');
-      if (!version || version.deleted || version.assetId !== asset.id) throw new Error('Version not found');
+      if (!asset || asset.deleted) throw new ExportRefusal('not-found', 'Photo not in the library');
+      if (!version || version.deleted || version.assetId !== asset.id) throw new ExportRefusal('not-found', 'Version not found');
 
       patch(index, { state: 'rendering' });
       const rendered = await renderer.render(asset, version, settings, abort.signal);
@@ -227,7 +236,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
       if (limit && limitMessage) {
         if (heldBytes > 0 && heldBytes + blob.size > limit.bytes) {
           overLimit = true;
-          throw new Error(limitMessage);
+          throw new ExportRefusal('download-limit', limitMessage);
         }
         heldBytes += blob.size;
       }
@@ -244,7 +253,8 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
     try {
       checkCancelled();
       patch(index, { state: 'writing' });
-      const parentId = savesToLibrary ? await withSignIn(signIn, libraryFolder, { signal: abort.signal }) : null;
+      // Every storage call waits for sign-in in the session's adapter (the app's sign-in adapter), as the import's do.
+      const parentId = savesToLibrary ? await libraryFolder() : null;
       checkCancelled();
       const name = exportFileName(settings.fileNameTemplate, { asset, version, seq: index + 1 }, settings.format, taken);
       if (parentId !== null) {
@@ -256,8 +266,8 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
         };
         // A write once started is finished, not aborted: a stop that lands during it would otherwise
         // leave an empty or partial file the count does not include (the browser's folder made the
-        // file before writing it). A stop still ends a wait for sign-in, and keeps the next photo from starting.
-        fileId = (await withSignIn(signIn, () => session.adapter.createFile(newFile, blob), { signal: abort.signal })).id;
+        // file before writing it). A stop keeps the next photo from starting.
+        fileId = (await session.adapter.createFile(newFile, blob)).id;
         // No check for a cancel from here on: the file is saved, so the photo is exported, and the count must match the folder.
       }
       if (zipWriter) {
@@ -270,7 +280,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
           }
         }
         // A photo saved to the library, or handed back as a file, is still exported; one only for a broken zip is not.
-        if (zipError !== null && zipIsOnlyDownload && fileId === null) throw new Error(zipError);
+        if (zipError !== null && zipIsOnlyDownload && fileId === null) throw new ExportRefusal('zip', zipError);
       }
       // A zip written to a sink has the file now, and nothing keeps it; a kept zip holds the same Blob.
       if (downloads && !ctx.zipSink) files.push({ name, blob });
@@ -328,7 +338,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
     } catch (error) {
       // Nothing in `run` should throw (each item catches its own); if it does, the items not finished say why.
       items.forEach((item, index) => {
-        if (item.state !== 'done' && item.state !== 'failed') fail(index, error);
+        if (item.state !== 'done' && item.state !== 'failed' && item.state !== 'cancelled') fail(index, error);
       });
     }
     const zip = await finishZip();
@@ -352,7 +362,7 @@ export function startExport(selection: readonly ExportSelection[], ctx: ExportCo
       cancelled = true;
       abort.abort();
       items.forEach((item, index) => {
-        if (item.state === 'queued') patch(index, { state: 'failed', error: 'Cancelled' });
+        if (item.state === 'queued') patch(index, { state: 'cancelled', error: null });
       });
     },
     finished: done,

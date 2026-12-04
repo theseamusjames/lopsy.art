@@ -16,11 +16,13 @@ import { isDeviceId } from './ids';
 import { decodeSegment, encodeSegmentLines, nextSegmentLines, parseSegmentName, SEGMENT_MIME_TYPE, segmentName } from './journal';
 import { ROLES } from './layout';
 import { LibraryTakenOverError, type LocalStore, type LocalStorePatch, type StateMark, type SyncBookkeeping } from './local-store';
-import { LOCK_LOST_MESSAGE } from './lock';
+import { LibraryLockLostError, LOCK_LOST_MESSAGE } from './lock';
+import { isLibraryError, LibraryError } from './errors';
 import type { ChangedEntity, MergeStore, StateRow } from './merge-store';
 import { rollUpSegments } from './rollup';
 import { snapshotName, SnapshotTooLargeError, writeSnapshot } from './snapshot';
-import type { Json, LibraryLayout, OpEnvelope, SyncStatus } from './types';
+import type { Json, LibraryLayout, OpEnvelope, SyncError, SyncProblem, SyncProblemCode, SyncStatus } from './types';
+import { problem, sameProblem } from '../problem';
 import { messageOf } from '../message-of';
 
 export interface SyncTimers {
@@ -79,6 +81,7 @@ export const SYNC_INTERVALS = {
 } as const;
 
 export const NEWER_APP_MESSAGE = 'Another device uses a newer version of Photonamous. Reload to update.';
+const NEWER_APP: SyncError = problem('newer-app', NEWER_APP_MESSAGE);
 
 /**
  * Device writes append at most this many outbox ops per transaction: an
@@ -256,19 +259,20 @@ export function isStorageFull(error: unknown): boolean {
 }
 
 /** auth: needs the user; network and rate limits: offline, retried; full: stopped; anything else: an error. */
-export function classify(error: unknown): { state: 'paused' | 'offline' | 'error'; error: string } {
+export function classify(error: unknown): { state: 'paused' | 'offline' | 'error'; error: SyncError } {
   const message = messageOf(error);
-  if (isStorageFull(error)) return { state: 'error', error: STORAGE_FULL_MESSAGE };
-  if (isStorageError(error) && error.code === 'auth') return { state: 'paused', error: message };
+  if (isStorageFull(error)) return { state: 'error', error: problem('storage-full', STORAGE_FULL_MESSAGE) };
+  if (isStorageError(error) && error.code === 'auth') return { state: 'paused', error: problem('sign-in', message) };
   if (isStorageError(error) && (error.code === 'network' || error.code === 'rate-limited')) {
-    return { state: 'offline', error: message };
+    return { state: 'offline', error: problem('offline', message) };
   }
-  return { state: 'error', error: message };
+  if (isLibraryError(error, 'lock-lost')) return { state: 'error', error: problem('lock-lost', message) };
+  return { state: 'error', error: problem('failed', message) };
 }
 
 /** An unreadable journal file, in words for the sync panel. */
-function unreadableProblem(entry: string): string {
-  return `Changes from another device could not be read and are missing here (${entry}).`;
+function unreadableProblem(entry: string): SyncProblem {
+  return problem('unreadable-changes', `Changes from another device could not be read and are missing here (${entry}).`);
 }
 
 export class SyncEngine {
@@ -314,11 +318,11 @@ export class SyncEngine {
   private settingsDirty = false;
   private settingsFileId: FileId | null = null;
   /** The latest segments or lines that could not be read, for diagnostics (also `status.problems`). */
-  readonly problems: string[] = [];
+  readonly problems: SyncProblem[] = [];
   /** Ends every storage call in flight: `lose` fires it at once, `close` after a grace. */
   private readonly abort = new AbortController();
   /** Why the last device write failed; null once one succeeds. */
-  private deviceError: string | null = null;
+  private deviceError: SyncError | null = null;
   /** Storage refused a write as full; nothing is tried again until the user asks. */
   private storageFull = false;
   private readonly environment: SyncEnvironment;
@@ -360,7 +364,7 @@ export class SyncEngine {
       state: this.newerSeen ? 'error' : 'idle',
       pendingOps: this.outbox.length,
       lastSyncedAt: b.lastSyncedAt,
-      error: this.newerSeen ? NEWER_APP_MESSAGE : null,
+      error: this.newerSeen ? NEWER_APP : null,
       savedOnDevice: true,
       problems: [...this.problems],
     };
@@ -481,13 +485,13 @@ export class SyncEngine {
    * Another tab took the library over: stop writing to storage and to the
    * device, for good.
    */
-  lose(message: string): void {
+  lose(): void {
     this.lost = true;
     this.closed = true;
     this.clearTimers();
     this.stopWatching();
     this.abort.abort();
-    this.setStatus({ state: 'error', error: message });
+    this.setStatus({ state: 'error', error: problem('lock-lost', LOCK_LOST_MESSAGE) });
   }
 
   get isLost(): boolean {
@@ -509,7 +513,7 @@ export class SyncEngine {
         this.retryDelay = SYNC_INTERVALS.retryMinMs;
         this.bk.lastSyncedAt = new Date(this.o.now()).toISOString();
         // A device write that keeps failing stays an error: storage being fine does not make the changes safe.
-        const error = this.newerSeen ? NEWER_APP_MESSAGE : this.deviceError;
+        const error = this.newerSeen ? NEWER_APP : this.deviceError;
         this.setStatus({ state: error ? 'error' : 'idle', error, lastSyncedAt: this.bk.lastSyncedAt });
         this.lastSyncAt = this.o.now();
         if (this.o.autoSync && !this.closed && this.pullTimer === null) this.schedulePull(this.pullInterval());
@@ -678,7 +682,7 @@ export class SyncEngine {
       cursor = await adapter.getChangeCursor();
     } catch (error) {
       if (!isStorageError(error) || error.code === 'auth' || error.retryable) throw error;
-      this.report(`Change feed unavailable: ${error.message}`);
+      this.report('change-feed', `Change feed unavailable: ${error.message}`);
     }
     const folders: StoredFile[] = [];
     for (const journalId of [this.layout.journalId, ...(this.otherJournals)]) {
@@ -729,7 +733,7 @@ export class SyncEngine {
     } catch (error) {
       if (!isStorageError(error) || error.code === 'auth' || error.retryable) throw error;
       // An expired or refused cursor: list everything instead.
-      this.report(`Change feed failed, listing folders instead: ${error.message}`);
+      this.report('change-feed', `Change feed failed, listing folders instead: ${error.message}`);
       return null;
     }
     return { devices, cursor: next };
@@ -805,7 +809,7 @@ export class SyncEngine {
           throw error;
         }
         const decoded = await decodeSegment(content, { device, range });
-        for (const e of decoded.errors) this.report(`${device}/${file.name} line ${e.line}: ${e.reason}`);
+        for (const e of decoded.errors) this.report('bad-line', `${device}/${file.name} line ${e.line}: ${e.reason}`);
         ops = decoded.ops;
         if (decoded.errors.some((e) => e.newer)) {
           // Read again after an update rather than marking it done and losing those ops.
@@ -877,7 +881,7 @@ export class SyncEngine {
     } catch (error) {
       if (!(error instanceof SnapshotTooLargeError)) throw error;
       // Tried again only after another `snapshotEvery` ops, not on every pull.
-      this.report(error.message);
+      this.report('snapshot-too-large', error.message);
       this.bk.opsSinceSnapshot = 0;
       return;
     }
@@ -924,17 +928,21 @@ export class SyncEngine {
         throughSeq: this.bk.flushedSeq,
         minRun,
       });
-      for (const problem of result.problems) this.report(problem);
+      for (const skipped of result.problems) this.report('roll-up', skipped);
       this.segmentsSinceRollUp = 0;
     } catch (error) {
       // Housekeeping only: the journal is complete without it, so it waits for the next sync.
-      this.report(`Roll-up failed: ${messageOf(error)}`);
+      this.report('roll-up', `Roll-up failed: ${messageOf(error)}`);
     }
   }
 
-  private report(problem: string): void {
-    if (this.problems.includes(problem)) return;
-    this.problems.push(problem);
+  private report(code: SyncProblemCode, message: string): void {
+    this.reportProblem(problem(code, message));
+  }
+
+  private reportProblem(found: SyncProblem): void {
+    if (this.problems.some((p) => sameProblem(p, found))) return;
+    this.problems.push(found);
     if (this.problems.length > MAX_PROBLEMS) this.problems.splice(0, this.problems.length - MAX_PROBLEMS);
     this.setStatus({ problems: [...this.problems] });
   }
@@ -948,6 +956,7 @@ export class SyncEngine {
     const now = this.o.now();
     if (!ops.some((op) => isTooFarAhead(op.hlc, now))) return;
     this.report(
+      'clock-ahead',
       `A device's clock is wrong (${device}): its changes are dated more than a day ahead, and changes made here to the same photos may not take effect until then.`,
     );
   }
@@ -957,7 +966,7 @@ export class SyncEngine {
       this.bk.unreadable.push(entry);
       if (this.bk.unreadable.length > MAX_UNREADABLE) this.bk.unreadable.splice(0, this.bk.unreadable.length - MAX_UNREADABLE);
     }
-    this.report(unreadableProblem(entry));
+    this.reportProblem(unreadableProblem(entry));
   }
 
   private bookkeeping(): SyncBookkeeping {
@@ -1067,7 +1076,7 @@ export class SyncEngine {
   private writeDevice(patch: LocalStorePatch): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const timer = this.timers.setTimeout(
-        () => reject(new Error('Saving on this device took too long')),
+        () => reject(new LibraryError('device-write', 'Saving on this device took too long')),
         SYNC_INTERVALS.deviceWriteTimeoutMs,
       );
       const owned = this.o.owner === undefined ? patch : { ...patch, owner: this.o.owner };
@@ -1078,7 +1087,7 @@ export class SyncEngine {
         },
         (error: unknown) => {
           this.timers.clearTimeout(timer);
-          reject(error instanceof Error ? error : new Error(String(error)));
+          reject(error instanceof Error ? error : new LibraryError('device-write', String(error)));
         },
       );
     });
@@ -1087,12 +1096,12 @@ export class SyncEngine {
   private deviceWriteFailed(error: unknown): void {
     if (error instanceof LibraryTakenOverError) {
       // Another tab claimed the library before its lock-loss notice reached this one.
-      this.lose(LOCK_LOST_MESSAGE);
+      this.lose();
       return;
     }
     console.error('Could not save library state on this device', error);
     const detail = error instanceof Error && error.message ? `: ${error.message}` : '';
-    this.deviceError = `${DEVICE_WRITE_FAILED_MESSAGE}${detail}`;
+    this.deviceError = problem('device-write', `${DEVICE_WRITE_FAILED_MESSAGE}${detail}`);
     this.setStatus({ state: 'error', error: this.deviceError, savedOnDevice: false });
   }
 
@@ -1175,8 +1184,8 @@ export class SyncEngine {
       if (!this.pendingQueued) this.drain();
     }
     await this.persistQueue;
-    if (this.lost) throw new Error('Opened in another tab.');
-    if (this.committedSeq < this.lastEnqueuedSeq) throw new Error('Could not save changes on this device.');
+    if (this.lost) throw new LibraryLockLostError();
+    if (this.committedSeq < this.lastEnqueuedSeq) throw new LibraryError('device-write', 'Could not save changes on this device.');
   }
 
   private setStatus(patch: Partial<SyncStatus>): void {
@@ -1185,7 +1194,7 @@ export class SyncEngine {
       next.state === this.status.state &&
       next.pendingOps === this.status.pendingOps &&
       next.lastSyncedAt === this.status.lastSyncedAt &&
-      next.error === this.status.error &&
+      sameProblem(next.error, this.status.error) &&
       next.savedOnDevice === this.status.savedOnDevice &&
       next.problems === this.status.problems
     ) {

@@ -6,6 +6,7 @@
  */
 
 import { PAIRED_PICTURE_EXTENSIONS, PAIRED_PICTURE_FORMATS, RAW_EXTENSIONS, RAW_FORMATS, type ImageFormat } from '../library/formats';
+import { localDateTimeParts, wallClockMs } from './capture-time';
 
 export { PAIRED_PICTURE_FORMATS };
 const PAIR_WINDOW_MS = 2000;
@@ -23,13 +24,9 @@ export function pairBaseName(name: string): string {
   return splitName(name).base;
 }
 
-const LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/;
-
 function localMs(capturedAt: string): number | null {
-  const m = LOCAL_TIME.exec(capturedAt);
-  if (!m) return null;
-  const [, y, mo, d, h, mi, s] = m.map(Number);
-  return Date.UTC(y ?? 0, (mo ?? 1) - 1, d ?? 1, h ?? 0, mi ?? 0, s ?? 0);
+  const parts = localDateTimeParts(capturedAt);
+  return parts ? wallClockMs(parts) : null;
 }
 
 /**

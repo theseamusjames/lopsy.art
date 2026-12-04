@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { itemMessage } from './item';
 import { MemoryBlobCache } from '../cache/blob-cache';
 import { OriginalsCache } from '../cache/originals-cache';
 import { StorageError } from '../storage/errors';
@@ -152,7 +153,7 @@ describe('startImportFromStorage', () => {
     const trashed = await put(elsewhere.id, 'T.JPG', jpeg(5));
     await adapter.trash(trashed);
     const result = await startImportFromStorage([deeper.id, doc, fake, trashed, 'missing-id'], ctx()).finished;
-    expect(result.items.map((i) => [i.state, i.error])).toEqual([
+    expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual([
       ['unsupported', 'A folder: pick the photos in it'],
       ['unsupported', 'Not a supported photo format'],
       ['unsupported', 'Not a supported photo format'],
@@ -167,7 +168,7 @@ describe('startImportFromStorage', () => {
     const b = await put(elsewhere.id, 'B.JPG', jpeg(2));
     adapter.failNext('readContent', new StorageError('network', 'Connection dropped'));
     const result = await startImportFromStorage([a, b], ctx({ options: { concurrency: 1 } })).finished;
-    expect(result.items.map((i) => [i.state, i.error])).toEqual([
+    expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual([
       ['failed', 'Connection dropped'],
       ['done', null],
     ]);
@@ -197,7 +198,7 @@ describe('startImportFromStorage', () => {
     const job = startImportFromStorage(ids, ctx({ options: { concurrency: 1 } }));
     job.cancel();
     const result = await job.finished;
-    expect(result.items.every((i) => i.state === 'stopped' && i.error === null)).toBe(true);
+    expect(result.items.every((i) => i.state === 'stopped' && itemMessage(i) === null)).toBe(true);
     expect(result.stopped).toBe(true);
     expect(session.getView().assets.size).toBe(0);
   });

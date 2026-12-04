@@ -11,6 +11,7 @@ import { isDeviceId } from './ids';
 import { MergeStore, type SerializedStore } from './merge-store';
 import type { FileId, StorageAdapter, StoredFile } from '../storage/types';
 import { isRecord } from './validate';
+import { LibraryError } from './errors';
 
 export const SNAPSHOT_FORMAT = 1;
 /**
@@ -76,9 +77,9 @@ export function isVersionVector(value: unknown): value is VersionVector {
  * Thrown by `encodeSnapshot` when the library is too large for a snapshot
  * any device would load. Nothing is lost: devices read the journal instead.
  */
-export class SnapshotTooLargeError extends Error {
+export class SnapshotTooLargeError extends LibraryError {
   constructor(detail: string, options?: { cause?: unknown }) {
-    super(`The library is too large for a snapshot (${detail}); new devices read the whole journal instead`, options);
+    super('snapshot-too-large', `The library is too large for a snapshot (${detail}); new devices read the whole journal instead`, options);
     this.name = 'SnapshotTooLargeError';
   }
 }

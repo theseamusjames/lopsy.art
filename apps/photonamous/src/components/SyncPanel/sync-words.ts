@@ -25,7 +25,7 @@ export function describeDeviceSave(status: SyncStatus): string | null {
 }
 
 /** Problems shown in the panel: the newest first, at most `max`, and how many more there are. */
-export function listProblems(problems: readonly string[] | undefined, max = 5): { shown: string[]; more: number } {
+export function listProblems<T>(problems: readonly T[] | undefined, max = 5): { shown: T[]; more: number } {
   const all = problems ?? [];
   const shown = all.slice(-max).reverse();
   return { shown, more: all.length - shown.length };

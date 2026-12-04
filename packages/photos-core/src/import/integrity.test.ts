@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { itemMessage } from './item';
 import { StorageError } from '../storage/errors';
 import { InProcessImportLocks } from './claim-locks';
 import { DEFAULT_LEASE_MS, resumeImports, startImport } from './importer';
@@ -71,7 +72,7 @@ describe('import integrity', () => {
     const { adapter, session, queueStore, staging, ctx, originals } = await setup();
     adapter.hooks.failCreate = (file) => (file.properties?.['lp.role'] === 'original' ? network() : null);
     const result = await startImport([jpegFile('B.JPG', 2)], ctx()).finished;
-    expect(result.items[0]).toMatchObject({ state: 'queued', error: 'Waiting to retry: Connection dropped' });
+    expect(result.items[0]).toMatchObject({ state: 'queued', note: { code: 'waiting-to-retry', message: 'Waiting to retry: Connection dropped' } });
     expect(await staging.list()).toHaveLength(1);
     const record = [...queueStore.jobs.values()][0];
     expect(record?.items[0]?.state).toBe('queued');
@@ -118,12 +119,12 @@ describe('import integrity', () => {
     }
     const job = startImport([jpegFile('C.JPG', 3), d], ctx({ options: { concurrency: 1 } }));
     const unsubscribe = job.subscribe(() => {
-      if (job.getProgress().items[0]?.error?.startsWith('Paused:')) releaseD();
+      if (itemMessage(job.getProgress().items[0])?.startsWith('Paused:')) releaseD();
     });
     const result = await job.finished;
     unsubscribe();
     adapter.hooks = {};
-    expect(result.items.map((i) => [i.state, i.error])).toEqual([
+    expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual([
       ['queued', 'Paused: the library could not be updated (Another tab took over this library)'],
       ['queued', 'Paused: the library could not be updated (Another tab took over this library)'],
     ]);

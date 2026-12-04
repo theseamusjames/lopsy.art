@@ -15,7 +15,7 @@ import type { AlbumId, AssetId } from '../library/types';
 import type { ImportItemState, ImportOptions } from './types';
 
 /** The stored rows' shape. A row of another schema is not read (there are no users to keep older rows for). */
-export const QUEUE_SCHEMA = 2;
+export const QUEUE_SCHEMA = 3;
 
 export interface ImportItemRecord {
   readonly index: number;
@@ -27,7 +27,6 @@ export interface ImportItemRecord {
   readonly sha256: string | null;
   readonly state: ImportItemState;
   readonly assetId: AssetId | null;
-  readonly error: string | null;
   /** Where the file's copy is staged (importer.ts `itemStagingKey`); null until it is. */
   readonly stagingKey: string | null;
   /** True once the photo's `.xmp` sidecar is staged too, under `sidecarStagingKey(stagingKey)`. */
@@ -46,8 +45,20 @@ export interface ImportItemRecord {
   readonly uploadStarted?: boolean;
 }
 
+/**
+ * What a stored job is: one to run (`'job'`); one Stop ended, never
+ * resumed, whose half-done work `resumeImports` clears away after a reload
+ * (`'stopped'`); or not a job to run but what a reload left of one
+ * (`'interrupted'`, import/interrupted.ts): its items are every file the
+ * job had, so choosing the same files again can be matched against them.
+ */
+export type ImportJobKind = 'job' | 'stopped' | 'interrupted';
+
+const JOB_KINDS: ReadonlySet<string> = new Set<ImportJobKind>(['job', 'stopped', 'interrupted']);
+
 export interface ImportJobRecord {
   readonly id: string;
+  readonly kind: ImportJobKind;
   readonly libraryId: string;
   /** ISO 8601. */
   readonly createdAt: string;
@@ -60,14 +71,6 @@ export interface ImportJobRecord {
   readonly owner?: string | null;
   /** ISO 8601; the owner renews it while the job runs. */
   readonly heartbeatAt?: string | null;
-  /**
-   * Not a job to run: what a reload left of one (import/interrupted.ts).
-   * Its items are every file the job had, so choosing the same files again
-   * can be matched against them; `resumeImports` leaves it alone.
-   */
-  readonly interrupted?: boolean;
-  /** Stop was pressed: never resumed; what it half did is cleared away (`resumeImports` finishes that after a reload). */
-  readonly stopped?: boolean;
 }
 
 export interface ImportQueueStore {
@@ -91,6 +94,7 @@ export interface ImportQueueStore {
 export interface JobRow {
   readonly schema: number;
   readonly id: string;
+  readonly kind: ImportJobKind;
   readonly libraryId: string;
   readonly createdAt: string;
   readonly options: ImportOptions;
@@ -99,8 +103,6 @@ export interface JobRow {
   readonly albumId: AlbumId | null;
   readonly owner: string | null;
   readonly heartbeatAt: string | null;
-  readonly interrupted: boolean;
-  readonly stopped: boolean;
 }
 
 /** One item's row, keyed by its job and index. */
@@ -113,6 +115,7 @@ export function jobRow(job: ImportJobRecord): JobRow {
   return {
     schema: QUEUE_SCHEMA,
     id: job.id,
+    kind: job.kind,
     libraryId: job.libraryId,
     createdAt: job.createdAt,
     options: job.options,
@@ -121,8 +124,6 @@ export function jobRow(job: ImportJobRecord): JobRow {
     albumId: job.albumId,
     owner: job.owner ?? null,
     heartbeatAt: job.heartbeatAt ?? null,
-    interrupted: job.interrupted === true,
-    stopped: job.stopped === true,
   };
 }
 
@@ -169,13 +170,12 @@ function parseOptions(value: unknown): ImportOptions | null {
 export function parseJobRow(value: unknown): JobRow | null {
   if (!isRecord(value) || value.schema !== QUEUE_SCHEMA) return null;
   const options = parseOptions(value.options);
-  const { id, libraryId, createdAt, recipePaths, keywords, albumId, owner, heartbeatAt, interrupted, stopped } = value;
-  if (!isString(id) || !isString(libraryId) || !isString(createdAt) || !options) return null;
+  const { id, kind, libraryId, createdAt, recipePaths, keywords, albumId, owner, heartbeatAt } = value;
+  if (!isString(id) || !isString(kind) || !JOB_KINDS.has(kind) || !isString(libraryId) || !isString(createdAt) || !options) return null;
   if (recipePaths !== null && !isRecord(recipePaths)) return null;
   if (keywords !== null && !isStrings(keywords)) return null;
   if (!isStringOrNull(albumId) || !isStringOrNull(owner) || !isStringOrNull(heartbeatAt)) return null;
-  if (typeof interrupted !== 'boolean' || typeof stopped !== 'boolean') return null;
-  return { schema: QUEUE_SCHEMA, id, libraryId, createdAt, options, recipePaths, keywords, albumId, owner, heartbeatAt, interrupted, stopped };
+  return { schema: QUEUE_SCHEMA, id, kind: kind as ImportJobKind, libraryId, createdAt, options, recipePaths, keywords, albumId, owner, heartbeatAt };
 }
 
 /** A stored item row, or null when it is not one this build wrote. */
@@ -184,7 +184,7 @@ export function parseItemRow(value: unknown): ItemRow | null {
   const v = value;
   if (!isString(v.jobId) || !isCount(v.index) || !isString(v.fileName) || !isCount(v.byteSize) || typeof v.lastModified !== 'number') return null;
   if (!isString(v.plannedAssetId) || !isStringOrNull(v.sha256) || !isString(v.state) || !ITEM_STATES.has(v.state)) return null;
-  if (!isStringOrNull(v.assetId) || !isStringOrNull(v.error) || !isStringOrNull(v.stagingKey) || !isStringOrNull(v.pairedWith)) return null;
+  if (!isStringOrNull(v.assetId) || !isStringOrNull(v.stagingKey) || !isStringOrNull(v.pairedWith)) return null;
   if (v.folderSegments !== null && !isStrings(v.folderSegments)) return null;
   if (!isStringOrNull(v.destinationName)) return null;
   return {
@@ -198,7 +198,6 @@ export function parseItemRow(value: unknown): ItemRow | null {
     sha256: v.sha256,
     state: v.state as ImportItemState,
     assetId: v.assetId,
-    error: v.error,
     stagingKey: v.stagingKey,
     pairedWith: v.pairedWith,
     folderSegments: v.folderSegments,
@@ -213,6 +212,7 @@ export function parseItemRow(value: unknown): ItemRow | null {
 export function jobFromRows(header: JobRow, items: readonly ItemRow[]): ImportJobRecord {
   return {
     id: header.id,
+    kind: header.kind,
     libraryId: header.libraryId,
     createdAt: header.createdAt,
     options: header.options,
@@ -224,14 +224,12 @@ export function jobFromRows(header: JobRow, items: readonly ItemRow[]): ImportJo
       .map(({ schema: _schema, jobId: _jobId, ...item }) => item),
     owner: header.owner,
     heartbeatAt: header.heartbeatAt,
-    ...(header.interrupted ? { interrupted: true } : {}),
-    ...(header.stopped ? { stopped: true } : {}),
   };
 }
 
 /** Whether a stored header is still as `read` was: what changes after a job is saved is its lease and its stop. */
 function sameHeader(stored: JobRow | null, read: ImportJobRecord): boolean {
-  return stored !== null && stored.owner === (read.owner ?? null) && stored.heartbeatAt === (read.heartbeatAt ?? null) && stored.stopped === (read.stopped === true);
+  return stored !== null && stored.owner === (read.owner ?? null) && stored.heartbeatAt === (read.heartbeatAt ?? null) && stored.kind === read.kind;
 }
 
 function warnDropped(what: string): void {

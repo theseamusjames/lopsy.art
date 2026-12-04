@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { itemMessage } from './item';
 import { notifyAll } from '../listeners';
 import { shownMessage, UNEXPECTED_ERROR_TEXT } from '../shown-message';
+import { LibraryError } from '../library/errors';
 import { StorageError } from '../storage/errors';
 import { startImport } from './importer';
 import { MemoryImportQueueStore } from './queue-store';
@@ -40,7 +42,7 @@ describe('listeners are not the import', () => {
     });
     const result = await job.finished;
     expect(calls).toBeGreaterThan(12);
-    expect(result.items.map((i) => [i.state, i.error])).toEqual(files.map(() => ['done', null]));
+    expect(result.items.map((i) => [i.state, itemMessage(i)])).toEqual(files.map(() => ['done', null]));
     expect(session.getView().assets.size).toBe(12);
     vi.restoreAllMocks();
   });
@@ -62,14 +64,17 @@ describe('listeners are not the import', () => {
     vi.restoreAllMocks();
   });
 
-  it("shows the app's own sentences and hides internal ones", () => {
+  it("shows the app's own sentences and hides internal ones, by class", () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(shownMessage(new StorageError('quota-exceeded', 'The storage is full'), 'Import')).toBe('The storage is full');
-    expect(shownMessage(REACT_185, 'Import')).toBe(UNEXPECTED_ERROR_TEXT);
-    expect(shownMessage(new TypeError("Cannot read properties of undefined (reading 'x')"), 'Import')).toBe(UNEXPECTED_ERROR_TEXT);
+    expect(shownMessage(new LibraryError('read-only', 'Read only'), 'Import')).toBe('Read only');
+    const bug = new TypeError("Cannot read properties of undefined (reading 'x')");
+    expect(shownMessage(bug, 'Import')).toBe(UNEXPECTED_ERROR_TEXT);
+    expect(shownMessage(new RangeError('Invalid array length'), 'Import')).toBe(UNEXPECTED_ERROR_TEXT);
+    expect(shownMessage(new Error(''), 'Import')).toBe(UNEXPECTED_ERROR_TEXT);
     expect(shownMessage('a string', 'Import')).toBe(UNEXPECTED_ERROR_TEXT);
     // The raw text is kept for the console.
-    expect(log).toHaveBeenCalledWith('Import: unexpected error', REACT_185);
+    expect(log).toHaveBeenCalledWith('Import: unexpected error', bug);
     vi.restoreAllMocks();
   });
 });

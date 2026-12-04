@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ImportItem, ImportItemState } from '@lopsy/photos-core/import/types';
+import { testItem } from '../../import/test-items';
 import { countWords, isReduced, sizeWords, uploadWords } from './status-text';
 
 describe('status bar words', () => {
@@ -20,7 +21,7 @@ describe('status bar words', () => {
 
   it('says which photo an upload is on, and nothing once it has ended', () => {
     const items = (states: readonly ImportItemState[]): ImportItem[] =>
-      states.map((state, i) => ({ id: String(i), fileName: `${i}.jpg`, byteSize: 100, state, sentBytes: 0, assetId: null, error: null }));
+      states.map((state, i) => testItem(state, { id: String(i), fileName: `${i}.jpg` }));
     const running = items([...Array<ImportItemState>(120).fill('done'), 'uploading', ...Array<ImportItemState>(127).fill('queued')]);
     expect(uploadWords({ items: running, finished: false })).toBe('Uploading 121 of 248…');
     // Duplicates and failures are behind it too; the last photo is never "249 of 248".

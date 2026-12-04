@@ -61,7 +61,7 @@ describe('journal segment size', () => {
       await a.syncNow();
       expect(a.getSyncStatus()).toMatchObject({ pendingOps: 0, error: null });
       // The state is now past what one JSON string holds: no snapshot, and the panel says why.
-      expect(a.getSyncStatus().problems?.some((p) => p.includes('too large for a snapshot'))).toBe(true);
+      expect(a.getSyncStatus().problems?.some((p) => p.code === 'snapshot-too-large')).toBe(true);
 
       const segments = adapter.allFiles().filter((f) => !f.isFolder && parseSegmentName(f.name));
       for (const f of segments) {

@@ -6,6 +6,7 @@
  * and the queue, and a reload never resumes it.
  */
 
+import { itemMessage } from './item';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InProcessImportLocks } from './claim-locks';
 import { resumeImports, startImport } from './importer';
@@ -63,7 +64,7 @@ async function stop(job: ImportJob): Promise<void> {
   expect(Date.now() - started).toBeLessThan(200);
   expect(result.finished).toBe(true);
   expect(result.items.every((i) => i.state === 'done' || i.state === 'stopped')).toBe(true);
-  expect(result.items.some((i) => i.state === 'failed' || i.error !== null && i.state === 'stopped')).toBe(false);
+  expect(result.items.some((i) => i.state === 'failed' || itemMessage(i) !== null && i.state === 'stopped')).toBe(false);
 }
 
 /** In Drive only whole imported photos; staging and the queue clean; a reload resumes nothing. */
@@ -152,7 +153,7 @@ describe('Stop', () => {
         for (let i = 0; i < 5; i++) h.drive.failNext({ type: 'status', status: 503, match: (r) => r.url.includes('/upload/') });
       },
     });
-    await vi.waitFor(() => expect(run.job.getProgress().items.some((i) => (i.error ?? '').startsWith('Retrying in 60'))).toBe(true));
+    await vi.waitFor(() => expect(run.job.getProgress().items.some((i) => (itemMessage(i) ?? '').startsWith('Retrying in 60'))).toBe(true));
     await stop(run.job);
     await expectCleanAfter(run);
   });
@@ -175,13 +176,13 @@ describe('Stop', () => {
     await vi.waitFor(() => expect(run.job.getProgress().items.filter((i) => i.state === 'uploading')).toHaveLength(3));
     run.job.pause();
     const paused = await run.job.finished;
-    expect(paused.items.every((i) => i.state === 'queued' && i.error === 'Paused')).toBe(true);
+    expect(paused.items.every((i) => i.state === 'queued' && itemMessage(i) === 'Paused')).toBe(true);
     expect(paused.stopped).toBeUndefined();
     run.job.cancel();
     const stopped = run.job.getProgress();
     expect(stopped.stopped).toBe(true);
     expect(stopped.finished).toBe(true);
-    expect(stopped.items.every((i) => i.state === 'stopped' && i.error === null)).toBe(true);
+    expect(stopped.items.every((i) => i.state === 'stopped' && itemMessage(i) === null)).toBe(true);
     await expectCleanAfter(run);
   });
 });

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Keyboard, LoaderCircle, LogOut, Settings, TriangleAlert } from 'lucide-react';
-import { LOCK_LOST_MESSAGE } from '@lopsy/photos-core/library/lock';
 import { useSyncStatus } from '../../app/hooks';
 import { reconnect, signInWords, useReconnecting, useSignInState } from '../../app/reconnect';
 import { Cloud02 } from '../../icons/Cloud02';
@@ -81,7 +80,7 @@ export function Header() {
     }
   };
 
-  const isLockLost = status.state === 'error' && status.error === LOCK_LOST_MESSAGE;
+  const isLockLost = status.error?.code === 'lock-lost';
   const hasProblems = (status.problems?.length ?? 0) > 0;
   const needsReconnect = status.state === 'paused' || signIn !== 'ok';
   const isDrive = connection.session.adapter.kind === 'google-drive';

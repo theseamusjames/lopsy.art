@@ -1,6 +1,5 @@
 import type { FileId, StorageAdapter } from '../storage/types';
-
-const CAPTURE_DATE = /^(\d{4})-(\d{2})-(\d{2})/;
+import { localDateTimeParts, localDay } from './capture-time';
 
 function pad(n: number, width: number): string {
   return String(n).padStart(width, '0');
@@ -12,10 +11,10 @@ function pad(n: number, width: number): string {
  * fallback's day in this device's time zone.
  */
 export function originalsFolderSegments(capturedAt: string | null, fallback: Date): [string, string] {
-  const m = capturedAt ? CAPTURE_DATE.exec(capturedAt) : null;
-  if (m) {
-    const [, y = '', mo = '', d = ''] = m;
-    return [y, `${y}-${mo}-${d}`];
+  const parts = localDateTimeParts(capturedAt);
+  if (parts) {
+    const day = localDay(parts);
+    return [day.slice(0, 4), day];
   }
   const date = Number.isNaN(fallback.getTime()) ? new Date(0) : fallback;
   const y = pad(date.getFullYear(), 4);
@@ -58,18 +57,35 @@ export async function ensureFolderPath(
 }
 
 /**
- * `name`, or `name (2)`, `name (3)`... before the extension, whichever is
- * not in `existingNames` (compared without case, as macOS and Windows do).
+ * The names a job has used in one place (a folder, a zip), compared
+ * without case, as macOS and Windows do. Held for the whole job, so
+ * choosing a name costs one look-up, not a copy of every name before it.
  */
-export function uniqueName(existingNames: Iterable<string>, name: string): string {
-  const taken = new Set<string>();
-  for (const n of existingNames) taken.add(n.toLowerCase());
-  if (!taken.has(name.toLowerCase())) return name;
-  const dot = name.lastIndexOf('.');
-  const stem = dot > 0 ? name.slice(0, dot) : name;
-  const ext = dot > 0 ? name.slice(dot) : '';
-  for (let i = 2; ; i++) {
-    const candidate = `${stem} (${i})${ext}`;
-    if (!taken.has(candidate.toLowerCase())) return candidate;
+export class TakenNames {
+  private readonly lower = new Set<string>();
+
+  constructor(names: Iterable<string> = []) {
+    for (const name of names) this.add(name);
+  }
+
+  add(name: string): void {
+    this.lower.add(name.toLowerCase());
+  }
+
+  has(name: string): boolean {
+    return this.lower.has(name.toLowerCase());
+  }
+
+  /** `name`, or `name (2)`, `name (3)`... before the extension, whichever is free; it is taken too. */
+  take(name: string): string {
+    let chosen = name;
+    if (this.has(name)) {
+      const dot = name.lastIndexOf('.');
+      const stem = dot > 0 ? name.slice(0, dot) : name;
+      const ext = dot > 0 ? name.slice(dot) : '';
+      for (let i = 2; this.has(chosen); i++) chosen = `${stem} (${i})${ext}`;
+    }
+    this.add(chosen);
+    return chosen;
   }
 }

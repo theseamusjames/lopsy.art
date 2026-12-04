@@ -12,7 +12,6 @@ import {
   LibraryBusyError,
   libraryLockName,
   LibraryLockLostError,
-  LOCK_LOST_MESSAGE,
   NoopLibraryLock,
   WebLocksLibraryLock,
   type LibraryLock,
@@ -72,6 +71,7 @@ import type {
 import { OP_SIZE_BUDGET } from './journal';
 import { LIMITS, OP_SCHEMA_VERSION, validateEnvelope } from './validate';
 import { recipePathsOf, ViewCache } from './view';
+import { LibraryError } from './errors';
 
 export interface OpenLibraryOptions {
   readonly adapter: StorageAdapter;
@@ -97,9 +97,9 @@ export interface OpenLibraryOptions {
 export const DEFAULT_SNAPSHOT_EVERY = 5000;
 
 /** Thrown by commands on a library whose schema is newer than this app. */
-export class LibraryReadOnlyError extends Error {
+export class LibraryReadOnlyError extends LibraryError {
   constructor() {
-    super('This library was updated by a newer version of Photonamous. Reload to update before making changes.');
+    super('read-only', 'This library was updated by a newer version of Photonamous. Reload to update before making changes.');
     this.name = 'LibraryReadOnlyError';
   }
 }
@@ -305,9 +305,9 @@ export interface PhotosLibrarySession extends LibrarySession {
 
 export type { DocumentFacts };
 
-export class NotADocumentError extends Error {
+export class NotADocumentError extends LibraryError {
   constructor(assetId: AssetId) {
-    super(`Asset ${assetId} is not a document; an original's facts never change.`);
+    super('not-a-document', `Asset ${assetId} is not a document; an original's facts never change.`);
     this.name = 'NotADocumentError';
   }
 }
@@ -450,7 +450,7 @@ class Session implements PhotosLibrarySession {
     });
     this.lockHandle.onLost(() => {
       this.lockLost = true;
-      this.engine.lose(LOCK_LOST_MESSAGE);
+      this.engine.lose();
       this.notify();
     });
   }
@@ -547,7 +547,7 @@ class Session implements PhotosLibrarySession {
   }
 
   createVersion(assetId: AssetId, versionName: string, recipe?: Recipe): VersionId {
-    if (!this.exists('asset', assetId)) throw new Error(`${assetId} is not a photo in this library`);
+    if (!this.exists('asset', assetId)) throw new LibraryError('not-found', `${assetId} is not a photo in this library`);
     const versionId = newId(this.now());
     // Undo of a new version deletes it; redo brings it back.
     this.recordLibrary(
@@ -796,7 +796,7 @@ class Session implements PhotosLibrarySession {
   setPrimaryVersion(assetId: AssetId, versionId: VersionId): void {
     const version = this.getView().versions.get(versionId);
     if (!version || version.deleted || version.assetId !== assetId) {
-      throw new Error(`${versionId} is not a live version of ${assetId}`);
+      throw new LibraryError('not-found', `${versionId} is not a live version of ${assetId}`);
     }
     this.recordLibrary('Select version', [{ t: 'set', kind: 'asset', id: assetId, fields: { primaryVersionId: versionId } }]);
   }
@@ -988,7 +988,7 @@ class Session implements PhotosLibrarySession {
   }
 
   setAlbumMember(albumId: AlbumId, assetId: AssetId, present: boolean, versionId: VersionId | null = null): void {
-    if (versionId !== null && (assetId.includes('/') || versionId.includes('/'))) throw new Error('Invalid album member');
+    if (versionId !== null && (assetId.includes('/') || versionId.includes('/'))) throw new LibraryError('invalid', 'Invalid album member');
     this.setAlbumMembers(albumId, [{ assetId, versionId }], present);
   }
 
@@ -1090,7 +1090,7 @@ class Session implements PhotosLibrarySession {
 
   saveExportPreset(presetName: string, settings: ExportSettings): ExportPresetId {
     const problem = exportSettingsProblem(settings);
-    if (problem !== null) throw new Error(problem);
+    if (problem !== null) throw new LibraryError('invalid', problem);
     const id = newId(this.now());
     const stored = JSON.parse(JSON.stringify(exportSettingsFromJson(settings))) as Json;
     this.emit([
@@ -1275,7 +1275,7 @@ class Session implements PhotosLibrarySession {
       };
       // Every device validates what it reads, so anything that would be rejected there is refused here.
       const checked = validateEnvelope(env);
-      if (typeof checked === 'string') throw new Error(`Invalid change: ${checked}`);
+      if (typeof checked === 'string') throw new LibraryError('invalid', `Invalid change: ${checked}`);
       envelopes.push(env);
       seq += 1;
     }
@@ -1460,7 +1460,7 @@ function defaultLock(): LibraryLock {
   const nav: unknown = typeof navigator === 'undefined' ? undefined : navigator;
   const hasLocks = typeof nav === 'object' && nav !== null && 'locks' in nav && nav.locks !== undefined;
   if (hasLocks) return new WebLocksLibraryLock();
-  if (typeof document !== 'undefined') throw new Error(NO_WEB_LOCKS_MESSAGE);
+  if (typeof document !== 'undefined') throw new LibraryError('no-web-locks', NO_WEB_LOCKS_MESSAGE);
   return new NoopLibraryLock();
 }
 
@@ -1558,7 +1558,7 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
     const ensure = async (): Promise<LibraryLayout> => {
       const ensured = await ensureLibrary(adapter, { now, preferLibraryId: libraryId, preferRootId: layout.rootId });
       if (ensured.layout.libraryId !== libraryId) {
-        throw new Error('The library in storage is not the one this device opened before.');
+        throw new LibraryError('other-library', 'The library in storage is not the one this device opened before.');
       }
       if (ensured.manifest.schemaVersion > LIBRARY_SCHEMA_VERSION) session.markReadOnly();
       await store.write(libraryId, { layout: ensured.layout, owner });

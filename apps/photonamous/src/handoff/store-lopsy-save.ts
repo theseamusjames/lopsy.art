@@ -29,9 +29,9 @@ import type { FileId, StoredFile } from '@lopsy/photos-core/storage/types';
 import { sha256Hex } from '@lopsy/photos-core/import/hash';
 import { newId } from '@lopsy/photos-core/library/ids';
 import { DEFAULT_RECIPE, PIPELINE_VERSION, recipeHash } from '@lopsy/photos-core/library/recipe';
+import { PREVIEW_SIZES, storePreviewFile } from '@lopsy/photos-core/import/pipeline';
 
 export const LOPSY_MIME_TYPE = 'application/x-lopsy';
-export const PREVIEW_SIZES = { thumb: 512, screen: 2048 } as const;
 
 export interface StoreLopsySaveOptions {
   readonly previewRenderer: PreviewRenderer;
@@ -122,15 +122,7 @@ async function renderPreviews(
   const refs: { screen?: PreviewRef; thumb?: PreviewRef } = {};
   for (const size of sizes) {
     const rendered = await options.previewRenderer.render(png, PREVIEW_SIZES[size], 1);
-    const stored = await session.adapter.createFile(
-      {
-        parentId: session.layout.previewsId,
-        name: `${assetId}.${versionId}.${PREVIEW_SIZES[size]}.jpg`,
-        mimeType: rendered.blob.type || 'image/jpeg',
-        properties: { 'lp.lib': session.libraryId, 'lp.role': 'preview', 'lp.asset': assetId },
-      },
-      rendered.blob,
-    );
+    const stored = await storePreviewFile(session, assetId, `${assetId}.${versionId}.${PREVIEW_SIZES[size]}.jpg`, rendered.blob);
     refs[size] = { fileId: stored.id, recipeHash: hash, pipeline: PIPELINE_VERSION, width: rendered.width, height: rendered.height };
   }
   session.setPreviews(versionId, refs);
