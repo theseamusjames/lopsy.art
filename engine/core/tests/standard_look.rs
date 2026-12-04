@@ -1,4 +1,4 @@
-//! The Standard tone curve candidates (`raf::standard_curve`) on real
+//! The Standard tone curve candidates (`raw::standard`) on real
 //! files: checks that each opens where the opening look says, and, when
 //! `LOPSY_STANDARD_LOOK_DIR` is set, the contact sheets the owner chooses a
 //! default from. `--release`; the sample variables as the other real-file
@@ -30,10 +30,11 @@ mod samples;
 use std::path::{Path, PathBuf};
 
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
-use lopsy_core::raf::standard_curve::CANDIDATES;
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::settings::RawDevelopSettings;
+use lopsy_core::raw::standard::CANDIDATES;
 use lopsy_core::raw::{self, OpeningCurve, OpeningLook, Prepared, PreparedRaw};
-use lopsy_core::working_space::{srgb_encode, Gamut};
+use lopsy_core::colorimetry::{srgb_encode, Gamut};
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
@@ -378,17 +379,17 @@ fn files(var: &str, ext: &str) -> Vec<PathBuf> {
 
 /// The median the exposure match measures: the develop chain on the
 /// binned view at the preview's size, against the preview's own median.
-fn matched_median(data: &[u8], prep: &PreparedRaw, preview: &lopsy_core::arw::exposure::Preview) -> f32 {
+fn matched_median(data: &[u8], prep: &PreparedRaw, preview: &lopsy_core::raw::preview::Preview) -> f32 {
     matched_median_with(data, prep, preview, &prep.description.develop_defaults)
 }
 
 /// [`matched_median`] for other settings (a profile entry's).
-fn matched_median_with(data: &[u8], prep: &PreparedRaw, preview: &lopsy_core::arw::exposure::Preview, settings: &RawDevelopSettings) -> f32 {
+fn matched_median_with(data: &[u8], prep: &PreparedRaw, preview: &lopsy_core::raw::preview::Preview, settings: &RawDevelopSettings) -> f32 {
     let view = match &prep.prepared {
-        Prepared::Arw(p) => lopsy_core::arw::exposure::preview_sized_view(&p.plane, &p.params, preview),
-        Prepared::Dng(p) => lopsy_core::arw::exposure::preview_sized_view(&p.plane, &p.params, preview),
-        Prepared::Cr2(p) => lopsy_core::arw::exposure::preview_sized_view(&p.plane, &p.params, preview),
-        Prepared::Nef(p) => lopsy_core::arw::exposure::preview_sized_view(&p.plane, &p.params, preview),
+        Prepared::Arw(p) => lopsy_core::raw::preview::preview_sized_view(&p.plane, &p.params, preview),
+        Prepared::Dng(p) => lopsy_core::raw::preview::preview_sized_view(&p.plane, &p.params, preview),
+        Prepared::Cr2(p) => lopsy_core::raw::preview::preview_sized_view(&p.plane, &p.params, preview),
+        Prepared::Nef(p) => lopsy_core::raw::preview::preview_sized_view(&p.plane, &p.params, preview),
         Prepared::Raf(_) => None,
     };
     let (w, h, rgba) = view.unwrap_or_else(|| panic!("a view of {} bytes", data.len()));
@@ -406,13 +407,13 @@ fn every_candidate_opens_an_arw_at_the_cameras_brightness_through_its_curve() {
         let data = std::fs::read(&path).unwrap();
         let today = before(&data);
         let (w, h) = (today.description.width, today.description.height);
-        let Some(preview) = lopsy_core::arw::exposure::whole_picture_preview(&data, w, h) else { continue };
+        let Some(preview) = lopsy_core::raw::preview::whole_picture_preview(&data, w, h) else { continue };
         for (label, look) in looks(false) {
             let prep = raw::prepare_with(&data, &look).unwrap();
             let ev = prep.description.develop_defaults.exposure_ev;
             let m = matched_median(&data, &prep, &preview);
             println!("{name} {label}: {ev:+.3} EV (today {:+.3}), median {m:.3} against {:.3}", today.description.develop_defaults.exposure_ev, preview.median);
-            assert!((m - preview.median).abs() < 0.01 || ev == lopsy_core::arw::exposure::MIN_EV || ev == lopsy_core::arw::exposure::MAX_EV, "{name} {label}: {m} against {}", preview.median);
+            assert!((m - preview.median).abs() < 0.01 || ev == lopsy_core::raw::preview::MIN_EV || ev == lopsy_core::raw::preview::MAX_EV, "{name} {label}: {m} against {}", preview.median);
             assert!(prep.description.profiles.iter().all(|p| p.settings.exposure_ev == ev));
             let ids: Vec<&str> = prep.description.profiles.iter().map(|p| p.id.as_str()).collect();
             assert_eq!(ids, ["camera", "neutral", "monochrome"], "{name}");
@@ -423,7 +424,7 @@ fn every_candidate_opens_an_arw_at_the_cameras_brightness_through_its_curve() {
             // The roles: the menu prints Standard, Neutral, Monochrome as
             // given; Standard is the camera entry and the maker's standard,
             // and stands for no other entry.
-            use lopsy_core::raf::develop::ProfileRole;
+            use lopsy_core::raw::settings::ProfileRole;
             let p = &prep.description.profiles;
             let menu: Vec<&str> = p.iter().filter(|e| e.listed).map(|e| e.menu_name.as_str()).collect();
             assert_eq!(menu, ["Standard", "Neutral", "Monochrome"], "{name}");

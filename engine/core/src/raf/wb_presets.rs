@@ -62,7 +62,7 @@
 //! Kelvin (`raw::KelvinModel::None`).
 
 use crate::dng::camera_color::{illuminant_kelvin, standard_illuminant_xy};
-use crate::dng::tiff::TiffReader;
+use crate::container::tiff::TiffReader;
 
 /// A white balance the camera recorded in the file.
 #[derive(Clone, Debug, PartialEq)]
@@ -144,7 +144,7 @@ fn multipliers(g: u32, r: u32, b: u32) -> Option<[f32; 3]> {
 }
 
 /// The Fujifilm sub-IFD (tag 0xF000) of the CFA data TIFF, as `raf::read_wb_info` finds it.
-fn cfa_sub_ifd(data: &[u8]) -> Option<Vec<crate::dng::tiff::IfdEntry>> {
+fn cfa_sub_ifd(data: &[u8]) -> Option<Vec<crate::container::tiff::IfdEntry>> {
     let (offset, length) = (be_u32(data, 100)? as usize, be_u32(data, 104)? as usize);
     let section = data.get(offset..offset.checked_add(length)?)?;
     let reader = TiffReader::new(section).ok()?;
@@ -241,13 +241,11 @@ pub struct RecipeWbPreset {
 }
 
 /// The recipe's (temperature, tint) whose white balance turns the as-shot
-/// multipliers into `preset`'s, unclamped. Inverts the app's `wbRatioFor`.
+/// multipliers into `preset`'s, unclamped: the ratio of the two through
+/// `raw::white_balance::recipe_for_ratio`, which inverts the app's
+/// `wbRatioFor`.
 pub fn recipe_temperature_tint(preset: [f32; 3], as_shot: [f32; 3]) -> (f32, f32) {
-    use crate::develop_stats::{RAW_TEMPERATURE_STOPS, RAW_TINT_STOPS};
-    let (r, g, b) = (preset[0] / as_shot[0], preset[1] / as_shot[1], preset[2] / as_shot[2]);
-    let t = (r / b).log2() / (2.0 * RAW_TEMPERATURE_STOPS) * 100.0;
-    let m = -(g / (r * b).sqrt()).log2() / RAW_TINT_STOPS * 100.0;
-    (t, m)
+    crate::raw::white_balance::recipe_for_ratio([preset[0] / as_shot[0], preset[1] / as_shot[1], preset[2] / as_shot[2]])
 }
 
 /// The menu of the camera's presets for a frame shot at `as_shot`

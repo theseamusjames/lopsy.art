@@ -7,7 +7,7 @@
 //! is kept for the statistics; no export path draws it.
 
 use lopsy_core::print_preview::{PreviewTable, OUTSIDE};
-use lopsy_core::working_space::{luma, Gamut};
+use lopsy_core::colorimetry::{luma, Gamut};
 
 use crate::engine::EngineInner;
 use crate::gpu::params::develop::PrintPreviewParams;

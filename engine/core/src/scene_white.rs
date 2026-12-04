@@ -32,7 +32,7 @@
 //! weak answer weaker (`apps/photonamous/src/engine/scene-white-balance.ts`).
 
 use crate::scene_tone::{MIDDLE_GREY, WB_TEMPERATURE_STOPS, WB_TINT_STOPS};
-use crate::working_space::{apply, conversion, luma, Gamut};
+use crate::colorimetry::{apply, conversion, luma, Gamut};
 
 /// Floats `readSceneNeutral` returns: the share of the opaque pixels
 /// measured (step 1), the share of those the estimate rests on (the last
@@ -186,7 +186,7 @@ mod tests {
     /// sRGB primaries (clipped at white, as a file is), through the input
     /// step.
     fn cast_input(pixels: &[[f32; 3]], cast: [f32; 3]) -> Vec<f32> {
-        use crate::working_space::{srgb_decode, srgb_encode};
+        use crate::colorimetry::{srgb_decode, srgb_encode};
         let encoded: Vec<f32> = pixels
             .iter()
             .flat_map(|c| {
@@ -320,15 +320,15 @@ mod tests {
         let encoded: Vec<f32> = scene(0.3)
             .iter()
             .flat_map(|c| {
-                let lin = [0, 1, 2].map(|k| (crate::working_space::srgb_decode(c[k]) * cast[k]).min(1.0));
-                [crate::working_space::srgb_encode(lin[0]), crate::working_space::srgb_encode(lin[1]), crate::working_space::srgb_encode(lin[2]), 1.0]
+                let lin = [0, 1, 2].map(|k| (crate::colorimetry::srgb_decode(c[k]) * cast[k]).min(1.0));
+                [crate::colorimetry::srgb_encode(lin[0]), crate::colorimetry::srgb_encode(lin[1]), crate::colorimetry::srgb_encode(lin[2]), 1.0]
             })
             .collect();
         let px = input_reference(&encoded, SourceEncoding::DisplayP3);
         let neutral = scene_neutral(&px, Gamut::DisplayP3);
         // A grey with the cast in P3, then balanced.
         let [t, m] = temperature_tint_for([neutral[2], neutral[3], neutral[4]]);
-        let grey = input_reference(&[0.5f32, 0.5, 0.5, 1.0].iter().enumerate().map(|(k, v)| if k < 3 { crate::working_space::srgb_encode(crate::working_space::srgb_decode(*v) * cast[k]) } else { *v }).collect::<Vec<_>>(), SourceEncoding::DisplayP3);
+        let grey = input_reference(&[0.5f32, 0.5, 0.5, 1.0].iter().enumerate().map(|(k, v)| if k < 3 { crate::colorimetry::srgb_encode(crate::colorimetry::srgb_decode(*v) * cast[k]) } else { *v }).collect::<Vec<_>>(), SourceEncoding::DisplayP3);
         let g = white_balance_gains(t, m);
         let out = [grey[0] * g[0], grey[1] * g[1], grey[2] * g[2]];
         let spread = (out[0].max(out[1]).max(out[2]) / out[0].min(out[1]).min(out[2])).log2();

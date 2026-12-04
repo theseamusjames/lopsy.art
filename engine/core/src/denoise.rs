@@ -130,8 +130,8 @@
 
 use crate::detail::DetailSettings;
 use crate::noise_profile::{density, spread, NoiseProfile, NoiseSource, STAGE_GUIDE};
-use crate::raf::develop::RawDevelopSettings;
-use crate::working_space::{luma, Gamut};
+use crate::raw::settings::RawDevelopSettings;
+use crate::colorimetry::{luma, Gamut};
 
 /// Levels at full size: steps 1, 2, 4, 8 and 16.
 pub const LEVELS: usize = 5;
@@ -219,10 +219,10 @@ pub struct DenoiseModel {
 
 /// The matrix the RAW step applies in the working space, row-major: from
 /// the layer's camera RGB (at the as-shot white balance) to scene linear
-/// Rec. 2020, exposure gain × `raf::develop::cam_to_working` × diag(white
+/// Rec. 2020, exposure gain × `raw::stage::cam_to_working` × diag(white
 /// balance ratio), as `raw_develop.wgsl` computes scene RGB.
 pub fn raw_camera(settings: &RawDevelopSettings) -> [f32; 9] {
-    let m = crate::raf::develop::cam_to_working(settings);
+    let m = crate::raw::stage::cam_to_working(settings);
     let gain = f64::from(settings.exposure_ev.exp2());
     std::array::from_fn(|i| (f64::from(m[i]) * f64::from(settings.wb_ratio[i % 3]) * gain) as f32)
 }
@@ -455,7 +455,7 @@ pub fn level_pass(t: &[f32], e: &[f32], w: usize, h: usize, level: &Level, model
         for x in 0..w {
             let p = y * w + x;
             let ep = [e[p * 4], e[p * 4 + 1], e[p * 4 + 2]];
-            let cam = crate::working_space::apply(ycc_camera, ep);
+            let cam = crate::colorimetry::apply(ycc_camera, ep);
             let sv: [f32; 3] = std::array::from_fn(|c| model.a[c] * cam[c].max(0.0) + model.b[c]);
             let vy = dot(level.luma, sv).max(VARIANCE_FLOOR);
             let vc = dot(level.chroma, sv).max(VARIANCE_FLOOR);
@@ -879,15 +879,15 @@ mod tests {
         }
         // to_camera undoes the RAW step's matrix.
         let camera = raw_camera(&settings);
-        let back = crate::working_space::apply(&m.to_camera, crate::working_space::apply(&camera, [0.3, 0.2, 0.1]));
+        let back = crate::colorimetry::apply(&m.to_camera, crate::colorimetry::apply(&camera, [0.3, 0.2, 0.1]));
         for (a, b) in back.iter().zip([0.3, 0.2, 0.1]) {
             assert!((a - b).abs() < 1e-5, "{back:?}");
         }
         // Through YCC: the same camera RGB.
         let w = luma(Gamut::Rec2020);
         let rgb = [0.4f32, 0.25, 0.1];
-        let direct = crate::working_space::apply(&m.to_camera, rgb);
-        let via = crate::working_space::apply(&ycc_to_camera(&m), ycc(rgb, w));
+        let direct = crate::colorimetry::apply(&m.to_camera, rgb);
+        let via = crate::colorimetry::apply(&ycc_to_camera(&m), ycc(rgb, w));
         for (a, b) in direct.iter().zip(via) {
             assert!((a - b).abs() < 1e-5, "{direct:?} {via:?}");
         }

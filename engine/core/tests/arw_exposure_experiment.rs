@@ -1,6 +1,6 @@
 //! An experiment, not a check: how far the default ARW renders are from
 //! the camera's own brightness. For each ARW in `LOPSY_ARW_SAMPLES`, both
-//! the baked decode without exposure matching (`arw::bake_prepared`) and
+//! the baked decode without exposure matching (`raw::bayer::bake_unmatched`) and
 //! the RAW develop defaults (the
 //! binned view through the CPU references, working space on, sRGB) are
 //! rendered (a) as they ship and (b) with the exposure, in stops, at which
@@ -14,12 +14,13 @@
 
 use std::path::{Path, PathBuf};
 
-use lopsy_core::arw::{self, linear as arw_linear};
-use lopsy_core::dng::linear::render_binned_linear_for;
-use lopsy_core::dng::tiff::TiffReader;
+use lopsy_core::arw::linear as arw_linear;
+use lopsy_core::raw::plane::render_binned_linear_for;
+use lopsy_core::container::tiff::TiffReader;
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
-use lopsy_core::working_space::Gamut;
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::settings::RawDevelopSettings;
+use lopsy_core::colorimetry::Gamut;
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
@@ -50,7 +51,7 @@ fn smallest_jpeg(data: &[u8], aspect: f64) -> Option<Picture> {
 /// Median and share clipped to white (every channel at least 0.98
 /// encoded) of a picture in linear light.
 fn stats(p: &Picture) -> (f32, f32) {
-    let enc = |v: f32| lopsy_core::working_space::srgb_encode(v.clamp(0.0, 1.0));
+    let enc = |v: f32| lopsy_core::colorimetry::srgb_encode(v.clamp(0.0, 1.0));
     let mut lum: Vec<f32> = p.rgb.chunks_exact(3).map(|c| enc(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])).collect();
     let clipped = p.rgb.chunks_exact(3).filter(|c| c.iter().all(|&v| enc(v) >= 0.98)).count() as f32 / lum.len() as f32;
     lum.sort_by(f32::total_cmp);
@@ -110,12 +111,12 @@ fn exposure_matched_to_the_cameras_jpeg() {
         let jpeg = smallest_jpeg(&data, f64::from(ow) / f64::from(oh)).expect("an embedded JPEG of the whole picture");
         let (j_med, j_clip) = stats(&jpeg);
         let bake = |ev: f32| {
-            let copy = arw_linear::ArwPrepared { params: prep.params.clone(), plane: prep.plane.clone(), unhandled: Vec::new(), debug_log: Vec::new(), lens: prep.lens.clone() };
-            let img = arw::bake_prepared(copy, ev).unwrap().image;
+            let copy = lopsy_core::raw::bayer::PreparedBayer { params: prep.params.clone(), plane: prep.plane.clone(), unhandled: Vec::new(), debug_log: Vec::new(), lens: prep.lens.clone() };
+            let img = lopsy_core::raw::bayer::bake_unmatched(copy, ev).unwrap().image;
             Picture::from_rgba_encoded(img.width, img.height, &img.pixels).resample(2000)
         };
         let (bw, bh, binned) = render_binned_linear_for(&prep.plane, &prep.params, 2000).unwrap();
-        let defaults = arw_linear::develop_defaults(&prep.params);
+        let defaults = lopsy_core::raw::bayer::develop_defaults(&prep.params);
         let develop = |ev: f32| {
             let settings = RawDevelopSettings { exposure_ev: defaults.exposure_ev + ev, ..defaults.clone() };
             let scene = scene_reference(&binned, &settings);

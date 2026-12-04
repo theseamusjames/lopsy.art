@@ -117,7 +117,7 @@ fn a_raw_step_folded_into_the_tone_pass_keeps_no_scene_image() {
     let Some(mut engine) = engine() else { return };
     commands::develop::set_image_detail(&mut engine, &[0.0, 1.0, 0.0, 0.0, 0.0, 20.0, 1.0]).expect("no noise reduction");
     commands::develop::set_image_local_contrast(&mut engine, &[0.0, 0.0, 0.0, 1.0]).expect("no haze");
-    let settings = lopsy_core::raf::develop::RawDevelopSettings {
+    let settings = lopsy_core::raw::settings::RawDevelopSettings {
         wb_ratio: [1.2, 1.0, 1.4],
         cam_to_rgb: [1.71, -0.62, -0.09, -0.21, 1.48, -0.27, 0.04, -0.47, 1.43],
         exposure_ev: 0.5,

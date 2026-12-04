@@ -138,7 +138,7 @@ Chromium tags every JPEG it encodes (an sRGB canvas's as sRGB), and Lopsy's
 `withJpegIccProfile` keeps an existing profile, so the browser's tag must be
 taken out first (photos-core `export/color-tag.ts`) or the file is labelled
 sRGB. A space with another white (ROMM RGB, D50) is converted with Bradford
-in `working_space::conversion`, and its ICC white is the profile
+in `colorimetry::conversion`, and its ICC white is the profile
 connection space's D50 itself, so its `chad` is the identity and the
 profile's colorants equal ISO 22028-2's matrix.
 
@@ -1279,7 +1279,7 @@ just the numbers. A stage
 that reads neighbours stays band-exact only if every sum is taken in the
 same order at every position (no running sums down columns) and its
 `REACH` is proved by a test that moves one sample and finds how far the
-change goes (`dng::demosaic::tests::reach_is_the_reach`).
+change goes (`raw::demosaic::tests::reach_is_the_reach`).
 
 To time engine code in wasm without a browser: a scratch `cdylib` crate
 that depends on `lopsy-core` by path and exports plain `extern "C"`

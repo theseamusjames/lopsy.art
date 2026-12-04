@@ -17,7 +17,7 @@ use lopsy_core::detail::{self, DetailSettings, LocalContrastSettings, NoiseRun};
 use lopsy_core::geometry::Rect;
 use lopsy_core::tile;
 use lopsy_core::linear_detail::{self, Statistic};
-use lopsy_core::working_space::{luma, Gamut};
+use lopsy_core::colorimetry::{luma, Gamut};
 
 use crate::document::compositor::commit_scratch_a;
 use crate::engine::EngineInner;

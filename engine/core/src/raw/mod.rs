@@ -1,35 +1,58 @@
-//! One RAW interface over every format the develop chain takes: RAF, DNG
-//! and Sony ARW. A host asks for a file's format ([`sniff`]), prepares it
-//! once ([`prepare`]: the plane, the parameters as the format's own JSON,
-//! and a [`RawDescription`] of everything the app needs to show and develop
-//! it), then renders bands and the binned first view through functions that
-//! take the format and its parameters string ([`render_linear_band`],
-//! [`render_binned_linear`], [`plan_bands`], [`render_finished_band`]).
+//! One RAW interface over every format the develop chain takes: RAF, DNG,
+//! Sony ARW, Canon CR2 and Nikon NEF. A host asks for a file's format
+//! ([`sniff`]), prepares it once ([`prepare`]: the plane, the parameters as
+//! the format's own JSON, and a [`RawDescription`] of everything the app
+//! needs to show and develop it), then renders bands and the binned first
+//! view through functions that take the format and its parameters string
+//! ([`render_linear_band`], [`render_binned_linear`], [`plan_bands`],
+//! [`render_finished_band`]).
 //!
-//! Each format implements [`RawFormat`] by delegating to its own decoder and
-//! nothing else (`raf.rs`, `dng.rs`, `arw.rs`): RAF's parameters are exactly
-//! the string `rafPrepare` writes, and its renders exactly `raf::develop`'s.
+//! Each format implements [`RawFormat`] by delegating to its own decoder
+//! (`raf.rs`, `dng.rs`); ARW, CR2 and NEF are [`bayer::BayerReader`]s
+//! (`arw.rs`, `cr2.rs`, `nef.rs`), which share one plane, one set of
+//! parameters and one adapter (`bayer`). RAF's parameters are exactly the
+//! string `rafPrepare` writes, and its renders exactly `raf::develop`'s.
 //! The parameters travel as the format's own JSON, with the format named
 //! beside them, rather than as one tagged enum, so no format's floats are
 //! parsed twice on their way to a worker.
 //!
+//! What every format shares lives here too: bands (`band`), the prepared
+//! plane and its renders (`plane`), the Bayer demosaic (`demosaic`),
+//! clipped-channel reconstruction (`highlights`), the develop settings and
+//! profiles (`settings`), the CPU reference of the GPU's RAW step
+//! (`stage`), the Standard curve (`standard`), the opening exposure
+//! matched to the camera's preview (`preview`) and white balance in the
+//! recipe's units (`white_balance`). The containers files are stored in
+//! are `crate::container`.
+//!
 //! **White balance** stays in the recipe's relative units for every format
 //! (`white_balance`); what differs is the model the description reports:
-//! the matrix is fixed (RAF, an ARW without measured colour) or follows the
-//! white (DNG, a measured ARW), and Kelvin is fitted (RAF), measured (DNG,
+//! the matrix is fixed (RAF, CR2, NEF, an ARW without measured colour) or
+//! follows the white (DNG, a measured ARW), and Kelvin is fitted (RAF), measured (DNG,
 //! measured ARW) or absent.
 //!
-//! **A fourth format** brings a decoder under `core/src/<fmt>/`, an `impl
-//! RawFormat`, one [`RawFormatId`] variant, one [`sniff`] arm and the arms of
-//! the `dispatch!` matches below (the compiler lists every one).
+//! **Another format** brings a decoder under `core/src/<fmt>/`, an `impl
+//! RawFormat` (or, for a Bayer file without a calibration of its own, an
+//! `impl bayer::BayerReader`), one [`RawFormatId`] variant, one [`sniff`]
+//! arm and the arms of the `dispatch!` matches below (the compiler lists
+//! every one).
 
 pub mod arw;
+pub mod band;
+pub mod bayer;
 pub mod cr2;
+pub mod demosaic;
 pub mod dng;
+pub mod highlights;
 pub mod look;
 pub mod nef;
+pub mod plane;
+pub mod preview;
 pub mod raf;
 pub mod scaled;
+pub mod settings;
+pub mod stage;
+pub mod standard;
 pub mod white_balance;
 pub mod window;
 
@@ -37,20 +60,20 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::noise_profile::SampleLayout;
-use crate::raf::develop::{DevelopProfile, ProfileRole, ProfileSettings, RawDevelopSettings};
+use crate::raw::settings::{DevelopProfile, ProfileRole, ProfileSettings, RawDevelopSettings};
 pub use look::{OpeningCurve, OpeningLook, STANDARD_SATURATION};
 use crate::raf::wb_presets::RecipeWbPreset;
-use crate::raf::{RafBand, RafBandPixels};
+use crate::raw::band::{Band, BandPixels};
 pub use scaled::ScaledBand;
 
 /// Rows of a plane to render: output rows `[y0, y1)` from plane rows
 /// `[src_y0, src_y1)` (the halo included). Every format's bands are this
 /// type, which RAF introduced.
-pub type RawBand = RafBand;
+pub type RawBand = Band;
 
 /// Rendered rows: where they go in the oriented frame, their size and RGBA
 /// f32 pixels. Every format's renders are this type, which RAF introduced.
-pub type RawBandPixels = RafBandPixels;
+pub type RawBandPixels = BandPixels;
 
 /// The formats the RAW interface knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,7 +120,7 @@ pub fn sniff(data: &[u8]) -> Option<RawFormatId> {
     if crate::cr2::is_canon_cr2(data) {
         return Some(RawFormatId::Cr2);
     }
-    let reader = crate::dng::tiff::TiffReader::new(data).ok()?;
+    let reader = crate::container::tiff::TiffReader::new(data).ok()?;
     let ifd0 = reader.read_ifd(0).ok()?;
     if ifd0.iter().any(|e| e.tag == 0xC612) {
         return Some(RawFormatId::Dng);
@@ -119,7 +142,7 @@ pub struct RawPlane<P> {
     /// format that carries none this engine reads.
     pub lens: Option<crate::lens::LensDescription>,
     /// The camera preview's median the opening exposure was matched to
-    /// through the opening curve (`arw::exposure`); `None` when the
+    /// through the opening curve (`raw::preview`); `None` when the
     /// exposure is not such a match.
     pub matched_median: Option<f32>,
 }
@@ -215,7 +238,7 @@ pub struct RawDescription {
     pub as_shot_gain: Option<[f32; 3]>,
     /// When the defaults' exposure was matched to the camera's preview
     /// through their base curve: the preview's median, as encoded
-    /// luminance (`arw::exposure`). Another base curve then takes the
+    /// luminance (`raw::preview`). Another base curve then takes the
     /// exposure that renders the same median
     /// ([`look::exposure_for_curve`]), as a camera profile the user adds
     /// does. `null` when the exposure is not such a match (a RAF, a DNG
@@ -258,12 +281,12 @@ pub trait RawFormat {
     /// The final (oriented) size, the description's `width` and `height`.
     fn oriented_size(p: &Self::Params) -> (u32, u32);
     fn plan_bands(p: &Self::Params, max_bands: u32) -> Vec<RawBand> {
-        crate::raf::plan_bands(Self::plane_height(p), max_bands)
+        crate::raw::band::plan_bands(Self::plane_height(p), max_bands)
     }
     /// A band that renders plane rows `[y0, y1)` (and perhaps a few more),
     /// with the context the format's renders need.
     fn band_for_rows(p: &Self::Params, y0: u32, y1: u32) -> RawBand {
-        crate::raf::band_for_rows(Self::plane_height(p), y0, y1)
+        crate::raw::band::band_for_rows(Self::plane_height(p), y0, y1)
     }
     fn render_linear_band(src: &[f32], p: &Self::Params, band: RawBand) -> Result<RawBandPixels, String>;
     fn render_binned_linear(plane: &[f32], p: &Self::Params, min_long_edge: u32) -> Result<(u32, u32, Vec<f32>), String>;
@@ -283,7 +306,7 @@ pub trait RawFormat {
 }
 
 /// The Profile control of a format without film looks (DNG, ARW), with
-/// the same fields as RAF's (`raf::develop::DevelopProfile`): the camera
+/// the same fields as RAF's (`raw::settings::DevelopProfile`): the camera
 /// entry is the maker-neutral standard look and stands for no other entry.
 /// - `camera`, "Standard": the develop defaults, the Standard look
 ///   (`look::OpeningLook::default`). The app reads the engine's `camera`
@@ -614,8 +637,8 @@ pub fn temperature_for_kelvin(format: RawFormatId, params_json: &str, kelvin: f3
 /// under its recipe id `standard`, so another entry with that id would
 /// collide with it.
 #[cfg(test)]
-pub(crate) fn assert_profile_ids_are_safe(list: &[crate::raf::develop::DevelopProfile]) {
-    use crate::raf::develop::ProfileRole;
+pub(crate) fn assert_profile_ids_are_safe(list: &[crate::raw::settings::DevelopProfile]) {
+    use crate::raw::settings::ProfileRole;
     let ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
     let mut unique = ids.clone();
     unique.sort_unstable();

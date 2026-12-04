@@ -12,9 +12,11 @@ mod samples;
 
 use std::path::PathBuf;
 
-use lopsy_core::raf::develop::{binned_factor_for, render_binned_linear, render_linear_band, scene_reference, tone_settings};
-use lopsy_core::raf::highlights::{RAMP_END, RAMP_START};
-use lopsy_core::raf::{plan_bands, prepare_raf, RafBand, RafDecodeOpts, RafMosaic, RafRenderParams};
+use lopsy_core::raf::develop::{binned_factor_for, render_binned_linear, render_linear_band};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::highlights::{RAMP_END, RAMP_START};
+use lopsy_core::raf::{prepare_raf, RafDecodeOpts, RafMosaic, RafRenderParams};
+use lopsy_core::raw::band::{plan_bands, Band};
 
 fn sample_files() -> Option<Vec<PathBuf>> {
     let Some(dir) = samples::var_os("LOPSY_RAF_SAMPLES").map(PathBuf::from) else {
@@ -303,7 +305,7 @@ fn most_clipped(files: &[PathBuf]) -> Option<(PathBuf, RafMosaic)> {
     })
 }
 
-fn render_bands(prep: &RafMosaic, bands: &[RafBand]) -> Vec<f32> {
+fn render_bands(prep: &RafMosaic, bands: &[Band]) -> Vec<f32> {
     let (w, h) = (prep.params.width as usize, prep.params.height as usize);
     let mut out = vec![f32::NAN; w * h * 4];
     for &band in bands {
@@ -323,7 +325,7 @@ fn full_resolution_reconstruction_bands_exactly_and_agrees_with_the_binned_view(
         return;
     };
     let (w, h) = (prep.params.width as usize, prep.params.height as usize);
-    let whole = render_bands(&prep, &[RafBand { y0: 0, y1: h as u32, src_y0: 0, src_y1: h as u32 }]);
+    let whole = render_bands(&prep, &[Band { y0: 0, y1: h as u32, src_y0: 0, src_y1: h as u32 }]);
     let banded = render_bands(&prep, &plan_bands(h as u32, 7));
     let differ = whole.iter().zip(&banded).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
     assert_eq!(differ, 0, "{}: {differ} values differ between one band and seven", name(&path));
@@ -379,7 +381,7 @@ fn before_after_crops() {
             continue;
         }
         let h = prep.params.height;
-        let whole = render_bands(&prep, &[RafBand { y0: 0, y1: h, src_y0: 0, src_y1: h }]);
+        let whole = render_bands(&prep, &[Band { y0: 0, y1: h, src_y0: 0, src_y1: h }]);
         write_crops(&dir, path, &prep, &whole);
     }
 }
@@ -390,12 +392,12 @@ fn before_after_crops() {
 /// sRGB, as 16-bit PNG.
 fn write_crops(dir: &std::path::Path, path: &std::path::Path, prep: &RafMosaic, whole: &[f32]) {
     use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-    use lopsy_core::working_space::Gamut;
+    use lopsy_core::colorimetry::Gamut;
     std::fs::create_dir_all(dir).unwrap();
     let (w, h) = (prep.params.width as usize, prep.params.height as usize);
     let plain = RafRenderParams { highlight_chroma: None, ..prep.params.clone() };
     let plain_prep = RafMosaic { params: plain, mosaic: prep.mosaic.clone(), exif_info: prep.exif_info.clone(), debug_log: Vec::new(), lens: None };
-    let before_whole = render_bands(&plain_prep, &[RafBand { y0: 0, y1: h as u32, src_y0: 0, src_y1: h as u32 }]);
+    let before_whole = render_bands(&plain_prep, &[Band { y0: 0, y1: h as u32, src_y0: 0, src_y1: h as u32 }]);
     let clip = prep.params.clip_levels.unwrap();
     // Partly clipped pixels per 256-pixel tile; crops centred on the two fullest.
     let tile = 256usize;

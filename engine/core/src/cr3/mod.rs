@@ -33,7 +33,7 @@
 //! decoders, which this engine may not draw on, and Canon's patent on the
 //! method does not give it bit for bit.
 
-use crate::dng::tiff::{IfdEntry, TagId, TiffReader};
+use crate::container::tiff::{IfdEntry, TagId, TiffReader};
 use crate::dng::get_tag_u16;
 
 /// Canon's `uuid` inside `moov`.

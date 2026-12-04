@@ -4,13 +4,12 @@
 
 mod support;
 
-use lopsy_core::raf::{
-    plan_bands, prepare_raf, read_raf, render_band, RafBand, RafDecodeOpts, RafRenderParams, BAND_HALO_ROWS,
-};
+use lopsy_core::raf::{prepare_raf, read_raf, render_band, RafDecodeOpts, RafRenderParams};
+use lopsy_core::raw::band::{plan_bands, Band, BAND_HALO_ROWS};
 use support::synthetic_raf::SyntheticRaf;
 
 /// Renders `bands` and pastes them into an oriented full-size buffer.
-fn render_banded(data: &[u8], bands: &[RafBand]) -> (u32, u32, Vec<f32>) {
+fn render_banded(data: &[u8], bands: &[Band]) -> (u32, u32, Vec<f32>) {
     let prep = prepare_raf(data, RafDecodeOpts::default()).unwrap();
     // Workers get the params as JSON, so render from the round-tripped copy.
     let json = serde_json::to_string(&prep.params).unwrap();
@@ -74,11 +73,11 @@ fn thin_bands_match_whole_frame_decode() {
     let data = cfg.build();
     let whole = read_raf(&data).unwrap();
     let height = 160;
-    let bands: Vec<RafBand> = (0..height)
+    let bands: Vec<Band> = (0..height)
         .step_by(6)
         .map(|y0| {
             let y1 = (y0 + 6).min(height);
-            RafBand {
+            Band {
                 y0,
                 y1,
                 src_y0: y0.saturating_sub(BAND_HALO_ROWS),
@@ -122,7 +121,7 @@ fn plan_bands_tiles_the_frame_on_cfa_boundaries() {
 fn render_band_rejects_a_misaligned_source() {
     let data = SyntheticRaf::small(64, 64).build();
     let prep = prepare_raf(&data, RafDecodeOpts::default()).unwrap();
-    let band = RafBand { y0: 9, y1: 20, src_y0: 3, src_y1: 40 };
+    let band = Band { y0: 9, y1: 20, src_y0: 3, src_y1: 40 };
     let src = &prep.mosaic[3 * 64..40 * 64];
     assert!(render_band(src, &prep.params, band).is_err());
 }

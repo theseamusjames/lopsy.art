@@ -53,7 +53,7 @@ fn linear_hash(data: &[u8]) -> u64 {
     let prep = nef::linear::prepare_nef(data).unwrap();
     let mut h = Fnv::new();
     h.floats(&prep.plane);
-    let d = nef::linear::develop_defaults(&prep.params);
+    let d = lopsy_core::raw::bayer::develop_defaults(&prep.params);
     h.floats(&d.cam_to_rgb);
     h.floats(&d.wb_ratio);
     h.floats(&prep.params.as_shot_gain);
@@ -70,7 +70,7 @@ fn linear_hash(data: &[u8]) -> u64 {
 /// both D850 files' with the matrix of the engine's own the D850 takes.
 ///
 /// The baked column was recorded again when the baked decode came to take
-/// `dng::demosaic::demosaic` (GBTF green, MLRI red and blue) in place of
+/// `raw::demosaic::demosaic` (GBTF green, MLRI red and blue) in place of
 /// the bilinear demosaic, which changed every baked pixel. The linear
 /// column hashes the plane before the demosaic and did not move.
 const EXPECTED: [(&str, u64, u64); 15] = [

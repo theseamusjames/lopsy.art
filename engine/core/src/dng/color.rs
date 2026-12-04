@@ -108,7 +108,7 @@ pub fn apply_lut(rgb: &mut [f32], lut: &[f32]) {
         let g = rgb[i * 3 + 1];
         let b = rgb[i * 3 + 2];
 
-        let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let lum = crate::colorimetry::rec709_luma([r, g, b]);
         if lum <= 0.0 {
             let mapped = lookup(0.0);
             rgb[i * 3] = mapped;
@@ -133,12 +133,7 @@ pub fn apply_srgb_gamma(rgb: &mut [f32]) {
 }
 
 fn linear_to_srgb(v: f32) -> f32 {
-    let c = v.max(0.0);
-    if c <= 0.0031308 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1.0 / 2.4) - 0.055
-    }
+    crate::colorimetry::srgb_encode(v.max(0.0))
 }
 
 const IDENTITY: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];

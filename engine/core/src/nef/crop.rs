@@ -13,7 +13,7 @@
 
 use super::{exposure, Crop, NefInfo};
 
-use crate::arw::exposure::{preview_header_fits, MAX_DECODE_BYTES};
+use crate::raw::preview::{preview_header_fits, MAX_DECODE_BYTES};
 
 /// The correlation below which the match is not trusted.
 const MIN_CORRELATION: f64 = 0.8;
@@ -21,7 +21,7 @@ const MIN_CORRELATION: f64 = 0.8;
 /// Whether a full-size RGB preview of `width` × `height` may be decoded.
 /// The JPEG decoder fills a plane per component before it checks its own
 /// limit, so the size is bounded before decoding: by the decode buffer the
-/// other preview decodes are held to (`arw::exposure`, 64 MB, about
+/// other preview decodes are held to (`raw::preview`, 64 MB, about
 /// 22 MP at three bytes a pixel), and by the RAW limits.
 fn decodable(width: u32, height: u32) -> bool {
     let (Ok(w), Ok(h)) = (u16::try_from(width), u16::try_from(height)) else { return false };

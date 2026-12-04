@@ -23,7 +23,7 @@
 use lopsy_core::camera_calibration::ProfileControls;
 use lopsy_core::defringe::DefringeSettings;
 use lopsy_core::detail::{DetailSettings, LocalContrastSettings};
-use lopsy_core::raf::develop::RawDevelopSettings;
+use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::spots::Spot;
 use lopsy_core::working_space::SourceEncoding;
 

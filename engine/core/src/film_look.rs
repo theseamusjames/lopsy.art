@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::look::{from_oklab, oklab_matrices, to_oklab, OkLabMatrices};
 use crate::tone::curve_at;
-use crate::working_space::{apply, conversion, luma, Gamut};
+use crate::colorimetry::{apply, conversion, luma, Gamut};
 
 /// Nodes of the hue table, evenly spaced in OkLab hue from 0°.
 pub const HUE_NODES: usize = 12;

@@ -2,7 +2,7 @@
 //!
 //! A white point's correlated colour temperature (CCT) is the temperature
 //! of the Planckian (black-body) radiator whose chromaticity lies nearest to
-//! it in the CIE 1960 UCS (u, v) diagram; its distance from that point,
+//! it in the CIE 1960 UCS (u, ) diagram; its distance from that point,
 //! signed, is Duv. This is the CIE definition that Robertson's method
 //! (1968) evaluates with a table of isotemperature lines. Here the same
 //! definition is evaluated directly: the Planckian locus is the cubic
@@ -20,8 +20,6 @@
 //! direction of the Photonamous tint slider. The scale gives tints of the
 //! order raw converters show (D65 is about +10), but it was not matched to
 //! any converter's.
-
-use crate::colorimetry::Mat3;
 
 /// The coldest and warmest temperatures the locus approximation covers.
 pub const MIN_KELVIN: f64 = 1667.0;
@@ -163,11 +161,6 @@ pub fn xy_to_xyz(x: f64, y: f64) -> [f64; 3] {
 pub fn xyz_to_xy(xyz: [f64; 3]) -> Option<(f64, f64)> {
     let s = xyz[0] + xyz[1] + xyz[2];
     (s > 1e-12 && s.is_finite()).then(|| (xyz[0] / s, xyz[1] / s))
-}
-
-/// A 3×3 matrix as the row-major array the develop settings use.
-pub fn flatten(m: &Mat3) -> [f32; 9] {
-    [m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]].map(|v| v as f32)
 }
 
 #[cfg(test)]

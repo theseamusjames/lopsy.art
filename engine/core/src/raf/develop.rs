@@ -11,17 +11,17 @@
 //!   RGB**, at the as-shot white balance (already applied to the mosaic by
 //!   `prepare_raf`), demosaiced, not clamped (below black stays negative),
 //!   with clipped channels reconstructed before the demosaic
-//!   (`super::highlights`), and with no matrix, curve, gamma or sharpening. It keeps `render_band`'s banding contract: a band is
+//!   (`crate::raw::highlights`), and with no matrix, curve, gamma or sharpening. It keeps `render_band`'s banding contract: a band is
 //!   bit-identical to the same rows of a whole-frame [`render_linear_rgb`].
 //! - [`develop_defaults`] returns the [`RawDevelopSettings`] that reproduce
 //!   today's look on the GPU (`engine/src/gpu/shaders/develop/raw_develop.wgsl`):
 //!   the neutralized cam→sRGB matrix, the film-sim saturation, the 1.3×
 //!   boost as a baseline EV, highlight desaturation and the base-curve LUT.
-//! - [`develop_reference`] is that GPU stage's maths on the CPU, for tests.
-//! - [`scene_reference`] is the same stage with the develop working space
-//!   on (`crate::working_space`): white balance, [`cam_to_working`] and
+//! - `raw::stage::develop_reference` is that GPU stage's maths on the CPU, for tests.
+//! - `raw::stage::scene_reference` is the same stage with the develop working space
+//!   on (`crate::working_space`): white balance, `raw::stage::cam_to_working` and
 //!   exposure only, to unclamped scene data in linear Rec. 2020. The rest
-//!   of the look moves to the tone step ([`tone_settings`], `crate::tone`).
+//!   of the look moves to the tone step (`raw::stage::tone_settings`, `crate::tone`).
 //!
 //! **Chroma denoise.** Today's denoise median-filters chroma *after* the
 //! camera matrix. A median does not commute with a matrix, so filtering in
@@ -40,84 +40,39 @@
 //! Capture sharpening is not reproduced; the Photonamous pipeline will add it as
 //! its default sharpening.
 //!
-//! **Two chains.** [`develop_reference`] (and `raw_develop.wgsl`) squeeze
+//! **Two chains.** `raw::stage::develop_reference` (and `raw_develop.wgsl`) squeeze
 //! the look into one pass in display-referred sRGB primaries: the 8-bit
 //! chain, kept for GPUs without float targets. With the working space on,
 //! the chain stays in linear Rec. 2020 with no clamp until the output step:
-//! [`scene_reference`], then the tone step ([`tone_settings`],
+//! `raw::stage::scene_reference`, then the tone step (`raw::stage::tone_settings`,
 //! `crate::tone`) and `crate::output`. Clipped channels are reconstructed
 //! here, before either, and each channel's clip level is recorded
 //! (`RafRenderParams::clip_levels`).
 
-use serde::{Deserialize, Serialize};
 
-use super::{check_band, demosaic_rgb, denoise_chroma, orient_band, RafBand, RafBandPixels, RafRenderParams};
+use super::{check_band, demosaic_rgb, denoise_chroma, orient_band, RafRenderParams};
+use crate::raw::band::{Band, BandPixels};
 use super::{base_curves, film_looks};
 use crate::dng::color;
-use crate::film_look::FilmLook;
+use crate::raw::settings::{DevelopProfile, ProfileRole, ProfileSettings, RawDevelopSettings};
 
 /// How far (in rows) a linear output pixel reaches into the mosaic: the
 /// highlight reconstruction's window, the demosaic (Markesteijn's; the
 /// Bayer one reaches less, `raf::mod`) and the separable chroma median of
 /// radius 1. No sharpening.
-pub const LINEAR_REACH_ROWS: u32 = super::highlights::REACH_ROWS + super::markesteijn::REACH as u32 + 1;
+pub const LINEAR_REACH_ROWS: u32 = crate::raw::highlights::REACH_ROWS + super::markesteijn::REACH as u32 + 1;
 
 // The linear render reuses `render_band`'s halo, so it must be enough.
-const _: () = assert!(LINEAR_REACH_ROWS <= super::BAND_HALO_ROWS);
+const _: () = assert!(LINEAR_REACH_ROWS <= crate::raw::band::BAND_HALO_ROWS);
 
 /// The 1.3× exposure boost `render_rgb` applies, as a baseline EV.
 pub fn baseline_exposure_ev() -> f32 {
     1.3f32.log2()
 }
 
-/// What the GPU develop stage needs, in the JSON shape `setRawDevelop`
-/// takes. Every field but `baseCurve` is required.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RawDevelopSettings {
-    /// Per-channel multipliers in camera RGB, relative to the as-shot white
-    /// balance: `[1, 1, 1]` is as shot.
-    pub wb_ratio: [f32; 3],
-    /// Camera RGB → linear sRGB, row-major, neutralized (a neutral camera
-    /// value maps to a neutral output).
-    pub cam_to_rgb: [f32; 9],
-    /// Total exposure in EV: the baseline plus the user's adjustment.
-    pub exposure_ev: f32,
-    /// Luma-preserving (Rec. 709) saturation factor; 1 leaves colour alone.
-    pub saturation: f32,
-    /// Blend channels above 1.0 toward their maximum, as `render_rgb` does.
-    pub highlight_desaturation: bool,
-    /// Tone curve on linear luminance, sampled at evenly spaced inputs over
-    /// 0..1 (at least 2 entries); `None` for no curve.
-    #[serde(default)]
-    pub base_curve: Option<Vec<f32>>,
-    /// The profile's film look (`crate::film_look`), which takes the base
-    /// curve per channel as well as on luminance and adds colour by hue;
-    /// `None` (or absent) for the base curve on luminance alone.
-    #[serde(default)]
-    pub look: Option<FilmLook>,
-    /// The photo's clip level per channel (R, G, B) in linear camera RGB at
-    /// the as-shot white balance, as `RafRenderParams::clip_levels`: the
-    /// white balance picker skips a pixel with any channel at or near its
-    /// level. Optional; absent, the picker measures every pixel.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub clip_levels: Option<[f32; 3]>,
-    /// The photo's sensor noise (`crate::noise_profile`): the variance of a
-    /// sample of each colour by its level, in the same units as
-    /// `clip_levels`, measured once from the RAW file's own samples when
-    /// the RAW interface prepares it (`raw::prepare`). Optional; absent,
-    /// nothing was measured (a format's own `develop_defaults` measure
-    /// nothing).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub noise: Option<crate::noise_profile::NoiseProfile>,
-}
-
-/// The defaults are what reproduces today's import.
-pub type RawDevelopDefaults = RawDevelopSettings;
-
 /// The settings that reproduce `render_rgb` (minus capture sharpening) for
 /// an image prepared with `params`.
-pub fn develop_defaults(params: &RafRenderParams) -> RawDevelopDefaults {
+pub fn develop_defaults(params: &RafRenderParams) -> RawDevelopSettings {
     let sim = film_looks::simulation_for(params);
     RawDevelopSettings {
         wb_ratio: [1.0, 1.0, 1.0],
@@ -130,83 +85,6 @@ pub fn develop_defaults(params: &RafRenderParams) -> RawDevelopDefaults {
         clip_levels: params.clip_levels,
         noise: None,
     }
-}
-
-/// What a profile sets: every `setRawDevelop` field except `wbRatio`.
-/// `exposureEv` is the baseline; the app adds the user's exposure to it and
-/// supplies `wbRatio` before passing the result to `setRawDevelop`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProfileSettings {
-    pub cam_to_rgb: [f32; 9],
-    pub exposure_ev: f32,
-    pub saturation: f32,
-    pub highlight_desaturation: bool,
-    pub base_curve: Option<Vec<f32>>,
-    /// As `RawDevelopSettings::look`; `null` in the JSON for none, so a
-    /// profile without a look replaces the camera's.
-    #[serde(default)]
-    pub look: Option<FilmLook>,
-}
-
-/// One entry of the Profile control, for every format (RAF's list here,
-/// DNG and ARW's in `raw::standard_profiles`). The menu needs nothing but
-/// these fields: list the entries whose `listed` is true, in order, under
-/// `menuName`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DevelopProfile {
-    /// Stable id: `camera`, `provia`, `velvia`, `astia`, `classic-chrome`,
-    /// `pro-neg`, `standard-look` (a gain-mapped DNG's Standard look),
-    /// `neutral`, `monochrome`. Unique in a list; only the camera entry is
-    /// `camera`, and none is `standard`, the app's recipe id for the camera
-    /// entry.
-    pub id: String,
-    /// The entry's own name (a RAF look's "Velvia look"; the camera entry's
-    /// "Camera (Velvia look)").
-    pub name: String,
-    pub settings: ProfileSettings,
-    /// What the entry is.
-    #[serde(default)]
-    pub role: ProfileRole,
-    /// The name the menu shows, as given: `name`, or `name` with the
-    /// maker's standard noted ("Standard (Provia look)", "Camera (Provia
-    /// look, Standard)").
-    #[serde(default)]
-    pub menu_name: String,
-    /// Whether the menu lists the entry: false for a look the camera entry
-    /// already is (`sameAs`), so it is not listed twice.
-    #[serde(default = "listed_by_default")]
-    pub listed: bool,
-    /// For the `camera` entry, the id of the look entry it is (a RAF's
-    /// recorded film simulation, `velvia`); `null` otherwise, and for a
-    /// format whose camera entry is no other entry.
-    #[serde(default)]
-    pub same_as: Option<String>,
-    /// Whether the entry is, or (the camera entry) stands for, the maker's
-    /// standard look: Fujifilm's Provia; for DNG and ARW, Standard.
-    #[serde(default)]
-    pub maker_standard: bool,
-}
-
-fn listed_by_default() -> bool {
-    true
-}
-
-/// What a Profile entry is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ProfileRole {
-    /// The look the file opens with, first in the list; the app's recipe
-    /// default (`standard`).
-    Camera,
-    /// A maker's look to choose instead (RAF's film looks).
-    #[default]
-    Look,
-    /// Near-linear, no added saturation: a flat start for grading.
-    Neutral,
-    /// No colour.
-    Monochrome,
 }
 
 /// The Fujifilm looks, by the FilmMode makernote value that selects their
@@ -332,7 +210,7 @@ pub fn render_linear_rgb(mosaic: &[f32], w: usize, h: usize, params: &RafRenderP
 
 /// [`render_linear_rgb`] of `h` mosaic rows that start at frame row
 /// `y_offset` (a multiple of the CFA period): clipped channels are
-/// reconstructed first (`super::highlights`), with the chroma at the rows'
+/// reconstructed first (`crate::raw::highlights`), with the chroma at the rows'
 /// place in the frame. A sentence when a buffer cannot be allocated.
 fn render_linear_rgb_at(mosaic: &[f32], w: usize, h: usize, y_offset: usize, params: &RafRenderParams) -> Result<Vec<f32>, String> {
     let reconstructed = match params.highlight_chroma.as_ref() {
@@ -360,114 +238,10 @@ fn render_linear_rgb_at(mosaic: &[f32], w: usize, h: usize, y_offset: usize, par
 /// `[band.src_y0, band.src_y1)`, exactly as for `render_band`. The result is
 /// oriented RGBA f32 (alpha 1), unclamped, and bit-identical to the same
 /// rows of a whole-frame [`render_linear_rgb`].
-pub fn render_linear_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<RafBandPixels, String> {
+pub fn render_linear_band(src: &[f32], params: &RafRenderParams, band: Band) -> Result<BandPixels, String> {
     let src_h = check_band(src, params, band)?;
     let rgb = render_linear_rgb_at(src, params.width as usize, src_h, band.src_y0 as usize, params)?;
     orient_band(rgb, params, band, false)
-}
-
-/// The GPU develop stage on the CPU: straight-alpha RGBA in linear camera
-/// RGB to gamma-encoded sRGB RGBA, alpha untouched, negatives clamped to 0,
-/// values above 1 kept. For tests; the shader is the implementation.
-pub fn develop_reference(linear_rgba: &[f32], settings: &RawDevelopSettings) -> Vec<f32> {
-    let mut rgb: Vec<f32> = Vec::with_capacity(linear_rgba.len() / 4 * 3);
-    for px in linear_rgba.chunks_exact(4) {
-        rgb.extend_from_slice(&[
-            px[0] * settings.wb_ratio[0],
-            px[1] * settings.wb_ratio[1],
-            px[2] * settings.wb_ratio[2],
-        ]);
-    }
-    color::apply_matrix(&mut rgb, &settings.cam_to_rgb);
-    let gain = settings.exposure_ev.exp2();
-    for v in rgb.iter_mut() {
-        *v *= gain;
-    }
-    super::apply_saturation(&mut rgb, settings.saturation);
-    if settings.highlight_desaturation {
-        super::desaturate_highlights(&mut rgb);
-    }
-    super::apply_base_curve_or_look(&mut rgb, settings.base_curve.as_deref().filter(|l| l.len() >= 2), settings.look.as_ref());
-    color::apply_srgb_gamma(&mut rgb);
-
-    let mut out = Vec::with_capacity(linear_rgba.len());
-    for (c, px) in rgb.chunks_exact(3).zip(linear_rgba.chunks_exact(4)) {
-        out.extend_from_slice(&[c[0], c[1], c[2], px[3]]);
-    }
-    out
-}
-
-/// The camera matrix of the working space: `cam_to_rgb` (camera RGB to
-/// linear sRGB) followed by sRGB to Rec. 2020, row-major, so the RAW step
-/// lands in linear Rec. 2020 and colours outside sRGB are kept.
-pub fn cam_to_working(settings: &RawDevelopSettings) -> [f32; 9] {
-    use crate::working_space::{conversion, Gamut};
-    let s = conversion(Gamut::Srgb, Gamut::Rec2020);
-    let m = &settings.cam_to_rgb;
-    std::array::from_fn(|i| {
-        let (r, c) = (i / 3, i % 3);
-        (0..3).map(|k| f64::from(s[r * 3 + k]) * f64::from(m[k * 3 + c])).sum::<f64>() as f32
-    })
-}
-
-/// The RAW step with the working space on (`crate::working_space`), on the
-/// CPU: straight-alpha RGBA in linear camera RGB to scene linear Rec. 2020,
-/// through white balance, [`cam_to_working`] and exposure only. Nothing is
-/// clamped and alpha is untouched; saturation, highlight desaturation and
-/// the base curve are the tone step's (`crate::tone`).
-pub fn scene_reference(linear_rgba: &[f32], settings: &RawDevelopSettings) -> Vec<f32> {
-    let m = cam_to_working(settings);
-    let gain = settings.exposure_ev.exp2();
-    crate::working_space::map_rgb(linear_rgba, |c| {
-        let balanced = [c[0] * settings.wb_ratio[0], c[1] * settings.wb_ratio[1], c[2] * settings.wb_ratio[2]];
-        crate::working_space::apply(&m, balanced).map(|v| v * gain)
-    })
-}
-
-/// The settings of the tone step that follows [`scene_reference`].
-pub fn tone_settings(settings: &RawDevelopSettings) -> crate::tone::ToneSettings<'_> {
-    crate::tone::ToneSettings {
-        saturation: settings.saturation,
-        // Clipped channels are reconstructed in the decode, so highlights
-        // keep their hue and the curve's shoulder and the output step's
-        // roll-off take them to white; greying them out would undo that.
-        highlight_desaturation: false,
-        curve: settings.base_curve.as_deref().filter(|c| c.len() >= 2),
-        look: settings.look.as_ref(),
-        amount: 1.0,
-        look_table: None,
-    }
-}
-
-/// [`tone_settings`] with the profile's Amount from `controls`.
-pub fn tone_settings_with<'a>(settings: &'a RawDevelopSettings, controls: &crate::camera_calibration::ProfileControls) -> crate::tone::ToneSettings<'a> {
-    crate::tone::ToneSettings { amount: controls.profile_amount, ..tone_settings(settings) }
-}
-
-/// [`cam_to_working`] with the calibration's matrix after it, when it moves
-/// the primaries (`crate::camera_calibration`).
-pub fn cam_to_working_with(settings: &RawDevelopSettings, controls: &crate::camera_calibration::ProfileControls) -> [f32; 9] {
-    let m = cam_to_working(settings);
-    match controls.active_calibration().filter(|c| c.moves_primaries()) {
-        Some(c) => crate::camera_calibration::compose(&c.matrix(), &m),
-        None => m,
-    }
-}
-
-/// [`scene_reference`] with the calibration: its matrix after the camera
-/// matrix, and its shadows tint after the exposure.
-pub fn scene_reference_with(linear_rgba: &[f32], settings: &RawDevelopSettings, controls: &crate::camera_calibration::ProfileControls) -> Vec<f32> {
-    let m = cam_to_working_with(settings, controls);
-    let gain = settings.exposure_ev.exp2();
-    let tint = controls.active_calibration().filter(|c| c.shadow_tint != 0.0).map(|c| c.shadow_gains());
-    crate::working_space::map_rgb(linear_rgba, |c| {
-        let balanced = [c[0] * settings.wb_ratio[0], c[1] * settings.wb_ratio[1], c[2] * settings.wb_ratio[2]];
-        let scene = crate::working_space::apply(&m, balanced).map(|v| v * gain);
-        match tint {
-            Some(g) => crate::camera_calibration::tint_shadows(scene, g),
-            None => scene,
-        }
-    })
 }
 
 // ── Binned preview (spec E7) ─────────────────────────────────────────
@@ -660,6 +434,7 @@ fn invert_3x3(m: &[f32; 9]) -> Option<[f32; 9]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::raw::stage::develop_reference;
 
     fn params_with_film_mode(film_mode: Option<u16>) -> RafRenderParams {
         RafRenderParams {

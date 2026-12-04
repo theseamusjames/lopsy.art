@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use lopsy_core::working_space::srgb_encode;
+use lopsy_core::colorimetry::srgb_encode;
 
 use super::raw_compare::Picture;
 

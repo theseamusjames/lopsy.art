@@ -30,7 +30,7 @@ use crate::colorimetry::{bradford_adaptation, mat_inverse, mat_mul, mat_vec, rgb
 use crate::half::{f16_to_f32, f32_to_f16};
 use crate::icc::{delta_e_2000, xyz_to_lab, Intent, Profile};
 use crate::output::GAMUT_WARNING_GREY;
-use crate::working_space::{luma, srgb_decode, srgb_encode, Gamut};
+use crate::colorimetry::{luma, srgb_decode, srgb_encode, Gamut};
 
 /// Grid points on each side of the table.
 pub const GRID: usize = 33;

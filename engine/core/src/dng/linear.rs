@@ -30,7 +30,7 @@
 //! black level tile and `CFAPattern` start at the active area's top-left.
 //!
 //! **Demosaic.** A Bayer DNG is demosaiced with the engine's Bayer
-//! demosaic (`dng::demosaic::demosaic`: GBTF green, then red and blue by
+//! demosaic (`raw::demosaic::demosaic`: GBTF green, then red and blue by
 //! minimized-Laplacian residual interpolation), the same one a Bayer RAF,
 //! an ARW, a CR2 and a NEF get. A LinearRaw DNG is already demosaiced.
 //!
@@ -83,7 +83,7 @@
 //! clipped). [`unhandled_features`] lists the ones a file carries.
 //!
 //! **Highlight reconstruction** of a Bayer plane is RAF's
-//! (`raf::highlights`, with the 2×2 period): the RAW interface's prepare
+//! (`raw::highlights`, with the 2×2 period): the RAW interface's prepare
 //! measures the chroma grid once over the whole plane
 //! ([`measure_highlight_chroma`], into the params' `highlight_chroma`), and
 //! the band and binned renders reconstruct each sample near its clip level
@@ -93,22 +93,12 @@
 use serde::{Deserialize, Serialize};
 
 use super::camera_color::{Calibration, DngCalibration, DngWhiteBalance};
-use super::tiff::{IfdEntry, TagId};
+use crate::container::tiff::{IfdEntry, TagId};
 use super::{get_rational_array, get_rational_array_either, get_tag_u16, get_tag_u16_vec, get_tag_u32_vec, image_area, read_stored_image, shift_cfa};
 use crate::black_level::BlackLevels;
-use crate::raf::develop::RawDevelopSettings;
-use crate::raf::highlights::ChromaGrid;
-use crate::raf::{RafBand, RafBandPixels};
-
-/// What a DNG's samples are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum DngKind {
-    /// Three samples a pixel, already demosaiced (`LinearRaw`).
-    Linear,
-    /// One sample a pixel behind a 2×2 Bayer colour filter.
-    Bayer,
-}
+use crate::raw::settings::RawDevelopSettings;
+use crate::raw::highlights::ChromaGrid;
+use crate::raw::plane::{fill_plane, neutral_clipped, plane_scales, PlaneKind, PlaneLayout, PlaneMapping, PlaneParams, StoredPlane};
 
 /// Every per-image decision the band renders need, settled once by
 /// [`prepare_dng`]. Serializable so each worker gets exactly the same.
@@ -118,7 +108,7 @@ pub struct DngRenderParams {
     /// The prepared plane's size: the active area, before orientation.
     pub width: u32,
     pub height: u32,
-    pub kind: DngKind,
+    pub kind: PlaneKind,
     /// Values a pixel in the prepared plane: 3 for `Linear`, 1 for `Bayer`.
     pub samples_per_pixel: u32,
     /// The 2×2 Bayer pattern from the active area's top-left (0 R, 1 G,
@@ -141,7 +131,7 @@ pub struct DngRenderParams {
     #[serde(default)]
     pub camera_model: String,
     /// What the renders need to reconstruct clipped channels of a Bayer
-    /// plane (`raf::highlights`, period 2), measured once over the whole
+    /// plane (`raw::highlights`, period 2), measured once over the whole
     /// plane by the RAW interface's prepare. `None` (and not written) when
     /// nothing comes near its clip level, for LinearRaw, and from
     /// `prepare_dng` alone.
@@ -343,143 +333,6 @@ pub fn as_shot_gain(cal: &DngCalibration) -> Result<[f32; 3], String> {
     Ok(neutral.map(|n| (1.0 / n) as f32))
 }
 
-/// The stored samples a prepared plane is cut from: `width` × rows ×
-/// `samples` values, of which the `width_out` × `height_out` area from
-/// (`top`, `left`) is kept.
-pub(crate) struct StoredPlane<'a> {
-    pub values: &'a [u16],
-    pub width: usize,
-    pub samples: usize,
-    pub top: usize,
-    pub left: usize,
-    pub width_out: usize,
-    pub height_out: usize,
-}
-
-/// How stored values become the prepared plane's: the linearization
-/// table, the black level of each position (relative to the kept area's
-/// top-left), the scale of each sample plane (`plane_scales`), and the
-/// as-shot gain of each colour.
-pub(crate) struct PlaneMapping<'a> {
-    pub kind: DngKind,
-    /// The Bayer pattern from the kept area's top-left.
-    pub cfa: [u8; 4],
-    pub table: Option<&'a [u16]>,
-    pub black: &'a BlackLevels,
-    /// Where the kept area's top-left falls in the black level tile (rows,
-    /// columns): the tile starts at the active area's top-left.
-    pub black_origin: (usize, usize),
-    pub scales: &'a [f64],
-    pub gain: [f32; 3],
-    /// The file's `OpcodeList2` polynomials, applied to each linear
-    /// reference value (0..1) before the as-shot gain (`dng::opcodes`).
-    pub maps: Option<&'a super::opcodes::LinearMaps>,
-}
-
-/// Each sample plane's scale, `1 / (white level − the plane's largest
-/// black level over the kept area)`, and that largest black level. An
-/// error when a white level is not above its black level.
-pub(crate) fn plane_scales(
-    black: &BlackLevels,
-    delta_h: &[f64],
-    delta_v: &[f64],
-    whites: &[u32],
-    w: usize,
-    h: usize,
-    spp: usize,
-) -> Result<(Vec<f64>, Vec<f64>), String> {
-    if whites.is_empty() {
-        return Err("there is no white level".into());
-    }
-    let white_of = |s: usize| f64::from(*whites.get(s).unwrap_or(&whites[0]));
-    // The largest black level of each sample plane over the active area.
-    let (br, bc) = black.period();
-    // A delta list shorter than the area leaves the rest of it at 0.
-    let max_delta = |d: &[f64], n: usize| {
-        let m = d.iter().take(n).copied().fold(f64::NEG_INFINITY, f64::max);
-        if d.len() < n { m.max(0.0) } else { m }
-    };
-    let plane_black_max: Vec<f64> = (0..spp)
-        .map(|s| {
-            let tile = (0..br).flat_map(|r| (0..bc).map(move |c| (r, c))).map(|(r, c)| black.at(r, c, s) - delta_h.get(c).copied().unwrap_or(0.0) - delta_v.get(r).copied().unwrap_or(0.0));
-            tile.fold(f64::MIN, f64::max) + max_delta(delta_h, w) + max_delta(delta_v, h)
-        })
-        .collect();
-    let scales: Vec<f64> = (0..spp)
-        .map(|s| {
-            let range = white_of(s) - plane_black_max[s];
-            if range > 0.0 && range.is_finite() {
-                Ok(1.0 / range)
-            } else {
-                Err(format!("the white level {} is not above the black level {}", white_of(s), plane_black_max[s]))
-            }
-        })
-        .collect::<Result<_, _>>()?;
-    Ok((scales, plane_black_max))
-}
-
-/// The prepared plane: each kept stored value through `raw_of` (what the
-/// file stores), the linearization table, minus its position's black
-/// level, times its plane's scale, clipped at 1 (values below 0 are kept),
-/// times its colour's as-shot gain. The DNG specification's mapping of raw
-/// values to linear reference values, shared by the DNG and the Sony ARW
-/// decodes.
-pub(crate) fn fill_plane(src: &StoredPlane, raw_of: impl Fn(u16) -> u16, m: &PlaneMapping) -> Result<Vec<f32>, String> {
-    let (w, h) = (src.width_out, src.height_out);
-    let spp = match m.kind {
-        DngKind::Linear => 3usize,
-        DngKind::Bayer => 1usize,
-    };
-    // Every index below stays inside the stored values.
-    let need = src.top.checked_add(h).and_then(|n| n.checked_mul(src.width)).and_then(|n| n.checked_mul(src.samples));
-    if src.left.checked_add(w).is_none_or(|e| e > src.width) || spp > src.samples || need.is_none_or(|n| n > src.values.len()) || m.scales.len() < spp {
-        return Err(format!("the {w}×{h} area at {},{} is outside the stored image", src.left, src.top));
-    }
-    let mut plane: Vec<f32> = Vec::new();
-    plane.try_reserve_exact(w * h * spp).map_err(|_| "not enough memory for the raw pixels".to_string())?;
-    let colour_of = |row: usize, col: usize, s: usize| -> usize {
-        match m.kind {
-            DngKind::Linear => s,
-            DngKind::Bayer => m.cfa[(row & 1) * 2 + (col & 1)] as usize,
-        }
-    };
-    let last = m.table.map_or(0, |t| t.len().saturating_sub(1));
-    // Each tile row's black levels, built once instead of three remainders
-    // a sample (`BlackLevels::row_template`, the same sums), when they are
-    // a small table (the tile is at most 64 rows).
-    let (o0, o1) = m.black_origin;
-    let phases = m.black.tile_rows();
-    let templates: Option<Vec<Vec<f64>>> =
-        (phases.saturating_mul(w).saturating_mul(spp) <= 1 << 22).then(|| (0..phases).map(|p| m.black.row_template(p, o1, w, spp)).collect());
-    for row in 0..h {
-        let r = row + o0;
-        let (template, delta) = match &templates {
-            Some(t) => (Some(&t[r % phases]), m.black.row_delta(r)),
-            None => (None, 0.0),
-        };
-        for col in 0..w {
-            let i = ((row + src.top) * src.width + col + src.left) * src.samples;
-            for s in 0..spp {
-                let raw = raw_of(src.values[i + s]);
-                let lin = match m.table {
-                    Some(t) if !t.is_empty() => t[(raw as usize).min(last)],
-                    _ => raw,
-                };
-                let black = match template {
-                    Some(t) => t[col * spp + s] + delta,
-                    None => m.black.at(r, col + o1, s),
-                };
-                let mut v = ((f64::from(lin) - black) * m.scales[s]).min(1.0);
-                if let Some(maps) = m.maps {
-                    v = maps.apply(s, v);
-                }
-                plane.push(v as f32 * m.gain[colour_of(row, col, s)]);
-            }
-        }
-    }
-    Ok(plane)
-}
-
 /// Choices [`prepare_dng_with`] takes. The default is what [`prepare_dng`]
 /// does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -548,18 +401,18 @@ pub fn prepare_dng_with(data: &[u8], options: PrepareOptions) -> Result<DngPrepa
         if stored.samples != 3 {
             return Err(format!("LinearRaw with {} samples a pixel is not supported", stored.samples));
         }
-        (DngKind::Linear, 3usize)
+        (PlaneKind::Linear, 3usize)
     } else if stored.is_cfa() {
         if stored.samples != 1 {
             return Err(format!("CFA data with {} samples a pixel is not supported", stored.samples));
         }
-        (DngKind::Bayer, 1usize)
+        (PlaneKind::Bayer, 1usize)
     } else {
         return Err(format!("PhotometricInterpretation {} is not raw data", stored.photo_interp));
     };
 
     let mut cfa = [0u8, 1, 1, 2];
-    if kind == DngKind::Bayer {
+    if kind == PlaneKind::Bayer {
         if let Some(dim) = u32s(ifd0, main, TagId::CfaRepeatPatternDim) {
             if dim != [2, 2] {
                 return Err(format!("a {dim:?} colour filter pattern is not a 2×2 Bayer pattern"));
@@ -658,7 +511,7 @@ pub fn prepare_dng_with(data: &[u8], options: PrepareOptions) -> Result<DngPrepa
     // every channel of a pixel, so the pixel stays neutral. A Bayer
     // plane's clipped pixels are made neutral after its reconstruction and
     // demosaic, in the renders.
-    if kind == DngKind::Linear {
+    if kind == PlaneKind::Linear {
         for px in plane.chunks_exact_mut(3) {
             let c = neutral_clipped([px[0], px[1], px[2]], gain, 2);
             px.copy_from_slice(&c);
@@ -671,7 +524,7 @@ pub fn prepare_dng_with(data: &[u8], options: PrepareOptions) -> Result<DngPrepa
     let mut map_applied = false;
     let map_entry = main.iter().chain(ifd0.iter()).find(|e| e.tag == TagId::ProfileGainTableMap as u16);
     if let (Some(entry), true) = (map_entry, options.apply_gain_table_map) {
-        let note = if kind == DngKind::Bayer {
+        let note = if kind == PlaneKind::Bayer {
             Err("ProfileGainTableMap (local tone map; not applied to a Bayer mosaic)".to_string())
         } else {
             let big_endian = data.starts_with(b"MM");
@@ -715,7 +568,7 @@ pub fn prepare_dng_with(data: &[u8], options: PrepareOptions) -> Result<DngPrepa
     // The lens opcodes (`dng::opcodes`): OpcodeList2's vignette only when
     // the rest of that list is applied.
     let opcode_list3 = main.iter().find(|e| e.tag == TagId::OpcodeList3 as u16).or_else(|| ifd0.iter().find(|e| e.tag == TagId::OpcodeList3 as u16)).filter(|e| !e.raw_bytes.is_empty());
-    let lens_image = super::opcodes::LensImage { active_width: area.active_width, active_height: area.active_height, from_active: area.from_active, width: w, height: h, orientation, cfa: (kind == DngKind::Bayer).then_some(cfa_active) };
+    let lens_image = super::opcodes::LensImage { active_width: area.active_width, active_height: area.active_height, from_active: area.from_active, width: w, height: h, orientation, cfa: (kind == PlaneKind::Bayer).then_some(cfa_active) };
     let lens_read = super::opcodes::read_lens_opcodes(opcode_list2.filter(|_| maps.is_some()).map(|e| e.raw_bytes.as_slice()), opcode_list3.map(|e| e.raw_bytes.as_slice()), &lens_image);
     if opcode_list3.is_some() {
         unhandled.retain(|u| !u.starts_with("OpcodeList3 ("));
@@ -751,51 +604,6 @@ pub fn prepare_dng_with(data: &[u8], options: PrepareOptions) -> Result<DngPrepa
     Ok(DngPrepared { params, plane, unhandled, debug_log, lens: lens_read.lens })
 }
 
-/// What the band and binned renders need to know about a prepared plane:
-/// its size, what its samples are, its Bayer pattern and its orientation.
-/// The renders below take anything that has one ([`PlaneParams`]): a DNG's
-/// `DngRenderParams` or a Sony ARW's (`arw::ArwRenderParams`), so both
-/// formats render through the same code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlaneLayout {
-    pub width: u32,
-    pub height: u32,
-    pub kind: DngKind,
-    pub samples_per_pixel: u32,
-    pub cfa: [u8; 4],
-    pub orientation: u16,
-}
-
-impl PlaneLayout {
-    /// The final (displayed) size after orientation.
-    pub fn oriented_size(&self) -> (u32, u32) {
-        match self.orientation {
-            5..=8 => (self.height, self.width),
-            _ => (self.width, self.height),
-        }
-    }
-
-    fn row_len(&self) -> usize {
-        self.width as usize * self.samples_per_pixel as usize
-    }
-}
-
-/// Parameters of a prepared plane the shared renders can draw.
-pub trait PlaneParams {
-    fn layout(&self) -> PlaneLayout;
-    /// The chroma a Bayer plane's clipped channels are reconstructed from,
-    /// when it has one.
-    fn highlight_chroma(&self) -> Option<&ChromaGrid> {
-        None
-    }
-}
-
-impl PlaneParams for PlaneLayout {
-    fn layout(&self) -> PlaneLayout {
-        *self
-    }
-}
-
 impl PlaneParams for DngRenderParams {
     fn layout(&self) -> PlaneLayout {
         PlaneLayout {
@@ -811,257 +619,6 @@ impl PlaneParams for DngRenderParams {
     fn highlight_chroma(&self) -> Option<&ChromaGrid> {
         self.highlight_chroma.as_ref()
     }
-}
-
-/// How far (in rows) a rendered pixel reaches into the plane: the Bayer
-/// demosaic's `REACH`, and the reconstruction's `REACH_ROWS` more when
-/// clipped channels are reconstructed; none for LinearRaw.
-pub fn reach_rows<P: PlaneParams + ?Sized>(params: &P) -> u32 {
-    match params.layout().kind {
-        DngKind::Linear => 0,
-        DngKind::Bayer => super::demosaic::REACH + if params.highlight_chroma().is_some() { crate::raf::highlights::REACH_ROWS } else { 0 },
-    }
-}
-
-// Bands come from `raf::plan_bands`, whose halo must cover a Bayer plane's
-// reach.
-const _: () = assert!(super::demosaic::REACH + crate::raf::highlights::REACH_ROWS <= crate::raf::BAND_HALO_ROWS);
-
-fn check_band(src: &[f32], params: &PlaneLayout, band: RafBand, reach: u32) -> Result<usize, String> {
-    let phase_ok = params.kind == DngKind::Linear || band.src_y0 % 2 == 0;
-    let valid = phase_ok && band.src_y0 <= band.y0 && band.y0 < band.y1 && band.y1 <= band.src_y1 && band.src_y1 <= params.height;
-    if !valid {
-        return Err(format!("Invalid DNG band {band:?} for a {}-row frame", params.height));
-    }
-    // A band edge inside the frame needs the demosaic's context rows.
-    let context_ok = (band.y0 == band.src_y0 && band.src_y0 == 0 || band.y0 - band.src_y0 >= reach)
-        && (band.src_y1 == params.height || band.src_y1 - band.y1 >= reach);
-    if !context_ok {
-        return Err(format!("DNG band {band:?} has fewer than {reach} rows of context"));
-    }
-    let src_h = (band.src_y1 - band.src_y0) as usize;
-    if src.len() != params.row_len() * src_h {
-        return Err(format!("DNG band source has {} values, expected {}", src.len(), params.row_len() * src_h));
-    }
-    Ok(src_h)
-}
-
-/// The sentence a render returns when its output cannot be allocated.
-const NO_MEMORY: &str = "not enough memory for the DNG's linear pixels";
-
-/// An empty vector with room for `n` values, or the sentence.
-fn try_capacity(n: usize) -> Result<Vec<f32>, String> {
-    let mut v = Vec::new();
-    v.try_reserve_exact(n).map_err(|_| NO_MEMORY.to_string())?;
-    Ok(v)
-}
-
-/// Orient a band's RGBA rows and place them in the oriented image, as the
-/// RAF renders do.
-fn orient_band(rgba: Vec<f32>, params: &PlaneLayout, band: RafBand) -> Result<RafBandPixels, String> {
-    let band_h = band.y1 - band.y0;
-    let (ow, oh, pixels) = crate::orientation::try_apply_exif_orientation_owned(params.width, band_h, rgba, params.orientation).ok_or(NO_MEMORY)?;
-    let (x, y) = match params.orientation {
-        3 | 4 => (0, params.height - band.y1),
-        5 | 8 => (band.y0, 0),
-        6 | 7 => (params.height - band.y1, 0),
-        _ => (0, band.y0),
-    };
-    Ok(RafBandPixels { x, y, width: ow, height: oh, pixels })
-}
-
-/// Render one band to linear camera RGB. `src` holds plane rows
-/// `[band.src_y0, band.src_y1)` (`width × samplesPerPixel` values a row).
-/// The result is oriented RGBA f32 (alpha 1), unclamped, and bit-identical
-/// to the same rows of a whole-frame render. Bands from
-/// `raf::plan_bands` have enough context for either kind.
-pub fn render_linear_band<P: PlaneParams + ?Sized>(src: &[f32], params: &P, band: RafBand) -> Result<RafBandPixels, String> {
-    let (grid, reach) = (params.highlight_chroma(), reach_rows(params));
-    let params = &params.layout();
-    let src_h = check_band(src, params, band, reach)?;
-    let w = params.width as usize;
-    let skip = (band.y0 - band.src_y0) as usize;
-    let rows = (band.y1 - band.y0) as usize;
-    let mut rgba = try_capacity(w * rows * 4)?;
-    match params.kind {
-        DngKind::Linear => {
-            for px in src[skip * w * 3..(skip + rows) * w * 3].chunks_exact(3) {
-                rgba.extend_from_slice(&[px[0], px[1], px[2], 1.0]);
-            }
-        }
-        DngKind::Bayer => {
-            // Clipped channels first, with the chroma at the rows' place in
-            // the frame, as a RAF's are.
-            let reconstructed = match grid {
-                Some(g) => g.try_reconstruct(src, w, src_h, band.src_y0 as usize, &params.cfa, 2)?,
-                None => None,
-            };
-            let src = reconstructed.as_deref().unwrap_or(src);
-            let rgb = super::demosaic::try_demosaic(src, params.width, src_h as u32, &params.cfa).ok_or(NO_MEMORY)?;
-            // Pixels clipped in every channel, neutral (`neutral_clipped`);
-            // without a chroma grid nothing came near its clip level.
-            let clip = grid.map(|g| g.clip);
-            for px in rgb[skip * w * 3..(skip + rows) * w * 3].chunks_exact(3) {
-                let c = clip.map_or([px[0], px[1], px[2]], |clip| neutral_clipped([px[0], px[1], px[2]], clip, 3));
-                rgba.extend_from_slice(&[c[0], c[1], c[2], 1.0]);
-            }
-        }
-    }
-    orient_band(rgba, params, band)
-}
-
-/// A pixel with `channels` (or more) of its channels at or near their clip
-/// levels, made neutral.
-///
-/// **Why it is not neutral already.** The plane is camera RGB times the
-/// as-shot gains, so channel `c` clips at `clip[c]`, the gain: unequal
-/// levels (1.65, 1, 2.17 on the 5D3 at about 3700 K). A clipped channel
-/// records only that the light was at least its clip level, so a glint
-/// clipped in every channel comes out at the clip levels themselves, the
-/// gains' colour: magenta at a tungsten white, pink at the RGB files'.
-///
-/// **What it is made instead.** A clipped channel is a lower bound, so a
-/// pixel clipped in every channel says nothing about its colour; what it
-/// most likely is, a specular reflection of the light the scene is lit by,
-/// is neutral at the as-shot white, the plane's white. The lowest neutral
-/// that meets every channel's bound is at the highest clip level (or at the
-/// pixel's largest channel, if reconstruction has put one higher), and the
-/// pixel is moved there, no further: the data says no more, and a neutral
-/// lifted above it would make the edge of a blown area climb as it reaches
-/// the clip and keep a blown sky white while Exposure is pulled down
-/// (measured, `tests/clipped_rim.rs`). The GPU applies the user's white
-/// balance after this, so a white balance moved off the as-shot one tints
-/// a clipped glint as it tints any neutral; keeping it white there is the
-/// RAW step's to do, after the white balance.
-///
-/// **Which pixels.** The move is weighted by how clipped the pixel's
-/// `channels`-th most clipped channel is (`raf::highlights::clip_weight`
-/// of its value/clip ratio: nothing below 90 %, all from 98 %, smoothstep
-/// between), so the change is continuous and a pixel with fewer channels
-/// near clip is untouched. A Bayer plane (whose renders reconstruct a
-/// partly clipped pixel from the colour around it first,
-/// `raf::highlights`) takes 3: only a pixel clipped everywhere, where there
-/// is nothing to reconstruct from. A LinearRaw plane (demosaiced before it
-/// reached us, nothing reconstructed) takes 2: its glints are ringed by
-/// pixels with two channels clipped and the third pulled down by the
-/// converter's demosaic, whose hue is the same artefact.
-#[inline]
-pub fn neutral_clipped(px: [f32; 3], clip: [f32; 3], channels: usize) -> [f32; 3] {
-    let mut ratio: [f32; 3] = std::array::from_fn(|c| px[c] / clip[c]);
-    ratio.sort_unstable_by(|a, b| b.total_cmp(a));
-    let governing = ratio[channels.clamp(1, 3) - 1];
-    if !(governing > crate::raf::highlights::RAMP_START) {
-        return px;
-    }
-    let w = crate::raf::highlights::clip_weight(governing, 1.0);
-    let top = px.iter().chain(clip.iter()).copied().fold(0.0f32, f32::max);
-    px.map(|v| v + w * (top - v))
-}
-
-/// Largest factor the binned view considers.
-const MAX_BIN_FACTOR: u32 = 24;
-
-/// Whether a `factor`×`factor` block holds every colour: any factor for
-/// LinearRaw, an even one for Bayer.
-pub fn is_valid_bin_factor<P: PlaneParams + ?Sized>(params: &P, factor: u32) -> bool {
-    match params.layout().kind {
-        DngKind::Linear => factor >= 1,
-        DngKind::Bayer => factor >= 2 && factor % 2 == 0,
-    }
-}
-
-/// The coarsest valid factor that keeps the long edge at least
-/// `min_long_edge`, else the finest valid one.
-pub fn binned_factor_for<P: PlaneParams + ?Sized>(params: &P, min_long_edge: u32) -> u32 {
-    let params = &params.layout();
-    let long = params.width.max(params.height);
-    let valid: Vec<u32> = (1..=MAX_BIN_FACTOR).filter(|&f| is_valid_bin_factor(params, f)).collect();
-    valid.iter().copied().filter(|&f| long / f >= min_long_edge).max().or_else(|| valid.first().copied()).unwrap_or(2)
-}
-
-/// The binned first view of the whole plane: each output pixel is, per
-/// colour, the mean of that colour's samples in its block. No demosaic.
-/// Oriented RGBA f32 in the same units as [`render_linear_band`]. Returns
-/// (width, height, pixels) after orientation.
-pub fn render_binned_linear<P: PlaneParams + ?Sized>(plane: &[f32], params: &P, factor: u32) -> Result<(u32, u32, Vec<f32>), String> {
-    // A sample near its clip level is reconstructed exactly as the band
-    // render reconstructs it, so the two agree.
-    let grid = params.highlight_chroma();
-    let thresholds = grid.map_or([f32::INFINITY; 3], |g| g.thresholds());
-    let params = &params.layout();
-    let (w, h) = (params.width as usize, params.height as usize);
-    if plane.len() != params.row_len() * h {
-        return Err(format!("DNG plane has {} values, expected {}", plane.len(), params.row_len() * h));
-    }
-    if !is_valid_bin_factor(params, factor) {
-        return Err(format!("Bin factor {factor} leaves a colour out of some blocks"));
-    }
-    let f = factor as usize;
-    let (bw, bh) = (w / f, h / f);
-    if bw == 0 || bh == 0 {
-        return Err(format!("A {w}×{h} frame is smaller than one {f}×{f} block"));
-    }
-    let mut rgba = try_capacity(bw * bh * 4)?;
-    rgba.resize(bw * bh * 4, 0.0);
-    let mut sums: Vec<[f32; 3]> = Vec::new();
-    sums.try_reserve_exact(bw).map_err(|_| NO_MEMORY.to_string())?;
-    sums.resize(bw, [0.0; 3]);
-    let mut counts = [0.0f32; 3];
-    for c in 0..3 {
-        counts[c] = match params.kind {
-            DngKind::Linear => (f * f) as f32,
-            DngKind::Bayer => (0..f * f).filter(|&i| params.cfa[((i / f) & 1) * 2 + ((i % f) & 1)] as usize == c).count() as f32,
-        };
-    }
-    for by in 0..bh {
-        sums.iter_mut().for_each(|s| *s = [0.0; 3]);
-        for dy in 0..f {
-            let row = by * f + dy;
-            match params.kind {
-                DngKind::Linear => {
-                    let line = &plane[row * w * 3..(row * w + bw * f) * 3];
-                    for (sum, block) in sums.iter_mut().zip(line.chunks_exact(f * 3)) {
-                        for px in block.chunks_exact(3) {
-                            sum[0] += px[0];
-                            sum[1] += px[1];
-                            sum[2] += px[2];
-                        }
-                    }
-                }
-                DngKind::Bayer => {
-                    let line = &plane[row * w..row * w + bw * f];
-                    let phase = (row & 1) * 2;
-                    for (bx, (sum, block)) in sums.iter_mut().zip(line.chunks_exact(f)).enumerate() {
-                        for (i, &v) in block.iter().enumerate() {
-                            let c = params.cfa[phase + (i & 1)] as usize;
-                            let v = match grid {
-                                Some(g) if v >= thresholds[c] => g.sample(plane, w, h, bx * f + i, row, 0, &params.cfa, 2),
-                                _ => v,
-                            };
-                            sum[c] += v;
-                        }
-                    }
-                }
-            }
-        }
-        for (bx, sum) in sums.iter().enumerate() {
-            let o = (by * bw + bx) * 4;
-            let mean = [sum[0] / counts[0], sum[1] / counts[1], sum[2] / counts[2]];
-            // A Bayer block clipped in every channel, neutral, as the band
-            // render makes its pixels (a LinearRaw plane already is).
-            let px = match (params.kind, grid) {
-                (DngKind::Bayer, Some(g)) => neutral_clipped(mean, g.clip, 3),
-                _ => mean,
-            };
-            rgba[o..o + 4].copy_from_slice(&[px[0], px[1], px[2], 1.0]);
-        }
-    }
-    crate::orientation::try_apply_exif_orientation_owned(bw as u32, bh as u32, rgba, params.orientation).ok_or_else(|| NO_MEMORY.to_string())
-}
-
-/// [`render_binned_linear`] with the factor [`binned_factor_for`] picks.
-pub fn render_binned_linear_for<P: PlaneParams + ?Sized>(plane: &[f32], params: &P, min_long_edge: u32) -> Result<(u32, u32, Vec<f32>), String> {
-    render_binned_linear(plane, params, binned_factor_for(params, min_long_edge))
 }
 
 /// The develop settings a DNG opens with: the as-shot white balance
@@ -1123,6 +680,8 @@ pub fn white_balance_for_temperature(params: &DngRenderParams, kelvin: f32, tint
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::raw::band::Band;
+    use crate::raw::plane::*;
 
     fn calibration() -> DngCalibration {
         DngCalibration {
@@ -1145,14 +704,14 @@ mod tests {
         }
     }
 
-    fn params(kind: DngKind, w: u32, h: u32, orientation: u16) -> DngRenderParams {
+    fn params(kind: PlaneKind, w: u32, h: u32, orientation: u16) -> DngRenderParams {
         let cal = calibration();
         let gain = as_shot_gain(&cal).unwrap();
         DngRenderParams {
             width: w,
             height: h,
             kind,
-            samples_per_pixel: if kind == DngKind::Linear { 3 } else { 1 },
+            samples_per_pixel: if kind == PlaneKind::Linear { 3 } else { 1 },
             cfa: [1, 0, 2, 1],
             orientation,
             white_level: 65535,
@@ -1172,7 +731,7 @@ mod tests {
         (0..p.row_len() * p.height as usize).map(|i| ((i * 7919) % 1013) as f32 / 1013.0 - 0.01).collect()
     }
 
-    fn banded(p: &DngRenderParams, data: &[f32], bands: &[RafBand]) -> Vec<f32> {
+    fn banded(p: &DngRenderParams, data: &[f32], bands: &[Band]) -> Vec<f32> {
         let (ow, oh) = p.oriented_size();
         let mut out = vec![f32::NAN; (ow * oh * 4) as usize];
         for &band in bands {
@@ -1189,12 +748,12 @@ mod tests {
 
     #[test]
     fn bands_equal_the_whole_frame_for_both_kinds_and_every_orientation() {
-        for kind in [DngKind::Linear, DngKind::Bayer] {
+        for kind in [PlaneKind::Linear, PlaneKind::Bayer] {
             for orientation in 1..=8 {
                 let p = params(kind, 131, 250, orientation);
                 let data = plane(&p);
-                let whole = banded(&p, &data, &[RafBand { y0: 0, y1: 250, src_y0: 0, src_y1: 250 }]);
-                let parts = banded(&p, &data, &crate::raf::plan_bands(250, 3));
+                let whole = banded(&p, &data, &[Band { y0: 0, y1: 250, src_y0: 0, src_y1: 250 }]);
+                let parts = banded(&p, &data, &crate::raw::band::plan_bands(250, 3));
                 assert!(whole.iter().zip(&parts).all(|(a, b)| a.to_bits() == b.to_bits()), "{kind:?} {orientation}");
             }
         }
@@ -1202,24 +761,24 @@ mod tests {
 
     #[test]
     fn linear_band_keeps_values_below_black_and_adds_alpha() {
-        let p = params(DngKind::Linear, 2, 1, 1);
-        let px = render_linear_band(&[-0.01, 0.5, 1.2, 0.1, 0.2, 0.3], &p, RafBand { y0: 0, y1: 1, src_y0: 0, src_y1: 1 }).unwrap();
+        let p = params(PlaneKind::Linear, 2, 1, 1);
+        let px = render_linear_band(&[-0.01, 0.5, 1.2, 0.1, 0.2, 0.3], &p, Band { y0: 0, y1: 1, src_y0: 0, src_y1: 1 }).unwrap();
         assert_eq!(px.pixels, vec![-0.01, 0.5, 1.2, 1.0, 0.1, 0.2, 0.3, 1.0]);
     }
 
     #[test]
     fn a_bayer_band_needs_its_context_rows() {
-        let p = params(DngKind::Bayer, 8, 12, 1);
+        let p = params(PlaneKind::Bayer, 8, 12, 1);
         let data = plane(&p);
-        let band = RafBand { y0: 4, y1: 8, src_y0: 4, src_y1: 8 };
+        let band = Band { y0: 4, y1: 8, src_y0: 4, src_y1: 8 };
         assert!(render_linear_band(&data[4 * 8..8 * 8], &p, band).is_err());
-        let odd = RafBand { y0: 4, y1: 8, src_y0: 3, src_y1: 9 };
+        let odd = Band { y0: 4, y1: 8, src_y0: 3, src_y1: 9 };
         assert!(render_linear_band(&data[3 * 8..9 * 8], &p, odd).is_err(), "odd source start breaks the CFA phase");
     }
 
     #[test]
     fn binned_bayer_means_each_colour_of_its_block() {
-        let p = params(DngKind::Bayer, 4, 2, 1);
+        let p = params(PlaneKind::Bayer, 4, 2, 1);
         // cfa [G R; B G]: block of 2×2 is one of each.
         let data = vec![0.5, 0.2, 0.6, 0.3, 0.1, 0.7, 0.2, 0.9];
         let (w, h, px) = render_binned_linear(&data, &p, 2).unwrap();
@@ -1231,7 +790,7 @@ mod tests {
 
     #[test]
     fn binned_linear_is_the_block_mean() {
-        let p = params(DngKind::Linear, 2, 2, 1);
+        let p = params(PlaneKind::Linear, 2, 2, 1);
         let data = vec![0.0, 0.1, 0.2, 0.4, 0.5, 0.6, 0.8, 0.9, 1.0, 0.0, 0.1, 0.2];
         let (w, h, px) = render_binned_linear(&data, &p, 2).unwrap();
         assert_eq!((w, h), (1, 1));
@@ -1240,8 +799,8 @@ mod tests {
             assert!((v - mean).abs() < 1e-6);
         }
         assert_eq!(binned_factor_for(&p, 1), 2);
-        assert_eq!(binned_factor_for(&params(DngKind::Linear, 4032, 3024, 1), 2048), 1);
-        assert_eq!(binned_factor_for(&params(DngKind::Linear, 8064, 6048, 1), 2048), 3);
+        assert_eq!(binned_factor_for(&params(PlaneKind::Linear, 4032, 3024, 1), 2048), 1);
+        assert_eq!(binned_factor_for(&params(PlaneKind::Linear, 8064, 6048, 1), 2048), 3);
     }
 
     /// A ProfileGainTableMap entry of 3 × 4 constant tables, each its own
@@ -1377,8 +936,8 @@ mod tests {
         let far = plane[(5 * 8 + 7) * 3];
         assert!(far > 1.8, "near the bottom-right table, whose gain is 3.75: {far}");
         for orientation in 1..=8 {
-            let p = params(DngKind::Linear, 8, 6, orientation);
-            let band = render_linear_band(&plane, &p, RafBand { y0: 0, y1: 6, src_y0: 0, src_y1: 6 }).unwrap();
+            let p = params(PlaneKind::Linear, 8, 6, orientation);
+            let band = render_linear_band(&plane, &p, Band { y0: 0, y1: 6, src_y0: 0, src_y1: 6 }).unwrap();
             let (bw, _, binned) = render_binned_linear(&plane, &p, 1).unwrap();
             assert_eq!(band.pixels, binned, "{orientation}");
             // Where the stored top-left pixel lands.
@@ -1411,7 +970,7 @@ mod tests {
 
     #[test]
     fn defaults_are_the_as_shot_balance_and_neutral_at_white() {
-        let p = params(DngKind::Linear, 4, 4, 1);
+        let p = params(PlaneKind::Linear, 4, 4, 1);
         let s = develop_defaults(&p).unwrap();
         assert_eq!(s.wb_ratio, [1.0, 1.0, 1.0]);
         let m = s.cam_to_rgb;
@@ -1429,15 +988,4 @@ mod tests {
         assert!((wb.kelvin - 3200.0).abs() < 1.0);
         assert!(white_balance_for_temperature(&p, f32::NAN, 0.0).is_err());
     }
-}
-
-/// Measure, once over a whole prepared Bayer plane, the chroma its clipped
-/// channels are reconstructed from (`raf::highlights::ChromaGrid`, period
-/// 2), with each channel clipping at `clip`. `None` for LinearRaw, without
-/// clip levels, or when nothing comes near its clip level.
-pub fn measure_highlight_chroma(plane: &[f32], layout: &PlaneLayout, clip: Option<[f32; 3]>) -> Option<ChromaGrid> {
-    if layout.kind != DngKind::Bayer {
-        return None;
-    }
-    ChromaGrid::measure(plane, layout.width as usize, layout.height as usize, &layout.cfa, 2, clip?)
 }

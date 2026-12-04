@@ -54,8 +54,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::working_space::luma;
-use crate::working_space::Gamut;
+use crate::colorimetry::luma;
+use crate::colorimetry::Gamut;
 
 /// The hue turn of a primary at ±100, in degrees.
 pub const MAX_HUE_DEG: f64 = 25.0;
@@ -217,7 +217,7 @@ pub fn compose(c: &[f32; 9], m: &[f32; 9]) -> [f32; 9] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::working_space::apply;
+    use crate::colorimetry::apply;
 
     fn cal(f: impl FnOnce(&mut Calibration)) -> Calibration {
         let mut c = Calibration::default();

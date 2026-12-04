@@ -52,7 +52,7 @@
 //! the knots differ from pixel to pixel.
 
 use crate::areas::{self, Area};
-use crate::working_space::{luma, Gamut};
+use crate::colorimetry::{luma, Gamut};
 
 /// Scene luminance of middle grey.
 pub const MIDDLE_GREY: f32 = 0.18;

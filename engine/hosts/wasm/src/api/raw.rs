@@ -150,7 +150,7 @@ impl RawPrepared {
     /// `lopsy_core::raw::RawDescription`). Each profile is `{ id, name,
     /// settings, role, menuName, listed, sameAs, makerStandard }`: a menu
     /// lists the entries whose `listed` is true, in order, under `menuName`
-    /// (`lopsy_core::raf::develop::DevelopProfile`).
+    /// (`lopsy_core::raw::settings::DevelopProfile`).
     #[wasm_bindgen(getter, js_name = "describeJson")]
     pub fn describe_json(&self) -> String {
         self.describe_json.clone()

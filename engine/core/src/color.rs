@@ -360,7 +360,7 @@ pub fn hsl_to_rgb(h: f32, s: f32, l: f32) -> (f32, f32, f32) {
 
 /// Luminance (Rec. 709)
 pub fn luminance(r: f32, g: f32, b: f32) -> f32 {
-    0.2126 * r + 0.7152 * g + 0.0722 * b
+    crate::colorimetry::rec709_luma([r, g, b])
 }
 
 /// Set luminance of an RGB color while preserving hue and saturation

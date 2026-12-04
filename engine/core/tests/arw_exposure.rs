@@ -1,5 +1,5 @@
 //! The baked ARW decode's exposure matched to the camera's preview
-//! (`arw::exposure`), on every `.ARW` in `LOPSY_ARW_SAMPLES`: the median
+//! (`raw::preview`), on every `.ARW` in `LOPSY_ARW_SAMPLES`: the median
 //! brightness lands on the preview's, no more of the picture is white than
 //! a little above the camera's own share, the exposure each sample gets is
 //! pinned loosely, and a damaged or cut preview never fails the decode.
@@ -14,7 +14,7 @@ mod samples;
 use std::path::PathBuf;
 
 use lopsy_core::arw::{self, linear as arw_linear};
-use lopsy_core::dng::tiff::TiffReader;
+use lopsy_core::container::tiff::TiffReader;
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
@@ -78,7 +78,7 @@ fn preview(data: &[u8], aspect: f64) -> (usize, usize, Picture) {
 /// Median of encoded luminance, and the share with every channel at least
 /// 0.98 encoded.
 fn stats(p: &Picture) -> (f32, f32) {
-    let enc = |v: f32| lopsy_core::working_space::srgb_encode(v.clamp(0.0, 1.0));
+    let enc = |v: f32| lopsy_core::colorimetry::srgb_encode(v.clamp(0.0, 1.0));
     let mut lum: Vec<f32> = p.rgb.chunks_exact(3).map(|c| enc(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])).collect();
     let white = p.rgb.chunks_exact(3).filter(|c| c.iter().all(|&v| enc(v) >= 0.98)).count() as f32 / lum.len() as f32;
     lum.sort_by(f32::total_cmp);
@@ -118,7 +118,7 @@ fn baked_arws_match_the_cameras_preview() {
         let t0 = std::time::Instant::now();
         let prep = arw_linear::prepare_arw(&data).unwrap();
         let (ow, oh) = prep.params.oriented_size();
-        let before = arw::bake_prepared(prep, 0.0).unwrap();
+        let before = lopsy_core::raw::bayer::bake_unmatched(prep, 0.0).unwrap();
         let before_ms = t0.elapsed().as_millis();
         let (_, _, jpeg) = preview(&data, f64::from(ow) / f64::from(oh));
         let t1 = std::time::Instant::now();
@@ -168,7 +168,7 @@ fn baked_arws_match_the_cameras_preview() {
 #[test]
 fn develop_defaults_match_the_cameras_preview() {
     use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-    use lopsy_core::raf::develop::{scene_reference, tone_settings};
+    use lopsy_core::raw::stage::{scene_reference, tone_settings};
     let pct = |f: f32| format!("{:.2} %", f * 100.0);
     for path in files() {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
@@ -178,14 +178,14 @@ fn develop_defaults_match_the_cameras_preview() {
         let ms = t0.elapsed().as_millis();
         let d = &prep.description;
         let ev = d.develop_defaults.exposure_ev;
-        assert!((lopsy_core::arw::exposure::MIN_EV..=lopsy_core::arw::exposure::MAX_EV).contains(&ev), "{name}: {ev}");
+        assert!((lopsy_core::raw::preview::MIN_EV..=lopsy_core::raw::preview::MAX_EV).contains(&ev), "{name}: {ev}");
         assert!(d.profiles.iter().all(|p| p.settings.exposure_ev == ev), "{name}: every profile opens at the matched exposure");
         let (_, _, jpeg) = preview(&data, f64::from(d.width) / f64::from(d.height));
         let (bw, bh, binned) = prep.binned_linear(jpeg.w.max(jpeg.h) as u32).unwrap();
         let scene = scene_reference(&binned, &d.develop_defaults);
         let toned = lopsy_core::scene_tone::scene_tone_reference(&scene, bw as usize, bh as usize, &Default::default(), &[], &[]);
         let rendered = lopsy_core::tone::tone_reference(&toned, &tone_settings(&d.develop_defaults));
-        let out = output_reference(&rendered, bw, &OutputSettings::sdr(OutputTarget::Srgb, lopsy_core::working_space::Gamut::Rec2020, false));
+        let out = output_reference(&rendered, bw, &OutputSettings::sdr(OutputTarget::Srgb, lopsy_core::colorimetry::Gamut::Rec2020, false));
         let developed = Picture::from_rgba_encoded(bw, bh, &out).resample(jpeg.w);
         let ((med, white), (j_med, j_white)) = (stats(&developed), stats(&jpeg));
         println!("| {name} | {ev:+.2} EV | {med:.3} / {j_med:.3} | {} / {} | prepare {ms} ms |", pct(white), pct(j_white));

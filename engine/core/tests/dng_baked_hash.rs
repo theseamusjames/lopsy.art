@@ -74,7 +74,7 @@ fn linear_hash(data: &[u8], apply_gain_table_map: bool) -> u64 {
 /// the plane itself did not change then.
 ///
 /// Neither file moved when the Bayer demosaic came to be
-/// `dng::demosaic::demosaic` (GBTF green, MLRI red and blue): both are
+/// `raw::demosaic::demosaic` (GBTF green, MLRI red and blue): both are
 /// LinearRaw, which is not demosaiced.
 const EXPECTED: [(&str, u64, u64, u64); 2] = [
     ("sample_dng_00.dng", 0x3e370f9742a8521a, 0x362fbac48dda4a8f, 0xcc34e68de4ff5fcc),

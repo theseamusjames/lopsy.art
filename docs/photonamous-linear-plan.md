@@ -684,7 +684,7 @@ was.
 - **Phase 4**: the linear decode keeps values above white and below
   black, records each channel's clip level, and reconstructs clipped
   channels on the mosaic before the demosaic
-  (`engine/core/src/raf/highlights.rs`); the grey-out is gone from the
+  (`engine/core/src/raw/highlights.rs`); the grey-out is gone from the
   working-space path; white-balance measurements skip clipped pixels.
   Before/after pictures: `samples/linear-pipeline-review/highlight-reconstruction/`
   (git-ignored).
@@ -1069,7 +1069,7 @@ section 8's, for Seamus to review).
   a file `rawPrepare` refuses, and a format without finished bands on a
   GPU without float targets.
 - **The Standard look**, for every file without a maker's look: a curve
-  of our own (`raf::standard_curve`), saturation 1.15, and the profiles
+  of our own (`raw::standard`), saturation 1.15, and the profiles
   Standard, Neutral and Monochrome (decisions 60 and 61).
 - **Opening exposure matched to the camera's preview** for an ARW and
   for a DNG whose preview the camera made (decision 62).
@@ -1889,7 +1889,7 @@ decision 96).
 - **Canon CR2** (`engine/core/src/cr2/`): full-size RAW of Bayer bodies,
   12 and 14 bit, one slice or several, frames of two or four components
   (a frame row holding two sensor rows), and the first frame of a
-  dual-pixel file. The lossless JPEG is the DNG reader's (`dng::ljpeg`),
+  dual-pixel file. The lossless JPEG is the DNG reader's (`container::ljpeg`),
   its samples placed into Canon's vertical slices.
 - **Canon CR3** (`engine/core/src/cr3/`): the container is read (model,
   orientation, size, crop, RAW or C-RAW); the sensor data is not decoded

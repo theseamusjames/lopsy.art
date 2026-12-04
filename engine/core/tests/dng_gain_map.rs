@@ -31,10 +31,11 @@ use std::path::{Path, PathBuf};
 
 use lopsy_core::dng::linear::{self, DngPrepared, PrepareOptions};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
-use lopsy_core::raf::RafBand;
-use lopsy_core::raw::{self, OpeningLook, Prepared, PreparedRaw};
-use lopsy_core::working_space::{srgb_encode, Gamut};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::settings::RawDevelopSettings;
+use lopsy_core::raw::band::Band;
+use lopsy_core::raw::{self, plane, OpeningLook, Prepared, PreparedRaw};
+use lopsy_core::colorimetry::{srgb_encode, Gamut};
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
@@ -63,7 +64,7 @@ fn skip(what: &str) {
 /// The `ProfileGainTableMap` value of a file, from IFD0 or a SubIFD, and
 /// whether the file is big-endian.
 fn map_bytes(data: &[u8]) -> Option<(Vec<u8>, bool)> {
-    use lopsy_core::dng::tiff::TiffReader;
+    use lopsy_core::container::tiff::TiffReader;
     let reader = TiffReader::new(data).ok()?;
     let ifd0 = reader.read_ifd(0).ok()?;
     let subs: Vec<u32> = ifd0.iter().find(|e| e.tag == 0x14a).and_then(|e| e.as_u32_vec()).unwrap_or_default();
@@ -130,10 +131,10 @@ fn the_map_is_the_same_under_bands_binning_and_orientation() {
         let p = &prep.params;
         let row = p.width as usize * 3;
         let h = p.height;
-        let whole = linear::render_linear_band(&prep.plane, p, RafBand { y0: 0, y1: h, src_y0: 0, src_y1: h }).unwrap();
-        for band in lopsy_core::raf::plan_bands(h, 7) {
+        let whole = plane::render_linear_band(&prep.plane, p, Band { y0: 0, y1: h, src_y0: 0, src_y1: h }).unwrap();
+        for band in lopsy_core::raw::band::plan_bands(h, 7) {
             let src = &prep.plane[band.src_y0 as usize * row..band.src_y1 as usize * row];
-            let px = linear::render_linear_band(src, p, band).unwrap();
+            let px = plane::render_linear_band(src, p, band).unwrap();
             for y in 0..px.height {
                 let dst = (((px.y + y) * whole.width + px.x) * 4) as usize;
                 let s = (y * px.width * 4) as usize;
@@ -144,7 +145,7 @@ fn the_map_is_the_same_under_bands_binning_and_orientation() {
         // The binned view at factor 4 against 4 × 4 means of the full,
         // oriented render.
         let f = 4u32;
-        let (bw, bh, binned) = linear::render_binned_linear(&prep.plane, p, f).unwrap();
+        let (bw, bh, binned) = plane::render_binned_linear(&prep.plane, p, f).unwrap();
         assert_eq!((bw, bh), (whole.width / f, whole.height / f));
         let mut worst = 0f32;
         for by in 0..bh {
@@ -178,7 +179,7 @@ fn the_map_is_the_same_under_bands_binning_and_orientation() {
 /// blue the sRGB conversion would clip does not count as white.
 fn stats(p: &Picture, gamut: Gamut) -> (f32, f32) {
     let enc = |v: f32| srgb_encode(v.clamp(0.0, 1.0));
-    let y = lopsy_core::working_space::luma(gamut);
+    let y = lopsy_core::colorimetry::luma(gamut);
     let mut lum: Vec<f32> = p.rgb.chunks_exact(3).map(|c| enc(y[0] * c[0] + y[1] * c[1] + y[2] * c[2])).collect();
     let white = p.rgb.chunks_exact(3).filter(|c| c.iter().any(|&v| enc(v) * 255.0 + 0.5 >= 255.0)).count() as f32 / lum.len() as f32;
     let mid = lum.len() / 2;
@@ -211,7 +212,7 @@ struct Panel {
 }
 
 fn render_panel(label: &str, plane: &[f32], params: &linear::DngRenderParams, settings: &RawDevelopSettings) -> Panel {
-    let (w, h, binned) = linear::render_binned_linear_for(plane, params, LONG_EDGE).unwrap();
+    let (w, h, binned) = plane::render_binned_linear_for(plane, params, LONG_EDGE).unwrap();
     let pic = develop_rgba(&binned, w, h, settings);
     let lab = previews::oklab_grid(&pic, Gamut::Srgb);
     let own = Picture { w: pic.w, h: pic.h, rgb: pic.rgb.clone() };
@@ -409,7 +410,7 @@ fn the_map_and_the_files_curve_open_near_the_preview() {
 /// linearly interpolated between its points (the specification asks for a
 /// cubic spline; the points are dense enough for a measurement).
 fn profile_tone_curve(data: &[u8]) -> Vec<f32> {
-    use lopsy_core::dng::tiff::TiffReader;
+    use lopsy_core::container::tiff::TiffReader;
     let reader = TiffReader::new(data).unwrap();
     let ifd0 = reader.read_ifd(0).unwrap();
     let v = ifd0.iter().find(|e| e.tag == 50940).map(|e| e.as_rational_vec()).unwrap_or_default();
@@ -548,11 +549,11 @@ fn a_prorav_lists_its_camera_look_first() {
         assert_eq!(ids, ["camera", "standard-look", "neutral", "monochrome"], "{name}");
         let camera = &d.profiles[0];
         assert_eq!((camera.name.as_str(), camera.menu_name.as_str(), camera.maker_standard, camera.listed), ("Camera", "Camera", true, true));
-        assert_eq!(camera.role, lopsy_core::raf::develop::ProfileRole::Camera);
+        assert_eq!(camera.role, lopsy_core::raw::settings::ProfileRole::Camera);
         assert_eq!(camera.settings.base_curve, d.develop_defaults.base_curve);
         assert_eq!(camera.settings.saturation, lopsy_core::raw::STANDARD_SATURATION);
         let standard = &d.profiles[1];
-        assert_eq!((standard.role, standard.maker_standard), (lopsy_core::raf::develop::ProfileRole::Look, false));
+        assert_eq!((standard.role, standard.maker_standard), (lopsy_core::raw::settings::ProfileRole::Look, false));
         assert_eq!(standard.settings.base_curve, Some(OpeningLook::default().curve.lut()));
         assert_ne!(standard.settings.exposure_ev, camera.settings.exposure_ev);
         let mono = &d.profiles[3];

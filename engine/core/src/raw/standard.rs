@@ -65,7 +65,7 @@
 //!   highlights down into a shoulder does not leave the picture dimmer.
 //!   The same for all three, so they differ only in contrast and shoulder.
 
-use super::base_curves::LUT_SIZE;
+use crate::raf::base_curves::LUT_SIZE;
 use crate::tone::SHOULDER_HEADROOM;
 
 /// Scene luminance of middle grey.

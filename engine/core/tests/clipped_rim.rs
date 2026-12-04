@@ -1,6 +1,6 @@
 //! The edge of a large clipped region, at full size, at the opening
 //! exposure and one and two stops under it: how the clipped-highlight
-//! handling (`dng::linear::neutral_clipped`) meets the unclipped picture
+//! handling (`raw::plane::neutral_clipped`) meets the unclipped picture
 //! around a blown area. Reads `LOPSY_ARW_SAMPLES`, `LOPSY_DNG_ADOBE_SAMPLES`
 //! and `LOPSY_RAF_SAMPLES` (RAF: the clip's rendered level only); `--release`.
 //!
@@ -21,10 +21,11 @@ mod samples;
 use std::path::{Path, PathBuf};
 
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
-use lopsy_core::raf::RafBand;
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::settings::RawDevelopSettings;
+use lopsy_core::raw::band::Band;
 use lopsy_core::raw::{self, Prepared, PreparedRaw};
-use lopsy_core::working_space::Gamut;
+use lopsy_core::colorimetry::Gamut;
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
@@ -60,10 +61,10 @@ fn luma(p: &[f32]) -> f32 {
 /// The whole frame at full size, linear camera RGBA, oriented.
 fn full(prep: &PreparedRaw) -> Option<(u32, u32, Vec<f32>)> {
     let px = match &prep.prepared {
-        Prepared::Dng(p) => lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, RafBand { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
-        Prepared::Arw(p) => lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, RafBand { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
-        Prepared::Cr2(p) => lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, RafBand { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
-        Prepared::Nef(p) => lopsy_core::dng::linear::render_linear_band(&p.plane, &p.params, RafBand { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
+        Prepared::Dng(p) => lopsy_core::raw::plane::render_linear_band(&p.plane, &p.params, Band { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
+        Prepared::Arw(p) => lopsy_core::raw::plane::render_linear_band(&p.plane, &p.params, Band { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
+        Prepared::Cr2(p) => lopsy_core::raw::plane::render_linear_band(&p.plane, &p.params, Band { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
+        Prepared::Nef(p) => lopsy_core::raw::plane::render_linear_band(&p.plane, &p.params, Band { y0: 0, y1: p.params.height, src_y0: 0, src_y1: p.params.height }),
         Prepared::Raf(_) => return None,
     }
     .ok()?;

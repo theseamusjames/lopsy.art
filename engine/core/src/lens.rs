@@ -11,7 +11,7 @@
 //! fall-off is a gain on the sampled value. The layer holds linear camera
 //! RGB for a RAW photo, so the gain acts on the RAW data; an encoded photo
 //! (`encoded`: not RAW, or the 8-bit fallback) is decoded through the sRGB
-//! curve for the gain and encoded again (`working_space::srgb_decode` and
+//! curve for the gain and encoded again (`colorimetry::srgb_decode` and
 //! `srgb_encode`, the curve extended past 0..1, odd about 0, so nothing is
 //! clipped on the way). Everything downstream reads the layer and agrees
 //! without knowing about the lens.
@@ -155,7 +155,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::working_space::{srgb_decode, srgb_encode};
+use crate::colorimetry::{srgb_decode, srgb_encode};
 
 /// Distortion's radial coefficient at 100 (ours).
 pub const DISTORTION_K: f64 = -0.25;

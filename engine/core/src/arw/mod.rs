@@ -85,7 +85,7 @@
 //! matrix in `camera_colour` (the A6000, A6700 and RX100 III) takes that
 //! one matrix, with gains for its white balance and no Kelvin. Any other
 //! body keeps Sony's partial matrix and
-//! says its colour is approximate ([`ArwColour`], whose note the host
+//! says its colour is approximate ([`BayerColour`], whose note the host
 //! shows); a file without a readable matrix gets white balance only, and
 //! says so too.
 //!
@@ -95,13 +95,13 @@
 //! own steps, not a copy of them:
 //!
 //! - [`linear::prepare_arw`] makes the prepared plane with
-//!   `dng::linear::fill_plane` (the `SonyCurve` table as the linearization
+//!   `raw::plane::fill_plane` (the `SonyCurve` table as the linearization
 //!   table, Sony's black and white levels, the crop as the active area, the
-//!   as-shot gains), and renders it with the DNG renders (`ArwRenderParams`
-//!   is a `dng::linear::PlaneParams`). Its develop settings are a RAF's
+//!   as-shot gains), and renders it with the DNG renders (`BayerParams`
+//!   is a `raw::plane::PlaneParams`). Its develop settings are a RAF's
 //!   model: a fixed matrix and channel-gain white balance.
 //! - [`read_arw`], the baked decode, takes that plane, demosaics it with
-//!   `dng::demosaic::demosaic` and finishes it with the DNG baked decode's
+//!   `raw::demosaic::demosaic` and finishes it with the DNG baked decode's
 //!   `bake_colour` (the matrix) and `bake_finish` (the engine's neutral
 //!   base curve where a DNG's profile tone curve goes, as the RAW develop
 //!   defaults use it; sRGB, auto-levels, orientation), to the same sRGB f32
@@ -109,8 +109,8 @@
 //!   exposure, so with the camera's embedded preview in the file the baked
 //!   decode instead matches the preview's median brightness, rolls its
 //!   highlights off with the output step's roll-off and leaves auto-levels
-//!   out ([`exposure`], [`bake_matched`]); without a usable preview it is as
-//!   above ([`bake_prepared`]).
+//!   out (`raw::preview`, `raw::bayer::bake_matched`); without a usable preview
+//!   it is as above (`raw::bayer::bake_unmatched`).
 //!
 //! ## What is not applied
 //!
@@ -119,7 +119,7 @@
 //! tables (distortion, colour fringes and vignetting, 0x7031–0x7037 in the
 //! raw IFD) are read by [`lens`] into the lens pass's radial curves for the
 //! develop chain; the baked decode does not apply them.
-//! [`linear::ArwPrepared::unhandled`] lists lens data a file carries that
+//! [`linear::PreparedBayer::unhandled`] lists lens data a file carries that
 //! could not be read.
 //!
 //! Written from the published descriptions of the formats and from what
@@ -127,16 +127,16 @@
 
 pub mod colour;
 pub mod colour_table;
-pub mod exposure;
 pub mod lens;
 pub mod linear;
 pub mod lossless;
 pub mod lossy;
 pub mod sr2;
 
-use crate::dng::tiff::{IfdEntry, TagId, TiffReader};
-use crate::dng::{get_tag_u16, get_tag_u32, get_tag_u32_vec, DngImage};
+use crate::container::tiff::{IfdEntry, TagId, TiffReader};
+use crate::dng::{get_tag_u16, get_tag_u32, get_tag_u32_vec};
 use serde::{Deserialize, Serialize};
+use crate::raw::bayer::{BayerColour, BayerImage, Crop};
 
 const TAG_DNG_VERSION: u16 = 0xC612;
 const TAG_DNG_PRIVATE_DATA: u16 = 0xC634;
@@ -150,50 +150,6 @@ const TAG_SONY_CROP_CORNERS: u16 = 0x74C3;
 /// The white level of a lossy compressed raw whose raw IFD records none:
 /// the top of the 14-bit range its curve maps to (see `lossy`).
 const LOSSY_DEFAULT_WHITE: u32 = 16383;
-
-/// Where an ARW's colour came from. Measured colour is a calibration; the
-/// other two are approximate (see the module docs), and [`ArwColour::note`]
-/// says so for a person.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ArwColour {
-    /// Sony's `ColorMatrix` from the SR2 block.
-    SonyColorMatrix,
-    /// No usable matrix: the as-shot white balance only.
-    WhiteBalanceOnly,
-    /// The body's calibration from measured spectral sensitivities
-    /// (`colour`), through the DNG colour method.
-    Measured,
-    /// The body's matrix from the engine's table (`camera_colour`): one
-    /// matrix, which does not follow the white balance.
-    CameraTable,
-}
-
-impl ArwColour {
-    /// Whether the colour is an approximation a person should be told of.
-    pub fn is_approximate(self) -> bool {
-        matches!(self, ArwColour::SonyColorMatrix | ArwColour::WhiteBalanceOnly)
-    }
-
-    /// Whether the matrix is a calibrated one, with the large off-diagonal
-    /// terms that turn a channel clipped above the others into a colour.
-    pub fn is_calibrated(self) -> bool {
-        !self.is_approximate()
-    }
-
-    /// What a person should be told about the colour, when anything.
-    pub fn note(self) -> Option<&'static str> {
-        match self {
-            ArwColour::SonyColorMatrix => Some(
-                "Colour is approximate: this Sony RAW carries only part of the camera's colour matrix, so colours look less saturated than in the camera's own JPEG.",
-            ),
-            ArwColour::WhiteBalanceOnly => Some(
-                "Colour is approximate: this Sony RAW carries no colour matrix, so only its white balance is applied and colours look washed out.",
-            ),
-            ArwColour::Measured | ArwColour::CameraTable => None,
-        }
-    }
-}
 
 /// How the mosaic is stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -238,15 +194,6 @@ fn u32s(entries: &[IfdEntry], tag: u16) -> Option<Vec<u32>> {
     entries.iter().find(|e| e.tag == tag).and_then(|e| e.as_u32_vec())
 }
 
-/// The crop Sony intends, in the stored mosaic: left, top, width, height.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Crop {
-    pub left: u32,
-    pub top: u32,
-    pub width: u32,
-    pub height: u32,
-}
-
 /// Where each calibration value was read from, for the debug log and the
 /// tests' report.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,7 +228,7 @@ pub struct ArwInfo {
     pub orientation: u16,
     /// White-balanced camera RGB → linear sRGB.
     pub cam_to_rgb: [f32; 9],
-    pub colour: ArwColour,
+    pub colour: BayerColour,
     /// The body's measured calibration (`colour`), when it has one.
     pub calibration: Option<crate::dng::camera_color::DngCalibration>,
     /// `Make Model`.
@@ -457,22 +404,22 @@ pub fn read_info(data: &[u8]) -> Result<ArwInfo, String> {
     let (cam_to_rgb, colour) = match (measured, sr2.as_deref().and_then(sr2::color_matrix)) {
         (Some(wb), _) => {
             sources.matrix = format!("measured spectral data ({model}), as shot {:.0} K, tint {:+.1}", wb.kelvin, wb.tint);
-            (wb.cam_to_rgb, ArwColour::Measured)
+            (wb.cam_to_rgb, BayerColour::Measured)
         }
         (None, _) if tabled.is_some() => {
             sources.matrix = format!("the engine's table ({model})");
-            (tabled.unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]), ArwColour::CameraTable)
+            (tabled.unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]), BayerColour::CameraTable)
         }
         (None, Some(m)) => {
             sources.matrix = "SR2 0x7800".into();
-            (m, ArwColour::SonyColorMatrix)
+            (m, BayerColour::SonyColorMatrix)
         }
         (None, None) => {
             sources.matrix = "none".into();
-            ([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], ArwColour::WhiteBalanceOnly)
+            ([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], BayerColour::WhiteBalanceOnly)
         }
     };
-    let calibration = calibration.filter(|_| colour == ArwColour::Measured);
+    let calibration = calibration.filter(|_| colour == BayerColour::Measured);
     let camera_model = format!("{} {}", ascii(&ifd0, TagId::Make as u16), ascii(&ifd0, TagId::Model as u16)).trim().to_string();
     let lens_tables = lens::LensTables::from_ifd(&raw_ifd);
     let unhandled = Vec::new();
@@ -593,124 +540,13 @@ pub fn read_mosaic(data: &[u8], info: &ArwInfo) -> Result<StoredMosaic, String> 
     }
 }
 
-/// [`read_arw`]'s result: the baked image, and where its colour came from.
-pub struct ArwImage {
-    /// sRGB f32 RGBA in 0..1, upright and cropped, as `read_dng` gives.
-    /// `baseline_exposure` is 0 and `tone_curve` empty: an ARW has neither.
-    pub image: DngImage,
-    pub colour: ArwColour,
-    pub camera_model: String,
-    /// The lens data the file records, which the decode does not apply.
-    pub not_applied: Vec<String>,
-    /// The exposure applied to match the camera's preview, in stops (0
-    /// when the file has no usable preview).
-    pub exposure_ev: f32,
-}
-
 /// The baked decode: a Sony raw to sRGB f32 RGBA, upright and cropped,
-/// through the DNG baked decode's steps (the Bayer demosaic, the camera
-/// matrix, the sRGB transfer, auto-levels, orientation).
-pub fn read_arw(data: &[u8]) -> Result<ArwImage, String> {
+/// through the DNG baked decode's steps (`raw::bayer::bake`), its exposure
+/// matched to the camera's preview when it has a usable one.
+pub fn read_arw(data: &[u8]) -> Result<BayerImage, String> {
     let prep = linear::prepare_arw(data)?;
     let (ow, oh) = prep.params.oriented_size();
-    match exposure::whole_picture_preview(data, ow, oh) {
-        Some(preview) => bake_matched(prep, &preview),
-        None => bake_prepared(prep, 0.0),
-    }
+    let preview = crate::raw::preview::whole_picture_preview(data, ow, oh);
+    crate::raw::bayer::bake(prep, preview.as_ref())
 }
 
-/// The baked decode with its exposure matched to the camera's preview
-/// (`exposure`): the clip of every channel at the lowest clip level, the
-/// camera matrix, the exposure found on a small copy, the output step's
-/// highlight roll-off, the neutral base curve and the sRGB transfer, with
-/// no auto-levels.
-pub fn bake_matched(prep: linear::ArwPrepared, preview: &exposure::Preview) -> Result<ArwImage, String> {
-    let linear::ArwPrepared { params, mut plane, unhandled, mut debug_log, .. } = prep;
-    for v in plane.iter_mut() {
-        *v = v.max(0.0);
-    }
-    let mut rgb = crate::dng::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Sony RAW's pixels")?;
-    drop(plane);
-    // A clipped channel carries its white-balance gain; clipped at the
-    // lowest clip level, a clipped highlight is white before the matrix.
-    let clip = params.as_shot_gain.iter().copied().fold(1.0f32, f32::min);
-    for v in rgb.iter_mut() {
-        *v = v.min(clip);
-    }
-    let ci = crate::dng::centre_index(params.width, params.height);
-    crate::dng::bake_colour(&mut rgb, None, Some(&params.cam_to_rgb), None, &mut debug_log, ci);
-    let curve = crate::raf::base_curves::curve_lut(&crate::raf::base_curves::NEUTRAL);
-    let (sw, sh, small) = exposure::downscale(&rgb, params.width as usize, params.height as usize, (preview.width * preview.height) as usize);
-    let ev = exposure::match_exposure(&small, preview.median, &curve);
-    let gain = ev.exp2();
-    let roll = exposure::rolloff_for(gain, exposure::median_luminance(&small));
-    drop(small);
-    for px in rgb.chunks_exact_mut(3) {
-        let c = exposure::render_pixel([px[0], px[1], px[2]], gain, roll);
-        px.copy_from_slice(&c);
-    }
-    debug_log.push(format!(
-        "[ARW] exposure {ev:+.3} EV to the camera's {}×{} preview (median {:.3}, matched on {sw}×{sh}), roll-off (knee, peak) {roll:?}",
-        preview.width, preview.height, preview.median
-    ));
-    let last = (curve.len() - 1) as f64;
-    let tone_curve: Vec<(f64, f64)> = curve.iter().enumerate().map(|(i, &y)| (i as f64 / last, f64::from(y))).collect();
-    let (width, height, pixels) = crate::dng::bake_finish(rgb, params.width, params.height, &tone_curve, params.orientation, false, &mut debug_log)?;
-    Ok(ArwImage {
-        image: DngImage { width, height, pixels, baseline_exposure: 0.0, tone_curve: Vec::new(), debug_log },
-        colour: params.colour,
-        camera_model: params.camera_model,
-        not_applied: unhandled,
-        exposure_ev: ev,
-    })
-}
-
-/// The baked decode of an ARW without a usable preview: the decode as it
-/// was before exposure matching (the measured bodies' clip, the matrix,
-/// the neutral base curve, sRGB, auto-levels), with `exposure_ev` stops
-/// added before the colour steps (0 as shipped; other values are for
-/// experiments).
-pub fn bake_prepared(prep: linear::ArwPrepared, exposure_ev: f32) -> Result<ArwImage, String> {
-    let linear::ArwPrepared { params, mut plane, unhandled, mut debug_log, .. } = prep;
-    // The baked decode starts from black, as `read_dng`'s normalization
-    // does; the plane already carries the as-shot white balance.
-    for v in plane.iter_mut() {
-        *v = v.max(0.0);
-    }
-    if exposure_ev != 0.0 {
-        let gain = exposure_ev.exp2();
-        for v in plane.iter_mut() {
-            *v *= gain;
-        }
-    }
-    let mut rgb = crate::dng::demosaic::try_demosaic(&plane, params.width, params.height, &params.cfa).ok_or("not enough memory for the Sony RAW's pixels")?;
-    // A clipped channel carries its white-balance gain (R and B clip at
-    // their gains, above green's 1), which a calibrated matrix turns into
-    // magenta highlights. With measured colour or the engine's table,
-    // every channel is clipped at the lowest clip level first, so clipped
-    // highlights stay white. (Sony's partial matrix is close to the identity and the final
-    // clamp hides it; those bodies decode as before.)
-    if params.colour.is_calibrated() {
-        let clip = params.as_shot_gain.iter().copied().fold(1.0f32, f32::min);
-        for v in rgb.iter_mut() {
-            *v = v.min(clip);
-        }
-    }
-    drop(plane);
-    let ci = crate::dng::centre_index(params.width, params.height);
-    crate::dng::bake_colour(&mut rgb, None, Some(&params.cam_to_rgb), None, &mut debug_log, ci);
-    // An ARW has no profile tone curve: in its place, the engine's neutral
-    // base curve, which the RAW develop path's defaults use
-    // (`linear::develop_defaults`), sampled as the curve's own lookup table.
-    let base = crate::raf::base_curves::curve_lut(&crate::raf::base_curves::NEUTRAL);
-    let last = (base.len() - 1) as f64;
-    let tone_curve: Vec<(f64, f64)> = base.iter().enumerate().map(|(i, &y)| (i as f64 / last, f64::from(y))).collect();
-    let (width, height, pixels) = crate::dng::bake_finish(rgb, params.width, params.height, &tone_curve, params.orientation, true, &mut debug_log)?;
-    Ok(ArwImage {
-        image: DngImage { width, height, pixels, baseline_exposure: 0.0, tone_curve: Vec::new(), debug_log },
-        colour: params.colour,
-        camera_model: params.camera_model,
-        not_applied: unhandled,
-        exposure_ev: 0.0,
-    })
-}

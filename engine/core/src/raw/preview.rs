@@ -1,6 +1,11 @@
-//! The baked ARW decode's exposure: matched to the camera's own rendering
-//! of the same frame, the JPEG preview Sony embeds in every ARW, so a file
-//! opens as bright as the camera showed it.
+//! A RAW's opening exposure, matched to the camera's own rendering of the
+//! same frame: the JPEG preview the camera embeds (every ARW, CR2 and NEF,
+//! and most DNGs), so a file opens as bright as the camera showed it. The
+//! baked decodes (ARW, CR2, NEF) match it on the decode itself; the develop
+//! chain matches it on its own CPU references ([`match_rendered_median`];
+//! each format's `match_develop_exposure`). The text below says it for an
+//! ARW, the first format it was written for; the others choose their
+//! preview their own way and pass it to [`preview_of`].
 //!
 //! **The preview.** Of the JPEGs in IFD0's chain (`JPEGInterchangeFormat`),
 //! those that are the whole picture: the crop's aspect, after orientation,
@@ -50,9 +55,9 @@
 //! brightness, and would move the median off the camera's. A file without
 //! a usable preview keeps it, as before.
 
-use crate::dng::tiff::TiffReader;
+use crate::container::tiff::TiffReader;
 use crate::output::{gamut_map, rolloff};
-use crate::working_space::{luma, srgb_decode, srgb_encode, Gamut};
+use crate::colorimetry::{luma, srgb_decode, srgb_encode, Gamut};
 
 /// The bounds on the exposure, in stops.
 pub const MIN_EV: f32 = -1.0;
@@ -357,45 +362,16 @@ mod tests {
     }
 }
 
-/// The exposure (stops) at which the develop chain's default rendering of a
-/// prepared ARW has the median brightness of the camera's embedded preview,
-/// or `None` without a usable preview: [`match_develop_exposure_with`] and
-/// `develop_defaults`.
-pub fn match_develop_exposure(data: &[u8], params: &super::linear::ArwRenderParams, plane: &[f32]) -> Option<f32> {
-    match_develop_exposure_with(data, params, plane, &super::linear::develop_defaults(params)).map(|m| m.ev)
-}
-
-/// The exposure (stops) at which the develop chain's rendering of a
-/// prepared ARW with `settings` (its exposure replaced) has the median
-/// brightness of the camera's embedded preview, or `None` without a usable
-/// preview. The rendering is the chain's CPU references at that exposure:
-/// `scene_reference` (white balance, matrix, exposure into linear Rec.
-/// 2020), the scene tone step with every slider at 0, the tone step (the
-/// settings' base curve and its shoulder) and the SDR output step for sRGB,
-/// so the median is matched after the curve, whatever the curve. It is
-/// rendered on the binned view of the plane at the preview's long edge,
-/// reduced to the preview's pixel count (a quarter of it moved the median
-/// by 0.011), and bisected over [`MIN_EV`]..[`MAX_EV`] to 1/256 stop on
-/// every 8th pixel of it ([`match_rendered_median`]); the median is the one
-/// [`whole_picture_preview`] takes (encoded Rec. 709 luminance of linear
-/// sRGB). The match comes with that median.
-pub fn match_develop_exposure_with(data: &[u8], params: &super::linear::ArwRenderParams, plane: &[f32], settings: &crate::raf::develop::RawDevelopSettings) -> Option<PreviewMatch> {
-    let (ow, oh) = params.oriented_size();
-    let preview = whole_picture_preview(data, ow, oh)?;
-    let (sw, sh, rgba) = preview_sized_view(plane, params, &preview)?;
-    Some(match_preview(&rgba, sw, sh, settings, &preview, (MIN_EV, MAX_EV)))
-}
-
 /// [`match_rendered_median`] to `preview`'s median, with that median.
-pub fn match_preview(rgba: &[f32], sw: usize, sh: usize, settings: &crate::raf::develop::RawDevelopSettings, preview: &Preview, bounds: (f32, f32)) -> PreviewMatch {
+pub fn match_preview(rgba: &[f32], sw: usize, sh: usize, settings: &crate::raw::settings::RawDevelopSettings, preview: &Preview, bounds: (f32, f32)) -> PreviewMatch {
     PreviewMatch { ev: match_rendered_median(rgba, sw, sh, settings, preview.median, bounds), median: preview.median }
 }
 
 /// The binned view of `plane` at `preview`'s long edge, box-reduced in
 /// linear light to its pixel count: (width, height, RGBA).
-pub fn preview_sized_view<P: crate::dng::linear::PlaneParams + ?Sized>(plane: &[f32], params: &P, preview: &Preview) -> Option<(usize, usize, Vec<f32>)> {
+pub fn preview_sized_view<P: crate::raw::plane::PlaneParams + ?Sized>(plane: &[f32], params: &P, preview: &Preview) -> Option<(usize, usize, Vec<f32>)> {
     let long = preview.width.max(preview.height);
-    let (bw, bh, binned) = crate::dng::linear::render_binned_linear_for(plane, params, long).ok()?;
+    let (bw, bh, binned) = crate::raw::plane::render_binned_linear_for(plane, params, long).ok()?;
     let rgb: Vec<f32> = binned.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
     let (sw, sh, small) = downscale(&rgb, bw as usize, bh as usize, (preview.width * preview.height) as usize);
     let rgba: Vec<f32> = small.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 1.0]).collect();
@@ -416,9 +392,9 @@ const MATCH_RESOLUTION: f32 = 1.0 / 256.0;
 /// [`match_develop_exposure_with`] describes, on every 8th pixel of a
 /// large view, bisected to 1/256 stop (the median rises with the
 /// exposure). A bound when the target is outside.
-pub fn match_rendered_median(rgba: &[f32], sw: usize, sh: usize, settings: &crate::raf::develop::RawDevelopSettings, target: f32, bounds: (f32, f32)) -> f32 {
+pub fn match_rendered_median(rgba: &[f32], sw: usize, sh: usize, settings: &crate::raw::settings::RawDevelopSettings, target: f32, bounds: (f32, f32)) -> f32 {
     use crate::output::{output_reference, OutputSettings, OutputTarget};
-    use crate::raf::develop::{scene_reference, tone_settings};
+    use crate::raw::stage::{scene_reference, tone_settings};
     debug_assert_eq!(rgba.len(), sw * sh * 4);
     let mut settings = settings.clone();
     let output = OutputSettings::sdr(OutputTarget::Srgb, Gamut::Rec2020, false);
@@ -427,11 +403,11 @@ pub fn match_rendered_median(rgba: &[f32], sw: usize, sh: usize, settings: &crat
     // eighth of the pixels. Every stage here is per pixel, so the samples
     // need not stay a picture. The scene tone step (sliders at 0, no
     // areas) is the identity and is left out; the luminance weights and
-    // matrices are built once (`working_space::conversion`).
+    // matrices are built once (`colorimetry::conversion`).
     let stride = if sw * sh >= MATCH_STRIDE * MATCH_MIN_SAMPLES { MATCH_STRIDE } else { 1 };
     let sampled: Vec<f32> = rgba.chunks_exact(4).step_by(stride).flatten().copied().collect();
     let mut lum: Vec<f32> = Vec::with_capacity(sampled.len() / 4);
-    let mut median_at = |ev: f32, settings: &mut crate::raf::develop::RawDevelopSettings| -> f32 {
+    let mut median_at = |ev: f32, settings: &mut crate::raw::settings::RawDevelopSettings| -> f32 {
         settings.exposure_ev = ev;
         let scene = scene_reference(&sampled, settings);
         let rendered = crate::tone::tone_reference(&scene, &tone_settings(settings));

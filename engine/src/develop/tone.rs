@@ -16,7 +16,7 @@ use lopsy_core::scene_tone::{
 use lopsy_core::film_look::{FilmLook, FULL_CHROMA, GREY_CHROMA, LIGHTNESS_PIVOT};
 use lopsy_core::look::oklab_matrices;
 use lopsy_core::tone::{curve_top, SHOULDER_HEADROOM};
-use lopsy_core::working_space::{conversion, luma, Gamut};
+use lopsy_core::colorimetry::{conversion, luma, Gamut};
 
 use crate::develop::{camera_profile, RawDevelopState, CURVE_WIDTH};
 use crate::engine::EngineInner;
@@ -81,7 +81,7 @@ pub fn scene_is_active(engine: &EngineInner) -> bool {
 /// photo that is not RAW) and the engine's tone on scene data.
 pub fn params(engine: &EngineInner, raw: Option<&RawDevelopState>) -> ToneParams {
     let look = look_uniforms(raw.and_then(|s| s.settings.look.as_ref()));
-    // No highlight desaturation, as in `lopsy_core::raf::develop::tone_settings`:
+    // No highlight desaturation, as in `lopsy_core::raw::stage::tone_settings`:
     // the decode reconstructs clipped channels instead.
     let (saturation, curve, curve_size) = match raw {
         Some(state) => {

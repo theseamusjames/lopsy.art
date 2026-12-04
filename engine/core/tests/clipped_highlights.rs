@@ -20,7 +20,7 @@
 //! most 3 % do now, at the as-shot white. A white balance a quarter cooler
 //! or warmer is measured and printed, not checked: the clipped pixel is a
 //! neutral at the highest clip level, and a moved white balance tints it
-//! as it tints any neutral (`dng::linear::neutral_clipped`).
+//! as it tints any neutral (`raw::plane::neutral_clipped`).
 //!
 //! With `LOPSY_HIGHLIGHTS_DIR` set, a crop of the 5D3 tap (the glints at
 //! the right edge) is written there for each file, as
@@ -35,9 +35,10 @@ use std::path::PathBuf;
 
 use lopsy_core::look::{oklab_matrices, to_oklab};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings, RawDevelopSettings};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raw::{self, PreparedRaw};
-use lopsy_core::working_space::{apply, conversion, srgb_decode, Gamut};
+use lopsy_core::colorimetry::{apply, conversion, srgb_decode, Gamut};
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;

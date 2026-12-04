@@ -1,5 +1,5 @@
 //! The raw data of a CR2: one lossless JPEG (ITU-T T.81 process 14, `SOF3`)
-//! decoded by `dng::ljpeg`, whose samples, in the order the stream gives
+//! decoded by `container::ljpeg`, whose samples, in the order the stream gives
 //! them, fill the sensor in vertical slices.
 //!
 //! The slice layout is the raw IFD's tag 0xC640, three numbers: how many
@@ -17,7 +17,7 @@
 //! line up with the camera's JPEG, and slice edges are no rougher than
 //! their insides (`tests/cr2_decode.rs`).
 
-use crate::dng::ljpeg::decode_lossless_jpeg_framed;
+use crate::container::ljpeg::decode_lossless_jpeg_framed;
 
 /// The widths of the slices, left to right, for a sensor `width` columns
 /// wide: from the slice tag's (count, width, last width), or one slice of

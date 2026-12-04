@@ -16,7 +16,7 @@ use std::future::Future;
 use std::task::{Context, Poll, Waker};
 
 use lopsy_core::output::{decode, OutputSettings, OutputTarget};
-use lopsy_core::working_space::{luma, Gamut};
+use lopsy_core::colorimetry::{luma, Gamut};
 use lopsy_engine::engine::EngineInner;
 use lopsy_engine::gpu::context::GpuContext;
 use lopsy_engine::gpu::pass::Target;
@@ -84,9 +84,9 @@ fn layer_json(id: &str, width: u32, height: u32) -> String {
 
 /// The develop settings `tests/render.rs` uses: a base curve with its
 /// shoulder above 1, so rendered values reach above white.
-fn develop_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
+fn develop_settings() -> lopsy_core::raw::settings::RawDevelopSettings {
     use lopsy_core::raf::{base_curves, develop};
-    develop::RawDevelopSettings {
+    lopsy_core::raw::settings::RawDevelopSettings {
         wb_ratio: [1.0, 1.0, 1.0],
         cam_to_rgb: [1.71, -0.62, -0.09, -0.21, 1.48, -0.27, 0.04, -0.47, 1.43],
         exposure_ev: develop::baseline_exposure_ev(),
@@ -343,7 +343,7 @@ fn a_gain_map_from_the_hdr_read_and_the_8bit_export_rebuilds_the_hdr_luminance()
     assert_eq!(sdr.len(), hdr.len(), "the same size");
     let wy = luma(Gamut::Rec2020);
     let ws = luma(Gamut::Srgb);
-    let decode8 = |v: u8| lopsy_core::working_space::srgb_decode(f32::from(v) / 255.0);
+    let decode8 = |v: u8| lopsy_core::colorimetry::srgb_decode(f32::from(v) / 255.0);
     // The same picture in the same order: where the HDR picture is under
     // white the SDR one has its luminance (the outputs agree there, but for
     // the 8-bit step and the dither), and alpha is opaque in both.
@@ -675,7 +675,7 @@ fn the_sized_reads_are_one_picture_and_make_a_gain_map_that_rebuilds_the_hdr_lum
     assert_eq!(sdr.len(), hdr.len(), "the same size");
     let wy = luma(Gamut::Rec2020);
     let ws = luma(Gamut::Srgb);
-    let decode8 = |v: u8| lopsy_core::working_space::srgb_decode(f32::from(v) / 255.0);
+    let decode8 = |v: u8| lopsy_core::colorimetry::srgb_decode(f32::from(v) / 255.0);
     // As for the full-size reads: below white the SDR picture has the HDR
     // one's luminance, but for the 8-bit step and the dither.
     let mut compared = 0;

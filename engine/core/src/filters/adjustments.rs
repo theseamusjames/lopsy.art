@@ -64,9 +64,7 @@ pub fn desaturate(data: &mut [u8], width: u32, height: u32) {
     let total = (width * height) as usize;
     for i in 0..total {
         let base = i * 4;
-        let lum = (0.2126 * data[base] as f32
-            + 0.7152 * data[base + 1] as f32
-            + 0.0722 * data[base + 2] as f32)
+        let lum = crate::colorimetry::rec709_luma([data[base] as f32, data[base + 1] as f32, data[base + 2] as f32])
             .round()
             .clamp(0.0, 255.0) as u8;
         data[base] = lum;
@@ -98,9 +96,7 @@ pub fn threshold(data: &mut [u8], width: u32, height: u32, level: u8) {
     let total = (width * height) as usize;
     for i in 0..total {
         let base = i * 4;
-        let lum = (0.2126 * data[base] as f32
-            + 0.7152 * data[base + 1] as f32
-            + 0.0722 * data[base + 2] as f32) as u8;
+        let lum = crate::colorimetry::rec709_luma([data[base] as f32, data[base + 1] as f32, data[base + 2] as f32]) as u8;
         let v = if lum >= level { 255 } else { 0 };
         data[base] = v;
         data[base + 1] = v;

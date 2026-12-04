@@ -290,7 +290,7 @@ fn finish_pixel_unclamped(rgb: [f32; 3], s: &FinishSettings, x: f32, y: f32, w: 
         }
     }
     if s.grain != 0.0 {
-        let y_l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let y_l = crate::colorimetry::rec709_luma([c[0], c[1], c[2]]);
         let mid = 0.3 + 0.7 * (4.0 * y_l * (1.0 - y_l)).clamp(0.0, 1.0);
         let g = 0.24 * s.grain / 100.0 * mid * grain_noise(s, x, y);
         for v in c.iter_mut() {

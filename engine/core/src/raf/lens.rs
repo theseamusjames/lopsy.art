@@ -41,7 +41,7 @@
 //! - Fall-off `V` (percent of the centre's light) at the sensor radius: the
 //!   gain is `100 / V`.
 
-use crate::dng::tiff::IfdEntry;
+use crate::container::tiff::IfdEntry;
 use crate::lens::{check_curves, LensCorrects, LensCurves, LensDescription, CURVE_SAMPLES};
 
 /// The distortion table's tag in the CFA TIFF's 0xF000 sub-IFD.

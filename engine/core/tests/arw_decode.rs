@@ -34,16 +34,16 @@ mod samples;
 use std::path::PathBuf;
 
 use lopsy_core::arw::{self, linear as arw_linear};
-use lopsy_core::dng::linear::{render_binned_linear_for, render_linear_band};
-use lopsy_core::dng::tiff::TiffReader;
+use lopsy_core::raw::plane::{render_binned_linear_for, render_linear_band};
+use lopsy_core::container::tiff::TiffReader;
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
 use raw_compare::{best_shift, block_edges, brightness, compare, embedded_jpeg, Picture};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings};
-use lopsy_core::working_space::Gamut;
-use lopsy_core::raf::{plan_bands, RafBand};
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::colorimetry::Gamut;
+use lopsy_core::raw::band::{plan_bands, Band};
 
 fn sample_dir() -> Option<PathBuf> {
     samples::var_os("LOPSY_ARW_SAMPLES").map(PathBuf::from)
@@ -87,7 +87,7 @@ fn real_arws_decode_and_match_the_cameras_rendering() {
         let prep = arw_linear::prepare_arw(&data).unwrap();
         let p = &prep.params;
         assert_eq!((p.width, p.height), (info.crop.width, info.crop.height));
-        let whole = render_linear_band(&prep.plane, p, RafBand { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height }).unwrap();
+        let whole = render_linear_band(&prep.plane, p, Band { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height }).unwrap();
         let row_len = p.width as usize;
         let mut banded = vec![f32::NAN; whole.pixels.len()];
         let (ow, _) = p.oriented_size();
@@ -102,7 +102,7 @@ fn real_arws_decode_and_match_the_cameras_rendering() {
         assert!(whole.pixels.iter().zip(&banded).all(|(a, b)| a.to_bits() == b.to_bits()), "{name}: bands differ from the whole frame");
         let (bw, bh, _) = render_binned_linear_for(&prep.plane, p, 1024).unwrap();
         assert!(bw.max(bh) >= 1024);
-        let defaults = arw_linear::develop_defaults(p);
+        let defaults = lopsy_core::raw::bayer::develop_defaults(p);
         assert_eq!(defaults.wb_ratio, [1.0; 3]);
         for r in 0..3 {
             let s: f32 = defaults.cam_to_rgb[r * 3..r * 3 + 3].iter().sum();

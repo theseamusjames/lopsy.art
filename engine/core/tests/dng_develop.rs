@@ -12,11 +12,12 @@
 
 use std::path::{Path, PathBuf};
 
-use lopsy_core::dng::linear::{develop_defaults, prepare_dng, prepare_dng_with, render_linear_band, white_balance_for_ratio, DngKind, PrepareOptions};
+use lopsy_core::dng::linear::{develop_defaults, prepare_dng, prepare_dng_with, white_balance_for_ratio, PrepareOptions};
+use lopsy_core::raw::plane::{render_linear_band, PlaneKind};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings};
-use lopsy_core::raf::{plan_bands, RafBand};
-use lopsy_core::working_space::Gamut;
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::band::{plan_bands, Band};
+use lopsy_core::colorimetry::Gamut;
 
 fn sample_files() -> Vec<PathBuf> {
     let dirs = ["LOPSY_DNG_SAMPLES", "LOPSY_RAF_SAMPLES"].iter().filter_map(|k| std::env::var(k).ok());
@@ -70,12 +71,12 @@ fn region_mean(rgba: &[f32], w: u32, h: u32, r: (f32, f32, f32, f32)) -> [f32; 3
 }
 
 fn decode_srgb(e: f32) -> f32 {
-    lopsy_core::working_space::srgb_decode(e.clamp(0.0, 1.0))
+    lopsy_core::colorimetry::srgb_decode(e.clamp(0.0, 1.0))
 }
 
 fn luminance_encoded(c: [f32; 3]) -> f32 {
     let lin = c.map(decode_srgb);
-    lopsy_core::working_space::srgb_encode(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2])
+    lopsy_core::colorimetry::srgb_encode(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2])
 }
 
 /// Box-downscale to at most `long` pixels on the long edge, 8-bit RGB.
@@ -145,7 +146,7 @@ fn real_dngs_take_the_linear_path() {
         assert!((1667.0..=25000.0).contains(&wb.kelvin));
 
         // Band-wise equals whole-frame.
-        let whole_band = RafBand { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height };
+        let whole_band = Band { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height };
         let whole = render_linear_band(&prep.plane, p, whole_band).unwrap();
         let (ow, oh) = p.oriented_size();
         assert_eq!((whole.width, whole.height), (ow, oh));
@@ -172,7 +173,7 @@ fn real_dngs_take_the_linear_path() {
         // the map against the camera's preview).
         let unmapped = prepare_dng_with(&data, PrepareOptions { apply_gain_table_map: false }).unwrap();
         let whole = render_linear_band(&unmapped.plane, &unmapped.params, whole_band).unwrap();
-        let settings = lopsy_core::raf::develop::RawDevelopSettings { saturation: 1.0, ..develop_defaults(&unmapped.params).unwrap() };
+        let settings = lopsy_core::raw::settings::RawDevelopSettings { saturation: 1.0, ..develop_defaults(&unmapped.params).unwrap() };
         let scene = scene_reference(&whole.pixels, &settings);
         let rendered = lopsy_core::tone::tone_reference(&scene, &tone_settings(&settings));
         let new = output_reference(&rendered, ow, &OutputSettings::sdr(OutputTarget::Srgb, Gamut::Rec2020, false));
@@ -234,7 +235,7 @@ fn real_dngs_take_the_linear_path() {
             assert!(spread(c) < 1.06, "{name}: the white petal is not near neutral: {c:?}");
         }
 
-        if p.kind == DngKind::Bayer {
+        if p.kind == PlaneKind::Bayer {
             println!("  (a mosaic DNG: demosaiced with the bilinear Bayer interpolation)");
         }
     }

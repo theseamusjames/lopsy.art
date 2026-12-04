@@ -47,7 +47,7 @@ fn bands_equal_whole(name: &str, prep: &raw::PreparedRaw) {
     let d = &prep.description;
     let row = (d.plane_width * d.samples_per_pixel) as usize;
     let plane = prep.plane();
-    let whole_band = lopsy_core::raf::RafBand { y0: 0, y1: d.plane_height, src_y0: 0, src_y1: d.plane_height };
+    let whole_band = lopsy_core::raw::band::Band { y0: 0, y1: d.plane_height, src_y0: 0, src_y1: d.plane_height };
     let whole = raw::render_linear_band(prep.format, plane, &prep.params_json, whole_band).unwrap();
     assert_eq!((whole.width, whole.height), (d.width, d.height), "{name}: the whole band is the described size");
     let mut out = vec![f32::NAN; whole.pixels.len()];
@@ -82,14 +82,14 @@ fn raf_through_the_interface_is_raf() {
         // The interface adds the noise measured from the plane
         // (`noise_profile`), which `raf::develop` alone does not measure.
         assert!(d.develop_defaults.noise.is_some(), "{name}: no noise profile");
-        let measured = lopsy_core::raf::develop::RawDevelopSettings { noise: d.develop_defaults.noise, ..lopsy_core::raf::develop::develop_defaults(&direct.params) };
+        let measured = lopsy_core::raw::settings::RawDevelopSettings { noise: d.develop_defaults.noise, ..lopsy_core::raf::develop::develop_defaults(&direct.params) };
         assert_eq!(d.develop_defaults, measured, "{name}");
         assert_eq!(d.profiles, lopsy_core::raf::develop::develop_profiles(&direct.params), "{name}");
         assert_eq!((d.width, d.height), direct.params.oriented_size());
         // Every linear band, and one finished band, against the functions
         // the raf… exports call.
         let w = direct.params.width as usize;
-        let bands = lopsy_core::raf::plan_bands(direct.params.height, 4);
+        let bands = lopsy_core::raw::band::plan_bands(direct.params.height, 4);
         assert_eq!(raw::plan_bands(RawFormatId::Raf, &prep.params_json, 4).unwrap(), bands, "{name}");
         for (i, &band) in bands.iter().enumerate() {
             let src = &direct.mosaic[band.src_y0 as usize * w..band.src_y1 as usize * w];
@@ -168,19 +168,19 @@ fn not_a_raw_is_named_as_such() {
 /// A prepared Bayer DNG's or ARW's params, which the shared renders take.
 enum Bayer {
     Dng(lopsy_core::dng::linear::DngRenderParams),
-    Arw(lopsy_core::arw::linear::ArwRenderParams),
-    Cr2(lopsy_core::cr2::linear::Cr2RenderParams),
+    Arw(lopsy_core::raw::bayer::BayerParams),
+    Cr2(lopsy_core::raw::bayer::BayerParams),
 }
 
-impl lopsy_core::dng::linear::PlaneParams for Bayer {
-    fn layout(&self) -> lopsy_core::dng::linear::PlaneLayout {
+impl lopsy_core::raw::plane::PlaneParams for Bayer {
+    fn layout(&self) -> lopsy_core::raw::plane::PlaneLayout {
         match self {
             Bayer::Dng(p) => p.layout(),
             Bayer::Arw(p) => p.layout(),
             Bayer::Cr2(p) => p.layout(),
         }
     }
-    fn highlight_chroma(&self) -> Option<&lopsy_core::raf::highlights::ChromaGrid> {
+    fn highlight_chroma(&self) -> Option<&lopsy_core::raw::highlights::ChromaGrid> {
         match self {
             Bayer::Dng(p) => p.highlight_chroma.as_ref(),
             Bayer::Arw(p) => p.highlight_chroma.as_ref(),
@@ -196,7 +196,7 @@ impl lopsy_core::dng::linear::PlaneParams for Bayer {
 /// bit-identical to the whole frame: `dng_and_arw_through_the_interface`.)
 #[test]
 fn reconstruction_holds_highlight_hue() {
-    use lopsy_core::dng::linear::{render_binned_linear, PlaneParams};
+    use lopsy_core::raw::plane::{render_binned_linear, PlaneParams};
     let mut all: Vec<PathBuf> = files("LOPSY_DNG_ADOBE_SAMPLES", "dng");
     all.extend(files("LOPSY_ARW_SAMPLES", "arw"));
     all.extend(files("LOPSY_CR2_SAMPLES", "cr2"));

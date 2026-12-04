@@ -66,7 +66,7 @@
 //!    power ([`ADOBE_RGB_TRANSFER`]) and ROMM RGB's 1.8 curve with its
 //!    linear toe ([`romm_encode`]), as their profiles declare
 //!    (`crate::colorimetry`). ROMM RGB's white is D50: the conversion into
-//!    its primaries adapts D65 to it (`working_space::conversion`), so the
+//!    its primaries adapts D65 to it (`colorimetry::conversion`), so the
 //!    working space's white is the file's. The HDR canvas targets ([`OutputTarget::ExtendedSrgb`],
 //!    [`OutputTarget::ExtendedDisplayP3`]) use the sRGB curve continued past
 //!    1 (and mirrored below 0), which is what a WebGPU canvas configured
@@ -80,7 +80,7 @@
 //!    not change from frame to frame.
 
 use crate::color::ColorSpace;
-use crate::working_space::{apply, conversion, luma, srgb_encode, Gamut};
+use crate::colorimetry::{apply, conversion, luma, srgb_encode, Gamut};
 
 /// What a pixel is encoded with after the gamut mapping.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -101,15 +101,16 @@ pub enum Transfer {
 
 /// The transfer curve of an Adobe RGB (1998)-compatible output: the pure
 /// power its ICC profile declares, 563/256 (exact in f32).
-pub const ADOBE_RGB_TRANSFER: Transfer = Transfer::Gamma(563.0 / 256.0);
+pub const ADOBE_RGB_TRANSFER: Transfer = Transfer::Gamma(crate::colorimetry::ADOBE_RGB_GAMMA as f32);
 
 /// ROMM RGB's curve on `v` (0 or more): the constants are
 /// `crate::colorimetry`'s, which its ICC profile is built from.
 pub fn romm_encode(v: f32) -> f32 {
-    if v < 1.0 / 512.0 {
-        16.0 * v
+    use crate::colorimetry::{ROMM_GAMMA, ROMM_TOE, ROMM_TOE_SLOPE};
+    if v < ROMM_TOE as f32 {
+        ROMM_TOE_SLOPE as f32 * v
     } else {
-        v.powf(1.0 / 1.8)
+        v.powf(1.0 / ROMM_GAMMA as f32)
     }
 }
 
@@ -118,9 +119,10 @@ pub fn romm_encode(v: f32) -> f32 {
 /// profile and the pixels can be kept in agreement by changing it here.
 pub const REC2020_TRANSFER: Transfer = Transfer::Bt709;
 
-/// BT.2020's α and β, at the precision BT.2020 gives for 12-bit systems.
-pub const BT709_ALPHA: f32 = 1.099_296_8;
-pub const BT709_BETA: f32 = 0.018_053_97;
+/// BT.2020's α and β: `crate::colorimetry`'s, which the ICC profile is
+/// built from, in f32.
+pub const BT709_ALPHA: f32 = crate::colorimetry::BT709_ALPHA as f32;
+pub const BT709_BETA: f32 = crate::colorimetry::BT709_BETA as f32;
 
 /// The BT.709 / BT.2020 OETF on `v` (0 or more).
 pub fn bt709_oetf(v: f32) -> f32 {
@@ -392,7 +394,7 @@ pub fn encode(v: f32, transfer: Transfer) -> f32 {
 /// The inverse of [`encode`].
 pub fn decode(e: f32, transfer: Transfer) -> f32 {
     match transfer {
-        Transfer::Srgb => crate::working_space::srgb_decode(e),
+        Transfer::Srgb => crate::colorimetry::srgb_decode(e),
         Transfer::Gamma(g) => e.max(0.0).powf(g),
         Transfer::Bt709 => {
             if e < 4.5 * BT709_BETA {
@@ -557,7 +559,7 @@ pub fn hdr_histogram(pixels: &[f32], peak: f32) -> Vec<u32> {
         h[bin(px[0])] += 1;
         h[n + bin(px[1])] += 1;
         h[2 * n + bin(px[2])] += 1;
-        h[3 * n + bin(0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2])] += 1;
+        h[3 * n + bin(crate::colorimetry::rec709_luma([px[0], px[1], px[2]]))] += 1;
     }
     h
 }
@@ -629,7 +631,8 @@ mod tests {
         let bytes = sdr.map(|v| (v * 255.0).round() as u8);
         assert_eq!(hdr_histogram(&sdr, 1.0), crate::develop_stats::histogram_from_rgba8(&bytes));
     }
-    use crate::working_space::{srgb_decode, SourceEncoding};
+    use crate::working_space::SourceEncoding;
+    use crate::colorimetry::srgb_decode;
 
     fn sdr(target: OutputTarget) -> OutputSettings {
         OutputSettings::sdr(target, Gamut::Rec2020, false)

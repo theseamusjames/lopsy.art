@@ -233,7 +233,7 @@ pub fn haze_reference(img: &[f32], veil: &[f32], haze: f32) -> Vec<f32> {
 mod tests {
     use super::*;
     use crate::detail::{gaussian, LC_LARGE_SIGMA, LC_SMALL_SIGMA};
-    use crate::working_space::{luma, Gamut};
+    use crate::colorimetry::{luma, Gamut};
 
     fn settings(large: f32, small: f32, haze: f32) -> LocalContrastSettings {
         LocalContrastSettings { large, small, haze, pixel_scale: 1.0 }

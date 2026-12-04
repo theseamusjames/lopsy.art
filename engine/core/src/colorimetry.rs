@@ -1,7 +1,11 @@
-//! The RGB colour spaces exports are written in, as numbers: primaries,
-//! white point and transfer curve, and the matrices between them. The ICC
-//! profiles (`export`) and the pixel conversion (`space_convert`) are both
-//! built from these, so a file's pixels and its profile cannot disagree.
+//! The RGB colour spaces the engine reads, develops and writes, as numbers:
+//! primaries, white point and transfer curve, and the matrices between
+//! them. The develop chain's spaces ([`Gamut`], [`conversion`], [`luma`],
+//! the extended sRGB curve), the ICC profiles (`export`) and the pixel
+//! conversion (`space_convert`) are all built from these, so a file's
+//! pixels and its profile cannot disagree, and the CPU references and the
+//! shaders' uniforms share one source. Matrices are worked in f64 as
+//! [`Mat3`] and handed on as f32 [`RowMat3`].
 
 use crate::color::ColorSpace;
 
@@ -276,9 +280,181 @@ pub fn rgb_to_rgb_matrix(from: &RgbSpace, to: &RgbSpace) -> Mat3 {
     mat_mul(&to_rgb, &mat_mul(&adapt, &from_xyz))
 }
 
+/// A 3×3 matrix as the engine passes it to shaders and per-pixel code: f32,
+/// row-major, nine values. [`Mat3`] is the f64 one the maths is done in;
+/// the two convert with `From`, so no matrix is laid out by hand.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RowMat3(pub [f32; 9]);
+
+impl From<&Mat3> for RowMat3 {
+    /// Each entry rounded to f32.
+    fn from(m: &Mat3) -> Self {
+        RowMat3([m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]].map(|v| v as f32))
+    }
+}
+
+impl From<RowMat3> for Mat3 {
+    fn from(RowMat3(m): RowMat3) -> Self {
+        [[m[0], m[1], m[2]], [m[3], m[4], m[5]], [m[6], m[7], m[8]]].map(|row| row.map(f64::from))
+    }
+}
+
+/// Rec. 709 (and sRGB) luminance weights as the standard rounds them; the
+/// CPU code that has always used those numbers uses these, and [`luma`]
+/// gives the exact ones from the primaries.
+pub const REC709_LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
+
+/// Rec. 709 luminance of `[r, g, b]` with [`REC709_LUMA`].
+pub fn rec709_luma([r, g, b]: [f32; 3]) -> f32 {
+    REC709_LUMA[0] * r + REC709_LUMA[1] * g + REC709_LUMA[2] * b
+}
+
+/// An RGB colour space the develop chain reads from or writes to. Each is
+/// defined by its primaries and white: D65 for all but ROMM RGB, whose
+/// white is D50 (a conversion to or from it adapts the white with Bradford,
+/// as an ICC profile's connection space does).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gamut {
+    Srgb,
+    DisplayP3,
+    Rec2020,
+    /// Adobe RGB (1998)'s primaries (`ColorSpace::AdobeRgbCompatible`).
+    AdobeRgb,
+    /// ROMM RGB, known as ProPhoto RGB (`ColorSpace::Romm`).
+    Romm,
+}
+
+impl Gamut {
+    /// Every gamut, in declaration order (`as usize` indexes it).
+    const ALL: [Gamut; 5] = [Gamut::Srgb, Gamut::DisplayP3, Gamut::Rec2020, Gamut::AdobeRgb, Gamut::Romm];
+    const COUNT: usize = Self::ALL.len();
+
+    /// The CIE xy chromaticities of red, green and blue, as the export
+    /// profiles are built from them.
+    pub const fn primaries(self) -> [(f64, f64); 3] {
+        match self {
+            Gamut::Srgb => SRGB_PRIMARIES_XY,
+            Gamut::DisplayP3 => P3_PRIMARIES_XY,
+            Gamut::Rec2020 => REC2020_PRIMARIES_XY,
+            Gamut::AdobeRgb => ADOBE_RGB_PRIMARIES_XY,
+            Gamut::Romm => ROMM_PRIMARIES_XY,
+        }
+    }
+
+    /// The white's xy chromaticity: D65, or D50 for ROMM RGB.
+    pub const fn white(self) -> (f64, f64) {
+        match self {
+            Gamut::Romm => D50_XY,
+            _ => D65_XY,
+        }
+    }
+
+    /// Whether every colour of `self` is inside `other`. sRGB is inside
+    /// every other; Display P3 and Adobe RGB each reach outside the other
+    /// (P3's red, Adobe RGB's green); both are inside Rec. 2020, and
+    /// Rec. 2020 inside ROMM RGB. Display P3's red is outside Rec. 2020 by
+    /// 0.12% of a channel, and Rec. 2020's red outside ROMM RGB by 0.28% of
+    /// its largest, both under the gamut warning's margin (1/256), which
+    /// counts as inside
+    /// (`containment_follows_the_primaries` measures each).
+    pub const fn is_inside(self, other: Gamut) -> bool {
+        use Gamut::*;
+        matches!(
+            (self, other),
+            (Srgb, _)
+                | (DisplayP3, DisplayP3 | Rec2020 | Romm)
+                | (AdobeRgb, AdobeRgb | Rec2020 | Romm)
+                | (Rec2020, Rec2020 | Romm)
+                | (Romm, Romm)
+        )
+    }
+}
+
+/// Linear RGB in `gamut` to CIE XYZ relative to its own white, at Y = 1.
+fn rgb_to_xyz(gamut: Gamut) -> Mat3 {
+    let (x, y) = gamut.white();
+    rgb_to_xyz_matrix(&gamut.primaries(), &xy_to_xyz(x, y))
+}
+
+/// The matrix that takes linear RGB in `from` to linear RGB in `to`,
+/// row-major. White maps to white, so each row sums to 1. Between two
+/// whites the XYZ is adapted with Bradford ([`bradford_adaptation`]);
+/// between spaces that share one nothing is added, so their matrices are
+/// the ones they have always been.
+pub fn conversion(from: Gamut, to: Gamut) -> [f32; 9] {
+    // Built once per pair: the per-pixel references (the output step, the
+    // exposure match's 18 renders) ask for it at every pixel.
+    static TABLE: std::sync::OnceLock<[[[f32; 9]; Gamut::COUNT]; Gamut::COUNT]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| Gamut::ALL.map(|f| Gamut::ALL.map(|t| build_conversion(f, t))))[from as usize][to as usize]
+}
+
+fn build_conversion(from: Gamut, to: Gamut) -> [f32; 9] {
+    let to_xyz = if from.white() == to.white() {
+        rgb_to_xyz(from)
+    } else {
+        let (fw, tw) = (from.white(), to.white());
+        let adapt = bradford_adaptation(&xy_to_xyz(fw.0, fw.1), &xy_to_xyz(tw.0, tw.1));
+        mat_mul(&adapt, &rgb_to_xyz(from))
+    };
+    RowMat3::from(&mat_mul(&mat_inverse(&rgb_to_xyz(to)), &to_xyz)).0
+}
+
+/// The weights that give luminance (CIE Y) from linear RGB in `gamut`.
+/// Rec. 2020's are about (0.2627, 0.6780, 0.0593); sRGB's are Rec. 709's.
+pub fn luma(gamut: Gamut) -> [f32; 3] {
+    static TABLE: std::sync::OnceLock<[[f32; 3]; Gamut::COUNT]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| Gamut::ALL.map(|g| rgb_to_xyz(g)[1].map(|v| v as f32)))[gamut as usize]
+}
+
+/// `m` (row-major) times `rgb`.
+pub fn apply(m: &[f32; 9], [r, g, b]: [f32; 3]) -> [f32; 3] {
+    [
+        m[0] * r + m[1] * g + m[2] * b,
+        m[3] * r + m[4] * g + m[5] * b,
+        m[6] * r + m[7] * g + m[8] * b,
+    ]
+}
+
+/// The sRGB transfer curve (encoding), extended to every real value: odd
+/// about 0, and the same formula above 1, so negative and above-white values
+/// survive an encode and a decode.
+pub fn srgb_encode(v: f32) -> f32 {
+    let a = v.abs();
+    let e = if a <= 0.0031308 { a * 12.92 } else { 1.055 * a.powf(1.0 / 2.4) - 0.055 };
+    e.copysign(v)
+}
+
+/// The inverse of [`srgb_encode`].
+pub fn srgb_decode(e: f32) -> f32 {
+    let a = e.abs();
+    let v = if a <= 0.04045 { a / 12.92 } else { ((a + 0.055) / 1.055).powf(2.4) };
+    v.copysign(e)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The cached tables are indexed by `as usize`: `ALL` must be in
+    /// declaration order, and each entry what building it gives.
+    #[test]
+    fn the_cached_matrices_are_the_built_ones() {
+        for (i, &g) in Gamut::ALL.iter().enumerate() {
+            assert_eq!(g as usize, i);
+            assert_eq!(luma(g), rgb_to_xyz(g)[1].map(|v| v as f32));
+            for &t in &Gamut::ALL {
+                assert_eq!(conversion(g, t), build_conversion(g, t), "{g:?} → {t:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn row_matrices_round_trip() {
+        let m = rgb_to_xyz(Gamut::Rec2020);
+        let row = RowMat3::from(&m);
+        assert_eq!(RowMat3::from(&Mat3::from(row)), row);
+        assert_eq!(row.0[1], m[0][1] as f32);
+    }
 
     #[test]
     fn transfers_invert() {

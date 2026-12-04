@@ -20,7 +20,7 @@
 //! them (the A7 III and A7 IV), and its crop (0x74C3) is the size macOS
 //! renders the older bodies at (`tests/arw_decode.rs`).
 
-use crate::dng::tiff::{IfdEntry, TiffReader};
+use crate::container::tiff::{IfdEntry, TiffReader};
 
 /// The largest SR2 block read: real ones are a few tens of kilobytes.
 const MAX_SR2_BYTES: usize = 1 << 20;

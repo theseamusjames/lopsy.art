@@ -270,7 +270,7 @@ mod tests {
         .unwrap();
         let fin = finish::FinishSettings::from_values(&[-40.0, 30.0, -20.0, 50.0, 60.0, 40.0, 30.0, 7.0, 1.0]).unwrap();
         let sliders = scene_tone::ToneSliders::parse(&[0.3, 10.0, -5.0, 20.0, -30.0, 25.0, 10.0, -10.0]).unwrap();
-        let out = output::OutputSettings::sdr(output::OutputTarget::Srgb, crate::working_space::Gamut::Rec2020, true);
+        let out = output::OutputSettings::sdr(output::OutputTarget::Srgb, crate::colorimetry::Gamut::Rec2020, true);
         let look_inputs = look::LookInputs {
             settings: look::LookSettings { saturation: 20.0, vibrance: -10.0, ..Default::default() },
             curves: &[None, None, None, None],

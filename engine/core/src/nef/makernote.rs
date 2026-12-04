@@ -8,7 +8,7 @@
 //! as a TIFF over its own bytes: an offset that points outside it is
 //! outside the slice, and the entry is skipped as any damaged entry is.
 
-use crate::dng::tiff::{IfdEntry, TiffReader};
+use crate::container::tiff::{IfdEntry, TiffReader};
 
 /// Where the maker note's own TIFF header starts.
 const TIFF_START: usize = 10;

@@ -27,29 +27,39 @@ engine/
       blend.rs        # Blend mode math
       brush.rs        # Brush dab geometry
       color.rs        # Color space conversions
-      working_space.rs # The develop working space: gamuts, matrices from primaries, the input step
+      colorimetry.rs  # Colour spaces as numbers: the gamuts (Gamut), primaries, whites, transfer curves,
+                      # the matrices between spaces (Mat3 in f64, RowMat3 as f32 row-major), the extended
+                      # sRGB curve, Rec. 709 luminance; the develop chain, ICC profiles and conversions share it
+      working_space.rs # The develop working space: the input step and the display encoding's CPU references
       cct.rs          # Correlated colour temperature and tint of a white point, and back
       camera_colour.rs # Camera matrices for bodies whose files carry none they can use
-      raf/            # RAF decode: the baked import, and linear camera RGB for the develop chain;
+      container/      # The containers RAW files are stored in: tiff.rs (the TIFF IFD reader every
+                      # format uses) and ljpeg.rs (lossless JPEG, for DNG, ARW and CR2)
+      raf/            # RAF decode: the baked import, and linear camera RGB for the develop chain
+                      # (X-Trans and Bayer); Fujifilm's film looks, base curves, white balance presets;
                       # lens.rs: its lens tables as the lens pass's radial curves
       dng/            # DNG decode: the baked import (mod.rs), linear camera RGB (linear.rs),
-                      # and camera colour by the DNG specification's method (camera_color.rs);
-                      # demosaic.rs: the Bayer demosaic every 2×2 format takes (GBTF green, MLRI
-                      # red and blue), tiled, band-exact within its REACH
-      arw/            # Sony ARW decode (lossy, uncompressed, lossless; the SR2 block) onto
-                      # the DNG decode's plane, renders and baked finish; measured colour for
-                      # the bodies with data, camera_colour's matrix or Sony's (approximate) otherwise;
-                      # lens.rs: its lens tables as the lens pass's radial curves
-      cr2/            # Canon CR2 decode (lossless JPEG in slices; levels and colour filter measured
-                      # from the sensor data) onto the DNG decode's plane, renders and baked finish
+                      # and camera colour by the DNG specification's method (camera_color.rs)
+      arw/            # Sony ARW reader (lossy, uncompressed, lossless; the SR2 block) onto raw::bayer;
+                      # measured colour for the bodies with data, camera_colour's matrix or Sony's
+                      # (approximate) otherwise; lens.rs: its lens tables as the lens pass's radial curves
+      cr2/            # Canon CR2 reader (lossless JPEG in slices; levels and colour filter measured
+                      # from the sensor data) onto raw::bayer
       cr3/            # Canon CR3: the container read (boxes, metadata, tracks); its codec is not
                       # decoded, so the RAW interface refuses a CR3 with a sentence
-      nef/            # Nikon NEF decode (uncompressed, and compressed lossless and lossy) onto the DNG decode's
-                      # plane, renders and baked finish; camera_colour's matrix or white balance only
+      nef/            # Nikon NEF reader (uncompressed, and compressed lossless and lossy) onto
+                      # raw::bayer; camera_colour's matrix or white balance only
       raw/            # One RAW interface over raf/, dng/, arw/, cr2/ and nef/: sniff, prepare and describe,
-                      # bands, binned view, white balance in recipe units (the raw… exports);
-                      # scaled.rs: the frame reduced band by band, for a GPU whose textures are smaller;
-                      # window.rs: the bands for one window of the frame at its own size (tiles)
+                      # bands, binned view, white balance in recipe units (the raw… exports); and what
+                      # every format shares: band.rs (bands and their halo), plane.rs (the prepared plane
+                      # and its band and binned renders), demosaic.rs (the Bayer demosaic every 2×2
+                      # format takes: GBTF green, MLRI red and blue, band-exact within its REACH),
+                      # highlights.rs (clipped channels reconstructed), bayer.rs (ARW, CR2 and NEF:
+                      # one PreparedBayer, defaults, baked decode and adapter), settings.rs (the develop
+                      # settings and profiles), stage.rs (the RAW step's CPU reference), standard.rs
+                      # (the Standard curve), preview.rs (the opening exposure matched to the camera's
+                      # preview); scaled.rs: the frame reduced band by band, for a GPU whose textures
+                      # are smaller; window.rs: the bands for one window of the frame at its own size (tiles)
       area_resample.rs # Area (box) downscale of RGBA f32 at any scale, band by band, bit-identical to whole
       tone.rs         # The develop tone step (scene to rendered) and its curve's shoulder
       film_look.rs    # A profile's film look in the tone step: the curve per channel and on

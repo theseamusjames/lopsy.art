@@ -1,7 +1,7 @@
 //! Sony's lossless compressed raw ("Lossless Compressed RAW", `Compression`
 //! 7): the mosaic in tiles (`TileWidth` × `TileLength`, `TileOffsets`,
 //! `TileByteCounts`), each tile one lossless JPEG (ITU T.81 process 14)
-//! decoded by `dng::ljpeg`. A tile's frame is half the tile's width and
+//! decoded by `container::ljpeg`. A tile's frame is half the tile's width and
 //! half its height with four components, one sample of each for every 2×2
 //! block of the tile: components 0 and 1 are the block's top row, left
 //! then right, 2 and 3 its bottom row. The samples are linear, at the
@@ -13,7 +13,7 @@
 //! the colour filter's 2×2 structure everywhere and no seams at tile
 //! edges, and it lines up with the camera's embedded JPEG.
 
-use crate::dng::ljpeg::decode_lossless_jpeg;
+use crate::container::ljpeg::decode_lossless_jpeg;
 
 /// Decode the `width` × `height` mosaic from its tiles. Tiles run left to
 /// right, then down; the right and bottom ones may reach past the image.

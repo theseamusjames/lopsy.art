@@ -28,7 +28,7 @@ pub fn histogram_from_rgba8(pixels: &[u8]) -> Vec<u32> {
         h[r as usize] += 1;
         h[BINS + g as usize] += 1;
         h[2 * BINS + b as usize] += 1;
-        let l = 0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32;
+        let l = crate::colorimetry::rec709_luma([r as f32, g as f32, b as f32]);
         h[3 * BINS + (l.round() as usize).min(255)] += 1;
     }
     h
@@ -49,7 +49,7 @@ pub struct ToneSettings {
 
 /// sRGB-encoded 0..1 → linear.
 fn to_linear(v: f32) -> f32 {
-    if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    crate::colorimetry::srgb_decode(v)
 }
 
 /// Linear → sRGB-encoded 0..1.
@@ -249,13 +249,13 @@ pub fn auto_white_balance(linear_rgba: &[f32]) -> [f32; 3] {
 }
 
 /// [`auto_white_balance`] that also skips every pixel with a channel at or
-/// above `crate::raf::highlights::RAMP_START` of its clip level (`clip`, the
+/// above `crate::raw::highlights::RAMP_START` of its clip level (`clip`, the
 /// photo's `clipLevels`): a clipped or reconstructed pixel is not a
 /// measurement of a neutral. Reconstruction lifts highlights far above the
 /// clip level, so the 5 % of the peak `auto_white_balance` skips no longer
 /// covers them.
 pub fn auto_white_balance_clipped(linear_rgba: &[f32], clip: Option<[f32; 3]>) -> [f32; 3] {
-    let limit = clip.map_or([f32::INFINITY; 3], |c| c.map(|v| crate::raf::highlights::RAMP_START * v));
+    let limit = clip.map_or([f32::INFINITY; 3], |c| c.map(|v| crate::raw::highlights::RAMP_START * v));
     let peak = linear_rgba
         .chunks_exact(4)
         .map(|p| p[0].max(p[1]).max(p[2]))
@@ -343,13 +343,13 @@ pub fn neutral_temperature_tint(rgba16: &[u16], is_raw: bool) -> [f32; 2] {
 }
 
 /// [`neutral_temperature_tint`] that skips every pixel with a channel at or
-/// above `crate::raf::highlights::RAMP_START` of its clip level (`clip`, in
+/// above `crate::raw::highlights::RAMP_START` of its clip level (`clip`, in
 /// the patch's linear units; values above 1 read as 65535, so a level above
 /// 1 is taken as 1): a clipped or reconstructed pixel is not a measurement
 /// of a neutral. `[0, 0]` when every pixel is skipped.
 pub fn neutral_temperature_tint_clipped(rgba16: &[u16], is_raw: bool, clip: Option<[f32; 3]>) -> [f32; 2] {
     let limit = clip.map_or([u32::MAX; 3], |c| {
-        c.map(|v| ((crate::raf::highlights::RAMP_START * v).clamp(0.0, 1.0) * 65535.0) as u32)
+        c.map(|v| ((crate::raw::highlights::RAMP_START * v).clamp(0.0, 1.0) * 65535.0) as u32)
     });
     let mut sum = [0.0f64; 3];
     let mut n = 0u32;

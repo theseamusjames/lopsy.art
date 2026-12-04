@@ -122,6 +122,15 @@ jobs:
       # No install: the script only runs cargo.
       - run: pnpm run wasm:test
 
+      # Clippy's correctness group only: lints that are bugs, which fail the
+      # job. The style groups are not gated (warnings only). The crate roots
+      # allow two lints on purpose (engine/core/src/lib.rs says why).
+      - name: Clippy (correctness)
+        working-directory: engine
+        run: |
+          rustup component add clippy
+          cargo clippy -p lopsy-core -p lopsy-engine -p lopsy-wasm --all-targets -- -D clippy::correctness
+
       # The wgpu backend's own tests: every uniform struct against the
       # layout naga computed for its shader, and the render tests, which
       # skip themselves on a runner with no GPU.

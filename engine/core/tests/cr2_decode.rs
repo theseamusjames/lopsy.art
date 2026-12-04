@@ -31,11 +31,11 @@
 use std::path::PathBuf;
 
 use lopsy_core::cr2::{self, linear as cr2_linear};
-use lopsy_core::dng::linear::{render_binned_linear_for, render_linear_band};
+use lopsy_core::raw::plane::{render_binned_linear_for, render_linear_band};
 use lopsy_core::output::{output_reference, OutputSettings, OutputTarget};
-use lopsy_core::raf::develop::{scene_reference, tone_settings};
-use lopsy_core::raf::{plan_bands, RafBand};
-use lopsy_core::working_space::Gamut;
+use lopsy_core::raw::stage::{scene_reference, tone_settings};
+use lopsy_core::raw::band::{plan_bands, Band};
+use lopsy_core::colorimetry::Gamut;
 
 #[path = "support/raw_compare.rs"]
 mod raw_compare;
@@ -128,7 +128,7 @@ fn real_cr2s_decode_and_match_the_cameras_rendering() {
             println!("  {name}: {line}");
         }
         assert_eq!((p.width, p.height), (info.crop.width, info.crop.height));
-        let whole = render_linear_band(&prep.plane, p, RafBand { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height }).unwrap();
+        let whole = render_linear_band(&prep.plane, p, Band { y0: 0, y1: p.height, src_y0: 0, src_y1: p.height }).unwrap();
         let row_len = p.width as usize;
         let mut banded = vec![f32::NAN; whole.pixels.len()];
         let (ow, _) = p.oriented_size();
@@ -162,7 +162,7 @@ fn real_cr2s_decode_and_match_the_cameras_rendering() {
         // The default develop of the binned view, output for sRGB, as the
         // RAW interface opens it (its exposure matched to the preview).
         let defaults = lopsy_core::raw::prepare(&data).unwrap().description.develop_defaults;
-        assert_eq!(defaults.cam_to_rgb, cr2_linear::develop_defaults(p).cam_to_rgb);
+        assert_eq!(defaults.cam_to_rgb, lopsy_core::raw::bayer::develop_defaults(p).cam_to_rgb);
         let (bw, bh, binned) = render_binned_linear_for(&prep.plane, p, 2000).unwrap();
         let scene = scene_reference(&binned, &defaults);
         let rendered = lopsy_core::tone::tone_reference(&scene, &tone_settings(&defaults));
@@ -266,7 +266,7 @@ fn reduced_size_raws_are_refused() {
 /// place on every sample.
 #[test]
 fn the_colour_data_search_agrees_with_the_known_layouts() {
-    use lopsy_core::dng::tiff::TiffReader;
+    use lopsy_core::container::tiff::TiffReader;
     for path in files() {
         let data = std::fs::read(&path).unwrap();
         let reader = TiffReader::new(&data).unwrap();

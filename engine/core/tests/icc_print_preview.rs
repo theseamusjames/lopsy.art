@@ -101,10 +101,10 @@ fn a_matrix_profile_previews_its_own_gamut_unchanged_and_marks_wider_colours() {
     let p = Profile::parse(&matrix_trc_profile()).unwrap();
     let black = black_point(&p);
     assert!(black < 1e-6);
-    let srgb_to_rec2020 = lopsy_core::working_space::conversion(lopsy_core::working_space::Gamut::Srgb, lopsy_core::working_space::Gamut::Rec2020);
+    let srgb_to_rec2020 = lopsy_core::colorimetry::conversion(lopsy_core::colorimetry::Gamut::Srgb, lopsy_core::colorimetry::Gamut::Rec2020);
     let to_pcs = rec2020_to_pcs();
     for c in [[0.5f32, 0.2, 0.1], [0.9, 0.9, 0.9], [0.05, 0.3, 0.6], [1.0, 0.0, 0.0]] {
-        let rec = lopsy_core::working_space::apply(&srgb_to_rec2020, c).map(f64::from);
+        let rec = lopsy_core::colorimetry::apply(&srgb_to_rec2020, c).map(f64::from);
         let xyz = mat_vec(&to_pcs, &rec);
         let (shown, measure) = preview_colour(&p, &RELATIVE, black, xyz);
         assert!(de(shown, xyz) < 0.05, "{c:?}: {}", de(shown, xyz));

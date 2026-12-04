@@ -97,7 +97,8 @@ pub mod strokes;
 
 use crate::areas::{linear_value, radial_value};
 use crate::look::{oklab_matrices, to_oklab};
-use crate::working_space::{conversion, Gamut, SourceEncoding};
+use crate::working_space::SourceEncoding;
+use crate::colorimetry::{conversion, Gamut};
 
 pub use strokes::Stroke;
 
@@ -471,8 +472,8 @@ impl ReferenceDecode {
 
     /// The reference's linear Rec. 2020 for a composite pixel's colour.
     pub fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
-        let c = if self.srgb_curve { rgb.map(crate::working_space::srgb_decode) } else { rgb };
-        crate::working_space::apply(&self.matrix, c).map(|v| v * self.gain)
+        let c = if self.srgb_curve { rgb.map(crate::colorimetry::srgb_decode) } else { rgb };
+        crate::colorimetry::apply(&self.matrix, c).map(|v| v * self.gain)
     }
 }
 

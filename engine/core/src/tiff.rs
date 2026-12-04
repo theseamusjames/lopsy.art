@@ -261,7 +261,7 @@ mod tests {
     /// of the tag layout, to check the file does not only agree with the
     /// reader written next to the writer.
     fn decode_with_dng_reader(tiff: &[u8]) -> (u32, u32, Vec<u16>) {
-        let reader = crate::dng::tiff::TiffReader::new(tiff).unwrap();
+        let reader = crate::container::tiff::TiffReader::new(tiff).unwrap();
         assert!(reader.is_little_endian());
         let ifd = reader.read_ifd(0).unwrap();
         let tag = |id: u16| ifd.iter().find(|e| e.tag == id).unwrap_or_else(|| panic!("tag {id}"));

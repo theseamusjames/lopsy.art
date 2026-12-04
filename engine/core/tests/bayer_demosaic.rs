@@ -1,4 +1,4 @@
-//! How well the Bayer demosaic (`dng::demosaic::demosaic`) recovers full
+//! How well the Bayer demosaic (`raw::demosaic::demosaic`) recovers full
 //! colour images it is given as mosaics, against the bilinear demosaic it
 //! replaced.
 //!
@@ -33,7 +33,7 @@
 #[path = "support/samples.rs"]
 mod samples;
 
-use lopsy_core::dng::demosaic::{bilinear, demosaic};
+use lopsy_core::raw::demosaic::{bilinear, demosaic};
 
 /// An X-Trans pattern, for the speed comparison.
 const XTRANS: [u8; 36] = [1, 0, 2, 1, 2, 0, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 1, 1, 1, 2, 0, 1, 0, 2, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 1, 1];
@@ -263,7 +263,7 @@ fn photographs(side: usize) -> Vec<Image> {
             // Rows of the frame's centre, plus the render's halo.
             let rows = 2 * side;
             let y0 = ((h - rows) / 2) / 6 * 6;
-            let band = lopsy_core::raf::band_for_rows(h as u32, y0 as u32, (y0 + rows) as u32);
+            let band = lopsy_core::raw::band::band_for_rows(h as u32, y0 as u32, (y0 + rows) as u32);
             let src = &prep.mosaic[band.src_y0 as usize * w..band.src_y1 as usize * w];
             let px = lopsy_core::raf::develop::render_linear_band(src, &p, band).unwrap();
             let (bw, bh) = (px.width as usize, px.height as usize);
@@ -300,7 +300,7 @@ fn photographs(side: usize) -> Vec<Image> {
 /// fine lines and the anti-aliased colour edges. On the aliased colour
 /// edges (hard one-pixel steps between saturated colours whose channels go
 /// opposite ways) it beats it on CPSNR and ΔE and comes within a little of
-/// it on false colour and zipper: without step 3 of `dng::demosaic` it was
+/// it on false colour and zipper: without step 3 of `raw::demosaic` it was
 /// 2 dB worse there, beading thin lines black and white.
 #[test]
 fn the_demosaic_beats_bilinear_on_the_stress_patterns() {

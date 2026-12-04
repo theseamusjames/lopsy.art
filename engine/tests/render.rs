@@ -464,10 +464,10 @@ fn linear_camera_rgb(size: u32) -> Vec<f32> {
 }
 
 /// The develop pass over the composite against
-/// `lopsy_core::raf::develop::develop_reference` on the layer's half
+/// `lopsy_core::raw::stage::develop_reference` on the layer's half
 /// floats. Returns the largest difference, in 16-bit steps, on channels
 /// both clip to 0..1.
-fn develop_on_the_gpu_vs_reference(settings: &lopsy_core::raf::develop::RawDevelopSettings) -> Option<u32> {
+fn develop_on_the_gpu_vs_reference(settings: &lopsy_core::raw::settings::RawDevelopSettings) -> Option<u32> {
     let size = 16u32;
     let mut engine = engine(size, size)?;
     commands::layer::add_layer(&mut engine, &layer_json("raw", 0, 0, size, size, 1.0)).expect("layer");
@@ -476,7 +476,7 @@ fn develop_on_the_gpu_vs_reference(settings: &lopsy_core::raf::develop::RawDevel
         .expect("pixels");
     commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(settings).unwrap()).expect("develop");
     let gpu = now(compositor::composite_for_export_u16(&mut engine));
-    let expected = lopsy_core::raf::develop::develop_reference(&as_halves(&linear), settings);
+    let expected = lopsy_core::raw::stage::develop_reference(&as_halves(&linear), settings);
     let worst = gpu
         .iter()
         .zip(&expected)
@@ -487,9 +487,9 @@ fn develop_on_the_gpu_vs_reference(settings: &lopsy_core::raf::develop::RawDevel
     Some(worst)
 }
 
-fn develop_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
+fn develop_settings() -> lopsy_core::raw::settings::RawDevelopSettings {
     use lopsy_core::raf::{base_curves, develop};
-    develop::RawDevelopSettings {
+    lopsy_core::raw::settings::RawDevelopSettings {
         wb_ratio: [1.0, 1.0, 1.0],
         // A neutralized X-Trans cam→sRGB matrix (rows sum to 1).
         cam_to_rgb: [1.71, -0.62, -0.09, -0.21, 1.48, -0.27, 0.04, -0.47, 1.43],
@@ -505,12 +505,12 @@ fn develop_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
 
 /// `develop_settings` with each film look (`lopsy_core::raf::film_looks`):
 /// its curve, saturation and look.
-fn look_settings() -> Vec<(String, lopsy_core::raf::develop::RawDevelopSettings)> {
+fn look_settings() -> Vec<(String, lopsy_core::raw::settings::RawDevelopSettings)> {
     lopsy_core::raf::film_looks::LOOKS
         .iter()
         .map(|f| {
             let sim = lopsy_core::raf::film_looks::simulation(Some(f.modes[0]));
-            let s = lopsy_core::raf::develop::RawDevelopSettings {
+            let s = lopsy_core::raw::settings::RawDevelopSettings {
                 base_curve: Some(sim.curve),
                 saturation: sim.saturation,
                 look: sim.look,
@@ -530,7 +530,7 @@ fn the_raw_develop_stage_matches_its_cpu_reference() {
     eprintln!("raw develop, defaults: worst {worst} of 65535");
     assert!(worst <= 160, "worst difference {worst} 16-bit steps");
 
-    let warm = lopsy_core::raf::develop::RawDevelopSettings {
+    let warm = lopsy_core::raw::settings::RawDevelopSettings {
         wb_ratio: [1.15, 1.0, 0.82],
         exposure_ev: develop_settings().exposure_ev - 0.7,
         base_curve: None,
@@ -549,7 +549,7 @@ fn the_raw_develop_stage_matches_its_cpu_reference() {
         assert!(worst <= 160, "film look {name}: worst difference {worst} 16-bit steps");
     }
     let (_, s) = &look_settings()[0];
-    let no_curve = lopsy_core::raf::develop::RawDevelopSettings { base_curve: None, ..s.clone() };
+    let no_curve = lopsy_core::raw::settings::RawDevelopSettings { base_curve: None, ..s.clone() };
     let worst = develop_on_the_gpu_vs_reference(&no_curve).unwrap();
     eprintln!("raw develop, film look without a curve: worst {worst} of 65535");
     assert!(worst <= 160, "film look without a curve: worst difference {worst} 16-bit steps");
@@ -1254,7 +1254,8 @@ fn undo_snapshots_of_a_large_layer_restore_bit_for_bit() {
 // place of the result.
 
 use lopsy_core::output::{OutputSettings, OutputTarget};
-use lopsy_core::working_space::{Gamut, SourceEncoding};
+use lopsy_core::working_space::SourceEncoding;
+use lopsy_core::colorimetry::Gamut;
 
 /// `rgba` (straight RGBA f32, `width` wide) as a float texture.
 fn float_texture(engine: &mut EngineInner, width: u32, rgba: &[f32]) -> TextureHandle {
@@ -1346,10 +1347,10 @@ fn the_tone_step_matches_its_cpu_reference() {
     // Then each film look, and one without its curve.
     let mut settings = vec![
         develop_settings(),
-        lopsy_core::raf::develop::RawDevelopSettings { base_curve: None, saturation: 0.7, highlight_desaturation: false, ..develop_settings() },
+        lopsy_core::raw::settings::RawDevelopSettings { base_curve: None, saturation: 0.7, highlight_desaturation: false, ..develop_settings() },
     ];
     settings.extend(look_settings().into_iter().map(|(_, s)| s));
-    settings.push(lopsy_core::raf::develop::RawDevelopSettings { base_curve: None, ..look_settings()[2].1.clone() });
+    settings.push(lopsy_core::raw::settings::RawDevelopSettings { base_curve: None, ..look_settings()[2].1.clone() });
     for (n, s) in settings.iter().enumerate() {
         commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(s).unwrap()).expect("develop");
         let scene = working_space_picture();
@@ -1358,7 +1359,7 @@ fn the_tone_step_matches_its_cpu_reference() {
         let state = engine.develop.raw.as_ref().expect("state");
         let pass = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
         assert!(pass.draw(Target::Texture(dst)));
-        let expected = lopsy_core::tone::tone_reference(&as_halves(&scene), &lopsy_core::raf::develop::tone_settings(s));
+        let expected = lopsy_core::tone::tone_reference(&as_halves(&scene), &lopsy_core::raw::stage::tone_settings(s));
         assert_within_halves(&format!("tone, settings {n}"), &floats(&engine, dst), &as_halves(&expected), 4.0);
     }
     assert_no_gpu_errors();
@@ -1379,7 +1380,7 @@ fn the_profile_amount_in_the_tone_step_matches_its_cpu_reference() {
         let state = engine.develop.raw.as_ref().expect("state");
         let pass = lopsy_engine::develop::tone::pass(&engine, &program, src, state);
         assert!(pass.draw(Target::Texture(dst)));
-        let tone = lopsy_core::tone::ToneSettings { amount, ..lopsy_core::raf::develop::tone_settings(&s) };
+        let tone = lopsy_core::tone::ToneSettings { amount, ..lopsy_core::raw::stage::tone_settings(&s) };
         let expected = lopsy_core::tone::tone_reference(&as_halves(&scene), &tone);
         let what = format!("tone at amount {amount}, film look {}", s.look.is_some());
         assert_within_halves(&what, &floats(&engine, dst), &as_halves(&expected), 4.0);
@@ -1412,7 +1413,7 @@ fn a_camera_profiles_tables_in_the_tone_pass_match_their_cpu_reference() {
     let got = gpu_tone(&mut engine, &scene, true);
     let tables = engine.develop.camera_profile.as_ref().expect("profile").tables.clone();
     let mapped = lopsy_core::dcp::table_reference(&as_halves(&scene), tables.hue_sat.as_ref().unwrap());
-    let tone = lopsy_core::tone::ToneSettings { look_table: tables.look.as_ref(), ..lopsy_core::raf::develop::tone_settings(&s) };
+    let tone = lopsy_core::tone::ToneSettings { look_table: tables.look.as_ref(), ..lopsy_core::raw::stage::tone_settings(&s) };
     let expected = lopsy_core::tone::tone_reference(&mapped, &tone);
     let plain = cpu_tone(&engine, &scene, Some(&s));
     assert!(expected.iter().zip(&plain).any(|(a, b)| (a - b).abs() > 0.01), "the tables change the picture");
@@ -1442,11 +1443,11 @@ fn a_hue_saturation_map_with_value_divisions_is_read_before_the_exposure() {
     commands::develop::set_develop_camera_profile(&mut engine, &bytes).expect("profile");
     let scene = working_space_picture();
     for ev in [0.0f32, 1.5] {
-        let s = lopsy_core::raf::develop::RawDevelopSettings { exposure_ev: ev, ..develop_settings() };
+        let s = lopsy_core::raw::settings::RawDevelopSettings { exposure_ev: ev, ..develop_settings() };
         commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
         let got = gpu_tone(&mut engine, &scene, true);
         let map = engine.develop.camera_profile.as_ref().expect("profile").tables.hue_sat.clone().expect("map");
-        let tone = lopsy_core::raf::develop::tone_settings(&s);
+        let tone = lopsy_core::raw::stage::tone_settings(&s);
         let expected = lopsy_core::tone::tone_reference(&lopsy_core::dcp::table_reference_at(&as_halves(&scene), &map, (-ev).exp2()), &tone);
         assert_within_halves(&format!("map at {ev} EV"), &got, &as_halves(&expected), 6.0);
         if ev != 0.0 {
@@ -1483,10 +1484,10 @@ fn the_output_step_matches_its_cpu_reference_for_every_target() {
 
 #[test]
 fn a_wide_gamut_colour_keeps_more_saturation_in_p3_than_in_srgb_and_never_clips_hard() {
-    use lopsy_core::working_space::{apply, conversion, srgb_decode};
+    use lopsy_core::colorimetry::{apply, conversion, srgb_decode};
     let Some(mut engine) = engine(4, 4) else { return };
     // From grey to Rec. 2020's green primary at the same luminance (0.25).
-    let w = lopsy_core::working_space::luma(Gamut::Rec2020);
+    let w = lopsy_core::colorimetry::luma(Gamut::Rec2020);
     let green = [0.0, 0.25 / w[1], 0.0];
     let steps = 64;
     let ramp: Vec<f32> = (0..steps)
@@ -1554,7 +1555,7 @@ fn a_grey_ramp_comes_out_grey_through_every_target() {
 /// a pixel within rounding of either edge may fall either way on the GPU.
 fn gamut_warning_edges(c: [f32; 3], proof: Gamut) -> (f32, f32) {
     use lopsy_core::output::{GAMUT_WARNING_FLOOR, GAMUT_WARNING_MARGIN};
-    use lopsy_core::working_space::{apply, conversion, luma};
+    use lopsy_core::colorimetry::{apply, conversion, luma};
     let w = luma(Gamut::Rec2020);
     let y = w[0] * c[0] + w[1] * c[1] + w[2] * c[2];
     let c = if y > 1.0 { c.map(|v| v / y) } else { c };
@@ -1568,7 +1569,7 @@ fn gamut_warning_edges(c: [f32; 3], proof: Gamut) -> (f32, f32) {
 #[test]
 fn the_gamut_warning_matches_its_cpu_reference() {
     use lopsy_core::output::{gamut_warning_reference, GAMUT_WARNING_GREY};
-    use lopsy_core::working_space::{apply, conversion};
+    use lopsy_core::colorimetry::{apply, conversion};
     let Some(mut engine) = engine(4, 4) else { return };
     let program = engine.shaders.gamut_warning().expect("compiles");
     // Ramps from a grey across each proof's boundary and past it: Rec.
@@ -1861,15 +1862,15 @@ fn scene_luminance_through_tone_and_output_is_monotonic_with_no_step_at_white() 
     assert!(pass.draw(Target::Texture(toned)));
     let rendered = floats(&engine, toned);
     let shown = gpu_output(&mut engine, &rendered, &OutputSettings::sdr(OutputTarget::Srgb, Gamut::Rec2020, false));
-    let w = lopsy_core::working_space::luma(Gamut::Rec2020);
+    let w = lopsy_core::colorimetry::luma(Gamut::Rec2020);
     let y = |p: &[f32]| w[0] * p[0] + w[1] * p[1] + w[2] * p[2];
     for (name, start) in [("grey", 0), ("warm", n)] {
         let r: Vec<f32> = (start..start + n).map(|i| y(&rendered[i * 4..i * 4 + 3])).collect();
         // The output's luminance, decoded: a colour's channels may trade
         // places as it reaches white, its brightness may not fall.
-        let ws = lopsy_core::working_space::luma(Gamut::Srgb);
+        let ws = lopsy_core::colorimetry::luma(Gamut::Srgb);
         let s: Vec<f32> = (start..start + n)
-            .map(|i| (0..3).map(|c| ws[c] * lopsy_core::working_space::srgb_decode(shown[i * 4 + c])).sum())
+            .map(|i| (0..3).map(|c| ws[c] * lopsy_core::colorimetry::srgb_decode(shown[i * 4 + c])).sum())
             .collect();
         for i in 1..n {
             assert!(r[i] >= r[i - 1], "{name}: rendered luminance falls at scene {}", lum[i]);
@@ -1896,7 +1897,7 @@ fn the_scene_raw_step_matches_its_cpu_reference() {
     let linear = linear_camera_rgb(size);
     commands::layer::upload_layer_pixels_f32_rect(&mut engine, "raw", size, size, 0, 0, size, size, &linear).expect("pixels");
     // No curve, saturation or desaturation: the tone step passes scene data through.
-    let s = lopsy_core::raf::develop::RawDevelopSettings {
+    let s = lopsy_core::raw::settings::RawDevelopSettings {
         wb_ratio: [1.1, 1.0, 0.9],
         base_curve: None,
         saturation: 1.0,
@@ -1906,7 +1907,7 @@ fn the_scene_raw_step_matches_its_cpu_reference() {
     commands::develop::set_raw_develop_json_whole(&mut engine, &serde_json::to_string(&s).unwrap()).expect("develop");
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
     let got = now(commands::develop::read_rendered_f32(&mut engine));
-    let expected = lopsy_core::raf::develop::scene_reference(&as_halves(&linear), &s);
+    let expected = lopsy_core::raw::stage::scene_reference(&as_halves(&linear), &s);
     assert!(expected.iter().any(|&v| v < 0.0) && expected.iter().any(|&v| v > 1.0), "the picture leaves 0..1 in Rec. 2020");
     assert_within_halves("scene RAW step", &got, &as_halves(&expected), 4.0);
     assert_no_gpu_errors();
@@ -1919,7 +1920,7 @@ fn the_scene_raw_step_with_a_calibration_matches_its_cpu_reference() {
     commands::layer::add_layer(&mut engine, &layer_json("raw", 0, 0, size, size, 1.0)).expect("layer");
     let linear = linear_camera_rgb(size);
     commands::layer::upload_layer_pixels_f32_rect(&mut engine, "raw", size, size, 0, 0, size, size, &linear).expect("pixels");
-    let s = lopsy_core::raf::develop::RawDevelopSettings { base_curve: None, saturation: 1.0, highlight_desaturation: false, ..develop_settings() };
+    let s = lopsy_core::raw::settings::RawDevelopSettings { base_curve: None, saturation: 1.0, highlight_desaturation: false, ..develop_settings() };
     let controls: lopsy_core::camera_calibration::ProfileControls = serde_json::from_value(serde_json::json!({
         "calibration": { "redHue": 60, "greenSaturation": -40, "blueHue": -80, "shadowTint": 70 }
     }))
@@ -1929,8 +1930,8 @@ fn the_scene_raw_step_with_a_calibration_matches_its_cpu_reference() {
     commands::develop::set_raw_develop_json_whole(&mut engine, &json.to_string()).expect("develop");
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
     let got = now(commands::develop::read_rendered_f32(&mut engine));
-    let expected = lopsy_core::raf::develop::scene_reference_with(&as_halves(&linear), &s, &controls);
-    let plain = lopsy_core::raf::develop::scene_reference(&as_halves(&linear), &s);
+    let expected = lopsy_core::raw::stage::scene_reference_with(&as_halves(&linear), &s, &controls);
+    let plain = lopsy_core::raw::stage::scene_reference(&as_halves(&linear), &s);
     assert!(expected.iter().zip(&plain).any(|(a, b)| (a - b).abs() > 0.01), "the calibration changes the picture");
     assert_within_halves("scene RAW step with a calibration", &got, &as_halves(&expected), 4.0);
     assert_no_gpu_errors();
@@ -2084,13 +2085,13 @@ fn gpu_tone(engine: &mut EngineInner, scene: &[f32], raw: bool) -> Vec<f32> {
 }
 
 /// The CPU reference of the whole tone pass for the engine's settings.
-fn cpu_tone(engine: &EngineInner, scene: &[f32], raw: Option<&lopsy_core::raf::develop::RawDevelopSettings>) -> Vec<f32> {
+fn cpu_tone(engine: &EngineInner, scene: &[f32], raw: Option<&lopsy_core::raw::settings::RawDevelopSettings>) -> Vec<f32> {
     let areas = engine.develop.areas.clone();
     let area_tone = lopsy_engine::develop::tone::area_tone(engine);
     let sliders = engine.develop.tone().unwrap_or_default();
     let toned = lopsy_core::scene_tone::scene_tone_reference(scene, 16, scene.len() / 64, &sliders, &areas, &area_tone);
     match raw {
-        Some(s) => lopsy_core::tone::tone_reference(&toned, &lopsy_core::raf::develop::tone_settings(s)),
+        Some(s) => lopsy_core::tone::tone_reference(&toned, &lopsy_core::raw::stage::tone_settings(s)),
         None => toned,
     }
 }
@@ -2682,7 +2683,7 @@ fn linear_local_contrast_matches_its_cpu_reference() {
     use lopsy_core::linear_detail::{self as ld, Statistic};
     let (w, h) = (STAGE_W as usize, STAGE_H as usize);
     let picture = linear_test_picture(STAGE_W, STAGE_H);
-    let luma = lopsy_core::working_space::luma(Gamut::Rec2020);
+    let luma = lopsy_core::colorimetry::luma(Gamut::Rec2020);
     // Both directions of each, at full size (the large blur through the
     // box downscale, the small one not) and at half size.
     for (name, values) in [
@@ -2727,7 +2728,7 @@ fn linear_haze_matches_its_cpu_reference() {
             [p[0] + veil + neg, p[1] + veil, p[2] + veil, p[3]]
         })
         .collect();
-    let luma = lopsy_core::working_space::luma(Gamut::Rec2020);
+    let luma = lopsy_core::colorimetry::luma(Gamut::Rec2020);
     for (name, values) in [
         ("dehaze, full size", [0.0, 0.0, 70.0, 1.0]),
         ("added haze, half size", [0.0, 0.0, -60.0, 0.5]),
@@ -2764,7 +2765,7 @@ fn step_edge(w: u32, half: u32, dark: f32, bright: f32, texture: f32) -> Vec<f32
             let (x, y) = (i % w, i / w);
             let level = if y < half { bright } else { dark };
             let v = level * (texture * (std::f32::consts::TAU * x as f32 / 8.0).sin()).exp2();
-            let e = lopsy_core::working_space::srgb_encode(v);
+            let e = lopsy_core::colorimetry::srgb_encode(v);
             [e, e, e, 1.0]
         })
         .collect()
@@ -2777,7 +2778,7 @@ fn row_stats(pixels: &[u16], w: usize) -> Vec<(f32, f32)> {
         .chunks_exact(w * 4)
         .map(|row| {
             let l: Vec<f32> =
-                row.chunks_exact(4).map(|p| lopsy_core::working_space::srgb_decode(f32::from(p[1]) / 65535.0).max(1e-6).log2()).collect();
+                row.chunks_exact(4).map(|p| lopsy_core::colorimetry::srgb_decode(f32::from(p[1]) / 65535.0).max(1e-6).log2()).collect();
             let mean = l.iter().sum::<f32>() / w as f32;
             let var = l.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / w as f32;
             (mean, var.sqrt())
@@ -2847,7 +2848,7 @@ fn haze_runs_on_scene_data_before_tone_zero_changes_nothing_and_removing_it_lowe
     // A picture with a uniform veil of 0.12 (linear) added to every channel.
     let picture: Vec<f32> = linear_test_picture(w, h)
         .chunks_exact(4)
-        .flat_map(|p| [0.12 + 0.5 * p[0], 0.12 + 0.5 * p[1], 0.12 + 0.5 * p[2], 1.0].map(lopsy_core::working_space::srgb_encode))
+        .flat_map(|p| [0.12 + 0.5 * p[0], 0.12 + 0.5 * p[1], 0.12 + 0.5 * p[2], 1.0].map(lopsy_core::colorimetry::srgb_encode))
         .collect();
     commands::layer::upload_layer_pixels_f32_rect(&mut engine, "art", w, h, 0, 0, w, h, &picture).expect("pixels");
     commands::develop::set_develop_working_space(&mut engine, true, 0).expect("working space");
@@ -2911,9 +2912,9 @@ fn an_areas_layer_local_contrast_is_the_linear_stage_through_its_mask() {
 }
 
 /// A RAW photo's settings with a high-ISO X-Trans noise profile.
-fn noisy_raw_settings() -> lopsy_core::raf::develop::RawDevelopSettings {
+fn noisy_raw_settings() -> lopsy_core::raw::settings::RawDevelopSettings {
     use lopsy_core::noise_profile::{NoiseProfile, NoiseSource};
-    lopsy_core::raf::develop::RawDevelopSettings {
+    lopsy_core::raw::settings::RawDevelopSettings {
         noise: Some(NoiseProfile { a: [3.0e-4, 1.6e-4, 2.9e-4], b: [6.0e-6, 3.0e-6, 5.5e-6], source: NoiseSource::XTrans }),
         ..develop_settings()
     }
@@ -2941,7 +2942,7 @@ fn scene_noise_picture() -> Vec<f32> {
 /// at least 1/64: what sets the precision of the half-float level textures
 /// the noise reduction carries the pixel in.
 fn ycc_scale(p: &[f32]) -> f32 {
-    let c = lopsy_core::denoise::ycc([p[0], p[1], p[2]], lopsy_core::working_space::luma(Gamut::Rec2020));
+    let c = lopsy_core::denoise::ycc([p[0], p[1], p[2]], lopsy_core::colorimetry::luma(Gamut::Rec2020));
     c.iter().fold(1.0f32 / 64.0, |m, v| m.max(v.abs()))
 }
 
@@ -3531,8 +3532,8 @@ fn built_range_masks_match_their_cpu_reference_alone_and_combined() {
     areas.extend(composed_area(-0.3));
     areas.extend(composed_area(0.2));
     commands::develop::set_image_areas(&mut engine, &areas).expect("areas");
-    let red = cmask::reference(lopsy_core::working_space::apply(
-        &lopsy_core::working_space::conversion(lopsy_core::working_space::Gamut::Srgb, lopsy_core::working_space::Gamut::Rec2020),
+    let red = cmask::reference(lopsy_core::colorimetry::apply(
+        &lopsy_core::colorimetry::conversion(lopsy_core::colorimetry::Gamut::Srgb, lopsy_core::colorimetry::Gamut::Rec2020),
         [0.6, 0.1, 0.05],
     ));
     let brightness = component(3.0, 0.0, &[0.45, 0.8, 0.12]);

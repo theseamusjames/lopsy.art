@@ -27,8 +27,6 @@ pub mod base_curves;
 pub mod film_looks;
 pub mod compression;
 pub mod develop;
-pub mod standard_curve;
-pub mod highlights;
 pub mod lens;
 mod markesteijn;
 pub mod wb_presets;
@@ -39,8 +37,10 @@ use serde::{Deserialize, Serialize};
 use crate::black_level::BlackLevels;
 use crate::monochrome::Monochrome;
 use crate::dng::color;
-use crate::dng::tiff::TiffReader;
-use crate::dng::demosaic;
+use crate::container::tiff::TiffReader;
+use crate::raw::demosaic;
+use crate::raw::band::{Band, BandPixels};
+use crate::raw::stage::{apply_base_curve_or_look, apply_saturation, desaturate_highlights};
 
 /// Which demosaic algorithm `read_raf_opts` uses for X-Trans sensors.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -139,11 +139,11 @@ pub struct RafRenderParams {
     #[serde(default)]
     pub clip_levels: Option<[f32; 3]>,
     /// What the linear renders need to reconstruct clipped channels
-    /// (`highlights`), measured once over the whole frame so every band
+    /// (`raw::highlights`), measured once over the whole frame so every band
     /// and the binned view use the same. `None` when nothing in the frame
     /// comes near its clip level, and in params written before it existed.
     #[serde(default)]
-    pub highlight_chroma: Option<highlights::ChromaGrid>,
+    pub highlight_chroma: Option<crate::raw::highlights::ChromaGrid>,
     /// The makernote's tag 0x1003 (`RafExifInfo::colour_mode`): whether,
     /// and how, the camera shot in monochrome ([`RafRenderParams::monochrome`]).
     /// `None` when absent, and in params written before it was recorded.
@@ -186,72 +186,10 @@ pub const RENDER_REACH_ROWS: u32 = markesteijn::REACH as u32 + 1 + 1;
 
 const _: () = assert!(demosaic::REACH <= markesteijn::REACH as u32);
 
-/// Rows of mosaic context rendered above and below each band and then
-/// discarded. At least `RENDER_REACH_ROWS`, so a band's output matches the
-/// whole-frame render exactly, and a multiple of the 6-row CFA period, so
-/// every band's source starts at CFA phase 0.
-pub const BAND_HALO_ROWS: u32 = RENDER_REACH_ROWS.div_ceil(6) * 6;
-
-/// Bands never get shorter than this (except a frame shorter than it), so
-/// the halo stays a modest fraction of the rendered rows.
-const MIN_BAND_ROWS: u32 = 96;
-
-/// A horizontal slice `[y0, y1)` of the (unoriented) frame, rendered from
-/// mosaic rows `[src_y0, src_y1)`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RafBand {
-    pub y0: u32,
-    pub y1: u32,
-    pub src_y0: u32,
-    pub src_y1: u32,
-}
-
-/// Split a `height`-row frame into at most `max_bands` bands of near-equal
-/// height whose boundaries fall on the 6-row CFA period.
-pub fn plan_bands(height: u32, max_bands: u32) -> Vec<RafBand> {
-    let periods = height.div_ceil(6).max(1);
-    let max_by_size = (height / MIN_BAND_ROWS).max(1);
-    let count = max_bands.clamp(1, max_by_size).min(periods);
-    (0..count)
-        .map(|i| {
-            let y0 = (periods * i / count * 6).min(height);
-            let y1 = (periods * (i + 1) / count * 6).min(height);
-            RafBand {
-                y0,
-                y1,
-                src_y0: y0.saturating_sub(BAND_HALO_ROWS),
-                src_y1: (y1 + BAND_HALO_ROWS).min(height),
-            }
-        })
-        .collect()
-}
-
-/// A band for frame rows `[y0, y1)` or a few more: it starts on the 6-row
-/// CFA period (at 0 when it would start inside the first halo), so its
-/// source starts at CFA phase 0, and it carries `plan_bands`' halo. For
-/// renders that need particular rows (a reduced frame's bands, `raw::scaled`)
-/// rather than an even split of the frame.
-pub fn band_for_rows(height: u32, y0: u32, y1: u32) -> RafBand {
-    let y1 = y1.min(height);
-    let y0 = if y0 <= BAND_HALO_ROWS { 0 } else { y0 / 6 * 6 };
-    RafBand { y0, y1, src_y0: y0.saturating_sub(BAND_HALO_ROWS), src_y1: (y1 + BAND_HALO_ROWS).min(height) }
-}
-
-/// One rendered band, already EXIF-oriented, with its rectangle in the
-/// final (oriented) image.
-pub struct RafBandPixels {
-    pub x: u32,
-    pub y: u32,
-    pub width: u32,
-    pub height: u32,
-    /// RGBA f32, `width`×`height`.
-    pub pixels: Vec<f32>,
-}
-
 /// Render one band. `src` holds mosaic rows `[band.src_y0, band.src_y1)` of
 /// the frame `prepare_raf` produced. The result is bit-identical to the
 /// same rows of a whole-frame render.
-pub fn render_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<RafBandPixels, String> {
+pub fn render_band(src: &[f32], params: &RafRenderParams, band: Band) -> Result<BandPixels, String> {
     let w = params.width as usize;
     let src_h = check_band(src, params, band)?;
     let mut clamped = crate::decode::try_with_capacity(src.len()).ok_or(NO_MEMORY)?;
@@ -277,7 +215,7 @@ fn baked_mosaic(mut mosaic: Vec<f32>) -> Vec<f32> {
 /// Check that `src` holds exactly mosaic rows `[band.src_y0, band.src_y1)`
 /// of a frame described by `params`, with the band inside it at CFA phase 0.
 /// Returns the number of source rows.
-fn check_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<usize, String> {
+fn check_band(src: &[f32], params: &RafRenderParams, band: Band) -> Result<usize, String> {
     let w = params.width as usize;
     let valid = band.src_y0.is_multiple_of(6)
         && band.src_y0 <= band.y0
@@ -295,27 +233,20 @@ fn check_band(src: &[f32], params: &RafRenderParams, band: RafBand) -> Result<us
 }
 
 /// Cut the band's own rows out of `rgb` (rendered from the band's source
-/// rows), convert to RGBA (clamped to 0..1 when `clamp`) and apply the EXIF
-/// orientation, placing the result in the oriented image. Takes `rgb` by
-/// value and frees it before orienting, to keep peak memory at one band.
-fn orient_band(rgb: Vec<f32>, params: &RafRenderParams, band: RafBand, clamp: bool) -> Result<RafBandPixels, String> {
+/// rows) and turn them into oriented RGBA (clamped to 0..1 when `clamp`)
+/// placed in the oriented image, in one pass (`Band::place_rgb`).
+fn orient_band(rgb: Vec<f32>, params: &RafRenderParams, band: Band, clamp: bool) -> Result<BandPixels, String> {
     let w = params.width as usize;
     let skip = (band.y0 - band.src_y0) as usize * w * 3;
     let take = (band.y1 - band.y0) as usize * w * 3;
     let rows = &rgb[skip..skip + take];
-    let rgba = if clamp { rgb_to_rgba(rows) } else { rgb_to_rgba_unclamped(rows) }?;
-    drop(rgb);
-
-    let band_h = band.y1 - band.y0;
-    let (ow, oh, pixels) = crate::orientation::try_apply_exif_orientation_owned(params.width, band_h, rgba, params.orientation)
-        .ok_or(NO_MEMORY)?;
-    let (x, y) = match params.orientation {
-        3 | 4 => (0, params.height - band.y1),
-        5 | 8 => (band.y0, 0),
-        6 | 7 => (params.height - band.y1, 0),
-        _ => (0, band.y0),
+    let (width, height, orientation) = (params.width, params.height, params.orientation);
+    let placed = if clamp {
+        band.place_rgb(rows, width, height, orientation, |c| c.map(|v| v.clamp(0.0, 1.0)))
+    } else {
+        band.place_rgb(rows, width, height, orientation, |c| c)
     };
-    Ok(RafBandPixels { x, y, width: ow, height: oh, pixels })
+    placed.ok_or_else(|| NO_MEMORY.to_string())
 }
 
 /// The camera model and the as-shot white balance multipliers (`[R, 1, B]`,
@@ -406,7 +337,7 @@ pub fn read_raf_opts(data: &[u8], opts: RafDecodeOpts) -> Result<RafImage, Strin
 ///
 /// Everything after this (`render_rgb`) only looks at a bounded
 /// neighbourhood of each pixel, so it can run on row bands independently —
-/// see `plan_bands` / `render_band`.
+/// see `raw::band::plan_bands` / `render_band`.
 pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String> {
     let mut debug_log: Vec<String> = Vec::new();
     macro_rules! raf_log {
@@ -632,7 +563,7 @@ pub fn prepare_raf(data: &[u8], opts: RafDecodeOpts) -> Result<RafMosaic, String
         // A sample is capped at the white level, which is 1.0 before white
         // balance, so each channel clips at exactly its gain.
         clip_levels: Some(wb),
-        highlight_chroma: highlights::ChromaGrid::measure(&normalized, w, h, &cfa[..cfa_period * cfa_period], cfa_period, wb),
+        highlight_chroma: crate::raw::highlights::ChromaGrid::measure(&normalized, w, h, &cfa[..cfa_period * cfa_period], cfa_period, wb),
     };
     raf_log!("[RAF] clip levels: [{:.4}, {:.4}, {:.4}], highlight reconstruction: {}",
         wb[0], wb[1], wb[2], if params.highlight_chroma.is_some() { "on" } else { "nothing clipped" });
@@ -764,14 +695,6 @@ pub fn render_rgb_unsharpened(mosaic: &[f32], w: usize, h: usize, params: &RafRe
     color::apply_srgb_gamma(&mut rgb_f32);
 
     Ok(rgb_f32)
-}
-
-fn rgb_to_rgba_unclamped(rgb: &[f32]) -> Result<Vec<f32>, String> {
-    let mut rgba = crate::decode::try_with_capacity(rgb.len() / 3 * 4).ok_or(NO_MEMORY)?;
-    for px in rgb.chunks_exact(3) {
-        rgba.extend_from_slice(&[px[0], px[1], px[2], 1.0]);
-    }
-    Ok(rgba)
 }
 
 fn rgb_to_rgba(rgb: &[f32]) -> Result<Vec<f32>, String> {
@@ -1108,7 +1031,7 @@ fn unsharp_mask_luma(rgb: &mut [f32], w: usize, h: usize, amount: f32) {
     let mut luma = vec![0.0f32; n];
     for i in 0..n {
         let o = i * 3;
-        luma[i] = 0.2126 * rgb[o] + 0.7152 * rgb[o + 1] + 0.0722 * rgb[o + 2];
+        luma[i] = crate::colorimetry::rec709_luma([rgb[o], rgb[o + 1], rgb[o + 2]]);
     }
 
     // Separable [1,2,1]/4 blur of the luma plane (reflect at edges).
@@ -1167,23 +1090,6 @@ fn normalize_matrix_rows(m: [f32; 9]) -> [f32; 9] {
     out
 }
 
-/// Boost chroma to approximate the Fujifilm film-simulation look, which is
-/// more saturated than a plain colorimetric matrix render. Luma-preserving
-/// (Rec.709): each channel is pushed away from the pixel's luma by `factor`,
-/// so grays stay neutral and only colored pixels gain saturation.
-fn apply_saturation(rgb: &mut [f32], factor: f32) {
-    if (factor - 1.0).abs() < 1e-4 { return; }
-    let n = rgb.len() / 3;
-    for i in 0..n {
-        let o = i * 3;
-        let luma = 0.2126 * rgb[o] + 0.7152 * rgb[o + 1] + 0.0722 * rgb[o + 2];
-        rgb[o]     = luma + factor * (rgb[o]     - luma);
-        rgb[o + 1] = luma + factor * (rgb[o + 1] - luma);
-        rgb[o + 2] = luma + factor * (rgb[o + 2] - luma);
-    }
-    // (final RGBA conversion already clamps to [0,1])
-}
-
 /// Suppress chroma noise (the colored speckle X-Trans demosaicing leaves on
 /// real, noisy sensor data) by median-filtering the color-difference planes.
 /// Luma carries the detail and is left untouched. A 3×3 median removes
@@ -1203,7 +1109,7 @@ fn denoise_chroma(rgb: &mut [f32], w: usize, h: usize) {
     let mut cb = vec![0.0f32; n];
     for i in 0..n {
         let o = i * 3;
-        let l = 0.2126 * rgb[o] + 0.7152 * rgb[o + 1] + 0.0722 * rgb[o + 2];
+        let l = crate::colorimetry::rec709_luma([rgb[o], rgb[o + 1], rgb[o + 2]]);
         luma[i] = l;
         cr[i] = rgb[o]     - l;
         cg[i] = rgb[o + 1] - l;
@@ -1347,52 +1253,6 @@ fn median3(a: f32, b: f32, c: f32) -> f32 {
         c
     } else {
         hi
-    }
-}
-
-/// Blend over-exposed pixels toward neutral gray so that blown highlights
-/// render white instead of pink. The as-shot WB boost makes R and B clip
-/// before G; without this step, areas just above 1.0 show a pink fringe
-/// because R/B are at 1.0 while G still has headroom. Values remain
-/// unclamped here — the final RGBA conversion clamps to [0,1].
-/// The last tone step of the display-referred renders (`render_rgb` and
-/// `develop::develop_reference`), on interleaved linear sRGB: without a
-/// look, `curve` on luminance with negatives clamped to 0
-/// (`color::apply_lut`); with one, the look (`crate::film_look`) in linear
-/// Rec. 2020, back to sRGB and negatives clamped to 0 the same way.
-fn apply_base_curve_or_look(rgb: &mut [f32], curve: Option<&[f32]>, look: Option<&crate::film_look::FilmLook>) {
-    let Some(look) = look else {
-        if let Some(curve) = curve {
-            color::apply_lut(rgb, curve);
-        }
-        return;
-    };
-    use crate::working_space::{apply, conversion, Gamut};
-    let space = crate::film_look::LookSpace::new();
-    let to_2020 = conversion(Gamut::Srgb, Gamut::Rec2020);
-    let to_srgb = conversion(Gamut::Rec2020, Gamut::Srgb);
-    for px in rgb.chunks_exact_mut(3) {
-        let c = apply(&to_2020, [px[0], px[1], px[2]]);
-        let out = apply(&to_srgb, crate::film_look::render(&space, look, curve, c));
-        for k in 0..3 {
-            px[k] = out[k].max(0.0);
-        }
-    }
-}
-
-fn desaturate_highlights(rgb: &mut [f32]) {
-    let n = rgb.len() / 3;
-    for i in 0..n {
-        let r = rgb[i * 3];
-        let g = rgb[i * 3 + 1];
-        let b = rgb[i * 3 + 2];
-        let m = r.max(g).max(b);
-        if m > 1.0 {
-            let t = ((m - 1.0) / 0.5).min(1.0);
-            rgb[i * 3]     = r + t * (m - r);
-            rgb[i * 3 + 1] = g + t * (m - g);
-            rgb[i * 3 + 2] = b + t * (m - b);
-        }
     }
 }
 
@@ -2175,27 +2035,6 @@ mod tests {
     }
 
     #[test]
-    fn apply_saturation_neutral_gray_unchanged() {
-        // A neutral gray pixel (R==G==B) has zero chroma, so boosting
-        // saturation must leave it unchanged.
-        let mut rgb = vec![0.5f32, 0.5, 0.5];
-        apply_saturation(&mut rgb, 1.35);
-        assert!((rgb[0] - 0.5).abs() < 1e-5 && (rgb[1] - 0.5).abs() < 1e-5 && (rgb[2] - 0.5).abs() < 1e-5,
-            "gray should be unchanged: {:?}", rgb);
-    }
-
-    #[test]
-    fn apply_saturation_colored_pixel_gains_chroma() {
-        // A colored pixel should have a wider channel spread after saturation boost.
-        let mut rgb = vec![0.8f32, 0.4, 0.3];
-        let before_spread = rgb[0] - rgb[2];
-        apply_saturation(&mut rgb, 1.35);
-        let after_spread = rgb[0] - rgb[2];
-        assert!(after_spread > before_spread,
-            "channel spread should increase: before={before_spread} after={after_spread}");
-    }
-
-    #[test]
     fn denoise_chroma_leaves_neutral_gray_unchanged() {
         // A uniform gray image has zero chroma on every pixel; median-filtering
         // zero planes and adding them back must yield exactly the original values.
@@ -2233,13 +2072,13 @@ mod tests {
 
         // Record mean luma before.
         let mean_luma_before: f32 = (0..w * h)
-            .map(|i| 0.2126 * rgb[i * 3] + 0.7152 * rgb[i * 3 + 1] + 0.0722 * rgb[i * 3 + 2])
+            .map(|i| crate::colorimetry::rec709_luma([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]]))
             .sum::<f32>() / (w * h) as f32;
 
         denoise_chroma(&mut rgb, w, h);
 
         let mean_luma_after: f32 = (0..w * h)
-            .map(|i| 0.2126 * rgb[i * 3] + 0.7152 * rgb[i * 3 + 1] + 0.0722 * rgb[i * 3 + 2])
+            .map(|i| crate::colorimetry::rec709_luma([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]]))
             .sum::<f32>() / (w * h) as f32;
 
         // Luma is preserved globally (median on zero-sum chroma planes is a no-op for luma).

@@ -13,7 +13,8 @@
 //! finish take the rendered composite and carry it into the encoding and
 //! back inside their own passes (`display_matrices`, `display_copy`).
 
-use lopsy_core::working_space::{conversion, Gamut, SourceEncoding};
+use lopsy_core::working_space::SourceEncoding;
+use lopsy_core::colorimetry::{conversion, Gamut};
 
 use crate::develop::tone::mat3;
 use crate::gpu::pass::{Blend, Target};

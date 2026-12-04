@@ -118,7 +118,7 @@ fn encoded_picture(w: u32, h: u32) -> Vec<f32> {
     picture(w, h)
         .chunks(4)
         .flat_map(|p| {
-            let e = |v: f32| (lopsy_core::working_space::srgb_encode(v.clamp(0.0, 1.0)) * 255.0).round() / 255.0;
+            let e = |v: f32| (lopsy_core::colorimetry::srgb_encode(v.clamp(0.0, 1.0)) * 255.0).round() / 255.0;
             [e(p[0]), e(p[1]), e(p[2]), p[3]]
         })
         .collect()

@@ -258,7 +258,7 @@ fn to_encoded(v: f32) -> f32 {
 }
 
 fn luma(c: [f32; 3]) -> f32 {
-    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    crate::colorimetry::rec709_luma([c[0], c[1], c[2]])
 }
 
 /// One area's adjustments at mask `m` on an encoded pixel.

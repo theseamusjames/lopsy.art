@@ -3,7 +3,8 @@
 //! them, and every render is the function the `raf…` exports call.
 
 use super::{KelvinModel, MatrixModel, OpeningLook, PresetSource, RawDescription, RawFormat, RawFormatId, RawPlane, RawWhite, WhiteBalanceModel};
-use crate::raf::{self, develop, wb_presets, RafBand, RafBandPixels, RafDecodeOpts, RafRenderParams};
+use crate::raf::{self, develop, wb_presets, RafDecodeOpts, RafRenderParams};
+use crate::raw::band::{Band, BandPixels};
 
 pub struct Raf;
 
@@ -66,7 +67,7 @@ impl RawFormat for Raf {
         p.oriented_size()
     }
 
-    fn render_linear_band(src: &[f32], p: &RafRenderParams, band: RafBand) -> Result<RafBandPixels, String> {
+    fn render_linear_band(src: &[f32], p: &RafRenderParams, band: Band) -> Result<BandPixels, String> {
         develop::render_linear_band(src, p, band)
     }
 
@@ -74,7 +75,7 @@ impl RawFormat for Raf {
         develop::render_binned_linear_for(plane, p, min_long_edge)
     }
 
-    fn render_finished_band(src: &[f32], p: &RafRenderParams, band: RafBand) -> Option<Result<RafBandPixels, String>> {
+    fn render_finished_band(src: &[f32], p: &RafRenderParams, band: Band) -> Option<Result<BandPixels, String>> {
         Some(raf::render_band(src, p, band))
     }
 

@@ -16,7 +16,7 @@
 
 use lopsy_core::defringe::{self, DefringeSettings};
 use lopsy_core::look::oklab_matrices;
-use lopsy_core::working_space::{luma, Gamut};
+use lopsy_core::colorimetry::{luma, Gamut};
 
 use super::tone::mat3;
 use crate::document::compositor::commit_scratch_a;

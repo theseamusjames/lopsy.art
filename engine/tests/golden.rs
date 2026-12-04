@@ -36,7 +36,8 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::task::{Context, Poll, Waker};
 
-use lopsy_core::raf::develop::{self, RawDevelopSettings};
+use lopsy_core::raf::develop;
+use lopsy_core::raw::settings::RawDevelopSettings;
 use lopsy_core::raf::{prepare_raf, RafDecodeOpts};
 use lopsy_engine::engine::EngineInner;
 use lopsy_engine::gpu::context::GpuContext;

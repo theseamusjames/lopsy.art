@@ -81,7 +81,7 @@
 
 use crate::finish::hash;
 use crate::output::{encode, OutputTarget, Transfer};
-use crate::working_space::{apply, conversion, srgb_decode, Gamut};
+use crate::colorimetry::{apply, conversion, srgb_decode, Gamut};
 
 /// Floats `setExportFrame` takes.
 pub const VALUES_LEN: usize = 20;
