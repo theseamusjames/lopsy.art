@@ -389,3 +389,50 @@ describe('selectionToPaths corners and handles (#1276)', () => {
     for (const a of joins) expect(handleSine(a)).toBeGreaterThan(0.5);
   });
 });
+
+// ---------------------------------------------------------------------------
+// #1954 — a straight edge that meets a curve tangentially stays straight
+// ---------------------------------------------------------------------------
+
+describe('selectionToPaths tangent straight edges (#1954)', () => {
+  /** Circle r=200 at (400,300) united with the rectangle x 200–600, y 300–700. */
+  function archAnchors(): PathAnchor[] {
+    const W = 800;
+    const H = 800;
+    const circle = createEllipseSelection({ x: 200, y: 100, width: 400, height: 400 }, W, H);
+    const rect = createRectSelection({ x: 200, y: 300, width: 400, height: 400 }, W, H);
+    const mask = circle.map((v, i) => Math.max(v, rect[i] ?? 0));
+    const paths = selectionToPaths(mask, W, H);
+    expect(paths).toHaveLength(1);
+    return paths[0]!;
+  }
+
+  for (const side of [200, 600]) {
+    it(`keeps the side at x=${side} straight from the tangent point down`, () => {
+      const anchors = archAnchors();
+      const onSide = sampleClosedPath(anchors, 64).filter(
+        (p) => Math.abs(p.x - side) < 20 && p.y >= 300 && p.y < 695,
+      );
+      expect(onSide.length).toBeGreaterThan(50);
+      for (const p of onSide) expect(Math.abs(p.x - side)).toBeLessThan(1);
+
+      const junction = anchors.find(
+        (a) => a.point.x === side && a.point.y > 250 && a.point.y < 350,
+      );
+      expect(junction).toBeDefined();
+      expect(Math.abs(junction!.point.y - 300)).toBeLessThan(4);
+      expectSmooth(junction!);
+      expect(junction!.handleIn!.x).toBeCloseTo(side, 9);
+      expect(junction!.handleOut!.x).toBeCloseTo(side, 9);
+    });
+  }
+
+  it('keeps the dome within 1.5px of the circle', () => {
+    const anchors = archAnchors();
+    let worst = 0;
+    for (const p of sampleClosedPath(anchors)) {
+      if (p.y < 300) worst = Math.max(worst, ellipseDistance(p, 400, 300, 200, 200));
+    }
+    expect(worst).toBeLessThan(1.5);
+  });
+});
