@@ -242,7 +242,9 @@ test.describe('Every ARW sample opens on the RAW path, at the size the baked dec
       const canvas = await page.getByTestId('edit-canvas').boundingBox();
       if (!canvas) throw new Error('no canvas');
       await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
-      await expect.poll(() => lastStep(page), { timeout: 10_000 }).toBe('White balance: picked');
+      // The pick is read after the GPU work queued before it (Auto's frame and histogram, the previews): seconds on
+      // SwiftShader, more under load, so it gets the suite's own wait rather than a shorter one.
+      await expect.poll(() => lastStep(page)).toBe('White balance: picked');
 
       const shown = await previewAfter(page, () => setExposure(page, '0.5'));
       expect(Math.max(shown.width, shown.height)).toBe(2048);

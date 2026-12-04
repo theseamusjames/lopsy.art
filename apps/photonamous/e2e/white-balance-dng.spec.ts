@@ -81,7 +81,9 @@ test.describe('White balance on a DNG', () => {
       if (!canvas) throw new Error('no canvas');
       await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
       await expect(picker).toHaveCount(0);
-      await expect.poll(() => lastStep(page), { timeout: 10_000 }).toBe('White balance: picked');
+      // The pick is read after the GPU work queued before it (Auto's frame and histogram, the previews): seconds on
+      // SwiftShader for a 10 MP RAW, more under load, so it gets the suite's own wait rather than a shorter one.
+      await expect.poll(() => lastStep(page)).toBe('White balance: picked');
       await expect(temperature).toHaveValue(/^\d+ K$/);
     });
   }
