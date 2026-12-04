@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayer } from '@lopsy/ui/a11y/use-layer';
 import { clientToDoc, isOnDocument, type DocumentSize, type StageBox } from '../stage-point';
 import styles from './WhiteBalancePicker.module.css';
 
@@ -18,15 +18,8 @@ export interface WhiteBalancePickerProps {
  * the Temperature and Tint sliders do the same by keyboard.
  */
 export function WhiteBalancePicker({ imageBox, documentSize, onPick, onCancel }: WhiteBalancePickerProps) {
-  const cancel = useRef(onCancel);
-  cancel.current = onCancel;
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') cancel.current();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, []);
+  // Escape cancels, as the newest layer over the photo: not one typed in the Temperature or Tint field.
+  useLayer({ isModal: false, onEscape: onCancel });
 
   return (
     <div

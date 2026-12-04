@@ -1,12 +1,18 @@
 /**
- * Every keyboard shortcut of the library, in one place. The key handler
- * looks commands up here and the help popover lists them from here, so
- * the two never disagree.
+ * Every keyboard shortcut of the app, the library's views and the Edit
+ * view's, in one place. The dispatcher (`dispatcher.ts`) looks commands up
+ * here for the view in front, and each view's help lists them from here, so
+ * the keys and their help never disagree.
  */
 
-export type ShortcutContext = 'grid' | 'single' | 'compare' | 'cull';
+/** The library's views: the grid and what takes its place. */
+export type LibraryContext = 'grid' | 'single' | 'compare' | 'cull';
+export type ShortcutContext = LibraryContext | 'edit';
 
-export type CommandId =
+export const LIBRARY_CONTEXTS: readonly LibraryContext[] = ['grid', 'single', 'compare', 'cull'];
+
+/** The library's commands (`app/commands.ts` runs them). */
+export type LibraryCommandId =
   | 'rate-0'
   | 'rate-1'
   | 'rate-2'
@@ -40,24 +46,64 @@ export type CommandId =
   | 'paste-edits'
   | 'help';
 
+/** The Edit view's own commands; it also answers some of the library's (`EDIT` in their contexts). */
+const EDIT_COMMANDS = [
+  'undo',
+  'redo',
+  'fit',
+  'actual-size',
+  'zoom-in',
+  'zoom-out',
+  'pan',
+  'before',
+  'clipping',
+  'crop',
+  'linear-mask',
+  'radial-mask',
+  'brush-mask',
+  'brush-smaller',
+  'brush-larger',
+  'show-mask',
+  'spot-fixes',
+  'delete-spot',
+] as const;
+export type EditCommandId = (typeof EDIT_COMMANDS)[number];
+
+export type CommandId = LibraryCommandId | EditCommandId;
+
+const EDIT_ONLY: ReadonlySet<CommandId> = new Set(EDIT_COMMANDS);
+
+export function isLibraryCommand(id: CommandId): id is LibraryCommandId {
+  return !EDIT_ONLY.has(id);
+}
+
 export interface KeyChord {
   /** `KeyboardEvent.key`, compared case-insensitively for letters. */
   readonly key: string;
   /** Cmd on macOS, Ctrl elsewhere. */
   readonly mod?: boolean;
+  /** Held or not, for a letter or a named key; a symbol (`?`, `[`, `+`) already says it. */
   readonly shift?: boolean;
 }
+
+export type ShortcutGroup = 'Marks' | 'Moving around' | 'Selection' | 'Views' | 'Edits' | 'Tools' | 'Zoom';
 
 export interface Shortcut {
   readonly id: CommandId;
   readonly chords: readonly KeyChord[];
   readonly description: string;
-  readonly group: 'Marks' | 'Moving around' | 'Views' | 'Selection';
+  readonly group: ShortcutGroup;
   readonly contexts: readonly ShortcutContext[];
+  /**
+   * Keys the focused photo answers itself (its own key handler), which the
+   * dispatcher leaves alone: listed in the help, never matched.
+   */
+  readonly answeredBy?: 'focused-photo';
 }
 
-const ALL: readonly ShortcutContext[] = ['grid', 'single', 'compare', 'cull'];
+const ALL = LIBRARY_CONTEXTS;
 const VIEWING: readonly ShortcutContext[] = ['grid', 'single', 'cull'];
+const EDIT: readonly ShortcutContext[] = ['edit'];
 
 function rate(n: 0 | 1 | 2 | 3 | 4 | 5): Shortcut {
   return {
@@ -86,8 +132,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   label('label-green', 'g', 'Green'),
   label('label-blue', 'b', 'Blue'),
   label('label-purple', 'p', 'Purple'),
-  { id: 'move-left', chords: [{ key: 'ArrowLeft' }], description: 'Previous photo', group: 'Moving around', contexts: VIEWING },
-  { id: 'move-right', chords: [{ key: 'ArrowRight' }], description: 'Next photo', group: 'Moving around', contexts: VIEWING },
+  { id: 'move-left', chords: [{ key: 'ArrowLeft' }], description: 'Previous photo', group: 'Moving around', contexts: [...VIEWING, 'edit'] },
+  { id: 'move-right', chords: [{ key: 'ArrowRight' }], description: 'Next photo', group: 'Moving around', contexts: [...VIEWING, 'edit'] },
   { id: 'move-up', chords: [{ key: 'ArrowUp' }], description: 'Photo above', group: 'Moving around', contexts: ['grid'] },
   { id: 'move-down', chords: [{ key: 'ArrowDown' }], description: 'Photo below', group: 'Moving around', contexts: ['grid'] },
   { id: 'extend-left', chords: [{ key: 'ArrowLeft', shift: true }], description: 'Grow the selection left', group: 'Selection', contexts: ['grid'] },
@@ -96,7 +142,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'open-single', chords: [{ key: ' ' }], description: 'Look at one photo large, and back', group: 'Views', contexts: ['grid', 'single'] },
   { id: 'open-compare', chords: [{ key: 'c' }], description: 'Compare the selected photos', group: 'Views', contexts: ['grid', 'single'] },
   { id: 'open-cull', chords: [{ key: 'f' }], description: 'Full screen (marking a photo moves on to the next)', group: 'Views', contexts: ['grid', 'single'] },
-  { id: 'back', chords: [{ key: 'Escape' }], description: 'Go back', group: 'Views', contexts: ALL },
+  { id: 'back', chords: [{ key: 'Escape' }], description: 'Go back (a tool or a dialog that is open takes it first)', group: 'Views', contexts: [...ALL, 'edit'] },
   { id: 'toggle-info', chords: [{ key: 'i' }], description: 'Show or hide details', group: 'Views', contexts: ['grid', 'single', 'compare'] },
   { id: 'select-all', chords: [{ key: 'a', mod: true }], description: 'Select every photo shown', group: 'Selection', contexts: ['grid'] },
   { id: 'select-none', chords: [{ key: 'd', mod: true }], description: 'Select none', group: 'Selection', contexts: ['grid'] },
@@ -107,35 +153,63 @@ export const SHORTCUTS: readonly Shortcut[] = [
     group: 'Selection',
     contexts: ['grid', 'single'],
   },
-  {
-    id: 'undo-library',
-    chords: [{ key: 'z', mod: true }],
-    description: 'Undo the last change to the library',
-    group: 'Marks',
-    contexts: ['grid', 'single', 'compare', 'cull'],
-  },
-  {
-    id: 'redo-library',
-    chords: [{ key: 'z', mod: true, shift: true }],
-    description: 'Redo',
-    group: 'Marks',
-    contexts: ['grid', 'single', 'compare', 'cull'],
-  },
+  { id: 'undo-library', chords: [{ key: 'z', mod: true }], description: 'Undo the last change to the library', group: 'Marks', contexts: ALL },
+  { id: 'redo-library', chords: [{ key: 'z', mod: true, shift: true }], description: 'Redo', group: 'Marks', contexts: ALL },
   {
     id: 'copy-edits',
     chords: [{ key: 'c', mod: true, shift: true }],
     description: 'Copy edits (choose which)',
-    group: 'Marks',
-    contexts: ['grid', 'single', 'compare'],
+    group: 'Edits',
+    contexts: ['grid', 'single', 'compare', 'edit'],
   },
   {
     id: 'paste-edits',
     chords: [{ key: 'v', mod: true, shift: true }],
-    description: 'Paste edits onto the selection',
-    group: 'Marks',
-    contexts: ['grid', 'single', 'compare'],
+    description: 'Paste the copied edits',
+    group: 'Edits',
+    contexts: ['grid', 'single', 'compare', 'edit'],
   },
-  { id: 'help', chords: [{ key: '?', shift: true }, { key: '?' }], description: 'Show these shortcuts', group: 'Views', contexts: ALL },
+  { id: 'help', chords: [{ key: '?' }], description: 'Show these shortcuts', group: 'Views', contexts: [...ALL, 'edit'] },
+
+  // The Edit view.
+  { id: 'undo', chords: [{ key: 'z', mod: true }], description: 'Undo', group: 'Edits', contexts: EDIT },
+  { id: 'redo', chords: [{ key: 'z', mod: true, shift: true }, { key: 'y', mod: true }], description: 'Redo', group: 'Edits', contexts: EDIT },
+  { id: 'fit', chords: [{ key: '0', mod: true }], description: 'Fit', group: 'Zoom', contexts: EDIT },
+  { id: 'actual-size', chords: [{ key: '1', mod: true }], description: 'Full size (100 %)', group: 'Zoom', contexts: EDIT },
+  {
+    id: 'zoom-in',
+    chords: [{ key: '+' }, { key: '=' }],
+    description: 'Zoom in, with the photo focused',
+    group: 'Zoom',
+    contexts: EDIT,
+    answeredBy: 'focused-photo',
+  },
+  { id: 'zoom-out', chords: [{ key: '-' }], description: 'Zoom out, with the photo focused', group: 'Zoom', contexts: EDIT, answeredBy: 'focused-photo' },
+  {
+    id: 'pan',
+    chords: [{ key: 'ArrowLeft' }, { key: 'ArrowRight' }, { key: 'ArrowUp' }, { key: 'ArrowDown' }],
+    description: 'Move a zoomed photo, with the photo focused (Shift for more)',
+    group: 'Zoom',
+    contexts: EDIT,
+    answeredBy: 'focused-photo',
+  },
+  { id: 'clipping', chords: [{ key: 'j' }], description: 'Clipping warnings', group: 'Views', contexts: EDIT },
+  { id: 'before', chords: [{ key: '\\' }], description: 'Before, while held', group: 'Views', contexts: EDIT },
+  { id: 'crop', chords: [{ key: 'r' }], description: 'Crop, and Done', group: 'Tools', contexts: EDIT },
+  { id: 'linear-mask', chords: [{ key: 'm' }], description: 'Add a linear mask', group: 'Tools', contexts: EDIT },
+  { id: 'radial-mask', chords: [{ key: 'm', shift: true }], description: 'Add a radial mask', group: 'Tools', contexts: EDIT },
+  { id: 'brush-mask', chords: [{ key: 'b' }], description: 'Add a brush mask', group: 'Tools', contexts: EDIT },
+  { id: 'spot-fixes', chords: [{ key: 'h' }], description: 'Spot fixes, and back', group: 'Tools', contexts: EDIT },
+  { id: 'brush-smaller', chords: [{ key: '[' }], description: 'Smaller brush, with a brush mask or Spot fixes open', group: 'Tools', contexts: EDIT },
+  { id: 'brush-larger', chords: [{ key: ']' }], description: 'Larger brush, with a brush mask or Spot fixes open', group: 'Tools', contexts: EDIT },
+  { id: 'show-mask', chords: [{ key: 'o' }], description: 'Show or hide the selected mask, with Masks open', group: 'Tools', contexts: EDIT },
+  {
+    id: 'delete-spot',
+    chords: [{ key: 'Delete' }, { key: 'Backspace' }],
+    description: 'Remove the selected spot, with Spot fixes open',
+    group: 'Tools',
+    contexts: EDIT,
+  },
 ];
 
 export interface KeyInput {
@@ -146,21 +220,24 @@ export interface KeyInput {
   readonly altKey: boolean;
 }
 
+const LETTER = /^[a-z]$/;
+
 function chordMatches(chord: KeyChord, input: KeyInput): boolean {
   if (input.altKey) return false;
   const mod = input.metaKey || input.ctrlKey;
   if ((chord.mod ?? false) !== mod) return false;
   const key = input.key.length === 1 ? input.key.toLowerCase() : input.key;
   if (key !== chord.key) return false;
-  // Shift matters for named keys; for printed characters the key already carries it.
-  if (chord.key.length > 1 || chord.shift !== undefined) return (chord.shift ?? false) === input.shiftKey;
+  // Shift matters for letters (M and Shift+M, Cmd+Z and Cmd+Shift+Z) and named keys; a symbol or a digit already
+  // carries it, and on some layouts a digit needs Shift.
+  if (chord.key.length > 1 || LETTER.test(chord.key)) return (chord.shift ?? false) === input.shiftKey;
   return true;
 }
 
-/** The command a key press runs in this context, or null. */
+/** The command a key press runs in this context, or null. Keys the focused photo answers itself are never matched. */
 export function matchShortcut(input: KeyInput, context: ShortcutContext): CommandId | null {
   for (const s of SHORTCUTS) {
-    if (!s.contexts.includes(context)) continue;
+    if (s.answeredBy !== undefined || !s.contexts.includes(context)) continue;
     if (s.chords.some((c) => chordMatches(c, input))) return s.id;
   }
   return null;
@@ -176,29 +253,23 @@ export function formatChord(chord: KeyChord, isMac: boolean): string {
     ' ': 'Space',
     Escape: 'Esc',
     Backspace: '⌫',
+    '-': '−',
   };
   const key = names[chord.key] ?? (chord.key.length === 1 ? chord.key.toUpperCase() : chord.key);
   const parts: string[] = [];
   if (chord.mod) parts.push(isMac ? '⌘' : 'Ctrl');
   // Shift is part of a letter or named key; for '?' and the like it is implied by the character.
-  if (chord.shift && (chord.key.length > 1 || /^[a-z]$/i.test(chord.key))) parts.push(isMac ? '⇧' : 'Shift');
+  if (chord.shift && (chord.key.length > 1 || LETTER.test(chord.key))) parts.push(isMac ? '⇧' : 'Shift');
   parts.push(key);
   return parts.join(isMac ? '' : '+');
 }
 
-/** Shortcuts grouped for the help popover, each with its first chord. */
-export function shortcutGroups(): ReadonlyArray<{ readonly group: Shortcut['group']; readonly items: readonly Shortcut[] }> {
-  const order: Shortcut['group'][] = ['Marks', 'Moving around', 'Selection', 'Views'];
-  return order.map((group) => ({ group, items: SHORTCUTS.filter((s) => s.group === group) }));
-}
+const GROUP_ORDER: readonly ShortcutGroup[] = ['Marks', 'Edits', 'Tools', 'Moving around', 'Selection', 'Zoom', 'Views'];
 
-/** Key presses inside text fields are typing, not commands. */
-export function isTypingTarget(target: EventTarget | null): boolean {
-  if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName;
-  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (tag !== 'INPUT') return false;
-  const type = (target as HTMLInputElement).type;
-  return type !== 'range' && type !== 'checkbox' && type !== 'radio' && type !== 'button';
+/** The shortcuts of these views, grouped for their help. */
+export function shortcutGroups(
+  contexts: readonly ShortcutContext[],
+): ReadonlyArray<{ readonly group: ShortcutGroup; readonly items: readonly Shortcut[] }> {
+  const shown = SHORTCUTS.filter((s) => s.contexts.some((c) => contexts.includes(c)));
+  return GROUP_ORDER.map((group) => ({ group, items: shown.filter((s) => s.group === group) })).filter((g) => g.items.length > 0);
 }

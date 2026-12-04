@@ -2250,7 +2250,12 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
     nothing is cut off and the page does not scroll sideways.
 - **Dialogs.** Tab and Shift+Tab stay inside the open dialog; Escape
   closes only the topmost dialog or popover, and focus goes back where it
-  was. Delete opens on Keep, Settings on its first section's tab (the
+  was. While a dialog is open no shortcut acts on what is behind it.
+- **Escape** goes to what was opened last: a dialog, a popover, a drawer,
+  or a tool over the photo in the Edit view (Crop, Level, a picker,
+  targeted adjustment, the perspective guides), and goes back only when
+  none is open. An Escape typed in a text field beside a tool (the Angle
+  or Temperature box) is the field's: the tool stays on. Delete opens on Keep, Settings on its first section's tab (the
   arrow keys move between sections).
 - **Drawers** (a phone's Library and Details, and the Edit view's four
   there): focus moves to the drawer when it opens and back to its button
@@ -2335,8 +2340,9 @@ best-practice rules at each step; the `a11y-*.spec.ts` and
 
 ## Keyboard shortcuts
 
-Shown in the app with `?`. The one-key shortcuts below (digits, letters,
-`?`) can be turned off in Settings > General.
+Shown in the app with `?`, listed from the same table the keys are read
+from. The one-key shortcuts below (digits, letters, `?`) can be turned
+off in Settings > General. Shift counts with a letter: Shift+X is not X.
 
 | Keys | What |
 |---|---|
@@ -2363,5 +2369,6 @@ M a linear mask, ⇧M a radial mask, B a brush mask, H Spot fixes, [ and ] a sma
 larger brush (with a brush mask or Spot fixes open), Delete the selected spot fix
 (with Spot fixes open), O Show mask (with the Mask panel open), ← →
 the previous or next photo, Escape back to the library (or out of the
-tool in use), ? the Edit view's shortcuts. With the photo focused, the
+tool in use), ? the Edit view's shortcuts, grouped as the library's are,
+in the keys of the computer (Ctrl on Windows and Linux). With the photo focused, the
 arrow keys move a zoomed photo and + and − zoom.

@@ -10,7 +10,7 @@ import { messageOf } from '@lopsy/photos-core/message-of';
 import { openInLopsy, reportLopsyRefusal } from './lopsy-handoff';
 import { isDevelopable } from '../library/develop-source';
 import { itemAssets, itemForVersion, itemVersionId, nextVersionName, parseItem, versionsByAsset, type ItemId } from '../library/items';
-import type { CommandId } from '../shortcuts/registry';
+import type { LibraryCommandId } from '../shortcuts/registry';
 import { useUi, type ViewMode } from './store';
 import { comparePhotos, type CompareSize } from '../library/compare';
 import { dismissToast, showErrorToast, showToast } from './toasts';
@@ -597,8 +597,8 @@ export function askDeleteTargets(): void {
   useUi.getState().askDelete(currentTargets());
 }
 
-const RATINGS: Readonly<Record<Extract<CommandId, `rate-${string}`>, Rating>> = { 'rate-0': 0, 'rate-1': 1, 'rate-2': 2, 'rate-3': 3, 'rate-4': 4, 'rate-5': 5 };
-const LABELS: Readonly<Record<Extract<CommandId, `label-${string}`>, ColorLabel>> = {
+const RATINGS: Readonly<Record<Extract<LibraryCommandId, `rate-${string}`>, Rating>> = { 'rate-0': 0, 'rate-1': 1, 'rate-2': 2, 'rate-3': 3, 'rate-4': 4, 'rate-5': 5 };
+const LABELS: Readonly<Record<Extract<LibraryCommandId, `label-${string}`>, ColorLabel>> = {
   'label-red': 'red',
   'label-yellow': 'yellow',
   'label-green': 'green',
@@ -606,7 +606,7 @@ const LABELS: Readonly<Record<Extract<CommandId, `label-${string}`>, ColorLabel>
   'label-purple': 'purple',
 };
 
-export function runCommand(id: CommandId, orderedIds: readonly AssetId[]): void {
+export function runCommand(id: LibraryCommandId, orderedIds: readonly AssetId[]): void {
   const ui = useUi.getState();
   switch (id) {
     case 'rate-0':

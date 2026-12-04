@@ -1398,3 +1398,18 @@ events, the header's lost-lock state) matches the code; the message is
 what a person reads and may be reworded freely. A new outcome gets a new
 code, never a new sentence to compare. `shownMessage` decides by class:
 a TypeError and its kin, or a non-Error, shows the plain sentence.
+
+## Photonamous keys: one registry, one dispatcher, Escape by the layer stack
+
+- Every shortcut is an entry of `apps/photonamous/src/shortcuts/registry.ts`
+  with its contexts (`grid`, `single`, `compare`, `cull`, `edit`); a view
+  binds with `useShortcuts` (`shortcuts/dispatcher.ts`, the one window
+  keydown handler) and the help is generated from the table. A key the
+  focused photo answers itself is listed with `answeredBy`, never matched.
+- Escape goes through `@lopsy/ui/a11y/layers`: one document listener gives
+  it to the newest layer with `onEscape` (dialog, popover, drawer, a tool
+  over the photo via `useLayer`); the view sees it only if none took it.
+  An Escape typed in a text field goes to a layer only if the field is in
+  its `root`. No tool should listen for Escape on the window.
+- Shift is compared for letters: `{ key: 'z', mod: true }` no longer
+  matches Cmd+Shift+Z. Digits and symbols ignore Shift (layouts differ).

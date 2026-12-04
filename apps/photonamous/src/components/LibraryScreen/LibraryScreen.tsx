@@ -9,7 +9,8 @@ import { copyEdits, copySource, createNamedVersion, runCommand, suggestedVersion
 import { NewVersionDialog } from '../NewVersionDialog/NewVersionDialog';
 import { COPY_GROUPS, DEFAULT_COPY_GROUP_IDS } from '../../library/recipe-copy';
 import { CopyEditsDialog } from '../CopyEditsDialog/CopyEditsDialog';
-import { isTypingTarget, matchShortcut, type ShortcutContext } from '../../shortcuts/registry';
+import { isLibraryCommand } from '../../shortcuts/registry';
+import { useShortcuts } from '../../shortcuts/dispatcher';
 import { pruneSelection } from '../../library/selection';
 import { parseItem } from '../../library/items';
 import { librarySetup } from '../../library/library-setup';
@@ -28,7 +29,6 @@ import { PhotoGrid } from '../PhotoGrid/PhotoGrid';
 import { Sidebar } from '../Sidebar/Sidebar';
 import { SingleView } from '../SingleView/SingleView';
 import { ViewBar } from '../ViewBar/ViewBar';
-import { isControlKey } from './control-keys';
 import { lazyNamed } from '../../app/lazy';
 import styles from './LibraryScreen.module.css';
 
@@ -120,21 +120,17 @@ export function LibraryScreen() {
     if (ui.mode === 'compare' && pruned.ids.size < 2) ui.setMode('grid');
   }, [orderedIds]);
 
-  // One key handler for the whole library; the registry says what each key does here.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+  // The library's shortcuts, for the view in front; the Edit view binds its own over them.
+  useShortcuts(
+    () => {
       const ui = useUi.getState();
-      if (ui.editing !== null || e.defaultPrevented || isTypingTarget(e.target) || isControlKey(e, e.target)) return;
-      if (ui.dialog !== null) return;
-      const context: ShortcutContext = ui.mode;
-      const command = matchShortcut(e, context);
-      if (command === null) return;
-      e.preventDefault();
+      return ui.editing !== null ? null : ui.mode;
+    },
+    (command) => {
+      if (!isLibraryCommand(command)) return false;
       runCommand(command, ordered.current);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    },
+  );
 
   // Leaving while photos are still uploading would lose them, and an export under way would stop part made.
   useEffect(() => {

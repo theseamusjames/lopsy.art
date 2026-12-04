@@ -61,7 +61,9 @@ import {
   type ControlDef,
   type GroupDef,
 } from '../edit-controls';
-import { EDIT_SHORTCUTS, isFieldKey, isToolShortcut, neighbourId, shortcutFor, splitSidesText, stageKeyAction, type ToolShortcut } from '../edit-keys';
+import { isToolShortcut, neighbourId, splitSidesText, stageKeyAction, type ToolShortcut } from '../edit-keys';
+import { useShortcuts } from '../../shortcuts/dispatcher';
+import { ShortcutHelp } from '../../components/ShortcutHelp/ShortcutHelp';
 import { Modal } from '../../components/Modal/Modal';
 import type { PhotoInfo } from '../../engine/develop-engine';
 import { isMonochromeProfile, type DevelopProfile } from '../../engine/profiles';
@@ -135,8 +137,8 @@ import { useStable } from '../use-stable';
 import { useElementSize } from '../use-element-size';
 import { usePhotoState } from '../use-photo-state';
 import { useEngineSnapshot } from './use-engine-snapshot';
-import { NO_TOOL, cropOf, isAnyToolOpen, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool, type PhotoToolEvent } from '../photo-tool';
-import { useClippingWarningOnEngine } from '../clipping-warning';
+import { NO_TOOL, cropOf, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool, type PhotoToolEvent } from '../photo-tool';
+import { useClippingWarning, useClippingWarningOnEngine } from '../clipping-warning';
 import { usePrintPreviewOnEngine, type PrintProfileShelf } from '../print-preview';
 import { PrintPreview } from '../PrintPreview/PrintPreview';
 import { describePrintProfileBytes } from '../../engine/print-profile';
@@ -772,68 +774,69 @@ export function EditView({
   };
   // Set once the tools below are defined; the key handler reads it.
   const toolShortcuts = useRef<(shortcut: ToolShortcut) => void>(() => undefined);
-  const isToolOpen = isAnyToolOpen(photoTool) || isCopyDialogOpen || isHelpOpen;
-  const handlers = useRef({ onUndo: handleUndo, onRedo: handleRedo, engine, filmstrip, isCropping: false, onCopyPaste: handleCopyPaste, isToolOpen, leave: () => {}, openFromStrip });
-  handlers.current = { onUndo: handleUndo, onRedo: handleRedo, engine, filmstrip, isCropping, onCopyPaste: handleCopyPaste, isToolOpen, leave: () => void handleClose(), openFromStrip };
+  const deleteSelectedSpot = useRef<(e: KeyboardEvent) => boolean>(() => false);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (isFieldKey(e.key, e.target) || e.defaultPrevented) return;
-      const shortcut = shortcutFor(e);
-      if (!shortcut) return;
-      const h = handlers.current;
-      if (shortcut === 'previous' || shortcut === 'next') {
-        const strip = h.filmstrip;
-        if (!strip || h.isCropping) return;
-        const next = neighbourId(strip.items.map((i) => i.id), strip.currentId, shortcut === 'next' ? 1 : -1);
-        if (!next) return;
-        e.preventDefault();
-        h.openFromStrip(next);
-        return;
-      }
-      if (isToolShortcut(shortcut)) {
-        e.preventDefault();
-        toolShortcuts.current(shortcut);
-        return;
-      }
-      if (shortcut === 'leave') {
-        // A tool or dialog takes Escape for itself.
-        if (h.isToolOpen) return;
-        e.preventDefault();
-        h.leave();
-        return;
-      }
-      if (shortcut === 'help') {
+  // The Edit view's shortcuts: the registry's `edit` context, through the one dispatcher. Returning false leaves the key.
+  useShortcuts('edit', (command, e) => {
+    if (command === 'move-left' || command === 'move-right') {
+      if (!filmstrip || isCropping) return false;
+      const next = neighbourId(filmstrip.items.map((i) => i.id), filmstrip.currentId, command === 'move-right' ? 1 : -1);
+      if (!next) return false;
+      openFromStrip(next);
+      return true;
+    }
+    if (isToolShortcut(command)) {
+      toolShortcuts.current(command);
+      return true;
+    }
+    switch (command) {
+      case 'back':
+        // Only an Escape that no tool, drawer or dialog over the view took (they are layers).
+        void handleClose();
+        return true;
+      case 'help':
         // A phone has no shortcut list.
-        if (isMobileNow()) return;
-        e.preventDefault();
+        if (isMobileNow()) return false;
         setIsHelpOpen(true);
-        return;
-      }
-      if (shortcut === 'copyEdits' || shortcut === 'pasteEdits') {
-        e.preventDefault();
-        h.onCopyPaste(shortcut);
-        return;
-      }
-      e.preventDefault();
-      if (shortcut === 'undo') h.onUndo();
-      else if (shortcut === 'redo') h.onRedo();
-      else if (shortcut === 'fit') h.engine?.fit();
-      else if (shortcut === 'actualSize') h.engine?.setZoom(1 / (h.engine.workingScale() || 1));
-      else {
+        return true;
+      case 'copy-edits':
+      case 'paste-edits':
+        handleCopyPaste(command === 'copy-edits' ? 'copyEdits' : 'pasteEdits');
+        return true;
+      case 'undo':
+        handleUndo();
+        return true;
+      case 'redo':
+        handleRedo();
+        return true;
+      case 'fit':
+        engine?.fit();
+        return true;
+      case 'actual-size':
+        engine?.setZoom(1 / (engine.workingScale() || 1));
+        return true;
+      case 'clipping':
+        useClippingWarning.getState().toggleBoth();
+        return true;
+      case 'before':
         setIsBeforeHeld(true);
         dispatchTool({ type: 'yield' });
-      }
-    };
+        return true;
+      case 'delete-spot':
+        return deleteSelectedSpot.current(e);
+      default:
+        return false;
+    }
+  });
+
+  useEffect(() => {
     const handleKeyUp = (e: KeyboardEvent) => {
       if (e.key === '\\') setIsBeforeHeld(false);
     };
     const handleBlur = () => setIsBeforeHeld(false);
-    window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleBlur);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
     };
@@ -1177,20 +1180,20 @@ export function EditView({
       return;
     }
     if (isCropping) return;
-    if (shortcut === 'showMask') {
+    if (shortcut === 'show-mask') {
       if (isAreasOpen) showMask(!isMaskShown);
       return;
     }
-    if (shortcut === 'brushSmaller' || shortcut === 'brushLarger') {
-      if (!spotTool.stepSize(shortcut === 'brushLarger' ? 1 : -1)) maskBrush.stepSize(shortcut === 'brushLarger' ? 1 : -1);
+    if (shortcut === 'brush-smaller' || shortcut === 'brush-larger') {
+      if (!spotTool.stepSize(shortcut === 'brush-larger' ? 1 : -1)) maskBrush.stepSize(shortcut === 'brush-larger' ? 1 : -1);
       return;
     }
-    if (shortcut === 'spotFixes') {
+    if (shortcut === 'spot-fixes') {
       toggleSpots();
       return;
     }
     setOpenPanel('mask');
-    handleAddArea(shortcut === 'linearArea' ? 'linear' : shortcut === 'radialArea' ? 'radial' : 'brush');
+    handleAddArea(shortcut === 'linear-mask' ? 'linear' : shortcut === 'radial-mask' ? 'radial' : 'brush');
   };
 
   // boxOf answers with a new object each call: kept while it says the same, so the handles are not redrawn for nothing.
@@ -1324,22 +1327,12 @@ export function EditView({
     onPlaced: setSelectedSpotId,
     announce,
   });
-  // Delete takes the selected spot away while Spot fixes is open, unless a field or a button has the key.
-  const deleteSelectedSpot = useRef<() => void>(() => undefined);
-  deleteSelectedSpot.current = () => {
+  // Delete takes the selected spot away while Spot fixes is open, unless a button or a field has the key.
+  deleteSelectedSpot.current = (e) => {
+    if (!isSpotsOpen || e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) return false;
     if (canPlaceSpots && selectedSpotId && shownSpots.some((spot) => spot.id === selectedSpotId)) deleteSpot(selectedSpotId);
+    return true;
   };
-  useEffect(() => {
-    if (!isSpotsOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.defaultPrevented || isFieldKey(e.key, e.target)) return;
-      if (e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) return;
-      e.preventDefault();
-      deleteSelectedSpot.current();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isSpotsOpen]);
   const spotHandles =
     isSpotsOpen && canEdit && !isBefore && !isSpotsHidden && spotFrame && spotGeometry ? (
       <SpotHandles
@@ -2355,7 +2348,6 @@ export function EditView({
                   className={mobileDrawer === 'filmstrip' ? `${styles.drawer} ${styles.stripDrawer}` : styles.drawer}
                   // Edit and Mask stay open through a press on the photo: a mask is dragged there, and Level and the white-balance picker are used there.
                   closesOnOutsidePress={mobileDrawer === 'sections' || mobileDrawer === 'filmstrip'}
-                  closesOnEscape={!isToolOpen}
                   anchor={mobileMenuRef}
                   onClose={closeMobileDrawer}
                 >
@@ -2391,17 +2383,8 @@ export function EditView({
         </aside>
       </div>
       {isHelpOpen && (
-        <Modal title="Edit shortcuts" width="sm" onClose={() => setIsHelpOpen(false)}>
-          <dl className={styles.shortcuts}>
-            {EDIT_SHORTCUTS.map((s) => (
-              <div key={s.keys} className={styles.shortcut}>
-                <dt>
-                  <kbd className={styles.kbd}>{s.keys}</kbd>
-                </dt>
-                <dd>{s.action}</dd>
-              </div>
-            ))}
-          </dl>
+        <Modal title="Edit shortcuts" width="lg" onClose={() => setIsHelpOpen(false)}>
+          <ShortcutHelp contexts={['edit']} />
         </Modal>
       )}
       {removingProfile && cameraProfileStore && (

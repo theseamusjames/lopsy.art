@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { nextTabStop, returnFocus, tabStops } from './focus-trap';
-import { closeLayer, isTopLayer, isTopModal, openLayer } from './layers';
 
 function dialog(html: string): HTMLElement {
   const root = document.createElement('div');
@@ -115,25 +114,5 @@ describe('returnFocus', () => {
     root.querySelector('button')?.focus();
     returnFocus(trigger, root);
     expect(document.activeElement?.textContent).toBe('Inside');
-  });
-});
-
-describe('layers', () => {
-  it('gives Escape to the newest layer and Tab to the newest modal', () => {
-    const dialogLayer = openLayer(true);
-    const popover = openLayer(false);
-    expect(isTopLayer(popover)).toBe(true);
-    expect(isTopLayer(dialogLayer)).toBe(false);
-    expect(isTopModal(dialogLayer)).toBe(true);
-
-    const confirm = openLayer(true);
-    expect(isTopModal(confirm)).toBe(true);
-    expect(isTopModal(dialogLayer)).toBe(false);
-
-    closeLayer(confirm);
-    closeLayer(popover);
-    expect(isTopLayer(dialogLayer)).toBe(true);
-    closeLayer(dialogLayer);
-    expect(isTopModal(dialogLayer)).toBe(false);
   });
 });

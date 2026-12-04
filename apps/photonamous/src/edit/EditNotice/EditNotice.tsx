@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
 import { useDocumentTitle, useFocusOnOpen } from '../edit-page';
+import { useShortcuts } from '../../shortcuts/dispatcher';
 import styles from './EditNotice.module.css';
 
 export interface EditNoticeAction {
@@ -37,15 +38,12 @@ export function EditNotice({ heading, documentTitle, children, action, onClose, 
   useDocumentTitle(documentTitle);
   useFocusOnOpen(headingRef);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
-      e.preventDefault();
-      onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  // In the Edit view's place, its Escape: Back. Its other shortcuts have nothing to act on here.
+  useShortcuts('edit', (command) => {
+    if (command !== 'back') return false;
+    onClose();
+    return true;
+  });
 
   return (
     <section className={styles.notice} aria-labelledby={headingId} data-testid="edit-notice">

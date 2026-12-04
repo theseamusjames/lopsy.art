@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FULL_RECT } from '../engine/crop';
-import { NO_TOOL, cropOf, isAnyToolOpen, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool } from './photo-tool';
+import { NO_TOOL, cropOf, isPhotoFreeOf, photoToolAfter, targetedOf, type PhotoTool } from './photo-tool';
 
 const crop: PhotoTool = { kind: 'crop', rect: FULL_RECT };
 const level: PhotoTool = { kind: 'level' };
@@ -55,7 +55,6 @@ describe('what the tool allows', () => {
   it('leaves the photo free only with no tool over it', () => {
     for (const tool of every) {
       expect(isPhotoFreeOf(tool)).toBe(tool.kind === 'none');
-      expect(isAnyToolOpen(tool)).toBe(tool.kind !== 'none');
     }
   });
 

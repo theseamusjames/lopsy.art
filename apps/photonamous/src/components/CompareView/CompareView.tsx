@@ -12,7 +12,7 @@ import { Preview, type ZoomPoint } from '../Preview/Preview';
 import { Stars } from '../Stars/Stars';
 import { useViewFocus } from '../SingleView/use-view-focus';
 import { ViewBar } from '../ViewBar/ViewBar';
-import { isControlKey } from '../LibraryScreen/control-keys';
+import { isControlKey } from '@lopsy/ui/a11y/control-keys';
 import styles from './CompareView.module.css';
 
 

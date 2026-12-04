@@ -1,64 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { blocksShortcut } from '../shortcuts/character-keys';
-import { EDIT_SHORTCUTS, PAN_LARGE_STEP, PAN_STEP, ZOOM_STEP, isPreviewStale, isToolShortcut, isTypingTarget, neighbourId, shortcutFor, splitAfterKey, splitSidesText, splitValueText, stageKeyAction, type KeyInfo } from './edit-keys';
+import { PAN_LARGE_STEP, PAN_STEP, ZOOM_STEP, isPreviewStale, isToolShortcut, neighbourId, splitAfterKey, splitSidesText, splitValueText, stageKeyAction, type KeyInfo } from './edit-keys';
 
 function key(k: string, mods: Partial<KeyInfo> = {}): KeyInfo {
   return { key: k, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods };
 }
 
-describe('shortcutFor', () => {
-  it('maps undo and redo on both platforms', () => {
-    expect(shortcutFor(key('z', { metaKey: true }))).toBe('undo');
-    expect(shortcutFor(key('Z', { metaKey: true, shiftKey: true }))).toBe('redo');
-    expect(shortcutFor(key('z', { ctrlKey: true }))).toBe('undo');
-    expect(shortcutFor(key('y', { ctrlKey: true }))).toBe('redo');
-  });
-
-  it('maps zoom and the before view', () => {
-    expect(shortcutFor(key('0', { metaKey: true }))).toBe('fit');
-    expect(shortcutFor(key('1', { ctrlKey: true }))).toBe('actualSize');
-    expect(shortcutFor(key('\\'))).toBe('before');
-    expect(shortcutFor(key('ArrowLeft'))).toBe('previous');
-    expect(shortcutFor(key('ArrowRight'))).toBe('next');
-    expect(shortcutFor(key('ArrowRight', { shiftKey: true }))).toBeNull();
-    expect(shortcutFor(key('C', { metaKey: true, shiftKey: true }))).toBe('copyEdits');
-    expect(shortcutFor(key('v', { ctrlKey: true, shiftKey: true }))).toBe('pasteEdits');
-    expect(shortcutFor(key('c', { metaKey: true }))).toBeNull();
-    expect(shortcutFor(key('Escape'))).toBe('leave');
-    expect(shortcutFor(key('r'))).toBe('crop');
-    expect(shortcutFor(key('m'))).toBe('linearArea');
-    expect(shortcutFor(key('M', { shiftKey: true }))).toBe('radialArea');
-    expect(shortcutFor(key('o'))).toBe('showMask');
-    expect(shortcutFor(key('O', { shiftKey: true }))).toBeNull();
-    expect(shortcutFor(key('o', { metaKey: true }))).toBeNull();
-    expect(shortcutFor(key('r', { altKey: true }))).toBeNull();
-    expect(shortcutFor(key('?', { shiftKey: true }))).toBe('help');
-  });
-
-  it('maps the brush: B adds a brush mask, [ and ] change its size', () => {
-    expect(shortcutFor(key('b'))).toBe('brushArea');
-    expect(shortcutFor(key('['))).toBe('brushSmaller');
-    expect(shortcutFor(key(']'))).toBe('brushLarger');
-    expect(shortcutFor(key('B', { shiftKey: true }))).toBeNull();
-    expect(shortcutFor(key('b', { metaKey: true }))).toBeNull();
-    expect(shortcutFor(key('[', { altKey: true }))).toBeNull();
-    for (const s of ['brushArea', 'brushSmaller', 'brushLarger', 'linearArea', 'crop'] as const) expect(isToolShortcut(s)).toBe(true);
+describe('isToolShortcut', () => {
+  it('tells the photo’s tools from the other commands', () => {
+    for (const s of ['brush-mask', 'brush-smaller', 'brush-larger', 'linear-mask', 'radial-mask', 'crop', 'show-mask', 'spot-fixes'] as const) expect(isToolShortcut(s)).toBe(true);
     expect(isToolShortcut('undo')).toBe(false);
-    expect(EDIT_SHORTCUTS.map((s) => s.keys)).toEqual(expect.arrayContaining(['B', '[ ]']));
-    // Single-character keys: Settings' switch for them turns these off too.
-    for (const k of ['b', '[', ']']) expect(blocksShortcut({ ...key(k), target: null }, false)).toBe(true);
-  });
-
-  it('ignores everything else', () => {
-    expect(shortcutFor(key('z'))).toBeNull();
-    expect(shortcutFor(key('z', { metaKey: true, altKey: true }))).toBeNull();
-    expect(shortcutFor(key('a', { metaKey: true }))).toBeNull();
-  });
-});
-
-describe('isTypingTarget', () => {
-  it('is false outside a DOM', () => {
-    expect(isTypingTarget(null)).toBe(false);
+    expect(isToolShortcut('back')).toBe(false);
   });
 });
 

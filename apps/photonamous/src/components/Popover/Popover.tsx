@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { focusedElement, returnFocus, tabStops } from '@lopsy/ui/a11y/focus-trap';
-import { closeLayer, isTopLayer, openLayer, type Layer } from '@lopsy/ui/a11y/layers';
+import { tabStops } from '@lopsy/ui/a11y/focus-trap';
+import { useLayer } from '@lopsy/ui/a11y/use-layer';
 import styles from './Popover.module.css';
 
 interface PopoverProps {
@@ -34,6 +34,11 @@ function placeInWindow(panel: HTMLElement): void {
   panel.style.setProperty('--popover-room', `${Math.max(Math.floor(page.clientHeight - rect.top - EDGE), 0)}px`);
 }
 
+function placeAndFocus(panel: HTMLElement): void {
+  placeInWindow(panel);
+  (tabStops(panel)[0] ?? panel).focus();
+}
+
 /**
  * A panel under its trigger. Place it inside a `position: relative` wrapper
  * that also holds the trigger. Focus moves into it when it opens and back to
@@ -44,25 +49,20 @@ function placeInWindow(panel: HTMLElement): void {
  */
 export function Popover({ onClose, children, align = 'end', label }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const layer = useRef<Layer | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // Escape and focus: the layer stack's. Placed before focus moves in, so the browser does not scroll to a panel
+  // that is partly off the screen.
+  const layer = useLayer({ isModal: false, root: ref, onEscape: onClose, focusOnOpen: placeAndFocus });
 
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
-    const own = openLayer(false);
-    layer.current = own;
-    const previous = focusedElement();
-    let isClickedAway = false;
-    // Before focus moves in, so the browser does not scroll to a panel that is partly off the screen.
-    placeInWindow(root);
     const place = () => placeInWindow(root);
     window.addEventListener('resize', place);
     // Its content changing width (a count appears, a list fills) can push it past the edge again.
     const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
     sizes?.observe(root);
-    (tabStops(root)[0] ?? root).focus();
 
     const isOutside = (target: EventTarget | null) => {
       const wrapper = root.parentElement;
@@ -70,33 +70,23 @@ export function Popover({ onClose, children, align = 'end', label }: PopoverProp
     };
     const onDown = (e: MouseEvent) => {
       if (!isOutside(e.target)) return;
-      isClickedAway = true;
+      // The click put focus where it wanted it.
+      layer.keepFocusWhereItIs();
       onCloseRef.current();
     };
     // Focus moving on (Tab past the end) closes it, so it never covers what has focus.
     const onFocusIn = (e: FocusEvent) => {
       if (isOutside(e.target)) onCloseRef.current();
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || !isTopLayer(own)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      onCloseRef.current();
-    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('focusin', onFocusIn);
-    document.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('resize', place);
       sizes?.disconnect();
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('focusin', onFocusIn);
-      document.removeEventListener('keydown', onKey);
-      closeLayer(own);
-      layer.current = null;
-      if (!isClickedAway) returnFocus(previous, root);
     };
-  }, []);
+  }, [layer]);
 
   return (
     <div
@@ -106,14 +96,6 @@ export function Popover({ onClose, children, align = 'end', label }: PopoverProp
       aria-label={label}
       tabIndex={-1}
       onKeyDown={(e) => {
-        const own = layer.current;
-        if (e.key === 'Escape') {
-          if (e.defaultPrevented || !own || !isTopLayer(own)) return;
-          e.preventDefault();
-          e.stopPropagation();
-          onCloseRef.current();
-          return;
-        }
         if (OWN_KEYS.has(e.key)) e.stopPropagation();
       }}
     >

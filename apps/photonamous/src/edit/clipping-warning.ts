@@ -2,14 +2,13 @@
  * Clipping warnings (spec 5.4): the histogram's shadow and highlight
  * indicators toggle an overlay on the live frame (the engine paints
  * clipped pixels red at white, blue at black; exports never show it).
- * J toggles both. The warnings switch off when the Edit
- * view closes.
+ * J toggles both (the Edit view's `clipping` shortcut). The warnings
+ * switch off when the Edit view closes.
  */
 
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import type { DevelopEngine } from '../engine/develop-engine';
-import { isFieldKey } from './edit-keys';
 
 export interface ClippingWarning {
   readonly shadows: boolean;
@@ -42,13 +41,6 @@ export const useClippingWarning = create<ClippingWarningState>()((set, get) => (
   reset: () => set({ shadows: false, highlights: false, during: { shadows: false, highlights: false } }),
 }));
 
-/** Whether a key press is J for the clipping warning, and not typing. */
-export function isClippingKey(event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; target: EventTarget | null }): boolean {
-  if (event.key !== 'j' && event.key !== 'J') return false;
-  if (event.metaKey || event.ctrlKey || event.altKey) return false;
-  return !isFieldKey(event.key, event.target);
-}
-
 /** Keeps the engine's overlay in step with the toggles while the Edit view is open, and turns it off when it closes. */
 export function useClippingWarningOnEngine(engine: DevelopEngine | null): void {
   const shadows = useClippingWarning((s) => s.shadows || s.during.shadows);
@@ -57,16 +49,6 @@ export function useClippingWarningOnEngine(engine: DevelopEngine | null): void {
   useEffect(() => {
     engine?.setClippingWarning(shadows, highlights);
   }, [engine, shadows, highlights]);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!isClippingKey(event)) return;
-      event.preventDefault();
-      useClippingWarning.getState().toggleBoth();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   // Closing the Edit view turns the warnings off; the next open starts clean.
   useEffect(() => () => useClippingWarning.getState().reset(), []);
