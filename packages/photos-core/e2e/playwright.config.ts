@@ -3,7 +3,8 @@ import { defineConfig, devices } from '@playwright/test';
 /** photos-core has no Node types; the config only needs the environment. */
 declare const process: { readonly env: Readonly<Record<string, string | undefined>> };
 
-const PORT = 5199;
+/** VITE_PORT moves the harness off 5199, so two checkouts can run this at once. */
+const PORT = Number(process.env.VITE_PORT ?? 5199);
 /**
  * Where Playwright's own Chromium is missing or a different build (some CI
  * containers), point PW_CHROMIUM_PATH at a Chromium or headless shell.

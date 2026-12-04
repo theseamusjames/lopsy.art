@@ -35,7 +35,7 @@ export function makeAsset(id: string, overrides: Partial<Asset> = {}): Asset {
     primaryVersionId: `v-${id}`,
     deleted: false,
     ...overrides,
-  };
+  } as Asset;
 }
 
 export function makeView(assets: Asset[], albums: Album[] = [], versions: Version[] = []): LibraryView {

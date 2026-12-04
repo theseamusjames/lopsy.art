@@ -33,7 +33,7 @@ const FACTS = {
 } as const;
 
 const photo = (fileName: string): NewAsset => ({ ...FACTS, kind: 'original', fileName, format: 'jpeg', mimeType: 'image/jpeg' });
-const lopsyDocument = (fileName: string): NewAsset => ({ ...FACTS, kind: 'document', fileName, format: 'lopsy', mimeType: 'application/x-lopsy' });
+const lopsyDocument = (fileName: string): NewAsset & { readonly kind: 'document' } => ({ ...FACTS, kind: 'document', fileName, format: 'lopsy', mimeType: 'application/x-lopsy' });
 
 let session: FakeSession;
 

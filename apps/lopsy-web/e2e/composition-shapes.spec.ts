@@ -381,7 +381,8 @@ test.describe('Composition 2: Geometric Design', () => {
 
   test('builds a geometric composition with shapes, paths, selections, transforms, and alignment', async ({ page, isMobile }) => {
     test.skip(isMobile, 'pen tool clicks produce fewer anchors on mobile viewport');
-    test.setTimeout(300_000);
+    // CI's runners took 4.1 to 5.0 minutes for this on 3 Dec (1.6 minutes on a Mac): 5 timed it out on a slow runner.
+    test.setTimeout(480_000);
 
     // =====================================================================
     // PHASE 1: SHAPE — Ellipse (circle)

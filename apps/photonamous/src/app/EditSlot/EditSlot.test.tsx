@@ -61,7 +61,7 @@ const photo = (fileName: string, day: number): NewAsset => ({
   mimeType: 'image/jpeg',
   importedAt: `2026-01-0${day}T00:00:00Z`,
 });
-const lopsyDocument = (fileName: string, day: number): NewAsset => ({
+const lopsyDocument = (fileName: string, day: number): NewAsset & { readonly kind: 'document' } => ({
   ...photo(fileName, day),
   kind: 'document',
   format: 'lopsy',

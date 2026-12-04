@@ -9,7 +9,7 @@ import { RECIPE_PREFIX, type EntityRecord, type MergeStore, type ChangedEntity }
 import { OverlayMap } from './overlay-map';
 import { exportSettingsFromJson } from '../export/types';
 import { BUILT_IN_EXPORT_PRESETS, BUILT_IN_PREFIX, BUILT_IN_PRESETS } from './presets';
-import { isRecipeGroupId, pipelineFrom, recipeFromPaths, sanitizeRecipeValues } from './recipe';
+import { isRecipeGroupId, pipelineFrom, recipeFromPaths, sanitizeRecipeValues, type Recipe } from './recipe';
 import type {
   Album,
   AlbumMember,
@@ -34,7 +34,7 @@ import { isRecord } from './validate';
 const LABELS: ReadonlySet<string> = new Set<ColorLabel>(COLOR_LABELS);
 
 function field(record: EntityRecord, path: string): Json | undefined {
-  return record.fields.get(path)?.value;
+  return record.fields.value(path);
 }
 
 function str(value: Json | undefined, fallback: string): string {
@@ -55,20 +55,29 @@ function members(record: EntityRecord, set: string): string[] {
   return out.sort();
 }
 
+/** Whether `value` has exactly these keys, so the stored object can be the view's own (loads share them). */
+function hasKeys(value: Readonly<Record<string, unknown>>, count: number): boolean {
+  let n = 0;
+  for (const key in value) if (Object.prototype.hasOwnProperty.call(value, key)) n += 1;
+  return n === count;
+}
+
 function camera(value: Json | undefined): CameraInfo | null {
   if (!isRecord(value) || typeof value.make !== 'string' || typeof value.model !== 'string') return null;
-  return { make: value.make, model: value.model };
+  return hasKeys(value, 2) ? (value as unknown as CameraInfo) : { make: value.make, model: value.model };
 }
 
 function exposure(value: Json | undefined): ExposureInfo | null {
   if (!isRecord(value)) return null;
   const v = value as Readonly<Record<string, Json>>;
-  return {
+  const out: ExposureInfo = {
     iso: numOrNull(v.iso),
     shutter: strOrNull(v.shutter),
     aperture: numOrNull(v.aperture),
     focalLength: numOrNull(v.focalLength),
   };
+  const same = out.iso === v.iso && out.shutter === v.shutter && out.aperture === v.aperture && out.focalLength === v.focalLength;
+  return same && hasKeys(v, 4) ? (value as unknown as ExposureInfo) : out;
 }
 
 function gps(value: Json | undefined): GpsInfo | null {
@@ -102,9 +111,11 @@ function rating(value: Json | undefined): Rating {
 
 /**
  * The asset, or null when it is not one this build can honestly show: no
- * file, no primary version, or a kind or format it does not know (written
- * by a newer app; guessing would decode a newer format as a JPEG). Such a
- * record stays in the store, untouched, and shows once the app is updated.
+ * file, no checksum (the originals cache and repair key on it), no primary
+ * version, or a kind or format it does not know (written by a newer app;
+ * guessing would decode a newer format as a JPEG). Such a record stays in
+ * the store, untouched, and shows once the app is updated or the rest of
+ * it arrives. Only a document has a source and a render.
  */
 export function assetFromRecord(id: string, record: EntityRecord): Asset | null {
   const fileId = field(record, 'fileId');
@@ -115,13 +126,14 @@ export function assetFromRecord(id: string, record: EntityRecord): Asset | null 
   if (!isImageFormat(format)) return null;
   const primaryVersionId = field(record, 'primaryVersionId');
   if (typeof primaryVersionId !== 'string' || primaryVersionId === '') return null;
+  const sha256 = field(record, 'sha256');
+  if (typeof sha256 !== 'string' || sha256 === '') return null;
   const label = field(record, 'label');
   const orientation = field(record, 'orientation');
-  return {
+  const rest = {
     id,
-    kind,
     fileId,
-    sha256: str(field(record, 'sha256'), ''),
+    sha256,
     fileName: str(field(record, 'fileName'), ''),
     byteSize: numOrNull(field(record, 'byteSize')) ?? 0,
     format,
@@ -140,8 +152,6 @@ export function assetFromRecord(id: string, record: EntityRecord): Asset | null 
     exposure: exposure(field(record, 'exposure')),
     gps: gps(field(record, 'gps')),
     pairedWith: strOrNull(field(record, 'pairedWith')),
-    source: source(field(record, 'source')),
-    renderFileId: strOrNull(field(record, 'renderFileId')),
     rating: rating(field(record, 'rating')),
     label: typeof label === 'string' && LABELS.has(label) ? (label as ColorLabel) : null,
     setAside: field(record, 'setAside') === true,
@@ -152,6 +162,9 @@ export function assetFromRecord(id: string, record: EntityRecord): Asset | null 
     deleted: field(record, 'deleted') === true,
     originalStatus: originalStatus(field(record, 'originalStatus')),
   };
+  return kind === 'original'
+    ? { ...rest, kind, source: null, renderFileId: null }
+    : { ...rest, kind, source: source(field(record, 'source')), renderFileId: strOrNull(field(record, 'renderFileId')) };
 }
 
 function originalStatus(value: Json | undefined): OriginalStatus {
@@ -160,10 +173,35 @@ function originalStatus(value: Json | undefined): OriginalStatus {
 
 export function recipePathsOf(record: EntityRecord): Record<string, Json> {
   const paths: Record<string, Json> = {};
-  for (const [path, r] of record.fields) {
-    if (path.startsWith(RECIPE_PREFIX)) paths[path.slice(RECIPE_PREFIX.length)] = r.value;
-  }
+  record.fields.forEachValue((value, path) => {
+    if (path.startsWith(RECIPE_PREFIX)) paths[path.slice(RECIPE_PREFIX.length)] = value;
+  });
   return paths;
+}
+
+/** Recipes of a few leaves (a new version: its pipeline alone), shared by every version that has the same ones. */
+const sharedRecipes = new Map<string, Recipe>();
+const SHARED_RECIPE_LEAVES = 4;
+const SHARED_RECIPES_MAX = 256;
+
+/**
+ * The version's recipe. A full recipe is some 2 KB of objects, and most
+ * versions of a large library are unedited, so those with the same few
+ * leaves share one object (recipes are never changed in place).
+ */
+function recipeOf(record: EntityRecord): Recipe {
+  const paths = recipePathsOf(record);
+  const keys = Object.keys(paths);
+  if (keys.length > SHARED_RECIPE_LEAVES) return recipeFromPaths(paths);
+  keys.sort();
+  const key = JSON.stringify(keys.map((k) => [k, paths[k]]));
+  let recipe = sharedRecipes.get(key);
+  if (!recipe) {
+    if (sharedRecipes.size >= SHARED_RECIPES_MAX) sharedRecipes.clear();
+    recipe = recipeFromPaths(paths);
+    sharedRecipes.set(key, recipe);
+  }
+  return recipe;
 }
 
 export function versionFromRecord(id: string, record: EntityRecord): Version | null {
@@ -173,7 +211,7 @@ export function versionFromRecord(id: string, record: EntityRecord): Version | n
     id,
     assetId,
     name: str(field(record, 'name'), ''),
-    recipe: recipeFromPaths(recipePathsOf(record)),
+    recipe: recipeOf(record),
     createdAt: str(field(record, 'createdAt'), ''),
     ...(typeof field(record, 'editedAt') === 'string' ? { editedAt: field(record, 'editedAt') as string } : {}),
     thumb: preview(field(record, 'thumb')),

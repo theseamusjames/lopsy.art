@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ensureLibrary } from './layout';
 import { MemoryLocalStore, type LocalStorePatch } from './local-store';
+import type { StateRow } from './merge-store';
 import { repairLibrary } from './repair';
 import { openLibrary } from './session';
 import { listSnapshots } from './snapshot';
@@ -36,7 +37,7 @@ function photo(n: number): NewAsset {
 /** Every write carrying state fails, as on a nearly full disk. */
 class NearlyFullStore extends MemoryLocalStore {
   override async write(id: string, patch: LocalStorePatch): Promise<void> {
-    if (patch.state) throw new DOMException('full', 'QuotaExceededError');
+    if (patch.rows) throw new DOMException('full', 'QuotaExceededError');
     return super.write(id, patch);
   }
 }
@@ -56,7 +57,7 @@ async function copyInto(target: MemoryLocalStore, source: MemoryLocalStore, libr
     deviceId: s.deviceId,
     nextSeq: s.nextSeq,
     appendOutbox: s.outbox,
-    ...(s.state ? { state: s.state } : {}),
+    ...(s.state ? { rows: s.state.rows as StateRow[], stateComplete: { maxHlc: s.state.maxHlc } } : {}),
     ...(s.sync ? { sync: s.sync } : {}),
     ...(s.layout ? { layout: s.layout } : {}),
   });

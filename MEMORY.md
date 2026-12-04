@@ -1356,3 +1356,21 @@ the session.
   (`commands::develop::RawDevelopJson`, `deny_unknown_fields`): a field
   added to `RawDevelopSettings` must be added there too, which its test
   enforces.
+
+## Photonamous library memory: what an open library holds, and how to measure it
+
+`packages/photos-core/src/library/scale.bench.test.ts` (`LOPSY_BENCH=1`,
+`LOPSY_BENCH_ASSETS=20000` for another size) reports the heap a session
+holds per photo after a forced collection: it turns on V8's `gc` from
+inside the test (`setFlagsFromString('--expose-gc')` then
+`runInNewContext('gc')`), no Node flag needed, and collects again after a
+turn of the event loop. Measure a layer by deserializing from a copy you
+then drop (`structuredClone`), or what it keeps of its input is not
+counted. Facts that keep the heap down (2.12, 8.2 → 2.6 KB a photo):
+an entity keeps its creating op's fields object as it is (never mutate an
+op's `fields` after `emit`); a stamp is the one string `<hlc> <opId>`,
+which compares as the pair does; versions with the same few recipe leaves
+share one `Recipe`, so a recipe from the view must never be changed in
+place; a load shares repeated short strings and small flat objects. The
+device saves the state as one IndexedDB row per entity and history
+(`takeRows`), so a save costs what changed.

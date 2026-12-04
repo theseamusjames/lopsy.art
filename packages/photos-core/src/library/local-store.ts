@@ -3,11 +3,14 @@
  * device): its device ID and next sequence number, the outbox, the merged
  * state it has applied and the sync bookkeeping. Everything except the
  * outbox can be rebuilt from storage; the outbox cannot, so every write
- * that touches it is atomic with the sequence counter.
+ * that touches it is atomic with the sequence counter. The merged state is
+ * one row per entity and per version history (`StateRow`), so a save
+ * writes what changed, not the whole store (2.4).
  */
 
+import { isHlc } from './hlc';
 import { isDeviceId } from './ids';
-import type { SerializedStore } from './merge-store';
+import type { StateRow } from './merge-store';
 import { isVersionVector, type VersionVector } from './snapshot';
 import type { LibraryLayout, OpEnvelope } from './types';
 import { isRecord, validateEnvelope } from './validate';
@@ -38,10 +41,22 @@ export interface StoredLibrary {
   readonly nextSeq: number;
   /** Ops not yet in storage, by seq. */
   readonly outbox: readonly OpEnvelope[];
-  readonly state: SerializedStore | null;
+  /** The saved merged state; null when none is complete (never saved, or a rewrite was cut short). */
+  readonly state: SavedState | null;
   readonly sync: SyncBookkeeping | null;
   /** The library's folders, so it opens while storage is unreachable. */
   readonly layout: LibraryLayout | null;
+}
+
+/** The merged state as saved: its rows, unchecked (`MergeStore.fromRows` checks them), and the clock bound. */
+export interface SavedState {
+  readonly maxHlc: string | null;
+  readonly rows: readonly unknown[];
+}
+
+/** Marks the saved rows as a whole state, held up to `maxHlc`. */
+export interface StateMark {
+  readonly maxHlc: string | null;
 }
 
 /** One atomic change to a library's saved data. Absent parts are left as they are. */
@@ -51,7 +66,16 @@ export interface LocalStorePatch {
   readonly appendOutbox?: readonly OpEnvelope[];
   /** Removes outbox ops with seq at or below this. */
   readonly removeOutboxThrough?: number;
-  readonly state?: SerializedStore;
+  /**
+   * Deletes every saved state row first, and marks the saved state as not
+   * complete until a patch with `stateComplete` lands (a state rebuilt from
+   * storage is written in several transactions).
+   */
+  readonly clearRows?: boolean;
+  /** State rows to put, each replacing the row of its key. */
+  readonly rows?: readonly StateRow[];
+  /** The rows saved now make a whole state. */
+  readonly stateComplete?: StateMark;
   readonly sync?: SyncBookkeeping;
   /** Also makes this the library `lastLayout()` returns. */
   readonly layout?: LibraryLayout;
@@ -99,7 +123,13 @@ export const EMPTY_BOOKKEEPING: SyncBookkeeping = {
   changeCursor: null,
 };
 
-function applyPatch(current: StoredLibrary | null, patch: LocalStorePatch): StoredLibrary {
+interface MemoryLibrary {
+  readonly saved: Omit<StoredLibrary, 'state'>;
+  readonly mark: StateMark | null;
+  readonly rows: Map<string, StateRow>;
+}
+
+function applyPatch(current: Omit<StoredLibrary, 'state'> | null, patch: LocalStorePatch): Omit<StoredLibrary, 'state'> {
   const deviceId = patch.deviceId ?? current?.deviceId;
   if (deviceId === undefined) throw new Error('The first write for a library must set its device ID');
   let outbox = current?.outbox ?? [];
@@ -112,7 +142,6 @@ function applyPatch(current: StoredLibrary | null, patch: LocalStorePatch): Stor
     deviceId,
     nextSeq: patch.nextSeq ?? current?.nextSeq ?? 1,
     outbox,
-    state: patch.state ?? current?.state ?? null,
     sync: patch.sync ?? current?.sync ?? null,
     layout: patch.layout ?? current?.layout ?? null,
   };
@@ -120,7 +149,7 @@ function applyPatch(current: StoredLibrary | null, patch: LocalStorePatch): Stor
 
 /** For tests and for running without persistence. Data is copied in and out, as a real store would. */
 export class MemoryLocalStore implements LocalStore {
-  private readonly libraries = new Map<string, StoredLibrary>();
+  private readonly libraries = new Map<string, MemoryLibrary>();
   private last: string | null = null;
   private readonly markers = new Map<string, string>();
 
@@ -134,21 +163,33 @@ export class MemoryLocalStore implements LocalStore {
   }
 
   async load(libraryId: string): Promise<StoredLibrary | null> {
-    const saved = this.libraries.get(libraryId);
-    return saved ? structuredClone(saved) : null;
+    const library = this.libraries.get(libraryId);
+    if (!library) return null;
+    const state: SavedState | null = library.mark ? { maxHlc: library.mark.maxHlc, rows: [...library.rows.values()] } : null;
+    return structuredClone({ ...library.saved, state });
   }
 
   async write(libraryId: string, patch: LocalStorePatch): Promise<void> {
     if (patch.owner !== undefined && this.markers.get(ownerMarker(libraryId)) !== patch.owner) {
       throw new LibraryTakenOverError();
     }
-    const next = applyPatch(this.libraries.get(libraryId) ?? null, structuredClone(patch));
-    this.libraries.set(libraryId, next);
+    const copy = structuredClone(patch);
+    const current = this.libraries.get(libraryId);
+    const saved = applyPatch(current?.saved ?? null, copy);
+    const rows = current?.rows ?? new Map<string, StateRow>();
+    let mark = current?.mark ?? null;
+    if (copy.clearRows) {
+      rows.clear();
+      mark = null;
+    }
+    for (const row of copy.rows ?? []) rows.set(row.key, row);
+    if (copy.stateComplete) mark = copy.stateComplete;
+    this.libraries.set(libraryId, { saved, mark, rows });
     if (patch.layout) this.last = libraryId;
   }
 
   async lastLayout(): Promise<LibraryLayout | null> {
-    const layout = this.last === null ? null : this.libraries.get(this.last)?.layout;
+    const layout = this.last === null ? null : this.libraries.get(this.last)?.saved.layout;
     return layout ? structuredClone(layout) : null;
   }
 }
@@ -158,7 +199,7 @@ export class MemoryLocalStore implements LocalStore {
  * schema is not migrated: it is discarded and the library read again from
  * storage (its unsent outbox is lost with it).
  */
-export const LOCAL_SCHEMA = 1;
+export const LOCAL_SCHEMA = 2;
 
 const LAYOUT_KEYS = [
   'libraryId',
@@ -216,10 +257,10 @@ function parseBookkeeping(value: unknown): SyncBookkeeping | string {
 /**
  * Checks a library's records as read back from IndexedDB, which another
  * version of the app (or a damaged disk) may have written: the reason it
- * is refused, or the library. The merged state is checked when it is
- * loaded (`MergeStore.deserialize`, which falls back to storage).
+ * is refused, or the library. The state rows are checked when they are
+ * loaded (`MergeStore.fromRows`, which falls back to storage).
  */
-export function parseStoredLibrary(meta: unknown, outbox: readonly unknown[], state: unknown): StoredLibrary | string {
+export function parseStoredLibrary(meta: unknown, outbox: readonly unknown[], rows: readonly unknown[]): StoredLibrary | string {
   if (!isRecord(meta)) return 'meta is not an object';
   if (meta.schema !== LOCAL_SCHEMA) return `schema ${String(meta.schema)} is not ${LOCAL_SCHEMA}`;
   const { deviceId, nextSeq } = meta;
@@ -240,18 +281,27 @@ export function parseStoredLibrary(meta: unknown, outbox: readonly unknown[], st
     if (op.device !== deviceId || (record as { seq?: unknown }).seq !== op.seq) return 'outbox: op belongs to another device or seq';
     ops.push(op);
   }
-  let saved: SerializedStore | null = null;
-  if (state !== undefined && state !== null) {
-    if (!isRecord(state) || !isRecord(state.state)) return 'state is not an object';
-    saved = state.state as unknown as SerializedStore;
+  let state: SavedState | null = null;
+  const mark = meta.state ?? null;
+  if (mark !== null) {
+    if (!isRecord(mark) || (mark.maxHlc !== null && !isHlc(mark.maxHlc))) return 'state mark is invalid';
+    const saved: unknown[] = [];
+    for (const record of rows) {
+      if (!isRecord(record) || !isRecord(record.row)) return 'state row is not an object';
+      saved.push(record.row);
+    }
+    state = { maxHlc: mark.maxHlc, rows: saved };
   }
-  return { deviceId, nextSeq, outbox: ops.sort((a, b) => a.seq - b.seq), state: saved, sync, layout };
+  return { deviceId, nextSeq, outbox: ops.sort((a, b) => a.seq - b.seq), state, sync, layout };
 }
 
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const META = 'meta';
 const OUTBOX = 'outbox';
-const STATE = 'state';
+/** One row per entity and per version history, keyed [libraryId, StateRow.key]. */
+const ROWS = 'rows';
+/** The single-row state of database version 1; deleted on upgrade (no data is carried over). */
+const OLD_STATE = 'state';
 
 interface MetaRecord {
   /** `LOCAL_SCHEMA` when written. */
@@ -263,6 +313,8 @@ interface MetaRecord {
   readonly layout?: LibraryLayout | null;
   /** When `layout` was last saved (ms), to find the last library opened. */
   readonly layoutSavedAt?: number;
+  /** Set when the saved rows make a whole state; null while none is complete. */
+  readonly state?: StateMark | null;
 }
 
 /** Markers share the meta store under keys no library ID can take (library IDs are UUIDs). */
@@ -279,9 +331,16 @@ interface OutboxRecord {
   readonly op: OpEnvelope;
 }
 
-interface StateRecord {
+interface RowRecord {
   readonly libraryId: string;
-  readonly state: SerializedStore;
+  readonly key: string;
+  readonly row: StateRow;
+}
+
+/** Every state row of a library. */
+function rowRange(libraryId: string): IDBKeyRange {
+  // Array keys sort after strings, so [id, []] is above every [id, key].
+  return IDBKeyRange.bound([libraryId, ''], [libraryId, []]);
 }
 
 function promised<T>(request: IDBRequest<T>): Promise<T> {
@@ -314,17 +373,17 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async load(libraryId: string): Promise<StoredLibrary | null> {
-    const tx = await this.transaction([META, OUTBOX, STATE], 'readonly');
+    const tx = await this.transaction([META, OUTBOX, ROWS], 'readonly');
     const done = completed(tx);
     const range = IDBKeyRange.bound([libraryId, 0], [libraryId, Number.MAX_SAFE_INTEGER]);
-    const [metaResult, outboxResult, stateResult] = await Promise.all([
+    const [metaResult, outboxResult, rowResults] = await Promise.all([
       promised(tx.objectStore(META).get(libraryId)),
       promised(tx.objectStore(OUTBOX).getAll(range)),
-      promised(tx.objectStore(STATE).get(libraryId)),
+      promised(tx.objectStore(ROWS).getAll(rowRange(libraryId))),
     ]);
     await done;
     if (metaResult === undefined) return null;
-    const parsed = parseStoredLibrary(metaResult, outboxResult as unknown[], stateResult);
+    const parsed = parseStoredLibrary(metaResult, outboxResult as unknown[], rowResults as unknown[]);
     if (typeof parsed !== 'string') return parsed;
     console.warn(`Discarding the library saved on this device (${parsed}); reading it again from storage`);
     await this.discard(libraryId);
@@ -333,11 +392,11 @@ export class IndexedDbLocalStore implements LocalStore {
 
   /** Deletes everything saved for a library, so a fresh copy is made from storage. */
   private async discard(libraryId: string): Promise<void> {
-    const tx = await this.transaction([META, OUTBOX, STATE], 'readwrite');
+    const tx = await this.transaction([META, OUTBOX, ROWS], 'readwrite');
     const done = completed(tx);
     tx.objectStore(META).delete(libraryId);
     tx.objectStore(OUTBOX).delete(IDBKeyRange.bound([libraryId, 0], [libraryId, Number.MAX_SAFE_INTEGER]));
-    tx.objectStore(STATE).delete(libraryId);
+    tx.objectStore(ROWS).delete(rowRange(libraryId));
     await done;
   }
 
@@ -374,7 +433,7 @@ export class IndexedDbLocalStore implements LocalStore {
   }
 
   async write(libraryId: string, patch: LocalStorePatch): Promise<void> {
-    const tx = await this.transaction([META, OUTBOX, STATE], 'readwrite');
+    const tx = await this.transaction([META, OUTBOX, ROWS], 'readwrite');
     const done = completed(tx);
     try {
       const metaStore = tx.objectStore(META);
@@ -397,6 +456,7 @@ export class IndexedDbLocalStore implements LocalStore {
         sync: patch.sync ?? current?.sync ?? null,
         layout: patch.layout ?? current?.layout ?? null,
         layoutSavedAt: patch.layout ? Date.now() : (current?.layoutSavedAt ?? 0),
+        state: patch.stateComplete ?? (patch.clearRows ? null : (current?.state ?? null)),
       };
       metaStore.put(meta);
       const outbox = tx.objectStore(OUTBOX);
@@ -407,9 +467,11 @@ export class IndexedDbLocalStore implements LocalStore {
         const record: OutboxRecord = { libraryId, seq: op.seq, op };
         outbox.put(record);
       }
-      if (patch.state) {
-        const record: StateRecord = { libraryId, state: patch.state };
-        tx.objectStore(STATE).put(record);
+      const rows = tx.objectStore(ROWS);
+      if (patch.clearRows) rows.delete(rowRange(libraryId));
+      for (const row of patch.rows ?? []) {
+        const record: RowRecord = { libraryId, key: row.key, row };
+        rows.put(record);
       }
     } catch (error) {
       // All or nothing: a patch that fails part way must not leave half its writes.
@@ -457,7 +519,8 @@ export class IndexedDbLocalStore implements LocalStore {
         const db = request.result;
         if (!db.objectStoreNames.contains(META)) db.createObjectStore(META, { keyPath: 'libraryId' });
         if (!db.objectStoreNames.contains(OUTBOX)) db.createObjectStore(OUTBOX, { keyPath: ['libraryId', 'seq'] });
-        if (!db.objectStoreNames.contains(STATE)) db.createObjectStore(STATE, { keyPath: 'libraryId' });
+        if (db.objectStoreNames.contains(OLD_STATE)) db.deleteObjectStore(OLD_STATE);
+        if (!db.objectStoreNames.contains(ROWS)) db.createObjectStore(ROWS, { keyPath: ['libraryId', 'key'] });
       };
       request.onsuccess = () => {
         const db = request.result;

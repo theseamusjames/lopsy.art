@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Download, type Page } from './test';
-import { openHarness, waitForReady } from './harness';
+import { fullSizeLoads, openHarness, waitForReady } from './harness';
 import { generatedJpeg, importFiles, tiles } from './library';
 import { setMaskValue } from './masks';
 import { chooseExportDestination, exportTab, startExport } from './export-dialog';
@@ -138,15 +138,9 @@ test('a full-size export from the working image matches the export renderer’s'
   log('ready');
   await makeEdits(page);
 
-  // From the working image: it loads the full size first.
+  // From the working image: the export renderer's hidden engine loads the full size for the file (D2); the screen's
+  // engine keeps its working image and shows no load.
   await expect(page.getByTestId('loading-badge')).toHaveCount(0);
-  await page.evaluate(() => {
-    const seen = { isLoadingFull: false };
-    (window as unknown as { __loadedFull: typeof seen }).__loadedFull = seen;
-    new MutationObserver(() => {
-      if (document.querySelector('[data-testid="loading-badge"]')?.textContent === 'Loading full resolution…') seen.isLoadingFull = true;
-    }).observe(document.body, { subtree: true, childList: true, characterData: true });
-  });
   await page.getByTestId('edit-view').getByRole('button', { name: 'Export', exact: true }).click();
   await page.waitForFunction(() => (window.__photosHarness?.exports.length ?? 0) > 0, undefined, { timeout: 300_000 });
   const editBytes = await page.evaluate(async () => {
@@ -158,7 +152,7 @@ test('a full-size export from the working image matches the export renderer’s'
     return btoa(binary);
   });
   log('Edit view export');
-  expect(await page.evaluate(() => (window as unknown as { __loadedFull: { isLoadingFull: boolean } }).__loadedFull.isLoadingFull)).toBe(true);
+  expect(await fullSizeLoads(page)).toEqual({ started: 0, loaded: 0 });
 
   // The export renderer: the library's Export, from the Edit view, the same JPEG quality, full size.
   await page.goto('/');

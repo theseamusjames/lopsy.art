@@ -21,7 +21,7 @@ import {
 import { isStorageError } from '../storage/errors';
 import { notifyAll } from '../listeners';
 import { EMPTY_BOOKKEEPING, ownerMarker, type LocalStore, type SyncBookkeeping } from './local-store';
-import { MergeStore, type RecipeWrite } from './merge-store';
+import { MergeStore, stampOpId, type RecipeWrite } from './merge-store';
 import { exportSettingsFromJson, exportSettingsProblem, type ExportSettings } from '../export/types';
 import { BUILT_IN_PREFIX, isStarterExportPreset, isStarterPreset, PresetTooLargeError, presetFits } from './presets';
 import { isNewerPipeline, NewerPipelineError } from './pipeline';
@@ -669,10 +669,10 @@ class Session implements PhotosLibrarySession {
     const record = this.merge.get(entry.kind, entry.id);
     if (entry.t === 'member') {
       const reg = record?.sets.get(entry.set)?.get(entry.member);
-      return reg ? { value: reg.present, ours: this.libOps.has(reg.opId) } : { value: false, ours: true };
+      return reg ? { value: reg.present, ours: this.libOps.has(stampOpId(reg.stamp)) } : { value: false, ours: true };
     }
     const reg = record?.fields.get(entry.path);
-    return reg ? { value: reg.value, ours: this.libOps.has(reg.opId) } : { value: null, ours: true };
+    return reg ? { value: reg.value, ours: this.libOps.has(stampOpId(reg.stamp)) } : { value: null, ours: true };
   }
 
   /**
@@ -1510,9 +1510,13 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
     let merge: MergeStore | null = null;
     let bookkeeping: SyncBookkeeping;
     let outbox: readonly OpEnvelope[] = [];
+    // Set when the store does not come from the device's saved rows: the first save writes it all.
+    let stateUnsaved = false;
     const fromStorage = async () => {
       const fresh = online ? await bootstrap(adapter, layout, store) : { merge: new MergeStore(), bookkeeping: EMPTY_BOOKKEEPING };
       snapshotLoaded = true;
+      stateUnsaved = true;
+      fresh.merge.markAllDirty();
       return fresh;
     };
     if (saved) {
@@ -1523,7 +1527,7 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
       nextSeq = Math.max(saved.nextSeq, maxOutbox + 1, bookkeeping.flushedSeq + 1);
       if (saved.state) {
         try {
-          merge = MergeStore.deserialize(saved.state);
+          merge = MergeStore.fromRows(saved.state.rows, saved.state.maxHlc);
         } catch (error) {
           console.warn('Saved library state is unreadable; reloading from storage', error);
         }
@@ -1541,7 +1545,9 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
       const fresh = await fromStorage();
       merge = fresh.merge;
       bookkeeping = fresh.bookkeeping;
-      await store.write(layout.libraryId, { deviceId, nextSeq, state: merge.serialize(), sync: bookkeeping, layout, owner });
+      // The state itself is saved by the first sync (in transactions of its own size); until then a
+      // reload builds it from storage again.
+      await store.write(layout.libraryId, { deviceId, nextSeq, sync: bookkeeping, layout, owner });
     }
 
     const clock = new HybridClock(deviceId, now);
@@ -1581,6 +1587,7 @@ export async function openLibrary(options: OpenLibraryOptions): Promise<PhotosLi
           owner,
           bookkeeping,
           outbox,
+          stateUnsaved,
           now,
           stamp: () => clock.now(),
           snapshotEvery: options.snapshotEvery ?? DEFAULT_SNAPSHOT_EVERY,

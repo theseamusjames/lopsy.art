@@ -5,6 +5,8 @@ declare global {
     /** Recorded by src/edit/EditHarness/EditHarness.tsx. */
     __photosHarness?: {
       readonly previews: { readonly recipeHash: string; readonly thumb: Blob; readonly screen: Blob }[];
+      /** The hash of the recipe on show, as a preview of it carries (EditHarness). */
+      readonly recipeHash?: string | null;
       readonly exports: { readonly blob: Blob; readonly fileName: string }[];
       readonly steps: string[];
       readonly lopsyPngs: ArrayBuffer[];
@@ -161,9 +163,19 @@ export async function waitForPreview(page: Page, count: number, timeout = 60_000
  * After edits made in quick succession: waits for a preview past `count`,
  * then for the edit to settle, and answers the index of the last preview.
  */
-export async function settledPreview(page: Page, count: number): Promise<number> {
-  await waitForPreview(page, count);
-  await page.waitForTimeout(2500);
+export async function settledPreview(page: Page, count: number, timeout = 60_000): Promise<number> {
+  await waitForPreview(page, count, timeout);
+  // The newest preview is of the edit on show: an earlier edit's render can land after the one asked for, and a
+  // fixed wait was too short on a loaded CI runner (linear-tone read the preview from before the change).
+  await page.waitForFunction(
+    () => {
+      const harness = window.__photosHarness;
+      const last = harness?.previews.at(-1);
+      return !harness?.recipeHash || last?.recipeHash === harness.recipeHash;
+    },
+    undefined,
+    { timeout },
+  );
   return (await previewCount(page)) - 1;
 }
 

@@ -450,7 +450,7 @@ describe('device persistence', () => {
     const saved = await store.load(a.libraryId);
     expect(saved?.outbox).toEqual([]);
     expect(saved?.sync?.flushedSeq).toBe(2);
-    expect(saved?.state?.entities.length).toBe(2);
+    expect(saved?.state?.rows.length).toBe(2);
     expect(saved?.nextSeq).toBe(3);
   });
 });

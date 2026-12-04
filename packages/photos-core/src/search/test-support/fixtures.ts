@@ -36,7 +36,7 @@ export function asset(overrides: Partial<Asset> & { edited?: boolean } = {}): As
     primaryVersionId: `v-${id}`,
     deleted: false,
     ...overrides,
-  };
+  } as Asset & { edited?: boolean };
 }
 
 /** A view of the assets, each with a primary version (edited when `edited` is set). */

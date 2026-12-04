@@ -7,8 +7,10 @@
 import { fetchDriveAccountId, GoogleTokenSource } from '../../src/auth/google-token-source';
 import { StaticTokenSource } from '../../test-support/static-token-source';
 import { OpfsBlobCache } from '../../src/cache/opfs-blob-cache';
+import { encodeHlc } from '../../src/library/hlc';
 import { IndexedDbLocalStore } from '../../src/library/local-store';
 import { NoopLibraryLock, WebLocksLibraryLock, type LibraryLockHandle } from '../../src/library/lock';
+import type { StateRow } from '../../src/library/merge-store';
 import { openLibrary } from '../../src/library/session';
 import type { LibrarySession, OpEnvelope } from '../../src/library/types';
 import { sha256Hex } from '../../src/storage/content-hash';
@@ -18,12 +20,17 @@ import { openBrowserStorage } from '../../src/storage/local-folder-adapter';
 
 const KIB = 1024;
 
+/** A setting's state row, as `MergeStore.takeRows` makes them. */
+function row(id: string): StateRow {
+  return { key: `setting/${id}`, stamps: [], entity: { kind: 'setting', id, writes: [], sets: [] } };
+}
+
 function op(seq: number, extra: Record<string, unknown> = {}): OpEnvelope {
   return {
     id: `dev1:${seq}`,
     device: 'dev1',
     seq,
-    hlc: `0000000000${seq}-0000-dev1`,
+    hlc: encodeHlc({ wall: seq, counter: 0, device: 'dev1' }),
     v: 1,
     op: { t: 'set', kind: 'setting', id: 'theme', fields: { value: `v${seq}` } },
     ...extra,
@@ -56,19 +63,35 @@ export const harness = {
     const store = new IndexedDbLocalStore(db);
     await store.write(libraryId, { deviceId: 'dev1', nextSeq: 3, appendOutbox: [op(1), op(2)] });
     await store.write(libraryId, { nextSeq: 4, appendOutbox: [op(3)], removeOutboxThrough: 1 });
+    // State rows: another library's are never touched by this one's clear.
+    await store.write('other-lib', { deviceId: 'dev1', rows: [row('x')], stateComplete: { maxHlc: null } });
+    await store.write(libraryId, { rows: [row('a'), row('b')], stateComplete: { maxHlc: null } });
+    // A rewrite: the clear drops every row and the state is not whole until a patch marks it so.
+    await store.write(libraryId, { clearRows: true, rows: [row('c')] });
+    await store.write(libraryId, { rows: [row('d')], stateComplete: { maxHlc: null } });
     let failedPatch = 'did not fail';
     try {
-      // A function cannot be stored in IndexedDB: the whole patch must roll back, nextSeq included.
-      await store.write(libraryId, { nextSeq: 99, appendOutbox: [op(4, { op: () => undefined })] });
+      // A function cannot be stored in IndexedDB: the whole patch must roll back, nextSeq and the clear included.
+      await store.write(libraryId, { nextSeq: 99, clearRows: true, rows: [row('e')], appendOutbox: [op(4, { op: () => undefined })] });
     } catch (error) {
       failedPatch = error instanceof Error ? error.name : String(error);
     }
     return { failedPatch };
   },
 
-  async localStoreLoad(db: string, libraryId: string): Promise<{ deviceId: string; nextSeq: number; outboxSeqs: number[] } | null> {
+  async localStoreLoad(
+    db: string,
+    libraryId: string,
+  ): Promise<{ deviceId: string; nextSeq: number; outboxSeqs: number[]; stateRows: string[] | null } | null> {
     const saved = await new IndexedDbLocalStore(db).load(libraryId);
-    return saved ? { deviceId: saved.deviceId, nextSeq: saved.nextSeq, outboxSeqs: saved.outbox.map((item) => item.seq) } : null;
+    return saved
+      ? {
+          deviceId: saved.deviceId,
+          nextSeq: saved.nextSeq,
+          outboxSeqs: saved.outbox.map((item) => item.seq),
+          stateRows: saved.state ? saved.state.rows.map((r) => (r as StateRow).key).sort() : null,
+        }
+      : null;
   },
 
   async acquireLock(name: string, steal: boolean): Promise<'granted' | 'busy'> {

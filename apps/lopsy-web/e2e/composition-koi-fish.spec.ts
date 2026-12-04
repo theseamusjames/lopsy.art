@@ -243,7 +243,8 @@ test.describe('Composition: Koi Fish Mid-Century Poster', () => {
   });
 
   test('creates a koi fish poster exercising masks, selections, gradients, and effects', async ({ page }) => {
-    test.setTimeout(300_000);
+    // CI's runners took 4.1 to 5.0 minutes for this on 3 Dec (1.6 minutes on a Mac): 5 timed it out on a slow runner.
+    test.setTimeout(480_000);
 
     // =====================================================================
     // PHASE 1: Create portrait document and fill background with warm teal

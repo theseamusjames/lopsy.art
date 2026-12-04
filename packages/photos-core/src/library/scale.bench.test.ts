@@ -1,10 +1,14 @@
 /**
  * Scale benchmark (spec 11: 50,000 photos). Skipped unless LOPSY_BENCH=1:
  *   LOPSY_BENCH=1 pnpm exec vitest run src/library/scale.bench.test.ts
- * from packages/photos-core. Prints a table of timings and sizes.
+ * from packages/photos-core (LOPSY_BENCH_ASSETS=20000 for another size).
+ * Prints a table of timings and sizes. Heap figures are taken after a
+ * forced collection, so they are what the session holds, not garbage.
  */
 import { describe, expect, it } from "vitest";
 import { MemoryLocalStore } from "./local-store";
+import { MergeStore } from "./merge-store";
+import { ViewCache } from "./view";
 import { openLibrary } from "./session";
 import { decodeSnapshot, encodeSnapshot, listSnapshots } from "./snapshot";
 import { TestAdapter } from "./test-support/test-adapter";
@@ -16,6 +20,24 @@ interface NodeProcess {
 }
 const proc = (globalThis as { process?: NodeProcess }).process;
 const enabled = proc?.env.LOPSY_BENCH === "1";
+
+/** A forced full collection, so heap figures count only what is still held. */
+async function collector(): Promise<() => void> {
+  const v8 = "node:v8";
+  const vm = "node:vm";
+  const { setFlagsFromString } = (await import(/* @vite-ignore */ v8)) as {
+    setFlagsFromString(flags: string): void;
+  };
+  const { runInNewContext } = (await import(/* @vite-ignore */ vm)) as {
+    runInNewContext(code: string): () => void;
+  };
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc");
+  return () => {
+    gc();
+    gc();
+  };
+}
 
 const ASSETS = Number(proc?.env.LOPSY_BENCH_ASSETS ?? 50_000);
 const KEYWORDS = [
@@ -92,9 +114,17 @@ describe.skipIf(!enabled)("scale: 50,000 photos", () => {
   it("builds, edits, syncs, snapshots and reopens a large library", async () => {
     const adapter = new TestAdapter();
     const store = new MemoryLocalStore();
+    const gc = await collector();
+    gc();
     const heap0 = proc!.memoryUsage().heapUsed;
-    const heap = (label: string) =>
-      record(label, mb(proc!.memoryUsage().heapUsed - heap0));
+    // Collected, then again after a turn of the event loop: some garbage is freed only by a later cycle.
+    const held = async () => {
+      gc();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      gc();
+      return proc!.memoryUsage().heapUsed - heap0;
+    };
+    const heap = async (label: string) => record(label, mb(await held()));
     // Each phase runs in its own function so its session can be collected afterwards, as when a tab reloads.
     const build = async (): Promise<string> => {
       const a: LibrarySession = await openLibrary({
@@ -130,7 +160,9 @@ describe.skipIf(!enabled)("scale: 50,000 photos", () => {
             );
         }
       });
-      heap("heap after build");
+      const built = await held();
+      record("heap held by the session after build", mb(built));
+      record("  per photo", `${(built / ASSETS / 1024).toFixed(2)} KB`);
 
       const target = ids[12_345 % ASSETS]!;
       const samples: number[] = [];
@@ -172,12 +204,34 @@ describe.skipIf(!enabled)("scale: 50,000 photos", () => {
       );
       record("largest segment", mb(Math.max(...segments.map((f) => f.size))));
 
-      const saved = await store.load(a.libraryId);
-      const serialized = saved!.state!;
-      record(
-        "saved state on the device (JSON)",
-        mb(JSON.stringify(serialized).length),
-      );
+      const changeSaves: number[] = [];
+      for (let i = 0; i < 20; i++) {
+        a.setMarks([ids[(i * 101) % ASSETS]!.assetId], { rating: ((i % 5) + 1) as 1 | 2 | 3 | 4 | 5 });
+        const start = performance.now();
+        await a.syncNow();
+        changeSaves.push(performance.now() - start);
+      }
+      changeSaves.sort((x, y) => x - y);
+      record("setMarks(1) then syncNow (flush + state save), median", `${changeSaves[10]!.toFixed(1)} ms`);
+
+      const saved = (await store.load(a.libraryId))!.state!;
+      record("saved state rows on the device", `${saved.rows.length}, ${mb(JSON.stringify(saved.rows).length)} of JSON`);
+      const serialized = MergeStore.fromRows(saved.rows, saved.maxHlc).serialize();
+      // What each layer holds on its own: the merge store, then a view over it.
+      await (async () => {
+        const before = await held();
+        // From a copy that is then dropped, as a cold open does: what the store keeps of it counts.
+        const merge = MergeStore.fromRows(structuredClone(saved.rows), saved.maxHlc);
+        const storeOnly = (await held()) - before;
+        const cache = new ViewCache(merge);
+        const afterView = (await held()) - before;
+        record("  merge store alone, per photo", `${(storeOnly / ASSETS / 1024).toFixed(2)} KB`);
+        record("  + view, per photo", `${((afterView - storeOnly) / ASSETS / 1024).toFixed(2)} KB`);
+        void cache.view.assets.size;
+        // What a save of the whole state cost before per-entity rows (2.4): serialize, then the store's clone.
+        await time("whole-state save as before 2.4 (serialize + clone)", () => structuredClone(merge.serialize()));
+      })();
+      record("whole store serialized (JSON)", mb(JSON.stringify(serialized).length));
       const blob = await time("encode snapshot (gzip)", () =>
         encodeSnapshot({
           format: 1,
@@ -194,7 +248,7 @@ describe.skipIf(!enabled)("scale: 50,000 photos", () => {
       return a.libraryId;
     };
     const libraryId = await build();
-    heap("heap after the build session is dropped (not GC-forced)");
+    await heap("heap after the build session is dropped");
 
     await (async () => {
       const writer = await openLibrary({
@@ -211,10 +265,14 @@ describe.skipIf(!enabled)("scale: 50,000 photos", () => {
     })();
 
     await (async () => {
+      const before = await held();
       const cold = await time("cold openLibrary from the local store", () =>
         openLibrary({ adapter, store, autoSync: false }),
       );
       expect(cold.getView().assets.size).toBe(ASSETS);
+      const session = (await held()) - before;
+      record("heap held by a cold-opened session", mb(session));
+      record("  per photo", `${(session / ASSETS / 1024).toFixed(2)} KB`);
       expect(cold.libraryId).toBe(libraryId);
       await cold.close();
     })();
@@ -230,7 +288,7 @@ describe.skipIf(!enabled)("scale: 50,000 photos", () => {
     );
     await time("fresh device: first syncNow", () => fresh.syncNow());
     expect(fresh.getView().assets.size).toBe(ASSETS);
-    heap("heap at end (one fresh session live)");
+    await heap("heap at end (one fresh session live)");
 
     console.warn(
       "\n" + rows.map(([k, v]) => `${k.padEnd(52)} ${v}`).join("\n"),

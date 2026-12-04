@@ -306,8 +306,8 @@ test.describe('Crop', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('crop-tool')).toHaveCount(0);
     await page.getByRole('button', { name: 'Rotate right' }).click();
-    await waitForPreview(page, 1);
-    const turned = await imageStats(page, { kind: 'preview', index: 1, which: 'screen' });
+    // The crop and the turn can each make a preview: the one of the turned crop is the edit on show's.
+    const turned = await imageStats(page, { kind: 'preview', index: await settledPreview(page, 1), which: 'screen' });
     // 640x480 cropped to 3:2 is 640x427; turned, 427x640.
     expect(turned.height).toBe(640);
     expect(Math.abs(turned.width - 427)).toBeLessThanOrEqual(1);
