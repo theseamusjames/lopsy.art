@@ -615,6 +615,18 @@ The tolerance is deliberately loose (0.5–3×) to survive antialiasing
 differences and bounding-box expansion on rotation, but it catches the
 class of bug where the entire texture fills with garbage.
 
+### 15. A Ctrl-click is a right-click on a Mac
+
+For a ⌘/Ctrl mouse gesture (a ruler snap, a thumbnail's alpha select, a
+uniform corner scale), hold `ControlOrMeta`, never `Control`:
+`click({ modifiers: ['ControlOrMeta'] })`, or
+`keyboard.down('ControlOrMeta')` around the mouse calls. On macOS,
+Chromium turns a Ctrl-click into a secondary click. It fires
+`contextmenu` and no `click`, and the canvas context menu's overlay then
+swallows the next drag. CI runs on Linux, so a spec that holds `Control`
+passes there and fails on a Mac, or passes without testing anything.
+`Control` is still right for keyboard shortcuts.
+
 ---
 
 ## Running on the WebGPU engine
