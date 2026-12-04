@@ -27,9 +27,9 @@ async function containerTopLeft(page: Page): Promise<{ left: number; top: number
 async function snapClickTopRuler(page: Page, docX: number): Promise<void> {
   const { top } = await containerTopLeft(page);
   const { x } = await docToScreen(page, docX, 0);
-  await page.keyboard.down('Control');
+  await page.keyboard.down('ControlOrMeta');
   await page.mouse.click(x, top + 6);
-  await page.keyboard.up('Control');
+  await page.keyboard.up('ControlOrMeta');
   await page.waitForTimeout(100);
 }
 
@@ -37,9 +37,9 @@ async function snapClickTopRuler(page: Page, docX: number): Promise<void> {
 async function snapClickLeftRuler(page: Page, docY: number): Promise<void> {
   const { left } = await containerTopLeft(page);
   const { y } = await docToScreen(page, 0, docY);
-  await page.keyboard.down('Control');
+  await page.keyboard.down('ControlOrMeta');
   await page.mouse.click(left + 6, y);
-  await page.keyboard.up('Control');
+  await page.keyboard.up('ControlOrMeta');
   await page.waitForTimeout(100);
 }
 

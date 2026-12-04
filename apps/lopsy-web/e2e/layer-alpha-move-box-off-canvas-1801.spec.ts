@@ -89,7 +89,7 @@ async function selectionFrames(page: Page): Promise<Frames> {
   });
 }
 
-async function dragDoc(page: Page, x0: number, y0: number, x1: number, y1: number, modifier?: 'Control'): Promise<void> {
+async function dragDoc(page: Page, x0: number, y0: number, x1: number, y1: number, modifier?: 'ControlOrMeta'): Promise<void> {
   const a = await docToScreen(page, x0, y0);
   const b = await docToScreen(page, x1, y1);
   await page.mouse.move(a.x, a.y);
@@ -136,7 +136,7 @@ test.describe('Moving a layer-alpha selection frames all the moved pixels (#1801
 
     // ⌘-click the thumbnail: the selection is the disc's on-canvas half.
     await page.locator(`[data-layer-id="${layerId}"]`).locator('[class*="thumbnail"]').first()
-      .click({ modifiers: ['Control'] });
+      .click({ modifiers: ['ControlOrMeta'] });
     await page.waitForTimeout(300);
     const clicked = await selectionFrames(page);
     expect(clicked.selection!.x).toBe(0);

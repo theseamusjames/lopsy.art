@@ -163,7 +163,7 @@ test.describe('Scale a layer pasted from a deleted masked photo (#1414)', () => 
     await page.locator(`[data-layer-id="${pastedId}"]`).click();
     await page.waitForTimeout(100);
     await page.locator(`[data-layer-id="${pastedId}"]`).locator('[class*="thumbnail"]').first()
-      .click({ modifiers: ['Control'] });
+      .click({ modifiers: ['ControlOrMeta'] });
     await page.waitForTimeout(200);
 
     // The pasted piece is the lassoed box of the photo.

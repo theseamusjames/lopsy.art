@@ -23,7 +23,7 @@ async function drag(
   page: Page,
   from: [number, number],
   to: [number, number],
-  opts: { steps?: number; modifier?: 'Control' } = {},
+  opts: { steps?: number; modifier?: 'ControlOrMeta' } = {},
 ): Promise<void> {
   const start = await docToScreen(page, from[0], from[1]);
   const end = await docToScreen(page, to[0], to[1]);
@@ -109,7 +109,7 @@ async function scaleTheBox(page: Page): Promise<string> {
 
   await selectTool(page, 'move');
   // ⌘/Ctrl on a corner handle scales uniformly about the opposite corner.
-  await drag(page, [500, 150], [473, 96], { steps: 12, modifier: 'Control' });
+  await drag(page, [500, 150], [473, 96], { steps: 12, modifier: 'ControlOrMeta' });
   return layerId;
 }
 
