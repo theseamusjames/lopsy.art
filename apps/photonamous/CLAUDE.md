@@ -247,7 +247,9 @@ slow (`isSlow`: it is composited apart from the screen with the engine's
 this a drag at full size queues pictures on the GPU and the browser holds
 the page's own frames, the slider's thumb with them, to the picture's
 rate (`docs/photonamous-setup.md`, "A drag at full size"). A read that
-needs the frame now still draws it (`renderFrameNow`). Do not add per-move
+needs the frame now still draws it (`renderFrameNow`); the hover readout
+does not (`readoutAt` reads the frame as last drawn), and a press on the
+photo drops the read a hover armed. Do not add per-move
 work that only the settled value needs: the histogram and the previews
 already wait out a drag, and so does the resample of the photo's layer
 for Straighten, perspective and the lens corrections (`applyAngle`, below). Tests hold

@@ -23,7 +23,7 @@ import {
   readSceneStatistics as rawReadSceneStatistics,
   rendererName as rawRendererName,
   resumeTask,
-  sampleColor as rawSampleColor,
+  sampleColorLater as rawSampleColorLater,
   sampleMaskReference as rawSampleMaskReference,
   findSpotSource as rawFindSpotSource,
   sampleNeutralWhiteBalance as rawSampleNeutralWhiteBalance,
@@ -59,55 +59,68 @@ function isFreed(engine: Engine): boolean {
 const readbacks = createReadbackQueue<Engine>(resumeTask, isFreed);
 
 /**
- * The pixel readout's one pixel. Nothing is changed with what it reads,
- * so it need not wait its turn.
+ * An export declared with `deferred_readback_export!` is typed `any` in the
+ * glue: on either build it answers its value or a parked command, which
+ * `asyncReadback` waits out (on WebGL its read sits in a pixel-pack buffer
+ * behind a fence until the GPU has caught up, `gpu/webgl/read.rs`). This
+ * gives the value its type back, as Lopsy's `answersLater` does.
  */
-export const sampleColor = readbacks.asyncReadback(rawSampleColor, 'any-time');
+export function answersLater<Args extends [Engine, ...unknown[]], Result>(read: (...args: Args) => unknown): (...args: Args) => Result {
+  return read as (...args: Args) => Result;
+}
+
+/**
+ * The pixel readout's one pixel. Nothing is changed with what it reads,
+ * so it need not wait its turn. Like every statistics read and picker
+ * here, it answers later on both builds: on WebGL its read waits for a
+ * fence instead of blocking on the GPU's backlog (#1897, #1898).
+ */
+export const sampleColor = readbacks.asyncReadback(answersLater<[Engine, number, number, number], Uint8Array>(rawSampleColorLater), 'any-time');
 /**
  * The histogram (4 × 256 bins) of the composite as last rendered. It
  * changes nothing in the document, so it need not wait its turn (the
  * engine's doc comment says to wrap it with 'any-time').
  */
-export const readDevelopHistogram = readbacks.asyncReadback(rawReadDevelopHistogram, 'any-time');
+export const readDevelopHistogram = readbacks.asyncReadback(answersLater<[Engine], Uint32Array>(rawReadDevelopHistogram), 'any-time');
 /**
  * The white balance picker's answer. It composites the layers again to read
  * them, which replaces the frame in the composite, so it waits its turn.
  */
-export const sampleNeutralWhiteBalance = readbacks.asyncReadback(rawSampleNeutralWhiteBalance);
+export const sampleNeutralWhiteBalance = readbacks.asyncReadback(answersLater<[Engine, number, number, number], Float32Array>(rawSampleNeutralWhiteBalance));
 /**
  * The range pickers' answer, `[L, a, b]` of the photo before any edit around
  * a point. It composites the layers again to read them, so it waits its turn.
  */
-export const sampleMaskReference = readbacks.asyncReadback(rawSampleMaskReference);
+export const sampleMaskReference = readbacks.asyncReadback(answersLater<[Engine, number, number, number], Float32Array>(rawSampleMaskReference));
 /**
  * A spot fix's automatic source, `[dx, dy]` in document pixels or empty, chosen
  * on the photo before any edit. It composites the layers again to read them,
  * so it waits its turn.
  */
-export const findSpotSource = readbacks.asyncReadback(rawFindSpotSource);
+export const findSpotSource = readbacks.asyncReadback(answersLater<[Engine, Float32Array | number[]], Float32Array>(rawFindSpotSource));
 /**
  * Auto tone's scene statistics (8 floats). It renders a live frame of the
  * engine's current state and changes nothing in the document, so it need
  * not wait its turn.
  */
-export const readSceneStatistics = readbacks.asyncReadback(rawReadSceneStatistics, 'any-time');
+export const readSceneStatistics = readbacks.asyncReadback(answersLater<[Engine], Float32Array>(rawReadSceneStatistics), 'any-time');
 /**
  * Auto white balance's measurement of a photo that is not RAW (5 floats:
  * the shares measured, then the neutral's linear Rec. 2020 colour). It
  * renders a live frame and changes nothing in the document, so it need not
  * wait its turn.
  */
-export const readSceneNeutral = readbacks.asyncReadback(rawReadSceneNeutral, 'any-time');
+export const readSceneNeutral = readbacks.asyncReadback(answersLater<[Engine], Float32Array>(rawReadSceneNeutral), 'any-time');
 /** Auto's black and white mix (8 floats), from the same scene image: as `readSceneStatistics`, any time. */
-export const readAutoMonochromeMix = readbacks.asyncReadback(rawReadAutoMonochromeMix, 'any-time');
+export const readAutoMonochromeMix = readbacks.asyncReadback(answersLater<[Engine], Float32Array>(rawReadAutoMonochromeMix), 'any-time');
 /**
  * Perspective Auto's lines (31 floats): the photo's layer read small and
  * its straight lines found. It draws no frame and changes nothing in the
  * document, so it need not wait its turn.
  */
-export const detectPerspectiveLines = readbacks.asyncReadback(rawDetectPerspectiveLines, 'any-time');
+export const detectPerspectiveLines = readbacks.asyncReadback(answersLater<[Engine, string, boolean], Float32Array>(rawDetectPerspectiveLines), 'any-time');
 /** The HDR histogram (4 × 256 bins up to a peak). It changes nothing in the document. */
-export const readHdrHistogram = readbacks.asyncReadback(rawReadHdrHistogram, 'any-time');
+export const readHdrHistogram = readbacks.asyncReadback(answersLater<[Engine, number], Uint32Array>(rawReadHdrHistogram), 'any-time');
 /**
  * The last live frame as rendered with the working space (linear Rec. 2020,
  * unclamped f32 RGBA at the document's size), drawn first if stale. It

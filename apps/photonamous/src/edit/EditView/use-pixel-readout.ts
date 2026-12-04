@@ -47,8 +47,14 @@ function createReadoutStore(): ReadoutStore & { readonly set: (next: Reading | n
  * pointer has left is dropped.
  *
  * `onPointerMove` is for a pointer over the photo with no button down;
- * during a gesture (a drag, a crop, a stroke) call `onPointerLeave`, and
+ * when a gesture starts (a press for a drag, a pan, a pinch, a crop or a
+ * stroke) and during it call `onPointerLeave`: a read still waiting for
+ * its time is dropped, so none reaches the engine mid-gesture (#1897), and
  * nothing is read until the pointer hovers again.
+ *
+ * `sample` may answer `'busy'`: the engine cannot read now without drawing
+ * out of the screen's pace. The readout keeps what it shows and asks again
+ * READOUT_MS later, while the pointer stays.
  *
  * `photoKey` names the photo on show: a readout is of one photo, so with
  * another one on show (and while it loads) there is none until the pointer
@@ -58,7 +64,7 @@ function createReadoutStore(): ReadoutStore & { readonly set: (next: Reading | n
  * subscribes to it, so a new colour renders the readout alone.
  */
 export function usePixelReadout(
-  sample: (clientX: number, clientY: number) => Promise<Rgb | null>,
+  sample: (clientX: number, clientY: number) => Promise<Rgb | null | 'busy'>,
   photoKey: string,
 ): {
   store: ReadoutStore;
@@ -69,7 +75,10 @@ export function usePixelReadout(
   const keyRef = useRef(photoKey);
   keyRef.current = photoKey;
   const pointer = useRef<{ x: number; y: number } | null>(null);
+  /** The read waiting for its time; null once it has started. */
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Whether a read is out: one at a time, so reads never pile up. */
+  const isReading = useRef(false);
   const sampleRef = useRef(sample);
   sampleRef.current = sample;
   /** Counts pointer leaves and unmounts: an answer to a read started before one is dropped. */
@@ -84,32 +93,32 @@ export function usePixelReadout(
   );
 
   const read = () => {
+    timer.current = null;
     const at = pointer.current;
-    if (!at) {
-      timer.current = null;
-      return;
-    }
+    if (!at) return;
     const asked = generation.current;
     const key = keyRef.current;
-    // The timer stays set until the read answers, so reads never pile up.
+    isReading.current = true;
     sampleRef
       .current(at.x, at.y)
       .catch(() => null)
       .then((rgb) => {
-        if (generation.current === asked && keyRef.current === key) store.set({ key, rgb });
-      })
-      .finally(() => {
-        timer.current = null;
+        isReading.current = false;
+        if (generation.current !== asked || keyRef.current !== key) return;
+        if (rgb !== 'busy') store.set({ key, rgb });
+        else if (pointer.current && !timer.current) timer.current = setTimeout(read, READOUT_MS);
       });
   };
 
   const onPointerMove = (clientX: number, clientY: number) => {
     pointer.current = { x: clientX, y: clientY };
-    if (timer.current) return;
+    if (timer.current || isReading.current) return;
     timer.current = setTimeout(read, READOUT_MS);
   };
 
   const onPointerLeave = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
     if (pointer.current === null && store.current() === null) return;
     pointer.current = null;
     generation.current += 1;

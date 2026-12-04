@@ -298,6 +298,13 @@ export interface DevelopEngine {
    */
   sampleAt(x: number, y: number, patch?: number): Promise<readonly [number, number, number] | null>;
   /**
+   * The pixel readout's read under a hovering pointer: `sampleAt`'s colour
+   * of the frame as last drawn, never drawing one out of the screen's pace
+   * (#1897). `'busy'` when it cannot read without drawing (on the 8-bit
+   * fallback, while a picture is still to be drawn): ask again later.
+   */
+  readoutAt(x: number, y: number): Promise<readonly [number, number, number] | null | 'busy'>;
+  /**
    * Auto tone for `recipe`: the tone values the engine suggests from its
    * statistics. A read: the engine keeps the recipe `setRecipe` gave it
    * (`recipe` is held for the read alone, the screen's frame kept).

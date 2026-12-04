@@ -16,6 +16,8 @@ export interface RenderCounts {
   /** Renders before a 16-bit readback (PNG, TIFF): none since the engine composites those reads for itself (review 6.3). */
   readback: number;
   histogramReads: number;
+  /** Reads of the pixel under a point (`sampleAt`, and the hover readout's `readoutAt`). */
+  sampleReads: number;
   previewEncodes: number;
   /** Lens passes over the Edit view's photo's whole layer (develop-engine.ts `resampleThroughLens`); a tile's, and an export or preview engine's, are not counted. */
   lensResamples: number;
@@ -26,7 +28,7 @@ export interface RenderCounts {
 export type RenderKind = 'screen' | 'histogram' | 'offscreen' | 'restore' | 'readback';
 
 export function emptyCounts(): RenderCounts {
-  return { screen: 0, histogram: 0, offscreen: 0, restore: 0, readback: 0, histogramReads: 0, previewEncodes: 0, lensResamples: 0, turns: 0 };
+  return { screen: 0, histogram: 0, offscreen: 0, restore: 0, readback: 0, histogramReads: 0, sampleReads: 0, previewEncodes: 0, lensResamples: 0, turns: 0 };
 }
 
 export const renderCounts: RenderCounts = emptyCounts();

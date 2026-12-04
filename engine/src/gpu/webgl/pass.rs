@@ -17,6 +17,7 @@ use web_sys::WebGl2RenderingContext as GL;
 use super::context::GpuContext;
 use super::framebuffer::{FramebufferHandle, FramebufferPool};
 use super::program::{LinkedProgram, ParamSink};
+use super::read::RgbaTexels;
 use super::texture_pool::{TextureHandle, TexturePool};
 use crate::gpu::pass::{Blend, ColorMask, ReadFormat, Scissor, Target};
 use crate::gpu::read::Read;
@@ -92,9 +93,12 @@ impl<'a> GpuRef<'a> {
         };
         self.fbos.attach_texture(self.render_fbo, tex);
         self.fbos.bind(self.render_fbo);
-        let result = self.textures.read_rgba_u16(x, y, w, h);
+        let read = match self.read_texels_later(x, y, w, h) {
+            Some(later) => later.map(RgbaTexels::into_u16),
+            None => Read::ready(self.textures.read_rgba_u16(x, y, w, h)),
+        };
         self.fbos.unbind();
-        Read::ready(result)
+        read
     }
 
     /// Read back `w × h` texels of `texture` starting at `(x, y)` as 32-bit
@@ -105,11 +109,17 @@ impl<'a> GpuRef<'a> {
         let Some(tex) = self.textures.get(texture) else {
             return Read::failed("Texture not found");
         };
+        if let Err(e) = crate::gpu::require_float_pool(self.textures.use_float(), "A float read") {
+            return Read::failed(e);
+        }
         self.fbos.attach_texture(self.render_fbo, tex);
         self.fbos.bind(self.render_fbo);
-        let result = self.textures.read_rgba_f32(x, y, w, h);
+        let read = match self.read_texels_later(x, y, w, h) {
+            Some(later) => later.and_then(RgbaTexels::into_f32),
+            None => Read::ready(self.textures.read_rgba_f32(x, y, w, h)),
+        };
         self.fbos.unbind();
-        Read::ready(result)
+        read
     }
 
     /// Upload `w * h` single-byte values as a temporary R8 texture and run
@@ -227,9 +237,22 @@ impl<'a> GpuRef<'a> {
         };
         self.fbos.attach_texture(self.render_fbo, tex);
         self.fbos.bind(self.render_fbo);
-        let result = self.textures.read_rgba(x, y, w, h);
+        let read = match self.read_texels_later(x, y, w, h) {
+            Some(later) => later.map(RgbaTexels::into_u8),
+            None => Read::ready(self.textures.read_rgba(x, y, w, h)),
+        };
         self.fbos.unbind();
-        Read::ready(result)
+        read
+    }
+
+    /// Inside `gpu::deferred`, the bound framebuffer's texels read into a
+    /// pack buffer behind a fence (`read.rs`); `None` outside it, or when
+    /// that read cannot be started, and the caller reads at once.
+    fn read_texels_later(self, x: i32, y: i32, w: u32, h: u32) -> Option<Read<RgbaTexels>> {
+        if !super::read::is_deferring() {
+            return None;
+        }
+        super::read::read_rgba_later(self.gl, x, y, w, h, self.textures.use_float())
     }
 }
 /// A [`Pass`](crate::gpu::pass::Pass) without its uniform struct's type, so
@@ -333,7 +356,7 @@ impl<'a> RawPass<'a> {
             gl.pixel_storei(GL::PACK_ALIGNMENT, 1);
         }
         let read = if is_deferring {
-            super::read::read_pixels_later(gl, w, h, gl_format, ty, len)
+            super::read::read_pixels_later(gl, 0, 0, w, h, gl_format, ty, len)
         } else {
             let mut pixels = vec![0u8; len];
             gl.read_pixels_with_opt_u8_array(0, 0, w as i32, h as i32, gl_format, ty, Some(&mut pixels))

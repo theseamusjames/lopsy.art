@@ -12,7 +12,7 @@
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-use crate::readback::{read, readback_export};
+use crate::readback::{deferred_readback_export, read, readback_export};
 use crate::Engine;
 
 /// The RAW develop stage: `json` as above without `baseCurve`, which goes
@@ -223,7 +223,7 @@ readback_export! {
     }
 }
 
-readback_export! {
+deferred_readback_export! {
     /// 1024 bins of the displayed result: red 0..=255, green, blue, then
     /// Rec. 709 luminance of the encoded values. With the working space,
     /// of the image rendered for sRGB whatever the screen is, without the
@@ -236,7 +236,7 @@ readback_export! {
     }
 }
 
-readback_export! {
+deferred_readback_export! {
     /// 1024 bins of the HDR rendering, for drawing the region right of
     /// white, with the working space: the image rendered for the HDR canvas
     /// (sRGB primaries, the sRGB curve continued past 1) with highlights up
@@ -270,7 +270,7 @@ pub fn auto_tone(histogram: &[u32], current_json: &str) -> Result<String, JsErro
     lopsy_core::develop_stats::auto_tone_json(histogram, current_json).map_err(|e| JsError::new(&e))
 }
 
-readback_export! {
+deferred_readback_export! {
     /// Scene statistics for `autoToneScene`, with the working space: a
     /// `Float32Array` of 8, the share of pixels counted, then the 1st, 5th,
     /// 25th, 50th, 75th, 95th and 99th percentiles of scene luminance in
@@ -283,7 +283,7 @@ readback_export! {
     }
 }
 
-readback_export! {
+deferred_readback_export! {
     /// Auto white balance's measurement for a photo that is not RAW, with
     /// the working space: a `Float32Array` of 5, the share of the photo
     /// measured, the share of that the estimate rests on, then the neutral's
@@ -297,7 +297,7 @@ readback_export! {
     }
 }
 
-readback_export! {
+deferred_readback_export! {
     /// Auto's black and white mix, with the working space: a
     /// `Float32Array` of 8 whole numbers (−60..60), red, orange, yellow,
     /// green, aqua, blue, purple, magenta, chosen from the colours of the
@@ -309,7 +309,7 @@ readback_export! {
     }
 }
 
-readback_export! {
+deferred_readback_export! {
     /// Automatic perspective's lines: layer `layerId` (the photo's layer as
     /// it is now) read at 1024 pixels on its long edge, its straight edges
     /// found and each family's vanishing point fitted
@@ -516,7 +516,7 @@ pub fn set_canvas_file_output(engine: &mut Engine, color_space: i32) {
     lopsy_engine::commands::develop::set_canvas_file_output(&mut engine.inner, lopsy_engine::commands::develop::gamut_warning_proof(color_space))
 }
 
-readback_export! {
+deferred_readback_export! {
     /// `[temperature, tint]` (recipe units) that make the patch of
     /// `radius` document pixels around (x, y) neutral. Read before the RAW
     /// stage and every adjustment. Wrap with `'any-time'`.
@@ -526,7 +526,7 @@ readback_export! {
     }
 }
 
-readback_export! {
+deferred_readback_export! {
     /// `[L, a, b]` that a range picker selects: brightness (0..1) and
     /// chromaticity of the photo before any edit, averaged over the pixels
     /// within `radius` document pixels of (x, y): the reference the

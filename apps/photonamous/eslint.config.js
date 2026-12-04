@@ -32,6 +32,7 @@ const TWO_TYPED = [
   'rendererName',
   'resumeTask',
   'sampleColor',
+  'sampleColorLater',
   'sampleMaskReference',
   'findSpotSource',
   'sampleNeutralWhiteBalance',

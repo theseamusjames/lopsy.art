@@ -2,7 +2,7 @@
 
 use wasm_bindgen::prelude::*;
 
-use crate::readback::{read, readback_export};
+use crate::readback::{deferred_readback_export, read};
 use crate::Engine;
 
 /// The spot fixes, replacing those set: a run of spots, each `[kind, mode,
@@ -21,7 +21,7 @@ pub fn clear_develop_spots(engine: &mut Engine) {
     lopsy_engine::commands::spots::clear_develop_spots(&mut engine.inner);
 }
 
-readback_export! {
+deferred_readback_export! {
     /// The source offset `[dx, dy]` (document pixels) that best fits the
     /// one spot in `values` (`setDevelopSpots`' layout; its own offset is
     /// ignored), chosen on the photo before any edit; empty when no place
