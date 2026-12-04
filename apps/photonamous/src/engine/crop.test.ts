@@ -3,19 +3,14 @@ import type { QuarterTurns } from '@lopsy/photos-core/library/recipe';
 import {
   ASPECT_PRESETS,
   FULL_RECT,
-  appliedCropSize,
   orientRatio,
   aspectRatio,
   clampRect,
   cropPixels,
   dragCrop,
   fitAspect,
-  inscribedScale,
-  inverseRotation,
   startingAspect,
   levelAngle,
-  rotatedBounds,
-  straightenedCrop,
   fromFramed,
   isFullCrop,
   recipeCrop,
@@ -23,6 +18,10 @@ import {
   type FramingLike,
   type Rect,
 } from './crop';
+import { loadEngineForTests } from './engine-for-tests';
+
+// The frame geometry is the engine's (lopsy_core::frame_geometry): its module, loaded before the cases are built.
+await loadEngineForTests();
 
 function close(a: Rect, b: Rect) {
   expect(a.x).toBeCloseTo(b.x, 9);
@@ -170,72 +169,14 @@ describe('dragCrop', () => {
   });
 });
 
-describe('straighten', () => {
-  it('keeps the whole frame at 0 and shrinks as the angle grows', () => {
-    expect(inscribedScale(640, 480, 0)).toBe(1);
-    const k5 = inscribedScale(640, 480, 5);
-    const k10 = inscribedScale(640, 480, -10);
-    expect(k5).toBeLessThan(1);
-    expect(k10).toBeLessThan(k5);
-  });
-
-  it('fits the inscribed rectangle inside the turned image', () => {
-    const w = 640;
-    const h = 480;
-    for (const deg of [3, 12, 30, -20]) {
-      const k = inscribedScale(w, h, deg);
-      const t = (deg * Math.PI) / 180;
-      for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-        const x = (sx * k * w) / 2;
-        const y = (sy * k * h) / 2;
-        const xr = x * Math.cos(t) + y * Math.sin(t);
-        const yr = -x * Math.sin(t) + y * Math.cos(t);
-        expect(Math.abs(xr)).toBeLessThanOrEqual(w / 2 + 1e-6);
-        expect(Math.abs(yr)).toBeLessThanOrEqual(h / 2 + 1e-6);
-      }
-    }
-  });
-
-  it('keeps a user crop inside the inscribed rectangle', () => {
-    expect(straightenedCrop(null, 0, 640, 480)).toBeNull();
-    const k = inscribedScale(640, 480, 10);
-    const r = straightenedCrop(null, 10, 640, 480);
-    expect(r?.width).toBeCloseTo(k);
-    expect(r?.x).toBeCloseTo((1 - k) / 2);
-    const user = straightenedCrop({ x: 0, y: 0.4, width: 0.5, height: 0.2 }, 10, 640, 480);
-    expect(user?.x).toBeCloseTo((1 - k) / 2);
-    expect(user?.y).toBeCloseTo(0.4);
-  });
-
-  it('builds the inverse turn and the turned bounds', () => {
-    expect(Array.from(inverseRotation(0)).map((v) => v + 0)).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
-    const r = rotatedBounds(100, 50, 90);
-    expect(r.width).toBe(50);
-    expect(r.height).toBe(100);
-    expect(r.x).toBe(25);
-  });
-
+// The straightened frame's maths (inscribed rectangle, turned bounds, the applied crop) is tested
+// where it lives: engine/core/src/frame_geometry.rs.
+describe('levelAngle', () => {
   it('levels a drawn line', () => {
     expect(levelAngle({ x: 0, y: 0 }, { x: 100, y: 10 })).toBeCloseTo(-5.71, 1);
     expect(levelAngle({ x: 0, y: 0 }, { x: 100, y: -10 })).toBeCloseTo(5.71, 1);
     expect(levelAngle({ x: 0, y: 0 }, { x: 5, y: 100 })).toBeCloseTo(2.86, 1);
     expect(levelAngle({ x: 0, y: 0 }, { x: 0, y: 0 })).toBe(0);
-  });
-});
-
-describe('appliedCropSize', () => {
-  it('is the crop in pixels of the size given', () => {
-    expect(appliedCropSize({ x: 0.25, y: 0.25, width: 0.25, height: 0.25 }, 0, 7728, 5152)).toEqual({ width: 1932, height: 1288 });
-    expect(appliedCropSize(null, 0, 7728, 5152)).toEqual({ width: 7728, height: 5152 });
-  });
-
-  it('takes in the straighten, as the layout does', () => {
-    const k = inscribedScale(6000, 4000, 10);
-    const whole = appliedCropSize(null, 10, 6000, 4000);
-    expect(whole.width).toBe(Math.round(((1 + k) / 2) * 6000) - Math.round(((1 - k) / 2) * 6000));
-    expect(whole.width).toBeLessThan(6000);
-    // A small crop in the middle is inside the inscribed frame: kept as it is.
-    expect(appliedCropSize({ x: 0.4, y: 0.4, width: 0.2, height: 0.2 }, 10, 6000, 4000)).toEqual({ width: 1200, height: 800 });
   });
 });
 

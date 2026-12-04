@@ -27,7 +27,7 @@ pub fn add_layer(engine: &mut EngineInner, desc: LayerDesc) -> Result<(), String
     if !engine.layer_stack.iter().any(|l| l.id == desc.id) {
         engine.layer_stack.push(desc);
     } else {
-        update_layer(engine, desc);
+        update_layer(engine, desc)?;
     }
     // Adding a layer invalidates any cached group pre-adjustment scratch:
     // a new child might belong to a group whose composited children were
@@ -38,6 +38,7 @@ pub fn add_layer(engine: &mut EngineInner, desc: LayerDesc) -> Result<(), String
 }
 
 pub fn remove_layer(engine: &mut EngineInner, layer_id: &str) {
+    crate::photo::forget(engine, layer_id);
     if let Some(tex) = engine.layer_textures.remove(layer_id) {
         engine.texture_pool.release(tex);
     }
@@ -51,7 +52,9 @@ pub fn remove_layer(engine: &mut EngineInner, layer_id: &str) {
     engine.groups.pre_adj_valid = false;
 }
 
-pub fn update_layer(engine: &mut EngineInner, desc: LayerDesc) {
+/// Replaces a layer's descriptor. A layer the document does not hold is
+/// refused, changing nothing (review 9.18): it was taken as done before.
+pub fn update_layer(engine: &mut EngineInner, desc: LayerDesc) -> Result<(), String> {
     // When a float is active on this layer, the engine has expanded
     // the texture to doc size and updated x/y/width/height to match.
     // Preserve these so that syncLayers (pushing content dimensions
@@ -59,17 +62,17 @@ pub fn update_layer(engine: &mut EngineInner, desc: LayerDesc) {
     // A multi-layer transform re-places its layers' textures the same way.
     let is_float_layer = engine.float.layer_id.as_deref() == Some(desc.id.as_str())
         || crate::document::layer_transform_gpu::is_in_layer_transform(engine, &desc.id);
-    if let Some(existing) = engine.layer_stack.iter_mut().find(|l| l.id == desc.id) {
-        if is_float_layer {
-            let (px, py, pw, ph) = (existing.x, existing.y, existing.width, existing.height);
-            *existing = desc;
-            existing.x = px;
-            existing.y = py;
-            existing.width = pw;
-            existing.height = ph;
-        } else {
-            *existing = desc;
-        }
+    let existing = engine.layer_stack.iter_mut().find(|l| l.id == desc.id)
+        .ok_or_else(|| format!("No layer {} in the document", desc.id))?;
+    if is_float_layer {
+        let (px, py, pw, ph) = (existing.x, existing.y, existing.width, existing.height);
+        *existing = desc;
+        existing.x = px;
+        existing.y = py;
+        existing.width = pw;
+        existing.height = ph;
+    } else {
+        *existing = desc;
     }
     // #663: any descriptor change (effects, visibility, opacity, blend mode,
     // position, ...) invalidates any cached group pre-adjustment scratch.
@@ -78,18 +81,28 @@ pub fn update_layer(engine: &mut EngineInner, desc: LayerDesc) {
     // switched.
     engine.needs_recomposite = true;
     engine.groups.pre_adj_valid = false;
+    Ok(())
 }
 
-pub fn set_layer_order(engine: &mut EngineInner, order: &[String]) {
+/// Puts the layers in `order`, bottom first; a layer left out is dropped
+/// from the stack (its texture stays until it is removed). An id the
+/// document does not hold, or one named twice, refuses the whole order,
+/// changing nothing (review 9.18): an unknown id was skipped silently
+/// before, which hid a layer the host thought it had added.
+pub fn set_layer_order(engine: &mut EngineInner, order: &[String]) -> Result<(), String> {
     let mut new_stack = Vec::with_capacity(order.len());
-    for id in order {
-        if let Some(pos) = engine.layer_stack.iter().position(|l| l.id == *id) {
-            new_stack.push(engine.layer_stack[pos].clone());
+    for (i, id) in order.iter().enumerate() {
+        if order[..i].contains(id) {
+            return Err(format!("Layer {id} is named twice in the layer order"));
         }
+        let desc = engine.layer_stack.iter().find(|l| l.id == *id)
+            .ok_or_else(|| format!("The layer order names {id}, which the document does not hold"))?;
+        new_stack.push(desc.clone());
     }
     engine.layer_stack = new_stack;
     engine.needs_recomposite = true;
     engine.groups.pre_adj_valid = false;
+    Ok(())
 }
 
 /// Ensure a layer texture exists at the given size, then run a closure to upload data.
@@ -189,8 +202,11 @@ pub fn upload_pixels_f32_rect(
 /// from the top) lies in the frame, and `window` where the texture does,
 /// both in frame pixels. Their intersection is written at its place in the
 /// texture; the rest of the texture is left as it is, so the window fills
-/// band by band. A band outside the window changes nothing, the texture
-/// included, and is not an error.
+/// band by band. A band outside the window is refused, the texture
+/// unchanged: the bands of a window are planned to cross it
+/// (`lopsy_core::raw::window::plan`), so one that misses it is a reply
+/// meant for another window or another frame (review 1.15), which would
+/// otherwise leave rows missing with no error.
 pub fn upload_pixels_f32_window(engine: &mut EngineInner, layer_id: &str, window: Rect, band: Rect, data: &[f32]) -> Result<(), String> {
     let expected = band.width as usize * band.height as usize * 4;
     if data.len() != expected {
@@ -207,7 +223,10 @@ pub fn upload_pixels_f32_window(engine: &mut EngineInner, layer_id: &str, window
     let (Some((x0, x1)), Some((y0, y1))) =
         (span(window.x, window.width, band.x, band.width), span(window.y, window.height, band.y, band.height))
     else {
-        return Ok(());
+        return Err(format!(
+            "The {}x{} band at ({}, {}) is outside the {}x{} window at ({}, {})",
+            band.width, band.height, band.x, band.y, window.width, window.height, window.x, window.y
+        ));
     };
     let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
     let (band_col, band_row) = ((x0 - i64::from(band.x)) as usize, (y0 - i64::from(band.y)) as usize);
@@ -1752,7 +1771,7 @@ pub const EMPTY_SNAPSHOT: u32 = u32::MAX;
 /// Copy `src` into `dst` (both `w × h`) texel for texel. Undo snapshots
 /// must come back bit-exact, which a filtered blit does not guarantee on a
 /// large texture (#1741).
-fn copy_texture_exact(engine: &EngineInner, src: TextureHandle, dst: TextureHandle, w: u32, h: u32) {
+pub(crate) fn copy_texture_exact(engine: &EngineInner, src: TextureHandle, dst: TextureHandle, w: u32, h: u32) {
     let _ = engine.pass(&engine.shaders.copy_exact, ())
         .texture("u_tex", src)
         .viewport(0, 0, w as i32, h as i32)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { QuarterTurns } from '@lopsy/photos-core/library/recipe';
-import { appliedCropSize, cropPixels, straightenedCrop, type Rect } from './crop';
+import { cropPixels, type Rect } from './crop';
 import { applyAffine, invertAffine, lensSettings, unframeAffine } from './lens';
 import {
   DEFAULT_FOCAL,
@@ -14,7 +14,6 @@ import {
   geometryFromSource,
   geometryToSource,
   guideKind,
-  INNER_INSET,
   innerRect,
   isPerspectiveIdentity,
   largestRectIn,
@@ -33,8 +32,15 @@ import {
 } from './perspective';
 import type { Framing } from './recipe-to-adjustments';
 import type { Size } from './viewport';
+import { loadEngineForTests } from './engine-for-tests';
+
+// The frame geometry is the engine's (lopsy_core::frame_geometry): its module, loaded before the cases are built.
+await loadEngineForTests();
+
 
 const NO_FRAMING: Framing = { rotate: 0, flipH: false };
+/** Pixels each end of the inner rectangle's shorter side gives up (the engine's `frame_geometry::INNER_INSET`). */
+const INNER_INSET = 2;
 
 const ALL: Framing[] = ([0, 90, 180, 270] as QuarterTurns[]).flatMap((rotate) => [
   { rotate, flipH: false },
@@ -117,18 +123,6 @@ describe('without perspective', () => {
     }
     // The literal identity at 0°, not a turn by zero.
     expect(geometryToSource(null, 0, { width: 6000, height: 4000 })).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
-  });
-
-  it('crops exactly as Straighten alone does', () => {
-    const rects: (Rect | null)[] = [null, { x: 0, y: 0, width: 1, height: 1 }, { x: 0.1, y: 0.2, width: 0.5, height: 0.4 }, { x: 0, y: 0.45, width: 0.02, height: 0.1 }];
-    for (const rect of rects) {
-      for (const angle of [0, 2.5, -10, 45]) {
-        for (const [w, h] of [[6000, 4000], [301, 999], [1, 1]] as const) {
-          expect(geometryCrop(rect, null, angle, w, h)).toEqual(straightenedCrop(rect, angle, w, h));
-          expect(geometryCropSize(rect, null, angle, w, h)).toEqual(appliedCropSize(rect, angle, w, h));
-        }
-      }
-    }
   });
 
   it('is the identity when both values are 0, whatever the focal length', () => {

@@ -2,6 +2,10 @@ import { expect, tabKey, test, type Locator, type Page } from './test';
 import { harnessSteps, imageStats, openGeneratedImage, openGeneratedImages, openHarness, waitForReady } from './harness';
 import { framesPass, holdPictures, isScreenCurrent, readHistogram, renderCount, screenRenders } from './screen-pictures';
 import { PERSPECTIVE_NONE, solveGuides, type GuideLine } from '../src/engine/perspective';
+import { loadEngineForTests } from '../src/engine/engine-for-tests';
+
+// The frame geometry this spec works out is the engine's (lopsy_core::frame_geometry): its module, in Node.
+await loadEngineForTests();
 
 /**
  * The Perspective section of the Edit panel and its guides tool, as a

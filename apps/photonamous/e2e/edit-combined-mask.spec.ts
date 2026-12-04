@@ -18,7 +18,12 @@ import {
   type Region,
   type Rgb,
 } from './mask-probe';
-import { straightenedCrop, toFramed, type Rect } from '../src/engine/crop';
+import { toFramed, type Rect } from '../src/engine/crop';
+import { geometryCrop } from '../src/engine/perspective';
+import { loadEngineForTests } from '../src/engine/engine-for-tests';
+
+// The frame geometry this spec works out is the engine's (lopsy_core::frame_geometry): its module, in Node.
+await loadEngineForTests();
 
 /**
  * Masks made of several components (app-design section 3): the list in an
@@ -188,7 +193,7 @@ async function shownAt(page: Page, p: PhotoPoint, size: { readonly width: number
   const dy = framed.y * h - h / 2;
   const x = w / 2 + dx * Math.cos(t) - dy * Math.sin(t);
   const y = h / 2 + dx * Math.sin(t) + dy * Math.cos(t);
-  const crop = straightenedCrop(framing.crop ? toFramed(framing.crop, framing) : null, framing.angle, w, h) ?? { x: 0, y: 0, width: 1, height: 1 };
+  const crop = geometryCrop(framing.crop ? toFramed(framing.crop, framing) : null, null, framing.angle, w, h) ?? { x: 0, y: 0, width: 1, height: 1 };
   return { x: (x - crop.x * w) / (crop.width * w), y: (y - crop.y * h) / (crop.height * h) };
 }
 

@@ -18,6 +18,7 @@ pub mod layouts;
 pub mod magnetic_lasso;
 pub mod overlay;
 pub mod paint;
+pub mod photo;
 pub mod psd;
 pub mod raf;
 pub mod raw;

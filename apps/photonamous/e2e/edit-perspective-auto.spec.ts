@@ -1,6 +1,10 @@
 import { expect, test, type Locator, type Page } from './test';
 import { harnessSteps, openFlatImage, openHarness, waitForReady } from './harness';
 import { solveAuto, type DetectedFamily } from '../src/engine/perspective-auto';
+import { loadEngineForTests } from '../src/engine/engine-for-tests';
+
+// The frame geometry this spec works out is the engine's (lopsy_core::frame_geometry): its module, in Node.
+await loadEngineForTests();
 
 /**
  * Perspective's Auto as a person uses it (src/edit/PerspectiveAutoMenu,

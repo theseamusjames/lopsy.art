@@ -23,6 +23,10 @@ import { cropPixels } from '../src/engine/crop';
 import { editedSize } from '../src/engine/framing-geometry';
 import { applyHomography, geometryCrop, geometryToSource, tiltOf, type Perspective } from '../src/engine/perspective';
 import type { Recipe } from '@lopsy/photos-core/library/recipe';
+import { loadEngineForTests } from '../src/engine/engine-for-tests';
+
+// The frame geometry this spec works out is the engine's (lopsy_core::frame_geometry): its module, in Node.
+await loadEngineForTests();
 
 /**
  * Perspective correction (the recipe's `framing.perspective`;

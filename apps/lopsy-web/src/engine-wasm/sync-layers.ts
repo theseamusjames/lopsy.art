@@ -466,8 +466,11 @@ export function syncLayers(
   }
   tracked.layerIds = currentIds;
 
-  // Sync layer order
-  const orderJson = JSON.stringify(layerOrder);
+  // Sync layer order. The engine refuses an order that names a layer it
+  // does not hold, so only the layers it holds are sent: one whose add
+  // failed joins the order once it is added.
+  const held = tracked.layerIds;
+  const orderJson = JSON.stringify(layerOrder.every((id) => held.has(id)) ? layerOrder : layerOrder.filter((id) => held.has(id)));
   if (tracked.layerOrder !== orderJson) {
     setLayerOrder(engine, orderJson);
     tracked.layerOrder = orderJson;

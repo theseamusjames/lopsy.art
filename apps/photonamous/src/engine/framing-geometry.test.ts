@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, type Recipe } from '@lopsy/photos-core/library/recipe';
-import { appliedCropSize, toFramed } from './crop';
+import { toFramed } from './crop';
 import { editedSize, framingTilt } from './framing-geometry';
 import { geometryCropSize, tiltOf } from './perspective';
 import { effectiveFraming } from './recipe-to-adjustments';
+import { loadEngineForTests } from './engine-for-tests';
+
+// The frame geometry is the engine's (lopsy_core::frame_geometry): its module, loaded before the cases are built.
+await loadEngineForTests();
+
 
 type Framing = Recipe['framing'];
 
@@ -39,10 +44,10 @@ describe('editedSize', () => {
       for (const flipH of [false, true]) {
         for (const angle of [0, 3.3, -12, 45]) {
           for (const crop of crops) {
-            // The old editedSize: crop.ts appliedCropSize, the crop framed by the recipe's Rotate and Flip.
+            // Straighten's crop alone (no tilt), the crop framed by the recipe's Rotate and Flip.
             const isTurned = rotate === 90 || rotate === 270;
             const rect = crop ? toFramed(crop, { rotate, flipH }) : null;
-            const old = appliedCropSize(rect, angle, isTurned ? 4000 : 6000, isTurned ? 6000 : 4000);
+            const old = geometryCropSize(rect, null, angle, isTurned ? 4000 : 6000, isTurned ? 6000 : 4000);
             expect(editedSize(6000, 4000, framing({ rotate, flipH, angle, crop }))).toEqual(old);
           }
         }

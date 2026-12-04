@@ -7,6 +7,11 @@ import { HORIZONTAL_PATH, VERTICAL_PATH } from './perspective-controls';
 import { AUTO_CHOICES, AUTO_LABEL, solveAutoPerspective } from './perspective-auto';
 import { recipeOf } from '@lopsy/photos-core/test-support/recipe';
 
+import { loadEngineForTests } from '../engine/engine-for-tests';
+
+// The frame geometry is the engine's (lopsy_core::frame_geometry): its module, loaded before the cases are built.
+await loadEngineForTests();
+
 type Vec3 = readonly [number, number, number];
 
 // A portrait original turned a quarter: the framed photo is 1200 × 800.

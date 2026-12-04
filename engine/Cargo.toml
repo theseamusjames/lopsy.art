@@ -48,6 +48,11 @@ required-features = ["native"]
 name = "tiles"
 required-features = ["native"]
 
+# The photo module (kept copy, turns, the lens pass at 0°) and the layer commands' refusals; see the file's header.
+[[test]]
+name = "photo"
+required-features = ["native"]
+
 # The export frame against its CPU reference on a real GPU; see the file's header.
 [[test]]
 name = "frame"

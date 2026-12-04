@@ -37,7 +37,7 @@ import {
   sizesLine,
   type ProblemGroup,
 } from '../../library/export-form';
-import { editedSize } from '../../engine/framing-geometry';
+import { editedSize, whenFrameGeometryReady } from '../../engine/framing-geometry';
 import { currentStatus, onStatusChange } from '../../engine/engine-status';
 import { textureLimit } from '../../engine/texture-limit';
 import { onWebpSupport, webpSupport } from '../../engine/webp-support';
@@ -189,15 +189,29 @@ export function ExportDialog() {
     [versionIds, assets, versions],
   );
   const shown = photos[Math.min(shownIndex, photos.length - 1)];
-  // The photos' sizes as edited (turned, cropped), for the sizes their files will be.
+  // The photos' sizes as edited (turned, cropped), for the sizes their files will be: the engine's
+  // frame geometry, once its module is loaded (unknown until then).
+  const [isGeometryReady, setGeometryReady] = useState(false);
+  useEffect(() => {
+    let live = true;
+    whenFrameGeometryReady().then(
+      () => {
+        if (live) setGeometryReady(true);
+      },
+      (err: unknown) => console.warn('Photonamous: the engine could not be loaded for the export sizes', err),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
   const editedSizes = useMemo(
     () =>
       photos.map(({ versionId }) => {
         const version = versions.get(versionId);
         const asset = version ? assets.get(version.assetId) : undefined;
-        return version && asset?.width && asset.height ? editedSize(asset.width, asset.height, version.recipe.framing) : null;
+        return isGeometryReady && version && asset?.width && asset.height ? editedSize(asset.width, asset.height, version.recipe.framing) : null;
       }),
-    [photos, assets, versions],
+    [photos, assets, versions, isGeometryReady],
   );
   // The gamut warning marks the colours outside the file's space: none for Rec. 2020, and none on the 8-bit fallback.
   const gamutTarget = gamutWarningTarget(settings);

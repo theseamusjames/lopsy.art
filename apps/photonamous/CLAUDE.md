@@ -235,19 +235,28 @@ file is the one builder of what the engine's lens pass takes
 correction and no perspective is in use, and then every call is the one
 it was before lens corrections existed: keep it so (`lens.test.ts` pins
 its output without a perspective). The pass is a resample of the photo's
-layer from its kept copy, in `develop-engine.ts` `applyAngle`, where
-Straighten is: with a correction the lens pass turns the layer too, so
-the photo is resampled once. Perspective (the recipe's
-`framing.perspective`, stored on the unrotated photo; the maths in
-`src/engine/perspective.ts`) is in the same map: `toSource` is
-`geometryToSource`, the turn undone and then the perspective, and a
-perspective alone takes the pass with the lens fields at the identity. The
-order is lens, Rotate and Flip, perspective, Straighten, crop. A plain
-Straighten with neither still takes the affine turn (`turnLayer`).
-`geometryCrop` (and `geometryCropSize`) is the one place the kept
+layer from the framed image the engine keeps, made by the engine's photo
+module (`engine/src/photo`, `resamplePhoto`), which `develop-engine.ts`
+`applyAngle` asks where Straighten is: with a correction the lens pass
+turns the layer too, so the photo is resampled once. The module owns the
+kept copy (released at 0° with no lens pass, and with the layer), the
+size the layer grows to and the transform session; `restorePhoto` puts
+the framed image back (before Rotate, Flip or a new layer) and
+`turnPhotoWindow` makes a tile's layer. Perspective (the recipe's
+`framing.perspective`, stored on the unrotated photo) is in the same map:
+`toSource` is `geometryToSource`, the turn undone and then the
+perspective, and a perspective alone takes the pass with the lens fields
+at the identity. The order is lens, Rotate and Flip, perspective,
+Straighten, crop. A plain Straighten with neither still takes the affine
+turn. The frame geometry is `lopsy_core::frame_geometry` (the one copy):
+`src/engine/perspective.ts` and `crop.ts` call it through the engine's
+`photo…` exports, so the engine's module must be loaded (the Edit view has
+it; the Export dialog waits for it, `whenFrameGeometryReady`; unit tests
+load it with `engine-for-tests.ts`). `geometryCrop` (and
+`geometryCropPixels`, `geometryCropSize`) is the one place the kept
 rectangle is decided: the user's crop inside the largest rectangle of the
-frame's aspect the corrected, turned picture fills, exactly crop.ts
-`straightenedCrop` without a perspective; `layout` (with the tilt the
+frame's aspect the corrected, turned picture fills, Straighten's
+inscribed rectangle without a perspective; `layout` (with the tilt the
 layer was made with, `appliedTilt`), `prepareCrop`, `ownGeometry` and
 `framing-geometry.ts` `editedSize` (the Export dialog's sizes) all ask it.
 A tile's source window comes from `lensSourceWindow` (`fillTileLayer`)

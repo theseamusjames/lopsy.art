@@ -12,6 +12,10 @@ import {
   type DetectedFamily,
   type Detection,
 } from './perspective-auto';
+import { loadEngineForTests } from './engine-for-tests';
+
+// The frame geometry is the engine's (lopsy_core::frame_geometry): its module, loaded before the cases are built.
+await loadEngineForTests();
 
 type Vec3 = readonly [number, number, number];
 
