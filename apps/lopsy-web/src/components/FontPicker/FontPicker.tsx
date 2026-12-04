@@ -72,9 +72,11 @@ function buildGroupedList(fonts: readonly FontEntry[]): ListItem[] {
 interface FontPickerProps {
   value: string;
   onChange: (value: string) => void;
+  /** The picker is a field in a modal dialog: its button fills the row, and its list opens above the modal layer. */
+  isInModal?: boolean;
 }
 
-export function FontPicker({ value, onChange }: FontPickerProps) {
+export function FontPicker({ value, onChange, isInModal = false }: FontPickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [highlightIndex, setHighlightIndex] = useState(-1);
@@ -268,7 +270,7 @@ export function FontPicker({ value, onChange }: FontPickerProps) {
       <button
         ref={triggerRef}
         type="button"
-        className={styles.trigger}
+        className={`${styles.trigger} ${isInModal ? styles.triggerInModal : ''}`}
         onClick={() => (isOpen ? close() : open())}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
@@ -282,7 +284,7 @@ export function FontPicker({ value, onChange }: FontPickerProps) {
         createPortal(
           <div
             ref={dropdownRef}
-            className={styles.dropdown}
+            className={`${styles.dropdown} ${isInModal ? styles.dropdownOverModal : ''}`}
             style={{ '--dropdown-top': `${dropdownPos.top}px`, '--dropdown-left': `${dropdownPos.left}px` } as React.CSSProperties}
             role="listbox"
             onKeyDown={handleKeyDown}

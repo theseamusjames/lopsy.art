@@ -14,6 +14,14 @@
   max-width: 180px;
 }
 
+.triggerInModal {
+  flex: 1;
+  max-width: none;
+  font-size: var(--font-size-sm);
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-2);
+}
+
 .trigger:hover {
   border-color: var(--color-border-strong);
 }
@@ -42,6 +50,10 @@
   display: flex;
   flex-direction: column;
   max-height: 400px;
+}
+
+.dropdownOverModal {
+  z-index: var(--z-tooltip);
 }
 
 .searchRow {
