@@ -1,6 +1,6 @@
 /**
  * The export encoders, in a worker (`encode-worker.ts`): what
- * `develop-engine.ts` hands the pixels it reads from the engine, a part at
+ * `photo-exports.ts` hands the pixels it reads from the engine, a part at
  * a time, to be assembled into whole pictures and made into a file. Pure:
  * the worker, the page's own encoder and the error an abort throws are
  * passed in (`export-encoder.ts` passes the real ones; the tests fakes).

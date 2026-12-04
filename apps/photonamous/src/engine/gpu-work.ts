@@ -21,7 +21,7 @@ import type { Renderer } from './renderer-choice';
  * asks again on the next, and what it would have drawn is drawn then, so
  * the newest value always wins and the last one is always drawn. And a
  * picture that is slow (`isSlow`) is drawn apart from the screen and shown
- * by a later frame, once the GPU has finished it (develop-engine.ts,
+ * by a later frame, once the GPU has finished it (frame-scheduler.ts,
  * `drawFrame`): the frames in between hold only the controls, and are
  * shown at the display's rate.
  */

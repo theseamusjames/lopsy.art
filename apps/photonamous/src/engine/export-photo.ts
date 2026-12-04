@@ -2,7 +2,7 @@
  * An export's photo (engine/CLAUDE.md, "The export's photo"): output
  * sharpening and a watermark, which the engine draws on the photo at its
  * exported size, after the resize and before the frame, on every way out
- * while they are set. `develop-engine.ts` sets them for one file and clears
+ * while they are set. `photo-exports.ts` sets them for one file and clears
  * them, as it does the frame.
  *
  * Where the browser resizes the picture after the engine (a picture larger

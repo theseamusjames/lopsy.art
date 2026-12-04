@@ -82,8 +82,36 @@ the profile and EXIF. Not every browser's canvas encodes WebP
 not offered, and a blob of another type is an error, never the file. The
 status bar's engine and display state is `src/engine/engine-status.ts`.
 
+**The develop engine's parts** (review 9.20). `createDevelopEngine`
+returns `PhotoEngine` (`develop-engine.ts`), which holds the photo's
+layer, its sizes, the recipe applied and the tile run, and gives each
+other part of the work to a module of its own over a narrow host
+interface; the parts that hold no engine are tested in Node.
+
+| File | What |
+|---|---|
+| `develop-engine-api.ts` | `DevelopEngine`, its options and answers, the window hooks; callers import them from `develop-engine.ts` |
+| `engine-start.ts` | Loading the module, starting an engine (the WebGL fallback), `EngineLostError`, the lost-device event |
+| `frame-scheduler.ts` | Every render and the screen's frames: `invalidate`, `drawFrame`, a slow picture drawn apart (Node tests) |
+| `screen-view.ts` | The view (zoom, pan, fit, insets), the canvas's size, the view's listeners (Node tests) |
+| `canvas-spaces.ts` | The canvas's colour space and HDR, followed and held for a copied draw (Node tests) |
+| `canvas-draws.ts` | Draws copied out of the canvas: previews, 8-bit exports, a tiled export's 2D canvas |
+| `photo-decode.ts` | What a load decides before the engine: working edges, PNG and Lopsy layer headers, the browser's decode (Node tests) |
+| `kept-sources.ts` | The RAW file a load prepared and the detail's tile source, kept while used (Node tests) |
+| `raw-photo.ts` | A RAW photo's develop state, its RAW stage sent, the camera profiles the user added |
+| `recipe-sync.ts` | The recipe's keyed sends: refusals, the areas and spot fixes, the 8-bit fallback's stages |
+| `own-geometry.ts` | The layer geometry as numbers: the layout, the photo at its own size, a tile's windows (Node tests) |
+| `tile-source.ts` | Where a tile's pixels come from and the tile's layer (`fillTileLayer`) |
+| `detail-controller.ts` | The detail at 100 %, and reads of the held document (`withHeldDocument`) |
+| `export-plan.ts` | What an export is before the engine is touched: spaces, sizes, tiles or not, strips (Node tests) |
+| `photo-exports.ts` | The encoders: frame and export photo, 8-bit, 16-bit and HDR files, the tag |
+
+A new part of the engine's work goes in the module it belongs to, or a
+new one, with what it asks of the engine named in its host interface,
+not as more fields of `PhotoEngine`.
+
 **HDR.** One edit, two ways out (plan decision 1), at one peak,
-`HDR_PEAK` (4, two stops above SDR white) in `develop-engine.ts`. Only
+`HDR_PEAK` (4, two stops above SDR white) in `export-plan.ts`. Only
 the Edit view's engine (`createDevelopEngine(canvas, { isScreen: true })`)
 asks for an HDR canvas (`setScreenOutput(…, true)`: wgpu, the working
 space and `(dynamic-range: high)`), learns the truth from `screenIsHdr`,
@@ -123,7 +151,8 @@ fallback): Lopsy's image adjustments (`recipe-to-adjustments.ts`), the
 256-entry curves LUT, `setImageColorMixer`, `setImageColorGrading`, the
 `setImageArea…` look setters and the histogram's `autoTone`; with the
 working space on these change nothing. Keep the two apart
-(`developParams` and `applyLegacyStages` in `develop-engine.ts`) so
+(`developParams` in `develop-engine.ts`, `LegacyStageSync` in
+`recipe-sync.ts`) so
 the fallback can be deleted in one cut. Detail, local contrast, haze, the
 finish (`setDevelopParams` on both), the masks' built-in sliders and the
 RAW develop stage take the same calls on both; Edge Fringing is the
@@ -188,7 +217,7 @@ photo on a working image sized to the view, and `src/edit/EditView/use-full-size
 asks for the full size a moment after the photo is ready
 (`openFullResolution`), which replaces it with the view kept
 (`swapInLayer`). A RAW file is prepared once: the load keeps it
-(`develop-engine.ts` `rawFor`, `raw-decode.ts` `PreparedRaw`), and the full
+(`kept-sources.ts` `KeptRaw`, `raw-decode.ts` `PreparedRaw`), and the full
 size, the detail's tiles and an export engine's tiles render from it; its
 band workers end a few seconds after its last render, its plane a minute
 after (five seconds after the open when nothing asks, as in a phone-sized
@@ -203,7 +232,7 @@ of the swap, or of edits to a camera file asks for it
 covers the load that starts by itself.
 
 **One picture at a time.** The screen's renders go through `invalidate`
-and `drawFrame` in `src/engine/develop-engine.ts`, never out of a pointer
+and `drawFrame` in `src/engine/frame-scheduler.ts`, never out of a pointer
 handler: a control's value and the engine's state change at once, and the
 picture follows when the GPU is free. `src/engine/gpu-work.ts` says,
 from the engine's own marks (`markGpuWork`, `isGpuWorkDone`: the page
@@ -266,7 +295,8 @@ frame's aspect the corrected, turned picture fills, Straighten's
 inscribed rectangle without a perspective; `layout` (with the tilt the
 layer was made with, `appliedTilt`), `prepareCrop`, `ownGeometry` and
 `framing-geometry.ts` `editedSize` (the Export dialog's sizes) all ask it.
-A tile's source window comes from `lensSourceWindow` (`fillTileLayer`)
+A tile's source window comes from `lensSourceWindow` (`own-geometry.ts`
+`tileWindows`)
 and tiles are planned with `lensWindowBound`; the detail view's key
 includes the lens settings, the perspective among them. A resample of the layer
 the screen's recipe asks for, the lens pass or Straighten's plain turn
@@ -315,7 +345,7 @@ held document. Anything that reads an engine (histograms, Auto tone,
 the white-balance picker, the pixel readout, exports and previews on the
 export renderer's engine) goes through `lease`: one at a time, a lost
 GPU refused with `EngineLostError`, and the held document read through
-`withHeldDocument`, which holds the screen's frame (`holdScreen`) while
+`withHeldDocument` (`detail-controller.ts`), which holds the screen's frame (`holdScreen`) while
 it reads the held one; a new reader must too. A read that needs another
 recipe than the screen's (Auto tone, Auto black & white mix) passes it
 to the lease, which holds the screen, draws no frame and keeps a
@@ -334,7 +364,7 @@ compares the detail's canvas with the whole render's.
 are an export's frame (photos-core `export/frame.ts`: the settings, and
 `frameLayout`, which works out the file's size and the photo's and
 border's rectangles as numbers). The engine draws it (`setExportFrame`,
-`engine/CLAUDE.md`): `develop-engine.ts` `encode` sets it for one file and
+`engine/CLAUDE.md`): `photo-exports.ts` `encode` sets it for one file and
 clears it, and every way out is then framed, the canvas's draw and the
 engine's reads alike. The photo is rendered at the size of its rectangle
 exactly as an export without a frame is, so nothing about the photo's own
@@ -353,7 +383,7 @@ whole folder of real files and writes what it measured
 **The export's photo.** Output sharpening and the watermark are drawn by
 the engine on the photo at its exported size, after the resize and
 before the frame (`engine/CLAUDE.md`, "The export's photo"), while they
-are set: `develop-engine.ts` sets them for one file beside the frame and
+are set: `photo-exports.ts` sets them for one file beside the frame and
 clears them (`src/engine/export-photo.ts`), so the canvas's draw and
 every engine read carry them, tiles at the photo's own size included
 (set before `developApron` is read: sharpening adds to the apron). The
@@ -405,7 +435,7 @@ the page's WASM memory, which never shrinks (review 6.8, 6.9). The engine
 renders the export's pictures once and holds them on the GPU
 (`holdExport`: the 16-bit picture, or the HDR one and, for a gain-map
 JPEG, the 8-bit one from the same render; at the export frame's size when
-one is set); `develop-engine.ts` reads them a strip of about 32 MB at a
+one is set); `photo-exports.ts` reads them a strip of about 32 MB at a
 time (`readHeldExportU16`, `…F32`, `…U8` in `wasm.ts`; a tiled export
 reads each tile's kept part the same way) and writes each into a session
 of `exportEncoder` (`export-encoder.ts` over `encode-client.ts`), which

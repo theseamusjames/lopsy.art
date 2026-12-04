@@ -28,7 +28,7 @@ export function framingTilt(recipeFraming: Recipe['framing'], framing: Framing):
  * The size in pixels of an oriented `width`×`height` photo once a recipe's
  * framing is applied (its quarter turns and flips, perspective, straighten
  * and crop): what the engine's document is at the photo's own size
- * (develop-engine.ts `ownGeometry`), worked out without it.
+ * (own-geometry.ts `ownGeometryOf`), worked out without it.
  */
 export function editedSize(width: number, height: number, recipeFraming: Recipe['framing']): Size {
   const framing = effectiveFraming(recipeFraming);
