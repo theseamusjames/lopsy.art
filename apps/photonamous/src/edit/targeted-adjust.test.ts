@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECIPE, MAX_CURVE_POINTS, type Recipe } from '@lopsy/photos-core/library/recipe';
-import { evaluateCurve } from '../engine/curves';
+import { evaluateCurve } from '@lopsy/engine-web/curves';
 import { applyChanges } from './edit-controls';
 import {
   BAND_HUES,

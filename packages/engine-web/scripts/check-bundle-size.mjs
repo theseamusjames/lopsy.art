@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
-const PKG = join(ROOT, 'src', 'engine-wasm', 'pkg');
+const PKG = join(ROOT, 'pkg');
 
 const MARGIN = 0.03;
 
@@ -234,7 +234,7 @@ for (const [file, budget] of Object.entries(BUDGET)) {
 if (errors.length > 0) {
   console.error(`\nBundle size check failed: more than ${MARGIN * 100}% over budget.\n`);
   for (const error of errors) console.error(`  ${error}`);
-  console.error('\nIf the growth is intended, raise the budget in scripts/check-bundle-size.mjs and explain why.');
+  console.error('\nIf the growth is intended, raise the budget in packages/engine-web/scripts/check-bundle-size.mjs and explain why.');
   process.exit(1);
 }
 

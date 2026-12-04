@@ -179,7 +179,7 @@ No allowlisted file holds a picture:
 | What | Files | OK or debt? |
 |---|---|---|
 | Test fixtures | `color-curves.test.ts`, `encode/encode-client.test.ts`, `encode/encode-jobs.test.ts`, `lens.test.ts`, `perspective-auto.test.ts`, `raw/decode-exports.test.ts`, `raw/pixel-upload.test.ts`, `scene-white-balance.test.ts` | OK |
-| Settings in the engine's float layouts (curve tables, looks, mask strokes, spots, lens gains) | `areas.ts`, `color-curves.ts`, `curves.ts`, `develop-engine.ts`, `develop-stages.ts`, `lens.ts`, `spots.ts`, `raw/raw-worker.ts` | OK |
+| Settings in the engine's float layouts (curve tables, looks, mask strokes, spots, lens gains) | `areas.ts`, `color-curves.ts`, `develop-engine.ts`, `develop-stages.ts`, `lens.ts`, `spots.ts`, `raw/raw-worker.ts` | OK |
 | A 1 × 1 probe of the browser's Display P3 canvas | `browser-decode.ts` | OK |
 
 Pixels Photonamous does hold in JavaScript, which the check cannot see

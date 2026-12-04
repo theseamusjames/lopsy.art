@@ -6,7 +6,7 @@
  * its pure decode functions — no engine, no GPU.
  */
 
-import { initSync, rafPrepare, rafRenderBand } from '../engine-wasm/pkg/lopsy_wasm';
+import { initSync, rafPrepare, rafRenderBand } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import type { RafWorkerRequest, RafWorkerResponse } from './raf-worker-protocol';
 
 declare const self: DedicatedWorkerGlobalScope;

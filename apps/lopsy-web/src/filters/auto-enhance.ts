@@ -7,8 +7,8 @@
 
 import type { Levels, LevelsChannel } from './levels';
 import { IDENTITY_CHANNEL } from './levels';
-import type { Curves, CurvePoint } from './curves';
-import { IDENTITY_POINTS } from './curves';
+import type { Curves, CurvePoint } from '@lopsy/engine-web/curves';
+import { IDENTITY_POINTS } from '@lopsy/engine-web/curves';
 
 interface ChannelHistogram {
   readonly counts: Uint32Array; // 256 bins

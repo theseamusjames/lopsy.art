@@ -158,9 +158,15 @@ export const rules = [
   },
   {
     name: 'renderer selection (shared by both apps)',
-    paths: ['apps/lopsy-web/scripts/vite-plugin-renderer.ts', 'apps/lopsy-web/src/engine-wasm/{renderer-*,readback-order}.ts'],
+    paths: ['packages/engine-web/vite/**', 'packages/engine-web/src/{renderer-*,readback-order}.ts'],
     lopsy: ['renderer-choice.spec.ts', '@smoke'],
     photonamous: ['renderer.spec.ts', '@smoke'],
+  },
+  {
+    name: 'curves and colour grading (shared by both apps)',
+    paths: ['packages/engine-web/src/{curves,color-grading}.ts'],
+    lopsy: ['curves.spec.ts', 'color-grading.spec.ts'],
+    photonamous: ['edit-view.spec.ts', 'linear-tone.spec.ts', 'edit-targeted-adjust.spec.ts', 'edit-color-curves.spec.ts'],
   },
 
   // ---- Shared packages ----
@@ -181,6 +187,12 @@ export const rules = [
     paths: ['packages/tracking/**'],
     lopsy: ['file-error-tracking.spec.ts'],
     photonamous: ['file-error-tracking.spec.ts'],
+  },
+  {
+    name: '@lopsy/image-metadata',
+    paths: ['packages/image-metadata/**'],
+    lopsy: ['export-formats.spec.ts', 'export-color-profile.spec.ts'],
+    photonamous: ['export-color.spec.ts', 'export-color-fallback.spec.ts'],
   },
   {
     name: 'photos-core storage',

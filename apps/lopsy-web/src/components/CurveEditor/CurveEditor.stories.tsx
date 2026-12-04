@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { CurveEditor } from './CurveEditor';
-import { IDENTITY_POINTS, type CurvePoint } from '../../filters/curves';
+import { IDENTITY_POINTS, type CurvePoint } from '@lopsy/engine-web/curves';
 
 const meta: Meta<typeof CurveEditor> = {
   component: CurveEditor,

@@ -2,7 +2,7 @@
 import '../../../test/canvas-mock';
 import { describe, it, expect } from 'vitest';
 import { computeCreateDocument } from './create-document';
-import { isIdentityColorGrade } from '../../../filters/color-grading';
+import { isIdentityColorGrade } from '@lopsy/engine-web/color-grading';
 
 describe('computeCreateDocument', () => {
   it('returns a document with correct dimensions', () => {

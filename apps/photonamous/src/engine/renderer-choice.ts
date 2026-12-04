@@ -1,7 +1,8 @@
 /**
  * Which build of the engine this page load runs, for Photonamous. The
- * mechanism is Lopsy's (apps/lopsy-web/scripts/vite-plugin-renderer.ts and
- * its renderer-choice.ts); this is the choice module the plugin is pointed
+ * mechanism is shared with Lopsy (packages/engine-web: its
+ * vite/vite-plugin-renderer.ts and src/renderer-choice.ts); this is the
+ * choice module the plugin is pointed
  * at here (vite.config.ts), with Photonamous' rules:
  *
  * - `?renderer=wgpu|webgl` in the URL, for tests and support; else the
@@ -23,7 +24,7 @@ import {
   noteRunningRenderer as noteRunning,
   runningRenderer as running,
   type Renderer,
-} from '@lopsy/engine-wasm/renderer-choice';
+} from '@lopsy/engine-web/renderer-choice';
 
 export type { Renderer };
 

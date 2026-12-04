@@ -1,8 +1,9 @@
-import type { Curves } from './curves';
-import { IDENTITY_CURVES, isIdentityCurves, applyCurvesToImageData } from './curves';
+import type { Curves } from '@lopsy/engine-web/curves';
+import { IDENTITY_CURVES, isIdentityCurves } from '@lopsy/engine-web/curves';
+import { applyCurvesToImageData } from './curves';
 import type { Levels } from './levels';
 import { IDENTITY_LEVELS, isIdentityLevels, applyLevelsToImageData } from './levels';
-import type { ColorGrade } from './color-grading';
+import type { ColorGrade } from '@lopsy/engine-web/color-grading';
 import type { AdjustmentNode } from '../types/adjustment-nodes';
 import type { GradientStop } from '../tools/gradient/gradient';
 import { nodesToLegacyAdjustments } from './adjustment-node-utils';

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { PointCurveEditor, type PointCurveModel } from '@lopsy/ui/PointCurveEditor';
-import { normalizePoints, type CurvePoint } from '../../engine/curves';
+import { normalizePoints, type CurvePoint } from '@lopsy/engine-web/curves';
 import { addPoint, curvePath, describeCurve, hitPoint, keyMovePoint, movePoint, newPointX, pointName, removePoint, toLevel } from './curve-editor-math';
 
 export interface CurveEditorProps {

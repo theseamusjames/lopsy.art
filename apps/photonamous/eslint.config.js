@@ -9,7 +9,7 @@ import globals from 'globals';
  * declarations are the WebGL build's, so these come from src/engine/wasm.ts,
  * typed for both.
  */
-const ENGINE_GLUE = ['@lopsy/engine-pkg/lopsy_wasm', '@lopsy/engine-pkg/lopsy_wasm.js'];
+const ENGINE_GLUE = ['@lopsy/engine-web/pkg/lopsy_wasm', '@lopsy/engine-web/pkg/lopsy_wasm.js'];
 const TWO_TYPED = [
   'createEngine',
   'detectPerspectiveLines',

@@ -15,10 +15,10 @@ import { getEngine } from './engine-state';
 import type { Layer, DocumentColorMode } from '../types';
 import type { GradientStop } from '../tools/gradient/gradient';
 import type { ImageAdjustments } from '../filters/image-adjustments';
-import { buildCurvesLutRgba, isIdentityCurves } from '../filters/curves';
+import { buildCurvesLutRgba, isIdentityCurves } from '@lopsy/engine-web/curves';
 import { buildLevelsLutRgba, isIdentityLevels } from '../filters/levels';
 import { nodesToLegacyAdjustments } from '../filters/adjustment-node-utils';
-import { compileColorGrade, isIdentityColorGrade } from '../filters/color-grading';
+import { compileColorGrade, isIdentityColorGrade } from '@lopsy/engine-web/color-grading';
 import {
   setDocumentSize,
   setViewport,

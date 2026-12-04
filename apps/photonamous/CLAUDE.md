@@ -21,16 +21,19 @@ you change what users see).
 | `packages/photos-core/src/library/recipe.ts` | The edit recipe (its parts: `recipe-schema.ts`, the one description of its fixed leaves; `recipe-paths.ts`, the parser; masks, strokes, spots, groups) |
 | `packages/photos-core/src/import/types.ts` | Import contracts |
 | `packages/ui/` | `@lopsy/ui`, shared with Lopsy: tokens, reset and fonts, the Slider, the Menu, the Drawer, the status bar, and the keyboard and focus helpers (`a11y/`) |
+| `packages/engine-web/` | `@lopsy/engine-web`, shared with Lopsy: the engine's two wasm builds (`pkg/`, `pkg-wgpu/`) and their build scripts, the renderer choice and its Vite plugin (`vite/`), ordered readbacks, the display, the tone curves and the colour grade block |
+| `packages/image-metadata/` | `@lopsy/image-metadata`, shared with Lopsy: the colour profile and comments written into browser-encoded PNG and JPEG files |
 
 The engine is the wasm package `pnpm run wasm:build` (or `wasm:build:dev`)
-writes into `apps/lopsy-web/src/engine-wasm/pkg/` (WebGL) and
-`pkg-wgpu/` (WebGPU); this app imports it as `@lopsy/engine-pkg/…`. It
-moves to a shared package in Phase 0 of the spec; until then, read it
-where it is.
+writes into `packages/engine-web/pkg/` (WebGL) and `pkg-wgpu/` (WebGPU);
+this app imports it as `@lopsy/engine-web/pkg/…` (and `pkg-wgpu/…`,
+which falls back to the WebGL build where the wgpu one is not built).
 
-**Two builds, one page.** As in Lopsy, `@lopsy/engine-pkg/lopsy_wasm`
+**Two builds, one page.** As in Lopsy, `@lopsy/engine-web/pkg/lopsy_wasm`
 resolves to a generated module that forwards each call to the build this
-page load chose: Lopsy's `scripts/vite-plugin-renderer.ts`, given this
+page load chose: the package's `vite/vite-plugin-renderer.ts` (imported
+by path in `vite.config.ts`: Vite's config loader leaves a package import
+to Node, which cannot load its TypeScript), given this
 app's choice module, `src/engine/renderer-choice.ts` (`?renderer=`, else
 `PHOTONAMOUS_RENDERER`, else WebGPU where the browser offers an adapter;
 a wgpu engine that fails to start changes the page to WebGL at once). On
@@ -38,7 +41,7 @@ the wgpu build `createEngine` returns a Promise and readbacks answer
 later, and the glue's declarations are the WebGL build's: import
 `createEngine`, `rendererName` and the readbacks from `src/engine/wasm.ts`,
 which types them for both builds and orders reads as Lopsy's
-`asyncReadback` does (`apps/lopsy-web/src/engine-wasm/readback-order.ts`).
+`asyncReadback` does (`@lopsy/engine-web/readback-order`).
 ESLint refuses them from the glue. A new readback the app uses goes in
 `wasm.ts` and in that ESLint list. The RAW workers load the glue by its
 `.js` name, past the selector, for the build the page runs. The page and
@@ -63,7 +66,7 @@ reason (`isChromium`). `docs/photonamous-setup.md` has the details.
 (`src/engine/develop-engine.ts`), which turns on the engine's linear
 Rec. 2020 working space where the GPU renders to float targets (not on the
 8-bit fallback) and tells it what the canvas is (`setScreenOutput`): Display
-P3 where the display has it (`@lopsy/engine-wasm/display`, watched), else
+P3 where the display has it (`@lopsy/engine-web/display`, watched), else
 sRGB. Anything copied out of the canvas (previews, 8-bit exports) sets the
 canvas to its file's space first; nothing relies on the browser converting
 it. A file space no canvas holds (Adobe RGB (1998) compatible) is drawn on

@@ -43,7 +43,7 @@ import {
   setImageVibrance,
   setImageWhites,
   type Engine,
-} from '@lopsy/engine-pkg/lopsy_wasm';
+} from '@lopsy/engine-web/pkg/lopsy_wasm';
 import { liveAreas, type Area, type Recipe } from '@lopsy/photos-core/library/recipe';
 import { areaLayerKey, areaLayerValues, areaMaskKey, areaMaskValues, areaValues, linearAreaLayerKey, linearAreaLayerValues, type AreaFrame } from './areas';
 import type { DevelopPath, LegacyStages } from './develop-stages';

@@ -2,7 +2,7 @@ import { defineCommand } from '../registry';
 import { useUIStore } from '../../app/ui-store';
 import { actualSize, chooseRenderer, fitToScreen, zoomStep } from '../../app/MenuBar/view-actions';
 import { RULER_UNITS } from '../../app/rendering/ruler-units';
-import { hasWebGpu, runningRenderer, storedRenderer } from '../../engine-wasm/renderer-choice';
+import { hasWebGpu, runningRenderer, storedRenderer } from '@lopsy/engine-web/renderer-choice';
 
 const NO_RESULT = 'Returns nothing.';
 

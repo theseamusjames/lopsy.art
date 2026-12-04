@@ -8,7 +8,7 @@
  * the Edit view has it); the rest is here.
  */
 
-import { photoRectPixels } from '@lopsy/engine-pkg/lopsy_wasm';
+import { photoRectPixels } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import type { CropRect, QuarterTurns } from '@lopsy/photos-core/library/recipe';
 
 export interface Rect {

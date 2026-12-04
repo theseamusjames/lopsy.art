@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { migrateFromLegacy, nodesToLegacyAdjustments, createDefaultNode, hasActiveNodes } from './adjustment-node-utils';
 import type { ImageAdjustments } from './image-adjustments';
-import { IDENTITY_CURVES, IDENTITY_POINTS } from './curves';
+import { IDENTITY_CURVES, IDENTITY_POINTS } from '@lopsy/engine-web/curves';
 import { IDENTITY_LEVELS } from './levels';
-import { isIdentityColorGrade } from './color-grading';
+import { isIdentityColorGrade } from '@lopsy/engine-web/color-grading';
 import type { AdjustmentNode } from '../types/adjustment-nodes';
 
 const ZERO_ADJ: ImageAdjustments = {

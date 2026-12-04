@@ -15,7 +15,7 @@ import type { RecipeValues } from '@lopsy/photos-core/library/recipe';
  */
 
 import { HUE_BANDS, MAX_CURVE_POINTS, type CurvePoint, type HueBand, type Recipe } from '@lopsy/photos-core/library/recipe';
-import { evaluateCurve, normalizePoints } from '../engine/curves';
+import { evaluateCurve, normalizePoints } from '@lopsy/engine-web/curves';
 import { addPoint, movePoint, toLevel } from '../components/CurveEditor/curve-editor-math';
 import { HUE_BAND_LABELS, rangeOf } from './edit-controls';
 

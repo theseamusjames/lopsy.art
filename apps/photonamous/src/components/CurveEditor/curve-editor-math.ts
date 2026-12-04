@@ -1,6 +1,6 @@
 /** The editing rules of CurveEditor: adding, moving and removing points. */
 
-import { evaluateCurve, normalizePoints, type CurvePoint } from '../../engine/curves';
+import { evaluateCurve, normalizePoints, type CurvePoint } from '@lopsy/engine-web/curves';
 
 /** Closest two points may come in x. */
 export const MIN_GAP = 0.01;

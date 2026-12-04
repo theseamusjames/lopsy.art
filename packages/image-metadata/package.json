@@ -1,0 +1,24 @@
+{
+  "name": "@lopsy/image-metadata",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Metadata written into browser-encoded PNG and JPEG files after encoding: text comments, and the colour profile an encoder left out. Both apps tag their exports with it. Plain TypeScript, no React.",
+  "exports": {
+    ".": "./src/image-metadata.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src && node ../../apps/lopsy-web/scripts/check-pixel-debt.mjs --package image-metadata"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.37.0",
+    "eslint": "9.37.0",
+    "globals": "15.15.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.46.0",
+    "vitest": "4.0.18"
+  }
+}

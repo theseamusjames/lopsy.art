@@ -53,7 +53,7 @@ import {
   photoOutline,
   photoPerspective,
   photoTilt,
-} from '@lopsy/engine-pkg/lopsy_wasm';
+} from '@lopsy/engine-web/pkg/lopsy_wasm';
 import type { Rect } from './crop';
 import type { Framing } from './recipe-to-adjustments';
 import type { Size } from './viewport';

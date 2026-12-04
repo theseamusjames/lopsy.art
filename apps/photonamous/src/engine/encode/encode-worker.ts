@@ -28,7 +28,7 @@ let glue: PictureGlue | null = null;
 let session: { id: number; pictures: Pictures; failure: { message: string; trapped: boolean } | null } | null = null;
 
 async function loadGlue(req: Extract<EncodeWorkerRequest, { kind: 'init' }>): Promise<PictureGlue> {
-  const loaded = (req.renderer === 'wgpu' ? await import('@lopsy/engine-pkg-wgpu/lopsy_wasm.js') : await import('@lopsy/engine-pkg/lopsy_wasm.js')) as unknown as Glue;
+  const loaded = (req.renderer === 'wgpu' ? await import('@lopsy/engine-web/pkg-wgpu/lopsy_wasm.js') : await import('@lopsy/engine-web/pkg/lopsy_wasm.js')) as unknown as Glue;
   loaded.initSync({ module: req.module });
   checkEngineAbi(loaded);
   return pictureGlue(loaded);

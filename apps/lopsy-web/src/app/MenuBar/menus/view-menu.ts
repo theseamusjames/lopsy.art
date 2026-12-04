@@ -1,5 +1,5 @@
 import { RULER_UNITS, RULER_UNIT_LABELS } from '../../rendering/ruler-units';
-import type { Renderer } from '../../../engine-wasm/renderer-choice';
+import type { Renderer } from '@lopsy/engine-web/renderer-choice';
 import { commandItem } from './command-item';
 import type { MenuDef } from './types';
 

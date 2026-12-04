@@ -4,7 +4,7 @@
  * these plus its own: `test.use({ launchOptions })` replaces the list.
  *
  * `LOPSY_RENDERER=wgpu` runs the suite on the wgpu build of the engine: the
- * dev server loads it for every page (scripts/vite-plugin-renderer.ts), and
+ * dev server loads it for every page (packages/engine-web/vite/vite-plugin-renderer.ts), and
  * headless Chromium needs a flag to offer WebGPU.
  *
  * `LOPSY_GPU=hardware` runs on the machine's GPU instead of SwiftShader, for

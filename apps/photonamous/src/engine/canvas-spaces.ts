@@ -11,7 +11,7 @@
  * (`canvas-spaces.test.ts`).
  */
 
-import type { DisplayInfo } from '@lopsy/engine-wasm/display';
+import type { DisplayInfo } from '@lopsy/engine-web/display';
 import type { CanvasSpace } from './develop-engine-api';
 
 /** The engine's calls on its canvas. */

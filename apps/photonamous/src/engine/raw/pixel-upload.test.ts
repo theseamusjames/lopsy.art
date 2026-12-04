@@ -2,12 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls = vi.hoisted(() => ({ f16: [] as unknown[][], f32: [] as unknown[][] }));
 
-vi.mock('@lopsy/engine-pkg/lopsy_wasm', () => ({
+vi.mock('@lopsy/engine-web/pkg/lopsy_wasm', () => ({
   uploadLayerPixelsF16Rect: (...args: unknown[]) => calls.f16.push(args),
   uploadLayerPixelsF32Rect: (...args: unknown[]) => calls.f32.push(args),
 }));
 
-import type { Engine } from '@lopsy/engine-pkg/lopsy_wasm';
+import type { Engine } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import { uploadBands, uploadPicture, uploadRect } from './pixel-upload';
 
 const engine = {} as Engine;

@@ -18,7 +18,7 @@ vi.mock('../../app/MenuBar/view-actions', () => ({
   actualSize: mocks.actualSize,
   chooseRenderer: mocks.chooseRenderer,
 }));
-vi.mock('../../engine-wasm/renderer-choice', () => ({
+vi.mock('@lopsy/engine-web/renderer-choice', () => ({
   hasWebGpu: mocks.hasWebGpu,
   runningRenderer: mocks.runningRenderer,
   storedRenderer: mocks.storedRenderer,

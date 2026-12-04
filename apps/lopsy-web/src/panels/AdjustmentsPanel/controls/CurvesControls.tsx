@@ -8,7 +8,7 @@ import {
   type CurveChannel,
   type CurvePoint,
   type Curves,
-} from '../../../filters/curves';
+} from '@lopsy/engine-web/curves';
 import type { CurvesNode } from '../../../types/adjustment-nodes';
 import type { NodeControlProps } from './types';
 import { useEditorStore } from '../../../app/editor-store';

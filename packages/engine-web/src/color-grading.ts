@@ -1,10 +1,10 @@
 /**
- * Color Grading compiled for the engine, ported from lopsy-web's
- * filters/color-grading.ts so a grade looks the same in both apps: four
+ * Color Grading compiled for the engine, the same in both apps: four
  * wheels (shadows, midtones, highlights, global) of hue 0..360,
- * saturation 0..100 and luminance −150..150, plus Blending 0..100 and
- * Balance −150..150 (Lopsy runs ±100), packed into the 18 floats `setImageColorGrading`
- * takes.
+ * saturation 0..100 and luminance (Lopsy ±100, Photonamous ±150), plus
+ * Blending 0..100 and Balance (Lopsy ±100, Photonamous ±150), packed into
+ * the 18 floats the engine takes (Lopsy's `setGroupColorGrading`,
+ * Photonamous' `setImageColorGrading`).
  */
 
 export interface GradeWheel {
@@ -21,6 +21,20 @@ export interface ColorGrade {
   readonly blending: number;
   readonly balance: number;
 }
+
+const NEUTRAL_WHEEL: GradeWheel = { hue: 0, saturation: 0, luminance: 0 };
+
+export const DEFAULT_GRADE_BLENDING = 50;
+
+/** No wheel moved, Blending at its default and Balance centred. */
+export const IDENTITY_COLOR_GRADE: ColorGrade = {
+  shadows: NEUTRAL_WHEEL,
+  midtones: NEUTRAL_WHEEL,
+  highlights: NEUTRAL_WHEEL,
+  global: NEUTRAL_WHEEL,
+  blending: DEFAULT_GRADE_BLENDING,
+  balance: 0,
+};
 
 const LUMA_R = 0.2126;
 const LUMA_G = 0.7152;
@@ -59,8 +73,9 @@ export function hueToRgb(hue: number): [number, number, number] {
 /**
  * A wheel as [tint_r, tint_g, tint_b, luminance] offsets. The tint has its
  * luma removed so a wheel changes colour without changing brightness (the
- * Luminance slider's job), then is normalized so every hue reaches as far.
- * Lopsy rounds the hue's colour to 8 bits first; so does this, to match.
+ * Luminance slider's job), then is normalized so every hue reaches as far
+ * (a full-strength blue and orange otherwise differ in reach by half). The
+ * hue's colour is rounded to 8 bits first, as Lopsy always has.
  */
 export function compileGradeWheel(wheel: GradeWheel): [number, number, number, number] {
   const [r, g, b] = hueToRgb(wheel.hue).map((v) => Math.round(v * 255) / 255) as [number, number, number];
@@ -82,7 +97,7 @@ export function blendingToMaskWidth(blending: number): number {
   return MIN_MASK_WIDTH + (MAX_MASK_WIDTH - MIN_MASK_WIDTH) * (blending / 100);
 }
 
-/** The block `setImageColorGrading` expects. */
+/** The block the engine's colour grading takes (`setGroupColorGrading`, `setImageColorGrading`). */
 export function compileColorGrade(grade: ColorGrade): Float32Array {
   return Float32Array.from([
     ...compileGradeWheel(grade.shadows),

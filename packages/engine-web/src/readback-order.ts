@@ -1,5 +1,5 @@
 /**
- * Readbacks as Promises, in order. Lopsy's bridge (`wasm-bridge.ts`) and
+ * Readbacks as Promises, in order. Lopsy's bridge (`apps/lopsy-web/src/engine-wasm/wasm-bridge.ts`) and
  * Photonamous' (`apps/photonamous/src/engine/wasm.ts`) both read through
  * this, so the two apps keep the same guarantees on the wgpu build. Pure:
  * the engine's `resumeTask` and a test for a freed engine are passed in.

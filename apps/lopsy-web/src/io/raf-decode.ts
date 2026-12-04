@@ -9,7 +9,7 @@
  * hands their (never-shrinking) WASM memory back to the browser.
  */
 
-import wasmUrl from '../engine-wasm/pkg/lopsy_wasm_bg.wasm?url';
+import wasmUrl from '@lopsy/engine-web/pkg/lopsy_wasm_bg.wasm?url';
 import { rafPlanBands } from '../engine-wasm/wasm-bridge';
 import { RAF_BANDS_PER_WORKER, rafWorkerCount } from './raf-decode-plan';
 import type {

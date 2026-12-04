@@ -6,7 +6,7 @@
  * an aborted export throws everywhere else (`DecodeAbortedError`).
  */
 
-import { ExportPicture } from '@lopsy/engine-pkg/lopsy_wasm';
+import { ExportPicture } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import { encodeWorkerOff } from '../develop-override';
 import { compileWasmModule, DecodeAbortedError } from '../raw/raw-decode';
 import { createEncodeClient, type EncodeTransport } from './encode-client';

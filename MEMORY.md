@@ -122,7 +122,7 @@ Not worth fixing. The precision loss is perceptually invisible — sub-1-bit err
 Chromium's `toBlob`/`convertToBlob` on a display-p3 canvas embeds the
 color profile itself: PNG gets an iCCP chunk, JPEG an APP2 ICC_PROFILE
 segment, WebP an ICCP RIFF chunk (JPEG/WebP are tagged even for sRGB).
-Post-encode metadata insertion (`apps/lopsy-web/src/utils/image-metadata.ts`) must
+Post-encode metadata insertion (`@lopsy/image-metadata`, `packages/image-metadata`) must
 detect existing color chunks/segments and skip — a second profile is
 invalid and readers pick the first one. Verified empirically with the
 Playwright Chromium build (2026-06).
@@ -771,7 +771,7 @@ pre-push hook writes). With several agent worktrees, the big users are
 each worktree's `engine/target` (3–7 GB apiece) and production builds:
 `apps/lopsy-web/dist` is about 900 MB because of the tutorials. A
 worktree that only needs the engine can copy
-`apps/lopsy-web/src/engine-wasm/pkg` from one that built it instead of
+`packages/engine-web/pkg` from one that built it instead of
 building its own, and production builds should be deleted after the test
 that needed them.
 
@@ -859,7 +859,7 @@ text (2.75:1). The accent stays for selection, toggles and borders.
 
 ## Photonamous on both engine builds
 Photonamous runs the wgpu build by default (`src/engine/renderer-choice.ts`,
-through Lopsy's `scripts/vite-plugin-renderer.ts` with options). The e2e
+through the renderer plugin in `packages/engine-web/vite/` with its own choice module). The e2e
 suite follows `PHOTONAMOUS_RENDERER` (`wgpu` by default, or `webgl`) for
 the dev server and the browser flags at once; `e2e/renderer.spec.ts`
 checks the page ran it. Engine exports whose type differs by build
@@ -1353,8 +1353,8 @@ the session.
 - A Photonamous unit test can call the engine's pure exports in Node:
   `loadEngineForTests()` (`src/engine/engine-for-tests.ts`) initialises
   the WebGL package from disk. CI's unit job has the package.
-  A module that imports `@lopsy/engine-pkg/lopsy_wasm` resolves to that
-  package in Vitest too (an alias in `vitest.config.ts`); a test whose
+  A module that imports `@lopsy/engine-web/pkg/lopsy_wasm` resolves to that
+  package in Vitest too (the package's `exports`, no alias); a test whose
   cases are built at collection time calls it with a top-level
   `await loadEngineForTests()`, since `beforeAll` runs too late for them.
 - Photonamous' frame geometry (perspective.ts, crop.ts `cropPixels`,
@@ -1478,3 +1478,16 @@ make a part Node-testable, give it the engine's calls as functions
 wasm glue, and keep `raw-decode.ts` out of its imports: that module does
 not load in Node (`engine-files.ts` imports `?url` wasm). The map is in
 `apps/photonamous/CLAUDE.md`, "The develop engine's parts".
+
+## Workspace packages: TypeScript by name, except in a Vite config
+Every workspace package exports its TypeScript source (`"./*": "./src/*.ts"`)
+and the apps import it by name; pnpm links it, Vite and Vitest transform it.
+A Vite config cannot: Vite's config loader bundles only relative imports
+and leaves a package import to Node, which (22.16) cannot load `.ts`
+(`ERR_UNKNOWN_FILE_EXTENSION`). So both vite configs import the renderer
+plugin by path, `../../packages/engine-web/vite/vite-plugin-renderer`.
+An `exports` pattern target gets no extension probing in TypeScript or
+Vite: `@lopsy/engine-web` maps `./pkg/lopsy_wasm` to the `.js` file
+explicitly, and `./pkg-wgpu/*` to `["./pkg-wgpu/*", "./pkg/*"]`, which
+TypeScript follows to the WebGL build when the wgpu one is not built
+(Vite takes only the first, so Photonamous' vite config aliases it).

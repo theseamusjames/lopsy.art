@@ -314,9 +314,9 @@ import init, {
   expandLayerToDocSize,
   cropLayerToContent,
   floodFillGraduated,
-} from './pkg/lopsy_wasm';
+} from '@lopsy/engine-web/pkg/lopsy_wasm';
 import { markMaskGpuDirty } from './mask-gpu-dirty';
-import { createReadbackQueue } from './readback-order';
+import { createReadbackQueue } from '@lopsy/engine-web/readback-order';
 import { bumpTextLayoutGeneration } from './text-layout-generation';
 import { WASM_INIT_TIMING, recordStartupTiming } from './startup-timing';
 

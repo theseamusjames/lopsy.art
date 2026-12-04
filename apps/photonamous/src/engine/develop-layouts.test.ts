@@ -19,7 +19,7 @@ import {
   RECIPE_RANGES,
 } from '@lopsy/photos-core/library/recipe';
 import { AREA_FLOATS, COMPONENT_FLOATS, MAX_SMOOTH_SIGMA, MAX_SMOOTH_TAPS } from './areas';
-import { CURVE_TABLE_ENTRIES, prepareCurve, type CurvePoint } from './curves';
+import { CURVE_TABLE_ENTRIES, prepareCurve, type CurvePoint } from '@lopsy/engine-web/curves';
 import { buildColorCurveTable } from './color-curves';
 import { defringeValues } from './detail-controls';
 import {

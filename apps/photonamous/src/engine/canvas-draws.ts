@@ -8,7 +8,7 @@
  * again after (`DrawHost.restoreScreen`).
  */
 
-import { drawingBufferSize, holdScreen, setCanvasFileOutput, setGamutWarning, setViewport, type Engine } from '@lopsy/engine-pkg/lopsy_wasm';
+import { drawingBufferSize, holdScreen, setCanvasFileOutput, setGamutWarning, setViewport, type Engine } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import type { CanvasSpaces } from './canvas-spaces';
 import type { CanvasSpace, ExportColorSpace } from './develop-engine-api';
 import { cropPan, type DrawView } from './export-crop';

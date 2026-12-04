@@ -1,6 +1,6 @@
 /**
  * The Color Grading group adjustment. The compile step is unit tested in
- * src/filters/color-grading.test.ts; these cover what only the real pipeline
+ * packages/engine-web/src/color-grading.test.ts; these cover what only the real pipeline
  * can show: the wheels and sliders reach the shader, the tone masks isolate
  * each range, and the grade survives nodes that rebuild RGB.
  */

@@ -13,7 +13,7 @@ import { flushLayerSync } from '../engine-wasm/engine-sync';
 import { finalizePendingStrokeGlobal } from '../app/interactions/pending-stroke';
 import { commitLayerTransform } from '../app/interactions/layer-transform';
 import { canvasColorSpace, contextOptions, createImageDataFromArray, isWideGamut } from '../engine/color-space';
-import { addJpegComment, addPngMetadata, type EmbeddedIccProfile } from '../utils/image-metadata';
+import { addJpegComment, addPngMetadata, type EmbeddedIccProfile } from '@lopsy/image-metadata';
 import { encodeBMP } from '../utils/bmp-encoder';
 import { FORMAT_EXT, FORMAT_MIME, qualityToFraction, type ExportFormat, type ExportOptions } from '../app/MenuBar/export-logic';
 

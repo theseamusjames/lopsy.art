@@ -20,7 +20,7 @@
  * own depth (`decodePngOffPage`).
  */
 
-import { rawPlanBands, rawPlanScaledBands, rawPlanWindowBands } from '@lopsy/engine-pkg/lopsy_wasm';
+import { rawPlanBands, rawPlanScaledBands, rawPlanWindowBands } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import { wasmUrlFor } from '../engine-files';
 import { rendererName } from '../wasm';
 import { isMobileNow } from '../../app/mobile';

@@ -1,6 +1,6 @@
 import { useEditorStore } from '../editor-store';
 import { nextZoomLevel } from '../../utils/zoom-levels';
-import { runningRenderer, storeRenderer, type Renderer } from '../../engine-wasm/renderer-choice';
+import { runningRenderer, storeRenderer, type Renderer } from '@lopsy/engine-web/renderer-choice';
 import { notifyInfo } from '../notifications-store';
 
 const RENDERER_NAMES: Record<Renderer, string> = { webgl: 'WebGL', wgpu: 'WebGPU' };

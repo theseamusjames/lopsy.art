@@ -75,7 +75,7 @@ import {
   showPrintPreview,
   clearPrintPreview,
   type Engine,
-} from '@lopsy/engine-pkg/lopsy_wasm';
+} from '@lopsy/engine-web/pkg/lopsy_wasm';
 import type {
   DevelopEngine,
   DevelopEngineOptions,

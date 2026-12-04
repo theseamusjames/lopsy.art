@@ -6,7 +6,7 @@
  * (the Edit view has it).
  */
 
-import { describePrintProfile } from '@lopsy/engine-pkg/lopsy_wasm';
+import { describePrintProfile } from '@lopsy/engine-web/pkg/lopsy_wasm';
 import { parsePrintProfileSummary, type PrintProfileSummary } from './print-profile-summary';
 
 /** Reads a profile's bytes with the engine; throws its sentence when it cannot be used. */
