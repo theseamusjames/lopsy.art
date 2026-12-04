@@ -63,6 +63,20 @@ async function readCompositedAt(page: Page, points: Array<[number, number]>): Pr
   }, points);
 }
 
+/**
+ * The screen dithers an 8-bit canvas by up to one level a channel, the same
+ * value on all three, seeded by the pixel: yellow can read (255, 255, 1) or
+ * (254, 254, 0). Colours are compared to within that level (e2e/GUIDE.md).
+ */
+function expectRgbNear(actual: Rgba, expected: { r: number; g: number; b: number }): void {
+  const off = Math.max(
+    Math.abs(actual.r - expected.r),
+    Math.abs(actual.g - expected.g),
+    Math.abs(actual.b - expected.b),
+  );
+  expect(off, `${JSON.stringify(actual)} should be within one level of ${JSON.stringify(expected)}`).toBeLessThanOrEqual(1);
+}
+
 /** Read-only: the effects stored on a layer. */
 async function layerEffects(page: Page, layerId: string): Promise<EffectsSnapshot> {
   return page.evaluate((id) => {
@@ -124,8 +138,8 @@ test.describe('Effects copy and paste', () => {
     await setActiveLayer(page, b);
     await openEffectsPanel(page);
     const [centerBefore, edgeBefore] = await readCompositedAt(page, [bCenter, bStrokeProbe]);
-    expect(centerBefore).toMatchObject({ r: 0, g: 255, b: 0 });
-    expect(edgeBefore).toMatchObject({ r: 255, g: 255, b: 255 });
+    expectRgbNear(centerBefore, { r: 0, g: 255, b: 0 });
+    expectRgbNear(edgeBefore, { r: 255, g: 255, b: 255 });
     const undoBefore = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
         getState: () => { undoStack: unknown[] };
@@ -142,8 +156,8 @@ test.describe('Effects copy and paste', () => {
 
     // B now shows A's blue overlay and its yellow outside stroke.
     const [centerAfter, edgeAfter] = await readCompositedAt(page, [bCenter, bStrokeProbe]);
-    expect(centerAfter).toMatchObject({ r: 0, g: 0, b: 255 });
-    expect(edgeAfter).toMatchObject({ r: 255, g: 255, b: 0 });
+    expectRgbNear(centerAfter, { r: 0, g: 0, b: 255 });
+    expectRgbNear(edgeAfter, { r: 255, g: 255, b: 0 });
     const undoAfter = await page.evaluate(() => {
       const store = (window as unknown as Record<string, unknown>).__editorStore as {
         getState: () => { undoStack: unknown[] };
@@ -159,8 +173,8 @@ test.describe('Effects copy and paste', () => {
     expect(reverted.stroke.enabled).toBe(false);
     expect(reverted.colorOverlay.enabled).toBe(false);
     const [centerUndone, edgeUndone] = await readCompositedAt(page, [bCenter, bStrokeProbe]);
-    expect(centerUndone).toMatchObject({ r: 0, g: 255, b: 0 });
-    expect(edgeUndone).toMatchObject({ r: 255, g: 255, b: 255 });
+    expectRgbNear(centerUndone, { r: 0, g: 255, b: 0 });
+    expectRgbNear(edgeUndone, { r: 255, g: 255, b: 255 });
   });
 
   test('pastes a single effect and leaves the others alone', async ({ page }) => {
@@ -183,8 +197,8 @@ test.describe('Effects copy and paste', () => {
 
     // Stroke drawn, but B keeps its own green: the overlay was not copied.
     const [center, edge] = await readCompositedAt(page, [bCenter, bStrokeProbe]);
-    expect(center).toMatchObject({ r: 0, g: 255, b: 0 });
-    expect(edge).toMatchObject({ r: 255, g: 255, b: 0 });
+    expectRgbNear(center, { r: 0, g: 255, b: 0 });
+    expectRgbNear(edge, { r: 255, g: 255, b: 0 });
 
     await page.keyboard.press('Control+z');
     await expect(drawer.getByLabel('Enable Stroke')).not.toBeChecked();
